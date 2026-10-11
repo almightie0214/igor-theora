@@ -214,20 +214,6 @@ func TestManualEntryCannotRedeclareAutomaticException(t *testing.T) {
 	}
 }
 
-func TestDuplicateManualMetricTargetIsBlocking(t *testing.T) {
-	parsed := ParseSources([]Source{{Path: "source.go", Bytes: []byte(sequentialIfs(15))}})
-	entry := ExceptionEntry{Path: "source.go", Symbol: "target", Kind: ExceptionProduction, Metrics: []MetricKey{MetricFunctionCyclomaticComplexity}, Issue: "#1", Reason: "legacy", Alternatives: "none", ReviewWhen: "rewrite"}
-	manifest := ExceptionManifest{PolicyDigest: CurrentPolicyDigest(), Entries: []ExceptionEntry{entry, entry}}
-
-	result := ApplyExceptions(parsed, AnalyzeMetrics(parsed), manifest)
-	if len(result.Failures) == 0 {
-		t.Fatal("duplicate target produced no blocking failure")
-	}
-	if finding := findingForMetric(result.Findings, MetricFunctionCyclomaticComplexity); finding == nil || finding.Excepted {
-		t.Fatalf("duplicate target finding = %#v, want preserved and unexcepted", finding)
-	}
-}
-
 func TestReadExceptionManifestContract(t *testing.T) {
 	root := t.TempDir()
 	manifest, err := ReadExceptionManifest(root)
@@ -274,31 +260,30 @@ func TestCanonicalManifestKeyErrorIsDeterministic(t *testing.T) {
 }
 
 func TestManualEntryWithMixedValidAndStaleMetricsAppliesNothing(t *testing.T) {
-	parsed := ParseSources([]Source{{Path: "source.go", Bytes: []byte(sequentialIfs(15))}})
-	manifest := ExceptionManifest{
-
-		PolicyDigest: CurrentPolicyDigest(),
-		Entries: []ExceptionEntry{{
-			Path:         "source.go",
-			Symbol:       "target",
-			Kind:         ExceptionProduction,
-			Metrics:      []MetricKey{MetricFunctionCyclomaticComplexity, MetricFunctionNestingDepth},
-			Issue:        "#1",
-			Reason:       "legacy dispatch",
-			Alternatives: "none preserve order",
-			ReviewWhen:   "protocol changes",
-		}},
-	}
-
-	result := ApplyExceptions(parsed, AnalyzeMetrics(parsed), manifest)
-	if len(result.Failures) == 0 {
-		t.Fatal("mixed valid and stale entry produced no blocking failure")
-	}
-	if len(result.Exceptions) != 2 || result.Exceptions[0].Observed != 16 || result.Exceptions[1].Observed != 1 {
-		t.Fatalf("mixed entry audit = %#v, want per-metric observed values", result.Exceptions)
-	}
-	if finding := findingForMetric(result.Findings, MetricFunctionCyclomaticComplexity); finding == nil || finding.Excepted {
-		t.Fatalf("valid portion of invalid entry was applied: %#v", finding)
+	entry := ExceptionEntry{Path: "source.go", Symbol: "target", Kind: ExceptionProduction, Metrics: []MetricKey{MetricFunctionCyclomaticComplexity}, Issue: "#1", Reason: "legacy", Alternatives: "none", ReviewWhen: "rewrite"}
+	mixed := ExceptionEntry{Path: "source.go", Symbol: "target", Kind: ExceptionProduction, Metrics: []MetricKey{MetricFunctionCyclomaticComplexity, MetricFunctionNestingDepth}, Issue: "#1", Reason: "legacy dispatch", Alternatives: "none preserve order", ReviewWhen: "protocol changes"}
+	for _, tc := range []struct {
+		name    string
+		entries []ExceptionEntry
+		audit   bool
+	}{
+		{"duplicate target", []ExceptionEntry{entry, entry}, false},
+		{"mixed valid and stale", []ExceptionEntry{mixed}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			parsed := ParseSources([]Source{{Path: "source.go", Bytes: []byte(sequentialIfs(15))}})
+			manifest := ExceptionManifest{PolicyDigest: CurrentPolicyDigest(), Entries: tc.entries}
+			result := ApplyExceptions(parsed, AnalyzeMetrics(parsed), manifest)
+			if len(result.Failures) == 0 {
+				t.Fatal("invalid entry produced no blocking failure")
+			}
+			if tc.audit && (len(result.Exceptions) != 2 || result.Exceptions[0].Observed != 16 || result.Exceptions[1].Observed != 1) {
+				t.Fatalf("mixed entry audit = %#v, want per-metric observed values", result.Exceptions)
+			}
+			if finding := findingForMetric(result.Findings, MetricFunctionCyclomaticComplexity); finding == nil || finding.Excepted {
+				t.Fatalf("invalid entry was applied: %#v", finding)
+			}
+		})
 	}
 }
 

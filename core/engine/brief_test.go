@@ -55,21 +55,62 @@ func finishBrief(t *testing.T, f *fixture) {
 	}
 }
 
+func queuePacketBrief(t *testing.T, deps Deps) store.Briefing {
+	ctx := context.Background()
+	if added, err := deps.Store.AddBriefing(ctx, 42, 1, "지금 어때?", deps.Clock.Now()); !added || err != nil {
+		t.Fatal(added, err)
+	}
+	b, err := deps.Store.PendingBriefing(ctx, deps.Clock.Now())
+	if err != nil || b == nil {
+		t.Fatal(b, err)
+	}
+	return *b
+}
+
+func closePacketBrief(t *testing.T, e *Engine) {
+	if e.brief != nil {
+		e.brief.cancel()
+		finishPacketBrief(t, e)
+	}
+}
+
+func finishPacketBrief(t *testing.T, e *Engine) {
+	if e.brief == nil {
+		t.Fatal("brief job missing")
+	}
+	select {
+	case err := <-e.brief.done:
+		e.brief = nil
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("brief timed out")
+	}
+}
+
 func TestEngineStartsBriefRun(t *testing.T) {
 	t.Parallel()
-	f := newBriefFixture(t, nil)
+	deps := newPacketDeps(t, nil)
+	e := New(deps)
+	ctx := context.Background()
+	t.Cleanup(func() { closePacketBrief(t, e) })
 	entered := make(chan struct{}, 1)
-	f.provider.set("/briefer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+	deps.Provider.(*testProvider).set("/briefer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "# Briefing", "지금 어때?", "# Snapshot", "Engine: running", "# Conversation", "# Finish")
 		entered <- struct{}{}
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
 	})
-	queueBrief(t, f)
-	f.tick()
+	queuePacketBrief(t, deps)
+	if err := e.startBrief(ctx); err != nil {
+		t.Fatal(err)
+	}
 	awaitSignal(t, entered)
-	f.tick()
-	runs, err := f.db.Runs(f.ctx, briefRef(), nil)
+	if err := e.startBrief(ctx); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := deps.Store.Runs(ctx, briefRef(), nil)
 	if err != nil || len(runs) != 1 {
 		t.Fatal(runs, err)
 	}
@@ -77,10 +118,15 @@ func TestEngineStartsBriefRun(t *testing.T) {
 	if r.GoalID != store.BriefGoal || r.TaskID != store.BriefTask || r.Attempt != 0 || r.Round != 1 || r.Worktree != "" || r.Stage != "brief" {
 		t.Fatal(r)
 	}
-	if len(f.e.active) != 0 {
+	checkBriefIsolation(t, e)
+}
+
+func checkBriefIsolation(t *testing.T, e *Engine) {
+	ctx, deps := context.Background(), e.deps
+	if len(e.active) != 0 {
 		t.Fatal("brief consumed slot")
 	}
-	goals, err := f.db.Goals(f.ctx)
+	goals, err := deps.Store.Goals(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,7 +135,7 @@ func TestEngineStartsBriefRun(t *testing.T) {
 			t.Fatal("reserved Goal listed")
 		}
 	}
-	if current, err := f.db.LatestTaskRuns(f.ctx); err != nil || len(current) != 0 {
+	if current, err := deps.Store.LatestTaskRuns(ctx); err != nil || len(current) != 0 {
 		t.Fatal(current, err)
 	}
 }
@@ -134,31 +180,35 @@ func TestBriefRunAlongsideMaestroAndTask(t *testing.T) {
 
 func TestBriefRunReplyAnswers(t *testing.T) {
 	t.Parallel()
-	f := newBriefFixture(t, oneTask())
-	// Keep the work Task untouched by ordinary admission.
-	if _, err := f.db.CloseGoal(f.ctx, "g1", "fixture", "human"); err != nil {
+	deps := newPacketDeps(t, oneTask())
+	ctx := context.Background()
+	e := New(deps)
+	t.Cleanup(func() { closePacketBrief(t, e) })
+	if _, err := deps.Store.CloseGoal(ctx, "g1", "fixture", "human"); err != nil {
 		t.Fatal(err)
 	}
-	b := queueBrief(t, f)
-	f.provider.set("/briefer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	b := queuePacketBrief(t, deps)
+	deps.Provider.(*testProvider).set("/briefer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("task", map[string]any{"ref": "g1/t1"}), toolCall("log", map[string]any{"ref": "g1/t1"})), nil
 		}
 		requireText(t, briefJSON(req.Items), "Implement t1", "closed: fixture")
 		return response(toolCall("reply", map[string]any{"text": "현재 작업은 닫혀 있습니다"})), nil
 	})
-	f.tick()
-	finishBrief(t, f)
-	rows, err := f.db.UnsentBriefings(f.ctx, 42, f.clock.Now())
+	if err := e.startBrief(ctx); err != nil {
+		t.Fatal(err)
+	}
+	finishPacketBrief(t, e)
+	rows, err := deps.Store.UnsentBriefings(ctx, 42, deps.Clock.Now())
 	if err != nil || len(rows) != 1 || rows[0].ID != b.ID || rows[0].Answer != "현재 작업은 닫혀 있습니다" || rows[0].RunID == 0 {
 		t.Fatal(rows, err)
 	}
-	awaitSignal(t, f.e.wake)
-	runs, err := f.db.Runs(f.ctx, briefRef(), nil)
+	awaitSignal(t, e.wake)
+	runs, err := deps.Store.Runs(ctx, briefRef(), nil)
 	if err != nil || runs[0].Result != `{"action":"reply","text":"현재 작업은 닫혀 있습니다"}` {
 		t.Fatal(runs, err)
 	}
-	usage, err := f.db.StageUsage(f.ctx)
+	usage, err := deps.Store.StageUsage(ctx)
 	if err != nil || len(usage) != 1 || usage[0].ID != "brief" || usage[0].Input == 0 {
 		t.Fatal(usage, err)
 	}
@@ -221,17 +271,20 @@ func TestBriefRunsClosedAtStart(t *testing.T) {
 func TestBriefRunTellRecordsOperatorMessage(t *testing.T) {
 	t.Parallel()
 	tasks := []graph.Task{{ID: "t1"}, {ID: "t2"}, {ID: "t3"}, {ID: "t4"}, {ID: "t5"}}
-	f := newBriefFixture(t, tasks)
+	deps := newPacketDeps(t, tasks)
+	e := New(deps)
+	ctx := context.Background()
+	t.Cleanup(func() { closePacketBrief(t, e) })
 	for i := 1; i <= 4; i++ {
-		if _, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: fmt.Sprintf("t%d", i), Attempt: 1, Stage: "implement", StartedAt: f.clock.Now()}); err != nil {
+		if _, err := deps.Store.StartRun(ctx, store.Run{GoalID: "g1", TaskID: fmt.Sprintf("t%d", i), Attempt: 1, Stage: "implement", StartedAt: deps.Clock.Now()}); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := f.db.CloseGoal(f.ctx, "g1", "fixture", "human"); err != nil {
+	if _, err := deps.Store.CloseGoal(ctx, "g1", "fixture", "human"); err != nil {
 		t.Fatal(err)
 	}
-	b := queueBrief(t, f)
-	f.provider.set("/briefer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+	b := queuePacketBrief(t, deps)
+	deps.Provider.(*testProvider).set("/briefer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
 		case 0:
 			calls := []codex.Item{}
@@ -251,27 +304,25 @@ func TestBriefRunTellRecordsOperatorMessage(t *testing.T) {
 			return response(toolCall("reply", map[string]any{"text": "세 Task에 전달했습니다"})), nil
 		}
 	})
-	f.tick()
-	finishBrief(t, f)
-	pending, err := f.db.PendingBriefing(f.ctx, f.clock.Now())
+	if err := e.startBrief(ctx); err != nil {
+		t.Fatal(err)
+	}
+	finishPacketBrief(t, e)
+	pending, err := deps.Store.PendingBriefing(ctx, deps.Clock.Now())
 	if err != nil || pending == nil {
 		t.Fatal(pending, err)
 	}
-	f.clock.advance(time.Minute)
-	f.tick()
-	finishBrief(t, f)
-	// Tell can admit a Maestro read on either tick. Wait for its Git checkout
-	// and cleanup before fixture cancellation can interrupt worktree creation.
-	f.waitJobs()
-	if err := f.e.collectMaestro(); err != nil {
+	deps.Clock.(*testClock).advance(time.Minute)
+	if err := e.startBrief(ctx); err != nil {
 		t.Fatal(err)
 	}
-	checkBriefNotes(t, f, b.ID)
+	finishPacketBrief(t, e)
+	checkBriefNotes(t, deps, b.ID)
 }
 
-func checkBriefNotes(t *testing.T, f *fixture, id int64) {
+func checkBriefNotes(t *testing.T, deps Deps, id int64) {
 	for i := 1; i <= 4; i++ {
-		events, err := f.db.OperatorMessages(f.ctx, graph.TaskRef{GoalID: "g1", ID: fmt.Sprintf("t%d", i)})
+		events, err := deps.Store.OperatorMessages(context.Background(), graph.TaskRef{GoalID: "g1", ID: fmt.Sprintf("t%d", i)})
 		want := 1
 		if i == 4 {
 			want = 0

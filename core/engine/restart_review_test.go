@@ -28,7 +28,7 @@ func TestRestartReviewRefillsPacketAndPriorFindings(t *testing.T) {
 			if len(req.Items) != 1 || !strings.Contains(packet, "Changed spec") || !strings.Contains(packet, "# Prior findings") || !strings.Contains(packet, "already correct") || !strings.Contains(packet, "Needs evidence") {
 				t.Errorf("restarted reviewer packet: %+v", req.Items)
 			}
-			return passReview(), nil
+			return passReview(1), nil
 		}
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {

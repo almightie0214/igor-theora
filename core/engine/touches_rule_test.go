@@ -29,6 +29,7 @@ func TestGateFixTouchesAreChangedDirs(t *testing.T) {
 }
 
 func TestE2ELandEmptyTouchesEscalates(t *testing.T) {
+	// Sequential: Reset and later ticks must observe the same durable empty-touches stop.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
@@ -85,6 +86,8 @@ func TestLandEmptyReviewAndSyncTouches(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"review", "sync"} {
 		t.Run(kind, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			prepareRelease(f)
 			r := landRunForTask(t, f, kind)

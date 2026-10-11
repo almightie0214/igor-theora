@@ -77,6 +77,16 @@ func (e *Engine) untouchedGatePackages(ctx context.Context, report gate.Report, 
 	if err != nil {
 		return nil
 	}
+	return gateRerunPackages(report, data, files)
+}
+
+// gateRerunPackages maps complete Go test failures using the merged module and
+// candidate changes supplied by the caller, without inspecting a repository.
+func gateRerunPackages(report gate.Report, data []byte, files []string) []string {
+	imports, module := failedGoPackages(report), gateModule(data)
+	if len(imports) == 0 || module == "" {
+		return nil
+	}
 	for _, file := range files {
 		if file == "go.mod" || file == "go.sum" || file == "theora.gate.json" {
 			return nil

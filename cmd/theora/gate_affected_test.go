@@ -87,6 +87,7 @@ func TestGateCommandAffectedFromMergeBase(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "staged.txt"), "staged\n")
 	gitTest(t, dir, "add", "staged.txt")
 	writeTestFile(t, filepath.Join(dir, "untracked.txt"), "untracked\n")
+	head := gateGit(t, dir, "rev-parse", "HEAD")
 	code, out, stderr := invoke(t, dir, "gate")
 	want := "committed.txt\nindex-only.txt\nnew.txt\nold.txt\nstaged.txt\ntracked.txt\nuntracked.txt\n"
 	input, err := os.ReadFile(trace)
@@ -96,12 +97,21 @@ func TestGateCommandAffectedFromMergeBase(t *testing.T) {
 	if !strings.Contains(out, "consumed=committed.txt,index-only.txt,new.txt,old.txt,staged.txt,tracked.txt,untracked.txt") || !strings.Contains(out, "테스트 대상 7개 패키지") {
 		t.Fatalf("output=%s", out)
 	}
+	revision := "revision: " + head + " dirty\n"
+	if !strings.HasPrefix(out, revision) || !strings.HasSuffix(out, revision) || strings.Count(out, "revision: ") != 2 {
+		t.Fatalf("affected gate lacks revision boundaries: %s", out)
+	}
 }
 
 func TestGateCommandAllFlag(t *testing.T) {
 	for _, args := range [][]string{{"gate", "--all"}, {"--all", "gate"}, {"gate", "--all=true"}} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			dir := t.TempDir() // No Git or config required with --all.
+			// Block discovery of a checkout containing the temporary directory.
+			if err := os.Mkdir(filepath.Join(dir, "not-repo"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			writeTestFile(t, filepath.Join(dir, ".git"), "gitdir: not-repo\n")
 			trace := filepath.Join(t.TempDir(), "must-not-exist")
 			cliAffectedFile(t, dir, trace)
 			code, out, stderr := invoke(t, dir, args...)
@@ -110,6 +120,9 @@ func TestGateCommandAllFlag(t *testing.T) {
 			}
 			if _, err := os.Stat(trace); !os.IsNotExist(err) {
 				t.Fatalf("selector ran: %v", err)
+			}
+			if !strings.HasPrefix(out, "revision: none\n") || !strings.HasSuffix(out, "revision: none\n") || strings.Count(out, "revision: ") != 2 {
+				t.Fatalf("all gate lacks revision boundaries: %s", out)
 			}
 		})
 	}
@@ -155,9 +168,14 @@ func TestGateCommandAffectedMissingUpstreamFails(t *testing.T) {
 	dir := gitProject(t)
 	trace := filepath.Join(t.TempDir(), "must-not-exist")
 	cliAffectedFile(t, dir, trace)
-	code, _, stderr := invoke(t, dir, "gate")
+	head := gateGit(t, dir, "rev-parse", "HEAD")
+	code, out, stderr := invoke(t, dir, "gate")
 	if code != 1 || !strings.Contains(stderr, "gate changed paths") {
 		t.Fatalf("code=%d stderr=%s", code, stderr)
+	}
+	revision := "revision: " + head + " dirty\n"
+	if out != revision+revision {
+		t.Fatalf("failed affected preparation lacks revision boundaries: %s", out)
 	}
 	if _, err := os.Stat(trace); !os.IsNotExist(err) {
 		t.Fatalf("selector ran: %v", err)

@@ -106,6 +106,7 @@ func (s *judgeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func (s *judgeServer) count() int { s.mu.Lock(); defer s.mu.Unlock(); return s.requests }
 
 func TestJudgeStopsAfterUnauthorized(t *testing.T) {
+	// Sequential: Selections share the 401 stop state and response sequence; a new engine must clear it.
 	t.Parallel()
 	f, _ := relevantFixture(t)
 	server := &judgeServer{statuses: []int{429, 529, 200, 401}}

@@ -66,7 +66,7 @@ func TestUnchangedRoundReturnsToReview(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("submit_review", map[string]any{
-				"verdict": "changes_requested", "findings": findings, "summary": "Requires evidence",
+				"verdict": "changes_requested", "findings": findings, "summary": "Requires evidence", "prior": []agent.PriorFinding{},
 			})), nil
 		}
 		if len(req.Items) != 1 {
@@ -74,7 +74,7 @@ func TestUnchangedRoundReturnsToReview(t *testing.T) {
 		}
 		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "Check scope",
 			"1. rejected: Behavior matches the requirement", "2. rejected: Scope matches the requirement", "gate passed")
-		return passReview(), nil
+		return passReview(1, 2), nil
 	})
 	f.done()
 	candidate := checkUnchangedCapture(t, f)
@@ -121,12 +121,17 @@ func TestUnchangedRoundsRespectLimit(t *testing.T) {
 	t.Parallel()
 	for _, stage := range []string{"gate", "review"} {
 		t.Run(stage, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 1
 			if stage == "gate" {
 				f.setGate(childArgs("fail"))
 			} else {
-				f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+					if n > 0 {
+						return rejectReview(1), nil
+					}
 					return rejectReview(), nil
 				})
 			}

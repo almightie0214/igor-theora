@@ -17,7 +17,10 @@ import (
 func TestInheritDoneBeforePrepareResult(t *testing.T) {
 	t.Parallel()
 	for name, moved := range map[string]bool{"unchanged": false, "moved": true} {
-		t.Run(name, func(t *testing.T) { checkDoneBeforeResult(t, moved) })
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			checkDoneBeforeResult(t, moved)
+		})
 	}
 }
 
@@ -181,6 +184,8 @@ func TestInheritAmbiguousMovedTreePreparesFresh(t *testing.T) {
 	t.Parallel()
 	for _, cut := range []string{"none", "source", "destination"} {
 		t.Run(cut, func(t *testing.T) {
+			t.Parallel()
+
 			checkAmbiguousMovedTree(t, cut)
 		})
 	}

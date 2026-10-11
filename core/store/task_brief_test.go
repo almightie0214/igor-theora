@@ -2,7 +2,10 @@ package store
 
 import (
 	"context"
+	"errors"
 	"path/filepath"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -106,6 +109,98 @@ func TestGoalUpdateKeepsBriefWhenMissing(t *testing.T) {
 		t.Fatal("invalid brief accepted")
 	}
 	assertTaskBrief(t, s, first)
+}
+
+func TestTaskBriefAndAllowedUpdates(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { s.Close() }()
+	ctx := context.Background()
+	first := `{"why":"왜","what":"무엇","how":"어떻게"}`
+	next := `{"why":"다른 이유","what":"무엇","how":"어떻게"}`
+	input := func(fields string) []byte {
+		return []byte(`{"id":"g","title":"G","spec":"goal","tasks":[{"id":"a","title":"A","spec":"task","touches":["core/"]` + fields + `}]}`)
+	}
+	goal, tasks, edges, err := graph.ParseGoalSpec(input(`,"brief":` + first + `,"allowed":["core/"]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	assertTaskBriefPaths(t, s, first, []string{"core/"})
+	cases := []struct {
+		name, fields, brief, rule string
+		allowed                   []string
+		count                     int
+	}{
+		{"omit both", "", first, "", []string{"core/"}, 0},
+		{"brief only", `,"brief":` + next, next, "", []string{"core/"}, 1},
+		{"allowed only", `,"allowed":["core/","docs/"]`, next, "", []string{"core/", "docs/"}, 1},
+		{"invalid allowed", `,"brief":` + first + `,"allowed":["docs/"]`, next, "touches_outside_allowed", []string{"core/", "docs/"}, 0},
+		{"invalid brief", `,"brief":{"why":"why","what":"what"},"allowed":[]`, next, "brief", []string{"core/", "docs/"}, 0},
+		{"clear brief", `,"brief":null`, "", "", []string{"core/", "docs/"}, 1},
+		{"clear allowed", `,"allowed":[]`, "", "", nil, 1},
+		{"set both", `,"brief":` + first + `,"allowed":["core/"]`, first, "", []string{"core/"}, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			count, err := s.UpdateGoal(ctx, input(tc.fields), "human")
+			if tc.rule != "" {
+				var se *graph.SpecError
+				if !errors.As(err, &se) || se.Rule != tc.rule {
+					t.Fatalf("error = %v; want %s", err, tc.rule)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if count != tc.count {
+				t.Fatalf("count = %d; want %d", count, tc.count)
+			}
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			s, err = Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertTaskBriefPaths(t, s, tc.brief, tc.allowed)
+		})
+	}
+	data := strings.Replace(string(input("")), `"spec":"task"`, `"spec":"new spec"`, 1)
+	if count, err := s.UpdateGoal(ctx, []byte(data), "human"); err != nil || count != 1 {
+		t.Fatalf("spec edit: count=%d err=%v", count, err)
+	}
+	assertTaskBriefPaths(t, s, first, []string{"core/"})
+	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "commit"})
+	if _, err := s.UpdateGoal(ctx, []byte(strings.Replace(data, `"touches":["core/"]`, `"touches":["core/"],"brief":null,"allowed":[]`, 1)), "human"); err == nil {
+		t.Fatal("done task edit accepted")
+	}
+	assertTaskBriefPaths(t, s, first, []string{"core/"})
+}
+
+func assertTaskBriefPaths(t *testing.T, s *Store, brief string, allowed []string) {
+	assertTaskBrief(t, s, brief)
+	task, err := s.Task(context.Background(), graph.TaskRef{GoalID: "g", ID: "a"})
+	if err != nil || !slices.Equal(task.Allowed, allowed) {
+		t.Fatalf("task=%+v err=%v; want allowed %v", task, err, allowed)
+	}
+	var raw string
+	if err := s.db.QueryRow("SELECT allowed FROM tasks WHERE goal_id='g' AND id='a'").Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	want := "[]"
+	if len(allowed) > 0 {
+		want = `["` + strings.Join(allowed, `","`) + `"]`
+	}
+	if raw != want {
+		t.Fatalf("stored allowed=%s; want %s", raw, want)
+	}
 }
 
 func TestOpenAddsTaskBriefColumn(t *testing.T) {

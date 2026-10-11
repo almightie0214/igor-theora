@@ -222,6 +222,7 @@ func TestE2EPastGoalsMarkedLanded(t *testing.T) {
 	}
 }
 func TestE2ELandOneAtATime(t *testing.T) {
+	// Sequential: Both Goals share the landing slot; the second must wait for the first to finish.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
@@ -345,6 +346,8 @@ func TestLandFailureRecordsNeeds(t *testing.T) {
 	t.Parallel()
 	for _, which := range []string{"gate", "review", "sync"} {
 		t.Run(which, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			prepareRelease(f)
 			// Generated Tasks are separate work; hold them for this run-result test.

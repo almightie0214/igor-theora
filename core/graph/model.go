@@ -23,6 +23,8 @@ type Task struct {
 	Touches                     []string
 	Brief                       string // Validated JSON; empty means no brief.
 	BriefSet                    bool
+	Allowed                     []string
+	AllowedSet                  bool
 	Seq                         int
 }
 

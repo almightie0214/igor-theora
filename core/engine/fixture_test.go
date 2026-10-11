@@ -114,7 +114,7 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 		return response(toolCall("escalate", map[string]any{"reason": "Ask the operator"})), nil
 	}
 	if req.Model == "reviewer" {
-		return passReview(), nil
+		return passPacketReview(req), nil
 	}
 	return writeSubmit(id+".txt", "implemented\n"), nil
 }
@@ -142,11 +142,41 @@ func response(items ...codex.Item) codex.Response {
 func writeSubmit(path, body string) codex.Response {
 	return response(toolCall("write_file", map[string]any{"path": path, "content": body}), toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"fixture gate"}}))
 }
-func passReview() codex.Response {
-	return response(toolCall("submit_review", map[string]any{"verdict": "pass", "findings": []any{}, "summary": "Verified diff"}))
+
+// Only fixture responses inspect packet text; production receives a typed count.
+func passPacketReview(req codex.Request) codex.Response {
+	_, section, _ := strings.Cut(req.Items[0].Text, "\n# Prior findings\n")
+	var indices []int
+	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "# ") || strings.HasPrefix(line, "Dispositions:") {
+			break
+		}
+		prefix, _, ok := strings.Cut(line, ". ")
+		if ok {
+			var index int
+			if _, err := fmt.Sscanf(prefix, "%d", &index); err == nil {
+				indices = append(indices, index)
+			}
+		}
+	}
+	return passReview(indices...)
 }
-func rejectReview() codex.Response {
-	return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": []any{map[string]any{"severity": "blocking", "file": "t1.txt", "summary": "Check behavior", "reason": "Needs evidence"}}, "summary": "Requires correction"}))
+
+func passReview(indices ...int) codex.Response {
+	prior := []map[string]any{}
+	for _, index := range indices {
+		prior = append(prior, map[string]any{"finding": index, "resolved": true, "reason": "Verified diff"})
+	}
+	return response(toolCall("submit_review", map[string]any{"verdict": "pass", "findings": []any{}, "summary": "Verified diff", "prior": prior}))
+}
+func rejectReview(indices ...int) codex.Response {
+	prior := []map[string]any{}
+	finding := map[string]any{"severity": "blocking", "file": "t1.txt", "summary": "Check behavior", "reason": "Needs evidence"}
+	for _, index := range indices {
+		prior = append(prior, map[string]any{"finding": index, "resolved": false, "reason": "Still needs evidence"})
+		finding["reraises"] = index
+	}
+	return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": []any{finding}, "summary": "Requires correction", "prior": prior}))
 }
 
 // pushGit observes publication while delegating all local Git operations.

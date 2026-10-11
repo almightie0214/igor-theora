@@ -11,9 +11,14 @@ import (
 
 func TestReportOmitsFilesByDefault(t *testing.T) {
 	binary := buildChecker(t)
-	result := runChecker(t, binary, "-root", repositoryRoot(t))
+	root := t.TempDir()
+	writeFixture(t, root, "a.go", "package sample\n\nfunc first() {}\n")
+	writeFixture(t, root, "nested/b.go", "package sample\n\nfunc second() {}\n")
+	writeFixture(t, root, "soft.go", formattedFixture(t, logicalLineFixture(401)))
+	result := runChecker(t, binary, "-root", root)
+	assertSeverityCount(t, result.stdout, "soft", 1)
 	if result.exit != 0 {
-		t.Fatalf("repository exit = %d; stderr = %q\n%s", result.exit, result.stderr, result.stdout)
+		t.Fatalf("fixture exit = %d; stderr = %q\n%s", result.exit, result.stderr, result.stdout)
 	}
 	report := assertReportShape(t, result.stdout, false)
 	if len(result.stdout) >= 16*1024 {
@@ -26,10 +31,10 @@ func TestReportOmitsFilesByDefault(t *testing.T) {
 	if err := json.Unmarshal(report["summary"], &summary); err != nil {
 		t.Fatal(err)
 	}
-	if summary.Files == 0 || summary.Functions == 0 {
+	if summary.Files != 3 || summary.Functions != 2 {
 		t.Fatalf("file inventory was lost from summary: %+v", summary)
 	}
-	t.Logf("default repository report: %d bytes", len(result.stdout))
+	t.Logf("default fixture report: %d bytes", len(result.stdout))
 }
 
 func TestReportIncludesFilesWithFlag(t *testing.T) {

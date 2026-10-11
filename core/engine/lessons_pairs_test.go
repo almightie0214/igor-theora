@@ -22,8 +22,11 @@ func lessonFile(t *testing.T, f *fixture, name string) string {
 	return string(data)
 }
 
-func pairReview(findings []agent.Finding) codex.Response {
-	return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": findings, "summary": "Fix findings"}))
+func pairReview(findings []agent.Finding, prior ...agent.PriorFinding) codex.Response {
+	if prior == nil {
+		prior = []agent.PriorFinding{}
+	}
+	return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": findings, "summary": "Fix findings", "prior": prior}))
 }
 
 func pairSubmit(path, text string, dispositions []agent.Disposition) codex.Response {
@@ -31,6 +34,7 @@ func pairSubmit(path, text string, dispositions []agent.Disposition) codex.Respo
 }
 
 func TestE2EFixedFindingBecomesLessonOnMerge(t *testing.T) {
+	// Sequential: Attempts share findings history; lessons are checked only after the successful merge.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	findings := []agent.Finding{
@@ -47,10 +51,19 @@ func TestE2EFixedFindingBecomesLessonOnMerge(t *testing.T) {
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 3 {
-			return passReview(), nil
+			return passReview(1, 2, 3), nil
 		}
 		if _, err := os.Stat(filepath.Join(f.dir, ".theora", "lessons", "log")); !os.IsNotExist(err) {
 			t.Errorf("pairs recorded before successful merge: %v", err)
+		}
+		if n == 1 {
+			raised := append([]agent.Finding(nil), findings...)
+			prior := []agent.PriorFinding{}
+			for i := range raised {
+				raised[i].Reraises = i + 1
+				prior = append(prior, agent.PriorFinding{Finding: i + 1, Reason: "Still needs correction"})
+			}
+			return pairReview(raised, prior...), nil
 		}
 		return pairReview(findings), nil
 	})
@@ -88,7 +101,7 @@ func TestE2ELandFixFindingBecomesLesson(t *testing.T) {
 		if n == 0 {
 			return pairReview(findings), nil
 		}
-		return passReview(), nil
+		return passReview(1, 2), nil
 	})
 	f.provider.set("fix-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "# Findings", "Landing failure", "Bad landing finding")
@@ -148,7 +161,7 @@ func TestE2ELessonsGivenByTouches(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.done()
 	prepare := runsAt(f.runs("t1"), "prepare")[0]
@@ -196,7 +209,7 @@ func TestLessonWriteFailureDoesNotUndoMerge(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.done()
 	if f.task("t1").MergedCommit != f.gitCmd("rev-parse", "goal/g1") {

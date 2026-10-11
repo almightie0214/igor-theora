@@ -176,6 +176,7 @@ type Engine struct {
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
+	designSynced            map[string]designSyncKey // guarded by mu
 	reset, stopping         bool
 	backoff                 time.Duration
 	startAfter              time.Time

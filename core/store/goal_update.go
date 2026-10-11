@@ -12,9 +12,10 @@ import (
 )
 
 // UpdateGoal validates the same JSON as goal add, then atomically changes only
-// titles, summary, design, specs and task briefs. Missing design/brief keys keep
-// stored values; an empty design or null brief clears it. A landed goal is
-// rejected. The count is changed records (one Goal and/or its Tasks), not fields. Existing
+// titles, summary, design, specs, task briefs and allowed paths. Missing keys keep
+// stored design/brief/allowed values; empty design, null brief or empty allowed
+// clears that field. A landed goal is rejected. The count is changed records
+// (one Goal and/or its Tasks), not changed fields. Existing
 // attempt packets are value snapshots; subsequent attempts read the new values
 // through Goals and Task.
 func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
@@ -76,10 +77,14 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, task
 	}
 	taskChanges := make(map[string]any, len(changed))
 	for _, task := range changed {
-		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, timestamp(now), goal.ID, task.ID); err != nil {
+		allowed, err := encodeTaskPaths(task.Allowed)
+		if err != nil {
+			return 0, fmt.Errorf("encode updated allowed: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), timestamp(now), goal.ID, task.ID); err != nil {
 			return 0, fmt.Errorf("update task %s: %w", task.ID, err)
 		}
-		taskChanges[task.ID] = map[string]string{"title": task.Title, "spec": task.Spec, "brief": task.Brief}
+		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed}
 	}
 	for _, task := range tasks {
 		fields := make(map[string]any)
@@ -123,7 +128,7 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		return nil, &graph.SpecError{Rule: "task_set_changed", Path: "$.tasks", Detail: "task addition or deletion is not allowed"}
 	}
 	var changed []graph.Task
-	for _, task := range tasks {
+	for i, task := range tasks {
 		old, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task.ID))
 		if errors.Is(err, ErrTaskNotFound) {
 			return nil, &graph.SpecError{Rule: "task_id_changed", Path: task.ID, Detail: "task is not registered"}
@@ -131,13 +136,16 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		if err != nil {
 			return nil, err
 		}
-		if !samePrefixes(old.Touches, task.Touches) {
-			return nil, &graph.SpecError{Rule: "touches_changed", Path: task.ID, Detail: "touches changes are not allowed"}
-		}
 		if !task.BriefSet {
 			task.Brief = old.Brief
 		}
-		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief {
+		if !task.AllowedSet {
+			task.Allowed = old.Allowed
+		}
+		if err := checkUpdatedPaths(i, old, task); err != nil {
+			return nil, err
+		}
+		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief && samePrefixes(old.Allowed, task.Allowed) {
 			continue
 		}
 		if old.Status == graph.Done {
@@ -146,6 +154,18 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		changed = append(changed, task)
 	}
 	return changed, nil
+}
+
+func checkUpdatedPaths(index int, old, task graph.Task) error {
+	if !samePrefixes(old.Touches, task.Touches) {
+		return &graph.SpecError{Rule: "touches_changed", Path: task.ID, Detail: "touches changes are not allowed"}
+	}
+	for j, touch := range old.Touches {
+		if len(task.Allowed) > 0 && !graph.CoversPath(task.Allowed, touch) {
+			return &graph.SpecError{Rule: "touches_outside_allowed", Path: fmt.Sprintf("$.tasks[%d].touches[%d]", index, j), Detail: "stored touch is outside allowed paths"}
+		}
+	}
+	return nil
 }
 
 func samePrefixes(a, b []string) bool {

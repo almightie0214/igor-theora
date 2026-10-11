@@ -183,7 +183,7 @@ func TestProviderFailureInReviewRedoesReview(t *testing.T) {
 			if strings.Contains(packet, "# Restart") {
 				t.Errorf("review redo used restart message: %s", packet)
 			}
-			return passReview(), nil
+			return passReview(1), nil
 		}
 	})
 	f.until(func() bool {
@@ -272,9 +272,9 @@ func scriptEmptyProviderFix(t *testing.T, f *fixture) {
 			return codex.Response{}, codex.ErrProviderUnavailable
 		}
 		if reviews == 2 {
-			return rejectReview(), nil
+			return rejectReview(1), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		text := req.Items[len(req.Items)-1].Text

@@ -56,6 +56,8 @@ func TestCuratorJudgeOutsideTick(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"reply", "timeout", "stop", "new pairs"} {
 		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+
 			f := newCurator(t)
 			seedCurator(f, 20)
 			before := digestText("0", "Current")
