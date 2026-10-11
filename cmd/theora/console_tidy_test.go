@@ -117,7 +117,7 @@ func TestConsoleAccountDragOnly(t *testing.T) {
 	}
 	requireConsoleText(t, js, "if(state.settingsBusy || state.dragging)return;", "if(!changed && !discard && state.settingsDirty)refresh();",
 		"accountOrders.set(d.entry.dataset.provider,", "if(accountOrderBusy)return;", "while(accountOrders.size)", "accountOrders.delete(provider);", "finally{accountOrderBusy=false;}")
-	requireConsoleSequence(t, js, "if(state.settingsBusy || state.dragging)return;", "const data=await get('/api/settings');", "if(settingsSerial!==state.settingsSerial)return;", "if(state.dragging){state.settingsDirty=true;return;}", "$('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');", "state.settingsDirty=false;")
+	requireConsoleSequence(t, js, "if(state.settingsBusy || state.dragging)return;", "const data=await get('/api/settings');", "if(settingsSerial!==state.settingsSerial)return;", "if(state.dragging){state.settingsDirty=true;return;}", "if(screen==='settings')paintSettings(data);", "state.settingsDirty=false;")
 	requireConsoleText(t, js, "table.className='provider-table drag-ghost'", "cell.style.width=entry.children[i].getBoundingClientRect().width+'px'")
 	requireConsoleText(t, css, ".provider-table tr[data-account]{cursor:grab;touch-action:none;user-select:none}", ".provider-table th:nth-child(3){width:250px}", ".reset-line{white-space:nowrap")
 }

@@ -1,28 +1,60 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
-const route = location.pathname;
-const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
-const home = route.startsWith('/task/')?'/tasks':route;
-let openedRoute = false;
-const screen = route.startsWith('/settings')?'settings':route.startsWith('/task/')?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+const state = {detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
+let route, routeTask, home, screen;
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
-$('title').textContent=titles[screen];
-document.body.dataset.screen=screen;
-$('counts').hidden=['projects','usage','settings'].includes(screen);
-$('page-tools').hidden=!['projects','usage'].includes(screen);
-$('page-summary').hidden=!['projects','usage'].includes(screen);
-$('goal-filter').hidden=screen!=='tasks';
-$('search').hidden=!['tasks','done'].includes(screen);
+function applyRoute() {
+ const previous=screen;
+ route=location.pathname;
+ routeTask=route.startsWith('/task/')?route.slice('/task/'.length):'';
+ home=routeTask?'/tasks':route;
+ screen=route.startsWith('/settings')?'settings':routeTask?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
+ if(!routeTask || state.selected!==routeTask)clearTaskDetail(false);
+ $('title').textContent=titles[screen];document.body.dataset.screen=screen;
+ $('counts').hidden=['projects','usage','settings'].includes(screen);
+ $('page-tools').hidden=!['projects','usage'].includes(screen);
+ $('page-summary').hidden=!['projects','usage'].includes(screen);
+ $('page-tools').replaceChildren();$('page-summary').replaceChildren();
+ $('content').replaceChildren();$('page-detail').hidden=true;
+ $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen);
+ for(const link of document.querySelectorAll('#sidebar nav a'))link.classList.toggle('active',link.textContent.includes(titles[screen]));
+}
+async function leaveSettings() {
+ if(state.dragging)return false;
+ clearTimeout(state.saveTimer);state.saveTimer=null;
+ while(state.saveBusy || state.saveQueue.size) {
+  if(state.dragging)return false;
+  clearTimeout(state.saveTimer);state.saveTimer=null;
+  await flushSettings();
+ }
+ return !state.dragging;
+}
+async function navigate(path) {
+ const move=++state.navigation;
+ if(!await leaveSettings() || move!==state.navigation)return;
+ const serial=++state.serial;
+ history.pushState(null,'',path);applyRoute();await view(serial,true);
+}
+window.addEventListener('popstate',async()=>{
+ if(!state.snapshot){applyRoute();return;}
+ const move=++state.navigation;
+ if(!await leaveSettings() || move!==state.navigation)return;
+ const serial=++state.serial;
+ applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
+});
+function consolePath(path) {
+ return ['/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+}
 try { document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'; state.quota=localStorage.getItem('quota')||'codex'; } catch {}
 const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);};
 $('collapse').onclick=()=>document.body.classList.toggle('collapsed');
 $('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttribute('aria-expanded',String(!$('inbox').hidden)); };
-function clearTaskDetail() {
+function clearTaskDetail(changeURL=true) {
  state.selected='';state.detailSerial++;state.logSerial++;
  $('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
- history.replaceState(null,'',home);
+ if(changeURL)history.replaceState(null,'',home);
 }
 $('close-detail').onclick=()=>{clearTaskDetail();paintPagePanel();};
 $('expand').onclick=()=>$('detail').classList.toggle('expanded');
@@ -154,8 +186,8 @@ function board() {
  $('board-empty').hidden=rows.length>0;
  markSelected();
 }
-async function view(serial) {
- if (screen==='tasks') {board();return;}
+async function view(serial,redraw=false) {
+ if (screen==='tasks') {board();if(routeTask && location.pathname==='/task/'+routeTask && state.selected!==routeTask)await openTask(routeTask,false);return;}
  if (screen==='projects') {
   const d=state.snapshot;
   $('page-summary').textContent=`Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
@@ -175,7 +207,7 @@ async function view(serial) {
    $('page-summary').textContent=V.usageSummary(data.total);
    $('content').innerHTML=V.usage(data,state.snapshot.goals,state.usage)+V.judgeUsage(data.judge);paintPagePanel();return;
  }
- if (state.settings && route==='/settings/notify') {
+ if (state.settings && !state.settingsDirty && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');
   if(serial!==state.serial)return;
   state.settings.telegram=data.telegram;
@@ -187,6 +219,7 @@ async function view(serial) {
   // Snapshot wakes neither cancel this read nor start another model query.
   // Never replace the rows under a drag; settingsDirty stays set and finishDrag re-reads.
   if(state.settingsBusy || state.dragging)return;
+  if(state.saveBusy || state.saveQueue.size)return;
   state.settingsBusy=true;
   const settingsSerial=state.settingsSerial;
   try {
@@ -197,20 +230,30 @@ async function view(serial) {
    if(state.loginPending && loginDone(data))state.loginPending=null;
    state.settings=data;
    if(state.models)state.settings.models=state.models;
-   $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
-   accountQuotas();
-   for (const card of document.querySelectorAll('.role')) {
-    bindRoleEntries(card);
-    
-   }
+   if(screen==='settings')paintSettings(data);
    state.settingsDirty=false;
-   loadSettingsModels();
   } finally {
    state.settingsBusy=false;
    // Keep explicit writes and a login-completion wake that arrived mid-read.
    if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
- }
+ } else if(redraw)paintSettings(state.settings);
+}
+function paintSettings(data) {
+ $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+ accountQuotas();
+ for(const card of document.querySelectorAll('.role'))bindRoleEntries(card);
+ loadSettingsModels();
+ loadBudget();
+}
+async function loadBudget() {
+ if(route!=='/settings/budget')return;
+ const card=document.querySelector('.budget-card');
+ try {
+  const budget=await get('/api/settings/budget');
+  if(route!=='/settings/budget' || card!==document.querySelector('.budget-card'))return;
+  card.outerHTML=V.budgetCard(budget);
+ }catch(error){if(card===document.querySelector('.budget-card'))fail(error);}
 }
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
@@ -499,13 +542,27 @@ async function refresh(reloadSettings=false) {
  // Carry a write's refresh obligation across newer SSE/snapshot requests.
  // Only an applied settings response clears it, never a discarded response.
  if(reloadSettings){state.settingsDirty=true;state.settingsSerial++;}
+ if(state.refreshRequest){state.refreshAgain=true;return state.refreshRequest;}
+ state.refreshRequest=refreshRounds();
+ try{await state.refreshRequest;}finally{state.refreshRequest=null;}
+}
+async function refreshRounds() {
+ do {
+  state.refreshAgain=false;
+  await refreshOnce();
+ }while(state.refreshAgain);
+}
+async function refreshOnce() {
  const serial=++state.serial;
  try {
-  const [snapshot,limits]=await Promise.all([get('/api/snapshot'),get('/api/quotas')]);
+  // Wait for both reads even on failure; a failed quota read must not leave a snapshot in flight.
+  const reads=await Promise.all([get('/api/snapshot'),get('/api/quotas')].map(request=>request.then(value=>({value}),error=>({error}))));
+  for(const read of reads)if(read.error)throw read.error;
+  const [{value:snapshot},{value:limits}]=reads;
   if (serial!==state.serial) return;
   // The restart button shows only for a newer revision, so a changed ui_revision is the new UI.
   if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(routeTask&&!openedRoute){openedRoute=true;await openTask(routeTask);return;}if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
  } catch(error) {if(serial===state.serial)fail(error);}
 }
 function revealDetail() {
@@ -537,8 +594,8 @@ async function loadGoal() {
  }catch(error){if(serial===state.detailSerial){$('detail-goal').innerHTML=V.empty('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.');fail(error);}}
  finally{if(serial===state.detailSerial)state.goalRequest=null;}
 }
-async function openTask(key) {
- history.replaceState(null,'','/task/'+key);
+async function openTask(key,changeURL=true) {
+ if(changeURL)history.replaceState(null,'','/task/'+key);
  const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
  try {
   const task=await get('/api/task/'+key);
@@ -573,24 +630,26 @@ async function loadLog() {
  if(state.logBusy){state.logDirty=true;return;}
  state.logBusy=true;state.logDirty=false;
  const serial=state.logSerial,key=state.selected,raw=$('raw').getAttribute('aria-pressed')==='true';
- const box=$('detail-log'),bottom=box.scrollHeight-box.scrollTop-box.clientHeight<40;
+ const box=$('detail-log');
  try {
   if(raw) {
    const response=await fetch('/log/'+key,{cache:'no-store'});if(!response.ok)throw new Error(await response.text());
-   const text=await response.text();if(serial===state.logSerial&&$('raw').getAttribute('aria-pressed')==='true'){box.textContent=text;box.classList.add('raw');}
+   const text=await response.text();if(serial!==state.logSerial||$('raw').getAttribute('aria-pressed')!=='true')return;
+   const top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40;
+   box.textContent=text;box.classList.add('raw');box.scrollTop=bottom?box.scrollHeight:top;
   } else {
    const runs=await get('/api/log/'+key+'?after='+state.after);
    if(serial!==state.logSerial||$('raw').getAttribute('aria-pressed')==='true')return;
+   const top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40;
    box.classList.remove('raw');
    for(const run of runs) {
     let section=$('log-run-'+run.run);
-    if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';}
-    box.append(section);
+    if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.append(section);}
     drawLogRun(section,run,key);
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
+   box.scrollTop=bottom?box.scrollHeight:top;
   }
-  if(bottom)box.scrollTop=box.scrollHeight;
  }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
 }
 function drawLogRun(section,run,key) {
@@ -771,12 +830,22 @@ function validRoles() {
  return valid;
 }
 async function flushSettings() {
- if(state.dragging || state.saveBusy || !state.saveQueue.size)return;
+ if(state.saveBusy)return state.saveRequest;
+ if(state.dragging || !state.saveQueue.size)return;
+ state.saveBusy=true;
+ state.saveRequest=saveSettingsQueue();
+ return state.saveRequest;
+}
+async function saveSettingsQueue() {
+ try {
+  while(state.saveQueue.size && !state.saveTimer && !state.dragging)await sendSettings();
+ }finally{state.saveBusy=false;}
+}
+async function sendSettings() {
  const kind=state.saveQueue.values().next().value;
  state.saveQueue.delete(kind);
- if(kind==='roles'&&!validRoles()){if(state.saveQueue.size)flushSettings();return;}
+ if(kind==='roles'&&!validRoles())return;
  const payload=kind==='roles'?{roles:readRoles()}:{shown:[...(state.settings.models_shown||[])]};
- state.saveBusy=true;
  try {
   const result=await post('/settings/'+kind,{revision:state.settings.revision,...payload});
   if(result.status===200) {
@@ -793,17 +862,11 @@ async function flushSettings() {
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    state.settings=data;
    if(state.models)data.models={...data.models,status:state.models.status};
-   $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
-   for(const card of document.querySelectorAll('.role'))bindRoleEntries(card);
-   accountQuotas();
+   if(screen==='settings')paintSettings(data);
    $('notice').textContent='설정 파일이 다른 곳에서 바뀌어 다시 불러왔다';
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
  } catch(error) {fail(error);}
- finally {
-  state.saveBusy=false;
-  if(state.saveQueue.size && !state.saveTimer && !state.dragging)flushSettings();
- }
 }
 function settingsError(kind,message) {
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
@@ -894,6 +957,13 @@ async function sendAction(action,button) {
 }
 document.addEventListener('click',event=>{
  if(state.dragged){state.dragged=false;event.preventDefault();return;}
+ const link=event.target.closest('a[href]');
+ if(link && state.snapshot && !event.defaultPrevented && event.button===0 && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey && !link.hasAttribute('target') && !link.hasAttribute('download')) {
+  const url=new URL(link.href,location.href);
+  if(url.origin===location.origin && !url.search && !url.hash && consolePath(url.pathname)) {
+   event.preventDefault();navigate(url.pathname).catch(fail);return;
+  }
+ }
  if(!event.target.closest('.model-pick,.shown-pick'))closeMenus();
  const pick=event.target.closest('[data-pick]');if(pick){pickModel(pick);return;}
  const move=event.target.closest('[data-move]');if(move){if(!move.disabled)editRole('role-'+move.dataset.move,move);return;}
@@ -933,5 +1003,5 @@ events.onopen=()=>{if(state.uiRestart!==null){refresh();return;}clearInterval(fa
 events.addEventListener('changed',()=>refresh());events.addEventListener('engine',()=>refresh());
 events.onerror=()=>{if(!fallback)fallback=setInterval(refresh,60000);};
 paintIcons();
-for(const link of document.querySelectorAll('#sidebar nav a'))if(link.textContent.includes(titles[screen]))link.classList.add('active');
+applyRoute();
 refresh();
