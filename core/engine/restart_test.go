@@ -211,7 +211,7 @@ func TestRestartInvalidMaterialResets(t *testing.T) {
 			case "branch":
 				f.gitCmd("update-ref", "-d", "refs/heads/"+a.branch)
 			case "events":
-				if err := f.db.AppendEvent(f.ctx, a.runID, "note", "{", f.clock.Now()); err != nil {
+				if err := f.db.AppendEvent(f.ctx, a.runID, "model_request", "{", f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}
 			case "order":

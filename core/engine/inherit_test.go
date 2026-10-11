@@ -312,7 +312,7 @@ func TestResetKeepsTreeForPrepare(t *testing.T) {
 	f.waitJobs()
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	run := runsAt(f.runs("t1"), "implement")[0]
-	if err := f.db.AppendEvent(f.ctx, run.ID, "note", "{", f.clock.Now()); err != nil {
+	if err := f.db.AppendEvent(f.ctx, run.ID, "model_request", "{", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(f.cancel)

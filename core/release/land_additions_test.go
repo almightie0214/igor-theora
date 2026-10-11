@@ -69,7 +69,7 @@ func writeAdditionCase(t *testing.T, s *store.Store, id int64, kind string) (str
 			t.Fatal(err)
 		}
 		if kind == "json" {
-			data = []byte(`{"land_addition":`)
+			data = []byte(`{"land_addition":"invalid"}`)
 		}
 		if err := s.AppendEvent(ctx, id, "note", string(data), testClock{}.Now()); err != nil {
 			t.Fatal(err)

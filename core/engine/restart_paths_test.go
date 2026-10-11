@@ -224,7 +224,7 @@ func TestRestartFallbackDoesNotResetOtherTask(t *testing.T) {
 	_, second := seedTaskImplementRun(t, f, "t2")
 	spec := f.e.agentSpec(f.ctx, second, "implementer")
 	appendRestartEvent(t, f, second.runID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}}, f.clock.Now())
-	if err := f.db.AppendEvent(f.ctx, first.runID, "note", "{", f.clock.Now()); err != nil {
+	if err := f.db.AppendEvent(f.ctx, first.runID, "model_request", "{", f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.e.Reset(f.ctx); err != nil {

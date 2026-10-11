@@ -48,6 +48,9 @@ func TestRunsRebuildStageSubset(t *testing.T) {
 			if _, err := s.db.Exec("CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq); CREATE UNIQUE INDEX IF NOT EXISTS tasks_seq ON tasks(seq)"); err != nil {
 				t.Fatal(err)
 			}
+			if err := ensureModelUsage(s.db); err != nil {
+				t.Fatal(err)
+			}
 			var before int
 			if err := s.db.QueryRow("PRAGMA schema_version").Scan(&before); err != nil {
 				t.Fatal(err)
