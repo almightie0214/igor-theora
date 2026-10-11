@@ -129,6 +129,7 @@ func TestE2EIssueCloseFailureRecorded(t *testing.T) {
 	if strings.Contains(f.log.String(), "private diagnostic") {
 		t.Fatal(f.log.String())
 	}
+	checkIssueFailureEvents(t, f, run.ID, "close", 5, "private diagnostic")
 	for i := 0; i < 5; i++ {
 		f.tick()
 		f.waitJobs()
@@ -212,6 +213,7 @@ func TestE2EMainMergeCommentFailureStillClosesIssue(t *testing.T) {
 	if strings.Contains(f.log.String(), "private comment diagnostic") {
 		t.Fatal(f.log.String())
 	}
+	checkIssueFailureEvents(t, f, run.ID, "comment", 6, "private comment diagnostic")
 	for i := 0; i < 3; i++ {
 		f.tick()
 		f.waitJobs()
@@ -219,6 +221,33 @@ func TestE2EMainMergeCommentFailureStillClosesIssue(t *testing.T) {
 	after, _ := h.snapshot()
 	if after != calls {
 		t.Fatal("comment retried", calls, after)
+	}
+}
+
+func checkIssueFailureEvents(t *testing.T, f *fixture, runID int64, operation string, code int, diagnostic string) {
+	events, err := f.db.Events(f.ctx, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	argv := fmt.Sprintf(`"argv":["gh","issue","%s","9",`, operation)
+	calls, results := 0, 0
+	for _, event := range events {
+		if strings.Contains(event.Payload, diagnostic) {
+			t.Fatal("private issue diagnostic stored in event", event)
+		}
+		if !strings.Contains(event.Payload, argv) {
+			continue
+		}
+		switch event.Kind {
+		case "tool_call":
+			calls++
+		case "tool_result":
+			results++
+			requireText(t, event.Payload, fmt.Sprintf(`"exit_code":%d`, code), `"stderr":""`)
+		}
+	}
+	if calls != 1 || results != 1 {
+		t.Fatal("issue invocation or result missing", calls, results, events)
 	}
 }
 

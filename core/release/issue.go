@@ -36,7 +36,7 @@ func (rn *Runner) commentIssue(ctx context.Context, r *Run, in Input, review age
 	if cause != nil {
 		rn.Logger.Warn("issue comment failed", "goal", goal.ID, "event", "main merge", "exit_code", issueExit(records, cause))
 	}
-	return rn.records(ctx, r, records, nil, false)
+	return rn.issueRecords(ctx, r, records)
 }
 
 func (rn *Runner) closeIssue(ctx context.Context, r *Run, in Input) error {
@@ -48,6 +48,15 @@ func (rn *Runner) closeIssue(ctx context.Context, r *Run, in Input) error {
 	if cause != nil {
 		r.Result.IssueCloseFailed = n
 		rn.Logger.Warn("issue close failed", "goal", r.Task.GoalID, "event", "main merge", "exit_code", issueExit(records, cause))
+	}
+	return rn.issueRecords(ctx, r, records)
+}
+
+func (rn *Runner) issueRecords(ctx context.Context, r *Run, records []gitops.CommandResult) error {
+	// Issue diagnostics may contain private data. Retain argv, exit codes and
+	// stdout, but never raw stderr in durable events or console output.
+	for i := range records {
+		records[i].Stderr = ""
 	}
 	return rn.records(ctx, r, records, nil, false)
 }
