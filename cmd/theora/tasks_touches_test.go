@@ -63,6 +63,82 @@ func TestGoalAddSuggestsTouchesFromSpec(t *testing.T) {
 	}
 }
 
+func TestGoalAddTouchesUsesProjectHead(t *testing.T) {
+	project, other := t.TempDir(), t.TempDir()
+	for dir, name := range map[string]string{project: "target.go", other: "other.go"} {
+		gitTest(t, dir, "init", "-b", "main")
+		writeTestFile(t, filepath.Join(dir, name), "package p\n")
+		gitTest(t, dir, "add", name)
+		gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Add path")
+	}
+	s, err := store.Open(filepath.Join(t.TempDir(), "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	data := []byte(`{"id":"new","title":"Goal","spec":"other.go","tasks":[{"id":"t","title":"Task","spec":"target.go other.go"}]}`)
+	specFile := filepath.Join(t.TempDir(), "goal.json")
+	writeTestFile(t, specFile, string(data))
+	t.Setenv("GIT_DIR", filepath.Join(other, ".git"))
+	t.Setenv("GIT_WORK_TREE", other)
+	t.Setenv("GIT_CONFIG_COUNT", "1")
+	t.Setenv("GIT_CONFIG_KEY_0", "core.bare")
+	t.Setenv("GIT_CONFIG_VALUE_0", "true")
+	ctx := context.Background()
+	for _, entry := range []string{"cli", "console"} {
+		t.Run(entry, func(t *testing.T) {
+			var code int
+			var err error
+			wantCode := 2
+			if entry == "cli" {
+				code, err = addGoal(ctx, s, specFile, project)
+			} else {
+				c := newConsoleControl(ctx, project, "", newConsoleSignals())
+				_, code, err = c.goal(ctx, data, s)
+				wantCode = 400
+			}
+			if code != wantCode || err == nil || !strings.Contains(err.Error(), "touches_required at $.tasks[0].touches") {
+				t.Fatalf("refusal: %d %v", code, err)
+			}
+			_, candidates, ok := strings.Cut(err.Error(), "후보: ")
+			if !ok || candidates != "target.go" {
+				t.Fatalf("wrong repository candidates: %v", err)
+			}
+			if goals, err := s.Goals(ctx); err != nil || len(goals) != 0 {
+				t.Fatalf("registered: %+v %v", goals, err)
+			}
+		})
+	}
+}
+
+func TestGoalAddTouchesHeadUnavailable(t *testing.T) {
+	t.Parallel()
+	specFile := filepath.Join(t.TempDir(), "goal.json")
+	writeTestFile(t, specFile, `{"id":"new","title":"Goal","spec":"target.go","tasks":[{"id":"t","title":"Task","spec":"target.go"}]}`)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	for _, tc := range []struct {
+		name string
+		ctx  context.Context
+	}{
+		{"unborn HEAD", context.Background()},
+		{"cancelled", ctx},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project := t.TempDir()
+			gitTest(t, project, "init", "-b", "main")
+			// Parsing must refuse before any store access, even if HEAD cannot be read.
+			code, err := addGoal(tc.ctx, nil, specFile, project)
+			if code != 2 || err == nil || !strings.Contains(err.Error(), "touches_required at $.tasks[0].touches") {
+				t.Fatalf("refusal: %d %v", code, err)
+			}
+			if strings.Contains(err.Error(), "후보:") || !strings.Contains(err.Error(), "cannot list repository head") {
+				t.Fatalf("head failure: %v", err)
+			}
+		})
+	}
+}
+
 func TestConsoleGoalAddSuggestsTouches(t *testing.T) {
 	t.Parallel()
 	dir := gitProject(t)

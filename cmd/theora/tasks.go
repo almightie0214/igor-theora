@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 
@@ -85,7 +84,14 @@ func goalSpecError(ctx context.Context, project string, data []byte, err error) 
 	if !errors.As(err, &invalid) || invalid.Rule != "touches_required" {
 		return err
 	}
-	files, listErr := exec.CommandContext(ctx, "git", "-C", project, "ls-tree", "-r", "--name-only", "-z", "HEAD").Output()
+	hooks, listErr := os.MkdirTemp("", "theora-hooks-")
+	if listErr != nil {
+		return fmt.Errorf("%w (cannot create empty hooks directory for touches candidates)", err)
+	}
+	files, listErr := consoleGitMetadata(ctx, project,
+		"-C", ".", "-c", "core.hooksPath="+hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false",
+		"ls-tree", "-r", "--name-only", "-z", "HEAD")
+	listErr = errors.Join(listErr, os.Remove(hooks))
 	if listErr != nil {
 		return fmt.Errorf("%w (cannot list repository head for touches candidates)", err)
 	}
