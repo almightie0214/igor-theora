@@ -27,6 +27,7 @@ func (binaryTextError) Error() string { return "binary files are denied" }
 
 type toolArguments struct {
 	Ref     string   `json:"ref"`
+	From    string   `json:"from"`
 	Text    string   `json:"text"`
 	Goal    string   `json:"goal"`
 	CallID  string   `json:"call_id"`
@@ -55,7 +56,7 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 	case "run":
 		return runTool(ctx, spec, args.Argv, call.CallID)
 	case "diff":
-		output, err = diffTool(ctx, spec)
+		output, err = diffTool(ctx, spec, args)
 	case "search":
 		output, err = searchTool(ctx, spec, args)
 	case "read_output":

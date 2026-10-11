@@ -105,6 +105,9 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""
 	}
+	if role == "reviewer" {
+		spec.DiffBases = a.diffBases
+	}
 	if writer {
 		if role == "implementer" {
 			if s.Roles.Babysitter.Provider != "" {

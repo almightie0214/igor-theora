@@ -124,12 +124,30 @@ func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining i
 	return matches, nil
 }
 
-func diffTool(ctx context.Context, spec Spec) (string, error) {
+func diffTool(ctx context.Context, spec Spec, args toolArguments) (string, error) {
 	if spec.BaseCommit == "" || spec.CandidateCommit == "" {
 		return "", fmt.Errorf("diff requires base and candidate commits")
 	}
+	bases := append([]string{spec.BaseCommit}, spec.DiffBases...)
+	from := args.From
+	if from == "" {
+		from = spec.BaseCommit
+	}
+	if !slices.Contains(bases, from) {
+		return "", fmt.Errorf("diff from must be one of: %s", strings.Join(bases, ", "))
+	}
+	argv := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--end-of-options", from + ".." + spec.CandidateCommit, "--"}
+	if args.Path != "" {
+		root, _, err := checkedPath(spec.Worktree, args.Path)
+		if err != nil {
+			return "", err
+		}
+		root.Close()
+		// Diff reads committed paths, not the resolved worktree link target.
+		argv = append(argv, strings.ReplaceAll(args.Path, "\\", "/"))
+	}
 	out := countedOutput{limit: 512 << 10}
-	if err := readGit(ctx, spec.Worktree, &out, "diff", "--no-ext-diff", "--no-textconv", "--end-of-options", spec.BaseCommit+".."+spec.CandidateCommit, "--"); err != nil {
+	if err := readGit(ctx, spec.Worktree, &out, argv...); err != nil {
 		return "", fmt.Errorf("read candidate diff: %w", err)
 	}
 	return out.result(), nil
