@@ -14,9 +14,9 @@ import (
 	"testing"
 )
 
-// sourceFiles reads all Go files, including files excluded by host build tags.
-func sourceFiles(root string) (map[string]*ast.File, error) {
-	paths, err := sourcePaths(root)
+// sourceFiles reads Go files in the policy roots, including excluded build tags.
+func sourceFiles(root string, directories ...string) (map[string]*ast.File, error) {
+	paths, err := sourcePaths(root, directories...)
 	if err != nil {
 		return nil, err
 	}
@@ -34,9 +34,12 @@ func sourceFiles(root string) (map[string]*ast.File, error) {
 	return files, nil
 }
 
-func sourcePaths(root string) ([]string, error) {
+func sourcePaths(root string, directories ...string) ([]string, error) {
+	if len(directories) == 0 {
+		directories = []string{"core", "cmd/theora"}
+	}
 	var paths []string
-	for _, dir := range []string{"core", "cmd/theora"} {
+	for _, dir := range directories {
 		base := filepath.Join(root, dir)
 		if _, err := os.Stat(base); os.IsNotExist(err) {
 			continue
@@ -67,7 +70,7 @@ func checkImports(root string) error {
 	if err != nil {
 		return err
 	}
-	files, err := sourceFiles(root)
+	files, err := sourceFiles(root, "core", "cmd/theora", "cmd/affected")
 	if err != nil {
 		return err
 	}
@@ -93,6 +96,7 @@ func allowedImport(module, from, target string) bool {
 		to := strings.TrimPrefix(target, module+"/")
 		directions := map[string][]string{
 			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer", "policy"},
+			"cmd/affected": {}, // This command uses only the standard library.
 			"core/claude":  {"codex"},
 			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer", "release"},
 			"core/briefer": {"codex", "gate", "graph", "store"},
