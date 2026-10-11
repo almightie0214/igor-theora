@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"net/url"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,8 +16,8 @@ import (
 )
 
 func (f *fixture) gitOK(args ...string) bool {
-	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
-	return cmd.Run() == nil
+	_, err := f.gitResult(context.Background(), args...)
+	return err == nil
 }
 
 func TestE2ETasksMergeIntoGoalBranch(t *testing.T) {

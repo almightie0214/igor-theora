@@ -26,6 +26,7 @@ type PacketInput struct {
 	Adjacent                                               []Adjacent
 	RelevantFiles                                          string
 	SyncReview                                             string
+	UnchangedFix                                           bool
 }
 
 type PacketDependency struct{ Title, MergedCommit string }
@@ -43,10 +44,7 @@ type OperatorAnswer struct{ Question, Answer string }
 // BuildPacket builds the first user message in the order prescribed by DESIGN §7.7.
 func BuildPacket(in PacketInput) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "# Goal\n\n%s\n\n%s\n", in.GoalTitle, in.GoalSpec)
-	if in.GoalDesign != "" {
-		fmt.Fprintf(&b, "\nDesign: %s\n", in.GoalDesign)
-	}
+	writeGoalContext(&b, in)
 	fmt.Fprintf(&b, "\n# Task\n\nID: %s\nTitle: %s\n\n%s\n", in.TaskID, in.TaskTitle, in.TaskSpec)
 	if len(in.Allowed) > 0 {
 		data, _ := json.Marshal(in.Allowed)
@@ -164,6 +162,16 @@ func adjacentProduction(file string, entries []Adjacent) bool {
 		}
 	}
 	return false
+}
+
+func writeGoalContext(b *strings.Builder, in PacketInput) {
+	if in.Role == "reviewer" && in.UnchangedFix {
+		b.WriteString("이 fix Task는 변경 없이 제출됐다. 착륙 gate 실패가 재현되지 않았는지(이 Task의 gate 결과), 또는 rejected 사유가 맞는지 판정한다\n\n")
+	}
+	fmt.Fprintf(b, "# Goal\n\n%s\n\n%s\n", in.GoalTitle, in.GoalSpec)
+	if in.GoalDesign != "" {
+		fmt.Fprintf(b, "\nDesign: %s\n", in.GoalDesign)
+	}
 }
 
 func packetPatch(patch string) string {

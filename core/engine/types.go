@@ -61,6 +61,11 @@ type Git interface {
 	DiffStat(context.Context, string, string) ([]byte, error)
 }
 
+// RepoSource lets a Git wrapper expose the repository whose lock it uses.
+type RepoSource interface {
+	GitRepo() *gitops.Repo
+}
+
 // Hosting is the release consumer's contract. Records contain every invocation,
 // including both the merge and the following mergeCommit query in MergePR.
 type Hosting interface {

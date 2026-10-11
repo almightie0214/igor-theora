@@ -129,7 +129,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		packet.Branch, packet.Previous, packet.Operator = "", nil, nil
 		fresh := agent.BuildPacket(packet)
 		at := strings.Index(fresh, fmt.Sprintf("\nDiff: %s..%s\n", a.base, a.candidate))
-		spec.Packet = a.packetContext + fresh[at:]
+		spec.Packet = fresh[:strings.Index(fresh, "# Goal\n")] + a.packetContext + fresh[at:]
 	}
 	if role == "reviewer" && a.conflictTree != nil && a.conflictTree.Next.PreviousBase != a.conflictTree.Next.Base {
 		next := a.conflictTree.Next
@@ -226,11 +226,18 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) error {
 		if headErr != nil {
 			return headErr
 		}
-		if head != a.base {
-			a.candidate = head
-			a.result = map[string]any{"candidate_commit": head, "unchanged": true}
-			return nil
+		if head == a.base {
+			allowed, allowErr := e.unchangedLandFix(ctx, a)
+			if allowErr != nil {
+				return allowErr
+			}
+			if !allowed {
+				return err
+			}
 		}
+		a.candidate = head
+		a.result = map[string]any{"candidate_commit": head, "unchanged": true}
+		return nil
 	}
 	if err != nil {
 		return err
@@ -332,6 +339,16 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition co
 	base, target := a.base, a.candidate
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
+	} else if base == target {
+		value, err := e.taskLand(ctx, a.task)
+		if err != nil {
+			return opts, err
+		}
+		// An unchanged landing gate fix must rerun the failed check's scope,
+		// not let affected selection treat its empty Task diff as success.
+		if value != nil && value.Needs == "fix" && value.Gate == "fail" {
+			base, target = value.Main, value.Head
+		}
 	}
 	files, err := e.deps.Git.ChangedFiles(ctx, base, target)
 	opts.ChangedFiles = files
