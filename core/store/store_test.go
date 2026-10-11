@@ -358,7 +358,14 @@ func TestEventsAreAppendOnly(t *testing.T) {
 }
 
 func TestSchemaMatchesDesign(t *testing.T) {
-	doc, err := os.ReadFile(filepath.Join("..", "..", "docs", "core", "DESIGN.md"))
+	paths, err := filepath.Glob(filepath.Join("..", "..", "docs", "core", "design", "05-*.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) != 1 {
+		t.Fatalf("DESIGN section 5: want one file, got %v", paths)
+	}
+	doc, err := os.ReadFile(paths[0])
 	if err != nil {
 		t.Fatal(err)
 	}

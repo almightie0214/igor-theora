@@ -1,0 +1,101 @@
+## 7. Agent 루프
+
+### 7.1 Provider 인터페이스
+
+데이터 타입(`Request`, `Item`, `Response`, `Usage`)은 `core/codex`가 정의하고 import 없이 쓸 수 있게 둔다.
+interface는 소비자인 `core/agent`가 정의하며 `codex.Client`가 구조적으로 만족한다. 테스트의 fake provider도 같은 interface를 만족한다.
+
+```go
+// core/agent
+type Provider interface {
+    // 한 번의 Responses API 호출. items는 지금까지의 전체 대화(입력)다. 스트림을 끝까지 읽고 돌려준다.
+    Complete(ctx context.Context, req Request) (Response, error)
+}
+type Request struct { Model, Effort, Instructions string; Items []Item; Tools []ToolSpec }
+type Item struct { Kind string /* message|function_call|function_call_output */; Role, Text, CallID, Name, Arguments, Output string }
+type Response struct { Items []Item; Usage Usage; Status string /* completed|incomplete|failed */; Error string }
+type Usage struct { Input, Output, CachedInput int }
+```
+
+### 7.2 루프
+
+```text
+items = prior가 있으면 그 items + [this round 메시지], 없으면 [task packet(user message)]
+loop:
+  if 예산 초과(§7.6) → run 실패 budget_exhausted
+  implement run의 미결 방향 점검(§17.28-2)을 동기로 실행; nudge는 # Direction check user message 추가 (compaction 전)
+  resp = provider.Complete(instructions=role agent.md + tool 설명, items, tools)
+  items += resp.Items
+  usage 누적, events에 기록
+  if resp.Status == failed → provider_rejected (server_is_overloaded·server_error는 §8.2에서 재시도 뒤 provider_unavailable. context_length_exceeded는 budget_exhausted) ; incomplete(길이 초과) → 마지막 assistant message를 버리고 "출력을 나눠서 tool을 호출하라"는 user message 추가, 1회만 허용 후 provider_rejected
+  calls = resp.Items 중 function_call
+  if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
+  for call in calls (순서대로, 병렬 없음):
+     if call.Name == submit/ask_user → 미결 방향 점검(§17.28-2); nudge면 tool_error 출력과 # Direction check를 붙이고 다음 요청 (뒤의 call 무시)
+     if call.Name == submit/submit_review/ask_user/ok/nudge → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
+     out = tool 실행 (§7.3) ; items += function_call_output(out)
+  무진전 검사(§7.6)
+```
+
+스텝 수 상한은 없다. 매 요청은 전체 `items`를 보낸다 (stateless, `store:false`).
+
+원래 응답은 `model_response` event에 그대로 남긴다. 다음 요청에 재사용하는 대화에서는 종료 tool 뒤에 무시한 `function_call`과 incomplete 응답에서 실행하지 않은 `function_call`을 제외한다. 실행하지 않은 호출을 응답 없는 상태로 provider에 되돌려 보내지 않는다. incomplete 때 마지막 assistant message를 버리는 범위도 그 응답 안으로 한정한다.
+
+### 7.3 Tool
+
+모든 경로 인자는 worktree 상대 경로다. 절대 경로, `..` 포함, symlink를 거쳐 worktree 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.
+
+경로 경계 테스트는 실제 디렉터리 링크를 만든다. `os.Symlink`가 권한 부족으로 실패하는 Windows 환경에서는 junction 생성으로 같은 탈출 경계를 검사한다. 이 fixture 생성의 capability fallback만 §3.2의 플랫폼 분기 금지 예외이며, 런타임 경로 검증에는 플랫폼 분기를 추가하지 않는다.
+
+| tool | 역할 | 인자 | 동작 |
+| --- | --- | --- | --- |
+| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
+| `read_output` | 둘 다 | `call_id`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 같은 Task의 모든 run에서 `tool_result` 원문을 찾아 `read_file`처럼 머리줄과 줄 번호를 붙여 반환 (§17.4). 모르는 `call_id`는 tool 오류 |
+| `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
+| `search` | 둘 다 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200) | 파일:줄:내용. `.gitignore`·`.git` 제외 |
+| `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
+| `edit_file` | implementer | `path`, `old`, `new` | `old`가 정확히 1회 등장할 때만 치환. 0회·2회 이상이면 거부 |
+| `delete_file` | implementer | `path` | 파일만 삭제 |
+| `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB, 마지막 `[exit N]` 줄은 잘림과 무관하게 보존 |
+| `diff` | reviewer | 없음 | `git diff <base>..<candidate>` 전체. 512 KiB 초과분은 잘라내고 표시 |
+| `submit` | implementer | `summary`(필수, 첫 줄 ≤72자), `tests_run`(문자열 배열), `dispositions?`: `[{finding: <index>, action ∈ {fixed,rejected}, reason}]` (fix round에서 findings가 있었으면 **필수**, 모든 finding에 하나씩), `notes?` | run 성공 |
+| `ask_user` | implementer | `question`(필수, ≤2,000자), `context?` | spec이 모순되거나 결정이 사용자의 것일 때만. run 종료 `needs_input` |
+| `submit_review` | reviewer | `verdict` ∈ {`pass`,`changes_requested`}, `findings`: `[{severity ∈ {blocking,minor}, file, line?, summary, reason}]`, `summary` | `changes_requested`는 blocking finding이 1개 이상일 때만 유효. 불일치면 거부하고 다시 요구 |
+
+reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.md`·Issue #466과 같은 결정).
+
+### 7.4 출력 상한
+
+tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. `run`·`search`는 초과 시 표시문을 제외한 보존 바이트를 머리 1/4 + 꼬리 3/4로 나누고 잘린 자리에 `[truncated N bytes]`를 넣는다. UTF-8 문자 경계를 지키므로 보존량은 소폭 줄 수 있다. `read_file`·`diff`는 지금처럼 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
+
+`run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다. `run`은 `[exit N]` 줄(과 오류 줄)을 먼저 확보하고 그 앞의 출력만 자른다. attempt worktree가 있으면 잘림과 별개로 실행기가 준 stdout·stderr를 합친 전체 출력(stream당 1 MiB 상한까지)을 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다 (§17.6-3). 파일을 쓴 잘린 결과는 표시문 안에 `; full output: read_output "<call_id>"`를 덧붙이며 이 안내도 64 KiB에 포함한다. `read_output`은 파일이 있으면 그 전체 출력에서 줄 단위 offset·limit으로 읽고, 없으면 events의 잘린 결과를 읽는다. 파일 쓰기가 실패하면 결과는 그대로 두고 WARN 한 번만 남긴다.
+
+### 7.5 입력 상한과 축약
+
+compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 응답의 `Usage.Input` 또는 `inputChars / 2.4`가 역할의 `context_tokens` 50% 이상이면 checkpoint compaction을 한 번 실행한다. 같은 응답 관측은 다시 arm하지 않으며 delta 응답의 Input은 트리거가 아니다. packet·보호 group과 유지 suffix는 그대로 두고, 제거한 group으로 만든 delta와 기계 필드를 merge한 `# Checkpoint`를 packet 바로 뒤에 넣는다. low-water 25%, checkpoint 상한 5%, 환산 2.4는 고정 상수다. compaction 실패는 `compaction_failed`이며 계속 진행하지 않는다.
+
+그 뒤 `items`의 총 문자 수가 역할별 문자 상한(`context_tokens × 2.4`, §17.1)을 넘을 때만 마지막 방어선으로 가장 오래된 `function_call_output`부터 그 `Output`을 `[elided: N bytes of <tool> output; <args 머리 80자>; read_output "<call_id>"]`로 바꾼다. 상한 아래로 내려올 때까지 반복한다. message 항목과 `function_call`은 바꾸지 않는다. 기존 항목 변경은 compaction과 이 예외 경로뿐이다. 그래도 넘으면 run 실패 `budget_exhausted`.
+
+### 7.6 예산과 무진전
+
+- `max_total_tokens`(기본 1,000,000, run당 `Input − CachedInput + Output` 누적: 캐시에서 읽지 않은 입력과 출력. §17.15의 provider·모델·계정 전환 뒤 첫 응답은 비캐시 입력을 제외하고 출력만 더하며, 전환 전 failed 시도의 `Tried` 사용량은 예산에는 더하지 않는다 (usage는 모두 전액). 캐시 적중이 입력의 90% 이상이라 전체 입력으로 세면 작은 Task도 끊긴다, 2026-10-06 P2 운영 관측)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
+- 재시작 뒤 이어 가는 implement run의 한도는 같은 attempt·round의 앞선 implement run들이 쓴 토큰·시간을 뺀 값이다 (§17.2). provider 실패 뒤 같은 attempt를 잇는 run도 같다 (§17.16). 이어 간 run의 첫 응답 비캐시 입력은 재독 비용이므로 예산에서 제외하되 usage는 전액 기록한다. 남은 한도가 0 이하면 새 run을 즉시 `budget_exhausted`로 닫는다.
+- compaction delta 요청과 compaction 뒤 첫 응답의 비캐시 입력도 재독 비용이므로 예산에서 제외한다 (§17.4). 출력은 모두 더하고 events·runs의 usage는 전액 기록한다. §17.2 예산 이월도 delta 요청·응답을 구분해 같은 제외를 적용한다. 대화 복원은 delta 요청을 대화 snapshot으로 사용하지 않는다 (다음 본 요청 전 중단되면 직전 본 대화를 쓴다).
+- 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
+- 스텝 수·tool 호출 수로는 실패시키지 않는다.
+
+### 7.7 프롬프트 조립
+
+- `instructions` = `roles/<role>/agent.md` 전문 + 고정 tool 사용 안내(코드에 상수). implementer는 그 뒤에 빈 줄과 attempt의 prepare base에 커밋된 `theora.lessons.md`의 첫 줄을 뺀 본문을 붙인다 (있고 형식이 맞을 때, §17.35-1). agent.md는 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 미만이면 거부(계약 파일 손상 방지), 64 KiB 초과면 거부.
+- 첫 user message(task packet), 이 순서와 제목으로:
+  1. `# Goal` title, spec
+  2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
+  3. `# Repository` base_commit, 통합 브랜치, gate 명령, `run_allow`
+  4. `# Relevant files` (judge가 켜진 새 implement 대화의 round 1만, §17.35-2) 후보 상위 10개의 경로와 선언 머리. 본문 없이 prepare base에서 고른다.
+  5. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings. 이어받은 worktree의 새 대화(§17.22-5)는 salvage 본문 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 넣는다. findings 머리줄은 `Last findings (reference only; not findings of this round. If this round's RoundMessage has no "# Findings" section, submit.dispositions is []):`이고 목록은 `n. <json>`이다. 이것은 이번 round의 `# Findings`가 아니다
+  6. `# Operator answer` (있으면) 질문과 답
+  7. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
+- fix round는 새 packet이 아니라 같은 대화에 붙는 **round 메시지**다: `# Round <n>` 제목 아래 gate 출력 또는 findings(번호 붙임), 그리고 "각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라".
+- implement run의 방향 점검(§17.28-2)이 text를 돌려주면 다음 요청 전에 user message `# Direction check` + 빈 줄 + text를 붙인다. finding이 아니며 `dispositions`에 넣지 않고 무진전 판정을 초기화하지 않는다.
+- reviewer packet의 `# Repository`에는 `base..candidate` diff 통계(`git diff --stat`), gate 결과 요약, 그리고 `touches` 밖에서 바뀐 파일 목록(있으면 `# Changes outside declared touches`)이 추가된다. implementer의 `submit` summary는 **`# Implementer claims`** 제목으로 넣되 "검증 대상이지 사실이 아니다"를 명시한다. round≥2에는 `# Prior findings` 아래 이전 findings와 dispositions를 번호 그대로 넣고 "해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다"를 붙인다.
+
