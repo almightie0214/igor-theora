@@ -73,10 +73,10 @@ func TestE2EReviewRejectionThenPass(t *testing.T) {
 	}
 }
 func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
-	t.Parallel()
+	// Each scenario runs four capture/gate cycles within one fixture wait.
+	// Keep both scenarios serial and outside the package's parallel Git load.
 	for _, stage := range []string{"gate", "review"} {
 		t.Run(stage, func(t *testing.T) {
-			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 2
 			f.deps.Limits.MaxFixRounds = 2
