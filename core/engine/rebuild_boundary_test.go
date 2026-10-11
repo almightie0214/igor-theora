@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -264,3 +265,5 @@ func checkHeadSwitch(t *testing.T, f *fixture, mode, head string, first buildRea
 		t.Fatal("failure not logged once")
 	}
 }
+
+func (g failingBuildDiff) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

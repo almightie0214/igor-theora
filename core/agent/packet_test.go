@@ -76,6 +76,24 @@ func TestPacketPointsToGoalDesign(t *testing.T) {
 	}
 }
 
+func TestPacketUnchangedFixHeader(t *testing.T) {
+	t.Parallel()
+	for _, input := range []PacketInput{
+		{Role: "reviewer", UnchangedFix: true},
+		{Role: "reviewer"},
+		{Role: "implementer", UnchangedFix: true},
+	} {
+		packet := BuildPacket(input)
+		want := input.Role == "reviewer" && input.UnchangedFix
+		if strings.HasPrefix(packet, "이 fix Task는 변경 없이 제출됐다.") != want {
+			t.Fatalf("wrong unchanged header for %+v: %s", input, packet)
+		}
+		if want && !strings.Contains(packet, "착륙 gate 실패가 재현되지 않았는지(이 Task의 gate 결과), 또는 rejected 사유가 맞는지 판정한다\n\n# Goal") {
+			t.Fatal("header missing review criteria", packet)
+		}
+	}
+}
+
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{

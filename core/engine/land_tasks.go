@@ -241,10 +241,37 @@ func (e *Engine) enterTaskTree(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) landTaskReview(ctx context.Context, a *attemptState) error {
+// Only landing-generated fix Tasks can use the base as their first candidate.
+// The agent validates disposition coverage before capture; each response must
+// reject its finding rather than claim a fix without a change.
+func (e *Engine) unchangedLandFix(ctx context.Context, a *attemptState) (bool, error) {
 	value, err := e.taskLand(ctx, a.task)
-	if err != nil || value == nil || value.Needs != "sync" {
+	if err != nil || value == nil || value.Needs != "fix" {
+		return false, err
+	}
+	if len(value.Findings) == 0 {
+		return true, nil
+	}
+	if len(a.submit.Dispositions) != len(value.Findings) {
+		return false, nil
+	}
+	for _, disposition := range a.submit.Dispositions {
+		if disposition.Action != "rejected" {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (e *Engine) landTaskReview(ctx context.Context, a *attemptState) error {
+	a.packet.UnchangedFix = false
+	value, err := e.taskLand(ctx, a.task)
+	if err != nil || value == nil {
 		return err
+	}
+	a.packet.UnchangedFix = value.Needs == "fix" && a.candidate == a.base
+	if value.Needs != "sync" {
+		return nil
 	}
 	repo, err := e.repo(ctx, a.branch)
 	if err != nil {

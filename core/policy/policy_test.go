@@ -113,8 +113,8 @@ func TestPolicyLineBudget(t *testing.T) {
 	}{
 		{"boundary", 2, 8150, 7773, ""},
 		{"package_limit", 1, 8151, 0, "logical lines > 8150"},
-		{"total_boundary", 3, 7422, 0, ""},
-		{"total_limit", 3, 7423, 0, "logical lines > 22267"},
+		{"total_boundary", 3, 7530, 0, ""},
+		{"total_limit", 3, 7532, 0, "logical lines > 22593"},
 		{"package_count", 13, 1, 0, "packages > 12"},
 		{"command_limit", 1, 1, 7774, "logical lines > 7773"},
 	} {
@@ -127,9 +127,11 @@ func TestPolicyLineBudget(t *testing.T) {
 				files["cmd/theora/main.go"] = sourceLines(test.command)
 			}
 			if test.name == "total_boundary" {
-				files["core/p0/end.go"] = "package p\n"
+				files["core/p0/end.go"] = sourceLines(3)
 			}
 			files["core/p0/a_test.go"] = sourceLines(4500)
+			// Keep the Goal's boundary cases while using the file-based limit.
+			files["theora.budget.json"] = `{"core_lines":22593,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`
 			_, err := checkLines(fixtureRoot(t, files))
 			if test.want == "" && err != nil {
 				t.Fatal(err)

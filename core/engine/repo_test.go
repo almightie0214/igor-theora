@@ -1,7 +1,15 @@
 package engine
 
 import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -72,11 +80,11 @@ func TestEngineUsesDepsRepository(t *testing.T) {
 		t.Fatalf("Deps.Git head = %q, %v; want %q", head, err, f.base)
 	}
 
-	// A wrapper is not a *gitops.Repo, so the project is opened afresh.
+	// A wrapper exposes the original Repo, including its shared lock.
 	wrapped := New(Deps{Git: &pushGit{Git: f.git}, ProjectPath: f.dir, Branch: "main"})
 	checkBranchHeads(t, f, wrapped, heads)
-	if wrapped.opened == nil || wrapped.opened == f.git {
-		t.Fatalf("wrapped: opened = %p, want a new repository other than %p", wrapped.opened, f.git)
+	if wrapped.opened != f.git {
+		t.Fatalf("wrapped: opened = %p, want the original repository %p", wrapped.opened, f.git)
 	}
 	if head, err := wrapped.opened.Head(f.ctx); err != nil || head != f.base {
 		t.Fatalf("wrapped opened head = %q, %v; want %q", head, err, f.base)
@@ -113,5 +121,125 @@ func TestEngineRepositoryOpenFailureIsNotKept(t *testing.T) {
 		if e.opened != nil {
 			t.Fatalf("call %d kept a failed open", i)
 		}
+	}
+}
+
+// The real clean filter keeps a writing Git process inside Repo.Local while
+// readers try the engine's branch copy and fixture entry point.
+func holdFixtureWriter(t *testing.T, f *fixture) func() {
+	marker := filepath.Join(t.TempDir(), "started")
+	proceed := filepath.Join(t.TempDir(), "continue")
+	args := childArgs("git-block", marker, proceed)
+	for i := range args {
+		args[i] = "'" + strings.ReplaceAll(filepath.ToSlash(args[i]), "'", "'\\''") + "'"
+	}
+	f.gitCmd("config", "filter.block.clean", strings.Join(args, " "))
+	f.write(".gitattributes", "blocked.txt filter=block\n")
+	f.write("blocked.txt", "writer\n")
+	done := make(chan error, 1)
+	go func() { _, err := f.git.Local(f.ctx, f.dir, "add", "blocked.txt"); done <- err }()
+	released := false
+	release := func() {
+		if released {
+			return
+		}
+		released = true
+		if err := os.WriteFile(proceed, []byte("go"), 0600); err != nil {
+			t.Error(err)
+		}
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("writing Git did not finish")
+		}
+	}
+	t.Cleanup(release)
+	if err := waitGitMarker(marker); err != nil {
+		t.Fatal(err)
+	}
+	return release
+}
+
+func waitGitMarker(path string) error {
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		if _, err := os.Stat(path); err == nil {
+			return nil
+		} else if !os.IsNotExist(err) {
+			return err
+		}
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			return fmt.Errorf("Git marker wait timed out")
+		}
+	}
+}
+
+func blockGitFilter(marker, proceed string) error {
+	if err := os.WriteFile(marker, []byte("started"), 0600); err != nil {
+		return err
+	}
+	if err := waitGitMarker(proceed); err != nil {
+		return err
+	}
+	_, err := io.Copy(os.Stdout, os.Stdin)
+	return err
+}
+
+func TestEngineWrapperSharesRepoLock(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.e = New(Deps{Git: &countedBuildGit{Git: &pushGit{Git: f.git}}, ProjectPath: t.TempDir(), Branch: "main"})
+	repo, err := f.e.repo(f.ctx, "goal/g1")
+	if err == nil {
+		t.Fatal("missing branch accepted")
+	}
+	f.gitCmd("branch", "goal/g1", "main")
+	repo, err = f.e.repo(f.ctx, "goal/g1")
+	if err != nil || f.e.opened != f.git {
+		t.Fatalf("wrapper repository: %p, %v", f.e.opened, err)
+	}
+	release := holdFixtureWriter(t, f)
+	ctx, cancel := context.WithTimeout(f.ctx, 250*time.Millisecond)
+	defer cancel()
+	if _, err := repo.Head(ctx); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("branch reader bypassed writer: %v", err)
+	}
+	release()
+	if head, err := repo.Head(f.ctx); err != nil || head != f.base {
+		t.Fatalf("reader after writer: %s, %v", head, err)
+	}
+}
+
+func TestFixtureGitUsesEngineRepo(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	if _, err := f.e.repo(f.ctx, "main"); err != nil {
+		t.Fatal(err)
+	}
+	release := holdFixtureWriter(t, f)
+	started, done := make(chan struct{}), make(chan string, 1)
+	go func() { close(started); done <- f.gitCmd("rev-parse", "HEAD") }()
+	<-started
+	select {
+	case head := <-done:
+		t.Fatalf("fixture reader bypassed writer: %s", head)
+	case <-time.After(250 * time.Millisecond):
+	}
+	release()
+	select {
+	case head := <-done:
+		if head != f.base {
+			t.Fatal(head)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("fixture reader did not finish after writer")
 	}
 }

@@ -466,3 +466,5 @@ func TestE2ELandedPRStateWarning(t *testing.T) {
 		})
 	}
 }
+
+func (g *publicationGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

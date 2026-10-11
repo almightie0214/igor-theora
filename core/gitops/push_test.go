@@ -50,7 +50,7 @@ func TestPushEnvironmentReadsSystemConfig(t *testing.T) {
 	for _, tc := range []struct {
 		extra []string
 		want  string
-	}{{nil, "GIT_CONFIG_NOSYSTEM=1"}, {pushEnvironment, "GIT_CONFIG_NOSYSTEM=0"}} {
+	}{{nil, "GIT_CONFIG_NOSYSTEM=1"}, {pushEnvironment(), "GIT_CONFIG_NOSYSTEM=0"}} {
 		cmd := exec.Command("git")
 		cmd.Env = gitEnvironment(tc.extra)
 		var got []string

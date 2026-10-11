@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -133,3 +134,5 @@ func TestTellAfterMaestroSnapshotGetsNextPacket(t *testing.T) {
 		t.Fatal("late message was lost or retriggered")
 	}
 }
+
+func (g *tellBoundaryGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
