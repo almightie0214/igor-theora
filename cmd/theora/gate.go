@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
@@ -23,6 +25,9 @@ func gateCommand(ctx context.Context, project string, out io.Writer) (int, error
 	if err != nil {
 		return 2, fmt.Errorf("parse theora.gate.json: %w", err)
 	}
+	if _, err := fmt.Fprintf(out, "revision: %s\n", gateRevision(ctx, project)); err != nil {
+		return 1, err
+	}
 	report, runErr := gate.Run(ctx, project, definition.Commands, gate.Options{Timeout: time.Duration(definition.Timeout)})
 	for _, command := range report.Commands {
 		_, err := fmt.Fprintf(out, "argv: %q\nexit code: %d\nstdout (truncated=%t):\n%s\nstderr (truncated=%t):\n%s\n", command.Argv, command.ExitCode, command.StdoutTruncated, command.Stdout, command.StderrTruncated, command.Stderr)
@@ -30,10 +35,33 @@ func gateCommand(ctx context.Context, project string, out io.Writer) (int, error
 			return 1, errors.Join(runErr, err)
 		}
 	}
+	if _, err := fmt.Fprintf(out, "revision: %s\n", gateRevision(ctx, project)); err != nil {
+		return 1, errors.Join(runErr, err)
+	}
 	if !report.Passed {
 		return 1, runErr
 	}
 	return 0, nil
+}
+
+func gateRevision(ctx context.Context, project string) string {
+	// RunCommand excludes Git overrides and locale variables from the environment.
+	head, err := gate.RunCommand(ctx, project, []string{"git", "rev-parse", "HEAD"}, gate.Options{})
+	if errors.Is(err, exec.ErrNotFound) || (err != nil && strings.Contains(string(head.Stderr), "fatal: not a git repository")) {
+		return "none"
+	}
+	revision := strings.TrimSpace(string(head.Stdout))
+	if err != nil || head.StdoutTruncated || len(revision) != 40 {
+		return "unknown"
+	}
+	status, err := gate.RunCommand(ctx, project, []string{"git", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}, gate.Options{})
+	if err != nil {
+		return "unknown"
+	}
+	if len(status.Stdout) != 0 {
+		return revision + " dirty"
+	}
+	return revision + " clean"
 }
 
 func draftGate(project string, out io.Writer) error {
