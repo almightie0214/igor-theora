@@ -23,7 +23,7 @@ func (h GitHub) run(ctx context.Context, args ...string) (CommandResult, error) 
 	if args[1] != "list" && args[1] != "create" {
 		n, err := strconv.Atoi(args[2])
 		if err != nil || n <= 0 {
-			return CommandResult{ExitCode: -1}, errors.New("PR number must be positive")
+			return CommandResult{ExitCode: -1}, fmt.Errorf("%s number must be positive", args[0])
 		}
 	}
 	name := h.Executable
@@ -82,6 +82,15 @@ func (h GitHub) CreateIssue(ctx context.Context, title, bodyFile string) (int, s
 	}
 	n, link, err := createdNumber(r.Stdout, "issues")
 	return n, link, records, err
+}
+
+func (h GitHub) CloseIssue(ctx context.Context, n int, comment string) ([]CommandResult, error) {
+	args := []string{"issue", "close", strconv.Itoa(n)}
+	if comment != "" {
+		args = append(args, "--comment", comment)
+	}
+	r, err := h.run(ctx, args...)
+	return []CommandResult{r}, err
 }
 
 func createdNumber(output, kind string) (int, string, error) {

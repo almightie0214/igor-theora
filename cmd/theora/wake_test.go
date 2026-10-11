@@ -272,7 +272,7 @@ func testWakeWrite(t *testing.T, command string, uiPost, closed bool) {
 	} else {
 		var stderr bytes.Buffer
 		args := append(strings.Fields(command), values...)
-		code := execute(context.Background(), args, dir, io.Discard, &stderr, address)
+		code := executeWithIssues(context.Background(), args, dir, io.Discard, &stderr, address, testIssues())
 		if code != 0 {
 			t.Fatalf("write: %d %s", code, stderr.String())
 		}

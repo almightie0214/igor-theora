@@ -21,7 +21,7 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 	}
 	defer rollback(tx, &err)
 	now := timestamp(time.Now())
-	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,summary,design,seq,created_at) SELECT ?,?,?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals", goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, now); err != nil {
+	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,summary,design,issue,seq,created_at) SELECT ?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals", goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, goal.Issue, now); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
 	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {

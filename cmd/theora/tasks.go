@@ -24,6 +24,9 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 			code = 1
 		}
 	}()
+	if a.stderr == nil {
+		a.stderr = io.Discard
+	}
 	switch a.command {
 	case "goal add", "goal update":
 		path := a.values[0]
@@ -33,7 +36,9 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		if a.command == "goal update" {
 			return updateGoal(ctx, s, path, out, a.wakeAt)
 		}
-		return addGoal(ctx, s, path, project, a.wakeAt)
+		return addGoal(ctx, s, path, project, a.issues, a.stderr, a.wakeAt)
+	case "goal issue":
+		return goalIssueCommand(ctx, s, a, project, out, a.stderr)
 	case "goal close":
 		if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
 			return 2, errors.New("goal and close reason must not be blank")
@@ -59,7 +64,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 	return commandCode(err), err
 }
 
-func addGoal(ctx context.Context, s *store.Store, path, project string, addresses ...string) (int, error) {
+func addGoal(ctx context.Context, s *store.Store, path, project string, issues *goalIssues, stderr io.Writer, addresses ...string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
@@ -68,7 +73,7 @@ func addGoal(ctx context.Context, s *store.Store, path, project string, addresse
 	if err != nil {
 		return 2, goalSpecError(ctx, project, data, err)
 	}
-	err = s.AddGoal(ctx, goal, tasks, edges)
+	err = issueService(project, issues).register(ctx, s, goal, tasks, edges, stderr)
 	var invalid *graph.SpecError
 	if errors.As(err, &invalid) {
 		return 2, err

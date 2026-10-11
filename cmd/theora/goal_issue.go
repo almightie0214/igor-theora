@@ -1,0 +1,194 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type issueHosting interface {
+	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
+	CloseIssue(context.Context, int, string) ([]gitops.CommandResult, error)
+}
+
+type goalIssues struct {
+	host issueHosting
+	wait func(context.Context, time.Duration) error
+}
+
+func issueService(project string, supplied *goalIssues) *goalIssues {
+	if supplied != nil {
+		return supplied
+	}
+	return &goalIssues{host: gitops.GitHub{ProjectPath: project}, wait: func(ctx context.Context, d time.Duration) error {
+		timer := time.NewTimer(d)
+		defer timer.Stop()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-timer.C:
+			return nil
+		}
+	}}
+}
+
+// The CLI cannot import release; keep this registration card in its CLI owner.
+func issueCard(goal graph.Goal, tasks []graph.Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "This is a backup copy; the local Theora Goal card is authoritative.\n\n# %s: %s\n\n## Summary\n\n%s\n\n## Specification\n\n%s\n\n## Tasks\n", goal.ID, goal.Title, goal.Summary, goal.Spec)
+	for _, task := range tasks {
+		mark := " "
+		if task.Status == graph.Done {
+			mark = "x"
+		}
+		fmt.Fprintf(&b, "- [%s] %s: %s\n", mark, task.ID, task.Title)
+	}
+	fmt.Fprintf(&b, "\n## Design\n\n%s\n", goal.Design)
+	return b.String()
+}
+
+func issueExit(records []gitops.CommandResult) int {
+	if len(records) == 0 {
+		return -1
+	}
+	return records[len(records)-1].ExitCode
+}
+
+func (g *goalIssues) create(ctx context.Context, goal graph.Goal, tasks []graph.Task) (number int, warning string, err error) {
+	if strings.HasPrefix(goal.ID, "theora-") {
+		return 0, "", nil
+	}
+	file, err := os.CreateTemp("", "theora-issue-*.md")
+	if err != nil {
+		return 0, "", fmt.Errorf("create issue card: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.Remove(file.Name())) }()
+	_, err = io.WriteString(file, issueCard(goal, tasks))
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return 0, "", fmt.Errorf("write issue card: %w", err)
+	}
+	exit := -1
+	for attempt := 0; attempt < 5; attempt++ {
+		if err := ctx.Err(); err != nil {
+			return 0, "", err
+		}
+		n, _, records, callErr := g.host.CreateIssue(ctx, goal.Title, file.Name())
+		if callErr == nil {
+			return n, "", nil
+		}
+		exit = issueExit(records)
+		if attempt < 4 {
+			if err := g.wait(ctx, 12*time.Second); err != nil {
+				return 0, "", err
+			}
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return 0, "", err
+	}
+	return 0, fmt.Sprintf("issue not created (exit %d); the Goal waits until 'theora goal issue %s' succeeds", exit, goal.ID), nil
+}
+
+func (g *goalIssues) close(ctx context.Context, goal string, n int, out io.Writer) error {
+	records, err := g.host.CloseIssue(context.WithoutCancel(ctx), n, "")
+	if err == nil {
+		return nil
+	}
+	_, writeErr := fmt.Fprintf(out, "WARN Goal %s issue close (exit %d)\n", goal, issueExit(records))
+	return writeErr
+}
+
+type goalExistsError struct{ id string }
+
+func (e *goalExistsError) Error() string { return "Goal already exists: " + e.id }
+
+// register is shared by CLI and console, including all five creation attempts.
+func (g *goalIssues) register(ctx context.Context, s *store.Store, goal graph.Goal, tasks []graph.Task, edges []graph.Edge, out io.Writer) error {
+	_, err := s.Goal(ctx, goal.ID)
+	if err == nil {
+		return &goalExistsError{id: goal.ID}
+	}
+	if !errors.Is(err, store.ErrGoalNotFound) {
+		return err
+	}
+	n, warning, err := g.create(ctx, goal, tasks)
+	goal.Issue = n
+	if err != nil {
+		if goal.Issue != 0 {
+			err = errors.Join(err, g.close(ctx, goal.ID, goal.Issue, out))
+		}
+		return err
+	}
+	if warning != "" {
+		if _, err := fmt.Fprintf(out, "WARN Goal %s registration: %s\n", goal.ID, warning); err != nil {
+			return err
+		}
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		if goal.Issue != 0 {
+			err = errors.Join(err, g.close(ctx, goal.ID, goal.Issue, out))
+		}
+		return err
+	}
+	return nil
+}
+
+func goalIssueCommand(ctx context.Context, s *store.Store, a arguments, project string, out, stderr io.Writer) (int, error) {
+	id, err := resolveGoalArg(ctx, s, a.values[0])
+	if err != nil {
+		return commandCode(err), err
+	}
+	goal, err := s.Goal(ctx, id)
+	if err != nil {
+		return 1, err
+	}
+	if goal.Issue != 0 {
+		_, err = fmt.Fprintln(out, goal.Issue)
+		return resultCode(err), err
+	}
+	if goal.LandedCommit != "" {
+		return 1, errors.New("cannot create issue for a Goal merged into main")
+	}
+	tasks, err := s.Tasks(ctx, id)
+	if err != nil {
+		return 1, err
+	}
+	service := issueService(project, a.issues)
+	n, warning, err := service.create(ctx, goal, tasks)
+	if err != nil {
+		if n != 0 {
+			err = errors.Join(err, service.close(ctx, id, n, stderr))
+		}
+		return 1, err
+	}
+	if n != 0 {
+		written, setErr := s.SetGoalIssueIfMissing(ctx, id, n)
+		err = errors.Join(err, setErr)
+		if !written || err != nil {
+			err = errors.Join(err, service.close(ctx, id, n, stderr))
+		}
+		if err == nil {
+			connectWake(a.wakeAt)
+			current, readErr := s.Goal(ctx, id)
+			err = readErr
+			n = current.Issue
+		}
+	}
+	if warning != "" {
+		_, writeErr := fmt.Fprintf(stderr, "WARN Goal %s issue: %s\n", id, warning)
+		return 1, errors.Join(err, writeErr)
+	}
+	if err == nil && n != 0 {
+		_, err = fmt.Fprintln(out, n)
+	}
+	return resultCode(err), err
+}
