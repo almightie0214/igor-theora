@@ -107,8 +107,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	}
 	if role == "reviewer" {
 		spec.DiffBases = a.diffBases
-	}
-	if writer {
+	} else if writer {
 		if role == "implementer" {
 			if s.Roles.Babysitter.Provider != "" {
 				spec.Watch = e.watchCallback(a, spec.OutputDir)

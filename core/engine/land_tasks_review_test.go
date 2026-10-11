@@ -86,7 +86,7 @@ func largeSyncMain(t *testing.T, f *fixture, head string) (string, string) {
 }
 
 func TestSyncReviewLargeConflictDiffStartsReview(t *testing.T) {
-	t.Parallel()
+	// Run the large Git/JSON fixture before the parallel lifecycle tests.
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
 	head := f.task("t1").MergedCommit

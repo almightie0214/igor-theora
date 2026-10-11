@@ -81,13 +81,7 @@ func runSyncSecondSubmit(t *testing.T, stage string, maxRounds int) {
 		}
 		return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": first + "second submit\n"}), toolCall("submit", map[string]any{"summary": "Sync second submit", "tests_run": []string{}, "dispositions": dispositions})), nil
 	})
-	f.provider.set("sync-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if stage == "review" && n == 0 {
-			return rejectReview(), nil
-		}
-		requireText(t, req.Items[0].Text, "Sync second submit", "## Conflict file t1.txt: "+head+"..", "## Conflict file t1.txt: "+main+"..", "+second submit")
-		return passReview(), nil
-	})
+	f.provider.set("sync-1/reviewer", syncSecondReview(t, head, main, stage))
 	enableRelease(f)
 	landOnce(f)
 	f.done()
@@ -96,6 +90,21 @@ func runSyncSecondSubmit(t *testing.T, stage string, maxRounds int) {
 		attempt = 1
 	}
 	checkSyncSecondSubmit(t, f, attempt)
+}
+
+func syncSecondReview(t *testing.T, head, main, stage string) script {
+	return func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if stage == "review" && n == 0 {
+			return rejectReview(), nil
+		}
+		requireText(t, req.Items[0].Text, "Sync second submit", "Goal head: "+head, "main: "+main, "충돌 파일:\nt1.txt")
+		if (stage == "review" && n == 1) || (stage == "gate" && n == 0) {
+			return response(syncDiffCall("head", head, "t1.txt"), syncDiffCall("main", main, "t1.txt")), nil
+		}
+		requireText(t, syncDiffOutput(t, req, "head"), "+second submit")
+		requireText(t, syncDiffOutput(t, req, "main"), "+second submit")
+		return passReview(), nil
+	}
 }
 
 func checkSyncSecondSubmit(t *testing.T, f *fixture, attempt int) {
