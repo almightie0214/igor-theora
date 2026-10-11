@@ -87,8 +87,19 @@ const (
 
 func gitSubcommand(args []string) int {
 	i := 0
-	for i < len(args) && args[i] == "--literal-pathspecs" {
-		i++
+	for i < len(args) {
+		if args[i] == "--literal-pathspecs" {
+			i++
+			continue
+		}
+		if args[i] != "-c" || i+1 == len(args) {
+			break
+		}
+		key, _, assigned := strings.Cut(args[i+1], "=")
+		if !assigned || (key != "user.name" && key != "user.email") {
+			break
+		}
+		i += 2
 	}
 	return i
 }

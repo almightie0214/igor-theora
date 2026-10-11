@@ -228,8 +228,9 @@ func (r *Repo) run(ctx context.Context, dir string, input io.Reader, env []strin
 }
 
 // Local executes a local subcommand through this repository's shared lock.
-// Network subcommands and global options are refused. Output uses the same
-// capture limit as other repository operations.
+// Network subcommands are refused. Only author identity configuration and
+// literal path handling may precede the command; other global options are
+// refused. Output uses the same capture limit as other repository operations.
 func (r *Repo) Local(ctx context.Context, dir string, args ...string) (string, error) {
 	if classifyGit(args) == gitNetwork {
 		return "", errors.New("git Local refuses network subcommands")
