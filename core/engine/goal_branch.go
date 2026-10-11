@@ -161,13 +161,17 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
 		if prior, ok := e.designSynced[card.ID]; ok && prior == key {
 			continue
 		}
-		if done, err := e.syncGoalDesign(ctx, card, head); err != nil || !done {
-			return done, err
-		}
 		if e.designSynced == nil {
 			e.designSynced = make(map[string]designSyncKey)
 		}
+		// Tick holds mu throughout this check, so no caller observes this
+		// provisional key. Failure or a successful write removes it; only a
+		// successful read-only synchronization leaves the observed head cached.
 		e.designSynced[card.ID] = key
+		if done, err := e.syncGoalDesign(ctx, card, head); err != nil || !done {
+			delete(e.designSynced, card.ID)
+			return done, err
+		}
 	}
 	return true, nil
 }

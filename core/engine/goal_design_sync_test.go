@@ -107,10 +107,21 @@ func TestGoalDesignSyncAfterHeadMove(t *testing.T) {
 		t.Fatalf("head move queries: files=%d bases=%d; want 2,0", files, bases)
 	}
 	corrected := f.gitCmd("rev-parse", "goal/g1")
+	// Undo the automatic design commit before the next observation. The head
+	// that needed correction must not be remembered as already synchronized.
+	f.gitCmd("update-ref", "refs/heads/goal/g1", moved, corrected)
+	f.tick()
+	if f.gitCmd("rev-parse", "goal/g1^") != moved || f.gitCmd("show", "goal/g1:docs/design/g1.md") != "Card design" {
+		t.Fatal("rolled-back design commit was skipped instead of corrected again")
+	}
+	if _, files, _ := g.counts("g1"); files != 3 {
+		t.Fatalf("rolled-back head was not queried again: files=%d", files)
+	}
+	corrected = f.gitCmd("rev-parse", "goal/g1")
 	for range 3 {
 		f.tick()
 	}
-	if _, files, _ := g.counts("g1"); files != 3 || f.gitCmd("rev-parse", "goal/g1") != corrected {
+	if _, files, _ := g.counts("g1"); files != 4 || f.gitCmd("rev-parse", "goal/g1") != corrected {
 		t.Fatalf("corrected head was not checked once then skipped: files=%d", files)
 	}
 }
