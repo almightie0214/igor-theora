@@ -56,9 +56,12 @@ func (rn *Runner) finishPushed(ctx context.Context, r *Run, remote string) (bool
 		r.PastHead = value.Head
 		return false, nil
 	}
-	in.Gate, in.GateOutput, err = rn.validatedGate(ctx, prior, r.RunID, value.Head)
-	if err != nil {
-		return false, err
+	in.GateSkipped = value.Gate == "skipped"
+	if !in.GateSkipped {
+		in.Gate, in.GateOutput, err = rn.validatedGate(ctx, prior, r.RunID, value.Head)
+		if err != nil {
+			return false, err
+		}
 	}
 	r.GateOutput = in.GateOutput
 	r.Result = value
@@ -112,7 +115,7 @@ func (rn *Runner) validatedGate(ctx context.Context, prior store.Run, before int
 }
 
 func validatedFor(v *Result, r *Run, head string) bool {
-	return v != nil && v.Goal == r.Task.GoalID && v.PR == r.Result.PR && v.PR > 0 && v.Head == head && head != "" && v.Gate == "pass" && v.Verdict != nil && *v.Verdict == "pass" && v.Needs == "" && !releaseHasBlocking(v.Findings)
+	return v != nil && v.Goal == r.Task.GoalID && v.PR == r.Result.PR && v.PR > 0 && v.Head == head && head != "" && (v.Gate == "pass" || v.Gate == "skipped") && v.Verdict != nil && *v.Verdict == "pass" && v.Needs == "" && !releaseHasBlocking(v.Findings)
 }
 
 func (rn *Runner) pushedHead(ctx context.Context, r *Run, main string) (store.Run, *Result, error) {

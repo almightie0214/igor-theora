@@ -95,6 +95,7 @@ type Role struct {
 type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter, Curator Role }
 
 type Limits struct {
+	LandGate                                    bool
 	SharedPaths                                 []string
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
 	MaxTotalTokens, NoProgressWindow            int

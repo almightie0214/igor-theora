@@ -68,6 +68,7 @@ type Roles struct {
 }
 
 type Limits struct {
+	LandGate               bool     `json:"land_gate"`
 	SharedPaths            []string `json:"shared_paths"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
 	MaxAttempts            int      `json:"max_attempts"`
@@ -117,6 +118,7 @@ func Default(projectPath, roleContracts string) Config {
 			Briefer:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Limits: Limits{
+			LandGate:         true,
 			SharedPaths:      []string{"docs/", "theora.budget.json"},
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,

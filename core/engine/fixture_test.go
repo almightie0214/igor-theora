@@ -273,7 +273,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	return f
 }
 func fixtureLimits() Limits {
-	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
+	return Limits{LandGate: true, MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 		MaxTotalTokens: 4000000, NoProgressWindow: 4,
 		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
 		TickInterval:           5 * time.Second,

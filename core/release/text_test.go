@@ -127,6 +127,25 @@ func assertReleaseExcerpt(t *testing.T, got, original string) {
 	}
 }
 
+func TestBuildReleaseSkippedGate(t *testing.T) {
+	t.Parallel()
+	in := releaseTextInput()
+	in.Gate, in.GateOutput, in.GateSkipped = gate.Report{}, "", true
+	pass := agent.Review{Verdict: "pass"}
+	for _, text := range []string{Packet(in), PRBody(in), Comment(in, pass, false)} {
+		if !strings.Contains(text, "착륙 gate 꺼짐(limits.land_gate=false), Task gate 결과만 있다") || strings.Contains(text, "exit 0") || strings.Contains(text, "gate 실패") {
+			t.Fatal("skipped gate misrepresented", text)
+		}
+	}
+	if text := Comment(in, pass, false); !strings.Contains(text, "## Verdict: PASS") {
+		t.Fatal(text)
+	}
+	review := agent.Review{Verdict: "changes_requested", Findings: releaseTextFindings()}
+	if text := Comment(in, review, false); !strings.Contains(text, "## Verdict: CHANGES_REQUESTED") || !strings.Contains(text, "2. [blocking]") || strings.Contains(text, "gate 실패") {
+		t.Fatal("disabled gate hid review findings", text)
+	}
+}
+
 func TestReleaseReviewerContract(t *testing.T) {
 	t.Parallel()
 	cwd, err := os.Getwd()
