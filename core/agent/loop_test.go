@@ -93,7 +93,7 @@ func TestLoopEndsOnAskUser(t *testing.T) {
 
 func TestSubmitReviewConsistency(t *testing.T) {
 	t.Parallel()
-	s, p := testSpec(t, response(call("submit_review", `{"verdict":"changes_requested","findings":[],"summary":"bad"}`)), response(call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok"}`)))
+	s, p := testSpec(t, response(call("submit_review", `{"verdict":"changes_requested","findings":[],"summary":"bad","prior":[]}`)), response(call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)))
 	s.Role = "reviewer"
 	r, err := Run(context.Background(), s)
 	if err != nil || r.Review.Verdict != "pass" || !strings.Contains(p.requests[1].Items[len(p.requests[1].Items)-1].Output, "blocking") {

@@ -88,7 +88,7 @@ func TestRestartReviewFixKeepsFindingsAndPacket(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -153,7 +153,7 @@ func TestRestartEmptyFixRunUsesRoundMessage(t *testing.T) {
 					if n == 1 {
 						return rejectReview(), nil
 					}
-					return passReview(), nil
+					return passReview(1), nil
 				})
 			}
 			var dispositions []agent.Disposition
@@ -210,7 +210,9 @@ func seedEmptyFix(t *testing.T, f *fixture, a *attemptState, stage string) {
 	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return passReview(), nil })
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return passPacketReview(req), nil
+	})
 	_, err = f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 2, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)

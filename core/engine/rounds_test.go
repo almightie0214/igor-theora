@@ -58,7 +58,7 @@ func TestE2EReviewRejectionThenPass(t *testing.T) {
 		if len(req.Items) != 1 {
 			t.Error("reviewer conversation is not fresh")
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -73,10 +73,10 @@ func TestE2EReviewRejectionThenPass(t *testing.T) {
 	}
 }
 func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
-	t.Parallel()
+	// Each scenario runs four capture/gate cycles within one fixture wait.
+	// Keep both scenarios serial and outside the package's parallel Git load.
 	for _, stage := range []string{"gate", "review"} {
 		t.Run(stage, func(t *testing.T) {
-			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 2
 			f.deps.Limits.MaxFixRounds = 2
@@ -92,7 +92,12 @@ func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
 				return resp, nil
 			})
 			if stage == "review" {
-				f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return rejectReview(), nil })
+				f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+					if n%2 == 1 {
+						return rejectReview(1), nil
+					}
+					return rejectReview(), nil
+				})
 			}
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 			task := f.task("t1")

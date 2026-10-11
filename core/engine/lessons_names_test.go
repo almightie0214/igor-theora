@@ -52,11 +52,11 @@ func checkLessonGoalName(t *testing.T, id string) {
 		}
 		return pairSubmit("source.txt", "fixed\n", dispositions), nil
 	})
-	f.provider.set("source/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("source/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return pairReview(findings), nil
 		}
-		return passReview(), nil
+		return passPacketReview(req), nil
 	})
 	f.until(func() bool { return goalTask(t, f, id, "source").Status == graph.Done })
 	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: id, ID: "source"}, nil)

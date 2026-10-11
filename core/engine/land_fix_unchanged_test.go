@@ -220,7 +220,7 @@ func TestE2ELandReviewFixUnchangedNeedsRejected(t *testing.T) {
 				{Severity: "blocking", File: "t1.txt", Summary: "Check scope", Reason: "Needs evidence"},
 			}
 			f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
-				return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": findings, "summary": "Needs evidence"})), nil
+				return response(toolCall("submit_review", map[string]any{"verdict": "changes_requested", "findings": findings, "summary": "Needs evidence", "prior": []agent.PriorFinding{}})), nil
 			})
 			f.provider.set("fix-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				requireText(t, requestText(req), "# Findings", "Check behavior", "Check scope")
@@ -229,7 +229,7 @@ func TestE2ELandReviewFixUnchangedNeedsRejected(t *testing.T) {
 			f.provider.set("fix-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				checkUnchangedFixPacket(t, req, head)
 				requireText(t, req.Items[0].Text, "# Prior findings", "1. rejected: Behavior already correct", "2. rejected: Scope already correct")
-				return passReview(), nil
+				return passReview(1, 2), nil
 			})
 			f.e.deps.Gate = &landFlakeGate{lands: 1}
 			enableRelease(f)

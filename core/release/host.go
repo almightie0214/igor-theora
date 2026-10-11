@@ -15,6 +15,7 @@ type Host interface {
 	Sync(context.Context, string, string, string) (string, error)
 	DeleteBranch(context.Context, string, string, string) error
 	Gate(context.Context, *Run) (gate.Report, string, error)
+	// Review must pass Run.PriorFindings to the agent with the supplied packet.
 	Review(context.Context, *Run, string) (agent.Review, store.Usage, error)
 	Finish(context.Context, *Run, error) error
 	RemoveTree(context.Context, string) error

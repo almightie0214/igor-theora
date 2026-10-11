@@ -39,7 +39,7 @@ func TestE2ELandSkipsGoalReviewAfterSyncOnly(t *testing.T) {
 }
 
 func TestE2ELandFixLimit(t *testing.T) {
-	t.Parallel()
+	// Three fix-and-land cycles share one wait; run without parallel Git load.
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
 	f.e.deps.Gate = oneLandFailure{}
@@ -102,11 +102,11 @@ func TestE2EFixTaskDoesNotBlockOtherGoals(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
-	f.provider.set("/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passPacketReview(req), nil
 	})
 	holding := make(chan struct{})
 	entered := make(chan struct{})
@@ -166,7 +166,7 @@ func TestSyncReviewIncludesEditsOutsideConflictFiles(t *testing.T) {
 			return response(syncDiffCall("outside", head, "outside.txt")), nil
 		}
 		requireText(t, syncDiffOutput(t, req, "outside"), "@@", "+added in fix round")
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	enableRelease(f)
 	landOnce(f)

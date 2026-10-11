@@ -52,6 +52,6 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 1. **테스트 준비.** 이 Task의 의도된 계약 변경 때문에 실패하는 기존 `_test.go`는 패키지와 관계없이 준비 부분(fixture·setup·테스트 입력·fake 응답)만 고친다. 단언·기대값·timeout은 spec이 그 동작을 바꾸는 경우가 아니면 바꾸지 않고, 테스트를 지우거나 건너뛰지 않는다.
 2. **같은 패키지의 production.** 변경 허용 경로에 있는 production 파일과 같은 디렉터리의 production 파일은 다음 때만 고친다. (a) 이 Task의 gate 실패나 review finding의 원인이 그 파일에 있다고 확인했고, 수정이 없으면 실패하는 회귀 테스트를 함께 넣는다. (b) 허용된 변경에 기계적으로 딸린 선언이다 (타입 필드, enum·검증 값, schema 설명 문자열).
 3. **제한.** 이 규칙으로 새 공개 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback을 넣지 않는다 (§3.2는 그대로다). 다른 패키지의 production, 설계 계약을 바꾸는 변경, 운영 데이터는 지금처럼 묻는다.
-4. **기록과 판정.** implementer는 submit `summary`의 본문(첫 줄 뒤)에 파일마다 `adjacent 1|2a|2b: <근거>`를 적는다 (reviewer packet의 `# Implementer claims`에는 summary만 실린다. `notes`는 reviewer에게 가지 않는다). reviewer는 허용 경로 밖 파일이 이 근거와 1~3에 맞으면 범위 위반으로 보지 않고, 근거가 없거나 규칙 밖이면 blocking으로 올린다. Maestro는 이 두 종류의 needs_input을 escalate하지 않고 규칙대로 진행하라고 answer한다.
+4. **기록과 판정.** implementer는 submit `adjacent` 배열에 파일마다 `{"file": "<경로>", "rule": "1"|"2a"|"2b", "reason": "<근거>"}`를 적는다 (최대 50개, file 중복 금지). reviewer packet은 allowed가 있으면 허용 경로 밖 파일과 근거를 대조하고, 없으면 `# Adjacent changes`에 항목을 그대로 싣는다. `notes`는 reviewer에게 가지 않는다. reviewer는 허용 경로 밖 파일이 이 근거와 1~3에 맞으면 범위 위반으로 보지 않고, 근거가 없거나 규칙 밖이면 blocking으로 올린다. Maestro는 이 두 종류의 needs_input을 escalate하지 않고 규칙대로 진행하라고 answer한다.
 5. **정본.** 규칙 안의 사례는 설계 파일에 따로 적지 않는다. 규칙 밖의 승인만 그 Goal의 설계 파일에 적는다 (Goal 브랜치 뒤에는 `goal update`의 `design`으로, p2-goal-branch 3-1).
 

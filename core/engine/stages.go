@@ -32,6 +32,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 	}
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec
+	a.packet.Allowed = a.task.Allowed
 	branch, err := goalRef(a.task.GoalID)
 	if err != nil {
 		return err
@@ -82,7 +83,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	a.packet.Role, a.packet.Round = role, a.round
 	l := s.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
-		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
+		RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), PriorFindings: len(a.packet.PriorFindings), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
 		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
 		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
 		RunID:    strconv.FormatInt(a.runID, 10), RunAllow: s.RunAllow, Clock: e.deps.Clock,
@@ -379,8 +380,13 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 	if len(a.findings) > 0 && len(a.packet.Dispositions) == 0 {
 		a.packet.Dispositions = a.reviewDispositions
 	}
+	a.packet.Allowed, a.packet.Adjacent = a.task.Allowed, a.submit.Adjacent
+	a.packet.OutsideAllowed = nil
 	a.packet.OutsideTouches = nil
 	for _, file := range files {
+		if len(a.task.Allowed) > 0 && !graph.CoversPath(a.task.Allowed, file) {
+			a.packet.OutsideAllowed = append(a.packet.OutsideAllowed, file)
+		}
 		if len(a.task.Touches) > 0 && !graph.TouchesOverlap([]string{file}, a.task.Touches) {
 			a.packet.OutsideTouches = append(a.packet.OutsideTouches, file)
 		}

@@ -103,7 +103,7 @@ func syncSecondReview(t *testing.T, head, main, stage string) script {
 		}
 		requireText(t, syncDiffOutput(t, req, "head"), "+second submit")
 		requireText(t, syncDiffOutput(t, req, "main"), "+second submit")
-		return passReview(), nil
+		return passPacketReview(req), nil
 	}
 }
 

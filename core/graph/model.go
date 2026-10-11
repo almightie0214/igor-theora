@@ -21,6 +21,8 @@ type Task struct {
 	Attempt                     int
 	BlockedReason, MergedCommit string
 	Touches                     []string
+	Allowed                     []string
+	AllowedSet                  bool
 	Seq                         int
 }
 

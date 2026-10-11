@@ -39,36 +39,44 @@ func (rn *Runner) prior(ctx context.Context, current int64, in *Input) error {
 		return err
 	}
 	for _, prior := range values {
-		if len(prior.Findings) == 0 {
+		// A completed empty review ends the search. A synthetic pass or a
+		// sync/gate/early-stop record does not replace the last actual review.
+		if prior.LastReview != nil {
+			prior.Findings = prior.LastReview.Findings
+		} else if prior.ReviewSkipped || (prior.Verdict == nil && len(prior.Findings) == 0) {
 			continue
 		}
 		in.PriorFindings = prior.Findings
-		if prior.AddedTask == "" {
+		if len(prior.Findings) == 0 || prior.AddedTask == "" {
 			return nil
 		}
-		task, err := rn.Store.Task(ctx, graph.TaskRef{GoalID: in.Goals[0].Goal.ID, ID: prior.AddedTask})
+		return rn.priorClaims(ctx, in, prior.AddedTask)
+	}
+	return nil
+}
+
+func (rn *Runner) priorClaims(ctx context.Context, in *Input, taskID string) error {
+	task, err := rn.Store.Task(ctx, graph.TaskRef{GoalID: in.Goals[0].Goal.ID, ID: taskID})
+	if err != nil {
+		return err
+	}
+	runs, err := rn.Store.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, &task.Attempt)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if run.Stage != "implement" || run.Status != "succeeded" {
+			continue
+		}
+		var claim agent.Submit
+		if err := json.Unmarshal([]byte(run.Result), &claim); err != nil {
+			return err
+		}
+		data, err := json.Marshal(claim.Dispositions)
 		if err != nil {
 			return err
 		}
-		runs, err := rn.Store.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, &task.Attempt)
-		if err != nil {
-			return err
-		}
-		for _, run := range runs {
-			if run.Stage != "implement" || run.Status != "succeeded" {
-				continue
-			}
-			var claim agent.Submit
-			if err := json.Unmarshal([]byte(run.Result), &claim); err != nil {
-				return err
-			}
-			data, err := json.Marshal(claim.Dispositions)
-			if err != nil {
-				return err
-			}
-			in.ImplementerClaims = append(in.ImplementerClaims, claim.Summary+"\nDispositions: "+string(data))
-		}
-		return nil
+		in.ImplementerClaims = append(in.ImplementerClaims, claim.Summary+"\nDispositions: "+string(data))
 	}
 	return nil
 }

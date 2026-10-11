@@ -34,16 +34,16 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 		if err := checkNewTask(task); err != nil {
 			return fmt.Errorf("insert task %s: %w", task.ID, err)
 		}
-		touches := task.Touches
-		if touches == nil {
-			touches = []string{}
-		}
-		data, err := json.Marshal(touches)
+		data, err := encodeTaskPaths(task.Touches)
 		if err != nil {
 			return fmt.Errorf("encode touches: %w", err)
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,status,attempt,blocked_reason,merged_commit,seq,created_at,updated_at)
-			SELECT ?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
+		allowed, err := encodeTaskPaths(task.Allowed)
+		if err != nil {
+			return fmt.Errorf("encode allowed: %w", err)
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,seq,created_at,updated_at)
+			SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
 		if err != nil {
 			return fmt.Errorf("insert task %s: %w", task.ID, err)
 		}
@@ -103,13 +103,20 @@ func checkNewTask(task graph.Task) error {
 	return nil
 }
 
+func encodeTaskPaths(paths []string) ([]byte, error) {
+	if paths == nil {
+		paths = []string{}
+	}
+	return json.Marshal(paths)
+}
+
 const goalColumns = "id,title,spec,summary,seq,design,issue,pr,landed_commit"
-const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq"
+const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,allowed"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
-	var touches string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq); err != nil {
+	var touches, allowed string
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &allowed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}
@@ -117,6 +124,12 @@ func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	}
 	if err := json.Unmarshal([]byte(touches), &task.Touches); err != nil {
 		return task, fmt.Errorf("decode touches: %w", err)
+	}
+	if err := json.Unmarshal([]byte(allowed), &task.Allowed); err != nil {
+		return task, fmt.Errorf("decode allowed: %w", err)
+	}
+	if len(task.Allowed) == 0 {
+		task.Allowed = nil
 	}
 	return task, nil
 }

@@ -119,7 +119,7 @@ func TestWatchDisabledForOtherRolesAndNil(t *testing.T) {
 			end := watchSubmit()
 			switch role {
 			case "reviewer":
-				end = call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok"}`)
+				end = call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)
 			case "maestro", "briefer":
 				end = call("reply", `{"text":"ok"}`)
 			case "babysitter":

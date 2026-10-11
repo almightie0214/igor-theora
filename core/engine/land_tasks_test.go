@@ -179,7 +179,7 @@ func TestE2ELandReviewFindingsAddFixTask(t *testing.T) {
 			return rejectReview(), nil
 		}
 		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "Dispositions:", "Changed the failing file and tested")
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	// Force attempt 1 to end after validation rejected an empty disposition array.
 	f.provider.set("fix-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
