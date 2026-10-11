@@ -143,9 +143,9 @@ export function goalLandingCard(g) {
  const links=['pr','issue'].map(kind=>{const link=g[kind+'_url'];return link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${kind==='pr'?'PR':'issue'} #${esc(g[kind])}</a>`:g[kind]?`${kind==='pr'?'PR':'issue'} #${esc(g[kind])}`:'';}).filter(Boolean).join(' · ');
  const cycle=(r.steps||[]).slice(Math.max(0,(r.steps||[]).lastIndexOf('sync')));
  const steps=r.run?Object.keys(names).map(step=>`<span class="chip">${step===r.step?(r.state==='running'?'●':['failed','interrupted'].includes(r.state)?'✕':'✓'):cycle.includes(step)?'✓':'○'} ${esc(step)} · ${esc(names[step])}</span>`).join(' '):'';
- const text=g.status==='landed'?'착륙 완료':g.status==='landing'||r.run?r.text||'착륙 대기':'';
+ const text=g.issue_wait?'issue 없음 — 대기':g.status==='landed'?'착륙 완료':g.status==='landing'||r.run?r.text||'착륙 대기':'';
  const log=r.task?`<a href="/task/${esc(g.id)}/${esc(r.task)}">로그 보기</a>`:'';
- return `<div class="goal-landing"><small>${esc(g.issue_wait?'issue 없음 — 대기':text)}</small><div class="row">${steps}</div><small>${links} ${log}</small></div>`;
+ return `<div class="goal-landing"><small>${esc(text)}</small><div class="row">${steps}</div><small>${links} ${log}</small></div>`;
 }
 export function doneTable(data) {
  const start=data.rows.length?(data.page-1)*50+1:0, end=data.rows.length?start+data.rows.length-1:0;
