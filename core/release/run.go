@@ -151,12 +151,16 @@ func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, a
 		return in, agent.Review{}, err
 	}
 	in.Gate, in.GateOutput, r.GateOutput = report, output, output
-	r.Result.Gate = "fail"
-	if !report.Passed {
-		r.Result.Needs = "fix"
-		return in, agent.Review{}, nil
+	in.GateSkipped = rn.SkipGate
+	r.Result.Gate = "skipped"
+	if !in.GateSkipped {
+		r.Result.Gate = "fail"
+		if !report.Passed {
+			r.Result.Needs = "fix"
+			return in, agent.Review{}, nil
+		}
+		r.Result.Gate = "pass"
 	}
-	r.Result.Gate = "pass"
 	draft, err := rn.pr(ctx, r, &in)
 	if err != nil {
 		return in, agent.Review{}, err
@@ -226,7 +230,11 @@ func (rn *Runner) sync(ctx context.Context, r *Run, remote string) error {
 }
 
 func (rn *Runner) gate(ctx context.Context, r *Run) (gate.Report, string, error) {
-	if err := rn.noteStep(ctx, r.RunID, "gate"); err != nil {
+	note := `{"land_step":"gate"}`
+	if rn.SkipGate {
+		note = `{"land_step":"gate","skipped":true}`
+	}
+	if err := rn.Store.AppendEvent(ctx, r.RunID, "note", note, rn.Clock.Now()); err != nil {
 		return gate.Report{}, "", err
 	}
 	if err := rn.Host.RemoveTree(ctx, r.Worktree); err != nil {
@@ -234,6 +242,9 @@ func (rn *Runner) gate(ctx context.Context, r *Run) (gate.Report, string, error)
 	}
 	if err := rn.Git.AddWorktree(ctx, r.Worktree, "", r.Candidate); err != nil {
 		return gate.Report{}, "", gitFailure(err)
+	}
+	if rn.SkipGate {
+		return gate.Report{}, "", nil
 	}
 	return rn.Host.Gate(ctx, r)
 }

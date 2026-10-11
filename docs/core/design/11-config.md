@@ -5,7 +5,7 @@
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
-  "limits": {"shared_paths": ["docs/", "theora.budget.json"],
+  "limits": {"land_gate": true, "shared_paths": ["docs/", "theora.budget.json"],
              "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "60s",
@@ -33,6 +33,8 @@ opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": 
 `limits.shared_paths`는 병렬 판정에서 제외할 경로 접두 목록이며 기본값은 `["docs/", "theora.budget.json"]`이다. touches와 같은 상대 경로 접두 검증(절대 경로·`..` 금지)을 적용하며 최대 50개다. 빈 배열은 공유 경로가 없음을 뜻한다. 다음 admission부터 적용한다 (§4.5·§17.46).
 
 `project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
+
+`limits.land_gate`는 bool이며 기본값은 `true`다. `false`면 다음 land run부터 착륙 gate 명령 실행을 건너뛰고 result의 `gate`를 `"skipped"`로 기록한다. 착륙 worktree는 Goal review가 읽을 정확한 candidate로 지금처럼 만든다. sync·Goal review·ff push와 Task gate는 그대로다 ([p2-land-gate-switch](../../design/p2-land-gate-switch.md)).
 
 `project`·`judge` 밖의 키는 저장하면 실행 중인 자식이 다음 tick에 바꿔 든다 (§17.46).
 
