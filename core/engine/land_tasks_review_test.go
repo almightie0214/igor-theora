@@ -101,6 +101,7 @@ func largeSyncMain(t *testing.T, f *fixture, head string) (string, string) {
 }
 
 func TestSyncReviewLargeConflictDiffStartsReview(t *testing.T) {
+	// Sequential: The review consumes the preceding sync implementation and its multibyte diff cutoffs.
 	// Run the large Git/JSON fixture before the parallel lifecycle tests.
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)

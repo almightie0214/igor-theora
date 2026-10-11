@@ -214,6 +214,8 @@ func TestPublicationRejectsPushOrderViolations(t *testing.T) {
 	for _, mode := range []string{"missing", "failed", "early", "remote-loss"} {
 		for _, mutation := range []string{"issue", "pr"} {
 			t.Run(mode+"/"+mutation, func(t *testing.T) {
+				t.Parallel()
+
 				f := newFixture(t, oneTask(), nil)
 				f.gitCmd("branch", "goal/g1", f.base)
 				// Even an already matching remote must not substitute for a push.
@@ -357,6 +359,8 @@ func TestE2EPublishFailureDoesNotBlockTasks(t *testing.T) {
 	t.Parallel()
 	for _, which := range []string{"push", "issue", "pr"} {
 		t.Run(which, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			h := newPublishHosting(f, "g1")
 			h.fail = which
@@ -404,7 +408,7 @@ func TestE2ETaskReviewCommentedOnGoalPR(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -449,6 +453,8 @@ func TestE2ELandedPRStateWarning(t *testing.T) {
 	t.Parallel()
 	for _, which := range []string{"OPEN", "failure"} {
 		t.Run(which, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			prepareRelease(f)
 			h := newPublishHosting(f, "g1")

@@ -75,6 +75,7 @@ func TestMaestroAdmissionBackoffAndAuth(t *testing.T) {
 }
 
 func TestMaestroOneAtATimeOutsideAttemptSlots(t *testing.T) {
+	// Sequential: The two Maestro jobs share one slot while the independent Task uses an attempt slot.
 	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}, {ID: "t3", Touches: []string{"t3.txt"}}}, nil)
 	blockForMaestro(f, "t2")

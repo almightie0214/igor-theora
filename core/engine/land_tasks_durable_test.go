@@ -122,7 +122,7 @@ func scriptAfterLandReset(t *testing.T, f *fixture, r *release.Run, kind string)
 	if kind == "review" {
 		f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 			requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "Dispositions:", "Changed the failing file and tested")
-			return passReview(), nil
+			return passReview(1), nil
 		})
 	}
 }
@@ -132,6 +132,8 @@ func TestLandTaskAdditionSurvivesResetAtEachWrite(t *testing.T) {
 	for _, kind := range []string{"review", "gate", "sync"} {
 		for _, cut := range []string{"note", "task", "result"} {
 			t.Run(kind+"_"+cut, func(t *testing.T) {
+				t.Parallel()
+
 				f := newFixture(t, oneTask(), nil)
 				prepareRelease(f)
 				r, task := plannedLand(t, f, kind)

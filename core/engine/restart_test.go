@@ -122,6 +122,8 @@ func TestRestartCarriesBudget(t *testing.T) {
 	t.Parallel()
 	for _, dimension := range []string{"tokens", "duration"} {
 		t.Run(dimension, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			task, a := seedRestartAttempt(t, f)
 			resp := response(codex.Item{Kind: "message", Role: "assistant", Text: "Working"})

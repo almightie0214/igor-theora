@@ -59,7 +59,7 @@ func TestBuildReleasePacket(t *testing.T) {
 		"Task t-a: Task A", "Task A requirements", "Task B requirements", "merged_commit: 0123456789abcdef",
 		"Design: docs/design/g-a.md", "# Design A\nDetailed Goal A contract",
 		"core/a.go | 2 ++", "Integration branch: core/p2", "gate passed", "1. [minor] core/a.go:3", "2. [blocking] core/b.go:9",
-		"해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다.",
+		"각 이전 finding의 해결 여부를 `prior`에 적는다. 해결되지 않았으면 새 finding에 `reraises`로 다시 올린다. 새 finding은 blocking만 올린다.",
 		"검증 대상이지 사실이 아니다", "submit.summary: Changed behavior", "submit.summary: Added test", "`submit_review`",
 	} {
 		if !strings.Contains(packet, want) {
@@ -159,9 +159,46 @@ func TestReleaseReviewerContract(t *testing.T) {
 	if n := utf8.RuneCount(data); n < 4000 || n > 16000 {
 		t.Fatalf("contract length=%d", n)
 	}
-	for _, want := range []string{"## Release review", "`# Release`", "`# Goals`", "merged unchanged into the release branch", "assess whether each original numbered finding is resolved"} {
+	for _, want := range []string{"## Goal landing review", "`# Landing`", "`# Goal`", "`merge-base(main, head)..head`", "fast-forward pushed unchanged to main", "Assess whether each original numbered finding is resolved", "`prior` and `reraises`", "## Sync Task review", "against both Goal head and main commit", "`# Changes outside allowed paths`", "DESIGN.md is an index", "revision: <reviewed 40-character HEAD> clean", "Design review must ask protocol §4's four questions", "the design author registers, not merges, the Goal", "Gate defaults on", "`limits.land_gate=false` records `skipped`", "Cite omission/source/head, not execution/exit 0/pass", "Task results are not Goal-head evidence", "Skipping alone is not blocking", "PASS requires no blocking findings and other required checks passing", "Task gate, Goal review and ff push continue"} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("missing contract %q", want)
 		}
+	}
+}
+
+func TestLandingGateOmissionProtocol(t *testing.T) {
+	t.Parallel()
+	cwd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(filepath.Dir(cwd)), "docs", "core", "REVIEW-PROTOCOL.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		heading string
+		end     string
+		wants   []string
+	}{
+		{"## 2. 기계 검사", "\n## 3. 범위 검사", []string{"기본적으로", "`limits.land_gate=false`의 명시적 생략", "`gate: \"skipped\"`", "생략 상태·출처·head", "`skipped`는 실행·exit 0·통과 증거가 아니며", "Task gate 결과를 동기화한 Goal head의 gate 증거로 대신 쓰지 않는다", "생략 자체는 blocking이 아니고", "Task gate는 생략하지 않는다", "그 밖의 gate 원문 누락·실패·head 불일치"}},
+		{"## 5. Verdict", "\n## 6. 병합", []string{"skipped는 미실행이며 통과 아님", "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과", "명시적으로 skipped인 gate만 이 통과 요구에서 제외", "다른 검사 실패나 실제 blocking finding을 면제하지 않는다"}},
+		{"## 6. 병합", "\n## 7. 리뷰 요청", []string{"착륙 gate는 기본적으로 매번 실행하되", "`limits.land_gate=false`이면 §2처럼 skipped", "gate 설정과 별개"}},
+	} {
+		t.Run(tc.heading, func(t *testing.T) {
+			_, section, ok := strings.Cut(string(data), tc.heading)
+			if !ok {
+				t.Fatal("missing section", tc.heading)
+			}
+			section, _, ok = strings.Cut(section, tc.end)
+			if !ok {
+				t.Fatal("missing section end", tc.end)
+			}
+			for _, want := range tc.wants {
+				if !strings.Contains(section, want) {
+					t.Errorf("section %s missing %q", tc.heading, want)
+				}
+			}
+		})
 	}
 }

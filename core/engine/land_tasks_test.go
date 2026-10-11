@@ -52,6 +52,7 @@ func landRequestText(req codex.Request) string {
 }
 
 func TestE2ELandConflictAddsSyncTask(t *testing.T) {
+	// Sequential: The sync Task and its parent checks consume the preceding landing conflict.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
@@ -88,6 +89,8 @@ func TestSyncReviewReadsBothSidesWithTool(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{"implemented\n", "external main change\n"} {
 		t.Run(strings.TrimSpace(body), func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			prepareRelease(f)
 			head := f.task("t1").MergedCommit
@@ -170,6 +173,7 @@ func findingSubmit() codex.Response {
 }
 
 func TestE2ELandReviewFindingsAddFixTask(t *testing.T) {
+	// Sequential: The fix retry consumes the first landing's findings and prior attempt history.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", twoFileSubmit)
@@ -179,7 +183,7 @@ func TestE2ELandReviewFindingsAddFixTask(t *testing.T) {
 			return rejectReview(), nil
 		}
 		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "Dispositions:", "Changed the failing file and tested")
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	// Force attempt 1 to end after validation rejected an empty disposition array.
 	f.provider.set("fix-1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

@@ -45,7 +45,7 @@ func scriptCaptureReviewFix(t *testing.T, f *fixture, markers bool, disposition 
 			return rejectReview(), nil
 		}
 		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "Needs evidence", "1. fixed: "+disposition.Reason)
-		return passReview(), nil
+		return passReview(1), nil
 	})
 }
 

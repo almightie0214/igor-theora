@@ -164,59 +164,34 @@ func stashArgument(file *ast.File, target *ast.BasicLit) bool {
 	return allowed
 }
 
-func TestStashGitArgumentIsNarrowlyAllowed(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct {
-		args      string
-		forbidden bool
-	}{
-		{`"stash", "push", "--include-untracked", "--message", message`, false},
-		{`"stash", "push", "--message", message`, true},
-		{`"stash", "push", "--all", "--message", message`, true},
-		{`"stash", "push", "--include-untracked", "--message", message, "--force"`, true},
-		{`"push", "--include-untracked", "--message", message`, true},
-		{`"push", "--", "--include-untracked", "--message", message`, true},
-	} {
-		file, err := parser.ParseFile(token.NewFileSet(), "arguments.go", "package gitops; func probe() { r.run(ctx, path, nil, nil, "+tc.args+") }", 0)
-		if err != nil {
-			t.Fatal(err)
-		}
-		found := false
-		ast.Inspect(file, func(n ast.Node) bool {
-			lit, ok := n.(*ast.BasicLit)
-			if !ok || lit.Kind != token.STRING {
-				return true
-			}
-			value, err := strconv.Unquote(lit.Value)
-			if err != nil {
-				t.Fatal(err)
-			}
-			found = found || forbiddenGitArgument(file, lit, value)
-			return true
-		})
-		if found != tc.forbidden {
-			t.Errorf("%s: forbidden=%v, want %v", tc.args, found, tc.forbidden)
-		}
-	}
-}
-
 func TestForbiddenGitArgumentVariants(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
 		args      string
 		forbidden bool
+		stash     bool
 	}{
-		{`"reset --hard"`, true},
-		{`"git clean -fd"`, true},
-		{`"push origin main"`, true},
-		{`"--force-with-lease"`, true},
-		{`"worktree", "remove", "--force-with-lease"`, true},
-		{`"branch", "--force"`, true},
-		{`"worktree remove --force"`, true},
-		{`"worktree", "remove", "--force"`, false},
-		{`"merge", "--ff-only"`, false},
+		{`"stash", "push", "--include-untracked", "--message", message`, false, true},
+		{`"stash", "push", "--message", message`, true, true},
+		{`"stash", "push", "--all", "--message", message`, true, true},
+		{`"stash", "push", "--include-untracked", "--message", message, "--force"`, true, true},
+		{`"push", "--include-untracked", "--message", message`, true, true},
+		{`"push", "--", "--include-untracked", "--message", message`, true, true},
+		{`"reset --hard"`, true, false},
+		{`"git clean -fd"`, true, false},
+		{`"push origin main"`, true, false},
+		{`"--force-with-lease"`, true, false},
+		{`"worktree", "remove", "--force-with-lease"`, true, false},
+		{`"branch", "--force"`, true, false},
+		{`"worktree remove --force"`, true, false},
+		{`"worktree", "remove", "--force"`, false, false},
+		{`"merge", "--ff-only"`, false, false},
 	} {
-		file, err := parser.ParseFile(token.NewFileSet(), "arguments.go", "package gitops; func probe() { command("+tc.args+") }", 0)
+		call := "command("
+		if tc.stash {
+			call = "r.run(ctx, path, nil, nil, "
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), "arguments.go", "package gitops; func probe() { "+call+tc.args+") }", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

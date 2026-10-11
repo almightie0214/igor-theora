@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   goal_id TEXT NOT NULL REFERENCES goals(id), id TEXT NOT NULL,
   title TEXT NOT NULL, spec TEXT NOT NULL,
   touches TEXT NOT NULL DEFAULT '[]',
+  allowed TEXT NOT NULL DEFAULT '[]',
   status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked')),
   attempt INTEGER NOT NULL DEFAULT 0,
   blocked_reason TEXT, merged_commit TEXT,

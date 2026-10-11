@@ -285,6 +285,9 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			if n == 0 {
 				return original(ctx, req, n)
 			}
+			if n > 1 {
+				return rejectReview(1), nil
+			}
 			return rejectReview(), nil
 		})
 		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {

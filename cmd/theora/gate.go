@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -26,14 +27,21 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 	if err != nil {
 		return 2, fmt.Errorf("parse theora.gate.json: %w", err)
 	}
+	if _, err := fmt.Fprintf(out, "revision: %s\n", gateRevision(ctx, project)); err != nil {
+		return 1, err
+	}
 	opts := gate.Options{Timeout: time.Duration(definition.Timeout), Affected: definition.Affected, All: len(all) > 0 && all[0]}
 	if definition.UsesAffected() && !opts.All {
 		opts.ChangedFiles, err = gateChangedFiles(ctx, project)
 		if err != nil {
-			return 1, err
+			return gateCommandOutput(ctx, project, out, gate.Report{}, err)
 		}
 	}
 	report, runErr := gate.Run(ctx, project, definition.Commands, opts)
+	return gateCommandOutput(ctx, project, out, report, runErr)
+}
+
+func gateCommandOutput(ctx context.Context, project string, out io.Writer, report gate.Report, runErr error) (int, error) {
 	if report.Affected != nil {
 		if _, err := fmt.Fprintf(out, "테스트 대상 %d개 패키지\n", len(report.Affected)); err != nil {
 			return 1, errors.Join(runErr, err)
@@ -51,10 +59,33 @@ func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool
 			return 1, errors.Join(runErr, err)
 		}
 	}
+	if _, err := fmt.Fprintf(out, "revision: %s\n", gateRevision(ctx, project)); err != nil {
+		return 1, errors.Join(runErr, err)
+	}
 	if !report.Passed {
 		return 1, runErr
 	}
 	return 0, nil
+}
+
+func gateRevision(ctx context.Context, project string) string {
+	// RunCommand excludes Git overrides and locale variables from the environment.
+	head, err := gate.RunCommand(ctx, project, []string{"git", "rev-parse", "HEAD"}, gate.Options{})
+	if errors.Is(err, exec.ErrNotFound) || (err != nil && strings.Contains(string(head.Stderr), "fatal: not a git repository")) {
+		return "none"
+	}
+	revision := strings.TrimSpace(string(head.Stdout))
+	if err != nil || head.StdoutTruncated || len(revision) != 40 {
+		return "unknown"
+	}
+	status, err := gate.RunCommand(ctx, project, []string{"git", "status", "--porcelain", "--untracked-files=all", "--ignore-submodules=none"}, gate.Options{})
+	if err != nil {
+		return "unknown"
+	}
+	if len(status.Stdout) != 0 {
+		return revision + " dirty"
+	}
+	return revision + " clean"
 }
 
 func gateTargetLabel(run store.Run) string {
@@ -89,11 +120,11 @@ func gateChangedFiles(ctx context.Context, project string) ([]string, error) {
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
-	upstream, err := gateGit(ctx, project, "rev-parse", "--symbolic-full-name", branch+"@{upstream}")
+	upstream, err := gateGitOutput(ctx, project, "rev-parse", "--symbolic-full-name", branch+"@{upstream}")
 	if err != nil {
 		return nil, err
 	}
-	base, err := gateGit(ctx, project, "merge-base", strings.TrimSpace(upstream), "HEAD")
+	base, err := gateGitOutput(ctx, project, "merge-base", strings.TrimSpace(upstream), "HEAD")
 	if err != nil {
 		return nil, err
 	}
@@ -104,7 +135,7 @@ func gateChangedFiles(ctx context.Context, project string) ([]string, error) {
 		{"diff", "--name-only", "--no-renames", "-z", "--"},
 		{"ls-files", "--others", "--exclude-standard", "-z"},
 	} {
-		output, err := gateGit(ctx, project, args...)
+		output, err := gateGitOutput(ctx, project, args...)
 		if err != nil {
 			return nil, err
 		}
@@ -122,7 +153,7 @@ func gateChangedFiles(ctx context.Context, project string) ([]string, error) {
 	return paths, nil
 }
 
-func gateGit(ctx context.Context, project string, args ...string) (string, error) {
+func gateGitOutput(ctx context.Context, project string, args ...string) (string, error) {
 	result, err := gate.RunCommand(ctx, project, append([]string{"git"}, args...), gate.Options{})
 	if err != nil {
 		return "", fmt.Errorf("gate changed paths: %w: %s", err, result.Stderr)

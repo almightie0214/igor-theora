@@ -95,13 +95,12 @@ func TestTimeoutAppliesToWholeList(t *testing.T) {
 		secondDelay string
 		timeout     time.Duration
 	}{
-		// Leave seconds of startup margin for the first command under gate load.
-		{"startup margin", "50ms", "10s", 3 * time.Second},
-		// Leave 5s of startup margin for the first command. A shared 7s
-		// deadline cuts off the second command (2s + 6s > 7s). With a
-		// fresh timeout per command, 6s < 7s lets it finish and the third
-		// command creates never, so the result assertions below must fail.
-		{"shared deadline", "2s", "6s", 7 * time.Second},
+		// Leave startup margin for the first command under gate load.
+		{"startup margin", "50ms", "3s", time.Second},
+		// A shared 2.5s deadline cuts off the second command (500ms + 2s
+		// plus startup time). A fresh timeout per command lets it finish
+		// and the third command creates never, failing the assertions.
+		{"shared deadline", "500ms", "2s", 2500 * time.Millisecond},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()

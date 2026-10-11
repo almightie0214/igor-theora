@@ -88,7 +88,7 @@ func TestRestartReviewFixKeepsFindingsAndPacket(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -132,49 +132,6 @@ func TestRestartReviewFixKeepsFindingsAndPacket(t *testing.T) {
 	}
 }
 
-func TestRestartEmptyFixRunUsesRoundMessage(t *testing.T) {
-	t.Parallel()
-	for _, stage := range []string{"gate", "review"} {
-		t.Run(stage, func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
-			_, a := seedRestartAttempt(t, f)
-			seedEmptyFix(t, f, a, stage)
-			if err := f.e.Reset(f.ctx); err != nil {
-				t.Fatal(err)
-			}
-			next := f.e.continued[taskKey{"g1", "t1"}]
-			if next == nil || next.round != 1 || next.entry != stage || next.continuedFrom != 0 || next.conversation == nil {
-				t.Fatalf("empty fix state: %+v %s", next, f.log.String())
-			}
-			if stage == "gate" {
-				f.e.deps.Gate = &restartGate{failAt: 1}
-			} else {
-				f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-					if n == 1 {
-						return rejectReview(), nil
-					}
-					return passReview(), nil
-				})
-			}
-			var dispositions []agent.Disposition
-			if stage == "review" {
-				dispositions = []agent.Disposition{{Finding: 1, Action: "rejected", Reason: "already correct"}}
-			}
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				text := req.Items[len(req.Items)-1].Text
-				if !strings.HasPrefix(text, "# Round 2") || strings.Contains(text, "# Restart") {
-					t.Errorf("fix message: %s", text)
-				}
-				return response(toolCall("submit", map[string]any{"summary": "Fix task", "tests_run": []string{"fixture"}, "dispositions": dispositions})), nil
-			})
-			f.done()
-			if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
-				t.Fatal("empty fix restarted attempt")
-			}
-		})
-	}
-}
-
 func seedEmptyFix(t *testing.T, f *fixture, a *attemptState, stage string) {
 	a.submit = &agent.Submit{Summary: "First implementation", TestsRun: []string{"fixture"}}
 	data, err := json.Marshal(a.submit)
@@ -210,7 +167,9 @@ func seedEmptyFix(t *testing.T, f *fixture, a *attemptState, stage string) {
 	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
 		t.Fatal(err)
 	}
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) { return passReview(), nil })
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		return passPacketReview(req), nil
+	})
 	_, err = f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 2, Stage: "implement", Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)

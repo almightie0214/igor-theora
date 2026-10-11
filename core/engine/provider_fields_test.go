@@ -88,50 +88,35 @@ func checkContextResponse(t *testing.T, f *fixture, id int64) {
 
 func TestCodexCacheKeyStablePerAttempt(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	blocked := make(chan struct{})
-	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return rejectReview(), nil
+	deps := newPacketDeps(t, oneTask())
+	e := New(deps)
+	a := &attemptState{task: graph.Task{GoalID: "g1", ID: "t1", Attempt: 1}, worktree: deps.ProjectPath, round: 1}
+	for i, role := range []string{"implementer", "reviewer", "implementer", "implementer", "reviewer"} {
+		if i >= 2 {
+			a.round = 2
 		}
-		return passReview(), nil
-	})
-	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return writeSubmit("t1.txt", "first\n"), nil
-		}
-		if n == 1 {
-			close(blocked)
-			<-ctx.Done()
-			return codex.Response{}, ctx.Err()
-		}
-		return response(toolCall("submit", map[string]any{"summary": "Keep candidate", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "rejected", "reason": "Already correct"}}})), nil
-	})
-	stopped := make(chan error, 1)
-	go func() { stopped <- f.e.Run(f.ctx) }()
-	awaitSignal(t, blocked)
-	f.cancel()
-	checkStopped(t, stopped)
-	f.ctx, f.cancel = context.WithCancel(context.Background())
-	t.Cleanup(f.cancel)
-	f.e = New(f.deps)
-	go func() { stopped <- f.e.Run(f.ctx) }()
-	f.done()
-	f.cancel()
-	checkStopped(t, stopped)
-	runs := runsAt(f.runs("t1"), "implement")
-	if len(runs) != 3 || runs[0].Round != 1 || runs[1].Round != 2 || runs[2].Round != 2 {
-		t.Fatalf("runs: %+v", runs)
-	}
-	f.provider.mu.Lock()
-	defer f.provider.mu.Unlock()
-	for _, req := range f.provider.requests {
-		want := "g1/t1/a1/" + req.Model
-		if req.CacheKey != want {
+		if i == 3 {
+			e = New(deps)
+		} // fresh Engine, same attempt/round
+		req := capturedPacketRequest(t, e, a, role)
+		if want := "g1/t1/a1/" + role; req.CacheKey != want {
 			t.Fatalf("run %s: key %q; want %q", req.RunID, req.CacheKey, want)
 		}
 	}
-	if f.provider.counts["t1/reviewer"] != 2 {
+	runs, err := deps.Store.Runs(context.Background(), graph.TaskRef{GoalID: "g1", ID: "t1"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	implements := runsAt(runs, "implement")
+	if len(implements) != 3 || implements[0].Round != 1 || implements[1].Round != 2 || implements[2].Round != 2 {
+		t.Fatalf("runs: %+v", implements)
+	}
+	if deps.Provider.(*testProvider).count("t1/reviewer") != 2 {
 		t.Fatal("reviewer requests missing")
+	}
+	// The attempt, unlike a round or run ID, must change the cache partition.
+	a.task.Attempt = 2
+	if req := capturedPacketRequest(t, e, a, "implementer"); req.CacheKey != "g1/t1/a2/implementer" {
+		t.Fatal("new attempt reused cache key", req.CacheKey)
 	}
 }
