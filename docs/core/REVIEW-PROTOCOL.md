@@ -37,6 +37,8 @@ diff가 이 문서나 `roles/reviewer/agent.md`를 바꾸면 base의 판본으�
 
 ## 2. 기계 검사
 
+리뷰 증거용 사람 gate는 전체 테스트를 선택하는 `theora gate --all`을 권한다.
+
 merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`) 하나다. 저장소 루트의 `theora.gate.json`을 실행하며(DESIGN §16.6) build·vet·전체 테스트·structurecheck(gofmt 포함)가 들고, 전체 테스트에 `core/policy`(import 방향, §3.1 줄 수, §3.2 금지 어휘 등 §3.4)가 든다.
 
 - 하나라도 실패하면 **그 자체로 `CHANGES_REQUESTED`** 다. 실패 원문을 finding에 붙인다. "Windows에서는 통과한다"는 설명은 Linux 실패를 면제하지 않는다 (DESIGN §3.2: 모든 테스트는 양쪽에서 통과).

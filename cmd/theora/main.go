@@ -22,7 +22,7 @@ type arguments struct {
 	values                                      []string
 	attempt                                     int
 	run                                         int64
-	raw, child                                  bool
+	raw, child, all                             bool
 	childArgs                                   []string
 	wakeAt                                      string
 }
@@ -67,6 +67,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
+	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
 	fs.BoolVar(&a.child, "child", false, "")
 	var flags, words []string
@@ -85,7 +86,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if name != "raw" && name != "child" && !strings.Contains(word, "=") && i+1 < len(args) {
+		if name != "raw" && name != "child" && name != "all" && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -146,6 +147,8 @@ func flagAllowed(command, name string) bool {
 	switch command {
 	case "run":
 		return name == "project" || name == "child"
+	case "gate":
+		return map[string]bool{"project": true, "all": true}[name]
 	case "init":
 		return name == "project" || name == "branch"
 	case "log":
@@ -175,7 +178,7 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		}
 		return resultCode(err), err
 	case "gate":
-		return gateCommand(ctx, a.project, out)
+		return gateCommand(ctx, a.project, out, a.all)
 	case "events compact":
 		return eventsCompact(ctx, a.project, out, stderr)
 	}

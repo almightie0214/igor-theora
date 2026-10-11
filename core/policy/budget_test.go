@@ -168,6 +168,7 @@ func TestMeasureBudgetMatchesPolicyCount(t *testing.T) {
 		"core/b/a_test.go":       "package b\nvar Test = 1\n",
 		"cmd/theora/main.go":     "package main\n",
 		"cmd/theora/nested/a.go": "package nested\nvar A = 1\n",
+		"cmd/affected/main.go":   "package main\nvar A = 1\n",
 		"core/store/schema.sql":  "-- CREATE TABLE x\nCREATE TABLE a (s TEXT DEFAULT 'CREATE TABLE b');\ncreate TEMP table c (id TEXT);",
 	})} {
 		got, err := MeasureBudget(root)

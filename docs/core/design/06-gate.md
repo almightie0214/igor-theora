@@ -2,5 +2,9 @@
 
 gate 명령의 정의는 대상 프로젝트에 커밋된 `theora.gate.json`이다 (§16.6). 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, gate 파일의 `timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 잘렸음을 표시한다. 출력은 `events`에 `tool_result`로 넣는다. 파일로 쓰지 않는다.
 
+선택 argv `affected`와 명령 인자 `{affected}`를 지원한다. 자리가 있으면 대상 tree에서 `affected`를 먼저 실행하고 base..대상 commit의 변경 경로(이름 바뀜은 양쪽 경로)를 stdin으로 한 줄씩 전달한다. Task의 기준은 attempt `base_commit`, 병합 tree는 병합 직전 Goal head, 착륙은 main이다. stdout의 비지 않은 줄들로 자리 하나를 여러 인자로 펼친다. 키 없이 자리를 쓰면 `gate.json: {affected} without affected` 오류다. 키와 자리 모두 없으면 기존 동작 그대로다.
+
+결과가 비면 자리가 있는 명령만 실행하지 않고 `skipped: "no affected packages"`를 기록하며 통과로 센다. `affected` 실패는 출력을 남기고 gate를 실패시킨다 (전체 테스트로 대체하지 않는다). run result의 `affected`는 200개까지 목록, 그보다 많으면 개수다. 콘솔 gate 행은 테스트 대상 패키지 수를 표시한다.
+
 환경변수: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `LocalAppData`, `TEMP`, `TMP`, `TMPDIR`, `GOPATH`, `GOCACHE`, `GOMODCACHE`, `GOFLAGS`, `GOTOOLCHAIN`, `GOPROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`만 상속한다. 그 밖은 전달하지 않는다 (`LocalAppData`는 Windows go build cache 기본 경로 유도용). 자식은 프로세스 그룹(Unix `Setpgid`, Windows Job object 또는 `CREATE_NEW_PROCESS_GROUP`+tree kill)으로 시작하고 timeout·취소 시 그룹 전체를 종료한다.
 

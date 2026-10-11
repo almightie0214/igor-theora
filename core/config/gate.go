@@ -29,6 +29,18 @@ func ParseGate(data []byte) (Gate, error) {
 	if err := validateCommands("gate.commands", gate.Commands); err != nil {
 		return Gate{}, err
 	}
+	if gate.Affected != nil {
+		if err := validateCommands("gate.affected", [][]string{gate.Affected}); err != nil {
+			return Gate{}, err
+		}
+	}
+	for _, argv := range gate.Commands {
+		for _, arg := range argv {
+			if arg == "{affected}" && len(gate.Affected) == 0 {
+				return Gate{}, fmt.Errorf("gate.json: {affected} without affected")
+			}
+		}
+	}
 	if gate.Timeout <= 0 {
 		return Gate{}, fmt.Errorf("gate.timeout must be positive")
 	}

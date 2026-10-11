@@ -9,14 +9,16 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func gateCommand(ctx context.Context, project string, out io.Writer) (int, error) {
+func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool) (int, error) {
 	data, err := os.ReadFile(filepath.Join(project, "theora.gate.json"))
 	if err != nil {
 		return 2, fmt.Errorf("read theora.gate.json: %w", err)
@@ -28,8 +30,30 @@ func gateCommand(ctx context.Context, project string, out io.Writer) (int, error
 	if _, err := fmt.Fprintf(out, "revision: %s\n", gateRevision(ctx, project)); err != nil {
 		return 1, err
 	}
-	report, runErr := gate.Run(ctx, project, definition.Commands, gate.Options{Timeout: time.Duration(definition.Timeout)})
+	opts := gate.Options{Timeout: time.Duration(definition.Timeout), Affected: definition.Affected, All: len(all) > 0 && all[0]}
+	if definition.UsesAffected() && !opts.All {
+		opts.ChangedFiles, err = gateChangedFiles(ctx, project)
+		if err != nil {
+			return gateCommandOutput(ctx, project, out, gate.Report{}, err)
+		}
+	}
+	report, runErr := gate.Run(ctx, project, definition.Commands, opts)
+	return gateCommandOutput(ctx, project, out, report, runErr)
+}
+
+func gateCommandOutput(ctx context.Context, project string, out io.Writer, report gate.Report, runErr error) (int, error) {
+	if report.Affected != nil {
+		if _, err := fmt.Fprintf(out, "테스트 대상 %d개 패키지\n", len(report.Affected)); err != nil {
+			return 1, errors.Join(runErr, err)
+		}
+	}
 	for _, command := range report.Commands {
+		if command.Skipped != "" {
+			if _, err := fmt.Fprintf(out, "argv: %q\nskipped: %s\n", command.Argv, command.Skipped); err != nil {
+				return 1, errors.Join(runErr, err)
+			}
+			continue
+		}
 		_, err := fmt.Fprintf(out, "argv: %q\nexit code: %d\nstdout (truncated=%t):\n%s\nstderr (truncated=%t):\n%s\n", command.Argv, command.ExitCode, command.StdoutTruncated, command.Stdout, command.StderrTruncated, command.Stderr)
 		if err != nil {
 			return 1, errors.Join(runErr, err)
@@ -62,6 +86,82 @@ func gateRevision(ctx context.Context, project string) string {
 		return revision + " dirty"
 	}
 	return revision + " clean"
+}
+
+func gateTargetLabel(run store.Run) string {
+	if run.Stage != "gate" {
+		return ""
+	}
+	var result struct {
+		Affected json.RawMessage `json:"affected"`
+	}
+	if json.Unmarshal([]byte(run.Result), &result) != nil || len(result.Affected) == 0 || string(result.Affected) == "null" {
+		return ""
+	}
+	var packages []string
+	count := 0
+	if json.Unmarshal(result.Affected, &packages) == nil {
+		count = len(packages)
+	} else if json.Unmarshal(result.Affected, &count) != nil {
+		return ""
+	}
+	return fmt.Sprintf(" · 테스트 대상 %d개 패키지", count)
+}
+
+func gateChangedFiles(ctx context.Context, project string) ([]string, error) {
+	branch := "main"
+	configPath := filepath.Join(project, ".theora", "config", "theora.json")
+	if _, err := os.Stat(configPath); err == nil {
+		cfg, err := config.Load(configPath)
+		if err != nil {
+			return nil, err
+		}
+		branch = cfg.Project.Branch
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	upstream, err := gateGitOutput(ctx, project, "rev-parse", "--symbolic-full-name", branch+"@{upstream}")
+	if err != nil {
+		return nil, err
+	}
+	base, err := gateGitOutput(ctx, project, "merge-base", strings.TrimSpace(upstream), "HEAD")
+	if err != nil {
+		return nil, err
+	}
+	files := map[string]bool{}
+	for _, args := range [][]string{
+		{"diff", "--name-only", "--no-renames", "-z", strings.TrimSpace(base), "HEAD", "--"},
+		{"diff", "--name-only", "--no-renames", "-z", "--cached", "HEAD", "--"},
+		{"diff", "--name-only", "--no-renames", "-z", "--"},
+		{"ls-files", "--others", "--exclude-standard", "-z"},
+	} {
+		output, err := gateGitOutput(ctx, project, args...)
+		if err != nil {
+			return nil, err
+		}
+		for _, file := range strings.Split(output, "\x00") {
+			if file != "" {
+				files[file] = true
+			}
+		}
+	}
+	paths := make([]string, 0, len(files))
+	for file := range files {
+		paths = append(paths, file)
+	}
+	sort.Strings(paths)
+	return paths, nil
+}
+
+func gateGitOutput(ctx context.Context, project string, args ...string) (string, error) {
+	result, err := gate.RunCommand(ctx, project, append([]string{"git"}, args...), gate.Options{})
+	if err != nil {
+		return "", fmt.Errorf("gate changed paths: %w: %s", err, result.Stderr)
+	}
+	if result.StdoutTruncated {
+		return "", fmt.Errorf("gate changed paths: git output truncated")
+	}
+	return string(result.Stdout), nil
 }
 
 func draftGate(project string, out io.Writer) error {
