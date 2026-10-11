@@ -42,8 +42,8 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 		if err != nil {
 			return fmt.Errorf("encode allowed: %w", err)
 		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,seq,created_at,updated_at)
-			SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, now, now)
+		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,seq,created_at,updated_at)
+			SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, now, now)
 		if err != nil {
 			return fmt.Errorf("insert task %s: %w", task.ID, err)
 		}
@@ -111,12 +111,12 @@ func encodeTaskPaths(paths []string) ([]byte, error) {
 }
 
 const goalColumns = "id,title,spec,summary,seq,design,issue,pr,landed_commit"
-const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,allowed"
+const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {
 	var task graph.Task
 	var touches, allowed string
-	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &allowed); err != nil {
+	if err := row.Scan(&task.GoalID, &task.ID, &task.Title, &task.Spec, &task.Status, &task.Attempt, &task.BlockedReason, &task.MergedCommit, &touches, &task.Seq, &task.Brief, &allowed); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return task, fmt.Errorf("read task: %w", ErrTaskNotFound)
 		}

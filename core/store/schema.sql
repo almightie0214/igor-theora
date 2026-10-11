@@ -39,6 +39,9 @@ CREATE TABLE IF NOT EXISTS events (
   at TEXT NOT NULL,
   kind TEXT NOT NULL CHECK (kind IN ('model_request','model_response','tool_call','tool_result','note')),
   payload TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS model_usage (
+  id TEXT PRIMARY KEY, responses INTEGER NOT NULL, input INTEGER NOT NULL,
+  cached INTEGER NOT NULL, output INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS quotas (
   provider TEXT PRIMARY KEY, observed_at TEXT,
   plan TEXT NOT NULL DEFAULT '', credits TEXT NOT NULL DEFAULT '',

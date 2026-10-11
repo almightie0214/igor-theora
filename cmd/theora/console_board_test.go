@@ -44,7 +44,7 @@ func TestDetailOverviewShowsSlug(t *testing.T) {
 	}
 	views := mustConsoleAsset(t, "views.js")
 	overview := consoleTextSection(t, views, "export function taskOverviewData", "export function roleEntryBadge")
-	requireConsoleText(t, overview, "<dt>Task</dt>", `class="mono task-slug">${esc(taskKey(t))}`, "t.related", "taskLink(task)", "links(t.before)", "links(t.after)", "<details>", "${esc(t.spec)}", "merged_commit", "uncached 입력")
+	requireConsoleText(t, overview, "['왜'", "['무엇을'", "['어떻게'", "['누가'", "['언제'", "['어디서'", "esc(taskKey(t))", "t.related", "taskLink(task)", "links(t.before)", "links(t.after)", "<details>", "${md(t.spec)}", "merged_commit", "uncached 입력")
 	requireConsoleText(t, mustConsoleAsset(t, "console.css"), "grid-template-columns:120px minmax(0,1fr)", ".btn-danger{border-color:var(--blocked)")
 }
 
@@ -143,7 +143,7 @@ func TestConsoleDetailLogAndDraftMarkup(t *testing.T) {
 	html := mustConsoleAsset(t, "index.html")
 	requireConsoleText(t, html, `<button id="raw" type="button" aria-pressed="false">원본</button></nav>`)
 	requireConsoleText(t, js, `<details id="task-compose">`, `class="compose-row"`, `<textarea id="task-message" rows="2"`, `data-action="answer"`, `data-action="tell"`)
-	requireConsoleText(t, js, "raw.getAttribute('aria-pressed')", "raw.classList.toggle('btn-accent'", "V.eventChip(e)", "box.append(section)", "state.after=Math.max(state.after,e.seq)", "if(bottom)box.scrollTop=box.scrollHeight")
+	requireConsoleText(t, js, "raw.getAttribute('aria-pressed')", "raw.classList.toggle('btn-accent'", "V.eventChip(e)", "box.append(section)", "state.after=Math.max(state.after,e.seq)", "box.scrollTop=bottom?box.scrollHeight:top")
 	if strings.Contains(js, "$('raw').checked") {
 		t.Fatal("raw button still uses checkbox state")
 	}

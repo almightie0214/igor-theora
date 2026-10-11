@@ -213,7 +213,9 @@ func TestRestartInvalidMaterialResets(t *testing.T) {
 			case "branch":
 				f.gitCmd("update-ref", "-d", "refs/heads/"+a.branch)
 			case "events":
-				if err := f.db.AppendEvent(f.ctx, a.runID, "note", "{", f.clock.Now()); err != nil {
+				// Notes are parsed by the usage trigger at INSERT. Use a request
+				// so Reset, which validates every event, rejects the malformed JSON.
+				if err := f.db.AppendEvent(f.ctx, a.runID, "model_request", "{", f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}
 			case "order":

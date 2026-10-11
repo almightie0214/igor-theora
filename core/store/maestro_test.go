@@ -207,7 +207,9 @@ func TestMaestroNoteQueries(t *testing.T) {
 		{latest, "note", `{"operator_message":{"by":"human","text":"earlier"}}`, at},
 		{first, "note", `{"operator_message":{"by":"human","text":"same time"}}`, at},
 		{first, "note", `{"operator_action":{"action":"retry"}}`, at},
-		{first, "note", `not json`, at},
+		// The usage trigger parses note JSON at INSERT. A JSON scalar still
+		// lacks message/limit fields and must be excluded from both queries.
+		{first, "note", `"not an object"`, at},
 		{other, "note", `{"operator_message":{"by":"human","text":"other task"},"maestro":"limit reached"}`, at},
 		{first, "tool_result", `{"operator_message":{"text":"not a note"},"maestro":"limit reached"}`, at},
 	} {

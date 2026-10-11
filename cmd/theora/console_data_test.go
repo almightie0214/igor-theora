@@ -206,7 +206,8 @@ func checkSettingsModelsAccess(t *testing.T, h http.Handler) {
 func checkSettingsModelsAssets(t *testing.T, h http.Handler) {
 	js := servedConsoleText(t, h, "/static/console.js")
 	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadSettingsModels(")
-	requireConsoleSequence(t, view, "await get('/api/settings')", "V.settings(data,", "bindRoleEntries(card)", "state.settingsDirty=false;", "loadSettingsModels();")
+	requireConsoleSequence(t, view, "await get('/api/settings')", "if(screen==='settings')paintSettings(data)", "state.settingsDirty=false;")
+	requireConsoleSequence(t, view, "function paintSettings(data)", "V.settings(data,", "bindRoleEntries(card)", "loadSettingsModels();")
 	load := consoleTextSection(t, js, "async function loadSettingsModels(", "function paintShownModels()")
 	requireConsoleSequence(t, load, "route!=='/settings/roles'", "(!force&&state.modelsRequested)", "state.modelsRequested=true;", "await get('/api/settings/models')", "state.settings.models=models;", "fillModelChoices();")
 	fill := consoleTextSection(t, js, "function roleModelChoices(", "function markWindow(")

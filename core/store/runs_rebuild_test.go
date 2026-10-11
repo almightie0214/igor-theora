@@ -34,6 +34,10 @@ func runsStoreWithDefinition(t *testing.T, path, cached, definition string) *Sto
 	if _, err := db.Exec(definition); err != nil {
 		t.Fatal(err)
 	}
+	// These fixtures bypass Open but seed tasks through the current AddGoal API.
+	if _, err := db.Exec("ALTER TABLE tasks ADD COLUMN brief TEXT NOT NULL DEFAULT ''"); err != nil {
+		t.Fatal(err)
+	}
 	if cached == "appended" {
 		if err := addCachedColumn(db); err != nil {
 			t.Fatal(err)
