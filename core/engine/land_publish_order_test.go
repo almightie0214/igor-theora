@@ -8,7 +8,8 @@ import (
 
 func TestE2EPublishFailureDoesNotBlockOtherLandings(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newIssueFixture(t, oneTask(), nil, 0)
+	seedIssueAttempt(f)
 	prepareRelease(f)
 	addLandGoal(t, f)
 	h := newPublishHosting(f, "g1")

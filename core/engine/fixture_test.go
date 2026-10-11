@@ -222,6 +222,10 @@ type fixture struct {
 }
 
 func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
+	return newIssueFixture(t, tasks, edges, 9)
+}
+
+func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int) *fixture {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &fixture{t: t, ctx: ctx, cancel: cancel, dir: dir, clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}}
@@ -260,7 +264,7 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 	for i := range edges {
 		edges[i].GoalID = "g1"
 	}
-	if err = f.db.AddGoal(ctx, graph.Goal{ID: "g1", Title: "Fixture", Spec: "Offline task lifecycle"}, tasks, edges); err != nil {
+	if err = f.db.AddGoal(ctx, graph.Goal{ID: "g1", Title: "Fixture", Spec: "Offline task lifecycle", Issue: issue}, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
 	roles := filepath.Join(dir, ".theora", "roles")

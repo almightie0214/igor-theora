@@ -1,0 +1,121 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"sync"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func (e *Engine) goalIssueLock(goal string) *sync.Mutex {
+	e.issueMu.Lock()
+	defer e.issueMu.Unlock()
+	if e.issueLocks == nil {
+		e.issueLocks = make(map[string]*sync.Mutex)
+	}
+	if e.issueLocks[goal] == nil {
+		e.issueLocks[goal] = &sync.Mutex{}
+	}
+	return e.issueLocks[goal]
+}
+
+// Called only after the durable done transition. Read and publish inside the
+// Goal lock, so a later edit cannot publish a card read before an earlier edit.
+func (e *Engine) mergedIssue(ctx context.Context, task graph.Task, event graph.Event) {
+	if event.Kind != graph.AttemptMerged || e.deps.Hosting == nil {
+		return
+	}
+	lock := e.goalIssueLock(task.GoalID)
+	lock.Lock()
+	defer lock.Unlock()
+	goal, err := e.deps.Store.Goal(ctx, task.GoalID)
+	if err != nil {
+		e.issueWarn(task, "merge_lookup", nil)
+		return
+	}
+	if goal.Issue == 0 {
+		return
+	}
+	tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
+	if err != nil {
+		e.issueWarn(task, "merge_card", nil)
+		return
+	}
+	e.sendIssue(ctx, task, goal.Issue, "merge_edit", issueCard(goal, tasks), e.deps.Hosting.EditIssue)
+	comment, err := e.issueReviews(ctx, task, event.Commit)
+	if err != nil {
+		e.issueWarn(task, "merge_reviews", nil)
+		return
+	}
+	e.sendIssue(ctx, task, goal.Issue, "merge_comment", comment, e.deps.Hosting.CommentIssue)
+}
+
+func issueCard(goal graph.Goal, tasks []graph.Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "This is a backup copy; the local Theora Goal card is authoritative.\n\n# %s: %s\n\n## Summary\n\n%s\n\n## Specification\n\n%s\n\n## Tasks\n", goal.ID, goal.Title, goal.Summary, goal.Spec)
+	for _, task := range tasks {
+		mark := " "
+		if task.Status == graph.Done {
+			mark = "x"
+		}
+		fmt.Fprintf(&b, "- [%s] %s: %s\n", mark, task.ID, task.Title)
+	}
+	fmt.Fprintf(&b, "\n## Design\n\n%s\n", goal.Design)
+	return b.String()
+}
+
+func (e *Engine) issueReviews(ctx context.Context, task graph.Task, commit string) (string, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "## Task merged: %s/%s\n\nMerged commit: %s\n\n", task.GoalID, task.ID, commit)
+	for _, run := range runs {
+		if run.Stage != "review" || (run.Status != "succeeded" && run.Failure != graph.ReviewRejected) {
+			continue
+		}
+		var review agent.Review
+		if err := json.Unmarshal([]byte(run.Result), &review); err != nil {
+			return "", err
+		}
+		fmt.Fprintf(&b, "## Task review: %s/%s\n\nAttempt %d, round %d, run %d\n\nVerdict: %s\n\n", task.GoalID, task.ID, run.Attempt, run.Round, run.ID, review.Verdict)
+		for i, f := range review.Findings {
+			fmt.Fprintf(&b, "%d. [%s] %s:%d — %s\n   %s\n", i+1, f.Severity, f.File, f.Line, f.Summary, f.Reason)
+		}
+	}
+	return b.String(), nil
+}
+
+func (e *Engine) sendIssue(ctx context.Context, task graph.Task, number int, event, text string, send func(context.Context, int, string) ([]gitops.CommandResult, error)) {
+	file, err := os.CreateTemp("", "theora-issue-*.md")
+	if err != nil {
+		e.issueWarn(task, event, nil)
+		return
+	}
+	defer os.Remove(file.Name())
+	_, writeErr := file.WriteString(text)
+	closeErr := file.Close()
+	if writeErr != nil || closeErr != nil {
+		e.issueWarn(task, event, nil)
+		return
+	}
+	records, err := send(ctx, number, file.Name())
+	if err != nil {
+		e.issueWarn(task, event, records)
+	}
+}
+
+func (e *Engine) issueWarn(task graph.Task, event string, records []gitops.CommandResult) {
+	exit := -1
+	if len(records) > 0 {
+		exit = records[len(records)-1].ExitCode
+	}
+	e.deps.Logger.Warn("Goal issue update failed", "goal", task.GoalID, "task", task.ID, "event", event, "exit", exit)
+}

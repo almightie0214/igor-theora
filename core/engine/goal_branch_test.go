@@ -24,7 +24,7 @@ func (f *fixture) gitOK(args ...string) bool {
 func TestE2ETasksMergeIntoGoalBranch(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	other := graph.Goal{ID: "g2", Title: "Other", Spec: "Second goal"}
+	other := graph.Goal{ID: "g2", Title: "Other", Spec: "Second goal", Issue: 9}
 	tasks := []graph.Task{{GoalID: "g2", ID: "t2", Title: "t2", Spec: "Implement t2", Status: graph.Pending, Touches: []string{"t2.txt"}}}
 	if err := f.db.AddGoal(f.ctx, other, tasks, nil); err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestE2EGoalBranchAfterUnlandedGoal(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	f.done()
 	first := f.task("t1").MergedCommit
-	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Later", Spec: "Separate Goal"}, []graph.Task{{GoalID: "g2", ID: "t2", Title: "t2", Spec: "Implement t2", Status: graph.Pending, Touches: []string{"t2.txt"}}}, nil); err != nil {
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Later", Spec: "Separate Goal", Issue: 9}, []graph.Task{{GoalID: "g2", ID: "t2", Title: "t2", Spec: "Implement t2", Status: graph.Pending, Touches: []string{"t2.txt"}}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.until(func() bool { return goalTask(t, f, "g2", "t2").Status == graph.Done })

@@ -48,6 +48,12 @@ func (h *testHosting) CreateIssue(_ context.Context, _ string, path string) (int
 	rec, err := h.record("issue", path)
 	return 9, "https://example.test/issues/9", rec, err
 }
+func (h *testHosting) EditIssue(_ context.Context, _ int, path string) ([]gitops.CommandResult, error) {
+	return nil, nil
+}
+func (h *testHosting) CommentIssue(_ context.Context, _ int, path string) ([]gitops.CommandResult, error) {
+	return nil, nil
+}
 func (h *testHosting) PRState(context.Context, int) (string, []gitops.CommandResult, error) {
 	rec, err := h.record("state", "")
 	return "MERGED", rec, err

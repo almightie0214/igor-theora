@@ -244,6 +244,7 @@ func limitsAdmissionEngine(t *testing.T, ctx context.Context, dir string, s *sto
 	if err != nil {
 		t.Fatal(err)
 	}
+	goal.Issue = 9
 	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
 		t.Fatal(err)
 	}

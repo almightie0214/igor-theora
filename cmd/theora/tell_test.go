@@ -25,6 +25,14 @@ func (s tellScript) Complete(ctx context.Context, req codex.Request) (codex.Resp
 	return s(ctx, req)
 }
 
+func seedTellTask(t *testing.T, s *store.Store) graph.TaskRef {
+	ref := seedTask(t, s)
+	if err := s.SetGoalIssue(context.Background(), ref.GoalID, 9); err != nil {
+		t.Fatal(err)
+	}
+	return ref
+}
+
 func TestE2EMaestroRepliesToTell(t *testing.T) {
 	t.Parallel()
 	dir := gitProject(t)
@@ -39,7 +47,7 @@ func TestE2EMaestroRepliesToTell(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
-	ref := seedTask(t, s)
+	ref := seedTellTask(t, s)
 	repo, err := gitops.Open(ctx, dir, "main")
 	if err != nil {
 		t.Fatal(err)

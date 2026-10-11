@@ -212,7 +212,7 @@ func TestWatchProviderFailureIsScoped(t *testing.T) {
 			if _, err := f.db.CloseGoal(f.ctx, "g1", "fixture", "human"); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Other", Spec: "Other task"}, []graph.Task{{GoalID: "g2", ID: "other", Title: "Other", Spec: "Other", Status: graph.ReadyStatus, Touches: []string{"other.txt"}}}, nil); err != nil {
+			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Other", Spec: "Other task", Issue: 9}, []graph.Task{{GoalID: "g2", ID: "other", Title: "Other", Spec: "Other", Status: graph.ReadyStatus, Touches: []string{"other.txt"}}}, nil); err != nil {
 				t.Fatal(err)
 			}
 			started := make(chan struct{}, 1)

@@ -159,6 +159,17 @@ func newPublishHosting(f *fixture, goal string) *publishHosting {
 	return h
 }
 
+// Model an existing attempt admitted before issue-based scheduling.
+func seedIssueAttempt(f *fixture) {
+	if err := f.e.Reset(f.ctx); err != nil {
+		f.t.Fatal(err)
+	}
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	if err := f.e.start(f.ctx, ref(f.task("t1"))); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func advancePublicationHead(f *fixture) string {
 	f.gitCmd("checkout", "goal/g1")
 	f.write("later.txt", "Task advanced locally\n")
@@ -288,7 +299,7 @@ func arrangePublicationViolation(t *testing.T, f *fixture, g *publicationGit, mo
 
 func TestE2EPublishOpensIssueAndDraftPR(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newIssueFixture(t, oneTask(), nil, 0)
 	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Published Goal","summary":"Card summary","spec":"Card spec","design":"Design body","tasks":[{"id":"t1","title":"Task one","spec":"Implement t1","touches":["t1.txt"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -305,6 +316,7 @@ func TestE2EPublishOpensIssueAndDraftPR(t *testing.T) {
 		return writeSubmit("t1.txt", "implemented\n"), nil
 	})
 	h := newPublishHosting(f, "g1")
+	seedIssueAttempt(f)
 	f.tick()
 	awaitSignal(t, entered)
 	f.until(func() bool { goal, err := f.db.Goal(f.ctx, "g1"); return err == nil && goal.PR == 7 })
@@ -357,7 +369,7 @@ func TestE2EPublishFailureDoesNotBlockTasks(t *testing.T) {
 	t.Parallel()
 	for _, which := range []string{"push", "issue", "pr"} {
 		t.Run(which, func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
+			f := newIssueFixture(t, oneTask(), nil, 0)
 			h := newPublishHosting(f, "g1")
 			h.fail = which
 			g := &pushGit{Git: f.e.deps.Git, engine: f.e}
@@ -365,6 +377,7 @@ func TestE2EPublishFailureDoesNotBlockTasks(t *testing.T) {
 				g.pushErr = errors.New("push fixture failure")
 				f.e.deps.Git = g
 			}
+			seedIssueAttempt(f)
 			f.done()
 			f.until(func() bool { return strings.Contains(f.log.String(), "Goal publication failed") })
 			f.waitJobs()

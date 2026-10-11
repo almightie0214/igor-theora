@@ -44,7 +44,11 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 		if err != nil {
 			return err
 		}
-		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t-\t-\n", goal.Seq, goal.ID, graph.GoalDisplay(tasks, goal.LandedCommit != ""))
+		note := "-"
+		if goalIssueWait(goal) {
+			note = "issue 없음 — 대기"
+		}
+		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t%s\t-\n", goal.Seq, goal.ID, graph.GoalDisplay(tasks, goal.LandedCommit != ""), note)
 		for _, task := range tasks {
 			if err := taskRow(ctx, s, task, table); err != nil {
 				return err

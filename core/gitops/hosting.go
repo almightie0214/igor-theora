@@ -84,6 +84,16 @@ func (h GitHub) CreateIssue(ctx context.Context, title, bodyFile string) (int, s
 	return n, link, records, err
 }
 
+func (h GitHub) EditIssue(ctx context.Context, n int, bodyFile string) ([]CommandResult, error) {
+	r, err := h.run(ctx, "issue", "edit", strconv.Itoa(n), "--body-file", bodyFile)
+	return []CommandResult{r}, err
+}
+
+func (h GitHub) CommentIssue(ctx context.Context, n int, bodyFile string) ([]CommandResult, error) {
+	r, err := h.run(ctx, "issue", "comment", strconv.Itoa(n), "--body-file", bodyFile)
+	return []CommandResult{r}, err
+}
+
 func (h GitHub) CloseIssue(ctx context.Context, n int, comment string) ([]CommandResult, error) {
 	args := []string{"issue", "close", strconv.Itoa(n)}
 	if comment != "" {
