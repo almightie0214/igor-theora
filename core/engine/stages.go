@@ -251,12 +251,8 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 	return definition, nil
 }
 
-func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool) error {
-	definition, runErr := e.loadGate(ctx, commit)
-	var report gate.Report
-	if runErr == nil {
-		report, runErr = e.deps.Gate.Run(ctx, path, definition.Commands, gate.Options{Timeout: time.Duration(definition.Timeout)})
-	}
+func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
+	report, runErr := e.runGate(ctx, a, path, commit, compared)
 	var output gate.Text
 	if runErr != nil {
 		output.Add(runErr.Error() + "\n")
@@ -267,10 +263,14 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		StdoutTruncated bool     `json:"stdout_truncated"`
 		StderrTruncated bool     `json:"stderr_truncated"`
 		OutputEvent     int      `json:"output_event"`
+		Skipped         string   `json:"skipped,omitempty"`
 	}
 	commands := make([]commandRecord, 0, len(report.Commands))
 	for index, command := range report.Commands {
 		output.Add(fmt.Sprintf("%q: exit %d\n", command.Argv, command.ExitCode))
+		if command.Skipped != "" {
+			output.Add(command.Skipped + "\n")
+		}
 		output.Add(string(command.Stdout))
 		output.Add("\n")
 		output.Add(string(command.Stderr))
@@ -279,7 +279,7 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 			output.Add("[truncated]\n")
 		}
 		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
-			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1})
+			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1, Skipped: command.Skipped})
 		payload, err := json.Marshal(command)
 		if err != nil {
 			return err
@@ -294,7 +294,8 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		Commands []commandRecord `json:"commands"`
 		Passed   bool            `json:"passed"`
 		Output   string          `json:"output"`
-	}{commands, report.Passed, a.gateOutput}
+		Affected any             `json:"affected,omitempty"`
+	}{commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected)}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -306,6 +307,44 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		return &agent.RunError{Failure: string(kind), Cause: runErr}
 	}
 	return nil
+}
+
+// runGate executes the committed definition; gate records its partial results
+// even when loading, selecting paths, or running a command fails.
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string) (gate.Report, error) {
+	definition, err := e.loadGate(ctx, commit)
+	if err != nil {
+		return gate.Report{}, err
+	}
+	opts, err := e.gateOptions(ctx, a, definition, compared)
+	if err != nil {
+		return gate.Report{}, err
+	}
+	return e.deps.Gate.Run(ctx, path, definition.Commands, opts)
+}
+
+func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition config.Gate, compared []string) (gate.Options, error) {
+	opts := gate.Options{Timeout: time.Duration(definition.Timeout), Affected: definition.Affected}
+	if !definition.UsesAffected() {
+		return opts, nil
+	}
+	base, target := a.base, a.candidate
+	if len(compared) == 2 {
+		base, target = compared[0], compared[1]
+	}
+	files, err := e.deps.Git.ChangedFiles(ctx, base, target)
+	opts.ChangedFiles = files
+	return opts, err
+}
+
+func gateAffectedRecord(packages []string) any {
+	if packages == nil {
+		return nil
+	}
+	if len(packages) > 200 {
+		return len(packages)
+	}
+	return packages
 }
 
 func (e *Engine) review(ctx context.Context, a *attemptState) error {
