@@ -20,8 +20,9 @@ type issueHosting interface {
 }
 
 type goalIssues struct {
-	host issueHosting
-	wait func(context.Context, time.Duration) error
+	host         issueHosting
+	wait         func(context.Context, time.Duration) error
+	closeTimeout time.Duration
 }
 
 func issueService(project string, supplied *goalIssues) *goalIssues {
@@ -99,7 +100,14 @@ func (g *goalIssues) create(ctx context.Context, goal graph.Goal, tasks []graph.
 }
 
 func (g *goalIssues) close(ctx context.Context, goal string, n int, out io.Writer) error {
-	records, err := g.host.CloseIssue(context.WithoutCancel(ctx), n, "")
+	limit := g.closeTimeout
+	if limit <= 0 {
+		limit = 30 * time.Second
+	}
+	// Try cleanup even after request cancellation, but never leave gh unbounded.
+	cleanup, cancel := context.WithTimeout(context.WithoutCancel(ctx), limit)
+	defer cancel()
+	records, err := g.host.CloseIssue(cleanup, n, "")
 	if err == nil {
 		return nil
 	}

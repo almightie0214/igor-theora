@@ -28,6 +28,7 @@ type issueHost struct {
 	closed     []int
 	onCreate   func()
 	closeFails bool
+	onClose    func(context.Context) error
 }
 
 func (h *issueHost) CreateIssue(ctx context.Context, title, file string) (int, string, []gitops.CommandResult, error) {
@@ -47,6 +48,11 @@ func (h *issueHost) CreateIssue(ctx context.Context, title, file string) (int, s
 }
 func (h *issueHost) CloseIssue(ctx context.Context, n int, comment string) ([]gitops.CommandResult, error) {
 	h.closed = append(h.closed, n)
+	if h.onClose != nil {
+		if err := h.onClose(ctx); err != nil {
+			return []gitops.CommandResult{{ExitCode: -1}}, err
+		}
+	}
 	if h.closeFails {
 		return []gitops.CommandResult{{ExitCode: 8}}, errors.New("secret close error")
 	}
@@ -309,12 +315,52 @@ func TestGoalAddCancelledAfterIssue(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	h.onCreate = cancel
-	code, err := addGoal(ctx, s, filepath.Join(dir, "goal.json"), dir, service, io.Discard)
+	service.closeTimeout = 20 * time.Millisecond
+	h.onClose = func(cleanup context.Context) error {
+		deadline, ok := cleanup.Deadline()
+		if !ok || time.Until(deadline) > service.closeTimeout {
+			t.Fatal("cleanup lacks a bounded deadline", deadline, ok)
+		}
+		if errors.Is(cleanup.Err(), context.Canceled) {
+			t.Fatal("cleanup inherited request cancellation")
+		}
+		<-cleanup.Done()
+		if !errors.Is(cleanup.Err(), context.DeadlineExceeded) {
+			t.Fatal("cleanup did not expire", cleanup.Err())
+		}
+		return cleanup.Err()
+	}
+	var warning bytes.Buffer
+	started := time.Now()
+	code, err := addGoal(ctx, s, filepath.Join(dir, "goal.json"), dir, service, &warning)
 	if code != 1 || !errors.Is(err, context.Canceled) || !reflect.DeepEqual(h.closed, []int{42}) {
 		t.Fatal(code, err, h.closed)
 	}
+	if time.Since(started) > 3*time.Second || warning.String() != "WARN Goal g issue close (exit -1)\n" {
+		t.Fatal("cleanup did not return promptly with WARN", warning.String())
+	}
 	if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
 		t.Fatal(err)
+	}
+}
+
+func TestGoalIssueCloseCancelsContext(t *testing.T) {
+	h := &issueHost{}
+	var cleanup context.Context
+	h.onClose = func(ctx context.Context) error {
+		deadline, ok := ctx.Deadline()
+		if !ok || time.Until(deadline) > 30*time.Second {
+			t.Fatal("missing default cleanup deadline", deadline, ok)
+		}
+		cleanup = ctx
+		return nil
+	}
+	service := &goalIssues{host: h}
+	if err := service.close(context.Background(), "g", 42, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if cleanup == nil || !errors.Is(cleanup.Err(), context.Canceled) {
+		t.Fatal("cleanup context not released", cleanup)
 	}
 }
 
