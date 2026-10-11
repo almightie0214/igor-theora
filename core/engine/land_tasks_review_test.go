@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -57,6 +59,19 @@ func TestSyncReviewPacketListsFilesWithoutDiff(t *testing.T) {
 	}
 }
 
+// Read the full fixture diff without exceeding Local's bounded stdout capture.
+// The Git invocation still uses the engine repository's local command lock.
+func syncRawDiff(t *testing.T, f *fixture, revisions ...string) string {
+	path := filepath.Join(t.TempDir(), "diff.txt")
+	args := append([]string{"diff", "--no-renames", "--no-ext-diff", "--no-textconv", "--output=" + path}, revisions...)
+	f.gitCmd(append(args, "--", "t1.txt")...)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.TrimSpace(string(data))
+}
+
 // Arrange a UTF-8 rune crossing the old inline packet's byte cutoff using the
 // actual Git output, rather than relying on a platform-specific diff header.
 func largeSyncMain(t *testing.T, f *fixture, head string) (string, string) {
@@ -66,7 +81,7 @@ func largeSyncMain(t *testing.T, f *fixture, head string) (string, string) {
 	for {
 		f.write("t1.txt", body)
 		f.gitCmd("add", "t1.txt")
-		raw := f.gitCmd("diff", "--no-renames", "--no-ext-diff", "--no-textconv", head, "--", "t1.txt")
+		raw := syncRawDiff(t, f, head)
 		if len(raw) <= 512<<10 {
 			t.Fatal("fixture diff did not exceed 512 KiB")
 		}
@@ -118,7 +133,7 @@ func TestSyncReviewLargeConflictDiffStartsReview(t *testing.T) {
 		t.Fatalf("large conflict review: %+v", rows)
 	}
 	// Check the actual candidate diff and the durable model_request events.
-	raw := f.gitCmd("diff", "--no-renames", "--no-ext-diff", "--no-textconv", head, rows[0].CandidateCommit, "--", "t1.txt")
+	raw := syncRawDiff(t, f, head, rows[0].CandidateCommit)
 	cut := (512 << 10) - len(fmt.Sprintf("\n## Conflict file t1.txt: %s..%s\n", head, rows[0].CandidateCommit))
 	if len(raw) <= 512<<10 || utf8.ValidString(raw[:cut]) || utf8.ValidString(raw[:512<<10]) {
 		t.Fatal("actual candidate diff does not exercise multibyte cutoffs")
