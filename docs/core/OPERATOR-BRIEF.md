@@ -24,6 +24,7 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 ```
 
 - `.theora/config/theora.json`: `project.branch` = 착륙 대상 `main` (`release_branch`는 삭제), `limits.max_parallel_tasks` 3~4, `max_fix_rounds` 3, `max_total_tokens` 1,000,000(캐시 제외, §7.6). `gate` 키는 없다 (§16.6). 세션은 이 네 값만 고친다.
+- 엔진은 git 자동 정리를 끈다. pack 수가 50을 넘거나 한 달에 한 번, 엔진을 멈춘 동안 `git gc`를 실행한다.
 - main에 upstream이 있고 `gh auth status`가 exit 0이어야 시작한다. 엔진은 Task 병합을 `goal/<goal>`에 push한다 (Goal upstream은 만들지 않는다). `core/p2`는 전환 뒤에도 이력으로 남긴다.
 - 자격 파일(`codex-auth.json` 등, 역할의 provider별)이 없으면 브라우저 로그인이 필요하다. 사용자 몫이므로 보고하고 그 provider를 쓰는 일은 멈춘다.
 - Goal 등록: 사용자와 정해 리뷰·승인받은 설계를 `docs/design/<goal-id>.md` 하나로 쓰고 Goal JSON의 선택 `design`(Markdown, 최대 256 KiB)에 넣어 `theora goal add <goal.json>` 또는 콘솔 `/goal/add`로 등록한다. 로컬 Goal 카드가 정본이며 issue는 사본이다. 설계 파일은 Goal 브랜치의 commit으로 같은 draft PR에 들어간다 (별도 설계 PR 없음). 등록 전 2절 체크리스트를 통과시킨다.

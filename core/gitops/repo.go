@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const outputLimit = 1 << 20
@@ -26,20 +27,11 @@ type Repo struct {
 
 // refNames remembers branch names that passed check-ref-format. Copies of a
 // Repo share it; a failed name is never stored and is checked again.
-//
-// trees runs worktree and branch commands one at a time for this repository
-// and every WithBranch copy. git worktree add creates .git/worktrees/<name>
-// before it writes the files in that entry, and another Git process that reads
-// the worktree list in that window exits 128 ("failed to read
-// .git/worktrees/<name>/commondir"). worktree commands change or read that
-// list, and branch commands read it to find checked-out branches.
-// rev-parse reads repository configuration and the worktree registry, so it
-// also waits for branch and worktree commands. Network publication stays outside
-// this lock and does not write upstream configuration.
+// Its lock admits all local Git commands, shared by every WithBranch copy.
 type refNames struct {
 	mu    sync.Mutex
 	valid map[string]bool
-	trees sync.Mutex
+	lock  repoLock
 }
 
 // checkRef validates refs/heads/<branch>, asking Git only for a new name.
@@ -193,21 +185,35 @@ func (r *Repo) execute(ctx context.Context, dir string, input io.Reader, env []s
 
 // executeCommand is the only Git process entry point, including version checks.
 func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, env []string, limit int, args ...string) (CommandResult, bool, error) {
-	if args[0] == "worktree" || args[0] == "branch" || args[0] == "rev-parse" {
-		r.refs.trees.Lock()
-		defer r.refs.trees.Unlock()
+	i := gitSubcommand(args)
+	if i == len(args) || (strings.HasPrefix(args[i], "-") && args[i] != "--version") {
+		return CommandResult{ExitCode: -1}, false, errors.New("git requires a subcommand, not global options")
+	}
+	class := classifyGit(args)
+	operation := "git " + args[i]
+	if class != gitNetwork {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		unlock, err := r.refs.lock.Lock(ctx, class == gitWrite)
+		if err != nil {
+			return CommandResult{ExitCode: -1}, false, gitCommandError(operation, err, "")
+		}
+		defer unlock()
+	}
+	if class == gitRead {
+		env = append(append([]string(nil), env...), "GIT_OPTIONAL_LOCKS=0")
 	}
 	hooks, err := os.MkdirTemp("", "theora-hooks-")
 	if err != nil {
 		return CommandResult{ExitCode: -1}, false, fmt.Errorf("create empty hooks directory: %w", err)
 	}
 	defer os.Remove(hooks)
-	argv := []string{"-C", dir, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false", "-c", "advice.detachedHead=false"}
-	cmd := exec.CommandContext(ctx, "git", append(argv, args...)...)
+	cmd := exec.CommandContext(ctx, "git", gitArguments(dir, hooks, args, class)...)
+	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = gitEnvironment(env)
 	cmd.Stdin = input
-	// Diagnostics stay in the returned record, never in the error message.
-	return runCommand(ctx, cmd, limit, "git "+args[0])
+	return runCommand(ctx, cmd, limit, operation)
 }
 
 func (r *Repo) run(ctx context.Context, dir string, input io.Reader, env []string, args ...string) ([]byte, error) {
@@ -219,6 +225,17 @@ func (r *Repo) run(ctx context.Context, dir string, input io.Reader, env []strin
 		return nil, errors.New("git output exceeded capture limit")
 	}
 	return out, nil
+}
+
+// Local executes a local subcommand through this repository's shared lock.
+// Network subcommands and global options are refused. Output uses the same
+// capture limit as other repository operations.
+func (r *Repo) Local(ctx context.Context, dir string, args ...string) (string, error) {
+	if classifyGit(args) == gitNetwork {
+		return "", errors.New("git Local refuses network subcommands")
+	}
+	out, err := r.run(ctx, dir, nil, nil, args...)
+	return string(out), err
 }
 
 func commitID(value string) error {

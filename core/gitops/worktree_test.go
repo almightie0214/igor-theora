@@ -45,8 +45,10 @@ func TestWorktreeAddWaitsForRegistry(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	r.refs.trees.Lock()
-	unlock := r.refs.trees.Unlock
+	unlock, err := r.refs.lock.Lock(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	entry := halfEntry(t, dir)
 	done := make(chan error, 1)
 	go func() {
