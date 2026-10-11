@@ -177,6 +177,20 @@ func checkBudgetSyncedTask(t *testing.T, f *fixture, id, base string, req codex.
 		t.Fatalf("gated stale budget: %s", got)
 	}
 	requireText(t, requestText(req), "Diff: "+base+".."+value.Synced.Candidate)
+	checkBudgetSyncMessage(t, f, value.Synced.Candidate)
+}
+
+func checkBudgetSyncMessage(t *testing.T, f *fixture, candidate string) {
+	message := f.gitCmd("show", "-s", "--format=%B", candidate)
+	requireText(t, message,
+		"budget: max(core_lines 100, 120)",
+		"budget: max(core_package_lines 70, 50)",
+		"budget: max(cmd_theora_lines 30, 30)",
+		"budget: max(core_packages 12, 12)",
+		"budget: max(sqlite_tables 9, 9)")
+	if strings.Count(message, "budget: max(") != 5 {
+		t.Fatalf("missing or duplicate budget notes: %s", message)
+	}
 }
 
 func TestBudgetCaptureSyncRestartsWithoutRound(t *testing.T) {

@@ -60,7 +60,12 @@ func (r *Repo) resolveBudgetConflict(ctx context.Context, path string) (string, 
 		fmt.Fprintf(&note, "budget: max(%s %d, %d)\n", key, left[key], right[key])
 	}
 	data.WriteString("}\n")
-	if err := r.writeMergeBudget(ctx, path, []byte(data.String())); err != nil {
+	// Persist both inputs before replacing/staging the budget: after stage the
+	// original blobs are gone from the index, including on restart.
+	if err := r.recordMergeBudget(ctx, path, note.String()); err != nil {
+		return "", err
+	}
+	if err := r.writeMergeData(ctx, path, filepath.Join(path, "theora.budget.json"), []byte(data.String())); err != nil {
 		return "", err
 	}
 	if _, err := r.run(ctx, path, nil, nil, "add", "--", "theora.budget.json"); err != nil {
@@ -86,6 +91,51 @@ func (r *Repo) budgetStage(ctx context.Context, path, stage string) ([]byte, err
 		return nil, nil
 	}
 	return data, err
+}
+
+// MERGE_MSG belongs to this pending merge and Git removes it on commit/abort.
+// Use it rather than separate persistent state that could leak into later merges.
+func (r *Repo) readMergeMessage(ctx context.Context, path string) (string, []byte, error) {
+	out, err := r.run(ctx, path, nil, nil, "rev-parse", "--path-format=absolute", "--git-path", "MERGE_MSG")
+	if err != nil {
+		return "", nil, err
+	}
+	name := strings.TrimSpace(string(out))
+	data, err := os.ReadFile(name)
+	return name, data, err
+}
+
+func (r *Repo) recordMergeBudget(ctx context.Context, path, note string) error {
+	name, data, err := r.readMergeMessage(ctx, path)
+	if err != nil {
+		return err
+	}
+	var message strings.Builder
+	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
+		// A restart before stage still has the original conflict blobs. Replace
+		// our earlier note instead of appending the same five lines twice.
+		if !strings.HasPrefix(line, "budget: max(") {
+			message.WriteString(line + "\n")
+		}
+	}
+	message.WriteString("\n" + note)
+	return r.writeMergeData(ctx, path, name, []byte(message.String()))
+}
+
+func (r *Repo) captureBudgetMessage(ctx context.Context, path, text string) (string, error) {
+	if !r.PendingMerge(ctx, path) {
+		return text, nil
+	}
+	_, data, err := r.readMergeMessage(ctx, path)
+	if err != nil {
+		return "", err
+	}
+	for _, line := range strings.Split(string(data), "\n") {
+		if strings.HasPrefix(line, "budget: max(") {
+			text += line + "\n"
+		}
+	}
+	return text, nil
 }
 
 // Match policy.ReadBudget without introducing a gitops -> policy dependency.
@@ -142,9 +192,8 @@ func (r *Repo) newMergeBudgetFile(ctx context.Context, path string) (*os.File, e
 	return os.CreateTemp(strings.TrimSpace(string(dir)), ".budget-*")
 }
 
-func (r *Repo) writeMergeBudget(ctx context.Context, path string, data []byte) error {
+func (r *Repo) writeMergeData(ctx context.Context, path, target string, data []byte) error {
 	// Replace the directory entry rather than following a possible file link.
-	target := filepath.Join(path, "theora.budget.json")
 	file, err := r.newMergeBudgetFile(ctx, path)
 	if err != nil {
 		return err

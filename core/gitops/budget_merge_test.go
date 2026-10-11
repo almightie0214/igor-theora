@@ -183,6 +183,94 @@ func TestResolveBudgetConflictInWorktree(t *testing.T) {
 	}
 }
 
+func TestCaptureBudgetMessageKeepsInputs(t *testing.T) {
+	t.Parallel()
+	for _, point := range []string{"before_stage", "after_stage"} {
+		t.Run(point, func(t *testing.T) {
+			r, dir, tree, head, _ := budgetBranches(t, budgetText(120, 50, 30), budgetText(100, 70, 30), false)
+			ctx := context.Background()
+			if _, err := r.MergeHead(ctx, tree, head); err != nil {
+				t.Fatal(err)
+			}
+			want := "budget: max(core_lines 100, 120)\nbudget: max(core_package_lines 70, 50)\nbudget: max(cmd_theora_lines 30, 30)\nbudget: max(core_packages 12, 12)\nbudget: max(sqlite_tables 9, 9)"
+			if point == "before_stage" {
+				if err := r.recordMergeBudget(ctx, tree, want+"\n"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if solved, err := r.ResolveBudgetConflict(ctx, tree); err != nil || !solved {
+				t.Fatalf("resolve: %v %v", solved, err)
+			}
+			// No memory carries the note, and the original index stages are gone.
+			r, err := Open(ctx, dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if solved, err := r.ResolveBudgetConflict(ctx, tree); err != nil || solved {
+				t.Fatalf("staged reentry: %v %v", solved, err)
+			}
+			merged := capture(t, r, tree, 1)
+			message := gitTest(t, tree, "show", "-s", "--format=%B", merged)
+			if !strings.HasSuffix(message, want) || strings.Count(message, "budget: max(") != 5 {
+				t.Fatalf("lost original inputs or duplicated notes: %s", message)
+			}
+		})
+	}
+}
+
+func TestBudgetMessageFailureLeavesConflict(t *testing.T) {
+	t.Parallel()
+	r, _, tree, head, _ := budgetBranches(t, budgetText(120, 50, 30), budgetText(100, 70, 30), false)
+	ctx := context.Background()
+	if _, err := r.MergeHead(ctx, tree, head); err != nil {
+		t.Fatal(err)
+	}
+	name, _, err := r.readMergeMessage(ctx, tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(name); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(name, 0700); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if solved, err := r.ResolveBudgetConflict(ctx, tree); err == nil || solved {
+		t.Fatalf("resolved without durable budget note: %v %v", solved, err)
+	}
+	after, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("budget changed despite note failure: %s %v", after, err)
+	}
+	if files, err := r.ConflictFiles(ctx, tree); err != nil || !reflect.DeepEqual(files, []string{"theora.budget.json"}) {
+		t.Fatalf("budget staged despite note failure: %v %v", files, err)
+	}
+}
+
+func TestAbortedBudgetMessageDoesNotReachCapture(t *testing.T) {
+	t.Parallel()
+	r, _, tree, head, _ := budgetBranches(t, budgetText(120, 50, 30), budgetText(100, 70, 30), false)
+	ctx := context.Background()
+	if _, err := r.MergeHead(ctx, tree, head); err != nil {
+		t.Fatal(err)
+	}
+	if solved, err := r.ResolveBudgetConflict(ctx, tree); err != nil || !solved {
+		t.Fatalf("resolve: %v %v", solved, err)
+	}
+	if err := r.AbortMerge(ctx, tree); err != nil {
+		t.Fatal(err)
+	}
+	put(t, tree, "new.txt", "unrelated change\n")
+	merged := capture(t, r, tree, 1)
+	if message := gitTest(t, tree, "show", "-s", "--format=%B", merged); strings.Contains(message, "budget:") {
+		t.Fatalf("aborted merge's note leaked: %s", message)
+	}
+}
+
 func TestBudgetInterruptedWriteStaysOutsideCapture(t *testing.T) {
 	t.Parallel()
 	for _, data := range []string{"", "{\n  \"core_lines\": 150", budgetText(120, 70, 30)} {
