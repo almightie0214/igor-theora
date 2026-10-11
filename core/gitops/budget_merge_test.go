@@ -183,6 +183,57 @@ func TestResolveBudgetConflictInWorktree(t *testing.T) {
 	}
 }
 
+func TestBudgetInterruptedWriteStaysOutsideCapture(t *testing.T) {
+	t.Parallel()
+	for _, data := range []string{"", "{\n  \"core_lines\": 150", budgetText(120, 70, 30)} {
+		t.Run(fmt.Sprintf("bytes_%d", len(data)), func(t *testing.T) {
+			r, _, tree, head, candidate := budgetBranches(t, budgetText(120, 50, 30), budgetText(100, 70, 30), false)
+			ctx := context.Background()
+			if files, err := r.MergeHead(ctx, tree, head); err != nil || !containsBudget(files) {
+				t.Fatalf("no pending budget merge: %v %v", files, err)
+			}
+			name := abandonBudgetWrite(t, r, tree, data)
+			if solved, err := r.ResolveBudgetConflict(ctx, tree); err != nil || !solved {
+				t.Fatalf("pending merge not resolved on reentry: %v %v", solved, err)
+			}
+			if files, err := r.StageFiles(ctx, tree); err != nil || !reflect.DeepEqual(files, []string{"theora.budget.json"}) {
+				t.Fatalf("extra staged data: %v %v", files, err)
+			}
+			merged := capture(t, r, tree, 1)
+			if files, err := r.ChangedFiles(ctx, candidate, merged); err != nil || !reflect.DeepEqual(files, []string{"theora.budget.json"}) {
+				t.Fatalf("extra captured data: %v %v", files, err)
+			}
+			if got := gitTest(t, tree, "show", merged+":theora.budget.json"); got != strings.TrimSpace(budgetText(120, 70, 30)) {
+				t.Fatal(got)
+			}
+			if parents := gitTest(t, tree, "show", "-s", "--format=%P", merged); parents != candidate+" "+head {
+				t.Fatal(parents)
+			}
+			if abandoned, err := os.ReadFile(name); err != nil || string(abandoned) != data {
+				t.Fatalf("test did not retain the interrupted write: %q %v", abandoned, err)
+			}
+		})
+	}
+}
+
+// Use the production allocation seam and abandon it before Rename, exactly as
+// an exit between CreateTemp/Write and Rename would do. No test cleanup removes it.
+func abandonBudgetWrite(t *testing.T, r *Repo, tree, data string) string {
+	file, err := r.newMergeBudgetFile(context.Background(), tree)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, writeErr := file.WriteString(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		t.Fatal(err)
+	}
+	gitDir := gitTest(t, tree, "rev-parse", "--absolute-git-dir")
+	if filepath.Clean(filepath.Dir(file.Name())) != filepath.Clean(gitDir) {
+		t.Fatalf("temporary budget is in candidate tree: %s", file.Name())
+	}
+	return file.Name()
+}
+
 func TestResolveBudgetConflictRejectsWorktree(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)

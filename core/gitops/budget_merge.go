@@ -60,7 +60,7 @@ func (r *Repo) resolveBudgetConflict(ctx context.Context, path string) (string, 
 		fmt.Fprintf(&note, "budget: max(%s %d, %d)\n", key, left[key], right[key])
 	}
 	data.WriteString("}\n")
-	if err := writeMergeBudget(path, []byte(data.String())); err != nil {
+	if err := r.writeMergeBudget(ctx, path, []byte(data.String())); err != nil {
 		return "", err
 	}
 	if _, err := r.run(ctx, path, nil, nil, "add", "--", "theora.budget.json"); err != nil {
@@ -132,10 +132,20 @@ func parseMergeBudget(data []byte) ([]string, map[string]int, error) {
 	return keys, values, nil
 }
 
-func writeMergeBudget(path string, data []byte) error {
+// The caller has already validated the owned worktree. Its Git directory is
+// outside the candidate tree, so even an interrupted write cannot be captured.
+func (r *Repo) newMergeBudgetFile(ctx context.Context, path string) (*os.File, error) {
+	dir, err := r.run(ctx, path, nil, nil, "rev-parse", "--absolute-git-dir")
+	if err != nil {
+		return nil, err
+	}
+	return os.CreateTemp(strings.TrimSpace(string(dir)), ".budget-*")
+}
+
+func (r *Repo) writeMergeBudget(ctx context.Context, path string, data []byte) error {
 	// Replace the directory entry rather than following a possible file link.
 	target := filepath.Join(path, "theora.budget.json")
-	file, err := os.CreateTemp(path, ".budget-*")
+	file, err := r.newMergeBudgetFile(ctx, path)
 	if err != nil {
 		return err
 	}

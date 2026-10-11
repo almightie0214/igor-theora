@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -83,12 +84,7 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 		e.applySyncedCapture(a, note.To, head)
 		return nil
 	}
-	var files []string
-	if repo.PendingMerge(ctx, a.worktree) {
-		files, err = repo.ConflictFiles(ctx, a.worktree)
-	} else {
-		files, err = repo.MergeHead(ctx, a.worktree, note.To)
-	}
+	files, err := mergeCaptureHead(ctx, repo, a, note.To)
 	if err != nil {
 		return err
 	}
@@ -103,6 +99,28 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 	}
 	e.applySyncedCapture(a, note.To, head)
 	return nil
+}
+
+// Complete a budget-only merge here, including a restart after the budget was
+// staged but before the merge commit. The capture intent still owns both parents.
+func mergeCaptureHead(ctx context.Context, repo *gitops.Repo, a *attemptState, head string) ([]string, error) {
+	if !repo.PendingMerge(ctx, a.worktree) {
+		if _, err := repo.MergeHead(ctx, a.worktree, head); err != nil {
+			return nil, err
+		}
+	}
+	if !repo.PendingMerge(ctx, a.worktree) {
+		return nil, nil
+	}
+	if _, err := repo.ResolveBudgetConflict(ctx, a.worktree); err != nil {
+		return nil, err
+	}
+	files, err := repo.ConflictFiles(ctx, a.worktree)
+	if err != nil || len(files) != 0 {
+		return files, err
+	}
+	_, err = repo.Capture(ctx, a.worktree, gitops.Message{Summary: "Merge task candidate", Task: a.task.GoalID + "/" + a.task.ID, Attempt: a.task.Attempt, Round: a.round})
+	return nil, err
 }
 
 func (e *Engine) applySyncedCapture(a *attemptState, base, candidate string) {
