@@ -36,7 +36,7 @@ func sourceFiles(root string) (map[string]*ast.File, error) {
 
 func sourcePaths(root string) ([]string, error) {
 	var paths []string
-	for _, dir := range []string{"core", "cmd/theora"} {
+	for _, dir := range []string{"core", "cmd/theora", "cmd/affected"} {
 		base := filepath.Join(root, dir)
 		if _, err := os.Stat(base); os.IsNotExist(err) {
 			continue
@@ -93,6 +93,7 @@ func allowedImport(module, from, target string) bool {
 		to := strings.TrimPrefix(target, module+"/")
 		directions := map[string][]string{
 			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer", "policy"},
+			"cmd/affected": {}, // This command uses only the standard library.
 			"core/claude":  {"codex"},
 			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer", "release"},
 			"core/briefer": {"codex", "gate", "graph", "store"},
