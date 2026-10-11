@@ -386,7 +386,7 @@ func TestParentFailureWindowAndTaskSelection(t *testing.T) {
 	_, s := projectStore(t)
 	ref := seedTask(t, s)
 	first := seedRun(t, s, "implement", 1)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"other","title":"other","spec":"spec","tasks":[{"id":"new","title":"new","spec":"spec"}]}`))
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"other","title":"other","spec":"spec","tasks":[{"id":"new","title":"new","spec":"spec","touches":["new.txt"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

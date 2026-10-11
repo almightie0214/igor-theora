@@ -46,18 +46,18 @@ func TestGoalAddIsAllOrNothing(t *testing.T) {
 	dir, s := projectStore(t)
 	path := filepath.Join(dir, "goal.json")
 	for _, task := range []string{
-		`{"id":"Bad","title":"bad","spec":"bad"}`,
-		`{"id":"t2","title":"bad","spec":"bad","deps":["missing"]}`,
-		`{"id":"t1","title":"duplicate","spec":"bad"}`,
+		`{"id":"Bad","title":"bad","spec":"bad","touches":["bad.txt"]}`,
+		`{"id":"t2","title":"bad","spec":"bad","touches":["bad.txt"],"deps":["missing"]}`,
+		`{"id":"t1","title":"duplicate","spec":"bad","touches":["bad.txt"]}`,
 	} {
-		writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec"},`+task+`]}`)
+		writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},`+task+`]}`)
 		code, _, stderr := invoke(t, dir, "goal", "add", path)
 		goals, err := s.Goals(context.Background())
 		if code != 2 || len(goals) != 0 || err != nil {
 			t.Fatalf("invalid goal: %d %s; goals=%v err=%v", code, stderr, goals, err)
 		}
 	}
-	writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec"},{"id":"t2","title":"second","spec":"spec","deps":["t1"]}]}`)
+	writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"],"deps":["t1"]}]}`)
 	code, _, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "add", path)
 	if code != 0 {
 		t.Fatalf("valid goal: %d %s", code, stderr)
@@ -75,7 +75,7 @@ func TestGoalUpdateCommand(t *testing.T) {
 	ref := seedTask(t, s)
 	cwd := t.TempDir()
 	path := filepath.Join(cwd, "goal.json")
-	data := `{"id":"g","title":"new goal","spec":"new goal spec","tasks":[{"id":"t","title":"new task","spec":"new task spec"}]}`
+	data := `{"id":"g","title":"new goal","spec":"new goal spec","tasks":[{"id":"t","title":"new task","spec":"new task spec","touches":["t.txt"]}]}`
 	writeTestFile(t, path, data)
 	code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
 	task, err := s.Task(context.Background(), ref)
@@ -93,11 +93,11 @@ func TestGoalUpdateCommand(t *testing.T) {
 	t.Run("invalid updates", func(t *testing.T) {
 		for _, invalid := range []string{
 			strings.Replace(data, `"id":"g"`, `"id":"unknown"`, 1),
-			strings.TrimSuffix(data, "]}") + `,{"id":"added","title":"added","spec":"added"}]}`,
+			strings.TrimSuffix(data, "]}") + `,{"id":"added","title":"added","spec":"added","touches":["added.txt"]}]}`,
 			data[:strings.Index(data, `"tasks":`)] + `"tasks":[]}`,
 			strings.Replace(data, "new task spec", "changed done task", 1),
 			strings.Replace(data, `"title":"new task"`, `"title":"changed done title"`, 1),
-			strings.Replace(data, `"title":"new task"`, `"touches":["core/store/"],"title":"new task"`, 1),
+			strings.Replace(data, `"touches":["t.txt"]`, `"touches":["core/store/"]`, 1),
 			strings.Replace(data, `"title":"new task"`, `"deps":["t"],"title":"new task"`, 1),
 			`{bad json}`,
 		} {
@@ -120,7 +120,7 @@ func TestGoalCloseMarksRemainingTasks(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
 	ctx := context.Background()
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"done","title":"done","spec":"spec"},{"id":"blocked","title":"blocked","spec":"spec"},{"id":"ready","title":"ready","spec":"spec"},{"id":"pending","title":"pending","spec":"spec","deps":["blocked"]}]}`))
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"done","title":"done","spec":"spec","touches":["done.txt"]},{"id":"blocked","title":"blocked","spec":"spec","touches":["blocked.txt"]},{"id":"ready","title":"ready","spec":"spec","touches":["ready.txt"]},{"id":"pending","title":"pending","spec":"spec","touches":["pending.txt"],"deps":["blocked"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestGoalCloseRejectsInvalidInput(t *testing.T) {
 func TestRetryOfClosedPendingTaskWaitsForDependencies(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"a","title":"a","spec":"spec"},{"id":"b","title":"b","spec":"spec","deps":["a"]}]}`))
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"a","title":"a","spec":"spec","touches":["a.txt"]},{"id":"b","title":"b","spec":"spec","touches":["b.txt"],"deps":["a"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestRetryReopensClosedTask(t *testing.T) {
 }
 
 func seedTask(t *testing.T, s *store.Store) graph.TaskRef {
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec"}]}`))
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}

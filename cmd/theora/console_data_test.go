@@ -59,7 +59,7 @@ func TestConsoleGoalOrder(t *testing.T) {
 func seedConsoleOrder(t *testing.T, s *store.Store) {
 	ctx := context.Background()
 	for _, id := range []string{"z-done", "a-open", "c-closed", "b-open"} {
-		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(`{"id":%q,"title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec"}]}`, id)))
+		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(fmt.Sprintf(`{"id":%q,"title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`, id)))
 		if err != nil {
 			t.Fatal(err)
 		}

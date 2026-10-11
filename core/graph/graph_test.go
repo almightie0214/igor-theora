@@ -86,16 +86,16 @@ func TestStartableExcludesOverlappingTouches(t *testing.T) {
 	}
 	ready := []TaskRef{{GoalID: "g", ID: "a", Touches: []string{"core/"}}, {GoalID: "g", ID: "b", Touches: []string{"docs/"}}, {GoalID: "g", ID: "c", Touches: []string{"docs/core/"}}, {GoalID: "g", ID: "all"}}
 	running := []Task{{GoalID: "g", ID: "r", Touches: []string{`CORE\graph\`}}}
-	if got := Startable(ready, running); !reflect.DeepEqual(got, ready[1:2]) {
+	if got := Startable(ready, running, nil); !reflect.DeepEqual(got, ready[1:2]) {
 		t.Fatalf("got %+v", got)
 	}
-	if got := Startable(ready[3:], nil); !reflect.DeepEqual(got, ready[3:]) {
+	if got := Startable(ready[3:], nil, nil); !reflect.DeepEqual(got, ready[3:]) {
 		t.Fatalf("got %+v", got)
 	}
-	if got := Startable(ready, []Task{{ID: "all"}}); len(got) != 0 {
+	if got := Startable(ready, []Task{{ID: "all"}}, nil); len(got) != 0 {
 		t.Fatalf("got %+v", got)
 	}
-	if got := Startable(append(ready[3:4:4], ready[:3]...), nil); len(got) != 1 || got[0].ID != "all" {
+	if got := Startable(append(ready[3:4:4], ready[:3]...), nil, nil); len(got) != 1 || got[0].ID != "all" {
 		t.Fatalf("got %+v", got)
 	}
 }

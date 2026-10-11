@@ -40,6 +40,28 @@ func putSettings(t *testing.T, r *settingsReader, data string) {
 	}
 }
 
+func TestSettingsReaderSharedPaths(t *testing.T) {
+	t.Parallel()
+	r, _ := settingsFile(t)
+	ctx := context.Background()
+	first, err := r.reload(ctx)
+	if err != nil || first == nil || strings.Join(first.Limits.SharedPaths, ",") != "docs/,theora.budget.json" {
+		t.Fatal(first, err)
+	}
+	putSettings(t, r, `{"limits":{"shared_paths":["docs/design/","README.md"]}}`)
+	next, err := r.reload(ctx)
+	if err != nil || next == nil || strings.Join(next.Limits.SharedPaths, ",") != "docs/design/,README.md" {
+		t.Fatal(next, err)
+	}
+	if same, err := r.reload(ctx); same != nil || err != nil {
+		t.Fatal(same, err)
+	}
+	putSettings(t, r, `{"limits":{"shared_paths":[]}}`)
+	if empty, err := r.reload(ctx); err != nil || empty == nil || len(empty.Limits.SharedPaths) != 0 {
+		t.Fatal(empty, err)
+	}
+}
+
 func TestSettingsReloadFileVersions(t *testing.T) {
 	t.Parallel()
 	r, _ := settingsFile(t)

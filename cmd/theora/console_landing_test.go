@@ -19,7 +19,7 @@ import (
 
 func seedLandingGoal(t *testing.T, s *store.Store, id string, landed bool) {
 	ctx := context.Background()
-	data := fmt.Sprintf(`{"id":%q,"title":"Goal","spec":"spec","tasks":[{"id":"t","title":"Task","spec":"spec"}]}`, id)
+	data := fmt.Sprintf(`{"id":%q,"title":"Goal","spec":"spec","tasks":[{"id":"t","title":"Task","spec":"spec","touches":["t.txt"]}]}`, id)
 	g, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
 	if err != nil {
 		t.Fatal(err)
@@ -208,7 +208,7 @@ func TestConsoleGoalAddDesign(t *testing.T) {
 				design any
 				valid  bool
 			}{{design, true}, {strings.Repeat("x", 256*1024+1), false}, {17, false}} {
-				body, err := json.Marshal(map[string]any{"id": "design-goal", "title": "Goal", "spec": "spec", "design": tc.design, "tasks": []any{map[string]string{"id": "t", "title": "Task", "spec": "spec"}}})
+				body, err := json.Marshal(map[string]any{"id": "design-goal", "title": "Goal", "spec": "spec", "design": tc.design, "tasks": []any{map[string]any{"id": "t", "title": "Task", "spec": "spec", "touches": []string{"t.txt"}}}})
 				if err != nil {
 					t.Fatal(err)
 				}

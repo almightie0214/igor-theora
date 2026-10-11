@@ -206,6 +206,9 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 	if err = decodeField(fields, "touches", path, &touches); err != nil {
 		return Task{}, nil, err
 	}
+	if len(touches) == 0 {
+		return Task{}, nil, &SpecError{"touches_required", path + ".touches", "at least one path is required"}
+	}
 	if len(touches) > 50 {
 		return Task{}, nil, &SpecError{"touches_count", path + ".touches", "maximum 50 paths"}
 	}

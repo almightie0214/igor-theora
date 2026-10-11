@@ -147,7 +147,7 @@ func TestWakePortInUseRefusesRun(t *testing.T) {
 func wakeWriteSetup(t *testing.T, command string) (string, *store.Store, []string) {
 	dir, s := projectStore(t)
 	if command == "goal add" {
-		writeTestFile(t, filepath.Join(dir, "goal.json"), `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec"}]}`)
+		writeTestFile(t, filepath.Join(dir, "goal.json"), `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`)
 		return dir, s, []string{"goal.json"}
 	}
 	ref := seedTask(t, s)
@@ -164,7 +164,7 @@ func wakeWriteSetup(t *testing.T, command string) (string, *store.Store, []strin
 		}
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, Question: "Choose?", MaxAttempts: 1})
 	case "goal update":
-		writeTestFile(t, filepath.Join(dir, "goal.json"), `{"id":"g","title":"changed","spec":"spec","tasks":[{"id":"t","title":"task","spec":"changed"}]}`)
+		writeTestFile(t, filepath.Join(dir, "goal.json"), `{"id":"g","title":"changed","spec":"spec","tasks":[{"id":"t","title":"task","spec":"changed","touches":["t.txt"]}]}`)
 		return dir, s, []string{"goal.json"}
 	case "goal close":
 		return dir, s, []string{"g", "split"}

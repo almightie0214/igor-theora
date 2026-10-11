@@ -304,7 +304,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 ### 4.5 동시성
 
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
-- `touches` 배제: Task의 `touches`(경로 접두 목록)가 `running`인 Task의 `touches`와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. `touches`가 없는 Task는 혼자만 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
+- `touches` 배제: Task의 `touches`(경로 접두 목록)에서 `limits.shared_paths` 접두 안의 항목을 뺀 배타 경로가 `running`인 Task의 배타 경로와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. 선언이 전부 shared인 Task는 다른 Task를 막지 않고 막히지도 않는다. 지난 기록의 빈 touches 행만 혼자 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 새 Task는 touches가 필수다. 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
 - engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 통합 head 확인·재빌드(§17.5, auth pause 중에도 확인)·교체 판정(§17.10) → ready 계산 → Maestro 시작 조건 확인(§17.5, attempt 슬롯 밖에서 한 번에 하나) → release 시작 조건 확인(§17.9, 슬롯 밖에서 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
@@ -599,7 +599,7 @@ Goal JSON:
 }
 ```
 
-검증: id 형식, 중복 없음, deps는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`(§17.47), DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), design은 선택이며 Markdown 문자열, 최대 256 KiB(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 선택이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지, 최대 50개). 착륙한 Goal(`landed_commit`이 비어 있지 않음)의 `goal update`는 거부한다.
+검증: id 형식, 중복 없음, deps는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`(§17.47), DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), design은 선택이며 Markdown 문자열, 최대 256 KiB(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 필수(1~50개)이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지). 착륙한 Goal(`landed_commit`이 비어 있지 않음)의 `goal update`는 거부한다.
 
 ## 11. 설정 파일 `.theora/config/theora.json`
 
@@ -608,7 +608,8 @@ Goal JSON:
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
-  "limits": {"max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
+  "limits": {"shared_paths": ["docs/", "theora.budget.json"],
+             "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "60s",
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
@@ -631,6 +632,8 @@ opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": 
 `roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값이다. `"default"`는 fast 끔이며 빈 값과 마찬가지로 요청 본문 키를 보내지 않는다. claude·xai 역할에도 빈 값·`"default"`는 허용한다. 그 밖의 값은 Codex 역할에만 설정할 수 있고 claude·xai 역할에 있으면 "roles.<role>.service_tier는 codex provider에만 쓴다"는 설정 오류다. 그 밖의 값 자체는 검증하지 않고 전달한다 (§8.3). 예: `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}`. Maestro ← Implementer(§17.5), 이후 Briefer ← Maestro(§17.13)의 키별 상속에서 `"default"`와 기존 파일의 명시적 빈 문자열 `""`는 모두 상속 해제다. 키가 없을 때만 물려받으며 로드는 빈 문자열을 `"default"`로 바꾸지 않는다. 역할마다 다른 값을 쓸 수 있으며 `theora run` 시작 INFO("role context window")에 함께 남긴다.
 
 `roles.<role>.context_tokens`는 선택 정수이며 0 또는 생략은 미설정, 음수는 설정 오류다. 역할 예시의 모델은 `theora run` 시작 시(§17.46으로 다시 읽을 때도) 설정 → Codex 카탈로그 → 모델 표 순으로 윈도우를 해석한다 (§17.1). 직접 지정할 때는 예를 들어 `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1050000}`로 쓴다. 표에 없는 모델도 설정 로드는 통과하며, 실행에 필요한 윈도우를 얻지 못할 때만 exit 2다. `limits.max_input_chars`가 있으면 "limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다"는 설정 오류다.
+
+`limits.shared_paths`는 병렬 판정에서 제외할 경로 접두 목록이며 기본값은 `["docs/", "theora.budget.json"]`이다. touches와 같은 상대 경로 접두 검증(절대 경로·`..` 금지)을 적용하며 최대 50개다. 빈 배열은 공유 경로가 없음을 뜻한다. 다음 admission부터 적용한다 (§4.5·§17.46).
 
 `project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
 
@@ -2846,6 +2849,7 @@ release가 가장 느슨하고 engine이 쓰는 입구가 셋뿐이라 2단계�
    | `roles.*` (아래 babysitter 제외) | 다음에 여는 run(`agentSpec`)부터. 열린 run의 모델·fallback 목록은 그대로다. 이어 가는 run(§17.2·§17.16·§17.22)도 새 run이라 새 모델이며, 다른 모델로 대화를 잇는 것은 §17.15 자동 전환과 같다 (입력 상한은 새 모델의 `ContextTokens`, 넘으면 §7.5 축약. 작은 창으로 바꿔 축약이 실패하면 지금의 실패 경로다). `roles.curator`를 끄면 이미 등록한 교훈 Goal은 지금처럼 implementer로 돈다 |
    | `roles.babysitter` | 켜기는 **다음 implement run**부터 (watch callback은 implement run을 열 때 붙고, 열린 implement에는 붙지 않는다). 끄기와 모델 변경은 **다음 watch run**부터: callback이 머리에서 `settings()`를 한 번 읽어(snapshot) 그 babysitter가 꺼져 있으면 run을 열지 않고 `"", nil`을 돌려주고, 켜져 있으면 `openWatch` 뒤 spec도 **같은 snapshot**으로 만든다 (판정과 spec 사이에 바꿔 들어도 그 watch run은 판정 때의 모델이다) |
    | `limits.max_parallel_tasks` | 다음 admission (바꿔 든 그 tick 포함). 낮춰도 도는 Task는 멈추지 않는다 |
+   | `limits.shared_paths` | 다음 admission (바꿔 든 그 tick 포함). 도는 Task는 멈추지 않는다 |
    | `limits.max_attempts`·`max_fix_rounds` | 그 판정을 하는 때 (진행 중 attempt의 다음 실패·fix round 판정부터) |
    | `limits.max_total_tokens`·`max_run_duration`·`no_progress_window`, `tools.run_timeout` | 다음에 여는 run의 `agent.Limits`, 그리고 implement를 다시 열기 전의 이월 확인(§17.2). 열린 run의 예산은 그대로다 |
    | `limits.tick_interval`·`provider_backoff_initial`·`provider_backoff_max` | 다음 대기·다음 backoff 계산 |

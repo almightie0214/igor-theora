@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"reflect"
+	"slices"
 )
 
 type Settings struct {
@@ -35,6 +36,14 @@ func (e *Engine) settings() Settings {
 	return Settings{Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
 }
 
+func equalLimits(a, b Limits) bool {
+	if !slices.Equal(a.SharedPaths, b.SharedPaths) {
+		return false
+	}
+	a.SharedPaths, b.SharedPaths = nil, nil
+	return reflect.DeepEqual(a, b)
+}
+
 func (e *Engine) reloadSettings(ctx context.Context) {
 	if ctx.Err() != nil || e.deps.Reload == nil {
 		return
@@ -58,7 +67,7 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	if !reflect.DeepEqual(e.deps.Roles, next.Roles) {
 		changed = append(changed, "roles")
 	}
-	if e.deps.Limits != next.Limits {
+	if !equalLimits(e.deps.Limits, next.Limits) {
 		changed = append(changed, "limits")
 	}
 	if !reflect.DeepEqual(e.deps.RunAllow, next.RunAllow) {

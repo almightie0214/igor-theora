@@ -113,7 +113,7 @@ func seedStatusRelease(t *testing.T, s *store.Store, tc releaseStatusCase) {
 }
 
 func seedStatusFixGoal(t *testing.T, s *store.Store, status string) {
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"fix-7-1","title":"fix","spec":"fix","tasks":[{"id":"fix","title":"fix","spec":"fix"}]}`))
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"fix-7-1","title":"fix","spec":"fix","tasks":[{"id":"fix","title":"fix","spec":"fix","touches":["fix.txt"]}]}`))
 	if err != nil {
 		t.Fatal(err)
 	}
