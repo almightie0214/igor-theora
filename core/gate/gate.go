@@ -15,15 +15,22 @@ const maxOutput = 1 << 20
 
 // Options applies to the whole command list. Zero values select a 30 minute
 // timeout and 1 MiB per output stream. Env overrides only allowed variables.
+// Affected selects packages from ChangedFiles when a command uses {affected};
+// All replaces selection with ./... . Stdin is input for RunCommand.
 type Options struct {
-	Timeout     time.Duration
-	OutputLimit int
-	Env         map[string]string
+	Timeout      time.Duration
+	OutputLimit  int
+	Env          map[string]string
+	Affected     []string
+	ChangedFiles []string
+	All          bool
+	Stdin        string
 }
 
 type Report struct {
 	Commands []CommandResult
 	Passed   bool
+	Affected []string
 }
 
 type CommandResult struct {
@@ -32,6 +39,7 @@ type CommandResult struct {
 	Stdout, Stderr                   []byte
 	StdoutTruncated, StderrTruncated bool
 	Duration                         time.Duration
+	Skipped                          string `json:"skipped,omitempty"`
 }
 
 // Run executes commands in order, stopping at the first error or nonzero exit.
@@ -44,8 +52,16 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
+	if err := selectAffected(ctx, dir, commands, opts, &report); err != nil {
+		return report, err
+	}
 	for _, argv := range commands {
-		result, err := RunCommand(ctx, dir, argv, opts)
+		expanded, uses := expandAffected(argv, report.Affected)
+		if uses && len(report.Affected) == 0 {
+			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: "no affected packages"})
+			continue
+		}
+		result, err := RunCommand(ctx, dir, expanded, opts)
 		report.Commands = append(report.Commands, result)
 		if err != nil {
 			return report, err
@@ -56,6 +72,59 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	}
 	report.Passed = true
 	return report, nil
+}
+
+func selectAffected(ctx context.Context, dir string, commands [][]string, opts Options, report *Report) error {
+	uses := false
+	for _, argv := range commands {
+		_, found := expandAffected(argv, nil)
+		uses = uses || found
+	}
+	if !uses {
+		return nil
+	}
+	if len(opts.Affected) == 0 {
+		return fmt.Errorf("gate.json: {affected} without affected")
+	}
+	report.Affected = []string{}
+	if opts.All {
+		report.Affected = []string{"./..."}
+		return nil
+	}
+	input := opts
+	input.Stdin = strings.Join(opts.ChangedFiles, "\n")
+	if len(opts.ChangedFiles) > 0 {
+		input.Stdin += "\n"
+	}
+	result, err := RunCommand(ctx, dir, opts.Affected, input)
+	report.Commands = append(report.Commands, result)
+	if err != nil {
+		return err
+	}
+	if result.StdoutTruncated {
+		return fmt.Errorf("affected command output truncated")
+	}
+	for _, line := range strings.Split(string(result.Stdout), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line != "" {
+			report.Affected = append(report.Affected, line)
+		}
+	}
+	return nil
+}
+
+func expandAffected(argv, packages []string) ([]string, bool) {
+	var expanded []string
+	uses := false
+	for _, arg := range argv {
+		if arg == "{affected}" {
+			expanded = append(expanded, packages...)
+			uses = true
+		} else {
+			expanded = append(expanded, arg)
+		}
+	}
+	return expanded, uses
 }
 
 // RunCommand shares the gate's process execution path with the agent run tool.
@@ -75,6 +144,9 @@ func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (C
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir, cmd.Env = dir, commandEnvironment(opts.Env)
+	if opts.Stdin != "" {
+		cmd.Stdin = strings.NewReader(opts.Stdin)
+	}
 	stdout := cappedOutput{limit: opts.OutputLimit}
 	stderr := cappedOutput{limit: opts.OutputLimit}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr

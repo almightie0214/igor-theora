@@ -90,7 +90,7 @@ func (h releaseHost) DeleteBranch(ctx context.Context, remote, goal, head string
 func (h releaseHost) Gate(ctx context.Context, r *release.Run) (gate.Report, string, error) {
 	e := h.e
 	child := &attemptState{task: r.Task, round: r.Round, base: r.Base, candidate: r.Candidate, worktree: r.Worktree}
-	err := e.stage(ctx, child, "gate", func() error { return e.gate(ctx, child, r.Worktree, r.Candidate, false) })
+	err := e.stage(ctx, child, "gate", func() error { return e.gate(ctx, child, r.Worktree, r.Candidate, false, r.Base, r.Candidate) })
 	if err != nil {
 		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()

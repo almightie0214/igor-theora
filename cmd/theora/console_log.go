@@ -83,7 +83,7 @@ func consoleLogRows(runs []store.TaskLogRun) []consoleRow {
 		case run.Stage == "merge":
 			latestMerge[key] = row
 		case ok && mergedTreeGate(run):
-			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status)
+			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status) + gateTargetLabel(run)
 			parent["gates"] = append(parent["gates"].([]consoleRow), row)
 			if run.Status == "running" && !strings.HasSuffix(parent["header"].(string), mergedGateRunning) {
 				parent["header"] = parent["header"].(string) + mergedGateRunning
@@ -103,7 +103,7 @@ func consoleLogRow(entry store.TaskLogRun) consoleRow {
 		events = append(events, consoleEvent(event))
 	}
 	run := entry.Run
-	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status)
+	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status) + gateTargetLabel(run)
 	var result struct {
 		Continue json.RawMessage `json:"continue"`
 	}

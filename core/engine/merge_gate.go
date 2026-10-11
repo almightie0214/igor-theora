@@ -31,7 +31,7 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 		*a = outer
 	}()
 	a.worktree = tree
-	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true) })
+	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true, head, commit) })
 	failedID = a.runID
 	if err == nil {
 		return nil
@@ -52,7 +52,7 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 		return noteErr
 	}
 	*rerun = true
-	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true) })
+	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true, head, commit) })
 	failedID = a.runID
 	if err != nil {
 		err = errors.Join(err, e.closeStage(context.WithoutCancel(ctx), a, err, ""))

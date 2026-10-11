@@ -30,8 +30,21 @@ type Project struct {
 }
 
 type Gate struct {
+	Affected []string   `json:"affected,omitempty"`
 	Commands [][]string `json:"commands"`
 	Timeout  Duration   `json:"timeout"`
+}
+
+// UsesAffected reports whether the command list requests package selection.
+func (g Gate) UsesAffected() bool {
+	for _, argv := range g.Commands {
+		for _, arg := range argv {
+			if arg == "{affected}" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // Role holds the first target and the remaining ordered targets.

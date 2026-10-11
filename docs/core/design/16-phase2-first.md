@@ -122,13 +122,13 @@ P2 운영에서 gate(`config.gate.commands`)와 merge 조건(`scripts/check.ps1`
 {"commands": [["go","build","./..."], ["go","vet","./..."], ["go","test","./...","-count=1"]], "timeout": "30m"}
 ```
 
-`commands`는 argv 배열의 배열이며 1개 이상, 각 argv는 비지 않는다. `timeout`은 선택(기본 30m). 모르는 키는 오류. 이 저장소의 파일은 위 세 명령에 `["go","run","./cmd/structurecheck","-root","."]`를 더한다. 그리고 `go test`에 `-timeout=25m`을 준다: `go test`의 패키지별 기본 제한 10분을 `core/engine`(병렬 테스트 320개, 2026-10-10 단독 측정 641초)이 넘어 엔진 gate run 1630이 실패했다. 전체 상한은 파일의 `timeout` 30m 그대로다.
+선택 `affected`는 argv 하나이며, 명령의 `{affected}` 인자를 stdout의 비지 않은 줄들로 펼친다 (§6). 키 없이 자리를 쓰면 오류, 빈 출력이면 해당 명령은 skipped, 명령 실패는 gate 실패다. `commands`는 argv 배열의 배열이며 1개 이상, 각 argv는 비지 않는다. `timeout`은 선택(기본 30m). 모르는 키는 오류. 이 저장소의 파일은 위 세 명령에 `["go","run","./cmd/structurecheck","-root","."]`를 더한다. 그리고 `go test`에 `-timeout=25m`을 준다: `go test`의 패키지별 기본 제한 10분을 `core/engine`(병렬 테스트 320개, 2026-10-10 단독 측정 641초)이 넘어 엔진 gate run 1630이 실패했다. 전체 상한은 파일의 `timeout` 30m 그대로다.
 
 **엔진이 읽는 버전.** gate는 후보 commit의 파일이 아니라 **통합 브랜치 쪽 commit의 파일**로 실행한다. 후보 worktree gate(§4.3-4)는 attempt의 `base_commit`, 병합 tree gate(§4.3-6-2)는 병합 대상인 새 head의 `theora.gate.json`을 `git show <commit>:theora.gate.json`으로 읽는다. 그래서 implementer의 diff가 gate를 약하게 바꿔도 자기 검사에는 적용되지 않는다. gate 파일 변경이 Task 범위인지는 reviewer가 판단한다 (§12). 파일이 없거나 형식이 틀리면 그 gate run은 실패하고 출력에 이유를 적는다. packet의 "Gate commands"(§7.7)도 base의 파일에서 온다.
 
 **`theora run` 시작 검사.** 통합 브랜치 head에 유효한 `theora.gate.json`이 없으면 "theora.gate.json을 정의하라 (theora init이 초안을 쓴다)"로 exit 2.
 
-**`theora gate`.** cwd 또는 `--project`의 **현재 tree**에 있는 `theora.gate.json`을 엔진 gate와 같은 `core/gate` 코드(같은 환경변수 allowlist·timeout·출력 상한)로 실행하고, 명령마다 argv·exit code·출력을 표준 출력에 쓴다. 모두 0이면 exit 0, 하나라도 실패하면 exit 1, 파일이 없거나 틀리면 exit 2. 사람이 merge 전에 돌리는 merge 조건이다. `.theora/config/theora.json`이 없어도 동작한다.
+**`theora gate`.** cwd 또는 `--project`의 **현재 tree**에 있는 `theora.gate.json`을 엔진 gate와 같은 `core/gate` 코드(같은 환경변수 allowlist·timeout·출력 상한)로 실행하고, 명령마다 argv·exit code·출력을 표준 출력에 쓴다. 모두 0이면 exit 0, 하나라도 실패하면 exit 1, 파일이 없거나 틀리면 exit 2. 사람이 merge 전에 돌리는 merge 조건이다. `.theora/config/theora.json`이 없어도 동작한다 (이때 branch는 main). affected 입력은 `project.branch` upstream과 HEAD의 merge-base..HEAD 변경 경로에 미커밋 추적·미추적 경로를 더한다. `--all`이면 affected 명령을 실행하지 않고 `{affected}`를 `./...`로 펼친다.
 
 **`theora init`의 초안.** `theora.gate.json`이 이미 있으면 건드리지 않는다. 없으면 프로젝트 루트의 표지 파일로 초안을 쓰고 그 내용을 출력하며 "확인 후 커밋하라"고 안내한다. 여러 표지가 있으면 표의 위쪽 하나만 쓴다:
 
