@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -42,7 +41,7 @@ func TestAttemptFailureKeepsTree(t *testing.T) {
 	if _, err := os.Stat(f.e.attemptOutputs(task, 1)); err != nil {
 		t.Fatalf("failed attempt removed outputs: %v", err)
 	}
-	if err := exec.Command("git", "-C", f.dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run(); err != nil {
+	if _, err := f.git.Local(f.ctx, f.dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
 		t.Fatalf("failed attempt removed branch: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1.patch")); err != nil {
@@ -239,7 +238,7 @@ func TestInheritRejectsMismatchedHead(t *testing.T) {
 	f.setGate(childArgs("fail"))
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	path, _ := f.e.taskTree(f.task("t1"), 1)
-	if out, err := exec.Command("git", "-C", path, "reset", "--hard", "HEAD~1").CombinedOutput(); err != nil {
+	if out, err := f.git.Local(f.ctx, path, "reset", "--hard", "HEAD~1"); err != nil {
 		t.Fatalf("reset worktree: %v\n%s", err, out)
 	}
 	f.setGate(childArgs("pass"))
@@ -429,7 +428,7 @@ func seedInterruptedMove(t *testing.T) (*fixture, graph.Task, string, string, st
 	}
 	task.Attempt = 2
 	toPath, toBranch := f.e.taskTree(task, 2)
-	if out, err := exec.Command("git", "-C", f.dir, "branch", "-m", fromBranch, toBranch).CombinedOutput(); err != nil {
+	if out, err := f.git.Local(f.ctx, f.dir, "branch", "-m", fromBranch, toBranch); err != nil {
 		t.Fatalf("partial rename: %v\n%s", err, out)
 	}
 	p := openPrepare(t, f, task, fromPath, base)
@@ -526,7 +525,7 @@ func checkAmbiguousRename(t *testing.T) {
 	t.Parallel()
 	f, task, base, toPath, toBranch, p := seedPartialMove(t, "rename")
 	fromPath, fromBranch := f.e.taskTree(task, 1)
-	if out, err := exec.Command("git", "-C", f.dir, "branch", fromBranch, toBranch).CombinedOutput(); err != nil {
+	if out, err := f.git.Local(f.ctx, f.dir, "branch", fromBranch, toBranch); err != nil {
 		t.Fatalf("recreate source branch: %v\n%s", err, out)
 	}
 	id := openPrepare(t, f, task, toPath, base)
@@ -539,7 +538,7 @@ func checkAmbiguousRename(t *testing.T) {
 		t.Fatalf("ambiguous checkout remained: %v", err)
 	}
 	for _, branch := range []string{fromBranch, toBranch} {
-		if err := exec.Command("git", "-C", f.dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch).Run(); err == nil {
+		if _, err := f.git.Local(f.ctx, f.dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err == nil {
 			t.Fatalf("branch %s remained after abandon", branch)
 		}
 	}
@@ -551,7 +550,7 @@ func checkAmbiguousRename(t *testing.T) {
 func checkJournalHeadBehind(t *testing.T) {
 	t.Parallel()
 	f, task, path, base, child := seedChildCommit(t)
-	if out, err := exec.Command("git", "-C", path, "reset", "--hard", base).CombinedOutput(); err != nil {
+	if out, err := f.git.Local(f.ctx, path, "reset", "--hard", base); err != nil {
 		t.Fatalf("reset source: %v\n%s", err, out)
 	}
 	if err := os.WriteFile(filepath.Join(path, "notes.txt"), []byte("dirty\n"), 0600); err != nil {
@@ -578,7 +577,7 @@ func checkJournalOtherBranch(t *testing.T) {
 	f, task, base, _, _, _ := seedPartialMove(t, "note")
 	fromPath, _ := f.e.taskTree(task, 1)
 	toPath, toBranch := f.e.taskTree(task, 2)
-	if out, err := exec.Command("git", "-C", fromPath, "checkout", "-b", "theora/other").CombinedOutput(); err != nil {
+	if out, err := f.git.Local(f.ctx, fromPath, "checkout", "-b", "theora/other"); err != nil {
 		t.Fatalf("switch branch: %v\n%s", err, out)
 	}
 	id := openPrepare(t, f, task, toPath, base)
@@ -612,8 +611,8 @@ func seedChildCommit(t *testing.T) (*fixture, graph.Task, string, string, string
 	if err := os.WriteFile(filepath.Join(path, "kept.txt"), []byte("kept\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	commitInTree(t, path, "kept.txt")
-	child := strings.TrimSpace(gitOut(t, path, "rev-parse", "HEAD"))
+	commitInTree(f, path, "kept.txt")
+	child := strings.TrimSpace(gitOut(f, path, "rev-parse", "HEAD"))
 	task.Attempt = 2
 	_, toBranch := f.e.taskTree(task, 2)
 	p := openPrepare(t, f, task, path, base)
@@ -624,21 +623,21 @@ func seedChildCommit(t *testing.T) (*fixture, graph.Task, string, string, string
 	return f, task, path, base, child
 }
 
-func commitInTree(t *testing.T, path, name string) {
-	if out, err := exec.Command("git", "-C", path, "add", name).CombinedOutput(); err != nil {
-		t.Fatalf("add %s: %v\n%s", name, err, out)
+func commitInTree(f *fixture, path, name string) {
+	if out, err := f.git.Local(f.ctx, path, "add", name); err != nil {
+		f.t.Fatalf("add %s: %v\n%s", name, err, out)
 	}
-	if out, err := exec.Command("git", "-C", path, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "-qm", "record "+name).CombinedOutput(); err != nil {
-		t.Fatalf("commit %s: %v\n%s", name, err, out)
+	if out, err := f.git.Local(f.ctx, path, "-c", "user.name=Fixture", "-c", "user.email=fixture@local", "commit", "-qm", "record "+name); err != nil {
+		f.t.Fatalf("commit %s: %v\n%s", name, err, out)
 	}
 }
 
-func gitOut(t *testing.T, dir string, args ...string) string {
-	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
+func gitOut(f *fixture, dir string, args ...string) string {
+	out, err := f.git.Local(f.ctx, dir, args...)
 	if err != nil {
-		t.Fatalf("git %v: %v\n%s", args, err, out)
+		f.t.Fatalf("git %v: %v\n%s", args, err, out)
 	}
-	return string(out)
+	return out
 }
 
 func TestInheritCarriesSameNumber(t *testing.T) {
@@ -656,7 +655,7 @@ func checkSameNumberCarry(t *testing.T) {
 	if adopted, err := adoptSame(t, f, task, path, base); err != nil || !adopted {
 		t.Fatalf("same-number carry did not inherit: %v, %v log=%s", adopted, err, f.log.String())
 	}
-	if !strings.Contains(gitOut(t, path, "log", "--format=%s"), "theora carry g1/t1 a1") {
+	if !strings.Contains(gitOut(f, path, "log", "--format=%s"), "theora carry g1/t1 a1") {
 		t.Fatal("same-number inherit skipped the carry commit")
 	}
 	if data, err := os.ReadFile(filepath.Join(path, "other.txt")); err != nil || string(data) != "moved\n" {
@@ -688,7 +687,7 @@ func checkSameNumberConflict(t *testing.T) {
 	if data, err := os.ReadFile(filepath.Join(path, "t1.txt")); err != nil || string(data) != "local\n" {
 		t.Fatalf("carried edit lost: %q %v", data, err)
 	}
-	if !strings.Contains(gitOut(t, path, "log", "--format=%s"), "theora carry g1/t1 a1") {
+	if !strings.Contains(gitOut(f, path, "log", "--format=%s"), "theora carry g1/t1 a1") {
 		t.Fatal("conflict path did not retain carry commit")
 	}
 	if f.gitCmd("rev-parse", "HEAD") != head {
@@ -732,8 +731,8 @@ func TestInheritRejectsInheritedHead(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(path, "kept.txt"), []byte("kept\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	commitInTree(t, path, "kept.txt")
-	head := strings.TrimSpace(gitOut(t, path, "rev-parse", "HEAD"))
+	commitInTree(f, path, "kept.txt")
+	head := strings.TrimSpace(gitOut(f, path, "rev-parse", "HEAD"))
 	result, err := json.Marshal(map[string]any{
 		"base_commit": base,
 		"inherited":   map[string]any{"attempt": 1, "head": head, "conversation": 0},
@@ -748,7 +747,7 @@ func TestInheritRejectsInheritedHead(t *testing.T) {
 	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", string(result), store.Usage{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	if out, err := exec.Command("git", "-C", path, "reset", "--hard", base).CombinedOutput(); err != nil {
+	if out, err := f.git.Local(f.ctx, path, "reset", "--hard", base); err != nil {
 		t.Fatalf("reset inherited head: %v\n%s", err, out)
 	}
 	if err := os.WriteFile(filepath.Join(path, "notes.txt"), []byte("dirty\n"), 0600); err != nil {

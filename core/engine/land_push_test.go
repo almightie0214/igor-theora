@@ -121,3 +121,5 @@ func TestLandRestartAfterAcceptedPushAndMergedPR(t *testing.T) {
 		})
 	}
 }
+
+func (g stoppedPushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

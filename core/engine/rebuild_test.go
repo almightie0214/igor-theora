@@ -11,6 +11,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -106,7 +107,7 @@ func checkBuildCommand(t *testing.T, f *fixture, dir string, argv []string, call
 		t.Fatal("wrong build head")
 	}
 	if call%2 == 1 {
-		if len(argv) != 5 || argv[0] != "go" || argv[1] != "build" || argv[2] != "-o" || argv[4] != "./cmd/theora" {
+		if len(argv) != 6 || argv[0] != "go" || argv[1] != "build" || argv[2] != "-o" || argv[4] != "-buildvcs=false" || argv[5] != "./cmd/theora" {
 			t.Fatalf("build argv: %v", argv)
 		}
 		if err := os.WriteFile(argv[3], []byte("built binary"), 0700); err != nil {
@@ -271,4 +272,11 @@ func TestRebuildStopsActiveRun(t *testing.T) {
 	if _, err := os.Stat(runs[0].Worktree); err != nil {
 		t.Fatal("attempt tree lost", err)
 	}
+}
+
+func (g countedBuildGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
+
+func TestRebuildBuildsWithoutVCSStamp(t *testing.T) {
+	t.Parallel()
+	testRebuildPath(t, "core/change.go")
 }

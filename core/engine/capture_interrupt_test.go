@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -92,3 +93,5 @@ func TestInterruptedCaptureResultFinishesSync(t *testing.T) {
 		})
 	}
 }
+
+func (g captureStopGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

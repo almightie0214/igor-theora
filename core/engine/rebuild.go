@@ -331,7 +331,7 @@ func (e *Engine) buildCommands(ctx context.Context, path, head string) (string, 
 	buildCtx, cancel := e.deps.Clock.WithTimeout(ctx, 10*time.Minute)
 	defer cancel()
 	opts := gate.Options{Timeout: 10 * time.Minute}
-	for _, argv := range [][]string{{"go", "build", "-o", binary, "./cmd/theora"}, {binary, "version"}} {
+	for _, argv := range [][]string{{"go", "build", "-o", binary, "-buildvcs=false", "./cmd/theora"}, {binary, "version"}} {
 		result, err := e.deps.BuildCommand(buildCtx, path, argv, opts)
 		if err != nil {
 			return "", err
