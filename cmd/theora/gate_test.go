@@ -1,9 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -26,6 +29,11 @@ func TestGateCommandProcess(t *testing.T) {
 	fmt.Println("cwd=" + dir)
 	fmt.Println("stdout payload; secret=" + os.Getenv("THEORA_GATE_TEST_SECRET"))
 	fmt.Fprintln(os.Stderr, "stderr payload")
+	if os.Args[len(os.Args)-1] == "change-tree" {
+		if err := os.WriteFile("new-source.txt", []byte("changed during gate\n"), 0600); err != nil {
+			os.Exit(4)
+		}
+	}
 	if os.Args[len(os.Args)-1] == "fail" {
 		os.Exit(7)
 	}
@@ -83,6 +91,125 @@ func TestGateCommand(t *testing.T) {
 			assertGateCommandOutput(t, mode, dir, commands, wantExit, out, stderr)
 		})
 	}
+}
+
+func TestGateCommandPrintsRevision(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, test := range []struct {
+		mode        string
+		first, last string
+		code        int
+	}{
+		{"clean", "clean", "clean", 0},
+		{"tracked", "dirty", "dirty", 0},
+		{"untracked", "dirty", "dirty", 0},
+		{"hidden-untracked", "dirty", "dirty", 0},
+		{"change-tree", "clean", "dirty", 0},
+		{"change-head", "clean", "clean", 0},
+		{"fail", "clean", "clean", 1},
+		{"outside", "none", "none", 0},
+		{"missing-git", "none", "none", 0},
+		{"unborn", "unknown", "unknown", 0},
+		{"status-failure", "unknown", "unknown", 0},
+	} {
+		t.Run(test.mode, func(t *testing.T) {
+			dir, head := gateRevisionProject(t, test.mode)
+			if test.mode == "missing-git" {
+				t.Setenv("PATH", t.TempDir())
+			}
+			var out bytes.Buffer
+			code, err := gateCommand(context.Background(), dir, &out)
+			if code != test.code || (err != nil) != (test.code != 0) {
+				t.Fatalf("gate: code=%d err=%v output=%s", code, err, out.String())
+			}
+			lastHead := head
+			if test.mode == "change-head" {
+				lastHead = gateGit(t, dir, "rev-parse", "HEAD")
+				if lastHead == head {
+					t.Fatal("gate command did not move HEAD")
+				}
+			}
+			lines := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\n")
+			first, last := "revision: "+test.first, "revision: "+test.last
+			if test.first == "clean" || test.first == "dirty" {
+				first = "revision: " + head + " " + test.first
+				last = "revision: " + lastHead + " " + test.last
+			}
+			if len(lines) < 3 || lines[0] != first || lines[len(lines)-1] != last || strings.Count(out.String(), "revision: ") != 2 {
+				t.Fatalf("want first=%q last=%q; output=%q", first, last, out.String())
+			}
+		})
+	}
+}
+
+func gateRevisionProject(t *testing.T, mode string) (string, string) {
+	dir := t.TempDir()
+	binary, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	commands := [][]string{{binary, "-test.run=^TestGateCommandProcess$", "--", "gate-command-child", mode}}
+	if mode == "change-head" {
+		commands = [][]string{{"git", "-c", "core.hooksPath=" + filepath.Join(dir, "empty-hooks"), "-c", "commit.gpgsign=false", "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "--allow-empty", "-m", "gate change"}}
+	}
+	data, err := json.Marshal(config.Gate{Commands: commands, Timeout: config.Duration(time.Minute)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), string(data))
+	if mode == "outside" {
+		// A gitfile blocks discovery of a checkout containing the test temp root.
+		if err := os.Mkdir(filepath.Join(dir, "not-repo"), 0700); err != nil {
+			t.Fatal(err)
+		}
+		writeTestFile(t, filepath.Join(dir, ".git"), "gitdir: not-repo\n")
+	}
+	if mode == "outside" || mode == "missing-git" {
+		return dir, ""
+	}
+	gateGit(t, dir, "init", "-b", "main")
+	if mode == "unborn" {
+		return dir, ""
+	}
+	writeTestFile(t, filepath.Join(dir, "source.txt"), "initial\n")
+	gateGit(t, dir, "add", ".")
+	gateGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "initial")
+	head := gateGit(t, dir, "rev-parse", "HEAD")
+	if len(head) != 40 {
+		t.Fatalf("unexpected HEAD: %q", head)
+	}
+	switch mode {
+	case "tracked":
+		writeTestFile(t, filepath.Join(dir, "source.txt"), "edited\n")
+	case "untracked", "hidden-untracked":
+		writeTestFile(t, filepath.Join(dir, "new-source.txt"), "untracked\n")
+		if mode == "hidden-untracked" {
+			gateGit(t, dir, "config", "status.showUntrackedFiles", "no")
+		}
+	case "status-failure":
+		gateGit(t, dir, "config", "status.relativePaths", "not-a-boolean")
+	}
+	return dir, head
+}
+
+func gateGit(t *testing.T, dir string, args ...string) string {
+	argv := append([]string{"-c", "core.hooksPath=" + filepath.Join(dir, "empty-hooks"), "-c", "commit.gpgsign=false"}, args...)
+	cmd := exec.Command("git", argv...)
+	cmd.Dir = dir
+	for _, entry := range os.Environ() {
+		key, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(strings.ToUpper(key), "GIT_") {
+			cmd.Env = append(cmd.Env, entry)
+		}
+	}
+	cmd.Env = append(cmd.Env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	data, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("git %q: %v %s", args, err, data)
+	}
+	return strings.TrimSpace(string(data))
 }
 
 func assertGateCommandOutput(t *testing.T, mode, dir string, commands [][]string, wantExit int, out, stderr string) {
