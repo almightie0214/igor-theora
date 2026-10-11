@@ -56,7 +56,7 @@ func uiKnownPath(path string) bool {
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if parts[0] == "api" {
-		return len(parts) == 4 && (parts[1] == "task" || parts[1] == "log")
+		return len(parts) == 3 && parts[1] == "goal" && parts[2] != "" || len(parts) == 4 && (parts[1] == "task" || parts[1] == "log")
 	}
 	if parts[0] == "log" {
 		return len(parts) == 3
@@ -139,6 +139,10 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 		value, err = consoleDone(r.Context(), s, r.URL.Query())
 	default:
 		parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/api/"), "/")
+		if len(parts) == 2 && parts[0] == "goal" && parts[1] != "" {
+			value, err = consoleGoal(r.Context(), s, parts[1])
+			return value, err, consoleErrorCode(err)
+		}
 		if len(parts) != 3 || parts[0] != "task" && parts[0] != "log" {
 			return nil, errors.New("not found"), 404
 		}
@@ -161,7 +165,7 @@ func consoleErrorCode(err error) int {
 	if errors.As(err, &invalid) || errors.Is(err, store.ErrTaskNotFound) {
 		return 400
 	}
-	if errors.Is(err, store.ErrEventNotFound) {
+	if errors.Is(err, store.ErrEventNotFound) || errors.Is(err, store.ErrGoalNotFound) {
 		return 404
 	}
 	return 500
@@ -171,12 +175,29 @@ type consoleInputError struct{ error }
 
 func consoleInvalid(text string) error { return &consoleInputError{errors.New(text)} }
 
+func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, error) {
+	goal, err := s.Goal(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	tasks, err := s.Tasks(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	rows := []consoleRow{}
+	for _, task := range tasks {
+		rows = append(rows, consoleRow{"id": task.ID, "title": task.Title, "status": task.Status, "seq": task.Seq})
+	}
+	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalDisplay(tasks, goal.LandedCommit != ""), "tasks": rows}, nil
+}
+
 func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, error) {
 	ref, err := taskReference(name)
 	if err != nil {
 		return nil, consoleInvalid(err.Error())
 	}
-	if _, err := s.Task(ctx, ref); err != nil {
+	stored, err := s.Task(ctx, ref)
+	if err != nil {
 		return nil, err
 	}
 	_, tasks, err := consoleTasks(ctx, s)
@@ -193,6 +214,10 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	}
 	for _, task := range tasks {
 		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
+			task["brief"] = nil
+			if stored.Brief != "" {
+				task["brief"] = json.RawMessage(stored.Brief)
+			}
 			task["runs"] = rows
 			related, err := consoleRelated(ctx, s, ref)
 			if err != nil {
