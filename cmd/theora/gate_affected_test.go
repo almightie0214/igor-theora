@@ -99,18 +99,25 @@ func TestGateCommandAffectedFromMergeBase(t *testing.T) {
 }
 
 func TestGateCommandAllFlag(t *testing.T) {
-	dir := t.TempDir() // No Git or config required with --all.
-	trace := filepath.Join(t.TempDir(), "must-not-exist")
-	cliAffectedFile(t, dir, trace)
-	code, out, stderr := invoke(t, dir, "gate", "--all")
-	if code != 0 || stderr != "" || !strings.Contains(out, "consumed=./...") || !strings.Contains(out, "테스트 대상 1개 패키지") {
-		t.Fatalf("code=%d out=%s stderr=%s", code, out, stderr)
+	for _, args := range [][]string{{"gate", "--all"}, {"--all", "gate"}, {"gate", "--all=true"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			dir := t.TempDir() // No Git or config required with --all.
+			trace := filepath.Join(t.TempDir(), "must-not-exist")
+			cliAffectedFile(t, dir, trace)
+			code, out, stderr := invoke(t, dir, args...)
+			if code != 0 || stderr != "" || !strings.Contains(out, "consumed=./...") || !strings.Contains(out, "테스트 대상 1개 패키지") {
+				t.Fatalf("code=%d out=%s stderr=%s", code, out, stderr)
+			}
+			if _, err := os.Stat(trace); !os.IsNotExist(err) {
+				t.Fatalf("selector ran: %v", err)
+			}
+		})
 	}
-	if _, err := os.Stat(trace); !os.IsNotExist(err) {
-		t.Fatalf("selector ran: %v", err)
-	}
-	if code, _, _ := invoke(t, dir, "status", "--all"); code != 2 {
-		t.Fatalf("--all accepted outside gate: %d", code)
+	for _, flag := range []string{"--all", "--all=false"} {
+		code, _, stderr := invoke(t, t.TempDir(), "status", flag)
+		if code != 2 || !strings.Contains(stderr, "--all is not valid for status") {
+			t.Fatalf("%s outside gate: code=%d stderr=%s", flag, code, stderr)
+		}
 	}
 }
 

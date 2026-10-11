@@ -60,6 +60,28 @@ func TestParseGate(t *testing.T) {
 	}
 }
 
+// These errors exercise the validation attached to Gate.Affected in ParseGate.
+func TestParseGateAffectedErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, want string
+	}{
+		{"missing selector", `{"commands":[["go","build"],["go","test","{affected}"]]}`, "gate.json: {affected} without affected"},
+		{"empty selector", `{"affected":[],"commands":[["go"]]}`, "gate.affected[0] must contain an executable"},
+		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`, "gate.affected[0] must contain an executable"},
+		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`, "gate.affected[0] must not contain NUL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGate([]byte(tc.data))
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("ParseGate(%s) = %#v, %v; want error %q", tc.data, got, err, tc.want)
+			}
+			if !reflect.DeepEqual(got, Gate{}) {
+				t.Fatalf("invalid gate returned: %#v", got)
+			}
+		})
+	}
+}
+
 func TestConfigRejectsGateKey(t *testing.T) {
 	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
