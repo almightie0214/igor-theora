@@ -120,6 +120,7 @@ func TestLanding(t *testing.T) {
 }
 
 func TestE2ELandFixUnchangedAffectedFailureBlocked(t *testing.T) {
+	// Sequential: Both unchanged rounds must retain the original landing failure and gate scope.
 	t.Parallel()
 	f, marker := newLandAffectedFixture(t)
 	f.e.deps.Limits.MaxAttempts = 1
@@ -210,6 +211,8 @@ func TestE2ELandReviewFixUnchangedNeedsRejected(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"fixed", "rejected"} {
 		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 1
 			f.e = New(f.deps)

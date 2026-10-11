@@ -62,42 +62,46 @@ func TestInheritReviewFixAfterBudget(t *testing.T) {
 
 func TestAnswerContinuesAttempt(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"})), nil
+	t.Run("round1", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, oneTask(), nil)
+		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			if n == 0 {
+				return response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"})), nil
+			}
+			if !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Operator answer\n") {
+				t.Errorf("answer was not the round message: %q", req.Items[len(req.Items)-1].Text)
+			}
+			requireText(t, req.Items[len(req.Items)-1].Text, "Which behavior?", "Use option A", "worktree는 그대로다")
+			return writeSubmit("t1.txt", "option A\n"), nil
+		})
+		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		prepares := len(runsAt(f.runs("t1"), "prepare"))
+		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "implement")
+		if err != nil {
+			t.Fatal(err)
 		}
-		if !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Operator answer\n") {
-			t.Errorf("answer was not the round message: %q", req.Items[len(req.Items)-1].Text)
+		if err = f.db.AppendEvent(f.ctx, run.ID, "note", `{"operator_answer":{"Question":"Which behavior?","Answer":"Use option A"}}`, f.clock.Now()); err != nil {
+			t.Fatal(err)
 		}
-		requireText(t, req.Items[len(req.Items)-1].Text, "Which behavior?", "Use option A", "worktree는 그대로다")
-		return writeSubmit("t1.txt", "option A\n"), nil
+		f.transition("t1", graph.Event{Kind: graph.Answer})
+		f.done()
+		if len(runsAt(f.runs("t1"), "prepare")) != prepares {
+			t.Fatal("answer opened a prepare run")
+		}
+		next := runsAt(f.runs("t1"), "implement")
+		if len(next) != 2 || next[1].Round != next[0].Round || next[1].Attempt != 1 {
+			t.Fatalf("answer did not continue the same round: %+v", next)
+		}
+		var result struct {
+			ContinuedFrom int64 `json:"continued_from"`
+		}
+		if err := json.Unmarshal([]byte(next[1].Result), &result); err != nil || result.ContinuedFrom != next[0].ID {
+			t.Fatalf("continued_from = %+v, result %s", result, next[1].Result)
+		}
+
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	prepares := len(runsAt(f.runs("t1"), "prepare"))
-	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "implement")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = f.db.AppendEvent(f.ctx, run.ID, "note", `{"operator_answer":{"Question":"Which behavior?","Answer":"Use option A"}}`, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	f.transition("t1", graph.Event{Kind: graph.Answer})
-	f.done()
-	if len(runsAt(f.runs("t1"), "prepare")) != prepares {
-		t.Fatal("answer opened a prepare run")
-	}
-	next := runsAt(f.runs("t1"), "implement")
-	if len(next) != 2 || next[1].Round != next[0].Round || next[1].Attempt != 1 {
-		t.Fatalf("answer did not continue the same round: %+v", next)
-	}
-	var result struct {
-		ContinuedFrom int64 `json:"continued_from"`
-	}
-	if err := json.Unmarshal([]byte(next[1].Result), &result); err != nil || result.ContinuedFrom != next[0].ID {
-		t.Fatalf("continued_from = %+v, result %s", result, next[1].Result)
-	}
-	t.Run("round2", answerRoundTwoFindings)
+	t.Run("round2", func(t *testing.T) { t.Parallel(); answerRoundTwoFindings(t) })
 }
 
 func TestAnswerFallbackInheritsTree(t *testing.T) {
@@ -135,48 +139,52 @@ func TestAnswerFallbackInheritsTree(t *testing.T) {
 
 func TestAnswerSurvivesInterruptBeforeRequest(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	task, asked := seedTaskImplementRun(t, f, "t1")
-	spec := f.e.agentSpec(f.ctx, asked, "implementer")
-	appendRestartEvent(t, f, asked.runID, "model_request", codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}}, f.clock.Now())
-	appendRestartEvent(t, f, asked.runID, "model_response", response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"})), f.clock.Now())
-	if err := f.db.AppendEvent(f.ctx, asked.runID, "note", `{"operator_answer":{"Question":"Which behavior?","Answer":"Use option A"}}`, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(map[string]string{"question": "Which behavior?"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishRun(f.ctx, asked.runID, "failed", graph.NeedsInput, string(data), store.Usage{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	continued, err := f.db.StartRun(f.ctx, store.Run{GoalID: task.GoalID, TaskID: task.ID, Attempt: task.Attempt, Round: 1, Stage: "implement", Worktree: asked.worktree, BaseCommit: asked.base, StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	link, err := json.Marshal(map[string]any{"continued_from": asked.runID})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishRun(f.ctx, continued, "interrupted", graph.Interrupted, string(link), store.Usage{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		if len(req.Items) == 0 || !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Operator answer\n") {
-			t.Errorf("reopened run lost the answer: %+v", req.Items)
+	t.Run("first", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, oneTask(), nil)
+		task, asked := seedTaskImplementRun(t, f, "t1")
+		spec := f.e.agentSpec(f.ctx, asked, "implementer")
+		appendRestartEvent(t, f, asked.runID, "model_request", codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}}, f.clock.Now())
+		appendRestartEvent(t, f, asked.runID, "model_response", response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"})), f.clock.Now())
+		if err := f.db.AppendEvent(f.ctx, asked.runID, "note", `{"operator_answer":{"Question":"Which behavior?","Answer":"Use option A"}}`, f.clock.Now()); err != nil {
+			t.Fatal(err)
 		}
-		requireText(t, req.Items[len(req.Items)-1].Text, "Which behavior?", "Use option A")
-		return writeSubmit("t1.txt", "option A\n"), nil
+		data, err := json.Marshal(map[string]string{"question": "Which behavior?"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.FinishRun(f.ctx, asked.runID, "failed", graph.NeedsInput, string(data), store.Usage{}, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		continued, err := f.db.StartRun(f.ctx, store.Run{GoalID: task.GoalID, TaskID: task.ID, Attempt: task.Attempt, Round: 1, Stage: "implement", Worktree: asked.worktree, BaseCommit: asked.base, StartedAt: f.clock.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		link, err := json.Marshal(map[string]any{"continued_from": asked.runID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.db.FinishRun(f.ctx, continued, "interrupted", graph.Interrupted, string(link), store.Usage{}, f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
+		f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+			if len(req.Items) == 0 || !strings.HasPrefix(req.Items[len(req.Items)-1].Text, "# Operator answer\n") {
+				t.Errorf("reopened run lost the answer: %+v", req.Items)
+			}
+			requireText(t, req.Items[len(req.Items)-1].Text, "Which behavior?", "Use option A")
+			return writeSubmit("t1.txt", "option A\n"), nil
+		})
+		f.e = New(f.deps)
+		if err := f.e.Reset(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		f.done()
+		if f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
+			t.Fatalf("interrupted answer was not reopened: %+v", f.task("t1"))
+		}
+
 	})
-	f.e = New(f.deps)
-	if err := f.e.Reset(f.ctx); err != nil {
-		t.Fatal(err)
-	}
-	f.done()
-	if f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
-		t.Fatalf("interrupted answer was not reopened: %+v", f.task("t1"))
-	}
-	t.Run("again", answerSurvivesAgain)
+	t.Run("again", func(t *testing.T) { t.Parallel(); answerSurvivesAgain(t) })
 }
 
 func answerRoundTwoFindings(t *testing.T) {

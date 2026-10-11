@@ -154,8 +154,8 @@ func checkInheritMerge(t *testing.T) {
 
 func TestInheritContinuesConversation(t *testing.T) {
 	t.Parallel()
-	t.Run("limit", checkInheritTalk)
-	t.Run("context", checkInheritContextFresh)
+	t.Run("limit", func(t *testing.T) { t.Parallel(); checkInheritTalk(t) })
+	t.Run("context", func(t *testing.T) { t.Parallel(); checkInheritContextFresh(t) })
 }
 
 func checkInheritTalk(t *testing.T) {

@@ -39,6 +39,7 @@ func TestE2ELandSkipsGoalReviewAfterSyncOnly(t *testing.T) {
 }
 
 func TestE2ELandFixLimit(t *testing.T) {
+	// Sequential: Fix cycles accumulate on the same Goal and share one wait to verify the cap.
 	// Three fix-and-land cycles share one wait; run without parallel Git load.
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)

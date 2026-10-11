@@ -26,6 +26,8 @@ func TestE2ECRLFDesignRegistrationAndUpdateLand(t *testing.T) {
 			name = "update"
 		}
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, nil, nil)
 			f.gitCmd("config", "core.autocrlf", "true")
 			goal, tasks, edges, err := graph.ParseGoalSpec(designGoalJSON(t, "Design A\r\n"))

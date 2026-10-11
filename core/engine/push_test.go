@@ -30,6 +30,8 @@ func TestPushAfterMergeWhenUpstreamSet(t *testing.T) {
 	t.Parallel()
 	for _, upstream := range []bool{true, false} {
 		t.Run(fmt.Sprint(upstream), func(t *testing.T) {
+			t.Parallel()
+
 			f := newFixture(t, oneTask(), nil)
 			g, remote := attachPushGit(f, upstream)
 			if !upstream {

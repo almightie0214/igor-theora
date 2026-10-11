@@ -170,6 +170,8 @@ func TestRelevantFilesSkipsOnJudgeError(t *testing.T) {
 	t.Parallel()
 	for _, timeout := range []bool{false, true} {
 		t.Run(fmt.Sprint(timeout), func(t *testing.T) {
+			t.Parallel()
+
 			f, j := relevantFixture(t)
 			j.run = func(ctx context.Context, _ []codex.JudgeQuestion) (map[string]float64, error) {
 				if timeout {
@@ -195,33 +197,43 @@ func TestRelevantFilesSkipsOnJudgeError(t *testing.T) {
 
 func TestRelevantFilesOnlyForNewConversation(t *testing.T) {
 	t.Parallel()
-	t.Run("inherited limit", func(t *testing.T) { checkRelevantInheritance(t, true) })
-	t.Run("inherited gate failure", func(t *testing.T) { checkRelevantInheritance(t, false) })
-	f, j := relevantFixture(t)
-	a := prepareRelevant(t, f)
-	if j.calls != 1 || a.packet.RelevantFiles == "" {
-		t.Fatal("new conversation omitted selection")
-	}
-	a.round = 2
-	if strings.Contains(f.e.agentSpec(f.ctx, a, "implementer").Packet, "# Relevant files") {
-		t.Fatal("fix packet included selection")
-	}
-	a.round = 1
-	a.conversation = &agent.Conversation{}
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || j.calls != 1 || a.packet.RelevantFiles != "" {
-		t.Fatalf("continued conversation classified: %v", err)
-	}
-	a.conversation = nil
-	a.packet.Previous = &agent.PreviousAttempt{InheritedWorktree: "yes", Failure: "review_rejected"}
-	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || j.calls != 2 || a.packet.RelevantFiles == "" {
-		t.Fatalf("inherited new conversation: %v", err)
-	}
-	if strings.Contains(f.e.agentSpec(f.ctx, a, "reviewer").Packet, "# Relevant files") {
-		t.Fatal("reviewer received selection")
-	}
+	t.Run("inherited limit", func(t *testing.T) {
+		t.Parallel()
+		checkRelevantInheritance(t, true)
+	})
+	t.Run("inherited gate failure", func(t *testing.T) {
+		t.Parallel()
+		checkRelevantInheritance(t, false)
+	})
+	t.Run("new conversation", func(t *testing.T) {
+		t.Parallel()
+		f, j := relevantFixture(t)
+		a := prepareRelevant(t, f)
+		if j.calls != 1 || a.packet.RelevantFiles == "" {
+			t.Fatal("new conversation omitted selection")
+		}
+		a.round = 2
+		if strings.Contains(f.e.agentSpec(f.ctx, a, "implementer").Packet, "# Relevant files") {
+			t.Fatal("fix packet included selection")
+		}
+		a.round = 1
+		a.conversation = &agent.Conversation{}
+		if err := f.e.selectRelevant(f.ctx, a); err != nil || j.calls != 1 || a.packet.RelevantFiles != "" {
+			t.Fatalf("continued conversation classified: %v", err)
+		}
+		a.conversation = nil
+		a.packet.Previous = &agent.PreviousAttempt{InheritedWorktree: "yes", Failure: "review_rejected"}
+		if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.e.selectRelevant(f.ctx, a); err != nil || j.calls != 2 || a.packet.RelevantFiles == "" {
+			t.Fatalf("inherited new conversation: %v", err)
+		}
+		if strings.Contains(f.e.agentSpec(f.ctx, a, "reviewer").Packet, "# Relevant files") {
+			t.Fatal("reviewer received selection")
+		}
+
+	})
 }
 
 func checkRelevantInheritance(t *testing.T, continued bool) {

@@ -13,6 +13,7 @@ import (
 )
 
 func TestE2EProviderUnavailableBacksOffWithoutConsumingAttempt(t *testing.T) {
+	// Sequential: Outages share a backoff counter; later delays depend on earlier failures.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -305,6 +306,7 @@ func TestAuthDelayedNotificationsDoNotPauseAgain(t *testing.T) {
 }
 
 func TestE2EAuthNewIncompleteFailurePausesAgain(t *testing.T) {
+	// Sequential: The new auth pause depends on lifting the first pause and accumulating incomplete responses.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	stamp := f.clock.Now()
