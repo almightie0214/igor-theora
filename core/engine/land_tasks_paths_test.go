@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -38,11 +39,36 @@ func TestE2ELandSkipsGoalReviewAfterSyncOnly(t *testing.T) {
 	}
 }
 
+// Main stays at the fixture base and every land gate fails before a main push.
+// Keep local task integration real, but make this limit test's network boundary
+// deterministic rather than spending its deadline on repeated Git subprocesses.
+type landLimitGit struct{ Git }
+
+func (g landLimitGit) Upstream(ctx context.Context, branch string) (string, bool, error) {
+	if branch != "main" {
+		return "", false, fmt.Errorf("unexpected upstream branch %s", branch)
+	}
+	return "fixture", true, ctx.Err()
+}
+func (g landLimitGit) Fetch(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+	if remote != "fixture" || branch != "main" {
+		return gitops.CommandResult{}, fmt.Errorf("unexpected fetch %s/%s", remote, branch)
+	}
+	return gitops.CommandResult{Argv: []string{"git", "fetch", "fixture", "main"}}, ctx.Err()
+}
+func (g landLimitGit) Push(ctx context.Context, remote, branch string) error {
+	if remote != "fixture" || branch != "goal/g1" {
+		return fmt.Errorf("unexpected push %s/%s", remote, branch)
+	}
+	return ctx.Err()
+}
+
 func TestE2ELandFixLimit(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
 	f.e.deps.Gate = oneLandFailure{}
+	f.e.deps.Git = landLimitGit{Git: f.git}
 	for i := 1; i <= 3; i++ {
 		id := fmt.Sprintf("fix-%d", i)
 		f.provider.set(id+"/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

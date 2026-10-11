@@ -95,7 +95,7 @@ func checkConsoleRelease(t *testing.T, tc releaseStatusCase) {
 	if len(d.Inbox) != 0 {
 		t.Fatal(d.Inbox)
 	}
-	if tc.name == "fix" && (d.Release["detail"] != "fix-7-1" || d.Release["url"] != "https://example.test/pull/7") {
+	if tc.name == "fix" && (d.Release["detail"] != "fix-7-1" || d.Release["url"] != nil || d.Release["pr"] != nil) {
 		t.Fatal(d)
 	}
 	if tc.name == "merged" && d.Release["detail"] != "0123456789ab" {
