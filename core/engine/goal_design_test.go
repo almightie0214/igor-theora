@@ -62,6 +62,24 @@ func TestGoalWithoutDesignKeepsRepoFile(t *testing.T) {
 	}
 }
 
+func TestGoalWithoutDesignDoesNotNeedUpstreamAfterPrepare(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	base, blob := repoGoalDesign(f, "# Repository design\n")
+	f.until(func() bool { return len(runsAt(f.runs("t1"), "prepare")) > 0 && f.gitOK("rev-parse", "goal/g1") })
+	f.gitCmd("branch", "--unset-upstream", "main")
+	f.tick()
+	f.done()
+	reopenLand(t, f)
+	f.tick()
+	if f.gitCmd("rev-parse", "goal/g1:docs/design/g1.md") != blob || f.gitCmd("rev-parse", "main") != base {
+		t.Fatal("missing publication upstream changed the repository design or checkout")
+	}
+	if strings.Contains(f.gitCmd("log", "--format=%s", base+"..goal/g1"), "Design ") {
+		t.Fatal("Goal without design created a Design commit")
+	}
+}
+
 func TestGoalClearedBeforePrepareKeepsRepoFile(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)

@@ -171,24 +171,45 @@ func (r *Repo) GoalDesignBase(ctx context.Context, goal, head, main string) (str
 	if err := commitID(head); err != nil {
 		return "", false, err
 	}
-	main, err := r.goalDesignMain(ctx, main)
-	if err != nil {
+	if err := revisionArgument(main); err != nil {
 		return "", false, err
 	}
+	// Exclude inherited project-branch history before consulting publication
+	// metadata. An unowned file needs no upstream, even when main has a Design
+	// commit with this Goal's subject.
 	base, _, err := r.MergeBase(ctx, head, main)
 	if err != nil {
 		return "", false, err
 	}
-	out, err := r.run(ctx, r.path, nil, nil, "log", "--format=%s", "--fixed-strings", "--grep=Design "+goal, base+".."+head, "--")
+	written, err := r.hasGoalDesign(ctx, goal, base+".."+head)
+	if err != nil || !written || commitID(main) == nil {
+		return base, written, err
+	}
+	// Local main can be behind the fetched main used by prepare. Its range can
+	// include inherited remote commits, so use that snapshot before any reset.
+	main, err = r.goalDesignMain(ctx, main)
 	if err != nil {
 		return "", false, err
 	}
+	base, _, err = r.MergeBase(ctx, head, main)
+	if err != nil {
+		return "", false, err
+	}
+	written, err = r.hasGoalDesign(ctx, goal, base+".."+head)
+	return base, written, err
+}
+
+func (r *Repo) hasGoalDesign(ctx context.Context, goal, revision string) (bool, error) {
+	out, err := r.run(ctx, r.path, nil, nil, "log", "--format=%s", "--fixed-strings", "--grep=Design "+goal, revision, "--")
+	if err != nil {
+		return false, err
+	}
 	for _, subject := range strings.Split(string(out), "\n") {
 		if subject == "Design "+goal {
-			return base, true, nil
+			return true, nil
 		}
 	}
-	return base, false, nil
+	return false, nil
 }
 
 func (r *Repo) goalDesignMain(ctx context.Context, main string) (string, error) {
