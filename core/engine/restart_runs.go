@@ -121,6 +121,9 @@ func (e *Engine) checkIntegrationGateMetadata(a *attemptState, run store.Run) er
 	if run.Worktree != path || run.CandidateCommit != a.candidate || run.BaseCommit != a.base {
 		return fmt.Errorf("integration gate %d metadata mismatch", run.ID)
 	}
+	if run.Status == "succeeded" {
+		a.mergedGateDue = false
+	}
 	return nil
 }
 
@@ -156,9 +159,11 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 	case "capture":
 		return applyCaptureResult(a, run, value)
 	case "gate":
+		a.mergedGateDue = false
 		a.gateOutput, a.fromReview = value.Output, false
 		a.keepReviewDispositions()
 	case "review":
+		a.mergedGateDue = false
 		if !sameAsInterrupted(run) || value.Verdict != "" {
 			a.findings, a.fromReview = value.Findings, true
 		}
