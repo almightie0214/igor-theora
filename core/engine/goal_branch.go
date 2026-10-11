@@ -154,6 +154,15 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
 		if strings.ReplaceAll(string(data), "\r\n", "\n") == strings.ReplaceAll(card.Design, "\r\n", "\n") {
 			continue
 		}
+		if card.Design == "" {
+			updated, err := e.releaser().DesignUpdated(ctx, card.ID)
+			if err != nil {
+				return false, err
+			}
+			if !updated {
+				continue
+			}
+		}
 		// Only a real design change takes the merge mutex. A busy merged-tree
 		// gate leaves it pending, while CAS protects the head read above.
 		if !e.mergeMu.TryLock() {
