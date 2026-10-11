@@ -259,10 +259,27 @@ func TestMergedGateRestartAfterSkippedCapture(t *testing.T) {
 				t.Fatalf("skip capture could not restart: %+v %s", prior, f.log.String())
 			}
 			f.done()
-			if len(g.commits) != 2 || g.commits[1] != a.candidate || len(runsAt(f.runs("t1"), "review")) != 1 || prior.mergedGateDue {
+			checkDirectRestartRows(t, f, a.candidate, true)
+			if len(g.commits) != 2 || g.commits[1] != a.candidate || len(runsAt(f.runs("t1"), "review")) != 1 || prior.mergedGateDue || f.task("t1").MergedCommit != a.candidate {
 				t.Fatal("restart did not gate M without candidate gate and review, then clear due")
 			}
 		})
+	}
+}
+
+// Inspect durable rows, not just the restored in-memory obligation or gate calls.
+func checkDirectRestartRows(t *testing.T, f *fixture, candidate string, integrated bool) {
+	runs := f.runs("t1")
+	if err := checkImplementOrder(runs); err != nil {
+		t.Fatalf("restarted run history is invalid: %v", err)
+	}
+	gates := runsAt(runs, "gate")
+	if len(gates) != 3 {
+		t.Fatalf("restart persisted an unexpected gate count: %+v", gates)
+	}
+	last := gates[2]
+	if integrationGate(last) != integrated || last.Round != 2 || last.Status != "succeeded" || last.CandidateCommit != candidate {
+		t.Fatalf("restart persisted the wrong gate for round 2: %+v", last)
 	}
 }
 
@@ -292,6 +309,8 @@ func TestMergedGateChangedRoundRestartBeforeMerge(t *testing.T) {
 		t.Fatalf("restart reintroduced checked tree gate obligation: %+v %s", prior, f.log.String())
 	}
 	f.done()
+	checkRoundStages(t, f, "prepare1 implement1 capture1 gate1 review1 merge1 gate1 implement2 capture2 gate2 review2 merge2 merge2")
+	checkDirectRestartRows(t, f, a.candidate, false)
 	if len(g.commits) != 1 || f.task("t1").MergedCommit != a.candidate {
 		t.Fatal("changed round restart added a redundant merged gate")
 	}
