@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
+const state = {detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
 const route = location.pathname;
 const routeTask = route.startsWith('/task/')?route.slice('/task/'.length):'';
 const home = route.startsWith('/task/')?'/tasks':route;
@@ -27,10 +27,19 @@ function clearTaskDetail() {
 $('close-detail').onclick=()=>{clearTaskDetail();paintPagePanel();};
 $('expand').onclick=()=>$('detail').classList.toggle('expanded');
 $('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));raw.classList.toggle('btn-accent',raw.getAttribute('aria-pressed')==='true');state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
-for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{
- $('detail-log').hidden=button.dataset.detailTab!=='log';$('raw').hidden=button.dataset.detailTab!=='log';$('detail-overview').hidden=button.dataset.detailTab!=='overview';
- for (const item of document.querySelectorAll('[data-detail-tab]')) item.classList.toggle('active', item===button);
-};
+function detailTab(tab) {
+ state.detailTab=['log','goal','task'].includes(tab)?tab:'log';
+ for (const button of document.querySelectorAll('[data-detail-tab]')) {
+  const active=button.dataset.detailTab===state.detailTab;
+  button.classList.toggle('active',active);button.setAttribute('aria-selected',String(active));
+ }
+ $('detail-log').hidden=state.detailTab!=='log';$('raw').hidden=state.detailTab!=='log';
+ $('detail-goal').hidden=state.detailTab!=='goal';$('detail-overview').hidden=state.detailTab!=='task';
+ if(state.detailTab==='goal')loadGoal();
+}
+for (const button of document.querySelectorAll('[data-detail-tab]')) button.onclick=()=>{remember('detailTab',button.dataset.detailTab);detailTab(button.dataset.detailTab);};
+try {state.detailTab=localStorage.getItem('detailTab')||'log';}catch{}
+detailTab(state.detailTab);
 async function get(path) {
  const response=await fetch(path,{cache:'no-store'});
  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
@@ -505,9 +514,32 @@ function revealDetail() {
  panel.hidden=false;
  panel.scrollTop=0;
 }
+function taskGoal() {
+ return state.goal || state.snapshot?.goals.find(g=>g.id===state.task?.goal) || {};
+}
+function paintGoal() {
+ if(!state.goal)return;
+ const box=$('goal-data');if(!box)return;
+ const snapshotGoal=state.snapshot?.goals.find(g=>g.id===state.goal.id);
+ const html=V.goalOverview(state.goal,state.selected,snapshotGoal?.issue_url);
+ if(box.innerHTML!==html)box.innerHTML=html;
+}
+async function loadGoal() {
+ if(!state.task || state.goalRequest)return;
+ if(state.goal){paintGoal();return;}
+ const serial=state.detailSerial, goal=state.task.goal;
+ const request=get('/api/goal/'+encodeURIComponent(goal));state.goalRequest=request;
+ $('detail-goal').innerHTML=V.empty('Goal 불러오는 중…');
+ try {
+  const data=await request;if(serial!==state.detailSerial)return;
+  state.goal=data;
+  $('detail-goal').innerHTML='<div id="goal-data"></div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>'+V.actionButton('Goal 닫기','goal-close','class="btn-danger"');paintGoal();
+ }catch(error){if(serial===state.detailSerial){$('detail-goal').innerHTML=V.empty('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.');fail(error);}}
+ finally{if(serial===state.detailSerial)state.goalRequest=null;}
+}
 async function openTask(key) {
  history.replaceState(null,'','/task/'+key);
- const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();
+ const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
  try {
   const task=await get('/api/task/'+key);
   if(serial!==state.detailSerial)return;
@@ -516,7 +548,7 @@ async function openTask(key) {
   let composeOpen=false;try{composeOpen=localStorage.getItem('compose')==='true';}catch{}
   compose.open=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:')||composeOpen;
   compose.addEventListener('toggle',()=>remember('compose',String(compose.open)));
-  $('detail-overview').innerHTML=V.taskOverview(task);taskFacts(task);await loadLog();
+  state.task=task;$('detail-overview').innerHTML=V.taskOverview(task,taskGoal());taskFacts(task);detailTab(state.detailTab);await loadLog();
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
 function taskFacts(task) {
@@ -532,8 +564,8 @@ async function refreshTask(snapshotSerial) {
  const key=state.selected, serial=state.detailSerial;
  const task=await get('/api/task/'+key);
  if(serial!==state.detailSerial||snapshotSerial!==state.serial||!$('detail-facts'))return;
- taskFacts(task);
- const data=$('overview-data'), html=V.taskOverviewData(task);
+ state.task=task;taskFacts(task);
+ const data=$('overview-data'), html=V.taskOverviewData(task,taskGoal());
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }
 async function loadLog() {

@@ -21,6 +21,8 @@ type Task struct {
 	Attempt                     int
 	BlockedReason, MergedCommit string
 	Touches                     []string
+	Brief                       string // Validated JSON; empty means no brief.
+	BriefSet                    bool
 	Allowed                     []string
 	AllowedSet                  bool
 	Seq                         int

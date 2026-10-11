@@ -278,7 +278,7 @@ func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[str
 }
 
 func parseTask(goal string, data []byte, path string) (Task, []string, error) {
-	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "allowed"})
+	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "brief", "allowed"})
 	if err != nil {
 		return Task{}, nil, err
 	}
@@ -316,7 +316,35 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 	if len(deps) > 0 {
 		status = Pending
 	}
-	return Task{GoalID: goal, ID: identity.ID, Title: identity.Title, Spec: identity.Spec, Status: status, Touches: touches, Allowed: allowed, AllowedSet: allowedSet}, deps, nil
+	task := Task{GoalID: goal, ID: identity.ID, Title: identity.Title, Spec: identity.Spec, Status: status, Touches: touches, Allowed: allowed, AllowedSet: allowedSet}
+	if raw, ok := fields["brief"]; ok {
+		task.BriefSet = true
+		if !bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
+			if err := checkBrief(raw, path+".brief"); err != nil {
+				return Task{}, nil, err
+			}
+			task.Brief = string(raw)
+		}
+	}
+	return task, deps, nil
+}
+
+func checkBrief(raw []byte, path string) error {
+	keys := []string{"why", "what", "how"}
+	fields, err := objectFields(raw, path, keys)
+	if err != nil {
+		return err
+	}
+	for _, key := range keys {
+		var value string
+		if err := decodeField(fields, key, path, &value); err != nil {
+			return err
+		}
+		if n := utf8.RuneCountInString(value); n < 1 || n > 400 || strings.ContainsAny(value, "\r\n") {
+			return &SpecError{"brief", path + "." + key, "expected 1-400 characters without line breaks"}
+		}
+	}
+	return nil
 }
 
 func validateAllowed(allowed, touches []string, path string) error {
