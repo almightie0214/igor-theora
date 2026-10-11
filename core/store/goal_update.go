@@ -12,9 +12,9 @@ import (
 )
 
 // UpdateGoal validates the same JSON as goal add, then atomically changes only
-// titles, summary, design and specs. A missing design key keeps the stored
-// value; an empty design clears it. A landed goal is rejected. The count is
-// changed records (one Goal and/or its Tasks), not changed fields. Existing
+// titles, summary, design, specs and task briefs. Missing design/brief keys keep
+// stored values; an empty design or null brief clears it. A landed goal is
+// rejected. The count is changed records (one Goal and/or its Tasks), not fields. Existing
 // attempt packets are value snapshots; subsequent attempts read the new values
 // through Goals and Task.
 func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
@@ -76,10 +76,10 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, task
 	}
 	taskChanges := make(map[string]any, len(changed))
 	for _, task := range changed {
-		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, timestamp(now), goal.ID, task.ID); err != nil {
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, timestamp(now), goal.ID, task.ID); err != nil {
 			return 0, fmt.Errorf("update task %s: %w", task.ID, err)
 		}
-		taskChanges[task.ID] = map[string]string{"title": task.Title, "spec": task.Spec}
+		taskChanges[task.ID] = map[string]string{"title": task.Title, "spec": task.Spec, "brief": task.Brief}
 	}
 	for _, task := range tasks {
 		fields := make(map[string]any)
@@ -134,7 +134,10 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		if !samePrefixes(old.Touches, task.Touches) {
 			return nil, &graph.SpecError{Rule: "touches_changed", Path: task.ID, Detail: "touches changes are not allowed"}
 		}
-		if old.Title == task.Title && old.Spec == task.Spec {
+		if !task.BriefSet {
+			task.Brief = old.Brief
+		}
+		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief {
 			continue
 		}
 		if old.Status == graph.Done {

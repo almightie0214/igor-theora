@@ -36,11 +36,13 @@ Goal JSON:
   "id": "g1", "title": "...", "summary": "제목 밖의 설명", "spec": "markdown 본문",
   "design": "markdown 설계",
   "tasks": [
-    {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"]},
+    {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"],
+     "brief": {"why": "이 Task가 필요한 이유", "what": "바꾸는 동작", "how": "구현 방법"}},
     {"id": "t2", "title": "...", "spec": "...", "deps": ["t1"]}
   ]
 }
 ```
 
 검증: id 형식, 중복 없음, deps는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`(§17.47), DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), design은 선택이며 Markdown 문자열, 최대 256 KiB(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 필수(1~50개)이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지). 착륙한 Goal(`landed_commit`이 비어 있지 않음)의 `goal update`는 거부한다.
+Task `brief`는 선택 객체이며 `why`·`what`·`how` 셋 모두 필수, 각각 1–400 rune·줄바꿈 없음·인라인 Markdown 허용, 다른 키는 거부한다. 없거나 `null`이면 설명 없음; update에서는 키가 없으면 저장값 유지, `null`이면 지움.
 

@@ -176,7 +176,8 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	if err != nil {
 		return nil, consoleInvalid(err.Error())
 	}
-	if _, err := s.Task(ctx, ref); err != nil {
+	stored, err := s.Task(ctx, ref)
+	if err != nil {
 		return nil, err
 	}
 	_, tasks, err := consoleTasks(ctx, s)
@@ -193,6 +194,10 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	}
 	for _, task := range tasks {
 		if task["goal"] == ref.GoalID && task["id"] == ref.ID {
+			task["brief"] = nil
+			if stored.Brief != "" {
+				task["brief"] = json.RawMessage(stored.Brief)
+			}
 			task["runs"] = rows
 			related, err := consoleRelated(ctx, s, ref)
 			if err != nil {
