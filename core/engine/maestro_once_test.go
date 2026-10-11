@@ -18,7 +18,10 @@ import (
 func TestMaestroOnceRecordsEngineFailure(t *testing.T) {
 	t.Parallel()
 	for _, action := range []string{"restart", "escalate", "reply", "answer", "retry", "close_goal"} {
-		t.Run(action, func(t *testing.T) { testOnceDecision(t, action) })
+		t.Run(action, func(t *testing.T) {
+			t.Parallel()
+			testOnceDecision(t, action)
+		})
 	}
 }
 

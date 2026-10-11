@@ -15,6 +15,7 @@ func repoGoalDesign(f *fixture, body string) (string, string) {
 }
 
 func TestGoalWithoutDesignKeepsRepoFile(t *testing.T) {
+	// Sequential: Update and landing must retain the repository design from the same Goal's prepare.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	base, blob := repoGoalDesign(f, "# Existing repository design\n\nKeep these bytes.\n")

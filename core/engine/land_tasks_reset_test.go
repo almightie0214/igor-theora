@@ -43,6 +43,7 @@ func TestSyncTaskFailedAttemptAbortsMainMerge(t *testing.T) {
 }
 
 func TestLandFixLimitUsesTaskOriginNotName(t *testing.T) {
+	// Sequential: The named Tasks share one Goal whose landing must add fix-4, not exhaust the cap.
 	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "fix-1", Touches: []string{"fix-1.txt"}}, {ID: "fix-2", Touches: []string{"fix-2.txt"}}, {ID: "fix-3", Touches: []string{"fix-3.txt"}}}, nil)
 	prepareRelease(f)

@@ -111,6 +111,7 @@ func TestRebuildWaitsForGateBeforeSwitch(t *testing.T) {
 }
 
 func TestRebuildPendingFinishesChain(t *testing.T) {
+	// Sequential: Both Tasks share a pending build switch that must wait for their chains to finish.
 	t.Parallel()
 	finishImplement := make(chan struct{})
 	f, finishGate := newWaitingBuild(t, finishImplement)

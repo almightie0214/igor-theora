@@ -14,6 +14,7 @@ import (
 )
 
 func TestE2EMaestroAnswersQuestion(t *testing.T) {
+	// Sequential: The implementer continuation must consume the Maestro answer to its preceding question.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
@@ -59,6 +60,7 @@ func TestE2EMaestroAnswersQuestion(t *testing.T) {
 }
 
 func TestE2EMaestroSplitsAndCloses(t *testing.T) {
+	// Sequential: The followup and later ticks depend on the Maestro closing the original Goal.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -98,6 +100,7 @@ func TestE2EMaestroSplitsAndCloses(t *testing.T) {
 }
 
 func TestE2EMaestroRetryCap(t *testing.T) {
+	// Sequential: Retries accumulate on the same Task to exercise rejection of the third retry.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1

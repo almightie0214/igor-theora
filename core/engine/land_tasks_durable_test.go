@@ -132,6 +132,8 @@ func TestLandTaskAdditionSurvivesResetAtEachWrite(t *testing.T) {
 	for _, kind := range []string{"review", "gate", "sync"} {
 		for _, cut := range []string{"note", "task", "result"} {
 			t.Run(kind+"_"+cut, func(t *testing.T) {
+				t.Parallel()
+
 				f := newFixture(t, oneTask(), nil)
 				prepareRelease(f)
 				r, task := plannedLand(t, f, kind)

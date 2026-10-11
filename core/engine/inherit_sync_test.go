@@ -12,6 +12,7 @@ import (
 )
 
 func TestInheritKeepsWorktreeOnConflict(t *testing.T) {
+	// Sequential: The next attempt must inherit the worktree and conflict rounds of the failed attempt.
 	t.Parallel()
 	f, _ := syncFixture(t)
 	f.e.deps.Limits.MaxAttempts = 2

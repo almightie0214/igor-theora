@@ -34,6 +34,7 @@ func pairSubmit(path, text string, dispositions []agent.Disposition) codex.Respo
 }
 
 func TestE2EFixedFindingBecomesLessonOnMerge(t *testing.T) {
+	// Sequential: Attempts share findings history; lessons are checked only after the successful merge.
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	findings := []agent.Finding{
