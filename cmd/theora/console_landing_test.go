@@ -120,7 +120,7 @@ func TestSnapshotGoalLanding(t *testing.T) {
 
 func seedEarlierLanding(t *testing.T, s *store.Store) {
 	ctx := context.Background()
-	if err := s.AddTask(ctx, "g", graph.Task{ID: "u", Title: "Earlier", Spec: "spec"}); err != nil {
+	if err := s.AddTask(ctx, "g", graph.Task{ID: "u", Title: "Earlier", Spec: "spec", Touches: []string{"u.txt"}}); err != nil {
 		t.Fatal(err)
 	}
 	ref := graph.TaskRef{GoalID: "g", ID: "u"}
