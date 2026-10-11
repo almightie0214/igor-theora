@@ -175,7 +175,7 @@ func TestSettingsLimitsRejectsOutOfRange(t *testing.T) {
 	}
 	asset := servedConsoleText(t, h, "/static/console.js")
 	section := consoleTextSection(t, asset, "if(action==='settings-limits'){", "if(['answer','retry','tell']")
-	requireConsoleSequence(t, section, "input.reportValidity()", "post('/settings/limits',{max_parallel_tasks:Number(input.value)})", "if(result.status!==200)throw", "state.settings.limits=")
+	requireConsoleSequence(t, section, "input.reportValidity()", "post('/settings/limits',{max_parallel_tasks:Number(input.value)})", "if(result.status!==200)throw", "state.settings.limits=", "state.settingsDirty=true;state.settingsSerial++;")
 }
 
 func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
@@ -197,30 +197,7 @@ func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"one","spec":"spec","touches":["one.txt"]},{"id":"t2","title":"two","spec":"spec","touches":["two.txt"]},{"id":"t3","title":"three","spec":"spec","touches":["three.txt"]}]}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
-		t.Fatal(err)
-	}
-	repo, err := gitops.Open(ctx, dir, "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	reader := newSettingsReader(cfg, logger, func(context.Context, string) (*codex.Client, error) { return nil, codex.ErrNotLoggedIn })
-	initial, err := reader.reload(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ticks, entered := make(chan struct{}, 16), make(chan struct{}, 16)
-	provider := tellScript(func(ctx context.Context, _ codex.Request) (codex.Response, error) {
-		entered <- struct{}{}
-		<-ctx.Done()
-		return codex.Response{}, ctx.Err()
-	})
-	e := engine.New(engine.Deps{Store: s, Git: repo, Provider: provider, Clock: wakeClock{}, Limits: initial.Limits, Roles: initial.Roles, RunAllow: initial.RunAllow, Reload: reader.reload, ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts, Logger: logger, Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }})
+	e, ticks, entered := limitsAdmissionEngine(t, ctx, dir, s, cfg)
 	done := make(chan error, 1)
 	go func() { done <- e.Run(ctx) }()
 	defer func() {
@@ -257,6 +234,36 @@ func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
 			awaitSignal(t, entered)
 		}
 	}
+}
+
+// limitsAdmissionEngine seeds independent tasks and blocks every provider request
+// until cancellation, keeping admission observations independent of completion.
+func limitsAdmissionEngine(t *testing.T, ctx context.Context, dir string, s *store.Store, cfg config.Config) (*engine.Engine, chan struct{}, chan struct{}) {
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"one","spec":"spec","touches":["one.txt"]},{"id":"t2","title":"two","spec":"spec","touches":["two.txt"]},{"id":"t3","title":"three","spec":"spec","touches":["three.txt"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := gitops.Open(ctx, dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reader := newSettingsReader(cfg, logger, func(context.Context, string) (*codex.Client, error) { return nil, codex.ErrNotLoggedIn })
+	initial, err := reader.reload(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticks, entered := make(chan struct{}, 16), make(chan struct{}, 16)
+	provider := tellScript(func(ctx context.Context, _ codex.Request) (codex.Response, error) {
+		entered <- struct{}{}
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	e := engine.New(engine.Deps{Store: s, Git: repo, Provider: provider, Clock: wakeClock{}, Limits: initial.Limits, Roles: initial.Roles, RunAllow: initial.RunAllow, Reload: reader.reload, ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts, Logger: logger, Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }})
+	return e, ticks, entered
 }
 
 func limitsRunning(t *testing.T, ctx context.Context, s *store.Store, want int) {
