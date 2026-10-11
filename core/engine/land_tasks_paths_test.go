@@ -50,18 +50,14 @@ func TestE2ELandFixLimit(t *testing.T) {
 		})
 	}
 	enableRelease(f)
-	// Wait for each completed fix cycle rather than timing all three as one.
-	for i := 1; i <= 3; i++ {
-		id := fmt.Sprintf("fix-%d", i)
-		f.until(func() bool {
-			rows, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g1", ID: id}, nil)
-			if err != nil {
-				return false
-			}
-			lands := runsAt(rows, "land")
-			return len(lands) > 0 && lands[0].Status != "running"
-		})
-	}
+	f.until(func() bool {
+		rows, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g1", ID: "fix-3"}, nil)
+		if err != nil {
+			return false
+		}
+		lands := runsAt(rows, "land")
+		return len(lands) > 0 && lands[0].Status != "running"
+	})
 	lands := runsAt(f.runs("fix-3"), "land")
 	value := releaseValue(t, lands[0])
 	if !value.FixLimit || value.AddedTask != "" {
