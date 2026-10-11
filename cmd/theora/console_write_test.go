@@ -180,7 +180,8 @@ func TestSettingsLimitsRejectsOutOfRange(t *testing.T) {
 }
 
 func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
-	t.Parallel()
+	// Keep real-Git attempt preparation out of the package's parallel test burst;
+	// provider-entry signals must still arrive within the existing five seconds.
 	dir, s, c, h := limitsConsole(t)
 	gitTest(t, dir, "init", "-b", "main")
 	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n*.sqlite3*\n")
