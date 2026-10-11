@@ -26,7 +26,7 @@ go build -o .theora/bin/theora.exe ./cmd/theora
 
 Linux/macOS에서는 출력 바이너리 이름의 `.exe`를 생략할 수 있다. `login`이 출력한 URL을 브라우저로 열어 로그인한다.
 
-merge 조건은 대상 프로젝트 루트에 커밋된 `theora.gate.json`이다 ([설계 §16.6](docs/core/DESIGN.md#166-merge-gate-theoragatejson)). `init`은 이 파일이 없을 때 표지 파일에 따라 Go(build·vet·test), Rust(build·test), npm(test script가 있을 때), Python(pytest) 중 첫 해당 초안을 쓰고 출력한다. 초안을 확인·수정한 뒤 Git에 커밋하라. 해당 표지가 없으면 직접 정의해야 하며, 기존 gate 파일은 덮어쓰지 않는다.
+merge 조건은 대상 프로젝트 루트에 커밋된 `theora.gate.json`이다 ([설계 §16.6](docs/core/design/16-phase2-first.md#166-merge-gate-theoragatejson)). `init`은 이 파일이 없을 때 표지 파일에 따라 Go(build·vet·test), Rust(build·test), npm(test script가 있을 때), Python(pytest) 중 첫 해당 초안을 쓰고 출력한다. 초안을 확인·수정한 뒤 Git에 커밋하라. 해당 표지가 없으면 직접 정의해야 하며, 기존 gate 파일은 덮어쓰지 않는다.
 
 `theora gate --project <프로젝트 절대 경로>`는 현재 tree의 gate 파일을 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 모두 통과하면 exit 0, 명령 실패는 1, 파일이 없거나 틀리면 2다. `.theora/config/theora.json` 없이도 실행할 수 있다. 명령은 순서대로 실행하며 첫 실패에서 멈춘다. `run`은 시작 시 통합 브랜치 head의 gate 파일을 검증하고, 후보 tree는 base commit의, 병합 tree는 새 head의 gate 파일로 검사한다. 이 저장소의 gate는 Go build·vet·test와 `go run ./cmd/structurecheck -root .`(구조·gofmt 검사)를 실행한다. `theora structurecheck` 명령은 없다.
 
@@ -36,7 +36,7 @@ merge 조건은 대상 프로젝트 루트에 커밋된 `theora.gate.json`이다
 
 `status [goal]`은 실행 중에도 Goal·Task 상태를 조회하고, `log <goal>/<task> [--attempt n] [--run id] [--raw]`는 저장된 실행 기록을 출력한다. 막힌 Task는 `task retry <goal>/<task>`, 질문으로 멈춘 Task는 `task answer <goal>/<task> "답변"`으로 다시 대기시킨다. `run`은 foreground로 실행하며 Ctrl+C로 종료한다. 인증 파일은 `logout`으로 삭제한다.
 
-설정은 `.theora/config/theora.json` 하나다. `init`은 기존 설정을 덮어쓰지 않는다. `project.role_contracts`는 Theora checkout의 `roles/` 디렉터리를 가리키며, checkout을 옮기면 이 경로도 수정한다. Goal JSON 형식은 [설계 §10](docs/core/DESIGN.md#10-cli-cmdtheora)을 따른다.
+설정은 `.theora/config/theora.json` 하나다. `init`은 기존 설정을 덮어쓰지 않는다. `project.role_contracts`는 Theora checkout의 `roles/` 디렉터리를 가리키며, checkout을 옮기면 이 경로도 수정한다. Goal JSON 형식은 [설계 §10](docs/core/design/10-cli.md#10-cli-cmdtheora)을 따른다.
 
 ## 문서
 

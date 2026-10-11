@@ -1,0 +1,46 @@
+## 10. CLI (`cmd/theora`)
+
+```text
+theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생성 (있으면 거부). theora.gate.json이 없으면 초안을 쓴다 (§16.6)
+theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude는 PKCE, xai는 device flow 직접 로그인 (§17.12). URL을 stdout에 쓰고 xai는 코드도 쓴다. 이미 연결돼 있어도 다음 계정을 추가한다 (§17.14-1). --account는 받지 않는다
+theora logout [--provider codex|claude|xai] [--account <key>]  그 계정의 인증 파일을 지우고 목록에서 뺀다. --account 기본값은 <provider>. 표시 파일은 남긴다 (§17.14-1)
+theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음)
+theora run                                      foreground 감독 부모. 자식이 재기동 reset 후 tick 루프 (§17.5)
+theora status [goal]                            Goal/Task 표: NO(G-n·T-n), id, status, attempt, 현재 stage, blocked_reason, merged_commit. 끝에 RELEASE·MAESTRO 절 (§17.9·§17.5)
+theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간순 텍스트로. <id>는 runs.id 정수. 각 run 머리에 id와 표시 라벨(§4.1)을 함께 적는다. --raw는 JSON 원문
+theora events compact [--project <path>]         기존 model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§17.6-2)
+theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
+theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
+theora task tell <goal>/<task> <text>           최신 run에 사람의 operator_message note. 상태 전이 없이 Maestro에게 지시 (§17.5)
+theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec을 고친다 (§16.7)
+theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
+theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
+theora ui                                       127.0.0.1:7470에 운영 콘솔과 Telegram (§16.1·§17.11). 엔진과 별개 프로세스. Ctrl+C로 종료
+theora ui stop                                  떠 있는 UI를 끝낸다 (POST /ui/stop. 연결은 됐는데 응답이 없거나 2xx 뒤에도 살아 있으면 ui.pid kill. 연결 거부·2xx 아닌 응답이면 kill 없이 exit 1. §17.11-1)
+theora gate                                     현재 tree에서 theora.gate.json을 엔진과 같은 코드로 실행. exit 0 = merge 조건 통과 (§16.6)
+theora version
+```
+
+- `theora run`의 자식이 프로젝트 디렉터리에 `.theora/data/run.lock`(O_EXCL + 자식 pid)을 잡는다. engine·Reset·§17.2 재개는 자식의 것이며 부모는 lock을 잡지 않는다. 이미 있으면 기록된 pid의 프로세스가 살아 있을 때만 거부하고, 죽었으면 stale로 보고 지운 뒤 한 번 다시 잡는다. pid를 읽을 수 없으면 거부한다. 종료 시 지운다. 역할마다 목록 provider 중 하나라도 client를 만들 수 있으면 시작한다 (§17.15-3); 빠진 provider는 INFO로 남기고, 목록 전체에 인증이 없으면 `theora login`을 안내하고 exit 1. `project.release_branch`가 있으면 통합 브랜치의 upstream과 `gh auth status`를 검사하고 없으면 exit 2다 (§17.9).
+- 모든 명령은 cwd 또는 `--project`에서 `.theora/config/theora.json`을 찾는다. 예외: `events compact`는 cwd 또는 `--project`의 `.theora/data/core.sqlite3`를 직접 열며, DB가 없으면 새로 만들지 않고 exit 1이다.
+- `events compact`는 `.theora/data/run.lock`이 있으면 pid의 생존 여부와 무관하게 `theora run이 실행 중이다` 오류로 exit 1이며 DB를 열지 않는다. 요청 변환·검증 실패는 `run <id>: <사유>`를 stderr에 쓰고 그 run은 그대로 둔 채 다음 run을 처리한다. 끝에 VACUUM 뒤 바꾼·건너뛴·실패 run 수와 전후 파일 바이트(각각 WAL checkpoint 뒤 main DB 파일)를 출력한다. 실패 run이나 실행 오류가 있으면 exit 1, 아니면 0, 인자 오류는 2다. 실행 전 백업은 운영자의 몫이며 명령은 백업을 만들지 않는다.
+- 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류, 3 재빌드 뒤 교체 요청 (자식이 부모에게만 쓴다, §17.5).
+- `task answer`·`task retry`·`task tell`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`Tell`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
+- `task tell`은 공백뿐인 text·run이 없는 Task를 거부한다. `running`을 포함한 모든 Task 상태에서 지시를 기록하며 진행 중 attempt를 끊지 않는다. UI `POST /task/tell`은 `task`, `text` form으로 같은 동작을 하고 answer 폼의 Tell 버튼에서 보낸다 (§17.3의 Origin·형식 검사·오류 코드).
+- `status`와 UI `/status`의 `MAESTRO` 절은 `run.state`의 null 아닌 항목을 한 줄씩, 부모 revision이 통합 head와 다르면 `부모 바이너리 revision ≠ head`를 표시한다. 이어서 최신 Maestro run의 `reply`·`escalate` 답 첫 줄과, 그 run의 마지막 event보다 뒤에 기록된 `limit reached`를 표시한다 (§17.5). 표시할 항목이 없으면 절을 생략한다. 그 앞의 `RELEASE` 절(§17.9)은 가장 최근 release run 한 줄과 아직 `done`이 아닌 fix Goal을 보이며 release run이 없으면 생략한다.
+
+Goal JSON:
+
+```json
+{
+  "id": "g1", "title": "...", "summary": "제목 밖의 설명", "spec": "markdown 본문",
+  "design": "markdown 설계",
+  "tasks": [
+    {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"]},
+    {"id": "t2", "title": "...", "spec": "...", "deps": ["t1"]}
+  ]
+}
+```
+
+검증: id 형식, 중복 없음, deps는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`(§17.47), DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), design은 선택이며 Markdown 문자열, 최대 256 KiB(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 필수(1~50개)이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지). 착륙한 Goal(`landed_commit`이 비어 있지 않음)의 `goal update`는 거부한다.
+
