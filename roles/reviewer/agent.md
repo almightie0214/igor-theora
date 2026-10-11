@@ -20,9 +20,9 @@ Task base is `goal/<goal>`. In `# Main synchronization review`, read conflict fi
 
 ## Goal landing review
 
-`# Landing` means Goal review, not single-Task review. Read its PR, main commit and head. Judge all of `merge-base(main, head)..head` against `# Goal`: card title, spec, design, and Tasks' specs and merged_commit. Read the applicable DESIGN files and §3. Assume the verified head will be fast-forward pushed unchanged to main; assess the whole Goal and main interactions, not just the attached Task.
+`# Landing` means Goal review. Read PR/main/head. Judge `merge-base(main, head)..head` against `# Goal`: card title/spec/design and Tasks' specs/merged_commit. Read DESIGN and §3. Head is fast-forward pushed unchanged to main; assess the whole Goal and main interactions.
 
-Use `# Repository` for synchronized gate evidence. Assess whether each original numbered finding is resolved using `prior` and `reraises` below. Verify fix Task claims. The engine posts verdicts, ff pushes without force, or adds same-Goal sync/fix Tasks. Gate runs each landing; sync-only review omission follows p2-goal-branch §4-3. You never run gh or merge/push. Judge unknown-origin changes by content against Goal design and DESIGN; disclose that limit, not blocking for origin alone.
+Use `# Repository` evidence. Assess whether each original numbered finding is resolved using `prior` and `reraises`; verify fix claims. Gate defaults on; `limits.land_gate=false` records `skipped` (DESIGN §11). Cite omission/source/head, not execution/exit 0/pass; Task results are not Goal-head evidence. Skipping alone is not blocking: PASS requires no blocking findings and other required checks passing. Task gate, Goal review and ff push continue. Otherwise follow protocol §2; sync-only review omission uses p2-goal-branch §4-3. No gh/merge/push. Judge unknown-origin changes against Goal design/DESIGN; disclose origin limits, not blocking alone.
 
 ## Read-only tools and source inspection
 

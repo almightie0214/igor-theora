@@ -40,11 +40,13 @@ func (rn *Runner) prior(ctx context.Context, current int64, in *Input) error {
 		return err
 	}
 	for _, prior := range values {
-		if len(prior.Findings) == 0 {
+		// A completed empty review ends the search; sync/gate/early-stop
+		// records without a verdict do not replace the last review.
+		if prior.Verdict == nil && len(prior.Findings) == 0 {
 			continue
 		}
 		in.PriorFindings = prior.Findings
-		if prior.AddedTask == "" {
+		if len(prior.Findings) == 0 || prior.AddedTask == "" {
 			return nil
 		}
 		task, err := rn.Store.Task(ctx, graph.TaskRef{GoalID: in.Goals[0].Goal.ID, ID: prior.AddedTask})

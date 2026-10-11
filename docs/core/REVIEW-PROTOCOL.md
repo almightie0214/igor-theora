@@ -44,7 +44,7 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - **실행할 수 없는 리뷰어**(reviewer run: 엔진이 gate를 돌려 결과를 packet에 넣는다. read-only 세션)는 제공된 원문을 증거로 쓴다: packet의 gate 결과, 또는 작성자가 직접 돌린 원문. verdict에 출처와 head를 적는다. 원문이 없거나 다른 head의 것이면 그 검사를 통과로 적지 않고 요청한다. 실행하지 않은 검사를 통과로 적지 않는다.
 - **사람 쪽 gate 증거**(직접 실행·작성자 원문)는 `theora gate` 출력의 첫 줄과 끝줄이 모두 `revision: <리뷰하는 HEAD의 40자 SHA> clean`일 때만 유효하다. 두 revision이 리뷰 head와 같고 둘 다 clean이어야 한다. `none`·`unknown`·`dirty`, 두 줄의 불일치·누락은 증거가 아니다. 유효한 원문을 요청하고 통과로 적지 않는다. exit 0만으로 head의 검사를 확인했다고 보지 않는다.
 - **엔진 gate 증거**는 packet의 gate run에 기록된 candidate commit과 결과로 head를 대조한다. 사람 쪽 revision 줄 규칙으로 이를 대체하지 않는다.
-- 착륙 리뷰의 gate는 main 동기화 뒤 Goal head 전체에 대한 것이다 (p2-goal-branch §4-3).
+- 착륙 리뷰의 gate는 기본적으로 main 동기화 뒤 Goal head 전체에 실행한다 (p2-goal-branch §4-3). 예외는 `limits.land_gate=false`의 명시적 생략이다 (DESIGN §11, [p2-land-gate-switch §1](../design/p2-land-gate-switch.md)): land result의 `gate: "skipped"`와 packet의 "착륙 gate 꺼짐(limits.land_gate=false), Task gate 결과만 있다"를 확인하고 verdict에 생략 상태·출처·head를 적는다. `skipped`는 실행·exit 0·통과 증거가 아니며 Task gate 결과를 동기화한 Goal head의 gate 증거로 대신 쓰지 않는다. 이 설정에 따른 생략 자체는 blocking이 아니고 Goal 리뷰·ff push는 계속한다. Task gate는 생략하지 않는다. 그 밖의 gate 원문 누락·실패·head 불일치는 위 증거 규칙을 그대로 따른다.
 
 완료 조건에 **이름이 적힌 테스트**가 실제로 있는지 확인한다. 실행할 수 있으면 `go test ./<pkg>/ -run '<TestName>' -count=1 -v`, 아니면 소스에서 확인한다. 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
 
@@ -89,8 +89,8 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 ## Verdict: PASS | CHANGES_REQUESTED
 
 ### 기계 검사
-- theora gate: exit <n>  (출처: 직접 실행 | 작성자 원문 | packet, head <sha>. 실패 시 원문 발췌)
-- 사람 쪽 증거: 첫 줄 revision: <sha> clean / 끝줄 revision: <sha> clean
+- theora gate: exit <n> | skipped (착륙만, limits.land_gate=false)  (출처: 직접 실행 | 작성자 원문 | packet, head <sha>. 실패 시 원문 발췌; skipped는 미실행이며 통과 아님)
+- 사람 쪽 증거 (실행한 gate만): 첫 줄 revision: <sha> clean / 끝줄 revision: <sha> clean
 - 완료 조건 테스트: <이름> PASS/FAIL ...
 
 ### 이전 finding 해결 여부 (prior)
@@ -112,9 +112,9 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 
 `submit_review`의 `prior`는 `# Prior findings`가 있으면 직전 리뷰 findings 목록의 번호(매 리뷰 1부터 새로 매김)마다 정확히 한 항목 `{"finding": n, "resolved": true|false, "reason": "..."}`을 담는다. dispositions의 번호를 다시 세지 않는다. 이전 finding이 없으면 `prior: []`다. diff·gate로 해결을 확인할 수 없으면 `resolved:false`와 확인 불가 사유를 쓴다. 미해결 번호마다 정확히 한 새 finding에 `reraises: n`을 붙인다. 해결된 번호는 다시 올리지 않는다. 사람 쪽도 위 표에 원래 번호를 모두 쓰고, 미해결 지적의 새 번호 옆에 `reraises`로 직전 번호를 적는다.
 
-착륙 리뷰 코멘트의 기계 검사는 gate 명령별 exit code이고 head는 끝줄에 적는다. 구조화된 `prior`·`reraises`는 review·land run result에 남는다.
+착륙 리뷰 코멘트의 기계 검사는 실행한 gate 명령별 exit code이며, 명시적 생략이면 §2의 skipped 상태를 적는다. head는 끝줄에 적는다. 구조화된 `prior`·`reraises`는 review·land run result에 남는다.
 
-- `PASS`는 "Blocking findings가 0개이고 기계 검사가 전부 통과"일 때만이다. 다른 의미는 없다.
+- `PASS`는 "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과"일 때만이다. 착륙에서 §2의 `limits.land_gate=false`에 따라 명시적으로 skipped인 gate만 이 통과 요구에서 제외한다. 생략을 통과로 주장하지 않으며, 다른 검사 실패나 실제 blocking finding을 면제하지 않는다.
 - `CHANGES_REQUESTED`에는 blocking finding이 1개 이상 있어야 한다. 취향·스타일·장래 아이디어는 blocking이 아니다.
 - 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (착륙 리뷰는 같은 Goal의 fix Task, p2-goal-branch §4-4). 다음 리뷰는 **이전 finding의 해결 여부**를 원래 번호로 먼저 `prior`에 판정하고, 미해결은 `reraises`로 다시 올린 뒤 새 커밋의 diff를 §4로 읽는다. 새로 넣는 것은 blocking뿐이다.
 - 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. 설계 수정은 Task가 명시적으로 허용한 범위에서만 한다. 허용하지 않은 설계 변경은 구현자가 `ask_user`로 판단을 요청하며, 승인된 설계 수정도 리뷰어가 검토한다.
@@ -122,9 +122,9 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 
 ## 6. 병합
 
-병합은 OPERATOR-BRIEF 6절의 **엔진 착륙**이다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). Task 리뷰의 병합은 엔진이 Goal 브랜치 `goal/<goal>`에 한다 (DESIGN §4.3). Task가 모두 done이면 착륙 worker가 main 동기화 → 동기화한 Goal head gate → 필요한 Goal 리뷰의 PASS 뒤 **검증한 head를 main에 force 없이 ff push**한다 (p2-goal-branch §4-3). main 직접 push 금지의 유일한 예외다. 사람이 `gh pr merge`하거나 직접 push하여 이 절차를 우회하지 않는다.
+병합은 OPERATOR-BRIEF 6절의 **엔진 착륙**이다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). Task 리뷰의 병합은 엔진이 Goal 브랜치 `goal/<goal>`에 한다 (DESIGN §4.3). Task가 모두 done이면 착륙 worker가 main 동기화 → 동기화한 Goal head gate(§2의 설정에 따른 명시적 생략 가능) → 필요한 Goal 리뷰의 PASS 뒤 **검증한 head를 main에 force 없이 ff push**한다 (p2-goal-branch §4-3). main 직접 push 금지의 유일한 예외다. 사람이 `gh pr merge`하거나 직접 push하여 이 절차를 우회하지 않는다.
 
-리뷰 뒤 head가 바뀌면 기존 PASS를 새 head의 증거로 쓰지 않는다. 착륙 gate는 매번 실행하며 Goal 리뷰의 재실행·sync만 바뀐 경우의 생략은 p2-goal-branch §4-3의 규칙을 따른다. push 직전에 main이 전진하면 서버가 non-ff push를 거부하고 엔진은 동기화부터 다시 한다. 동기화 충돌·gate 실패·리뷰 지적은 같은 Goal의 sync·fix Task로 돌아간다. 설계 파일은 같은 Goal PR에 포함되며 별도 설계 PR을 열지 않는다.
+리뷰 뒤 head가 바뀌면 기존 PASS를 새 head의 증거로 쓰지 않는다. 착륙 gate는 기본적으로 매번 실행하되 `limits.land_gate=false`이면 §2처럼 skipped로 기록한다. Goal 리뷰의 재실행·sync만 바뀐 경우의 리뷰 생략은 p2-goal-branch §4-3의 규칙을 따르며, gate 설정과 별개다. push 직전에 main이 전진하면 서버가 non-ff push를 거부하고 엔진은 동기화부터 다시 한다. 동기화 충돌·gate 실패·리뷰 지적은 같은 Goal의 sync·fix Task로 돌아간다. 설계 파일은 같은 Goal PR에 포함되며 별도 설계 PR을 열지 않는다.
 
 사람 쪽 **설계 리뷰의 PASS 뒤 등록은 설계 담당자**가 한다. 사용자 승인을 받아 Goal 카드(`design` 포함)로 등록한다 (p2-goal-branch §6). 설계 리뷰 PASS는 main 병합 승인이나 구현 완료가 아니다.
 
