@@ -27,6 +27,8 @@
 
 ## 2. 착륙 후보 순서 (`land-order`)
 
+**철회 (사용자, 2026-10-12).** 이 절과 Task `land-order`는 철회한다. Task를 Goal 브랜치 없이 main에 바로 병합하는 후속 설계(task-to-main)에서 착륙 worker와 착륙 순서가 없어지므로 `release/runner.go` `Next`를 바꾸지 않는다. Task `land-order`는 아래 문서 한 줄만 고친다.
+
 1. `release/runner.go` `Next`의 후보 선택을 바꾼다. 후보(Goal 브랜치가 있고 Task가 모두 done이며 `landed_commit`이 빈 Goal) 중 **land run이 하나라도 있는 Goal을 먼저**, 그 안에서는 **첫 land run의 시작 시각이 이른 순**, land run이 없는 Goal들은 지금처럼 마지막 Task done 시각 순이다. 즉 착륙을 시작한 Goal은 새로 끝난 Goal에 밀리지 않는다.
 2. 한 Goal이 fix Task를 도는 동안(Task가 done이 아니라 후보가 아님) 다른 Goal이 착륙하는 것은 막지 않는다 — 몇 시간짜리 fix 뒤에 main을 묶어 두면 더 나쁘다. 그 Goal이 돌아왔을 때 budget 외 충돌이 없으면 4-3-0의 깨끗한 병합으로 Task 없이 다시 간다.
 3. store에 land run의 첫 시작 시각을 묻는 조회가 없으면 `core/store/release.go`에 `FirstLandRun(ctx, goal) (time.Time, bool, error)`를 더한다.
