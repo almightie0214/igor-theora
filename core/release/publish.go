@@ -86,14 +86,24 @@ func (rn *Runner) publishGoal(ctx context.Context, goal *graph.Goal) error {
 	if goal.Issue != 0 {
 		card = fmt.Sprintf("Closes #%d\n\n", goal.Issue) + card
 	}
-	path, remove, err := body(card)
+	return rn.publishPR(ctx, goal, card)
+}
+
+func (rn *Runner) publishPR(ctx context.Context, goal *graph.Goal, card string) error {
+	n, _, _, found, _, err := rn.Hosting.OpenPR(ctx, rn.Branch, "goal/"+goal.ID)
 	if err != nil {
 		return err
 	}
-	defer remove()
-	n, _, _, err := rn.Hosting.CreatePR(ctx, rn.Branch, "goal/"+goal.ID, goal.Title, path)
-	if err != nil {
-		return err
+	if !found {
+		path, remove, err := body(card)
+		if err != nil {
+			return err
+		}
+		defer remove()
+		n, _, _, err = rn.Hosting.CreatePR(ctx, rn.Branch, "goal/"+goal.ID, goal.Title, path)
+		if err != nil {
+			return err
+		}
 	}
 	if err := rn.Store.SetGoalPR(ctx, goal.ID, n); err != nil {
 		return err

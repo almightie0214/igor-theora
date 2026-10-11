@@ -24,6 +24,7 @@ type publishHosting struct {
 	sent              map[string]string
 	issueBranches     map[string]string
 	invalid           func(error)
+	opened            map[string]bool
 }
 
 // Send a fixed commit, not a branch that may advance during the push.
@@ -87,6 +88,14 @@ func (h *publishHosting) CreateIssue(ctx context.Context, title, path string) (i
 	}
 	return n, link, rec, err
 }
+func (h *publishHosting) OpenPR(ctx context.Context, base, head string) (int, string, bool, bool, []gitops.CommandResult, error) {
+	n, link, draft, _, rec, err := h.testHosting.OpenPR(ctx, base, head)
+	h.mu.Lock()
+	found := h.opened[base+":"+head]
+	h.mu.Unlock()
+	return n, link, draft, found, rec, err
+}
+
 func (h *publishHosting) CreatePR(ctx context.Context, base, head, title, path string) (int, string, []gitops.CommandResult, error) {
 	if err := h.checkPublication(ctx, head); err != nil {
 		h.invalid(err)
@@ -98,6 +107,11 @@ func (h *publishHosting) CreatePR(ctx context.Context, base, head, title, path s
 	n, link, rec, err := h.testHosting.CreatePR(ctx, base, head, title, path)
 	if h.fail == "pr" {
 		err = errors.New("PR fixture failure")
+	}
+	if err == nil {
+		h.mu.Lock()
+		h.opened[base+":"+head] = true
+		h.mu.Unlock()
 	}
 	return n, link, rec, err
 }
@@ -129,6 +143,7 @@ func newPublishHosting(f *fixture, goal string) *publishHosting {
 	// CreateIssue has no branch argument. Bind the fixture's Goal titles to
 	// their refs instead of checking whichever Goal happened to push last.
 	h.issueBranches = make(map[string]string)
+	h.opened = make(map[string]bool)
 	goals, err := f.db.Goals(f.ctx)
 	if err != nil {
 		f.t.Fatal(err)
