@@ -118,6 +118,7 @@ func (e *Engine) continueConflictRound(a *attemptState) {
 	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, "", tree.Round+1
 	a.entry, a.restartedMerge, a.fromReview = "implement", false, false
+	a.mergedGateDue = false
 	a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 	a.mergedTree = nil
 	a.packet.BaseCommit = a.base
@@ -184,6 +185,7 @@ func applyConflictNext(a *attemptState, run store.Run) error {
 	a.conflictTree = &mergedTree{Next: *next, Round: run.Round}
 	a.mergedTree = nil
 	a.base, a.candidate, a.fromReview = next.Base, "", false
+	a.mergedGateDue = false
 	return nil
 }
 

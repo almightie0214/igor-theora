@@ -92,7 +92,33 @@ func checkRunLink(runs []store.Run, i int) error {
 	if run.Stage == "review" && prev.Stage == "capture" && !unchangedReviewFix(runs[:i]) {
 		return fmt.Errorf("run %d review skipped gate outside unchanged review fix", run.ID)
 	}
+	if run.Stage == "merge" && prev.Stage == "capture" && !unchangedMergedFix(runs[:i]) {
+		return fmt.Errorf("run %d merge skipped gate and review outside unchanged merged fix", run.ID)
+	}
 	return nil
+}
+
+func unchangedMergedFix(runs []store.Run) bool {
+	capture := runs[len(runs)-1]
+	var value struct {
+		Candidate string `json:"candidate_commit"`
+		Unchanged bool   `json:"unchanged"`
+		Skipped   string `json:"skipped"`
+	}
+	if json.Unmarshal([]byte(capture.Result), &value) != nil || !value.Unchanged || value.Skipped != "gate_review_unchanged_after_merged_gate" || value.Candidate != capture.CandidateCommit {
+		return false
+	}
+	for i := len(runs) - 2; i >= 0; i-- {
+		run := runs[i]
+		switch run.Stage {
+		case "merge":
+			next := mergeContinue(run)
+			return next != nil && run.Round+1 == capture.Round && next.Candidate == value.Candidate && succeededCandidate(runs[:i], run.CandidateCommit)
+		case "gate", "review", "prepare":
+			return false
+		}
+	}
+	return false
 }
 
 func unchangedReviewFix(runs []store.Run) bool {
@@ -164,7 +190,7 @@ func validStageStep(prev, run store.Run) bool {
 	case "review":
 		return prev.Stage == "gate" || prev.Stage == "capture" && run.Round >= 2
 	case "merge":
-		return prev.Stage == "review"
+		return prev.Stage == "review" || prev.Stage == "capture" && run.Round >= 2
 	}
 	return false
 }

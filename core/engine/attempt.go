@@ -39,6 +39,7 @@ type attemptState struct {
 	spentDuration                             time.Duration
 	packetContext                             string
 	fromReview                                bool
+	mergedGateDue                             bool
 	outputOnly                                bool
 	acceptedBases                             []string
 	diffBases                                 []string
@@ -149,6 +150,7 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 			return closeErr
 		}
 		a.round++
+		a.mergedGateDue = false
 		a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 		a.fromReview = kind == graph.ReviewRejected
 		if kind == graph.GateFailed {

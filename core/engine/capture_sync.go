@@ -43,6 +43,9 @@ func (e *Engine) capture(ctx context.Context, a *attemptState) error {
 	if err := e.captureCandidate(ctx, a); err != nil {
 		return err
 	}
+	if unchangedMergedCapture(a) {
+		return nil
+	}
 	head, err := e.goalHead(ctx, a.task.GoalID)
 	if err != nil {
 		return err

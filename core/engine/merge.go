@@ -132,7 +132,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string, gateRerun *bool) (string, error) {
-	if head == a.base {
+	if head == a.base && !a.mergedGateDue {
 		return a.candidate, nil
 	}
 	repo, err := e.goalRepo(ctx, a.task.GoalID)
@@ -151,7 +151,18 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 		}
 		return "", err
 	}
-	return commit, e.mergedGate(ctx, a, path, head, commit, gateRerun)
+	// Merge's fast-forward path returns the commit without checking it out.
+	// The gate must consume that tree, not PrepareIntegration's starting head.
+	if commit == a.candidate {
+		if _, err := repo.Local(ctx, path, "checkout", "--detach", commit); err != nil {
+			return "", err
+		}
+	}
+	err = e.mergedGate(ctx, a, path, head, commit, gateRerun)
+	if err == nil {
+		a.mergedGateDue = false
+	}
+	return commit, err
 }
 
 // advance moves a Goal branch with compare-and-swap. The primary checkout

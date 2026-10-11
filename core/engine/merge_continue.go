@@ -46,11 +46,26 @@ func (e *Engine) continueMergedRound(a *attemptState) {
 	a.keepReviewDispositions()
 	a.base, a.candidate, a.round = tree.Next.Base, tree.Next.Candidate, tree.Round+1
 	a.entry, a.restartedMerge, a.fromReview = "implement", false, false
+	a.mergedGateDue = true
 	a.continuedFrom, a.spentTokens, a.spentDuration = 0, 0, 0
 	a.packet.BaseCommit = a.base
 	a.packet.PriorFindings, a.packet.Dispositions = nil, nil
 	a.gateOutput = tree.Output
 	a.feedback = mergedRoundMessage(a.round, tree)
+}
+
+// Only a capture with no new commit may defer head sync to merge.
+func unchangedMergedCapture(a *attemptState) bool {
+	value, ok := a.result.(map[string]any)
+	return a.mergedGateDue && a.mergedTree != nil && a.round == a.mergedTree.Round+1 && a.candidate == a.mergedTree.Next.Candidate && ok && value["unchanged"] == true
+}
+
+func (e *Engine) mergedCandidatePassed(ctx context.Context, a *attemptState) (bool, error) {
+	if a.mergedTree == nil || a.round != a.mergedTree.Round+1 || a.candidate != a.mergedTree.Next.Candidate {
+		return false, nil
+	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
+	return succeededCandidate(runs, a.mergedTree.PreviousCandidate), err
 }
 
 func mergedRoundMessage(round int, tree *mergedTree) string {
@@ -98,5 +113,6 @@ func applyMergedNext(a *attemptState, run store.Run, gates []store.Run) error {
 	a.mergedTree = &mergedTree{Next: *next, PreviousBase: a.base, PreviousCandidate: a.candidate, Output: value.Output, Round: run.Round}
 	a.base, a.candidate = next.Base, next.Candidate
 	a.gateOutput, a.fromReview = value.Output, false
+	a.mergedGateDue = true
 	return nil
 }
