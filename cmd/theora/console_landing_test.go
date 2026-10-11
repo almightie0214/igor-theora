@@ -27,9 +27,6 @@ func seedLandingGoal(t *testing.T, s *store.Store, id string, landed bool) {
 	if err = s.AddGoal(ctx, g, tasks, edges); err != nil {
 		t.Fatal(err)
 	}
-	if err = s.SetGoalPR(ctx, id, 7); err != nil {
-		t.Fatal(err)
-	}
 	if err = s.SetGoalIssue(ctx, id, 6); err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +60,7 @@ func TestStatusShowsLandingGoals(t *testing.T) {
 	if code != 0 || stderr != "" {
 		t.Fatal(code, stderr)
 	}
-	for _, want := range []string{"g           landing", "finished    landed", "\nLANDING\n", "g  착륙 중  review  PR #7", "waiting  착륙 대기    PR #7"} {
+	for _, want := range []string{"g           landing", "finished    landed", "\nLANDING\n", "g  착륙 중  review", "waiting  착륙 대기  "} {
 		if !strings.Contains(text, want) {
 			t.Fatalf("missing %q: %s", want, text)
 		}
@@ -76,7 +73,7 @@ func TestStatusShowsLandingGoals(t *testing.T) {
 		t.Fatal(text)
 	}
 	code, text, stderr = invoke(t, dir, "status", "g")
-	if code != 0 || stderr != "" || strings.Contains(text, "waiting") || !strings.Contains(text, "review  PR #7") {
+	if code != 0 || stderr != "" || strings.Contains(text, "waiting") || !strings.Contains(text, "review") {
 		t.Fatal(code, text, stderr)
 	}
 }
@@ -103,7 +100,7 @@ func TestSnapshotGoalLanding(t *testing.T) {
 	}
 	g := d.Goals[0]
 	r := g["landing"].(consoleRow)
-	if g["status"] != "landing" || g["pr_url"] != "https://github.com/owner/project/pull/7" || g["issue_url"] != "https://github.com/owner/project/issues/6" {
+	if g["status"] != "landing" || g["pr_url"] != nil || g["pr"] != nil || g["issue_url"] != "https://github.com/owner/project/issues/6" {
 		t.Fatal(g)
 	}
 	if r["step"] != "gate" || r["state"] != "running" || r["run"] != id || r["finished_at"] != nil || len(r["steps"].([]string)) != 5 {
@@ -185,7 +182,7 @@ func TestLandingSnapshotAPI(t *testing.T) {
 	}
 	g := data.Goals[0]
 	row := g["landing"].(map[string]any)
-	if g["status"] != "landing" || g["pr"] != float64(7) || row["run"] != float64(id) || row["step"] != "gate" || row["finished_at"] != nil {
+	if g["status"] != "landing" || g["pr"] != nil || row["run"] != float64(id) || row["step"] != "gate" || row["finished_at"] != nil {
 		t.Fatal(g)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".git"), []byte("gitdir: missing\n"), 0600); err != nil {

@@ -51,7 +51,6 @@ func landSwitch(t *testing.T, skip, failGate, rejectReview bool) {
 	rn.SkipGate = skip
 	host := &switchHost{publicationHost: rn.Host.(*publicationHost), t: t, skip: skip, failGate: failGate, rejectReview: rejectReview}
 	rn.Host = host
-	rn.Publish(ctx)
 	task, err := rn.Store.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	if err != nil {
 		t.Fatal(err)
@@ -93,7 +92,7 @@ func checkSwitchLanding(t *testing.T, rn *Runner, hosting *publicationHosting, r
 		t.Fatal(err)
 	}
 	if blocked {
-		if result.Needs != "fix" || result.MergedCommit != "" || goal.LandedCommit != "" || gotHead == head || hosting.ready != 0 {
+		if result.Needs != "fix" || result.MergedCommit != "" || goal.LandedCommit != "" || gotHead == head || hosting.closes != 0 {
 			t.Fatalf("blocked land pushed: result=%+v goal=%+v remote=%s", result, goal, gotHead)
 		}
 		return
@@ -102,7 +101,7 @@ func checkSwitchLanding(t *testing.T, rn *Runner, hosting *publicationHosting, r
 }
 
 func checkSwitchPushed(t *testing.T, hosting *publicationHosting, head, gotHead string, goal graph.Goal, result Result) {
-	if result.MergedCommit != head || goal.LandedCommit != head || gotHead != head || hosting.ready != 1 || result.Verdict == nil || *result.Verdict != "pass" {
+	if result.MergedCommit != head || goal.LandedCommit != head || gotHead != head || hosting.closes != 1 || result.Verdict == nil || *result.Verdict != "pass" {
 		t.Fatalf("land did not review and push: result=%+v goal=%+v remote=%s", result, goal, gotHead)
 	}
 }

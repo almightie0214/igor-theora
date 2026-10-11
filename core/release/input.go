@@ -14,7 +14,6 @@ func (rn *Runner) input(ctx context.Context, r *Run, remote string) (Input, stri
 	if err != nil {
 		return in, "", err
 	}
-	in.PR, r.Result.PR = goal.PR, goal.PR
 	tasks, err := rn.Store.Tasks(ctx, goal.ID)
 	if err != nil {
 		return in, "", err

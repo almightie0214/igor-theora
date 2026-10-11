@@ -229,7 +229,6 @@ func TestE2ELandOneAtATime(t *testing.T) {
 	f.e.deps.Gate = holdGate{entered, finish}
 	addLandGoal(t, f)
 	enableRelease(f)
-	f.e.releaser().Publish(f.ctx) // Both Goals are published before landing admission.
 	f.tick()
 	awaitSignal(t, entered)
 	for i := 0; i < 3; i++ {

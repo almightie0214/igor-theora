@@ -23,20 +23,20 @@ func TestStatusShowsRelease(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []releaseStatusCase{
 		{name: "absent"},
-		{name: "merged", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","merged_commit":"0123456789abcdef0123456789abcdef01234567"}`, want: "PR #7 https://example.test/pull/7  merged 0123456789ab  2026-01-02T03:05:06Z\n"},
-		{name: "fix_open", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "open", want: "PR #7 https://example.test/pull/7  fix goal fix-7-1  2026-01-02T03:05:06Z\nfix goal fix-7-1  open\n"},
-		{name: "fix_blocked", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "blocked", want: "PR #7 https://example.test/pull/7  fix goal fix-7-1  2026-01-02T03:05:06Z\nfix goal fix-7-1  blocked\n"},
-		{name: "fix_closed", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "closed", want: "PR #7 https://example.test/pull/7  fix goal fix-7-1  2026-01-02T03:05:06Z\nfix goal fix-7-1  closed\n"},
-		{name: "fix_done", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "done", want: "PR #7 https://example.test/pull/7  fix goal fix-7-1  2026-01-02T03:05:06Z\n"},
-		{name: "failure_before_pr", status: "failed", failure: "release_failed", result: `{}`, want: "PR    release_failed  2026-01-02T03:05:06Z\n"},
-		{name: "review_failure", status: "failed", failure: graph.BudgetExhausted, result: `{"pr":7,"url":"https://example.test/pull/7"}`, want: "PR #7 https://example.test/pull/7  budget_exhausted  2026-01-02T03:05:06Z\n"},
-		{name: "interrupted", status: "interrupted", failure: graph.Interrupted, want: "PR    interrupted  2026-01-02T03:05:06Z\n"},
-		{name: "running_before_pr", status: "running", want: "PR    running  2026-01-02T03:04:05Z\n"},
-		{name: "running_existing_pr", status: "running", event: `{"argv":["gh","pr","list"],"exit_code":0,"stdout":"[{\"number\":7,\"url\":\"https://example.test/pull/7\"}]"}`, want: "PR #7 https://example.test/pull/7  running  2026-01-02T03:04:05Z\n"},
-		{name: "running_created_pr", status: "running", event: `{"argv":["gh","pr","create"],"exit_code":0,"stdout":"https://example.test/pull/7\n"}`, want: "PR #7 https://example.test/pull/7  running  2026-01-02T03:04:05Z\n"},
-		{name: "head_moved", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","head_moved":true}`, want: "PR #7 https://example.test/pull/7  head_moved  2026-01-02T03:05:06Z\n"},
-		{name: "fix_limit", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_limit":true}`, want: "PR #7 https://example.test/pull/7  fix_limit  2026-01-02T03:05:06Z\n"},
-		{name: "nothing_to_release", status: "succeeded", result: `{"nothing_to_release":true}`, want: "PR    nothing_to_release  2026-01-02T03:05:06Z\n"},
+		{name: "merged", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","merged_commit":"0123456789abcdef0123456789abcdef01234567"}`, want: "merged 0123456789ab  2026-01-02T03:05:06Z\n"},
+		{name: "fix_open", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "open", want: "fix goal fix-7-1  2026-01-02T03:05:06Z\nfix goal fix-7-1  open\n"},
+		{name: "fix_blocked", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "blocked", want: "fix goal fix-7-1  2026-01-02T03:05:06Z\nfix goal fix-7-1  blocked\n"},
+		{name: "fix_closed", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "closed", want: "fix goal fix-7-1  2026-01-02T03:05:06Z\nfix goal fix-7-1  closed\n"},
+		{name: "fix_done", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`, fixStatus: "done", want: "fix goal fix-7-1  2026-01-02T03:05:06Z\n"},
+		{name: "failure_before_pr", status: "failed", failure: "release_failed", result: `{}`, want: "release_failed  2026-01-02T03:05:06Z\n"},
+		{name: "review_failure", status: "failed", failure: graph.BudgetExhausted, result: `{"pr":7,"url":"https://example.test/pull/7"}`, want: "budget_exhausted  2026-01-02T03:05:06Z\n"},
+		{name: "interrupted", status: "interrupted", failure: graph.Interrupted, want: "interrupted  2026-01-02T03:05:06Z\n"},
+		{name: "running_before_pr", status: "running", want: "running  2026-01-02T03:04:05Z\n"},
+		{name: "running_existing_pr", status: "running", event: `{"argv":["gh","pr","list"],"exit_code":0,"stdout":"[{\"number\":7,\"url\":\"https://example.test/pull/7\"}]"}`, want: "running  2026-01-02T03:04:05Z\n"},
+		{name: "running_created_pr", status: "running", event: `{"argv":["gh","pr","create"],"exit_code":0,"stdout":"https://example.test/pull/7\n"}`, want: "running  2026-01-02T03:04:05Z\n"},
+		{name: "head_moved", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","head_moved":true}`, want: "head_moved  2026-01-02T03:05:06Z\n"},
+		{name: "fix_limit", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_limit":true}`, want: "fix_limit  2026-01-02T03:05:06Z\n"},
+		{name: "nothing_to_release", status: "succeeded", result: `{"nothing_to_release":true}`, want: "nothing_to_release  2026-01-02T03:05:06Z\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) { checkReleaseStatus(t, tc) })
 	}
@@ -159,26 +159,5 @@ func TestReleaseOutputErrors(t *testing.T) {
 	var out bytes.Buffer
 	if err := releaseOutput(context.Background(), s, &out); err == nil || !strings.Contains(err.Error(), "result") || out.Len() != 0 {
 		t.Fatalf("invalid result: %v %q", err, out.String())
-	}
-}
-
-func TestReleasePRIgnoresUnrelatedOrInvalidEvents(t *testing.T) {
-	t.Parallel()
-	for _, payload := range []string{
-		`bad json`,
-		`{"argv":["gh","pr","create"],"exit_code":1,"stdout":"https://example.test/pull/7"}`,
-		`{"argv":["git","push"],"exit_code":0,"stdout":"https://example.test/pull/7"}`,
-		`{"argv":["gh","pr","comment","7"],"exit_code":0,"stdout":"https://example.test/pull/7"}`,
-		`{"argv":["gh","pr","list"],"exit_code":0,"stdout":"[]"}`,
-		`{"argv":["gh","pr","list"],"exit_code":0,"stdout":"bad json"}`,
-		`{"argv":["gh","pr","list"],"exit_code":0,"stdout":"[{\"number\":7}]"}`,
-		`{"argv":["gh","pr","create"],"exit_code":0,"stdout":"not a URL"}`,
-		`{"argv":["gh","pr","create"],"exit_code":0,"stdout":"https://example.test/pull/no"}`,
-		`{"argv":["gh","pr","create"],"exit_code":0,"stdout":"https://example.test/pull/0"}`,
-	} {
-		n, link := releasePRFromEvents([]store.Event{{Kind: "tool_result", Payload: payload}})
-		if n != 0 || link != "" {
-			t.Errorf("invalid PR event %s: %d %q", payload, n, link)
-		}
 	}
 }

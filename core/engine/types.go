@@ -61,19 +61,10 @@ type Git interface {
 	DiffStat(context.Context, string, string) ([]byte, error)
 }
 
-// Hosting is the release consumer's contract. Records contain every invocation,
-// including both the merge and the following mergeCommit query in MergePR.
 type Hosting interface {
 	EditIssue(context.Context, int, string) ([]gitops.CommandResult, error)
 	CommentIssue(context.Context, int, string) ([]gitops.CommandResult, error)
-	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
-	PRState(context.Context, int) (string, []gitops.CommandResult, error)
-	OpenPR(context.Context, string, string) (int, string, bool, bool, []gitops.CommandResult, error)
-	CreatePR(context.Context, string, string, string, string) (int, string, []gitops.CommandResult, error)
-	CommentPR(context.Context, int, string) ([]gitops.CommandResult, error)
-	PRHead(context.Context, int) (string, []gitops.CommandResult, error)
-	ReadyPR(context.Context, int) ([]gitops.CommandResult, error)
-	MergePR(context.Context, int, string) (string, []gitops.CommandResult, error)
+	CloseIssue(context.Context, int, string) ([]gitops.CommandResult, error)
 }
 
 var _ Hosting = gitops.GitHub{}

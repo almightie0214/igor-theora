@@ -19,13 +19,7 @@ func telegramLandingNotice(ctx context.Context, s *store.Store, run store.Run, b
 	if err != nil {
 		return telegramNotice{}, false, err
 	}
-	if view.PR == 0 {
-		view.PR = goal.PR
-	}
 	label := fmt.Sprintf("G-%d | %s", goal.Seq, goal.Title)
-	if view.PR > 0 {
-		label += fmt.Sprintf(" PR #%d", view.PR)
-	}
 	key := fmt.Sprintf("land:%d", run.ID)
 	var text string
 	if run.Status == "running" {
@@ -40,6 +34,9 @@ func telegramLandingNotice(ctx context.Context, s *store.Store, run store.Run, b
 			text = "⚠️ 착륙 실패 " + label + " " + string(run.Failure)
 		case view.MergedCommit != "":
 			text = fmt.Sprintf("✅ %s %s에 착륙 (%s)", label, branch, telegramReleaseCommit(view.MergedCommit))
+			if view.IssueCloseFailed != 0 {
+				text += "\n" + issueCloseNotice(view.IssueCloseFailed)
+			}
 		case view.FixLimit:
 			text = "⛔ " + label + " 수정 한도(3) 도달 — 사람 확인 필요"
 		case view.AddedTask != "":
@@ -50,8 +47,9 @@ func telegramLandingNotice(ctx context.Context, s *store.Store, run store.Run, b
 			text = "⚠️ 착륙 실패 " + label + " " + run.Status
 		}
 	}
-	if view.URL != "" {
-		text += "\n" + view.URL
-	}
 	return telegramNotice{key: key, text: text}, true, nil
+}
+
+func issueCloseNotice(n int) string {
+	return fmt.Sprintf("main 병합됨, issue #%d을 닫지 못함 — 직접 닫아 주세요", n)
 }

@@ -140,10 +140,10 @@ export function projectPanel(d,tab='goals') {
 }
 export function goalLandingCard(g) {
  const r=g.landing||{}, names={sync:'main 동기화',gate:'gate 검사',review:'Goal 리뷰',merge:'main 착륙'};
- const links=['pr','issue'].map(kind=>{const link=g[kind+'_url'];return link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">${kind==='pr'?'PR':'issue'} #${esc(g[kind])}</a>`:g[kind]?`${kind==='pr'?'PR':'issue'} #${esc(g[kind])}`:'';}).filter(Boolean).join(' · ');
+ const links=['issue'].map(kind=>{const link=g[kind+'_url'];return link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g[kind])}</a>`:g[kind]?`issue #${esc(g[kind])}`:'';}).filter(Boolean).join(' · ');
  const cycle=(r.steps||[]).slice(Math.max(0,(r.steps||[]).lastIndexOf('sync')));
  const steps=r.run?Object.keys(names).map(step=>`<span class="chip">${step===r.step?(r.state==='running'?'●':['failed','interrupted'].includes(r.state)?'✕':'✓'):cycle.includes(step)?'✓':'○'} ${esc(step)} · ${esc(names[step])}</span>`).join(' '):'';
- const text=g.issue_wait?'issue 없음 — 대기':g.status==='landed'?'착륙 완료':g.status==='landing'||r.run?r.text||'착륙 대기':'';
+ const text=g.issue_wait?'issue 없음 — 대기':g.status==='landed'?(r.state==='landed'?r.text:'착륙 완료'):g.status==='landing'||r.run?r.text||'착륙 대기':'';
  const log=r.task?`<a href="/task/${esc(g.id)}/${esc(r.task)}">로그 보기</a>`:'';
  return `<div class="goal-landing"><small>${esc(text)}</small><div class="row">${steps}</div><small>${links} ${log}</small></div>`;
 }

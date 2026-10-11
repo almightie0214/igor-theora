@@ -17,12 +17,11 @@ import (
 )
 
 type landingView struct {
-	PR           int    `json:"pr"`
-	URL          string `json:"url"`
-	MergedCommit string `json:"merged_commit"`
-	AddedTask    string `json:"added_task"`
-	Needs        string `json:"needs"`
-	FixLimit     bool   `json:"fix_limit"`
+	IssueCloseFailed int    `json:"issue_close_failed"`
+	MergedCommit     string `json:"merged_commit"`
+	AddedTask        string `json:"added_task"`
+	Needs            string `json:"needs"`
+	FixLimit         bool   `json:"fix_limit"`
 }
 
 func goalLanding(ctx context.Context, s *store.Store, g graph.Goal, tasks []graph.Task) (consoleRow, error) {
@@ -38,7 +37,7 @@ func goalLanding(ctx context.Context, s *store.Store, g graph.Goal, tasks []grap
 			}
 		}
 	}
-	row := consoleRow{"state": "waiting", "step": "", "steps": []string{}, "text": "착륙 대기", "pr": g.PR, "url": ""}
+	row := consoleRow{"state": "waiting", "step": "", "steps": []string{}, "text": "착륙 대기"}
 	if latest.ID == 0 {
 		return row, nil
 	}
@@ -52,10 +51,6 @@ func goalLanding(ctx context.Context, s *store.Store, g graph.Goal, tasks []grap
 	if latest.Status == "running" {
 		row["finished_at"] = nil
 	}
-	row["url"] = view.URL
-	if view.PR > 0 {
-		row["pr"] = view.PR
-	}
 	return row, nil
 }
 
@@ -68,7 +63,11 @@ func landingOutcome(run store.Run, view landingView) (string, string) {
 	case run.Failure != "":
 		return "failed", "착륙 실패 " + string(run.Failure)
 	case view.MergedCommit != "":
-		return "landed", "착륙 완료 " + telegramReleaseCommit(view.MergedCommit)
+		text := "착륙 완료 " + telegramReleaseCommit(view.MergedCommit)
+		if view.IssueCloseFailed != 0 {
+			text += " — " + issueCloseNotice(view.IssueCloseFailed)
+		}
+		return "landed", text
 	case view.FixLimit:
 		return "fix_limit", "수정 한도(3) 도달 — 사람 확인 필요"
 	case view.AddedTask != "":
@@ -90,14 +89,6 @@ func landingRunView(ctx context.Context, s *store.Store, run store.Run) (landing
 	events, err := s.Events(ctx, run.ID)
 	if err != nil {
 		return view, nil, err
-	}
-	// Landing keeps the PR number in its result, but the hosting query's URL
-	// is recorded in command events rather than the result JSON.
-	if view.URL == "" {
-		n, link := releasePRFromEvents(events)
-		if view.PR == 0 || view.PR == n {
-			view.PR, view.URL = n, link
-		}
 	}
 	steps := []string{}
 	for _, event := range events {
@@ -136,9 +127,6 @@ func landingOutput(ctx context.Context, s *store.Store, args []string, out io.Wr
 			b.WriteString("\nLANDING\n")
 		}
 		fmt.Fprintf(&b, "G-%d %s  %s  %s", g.Seq, g.ID, row["text"], row["step"])
-		if pr := row["pr"].(int); pr > 0 {
-			fmt.Fprintf(&b, "  PR #%d", pr)
-		}
 		b.WriteByte('\n')
 	}
 	if b.Len() == 0 {
@@ -212,14 +200,11 @@ func consoleHostingURL(raw string) string {
 
 func consoleLandingLinks(goals []consoleRow, repo string) {
 	for _, g := range goals {
-		for _, kind := range []string{"pr", "issue"} {
+		for _, kind := range []string{"issue"} {
 			number := g[kind].(int)
 			link := ""
 			if repo != "" && number > 0 {
-				segment := "pull"
-				if kind == "issue" {
-					segment = "issues"
-				}
+				segment := "issues"
 				link = fmt.Sprintf("%s/%s/%d", repo, segment, number)
 			}
 			g[kind+"_url"] = link

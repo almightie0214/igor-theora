@@ -107,7 +107,7 @@ func TestConsoleReleaseChipAssets(t *testing.T) {
 		t.Fatal("release chip remains or engine missing")
 	}
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "function goalLandingCard", "goalLandingCard(g)", "main 동기화", "gate 검사", "Goal 리뷰", "main 착륙", "착륙 대기", "착륙 완료", "로그 보기", "/task/", "kind+'_url'", "['pr','issue']", "noopener", "noreferrer", "lastIndexOf('sync')", "cycle.includes(step)")
+	requireConsoleText(t, views, "function goalLandingCard", "goalLandingCard(g)", "main 동기화", "gate 검사", "Goal 리뷰", "main 착륙", "착륙 대기", "착륙 완료", "로그 보기", "/task/", "kind+'_url'", "['issue']", "noopener", "noreferrer", "lastIndexOf('sync')", "cycle.includes(step)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	if strings.Contains(js, "release-chip") || strings.Contains(js, "scrollReleaseCard") {
 		t.Fatal("release chip wiring remains")
@@ -123,14 +123,14 @@ func TestStatusShowsReleaseStep(t *testing.T) {
 	id := seedRun(t, s, "land", 1)
 	appendLandStep(t, s, id, "review")
 	code, text, stderr := invoke(t, dir, "status")
-	if code != 0 || stderr != "" || !strings.Contains(text, "g  착륙 중  review  PR #7") {
+	if code != 0 || stderr != "" || !strings.Contains(text, "g  착륙 중  review") {
 		t.Fatalf("status step: %d %q %s", code, text, stderr)
 	}
 	dir, s = projectStore(t)
 	seedLandingGoal(t, s, "g", false)
 	seedRun(t, s, "land", 1)
 	code, text, stderr = invoke(t, dir, "status")
-	if code != 0 || stderr != "" || !strings.Contains(text, "g  착륙 중    PR #7") || strings.Contains(text, "착륙 중  review") {
+	if code != 0 || stderr != "" || !strings.Contains(text, "g  착륙 중  ") || strings.Contains(text, "착륙 중  review") {
 		t.Fatalf("status plain: %d %q %s", code, text, stderr)
 	}
 }

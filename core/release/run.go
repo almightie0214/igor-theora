@@ -23,10 +23,10 @@ type Run struct {
 	Result                              *Result
 	Usage                               store.Usage
 	GateOutput                          string
+	input                               Input
 }
 type Result struct {
 	// Historical release views still decode these until land-console replaces them.
-	URL              string          `json:"url,omitempty"`
 	FixGoal          string          `json:"fix_goal,omitempty"`
 	HeadMoved        bool            `json:"head_moved,omitempty"`
 	FixLimit         bool            `json:"fix_limit,omitempty"`
@@ -34,7 +34,7 @@ type Result struct {
 	NothingToRelease bool            `json:"nothing_to_release,omitempty"`
 	Goal             string          `json:"goal"`
 	Design           string          `json:"design"`
-	PR               int             `json:"pr"`
+	IssueCloseFailed int             `json:"issue_close_failed,omitempty"`
 	Main             string          `json:"main"`
 	Head             string          `json:"head"`
 	Synced           bool            `json:"synced"`
@@ -49,7 +49,6 @@ type Result struct {
 }
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
-	rn.Publish(ctx)
 	// A failed local advance must not hold up remote Goal landings.
 	rn.advanceLocal(ctx)
 	if t.Head == "" {
@@ -59,14 +58,7 @@ func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) er
 	if err != nil {
 		return err
 	}
-	goal, err := rn.Store.Goal(ctx, t.Task.GoalID)
-	if err != nil {
-		return err
-	}
-	if goal.PR == 0 {
-		return nil
-	} // Retry publication on the next worker tick.
-	r := &Run{Task: t.Task, Round: count + 1, Candidate: t.Head, Worktree: rn.Path(), Result: &Result{Goal: t.Task.GoalID, PR: goal.PR, Head: t.Head}}
+	r := &Run{Task: t.Task, Round: count + 1, Candidate: t.Head, Worktree: rn.Path(), Result: &Result{Goal: t.Task.GoalID, Head: t.Head}}
 	r.RunID, err = rn.Store.StartRun(ctx, store.Run{GoalID: t.Task.GoalID, TaskID: t.Task.ID, Attempt: t.Task.Attempt, Round: r.Round, Stage: "land", CandidateCommit: t.Head, Worktree: r.Worktree, StartedAt: rn.Clock.Now()})
 	if err != nil {
 		return err
@@ -78,7 +70,27 @@ func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) er
 	}
 	writeCtx, cancel := rn.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
-	return errors.Join(rn.Host.Finish(writeCtx, r, err), rn.Host.RemoveTree(writeCtx, r.Worktree))
+	finishErr := rn.Host.Finish(writeCtx, r, err)
+	if finishErr == nil && r.Result.MergedCommit == "" && (r.Result.Needs != "" || r.Result.Verdict != nil) {
+		in := r.input
+		if len(in.Goals) == 0 {
+			goal, readErr := rn.Store.Goal(writeCtx, r.Task.GoalID)
+			if readErr != nil {
+				finishErr = readErr
+			} else {
+				in.Goals = []Goal{{Goal: goal}}
+				in.Head = r.Candidate
+			}
+		}
+		if finishErr == nil {
+			verdict := "changes_requested"
+			if r.Result.Verdict != nil {
+				verdict = *r.Result.Verdict
+			}
+			finishErr = rn.commentIssue(writeCtx, r, in, agent.Review{Verdict: verdict, Findings: r.Result.Findings}, r.Result.FixLimit)
+		}
+	}
+	return errors.Join(finishErr, rn.Host.RemoveTree(writeCtx, r.Worktree))
 }
 
 func (rn *Runner) steps(ctx context.Context, r *Run) error {
@@ -98,6 +110,7 @@ func (rn *Runner) steps(ctx context.Context, r *Run) error {
 			return nil
 		}
 		in, review, err := rn.validate(ctx, r, remote)
+		r.input = in
 		if err != nil {
 			return err
 		}
@@ -159,10 +172,6 @@ func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, a
 		}
 		r.Result.Gate = "pass"
 	}
-	draft, err := rn.pr(ctx, r, &in)
-	if err != nil {
-		return in, agent.Review{}, err
-	}
 	review, err := rn.goalReview(ctx, r, &in)
 	if err != nil {
 		return in, review, err
@@ -174,12 +183,6 @@ func (rn *Runner) validate(ctx context.Context, r *Run, remote string) (Input, a
 	}
 	if err := rn.noteStep(ctx, r.RunID, "merge"); err != nil {
 		return in, review, err
-	}
-	if draft {
-		records, err := rn.Hosting.ReadyPR(ctx, in.PR)
-		if err := rn.records(ctx, r, records, err, false); err != nil {
-			return in, review, err
-		}
 	}
 	return in, review, nil
 }
@@ -262,61 +265,18 @@ func (rn *Runner) review(ctx context.Context, r *Run, in *Input) (agent.Review, 
 func (rn *Runner) noteStep(ctx context.Context, id int64, step string) error {
 	return rn.Store.AppendEvent(ctx, id, "note", `{"land_step":"`+step+`"}`, rn.Clock.Now())
 }
-func (rn *Runner) pr(ctx context.Context, r *Run, in *Input) (bool, error) {
-	goal, err := rn.Store.Goal(ctx, r.Task.GoalID)
-	if err != nil {
-		return false, err
-	}
-	in.PR, r.Result.PR = goal.PR, goal.PR
-	if goal.PR == 0 {
-		return false, nil
-	} // Publication is owned by land-publish.
-	n, url, draft, found, records, err := rn.Hosting.OpenPR(ctx, rn.Branch, "goal/"+goal.ID)
-	if err := rn.records(ctx, r, records, err, false); err != nil {
-		return false, err
-	}
-	if !found && r.PastHead != "" {
-		state, records, err := rn.Hosting.PRState(ctx, goal.PR)
-		if err := rn.records(ctx, r, records, err, false); err != nil {
-			return false, err
-		}
-		n, found = goal.PR, state == "MERGED"
-	}
-	if !found || n != goal.PR {
-		return false, &agent.RunError{Failure: "release_failed"}
-	}
-	in.URL = url
-	return draft, nil
-}
+
 func (rn *Runner) landed(ctx context.Context, r *Run, remote string, in Input, review agent.Review) error {
 	if err := rn.Store.MarkGoalLanded(ctx, r.Task.GoalID, r.Candidate, r.Result.Design); err != nil {
 		return errors.Join(designChanged(), err)
 	}
 	r.Result.MergedCommit = r.Candidate
-	if r.Result.PR != 0 {
-		if err := rn.checkPRState(ctx, r); err != nil {
-			return err
-		}
-	}
+	issueErr := errors.Join(rn.closeIssue(ctx, r, in), rn.commentIssue(ctx, r, in, review, false))
 	rn.advanceLocal(ctx)
 	if err := rn.Host.DeleteBranch(ctx, remote, r.Task.GoalID, r.Candidate); err != nil {
 		rn.Logger.Warn("Goal branch not deleted", "goal", r.Task.GoalID, "reason", err.Error())
 	}
-	if in.PR != 0 {
-		path, remove, err := body(Comment(in, review, false))
-		if err != nil {
-			return err
-		}
-		defer remove()
-		records, err := rn.Hosting.CommentPR(ctx, in.PR, path)
-		if recErr := rn.records(ctx, r, records, nil, false); recErr != nil {
-			return recErr
-		}
-		if err != nil {
-			rn.Logger.Warn("landing comment failed", "goal", r.Task.GoalID)
-		}
-	}
-	return nil
+	return issueErr
 }
 
 func (rn *Runner) advanceLocal(ctx context.Context) {

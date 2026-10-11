@@ -97,7 +97,7 @@ func TestE2EDesignEOLUpdateDuringAcceptedPush(t *testing.T) {
 	prepareRelease(f)
 	head := f.gitCmd("rev-parse", "goal/g1")
 	h := enableRelease(f)
-	f.e.deps.Hosting = closedDesignHosting{testHosting: h, head: head}
+	f.e.deps.Hosting = h
 	f.e.deps.Git = &changedDesignPushGit{Git: f.git, change: func() { updateDesign(t, f, "Design A\n") }}
 	first := waitRelease(f, 1)
 	if first.Status != "interrupted" || releaseValue(t, first).MergedCommit != "" {
