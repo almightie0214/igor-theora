@@ -61,6 +61,12 @@ type Git interface {
 	DiffStat(context.Context, string, string) ([]byte, error)
 }
 
+// RepoSource lets a Git wrapper expose the repository whose lock it uses.
+type RepoSource interface {
+	GitRepo() *gitops.Repo
+}
+
+// Hosting is the issue consumer's contract. Records contain every invocation.
 type Hosting interface {
 	EditIssue(context.Context, int, string) ([]gitops.CommandResult, error)
 	CommentIssue(context.Context, int, string) ([]gitops.CommandResult, error)

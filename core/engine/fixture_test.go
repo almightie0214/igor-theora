@@ -314,14 +314,44 @@ func fixtureGitArgs(dir string, args ...string) []string {
 	return append([]string{"-C", dir, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false"}, args...)
 }
 
+// gitResult routes local fixture commands through the engine's repository.
+// Initialization runs before Open; network commands deliberately run outside
+// the local lock, just as they do in gitops.
+func (f *fixture) gitResult(ctx context.Context, args ...string) (string, error) {
+	if f.git == nil || args[0] == "push" || args[0] == "fetch" || args[0] == "ls-remote" {
+		cmd := exec.CommandContext(ctx, "git", fixtureGitArgs(f.dir, args...)...)
+		data, err := cmd.CombinedOutput()
+		return string(data), err
+	}
+	dir := f.dir
+	for len(args) > 0 {
+		if args[0] == "-C" && len(args) > 1 {
+			dir, args = args[1], args[2:]
+		} else if strings.HasPrefix(args[0], "--git-dir=") {
+			dir, args = strings.TrimPrefix(args[0], "--git-dir="), args[1:]
+		} else {
+			break
+		}
+	}
+	return f.git.Local(ctx, dir, args...)
+}
+
 func (f *fixture) gitCmd(args ...string) string {
-	cmd := exec.Command("git", fixtureGitArgs(f.dir, args...)...)
-	data, err := cmd.CombinedOutput()
+	data, err := f.gitResult(context.Background(), args...)
 	if err != nil {
 		f.t.Fatalf("git %v: %v\n%s", args, err, data)
 	}
-	return strings.TrimSpace(string(data))
+	return strings.TrimSpace(data)
 }
+
+func repoFromGit(g Git) *gitops.Repo {
+	if r, ok := g.(*gitops.Repo); ok {
+		return r
+	}
+	return g.(RepoSource).GitRepo()
+}
+
+func (g *pushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
 
 func (f *fixture) task(id string) graph.Task {
 	task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: id})
@@ -648,6 +678,8 @@ func runChild(args []string) error {
 		return waitMergedGate(args[1], args[2])
 	case "race":
 		return moveBranchDuringGate(args[1], args[2])
+	case "git-block":
+		return blockGitFilter(args[1], args[2])
 	case "tree":
 		cmd := exec.Command(childArgs("heartbeat", args[1])[0], childArgs("heartbeat", args[1])[1:]...)
 		return cmd.Run()

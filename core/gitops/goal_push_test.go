@@ -36,7 +36,10 @@ func TestGoalBranchHeadWaitsForRegistry(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			r.refs.trees.Lock()
+			unlock, err := r.refs.lock.Lock(context.Background(), true)
+			if err != nil {
+				t.Fatal(err)
+			}
 			done := make(chan error, 1)
 			go func() {
 				head, err := reader.Head(context.Background())
@@ -47,11 +50,11 @@ func TestGoalBranchHeadWaitsForRegistry(t *testing.T) {
 			}()
 			select {
 			case err := <-done:
-				r.refs.trees.Unlock()
+				unlock()
 				t.Fatalf("Head ran while the registry was held: %v", err)
 			case <-time.After(2 * time.Second):
 			}
-			r.refs.trees.Unlock()
+			unlock()
 			select {
 			case err := <-done:
 				if err != nil {
@@ -94,17 +97,20 @@ func TestGoalBranchPublicationOutsideRegistry(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	r.refs.trees.Lock()
+	unlock, err := r.refs.lock.Lock(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
 	go func() { done <- copy.Push(ctx, "publish", "goal/g1") }()
 	// Both network publication and completion must proceed with this lock held.
 	select {
 	case err := <-done:
-		r.refs.trees.Unlock()
+		unlock()
 		if err != nil {
 			t.Fatal(err)
 		}
 	case <-ctx.Done():
-		r.refs.trees.Unlock()
+		unlock()
 		cancel()
 		select {
 		case <-done:

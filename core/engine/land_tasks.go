@@ -241,19 +241,57 @@ func (e *Engine) enterTaskTree(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) landTaskReview(ctx context.Context, a *attemptState) error {
+// Only landing-generated fix Tasks can use the base as their first candidate.
+// The agent validates disposition coverage before capture; each response must
+// reject its finding rather than claim a fix without a change.
+func (e *Engine) unchangedLandFix(ctx context.Context, a *attemptState) (bool, error) {
 	value, err := e.taskLand(ctx, a.task)
-	if err != nil || value == nil || value.Needs != "sync" {
+	if err != nil || value == nil || value.Needs != "fix" {
+		return false, err
+	}
+	if len(value.Findings) == 0 {
+		return true, nil
+	}
+	if len(a.submit.Dispositions) != len(value.Findings) {
+		return false, nil
+	}
+	for _, disposition := range a.submit.Dispositions {
+		if disposition.Action != "rejected" {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (e *Engine) landTaskReview(ctx context.Context, a *attemptState) error {
+	a.packet.UnchangedFix = false
+	value, err := e.taskLand(ctx, a.task)
+	if err != nil || value == nil {
 		return err
+	}
+	a.packet.UnchangedFix = value.Needs == "fix" && a.candidate == a.base
+	if value.Needs != "sync" {
+		return nil
 	}
 	repo, err := e.repo(ctx, a.branch)
 	if err != nil {
 		return err
 	}
-	text, err := repo.SyncDiff(ctx, value.Head, value.Main, a.candidate, value.Files)
+	changed, err := repo.ChangedFiles(ctx, value.Head, a.candidate)
 	if err != nil {
 		return err
 	}
-	a.packet.SyncReview = "이 Task는 main 동기화 충돌 해소다. 각 충돌 파일에서 양쪽 변경이 모두 지켜졌는지 본다.\n" + text
+	conflicts := make(map[string]bool, len(value.Files))
+	for _, file := range value.Files {
+		conflicts[file] = true
+	}
+	var outside []string
+	for _, file := range changed {
+		if !conflicts[file] {
+			outside = append(outside, file)
+		}
+	}
+	a.diffBases = []string{value.Head, value.Main}
+	a.packet.SyncReview = fmt.Sprintf("이 Task는 main 동기화 충돌 해소다. 각 충돌 파일에서 양쪽 변경이 모두 지켜졌는지 본다.\nGoal head: %s\nmain: %s\n충돌 파일:\n%s\n각 충돌 파일을 diff from=%s path=<파일>(main에서 들어온 것과 해소)과 diff from=%s path=<파일>(Goal 쪽 변경과 해소)로 읽는다. 한쪽을 그대로 고른 해소는 한쪽 diff가 비어 보인다. 충돌 파일 밖의 변경도 아래 목록의 파일마다 diff from=%s path=<파일>로 본다.\n\n## Changes outside conflict files\n%s\n", value.Head, value.Main, strings.Join(value.Files, "\n"), value.Head, value.Main, value.Head, strings.Join(outside, "\n"))
 	return nil
 }

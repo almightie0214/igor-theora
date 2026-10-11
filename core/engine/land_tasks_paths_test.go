@@ -171,6 +171,7 @@ func TestSyncReviewIncludesEditsOutsideConflictFiles(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
+	head := f.task("t1").MergedCommit
 	moveRemoteMain(f, "t1.txt")
 	first := syncScript(t, f, "implemented\nexternal main change\n")
 	f.provider.set("sync-1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -183,14 +184,21 @@ func TestSyncReviewIncludesEditsOutsideConflictFiles(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		requireText(t, req.Items[0].Text, "## Changes outside conflict files\noutside.txt", "+added in fix round", "# Changes outside declared touches")
+		if n == 1 {
+			requireText(t, req.Items[0].Text, "## Changes outside conflict files\noutside.txt", "# Changes outside declared touches")
+			if strings.Contains(req.Items[0].Text, "@@") {
+				t.Error("fix-round packet contains diff body")
+			}
+			return response(syncDiffCall("outside", head, "outside.txt")), nil
+		}
+		requireText(t, syncDiffOutput(t, req, "outside"), "@@", "+added in fix round")
 		return passReview(), nil
 	})
 	enableRelease(f)
 	landOnce(f)
 	f.until(func() bool { return f.task("sync-1").Status == graph.Done })
-	if f.provider.count("sync-1/reviewer") != 2 {
-		t.Fatal("sync fix round was not reviewed")
+	if f.provider.count("sync-1/reviewer") != 3 {
+		t.Fatal("sync fix round did not read outside changes with the tool")
 	}
 }
 

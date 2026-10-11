@@ -5,6 +5,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -144,3 +145,5 @@ func TestE2EGoalDesignParallelPrepare(t *testing.T) {
 		}
 	}
 }
+
+func (g designGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

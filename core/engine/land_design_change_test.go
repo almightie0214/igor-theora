@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/release"
 )
 
@@ -120,3 +121,5 @@ func TestE2EGoalDesignUpdateDuringAcceptedLandingPush(t *testing.T) {
 	}
 	checkUpdatedLanding(t, f, head)
 }
+
+func (g *changedDesignPushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 func updateDesign(t *testing.T, f *fixture, body string) {
@@ -129,3 +130,7 @@ func TestGoalDesignUpdateFailureLeavesBranchAndRetries(t *testing.T) {
 		t.Fatal("cleared design remained on the Goal branch")
 	}
 }
+
+func (g cancelledDesignGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
+
+func (g deniedDesignGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

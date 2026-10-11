@@ -250,3 +250,5 @@ func TestRestartCaptureUsesWorktreeHead(t *testing.T) {
 		})
 	}
 }
+
+func (g appliedGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

@@ -90,13 +90,13 @@ func TestGitReleaseCommandFailures(t *testing.T) {
 	r, _, _ := repository(t)
 	ctx := context.Background()
 	result, err := r.Fetch(ctx, "missing-remote", "main")
-	if err == nil || result.ExitCode <= 0 || result.Stderr == "" || len(result.Argv) == 0 {
+	if err == nil || result.ExitCode <= 0 || result.Stderr != "" || len(result.Argv) == 0 {
 		t.Fatal(result, err)
 	}
-	if _, result, err := r.MergeBase(ctx, "missing-ref", "HEAD"); err == nil || result.ExitCode <= 0 || result.Stderr == "" {
+	if _, result, err := r.MergeBase(ctx, "missing-ref", "HEAD"); err == nil || result.ExitCode <= 0 || result.Stderr != "" {
 		t.Fatal(result, err)
 	}
-	if _, result, err := r.RevList(ctx, "HEAD", "missing-ref"); err == nil || result.ExitCode <= 0 || result.Stderr == "" {
+	if _, result, err := r.RevList(ctx, "HEAD", "missing-ref"); err == nil || result.ExitCode <= 0 || result.Stderr != "" {
 		t.Fatal(result, err)
 	}
 	ctx, cancel := context.WithCancel(ctx)

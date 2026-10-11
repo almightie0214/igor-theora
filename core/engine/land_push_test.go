@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/release"
 )
 
@@ -113,3 +114,5 @@ func TestLandRestartAfterAcceptedPushWithoutPR(t *testing.T) {
 		})
 	}
 }
+
+func (g stoppedPushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
