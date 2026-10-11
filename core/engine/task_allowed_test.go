@@ -81,14 +81,9 @@ func TestE2EReviewPacketMatchesAdjacent(t *testing.T) {
 }
 
 func TestE2EReviewPacketKeepsAdjacentAfterRestart(t *testing.T) {
-	for _, scoped := range []bool{true, false} {
-		name := "prose"
-		var allowed []string
-		if scoped {
-			name, allowed = "allowed", []string{"src/main.go"}
-		}
+	for _, allowed := range [][]string{{"src/main.go"}, nil} {
 		for _, stage := range []string{"capture", "gate", "review"} {
-			t.Run(name+"/"+stage, func(t *testing.T) {
+			t.Run(map[bool]string{true: "allowed", false: "prose"}[len(allowed) > 0]+"/"+stage, func(t *testing.T) {
 				f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"src/main.go"}, Allowed: allowed}}, nil)
 				entries := []agent.Adjacent{{File: "src/cause.go", Rule: "2a", Reason: "confirmed cause"}, {File: "src/cause_test.go", Rule: "2a", Reason: "regression"}}
 				f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
@@ -96,7 +91,7 @@ func TestE2EReviewPacketKeepsAdjacentAfterRestart(t *testing.T) {
 				})
 				f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 					packet := req.Items[0].Text
-					if scoped {
+					if len(allowed) > 0 {
 						requireText(t, packet, "# Changes outside allowed paths", "src/cause.go [same-dir] — rule 2a: confirmed cause", "src/cause_test.go [test] — rule 2a: regression")
 					} else {
 						requireText(t, packet, "# Adjacent changes", "src/cause.go — rule 2a: confirmed cause", "src/cause_test.go — rule 2a: regression")
