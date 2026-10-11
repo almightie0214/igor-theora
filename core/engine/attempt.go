@@ -41,6 +41,7 @@ type attemptState struct {
 	fromReview                                bool
 	outputOnly                                bool
 	acceptedBases                             []string
+	diffBases                                 []string
 	entry, capturedHead                       string
 	restartedMerge                            bool
 	mergedTree                                *mergedTree

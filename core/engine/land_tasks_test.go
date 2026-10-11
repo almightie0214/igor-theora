@@ -84,7 +84,7 @@ func TestE2ELandConflictAddsSyncTask(t *testing.T) {
 	}
 }
 
-func TestE2ESyncTaskReviewShowsBothSides(t *testing.T) {
+func TestSyncReviewReadsBothSidesWithTool(t *testing.T) {
 	t.Parallel()
 	for _, body := range []string{"implemented\n", "external main change\n"} {
 		t.Run(strings.TrimSpace(body), func(t *testing.T) {
@@ -93,21 +93,31 @@ func TestE2ESyncTaskReviewShowsBothSides(t *testing.T) {
 			head := f.task("t1").MergedCommit
 			main := moveRemoteMain(f, "t1.txt")
 			f.provider.set("sync-1/implementer", syncScript(t, f, body))
-			f.provider.set("sync-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-				text := req.Items[0].Text
-				requireText(t, text, "이 Task는 main 동기화 충돌 해소다", "## Conflict file t1.txt: "+head+"..", "## Conflict file t1.txt: "+main+"..", "+"+strings.TrimSpace(body))
+			f.provider.set("sync-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					requireText(t, req.Items[0].Text, "이 Task는 main 동기화 충돌 해소다", "Goal head: "+head, "main: "+main, "충돌 파일:\nt1.txt", "diff from="+head+" path=", "diff from="+main+" path=")
+					if strings.Contains(req.Items[0].Text, "@@") {
+						t.Error("packet contains diff body")
+					}
+					return response(syncDiffCall("head", head, "t1.txt"), syncDiffCall("main", main, "t1.txt")), nil
+				}
+				unchanged, changed := "main", "head"
 				removed := "-implemented"
 				if body == "implemented\n" {
+					unchanged, changed = "head", "main"
 					removed = "-external main change"
 				}
-				requireText(t, text, removed)
+				if got := syncDiffOutput(t, req, unchanged); got != "" {
+					t.Errorf("selected side diff is not empty: %s", got)
+				}
+				requireText(t, syncDiffOutput(t, req, changed), "@@", "+"+strings.TrimSpace(body), removed)
 				return passReview(), nil
 			})
 			enableRelease(f)
 			landOnce(f)
 			f.done()
-			if f.provider.count("sync-1/reviewer") != 1 {
-				t.Fatal("sync task review absent")
+			if f.provider.count("sync-1/reviewer") != 2 {
+				t.Fatal("sync task review did not read both tool results")
 			}
 		})
 	}

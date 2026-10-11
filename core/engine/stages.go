@@ -106,7 +106,9 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""
 	}
-	if writer {
+	if role == "reviewer" {
+		spec.DiffBases = a.diffBases
+	} else if writer {
 		if role == "implementer" {
 			if s.Roles.Babysitter.Provider != "" {
 				spec.Watch = e.watchCallback(a, spec.OutputDir)

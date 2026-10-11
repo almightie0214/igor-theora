@@ -92,8 +92,13 @@ func checkLandOrigin(t *testing.T, f *fixture, r *release.Run, task *graph.Task)
 func scriptAfterLandReset(t *testing.T, f *fixture, r *release.Run, kind string) {
 	if kind == "sync" {
 		f.provider.set("sync-1/implementer", syncScript(t, f, "implemented\nexternal main change\n"))
-		f.provider.set("sync-1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-			requireText(t, req.Items[0].Text, "## Conflict file t1.txt: "+r.Result.Head+"..", "## Conflict file t1.txt: "+r.Result.Main+"..")
+		f.provider.set("sync-1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+			requireText(t, req.Items[0].Text, "Goal head: "+r.Result.Head, "main: "+r.Result.Main, "충돌 파일:\nt1.txt")
+			if n == 0 {
+				return response(syncDiffCall("head", r.Result.Head, "t1.txt"), syncDiffCall("main", r.Result.Main, "t1.txt")), nil
+			}
+			requireText(t, syncDiffOutput(t, req, "head"), "+external main change")
+			requireText(t, syncDiffOutput(t, req, "main"), "+implemented")
 			return passReview(), nil
 		})
 		return
