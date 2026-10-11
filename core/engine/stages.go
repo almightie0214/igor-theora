@@ -126,7 +126,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		packet.Branch, packet.Previous, packet.Operator = "", nil, nil
 		fresh := agent.BuildPacket(packet)
 		at := strings.Index(fresh, fmt.Sprintf("\nDiff: %s..%s\n", a.base, a.candidate))
-		spec.Packet = a.packetContext + fresh[at:]
+		spec.Packet = fresh[:strings.Index(fresh, "# Goal\n")] + a.packetContext + fresh[at:]
 	}
 	if role == "reviewer" && a.conflictTree != nil && a.conflictTree.Next.PreviousBase != a.conflictTree.Next.Base {
 		next := a.conflictTree.Next
@@ -223,11 +223,18 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) error {
 		if headErr != nil {
 			return headErr
 		}
-		if head != a.base {
-			a.candidate = head
-			a.result = map[string]any{"candidate_commit": head, "unchanged": true}
-			return nil
+		if head == a.base {
+			allowed, allowErr := e.unchangedLandFix(ctx, a)
+			if allowErr != nil {
+				return allowErr
+			}
+			if !allowed {
+				return err
+			}
 		}
+		a.candidate = head
+		a.result = map[string]any{"candidate_commit": head, "unchanged": true}
+		return nil
 	}
 	if err != nil {
 		return err
