@@ -57,7 +57,7 @@ loop:
 | `edit_file` | implementer | `path`, `old`, `new` | `old`가 정확히 1회 등장할 때만 치환. 0회·2회 이상이면 거부 |
 | `delete_file` | implementer | `path` | 파일만 삭제 |
 | `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB, 마지막 `[exit N]` 줄은 잘림과 무관하게 보존 |
-| `diff` | reviewer | 없음 | `git diff <base>..<candidate>` 전체. 512 KiB 초과분은 잘라내고 표시 |
+| `diff` | reviewer | `from?`, `path?` (문자열) | `git diff <from>..<candidate>` (기본 `base`), 경로가 있으면 `--literal-pathspecs`로 한 경로만. `from`은 `BaseCommit`과 `DiffBases`만 허용. 512 KiB 초과분은 글자 경계에서 잘라내고 표시 |
 | `submit` | implementer | `summary`(필수, 첫 줄 ≤72자), `tests_run`(문자열 배열), `dispositions?`: `[{finding: <index>, action ∈ {fixed,rejected}, reason}]` (fix round에서 findings가 있었으면 **필수**, 모든 finding에 하나씩), `notes?` | run 성공 |
 | `ask_user` | implementer | `question`(필수, ≤2,000자), `context?` | spec이 모순되거나 결정이 사용자의 것일 때만. run 종료 `needs_input` |
 | `submit_review` | reviewer | `verdict` ∈ {`pass`,`changes_requested`}, `findings`: `[{severity ∈ {blocking,minor}, file, line?, summary, reason}]`, `summary` | `changes_requested`는 blocking finding이 1개 이상일 때만 유효. 불일치면 거부하고 다시 요구 |

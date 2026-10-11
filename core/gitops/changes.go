@@ -135,64 +135,6 @@ func (r *Repo) Diff(ctx context.Context, base, head string, limit int) ([]byte, 
 	return r.execute(ctx, r.path, nil, nil, limit, "diff", "--no-ext-diff", "--no-textconv", revisions, "--")
 }
 
-// SyncDiff shows both parent-relative changes, including a resolution that
-// exactly selects one side (which a combined diff would omit).
-func (r *Repo) SyncDiff(ctx context.Context, goal, main, candidate string, files []string) (string, error) {
-	if _, err := diffRange(goal, candidate); err != nil {
-		return "", err
-	}
-	if err := commitID(main); err != nil {
-		return "", err
-	}
-	var b strings.Builder
-	selected := map[string]bool{}
-	for _, file := range files {
-		selected[file] = true
-		for _, parent := range []string{goal, main} {
-			fmt.Fprintf(&b, "\n## Conflict file %s: %s..%s\n", file, parent, candidate)
-			if err := r.syncFileDiff(ctx, &b, parent, candidate, []string{file}); err != nil {
-				return "", err
-			}
-		}
-	}
-	changed, err := r.ChangedFiles(ctx, goal, candidate)
-	if err != nil {
-		return "", err
-	}
-	var outside []string
-	for _, file := range changed {
-		if !selected[file] {
-			outside = append(outside, file)
-		}
-	}
-	b.WriteString("\n## Changes outside conflict files\n" + strings.Join(outside, "\n") + "\n")
-	if len(outside) > 0 {
-		if err := r.syncFileDiff(ctx, &b, goal, candidate, outside); err != nil {
-			return "", err
-		}
-	}
-	return b.String(), nil
-}
-
-func (r *Repo) syncFileDiff(ctx context.Context, b *strings.Builder, parent, candidate string, files []string) error {
-	const limit = 512 * 1024
-	remaining := limit - b.Len()
-	if remaining < 1 {
-		b.WriteString("\n[diff truncated]\n")
-		return nil
-	}
-	args := append([]string{"--literal-pathspecs", "diff", "--no-renames", "--no-ext-diff", "--no-textconv", parent, candidate, "--"}, files...)
-	out, truncated, err := r.execute(ctx, r.path, nil, nil, remaining, args...)
-	if err != nil {
-		return err
-	}
-	b.Write(out)
-	if truncated {
-		b.WriteString("\n[diff truncated]\n")
-	}
-	return nil
-}
-
 func (r *Repo) DiffStat(ctx context.Context, base, head string) ([]byte, error) {
 	revisions, err := diffRange(base, head)
 	if err != nil {

@@ -48,8 +48,10 @@ const (
 
 type Spec struct {
 	Role, Worktree, BaseCommit, CandidateCommit string
-	Actions                                     Actions
-	Brief                                       BriefActions
+	// DiffBases lists additional full commit IDs allowed as diff starting points.
+	DiffBases []string
+	Actions   Actions
+	Brief     BriefActions
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the

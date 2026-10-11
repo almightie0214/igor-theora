@@ -15,6 +15,7 @@ func TestParseGate(t *testing.T) {
 		want       Gate
 	}{
 		{"explicit timeout", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]],"timeout":"7m"}`, Gate{Commands: [][]string{{"go", "build", "./..."}, {"go", "test", "./...", "-count=1"}}, Timeout: Duration(7 * time.Minute)}},
+		{"affected", `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}"]]}`, Gate{Affected: []string{"go", "run", "./cmd/affected"}, Commands: [][]string{{"go", "test", "{affected}"}}, Timeout: Duration(30 * time.Minute)}},
 		{"default timeout", `{"commands":[["go","test","./..."]]}`, Gate{Commands: [][]string{{"go", "test", "./..."}}, Timeout: Duration(30 * time.Minute)}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -26,6 +27,11 @@ func TestParseGate(t *testing.T) {
 	}
 	for _, tc := range []struct{ name, data string }{
 		{"missing commands", `{}`},
+		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`},
+		{"empty selector", `{"affected":[],"commands":[["go"]]}`},
+		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`},
+		{"null selector", `{"affected":null,"commands":[["go"]]}`},
+		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`},
 		{"empty commands", `{"commands":[]}`},
 		{"empty argv", `{"commands":[[]]}`},
 		{"empty second argv", `{"commands":[["go"],[]]}`},
@@ -49,6 +55,28 @@ func TestParseGate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			if got, err := ParseGate([]byte(tc.data)); err == nil {
 				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
+			}
+		})
+	}
+}
+
+// These errors exercise the validation attached to Gate.Affected in ParseGate.
+func TestParseGateAffectedErrors(t *testing.T) {
+	for _, tc := range []struct {
+		name, data, want string
+	}{
+		{"missing selector", `{"commands":[["go","build"],["go","test","{affected}"]]}`, "gate.json: {affected} without affected"},
+		{"empty selector", `{"affected":[],"commands":[["go"]]}`, "gate.affected[0] must contain an executable"},
+		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`, "gate.affected[0] must contain an executable"},
+		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`, "gate.affected[0] must not contain NUL"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGate([]byte(tc.data))
+			if err == nil || err.Error() != tc.want {
+				t.Fatalf("ParseGate(%s) = %#v, %v; want error %q", tc.data, got, err, tc.want)
+			}
+			if !reflect.DeepEqual(got, Gate{}) {
+				t.Fatalf("invalid gate returned: %#v", got)
 			}
 		})
 	}
