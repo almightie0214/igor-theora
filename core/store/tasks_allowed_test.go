@@ -131,11 +131,22 @@ func TestGoalUpdateAllowed(t *testing.T) {
 			}
 		})
 	}
-	// A successful spec edit with allowed omitted must not erase the stored list.
-	if _, err := s.UpdateGoal(ctx, input(`,"allowed":["core/"]`), "human"); err != nil {
+}
+
+func TestGoalUpdateAllowedTaskEdits(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	data := `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["core/x.go"],"allowed":["core/"]}]}`
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
+	if err != nil {
 		t.Fatal(err)
 	}
-	changed := strings.Replace(string(input("")), `"spec":"s"`, `"spec":"new"`, 2)
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	// A successful spec edit with allowed omitted must not erase the stored list.
+	changed := strings.Replace(strings.Replace(data, `,"allowed":["core/"]`, "", 1), `"spec":"s"`, `"spec":"new"`, 2)
 	if _, err := s.UpdateGoal(ctx, []byte(changed), "human"); err != nil {
 		t.Fatal(err)
 	}
