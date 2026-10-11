@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"testing"
 )
 
 // sourceFiles reads all Go files, including files excluded by host build tags.
@@ -91,7 +92,7 @@ func allowedImport(module, from, target string) bool {
 	if strings.HasPrefix(target, module+"/core/") {
 		to := strings.TrimPrefix(target, module+"/")
 		directions := map[string][]string{
-			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer"},
+			"cmd/theora":   {"engine", "config", "store", "graph", "gitops", "gate", "codex", "claude", "briefer", "policy"},
 			"core/claude":  {"codex"},
 			"core/engine":  {"graph", "store", "gitops", "gate", "codex", "agent", "config", "briefer", "release"},
 			"core/briefer": {"codex", "gate", "graph", "store"},
@@ -115,6 +116,21 @@ func allowedImport(module, from, target string) bool {
 	}
 	pkg, err := build.Default.Import(target, "", build.FindOnly)
 	return err == nil && pkg.Goroot && !strings.HasPrefix(target, "internal/")
+}
+
+func TestPolicyImportsAllowBudgetFromCommand(t *testing.T) {
+	root := fixtureRoot(t, map[string]string{
+		"cmd/theora/a.go": "package main\nimport _ \"example.org/project/core/policy\"",
+	})
+	if err := checkImports(root); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"agent", "briefer", "claude", "codex", "config", "engine", "gate", "gitops", "graph", "release", "store"} {
+		writeFixture(t, root, "core/policy/a.go", "package policy\nimport _ \"example.org/project/core/"+target+"\"")
+		if err := checkImports(root); err == nil || !strings.Contains(err.Error(), "forbidden import") {
+			t.Fatalf("policy to %s: got %v; want forbidden import", target, err)
+		}
+	}
 }
 
 func checkPlatformTests(root string) error {

@@ -17,6 +17,7 @@ type policyCase struct {
 func fixtureRoot(t *testing.T, files map[string]string) string {
 	root := t.TempDir()
 	writeFixture(t, root, "go.mod", "module example.org/project\n\ngo 1.26\n")
+	writeFixture(t, root, "theora.budget.json", `{"core_lines":22267,"core_package_lines":8150,"cmd_theora_lines":7773,"core_packages":12,"sqlite_tables":9}`)
 	for path, content := range files {
 		writeFixture(t, root, path, content)
 	}
