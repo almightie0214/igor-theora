@@ -11,34 +11,6 @@ import (
 	"testing"
 )
 
-func TestDiscoverReturnsSortedGoSources(t *testing.T) {
-	root := t.TempDir()
-	writeTestFile(t, root, "z.go", "package sample\n")
-	writeTestFile(t, root, "nested/a_test.go", "package nested\n")
-	writeTestFile(t, root, "nested/ignore.txt", "not Go\n")
-	writeTestFile(t, root, ".git/ignored.go", "package ignored\n")
-
-	sources, err := Discover(root)
-	if err != nil {
-		t.Fatalf("Discover() error = %v", err)
-	}
-
-	got := make([]string, 0, len(sources))
-	for _, source := range sources {
-		got = append(got, source.Path)
-	}
-	want := []string{"nested/a_test.go", "z.go"}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("Discover() paths = %v, want %v", got, want)
-	}
-	if !sources[0].Test {
-		t.Fatal("nested/a_test.go was not classified as test source")
-	}
-	if sources[1].Test {
-		t.Fatal("z.go was classified as test source")
-	}
-}
-
 func TestDiscoverExcludesOnlyRootLocalData(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, ".relay/historical.go", "package historical\n")
@@ -69,32 +41,43 @@ func TestDiscoverExcludesOnlyRootLocalData(t *testing.T) {
 }
 
 func TestDiscoverIncludesAllSourceNamesWithoutBroadIgnores(t *testing.T) {
-	root := t.TempDir()
-	writeTestFile(t, root, ".hidden/hidden.go", "package hidden\n")
-	writeTestFile(t, root, ".github/tool.go", "package github\n")
-	writeTestFile(t, root, "build/tagged_windows.go", "//go:build windows\n\npackage tagged\n")
-	writeTestFile(t, root, "testdata/fixture.go", "package fixture\n")
-	writeTestFile(t, root, "tmp/temporary.go", "package temporary\n")
-	writeTestFile(t, root, "vendor/dependency.go", "package dependency\n")
-
-	sources, err := Discover(root)
-	if err != nil {
-		t.Fatalf("Discover() error = %v", err)
-	}
-	got := make([]string, 0, len(sources))
-	for _, source := range sources {
-		got = append(got, source.Path)
-	}
-	want := []string{
-		".github/tool.go",
-		".hidden/hidden.go",
-		"build/tagged_windows.go",
-		"testdata/fixture.go",
-		"tmp/temporary.go",
-		"vendor/dependency.go",
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	for _, tc := range []struct {
+		name     string
+		files    map[string]string
+		want     []string
+		classify bool
+	}{
+		{"sorted", map[string]string{
+			"z.go": "package sample\n", "nested/a_test.go": "package nested\n",
+			"nested/ignore.txt": "not Go\n", ".git/ignored.go": "package ignored\n",
+		}, []string{"nested/a_test.go", "z.go"}, true},
+		{"all source names", map[string]string{
+			".hidden/hidden.go": "package hidden\n", ".github/tool.go": "package github\n",
+			"build/tagged_windows.go": "//go:build windows\n\npackage tagged\n",
+			"testdata/fixture.go":     "package fixture\n", "tmp/temporary.go": "package temporary\n",
+			"vendor/dependency.go": "package dependency\n",
+		}, []string{".github/tool.go", ".hidden/hidden.go", "build/tagged_windows.go", "testdata/fixture.go", "tmp/temporary.go", "vendor/dependency.go"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			for name, body := range tc.files {
+				writeTestFile(t, root, name, body)
+			}
+			sources, err := Discover(root)
+			if err != nil {
+				t.Fatalf("Discover() error = %v", err)
+			}
+			got := make([]string, 0, len(sources))
+			for _, source := range sources {
+				got = append(got, source.Path)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("Discover() paths = %v, want %v", got, tc.want)
+			}
+			if tc.classify && (!sources[0].Test || sources[1].Test) {
+				t.Fatal("test source classification lost", sources)
+			}
+		})
 	}
 }
 

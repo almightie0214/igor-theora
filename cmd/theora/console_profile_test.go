@@ -15,7 +15,12 @@ import (
 // Tests never reach the real profile endpoints; the closed port fails at once.
 func TestMain(m *testing.M) {
 	accountProfileURLs = profileURLs{claude: "http://127.0.0.1:1/profile", xai: "http://127.0.0.1:1/user"}
-	os.Exit(m.Run())
+	code := m.Run()
+	if err := clearChildBuilds(); err != nil {
+		println(err.Error())
+		code = 1
+	}
+	os.Exit(code)
 }
 
 func TestAccountProfileRefresh(t *testing.T) {
