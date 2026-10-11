@@ -55,6 +55,7 @@ type Roles struct {
 }
 
 type Limits struct {
+	LandGate               bool     `json:"land_gate"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
 	MaxAttempts            int      `json:"max_attempts"`
 	MaxFixRounds           int      `json:"max_fix_rounds"`
@@ -103,6 +104,7 @@ func Default(projectPath, roleContracts string) Config {
 			Briefer:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Limits: Limits{
+			LandGate:         true,
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
 			TickInterval:           Duration(60 * time.Second),

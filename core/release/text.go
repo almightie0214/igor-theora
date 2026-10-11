@@ -26,6 +26,7 @@ type Input struct {
 	URL, ReleaseBranch, Remote, RemoteCommit, Head, Branch, DiffStat string
 	Goals                                                            []Goal
 	Gate                                                             gate.Report
+	GateSkipped                                                      bool
 	GateOutput                                                       string
 	PriorFindings                                                    []agent.Finding
 	ImplementerClaims                                                []string
@@ -44,7 +45,7 @@ func Packet(in Input) string {
 		}
 	}
 	fmt.Fprintf(&b, "\n# Repository\n\nIntegration branch: %s\nDiff statistics:\n%s\n\nGate results:\n", in.Branch, in.DiffStat)
-	writeReleaseGate(&b, in.Gate)
+	writeReleaseGate(&b, in)
 	fmt.Fprintf(&b, "\n%s\n", releaseExcerpt(in.GateOutput))
 	if len(in.PriorFindings) > 0 {
 		b.WriteString("\n# Prior findings\n\n")
@@ -72,7 +73,7 @@ func PRBody(in Input) string {
 		fmt.Fprintf(&b, "%s %d %d %d %d %d\n", g.Goal.ID, u.Runs, u.Failed, u.Input, u.Cached, u.Output)
 	}
 	b.WriteString("```\n\n## Gate\n\n")
-	writeReleaseGate(&b, in.Gate)
+	writeReleaseGate(&b, in)
 	fmt.Fprintf(&b, "\nhead: %s\n", in.Head)
 	return b.String()
 }
@@ -80,13 +81,13 @@ func PRBody(in Input) string {
 func Comment(in Input, review agent.Review, fixLimit bool) string {
 	var b strings.Builder
 	verdict := "PASS"
-	if !in.Gate.Passed || review.Verdict != "pass" || releaseHasBlocking(review.Findings) {
+	if (!in.GateSkipped && !in.Gate.Passed) || review.Verdict != "pass" || releaseHasBlocking(review.Findings) {
 		verdict = "CHANGES_REQUESTED"
 	}
 	fmt.Fprintf(&b, "## Verdict: %s\n\n### 기계 검사\n", verdict)
-	writeReleaseGate(&b, in.Gate)
+	writeReleaseGate(&b, in)
 	b.WriteString("\n### Blocking findings\n")
-	if !in.Gate.Passed {
+	if !in.GateSkipped && !in.Gate.Passed {
 		fmt.Fprintf(&b, "1. gate 실패 — head %s\n\nGate output excerpt:\n%s\n", in.Head, releaseExcerpt(in.GateOutput))
 	} else {
 		writeReleaseFindings(&b, review.Findings, "blocking")
@@ -110,8 +111,12 @@ func releaseExcerpt(text string) string {
 	return out.String()
 }
 
-func writeReleaseGate(b *strings.Builder, report gate.Report) {
-	for _, command := range report.Commands {
+func writeReleaseGate(b *strings.Builder, in Input) {
+	if in.GateSkipped {
+		b.WriteString("착륙 gate 꺼짐(limits.land_gate=false), Task gate 결과만 있다\n")
+		return
+	}
+	for _, command := range in.Gate.Commands {
 		fmt.Fprintf(b, "- %q: exit %d\n", command.Argv, command.ExitCode)
 	}
 }
