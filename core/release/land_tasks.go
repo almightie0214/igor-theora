@@ -33,6 +33,7 @@ func (rn *Runner) landHistory(ctx context.Context, goal string, before int64) ([
 }
 
 func (rn *Runner) goalReview(ctx context.Context, r *Run, in *Input) (agent.Review, error) {
+	r.Result.ReviewSkipped = false
 	values, err := rn.landHistory(ctx, r.Task.GoalID, r.RunID)
 	if err != nil {
 		return agent.Review{}, err
@@ -57,6 +58,7 @@ func (rn *Runner) goalReview(ctx context.Context, r *Run, in *Input) (agent.Revi
 		return agent.Review{}, err
 	}
 	if !needed && reviewedDesign == r.Result.Design {
+		r.Result.ReviewSkipped = true
 		return agent.Review{Verdict: "pass", Findings: []agent.Finding{}, Summary: "Only main synchronization since Goal review pass"}, nil
 	}
 	review, err := rn.review(ctx, r, in)

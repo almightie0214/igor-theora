@@ -48,6 +48,7 @@ type Result struct {
 	Needs            string               `json:"needs,omitempty"`
 	Files            []string             `json:"files,omitempty"`
 	ReviewedHead     string               `json:"reviewed_head,omitempty"`
+	ReviewSkipped    bool                 `json:"review_skipped,omitempty"`
 }
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
@@ -93,6 +94,7 @@ func (rn *Runner) steps(ctx context.Context, r *Run) error {
 	}
 	for tries := 0; tries < 4; tries++ {
 		r.Result.Gate, r.Result.Verdict, r.Result.Findings, r.Result.Prior = "", nil, nil, nil
+		r.Result.ReviewSkipped = false
 		if err := rn.sync(ctx, r, remote); err != nil {
 			return err
 		}

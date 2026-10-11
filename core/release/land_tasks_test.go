@@ -114,6 +114,9 @@ func TestLandReviewPriorStopsAtEmptyPass(t *testing.T) {
 			}
 			save(`{"needs":"sync","added_task":"sync-1"}`, graph.Interrupted)
 			check(1, "old finding")
+			// A skipped Goal review authorizes a retry, not a new prior review.
+			save(`{"gate":"pass","verdict":"pass","findings":[],"review_skipped":true}`, graph.Failure("release_failed"))
+			check(1, "old finding")
 			// The review completed, but push failed or the process stopped afterward.
 			save(`{"gate":"pass","verdict":"pass","findings":[],"prior":[{"finding":1,"resolved":true,"reason":"fixed"}]}`, graph.Failure("release_failed"))
 			for _, result := range []string{`{"needs":"sync"}`, `{"gate":"fail","needs":"fix"}`, ""} {

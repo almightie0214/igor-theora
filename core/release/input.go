@@ -40,9 +40,9 @@ func (rn *Runner) prior(ctx context.Context, current int64, in *Input) error {
 		return err
 	}
 	for _, prior := range values {
-		// A completed empty review ends the search; sync/gate/early-stop
-		// records without a verdict do not replace the last review.
-		if prior.Verdict == nil && len(prior.Findings) == 0 {
+		// A completed empty review ends the search. A synthetic pass or a
+		// sync/gate/early-stop record does not replace the last actual review.
+		if prior.ReviewSkipped || (prior.Verdict == nil && len(prior.Findings) == 0) {
 			continue
 		}
 		in.PriorFindings = prior.Findings
