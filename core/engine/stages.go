@@ -338,6 +338,16 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition co
 	base, target := a.base, a.candidate
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
+	} else if base == target {
+		value, err := e.taskLand(ctx, a.task)
+		if err != nil {
+			return opts, err
+		}
+		// An unchanged landing gate fix must rerun the failed check's scope,
+		// not let affected selection treat its empty Task diff as success.
+		if value != nil && value.Needs == "fix" && value.Gate == "fail" {
+			base, target = value.Main, value.Head
+		}
 	}
 	files, err := e.deps.Git.ChangedFiles(ctx, base, target)
 	opts.ChangedFiles = files
