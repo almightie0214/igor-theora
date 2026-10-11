@@ -80,6 +80,72 @@ func TestE2EReviewPacketMatchesAdjacent(t *testing.T) {
 	}
 }
 
+func TestE2EReviewPacketKeepsAdjacentAfterRestart(t *testing.T) {
+	for _, scoped := range []bool{true, false} {
+		name := "prose"
+		var allowed []string
+		if scoped {
+			name, allowed = "allowed", []string{"src/main.go"}
+		}
+		for _, stage := range []string{"capture", "gate", "review"} {
+			t.Run(name+"/"+stage, func(t *testing.T) {
+				f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"src/main.go"}, Allowed: allowed}}, nil)
+				entries := []agent.Adjacent{{File: "src/cause.go", Rule: "2a", Reason: "confirmed cause"}, {File: "src/cause_test.go", Rule: "2a", Reason: "regression"}}
+				f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+					return allowedWrites([]string{"src/main.go", "src/cause.go", "src/cause_test.go"}, entries), nil
+				})
+				f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+					packet := req.Items[0].Text
+					if scoped {
+						requireText(t, packet, "# Changes outside allowed paths", "src/cause.go [same-dir] — rule 2a: confirmed cause", "src/cause_test.go [test] — rule 2a: regression")
+					} else {
+						requireText(t, packet, "# Adjacent changes", "src/cause.go — rule 2a: confirmed cause", "src/cause_test.go — rule 2a: regression")
+					}
+					if strings.Contains(packet, "근거 없음") || strings.Contains(packet, "§3.5 밖") {
+						t.Errorf("restart lost adjacent grounds: %s", packet)
+					}
+					return passReview(), nil
+				})
+				_, a := seedTaskImplementRun(t, f, "t1")
+				a.stage = "implement"
+				if err := f.e.implement(f.ctx, a); err != nil {
+					t.Fatal(err)
+				}
+				if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+					t.Fatal(err)
+				}
+				if stage != "capture" {
+					if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) }); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if stage == "review" {
+					if err := f.e.stage(f.ctx, a, "gate", func() error { return f.e.gate(f.ctx, a, a.worktree, a.candidate, false) }); err != nil {
+						t.Fatal(err)
+					}
+				}
+				// Leave a running row at the process-death boundary after submit.
+				startStageRow(t, f, a, stage)
+				f.e = New(f.deps)
+				if err := f.e.Reset(f.ctx); err != nil {
+					t.Fatal(err)
+				}
+				next := f.e.continued[taskKey{"g1", "t1"}]
+				if next == nil || next.entry != stage {
+					t.Fatalf("restart did not retain stage %s: %+v %s", stage, next, f.log.String())
+				}
+				f.done()
+				if f.provider.count("t1/implementer") != 1 || f.provider.count("t1/reviewer") != 1 || f.task("t1").Attempt != 1 {
+					t.Fatal("restart repeated implementation or skipped review")
+				}
+				if a.candidate != "" && f.task("t1").MergedCommit != a.candidate {
+					t.Fatal("restart reviewed a different candidate")
+				}
+			})
+		}
+	}
+}
+
 func allowedWrites(files []string, entries []agent.Adjacent) codex.Response {
 	var calls []codex.Item
 	for _, file := range files {
