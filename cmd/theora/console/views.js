@@ -1,4 +1,65 @@
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// Escape the complete input before any Markdown conversion; raw HTML stays text.
+export function md(text) {
+ const escaped = esc(text);
+ return mdBlocks(escaped.replace(/\r\n?/g,'\n').split('\n'));
+}
+function mdInline(text) {
+ return text.replace(/`([^`]+)`|\*\*([^*]+)\*\*|\[([^\]]+)\]\(([^)]+)\)/g, (match,code,bold,label,url)=>{
+  if(code!==undefined)return `<code>${code}</code>`;
+  if(bold!==undefined)return `<strong>${mdInline(bold)}</strong>`;
+  const safe=/^https?:\/\//i.test(url) || !/^(?:[a-z][a-z\d+.-]*:|\/\/|\\)/i.test(url);
+  return safe && !/[\s\\]/.test(url)?`<a href="${url}" rel="noopener noreferrer">${mdInline(label)}</a>`:mdInline(label);
+ });
+}
+const mdItem = line => /^( {0,4})(-|\d+\.) +(.*)$/.exec(line);
+function mdList(lines, start, depth=0) {
+ const first=mdItem(lines[start]), indent=first[1].length, tag=first[2]==='-'?'ul':'ol';
+ let html=`<${tag}>`, i=start;
+ while(i<lines.length) {
+  const item=mdItem(lines[i]);
+  if(!item || item[1].length!==indent || (item[2]==='-'?'ul':'ol')!==tag)break;
+  const check=/^\[([ xX])\] +(.*)$/.exec(item[3]);
+  html+='<li>'+(check?`<input type="checkbox" disabled${check[1]!==' '?' checked':''}> ${mdInline(check[2])}`:mdInline(item[3]));i++;
+  if(depth===0 && mdItem(lines[i]||'')?.[1].length>indent) {
+   const nested=mdList(lines,i,1);html+=nested.html;i=nested.end;
+  }
+  html+='</li>';
+ }
+ return {html:html+`</${tag}>`,end:i};
+}
+const mdCells = line => line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
+function mdBlocks(lines) {
+ let html='', i=0;
+ while(i<lines.length) {
+  const line=lines[i];
+  if(!line.trim()){i++;continue;}
+  if(/^```/.test(line)) {
+   const code=[];i++;
+   while(i<lines.length && !/^```\s*$/.test(lines[i]))code.push(lines[i++]);
+   html+=`<pre><code>${code.join('\n')}</code></pre>`;if(i<lines.length)i++;continue;
+  }
+  const heading=/^(#{1,4}) +(.*)$/.exec(line);
+  if(heading){html+=`<h${heading[1].length}>${mdInline(heading[2])}</h${heading[1].length}>`;i++;continue;}
+  if(/^&gt; ?/.test(line)) {
+   const quote=[];while(i<lines.length && /^&gt; ?/.test(lines[i]))quote.push(lines[i++].replace(/^&gt; ?/,''));
+   html+=`<blockquote>${mdBlocks(quote)}</blockquote>`;continue;
+  }
+  if(line.includes('|') && i+1<lines.length && mdCells(lines[i+1]).every(cell=>/^:?-{3,}:?$/.test(cell))) {
+   html+='<div class="md-table"><table><thead><tr>'+mdCells(line).map(cell=>`<th>${mdInline(cell)}</th>`).join('')+'</tr></thead><tbody>';i+=2;
+   while(i<lines.length && lines[i].includes('|'))html+='<tr>'+mdCells(lines[i++]).map(cell=>`<td>${mdInline(cell)}</td>`).join('')+'</tr>';
+   html+='</tbody></table></div>';continue;
+  }
+  if(mdItem(line)){const list=mdList(lines,i);html+=list.html;i=list.end;continue;}
+  const paragraph=[line];i++;
+  while(i<lines.length && lines[i].trim() && !/^(?:#{1,4} |```|&gt;)/.test(lines[i]) && !mdItem(lines[i])) {
+   if(lines[i].includes('|') && lines[i+1] && mdCells(lines[i+1]).every(cell=>/^:?-{3,}:?$/.test(cell)))break;
+   paragraph.push(lines[i++]);
+  }
+  html+=`<p>${mdInline(paragraph.join('\n'))}</p>`;
+ }
+ return html;
+}
 const icon = (body) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const icons = {
  folder: icon('<path d="M2.2 4.2h3.6l1.3 1.4h6.7v7.2H2.2z"/>'),
@@ -175,12 +236,22 @@ export function judgeLine(j) {
  const cap=j.cap?` / ${esc(j.cap)} · ${j.percent}%`:'';
  return `<div class="card" id="judge-line"><div class="row"><strong>Jev</strong><span class="badge ${j.status==='정상'?'':'warning'}">${esc(j.status)}</span></div><small>이번 달 ${esc(j.month.cost)} (추정)${cap}</small><a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></div>`;
 }
-export function taskOverview(t) {
- return `<div id="overview-data">${taskOverviewData(t)}</div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>${actionButton('Goal 닫기','goal-close','class="btn-danger"')}</div>`;
+export function goalOverview(g, selected, issueURL='') {
+ const done=g.tasks.filter(t=>t.status==='done').length;
+ const issue=g.issue?(/^https?:\/\//.test(issueURL)?`<a href="${esc(issueURL)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
+ return `<h2>${esc(goalLabel(g,true))}</h2><div class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${done}/${g.tasks.length}</span></div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(g.id+'/'+t.id)}" class="${selected===g.id+'/'+t.id?'selected':''}"><button data-task="${esc(g.id+'/'+t.id)}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section class="markdown">${md(g.design || g.spec)}</section>`;
 }
-export function taskOverviewData(t) {
- const links=ids=>ids.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const task=(t.related||[]).find(r=>r.goal===goal && r.id===taskID);return task?taskLink(task):esc(id);}).join(' ')||'없음';
- return `<dl class="overview-values"><dt>Task</dt><dd class="mono task-slug">${esc(taskKey(t))}</dd><dt>선행</dt><dd>${links(t.before)}</dd><dt>후행</dt><dd>${links(t.after)}</dd><dt>touches</dt><dd class="mono">${esc((t.touches||[]).join(', '))||'없음'}</dd><dt>merged_commit</dt><dd class="mono">${esc(t.merged_commit)||'—'}</dd><dt>spec</dt><dd><details><summary>spec 원문</summary><pre>${esc(t.spec)}</pre></details></dd></dl><div class="run-table"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+export function taskOverview(t, goal) {
+ return `<div id="overview-data">${taskOverviewData(t,goal)}</div>`;
+}
+export function taskOverviewData(t, goal={}) {
+ const links=ids=>ids.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const task=(t.related||[]).find(r=>r.goal===goal && r.id===taskID);return task?taskLink(task)+badge(task.status):esc(id);}).join(' ')||'없음';
+ const brief=t.brief || {why:goal.summary || goal.title || t.goal_title,what:t.title,how:'spec 원문 참고'}, run=t.runs.at(-1);
+ const who='implementer가 구현하고 reviewer가 검토한다'+(run?` · ${run.stage} · round ${run.round} · ${run.status}`:' · run 없음');
+ const when=`선행 ${links(t.before)} 다음 · 후행 ${links(t.after)} 전 · ${badge(t.status)} · attempt ${esc(t.attempt)}`;
+ const where=`<code>theora/${esc(taskKey(t))}/a${esc(t.attempt)}</code> → <code>goal/${esc(t.goal)}</code><br>touches: ${esc((t.touches||[]).join(', '))}<br>merged_commit: <code>${esc(t.merged_commit)||'—'}</code>`;
+ const rows=[['왜',mdInline(esc(brief.why))],['무엇을',mdInline(esc(brief.what))],['어떻게',mdInline(esc(brief.how))],['누가',esc(who)],['언제',when],['어디서',where]];
+ return `<table class="task-brief"><tbody>${rows.map(([label,text])=>`<tr><th scope="row">${label}</th><td class="markdown">${text}</td></tr>`).join('')}</tbody></table><details><summary>완료 조건 · 변경 허용 경로 · spec 원문</summary><div class="markdown">${md(t.spec)}</div></details><div class="run-table"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 export function roleEntryBadge(accounts,provider,now=Date.now()) {
  const rows=accounts.filter(a=>a.provider===provider && a.connected);

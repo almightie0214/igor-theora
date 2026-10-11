@@ -44,7 +44,7 @@ func TestDetailOverviewShowsSlug(t *testing.T) {
 	}
 	views := mustConsoleAsset(t, "views.js")
 	overview := consoleTextSection(t, views, "export function taskOverviewData", "export function roleEntryBadge")
-	requireConsoleText(t, overview, "<dt>Task</dt>", `class="mono task-slug">${esc(taskKey(t))}`, "t.related", "taskLink(task)", "links(t.before)", "links(t.after)", "<details>", "${esc(t.spec)}", "merged_commit", "uncached 입력")
+	requireConsoleText(t, overview, "['왜'", "['무엇을'", "['어떻게'", "['누가'", "['언제'", "['어디서'", "esc(taskKey(t))", "t.related", "taskLink(task)", "links(t.before)", "links(t.after)", "<details>", "${md(t.spec)}", "merged_commit", "uncached 입력")
 	requireConsoleText(t, mustConsoleAsset(t, "console.css"), "grid-template-columns:120px minmax(0,1fr)", ".btn-danger{border-color:var(--blocked)")
 }
 

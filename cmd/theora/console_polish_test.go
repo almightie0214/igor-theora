@@ -125,9 +125,9 @@ func TestDetailPanelLayout(t *testing.T) {
 	}
 	html := a["html"]
 	nav := consoleTextSection(t, html, `<div id="detail-heading"></div>`, "</nav>")
-	requireConsoleText(t, nav, "<nav>", `data-detail-tab="log"`, `data-detail-tab="overview"`, `id="raw"`)
+	requireConsoleText(t, nav, "<nav>", `data-detail-tab="log"`, `data-detail-tab="goal"`, `data-detail-tab="task"`, `id="raw"`)
 	js := a["console.js"]
-	requireConsoleText(t, js, "$('raw').hidden=button.dataset.detailTab!=='log'", `<details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2"`, `data-action="answer" class="btn-accent"`, `data-action="tell" hidden>지시`, "localStorage.getItem('compose')", "remember('compose',String(compose.open))", "compose.open=task.status==='blocked'", "startsWith('needs_input:')||composeOpen")
+	requireConsoleText(t, js, "$('raw').hidden=state.detailTab!=='log'", `<details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2"`, `data-action="answer" class="btn-accent"`, `data-action="tell" hidden>지시`, "localStorage.getItem('compose')", "remember('compose',String(compose.open))", "compose.open=task.status==='blocked'", "startsWith('needs_input:')||composeOpen")
 	requireConsoleText(t, css, ".compose-row{display:flex", "#task-message{flex:1", "resize:vertical")
 	updates := consoleTextSection(t, js, "function taskFacts", "async function loadLog")
 	requireConsoleText(t, updates, "compose.hidden=!answer&&!tell&&!$('task-message').value", "tell=task.status==='running'", "startsWith('needs_input:')")
