@@ -23,18 +23,14 @@ type listedPackage struct {
 	Module     *struct{ Main bool }
 }
 
-func loadPackages(root string) (map[string][]map[string]bool, map[string][]string, error) {
+func loadPackages(root string, list func(string) ([]byte, error)) (map[string][]map[string]bool, map[string][]string, error) {
 	root, err := filepath.Abs(root)
 	if err != nil {
 		return nil, nil, err
 	}
-	command := exec.Command("go", "list", "-deps", "-test", "-json", "./...")
-	command.Dir = root
-	var stderr bytes.Buffer
-	command.Stderr = &stderr
-	data, err := command.Output()
+	data, err := list(root)
 	if err != nil {
-		return nil, nil, fmt.Errorf("go list packages: %w: %s", err, stderr.String())
+		return nil, nil, fmt.Errorf("go list packages: %w", err)
 	}
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	var records []listedPackage
@@ -71,6 +67,18 @@ func loadPackages(root string) (map[string][]map[string]bool, map[string][]strin
 		}
 	}
 	return packages, reverse, nil
+}
+
+func listGoPackages(root string) ([]byte, error) {
+	command := exec.Command("go", "list", "-deps", "-test", "-json", "./...")
+	command.Dir = root
+	var stderr bytes.Buffer
+	command.Stderr = &stderr
+	data, err := command.Output()
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", err, stderr.String())
+	}
+	return data, nil
 }
 
 func localDirectory(root string, pkg listedPackage) (string, bool) {

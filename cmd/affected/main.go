@@ -11,13 +11,13 @@ import (
 )
 
 func main() {
-	if err := run(".", os.Stdin, os.Stdout); err != nil {
+	if err := run(".", os.Stdin, os.Stdout, listGoPackages); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }
 
-func run(root string, input io.Reader, output io.Writer) error {
+func run(root string, input io.Reader, output io.Writer, list func(string) ([]byte, error)) error {
 	paths, whole, err := changedPaths(input)
 	if err != nil {
 		return err
@@ -29,7 +29,7 @@ func run(root string, input io.Reader, output io.Writer) error {
 	if len(paths) == 0 {
 		return nil
 	}
-	packages, reverse, err := loadPackages(root)
+	packages, reverse, err := loadPackages(root, list)
 	if err != nil {
 		return err
 	}

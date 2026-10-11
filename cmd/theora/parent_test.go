@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -36,8 +37,39 @@ func (c *parentClock) Wait(ctx context.Context, d time.Duration) error {
 	return ctx.Err()
 }
 
+var childBuilds = struct {
+	sync.Mutex
+	paths map[string]string
+}{paths: make(map[string]string)}
+
+func clearChildBuilds() error {
+	childBuilds.Lock()
+	defer childBuilds.Unlock()
+	var err error
+	for _, binary := range childBuilds.paths {
+		err = errors.Join(err, os.RemoveAll(filepath.Dir(binary)))
+	}
+	return err
+}
+
 func buildChild(t *testing.T, source string) string {
-	dir := t.TempDir()
+	childBuilds.Lock()
+	defer childBuilds.Unlock()
+	if binary, ok := childBuilds.paths[source]; ok {
+		return binary
+	}
+	dir, err := os.MkdirTemp("", "theora-child-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	built := false
+	defer func() {
+		if !built {
+			if err := os.RemoveAll(dir); err != nil {
+				t.Error(err)
+			}
+		}
+	}()
 	path := filepath.Join(dir, "child.go")
 	writeTestFile(t, path, source)
 	binary := filepath.Join(dir, "child.exe")
@@ -45,6 +77,8 @@ func buildChild(t *testing.T, source string) string {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("build child: %v %s", err, out)
 	}
+	childBuilds.paths[source] = binary
+	built = true
 	return binary
 }
 
