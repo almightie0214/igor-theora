@@ -3,6 +3,7 @@ package agent
 import (
 	"encoding/json"
 	"fmt"
+	"path"
 	"strings"
 	"unicode/utf8"
 )
@@ -21,6 +22,8 @@ type PacketInput struct {
 	PriorFindings                                          []Finding
 	Dispositions                                           []Disposition
 	OutsideTouches                                         []string
+	Allowed, OutsideAllowed                                []string
+	Adjacent                                               []Adjacent
 	RelevantFiles                                          string
 	SyncReview                                             string
 }
@@ -45,6 +48,10 @@ func BuildPacket(in PacketInput) string {
 		fmt.Fprintf(&b, "\nDesign: %s\n", in.GoalDesign)
 	}
 	fmt.Fprintf(&b, "\n# Task\n\nID: %s\nTitle: %s\n\n%s\n", in.TaskID, in.TaskTitle, in.TaskSpec)
+	if len(in.Allowed) > 0 {
+		data, _ := json.Marshal(in.Allowed)
+		fmt.Fprintf(&b, "\nAllowed paths: %s\n", data)
+	}
 	for _, dep := range in.Dependencies {
 		fmt.Fprintf(&b, "\nDependency: %s; merged_commit: %s\n", dep.Title, dep.MergedCommit)
 	}
@@ -81,12 +88,82 @@ func BuildPacket(in PacketInput) string {
 		fmt.Fprintf(&b, "\n# Operator answer\n\nQuestion: %s\nAnswer: %s\n", a.Question, a.Answer)
 	}
 	if in.Role == "reviewer" {
+		writeAllowedChanges(&b, in)
 		writeReviewContext(&b, in)
 		b.WriteString("\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n")
 	} else {
 		b.WriteString("\n# Finish\n\n작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`를 호출한다.\n")
 	}
 	return b.String()
+}
+
+func writeAllowedChanges(b *strings.Builder, in PacketInput) {
+	if len(in.Allowed) == 0 {
+		if len(in.Adjacent) > 0 {
+			b.WriteString("\n# Adjacent changes\n\n")
+			for _, entry := range in.Adjacent {
+				fmt.Fprintf(b, "- %s — rule %s: %s\n", entry.File, entry.Rule, entry.Reason)
+			}
+		}
+		return
+	}
+	if len(in.OutsideAllowed) == 0 {
+		return
+	}
+	b.WriteString("\n# Changes outside allowed paths\n\n이 목록의 파일은 §3에 따라 blocking이다(spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경으로 submit `adjacent`에 적힌 경우만 예외).\n\n")
+	for _, file := range in.OutsideAllowed {
+		kind := outsideKind(file, in.Allowed)
+		fmt.Fprintf(b, "- %s [%s] — %s\n", file, kind, adjacentMatch(file, kind, in.Adjacent))
+	}
+}
+
+func packetPath(value string) string {
+	return path.Clean(strings.ToLower(strings.ReplaceAll(value, `\`, "/")))
+}
+
+func outsideKind(file string, allowed []string) string {
+	file = packetPath(file)
+	if strings.HasSuffix(file, "_test.go") {
+		return "test"
+	}
+	for _, prefix := range allowed {
+		name := packetPath(prefix)
+		if packetProduction(prefix) && path.Dir(name) == path.Dir(file) {
+			return "same-dir"
+		}
+	}
+	return "other"
+}
+
+func packetProduction(file string) bool {
+	return !strings.HasSuffix(strings.ReplaceAll(file, `\`, "/"), "/") && !strings.HasSuffix(packetPath(file), "_test.go")
+}
+
+func adjacentMatch(file, kind string, entries []Adjacent) string {
+	for _, entry := range entries {
+		if entry.File != file {
+			continue
+		}
+		valid := kind == "same-dir" && (entry.Rule == "2a" || entry.Rule == "2b")
+		if kind == "test" {
+			valid = entry.Rule == "1" || entry.Rule == "2a" && adjacentProduction(file, entries)
+		}
+		if !valid {
+			return "§3.5 밖"
+		}
+		return fmt.Sprintf("rule %s: %s", entry.Rule, entry.Reason)
+	}
+	return "근거 없음"
+}
+
+func adjacentProduction(file string, entries []Adjacent) bool {
+	for _, entry := range entries {
+		name := packetPath(entry.File)
+		if entry.Rule == "2a" && packetProduction(entry.File) && path.Dir(name) == path.Dir(packetPath(file)) {
+			return true
+		}
+	}
+	return false
 }
 
 func packetPatch(patch string) string {

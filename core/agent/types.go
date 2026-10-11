@@ -108,6 +108,13 @@ type Submit struct {
 	TestsRun     []string      `json:"tests_run"`
 	Dispositions []Disposition `json:"dispositions,omitempty"`
 	Notes        string        `json:"notes,omitempty"`
+	Adjacent     []Adjacent    `json:"adjacent,omitempty"`
+}
+
+type Adjacent struct {
+	File   string `json:"file"`
+	Rule   string `json:"rule"`
+	Reason string `json:"reason"`
 }
 
 type Disposition struct {

@@ -17,6 +17,7 @@ type goalTaskDefinition struct {
 	Spec    string   `json:"spec"`
 	Deps    []string `json:"deps"`
 	Touches []string `json:"touches"`
+	Allowed []string `json:"allowed"`
 }
 
 func (e *Engine) maestroPacket(ctx context.Context, task graph.Task, runs []store.Run, messageSeq ...int64) (string, error) {
@@ -102,9 +103,12 @@ func (e *Engine) maestroGoal(ctx context.Context, id string) (registeredGoal, er
 	}
 	definitions := make([]goalTaskDefinition, 0, len(tasks))
 	for _, task := range tasks {
-		def := goalTaskDefinition{ID: task.ID, Title: task.Title, Spec: task.Spec, Touches: task.Touches, Deps: []string{}}
+		def := goalTaskDefinition{ID: task.ID, Title: task.Title, Spec: task.Spec, Touches: task.Touches, Allowed: task.Allowed, Deps: []string{}}
 		if def.Touches == nil {
 			def.Touches = []string{}
+		}
+		if def.Allowed == nil {
+			def.Allowed = []string{}
 		}
 		for _, edge := range edges {
 			if edge.GoalID == task.GoalID && edge.To == task.ID {

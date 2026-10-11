@@ -60,6 +60,9 @@ func Open(path string) (*Store, error) {
 	if err := ensureDisplayColumns(db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
+	if err := addTaskAllowedColumn(db); err != nil {
+		return nil, errors.Join(err, db.Close())
+	}
 	if err := addBriefTask(db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
@@ -97,6 +100,18 @@ func addCachedColumn(db *sql.DB) error {
 				return fmt.Errorf("add cached input column: %w", err)
 			}
 		}
+	}
+	return nil
+}
+
+func addTaskAllowedColumn(db *sql.DB) error {
+	found, err := columnExists(db, "tasks", "allowed")
+	if err != nil || found {
+		return err
+	}
+	_, err = db.Exec("ALTER TABLE tasks ADD COLUMN allowed TEXT NOT NULL DEFAULT '[]'")
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name: allowed") {
+		return fmt.Errorf("add tasks.allowed: %w", err)
 	}
 	return nil
 }

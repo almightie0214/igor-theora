@@ -12,7 +12,7 @@ theora events compact [--project <path>]         기존 model_request를 run 단
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
 theora task tell <goal>/<task> <text>           최신 run에 사람의 operator_message note. 상태 전이 없이 Maestro에게 지시 (§17.5)
-theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec을 고친다 (§16.7)
+theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec·allowed를 고친다 (§16.7)
 theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
 theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
 theora ui                                       127.0.0.1:7470에 운영 콘솔과 Telegram (§16.1·§17.11). 엔진과 별개 프로세스. Ctrl+C로 종료
@@ -36,11 +36,11 @@ Goal JSON:
   "id": "g1", "title": "...", "summary": "제목 밖의 설명", "spec": "markdown 본문",
   "design": "markdown 설계",
   "tasks": [
-    {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"]},
+    {"id": "t1", "title": "...", "spec": "...", "deps": [], "touches": ["core/graph/", "docs/core/TASKS.md"], "allowed": ["core/graph/", "docs/core/TASKS.md"]},
     {"id": "t2", "title": "...", "spec": "...", "deps": ["t1"]}
   ]
 }
 ```
 
-검증: id 형식, 중복 없음, deps는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`(§17.47), DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), design은 선택이며 Markdown 문자열, 최대 256 KiB(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 필수(1~50개)이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지). 착륙한 Goal(`landed_commit`이 비어 있지 않음)의 `goal update`는 거부한다.
+검증: id 형식, 중복 없음, deps는 같은 Goal의 Task id 또는 등록된 다른 Goal의 `<goal>/<task>`(§17.47), DAG(사이클 금지), Goal title 1–40자(rune), Task title 1–200자, summary는 선택이며 0–200자·줄바꿈 없음(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), design은 선택이며 Markdown 문자열, 최대 256 KiB(없으면 빈 문자열; update에서는 키가 없으면 저장값 유지, 빈 문자열이면 지움), spec 1–64 KiB, `touches`는 필수(1~50개)이며 각 항목은 상대 경로 접두(절대 경로·`..` 금지). Task의 `allowed`는 선택 경로 접두 목록(최대 100개, touches와 같은 경로 검증)이며 비어 있지 않으면 touches의 모든 항목을 포함해야 한다(`touches_outside_allowed`). 빈 목록은 spec 산문으로 판정한다. `goal update`는 allowed 키가 없으면 저장값 유지, 빈 배열이면 지우며, 값이 있으면 저장된 touches로 포함 검사를 다시 한다. done Task의 변경과 착륙한 Goal(`landed_commit`이 비어 있지 않음)의 `goal update`는 거부한다.
 

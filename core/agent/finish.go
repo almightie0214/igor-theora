@@ -75,15 +75,21 @@ func validateSubmit(s Submit, round string) error {
 	if s.TestsRun == nil {
 		return errors.New("tests_run must be an array")
 	}
-	indices := roundFindings(round)
+	if err := validateAdjacent(s.Adjacent); err != nil {
+		return err
+	}
+	return validateDispositions(s.Dispositions, roundFindings(round))
+}
+
+func validateDispositions(dispositions []Disposition, indices []int) error {
 	if len(indices) == 0 {
-		if len(s.Dispositions) != 0 {
+		if len(dispositions) != 0 {
 			return errors.New(`this round has no "# Findings" section; submit dispositions as []`)
 		}
 		return nil
 	}
 	seen := make(map[int]bool)
-	for _, d := range s.Dispositions {
+	for _, d := range dispositions {
 		if d.Finding < 1 || seen[d.Finding] {
 			return errors.New("dispositions require unique positive finding indices")
 		}
@@ -102,6 +108,26 @@ func validateSubmit(s Submit, round string) error {
 		if !seen[index] {
 			return errors.New("dispositions must cover every finding exactly once")
 		}
+	}
+	return nil
+}
+
+func validateAdjacent(entries []Adjacent) error {
+	if len(entries) > 50 {
+		return errors.New("adjacent maximum is 50 files")
+	}
+	seen := make(map[string]bool)
+	for _, entry := range entries {
+		if strings.TrimSpace(entry.File) == "" || strings.TrimSpace(entry.Reason) == "" {
+			return errors.New("adjacent file and reason are required")
+		}
+		if entry.Rule != "1" && entry.Rule != "2a" && entry.Rule != "2b" {
+			return errors.New("adjacent rule must be 1, 2a or 2b")
+		}
+		if seen[entry.File] {
+			return errors.New("adjacent files must be unique")
+		}
+		seen[entry.File] = true
 	}
 	return nil
 }

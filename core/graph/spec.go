@@ -278,7 +278,7 @@ func parseTasks(goal string, entries []json.RawMessage) ([]Task, []Edge, map[str
 }
 
 func parseTask(goal string, data []byte, path string) (Task, []string, error) {
-	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches"})
+	fields, err := objectFields(data, path, []string{"id", "title", "spec", "deps", "touches", "allowed"})
 	if err != nil {
 		return Task{}, nil, err
 	}
@@ -304,11 +304,46 @@ func parseTask(goal string, data []byte, path string) (Task, []string, error) {
 			return Task{}, nil, &SpecError{"touches_path", fmt.Sprintf("%s.touches[%d]", path, i), "expected relative path without .."}
 		}
 	}
+	var allowed []string
+	if err = decodeField(fields, "allowed", path, &allowed); err != nil {
+		return Task{}, nil, err
+	}
+	if err = validateAllowed(allowed, touches, path); err != nil {
+		return Task{}, nil, err
+	}
+	_, allowedSet := fields["allowed"]
 	status := ReadyStatus
 	if len(deps) > 0 {
 		status = Pending
 	}
-	return Task{GoalID: goal, ID: identity.ID, Title: identity.Title, Spec: identity.Spec, Status: status, Touches: touches}, deps, nil
+	return Task{GoalID: goal, ID: identity.ID, Title: identity.Title, Spec: identity.Spec, Status: status, Touches: touches, Allowed: allowed, AllowedSet: allowedSet}, deps, nil
+}
+
+func validateAllowed(allowed, touches []string, path string) error {
+	if len(allowed) > 100 {
+		return &SpecError{"allowed_count", path + ".allowed", "maximum 100 paths"}
+	}
+	for i, prefix := range allowed {
+		if !relativePrefix(prefix) {
+			return &SpecError{"allowed_path", fmt.Sprintf("%s.allowed[%d]", path, i), "expected relative path without .."}
+		}
+	}
+	for i, touch := range touches {
+		if len(allowed) > 0 && !CoversPath(allowed, touch) {
+			return &SpecError{"touches_outside_allowed", fmt.Sprintf("%s.touches[%d]", path, i), "touch is outside allowed paths"}
+		}
+	}
+	return nil
+}
+
+// CoversPath checks containment, using the same normalization as TouchesOverlap.
+func CoversPath(prefixes []string, value string) bool {
+	for _, prefix := range prefixes {
+		if strings.HasPrefix(normalizedPrefix(value), normalizedPrefix(prefix)) {
+			return true
+		}
+	}
+	return false
 }
 
 func relativePrefix(value string) bool {
