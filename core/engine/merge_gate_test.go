@@ -102,7 +102,9 @@ func mergedNotes(t *testing.T, f *fixture, merge store.Run) []struct {
 	return notes
 }
 
-func TestMergedGateRerunsUntouchedPackage(t *testing.T) {
+// The decision is covered by TestMergedGateRerunDecision; this retains the
+// durable note ordering, row ownership and same-tree integration assertions.
+func TestMergedGateRerunRecordsTree(t *testing.T) {
 	t.Parallel()
 	// The summary exceeds the feedback cap; the decision must use full streams.
 	command := goPackageFailure(strings.Repeat("log\n", 20000)+"--- FAIL: TestOther\nFAIL\nFAIL\texample.org/project/other\t0.123s\n", "FAIL\texample.org/project/second\t1.200s\n")
@@ -129,36 +131,13 @@ func TestMergedGateRerunsUntouchedPackage(t *testing.T) {
 		t.Fatal("retry did not check and integrate the same merged tree")
 	}
 	assertMergedGateRows(t, gates[1:], merges[0], g.trees[0])
-}
-
-func assertRetryNotePresent(t *testing.T, f *fixture) {
-	merges := runsAt(f.runs("t1"), "merge")
-	if len(merges) != 1 || len(mergedNotes(t, f, merges[0])) != 1 {
-		t.Error("retry began before merge note was stored")
-	}
-}
-
-func assertMergedGateRows(t *testing.T, gates []store.Run, merge store.Run, tree string) {
-	for _, run := range gates {
-		if run.Worktree != tree || run.Attempt != merge.Attempt || run.Round != merge.Round || run.ID <= merge.ID {
-			t.Fatalf("retry gate is outside merge: %+v", run)
-		}
-	}
-}
-
-func TestMergedGateNoRerunForTouchedPackage(t *testing.T) {
-	t.Parallel()
-	for _, changed := range []string{"other/file.go", "other/sub/file.go", "root.txt"} {
-		t.Run(changed, func(t *testing.T) {
-			t.Parallel()
-			pkg := "example.org/project/other"
-			if changed == "root.txt" {
-				pkg = "example.org/project"
-			}
-			f, g := newMergedCheck(t, goPackageFailure("FAIL\t"+pkg+"\t0.100s\n", ""), changed)
-			assertNoMergedRerun(t, f, g)
-		})
-	}
+	// All rejection inputs live in the decision table. Keep one wiring check
+	// for their shared effects on durable rows and the integration branch.
+	t.Run("ineligible", func(t *testing.T) {
+		t.Parallel()
+		f, g := newMergedCheck(t, goPackageFailure("FAIL\texample.org/project/other\t0.100s\n", ""), "other/file.go")
+		assertNoMergedRerun(t, f, g)
+	})
 }
 
 func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
@@ -176,44 +155,18 @@ func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
 	}
 }
 
-func TestMergedGateNoRerunForBuildFailure(t *testing.T) {
-	t.Parallel()
-	valid := "FAIL\texample.org/project/other\t0.100s\n"
-	for _, test := range []struct {
-		name, stdout, stderr, changed string
-		argv                          []string
-		outCut, errCut                bool
-	}{
-		{name: "build", stdout: "FAIL\texample.org/project/other [build failed]\n"},
-		{name: "mixed build", stdout: valid, stderr: "FAIL\texample.org/project/bad [build failed]\n"},
-		{name: "setup", stdout: valid, stderr: "[setup failed]\n"},
-		{name: "bad summary", stdout: valid + "FAIL\texample.org/project/bad\n"},
-		{name: "bad time", stdout: valid + "FAIL\texample.org/project/bad\tunknown\n"},
-		{name: "no packages", stdout: "--- FAIL: TestOther\nFAIL\n"},
-		{name: "not Go", stdout: valid, argv: []string{"other", "test"}},
-		{name: "not test", stdout: valid, argv: []string{"go", "build"}},
-		{name: "stdout cut", stdout: valid, outCut: true},
-		{name: "stderr cut", stdout: valid, errCut: true},
-		{name: "module changed", stdout: valid, changed: "go.mod"},
-		{name: "sum changed", stdout: valid, changed: "go.sum"},
-		{name: "gate changed", stdout: valid, changed: "theora.gate.json"},
-		{name: "external module", stdout: valid + "FAIL\texample.net/project/other\t0.100s\n"},
-		{name: "module prefix", stdout: "FAIL\texample.org/project-other\t0.100s\n"},
-	} {
-		t.Run(test.name, func(t *testing.T) {
-			t.Parallel()
-			command := goPackageFailure(test.stdout, test.stderr)
-			command.StdoutTruncated, command.StderrTruncated = test.outCut, test.errCut
-			if test.argv != nil {
-				command.Argv = test.argv
-			}
-			changed := test.changed
-			if changed == "" {
-				changed = "changed/file.go"
-			}
-			f, g := newMergedCheck(t, command, changed)
-			assertNoMergedRerun(t, f, g)
-		})
+func assertRetryNotePresent(t *testing.T, f *fixture) {
+	merges := runsAt(f.runs("t1"), "merge")
+	if len(merges) != 1 || len(mergedNotes(t, f, merges[0])) != 1 {
+		t.Error("retry began before merge note was stored")
+	}
+}
+
+func assertMergedGateRows(t *testing.T, gates []store.Run, merge store.Run, tree string) {
+	for _, run := range gates {
+		if run.Worktree != tree || run.Attempt != merge.Attempt || run.Round != merge.Round || run.ID <= merge.ID {
+			t.Fatalf("retry gate is outside merge: %+v", run)
+		}
 	}
 }
 

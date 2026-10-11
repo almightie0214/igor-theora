@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -114,9 +115,13 @@ func TestPriorTargetSwitchSkipsInputAcrossRuns(t *testing.T) {
 	if err != nil || spent != 85 {
 		t.Fatal(spent, err)
 	}
-	f := newFixture(t, oneTask(), nil)
-	a := &attemptState{task: f.task("t1"), round: 2, conversation: &agent.Conversation{}, priorTarget: second.Target()}
-	spec := f.e.agentSpec(context.Background(), a, "implementer")
+	deps := newPacketDeps(t, oneTask())
+	task, err := deps.Store.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: "t1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &attemptState{task: task, round: 2, conversation: &agent.Conversation{}, priorTarget: second.Target()}
+	spec := New(deps).agentSpec(context.Background(), a, "implementer")
 	if spec.Continued || spec.PriorTarget != second.Target() || spec.Prior != a.conversation {
 		t.Fatal(spec)
 	}
