@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -14,7 +16,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -60,6 +66,217 @@ func awaitSignal(t *testing.T, ch <-chan struct{}) {
 	case <-ch:
 	case <-time.After(5 * time.Second):
 		t.Fatal("signal timeout")
+	}
+}
+
+func limitsConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := config.Save(path, config.Default(dir, config.DefaultRoles(dir))); err != nil {
+		t.Fatal(err)
+	}
+	s, err := store.Open(filepath.Join(dir, "test.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), dir, "unused-test-address", signals)
+	c.wakeSettings = func(string) { t.Error("unexpected wake") }
+	return dir, s, c, uiHandlerControl(s, dir, "127.0.0.1:1234", c.wake, signals, c)
+}
+
+func TestSaveLimitsKeepsOtherKeys(t *testing.T) {
+	t.Parallel()
+	dir, _, c, h := limitsConsole(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	original := `{"roles": {"implementer": {"model":"custom"}}, "limits": {"max_attempts": 7}, "tools": {"run_allow": [["go"]]}}`
+	writeTestFile(t, path, original)
+	wakes := 0
+	c.wakeSettings = func(address string) {
+		wakes++
+		cfg, err := config.Load(path)
+		if address != c.wake || err != nil || cfg.Limits.MaxParallelTasks != 4 {
+			t.Error("wake before save", cfg, err)
+		}
+	}
+	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":4}`); r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	var before, after map[string]json.RawMessage
+	_ = json.Unmarshal([]byte(original), &before)
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &after); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"roles", "tools"} {
+		if string(before[key]) != string(after[key]) {
+			t.Fatal("raw key changed", key)
+		}
+	}
+	cfg, err := config.Load(path)
+	if err != nil || cfg.Limits.MaxAttempts != 7 || wakes != 1 {
+		t.Fatal(cfg, wakes, err)
+	}
+	writeTestFile(t, path, `{"tools":{"unknown":true}}`)
+	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2}`); r.Code != 500 {
+		t.Fatal(r.Code, r.Body)
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || string(data) != `{"tools":{"unknown":true}}` {
+		t.Fatal("failed validation published file", string(data), err)
+	}
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2}`); r.Code != 500 {
+		t.Fatal(r.Code, r.Body)
+	}
+	if wakes != 1 {
+		t.Fatal("failed save woke engine", wakes)
+	}
+}
+
+func TestSettingsLimitsRejectsOutOfRange(t *testing.T) {
+	t.Parallel()
+	dir, _, c, h := limitsConsole(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.wakeSettings = func(string) { t.Error("invalid input woke engine") }
+	for _, body := range []string{`{}`, `{"max_parallel_tasks":null}`, `{"max_parallel_tasks":0}`, `{"max_parallel_tasks":-1}`, `{"max_parallel_tasks":17}`, `{"max_parallel_tasks":1.5}`, `{"max_parallel_tasks":"2"}`, `{"max_parallel_tasks":true}`, `{"max_parallel_tasks":2,"max_attempts":3}`, `{"max_parallel_tasks":2} {}`} {
+		if r := consolePost(h, "/settings/limits", body); r.Code != 400 {
+			t.Fatal(body, r.Code, r.Body)
+		}
+	}
+	r := httptest.NewRequest("POST", "http://localhost:1234/settings/limits", strings.NewReader(`{"max_parallel_tasks":2}`))
+	r.Header.Set("Content-Type", "application/json")
+	r.Header.Set("Sec-Fetch-Site", "cross-site")
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, r)
+	if out.Code != 403 {
+		t.Fatal(out.Code)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(before) != string(after) {
+		t.Fatal("invalid request changed config", err)
+	}
+	asset := servedConsoleText(t, h, "/static/console.js")
+	section := consoleTextSection(t, asset, "if(action==='settings-limits'){", "if(['answer','retry','tell']")
+	requireConsoleSequence(t, section, "input.reportValidity()", "post('/settings/limits',{max_parallel_tasks:Number(input.value)})", "if(result.status!==200)throw", "state.settings.limits=")
+}
+
+func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
+	t.Parallel()
+	dir, s, c, h := limitsConsole(t)
+	gitTest(t, dir, "init", "-b", "main")
+	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n*.sqlite3*\n")
+	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["go","test","./..."]]}`)
+	gitTest(t, dir, "add", ".gitignore", "theora.gate.json")
+	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "fixture")
+	gitTest(t, dir, "branch", "goal/g", "main")
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	if err := config.SaveLimits(path, 1); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"one","spec":"spec","touches":["one.txt"]},{"id":"t2","title":"two","spec":"spec","touches":["two.txt"]},{"id":"t3","title":"three","spec":"spec","touches":["three.txt"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	repo, err := gitops.Open(ctx, dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	reader := newSettingsReader(cfg, logger, func(context.Context, string) (*codex.Client, error) { return nil, codex.ErrNotLoggedIn })
+	initial, err := reader.reload(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ticks, entered := make(chan struct{}, 16), make(chan struct{}, 16)
+	provider := tellScript(func(ctx context.Context, _ codex.Request) (codex.Response, error) {
+		entered <- struct{}{}
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	e := engine.New(engine.Deps{Store: s, Git: repo, Provider: provider, Clock: wakeClock{}, Limits: initial.Limits, Roles: initial.Roles, RunAllow: initial.RunAllow, Reload: reader.reload, ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts, Logger: logger, Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }})
+	done := make(chan error, 1)
+	go func() { done <- e.Run(ctx) }()
+	defer func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("engine did not stop")
+		}
+	}()
+	awaitSignal(t, ticks)
+	awaitSignal(t, entered)
+	c.wakeSettings = func(string) {} // Drive the wake explicitly to inspect the pre-admission boundary without network.
+	limitsRunning(t, ctx, s, 1)
+	for _, step := range []struct {
+		body          string
+		before, after int
+	}{
+		{`{"max_parallel_tasks":2}`, 1, 2},
+		{`{"max_parallel_tasks":1}`, 2, 2},
+		{`{"max_parallel_tasks":3}`, 2, 3},
+	} {
+		if r := consolePost(h, "/settings/limits", step.body); r.Code != 200 {
+			t.Fatal(r.Code, r.Body)
+		}
+		limitsRunning(t, ctx, s, step.before)
+		e.Wake()
+		awaitSignal(t, ticks)
+		limitsRunning(t, ctx, s, step.after)
+		if step.after > step.before {
+			awaitSignal(t, entered)
+		}
+	}
+}
+
+func limitsRunning(t *testing.T, ctx context.Context, s *store.Store, want int) {
+	running, err := s.RunningTasks(ctx)
+	if err != nil || len(running) != want {
+		t.Fatalf("running = %d, want %d: %v", len(running), want, err)
+	}
+	// Lowering the limit cannot interrupt either running Task, nor admit the third.
+	for i, id := range []string{"t1", "t2", "t3"} {
+		task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: id})
+		if err != nil {
+			t.Fatal(err)
+		}
+		expected := graph.ReadyStatus
+		if i < want {
+			expected = graph.Running
+		}
+		if task.Status != expected {
+			t.Fatal(id, task.Status, expected)
+		}
 	}
 }
 

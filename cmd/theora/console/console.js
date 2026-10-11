@@ -836,11 +836,19 @@ async function writeAction(button) {
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction)waitEngine(action);
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
-  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
+  if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-')||action==='settings-limits');
  }catch(error){if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
+ if(action==='settings-limits'){
+  const input=$('max-parallel-tasks');
+  if(!input.reportValidity())throw new Error('병렬 수는 1~16 정수입니다.');
+  const result=await post('/settings/limits',{max_parallel_tasks:Number(input.value)});
+  if(result.status!==200)throw new Error(result.error||'병렬 수 저장 실패');
+  state.settings.limits={max_parallel_tasks:result.max_parallel_tasks};
+  return result;
+ }
  if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);
  if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
