@@ -12,7 +12,6 @@ import (
 )
 
 func TestE2EReviewPacketListsOutsideAllowed(t *testing.T) {
-	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"src/main.go"}, Allowed: []string{`SRC\main.go`}}}, nil)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, req.Items[0].Text, "Allowed paths:", `SRC\\main.go`)
@@ -47,7 +46,6 @@ func TestE2EReviewPacketMatchesAdjacent(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			t.Parallel()
 			f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"src/main.go"}, Allowed: c.allowed}}, nil)
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
 				return allowedWrites([]string{"src/main.go", "src/cause.go", "src/cause_test.go", "src/field.go", "src/missing.go", "elsewhere/setup_test.go", "outside/x.go"}, c.entries), nil
@@ -92,7 +90,6 @@ func allowedWrites(files []string, entries []agent.Adjacent) codex.Response {
 }
 
 func TestMaestroPacketIncludesAllowed(t *testing.T) {
-	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"src/main.go"}, Allowed: []string{"src/", "docs/"}}}, nil)
 	in, err := f.e.maestroInput(f.ctx, f.task("t1"), nil)
 	if err != nil {
