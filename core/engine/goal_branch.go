@@ -10,6 +10,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+type designSyncKey struct{ head, design string }
+
 func goalRef(goal string) (string, error) {
 	return gitops.GoalBranch(goal)
 }
@@ -113,15 +115,23 @@ func (e *Engine) commitGoalDesign(ctx context.Context, goal, start string) (stri
 	if card.Design == "" {
 		return start, nil
 	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	return e.writeGoalDesign(ctx, goal, start, card.Design)
 }
 
+// writeGoalDesign requires mu; initial branch creation takes it above, while
+// design synchronization already holds it through Tick.
 func (e *Engine) writeGoalDesign(ctx context.Context, goal, start, design string) (string, error) {
 	tree, err := e.deps.Git.PrepareGoalDesign(ctx, start)
 	if err != nil {
 		return "", err
 	}
-	return e.deps.Git.CommitGoalDesign(ctx, tree, goal, design)
+	head, err := e.deps.Git.CommitGoalDesign(ctx, tree, goal, design)
+	if err == nil {
+		delete(e.designSynced, goal)
+	}
+	return head, err
 }
 
 // Reconcile the local Goal cards before admitting work or selecting a landing.
@@ -147,9 +157,17 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (done bool, err error) {
 		if !exists {
 			continue
 		}
+		key := designSyncKey{head: head, design: card.Design}
+		if prior, ok := e.designSynced[card.ID]; ok && prior == key {
+			continue
+		}
 		if done, err := e.syncGoalDesign(ctx, card, head); err != nil || !done {
 			return done, err
 		}
+		if e.designSynced == nil {
+			e.designSynced = make(map[string]designSyncKey)
+		}
+		e.designSynced[card.ID] = key
 	}
 	return true, nil
 }
@@ -178,12 +196,18 @@ func (e *Engine) syncGoalDesign(ctx context.Context, card graph.Goal, head strin
 	if found == wantFound && strings.ReplaceAll(string(data), "\r\n", "\n") == strings.ReplaceAll(string(want), "\r\n", "\n") {
 		return true, nil
 	}
-	// A busy merged-tree gate leaves changes pending; CAS protects the head.
+	return e.applyGoalDesign(ctx, card, head, base)
+}
+
+// applyGoalDesign requires mu. A busy merged-tree gate leaves changes pending;
+// CAS protects the head selected before taking the merge lock.
+func (e *Engine) applyGoalDesign(ctx context.Context, card graph.Goal, head, base string) (bool, error) {
 	if !e.mergeMu.TryLock() {
 		return false, nil
 	}
 	defer e.mergeMu.Unlock()
 	var next string
+	var err error
 	if base == "" {
 		next, err = e.writeGoalDesign(ctx, card.ID, head, card.Design)
 	} else {
@@ -191,10 +215,16 @@ func (e *Engine) syncGoalDesign(ctx context.Context, card graph.Goal, head strin
 		tree, err = e.deps.Git.PrepareGoalDesign(ctx, head)
 		if err == nil {
 			next, err = e.deps.Git.ResetGoalDesign(ctx, tree, card.ID, base)
+			if err == nil {
+				delete(e.designSynced, card.ID)
+			}
 		}
 	}
 	if err == nil {
 		err = e.deps.Git.CasBranch(ctx, "goal/"+card.ID, next, head)
+		if err == nil {
+			delete(e.designSynced, card.ID)
+		}
 	}
 	return err == nil, err
 }
