@@ -250,15 +250,7 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 }
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
-	definition, runErr := e.loadGate(ctx, commit)
-	var report gate.Report
-	if runErr == nil {
-		var opts gate.Options
-		opts, runErr = e.gateOptions(ctx, a, definition, compared)
-		if runErr == nil {
-			report, runErr = e.deps.Gate.Run(ctx, path, definition.Commands, opts)
-		}
-	}
+	report, runErr := e.runGate(ctx, a, path, commit, compared)
 	var output gate.Text
 	if runErr != nil {
 		output.Add(runErr.Error() + "\n")
@@ -313,6 +305,20 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		return &agent.RunError{Failure: string(kind), Cause: runErr}
 	}
 	return nil
+}
+
+// runGate executes the committed definition; gate records its partial results
+// even when loading, selecting paths, or running a command fails.
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string) (gate.Report, error) {
+	definition, err := e.loadGate(ctx, commit)
+	if err != nil {
+		return gate.Report{}, err
+	}
+	opts, err := e.gateOptions(ctx, a, definition, compared)
+	if err != nil {
+		return gate.Report{}, err
+	}
+	return e.deps.Gate.Run(ctx, path, definition.Commands, opts)
 }
 
 func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition config.Gate, compared []string) (gate.Options, error) {
