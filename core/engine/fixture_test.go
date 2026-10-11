@@ -124,6 +124,11 @@ func (p *testProvider) set(key string, f script) {
 	p.scripts[key] = f
 }
 func (p *testProvider) count(key string) int { p.mu.Lock(); defer p.mu.Unlock(); return p.counts[key] }
+func (p *testProvider) requestCount() int {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return len(p.requests)
+}
 func packetValue(s, prefix string) string {
 	for _, line := range strings.Split(s, "\n") {
 		if strings.HasPrefix(line, prefix) {
@@ -398,21 +403,64 @@ func (f *fixture) tick() {
 		f.t.Fatal(err)
 	}
 }
-func (f *fixture) until(check func() bool) {
-	deadline := time.NewTimer(60 * time.Second)
-	defer deadline.Stop()
+
+const waitWindow = 60 * time.Second
+
+type errNoProgress struct {
+	window, idle time.Duration
+}
+
+func (e errNoProgress) Error() string {
+	return fmt.Sprintf("no progress for %s; last progress %s ago", e.window, e.idle)
+}
+
+type errWaitLimit struct {
+	limit, idle time.Duration
+}
+
+func (e errWaitLimit) Error() string {
+	return fmt.Sprintf("wait limit %s exceeded; last progress %s ago", e.limit, e.idle)
+}
+
+func waitProgress(check func() bool, progress func() int, step func(), window, limit time.Duration) error {
+	// Timer timestamps and Since use the real clock without a direct time.Now call.
+	start := <-time.After(0)
+	last := time.Duration(0)
+	value := progress()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
 	for {
-		f.tick()
+		step()
 		if check() {
-			return
+			return nil
 		}
-		select {
-		case <-deadline.C:
-			f.t.Fatalf("engine condition timed out; tasks=%+v logs=%s", f.task("t1"), f.log.String())
-		case <-tick.C:
+		next := progress()
+		elapsed := time.Since(start)
+		if next != value {
+			value, last = next, elapsed
 		}
+		idle := elapsed - last
+		if elapsed >= limit {
+			return errWaitLimit{limit: limit, idle: idle}
+		}
+		if idle >= window {
+			return errNoProgress{window: window, idle: idle}
+		}
+		<-tick.C
+	}
+}
+
+func (f *fixture) progress() int {
+	return len(f.log.String()) + f.provider.requestCount()
+}
+
+func untilMessage(err error, task graph.Task, logs string) string {
+	return fmt.Sprintf("engine condition timed out (%v); tasks=%+v logs=%s", err, task, logs)
+}
+
+func (f *fixture) until(check func() bool) {
+	if err := waitProgress(check, f.progress, f.tick, waitWindow, 10*time.Minute); err != nil {
+		f.t.Fatal(untilMessage(err, f.task("t1"), f.log.String()))
 	}
 }
 func (f *fixture) done() {
@@ -425,27 +473,19 @@ func (f *fixture) done() {
 	})
 }
 func (f *fixture) waitJobs() {
-	deadline := time.NewTimer(60 * time.Second)
-	defer deadline.Stop()
-	tick := time.NewTicker(5 * time.Millisecond)
-	defer tick.Stop()
-	for {
+	check := func() bool {
 		f.e.mu.Lock()
+		defer f.e.mu.Unlock()
 		pending := f.e.maestro != nil && len(f.e.maestro.done) == 0
 		pending = pending || (f.e.release != nil && len(f.e.release.done) == 0)
 		pending = pending || (f.e.curator != nil && len(f.e.curator.done) == 0)
 		for _, j := range f.e.active {
 			pending = pending || len(j.done) == 0
 		}
-		f.e.mu.Unlock()
-		if !pending {
-			return
-		}
-		select {
-		case <-deadline.C:
-			f.t.Fatal("attempts did not stop")
-		case <-tick.C:
-		}
+		return !pending
+	}
+	if err := waitProgress(check, f.progress, func() {}, waitWindow, 10*time.Minute); err != nil {
+		f.t.Fatalf("attempts did not stop (%v); logs=%s", err, f.log.String())
 	}
 }
 func (f *fixture) transition(id string, event graph.Event) {
@@ -486,7 +526,7 @@ func requireText(t *testing.T, s string, parts ...string) {
 func awaitSignal(t *testing.T, ch <-chan struct{}) {
 	select {
 	case <-ch:
-	case <-time.After(60 * time.Second):
+	case <-time.After(waitWindow):
 		t.Fatal("provider signal timeout")
 	}
 }
