@@ -22,8 +22,9 @@ func TestGitIdentityOptionsCommit(t *testing.T) {
 	}
 	put(t, path, "file", "local commit with inline identity\n")
 	args := []string{"-c", "user.name=Inline Author", "--literal-pathspecs", "-c", "user.email=inline@local", "commit", "-am", "inline"}
-	_, release := holdGit(t, r, path, false)
+	started, release := holdGit(t, r, path, false)
 	defer release()
+	waitStarted(t, started)
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	if _, err := r.Local(ctx, path, args...); !errors.Is(err, context.DeadlineExceeded) {
