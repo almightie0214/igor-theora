@@ -55,10 +55,16 @@ func (r *Repo) Merge(ctx context.Context, integrationPath, head, candidate strin
 		return "", err
 	}
 	_, err = r.run(ctx, path, nil, nil, "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "merge", "--no-ff", "--no-commit", candidate)
+	message := "Merge task candidate"
 	if err != nil {
-		return "", r.abortMerge(ctx, path, err)
+		var note string
+		note, err = r.mergeBudgetNote(ctx, path, err)
+		if err != nil {
+			return "", err
+		}
+		message += "\n\n" + note
 	}
-	if _, err := r.run(ctx, path, nil, nil, "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "commit", "-q", "-m", "Merge task candidate"); err != nil {
+	if _, err := r.run(ctx, path, nil, nil, "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "commit", "-q", "-m", message); err != nil {
 		return "", r.abortMerge(ctx, path, err)
 	}
 	out, err := r.run(ctx, path, nil, nil, "rev-parse", "HEAD")

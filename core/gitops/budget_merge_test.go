@@ -1,0 +1,234 @@
+package gitops
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func budgetText(core, pkg, cmd int) string {
+	return fmt.Sprintf("{\n  \"core_lines\": %d,\n  \"core_package_lines\": %d,\n  \"cmd_theora_lines\": %d,\n  \"core_packages\": 12,\n  \"sqlite_tables\": 9\n}\n", core, pkg, cmd)
+}
+
+func budgetBranches(t *testing.T, ours, theirs string, other bool) (*Repo, string, string, string, string) {
+	r, dir, _ := repository(t)
+	put(t, dir, "theora.budget.json", budgetText(100, 50, 30))
+	gitTest(t, dir, "add", "theora.budget.json")
+	gitTest(t, dir, "commit", "-qm", "Base budget")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+	path := taskTree(t, r, dir, base)
+	put(t, path, "theora.budget.json", theirs)
+	if other {
+		put(t, path, "file", "candidate\n")
+	}
+	candidate := capture(t, r, path, 1)
+	put(t, dir, "theora.budget.json", ours)
+	if other {
+		put(t, dir, "file", "head\n")
+	}
+	gitTest(t, dir, "add", "-A")
+	gitTest(t, dir, "commit", "-qm", "Raise head budget")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	return r, dir, path, head, candidate
+}
+
+func budgetIntegration(t *testing.T, r *Repo) string {
+	path, err := r.PrepareIntegration(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestMergeResolvesBudgetConflictByMax(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, ours, theirs, want string
+	}{
+		{"different_keys", budgetText(120, 50, 30), budgetText(100, 70, 30), budgetText(120, 70, 30)},
+		{"same_key", budgetText(120, 50, 40), budgetText(150, 70, 30), budgetText(150, 70, 40)},
+		{"ours_order", "{\n  \"sqlite_tables\": 9,\n  \"core_packages\": 12,\n  \"cmd_theora_lines\": 30,\n  \"core_package_lines\": 50,\n  \"core_lines\": 120\n}\n", budgetText(150, 70, 40), "{\n  \"sqlite_tables\": 9,\n  \"core_packages\": 12,\n  \"cmd_theora_lines\": 40,\n  \"core_package_lines\": 70,\n  \"core_lines\": 150\n}\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r, dir, _, head, candidate := budgetBranches(t, tc.ours, tc.theirs, false)
+			path := budgetIntegration(t, r)
+			merged, err := r.Merge(context.Background(), path, head, candidate)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if parents := gitTest(t, path, "show", "-s", "--format=%P", merged); parents != head+" "+candidate {
+				t.Fatal(parents)
+			}
+			data, err := r.FileAt(context.Background(), merged, "theora.budget.json")
+			if err != nil || string(data) != tc.want {
+				t.Fatalf("budget: %s, %v", data, err)
+			}
+			keys, left, _ := parseMergeBudget([]byte(tc.ours))
+			_, right, _ := parseMergeBudget([]byte(tc.theirs))
+			wantMessage := "Merge task candidate\n\n"
+			for _, key := range keys {
+				wantMessage += fmt.Sprintf("budget: max(%s %d, %d)\n", key, left[key], right[key])
+			}
+			if msg := gitTest(t, path, "show", "-s", "--format=%B", merged); msg != strings.TrimSpace(wantMessage) {
+				t.Fatal(msg)
+			}
+			if gitTest(t, dir, "rev-parse", "HEAD") != head || gitTest(t, path, "status", "--porcelain") != "" {
+				t.Fatal("merge advanced head or left a dirty tree")
+			}
+		})
+	}
+}
+
+func TestMergeBudgetConflictWithOtherFilesStillConflicts(t *testing.T) {
+	t.Parallel()
+	r, _, _, head, candidate := budgetBranches(t, budgetText(120, 50, 30), budgetText(150, 70, 30), true)
+	path := budgetIntegration(t, r)
+	_, err := r.Merge(context.Background(), path, head, candidate)
+	var conflict *ErrMergeConflict
+	if !errors.As(err, &conflict) || !reflect.DeepEqual(conflict.Files, []string{"file"}) {
+		t.Fatalf("conflict: %v", err)
+	}
+	if gitTest(t, path, "status", "--porcelain") != "" || gitTest(t, path, "rev-parse", "HEAD") != head {
+		t.Fatal("merge did not abort cleanly")
+	}
+	if _, err := r.run(context.Background(), path, nil, nil, "rev-parse", "--verify", "MERGE_HEAD"); err == nil {
+		t.Fatal("merge still pending")
+	}
+}
+
+func TestMergeBudgetInvalidLeavesConflict(t *testing.T) {
+	t.Parallel()
+	valid := budgetText(120, 50, 30)
+	for _, bad := range []string{
+		strings.Replace(budgetText(150, 70, 30), "\n}", ",\n  \"extra\": 1\n}", 1),
+		strings.Replace(budgetText(150, 70, 30), "150", "150.5", 1),
+		strings.Replace(budgetText(150, 70, 30), "150", "\"150\"", 1),
+		strings.Replace(budgetText(150, 70, 30), "150", "0", 1),
+		strings.Replace(budgetText(150, 70, 30), "150", "-1", 1),
+		strings.Replace(budgetText(150, 70, 30), "150", "null", 1),
+		strings.Replace(budgetText(150, 70, 30), "\n}", ",\n  \"core_lines\": 170\n}", 1),
+		`{"core_lines":150}`,
+		budgetText(150, 70, 30) + `{}`,
+		`[150,70,30,12,9]`,
+	} {
+		for _, side := range []string{"ours", "theirs"} {
+			t.Run(fmt.Sprintf("%s_%d", side, len(bad)), func(t *testing.T) {
+				ours, theirs := valid, bad
+				if side == "ours" {
+					ours, theirs = bad, valid
+				}
+				r, _, tree, head, candidate := budgetBranches(t, ours, theirs, false)
+				path := budgetIntegration(t, r)
+				_, err := r.Merge(context.Background(), path, head, candidate)
+				var conflict *ErrMergeConflict
+				if !errors.As(err, &conflict) || !reflect.DeepEqual(conflict.Files, []string{"theora.budget.json"}) {
+					t.Fatalf("invalid budget accepted: %v", err)
+				}
+				if _, err := r.MergeHead(context.Background(), tree, head); err != nil {
+					t.Fatal(err)
+				}
+				before, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if solved, err := r.ResolveBudgetConflict(context.Background(), tree); err != nil || solved {
+					t.Fatalf("invalid prepare: %v %v", solved, err)
+				}
+				after, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
+				if err != nil || string(after) != string(before) {
+					t.Fatalf("invalid budget changed: %v", err)
+				}
+				files, err := r.ConflictFiles(context.Background(), tree)
+				if err != nil || !reflect.DeepEqual(files, []string{"theora.budget.json"}) {
+					t.Fatalf("invalid budget staged: %v %v", files, err)
+				}
+			})
+		}
+	}
+}
+
+func TestResolveBudgetConflictInWorktree(t *testing.T) {
+	t.Parallel()
+	r, _, tree, head, _ := budgetBranches(t, budgetText(120, 50, 40), budgetText(150, 70, 30), true)
+	ctx := context.Background()
+	files, err := r.MergeHead(ctx, tree, head)
+	if err != nil || !containsBudget(files) {
+		t.Fatalf("prepare did not conflict: %v %v", files, err)
+	}
+	before, err := os.ReadFile(filepath.Join(tree, "file"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if solved, err := r.ResolveBudgetConflict(ctx, tree); err != nil || !solved {
+		t.Fatalf("resolve: %v %v", solved, err)
+	}
+	if got := gitTest(t, tree, "show", ":0:theora.budget.json"); got != strings.TrimSpace(budgetText(150, 70, 40)) {
+		t.Fatal(got)
+	}
+	files, err = r.ConflictFiles(ctx, tree)
+	if err != nil || !reflect.DeepEqual(files, []string{"file"}) || !r.PendingMerge(ctx, tree) {
+		t.Fatalf("other conflict lost: %v %v", files, err)
+	}
+	after, err := os.ReadFile(filepath.Join(tree, "file"))
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("other file changed: %v", err)
+	}
+	if solved, err := r.ResolveBudgetConflict(ctx, tree); err != nil || solved {
+		t.Fatalf("second resolve: %v %v", solved, err)
+	}
+}
+
+func TestResolveBudgetConflictRejectsWorktree(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	tree := taskTree(t, r, dir, base)
+	ctx := context.Background()
+	if _, err := r.ResolveBudgetConflict(ctx, dir); err == nil {
+		t.Fatal("accepted an unowned worktree")
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if solved, err := r.ResolveBudgetConflict(canceled, tree); err == nil || solved {
+		t.Fatalf("canceled resolve: %v %v", solved, err)
+	}
+}
+
+func TestResolveBudgetConflictOnlyRoot(t *testing.T) {
+	t.Parallel()
+	r, dir, _ := repository(t)
+	name := "nested/theora.budget.json"
+	put(t, dir, name, budgetText(100, 50, 30))
+	gitTest(t, dir, "add", name)
+	gitTest(t, dir, "commit", "-qm", "Nested base")
+	base := gitTest(t, dir, "rev-parse", "HEAD")
+	tree := taskTree(t, r, dir, base)
+	put(t, tree, name, budgetText(150, 70, 30))
+	capture(t, r, tree, 1)
+	put(t, dir, name, budgetText(120, 50, 30))
+	gitTest(t, dir, "add", name)
+	gitTest(t, dir, "commit", "-qm", "Nested head")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	ctx := context.Background()
+	if files, err := r.MergeHead(ctx, tree, head); err != nil || !reflect.DeepEqual(files, []string{name}) {
+		t.Fatalf("nested conflict: %v %v", files, err)
+	}
+	before, err := os.ReadFile(filepath.Join(tree, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if solved, err := r.ResolveBudgetConflict(ctx, tree); err != nil || solved {
+		t.Fatalf("nested budget resolved: %v %v", solved, err)
+	}
+	after, err := os.ReadFile(filepath.Join(tree, name))
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("nested budget changed: %v", err)
+	}
+	if files, err := r.ConflictFiles(ctx, tree); err != nil || !reflect.DeepEqual(files, []string{name}) {
+		t.Fatalf("nested conflict staged: %v %v", files, err)
+	}
+}

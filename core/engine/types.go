@@ -50,6 +50,7 @@ type Git interface {
 	Capture(context.Context, string, gitops.Message) (string, error)
 	Salvage(context.Context, string, string, string) (int, error)
 	Merge(context.Context, string, string, string) (string, error)
+	ResolveBudgetConflict(context.Context, string) (bool, error)
 	PrimaryCheckout(context.Context) (string, bool, error)
 	StashCheckout(context.Context, string) error
 	UpdateBranch(context.Context, string, string) error
