@@ -48,6 +48,7 @@
 **받은편지함 (알림 종).** 사람이 볼 것만 모은다: needs_input Task(질문 본문), needs_input이 아닌 blocked Task(사유), Maestro `escalate`·한도 알림(그 Task가 `TaskHandedOver`일 때만, §17.20-1)과 needs_input에 대한 Maestro `answer`("🧭 Maestro 결정", 답의 첫 줄과 Task. Task가 `done`이 아닐 때만. §17.5 Maestro 재량. `telegram` Task가 더한다)(`store.MaestroNotices`. `console-read`가 `MaestroNotice`에 escalate를 낸 maestro run의 `RunID`와 한도 note의 `LimitSeq`를 더한다), `run.state`의 `auth_paused`·`push_failed`. Task 항목을 누르면 해당 Task 상세가 열린다. Goal 카드에는 issue 링크·Task 진행·issue 닫기 실패 안내를 보이며 착륙 단계·결과와 과거 release 결과는 표시하지 않는다. auth_paused는 설정의 Provider 계정 탭으로 가며, push_failed는 문구만 보인다. closed Goal의 Task는 넣지 않는다.
 
 **Task 보드 (스크린샷 1·4).**
+- 보드 위 보기 전환 `상태별 · Goal별 · 그래프`(board-graph). 아래 규칙은 `상태별`이다. `done` Task가 보드에 없다는 규칙은 `상태별`의 것이며, `Goal별`은 열린 Goal의 done Task와 접힌 `끝난 Goal`을, `그래프`는 열린 Goal의 done Task와 다른 Goal 선행을 보인다. 보기 선택은 기억하며, Goal별 묶음과 그래프의 규칙은 `docs/design/board-graph.md` 2·4·5절이다.
 - 필터: Goal 선택(closed·done Goal 제외), 검색(id·제목·spec). 프로젝트 선택은 하나뿐이라 넣지 않는다.
 - 상태 그룹 순서는 `Blocked → Running → Ready → Pending`(사람이 볼 것이 위)이며 그룹은 접힌다. `done` Task와 **closed Goal의 Task는 보드에 없다** (`완료 n →`가 완료 화면으로 간다).
 - 열: Goal(제목·id) / Task id / 제목 / 상태 배지와 보조 문구 / attempt / touches / 갱신(상대 시각, `updated_at`). 보조 문구: blocked는 `!` 표시와 사유 첫 줄(needs_input이면 질문 첫 줄), running은 `<stage> · r<round>`, pending은 `대기: <미완료 선행 Task id들>`, ready는 `다음 선택 예정`.
