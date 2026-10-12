@@ -267,6 +267,57 @@ func TestE2ECleanupAfterDone(t *testing.T) {
 	assertPublishedRange(t, f, value.ExpectedOld, value.New)
 }
 
+func publishHeadSyncedAttempt(t *testing.T, f *fixture) (string, string) {
+	first := seedSyncReviewFix(t, f)
+	head := moveSyncHead(f, "upstream.txt", "new main\n")
+	a := restartSync(t, f)
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("submit", map[string]any{"summary": "Keep synced tree", "tests_run": []string{"fixture"}, "dispositions": []map[string]any{{"finding": 1, "action": "rejected", "reason": "already correct"}}})), nil
+	})
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(1), nil })
+	out := f.e.runAttempt(f.ctx, a, false)
+	if out.err != nil || out.event.Kind != graph.AttemptMerged || f.task("t1").Status != graph.Running {
+		t.Fatal(out, f.task("t1"))
+	}
+	implements := runsAt(f.runs("t1"), "implement")
+	note := readHeadSync(syncEvents(t, f, implements[len(implements)-1].ID))
+	if note == nil || note.Outcome != "merged" || note.From != first.base || note.To != head || note.Candidate == "" {
+		t.Fatal("missing actual merged head sync", note)
+	}
+	return head, out.event.Commit
+}
+
+func TestE2ECleanupAfterDoneWithHeadSync(t *testing.T) {
+	t.Parallel()
+	f, _ := syncFixture(t)
+	head, next := publishHeadSyncedAttempt(t, f)
+	implements := f.provider.count("t1/implementer")
+	reviews := f.provider.count("t1/reviewer")
+	captures, gates := len(runsAt(f.runs("t1"), "capture")), len(runsAt(f.runs("t1"), "gate"))
+	// Stop after durable publication, before done, with the task tree gone.
+	path, branch := f.e.taskTree(f.task("t1"), 1)
+	if err := f.git.RemoveWorktree(f.ctx, path, branch); err != nil {
+		t.Fatal(err)
+	}
+	pushes := 0
+	f.deps.Git = publicationGit{Git: f.git, push: func(context.Context, string, string, string) error {
+		pushes++
+		return errors.New("unexpected second publication")
+	}}
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if task := f.task("t1"); task.Status != graph.Running || task.Attempt != 1 {
+		t.Fatal("published attempt was reset", task)
+	}
+	f.done()
+	assertPublishedRange(t, f, head, next)
+	if pushes != 0 || f.provider.count("t1/implementer") != implements || f.provider.count("t1/reviewer") != reviews || len(runsAt(f.runs("t1"), "capture")) != captures || len(runsAt(f.runs("t1"), "gate")) != gates {
+		t.Fatal("published task executed again")
+	}
+}
+
 // An unchanged first-round capture needs an actual recorded fix origin.
 func recordUnchangedOrigin(t *testing.T, f *fixture) {
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "land", StartedAt: f.clock.Now(), BaseCommit: f.base, CandidateCommit: f.base})

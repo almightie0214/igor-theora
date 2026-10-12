@@ -51,6 +51,7 @@ type attemptState struct {
 	headSyncedRound                           int
 	syncHead                                  bool
 	headNote                                  *headSyncNote
+	headChecks                                []headSyncCheck
 	captureSync                               *captureSyncNote
 	packetBase                                string
 	lessons                                   string

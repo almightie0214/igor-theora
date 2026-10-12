@@ -88,6 +88,29 @@ func seedSyncReviewFix(t *testing.T, f *fixture) *attemptState {
 	return a
 }
 
+func TestRestartHeadSyncRejectsMovedTree(t *testing.T) {
+	t.Parallel()
+	f, _ := syncFixture(t)
+	first := seedSyncReviewFix(t, f)
+	head := moveSyncHead(f, "upstream.txt", "new\n")
+	a := restartSync(t, f)
+	if err := f.e.openStage(f.ctx, a, "implement"); err != nil {
+		t.Fatal(err)
+	}
+	checkHeadMerge(t, f, a, first.base, head, first.candidate)
+	syncRequest(t, f, a)
+	if _, err := f.git.Local(f.ctx, a.worktree, "reset", "--hard", first.candidate); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.e.deps)
+	if _, err := f.e.restartAttempt(f.ctx, f.task("t1")); err == nil || !strings.Contains(err.Error(), "head sync does not match HEAD") {
+		t.Fatal("implement restart accepted a tree missing synced commits", err)
+	}
+}
+
 func TestRestartSyncsCleanHead(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []graph.Failure{graph.Interrupted, graph.ProviderUnavailable} {

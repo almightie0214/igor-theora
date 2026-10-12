@@ -17,6 +17,11 @@ type headSyncNote struct {
 	Candidate string `json:"candidate"`
 }
 
+type headSyncCheck struct {
+	run  int64
+	note headSyncNote
+}
+
 // inspectHead leaves edits and active merges alone. Conflict on a clean tree
 // is aborted here; capture is the place that opens a conflict round.
 func (e *Engine) inspectHead(ctx context.Context, repo *gitops.Repo, goal, worktree, base string) (*headSyncNote, error) {
@@ -108,7 +113,7 @@ func readHeadSync(events []store.Event) *headSyncNote {
 
 // Notes precede metadata validation: the new implement row already names the
 // synced base and candidate, whereas the preceding row still names the old ones.
-func (e *Engine) applyHeadSync(ctx context.Context, a *attemptState, run store.Run, events []store.Event) error {
+func applyHeadSync(a *attemptState, run store.Run, events []store.Event) error {
 	note := readHeadSync(events)
 	if note == nil || note.Outcome != "merged" || run.Stage == "prepare" {
 		return nil
@@ -116,25 +121,37 @@ func (e *Engine) applyHeadSync(ctx context.Context, a *attemptState, run store.R
 	if note.From != a.base || len(note.To) != 40 {
 		return fmt.Errorf("run %d head sync base mismatch", run.ID)
 	}
+	// Restore durable metadata first. A validated merge must be judged against
+	// remote main before old notes demand a task worktree that may be gone.
+	a.headChecks = append(a.headChecks, headSyncCheck{run: run.ID, note: *note})
+	a.base, a.candidate = note.To, note.Candidate
+	a.acceptedBases = append(a.acceptedBases, note.To)
+	a.headSyncedRound = run.Round
+	return nil
+}
+
+func (e *Engine) checkHeadSync(ctx context.Context, a *attemptState) error {
+	if len(a.headChecks) == 0 {
+		return nil
+	}
 	head, err := e.treeHead(ctx, a.worktree)
 	if err != nil {
 		return err
 	}
-	for _, commit := range []string{note.To, note.Candidate} {
-		if commit == "" {
-			continue
-		}
-		included, err := e.deps.Git.IsAncestor(ctx, commit, head)
-		if err != nil {
-			return err
-		}
-		if !included {
-			return fmt.Errorf("run %d head sync does not match HEAD", run.ID)
+	for _, check := range a.headChecks {
+		for _, commit := range []string{check.note.To, check.note.Candidate} {
+			if commit == "" {
+				continue
+			}
+			included, err := e.deps.Git.IsAncestor(ctx, commit, head)
+			if err != nil {
+				return err
+			}
+			if !included {
+				return fmt.Errorf("run %d head sync does not match HEAD", check.run)
+			}
 		}
 	}
-	a.base, a.candidate = note.To, note.Candidate
-	a.acceptedBases = append(a.acceptedBases, note.To)
-	a.headSyncedRound = run.Round
 	return nil
 }
 

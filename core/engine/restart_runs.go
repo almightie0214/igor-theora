@@ -78,7 +78,7 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 	if err != nil {
 		return false, err
 	}
-	if err := e.applyHeadSync(ctx, a, run, events); err != nil {
+	if err := applyHeadSync(a, run, events); err != nil {
 		return false, err
 	}
 	if integrationGate(run) {

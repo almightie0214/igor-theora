@@ -194,5 +194,5 @@ func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {
 	if _, err := e.repo(ctx, a.branch); err != nil {
 		return fmt.Errorf("task branch missing: %w", err)
 	}
-	return nil
+	return e.checkHeadSync(ctx, a)
 }
