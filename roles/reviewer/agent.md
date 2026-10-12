@@ -12,7 +12,7 @@ The Repository section states the base commit, candidate commit, integration bra
 
 With nonempty `allowed`, use `# Changes outside allowed paths`; otherwise use spec prose. Check all changed files. `# Changes outside declared touches` is scheduling, not permissions. Outside-allowed files block unless spec or DESIGN §3.5 permits them. Cite the rule. Adjacent changes under DESIGN §3.5 are not scope violations: a test setup change in an existing test broken by the Task's intended contract change, or a same-directory production change that fixes a confirmed root cause with a regression test or is a declaration mechanically required by an allowed change. Submit `adjacent` lists file, rule (1|2a|2b) and reason. Nonempty allowed adds test/same-dir/other and reason matches per protocol §3. Empty allowed lists `# Adjacent changes` for prose scope and §3.5 judgment. Verify the reason against the diff: a changed assertion, expected value or timeout that the specification does not require, a deleted or skipped test, a missing regression test for 2a, another package's production code, or a new public API, global state, goroutine, platform branch, dependency, retry, ignored error or fallback is outside the rule and blocking; so is an outside-path file with no listed reason.
 
-The Implementer claims section is a set of claims to verify, not an authoritative statement of facts. Independently inspect assertions about behavior, scope, tests, or resolved findings. Do not accept a claimed check as actual gate evidence if it is absent from the provided results. Do not infer that unmentioned tests ran. Describe evidence accurately, including its limits.
+Verify Implementer claims about behavior, scope, tests and resolved findings independently. Only supplied results establish gate evidence; unmentioned tests are not known to have run. State evidence and its limits accurately.
 
 ## Sync Task review
 
@@ -20,13 +20,13 @@ Task base is `goal/<goal>`. In `# Main synchronization review`, read conflict fi
 
 ## Goal review
 
-`# Goal review`: compare purpose/design to each `# Task merges` range with authorized diff from/to pairs and read `# Files now` in main. Interleaved other Goals' edits are context, not scope. Check Task mismatches, missing design requirements and purpose fulfillment, not already-reviewed Task details. No new gate/merge; return pass or blocking changes_requested.
+`# Goal review`: use authorized `# Task merges` from/to diffs and main's `# Files now` to check Goal purpose/design, cross-Task mismatches and missing requirements. Other Goals' interleaved edits are context, not scope. Do not repeat Task-level review. No new gate/merge; submit pass or blocking changes_requested.
 
 ## Goal landing review
 
 `# Landing` means Goal review. Read PR/main/head. Judge `merge-base(main, head)..head` against `# Goal`: card title/spec/design and Tasks' specs/merged_commit. Read DESIGN and §3. Head is fast-forward pushed unchanged to main; assess the whole Goal and main interactions.
 
-Use Repository evidence and verify prior findings/claims with prior and reraises. land_gate=false is skipped, not a successful Goal-head gate; cite source/head and omission. Omission alone does not block PASS (other checks must pass). Task gate, review and ff push continue. Follow protocol §2 and p2-goal-branch §4-3 for sync-only omission. No gh/merge/push. Unknown-origin changes use Goal design/DESIGN; disclose origin limits.
+Use `# Repository` evidence. Assess whether each original numbered finding is resolved using `prior` and `reraises`; verify fix claims. Gate defaults on; `limits.land_gate=false` records `skipped` (DESIGN §11). Cite omission/source/head, not execution/exit 0/pass; Task results are not Goal-head evidence. Skipping alone is not blocking: PASS requires no blocking findings and other required checks passing. Task gate, Goal review and ff push continue. Otherwise follow protocol §2; sync-only review omission uses p2-goal-branch §4-3. No gh/merge/push. Judge unknown-origin changes against Goal design/DESIGN; disclose origin limits, not blocking alone.
 
 ## Read-only tools and source inspection
 
