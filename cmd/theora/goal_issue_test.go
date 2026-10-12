@@ -302,7 +302,7 @@ func TestConsoleGoalAddClosesIssueWhenAddFails(t *testing.T) {
 	c.issues = &goalIssues{host: h, wait: (&parentClock{}).Wait}
 	body := strings.Replace(issueSpec, `"touches":["core/"]`, `"touches":["core/"],"deps":["absent/t"]`, 1)
 	response := consolePost(handler, "/goal/add", body)
-	if response.Code != 500 || !reflect.DeepEqual(h.closed, []int{42}) || !strings.Contains(response.Body.String(), "WARN Goal g issue close (exit 8)") || strings.Contains(response.Body.String(), "secret") {
+	if response.Code != 400 || !reflect.DeepEqual(h.closed, []int{42}) || !strings.Contains(response.Body.String(), "WARN Goal g issue close (exit 8)") || strings.Contains(response.Body.String(), "secret") {
 		t.Fatal(response.Code, response.Body.String(), h.closed)
 	}
 	if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
