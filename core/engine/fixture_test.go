@@ -397,6 +397,16 @@ func (f *fixture) gitResult(ctx context.Context, args ...string) (string, error)
 
 // moveMain publishes a fixture's external commit and refreshes the cached head.
 func (f *fixture) moveMain(next string, ignored ...string) {
+	if g, ok := f.git.(*fakeGit); ok {
+		if next == "HEAD" {
+			next = f.head()
+		}
+		g.moveRemote("main", next)
+		if _, err := g.Fetch(f.ctx, "fixture", "main"); err != nil {
+			f.t.Fatal(err)
+		}
+		return
+	}
 	f.gitCmd("push", "fixture", next+":main")
 	f.gitCmd("fetch", "fixture", "main")
 }

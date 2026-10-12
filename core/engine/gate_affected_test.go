@@ -54,6 +54,11 @@ func setAffectedGate(t *testing.T, f *fixture, mode string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, ok := f.git.(*fakeGit); ok {
+		f.base = f.commit(map[string]string{"theora.gate.json": string(data)})
+		f.moveMain(f.base)
+		return
+	}
 	f.write("theora.gate.json", string(data))
 	f.gitCmd("add", "theora.gate.json")
 	f.gitCmd("commit", "-qm", "Define affected gate")
@@ -69,18 +74,16 @@ func TestE2EGateAffectedUsesAttemptBase(t *testing.T) {
 		requireText(t, req.Items[0].Text, "base_commit: "+f.base)
 		if n == 0 {
 			f.write("during-implement.txt", "advance while attempt is running\n")
-			f.gitCmd("add", "during-implement.txt")
-			f.gitCmd("commit", "-qm", "Advance Goal during implementation")
+			f.commit(nil)
 			f.moveMain("HEAD")
 		}
 		return writeSubmit("t1.txt", "task change\n"), nil
 	})
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.write("external.txt", "new Goal head\n")
-		f.gitCmd("add", "external.txt")
-		f.gitCmd("commit", "-qm", "Advance Goal before merge")
+		f.commit(nil)
 		f.moveMain("HEAD")
-		head = f.gitCmd("rev-parse", "HEAD")
+		head = f.head()
 		return passReview(), nil
 	})
 	f.done()
@@ -137,7 +140,7 @@ func TestEngineAffectedEmptyAndFailureRecorded(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			setAffectedGate(t, f, mode)
 			f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 			if mode == "empty" {
@@ -162,7 +165,7 @@ func TestEngineAffectedEmptyAndFailureRecorded(t *testing.T) {
 }
 
 func TestEngineAffectedLargeListRecorded(t *testing.T) {
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	setAffectedGate(t, f, "many")
 	f.done()
 	gates := runsAt(f.runs("t1"), "gate")

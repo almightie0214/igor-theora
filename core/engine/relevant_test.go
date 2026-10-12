@@ -43,7 +43,7 @@ func (j *testJudge) Choice(ctx context.Context, state string, q codex.JudgeChoic
 }
 
 func relevantFixture(t *testing.T) (*fixture, *testJudge) {
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	for i := 0; i < 12; i++ {
 		f.write(fmt.Sprintf("src/f%02d.go", i), "package src\nfunc value() string { return \"SECRET\" }\n")
 	}
@@ -52,10 +52,15 @@ func relevantFixture(t *testing.T) (*fixture, *testJudge) {
 	}
 	long := "func " + strings.Repeat("長", 150) + "() {}"
 	f.write("src/f00.go", "package src\n"+long+"\n"+strings.Repeat("type T struct { Secret string }\n", 20))
-	f.gitCmd("add", "-f", "src", "test", "tests", "__tests__", "testdata", "vendor", "node_modules", ".theora/a.go", "notes.md")
-	f.gitCmd("commit", "-qm", "Add classifier fixtures")
-	f.gitCmd("push", "fixture", "main")
-	f.base = f.gitCmd("rev-parse", "HEAD")
+	f.commit(nil)
+	f.moveMain("HEAD")
+	f.base = f.head()
+	// The real fixture force-tracked this ignored path; keep it in the
+	// classifier input so its exclusion is still exercised on the fake.
+	g := f.git.(*fakeGit)
+	g.state.mu.Lock()
+	g.state.commits[f.base].files[".theora/a.go"] = []byte("package forbidden\n")
+	g.state.mu.Unlock()
 	j := &testJudge{}
 	f.deps.Judge = j
 	f.e = New(f.deps)
@@ -285,14 +290,13 @@ func checkRelevantInheritance(t *testing.T, continued bool) {
 func TestRelevantFilesSkipCandidateCounts(t *testing.T) {
 	t.Parallel()
 	for _, count := range []int{0, 601} {
-		f := newGitFixture(t, oneTask(), nil)
+		f := newFixture(t, oneTask(), nil)
 		for i := 0; i < count; i++ {
 			f.write(fmt.Sprintf("src/f%d.go", i), "package src")
 		}
 		if count > 0 {
-			f.gitCmd("add", "src")
-			f.gitCmd("commit", "-qm", "Add many sources")
-			f.gitCmd("push", "fixture", "main")
+			f.commit(nil)
+			f.moveMain("HEAD")
 		}
 		j := &testJudge{}
 		f.deps.Judge = j

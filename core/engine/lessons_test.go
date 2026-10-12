@@ -17,19 +17,18 @@ func lessonsBody(text string) string {
 
 func commitLessons(f *fixture, text, message string) string {
 	f.write(lessonsFile, text)
-	f.gitCmd("add", lessonsFile)
-	f.gitCmd("commit", "-qm", message)
-	return f.gitCmd("rev-parse", "HEAD")
+	f.commit(nil)
+	return f.head()
 }
 
 // newLessonsMerge seeds a local digest at prepare and changes it during review.
 // The committed file and merged base also change, but neither can replace the
 // prepare selection in the merged tree gate round or after reset.
 func newLessonsMerge(t *testing.T) (*fixture, *mergedCheck) {
-	f, g := newMergedFix(t)
+	f, g := newGitMergedFix(t)
 	f.write(".theora/lessons/digest.md", strings.Replace(lessonsAtPrepare, "10.0", "10", 1))
 	f.base = commitLessons(f, lessonsAtPrepare, "Add lessons")
-	f.gitCmd("push", "fixture", "main")
+	f.moveMain("HEAD")
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			head := strings.Replace(lessonsAtPrepare, "prepare base marker", "integration head marker", 1)
@@ -61,7 +60,7 @@ func TestLessonsReadFromBaseCommit(t *testing.T) {
 		f.done()
 		assertMergedFixDone(t, f, g)
 		_, next := mergedFixRecord(t, f)
-		if !strings.Contains(f.gitCmd("show", next.Base+":"+lessonsFile), "integration head marker") {
+		if !strings.Contains(strings.TrimSpace(f.fileAt(next.Base, lessonsFile)), "integration head marker") {
 			t.Fatal("fixture did not change lessons on the new base")
 		}
 		implementer := 0
@@ -101,7 +100,7 @@ func TestLessonsReadFromBaseCommit(t *testing.T) {
 // checkLessonsFiles reads local digest files in a temporary project.
 func checkLessonsFiles(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{task: f.task("t1")}
 	header := "<!-- theora-lessons through=12 -->\n"
 	cases := []struct{ name, text, reason string }{

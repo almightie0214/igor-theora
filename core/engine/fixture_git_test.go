@@ -1,7 +1,9 @@
 package engine
 
 import (
+	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -31,6 +33,11 @@ func (f *fixture) commit(files map[string]string) string {
 	for name, body := range files {
 		f.write(name, body)
 	}
+	if _, ok := f.git.(*fakeGit); !ok {
+		f.gitCmd("add", "-A")
+		f.gitCmd("commit", "-qm", "Fixture change")
+		return f.head()
+	}
 	id, err := f.git.Capture(f.ctx, f.dir, gitops.Message{Summary: "Fixture change", Task: "g1/t1", Attempt: 1, Round: 1})
 	if err != nil {
 		f.t.Fatal(err)
@@ -39,6 +46,9 @@ func (f *fixture) commit(files map[string]string) string {
 }
 
 func (f *fixture) head() string {
+	if _, ok := f.git.(*fakeGit); !ok {
+		return f.gitCmd("rev-parse", "HEAD")
+	}
 	id, err := f.git.Head(f.ctx)
 	if err != nil {
 		f.t.Fatal(err)
@@ -60,6 +70,70 @@ func (f *fixture) fileAt(commit, path string) string {
 		f.t.Fatal(err)
 	}
 	return string(data)
+}
+
+func (f *fixture) emptyCommit() string {
+	g, ok := f.git.(*fakeGit)
+	if !ok {
+		f.gitCmd("commit", "--allow-empty", "-qm", "Move fixture head")
+		return f.head()
+	}
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	old := g.state.worktrees[f.dir].head
+	next := g.state.commit([]string{old}, g.state.commits[old].files)
+	g.state.setHead(f.dir, next)
+	return next
+}
+
+func (f *fixture) resetHead(commit string) {
+	g, ok := f.git.(*fakeGit)
+	if !ok {
+		f.gitCmd("reset", "--hard", commit)
+		return
+	}
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	record, ok := g.state.commits[commit]
+	if !ok {
+		f.t.Fatal("unknown reset commit")
+	}
+	if err := fakeWriteTree(f.dir, record.files); err != nil {
+		f.t.Fatal(err)
+	}
+	g.state.setHead(f.dir, commit)
+}
+
+func (f *fixture) remoteHead() string {
+	id, err := f.git.RemoteHead(context.Background(), "fixture", "main")
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+func (f *fixture) treeHead(path string) string {
+	id, err := f.git.WorktreeHead(f.ctx, path)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return id
+}
+
+func (f *fixture) parents(commit string) []string {
+	ids, err := f.git.CommitParents(f.ctx, commit)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return ids
+}
+
+func (f *fixture) commitCount(base, head string) string {
+	ids, _, err := f.git.RevList(f.ctx, base, head)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	return fmt.Sprint(len(ids))
 }
 
 func (f *fixture) calls(method string) []string {
@@ -146,6 +220,31 @@ func TestFixtureFakeAccessors(t *testing.T) {
 	}
 	if f.head() != id {
 		t.Fatal("failure was not consumed once")
+	}
+}
+
+func TestFixtureFakeRevisionAccessors(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	first := f.commit(map[string]string{"note.txt": "unchanged file\n"})
+	next := f.emptyCommit()
+	if next == first || f.head() != next || f.treeHead(f.dir) != next || f.branchHead("main") != next {
+		t.Fatal("empty commit did not advance the checkout")
+	}
+	if got := f.parents(next); len(got) != 1 || got[0] != first || f.commitCount(f.base, next) != "2" {
+		t.Fatal("wrong revision ancestry", got)
+	}
+	if f.fileAt(first, "note.txt") != f.fileAt(next, "note.txt") {
+		t.Fatal("empty commit changed files")
+	}
+	f.moveMain("HEAD")
+	f.resetHead(first)
+	if f.head() != first || f.treeHead(f.dir) != first || f.branchHead("main") != first || f.remoteHead() != next {
+		t.Fatal("reset changed the wrong refs")
+	}
+	f.cancel()
+	if f.remoteHead() != next {
+		t.Fatal("published head cannot be inspected after cancellation")
 	}
 }
 

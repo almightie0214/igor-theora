@@ -12,7 +12,7 @@ import (
 
 func checkMergedFixSync(t *testing.T) {
 	t.Parallel()
-	f, g := newMergedFix(t)
+	f, g := newGitMergedFix(t)
 	a := seedMergedBoundary(t, f)
 	openMergedImplement(t, f, a, true)
 	before, old := a.base, a.candidate
@@ -80,7 +80,7 @@ func checkRoundOneSyncPacket(t *testing.T) {
 }
 
 func checkHeadMerge(t *testing.T, f *fixture, a *attemptState, before, head, old string) string {
-	merged := f.gitCmd("-C", a.worktree, "rev-parse", "HEAD")
+	merged := f.treeHead(a.worktree)
 	if a.base != head || a.candidate != merged || merged == old {
 		t.Fatalf("sync state: %+v", a)
 	}

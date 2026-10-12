@@ -94,8 +94,7 @@ func seedNestedMergeGate(t *testing.T, f *fixture) (*attemptState, string) {
 		t.Fatal(err)
 	}
 	f.write("other.txt", "other branch change\n")
-	f.gitCmd("add", "other.txt")
-	f.gitCmd("commit", "-qm", "Advance main")
+	f.commit(nil)
 	f.moveMain("HEAD")
 	head, err := f.git.Head(f.ctx)
 	if err != nil {
@@ -116,7 +115,7 @@ func seedNestedMergeGate(t *testing.T, f *fixture) (*attemptState, string) {
 
 func TestRestartNestedMergeGateStartsIntegrationAgain(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	a, path := seedNestedMergeGate(t, f)
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {

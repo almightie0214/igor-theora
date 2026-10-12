@@ -13,7 +13,7 @@ import (
 
 func TestMaestroAddGoalSuggestsTouches(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	name := "docs/suggest.md"
 	if err := os.MkdirAll(filepath.Join(f.dir, "docs"), 0700); err != nil {
 		t.Fatal(err)
@@ -21,8 +21,7 @@ func TestMaestroAddGoalSuggestsTouches(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.dir, filepath.FromSlash(name)), []byte("spec\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	f.gitCmd("add", name)
-	f.gitCmd("commit", "-m", "Candidate path")
+	f.commit(nil)
 	// A working-tree-only file must not be suggested.
 	if err := os.WriteFile(filepath.Join(f.dir, "untracked.go"), []byte("x"), 0600); err != nil {
 		t.Fatal(err)

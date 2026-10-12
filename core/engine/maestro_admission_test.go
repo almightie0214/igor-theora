@@ -117,7 +117,7 @@ func TestMaestroOneAtATimeOutsideAttemptSlots(t *testing.T) {
 
 func TestMaestroReset(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	blockForMaestro(f, "t1")
 	path := filepath.Join(f.dir, ".theora", "worktrees", "maestro")
 	if err := f.git.AddWorktree(f.ctx, path, "", f.base); err != nil {

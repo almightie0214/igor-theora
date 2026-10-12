@@ -14,13 +14,21 @@ import (
 
 func newMergedFix(t *testing.T) (*fixture, *mergedCheck) {
 	f, g := newMergedCheck(t, goPackageFailure("--- FAIL: TestChanged\nFAIL\texample.org/project/changed\t0.100s\n", ""), "changed/file.go")
+	return mergedFixFixture(t, f, g)
+}
+
+func newGitMergedFix(t *testing.T) (*fixture, *mergedCheck) {
+	f, g := newGitMergedCheck(t, goPackageFailure("--- FAIL: TestChanged\nFAIL\texample.org/project/changed\t0.100s\n", ""), "changed/file.go")
+	return mergedFixFixture(t, f, g)
+}
+
+func mergedFixFixture(t *testing.T, f *fixture, g *mergedCheck) (*fixture, *mergedCheck) {
 	f.e.deps.Limits.MaxFixRounds = 2
 	f.deps = f.e.deps
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.write("external.txt", "new head\n")
-			f.gitCmd("add", "external.txt")
-			f.gitCmd("commit", "-qm", "Advance before merge")
+			f.commit(nil)
 			f.moveMain("HEAD")
 		} else {
 			merge, next := mergedFixRecord(t, f)
@@ -55,7 +63,7 @@ func checkMergedRequest(t *testing.T, f *fixture, req codex.Request, fresh bool)
 	if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.Running {
 		t.Errorf("task changed: %+v", task)
 	}
-	if f.gitCmd("-C", merge.Worktree, "rev-parse", "HEAD") != next.Candidate {
+	if f.treeHead(merge.Worktree) != next.Candidate {
 		t.Error("implement did not move to merged tree")
 	}
 	text := req.Items[len(req.Items)-1].Text
@@ -77,7 +85,7 @@ func checkMergedRequest(t *testing.T, f *fixture, req codex.Request, fresh bool)
 	if !retainedCall {
 		t.Error("fix round discarded the implementer conversation")
 	}
-	if f.gitCmd("rev-parse", "main") != next.Base {
+	if f.branchHead("main") != next.Base {
 		t.Error("unchecked merged tree advanced main")
 	}
 }
@@ -92,7 +100,7 @@ func assertMergedFixDone(t *testing.T, f *fixture, g *mergedCheck) {
 	if err := checkImplementOrder(runs); err != nil {
 		t.Fatal(err)
 	}
-	if f.gitCmd("rev-parse", next.Candidate+"^1") != next.Base || f.gitCmd("rev-parse", next.Candidate+"^2") != merge.CandidateCommit {
+	if f.parents(next.Candidate)[0] != next.Base || f.parents(next.Candidate)[1] != merge.CandidateCommit {
 		t.Error("wrong merge parents")
 	}
 }
@@ -113,7 +121,7 @@ func checkMergedFixRows(t *testing.T, runs []store.Run, merge store.Run, next *m
 
 func TestE2EMergedGateFailureContinuesAttempt(t *testing.T) {
 	t.Parallel()
-	f, g := newMergedFix(t)
+	f, g := newGitMergedFix(t)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("changed/file.go", "candidate\n"), nil
@@ -193,7 +201,7 @@ func TestRestartAfterMergedGateContinue(t *testing.T) {
 	for _, mode := range []string{"merge boundary", "before request", "requested"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f, g := newMergedFix(t)
+			f, g := newGitMergedFix(t)
 			a := seedMergedBoundary(t, f)
 			if mode != "merge boundary" {
 				openMergedImplement(t, f, a, mode == "requested")
@@ -232,7 +240,7 @@ func TestProviderFailureAfterMergedGateContinue(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, g := newMergedFix(t)
+			f, g := newGitMergedFix(t)
 			a := seedMergedBoundary(t, f)
 			openMergedImplement(t, f, a, requested)
 			closeProviderRun(t, f, a.runID, graph.ProviderUnavailable)

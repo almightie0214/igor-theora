@@ -143,7 +143,7 @@ func checkOutputRestart(t *testing.T, discard bool) {
 
 func TestAttemptOutputsRemainAfterMergeCloseError(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.deps.RunAllow = [][]string{childArgs("pass")}
 	f.e = New(f.deps)
 	// Use the real store with a failing SQL update, not an alternate store API.
@@ -174,7 +174,7 @@ func TestAttemptOutputsRemainAfterMergeCloseError(t *testing.T) {
 	f.tick()
 	f.waitJobs()
 	task := f.task("t1")
-	if task.Status != graph.Running || task.MergedCommit != "" || f.gitCmd("rev-parse", "fixture/main") == f.base {
+	if task.Status != graph.Running || task.MergedCommit != "" || f.remoteHead() == f.base {
 		t.Fatalf("done without result: %+v", task)
 	}
 	merge := runsAt(f.runs("t1"), "merge")

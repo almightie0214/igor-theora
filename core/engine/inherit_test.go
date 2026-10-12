@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -159,7 +160,7 @@ func TestInheritContinuesConversation(t *testing.T) {
 }
 
 func checkInheritTalk(t *testing.T) {
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxTotalTokens = 20
 	// Inheritance exercises the consuming merged-gate failure at the round cap.
@@ -167,7 +168,7 @@ func checkInheritTalk(t *testing.T) {
 	f.setGate(childArgs("fail-merged"))
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			f.gitCmd("commit", "--allow-empty", "-qm", "move head before merged gate")
+			f.emptyCommit()
 			f.moveMain("HEAD")
 		}
 		return passReview(), nil
@@ -209,7 +210,7 @@ func checkInheritTalk(t *testing.T) {
 }
 
 func checkInheritContextFresh(t *testing.T) {
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -626,6 +627,12 @@ func seedChildCommit(t *testing.T) (*fixture, graph.Task, string, string, string
 }
 
 func commitInTree(f *fixture, path, name string) {
+	if _, ok := f.git.(*fakeGit); ok {
+		if _, err := f.git.Capture(f.ctx, path, gitops.Message{Summary: "record " + name, Task: "g1/t1", Attempt: 1, Round: 1}); err != nil {
+			f.t.Fatal(err)
+		}
+		return
+	}
 	if out, err := f.git.Local(f.ctx, path, "add", name); err != nil {
 		f.t.Fatalf("add %s: %v\n%s", name, err, out)
 	}
@@ -764,15 +771,14 @@ func TestInheritRejectsInheritedHead(t *testing.T) {
 
 func TestInheritMovedHeadKeepsTalk(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 3
 	f.e.deps.Limits.MaxTotalTokens = 20
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		text := requestText(req)
 		if n == 0 {
 			f.write("other.txt", "moved\n")
-			f.gitCmd("add", "other.txt")
-			f.gitCmd("commit", "-qm", "move integration head")
+			f.commit(nil)
 			f.moveMain("HEAD")
 			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "kept.txt"), "kept\n")
 			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
@@ -797,14 +803,13 @@ func TestInheritMovedHeadKeepsTalk(t *testing.T) {
 
 func TestInheritOutputOnlySurvivesRestart(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxTotalTokens = 40
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.write("other.txt", "moved\n")
-			f.gitCmd("add", "other.txt")
-			f.gitCmd("commit", "-qm", "move integration head")
+			f.commit(nil)
 			f.moveMain("HEAD")
 			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "kept.txt"), "kept\n")
 			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))

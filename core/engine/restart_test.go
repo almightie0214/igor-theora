@@ -203,7 +203,7 @@ func TestRestartInvalidMaterialResets(t *testing.T) {
 	for _, cause := range []string{"owner", "branch", "events", "order"} {
 		t.Run(cause, func(t *testing.T) {
 			t.Parallel()
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			_, a := seedRestartAttempt(t, f)
 			switch cause {
 			case "owner":
@@ -211,7 +211,9 @@ func TestRestartInvalidMaterialResets(t *testing.T) {
 					t.Fatal(err)
 				}
 			case "branch":
-				f.gitCmd("update-ref", "-d", "refs/heads/"+a.branch)
+				if err := f.git.DeleteTaskBranch(f.ctx, a.branch); err != nil {
+					t.Fatal(err)
+				}
 			case "events":
 				// Notes are parsed by the usage trigger at INSERT. Use a request
 				// so Reset, which validates every event, rejects the malformed JSON.

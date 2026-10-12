@@ -39,8 +39,7 @@ func scriptMergedReviewFix(t *testing.T, f *fixture) agent.Disposition {
 		}
 		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "1. rejected: "+disposition.Reason)
 		f.write("external.txt", "new head\n")
-		f.gitCmd("add", "external.txt")
-		f.gitCmd("commit", "-qm", "Advance after review fix")
+		f.commit(nil)
 		f.moveMain("HEAD")
 		return response(toolCall("submit_review", map[string]any{
 			"verdict": "pass", "findings": []agent.Finding{{Severity: "minor", File: "t1.txt", Summary: "Check behavior", Reason: "Nonblocking note"}}, "summary": "Accept implementation with a minor note", "prior": []agent.PriorFinding{{Finding: 1, Resolved: true, Reason: "Accept implementation"}},
@@ -76,7 +75,13 @@ func TestMergedContinueKeepsReviewDispositions(t *testing.T) {
 	for _, mode := range []string{"live", "merge boundary", "requested", "submitted"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f, g := newMergedFix(t)
+			var f *fixture
+			var g *mergedCheck
+			if mode == "live" {
+				f, g = newMergedFix(t)
+			} else {
+				f, g = newGitMergedFix(t)
+			}
 			f.e.deps.Limits.MaxFixRounds = 3
 			f.deps = f.e.deps
 			disposition := scriptMergedReviewFix(t, f)

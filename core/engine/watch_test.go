@@ -13,7 +13,14 @@ import (
 )
 
 func newWatchFixture(t *testing.T, tasks []graph.Task) *fixture {
-	f := newGitFixture(t, tasks, nil)
+	return configureWatchFixture(t, newGitFixture(t, tasks, nil))
+}
+
+func newFakeWatchFixture(t *testing.T, tasks []graph.Task) *fixture {
+	return configureWatchFixture(t, newFixture(t, tasks, nil))
+}
+
+func configureWatchFixture(t *testing.T, f *fixture) *fixture {
 	f.write(".theora/roles/babysitter/agent.md", strings.Repeat("Only advise on grounded deviations from the task. ", 100))
 	f.deps.Roles.Babysitter = Role{Provider: "codex", Model: "babysitter", ContextTokens: 166667}
 	f.e = New(f.deps)
@@ -193,7 +200,7 @@ func TestWatchProviderFailureIsScoped(t *testing.T) {
 	for _, kind := range []graph.Failure{graph.ProviderRejected, graph.ProviderUnavailable} {
 		t.Run(string(kind), func(t *testing.T) {
 			t.Parallel()
-			f := newWatchFixture(t, oneTask())
+			f := newFakeWatchFixture(t, oneTask())
 			a := watchAttempt(t, f)
 			f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) {
 				if kind == graph.ProviderRejected {
@@ -315,7 +322,7 @@ func TestResetClosesOpenWatchRun(t *testing.T) {
 
 func TestWatchNoProgressClosesRun(t *testing.T) {
 	t.Parallel()
-	f := newWatchFixture(t, oneTask())
+	f := newFakeWatchFixture(t, oneTask())
 	a := watchAttempt(t, f)
 	f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) { return response(), nil })
 	if text, err := f.e.watchCallback(a, "")(f.ctx, "first_write", "trace"); text != "" || failure(err) != graph.NoProgress {
@@ -335,7 +342,7 @@ func TestWatchNoProgressClosesRun(t *testing.T) {
 
 func TestWatchCancellationClosesRun(t *testing.T) {
 	t.Parallel()
-	f := newWatchFixture(t, oneTask())
+	f := newFakeWatchFixture(t, oneTask())
 	a := watchAttempt(t, f)
 	ctx, cancel := context.WithCancel(f.ctx)
 	f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) {

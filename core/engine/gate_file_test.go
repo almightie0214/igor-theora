@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -11,7 +13,7 @@ import (
 
 func TestGateUsesBaseCommitFile(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.setGate(childArgs("fail"))
 	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 	// Neither the primary checkout nor the candidate may weaken its own gate.
@@ -30,7 +32,7 @@ func TestGateUsesBaseCommitFile(t *testing.T) {
 		t.Fatalf("gate runs: %+v", gates)
 	}
 	requireText(t, gates[0].Result, "scripted gate failure", `"passed":false`)
-	if f.provider.count("t1/reviewer") != 0 || f.gitCmd("rev-parse", "main") != f.base {
+	if f.provider.count("t1/reviewer") != 0 || f.branchHead("main") != f.base {
 		t.Fatal("failed candidate reached review or advanced branch")
 	}
 }
@@ -40,7 +42,7 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 	for _, mode := range []string{"fail", "missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			f.e.deps.Limits.MaxAttempts = 1
 			f.e.deps.Limits.MaxFixRounds = 1
 			head := ""
@@ -49,15 +51,16 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 				case "fail":
 					f.setGate(childArgs("fail"))
 				case "missing":
-					f.gitCmd("rm", "theora.gate.json")
-					f.gitCmd("commit", "-qm", "Remove gate at new head")
+					if err := os.Remove(filepath.Join(f.dir, "theora.gate.json")); err != nil {
+						t.Fatal(err)
+					}
+					f.commit(nil)
 				case "invalid":
 					f.write("theora.gate.json", `{"commands":[]}`)
-					f.gitCmd("add", "theora.gate.json")
-					f.gitCmd("commit", "-qm", "Invalid gate at new head")
+					f.commit(nil)
 				}
 				f.moveMain("HEAD")
-				head = f.gitCmd("rev-parse", "refs/remotes/fixture/main")
+				head = f.remoteHead()
 				return passReview(), nil
 			})
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
@@ -73,7 +76,7 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 				reason = "theora.gate.json at " + head
 			}
 			requireText(t, gates[1].Result, reason, `"passed":false`)
-			if f.gitCmd("rev-parse", "main") != head {
+			if f.branchHead("main") != head {
 				t.Fatal("failed merged gate advanced branch")
 			}
 		})
@@ -117,16 +120,17 @@ func TestMissingGateFileFailsGate(t *testing.T) {
 	for _, mode := range []string{"missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			if mode == "missing" {
-				f.gitCmd("rm", "theora.gate.json")
+				if err := os.Remove(filepath.Join(f.dir, "theora.gate.json")); err != nil {
+					t.Fatal(err)
+				}
 			} else {
 				f.write("theora.gate.json", `{"commands":[]}`)
-				f.gitCmd("add", "theora.gate.json")
 			}
-			f.gitCmd("commit", "-qm", "Unusable base gate")
-			f.gitCmd("push", "fixture", "main")
-			base := f.gitCmd("rev-parse", "HEAD")
+			f.commit(nil)
+			f.moveMain("HEAD")
+			base := f.head()
 			f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 			f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 				return writeSubmit("theora.gate.json", gateFile(childArgs("pass"))), nil
@@ -152,11 +156,10 @@ func TestMissingGateFileFailsGate(t *testing.T) {
 
 func TestGateFileTimeout(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.write("theora.gate.json", `{"commands":[`+gateFileCommand(childArgs("tree", "heartbeat"))+`],"timeout":"50ms"}`)
-	f.gitCmd("add", "theora.gate.json")
-	f.gitCmd("commit", "-qm", "Short gate timeout")
-	f.gitCmd("push", "fixture", "main")
+	f.commit(nil)
+	f.moveMain("HEAD")
 	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	gates := runsAt(f.runs("t1"), "gate")

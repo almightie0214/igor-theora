@@ -31,7 +31,7 @@ func TestCaptureSyncDoesNotCrossRunBoundary(t *testing.T) {
 	for _, boundary := range []string{"completed_capture", "stage", "round"} {
 		t.Run(boundary, func(t *testing.T) {
 			t.Parallel()
-			f, _ := syncFixture(t)
+			f, _ := fakeSyncFixture(t)
 			a, _ := seedCaptureSync(t, f, "before_merge")
 			if boundary == "completed_capture" {
 				if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {

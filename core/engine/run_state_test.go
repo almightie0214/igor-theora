@@ -65,11 +65,7 @@ func TestRunStateShowsAuthPause(t *testing.T) {
 
 func TestRunStatePushFailureCountsAndClears(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
-	f.gitCmd("remote", "add", "origin", f.dir)
-	f.gitCmd("config", "branch.main.remote", "origin")
-	f.gitCmd("config", "branch.main.merge", "refs/heads/main")
-	f.gitCmd("update-ref", "refs/remotes/origin/main", f.base)
+	f := newFixture(t, oneTask(), nil)
 	g := &pushGit{Git: f.git, upstreamErr: errors.New("lookup failed")}
 	f.e.deps.Git = g
 	f.e.statePush(true)
@@ -81,8 +77,6 @@ func TestRunStatePushFailureCountsAndClears(t *testing.T) {
 		t.Fatalf("push state: %+v", state)
 	}
 	g.upstreamErr = nil
-	// The successful push publishes the Goal branch into this same repository.
-	f.gitCmd("branch", "fixture/main", f.base)
 	g.engine = f.e
 	f.e.statePush(false)
 	if readState(t, f).PushFailed != nil {

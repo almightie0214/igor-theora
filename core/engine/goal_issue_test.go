@@ -280,12 +280,12 @@ func assertIssueCloseNotes(t *testing.T, f *fixture, last, stage string, failed 
 func TestE2EIssueFailureDoesNotBlockMerge(t *testing.T) {
 	for _, op := range []string{"edit", "comment"} {
 		t.Run(op, func(t *testing.T) {
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			h := setIssueHost(f)
 			h.fail = op
 			f.done()
 			task := f.task("t1")
-			if task.MergedCommit == "" || task.Status != graph.Done || f.gitCmd("rev-parse", "fixture/main") != task.MergedCommit {
+			if task.MergedCommit == "" || task.Status != graph.Done || f.remoteHead() != task.MergedCommit {
 				t.Fatal(task)
 			}
 			requireText(t, f.log.String(), `"level":"WARN"`, `"goal":"g1"`, `"event":"merge_`+op+`"`, `"exit":5`)

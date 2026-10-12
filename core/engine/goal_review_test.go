@@ -127,7 +127,7 @@ func TestMaestroGoalReviewNormalizesPathDepth(t *testing.T) {
 
 func TestE2EGoalReviewPassCompletesTask(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, twoReviewTasks(), nil)
+	f := newFixture(t, twoReviewTasks(), nil)
 	h := &testHosting{f: f}
 	f.e.deps.Hosting = h
 	f.until(func() bool { runs := f.runs("goal-review"); return len(runs) > 0 && runs[0].Status != "running" })
@@ -137,7 +137,7 @@ func TestE2EGoalReviewPassCompletesTask(t *testing.T) {
 	f.done()
 	task := f.task("goal-review")
 	runs := f.runs(task.ID)
-	if task.Status != graph.Done || task.Attempt != 0 || len(runs) != 1 || runs[0].Stage != "goal_review" || runs[0].Status != "succeeded" || task.MergedCommit != f.gitCmd("rev-parse", "fixture/main") {
+	if task.Status != graph.Done || task.Attempt != 0 || len(runs) != 1 || runs[0].Stage != "goal_review" || runs[0].Status != "succeeded" || task.MergedCommit != f.remoteHead() {
 		t.Fatalf("pass: %+v %+v", task, runs)
 	}
 	path, _ := f.e.taskTree(task, 1)

@@ -17,6 +17,14 @@ import (
 
 func syncFixture(t *testing.T) (*fixture, *mergedCheck) {
 	f := newGitFixture(t, oneTask(), nil)
+	return configureSyncFixture(f)
+}
+
+func fakeSyncFixture(t *testing.T) (*fixture, *mergedCheck) {
+	return configureSyncFixture(newFixture(t, oneTask(), nil))
+}
+
+func configureSyncFixture(f *fixture) (*fixture, *mergedCheck) {
 	f.setGate([]string{"go", "test", "./..."})
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 	f.e.deps.Gate = g
@@ -25,10 +33,9 @@ func syncFixture(t *testing.T) (*fixture, *mergedCheck) {
 
 func moveSyncHead(f *fixture, path, content string) string {
 	f.write(path, content)
-	f.gitCmd("add", path)
-	f.gitCmd("commit", "-qm", "Advance sync head")
+	f.commit(nil)
 	f.moveMain("HEAD")
-	return f.gitCmd("rev-parse", "HEAD")
+	return f.head()
 }
 
 func syncEvents(t *testing.T, f *fixture, id int64) []store.Event {

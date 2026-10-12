@@ -32,20 +32,22 @@ func (g holdGate) Run(ctx context.Context, _ string, _ [][]string, _ gate.Option
 
 func commitOnMain(f *fixture, path, body string) string {
 	f.write(path, body)
-	f.gitCmd("add", path)
-	f.gitCmd("commit", "-qm", path)
-	return f.gitCmd("rev-parse", "HEAD")
+	f.commit(nil)
+	return f.head()
 }
 
 func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 	t.Parallel()
 	t.Run("release", func(t *testing.T) {
 		t.Parallel()
-		f := newGitFixture(t, oneTask(), nil)
+		f := newFixture(t, oneTask(), nil)
 		newer := commitOnMain(f, "docs/note.md", "note\n")
-		f.gitCmd("branch", "release", f.base)
+		g := f.git.(*fakeGit)
+		g.state.mu.Lock()
+		g.state.branches["release"] = f.base
+		g.state.mu.Unlock()
 		f.deps.Revision = func() string { return newer }
-		f.gitCmd("reset", "--hard", f.base)
+		f.resetHead(f.base)
 		f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 			t.Error("older head was built")
 			return gate.CommandResult{}, nil
@@ -60,9 +62,9 @@ func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 	})
 	t.Run("integration", func(t *testing.T) {
 		t.Parallel()
-		f := newGitFixture(t, oneTask(), nil)
+		f := newFixture(t, oneTask(), nil)
 		newer := commitOnMain(f, "docs/note.md", "note\n")
-		f.gitCmd("reset", "--hard", f.base)
+		f.resetHead(f.base)
 		f.deps.Revision = func() string { return newer }
 		f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 			t.Error("older head was built")
@@ -102,7 +104,7 @@ func TestRebuildWritesRevisionFile(t *testing.T) {
 	t.Parallel()
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
-		f := newGitFixture(t, oneTask(), nil)
+		f := newFixture(t, oneTask(), nil)
 		enableBuild(f)
 		head := commitOnMain(f, "core/change.go", "package change\n")
 		f.tick()
@@ -126,7 +128,7 @@ func TestRebuildWritesRevisionFile(t *testing.T) {
 	})
 	t.Run("write failure", func(t *testing.T) {
 		t.Parallel()
-		f := newGitFixture(t, oneTask(), nil)
+		f := newFixture(t, oneTask(), nil)
 		enableBuild(f)
 		f.e.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
 			if argv[0] == "go" {
@@ -218,7 +220,7 @@ func TestBinaryRevisionIgnoresStaleRevisionFile(t *testing.T) {
 	if got := BinaryRevision(); got == head {
 		t.Fatal("stale revision file was used")
 	}
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	enableBuild(f)
 	built := commitOnMain(f, "core/change.go", "package change\n")
 	binary := runtimeBinary(f, built)

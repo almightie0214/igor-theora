@@ -112,7 +112,7 @@ func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
 }
 func TestE2ENoSubmitFailsAttempt(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -125,7 +125,7 @@ func TestE2ENoSubmitFailsAttempt(t *testing.T) {
 	if f.provider.count("t1/implementer") != 2 || len(runsAt(f.runs("t1"), "capture")) != 0 {
 		t.Fatal("missing submission did not stop at the agent's empty-response limit")
 	}
-	if f.gitCmd("rev-parse", "main") != f.base {
+	if f.branchHead("main") != f.base {
 		t.Fatal("missing submission advanced main")
 	}
 }
@@ -173,7 +173,7 @@ func TestE2ENoProgress(t *testing.T) {
 }
 func TestE2EMergeConflictKeepsAttempt(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	external := ""
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -185,10 +185,9 @@ func TestE2EMergeConflictKeepsAttempt(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.write("base.txt", "external\n")
-			f.gitCmd("add", "base.txt")
-			f.gitCmd("commit", "-qm", "External concurrent change")
+			f.commit(nil)
 			f.moveMain("HEAD")
-			external = f.gitCmd("rev-parse", "HEAD")
+			external = f.head()
 		}
 		return passReview(), nil
 	})

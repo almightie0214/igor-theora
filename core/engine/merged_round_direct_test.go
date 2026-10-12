@@ -49,7 +49,7 @@ func TestMergedGateUnchangedRoundAfterHeadMove(t *testing.T) {
 	_, next := mergedFixRecord(t, f)
 	checkDirectMergedRound(t, f, g, next.Candidate)
 	merged := f.task("t1").MergedCommit
-	if merged == next.Candidate || g.commits[1] != merged || f.gitCmd("rev-parse", merged+"^1") != head || f.gitCmd("rev-parse", merged+"^2") != next.Candidate {
+	if merged == next.Candidate || g.commits[1] != merged || f.parents(merged)[0] != head || f.parents(merged)[1] != next.Candidate {
 		t.Fatal("merge did not integrate new head with M and gate that tree")
 	}
 	merges := runsAt(f.runs("t1"), "merge")
@@ -64,10 +64,9 @@ func TestMergedGateUnchangedRoundAfterHeadMove(t *testing.T) {
 
 func moveDirectHead(f *fixture) string {
 	f.write("external2.txt", "another head\n")
-	f.gitCmd("add", "external2.txt")
-	f.gitCmd("commit", "-qm", "Advance during merged round")
+	f.commit(nil)
 	f.moveMain("HEAD")
-	return f.gitCmd("rev-parse", "HEAD")
+	return f.head()
 }
 
 func checkDirectMergedRound(t *testing.T, f *fixture, g *mergedCheck, candidate string) {
@@ -126,8 +125,7 @@ func TestMergedGateChangedRoundRunsGateAndReview(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.write("external.txt", "new head\n")
-			f.gitCmd("add", "external.txt")
-			f.gitCmd("commit", "-qm", "Advance before merge")
+			f.commit(nil)
 			f.moveMain("HEAD")
 		} else {
 			requireText(t, req.Items[0].Text, "base_commit: "+head, "Diff: "+head+"..")
@@ -158,7 +156,7 @@ func TestMergedGateChangedRoundRunsGateAndReview(t *testing.T) {
 
 func TestMergedGateUnchangedRoundWithoutPassedGateRunsGate(t *testing.T) {
 	t.Parallel()
-	f, g := newMergedFix(t)
+	f, g := newGitMergedFix(t)
 	seedMergedBoundary(t, f)
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {

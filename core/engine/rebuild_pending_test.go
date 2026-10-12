@@ -42,7 +42,7 @@ func enableBuild(f *fixture) {
 }
 
 func newWaitingBuild(t *testing.T, finishImplement <-chan struct{}, paths ...string) (*fixture, chan struct{}) {
-	f := newGitFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	g := waitingGate{make(chan struct{}), make(chan struct{})}
 	f.deps.Gate = g
 	enableBuild(f)

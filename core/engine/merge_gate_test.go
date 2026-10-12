@@ -28,7 +28,7 @@ func (g *mergedCheck) Run(_ context.Context, tree string, commands [][]string, _
 		return gate.Report{Passed: true, Commands: []gate.CommandResult{{Argv: commands[0]}}}, nil
 	}
 	g.trees = append(g.trees, tree)
-	g.commits = append(g.commits, g.f.gitCmd("-C", tree, "rev-parse", "HEAD"))
+	g.commits = append(g.commits, g.f.treeHead(tree))
 	n := len(g.trees)
 	if g.after != nil {
 		g.after(n)
@@ -44,12 +44,18 @@ func goPackageFailure(stdout, stderr string) gate.CommandResult {
 }
 
 func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*fixture, *mergedCheck) {
-	f := newGitFixture(t, oneTask(), nil)
+	return mergedCheckFixture(t, newFixture(t, oneTask(), nil), command, changed)
+}
+
+func newGitMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*fixture, *mergedCheck) {
+	return mergedCheckFixture(t, newGitFixture(t, oneTask(), nil), command, changed)
+}
+
+func mergedCheckFixture(t *testing.T, f *fixture, command gate.CommandResult, changed string) (*fixture, *mergedCheck) {
 	f.write("go.mod", "module example.org/project\n\ngo 1.26\n")
-	f.gitCmd("add", "go.mod")
-	f.gitCmd("commit", "-qm", "Set module path")
-	f.gitCmd("push", "fixture", "main")
-	f.base = f.gitCmd("rev-parse", "HEAD")
+	f.commit(nil)
+	f.moveMain("HEAD")
+	f.base = f.head()
 	f.setGate(command.Argv)
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{1: command}}
 	f.e.deps.Gate = g
@@ -68,8 +74,7 @@ func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*
 	})
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		f.write("external.txt", "new head\n")
-		f.gitCmd("add", "external.txt")
-		f.gitCmd("commit", "-qm", "Advance integration before merge")
+		f.commit(nil)
 		f.moveMain("HEAD")
 		return passReview(), nil
 	})
@@ -150,7 +155,7 @@ func assertNoMergedRerun(t *testing.T, f *fixture, g *mergedCheck) {
 	if f.task("t1").BlockedReason != string(graph.MergedGateFailed) || merges[0].Failure != graph.MergedGateFailed || gates[1].Failure != graph.MergedGateFailed {
 		t.Fatalf("wrong failure: %+v", f.task("t1"))
 	}
-	if f.gitCmd("rev-parse", "main") == g.commits[0] {
+	if f.branchHead("main") == g.commits[0] {
 		t.Fatal("failed tree advanced integration")
 	}
 }
@@ -173,11 +178,11 @@ func assertMergedGateRows(t *testing.T, gates []store.Run, merge store.Run, tree
 func TestMergedGateRerunOncePerMerge(t *testing.T) {
 	t.Parallel()
 	command := goPackageFailure("FAIL\texample.org/project/other\t0.100s\n", "")
-	f, g := newMergedCheck(t, command, "changed/file.go")
+	f, g := newGitMergedCheck(t, command, "changed/file.go")
 	g.failures[3] = command
 	g.after = func(n int) {
 		if n == 2 {
-			f.gitCmd("commit", "--allow-empty", "-qm", "Move head after rerun")
+			f.emptyCommit()
 			f.moveMain("HEAD")
 		}
 	}

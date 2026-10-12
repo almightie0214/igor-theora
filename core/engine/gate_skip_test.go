@@ -126,7 +126,7 @@ func (g *skipGateInputs) Run(ctx context.Context, dir string, commands [][]strin
 }
 
 func newSkipFixture(t *testing.T) (*fixture, *attemptState, string) {
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	inputs := &skipGateInputs{}
 	f.deps.Gate, f.e.deps.Gate = inputs, inputs
 	setAffectedGate(t, f, "select")
@@ -145,10 +145,8 @@ func newSkipFixture(t *testing.T) (*fixture, *attemptState, string) {
 	f.write("b/b.go", "package b\nconst Value = 0\n")
 	f.write("a/a_test.go", "package a\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value < 0 { t.Fatal(Value) } }\n")
 	f.write("b/b_test.go", "package b\nimport \"testing\"\nfunc TestValue(t *testing.T) { if Value == 1 { t.Fatal(Value) } }\n")
-	f.gitCmd("add", ".")
-	f.gitCmd("commit", "-qm", "Seed skip gate")
-	f.gitCmd("push", "fixture", "main")
-	f.base = f.gitCmd("rev-parse", "HEAD")
+	f.base = f.commit(nil)
+	f.moveMain(f.base)
 	a := seedSubmittedAttempt(t, f)
 	writeSkipTree(t, a, "a/a.go", "package a\nconst Value = 1\n")
 	writeSkipTree(t, a, "b/b.go", "package b\nconst Value = 1\n")
@@ -207,8 +205,7 @@ func TestGateSkipsPassedPackages(t *testing.T) {
 			writeSkipTree(t, a, "b/b.go", "package b\nconst Value = 2\n")
 			if mode == "capture_sync" {
 				f.write("external.txt", "upstream\n")
-				f.gitCmd("add", "external.txt")
-				f.gitCmd("commit", "-qm", "Move main")
+				f.commit(nil)
 				f.moveMain("HEAD")
 			}
 			if mode == "gate_changed" {

@@ -188,7 +188,7 @@ func startStageRow(t *testing.T, f *fixture, a *attemptState, stage string) int6
 
 func TestRestartAfterAdoptedCaptureGoesDirectlyToGate(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	a := seedSubmittedAttempt(t, f)
 	startStageRow(t, f, a, "capture")
 	candidate, err := f.git.Capture(f.ctx, a.worktree, gitops.Message{Summary: a.submit.Summary, Task: "g1/t1", Attempt: 1, Round: 1})
@@ -226,7 +226,7 @@ func TestRestartCaptureUsesWorktreeHead(t *testing.T) {
 		t.Run(map[bool]string{false: "before commit", true: "after commit"}[committed], func(t *testing.T) {
 			t.Parallel()
 
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			a := seedSubmittedAttempt(t, f)
 			startStageRow(t, f, a, "capture")
 			candidate := ""

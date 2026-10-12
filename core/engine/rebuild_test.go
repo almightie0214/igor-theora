@@ -91,8 +91,7 @@ func testRebuildPath(t *testing.T, path string) {
 
 func commitBuildFile(f *fixture, path, body string) {
 	f.write(path, body)
-	f.gitCmd("add", path)
-	f.gitCmd("commit", "-qm", "Change build fixture")
+	f.commit(nil)
 }
 
 func checkBuildCommand(t *testing.T, f *fixture, dir string, argv []string, call int, opts gate.Options) {
@@ -182,12 +181,11 @@ func TestRebuildDisabledWithoutProjectRevision(t *testing.T) {
 
 func TestRebuildUsesProjectExecutor(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	f.write("go.mod", "module buildfixture\n\ngo 1.22\n")
 	f.write("cmd/theora/main.go", "package main\nfunc main() {}\n")
-	f.gitCmd("add", "go.mod", "cmd/theora/main.go")
-	f.gitCmd("commit", "-qm", "Define build command fixture")
+	f.commit(nil)
 	f.e = New(f.deps)
 	var restart *ErrRestartInto
 	if err := f.e.checkRebuild(f.ctx); err != nil {
@@ -204,7 +202,7 @@ func TestRebuildUsesProjectExecutor(t *testing.T) {
 
 func TestRebuildCommandTimeoutNotRestart(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	entered := make(chan struct{})
 	f.deps.BuildCommand = func(ctx context.Context, _ string, _ []string, _ gate.Options) (gate.CommandResult, error) {

@@ -70,7 +70,7 @@ func TestE2ECompletedAttemptBecomesDoneDuringCancellation(t *testing.T) {
 	if err := f.e.Run(f.ctx); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled Run returned %v", err)
 	}
-	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != f.gitCmd("rev-parse", "refs/remotes/fixture/main") {
+	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != f.remoteHead() {
 		t.Fatalf("completed attempt lost during shutdown: %+v", task)
 	}
 	if len(f.runs("t2")) != 0 {
@@ -79,7 +79,7 @@ func TestE2ECompletedAttemptBecomesDoneDuringCancellation(t *testing.T) {
 }
 func TestE2EResetClosesOpenMergeAndGate(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	path := filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a1")

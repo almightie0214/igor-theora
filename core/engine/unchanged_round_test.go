@@ -21,7 +21,7 @@ func unchangedSubmit(dispositions ...agent.Disposition) codex.Response {
 
 func TestUnchangedRoundRerunsGate(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.setGate(childArgs("fail-once", filepath.Join(t.TempDir(), "gate-marker")))
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -48,7 +48,7 @@ func TestUnchangedRoundRerunsGate(t *testing.T) {
 
 func TestUnchangedRoundReturnsToReview(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	findings := []agent.Finding{
 		{Severity: "blocking", File: "t1.txt", Summary: "Check behavior", Reason: "Needs evidence"},
 		{Severity: "blocking", File: "t1.txt", Summary: "Check scope", Reason: "Needs scope evidence"},
@@ -90,7 +90,7 @@ func TestUnchangedRoundReturnsToReview(t *testing.T) {
 
 func TestFirstRoundWithoutChangesIsEmptyCandidate(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -112,7 +112,7 @@ func TestFirstRoundWithoutChangesIsEmptyCandidate(t *testing.T) {
 	if err := json.Unmarshal([]byte(capture.Result), &result); err != nil {
 		t.Fatal(err)
 	}
-	if result.Unchanged || f.gitCmd("rev-parse", "HEAD") != f.base || f.provider.count("t1/reviewer") != 0 {
+	if result.Unchanged || f.head() != f.base || f.provider.count("t1/reviewer") != 0 {
 		t.Fatal("empty first round was treated as an existing candidate")
 	}
 }
@@ -123,7 +123,7 @@ func TestUnchangedRoundsRespectLimit(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
 
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 1
 			if stage == "gate" {
 				f.setGate(childArgs("fail"))
@@ -160,7 +160,7 @@ func TestUnchangedRoundsRespectLimit(t *testing.T) {
 			if capture.Status != "succeeded" {
 				t.Fatalf("unchanged capture failed instead of retrying %s: %+v", stage, capture)
 			}
-			if f.gitCmd("rev-parse", "HEAD") != f.base {
+			if f.head() != f.base {
 				t.Fatal("exhausted rounds advanced main")
 			}
 		})
@@ -191,7 +191,7 @@ func checkUnchangedCapture(t *testing.T, f *fixture) string {
 	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit != first.Candidate {
 		t.Fatalf("unchanged fix did not finish the original attempt: %+v", task)
 	}
-	if got := f.gitCmd("rev-list", "--count", f.base+"..refs/remotes/fixture/main"); got != "1" {
+	if got := f.commitCount(f.base, f.remoteHead()); got != "1" {
 		t.Fatalf("unchanged fix created extra commits: %s", got)
 	}
 	return first.Candidate

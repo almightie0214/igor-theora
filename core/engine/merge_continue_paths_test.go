@@ -36,7 +36,7 @@ func TestMergedContinueUsesLastRerun(t *testing.T) {
 
 func TestRestartMergeWithoutContinueRedoesMerge(t *testing.T) {
 	t.Parallel()
-	f, g := newMergedFix(t)
+	f, g := newGitMergedFix(t)
 	a := seedMergeReady(t, f)
 	if err := f.e.openStage(f.ctx, a, "merge"); err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func TestRestartMergeWithoutContinueRedoesMerge(t *testing.T) {
 	if prior == nil || prior.entry != "merge" || !prior.restartedMerge || prior.base != outer.base || prior.candidate != outer.candidate {
 		t.Fatalf("interrupted merge routing: %+v %s", prior, f.log.String())
 	}
-	if f.gitCmd("-C", outer.worktree, "rev-parse", "HEAD") != outer.candidate || f.gitCmd("rev-parse", "main") == commit {
+	if f.treeHead(outer.worktree) != outer.candidate || f.branchHead("main") == commit {
 		t.Fatal("interrupted merge moved worktree or branch")
 	}
 	g.failures = nil
@@ -90,15 +90,14 @@ func TestMergedContinueRejectsUnexpectedTaskHead(t *testing.T) {
 	if err := os.WriteFile(path, []byte("unexpected commit"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	f.gitCmd("-C", a.worktree, "add", "extra.txt")
-	f.gitCmd("-C", a.worktree, "commit", "-qm", "Commit outside merged tree")
-	head := f.gitCmd("-C", a.worktree, "rev-parse", "HEAD")
+	commitInTree(f, a.worktree, "extra.txt")
+	head := f.treeHead(a.worktree)
 	f.e.continueMergedRound(a)
 	err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) })
 	if failure(err) != graph.InternalError {
 		t.Fatalf("unexpected HEAD accepted: %v", err)
 	}
-	if f.provider.count("t1/implementer") != 1 || f.gitCmd("-C", a.worktree, "rev-parse", "HEAD") != head {
+	if f.provider.count("t1/implementer") != 1 || f.treeHead(a.worktree) != head {
 		t.Fatal("invalid HEAD was discarded or sent to provider")
 	}
 	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
@@ -111,7 +110,7 @@ func TestMergedContinueValidatesNestedGateBeforeBaseChange(t *testing.T) {
 	f, _ := newMergedFix(t)
 	seedMergedBoundary(t, f)
 	runs := f.runs("t1")
-	runs[len(runs)-1].BaseCommit = f.gitCmd("rev-parse", "main")
+	runs[len(runs)-1].BaseCommit = f.branchHead("main")
 	a := &attemptState{worktree: runs[0].Worktree, round: 1}
 	if _, err := f.e.readAttemptRuns(f.ctx, a, runs); err == nil {
 		t.Fatal("accepted nested gate with new base rather than merge inputs")
@@ -120,7 +119,7 @@ func TestMergedContinueValidatesNestedGateBeforeBaseChange(t *testing.T) {
 
 func TestNextAttemptInheritsMergedContinueBase(t *testing.T) {
 	t.Parallel()
-	f, _ := newMergedFix(t)
+	f, _ := newGitMergedFix(t)
 	f.e.deps.Limits.MaxAttempts = 3
 	a := seedMergedBoundary(t, f)
 	_, next := mergedFixRecord(t, f)
@@ -148,7 +147,7 @@ func TestNextAttemptInheritsMergedContinueBase(t *testing.T) {
 	if err := f.e.stage(f.ctx, b, "prepare", func() error { return f.e.prepare(f.ctx, b) }); err != nil {
 		t.Fatal(err)
 	}
-	if b.base != next.Base || f.gitCmd("-C", b.worktree, "rev-parse", "HEAD") != next.Candidate || task.Attempt != 2 {
+	if b.base != next.Base || f.treeHead(b.worktree) != next.Candidate || task.Attempt != 2 {
 		t.Fatalf("inherit lost merge base: %+v", b)
 	}
 	prepare := runsAt(f.runs("t1"), "prepare")
@@ -165,7 +164,7 @@ func TestNextAttemptInheritsMergedContinueBase(t *testing.T) {
 
 func TestE2EProviderStopInMergedRound(t *testing.T) {
 	t.Parallel()
-	f, g := newMergedFix(t)
+	f, g := newGitMergedFix(t)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("changed/file.go", "candidate\n"), nil

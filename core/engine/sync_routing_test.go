@@ -10,7 +10,7 @@ import (
 
 func TestSyncAfterRequestlessReviewEntry(t *testing.T) {
 	t.Parallel()
-	f, g := syncFixture(t)
+	f, g := fakeSyncFixture(t)
 	first := seedSyncReviewFix(t, f)
 	if err := f.e.interruptOpenRuns(f.ctx, f.task("t1")); err != nil {
 		t.Fatal(err)

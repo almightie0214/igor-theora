@@ -163,8 +163,23 @@ func pendingMergedHead(t *testing.T) {
 		t.Fatal("Goal merge triggered rebuild or failed to finish")
 	}
 	// Only bringing the Goal into project.branch makes its code buildable.
-	f.gitCmd("merge", "--no-edit", goalHead)
-	head := f.gitCmd("rev-parse", "main")
+	if _, ok := f.git.(*fakeGit); ok {
+		old := f.head()
+		path, err := f.git.PrepareIntegration(f.ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		next, err := f.git.Merge(f.ctx, path, old, goalHead)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.git.FastForwardCheckout(f.ctx, f.dir, next, old); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		f.gitCmd("merge", "--no-edit", goalHead)
+	}
+	head := f.branchHead("main")
 	f.tick()
 	if f.e.building == nil || f.e.building.head != head {
 		t.Fatal("landed core did not rebuild")
@@ -187,7 +202,7 @@ func pendingHead(t *testing.T, mode string) {
 		path = "docs/next.md"
 	}
 	commitBuildFile(f, path, "new head\n")
-	head := f.gitCmd("rev-parse", "HEAD")
+	head := f.head()
 	if mode == "failure" {
 		f.e.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
 			return gate.CommandResult{}, errors.New("new head fails")
@@ -206,7 +221,7 @@ func pendingHead(t *testing.T, mode string) {
 			// The completed result is deliberately not collected until HEAD has moved.
 			awaitBuild(t, f.e.building)
 			commitBuildFile(f, "core/last.go", "last head\n")
-			head = f.gitCmd("rev-parse", "HEAD")
+			head = f.head()
 			f.tick()
 			if f.e.building == nil || f.e.building.head != head {
 				t.Fatal("head moved during build was missed")
