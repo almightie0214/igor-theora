@@ -38,10 +38,6 @@ func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQue
 	return answers, codex.JudgeUsage{Requests: (len(qs) + 39) / 40, InputTokens: 99}, err
 }
 
-func (j *testJudge) Choice(ctx context.Context, state string, q codex.JudgeChoice) (string, float64, codex.JudgeUsage, error) {
-	return "none", .8, codex.JudgeUsage{Requests: 1, InputTokens: 99}, nil
-}
-
 func relevantFixture(t *testing.T) (*fixture, *testJudge) {
 	f := newFixture(t, oneTask(), nil)
 	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\nOffline digest\n")

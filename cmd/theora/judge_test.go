@@ -39,9 +39,6 @@ func TestRunJudgeFailsOpen(t *testing.T) {
 	if _, _, err := judge.Nouls(context.Background(), "s", nil); !errors.Is(err, engine.ErrJudgeOff) {
 		t.Fatal("keyless Nouls", err)
 	}
-	if _, _, _, err := judge.Choice(context.Background(), "s", codex.JudgeChoice{}); !errors.Is(err, engine.ErrJudgeOff) {
-		t.Fatal("keyless Choice", err)
-	}
 	writeTestFile(t, name, `{"api_key":"test-key"}`)
 	first := judge.Revision()
 	if !judge.Ready() || judgeClient(judge).Key != "test-key" || strings.Contains(first, "test-key") {
