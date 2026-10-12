@@ -39,8 +39,8 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.Status != "" && run.Status != "running" {
 		return 0, fmt.Errorf("start run requires running status")
 	}
-	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true}[run.Stage]) || run.Round < 0 {
-		return 0, fmt.Errorf("start run requires positive attempt (maestro, brief, watch and curate may use zero) and nonnegative round")
+	if err := checkRunStage(run); err != nil {
+		return 0, err
 	}
 	if run.StartedAt.IsZero() {
 		return 0, fmt.Errorf("start run requires a nonzero start time")
@@ -55,6 +55,16 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 		return 0, fmt.Errorf("read run id: %w", err)
 	}
 	return id, nil
+}
+
+func checkRunStage(run Run) error {
+	if run.Stage == "goal_review" {
+		return fmt.Errorf("Goal review requires StartGoalReviewRun to pin design")
+	}
+	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true}[run.Stage]) || run.Round < 0 {
+		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch and curate may use zero) and nonnegative round")
+	}
+	return nil
 }
 
 // FinishRun closes an open run once. Result is the stage's JSON, retained verbatim.

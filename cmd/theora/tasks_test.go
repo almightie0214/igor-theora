@@ -64,7 +64,7 @@ func TestGoalAddIsAllOrNothing(t *testing.T) {
 	}
 	code, _, _ = invoke(t, dir, "goal", "add", path)
 	tasks, err := s.Tasks(context.Background(), "g")
-	if code != 1 || err != nil || len(tasks) != 2 || tasks[0].Status != graph.ReadyStatus || tasks[1].Status != graph.Pending {
+	if code != 1 || err != nil || len(tasks) != 3 || tasks[0].ID != "goal-review" || tasks[1].Status != graph.ReadyStatus || tasks[2].Status != graph.Pending {
 		t.Fatalf("duplicate/atomic graph: %d %v %v", code, tasks, err)
 	}
 }
@@ -151,7 +151,7 @@ func TestGoalCloseMarksRemainingTasks(t *testing.T) {
 	}
 	code, out, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "close", "g", "replaced by g2")
 	after, err := s.Tasks(ctx, "g")
-	if code != 0 || out != "Closed 3 tasks\n" || stderr != "" || err != nil || len(after) != len(before) {
+	if code != 0 || out != "Closed 4 tasks\n" || stderr != "" || err != nil || len(after) != len(before) {
 		t.Fatalf("close: %d %q %s; tasks=%+v err=%v", code, out, stderr, after, err)
 	}
 	for i, task := range before {

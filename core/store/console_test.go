@@ -41,7 +41,7 @@ func TestConsoleReadQueries(t *testing.T) {
 		}
 	}
 	times, err := s.TaskTimes(ctx)
-	if err != nil || len(times) != 2 || times["g/a"] == "" {
+	if err != nil || len(times) != 3 || times["g/a"] == "" {
 		t.Fatalf("times: %+v %v", times, err)
 	}
 }

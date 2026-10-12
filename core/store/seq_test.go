@@ -65,7 +65,7 @@ func TestGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "1:theora-briefer,2:theora-babysitter,3:g,4:h\n1:theora-briefer/briefer,2:theora-babysitter/babysitter,3:g/c,4:g/a,5:g/b,6:h/e,7:h/d"
+	want := "1:theora-briefer,2:theora-babysitter,3:g,4:h\n1:theora-briefer/briefer,2:theora-babysitter/babysitter,3:g/c,4:g/a,5:g/b,6:g/goal-review,7:h/e,8:h/d,9:h/goal-review"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
@@ -78,7 +78,7 @@ func TestGoalSeqAssignedInOrder(t *testing.T) {
 	if _, err := s.CloseGoal(ctx, "h", "finished", "human"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateGoal(ctx, []byte(strings.Replace(seqGoal("g", "c", "a", "b"), "short", "new title", 1)), "human"); err != nil {
+	if _, err := s.UpdateGoal(ctx, []byte(strings.Replace(string(reviewGoalJSON(t, s, "g", "")), "\"title\":\"Goal\"", "\"title\":\"new title\"", 1)), "human"); err != nil {
 		t.Fatal(err)
 	}
 	if after := seqState(t, s); after != before {
@@ -97,7 +97,7 @@ func TestGoalSeqAssignedInOrder(t *testing.T) {
 	}
 	addSeqGoal(t, s, seqGoal("i", "t"))
 	goal, err := s.GoalBySeq(ctx, 5)
-	task, taskErr := s.TaskBySeq(ctx, 8)
+	task, taskErr := s.TaskBySeq(ctx, 10)
 	if err != nil || taskErr != nil || goal.ID != "i" || task.GoalID != "i" {
 		t.Fatal(goal, task, err, taskErr)
 	}

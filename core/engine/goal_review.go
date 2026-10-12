@@ -1,0 +1,249 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type goalReviewResult struct {
+	Needs     string          `json:"needs,omitempty"`
+	Findings  []agent.Finding `json:"findings"`
+	AddedTask string          `json:"added_task,omitempty"`
+	Verdict   string          `json:"verdict"`
+	Summary   string          `json:"summary"`
+}
+
+// Called under mu. Unreviewed Tasks never enter the attempt admission list.
+func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([]graph.TaskRef, error) {
+	var out []graph.TaskRef
+	for _, r := range ready {
+		if r.ID != "goal-review" {
+			out = append(out, r)
+			continue
+		}
+		run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
+		if err != nil && !errors.Is(err, store.ErrRunNotFound) {
+			return nil, err
+		}
+		if err == nil && run.Status == "succeeded" && run.Result != "" {
+			fix, err := e.applyGoalReview(ctx, r, run)
+			if err != nil {
+				return nil, err
+			}
+			if fix {
+				out = append(out, r)
+			}
+			continue
+		}
+		if e.goalReview != nil || !e.canStart() {
+			continue
+		}
+		if err == nil && run.Status == "running" {
+			continue
+		}
+		if err := e.startGoalReview(ctx, r); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func (e *Engine) applyGoalReview(ctx context.Context, r graph.TaskRef, run store.Run) (bool, error) {
+	var value goalReviewResult
+	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+		return false, err
+	}
+	if value.Needs == "fix" {
+		return true, nil
+	}
+	if value.Verdict != "pass" {
+		return false, fmt.Errorf("Goal review %d has invalid result", run.ID)
+	}
+	return false, e.completeGoalReview(ctx, r)
+}
+
+func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error {
+	task, err := e.deps.Store.Task(ctx, r)
+	if err != nil {
+		return err
+	}
+	head, err := e.goalHead(ctx, r.GoalID)
+	if err != nil {
+		return err
+	}
+	if err := e.deps.Store.CompleteReviewedTask(ctx, r.GoalID, r.ID, head, e.deps.Clock.Now()); err != nil {
+		return err
+	}
+	e.mergedIssue(ctx, task, graph.Event{Kind: graph.ReviewPassed, Commit: head})
+	return nil
+}
+
+func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
+	goal, err := e.deps.Store.Goal(ctx, r.GoalID)
+	if err != nil {
+		return err
+	}
+	task, err := e.deps.Store.Task(ctx, r)
+	if err != nil {
+		return err
+	}
+	id, design, err := e.deps.Store.StartGoalReviewRun(ctx, r.GoalID, r.ID, store.DesignHash(goal.Design), e.deps.Clock.Now())
+	if err != nil || id == 0 {
+		return err
+	}
+	goal.Design = design
+	workCtx, cancel := context.WithCancel(ctx)
+	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: id}
+	e.goalReview = j
+	go func() {
+		defer cancel()
+		j.done <- e.runGoalReview(workCtx, task, goal, id)
+		e.Wake()
+	}()
+	return nil
+}
+
+func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.Goal, id int64) error {
+	// The reserved release snapshot is separate from the retained landing tree (land).
+	a := &attemptState{task: task, stage: "goal_review", runID: id, worktree: filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "release")}
+	var result agent.Result
+	head, err := e.goalHead(ctx, task.GoalID)
+	a.base, a.candidate = head, head
+	var packet string
+	var ranges []agent.DiffRange
+	if err == nil {
+		packet, ranges, err = e.goalReviewPacket(ctx, goal, head)
+	}
+	if err == nil {
+		err = e.removeTaskTree(ctx, a.worktree, "")
+	}
+	if err == nil {
+		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", head)
+	}
+	if err == nil {
+		spec := e.agentSpec(ctx, a, "reviewer")
+		spec.Packet, spec.DiffRanges, spec.OutputDir = packet, ranges, ""
+		result, err = agent.Run(ctx, spec)
+		if err == nil && result.Review == nil {
+			err = &agent.RunError{Failure: string(graph.NoSubmit)}
+		}
+	}
+	if ctx.Err() != nil {
+		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
+	}
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if failure(err) == graph.ProviderRejected {
+		e.providerMu.Lock()
+		e.pauseAuth(task.GoalID+"/"+task.ID, id, "goal_review", err)
+		e.providerMu.Unlock()
+	}
+	status, kind, data := "succeeded", graph.Failure(""), ""
+	if err != nil {
+		e.deps.Logger.Warn("Goal review failed", "task", task.GoalID+"/"+task.ID, "run", id, "stage", "goal_review", "error", err)
+		status, kind = "failed", failure(err)
+		if kind == graph.Interrupted {
+			status = "interrupted"
+		}
+	} else {
+		review := result.Review
+		value := goalReviewResult{Verdict: review.Verdict, Findings: review.Findings, Summary: review.Summary}
+		if review.Verdict == "changes_requested" {
+			value.Needs, value.AddedTask = "fix", task.ID
+		}
+		encoded, encodeErr := json.Marshal(value)
+		if encodeErr != nil {
+			return encodeErr
+		}
+		data = string(encoded)
+	}
+	usage := store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, usage, e.deps.Clock.Now())
+	return errors.Join(finishErr, e.removeTaskTree(writeCtx, a.worktree, ""))
+}
+
+func (e *Engine) collectGoalReview() error {
+	if e.goalReview == nil {
+		return nil
+	}
+	select {
+	case err := <-e.goalReview.done:
+		e.goalReview = nil
+		return err
+	default:
+		return nil
+	}
+}
+
+func (e *Engine) resetGoalReview(ctx context.Context) error {
+	runs, err := e.deps.Store.RunningGoalReviewRuns(ctx)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", run.Usage, e.deps.Clock.Now()); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Each range comes from the successful Task merge, never a continuous Goal diff.
+func (e *Engine) goalReviewPacket(ctx context.Context, goal graph.Goal, head string) (string, []agent.DiffRange, error) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "# Goal review\n\n# Goal\n\nGoal %s: %s\n\n%s\n\nDesign: docs/design/%s.md\n\n%s\n\n# Task\n\nID: goal-review\nTitle: Goal 전체 리뷰\n\n# Repository\n\nMain branch: %s\nHead: %s\n\n# Task merges\n", goal.ID, goal.Title, goal.Spec, goal.ID, goal.Design, e.deps.Branch, head)
+	tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
+	if err != nil {
+		return "", nil, err
+	}
+	var ranges []agent.DiffRange
+	var files []string
+	for _, task := range tasks {
+		if task.ID == "goal-review" || task.Status != graph.Done {
+			continue
+		}
+		span, err := e.taskMergeRange(ctx, task)
+		if err != nil {
+			return "", nil, err
+		}
+		changed, err := e.deps.Git.ChangedFiles(ctx, span.From, span.To)
+		if err != nil {
+			return "", nil, err
+		}
+		fmt.Fprintf(&b, "\n%s %s..%s\nTitle: %s\n%s\nFiles:\n%s\n", task.ID, span.From, span.To, task.Title, task.Spec, strings.Join(changed, "\n"))
+		ranges, files = append(ranges, span), append(files, changed...)
+	}
+	fmt.Fprintf(&b, "\n# Files now\n\n%s\n\n# Finish\n\n검토가 끝나면 `submit_review`를 호출한다.\n", strings.Join(sortedPaths(files), "\n"))
+	return b.String(), ranges, nil
+}
+
+func (e *Engine) taskMergeRange(ctx context.Context, task graph.Task) (agent.DiffRange, error) {
+	runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
+	if err != nil {
+		return agent.DiffRange{}, err
+	}
+	for i := len(runs) - 1; i >= 0; i-- {
+		run := runs[i]
+		if run.Stage != "merge" || run.Status != "succeeded" {
+			continue
+		}
+		var value mergeResult
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return agent.DiffRange{}, err
+		}
+		if len(value.ExpectedOld) != 40 || len(value.New) != 40 || value.New != task.MergedCommit {
+			return agent.DiffRange{}, fmt.Errorf("Task %s merge %d lacks its main range", task.ID, run.ID)
+		}
+		return agent.DiffRange{From: value.ExpectedOld, To: value.New}, nil
+	}
+	return agent.DiffRange{}, fmt.Errorf("Task %s has no successful merge range", task.ID)
+}

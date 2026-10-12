@@ -84,7 +84,7 @@ func TestConsoleDetailRelatedAndDone(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/task/g/b")), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.GoalSeq != 3 || len(detail.Related) != 1 || detail.Related[0]["seq"] != float64(3) || detail.Related[0]["title"] != "First" || detail.Related[0]["status"] != "done" {
+	if detail.GoalSeq != 3 || len(detail.Related) != 2 || detail.Related[0]["seq"] != float64(3) || detail.Related[0]["title"] != "First" || detail.Related[0]["status"] != "done" {
 		t.Fatalf("completed predecessor: %+v", detail)
 	}
 	if _, err := s.CloseGoal(context.Background(), "g", "stop", "human"); err != nil {

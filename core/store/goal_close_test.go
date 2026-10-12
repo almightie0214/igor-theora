@@ -62,6 +62,9 @@ func TestGoalCloseLeavesDoneGoalAndOtherGoalsUnchanged(t *testing.T) {
 	moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "second"})
+	ref.ID = "goal-review"
+	moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	moveTask(t, s, ref, graph.Event{Kind: graph.ReviewPassed, Commit: "second"})
 	ctx := context.Background()
 	if err := s.AddGoal(ctx, graph.Goal{ID: "other"}, []graph.Task{{GoalID: "other", ID: "t", Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)

@@ -27,7 +27,7 @@ func toolSpecs(role string) []codex.ToolSpec {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, maestroSchemas()...)
 	}
 	if role == "reviewer" {
-		return append(tools, toolSchema("diff", "Read <from>..candidate diff, optionally one path (512 KiB cap). from defaults to base; allowed values are listed in the packet.", "", map[string]any{"from": field("string"), "path": field("string")}), reviewSchema())
+		return append(tools, toolSchema("diff", "Read from..to diff, optionally one path (512 KiB cap). Without to, compare to candidate; from defaults to base. Explicit from/to must be an authorized packet pair.", "", map[string]any{"from": field("string"), "to": field("string"), "path": field("string")}), reviewSchema())
 	}
 	return append(tools,
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),

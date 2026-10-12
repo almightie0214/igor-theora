@@ -126,7 +126,7 @@ func TestConsoleTaskDepsAndStage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(d.Tasks) != 2 {
+	if len(d.Tasks) != 3 {
 		t.Fatal(d.Tasks)
 	}
 	if d.Tasks[0]["stage"] != "review" || d.Tasks[0]["round"] != 3 || !reflect.DeepEqual(d.Tasks[1]["deps"], []string{"b"}) {
@@ -137,7 +137,7 @@ func TestConsoleTaskDepsAndStage(t *testing.T) {
 		t.Fatalf("detail: %+v %v", task, err)
 	}
 	text := consoleGet(t, s, dir, "/api/task/g/b")
-	if !strings.Contains(text, `"after":["c"]`) || !strings.Contains(text, `"stage":"review"`) {
+	if !strings.Contains(text, `"after":["c","goal-review"]`) || !strings.Contains(text, `"stage":"review"`) {
 		t.Fatal(text)
 	}
 }

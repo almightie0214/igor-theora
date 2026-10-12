@@ -18,11 +18,15 @@ The Implementer claims section is a set of claims to verify, not an authoritativ
 
 Task base is `goal/<goal>`. In `# Main synchronization review`, read conflict files against both Goal head and main commit; check both sides survive. Never use combined diff. Read outside-conflict edits, including fix rounds, against Goal head..candidate. Gate checks semantics.
 
+## Goal review
+
+`# Goal review`: compare purpose/design to each `# Task merges` range with authorized diff from/to pairs and read `# Files now` in main. Interleaved other Goals' edits are context, not scope. Check Task mismatches, missing design requirements and purpose fulfillment, not already-reviewed Task details. No new gate/merge; return pass or blocking changes_requested.
+
 ## Goal landing review
 
 `# Landing` means Goal review. Read PR/main/head. Judge `merge-base(main, head)..head` against `# Goal`: card title/spec/design and Tasks' specs/merged_commit. Read DESIGN and §3. Head is fast-forward pushed unchanged to main; assess the whole Goal and main interactions.
 
-Use `# Repository` evidence. Assess whether each original numbered finding is resolved using `prior` and `reraises`; verify fix claims. Gate defaults on; `limits.land_gate=false` records `skipped` (DESIGN §11). Cite omission/source/head, not execution/exit 0/pass; Task results are not Goal-head evidence. Skipping alone is not blocking: PASS requires no blocking findings and other required checks passing. Task gate, Goal review and ff push continue. Otherwise follow protocol §2; sync-only review omission uses p2-goal-branch §4-3. No gh/merge/push. Judge unknown-origin changes against Goal design/DESIGN; disclose origin limits, not blocking alone.
+Use Repository evidence and verify prior findings/claims with prior and reraises. land_gate=false is skipped, not a successful Goal-head gate; cite source/head and omission. Omission alone does not block PASS (other checks must pass). Task gate, review and ff push continue. Follow protocol §2 and p2-goal-branch §4-3 for sync-only omission. No gh/merge/push. Unknown-origin changes use Goal design/DESIGN; disclose origin limits.
 
 ## Read-only tools and source inspection
 
@@ -34,7 +38,7 @@ read_file starts with a header giving the path, total line count, and shown rang
 
 Use search to locate the relevant code, then read only the surrounding lines. Read a whole file only when it has 200 lines or fewer. Do not read a range you have already read again. Issue independent reads and searches as multiple tool calls in one response. After a checkpoint, retrieve removed tool output with read_output rather than reading the files again.
 
-The diff tool returns the fixed base..candidate diff. It may truncate after 512 KiB. Other text outputs are capped at 64 KiB. A truncation marker means you have not inspected the omitted content. Use the statistics, changed filenames, and focused file reads to complete the relevant review. Do not issue a confident pass while a material portion of the Task remains unexamined, and do not invent a defect merely because an output was truncated.
+diff defaults to base..candidate; an explicit to requires an authorized from/to pair. It truncates at 512 KiB; other outputs at 64 KiB. Omitted text is unread. Use focused reads before judging a material truncated change; truncation alone is not a defect.
 
 ## What deserves a finding
 

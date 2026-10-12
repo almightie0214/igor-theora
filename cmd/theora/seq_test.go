@@ -175,7 +175,7 @@ func TestSnapshotCarriesSeq(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/snapshot")), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.Goals) != 1 || snap.Goals[0]["seq"] != float64(3) || snap.Goals[0]["summary"] != "longer description" || len(snap.Tasks) != 2 || snap.Tasks[0]["seq"] != float64(4) {
+	if len(snap.Goals) != 1 || snap.Goals[0]["seq"] != float64(3) || snap.Goals[0]["summary"] != "longer description" || len(snap.Tasks) != 3 || snap.Tasks[0]["seq"] != float64(4) {
 		t.Fatal(snap)
 	}
 	var detail struct {
@@ -185,7 +185,7 @@ func TestSnapshotCarriesSeq(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/task/g/b")), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.Seq != 4 || len(detail.Related) != 2 {
+	if detail.Seq != 4 || len(detail.Related) != 3 {
 		t.Fatal(detail)
 	}
 	for i, want := range []consoleRow{{"goal": "g", "id": "a", "seq": float64(3), "title": "first", "status": "done"}, {"goal": "g", "id": "c", "seq": float64(5), "title": "third", "status": "pending"}} {

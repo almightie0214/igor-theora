@@ -171,6 +171,7 @@ type Engine struct {
 	maestro                 *maestroJob
 	brief                   *maestroJob
 	release                 *maestroJob
+	goalReview              *maestroJob
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState

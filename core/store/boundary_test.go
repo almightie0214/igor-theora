@@ -50,7 +50,7 @@ func TestTaskOptionalTextUsesNull(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)
 	var count int
-	if err := s.db.QueryRow("SELECT count(*) FROM tasks WHERE blocked_reason IS NULL AND merged_commit IS NULL").Scan(&count); err != nil || count != 2 {
+	if err := s.db.QueryRow("SELECT count(*) FROM tasks WHERE blocked_reason IS NULL AND merged_commit IS NULL").Scan(&count); err != nil || count != 3 {
 		t.Fatalf("new task null fields: count %d, %v", count, err)
 	}
 	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})

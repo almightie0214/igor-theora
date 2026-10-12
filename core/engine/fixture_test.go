@@ -488,6 +488,7 @@ func (f *fixture) waitJobs() {
 		defer f.e.mu.Unlock()
 		pending := f.e.maestro != nil && len(f.e.maestro.done) == 0
 		pending = pending || (f.e.release != nil && len(f.e.release.done) == 0)
+		pending = pending || (f.e.goalReview != nil && len(f.e.goalReview.done) == 0)
 		pending = pending || (f.e.curator != nil && len(f.e.curator.done) == 0)
 		for _, j := range f.e.active {
 			pending = pending || len(j.done) == 0
@@ -508,6 +509,20 @@ func (f *fixture) transition(id string, event graph.Event) {
 		f.t.Fatal(err)
 	}
 }
+func seedTaskMerge(f *fixture, task string) {
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: task, Attempt: 1, Round: 1, Stage: "merge", BaseCommit: f.base, CandidateCommit: f.base, MergedCommit: f.base, StartedAt: f.clock.Now()})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	data, err := json.Marshal(mergeResult{ExpectedOld: f.base, New: f.base})
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", string(data), store.Usage{}, f.clock.Now()); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
 func runsAt(runs []store.Run, stage string) []store.Run {
 	var out []store.Run
 	for _, run := range runs {

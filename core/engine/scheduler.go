@@ -53,6 +53,10 @@ func (e *Engine) admit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	ready, err = e.checkGoalReviews(ctx, ready)
+	if err != nil {
+		return err
+	}
 	if !e.canStart() {
 		return e.checkRelease(ctx)
 	}
@@ -225,6 +229,9 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collectRelease(); err != nil {
 		return err
 	}
+	if err := e.collectGoalReview(); err != nil {
+		return err
+	}
 	return e.collectCurator()
 }
 
@@ -298,6 +305,10 @@ func (e *Engine) stop(parent context.Context) error {
 	if brief != nil {
 		brief.cancel()
 	}
+	goalReview := e.goalReview
+	if goalReview != nil {
+		goalReview.cancel()
+	}
 	release := e.release
 	if release != nil {
 		release.cancel()
@@ -338,7 +349,7 @@ func (e *Engine) stop(parent context.Context) error {
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	if err := waitReads(ctx, maestro, release, brief, curator); err != nil {
+	if err := waitReads(ctx, maestro, release, brief, curator, goalReview); err != nil {
 		return err
 	}
 	// A final tick records completed merges without admitting any new work.

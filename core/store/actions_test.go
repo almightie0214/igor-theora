@@ -113,7 +113,7 @@ func TestStoreWritesRecordBy(t *testing.T) {
 				t.Fatal(err)
 			}
 			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "retry"}, 1)
-			if n, err := s.CloseGoal(ctx, "g", "replaced", by); err != nil || n != 2 {
+			if n, err := s.CloseGoal(ctx, "g", "replaced", by); err != nil || n != 3 {
 				t.Fatalf("close: %d %v", n, err)
 			}
 			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "close_goal", "reason": "replaced"}, 2)
@@ -161,7 +161,7 @@ func TestStoreCloseGoalRefusesRunning(t *testing.T) {
 		t.Fatalf("running close changed data: %d %v", n, err)
 	}
 	moveTask(t, s, ref, graph.Event{Kind: graph.Reset})
-	if n, err := s.CloseGoal(ctx, "g", "replaced", "human"); n != 2 || err != nil {
+	if n, err := s.CloseGoal(ctx, "g", "replaced", "human"); n != 3 || err != nil {
 		t.Fatalf("close: %d %v", n, err)
 	}
 	for _, id := range []int64{a, b} {

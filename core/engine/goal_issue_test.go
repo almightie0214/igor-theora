@@ -105,7 +105,7 @@ func TestE2EParallelMergesKeepChecklist(t *testing.T) {
 	close(allow)
 	f.waitJobs()
 	f.done()
-	if len(h.edits) != 2 || len(h.comments) != 2 {
+	if len(h.edits) != 3 || len(h.comments) != 3 {
 		t.Fatal(h.edits, h.comments)
 	}
 	requireText(t, h.edits[1], "- [x] t1: t1", "- [x] t2: t2")
@@ -117,6 +117,7 @@ func TestE2EGoalWithoutIssueWaits(t *testing.T) {
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t0", graph.Event{Kind: graph.AttemptStarted})
 	f.transition("t0", graph.Event{Kind: graph.AttemptMerged, Commit: f.base})
+	seedTaskMerge(f, "t0")
 	h := setIssueHost(f)
 	id := "theora-test"
 	task := graph.Task{GoalID: id, ID: "reserved", Title: "Reserved", Spec: "spec", Status: graph.Pending, Touches: []string{"reserved.txt"}}

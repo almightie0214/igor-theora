@@ -50,8 +50,10 @@ type Spec struct {
 	Role, Worktree, BaseCommit, CandidateCommit string
 	// DiffBases lists additional full commit IDs allowed as diff starting points.
 	DiffBases []string
-	Actions   Actions
-	Brief     BriefActions
+	// DiffRanges authorizes exact from/to pairs for whole-Goal review.
+	DiffRanges []DiffRange
+	Actions    Actions
+	Brief      BriefActions
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the
@@ -87,6 +89,8 @@ type Spec struct {
 	// Watch synchronously checks implementer direction at run-local milestones.
 	Watch func(ctx context.Context, trigger, trace string) (string, error)
 }
+
+type DiffRange struct{ From, To string }
 
 type Conversation struct{ Items []codex.Item }
 

@@ -1,0 +1,262 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func twoReviewTasks() []graph.Task {
+	return []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}
+}
+
+func TestMaestroAddGoalAppendsGoalReview(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	action := maestroActions{ctx: f.ctx, engine: f.e, task: ref(f.task("t1"))}
+	data := []byte(`{"id":"added","title":"Added","spec":"Purpose","tasks":[{"id":"a","title":"A","spec":"A","touches":["a.txt"]},{"id":"b","title":"B","spec":"B","touches":["b.txt"]}]}`)
+	if err := action.AddGoal(data); err != nil {
+		t.Fatal(err)
+	}
+	tasks, err := f.db.Tasks(f.ctx, "added")
+	if err != nil || len(tasks) != 3 || tasks[2].ID != "goal-review" {
+		t.Fatalf("registered: %+v %v", tasks, err)
+	}
+}
+
+func TestMaestroGoalJSONRoundTripWithGoalReview(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	before, err := f.db.Tasks(f.ctx, "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, err := f.db.Edges(f.ctx, "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal, err := f.e.maestroGoal(f.ctx, "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n, err := f.db.UpdateGoal(f.ctx, []byte(goal.JSON), "maestro"); err != nil || n != 0 {
+		t.Fatalf("round trip: %d %v", n, err)
+	}
+	after, err := f.db.Tasks(f.ctx, "g1")
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("tasks changed: %v %v", after, err)
+	}
+	links, err := f.db.Edges(f.ctx, "g1")
+	if err != nil || !reflect.DeepEqual(edges, links) {
+		t.Fatalf("edges changed: %v %v", links, err)
+	}
+}
+
+func TestE2EGoalReviewPassCompletesTask(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	h := &testHosting{f: f}
+	f.e.deps.Hosting = h
+	f.until(func() bool { runs := f.runs("goal-review"); return len(runs) > 0 && runs[0].Status != "running" })
+	if runs := f.runs("goal-review"); runs[0].Status != "succeeded" {
+		t.Fatalf("first review failed: %+v logs=%s", runs[0], f.log.String())
+	}
+	f.done()
+	task := f.task("goal-review")
+	runs := f.runs(task.ID)
+	if task.Status != graph.Done || task.Attempt != 0 || len(runs) != 1 || runs[0].Stage != "goal_review" || runs[0].Status != "succeeded" || task.MergedCommit != f.gitCmd("rev-parse", "fixture/main") {
+		t.Fatalf("pass: %+v %+v", task, runs)
+	}
+	path, _ := f.e.taskTree(task, 1)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("attempt tree exists: %v", err)
+	}
+	calls, body := h.snapshot()
+	requireText(t, calls, "comment")
+	requireText(t, body, "Task merged: g1/goal-review")
+	goal, err := f.e.maestroGoal(f.ctx, "g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data map[string]any
+	if err := json.Unmarshal([]byte(goal.JSON), &data); err != nil {
+		t.Fatal(err)
+	}
+	data["design"] = "changed after review"
+	raw, err := json.Marshal(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.UpdateGoal(f.ctx, raw, "human"); err == nil || !strings.Contains(err.Error(), "design_fixed") {
+		t.Fatal(err)
+	}
+}
+
+func TestE2EGoalReviewRunRetriedWhenInterrupted(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return codex.Response{}, context.Canceled
+		}
+		return passReview(), nil
+	})
+	f.until(func() bool { runs := f.runs("goal-review"); return len(runs) == 1 && runs[0].Status != "running" })
+	task := f.task("goal-review")
+	if task.Attempt != 0 || task.Status != graph.ReadyStatus || len(f.e.active) != 0 {
+		t.Fatalf("admitted before verdict: %+v", task)
+	}
+	if f.runs(task.ID)[0].Result != "" {
+		t.Fatal("interrupted review has result")
+	}
+	f.done()
+	runs := f.runs(task.ID)
+	if len(runs) != 2 || runs[1].Status != "succeeded" || f.task(task.ID).Attempt != 0 {
+		t.Fatal(runs)
+	}
+}
+
+type goalFixGate struct {
+	mu       sync.Mutex
+	calls    int
+	failures int
+}
+
+func (g *goalFixGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	if strings.Contains(dir, "goal-review") {
+		g.mu.Lock()
+		g.calls++
+		fail := g.calls <= g.failures
+		g.mu.Unlock()
+		if fail {
+			return gate.Report{Passed: false}, nil
+		}
+	}
+	return CommandGate{}.Run(ctx, dir, commands, opts)
+}
+
+func setGoalFindings(f *fixture) {
+	f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if strings.Contains(req.Items[0].Text, "# Goal review") {
+			return rejectReview(), nil
+		}
+		requireText(f.t, req.Items[0].Text, "# Prior findings", "Check behavior")
+		return passReview(1), nil
+	})
+}
+
+func goalFixedSubmit(body string, roundOne bool) codex.Response {
+	dispositions := []agent.Disposition{}
+	if roundOne {
+		dispositions = append(dispositions, agent.Disposition{Finding: 1, Action: "fixed", Reason: "Corrected Goal interaction"})
+	}
+	return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": body}), toolCall("submit", map[string]any{"summary": "Correct Goal interaction", "tests_run": []string{"fixture gate"}, "dispositions": dispositions}))
+}
+
+func TestE2EGoalReviewFindingsFixedInRounds(t *testing.T) {
+	t.Parallel()
+	for _, retry := range []bool{false, true} {
+		t.Run(fmt.Sprint(retry), func(t *testing.T) {
+			f := newFixture(t, twoReviewTasks(), nil)
+			g := &goalFixGate{failures: 1}
+			f.deps.Gate = g
+			// One allowed round exhausts attempt 1 on its first failed gate.
+			if retry {
+				f.deps.Limits.MaxFixRounds = 1
+			}
+			f.e = New(f.deps)
+			setGoalFindings(f)
+			f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				text := requestText(req)
+				first := strings.Contains(text, "\n# Findings\n")
+				if n == 0 || (retry && n == 2) {
+					requireText(t, text, "# Findings", "Check behavior")
+				}
+				if n == 0 {
+					// Missing dispositions must be rejected by the actual submit tool.
+					return writeSubmit("t1.txt", "fixed first\n"), nil
+				}
+				if n == 1 {
+					requireText(t, text, "dispositions")
+				}
+				return goalFixedSubmit(fmt.Sprintf("fixed %d\n", n), first), nil
+			})
+			f.done()
+			task := f.task("goal-review")
+			if task.Attempt < 1 || (retry && task.Attempt != 2) {
+				t.Fatal(task)
+			}
+			runs := f.runs(task.ID)
+			if len(runsAt(runs, "goal_review")) != 1 || len(runsAt(runs, "gate")) < 2 || len(runsAt(runs, "review")) != 1 || len(runsAt(runs, "merge")) != 1 {
+				t.Fatal(runs)
+			}
+			if f.gitCmd("rev-parse", "fixture/main") != task.MergedCommit {
+				t.Fatal("fix not in remote main")
+			}
+		})
+	}
+}
+
+func TestE2EGoalReviewLessonPairs(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	setGoalFindings(f)
+	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "# Findings", "Check behavior")
+		return goalFixedSubmit("Goal fixed\n", true), nil
+	})
+	f.done()
+	source := runsAt(f.runs("goal-review"), "goal_review")[0]
+	data, err := os.ReadFile(filepath.Join(f.e.lessonsDir(), "g1.pairs.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, string(data), fmt.Sprintf("## L%d.0", source.ID), "Check behavior", "Corrected Goal interaction", "task: g1/goal-review attempt 1")
+}
+
+func TestRebuildWaitsForGoalReview(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	entered := make(chan struct{})
+	f.provider.set("goal-review/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.until(func() bool { return f.provider.count("goal-review/reviewer") == 1 })
+	awaitSignal(t, entered)
+	run := f.runs("goal-review")[0]
+	if run.Status != "running" || f.task("goal-review").Attempt != 0 {
+		t.Fatal(run)
+	}
+	visible, err := f.db.LatestTaskRuns(f.ctx)
+	if err != nil || len(visible) != 1 || visible[0].ID != run.ID || visible[0].Stage != "goal_review" {
+		t.Fatalf("hidden worker: %v %v", visible, err)
+	}
+	f.e.buildChecked = true
+	f.e.switching = &buildReady{head: f.base, binary: "ready", since: f.clock.Now()}
+	if err := f.e.checkRebuild(f.ctx); err != nil {
+		t.Fatalf("switched with review active: %v", err)
+	}
+	if !reflect.DeepEqual(f.e.waitingRuns(), []int64{run.ID}) {
+		t.Fatal(f.e.waitingRuns())
+	}
+	f.clock.advance(30 * time.Minute)
+	if _, ok := f.e.checkRebuild(f.ctx).(*ErrRestartInto); !ok {
+		t.Fatal("wait cap changed")
+	}
+	f.cancel()
+	f.waitJobs()
+}

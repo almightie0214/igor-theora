@@ -131,6 +131,20 @@ func (e *Engine) appendFixedLessons(a *attemptState, run store.Run, source int64
 }
 
 func (e *Engine) landLessonFindings(ctx context.Context, a *attemptState) (int64, []agent.Finding, error) {
+	if a.task.ID == "goal-review" {
+		run, err := e.deps.Store.LastRun(ctx, ref(a.task), "goal_review")
+		if errors.Is(err, store.ErrRunNotFound) {
+			return 0, nil, nil
+		}
+		if err != nil {
+			return 0, nil, err
+		}
+		var value goalReviewResult
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return 0, nil, err
+		}
+		return run.ID, value.Findings, nil
+	}
 	before := int64(1<<63 - 1)
 	for {
 		run, err := e.deps.Store.PriorLandRun(ctx, before, a.task.GoalID)

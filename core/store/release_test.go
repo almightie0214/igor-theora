@@ -28,6 +28,7 @@ func TestAllGoalsFinished(t *testing.T) {
 	moveTask(t, s, a, graph.Event{Kind: graph.AttemptMerged, Commit: "a-commit"})
 	assertGoalsFinished(t, s, false)
 	moveTask(t, s, b, graph.Event{Kind: graph.Close, Reason: "not needed"})
+	moveTask(t, s, graph.TaskRef{GoalID: "g", ID: "goal-review"}, graph.Event{Kind: graph.Close, Reason: "not needed"})
 	assertGoalsFinished(t, s, true) // done + closed Tasks derive a closed Goal.
 	other := addReleaseGoal(t, s, "other")
 	assertGoalsFinished(t, s, false)
@@ -48,6 +49,7 @@ func TestAllGoalsFinishedAllClosed(t *testing.T) {
 	a := addTasks(t, s)
 	moveTask(t, s, a, graph.Event{Kind: graph.Close, Reason: "stop"})
 	moveTask(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, graph.Event{Kind: graph.Close, Reason: "stop"})
+	moveTask(t, s, graph.TaskRef{GoalID: "g", ID: "goal-review"}, graph.Event{Kind: graph.Close, Reason: "stop"})
 	assertGoalsFinished(t, s, true)
 	if _, err := s.LatestMergedTask(context.Background()); !errors.Is(err, ErrTaskNotFound) {
 		t.Fatalf("closed Tasks selected for release: %v", err)

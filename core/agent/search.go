@@ -133,10 +133,16 @@ func diffTool(ctx context.Context, spec Spec, args toolArguments) (string, error
 	if from == "" {
 		from = spec.BaseCommit
 	}
-	if !slices.Contains(bases, from) {
+	to := spec.CandidateCommit
+	if args.To != "" {
+		if !slices.Contains(spec.DiffRanges, DiffRange{From: from, To: args.To}) {
+			return "", fmt.Errorf("diff from/to must be an authorized pair")
+		}
+		to = args.To
+	} else if !slices.Contains(bases, from) {
 		return "", fmt.Errorf("diff from must be one of: %s", strings.Join(bases, ", "))
 	}
-	argv := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--end-of-options", from + ".." + spec.CandidateCommit, "--"}
+	argv := []string{"--literal-pathspecs", "diff", "--no-ext-diff", "--no-textconv", "--end-of-options", from + ".." + to, "--"}
 	if args.Path != "" {
 		root, _, err := checkedPath(spec.Worktree, args.Path)
 		if err != nil {

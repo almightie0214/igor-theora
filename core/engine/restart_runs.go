@@ -33,6 +33,9 @@ type attemptRunResult struct {
 }
 
 func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []store.Run) (bool, error) {
+	if err := e.initialReviewFindings(ctx, a); err != nil {
+		return false, err
+	}
 	found := false
 	var pending *store.Run
 	var gates []store.Run
@@ -65,6 +68,17 @@ func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []st
 		}
 	}
 	return found, nil
+}
+
+func (e *Engine) initialReviewFindings(ctx context.Context, a *attemptState) error {
+	value, err := e.taskLand(ctx, a.task)
+	if err != nil {
+		return err
+	}
+	if value != nil && value.Needs == "fix" {
+		a.findings = value.Findings
+	}
+	return nil
 }
 
 func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.Run) (bool, error) {
@@ -178,7 +192,7 @@ func applyAttemptResult(a *attemptState, run store.Run, value attemptRunResult) 
 		a.keepReviewDispositions()
 	case "review":
 		a.mergedGateDue = false
-		if !sameAsInterrupted(run) || value.Verdict != "" {
+		if value.Verdict != "" {
 			a.findings, a.fromReview = value.Findings, true
 		}
 	case "implement":

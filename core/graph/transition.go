@@ -13,6 +13,7 @@ const (
 	AttemptStarted   EventKind = "attempt_started"
 	AttemptFailed    EventKind = "attempt_failed"
 	AttemptMerged    EventKind = "attempt_merged"
+	ReviewPassed     EventKind = "review_passed"
 	Reset            EventKind = "reset"
 	Retry            EventKind = "retry"
 	Answer           EventKind = "answer"
@@ -63,7 +64,7 @@ func Next(task Task, ev Event) (Transition, error) {
 		if tr.Attempt == 0 {
 			tr.Attempt = 1
 		}
-	case AttemptMerged:
+	case AttemptMerged, ReviewPassed:
 		tr.MergedCommit = ev.Commit
 	case AttemptFailed:
 		return failedAttempt(tr, ev)
@@ -98,6 +99,8 @@ func eventStates(kind EventKind) (Status, Status) {
 		return ReadyStatus, Running
 	case AttemptFailed, Reset:
 		return Running, ReadyStatus
+	case ReviewPassed:
+		return ReadyStatus, Done
 	case AttemptMerged:
 		return Running, Done
 	case Retry, Answer:
@@ -105,6 +108,13 @@ func eventStates(kind EventKind) (Status, Status) {
 	default:
 		return "", ""
 	}
+}
+
+func validateReviewPass(task Task, ev Event) error {
+	if task.ID != "goal-review" || strings.TrimSpace(ev.Commit) == "" {
+		return &EventError{"invalid_goal_review_pass"}
+	}
+	return nil
 }
 
 func validateEvent(task Task, ev Event) error {
@@ -123,6 +133,8 @@ func validateEvent(task Task, ev Event) error {
 		if !ev.AllDependenciesDone {
 			return fmt.Errorf("%w: %s -> %s (dependencies incomplete)", ErrTransitionNotAllowed, task.Status, ReadyStatus)
 		}
+	case ReviewPassed:
+		return validateReviewPass(task, ev)
 	case AttemptMerged:
 		if strings.TrimSpace(ev.Commit) == "" {
 			return &EventError{"missing_merged_commit"}

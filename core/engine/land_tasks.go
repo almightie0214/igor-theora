@@ -17,6 +17,23 @@ import (
 
 // The land result is the authority for generated Tasks, not an ID prefix.
 func (e *Engine) taskLand(ctx context.Context, task graph.Task) (*release.Result, error) {
+	if task.ID == "goal-review" {
+		run, err := e.deps.Store.LastRun(ctx, ref(task), "goal_review")
+		if errors.Is(err, store.ErrRunNotFound) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		if run.Status != "succeeded" || run.Result == "" {
+			return nil, nil
+		}
+		var value goalReviewResult
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return nil, err
+		}
+		return &release.Result{Needs: value.Needs, Findings: value.Findings, AddedTask: value.AddedTask}, nil
+	}
 	before := int64(1<<63 - 1)
 	for {
 		run, err := e.deps.Store.PriorLandRun(ctx, before, task.GoalID)

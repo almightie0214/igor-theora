@@ -33,6 +33,7 @@ func TestE2ELandSelectsFinalMergedCommit(t *testing.T) {
 	earlyRun := startPastMerge(t, f, tasks[1])
 	finishPastMerge(t, f, tasks[1], earlyRun, earlier)
 	finishPastMerge(t, f, tasks[0], lateRun, later)
+	completePastReview(t, f, "g2", later)
 	latest, _, err := f.db.LatestGoalMergedTask(f.ctx, "g2", f.git.IsAncestor)
 	if err != nil || latest.ID != "a-late" || latest.MergedCommit != later {
 		t.Fatalf("latest %+v %v", latest, err)
@@ -59,6 +60,20 @@ func TestE2ELandSelectsFinalMergedCommit(t *testing.T) {
 	goal, err = f.db.Goal(f.ctx, "g2")
 	if err != nil || goal.LandedCommit != later {
 		t.Fatalf("final commit not marked landed: %+v %v", goal, err)
+	}
+}
+
+// Keep the final review complete while exercising the retained landing path.
+func completePastReview(t *testing.T, f *fixture, goal, commit string) {
+	review, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: "goal-review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.transition(f.ctx, review, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.CompleteReviewedTask(f.ctx, goal, "goal-review", commit, f.clock.Now()); err != nil {
+		t.Fatal(err)
 	}
 }
 

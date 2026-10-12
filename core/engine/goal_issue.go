@@ -28,7 +28,7 @@ func (e *Engine) goalIssueLock(goal string) *sync.Mutex {
 // Called only after the durable done transition. Read and publish inside the
 // Goal lock, so a later edit cannot publish a card read before an earlier edit.
 func (e *Engine) mergedIssue(ctx context.Context, task graph.Task, event graph.Event) {
-	if event.Kind != graph.AttemptMerged || e.deps.Hosting == nil {
+	if (event.Kind != graph.AttemptMerged && event.Kind != graph.ReviewPassed) || e.deps.Hosting == nil {
 		return
 	}
 	lock := e.goalIssueLock(task.GoalID)

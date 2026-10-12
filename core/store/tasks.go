@@ -15,6 +15,7 @@ import (
 // AddGoal inserts a complete graph atomically. Input is the validated graph
 // returned by graph.ParseSpec; database constraints remain the final write gate.
 func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (err error) {
+	tasks, edges = graph.WithGoalReview(tasks, edges)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin goal: %w", err)
@@ -226,6 +227,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	events := []graph.Event{
 		{Kind: graph.DependenciesDone, AllDependenciesDone: !missing},
 		{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: tr.MergedCommit},
+		{Kind: graph.ReviewPassed, Commit: tr.MergedCommit},
 		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}

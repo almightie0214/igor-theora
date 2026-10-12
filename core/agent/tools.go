@@ -28,6 +28,7 @@ func (binaryTextError) Error() string { return "binary files are denied" }
 type toolArguments struct {
 	Ref     string   `json:"ref"`
 	From    string   `json:"from"`
+	To      string   `json:"to"`
 	Text    string   `json:"text"`
 	Goal    string   `json:"goal"`
 	CallID  string   `json:"call_id"`

@@ -49,7 +49,7 @@ func TestConsoleGoalAPI(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/goal/g")), &got); err != nil {
 		t.Fatal(err)
 	}
-	for _, id := range []string{"a", "z"} {
+	for _, id := range []string{"a", "goal-review", "z"} {
 		storedTask, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: id})
 		if err != nil {
 			t.Fatal(err)

@@ -141,9 +141,10 @@ func TestUsageAggregatesByGoalAndTask(t *testing.T) {
 		{"a", []UsageRow{
 			{ID: "a", Runs: 1, Failed: 1, Input: 7, Cached: 4, Output: 2},
 			{ID: "empty"},
+			{ID: "goal-review"},
 			{ID: "z", Runs: 3, Failed: 1, Input: 14, Cached: 8, Output: 7},
 		}},
-		{"z", []UsageRow{{ID: "a"}, {ID: "empty"}, {ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8}}},
+		{"z", []UsageRow{{ID: "a"}, {ID: "empty"}, {ID: "goal-review"}, {ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8}}},
 	} {
 		got, err := s.Usage(ctx, test.goal)
 		if err != nil || !reflect.DeepEqual(got, test.want) {

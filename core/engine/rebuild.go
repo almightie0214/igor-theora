@@ -105,7 +105,7 @@ func (e *Engine) checkRebuild(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if !current || e.switching == nil || e.building != nil || e.maestro != nil || e.release != nil || e.brief != nil || e.curator != nil {
+	if !current || e.switching == nil || e.building != nil || e.readWorkersActive() {
 		return nil
 	}
 	jobs := make([]*job, 0, len(e.active))
@@ -157,6 +157,10 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 	return nil
 }
 
+func (e *Engine) readWorkersActive() bool {
+	return e.maestro != nil || e.release != nil || e.goalReview != nil || e.brief != nil || e.curator != nil
+}
+
 func (e *Engine) waitingRuns() []int64 {
 	ids := make([]int64, 0, len(e.active)+2)
 	for _, worker := range e.active {
@@ -166,7 +170,7 @@ func (e *Engine) waitingRuns() []int64 {
 		}
 		worker.mu.Unlock()
 	}
-	for _, worker := range []*maestroJob{e.maestro, e.release, e.brief} {
+	for _, worker := range []*maestroJob{e.maestro, e.release, e.goalReview, e.brief} {
 		if worker == nil {
 			continue
 		}

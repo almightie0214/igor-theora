@@ -133,7 +133,7 @@ func assertWaitsSnapshot(t *testing.T, text string, done bool) {
 		if done {
 			deps = []string{}
 		}
-		if !reflect.DeepEqual(row.Deps, deps) || !reflect.DeepEqual(row.Before, []string{"a/d", "a/t1"}) || len(row.After) != 0 {
+		if !reflect.DeepEqual(row.Deps, deps) || !reflect.DeepEqual(row.Before, []string{"a/d", "a/t1"}) || !reflect.DeepEqual(row.After, []string{"goal-review"}) {
 			t.Fatalf("done=%v row=%+v", done, row)
 		}
 		return
@@ -146,7 +146,7 @@ func assertWaitsRelated(t *testing.T, text string, done bool) {
 	if err := json.Unmarshal([]byte(text), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Related) != 2 || detail.Related[1].Goal != "a" || detail.Related[1].ID != "t1" || detail.Related[1].Seq == 0 || detail.Related[1].Title != "First" {
+	if len(detail.Related) != 3 || detail.Related[1].Goal != "a" || detail.Related[1].ID != "t1" || detail.Related[1].Seq == 0 || detail.Related[1].Title != "First" {
 		t.Fatalf("related=%+v", detail.Related)
 	}
 	status := "ready"
@@ -163,7 +163,7 @@ func assertWaitsSource(t *testing.T, text string) {
 	if err := json.Unmarshal([]byte(text), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if len(detail.Before) != 0 || len(detail.Deps) != 0 || !reflect.DeepEqual(detail.After, []string{"b/mix", "b/t1"}) || len(detail.Related) != 2 || detail.Related[1].Goal != "b" {
+	if len(detail.Before) != 0 || len(detail.Deps) != 0 || !reflect.DeepEqual(detail.After, []string{"goal-review", "b/mix", "b/t1"}) || len(detail.Related) != 3 || detail.Related[1].Goal != "b" {
 		t.Fatalf("source=%+v", detail)
 	}
 }

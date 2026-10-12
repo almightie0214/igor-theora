@@ -49,6 +49,9 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 	if !goal.DesignSet {
 		goal.Design = old.Design
 	}
+	if err := checkReviewDesign(ctx, tx, old, goal); err != nil {
+		return 0, err
+	}
 	changed, err := goalUpdateTasks(ctx, tx, goal.ID, tasks)
 	if err != nil {
 		return 0, err
