@@ -15,6 +15,7 @@ import (
 
 func oldRunsStore(t *testing.T, path, cached string) *Store {
 	definition := strings.Replace(schema, ",'maestro','release'", "", 1)
+	definition = strings.Replace(definition, ",'design'", "", 1)
 	return runsStoreWithDefinition(t, path, cached, definition)
 }
 
@@ -46,6 +47,37 @@ func runsStoreWithDefinition(t *testing.T, path, cached, definition string) *Sto
 	return &Store{db: db}
 }
 
+func TestStoreRunProgressRebuild(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.sqlite3")
+	s := oldRunsStore(t, path, "native")
+	ref := addTasks(t, s)
+	at := time.Date(2026, 10, 12, 1, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "gate", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	progress := `{"step":2,"done":1,"next":"./b"}`
+	if err := s.SetRunProgress(context.Background(), id, progress); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run, err := s.LastRun(context.Background(), ref, "gate")
+	if err != nil || run.ID != id || run.Progress != progress {
+		t.Fatalf("rebuilt=%+v err=%v", run, err)
+	}
+	present, err := runsHaveStages(context.Background(), s.db)
+	if err != nil || !present {
+		t.Fatalf("stages=%v err=%v", present, err)
+	}
+}
+
 func TestRunsRebuildKeepsRows(t *testing.T) {
 	for _, cached := range []string{"native", "appended", "absent"} {
 		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached) })
@@ -67,9 +99,11 @@ func checkRunsRebuild(t *testing.T, cached string) {
 		t.Fatal(err)
 	}
 	assertRunsRebuilt(t, s, ref, before, events)
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: "maestro", StartedAt: at})
-	if err != nil || id <= 200 {
-		t.Fatalf("maestro insert / sequence: %d %v", id, err)
+	for _, stage := range []string{"maestro", "design"} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: stage, StartedAt: at})
+		if err != nil || id <= 200 {
+			t.Fatalf("%s insert / sequence: %d %v", stage, id, err)
+		}
 	}
 	var version int
 	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {

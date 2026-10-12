@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -144,7 +145,7 @@ func TestGateConsoleAffectedCount(t *testing.T) {
 		if strings.Contains(result, "[]") {
 			want = "테스트 대상 0개 패키지"
 		}
-		row := consoleLogRow(store.TaskLogRun{Run: run})
+		row := consoleLogRow(store.TaskLogRun{Run: run}, time.Time{})
 		if !strings.Contains(row["header"].(string), want) {
 			t.Fatalf("row=%+v", row)
 		}

@@ -142,7 +142,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "babysitter": s.Roles.Babysitter, "curator": s.Roles.Curator})[role]; ok {
+	if selected, ok := (map[string]Role{"reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "designer": s.Roles.Designer, "babysitter": s.Roles.Babysitter, "curator": s.Roles.Curator})[role]; ok {
 		model = selected
 	}
 	if role == "curator" && model.Provider == "" {
@@ -268,8 +268,19 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 }
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
-	report, runErr := e.runGate(ctx, a, path, commit, compared)
+	candidateGate := candidateGateCheck(a, path, merged, compared)
+	events := &gateEvents{engine: e, ctx: context.WithoutCancel(ctx), runID: a.runID}
+	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
+	for _, command := range report.Commands[events.delivered:] {
+		events.write(command)
+	}
+	if events.err != nil {
+		return events.err
+	}
 	var output gate.Text
+	if skipped != nil {
+		output.Add(fmt.Sprintf("skipped %d packages passed in gate run %d: %s\n", len(skipped.Packages), skipped.GateRun, strings.Join(skipped.Packages, ", ")))
+	}
 	if runErr != nil {
 		output.Add(runErr.Error() + "\n")
 	}
@@ -296,13 +307,6 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		}
 		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
 			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1, Skipped: command.Skipped})
-		payload, err := json.Marshal(command)
-		if err != nil {
-			return err
-		}
-		if err := e.deps.Store.AppendEvent(context.WithoutCancel(ctx), a.runID, "tool_result", string(payload), e.deps.Clock.Now()); err != nil {
-			return err
-		}
 	}
 	a.gateOutput = output.String()
 	a.gateReport = report
@@ -311,7 +315,11 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		Passed   bool            `json:"passed"`
 		Output   string          `json:"output"`
 		Affected any             `json:"affected,omitempty"`
-	}{commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected)}
+		Skipped  *gateSkipRecord `json:"skipped,omitempty"`
+	}{commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped}
+	if candidateGate {
+		a.priorGate = &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: a.gateReport}
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -325,32 +333,106 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	return nil
 }
 
-// runGate executes the committed definition; gate records its partial results
-// even when loading, selecting paths, or running a command fails.
-func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string) (gate.Report, error) {
-	definition, err := e.loadGate(ctx, commit)
-	if err != nil {
-		return gate.Report{}, err
-	}
-	opts, err := e.gateOptions(ctx, a, definition, compared)
-	if err != nil {
-		return gate.Report{}, err
-	}
-	return e.deps.Gate.Run(ctx, path, definition.Commands, opts)
+type gateEvents struct {
+	engine    *Engine
+	ctx       context.Context
+	runID     int64
+	delivered int
+	err       error
+	step      int
+	at        time.Time
 }
 
-func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition config.Gate, compared []string) (gate.Options, error) {
+func (events *gateEvents) write(command gate.CommandResult) {
+	events.delivered++
+	if events.err != nil {
+		return
+	}
+	payload, err := json.Marshal(command)
+	if err == nil {
+		err = events.engine.deps.Store.AppendEvent(events.ctx, events.runID, "tool_result", string(payload), events.engine.deps.Clock.Now())
+	}
+	events.err = err
+}
+
+func (events *gateEvents) observe(p gate.Progress) {
+	if p.Result != nil {
+		events.write(*p.Result)
+		return
+	}
+	if events.step != p.Step {
+		events.step, events.at = p.Step, events.engine.deps.Clock.Now()
+	}
+	progress := struct {
+		Step     int    `json:"step"`
+		Steps    int    `json:"steps"`
+		Command  string `json:"command"`
+		At       string `json:"at"`
+		Packages int    `json:"packages"`
+		Done     int    `json:"done"`
+		Failed   int    `json:"failed"`
+		Next     string `json:"next"`
+	}{p.Step, p.Steps, strings.Join(p.Argv[:min(3, len(p.Argv))], " "), events.at.UTC().Format(time.RFC3339), p.Packages, p.Done, p.Failed, p.Next}
+	payload, _ := json.Marshal(progress)
+	// Progress is display-only; the next notification can retry the write.
+	_ = events.engine.deps.Store.SetRunProgress(events.ctx, events.runID, string(payload))
+}
+
+// runGate executes the committed definition; gate records its partial results
+// even when loading, selecting paths, or running a command fails.
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (gate.Report, *gateSkipRecord, error) {
+	definition, err := e.loadGate(ctx, commit)
+	if err != nil {
+		return gate.Report{}, nil, err
+	}
+	opts, skipped, err := e.gateOptions(ctx, a, definition, compared, candidateGate)
+	if err != nil {
+		return gate.Report{}, nil, err
+	}
+	opts.Observe = observe
+	report, err := e.deps.Gate.Run(ctx, path, definition.Commands, opts)
+	return report, gateSkipped(skipped, report), err
+}
+
+func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition config.Gate, compared []string, candidateGate bool) (gate.Options, *gateSkipRecord, error) {
 	opts := gate.Options{Timeout: time.Duration(definition.Timeout), Affected: definition.Affected}
 	if !definition.UsesAffected() {
-		return opts, nil
+		return opts, nil, nil
 	}
 	base, target := a.base, a.candidate
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
 	}
+	if candidateGate && a.priorGate != nil && a.priorGate.base == a.base {
+		files, err := e.deps.Git.ChangedFiles(ctx, a.priorGate.candidate, a.candidate)
+		if err != nil {
+			return opts, nil, err
+		}
+		if _, eligible := gateSkipInput(*a.priorGate, a.base, files); !eligible {
+			files, err = e.deps.Git.ChangedFiles(ctx, base, target)
+			opts.ChangedFiles = files
+			return opts, nil, err
+		}
+		data, err := e.deps.Git.FileAt(ctx, a.candidate, "go.mod")
+		if err != nil {
+			return opts, nil, err
+		}
+		if incremental, packages := gateSkipPlan(*a.priorGate, a.base, gateModule(data), files); incremental {
+			opts.ChangedFiles, opts.Packages = files, packages
+			record := &gateSkipRecord{GateRun: a.priorGate.runID, Diff: a.priorGate.candidate + ".." + a.candidate}
+			command, _ := lastCompleteGoTest(a.priorGate.report)
+			passed := passedGatePackages(command, gateModule(data))
+			for _, pkg := range a.priorGate.report.Affected {
+				if passed[pkg] {
+					record.Packages = append(record.Packages, pkg)
+				}
+			}
+			return opts, record, nil
+		}
+	}
 	files, err := e.deps.Git.ChangedFiles(ctx, base, target)
 	opts.ChangedFiles = files
-	return opts, err
+	return opts, nil, err
 }
 
 func gateAffectedRecord(packages []string) any {

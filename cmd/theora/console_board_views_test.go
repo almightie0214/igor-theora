@@ -1,0 +1,141 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+// Static checks consume the embedded assets. The operational session checks
+// browser layout and interactions separately; no browser runtime is required.
+func TestConsoleBoardViews(t *testing.T) {
+	t.Parallel()
+	js := mustConsoleAsset(t, "console.js")
+	tools := consoleTextSection(t, js, "function boardTools()", "function goalFold(")
+	requireConsoleText(t, tools, `aria-label="보드 보기"`, `data-board-view="status">상태별`, `data-board-view="goals">Goal별`, `data-board-view="graph">그래프`, "button.classList.toggle('active',active)", "aria-pressed", "$('search').hidden=state.boardView==='graph'")
+	requireConsoleText(t, js, "boardView:'status'", "localStorage.getItem('boardView')", "if(['status','goals','graph'].includes(saved))state.boardView=saved", "catch{}")
+	board := consoleTextSection(t, js, "function board()", "function boardTools()")
+	requireConsoleSequence(t, board, "boardTools()", "if(state.boardView==='goals')return goalBoard()", "if(state.boardView==='graph')return graphBoard()", "V.boardTable()")
+	apply := consoleTextSection(t, js, "function applyRoute()", "async function leaveSettings()")
+	requireConsoleText(t, apply, "$('page-tools').hidden=!['tasks','projects','usage'].includes(screen)", "screen==='tasks' && state.boardView==='graph'")
+	click := consoleTextSection(t, js, "const boardView=", "const group=")
+	requireConsoleSequence(t, click, "state.boardView=boardView.dataset.boardView", "remember('boardView',state.boardView)", "$('content').replaceChildren();board()")
+}
+
+func TestConsoleGoalBoard(t *testing.T) {
+	t.Parallel()
+	js := mustConsoleAsset(t, "console.js")
+	views := mustConsoleAsset(t, "views.js")
+	css := mustConsoleAsset(t, "console.css")
+	table := consoleTextSection(t, views, "export function goalBoardTable()", "export function boardGraph(")
+	requireConsoleText(t, table, `id="goal-board" class="goal-board"`, "<thead>", "<th>ID</th>", ">제목</th><th>상태</th>", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskLabel(t,false)", "taskHint(t,tasks)", `tabindex="0" role="button"`)
+	if strings.Contains(table, "task-table") {
+		t.Fatal("three-column Goal table inherits seven-column widths")
+	}
+	fold := consoleTextSection(t, js, "function goalFold(", "function boardFocus(")
+	requireConsoleText(t, fold, "state.goalFolds.get(g.id) ?? ['done','closed'].includes(g.status)")
+	requireConsoleText(t, fold, "item.done || item.snapshot===state.snapshot", "state.goalBusy.has(id)", "state.goalBusy.add(id)", "state.goalBusy.delete(id)")
+	requireConsoleSequence(t, fold, "const snapshot=state.snapshot", "await get('/api/goal/'+encodeURIComponent(id))", "done:data.status==='done',snapshot,rows:data.tasks.map", "catch(error)", "fail(error)", "error:true", "finally")
+	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
+	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && g.id!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
+	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const current=ended?goalRows(g.id):null", "if(ended && !folded && !current)readGoalTasks(g.id)", "const item=ended?(current||state.goalTasks.get(g.id)):null")
+	requireConsoleSequence(t, board, "if(html!==state.goalBoardHTML)", "boardFocus(body,'[data-task],[data-goal-group]')", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,'[data-task],[data-goal-group]')", "markSelected()")
+	if strings.Contains(board+fold, "total") || strings.Contains(board, "innerHTML!==") {
+		t.Fatal("Goal cache or rendering compares counts or live DOM")
+	}
+	toggle := consoleTextSection(t, js, "function toggleGoalGroup(", "function graphBoard()")
+	requireConsoleSequence(t, toggle, "state.goalFolds.set(id,!folded)", "if(!folded && !state.goalTasks.get(id)?.done)state.goalTasks.delete(id)", "goalBoard()")
+	focus := consoleTextSection(t, js, "function boardFocus(", "function goalBoard()")
+	requireConsoleText(t, focus, "root.contains(focused)", "focused.matches(selectors)", "focused.dataset.task", "focused.dataset.goalGroup", "el.dataset.task===focus.task", "el.dataset.goalGroup===focus.group", "target?.focus({preventScroll:true})")
+	rule := consoleTextSection(t, css, ".goal-board{", "@media (width < 640px){.goal-board")
+	requireConsoleText(t, rule, "table-layout:fixed", "max-width:100%", "height:32px", "width:64px", "width:210px", "min-width:120px", "overflow:hidden;white-space:nowrap")
+	narrow := consoleTextSection(t, css, "@media (width < 640px){.goal-board", ".board-graph")
+	requireConsoleText(t, narrow, "width:54px", "width:clamp(0px,calc(100vw - 254px),108px)")
+}
+
+// Check the full refresh path, not just the cache validity predicate: stale
+// rows must remain the render input during the awaited read, including search.
+// This is a source-contract check, not a browser DOM execution test.
+func TestConsoleClosedGoalRefreshKeepsRows(t *testing.T) {
+	t.Parallel()
+	js := mustConsoleAsset(t, "console.js")
+	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
+	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
+	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
+	requireConsoleText(t, view, "if (screen==='tasks') {board();")
+	board := consoleTextSection(t, js, "function board()", "function boardTools()")
+	requireConsoleText(t, board, "if(state.boardView==='goals')return goalBoard()")
+	rows := consoleTextSection(t, js, "function goalRows(", "async function readGoalTasks(")
+	requireConsoleText(t, rows, "return item && (item.done || item.snapshot===state.snapshot)?item:null;")
+	read := consoleTextSection(t, js, "async function readGoalTasks(", "function boardFocus(")
+	// No cache deletion or loading entry is published before the request yields.
+	requireConsoleText(t, read, "state.goalBusy.add(id);\n try {\n  const data=await get('/api/goal/'+encodeURIComponent(id));")
+	requireConsoleSequence(t, read, "await get(", "state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal:id}))})", "finally{", "state.goalBusy.delete(id)", "if(screen==='tasks' && state.boardView==='goals')goalBoard()")
+	goals := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
+	// Freshness controls the read only. The displayed item is chosen separately,
+	// before search or loading logic can remove the existing Goal/task elements.
+	requireConsoleText(t, goals, "const current=ended?goalRows(g.id):null;\n  if(ended && !folded && !current)readGoalTasks(g.id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(g.id)):null;")
+	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(g.id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
+}
+
+// The API fixture demonstrates why closed Goal cache validity cannot use
+// status or row count: a single retried Task can finish with both unchanged.
+func TestConsoleClosedGoalTasksChange(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	addSeqGoal(t, s, `{"id":"g","title":"Goal","spec":"s","tasks":[{"id":"a","title":"First","spec":"s","touches":["a.txt"]},{"id":"b","title":"Second","spec":"s","touches":["b.txt"]}]}`)
+	ctx := context.Background()
+	if _, err := s.CloseGoal(ctx, "g", "stop", "human"); err != nil {
+		t.Fatal(err)
+	}
+	var before, after struct {
+		Status string
+		Tasks  []struct{ ID, Status string }
+	}
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/goal/g")), &before); err != nil {
+		t.Fatal(err)
+	}
+	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	if err := s.Retry(ctx, ref, "human"); err != nil {
+		t.Fatal(err)
+	}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "0123456789abcdef"})
+	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/goal/g")), &after); err != nil {
+		t.Fatal(err)
+	}
+	if before.Status != "closed" || after.Status != "closed" || len(before.Tasks) != 3 || len(after.Tasks) != 3 {
+		t.Fatalf("Goal status/count changed: before=%+v after=%+v", before, after)
+	}
+	if before.Tasks[0].ID != "a" || before.Tasks[0].Status != "blocked" || after.Tasks[0].ID != "a" || after.Tasks[0].Status != "done" || after.Tasks[1].Status != "blocked" {
+		t.Fatalf("single retried Task: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestConsoleBoardGraph(t *testing.T) {
+	t.Parallel()
+	views := mustConsoleAsset(t, "views.js")
+	js := mustConsoleAsset(t, "console.js")
+	css := mustConsoleAsset(t, "console.css")
+	graph := consoleTextSection(t, views, "export function boardGraph(", "export function eventChip(")
+	requireConsoleText(t, graph, "열린 Goal이 없습니다.", "<svg", "<foreignObject", `class="graph-node"`, `class="graph-node outside"`, "data-task=", "data-status=", `tabindex="0" role="button"`, "taskLabel(t)", "t.depth-minimum", "column*228", "row*64", "y+28", "height=28+Math.max(...columns.values())*64", "goalLabel(g,true)", "다른 Goal 선행", "graph-lane", "graph-edge cross", "marker-end", "id.includes('/')?id:t.goal+'/'+id", "source.x+180", "source.y+26", "${lanes}${edges}${cards}")
+	for _, forbidden := range []string{"style=", "http", "<script"} {
+		if strings.Contains(graph, forbidden) {
+			t.Fatal("graph violates offline CSP", forbidden)
+		}
+	}
+	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
+	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "t.goal===goal || before.has(V.taskKey(t))", "own.flatMap(t=>(t.before||[])", "V.boardGraph(nodes,d.goals)")
+	requireConsoleSequence(t, board, "if(html!==state.graphHTML)", "boardFocus(root,'.graph-node[data-task]')", "root.innerHTML=html;state.graphHTML=html", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
+	if strings.Contains(board, "innerHTML!==") {
+		t.Fatal("graph compares live DOM with selected classes")
+	}
+	mark := consoleTextSection(t, js, "function markSelected()", "function engineReached(")
+	requireConsoleText(t, mark, "tr[data-task],.graph-node[data-task]", "classList.toggle('selected',tr.dataset.task===state.selected)")
+	keys := consoleTextSection(t, js, "document.addEventListener('keydown'", "$('search').oninput")
+	requireConsoleText(t, keys, "event.key==='Enter'", "matches('tr[data-task],.graph-node[data-task]')", "openTask(event.target.dataset.task)")
+	requireConsoleText(t, css, ".graph-edge.cross{stroke:var(--accent);stroke-dasharray:5 4}", ".graph-node[data-status=running]{border-left-color:var(--running)}", ".graph-node.selected{background:var(--select)}", ".graph-node.outside{opacity:.65}")
+}

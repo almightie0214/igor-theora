@@ -20,6 +20,8 @@ opt-in 예: 최상위 `"judge": {"provider": "typesafe", "model": "jev-latest"}`
 
 opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}`. `roles.curator` 키가 없으면 꺼짐(교훈 갱신 Goal을 만들지 않음)이며 `Default()`·`init`은 이 키를 쓰지 않는다. object는 Maestro 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없음이다 (§17.35-4).
 
+선택 `roles.designer`는 설계 채팅에서 초안을 작성하는 역할이다 ([designer-chat §4](../../design/designer-chat.md#4-역할-designer)). 키가 없으면 Maestro 목록 전체를 물려받고, object는 Maestro 첫 항목의 키별 상속 후 길이 1, 배열은 상속 없음이다. `SaveRoles`는 원래 키가 없고 새 목록이 Maestro와 같으면 키를 쓰지 않는다. `context_tokens`는 다른 역할과 같은 규칙으로 해석한다.
+
 `models.shown`은 콘솔에 보일 `<provider>:<id>` 배열이며 키 없음·빈 배열은 전부 보임이다 (§17.31). 모르는 provider 접두·빈 id는 설정 오류이며 `Default()`·`init`은 빈 배열을 쓴다. 실행 모델 선택에는 영향이 없다.
 
 `roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다 (§17.15-1). 배열 순서는 우선순위이고 항목의 provider·model·effort는 필수이며 상속하지 않는다. 같은 (provider, model) 중복, 빈 배열, 배열 항목의 빈 필수 값은 exit 2다. Maestro ← Implementer, Briefer ← Maestro에서 키 없음은 목록 전체 상속, object는 부모 첫 항목의 키별 상속(길이 1), 배열은 상속 없음이다. service_tier·context_tokens 검증은 항목마다 적용하고 실행 시 윈도우는 항목별 해석의 최솟값이다.

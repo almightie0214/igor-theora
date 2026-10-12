@@ -39,7 +39,7 @@ func checkCooldownStart(t *testing.T, number int, usage bool) {
 	}
 	// xAI avoids startup CLI-version requests. Catalog requests are injected
 	// locally; every role has a known model/context configuration.
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
 	now := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 	until := now.Add(time.Hour)
 	key := accountKey("xai", number)

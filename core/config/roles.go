@@ -19,7 +19,7 @@ var rolesMu sync.Mutex
 
 // MarshalJSON leaves the optional role out of Default and init output.
 func (roles Roles) MarshalJSON() ([]byte, error) {
-	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer}
+	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer, "designer": roles.Designer}
 	if !rolesEqual(roles.Babysitter, Role{}) {
 		values["babysitter"] = roles.Babysitter
 	}
@@ -58,7 +58,7 @@ func SaveRoles(path string, roles Roles, revision string) (string, error) {
 			return "", err
 		}
 	}
-	fields["roles"] = encodeRoles(roles, old["maestro"] != nil, old["briefer"] != nil)
+	fields["roles"] = encodeRoles(roles, old["maestro"] != nil, old["briefer"] != nil, old["designer"] != nil)
 	return writeConfig(path, rawConfig(fields))
 }
 
@@ -81,13 +81,16 @@ func writeConfig(path string, data []byte) (string, error) {
 	return rolesRevision(data), nil
 }
 
-func encodeRoles(roles Roles, hadMaestro, hadBriefer bool) []byte {
+func encodeRoles(roles Roles, hadMaestro, hadBriefer, hadDesigner bool) []byte {
 	values := map[string]any{"implementer": savedRole(roles.Implementer, Role{}), "reviewer": savedRole(roles.Reviewer, Role{})}
 	if hadMaestro || !rolesEqual(roles.Maestro, roles.Implementer) {
 		values["maestro"] = savedRole(roles.Maestro, roles.Implementer)
 	}
 	if hadBriefer || !rolesEqual(roles.Briefer, roles.Maestro) {
 		values["briefer"] = savedRole(roles.Briefer, roles.Maestro)
+	}
+	if hadDesigner || !rolesEqual(roles.Designer, roles.Maestro) {
+		values["designer"] = savedRole(roles.Designer, roles.Maestro)
 	}
 	if !rolesEqual(roles.Babysitter, Role{}) {
 		values["babysitter"] = savedRole(roles.Babysitter, roles.Maestro)

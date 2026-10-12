@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,10 +13,15 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error), due func() []string) error {
+func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error), due func() []string, executables ...func() (string, error)) error {
+	executable := os.Executable
+	if len(executables) > 0 {
+		executable = executables[0]
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	signals := &childSignals{project: project, wake: port.listener.Addr().String(), ctx: ctx, cancel: cancel, store: deps.Store, query: query, due: due, now: time.Now}
 	defer signals.close()
@@ -33,30 +39,56 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 	defer port.close()
 	signals.check()
 	err := e.Run(ctx)
+	signals.mu.Lock()
+	halted := signals.halted
+	signals.mu.Unlock()
+	if halted {
+		return childHaltBinary(project, executable, deps.Logger)
+	}
 	if errors.Is(err, context.Canceled) && ctx.Err() != nil {
 		return nil
 	}
 	return err
 }
 
+func childHaltBinary(project string, executable func() (string, error), logger *slog.Logger) error {
+	binary, err := executable()
+	if err != nil {
+		return fmt.Errorf("halt executable: %w", err)
+	}
+	if _, err := gate.BinaryWithin(runtimePath(project, ""), binary); err != nil {
+		if logger == nil {
+			logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+		}
+		logger.Warn("halt binary outside runtime", "error", err)
+		return fmt.Errorf("halt binary outside runtime: %w", err)
+	}
+	return &engine.ErrRestartInto{Binary: binary}
+}
+
 // Both wake and tick call check; tick also calls poll. One quota job (a
 // refresh or the ten-minute query) shares the child's auth objects.
 type childSignals struct {
-	mu            sync.Mutex
-	project, wake string
-	ctx           context.Context
-	cancel        context.CancelFunc
-	store         *store.Store
-	query         func(context.Context, string) (codex.Quota, error)
-	due           func() []string
-	done          chan struct{}
-	polling       bool
-	now           func() time.Time
+	mu              sync.Mutex
+	project, wake   string
+	ctx             context.Context
+	cancel          context.CancelFunc
+	store           *store.Store
+	query           func(context.Context, string) (codex.Quota, error)
+	due             func() []string
+	done            chan struct{}
+	polling, halted bool
+	now             func() time.Time
 }
 
 func (s *childSignals) check() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if err := os.Remove(runtimePath(s.project, "halt")); err == nil {
+		s.halted = true
+		s.cancel()
+		return
+	}
 	if _, err := os.Stat(runtimePath(s.project, "stop")); err == nil {
 		s.cancel()
 		return

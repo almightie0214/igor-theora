@@ -54,6 +54,60 @@ func seqState(t *testing.T, s *Store) string {
 	return seqRows(t, s, "SELECT printf('%d:%s',seq,id) FROM goals ORDER BY seq") + "\n" + seqRows(t, s, "SELECT printf('%d:%s/%s',seq,goal_id,id) FROM tasks ORDER BY seq")
 }
 
+func TestStoreRunProgressOldDB(t *testing.T) {
+	for _, concurrent := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "old.sqlite3")
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(strings.Replace(schema, "  progress TEXT,\n", "", 1)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		count := 1
+		if concurrent {
+			count = 2
+		}
+		start, results := make(chan struct{}), make(chan error, count)
+		for range count {
+			go func() {
+				<-start
+				s, err := Open(path)
+				if err == nil {
+					found, readErr := columnExists(s.db, "runs", "progress")
+					if readErr != nil {
+						err = readErr
+					} else if !found {
+						err = fmt.Errorf("progress column absent")
+					}
+					err = errors.Join(err, s.Close())
+				}
+				results <- err
+			}()
+		}
+		close(start)
+		for range count {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := columnExists(s.db, "runs", "progress")
+		if err != nil || !found {
+			t.Fatalf("second open column=%v err=%v", found, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestGoalSeqAssignedInOrder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db.sqlite3")
 	s, err := Open(path)
@@ -65,7 +119,7 @@ func TestGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "1:theora-briefer,2:theora-babysitter,3:g,4:h\n1:theora-briefer/briefer,2:theora-babysitter/babysitter,3:g/c,4:g/a,5:g/b,6:g/goal-review,7:h/e,8:h/d,9:h/goal-review"
+	want := "1:theora-briefer,2:theora-babysitter,3:theora-designer,4:g,5:h\n1:theora-briefer/briefer,2:theora-babysitter/babysitter,3:theora-designer/designer,4:g/c,5:g/a,6:g/b,7:g/goal-review,8:h/e,9:h/d,10:h/goal-review"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
@@ -96,8 +150,8 @@ func TestGoalSeqAssignedInOrder(t *testing.T) {
 		t.Fatal(after)
 	}
 	addSeqGoal(t, s, seqGoal("i", "t"))
-	goal, err := s.GoalBySeq(ctx, 5)
-	task, taskErr := s.TaskBySeq(ctx, 10)
+	goal, err := s.GoalBySeq(ctx, 6)
+	task, taskErr := s.TaskBySeq(ctx, 11)
 	if err != nil || taskErr != nil || goal.ID != "i" || task.GoalID != "i" {
 		t.Fatal(goal, task, err, taskErr)
 	}
@@ -127,7 +181,7 @@ func TestGoalUpdateKeepsSummary(t *testing.T) {
 	clear := strings.Replace(base, `"spec":"s"`, `"summary":"","spec":"s"`, 1)
 	count, err := s.UpdateGoal(ctx, []byte(clear), "maestro")
 	g, readErr := s.Goal(ctx, "g")
-	if err != nil || readErr != nil || count != 1 || g.Summary != "" || g.Seq != 3 {
+	if err != nil || readErr != nil || count != 1 || g.Summary != "" || g.Seq != 4 {
 		t.Fatalf("clear: %+v %d %v %v", g, count, err, readErr)
 	}
 }
@@ -160,7 +214,7 @@ func TestSeqColumnsAddedToOldDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	before := seqState(t, s)
-	want := "1:early,2:later,3:tie-a,4:tie-b,5:theora-briefer,6:theora-babysitter\n1:early/new,2:early/tie,3:later/old,4:tie-a/t,5:tie-b/t,6:theora-briefer/briefer,7:theora-babysitter/babysitter"
+	want := "1:early,2:later,3:tie-a,4:tie-b,5:theora-briefer,6:theora-babysitter,7:theora-designer\n1:early/new,2:early/tie,3:later/old,4:tie-a/t,5:tie-b/t,6:theora-briefer/briefer,7:theora-babysitter/babysitter,8:theora-designer/designer"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}

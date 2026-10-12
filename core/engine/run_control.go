@@ -1,0 +1,139 @@
+package engine
+
+import (
+	"context"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type control struct {
+	mode   string
+	scope  map[taskKey]bool
+	reason string
+}
+
+type controlBusy struct {
+	active, continued int
+	reads             bool
+}
+
+func (c control) allows(r graph.TaskRef, continued bool) bool {
+	switch c.mode {
+	case store.ControlRunning:
+		return true
+	case store.ControlUntil:
+		return c.scope[taskKey{r.GoalID, r.ID}]
+	case store.ControlDraining:
+		return continued
+	default:
+		return false
+	}
+}
+
+func (c control) ancillary() bool {
+	return c.mode == store.ControlRunning || c.mode == store.ControlUntil
+}
+
+// controlPlan fixes the admission rules for one tick, including automatic mode
+// changes. Draining counts all suspended attempts, not just the old until range.
+func controlPlan(c store.RunControl, tasks []graph.Task, edges []graph.Edge, busy controlBusy) (control, string) {
+	p := control{mode: c.Mode}
+	if c.Mode == store.ControlUntil {
+		boundary, found := controlBoundary(c.Target, tasks)
+		p.scope = make(map[taskKey]bool)
+		if found {
+			for _, r := range graph.UpTo(tasks, edges, boundary) {
+				p.scope[taskKey{r.GoalID, r.ID}] = true
+			}
+		}
+		if len(p.scope) == 0 {
+			p.mode, p.reason = store.ControlDraining, "until reached"
+			if !found {
+				p.reason = "until target missing"
+			}
+		}
+	}
+	if p.mode == store.ControlDraining && busy.active == 0 && busy.continued == 0 && !busy.reads {
+		p.mode, p.reason = store.ControlStopped, "drained"
+	}
+	if p.mode != c.Mode {
+		return p, p.mode
+	}
+	return p, ""
+}
+
+func controlBoundary(target string, tasks []graph.Task) (int, bool) {
+	goal, id, hasTask := strings.Cut(target, "/")
+	boundary, found := 0, false
+	for _, task := range tasks {
+		if task.GoalID != goal || (hasTask && task.ID != id) {
+			continue
+		}
+		found = true
+		boundary = max(boundary, task.Seq)
+	}
+	return boundary, found
+}
+
+// Called under mu, after completion collection and before any admission.
+func (e *Engine) readControl(ctx context.Context) error {
+	c, err := e.deps.Store.RunControl(ctx)
+	if err != nil {
+		return err
+	}
+	if e.afterControlRead != nil {
+		e.afterControlRead()
+	}
+	var tasks []graph.Task
+	var edges []graph.Edge
+	if c.Mode == store.ControlUntil {
+		tasks, edges, err = e.graph(ctx)
+		if err != nil {
+			return err
+		}
+	}
+	busy := controlBusy{active: len(e.active), reads: e.maestro != nil || e.curator != nil || e.goalReview != nil}
+	for key := range e.continued {
+		if e.active[key] == nil {
+			busy.continued++
+		}
+	}
+	var next string
+	e.ctl, next = controlPlan(c, tasks, edges, busy)
+	if next == "" {
+		return nil
+	}
+	changed, err := e.deps.Store.SetRunControl(ctx, store.RunControl{Mode: next}, &c)
+	if err != nil {
+		return err
+	}
+	if changed {
+		e.deps.Logger.Info("run control", "mode", next, "reason", e.ctl.reason)
+	}
+	return nil
+}
+
+// Suspended running tasks occupy neither a slot nor touches. Allowed suspended
+// tasks precede new tasks in the single greedy admission pass.
+func (e *Engine) controlCandidates(ready []graph.TaskRef, running []graph.Task) ([]graph.TaskRef, []graph.Task) {
+	var candidates []graph.TaskRef
+	var occupied []graph.Task
+	for _, task := range running {
+		key := taskKey{task.GoalID, task.ID}
+		if e.continued[key] != nil && e.active[key] == nil {
+			if e.ctl.allows(ref(task), true) {
+				candidates = append(candidates, ref(task))
+			}
+		} else {
+			occupied = append(occupied, task)
+		}
+	}
+	for _, r := range ready {
+		if e.ctl.allows(r, false) {
+			candidates = append(candidates, r)
+		}
+	}
+	return candidates, occupied
+}

@@ -31,6 +31,7 @@ type attemptState struct {
 	runID                                     int64
 	stage                                     string
 	gateReport                                gate.Report
+	priorGate                                 *priorGate
 	result                                    any
 	usage                                     store.Usage
 	validated                                 []mergeValidated

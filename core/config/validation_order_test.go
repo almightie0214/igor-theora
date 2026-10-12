@@ -43,6 +43,7 @@ func TestRoleValidationOrder(t *testing.T) {
 			Reviewer:    Role{Provider: "claude"},
 			Maestro:     Role{Provider: "xai"},
 			Briefer:     Role{Provider: "codex"},
+			Designer:    Role{Provider: "codex"},
 		}
 		if err := validateRoles(roles); err != nil {
 			t.Fatalf("valid roles rejected: %v", err)
@@ -53,6 +54,7 @@ func TestRoleValidationOrder(t *testing.T) {
 
 func testRoleErrors(t *testing.T, roles Roles, messages [4]string) {
 	valid := Role{Provider: "codex"}
+	roles.Designer = valid
 	for index, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
 		want := fmt.Sprintf("roles.%s.%s", name, messages[index])
 		for iteration := 0; iteration < 100; iteration++ {

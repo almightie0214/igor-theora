@@ -58,7 +58,7 @@ func TestRolesSaveAcceptsListedWindow(t *testing.T) {
 		if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
 			t.Fatal(err)
 		}
-		for _, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
+		for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer"} {
 			snapshot.Roles[name] = []config.Role{{Provider: "codex", Model: "gpt-6-astra", Effort: "high"}}
 		}
 		saveModelRoles(t, h, &snapshot)
@@ -132,7 +132,7 @@ func TestRoleWindowCatalogAttempts(t *testing.T) {
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer"} {
 		snapshot.Roles[name] = []config.Role{{Provider: "claude", Model: "claude-opus-4-5", Effort: "high"}}
 	}
 	saveModelRoles(t, h, &snapshot)
