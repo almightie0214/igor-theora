@@ -14,7 +14,7 @@ import (
 
 func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
 	// Exercise the consuming failure; earlier rounds now continue the attempt.
 	f.e.deps.Limits.MaxFixRounds = 1
@@ -44,7 +44,7 @@ func TestE2EMergedTreeGateFailureDoesNotAdvanceBranch(t *testing.T) {
 }
 func TestE2EDetachedPrimaryUpdatesBranchWithCAS(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.gitCmd("switch", "--detach", f.base)
 	f.done()
 	task := f.task("t1")
@@ -60,7 +60,7 @@ func TestE2EDetachedPrimaryUpdatesBranchWithCAS(t *testing.T) {
 }
 func TestE2ECompletedAttemptBecomesDoneDuringCancellation(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1"}}, {ID: "t2", Touches: []string{"t2"}}}, []graph.Edge{{From: "t1", To: "t2"}})
+	f := newGitFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1"}}, {ID: "t2", Touches: []string{"t2"}}}, []graph.Edge{{From: "t1", To: "t2"}})
 	f.tick()
 	f.waitJobs()
 	if task := f.task("t1"); task.Status != graph.Running {
@@ -79,7 +79,7 @@ func TestE2ECompletedAttemptBecomesDoneDuringCancellation(t *testing.T) {
 }
 func TestE2EResetClosesOpenMergeAndGate(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	path := filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a1")

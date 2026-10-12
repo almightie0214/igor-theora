@@ -16,7 +16,7 @@ import (
 
 func TestBindSharesRepository(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, []graph.Task{{ID: "t1"}}, nil)
+	f := newGitFixture(t, []graph.Task{{ID: "t1"}}, nil)
 	f.gitCmd("checkout", "-q", "-b", "task")
 	f.gitCmd("-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-q", "--allow-empty", "-m", "task")
 	taskHead := f.gitCmd("rev-parse", "HEAD")
@@ -58,7 +58,7 @@ func TestBindSharesRepository(t *testing.T) {
 
 func TestBindRejectsUnknownBranch(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	for _, branch := range []string{"missing", "bad..branch"} {
 		if repo, err := f.git.Bind(f.ctx, branch); err == nil || repo != nil {
 			t.Fatalf("%s branch = %v, %v; want error", branch, repo, err)
@@ -145,7 +145,7 @@ func blockGitFilter(marker, proceed string) error {
 
 func TestEngineWrapperSharesRepoLock(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e = New(Deps{Git: &countedBuildGit{Git: &pushGit{Git: f.git}}, ProjectPath: t.TempDir(), Branch: "main"})
 	repo, err := f.e.repo(f.ctx, "fixture/main")
 	if err == nil {
@@ -170,7 +170,7 @@ func TestEngineWrapperSharesRepoLock(t *testing.T) {
 
 func TestFixtureGitUsesEngineRepo(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	if _, err := f.e.repo(f.ctx, "main"); err != nil {
 		t.Fatal(err)
 	}

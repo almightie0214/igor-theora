@@ -24,7 +24,7 @@ func markOtherGoalLanded(t *testing.T, f *fixture, commit string) {
 }
 
 func newOtherGoalFixture(t *testing.T) *fixture {
-	f := newFixture(t, nil, nil)
+	f := newGitFixture(t, nil, nil)
 	for _, data := range []string{
 		`{"id":"a","title":"A","spec":"First goal","tasks":[{"id":"t1","title":"First task","spec":"First task","touches":["a.txt"]}]}`,
 		`{"id":"b","title":"B","spec":"Second goal","tasks":[{"id":"t1","title":"Second task","spec":"Second task","deps":["a/t1"],"touches":["b.txt"]}]}`,

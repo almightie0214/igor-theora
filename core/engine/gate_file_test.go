@@ -11,7 +11,7 @@ import (
 
 func TestGateUsesBaseCommitFile(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.setGate(childArgs("fail"))
 	f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 	// Neither the primary checkout nor the candidate may weaken its own gate.
@@ -40,7 +40,7 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 	for _, mode := range []string{"fail", "missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			f.e.deps.Limits.MaxAttempts = 1
 			f.e.deps.Limits.MaxFixRounds = 1
 			head := ""
@@ -82,7 +82,7 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 
 func TestMergedGateIgnoresCandidateFile(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	definition := func(mode, timeout string) string {
 		return "{\n\"commands\":[\n" + gateFileCommand(childArgs(mode)) + "\n],\n\n\n\n\n\"timeout\":\"" + timeout + "\"\n}\n"
 	}
@@ -117,7 +117,7 @@ func TestMissingGateFileFailsGate(t *testing.T) {
 	for _, mode := range []string{"missing", "invalid"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			if mode == "missing" {
 				f.gitCmd("rm", "theora.gate.json")
 			} else {
@@ -152,7 +152,7 @@ func TestMissingGateFileFailsGate(t *testing.T) {
 
 func TestGateFileTimeout(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.write("theora.gate.json", `{"commands":[`+gateFileCommand(childArgs("tree", "heartbeat"))+`],"timeout":"50ms"}`)
 	f.gitCmd("add", "theora.gate.json")
 	f.gitCmd("commit", "-qm", "Short gate timeout")

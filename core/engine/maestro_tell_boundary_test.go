@@ -49,7 +49,7 @@ func (g *tellBoundaryGit) AddWorktree(ctx context.Context, path, branch, base st
 
 func TestTellDuringMaestroAdmissionIsInPacket(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	blockForMaestro(f, "t1")
 	r := graph.TaskRef{GoalID: "g1", ID: "t1"}
 	if err := f.db.Tell(f.ctx, r, "First message", "human"); err != nil {
@@ -92,7 +92,7 @@ func TestTellDuringMaestroAdmissionIsInPacket(t *testing.T) {
 
 func TestTellAfterMaestroSnapshotGetsNextPacket(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	blockForMaestro(f, "t1")
 	r := graph.TaskRef{GoalID: "g1", ID: "t1"}
 	if err := f.db.Tell(f.ctx, r, "First message", "human"); err != nil {

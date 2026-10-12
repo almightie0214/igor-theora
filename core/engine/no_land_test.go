@@ -13,7 +13,7 @@ import (
 func TestE2ENoLandRunOrSyncTask(t *testing.T) {
 	tasks := oneTask()
 	tasks[0].Touches = []string{"base.txt"}
-	f := newFixture(t, tasks, nil)
+	f := newGitFixture(t, tasks, nil)
 	f.e.deps.Limits.MaxParallelTasks = 2
 	// Both Tasks declare the shared file and may run concurrently.
 	f.e.deps.Limits.SharedPaths = append(f.e.deps.Limits.SharedPaths, "base.txt")

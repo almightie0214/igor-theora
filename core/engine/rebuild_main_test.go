@@ -41,7 +41,7 @@ func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 	t.Parallel()
 	t.Run("release", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, oneTask(), nil)
+		f := newGitFixture(t, oneTask(), nil)
 		newer := commitOnMain(f, "docs/note.md", "note\n")
 		f.gitCmd("branch", "release", f.base)
 		f.deps.Revision = func() string { return newer }
@@ -60,7 +60,7 @@ func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 	})
 	t.Run("integration", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, oneTask(), nil)
+		f := newGitFixture(t, oneTask(), nil)
 		newer := commitOnMain(f, "docs/note.md", "note\n")
 		f.gitCmd("reset", "--hard", f.base)
 		f.deps.Revision = func() string { return newer }
@@ -80,7 +80,7 @@ func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 
 func TestE2ERebuildFollowsIntegrationWithoutRelease(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.gitCmd("branch", "release", f.base)
 	enableBuild(f)
 	// The general fixture waits for Task workers, not this rebuild worker.
@@ -102,7 +102,7 @@ func TestRebuildWritesRevisionFile(t *testing.T) {
 	t.Parallel()
 	t.Run("success", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, oneTask(), nil)
+		f := newGitFixture(t, oneTask(), nil)
 		enableBuild(f)
 		head := commitOnMain(f, "core/change.go", "package change\n")
 		f.tick()
@@ -126,7 +126,7 @@ func TestRebuildWritesRevisionFile(t *testing.T) {
 	})
 	t.Run("write failure", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, oneTask(), nil)
+		f := newGitFixture(t, oneTask(), nil)
 		enableBuild(f)
 		f.e.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
 			if argv[0] == "go" {
@@ -218,7 +218,7 @@ func TestBinaryRevisionIgnoresStaleRevisionFile(t *testing.T) {
 	if got := BinaryRevision(); got == head {
 		t.Fatal("stale revision file was used")
 	}
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	enableBuild(f)
 	built := commitOnMain(f, "core/change.go", "package change\n")
 	binary := runtimeBinary(f, built)

@@ -143,7 +143,7 @@ func checkOutputRestart(t *testing.T, discard bool) {
 
 func TestAttemptOutputsRemainAfterMergeCloseError(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.RunAllow = [][]string{childArgs("pass")}
 	f.e = New(f.deps)
 	// Use the real store with a failing SQL update, not an alternate store API.

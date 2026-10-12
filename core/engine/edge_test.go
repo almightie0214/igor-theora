@@ -20,7 +20,7 @@ func clockWaitCount(clock *testClock) int {
 
 func TestE2ERestartFallsBackToReset(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	started := make(chan struct{})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
@@ -65,7 +65,7 @@ func TestE2ERestartFallsBackToReset(t *testing.T) {
 
 func TestE2EInterruptKillsChildren(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	path := filepath.Join(f.dir, ".theora", "heartbeat")
 	f.setGate(childArgs("tree", path))
 	stopped := make(chan error, 1)
@@ -100,7 +100,7 @@ func TestE2EInterruptKillsChildren(t *testing.T) {
 
 func TestE2EAttemptsExhaustedBlocksAndRetryUnblocks(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))

@@ -21,7 +21,7 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 		t.Run(body, func(t *testing.T) {
 			t.Parallel()
 			tasks := append(oneTask(), graph.Task{ID: "pending", Title: "Pending", Spec: "Wait", Touches: []string{"pending.txt"}, Status: graph.Pending})
-			f := newFixture(t, tasks, []graph.Edge{{From: "t1", To: "pending"}})
+			f := newGitFixture(t, tasks, []graph.Edge{{From: "t1", To: "pending"}})
 			f.provider.set("pending/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 				return response(toolCall("ask_user", map[string]any{"question": "Keep Goal open for design updates"})), nil
 			})
@@ -89,7 +89,7 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 
 func TestE2EDesignUpdatePublishedAfterGoalDone(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Design A\n")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Design: docs/design/g1.md")
@@ -247,7 +247,7 @@ func seedTaskVerdict(t *testing.T, f *fixture, verdict string) {
 
 func TestDesignTaskEditsRemainOnMain(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Card design\n")
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("docs/design/g1.md", "Task edited design\n"), nil
@@ -262,7 +262,7 @@ func TestDesignTaskEditsRemainOnMain(t *testing.T) {
 
 func TestDesignAckLostAfterFileEdit(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Card design\n")
 	pushes := 0
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
@@ -300,7 +300,7 @@ func TestDesignAckLostAfterFileEdit(t *testing.T) {
 
 func TestE2EDesignPublishFailureIsPerGoal(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Unpublished design\n")
 	goal := graph.Goal{ID: "g2", Title: "Other", Spec: "Other", Issue: 9}
 	task := graph.Task{GoalID: "g2", ID: "t2", Title: "Other", Spec: "Other", Status: graph.Pending, Touches: []string{"t2.txt"}}
@@ -329,7 +329,7 @@ func TestMaestroReadsRemoteMain(t *testing.T) {
 	for _, once := range []bool{false, true} {
 		t.Run(map[bool]string{false: "automatic", true: "once"}[once], func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			updateDesign(t, f, "Remote design\n")
 			f.write("docs/design/g1.md", "Local untracked design\n")
 			if _, err := f.e.syncGoalDesigns(f.ctx); err != nil {

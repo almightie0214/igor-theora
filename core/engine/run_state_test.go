@@ -65,7 +65,7 @@ func TestRunStateShowsAuthPause(t *testing.T) {
 
 func TestRunStatePushFailureCountsAndClears(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.gitCmd("remote", "add", "origin", f.dir)
 	f.gitCmd("config", "branch.main.remote", "origin")
 	f.gitCmd("config", "branch.main.merge", "refs/heads/main")

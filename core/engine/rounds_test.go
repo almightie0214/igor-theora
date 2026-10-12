@@ -13,7 +13,7 @@ import (
 
 func TestE2EGateFailureTriggersFixRound(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.setGate(childArgs("content", "t1.txt", "corrected\n"))
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -112,7 +112,7 @@ func TestE2ERoundsExhaustedConsumeAttempt(t *testing.T) {
 }
 func TestE2ENoSubmitFailsAttempt(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -173,7 +173,7 @@ func TestE2ENoProgress(t *testing.T) {
 }
 func TestE2EMergeConflictKeepsAttempt(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	external := ""
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {

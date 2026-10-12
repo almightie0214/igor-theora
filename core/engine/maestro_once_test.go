@@ -26,7 +26,7 @@ func TestMaestroOnceRecordsEngineFailure(t *testing.T) {
 }
 
 func testOnceDecision(t *testing.T, action string) {
-	f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, nil)
+	f := newGitFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, nil)
 	blockForMaestro(f, "t1")
 	open, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t2", Stage: "implement", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
 	if err != nil {

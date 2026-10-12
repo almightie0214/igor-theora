@@ -101,7 +101,7 @@ func TestLessonsReadFromBaseCommit(t *testing.T) {
 // checkLessonsFiles reads local digest files in a temporary project.
 func checkLessonsFiles(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	a := &attemptState{task: f.task("t1")}
 	header := "<!-- theora-lessons through=12 -->\n"
 	cases := []struct{ name, text, reason string }{

@@ -116,7 +116,7 @@ func seedNestedMergeGate(t *testing.T, f *fixture) (*attemptState, string) {
 
 func TestRestartNestedMergeGateStartsIntegrationAgain(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	a, path := seedNestedMergeGate(t, f)
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {

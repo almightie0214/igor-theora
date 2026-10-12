@@ -21,7 +21,7 @@ func unchangedSubmit(dispositions ...agent.Disposition) codex.Response {
 
 func TestUnchangedRoundRerunsGate(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.setGate(childArgs("fail-once", filepath.Join(t.TempDir(), "gate-marker")))
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -48,7 +48,7 @@ func TestUnchangedRoundRerunsGate(t *testing.T) {
 
 func TestUnchangedRoundReturnsToReview(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	findings := []agent.Finding{
 		{Severity: "blocking", File: "t1.txt", Summary: "Check behavior", Reason: "Needs evidence"},
 		{Severity: "blocking", File: "t1.txt", Summary: "Check scope", Reason: "Needs scope evidence"},
@@ -90,7 +90,7 @@ func TestUnchangedRoundReturnsToReview(t *testing.T) {
 
 func TestFirstRoundWithoutChangesIsEmptyCandidate(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 1
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -123,7 +123,7 @@ func TestUnchangedRoundsRespectLimit(t *testing.T) {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
 
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts = 1
 			if stage == "gate" {
 				f.setGate(childArgs("fail"))

@@ -16,7 +16,7 @@ import (
 func TestE2EMaestroAnswersQuestion(t *testing.T) {
 	// Sequential: The implementer continuation must consume the Maestro answer to its preceding question.
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return response(toolCall("ask_user", map[string]any{"question": "Which format?", "context": "Choose text or JSON"})), nil

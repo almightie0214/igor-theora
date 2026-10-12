@@ -16,7 +16,7 @@ import (
 func TestCompactionFailureFailsRun(t *testing.T) {
 	// Sequential: The second attempt inherits the first failed compaction's worktree and history.
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxAttempts = 2
 	f.e = New(f.deps)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

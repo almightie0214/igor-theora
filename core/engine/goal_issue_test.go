@@ -88,7 +88,7 @@ func setIssueHost(f *fixture) *issueHost {
 func TestE2EMergeUpdatesIssueChecklist(t *testing.T) {
 	tasks := oneTask()
 	tasks = append(tasks, graph.Task{ID: "fix-1", Title: "Added fix", Spec: "fix", Touches: []string{"fix.txt"}, Status: graph.Pending})
-	f := newFixture(t, tasks, []graph.Edge{{From: "t1", To: "fix-1"}})
+	f := newGitFixture(t, tasks, []graph.Edge{{From: "t1", To: "fix-1"}})
 	h := setIssueHost(f)
 	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Current title","summary":"Current summary","spec":"Current spec","design":"Current design","tasks":[{"id":"t1","title":"Task one","spec":"Implement t1","touches":["t1.txt"]},{"id":"fix-1","title":"Added fix","spec":"fix","touches":["fix.txt"],"deps":["t1"]},{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["fix.txt","t1.txt"],"deps":["t1","fix-1"]}]}`), "human"); err != nil {
 		t.Fatal(err)
@@ -280,7 +280,7 @@ func assertIssueCloseNotes(t *testing.T, f *fixture, last, stage string, failed 
 func TestE2EIssueFailureDoesNotBlockMerge(t *testing.T) {
 	for _, op := range []string{"edit", "comment"} {
 		t.Run(op, func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			h := setIssueHost(f)
 			h.fail = op
 			f.done()

@@ -43,7 +43,7 @@ func (j *testJudge) Choice(ctx context.Context, state string, q codex.JudgeChoic
 }
 
 func relevantFixture(t *testing.T) (*fixture, *testJudge) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	for i := 0; i < 12; i++ {
 		f.write(fmt.Sprintf("src/f%02d.go", i), "package src\nfunc value() string { return \"SECRET\" }\n")
 	}
@@ -285,7 +285,7 @@ func checkRelevantInheritance(t *testing.T, continued bool) {
 func TestRelevantFilesSkipCandidateCounts(t *testing.T) {
 	t.Parallel()
 	for _, count := range []int{0, 601} {
-		f := newFixture(t, oneTask(), nil)
+		f := newGitFixture(t, oneTask(), nil)
 		for i := 0; i < count; i++ {
 			f.write(fmt.Sprintf("src/f%d.go", i), "package src")
 		}

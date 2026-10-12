@@ -15,7 +15,7 @@ import (
 
 func TestAttemptFailureKeepsTree(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -51,7 +51,7 @@ func TestAttemptFailureKeepsTree(t *testing.T) {
 
 func TestE2ENextAttemptInheritsTree(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -124,7 +124,7 @@ func TestInheritMergesMovedHead(t *testing.T) {
 
 func checkInheritMerge(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -159,7 +159,7 @@ func TestInheritContinuesConversation(t *testing.T) {
 }
 
 func checkInheritTalk(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxTotalTokens = 20
 	// Inheritance exercises the consuming merged-gate failure at the round cap.
@@ -209,7 +209,7 @@ func checkInheritTalk(t *testing.T) {
 }
 
 func checkInheritContextFresh(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -232,7 +232,7 @@ func checkInheritContextFresh(t *testing.T) {
 
 func TestInheritRejectsMismatchedHead(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -259,7 +259,7 @@ func TestInheritRejectsMismatchedHead(t *testing.T) {
 
 func TestRetryInheritsBlockedTree(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -286,7 +286,7 @@ func TestRetryInheritsBlockedTree(t *testing.T) {
 
 func TestResetKeepsTreeForPrepare(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	started := make(chan struct{})
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -334,7 +334,7 @@ func TestResetKeepsTreeForPrepare(t *testing.T) {
 
 func TestInheritFindsPreviousTree(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 	older, olderBranch := f.e.taskTree(task, 1)
@@ -412,7 +412,7 @@ func checkMoveAfterRename(t *testing.T) {
 }
 
 func seedInterruptedMove(t *testing.T) (*fixture, graph.Task, string, string, string, int64) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 	fromPath, fromBranch := f.e.taskTree(task, 1)
@@ -462,7 +462,7 @@ func finishCut(t *testing.T, cut string) {
 }
 
 func seedPartialMove(t *testing.T, cut string) (*fixture, graph.Task, string, string, string, int64) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 	fromPath, fromBranch := f.e.taskTree(task, 1)
@@ -603,7 +603,7 @@ func taskBranch(f *fixture, task graph.Task, attempt int) string {
 }
 
 func seedChildCommit(t *testing.T) (*fixture, graph.Task, string, string, string) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 	path, branch := f.e.taskTree(task, 1)
@@ -698,7 +698,7 @@ func checkSameNumberConflict(t *testing.T) {
 }
 
 func seedDirtyTree(t *testing.T, name, body string) (*fixture, graph.Task, string, string) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	task.Attempt = 1
 	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
@@ -722,7 +722,7 @@ func adoptSame(t *testing.T, f *fixture, task graph.Task, path, base string) (bo
 
 func TestInheritRejectsInheritedHead(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	task.Attempt = 1
 	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
@@ -764,7 +764,7 @@ func TestInheritRejectsInheritedHead(t *testing.T) {
 
 func TestInheritMovedHeadKeepsTalk(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 3
 	f.e.deps.Limits.MaxTotalTokens = 20
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -797,7 +797,7 @@ func TestInheritMovedHeadKeepsTalk(t *testing.T) {
 
 func TestInheritOutputOnlySurvivesRestart(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 2
 	f.e.deps.Limits.MaxTotalTokens = 40
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {

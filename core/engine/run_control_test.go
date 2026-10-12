@@ -166,7 +166,7 @@ func (g *controlDesignGit) counts() (int, int) {
 
 func TestRunControlAdmission(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, controlTasks("t1", "t2", "t3"), nil)
+	f := newGitFixture(t, controlTasks("t1", "t2", "t3"), nil)
 	publication := &controlDesignGit{Git: f.deps.Git}
 	f.deps.Git = publication
 	f.deps.Limits.MaxParallelTasks = 3

@@ -126,7 +126,7 @@ func (g *skipGateInputs) Run(ctx context.Context, dir string, commands [][]strin
 }
 
 func newSkipFixture(t *testing.T) (*fixture, *attemptState, string) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	inputs := &skipGateInputs{}
 	f.deps.Gate, f.e.deps.Gate = inputs, inputs
 	setAffectedGate(t, f, "select")

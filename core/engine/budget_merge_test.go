@@ -20,7 +20,7 @@ func engineBudgetText(core, pkg int) string {
 func TestE2EBudgetConflictMergesWithoutRound(t *testing.T) {
 	t.Parallel()
 	// Budget is deliberately absent from touches, as required by section 3.1.
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newGitFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	f.write("theora.budget.json", engineBudgetText(100, 50))
 	f.gitCmd("add", "theora.budget.json")
 	f.gitCmd("commit", "-qm", "Base budget")
@@ -93,7 +93,7 @@ func TestE2EBudgetConflictMergesWithoutRound(t *testing.T) {
 
 func TestE2EBudgetCaptureSyncMergesWithoutRound(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newGitFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	f.write("theora.budget.json", engineBudgetText(100, 50))
 	f.gitCmd("add", "theora.budget.json")
 	f.gitCmd("commit", "-qm", "Base budget")
@@ -282,7 +282,7 @@ func checkPreparedBudget(t *testing.T, f *fixture, tree string) {
 
 func TestBudgetConflictRoundPrepare(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.write("theora.budget.json", engineBudgetText(100, 50))
 	f.write("t1.txt", "base\n")
 	f.gitCmd("add", "-A")
@@ -321,7 +321,7 @@ func TestBudgetConflictRoundPrepare(t *testing.T) {
 
 func TestBudgetCaptureSyncLeavesOtherConflicts(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.write("theora.budget.json", engineBudgetText(100, 50))
 	f.write("t1.txt", "base\n")
 	f.gitCmd("add", "-A")

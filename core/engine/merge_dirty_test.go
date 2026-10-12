@@ -8,7 +8,7 @@ import (
 )
 
 func newDirtyMerge(t *testing.T, tracked, moved bool) *fixture {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	if tracked {
 		f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 			return writeSubmit("base.txt", "candidate\n"), nil

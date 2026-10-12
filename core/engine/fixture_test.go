@@ -248,7 +248,7 @@ type fixture struct {
 	dir, base     string
 	fixtureRemote string
 	db            *store.Store
-	git           RepoGit
+	git           Git
 	clock         *testClock
 	provider      *testProvider
 	log           *testLog
@@ -261,17 +261,30 @@ func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
 }
 
 func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int) *fixture {
+	return newConfiguredFixture(t, tasks, edges, issue, false)
+}
+
+func newGitFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
+	return newConfiguredFixture(t, tasks, edges, 9, true)
+}
+
+func newConfiguredFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int, real bool) *fixture {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &fixture{t: t, ctx: ctx, cancel: cancel, dir: dir, clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}}
-	if err := copyDir(fixtureTemplate, dir); err != nil {
-		t.Fatal(err)
+	if real {
+		f.openGit()
+	} else {
+		files, err := fakeReadTree(fixtureTemplate)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.git, err = newFakeGit(dir, "main", files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.base = f.head()
 	}
-	f.base = f.gitCmd("rev-parse", "HEAD")
-	f.fixtureRemote = t.TempDir()
-	f.gitCmd("init", "--bare", f.fixtureRemote)
-	f.gitCmd("remote", "add", "fixture", f.fixtureRemote)
-	f.gitCmd("push", "-u", "fixture", "main")
 	var err error
 	f.db, err = store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -286,11 +299,6 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 			t.Error(err)
 		}
 	})
-	repo, err := gitops.Open(ctx, dir, "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.git = RepoGit{Repo: repo}
 	for i := range tasks {
 		tasks[i].GoalID = "g1"
 		tasks[i].Title = tasks[i].ID
@@ -324,6 +332,18 @@ func gateFile(commands ...[]string) string {
 	return string(data)
 }
 func (f *fixture) setGate(commands ...[]string) {
+	if _, ok := f.git.(*fakeGit); ok {
+		f.base = f.commit(map[string]string{"theora.gate.json": gateFile(commands...)})
+		g := f.git.(*fakeGit)
+		g.moveRemote("main", f.base)
+		if _, err := g.Fetch(f.ctx, "fixture", "main"); err != nil {
+			f.t.Fatal(err)
+		}
+		return
+	}
+	f.setGitGate(commands...)
+}
+func (f *fixture) setGitGate(commands ...[]string) {
 	old := f.base
 	local := f.gitCmd("rev-parse", "HEAD")
 	f.write("theora.gate.json", gateFile(commands...))
@@ -354,7 +374,10 @@ func fixtureGitArgs(dir string, args ...string) []string {
 // Initialization runs before Open; network commands deliberately run outside
 // the local lock, just as they do in gitops.
 func (f *fixture) gitResult(ctx context.Context, args ...string) (string, error) {
-	if f.git.Repo == nil || args[0] == "push" || args[0] == "fetch" || args[0] == "ls-remote" {
+	if _, ok := f.git.(*fakeGit); ok {
+		f.t.Fatal("real git fixture required")
+	}
+	if f.git == nil || args[0] == "push" || args[0] == "fetch" || args[0] == "ls-remote" {
 		cmd := exec.CommandContext(ctx, "git", fixtureGitArgs(f.dir, args...)...)
 		data, err := cmd.CombinedOutput()
 		return string(data), err

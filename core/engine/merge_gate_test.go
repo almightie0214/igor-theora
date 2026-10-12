@@ -44,7 +44,7 @@ func goPackageFailure(stdout, stderr string) gate.CommandResult {
 }
 
 func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*fixture, *mergedCheck) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.write("go.mod", "module example.org/project\n\ngo 1.26\n")
 	f.gitCmd("add", "go.mod")
 	f.gitCmd("commit", "-qm", "Set module path")

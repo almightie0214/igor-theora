@@ -99,7 +99,7 @@ func TestE2EMergePushAckLost(t *testing.T) {
 	for _, restart := range []bool{false, true} {
 		t.Run(map[bool]string{false: "same_run", true: "restart"}[restart], func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			pushes := 0
 			next := ""
 			unavailable := false
@@ -151,7 +151,7 @@ func TestE2EMergeAckLostOnLastTry(t *testing.T) {
 	for _, mode := range []string{"accepted", "offline", "absent", "middle"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			f.e.deps.Limits.MaxAttempts = 1
 			pushes := 0
 			offline := false
@@ -218,7 +218,7 @@ func TestE2EMergeAckLostOnLastTry(t *testing.T) {
 
 func TestE2EMergeResultWriteFailure(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	var next string
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
 		if err := f.git.PushCommit(ctx, remote, commit, branch); err != nil {
@@ -248,7 +248,7 @@ func TestE2EMergeResultWriteFailure(t *testing.T) {
 
 func TestE2ECleanupAfterDone(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.tick()
 	f.waitJobs()
 	run := runsAt(f.runs("t1"), "merge")[0]
@@ -334,7 +334,7 @@ func TestE2EUnchangedCandidateAlreadyInMain(t *testing.T) {
 	t.Parallel()
 	tasks := oneTask()
 	tasks[0].ID = "goal-review"
-	f := newFixture(t, tasks, nil)
+	f := newGitFixture(t, tasks, nil)
 	recordUnchangedOrigin(t, f)
 	f.provider.set("goal-review/implementer", func(context.Context, codex.Request, int) (codex.Response, error) { return unchangedSubmit(), nil })
 	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})

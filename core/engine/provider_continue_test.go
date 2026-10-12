@@ -17,7 +17,7 @@ import (
 
 func TestE2EProviderFailureContinuesImplement(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxTotalTokens = 7
 	f.e.deps.RunAllow = [][]string{childArgs("pass")}
 	failed, saw := continueAfterProviderStop(t, f)
@@ -289,7 +289,7 @@ func TestProviderFailureFallbackCarriesSalvage(t *testing.T) {
 	t.Parallel()
 	t.Run("prior review", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, oneTask(), nil)
+		f := newGitFixture(t, oneTask(), nil)
 		scriptSalvageStop(t, f, true, "provider-salvage-line", "Failure: review_rejected", "Failure: provider_unavailable")
 		f.until(func() bool {
 			return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/implementer") == 3
@@ -303,7 +303,7 @@ func TestProviderFailureFallbackCarriesSalvage(t *testing.T) {
 	})
 	t.Run("no prior failure", func(t *testing.T) {
 		t.Parallel()
-		f := newFixture(t, oneTask(), nil)
+		f := newGitFixture(t, oneTask(), nil)
 		scriptSalvageStop(t, f, false, "provider-only-line", "Failure: provider_unavailable", "review_rejected")
 		f.until(func() bool {
 			return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/implementer") == 2

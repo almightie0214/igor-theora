@@ -42,7 +42,7 @@ func TestRebuildTriggersOnCoreChange(t *testing.T) {
 }
 
 func testRebuildPath(t *testing.T, path string) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	git := &countedBuildGit{Git: f.git}
 	f.deps.Git, f.deps.Revision = git, func() string { return f.base }
 	calls := 0
@@ -119,7 +119,7 @@ func checkBuildCommand(t *testing.T, f *fixture, dir string, argv []string, call
 }
 
 func testRebuildFailure(t *testing.T, step string) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	calls := 0
 	f.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
@@ -182,7 +182,7 @@ func TestRebuildDisabledWithoutProjectRevision(t *testing.T) {
 
 func TestRebuildUsesProjectExecutor(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	f.write("go.mod", "module buildfixture\n\ngo 1.22\n")
 	f.write("cmd/theora/main.go", "package main\nfunc main() {}\n")
@@ -204,7 +204,7 @@ func TestRebuildUsesProjectExecutor(t *testing.T) {
 
 func TestRebuildCommandTimeoutNotRestart(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	entered := make(chan struct{})
 	f.deps.BuildCommand = func(ctx context.Context, _ string, _ []string, _ gate.Options) (gate.CommandResult, error) {
@@ -227,7 +227,7 @@ func TestRebuildCommandTimeoutNotRestart(t *testing.T) {
 
 func TestRebuildStopsActiveRun(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	validated := make(chan struct{})
 	f.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {

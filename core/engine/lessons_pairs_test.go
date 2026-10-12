@@ -162,7 +162,7 @@ func TestE2ELessonsGivenByTouches(t *testing.T) {
 
 func TestLessonWriteFailureDoesNotUndoMerge(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	if err := os.MkdirAll(filepath.Join(f.dir, ".theora", "lessons", "g1.pairs.md"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestLessonWriteFailureDoesNotUndoMerge(t *testing.T) {
 
 func TestE2ELessonsReadFromLocalDigest(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.base = commitLessons(f, lessonsAtPrepare, "Old committed lessons")
 	f.gitCmd("push", "fixture", "main")
 	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\nOnly local lessons\n")

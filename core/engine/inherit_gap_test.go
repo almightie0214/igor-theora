@@ -25,7 +25,7 @@ func TestInheritDoneBeforePrepareResult(t *testing.T) {
 }
 
 func seedDoneBeforeResult(t *testing.T, moved bool) (*fixture, *attemptState, string, string) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task, prior := seedTaskImplementRun(t, f, "t1")
 	if err := os.WriteFile(filepath.Join(prior.worktree, "kept.txt"), []byte("kept\n"), 0600); err != nil {
 		t.Fatal(err)
@@ -288,7 +288,7 @@ func rejectOwnerJournal(t *testing.T, f *fixture, task graph.Task, base, toPath,
 
 func TestInheritRecordsSelectedHead(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	task := f.task("t1")
 	base := strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 	fromPath, fromBranch := f.e.taskTree(task, 1)

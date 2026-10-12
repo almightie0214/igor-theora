@@ -14,7 +14,7 @@ func TestRestartMissingTreeWarningsHideAbsolutePaths(t *testing.T) {
 	t.Parallel()
 	for _, cause := range []string{"worktree", "owner"} {
 		t.Run(cause, func(t *testing.T) {
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			// Only the missing worktree or owner should produce a warning.
 			f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\n")
 			_, a := seedRestartAttempt(t, f)

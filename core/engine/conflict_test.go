@@ -17,7 +17,7 @@ import (
 )
 
 func newConflictFixture(t *testing.T) (*fixture, *mergedCheck) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.setGate([]string{"go", "test", "./..."})
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 	f.e.deps.Gate = g

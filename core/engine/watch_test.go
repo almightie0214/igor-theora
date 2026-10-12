@@ -13,7 +13,7 @@ import (
 )
 
 func newWatchFixture(t *testing.T, tasks []graph.Task) *fixture {
-	f := newFixture(t, tasks, nil)
+	f := newGitFixture(t, tasks, nil)
 	f.write(".theora/roles/babysitter/agent.md", strings.Repeat("Only advise on grounded deviations from the task. ", 100))
 	f.deps.Roles.Babysitter = Role{Provider: "codex", Model: "babysitter", ContextTokens: 166667}
 	f.e = New(f.deps)

@@ -12,7 +12,7 @@ import (
 
 func TestE2ECleanupFailureKeepsMergedTaskDone(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, []graph.Edge{{From: "t1", To: "t2"}})
+	f := newGitFixture(t, []graph.Task{{ID: "t1"}, {ID: "t2"}}, []graph.Edge{{From: "t1", To: "t2"}})
 	path := filepath.Join(f.dir, ".theora", "worktrees", "g1--t1--a1")
 	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		// Ownership mismatch causes real gitops cleanup to reject deletion after merge.

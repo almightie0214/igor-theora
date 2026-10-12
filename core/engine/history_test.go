@@ -19,7 +19,7 @@ func TestE2ERetryWithUnavailableSalvagePatch(t *testing.T) {
 	for _, mode := range []string{"missing", "directory"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts, f.deps.Limits.MaxFixRounds = 1, 1
 			f.setGate(childArgs("content", "t1.txt", "corrected\n"))
 			f.e = New(f.deps)

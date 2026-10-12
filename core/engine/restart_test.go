@@ -19,7 +19,7 @@ import (
 
 func TestE2ERestartContinuesImplement(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	blocked, continued := make(chan struct{}), make(chan codex.Request, 1)
 	f.provider.set("t1/implementer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		switch n {
@@ -203,7 +203,7 @@ func TestRestartInvalidMaterialResets(t *testing.T) {
 	for _, cause := range []string{"owner", "branch", "events", "order"} {
 		t.Run(cause, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			_, a := seedRestartAttempt(t, f)
 			switch cause {
 			case "owner":

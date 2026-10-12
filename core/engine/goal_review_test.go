@@ -127,7 +127,7 @@ func TestMaestroGoalReviewNormalizesPathDepth(t *testing.T) {
 
 func TestE2EGoalReviewPassCompletesTask(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, twoReviewTasks(), nil)
+	f := newGitFixture(t, twoReviewTasks(), nil)
 	h := &testHosting{f: f}
 	f.e.deps.Hosting = h
 	f.until(func() bool { runs := f.runs("goal-review"); return len(runs) > 0 && runs[0].Status != "running" })
@@ -230,7 +230,7 @@ func TestE2EGoalReviewFindingsFixedInRounds(t *testing.T) {
 	t.Parallel()
 	for _, retry := range []bool{false, true} {
 		t.Run(fmt.Sprint(retry), func(t *testing.T) {
-			f := newFixture(t, twoReviewTasks(), nil)
+			f := newGitFixture(t, twoReviewTasks(), nil)
 			g := &goalFixGate{failures: 1}
 			f.deps.Gate = g
 			// One allowed round exhausts attempt 1 on its first failed gate.

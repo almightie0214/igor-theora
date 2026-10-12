@@ -53,7 +53,7 @@ func TestE2EMergeRetriesWhenRemoteMainMoved(t *testing.T) {
 	for _, races := range []int{1, 3, 4} {
 		t.Run(strconv.Itoa(races), func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			f.e.deps.Limits.MaxAttempts = 1
 			f.setGate(childArgs("race", f.dir, strconv.Itoa(races)))
 			f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {

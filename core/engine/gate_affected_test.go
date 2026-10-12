@@ -62,7 +62,7 @@ func setAffectedGate(t *testing.T, f *fixture, mode string) {
 }
 
 func TestE2EGateAffectedUsesAttemptBase(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	setAffectedGate(t, f, "select")
 	head := ""
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -137,7 +137,7 @@ func TestEngineAffectedEmptyAndFailureRecorded(t *testing.T) {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 
-			f := newFixture(t, oneTask(), nil)
+			f := newGitFixture(t, oneTask(), nil)
 			setAffectedGate(t, f, mode)
 			f.e.deps.Limits.MaxAttempts, f.e.deps.Limits.MaxFixRounds = 1, 1
 			if mode == "empty" {
@@ -162,7 +162,7 @@ func TestEngineAffectedEmptyAndFailureRecorded(t *testing.T) {
 }
 
 func TestEngineAffectedLargeListRecorded(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	setAffectedGate(t, f, "many")
 	f.done()
 	gates := runsAt(f.runs("t1"), "gate")

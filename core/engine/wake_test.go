@@ -58,7 +58,7 @@ func awaitWakeState(t *testing.T, states <-chan graph.Status, want graph.Status)
 
 func TestEngineWakesOnStageCompletion(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
 		close(entered)
@@ -133,7 +133,7 @@ func TestEngineWakesOnMaestroCompletion(t *testing.T) {
 
 func TestBuildCompletionEmitsWake(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	entered, release := make(chan struct{}), make(chan struct{})
 	f.deps.BuildCommand = func(ctx context.Context, _ string, _ []string, _ gate.Options) (gate.CommandResult, error) {

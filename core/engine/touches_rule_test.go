@@ -13,7 +13,7 @@ import (
 
 func TestMaestroAddGoalSuggestsTouches(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	name := "docs/suggest.md"
 	if err := os.MkdirAll(filepath.Join(f.dir, "docs"), 0700); err != nil {
 		t.Fatal(err)

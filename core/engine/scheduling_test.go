@@ -14,7 +14,7 @@ import (
 
 func TestE2EHappyPathSingleTask(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	f := newGitFixture(t, oneTask(), nil)
 	f.done()
 	task := f.task("t1")
 	if task.Attempt != 1 || task.MergedCommit == f.base || f.gitCmd("rev-parse", "refs/remotes/fixture/main") != task.MergedCommit {
@@ -75,7 +75,7 @@ func (g pairedGate) Run(ctx context.Context, path string, commands [][]string, o
 func TestE2EParallelTasksSerializedMerge(t *testing.T) {
 	// Sequential: Both Tasks share a Goal and barriers to verify the second merge's nested gate.
 	t.Parallel()
-	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
+	f := newGitFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil)
 	marker := filepath.Join(f.dir, ".theora", "merged-gate-started")
 	proceed := filepath.Join(f.dir, ".theora", "merged-gate-release")
 	f.setGate(childArgs("merged", marker, proceed))
