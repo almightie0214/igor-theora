@@ -17,6 +17,30 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestGateSkipDefinition(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		commands [][]string
+		want     bool
+	}{
+		{name: "single", commands: [][]string{{"go", "test", "{affected}", "-count=1"}}, want: true},
+		{name: "full_checks", commands: [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "{affected}"}, {"go", "run", "./cmd/structurecheck"}}, want: true},
+		{name: "two_tests", commands: [][]string{{"go", "test", "{affected}", "-run", "Unit"}, {"go", "test", "{affected}", "-run", "Integration"}}},
+		{name: "other_affected_check", commands: [][]string{{"go", "vet", "{affected}"}, {"go", "test", "{affected}"}}},
+		{name: "unrelated_test", commands: [][]string{{"go", "test", "{affected}"}, {"go", "test", "./fixed"}}},
+		{name: "only_other_affected", commands: [][]string{{"go", "vet", "{affected}"}, {"go", "test", "./..."}}},
+		{name: "no_tests", commands: [][]string{{"go", "vet", "{affected}"}}},
+		{name: "no_affected", commands: [][]string{{"go", "test", "./..."}}},
+		{name: "empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := gateSkipDefinition(tc.commands); got != tc.want {
+				t.Fatalf("eligible=%v want=%v for %v", got, tc.want, tc.commands)
+			}
+		})
+	}
+}
+
 func TestGateSkipPlan(t *testing.T) {
 	module := "github.com/example/project"
 	command := gate.CommandResult{Argv: []string{"go", "test", "./..."}, ExitCode: 1,
@@ -125,15 +149,20 @@ func (g *skipGateInputs) Run(ctx context.Context, dir string, commands [][]strin
 	return gate.Run(ctx, dir, commands, opts)
 }
 
-func newSkipFixture(t *testing.T) (*fixture, *attemptState, string) {
+func newSkipFixture(t *testing.T, tests ...[]string) (*fixture, *attemptState, string) {
 	f := newFixture(t, oneTask(), nil)
 	inputs := &skipGateInputs{}
 	f.deps.Gate, f.e.deps.Gate = inputs, inputs
 	setAffectedGate(t, f, "select")
 	trace := filepath.Join(t.TempDir(), "stdin")
+	if len(tests) == 0 {
+		tests = [][]string{{"go", "test", "{affected}", "-count=1"}}
+	}
+	commands := append([][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}}, tests...)
+	commands = append(commands, engineAffectedArgs("args", "structure ran"))
 	definition := map[string]any{
 		"affected": []string{os.Args[0], "-test.run=^TestGateSkipProcess$", "--", trace},
-		"commands": [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "{affected}", "-count=1"}, engineAffectedArgs("args", "structure ran")},
+		"commands": commands,
 	}
 	data, err := json.Marshal(definition)
 	if err != nil {
@@ -313,6 +342,65 @@ func assertSkipCommands(t *testing.T, f *fixture, runID int64) {
 			}
 		}
 	}
+}
+
+func TestGateSkipKeepsUnrunChecks(t *testing.T) {
+	f, a, trace := newSkipFixture(t,
+		[]string{"go", "test", "{affected}", "-run", "Value", "-count=1"},
+		[]string{"go", "test", "{affected}", "-run", "Integration", "-count=1"})
+	writeSkipTree(t, a, "a/integration_test.go", "package a\nimport \"testing\"\nfunc TestIntegration(t *testing.T) { if Value == 1 { t.Fatal(\"integration failed\") } }\n")
+	captureSkip(t, f, a)
+	first := runSkipGate(t, f, a, a.worktree, false)
+	if first.Failure != graph.GateFailed {
+		t.Fatalf("first gate: %+v", first)
+	}
+	unit, complete := lastCompleteGoTest(a.priorGate.report)
+	if !complete || !passedGatePackages(unit, "example.test/skip")["./a"] || unit.ExitCode == 0 {
+		t.Fatalf("expected A passing and B failing in the first test command: %+v", unit)
+	}
+	for _, command := range a.priorGate.report.Commands {
+		if strings.Contains(strings.Join(command.Argv, " "), "-run Integration") {
+			t.Fatalf("first gate ran Integration after Unit failure: %+v", command)
+		}
+	}
+	a.round = 2
+	writeSkipTree(t, a, "b/b.go", "package b\nconst Value = 2\n")
+	captureSkip(t, f, a)
+	second := runSkipGate(t, f, a, a.worktree, false)
+	if second.Failure != graph.GateFailed || a.priorGate.report.Passed {
+		t.Fatalf("unrun A Integration check was bypassed: %+v", second)
+	}
+	commands := a.priorGate.report.Commands
+	integration := commands[len(commands)-1]
+	if !reflect.DeepEqual(integration.Argv, []string{"go", "test", "./a", "./b", "-run", "Integration", "-count=1"}) ||
+		integration.ExitCode == 0 || !strings.Contains(string(integration.Stdout), "integration failed") {
+		t.Fatalf("expected A Integration to run and fail: %+v", integration)
+	}
+	assertGateFullSelection(t, f, a, second, trace)
+}
+
+func assertGateFullSelection(t *testing.T, f *fixture, a *attemptState, run store.Run, trace string) {
+	var result struct {
+		Skipped  *gateSkipRecord `json:"skipped"`
+		Affected []string        `json:"affected"`
+		Output   string          `json:"output"`
+	}
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(result.Affected, []string{"./a", "./b"}) {
+		t.Fatalf("affected=%v", result.Affected)
+	}
+	assertSkipRecord(t, result.Skipped, result.Output, 0, "", false)
+	files, err := f.git.ChangedFiles(f.ctx, a.base, a.candidate)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input, err := os.ReadFile(trace)
+	if err != nil || string(input) != strings.Join(files, "\n")+"\n" {
+		t.Fatalf("consumed stdin=%q want paths=%v err=%v", input, files, err)
+	}
+	assertSkipOptions(t, f, files, false)
 }
 
 func TestGateSkippedRecord(t *testing.T) {

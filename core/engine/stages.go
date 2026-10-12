@@ -403,7 +403,7 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition co
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
 	}
-	if candidateGate && a.priorGate != nil && a.priorGate.base == a.base {
+	if candidateGate && a.priorGate != nil && a.priorGate.base == a.base && gateSkipDefinition(definition.Commands) {
 		files, err := e.deps.Git.ChangedFiles(ctx, a.priorGate.candidate, a.candidate)
 		if err != nil {
 			return opts, nil, err

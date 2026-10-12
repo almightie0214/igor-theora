@@ -58,6 +58,27 @@ func gateSkipInput(prior priorGate, base string, files []string) (gate.CommandRe
 	return lastCompleteGoTest(prior.report)
 }
 
+// A report stops at the first failed command, so it cannot establish package
+// success across multiple declared checks. Only one affected command, itself
+// the sole go test command, can supply evidence for narrowing all selection.
+func gateSkipDefinition(commands [][]string) bool {
+	tests, affected := 0, 0
+	testUsesAffected := false
+	for _, argv := range commands {
+		isTest := len(argv) >= 2 && argv[0] == "go" && argv[1] == "test"
+		if isTest {
+			tests++
+		}
+		for _, arg := range argv {
+			if arg == "{affected}" {
+				affected++
+				testUsesAffected = isTest
+			}
+		}
+	}
+	return tests == 1 && affected == 1 && testUsesAffected
+}
+
 func lastCompleteGoTest(report gate.Report) (gate.CommandResult, bool) {
 	for i := len(report.Commands) - 1; i >= 0; i-- {
 		command := report.Commands[i]
