@@ -188,7 +188,10 @@ func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["go","test","./..."]]}`)
 	gitTest(t, dir, "add", ".gitignore", "theora.gate.json")
 	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "fixture")
-	gitTest(t, dir, "branch", "goal/g", "main")
+	remote := t.TempDir()
+	gitTest(t, remote, "init", "--bare")
+	gitTest(t, dir, "remote", "add", "fixture", remote)
+	gitTest(t, dir, "push", "-u", "fixture", "main")
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	if err := config.SaveLimits(path, 1); err != nil {
 		t.Fatal(err)

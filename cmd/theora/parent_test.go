@@ -197,6 +197,10 @@ func TestRunParentAsksMaestroAfterThreeFailures(t *testing.T) {
 import("fmt";"os";"strings")
 func main(){fmt.Fprint(os.Stderr,"discard-prefix"+strings.Repeat("x",65530)+"fatal!");os.Exit(1)}`)
 	dir := gitProject(t)
+	remote := t.TempDir()
+	gitTest(t, remote, "init", "--bare")
+	gitTest(t, dir, "remote", "add", "fixture", remote)
+	gitTest(t, dir, "push", "-u", "fixture", "main")
 	calls := 0
 	script := tellScript(func(_ context.Context, req codex.Request) (codex.Response, error) {
 		calls++
