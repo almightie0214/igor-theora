@@ -190,6 +190,7 @@ type Engine struct {
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool
+	ctl                     control // fixed for the current tick under mu
 	backoff                 time.Duration
 	startAfter              time.Time
 	authPaused              bool
@@ -213,6 +214,8 @@ type Engine struct {
 	afterSelectedHead func(ctx context.Context, head string)
 	// afterWatchCheck is a test hook between watch admission and spec construction.
 	afterWatchCheck func()
+	// afterControlRead is a test hook before the automatic compare-and-set.
+	afterControlRead func()
 }
 
 func New(deps Deps) *Engine {
@@ -230,7 +233,7 @@ func New(deps Deps) *Engine {
 		deps.BuildCommand = gate.RunCommand
 	}
 	return &Engine{deps: deps, wake: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
-		state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
+		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
 }
 
 func validateDeps(deps Deps) error {

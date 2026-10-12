@@ -29,6 +29,9 @@ type curatorBatch struct {
 // Snapshot under the same mutex as pair recording. The worker never rereads
 // the log: pairs appended while the model runs belong to the next digest.
 func (e *Engine) checkCurator(ctx context.Context) error {
+	if !e.ctl.ancillary() {
+		return nil
+	}
 	s := e.settings()
 	if (s.Roles.Curator.Provider == "" && len(s.Roles.Curator.Fallback) == 0) || e.curator != nil || !e.canStart() {
 		return nil
