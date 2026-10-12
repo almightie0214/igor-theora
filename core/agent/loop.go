@@ -132,6 +132,7 @@ func prepareSpec(s Spec) (Spec, error) {
 	default:
 		s.Instructions += "\n\n" + toolInstructions
 	}
+	s = addGuidance(s)
 	if s.Role == "implementer" && s.Lessons != "" {
 		s.Instructions += "\n\n" + s.Lessons
 	}
@@ -393,6 +394,9 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 // The caller records the call output before appending the returned advice.
 func (l *loop) acceptTerminal(ctx, parent context.Context, call codex.Item) (bool, string, string, error) {
 	l.directionHeld = false
+	if call.Name == "skill" && len(l.spec.Skills) > 0 {
+		return false, loadSkill(l.spec.Skills, call.Arguments), "", nil
+	}
 	if l.spec.Role == "implementer" && (call.Name == "submit" || call.Name == "ask_user") {
 		text, err := l.checkDirection(ctx)
 		if err != nil {
