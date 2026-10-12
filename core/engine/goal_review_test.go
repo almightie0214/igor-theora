@@ -39,28 +39,89 @@ func TestMaestroAddGoalAppendsGoalReview(t *testing.T) {
 func TestMaestroGoalJSONRoundTripWithGoalReview(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), nil)
-	before, err := f.db.Tasks(f.ctx, "g1")
+	checkMaestroGoalJSONRoundTrip(t, f, "g1")
+}
+
+func checkMaestroGoalJSONRoundTrip(t *testing.T, f *fixture, id string) {
+	before, err := f.db.Tasks(f.ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	edges, err := f.db.Edges(f.ctx, "g1")
+	edges, err := f.db.Edges(f.ctx, id)
 	if err != nil {
 		t.Fatal(err)
 	}
-	goal, err := f.e.maestroGoal(f.ctx, "g1")
+	goal, err := f.e.maestroGoal(f.ctx, id)
 	if err != nil {
 		t.Fatal(err)
+	}
+	_, parsed, links, err := graph.ParseGoalSpec([]byte(goal.JSON))
+	if err != nil || len(parsed) != len(before) || !reflect.DeepEqual(edges, links) {
+		t.Fatalf("parse stored JSON: %v %v", links, err)
 	}
 	if n, err := f.db.UpdateGoal(f.ctx, []byte(goal.JSON), "maestro"); err != nil || n != 0 {
 		t.Fatalf("round trip: %d %v", n, err)
 	}
-	after, err := f.db.Tasks(f.ctx, "g1")
+	after, err := f.db.Tasks(f.ctx, id)
 	if err != nil || !reflect.DeepEqual(before, after) {
 		t.Fatalf("tasks changed: %v %v", after, err)
 	}
-	links, err := f.db.Edges(f.ctx, "g1")
+	links, err = f.db.Edges(f.ctx, id)
 	if err != nil || !reflect.DeepEqual(edges, links) {
 		t.Fatalf("edges changed: %v %v", links, err)
+	}
+}
+
+func normalizedReviewGoal(t *testing.T, pattern string, alternate bool) []byte {
+	defs := []map[string]any{}
+	for _, id := range []string{"a", "b"} {
+		var touches, allowed []string
+		for n := 0; n < 26; n++ {
+			file := fmt.Sprintf("src/%s/f%d.txt", id, n)
+			variant := fmt.Sprintf(pattern, id, n)
+			if alternate {
+				file, variant = variant, file
+			}
+			touches, allowed = append(touches, variant), append(allowed, file)
+		}
+		defs = append(defs, map[string]any{"id": id, "title": id, "spec": "Task spec", "touches": touches, "allowed": allowed})
+	}
+	data, err := json.Marshal(map[string]any{"id": "normalized", "title": "Goal", "spec": "Goal spec", "tasks": defs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func TestMaestroGoalReviewNormalizesPathDepth(t *testing.T) {
+	t.Parallel()
+	for i, pattern := range []string{"./src/%s/f%d.txt", "src//%s///f%d.txt", "src/./%s/./f%d.txt", `./src\\%s\./f%d.txt`} {
+		for _, alternate := range []bool{false, true} {
+			t.Run(fmt.Sprintf("form-%d/alternate-%t", i, alternate), func(t *testing.T) {
+				f := newFixture(t, oneTask(), nil)
+				data := normalizedReviewGoal(t, pattern, alternate)
+				_, original, _, err := graph.ParseGoalSpec(data)
+				if err != nil {
+					t.Fatalf("original paths invalid: %v", err)
+				}
+				action := maestroActions{ctx: f.ctx, engine: f.e, task: ref(f.task("t1"))}
+				if err := action.AddGoal(data); err != nil {
+					t.Fatal(err)
+				}
+				before, err := f.db.Tasks(f.ctx, "normalized")
+				if err != nil || len(before) != 3 {
+					t.Fatalf("stored: %v %v", before, err)
+				}
+				if !reflect.DeepEqual(before[0].Touches, original[0].Touches) || !reflect.DeepEqual(before[1].Allowed, original[1].Allowed) {
+					t.Fatal("original paths changed")
+				}
+				checkMaestroGoalJSONRoundTrip(t, f, "normalized")
+				want := []string{"src/a/", "src/b/"}
+				if !reflect.DeepEqual(before[2].Touches, want) || !reflect.DeepEqual(before[2].Allowed, want) {
+					t.Fatalf("generated paths: %v", before[2])
+				}
+			})
+		}
 	}
 }
 

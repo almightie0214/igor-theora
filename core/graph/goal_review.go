@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"path"
 	"sort"
 	"strings"
 )
@@ -56,6 +57,11 @@ func reviewPaths(paths []string, depth int) []string {
 	set := map[string]bool{}
 	for _, value := range paths {
 		value = strings.ReplaceAll(value, `\`, "/")
+		trailing := strings.HasSuffix(value, "/")
+		value = path.Clean(value)
+		if trailing && value != "." {
+			value += "/"
+		}
 		parts := strings.Split(strings.TrimSuffix(value, "/"), "/")
 		if depth == 0 {
 			value = "."
