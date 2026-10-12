@@ -7,5 +7,6 @@
 - `roles/briefer/agent.md`: §17.13의 Telegram 담당자다. 읽기와 원문 지시 전달만 하며 사실·Task id·시각을 그대로 보고하고 `reply`로 끝낸다.
 - `roles/babysitter/agent.md`: §17.28-1의 네 질문(전제의 근거·Task에 필요한 범위·반례 뒤 같은 접근·완료 기준 변질)과 세 원칙(크기만으로 지적하지 않음·주장과 관측 구분·근거 없으면 ok)으로 방향만 조언한다. 읽기 tool 뒤 `ok` 또는 2,000자 이하 `nudge`로 끝낸다. implementer 계약에는 §17.28-2의 `# Direction check` 대응 단락을 둔다.
 - `roles/curator/agent.md`: §17.35-4의 교훈 갱신 역할이다. spec의 모든 finding을 `theora.lessons.md`의 유형 하나에 대응시키고(기타 없음), 기존 유형을 다듬어 담을 수 있으면 새 유형을 만들지 않으며, 합치거나 이름을 바꾸면 사라지는 id를 `- Merged:` 줄에 누적하고, 재발이면 Don't·Fix를 고친다. submit summary에 대응표 `n → 유형`, 재발 목록, 새 유형과 가장 가까운 기존 유형의 차이를 적는다. tool은 implementer와 같고 `theora.lessons.md` 밖은 바꾸지 않는다.
-- 여섯 파일 모두 4,000자 이상 16,000자 이하. 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
+- `roles/<role>/skills/<name>.md`는 특정 상황에만 필요한 절차이고, 모든 run에 필요한 규칙은 `agent.md`에 남긴다. skill은 지시만 더하며 tool·권한은 더하지 않고 역할 계약이 우선한다. 이름은 `^[a-z][a-z0-9-]{1,39}$`이며 하위 디렉터리·부속 파일·deferred는 없다. 파일의 첫 줄은 정확히 `---`, 둘째 줄은 `description: ` 뒤 한 줄 설명(1–200자 rune, 줄바꿈 없음), 셋째 줄은 `---`, 나머지는 Markdown 본문(1–16,000자 rune)이다. 역할당 이름순 앞 20개까지 매 run 읽고 형식 오류·초과는 WARN 뒤 생략한다 (§7.7). 저장소의 skill 파일은 `TestRoleSkillFilesValid`로 검사한다.
+- 여섯 `agent.md` 파일 모두 4,000자 이상 16,000자 이하 (skill에는 이 하한을 적용하지 않는다). 기존 `roles/fixer`, `roles/maestro-conductor`, `roles/budget-conductor`는 P1-T00에서 삭제한다.
 

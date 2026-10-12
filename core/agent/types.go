@@ -60,8 +60,10 @@ type Spec struct {
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string
 	// Lessons contains the local digest body and selected accepted pairs. It is
-	// appended after the tool instructions for the implementer role only.
-	Lessons     string
+	// appended after the tool instructions and skills for the implementer role only.
+	Lessons string
+	// Skills holds the role's guidance snapshot, populated at the start of Run.
+	Skills      []Skill
 	Fallback    []codex.Target
 	PriorTarget codex.TargetAccount
 	Prior       *Conversation

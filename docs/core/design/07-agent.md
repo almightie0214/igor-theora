@@ -24,13 +24,14 @@ items = prior가 있으면 그 items + [this round 메시지], 없으면 [task p
 loop:
   if 예산 초과(§7.6) → run 실패 budget_exhausted
   implement run의 미결 방향 점검(§17.28-2)을 동기로 실행; nudge는 # Direction check user message 추가 (compaction 전)
-  resp = provider.Complete(instructions=role agent.md + tool 설명, items, tools)
+  resp = provider.Complete(instructions=§7.7 순서, items, tools)
   items += resp.Items
   usage 누적, events에 기록
   if resp.Status == failed → provider_rejected (server_is_overloaded·server_error는 §8.2에서 재시도 뒤 provider_unavailable. context_length_exceeded는 budget_exhausted) ; incomplete(길이 초과) → 마지막 assistant message를 버리고 "출력을 나눠서 tool을 호출하라"는 user message 추가, 1회만 허용 후 provider_rejected
   calls = resp.Items 중 function_call
   if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
   for call in calls (순서대로, 병렬 없음):
+     if call.Name == skill → 이번 run에 읽은 skill 본문을 반환 (§7.3), 계속
      if call.Name == submit/ask_user → 미결 방향 점검(§17.28-2); nudge면 tool_error 출력과 # Direction check를 붙이고 다음 요청 (뒤의 call 무시)
      if call.Name == submit/submit_review/ask_user/ok/nudge → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
      out = tool 실행 (§7.3) ; items += function_call_output(out)
@@ -49,6 +50,7 @@ loop:
 
 | tool | 역할 | 인자 | 동작 |
 | --- | --- | --- | --- |
+| `skill` | skill이 있는 역할 | `name` (필수 string, 이번 run 목록의 enum) | run 시작에 읽은 본문 그대로 반환, 모르는 이름은 `tool_error: unknown skill` (가능한 이름 포함). 다른 인자는 tool 오류. run은 계속되며 tool·권한을 더하지 않음 |
 | `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
 | `read_output` | 둘 다 | `call_id`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 같은 Task의 모든 run에서 `tool_result` 원문을 찾아 `read_file`처럼 머리줄과 줄 번호를 붙여 반환 (§17.4). 모르는 `call_id`는 tool 오류 |
 | `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
@@ -86,7 +88,27 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
 
 ### 7.7 프롬프트 조립
 
-- `instructions` = `roles/<role>/agent.md` 전문 + 고정 tool 사용 안내(코드에 상수). implementer는 그 뒤에 빈 줄과 attempt의 prepare base에 커밋된 `theora.lessons.md`의 첫 줄을 뺀 본문을 붙인다 (있고 형식이 맞을 때, §17.35-1). agent.md는 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 미만이면 거부(계약 파일 손상 방지), 64 KiB 초과면 거부.
+- `instructions`는 다음 블록을 빈 줄 하나(`\n\n`)로 잇는다. 매 run 시작 때 읽은 사본을 run 안에서 쓰므로 목록·본문·캐시 접두가 도중에 바뀌지 않고 교훈은 끝에 남는다.
+  1. 저장소 역할(`repositoryRoles`: implementer·reviewer·babysitter)에만 worktree의 `AGENTS.md`가 있으면 아래 머리와 전문을 앞에 붙인다. 16,000자(rune) 초과 또는 읽기 오류(없음 제외)는 `repository instructions skipped` WARN 한 줄(사유 포함) 뒤 생략한다. maestro·briefer·curator에는 붙이지 않는다.
+     ```text
+     # Repository instructions (AGENTS.md)
+
+     This is the repository's AGENTS.md at the start of this run; do not read it again. Parts addressed to human sessions (pull requests, Goal registration, pushing) do not apply to you; your role contract below governs your actions.
+
+     <AGENTS.md 전문>
+     ```
+  2. `roles/<role>/agent.md` 전문. `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 하한·64 KiB 상한 검사는 이 파일에만 적용한다.
+  3. 고정 tool 사용 안내(코드에 상수).
+  4. skill이 하나 이상이면 다음 블록. `<role_contracts>/<role>/skills/*.md`를 이름순으로 앞 20개만 읽어 `Spec.Skills`에 둔다 (§12). `role_contracts`가 비어 있으면 읽지 않는다. 디렉터리가 없으면 instructions와 tools는 기존과 같다. 형식·이름·길이가 틀린 파일과 21번째 이후 파일은 각 파일마다 `role skill skipped` WARN 한 줄(`role`, `file`, `reason`) 뒤 생략하며 run은 실패하지 않는다. skill tool은 목록이 있을 때만 tools 맨 끝에 더한다.
+     ```text
+     # Skills
+
+     Each skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence.
+
+     - <name>: <description>
+     ```
+  5. implementer에만 attempt의 prepare base에 커밋된 `theora.lessons.md`의 첫 줄을 뺀 본문(있고 형식이 맞을 때, §17.35-1).
+- skill은 `name` 하나만 받아 이번 run의 사본을 반환한다. 같은 skill을 다시 불러도 되며 §7.6의 무진전 규칙을 그대로 적용한다. 호출·결과는 기존 `tool_call`·`tool_result`에 기록한다.
 - 첫 user message(task packet), 이 순서와 제목으로:
   1. `# Goal` title, spec
   2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
