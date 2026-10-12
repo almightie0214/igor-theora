@@ -70,7 +70,7 @@ func keyedErr(c codex.Judge, err error) error {
 	return keyedJudgeError{err: err, revision: keyRevision(c.Key)}
 }
 
-// Nouls and Choice check the toggle and key again at the call, so a switch
+// Nouls checks the toggle and key again at the call, so a switch
 // between the engine's check and the request still sends nothing.
 func (j liveJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error) {
 	c, ok := j.client()
@@ -79,15 +79,6 @@ func (j liveJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQues
 	}
 	answers, usage, err := c.Nouls(ctx, state, qs)
 	return answers, usage, keyedErr(c, err)
-}
-
-func (j liveJudge) Choice(ctx context.Context, state string, q codex.JudgeChoice) (string, float64, codex.JudgeUsage, error) {
-	c, ok := j.client()
-	if !ok {
-		return "", 0, codex.JudgeUsage{}, engine.ErrJudgeOff
-	}
-	choice, p, usage, err := c.Choice(ctx, state, q)
-	return choice, p, usage, keyedErr(c, err)
 }
 
 // judgeActive is the toggle on and a key, or a judge.url server that may need none.

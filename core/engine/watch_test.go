@@ -64,7 +64,9 @@ func TestE2EWatchRunDuringImplement(t *testing.T) {
 	for _, action := range []string{"ok", "nudge"} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
-			f := newWatchFixture(t, oneTask())
+			tasks := oneTask()
+			tasks[0].Allowed = []string{"t1.txt"}
+			f := newWatchFixture(t, tasks)
 			f.write("t1.txt", "before\n")
 			f.gitCmd("add", "t1.txt")
 			f.gitCmd("commit", "-qm", "Seed tracked task file")
@@ -77,16 +79,16 @@ func TestE2EWatchRunDuringImplement(t *testing.T) {
 					return response(codex.Item{Kind: "message", Role: "assistant", Text: "Inspecting task"}), nil
 				}
 				if n == 1 {
-					return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "implementation\n"})), nil
+					return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": "implementation\n"}), toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{}})), nil
 				}
-				last := req.Items[len(req.Items)-1].Text
-				if strings.Contains(last, "# Direction check") != (action == "nudge") {
-					t.Errorf("direction message: %s", last)
+				items := req.Items
+				if action != "nudge" || n != 2 || items[len(items)-1].Text != "# Direction check\n\nCheck the task's scope before proceeding." || !strings.HasPrefix(items[len(items)-2].Output, "tool_error: direction check pending;") {
+					t.Errorf("submit was not held for advice: %+v", items)
 				}
 				return response(toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{}})), nil
 			})
 			f.provider.set("t1/babysitter", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
-				requireText(t, req.Items[0].Text, "# Goal", "Fixture", "# Task", "Touches: [\"t1.txt\"]", "Attempt: 1", "Round: 1", "# Trigger", "first_write", "Check 1 of at most 3", "# Trace", "write_file(", "# Changes", "+implementation", "# Finish")
+				requireText(t, req.Items[0].Text, "# Goal", "Fixture", "# Task", "Touches: [\"t1.txt\"]", "Attempt: 1", "Round: 1", "Allowed: [\"t1.txt\"]", "# Trigger", "submit", "Check 1 of at most 2", "# Trace", "write_file(", "# Changes", "+implementation", "# Finish")
 				if req.CacheKey != "g1/t1/a1/babysitter" {
 					t.Error(req.CacheKey)
 				}
@@ -113,7 +115,7 @@ func TestE2EWatchRunDuringImplement(t *testing.T) {
 			assertOpenWatch(t, f)
 			close(release)
 			f.done()
-			assertWatchUsage(t, f)
+			assertWatchUsage(t, f, action)
 		})
 	}
 }
@@ -149,12 +151,12 @@ func assertWatchLink(t *testing.T, f *fixture, row store.Run) {
 			}
 		}
 	}
-	if first.WatchOf.Run != implementID || first.WatchOf.Task != "g1/t1" || first.WatchOf.Trigger != "first_write" {
+	if first.WatchOf.Run != implementID || first.WatchOf.Task != "g1/t1" || first.WatchOf.Trigger != "submit" {
 		t.Fatal(first)
 	}
 }
 
-func assertWatchUsage(t *testing.T, f *fixture) {
+func assertWatchUsage(t *testing.T, f *fixture, action string) {
 	rows := watchRows(t, f)
 	if rows[0].Status != "succeeded" || rows[0].Usage.Input != 1000 {
 		t.Fatal(rows)
@@ -175,8 +177,12 @@ func assertWatchUsage(t *testing.T, f *fixture) {
 	if !found {
 		t.Fatal("watch Goal usage missing", usage)
 	}
+	wantInput := 10
+	if action == "nudge" {
+		wantInput = 15
+	}
 	for _, run := range f.runs("t1") {
-		if run.Stage == "watch" || (run.Stage == "implement" && run.Usage.Input != 15) {
+		if run.Stage == "watch" || (run.Stage == "implement" && run.Usage.Input != wantInput) {
 			t.Fatal(run)
 		}
 	}
@@ -209,7 +215,7 @@ func TestWatchProviderFailureIsScoped(t *testing.T) {
 				return codex.Response{}, codex.ErrProviderUnavailable
 			})
 			watch := f.e.watchCallback(a, "")
-			if _, err := watch(f.ctx, "first_write", "trace"); failure(err) != kind {
+			if _, err := watch(f.ctx, "written_200", "trace"); failure(err) != kind {
 				t.Fatal(err)
 			}
 			assertWatchBackoff(t, f, a, watch, kind)
@@ -234,7 +240,7 @@ func TestWatchProviderFailureIsScoped(t *testing.T) {
 			f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) {
 				return response(toolCall("ok", map[string]any{})), nil
 			})
-			if _, err := watch(f.ctx, "budget_66", "trace"); err != nil {
+			if _, err := watch(f.ctx, "submit", "trace"); err != nil {
 				t.Fatal(err)
 			}
 			rows := watchRows(t, f)
@@ -252,7 +258,7 @@ func assertWatchBackoff(t *testing.T, f *fixture, a *attemptState, watch func(co
 	if strings.Count(f.log.String(), "watch provider failed") != 1 {
 		t.Fatal(f.log.String())
 	}
-	if text, err := watch(f.ctx, "budget_33", "trace"); text != "" || err != nil {
+	if text, err := watch(f.ctx, "submit", "trace"); text != "" || err != nil {
 		t.Fatal(text, err)
 	}
 	if len(watchRows(t, f)) != 1 {
@@ -325,7 +331,7 @@ func TestWatchNoProgressClosesRun(t *testing.T) {
 	f := newFakeWatchFixture(t, oneTask())
 	a := watchAttempt(t, f)
 	f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) { return response(), nil })
-	if text, err := f.e.watchCallback(a, "")(f.ctx, "first_write", "trace"); text != "" || failure(err) != graph.NoProgress {
+	if text, err := f.e.watchCallback(a, "")(f.ctx, "written_200", "trace"); text != "" || failure(err) != graph.NoProgress {
 		t.Fatal(text, err)
 	}
 	rows := watchRows(t, f)
@@ -349,7 +355,7 @@ func TestWatchCancellationClosesRun(t *testing.T) {
 		cancel()
 		return codex.Response{}, context.Canceled
 	})
-	if _, err := f.e.watchCallback(a, "")(ctx, "first_write", "trace"); failure(err) != graph.Interrupted {
+	if _, err := f.e.watchCallback(a, "")(ctx, "submit", "trace"); failure(err) != graph.Interrupted {
 		t.Fatal(err)
 	}
 	if rows := watchRows(t, f); rows[0].Status != "interrupted" {

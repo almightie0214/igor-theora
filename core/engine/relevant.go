@@ -15,7 +15,6 @@ import (
 // Judge is the engine's classifier boundary; a nil dependency disables judging.
 type Judge interface {
 	Nouls(context.Context, string, []codex.JudgeQuestion) (map[string]float64, codex.JudgeUsage, error)
-	Choice(context.Context, string, codex.JudgeChoice) (string, float64, codex.JudgeUsage, error)
 }
 
 type relevantNote struct {

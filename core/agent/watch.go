@@ -19,9 +19,38 @@ type WatchResult struct {
 	Text   string `json:"text,omitempty"`
 }
 
+const watchLines = 200
+
 type watchState struct {
-	written bool
-	used    [3]bool
+	lines int
+	used  [2]bool
+}
+
+func writtenLines(call codex.Item) int {
+	args, err := parseToolArguments("implementer", call)
+	if err != nil {
+		return 0
+	}
+	switch call.Name {
+	case "write_file":
+		return strings.Count(args.Content, "\n") + 1
+	case "edit_file":
+		return strings.Count(args.New, "\n") + 1
+	case "delete_file":
+		return 1
+	}
+	return 0
+}
+
+func (l *loop) watchSubmitReady(ctx context.Context) bool {
+	if l.watch.lines > 0 {
+		return true
+	}
+	if !l.spec.Continued {
+		return false
+	}
+	changed, err := checkpointChangedFiles(ctx, l.spec)
+	return err != nil || len(changed) > 0
 }
 
 func watchSchemas() []codex.ToolSpec {
@@ -47,12 +76,12 @@ func (l *loop) watchTerminal(call codex.Item) (bool, string, error) {
 	return true, "ok", nil
 }
 
-func (l *loop) checkDirection(ctx context.Context) (string, error) {
+func (l *loop) checkDirection(ctx context.Context, submit bool) (string, error) {
 	if l.spec.Role != "implementer" || l.spec.Watch == nil {
 		return "", nil
 	}
-	conditions := [3]bool{l.watch.written, int64(l.budgetTokens)*3 >= int64(l.spec.Limits.MaxTotalTokens), int64(l.budgetTokens)*3 >= int64(l.spec.Limits.MaxTotalTokens)*2}
-	names := [3]string{"first_write", "budget_33", "budget_66"}
+	conditions := [2]bool{l.watch.lines >= watchLines, submit && !l.watch.used[1] && l.watchSubmitReady(ctx)}
+	names := [2]string{"written_200", "submit"}
 	var triggers []string
 	for i, ready := range conditions {
 		if ready && !l.watch.used[i] {

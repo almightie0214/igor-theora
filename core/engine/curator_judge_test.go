@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,26 +13,20 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-type choiceJudge struct {
-	testJudge
-	calls int
-}
-
-func (j *choiceJudge) Choice(context.Context, string, codex.JudgeChoice) (string, float64, codex.JudgeUsage, error) {
-	j.calls++
-	return "", 0, codex.JudgeUsage{}, fmt.Errorf("curator must not classify with Jev")
-}
-
 // Candidate classification is removed; even a configured judge sees no calls.
 func TestCuratorSpecShowsCandidateTypes(t *testing.T) {
 	t.Parallel()
 	f := newCurator(t)
 	seedCurator(f, 20)
-	j := &choiceJudge{}
+	j := &testJudge{}
 	f.e.deps.Judge = j
 	f.e.deps.JudgeSettings = &config.Judge{Model: "test-jev"}
 	checkCurator(t, f)
 	waitCurator(t, f)
+	runs := curateRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "succeeded" {
+		t.Fatalf("curator did not complete: %+v", runs)
+	}
 	if j.calls != 0 {
 		t.Fatal("curator used Jev candidates")
 	}
@@ -157,11 +150,21 @@ func TestCuratorJudgeOffMidBatch(t *testing.T) {
 	t.Parallel()
 	f := newCurator(t)
 	seedCurator(f, 20)
-	f.e.deps.Judge = &choiceJudge{}
+	j := &testJudge{}
+	f.e.deps.Judge = j
+	f.e.deps.JudgeSettings = &config.Judge{Model: "test-jev"}
 	checkCurator(t, f)
 	waitCurator(t, f)
-	if strings.Contains(f.log.String(), "candidate types") || curateRuns(t, f)[0].Status != "succeeded" {
+	runs := curateRuns(t, f)
+	if strings.Contains(f.log.String(), "candidate types") || len(runs) != 1 || runs[0].Status != "succeeded" {
 		t.Fatal("obsolete judge-dependent run")
+	}
+	if j.calls != 0 {
+		t.Fatal("curator used Jev candidates")
+	}
+	totals, err := f.db.JudgeUsageBy(f.ctx, "g1")
+	if err != nil || len(totals) != 0 {
+		t.Fatalf("curator judge usage: %+v %v", totals, err)
 	}
 }
 

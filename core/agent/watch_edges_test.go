@@ -46,7 +46,7 @@ func TestWatchTerminalFailureAndCancellation(t *testing.T) {
 	}
 }
 
-func TestWatchRejectsFailedWritesAndUsesRemainingBudget(t *testing.T) {
+func TestWatchRejectsFailedWritesAndIgnoresBudget(t *testing.T) {
 	s, _ := watchSpec(t,
 		response(call("edit_file", `{"path":"file.txt","old":"absent","new":"x"}`)),
 		response(call("delete_file", `{"path":"missing"}`)),
@@ -61,49 +61,46 @@ func TestWatchRejectsFailedWritesAndUsesRemainingBudget(t *testing.T) {
 	}
 	s, _ = watchSpec(t, watchReply(500, call("list_dir", `{"path":"."}`)), watchReply(3, call("read_file", `{"path":"file.txt"}`)), watchReply(4, call("search", `{"pattern":"base"}`)), response(watchSubmit()))
 	s.Continued, s.Limits.MaxTotalTokens, s.Limits.MaxRunDuration = true, 10, time.Hour
-	var triggers []string
-	s.Watch = func(_ context.Context, trigger, _ string) (string, error) {
-		triggers = append(triggers, trigger)
-		return "", nil
-	}
+	checks := 0
+	s.Watch = func(context.Context, string, string) (string, error) { checks++; return "", nil }
 	r, err := Run(context.Background(), s)
-	// Continued first input is excluded: 3/10 is below one third, 7/10 crosses both.
-	if err != nil || r.Kind != "submit" || len(triggers) != 1 || triggers[0] != "budget_33,budget_66" {
-		t.Fatalf("triggers=%v err=%v", triggers, err)
+	// Continued first input is excluded, but neither 3/10 nor 7/10 opens a check.
+	if err != nil || r.Kind != "submit" || checks != 0 {
+		t.Fatalf("checks=%d err=%v", checks, err)
 	}
 }
 
-func TestWatchBudgetOnlyBeforeTerminal(t *testing.T) {
+func TestWatchBudgetDoesNotCheckBeforeTerminal(t *testing.T) {
 	s, _ := watchSpec(t, watchReply(6, watchSubmit()))
 	s.Limits.MaxTotalTokens = 9
 	checks := 0
-	s.Watch = func(_ context.Context, trigger, _ string) (string, error) {
-		checks++
-		if trigger != "budget_33,budget_66" {
-			t.Fatalf("trigger=%s", trigger)
-		}
-		return "", nil
-	}
-	if _, err := Run(context.Background(), s); err != nil || checks != 1 {
+	s.Watch = func(context.Context, string, string) (string, error) { checks++; return "", nil }
+	if _, err := Run(context.Background(), s); err != nil || checks != 0 {
 		t.Fatalf("checks=%d err=%v", checks, err)
 	}
 }
 
 func TestWatchRunsBeforeCompaction(t *testing.T) {
-	first := response(call("edit_file", `{"path":"file.txt","old":"base","new":"new"}`))
+	first := response(watchWrite("file.txt", 200))
 	first.Usage = codex.Usage{Input: 250000, CachedInput: 250000}
 	s, p := compactionSpec(t, 500000, 10000, first, deltaResponse(`{}`), response(watchSubmit()))
-	checked := false
+	checks := 0
 	s.Watch = func(_ context.Context, trigger, trace string) (string, error) {
-		checked = true
-		if trigger != "first_write" || len(p.requests) != 1 {
-			t.Fatalf("trigger=%s requests=%d", trigger, len(p.requests))
+		checks++
+		if checks == 1 {
+			if trigger != "written_200" || len(p.requests) != 1 {
+				t.Fatalf("trigger=%s requests=%d", trigger, len(p.requests))
+			}
+			return "Check the premise.", nil
 		}
-		return "Check the premise.", nil
+		if trigger != "submit" {
+			t.Fatal(trigger)
+		}
+		return "", nil
 	}
 	r, err := Run(context.Background(), s)
-	if err != nil || !checked || r.Kind != "submit" || len(p.requests) != 3 {
-		t.Fatalf("checked=%t kind=%s requests=%d err=%v", checked, r.Kind, len(p.requests), err)
+	if err != nil || checks != 2 || r.Kind != "submit" || len(p.requests) != 3 {
+		t.Fatalf("checks=%d kind=%s requests=%d err=%v", checks, r.Kind, len(p.requests), err)
 	}
 	if p.requests[2].Items[len(p.requests[2].Items)-1].Text != "# Direction check\n\nCheck the premise." {
 		t.Fatal("compaction lost the direction check")
@@ -111,33 +108,25 @@ func TestWatchRunsBeforeCompaction(t *testing.T) {
 }
 
 func TestWatchHeldTerminalClearsEmptyResponseCount(t *testing.T) {
-	for _, terminal := range []string{"submit", "ask_user"} {
-		t.Run(terminal, func(t *testing.T) {
-			end := watchSubmit()
-			if terminal == "ask_user" {
-				end = call("ask_user", `{"question":"Which behavior?"}`)
-			}
-			s, p := watchSpec(t,
-				response(codex.Item{Kind: "message", Role: "assistant", Text: "I will inspect the scope."}),
-				response(call("write_file", `{"path":"file.txt","content":"changed"}`), end),
-				response(codex.Item{Kind: "message", Role: "assistant", Text: "The advice is correct; I adjusted direction."}),
-				response(watchSubmit()))
-			checks := 0
-			s.Watch = func(_ context.Context, trigger, _ string) (string, error) {
-				checks++
-				if trigger != "first_write" || len(p.requests) != 2 {
-					t.Fatalf("trigger=%s requests=%d", trigger, len(p.requests))
-				}
-				return "Check the declared scope.", nil
-			}
-			r, err := Run(context.Background(), s)
-			if err != nil || r.Kind != "submit" || checks != 1 || len(p.requests) != 4 {
-				t.Fatalf("kind=%s checks=%d requests=%d err=%v", r.Kind, checks, len(p.requests), err)
-			}
-			items := p.requests[2].Items
-			if items[len(items)-2].Output != directionPending || items[len(items)-1].Text != "# Direction check\n\nCheck the declared scope." {
-				t.Fatalf("held terminal conversation=%+v", items)
-			}
-		})
+	s, p := watchSpec(t,
+		response(codex.Item{Kind: "message", Role: "assistant", Text: "I will inspect the scope."}),
+		response(call("write_file", `{"path":"file.txt","content":"changed"}`), watchSubmit()),
+		response(codex.Item{Kind: "message", Role: "assistant", Text: "The advice is correct; I adjusted direction."}),
+		response(watchSubmit()))
+	checks := 0
+	s.Watch = func(_ context.Context, trigger, _ string) (string, error) {
+		checks++
+		if trigger != "submit" || len(p.requests) != 2 {
+			t.Fatalf("trigger=%s requests=%d", trigger, len(p.requests))
+		}
+		return "Check the declared scope.", nil
+	}
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit" || checks != 1 || len(p.requests) != 4 {
+		t.Fatalf("kind=%s checks=%d requests=%d err=%v", r.Kind, checks, len(p.requests), err)
+	}
+	items := p.requests[2].Items
+	if items[len(items)-2].Output != directionPending || items[len(items)-1].Text != "# Direction check\n\nCheck the declared scope." {
+		t.Fatalf("held terminal conversation=%+v", items)
 	}
 }
