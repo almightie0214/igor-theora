@@ -99,6 +99,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 	for role, words := range map[string][]string{
 		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
 		"reviewer":    {"submit_review", "blocking", "Prior findings"},
+		"briefer":     {"## How to brief", "explain-stuck", "usage-briefing", "1,500"},
 		"babysitter":  {"Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
 		"curator":     {"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix"},
 	} {
