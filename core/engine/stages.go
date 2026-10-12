@@ -268,8 +268,12 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 }
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
-	report, runErr := e.runGate(ctx, a, path, commit, compared)
+	candidateGate := candidateGateCheck(a, path, merged, compared)
+	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate)
 	var output gate.Text
+	if skipped != nil {
+		output.Add(fmt.Sprintf("skipped %d packages passed in gate run %d: %s\n", len(skipped.Packages), skipped.GateRun, strings.Join(skipped.Packages, ", ")))
+	}
 	if runErr != nil {
 		output.Add(runErr.Error() + "\n")
 	}
@@ -311,7 +315,11 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		Passed   bool            `json:"passed"`
 		Output   string          `json:"output"`
 		Affected any             `json:"affected,omitempty"`
-	}{commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected)}
+		Skipped  *gateSkipRecord `json:"skipped,omitempty"`
+	}{commands, report.Passed, a.gateOutput, gateAffectedRecord(report.Affected), skipped}
+	if candidateGate {
+		a.priorGate = &priorGate{runID: a.runID, base: a.base, candidate: a.candidate, report: a.gateReport}
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -327,30 +335,58 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 
 // runGate executes the committed definition; gate records its partial results
 // even when loading, selecting paths, or running a command fails.
-func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string) (gate.Report, error) {
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool) (gate.Report, *gateSkipRecord, error) {
 	definition, err := e.loadGate(ctx, commit)
 	if err != nil {
-		return gate.Report{}, err
+		return gate.Report{}, nil, err
 	}
-	opts, err := e.gateOptions(ctx, a, definition, compared)
+	opts, skipped, err := e.gateOptions(ctx, a, definition, compared, candidateGate)
 	if err != nil {
-		return gate.Report{}, err
+		return gate.Report{}, nil, err
 	}
-	return e.deps.Gate.Run(ctx, path, definition.Commands, opts)
+	report, err := e.deps.Gate.Run(ctx, path, definition.Commands, opts)
+	return report, gateSkipped(skipped, report), err
 }
 
-func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition config.Gate, compared []string) (gate.Options, error) {
+func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition config.Gate, compared []string, candidateGate bool) (gate.Options, *gateSkipRecord, error) {
 	opts := gate.Options{Timeout: time.Duration(definition.Timeout), Affected: definition.Affected}
 	if !definition.UsesAffected() {
-		return opts, nil
+		return opts, nil, nil
 	}
 	base, target := a.base, a.candidate
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
 	}
+	if candidateGate && a.priorGate != nil && a.priorGate.base == a.base {
+		files, err := e.deps.Git.ChangedFiles(ctx, a.priorGate.candidate, a.candidate)
+		if err != nil {
+			return opts, nil, err
+		}
+		if _, eligible := gateSkipInput(*a.priorGate, a.base, files); !eligible {
+			files, err = e.deps.Git.ChangedFiles(ctx, base, target)
+			opts.ChangedFiles = files
+			return opts, nil, err
+		}
+		data, err := e.deps.Git.FileAt(ctx, a.candidate, "go.mod")
+		if err != nil {
+			return opts, nil, err
+		}
+		if incremental, packages := gateSkipPlan(*a.priorGate, a.base, gateModule(data), files); incremental {
+			opts.ChangedFiles, opts.Packages = files, packages
+			record := &gateSkipRecord{GateRun: a.priorGate.runID, Diff: a.priorGate.candidate + ".." + a.candidate}
+			command, _ := lastCompleteGoTest(a.priorGate.report)
+			passed := passedGatePackages(command, gateModule(data))
+			for _, pkg := range a.priorGate.report.Affected {
+				if passed[pkg] {
+					record.Packages = append(record.Packages, pkg)
+				}
+			}
+			return opts, record, nil
+		}
+	}
 	files, err := e.deps.Git.ChangedFiles(ctx, base, target)
 	opts.ChangedFiles = files
-	return opts, err
+	return opts, nil, err
 }
 
 func gateAffectedRecord(packages []string) any {
