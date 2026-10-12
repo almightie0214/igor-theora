@@ -22,7 +22,7 @@
 5. **기존 코드는 참고만 한다.** `git show legacy-core:internal/studio/codex_sse.go` 처럼 읽는다. 복사한 함수에는 `// ported from legacy-core:<path>` 를 남기고, 복사 뒤 DESIGN 규칙(오류 구분, 금지 어휘, 예산)에 맞게 고친다. 통째로 가져오지 않는다.
 6. **오류는 원인별로.** DESIGN §3.2. 하나의 `ErrX`를 여러 원인에 쓰지 않는다.
 7. **금지 어휘**(DESIGN §3.2)를 식별자에 쓰지 않는다. `policy` 테스트가 잡지만 잡히기 전에 쓰지 않는다.
-8. **네트워크·실계정은 테스트에서 쓰지 않는다.** Codex는 `httptest`와 fixture로, git은 임시 저장소로 테스트한다.
+8. **네트워크·실계정은 테스트에서 쓰지 않는다.** Codex는 `httptest`와 fixture로, git은 `core/gitops`에서는 임시 저장소로, `core/engine`에서는 가짜 Git으로 테스트한다.
 9. **Task 결과는 사실만.** submit summary에 무엇을 왜 바꿨는지 적는다. 후보 commit·병합·push는 엔진 몫이다.
 10. **모르면 묻는다.** 설계 모순과 사용자 판단은 `ask_user`로 묻는다. 추측으로 메우지 않는다.
 
@@ -62,7 +62,7 @@ P1-T<nn> — <제목>
 - `ErrConflict` 같은 범용 오류 하나로 모든 검증 실패 처리
 - 재기동 시 "이어서 하기" 로직 추가 (DESIGN §4.6: reset뿐)
 - 모델 출력·tool 인자를 검증 없이 파일 경로·argv로 사용
-- 테스트에서 git 또는 HTTP를 mock interface로 대체
+- `core/engine` 밖에서 git을 가짜로 대체, 계약 테스트 없이 가짜에 결과 종류 추가, mock 프레임워크 사용, HTTP를 `httptest` 아닌 것으로 대체
 - `time.Sleep`으로 동기화하는 테스트
 - `go test` 캐시 결과를 검증 근거로 제출 (`-count=1` 필수)
 - 리뷰 지적을 고치면서 지적받지 않은 다른 부분까지 "정리"
