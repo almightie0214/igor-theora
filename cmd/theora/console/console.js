@@ -104,6 +104,11 @@ for(const name of ['pointerover','focusin'])document.addEventListener(name,event
 for(const name of ['pointerout','focusout'])document.addEventListener(name,event=>{
  if(event.target.closest('[data-action="run-until"][data-seq]')){state.preview=0;paintScope();}
 });
+function clearEngineWait() {
+ const pending=state.enginePending;
+ clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;
+ if(pending?.button)pending.button.disabled=false;
+}
 function engineReached(pending, d) {
  const engine=d.engine, control=d.control;
  if(!pending.sent)return false;
@@ -117,11 +122,11 @@ function engineProgress(d) {
  if(!pending)return;
  const reached=engineReached(pending,d);
  if(!reached && Date.now()<pending.until)return;
- clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;
+ clearEngineWait();
  if(!reached)$('notice').textContent=pending.action==='run-halt'?`긴급종료가 아직 끝나지 않았습니다 (자식 pid ${pending.child})`:'엔진 상태가 아직 바뀌지 않았습니다';
 }
-function waitEngine(action, target='') {
- state.enginePending={action,target,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)};
+function waitEngine(action, target, button) {
+ state.enginePending={action,target,button,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)};
  let busy=false;
  state.engineTimer=setInterval(async()=>{
   if(!state.enginePending)return;
@@ -1081,7 +1086,7 @@ async function writeAction(button) {
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
   if(action==='ui-restart')state.uiRestart=state.snapshot.engine.ui_revision;
-  if(engineAction){$('notice').textContent='';waitEngine(action,button.dataset.target||'');}
+  if(engineAction){$('notice').textContent='';waitEngine(action,button.dataset.target||'',button);}
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
@@ -1089,7 +1094,7 @@ async function writeAction(button) {
   if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
- }catch(error){if(engineAction){clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {

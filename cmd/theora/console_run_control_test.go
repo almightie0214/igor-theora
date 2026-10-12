@@ -236,3 +236,23 @@ func TestConsoleRunControlScript(t *testing.T) {
 	requireConsoleText(t, js, "classList.toggle('in-scope'", "classList.toggle('scope-preview'", "task.seq<=state.preview")
 	requireConsoleText(t, css, ".halt.holding::before{animation:halt-fill 600ms linear forwards}", "tr.in-scope", "tr.scope-preview")
 }
+
+func TestConsoleRunControlButtonWait(t *testing.T) {
+	t.Parallel()
+	js := mustConsoleAsset(t, "console.js")
+	views := mustConsoleAsset(t, "views.js")
+	// These request buttons survive ordinary snapshot updates outside the header.
+	requireConsoleText(t, views, "actionButton('엔진 끄기','engine-stop')", "actionButton('이 Goal까지 실행','run-until'")
+	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
+	requireConsoleSequence(t, wait, "state.enginePending={action,target,button,sent:false", "state.engineTimer=setInterval", "if(Date.now()>=state.enginePending.until){header(state.snapshot);return;}")
+	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
+	requireConsoleSequence(t, write, "state.writeBusy=true;button.disabled=true", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)", "state.enginePending.sent=true", "await refresh(", "catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}")
+	progress := consoleTextSection(t, js, "function engineProgress(", "function waitEngine(")
+	// Both target arrival and timeout must release the exact original button,
+	// not just remove the header's pending markup or stop its polling timer.
+	requireConsoleSequence(t, progress, "const reached=engineReached(pending,d)", "if(!reached && Date.now()<pending.until)return;", "clearEngineWait();", "if(!reached)$('notice').textContent=")
+	cleanup := consoleTextSection(t, js, "function clearEngineWait(", "function engineReached(")
+	requireConsoleSequence(t, cleanup, "const pending=state.enginePending", "clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;", "if(pending?.button)pending.button.disabled=false;")
+	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
+	requireConsoleText(t, header, "engineProgress(d)")
+}

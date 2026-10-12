@@ -42,11 +42,11 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"const pending=state.enginePending", "if(!pending)return;",
 		"const reached=engineReached(pending,d)",
 		"if(!reached && Date.now()<pending.until)return;",
-		"clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;",
+		"clearEngineWait();",
 		"if(!reached)$('notice').textContent=", "'엔진 상태가 아직 바뀌지 않았습니다'")
 	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
 	requireConsoleSequence(t, wait,
-		"state.enginePending={action,target,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)}",
+		"state.enginePending={action,target,button,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)}",
 		"let busy=false;", "state.engineTimer=setInterval(async()=>{", "if(!state.enginePending)return;",
 		"if(Date.now()>=state.enginePending.until){header(state.snapshot);return;}",
 		"if(busy)return;", "busy=true;", "try{await refresh();}finally{busy=false;}", "},1000)", "header(state.snapshot)")
@@ -56,7 +56,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
 	requireConsoleSequence(t, write,
 		"const engineAction=action.startsWith('run-')||action==='engine-stop'",
-		"if(engineAction && state.enginePending)return;", "waitEngine(action,button.dataset.target||'')", "await sendAction(action,button)",
+		"if(engineAction && state.enginePending)return;", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)",
 		"if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}",
 		"else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';",
 		"await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'))",
