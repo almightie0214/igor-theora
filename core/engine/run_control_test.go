@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -136,9 +137,38 @@ func finishControlTask(t *testing.T, f *fixture, id string, release chan<- struc
 	}
 }
 
+// Record publication at the engine's Git boundary, independent of fixture refs.
+type controlDesignGit struct {
+	Git
+	mu              sync.Mutex
+	commits, pushes int
+}
+
+func (g *controlDesignGit) CommitGoalDesign(ctx context.Context, tree, goal, body string) (string, error) {
+	g.mu.Lock()
+	g.commits++
+	g.mu.Unlock()
+	return g.Git.CommitGoalDesign(ctx, tree, goal, body)
+}
+
+func (g *controlDesignGit) PushCommit(ctx context.Context, remote, commit, branch string) error {
+	g.mu.Lock()
+	g.pushes++
+	g.mu.Unlock()
+	return g.Git.PushCommit(ctx, remote, commit, branch)
+}
+
+func (g *controlDesignGit) counts() (int, int) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.commits, g.pushes
+}
+
 func TestRunControlAdmission(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, controlTasks("t1", "t2", "t3"), nil)
+	publication := &controlDesignGit{Git: f.deps.Git}
+	f.deps.Git = publication
 	f.deps.Limits.MaxParallelTasks = 3
 	f.e = New(f.deps)
 	updateDesign(t, f, "Control design\n")
@@ -149,8 +179,9 @@ func TestRunControlAdmission(t *testing.T) {
 			t.Fatal("stopped started a run", id)
 		}
 	}
-	if f.gitCmd("rev-parse", "fixture/main") != f.base || f.provider.requestCount() != 0 {
-		t.Fatal("stopped published design or requested provider")
+	commits, pushes := publication.counts()
+	if commits != 0 || pushes != 0 || f.provider.requestCount() != 0 {
+		t.Fatalf("stopped publication calls: commits=%d pushes=%d; provider requests=%d", commits, pushes, f.provider.requestCount())
 	}
 	a, releaseA := holdControlTask(f, "t1")
 	b, releaseB := holdControlTask(f, "t2")
@@ -159,6 +190,10 @@ func TestRunControlAdmission(t *testing.T) {
 	f.tick()
 	awaitSignal(t, a)
 	awaitSignal(t, b)
+	commits, pushes = publication.counts()
+	if commits != 1 || pushes != 1 {
+		t.Fatalf("until design publication calls: commits=%d pushes=%d", commits, pushes)
+	}
 	if len(f.runs("t3")) != 0 || f.task("t3").Status == graph.Running {
 		t.Fatal("until B admitted C")
 	}
