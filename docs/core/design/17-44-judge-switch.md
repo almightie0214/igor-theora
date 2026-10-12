@@ -2,6 +2,8 @@
 
 **사용자 요청 (2026-10-10).** Jev 켜기·끄기 토글을 넣고 기본은 켜짐이다. Jev가 꺼졌거나 키가 지워졌으면 fail-open으로 Jev 없이 진행하는 것이 옳다. 키 삭제와 TypeSafe 콘솔 링크를 넣는다.
 
+`Choice`·curator 후보 유형과 아래의 관련 동작·완료 조건은 (2026-10-12 jev-usage로 제거. 이력). 현재 `liveJudge`는 `Nouls`만 제공하고 curator는 Jev를 호출하지 않는다.
+
 **동작.**
 - **기본값.** `theora.json`에 `judge`가 없으면 `{"provider": "typesafe", "model": "jev-latest"}`로 켜져 있다 (`judgeSettings`. `Default()`·`init`은 여전히 쓰지 않는다). `judge`가 있으면 model·url·가격·월 상한을 덮어쓰는 용도다.
 - **토글 `judge.json`.** `.theora/config/judge.json` `{"enabled": <bool>}` (0600, `writeConfigJSON`). `credits.json`처럼 실행 중 바로 적용되는 설정이라 `theora.json` 밖에 둔다 (§3.2). 파일이 없거나 읽을 수 없거나 `enabled`가 없으면 켜짐이다.

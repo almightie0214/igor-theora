@@ -96,7 +96,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
 
 - 설계 대화·초안·턴과 등록 표식은 [designer-chat §2](../../design/designer-chat.md#2-저장)를 따른다. 예약 Goal `theora-designer`/Task `designer`는 open이 멱등으로 만들며 `theora-briefer`·`theora-babysitter`와 같이 Goal 목록·cross-goal 의존 대상·release 목록에서 뺀다. Goal별 사용량에는 run이 있을 때만 보인다. `design` stage는 attempt 0을 허용하며 옛 CHECK는 위의 runs 재구성 규칙으로 확장한다.
 - `run_control`은 사람이 정한 실행 상태 한 행이다 (run-control 1절).
-- `judge_usage`는 판정 요청(§17.35-3)마다 한 행이다: 관련 파일 고르기는 prepare run 하나에 한 행(`run_id`는 그 prepare run), curator 후보 유형은 등록하는 Goal 하나에 한 행이다. 실패한 요청도 `error`와 함께 쓰고, 이번 달(UTC)의 입력 토큰 합이 `judge.monthly_usd_cap` 판정과 사용량 표시의 근거다.
+- `judge_usage`는 판정 요청(§17.35-3)마다 한 행이다: 관련 파일 고르기는 prepare run 하나에 한 행(`run_id`는 그 prepare run), curator 행은 2026-10-11까지의 이력이다. 실패한 요청도 `error`와 함께 쓰고, 이번 달(UTC)의 입력 토큰 합이 `judge.monthly_usd_cap` 판정과 사용량 표시의 근거다.
 - `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
 - `tasks.touches`는 §4.5의 경로 접두 목록을 JSON 배열로 저장한다. 생략된 목록은 `[]`이며 Task를 다시 읽을 때도 유지한다. 이 컬럼이 없으면 등록 후 스케줄링에 필요한 `graph.Task.Touches`가 소실된다.
 - `runs`에는 `(goal_id, task_id, attempt, round, stage)` 유일 제약을 두지 않는다 (§4.1). "가장 최근 run"은 `id`가 가장 큰 행이다. 시각 문자열로 순서를 정하지 않는다 (가짜 시계에서 같은 값이 나온다).
