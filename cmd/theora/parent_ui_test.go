@@ -72,7 +72,7 @@ func checkParentUIStart(t *testing.T, kind string) {
 		}
 		return 0, nil
 	}
-	code, err := runParent(context.Background(), config.Default(project, ""), nil, opts)
+	code, err := runParent(context.Background(), config.Default(project, ""), []string{"run", "--child"}, opts)
 	want := 1
 	if kind == "alive" {
 		want = 0

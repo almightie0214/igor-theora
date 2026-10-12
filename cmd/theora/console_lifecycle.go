@@ -90,7 +90,7 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 	if _, err := s.SetRunControl(ctx, ctl, nil); err != nil {
 		return nil, consoleControlCode(err), err
 	}
-	if _, code, err := c.startEngine(); err != nil {
+	if _, code, err := c.startEngine(input); err != nil {
 		return nil, code, err
 	}
 	connectWake(c.wake)
@@ -112,12 +112,16 @@ func consoleControlCode(err error) int {
 	}
 }
 
-func (c *consoleControl) startEngine() (consoleRow, int, error) {
+func (c *consoleControl) startEngine(input consoleRunInput) (consoleRow, int, error) {
 	binary, err := c.executable()
 	if err != nil {
 		return nil, 500, err
 	}
-	pid, wait, err := c.start(binary, "run", c.project, "run.log")
+	args := []string{"run", "--start"}
+	if input.Action == "until" {
+		args = []string{"run", "--until", input.Target}
+	}
+	pid, wait, err := c.start(binary, args, c.project, "run.log")
 	if err != nil {
 		return nil, 500, err
 	}
@@ -136,6 +140,10 @@ func (c *consoleControl) startEngine() (consoleRow, int, error) {
 
 // Ordinary os/exec keeps the console process group; UI exit does not cancel run.
 func startConsoleProcess(binary, command, project, logName string) (int, func() error, error) {
+	return startConsoleCommand(binary, []string{command}, project, logName)
+}
+
+func startConsoleCommand(binary string, args []string, project, logName string) (int, func() error, error) {
 	path := runtimePath(project, logName)
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return 0, nil, err
@@ -144,7 +152,7 @@ func startConsoleProcess(binary, command, project, logName string) (int, func() 
 	if err != nil {
 		return 0, nil, err
 	}
-	cmd := exec.Command(binary, command, "--project", project)
+	cmd := exec.Command(binary, append(append([]string{}, args...), "--project", project)...)
 	cmd.Stdout, cmd.Stderr = file, file
 	if err := cmd.Start(); err != nil {
 		file.Close()
@@ -156,7 +164,7 @@ func startConsoleProcess(binary, command, project, logName string) (int, func() 
 		if cmd.ProcessState != nil {
 			code = cmd.ProcessState.ExitCode()
 		}
-		slog.New(slog.NewJSONHandler(file, nil)).Info("console process exited", "command", command, "exit", code, "error", err)
+		slog.New(slog.NewJSONHandler(file, nil)).Info("console process exited", "command", args[0], "exit", code, "error", err)
 		return errors.Join(err, file.Close())
 	}, nil
 }

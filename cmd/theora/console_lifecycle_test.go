@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,66 @@ func TestConsoleUIStopClosesListener(t *testing.T) {
 	listener.Close()
 	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); err != nil {
 		t.Fatal("stopped engine", err)
+	}
+}
+
+func TestConsoleStartsEngineWithControl(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		action, target string
+		want           []string
+	}{
+		{"start", "", []string{"run", "--start"}},
+		{"until", "g/t", []string{"run", "--until", "g/t"}},
+		{"until", "g", []string{"run", "--until", "g"}},
+	} {
+		t.Run(tc.action+tc.target, func(t *testing.T) {
+			dir, s, c, h := writeConsole(t)
+			seedTask(t, s)
+			c.wake = "invalid address" // No network endpoint; wake fails address validation.
+			c.executable = func() (string, error) { return "current.exe", nil }
+			waited := make(chan struct{})
+			defer close(waited)
+			calls := 0
+			c.start = func(binary string, args []string, project, log string) (int, func() error, error) {
+				calls++
+				if binary != "current.exe" || project != dir || log != "run.log" || !reflect.DeepEqual(args, tc.want) {
+					t.Fatal(binary, args, project, log)
+				}
+				return os.Getpid(), func() error { <-waited; return nil }, nil
+			}
+			r := consolePost(h, "/run/control", fmt.Sprintf(`{"action":%q,"target":%q}`, tc.action, tc.target))
+			if r.Code != 200 || calls != 1 {
+				t.Fatal(r.Code, r.Body, calls)
+			}
+		})
+	}
+}
+
+func TestConsoleProcessControlArguments(t *testing.T) {
+	t.Parallel()
+	binary := buildChild(t, `package main
+import("encoding/json";"os")
+func main(){json.NewEncoder(os.Stdout).Encode(os.Args[1:])}`)
+	dir := t.TempDir()
+	args := []string{"run", "--until", "g/t"}
+	_, wait, err := startConsoleCommand(binary, args, dir, "run.log")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := wait(); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(runtimePath(dir, "run.log"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	if err := json.Unmarshal([]byte(strings.SplitN(string(data), "\n", 2)[0]), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []string{"run", "--until", "g/t", "--project", dir}) {
+		t.Fatal(got)
 	}
 }
 

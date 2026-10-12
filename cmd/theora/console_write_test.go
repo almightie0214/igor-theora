@@ -300,7 +300,8 @@ func TestConsoleEngineStartStop(t *testing.T) {
 	waited := make(chan struct{})
 	c.executable = func() (string, error) { return "current.exe", nil }
 	calls := 0
-	c.start = func(binary, command, project, log string) (int, func() error, error) {
+	c.start = func(binary string, args []string, project, log string) (int, func() error, error) {
+		command := args[0]
 		calls++
 		if binary != "current.exe" || command != "run" || project != dir || log != "run.log" {
 			t.Errorf("launch: %s %s %s %s", binary, command, project, log)

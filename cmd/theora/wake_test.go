@@ -137,7 +137,7 @@ func TestWakePortInUseRefusesRun(t *testing.T) {
 		binary := buildChild(t, fmt.Sprintf("package main\nimport (\"os\"; \"fmt\")\nfunc main(){fmt.Fprintln(os.Stderr, %q); os.Exit(1)}", number+" 포트를 쓰는 프로세스를 종료하라"))
 		var stderr bytes.Buffer
 		opts := parentTestOptions(binary, io.Discard, &stderr)
-		code, _ := runParent(context.Background(), cfg, nil, opts)
+		code, _ := runParent(context.Background(), cfg, []string{"run", "--child"}, opts)
 		if code != 1 || len(opts.clock.(*parentClock).waits) != 0 {
 			t.Fatalf("parent retried occupied port: %d %s", code, stderr.String())
 		}

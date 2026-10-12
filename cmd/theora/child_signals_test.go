@@ -66,7 +66,7 @@ func TestRunChildStopsOnStopFile(t *testing.T) {
 	}
 	calls := 0
 	opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) { calls++; return 0, nil }
-	code, err := runParent(context.Background(), cfg, nil, opts)
+	code, err := runParent(context.Background(), cfg, []string{"run", "--child"}, opts)
 	if code != 0 || err != nil || calls != 1 {
 		t.Fatal(code, err, calls)
 	}
