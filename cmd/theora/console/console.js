@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
+const state = {boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null};
 let route, routeTask, home, screen;
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
 function applyRoute() {
@@ -85,22 +85,43 @@ const narrowTables=window.matchMedia('(width < 640px)');
 narrowTables.addEventListener('change',()=>markSelected());
 function boardColumns(){return narrowTables.matches?3:$('detail').hidden?7:4;}
 function markSelected(){
+ paintScope();
  for(const tr of document.querySelectorAll('tr[data-task],.graph-node[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
  for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
 }
-function engineReached(action, engine) {
- return action==='engine-start'?engine.state==='running' && !engine.restarting:engine.state==='stopped';
+function paintScope() {
+ const d=state.snapshot;if(!d)return;
+ const scope=new Set(d.control.scope);
+ for(const row of document.querySelectorAll('#board tr[data-task],#goal-board tr[data-task]')) {
+  const task=d.tasks.concat(d.graph_tasks||[]).find(t=>V.taskKey(t)===row.dataset.task);
+  row.classList.toggle('in-scope',d.control.mode==='until' && scope.has(row.dataset.task));
+  row.classList.toggle('scope-preview',!!task && !V.taskEnded(task) && state.preview>0 && task.seq<=state.preview);
+ }
 }
-function engineProgress(engine) {
+for(const name of ['pointerover','focusin'])document.addEventListener(name,event=>{
+ const button=event.target.closest('[data-action="run-until"][data-seq]');if(button){state.preview=Number(button.dataset.seq);paintScope();}
+});
+for(const name of ['pointerout','focusout'])document.addEventListener(name,event=>{
+ if(event.target.closest('[data-action="run-until"][data-seq]')){state.preview=0;paintScope();}
+});
+function engineReached(pending, d) {
+ const engine=d.engine, control=d.control;
+ if(!pending.sent)return false;
+ if(pending.action==='engine-stop')return engine.state==='stopped';
+ if(pending.action==='run-halt')return engine.pid!==pending.child && engine.state==='running' && !engine.restarting && control.mode==='stopped';
+ if(pending.action==='run-stop')return ['draining','stopped'].includes(control.mode);
+ return engine.state==='running' && !engine.restarting && control.mode===(pending.action==='run-until'?'until':'running') && (pending.action!=='run-until' || control.target===pending.target);
+}
+function engineProgress(d) {
  const pending=state.enginePending;
  if(!pending)return;
- const reached=engineReached(pending.action,engine);
+ const reached=engineReached(pending,d);
  if(!reached && Date.now()<pending.until)return;
  clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;
- if(!reached)$('notice').textContent='엔진 상태가 아직 바뀌지 않았습니다';
+ if(!reached)$('notice').textContent=pending.action==='run-halt'?`긴급종료가 아직 끝나지 않았습니다 (자식 pid ${pending.child})`:'엔진 상태가 아직 바뀌지 않았습니다';
 }
-function waitEngine(action) {
- state.enginePending={action,until:Date.now()+30000};
+function waitEngine(action, target='') {
+ state.enginePending={action,target,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)};
  let busy=false;
  state.engineTimer=setInterval(async()=>{
   if(!state.enginePending)return;
@@ -120,20 +141,53 @@ function header(d) {
  }
  $('done-count').textContent=d.counts.done;
  const e=d.engine;
- engineProgress(e);
+ engineProgress(d);
  const tip=`revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit} · pid ${e.pid||'—'}`;
  $('engine').hidden=e.state==='running' && !e.restarting;
  $('engine').innerHTML=$('engine').hidden?'':`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label">${e.restarting?'재시작 중':e.state}</span>`;
  const ctrl=`title="${tip} · UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."`;
  const pending=state.enginePending;
- const action=pending?pending.action:e.state==='running'?'engine-stop':'engine-start';
- const label=pending?(action==='engine-start'?'시작 중…':'정지 중…'):(action==='engine-start'?'엔진 시작':'엔진 정지');
- const attrs=(action==='engine-start'?'class="btn btn-accent" ':'class="btn" ')+ctrl+(pending?' disabled aria-busy="true"':'');
- $('engine-actions').innerHTML=V.actionButton(label,action,attrs)+(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
+ const mode=e.state==='stopped'?'off':d.control.mode;
+ const target=d.tasks.concat(d.graph_tasks||[]).find(t=>V.taskKey(t)===d.control.target) || d.goals.find(g=>g.id===d.control.target);
+ const name=mode==='off'?'엔진 꺼짐':mode==='until'?`여기까지 · ${d.control.target.includes('/')?'T-'+d.control.boundary:target?V.goalLabel(target):d.control.target}`:mode==='draining'?`종료 중 · 진행 ${d.counts.running}`:mode==='running'?'실행 중':'정지';
+ let chip=$('run-mode');if(!chip){chip=document.createElement('span');chip.id='run-mode';chip.className='chip';$('engine-actions').before(chip);}
+ chip.textContent=name;chip.title=target?.title||d.control.target||name;
+ const action=pending?.action;
+ const label=action==='run-halt'?'긴급종료 중…':action==='run-stop'||action==='engine-stop'?'종료 중…':'시작 중…';
+ const attrs='class="btn" '+ctrl+' disabled aria-busy="true"';
+ let html=pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl);
+ html+=(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
+ if(!state.holding && state.engineHTML!==html){$('engine-actions').innerHTML=html;state.engineHTML=html;bindHalt();}
  const selected=$('goal-filter').value;
  const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
  paintInbox(d);
+}
+function runButtons(mode,ctrl) {
+ let html='';
+ if(mode!=='running')html+=V.actionButton('시작','run-start',`class="btn btn-accent" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'시작'}"`);
+ if(['running','until'].includes(mode))html+=V.actionButton('종료','run-stop','class="btn" '+ctrl);
+ if(['running','until','draining'].includes(mode))html+=V.actionButton('긴급종료','run-halt','class="btn btn-danger halt" aria-label="긴급종료 (길게 누르기)" title="0.6초 길게 누르면 진행 중인 run을 바로 끊습니다. worktree는 남고 다음 시작 때 이어 갑니다."');
+ return html;
+}
+const HOLD_MS=600;
+function cancelHalt() {
+ const hold=state.holding;if(!hold)return;
+ clearTimeout(hold.timer);hold.button.classList.remove('holding');state.holding=null;
+ if(state.snapshot)header(state.snapshot);
+}
+function beginHalt(button) {
+ if(state.holding || state.writeBusy || state.enginePending || button.disabled)return;
+ button.classList.add('holding');
+ state.holding={button,timer:setTimeout(()=>{
+  state.holding=null;button.classList.remove('holding');writeAction(button);
+ },HOLD_MS)};
+}
+function bindHalt() {
+ const button=$('engine-actions').querySelector('[data-action="run-halt"]');if(!button)return;
+ button.addEventListener('pointerdown',event=>{if(event.button===0){event.preventDefault();beginHalt(button);}});
+ button.addEventListener('keydown',event=>{if(['Enter',' '].includes(event.key)){event.preventDefault();if(!event.repeat)beginHalt(button);}});
+ for(const name of ['pointerup','pointerleave','pointercancel','keyup','blur'])button.addEventListener(name,cancelHalt);
 }
 function paintInbox(d) {
  const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
@@ -180,7 +234,7 @@ function board() {
   if(group.innerHTML!==html)group.innerHTML=html;
   group.hidden=!tasks.length;body.append(group);
   for (const t of tasks) {
-   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,state.snapshot.tasks);
+   const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,state.snapshot.tasks,state.snapshot.control,state.snapshot.engine.state);
    row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);
@@ -251,7 +305,7 @@ function goalBoard() {
   html+=V.goalGroup(g,folded);
   if(folded)continue;
   if(ended && (!item || item.error))html+=`<tr><td colspan="3" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
-  else html+=rows.map(t=>V.goalTaskRow(t,all)).join('');
+  else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('');
  }
  const body=$('goal-board').querySelector('tbody');
  if(html!==state.goalBoardHTML) {
@@ -1008,7 +1062,7 @@ function goalDialog() {
 }
 async function writeAction(button) {
  const action=button.dataset.action;
- const engineAction=action==='engine-start'||action==='engine-stop';
+ const engineAction=action.startsWith('run-')||action==='engine-stop';
  if(engineAction && state.enginePending)return;
  if(action==='goal-add'){goalDialog();return;}
  if(action==='goal-cancel'){$('goal-dialog').close();return;}
@@ -1027,17 +1081,19 @@ async function writeAction(button) {
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
   if(action==='ui-restart')state.uiRestart=state.snapshot.engine.ui_revision;
+  if(engineAction){$('notice').textContent='';waitEngine(action,button.dataset.target||'');}
   const result=await sendAction(action,button);
   if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
-  if(engineAction)waitEngine(action);
+  if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
- }catch(error){if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ }catch(error){if(engineAction){clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
+ if(action.startsWith('run-'))return post('/run/control',{action:action.slice(4),target:button.dataset.target||''});
  if(action==='settings-limits'){
   const input=$('max-parallel-tasks');
   if(!input.reportValidity())throw new Error('병렬 수는 1~16 정수입니다.');
@@ -1080,7 +1136,7 @@ document.addEventListener('click',event=>{
  if(boardView){state.boardView=boardView.dataset.boardView;remember('boardView',state.boardView);$('content').replaceChildren();board();return;}
  const goalGroup=event.target.closest('[data-goal-group]');if(goalGroup){toggleGoalGroup(goalGroup.dataset.goalGroup);return;}
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
- const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
+ const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}

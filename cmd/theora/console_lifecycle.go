@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow, int, error) {
@@ -21,11 +23,6 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 	}
 	running := state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID)
 	switch path {
-	case "/engine/start":
-		if running {
-			return nil, 409, errors.New("엔진이 실행 중이다")
-		}
-		return c.startEngine()
 	case "/engine/stop", "/quota/refresh":
 		if !running {
 			return nil, 409, errors.New("엔진이 꺼져 있다")
@@ -47,6 +44,72 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 		return consoleRow{"next": next}, statusForError(err), err
 	}
 	return nil, 404, errors.New("not found")
+}
+
+type consoleRunInput struct {
+	Action string `json:"action"`
+	Target string `json:"target"`
+}
+
+func consoleControlInput(data []byte) (consoleRunInput, error) {
+	var input consoleRunInput
+	if err := decodeConsole(data, &input); err != nil {
+		return input, err
+	}
+	if input.Action != "start" && input.Action != "until" && input.Action != "stop" && input.Action != "halt" {
+		return input, errors.New("unknown run control action")
+	}
+	if input.Action == "until" && !controlTarget(input.Target) || input.Action != "until" && input.Target != "" {
+		return input, errors.New("invalid run control target")
+	}
+	return input, nil
+}
+
+func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	input, err := consoleControlInput(data)
+	if err != nil {
+		return nil, 400, err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if uiRunState(c.project) != "stopped" {
+		result, err := controlRun(ctx, s, c.project, c.wake, input.Action, input.Target)
+		return consoleRow{"control": result.Control, "child": result.Child}, consoleControlCode(err), err
+	}
+	state, err := consoleEngine(ctx, c.project)
+	if err != nil {
+		return nil, 500, err
+	}
+	if state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID) || input.Action == "stop" || input.Action == "halt" {
+		return nil, 409, errors.New("엔진이 꺼져 있다")
+	}
+	ctl := store.RunControl{Mode: store.ControlRunning}
+	if input.Action == "until" {
+		ctl.Mode, ctl.Target = store.ControlUntil, input.Target
+	}
+	if _, err := s.SetRunControl(ctx, ctl, nil); err != nil {
+		return nil, consoleControlCode(err), err
+	}
+	if _, code, err := c.startEngine(); err != nil {
+		return nil, code, err
+	}
+	connectWake(c.wake)
+	return consoleRow{"control": ctl, "child": 0}, 200, nil
+}
+
+func consoleControlCode(err error) int {
+	switch {
+	case err == nil:
+		return 200
+	case errors.Is(err, store.ErrControlTargetUnknown):
+		return 400
+	case errors.Is(err, store.ErrControlTargetDone):
+		return 409
+	case err.Error() == "엔진이 꺼져 있다" || err.Error() == "실행 상태가 바뀌었습니다. 다시 요청하세요":
+		return 409
+	default:
+		return 500
+	}
 }
 
 func (c *consoleControl) startEngine() (consoleRow, int, error) {

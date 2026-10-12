@@ -139,12 +139,20 @@ export function boardTable() {
 export function groupRow(status,count,collapsed,columns) {
  return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}"><span>${collapsed?'▸':'▾'}</span><i class="dot ${status}"></i><strong>${status[0].toUpperCase()+status.slice(1)}</strong><span class="count">${count}</span></button></td>`;
 }
-export function taskRow(t, tasks) {
- const hint=taskHint(t,tasks);
- return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+export const taskEnded = t => t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '));
+function untilButton(t,control,engine) {
+ if(taskEnded(t))return '';
+ const pressed=control.target===taskKey(t), paused=engine==='stopped' || control.mode==='stopped';
+ const title=pressed?'여기까지 실행 중':`${taskLabel(t,false)}${paused?'까지 실행':'까지만 실행하고 멈춤'}`;
+ return `<button class="icon-btn until" data-action="run-until" data-target="${esc(taskKey(t))}" data-seq="${t.seq}" aria-label="여기까지 실행" aria-pressed="${pressed}" title="${esc(title)}">▶|</button>`;
 }
-function taskHint(t, tasks) {
+export function taskRow(t, tasks, control={}, engine='running') {
+ const hint=taskHint(t,tasks,control,engine);
+ return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</span>${untilButton(t,control,engine)}</span></td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+}
+function taskHint(t, tasks, control={}, engine='running') {
  if(t.status==='done')return '';
+ if(t.status==='running' && (engine==='stopped' || control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t))))return '멈춤 · 시작하면 이어 감';
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
@@ -164,8 +172,8 @@ export function goalGroup(g,folded) {
 export function finishedGoals(count,folded) {
  return `<tr class="group"><td colspan="3"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
 }
-export function goalTaskRow(t,tasks) {
- return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks),'subtext')}</td></tr>`;
+export function goalTaskRow(t,tasks,control={},engine='running') {
+ return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span>${untilButton(t,control,engine)}</span></td></tr>`;
 }
 export function boardGraph(nodes,goals) {
  if(!nodes.length)return empty('열린 Goal이 없습니다.');
@@ -283,8 +291,9 @@ export function judgeLine(j) {
 }
 export function goalOverview(g, selected, issueURL='') {
  const done=g.tasks.filter(t=>t.status==='done').length;
+ const until=g.tasks.some(t=>!taskEnded(t)) && !['done','closed'].includes(g.status)?actionButton('이 Goal까지 실행','run-until',`data-target="${esc(g.id)}"`):'';
  const issue=g.issue?(/^https?:\/\//.test(issueURL)?`<a href="${esc(issueURL)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
- return `<h2>${esc(goalLabel(g,true))}</h2><div class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${done}/${g.tasks.length}</span></div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(g.id+'/'+t.id)}" class="${selected===g.id+'/'+t.id?'selected':''}"><button data-task="${esc(g.id+'/'+t.id)}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section class="markdown">${md(g.design || g.spec)}</section>`;
+ return `<h2>${esc(goalLabel(g,true))}</h2><div class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${done}/${g.tasks.length}</span>${until}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(g.id+'/'+t.id)}" class="${selected===g.id+'/'+t.id?'selected':''}"><button data-task="${esc(g.id+'/'+t.id)}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section class="markdown">${md(g.design || g.spec)}</section>`;
 }
 export function taskOverview(t, goal) {
  return `<div id="overview-data">${taskOverviewData(t,goal)}</div>`;
@@ -394,5 +403,5 @@ export function settings(data,tab) {
  if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
  if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget);
  const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['notify','알림']];
- return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small>${tab==='roles'?'<p>저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.</p>':''}</div></div>${body}</div></div>`;
+ return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small>${tab==='roles'?'<p>저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.</p>':''}</div></div>${body}<div class="card settings-exit"><p>엔진 프로세스를 끕니다. 진행 중 run은 끊기고 다음 시작 때 이어 갑니다.</p>${actionButton('엔진 끄기','engine-stop')}${actionButton('UI 종료','ui-stop')}</div></div></div>`;
 }
