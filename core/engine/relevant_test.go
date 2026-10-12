@@ -44,6 +44,7 @@ func (j *testJudge) Choice(ctx context.Context, state string, q codex.JudgeChoic
 
 func relevantFixture(t *testing.T) (*fixture, *testJudge) {
 	f := newFixture(t, oneTask(), nil)
+	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\nOffline digest\n")
 	for i := 0; i < 12; i++ {
 		f.write(fmt.Sprintf("src/f%02d.go", i), "package src\nfunc value() string { return \"SECRET\" }\n")
 	}
@@ -87,39 +88,52 @@ func relevantEvents(t *testing.T, f *fixture, run store.Run) []store.Event {
 
 func TestRelevantFilesPacketSection(t *testing.T) {
 	t.Parallel()
-	f, j := relevantFixture(t)
-	task := f.task("t1")
-	task.Attempt = 1
-	a := f.e.newAttempt(task, nil)
-	j.run = func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
-		answers := map[string]float64{}
-		for _, q := range qs {
-			answers[q.ID] = .2
-		}
-		answers["src/f09.go"] = .6
-		return answers, nil
+	for _, named := range []bool{true, false} {
+		t.Run(fmt.Sprint(named), func(t *testing.T) {
+			f, j := relevantFixture(t)
+			task := f.task("t1")
+			task.Attempt = 1
+			a := f.e.newAttempt(task, nil)
+			j.run = func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
+				answers := map[string]float64{}
+				for _, q := range qs {
+					answers[q.ID] = .2
+				}
+				answers["src/f09.go"] = .6
+				return answers, nil
+			}
+			a.task.Spec = "Change src/ behavior " + strings.Repeat("字", 7000)
+			want := &relevantNote{Paths: []string{"src/f09.go", "src/f00.go", "src/f01.go", "src/f02.go", "src/f03.go", "src/f04.go", "src/f05.go", "src/f06.go", "src/f07.go", "src/f08.go"}, Scores: []float64{1.1, .7, .7, .7, .7, .7, .7, .7, .7, .7}, Candidates: 12, Requests: 1, InputTokens: 99}
+			if named {
+				a.task.Spec = "Change src/f11.go and f10.go and " + a.task.Spec
+				want = &relevantNote{Paths: []string{"src/f11.go", "src/f10.go"}, Scores: []float64{2, 1}, Candidates: 12, Named: 2}
+			}
+			if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
+				t.Fatal(err)
+			}
+			if named && j.calls != 0 {
+				t.Fatal("named files called judge")
+			}
+			if !named && (len(j.questions) != 12 || len([]rune(j.state)) != 6007 || !strings.HasPrefix(j.state, "# Task\n")) {
+				t.Fatalf("questions=%d state runes=%d", len(j.questions), len([]rune(j.state)))
+			}
+			for _, q := range j.questions {
+				if !relevantCandidate(q.ID) || strings.Contains(q.Instructions, "SECRET") || strings.Contains(q.Instructions, "Secret string") {
+					t.Fatalf("unsafe question: %+v", q)
+				}
+			}
+			checkRelevantRanking(t, f, j, a, want)
+		})
 	}
-	a.task.Spec = "Change src/f11.go and f10.go and src/ behavior " + strings.Repeat("字", 7000)
-	if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
-		t.Fatal(err)
-	}
-	if len(j.questions) != 12 || len([]rune(j.state)) != 6007 || !strings.HasPrefix(j.state, "# Task\n") {
-		t.Fatalf("questions=%d state runes=%d", len(j.questions), len([]rune(j.state)))
-	}
-	for _, q := range j.questions {
-		if !relevantCandidate(q.ID) || strings.Contains(q.Instructions, "SECRET") || strings.Contains(q.Instructions, "Secret string") {
-			t.Fatalf("unsafe question: %+v", q)
-		}
-	}
-	checkRelevantRanking(t, f, a)
 }
 
-func checkRelevantRanking(t *testing.T, f *fixture, a *attemptState) {
+func checkRelevantRanking(t *testing.T, f *fixture, j *testJudge, a *attemptState, wantNote *relevantNote) {
 	note := relevantFromEvents(relevantEvents(t, f, f.runs("t1")[0]))
-	want := []string{"src/f11.go", "src/f10.go", "src/f09.go", "src/f00.go", "src/f01.go", "src/f02.go", "src/f03.go", "src/f04.go", "src/f05.go", "src/f06.go"}
-	wantNote := &relevantNote{Paths: want, Scores: []float64{2.2, 1.2, 1.1, .7, .7, .7, .7, .7, .7, .7}, Candidates: 12, Requests: 1, InputTokens: 99}
 	if !reflect.DeepEqual(note, wantNote) {
 		t.Fatalf("note=%+v want=%+v", note, wantNote)
+	}
+	if !reflect.DeepEqual(sectionPaths(a.packet.RelevantFiles), wantNote.Paths) || strings.Contains(a.packet.RelevantFiles, "SECRET") {
+		t.Fatalf("selected section: %s", a.packet.RelevantFiles)
 	}
 	a.packet.Previous = &agent.PreviousAttempt{Failure: "review_rejected"}
 	packet := f.e.agentSpec(f.ctx, a, "implementer").Packet
@@ -137,8 +151,180 @@ func checkRelevantRanking(t *testing.T, f *fixture, a *attemptState) {
 	if err := f.e.taskPacket(f.ctx, restarted); err != nil {
 		t.Fatal(err)
 	}
-	if restarted.packet.RelevantFiles != a.packet.RelevantFiles || f.deps.Judge.(*testJudge).calls != 1 {
+	if restarted.packet.RelevantFiles != a.packet.RelevantFiles || j.calls != wantNote.Requests {
 		t.Fatal("selection not retained across a fresh packet")
+	}
+}
+
+func TestRelevantPickNamed(t *testing.T) {
+	t.Parallel()
+	candidates := []string{"src/c.go", "src/b.go", "src/a.go", "other/d.go"}
+	for i := 0; i < 601; i++ {
+		candidates = append(candidates, fmt.Sprintf("other/unused%03d.rs", i))
+	}
+	pick := relevantPick(candidates, "src/c.go a.go b.go")
+	if !reflect.DeepEqual(pick, relevantPlan{pool: []string{"src/c.go", "src/a.go", "src/b.go"}, named: 3, limit: 20}) {
+		t.Fatalf("three named: %+v", pick)
+	}
+	if candidates[0] != "src/c.go" || candidates[1] != "src/b.go" {
+		t.Fatal("selection changed its input")
+	}
+	for _, count := range []int{0, 20, 21, 600, 601} {
+		paths := []string{}
+		for i := 0; i < count; i++ {
+			paths = append(paths, fmt.Sprintf("src/f%03d.go", i))
+		}
+		all := append(append([]string{}, paths...), "other/unnamed.go")
+		pick = relevantPick(all, strings.Join(paths, " "))
+		if count > 0 {
+			want := relevantPlan{pool: paths, named: count, limit: 20, judge: count > 20}
+			if !reflect.DeepEqual(pick, want) {
+				t.Fatalf("%d named: %+v", count, pick)
+			}
+		}
+		pick = relevantPick(paths, "no file names")
+		wantSkip := ""
+		if count == 0 {
+			wantSkip = "none"
+		} else if count > 600 {
+			wantSkip = "too_many"
+		}
+		want := relevantPlan{pool: append([]string(nil), paths...), limit: 10, judge: true, skipped: wantSkip}
+		if !reflect.DeepEqual(pick, want) {
+			t.Fatalf("%d unnamed: %+v", count, pick)
+		}
+	}
+}
+
+func TestRelevantFilesNamedWithoutJudge(t *testing.T) {
+	t.Parallel()
+	for _, absent := range []bool{false, true} {
+		t.Run(fmt.Sprint(absent), func(t *testing.T) {
+			f, j := relevantFixture(t)
+			f.deps.Judge = &keyedJudge{before: func() { j.calls++ }}
+			if absent {
+				f.deps.Judge = nil
+			}
+			f.e = New(f.deps)
+			task := f.task("t1")
+			task.Attempt = 1
+			a := f.e.newAttempt(task, nil)
+			a.task.Spec = "Change src/f11.go and f10.go"
+			if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
+				t.Fatal(err)
+			}
+			want := &relevantNote{Paths: []string{"src/f11.go", "src/f10.go"}, Scores: []float64{2, 1}, Candidates: 12, Named: 2}
+			checkRelevantRanking(t, f, j, a, want)
+			rows, err := f.db.JudgeUsageBy(f.ctx, "")
+			if err != nil || len(rows) != 0 || j.calls != 0 || strings.Contains(f.log.String(), `"level":"WARN"`) {
+				t.Fatalf("off judge: calls=%d rows=%v err=%v logs=%s", j.calls, rows, err, f.log.String())
+			}
+		})
+	}
+}
+
+func TestRelevantFilesNamedFallback(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"error", "timeout", "off", "too_many", "ranked"} {
+		t.Run(mode, func(t *testing.T) {
+			f, j := relevantFixture(t)
+			count := 21
+			if mode == "too_many" {
+				count = 601
+			}
+			paths := []string{}
+			for i := 0; i < count; i++ {
+				name := fmt.Sprintf("named/f%03d.go", i)
+				f.write(name, "package named\nfunc value() {}\n")
+				paths = append(paths, name)
+			}
+			f.commit(nil)
+			f.moveMain("HEAD")
+			j.run = func(ctx context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
+				if mode == "timeout" {
+					f.clock.advance(61 * time.Second)
+					<-ctx.Done()
+				}
+				if mode == "ranked" {
+					answers := map[string]float64{}
+					for _, q := range qs {
+						answers[q.ID] = 0
+					}
+					answers[paths[20]] = 1
+					return answers, nil
+				}
+				return nil, errors.New("test judge failed")
+			}
+			if mode == "off" {
+				f.deps.Judge = nil
+				f.e = New(f.deps)
+			}
+			task := f.task("t1")
+			task.Attempt = 1
+			a := f.e.newAttempt(task, nil)
+			// Reverse the first mention: ties must still use path order.
+			a.task.Spec = paths[20] + " " + strings.Join(paths[:20], " ")
+			if count > 21 {
+				a.task.Spec = strings.Join(paths, " ")
+			}
+			if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
+				t.Fatal(err)
+			}
+			checkNamedFallback(t, f, j, a, paths, mode)
+		})
+	}
+}
+
+func checkNamedFallback(t *testing.T, f *fixture, j *testJudge, a *attemptState, paths []string, mode string) {
+	note := relevantFromEvents(relevantEvents(t, f, f.runs("t1")[0]))
+	want := append([]string{}, paths[:20]...)
+	wantCalls, wantWarns := 1, 1
+	if mode == "off" || mode == "too_many" {
+		wantCalls, wantWarns = 0, 0
+	} else if mode == "ranked" {
+		want = append([]string{paths[20]}, paths[:19]...)
+		wantWarns = 0
+	}
+	if note == nil || note.Named != len(paths) || !reflect.DeepEqual(note.Paths, want) || j.calls != wantCalls || (note.Error != "") != (wantWarns == 1) {
+		t.Fatalf("%s: note=%+v calls=%d", mode, note, j.calls)
+	}
+	if wantCalls == 1 {
+		got := []string{}
+		for _, q := range j.questions {
+			got = append(got, q.ID)
+		}
+		if !reflect.DeepEqual(got, paths) {
+			t.Fatalf("judge pool=%v want=%v", got, paths)
+		}
+	}
+	checkNamedSection(t, f, a, note, want, paths, mode, wantWarns)
+}
+
+func sectionPaths(section string) []string {
+	var paths []string
+	for _, line := range strings.Split(section, "\n") {
+		if strings.HasPrefix(line, "- ") {
+			paths = append(paths, strings.TrimPrefix(line, "- "))
+		}
+	}
+	return paths
+}
+
+func checkNamedSection(t *testing.T, f *fixture, a *attemptState, note *relevantNote, want, paths []string, mode string, wantWarns int) {
+	if !reflect.DeepEqual(sectionPaths(a.packet.RelevantFiles), want) {
+		t.Fatalf("section paths=%v want=%v", sectionPaths(a.packet.RelevantFiles), want)
+	}
+	for i, name := range want {
+		score := 2.0
+		if mode == "ranked" && i == 0 {
+			score = 3
+		}
+		if !strings.Contains(a.packet.RelevantFiles, "- "+name+"\n  package named") || note.Scores[i] != score {
+			t.Fatalf("section or score missing %s: %+v %s", name, note, a.packet.RelevantFiles)
+		}
+	}
+	if strings.Contains(a.packet.RelevantFiles, "- "+paths[20]+"\n") != (mode == "ranked") || strings.Count(f.log.String(), `"level":"WARN"`) != wantWarns {
+		t.Fatalf("%s: section=%s logs=%s", mode, a.packet.RelevantFiles, f.log.String())
 	}
 }
 
