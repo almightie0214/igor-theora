@@ -191,10 +191,13 @@ func TestFakeGitContract(t *testing.T) {
 		{"b", contractMerge, []any{"nil", 2, 3, true, "left.txt,right.txt", "left\n", "right\n", "left\n", "right\n", true}},
 		{"c", contractFF, []any{"nil", true, 1, "base\n", "candidate\n", "candidate\n", true}},
 		{"c2", contractOlder, []any{"error", true, "new\n", "new\n", 1}},
+		{"c3", contractSame, []any{"nil", true, true, true, true, true}},
+		{"tree-shape", contractTreeShape, []any{"node,node/deep/child.txt", "file\n", "file\n", true, false, "child\n", "child\n", true, 2}},
 		{"d", contractConflict, []any{"conflict:base.txt", "left\n", true, "error", true, 1}},
 		{"e", contractAbort, []any{"base.txt", "nil", true, "base.txt", "base.txt", "nil", true, false, "left\n", true}},
 		{"e2", func(c *gitContract) []any { return contractFinish(c, "resolved\n") }, []any{"base.txt", 2, 3, true, false, false, "resolved\n", "resolved\n"}},
 		{"e3", func(c *gitContract) []any { return contractFinish(c, "left\n") }, []any{"base.txt", 2, 3, true, false, false, "left\n", "left\n"}},
+		{"e2-mixed", contractMixedFinish, []any{"base.txt", true, "right\n", "changed\n", true, 2, 4, false, false, "base.txt,right.txt,shared.txt", "right\n", "changed\n", "right\n", "changed\n", "resolved\n"}},
 		{"e4", contractDirtyMerge, []any{"refused", false, true, true, "dirty\n"}},
 		{"e5", contractMergeHead, []any{"", "nil", 2, 3, true, false, false, "left\n", "right\n", "", "nil", true, true, true}},
 		{"f", contractPush, []any{true, true, true, true, "error", true, true, true}},
@@ -266,6 +269,40 @@ func contractOlder(c *gitContract) []any {
 	_, err := c.git.Merge(c.ctx, path, head, c.base)
 	return []any{contractError(err), c.treeHead(path) == head, c.disk(path, "base.txt"), c.at(head, "base.txt"), c.count(c.treeHead(path))}
 }
+func contractSame(c *gitContract) []any {
+	path := c.tree("task", c.base)
+	c.write(path, "base.txt", "new\n")
+	head := c.capture(path)
+	integration := c.integration(head)
+	before, err := fakeReadTree(integration)
+	c.must(err)
+	parents := c.parents(head)
+	count := c.count(head)
+	id, err := c.git.Merge(c.ctx, integration, head, head)
+	c.must(err)
+	after, err := fakeReadTree(integration)
+	c.must(err)
+	return []any{contractError(err), id == head, c.treeHead(integration) == head, reflect.DeepEqual(before, after), slices.Equal(c.parents(id), parents), c.count(id) == count}
+}
+func contractTreeShape(c *gitContract) []any {
+	path := c.tree("task", c.base)
+	c.write(path, "node/deep/child.txt", "child\n")
+	directory := c.capture(path)
+	c.must(os.RemoveAll(filepath.Join(path, "node")))
+	c.write(path, "node", "file\n")
+	file := c.capture(path)
+	integration := c.integration(directory)
+	_, err := c.git.Local(c.ctx, integration, "checkout", "--detach", file)
+	c.must(err)
+	fileData := c.disk(integration, "node")
+	tree, err := fakeReadTree(integration)
+	c.must(err)
+	_, childExists := tree["node/deep/child.txt"]
+	fileHead := c.treeHead(integration) == file
+	_, err = c.git.Local(c.ctx, integration, "checkout", "--detach", directory)
+	c.must(err)
+	return []any{c.changes(directory, file), fileData, c.at(file, "node"), fileHead, childExists, c.disk(integration, "node/deep/child.txt"), c.at(directory, "node/deep/child.txt"), c.treeHead(integration) == directory, c.count(file)}
+}
 func contractConflict(c *gitContract) []any {
 	_, _, left, right := c.fork(true)
 	path := c.integration(left)
@@ -294,6 +331,26 @@ func contractFinish(c *gitContract, body string) []any {
 	c.write(path, "base.txt", body)
 	id := c.capture(path)
 	return []any{strings.Join(files, ","), len(c.parents(id)), c.count(id), slices.Equal(c.parents(id), []string{left, right}), c.git.PendingMerge(c.ctx, path), c.dirty(path), c.at(id, "base.txt"), c.disk(path, "base.txt")}
+}
+func contractMixedFinish(c *gitContract) []any {
+	seedPath := c.tree("seed", c.base)
+	c.write(seedPath, "shared.txt", "old\n")
+	seed := c.capture(seedPath)
+	path, other := c.tree("left", seed), c.tree("right", seed)
+	c.write(path, "base.txt", "left\n")
+	left := c.capture(path)
+	c.write(other, "base.txt", "right\n")
+	c.write(other, "right.txt", "right\n")
+	c.write(other, "shared.txt", "changed\n")
+	right := c.capture(other)
+	files, err := c.git.MergeHead(c.ctx, path, right)
+	c.must(err)
+	pending := c.git.PendingMerge(c.ctx, path)
+	// Observe non-conflicting changes before resolving only the conflict file.
+	added, changed := c.disk(path, "right.txt"), c.disk(path, "shared.txt")
+	c.write(path, "base.txt", "resolved\n")
+	id := c.capture(path)
+	return []any{strings.Join(files, ","), pending, added, changed, slices.Equal(c.parents(id), []string{left, right}), len(c.parents(id)), c.count(id), c.git.PendingMerge(c.ctx, path), c.dirty(path), c.changes(seed, id), c.at(id, "right.txt"), c.at(id, "shared.txt"), c.disk(path, "right.txt"), c.disk(path, "shared.txt"), c.at(id, "base.txt")}
 }
 func contractDirtyMerge(c *gitContract) []any {
 	task, other := c.tree("task", c.base), c.tree("other", c.base)

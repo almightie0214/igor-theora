@@ -128,7 +128,7 @@ func fakeWriteTree(dir string, files map[string][]byte) error {
 	}
 	for name := range old {
 		if _, ok := files[name]; !ok {
-			if err := os.Remove(filepath.Join(dir, filepath.FromSlash(name))); err != nil {
+			if err := fakeDeleteFile(dir, name); err != nil {
 				return err
 			}
 		}
@@ -139,6 +139,27 @@ func fakeWriteTree(dir string, files map[string][]byte) error {
 			return err
 		}
 		if err := os.WriteFile(path, data, 0600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Remove only empty parents of a removed tree file, never unrelated contents.
+func fakeDeleteFile(dir, name string) error {
+	path := filepath.Join(dir, filepath.FromSlash(name))
+	if err := os.Remove(path); err != nil {
+		return err
+	}
+	for path = filepath.Dir(path); path != dir; path = filepath.Dir(path) {
+		entries, err := os.ReadDir(path)
+		if err != nil {
+			return err
+		}
+		if len(entries) != 0 {
+			return nil
+		}
+		if err := os.Remove(path); err != nil {
 			return err
 		}
 	}
@@ -499,13 +520,13 @@ func (g *fakeGitBound) MergeHead(ctx context.Context, path, commit string) ([]st
 		return nil, nil
 	}
 	merged, conflicts := g.state.mergeFiles(w.head, commit)
+	if err := fakeWriteTree(path, merged); err != nil {
+		return nil, err
+	}
 	if len(conflicts) > 0 {
 		w.pending, w.target, w.files = true, commit, slices.Clone(conflicts)
 		g.state.worktrees[path] = w
 		return conflicts, nil
-	}
-	if err := fakeWriteTree(path, merged); err != nil {
-		return nil, err
 	}
 	id := g.state.commit([]string{w.head, commit}, merged)
 	g.state.setHead(path, id)
