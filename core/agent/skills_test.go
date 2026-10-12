@@ -379,6 +379,49 @@ func TestRepositoryInstructionsReadError(t *testing.T) {
 	}
 }
 
+func TestRepositoryInstructionsLinkBoundary(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"implementer", "reviewer", "babysitter"} {
+		for _, target := range []string{"outside", ".git", ".theora"} {
+			t.Run(role+"/"+target, func(t *testing.T) {
+				s, p := skillRunSpec(t, role, response(roleEnd(role)))
+				dir := filepath.Join(s.Worktree, target)
+				wantReason := "reserved path is denied"
+				if target == "outside" {
+					dir = t.TempDir()
+					wantReason = "parent path segments are denied"
+				}
+				file := filepath.Join(dir, "instructions.md")
+				body := "# Linked instructions\nUnique linked body for " + role + "/" + target
+				putSkillText(t, file, body)
+				toolDirectoryLink(t, dir, filepath.Join(s.Worktree, "AGENTS.md"))
+				var log bytes.Buffer
+				s.Logger = slog.New(slog.NewJSONHandler(&log, nil))
+				if _, err := Run(context.Background(), s); err != nil {
+					t.Fatal(err)
+				}
+				if p.requests[0].Instructions != s.Instructions+"\n\n"+roleToolText(role) || strings.Contains(p.requests[0].Instructions, body) || strings.Contains(p.requests[0].Instructions, repositoryInstructions) {
+					t.Fatalf("unexpected provider instructions: %q", p.requests[0].Instructions)
+				}
+				var warning struct {
+					Level, Msg, Reason string
+				}
+				if err := json.Unmarshal(log.Bytes(), &warning); err != nil {
+					t.Fatalf("expected one warning: %s, %v", log.String(), err)
+				}
+				// Distinguish path validation from an ordinary directory read error.
+				if warning.Level != "WARN" || warning.Msg != "repository instructions skipped" || warning.Reason != wantReason {
+					t.Fatalf("link not rejected at the boundary: %s", log.String())
+				}
+				data, err := os.ReadFile(file)
+				if err != nil || string(data) != body {
+					t.Fatalf("linked target changed: %q, %v", data, err)
+				}
+			})
+		}
+	}
+}
+
 func TestSkillArgumentsRejected(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{`{}`, `null`, `{"name":null}`, `{"name":3}`, `{"name":""}`, `{"name":"alpha"} {}`, `{"path":"alpha"}`} {

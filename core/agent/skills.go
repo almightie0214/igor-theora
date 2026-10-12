@@ -53,7 +53,7 @@ func readRepositoryInstructions(s Spec) string {
 	if s.Worktree == "" || !strings.Contains(" "+repositoryRoles+" ", " "+s.Role+" ") {
 		return ""
 	}
-	data, err := os.ReadFile(filepath.Join(s.Worktree, "AGENTS.md"))
+	data, err := readRepositoryFile(s.Worktree)
 	if errors.Is(err, os.ErrNotExist) {
 		return ""
 	}
@@ -65,6 +65,15 @@ func readRepositoryInstructions(s Spec) string {
 		return ""
 	}
 	return repositoryInstructions + "\n\n" + string(data)
+}
+
+func readRepositoryFile(worktree string) ([]byte, error) {
+	root, path, err := checkedPath(worktree, "AGENTS.md")
+	if err != nil {
+		return nil, err
+	}
+	defer root.Close()
+	return readText(root, path)
 }
 
 func readSkills(s Spec) []Skill {
