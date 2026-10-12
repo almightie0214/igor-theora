@@ -93,7 +93,7 @@ func TestRunRolesMergesProviderCatalogs(t *testing.T) {
 			x := config.Role{Provider: "xai", Model: "grok-4.7"}
 			primary := c
 			primary.Fallback = []config.Role{a, x}
-			roles := config.Roles{Implementer: primary, Reviewer: c, Maestro: a, Briefer: x, Babysitter: x}
+			roles := config.Roles{Implementer: primary, Reviewer: c, Maestro: a, Briefer: x, Designer: a, Babysitter: x}
 			var logs bytes.Buffer
 			got, err := runRoles(context.Background(), roles, client, slog.New(slog.NewJSONHandler(&logs, nil)))
 			expected := map[string]int{"codex": 872000, "claude": 200000, "xai": 600000}

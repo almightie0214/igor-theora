@@ -142,7 +142,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 
 func agentModel(s Settings, role string) Role {
 	model := s.Roles.Implementer
-	if selected, ok := (map[string]Role{"reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "babysitter": s.Roles.Babysitter, "curator": s.Roles.Curator})[role]; ok {
+	if selected, ok := (map[string]Role{"reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro, "briefer": s.Roles.Briefer, "designer": s.Roles.Designer, "babysitter": s.Roles.Babysitter, "curator": s.Roles.Curator})[role]; ok {
 		model = selected
 	}
 	if role == "curator" && model.Provider == "" {
