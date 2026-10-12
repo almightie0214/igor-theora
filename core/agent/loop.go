@@ -99,9 +99,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "babysitter", "curator":
+	case "implementer", "reviewer", "maestro", "briefer", "babysitter", "curator", "designer":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, babysitter, or curator")
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, babysitter, curator, or designer")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -120,23 +120,29 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err := validateLimits(s.Limits, s.Continued); err != nil {
 		return s, err
 	}
-	switch s.Role {
-	case "maestro":
-		s.Instructions += "\n\n" + maestroToolInstructions
-	case "briefer":
-		s.Instructions += "\n\n" + briefToolInstructions
-	case "babysitter":
-		s.Instructions += "\n\n" + watchToolInstructions
-	case "curator":
-		s.Instructions += "\n\nReturn the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
-	default:
-		s.Instructions += "\n\n" + toolInstructions
-	}
+	s.Instructions += "\n\n" + toolGuidance(s.Role)
 	s = addGuidance(s)
 	if s.Role == "implementer" && s.Lessons != "" {
 		s.Instructions += "\n\n" + s.Lessons
 	}
 	return s, nil
+}
+
+func toolGuidance(role string) string {
+	switch role {
+	case "maestro":
+		return maestroToolInstructions
+	case "briefer":
+		return briefToolInstructions
+	case "designer":
+		return designerToolInstructions
+	case "babysitter":
+		return watchToolInstructions
+	case "curator":
+		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
+	default:
+		return toolInstructions
+	}
 }
 
 // Continued runs receive remaining token and duration limits from the engine;
@@ -365,7 +371,8 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		return false, err
 	}
 	done, out, text, err := l.acceptTerminal(ctx, parent, call)
-	if out == "" && !done && err == nil {
+	// An empty draft-save result is still an executed action, not a file tool.
+	if out == "" && !done && err == nil && !(l.spec.Role == "designer" && call.Name == "save_draft") {
 		var denied bool
 		out, denied = executeTool(ctx, l.spec, call)
 		if denied {
@@ -420,6 +427,8 @@ func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
 		return l.maestroCall(call)
 	case "briefer":
 		return l.briefCall(call)
+	case "designer":
+		return l.designerCall(call)
 	case "babysitter":
 		return l.watchTerminal(call)
 	case "curator":

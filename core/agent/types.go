@@ -54,6 +54,7 @@ type Spec struct {
 	DiffRanges []DiffRange
 	Actions    Actions
 	Brief      BriefActions
+	Design     DesignActions
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the
