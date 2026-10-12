@@ -36,6 +36,9 @@ func (e *Engine) goalRepo(ctx context.Context, goal string) (Git, error) {
 
 // Tick holds mu; mergeMu keeps design publication out of an active merge gate.
 func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
+	if !e.ctl.ancillary() {
+		return false, nil
+	}
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {
 		return false, err

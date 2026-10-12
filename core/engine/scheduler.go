@@ -32,6 +32,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if e.stopping {
 		return nil
 	}
+	if err := e.readControl(ctx); err != nil {
+		return err
+	}
 	e.advanceLocal(ctx)
 	if _, err := e.syncGoalDesigns(ctx); err != nil {
 		return err
@@ -63,21 +66,27 @@ func (e *Engine) admit(ctx context.Context) error {
 	if err := e.startBrief(ctx); err != nil {
 		return err
 	}
-	if err := e.startMaestro(ctx); err != nil {
-		return err
+	if e.ctl.ancillary() {
+		if err := e.startMaestro(ctx); err != nil {
+			return err
+		}
 	}
 	running, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
 	}
-	e.startContinued(ctx, running)
+	candidates, occupied := e.controlCandidates(ready, running)
 	limits := e.settings().Limits
-	slots := limits.MaxParallelTasks - len(running)
-	for _, r := range graph.Startable(ready, running, limits.SharedPaths) {
+	slots := limits.MaxParallelTasks - len(occupied)
+	for _, r := range graph.Startable(candidates, occupied, limits.SharedPaths) {
 		if slots <= 0 || !e.canStart() {
 			break
 		}
-		if err := e.start(ctx, r); err != nil {
+		key := taskKey{r.GoalID, r.ID}
+		if a := e.continued[key]; a != nil {
+			delete(e.continued, key)
+			e.launch(ctx, a.task, a)
+		} else if err := e.start(ctx, r); err != nil {
 			return err
 		}
 		slots--
@@ -188,16 +197,6 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	}
 	e.launch(ctx, task, prior)
 	return nil
-}
-
-func (e *Engine) startContinued(ctx context.Context, running []graph.Task) {
-	for _, task := range running {
-		key := taskKey{task.GoalID, task.ID}
-		if a := e.continued[key]; a != nil && e.active[key] == nil {
-			delete(e.continued, key)
-			e.launch(ctx, task, a)
-		}
-	}
 }
 
 func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptState) {
