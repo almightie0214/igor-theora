@@ -185,6 +185,7 @@ type Engine struct {
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *maestroJob
 	brief                   *maestroJob
+	designer                *maestroJob
 	goalReview              *maestroJob
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job

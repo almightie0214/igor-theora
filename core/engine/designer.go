@@ -1,0 +1,227 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+const designTurnTokens = 300000
+const designTurnDuration = 30 * time.Minute
+const designBudgetLine = "이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
+
+func designRef() graph.TaskRef { return graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask} }
+func (e *Engine) designTree() string {
+	return filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "designer")
+}
+
+func (e *Engine) startDesigner(ctx context.Context) error {
+	if e.designer != nil || !e.canStart() {
+		return nil
+	}
+	turn, err := e.deps.Store.PendingDesignTurn(ctx)
+	if err != nil || turn == nil {
+		return err
+	}
+	task, err := e.deps.Store.Task(ctx, designRef())
+	if err != nil {
+		return err
+	}
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return err
+	}
+	round := 1
+	for _, run := range runs {
+		if run.Stage == "design" {
+			round++
+		}
+	}
+	base, err := e.goalHead(ctx, "")
+	if err != nil {
+		return err
+	}
+	a := &attemptState{task: task, stage: "design", round: round, base: base, worktree: e.designTree()}
+	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Round: round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
+	if err != nil {
+		return err
+	}
+	workCtx, cancel := context.WithCancel(ctx)
+	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
+	e.designer = j
+	go func() {
+		defer cancel()
+		j.done <- e.runDesigner(workCtx, a, *turn)
+		e.Wake()
+	}()
+	return nil
+}
+
+func (e *Engine) collectDesigner() error {
+	if e.designer == nil {
+		return nil
+	}
+	select {
+	case err := <-e.designer.done:
+		e.designer = nil
+		return err
+	default:
+		return nil
+	}
+}
+
+func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, packet string) agent.Spec {
+	spec := e.agentSpec(ctx, a, "designer")
+	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)
+	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
+	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
+	spec.Design = designActions{ctx, e, turn.ChatID}
+	return spec
+}
+
+func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.DesignTurn) error {
+	err := e.removeTaskTree(ctx, a.worktree, "")
+	if err == nil {
+		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
+	}
+	var packet string
+	if err == nil {
+		packet, err = e.designPacket(ctx, turn)
+	}
+	if err == nil {
+		result, runErr := agent.Run(ctx, e.designSpec(ctx, a, turn, packet))
+		err = runErr
+		a.result = result.Maestro
+		a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+		if err == nil && result.Maestro == nil {
+			err = &agent.RunError{Failure: string(graph.NoSubmit)}
+		}
+	}
+	if ctx.Err() != nil {
+		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
+	}
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err != nil && failure(err) == graph.ProviderRejected {
+		e.providerMu.Lock()
+		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, "design", err)
+		e.providerMu.Unlock()
+	}
+	runID := a.runID
+	closeErr := e.closeStage(writeCtx, a, err, "")
+	var turnErr error
+	if closeErr == nil {
+		turnErr = e.finishDesignTurn(writeCtx, turn, runID, a.result, err)
+	}
+	return errors.Join(closeErr, turnErr, e.removeTaskTree(writeCtx, a.worktree, ""))
+}
+
+func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, err error) error {
+	if err == nil {
+		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, e.deps.Clock.Now())
+	}
+	kind := failure(err)
+	switch kind {
+	case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
+		return nil
+	case graph.BudgetExhausted:
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine)
+	default:
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind))
+	}
+}
+
+func (e *Engine) resetDesigner(ctx context.Context) error {
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return err
+	}
+	for _, run := range runs {
+		if run.Stage == "design" && run.Status == "running" {
+			err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now())
+			if err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
+				return err
+			}
+		}
+	}
+	return e.removeTaskTree(ctx, e.designTree(), "")
+}
+
+type designActions struct {
+	ctx  context.Context
+	e    *Engine
+	chat int64
+}
+
+func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &fields); err != nil {
+		return "", err
+	}
+	if _, exists := fields["design"]; exists {
+		return "", &graph.SpecError{Rule: "design", Path: "$.design", Detail: "goal must not contain design"}
+	}
+	// Validate the original object too, before map encoding could hide duplicate keys.
+	if _, _, _, err := graph.ParseGoalSpec(raw); err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(design)
+	if err != nil {
+		return "", err
+	}
+	fields["design"] = data
+	card, err := json.Marshal(fields)
+	if err != nil {
+		return "", err
+	}
+	goal, tasks, edges, err := graph.ParseGoalSpec(card)
+	if err != nil {
+		return "", err
+	}
+	warnings, err := a.e.designWarnings(a.ctx, goal, edges)
+	if err != nil {
+		return "", err
+	}
+	revision, err := a.e.deps.Store.SaveDesignDraft(a.ctx, a.chat, card, a.e.deps.Clock.Now())
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d%s", revision, goal.ID, len(tasks), len(edges), warnings), nil
+}
+
+func (e *Engine) designWarnings(ctx context.Context, goal graph.Goal, edges []graph.Edge) (string, error) {
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return "", err
+	}
+	known := make(map[taskKey]bool)
+	warnings := ""
+	for _, g := range goals {
+		if g.ID == goal.ID {
+			warnings += fmt.Sprintf("\nwarning: Goal %s is already registered", goal.ID)
+		}
+		tasks, err := e.deps.Store.Tasks(ctx, g.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, task := range tasks {
+			known[taskKey{g.ID, task.ID}] = true
+		}
+	}
+	seen := make(map[taskKey]bool)
+	for _, edge := range edges {
+		r := taskKey{edge.FromGoal, edge.From}
+		if edge.FromGoal != goal.ID && !known[r] && !seen[r] {
+			warnings += fmt.Sprintf("\nwarning: dependency %s/%s is not registered", r.goal, r.task)
+			seen[r] = true
+		}
+	}
+	return warnings, nil
+}
