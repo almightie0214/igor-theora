@@ -19,18 +19,19 @@ import (
 type consoleRow map[string]any
 
 type consoleData struct {
-	Project consoleRow     `json:"project"`
-	Engine  consoleRow     `json:"engine"`
-	Counts  map[string]int `json:"counts"`
-	Goals   []consoleRow   `json:"goals"`
-	Tasks   []consoleRow   `json:"tasks"`
-	Inbox   []consoleRow   `json:"inbox"`
+	Project    consoleRow     `json:"project"`
+	Engine     consoleRow     `json:"engine"`
+	Counts     map[string]int `json:"counts"`
+	Goals      []consoleRow   `json:"goals"`
+	Tasks      []consoleRow   `json:"tasks"`
+	GraphTasks []consoleRow   `json:"graph_tasks"`
+	Inbox      []consoleRow   `json:"inbox"`
 	// Judge is the sidebar Jev line; null when judge is neither configured nor used.
 	Judge consoleRow `json:"judge"`
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
-	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, Inbox: []consoleRow{}}
+	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
 	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return d, err
@@ -50,13 +51,18 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	}
 	consoleIssueLinks(goals, repo)
 	d.Goals = goals
-	closed := map[string]bool{}
+	closed, open := map[string]bool{}, map[string]bool{}
 	for _, g := range goals {
-		closed[g["id"].(string)] = g["closed"].(bool)
+		id := g["id"].(string)
+		closed[id] = g["closed"].(bool)
+		open[id] = g["status"] != "done" && g["status"] != "closed"
 	}
 	for _, t := range tasks {
 		if t["status"] == graph.Done {
 			d.Counts["done"]++
+			if open[t["goal"].(string)] {
+				d.GraphTasks = append(d.GraphTasks, t)
+			}
 			continue
 		}
 		if closed[t["goal"].(string)] {
@@ -68,6 +74,8 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 			d.Inbox = append(d.Inbox, consoleTaskNotice(t))
 		}
 	}
+	d.GraphTasks = consoleGraphSources(d.Tasks, d.GraphTasks, tasks)
+	consoleDepths(d.Tasks, d.GraphTasks)
 	notices, err := s.MaestroNotices(ctx, "")
 	if err != nil {
 		return d, err
@@ -80,6 +88,78 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	}
 	consoleSystemInbox(&d)
 	return d, nil
+}
+
+// consoleGraphSources selects only direct cross-Goal sources of the board rows.
+// Filtering the full list retains the same Goal and Task order as tasks.
+func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
+	present, wanted := map[string]bool{}, map[string]bool{}
+	for _, row := range tasks {
+		present[row["goal"].(string)+"/"+row["id"].(string)] = true
+	}
+	for _, row := range graphTasks {
+		key := row["goal"].(string) + "/" + row["id"].(string)
+		present[key], wanted[key] = true, true
+	}
+	for _, row := range append(append([]consoleRow{}, tasks...), graphTasks...) {
+		for _, before := range row["before"].([]string) {
+			if strings.Contains(before, "/") && !present[before] {
+				wanted[before] = true
+			}
+		}
+	}
+	rows := []consoleRow{}
+	for _, row := range all {
+		if wanted[row["goal"].(string)+"/"+row["id"].(string)] {
+			rows = append(rows, row)
+		}
+	}
+	return rows
+}
+
+// consoleDepths memoizes depths in the combined node set. Each member of a
+// damaged cycle is fixed at zero; rows outside that cycle still use its depth.
+func consoleDepths(tasks, graphTasks []consoleRow) {
+	rows := map[string]consoleRow{}
+	for _, row := range append(append([]consoleRow{}, tasks...), graphTasks...) {
+		rows[row["goal"].(string)+"/"+row["id"].(string)] = row
+	}
+	depths, active := map[string]int{}, map[string]int{}
+	path := []string{}
+	var depth func(string) int
+	depth = func(key string) int {
+		if value, ok := depths[key]; ok {
+			return value
+		}
+		if start, ok := active[key]; ok {
+			for _, member := range path[start:] {
+				depths[member] = 0
+			}
+			return 0
+		}
+		row, ok := rows[key]
+		if !ok {
+			return -1 // An absent source does not add a column.
+		}
+		active[key] = len(path)
+		path = append(path, key)
+		value := 0
+		for _, before := range row["before"].([]string) {
+			if !strings.Contains(before, "/") {
+				before = row["goal"].(string) + "/" + before
+			}
+			value = max(value, depth(before)+1)
+		}
+		path = path[:len(path)-1]
+		delete(active, key)
+		if _, cyclic := depths[key]; !cyclic {
+			depths[key] = value
+		}
+		return depths[key]
+	}
+	for key, row := range rows {
+		row["depth"] = depth(key)
+	}
 }
 
 func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, notices []store.MaestroNotice, closed map[string]bool) error {
