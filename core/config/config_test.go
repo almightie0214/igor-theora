@@ -70,6 +70,7 @@ func TestConfigDefaultsMatchDesign(t *testing.T) {
 	if err := decoder.Decode(&want); err != nil {
 		t.Fatal(err)
 	}
+	want.Roles.Designer = want.Roles.Maestro
 	if want.Roles.Implementer.Provider != "codex" || want.Roles.Reviewer.Provider != "codex" {
 		t.Fatal("DESIGN role providers must default to codex")
 	}

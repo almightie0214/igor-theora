@@ -808,7 +808,7 @@ function readRoles() {
   });
  }
  for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
- for(const name of ['maestro','briefer']) {
+ for(const name of ['maestro','briefer','designer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
   if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
  }

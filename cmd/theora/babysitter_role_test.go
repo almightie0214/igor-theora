@@ -34,7 +34,7 @@ func TestBabysitterOnlyCodexCatalog(t *testing.T) {
 			auth := &codex.Auth{AccessToken: "test", AccountID: "account", ExpiresAt: time.Now().Add(time.Hour)}
 			client := codex.NewClient(auth, codex.Options{CatalogURL: server.URL})
 			role := config.Role{Provider: "xai", Model: "grok-4.7"}
-			roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}
+			roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
 			catalogRole := config.Role{Provider: "codex", Model: tc.model, Effort: "low", ServiceTier: "priority"}
 			if tc.name == "babysitter" {
 				catalogRole.Fallback = []config.Role{role}
@@ -64,7 +64,7 @@ func TestBabysitterOnlyCodexCatalog(t *testing.T) {
 
 func TestRunRolesBabysitterOff(t *testing.T) {
 	role := config.Role{Provider: "xai", Model: "grok-4.7"}
-	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}
+	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
 	result, err := runRoles(context.Background(), roles, func(provider string) (*codex.Client, error) {
 		if provider != "xai" {
 			t.Error("disabled role requested catalog", provider)

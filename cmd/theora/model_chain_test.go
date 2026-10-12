@@ -285,7 +285,7 @@ func TestRoleContextTokensIsListMinimum(t *testing.T) {
 	defer srv.Close()
 	now := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 	client := codex.NewClient(&codex.Auth{AccessToken: "test", AccountID: "test-account", ExpiresAt: now.Add(time.Hour)}, codex.Options{CatalogURL: srv.URL, Now: func() time.Time { return now }})
-	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}
+	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
 	result, err := runRoles(context.Background(), roles, func(provider string) (*codex.Client, error) {
 		if provider != "codex" {
 			return nil, codex.ErrNotLoggedIn
@@ -295,7 +295,7 @@ func TestRoleContextTokensIsListMinimum(t *testing.T) {
 	if err != nil || result.Implementer.ContextTokens != 500000 || len(result.Implementer.Fallback) != 1 || requests != 1 {
 		t.Fatal(result, err, requests)
 	}
-	if strings.Count(logs.String(), "role context window") != 8 || !strings.Contains(logs.String(), `"minimum":500000`) || !strings.Contains(logs.String(), `"context_tokens":872000`) || !strings.Contains(logs.String(), `"source":"catalog"`) {
+	if strings.Count(logs.String(), "role context window") != 10 || !strings.Contains(logs.String(), `"minimum":500000`) || !strings.Contains(logs.String(), `"context_tokens":872000`) || !strings.Contains(logs.String(), `"source":"catalog"`) {
 		t.Fatal(logs.String())
 	}
 }
@@ -308,7 +308,7 @@ func TestRunStartMissingProvidersLoggedOnce(t *testing.T) {
 	var logs bytes.Buffer
 	p.logger = slog.New(slog.NewJSONHandler(&logs, nil))
 	role := config.Role{Provider: "xai", Model: "first", Effort: "high", Fallback: []config.Role{{Provider: "codex", Model: "second", Effort: "high"}, {Provider: "claude", Model: "third", Effort: "high"}}}
-	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}
+	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
 	if err := checkRoleClients(context.Background(), roles, p); err != nil {
 		t.Fatal(err)
 	}
@@ -325,7 +325,7 @@ func TestRunStartsWithSecondProviderOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	role := config.Role{Provider: "codex", Model: "first", Effort: "high", ContextTokens: 10000, Fallback: []config.Role{{Provider: "xai", Model: "second", Effort: "low", ContextTokens: 8000}}}
-	cfg.Roles = config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role}
+	cfg.Roles = config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
 	now := time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)
 	path := filepath.Join(dir, ".theora", "config", "xai-auth.json")
 	writeProviderLogin(t, path, "xai", "fake-account", now.Add(24*time.Hour), now)

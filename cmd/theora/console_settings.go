@@ -315,7 +315,7 @@ func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) er
 	c.mu.Lock()
 	catalog := c.catalog
 	c.mu.Unlock()
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter", "curator"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer", "babysitter", "curator"} {
 		for i, role := range lists[name] {
 			if _, _, err := config.ResolveContextTokens(name, role, catalog); err != nil {
 				return fmt.Errorf("roles.%s[%d]: %s의 context_tokens가 필요하다", name, i, role.Model)

@@ -26,7 +26,7 @@ func TestConsoleNavigateRoleInheritance(t *testing.T) {
 	}
 	read := consoleTextSection(t, js, "function readRoles(", "function autosave(")
 	requireConsoleText(t, read, "service_tier:entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default'", "context_tokens:Number(input('context_tokens').value)")
-	requireConsoleSequence(t, read, "for(const name of ['maestro','briefer'])", "parent=state.settings.roles_inherited?.[name]", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}))")
+	requireConsoleSequence(t, read, "for(const name of ['maestro','briefer','designer'])", "parent=state.settings.roles_inherited?.[name]", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}))")
 	sync := consoleTextSection(t, js, "function syncRoleCards(", "const dragKinds=")
 	requireConsoleSequence(t, sync, "const roles=readRoles()", "parent=state.settings.roles_inherited?.[name]", "const follows=parent && card.dataset.edited!=='true'", "if(follows){card.querySelector('.role-entries').innerHTML=roles[name].map")
 	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadBudget(")
@@ -49,7 +49,7 @@ func TestConsoleRoleInheritanceAfterSave(t *testing.T) {
 			if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &cached); err != nil {
 				t.Fatal(err)
 			}
-			if !reflect.DeepEqual(cached.Inherited, map[string]string{"maestro": "implementer", "briefer": "maestro"}) {
+			if !reflect.DeepEqual(cached.Inherited, map[string]string{"maestro": "implementer", "briefer": "maestro", "designer": "maestro"}) {
 				t.Fatal(cached.Inherited)
 			}
 			if name != "unchanged" {
@@ -58,6 +58,7 @@ func TestConsoleRoleInheritanceAfterSave(t *testing.T) {
 			// readRoles lets an untouched Briefer follow the edited Maestro.
 			if name == "maestro" {
 				cached.Roles["briefer"] = append([]config.Role(nil), cached.Roles["maestro"]...)
+				cached.Roles["designer"] = append([]config.Role(nil), cached.Roles["maestro"]...)
 			}
 			saveModelRoles(t, h, &cached)
 			// Pin the client's JSON comparison to SaveRoles' omission rule.
@@ -100,7 +101,7 @@ func checkNavRoleSecondSave(t *testing.T, h http.Handler, path string, cached co
 	// Simulate repainting from the cache with fresh, unedited role cards. Do
 	// not reload settings for the next save: that would bypass the regression.
 	cached.Roles["reviewer"][0].Model = "reviewer-model"
-	for _, name := range []string{"maestro", "briefer"} {
+	for _, name := range []string{"maestro", "briefer", "designer"} {
 		if parent := cached.Inherited[name]; parent != "" {
 			cached.Roles[name] = append([]config.Role(nil), cached.Roles[parent]...)
 		}
@@ -117,7 +118,7 @@ func checkNavRoleSecondSave(t *testing.T, h http.Handler, path string, cached co
 	// A still-inherited role must keep following later parent edits; breaking
 	// every inheritance link on success would fail this second transition.
 	cached.Roles["implementer"][0].Model = "implementer-model"
-	for _, name := range []string{"maestro", "briefer"} {
+	for _, name := range []string{"maestro", "briefer", "designer"} {
 		if parent := cached.Inherited[name]; parent != "" {
 			cached.Roles[name] = append([]config.Role(nil), cached.Roles[parent]...)
 		}
