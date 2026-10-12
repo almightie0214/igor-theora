@@ -35,6 +35,9 @@ func specTools(s Spec) []codex.ToolSpec {
 	if s.Role == "maestro" && s.MaestroOnce {
 		tools = append(tools, toolSchema("restart", "Request that the parent restart its child and end the run.", "", map[string]any{}))
 	}
+	if len(s.Skills) > 0 {
+		tools = append(tools, skillSchema(s.Skills))
+	}
 	return tools
 }
 
