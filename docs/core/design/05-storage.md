@@ -68,8 +68,13 @@ CREATE TABLE IF NOT EXISTS judge_usage (
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL,
   requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
   error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS run_control (
+  id INTEGER PRIMARY KEY CHECK (id = 1),
+  mode TEXT NOT NULL CHECK (mode IN ('stopped','running','until','draining')),
+  target TEXT NOT NULL DEFAULT '');
 ```
 
+- `run_control`은 사람이 정한 실행 상태 한 행이다 (run-control 1절).
 - `judge_usage`는 판정 요청(§17.35-3)마다 한 행이다: 관련 파일 고르기는 prepare run 하나에 한 행(`run_id`는 그 prepare run), curator 후보 유형은 등록하는 Goal 하나에 한 행이다. 실패한 요청도 `error`와 함께 쓰고, 이번 달(UTC)의 입력 토큰 합이 `judge.monthly_usd_cap` 판정과 사용량 표시의 근거다.
 - `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
 - `tasks.touches`는 §4.5의 경로 접두 목록을 JSON 배열로 저장한다. 생략된 목록은 `[]`이며 Task를 다시 읽을 때도 유지한다. 이 컬럼이 없으면 등록 후 스케줄링에 필요한 `graph.Task.Touches`가 소실된다.
