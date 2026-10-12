@@ -51,7 +51,14 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/retry", "/task/tell", "/goal/close":
+	case "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/retry", "/task/tell", "/goal/close":
+		return true
+	}
+	return consoleResourcePath(path)
+}
+
+func consoleResourcePath(path string) bool {
+	if _, ok := designAddress(path, "/api/design/"); ok {
 		return true
 	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
@@ -69,10 +76,11 @@ func uiKnownPath(path string) bool {
 
 func consolePage(path string) bool {
 	switch path {
-	case "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/budget":
+	case "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/budget":
 		return true
 	}
-	return taskAddress(path)
+	_, design := designAddress(path, "/design/")
+	return design || taskAddress(path)
 }
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
@@ -84,7 +92,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 			switch name {
 			case "console.css":
 				media = "text/css; charset=utf-8"
-			case "console.js", "views.js":
+			case "console.js", "views.js", "design.js":
 				media = "text/javascript; charset=utf-8"
 			default:
 				http.NotFound(w, r)
@@ -122,6 +130,9 @@ func consoleJSON(w http.ResponseWriter, value any, err error, code int) {
 }
 
 func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
+	if r.URL.Path == "/api/design" || strings.HasPrefix(r.URL.Path, "/api/design/") {
+		return consoleDesignAPI(r, s)
+	}
 	var value any
 	var err error
 	switch r.URL.Path {

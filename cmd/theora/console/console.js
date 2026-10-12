@@ -1,18 +1,20 @@
 import * as V from '/static/views.js';
+import * as D from '/static/design.js';
 const $ = id => document.getElementById(id);
 const state = {boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null};
 let route, routeTask, home, screen;
-const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
+const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',design:'설계'};
+const design=D.create(get,post,navigate,fail,()=>view(++state.serial));
 function applyRoute() {
  const previous=screen;
  route=location.pathname;
  routeTask=route.startsWith('/task/')?route.slice('/task/'.length):'';
  home=routeTask?'/tasks':route;
- screen=route.startsWith('/settings')?'settings':routeTask?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ screen=route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  if(!routeTask || state.selected!==routeTask)clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
- $('counts').hidden=['projects','usage','settings'].includes(screen);
+ $('counts').hidden=screen==='design' || ['projects','usage','settings'].includes(screen);
  $('page-tools').hidden=!['tasks','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
@@ -44,7 +46,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 try { document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'; state.quota=localStorage.getItem('quota')||'codex'; } catch {}
 try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
@@ -342,6 +344,10 @@ function graphBoard() {
  markSelected();
 }
 async function view(serial,redraw=false) {
+ if(screen==='design') {
+  const path=route,id=Number(route.split('/')[2]||0);
+  await design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design' && route===path && serial===state.serial);return;
+ }
  if (screen==='tasks') {board();if(routeTask && location.pathname==='/task/'+routeTask && state.selected!==routeTask)await openTask(routeTask,false);return;}
  if (screen==='projects') {
   const d=state.snapshot;
@@ -1057,7 +1063,7 @@ async function post(path,data,form=false) {
  const response=await fetch(path,{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
- if(!response.ok && !path.startsWith('/settings/'))throw new Error(result.error||result.message||String(response.status));
+ if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
 }
 function goalDialog() {
@@ -1124,7 +1130,8 @@ document.addEventListener('click',event=>{
  if(link && state.snapshot && !event.defaultPrevented && event.button===0 && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey && !link.hasAttribute('target') && !link.hasAttribute('download')) {
   const url=new URL(link.href,location.href);
   if(url.origin===location.origin && !url.search && !url.hash && consolePath(url.pathname)) {
-   event.preventDefault();navigate(url.pathname).catch(fail);return;
+   if(link.dataset.designGoal){state.projectOpen=true;state.projectTab='goals';}
+   event.preventDefault();navigate(url.pathname).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
   }
  }
  if(!event.target.closest('.model-pick,.shown-pick'))closeMenus();

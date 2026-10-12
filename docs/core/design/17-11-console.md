@@ -42,9 +42,9 @@
 
 #### 17.11-2 화면
 
-정적 자원은 `cmd/theora/console/`의 `index.html`·`console.css`·`console.js`(필요하면 `views.js`)이며 embed한다. 외부 자원은 없고 CSP는 `default-src 'self'`(`codex/console-ui`의 헤더 그대로)다. `/`가 이 콘솔이다. 기존 `ui.html`은 지운다. §16.1의 텍스트 경로(`/status`·`/log`·`/run`·`/usage/<goal>`)는 CLI와 같은 결과를 내는 경로로 남는다. `GET /usage`는 `Accept`에 `text/html`이 있으면 같은 `index.html`을, 없으면 텍스트를 주며 둘 다 `Vary: Accept`다 (§17.20-3). `/tasks`·`/done`·`/projects`·`/usage`·`/usage-view`·`/settings`·`/settings/<tab>`(tab은 `accounts`·`roles`·`notify`)·`GET /task/<goal>/<task>`(`taskReference`로 유효한 두 이름. 그 밖은 404, GET이 아니면 405 `Allow: GET`)은 같은 `index.html`을 주고 JS가 경로로 화면을 고른다. 사이드바 사용량 링크는 `/usage`이고 `/usage`·`/usage-view`는 사용량 화면이다. 정적 자원은 `/static/console.css`·`/static/console.js`(그리고 있으면 `/static/views.js`)이며 그 밖의 `/static/` 경로는 404다. `codex/console-ui`의 `console.css`·`views.js`·`console.js`는 복사해서 고쳐 써도 된다. 복사하면 PR 설명에 출처 커밋(70a290b0)을 적는다.
+정적 자원은 `cmd/theora/console/`의 `index.html`·`console.css`·`console.js`·`views.js`·`design.js`이며 embed한다. 외부 자원은 없고 CSP는 `default-src 'self'`(`codex/console-ui`의 헤더 그대로)다. `/`가 이 콘솔이다. 기존 `ui.html`은 지운다. §16.1의 텍스트 경로(`/status`·`/log`·`/run`·`/usage/<goal>`)는 CLI와 같은 결과를 내는 경로로 남는다. `GET /usage`는 `Accept`에 `text/html`이 있으면 같은 `index.html`을, 없으면 텍스트를 주며 둘 다 `Vary: Accept`다 (§17.20-3). `/design`·`/design/<chat id>`·`/tasks`·`/done`·`/projects`·`/usage`·`/usage-view`·`/settings`·`/settings/<tab>`(tab은 `accounts`·`roles`·`notify`)·`GET /task/<goal>/<task>`(`taskReference`로 유효한 두 이름. 그 밖은 404, GET이 아니면 405 `Allow: GET`)은 같은 `index.html`을 주고 JS가 경로로 화면을 고른다. 사이드바 사용량 링크는 `/usage`이고 `/usage`·`/usage-view`는 사용량 화면이다. 정적 자원은 `/static/console.css`·`/static/console.js`·`/static/views.js`·`/static/design.js`이며 그 밖의 `/static/` 경로는 404다. `codex/console-ui`의 `console.css`·`views.js`·`console.js`는 복사해서 고쳐 써도 된다. 복사하면 PR 설명에 출처 커밋(70a290b0)을 적는다.
 
-**공통 틀 (스크린샷 1·7).** 왼쪽 사이드바(접으면 아이콘만): 로고 "Theora / 로컬 콘솔", 탐색(프로젝트·Task 보드·완료·사용량·설정), "프로젝트" 목록(지금은 현재 프로젝트 하나: 이름 첫 글자 아바타, 이름, 통합 브랜치), 맨 아래 **한도 카드**(17.11-3)와 "로컬 사용자". 위쪽 막대: 화면 제목, 필터, 상태 카운터 `Blocked n · Running n · Ready n · Pending n · 완료 n →`, 실행 상태 칩 `#run-mode`와 mode별 `시작`·`종료`·600 ms 길게 누르는 `긴급종료`(run-control 6절. 부모는 살아 있고 자식이 바뀌는 동안은 "재시작 중"), `UI 재시작`(조건부), 테마 전환, **알림 종**(받은편지함 개수 배지). 다크 테마와 좁은 화면(사이드바 자동 접힘)을 지원한다. 데이터가 없으면 빈 상태 문구다. 샘플 데이터는 넣지 않는다.
+**공통 틀 (스크린샷 1·7).** 왼쪽 사이드바(접으면 아이콘만): 로고 "Theora / 로컬 콘솔", 탐색(프로젝트·Task 보드·완료·설계·사용량·설정), "프로젝트" 목록(지금은 현재 프로젝트 하나: 이름 첫 글자 아바타, 이름, 통합 브랜치), 맨 아래 **한도 카드**(17.11-3)와 "로컬 사용자". 위쪽 막대: 화면 제목, 필터, 상태 카운터 `Blocked n · Running n · Ready n · Pending n · 완료 n →`, 실행 상태 칩 `#run-mode`와 mode별 `시작`·`종료`·600 ms 길게 누르는 `긴급종료`(run-control 6절. 부모는 살아 있고 자식이 바뀌는 동안은 "재시작 중"), `UI 재시작`(조건부), 테마 전환, **알림 종**(받은편지함 개수 배지). 다크 테마와 좁은 화면(사이드바 자동 접힘)을 지원한다. 데이터가 없으면 빈 상태 문구다. 샘플 데이터는 넣지 않는다.
 
 **받은편지함 (알림 종).** 사람이 볼 것만 모은다: needs_input Task(질문 본문), needs_input이 아닌 blocked Task(사유), Maestro `escalate`·한도 알림(그 Task가 `TaskHandedOver`일 때만, §17.20-1)과 needs_input에 대한 Maestro `answer`("🧭 Maestro 결정", 답의 첫 줄과 Task. Task가 `done`이 아닐 때만. §17.5 Maestro 재량. `telegram` Task가 더한다)(`store.MaestroNotices`. `console-read`가 `MaestroNotice`에 escalate를 낸 maestro run의 `RunID`와 한도 note의 `LimitSeq`를 더한다), `run.state`의 `auth_paused`·`push_failed`. Task 항목을 누르면 해당 Task 상세가 열린다. Goal 카드에는 issue 링크·Task 진행·issue 닫기 실패 안내를 보이며 착륙 단계·결과와 과거 release 결과는 표시하지 않는다. auth_paused는 설정의 Provider 계정 탭으로 가며, push_failed는 문구만 보인다. closed Goal의 Task는 넣지 않는다.
 
@@ -57,6 +57,8 @@
   - **로그**: run마다 머리줄 `run <id> <goal>/<task>/a<attempt>/<stage>-r<round> [<status>]`, 그 아래 event 한 줄씩 `시각 · [kind 칩] · 요약`. 오른쪽 위 `원본` 토글은 지금의 `/log` 텍스트를 보인다. 요약 규칙은 `/api/log`(17.11-5)가 정한다. 받은 행마다 그 run의 section을 (이미 있어도) 로그 상자 끝으로 옮겨 DOM 순서가 API 순서를 따르게 하고, `open`이면 section에 class `run-open`(머리줄은 accent 왼쪽 막대와 굵은 글씨)을 둔다. 새 event는 `changed` 때 `after`로 받아 끝에 붙이고, 맨 아래를 보고 있으면 따라 내려간다.
   - **개요**: spec(원문, 접힘), 선행·후행 Task, touches, merged_commit, run 표(id·attempt·round·stage·status·failure·시작·종료·uncached 입력·출력), `Goal 닫기`.
 - 답변·지시·Goal 닫기 입력창은 SSE 갱신과 무관하게 보존된다 (보드는 바뀐 행만 다시 그린다).
+
+**설계.** `/design`·`/design/<chat id>`와 `/static/design.js`를 제공한다. 대화 목록·스레드·초안 미리보기의 세 칸, revision을 확인한 등록 대화상자와 SSE 갱신 시 입력·스크롤 보존은 [designer-chat 5절](../../design/designer-chat.md#5-콘솔)을 따른다. 사이드바에서 완료와 사용량 사이에 `설계`(chat)를 둔다.
 
 **완료.** done Task 목록(검색, 50개씩 페이지). 열: Goal / Task / 제목 / attempt / merged_commit(12자) / 완료 시각. closed Goal의 done Task도 보이며 Goal 이름 옆에 `closed` 배지를 단다.
 
@@ -174,7 +176,11 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 | `POST /quota/refresh` | `{}` → 엔진이 `stopped`면 409, 아니면 `.theora/runtime/quota`를 만들고 wake (17.11-3 '새로고침'). |
 | `POST /provider/disconnect` | `{provider,account}`. account 필수, provider/key 검증 후 CLI와 같은 계정 삭제 경로(§17.14-1). 잘못된 계정은 400. |
 | `POST /provider/order` | `{provider,accounts:[key…]}`. 현존하는 해당 provider key 집합의 정확한 순열만 받는다. 잘못된 입력은 400과 파일 불변, 성공은 0600 `accounts.json` 쓰기와 wake (§17.14-4). |
-| `POST /goal/add` | Goal JSON 원문 → `theora goal add`와 같은 검증과 `store.AddGoal`. |
+| `GET /api/design` | `{chats:[{id,title,draft_id,draft_title,revision,pending,error,goal_id,goal_seq,updated_at}]}`. |
+| `GET /api/design/<id>` | `{chat:{…같은 필드,created_at,uncached,output},turns:[{id,text,created_at,answer,answered_at,error,run_id,uncached,output}],draft:<카드 object 또는 null>}`. 없는 id 404. 실패 턴도 토큰 합계에 포함한다. |
+| `POST /design/send` | `{chat,text}` → 새 턴 저장·wake → `{chat,turn}`. chat 0은 새 대화. 빈 text·32 KiB 초과 400, 미완료·등록됨·등록 중 409. 엔진이 꺼져 있어도 저장한다. |
+| `POST /design/register` | `{chat,revision}` → 저장된 초안으로 `consoleControl.goal` → `{goal,warning}`. 확인 revision·등록 표식·중단 흔적 처리와 오류는 designer-chat 5-4를 따른다. 두 POST의 Sec-Fetch-Site 검사는 `/settings/roles`와 같다. |
+| `POST /goal/add` | Goal JSON 원문 → `theora goal add`와 같은 검증과 `store.AddGoal`. 등록 단계의 spec 오류도 400 (designer-chat 5-5). |
 | `POST /run/control` | `{action:"start|until|stop|halt",target:"…"}` → `{control,child}`. 없는 target 400, 끝난 범위 409. 꺼진 엔진에서 start·until만 기동하며 stop·halt는 409 (run-control 6절). |
 | `POST /engine/start`, `/engine/stop`, `/ui/restart`, `/ui/stop` | start는 `/run/control`의 start 별칭. stop은 설정의 프로세스 끄기. 나머지는 17.11-1. |
 | `POST /telegram/token` | `{token}` → `getMe` 검증 뒤 저장(`chat_id` 0). |

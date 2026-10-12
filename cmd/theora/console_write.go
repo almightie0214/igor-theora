@@ -41,6 +41,7 @@ type consoleControl struct {
 	judgeModels       string
 	wakeSettings      func(string)
 	issues            *goalIssues
+	designRegistering map[int64]bool
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
@@ -51,7 +52,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/run/control", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/design/send", "/design/register", "/run/control", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -89,7 +90,7 @@ func decodeConsole(data []byte, value any) error {
 }
 
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
-	if r.URL.Path == "/settings/roles" || r.URL.Path == "/settings/models" || r.URL.Path == "/settings/limits" {
+	if strings.HasPrefix(r.URL.Path, "/design/") || r.URL.Path == "/settings/roles" || r.URL.Path == "/settings/models" || r.URL.Path == "/settings/limits" {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
 			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
@@ -134,6 +135,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.shownModels(data)
 	case "/settings/limits":
 		return c.limits(data)
+	case "/design/send", "/design/register":
+		return c.designAction(ctx, path, data, s)
 	case "/goal/add":
 		return c.goal(ctx, data, s)
 	case "/provider/connect", "/provider/disconnect", "/provider/order":
@@ -211,6 +214,10 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) 
 	if err != nil {
 		if warning.Len() != 0 {
 			err = errors.Join(err, errors.New(strings.TrimSpace(warning.String())))
+		}
+		var invalid *graph.SpecError
+		if errors.As(err, &invalid) {
+			return nil, 400, err
 		}
 		var exists *goalExistsError
 		if errors.As(err, &exists) {

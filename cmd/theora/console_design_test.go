@@ -1,0 +1,405 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func designPost(h http.Handler, path string, chat, revision int64, text string) *httptest.ResponseRecorder {
+	var body []byte
+	if path == "/design/send" {
+		body, _ = json.Marshal(map[string]any{"chat": chat, "text": text})
+	} else {
+		body, _ = json.Marshal(map[string]any{"chat": chat, "revision": revision})
+	}
+	return consolePost(h, path, string(body))
+}
+func designStatus(t *testing.T, r *httptest.ResponseRecorder, code int, text string) {
+	if r.Code != code || !strings.Contains(r.Body.String(), text) {
+		t.Fatalf("got %d %s; want %d %q", r.Code, r.Body, code, text)
+	}
+}
+func designRead(t *testing.T, h http.Handler, path string) map[string]any {
+	r := httptest.NewRecorder()
+	h.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234"+path, nil))
+	designStatus(t, r, 200, "")
+	var value map[string]any
+	if err := json.Unmarshal(r.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	return value
+}
+func designAnswered(t *testing.T, s *store.Store, turn int64, failed bool) int64 {
+	ctx := context.Background()
+	at := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, failure := "succeeded", graph.Failure("")
+	if failed {
+		status, failure = "failed", graph.NoSubmit
+	}
+	if err = s.FinishRun(ctx, run, status, failure, "", store.Usage{Input: 100, CachedInput: 60, Output: 13}, at); err != nil {
+		t.Fatal(err)
+	}
+	if failed {
+		err = s.FailDesignTurn(ctx, turn, run, "설계자가 답하지 못했습니다 (no_submit).")
+	} else {
+		err = s.AnswerDesignTurn(ctx, turn, run, "답과 **초안**", at)
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+func designDraft(t *testing.T, s *store.Store, card string) int64 {
+	ctx := context.Background()
+	at := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, "새로운 설계", at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	designAnswered(t, s, turn, false)
+	r, err := s.SaveDesignDraft(ctx, chat, []byte(card), at)
+	if err != nil || r != 1 {
+		t.Fatal(r, err)
+	}
+	return chat
+}
+func designUnlocked(t *testing.T, s *store.Store, chat int64) {
+	c, _, err := s.DesignChat(context.Background(), chat)
+	if err != nil || c.GoalID != "" || c.RegisteringRevision != nil {
+		t.Fatal(c, err)
+	}
+}
+
+func TestConsoleDesignSend(t *testing.T) {
+	_, s, c, h := writeConsole(t)
+	wakes := 0
+	c.wakeSettings = func(string) { wakes++ }
+	snapshot := designRead(t, h, "/api/snapshot")
+	if snapshot["engine"].(map[string]any)["state"] != "stopped" {
+		t.Fatal(snapshot)
+	}
+	r := designPost(h, "/design/send", 0, 0, "첫 메시지")
+	designStatus(t, r, 200, "")
+	var ids struct{ Chat, Turn int64 }
+	if err := json.Unmarshal(r.Body.Bytes(), &ids); err != nil {
+		t.Fatal(err)
+	}
+	if ids.Chat == 0 || ids.Turn == 0 || wakes != 1 {
+		t.Fatal(ids, wakes)
+	}
+	stored, turns, err := s.DesignChat(context.Background(), ids.Chat)
+	if err != nil || !stored.Pending || turns[0].Text != "첫 메시지" {
+		t.Fatal(stored, turns, err)
+	}
+	designStatus(t, designPost(h, "/design/send", ids.Chat, 0, "again"), 409, "설계자가 답하는 중입니다")
+	for _, text := range []string{"", "  ", strings.Repeat("x", 32769), strings.Repeat("가", 10923)} {
+		designStatus(t, designPost(h, "/design/send", 0, 0, text), 400, "")
+	}
+	chat := designDraft(t, s, issueSpec)
+	designStatus(t, designPost(h, "/design/register", chat, 1, ""), 200, "")
+	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 409, "이미 등록된 대화")
+	if wakes != 1 {
+		t.Fatal("rejected send woke engine", wakes)
+	}
+	req := httptest.NewRequest("POST", "http://localhost:1234/design/send", strings.NewReader(`{"chat":0,"text":"no"}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Sec-Fetch-Site", "cross-site")
+	r = httptest.NewRecorder()
+	h.ServeHTTP(r, req)
+	designStatus(t, r, 403, "forbidden")
+	designStatus(t, consolePost(h, "/design/send", `{"chat":0,"text":"x","extra":1}`), 400, "")
+}
+
+func assertDesignGoal(t *testing.T, s *store.Store, card string) {
+	goal, tasks, _, err := graph.ParseGoalSpec([]byte(card))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Goal(context.Background(), goal.ID)
+	if err != nil || got.Design != goal.Design || got.Spec != goal.Spec {
+		t.Fatal(got, err)
+	}
+	gotTasks, err := s.Tasks(context.Background(), goal.ID)
+	if err != nil || len(gotTasks) != len(tasks) {
+		t.Fatal(gotTasks, err)
+	}
+	if gotTasks[0].ID != tasks[0].ID || gotTasks[0].Title != tasks[0].Title || gotTasks[0].Spec != tasks[0].Spec || !reflect.DeepEqual(gotTasks[0].Touches, tasks[0].Touches) {
+		t.Fatal(gotTasks, tasks)
+	}
+}
+
+func designFresh(project string, s *store.Store) http.Handler {
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), project, "127.0.0.1:1", signals)
+	c.issues = testIssues()
+	return uiHandlerControl(s, project, "127.0.0.1:1234", c.wake, signals, c)
+}
+
+func TestConsoleDesignRegister(t *testing.T) {
+	t.Run("revision pending success duplicate", func(t *testing.T) {
+		_, s, _, h := writeConsole(t)
+		chat := designDraft(t, s, issueSpec)
+		designStatus(t, designPost(h, "/design/register", chat, 2, ""), 409, "초안이 바뀌었습니다 (r1)")
+		_, turn, err := s.AddDesignTurn(context.Background(), chat, "more", time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "설계자가 답하는 중입니다")
+		designAnswered(t, s, turn, false)
+		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 200, `"goal":"g"`)
+		assertDesignGoal(t, s, issueSpec)
+		c, _, err := s.DesignChat(context.Background(), chat)
+		if err != nil || c.GoalID != "g" || c.RegisteringRevision != nil || c.RegisteredAt.IsZero() {
+			t.Fatal(c, err)
+		}
+		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "이미 등록된 대화")
+		other := designDraft(t, s, issueSpec)
+		designStatus(t, designPost(h, "/design/register", other, 1, ""), 409, "이미 같은 id의 Goal g")
+		designUnlocked(t, s, other)
+	})
+	t.Run("missing dependency unlocks", func(t *testing.T) {
+		_, s, _, h := writeConsole(t)
+		card := strings.Replace(issueSpec, `"touches"`, `"deps":["absent/t"],"touches"`, 1)
+		chat := designDraft(t, s, card)
+		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 400, "missing_dependency")
+		designUnlocked(t, s, chat)
+		designStatus(t, designPost(h, "/design/send", chat, 0, "change dependency"), 200, "")
+	})
+	t.Run("issue warning remains registered", func(t *testing.T) {
+		_, s, c, h := writeConsole(t)
+		c.issues.host = &issueHost{failures: 5}
+		chat := designDraft(t, s, issueSpec)
+		r := designPost(h, "/design/register", chat, 1, "")
+		designStatus(t, r, 200, "theora goal issue")
+		var value struct{ Warning string }
+		if err := json.Unmarshal(r.Body.Bytes(), &value); err != nil || !strings.Contains(value.Warning, "theora goal issue g") {
+			t.Fatal(value, err)
+		}
+		stored, _, err := s.DesignChat(context.Background(), chat)
+		if err != nil || stored.GoalID != "g" {
+			t.Fatal(stored, err)
+		}
+	})
+}
+
+func TestConsoleGoalAddSpecErrorStatus(t *testing.T) {
+	_, _, _, h := writeConsole(t)
+	card := strings.Replace(issueSpec, `"touches"`, `"deps":["absent/t"],"touches"`, 1)
+	designStatus(t, consolePost(h, "/goal/add", card), 400, "missing_dependency")
+}
+
+func TestConsoleDesignRegisterLocks(t *testing.T) {
+	t.Run("in progress", func(t *testing.T) {
+		_, s, c, h := writeConsole(t)
+		chat := designDraft(t, s, issueSpec)
+		entered, release := make(chan struct{}), make(chan struct{})
+		c.issues.host = &issueHost{onCreate: func() { close(entered); <-release }}
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() { done <- designPost(h, "/design/register", chat, 1, "") }()
+		awaitSignal(t, entered)
+		// Always release the HTTP request even if an assertion fails.
+		defer func() {
+			close(release)
+			select {
+			case r := <-done:
+				designStatus(t, r, 200, "")
+			case <-time.After(5 * time.Second):
+				t.Error("registration did not finish")
+			}
+		}()
+		designStatus(t, designPost(h, "/design/send", chat, 0, "while locked"), 409, "Goal을 등록하는 중입니다")
+		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "Goal을 등록하는 중입니다")
+		_, err := s.SaveDesignDraft(context.Background(), chat, []byte(strings.Replace(issueSpec, "Design", "changed", 1)), time.Now())
+		if !errors.Is(err, store.ErrDesignRegistering) {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			g, err := s.Goal(context.Background(), "g")
+			if err != nil || g.Design != "Design" {
+				t.Error(g, err)
+			}
+		})
+	})
+	t.Run("stale without goal", func(t *testing.T) {
+		dir, s, _, _ := writeConsole(t)
+		chat := designDraft(t, s, issueSpec)
+		if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
+			t.Fatal(err)
+		}
+		designStatus(t, designPost(designFresh(dir, s), "/design/register", chat, 1, ""), 200, `"goal":"g"`)
+	})
+	for _, same := range []bool{true, false} {
+		t.Run(fmt.Sprintf("stale duplicate same=%t", same), func(t *testing.T) {
+			dir, s, _, h := writeConsole(t)
+			card := issueSpec
+			if !same {
+				card = strings.Replace(card, "Design", "different", 1)
+			}
+			designStatus(t, consolePost(h, "/goal/add", card), 200, "")
+			chat := designDraft(t, s, issueSpec)
+			if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
+				t.Fatal(err)
+			}
+			h = designFresh(dir, s)
+			designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "이미 같은 id의 Goal g")
+			designUnlocked(t, s, chat)
+			if _, err := s.SaveDesignDraft(context.Background(), chat, []byte(issueSpec), time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			designStatus(t, designPost(h, "/design/send", chat, 0, "change id"), 200, "")
+		})
+	}
+	t.Run("stale send", func(t *testing.T) {
+		dir, s, _, _ := writeConsole(t)
+		chat := designDraft(t, s, issueSpec)
+		if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
+			t.Fatal(err)
+		}
+		designStatus(t, designPost(designFresh(dir, s), "/design/send", chat, 0, "new message"), 200, "")
+		designUnlocked(t, s, chat)
+	})
+}
+
+func TestConsoleDesignFlow(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	r := designPost(h, "/design/send", 0, 0, "새 대화")
+	designStatus(t, r, 200, "")
+	var ids struct{ Chat, Turn int64 }
+	if err := json.Unmarshal(r.Body.Bytes(), &ids); err != nil {
+		t.Fatal(err)
+	}
+	designAnswered(t, s, ids.Turn, false)
+	card := strings.Replace(issueSpec, `"design":"Design"`, `"design":"`+strings.Repeat("D", 70000)+`"`, 1)
+	if _, err := s.SaveDesignDraft(context.Background(), ids.Chat, []byte(card), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	path := fmt.Sprintf("/api/design/%d", ids.Chat)
+	v := designRead(t, h, path)
+	chat := v["chat"].(map[string]any)
+	if chat["revision"] != float64(1) || v["draft"].(map[string]any)["design"] != strings.Repeat("D", 70000) || v["turns"].([]any)[0].(map[string]any)["answer"] != "답과 **초안**" {
+		t.Fatal(v)
+	}
+	designStatus(t, designPost(h, "/design/register", ids.Chat, 1, ""), 200, "")
+	assertDesignGoal(t, s, card)
+	for _, chat := range []map[string]any{designRead(t, h, path)["chat"].(map[string]any), designRead(t, h, "/api/design")["chats"].([]any)[0].(map[string]any)} {
+		if chat["goal_id"] != "g" || chat["status"] != "등록됨" || chat["goal_seq"].(float64) <= 0 {
+			t.Fatal(chat)
+		}
+	}
+	designStatus(t, designPost(h, "/design/send", ids.Chat, 0, "again"), 409, "이미 등록된 대화")
+}
+
+func TestConsoleDesignAPI(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	ctx := context.Background()
+	empty, _, err := s.AddDesignTurn(ctx, 0, "아직 초안 없음", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat := designDraft(t, s, issueSpec)
+	_, turn, err := s.AddDesignTurn(ctx, chat, "failure", time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	failedRun := designAnswered(t, s, turn, true)
+	t.Run("detail tokens", func(t *testing.T) {
+		v := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+		c := v["chat"].(map[string]any)
+		if c["uncached"] != float64(80) || c["output"] != float64(26) {
+			t.Fatal(c)
+		}
+		turns := v["turns"].([]any)
+		for _, row := range turns {
+			tr := row.(map[string]any)
+			if tr["uncached"] != float64(40) || tr["output"] != float64(13) || tr["run_id"].(float64) == 0 {
+				t.Fatal(tr)
+			}
+		}
+		failed := turns[1].(map[string]any)
+		if failed["run_id"] != float64(failedRun) || failed["error"] == "" {
+			t.Fatal(failed)
+		}
+	})
+	t.Run("list fields", func(t *testing.T) {
+		list := designRead(t, h, "/api/design")["chats"].([]any)
+		if len(list) != 2 {
+			t.Fatal(list)
+		}
+		for _, row := range list {
+			c := row.(map[string]any)
+			for _, key := range []string{"id", "title", "draft_id", "draft_title", "revision", "pending", "error", "goal_id", "goal_seq", "updated_at"} {
+				if _, ok := c[key]; !ok {
+					t.Fatal(key, c)
+				}
+			}
+			if c["id"] == float64(chat) && (c["draft_id"] != "g" || c["draft_title"] != "Goal" || c["error"] == "" || c["pending"] != false) {
+				t.Fatal(c)
+			}
+		}
+	})
+	if designRead(t, h, fmt.Sprintf("/api/design/%d", empty))["draft"] != nil {
+		t.Fatal("empty draft is not null")
+	}
+	r := httptest.NewRecorder()
+	h.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234/api/design/999", nil))
+	designStatus(t, r, 404, "")
+}
+
+func TestConsoleDesignScreen(t *testing.T) {
+	_, _, _, h := writeConsole(t)
+	for _, path := range []string{"/design", "/design/123"} {
+		html := servedConsoleText(t, h, path)
+		requireConsoleText(t, html, `href="/design"`, `data-icon="chat"`, "설계")
+	}
+	js := servedConsoleText(t, h, "/static/design.js")
+	badge := consoleTextSection(t, js, "function chatBadge(", "function chatList(")
+	requireConsoleText(t, badge, "등록됨 G-${c.goal_seq}", "답하는 중", "오류", "${V.esc(label)}")
+	requireConsoleText(t, js, "Goal로 등록", "설계자가 답하는 중입니다", "엔진이 꺼져 있습니다", "초안이 바뀌었습니다", "Goal을 등록하는 중입니다", "이미 같은 id의 Goal")
+	for _, path := range []string{"/design/1", "/api/design/1", "/static/design.js", "/design/send", "/design/register"} {
+		if !uiKnownPath(path) {
+			t.Fatal(path)
+		}
+	}
+}
+
+func TestConsoleDesignWiring(t *testing.T) {
+	js := navScript(t)
+	d := mustConsoleAsset(t, "design.js")
+	paths := consoleTextSection(t, js, "function consolePath(", "try { document.documentElement")
+	requireConsoleText(t, paths, "'/design'", `^\/design\/[1-9]\d*$`)
+	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
+	requireConsoleText(t, apply, "screen==='design'", "titles[screen]")
+	link := consoleTextSection(t, js, "const link=event.target.closest('a[href]')", "if(!event.target.closest('.model-pick")
+	requireConsoleSequence(t, link, "link.dataset.designGoal", "state.projectOpen=true;state.projectTab='goals'", "navigate(url.pathname)", "'project-goal-'+link.dataset.designGoal", "scrollIntoView")
+	requireConsoleText(t, d, `data-design-goal="${V.esc(id)}"`)
+	requireConsoleText(t, mustConsoleAsset(t, "views.js"), `id="project-goal-${esc(g.id)}"`)
+	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
+	requireConsoleSequence(t, view, "if(screen==='design')", "await design.draw(", "serial===state.serial")
+	send := consoleTextSection(t, d, "async function send()", "function confirm()")
+	requireConsoleSequence(t, send, "post('/design/send'", "result.status!==200", "input.value=''", "await reload()", "navigate('/design/'+result.chat)")
+	confirm := consoleTextSection(t, d, "function confirm()", "async function register(")
+	requireConsoleSequence(t, confirm, "revision=data.chat.revision", "dialog.showModal()", "register(chat,revision,d.id)")
+	reg := consoleTextSection(t, d, "async function register(", "return {draw}")
+	requireConsoleSequence(t, reg, "post('/design/register',{chat,revision})", "result.status===409 || result.status===400", "error.textContent=result.error", "warning=result.warning", "shown.close();await reload()")
+	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
+	requireConsoleSequence(t, js, "events.addEventListener('changed',()=>refresh())")
+	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
+	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
+	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "$('design-text')?.value", "$('design-thread')?.scrollTop", "root.innerHTML=", "$('design-text').value=text", "$('design-thread').scrollTop=top")
+	requireConsoleText(t, draw, "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()")
+}

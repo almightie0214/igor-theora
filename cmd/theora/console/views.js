@@ -66,6 +66,7 @@ export const icons = {
  folder: icon('<path d="M2.2 4.2h3.6l1.3 1.4h6.7v7.2H2.2z"/>'),
  board: icon('<rect x="1.8" y="2.2" width="3.2" height="11.6" rx=".6"/><rect x="6.4" y="2.2" width="3.2" height="11.6" rx=".6"/><rect x="11" y="2.2" width="3.2" height="11.6" rx=".6"/>'),
  check: icon('<path d="M3.2 8.3 6.4 11.4 12.8 4.6"/>'),
+ chat: icon('<path d="M2 2.5h12v8H7l-4 3v-3H2z"/>'),
  chart: icon('<path d="M2.2 12.6 5.8 8.2 8.5 10.6 13.8 4.4"/>'),
  gear: icon('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1 3.5 12.5"/>'),
  collapse: icon('<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="M6 2.5v11M10.2 6.2 8.2 8l2 1.8"/>'),
@@ -253,7 +254,7 @@ export function projects(d) {
 }
 export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
- const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
+ const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr id="project-goal-${esc(g.id)}"><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
  return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch)}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
 export function goalIssueCard(g) {
