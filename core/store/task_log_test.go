@@ -163,6 +163,62 @@ func TestTaskLogReadsWorktree(t *testing.T) {
 	}
 }
 
+func TestTaskLogReadsGateProgress(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	progress := `{"step":4,"steps":5,"command":"go test {affected}","at":"2026-01-01T00:00:00Z","packages":2,"done":1}`
+	cases := []struct {
+		stage, result, want string
+	}{
+		{"gate", `{"affected":["./one","./two"],"output":"large output","output_event":42}`, `{"affected":["./one","./two"]}`},
+		{"gate", `{"affected":201,"output":"large output"}`, `{"affected":201}`},
+		{"gate", `{"affected":[],"output":"large output"}`, `{"affected":[]}`},
+		{"gate", `{}`, `{"affected":null}`},
+		{"gate", `not JSON`, ""},
+		{"gate", "", ""},
+		{"implement", `{"affected":["./one"],"output":"not gate"}`, ""},
+	}
+	for _, tc := range cases {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: tc.stage, StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetRunProgress(ctx, id, progress); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, id, "succeeded", "", tc.result, Usage{}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// An open gate starts with NULL progress and result, and has no events.
+	if _, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "gate", StartedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	full, err := s.TaskLog(ctx, ref, 0, 0, 99)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s.LatestTaskLog(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, runs := range map[string][]TaskLogRun{"TaskLog": full, "LatestTaskLog": latest} {
+		if len(runs) != len(cases)+1 {
+			t.Fatalf("%s: got %d runs", name, len(runs))
+		}
+		for i, tc := range cases {
+			if runs[i].Run.Progress != progress || runs[i].Run.Result != tc.want {
+				t.Fatalf("%s run %d: progress=%q result=%q, want %q", name, i, runs[i].Run.Progress, runs[i].Run.Result, tc.want)
+			}
+		}
+		if run := runs[len(cases)].Run; run.Progress != "" || run.Result != "" {
+			t.Fatalf("%s open gate: %+v", name, run)
+		}
+	}
+}
+
 func TestTaskLogFiltersAndEmptyHeaders(t *testing.T) {
 	reader, writer, ref, a, b := newTaskLogPair(t)
 	newRun := appendTaskLogDuringRead(t, writer, ref, a, b)
