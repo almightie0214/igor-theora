@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -72,8 +72,28 @@ CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   mode TEXT NOT NULL CHECK (mode IN ('stopped','running','until','draining')),
   target TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS design_chats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  draft TEXT NOT NULL DEFAULT '',
+  draft_revision INTEGER NOT NULL DEFAULT 0,
+  goal_id TEXT,
+  registered_at TEXT,
+  registering_revision INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS design_turns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL REFERENCES design_chats(id),
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  run_id INTEGER,
+  answer TEXT,
+  answered_at TEXT,
+  error TEXT NOT NULL DEFAULT '');
 ```
 
+- 설계 대화·초안·턴과 등록 표식은 [designer-chat §2](../../design/designer-chat.md#2-저장)를 따른다. 예약 Goal `theora-designer`/Task `designer`는 open이 멱등으로 만들며 `theora-briefer`·`theora-babysitter`와 같이 Goal 목록·cross-goal 의존 대상·release 목록에서 뺀다. Goal별 사용량에는 run이 있을 때만 보인다. `design` stage는 attempt 0을 허용하며 옛 CHECK는 위의 runs 재구성 규칙으로 확장한다.
 - `run_control`은 사람이 정한 실행 상태 한 행이다 (run-control 1절).
 - `judge_usage`는 판정 요청(§17.35-3)마다 한 행이다: 관련 파일 고르기는 prepare run 하나에 한 행(`run_id`는 그 prepare run), curator 후보 유형은 등록하는 Goal 하나에 한 행이다. 실패한 요청도 `error`와 함께 쓰고, 이번 달(UTC)의 입력 토큰 합이 `judge.monthly_usd_cap` 판정과 사용량 표시의 근거다.
 - `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.

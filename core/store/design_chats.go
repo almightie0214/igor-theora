@@ -1,0 +1,284 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+)
+
+const DesignGoal = "theora-designer"
+const DesignTask = "designer"
+const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer')"
+
+var (
+	ErrDesignChatRegistered = errors.New("design chat is registered")
+	ErrDesignRegistering    = errors.New("design registration is in progress")
+	ErrDesignTurnPending    = errors.New("design turn is pending")
+	ErrDesignDraftChanged   = errors.New("design draft changed or is absent")
+)
+
+type DesignChat struct {
+	ID, Revision, GoalSeq                     int64
+	Title, DraftID, DraftTitle, GoalID, Error string
+	Draft                                     []byte
+	RegisteringRevision                       *int64
+	Pending                                   bool
+	CreatedAt, UpdatedAt, RegisteredAt        time.Time
+}
+
+type DesignTurn struct {
+	ID, ChatID, RunID     int64
+	Text, Answer, Error   string
+	CreatedAt, AnsweredAt time.Time
+	Uncached, Output      int
+}
+
+func addDesignTask(db *sql.DB) (err error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	at := timestamp(time.Now())
+	if _, err = tx.Exec(`INSERT INTO goals(id,title,spec,created_at) VALUES(?,?,?,?) ON CONFLICT(id) DO NOTHING`, DesignGoal, "Design chats", "Reserved for design runs", at); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(`INSERT INTO tasks(goal_id,id,title,spec,status,blocked_reason,created_at,updated_at) VALUES(?,?,?,?,'blocked','closed: reserved for design runs',?,?) ON CONFLICT(goal_id,id) DO NOTHING`, DesignGoal, DesignTask, "Design chats", "Reserved for design runs", at, at); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) AddDesignTurn(ctx context.Context, chat int64, text string, at time.Time) (chatID, turnID int64, err error) {
+	if strings.TrimSpace(text) == "" || len(text) > 32768 {
+		return 0, 0, errors.New("design message requires text within 32 KiB")
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer rollback(tx, &err)
+	if chat == 0 {
+		line, _, _ := strings.Cut(text, "\n")
+		title := []rune(line)
+		if len(title) > 60 {
+			title = title[:60]
+		}
+		res, failure := tx.ExecContext(ctx, `INSERT INTO design_chats(title,created_at,updated_at) VALUES(?,?,?)`, string(title), timestamp(at), timestamp(at))
+		if failure != nil {
+			return 0, 0, failure
+		}
+		chat, err = res.LastInsertId()
+		if err != nil {
+			return 0, 0, err
+		}
+	}
+	c, err := designChatForWrite(ctx, tx, chat)
+	if err != nil {
+		return 0, 0, err
+	}
+	if c.Pending {
+		return 0, 0, ErrDesignTurnPending
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,created_at) VALUES(?,?,?)`, chat, text, timestamp(at))
+	if err != nil {
+		return 0, 0, err
+	}
+	turnID, err = res.LastInsertId()
+	if err != nil {
+		return 0, 0, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), chat); err != nil {
+		return 0, 0, err
+	}
+	return chat, turnID, tx.Commit()
+}
+
+// Acquire the SQLite write lock before reading admission state, including across
+// stores opened by the engine and UI. A rejected operation rolls this write back.
+func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, error) {
+	res, err := tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, id)
+	if err = affected(res, err, "find design chat"); err != nil {
+		return DesignChat{}, err
+	}
+	c, err := scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
+	if err != nil {
+		return c, err
+	}
+	if c.GoalID != "" {
+		return c, ErrDesignChatRegistered
+	}
+	if c.RegisteringRevision != nil {
+		return c, ErrDesignRegistering
+	}
+	return c, nil
+}
+
+func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
+	turns, err := designTurns(ctx, s.db, `t.answer IS NULL AND t.error='' ORDER BY t.id LIMIT 1`)
+	if err != nil || len(turns) == 0 {
+		return nil, err
+	}
+	return &turns[0], nil
+}
+
+func (s *Store) AnswerDesignTurn(ctx context.Context, id, runID int64, text string, at time.Time) error {
+	if strings.TrimSpace(text) == "" {
+		return errors.New("design answer must not be empty")
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=? WHERE id=? AND answer IS NULL AND error=''`, text, timestamp(at), runID, id)
+	return affected(res, err, "answer design turn")
+}
+
+func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string) error {
+	if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\r\n") {
+		return errors.New("design error must be one nonempty line")
+	}
+	_, err := s.db.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, id)
+	return err
+}
+
+func (s *Store) SaveDesignDraft(ctx context.Context, chat int64, card []byte, at time.Time) (revision int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, err
+	}
+	defer rollback(tx, &err)
+	c, err := designChatForWrite(ctx, tx, chat)
+	if err != nil {
+		return 0, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=?,draft_revision=draft_revision+1,updated_at=? WHERE id=?`, string(card), timestamp(at), chat); err != nil {
+		return 0, err
+	}
+	return c.Revision + 1, tx.Commit()
+}
+
+func (s *Store) BeginDesignRegistration(ctx context.Context, chat, revision int64) (card []byte, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	c, err := designChatForWrite(ctx, tx, chat)
+	if err != nil {
+		return nil, err
+	}
+	if c.Pending {
+		return nil, ErrDesignTurnPending
+	}
+	if len(c.Draft) == 0 || c.Revision != revision {
+		return nil, ErrDesignDraftChanged
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_revision=? WHERE id=?`, revision, chat); err != nil {
+		return nil, err
+	}
+	return c.Draft, tx.Commit()
+}
+
+func (s *Store) FinishDesignRegistration(ctx context.Context, chat int64, goalID string, at time.Time) error {
+	if goalID == "" {
+		return errors.New("design registration requires goal id")
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE design_chats SET goal_id=?,registered_at=?,registering_revision=NULL WHERE id=? AND registering_revision IS NOT NULL AND goal_id IS NULL`, goalID, timestamp(at), chat)
+	return affected(res, err, "finish design registration")
+}
+
+func (s *Store) CancelDesignRegistration(ctx context.Context, chat int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE design_chats SET registering_revision=NULL WHERE id=?`, chat)
+	return err
+}
+
+const designChatColumns = `c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
+ COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
+ EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error=''),
+ COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),'')`
+
+func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
+	var c DesignChat
+	var draft, created, updated, registered string
+	err := row.Scan(&c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error)
+	if err != nil {
+		return c, err
+	}
+	c.Draft = []byte(draft)
+	for _, entry := range []struct {
+		text   string
+		target *time.Time
+	}{{created, &c.CreatedAt}, {updated, &c.UpdatedAt}, {registered, &c.RegisteredAt}} {
+		if entry.text == "" {
+			continue
+		}
+		*entry.target, err = time.Parse(time.RFC3339, entry.text)
+		if err != nil {
+			return c, err
+		}
+	}
+	return c, nil
+}
+
+func (s *Store) DesignChats(ctx context.Context) ([]DesignChat, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id ORDER BY c.updated_at DESC,c.id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	chats := []DesignChat{}
+	for rows.Next() {
+		c, err := scanDesignChat(rows)
+		if err != nil {
+			return nil, err
+		}
+		chats = append(chats, c)
+	}
+	return chats, rows.Err()
+}
+
+func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turns []DesignTurn, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return chat, nil, err
+	}
+	defer rollback(tx, &err)
+	chat, err = scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
+	if err != nil {
+		return chat, nil, err
+	}
+	turns, err = designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, id)
+	if err != nil {
+		return chat, nil, err
+	}
+	return chat, turns, tx.Commit()
+}
+
+func designTurns(ctx context.Context, q interface {
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}, where string, args ...any) ([]DesignTurn, error) {
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0) FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	turns := []DesignTurn{}
+	for rows.Next() {
+		var t DesignTurn
+		var created, answered string
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output); err != nil {
+			return nil, err
+		}
+		t.CreatedAt, err = time.Parse(time.RFC3339, created)
+		if err != nil {
+			return nil, err
+		}
+		if answered != "" {
+			t.AnsweredAt, err = time.Parse(time.RFC3339, answered)
+			if err != nil {
+				return nil, err
+			}
+		}
+		turns = append(turns, t)
+	}
+	return turns, rows.Err()
+}

@@ -15,6 +15,7 @@ import (
 
 func oldRunsStore(t *testing.T, path, cached string) *Store {
 	definition := strings.Replace(schema, ",'maestro','release'", "", 1)
+	definition = strings.Replace(definition, ",'design'", "", 1)
 	return runsStoreWithDefinition(t, path, cached, definition)
 }
 
@@ -67,9 +68,11 @@ func checkRunsRebuild(t *testing.T, cached string) {
 		t.Fatal(err)
 	}
 	assertRunsRebuilt(t, s, ref, before, events)
-	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: "maestro", StartedAt: at})
-	if err != nil || id <= 200 {
-		t.Fatalf("maestro insert / sequence: %d %v", id, err)
+	for _, stage := range []string{"maestro", "design"} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: stage, StartedAt: at})
+		if err != nil || id <= 200 {
+			t.Fatalf("%s insert / sequence: %d %v", stage, id, err)
+		}
 	}
 	var version int
 	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {

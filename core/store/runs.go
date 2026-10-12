@@ -61,8 +61,8 @@ func checkRunStage(run Run) error {
 	if run.Stage == "goal_review" {
 		return fmt.Errorf("Goal review requires StartGoalReviewRun to pin design")
 	}
-	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true}[run.Stage]) || run.Round < 0 {
-		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch and curate may use zero) and nonnegative round")
+	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true, "design": true}[run.Stage]) || run.Round < 0 {
+		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch, curate and design may use zero) and nonnegative round")
 	}
 	return nil
 }
@@ -181,7 +181,7 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 	query := `SELECT g.id,COUNT(r.id),COALESCE(SUM(r.status='failed'),0),
 		COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
-		FROM goals g LEFT JOIN runs r ON r.goal_id=g.id GROUP BY g.id HAVING g.id NOT IN ('theora-briefer','theora-babysitter') OR COUNT(r.id)>0 ORDER BY g.id`
+		FROM goals g LEFT JOIN runs r ON r.goal_id=g.id GROUP BY g.id HAVING g.id NOT IN ` + reservedGoals + ` OR COUNT(r.id)>0 ORDER BY g.id`
 	var args []any
 	if goal != "" {
 		var exists bool
