@@ -21,7 +21,7 @@
    - **briefer의 Task 보기** (`brief_reads.go`, §17.43 1단계 뒤에는 `core/briefer/reads.go`): 선행·후행 목록에 다른 Goal의 Task는 `<goal>/<task>`로 적는다.
    - **콘솔** (`cmd/theora/console_snapshot.go`·`console_related.go`·`console/views.js`): Task 행의 `deps`(done 아닌 선행)·`before`·`after`에 다른 Goal의 Task는 `<goal>/<task>` 문자열이다. `views.js`의 pending 힌트("대기: …")는 `/`가 있으면 그 Goal·id로 Task를 찾아 `T-<n> <제목>` 라벨을 만들고, 못 찾으면 문자열 그대로 보인다. `/api/task`의 `related`는 다른 Goal의 Task도 `store.Task`로 읽어 같은 행 형식(`goal`·`id`·`seq`·`title`·`status`)으로 넣는다 (지금의 같은 Goal `byID` 지도 대신 edge마다 `Task` 조회). 콘솔 자산 변경은 `views.js`의 그 두 자리뿐이다.
    - **`theora status`** (`cmd/theora/output.go`): `pending` Task의 `BLOCKED_REASON` 칸에 `waits <선행>[, <선행>…]`을 쓴다 (done이 아닌 선행만. 같은 Goal은 Task id, 다른 Goal은 `<goal>/<task>`). 지금은 `-`다. blocked·ready·running·done 행은 그대로다.
-   - **`goal close`**(§16.7-5)는 바뀌지 않는다: 닫은 Goal의 Task를 선행으로 둔 다른 Goal의 Task는 pending으로 남고 `waits`에 보인다. 그 Task를 진행시키려면 선행을 `task retry`로 다시 열거나, 뒤 Goal을 닫고 **새 Goal id로** `deps` 없이 다시 등록한다 (`CloseGoal`은 행을 지우지 않으므로 같은 id는 거부된다). Goal 상태(§4.2 파생값)와 release의 `finishedGoals` 판정(§17.9)은 바뀌지 않는다.
+   - **`goal close`**(§16.7-5)는 바뀌지 않는다: 닫은 Goal의 Task를 선행으로 둔 다른 Goal의 Task는 pending으로 남고 `waits`에 보인다. 그 Task를 진행시키려면 선행을 `task retry`로 다시 열거나, 뒤 Goal을 닫고 **새 Goal id로** `deps` 없이 다시 등록한다 (`CloseGoal`은 행을 지우지 않으므로 같은 id는 거부된다). Goal 상태는 §4.2의 파생값이며 Task가 모두 done이면 완료다 (task-to-main §5). release·착륙 판정은 없다.
    - **Telegram·`theora log`**: 변경 없음.
 
 4. **예산 (§3.1).** 새 패키지·테이블 없음. `core/**`·`cmd/theora/**` 상한은 구현 Task가 측정값으로 고친다 (예상: graph +25, store +70(재구성 40), engine +15, cmd/theora +50). **측정:** §17.43 Task 2 병합 뒤 `core/**` 19,883 (이전 통합 상한 19,732; 병합 전 측정 19,874), `core/engine` 7,705 (이전 통합 상한 7,692; 병합 전 측정 7,904), `cmd/theora/**` 7,438 (이전 7,376).

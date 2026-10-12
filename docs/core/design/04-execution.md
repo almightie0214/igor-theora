@@ -11,7 +11,7 @@
 pending  의존 Task 중 done이 아닌 것이 있다
 ready    모든 의존이 done이다. 실행 대기
 running  attempt 하나가 진행 중이다 (세부 stage는 현재 run이 가진다)
-done     merged_commit이 있다
+done     main에 들어간 merged_commit이 있다 (goal-review pass는 현재 main head)
 blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌린다 (의존이 아직 done이 아니면 pending)
 ```
 
@@ -21,7 +21,8 @@ blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌
 | --- | --- | --- |
 | pending | ready | 모든 의존이 done |
 | ready | running | engine이 attempt를 시작 (동시 Task 수 < `max_parallel_tasks`) |
-| running | done | merge 성공, `refs/heads/<branch>`가 merged_commit |
+| running | done | remote main 게시 확인과 성공한 merge run 결과 저장 뒤 merged_commit 기록 |
+| ready | done | goal-review Task의 Goal review pass (`ReviewPassed`), 현재 remote-tracking main head를 merged_commit으로 기록 |
 | running | ready | attempt 실패이고 attempt < `max_attempts`, 또는 재기동 reset |
 | running | blocked | attempt 실패이고 attempt = `max_attempts`, 또는 `needs_input` (§4.4) |
 | blocked | ready | 사람이 retry이고 모든 의존이 done (attempt 카운터는 0으로 돌아간다), 또는 `needs_input`에 answer (카운터 유지) |
@@ -43,11 +44,11 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task
 
 ### 4.3 attempt 절차
 
-한 attempt는 아래 순서를 정확히 따른다. 각 stage는 `runs` 행 하나다. engine은 호출자가 §11에 따라 기본값을 적용한 `Limits`와 통합 브랜치를 받으며 기본값을 다시 정하지 않는다. 한도 값이 0 이하이거나 브랜치가 비어 있으면 reset에서 작업을 시작하기 전에 거부한다.
+한 attempt는 아래 순서를 정확히 따른다. 각 stage는 `runs` 행 하나다. engine은 호출자가 §11에 따라 기본값을 적용한 `Limits`와 main (`project.branch`)을 받으며 기본값을 다시 정하지 않는다. 한도 값이 0 이하이거나 브랜치가 비어 있으면 reset에서 작업을 시작하기 전에 거부한다.
 
 1. **prepare** — `project.branch` upstream의 remote-tracking main head를 `base_commit`으로 읽는다 (로컬 main이 아니다). Goal 브랜치는 만들지 않는다. 등록·갱신된 비어 있지 않은 설계는 admission 전에 main에 `Design <goal>` commit으로 push하고 원문 SHA-256을 `design_published`에 기록한다. 본문의 `Design-Hash`가 이미 발행한 값을 확인하며 Task가 수정한 설계 파일을 되돌리지 않는다. 발행 실패는 해당 Goal만 보류하고 다음 tick에 재시도한다. 빈 설계는 commit 없이 admission한다. worktree `<project>/.theora/worktrees/<goal>--<task>--a<attempt>`를 브랜치 `theora/<goal>/<task>/a<attempt>`로 만든다.
 2. **implement** (`role=implementer`, round 1) — §7의 루프. 모델은 `submit` tool을 호출해야 성공한다. agent가 오류 없이 반환했는데 필수 종료 결과가 없으면 방어적으로 attempt 실패 `no_submit`로 판정한다. 모델이 tool 없는 완료 응답만 연속 두 번 보내는 경우는 §7.2대로 `no_progress`이며 attempt를 소모한다. `TestE2ENoSubmitFailsAttempt`는 실제 완료 응답으로 이 실패를 검증하고, provider가 최종 실패 enum을 직접 주입하지 않는다.
-3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. round 1에서 변경이 없으면 attempt 실패 `empty_candidate`. 이어받은 attempt의 round 1은 예외다: 변경이 없고 worktree HEAD가 base와 다르면 그 HEAD가 candidate다 (§17.22-4). 같으면 `empty_candidate`다. fix round(round ≥ 2)에서 변경이 없으면 직전 `candidate_commit`을 그대로 쓰고 다음 단계로 간다 (§16.7). 결과가 `candidate_commit`. `MERGE_HEAD`가 있으면 빈 status에도 부모 둘인 commit을 만든다. 커밋 전 cached diff의 삭제되지 않은 모든 경로에서 표식의 세 줄 짝을 검사하며, 남으면 capture를 `conflict_unresolved`로 닫고 같은 대화의 충돌 round를 연다 (§17.32-1). 커밋 직후 gate 전에 통합 head가 base와 다르면 capture run에 `capture_sync` note를 먼저 쓰고 그 head를 Task worktree에 병합한다 (§17.32-2). 깨끗하면 result의 `synced{base,candidate}`로 base·candidate를 갱신하고 최종 tree를 gate·review한다. 충돌이면 그 capture run을 `merge_conflict` + `continue.kind:conflict`로 닫고 바로 round+1 implement를 연다.
+3. **capture** — worktree에서 `git add -A && git commit`. `.gitignore`를 존중한다. round 1에서 변경이 없으면 attempt 실패 `empty_candidate`. 이어받은 attempt의 round 1은 예외다: 변경이 없고 worktree HEAD가 base와 다르면 그 HEAD가 candidate다 (§17.22-4). 같으면 `empty_candidate`다. fix round(round ≥ 2)에서 변경이 없으면 직전 `candidate_commit`을 그대로 쓰고 다음 단계로 간다 (§16.7). 결과가 `candidate_commit`. `MERGE_HEAD`가 있으면 빈 status에도 부모 둘인 commit을 만든다. 커밋 전 cached diff의 삭제되지 않은 모든 경로에서 표식의 세 줄 짝을 검사하며, 남으면 capture를 `conflict_unresolved`로 닫고 같은 대화의 충돌 round를 연다 (§17.32-1). 커밋 직후 gate 전에 remote-tracking main head가 base와 다르면 capture run에 `capture_sync` note를 먼저 쓰고 그 head를 Task worktree에 병합한다 (§17.32-2). 깨끗하면 result의 `synced{base,candidate}`로 base·candidate를 갱신하고 최종 tree를 gate·review한다. 충돌이면 그 capture run을 `merge_conflict` + `continue.kind:conflict`로 닫고 바로 round+1 implement를 연다.
 4. **gate** (`role=gate`) — §6을 worktree에서 실행. 실패하면 **fix round**: round+1, 같은 worktree, **같은 implementer 대화를 이어서**(이전 round의 `items` 뒤에 gate 출력을 담은 user message를 붙인다) → 2로. round가 `max_fix_rounds`를 넘으면 attempt 실패 `gate_failed`.
    - `max_fix_rounds`는 최초 구현을 포함한 보통 round 수의 상한이다. 기본값 2는 최초 구현 1회와 수정 1회다. 충돌 round는 여기에 세지 않고 attempt당 2회까지이며, 재시작 뒤에는 run 행에서 다시 센다 (§17.32-1). 이 절의 round 상한 비교는 모두 보통 round 수로 한다.
    - round 메시지·reviewer packet·다음 attempt의 packet에 넣는 gate 출력은 UTF-8 경계를 지키며 표시문을 포함해 64 KiB로 제한한다. 초과분은 끝을 자르고 `[truncated N bytes]`로 버린 바이트 수를 표시한다. 원본 출력(§6의 캡처 상한 적용)은 해당 gate run의 명령별 `tool_result` events에만 저장한다. run result에는 명령별 argv·exit code·출력 잘림 여부, 해당 events 참조, 통과 여부와 이 제한된 출력 요약을 기록한다. 명령별 `output_event`는 해당 run의 `tool_result`를 seq 순으로 나열한 1부터 시작하는 순번이다. §5의 "출력 경로"는 파일을 중복 생성하지 않고 이 run의 events 참조로 구현한다.
@@ -90,7 +91,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
 - `touches` 배제: Task의 `touches`(경로 접두 목록)에서 `limits.shared_paths` 접두 안의 항목을 뺀 배타 경로가 `running`인 Task의 배타 경로와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. 선언이 전부 shared인 Task는 다른 Task를 막지 않고 막히지도 않는다. 지난 기록의 빈 touches 행만 혼자 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 새 Task는 touches가 필수다. 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
-- engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 통합 head 확인·재빌드(§17.5, auth pause 중에도 확인)·교체 판정(§17.10) → ready 계산 → Maestro 시작 조건 확인(§17.5, attempt 슬롯 밖에서 한 번에 하나) → release 시작 조건 확인(§17.9, 슬롯 밖에서 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
+- engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 로컬 main 전진·main head 확인·재빌드(§17.5, auth pause 중에도 확인)·교체 판정(§17.10) → 설계 발행 확인(task-to-main §3)·ready 계산 → goal-review Task의 Goal review 시작 조건 확인(task-to-main §4, 슬롯 밖에서 한 번에 하나) → brief·Maestro 시작 조건 확인(§17.13·§17.5, attempt 슬롯 밖에서 각각 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
 
 ### 4.6 재기동 reset

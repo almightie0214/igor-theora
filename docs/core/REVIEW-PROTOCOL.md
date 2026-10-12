@@ -1,21 +1,20 @@
 # PR 리뷰 절차
 
 > 이 문서는 **아무 문맥도 없는 새 리뷰 세션**이 그대로 따라 할 수 있도록 쓴다. 따르는 쪽은 둘이다: 운영 세션이 새 컨텍스트로 띄운 사람 쪽 리뷰어(예: read-only Codex 세션)와 Theora의 reviewer run(`roles/reviewer/agent.md`가 이 문서를 가리킨다). 둘이 다른 곳은 그 자리에 적었다.
-> 리뷰어는 이 문서, Goal 카드·Task spec·`allowed`(착륙 리뷰는 `# Goal`, 설계 리뷰는 Goal별 설계 파일과 Goal 카드), spec이 가리키는 [`DESIGN.md`](DESIGN.md)의 절과 §3, 실제 diff, 실행한 검사의 원문만을 근거로 판정한다.
+> 리뷰어는 이 문서, Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`, 설계 리뷰는 Goal별 설계 파일과 Goal 카드), spec이 가리키는 [`DESIGN.md`](DESIGN.md)의 절과 §3, 실제 diff, 실행한 검사의 원문만을 근거로 판정한다.
 > 구현자의 PR 설명·commit 메시지·댓글·`submit.summary`는 대조할 주장이지 근거가 아니다.
 
 ## 0. 리뷰 종류와 입력
 
 | 종류 | head → base | 수용 기준 |
 | --- | --- | --- |
-| Task 리뷰 | 작업 브랜치(엔진은 candidate commit) → Goal 브랜치 `goal/<goal>` | Goal 카드의 Goal spec과 해당 Task spec·`allowed`(읽을 DESIGN 절, 완료 조건 테스트, 변경 허용 경로) |
-| sync Task 리뷰 | sync Task candidate → Goal 브랜치 `goal/<goal>` | Goal 카드·sync Task spec. 충돌 파일별 Goal head와 main commit 두 부모 쪽 diff를 모두 읽고 양쪽 변경과 해소를 판정한다 ([p2-goal-branch §4-5](../design/p2-goal-branch.md)) |
-| Goal 리뷰 (착륙) | `goal/<goal>` → `main` | `merge-base(main, head)..head` 전체. 해당 Goal 카드의 title·spec·design과 Task spec·merged_commit, 이전 착륙 리뷰의 findings·`prior`. 동기화한 Goal head가 그대로 main에 ff push된다고 보고 main과의 상호작용까지 판정한다. 설계 파일도 같은 PR에 든다 |
+| Task 리뷰 | 작업 브랜치(엔진은 candidate commit), 범위 `base_commit..candidate_commit`, 병합 대상 main | Goal 카드의 Goal spec과 해당 Task spec·`allowed`(읽을 DESIGN 절, 완료 조건 테스트, 변경 허용 경로). 충돌 해소도 같은 Task의 round다 (§17.32) |
+| Goal 리뷰 (`goal-review` Task) | Goal의 Task별 main 병합 범위 `<expected_old>..<new>`와 현재 main | `# Goal`의 title·spec·design, `# Task merges`의 Task spec·성공한 merge run 범위, `# Files now`의 현재 파일. Goal 목적·설계 대비 누락과 Task 간 어긋남을 본다. Task 하나의 세부 리뷰를 반복하지 않고 사이에 들어온 다른 Goal 변경은 문맥으로만 읽는다 ([task-to-main §4](../design/task-to-main.md)) |
 | 설계 리뷰 | 등록 전 설계안 (별도 설계 PR 없음) | Goal별 설계 파일 `docs/design/<goal-id>.md`와 Goal 카드, 고치는 DESIGN 절·인용 결정·사용자 결정 |
 
-리뷰 요청자는 종류, Goal id, head(설계 리뷰는 설계안 판본)를 준다. 코드 리뷰는 PR 번호·base, Task 리뷰는 Task id도 준다. 빠진 것이 있으면 리뷰를 시작하지 않고 요청한다. reviewer run의 입력은 packet이다: `# Goal`·`# Task`(착륙 리뷰는 `# Landing`·`# Goal`), `# Repository`(base·candidate commit, diff 통계, gate 결과), `# Implementer claims`, `# Prior findings`(있으면).
+리뷰 요청자는 종류, Goal id, head(설계 리뷰는 설계안 판본)를 준다. Task 리뷰는 Task id·base·candidate, Goal 리뷰는 Task별 병합 범위와 현재 main head도 준다. PR이 있는 사람 쪽 요청에는 PR 번호도 적는다. 빠진 것이 있으면 리뷰를 시작하지 않고 요청한다. Task reviewer run의 입력은 packet이다: `# Goal`·`# Task`, `# Repository`(base·candidate commit, diff 통계, gate 결과), `# Implementer claims`, `# Prior findings`(있으면). Goal review run은 `# Goal review`·`# Goal`·`# Task merges`·`# Files now`를 받는다. Task별 범위는 성공한 merge run의 `expected_old`·`new`(40자 SHA)다.
 
-sync Task의 `# Main synchronization review`에서는 충돌 파일마다 `git diff <Goal head> <candidate> -- <파일>`과 `git diff <main commit> <candidate> -- <파일>`을 모두 본다. 한쪽을 그대로 고른 해소가 사라지는 combined diff(`--cc`)는 쓰지 않는다. 충돌 파일 밖의 변경(fix round 포함)도 Goal head..candidate의 목록과 diff로 검토한다. 해소의 의미 검증은 해당 Task의 gate가 한다.
+Goal review run의 `diff` tool은 허가된 `from`·`to` 쌍으로 Task별 병합 diff를 읽는다. `to`가 없으면 기존 base..candidate 규칙이며, Task별 범위를 하나의 연속 Goal diff로 합치지 않는다. 충돌 해소는 별도 sync Task가 아니라 해당 Task의 `# Merge conflict` round이며, Task 리뷰가 main head..candidate diff와 충돌 파일을 검토한다 (§17.32).
 
 ## 1. 준비
 
@@ -27,11 +26,11 @@ git log --oneline origin/<base>..origin/<head-branch>        # 이 PR의 커밋
 git diff --stat origin/<base>...origin/<head-branch>         # 변경 파일 목록
 ```
 
-reviewer run은 이 명령 대신 `# Repository`와 `diff` tool(base..candidate)을 쓴다.
+reviewer run은 이 명령 대신 Task packet의 `# Repository`와 `diff` tool(base..candidate)을 쓴다. Goal 리뷰는 `# Task merges`의 각 범위로 `git diff <expected_old> <new>`(reviewer run은 허가된 `from`·`to` 쌍)와 현재 main의 파일을 읽는다. 다른 Goal이 사이에 병합되므로 `merge-base..head` 하나를 Goal 전체 diff로 쓰지 않는다.
 
 Goal 카드의 출처는 엔진 리뷰의 packet, 사람 쪽의 `.theora/goals/` Goal JSON 또는 store다. 로컬 등록 카드가 정본이고 issue·PR 본문은 사본이다. reviewer run은 `.theora/`를 직접 읽지 않고 packet을 쓴다.
 
-읽는 순서: Goal별 설계 파일과 Goal 카드·Task spec·`allowed`(착륙 리뷰는 `# Goal`) → spec이 가리키는 DESIGN 절, §3(예산·규칙), §1.2·§1.3(단순화·미룬 것) → diff 전체(설계 리뷰는 설계안 전체). diff를 읽기 전에 설계를 읽는다. **DESIGN.md는 목차다. 필요한 절의 파일만 읽는다** (`docs/core/design/`, DESIGN §12). spec이 절을 가리키지 않으면 목차에서 변경 파일이 속한 절을 찾아 해당 파일을 읽는다.
+읽는 순서: Goal별 설계 파일과 Goal 카드·Task spec·`allowed`(Goal 리뷰는 `# Goal`·`# Task merges`·`# Files now`) → spec이 가리키는 DESIGN 절, §3(예산·규칙), §1.2·§1.3(단순화·미룬 것) → diff 전체(설계 리뷰는 설계안 전체). diff를 읽기 전에 설계를 읽는다. **DESIGN.md는 목차다. 필요한 절의 파일만 읽는다** (`docs/core/design/`, DESIGN §12). spec이 절을 가리키지 않으면 목차에서 변경 파일이 속한 절을 찾아 해당 파일을 읽는다.
 
 diff가 이 문서나 `roles/reviewer/agent.md`를 바꾸면 base의 판본으로 판정한다. 리뷰받는 PR이 자기 리뷰 기준을 바꾸지 못한다. 그 변경 자체는 설계 변경으로 §4에서 읽는다.
 
@@ -46,9 +45,9 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - **실행할 수 없는 리뷰어**(reviewer run: 엔진이 gate를 돌려 결과를 packet에 넣는다. read-only 세션)는 제공된 원문을 증거로 쓴다: packet의 gate 결과, 또는 작성자가 직접 돌린 원문. verdict에 출처와 head를 적는다. 원문이 없거나 다른 head의 것이면 그 검사를 통과로 적지 않고 요청한다. 실행하지 않은 검사를 통과로 적지 않는다.
 - **사람 쪽 gate 증거**(직접 실행·작성자 원문)는 `theora gate` 출력의 첫 줄과 끝줄이 모두 `revision: <리뷰하는 HEAD의 40자 SHA> clean`일 때만 유효하다. 두 revision이 리뷰 head와 같고 둘 다 clean이어야 한다. `none`·`unknown`·`dirty`, 두 줄의 불일치·누락은 증거가 아니다. 유효한 원문을 요청하고 통과로 적지 않는다. exit 0만으로 head의 검사를 확인했다고 보지 않는다.
 - **엔진 gate 증거**는 packet의 gate run에 기록된 candidate commit과 결과로 head를 대조한다. 사람 쪽 revision 줄 규칙으로 이를 대체하지 않는다.
-- 착륙 리뷰의 gate는 기본적으로 main 동기화 뒤 Goal head 전체에 실행한다 (p2-goal-branch §4-3). 예외는 `limits.land_gate=false`의 명시적 생략이다 (DESIGN §11, [p2-land-gate-switch §1](../design/p2-land-gate-switch.md)): land result의 `gate: "skipped"`와 packet의 "착륙 gate 꺼짐(limits.land_gate=false), Task gate 결과만 있다"를 확인하고 verdict에 생략 상태·출처·head를 적는다. `skipped`는 실행·exit 0·통과 증거가 아니며 Task gate 결과를 동기화한 Goal head의 gate 증거로 대신 쓰지 않는다. 이 설정에 따른 생략 자체는 blocking이 아니고 Goal 리뷰·ff push는 계속한다. Task gate는 생략하지 않는다. 그 밖의 gate 원문 누락·실패·head 불일치는 위 증거 규칙을 그대로 따른다.
+- Goal review run은 이미 main에 들어간 Task들의 병합 범위와 현재 파일을 리뷰하며 새 gate·merge를 실행하지 않는다 (task-to-main §4). 이것은 실행해야 할 gate의 생략이나 통과 증거가 아니다. Task 후보 gate와 필요한 병합 tree gate는 그대로 필수이며, 그 결과를 현재 main 전체에 실행한 gate 증거로 대신 쓰지 않는다. Goal review verdict에는 새 gate가 없는 run이라는 점과 입력의 현재 main head·Task별 범위 출처를 적는다. Task 리뷰에서 요구되는 검사 원문의 누락·실패·head 불일치는 위 증거 규칙을 따른다. Goal review packet은 성공한 Task merge run의 범위를 제공하며, 새 gate 결과나 각 Task의 gate 원문을 다시 요구하는 단계가 아니다. `limits.land_gate`는 값과 무관하게 설정 오류이며 착륙 gate·설정에 따른 skipped 예외는 없다 (DESIGN §11).
 
-완료 조건에 **이름이 적힌 테스트**가 실제로 있는지 확인한다. 실행할 수 있으면 `go test ./<pkg>/ -run '<TestName>' -count=1 -v`, 아니면 소스에서 확인한다. 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
+Task·설계 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제로 있는지 확인한다 (Goal 리뷰는 Task 세부 리뷰를 반복하지 않고 목적·설계 대비 누락과 Task 간 정합성을 본다). 실행할 수 있으면 `go test ./<pkg>/ -run '<TestName>' -count=1 -v`, 아니면 소스에서 확인한다. 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
 
 ## 3. 범위 검사
 
@@ -61,7 +60,7 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§16.6).
 - §3.2 금지 어휘·§2.2 import 규칙 위반을 policy 테스트가 잡지 못한 곳(문자열로 만든 이름, 문서의 필수 테스트 이름)도 본다.
 - 설계 리뷰: 설계안의 Task별 허용 경로가 필요한 변경을 모두 담는가. 테스트가 파싱하는 블록(§5 schema, §11 설정)을 바꾸면 그 테스트도 통과해야 한다. 새 Goal·Task를 정의하면 [OPERATOR-BRIEF](OPERATOR-BRIEF.md) 2절 체크리스트(금지어 없는 테스트 이름, 필요한 파일을 다 담은 허용 경로, 읽을 DESIGN 절 번호)를 적용한다.
-- 착륙 리뷰: 해당 Goal과 무관한 변경이 있으면, 사람 리뷰어는 `git log`로 그 출처(어느 Task·설계 commit이 넣었는가)를 확인한다. reviewer run은 이력을 볼 수 없으므로(`diff`는 고정된 `merge-base(main, head)..head`) 그 변경을 해당 Goal 설계와 DESIGN의 해당 절에 대조해 내용만 판정하고, 출처를 확인하지 못했다는 한계를 summary에 적는다. 출처를 모른다는 것만으로는 blocking이 아니다.
+- Goal 리뷰: 범위는 해당 Goal의 `# Task merges`에 적힌 Task별 main 병합 diff다. 사이에 들어온 다른 Goal의 변경은 리뷰 대상이 아니다. 현재 main도 읽어 Goal 목적·설계 대비 누락과 Task 간 정합성을 판정한다. 출처는 packet의 성공한 merge run 범위(사람 쪽은 store 또는 해당 범위의 `git log`)로 대조한다. 출처를 확인하지 못했다면 한계를 summary에 적고, 모른다는 것만으로 blocking으로 만들지 않는다.
 
 ## 4. 적대적 읽기 (diff 전체를 한 줄씩)
 
@@ -85,14 +84,15 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 
 ## 5. Verdict
 
-사람 쪽 판정은 아래 형식으로 쓴다. reviewer run의 `submit_review`는 verdict·findings·summary·`prior`로 내고 각 finding에 필요한 `reraises`를 붙인다. 착륙 리뷰의 Goal PR 코멘트는 엔진이 쓴다 (p2-goal-branch §5-4).
+사람 쪽 판정은 아래 형식으로 쓴다. reviewer run의 `submit_review`는 verdict·findings·summary·`prior`로 내고 각 finding에 필요한 `reraises`를 붙인다. 별도 착륙 리뷰·Goal PR 코멘트는 없다. 엔진은 마지막 Task가 done이 되면 issue를 갱신하고 닫는다 (task-to-main §5-3).
 
 ```text
 ## Verdict: PASS | CHANGES_REQUESTED
 
 ### 기계 검사
-- theora gate: exit <n> | skipped (착륙만, limits.land_gate=false)  (출처: 직접 실행 | 작성자 원문 | packet, head <sha>. 실패 시 원문 발췌; skipped는 미실행이며 통과 아님)
-- 사람 쪽 증거 (실행한 gate만): 첫 줄 revision: <sha> clean / 끝줄 revision: <sha> clean
+- Task의 theora gate: exit <n>  (출처: 직접 실행 | 작성자 원문 | packet, head <sha>. 실패 시 원문 발췌)
+- Goal review run: 새 gate 없음 (통과 증거 아님), 현재 main head <sha>, Task별 병합 범위·출처 <목록>
+- 사람 쪽 gate 증거: 첫 줄 revision: <sha> clean / 끝줄 revision: <sha> clean
 - 완료 조건 테스트: <이름> PASS/FAIL ...
 
 ### 이전 finding 해결 여부 (prior)
@@ -109,33 +109,34 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - ...
 
 ### 범위
-- 허용 경로 밖 파일: 없음 | <목록과 spec·adjacent 근거>   (착륙 리뷰는 해당 Goal)
+- 허용 경로 밖 파일: 없음 | <목록과 spec·adjacent 근거>   (Goal 리뷰는 해당 Goal의 Task별 병합 범위)
 ```
 
 `submit_review`의 `prior`는 `# Prior findings`가 있으면 직전 리뷰 findings 목록의 번호(매 리뷰 1부터 새로 매김)마다 정확히 한 항목 `{"finding": n, "resolved": true|false, "reason": "..."}`을 담는다. dispositions의 번호를 다시 세지 않는다. 이전 finding이 없으면 `prior: []`다. diff·gate로 해결을 확인할 수 없으면 `resolved:false`와 확인 불가 사유를 쓴다. 미해결 번호마다 정확히 한 새 finding에 `reraises: n`을 붙인다. 해결된 번호는 다시 올리지 않는다. 사람 쪽도 위 표에 원래 번호를 모두 쓰고, 미해결 지적의 새 번호 옆에 `reraises`로 직전 번호를 적는다.
 
-착륙 리뷰 코멘트의 기계 검사는 실행한 gate 명령별 exit code이며, 명시적 생략이면 §2의 skipped 상태를 적는다. head는 끝줄에 적는다. 구조화된 `prior`·`reraises`는 review·land run result에 남는다.
+Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 head를 적는다. Goal review run은 §2대로 새 gate가 없는 run임을 밝히고 현재 main head·Task별 병합 범위와 출처를 적는다. 구조화된 `prior`·`reraises`는 Task review run result에 남는다.
 
-- `PASS`는 "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과"일 때만이다. 착륙에서 §2의 `limits.land_gate=false`에 따라 명시적으로 skipped인 gate만 이 통과 요구에서 제외한다. 생략을 통과로 주장하지 않으며, 다른 검사 실패나 실제 blocking finding을 면제하지 않는다.
+- `PASS`는 "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과"일 때만이다. Goal review run에는 새 Goal-head gate 요구가 없지만, Task에 요구되는 검사 실패나 실제 blocking finding을 면제하지 않는다. 실행하지 않은 검사를 통과로 주장하지 않는다.
 - `CHANGES_REQUESTED`에는 blocking finding이 1개 이상 있어야 한다. 취향·스타일·장래 아이디어는 blocking이 아니다.
-- 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (착륙 리뷰는 같은 Goal의 fix Task, p2-goal-branch §4-4). 다음 리뷰는 **이전 finding의 해결 여부**를 원래 번호로 먼저 `prior`에 판정하고, 미해결은 `reraises`로 다시 올린 뒤 새 커밋의 diff를 §4로 읽는다. 새로 넣는 것은 blocking뿐이다.
+- 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (Goal 리뷰 지적은 마지막 `goal-review` Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 gate·독립 리뷰·main 병합, task-to-main §4-2). 다음 리뷰는 **이전 finding의 해결 여부**를 원래 번호로 먼저 `prior`에 판정하고, 미해결은 `reraises`로 다시 올린 뒤 새 커밋의 diff를 §4로 읽는다. 새로 넣는 것은 blocking뿐이다.
 - 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. 설계 수정은 Task가 명시적으로 허용한 범위에서만 한다. 허용하지 않은 설계 변경은 구현자가 `ask_user`로 판단을 요청하며, 승인된 설계 수정도 리뷰어가 검토한다.
 - 사람 쪽 코드 리뷰는 PR에 남긴다. gh 로그인이 PR 작성자와 같으면 승인 리뷰를 쓸 수 없으므로 `gh pr comment <n> --body-file <file>`(또는 `gh pr review <n> --comment`)로 남기고 첫 줄의 Verdict가 판정이다. 등록 전 설계 리뷰는 §5 판정을 설계 담당자에게 전달한다 (별도 설계 PR 없음).
 
 ## 6. 병합
 
-병합은 OPERATOR-BRIEF 6절의 **엔진 착륙**이다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). Task 리뷰의 병합은 엔진이 Goal 브랜치 `goal/<goal>`에 한다 (DESIGN §4.3). Task가 모두 done이면 착륙 worker가 main 동기화 → 동기화한 Goal head gate(§2의 설정에 따른 명시적 생략 가능) → 필요한 Goal 리뷰의 PASS 뒤 **검증한 head를 main에 force 없이 ff push**한다 (p2-goal-branch §4-3). main 직접 push 금지의 유일한 예외다. 사람이 `gh pr merge`하거나 직접 push하여 이 절차를 우회하지 않는다.
+병합은 OPERATOR-BRIEF 6절의 **엔진 Task→main 병합**이다 (사용자 상시 위임, OPERATOR-BRIEF 6-8). 엔진은 후보 gate와 독립 Task 리뷰 PASS 뒤 fetch한 main에 병합하고 필요한 병합 tree gate를 통과시킨다 (DESIGN §4.3, task-to-main §2). `merge_validated {head:H,commit:N}`을 기록한 뒤 N을 main으로 non-force push하고, 성공한 merge run의 H..N 결과를 저장한 뒤에만 Task를 done으로 만든다. Goal 브랜치·착륙 worker·sync/fix Task는 없다. main 게시의 예외는 이 Task 병합과 등록·갱신된 설계의 `Design <goal-id>` commit이다. 사람이 `gh pr merge`하거나 직접 push하여 gate·리뷰를 우회하지 않는다.
 
-리뷰 뒤 head가 바뀌면 기존 PASS를 새 head의 증거로 쓰지 않는다. 착륙 gate는 기본적으로 매번 실행하되 `limits.land_gate=false`이면 §2처럼 skipped로 기록한다. Goal 리뷰의 재실행·sync만 바뀐 경우의 리뷰 생략은 p2-goal-branch §4-3의 규칙을 따르며, gate 설정과 별개다. push 직전에 main이 전진하면 서버가 non-ff push를 거부하고 엔진은 동기화부터 다시 한다. 동기화 충돌·gate 실패·리뷰 지적은 같은 Goal의 sync·fix Task로 돌아간다. 설계 파일은 같은 Goal PR에 포함되며 별도 설계 PR을 열지 않는다.
+리뷰 뒤 candidate가 바뀌면 기존 PASS를 새 candidate의 증거로 쓰지 않는다. main이 움직이면 엔진은 새 head에서 병합 tree gate를 실행한다 (Task 리뷰는 다시 하지 않는다, §4.3-6). push 직전 main이 전진해 non-ff로 거부되면 같은 merge run에서 fetch부터 다시 한다. 충돌·병합 tree gate 실패는 해당 Task의 round로 돌아간다. Goal의 다른 Task가 모두 done이면 마지막 `goal-review`의 슬롯 밖 Goal review run이 Task별 병합 범위와 현재 main을 검토한다. pass면 그 Task를 attempt·merge 없이 바로 done으로 만들고, 지적이면 같은 Task가 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. Task가 하나인 Goal은 그 Task의 독립 리뷰가 Goal 리뷰다.
 
-사람 쪽 **설계 리뷰의 PASS 뒤 등록은 설계 담당자**가 한다. 사용자 승인을 받아 Goal 카드(`design` 포함)로 등록한다 (p2-goal-branch §6). 설계 리뷰 PASS는 main 병합 승인이나 구현 완료가 아니다.
+사람 쪽 **설계 리뷰의 PASS 뒤 등록은 설계 담당자**가 한다. 사용자 승인을 받아 Goal 카드(`design` 포함)로 등록한다. 엔진은 다음 tick에 설계를 main에 발행한 뒤 Task를 시작한다 (task-to-main §3, 별도 설계 PR 없음). 설계 리뷰 PASS는 구현 변경의 main 병합 승인이나 구현 완료가 아니다.
 
 ## 7. 리뷰 요청 메시지 예시 (운영 세션이 새 컨텍스트에 준다)
 
 ```text
 igor-theora 저장소를 docs/core/REVIEW-PROTOCOL.md 절차대로 리뷰해줘.
-종류: 설계 리뷰 | Task 리뷰 | sync Task 리뷰 | Goal 리뷰(착륙). Goal: <goal>, Task: <task, 해당할 때>.
-코드 리뷰: PR #<n>, base: goal/<goal> (착륙은 main), head: <sha>.
+종류: 설계 리뷰 | Task 리뷰 | Goal 리뷰(goal-review). Goal: <goal>, Task: <task, 해당할 때>.
+Task 리뷰: 병합 대상 main, base: <sha>, candidate: <sha>, PR #<n, 있을 때>.
+Goal 리뷰: 현재 main head <sha>, Task별 병합 범위 <task> <expected_old>..<new>와 해당 Goal 카드·Task spec·현재 파일 목록.
 설계 리뷰: docs/design/<goal-id>.md의 <판본>과 Goal 카드 <제공한 JSON>.
 읽기 전용이면 제공된 gate 원문과 head를 대조하고 출처를 적어줘. 사람 쪽 원문은 첫 줄·끝줄 revision이 리뷰 head와 같고 둘 다 clean일 때만 증거야.
 결과는 §5 형식으로, 이전 finding이 있으면 번호별 해결 여부와 미해결 reraises도 써줘.

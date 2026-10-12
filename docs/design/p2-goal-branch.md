@@ -1,5 +1,7 @@
 # Goal 브랜치와 main 착륙 (p2-goal-branch)
 
+> [task-to-main](task-to-main.md)으로 대체(2·4·5절). 착륙 표시(8절)와 착륙 fix Task 교훈 쌍(7-1)은 task-to-main §§5·4-5를 따른다.
+
 이 파일이 이 Goal의 설계 정본이다. DESIGN.md는 §17.48에 이 파일을 가리키는 한 줄만 둔다. 앞으로 Goal의 설계는 DESIGN.md의 새 절이 아니라 Goal별 파일(`docs/design/<goal-id>.md`)에 쓴다 (6절).
 
 ## 0. 관측 (2026-10-10)

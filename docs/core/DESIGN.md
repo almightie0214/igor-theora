@@ -69,4 +69,4 @@
 | §17.45 | [17-45-release-flow.md](design/17-45-release-flow.md) |
 | §17.46 | [17-46-live-settings.md](design/17-46-live-settings.md) |
 | §17.47 | [17-47-cross-goal-deps.md](design/17-47-cross-goal-deps.md) |
-| §17.48 | [17-48-goal-branch.md](design/17-48-goal-branch.md) |
+| §17.48 | [17-48-goal-branch.md](design/17-48-goal-branch.md) — [task-to-main](../design/task-to-main.md)으로 대체(2·4·5절) |

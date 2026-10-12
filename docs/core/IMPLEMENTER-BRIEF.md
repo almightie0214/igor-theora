@@ -6,16 +6,16 @@
 ## 1. 붙여 넣는 메시지
 
 ```text
-저장소: github.com/almightie0214/igor-theora. 엔진이 제공한 Task worktree theora/<goal>/<task>/a<n>에서 작업한다 (base goal/<goal>).
+저장소: github.com/almightie0214/igor-theora. 엔진이 제공한 Task worktree theora/<goal>/<task>/a<n>에서 작업한다 (base upstream의 remote-tracking main head).
 읽을 것(이 순서로): docs/design/<goal>.md의 해당 Task와 지정 절(설계 파일이 있을 때), docs/core/DESIGN.md의 지정 절과 §3, 해당 Task 항목, docs/core/IMPLEMENTER-BRIEF.md.
 할 것: 지정된 Task 하나만 구현한다. 변경 허용 경로와 DESIGN §3.5의 딸린 변경 규칙을 따른다.
 끝내기 전에: 바꾼 Go 파일을 gofmt -w로 정리하고 structurecheck와 지정된 완료 조건 테스트를 실행한다. 전체 gate는 엔진이 한다.
-끝내기: 실제 검증 결과를 submit으로 보고한다. 후보 commit·Task 병합·Goal PR·main 착륙은 엔진이 한다 (직접 commit·push·병합하지 않는다).
+끝내기: 실제 검증 결과를 submit으로 보고한다. 후보 commit·Task의 main 병합·설계 발행·Goal review는 엔진이 한다 (직접 commit·push·병합하지 않는다).
 ```
 
 ## 2. 작업 규칙
 
-1. **설계가 정본이다.** 새 Goal의 정본은 `docs/design/<goal-id>.md`이고 기존 규칙은 DESIGN.md다. 설계는 사용자 승인 뒤 Goal의 `design`으로 등록하며 Goal 브랜치에 commit되어 구현과 같은 PR로 main에 들어간다 (별도 설계 PR 없음). 설계가 틀렸다고 판단되면 `ask_user`로 멈춘다. Task는 Goal 브랜치에 gate·독립 리뷰 뒤 병합되며, 모든 Task가 done이면 엔진이 main 동기화·head gate·필요한 Goal 리뷰 뒤 착륙시킨다. main 직접 push는 금지하고 이 착륙 worker의 검증된 head에 대한 force 없는 ff push만 예외다.
+1. **설계가 정본이다.** 새 Goal의 정본은 `docs/design/<goal-id>.md`이고 기존 규칙은 DESIGN.md다. 설계는 사용자 승인 뒤 Goal의 `design`으로 등록하며 엔진이 다음 tick에 main의 `Design <goal-id>` commit으로 발행한 뒤 Task를 시작한다 (별도 설계 PR 없음). 설계가 틀렸다고 판단되면 `ask_user`로 멈춘다. Task는 main을 base로 구현하고 gate·독립 리뷰·필요한 병합 tree gate 뒤 main에 non-force push되며 done은 main에 들어간 상태다. Task가 2개 이상이면 등록 때 마지막 `goal-review` Task가 붙는다. Goal review pass는 그 Task를 바로 done으로 만들고, 지적은 그 Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 병합한다 ([task-to-main §§2–4](../design/task-to-main.md)). 구현자는 직접 commit·push·병합하지 않으며 main 게시의 예외는 엔진의 Task 병합·설계 commit이다.
 2. **범위는 Task 항목이 정한다.** 다음 Task를 미리 하지 않는다. "확장을 위한 interface", "나중에 쓸 설정 키", "혹시 몰라 넣은 분기"는 전부 반려 사유다. 필요가 생기면 그때 그 Task에서 넣는다.
 3. **예산은 하드 상한이다.** DESIGN §3.1. Task 항목에 적힌 줄 수 가이드를 넘기면 왜 넘겼는지 PR에 적는다. 줄 수를 맞추려고 파일만 쪼개는 것은 금지다.
 4. **테스트를 먼저 돌려 본다.** 완료 조건에 적힌 테스트 이름을 그대로 쓴다. 실패하는 입력(거부·충돌·사이클)을 반드시 테스트한다. `t.Skip`은 `THEORA_LIVE` 미설정의 live 테스트에만 쓴다. Windows 전용 테스트 파일은 만들지 않는다.

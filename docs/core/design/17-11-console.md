@@ -19,7 +19,7 @@
 2. `theora ui`는 엔진과 **별개 프로세스**로 남는다. 엔진의 재빌드 교체·재시작·정지 중에도 UI가 떠 있어야 하기 때문이다. Telegram도 같은 프로세스에서 돈다.
 3. 설정 편집은 UI에서 한다 ("UI로 쓰다가 설정 바꾸려고 CLI를 여는 불편한 짓은 하지 않는다"). Role·모델 편집에 fast mode(`service_tier: priority`)를 포함한다. 엔진 시작·정지, provider 연결·해제, Goal 추가도 UI에서 한다.
 4. 한도는 Codex·Claude·xAI 셋 다 보인다. 출처가 없는 값(절대 토큰 한도, 청구일, 달러 비용)은 만들지 않는다. (오후 결정 8로 xAI 주간 풀은 billing 조회에서 온다.)
-5. Telegram은 `/status` 조회와 알림 셋: needs_input 질문(답장이 곧 answer), Task blocked·Maestro escalate, Goal Task 완료·착륙 시작과 결과 (p2-goal-branch §8). needs_input·blocked는 Maestro가 사람에게 넘긴 뒤에만 보낸다 (§17.18). 한도 경고 알림은 넣지 않는다.
+5. Telegram은 `/status` 조회와 알림 셋: needs_input 질문(답장이 곧 answer), Task blocked·Maestro escalate, Goal 완료 (task-to-main §5, 마지막 `goal-review` 포함). 착륙 시작·결과 알림은 없고 issue 닫기 실패는 직접 닫기 안내로 보낸다. needs_input·blocked는 Maestro가 사람에게 넘긴 뒤에만 보낸다 (§17.18). 한도 경고 알림은 넣지 않는다.
 6. 여러 프로젝트·provider당 여러 계정은 **나중에** 한다 (급하지 않다. 여러 계정은 같은 날 저녁 §17.14로 설계했다). 이번에는 프로젝트 하나·provider당 계정 하나이되, 화면은 목록 구조(사이드바 프로젝트 목록, provider별 계정 카드 목록)로 만들어 항목만 늘리면 되게 한다.
 7. `codex/console-ui`는 병합하지 않고 재료로 쓴다. Merge gate·환경·GitHub·위험 구역 설정 탭은 넣지 않는다.
 8. (오후) 매 tick마다 provider에 사용량을 요청하지 않는다. 한도는 평소 **엔진이 받은 provider 응답 헤더**로 갱신하고, 한도 카드의 **새로고침 버튼**을 누르면 엔진이 provider마다 조회를 한 번 한다. 어느 쪽이든 엔진이 store에 쓰고 그 결과가 화면까지 와서 갱신된다. `theora ui`는 provider에 한도 요청을 보내지 않는다.
@@ -45,7 +45,7 @@
 
 **공통 틀 (스크린샷 1·7).** 왼쪽 사이드바(접으면 아이콘만): 로고 "Theora / 로컬 콘솔", 탐색(프로젝트·Task 보드·완료·사용량·설정), "프로젝트" 목록(지금은 현재 프로젝트 하나: 이름 첫 글자 아바타, 이름, 통합 브랜치), 맨 아래 **한도 카드**(17.11-3)와 "로컬 사용자". 위쪽 막대: 화면 제목, 필터, 상태 카운터 `Blocked n · Running n · Ready n · Pending n · 완료 n →`, 엔진 상태와 버튼(`엔진 시작`, 실행 중이면 `엔진 정지`. 부모는 살아 있고 자식이 바뀌는 동안은 "재시작 중"), `UI 재시작`(조건부), 테마 전환, **알림 종**(받은편지함 개수 배지). 다크 테마와 좁은 화면(사이드바 자동 접힘)을 지원한다. 데이터가 없으면 빈 상태 문구다. 샘플 데이터는 넣지 않는다.
 
-**받은편지함 (알림 종).** 사람이 볼 것만 모은다: needs_input Task(질문 본문), needs_input이 아닌 blocked Task(사유), Maestro `escalate`·한도 알림(그 Task가 `TaskHandedOver`일 때만, §17.20-1)과 needs_input에 대한 Maestro `answer`("🧭 Maestro 결정", 답의 첫 줄과 Task. Task가 `done`이 아닐 때만. §17.5 Maestro 재량. `telegram` Task가 더한다)(`store.MaestroNotices`. `console-read`가 `MaestroNotice`에 escalate를 낸 maestro run의 `RunID`와 한도 note의 `LimitSeq`를 더한다), `run.state`의 `auth_paused`·`push_failed`. Task 항목을 누르면 해당 Task 상세가 열린다. 착륙 단계와 결과는 Goal 카드에서 보고, 과거 release 결과는 받은편지함에 넣지 않는다. auth_paused는 설정의 Provider 계정 탭으로 가며, push_failed는 문구만 보인다. closed Goal의 Task는 넣지 않는다.
+**받은편지함 (알림 종).** 사람이 볼 것만 모은다: needs_input Task(질문 본문), needs_input이 아닌 blocked Task(사유), Maestro `escalate`·한도 알림(그 Task가 `TaskHandedOver`일 때만, §17.20-1)과 needs_input에 대한 Maestro `answer`("🧭 Maestro 결정", 답의 첫 줄과 Task. Task가 `done`이 아닐 때만. §17.5 Maestro 재량. `telegram` Task가 더한다)(`store.MaestroNotices`. `console-read`가 `MaestroNotice`에 escalate를 낸 maestro run의 `RunID`와 한도 note의 `LimitSeq`를 더한다), `run.state`의 `auth_paused`·`push_failed`. Task 항목을 누르면 해당 Task 상세가 열린다. Goal 카드에는 issue 링크·Task 진행·issue 닫기 실패 안내를 보이며 착륙 단계·결과와 과거 release 결과는 표시하지 않는다. auth_paused는 설정의 Provider 계정 탭으로 가며, push_failed는 문구만 보인다. closed Goal의 Task는 넣지 않는다.
 
 **Task 보드 (스크린샷 1·4).**
 - 필터: Goal 선택(closed·done Goal 제외), 검색(id·제목·spec). 프로젝트 선택은 하나뿐이라 넣지 않는다.
@@ -58,7 +58,7 @@
 
 **완료.** done Task 목록(검색, 50개씩 페이지). 열: Goal / Task / 제목 / attempt / merged_commit(12자) / 완료 시각. closed Goal의 done Task도 보이며 Goal 이름 옆에 `closed` 배지를 단다.
 
-**프로젝트 (스크린샷 5).** 왼쪽 표에 프로젝트 한 행(이름, 경로, 진행 `done/전체` %, 실행 수, 대기 수). 오른쪽 상세에 Goal 표(제목·id, 상태 배지 `open|blocked|landing|landed|closed`, 진행 n/m). Goal 카드에 착륙 단계 `sync`·`gate`·`review`·`merge`, PR·issue 링크와 착륙 run의 Task 로그 링크를 보인다 (p2-goal-branch §8). 위쪽 `Goal 추가` 버튼은 선택 `design`(Markdown, 최대 256 KiB)을 포함한 Goal JSON 대화상자이며 `POST /goal/add`로 `theora goal add`와 같은 검증·저장을 한다. `새 프로젝트`와 별도 release 카드는 넣지 않는다.
+**프로젝트 (스크린샷 5).** 왼쪽 표에 프로젝트 한 행(이름, 경로, 진행 `done/전체` %, 실행 수, 대기 수). 오른쪽 상세에 Goal 표(제목·id, 상태 배지 `open|blocked|done|closed`, 진행 n/m). Goal 카드에는 issue 링크·Task 진행과 issue 닫기 실패 안내를 보인다. 착륙 단계·PR 링크·landing/landed 배지는 없다 (task-to-main §5). 위쪽 `Goal 추가` 버튼은 선택 `design`(Markdown, 최대 256 KiB)을 포함한 Goal JSON 대화상자이며 `POST /goal/add`로 `theora goal add`와 같은 검증·저장을 한다. `새 프로젝트`와 별도 release 카드는 넣지 않는다.
 
 **사용량 (스크린샷 6).** 탭 넷 `Goal별 / 역할별 / 계정별 / 모델별`. 위쪽 요약은 사용자의 비용 지표 순서대로 **uncached 입력**(= input − cached) · 전체 입력(캐시 포함) · 출력 · run 수다. Goal별·역할별 표의 열도 같은 순서이며 막대는 uncached 입력 기준이다. 역할별은 run의 stage별 집계(`store.StageUsage`)다. 계정별은 provider 그룹(Codex·Claude·xAI)마다 계정 한 행: 창별 막대(라벨 칩 `5h`·`1주`·`1주 · Fable` 등, 사용률 %), 리셋까지 남은 시간. 오른쪽 상세에 플랜, credits 잔액(Codex), 각 창의 리셋 시각, 관측 시각("n분 전"), 마지막 조회 오류. 절대 토큰 한도·청구일·달러는 없다. 연결 안 된 provider는 "연결 안 됨"과 설정 화면 링크. 모델별은 `store.ModelUsage`로 `model_response`의 Provider·Model별 사용량과 해당 event의 `Tried`, `provider_tried` note의 시도를 합한다. `Tried`가 배열이 아니면(JSON null 포함) 항목이 없다. 모델이 없는 이전 응답은 `기록 전`이며 응답 수에는 넣지 않는다. 모델별 표·요약은 uncached 입력 · 전체 입력 · 출력 · 응답 수(모델이 있는 응답 event와 Tried 항목 수)이고 run 수·실패 열은 없다 (§17.15-5). 기간 선택은 넣지 않는다 (전체 누적). Jev가 활성이거나 사용 기록이 있으면(§17.35-3·§17.44) 모든 탭의 표 아래에 `Jev (TypeSafe)` 표(오늘·이번 달(UTC)·전체의 요청·입력·출력·추정 비용, 상한·상태, 잔액 대신 TypeSafe 콘솔 링크)를 두고 Goal별 표에 `Jev (추정)` 열을 더한다 (`/api/usage`의 `judge`와 행의 `jev`). 사이드바 한도 목록의 계정 카드 뒤에 `Jev` 줄(`/api/snapshot`의 `judge`: 이번 달 추정 비용, 상한이 있으면 `/ $<cap>`과 비율, 상태 `정상`·`한도 도달`·`인증 오류 (HTTP 401)`·`꺼짐`·`키 없음`, 콘솔 링크)을 둔다. 인증 오류는 엔진 자식이 `run.state`의 `judge_unauthorized`에 적고 키가 바뀌어 다시 판정하거나(§17.44) 다음 자식이 시작하며 지운다.
 
@@ -138,14 +138,15 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 | Maestro 한도 도달 | `limit:<goal>/<task>:<limit note의 event seq>` | `🧭 <goal>/<task> Maestro 한도 도달` |
 | Maestro 결정 (needs_input에 대한 `answer`, §17.5 Maestro 재량) | `decision:<goal>/<task>:<maestro run id>` | `🧭 Maestro 결정 T-<n> | <제목>` + 답 원문(1,500자까지) + "이의가 있으면 UI의 지시(tell)로 알려 주세요" |
 | Goal 완료 | `goal:<goal>` (`graph.GoalStatus`가 done이고 closed 아님) | `✅ G-<n> | <제목> 완료 (<n> Tasks)` |
-| 착륙 시작 (release 대체) | `land-start:<run id>` (running land run에 `gate` note가 있음) | `🚀 착륙 시작 G-<n> | <Goal title> PR #<pr>` + `goal/<goal> → <project.branch>` + `진행은 콘솔 Goal 카드에 보입니다` |
-| 착륙 결과 (release 대체) | `land:<run id>` (닫힌 land run. `interrupted`는 보내지 않는다) | 착륙 완료·같은 Goal fix/sync Task 등록 뒤 다시 착륙·수정 한도·실패의 문장 + PR URL(있을 때). 기존 release 키는 과거 기록용이다 |
+| issue 닫기 실패 | `issue-close:<event seq>` (마지막 Task의 merge 또는 goal_review run에 남긴 `issue_close_failed` note) | `⚠️ G-<n> | <goal-id>: main 병합됨, issue #<n>을 닫지 못함 — 직접 닫아 주세요` |
+
+착륙 시작·결과 알림과 LANDING 절은 없다. 기존 land·release 메시지 키는 과거 기록으로만 남긴다.
 
 **표 `telegram_messages`.** `(key TEXT PRIMARY KEY, chat_id INTEGER NOT NULL, message_id INTEGER NOT NULL, goal_id TEXT, task_id TEXT, sent_at TEXT NOT NULL)`. 연결 직후의 "기록만"은 `message_id` 0이다. 다른 chat을 연결해도 행은 지우지 않는다 (키는 사건 단위라 다시 보내지 않는다. 다시 연결하기 전 옛 chat으로 보낸 질문은 새 chat에 다시 오지 않으며 UI나 `/status`로 답한다).
 
 **받는 것.**
 - **답장.** `(chat_id, reply_to_message.message_id)`가 `input:` 키 행의 `(chat_id, message_id)`이면 `store.Answer(ref, text, "human")` 뒤 7471에 접속(wake)하고 "답변을 기록했습니다"로 답한다. 전이가 거부되면 "이미 처리됨: <오류 한 줄>". 다른 메시지에 대한 답장은 §17.13의 브리핑 요청으로 받는다.
-- **`/status`.** 한 메시지로 보낸다: 엔진 `running|stopped`(+ auth_paused·push_failed가 있으면 그 줄), Running Task들(`<goal>/<task> <stage> r<round> <경과>`), 받은편지함 개수와 needs_input 목록(Task id + 질문 첫 줄), 한도(provider마다 창 라벨·%·리셋까지 남은 시간·관측 시각. `quotas` 표를 읽기만 한다), LANDING의 착륙 대기·진행 Goal과 단계. 4,000자를 넘으면 목록을 자르고 `… 외 n개`.
+- **`/status`.** 한 메시지로 보낸다: 엔진 `running|stopped`(+ auth_paused·push_failed가 있으면 그 줄), Running Task들(`<goal>/<task> <stage> r<round> <경과>`), 받은편지함 개수와 needs_input 목록(Task id + 질문 첫 줄), 한도(provider마다 창 라벨·%·리셋까지 남은 시간·관측 시각. `quotas` 표를 읽기만 한다). LANDING 절은 없다. 4,000자를 넘으면 목록을 자르고 `… 외 n개`.
 - **`/help`.** 위 두 가지와 브리핑 요청 설명. 그 밖의 텍스트는 §17.13의 브리핑 요청으로 받는다.
 
 #### 17.11-5 HTTP 경로
@@ -154,7 +155,7 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 
 | 경로 | 내용 |
 | --- | --- |
-| `GET /api/snapshot` | `{project:{name,path,branch,release_branch}, engine:{state,pid,revision,ui_revision,next_ready,restarts,last_exit,auth_paused,push_failed}, counts:{blocked,running,ready,pending,done}, goals:[{id,title,status,closed,done,total,pr,issue,pr_url,issue_url,landed_commit,landing:{state,step,steps,text,run,task,started_at,finished_at}}], tasks:[…], inbox:[{kind,goal,task,title,text,at,url}], release:{run,pr,url,state,detail,at} 또는 null}`. `release`는 과거 release 기록용이며 현재 화면은 Goal별 `landing`을 쓴다 (land_step note 순서의 steps와 마지막 step, running의 finished_at은 null). Goal status는 `landing`·`landed`를 포함한다. `release.state`는 §17.9 상태 표시의 결과 칸(`running`·`merged`·`fix_goal`·`head_moved`·`fix_limit`·`nothing_to_release`·`failed`)이고 `detail`은 merged commit 12자·fix Goal id·failure 중 해당 값이다. `tasks`는 done이 아니고 closed Goal이 아닌 Task: `{goal,id,title,status,attempt,blocked_reason,touches,deps:[미완료 선행 id],stage,round,updated_at}` (`stage`·`round`는 running일 때 열린 run의 값). |
+| `GET /api/snapshot` | `{project:{name,path,branch}, engine:{state,pid,revision,ui_revision,next_ready,restarts,last_exit,auth_paused,push_failed}, counts:{blocked,running,ready,pending,done}, goals:[{id,title,seq,summary,status,closed,done,total,issue,issue_url,issue_wait,issue_close_failed}], tasks:[…], inbox:[{kind,goal,task,title,text,at,url}], judge:… 또는 null}`. Goal status는 `open|blocked|done|closed`이며 Task가 모두 done이면 Goal도 done이다. Goal 카드에는 issue 링크·Task 진행을 보이고 마지막 Task run의 `issue_close_failed` note로 직접 닫기 안내를 더한다. `project.release_branch`, Goal의 `pr`·`pr_url`·`landed_commit`·`landing`, 최상위 `release`는 없다 (task-to-main §5). `tasks`는 done이 아니고 closed Goal이 아닌 Task: `{goal,id,title,status,attempt,blocked_reason,touches,deps:[미완료 선행 id],stage,round,updated_at}` (`stage`·`round`는 running일 때 열린 run의 값). |
 | `GET /api/done?q=&page=` | 완료 화면 행과 전체 개수. |
 | `GET /api/task/<goal>/<task>` | Task 전체 필드, spec, 선행·후행, runs(개요 탭 열). |
 | `GET /api/log/<goal>/<task>?attempt=&run=&after=` | `[{run,header,open,events:[{seq,at,kind,label,text}]}]`. `open`은 run status가 `running`이면 true다. 행은 닫힌 run을 id 순으로 두고 그 뒤 열린 run을 id 순으로 둔다 (§17.19-3). `after`·`attempt`·`run`, header, event 요약은 그대로다. `after`(event seq)가 있으면 그 뒤 event만. 요약 규칙: `model_request` → label `요청`, text `items <n>개`. `model_response` → `응답`, `<provider>/<model>@<account key> in <input> / cached <cached> / out <output>` + 첫 message text 200자. provider·model·account 중 빠진 값이 있는 이전 event에는 접두어를 붙이지 않는다. `theora log`도 비원본 응답 줄의 payload 앞에 같은 접두어를 붙이며 원본은 그대로다. `tool_call` → 도구 이름, 인자 원문 160자. `tool_result` → `결과`, 첫 줄 160자 + 전체 길이. `note` → payload 최상위 키 이름(예 `needs_input`, `operator_answer`, `operator_action`)이 label이고, text는 그 값에서 사람이 읽을 부분(질문·답·사유. 없으면 JSON 160자). 자르기는 rune 경계이며 끝에 `…`. |

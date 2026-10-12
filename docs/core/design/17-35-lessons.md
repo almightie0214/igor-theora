@@ -25,7 +25,7 @@
 
 #### 17.35-1 교훈 파일 `theora.lessons.md`
 
-p2-goal-branch 7절로 대체됨.
+[p2-goal-branch 7절](../../design/p2-goal-branch.md)로 대체됨. 아래는 이전 파일·형식의 이력이며 현재 교훈 정본은 `.theora/lessons/`다. 착륙 fix Task의 쌍은 [task-to-main §4-5](../../design/task-to-main.md)의 Goal review run findings와 `goal-review` round 1 dispositions 쌍(`L<goal_review run>.<index>`)으로 대체한다.
 
 - **위치.** 대상 프로젝트 루트에 커밋된 `theora.lessons.md` (`theora.gate.json`과 같은 자리). 교훈은 그 저장소의 리뷰에서 나오므로 프로젝트에 속한다. 이 저장소의 첫 판은 이 절의 PR이 넣는다 (12유형, finding `1534.1`까지 116개 전부. 6.1-sol이 유형을 정하지 못한 3개는 Jev `choice`가 고른 `representation_misinterpretation`에 셌다).
 - **형식.** 첫 줄은 정확히 `<!-- theora-lessons through=<run>.<index> -->`다 (반영한 마지막 finding의 위치: review·release run id와 그 run의 `findings` 안 0부터의 순번. 17.35-4). 그 뒤에 `# Lessons`, 안내 문단 하나, 그리고 유형마다 `## <id> (<count>)` 제목과 그 아래 정확히 세 줄 `- When: `·`- Don't: `·`- Fix: `, 그리고 선택 넷째 줄 `- Merged: <id>, <id>`가 온다. `<id>`는 snake_case, `<count>`는 그 유형으로 분류된 finding 수다. `Merged`는 이 유형에 합쳐지거나 이름이 바뀐 옛 유형 id의 누적 목록이다 (한 번 쓴 id는 지우지 않고, 합쳐진 유형의 `Merged`도 넘겨받는다. 파일 전체에서 한 id는 제목이나 `Merged` 중 한 곳에만 나온다). 재발 판정(17.35-4 (e))이 옛 id로 받은 교훈을 찾는 데 쓴다. 전체 12,000자(rune) 이하, 유형 16개 이하.
@@ -59,7 +59,7 @@ p2-goal-branch 7절로 대체됨.
 
 #### 17.35-4 교훈 갱신: 역할 `curator`
 
-p2-goal-branch 7절로 대체됨.
+[p2-goal-branch 7절](../../design/p2-goal-branch.md)로 대체됨. 아래 curator Goal·gate·review·merge 절차는 이전 흐름의 이력이며 현재 curator는 슬롯 밖 digest run이다. 새 교훈 쌍은 Task review findings와 수정 dispositions, 또는 [task-to-main §4-5](../../design/task-to-main.md)의 Goal review run findings와 `goal-review` round 1 dispositions다. stable id는 `L<review 또는 goal_review run>.<index>`이며 그 뒤 round는 보통 Task review 쌍이다.
 
 여섯 번째 역할이며, §1.3·§17 머리의 "역할 추가" 금지는 이 역할에 한해 푼다 (`maestro`·`briefer`·`babysitter`와 같은 예외).
 

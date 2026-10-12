@@ -4,7 +4,7 @@
 
 ### 16.1 읽기 전용 UI (`theora ui`)
 
-> p2-goal-branch §8 표시: Goal 카드에 착륙 단계(sync·gate·review·merge)와 PR·issue 링크를 보이며 헤더 release 칩은 제거한다. 텍스트 `/status`도 CLI와 같은 LANDING 절(착륙 중·대기 Goal과 단계)을 쓴다.
+> task-to-main §5 표시: Goal 카드에는 issue 링크와 Task 진행을 보인다. 모든 Task가 done이면 Goal도 done이며 착륙 단계·landing/landed 배지·PR 링크·release 칩은 없다. 텍스트 `/status`도 CLI처럼 LANDING 절 없이 Task 상태를 보인다.
 
 - `.theora/data/core.sqlite3`를 열고 `127.0.0.1:7470`에 `http.Server`를 띄운다. 포트는 고정이다 (§8.1-2와 같은 이유로 설정 키를 늘리지 않는다). 사용 중이면 "7470 포트를 쓰는 프로세스를 종료하라"로 exit 1. `run.lock`은 잡지 않는다 (`status`·`log`와 같다). ctx 취소(Ctrl+C)에 `Shutdown`한다.
 - `Host` 헤더가 `127.0.0.1:7470`·`localhost:7470`이 아니면 403 (DNS rebinding으로 외부 페이지가 log를 읽지 못하게 한다). §17.3·§17.5·§17.11-5의 쓰기 경로는 POST, 그 밖은 GET만 받는다. 다른 메서드는 405(`Allow`에 허용 메서드), 모르는 경로는 404, 모든 응답에 `Cache-Control: no-store`.
