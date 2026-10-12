@@ -253,7 +253,7 @@ git checkout -b core/p1 main && git push -u origin core/p1
 
 **변경 허용 경로.** `core/engine/**`, `docs/core/DESIGN.md` §4(설계 결함 수정만).
 
-**완료 조건.** 모든 시나리오는 실제 임시 git 저장소 + 실제 `core/store` + 실제 `core/gitops`·`core/gate` + scripted fake provider + 가짜 시계로 돈다. gate 명령은 T04의 helper-process 패턴. 테스트 이름은 아래 그대로.
+**완료 조건.** 모든 시나리오는 가짜 Git(`fake_git_test.go`) + 실제 `core/store`·`core/gate` + scripted fake provider + 가짜 시계로 돈다. 실제 git E2E는 §3.3의 경계 대표뿐이다. gate 명령은 T04의 helper-process 패턴. 테스트 이름은 아래 그대로.
 
 1. `TestE2EHappyPathSingleTask` — 구현(파일 1개 작성)→gate→review pass→ff merge→done. main 전진, worktree 삭제, 6개 stage의 run 행(정확히 6행, ff라 병합 tree gate 없음)과 events 존재.
 2. `TestE2EDependencyOrder` — t1→t2. t2의 base_commit == t1의 merged_commit.

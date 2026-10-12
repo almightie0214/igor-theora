@@ -150,6 +150,7 @@
 
 - 테스트 삭제. 모든 변경은 형태 전환이며 케이스 수는 유지한다 (조사에서 지울 만한 테스트는 나오지 않았다, 0절).
 - **fake Git 전부.** DESIGN §3.3과 IMPLEMENTER-BRIEF §4가 금지한다. lifecycle 테스트의 fake는 엔진이 `*gitops.Repo`를 직접 쓰는 19곳(`capture_sync.go`, `conflict*.go`, `head_sync.go`, `inherit*.go`, `land_tasks.go`, `merge*.go`, `release.go`, `restart*.go`)의 interface 라우팅까지 필요하다. 규칙 개정·이음새 재구성·계약 테스트·분류표 기준 정리를 담은 다음 안(`test-git-diet` 초안)은 이 Goal의 측정 뒤에 결정한다.
+  (fake-git-tests가 한다)
 - `merge.go` `advance`의 project-branch 경로(항상 `goal/<g>`만 넘어와 닿지 않는다)와 `stashAnswer` 삭제. production 정리라 다음 안에 둔다.
 - gate 동시 실행 상한·`-p`·`-parallel` 조정 (사용자 결정: 먼저 gate를 정리한 뒤 판단).
 - `rev-parse`·`worktree list`·`FileAt`의 일반 캐시 (§17.41 후속 과제; 이 Goal은 tick마다 반복되는 설계 동기화 질의만 없앤다).
