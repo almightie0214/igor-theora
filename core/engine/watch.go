@@ -113,7 +113,7 @@ func (e *Engine) watchFailure(w *attemptState, err error) {
 }
 
 func watchPacket(a *attemptState, trigger, trace string, number int) string {
-	return fmt.Sprintf("# Goal\n\nTitle: %s\n\n%s\n\n# Task\n\nID: %s\nTitle: %s\n\n%s\n\nTouches: %q\nAttempt: %d\nRound: %d\n\n# Trigger\n\n%s\nCheck %d of at most 3 per run.\n\n# Trace\n\n%s\n\n# Finish\n\nCall nudge for a grounded deviation from the Task; otherwise call ok.\n", a.packet.GoalTitle, a.packet.GoalSpec, a.task.ID, a.task.Title, a.task.Spec, a.task.Touches, a.task.Attempt, a.round, trigger, number, trace)
+	return fmt.Sprintf("# Goal\n\nTitle: %s\n\n%s\n\n# Task\n\nID: %s\nTitle: %s\n\n%s\n\nTouches: %q\nAllowed: %q\nAttempt: %d\nRound: %d\n\n# Trigger\n\n%s\nCheck %d of at most 2 per run.\n\n# Trace\n\n%s\n\n# Finish\n\nCall nudge for a grounded deviation from the Task; otherwise call ok.\n", a.packet.GoalTitle, a.packet.GoalSpec, a.task.ID, a.task.Title, a.task.Spec, a.task.Touches, a.task.Allowed, a.task.Attempt, a.round, trigger, number, trace)
 }
 
 func (e *Engine) resetWatch(ctx context.Context) error {

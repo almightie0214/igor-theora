@@ -32,7 +32,7 @@ loop:
   if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
   for call in calls (순서대로, 병렬 없음):
      if call.Name == skill → 이번 run에 읽은 skill 본문을 반환 (§7.3), 계속
-     if call.Name == submit/ask_user → 미결 방향 점검(§17.28-2); nudge면 tool_error 출력과 # Direction check를 붙이고 다음 요청 (뒤의 call 무시)
+     if call.Name == submit → 방향 점검(§17.28-2); nudge면 tool_error 출력과 # Direction check를 붙이고 다음 요청 (뒤의 call 무시)
      if call.Name == submit/submit_review/ask_user/ok/nudge → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
      out = tool 실행 (§7.3) ; items += function_call_output(out)
   무진전 검사(§7.6)
