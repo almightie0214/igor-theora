@@ -13,7 +13,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/release"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -64,7 +63,7 @@ func (e *Engine) appendTaskLessons(ctx context.Context, a *attemptState) error {
 	if err != nil {
 		return err
 	}
-	source, findings, err := e.landLessonFindings(ctx, a)
+	source, findings, err := e.goalLessonFindings(ctx, a)
 	if err != nil {
 		return err
 	}
@@ -130,7 +129,7 @@ func (e *Engine) appendFixedLessons(a *attemptState, run store.Run, source int64
 	return nil
 }
 
-func (e *Engine) landLessonFindings(ctx context.Context, a *attemptState) (int64, []agent.Finding, error) {
+func (e *Engine) goalLessonFindings(ctx context.Context, a *attemptState) (int64, []agent.Finding, error) {
 	if a.task.ID == "goal-review" {
 		run, err := e.deps.Store.LastRun(ctx, ref(a.task), "goal_review")
 		if errors.Is(err, store.ErrRunNotFound) {
@@ -145,27 +144,7 @@ func (e *Engine) landLessonFindings(ctx context.Context, a *attemptState) (int64
 		}
 		return run.ID, value.Findings, nil
 	}
-	before := int64(1<<63 - 1)
-	for {
-		run, err := e.deps.Store.PriorLandRun(ctx, before, a.task.GoalID)
-		if errors.Is(err, store.ErrRunNotFound) {
-			return 0, nil, nil
-		}
-		if err != nil {
-			return 0, nil, err
-		}
-		before = run.ID
-		if run.Result == "" {
-			continue
-		}
-		var value release.Result
-		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
-			return 0, nil, err
-		}
-		if value.AddedTask == a.task.ID && value.Needs == "fix" {
-			return run.ID, value.Findings, nil
-		}
-	}
+	return 0, nil, nil
 }
 
 func lessonText(id string, a *attemptState, run store.Run, finding agent.Finding, disposition agent.Disposition) string {

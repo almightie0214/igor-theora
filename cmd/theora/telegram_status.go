@@ -51,16 +51,6 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 		return "", err
 	}
 	sections := []telegramSection{{title: engine}, running, inbox, quota}
-	landing := telegramSection{title: "LANDING"}
-	for _, g := range snapshot.Goals {
-		if g["status"] == "landing" {
-			r := g["landing"].(consoleRow)
-			landing.items = append(landing.items, fmt.Sprintf("G-%d %s  %s  %s", g["seq"], g["title"], r["text"], r["step"]))
-		}
-	}
-	if len(landing.items) > 0 {
-		sections = append(sections, landing)
-	}
 	return telegramStatusSections(sections), nil
 }
 

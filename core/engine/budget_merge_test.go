@@ -352,38 +352,3 @@ func TestBudgetCaptureSyncLeavesOtherConflicts(t *testing.T) {
 		t.Fatal(got)
 	}
 }
-
-func TestBudgetSyncTaskPrepare(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.write("theora.budget.json", engineBudgetText(100, 50))
-	f.write("t1.txt", "base\n")
-	f.gitCmd("add", "-A")
-	f.gitCmd("commit", "-qm", "Base budget and file")
-	f.base = f.gitCmd("rev-parse", "HEAD")
-	f.gitCmd("push", "fixture", "main")
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
-		return budgetAndFile("candidate\n"), nil
-	})
-	prepareRelease(f)
-	f.gitCmd("checkout", "-b", "external-budget", "main")
-	f.write("theora.budget.json", engineBudgetText(100, 70))
-	f.write("t1.txt", "upstream\n")
-	f.gitCmd("add", "-A")
-	f.gitCmd("commit", "-qm", "External budget and file")
-	f.gitCmd("push", "fixture", "HEAD:main")
-	f.gitCmd("checkout", "main")
-	f.provider.set("sync-1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		checkPreparedBudget(t, f, filepath.Join(f.dir, ".theora", "worktrees", "g1--sync-1--a1"))
-		return writeSubmit("t1.txt", "candidate and upstream\n"), nil
-	})
-	enableRelease(f)
-	landOnce(f)
-	if task := f.task("sync-1"); strings.Join(task.Touches, ",") != "t1.txt" || strings.Contains(task.Spec, "theora.budget.json") {
-		t.Fatalf("budget included in sync task: %+v", task)
-	}
-	f.done()
-	if got := f.gitCmd("show", "goal/g1:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
-		t.Fatal(got)
-	}
-}

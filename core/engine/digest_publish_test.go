@@ -17,7 +17,10 @@ func TestDigestArchiveInterruptionKeepsCurrentEdition(t *testing.T) {
 	f.write(".theora/lessons/digest.md", before)
 	seedCurator(f, 20)
 	id := stageDigestEdition(t, f, before)
-	reopenLand(t, f)
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
 	rows := curateRuns(t, f)
 	if len(rows) != 1 || rows[0].ID != id || rows[0].Failure != graph.Interrupted {
 		t.Fatal("curate run not reset", rows)

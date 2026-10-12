@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func TestPacketShowsLandingGoal(t *testing.T) {
+func TestPacketHasNoLandingGoal(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	path := filepath.Join(t.TempDir(), "brief.sqlite3")
@@ -28,7 +28,7 @@ func TestPacketShowsLandingGoal(t *testing.T) {
 	finishSource(t, s, graph.TaskRef{GoalID: "g", ID: "t"})
 	in := PacketInput{Briefing: store.Briefing{Text: "Status"}, Now: time.Date(2026, 10, 10, 0, 0, 0, 0, time.UTC)}
 	packet, err := Packet(ctx, s, in)
-	if err != nil || !strings.Contains(packet, "g\tlanding\t-\t-\t-\t-\n") {
+	if err != nil || strings.Contains(packet, "landing") {
 		t.Fatalf("landing missing: packet=%s err=%v", packet, err)
 	}
 	if strings.Contains(packet, "g/t\tdone") {

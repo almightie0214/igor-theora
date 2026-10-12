@@ -50,7 +50,7 @@ func TestReadyIndependentTasksAcrossGoals(t *testing.T) {
 	}
 }
 
-func TestGoalDisplayLandingLanded(t *testing.T) {
+func TestGoalStatusFromTasks(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		tasks  []Task
@@ -65,20 +65,8 @@ func TestGoalDisplayLandingLanded(t *testing.T) {
 		{"closed", []Task{{Status: Done}, {Status: Blocked, BlockedReason: "closed: stopped"}}, "closed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			for _, landed := range []bool{false, true} {
-				want := tc.status
-				if want == "done" {
-					want = "landing"
-					if landed {
-						want = "landed"
-					}
-				}
-				if got := GoalDisplay(tc.tasks, landed); got != want {
-					t.Fatalf("landed=%t display=%s want=%s", landed, got, want)
-				}
-				if got := GoalStatus(tc.tasks); got != tc.status {
-					t.Fatalf("GoalStatus changed: %s want=%s", got, tc.status)
-				}
+			if got := GoalStatus(tc.tasks); got != tc.status {
+				t.Fatalf("GoalStatus = %s want=%s", got, tc.status)
 			}
 		})
 	}

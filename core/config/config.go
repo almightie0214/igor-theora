@@ -68,7 +68,6 @@ type Roles struct {
 }
 
 type Limits struct {
-	LandGate               bool     `json:"land_gate"`
 	SharedPaths            []string `json:"shared_paths"`
 	MaxParallelTasks       int      `json:"max_parallel_tasks"`
 	MaxAttempts            int      `json:"max_attempts"`
@@ -118,7 +117,6 @@ func Default(projectPath, roleContracts string) Config {
 			Briefer:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Limits: Limits{
-			LandGate:         true,
 			SharedPaths:      []string{"docs/", "theora.budget.json"},
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
@@ -152,6 +150,9 @@ func Parse(path string, data []byte) (Config, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
 	}
+	if err := rejectLandGate(fields); err != nil {
+		return Config{}, err
+	}
 	var project map[string]json.RawMessage
 	if err := json.Unmarshal(fields["project"], &project); len(fields["project"]) > 0 && err != nil {
 		return Config{}, err
@@ -183,6 +184,24 @@ func Parse(path string, data []byte) (Config, error) {
 		return Config{}, err
 	}
 	return cfg, nil
+}
+
+func rejectLandGate(fields map[string]json.RawMessage) error {
+	for key, raw := range fields {
+		if !strings.EqualFold(key, "limits") {
+			continue
+		}
+		var limits map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &limits); err != nil {
+			return err
+		}
+		for key := range limits {
+			if strings.EqualFold(key, "land_gate") {
+				return fmt.Errorf("land_gate는 task-to-main으로 없어졌다: limits에서 지운다")
+			}
+		}
+	}
+	return nil
 }
 
 // DefaultRoles locates roles in the source checkout, or projectPath for trimmed builds.

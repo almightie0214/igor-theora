@@ -15,19 +15,18 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func TestTelegramStatusIncludesEngineAndRelease(t *testing.T) {
+func TestTelegramStatusIncludesEngineAndTasks(t *testing.T) {
 	t.Parallel()
 	b, s, _ := newTelegramTest(t)
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	seedRun(t, s, "implement", 1)
-	seedLandingGoal(t, s, "waiting", false)
 	writeTestFile(t, filepath.Join(b.project, ".theora", "data", "run.state"), fmt.Sprintf(`{"parent":{"pid":%d},"auth_paused":{"provider":"claude","since":"2026-01-01T00:00:00Z"},"push_failed":{"count":2}}`, os.Getpid()))
 	text, err := telegramStatus(context.Background(), s, b.project, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "T-3 implement r1", "LANDING", "G-4 Goal  착륙 대기"} {
+	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "T-3 implement r1"} {
 		if !strings.Contains(text, part) {
 			t.Fatal(part, text)
 		}

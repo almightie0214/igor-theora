@@ -43,57 +43,6 @@ func TestStoreGoalDesignRoundTrip(t *testing.T) {
 	}
 }
 
-func TestStoreAddTaskRequiresTouches(t *testing.T) {
-	s := newStore(t)
-	addDesignGoal(t, s, "g", "design", true)
-	before := goalUpdateSnapshot(t, s)
-	for _, touches := range [][]string{nil, {}} {
-		err := s.AddTask(context.Background(), "g", graph.Task{ID: "fix", Title: "fix", Spec: "fix", Touches: touches})
-		var se *graph.SpecError
-		if !errors.As(err, &se) || se.Rule != "touches_required" || se.Path != "$.touches" {
-			t.Fatal(err)
-		}
-		if before != goalUpdateSnapshot(t, s) {
-			t.Fatal("rejected task changed storage")
-		}
-	}
-}
-
-func TestStoreAddTaskRejectsLandedGoal(t *testing.T) {
-	s := newStore(t)
-	ctx := context.Background()
-	addDesignGoal(t, s, "g", "design", true)
-	before := mustGoalTasks(t, s, "g")
-	if len(before) != 1 {
-		t.Fatal(before)
-	}
-	added := graph.Task{ID: "fix-1", Title: "fix", Spec: "fix spec", Status: graph.Running, Attempt: 4, Touches: []string{"core/store/"}}
-	if err := s.AddTask(ctx, "g", added); err != nil {
-		t.Fatal(err)
-	}
-	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "fix-1"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertReadyTask(t, task, before[0].Seq)
-	if err := s.AddTask(ctx, "g", added); err == nil {
-		t.Fatal("duplicate task accepted")
-	}
-	if err := s.AddTask(ctx, "missing", added); !errors.Is(err, ErrGoalNotFound) {
-		t.Fatalf("missing goal: %v", err)
-	}
-	if _, err := s.db.Exec("UPDATE goals SET landed_commit=? WHERE id=?", "abc123def456", "g"); err != nil {
-		t.Fatal(err)
-	}
-	snapshot := goalUpdateSnapshot(t, s)
-	err = s.AddTask(ctx, "g", graph.Task{ID: "fix-2", Title: "later", Spec: "later", Touches: []string{"core/store/"}})
-	assertLandedRejected(t, err)
-	tasks := mustGoalTasks(t, s, "g")
-	if len(tasks) != 2 || snapshot != goalUpdateSnapshot(t, s) {
-		t.Fatalf("landed add changed store: %+v", tasks)
-	}
-}
-
 func TestGoalUpdateChangesDesign(t *testing.T) {
 	s := newStore(t)
 	addDesignGoal(t, s, "g", "v1", true)
@@ -101,7 +50,10 @@ func TestGoalUpdateChangesDesign(t *testing.T) {
 	assertDesignUpdate(t, s, designGoalJSON(t, "g", "v1", true), "maestro", "v1", 1)
 	assertDesignUpdate(t, s, designGoalJSON(t, "g", "v1", false), "human", "v1", 0)
 	assertDesignUpdate(t, s, designGoalJSON(t, "g", "", true), "human", "", 1)
-	if _, err := s.db.Exec("UPDATE goals SET design=?,landed_commit=? WHERE id=?", "kept", "abc123def456", "g"); err != nil {
+	if _, err := s.db.Exec("UPDATE goals SET design=? WHERE id=?", "kept", "g"); err != nil {
+		t.Fatal(err)
+	}
+	if err := completeGoal(t, s, "g"); err != nil {
 		t.Fatal(err)
 	}
 	before := goalUpdateSnapshot(t, s)
@@ -146,7 +98,7 @@ func assertReadyTask(t *testing.T, task graph.Task, beforeSeq int) {
 
 func assertLandedRejected(t *testing.T, err error) {
 	var se *graph.SpecError
-	if !errors.As(err, &se) || se.Rule != "goal_landed" {
+	if !errors.As(err, &se) || se.Rule != "goal_completed" {
 		t.Fatalf("landed: %v", err)
 	}
 }

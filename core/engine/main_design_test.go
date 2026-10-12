@@ -18,7 +18,11 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 	for _, body := range []string{"", "Design A\n", "Design A\r\n"} {
 		t.Run(body, func(t *testing.T) {
 			t.Parallel()
-			f := newFixture(t, oneTask(), nil)
+			tasks := append(oneTask(), graph.Task{ID: "pending", Title: "Pending", Spec: "Wait", Touches: []string{"pending.txt"}, Status: graph.Pending})
+			f := newFixture(t, tasks, []graph.Edge{{From: "t1", To: "pending"}})
+			f.provider.set("pending/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				return response(toolCall("ask_user", map[string]any{"question": "Keep Goal open for design updates"})), nil
+			})
 			updateDesign(t, f, body)
 			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				goal, err := f.db.Goal(f.ctx, "g1")

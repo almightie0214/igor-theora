@@ -14,7 +14,7 @@ import (
 // UpdateGoal validates the same JSON as goal add, then atomically changes only
 // titles, summary, design, specs, task briefs and allowed paths. Missing keys keep
 // stored design/brief/allowed values; empty design, null brief or empty allowed
-// clears that field. A landed goal is rejected. The count is changed records
+// clears that field. A completed goal is rejected. The count is changed records
 // (one Goal and/or its Tasks), not changed fields. Existing
 // attempt packets are value snapshots; subsequent attempts read the new values
 // through Goals and Task.
@@ -32,15 +32,14 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 	}
 	defer rollback(tx, &err)
 	var old graph.Goal
-	var landed string
-	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary,design,landed_commit FROM goals WHERE id=?", goal.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary, &old.Design, &landed)
+	err = tx.QueryRowContext(ctx, "SELECT id,title,spec,summary,design FROM goals WHERE id=?", goal.ID).Scan(&old.ID, &old.Title, &old.Spec, &old.Summary, &old.Design)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 0, &graph.SpecError{Rule: "goal_unregistered", Path: "$.id", Detail: "goal is not registered"}
 	}
 	if err != nil {
 		return 0, fmt.Errorf("read goal for update: %w", err)
 	}
-	if err = landedGoalError(landed); err != nil {
+	if err = rejectCompletedGoal(ctx, tx, goal.ID); err != nil {
 		return 0, err
 	}
 	if !goal.SummarySet {

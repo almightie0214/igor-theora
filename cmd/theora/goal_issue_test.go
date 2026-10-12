@@ -230,7 +230,7 @@ func TestGoalIssueCommandClosesDuplicate(t *testing.T) {
 func TestGoalIssueCommandRejectsLandedAndMissing(t *testing.T) {
 	dir, s, service, h, _ := issueSetup(t)
 	seedIssueGoal(t, s)
-	if err := s.MarkGoalLanded(context.Background(), "g", "head", "Design"); err != nil {
+	if err := completeIssueGoal(t, s); err != nil {
 		t.Fatal(err)
 	}
 	for _, id := range []string{"g", "absent"} {
@@ -253,7 +253,7 @@ func TestGoalIssueCommandFailureAndWriteError(t *testing.T) {
 	assertGoalIssue(t, s, 0)
 	h.failures = 0
 	h.onCreate = func() {
-		if err := s.MarkGoalLanded(context.Background(), "g", "head", "Design"); err != nil {
+		if err := completeIssueGoal(t, s); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -312,7 +312,7 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 	return f
 }
 func fixtureLimits() Limits {
-	return Limits{LandGate: true, MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
+	return Limits{MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 		MaxTotalTokens: 4000000, NoProgressWindow: 4,
 		MaxRunDuration: 2 * time.Hour, RunTimeout: 15 * time.Minute,
 		TickInterval:           5 * time.Second,
@@ -487,7 +487,6 @@ func (f *fixture) waitJobs() {
 		f.e.mu.Lock()
 		defer f.e.mu.Unlock()
 		pending := f.e.maestro != nil && len(f.e.maestro.done) == 0
-		pending = pending || (f.e.release != nil && len(f.e.release.done) == 0)
 		pending = pending || (f.e.goalReview != nil && len(f.e.goalReview.done) == 0)
 		pending = pending || (f.e.curator != nil && len(f.e.curator.done) == 0)
 		for _, j := range f.e.active {

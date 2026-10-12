@@ -117,10 +117,15 @@ func TestStoreWritesRecordBy(t *testing.T) {
 				t.Fatalf("close: %d %v", n, err)
 			}
 			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "close_goal", "reason": "replaced"}, 2)
+			// Keep one unexecuted Task open while editing the Goal card.
+			if err := s.Retry(ctx, graph.TaskRef{GoalID: "g", ID: "b"}, by); err != nil {
+				t.Fatal(err)
+			}
 			data := strings.Replace(updateOriginal, "goal spec", "changed goal", 1)
 			if n, err := s.UpdateGoal(ctx, []byte(data), by); err != nil || n != 1 {
 				t.Fatalf("update: %d %v", n, err)
 			}
+			moveTask(t, s, graph.TaskRef{GoalID: "g", ID: "b"}, graph.Event{Kind: graph.Close, Reason: "replaced"})
 			checkActionNote(t, s, latest, "operator_action", map[string]any{"by": by, "action": "update_goal"}, 3)
 			events, err := s.Events(ctx, latest)
 			if err != nil || !strings.Contains(events[2].Payload, `"changed":{"goal":{"spec":"changed goal","title":"goal"}}`) {

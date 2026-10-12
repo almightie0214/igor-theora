@@ -10,50 +10,6 @@ import (
 	"strings"
 )
 
-// GoalBranch is refs/heads/goal/<id>. The theora/ prefix belongs to task refs.
-func GoalBranch(goal string) (string, error) {
-	if goal == "" || strings.Contains(goal, "/") || strings.ContainsAny(goal, " \t") || strings.HasPrefix(goal, "-") {
-		return "", errors.New("goal id")
-	}
-	name := "goal/" + goal
-	if err := goalBranchName(name); err != nil {
-		return "", err
-	}
-	return name, nil
-}
-
-func goalBranchName(branch string) error {
-	if branch == "" || strings.HasPrefix(branch, "-") || strings.ContainsAny(branch, " \t") {
-		return errors.New("goal branch name")
-	}
-	if branch == "theora" || strings.HasPrefix(branch, "theora/") {
-		return errors.New("goal branch overlaps task refs")
-	}
-	return nil
-}
-
-// CreateGoalBranch creates refs/heads/<branch> at commit when the branch is absent.
-// An existing branch is left unchanged. Names under theora/ are rejected.
-func (r *Repo) CreateGoalBranch(ctx context.Context, branch, commit string) (string, error) {
-	if err := goalBranchName(branch); err != nil {
-		return "", err
-	}
-	if err := r.checkRef(ctx, branch); err != nil {
-		return "", err
-	}
-	if err := commitID(commit); err != nil {
-		return "", err
-	}
-	head, ok, err := r.BranchHead(ctx, branch)
-	if err != nil || ok {
-		return head, err
-	}
-	if _, err := r.run(ctx, r.path, nil, nil, "branch", branch, commit); err != nil {
-		return "", err
-	}
-	return commit, nil
-}
-
 // RemoteHead reads refs/remotes/<remote>/<branch> after a fetch.
 func (r *Repo) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
 	if remote == "" || strings.HasPrefix(remote, "-") || strings.ContainsAny(remote, " \t") {
@@ -73,31 +29,11 @@ func (r *Repo) RemoteHead(ctx context.Context, remote, branch string) (string, e
 	return id, nil
 }
 
-// CasBranch moves refs/heads/<branch> only when it still points at expected.
-// Goal branches are not checked out, so this does not touch a working tree.
-func (r *Repo) CasBranch(ctx context.Context, branch, next, expected string) error {
-	if err := r.checkRef(ctx, branch); err != nil {
-		return err
+func designGoalID(goal string) error {
+	if goal == "" || strings.ContainsAny(goal, "/\\\\ \t\r\n") || strings.HasPrefix(goal, "-") || goal == "." || goal == ".." {
+		return errors.New("goal id")
 	}
-	repo, err := r.WithBranch(ctx, branch)
-	if err != nil {
-		return err
-	}
-	if err := repo.requireForward(ctx, next, expected); err != nil {
-		return err
-	}
-	_, err = r.run(ctx, r.path, nil, nil, "update-ref", "refs/heads/"+branch, next, expected)
-	if err == nil {
-		return nil
-	}
-	actual, ok, readErr := r.BranchHead(ctx, branch)
-	if readErr != nil {
-		return errors.Join(err, readErr)
-	}
-	if ok && actual != expected {
-		return &ErrBranchMoved{Actual: actual}
-	}
-	return err
+	return nil
 }
 
 // PrepareGoalDesign builds an unpublished initial head from the selected commit.
@@ -122,7 +58,7 @@ func (r *Repo) PrepareGoalDesign(ctx context.Context, start string) (string, err
 
 // CommitGoalDesign writes docs/design/<goal>.md in the integration worktree and commits it.
 func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string) (string, error) {
-	if _, err := GoalBranch(goal); err != nil {
+	if err := designGoalID(goal); err != nil {
 		return "", err
 	}
 	path, err := r.integrationDesignTree(ctx, worktree)
@@ -165,7 +101,7 @@ func (r *Repo) commitDesignFile(ctx context.Context, path, goal, rel, hash strin
 // LatestDesignHash reads only the most recent exact Design subject. A Task's
 // subsequent file edit does not erase publication identity.
 func (r *Repo) LatestDesignHash(ctx context.Context, goal, head string) (string, error) {
-	if _, err := GoalBranch(goal); err != nil {
+	if err := designGoalID(goal); err != nil {
 		return "", err
 	}
 	if err := commitID(head); err != nil {
@@ -188,134 +124,6 @@ func (r *Repo) LatestDesignHash(ctx context.Context, goal, head string) (string,
 		return "", nil // Never use an older publication's hash.
 	}
 	return "", nil
-}
-
-// GoalDesignBase reports whether this Goal wrote a design after branching from main.
-// A matching subject already on main does not belong to this Goal's branch.
-// main is the landing snapshot, or a project branch whose cached upstream head
-// is used by the engine without fetching or moving the user's checkout.
-func (r *Repo) GoalDesignBase(ctx context.Context, goal, head, main string) (string, bool, error) {
-	if _, err := GoalBranch(goal); err != nil {
-		return "", false, err
-	}
-	if err := commitID(head); err != nil {
-		return "", false, err
-	}
-	if err := revisionArgument(main); err != nil {
-		return "", false, err
-	}
-	// Exclude inherited project-branch history before consulting publication
-	// metadata. An unowned file needs no upstream, even when main has a Design
-	// commit with this Goal's subject.
-	base, _, err := r.MergeBase(ctx, head, main)
-	if err != nil {
-		return "", false, err
-	}
-	written, err := r.hasGoalDesign(ctx, goal, base+".."+head)
-	if err != nil || !written || commitID(main) == nil {
-		return base, written, err
-	}
-	// Local main can be behind the fetched main used by prepare. Its range can
-	// include inherited remote commits, so use that snapshot before any reset.
-	main, err = r.goalDesignMain(ctx, main)
-	if err != nil {
-		return "", false, err
-	}
-	base, _, err = r.MergeBase(ctx, head, main)
-	if err != nil {
-		return "", false, err
-	}
-	written, err = r.hasGoalDesign(ctx, goal, base+".."+head)
-	return base, written, err
-}
-
-func (r *Repo) hasGoalDesign(ctx context.Context, goal, revision string) (bool, error) {
-	out, err := r.run(ctx, r.path, nil, nil, "log", "--format=%s", "--fixed-strings", "--grep=Design "+goal, revision, "--")
-	if err != nil {
-		return false, err
-	}
-	for _, subject := range strings.Split(string(out), "\n") {
-		if subject == "Design "+goal {
-			return true, nil
-		}
-	}
-	return false, nil
-}
-
-func (r *Repo) goalDesignMain(ctx context.Context, main string) (string, error) {
-	if commitID(main) == nil {
-		return main, nil
-	}
-	remote, ok, err := r.Upstream(ctx, main)
-	if err != nil {
-		return "", err
-	}
-	if !ok {
-		return "", errors.New("Goal design requires the project branch upstream")
-	}
-	return r.RemoteHead(ctx, remote, main)
-}
-
-// ResetGoalDesign restores the branch-point contents, deleting a file that was
-// introduced by the Goal when the branch point has no such file.
-func (r *Repo) ResetGoalDesign(ctx context.Context, worktree, goal, base string) (string, error) {
-	if _, err := GoalBranch(goal); err != nil {
-		return "", err
-	}
-	path, err := r.integrationDesignTree(ctx, worktree)
-	if err != nil {
-		return "", err
-	}
-	rel := "docs/design/" + goal + ".md"
-	body, err := r.FileAt(ctx, base, rel)
-	if err == nil {
-		return r.writeDesignFile(ctx, path, goal, string(body))
-	}
-	if !errors.Is(err, ErrFileNotFound) {
-		return "", err
-	}
-	if err := r.designIndex(ctx, path, rel); err != nil {
-		return "", err
-	}
-	root, err := os.OpenRoot(path)
-	if err != nil {
-		return "", err
-	}
-	err = root.Remove(rel)
-	closeErr := root.Close()
-	if err != nil && !os.IsNotExist(err) {
-		return "", errors.Join(err, closeErr)
-	}
-	if closeErr != nil {
-		return "", closeErr
-	}
-	if os.IsNotExist(err) {
-		return r.commitDesignFile(ctx, path, goal, rel, "")
-	}
-	if _, err := r.run(ctx, path, nil, nil, "add", "--", rel); err != nil {
-		return "", err
-	}
-	return r.commitDesignFile(ctx, path, goal, rel, "")
-}
-
-// designIndex rejects tracked links even on checkouts with core.symlinks=false.
-// Such entries look like ordinary files to the filesystem, but are still links
-// in the design's source tree and must not be replaced with design contents.
-func (r *Repo) designIndex(ctx context.Context, path, rel string) error {
-	out, err := r.run(ctx, path, nil, nil, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", "docs", "docs/design", rel)
-	if err != nil {
-		return err
-	}
-	for _, entry := range nulNames(out) {
-		header, name, _ := strings.Cut(entry, "\t")
-		if name != "docs" && name != "docs/design" && name != rel {
-			continue
-		}
-		if strings.HasPrefix(header, "120000 ") {
-			return errors.New("design path must not contain tracked links")
-		}
-	}
-	return nil
 }
 
 // Root confines operations even if a path changes after inspection. Replacing
@@ -369,4 +177,21 @@ func (r *Repo) integrationDesignTree(ctx context.Context, worktree string) (stri
 		return "", err
 	}
 	return path, nil
+}
+
+func (r *Repo) designIndex(ctx context.Context, path, rel string) error {
+	out, err := r.run(ctx, path, nil, nil, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", "docs", "docs/design", rel)
+	if err != nil {
+		return err
+	}
+	for _, entry := range nulNames(out) {
+		header, name, _ := strings.Cut(entry, "\t")
+		if name != "docs" && name != "docs/design" && name != rel {
+			continue
+		}
+		if strings.HasPrefix(header, "120000 ") {
+			return errors.New("design path must not contain tracked links")
+		}
+	}
+	return nil
 }

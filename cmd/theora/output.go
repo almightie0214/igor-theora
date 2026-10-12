@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"sort"
@@ -46,7 +45,7 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 		if goalIssueWait(goal) {
 			note = "issue 없음 — 대기"
 		}
-		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t%s\t-\n", goal.Seq, goal.ID, graph.GoalDisplay(tasks, goal.LandedCommit != ""), note)
+		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t%s\t-\n", goal.Seq, goal.ID, graph.GoalStatus(tasks), note)
 		for _, task := range tasks {
 			if err := taskRow(ctx, s, task, table); err != nil {
 				return err
@@ -59,125 +58,7 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	if err := landingOutput(ctx, s, args, out); err != nil {
-		return err
-	}
 	return maestroOutput(ctx, s, args, out, project...)
-}
-
-type releaseView struct {
-	MergedCommit     string `json:"merged_commit"`
-	FixGoal          string `json:"fix_goal"`
-	HeadMoved        bool   `json:"head_moved"`
-	FixLimit         bool   `json:"fix_limit"`
-	NothingToRelease bool   `json:"nothing_to_release"`
-}
-
-func releaseOutput(ctx context.Context, s *store.Store, out io.Writer) error {
-	run, err := s.LatestReleaseRun(ctx)
-	if errors.Is(err, store.ErrRunNotFound) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	view, steps, err := releaseRunView(ctx, s, run)
-	if err != nil {
-		return err
-	}
-	at := run.FinishedAt
-	if run.Status == "running" {
-		at = run.StartedAt
-	}
-	var b strings.Builder
-	fmt.Fprintf(&b, "\nRELEASE\n%s  %s\n", releaseLabel(run, view, steps), at.Format(time.RFC3339))
-	if view.FixGoal != "" {
-		tasks, err := s.Tasks(ctx, view.FixGoal)
-		if err != nil {
-			return err
-		}
-		if status := graph.GoalStatus(tasks); status != "done" {
-			fmt.Fprintf(&b, "fix goal %s  %s\n", view.FixGoal, status)
-		}
-	}
-	_, err = io.WriteString(out, b.String())
-	return err
-}
-
-func releaseRunView(ctx context.Context, s *store.Store, run store.Run) (releaseView, []string, error) {
-	var view releaseView
-	if run.Result != "" {
-		if err := json.Unmarshal([]byte(run.Result), &view); err != nil {
-			return releaseView{}, nil, fmt.Errorf("read release run %d result: %w", run.ID, err)
-		}
-	}
-	events, err := s.Events(ctx, run.ID)
-	if err != nil {
-		return releaseView{}, nil, err
-	}
-	return view, releaseStepNotes(events), nil
-}
-
-func releaseStepNotes(events []store.Event) []string {
-	steps := []string{}
-	seen := map[string]bool{}
-	for _, event := range events {
-		if event.Kind != "note" {
-			continue
-		}
-		var note struct {
-			Step string `json:"release_step"`
-		}
-		if json.Unmarshal([]byte(event.Payload), &note) != nil || note.Step == "" || seen[note.Step] {
-			continue
-		}
-		seen[note.Step] = true
-		steps = append(steps, note.Step)
-	}
-	return steps
-}
-
-func releaseCurrentStep(steps []string) string {
-	if len(steps) == 0 {
-		return ""
-	}
-	return steps[len(steps)-1]
-}
-
-func releaseLabel(run store.Run, view releaseView, steps []string) string {
-	label := releaseOutcome(run, view)
-	if run.Status != "running" {
-		return label
-	}
-	if step := releaseCurrentStep(steps); step != "" {
-		return label + " " + step
-	}
-	return label
-}
-
-func releaseOutcome(run store.Run, view releaseView) string {
-	switch {
-	case run.Status == "running":
-		return "running"
-	case run.Failure != "":
-		return string(run.Failure)
-	case view.MergedCommit != "":
-		commit := view.MergedCommit
-		if len(commit) > 12 {
-			commit = commit[:12]
-		}
-		return "merged " + commit
-	case view.FixGoal != "":
-		return "fix goal " + view.FixGoal
-	case view.HeadMoved:
-		return "head_moved"
-	case view.FixLimit:
-		return "fix_limit"
-	case view.NothingToRelease:
-		return "nothing_to_release"
-	default:
-		return run.Status
-	}
 }
 
 func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {

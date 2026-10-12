@@ -115,7 +115,7 @@ func TestRebuildPendingHoldsAdmission(t *testing.T) {
 
 func TestRebuildPendingWaitsForReadJobs(t *testing.T) {
 	t.Parallel()
-	for _, stage := range []string{"maestro", "release"} {
+	for _, stage := range []string{"maestro", "goal_review"} {
 		t.Run(stage, func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
@@ -124,9 +124,9 @@ func TestRebuildPendingWaitsForReadJobs(t *testing.T) {
 			if stage == "maestro" {
 				f.e.maestro = j
 			} else {
-				f.e.release = j
+				f.e.goalReview = j
 			}
-			t.Cleanup(func() { f.e.maestro, f.e.release = nil, nil })
+			t.Cleanup(func() { f.e.maestro, f.e.goalReview = nil, nil })
 			f.tick()
 			j.done <- nil
 			var next *ErrRestartInto

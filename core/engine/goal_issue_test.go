@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -16,9 +17,9 @@ import (
 
 type issueHost struct {
 	*testHosting
-	muIssue         sync.Mutex
-	edits, comments []string
-	fail            string
+	muIssue                 sync.Mutex
+	edits, comments, closes []string
+	fail                    string
 }
 
 func (h *issueHost) sendIssue(name, path string) ([]gitops.CommandResult, error) {
@@ -50,6 +51,23 @@ func (h *issueHost) CommentIssue(_ context.Context, n int, path string) ([]gitop
 	}
 	return h.sendIssue("comment", path)
 }
+func (h *issueHost) CloseIssue(ctx context.Context, number int, text string) ([]gitops.CommandResult, error) {
+	h.muIssue.Lock()
+	defer h.muIssue.Unlock()
+	tasks, err := h.f.db.Tasks(ctx, "g1")
+	if err != nil {
+		return nil, err
+	}
+	if number != 9 || graph.GoalStatus(tasks) != "done" {
+		h.f.t.Error("closed before all Tasks done", number, tasks)
+	}
+	h.closes = append(h.closes, text)
+	if h.fail == "close" {
+		return []gitops.CommandResult{{Argv: []string{"gh", "issue", "close", "9"}, ExitCode: 5, Stderr: "secret diagnostic"}}, errors.New("secret diagnostic")
+	}
+	return []gitops.CommandResult{{ExitCode: 0}}, nil
+}
+
 func setIssueHost(f *fixture) *issueHost {
 	h := &issueHost{testHosting: &testHosting{f: f}}
 	f.e.deps.Hosting = h
@@ -57,17 +75,16 @@ func setIssueHost(f *fixture) *issueHost {
 }
 
 func TestE2EMergeUpdatesIssueChecklist(t *testing.T) {
-	f := newFixture(t, oneTask(), nil)
+	tasks := oneTask()
+	tasks = append(tasks, graph.Task{ID: "fix-1", Title: "Added fix", Spec: "fix", Touches: []string{"fix.txt"}, Status: graph.Pending})
+	f := newFixture(t, tasks, []graph.Edge{{From: "t1", To: "fix-1"}})
 	h := setIssueHost(f)
-	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Current title","summary":"Current summary","spec":"Current spec","design":"Current design","tasks":[{"id":"t1","title":"Task one","spec":"Implement t1","touches":["t1.txt"]}]}`), "human"); err != nil {
+	if _, err := f.db.UpdateGoal(f.ctx, []byte(`{"id":"g1","title":"Current title","summary":"Current summary","spec":"Current spec","design":"Current design","tasks":[{"id":"t1","title":"Task one","spec":"Implement t1","touches":["t1.txt"]},{"id":"fix-1","title":"Added fix","spec":"fix","touches":["fix.txt"],"deps":["t1"]},{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["fix.txt","t1.txt"],"deps":["t1","fix-1"]}]}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	f.e.deps.Limits.MaxParallelTasks = 1
 	f.tick()
-	extra := graph.Task{GoalID: "g1", ID: "fix-1", Title: "Added fix", Spec: "fix", Touches: []string{"fix.txt"}}
-	if err := f.db.AddTask(f.ctx, "g1", extra); err != nil {
-		t.Fatal(err)
-	}
+
 	f.until(func() bool { return f.task("t1").Status == graph.Done })
 	if len(h.edits) != 1 {
 		t.Fatal(h.edits)
@@ -175,6 +192,77 @@ func TestE2EMergeCommentsTaskReviews(t *testing.T) {
 	}
 	if len(h.comments) != 1 || len(h.edits) != 1 {
 		t.Fatal("retried merge publication", h.comments, h.edits)
+	}
+}
+
+func TestE2EIssueClosedWhenLastTaskDone(t *testing.T) {
+	for _, reviewed := range []bool{false, true} {
+		for _, failed := range []bool{false, true} {
+			t.Run(fmt.Sprintf("review=%t/failure=%t", reviewed, failed), func(t *testing.T) {
+				tasks := oneTask()
+				if reviewed {
+					tasks = twoReviewTasks()
+				}
+				f := newFixture(t, tasks, nil)
+				h := setIssueHost(f)
+				if failed {
+					h.fail = "close"
+				}
+				f.done()
+				last := "t1"
+				stage := "merge"
+				if reviewed {
+					last = "goal-review"
+					stage = "goal_review"
+				}
+				if len(h.closes) != 1 || h.closes[0] != "Merged into main: "+f.task(last).MergedCommit {
+					t.Fatal(h.closes)
+				}
+				if f.task(last).Status != graph.Done {
+					t.Fatal(f.task(last))
+				}
+				for i := 0; i < 3; i++ {
+					f.tick()
+				}
+				if len(h.closes) != 1 {
+					t.Fatal("retried close", h.closes)
+				}
+				assertIssueCloseNotes(t, f, last, stage, failed)
+				if failed {
+					requireText(t, f.log.String(), `"event":"close"`, `"exit":5`)
+				}
+				goal, err := f.db.Goal(f.ctx, "g1")
+				if err != nil || goal.LandedCommit != "" {
+					t.Fatal(goal, err)
+				}
+			})
+		}
+	}
+}
+
+func assertIssueCloseNotes(t *testing.T, f *fixture, last, stage string, failed bool) {
+	if strings.Contains(f.log.String(), "secret diagnostic") {
+		t.Fatal(f.log.String())
+	}
+	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: last}, stage)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := f.db.Events(f.ctx, run.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, event := range events {
+		if strings.Contains(event.Payload, "secret diagnostic") {
+			t.Fatal(event)
+		}
+		if strings.Contains(event.Payload, `"issue_close_failed":9`) {
+			found = true
+		}
+	}
+	if found != failed {
+		t.Fatal("failure note", found, failed, events)
 	}
 }
 

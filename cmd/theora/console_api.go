@@ -197,7 +197,7 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 	for _, task := range tasks {
 		rows = append(rows, consoleRow{"id": task.ID, "title": task.Title, "status": task.Status, "seq": task.Seq})
 	}
-	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalDisplay(tasks, goal.LandedCommit != ""), "tasks": rows}, nil
+	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "tasks": rows}, nil
 }
 
 func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, error) {

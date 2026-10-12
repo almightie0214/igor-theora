@@ -2,7 +2,6 @@ package briefer
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -31,13 +30,6 @@ func Packet(ctx context.Context, s *store.Store, in PacketInput) (string, error)
 		return "", err
 	}
 	fmt.Fprintf(&out, "quotas: %s\n", briefJSON(quotas))
-	release, err := s.LatestReleaseRun(ctx)
-	if err != nil && !errors.Is(err, store.ErrRunNotFound) {
-		return "", err
-	}
-	if err == nil {
-		fmt.Fprintf(&out, "Last release: run %d %s %s %s %s\n", release.ID, release.Status, release.Failure, release.FinishedAt.Format(time.RFC3339), release.Result)
-	}
 	history, err := s.RecentBriefings(ctx, b.ChatID, now)
 	if err != nil {
 		return "", err
@@ -63,9 +55,9 @@ func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, hand
 		if err != nil {
 			return err
 		}
-		status := graph.GoalDisplay(tasks, goal.LandedCommit != "")
+		status := graph.GoalStatus(tasks)
 		closed[goal.ID] = status == "closed"
-		if status == "closed" || status == "landed" {
+		if status == "closed" || status == "done" {
 			continue
 		}
 		fmt.Fprintf(out, "%s\t%s\t-\t-\t-\t-\n", goal.ID, status)

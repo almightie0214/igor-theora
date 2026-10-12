@@ -81,18 +81,6 @@ const (
 	InternalError       Failure = "internal_error"
 )
 
-// GoalDisplay distinguishes completed Task work from landing on main.
-func GoalDisplay(tasks []Task, landed bool) string {
-	status := GoalStatus(tasks)
-	if status != "done" {
-		return status
-	}
-	if landed {
-		return "landed"
-	}
-	return "landing"
-}
-
 func GoalStatus(tasks []Task) string {
 	allDone, allClosed, hasBlocked := true, true, false
 	for _, task := range tasks {

@@ -65,42 +65,6 @@ func TestConsoleSnapshotInboxKinds(t *testing.T) {
 			}
 		})
 	}
-	for _, tc := range []releaseStatusCase{
-		{name: "fix", status: "succeeded", result: `{"pr":7,"url":"https://example.test/pull/7","fix_goal":"fix-7-1"}`},
-		{name: "head_moved", status: "succeeded", result: `{"head_moved":true}`},
-		{name: "fix_limit", status: "succeeded", result: `{"fix_limit":true}`},
-		{name: "failed", status: "failed", failure: "release_failed", result: `{}`},
-		{name: "merged", status: "succeeded", result: `{"merged_commit":"0123456789abcdef"}`},
-		{name: "nothing_to_release", status: "succeeded", result: `{"nothing_to_release":true}`},
-		{name: "running", status: "running"},
-	} {
-		t.Run(tc.name, func(t *testing.T) { checkConsoleRelease(t, tc) })
-	}
-}
-
-func checkConsoleRelease(t *testing.T, tc releaseStatusCase) {
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "task-commit"})
-	seedStatusRelease(t, s, tc)
-	var d consoleData
-	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/snapshot")), &d); err != nil {
-		t.Fatal(err)
-	}
-	if d.Release == nil || len(d.Tasks) != 0 || d.Counts["done"] != 1 {
-		t.Fatalf("release in task rows: %+v", d)
-	}
-	// Historical release outcomes do not populate today's landing inbox.
-	if len(d.Inbox) != 0 {
-		t.Fatal(d.Inbox)
-	}
-	if tc.name == "fix" && (d.Release["detail"] != "fix-7-1" || d.Release["url"] != nil || d.Release["pr"] != nil) {
-		t.Fatal(d)
-	}
-	if tc.name == "merged" && d.Release["detail"] != "0123456789ab" {
-		t.Fatal(d.Release)
-	}
 }
 
 func TestConsoleTaskDepsAndStage(t *testing.T) {

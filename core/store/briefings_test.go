@@ -117,12 +117,7 @@ func checkBriefCap(t *testing.T, s *Store, at time.Time) {
 func TestBriefGoalQueryBoundaries(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	if finished, err := s.AllGoalsFinished(ctx); err != nil || finished {
-		t.Fatal(finished, err)
-	}
-	if times, err := s.TaskTimes(ctx); err != nil || len(times) != 0 {
-		t.Fatal(times, err)
-	}
+
 	for _, prefix := range []string{"", "theora-", BriefGoal} {
 		if ids, err := s.GoalIDsWithPrefix(ctx, prefix); err != nil || len(ids) != 0 {
 			t.Fatal(prefix, ids, err)

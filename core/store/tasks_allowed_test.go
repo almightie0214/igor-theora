@@ -136,7 +136,7 @@ func TestGoalUpdateAllowed(t *testing.T) {
 func TestGoalUpdateAllowedTaskEdits(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
-	data := `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["core/x.go"],"allowed":["core/"]}]}`
+	data := `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["core/x.go"],"allowed":["core/"]},{"id":"next","title":"Next","spec":"pending","touches":["next.txt"],"deps":["t"]},{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["core/x.go","next.txt"],"allowed":["core/","next.txt"],"deps":["t","next"]}]}`
 	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
 	if err != nil {
 		t.Fatal(err)

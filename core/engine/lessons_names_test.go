@@ -94,8 +94,8 @@ func checkLessonGoalName(t *testing.T, id string) {
 
 func checkLessonNameConsumers(t *testing.T, f *fixture, ids []string) {
 	for _, input := range []struct{ id, touch string }{{"matched", "owned/"}, {"unrelated", "else/"}} {
-		task := graph.Task{ID: input.id, GoalID: "g1", Title: input.id, Spec: "Consume lessons", Touches: []string{input.touch}}
-		if err := f.db.AddTask(f.ctx, "g1", task); err != nil {
+		task := graph.Task{ID: input.id, GoalID: input.id, Title: input.id, Spec: "Consume lessons", Status: graph.ReadyStatus, Touches: []string{input.touch}}
+		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: input.id, Title: input.id, Spec: "Consume lessons", Issue: 9}, []graph.Task{task}, nil); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -117,11 +117,23 @@ func checkLessonNameConsumers(t *testing.T, f *fixture, ids []string) {
 		}
 		return writeSubmit("unrelated.txt", "done\n"), nil
 	})
-	f.done()
+	f.until(func() bool {
+		for _, id := range []string{"matched", "unrelated"} {
+			task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: id, ID: id})
+			if err != nil || task.Status != graph.Done {
+				return false
+			}
+		}
+		return true
+	})
 	if f.provider.count("matched/implementer") != 1 || f.provider.count("unrelated/implementer") != 1 {
 		t.Fatal("consumers did not run")
 	}
-	prepare := runsAt(f.runs("matched"), "prepare")[0]
+	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "matched", ID: "matched"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prepare := runsAt(runs, "prepare")[0]
 	events, err := f.db.Events(f.ctx, prepare.ID)
 	if err != nil {
 		t.Fatal(err)

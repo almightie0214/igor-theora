@@ -13,8 +13,9 @@ func TestConsoleTopBarQuiet(t *testing.T) {
 	if strings.Contains(servedConsoleText(t, h, "/"), "release-chip") || strings.Contains(views, "function releaseChip") {
 		t.Fatal("release chip remains")
 	}
-	card := consoleTextSection(t, views, "export function goalLandingCard(", "export function doneTable(")
-	requireConsoleText(t, card, "g.status==='landing'", "g.status==='landed'", "esc(text)", "r.run?")
+	if strings.Contains(views, "goalLandingCard") {
+		t.Fatal("landing card remains")
+	}
 	js := servedConsoleText(t, h, "/static/console.js")
 	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
 	requireConsoleSequence(t, header,

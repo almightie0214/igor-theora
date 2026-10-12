@@ -150,6 +150,17 @@ func (g *goalIssues) register(ctx context.Context, s *store.Store, goal graph.Go
 	return nil
 }
 
+func issueOpenTasks(ctx context.Context, s *store.Store, id string) ([]graph.Task, error) {
+	tasks, err := s.Tasks(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if status := graph.GoalStatus(tasks); status == "done" || status == "closed" {
+		return nil, errors.New("cannot create issue for a completed Goal")
+	}
+	return tasks, nil
+}
+
 func goalIssueCommand(ctx context.Context, s *store.Store, a arguments, project string, out, stderr io.Writer) (int, error) {
 	id, err := resolveGoalArg(ctx, s, a.values[0])
 	if err != nil {
@@ -163,10 +174,7 @@ func goalIssueCommand(ctx context.Context, s *store.Store, a arguments, project 
 		_, err = fmt.Fprintln(out, goal.Issue)
 		return resultCode(err), err
 	}
-	if goal.LandedCommit != "" {
-		return 1, errors.New("cannot create issue for a Goal merged into main")
-	}
-	tasks, err := s.Tasks(ctx, id)
+	tasks, err := issueOpenTasks(ctx, s, id)
 	if err != nil {
 		return 1, err
 	}

@@ -45,7 +45,7 @@ func TestSetGoalIssueIfMissing(t *testing.T) {
 	}
 	defer func() { s.Close() }()
 	ctx := context.Background()
-	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "spec"}, nil, nil); err != nil {
+	if err := s.AddGoal(ctx, graph.Goal{ID: "g", Title: "Goal", Spec: "spec"}, []graph.Task{{GoalID: "g", ID: "t", Title: "Task", Status: graph.ReadyStatus}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Run("invalid numbers and absent Goal", func(t *testing.T) {
@@ -76,7 +76,7 @@ func TestSetGoalIssueIfMissing(t *testing.T) {
 		t.Fatal(goal, err)
 	}
 	t.Run("landed Goal rejects changes", func(t *testing.T) {
-		if err := s.MarkGoalLanded(ctx, "g", "head", ""); err != nil {
+		if err := completeGoal(t, s, "g"); err != nil {
 			t.Fatal(err)
 		}
 		if ok, err := s.SetGoalIssueIfMissing(ctx, "g", 42); ok || err == nil {

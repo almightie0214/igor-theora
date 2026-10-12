@@ -160,7 +160,7 @@ func TestE2EGoalReviewPassCompletesTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.db.UpdateGoal(f.ctx, raw, "human"); err == nil || !strings.Contains(err.Error(), "design_fixed") {
+	if _, err := f.db.UpdateGoal(f.ctx, raw, "human"); err == nil || !strings.Contains(err.Error(), "goal_completed") {
 		t.Fatal(err)
 	}
 }

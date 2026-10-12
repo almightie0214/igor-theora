@@ -36,13 +36,9 @@ type Git interface {
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	RemoteHead(context.Context, string, string) (string, error)
-	CasBranch(context.Context, string, string, string) error
-	CreateGoalBranch(context.Context, string, string) (string, error)
 	PrepareGoalDesign(context.Context, string) (string, error)
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
-	ResetGoalDesign(context.Context, string, string, string) (string, error)
-	GoalDesignBase(context.Context, string, string, string) (string, bool, error)
 	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
 	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
 	AddWorktree(context.Context, string, string, string) error
@@ -96,7 +92,6 @@ type Role struct {
 type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter, Curator Role }
 
 type Limits struct {
-	LandGate                                    bool
 	SharedPaths                                 []string
 	MaxParallelTasks, MaxAttempts, MaxFixRounds int
 	MaxTotalTokens, NoProgressWindow            int
@@ -170,7 +165,6 @@ type Engine struct {
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *maestroJob
 	brief                   *maestroJob
-	release                 *maestroJob
 	goalReview              *maestroJob
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job

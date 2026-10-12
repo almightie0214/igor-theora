@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -26,8 +25,6 @@ type consoleData struct {
 	Goals   []consoleRow   `json:"goals"`
 	Tasks   []consoleRow   `json:"tasks"`
 	Inbox   []consoleRow   `json:"inbox"`
-	// Release is historical data; current progress is on each Goal's landing row.
-	Release consoleRow `json:"release"`
 	// Judge is the sidebar Jev line; null when judge is neither configured nor used.
 	Judge consoleRow `json:"judge"`
 }
@@ -38,7 +35,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err != nil {
 		return d, err
 	}
-	d.Project = consoleRow{"name": filepath.Base(project), "path": project, "branch": cfg.Project.Branch, "release_branch": cfg.Project.ReleaseBranch}
+	d.Project = consoleRow{"name": filepath.Base(project), "path": project, "branch": cfg.Project.Branch}
 	d.Engine, err = consoleEngine(ctx, project)
 	if err != nil {
 		return d, err
@@ -51,7 +48,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err != nil {
 		return d, err
 	}
-	consoleLandingLinks(goals, repo)
+	consoleIssueLinks(goals, repo)
 	d.Goals = goals
 	closed := map[string]bool{}
 	for _, g := range goals {
@@ -76,10 +73,6 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		return d, err
 	}
 	if err := consoleMaestroInbox(ctx, s, &d, notices, closed); err != nil {
-		return d, err
-	}
-	d.Release, err = consoleRelease(ctx, s)
-	if err != nil {
 		return d, err
 	}
 	if d.Judge, err = judgeView(ctx, s, cfg.Judge, project, time.Now()); err != nil {
@@ -166,8 +159,8 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 		if err != nil {
 			return nil, nil, err
 		}
-		status := graph.GoalDisplay(tasks, g.LandedCommit != "")
-		landing, err := goalLanding(ctx, s, g, tasks)
+		status := graph.GoalStatus(tasks)
+		issueFailure, err := goalIssueCloseFailure(ctx, s, tasks)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -187,7 +180,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "landed_commit": g.LandedCommit, "landing": landing})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
 	}
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
 	return gs, ts, nil
@@ -217,7 +210,7 @@ func consoleEdgeSources(ctx context.Context, s *store.Store, goal string, edges 
 
 func consoleGoalLess(a, b consoleRow) bool {
 	open := func(g consoleRow) bool {
-		return g["status"] != "done" && g["status"] != "closed" && g["status"] != "landed"
+		return g["status"] != "done" && g["status"] != "closed"
 	}
 	if open(a) != open(b) {
 		return open(a)
@@ -319,68 +312,4 @@ func consoleNextReadyFrom(ctx context.Context, project, current, revision string
 		return false
 	}
 	return exec.CommandContext(ctx, "git", "-C", project, "merge-base", "--is-ancestor", current, revision).Run() == nil
-}
-
-func consoleRelease(ctx context.Context, s *store.Store) (consoleRow, error) {
-	run, err := s.LatestReleaseRun(ctx)
-	if errors.Is(err, store.ErrRunNotFound) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	view, steps, err := releaseRunView(ctx, s, run)
-	if err != nil {
-		return nil, err
-	}
-	text := releaseOutcome(run, view)
-	state, detail := text, ""
-	switch {
-	case run.Status == "interrupted":
-		state, detail = "interrupted", ""
-	case run.Failure != "":
-		state, detail = "failed", string(run.Failure)
-	case view.MergedCommit != "":
-		state, detail = "merged", strings.TrimPrefix(text, "merged ")
-	case view.FixGoal != "":
-		state, detail = "fix_goal", view.FixGoal
-	}
-	fixStatus, err := releaseFixStatus(ctx, s, view.FixGoal)
-	if err != nil {
-		return nil, err
-	}
-	at := run.FinishedAt
-	if run.Status == "running" {
-		at = run.StartedAt
-	}
-	var finished any
-	if run.Status != "running" {
-		finished = run.FinishedAt
-	}
-	return consoleRow{
-		"run": run.ID, "state": state, "detail": detail, "at": at,
-		"text":  releaseLabel(run, view, steps),
-		"steps": steps, "step": releaseCurrentStep(steps),
-		"started_at": run.StartedAt, "finished_at": finished,
-		"goal": run.GoalID, "task": run.TaskID, "fix_status": fixStatus,
-	}, nil
-}
-
-func releaseFixStatus(ctx context.Context, s *store.Store, goal string) (string, error) {
-	if goal == "" {
-		return "", nil
-	}
-	tasks, err := s.Tasks(ctx, goal)
-	if err != nil {
-		return "", err
-	}
-	return graph.GoalStatus(tasks), nil
-}
-
-func projectBranches(project string) (string, string, error) {
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
-	if err != nil {
-		return "", "", err
-	}
-	return cfg.Project.Branch, cfg.Project.ReleaseBranch, nil
 }

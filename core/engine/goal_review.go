@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 
@@ -113,7 +114,7 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 }
 
 func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.Goal, id int64) error {
-	// The reserved release snapshot is separate from the retained landing tree (land).
+	// The reserved release snapshot holds main for the final Goal review.
 	a := &attemptState{task: task, stage: "goal_review", runID: id, worktree: filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "release")}
 	var result agent.Result
 	head, err := e.goalHead(ctx, task.GoalID)
@@ -246,4 +247,81 @@ func (e *Engine) taskMergeRange(ctx context.Context, task graph.Task) (agent.Dif
 		return agent.DiffRange{From: value.ExpectedOld, To: value.New}, nil
 	}
 	return agent.DiffRange{}, fmt.Errorf("Task %s has no successful merge range", task.ID)
+}
+func (e *Engine) taskGoalReview(ctx context.Context, task graph.Task) (*goalReviewResult, error) {
+	if task.ID != "goal-review" {
+		return nil, nil
+	}
+	run, err := e.deps.Store.LastRun(ctx, ref(task), "goal_review")
+	if errors.Is(err, store.ErrRunNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if run.Status != "succeeded" || run.Result == "" {
+		return nil, nil
+	}
+	var value goalReviewResult
+	if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+		return nil, err
+	}
+	return &value, nil
+}
+
+func sortedPaths(files []string) []string {
+	set := map[string]bool{}
+	for _, file := range files {
+		if file != "" {
+			set[file] = true
+		}
+	}
+	out := make([]string, 0, len(set))
+	for file := range set {
+		out = append(out, file)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (e *Engine) goalFixInput(ctx context.Context, a *attemptState) error {
+	value, err := e.taskGoalReview(ctx, a.task)
+	if err != nil || value == nil {
+		return err
+	}
+	if a.round == 1 && value.Needs == "fix" && len(value.Findings) > 0 {
+		if !strings.Contains(a.feedback, "\n# Findings\n") {
+			a.feedback += "\n" + agent.BuildRoundMessage(1, "", value.Findings)
+		}
+		a.findings = value.Findings
+	}
+	return nil
+}
+
+// The agent validates disposition coverage; an unchanged first candidate must
+// reject every Goal review finding, rather than claim a fix without a change.
+func (e *Engine) unchangedGoalFix(ctx context.Context, a *attemptState) (bool, error) {
+	value, err := e.taskGoalReview(ctx, a.task)
+	if err != nil || value == nil || value.Needs != "fix" {
+		return false, err
+	}
+	if len(a.submit.Dispositions) != len(value.Findings) {
+		return false, nil
+	}
+	for _, d := range a.submit.Dispositions {
+		if d.Action != "rejected" {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
+func (e *Engine) goalFixReview(ctx context.Context, a *attemptState) error {
+	a.packet.UnchangedFix = false
+	value, err := e.taskGoalReview(ctx, a.task)
+	if err != nil || value == nil {
+		return err
+	}
+	a.packet.UnchangedFix = value.Needs == "fix" && a.candidate == a.base
+	return nil
 }

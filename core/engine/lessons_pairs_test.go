@@ -92,39 +92,6 @@ func TestE2EFixedFindingBecomesLessonOnMerge(t *testing.T) {
 	}
 }
 
-func TestE2ELandFixFindingBecomesLesson(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	prepareRelease(f)
-	findings := []agent.Finding{{Severity: "blocking", File: "t1.txt", Line: 3, Summary: "Landing failure", Reason: "Goal behavior needs correction"}, {Severity: "blocking", File: "extra.txt", Summary: "Bad landing finding", Reason: "Not required"}}
-	f.provider.set("/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return pairReview(findings), nil
-		}
-		return passReview(1, 2), nil
-	})
-	f.provider.set("fix-1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, requestText(req), "# Findings", "Landing failure", "Bad landing finding")
-		return pairSubmit("t1.txt", "landing fixed\n", []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Corrected goal behavior"}, {Finding: 2, Action: "rejected", Reason: "Not required"}}), nil
-	})
-	enableRelease(f)
-	land := landOnce(f)
-	if releaseValue(t, land).AddedTask != "fix-1" {
-		t.Fatal(land.Result)
-	}
-	f.done()
-	id := fmt.Sprintf("L%d.0", land.ID)
-	if lessonFile(t, f, "log") != id+"\n" {
-		t.Fatal("land lesson missing from log")
-	}
-	text := lessonFile(t, f, "g1.pairs.md")
-	implement := runsAt(f.runs("fix-1"), "implement")[0]
-	requireText(t, text, "## "+id, "- task: g1/fix-1 attempt 1", "- file: t1.txt:3", "- finding: Landing failure", "- why: Goal behavior needs correction", "- fix: Corrected goal behavior", fmt.Sprintf("- fixed_in: run %d", implement.ID))
-	if strings.Contains(text, "Bad landing finding") || strings.Count(text, "## L") != 1 {
-		t.Fatal(text)
-	}
-}
-
 func TestE2ELessonsGivenByTouches(t *testing.T) {
 	t.Parallel()
 	tasks := oneTask()

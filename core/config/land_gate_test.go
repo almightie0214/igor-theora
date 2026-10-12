@@ -1,44 +1,29 @@
 package config
 
 import (
-	"path/filepath"
+	"encoding/json"
+	"strings"
 	"testing"
 )
 
-func TestConfigLandGateDefaultTrue(t *testing.T) {
-	t.Parallel()
-	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
-	for _, tc := range []struct {
-		data string
-		want bool
-	}{
-		{`{}`, true},
-		{`{"limits":{"max_attempts":3}}`, true},
-		{`{"limits":{"land_gate":true}}`, true},
-		{`{"limits":{"land_gate":false}}`, false},
-		{`{"limits":{"land_gate":false,"shared_paths":["docs/","theora.budget.json"]}}`, false},
-	} {
-		got, err := Parse(path, []byte(tc.data))
-		if err != nil || got.Limits.LandGate != tc.want {
-			t.Fatalf("Parse(%s) land gate = %v, %v; want %v", tc.data, got.Limits.LandGate, err, tc.want)
-		}
-		if len(got.Limits.SharedPaths) != 2 || got.Limits.SharedPaths[0] != "docs/" || got.Limits.SharedPaths[1] != "theora.budget.json" {
-			t.Fatalf("Parse(%s) shared paths = %v", tc.data, got.Limits.SharedPaths)
-		}
-		if err := Save(path, got); err != nil {
-			t.Fatal(err)
-		}
-		again, err := Load(path)
-		if err != nil || again.Limits.LandGate != tc.want {
-			t.Fatalf("round trip land gate = %v, %v", again.Limits.LandGate, err)
-		}
-		if len(again.Limits.SharedPaths) != 2 || again.Limits.SharedPaths[0] != "docs/" || again.Limits.SharedPaths[1] != "theora.budget.json" {
-			t.Fatalf("round trip shared paths = %v", again.Limits.SharedPaths)
+func TestConfigRejectsLandGate(t *testing.T) {
+	for _, value := range []string{"true", "false", "null", "1", `"false"`, `[]`, `{}`} {
+		for _, key := range []string{"land_gate", "Land_Gate"} {
+			_, err := Parse("config/theora.json", []byte(`{"limits":{"`+key+`":`+value+`}}`))
+			if err == nil || !strings.Contains(err.Error(), "land_gate는 task-to-main으로 없어졌다: limits에서 지운다") {
+				t.Fatalf("%s: %v", value, err)
+			}
 		}
 	}
-	for _, value := range []string{`null`, `"false"`, `0`, `[]`, `{}`} {
-		if _, err := Parse(path, []byte(`{"limits":{"land_gate":`+value+`}}`)); err == nil {
-			t.Fatalf("accepted land_gate=%s", value)
-		}
+	cfg, err := Parse("config/theora.json", []byte(`{}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "land_gate") {
+		t.Fatal(string(data))
 	}
 }

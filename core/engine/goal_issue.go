@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func (e *Engine) goalIssueLock(goal string) *sync.Mutex {
@@ -51,9 +53,73 @@ func (e *Engine) mergedIssue(ctx context.Context, task graph.Task, event graph.E
 	comment, err := e.issueReviews(ctx, task, event.Commit)
 	if err != nil {
 		e.issueWarn(task, "merge_reviews", nil)
+	} else {
+		e.sendIssue(ctx, task, goal.Issue, "merge_comment", comment, e.deps.Hosting.CommentIssue)
+	}
+	e.closeCompletedIssue(ctx, goal, tasks, task, event)
+}
+
+// The Goal lock orders completion publication; the note prevents a second
+// simultaneous done callback (or a later tick) from closing the same issue.
+func (e *Engine) closeCompletedIssue(ctx context.Context, goal graph.Goal, tasks []graph.Task, task graph.Task, event graph.Event) {
+	if len(tasks) == 0 || graph.GoalStatus(tasks) != "done" {
 		return
 	}
-	e.sendIssue(ctx, task, goal.Issue, "merge_comment", comment, e.deps.Hosting.CommentIssue)
+	closed, err := e.issueCloseAttempted(ctx, tasks)
+	if err != nil || closed {
+		if err != nil {
+			e.issueWarn(task, "close_lookup", nil)
+		}
+		return
+	}
+	stage := "merge"
+	if event.Kind == graph.ReviewPassed {
+		stage = "goal_review"
+	}
+	run, err := e.deps.Store.LastRun(ctx, ref(task), stage)
+	if err != nil {
+		e.issueWarn(task, "close_lookup", nil)
+		return
+	}
+	if err := e.writeNote(ctx, run.ID, map[string]int{"issue_close_attempted": goal.Issue}); err != nil {
+		e.issueWarn(task, "close_note", nil)
+		return
+	}
+	records, err := e.deps.Hosting.CloseIssue(ctx, goal.Issue, "Merged into main: "+event.Commit)
+	if err == nil {
+		return
+	}
+	e.issueWarn(task, "close", records)
+	if err := e.writeNote(ctx, run.ID, map[string]int{"issue_close_failed": goal.Issue}); err != nil {
+		e.issueWarn(task, "close_note", nil)
+	}
+}
+
+func (e *Engine) issueCloseAttempted(ctx context.Context, tasks []graph.Task) (bool, error) {
+	for _, task := range tasks {
+		for _, stage := range []string{"merge", "goal_review"} {
+			run, err := e.deps.Store.LastRun(ctx, ref(task), stage)
+			if errors.Is(err, store.ErrRunNotFound) {
+				continue
+			}
+			if err != nil {
+				return false, err
+			}
+			events, err := e.deps.Store.Events(ctx, run.ID)
+			if err != nil {
+				return false, err
+			}
+			for _, event := range events {
+				var note struct {
+					Number int `json:"issue_close_attempted"`
+				}
+				if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Number > 0 {
+					return true, nil
+				}
+			}
+		}
+	}
+	return false, nil
 }
 
 func issueCard(goal graph.Goal, tasks []graph.Task) string {

@@ -13,6 +13,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -274,5 +275,26 @@ func TestConsoleInvalidQueries(t *testing.T) {
 		if out.Code != 400 || !strings.Contains(out.Body.String(), `"error":`) {
 			t.Fatalf("%s: %d %s", path, out.Code, out.Body)
 		}
+	}
+}
+
+func seedStatusFixGoal(t *testing.T, s *store.Store, status string) {
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"fix-7-1","title":"fix","spec":"fix","tasks":[{"id":"fix","title":"fix","spec":"fix","touches":["fix.txt"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	ref := graph.TaskRef{GoalID: "fix-7-1", ID: "fix"}
+	switch status {
+	case "closed":
+		transitionTask(t, s, ref, graph.Event{Kind: graph.Close, Reason: "operator"})
+	case "blocked":
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	case "done":
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "fixed"})
 	}
 }

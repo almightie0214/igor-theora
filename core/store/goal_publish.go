@@ -15,7 +15,7 @@ func (s *Store) SetGoalIssue(ctx context.Context, goal string, number int) (err 
 		return fmt.Errorf("begin Goal issue: %w", err)
 	}
 	defer rollback(tx, &err)
-	if err = rejectLandedGoal(ctx, tx, goal); err != nil {
+	if err = rejectCompletedGoal(ctx, tx, goal); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE goals SET issue=? WHERE id=?", number, goal); err != nil {
@@ -34,7 +34,7 @@ func (s *Store) SetGoalIssueIfMissing(ctx context.Context, goal string, number i
 		return false, fmt.Errorf("begin Goal issue: %w", err)
 	}
 	defer rollback(tx, &err)
-	if err = rejectLandedGoal(ctx, tx, goal); err != nil {
+	if err = rejectCompletedGoal(ctx, tx, goal); err != nil {
 		return false, err
 	}
 	result, err := tx.ExecContext(ctx, "UPDATE goals SET issue=? WHERE id=? AND issue=0", number, goal)
@@ -58,7 +58,7 @@ func (s *Store) SetGoalPR(ctx context.Context, goal string, number int) (err err
 		return fmt.Errorf("begin Goal PR: %w", err)
 	}
 	defer rollback(tx, &err)
-	if err = rejectLandedGoal(ctx, tx, goal); err != nil {
+	if err = rejectCompletedGoal(ctx, tx, goal); err != nil {
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "UPDATE goals SET pr=? WHERE id=?", number, goal); err != nil {

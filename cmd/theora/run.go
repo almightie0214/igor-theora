@@ -40,7 +40,7 @@ func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr i
 	return runCommand(ctx, cfg, a, out, stderr, logger)
 }
 
-// Only the child checks landing prerequisites, after config load and before
+// Only the child checks main publishing prerequisites, after config load and before
 // starting the engine. Other commands and the supervising parent do not.
 func requireRunRelease(ctx context.Context, cfg config.Config, checkGh func(context.Context, string) error) error {
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
@@ -263,7 +263,6 @@ func requireRunGate(ctx context.Context, repo *gitops.Repo) error {
 func engineLimits(c config.Config) engine.Limits {
 	l := c.Limits
 	return engine.Limits{
-		LandGate:         l.LandGate,
 		SharedPaths:      l.SharedPaths,
 		MaxParallelTasks: l.MaxParallelTasks, MaxAttempts: l.MaxAttempts, MaxFixRounds: l.MaxFixRounds,
 		MaxTotalTokens: l.MaxTotalTokens, NoProgressWindow: l.NoProgressWindow,

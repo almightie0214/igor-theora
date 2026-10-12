@@ -71,7 +71,7 @@ func (e *Engine) readAttemptRuns(ctx context.Context, a *attemptState, runs []st
 }
 
 func (e *Engine) initialReviewFindings(ctx context.Context, a *attemptState) error {
-	value, err := e.taskLand(ctx, a.task)
+	value, err := e.taskGoalReview(ctx, a.task)
 	if err != nil {
 		return err
 	}

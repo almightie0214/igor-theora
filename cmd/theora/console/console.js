@@ -130,7 +130,7 @@ function header(d) {
  const attrs=(action==='engine-start'?'class="btn btn-accent" ':'class="btn" ')+ctrl+(pending?' disabled aria-busy="true"':'');
  $('engine-actions').innerHTML=V.actionButton(label,action,attrs)+(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
  const selected=$('goal-filter').value;
- const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','landed'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
+ const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
  if ($('goal-filter').innerHTML!==options) { $('goal-filter').innerHTML=options; $('goal-filter').value=selected; }
  paintInbox(d);
 }

@@ -12,7 +12,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
-	"github.com/almightie0214/igor-theora/core/release"
+
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -320,31 +320,25 @@ func TestE2ECleanupAfterDoneWithHeadSync(t *testing.T) {
 
 // An unchanged first-round capture needs an actual recorded fix origin.
 func recordUnchangedOrigin(t *testing.T, f *fixture) {
-	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "land", StartedAt: f.clock.Now(), BaseCommit: f.base, CandidateCommit: f.base})
+	f.transition("goal-review", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	id, _, err := f.db.StartGoalReviewRun(f.ctx, "g1", "goal-review", "", f.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	origin := &release.Result{Head: f.base, Needs: "fix", Gate: "fail"}
-	if err := f.e.recordLandTask(f.ctx, &release.Run{RunID: id, Result: origin}, f.task("t1")); err != nil {
-		t.Fatal(err)
-	}
-	data, err := json.Marshal(origin)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishRun(f.ctx, id, "failed", graph.GateFailed, string(data), store.Usage{}, f.clock.Now()); err != nil {
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", `{"needs":"fix","added_task":"goal-review","verdict":"changes_requested","findings":[]}`, store.Usage{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 }
 
 func TestE2EUnchangedCandidateAlreadyInMain(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
+	tasks := oneTask()
+	tasks[0].ID = "goal-review"
+	f := newFixture(t, tasks, nil)
 	recordUnchangedOrigin(t, f)
-	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) { return unchangedSubmit(), nil })
-	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	a := f.e.newAttempt(f.task("t1"), nil)
+	f.provider.set("goal-review/implementer", func(context.Context, codex.Request, int) (codex.Response, error) { return unchangedSubmit(), nil })
+	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("goal-review"), nil)
 	if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
 		t.Fatal(err)
 	}
@@ -358,20 +352,21 @@ func TestE2EUnchangedCandidateAlreadyInMain(t *testing.T) {
 		t.Fatal("unchanged capture changed the candidate", a.candidate, a.base)
 	}
 	a.entry = "merge"
-	head := moveRemoteMain(f, "unrelated.txt")
+	head := commitOnMain(f, "unrelated.txt", "external main change\n")
+	f.moveMain(head)
 	pushes := 0
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(context.Context, string, string, string) error { pushes++; return errors.New("unexpected push") }}
 	out := f.e.runAttempt(f.ctx, a, false)
-	if out.err != nil || out.event.Commit != head || pushes != 0 || len(runsAt(f.runs("t1"), "gate")) != 0 {
+	if out.err != nil || out.event.Commit != head || pushes != 0 || len(runsAt(f.runs("goal-review"), "gate")) != 0 {
 		t.Fatal(out, pushes)
 	}
-	if err := f.e.transition(f.ctx, f.task("t1"), out.event); err != nil {
+	if err := f.e.transition(f.ctx, f.task("goal-review"), out.event); err != nil {
 		t.Fatal(err)
 	}
-	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != head {
+	if task := f.task("goal-review"); task.Status != graph.Done || task.MergedCommit != head {
 		t.Fatal(task)
 	}
-	run := runsAt(f.runs("t1"), "merge")[0]
+	run := runsAt(f.runs("goal-review"), "merge")[0]
 	var value mergeResult
 	if json.Unmarshal([]byte(run.Result), &value) != nil || value.ExpectedOld != head || value.New != head {
 		t.Fatal(run)

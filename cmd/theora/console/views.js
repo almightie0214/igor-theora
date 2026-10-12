@@ -197,17 +197,13 @@ export function projects(d) {
 }
 export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
- const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalLandingCard(g)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
- return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>착륙 브랜치</dt><dd class="mono">${esc(p.branch)}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
+ const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
+ return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch)}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
-export function goalLandingCard(g) {
- const r=g.landing||{}, names={sync:'main 동기화',gate:'gate 검사',review:'Goal 리뷰',merge:'main 착륙'};
- const links=['issue'].map(kind=>{const link=g[kind+'_url'];return link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g[kind])}</a>`:g[kind]?`issue #${esc(g[kind])}`:'';}).filter(Boolean).join(' · ');
- const cycle=(r.steps||[]).slice(Math.max(0,(r.steps||[]).lastIndexOf('sync')));
- const steps=r.run?Object.keys(names).map(step=>`<span class="chip">${step===r.step?(r.state==='running'?'●':['failed','interrupted'].includes(r.state)?'✕':'✓'):cycle.includes(step)?'✓':'○'} ${esc(step)} · ${esc(names[step])}</span>`).join(' '):'';
- const text=g.issue_wait?'issue 없음 — 대기':g.status==='landed'?(r.state==='landed'?r.text:'착륙 완료'):g.status==='landing'||r.run?r.text||'착륙 대기':'';
- const log=r.task?`<a href="/task/${esc(g.id)}/${esc(r.task)}">로그 보기</a>`:'';
- return `<div class="goal-landing"><small>${esc(text)}</small><div class="row">${steps}</div><small>${links} ${log}</small></div>`;
+export function goalIssueCard(g) {
+ const link=g.issue_url, issue=g.issue ? (link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
+ const text=g.issue_close_failed || (g.issue_wait?'issue 없음 — 대기':'');
+ return `<small>${issue}</small>${text?`<small class="warning">${esc(text)}</small>`:''}`;
 }
 export function doneTable(data) {
  const start=data.rows.length?(data.page-1)*50+1:0, end=data.rows.length?start+data.rows.length-1:0;

@@ -70,7 +70,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
-	return e.landTaskInput(ctx, a)
+	return e.goalFixInput(ctx, a)
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
@@ -159,7 +159,10 @@ func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent
 }
 
 func (e *Engine) implement(ctx context.Context, a *attemptState) error {
-	if err := e.enterTaskTree(ctx, a); err != nil {
+	if err := e.goalFixInput(ctx, a); err != nil {
+		return err
+	}
+	if err := e.moveConflictTree(ctx, a); err != nil {
 		return err
 	}
 	if a.capturedHead != "" {
@@ -168,19 +171,8 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if err := e.moveMergedTree(ctx, a); err != nil {
 		return err
 	}
-	if a.continuedFrom != 0 {
-		data, err := stageContinuation([]byte("null"), a.continuedFrom)
-		if err != nil {
-			return err
-		}
-		if err := e.deps.Store.AppendEvent(ctx, a.runID, "note", string(data), e.deps.Clock.Now()); err != nil {
-			return err
-		}
-	}
-	if a.outputOnly {
-		if err := e.writeNote(ctx, a.runID, map[string]bool{"output_only": true}); err != nil {
-			return err
-		}
+	if err := e.implementNotes(ctx, a); err != nil {
+		return err
 	}
 	l := e.settings().Limits
 	if a.spentTokens >= l.MaxTotalTokens || a.spentDuration >= l.MaxRunDuration {
@@ -199,6 +191,22 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	}
 	if result.Submit == nil {
 		return &agent.RunError{Failure: string(graph.NoSubmit)}
+	}
+	return nil
+}
+
+func (e *Engine) implementNotes(ctx context.Context, a *attemptState) error {
+	if a.continuedFrom != 0 {
+		data, err := stageContinuation([]byte("null"), a.continuedFrom)
+		if err != nil {
+			return err
+		}
+		if err := e.deps.Store.AppendEvent(ctx, a.runID, "note", string(data), e.deps.Clock.Now()); err != nil {
+			return err
+		}
+	}
+	if a.outputOnly {
+		return e.writeNote(ctx, a.runID, map[string]bool{"output_only": true})
 	}
 	return nil
 }
@@ -227,7 +235,7 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) error {
 			return headErr
 		}
 		if head == a.base {
-			allowed, allowErr := e.unchangedLandFix(ctx, a)
+			allowed, allowErr := e.unchangedGoalFix(ctx, a)
 			if allowErr != nil {
 				return allowErr
 			}
@@ -339,16 +347,6 @@ func (e *Engine) gateOptions(ctx context.Context, a *attemptState, definition co
 	base, target := a.base, a.candidate
 	if len(compared) == 2 {
 		base, target = compared[0], compared[1]
-	} else if base == target {
-		value, err := e.taskLand(ctx, a.task)
-		if err != nil {
-			return opts, err
-		}
-		// An unchanged landing gate fix must rerun the failed check's scope,
-		// not let affected selection treat its empty Task diff as success.
-		if value != nil && value.Needs == "fix" && value.Gate == "fail" {
-			base, target = value.Main, value.Head
-		}
 	}
 	files, err := e.deps.Git.ChangedFiles(ctx, base, target)
 	opts.ChangedFiles = files
@@ -391,7 +389,7 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 			a.packet.OutsideTouches = append(a.packet.OutsideTouches, file)
 		}
 	}
-	if err := e.landTaskReview(ctx, a); err != nil {
+	if err := e.goalFixReview(ctx, a); err != nil {
 		return err
 	}
 	result, err := e.agent(ctx, a, "reviewer")

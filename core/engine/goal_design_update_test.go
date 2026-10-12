@@ -10,9 +10,16 @@ func updateDesign(t *testing.T, f *fixture, body string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	task := f.task("t1")
-	data, err := json.Marshal(map[string]any{"id": goal.ID, "title": goal.Title, "spec": goal.Spec, "design": body,
-		"tasks": []any{map[string]any{"id": task.ID, "title": task.Title, "spec": task.Spec, "touches": task.Touches}}})
+	view, err := f.e.maestroGoal(f.ctx, goal.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var card map[string]any
+	if err := json.Unmarshal([]byte(view.JSON), &card); err != nil {
+		t.Fatal(err)
+	}
+	card["design"] = body
+	data, err := json.Marshal(card)
 	if err != nil {
 		t.Fatal(err)
 	}
