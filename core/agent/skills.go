@@ -13,7 +13,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-const repositoryRoles = "implementer reviewer babysitter"
+const repositoryRoles = "implementer reviewer babysitter designer"
 
 const repositoryInstructions = "# Repository instructions (AGENTS.md)\n\nThis is the repository's AGENTS.md at the start of this run; do not read it again. Parts addressed to human sessions (pull requests, Goal registration, pushing) do not apply to you; your role contract below governs your actions."
 

@@ -205,7 +205,7 @@ func testSkillFileLimit(t *testing.T) {
 
 func roleEnd(role string) codex.Item {
 	switch role {
-	case "briefer", "maestro":
+	case "briefer", "maestro", "designer":
 		return call("reply", `{"text":"done"}`)
 	case "babysitter":
 		return call("ok", `{}`)
@@ -224,6 +224,8 @@ func roleToolText(role string) string {
 		return maestroToolInstructions
 	case "briefer":
 		return briefToolInstructions
+	case "designer":
+		return designerToolInstructions
 	case "babysitter":
 		return watchToolInstructions
 	case "curator":
@@ -235,7 +237,7 @@ func roleToolText(role string) string {
 
 func TestNoSkillsKeepsRequest(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"briefer", "maestro", "babysitter", "curator", "reviewer", "implementer"} {
+	for _, role := range []string{"briefer", "maestro", "babysitter", "curator", "reviewer", "implementer", "designer"} {
 		t.Run(role, func(t *testing.T) {
 			s, p := skillRunSpec(t, role, response(roleEnd(role)))
 			contract := s.Instructions
@@ -259,7 +261,7 @@ func TestNoSkillsKeepsRequest(t *testing.T) {
 
 func TestRepositoryInstructionsPrepended(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"implementer", "reviewer", "babysitter", "maestro", "briefer", "curator"} {
+	for _, role := range []string{"implementer", "reviewer", "babysitter", "designer", "maestro", "briefer", "curator"} {
 		t.Run(role, func(t *testing.T) {
 			s, p := skillRunSpec(t, role, response(roleEnd(role)))
 			contract := s.Instructions
@@ -269,7 +271,7 @@ func TestRepositoryInstructionsPrepended(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := contract + "\n\n" + roleToolText(role)
-			if role == "implementer" || role == "reviewer" || role == "babysitter" {
+			if role == "implementer" || role == "reviewer" || role == "babysitter" || role == "designer" {
 				want = "# Repository instructions (AGENTS.md)\n\nThis is the repository's AGENTS.md at the start of this run; do not read it again. Parts addressed to human sessions (pull requests, Goal registration, pushing) do not apply to you; your role contract below governs your actions.\n\n# Repository\nInstructions.\n\n\n" + want
 			}
 			if p.requests[0].Instructions != want {
@@ -381,7 +383,7 @@ func TestRepositoryInstructionsReadError(t *testing.T) {
 
 func TestRepositoryInstructionsLinkBoundary(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"implementer", "reviewer", "babysitter"} {
+	for _, role := range []string{"implementer", "reviewer", "babysitter", "designer"} {
 		for _, target := range []string{"outside", ".git", ".theora"} {
 			t.Run(role+"/"+target, func(t *testing.T) {
 				s, p := skillRunSpec(t, role, response(roleEnd(role)))
