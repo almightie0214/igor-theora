@@ -22,14 +22,96 @@ func TestBrieferContract(t *testing.T) {
 	if n := utf8.RuneCount(data); n < 4000 || n > 16000 {
 		t.Fatalf("contract characters: %d", n)
 	}
-	s, p := testSpec(t, response(call("reply", `{"text":"answer"}`)))
-	s.Role = "briefer"
-	s.RoleContracts = filepath.Join("..", "..", "roles")
-	if _, err := Run(context.Background(), s); err != nil {
+	stuck, err := readSkill(filepath.Join("..", "..", "roles", "briefer", "skills", "explain-stuck.md"))
+	if err != nil {
 		t.Fatal(err)
 	}
-	if p.requests[0].Instructions != string(data)+"\n\n"+briefToolInstructions {
-		t.Fatal("contract not loaded")
+	usage, err := readSkill(filepath.Join("..", "..", "roles", "briefer", "skills", "usage-briefing.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := call("skill", `{"name":"explain-stuck"}`)
+	first.CallID = "stuck"
+	second := call("skill", `{"name":"usage-briefing"}`)
+	second.CallID = "usage"
+	s, p := testSpec(t, response(first, second), response(call("reply", `{"text":"answer"}`)))
+	s.Role = "briefer"
+	s.RoleContracts = filepath.Join("..", "..", "roles")
+	result, err := Run(context.Background(), s)
+	if err != nil || result.Kind != "reply" || len(p.requests) != 2 {
+		t.Fatalf("result=%+v err=%v requests=%d", result, err, len(p.requests))
+	}
+	block := "# Skills\n\nEach skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence.\n\n- explain-stuck: Use when the user asks why a Task is stuck, slow, failed, blocked, or waiting.\n- usage-briefing: Use when the user asks about token usage, cost, cache hits, budgets, or provider quota."
+	want := string(data) + "\n\n" + briefToolInstructions + "\n\n" + block
+	if p.requests[0].Instructions != want || p.requests[1].Instructions != want {
+		t.Fatal("contract, tool instructions and skill block not loaded in order")
+	}
+	tools := p.requests[0].Tools
+	if tools[len(tools)-1].Name != "skill" {
+		t.Fatal("skill is not the last tool", tools)
+	}
+	if got := skillOutput(t, p.requests[1].Items, "stuck"); got != stuck.Body {
+		t.Fatalf("explain-stuck output=%q", got)
+	}
+	if got := skillOutput(t, p.requests[1].Items, "usage"); got != usage.Body {
+		t.Fatalf("usage-briefing output=%q", got)
+	}
+}
+
+func TestBrieferSkillsContent(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join("..", "..", "roles", "briefer")
+	stuck, err := readSkill(filepath.Join(dir, "skills", "explain-stuck.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for anchor, words := range map[string][]string{
+		"needs_input":        {"Maestro", "escalate", "limit=true"},
+		"empty_candidate":    {"new attempt", "max_attempts"},
+		"merged_gate_failed": {"same attempt", "max_fix_rounds"},
+		"merge_conflict":     {"conflict round", "maxConflictRounds = 2"},
+	} {
+		briefTextContext(t, stuck.Body, "\n\n", anchor, words)
+	}
+	data, err := os.ReadFile(filepath.Join(dir, "agent.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, section, found := strings.Cut(string(data), "\n## How to brief\n")
+	if !found {
+		t.Fatal("briefer contract missing How to brief section")
+	}
+	section, _, _ = strings.Cut(section, "\n## ")
+	briefTextContext(t, section, ".", "needs_input", []string{"Maestro"})
+	for _, word := range []string{"Maestro", "escalate", "limit=true", "1,500", "explain-stuck", "usage-briefing"} {
+		if !strings.Contains(section, word) {
+			t.Errorf("How to brief missing %q", word)
+		}
+	}
+	usage, err := readSkill(filepath.Join(dir, "skills", "usage-briefing.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	briefTextContext(t, usage.Body, "\n\n", "max_total_tokens", []string{"cached", "Input − CachedInput + Output"})
+}
+
+// Check the whole paragraph or sentence containing the named condition,
+// rather than accepting unrelated words elsewhere in the document.
+func briefTextContext(t *testing.T, text, separator, anchor string, words []string) {
+	found := false
+	for _, unit := range strings.Split(text, separator) {
+		if !strings.Contains(unit, anchor) {
+			continue
+		}
+		found = true
+		for _, word := range words {
+			if !strings.Contains(unit, word) {
+				t.Errorf("context for %q missing %q: %s", anchor, word, unit)
+			}
+		}
+	}
+	if !found {
+		t.Errorf("text missing %q", anchor)
 	}
 }
 
