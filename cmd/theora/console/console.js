@@ -242,8 +242,10 @@ function goalBoard() {
   const ended=['done','closed'].includes(g.status);
   if(selected && g.id!==selected)continue;
   const folded=goalFold(g);
-  const item=ended?goalRows(g.id):null;
-  if(ended && !folded && !item)readGoalTasks(g.id);
+  const current=ended?goalRows(g.id):null;
+  if(ended && !folded && !current)readGoalTasks(g.id);
+  // Keep the displayed rows while a closed Goal is being checked again.
+  const item=ended?(current||state.goalTasks.get(g.id)):null;
   const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches).sort((a,b)=>a.seq-b.seq);
   if(q && !rows.length)continue;
   html+=V.goalGroup(g,folded);

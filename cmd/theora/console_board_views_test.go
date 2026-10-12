@@ -41,7 +41,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	requireConsoleSequence(t, fold, "const snapshot=state.snapshot", "await get('/api/goal/'+encodeURIComponent(id))", "done:data.status==='done',snapshot,rows:data.tasks.map", "catch(error)", "fail(error)", "error:true", "finally")
 	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
 	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && g.id!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
-	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const item=ended?goalRows(g.id):null", "if(ended && !folded && !item)readGoalTasks(g.id)")
+	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const current=ended?goalRows(g.id):null", "if(ended && !folded && !current)readGoalTasks(g.id)", "const item=ended?(current||state.goalTasks.get(g.id)):null")
 	requireConsoleSequence(t, board, "if(html!==state.goalBoardHTML)", "boardFocus(body,'[data-task],[data-goal-group]')", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,'[data-task],[data-goal-group]')", "markSelected()")
 	if strings.Contains(board+fold, "total") || strings.Contains(board, "innerHTML!==") {
 		t.Fatal("Goal cache or rendering compares counts or live DOM")
@@ -54,6 +54,31 @@ func TestConsoleGoalBoard(t *testing.T) {
 	requireConsoleText(t, rule, "table-layout:fixed", "max-width:100%", "height:32px", "width:64px", "width:210px", "min-width:120px", "overflow:hidden;white-space:nowrap")
 	narrow := consoleTextSection(t, css, "@media (width < 640px){.goal-board", ".board-graph")
 	requireConsoleText(t, narrow, "width:54px", "width:clamp(0px,calc(100vw - 254px),108px)")
+}
+
+// Check the full refresh path, not just the cache validity predicate: stale
+// rows must remain the render input during the awaited read, including search.
+// This is a source-contract check, not a browser DOM execution test.
+func TestConsoleClosedGoalRefreshKeepsRows(t *testing.T) {
+	t.Parallel()
+	js := mustConsoleAsset(t, "console.js")
+	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
+	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
+	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
+	requireConsoleText(t, view, "if (screen==='tasks') {board();")
+	board := consoleTextSection(t, js, "function board()", "function boardTools()")
+	requireConsoleText(t, board, "if(state.boardView==='goals')return goalBoard()")
+	rows := consoleTextSection(t, js, "function goalRows(", "async function readGoalTasks(")
+	requireConsoleText(t, rows, "return item && (item.done || item.snapshot===state.snapshot)?item:null;")
+	read := consoleTextSection(t, js, "async function readGoalTasks(", "function boardFocus(")
+	// No cache deletion or loading entry is published before the request yields.
+	requireConsoleText(t, read, "state.goalBusy.add(id);\n try {\n  const data=await get('/api/goal/'+encodeURIComponent(id));")
+	requireConsoleSequence(t, read, "await get(", "state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal:id}))})", "finally{", "state.goalBusy.delete(id)", "if(screen==='tasks' && state.boardView==='goals')goalBoard()")
+	goals := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
+	// Freshness controls the read only. The displayed item is chosen separately,
+	// before search or loading logic can remove the existing Goal/task elements.
+	requireConsoleText(t, goals, "const current=ended?goalRows(g.id):null;\n  if(ended && !folded && !current)readGoalTasks(g.id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(g.id)):null;")
+	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(g.id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
 }
 
 // The API fixture demonstrates why closed Goal cache validity cannot use
