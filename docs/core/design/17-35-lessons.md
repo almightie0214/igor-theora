@@ -16,7 +16,7 @@
 **사용자 결정 (2026-10-10).**
 1. 교훈은 고르지 않고 전부 넣는다: 저장소의 `theora.lessons.md`를 implementer instructions 끝에 붙인다 (17.35-1). 유형이 늘어 전부 넣기 무거워지면 그때 유형별 조건 noul로 고른다 (이 절에서는 만들지 않는다).
 2. 관련 파일은 Jev가 고른다: round 1 packet에 `# Relevant files`(경로와 시그니처, 본문 없음)를 넣는다 (17.35-2). 임베딩·관계 그래프는 쓰지 않는다.
-3. 판정 모델은 설정 `judge`로 정한다 (17.35-3. §17.44부터 기본으로 켜져 있고 설정 화면 토글로 끈다). 키는 자격 파일이며, 꺼져 있거나 키가 없거나 실행 중 판정 호출이 실패하면 그 섹션 없이 진행한다 (fail-open).
+3. 판정 모델은 설정 `judge`로 정한다 (17.35-3. §17.44부터 기본으로 켜져 있고 설정 화면 토글로 끈다). 키는 자격 파일이다. 관련 파일은 이름 붙은 파일이 1–20개면 Jev 없이 섹션을 만들고, 20개를 넘으면 그중 Jev로 순서를 정한다. 꺼져 있거나 키가 없거나 판정이 실패하면 이름 붙은 파일은 가산·경로 순 상위 20개로, 이름 붙은 파일이 0개인 경우만 섹션 없이 진행한다 (fail-open, 2026-10-12 jev-usage).
 4. 교훈 파일은 새 역할 `curator`가 갱신한다. 모델은 `roles.curator`로 정한다 (opt-in, 17.35-4). 갱신은 일반 Goal처럼 gate·review·merge를 거친다.
 5. 하지 않는 것: gate 판정, reviewer 대체, attempt 실패 예측에는 Jev를 쓰지 않는다. babysitter 앞단 거름망(좁은 판정으로 점검 run을 열지 정함)은 §17.28-4 운영 측정 뒤 따로 설계한다. EmbeddingGemma 2(llama.cpp)는 후보가 수천 개가 될 때 1차 거르기로 다시 본다. 관계 그래프는 고르기가 아니라 영향 범위 확인(바뀐 함수를 실제로 부르는 테스트가 있는가)과, 교훈의 Fix에 실제 수정 diff를 붙이는 쪽에서 나중에 본다.
 6. finding은 **하나라도** 교훈에 남긴다: 갱신 문턱이 없고 "기타"로 버리지 않는다. 모든 finding은 정확히 한 유형의 count를 올린다 (17.35-4).
@@ -35,15 +35,15 @@
 
 #### 17.35-2 관련 파일 `# Relevant files`
 
-- **언제.** Jev가 활성(17.35-3, §17.44)이고 implement가 새 대화로 시작할 때다 (attempt의 round 1, §17.22-5의 "새 대화" 포함). 이어 가는 대화(§17.2·§17.16·§17.22-5 "이어 감")와 fix round에는 넣지 않는다. prepare run이 base에서 고르고 implement packet에 넣는다.
-- **후보.** `git ls-tree -r --name-only <base_commit>`의 파일 중 확장자가 `.go .ts .tsx .js .mjs .py .rs .java .kt .cs .rb .php .swift .c .h .cpp`인 것. 경로에 `_test.`·`.test.`·`.spec.`이 있거나, 경로 조각이 `test`·`tests`·`__tests__`·`testdata`·`vendor`·`node_modules`·`.theora`인 것은 뺀다. 후보가 0개이거나 **600개를 넘으면** 고르지 않는다 (note `{"relevant_files":{"skipped":"none"|"too_many","candidates":<n>}}`. 수천 개 규모의 1차 거르기는 나중 일이다).
+- **언제.** implement가 새 대화로 시작할 때다 (attempt의 round 1, §17.22-5의 "새 대화" 포함). 이름 붙은 파일 섹션은 Jev 활성(17.35-3, §17.44)과 무관하게 만든다. 이어 가는 대화(§17.2·§17.16·§17.22-5 "이어 감")와 fix round에는 넣지 않는다. prepare run이 base에서 고르고 implement packet에 넣는다.
+- **후보.** `git ls-tree -r --name-only <base_commit>`의 파일 중 확장자가 `.go .ts .tsx .js .mjs .py .rs .java .kt .cs .rb .php .swift .c .h .cpp`인 것. 경로에 `_test.`·`.test.`·`.spec.`이 있거나, 경로 조각이 `test`·`tests`·`__tests__`·`testdata`·`vendor`·`node_modules`·`.theora`인 것은 뺀다. 후보가 0개면 note `skipped: "none"`을 남긴다. **600개 상한은 Jev 질문 수에만** 적용한다: 이름 붙은 파일이 0개이고 후보가 600개를 넘으면 note `skipped: "too_many"`로 생략한다. 이름 붙은 파일이 있으면 전체 후보 수와 무관하게 고르며, 이름 붙은 파일 자체가 600개를 넘으면 Jev 없이 가산·경로 순 상위 20개를 넣는다. 수천 개 규모의 1차 거르기는 나중 일이다.
 - **요약.** 파일마다 경로 한 줄과, blob에서 `^\s*(package|func|type|class|def|fn|pub fn|struct|interface|export|enum|trait|impl)\b`에 맞는 줄을 앞에서부터 최대 12줄이다. 각 줄은 선언 머리만 남긴다. **Go 파일**은 `package`·`func`·`type` 줄에서 처음 나오는 `{`·`=`·`"`·`` ` ``·`//` 중 가장 앞의 것부터 끝까지 지우고 앞뒤 공백을 지운 뒤 120 rune에서 자른다 (이름·receiver·매개변수·결과 타입이 남는다. Go의 이 세 선언은 그 앞에 실행식을 둘 수 없다). **그 밖의 언어**는 키워드(위 목록, `export` 뒤에 `default`·`async`가 오면 그것까지)와 바로 뒤의 식별자 하나(`[A-Za-z_$][A-Za-z0-9_$]*`)만 남기고, 그 자리에 식별자가 없으면 줄을 버린다. 그래서 본문·초기값·인자·문자열 literal은 남지 않는다 (예: `func value() string { return "x" }` → `func value() string`, `export const key = "x";` → `export const key`, `export default createClient(process.env.T);` → 버림, `def token; Secret.value; end` → `def token`, `export function f(a: T): R {` → `export function f`). 측정은 Go 파일로만 했다. 다른 언어는 이름만 보내므로 정확도가 낮을 수 있고 17.35-5에서 본다.
 - **판정.** state는 `# Task\n` + Task spec 앞 6,000 rune이다. 질문은 파일마다 noul 하나다: instructions `Doing the work in this Task requires reading or changing the file below.\n<요약>`, criteria true `The Task names this file, its package, or a function/type in it, or describes behavior this file implements`, false `The Task concerns other packages or behavior; this file is unrelated`. 40문항씩 나눠 보내고 동시 요청은 4개까지다.
-- **점수와 고르기.** 점수 = noul + 경로 언급 가산이다 (Goal·Task spec에 전체 경로가 있으면 2, 파일 이름이 있으면 1, `<디렉터리>/`가 있으면 0.5). 점수 내림차순(같으면 경로 오름차순)으로 **상위 10개**를 고른다.
+- **점수와 고르기.** 경로 언급 가산은 Goal·Task spec에 전체 경로가 있으면 2, 파일 이름이 있으면 1, `<디렉터리>/`가 있으면 0.5다. **이름 붙은 파일**은 후보 중 가산이 1 이상인 파일이다. (1) 1–20개면 그 파일 전부를 가산 내림차순·경로 오름차순으로 넣고 Jev를 부르지 않는다. (2) 20개를 넘으면 이름 붙은 파일에만 noul을 묻고 점수 = noul + 가산의 내림차순(같으면 경로 오름차순)으로 상위 20개를 넣는다. (3) 0개면 후보 전부에 noul을 묻고 같은 점수·경로 순으로 상위 10개를 넣는다.
 - **packet.** `# Repository` 다음, `# Previous attempt` 앞에 `# Relevant files`를 둔다. 머리줄 "Candidates ranked by a classifier from the Task text. Read before relying on them; other files may matter. The repository is the source of truth." 뒤에 파일마다 `- <경로>`와 두 칸 들여쓴 요약 줄을 둔다. 본문은 넣지 않는다 (읽을지는 모델이 정한다).
-- **기록.** prepare run에 note `{"relevant_files":{"paths":[...],"scores":[...],"candidates":<n>,"requests":<n>,"input_tokens":<n>,"ms":<n>}}`를 남긴다.
-- **사용 판별.** 넣은 attempt의 round 1 capture run에 note `{"relevant_files_used":{"read":[...],"edited":[...],"unused":[...],"missed":[...]}}`를 남긴다: `read`·`edited`는 넣은 10개 중 그 attempt의 round 1 implement run들이 `read_file`·`edit_file`·`write_file`(성공한 호출)로 다룬 경로, `unused`는 둘 다 아닌 것, `missed`는 고쳤지만 넣지 않은 후보 경로다. implementer에게 묻지 않고 tool 기록만 쓴다. 기록 실패는 WARN만 남긴다.
-- **실패는 run을 실패시키지 않는다 (fail-open).** HTTP 오류·응답 형식 오류·전체 60초 초과면 WARN(`task`·사유. 키 값은 쓰지 않는다)과 note `{"relevant_files":{"error":"<사유>"}}`를 남기고 섹션 없이 진행한다. ctx 취소는 prepare의 기존 판정 그대로다. Jev가 꺼져 있거나 키가 없으면 판정 자체를 하지 않으며 WARN·note·`judge_usage` 행도 없다 (§17.44. 시작 검사는 없다).
+- **기록.** prepare run에 note `{"relevant_files":{"paths":[...],"scores":[...],"candidates":<n>,"named":<이름 붙은 파일 수>,"requests":<n>,"input_tokens":<n>,"ms":<n>}}`를 남긴다. (1)의 `scores`는 가산 값이며 `requests`·`input_tokens`는 0이다.
+- **사용 판별.** 넣은 attempt의 round 1 capture run에 note `{"relevant_files_used":{"read":[...],"edited":[...],"unused":[...],"missed":[...]}}`를 남긴다: `read`·`edited`는 넣은 파일 중 그 attempt의 round 1 implement run들이 `read_file`·`edit_file`·`write_file`(성공한 호출)로 다룬 경로, `unused`는 둘 다 아닌 것, `missed`는 고쳤지만 넣지 않은 후보 경로다. implementer에게 묻지 않고 tool 기록만 쓴다. 기록 실패는 WARN만 남긴다.
+- **실패는 run을 실패시키지 않는다 (fail-open).** (1)은 Jev가 필요 없으므로 꺼져 있어도 섹션과 note를 만들고 외부 전송·`judge_usage` 행은 없다. (2)에서 Jev가 꺼져 있거나 키가 없거나 HTTP 오류·응답 형식 오류·전체 60초 초과·월 상한·401이면 가산·경로 순 상위 20개로 간다. 오류 WARN(`task`·사유. 키 값은 쓰지 않는다)과 note `error`는 기존 규칙대로 남기되, fallback의 `paths`·`scores`도 함께 적는다. 월 상한 WARN은 달마다 한 번이다. (3)은 같은 실패 때 섹션 없이 진행하며, 꺼져 있거나 키가 없으면 WARN·note·`judge_usage` 행도 없다 (§17.44. 시작 검사는 없다). (2)도 꺼짐·키 없음에는 WARN·`judge_usage` 행 없이 섹션과 note만 남긴다. ctx 취소는 prepare의 기존 판정 그대로다.
 
 #### 17.35-3 판정 모델 설정 `judge`와 클라이언트
 
@@ -87,6 +87,28 @@
 - **교훈이 막았나.** 유형별로 "받은 교훈에 있었는데 다시 나온 finding"(재발, curator spec의 `받은 교훈`)과 "교훈을 받은 Task 수 대비 그 유형 finding 수"를 교훈 도입 전 기준(finding 116개의 유형 분포, Task당 유형별 빈도)과 비교한다. 재발이 줄지 않는 유형은 curator의 Don't·Fix 수정이 효과가 없다는 뜻이므로 사람이 본다. 교훈이 늘 전부 들어가므로 한 Task 단위로 "이 교훈 덕분"을 판정하지 않는다 (대조군이 없다). 유형별 빈도의 전후 비교만 한다.
 
 결과를 이 절에 적는다.
+
+**결과 (2026-10-12).** 운영 DB 읽기 전용 사본, 2026-10-10 첫 `judge_usage`부터 10-12 07:04Z까지. 스크립트와 원문은 `.theora/tmp/design-batch-20261012/jev-usage/`의 `measure.py`·`pathonly.py`·`variants.py`·`jevonly.py`·`proposed.py`·`curator_agree.py`·`review_files.py`·`lessons_given.py`·`section_size.py`와 각 `.log`다. 정답은 round 1 implement에서 성공한 쓰기로 고친 후보 파일 (123 attempt, 361개)이다.
+
+| 항목 | 값 |
+| --- | --- |
+| `judge_usage` | relevant_files 125행·요청 763·입력 669만 토큰·$0.281, curator 14행·$0.003 (옛 curator Goal) |
+| fail-open | Jev 활성 뒤 prepare 146개 중 섹션 124, 오류·60초 초과·skipped 0, note 없음 22 (옛 curator Task) |
+| 판정 시간 | 중앙값 8.2 s, p90 37.7 s, 최대 56.5 s (후보 중앙값 236개 → 요청 6개) |
+| 섹션 크기 | 중앙값 5,778자, 최대 8,363자 |
+| 정밀도 | 넣은 10개 중 고친 것 22.2%, 읽거나 고친 것 36.9%, 하나도 고치지 않은 attempt 53/123 |
+| recall | 고친 후보 중 넣은 파일 비율 75.6% |
+| 점수 구간 | 가산 ≥1인 564개 중 47.9%를 고침, 가산 <1인 666개 중 0.5%를 고침 (3개) |
+
+| 규칙 (같은 123 attempt) | recall | attempt당 항목 | 정밀도 |
+| --- | --- | --- | --- |
+| Jev noul + 가산, 상위 10 | 75.6% | 10.0 | 22.2% |
+| 이름 붙은 파일 전부 (Jev 없음) | 82.0% | 5.5 | 43.4% |
+| 이름 붙은 파일, 가산·경로 순 상위 10 | 65.4% | 4.1 | 46.9% |
+| 이름 붙은 파일, 가산·경로 순 상위 20 | 77.3% | 5.2 | 44.0% |
+| 기존 선택에서 Jev만으로 넣은 항목을 뺌 | 74.8% | 4.6 | 47.9% |
+
+고친 파일의 대부분은 Task 글이 이미 이름 붙였고, 이름 붙지 않았는데 Jev만으로 넣은 736개 중 고친 것은 9개(1.2%)였다. 이름 붙은 파일이 10개를 넘는 24 attempt에서는 Jev 상위 10이 고친 파일 135개를 짚어 가산·경로 순의 105개보다 나았다. 따라서 Jev의 몫은 많은 이름의 순서 정하기와 이름이 0개일 때 채우기다. 새 세 경우 규칙은 기록된 상위 10을 앞에 두는 근사에서 recall 78.9%, 이름 붙은 파일이 있는 attempt당 항목 평균 8.0, Jev 호출 비율 39%다. 도입 전후 첫 쓰기 전 호출 중앙값은 28 → 22, 과금 비율은 48.8% → 39.4%였으나 교훈 주입·tool 묶음 호출·문서형 Task가 함께 들어와 관련 파일만의 효과로 떼어 낼 수 없다. 새 규칙의 round 1 capture가 50개 쌓이면 운영 세션이 같은 스크립트를 `.theora/evidence/jev-<날짜>/`로 옮겨 세 경우별 recall·항목 수·정밀도, Jev 호출 비율·시간을 다시 잰다.
 
 #### 17.35-6 바뀌는 문장, 예산
 
