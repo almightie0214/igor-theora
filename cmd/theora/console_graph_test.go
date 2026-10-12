@@ -100,6 +100,48 @@ func TestConsoleDepthsCycle(t *testing.T) {
 	}
 }
 
+func TestConsoleDepthsOverlappingCycles(t *testing.T) {
+	t.Parallel()
+	for _, links := range [][]string{{"b", "c", "root"}, {"c", "root", "b"}} {
+		for i := 0; i < 100; i++ {
+			rows := []consoleRow{
+				{"goal": "g", "id": "a", "before": links},
+				{"goal": "g", "id": "b", "before": []string{"a"}},
+				{"goal": "g", "id": "c", "before": []string{"a"}},
+				{"goal": "g", "id": "d", "before": []string{"c"}},
+				{"goal": "g", "id": "e", "before": []string{"d"}},
+				{"goal": "g", "id": "root", "before": []string{}},
+			}
+			consoleDepths(rows[:3], rows[3:])
+			for j, want := range []int{0, 0, 0, 1, 2, 0} {
+				if got, ok := rows[j]["depth"].(int); !ok || got != want {
+					t.Fatalf("iteration %d, links %v: row %v, want depth %d", i, links, rows[j], want)
+				}
+			}
+		}
+	}
+}
+
+func TestConsoleDepthsJoinedCycles(t *testing.T) {
+	t.Parallel()
+	for i := 0; i < 100; i++ {
+		rows := []consoleRow{
+			{"goal": "g", "id": "a", "before": []string{"b", "d"}},
+			{"goal": "g", "id": "b", "before": []string{"c"}},
+			{"goal": "g", "id": "c", "before": []string{"a"}},
+			{"goal": "g", "id": "d", "before": []string{"b"}},
+			{"goal": "g", "id": "e", "before": []string{"d"}},
+			{"goal": "other", "id": "a", "before": []string{"a"}},
+		}
+		consoleDepths(rows[:4], rows[4:])
+		for j, want := range []int{0, 0, 0, 0, 1, 0} {
+			if got, ok := rows[j]["depth"].(int); !ok || got != want {
+				t.Fatalf("iteration %d: row %v, want depth %d", i, rows[j], want)
+			}
+		}
+	}
+}
+
 func TestConsoleGraphSourcesDirectOnly(t *testing.T) {
 	t.Parallel()
 	all := []consoleRow{

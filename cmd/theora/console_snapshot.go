@@ -117,49 +117,94 @@ func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
 	return rows
 }
 
-// consoleDepths memoizes depths in the combined node set. Each member of a
-// damaged cycle is fixed at zero; rows outside that cycle still use its depth.
+// consoleDepths memoizes depths after fixing every cycle member at zero.
+// Rows outside a damaged cycle still use its depth as a source.
 func consoleDepths(tasks, graphTasks []consoleRow) {
 	rows := map[string]consoleRow{}
 	for _, row := range append(append([]consoleRow{}, tasks...), graphTasks...) {
 		rows[row["goal"].(string)+"/"+row["id"].(string)] = row
 	}
-	depths, active := map[string]int{}, map[string]int{}
-	path := []string{}
+	before := map[string][]string{}
+	for key, row := range rows {
+		before[key] = []string{}
+		for _, source := range row["before"].([]string) {
+			if !strings.Contains(source, "/") {
+				source = row["goal"].(string) + "/" + source
+			}
+			if _, exists := rows[source]; exists {
+				before[key] = append(before[key], source)
+			}
+		}
+	}
+	depths := map[string]int{}
+	for key := range consoleCycleRows(before) {
+		depths[key] = 0
+	}
 	var depth func(string) int
 	depth = func(key string) int {
 		if value, ok := depths[key]; ok {
 			return value
 		}
-		if start, ok := active[key]; ok {
-			for _, member := range path[start:] {
-				depths[member] = 0
-			}
-			return 0
-		}
-		row, ok := rows[key]
-		if !ok {
-			return -1 // An absent source does not add a column.
-		}
-		active[key] = len(path)
-		path = append(path, key)
 		value := 0
-		for _, before := range row["before"].([]string) {
-			if !strings.Contains(before, "/") {
-				before = row["goal"].(string) + "/" + before
-			}
-			value = max(value, depth(before)+1)
+		for _, source := range before[key] {
+			value = max(value, depth(source)+1)
 		}
-		path = path[:len(path)-1]
-		delete(active, key)
-		if _, cyclic := depths[key]; !cyclic {
-			depths[key] = value
-		}
-		return depths[key]
+		depths[key] = value
+		return value
 	}
 	for key, row := range rows {
 		row["depth"] = depth(key)
 	}
+}
+
+// consoleCycleRows uses strongly connected components so overlapping cycles
+// are classified together, independently of map or dependency traversal order.
+func consoleCycleRows(before map[string][]string) map[string]bool {
+	indices, low := map[string]int{}, map[string]int{}
+	stacked, cyclic := map[string]bool{}, map[string]bool{}
+	stack := []string{}
+	next := 0
+	var visit func(string)
+	visit = func(key string) {
+		next++
+		indices[key], low[key] = next, next
+		stack = append(stack, key)
+		stacked[key] = true
+		self := false
+		for _, source := range before[key] {
+			self = self || source == key
+			if indices[source] == 0 {
+				visit(source)
+				low[key] = min(low[key], low[source])
+			} else if stacked[source] {
+				low[key] = min(low[key], indices[source])
+			}
+		}
+		if low[key] != indices[key] {
+			return
+		}
+		component := []string{}
+		for {
+			source := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			stacked[source] = false
+			component = append(component, source)
+			if source == key {
+				break
+			}
+		}
+		if len(component) > 1 || self {
+			for _, source := range component {
+				cyclic[source] = true
+			}
+		}
+	}
+	for key := range before {
+		if indices[key] == 0 {
+			visit(key)
+		}
+	}
+	return cyclic
 }
 
 func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, notices []store.MaestroNotice, closed map[string]bool) error {
