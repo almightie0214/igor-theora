@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 )
@@ -23,6 +24,7 @@ type Options struct {
 	Env          map[string]string
 	Affected     []string
 	ChangedFiles []string
+	Packages     []string // Always added after affected selection; ignored by All.
 	All          bool
 	Stdin        string
 }
@@ -109,6 +111,17 @@ func selectAffected(ctx context.Context, dir string, commands [][]string, opts O
 		if line != "" {
 			report.Affected = append(report.Affected, line)
 		}
+	}
+	if len(opts.Packages) > 0 {
+		seen := make(map[string]bool)
+		for _, pkg := range append(report.Affected, opts.Packages...) {
+			seen[pkg] = true
+		}
+		report.Affected = report.Affected[:0]
+		for pkg := range seen {
+			report.Affected = append(report.Affected, pkg)
+		}
+		sort.Strings(report.Affected)
 	}
 	return nil
 }

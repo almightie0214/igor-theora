@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -120,6 +121,33 @@ func TestCancelReturnsPromptly(t *testing.T) {
 		t.Fatal("cancel did not return within two seconds")
 	}
 	assertStopped(t, trace)
+}
+
+func TestGateAddsPackages(t *testing.T) {
+	for _, tc := range []struct {
+		name, selected string
+		all            bool
+		want           []string
+	}{
+		{name: "union", selected: "./z\n./b\n./z\n", want: []string{"./a", "./b", "./z"}},
+		{name: "empty_selection", want: []string{"./a", "./b"}},
+		{name: "all", all: true, want: []string{"./..."}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			report, err := Run(context.Background(), dir, [][]string{affectedArgs("args", "{affected}")}, Options{
+				Affected: affectedArgs("select", filepath.Join(dir, "stdin"), tc.selected),
+				Packages: []string{"./b", "./a", "./b"}, All: tc.all,
+			})
+			if err != nil || !report.Passed || !reflect.DeepEqual(report.Affected, tc.want) {
+				t.Fatalf("report=%+v err=%v", report, err)
+			}
+			last := report.Commands[len(report.Commands)-1]
+			if string(last.Stdout) != strings.Join(tc.want, "\n") || last.Skipped != "" {
+				t.Fatalf("consumed=%+v", last)
+			}
+		})
+	}
 }
 
 func waitForHeartbeats(t *testing.T, path string) {
