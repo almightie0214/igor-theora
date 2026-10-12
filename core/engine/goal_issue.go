@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -90,7 +91,10 @@ func (e *Engine) closeCompletedIssue(ctx context.Context, goal graph.Goal, tasks
 		return
 	}
 	e.issueWarn(task, "close", records)
-	if err := e.writeNote(ctx, run.ID, map[string]int{"issue_close_failed": goal.Issue}); err != nil {
+	// Closing stays cancellable; its failure must still reach the durable notice.
+	noteCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	if err := e.writeNote(noteCtx, run.ID, map[string]int{"issue_close_failed": goal.Issue}); err != nil {
 		e.issueWarn(task, "close_note", nil)
 	}
 }

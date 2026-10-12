@@ -20,6 +20,7 @@ type issueHost struct {
 	muIssue                 sync.Mutex
 	edits, comments, closes []string
 	fail                    string
+	cancelClose             context.CancelFunc
 }
 
 func (h *issueHost) sendIssue(name, path string) ([]gitops.CommandResult, error) {
@@ -62,6 +63,16 @@ func (h *issueHost) CloseIssue(ctx context.Context, number int, text string) ([]
 		h.f.t.Error("closed before all Tasks done", number, tasks)
 	}
 	h.closes = append(h.closes, text)
+	if h.cancelClose != nil {
+		if ctx.Err() != nil {
+			h.f.t.Error("close received a cancelled context")
+		}
+		h.cancelClose()
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			h.f.t.Error("close context did not receive cancellation")
+		}
+		return []gitops.CommandResult{{ExitCode: -1, Stderr: "secret diagnostic"}}, ctx.Err()
+	}
 	if h.fail == "close" {
 		return []gitops.CommandResult{{Argv: []string{"gh", "issue", "close", "9"}, ExitCode: 5, Stderr: "secret diagnostic"}}, errors.New("secret diagnostic")
 	}
