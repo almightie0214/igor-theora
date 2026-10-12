@@ -23,7 +23,8 @@ type arguments struct {
 	values                                      []string
 	attempt                                     int
 	run                                         int64
-	raw, child, all, now                        bool
+	raw, child, all, now, start                 bool
+	until                                       string
 	childArgs                                   []string
 	wakeAt                                      string
 	issues                                      *goalIssues
@@ -75,6 +76,8 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
+	fs.BoolVar(&a.start, "start", false, "start work with the engine")
+	fs.StringVar(&a.until, "until", "", "run up to <goal>[/<task>]")
 	fs.BoolVar(&a.now, "now", false, "halt current work and wait for a new child")
 	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
@@ -95,7 +98,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -152,13 +155,28 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 			err = fmt.Errorf("--%s must be positive", f.Name)
 		}
 	})
-	return err
+	return errors.Join(err, validateRunFlags(a, fs))
+}
+
+func validateRunFlags(a arguments, fs *flag.FlagSet) error {
+	start, until := false, false
+	fs.Visit(func(f *flag.Flag) {
+		start = start || f.Name == "start"
+		until = until || f.Name == "until"
+	})
+	if start && until {
+		return errors.New("--start and --until cannot be used together")
+	}
+	if until && !controlTarget(a.until) {
+		return errors.New("--until requires <goal>[/<task>]")
+	}
+	return nil
 }
 
 func flagAllowed(command, name string) bool {
 	switch command {
 	case "run":
-		return map[string]bool{"project": true, "child": true}[name]
+		return map[string]bool{"project": true, "child": true, "start": true, "until": true}[name]
 	case "stop":
 		return map[string]bool{"project": true, "now": true}[name]
 	case "gate":

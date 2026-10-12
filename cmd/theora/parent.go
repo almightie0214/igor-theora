@@ -59,11 +59,47 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 	if err := clearOldStop(cfg.Project.Path, started); err != nil {
 		return 1, err
 	}
+	if code, err := writeParentControl(ctx, cfg.Project.Path, args); err != nil {
+		return code, err
+	}
 	if opts.launch == nil {
 		opts.launch = launchChild
 	}
 	startParentUI(ctx, cfg.Project.Path, opts)
 	return superviseChildren(ctx, cfg, args, opts)
+}
+
+// Only a new parent resets control; child replacement and retries keep it.
+func writeParentControl(ctx context.Context, project string, args []string) (code int, err error) {
+	a, err := parseArguments(args, project)
+	if err != nil {
+		return 2, err
+	}
+	ctl := store.RunControl{Mode: store.ControlStopped}
+	if a.start {
+		ctl.Mode = store.ControlRunning
+	} else if a.until != "" {
+		ctl.Mode, ctl.Target = store.ControlUntil, a.until
+	}
+	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		return 1, err
+	}
+	defer func() {
+		if closeErr := s.Close(); closeErr != nil {
+			code, err = 1, errors.Join(err, closeErr)
+		}
+	}()
+	if _, err := s.SetRunControl(ctx, ctl, nil); err != nil {
+		if errors.Is(err, store.ErrControlTargetUnknown) || errors.Is(err, store.ErrControlTargetDone) {
+			return 2, err
+		}
+		return 1, err
+	}
+	if err := os.Remove(runtimePath(project, "halt")); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return 1, err
+	}
+	return 0, nil
 }
 
 func superviseChildren(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (int, error) {

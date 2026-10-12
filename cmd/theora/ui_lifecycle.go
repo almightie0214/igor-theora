@@ -63,7 +63,7 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 	<-noticesDone
 	removeUIPID(pidPath, os.Getpid())
 	if err == nil && next != "" {
-		_, wait, startErr := control.start(next, "ui", project, "ui.log")
+		_, wait, startErr := control.start(next, []string{"ui"}, project, "ui.log")
 		if startErr != nil {
 			return startErr
 		}

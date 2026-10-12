@@ -26,7 +26,7 @@ import "os"
 func main(){os.Exit(2)}`)
 	dir := t.TempDir()
 	opts := parentTestOptions(binary, io.Discard, io.Discard)
-	code, err := runParent(context.Background(), config.Default(dir, ""), nil, opts)
+	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 	if code != 2 || err == nil || len(opts.clock.(*parentClock).waits) != 0 {
 		t.Fatalf("configuration error: %d %v", code, err)
 	}
@@ -48,7 +48,7 @@ import "os"
 func main(){os.WriteFile(%q,[]byte(%q),0600);os.Exit(3)}`, path, next))
 	var stderr bytes.Buffer
 	opts := parentTestOptions(first, io.Discard, &stderr)
-	code, err := runParent(context.Background(), config.Default(dir, ""), nil, opts)
+	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 	if code != 1 || err == nil || !strings.Contains(err.Error(), "already failed") || strings.Count(stderr.String(), "WARN") != 1 {
 		t.Fatalf("repeat replacement: %d %v %s", code, err, &stderr)
 	}
@@ -161,7 +161,7 @@ func main(){os.Exit(1)}`)
 				cancel()
 				return ctx.Err()
 			}
-			code, err := runParent(ctx, config.Default(dir, ""), nil, opts)
+			code, err := runParent(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
 			if code != 0 || err != nil || stage == "query" && (closed != 1 || queries != 1) {
 				t.Fatalf("cancellation: %d %v closed=%d queries=%d", code, err, closed, queries)
 			}

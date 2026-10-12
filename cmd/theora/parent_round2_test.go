@@ -36,7 +36,7 @@ import "os"
 func main(){os.WriteFile(%q,[]byte(%q),0600);os.Exit(3)}`, next, second))
 	var out, stderr bytes.Buffer
 	opts := parentTestOptions(first, &out, &stderr)
-	code, err := runParent(context.Background(), config.Default(dir, ""), nil, opts)
+	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 	if code != 0 || err != nil || out.String() != "last child" || strings.Contains(stderr.String(), "WARN") {
 		t.Fatalf("quick replacements: %d %v stdout=%q stderr=%q", code, err, &out, &stderr)
 	}

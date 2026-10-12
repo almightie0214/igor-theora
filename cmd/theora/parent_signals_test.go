@@ -37,7 +37,7 @@ func TestRunParentStopsBeforeNextChild(t *testing.T) {
 		}
 		return 3, nil
 	}
-	code, err := runParent(context.Background(), config.Default(dir, ""), nil, opts)
+	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 	if code != 0 || err != nil || calls != 1 {
 		t.Fatal(code, err, calls)
 	}
@@ -70,7 +70,7 @@ func TestRunParentClearsPIDOnExit(t *testing.T) {
 				}
 				return 0, nil
 			}
-			code, err := runParent(ctx, config.Default(dir, ""), nil, opts)
+			code, err := runParent(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
 			if kind == "error" {
 				if code != 2 || err == nil {
 					t.Fatal(code, err)
@@ -112,7 +112,7 @@ func main(){io.Copy(io.Discard,os.Stdin)}`)
 		t.Error("second parent launched")
 		return 0, nil
 	}
-	code, err := runParent(context.Background(), config.Default(dir, ""), nil, opts)
+	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 	if code != 1 || err == nil {
 		t.Fatal(code, err)
 	}
@@ -145,7 +145,7 @@ func TestRunParentClearsStaleStopFile(t *testing.T) {
 			}
 			calls := 0
 			opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) { calls++; return 0, nil }
-			code, err := runParent(context.Background(), config.Default(dir, ""), nil, opts)
+			code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 			want := 0
 			if age < 0 {
 				want = 1

@@ -90,7 +90,8 @@ func TestConsoleRunControlEngineOff(t *testing.T) {
 			c.executable = func() (string, error) { return "current.exe", nil }
 			waited := make(chan struct{})
 			defer close(waited)
-			c.start = func(binary, command, project, log string) (int, func() error, error) {
+			c.start = func(binary string, args []string, project, log string) (int, func() error, error) {
+				command := args[0]
 				calls++
 				if binary != "current.exe" || command != "run" || project != dir || log != "run.log" {
 					t.Error(binary, command, project, log)

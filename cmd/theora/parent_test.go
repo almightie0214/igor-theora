@@ -441,6 +441,129 @@ func TestRunChildArguments(t *testing.T) {
 	}
 }
 
+func TestParentWritesRunControlAtStart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name  string
+		flags []string
+		want  store.RunControl
+		code  int
+	}{
+		{"default", nil, store.RunControl{Mode: store.ControlStopped}, 0},
+		{"start", []string{"--start"}, store.RunControl{Mode: store.ControlRunning}, 0},
+		{"until", []string{"--until", "g/t"}, store.RunControl{Mode: store.ControlUntil, Target: "g/t"}, 0},
+		{"goal", []string{"--until=g"}, store.RunControl{Mode: store.ControlUntil, Target: "g"}, 0},
+		{"both", []string{"--start", "--until", "g/t"}, store.RunControl{}, 2},
+		{"missing goal", []string{"--until", "missing"}, store.RunControl{}, 2},
+		{"missing task", []string{"--until", "g/missing"}, store.RunControl{}, 2},
+		{"finished target", []string{"--until", "g/t"}, store.RunControl{}, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s := projectStore(t)
+			seedTask(t, s)
+			ctx := context.Background()
+			if tc.name == "finished target" {
+				if _, err := s.CloseGoal(ctx, "g", "finished", "human"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before := store.RunControl{Mode: store.ControlDraining}
+			if _, err := s.SetRunControl(ctx, before, nil); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeRuntimeSignal(dir, "halt"); err != nil {
+				t.Fatal(err)
+			}
+			opts := parentTestOptions("unused", io.Discard, io.Discard)
+			calls := 0
+			opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
+				calls++
+				got, err := s.RunControl(ctx)
+				if err != nil || got != tc.want {
+					t.Fatal(got, err, tc.want)
+				}
+				if _, err := os.Stat(runtimePath(dir, "halt")); !os.IsNotExist(err) {
+					t.Fatal("halt remained", err)
+				}
+				return 0, nil
+			}
+			code, err := runParent(ctx, config.Default(dir, ""), append([]string{"run", "--child"}, tc.flags...), opts)
+			if code != tc.code || (err != nil) != (tc.code != 0) {
+				t.Fatal(code, err)
+			}
+			wantCalls := 1
+			if tc.code != 0 {
+				wantCalls = 0
+			}
+			if calls != wantCalls {
+				t.Fatal("launch count", calls, wantCalls)
+			}
+			if tc.code != 0 {
+				got, err := s.RunControl(ctx)
+				if err != nil || got != before {
+					t.Fatal("invalid input changed control", got, err)
+				}
+			}
+		})
+	}
+	t.Run("restart", testParentControlRestart)
+	t.Run("store failure", func(t *testing.T) {
+		dir := t.TempDir()
+		writeTestFile(t, filepath.Join(dir, ".theora", "data", "core.sqlite3"), "not SQLite")
+		opts := parentTestOptions("unused", io.Discard, io.Discard)
+		opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
+			t.Error("launched with bad store")
+			return 0, nil
+		}
+		code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run"}, opts)
+		if code != 1 || err == nil {
+			t.Fatal(code, err)
+		}
+	})
+}
+
+func testParentControlRestart(t *testing.T) {
+	for _, exit := range []int{1, 3} {
+		t.Run(fmt.Sprint(exit), func(t *testing.T) {
+			dir, s := projectStore(t)
+			ctx := context.Background()
+			binary := runtimePath(dir, "child.exe")
+			writeTestFile(t, binary, "binary fixture")
+			opts := parentTestOptions(binary, io.Discard, io.Discard)
+			calls := 0
+			opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
+				calls++
+				got, err := s.RunControl(ctx)
+				want := store.RunControl{Mode: store.ControlStopped}
+				if calls > 1 {
+					want.Mode = store.ControlRunning
+				}
+				if err != nil || got != want {
+					t.Fatal("child control", calls, got, err)
+				}
+				if calls == 1 {
+					if _, err := s.SetRunControl(ctx, store.RunControl{Mode: store.ControlRunning}, nil); err != nil {
+						t.Fatal(err)
+					}
+					if exit == 3 {
+						return runChild(ctx, dir, &engine.ErrRestartInto{Binary: binary})
+					}
+					return 1, errors.New("child failed")
+				}
+				return 0, nil
+			}
+			code, err := runParent(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
+			if code != 0 || err != nil || calls != 2 {
+				t.Fatal(code, err, calls)
+			}
+			got, err := s.RunControl(ctx)
+			if err != nil || got != (store.RunControl{Mode: store.ControlRunning}) {
+				t.Fatal("durable control", got, err)
+			}
+		})
+	}
+}
+
 func TestParentFailureWindowAndTaskSelection(t *testing.T) {
 	t.Parallel()
 	f := parentFailures{}
