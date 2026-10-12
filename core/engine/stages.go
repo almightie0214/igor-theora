@@ -269,7 +269,14 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
 	candidateGate := candidateGateCheck(a, path, merged, compared)
-	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate)
+	events := &gateEvents{engine: e, ctx: context.WithoutCancel(ctx), runID: a.runID}
+	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
+	for _, command := range report.Commands[events.delivered:] {
+		events.write(command)
+	}
+	if events.err != nil {
+		return events.err
+	}
 	var output gate.Text
 	if skipped != nil {
 		output.Add(fmt.Sprintf("skipped %d packages passed in gate run %d: %s\n", len(skipped.Packages), skipped.GateRun, strings.Join(skipped.Packages, ", ")))
@@ -300,13 +307,6 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 		}
 		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
 			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1, Skipped: command.Skipped})
-		payload, err := json.Marshal(command)
-		if err != nil {
-			return err
-		}
-		if err := e.deps.Store.AppendEvent(context.WithoutCancel(ctx), a.runID, "tool_result", string(payload), e.deps.Clock.Now()); err != nil {
-			return err
-		}
 	}
 	a.gateOutput = output.String()
 	a.gateReport = report
@@ -333,9 +333,54 @@ func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string,
 	return nil
 }
 
+type gateEvents struct {
+	engine    *Engine
+	ctx       context.Context
+	runID     int64
+	delivered int
+	err       error
+	step      int
+	at        time.Time
+}
+
+func (events *gateEvents) write(command gate.CommandResult) {
+	events.delivered++
+	if events.err != nil {
+		return
+	}
+	payload, err := json.Marshal(command)
+	if err == nil {
+		err = events.engine.deps.Store.AppendEvent(events.ctx, events.runID, "tool_result", string(payload), events.engine.deps.Clock.Now())
+	}
+	events.err = err
+}
+
+func (events *gateEvents) observe(p gate.Progress) {
+	if p.Result != nil {
+		events.write(*p.Result)
+		return
+	}
+	if events.step != p.Step {
+		events.step, events.at = p.Step, events.engine.deps.Clock.Now()
+	}
+	progress := struct {
+		Step     int    `json:"step"`
+		Steps    int    `json:"steps"`
+		Command  string `json:"command"`
+		At       string `json:"at"`
+		Packages int    `json:"packages"`
+		Done     int    `json:"done"`
+		Failed   int    `json:"failed"`
+		Next     string `json:"next"`
+	}{p.Step, p.Steps, strings.Join(p.Argv[:min(3, len(p.Argv))], " "), events.at.UTC().Format(time.RFC3339), p.Packages, p.Done, p.Failed, p.Next}
+	payload, _ := json.Marshal(progress)
+	// Progress is display-only; the next notification can retry the write.
+	_ = events.engine.deps.Store.SetRunProgress(events.ctx, events.runID, string(payload))
+}
+
 // runGate executes the committed definition; gate records its partial results
 // even when loading, selecting paths, or running a command fails.
-func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool) (gate.Report, *gateSkipRecord, error) {
+func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit string, compared []string, candidateGate bool, observe func(gate.Progress)) (gate.Report, *gateSkipRecord, error) {
 	definition, err := e.loadGate(ctx, commit)
 	if err != nil {
 		return gate.Report{}, nil, err
@@ -344,6 +389,7 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 	if err != nil {
 		return gate.Report{}, nil, err
 	}
+	opts.Observe = observe
 	report, err := e.deps.Gate.Run(ctx, path, definition.Commands, opts)
 	return report, gateSkipped(skipped, report), err
 }

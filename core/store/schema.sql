@@ -34,6 +34,7 @@ CREATE TABLE IF NOT EXISTS runs (
   input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
   cached_input_tokens INTEGER NOT NULL DEFAULT 0,
   result TEXT,
+  progress TEXT,
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES runs(id),

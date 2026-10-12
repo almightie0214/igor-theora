@@ -27,13 +27,13 @@ type Run struct {
 	StartedAt, FinishedAt                               time.Time
 	Worktree, BaseCommit, CandidateCommit, MergedCommit string
 	Usage                                               Usage
-	Result                                              string
+	Result, Progress                                    string
 }
 
 // StartRun always opens a new row, including repeated stages of the same attempt.
 // ID and terminal fields are output-only; commit fields describe the known input.
 func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
-	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Usage != (Usage{}) {
+	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Usage != (Usage{}) {
 		return 0, fmt.Errorf("start run requires empty output fields")
 	}
 	if run.Status != "" && run.Status != "running" {
@@ -63,6 +63,14 @@ func checkRunStage(run Run) error {
 	}
 	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true, "design": true}[run.Stage]) || run.Round < 0 {
 		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch, curate and design may use zero) and nonnegative round")
+	}
+	return nil
+}
+
+// SetRunProgress updates display-only progress while a run is open.
+func (s *Store) SetRunProgress(ctx context.Context, id int64, progress string) error {
+	if _, err := s.db.ExecContext(ctx, "UPDATE runs SET progress=? WHERE id=? AND status='running'", progress, id); err != nil {
+		return fmt.Errorf("set run progress: %w", err)
 	}
 	return nil
 }
@@ -123,12 +131,12 @@ func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 }
 
 const runColumns = `id,goal_id,task_id,attempt,round,stage,status,COALESCE(failure,''),started_at,COALESCE(finished_at,''),
-	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,'')`
+	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,''),COALESCE(progress,'')`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var run Run
 	var started, finished string
-	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result)
+	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result, &run.Progress)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return run, fmt.Errorf("read run: %w", ErrRunNotFound)

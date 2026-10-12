@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func affectedArgs(mode string, args ...string) []string {
@@ -34,9 +35,31 @@ func TestAffectedProcess(t *testing.T) {
 			os.Exit(7)
 		case "args":
 			fmt.Print(strings.Join(args[1:], "\n"))
+		case "progress", "large", "stream":
+			printPackageLines(args)
 		}
 		os.Exit(0)
 	}
+}
+
+func printPackageLines(args []string) {
+	if args[0] == "large" {
+		fmt.Print("ok m/toolong " + strings.Repeat("x", (1<<20)+1) + "\n")
+	}
+	fmt.Print("ok  \tm/a\t0.1s\n")
+	if args[0] == "stream" {
+		ticker := time.NewTicker(10 * time.Millisecond)
+		defer ticker.Stop()
+		for {
+			if _, err := os.Stat(args[1]); err == nil {
+				break
+			}
+			<-ticker.C
+		}
+	}
+	fmt.Print("--- FAIL: TestX\nFAIL\tm/b\t0.2s\nFAIL\n?   \tm/c\t[no test files]\n")
+	// Duplicate and indented lines do not describe another completed package.
+	fmt.Print("ok\tm/a\t0.1s\n    ok m/indented 0.1s\n")
 }
 
 func TestGateAffectedExpands(t *testing.T) {

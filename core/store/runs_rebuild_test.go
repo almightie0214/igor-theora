@@ -47,6 +47,37 @@ func runsStoreWithDefinition(t *testing.T, path, cached, definition string) *Sto
 	return &Store{db: db}
 }
 
+func TestStoreRunProgressRebuild(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.sqlite3")
+	s := oldRunsStore(t, path, "native")
+	ref := addTasks(t, s)
+	at := time.Date(2026, 10, 12, 1, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(context.Background(), Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "gate", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	progress := `{"step":2,"done":1,"next":"./b"}`
+	if err := s.SetRunProgress(context.Background(), id, progress); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	run, err := s.LastRun(context.Background(), ref, "gate")
+	if err != nil || run.ID != id || run.Progress != progress {
+		t.Fatalf("rebuilt=%+v err=%v", run, err)
+	}
+	present, err := runsHaveStages(context.Background(), s.db)
+	if err != nil || !present {
+		t.Fatalf("stages=%v err=%v", present, err)
+	}
+}
+
 func TestRunsRebuildKeepsRows(t *testing.T) {
 	for _, cached := range []string{"native", "appended", "absent"} {
 		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached) })
