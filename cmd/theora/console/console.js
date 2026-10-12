@@ -1130,7 +1130,7 @@ document.addEventListener('click',event=>{
  if(link && state.snapshot && !event.defaultPrevented && event.button===0 && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey && !link.hasAttribute('target') && !link.hasAttribute('download')) {
   const url=new URL(link.href,location.href);
   if(url.origin===location.origin && !url.search && !url.hash && consolePath(url.pathname)) {
-   if(link.dataset.designGoal){state.projectOpen=true;state.projectTab='goals';}
+   if(link.dataset.designGoal){link.closest('dialog')?.close();state.projectOpen=true;state.projectTab='goals';}
    event.preventDefault();navigate(url.pathname).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
   }
  }
