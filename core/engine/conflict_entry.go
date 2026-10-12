@@ -69,7 +69,7 @@ func (e *Engine) captureConflictHead(ctx context.Context, a *attemptState, cause
 	return true, nil
 }
 
-func (e *Engine) adoptConflictCommit(ctx context.Context, a *attemptState, repo *gitops.Repo, head string, next mergedNext) error {
+func (e *Engine) adoptConflictCommit(ctx context.Context, a *attemptState, repo Git, head string, next mergedNext) error {
 	hasBase, err := repo.IsAncestor(ctx, next.Base, head)
 	if err != nil {
 		return err

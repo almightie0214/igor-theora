@@ -11,7 +11,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/gate"
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -109,7 +108,7 @@ type treeSource struct {
 	latestRun    int64
 }
 
-func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run) (*treeSource, error) {
+func (e *Engine) inheritSource(ctx context.Context, a *attemptState, repo Git, runs []store.Run) (*treeSource, error) {
 	if source, ok := e.ownedSource(ctx, repo, a.task, a.task.Attempt, runs, a.runID); ok {
 		return source, nil
 	}
@@ -154,7 +153,7 @@ func attemptNumbers(runs []store.Run, current int) map[int]bool {
 	return seen
 }
 
-func (e *Engine) ownedSource(ctx context.Context, repo *gitops.Repo, task graph.Task, attempt int, runs []store.Run, skip int64) (*treeSource, bool) {
+func (e *Engine) ownedSource(ctx context.Context, repo Git, task graph.Task, attempt int, runs []store.Run, skip int64) (*treeSource, bool) {
 	path, branch := e.taskTree(task, attempt)
 	if !repo.Confirmed(ctx, path, branch) {
 		return nil, false
@@ -271,7 +270,7 @@ func latestBase(runs []store.Run, attempt int, skip int64) string {
 	return base
 }
 
-func (e *Engine) sourceReady(ctx context.Context, repo *gitops.Repo, source treeSource) string {
+func (e *Engine) sourceReady(ctx context.Context, repo Git, source treeSource) string {
 	if source.commit == "" {
 		return "recorded commit missing"
 	}
@@ -300,7 +299,7 @@ func (e *Engine) dropSource(ctx context.Context, task graph.Task, source treeSou
 	return os.RemoveAll(e.attemptOutputs(task, source.attempt))
 }
 
-func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, source treeSource) (bool, error) {
+func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo Git, runs []store.Run, source treeSource) (bool, error) {
 	if err := carryDirty(ctx, repo, source.path, a.task.GoalID, a.task.ID, source.attempt); err != nil {
 		return false, err
 	}
@@ -315,7 +314,7 @@ func (e *Engine) adoptInPlace(ctx context.Context, a *attemptState, repo *gitops
 	return e.finishAdopt(ctx, a, repo, runs, source.attempt, source.base, merged, incorporated)
 }
 
-func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, from int, oldBase string, merged bool, incorporated string) (bool, error) {
+func (e *Engine) finishAdopt(ctx context.Context, a *attemptState, repo Git, runs []store.Run, from int, oldBase string, merged bool, incorporated string) (bool, error) {
 	if incorporated == "" {
 		return false, errors.New("incorporated head missing")
 	}

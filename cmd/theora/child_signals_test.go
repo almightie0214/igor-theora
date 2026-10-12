@@ -36,7 +36,7 @@ func TestRunChildStopsOnStopFile(t *testing.T) {
 	role := engine.Role{ContextTokens: 1000}
 	cfg := config.Default(dir, config.DefaultRoles(dir))
 	ticks := make(chan struct{}, 16)
-	deps := engine.Deps{Store: s, Git: repo, Provider: tellScript(nil), Clock: wakeClock{}, Limits: engineLimits(cfg), ProjectPath: dir, Branch: "main", Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, AfterTick: func() { ticks <- struct{}{} }}
+	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{}, Limits: engineLimits(cfg), ProjectPath: dir, Branch: "main", Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, AfterTick: func() { ticks <- struct{}{} }}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)

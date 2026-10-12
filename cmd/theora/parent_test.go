@@ -186,7 +186,7 @@ func parentMaestroDeps(t *testing.T, dir string, script tellScript) (config.Conf
 		t.Fatal(err)
 	}
 	role := engine.Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}
-	return cfg, engine.Deps{Store: s, Git: repo, Provider: script, Clock: clock{}, Limits: engineLimits(cfg),
+	return cfg, engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: script, Clock: clock{}, Limits: engineLimits(cfg),
 		Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 }

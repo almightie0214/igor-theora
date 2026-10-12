@@ -103,7 +103,7 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 
 // Complete a budget-only merge here, including a restart after the budget was
 // staged but before the merge commit. The capture intent still owns both parents.
-func mergeCaptureHead(ctx context.Context, repo *gitops.Repo, a *attemptState, head string) ([]string, error) {
+func mergeCaptureHead(ctx context.Context, repo Git, a *attemptState, head string) ([]string, error) {
 	if !repo.PendingMerge(ctx, a.worktree) {
 		if _, err := repo.MergeHead(ctx, a.worktree, head); err != nil {
 			return nil, err

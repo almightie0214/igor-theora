@@ -26,6 +26,31 @@ type Clock interface {
 }
 
 type Git interface {
+	Bind(context.Context, string) (Git, error)
+	AbortMerge(context.Context, string) error
+	BranchExists(context.Context, string) (bool, error)
+	Carry(context.Context, string, string, string, int) (string, error)
+	CommitParents(context.Context, string) ([]string, error)
+	ConflictFiles(context.Context, string) ([]string, error)
+	Confirmed(context.Context, string, string) bool
+	DeleteTaskBranch(context.Context, string) error
+	Dirty(context.Context, string) (bool, error)
+	DropStagedFile(context.Context, string, string) error
+	FastForwardTask(context.Context, string, string, string) error
+	Local(context.Context, string, ...string) (string, error)
+	MergeHead(context.Context, string, string) ([]string, error)
+	MoveWorktree(context.Context, string, string) error
+	PendingMerge(context.Context, string) bool
+	Registration(context.Context, string) (string, string, error)
+	RegisteredBranch(context.Context, string) (string, bool, error)
+	RemoveOwner(string) error
+	RemoveRegistered(context.Context, string) error
+	RenameBranch(context.Context, string, string) error
+	StageFiles(context.Context, string) ([]string, error)
+	StagedData(context.Context, string, string) ([]byte, error)
+	UpstreamLog(context.Context, string, string) ([]string, error)
+	WorktreeHead(context.Context, string) (string, error)
+	WriteOwner(string, string) error
 	Head(context.Context) (string, error)
 	BranchHead(context.Context, string) (string, bool, error)
 	CommitExists(context.Context, string) (bool, error)
@@ -57,11 +82,6 @@ type Git interface {
 	FileAt(context.Context, string, string) ([]byte, error)
 	ChangedFiles(context.Context, string, string) ([]string, error)
 	DiffStat(context.Context, string, string) ([]byte, error)
-}
-
-// RepoSource lets a Git wrapper expose the repository whose lock it uses.
-type RepoSource interface {
-	GitRepo() *gitops.Repo
 }
 
 // Hosting is the issue consumer's contract. Records contain every invocation.
@@ -183,8 +203,6 @@ type Engine struct {
 	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState
-	repoMu                  sync.Mutex   // guards opened only, separate from mu
-	opened                  *gitops.Repo // the project repository validated once by e.repo
 	buildChecked, buildOn   bool
 	buildHead, buildTried   string
 	skippedHead             string

@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -31,7 +30,7 @@ func (e *Engine) mainRemote(ctx context.Context) (string, error) {
 	return remote, nil
 }
 
-func (e *Engine) goalRepo(ctx context.Context, goal string) (*gitops.Repo, error) {
+func (e *Engine) goalRepo(ctx context.Context, goal string) (Git, error) {
 	return e.repo(ctx, e.deps.Branch)
 }
 

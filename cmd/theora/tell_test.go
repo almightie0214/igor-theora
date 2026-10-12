@@ -71,7 +71,7 @@ func TestE2EMaestroRepliesToTell(t *testing.T) {
 	limits := engineLimits(cfg)
 	limits.TickInterval = 5 * time.Millisecond
 	role := engine.Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}
-	e := engine.New(engine.Deps{Store: s, Git: repo, Provider: provider, Clock: clock{}, Limits: limits,
+	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Limits: limits,
 		Roles:       engine.Roles{Implementer: engine.Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: role, Maestro: role},
 		ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	done := make(chan error, 1)

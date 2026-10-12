@@ -49,7 +49,7 @@ func TestWakePortTriggersTick(t *testing.T) {
 	role := engine.Role{ContextTokens: 1000}
 	cfg := config.Default(dir, config.DefaultRoles(dir))
 	ticks := make(chan struct{}, 16)
-	e := engine.New(engine.Deps{Store: s, Git: repo, Provider: tellScript(nil), Clock: wakeClock{},
+	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{},
 		Limits: engineLimits(cfg), ProjectPath: dir, Branch: "main",
 		Roles:     engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
 		AfterTick: func() { port.tick(); ticks <- struct{}{} }})

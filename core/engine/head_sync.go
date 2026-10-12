@@ -24,7 +24,7 @@ type headSyncCheck struct {
 
 // inspectHead leaves edits and active merges alone. Conflict on a clean tree
 // is aborted here; capture is the place that opens a conflict round.
-func (e *Engine) inspectHead(ctx context.Context, repo *gitops.Repo, goal, worktree, base string) (*headSyncNote, error) {
+func (e *Engine) inspectHead(ctx context.Context, repo Git, goal, worktree, base string) (*headSyncNote, error) {
 	head, err := e.goalHead(ctx, goal)
 	if err != nil {
 		return nil, err

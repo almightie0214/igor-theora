@@ -248,7 +248,7 @@ type fixture struct {
 	dir, base     string
 	fixtureRemote string
 	db            *store.Store
-	git           *gitops.Repo
+	git           RepoGit
 	clock         *testClock
 	provider      *testProvider
 	log           *testLog
@@ -286,10 +286,11 @@ func newIssueFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue
 			t.Error(err)
 		}
 	})
-	f.git, err = gitops.Open(ctx, dir, "main")
+	repo, err := gitops.Open(ctx, dir, "main")
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.git = RepoGit{Repo: repo}
 	for i := range tasks {
 		tasks[i].GoalID = "g1"
 		tasks[i].Title = tasks[i].ID
@@ -353,7 +354,7 @@ func fixtureGitArgs(dir string, args ...string) []string {
 // Initialization runs before Open; network commands deliberately run outside
 // the local lock, just as they do in gitops.
 func (f *fixture) gitResult(ctx context.Context, args ...string) (string, error) {
-	if f.git == nil || args[0] == "push" || args[0] == "fetch" || args[0] == "ls-remote" {
+	if f.git.Repo == nil || args[0] == "push" || args[0] == "fetch" || args[0] == "ls-remote" {
 		cmd := exec.CommandContext(ctx, "git", fixtureGitArgs(f.dir, args...)...)
 		data, err := cmd.CombinedOutput()
 		return string(data), err
@@ -386,10 +387,10 @@ func (f *fixture) gitCmd(args ...string) string {
 }
 
 func repoFromGit(g Git) *gitops.Repo {
-	if r, ok := g.(*gitops.Repo); ok {
-		return r
+	if r, ok := g.(RepoGit); ok {
+		return r.Repo
 	}
-	return g.(RepoSource).GitRepo()
+	return g.(interface{ GitRepo() *gitops.Repo }).GitRepo()
 }
 
 func (g *pushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }

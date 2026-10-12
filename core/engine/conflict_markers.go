@@ -4,8 +4,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-
-	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 type conflictMarker struct {
@@ -34,7 +32,7 @@ func conflictLines(content []byte) []int {
 
 // Abort can leave new paths and unrelated edits including copies of markers.
 // Discard just those changed paths, before salvage or carry.
-func (e *Engine) dropConflictMarkers(ctx context.Context, repo *gitops.Repo, worktree string) error {
+func (e *Engine) dropConflictMarkers(ctx context.Context, repo Git, worktree string) error {
 	files, err := repo.StageFiles(ctx, worktree)
 	if err != nil {
 		return err

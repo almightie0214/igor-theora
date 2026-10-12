@@ -106,7 +106,7 @@ func (e *Engine) startMove(ctx context.Context, a *attemptState, source treeSour
 	return note, nil
 }
 
-func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo *gitops.Repo, runs []store.Run, note moveNote) (bool, error) {
+func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo Git, runs []store.Run, note moveNote) (bool, error) {
 	merged, incorporated, err := e.finishMoveSteps(ctx, a, repo, note)
 	if err != nil {
 		if skip, ok := err.(inheritSkip); ok {
@@ -127,7 +127,7 @@ func (e *Engine) completeMove(ctx context.Context, a *attemptState, repo *gitops
 	return e.finishAdopt(ctx, a, repo, runs, note.From, note.Base, merged, incorporated)
 }
 
-func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo *gitops.Repo, note moveNote) (bool, string, error) {
+func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo Git, note moveNote) (bool, string, error) {
 	fromPath, _ := e.taskTree(a.task, note.From)
 	toPath, _ := e.taskTree(a.task, note.To)
 	if err := journalReady(ctx, repo, note, fromPath, toPath); err != nil {
@@ -159,7 +159,7 @@ func (e *Engine) finishMoveSteps(ctx context.Context, a *attemptState, repo *git
 	return e.mergeIfMoved(ctx, repo, a, toPath, note.Base)
 }
 
-func moveProgress(ctx context.Context, repo *gitops.Repo, fromPath, toPath, fromBranch, toBranch string) (bool, bool, error) {
+func moveProgress(ctx context.Context, repo Git, fromPath, toPath, fromBranch, toBranch string) (bool, bool, error) {
 	fromOn, err := repo.BranchExists(ctx, fromBranch)
 	if err != nil {
 		return false, false, err
@@ -187,7 +187,7 @@ func moveProgress(ctx context.Context, repo *gitops.Repo, fromPath, toPath, from
 	return branchDone, pathDone, nil
 }
 
-func pathRegistered(ctx context.Context, repo *gitops.Repo, path string) (bool, error) {
+func pathRegistered(ctx context.Context, repo Git, path string) (bool, error) {
 	branch, ok, err := repo.RegisteredBranch(ctx, path)
 	if err != nil {
 		return false, err
@@ -206,7 +206,7 @@ func judgePair(from, to bool) (done, ok bool) {
 	}
 }
 
-func journalReady(ctx context.Context, repo *gitops.Repo, note moveNote, fromPath, toPath string) error {
+func journalReady(ctx context.Context, repo Git, note moveNote, fromPath, toPath string) error {
 	branchDone, pathDone, err := moveProgress(ctx, repo, fromPath, toPath, note.FromBranch, note.ToBranch)
 	if err != nil {
 		return err
@@ -242,7 +242,7 @@ func journalReady(ctx context.Context, repo *gitops.Repo, note moveNote, fromPat
 	return nil
 }
 
-func (e *Engine) carryLocated(ctx context.Context, repo *gitops.Repo, a *attemptState, note moveNote, fromPath, toPath string, pathDone bool) error {
+func (e *Engine) carryLocated(ctx context.Context, repo Git, a *attemptState, note moveNote, fromPath, toPath string, pathDone bool) error {
 	path := fromPath
 	if pathDone {
 		path = toPath
@@ -250,7 +250,7 @@ func (e *Engine) carryLocated(ctx context.Context, repo *gitops.Repo, a *attempt
 	return carryDirty(ctx, repo, path, a.task.GoalID, a.task.ID, note.From)
 }
 
-func carryDirty(ctx context.Context, repo *gitops.Repo, path, goal, task string, attempt int) error {
+func carryDirty(ctx context.Context, repo Git, path, goal, task string, attempt int) error {
 	dirty, err := repo.Dirty(ctx, path)
 	if err != nil || !dirty {
 		return err
@@ -262,7 +262,7 @@ func carryDirty(ctx context.Context, repo *gitops.Repo, path, goal, task string,
 	return err
 }
 
-func (e *Engine) swapOwner(repo *gitops.Repo, fromPath, toPath, branch string) error {
+func (e *Engine) swapOwner(repo Git, fromPath, toPath, branch string) error {
 	if err := repo.WriteOwner(toPath, branch); err != nil {
 		return err
 	}
@@ -285,7 +285,7 @@ func moveOutputs(from, to string) error {
 	}
 }
 
-func (e *Engine) mergeIfMoved(ctx context.Context, repo *gitops.Repo, a *attemptState, worktree, recordedBase string) (bool, string, error) {
+func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, worktree, recordedBase string) (bool, string, error) {
 	note, err := e.inspectHead(ctx, repo, a.task.GoalID, worktree, recordedBase)
 	if err != nil {
 		return false, "", err
@@ -302,7 +302,7 @@ func (e *Engine) mergeIfMoved(ctx context.Context, repo *gitops.Repo, a *attempt
 // journalOwner requires an ownership marker that belongs to this move.
 // Rename leaves the source marker naming the old branch. A move leaves that
 // marker beside the old path until the destination marker is written.
-func journalOwner(ctx context.Context, repo *gitops.Repo, note moveNote, fromPath, toPath string, pathDone, branchDone bool) error {
+func journalOwner(ctx context.Context, repo Git, note moveNote, fromPath, toPath string, pathDone, branchDone bool) error {
 	path := fromPath
 	if pathDone {
 		path = toPath
@@ -340,7 +340,7 @@ func ownerAcceptable(owner string, note moveNote, pathDone, branchDone bool) boo
 	return owner == note.FromBranch || owner == note.ToBranch
 }
 
-func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo *gitops.Repo, note moveNote) error {
+func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo Git, note moveNote) error {
 	fromPath, toPath := treePathOf(e, a, note.From), treePathOf(e, a, note.To)
 	for _, path := range []string{fromPath, toPath} {
 		if path == "" {
@@ -362,7 +362,7 @@ func (e *Engine) abandonMove(ctx context.Context, a *attemptState, repo *gitops.
 	return deleteFreeBranches(ctx, repo, note, fromPath, toPath)
 }
 
-func deleteFreeBranches(ctx context.Context, repo *gitops.Repo, note moveNote, fromPath, toPath string) error {
+func deleteFreeBranches(ctx context.Context, repo Git, note moveNote, fromPath, toPath string) error {
 	for _, branch := range []string{note.FromBranch, note.ToBranch} {
 		if branch == "" {
 			continue
@@ -381,7 +381,7 @@ func deleteFreeBranches(ctx context.Context, repo *gitops.Repo, note moveNote, f
 	return nil
 }
 
-func branchCheckedOut(ctx context.Context, repo *gitops.Repo, branch, fromPath, toPath string) (bool, error) {
+func branchCheckedOut(ctx context.Context, repo Git, branch, fromPath, toPath string) (bool, error) {
 	for _, path := range []string{fromPath, toPath} {
 		if path == "" {
 			continue
@@ -397,7 +397,7 @@ func branchCheckedOut(ctx context.Context, repo *gitops.Repo, branch, fromPath, 
 	return false, nil
 }
 
-func dropJournalPath(ctx context.Context, repo *gitops.Repo, path string, note moveNote, fromPath, toPath string) error {
+func dropJournalPath(ctx context.Context, repo Git, path string, note moveNote, fromPath, toPath string) error {
 	branch, ok, err := repo.RegisteredBranch(ctx, path)
 	if err != nil {
 		return err
@@ -412,7 +412,7 @@ func dropJournalPath(ctx context.Context, repo *gitops.Repo, path string, note m
 	return repo.RemoveRegistered(ctx, path)
 }
 
-func journalOwned(ctx context.Context, repo *gitops.Repo, note moveNote, path, fromPath, toPath string) (bool, error) {
+func journalOwned(ctx context.Context, repo Git, note moveNote, path, fromPath, toPath string) (bool, error) {
 	_, owner, err := repo.Registration(ctx, path)
 	if err != nil {
 		return false, err

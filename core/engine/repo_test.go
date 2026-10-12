@@ -11,116 +11,66 @@ import (
 	"testing"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-func TestEngineReusesRepository(t *testing.T) {
+func TestBindSharesRepository(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1"}}, nil)
-	f.gitCmd("checkout", "-q", "-b", "other")
-	f.gitCmd("-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-q", "--allow-empty", "-m", "other")
-	other := f.gitCmd("rev-parse", "HEAD")
+	f.gitCmd("checkout", "-q", "-b", "task")
+	f.gitCmd("-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-q", "--allow-empty", "-m", "task")
+	taskHead := f.gitCmd("rev-parse", "HEAD")
 	f.gitCmd("checkout", "-q", "main")
-	if other == f.base {
-		t.Fatal("other branch must have its own commit")
+	if taskHead == f.base {
+		t.Fatal("task branch must have its own commit")
 	}
-	mainRepo, err := f.e.repo(f.ctx, "main")
-	if err != nil {
-		t.Fatal(err)
-	}
-	opened := f.e.opened
-	if opened == nil {
-		t.Fatal("first call did not keep the opened repository")
-	}
-	otherRepo, err := f.e.repo(f.ctx, "other")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.e.opened != opened {
-		t.Fatal("second call replaced the opened repository")
-	}
-	if head, err := mainRepo.Head(f.ctx); err != nil || head != f.base {
-		t.Fatalf("main head = %q, %v; want %q", head, err, f.base)
-	}
-	if head, err := otherRepo.Head(f.ctx); err != nil || head != other {
-		t.Fatalf("other head = %q, %v; want %q", head, err, other)
-	}
-	if repo, err := f.e.repo(f.ctx, "missing"); err == nil || repo != nil {
-		t.Fatalf("missing branch = %v, %v; want error", repo, err)
-	}
-	if f.e.opened != opened {
-		t.Fatal("missing branch dropped the opened repository")
-	}
-	if head, err := opened.Head(f.ctx); err != nil || head != f.base {
-		t.Fatalf("opened head = %q, %v; want %q", head, err, f.base)
-	}
-}
-
-func TestEngineUsesDepsRepository(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, []graph.Task{{ID: "t1"}}, nil)
-	f.gitCmd("checkout", "-q", "-b", "other")
-	f.gitCmd("-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-q", "--allow-empty", "-m", "other")
-	other := f.gitCmd("rev-parse", "HEAD")
-	f.gitCmd("checkout", "-q", "main")
-	if other == f.base {
-		t.Fatal("other branch must have its own commit")
-	}
-	heads := map[string]string{"main": f.base, "other": other}
-
-	// A *gitops.Repo in Deps.Git is used as is. ProjectPath points at a
-	// directory that is not a repository, so an Open here would fail.
-	direct := New(Deps{Git: f.git, ProjectPath: t.TempDir(), Branch: "main"})
-	checkBranchHeads(t, f, direct, heads)
-	if direct.opened != f.git {
-		t.Fatalf("direct: opened = %p, want Deps.Git %p", direct.opened, f.git)
-	}
-	if head, err := f.git.Head(f.ctx); err != nil || head != f.base {
-		t.Fatalf("Deps.Git head = %q, %v; want %q", head, err, f.base)
-	}
-
-	// A wrapper exposes the original Repo, including its shared lock.
-	wrapped := New(Deps{Git: &pushGit{Git: f.git}, ProjectPath: f.dir, Branch: "main"})
-	checkBranchHeads(t, f, wrapped, heads)
-	if wrapped.opened != f.git {
-		t.Fatalf("wrapped: opened = %p, want the original repository %p", wrapped.opened, f.git)
-	}
-	if head, err := wrapped.opened.Head(f.ctx); err != nil || head != f.base {
-		t.Fatalf("wrapped opened head = %q, %v; want %q", head, err, f.base)
-	}
-}
-
-// checkBranchHeads calls e.repo for each branch and checks that the returned
-// repository's Head is that branch's commit and that opened stays the same.
-func checkBranchHeads(t *testing.T, f *fixture, e *Engine, heads map[string]string) {
-	var first *gitops.Repo
-	for i, branch := range []string{"other", "main"} {
-		repo, err := e.repo(f.ctx, branch)
+	handles := make(map[string]Git)
+	heads := map[string]string{"main": f.base, "task": taskHead}
+	for _, branch := range []string{"main", "task"} {
+		repo, err := f.git.Bind(f.ctx, branch)
 		if err != nil {
-			t.Fatalf("%s: %v", branch, err)
+			t.Fatal(err)
 		}
-		if i == 0 {
-			first = e.opened
-		} else if e.opened != first {
-			t.Fatalf("%s: opened changed between calls", branch)
-		}
+		handles[branch] = repo
 		if head, err := repo.Head(f.ctx); err != nil || head != heads[branch] {
 			t.Fatalf("%s head = %q, %v; want %q", branch, head, err, heads[branch])
 		}
 	}
+	if head, err := f.git.Head(f.ctx); err != nil || head != f.base {
+		t.Fatalf("original head = %q, %v; want %q", head, err, f.base)
+	}
+	release := holdFixtureWriter(t, f)
+	for _, branch := range []string{"main", "task"} {
+		ctx, cancel := context.WithTimeout(f.ctx, 250*time.Millisecond)
+		_, err := handles[branch].Head(ctx)
+		cancel()
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("%s reader bypassed writer: %v", branch, err)
+		}
+	}
+	release()
+	for branch, repo := range handles {
+		if head, err := repo.Head(f.ctx); err != nil || head != heads[branch] {
+			t.Fatalf("%s head after writer = %q, %v; want %q", branch, head, err, heads[branch])
+		}
+	}
 }
 
-func TestEngineRepositoryOpenFailureIsNotKept(t *testing.T) {
+func TestBindRejectsUnknownBranch(t *testing.T) {
 	t.Parallel()
-	e := &Engine{deps: Deps{ProjectPath: t.TempDir(), Branch: "main"}}
-	for i := 0; i < 2; i++ {
-		if repo, err := e.repo(t.Context(), "main"); err == nil || repo != nil {
-			t.Fatalf("call %d = %v, %v; want open error", i, repo, err)
+	f := newFixture(t, oneTask(), nil)
+	for _, branch := range []string{"missing", "bad..branch"} {
+		if repo, err := f.git.Bind(f.ctx, branch); err == nil || repo != nil {
+			t.Fatalf("%s branch = %v, %v; want error", branch, repo, err)
 		}
-		if e.opened != nil {
-			t.Fatalf("call %d kept a failed open", i)
-		}
+	}
+	f.gitCmd("branch", "missing", "main")
+	repo, err := f.git.Bind(f.ctx, "missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if head, err := repo.Head(f.ctx); err != nil || head != f.base {
+		t.Fatalf("new branch head = %q, %v; want %q", head, err, f.base)
 	}
 }
 
@@ -203,8 +153,8 @@ func TestEngineWrapperSharesRepoLock(t *testing.T) {
 	}
 	f.gitCmd("branch", "fixture/main", "main")
 	repo, err = f.e.repo(f.ctx, "fixture/main")
-	if err != nil || f.e.opened != f.git {
-		t.Fatalf("wrapper repository: %p, %v", f.e.opened, err)
+	if err != nil {
+		t.Fatal(err)
 	}
 	release := holdFixtureWriter(t, f)
 	ctx, cancel := context.WithTimeout(f.ctx, 250*time.Millisecond)

@@ -268,7 +268,7 @@ func limitsAdmissionEngine(t *testing.T, ctx context.Context, dir string, s *sto
 		<-ctx.Done()
 		return codex.Response{}, ctx.Err()
 	})
-	e := engine.New(engine.Deps{Store: s, Git: repo, Provider: provider, Clock: wakeClock{}, Limits: initial.Limits, Roles: initial.Roles, RunAllow: initial.RunAllow, Reload: reader.reload, ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts, Logger: logger, Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }})
+	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: wakeClock{}, Limits: initial.Limits, Roles: initial.Roles, RunAllow: initial.RunAllow, Reload: reader.reload, ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts, Logger: logger, Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }})
 	return e, ticks, entered
 }
 
