@@ -55,7 +55,7 @@ func (l *loop) run(parent context.Context) (Result, error) {
 		if err := l.budget(ctx, parent); err != nil {
 			return l.result, err
 		}
-		text, err := l.checkDirection(ctx)
+		text, err := l.checkDirection(ctx, false)
 		if err != nil {
 			return l.result, requestFailure(parent, ctx, err)
 		}
@@ -379,7 +379,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 			l.denials++
 		}
 		if writerRole(l.spec.Role) && isWrite(call.Name) && !denied && !strings.HasPrefix(out, "tool_error:") {
-			l.watch.written = true
+			l.watch.lines += writtenLines(call)
 		}
 	}
 	limit := 64 << 10
@@ -397,15 +397,15 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	return done, err
 }
 
-// acceptTerminal checks pending direction before any terminal result is accepted.
+// acceptTerminal checks direction before an implementer's submit is accepted.
 // The caller records the call output before appending the returned advice.
 func (l *loop) acceptTerminal(ctx, parent context.Context, call codex.Item) (bool, string, string, error) {
 	l.directionHeld = false
 	if call.Name == "skill" && len(l.spec.Skills) > 0 {
 		return false, loadSkill(l.spec.Skills, call.Arguments), "", nil
 	}
-	if l.spec.Role == "implementer" && (call.Name == "submit" || call.Name == "ask_user") {
-		text, err := l.checkDirection(ctx)
+	if l.spec.Role == "implementer" && call.Name == "submit" {
+		text, err := l.checkDirection(ctx, true)
 		if err != nil {
 			return false, "", "", requestFailure(parent, ctx, err)
 		}
