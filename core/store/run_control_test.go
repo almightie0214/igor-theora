@@ -2,7 +2,11 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"database/sql/driver"
 	"errors"
+	"fmt"
+	"net/url"
 	"path/filepath"
 	"testing"
 
@@ -181,6 +185,103 @@ func addControlGoal(t *testing.T, s *Store, goal string, ids ...string) {
 	}
 	if err := s.AddGoal(context.Background(), graph.Goal{ID: goal}, tasks, nil); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// The connector runs a second real Store write immediately before the first
+// write statement of the automatic transition. With a deferred read-first
+// transaction this commits after its snapshot, causing SQLITE_BUSY_SNAPSHOT.
+// A write-first transaction instead acquires its snapshot after the user commit.
+type controlConnector struct {
+	base        driver.Driver
+	dsn         string
+	beforeWrite func()
+}
+
+func (c controlConnector) Connect(context.Context) (driver.Conn, error) {
+	conn, err := c.base.Open(c.dsn)
+	if err != nil {
+		return nil, err
+	}
+	return &controlConnection{Conn: conn, beforeWrite: c.beforeWrite}, nil
+}
+
+func (c controlConnector) Driver() driver.Driver { return c.base }
+
+type controlConnection struct {
+	driver.Conn
+	beforeWrite func()
+}
+
+func (c *controlConnection) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
+	if c.beforeWrite != nil {
+		call := c.beforeWrite
+		c.beforeWrite = nil
+		call()
+	}
+	return c.Conn.(driver.ExecerContext).ExecContext(ctx, query, args)
+}
+
+func (c *controlConnection) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
+	return c.Conn.(driver.QueryerContext).QueryContext(ctx, query, args)
+}
+
+func TestStoreRunControlOverlappingWriters(t *testing.T) {
+	for _, absent := range []bool{false, true} {
+		t.Run(fmt.Sprint("absent=", absent), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			automatic, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := automatic.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			addControlGoal(t, automatic, "g", "a", "b")
+			ctx := context.Background()
+			from := RunControl{Mode: ControlRunning}
+			if !absent {
+				from = RunControl{Mode: ControlUntil, Target: "g/a"}
+				if _, err := automatic.SetRunControl(ctx, from, nil); err != nil {
+					t.Fatal(err)
+				}
+			}
+			user, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() {
+				if err := user.Close(); err != nil {
+					t.Error(err)
+				}
+			})
+			latest := RunControl{Mode: ControlUntil, Target: "g/b"}
+			calls := 0
+			beforeWrite := func() {
+				calls++
+				if changed, err := user.SetRunControl(ctx, latest, nil); err != nil || !changed {
+					t.Fatalf("overlapping user write: %v, %v", changed, err)
+				}
+			}
+			u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), OmitHost: true}
+			u.RawQuery = url.Values{"_pragma": {"journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"}}.Encode()
+			db := sql.OpenDB(controlConnector{base: automatic.db.Driver(), dsn: u.String(), beforeWrite: beforeWrite})
+			db.SetMaxOpenConns(1)
+			if err := automatic.db.Close(); err != nil {
+				t.Fatal(err)
+			}
+			automatic.db = db
+			if changed, err := automatic.SetRunControl(ctx, RunControl{Mode: ControlDraining}, &from); err != nil || changed {
+				t.Fatalf("automatic transition after overlapping user commit: %v, %v", changed, err)
+			}
+			if calls != 1 {
+				t.Fatalf("user write calls: %d", calls)
+			}
+			assertControl(t, automatic, latest)
+			assertControl(t, user, latest)
+		})
 	}
 }
 

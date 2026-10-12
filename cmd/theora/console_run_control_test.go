@@ -12,6 +12,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -216,6 +217,65 @@ func TestConsoleSnapshotRunControl(t *testing.T) {
 			t.Fatal(d.Control, boundary, scope)
 		}
 	}
+}
+
+func TestConsoleRunControlOutsideScopeStage(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	addSeqGoal(t, s, `{"id":"g","title":"Goal","spec":"s","tasks":[{"id":"a","title":"A","spec":"s","touches":["a"]},{"id":"b","title":"B","spec":"s","touches":["b"]},{"id":"c","title":"C","spec":"s","touches":["c"]}]}`)
+	ctx := context.Background()
+	for _, id := range []string{"a", "c"} {
+		transitionTask(t, s, graph.TaskRef{GoalID: "g", ID: id}, graph.Event{Kind: graph.AttemptStarted})
+	}
+	if _, err := s.SetRunControl(ctx, store.RunControl{Mode: store.ControlUntil, Target: "g/b"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	check := func(stage string, round int) {
+		var d struct {
+			Control struct {
+				Mode  string
+				Scope []string
+			}
+			Tasks []struct {
+				Goal, ID, Status, Stage string
+				Attempt, Round          int
+			}
+		}
+		if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/snapshot")), &d); err != nil {
+			t.Fatal(err)
+		}
+		if d.Control.Mode != store.ControlUntil || !reflect.DeepEqual(d.Control.Scope, []string{"g/a", "g/b"}) {
+			t.Fatal("range must exclude active C", d.Control)
+		}
+		for _, row := range d.Tasks {
+			if row.Goal == "g" && row.ID == "c" {
+				if row.Status != "running" || row.Attempt != 1 || row.Stage != stage || row.Round != round {
+					t.Fatalf("C stage: %+v, want %q r%d in same running attempt", row, stage, round)
+				}
+				return
+			}
+		}
+		t.Fatal("C missing from snapshot")
+	}
+	for _, stage := range []string{"implement", "gate", "merge"} {
+		id, err := s.StartRun(ctx, store.Run{GoalID: "g", TaskID: "c", Attempt: 1, Round: 2, Stage: stage, StartedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(stage, 2)
+		// A child replacement closes its open run without changing the Task's
+		// running status or attempt. This is now suspended, not active outside scope.
+		if err := s.FinishRun(ctx, id, "interrupted", graph.Interrupted, `{}`, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		check("", 0)
+	}
+	views := mustConsoleAsset(t, "views.js")
+	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
+	requireConsoleText(t, hint, "engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))")
+	requireConsoleSequence(t, hint, "return '멈춤 · 시작하면 이어 감'", "if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`")
+	// Both the Task board and Goal table must consume this shared hint.
+	requireConsoleText(t, views, "const hint=taskHint(t,tasks,control,engine)", "${clipped(taskHint(t,tasks,control,engine),'subtext')}")
 }
 
 func TestConsoleRunControlScript(t *testing.T) {

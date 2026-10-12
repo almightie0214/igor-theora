@@ -153,7 +153,7 @@ export function taskRow(t, tasks, control={}, engine='running') {
 }
 function taskHint(t, tasks, control={}, engine='running') {
  if(t.status==='done')return '';
- if(t.status==='running' && (engine==='stopped' || control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t))))return '멈춤 · 시작하면 이어 감';
+ if(t.status==='running' && (engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))))return '멈춤 · 시작하면 이어 감';
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;

@@ -49,6 +49,12 @@ func (s *Store) SetRunControl(ctx context.Context, c RunControl, from *RunContro
 		return false, fmt.Errorf("begin run control: %w", err)
 	}
 	defer rollback(tx, &err)
+	// Acquire the SQLite writer lock before any read establishes a WAL snapshot.
+	// Even with no row, this write statement serializes us with other Stores;
+	// busy_timeout can wait here without a stale read-to-write upgrade.
+	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
+		return false, fmt.Errorf("lock run control: %w", err)
+	}
 	if from != nil {
 		current, err := readRunControl(ctx, tx)
 		if err != nil {
