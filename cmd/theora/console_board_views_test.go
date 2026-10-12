@@ -31,7 +31,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
 	table := consoleTextSection(t, views, "export function goalBoardTable()", "export function boardGraph(")
-	requireConsoleText(t, table, `id="goal-board" class="goal-board"`, "<thead>", "<th>ID</th>", ">제목</th><th>상태</th>", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskLabel(t,false)", "taskHint(t,tasks)", `tabindex="0" role="button"`)
+	requireConsoleText(t, table, `id="goal-board" class="goal-board"`, "<thead>", "<th>ID</th>", ">제목</th><th>상태</th>", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskLabel(t,false)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`)
 	if strings.Contains(table, "task-table") {
 		t.Fatal("three-column Goal table inherits seven-column widths")
 	}
@@ -78,7 +78,7 @@ func TestConsoleClosedGoalRefreshKeepsRows(t *testing.T) {
 	// Freshness controls the read only. The displayed item is chosen separately,
 	// before search or loading logic can remove the existing Goal/task elements.
 	requireConsoleText(t, goals, "const current=ended?goalRows(g.id):null;\n  if(ended && !folded && !current)readGoalTasks(g.id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(g.id)):null;")
-	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(g.id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
+	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(g.id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
 }
 
 // The API fixture demonstrates why closed Goal cache validity cannot use

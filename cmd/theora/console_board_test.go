@@ -59,7 +59,7 @@ func TestBoardTableMarkup(t *testing.T) {
 	}
 	requireConsoleText(t, table, `id="board"`, "['Goal','ID','제목','상태','Attempt','Touches','갱신']", "<tbody></tbody>")
 	board := consoleTextSection(t, js, "function board()", "async function view")
-	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,state.snapshot.tasks)")
+	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,state.snapshot.tasks,state.snapshot.control,state.snapshot.engine.state)")
 	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "'▸':'▾'", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)
 	requireConsoleText(t, js, "event.target.closest('[data-group]')", "row.dataset.collapsed", "if (row.innerHTML!==html) row.innerHTML=html")
 	requireConsoleText(t, css, "tr.group td", "th:first-child{width:180px}", "th:nth-child(2){width:64px}", ".col-extra{display:none}", "#detail{flex:0 0 48%", "min-width:520px", "@media (width < 900px)")
