@@ -298,7 +298,7 @@ func TestRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
 	// Keep the role directory names literal so affected selects this package
 	// for any new skill file, not only the names that already exist.
-	for _, role := range []string{"briefer", "maestro", "babysitter", "curator", "reviewer", "implementer"} {
+	for _, role := range []string{"briefer", "maestro", "babysitter", "curator", "reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)
@@ -314,10 +314,43 @@ func TestRoleSkillFilesValid(t *testing.T) {
 	}
 }
 
+func TestDesignerSkillsContent(t *testing.T) {
+	t.Parallel()
+	for name, want := range map[string]struct {
+		description string
+		words       []string
+	}{
+		"brainstorm": {
+			description: "Use when the request is vague or its scope and direction are undecided; ask questions and lay out options before drafting.",
+			words:       []string{"1–3", "2–3", "cost", "recommend", "already answered", "하지 않는 것", "reply", "decided", "open questions"},
+		},
+		"grill": {
+			description: "Use when a draft exists and the user mentions review or registration, or after a large change; attack the draft and fix what you find.",
+			words:       []string{"requirements", "tests", "file:line", "touches", "allowed", "deps", "300", "failure", "restart", "concurrent", "measured", "forbidden", "DESIGN", "overdesign", "save_draft", "reply"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			file := filepath.Join("..", "..", "roles", "designer", "skills", name+".md")
+			skill, err := readSkill(file)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if skill.Description != want.description {
+				t.Errorf("%s description = %q; want %q", name, skill.Description, want.description)
+			}
+			for _, word := range want.words {
+				if !strings.Contains(skill.Body, word) {
+					t.Errorf("%s body missing %q", name, word)
+				}
+			}
+		})
+	}
+}
+
 func TestAffectedSelectsAgentForSkillFiles(t *testing.T) {
 	t.Parallel()
 	var files []string
-	for i, role := range []string{"briefer", "implementer"} {
+	for i, role := range []string{"briefer", "implementer", "designer"} {
 		files = append(files, fmt.Sprintf("roles/%s/skills/%c.md", role, 'x'+i))
 	}
 	for _, file := range append(files, strings.Join(files, "\n")) {
