@@ -40,6 +40,7 @@ func validateRoles(roles Roles) error {
 		{"reviewer", roles.Reviewer},
 		{"maestro", roles.Maestro},
 		{"briefer", roles.Briefer},
+		{"designer", roles.Designer},
 	} {
 		if err := validateRoleList(entry.name, entry.role); err != nil {
 			return err

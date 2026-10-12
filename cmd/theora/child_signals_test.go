@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,6 +69,88 @@ func TestRunChildStopsOnStopFile(t *testing.T) {
 	code, err := runParent(context.Background(), cfg, nil, opts)
 	if code != 0 || err != nil || calls != 1 {
 		t.Fatal(code, err, calls)
+	}
+}
+
+func TestChildHaltRestartsInto(t *testing.T) {
+	t.Parallel()
+	dir := gitProject(t)
+	t.Run("consume", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		signals := &childSignals{project: dir, ctx: ctx, cancel: cancel}
+		if err := writeRuntimeSignal(dir, "halt"); err != nil {
+			t.Fatal(err)
+		}
+		signals.check()
+		if ctx.Err() != context.Canceled || !signals.halted {
+			t.Fatal(ctx.Err(), signals.halted)
+		}
+		if _, err := os.Stat(runtimePath(dir, "halt")); !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+	})
+	binary := runtimePath(dir, "self.exe")
+	writeTestFile(t, binary, "executable fixture")
+	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	repo, err := gitops.Open(context.Background(), dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := engine.Role{ContextTokens: 1000}
+	cfg := config.Default(dir, config.DefaultRoles(dir))
+	var log bytes.Buffer
+	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{}, Limits: engineLimits(cfg), ProjectPath: dir, Branch: "main", Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, Logger: slog.New(slog.NewTextHandler(&log, nil))}
+	for _, tc := range []struct {
+		path string
+		code int
+	}{{binary, 3}, {filepath.Join(dir, "outside.exe"), 1}} {
+		t.Run(fmt.Sprint(tc.code), func(t *testing.T) {
+			writeTestFile(t, tc.path, "executable fixture")
+			port, err := openWakePort("127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := writeRuntimeSignal(dir, "halt"); err != nil {
+				t.Fatal(err)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			err = serveChild(ctx, dir, deps, port, nil, nil, func() (string, error) { return tc.path, nil })
+			cancel()
+			if tc.code == 3 {
+				var restart *engine.ErrRestartInto
+				if !errors.As(err, &restart) || restart.Binary != tc.path {
+					t.Fatal(err)
+				}
+			}
+			code, cause := runChild(context.Background(), dir, err)
+			if code != tc.code {
+				t.Fatal(code, cause)
+			}
+			if tc.code == 3 {
+				if cause != nil {
+					t.Fatal(cause)
+				}
+				data, err := os.ReadFile(runtimePath(dir, "next"))
+				if err != nil || string(data) != binary {
+					t.Fatal(string(data), err)
+				}
+				if err := os.Remove(runtimePath(dir, "next")); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				if !strings.Contains(log.String(), "WARN") || !strings.Contains(log.String(), "halt binary outside runtime") {
+					t.Fatal(log.String())
+				}
+				if _, err := os.Stat(runtimePath(dir, "next")); !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+			}
+		})
 	}
 }
 

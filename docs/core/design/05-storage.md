@@ -1,6 +1,6 @@
 ## 5. 저장소 (SQLite)
 
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 아래 여섯 예외와 task-to-main의 추가 예외가 있다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, 옛 `release` §17.9·`land` p2-goal-branch §4, `brief` §17.13, `watch` §17.28, `goal_review` task-to-main §4). 옛 `land`·`release` stage는 기존 행 때문에 CHECK에만 남고 새 run은 만들지 않는다. open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 셋째는 `goals.summary`·`goals.seq`·`tasks.seq` (§17.23)다. open 시 `PRAGMA table_info`에 없으면 `ALTER TABLE goals ADD COLUMN summary TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN seq INTEGER`, `ALTER TABLE tasks ADD COLUMN seq INTEGER`를 실행하며 `duplicate column name`은 성공으로 본다. 다른 읽기 전에 쓰기 lock을 잡은 `BEGIN IMMEDIATE` 트랜잭션 하나에서 `seq IS NULL` 행을 현재 최댓값 뒤부터 Goal은 `(created_at, rowid)`, Task는 `(Goal seq, created_at, rowid)` 순으로 채우고 `CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq)`·`tasks_seq ON tasks(seq)`를 만든다 (채움과 이 인덱스는 `schema.sql` 밖). 번호는 지우거나 다시 쓰지 않는다. 넷째는 `task_edges.from_goal`(§17.47)이다: open 시 `PRAGMA table_info(task_edges)`에 `from_goal`이 없으면 둘째 예외와 같은 재구성(`task_edges_next`에 `from_goal=goal_id`로 복사 → DROP → RENAME, `foreign_keys=OFF` 안에서)을 하고, 동시 open 충돌 뒤 다시 읽어 컬럼이 있으면 성공으로 본다. 다섯째는 `goals.design`·`goals.issue`·`goals.pr`·`goals.landed_commit`(p2-goal-branch 3-1)이다. open 시 `PRAGMA table_info(goals)`에 없으면 `ALTER TABLE goals ADD COLUMN design TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN issue INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE goals ADD COLUMN pr INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE goals ADD COLUMN landed_commit TEXT NOT NULL DEFAULT ''`를 실행하며 `duplicate column name`은 성공으로 본다. 여섯째는 `model_usage`다: open 시 `BEGIN IMMEDIATE` 트랜잭션 안에서 `model_usage_add` 트리거가 없으면 표를 비우고 events 전체 집계로 다시 채운 뒤 트리거를 만든다. 트리거가 백필 완료 표시이며, 채움과 트리거 생성은 함께 commit하거나 되돌린다. 트리거는 events INSERT와 같은 트랜잭션에서 모델별 사용량을 누적한다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](../acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
+파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 아래 일곱 예외와 task-to-main의 추가 예외가 있다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, 옛 `release` §17.9·`land` p2-goal-branch §4, `brief` §17.13, `watch` §17.28, `goal_review` task-to-main §4). 옛 `land`·`release` stage는 기존 행 때문에 CHECK에만 남고 새 run은 만들지 않는다. open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 셋째는 `goals.summary`·`goals.seq`·`tasks.seq` (§17.23)다. open 시 `PRAGMA table_info`에 없으면 `ALTER TABLE goals ADD COLUMN summary TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN seq INTEGER`, `ALTER TABLE tasks ADD COLUMN seq INTEGER`를 실행하며 `duplicate column name`은 성공으로 본다. 다른 읽기 전에 쓰기 lock을 잡은 `BEGIN IMMEDIATE` 트랜잭션 하나에서 `seq IS NULL` 행을 현재 최댓값 뒤부터 Goal은 `(created_at, rowid)`, Task는 `(Goal seq, created_at, rowid)` 순으로 채우고 `CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq)`·`tasks_seq ON tasks(seq)`를 만든다 (채움과 이 인덱스는 `schema.sql` 밖). 번호는 지우거나 다시 쓰지 않는다. 넷째는 `task_edges.from_goal`(§17.47)이다: open 시 `PRAGMA table_info(task_edges)`에 `from_goal`이 없으면 둘째 예외와 같은 재구성(`task_edges_next`에 `from_goal=goal_id`로 복사 → DROP → RENAME, `foreign_keys=OFF` 안에서)을 하고, 동시 open 충돌 뒤 다시 읽어 컬럼이 있으면 성공으로 본다. 다섯째는 `goals.design`·`goals.issue`·`goals.pr`·`goals.landed_commit`(p2-goal-branch 3-1)이다. open 시 `PRAGMA table_info(goals)`에 없으면 `ALTER TABLE goals ADD COLUMN design TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN issue INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE goals ADD COLUMN pr INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE goals ADD COLUMN landed_commit TEXT NOT NULL DEFAULT ''`를 실행하며 `duplicate column name`은 성공으로 본다. 여섯째는 `model_usage`다: open 시 `BEGIN IMMEDIATE` 트랜잭션 안에서 `model_usage_add` 트리거가 없으면 표를 비우고 events 전체 집계로 다시 채운 뒤 트리거를 만든다. 트리거가 백필 완료 표시이며, 채움과 트리거 생성은 함께 commit하거나 되돌린다. 트리거는 events INSERT와 같은 트랜잭션에서 모델별 사용량을 누적한다. 일곱째는 `runs.progress`(gate-progress)다: open 시 없으면 `ALTER TABLE runs ADD COLUMN progress TEXT`, `duplicate column name`은 성공으로 본다. 재구성 상수 `runsNextSQL`에도 같은 컬럼을 둔다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](../acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
 
 task-to-main §3의 추가 예외: `goals.design_published TEXT NOT NULL DEFAULT ''`를 open 시 없는 경우 더한다. main에 발행한 design 원문의 SHA-256이며 Task가 모두 done·closed인 옛 Goal은 현재 design hash로 채우고 열린 Goal은 다음 tick의 발행을 기다린다. `goals.pr`·`goals.landed_commit`은 옛 데이터 컬럼으로 남지만 새 흐름에서 쓰지 않는다. 새 Goal의 설계는 main에 발행하며 Goal 브랜치·PR·착륙 상태는 저장하지 않는다.
 
@@ -34,13 +34,14 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
   input_tokens INTEGER NOT NULL DEFAULT 0, output_tokens INTEGER NOT NULL DEFAULT 0,
   cached_input_tokens INTEGER NOT NULL DEFAULT 0,
   result TEXT,
+  progress TEXT,
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES runs(id),
@@ -72,8 +73,28 @@ CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   mode TEXT NOT NULL CHECK (mode IN ('stopped','running','until','draining')),
   target TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS design_chats (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL,
+  draft TEXT NOT NULL DEFAULT '',
+  draft_revision INTEGER NOT NULL DEFAULT 0,
+  goal_id TEXT,
+  registered_at TEXT,
+  registering_revision INTEGER,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS design_turns (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  chat_id INTEGER NOT NULL REFERENCES design_chats(id),
+  text TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  run_id INTEGER,
+  answer TEXT,
+  answered_at TEXT,
+  error TEXT NOT NULL DEFAULT '');
 ```
 
+- 설계 대화·초안·턴과 등록 표식은 [designer-chat §2](../../design/designer-chat.md#2-저장)를 따른다. 예약 Goal `theora-designer`/Task `designer`는 open이 멱등으로 만들며 `theora-briefer`·`theora-babysitter`와 같이 Goal 목록·cross-goal 의존 대상·release 목록에서 뺀다. Goal별 사용량에는 run이 있을 때만 보인다. `design` stage는 attempt 0을 허용하며 옛 CHECK는 위의 runs 재구성 규칙으로 확장한다.
 - `run_control`은 사람이 정한 실행 상태 한 행이다 (run-control 1절).
 - `judge_usage`는 판정 요청(§17.35-3)마다 한 행이다: 관련 파일 고르기는 prepare run 하나에 한 행(`run_id`는 그 prepare run), curator 후보 유형은 등록하는 Goal 하나에 한 행이다. 실패한 요청도 `error`와 함께 쓰고, 이번 달(UTC)의 입력 토큰 합이 `judge.monthly_usd_cap` 판정과 사용량 표시의 근거다.
 - `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.

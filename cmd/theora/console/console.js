@@ -1,6 +1,6 @@
 import * as V from '/static/views.js';
 const $ = id => document.getElementById(id);
-const state = {detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
+const state = {boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,uiRestart:null};
 let route, routeTask, home, screen;
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정'};
 function applyRoute() {
@@ -13,11 +13,11 @@ function applyRoute() {
  if(!routeTask || state.selected!==routeTask)clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
  $('counts').hidden=['projects','usage','settings'].includes(screen);
- $('page-tools').hidden=!['projects','usage'].includes(screen);
+ $('page-tools').hidden=!['tasks','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  $('content').replaceChildren();$('page-detail').hidden=true;
- $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen);
+ $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen) || (screen==='tasks' && state.boardView==='graph');
  for(const link of document.querySelectorAll('#sidebar nav a'))link.classList.toggle('active',link.textContent.includes(titles[screen]));
 }
 async function leaveSettings() {
@@ -47,6 +47,7 @@ function consolePath(path) {
  return ['/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 try { document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'; state.quota=localStorage.getItem('quota')||'codex'; } catch {}
+try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
 const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
 $('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);};
 $('collapse').onclick=()=>document.body.classList.toggle('collapsed');
@@ -84,7 +85,7 @@ const narrowTables=window.matchMedia('(width < 640px)');
 narrowTables.addEventListener('change',()=>markSelected());
 function boardColumns(){return narrowTables.matches?3:$('detail').hidden?7:4;}
 function markSelected(){
- for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
+ for(const tr of document.querySelectorAll('tr[data-task],.graph-node[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
  for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
 }
 function engineReached(action, engine) {
@@ -165,6 +166,9 @@ function quotas() {
  $('quota-list').scrollTop=scrollTop;
 }
 function board() {
+ boardTools();
+ if(state.boardView==='goals')return goalBoard();
+ if(state.boardView==='graph')return graphBoard();
  if (!$('board')) $('content').innerHTML=V.boardTable();
  const q=$('search').value.toLowerCase(), goal=$('goal-filter').value;
  const rows=state.snapshot.tasks.filter(t=>(!goal||t.goal===goal)&&`${V.taskLabel(t)} ${t.id} ${t.spec}`.toLowerCase().includes(q));
@@ -184,6 +188,98 @@ function board() {
  }
  for (const row of existing.values()) row.remove();
  $('board-empty').hidden=rows.length>0;
+ markSelected();
+}
+function boardTools() {
+ if(!$('page-tools').querySelector('[data-board-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="보드 보기"><button data-board-view="status">상태별</button><button data-board-view="goals">Goal별</button><button data-board-view="graph">그래프</button></nav>`;
+ for(const button of $('page-tools').querySelectorAll('[data-board-view]')) {
+  const active=button.dataset.boardView===state.boardView;
+  button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
+ }
+ $('search').hidden=state.boardView==='graph';
+}
+function goalFold(g) {return state.goalFolds.get(g.id) ?? ['done','closed'].includes(g.status);}
+function goalRows(id) {
+ const item=state.goalTasks.get(id);
+ return item && (item.done || item.snapshot===state.snapshot)?item:null;
+}
+async function readGoalTasks(id) {
+ if(state.goalBusy.has(id))return;
+ const snapshot=state.snapshot;
+ state.goalBusy.add(id);
+ try {
+  const data=await get('/api/goal/'+encodeURIComponent(id));
+  if(!state.goalFolds.get(id) || data.status==='done')state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal:id}))});
+ }catch(error){
+  fail(error);
+  if(!state.goalFolds.get(id))state.goalTasks.set(id,{done:false,snapshot,rows:[],error:true});
+ }finally{
+  state.goalBusy.delete(id);
+  if(screen==='tasks' && state.boardView==='goals')goalBoard();
+ }
+}
+function boardFocus(root,selectors) {
+ const focused=document.activeElement;
+ if(!root.contains(focused) || !focused.matches(selectors))return null;
+ return {task:focused.dataset.task,group:focused.dataset.goalGroup};
+}
+function focusBoard(root,focus,selectors) {
+ if(!focus)return;
+ const target=[...root.querySelectorAll(selectors)].find(el=>focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group);
+ target?.focus({preventScroll:true});
+}
+function goalBoard() {
+ if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
+ const d=state.snapshot, all=[...d.tasks,...(d.graph_tasks||[])];
+ const q=$('search').value.toLowerCase(), selected=$('goal-filter').value;
+ const matches=t=>`${V.taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
+ const finished=d.goals.filter(g=>['done','closed'].includes(g.status));
+ const expanded=state.goalFolds.get('@finished')===false;
+ let html='';
+ const open=d.goals.filter(g=>!['done','closed'].includes(g.status));
+ for(const g of [...open,null,...(expanded?finished:[])]) {
+  if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded);continue;}
+  const ended=['done','closed'].includes(g.status);
+  if(selected && g.id!==selected)continue;
+  const folded=goalFold(g);
+  const current=ended?goalRows(g.id):null;
+  if(ended && !folded && !current)readGoalTasks(g.id);
+  // Keep the displayed rows while a closed Goal is being checked again.
+  const item=ended?(current||state.goalTasks.get(g.id)):null;
+  const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches).sort((a,b)=>a.seq-b.seq);
+  if(q && !rows.length)continue;
+  html+=V.goalGroup(g,folded);
+  if(folded)continue;
+  if(ended && (!item || item.error))html+=`<tr><td colspan="3" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
+  else html+=rows.map(t=>V.goalTaskRow(t,all)).join('');
+ }
+ const body=$('goal-board').querySelector('tbody');
+ if(html!==state.goalBoardHTML) {
+  const focus=boardFocus(body,'[data-task],[data-goal-group]');
+  body.innerHTML=html;state.goalBoardHTML=html;
+  focusBoard(body,focus,'[data-task],[data-goal-group]');
+ }
+ markSelected();
+}
+function toggleGoalGroup(id) {
+ const g=state.snapshot.goals.find(g=>g.id===id);
+ const folded=id==='@finished'?state.goalFolds.get(id)!==false:goalFold(g);
+ state.goalFolds.set(id,!folded);
+ if(!folded && !state.goalTasks.get(id)?.done)state.goalTasks.delete(id);
+ goalBoard();
+}
+function graphBoard() {
+ if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
+ const d=state.snapshot, all=[...d.tasks,...(d.graph_tasks||[])], goal=$('goal-filter').value;
+ const own=all.filter(t=>t.goal===goal);
+ const before=new Set(own.flatMap(t=>(t.before||[]).map(id=>id.includes('/')?id:t.goal+'/'+id)));
+ const nodes=goal?all.filter(t=>t.goal===goal || before.has(V.taskKey(t))):all;
+ const html=V.boardGraph(nodes,d.goals), root=$('board-graph');
+ if(html!==state.graphHTML) {
+  const focus=boardFocus(root,'.graph-node[data-task]');
+  root.innerHTML=html;state.graphHTML=html;
+  focusBoard(root,focus,'.graph-node[data-task]');
+ }
  markSelected();
 }
 async function view(serial,redraw=false) {
@@ -808,7 +904,7 @@ function readRoles() {
   });
  }
  for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
- for(const name of ['maestro','briefer']) {
+ for(const name of ['maestro','briefer','designer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
   if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
  }
@@ -980,6 +1076,9 @@ document.addEventListener('click',event=>{
  const project=event.target.closest('[data-project]');if(project){clearTaskDetail();state.projectOpen=true;paintPagePanel();return;}
  const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
  
+ const boardView=event.target.closest('[data-board-view]');
+ if(boardView){state.boardView=boardView.dataset.boardView;remember('boardView',state.boardView);$('content').replaceChildren();board();return;}
+ const goalGroup=event.target.closest('[data-goal-group]');if(goalGroup){toggleGoalGroup(goalGroup.dataset.goalGroup);return;}
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const action=event.target.closest('[data-action]');if(action&&!action.disabled){writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
@@ -988,7 +1087,7 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('keydown',event=>{
  menuKey(event);
- if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
+ if(event.key==='Enter'&&event.target.matches('tr[data-task],.graph-node[data-task]'))openTask(event.target.dataset.task);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota]')){event.preventDefault();event.target.click();}
  // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.
  const row=event.target.closest?.('.provider-table tr[data-account]');

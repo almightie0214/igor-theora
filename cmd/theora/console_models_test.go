@@ -28,7 +28,7 @@ func TestConsoleSettingsRolesList(t *testing.T) {
 	c.models = emptyConsoleModels
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	entry := `{"provider":"xai","model":"grok-4.7","effort":"high"}`
-	writeTestFile(t, path, `{"roles":{"implementer":[`+entry+`],"reviewer":`+entry+`,"briefer":[`+entry+`]}}`)
+	writeTestFile(t, path, `{"roles":{"implementer":[`+entry+`],"reviewer":`+entry+`,"briefer":[`+entry+`],"designer":[`+entry+`]}}`)
 	var settings consoleRolesSnapshot
 	text := servedConsoleText(t, h, "/api/settings")
 	if err := json.Unmarshal([]byte(text), &settings); err != nil {
@@ -50,7 +50,7 @@ func TestConsoleSettingsRolesList(t *testing.T) {
 	if len(settings.Roles["implementer"]) != 2 || settings.Roles["implementer"][1].Model != "gpt-6-luna" {
 		t.Fatal(settings.Roles)
 	}
-	writeTestFile(t, path, `{"roles":{"implementer":[`+entry+`],"reviewer":`+entry+`}}`)
+	writeTestFile(t, path, `{"roles":{"implementer":[`+entry+`],"reviewer":`+entry+`,"designer":`+entry+`}}`)
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {
 		t.Fatal(err)
 	}

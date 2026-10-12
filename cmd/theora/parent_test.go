@@ -146,6 +146,36 @@ func main(){os.MkdirAll(filepath.Dir(%q),0700);os.WriteFile(%q,[]byte(%q),0600);
 	}
 }
 
+func TestParentRelaunchesAfterHalt(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	binary := runtimePath(dir, "self.exe")
+	writeTestFile(t, binary, "executable fixture")
+	opts := parentTestOptions(binary, io.Discard, io.Discard)
+	calls := 0
+	opts.launch = func(path string, args []string, opts parentOptions, tail *childStderr) (int, error) {
+		calls++
+		if path != binary {
+			t.Fatalf("relaunch %q, want %q", path, binary)
+		}
+		if calls == 1 {
+			return runChild(context.Background(), dir, &engine.ErrRestartInto{Binary: binary})
+		}
+		return 0, nil
+	}
+	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
+	if code != 0 || err != nil || calls != 2 {
+		t.Fatal(code, err, calls)
+	}
+	if len(opts.clock.(*parentClock).waits) != 0 {
+		t.Fatal("halt counted as failure", opts.clock.(*parentClock).waits)
+	}
+	state, err := readRunState(dir)
+	if err != nil || !strings.Contains(string(state["parent"]), `"restarts":1,"last_exit":0`) {
+		t.Fatal(state, err)
+	}
+}
+
 func TestRunParentReturnsToPreviousBinary(t *testing.T) {
 	t.Parallel()
 	for _, exit := range []int{1, 2} {

@@ -37,8 +37,8 @@ func TestAddGoalRejectsLifecycleFieldsAtomically(t *testing.T) {
 			}
 			for _, table := range []string{"goals", "tasks"} {
 				var count int
-				// Only the reserved briefing and watch Goals and Tasks may remain.
-				if err := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 2 {
+				// Only the reserved briefing, watch and design Goals and Tasks may remain.
+				if err := s.db.QueryRow("SELECT count(*) FROM " + table).Scan(&count); err != nil || count != 3 {
 					t.Fatalf("partial %s: count %d, %v", table, count, err)
 				}
 			}

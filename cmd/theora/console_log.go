@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -53,7 +54,7 @@ func consoleLog(r *http.Request, s *store.Store) ([]consoleRow, error) {
 		return nil, consoleInvalid("run not found for selected task and attempt")
 	}
 	closed, open := []consoleRow{}, []consoleRow{}
-	for _, row := range consoleLogRows(runs) {
+	for _, row := range consoleLogRows(runs, time.Now()) {
 		if row["open"] == true {
 			open = append(open, row)
 			continue
@@ -72,18 +73,18 @@ func mergedTreeGate(run store.Run) bool {
 // consoleLogRows returns top-level rows in run ID order. A merged tree gate
 // whose parent merge run (largest smaller ID with the same attempt and round)
 // is in the response is folded into the parent's gates instead.
-func consoleLogRows(runs []store.TaskLogRun) []consoleRow {
+func consoleLogRows(runs []store.TaskLogRun, now time.Time) []consoleRow {
 	top := []consoleRow{}
 	latestMerge := map[[2]int]consoleRow{}
 	for _, entry := range runs {
-		run, row := entry.Run, consoleLogRow(entry)
+		run, row := entry.Run, consoleLogRow(entry, now)
 		key := [2]int{run.Attempt, run.Round}
 		parent, ok := latestMerge[key]
 		switch {
 		case run.Stage == "merge":
 			latestMerge[key] = row
 		case ok && mergedTreeGate(run):
-			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status) + gateTargetLabel(run)
+			row["header"] = fmt.Sprintf("병합 tree gate · run %d [%s]", run.ID, run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now)
 			parent["gates"] = append(parent["gates"].([]consoleRow), row)
 			if run.Status == "running" && !strings.HasSuffix(parent["header"].(string), mergedGateRunning) {
 				parent["header"] = parent["header"].(string) + mergedGateRunning
@@ -97,13 +98,13 @@ func consoleLogRows(runs []store.TaskLogRun) []consoleRow {
 
 const mergedGateRunning = " · 병합 tree gate 중"
 
-func consoleLogRow(entry store.TaskLogRun) consoleRow {
+func consoleLogRow(entry store.TaskLogRun, now time.Time) consoleRow {
 	events := []consoleRow{}
 	for _, event := range entry.Events {
 		events = append(events, consoleEvent(event))
 	}
 	run := entry.Run
-	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status) + gateTargetLabel(run)
+	header := fmt.Sprintf("run %d %s [%s]", run.ID, runLabel(run), run.Status) + gateTargetLabel(run) + gateProgressLabel(run, now)
 	var result struct {
 		Continue json.RawMessage `json:"continue"`
 	}
@@ -117,6 +118,41 @@ func consoleLogRow(entry store.TaskLogRun) consoleRow {
 		"events": events,
 		"gates":  []consoleRow{},
 	}
+}
+
+// gateProgressLabel formats display-only progress using one request's time.
+func gateProgressLabel(run store.Run, now time.Time) string {
+	if run.Stage != "gate" || run.Status != "running" {
+		return ""
+	}
+	var progress struct {
+		Step, Steps, Packages, Done, Failed int
+		Command, Next                       string
+		At                                  time.Time
+	}
+	if json.Unmarshal([]byte(run.Progress), &progress) != nil || progress.Step <= 0 || progress.Steps <= 0 || progress.Command == "" || progress.At.IsZero() {
+		return ""
+	}
+	seconds := max(0, int(now.Sub(progress.At)/time.Second))
+	elapsed := fmt.Sprintf("%d초", seconds)
+	if seconds >= 60 {
+		elapsed = fmt.Sprintf("%d분 %d초", seconds/60, seconds%60)
+	}
+	label := fmt.Sprintf(" · %d/%d %s · %s", progress.Step, progress.Steps, progress.Command, elapsed)
+	if progress.Packages > 0 || progress.Done > 0 || strings.Contains(progress.Command, "{affected}") {
+		if progress.Packages > 0 {
+			label += fmt.Sprintf(" · 패키지 %d/%d 완료", progress.Done, progress.Packages)
+		} else {
+			label += fmt.Sprintf(" · 패키지 %d개 완료", progress.Done)
+		}
+		if progress.Failed > 0 {
+			label += fmt.Sprintf(" (실패 %d)", progress.Failed)
+		}
+		if progress.Next != "" {
+			label += " · " + progress.Next + " 결과 대기"
+		}
+	}
+	return label
 }
 
 func responseTargetPrefix(event store.Event) string {

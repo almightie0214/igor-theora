@@ -14,6 +14,110 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestConsoleLogGateProgress(t *testing.T) {
+	now := time.Date(2026, 1, 2, 3, 7, 17, 0, time.UTC)
+	progress := `{"step":4,"steps":5,"command":"go test {affected}","at":"2026-01-02T03:04:05Z","packages":10,"done":4,"failed":0,"next":"./core/engine"}`
+	base := " · 4/5 go test {affected} · 3분 12초"
+	packages := " · 패키지 4/10 완료"
+	next := " · ./core/engine 결과 대기"
+	for _, tc := range []struct {
+		name, status, progress, want string
+	}{
+		{"running", "running", progress, base + packages + next},
+		{"failed package", "running", strings.Replace(progress, `"failed":0`, `"failed":1`, 1), base + packages + " (실패 1)" + next},
+		{"unknown total", "running", strings.Replace(progress, `"packages":10`, `"packages":0`, 1), base + " · 패키지 4개 완료" + next},
+		{"no packages", "running", `{"step":2,"steps":5,"command":"go build ./...","at":"2026-01-02T03:04:05Z","packages":0,"done":0,"failed":0,"next":""}`, " · 2/5 go build ./... · 3분 12초"},
+		{"59 seconds", "running", strings.Replace(progress, "03:04:05Z", "03:06:18Z", 1), " · 4/5 go test {affected} · 59초" + packages + next},
+		{"succeeded", "succeeded", progress, ""},
+		{"failed", "failed", progress, ""},
+		{"interrupted", "interrupted", progress, ""},
+		{"empty", "running", "", ""},
+		{"not JSON", "running", "not JSON", ""},
+		{"null", "running", "null", ""},
+		{"empty object", "running", "{}", ""},
+		{"invalid time", "running", strings.Replace(progress, "2026-01-02T03:04:05Z", "invalid", 1), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := store.Run{Stage: "gate", Status: tc.status, Progress: tc.progress}
+			if got := gateProgressLabel(run, now); got != tc.want {
+				t.Fatalf("label=%q, want %q", got, tc.want)
+			}
+		})
+	}
+	run := store.Run{ID: 3, Stage: "gate", Status: "running", Attempt: 1, Round: 1, Progress: progress}
+	want := base + packages + next
+	if header := consoleLogRow(store.TaskLogRun{Run: run}, now)["header"].(string); !strings.HasSuffix(header, want) {
+		t.Fatalf("top-level header: %q", header)
+	}
+	run.Worktree = filepath.Join("worktrees", "integration")
+	rows := consoleLogRows([]store.TaskLogRun{
+		{Run: store.Run{ID: 2, Stage: "merge", Status: "running", Attempt: 1, Round: 1}},
+		{Run: run},
+	}, now)
+	gates := rows[0]["gates"].([]consoleRow)
+	if len(rows) != 1 || len(gates) != 1 || gates[0]["header"] != "병합 tree gate · run 3 [running]"+want {
+		t.Fatalf("folded headers: %+v", rows)
+	}
+	if !strings.HasSuffix(rows[0]["header"].(string), mergedGateRunning) || strings.Contains(rows[0]["header"].(string), "패키지") {
+		t.Fatalf("merge header changed: %s", rows[0]["header"])
+	}
+	run.Stage = "implement"
+	if got := gateProgressLabel(run, now); got != "" {
+		t.Fatalf("non-gate label: %q", got)
+	}
+	t.Run("stored headers", checkConsoleGateProgressReads)
+}
+
+func checkConsoleGateProgressReads(t *testing.T) {
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	ctx := context.Background()
+	candidate := startLogRun(t, s, 1, 1, "gate", "candidate")
+	startLogRun(t, s, 1, 1, "merge", "")
+	merged := startLogRun(t, s, 1, 1, "gate", filepath.Join(dir, "worktrees", "integration"))
+	progress := `{"step":4,"steps":5,"command":"go test {affected}","at":"2026-01-02T03:04:05Z","packages":10,"done":4,"failed":0,"next":"./core/engine"}`
+	for _, id := range []int64{candidate, merged} {
+		if err := s.SetRunProgress(ctx, id, progress); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, query := range []string{"", "?after=99"} {
+		rows := foldedLog(t, s, dir, query)
+		if len(rows) != 2 || len(rows[1].Gates) != 1 {
+			t.Fatalf("%s rows: %+v", query, rows)
+		}
+		for _, row := range []foldedLogRow{rows[0], rows[1].Gates[0]} {
+			if !strings.Contains(row.Header, " · 4/5 go test {affected} · ") || !strings.HasSuffix(row.Header, " · 패키지 4/10 완료 · ./core/engine 결과 대기") {
+				t.Fatalf("stored running header: %q", row.Header)
+			}
+		}
+	}
+	for _, id := range []int64{candidate, merged} {
+		if err := s.FinishRun(ctx, id, "succeeded", "", `{"affected":["./one","./two"],"output":"not in header"}`, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	full, err := s.TaskLog(ctx, ref, 0, 0, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, err := s.LatestTaskLog(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkFinishedGateHeaders(t, full)
+	checkFinishedGateHeaders(t, latest)
+}
+
+func checkFinishedGateHeaders(t *testing.T, runs []store.TaskLogRun) {
+	rows := consoleLogRows(runs, time.Date(2026, 1, 2, 3, 7, 17, 0, time.UTC))
+	for _, row := range []consoleRow{rows[0], rows[1]["gates"].([]consoleRow)[0]} {
+		if !strings.HasSuffix(row["header"].(string), " [succeeded] · 테스트 대상 2개 패키지") {
+			t.Fatalf("stored finished header: %q", row["header"])
+		}
+	}
+}
+
 type foldedLogRow struct {
 	Run    int64
 	Header string

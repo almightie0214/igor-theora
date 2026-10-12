@@ -219,7 +219,7 @@ func boolCount(value bool) int {
 
 func TestRunContextResolutionWithoutCodex(t *testing.T) {
 	t.Parallel()
-	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}, Briefer: config.Role{Provider: "xai", Model: "grok-4.7"}}
+	roles := config.Roles{Implementer: config.Role{Provider: "xai", Model: "grok-4.7"}, Reviewer: config.Role{Provider: "claude", Model: "claude-opus-4-6"}, Maestro: config.Role{Provider: "xai", Model: "grok-4.7"}, Briefer: config.Role{Provider: "xai", Model: "grok-4.7"}, Designer: config.Role{Provider: "xai", Model: "grok-4.7"}}
 	var logs bytes.Buffer
 	got, err := runRoles(context.Background(), roles, func(provider string) (*codex.Client, error) {
 		if provider == "codex" {
@@ -244,6 +244,7 @@ func TestRunUnknownModelExitsTwo(t *testing.T) {
 	cfg.Roles.Reviewer = config.Role{Provider: "xai", Model: "grok-4.7"}
 	cfg.Roles.Maestro = cfg.Roles.Reviewer
 	cfg.Roles.Briefer = cfg.Roles.Maestro
+	cfg.Roles.Designer = cfg.Roles.Maestro
 	if err := config.Save(path, cfg); err != nil {
 		t.Fatal(err)
 	}
@@ -734,7 +735,7 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()
@@ -755,7 +756,7 @@ func TestRunCancellationReleasesLock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider = "xai", "xai", "xai", "xai"
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
 	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
 	defer cancel()

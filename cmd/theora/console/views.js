@@ -140,15 +140,63 @@ export function groupRow(status,count,collapsed,columns) {
  return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}"><span>${collapsed?'▸':'▾'}</span><i class="dot ${status}"></i><strong>${status[0].toUpperCase()+status.slice(1)}</strong><span class="count">${count}</span></button></td>`;
 }
 export function taskRow(t, tasks) {
+ const hint=taskHint(t,tasks);
+ return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+}
+function taskHint(t, tasks) {
+ if(t.status==='done')return '';
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
- if (t.status==='pending') hint = '대기: '+t.deps.map(id=>{if(id.includes('/')){const [goal,taskID]=id.split('/');const dep=tasks.find(d=>d.goal===goal && d.id===taskID);return dep?taskLabel(dep):id;}const dep=tasks.find(d=>d.goal===t.goal && d.id===id);return dep?taskLabel(dep,false):id;}).join(', ');
- return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+ if (t.status==='pending') hint = '대기: '+(t.deps||[]).map(id=>{if(id.includes('/')){const [goal,taskID]=id.split('/');const dep=tasks.find(d=>d.goal===goal && d.id===taskID);return dep?taskLabel(dep):id;}const dep=tasks.find(d=>d.goal===t.goal && d.id===id);return dep?taskLabel(dep,false):id;}).join(', ');
+ return hint;
 }
 export function detailFacts(task) {
  const actions=task.status==='blocked'?actionButton('재시도','retry'):'';
  return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i><span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
+}
+export function goalBoardTable() {
+ return '<table id="goal-board" class="goal-board"><thead><tr><th>ID</th><th class="title-col">제목</th><th>상태</th></tr></thead><tbody></tbody></table>';
+}
+export function goalGroup(g,folded) {
+ return `<tr class="group"><td colspan="3"><button data-goal-group="${esc(g.id)}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc(goalLabel(g,true))}</strong>${badge(g.status)}<span class="count">${g.done}/${g.total}</span></button></td></tr>`;
+}
+export function finishedGoals(count,folded) {
+ return `<tr class="group"><td colspan="3"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
+}
+export function goalTaskRow(t,tasks) {
+ return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks),'subtext')}</td></tr>`;
+}
+export function boardGraph(nodes,goals) {
+ if(!nodes.length)return empty('열린 Goal이 없습니다.');
+ const minimum=Math.min(...nodes.map(t=>t.depth)), maximum=Math.max(...nodes.map(t=>t.depth));
+ const width=32+(maximum-minimum)*228+180, positions=new Map();
+ let y=16, lanes='';
+ for(const g of goals) {
+  const rows=nodes.filter(t=>t.goal===g.id).sort((a,b)=>a.seq-b.seq);
+  if(!rows.length)continue;
+  const columns=new Map(), outside=['done','closed'].includes(g.status);
+  for(const t of rows) {
+   const column=t.depth-minimum, row=columns.get(column)||0;
+   positions.set(taskKey(t),{t,x:16+column*228,y:y+28+row*64,outside});columns.set(column,row+1);
+  }
+  const height=28+Math.max(...columns.values())*64;
+  lanes+=`<rect class="graph-lane" x="8" y="${y}" width="${width-16}" height="${height}" rx="8"/><text class="graph-label" x="16" y="${y+19}">${esc(goalLabel(g,true))}${outside?' · 다른 Goal 선행':''}</text>`;
+  y+=height+12;
+ }
+ let edges='', cards='';
+ for(const p of positions.values()) {
+  const t=p.t;
+  for(const id of t.before||[]) {
+   const source=positions.get(id.includes('/')?id:t.goal+'/'+id);
+   if(!source)continue;
+   const x=source.x+180, sy=source.y+26, ty=p.y+26, mid=(x+p.x)/2;
+   edges+=`<path class="${source.t.goal!==t.goal?'graph-edge cross':'graph-edge'}" d="M ${x} ${sy} C ${mid} ${sy}, ${mid} ${ty}, ${p.x} ${ty}" marker-end="url(#graph-arrow)"/>`;
+  }
+  const nodeClass=p.outside?'class="graph-node outside"':'class="graph-node"';
+  cards+=`<foreignObject x="${p.x}" y="${p.y}" width="180" height="52"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" title="${esc(taskLabel(t))}"><div class="graph-node-head"><span class="mono">${esc(taskLabel(t,false))}</span>${badge(t.status)}</div>${clipped(t.title)}</div></foreignObject>`;
+ }
+ return `<svg width="${width}" height="${y+4}" aria-label="Task 의존 그래프"><defs><marker id="graph-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path class="graph-arrow" d="M 0 0 L 8 4 L 0 8 Z"/></marker></defs>${lanes}${edges}${cards}</svg>`;
 }
 export function eventChip(e) {
  let tone='tool';
@@ -298,11 +346,11 @@ export function roleEntry(name,r,index,count,models,accounts,shown=[],configured
  return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}" aria-label="fast mode" title="${codex?'fast mode':'fast는 Codex만'}" ${codex?'':'disabled'}>⚡</button><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ▾</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
 }
 export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
- const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기'};
+ const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',designer:'설계 채팅에서 초안 작성',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기'};
  const configured=configuredModels(roles);
- const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${offRoles.includes(name)&&!roles[name].length}"><div class="row"><h2>${name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
+ const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${offRoles.includes(name)&&!roles[name].length}"><div class="row"><h2>${name==='designer'?'Designer — 설계 채팅':name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
  const size=name=>2+Math.max(1,roles[name].length), height=column=>column.reduce((n,name)=>n+size(name),0);
- const left=['implementer','maestro'], right=['reviewer','briefer'];
+ const left=['implementer','maestro','designer'], right=['reviewer','briefer'];
  // ponytail: only the optional roles float, by estimated height (2 rows of title/add + model rows); measure the DOM if estimates miss.
  for(const name of offRoles)(height(left)<=height(right)?left:right).push(name);
  return `<div class="role-grid">${[left,right].map(column=>`<div class="role-col">${column.map(card).join('')}</div>`).join('')}</div>`;

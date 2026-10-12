@@ -109,7 +109,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Babysitter, Curator Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Designer, Babysitter, Curator Role }
 
 type Limits struct {
 	SharedPaths                                 []string
@@ -190,6 +190,7 @@ type Engine struct {
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	reset, stopping         bool
+	ctl                     control // fixed for the current tick under mu
 	backoff                 time.Duration
 	startAfter              time.Time
 	authPaused              bool
@@ -213,10 +214,12 @@ type Engine struct {
 	afterSelectedHead func(ctx context.Context, head string)
 	// afterWatchCheck is a test hook between watch admission and spec construction.
 	afterWatchCheck func()
+	// afterControlRead is a test hook before the automatic compare-and-set.
+	afterControlRead func()
 }
 
 func New(deps Deps) *Engine {
-	deps.Roles = fillBriefer(deps.Roles)
+	deps.Roles = fillDesigner(fillBriefer(deps.Roles))
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}
@@ -230,7 +233,7 @@ func New(deps Deps) *Engine {
 		deps.BuildCommand = gate.RunCommand
 	}
 	return &Engine{deps: deps, wake: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
-		state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
+		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
 }
 
 func validateDeps(deps Deps) error {

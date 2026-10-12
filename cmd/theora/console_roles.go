@@ -16,6 +16,7 @@ func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 		"reviewer":    roles.Reviewer.Entries(),
 		"maestro":     roles.Maestro.Entries(),
 		"briefer":     roles.Briefer.Entries(),
+		"designer":    roles.Designer.Entries(),
 		"babysitter":  consoleWatchEntries(roles.Babysitter),
 		"curator":     consoleWatchEntries(roles.Curator),
 	}
@@ -30,7 +31,7 @@ func consoleWatchEntries(role config.Role) []config.Role {
 
 func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 	var entries []config.Role
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "babysitter", "curator"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer", "babysitter", "curator"} {
 		entries = append(entries, lists[name]...)
 	}
 	return entries
@@ -42,7 +43,7 @@ func consoleRolesInherited(data []byte) map[string]string {
 	}
 	_ = json.Unmarshal(data, &fields)
 	inherited := map[string]string{}
-	for name, parent := range map[string]string{"maestro": "implementer", "briefer": "maestro"} {
+	for name, parent := range map[string]string{"maestro": "implementer", "briefer": "maestro", "designer": "maestro"} {
 		if _, ok := fields.Roles[name]; !ok {
 			inherited[name] = parent
 		}
@@ -55,7 +56,7 @@ func consoleArrayRoles(data json.RawMessage) (config.Roles, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return config.Roles{}, err
 	}
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer"} {
 		raw := bytes.TrimSpace(fields[name])
 		if len(raw) == 0 || raw[0] != '[' {
 			return config.Roles{}, fmt.Errorf("roles.%s must be an array", name)

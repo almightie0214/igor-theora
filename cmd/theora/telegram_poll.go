@@ -123,8 +123,10 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 		if err != nil {
 			text = "상태 조회 실패"
 		}
+	case map[string]bool{"/run": true, "/stop": true, "/halt": true}[m.Text]:
+		text = b.control(ctx, s, m.Text)
 	case m.Text == "/help":
-		text = "/status: 엔진·Task·한도 상태 조회\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 텍스트는 담당자에게 브리핑을 요청합니다"
+		text = "/status: 엔진·Task·한도 상태 조회\n/run: 실행 시작\n/stop: 진행 중 attempt 뒤 종료\n/halt: 긴급종료\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 텍스트는 담당자에게 브리핑을 요청합니다"
 	default:
 		text = b.briefRequest(ctx, s, m, time.Now())
 	}
@@ -134,6 +136,16 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 	if _, err := b.send(ctx, text, false); err != nil {
 		b.apiFailure(err)
 	}
+}
+
+func (b *telegramBot) control(ctx context.Context, s *store.Store, command string) string {
+	action := map[string]string{"/run": "start", "/stop": "stop", "/halt": "halt"}[command]
+	result, err := controlRun(ctx, s, b.project, b.wake, action, "")
+	if err != nil {
+		return b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
+	}
+	b.signals.publish(1)
+	return controlLine(result.Control)
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMessage) string {

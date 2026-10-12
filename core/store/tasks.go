@@ -77,7 +77,7 @@ func checkGoalDependencies(ctx context.Context, tx *sql.Tx, tasks []graph.Task, 
 		}
 		var exists bool
 		err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM tasks t JOIN goals g ON g.id=t.goal_id
-			WHERE t.goal_id=? AND t.id=? AND g.id NOT IN ('theora-briefer','theora-babysitter'))`, edge.SourceGoal(), edge.From).Scan(&exists)
+			WHERE t.goal_id=? AND t.id=? AND g.id NOT IN `+reservedGoals+`)`, edge.SourceGoal(), edge.From).Scan(&exists)
 		if err != nil {
 			return fmt.Errorf("check registered dependency: %w", err)
 		}
@@ -245,7 +245,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 }
 
 func (s *Store) Goals(ctx context.Context) ([]graph.Goal, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE id NOT IN ('theora-briefer','theora-babysitter') ORDER BY id")
+	rows, err := s.db.QueryContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE id NOT IN "+reservedGoals+" ORDER BY id")
 	if err != nil {
 		return nil, fmt.Errorf("query goals: %w", err)
 	}

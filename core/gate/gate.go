@@ -27,6 +27,89 @@ type Options struct {
 	Packages     []string // Always added after affected selection; ignored by All.
 	All          bool
 	Stdin        string
+	Observe      func(Progress)
+}
+
+// Progress describes the command Run is executing. Result is set exactly once
+// per entry Run appends to Report.Commands, right after appending it.
+type Progress struct {
+	Step, Steps  int
+	Argv         []string
+	Packages     int
+	Done, Failed int
+	Next         string
+	Result       *CommandResult
+}
+
+type commandProgress struct {
+	Progress
+	observe  func(Progress)
+	packages []string
+	seen     map[string]bool
+	line     []byte
+	long     bool
+}
+
+func newCommandProgress(opts Options, argv []string, step, steps int, packages []string) *commandProgress {
+	p := &commandProgress{Progress: Progress{Step: step, Steps: steps, Argv: argv}, observe: opts.Observe, packages: packages, seen: make(map[string]bool)}
+	_, uses := expandAffected(argv, nil)
+	if uses {
+		p.Packages = len(packages)
+		for _, pkg := range packages {
+			if strings.Contains(pkg, "...") {
+				p.Packages = 0
+			}
+		}
+		if p.Packages > 0 {
+			p.Next = packages[0]
+		}
+	}
+	p.emit(nil)
+	return p
+}
+
+func (p *commandProgress) emit(result *CommandResult) {
+	if p.observe != nil {
+		progress := p.Progress
+		progress.Result = result
+		p.observe(progress)
+	}
+}
+
+func (p *commandProgress) write(data []byte) {
+	for _, ch := range data {
+		if ch == '\n' {
+			if !p.long {
+				p.countLine()
+			}
+			p.line, p.long = p.line[:0], false
+		} else if len(p.line) < 4096 {
+			p.line = append(p.line, ch)
+		} else {
+			p.long = true
+		}
+	}
+}
+
+func (p *commandProgress) countLine() {
+	_, uses := expandAffected(p.Argv, nil)
+	if !uses || len(p.line) == 0 || (p.line[0] != 'o' && p.line[0] != 'F' && p.line[0] != '?') {
+		return
+	}
+	fields := strings.Fields(string(p.line))
+	if len(fields) < 2 || (fields[0] != "ok" && fields[0] != "FAIL" && fields[0] != "?") || p.seen[fields[1]] {
+		return
+	}
+	p.seen[fields[1]] = true
+	p.Done++
+	if fields[0] == "FAIL" {
+		p.Failed++
+	}
+	p.Next = ""
+	if p.Packages > 0 && p.Done < p.Packages {
+		p.Next = p.packages[p.Done]
+	}
+	p.emit(nil)
 }
 
 type Report struct {
@@ -54,17 +137,27 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	}
 	ctx, cancel := context.WithTimeout(ctx, opts.Timeout)
 	defer cancel()
-	if err := selectAffected(ctx, dir, commands, opts, &report); err != nil {
+	steps := len(commands)
+	for _, argv := range commands {
+		if _, uses := expandAffected(argv, nil); uses {
+			steps++
+			break
+		}
+	}
+	if err := selectAffected(ctx, dir, commands, opts, &report, steps); err != nil {
 		return report, err
 	}
 	for _, argv := range commands {
+		p := newCommandProgress(opts, argv, len(report.Commands)+1, steps, report.Affected)
 		expanded, uses := expandAffected(argv, report.Affected)
 		if uses && len(report.Affected) == 0 {
 			report.Commands = append(report.Commands, CommandResult{Argv: append([]string(nil), argv...), Skipped: "no affected packages"})
+			p.emit(&report.Commands[len(report.Commands)-1])
 			continue
 		}
-		result, err := RunCommand(ctx, dir, expanded, opts)
+		result, err := runCommand(ctx, dir, expanded, opts, p)
 		report.Commands = append(report.Commands, result)
+		p.emit(&report.Commands[len(report.Commands)-1])
 		if err != nil {
 			return report, err
 		}
@@ -76,7 +169,7 @@ func Run(ctx context.Context, dir string, commands [][]string, opts Options) (Re
 	return report, nil
 }
 
-func selectAffected(ctx context.Context, dir string, commands [][]string, opts Options, report *Report) error {
+func selectAffected(ctx context.Context, dir string, commands [][]string, opts Options, report *Report, steps int) error {
 	uses := false
 	for _, argv := range commands {
 		_, found := expandAffected(argv, nil)
@@ -98,8 +191,10 @@ func selectAffected(ctx context.Context, dir string, commands [][]string, opts O
 	if len(opts.ChangedFiles) > 0 {
 		input.Stdin += "\n"
 	}
+	p := newCommandProgress(opts, opts.Affected, 1, steps, nil)
 	result, err := RunCommand(ctx, dir, opts.Affected, input)
 	report.Commands = append(report.Commands, result)
+	p.emit(&report.Commands[len(report.Commands)-1])
 	if err != nil {
 		return err
 	}
@@ -144,6 +239,10 @@ func expandAffected(argv, packages []string) ([]string, bool) {
 // A start failure has ExitCode -1; nonzero exits return an *exec.ExitError.
 // Cancellation and timeout errors support errors.Is with the context error.
 func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (CommandResult, error) {
+	return runCommand(ctx, dir, argv, opts, nil)
+}
+
+func runCommand(ctx context.Context, dir string, argv []string, opts Options, p *commandProgress) (CommandResult, error) {
 	started := time.Now()
 	result := CommandResult{Argv: append([]string(nil), argv...), ExitCode: -1}
 	opts, err := checkedOptions(opts)
@@ -160,7 +259,7 @@ func RunCommand(ctx context.Context, dir string, argv []string, opts Options) (C
 	if opts.Stdin != "" {
 		cmd.Stdin = strings.NewReader(opts.Stdin)
 	}
-	stdout := cappedOutput{limit: opts.OutputLimit}
+	stdout := cappedOutput{limit: opts.OutputLimit, progress: p}
 	stderr := cappedOutput{limit: opts.OutputLimit}
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
@@ -200,9 +299,13 @@ type cappedOutput struct {
 	data      []byte
 	limit     int
 	truncated bool
+	progress  *commandProgress
 }
 
 func (out *cappedOutput) Write(data []byte) (int, error) {
+	if out.progress != nil && out.progress.observe != nil {
+		out.progress.write(data)
+	}
 	count := min(len(data), out.limit-len(out.data))
 	out.data = append(out.data, data[:count]...)
 	out.truncated = out.truncated || count < len(data)

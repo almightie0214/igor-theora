@@ -20,6 +20,13 @@ func fillBriefer(roles Roles) Roles {
 	return roles
 }
 
+func fillDesigner(roles Roles) Roles {
+	if roles.Designer.Model == "" && len(roles.Designer.Fallback) == 0 {
+		roles.Designer = roles.Maestro
+	}
+	return roles
+}
+
 func validateSettings(s Settings) error {
 	for name, role := range map[string]Role{"implementer": s.Roles.Implementer, "reviewer": s.Roles.Reviewer, "maestro": s.Roles.Maestro} {
 		if role.ContextTokens <= 0 {
@@ -50,7 +57,7 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	}
 	next, err := e.deps.Reload(ctx)
 	if err == nil && next != nil {
-		next.Roles = fillBriefer(next.Roles)
+		next.Roles = fillDesigner(fillBriefer(next.Roles))
 		err = validateSettings(*next)
 	}
 	if err != nil {
