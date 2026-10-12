@@ -10,6 +10,49 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestStoreRunProgress(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 12, 1, 0, 0, 0, time.UTC)
+	for _, ending := range []struct {
+		status  string
+		failure graph.Failure
+	}{{"succeeded", ""}, {"failed", graph.GateFailed}, {"interrupted", graph.Interrupted}} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "gate", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, progress := range []string{`{"step":1}`, `{"step":2,"done":1}`} {
+			if err := s.SetRunProgress(ctx, id, progress); err != nil {
+				t.Fatal(err)
+			}
+			run, err := s.LastRun(ctx, ref, "gate")
+			if err != nil || run.Progress != progress || run.Status != "running" {
+				t.Fatalf("run=%+v err=%v", run, err)
+			}
+		}
+		if err := s.FinishRun(ctx, id, ending.status, ending.failure, "{}", Usage{}, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetRunProgress(ctx, id, "changed"); err != nil {
+			t.Fatal(err)
+		}
+		run, err := s.LastRun(ctx, ref, "gate")
+		if err != nil || run.Progress != `{"step":2,"done":1}` {
+			t.Fatalf("closed progress=%+v err=%v", run, err)
+		}
+	}
+	if err := s.SetRunProgress(ctx, 99999, "missing"); err != nil {
+		t.Fatal(err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if err := s.SetRunProgress(cancelled, 1, "cancelled"); !errors.Is(err, context.Canceled) {
+		t.Fatalf("cancelled write: %v", err)
+	}
+}
+
 func TestRunHistory(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)

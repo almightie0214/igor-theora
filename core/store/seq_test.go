@@ -54,6 +54,60 @@ func seqState(t *testing.T, s *Store) string {
 	return seqRows(t, s, "SELECT printf('%d:%s',seq,id) FROM goals ORDER BY seq") + "\n" + seqRows(t, s, "SELECT printf('%d:%s/%s',seq,goal_id,id) FROM tasks ORDER BY seq")
 }
 
+func TestStoreRunProgressOldDB(t *testing.T) {
+	for _, concurrent := range []bool{false, true} {
+		path := filepath.Join(t.TempDir(), "old.sqlite3")
+		db, err := sql.Open("sqlite", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(strings.Replace(schema, "  progress TEXT,\n", "", 1)); err != nil {
+			t.Fatal(err)
+		}
+		if err := db.Close(); err != nil {
+			t.Fatal(err)
+		}
+		count := 1
+		if concurrent {
+			count = 2
+		}
+		start, results := make(chan struct{}), make(chan error, count)
+		for range count {
+			go func() {
+				<-start
+				s, err := Open(path)
+				if err == nil {
+					found, readErr := columnExists(s.db, "runs", "progress")
+					if readErr != nil {
+						err = readErr
+					} else if !found {
+						err = fmt.Errorf("progress column absent")
+					}
+					err = errors.Join(err, s.Close())
+				}
+				results <- err
+			}()
+		}
+		close(start)
+		for range count {
+			if err := <-results; err != nil {
+				t.Fatal(err)
+			}
+		}
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found, err := columnExists(s.db, "runs", "progress")
+		if err != nil || !found {
+			t.Fatalf("second open column=%v err=%v", found, err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestGoalSeqAssignedInOrder(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db.sqlite3")
 	s, err := Open(path)
