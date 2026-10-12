@@ -6,7 +6,7 @@ gate 명령의 정의는 대상 프로젝트에 커밋된 `theora.gate.json`이�
 
 후보 gate는 직전 후보 gate의 run id·base·candidate·report를 프로세스 메모리에만 기억한다 (통과·실패 모두). 같은 base이고 직전 후보 이후 변경이 모두 `.go`이며 마지막 `go test` 명령이 skipped·출력 잘림·build/setup 실패·panic·timeout 없이 끝났을 때만 직전 후보..새 후보 diff로 선택한다. `ok\s+<import path>\s+[0-9.]+s` 출력 줄이 있는 패키지만 통과 증거로 삼고, 직전 affected 중 통과하지 않았거나 출력이 없는 패키지를 선택 결과에 중복 제거·정렬하여 더한다. base 변경·비-Go 변경·불완전 출력이면 attempt 전체 diff로 돌아간다. 재시작·새 attempt·inherit·reset은 기억 없이 시작하며, 병합 tree gate와 무변경 fix gate는 이 기억을 읽거나 바꾸지 않는다. 후보 gate를 건너뛴 round는 기억을 그대로 둔다. build·vet·structurecheck는 매번 실행한다. 실제 빠진 통과 패키지가 있으면 result에 `skipped:{gate_run,packages,diff}`를 기록하고 출력 첫 줄에 `skipped N packages passed in gate run <id>: <목록>`을 넣어 reviewer packet·로그에 보인다 (없으면 둘 다 생략; 콘솔 패키지 수 표시는 그대로다).
 
-결과가 비면 자리가 있는 명령만 실행하지 않고 `skipped: "no affected packages"`를 기록하며 통과로 센다. `affected` 실패는 출력을 남기고 gate를 실패시킨다 (전체 테스트로 대체하지 않는다). run result의 `affected`는 200개까지 목록, 그보다 많으면 개수다. 콘솔 gate 행은 테스트 대상 패키지 수를 표시한다.
+결과가 비면 자리가 있는 명령만 실행하지 않고 `skipped: "no affected packages"`를 기록하며 통과로 센다. `affected` 실패는 출력을 남기고 gate를 실패시킨다 (전체 테스트로 대체하지 않는다). run result의 `affected`는 200개까지 목록, 그보다 많으면 개수다. 콘솔 gate 행은 테스트 대상 패키지 수를 표시한다. 도는 gate 행 머리는 progress로 `단계/전체 명령 · 경과 · 패키지 n/m 완료 (실패 k) · <패키지> 결과 대기`를 붙인다.
 
 엔진은 명령 결과를 끝나는 대로 `tool_result`로 쓰고, 도는 명령의 단계·`{affected}` 명령의 패키지 결과 줄 수·결과를 기다리는 첫 인자를 run의 `progress`에 덮어쓴다 (명령 시작과 새 결과 줄마다 한 번). 실행·출력·판정은 바뀌지 않는다.
 
