@@ -123,7 +123,7 @@ func telegramWaitsBlockedEscalate(t *testing.T) {
 	telegramBind(t, b, s)
 	telegramGateBlocked(t, s)
 	telegramEscalate(t, s)
-	if err := b.notify(context.Background(), s); err != nil || !telegramSent(api, "⛔ T-3 | task") {
+	if err := b.notify(context.Background(), s); err != nil || !telegramSent(api, "⛔ T-4 | task") {
 		t.Fatal(err, api.sends)
 	}
 }
@@ -153,7 +153,7 @@ func TestTelegramSendsOnMaestroLimit(t *testing.T) {
 		if err := s.AppendEvent(ctx, id, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
 			t.Fatal(err)
 		}
-		if err := b.notify(ctx, s); err != nil || !telegramQuestion(api, "❓ T-3 | task") {
+		if err := b.notify(ctx, s); err != nil || !telegramQuestion(api, "❓ T-4 | task") {
 			t.Fatal(err, api.sends)
 		}
 	})
@@ -161,7 +161,7 @@ func TestTelegramSendsOnMaestroLimit(t *testing.T) {
 		b, s, api := newTelegramTest(t)
 		telegramBind(t, b, s)
 		telegramMergedGate(t, s, "merge")
-		if err := b.notify(context.Background(), s); err != nil || !telegramSent(api, "⛔ T-3 | task") {
+		if err := b.notify(context.Background(), s); err != nil || !telegramSent(api, "⛔ T-4 | task") {
 			t.Fatal(err, api.sends)
 		}
 	})
