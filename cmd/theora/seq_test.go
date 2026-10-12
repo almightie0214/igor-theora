@@ -26,6 +26,7 @@ func TestStatusShowsSeq(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	code, out, stderr := invoke(t, dir, "status")
+	out = strings.TrimPrefix(out, "실행 상태: 실행 중\n") // The table follows the new control heading.
 	lines := strings.Split(out, "\n")
 	if code != 0 || stderr != "" || len(lines) < 3 || strings.Fields(lines[0])[0] != "NO" || strings.Fields(lines[1])[0] != "G-4" || strings.Fields(lines[2])[0] != "T-4" {
 		t.Fatal(code, out, stderr)
@@ -112,6 +113,7 @@ func TestSeqArgumentPrefersSlug(t *testing.T) {
 	addSeqGoal(t, s, `{"id":"g-7","title":"slug","spec":"s","tasks":[{"id":"t","title":"t","spec":"s","touches":["t.txt"]}]}`)
 	for _, test := range []struct{ arg, want string }{{"g-7", "g-7"}, {"G-7", "num"}} {
 		code, out, stderr := invoke(t, dir, "status", test.arg)
+		out = strings.TrimPrefix(out, "실행 상태: 실행 중\n") // Keep the slug assertions on the table.
 		if code != 0 || stderr != "" || strings.Fields(strings.Split(out, "\n")[1])[1] != test.want {
 			t.Fatal(test, code, out, stderr)
 		}

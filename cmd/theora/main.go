@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -22,7 +23,7 @@ type arguments struct {
 	values                                      []string
 	attempt                                     int
 	run                                         int64
-	raw, child, all                             bool
+	raw, child, all, now                        bool
 	childArgs                                   []string
 	wakeAt                                      string
 	issues                                      *goalIssues
@@ -74,6 +75,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
+	fs.BoolVar(&a.now, "now", false, "halt current work and wait for a new child")
 	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
 	fs.BoolVar(&a.child, "child", false, "")
@@ -93,7 +95,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if name != "raw" && name != "child" && name != "all" && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -102,7 +104,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <init|login|logout|goal add|goal update|goal close|goal issue|run|status|log|events compact|task retry|task answer|task tell|usage|ui|gate|version>")
+		return a, errors.New("usage: theora <init|login|logout|goal add|goal update|goal close|goal issue|run|start|stop|status|log|events compact|task retry|task answer|task tell|usage|ui|gate|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
@@ -126,13 +128,16 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
 	}
 	if a.provider != "codex" && a.provider != "claude" && a.provider != "xai" {
 		return errors.New("--provider must be codex, claude, or xai")
+	}
+	if a.command == "start" && len(a.values) > 0 && !controlTarget(a.values[0]) {
+		return errors.New("expected <goal>[/<task>]")
 	}
 	var err error
 	fs.Visit(func(f *flag.Flag) {
@@ -153,7 +158,9 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 func flagAllowed(command, name string) bool {
 	switch command {
 	case "run":
-		return name == "project" || name == "child"
+		return map[string]bool{"project": true, "child": true}[name]
+	case "stop":
+		return map[string]bool{"project": true, "now": true}[name]
 	case "gate":
 		return map[string]bool{"project": true, "all": true}[name]
 	case "init":
@@ -200,9 +207,12 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if a.command == "run" {
 		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
 	}
-	if a.command == "login" || a.command == "logout" {
+	if map[string]bool{"login": true, "logout": true}[a.command] {
 		err = authenticate(ctx, a.command, a.provider, a.account, cfg.Project.Path, out)
 		return resultCode(err), err
+	}
+	if map[string]bool{"start": true, "stop": true}[a.command] {
+		return runControlCommand(ctx, a, cfg.Project.Path, out, 60*time.Second)
 	}
 	if a.command == "usage" {
 		s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))

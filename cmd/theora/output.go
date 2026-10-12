@@ -29,6 +29,13 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 	if err != nil {
 		return err
 	}
+	c, err := s.RunControl(ctx)
+	if err != nil {
+		return err
+	}
+	if _, err := fmt.Fprintln(out, controlLine(c)); err != nil {
+		return err
+	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
 	found := len(args) == 0

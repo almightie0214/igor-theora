@@ -8,6 +8,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -138,6 +140,71 @@ func TestTelegramPollingStopsAndReconfigures(t *testing.T) {
 	case <-done:
 	case <-time.After(3 * time.Second):
 		t.Fatal("poll not stopped")
+	}
+}
+
+func TestTelegramRunControl(t *testing.T) {
+	t.Parallel()
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	wake, accepted := quotaListener(t)
+	b.wake = wake
+	writeTestFile(t, filepath.Join(b.project, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))
+	ctx := context.Background()
+	for i, tc := range []struct{ command, mode, line string }{
+		{"/run", store.ControlRunning, "실행 상태: 실행 중"},
+		{"/stop", store.ControlDraining, "실행 상태: 종료 중"},
+		{"/halt", store.ControlStopped, "실행 상태: 정지"},
+	} {
+		b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 42}, Text: tc.command}})
+		if len(api.sends) != i+1 || api.sends[i]["text"] != tc.line {
+			t.Fatal(api.sends)
+		}
+		c, err := s.RunControl(ctx)
+		if err != nil || c != (store.RunControl{Mode: tc.mode}) {
+			t.Fatal(c, err)
+		}
+		awaitSignal(t, accepted)
+	}
+	if _, err := os.Stat(runtimePath(b.project, "halt")); err != nil {
+		t.Fatal(err)
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 42}, Text: "/status"}})
+	if !strings.HasPrefix(api.sends[3]["text"].(string), "실행 상태: 정지\n") {
+		t.Fatal(api.sends[3])
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 42}, Text: "/help"}})
+	for _, command := range []string{"/run:", "/stop:", "/halt:"} {
+		if !strings.Contains(api.sends[4]["text"].(string), command) {
+			t.Fatal(api.sends[4])
+		}
+	}
+	checkTelegramControlErrors(t, b, s, api, accepted)
+}
+
+func checkTelegramControlErrors(t *testing.T, b *telegramBot, s *store.Store, api *telegramFixture, accepted <-chan struct{}) {
+	ctx := context.Background()
+	// Unauthorized chats cannot change persisted state or send a reply.
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 99}, Text: "/run"}})
+	c, err := s.RunControl(ctx)
+	if err != nil || c.Mode != store.ControlStopped || len(api.sends) != 5 {
+		t.Fatal(c, err, api.sends)
+	}
+	if err := os.Remove(filepath.Join(b.project, ".theora", "data", "run.lock")); err != nil {
+		t.Fatal(err)
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 42}, Text: "/run"}})
+	if len(api.sends) != 6 || api.sends[5]["text"] != "엔진이 꺼져 있다" {
+		t.Fatal(api.sends)
+	}
+	c, err = s.RunControl(ctx)
+	if err != nil || c.Mode != store.ControlStopped {
+		t.Fatal(c, err)
+	}
+	select {
+	case <-accepted:
+		t.Fatal("rejected Telegram command sent wake")
+	default:
 	}
 }
 

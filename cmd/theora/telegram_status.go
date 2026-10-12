@@ -21,7 +21,11 @@ func telegramStatus(ctx context.Context, s *store.Store, project string, now tim
 	if err != nil {
 		return "", err
 	}
-	engine := "엔진 " + snapshot.Engine["state"].(string)
+	c, err := s.RunControl(ctx)
+	if err != nil {
+		return "", err
+	}
+	engine := controlLine(c) + "\n엔진 " + snapshot.Engine["state"].(string)
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if v := snapshot.Engine[key]; v != nil {
 			text, _ := json.Marshal(v)
