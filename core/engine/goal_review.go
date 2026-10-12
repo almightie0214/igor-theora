@@ -289,7 +289,9 @@ func (e *Engine) goalFixInput(ctx context.Context, a *attemptState) error {
 	if err != nil || value == nil {
 		return err
 	}
-	if a.round == 1 && value.Needs == "fix" && len(value.Findings) > 0 {
+	// Restart loads Goal findings before reading Task runs. A saved Task
+	// verdict supersedes them, including a verdict with no findings.
+	if a.round == 1 && !a.fromReview && value.Needs == "fix" && len(value.Findings) > 0 {
 		if !strings.Contains(a.feedback, "\n# Findings\n") {
 			a.feedback += "\n" + agent.BuildRoundMessage(1, "", value.Findings)
 		}

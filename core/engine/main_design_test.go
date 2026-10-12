@@ -2,12 +2,14 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -39,20 +41,20 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 					if err != nil || strings.ReplaceAll(string(data), "\r\n", "\n") != strings.ReplaceAll(body, "\r\n", "\n") {
 						t.Error(string(data), err)
 					}
-					// This update is accepted before the final Task completes.
+					// Keep this Goal open to test subsequent A → B → A updates.
 					updateDesign(t, f, "Design B\n")
 				} else if strings.Contains(f.gitCmd("log", "--format=%s", head), "Design g1") {
 					t.Error("empty design committed")
 				}
 				return writeSubmit("t1.txt", "implemented\n"), nil
 			})
-			// Let the final Task finish without another scheduler tick. Its accepted
-			// update is still pending when the next tick first collects done.
+			// Finish t1 without another scheduler tick. The Goal remains open;
+			// its accepted update is pending when the next tick collects t1.
 			f.tick()
 			f.waitJobs()
 			f.tick()
 			if f.task("t1").Status != graph.Done {
-				t.Fatal("final Task did not finish", f.task("t1"))
+				t.Fatal("first Task did not finish", f.task("t1"))
 			}
 			if body == "" {
 				return
@@ -82,6 +84,164 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 				t.Fatal(goal, err)
 			}
 		})
+	}
+}
+
+func TestE2EDesignUpdatePublishedAfterGoalDone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	updateDesign(t, f, "Design A\n")
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "Design: docs/design/g1.md")
+		updateDesign(t, f, "Design B\n")
+		return writeSubmit("t1.txt", "implemented\n"), nil
+	})
+	f.tick()
+	f.waitJobs()
+	goal, err := f.db.Goal(f.ctx, "g1")
+	if err != nil || goal.Design != "Design B\n" || goal.DesignPublished != store.DesignHash("Design A\n") {
+		t.Fatal("late update not pending", goal, err)
+	}
+	if f.task("t1").Status != graph.Running || f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Design A" {
+		t.Fatal("Task collected or design published too early")
+	}
+	published := false
+	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
+		tasks, err := f.db.Tasks(ctx, "g1")
+		if err != nil || len(tasks) != 1 || graph.GoalStatus(tasks) != "done" {
+			t.Error("design push must follow completion of the whole Goal", tasks, err)
+		}
+		if f.gitCmd("log", "-1", "--format=%s", commit) != "Design g1" {
+			t.Error("late update did not create a design commit")
+		}
+		published = true
+		return f.git.PushCommit(ctx, remote, commit, branch)
+	}}
+	// Tick collects the last Task's done outcome before syncing Goal designs.
+	f.tick()
+	goal, err = f.db.Goal(f.ctx, "g1")
+	if err != nil || !published || goal.DesignPublished != store.DesignHash("Design B\n") {
+		t.Fatal("completed Goal's design was not recorded", goal, err, published)
+	}
+	if f.task("t1").Status != graph.Done || f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Design B" {
+		t.Fatal("completed Goal's design missing from main")
+	}
+	if f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != f.gitCmd("rev-parse", "fixture/main") {
+		t.Fatal("design not pushed to remote main")
+	}
+}
+
+func TestGoalFixRestartAfterTaskVerdict(t *testing.T) {
+	t.Parallel()
+	for _, verdict := range []string{"changes_requested", "pass"} {
+		t.Run(verdict, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, []graph.Task{{ID: "goal-review", Touches: []string{"t1.txt"}}}, nil)
+			f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requireText(t, requestText(req), "# Findings", "Check behavior")
+				return goalFixedSubmit("first correction\n", true), nil
+			})
+			f.provider.set("goal-review/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				text := requestText(req)
+				if n == 0 {
+					requireText(t, text, "# Prior findings", "Check behavior")
+					if verdict == "pass" {
+						return passReview(1), nil
+					}
+					return response(toolCall("submit_review", map[string]any{
+						"verdict":  "changes_requested",
+						"summary":  "New Task issue",
+						"prior":    []map[string]any{{"finding": 1, "resolved": true, "reason": "Goal issue fixed"}},
+						"findings": []agent.Finding{{Severity: "blocking", File: "t1.txt", Summary: "New Task issue", Reason: "Different correction needed"}},
+					})), nil
+				}
+				if strings.Contains(text, "Check behavior") {
+					t.Error("reopened review received superseded Goal findings", text)
+				}
+				if verdict == "changes_requested" {
+					requireText(t, text, "# Prior findings", "New Task issue", "Different correction needed")
+					return passReview(1), nil
+				}
+				if strings.Contains(text, "# Prior findings") {
+					t.Error("empty Task verdict replaced by Goal findings", text)
+				}
+				return passReview(), nil
+			})
+			seedTaskVerdict(t, f, verdict)
+			f.e = New(f.deps)
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			a := f.e.continued[taskKey{"g1", "goal-review"}]
+			if a == nil || a.round != 1 || a.entry != "review" {
+				t.Fatalf("Task verdict boundary not restored: %+v logs=%s", a, f.log.String())
+			}
+			if verdict == "changes_requested" && (len(a.findings) != 1 || a.findings[0].Summary != "New Task issue") {
+				t.Fatalf("Task findings overwritten: %+v", a.findings)
+			}
+			if verdict == "pass" && len(a.findings) != 0 {
+				t.Fatalf("empty Task findings overwritten: %+v", a.findings)
+			}
+			f.done()
+			reviews := runsAt(f.runs("goal-review"), "review")
+			if len(reviews) != 2 || reviews[1].Status != "succeeded" || f.task("goal-review").Attempt != 1 {
+				t.Fatal("reopened review did not complete the same attempt", reviews, f.task("goal-review"))
+			}
+		})
+	}
+}
+
+func seedGoalReviewFindings(t *testing.T, f *fixture) {
+	f.transition("goal-review", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	id, _, err := f.db.StartGoalReviewRun(f.ctx, "g1", "goal-review", "", f.clock.Now())
+	if err != nil || id == 0 {
+		t.Fatal("Goal review not started", id, err)
+	}
+	data, err := json.Marshal(goalReviewResult{Needs: "fix", Findings: []agent.Finding{{Severity: "blocking", File: "t1.txt", Summary: "Check behavior", Reason: "Needs evidence"}}, AddedTask: "goal-review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", string(data), store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Stop at the real FinishRun boundary, before rounds can increment the round
+// or merge. The first Task review has replaced the original Goal findings.
+func seedTaskVerdict(t *testing.T, f *fixture, verdict string) {
+	seedGoalReviewFindings(t, f)
+	f.transition("goal-review", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("goal-review"), nil)
+	if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.stage(f.ctx, a, "gate", func() error { return f.e.gate(f.ctx, a, a.worktree, a.base, false) }); err != nil {
+		t.Fatal(err)
+	}
+	err := f.e.stage(f.ctx, a, "review", func() error { return f.e.review(f.ctx, a) })
+	if verdict == "changes_requested" {
+		if failure(err) != graph.ReviewRejected {
+			t.Fatal("expected Task review rejection", err)
+		}
+		if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+			t.Fatal(err)
+		}
+	} else if err != nil {
+		t.Fatal(err)
+	}
+	reviews := runsAt(f.runs("goal-review"), "review")
+	var value agent.Review
+	if len(reviews) != 1 || reviews[0].Round != 1 {
+		t.Fatal("wrong interruption boundary", reviews)
+	}
+	if err := json.Unmarshal([]byte(reviews[0].Result), &value); err != nil || value.Verdict != verdict {
+		t.Fatal("Task verdict not durably saved", reviews, err)
 	}
 }
 
