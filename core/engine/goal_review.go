@@ -45,9 +45,6 @@ func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([
 			}
 			continue
 		}
-		if e.goalReview != nil || !e.canStart() {
-			continue
-		}
 		if err == nil && run.Status == "running" {
 			continue
 		}
@@ -89,6 +86,9 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 }
 
 func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
+	if e.goalReview != nil || !e.canStart() || !e.ctl.allows(r, false) {
+		return nil
+	}
 	goal, err := e.deps.Store.Goal(ctx, r.GoalID)
 	if err != nil {
 		return err
