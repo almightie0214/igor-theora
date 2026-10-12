@@ -22,6 +22,16 @@ func TestImplementerSkillsContent(t *testing.T) {
 			},
 		},
 		{
+			name:        "engine-tests",
+			description: "Use when writing or fixing tests in core/engine.",
+			terms: []string{
+				"newFixture", "newGitFixture", "fake_git_contract_test.go", "until", "time.Sleep",
+				"TestRealGitFixtureCount", "testClock", "t.Parallel", "waitProgress",
+				"engine condition timed out", "tasks=", "logs=",
+				"no progress for", "wait limit", "last progress",
+			},
+		},
+		{
 			name:        "store-and-config",
 			description: "Use when the Task adds or changes a SQLite table, column, trigger, or a config key.",
 			terms: []string{
