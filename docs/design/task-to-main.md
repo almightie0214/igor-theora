@@ -291,6 +291,7 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
      - `docs/core/DESIGN.md`(색인 행)
      - `docs/design/p2-goal-branch.md`(머리 한 줄)
      - `roles/curator/agent.md`
+     - `roles/reviewer/agent.md`(소개·Sync Task review·Goal landing review 부분을 4절의 Goal review 계약과 맞추는 문서 변경만. 운영자 승인 2026-10-12, docs needs_input)
 
 의존 순서: (8-1의 교차 의존) → `main-merge` → `goal-review` → `land-removal` → `docs`. 같은 파일(`scheduler.go`·`types.go`·`land_tasks.go`)을 차례로 고치므로 병렬로 두지 않는다.
 
