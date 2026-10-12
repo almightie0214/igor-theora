@@ -134,7 +134,7 @@ func checkInheritMerge(t *testing.T) {
 			f.write("other.txt", "moved\n")
 			f.gitCmd("add", "other.txt")
 			f.gitCmd("commit", "-qm", "move integration head")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 			moved = strings.TrimSpace(f.gitCmd("rev-parse", "HEAD"))
 			return writeSubmit("t1.txt", "kept\n"), nil
 		}
@@ -168,7 +168,7 @@ func checkInheritTalk(t *testing.T) {
 	f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			f.gitCmd("commit", "--allow-empty", "-qm", "move head before merged gate")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 		}
 		return passReview(), nil
 	})
@@ -242,7 +242,7 @@ func TestInheritRejectsMismatchedHead(t *testing.T) {
 		t.Fatalf("reset worktree: %v\n%s", err, out)
 	}
 	f.setGate(childArgs("pass"))
-	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+	f.moveMain("HEAD")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n > 0 && strings.Contains(req.Items[0].Text, "Inherited worktree:") {
 			t.Error("mismatched head was inherited")
@@ -252,7 +252,7 @@ func TestInheritRejectsMismatchedHead(t *testing.T) {
 	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 	f.done()
 	requireText(t, f.log.String(), "inherit skipped", "recorded commit is not an ancestor of HEAD")
-	if f.gitCmd("show", "refs/heads/goal/g1:t1.txt") != "fresh" {
+	if f.gitCmd("show", "refs/remotes/fixture/main:t1.txt") != "fresh" {
 		t.Fatal("fallback did not create a new candidate")
 	}
 }
@@ -276,7 +276,7 @@ func TestRetryInheritsBlockedTree(t *testing.T) {
 	})
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	f.setGate(childArgs("pass"))
-	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+	f.moveMain("HEAD")
 	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 	f.done()
 	if f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
@@ -653,7 +653,7 @@ func checkSameNumberCarry(t *testing.T) {
 	f.write("other.txt", "moved\n")
 	f.gitCmd("add", "other.txt")
 	f.gitCmd("commit", "-qm", "move integration head")
-	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+	f.moveMain("HEAD")
 	if adopted, err := adoptSame(t, f, task, path, base); err != nil || !adopted {
 		t.Fatalf("same-number carry did not inherit: %v, %v log=%s", adopted, err, f.log.String())
 	}
@@ -670,7 +670,7 @@ func checkSameNumberConflict(t *testing.T) {
 	f.write("t1.txt", "main\n")
 	f.gitCmd("add", "t1.txt")
 	f.gitCmd("commit", "-qm", "conflict on integration")
-	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+	f.moveMain("HEAD")
 	head := f.gitCmd("rev-parse", "HEAD")
 	_, branch := f.e.taskTree(task, 1)
 	id := openPrepare(t, f, task, path, base)
@@ -773,7 +773,7 @@ func TestInheritMovedHeadKeepsTalk(t *testing.T) {
 			f.write("other.txt", "moved\n")
 			f.gitCmd("add", "other.txt")
 			f.gitCmd("commit", "-qm", "move integration head")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "kept.txt"), "kept\n")
 			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
 			resp.Usage = codex.Usage{Output: 30}
@@ -805,7 +805,7 @@ func TestInheritOutputOnlySurvivesRestart(t *testing.T) {
 			f.write("other.txt", "moved\n")
 			f.gitCmd("add", "other.txt")
 			f.gitCmd("commit", "-qm", "move integration head")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "kept.txt"), "kept\n")
 			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
 			resp.Usage = codex.Usage{Output: 50}

@@ -71,7 +71,7 @@ func TestE2EGateAffectedUsesAttemptBase(t *testing.T) {
 			f.write("during-implement.txt", "advance while attempt is running\n")
 			f.gitCmd("add", "during-implement.txt")
 			f.gitCmd("commit", "-qm", "Advance Goal during implementation")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 		}
 		return writeSubmit("t1.txt", "task change\n"), nil
 	})
@@ -79,7 +79,7 @@ func TestE2EGateAffectedUsesAttemptBase(t *testing.T) {
 		f.write("external.txt", "new Goal head\n")
 		f.gitCmd("add", "external.txt")
 		f.gitCmd("commit", "-qm", "Advance Goal before merge")
-		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+		f.moveMain("HEAD")
 		head = f.gitCmd("rev-parse", "HEAD")
 		return passReview(), nil
 	})

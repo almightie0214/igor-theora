@@ -37,9 +37,9 @@ func (g *tellBoundaryGit) pause(ctx context.Context, at string) {
 	}
 }
 
-func (g *tellBoundaryGit) Head(ctx context.Context) (string, error) {
+func (g *tellBoundaryGit) RemoteHead(ctx context.Context, remote, branch string) (string, error) {
 	g.pause(ctx, "head")
-	return g.Git.Head(ctx)
+	return g.Git.RemoteHead(ctx, remote, branch)
 }
 
 func (g *tellBoundaryGit) AddWorktree(ctx context.Context, path, branch, base string) error {

@@ -5,27 +5,24 @@ import (
 	"testing"
 )
 
-func TestReadyWaitsForOtherGoalLanding(t *testing.T) {
+func TestReadyCrossGoalPerTask(t *testing.T) {
 	tasks := []Task{
 		{GoalID: "a", ID: "t1", Status: Done},
 		{GoalID: "b", ID: "t1", Status: Pending},
+		{GoalID: "a", ID: "t2", Status: Running},
+		{GoalID: "b", ID: "t2", Status: Pending},
 	}
-	edges := []Edge{{GoalID: "b", FromGoal: "a", From: "t1", To: "t1"}}
-	for _, landed := range []map[string]bool{nil, {}, {"a": false}, {"b": true}} {
-		if got := Ready(tasks, edges, landed); len(got) != 0 {
-			t.Fatalf("unlanded source: flags=%v ready=%+v", landed, got)
-		}
-	}
+	edges := []Edge{{GoalID: "b", FromGoal: "a", From: "t1", To: "t1"}, {GoalID: "b", FromGoal: "a", From: "t2", To: "t2"}}
 	want := []TaskRef{{GoalID: "b", ID: "t1"}}
-	if got := Ready(tasks, edges, map[string]bool{"a": true}); !reflect.DeepEqual(got, want) {
-		t.Fatalf("landed source: ready=%+v want=%+v", got, want)
+	if got := Ready(tasks, edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("done source: ready=%+v want=%+v", got, want)
 	}
 	if tasks[1].Status != Pending {
 		t.Fatal("Ready changed the input status")
 	}
 }
 
-func TestReadyHoldsWholeGoalUntilLanding(t *testing.T) {
+func TestReadyIndependentTasksAcrossGoals(t *testing.T) {
 	tasks := []Task{
 		{GoalID: "a", ID: "t1", Status: Done},
 		{GoalID: "c", ID: "t1", Status: Done},
@@ -37,25 +34,18 @@ func TestReadyHoldsWholeGoalUntilLanding(t *testing.T) {
 		{GoalID: "b", ID: "active", Status: Running},
 		{GoalID: "free", ID: "t1", Status: Pending},
 	}
-	// Even a completed task's cross-Goal edges hold its Goal's other tasks.
+	// Completed cross-Goal predecessors do not block independent Tasks.
 	edges := []Edge{
 		{GoalID: "b", FromGoal: "a", From: "t1", To: "dep"},
 		{GoalID: "b", FromGoal: "c", From: "t1", To: "dep"},
 		{GoalID: "b", From: "dep", To: "local"},
 	}
-	for _, landed := range []map[string]bool{nil, {"a": true}, {"c": true}} {
-		want := []TaskRef{{GoalID: "free", ID: "t1"}}
-		if got := Ready(tasks, edges, landed); !reflect.DeepEqual(got, want) {
-			t.Fatalf("partly landed: flags=%v ready=%+v want=%+v", landed, got, want)
-		}
-	}
-	landed := map[string]bool{"a": true, "c": true}
 	want := []TaskRef{{GoalID: "b", ID: "pending"}, {GoalID: "b", ID: "ready"}, {GoalID: "free", ID: "t1"}, {GoalID: "b", ID: "local"}}
-	got := Ready(tasks, edges, landed)
+	got := Ready(tasks, edges)
 	if !reflect.DeepEqual(got, want) {
-		t.Fatalf("all landed: ready=%+v want=%+v", got, want)
+		t.Fatalf("done predecessors: ready=%+v want=%+v", got, want)
 	}
-	if tasks[3].Status != Pending || tasks[4].Status != ReadyStatus || len(landed) != 2 {
+	if tasks[3].Status != Pending || tasks[4].Status != ReadyStatus {
 		t.Fatal("Ready changed inputs")
 	}
 }

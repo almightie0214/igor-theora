@@ -21,7 +21,7 @@ func newMergedFix(t *testing.T) (*fixture, *mergedCheck) {
 			f.write("external.txt", "new head\n")
 			f.gitCmd("add", "external.txt")
 			f.gitCmd("commit", "-qm", "Advance before merge")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 		} else {
 			merge, next := mergedFixRecord(t, f)
 			requireText(t, req.Items[0].Text, "base_commit: "+next.Base, "Diff: "+next.Base+".."+next.Candidate)

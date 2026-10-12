@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -142,7 +141,7 @@ func checkOutputRestart(t *testing.T, discard bool) {
 	assertOutputAbsent(t, dir)
 }
 
-func TestAttemptOutputsRemovedAfterMergeCloseError(t *testing.T) {
+func TestAttemptOutputsRemainAfterMergeCloseError(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.RunAllow = [][]string{childArgs("pass")}
@@ -174,18 +173,24 @@ func TestAttemptOutputsRemovedAfterMergeCloseError(t *testing.T) {
 	})
 	f.tick()
 	f.waitJobs()
-	if err := f.e.Tick(f.ctx); err == nil || !strings.Contains(err.Error(), "merge run close unavailable") {
-		t.Fatalf("merge close error was not returned: %v", err)
-	}
 	task := f.task("t1")
-	if task.Status != graph.Done || task.MergedCommit == f.base || task.MergedCommit != f.gitCmd("rev-parse", "refs/heads/goal/g1") {
-		t.Fatalf("confirmed merge not collected: %+v", task)
+	if task.Status != graph.Running || task.MergedCommit != "" || f.gitCmd("rev-parse", "fixture/main") == f.base {
+		t.Fatalf("done without result: %+v", task)
 	}
 	merge := runsAt(f.runs("t1"), "merge")
-	if len(merge) != 1 || merge[0].Status != "running" {
-		t.Fatalf("did not exercise failed merge run close: %+v", merge)
+	if len(merge) != 1 || merge[0].Status != "interrupted" {
+		t.Fatal(merge)
 	}
-	assertOutputAbsent(t, filepath.Join(f.dir, ".theora", "outputs", "g1--t1--a1"))
+	output := filepath.Join(f.dir, ".theora", "outputs", "g1--t1--a1")
+	if _, err := os.Stat(output); err != nil {
+		t.Fatal("outputs removed before done", err)
+	}
+	if _, err := db.Exec("DROP TRIGGER merge_close_error"); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.deps)
+	f.done()
+	assertOutputAbsent(t, output)
 }
 
 func assertOutputAbsent(t *testing.T, path string) {

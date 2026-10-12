@@ -212,7 +212,7 @@ func TestLessonWriteFailureDoesNotUndoMerge(t *testing.T) {
 		return passReview(1), nil
 	})
 	f.done()
-	if f.task("t1").MergedCommit != f.gitCmd("rev-parse", "goal/g1") {
+	if f.task("t1").MergedCommit != f.gitCmd("rev-parse", "fixture/main") {
 		t.Fatal("merge lost on lesson write failure")
 	}
 	requireText(t, f.log.String(), `"level":"WARN"`, `"msg":"lesson recording failed"`, `"task":"g1/t1"`, `"stage":"merge"`)

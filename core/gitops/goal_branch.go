@@ -2,7 +2,9 @@ package gitops
 
 import (
 	"context"
+	"crypto/sha256"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -127,7 +129,7 @@ func (r *Repo) CommitGoalDesign(ctx context.Context, worktree, goal, body string
 	if err != nil {
 		return "", err
 	}
-	return r.writeDesignFile(ctx, path, goal, strings.ReplaceAll(body, "\r\n", "\n"))
+	return r.writeDesignFile(ctx, path, goal, body)
 }
 
 func (r *Repo) writeDesignFile(ctx context.Context, path, goal, body string) (string, error) {
@@ -135,29 +137,57 @@ func (r *Repo) writeDesignFile(ctx context.Context, path, goal, body string) (st
 	if err := r.designIndex(ctx, path, rel); err != nil {
 		return "", err
 	}
-	if err := writeGoalDesign(path, rel, body); err != nil {
+	if err := writeGoalDesign(path, rel, strings.ReplaceAll(body, "\r\n", "\n")); err != nil {
 		return "", err
 	}
 	if _, err := r.run(ctx, path, nil, nil, "add", "--", rel); err != nil {
 		return "", err
 	}
-	return r.commitDesignFile(ctx, path, goal, rel)
+	return r.commitDesignFile(ctx, path, goal, rel, fmt.Sprintf("%x", sha256.Sum256([]byte(body))))
 }
 
-func (r *Repo) commitDesignFile(ctx context.Context, path, goal, rel string) (string, error) {
+func (r *Repo) commitDesignFile(ctx context.Context, path, goal, rel, hash string) (string, error) {
 	status, err := r.run(ctx, path, nil, nil, "status", "--porcelain", "--", rel)
 	if err != nil {
 		return "", err
 	}
-	if strings.TrimSpace(string(status)) == "" {
+	if strings.TrimSpace(string(status)) == "" && hash == "" {
 		out, err := r.run(ctx, path, nil, nil, "rev-parse", "HEAD")
 		return strings.TrimSpace(string(out)), err
 	}
-	if _, err := r.run(ctx, path, nil, nil, "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "commit", "-q", "-m", "Design "+goal); err != nil {
+	if _, err := r.run(ctx, path, nil, nil, "-c", "user.name=Theora Implementer", "-c", "user.email=theora@local", "commit", "--allow-empty", "-q", "-m", "Design "+goal+"\n\nDesign-Hash: "+hash); err != nil {
 		return "", err
 	}
 	out, err := r.run(ctx, path, nil, nil, "rev-parse", "HEAD")
 	return strings.TrimSpace(string(out)), err
+}
+
+// LatestDesignHash reads only the most recent exact Design subject. A Task's
+// subsequent file edit does not erase publication identity.
+func (r *Repo) LatestDesignHash(ctx context.Context, goal, head string) (string, error) {
+	if _, err := GoalBranch(goal); err != nil {
+		return "", err
+	}
+	if err := commitID(head); err != nil {
+		return "", err
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "log", "--format=%B%x00", "--extended-regexp", "--grep=^Design "+goal+"$", head, "--")
+	if err != nil {
+		return "", err
+	}
+	for _, message := range strings.Split(string(out), "\x00") {
+		lines := strings.Split(strings.TrimPrefix(message, "\n"), "\n")
+		if lines[0] != "Design "+goal {
+			continue
+		}
+		for _, line := range lines[1:] {
+			if hash, ok := strings.CutPrefix(line, "Design-Hash: "); ok {
+				return hash, nil
+			}
+		}
+		return "", nil // Never use an older publication's hash.
+	}
+	return "", nil
 }
 
 // GoalDesignBase reports whether this Goal wrote a design after branching from main.
@@ -260,12 +290,12 @@ func (r *Repo) ResetGoalDesign(ctx context.Context, worktree, goal, base string)
 		return "", closeErr
 	}
 	if os.IsNotExist(err) {
-		return r.commitDesignFile(ctx, path, goal, rel)
+		return r.commitDesignFile(ctx, path, goal, rel, "")
 	}
 	if _, err := r.run(ctx, path, nil, nil, "add", "--", rel); err != nil {
 		return "", err
 	}
-	return r.commitDesignFile(ctx, path, goal, rel)
+	return r.commitDesignFile(ctx, path, goal, rel, "")
 }
 
 // designIndex rejects tracked links even on checkouts with core.symlinks=false.

@@ -122,21 +122,15 @@ func (rn *Runner) Next(ctx context.Context, busy bool) (Target, bool, error) {
 	if err := rn.completeTasks(ctx); err != nil {
 		return Target{}, false, err
 	}
-	// Local main can lag after a successful push, even while provider admission
-	// is paused. Use this worker rather than making network work block the tick.
-	behind, err := rn.localBehind(ctx)
-	if err != nil {
-		return Target{}, false, err
-	}
 	goals, err := rn.Store.Goals(ctx)
 	if err != nil {
 		return Target{}, false, err
 	}
 	if !rn.Host.CanStart() {
-		return Target{}, behind, nil
+		return Target{}, false, nil
 	}
 	selected, err := rn.selectGoal(ctx, goals)
-	return selected, selected.Head != "" || behind, err
+	return selected, selected.Head != "", err
 }
 
 func (rn *Runner) selectGoal(ctx context.Context, goals []graph.Goal) (Target, error) {
@@ -177,26 +171,4 @@ func (rn *Runner) goalTarget(ctx context.Context, goal graph.Goal) (Target, time
 	}
 	task, at, err := rn.Store.LatestGoalMergedTask(ctx, goal.ID, rn.Git.IsAncestor)
 	return Target{Task: task, Head: head}, at, err
-}
-func (rn *Runner) localBehind(ctx context.Context) (bool, error) {
-	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
-	if err != nil || !ok {
-		return false, err
-	}
-	target := remote + "/" + rn.Branch
-	head, _, err := rn.Git.MergeBase(ctx, target, target)
-	if err != nil {
-		return false, err
-	}
-	local, exists, err := rn.Git.BranchHead(ctx, rn.Branch)
-	if err != nil {
-		return false, err
-	}
-	if !exists {
-		return true, nil
-	}
-	if local == head {
-		return false, nil
-	}
-	return rn.Git.IsAncestor(ctx, local, head)
 }

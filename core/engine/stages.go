@@ -33,7 +33,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	}
 	a.packet.TaskID, a.packet.TaskTitle, a.packet.TaskSpec = a.task.ID, a.task.Title, a.task.Spec
 	a.packet.Allowed = a.task.Allowed
-	branch, err := goalRef(a.task.GoalID)
+	branch, err := e.goalRef(a.task.GoalID)
 	if err != nil {
 		return err
 	}

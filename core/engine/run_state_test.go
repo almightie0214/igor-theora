@@ -72,20 +72,19 @@ func TestRunStatePushFailureCountsAndClears(t *testing.T) {
 	f.gitCmd("update-ref", "refs/remotes/origin/main", f.base)
 	g := &pushGit{Git: f.git, upstreamErr: errors.New("lookup failed")}
 	f.e.deps.Git = g
-	a := &attemptState{task: f.task("t1"), stage: "merge"}
-	f.e.pushAfterMerge(f.ctx, a)
+	f.e.statePush(true)
 	stamp := f.clock.Now()
 	f.clock.advance(time.Hour)
-	f.e.pushAfterMerge(f.ctx, a)
+	f.e.statePush(true)
 	state := readState(t, f)
 	if state.PushFailed == nil || state.PushFailed.Count != 2 || !state.PushFailed.Since.Equal(stamp) {
 		t.Fatalf("push state: %+v", state)
 	}
 	g.upstreamErr = nil
 	// The successful push publishes the Goal branch into this same repository.
-	f.gitCmd("branch", "goal/g1", f.base)
+	f.gitCmd("branch", "fixture/main", f.base)
 	g.engine = f.e
-	f.e.pushAfterMerge(f.ctx, a)
+	f.e.statePush(false)
 	if readState(t, f).PushFailed != nil {
 		t.Fatal("successful push did not clear failure")
 	}

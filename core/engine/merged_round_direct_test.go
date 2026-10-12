@@ -66,7 +66,7 @@ func moveDirectHead(f *fixture) string {
 	f.write("external2.txt", "another head\n")
 	f.gitCmd("add", "external2.txt")
 	f.gitCmd("commit", "-qm", "Advance during merged round")
-	f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+	f.moveMain("HEAD")
 	return f.gitCmd("rev-parse", "HEAD")
 }
 
@@ -128,7 +128,7 @@ func TestMergedGateChangedRoundRunsGateAndReview(t *testing.T) {
 			f.write("external.txt", "new head\n")
 			f.gitCmd("add", "external.txt")
 			f.gitCmd("commit", "-qm", "Advance before merge")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 		} else {
 			requireText(t, req.Items[0].Text, "base_commit: "+head, "Diff: "+head+"..")
 		}

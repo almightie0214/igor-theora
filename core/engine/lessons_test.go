@@ -36,7 +36,7 @@ func newLessonsMerge(t *testing.T) (*fixture, *mergedCheck) {
 			head = strings.Replace(head, "through=10.0", "through=11.0", 1)
 			f.write(".theora/lessons/digest.md", strings.Replace(head, "11.0", "11", 1))
 			commitLessons(f, head, "Advance lessons before merge")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 		}
 		return passReview(), nil
 	})

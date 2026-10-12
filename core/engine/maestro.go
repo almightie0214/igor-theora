@@ -124,7 +124,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 		return nil
 	}
 	c := candidates[0]
-	base, err := e.deps.Git.Head(ctx)
+	base, err := e.goalHead(ctx, c.task.GoalID)
 	if err != nil {
 		return err
 	}

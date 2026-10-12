@@ -9,6 +9,7 @@ type Goal struct {
 	SummarySet      bool
 	Design          string
 	DesignSet       bool
+	DesignPublished string
 	Issue           int
 	PR              int
 	LandedCommit    string

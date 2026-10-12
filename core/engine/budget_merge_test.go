@@ -80,10 +80,10 @@ func TestE2EBudgetConflictMergesWithoutRound(t *testing.T) {
 	if parents := f.gitCmd("show", "-s", "--format=%P", second.MergedCommit); parents != first.MergedCommit+" "+secondCandidate {
 		t.Fatalf("not a merge commit: %s", parents)
 	}
-	if got := f.gitCmd("show", "goal/g1:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
+	if got := f.gitCmd("show", "fixture/main:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
 		t.Fatal(got)
 	}
-	if f.gitCmd("rev-parse", "goal/g1") != second.MergedCommit {
+	if f.gitCmd("rev-parse", "fixture/main") != second.MergedCommit {
 		t.Fatal("goal branch not advanced to merged budget")
 	}
 	if message := f.gitCmd("show", "-s", "--format=%B", second.MergedCommit); !strings.Contains(message, "budget: max(core_lines 120, 100)") || !strings.Contains(message, "budget: max(core_package_lines 50, 70)") {
@@ -148,7 +148,7 @@ func TestE2EBudgetCaptureSyncMergesWithoutRound(t *testing.T) {
 	if parents := f.gitCmd("show", "-s", "--format=%P", second.MergedCommit); parents != intent.Candidate+" "+first.MergedCommit {
 		t.Fatalf("wrong sync parents: %s", parents)
 	}
-	if got := f.gitCmd("show", "goal/g1:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
+	if got := f.gitCmd("show", "fixture/main:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
 		t.Fatal(got)
 	}
 }
@@ -294,7 +294,7 @@ func TestBudgetConflictRoundPrepare(t *testing.T) {
 			f.write("t1.txt", "upstream\n")
 			f.gitCmd("add", "-A")
 			f.gitCmd("commit", "-qm", "Concurrent upstream budget and file")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 		}
 		return passReview(), nil
 	})
@@ -314,7 +314,7 @@ func TestBudgetConflictRoundPrepare(t *testing.T) {
 	if len(runsAt(f.runs("t1"), "implement")) != 2 {
 		t.Fatal("unexpected conflict rounds")
 	}
-	if got := f.gitCmd("show", "goal/g1:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
+	if got := f.gitCmd("show", "fixture/main:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
 		t.Fatal(got)
 	}
 }
@@ -348,7 +348,7 @@ func TestBudgetCaptureSyncLeavesOtherConflicts(t *testing.T) {
 	if len(runsAt(f.runs("t1"), "implement")) != 2 {
 		t.Fatal("unexpected conflict rounds")
 	}
-	if got := f.gitCmd("show", "goal/g1:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
+	if got := f.gitCmd("show", "fixture/main:theora.budget.json"); got != strings.TrimSpace(engineBudgetText(120, 70)) {
 		t.Fatal(got)
 	}
 }

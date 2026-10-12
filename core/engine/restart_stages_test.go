@@ -82,8 +82,8 @@ type appliedGit struct {
 	blocked chan struct{}
 }
 
-func (g *appliedGit) CasBranch(ctx context.Context, branch, next, old string) error {
-	if err := g.Git.CasBranch(ctx, branch, next, old); err != nil {
+func (g *appliedGit) PushCommit(ctx context.Context, remote, next, branch string) error {
+	if err := g.Git.PushCommit(ctx, remote, next, branch); err != nil {
 		return err
 	}
 	close(g.blocked)
@@ -103,14 +103,14 @@ func TestE2ERestartSkipsAppliedMerge(t *testing.T) {
 	candidate := runsAt(f.runs("t1"), "merge")[0].CandidateCommit
 	f.cancel()
 	checkStopped(t, stopped)
-	// The integration ref can advance after application. The recorded commit
-	// must be this current head, not the original candidate or merge result.
-	f.gitCmd("checkout", "--detach", "goal/g1")
+	// Remote main can advance after publication. Keep the validated H..N,
+	// not the newer remote tip.
+	f.gitCmd("checkout", "--detach", "fixture/main")
 	f.write("after.txt", "after merge\n")
 	f.gitCmd("add", "after.txt")
 	f.gitCmd("commit", "-qm", "Advance integration")
 	head := f.gitCmd("rev-parse", "HEAD")
-	f.gitCmd("update-ref", "refs/heads/goal/g1", head)
+	f.moveMain(head)
 	if head == candidate {
 		t.Fatal("fixture did not advance")
 	}
@@ -119,14 +119,14 @@ func TestE2ERestartSkipsAppliedMerge(t *testing.T) {
 	f.e = New(f.deps)
 	f.done()
 	task := f.task("t1")
-	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit != head {
+	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit != candidate {
 		t.Fatalf("applied merge: %+v %s", task, f.log.String())
 	}
 	if len(runsAt(f.runs("t1"), "gate")) != 1 || f.provider.count("t1/reviewer") != 1 {
 		t.Fatal("applied merge rechecked earlier stages")
 	}
 	merges := runsAt(f.runs("t1"), "merge")
-	if len(merges) != 2 || merges[0].Status != "interrupted" || merges[1].Status != "succeeded" {
+	if len(merges) != 1 || merges[0].Status != "succeeded" {
 		t.Fatalf("merge runs: %+v", merges)
 	}
 	if f.gitCmd("rev-parse", "HEAD") != head {

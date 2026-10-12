@@ -33,7 +33,7 @@ type attemptState struct {
 	gateReport                                gate.Report
 	result                                    any
 	usage                                     store.Usage
-	stashCheckout                             bool
+	validated                                 []mergeValidated
 	continuedFrom                             int64
 	spentTokens                               int
 	spentDuration                             time.Duration
@@ -76,7 +76,7 @@ func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptSta
 	return e.runAttempt(ctx, e.newAttempt(task, prior), prior == nil)
 }
 
-func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) outcome {
+func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare bool) error {
 	var err error
 	if prepare {
 		err = e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
@@ -104,8 +104,22 @@ func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) 
 		}
 		err = nil
 	}
+	return err
+}
+
+func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) outcome {
+	err := e.runAttemptStages(ctx, a, prepare)
+	if a.merged != "" && err == nil {
+		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}
+	}
 	if a.merged != "" {
-		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}, err: errors.Join(err, e.finish(ctx, a))}
+		// Remote publication outlived a failed FinishRun. Keep the attempt and
+		// its note for restart, and never publish done without the result.
+		a.merged = ""
+		if result, ok := a.result.(*mergeResult); ok {
+			result.PublicationUnknown = true
+		}
+		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: err}
 	}
 	if err == nil {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}

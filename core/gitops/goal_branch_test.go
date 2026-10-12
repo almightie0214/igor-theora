@@ -8,6 +8,30 @@ import (
 	"testing"
 )
 
+func TestLatestDesignHashUsesExactSubject(t *testing.T) {
+	t.Parallel()
+	r, dir, _ := repository(t)
+	ctx := context.Background()
+	gitTest(t, dir, "commit", "--allow-empty", "-m", "Design g1\n\nDesign-Hash: original")
+	gitTest(t, dir, "commit", "--allow-empty", "-m", "Task edit\n\nDesign g1\nDesign-Hash: unrelated")
+	head := gitTest(t, dir, "rev-parse", "HEAD")
+	hash, err := r.LatestDesignHash(ctx, "g1", head)
+	if err != nil || hash != "original" {
+		t.Fatalf("subject lookup: %q %v", hash, err)
+	}
+	gitTest(t, dir, "commit", "--allow-empty", "-m", "Design g1\n\nNew publication without a hash")
+	head = gitTest(t, dir, "rev-parse", "HEAD")
+	hash, err = r.LatestDesignHash(ctx, "g1", head)
+	if err != nil || hash != "" {
+		t.Fatalf("used an older hash: %q %v", hash, err)
+	}
+	for _, pair := range [][2]string{{"bad/id", head}, {"g1", "invalid"}} {
+		if _, err := r.LatestDesignHash(ctx, pair[0], pair[1]); err == nil {
+			t.Fatal("accepted invalid input", pair)
+		}
+	}
+}
+
 func TestGoalDesignRejectsLinks(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"docs", "docs/design", "docs/design/g1.md"} {

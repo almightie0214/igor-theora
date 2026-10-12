@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Tick is the sole engine entry point that changes task lifecycle state.
@@ -30,6 +31,10 @@ func (e *Engine) Tick(ctx context.Context) error {
 	}
 	if e.stopping {
 		return nil
+	}
+	e.advanceLocal(ctx)
+	if _, err := e.syncGoalDesigns(ctx); err != nil {
+		return err
 	}
 	if err := e.checkCurator(ctx); err != nil {
 		return err
@@ -88,14 +93,12 @@ func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {
 	if err != nil {
 		return nil, err
 	}
-	landed := make(map[string]bool, len(goals))
 	waiting := make(map[string]bool, len(goals))
 	for _, goal := range goals {
-		landed[goal.ID] = goal.LandedCommit != ""
-		waiting[goal.ID] = goal.Issue == 0 && !strings.HasPrefix(goal.ID, "theora-")
+		waiting[goal.ID] = (goal.Issue == 0 && !strings.HasPrefix(goal.ID, "theora-")) || store.DesignHash(goal.Design) != goal.DesignPublished
 	}
 	var ready []graph.TaskRef
-	for _, r := range graph.Ready(tasks, edges, landed) {
+	for _, r := range graph.Ready(tasks, edges) {
 		if waiting[r.GoalID] {
 			continue
 		}
@@ -156,7 +159,7 @@ func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
 	if task.Status != graph.ReadyStatus {
 		return nil
 	}
-	prior, err := e.answeredMerge(ctx, task)
+	prior, err := e.pendingMerge(ctx, task)
 	if err != nil {
 		return err
 	}
@@ -240,6 +243,12 @@ func (e *Engine) collect(ctx context.Context) error {
 				return err
 			}
 			e.mergedIssue(ctx, j.task, result.event)
+			if result.event.Kind == graph.AttemptMerged {
+				path, branch := e.taskTree(j.task, j.task.Attempt)
+				if err := e.finish(ctx, &attemptState{task: j.task, worktree: path, branch: branch}); err != nil {
+					return err
+				}
+			}
 			if result.err != nil {
 				return result.err
 			}

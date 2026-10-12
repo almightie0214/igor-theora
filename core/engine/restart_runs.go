@@ -88,12 +88,7 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 	} else if err := applyAttemptResult(a, run, value); err != nil {
 		return false, err
 	}
-	for _, event := range events {
-		if !json.Valid([]byte(event.Payload)) {
-			return false, fmt.Errorf("invalid event JSON in run %d", run.ID)
-		}
-	}
-	if err := e.attemptNotes(ctx, a, run, events); err != nil {
+	if err := e.readRunNotes(ctx, a, run, events); err != nil {
 		return false, err
 	}
 	if run.Stage != "implement" {
@@ -114,6 +109,25 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 		a.budgetTarget = lastResponseTarget(events, a.budgetTarget)
 	}
 	return found, nil
+}
+
+func (e *Engine) readRunNotes(ctx context.Context, a *attemptState, run store.Run, events []store.Event) error {
+	for _, event := range events {
+		if !json.Valid([]byte(event.Payload)) {
+			return fmt.Errorf("invalid event JSON in run %d", run.ID)
+		}
+	}
+	if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
+		return err
+	}
+	if run.Stage == "merge" {
+		values, err := readMergeValidated(events)
+		if err != nil {
+			return err
+		}
+		a.validated = append(a.validated, values...)
+	}
+	return nil
 }
 
 func (e *Engine) checkIntegrationGateMetadata(a *attemptState, run store.Run) error {

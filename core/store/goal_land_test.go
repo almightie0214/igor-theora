@@ -194,6 +194,7 @@ func oldGoalCardDB(t *testing.T) string {
 func stripGoalCardColumns(text string) string {
 	old := strings.NewReplacer(
 		"  design TEXT NOT NULL DEFAULT '',\n", "",
+		"  design_published TEXT NOT NULL DEFAULT '',\n", "",
 		"  issue INTEGER NOT NULL DEFAULT 0,\n", "",
 		"  pr INTEGER NOT NULL DEFAULT 0,\n", "",
 		"  landed_commit TEXT NOT NULL DEFAULT '',\n", "",

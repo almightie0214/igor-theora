@@ -75,7 +75,7 @@ func (e *Engine) maestroOnce(ctx context.Context, trigger Trigger) error {
 	if err != nil {
 		return err
 	}
-	base, err := deps.Git.Head(ctx)
+	base, err := e.goalHead(ctx, task.GoalID)
 	if err != nil {
 		return err
 	}

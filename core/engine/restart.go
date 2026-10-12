@@ -82,9 +82,6 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	}
 	path, branch := e.taskTree(task, task.Attempt)
 	a := &attemptState{task: task, worktree: path, branch: branch, round: last.Round}
-	if err := e.checkRestartTree(ctx, a); err != nil {
-		return nil, err
-	}
 	start := latestPrepareIndex(runs)
 	if err := checkImplementOrder(runs[start:]); err != nil {
 		return nil, err
@@ -111,6 +108,13 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	}
 	if err := e.selectRestartEntry(ctx, a, runs[start:], found); err != nil {
 		return nil, err
+	}
+	// Publication is judged before requiring a worktree. A stopped process may
+	// have removed it after recording the successful merge result.
+	if a.entry != "merge" || len(a.validated) == 0 {
+		if err := e.checkRestartTree(ctx, a); err != nil {
+			return nil, err
+		}
 	}
 	a.syncHead = true
 	return a, nil

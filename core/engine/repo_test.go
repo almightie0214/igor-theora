@@ -197,12 +197,12 @@ func TestEngineWrapperSharesRepoLock(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.e = New(Deps{Git: &countedBuildGit{Git: &pushGit{Git: f.git}}, ProjectPath: t.TempDir(), Branch: "main"})
-	repo, err := f.e.repo(f.ctx, "goal/g1")
+	repo, err := f.e.repo(f.ctx, "fixture/main")
 	if err == nil {
 		t.Fatal("missing branch accepted")
 	}
-	f.gitCmd("branch", "goal/g1", "main")
-	repo, err = f.e.repo(f.ctx, "goal/g1")
+	f.gitCmd("branch", "fixture/main", "main")
+	repo, err = f.e.repo(f.ctx, "fixture/main")
 	if err != nil || f.e.opened != f.git {
 		t.Fatalf("wrapper repository: %p, %v", f.e.opened, err)
 	}

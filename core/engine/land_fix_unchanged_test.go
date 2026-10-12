@@ -260,6 +260,7 @@ func TestE2EUnchangedFixNameWithoutLandOriginFails(t *testing.T) {
 	f.provider.set("fix-1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return unchangedSubmit(), nil
 	})
+	f.gitCmd("branch", "goal/g1", f.base) // Only the retained worker fixture needs this ref.
 	checkEmptyLandFix(t, f, f.base)
 }
 

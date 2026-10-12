@@ -70,7 +70,7 @@ func newMergedCheck(t *testing.T, command gate.CommandResult, changed string) (*
 		f.write("external.txt", "new head\n")
 		f.gitCmd("add", "external.txt")
 		f.gitCmd("commit", "-qm", "Advance integration before merge")
-		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+		f.moveMain("HEAD")
 		return passReview(), nil
 	})
 	return f, g
@@ -178,7 +178,7 @@ func TestMergedGateRerunOncePerMerge(t *testing.T) {
 	g.after = func(n int) {
 		if n == 2 {
 			f.gitCmd("commit", "--allow-empty", "-qm", "Move head after rerun")
-			f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+			f.moveMain("HEAD")
 		}
 	}
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })

@@ -56,8 +56,8 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 					f.gitCmd("add", "theora.gate.json")
 					f.gitCmd("commit", "-qm", "Invalid gate at new head")
 				}
-				f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
-				head = f.gitCmd("rev-parse", "refs/heads/goal/g1")
+				f.moveMain("HEAD")
+				head = f.gitCmd("rev-parse", "refs/remotes/fixture/main")
 				return passReview(), nil
 			})
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
@@ -97,7 +97,7 @@ func TestMergedGateIgnoresCandidateFile(t *testing.T) {
 		f.write("theora.gate.json", definition("pass", "1m"))
 		f.gitCmd("add", "theora.gate.json")
 		f.gitCmd("commit", "-qm", "New head timeout")
-		f.gitCmd("update-ref", "refs/heads/goal/g1", "HEAD")
+		f.moveMain("HEAD")
 		return passReview(), nil
 	})
 	f.done()

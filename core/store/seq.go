@@ -38,7 +38,7 @@ func ensureDisplayColumns(db *sql.DB) error {
 			return fmt.Errorf("add %s.%s: %w", column.table, column.name, err)
 		}
 	}
-	return nil
+	return ensureDesignColumn(db)
 }
 
 func retryLocked(op func() error) error {
@@ -144,7 +144,7 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
-	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq, &goal.Design, &goal.Issue, &goal.PR, &goal.LandedCommit)
+	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq, &goal.Design, &goal.Issue, &goal.PR, &goal.LandedCommit, &goal.DesignPublished)
 	if errors.Is(err, sql.ErrNoRows) {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", ErrGoalNotFound)
 	}

@@ -110,7 +110,7 @@ func encodeTaskPaths(paths []string) ([]byte, error) {
 	return json.Marshal(paths)
 }
 
-const goalColumns = "id,title,spec,summary,seq,design,issue,pr,landed_commit"
+const goalColumns = "id,title,spec,summary,seq,design,issue,pr,landed_commit,design_published"
 const taskColumns = "goal_id,id,title,spec,status,attempt,COALESCE(blocked_reason,''),COALESCE(merged_commit,''),touches,seq,brief,allowed"
 
 func scanTask(row interface{ Scan(...any) error }) (graph.Task, error) {

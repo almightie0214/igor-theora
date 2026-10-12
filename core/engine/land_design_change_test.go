@@ -9,7 +9,39 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/release"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// Seed the retained worker's old-flow branch explicitly. The engine no longer
+// resets Goal design refs; production design updates are tested on main.
+func updateLandDesign(t *testing.T, f *fixture, body string) {
+	// Publish this retained worker fixture's card and Goal snapshot together,
+	// without letting main design admission observe the intermediate update.
+	f.e.mergeMu.Lock()
+	defer f.e.mergeMu.Unlock()
+	updateDesign(t, f, body)
+	head, ok, err := f.git.BranchHead(f.ctx, "goal/g1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !ok {
+		return
+	}
+	tree, err := f.git.PrepareGoalDesign(f.ctx, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next, err := f.git.CommitGoalDesign(f.ctx, tree, "g1", body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.git.CasBranch(f.ctx, "goal/g1", next, head); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.SetGoalDesignPublished(f.ctx, "g1", body, store.DesignHash(body)); err != nil {
+		t.Fatal(err)
+	}
+}
 
 func checkUpdatedLanding(t *testing.T, f *fixture, firstHead string) {
 	run := waitRelease(f, 2)
@@ -31,7 +63,7 @@ func checkUpdatedLanding(t *testing.T, f *fixture, firstHead string) {
 func TestE2EGoalDesignUpdateWhileLandingReviewWaits(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	updateDesign(t, f, "Design A\n")
+	updateLandDesign(t, f, "Design A\n")
 	prepareRelease(f)
 	head := f.gitCmd("rev-parse", "goal/g1")
 	entered, proceed := make(chan struct{}), make(chan struct{})
@@ -51,7 +83,7 @@ func TestE2EGoalDesignUpdateWhileLandingReviewWaits(t *testing.T) {
 	enableRelease(f)
 	f.until(func() bool { return f.provider.count("/reviewer") == 1 })
 	awaitSignal(t, entered)
-	updateDesign(t, f, "Design B\n") // Must succeed while reviewer is waiting.
+	updateLandDesign(t, f, "Design B\n") // Must succeed while reviewer is waiting.
 	close(proceed)
 	first := waitRelease(f, 1)
 	if first.Status != "interrupted" || releaseValue(t, first).MergedCommit != "" {
@@ -70,7 +102,7 @@ func TestLandRejectsDesignChangedAfterCandidateSelection(t *testing.T) {
 	prepareRelease(f)
 	head := f.gitCmd("rev-parse", "goal/g1")
 	enableRelease(f)
-	updateDesign(t, f, "Design B\n")
+	updateLandDesign(t, f, "Design B\n")
 	if err := f.e.releaser().Release(f.ctx, release.Target{Task: f.task("t1"), Head: head}, func(int64) {}); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +146,7 @@ func TestE2EGoalDesignUpdateDuringAcceptedLandingPush(t *testing.T) {
 	})
 	h := enableRelease(f)
 	f.e.deps.Hosting = h
-	f.e.deps.Git = &changedDesignPushGit{Git: f.git, change: func() { updateDesign(t, f, "Design B\n") }}
+	f.e.deps.Git = &changedDesignPushGit{Git: f.git, change: func() { updateLandDesign(t, f, "Design B\n") }}
 	first := waitRelease(f, 1)
 	if first.Status != "interrupted" || releaseValue(t, first).MergedCommit != "" {
 		t.Fatal("push recorded landing despite a newer accepted design", first)

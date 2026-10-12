@@ -130,11 +130,15 @@ func TestE2EFixTaskDoesNotBlockOtherGoals(t *testing.T) {
 			return false
 		}
 	})
+	f.e.deps.Git = f.git
 	other := graph.Task{GoalID: "g2", ID: "t2", Title: "Independent Task", Spec: "Write t2.txt", Touches: []string{"t2.txt"}, Status: graph.ReadyStatus}
 	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Other Goal", Spec: "Independent", Issue: 9}, []graph.Task{other}, nil); err != nil {
 		t.Fatal(err)
 	}
-	f.until(func() bool { goal, err := f.db.Goal(f.ctx, "g2"); return err == nil && goal.LandedCommit != "" })
+	f.until(func() bool {
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "g2", ID: "t2"})
+		return err == nil && task.Status == graph.Done
+	})
 	if f.task("fix-1").Status != graph.Running {
 		t.Fatal("fix Task was not running while other Goal landed")
 	}

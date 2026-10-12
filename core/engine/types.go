@@ -40,6 +40,7 @@ type Git interface {
 	CreateGoalBranch(context.Context, string, string) (string, error)
 	PrepareGoalDesign(context.Context, string) (string, error)
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
+	LatestDesignHash(context.Context, string, string) (string, error)
 	ResetGoalDesign(context.Context, string, string, string) (string, error)
 	GoalDesignBase(context.Context, string, string, string) (string, bool, error)
 	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
@@ -173,7 +174,6 @@ type Engine struct {
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
-	designSynced            map[string]designSyncKey // guarded by mu
 	reset, stopping         bool
 	backoff                 time.Duration
 	startAfter              time.Time

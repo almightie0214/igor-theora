@@ -185,7 +185,7 @@ func TestE2EIssueFailureDoesNotBlockMerge(t *testing.T) {
 			h.fail = op
 			f.done()
 			task := f.task("t1")
-			if task.MergedCommit == "" || task.Status != graph.Done || f.gitCmd("rev-parse", "goal/g1") != task.MergedCommit {
+			if task.MergedCommit == "" || task.Status != graph.Done || f.gitCmd("rev-parse", "fixture/main") != task.MergedCommit {
 				t.Fatal(task)
 			}
 			requireText(t, f.log.String(), `"level":"WARN"`, `"goal":"g1"`, `"event":"merge_`+op+`"`, `"exit":5`)

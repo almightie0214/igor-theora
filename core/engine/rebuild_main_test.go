@@ -151,6 +151,10 @@ func TestE2EReleaseStartupLeavesReleaseWithoutUpstream(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	prepareRelease(f)
+	// Observe startup separately from the preceding Task's main publication.
+	f.log.mu.Lock()
+	f.log.buf.Reset()
+	f.log.mu.Unlock()
 	enableRelease(f)
 	f.gitCmd("branch", "release", f.base)
 	f.gitCmd("checkout", "-b", "ahead", "release")

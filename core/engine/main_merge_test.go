@@ -1,0 +1,356 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/release"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// Faults sit on the response boundary, after actual Git has changed the bare
+// remote. Every repository operation still uses gitops and real temporary Git.
+type publicationGit struct {
+	Git
+	push   func(context.Context, string, string, string) error
+	fetch  func(context.Context, string, string) (gitops.CommandResult, error)
+	remove func(context.Context, string, string) error
+}
+
+func (g publicationGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
+func (g publicationGit) PushCommit(ctx context.Context, remote, commit, branch string) error {
+	if g.push != nil {
+		return g.push(ctx, remote, commit, branch)
+	}
+	return g.Git.PushCommit(ctx, remote, commit, branch)
+}
+func (g publicationGit) Fetch(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+	if g.fetch != nil {
+		return g.fetch(ctx, remote, branch)
+	}
+	return g.Git.Fetch(ctx, remote, branch)
+}
+func (g publicationGit) RemoveWorktree(ctx context.Context, path, branch string) error {
+	if g.remove != nil {
+		return g.remove(ctx, path, branch)
+	}
+	return g.Git.RemoveWorktree(ctx, path, branch)
+}
+
+func TestE2ETaskMergesIntoMain(t *testing.T) {
+	t.Parallel()
+	f := newOtherGoalFixture(t)
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		name := "a.txt"
+		if strings.Contains(req.Items[0].Text, "# Goal\n\nB\n") {
+			name = "b.txt"
+		}
+		requireText(t, req.Items[0].Text, "Integration branch: main")
+		return writeSubmit(name, "implemented\n"), nil
+	})
+	f.until(func() bool {
+		return goalTask(t, f, "a", "t1").Status == graph.Done && goalTask(t, f, "b", "t1").Status == graph.Done
+	})
+	a, b := goalTask(t, f, "a", "t1"), goalTask(t, f, "b", "t1")
+	if a.MergedCommit == b.MergedCommit || f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != b.MergedCommit {
+		t.Fatal(a, b)
+	}
+	if refs := f.gitCmd("for-each-ref", "--format=%(refname)", "refs/heads/goal/", "refs/remotes/fixture/goal/"); refs != "" {
+		t.Fatal(refs)
+	}
+	f.gitCmd("merge-base", "--is-ancestor", a.MergedCommit, b.MergedCommit)
+}
+
+func assertPublishedRange(t *testing.T, f *fixture, head, next string) {
+	task := f.task("t1")
+	if task.Status != graph.Done || task.Attempt != 1 || task.MergedCommit != next {
+		t.Fatal(task)
+	}
+	merges := runsAt(f.runs("t1"), "merge")
+	run := merges[len(merges)-1]
+	var value mergeResult
+	if json.Unmarshal([]byte(run.Result), &value) != nil || run.Status != "succeeded" || value.ExpectedOld != head || value.New != next {
+		t.Fatal(run)
+	}
+	if f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != next {
+		t.Fatal("remote differs")
+	}
+	path, _ := f.e.taskTree(task, 1)
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatal("done worktree remains", err)
+	}
+	count := len(merges)
+	f.tick()
+	if len(runsAt(f.runs("t1"), "merge")) != count {
+		t.Fatal("done task merged twice")
+	}
+}
+
+func TestE2EMergePushAckLost(t *testing.T) {
+	t.Parallel()
+	for _, restart := range []bool{false, true} {
+		t.Run(map[bool]string{false: "same_run", true: "restart"}[restart], func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			pushes := 0
+			next := ""
+			unavailable := false
+			g := publicationGit{Git: f.git}
+			g.push = func(ctx context.Context, remote, commit, branch string) error {
+				pushes++
+				if err := f.git.PushCommit(ctx, remote, commit, branch); err != nil {
+					return err
+				}
+				next = commit
+				unavailable = restart
+				return errors.New("response lost")
+			}
+			g.fetch = func(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+				if unavailable {
+					return gitops.CommandResult{}, errors.New("offline")
+				}
+				return f.git.Fetch(ctx, remote, branch)
+			}
+			g.remove = func(ctx context.Context, path, branch string) error {
+				if f.task("t1").Status != graph.Done {
+					t.Error("cleanup preceded done")
+				}
+				return f.git.RemoveWorktree(ctx, path, branch)
+			}
+			f.e.deps.Git = g
+			if restart {
+				f.tick()
+				f.waitJobs()
+				run := runsAt(f.runs("t1"), "merge")[0]
+				if run.Status != "interrupted" || !strings.Contains(run.Result, `"publication_unknown":true`) || f.task("t1").Status != graph.Running {
+					t.Fatal(run, f.task("t1"))
+				}
+				f.deps.Git = g
+				unavailable = false
+				f.e = New(f.deps)
+			}
+			f.done()
+			if pushes != 1 {
+				t.Fatal("republished", pushes)
+			}
+			assertPublishedRange(t, f, f.base, next)
+		})
+	}
+}
+
+func TestE2EMergeAckLostOnLastTry(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"accepted", "offline", "absent", "middle"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			f.e.deps.Limits.MaxAttempts = 1
+			pushes := 0
+			offline := false
+			next := ""
+			g := publicationGit{Git: f.git}
+			g.push = func(ctx context.Context, remote, commit, branch string) error {
+				pushes++
+				next = commit
+				if mode == "middle" || (pushes == 4 && mode != "absent") {
+					if err := f.git.PushCommit(ctx, remote, commit, branch); err != nil {
+						return err
+					}
+					offline = mode == "offline" || mode == "middle"
+				}
+				return errors.New("push response failed")
+			}
+			g.fetch = func(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
+				if offline {
+					return gitops.CommandResult{}, errors.New("fetch failed")
+				}
+				return f.git.Fetch(ctx, remote, branch)
+			}
+			f.e.deps.Git = g
+			f.tick()
+			f.waitJobs()
+			run := runsAt(f.runs("t1"), "merge")[0]
+			if mode == "absent" {
+				if run.Failure != graph.MergeRaced || pushes != 4 {
+					t.Fatal(run, pushes)
+				}
+				f.tick()
+				if f.task("t1").Status != graph.Blocked {
+					t.Fatal(f.task("t1"))
+				}
+				return
+			}
+			if offline {
+				if run.Status != "interrupted" || !strings.Contains(run.Result, `"publication_unknown":true`) {
+					t.Fatal(run)
+				}
+				f.deps.Git = g
+				f.e = New(f.deps)
+				f.tick()
+				f.waitJobs()
+				last := runsAt(f.runs("t1"), "merge")
+				if len(last) != 2 || last[1].Status != "interrupted" || f.task("t1").Attempt != 1 || f.task("t1").Status != graph.Running {
+					t.Fatal(last, f.task("t1"))
+				}
+				offline = false
+				f.e = New(f.deps)
+			}
+			f.done()
+			want := 4
+			if mode == "middle" {
+				want = 1
+			}
+			if pushes != want {
+				t.Fatal("restart pushed again", pushes)
+			}
+			assertPublishedRange(t, f, f.base, next)
+		})
+	}
+}
+
+func TestE2EMergeResultWriteFailure(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	var next string
+	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
+		if err := f.git.PushCommit(ctx, remote, commit, branch); err != nil {
+			return err
+		}
+		next = commit
+		execGoal(t, f, `CREATE TRIGGER deny_merge_result BEFORE UPDATE ON runs WHEN OLD.stage='merge' BEGIN SELECT RAISE(FAIL,'result denied'); END`)
+		return nil
+	}}
+	f.tick()
+	f.waitJobs()
+	if f.task("t1").Status != graph.Running {
+		t.Fatal("done without result")
+	}
+	path, _ := f.e.taskTree(f.task("t1"), 1)
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("worktree removed", err)
+	}
+	execGoal(t, f, "DROP TRIGGER deny_merge_result")
+	f.e = New(f.deps)
+	f.done()
+	assertPublishedRange(t, f, f.base, next)
+	if f.provider.count("t1/implementer") != 1 {
+		t.Fatal("implementation repeated")
+	}
+}
+
+func TestE2ECleanupAfterDone(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.tick()
+	f.waitJobs()
+	run := runsAt(f.runs("t1"), "merge")[0]
+	var value mergeResult
+	if json.Unmarshal([]byte(run.Result), &value) != nil || run.Status != "succeeded" {
+		t.Fatal(run)
+	}
+	// Simulate an old process cutpoint with cleanup completed but done not yet
+	// applied. Restart must judge publication without requiring this tree.
+	path, branch := f.e.taskTree(f.task("t1"), 1)
+	if err := f.git.RemoveWorktree(f.ctx, path, branch); err != nil {
+		t.Fatal(err)
+	}
+	f.e = New(f.deps)
+	f.done()
+	assertPublishedRange(t, f, value.ExpectedOld, value.New)
+}
+
+// An unchanged first-round capture needs an actual recorded fix origin.
+func recordUnchangedOrigin(t *testing.T, f *fixture) {
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: "g1", TaskID: "t1", Attempt: 1, Round: 1, Stage: "land", StartedAt: f.clock.Now(), BaseCommit: f.base, CandidateCommit: f.base})
+	if err != nil {
+		t.Fatal(err)
+	}
+	origin := &release.Result{Head: f.base, Needs: "fix", Gate: "fail"}
+	if err := f.e.recordLandTask(f.ctx, &release.Run{RunID: id, Result: origin}, f.task("t1")); err != nil {
+		t.Fatal(err)
+	}
+	data, err := json.Marshal(origin)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, id, "failed", graph.GateFailed, string(data), store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestE2EUnchangedCandidateAlreadyInMain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	recordUnchangedOrigin(t, f)
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) { return unchangedSubmit(), nil })
+	f.transition("t1", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+	a := f.e.newAttempt(f.task("t1"), nil)
+	if err := f.e.stage(f.ctx, a, "prepare", func() error { return f.e.prepare(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	if a.candidate != a.base {
+		t.Fatal("unchanged capture changed the candidate", a.candidate, a.base)
+	}
+	a.entry = "merge"
+	head := moveRemoteMain(f, "unrelated.txt")
+	pushes := 0
+	f.e.deps.Git = publicationGit{Git: f.git, push: func(context.Context, string, string, string) error { pushes++; return errors.New("unexpected push") }}
+	out := f.e.runAttempt(f.ctx, a, false)
+	if out.err != nil || out.event.Commit != head || pushes != 0 || len(runsAt(f.runs("t1"), "gate")) != 0 {
+		t.Fatal(out, pushes)
+	}
+	if err := f.e.transition(f.ctx, f.task("t1"), out.event); err != nil {
+		t.Fatal(err)
+	}
+	if task := f.task("t1"); task.Status != graph.Done || task.MergedCommit != head {
+		t.Fatal(task)
+	}
+	run := runsAt(f.runs("t1"), "merge")[0]
+	var value mergeResult
+	if json.Unmarshal([]byte(run.Result), &value) != nil || value.ExpectedOld != head || value.New != head {
+		t.Fatal(run)
+	}
+}
+
+func TestE2ELocalMainAdvancedAfterPush(t *testing.T) {
+	t.Parallel()
+	for _, tracked := range []bool{false, true} {
+		t.Run(map[bool]string{false: "untracked", true: "tracked"}[tracked], func(t *testing.T) {
+			t.Parallel()
+			f := newDirtyMerge(t, tracked, false)
+			task := f.task("t1")
+			if f.gitCmd("rev-parse", "main") != f.base || f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != task.MergedCommit || !strings.Contains(f.log.String(), "local main not advanced") {
+				t.Fatal(task, f.log.String())
+			}
+			if f.gitCmd("stash", "list") != "" {
+				t.Fatal("stashed user edits")
+			}
+			if tracked {
+				f.gitCmd("restore", "base.txt")
+			} else {
+				if err := os.Remove(filepath.Join(f.dir, "t1.txt")); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.tick()
+			if f.gitCmd("rev-parse", "main") != task.MergedCommit || f.task("t1").Status != graph.Done {
+				t.Fatal("local advance not retried")
+			}
+		})
+	}
+}

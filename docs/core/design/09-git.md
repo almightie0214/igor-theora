@@ -1,7 +1,7 @@
 ## 9. Git 규칙 (`core/gitops`)
 
 - 시작 시 `git --version`으로 PATH의 git을 찾고 2.36 미만이면 거부한다. worktree 경로를 NUL 구분으로 읽는 `worktree list --porcelain -z`가 2.36부터 지원되기 때문이다.
-- 모든 git 호출은 `git -C <dir> -c core.hooksPath=<빈 임시 디렉터리> -c commit.gpgsign=false -c advice.detachedHead=false ...`로 하고 환경에 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`을 둔다. `--force`, `reset --hard`, `clean`, `push`는 어떤 경로에도 없다 (policy 테스트가 `core/gitops` 문자열 리터럴에서 검사한다).
+- 모든 git 호출은 `git -C <dir> -c core.hooksPath=<빈 임시 디렉터리> -c commit.gpgsign=false -c advice.detachedHead=false ...`로 하고 환경에 `GIT_TERMINAL_PROMPT=0`, `GIT_CONFIG_NOSYSTEM=1`을 둔다. `--force`, `reset --hard`, `clean`은 어떤 경로에도 없다. `push`는 upstream에 대한 non-force 게시만 허용한다 (policy 테스트가 `core/gitops` 문자열 리터럴에서 검사한다).
 - 부모 프로세스의 `GIT_*` 환경변수는 제거하고 위 두 변수 및 호출에 필요한 `GIT_INDEX_FILE`만 설정한다. 상속된 저장소·index·config 지정이 명시한 작업 대상과 보호 설정을 바꾸지 못하게 한다.
 - 프로젝트 저장소 요건: `rev-parse --show-toplevel`이 config 경로와 같고(물리 경로 비교), bare가 아니며, 통합 브랜치가 존재한다.
 - worktree 생성: `git worktree add -b <branch> <path> <base_commit>`. 삭제: `git worktree remove --force <path>`(이건 Theora 소유 worktree에만, 그리고 `--force`의 유일한 허용 지점이다) + `git branch -D <branch>`(Theora가 만든 `theora/` 접두 브랜치에만). policy 테스트의 `--force` 금지는 이 한 호출을 명시적 예외로 둔다.
@@ -10,7 +10,7 @@
 - salvage: 실패한 worktree에서 임시 index(`GIT_INDEX_FILE`)에 `add -A` 한 뒤 `diff --cached <base_commit>`을 patch 파일로 쓴다. worktree의 실제 index는 건드리지 않는다.
 - 소유 Task worktree에서만 (§17.22): `git merge --ff-only <M>`(병합 tree로 옮기기), carry commit(capture와 같은 신원, 메시지 `theora carry <goal>/<task> a<n>`), `git merge --no-ff --no-edit <head>`와 `git merge --abort`(이어받기와 §17.32의 충돌 round; 충돌 round는 표식과 `MERGE_HEAD`를 남긴다), `git diff --name-only --diff-filter=U`·`git diff --name-only --cached`(충돌 파일·표식 검사), `git --literal-pathspecs ls-files --stage -z -- <path>`·`git cat-file -s <object>`·`git cat-file blob <object>`(staged 내용·종류 검사), `git --literal-pathspecs restore --source=HEAD --staged --worktree -- <path>`(abort 뒤 표식이 남은 변경 파일만 버리기), `git log --oneline <from>..<to>` 50줄(충돌 메시지), `git rev-parse --verify MERGE_HEAD`(진행 중 병합 판정), `git branch -m <theora/…> <theora/…>`, `git worktree move <소유 경로> <소유 경로>`(`--force` 없이). `reset --hard`는 여전히 없다.
 - 병합 실패 시 루트 `theora.budget.json`의 양쪽이 다섯 키의 양의 정수 객체이면 ours 순서·두 칸 들여쓰기로 키별 max를 stage하고 병합 commit 본문에 각 키의 두 값을 `budget: max(...)`로 기록하며, 다른 충돌은 그대로 abort하고 Task 충돌 round·sync prepare에서도 같은 자동 해소를 적용한다.
-- 통합 브랜치 갱신은 §4.3-6의 순서만 허용된다. `update-ref`에는 항상 `<expected_old>`를 준다.
+- Task 통합 대상은 `project.branch` upstream의 remote-tracking main이다. §4.3-6의 fetch → 병합·gate → `merge_validated` → non-force push → 결과 저장 → done 순서만 허용된다. 로컬 main은 engine이 별도로 전진시키며 `update-ref`에는 항상 `<expected_old>`를 준다. Goal 브랜치를 생성·push·design reset하지 않는다 (기존 착륙 worker의 Git API는 삭제 전까지 남는다).
 - `FastForwardCheckout(ctx, path, commit, expectedOld)`는 §4.3-6-3의 실행 직전 head 비교를 위해 `expectedOld`를 필수로 받는다. Task 목록의 세 인자 표기는 이 비교 입력을 누락했으므로 이 계약을 따른다. 불일치는 `ErrBranchMoved{Actual}`로 반환한다.
 - 사용자 주 checkout 판정: `git worktree list --porcelain -z`에서 `branch refs/heads/<branch>`인 worktree. 깨끗함 = `git status --porcelain --untracked-files=no`가 빈 출력.
 - Windows 경로 길이: worktree 경로가 200자를 넘으면 시작 시 거부한다.

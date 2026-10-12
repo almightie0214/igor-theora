@@ -20,7 +20,6 @@ import (
 func (e *Engine) Reset(ctx context.Context) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
-	e.designSynced = nil
 	if e.reset {
 		return nil
 	}

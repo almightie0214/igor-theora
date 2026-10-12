@@ -55,7 +55,6 @@ type Result struct {
 
 func (rn *Runner) Release(ctx context.Context, t Target, started func(int64)) error {
 	// A failed local advance must not hold up remote Goal landings.
-	rn.advanceLocal(ctx)
 	if t.Head == "" {
 		return nil
 	}
@@ -282,48 +281,10 @@ func (rn *Runner) landed(ctx context.Context, r *Run, remote string, in Input, r
 	}
 	r.Result.MergedCommit = r.Candidate
 	issueErr := errors.Join(rn.closeIssue(ctx, r, in), rn.commentIssue(ctx, r, in, review, false))
-	rn.advanceLocal(ctx)
 	if err := rn.Host.DeleteBranch(ctx, remote, r.Task.GoalID, r.Candidate); err != nil {
 		rn.Logger.Warn("Goal branch not deleted", "goal", r.Task.GoalID, "reason", err.Error())
 	}
 	return issueErr
-}
-
-func (rn *Runner) advanceLocal(ctx context.Context) {
-	remote, ok, err := rn.Git.Upstream(ctx, rn.Branch)
-	if err != nil || !ok {
-		rn.Logger.Warn("main upstream unavailable")
-		return
-	}
-	target := remote + "/" + rn.Branch
-	head, _, err := rn.Git.MergeBase(ctx, target, target)
-	if err != nil {
-		rn.Logger.Warn("main tracking head unavailable")
-		return
-	}
-	local, exists, err := rn.Git.BranchHead(ctx, rn.Branch)
-	if err != nil {
-		rn.Logger.Warn("local main unavailable")
-		return
-	}
-	if local == head {
-		return
-	}
-	if exists {
-		forward, err := rn.Git.IsAncestor(ctx, local, head)
-		if err != nil || !forward {
-			rn.Logger.Warn("local main is not behind tracking head")
-			return
-		}
-	}
-	_, err = rn.Git.AdvanceBranch(ctx, rn.Branch, head, local)
-	if err != nil {
-		rn.Logger.Warn("local main not advanced", "reason", err.Error())
-		return
-	}
-	if rn.Wake != nil {
-		rn.Wake()
-	}
 }
 
 func (rn *Runner) records(ctx context.Context, r *Run, records []gitops.CommandResult, cause error, git bool) error {

@@ -58,7 +58,7 @@ func TestReadyOrderIsDeterministic(t *testing.T) {
 	for range 50 {
 		rng.Shuffle(len(tasks), func(i, j int) { tasks[i], tasks[j] = tasks[j], tasks[i] })
 		rng.Shuffle(len(edges), func(i, j int) { edges[i], edges[j] = edges[j], edges[i] })
-		if got := Ready(tasks, edges, nil); !reflect.DeepEqual(got, want) {
+		if got := Ready(tasks, edges); !reflect.DeepEqual(got, want) {
 			t.Fatalf("got %+v; want %+v", got, want)
 		}
 	}
