@@ -99,6 +99,58 @@
 
 - 콘솔 재빌드 뒤 브라우저로 확인: 메시지 보내기(아이콘), text·이미지 첨부, 모델 바꿔 보내기와 답 아래 모델 이름, 컨텍스트 표시, 초안 토글 유지, 1000px 미만 배치.
 
+### `chat-layout` 브라우저 확인 — Round 2 실행 증거
+
+확인 이름: **설계 입력과 패널**. 정적 문자열 단언과 별도로 실제 headless Chromium에서 후보 자원을 로드하고 CDP의 마우스·키보드 입력, DOM geometry, computed style, HTTP 요청과 저장 결과를 검사했다.
+
+**환경과 격리.** Windows (브라우저 UA: Windows NT 10.0; Win64; x64), Node v24.16.0, Chrome/149.0.7827.55 (CDP 1.3, revision `3188f8a607ae7e067593be8aab7f02d2451fec07`), viewport 1280×900 및 375×900, device scale factor 1, 밝은/어두운 테마. 기존 브라우저 캐시의 실행 파일을 사용하고 새 임시 프로필로 띄웠다 (`--headless=new --remote-debugging-port=0 --user-data-dir=<temp> --no-first-run --disable-background-networking --disable-sync --disable-extensions --no-proxy-server --no-sandbox`). 운영 DB·설정·프로필과 실제 provider는 사용하지 않았다.
+
+**Fixture.** 허용된 `console_design_controls_test.go`에 일회성 `TestConsoleDesignBrowserRuntime`을 추가해 실행했다. `writeConsole`의 임시 project/store와 random loopback port의 `httptest` 서버에서 후보의 `design.js`·`console.css`·`views.js`를 실제 HTTP로 제공했다. 화면의 sidebar/workspace/header/content 틀에 `design.create`를 연결했으며 get/post는 브라우저 fetch, reload는 실제 `design.draw`다. `/api/settings`·`/api/settings/models`만 186자 모델 이름을 주는 격리된 fixture로 대체했다. 165자 이름의 text 첨부는 브라우저 File/DataTransfer로 기존 파일 입력에 넣었다. 대화·초안·pending 턴·연결 run·로그 event는 임시 store에 생성했다.
+
+`/design/stop`, `/design/send`, `/api/design`, `/api/log`는 실제 `uiHandlerControl`을 통과했다. 서버 주소를 random port와 일치시켜 Host/Origin 검증도 통과했다. 정지 요청의 응답을 채널로 지연시켜 중복 클릭을 확인한 뒤 실제 정지 처리로 넘겼다. 정리 완료는 fixture endpoint에서 연결 run에 `FinishRun(interrupted)`를 적용한 뒤 API를 다시 읽었다. 따라서 실제 HTTP 정지/영속 상태/정리 상태/다음 전송을 확인한 것이며, 이 브라우저 검사 자체에서 provider 취소나 엔진 worktree 정리를 실행했다고 주장하지 않는다. 진행 표시에는 실제 로그 API를 사용하되 주입된 로그 본문 renderer는 event 개수와 cursor를 표시하는 fixture였다. 기존 공용 로그 본문의 모든 렌더링까지 검증한 것은 아니다.
+
+브라우저가 없는 환경의 merge gate에 새 필수 런타임을 넣거나 테스트를 skip하지 않도록 일회성 실행 fixture는 확인 후 제거했다. 기존 `TestConsoleDesignControls`·`TestConsoleDesignPanel`은 계속 정적 배선 테스트로 남으며 이 브라우저 증거를 대신하지 않는다.
+
+**확인 항목과 관측.**
+
+| 항목 | 실제 브라우저 관측 |
+| --- | --- |
+| 승인 입력 배치·안쪽 전송 | 네 viewport/theme 조합에서 전송 아이콘은 textarea 오른쪽이면서 composer 경계 안에 있었다. 첨부 버튼은 textarea 아래, 모델은 첨부 오른쪽이었다. textarea는 실제 input event로 높이를 갱신했다. |
+| 긴 모델·첨부 | 186자 모델을 명시 선택하고 165자 첨부 칩을 표시한 네 조합에서 document 및 composer의 `scrollWidth > clientWidth` 판정은 false였다. 숨겨서 통과시키지 않았으며 모델·첨부 제거 컨트롤은 그대로 있었다. |
+| hover·키보드 포커스 | CDP mouseMoved로 첨부 버튼을 hover: 밝음 `rgb(247, 247, 248)`, 어두움 `rgb(24, 24, 27)` (각 테마의 `--bg-sub`). 첨부 버튼에서 실제 Tab 입력 뒤 모델 컨트롤은 `:focus-visible=true`, `outline=solid 2px`, `border=0px`였다. |
+| 패널 전후 고정 토글 | 실제 마우스 클릭으로 열고 닫은 전후 토글 좌표는 1280px에서 `(1238,58)`, 375px에서 `(333,58)`, 크기는 모두 `30×30`으로 동일했다. 열린 좁은 overlay에서도 `elementFromPoint`가 토글 버튼을 반환했다. |
+| 탭·패널 조작 | 열린 패널에서 JSON 탭을 실제 클릭하고 복사 버튼의 출현 및 `aria-pressed=true`를 확인한 뒤 같은 토글로 닫았다. |
+| 진행 표시 | 실제 클릭으로 펼치기 → draw 갱신 뒤 동일 progress node와 열린 상태 유지 → 로그 요청 횟수 증가(폴링) → 다시 클릭하여 접기를 확인했다. |
+| Ctrl+Enter·중복 방지 | pending 입력에서 실제 Ctrl+Enter 키 입력 뒤 post 수는 0. 정지 아이콘 클릭 뒤 `/design/stop {chat:1,turn:1}` 한 건, HTTP 응답을 지연한 동안 추가 클릭 후에도 한 건이었다. |
+| 실제 정지→정리→전송 | 정지 응답 뒤 실제 API/화면에 `사용자가 생성을 정지했습니다.`가 나타났고 버튼은 비활성 `생성 정리 중`. 작성 text와 첨부 칩은 남았다. 연결 run 종료와 API 갱신 뒤 활성 전송 아이콘으로 돌아왔고 `/design/send`가 성공했다. Go에서 저장된 첫 턴의 정지 표식과 다음 턴의 `정리 뒤 전송` text도 검사했다. 성공 뒤에만 입력이 비워졌다. |
+
+**후보 자원 SHA-256.** 브라우저 실행 중 embed된 자원을 측정했다.
+
+```text
+design.js    72eb5a7ae105fded5706c0e73e64758202d96323b764a3eae51b47df5a0c2f3d
+console.css  86d8f8955596027cb5a244df03df0e9057bd4ba234829a11ca10ed715d337f3f
+```
+
+**직접 실행한 명령과 최종 원문 결과** (일회성 fixture의 최종 실행; exit 0):
+
+```text
+go test ./cmd/theora -run ^TestConsoleDesignBrowserRuntime$ -count=1 -v -timeout=3m
+
+Environment {"protocolVersion":"1.3","product":"Chrome/149.0.7827.55","revision":"@3188f8a607ae7e067593be8aab7f02d2451fec07","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36","jsVersion":"14.9.207.21"}
+PASS layout 1280 light {"toggle":{"x":1238,"y":58,"w":30,"h":30,"right":1268,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(247, 247, 248)","expected":"#f7f7f8"},"overflow":false}
+PASS layout 1280 dark {"toggle":{"x":1238,"y":58,"w":30,"h":30,"right":1268,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(24, 24, 27)","expected":"#18181b"},"overflow":false}
+PASS layout 375 light {"toggle":{"x":333,"y":58,"w":30,"h":30,"right":363,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(247, 247, 248)","expected":"#f7f7f8"},"overflow":false}
+PASS layout 375 dark {"toggle":{"x":333,"y":58,"w":30,"h":30,"right":363,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(24, 24, 27)","expected":"#18181b"},"overflow":false}
+PASS progress expand/refresh/poll/collapse
+PASS actual HTTP stop → disabled cleanup; Ctrl+Enter send-only; input/attachment retained [{"path":"/design/stop","payload":{"chat":1,"turn":1}}]
+PASS cleanup completion → actual HTTP send, composer cleared only on success
+--- PASS: TestConsoleDesignBrowserRuntime (2.32s)
+PASS
+ok github.com/almightie0214/igor-theora/cmd/theora 2.360s
+```
+
+초기 fixture 실행은 HTTP handler의 허용 Host와 random port 불일치로 실패했다. 위 최종 실행은 handler를 실제 listen address에 맞춘 뒤의 결과이며, 후보 UI/CSS를 변경해서 통과시킨 것이 아니다.
+
 ## 6. 하지 않는 것
 
 - 다른 화면의 카드형(설정 `.card` 등)은 바꾸지 않는다.
