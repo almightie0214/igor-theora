@@ -15,6 +15,7 @@ import (
 const designConversationChars = 200000
 const designImageBytes = 15 * 1024 * 1024
 const designFinish = "\n# Finish\n초안을 바꿨으면 reply 전에 save_draft로 저장한다. reply는 바뀐 것과 사용자가 정해야 할 것을 짧게 적는다. 정확히 한 번 reply로 끝낸다.\n"
+const designTextAbsent = " (본문은 이번 요청에 없음)\n"
 
 func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window int) (string, []codex.Image, error) {
 	chat, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
@@ -60,7 +61,7 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 	}
 	fmt.Fprintf(&out, "\n# Message\n%s\n", turn.Text)
 	rest := utf8.RuneCountInString(out.String() + designAttachments(files, nil, true) + designFinish)
-	included := designIncluded(files, designTextBudget(window, rest))
+	included := designIncluded(files, designTextBudget(window, rest), max(0, window*27/25-rest))
 	out.WriteString(designAttachments(files, included, false))
 	out.WriteString(designFinish)
 	var images []codex.Image
@@ -78,7 +79,7 @@ func designTextBudget(window, rest int) int {
 
 // Select newest turns first, keeping attachment id order within each turn.
 // A file that does not fit does not prevent a later, smaller file from fitting.
-func designIncluded(files []store.DesignAttachment, textBudget int) map[int64]bool {
+func designIncluded(files []store.DesignAttachment, textBudget, packetBudget int) map[int64]bool {
 	ordered := append([]store.DesignAttachment(nil), files...)
 	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].TurnID > ordered[j].TurnID })
 	included := make(map[int64]bool)
@@ -86,9 +87,13 @@ func designIncluded(files []store.DesignAttachment, textBudget int) map[int64]bo
 	for _, file := range ordered {
 		if file.Mime == "text/plain" {
 			size := utf8.RuneCount(file.Data)
-			if size <= textBudget {
+			// rest already includes the omitted-body line. Charge the actual
+			// block's net growth as well, including both delimiters and newlines.
+			growth := max(0, size+2*len(designTextMark(file.Data))+4-utf8.RuneCountInString(designTextAbsent))
+			if size <= textBudget && growth <= packetBudget {
 				included[file.ID] = true
 				textBudget -= size
+				packetBudget -= growth
 			}
 		} else if imageCount < 20 && imageBytes+len(file.Data) <= designImageBytes {
 			included[file.ID] = true
@@ -109,7 +114,7 @@ func designAttachments(files []store.DesignAttachment, included map[int64]bool, 
 		fmt.Fprintf(&out, "## %d %s", file.TurnID, file.Name)
 		switch {
 		case rest || file.Mime == "text/plain" && !included[file.ID]:
-			out.WriteString(" (본문은 이번 요청에 없음)\n")
+			out.WriteString(designTextAbsent)
 		case file.Mime == "text/plain":
 			mark := designTextMark(file.Data)
 			fmt.Fprintf(&out, "\n%s\n%s\n%s\n", mark, file.Data, mark)
@@ -123,16 +128,21 @@ func designAttachments(files []store.DesignAttachment, included map[int64]bool, 
 }
 
 func designTextMark(data []byte) string {
-	longest, run := 2, 0
+	longest, run := [2]int{2, 2}, [2]int{}
 	for _, b := range data {
-		if b == '`' {
-			run++
-			longest = max(longest, run)
-		} else {
-			run = 0
+		for i, mark := range []byte{'`', '~'} {
+			if b == mark {
+				run[i]++
+				longest[i] = max(longest[i], run[i])
+			} else {
+				run[i] = 0
+			}
 		}
 	}
-	return strings.Repeat("`", longest+1)
+	if longest[1] < longest[0] {
+		return strings.Repeat("~", longest[1]+1)
+	}
+	return strings.Repeat("`", longest[0]+1)
 }
 
 func designConversation(blocks []string) string {

@@ -160,7 +160,7 @@ func TestDesignAttachmentRequest(t *testing.T) {
 	packet := req.Items[0].Text
 	requireText(t, packet, "# Message\n이번 메시지\n\n# Attachments", "(첨부: a.md, b.png)",
 		fmt.Sprintf("## %d a.md\n```\n지난 본문\n```", old.ID), fmt.Sprintf("## %d b.png (이미지, 요청에 첨부)", old.ID),
-		fmt.Sprintf("## %d now.md\n````\n이번 본문\n```\n코드\n````", turn.ID), fmt.Sprintf("## %d now.png (이미지, 요청에 첨부)", turn.ID))
+		fmt.Sprintf("## %d now.md\n~~~\n이번 본문\n```\n코드\n~~~", turn.ID), fmt.Sprintf("## %d now.png (이미지, 요청에 첨부)", turn.ID))
 	conversation := strings.Split(strings.Split(packet, "# Conversation\n")[1], "\n# Draft")[0]
 	if strings.Contains(conversation, "지난 본문") || strings.Contains(packet, "다른 본문") {
 		t.Fatal("attachment body in conversation or another chat leaked")
@@ -236,6 +236,55 @@ func TestDesignTextBudget(t *testing.T) {
 			t.Parallel()
 			if got := designTextBudget(tc.window, tc.rest); got != tc.want {
 				t.Fatalf("got %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestDesignLongDelimiterAttachmentRequest(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"backticks", "tildes", "both"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			old := queueDesign(t, f, 0, "초안 대화")
+			answerDesignInput(t, f, old)
+			draft := draftGoal("delimiter-draft")
+			draft["design"] = strings.Repeat("d", 100000)
+			if _, err := f.db.SaveDesignDraft(f.ctx, old.ChatID, []byte(briefJSON(draft)), f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			body, mark := strings.Repeat("`", 60000), "~~~"
+			if mode == "tildes" {
+				body, mark = strings.Repeat("~", 60000), "```"
+			}
+			files := []store.DesignAttachment{{Name: "long.md", Mime: "text/plain", Data: []byte(body)}}
+			if mode == "both" {
+				body = strings.Repeat("`", 30000) + "\n" + strings.Repeat("~", 29999)
+				files[0].Data = []byte(body)
+				files = append(files, store.DesignAttachment{Name: "small.md", Mime: "text/plain", Data: []byte(strings.Repeat("s", 1000))})
+			}
+			turn := queueDesignInput(t, f, old.ChatID, store.DesignTurnInput{Text: "긴 구분자", Model: designChosenModel, Attachments: files})
+			requests := make(chan codex.Request, 1)
+			f.provider.set("/chosen", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requests <- req
+				return response(toolCall("reply", map[string]any{"text": "첨부 답"})), nil
+			})
+			f.tick()
+			finishDesigner(t, f)
+			req := readDesignRequest(t, requests)
+			packet := req.Items[0].Text
+			if req.Items[0].Role != "user" || utf8.RuneCountInString(packet) > 216000 {
+				t.Fatal("attachment request exceeds packet budget")
+			}
+			if mode == "both" {
+				requireText(t, packet, "long.md (본문은 이번 요청에 없음)", "small.md\n```\n"+strings.Repeat("s", 1000)+"\n```")
+				checkDesignTextOmission(t, files, packet, "long.md")
+			} else {
+				requireText(t, packet, "long.md\n"+mark+"\n"+body+"\n"+mark)
+			}
+			if row := readDesignTurn(t, f, turn); row.Answer != "첨부 답" || row.Error != "" || row.ContextWindow != 200000 {
+				t.Fatal(row)
 			}
 		})
 	}
