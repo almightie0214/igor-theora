@@ -104,6 +104,8 @@
 
 **측정 방법.** 엔진이 쉬는 동안 `TMP=TEMP=.theora\tmp`, `GOCACHE=.theora\gocache`로 `go test ./core/engine -count=1 -json`을 3회 돌려 중앙값을 쓴다 (`.theora/evidence/gate-tests-20261013b/exp*.sh`). git 횟수는 shim판으로 1회 (`gate-tests-20261013b/gitshim.go`). 실제 gate는 운영 DB `runs`(stage `gate`, `succeeded`)의 시작–끝 시간과 events의 `go test` 출력에서 패키지 시간을 읽는다. 착륙 뒤 운영 세션이 이 절에 적는다.
 
+**측정 결과 (2026-10-13 17:01–17:12 KST, 7a60f64d, 엔진 쉬는 동안; `.theora/evidence/gate-tests-20261013c/summary.txt`).** git (shim) 15,402 → 13,314 (−14%, 목표 12,500 이하 미달), 그중 `rev-parse --verify refs/remotes/fixture/main` 2,253 → 1,447 (목표 500 이하 미달). 직렬 구간: 첫 병렬 최상위 테스트가 2 s에 시작한다 (전 31–43 s), 병렬이 아닌 최상위 테스트 50 → 7. `.theora\tmp`에 남는 것은 매 실행 뒤 `theora-fixture`·`Test*`·`go-build`·`theora-hooks`·`run-*` 모두 0 (전 실행당 fixture 45). `core/engine` 단독은 같은 기계에서 빠른 회차·느린 회차가 번갈아 나오는 현상이 남아 같은 모드끼리 비교한다: shim 135 → 95 s (−30%), 느린 모드 약 155 → 124 s (3회 중앙값, 약 −20%; 목표 85 s 이하 미달). 전 패키지 gate 192 → 157 s (`core/engine` 152 s; engine의 병렬 구간이 바로 시작해 모든 패키지가 겹치므로 `core/gitops` 143 s가 함께 길다). 실제 엔진 gate(운영 DB): 착륙 전 마지막 gate 4084가 79 s(`core/engine` 73 s, 전 106–151 s), 착륙 뒤 gate 4097·4103·4107이 95·26·104 s다 (diff gate라 패키지 수가 달라 착륙 전 중앙값 약 145 s와 바로 비교하지 않는다).
+
 ## 7. Task 요약
 
 | id | 종류 | production 줄 | deps |

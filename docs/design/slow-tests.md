@@ -89,6 +89,8 @@
 
 착륙 뒤 운영 세션이 `.theora/evidence/gate-tests-20261013/`과 같은 방법(엔진이 쉬는 동안, `TMP=.theora\tmp`, 전 패키지 gate 단계별 시간과 `go test ./core/engine` shim; shim은 gate 자식의 env 허용 목록 때문에 기본 경로를 내장한 판을 쓴다)으로 재서 이 절에 적는다. 그 뒤 gate 동시 실행 상한이 필요한지 정한다.
 
+**측정 결과 (2026-10-13 13:51–13:56 KST, 4708e030, 엔진 쉬는 동안, `TMP=.theora\tmp`, `GOCACHE=.theora\gocache`; `.theora/evidence/gate-tests-20261013b/summary.txt`).** `go test ./core/engine` (shim): git 25,563 → 15,402 (−40%, 목표 13,000 이하 미달), leaf 합 2,278 → 1,565 s (−31%, 목표 1,300 s 이하 미달), 패키지 135 s. 전 패키지 gate: 187 → 192 s (목표 120 s 이하 미달), `core/engine` 182 → 186 s, `core/gitops` 151 → 76 s (−50%), CPU 평균 52%. 실제 git에 닿는 engine 테스트 수(AST)는 다시 세지 않았다. engine wall은 이 한 쌍의 표본에서 182 → 186 s였으나, 같은 코드가 빠른 회차·느린 회차로 번갈아 나와 wall 효과와 그 원인은 확정하지 않는다. 이 실행에서는 마지막 약 100 s 동안 남은 테스트가 기다리며(git 생성·polling) CPU가 평균 52%에 머물렀다. 원인 분석과 후속은 test-wait(`docs/design/test-wait.md`)다. gate 동시 실행 상한은 CPU가 포화되지 않아 보류한다.
+
 ## 6. 하지 않는 것
 
 - gate 동시 실행 상한 (`.theora/drafts/gate-cap.md`, 5절 측정 뒤).
