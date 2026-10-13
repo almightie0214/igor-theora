@@ -255,6 +255,13 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 			status = "interrupted"
 		}
 	}
+	if kind == graph.InternalError {
+		data, err = withErrorField(data, cause)
+		if err != nil {
+			return err
+		}
+		e.deps.Logger.Warn("stage failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage, "failure", kind, "error", cause.Error())
+	}
 	if err := e.deps.Store.FinishRun(ctx, a.runID, status, kind, string(data), a.usage, e.deps.Clock.Now()); err != nil {
 		return err
 	}
@@ -299,6 +306,22 @@ func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 		}
 	}
 	return data, err
+}
+
+func withErrorField(data []byte, cause error) ([]byte, error) {
+	var value map[string]json.RawMessage
+	if err := json.Unmarshal(data, &value); err != nil {
+		return nil, err
+	}
+	if value == nil {
+		value = map[string]json.RawMessage{}
+	}
+	encoded, err := json.Marshal(cutRunes(cause.Error(), 2000))
+	if err != nil {
+		return nil, err
+	}
+	value["error"] = encoded
+	return json.Marshal(value)
 }
 
 func withBoolField(data []byte, key string) ([]byte, error) {

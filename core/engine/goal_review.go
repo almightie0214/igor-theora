@@ -152,6 +152,13 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 	if err != nil {
 		e.deps.Logger.Warn("Goal review failed", "task", task.GoalID+"/"+task.ID, "run", id, "stage", "goal_review", "error", err)
 		status, kind = "failed", failure(err)
+		if kind == graph.InternalError {
+			encoded, encodeErr := withErrorField([]byte("null"), err)
+			if encodeErr != nil {
+				return encodeErr
+			}
+			data = string(encoded)
+		}
 		if kind == graph.Interrupted {
 			status = "interrupted"
 		}

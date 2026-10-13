@@ -177,7 +177,7 @@ func TestE2EGoalReviewRunRetriedWhenInterrupted(t *testing.T) {
 			case <-release:
 			case <-ctx.Done():
 			}
-			return codex.Response{}, context.Canceled
+			return codex.Response{}, &agent.RunError{Failure: string(graph.Interrupted), Cause: context.Canceled}
 		}
 		return passReview(), nil
 	})
