@@ -185,6 +185,7 @@ func contractError(err error) string {
 // Each row runs identical public Git operations against two independent stores.
 // Explicit expectations prevent a matching mistake in both variants from passing.
 func TestFakeGitContract(t *testing.T) {
+	t.Parallel()
 	scenarios := []struct {
 		name string
 		run  func(*gitContract) []any
@@ -531,6 +532,7 @@ func contractAdvance(c *gitContract) []any {
 }
 
 func TestFakeGitFaultsAndCalls(t *testing.T) {
+	t.Parallel()
 	c := newGitContract(t, false)
 	g := c.git.(*fakeGit)
 	path := c.tree("task", c.base)
@@ -574,6 +576,7 @@ func TestFakeGitFaultsAndCalls(t *testing.T) {
 }
 
 func TestFakeGitReturnedValues(t *testing.T) {
+	t.Parallel()
 	c := newGitContract(t, false)
 	g := c.git.(*fakeGit)
 	path := c.tree("task", c.base)

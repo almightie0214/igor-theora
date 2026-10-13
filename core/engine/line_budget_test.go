@@ -176,6 +176,7 @@ func TestLineBudgetBlocksBeforeGate(t *testing.T) {
 }
 
 func TestLineBudgetGrantCandidate(t *testing.T) {
+	t.Parallel()
 	for _, by := range []string{"human", "maestro"} {
 		t.Run(by, func(t *testing.T) {
 			t.Parallel()

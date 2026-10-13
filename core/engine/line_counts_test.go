@@ -10,6 +10,7 @@ import (
 )
 
 func TestBudgetNumberFormatting(t *testing.T) {
+	t.Parallel()
 	for value, want := range map[int]string{-100: "-100", -1000: "-1,000", -1000000: "-1,000,000", 23262: "23,262", 0: "0"} {
 		if got := lineNumber(value); got != want {
 			t.Fatalf("%d: %s, want %s", value, got, want)
@@ -81,6 +82,7 @@ func TestLineBudgetGrantsStopAtRetry(t *testing.T) {
 }
 
 func TestBudgetSubmitRejectsDeletionAndDirectories(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"delete", "directory"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()

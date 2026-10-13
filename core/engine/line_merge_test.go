@@ -157,6 +157,7 @@ func TestLineBudgetPushAckLost(t *testing.T) {
 }
 
 func TestLineBudgetMergedRepairExcludesBudget(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"unchanged", "edited", "restart", "main-raised"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()

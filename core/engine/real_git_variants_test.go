@@ -37,6 +37,7 @@ func (v gitVariant) maker() fixtureMaker {
 }
 
 func TestRealGitVariants(t *testing.T) {
+	t.Parallel()
 	want := map[string][]string{
 		"TestE2EGoalReviewFindingsFixedInRounds":     {"false"},
 		"TestRebuildTriggersOnCoreChange":            {"core/change.go", "build failure"},

@@ -44,6 +44,7 @@ func (c *issueNoteClock) assertNoteBound(t *testing.T) {
 }
 
 func TestE2EIssueCloseCancellationKeepsFailureNote(t *testing.T) {
+	t.Parallel()
 	for _, reviewed := range []bool{false, true} {
 		t.Run(fmt.Sprintf("review=%t", reviewed), func(t *testing.T) {
 			tasks := oneTask()

@@ -18,6 +18,7 @@ import (
 )
 
 func TestGateSkipDefinition(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		commands [][]string
@@ -42,6 +43,7 @@ func TestGateSkipDefinition(t *testing.T) {
 }
 
 func TestGateSkipPlan(t *testing.T) {
+	t.Parallel()
 	module := "github.com/example/project"
 	command := gate.CommandResult{Argv: []string{"go", "test", "./..."}, ExitCode: 1,
 		Stdout: []byte("ok  \tgithub.com/example/project/core/store\t0.4s\n--- FAIL: TestBad (0.00s)\nFAIL\tgithub.com/example/project/core/engine\t0.5s\nFAIL\n")}
@@ -210,6 +212,7 @@ func runSkipGate(t *testing.T, f *fixture, a *attemptState, tree string, merged 
 }
 
 func TestGateSkipsPassedPackages(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"incremental", "capture_sync", "gate_changed", "restart"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -345,6 +348,7 @@ func assertSkipCommands(t *testing.T, f *fixture, runID int64) {
 }
 
 func TestGateSkipKeepsUnrunChecks(t *testing.T) {
+	t.Parallel()
 	f, a, trace := newSkipFixture(t,
 		[]string{"go", "test", "{affected}", "-run", "Value", "-count=1"},
 		[]string{"go", "test", "{affected}", "-run", "Integration", "-count=1"})
@@ -404,6 +408,7 @@ func assertGateFullSelection(t *testing.T, f *fixture, a *attemptState, run stor
 }
 
 func TestGateSkippedRecord(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name     string
 		selected []string
@@ -428,6 +433,7 @@ func TestGateSkippedRecord(t *testing.T) {
 }
 
 func TestGateSkipRetriesUnchangedFailure(t *testing.T) {
+	t.Parallel()
 	f, a, trace := newSkipFixture(t)
 	first := runSkipGate(t, f, a, a.worktree, false)
 	previous := a.candidate
@@ -457,6 +463,7 @@ func TestGateSkipRetriesUnchangedFailure(t *testing.T) {
 }
 
 func TestMergedGateIgnoresSkipPlan(t *testing.T) {
+	t.Parallel()
 	f, a, trace := newSkipFixture(t)
 	first := runSkipGate(t, f, a, a.worktree, false)
 	prior, previous := a.priorGate, a.candidate

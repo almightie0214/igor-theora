@@ -12,7 +12,6 @@ import (
 )
 
 func TestWaitProgressStepsOnSignals(t *testing.T) {
-	t.Parallel()
 	for _, signal := range []string{"wake", "progress"} {
 		t.Run(signal, func(t *testing.T) {
 			t.Parallel()
@@ -182,6 +181,7 @@ func TestWaitProgressTracksLastChange(t *testing.T) {
 }
 
 func TestWaitProgressStepsBeforeCheck(t *testing.T) {
+	t.Parallel()
 	steps := 0
 	err := waitProgress(func() bool { return steps == 1 }, func() int { return 0 },
 		func() { steps++ }, nil, 50*time.Millisecond, 200*time.Millisecond)
@@ -191,6 +191,7 @@ func TestWaitProgressStepsBeforeCheck(t *testing.T) {
 }
 
 func TestUntilReportsProgressKind(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		err  error
@@ -217,6 +218,7 @@ func TestUntilReportsProgressKind(t *testing.T) {
 }
 
 func TestFixtureProgressUsesLogsAndRequests(t *testing.T) {
+	t.Parallel()
 	f := &fixture{log: &testLog{}, provider: &testProvider{counts: make(map[string]int)}}
 	if got := f.progress(); got != 0 {
 		t.Fatalf("initial progress = %d", got)

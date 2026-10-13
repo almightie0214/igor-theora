@@ -90,6 +90,7 @@ func setAffectedGate(t *testing.T, f *fixture, mode string) {
 }
 
 func TestE2EGateAffectedUsesAttemptBase(t *testing.T) {
+	t.Parallel()
 	f := newGitFixture(t, oneTask(), nil)
 	setAffectedGate(t, f, "select")
 	head := ""
@@ -159,6 +160,7 @@ func assertAffectedGateRun(t *testing.T, f *fixture, run store.Run) {
 }
 
 func TestEngineAffectedEmptyAndFailureRecorded(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"empty", "fail"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -188,6 +190,7 @@ func TestEngineAffectedEmptyAndFailureRecorded(t *testing.T) {
 }
 
 func TestEngineAffectedLargeListRecorded(t *testing.T) {
+	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	setAffectedGate(t, f, "many")
 	f.done()
@@ -217,6 +220,7 @@ func TestEngineAffectedLargeListRecorded(t *testing.T) {
 }
 
 func TestGateAffectedRecordLimit(t *testing.T) {
+	t.Parallel()
 	packages := make([]string, 201)
 	if got := gateAffectedRecord(packages); got != 201 {
 		t.Fatalf("large record=%v", got)

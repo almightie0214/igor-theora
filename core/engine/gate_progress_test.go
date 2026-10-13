@@ -54,6 +54,7 @@ func (g *progressGate) Run(ctx context.Context, dir string, commands [][]string,
 }
 
 func TestGateWritesProgressWhileRunning(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"candidate", "merged", "silent", "tail"} {
 		t.Run(mode, func(t *testing.T) { checkGateWritesProgress(t, mode) })
 	}

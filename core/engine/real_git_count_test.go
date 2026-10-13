@@ -76,6 +76,7 @@ func realGitTests(files []*ast.File) []string {
 }
 
 func TestRealGitFixtureCount(t *testing.T) {
+	t.Parallel()
 	paths, err := filepath.Glob("*_test.go")
 	if err != nil {
 		t.Fatal(err)
@@ -107,6 +108,7 @@ func TestRealGitFixtureCount(t *testing.T) {
 }
 
 func TestRealGitFixtureGraph(t *testing.T) {
+	t.Parallel()
 	source := `package engine
  func TestDirect() { newGitFixture() }
  func TestIndirect() { first() }

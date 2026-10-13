@@ -14,6 +14,7 @@ import (
 )
 
 func TestRunControlPlan(t *testing.T) {
+	t.Parallel()
 	tasks := []graph.Task{
 		{GoalID: "g", ID: "a", Seq: 1, Status: graph.ReadyStatus},
 		{GoalID: "g", ID: "b", Seq: 2, Status: graph.Running},
@@ -207,6 +208,7 @@ func TestRunControlAdmission(t *testing.T) {
 }
 
 func TestRunControlDrain(t *testing.T) {
+	t.Parallel()
 	for _, restartRunning := range []bool{false, true} {
 		t.Run(map[bool]string{false: "drained", true: "cancel drain"}[restartRunning], func(t *testing.T) {
 			t.Parallel()
@@ -328,6 +330,7 @@ func TestRunControlDrainAfterRestart(t *testing.T) {
 }
 
 func TestRunControlAncillary(t *testing.T) {
+	t.Parallel()
 	t.Run("curator", func(t *testing.T) {
 		t.Parallel()
 		f := newCurator(t)
@@ -424,6 +427,7 @@ func testControlBrief(t *testing.T) {
 }
 
 func TestRunControlContinuedAdmission(t *testing.T) {
+	t.Parallel()
 	for _, limit := range []int{1, 2} {
 		t.Run(map[int]string{1: "slots", 2: "touches"}[limit], func(t *testing.T) {
 			t.Parallel()
@@ -459,6 +463,7 @@ func TestRunControlContinuedAdmission(t *testing.T) {
 }
 
 func TestRunControlSuspendedFreesSlot(t *testing.T) {
+	t.Parallel()
 	for _, clearLine := range []bool{false, true} {
 		t.Run(map[bool]string{false: "until drains", true: "line cleared"}[clearLine], func(t *testing.T) {
 			t.Parallel()

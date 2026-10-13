@@ -11,6 +11,7 @@ import (
 )
 
 func TestE2ENoLandRunOrSyncTask(t *testing.T) {
+	t.Parallel()
 	tasks := oneTask()
 	tasks[0].Touches = []string{"base.txt"}
 	f := newGitFixture(t, tasks, nil)

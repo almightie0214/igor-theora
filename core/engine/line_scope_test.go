@@ -13,6 +13,7 @@ import (
 )
 
 func TestBudgetSubmitWithGitLineEndings(t *testing.T) {
+	t.Parallel()
 	for _, edited := range []bool{false, true} {
 		t.Run(map[bool]string{false: "unchanged", true: "edited"}[edited], func(t *testing.T) {
 			t.Parallel()
