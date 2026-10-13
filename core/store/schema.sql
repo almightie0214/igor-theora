@@ -84,6 +84,17 @@ CREATE TABLE IF NOT EXISTS design_turns (
   run_id INTEGER,
   answer TEXT,
   answered_at TEXT,
+  model TEXT NOT NULL DEFAULT '',
+  answered_model TEXT NOT NULL DEFAULT '',
+  context_used INTEGER NOT NULL DEFAULT 0,
+  context_window INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS design_attachments (
+  id INTEGER PRIMARY KEY,
+  turn_id INTEGER NOT NULL REFERENCES design_turns(id),
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL);
 CREATE INDEX IF NOT EXISTS runs_task ON runs(goal_id, task_id);
 CREATE INDEX IF NOT EXISTS events_run_kind ON events(run_id, kind);

@@ -23,7 +23,7 @@ func designError(t *testing.T, got, want error) {
 }
 
 func newDesignChat(t *testing.T, s *Store, text string, at time.Time) (int64, int64) {
-	chat, turn, err := s.AddDesignTurn(context.Background(), 0, text, at)
+	chat, turn, err := s.AddDesignTurn(context.Background(), 0, DesignTurnInput{Text: text}, at)
 	designError(t, err, nil)
 	return chat, turn
 }
@@ -45,7 +45,7 @@ func TestStoreDesignTurnsLifecycle(t *testing.T) {
 		if c.Title != strings.Repeat("설", 60) || !c.Pending || len(turns) != 1 || turns[0].Text != text || !turns[0].CreatedAt.Equal(at) {
 			t.Fatal(c, turns)
 		}
-		_, _, err := s.AddDesignTurn(ctx, chat, "again", at)
+		_, _, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "again"}, at)
 		designError(t, err, ErrDesignTurnPending)
 		pending, err := s.PendingDesignTurn(ctx)
 		designError(t, err, nil)
@@ -54,12 +54,12 @@ func TestStoreDesignTurnsLifecycle(t *testing.T) {
 		}
 	})
 	t.Run("answer", func(t *testing.T) {
-		if err := s.AnswerDesignTurn(ctx, first, 17, " \n ", at); err == nil {
+		if err := s.AnswerDesignTurn(ctx, first, 17, " \n ", DesignTurnMeta{}, at); err == nil {
 			t.Fatal("empty answer accepted")
 		}
-		designError(t, s.AnswerDesignTurn(ctx, first, 17, "answer", at), nil)
-		designError(t, s.FailDesignTurn(ctx, first, 99, "late failure"), nil)
-		if err := s.AnswerDesignTurn(ctx, first, 99, "replacement", at); err == nil {
+		designError(t, s.AnswerDesignTurn(ctx, first, 17, "answer", DesignTurnMeta{}, at), nil)
+		designError(t, s.FailDesignTurn(ctx, first, 99, "late failure", DesignTurnMeta{}), nil)
+		if err := s.AnswerDesignTurn(ctx, first, 99, "replacement", DesignTurnMeta{}, at); err == nil {
 			t.Fatal("answered turn replaced")
 		}
 		c, turns := readDesignChat(t, s, chat)
@@ -70,11 +70,11 @@ func TestStoreDesignTurnsLifecycle(t *testing.T) {
 	})
 	t.Run("failure", func(t *testing.T) {
 		for _, line := range []string{"", " ", "two\nlines", "two\rlines"} {
-			if err := s.FailDesignTurn(ctx, second, 18, line); err == nil {
+			if err := s.FailDesignTurn(ctx, second, 18, line, DesignTurnMeta{}); err == nil {
 				t.Fatalf("accepted error %q", line)
 			}
 		}
-		designError(t, s.FailDesignTurn(ctx, second, 18, "failed"), nil)
+		designError(t, s.FailDesignTurn(ctx, second, 18, "failed", DesignTurnMeta{}), nil)
 		c, turns := readDesignChat(t, s, other)
 		if c.Pending || turns[0].RunID != 18 || turns[0].Error != "failed" {
 			t.Fatal(c, turns)
@@ -86,9 +86,9 @@ func TestStoreDesignTurnsLifecycle(t *testing.T) {
 		}
 	})
 	t.Run("new turns after completion", func(t *testing.T) {
-		_, third, err := s.AddDesignTurn(ctx, other, "next", at)
+		_, third, err := s.AddDesignTurn(ctx, other, DesignTurnInput{Text: "next"}, at)
 		designError(t, err, nil)
-		_, _, err = s.AddDesignTurn(ctx, chat, "next", at)
+		_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next"}, at)
 		designError(t, err, nil)
 		p, err := s.PendingDesignTurn(ctx)
 		designError(t, err, nil)
@@ -98,7 +98,7 @@ func TestStoreDesignTurnsLifecycle(t *testing.T) {
 	})
 	t.Run("text limits", func(t *testing.T) {
 		for _, invalid := range []string{"", " \t\n", strings.Repeat("a", 32769), strings.Repeat("설", 10923)} {
-			if _, _, err := s.AddDesignTurn(ctx, 0, invalid, at); err == nil {
+			if _, _, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: invalid}, at); err == nil {
 				t.Fatalf("accepted %d bytes", len(invalid))
 			}
 		}
@@ -123,7 +123,7 @@ func TestStoreDesignTurnAtomic(t *testing.T) {
 	ctx := context.Background()
 	_, err := s.db.Exec(`CREATE TRIGGER reject_design_turn BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'turn write failed'); END`)
 	designError(t, err, nil)
-	if _, _, err := s.AddDesignTurn(ctx, 0, "question", designAt()); err == nil {
+	if _, _, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "question"}, designAt()); err == nil {
 		t.Fatal("injected turn write failure was ignored")
 	}
 	chats, err := s.DesignChats(ctx)
@@ -152,13 +152,13 @@ func TestStoreDesignDraftRevision(t *testing.T) {
 			t.Fatal(c, revision)
 		}
 	}
-	designError(t, s.AnswerDesignTurn(ctx, turn, 1, "done", at), nil)
+	designError(t, s.AnswerDesignTurn(ctx, turn, 1, "done", DesignTurnMeta{}, at), nil)
 	_, err := s.BeginDesignRegistration(ctx, chat, 2)
 	designError(t, err, nil)
 	designError(t, s.FinishDesignRegistration(ctx, chat, "g", at), nil)
 	_, err = s.SaveDesignDraft(ctx, chat, []byte(`{}`), at)
 	designError(t, err, ErrDesignChatRegistered)
-	_, _, err = s.AddDesignTurn(ctx, chat, "again", at)
+	_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "again"}, at)
 	designError(t, err, ErrDesignChatRegistered)
 	_, err = s.BeginDesignRegistration(ctx, chat, 2)
 	designError(t, err, ErrDesignChatRegistered)
@@ -179,18 +179,18 @@ func TestStoreDesignRegistrationLock(t *testing.T) {
 	t.Run("preconditions", func(t *testing.T) {
 		_, err := s.BeginDesignRegistration(ctx, chat, 0)
 		designError(t, err, ErrDesignTurnPending)
-		designError(t, s.AnswerDesignTurn(ctx, turn, 1, "done", at), nil)
+		designError(t, s.AnswerDesignTurn(ctx, turn, 1, "done", DesignTurnMeta{}, at), nil)
 		_, err = s.BeginDesignRegistration(ctx, chat, 0)
 		designError(t, err, ErrDesignDraftChanged)
 		_, err = s.SaveDesignDraft(ctx, chat, draft, at)
 		designError(t, err, nil)
 		_, err = s.BeginDesignRegistration(ctx, chat, 2)
 		designError(t, err, ErrDesignDraftChanged)
-		_, turn, err = s.AddDesignTurn(ctx, chat, "another", at)
+		_, turn, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "another"}, at)
 		designError(t, err, nil)
 		_, err = s.BeginDesignRegistration(ctx, chat, 1)
 		designError(t, err, ErrDesignTurnPending)
-		designError(t, s.FailDesignTurn(ctx, turn, 2, "failed"), nil)
+		designError(t, s.FailDesignTurn(ctx, turn, 2, "failed", DesignTurnMeta{}), nil)
 	})
 	t.Run("durable marker", func(t *testing.T) {
 		card, err := s.BeginDesignRegistration(ctx, chat, 1)
@@ -205,7 +205,7 @@ func TestStoreDesignRegistrationLock(t *testing.T) {
 		if c.RegisteringRevision == nil || *c.RegisteringRevision != 1 {
 			t.Fatal(c)
 		}
-		_, _, err = s.AddDesignTurn(ctx, chat, "locked", at)
+		_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "locked"}, at)
 		designError(t, err, ErrDesignRegistering)
 		_, err = s.SaveDesignDraft(ctx, chat, []byte(`{}`), at)
 		designError(t, err, ErrDesignRegistering)
@@ -223,9 +223,9 @@ func TestStoreDesignRegistrationLock(t *testing.T) {
 		if revision != 2 {
 			t.Fatal(revision)
 		}
-		_, turn, err = s.AddDesignTurn(ctx, chat, "unlocked", at)
+		_, turn, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "unlocked"}, at)
 		designError(t, err, nil)
-		designError(t, s.AnswerDesignTurn(ctx, turn, 3, "done", at), nil)
+		designError(t, s.AnswerDesignTurn(ctx, turn, 3, "done", DesignTurnMeta{}, at), nil)
 		_, err = s.BeginDesignRegistration(ctx, chat, 2)
 		designError(t, err, nil)
 		designError(t, s.FinishDesignRegistration(ctx, chat, "g", at), nil)
@@ -254,7 +254,7 @@ func TestStoreDesignChatsList(t *testing.T) {
 	empty, _ := newDesignChat(t, s, "no draft", at)
 	chat, turn := newDesignChat(t, s, "draft", at.Add(time.Minute))
 	run := designRun(t, s, "failed", Usage{Input: 120, CachedInput: 90, Output: 17})
-	designError(t, s.FailDesignTurn(ctx, turn, run, "no reply"), nil)
+	designError(t, s.FailDesignTurn(ctx, turn, run, "no reply", DesignTurnMeta{}), nil)
 	_, err := s.SaveDesignDraft(ctx, chat, []byte(`{"id":"g","title":"draft title"}`), at.Add(2*time.Minute))
 	designError(t, err, nil)
 	t.Run("list with empty draft", func(t *testing.T) {
@@ -276,10 +276,10 @@ func TestStoreDesignChatsList(t *testing.T) {
 		if len(turns) != 1 || turns[0].Uncached != 30 || turns[0].Output != 17 || turns[0].RunID != run {
 			t.Fatal(turns)
 		}
-		_, turn, err := s.AddDesignTurn(ctx, chat, "next", at.Add(3*time.Minute))
+		_, turn, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next"}, at.Add(3*time.Minute))
 		designError(t, err, nil)
 		run := designRun(t, s, "succeeded", Usage{Input: 60, CachedInput: 20, Output: 8})
-		designError(t, s.AnswerDesignTurn(ctx, turn, run, "answer", at), nil)
+		designError(t, s.AnswerDesignTurn(ctx, turn, run, "answer", DesignTurnMeta{}, at), nil)
 		_, turns = readDesignChat(t, s, chat)
 		if len(turns) != 2 || turns[1].Uncached != 40 || turns[1].Output != 8 || turns[0].Error != "no reply" {
 			t.Fatal(turns)

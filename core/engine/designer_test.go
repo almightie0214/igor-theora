@@ -24,7 +24,7 @@ func newDesignFixture(t *testing.T, tasks []graph.Task) *fixture {
 }
 
 func queueDesign(t *testing.T, f *fixture, chat int64, text string) store.DesignTurn {
-	_, id, err := f.db.AddDesignTurn(f.ctx, chat, text, f.clock.Now())
+	_, id, err := f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: text}, f.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,11 +266,11 @@ func TestDesignPacketConversation(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, oneTask())
 	first := queueDesign(t, f, 0, "처음 사용자")
-	if err := f.db.AnswerDesignTurn(f.ctx, first.ID, 0, "처음 답", f.clock.Now()); err != nil {
+	if err := f.db.AnswerDesignTurn(f.ctx, first.ID, 0, "처음 답", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	next := queueDesign(t, f, first.ChatID, "다음 사용자")
-	if err := f.db.FailDesignTurn(f.ctx, next.ID, 0, "실패한 턴"); err != nil {
+	if err := f.db.FailDesignTurn(f.ctx, next.ID, 0, "실패한 턴", store.DesignTurnMeta{}); err != nil {
 		t.Fatal(err)
 	}
 	card := []byte(briefJSON(draftGoal("draft")))
@@ -286,13 +286,13 @@ func TestDesignPacketConversation(t *testing.T) {
 	if strings.Contains(packet, "theora-designer") {
 		t.Fatal("reserved Goal in packet")
 	}
-	if err := f.db.AnswerDesignTurn(f.ctx, current.ID, 0, "이번 답", f.clock.Now()); err != nil {
+	if err := f.db.AnswerDesignTurn(f.ctx, current.ID, 0, "이번 답", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 6; i++ {
 		turn := queueDesign(t, f, first.ChatID, fmt.Sprintf("큰 턴 %d", i))
 		answer := fmt.Sprintf("큰 답 %d ", i) + strings.Repeat("가", 45000)
-		if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, 0, answer, f.clock.Now()); err != nil {
+		if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, 0, answer, store.DesignTurnMeta{}, f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
