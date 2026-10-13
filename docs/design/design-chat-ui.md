@@ -72,6 +72,8 @@
 
 ## 4. 채팅 화면 (`design-chat-screen`)
 
+현재 입력창·정지 상태·초안 패널의 계약은 [design-chat-controls §3–4](design-chat-controls.md#4-입력창과-패널)가 정본이다. 입력창 안 우측 전송/정지, 아래 첨부 왼쪽·모델/effort 오른쪽, 테두리 없는 컨트롤과 키보드 포커스, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
+
 **API** (`cmd/theora/console_design.go`):
 
 1. `POST /design/send` 본문: `{chat, text, model?, attachments?: [{name, mime, data(base64)}]}`. 이 경로만 본문 상한 16 MiB (`consoleBody`에 상한 인자를 더하고 다른 경로는 64 KiB 그대로). `model`은 `{provider, model, effort}`이며 `consoleModelChoices`의 목록에 있는 provider·model이고 effort가 설정 Role 카드가 받는 값이어야 한다 (아니면 400). 저장할 때 `context_tokens`는 서버가 이 순서로 정한다: (a) `roles.designer` 항목 중 같은 provider·model에 `context_tokens`가 있으면 그 값, (b) `config.ResolveContextTokens("designer", config.Role{Provider, Model}, catalog)`(catalog·내장 표), (c) 다른 역할 항목 중 같은 provider·model의 `context_tokens` 중 가장 작은 값. 0이거나 오류이면 400 `이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요`. 첨부 검사는 store(1절)의 오류를 400으로.
