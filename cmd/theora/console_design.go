@@ -10,7 +10,6 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -78,17 +77,11 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 	uncached, cached, output := 0, 0, 0
 	var used, window int64
 	for _, t := range turns {
-		var model any
-		if t.Model != "" {
-			if err := json.Unmarshal([]byte(t.Model), &model); err != nil {
-				return nil, err, 500
-			}
+		row, err := designTurnRow(t, stopping[t.RunID])
+		if err != nil {
+			return nil, err, 500
 		}
-		attachments := []consoleRow{}
-		for _, a := range t.Attachments {
-			attachments = append(attachments, consoleRow{"id": a.ID, "name": a.Name, "mime": a.Mime, "size": a.Size})
-		}
-		rows = append(rows, consoleRow{"id": t.ID, "text": t.Text, "created_at": t.CreatedAt, "answer": t.Answer, "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping[t.RunID], "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments})
+		rows = append(rows, row)
 		cleaning = cleaning || stopping[t.RunID]
 		uncached += t.Uncached
 		cached += t.Cached
@@ -110,6 +103,24 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 	return consoleRow{"chat": chat, "turns": rows, "draft": draft}, nil, 200
 }
 
+func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
+	var model any
+	if t.Model != "" {
+		if err := json.Unmarshal([]byte(t.Model), &model); err != nil {
+			return nil, err
+		}
+	}
+	attachments := []consoleRow{}
+	for _, a := range t.Attachments {
+		attachments = append(attachments, consoleRow{"id": a.ID, "name": a.Name, "mime": a.Mime, "size": a.Size})
+	}
+	row := consoleRow{"id": t.ID, "text": t.Text, "created_at": t.CreatedAt, "answer": t.Answer, "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
+	if t.DraftAction != nil {
+		row["draft_action"] = t.DraftAction
+	}
+	return row, nil
+}
+
 func designWriteError(ctx context.Context, s *store.Store, chat int64, err error) (consoleRow, int, error) {
 	var attachment *store.DesignAttachmentError
 	if errors.As(err, &attachment) {
@@ -124,6 +135,10 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 		return nil, 409, errors.New("Goal을 등록하는 중입니다")
 	case errors.Is(err, store.ErrDesignTurnPending):
 		return nil, 409, errors.New("설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요")
+	case errors.Is(err, store.ErrDesignProposalAbsent):
+		return nil, 409, errors.New("최신 답에 확인할 제안이 없습니다. 새 제안을 요청하세요")
+	case errors.Is(err, store.ErrDesignConfirmation):
+		return nil, 409, errors.New("제안의 확인 문구와 일치하지 않습니다. id와 revision을 확인하세요")
 	case errors.Is(err, store.ErrDesignDraftChanged):
 		c, _, readErr := s.DesignChat(ctx, chat)
 		if readErr != nil {
@@ -158,15 +173,18 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 		return nil, 400, errors.New("메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다")
 	}
 	turnInput := store.DesignTurnInput{Text: input.Text}
+	for _, a := range input.Attachments {
+		turnInput.Attachments = append(turnInput.Attachments, store.DesignAttachment{Name: a.Name, Mime: a.Mime, Data: a.Data})
+	}
+	if designConfirmationInput(input.Text) {
+		return c.designDecision(ctx, s, input.Chat, turnInput)
+	}
 	if input.Model != nil {
 		model, code, err := c.designModel(ctx, config.Role{Provider: input.Model.Provider, Model: input.Model.Model, Effort: input.Model.Effort})
 		if err != nil {
 			return nil, code, err
 		}
 		turnInput.Model = model
-	}
-	for _, a := range input.Attachments {
-		turnInput.Attachments = append(turnInput.Attachments, store.DesignAttachment{Name: a.Name, Mime: a.Mime, Data: a.Data})
 	}
 	c.mu.Lock()
 	chat, turn, err := s.AddDesignTurn(ctx, input.Chat, turnInput, c.now())
@@ -311,30 +329,5 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	if err != nil {
 		return designWriteError(ctx, s, input.Chat, err)
 	}
-	defer func() { c.mu.Lock(); delete(c.designRegistering, input.Chat); c.mu.Unlock() }()
-	result, code, err := c.goal(ctx, card, s)
-	// Complete the durable marker even if the HTTP client has disconnected.
-	finish, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
-	if err != nil {
-		if cancelErr := s.CancelDesignRegistration(finish, input.Chat); cancelErr != nil {
-			return nil, 500, errors.Join(err, cancelErr)
-		}
-		var exists *goalExistsError
-		if errors.As(err, &exists) {
-			err = fmt.Errorf("이미 같은 id의 Goal %s가 있습니다. Goal 화면에서 확인하세요.", exists.id)
-		}
-		return nil, code, err
-	}
-	var goal struct {
-		ID string `json:"id"`
-	}
-	if err := json.Unmarshal(card, &goal); err != nil {
-		return nil, 500, err
-	}
-	if err := s.FinishDesignRegistration(finish, input.Chat, goal.ID, c.now()); err != nil {
-		return nil, 500, err
-	}
-	result["goal"] = goal.ID
-	return result, 200, nil
+	return c.completeDesignRegistration(ctx, s, input.Chat, 0, card)
 }

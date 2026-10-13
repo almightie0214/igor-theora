@@ -509,6 +509,7 @@ func TestConsoleDesignFlow(t *testing.T) {
 
 func TestConsoleDesignAPI(t *testing.T) {
 	t.Run("stopped linked run cleanup", testConsoleDesignStopping)
+	t.Run("draft actions", testDesignDecisionAPI)
 	_, s, _, h := writeConsole(t)
 	ctx := context.Background()
 	empty, _, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "아직 초안 없음"}, time.Now())
