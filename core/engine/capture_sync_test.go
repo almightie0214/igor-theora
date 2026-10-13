@@ -51,11 +51,56 @@ func TestCaptureSyncConflictOpensRound(t *testing.T) {
 	t.Parallel()
 	t.Run("ordinary", checkCaptureConflict)
 	t.Run("unchanged_fix_before_replacement_note", checkUnchangedCaptureSync)
+	t.Run("staged", checkStagedCaptureSync)
 	for _, point := range []string{"before_note", "before_merge", "conflict", "clean"} {
 		t.Run(point, func(t *testing.T) { t.Parallel(); checkCaptureSyncBoundary(t, point) })
 	}
 	for _, point := range []string{"before_request", "after_request"} {
 		t.Run("second_"+point, func(t *testing.T) { t.Parallel(); checkCaptureRoundRestart(t, point) })
+	}
+}
+
+// A staged resolution is still a pending merge, not the removed budget exception.
+func checkStagedCaptureSync(t *testing.T) {
+	t.Parallel()
+	f, _ := syncFixture(t)
+	_, intent := seedCaptureSync(t, f, "staged")
+	a := interruptCaptureBeforeNote(t, f, restartSync(t, f), intent)
+	err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) })
+	if failure(err) != graph.MergeConflict {
+		t.Fatal("pending merge bypassed conflict round", err)
+	}
+	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
+		t.Fatal(err)
+	}
+	captures := runsAt(f.runs("t1"), "capture")
+	run := captures[len(captures)-1]
+	next := conflictContinue(run)
+	if next == nil || next.PreviousCandidate != intent.Candidate || next.PreviousBase != intent.From || next.Base != intent.To || len(next.Files) != 0 {
+		t.Fatal("staged pending merge lost continuation", run)
+	}
+	if f.treeHead(a.worktree) != intent.Candidate || !f.git.PendingMerge(f.ctx, a.worktree) || len(runsAt(f.runs("t1"), "gate")) != 0 || len(runsAt(f.runs("t1"), "review")) != 0 {
+		t.Fatal("pending merge committed or gated before implement")
+	}
+	finishStagedCaptureRound(t, f, intent)
+}
+
+func finishStagedCaptureRound(t *testing.T, f *fixture, intent captureSyncNote) {
+	a := restartSync(t, f)
+	if a.round != 2 || a.base != intent.To || a.entry != "implement" {
+		t.Fatal("staged pending merge did not open round 2", a)
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, itemsText(req.Items), "# Round 2", "# Merge conflict")
+		return writeSubmit("base.txt", "combined\n"), nil
+	})
+	out := f.e.runAttempt(f.ctx, a, false)
+	if out.err != nil || out.event.Commit == "" || f.git.PendingMerge(f.ctx, a.worktree) {
+		t.Fatal("conflict round did not finish staged merge", out)
+	}
+	parents, err := f.git.CommitParents(f.ctx, out.event.Commit)
+	if err != nil || len(parents) != 2 || parents[0] != intent.Candidate || parents[1] != intent.To {
+		t.Fatal("lost merge parents", parents, err)
 	}
 }
 
@@ -163,6 +208,17 @@ func seedCaptureSync(t *testing.T, f *fixture, point string) (*attemptState, cap
 	if point != "before_merge" {
 		if _, err := f.git.MergeHead(f.ctx, a.worktree, head); err != nil {
 			t.Fatal(err)
+		}
+	}
+	if point == "staged" {
+		if err := os.WriteFile(filepath.Join(a.worktree, "base.txt"), []byte("combined\n"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.git.StageFiles(f.ctx, a.worktree); err != nil {
+			t.Fatal(err)
+		}
+		if files, err := f.git.ConflictFiles(f.ctx, a.worktree); err != nil || len(files) != 0 || !f.git.PendingMerge(f.ctx, a.worktree) {
+			t.Fatal("expected staged pending merge", files, err)
 		}
 	}
 	return a, note

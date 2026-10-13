@@ -69,12 +69,6 @@ TestBindRejectsUnknownBranch
 TestBindSharesRepository
 TestEngineWrapperSharesRepoLock
 TestFixtureGitUsesEngineRepo`},
-		{"Budget edit rejection and main-budget adoption inspect real staged conflicts and persisted capture restart states", `
-TestBudgetCaptureSyncAllowsMainLimits
-TestBudgetCaptureSyncRestartRejectsEdits
-TestBudgetConflictCandidateRejected
-TestBudgetCaptureSyncEditsOutOfScope
-TestBudgetConflictEditsOutOfScope`},
 		{"Git-created marker lines, checkpoint commits and unchanged on-disk status across restart are the subject", `
 TestCaptureRejectsLeftConflictMarkers
 TestConflictImplementCommitKeepsEditsAfterRestart

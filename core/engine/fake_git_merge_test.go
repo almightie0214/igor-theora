@@ -3,14 +3,8 @@ package engine
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
-	"fmt"
-	"io"
-	"os"
-	"path/filepath"
 	"slices"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
@@ -139,87 +133,4 @@ func (g *fakeGitBound) AbortMerge(ctx context.Context, path string) error {
 	}
 	g.state.setHead(path, w.head)
 	return nil
-}
-
-func (g *fakeGitBound) ResolveBudgetConflict(ctx context.Context, path string) (bool, error) {
-	err := g.begin(ctx, "ResolveBudgetConflict", path)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return false, err
-	}
-	w, err := g.state.tree(path)
-	if err != nil {
-		return false, err
-	}
-	const name = "theora.budget.json"
-	if !w.pending || !slices.Contains(w.files, name) {
-		return false, nil
-	}
-	keys, left, err := fakeParseBudget(g.state.commits[w.head].files[name])
-	if err != nil {
-		return false, nil
-	}
-	_, right, err := fakeParseBudget(g.state.commits[w.target].files[name])
-	if err != nil {
-		return false, nil
-	}
-	var data strings.Builder
-	data.WriteString("{\n")
-	for i, key := range keys {
-		fmt.Fprintf(&data, "  %q: %d", key, max(left[key], right[key]))
-		if i+1 != len(keys) {
-			data.WriteByte(',')
-		}
-		data.WriteByte('\n')
-	}
-	data.WriteString("}\n")
-	if err := os.WriteFile(filepath.Join(path, name), []byte(data.String()), 0600); err != nil {
-		return false, err
-	}
-	w.files = slices.DeleteFunc(w.files, func(file string) bool { return file == name })
-	g.state.worktrees[path] = w
-	return true, nil
-}
-
-// Keep the validation and key order identical to gitops.parseMergeBudget.
-func fakeParseBudget(data []byte) ([]string, map[string]int, error) {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	opening, err := decoder.Token()
-	if err != nil || opening != json.Delim('{') {
-		return nil, nil, errors.New("budget must be an object")
-	}
-	remaining := map[string]bool{"core_lines": true, "core_package_lines": true,
-		"cmd_theora_lines": true, "core_packages": true, "sqlite_tables": true}
-	values := make(map[string]int)
-	var keys []string
-	for decoder.More() {
-		key, err := decoder.Token()
-		if err != nil {
-			return nil, nil, err
-		}
-		name, _ := key.(string)
-		if !remaining[name] {
-			return nil, nil, errors.New("unknown or duplicate budget key")
-		}
-		var value int
-		if err := decoder.Decode(&value); err != nil {
-			return nil, nil, err
-		}
-		if value <= 0 {
-			return nil, nil, errors.New("budget value must be a positive integer")
-		}
-		keys = append(keys, name)
-		values[name] = value
-		delete(remaining, name)
-	}
-	if _, err := decoder.Token(); err != nil {
-		return nil, nil, err
-	}
-	if len(remaining) != 0 {
-		return nil, nil, errors.New("missing budget keys")
-	}
-	if err := decoder.Decode(new(any)); err != io.EOF {
-		return nil, nil, errors.New("budget must contain one object")
-	}
-	return keys, values, nil
 }

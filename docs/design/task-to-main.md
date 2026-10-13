@@ -70,7 +70,7 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
 4. **push 위치.** 지금 Task 병합 뒤의 `pushAfterMerge`(Goal 브랜치 push, 실패 WARN)는 없어진다. 2-2-3이 그 역할이며 실패는 병합 실패다.
 5. **바뀌지 않는 것.**
    - capture 뒤 head sync, 재개 sync, 충돌 round와 그 한도(attempt당 2회), 병합 tree gate의 재실행 판정(`untouchedGatePackages`)과 그 round(§17.22-2).
-   - `merged-round-direct`(G-113)의 무변경 round 직행, `budget-auto-merge`(G-114)의 budget 자동 병합.
+   - `merged-round-direct`(G-113)의 무변경 round 직행. Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget).
    - 전역 merge mutex. 엔진 안의 병합은 지금처럼 하나씩이다. mutex는 fetch부터 push까지를 감싼다. 지금도 병합 tree gate가 mutex 안이며 바꾸지 않는다.
 6. **base 이름.** 문서·RoundMessage의 "Goal 브랜치"·"통합 브랜치"는 "main"으로 고친다 (`mergedRoundMessage` 등. 문장 목록은 부록 A).
 
@@ -154,7 +154,7 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
 | 표시 | `cmd/theora/console_landing.go`(repo URL 함수 외), `telegram_landing.go`, `theora status`·Telegram `/status`의 `LANDING` 절, `console/views.js` `goalLandingCard`·`.badge.landing`·`.goal-landing` | Goal 카드는 issue 링크와 Task 진행만 보인다 |
 | 문서 | AGENTS.md, OPERATOR-BRIEF, IMPLEMENTER-BRIEF, REVIEW-PROTOCOL, `roles/reviewer/agent.md`, `roles/curator/agent.md`, DESIGN의 해당 문장 | 부록 A |
 
-남는 것은 다음이다: §4.5 touches 배제, 충돌 round, 병합 tree gate, 무변경 직행, budget 자동 병합, publish events(issue), 교훈(`.theora/lessons/`), 재빌드, `gh auth` 시작 검사.
+남는 것은 다음이다: §4.5 touches 배제, 충돌 round, 병합 tree gate, 무변경 직행, publish events(issue), 교훈(`.theora/lessons/`), 재빌드, `gh auth` 시작 검사. Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget).
 
 ## 8. 전환
 
@@ -178,7 +178,7 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
 - **Task마다 `go build ./...`와 gate가 통과하는 tree로 끝난다.** API를 지우는 Task는 그 API의 호출자를 같은 Task에서 모두 지우거나 옮긴다.
 - 테스트는 실제 gh·GitHub·운영 `.theora/`·provider 네트워크를 쓰지 않는다. 임시 저장소와 bare remote, fake Hosting을 쓴다.
 - 지우는 기능의 테스트는 그 기능과 함께 지운다. 새 흐름의 같은 성질을 검사하는 테스트로 바꿀 수 있으면 바꾼다. 테스트 삭제는 §3.5의 금지가 아니라 기능 삭제의 딸린 변경이다 (사용자 결정 2026-10-12).
-- **착륙 흐름 테스트는 `main-merge`에서 먼저 지운다 (운영자 승인 2026-10-12, `main-merge` 실행 중).** `main-merge` 뒤에는 새 Goal 브랜치가 생기지 않으므로 착륙 worker·착륙 run·sync/fix Task·Goal 브랜치 경로는 쓰이지 않는 코드가 되고, 그 production은 계획대로 `land-removal`이 지운다. 이 경로만 검사하는 테스트(착륙 run, land gate·land review·review prior, 착륙 sync·fix Task 추가와 한도, 착륙 후보 순서, Goal 브랜치 생성·push·삭제·design reset, `core/release`의 착륙 테스트)가 이 Task의 변경 때문에 깨지면 고치지 않고 지운다. 새 흐름에도 같은 성질이 있는 테스트(Task merge의 push race·이미 들어간 병합·restart·충돌 round·budget 자동 병합·merged-tree gate)는 지우지 않고 새 흐름(main)으로 바꾼다. 지운 테스트 이름은 submit summary에 적는다. reviewer는 이 목록이 위 범위 안이면 범위 위반으로 보지 않는다. `land-removal`은 남은 착륙 테스트를 production과 함께 지운다.
+- **착륙 흐름 테스트는 `main-merge`에서 먼저 지운다 (운영자 승인 2026-10-12, `main-merge` 실행 중).** `main-merge` 뒤에는 새 Goal 브랜치가 생기지 않으므로 착륙 worker·착륙 run·sync/fix Task·Goal 브랜치 경로는 쓰이지 않는 코드가 되고, 그 production은 계획대로 `land-removal`이 지운다. 이 경로만 검사하는 테스트(착륙 run, land gate·land review·review prior, 착륙 sync·fix Task 추가와 한도, 착륙 후보 순서, Goal 브랜치 생성·push·삭제·design reset, `core/release`의 착륙 테스트)가 이 Task의 변경 때문에 깨지면 고치지 않고 지운다. 새 흐름에도 같은 성질이 있는 테스트(Task merge의 push race·이미 들어간 병합·restart·충돌 round·merged-tree gate)는 지우지 않고 새 흐름(main)으로 바꾼다. Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget). 지운 테스트 이름은 submit summary에 적는다. reviewer는 이 목록이 위 범위 안이면 범위 위반으로 보지 않는다. `land-removal`은 남은 착륙 테스트를 production과 함께 지운다.
 - §3.1 상한은 줄어드는 쪽이다. 막히면 측정값으로 올린다.
 - 모든 Task의 변경 허용 경로에 다음이 포함된다: 그 Task의 테스트 파일, `core/policy/*_test.go`(상한 값만), `theora.budget.json`, DESIGN의 §3.1 기록과 그 Task가 적은 문장.
 

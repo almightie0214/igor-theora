@@ -20,18 +20,16 @@
 1. 규칙(DESIGN §3.3, fake-git-tests 1절)은 그대로다: git의 결과는 실제 저장소, 엔진의 반응은 가짜, 경계 대표는 실제.
 2. 가짜의 stub 다섯과 `FastForwardTask`의 차이를 실제 의미로 채우고, 각 결과 종류를 계약 테스트로 실제 `gitops.Repo`와 묶는다. 그러면 stub 때문에 실제에 남은 테스트가 가짜로 간다.
 3. matrix 테스트는 **git 동작이 다른 변형만** 실제 저장소로 돌고, 엔진 쪽 축(재시작 지점이 아닌 mode·retry·경로 분류·본문 형식·race 횟수)의 나머지 변형은 가짜로 돈다.
-4. gitops의 budget 검증 표는 순수 함수(`parseMergeBudget`) 단위 테스트로 옮기고, 실제 병합은 한쪽당 하나만 남긴다. 나머지 직렬 matrix는 서로 다른 저장소를 쓰므로 subtest를 병렬로 돈다.
+4. Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget). budget 병합 검증 표와 전용 테스트는 line-budget §1b가 지운다. 나머지 직렬 matrix는 서로 다른 저장소를 쓰므로 subtest를 병렬로 돈다.
 5. 엔진은 main upstream 이름을 처음 성공한 값으로 기억한다.
 6. 테스트 삭제는 허용한다 (사용자 2026-10-12: "테스트 안 지우고 개선만 한 게 문제"). 단 지우는 변형의 단언은 남는 변형(가짜 포함)에 그대로 있어야 한다.
 
 ## 1. gitops budget 표를 단위 테스트로 (`gitops-budget-table`, 테스트만)
 
-1. `TestMergeBudgetInvalidLeavesConflict`(`core/gitops/budget_merge_test.go:104`)의 잘못된 budget 10종 × ours/theirs 20 subtest를 다음으로 바꾼다.
-   - `TestParseMergeBudgetRejectsInvalid`: 같은 10종을 `parseMergeBudget`에 넣어 각각 오류인지 표로 확인한다 (저장소 없음).
-   - `TestMergeBudgetInvalidLeavesConflict`: 실제 저장소 병합은 `ours`와 `theirs`에 하나씩(지금 첫 항목 `"extra": 1`), 두 subtest만 남긴다. 단언(충돌 파일 목록, `MergeHead`, `ResolveBudgetConflict`가 풀지 않고 파일 그대로, `ConflictFiles`)은 그대로다.
-2. 다음 테스트의 subtest에 `t.Parallel()`을 넣는다. 각 subtest가 자기 `repository(t)`/`budgetBranches`를 만들고 package 전역 상태를 바꾸지 않는 것을 implementer가 확인한다 (전역 hook을 바꾸는 subtest는 직렬로 두고 PR에 이유를 적는다): `TestBudgetInterruptedWriteStaysOutsideCapture`, `TestMergeResolvesBudgetConflictByMax`, `TestCaptureBudgetMessageKeepsInputs`, `TestMergeBudgetIOFailureKeepsCause`, `TestInterruptedDeletionRejectsReusedLocations`, `TestRemoveWorktreeAfterInterruptedDeletion`, `TestGitMergeHeadReportsConflicts`, `TestWorktreeAddRejectsCancelledAndInvalidInput`.
+1. Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget). 이 절의 budget 검증 표·병합 전용 테스트·완료 조건은 line-budget §1b로 대체되어 삭제된다.
+2. 나머지 테스트의 subtest에 `t.Parallel()`을 넣는다. 각 subtest가 자기 `repository(t)`를 만들고 package 전역 상태를 바꾸지 않는 것을 implementer가 확인한다 (전역 hook을 바꾸는 subtest는 직렬로 두고 PR에 이유를 적는다): `TestInterruptedDeletionRejectsReusedLocations`, `TestRemoveWorktreeAfterInterruptedDeletion`, `TestGitMergeHeadReportsConflicts`, `TestWorktreeAddRejectsCancelledAndInvalidInput`.
 
-**완료 조건.** gate exit 0. 테스트 이름 `TestParseMergeBudgetRejectsInvalid` 존재, `TestMergeBudgetInvalidLeavesConflict`의 subtest가 2개. 변경 허용 경로: `core/gitops/` (`_test.go`만 고친다. production 파일 변경은 범위 위반), `theora.budget.json`(§3.1 예산을 측정값으로 올릴 때만, touches 아님). touches: `core/gitops/budget_merge_test.go`. deps: 없음.
+**완료 조건.** gate exit 0. 변경 허용 경로: `core/gitops/` (`_test.go`만 고친다. production 파일 변경은 범위 위반). deps: 없음.
 
 ## 2. main upstream 이름을 기억한다 (`main-remote-cache`, production)
 
@@ -46,15 +44,15 @@
 `core/engine/fake_git_test.go`의 stub 다섯과 `FastForwardTask`에 실제 의미를 준다. 각 항목마다 `core/engine/fake_git_contract_test.go`에 시나리오를 더해 가짜와 실제 `RepoGit`에 돌리고 같은 관찰을 비교한다 (fake-git-tests 3-2와 같은 방식).
 
 1. **충돌 표식 (`MergeHead`만).** `MergeHead`(Task worktree)가 충돌로 판정한 파일은 디렉터리에 git과 같은 꼴로 쓴다: `<<<<<<< HEAD\n<ours>=======\n<theirs>>>>>>>> <label>\n` (label은 계약 테스트로 실제와 맞춘다; 비교는 표식 줄의 유무와 양쪽 내용 순서로 한다). integration `Merge`는 바꾸지 않는다: 실제 `abortMerge`(`core/gitops/integration.go:74`)가 원래 tree로 되돌리고 pending을 지우며, 기존 `contractConflict`(`fake_git_contract_test.go:306`)가 이것을 검사한다. 계약: 같은 파일을 서로 다르게 바꾼 두 branch를 `MergeHead` → 디렉터리 파일에 `<<<<<<<`·`=======`·`>>>>>>>` 줄이 있고 양쪽 내용이 그 순서로 있다.
-2. **`ResolveBudgetConflict`.** 충돌 파일이 `theora.budget.json` 하나면(다른 충돌 파일이 있으면 그것은 그대로 두고 budget만) 양쪽 commit의 budget JSON을 읽어 키마다 큰 값으로 쓰고, 그 파일을 충돌 목록에서 빼고 `true`를 돌려준다. 어느 쪽이든 형식이 잘못되면(키 집합이 다르거나 정수가 아니거나 1 미만) 파일을 그대로 두고 `false`. 정확한 검증 규칙은 `gitops.parseMergeBudget`과 같아야 하며, 계약 테스트가 유효 1종·무효 1종으로 묶는다.
+2. **budget 병합 (대체됨).** Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget). 가짜의 자동 해소 구현과 유효·무효 계약 시나리오는 line-budget §1b가 지운다.
 3. **`Salvage(path, base, patch)`** (실제 `core/gitops/changes.go:80-103`). `patch` 경로에 worktree 디렉터리와 `base` commit 파일의 차이를 쓰고 **patch 파일의 바이트 수**를 돌려준다. 차이가 없으면 빈 파일을 만들고 0. 내용 형식은 git diff가 아니어도 된다. 계약: 두 backend 모두 차이 있음 → 파일 있고 반환값 > 0이며 반환값 = 파일 크기; 차이 없음 → 빈 파일과 0.
 4. **`UpstreamLog(from, to)`** (실제 `core/gitops/merge_head.go:73`: `git log --oneline --abbrev=12 -n 50 from..to`). `to`에서 닿고 `from`에서 닿지 않는 commit 전부(두 parent 모두 따라간다)를 실제와 같은 순서(commit 시각 역순; 가짜는 생성 순서 역순)로 최대 50개, 줄마다 `<id 앞 12자> <메시지 첫 줄>`로 돌려준다. 없으면 nil. 가짜 commit에 `message`를 둔다 (`Capture`의 message, 테스트 접근자 `f.commit`은 빈 문자열 또는 인자). 계약: 병합 commit이 낀 이력에서 두 backend의 줄 수와 메시지 부분이 같다 (id 부분은 12자 16진수인지만 본다).
 5. **설계 메서드** (실제: `core/gitops/goal_branch.go:40-130`). `PrepareGoalDesign(start)`는 `start` commit을 head로 하는 detached integration worktree(실제 디렉터리, 파일은 그 commit의 것)를 만들고 경로를 돌려준다 (이미 있으면 지우고 다시). `CommitGoalDesign(worktree, goal, body)`는 goal id를 실제와 같이 검사하고, 그 worktree에 `docs/design/<goal>.md`를 `body`(CRLF→LF)로 쓰고 parent=worktree head, 메시지 `Design <goal>\n\nDesign-Hash: <sha256(body) hex>`인 commit을 만들어 worktree head를 옮기고 id를 돌려준다 (branch는 옮기지 않는다; 실제도 detached worktree에 commit하고 push는 엔진이 한다). `LatestDesignHash(goal, head)`는 `head`의 조상 중 메시지 첫 줄이 정확히 `Design <goal>`인 가장 최근 commit의 `Design-Hash:` 값을, 없으면 `""`를 돌려준다. 가짜 commit에 `message`를 둔다(4항과 공유).
 6. **`FastForwardTask`** (실제 `core/gitops/task_forward.go:20-45`). 지금 가짜는 checkout에 넘겨 이미 옮겨진 HEAD를 거절한다 (`fake_git_test.go:811`). 실제처럼: `commit`이 worktree head의 조상이거나 같으면 파일을 건드리지 않고 성공(재시작 뒤 같은 호출, head 뒤에 dirty 편집이 있어도), head가 `previous`가 아니면 오류, 아니면 ff로 head와 파일을 옮긴다. `FastForwardCheckout`의 더 엄격한 검사는 그대로 둔다. 이것이 "가짜 merged continuation에서 실패" 묶음의 원인이다 (r1 리뷰). 계약: 같은 호출 두 번, dirty 편집이 있는 후손 head, 관계없는 head 거절.
-7. **파일 나누기.** `fake_git_test.go`는 이미 논리 899줄로 900줄 상한(`internal/structurecheck/metrics.go:18`)에 닿았다. 이 Task가 책임별로 나눈다: 병합·충돌·budget은 새 `fake_git_merge_test.go`, 설계 commit·`UpstreamLog`·`Salvage`는 새 `fake_git_history_test.go`. 계약 시나리오도 `fake_git_contract_test.go`가 상한에 닿으면 새 `fake_git_contract_more_test.go`에 둔다.
+7. **파일 나누기.** `fake_git_test.go`는 이미 논리 899줄로 900줄 상한(`internal/structurecheck/metrics.go:18`)에 닿았다. 이 Task가 책임별로 나눈다: 병합·충돌은 새 `fake_git_merge_test.go`, 설계 commit·`UpstreamLog`·`Salvage`는 새 `fake_git_history_test.go`. 계약 시나리오도 `fake_git_contract_test.go`가 상한에 닿으면 새 `fake_git_contract_more_test.go`에 둔다.
 8. 이 Task는 기존 테스트를 옮기지 않는다.
 
-**완료 조건.** `TestFakeGitContract`에 위 여섯의 시나리오가 fake·real 두 변형으로 통과. gate exit 0 (structurecheck 포함). 변경 허용 경로: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`, 새 `core/engine/fake_git_merge_test.go`, 새 `core/engine/fake_git_history_test.go`, 새 `core/engine/fake_git_contract_more_test.go`, `theora.budget.json`(§3.1 예산을 측정값으로 올릴 때만, touches 아님). touches: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`. deps: 없음.
+**완료 조건.** `TestFakeGitContract`에 위 시나리오(budget 병합 제외)가 fake·real 두 변형으로 통과. gate exit 0 (structurecheck 포함). 변경 허용 경로: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`, 새 `core/engine/fake_git_merge_test.go`, 새 `core/engine/fake_git_history_test.go`, 새 `core/engine/fake_git_contract_more_test.go`, `theora.budget.json`(§3.1 예산을 측정값으로 올릴 때만, touches 아님). touches: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`. deps: 없음.
 
 ## 4. 실제 git 테스트를 줄인다 (`real-git-trim`, 테스트만)
 
@@ -110,7 +108,7 @@
 | `real-git-trim` | 테스트 | 0 | `fake-git-more` |
 | `goal-review` | (엔진이 붙인다) | | 전부 |
 
-- `gitops-budget-table` brief — 왜: gitops 패키지 wall 151 s 중 107 s가 잘못된 budget 20종을 실제 저장소로 하나씩 병합하는 직렬 테스트다. 무엇을: 검증 표는 `parseMergeBudget` 단위 테스트로, 실제 병합은 양쪽 하나씩만 남기고, 나머지 직렬 matrix는 병렬로 돈다. 어떻게: `_test.go`만 고친다.
+- `gitops-budget-table` brief — 당시 budget 검증 표 전환은 line-budget §1b로 대체되었다. Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget). 나머지 직렬 matrix는 병렬로 돈다.
 - `main-remote-cache` brief — 왜: 엔진의 git 호출 34%가 `goalHead`마다 main upstream 이름을 다시 묻는 것이다 (운영 tick도 같다). 무엇을: 처음 성공한 upstream 이름을 Engine이 기억한다. 어떻게: `mainRemote`에 mutex로 지키는 값 하나, 실패는 기억하지 않는다.
-- `fake-git-more` brief — 왜: 가짜 Git의 stub 다섯과 `FastForwardTask` 차이 때문에 26개 테스트가 실제 git에 남아 있다. 무엇을: 충돌 표식·budget 자동 해결·Salvage·UpstreamLog·설계 commit·FastForwardTask를 실제와 같은 의미로 구현한다. 어떻게: 항목마다 계약 시나리오로 실제 `gitops.Repo`와 묶고, 900줄 상한 때문에 파일을 책임별로 나눈다.
+- `fake-git-more` brief — 왜: 가짜 Git의 stub 다섯과 `FastForwardTask` 차이 때문에 26개 테스트가 실제 git에 남아 있다. 무엇을: 충돌 표식·Salvage·UpstreamLog·설계 commit·FastForwardTask를 실제와 같은 의미로 구현한다. Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget). 어떻게: 항목마다 계약 시나리오로 실제 `gitops.Repo`와 묶고, 900줄 상한 때문에 파일을 책임별로 나눈다.
 - `real-git-trim` brief — 왜: engine 테스트 시간의 95%가 실제 git 테스트다. 무엇을: stub 때문에 남은 묶음을 가짜로 옮기고 필수 matrix는 git 동작이 다른 변형만 실제로 돈다. 어떻게: 같은 helper에 fixture 생성 함수를 넘기고, 실제 변형 목록을 `TestRealGitVariants`가 지킨다.

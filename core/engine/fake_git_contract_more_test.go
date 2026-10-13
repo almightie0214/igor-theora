@@ -3,13 +3,11 @@ package engine
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
-	"testing"
 
 	"github.com/almightie0214/igor-theora/core/gitops"
 )
@@ -26,48 +24,6 @@ func contractMarkers(c *gitContract) []any {
 	closing := strings.Index(body, ">>>>>>> "+right+"\n")
 	return []any{strings.Join(files, ","), opening == 0, opening < ours && ours < middle,
 		middle < theirs && theirs < closing, closing >= 0, c.treeHead(path) == left && c.git.PendingMerge(c.ctx, path)}
-}
-
-const contractBudgetLeft = `{"core_lines":10,"core_package_lines":30,"cmd_theora_lines":10,"core_packages":30,"sqlite_tables":10}`
-const contractBudgetRight = `{"sqlite_tables":30,"core_packages":10,"cmd_theora_lines":30,"core_package_lines":10,"core_lines":30}`
-
-func contractBudget(c *gitContract, invalid bool) []any {
-	path, other := c.tree("left", c.base), c.tree("right", c.base)
-	leftBody := contractBudgetLeft
-	if invalid {
-		leftBody = strings.Replace(leftBody, `"core_lines":10`, `"core_lines":null`, 1)
-	}
-	c.write(path, "theora.budget.json", leftBody+"\n")
-	c.write(path, "base.txt", "left\n")
-	left := c.capture(path)
-	c.write(other, "theora.budget.json", contractBudgetRight+"\n")
-	c.write(other, "base.txt", "right\n")
-	right := c.capture(other)
-	files, err := c.git.MergeHead(c.ctx, path, right)
-	c.must(err)
-	before, otherBefore := c.disk(path, "theora.budget.json"), c.disk(path, "base.txt")
-	resolved, err := c.git.ResolveBudgetConflict(c.ctx, path)
-	c.must(err)
-	after := c.disk(path, "theora.budget.json")
-	otherAfter := c.disk(path, "base.txt")
-	validContent := after == before
-	if !invalid {
-		var values map[string]int
-		c.must(json.Unmarshal([]byte(after), &values))
-		validContent = len(values) == 5
-		for _, value := range values {
-			validContent = validContent && value == 30
-		}
-	}
-	listed, err := c.git.ConflictFiles(c.ctx, path)
-	c.must(err)
-	pending, unchangedHead := c.git.PendingMerge(c.ctx, path), c.treeHead(path) == left
-	again, err := c.git.ResolveBudgetConflict(c.ctx, path)
-	c.must(err)
-	c.must(c.git.AbortMerge(c.ctx, path))
-	return []any{strings.Join(files, ","), resolved, validContent, strings.Join(listed, ","), pending,
-		unchangedHead, c.disk(path, "base.txt") == "left\n", again,
-		otherBefore == otherAfter && otherAfter == "<<<<<<< HEAD\nleft\n=======\nright\n>>>>>>> "+right+"\n", c.disk(path, "theora.budget.json") == leftBody+"\n"}
 }
 
 func contractSalvage(c *gitContract) []any {
@@ -267,27 +223,4 @@ func contractTaskForward(c *gitContract) []any {
 	strictErr := bound.FastForwardCheckout(c.ctx, path, next, c.base)
 	return []any{moved, repeated, dirtyTarget, descendantHead, descendantDisk, refused, headIntact, diskIntact,
 		strictErr != nil && c.treeHead(path) == descendant, c.head(c.git) == c.base}
-}
-
-func TestFakeGitBudgetValidation(t *testing.T) {
-	t.Parallel()
-	cases := []string{
-		`[]`, `null`, `{}`, contractBudgetLeft + ` {}`,
-		strings.Replace(contractBudgetLeft, `"core_lines":10`, `"extra":10`, 1),
-		strings.Replace(contractBudgetLeft, `"core_lines":10`, `"core_lines":10,"core_lines":20`, 1),
-		strings.Replace(contractBudgetLeft, `"core_lines":10`, `"core_lines":0`, 1),
-		strings.Replace(contractBudgetLeft, `"core_lines":10`, `"core_lines":-1`, 1),
-		strings.Replace(contractBudgetLeft, `"core_lines":10`, `"core_lines":1.5`, 1),
-		strings.Replace(contractBudgetLeft, `"core_lines":10`, `"core_lines":"10"`, 1),
-		strings.Replace(contractBudgetLeft, `"core_lines":10`, `"core_lines":null`, 1),
-	}
-	for _, body := range cases {
-		if _, _, err := fakeParseBudget([]byte(body)); err == nil {
-			t.Errorf("accepted invalid budget %s", body)
-		}
-	}
-	keys, values, err := fakeParseBudget([]byte(contractBudgetLeft))
-	if err != nil || len(values) != 5 || !slices.Equal(keys, []string{"core_lines", "core_package_lines", "cmd_theora_lines", "core_packages", "sqlite_tables"}) {
-		t.Fatalf("valid budget: %v %v %v", keys, values, err)
-	}
 }

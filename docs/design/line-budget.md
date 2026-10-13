@@ -8,7 +8,7 @@
 
 **관측.**
 - 상한 값이 저장소 파일(`theora.budget.json`)에 있고 `core/policy`의 `TestPolicyLineBudget`이 gate에서 후보 tree의 그 파일과 측정값을 비교한다. 그래서 코드를 늘리는 Task마다 파일을 고쳐야 한다 (DESIGN §3.1 "막히면 그 Task가 측정값으로 올린다"). 허용 경로에 빠지면 사람이 승인하고(Maestro run 2167·3742·3745·3921), 넣으면 검토 없이 오른다.
-- 여러 Task가 같은 파일을 고쳐 병합 충돌이 나므로 엔진에 키별 최대값 자동 해소가 있다 (G-114 budget-merge: `gitops.ResolveBudgetConflict`, 호출 `core/engine/capture_sync.go:115`, `conflict.go:158`·`:171`). 값을 측정값과 같게 맞추므로 다른 Task가 먼저 착륙하면 병합 tree가 그 차이만큼 넘친다 (2026-10-12 T-287 run 3758·3759 `23262 > 23245`).
+- 과거 여러 Task가 같은 파일을 고쳐 병합 충돌이 났다 (G-114 budget-merge). 값을 측정값과 같게 맞춰 다른 Task가 먼저 착륙하면 병합 tree가 그 차이만큼 넘쳤다 (2026-10-12 T-287 run 3758·3759 `23262 > 23245`). Task는 `theora.budget.json`을 바꾸지 않으므로 병합 충돌이 없다 (line-budget).
 - `core/policy`의 `ReadBudget`·`MeasureBudget`(`core/policy/budget.go:34`·`:83`)은 production 코드이며 콘솔 설정의 코드 예산 카드가 이미 쓴다 (`cmd/theora/console_settings.go:86`).
 - Maestro 자동 run은 Task 평생 5회다 (`docs/core/design/17-05-maestro.md:21`, `core/engine/maestro_tell.go:27-30`, `store.CountAutomaticMaestroRuns`). 성공한 판단도 세므로, 앞선 질문에 잘 답한 Task는 나중 막힘에서 Maestro가 판단하지 못한다.
 

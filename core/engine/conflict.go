@@ -155,8 +155,7 @@ func (e *Engine) moveConflictTree(ctx context.Context, a *attemptState) error {
 		return e.adoptConflictCommit(ctx, a, repo, head, next)
 	}
 	if repo.PendingMerge(ctx, a.worktree) {
-		_, err := repo.ResolveBudgetConflict(ctx, a.worktree)
-		return err
+		return nil
 	}
 	if next.Kind == "conflict_unresolved" {
 		included, err := repo.IsAncestor(ctx, next.Base, head)
@@ -166,9 +165,6 @@ func (e *Engine) moveConflictTree(ctx context.Context, a *attemptState) error {
 	}
 	files, err := repo.MergeHead(ctx, a.worktree, next.Base)
 	if err != nil {
-		return err
-	}
-	if _, err := repo.ResolveBudgetConflict(ctx, a.worktree); err != nil {
 		return err
 	}
 	if len(files) == 0 {
