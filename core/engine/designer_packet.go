@@ -50,11 +50,7 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 	}
 	out.WriteString(designConversation(blocks))
 	out.WriteString("\n# Draft\n")
-	if len(chat.Draft) == 0 {
-		out.WriteString("아직 없음\n")
-	} else {
-		fmt.Fprintf(&out, "revision %d\n%s\n", chat.Revision, chat.Draft)
-	}
+	out.WriteString(designDraft(chat))
 	out.WriteString("\n# Goals\n")
 	if err := e.designGoals(ctx, &out); err != nil {
 		return "", nil, err
@@ -71,6 +67,13 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 		}
 	}
 	return out.String(), images, nil
+}
+
+func designDraft(chat store.DesignChat) string {
+	if len(chat.Draft) == 0 {
+		return "아직 없음\n"
+	}
+	return fmt.Sprintf("revision %d\n%s\n", chat.Revision, chat.Draft)
 }
 
 func designTextBudget(window, rest int) int {
