@@ -1,0 +1,105 @@
+# 설계 화면을 채팅처럼 쓴다 (design-chat-ui)
+
+이 파일이 이 Goal의 설계 정본이다.
+
+## 0. 목적, 관측, 결정 (2026-10-13)
+
+**목적.** 사용자 2026-10-13, 콘솔 `설계` 화면에 대해:
+
+1. 보내기 버튼을 입력창 안에 아이콘으로 넣는다.
+2. 파일 첨부.
+3. 모델 선택.
+4. 채팅 모양으로. 토큰·캐시·컨텍스트 크기는 표시한다.
+5. 초안 패널을 닫았다 열었다 할 수 있다.
+6. 전체적으로 카드형(테두리 상자)이 마음에 들지 않는다.
+
+**관측.**
+
+- 화면은 `cmd/theora/console/design.js`(97줄) 하나다. 세 열(`aside.design-list`, `section.design-conversation`, `section.design-draft`)이 각각 `border:1px solid var(--line);border-radius:8px` 상자다 (`console.css:28`). 다른 화면은 이 규칙을 쓰지 않는다.
+- 턴마다 `사용자 · 시각` / `설계자 · 시각` 머리와 `비캐시 입력 N · 출력 M 토큰` 줄이 붙는다 (`design.js:4,16-17`). 캐시 입력, 모델, 컨텍스트는 API에도 없다. `/api/design/<id>`의 turn은 `uncached`·`output`만 준다 (`console_design.go:67-82`, store `design_chats.go:259` runs JOIN).
+- 입력은 `<textarea>`와 그 아래 전체 폭 `보내기 (Ctrl+Enter)` 버튼이다. 첨부·모델 선택은 없다.
+- 모델은 `roles.designer`(없으면 maestro 상속)로만 정해진다 (`core/engine/stages.go:149` `agentModel`). run별 모델 지정 경로는 없다.
+- 요청 Item은 text만이다: `codex.Item.MarshalJSON`(`core/codex/types.go:129`)은 `input_text`/`output_text` 한 part, Claude `itemBlock`(`core/claude/encode.go:94`)은 `text` 한 block. 이미지 입력은 어느 provider에도 없다.
+- 마지막 요청의 입력 토큰(= 지금 컨텍스트 크기)은 `loop.lastInput`(`core/agent/loop.go:224`)에만 있고 `agent.Result`에 없다. 응답 `codex.Response`에는 `Provider`·`Model`이 있다.
+- `/design/send`는 공용 `consoleBody`의 64 KiB 상한을 받는다 (`console_write.go:61`).
+
+**결정.**
+
+- **첨부**: text 파일과 이미지(png·jpeg — 세 provider가 모두 받는 형식, xAI는 이 둘만 받는다). text는 packet에 넣고, 이미지는 첫 user 메시지의 image part로 보낸다. 한 턴 최대 5개, text 첨부 합계 256 KiB, 이미지 하나 5 MiB이고 긴 변 2,000px 이하(화면이 보내기 전에 줄인다. Claude는 한 요청 이미지가 20개를 넘으면 2,000px까지만 받는다), 한 턴 합계 10 MiB. 저장은 새 표 `design_attachments`(BLOB). 요청에 싣는 이미지는 이번 턴 것 전부와 지난 턴 것을 최신부터 원본 합계 15 MiB·20개까지다 (base64 약 20 MB. Claude 요청 상한 32 MB 안). text 첨부 본문도 이번 턴 것부터 지난 턴 것을 최신 순으로 그 run의 첨부 예산까지만 packet에 싣는다: `min(256 KiB, ContextTokens × 3/10, ContextTokens × 27/25 − 첨부 본문을 뺀 packet의 rune 수)` rune(0 미만이면 0). compaction 시작 기준은 `ContextTokens × 0.8` 토큰 ≈ `× 1.2` 자(`compaction_run.go:31`)이고 첫 packet은 축약되지 않으므로, 첨부를 더한 packet이 그 90%(`× 1.08` 자)를 넘지 않게 한다.
+- **모델 선택**: 모델 select의 첫 항목은 `기본 (<roles.designer 첫 모델>)`이고 값이 비어 있다 — 지금처럼 `roles.designer` 목록(fallback 포함)을 쓴다. 다른 항목은 provider·model·effort를 명시한 선택이며 턴에 저장되고 fallback 없이 그 모델만 쓴다 (사용자가 직접 골랐다). 화면은 그 대화 마지막 턴의 선택(없으면 `기본`)을 처음 선택값으로 보이고, 보이는 선택을 그대로 보낸다 (`기본`이면 `model` 생략, 아니면 명시).
+- **표시**: 설계자 답 아래 한 줄 `모델 · 입력 N (캐시 M) · 출력 K · 컨텍스트 U / W (p%)`. 대화 머리에는 합계와 마지막 컨텍스트.
+- **레이아웃**: 상자를 없애고 세 영역을 1px 세로선으로만 나눈다. 대화는 가운데 최대 폭 820px 열, 사용자 메시지는 오른쪽 말풍선, 설계자 답은 배경 없이 왼쪽 본문이다. 초안 패널은 머리의 토글 버튼으로 열고 닫는다.
+- 카드형 제거는 이 화면만이다. 다른 화면(설정의 `.card` 등)은 바꾸지 않는다.
+
+## 1. 첨부·모델·컨텍스트를 저장한다 (`design-turn-store`)
+
+1. **schema** (`core/store/schema.sql`, store open이 기존 DB에 멱등으로 더한다 — `seq.go:35`의 열 추가 방식):
+   - `design_turns`에 열 넷: `model TEXT NOT NULL DEFAULT ''`(고른 모델 JSON `{"provider","model","effort","context_tokens"}` 또는 빈 값), `answered_model TEXT NOT NULL DEFAULT ''`(답한 응답의 `provider/model`), `context_used INTEGER NOT NULL DEFAULT 0`, `context_window INTEGER NOT NULL DEFAULT 0`.
+   - 새 표 `design_attachments(id INTEGER PRIMARY KEY, turn_id INTEGER NOT NULL REFERENCES design_turns(id), name TEXT NOT NULL, mime TEXT NOT NULL, size INTEGER NOT NULL, data BLOB NOT NULL)`.
+2. **`AddDesignTurn`**(`core/store/design_chats.go:54`)은 `DesignTurnInput{Text string; Model string; Attachments []DesignAttachment}`를 받는다. 검사는 store가 한다. 첨부 검사 실패는 타입 `*DesignAttachmentError{Reason string}`(`Error()`는 `design attachment: <reason>`)으로 돌려주고 콘솔은 `errors.As`로 400을 낸다 (호출자 분기는 '첨부가 잘못됨' 하나이고 원인은 Reason에 있다 — DESIGN §3.2의 sentinel 재사용 금지에 걸리지 않는다):
+   - text 규칙은 지금 그대로 (비어 있지 않음, 32 KiB 이하).
+   - 첨부 5개 이하. `name`은 1–200 byte, `/`·`\`·NUL 없음. `mime`은 `text/plain`(text 파일은 모두 이 값으로 저장)·`image/png`·`image/jpeg` 중 하나.
+   - text 첨부는 UTF-8이고 NUL이 없으며 한 턴 text 첨부 합계 256 KiB 이하. 이미지는 5 MiB 이하이고 `net/http.DetectContentType` 결과가 같은 mime이며 `image.DecodeConfig`(`image/png`·`image/jpeg` 등록)로 읽은 가로·세로가 모두 2,000 이하.
+   - 한 턴 첨부 합계 10 MiB 이하.
+   - 턴·첨부는 한 transaction.
+3. **`AnswerDesignTurn`·`FailDesignTurn`**은 `DesignTurnMeta{AnsweredModel string; ContextUsed, ContextWindow int64}`를 더 받아 같은 UPDATE에서 쓴다.
+4. **읽기**: `DesignChat`의 턴에 `Cached`(`runs.cached_input_tokens`), `Model`, `AnsweredModel`, `ContextUsed`, `ContextWindow`, `Attachments []DesignAttachmentInfo{ID, Name, Mime, Size}`(data 없이)를 더한다. `DesignAttachments(ctx, chat) ([]DesignAttachment, error)`는 그 대화의 첨부 전체를 턴·id 순으로 data와 함께 준다 (engine packet용). `DesignAttachmentData(ctx, id)`는 하나를 준다 (화면의 이미지 미리보기용).
+5. 테스트 `core/store/design_attachments_test.go`(새 파일, `t.Parallel()`): `TestStoreDesignAttachments` — text 1 + png 1 저장 뒤 읽기(목록에 data 없음, `DesignAttachments`는 순서와 바이트가 같다), 위 거부 규칙 각각(6개 초과, 이름 `a/b`, mime 불일치, `image/webp`, text NUL, text 합계 257 KiB, 2,001px png, 합계 초과), 거부 때 턴도 생기지 않음. `TestStoreDesignTurnMeta` — Answer·Fail이 meta를 쓰고 `Cached`가 run JOIN 값이다. 옛 schema DB를 열면 열과 표가 생긴다.
+6. 문서: `docs/core/design/05-storage.md` schema 블록에 열 넷과 표 하나 (`TestSchemaMatchesDesign`).
+
+**완료 조건.** gate exit 0. 위 테스트와 기존 store 테스트 통과. 변경 허용 경로: `core/store/schema.sql`, `core/store/store.go`, `core/store/seq.go`, `core/store/design_chats.go`, `core/store/design_attachments.go`, `core/store/design_attachments_test.go`, `core/store/design_chats_test.go`, `core/store/store_test.go`, `core/engine/designer.go`(새 signature에 맞춘 호출만, meta는 빈 값), `cmd/theora/console_design.go`(새 signature에 맞춘 호출만), `cmd/theora/console_design_test.go`, `docs/core/design/05-storage.md`, `theora.budget.json`. touches: `core/store/schema.sql`, `core/store/store.go`, `core/store/design_chats.go`, `docs/core/design/05-storage.md`. deps: 없음.
+
+## 2. 요청에 이미지를 싣고 마지막 응답을 결과에 남긴다 (`image-input`)
+
+1. `codex.Item`(`core/codex/types.go:42`)에 `Images []Image` (`type Image struct{ Mime string; Data []byte }`). `role=user` message에만 쓴다. `Item.UnmarshalJSON`(`types.go:160`)은 2항의 `input_image` part를 `Images`로 되살린다 — designer의 Sink 경로가 요청을 역직렬화·재직렬화해 원본과 비교하므로(`core/engine/stages.go:98`, `core/agent/request_emit.go:153-185`) 왕복이 바이트 그대로여야 한다.
+2. Responses 인코딩(`Item.MarshalJSON`, codex·xAI 공용): user message의 content는 `input_text` part 뒤에 이미지마다 `{"type":"input_image","image_url":"data:<mime>;base64,<data>"}`. 이미지가 없으면 지금과 바이트가 같다.
+3. Claude 인코딩(`core/claude/encode.go` `itemBlock`): user message는 text block 뒤에 이미지마다 `{"type":"image","source":{"type":"base64","media_type":<mime>,"data":<base64>}}`. 이미지가 없으면 지금과 같다. (`itemBlock`이 block 하나를 돌려주는 모양이면 block 목록을 돌려주게 바꾼다.)
+4. `agent.Spec`에 `Images []codex.Image`. `Run`이 첫 user Item(`loop.go:56`)에 붙인다. `Prior`가 있는 run(이어하기)에는 붙이지 않는다.
+5. `agent.Result`에 `Last struct{ Provider, Model string; Input int }`: 마지막 응답의 `Provider`·`Model`·`Usage.Input` (`loop.go:224` `lastInput`을 쓰는 자리).
+6. 입력 크기 계산(`inputChars` 등 compaction·`MaxInputChars` 검사)은 이미지를 세지 않는다 (text 기준 상한이다).
+7. 테스트 `core/codex/image_test.go`, `core/claude/image_test.go`, `core/agent/image_test.go`(새 파일, `t.Parallel()`): 이미지 있는 user Item의 JSON 모양 두 provider, 이미지 없는 Item의 바이트가 바뀌지 않음, `Spec.Images`가 첫 요청 user Item에 실리고 두 번째 요청에도 대화 이력으로 남음, `Result.Last`가 마지막 응답 값, 이미지 있는 Item의 Marshal → Unmarshal → Marshal 바이트가 같고 Sink(`request_emit`)를 쓰는 run에서 이미지 요청이 `internal_error` 없이 나간다.
+
+**완료 조건.** gate exit 0. 위 테스트와 기존 codex·claude·agent 테스트 통과. 변경 허용 경로: `core/codex/types.go`, `core/codex/image_test.go`, `core/claude/encode.go`, `core/claude/image_test.go`, `core/agent/types.go`, `core/agent/loop.go`, `core/agent/request_emit.go`, `core/agent/image_test.go`, `theora.budget.json`. touches: `core/codex/types.go`, `core/claude/encode.go`, `core/agent/types.go`, `core/agent/loop.go`. deps: 없음.
+
+## 3. designer run이 고른 모델과 첨부를 쓰고 컨텍스트를 남긴다 (`design-turn-run`)
+
+1. `designSpec`(`core/engine/designer.go:80`): 턴의 `Model`이 비어 있지 않으면 `spec.ProviderName`·`Model`·`Effort`·`ContextTokens`를 그 값으로, `ServiceTier`는 빈 값, `Fallback`은 nil, `Limits.MaxInputChars`는 `ContextTokens * 12 / 5`(`stages.go:92`와 같은 식)로 다시 계산한다. 비어 있으면 지금 그대로.
+2. `designPacket`(`core/engine/designer_packet.go:16`): `# Message` 뒤에 `# Attachments` 절. 그 대화의 첨부를 턴 순서로, text는 `## <turn id> <name>` + 본문 fenced block, 이미지는 `## <turn id> <name> (이미지, 요청에 첨부)` 한 줄. text 본문은 이번 턴 것부터 지난 턴 것을 최신 순으로 첨부 예산(`designTextBudget(window, rest int) int` = `max(0, min(262144, window*3/10, window*27/25 − rest))`, `rest`는 text 본문 없이 만든 packet — 첨부 줄은 모두 `본문은 이번 요청에 없음` 모양으로 센다 — 의 rune 수)을 넘지 않는 데까지 파일 단위로 싣고 (예산을 넘는 파일은 건너뛰고 다음 파일을 본다), 싣지 못한 text는 `## <turn id> <name> (본문은 이번 요청에 없음)` 한 줄. 첨부가 없으면 절을 쓰지 않는다. `# Conversation`의 지난 턴에는 첨부 이름만 `(첨부: a.md, b.png)` 한 줄로 붙인다. `spec.Images`에는 이번 턴 이미지 전부와 지난 턴 이미지를 최신부터 원본 합계 15 MiB(`designImageBytes`)와 20개를 넘지 않는 데까지 싣고 (요청 안 순서는 턴·id 오름차순), 싣지 못한 이미지 줄은 `(이미지, 이번 요청에 없음)`으로 쓴다.
+3. `runDesigner`: 답·실패를 쓸 때 meta = `Result.Last.Provider + "/" + Result.Last.Model`, `Result.Last.Input`, `spec.ContextTokens`.
+4. 테스트 `core/engine/designer_attach_test.go`(새 파일, `t.Parallel()`, 기존 designer 테스트 fixture): 모델을 고른 턴은 그 provider·model·effort로 요청하고 fallback이 없다, 안 고른 턴은 `roles.designer`; text 첨부 본문과 이미지 줄이 packet에 있고 이미지가 요청 user Item에 실린다; 지난 턴 이미지가 15 MiB나 20개를 넘으면 오래된 것부터 빠지고 그 줄이 `이번 요청에 없음`이다; `designTextBudget` 표 테스트(window 200,000·rest 10,000 → 60,000; rest 190,000 → 26,000; rest 220,000 → 0; window 1,000,000·rest 0 → 262,144); `ContextTokens=200000`이고 나머지가 작으면 70,000 rune 파일은 `본문은 이번 요청에 없음`, 10,000 rune 파일은 실린다; 예산을 넘는 지난 턴 text는 오래된 것부터 빠진다; 모델을 고른 턴의 `MaxInputChars`가 고른 window 기준이다; 답한 턴의 `answered_model`·`context_used`·`context_window`.
+
+**완료 조건.** gate exit 0. 위 테스트와 기존 designer 테스트 통과. 변경 허용 경로: `core/engine/designer.go`, `core/engine/designer_packet.go`, `core/engine/designer_attach_test.go`, `core/engine/designer_test.go`, `theora.budget.json`. touches: `core/engine/designer.go`, `core/engine/designer_packet.go`. deps: `design-turn-store`, `image-input`.
+
+## 4. 채팅 화면 (`design-chat-screen`)
+
+**API** (`cmd/theora/console_design.go`):
+
+1. `POST /design/send` 본문: `{chat, text, model?, attachments?: [{name, mime, data(base64)}]}`. 이 경로만 본문 상한 16 MiB (`consoleBody`에 상한 인자를 더하고 다른 경로는 64 KiB 그대로). `model`은 `{provider, model, effort}`이며 `consoleModelChoices`의 목록에 있는 provider·model이고 effort가 설정 Role 카드가 받는 값이어야 한다 (아니면 400). 저장할 때 `context_tokens`는 서버가 이 순서로 정한다: (a) `roles.designer` 항목 중 같은 provider·model에 `context_tokens`가 있으면 그 값, (b) `config.ResolveContextTokens("designer", config.Role{Provider, Model}, catalog)`(catalog·내장 표), (c) 다른 역할 항목 중 같은 provider·model의 `context_tokens` 중 가장 작은 값. 0이거나 오류이면 400 `이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요`. 첨부 검사는 store(1절)의 오류를 400으로.
+2. `GET /api/design/<id>`의 turn에 `cached`, `model`(고른 값 객체 또는 null), `answered_model`, `context_used`, `context_window`, `attachments`(`id, name, mime, size`); chat에 `cached` 합계와 `context_used`·`context_window`(마지막 답한 턴 값).
+3. `GET /api/design/attachment/<id>`: 그 첨부의 바이트를 mime으로 (`Content-Disposition: inline`, `X-Content-Type-Options: nosniff`). text도 `text/plain; charset=utf-8`. 같은 Sec-Fetch-Site 검사.
+
+**화면** (`cmd/theora/console/design.js`, `console.css`의 design 규칙):
+
+1. **상자 제거.** `.design-layout`의 세 영역은 테두리·radius·padding 상자가 아니다. 왼쪽 목록(폭 240px)과 오른쪽 초안(폭 440px)은 안쪽 경계에 1px 세로선만 있고, 가운데 대화가 남은 폭을 채운다. 높이는 화면 끝까지이고 각 영역이 따로 스크롤한다.
+2. **대화 머리** (가운데 위, 한 줄): 제목, 합계 `입력 N (캐시 M) · 출력 K · 컨텍스트 U / W (p%)`, 오른쪽 끝 초안 토글 아이콘 버튼 `id="design-draft-toggle"`(`aria-expanded`, title `초안 열기`/`초안 닫기`). 토큰 수는 1,000 이상이면 `12.3k`.
+3. **메시지.** 메시지 열은 최대 820px로 가운데. 사용자 메시지는 오른쪽 정렬 말풍선(배경 `var(--bg-sub)`, radius 14px, 최대 폭 80%)과 그 아래 첨부 칩(이름·크기, 이미지는 썸네일 높이 96px, 클릭하면 `/api/design/attachment/<id>`를 새 탭). 설계자 답은 배경 없이 왼쪽 본문(`V.md`)이고 아래에 작은 회색 한 줄 `answered_model · 입력 N (캐시 M) · 출력 K · 컨텍스트 U / W (p%)`. `사용자 ·`/`설계자 ·` 머리 줄은 없애고 시각은 메시지 위에 마우스를 올리면 보이는 title로. 답하는 중이면 왼쪽에 점 세 개 애니메이션과 `설계자가 답하는 중입니다`; 엔진이 꺼져 있으면 지금 문장; 오류는 빨간 한 줄.
+4. **입력창** (가운데 아래, 메시지 열과 같은 폭): 테두리 radius 14px 상자 하나 안에 위에서부터 (a) 첨부 칩 줄(각 칩에 × 제거), (b) `textarea#design-text`(테두리 없음, 1–10줄 자동 높이), (c) 아래 줄: 왼쪽 클립 아이콘 버튼 `id="design-attach"`(숨긴 `input type=file multiple`, accept는 `image/png,image/jpeg`와 `text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml,.sql,.css,.html,.txt,.log`), 모델 select `id="design-model"`과 effort select `id="design-effort"`, 오른쪽 끝 원형 보내기 아이콘 버튼 `id="design-send"`(위쪽 화살표 SVG, `aria-label="보내기 (Ctrl+Enter)"`). 입력창 밖의 전체 폭 버튼은 없다. 이미지는 긴 변이 2,000px를 넘으면 canvas로 2,000px로 줄여 같은 mime으로 다시 만든다 (jpeg 품질 0.9). 클라이언트도 1절의 개수·크기 규칙을 먼저 검사하고 text 파일이 UTF-8로 읽히지 않으면 칩을 만들지 않고 오류를 보인다. 이미지 붙여넣기(paste 이벤트의 이미지 파일)도 첨부로 받는다. Ctrl+Enter로 보낸다. 답하는 중이면 보내기는 비활성.
+5. **모델 select**: 첫 항목 `기본 (<roles.designer 첫 모델>)`(값 없음), 그 뒤는 설정 Role 카드의 모델 메뉴와 같은 목록이다: Role 화면처럼 `/api/settings/models`(provider 실시간 조회, `console.js:422`)를 불러 `/api/settings`의 `models_shown`이 있으면 그 목록으로 거른다. 조회 전에는 `/api/settings`의 `models`로 먼저 그린다. 처음 선택값은 그 대화 마지막 턴의 `model`, 없으면 `기본`. 보내기는 보이는 선택을 그대로 보낸다: `기본`이면 `model` 생략, 아니면 provider·model·effort 명시. `기본`일 때 effort select는 비활성.
+6. **초안 패널**: 토글로 열고 닫는다. 상태는 브라우저 `localStorage` `theora.design.draft`(`open`/`closed`, 읽기·쓰기 try/catch); 저장 값이 없으면 초안이 있을 때 열림, 없을 때 닫힘. 닫히면 대화가 그 폭을 쓴다. 패널 안은 지금처럼 머리 `초안 r<n>`·`Goal로 등록`·탭(설계·Task·JSON)이며 상자 테두리는 없다.
+7. 폭 1000px 미만: 목록은 위 가로 줄(대화 제목 칩), 초안 패널은 열면 대화 위에 덮는 오른쪽 패널(폭 100%, 닫기 버튼).
+8. 기존 동작은 그대로다: 입력 중 text·스크롤 위치 보존(`draw`), 등록 확인 dialog, 오류 문장들.
+
+**테스트** (`cmd/theora/console_design_test.go`): `TestConsoleDesignSend`에 model(목록 밖 → 400, 정상 → 턴에 `context_tokens` 포함 저장, designer 항목의 `context_tokens`가 catalog보다 우선, catalog에 없고 두 역할에 200,000·1,000,000이 있으면 200,000, window를 모르는 모델 → 400), 첨부(정상 png·text, mime 불일치 400, 64 KiB 넘는 본문이 이 경로에서는 받아지고 다른 쓰기 경로에서는 여전히 거부), `TestConsoleDesignAttachment`(바이트·mime·nosniff, 없는 id 404, cross-site 403), `TestConsoleDesignAPI`에 새 필드. `TestConsoleDesignScreen`·`TestConsoleDesignWiring`은 새 id(`design-draft-toggle`, `design-attach`, `design-model`, `design-effort`, `design-send`의 `aria-label`)와 `theora.design.draft`를 더하고, 없어진 문장(`보내기 (Ctrl+Enter)` 버튼 글자, `비캐시 입력`)의 단언을 고친다. CSS 단언: `console.css`의 `.design-layout>aside,.design-layout>section` 규칙에 `border-radius`가 없다.
+
+**완료 조건.** gate exit 0. 위 테스트 통과. 변경 허용 경로: `cmd/theora/console_design.go`, `cmd/theora/console_write.go`, `cmd/theora/console_api.go`, `cmd/theora/console_design_test.go`, `cmd/theora/console_write_test.go`, `cmd/theora/console/design.js`, `cmd/theora/console/console.css`, `cmd/theora/console/views.js`(공용 함수 재사용에 필요한 export만), `theora.budget.json`. touches: `cmd/theora/console_design.go`, `cmd/theora/console_write.go`, `cmd/theora/console_api.go`, `cmd/theora/console/design.js`, `cmd/theora/console/console.css`. deps: `design-turn-store`.
+
+## 5. 착륙 뒤
+
+- 콘솔 재빌드 뒤 브라우저로 확인: 메시지 보내기(아이콘), text·이미지 첨부, 모델 바꿔 보내기와 답 아래 모델 이름, 컨텍스트 표시, 초안 토글 유지, 1000px 미만 배치.
+
+## 6. 하지 않는 것
+
+- 다른 화면의 카드형(설정 `.card` 등)은 바꾸지 않는다.
+- PDF·zip 등 text·png·jpeg가 아닌 파일(webp·gif 포함), 실패한 턴의 다시 보내기, 턴 편집은 하지 않는다.
+- 고른 모델의 fallback 목록은 두지 않는다.
+- designer가 worktree를 만들지 못하는 문제는 Goal `designer-tree`가 고친다.
