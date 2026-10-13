@@ -316,17 +316,25 @@ func TestRoleSkillFilesValid(t *testing.T) {
 
 func TestDesignerSkillsContent(t *testing.T) {
 	t.Parallel()
+	dir := filepath.Join("..", "..", "roles", "designer", "skills")
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 2 {
+		t.Fatalf("designer skills directory has %d entries; want exactly grill.md and sketch-review.md", len(files))
+	}
 	for name, want := range map[string]struct {
 		description string
 		words       []string
 	}{
-		"brainstorm": {
-			description: "Use when the request is vague or its scope and direction are undecided; ask questions and lay out options before drafting.",
-			words:       []string{"1–3", "2–3", "cost", "recommend", "already answered", "하지 않는 것", "reply", "decided", "open questions"},
-		},
 		"grill": {
+			description: "Use until the person agrees to drafting; keep asking what must happen, for whom, and how it will be checked.",
+			words:       []string{"one question", "초안으로 작성할까요?", "확인", "2–3", "already answered", "repository", "failure", "boundaries", "recommendation", "next user message agrees"},
+		},
+		"sketch-review": {
 			description: "Use when a draft exists and the user mentions review or registration, or after a large change; attack the draft and fix what you find.",
-			words:       []string{"requirements", "tests", "file:line", "touches", "allowed", "deps", "300", "failure", "restart", "concurrent", "measured", "forbidden", "DESIGN", "overdesign", "save_draft", "reply"},
+			words:       []string{"requirements", "tests", "file:line", "touches", "allowed", "deps", "300", "failure", "restart", "concurrent", "measured", "forbidden", "DESIGN", "overdesign", "save_draft", "reply", "1. 부족한 것", "assigned gaps", "never `theora.budget.json`"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

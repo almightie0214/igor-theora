@@ -530,7 +530,10 @@ func TestDesignRunUsesRepositoryContract(t *testing.T) {
 		if n != 0 {
 			t.Error("unexpected extra request", n)
 		}
-		requireText(t, req.Instructions, string(contract), "# Skills", "brainstorm:", "grill:")
+		requireText(t, req.Instructions, string(contract), "# Skills", "grill:", "sketch-review:")
+		if strings.Contains(req.Instructions, "brainstorm:") {
+			t.Error("obsolete skill in designer instructions")
+		}
 		if len(req.Tools) == 0 || req.Tools[len(req.Tools)-1].Name != "skill" {
 			t.Error(req.Tools)
 		}
