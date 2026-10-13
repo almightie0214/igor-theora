@@ -279,7 +279,9 @@ func (e *Engine) readReviewContinuation(ctx context.Context, a *attemptState, ru
 
 func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState, runs []store.Run) (*reviewContinuation, int64, error) {
 	start := len(runs)
-	for start > 0 && runs[start-1].Stage == "review" && runs[start-1].Round == a.round {
+	// A durable completed verdict is a boundary, not an interrupted conversation.
+	// Re-reviewing it must use the findings it produced, not its old packet.
+	for start > 0 && runs[start-1].Stage == "review" && runs[start-1].Round == a.round && sameAsInterrupted(runs[start-1]) {
 		start--
 	}
 	prior := &reviewContinuation{}

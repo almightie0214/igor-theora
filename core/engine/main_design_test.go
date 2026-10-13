@@ -178,6 +178,9 @@ func TestGoalFixRestartAfterTaskVerdict(t *testing.T) {
 			if a == nil || a.round != 1 || a.entry != "review" {
 				t.Fatalf("Task verdict boundary not restored: %+v logs=%s", a, f.log.String())
 			}
+			if a.reviewPrior != nil {
+				t.Fatal("completed Task verdict continued superseded review packet")
+			}
 			if verdict == "changes_requested" && (len(a.findings) != 1 || a.findings[0].Summary != "New Task issue") {
 				t.Fatalf("Task findings overwritten: %+v", a.findings)
 			}
@@ -188,6 +191,9 @@ func TestGoalFixRestartAfterTaskVerdict(t *testing.T) {
 			reviews := runsAt(f.runs("goal-review"), "review")
 			if len(reviews) != 2 || reviews[1].Status != "succeeded" || f.task("goal-review").Attempt != 1 {
 				t.Fatal("reopened review did not complete the same attempt", reviews, f.task("goal-review"))
+			}
+			if continuedID(reviews[1]) != 0 {
+				t.Fatal("completed verdict was recorded as interrupted continuation", reviews[1])
 			}
 		})
 	}
