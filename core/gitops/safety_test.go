@@ -346,6 +346,7 @@ func TestRemoveWorktreeAfterInterruptedDeletion(t *testing.T) {
 	t.Parallel()
 	for _, branchDeleted := range []bool{false, true} {
 		t.Run(strconv.FormatBool(branchDeleted), func(t *testing.T) {
+			t.Parallel()
 			r, dir, base := repository(t)
 			path := taskTree(t, r, dir, base)
 			gitTest(t, dir, "worktree", "remove", path)
@@ -400,6 +401,7 @@ func TestInterruptedDeletionRejectsReusedLocations(t *testing.T) {
 	t.Parallel()
 	for _, occupant := range []string{"directory", "checkout", "registration"} {
 		t.Run(occupant, func(t *testing.T) {
+			t.Parallel()
 			r, dir, base := repository(t)
 			path := taskTree(t, r, dir, base)
 			gitTest(t, dir, "worktree", "remove", path)
@@ -507,6 +509,7 @@ func TestWorktreeAddRejectsCancelledAndInvalidInput(t *testing.T) {
 	t.Parallel()
 	for _, input := range []string{"cancelled", "invalid-path"} {
 		t.Run(input, func(t *testing.T) {
+			t.Parallel()
 			r, dir, base := repository(t)
 			path := filepath.Join(dir, ".theora", "worktrees", "g--t--a1")
 			ctx, cancel := context.WithCancel(context.Background())

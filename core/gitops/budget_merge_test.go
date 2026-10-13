@@ -55,6 +55,7 @@ func TestMergeResolvesBudgetConflictByMax(t *testing.T) {
 		{"ours_order", "{\n  \"sqlite_tables\": 9,\n  \"core_packages\": 12,\n  \"cmd_theora_lines\": 30,\n  \"core_package_lines\": 50,\n  \"core_lines\": 120\n}\n", budgetText(150, 70, 40), "{\n  \"sqlite_tables\": 9,\n  \"core_packages\": 12,\n  \"cmd_theora_lines\": 40,\n  \"core_package_lines\": 70,\n  \"core_lines\": 150\n}\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			r, dir, _, head, candidate := budgetBranches(t, tc.ours, tc.theirs, false)
 			path := budgetIntegration(t, r)
 			merged, err := r.Merge(context.Background(), path, head, candidate)
@@ -101,54 +102,66 @@ func TestMergeBudgetConflictWithOtherFilesStillConflicts(t *testing.T) {
 	}
 }
 
+func TestParseMergeBudgetRejectsInvalid(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, data string
+	}{
+		{"unknown_key", strings.Replace(budgetText(150, 70, 30), "\n}", ",\n  \"extra\": 1\n}", 1)},
+		{"fraction", strings.Replace(budgetText(150, 70, 30), "150", "150.5", 1)},
+		{"string", strings.Replace(budgetText(150, 70, 30), "150", "\"150\"", 1)},
+		{"zero", strings.Replace(budgetText(150, 70, 30), "150", "0", 1)},
+		{"negative", strings.Replace(budgetText(150, 70, 30), "150", "-1", 1)},
+		{"null", strings.Replace(budgetText(150, 70, 30), "150", "null", 1)},
+		{"duplicate_key", strings.Replace(budgetText(150, 70, 30), "\n}", ",\n  \"core_lines\": 170\n}", 1)},
+		{"missing_keys", `{"core_lines":150}`},
+		{"multiple_objects", budgetText(150, 70, 30) + `{}`},
+		{"array", `[150,70,30,12,9]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if _, _, err := parseMergeBudget([]byte(tc.data)); err == nil {
+				t.Fatalf("invalid budget accepted: %s", tc.data)
+			}
+		})
+	}
+}
+
 func TestMergeBudgetInvalidLeavesConflict(t *testing.T) {
 	t.Parallel()
 	valid := budgetText(120, 50, 30)
-	for _, bad := range []string{
-		strings.Replace(budgetText(150, 70, 30), "\n}", ",\n  \"extra\": 1\n}", 1),
-		strings.Replace(budgetText(150, 70, 30), "150", "150.5", 1),
-		strings.Replace(budgetText(150, 70, 30), "150", "\"150\"", 1),
-		strings.Replace(budgetText(150, 70, 30), "150", "0", 1),
-		strings.Replace(budgetText(150, 70, 30), "150", "-1", 1),
-		strings.Replace(budgetText(150, 70, 30), "150", "null", 1),
-		strings.Replace(budgetText(150, 70, 30), "\n}", ",\n  \"core_lines\": 170\n}", 1),
-		`{"core_lines":150}`,
-		budgetText(150, 70, 30) + `{}`,
-		`[150,70,30,12,9]`,
-	} {
-		for _, side := range []string{"ours", "theirs"} {
-			t.Run(fmt.Sprintf("%s_%d", side, len(bad)), func(t *testing.T) {
-				ours, theirs := valid, bad
-				if side == "ours" {
-					ours, theirs = bad, valid
-				}
-				r, _, tree, head, candidate := budgetBranches(t, ours, theirs, false)
-				path := budgetIntegration(t, r)
-				_, err := r.Merge(context.Background(), path, head, candidate)
-				var conflict *ErrMergeConflict
-				if !errors.As(err, &conflict) || !reflect.DeepEqual(conflict.Files, []string{"theora.budget.json"}) {
-					t.Fatalf("invalid budget accepted: %v", err)
-				}
-				if _, err := r.MergeHead(context.Background(), tree, head); err != nil {
-					t.Fatal(err)
-				}
-				before, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
-				if err != nil {
-					t.Fatal(err)
-				}
-				if solved, err := r.ResolveBudgetConflict(context.Background(), tree); err != nil || solved {
-					t.Fatalf("invalid prepare: %v %v", solved, err)
-				}
-				after, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
-				if err != nil || string(after) != string(before) {
-					t.Fatalf("invalid budget changed: %v", err)
-				}
-				files, err := r.ConflictFiles(context.Background(), tree)
-				if err != nil || !reflect.DeepEqual(files, []string{"theora.budget.json"}) {
-					t.Fatalf("invalid budget staged: %v %v", files, err)
-				}
-			})
-		}
+	bad := strings.Replace(budgetText(150, 70, 30), "\n}", ",\n  \"extra\": 1\n}", 1)
+	for _, side := range []string{"ours", "theirs"} {
+		t.Run(side, func(t *testing.T) {
+			ours, theirs := valid, bad
+			if side == "ours" {
+				ours, theirs = bad, valid
+			}
+			r, _, tree, head, candidate := budgetBranches(t, ours, theirs, false)
+			path := budgetIntegration(t, r)
+			_, err := r.Merge(context.Background(), path, head, candidate)
+			var conflict *ErrMergeConflict
+			if !errors.As(err, &conflict) || !reflect.DeepEqual(conflict.Files, []string{"theora.budget.json"}) {
+				t.Fatalf("invalid budget accepted: %v", err)
+			}
+			if _, err := r.MergeHead(context.Background(), tree, head); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if solved, err := r.ResolveBudgetConflict(context.Background(), tree); err != nil || solved {
+				t.Fatalf("invalid prepare: %v %v", solved, err)
+			}
+			after, err := os.ReadFile(filepath.Join(tree, "theora.budget.json"))
+			if err != nil || string(after) != string(before) {
+				t.Fatalf("invalid budget changed: %v", err)
+			}
+			files, err := r.ConflictFiles(context.Background(), tree)
+			if err != nil || !reflect.DeepEqual(files, []string{"theora.budget.json"}) {
+				t.Fatalf("invalid budget staged: %v %v", files, err)
+			}
+		})
 	}
 }
 
@@ -187,6 +200,7 @@ func TestCaptureBudgetMessageKeepsInputs(t *testing.T) {
 	t.Parallel()
 	for _, point := range []string{"before_stage", "after_stage"} {
 		t.Run(point, func(t *testing.T) {
+			t.Parallel()
 			r, dir, tree, head, _ := budgetBranches(t, budgetText(120, 50, 30), budgetText(100, 70, 30), false)
 			ctx := context.Background()
 			if _, err := r.MergeHead(ctx, tree, head); err != nil {
@@ -257,6 +271,7 @@ func TestMergeBudgetIOFailureKeepsCause(t *testing.T) {
 	t.Parallel()
 	for _, point := range []string{"message_read", "budget_write"} {
 		t.Run(point, func(t *testing.T) {
+			t.Parallel()
 			r, dir, path, head, target, cause := budgetIOFailure(t, point)
 			ctx := context.Background()
 			note, err := r.mergeBudgetNote(ctx, path, cause)
@@ -348,6 +363,7 @@ func TestBudgetInterruptedWriteStaysOutsideCapture(t *testing.T) {
 	t.Parallel()
 	for _, data := range []string{"", "{\n  \"core_lines\": 150", budgetText(120, 70, 30)} {
 		t.Run(fmt.Sprintf("bytes_%d", len(data)), func(t *testing.T) {
+			t.Parallel()
 			r, _, tree, head, candidate := budgetBranches(t, budgetText(120, 50, 30), budgetText(100, 70, 30), false)
 			ctx := context.Background()
 			if files, err := r.MergeHead(ctx, tree, head); err != nil || !containsBudget(files) {
