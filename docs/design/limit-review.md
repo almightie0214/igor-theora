@@ -15,7 +15,7 @@
 
 **결정.**
 1. 토큰·시간: implement run의 `budget_exhausted`(`Budget: "limit"`)는 attempt를 쓰지 않고 Task를 `blocked`(`budget_exhausted: …`)로 둔다. Maestro가 새 terminal tool `grant_budget`으로 **그 attempt에 한 번 더 기본 한도만큼** 주면 같은 attempt가 worktree·대화를 이어받아 계속한다. 거부는 기존 `retry`(새 attempt, 다른 접근)·`close_goal`+`add_goal`(분할)·`escalate`다. 전역 설정은 바꾸지 않는다.
-2. 코드 줄 수: 설계는 `theora.budget.json`을 허용 경로에 넣지 않는다. 막히면 implementer가 `needs_input`으로 묻고, Maestro가 salvage diff를 보고 승인하면 `update_goal`로 그 Task의 허용 경로에 `theora.budget.json`을 더한 뒤 `answer`, 거부하면 줄일 곳을 짚어 `answer`한다. 엔진 코드는 바뀌지 않는다 (허용 경로 검사가 승인 없는 인상을 막는다).
+2. 코드 줄 수: **Goal line-budget으로 옮겼다** (사용자 2026-10-13: `theora.budget.json`은 전역 규칙이고 Task는 prompt로 받는다; 엔진이 gate 전에 재서 막고, Maestro 승인 뒤 엔진이 main 상한에 더한다). 이 Goal은 토큰·시간만 다룬다. 1-6a의 budget 전용 Maestro 상한 예외는 line-budget의 `maestro-cap`(막힘마다 10회)이 대신한다.
 3. 다른 역할(reviewer·maestro·designer·briefer·curator·babysitter)의 예산과 context 예산(`Budget: "context"`)은 지금 그대로다.
 
 ## 1. 토큰·시간 예산 승인 (`budget-grant`, production)
@@ -40,12 +40,9 @@
    - **승인 (`grant_budget`)**: run마다 멈춘 지점이 다르다, salvage가 자란다, gate·리뷰 단계가 앞으로 갔다, 남은 일이 구체적이다. `reason`에는 근거와 다음 run이 집중할 곳을 쓴다.
    - **거부**: 같은 파일을 고쳤다 되돌리기를 반복한다, 같은 실패·같은 tool 호출이 되풀이된다, salvage가 자라지 않는다. → 다른 접근이 있으면 `retry`(인자 `reason`에 다음 attempt가 바꿀 접근을 쓴다), Task가 너무 크면 분할, 설계 문제면 `escalate`.
    - 횟수 제한은 없다. 매번 앞선 grant 이후의 진척만 본다.
-2. **Maestro, 코드 줄 수.** DESIGN §17.5 (b)를 바꾼다: "코드 줄 수 상한(`theora.budget.json`, §3.1)에 막힌 `needs_input`이면 salvage diff에서 늘어난 production 코드를 읽고 판단한다. **승인**: 늘어난 줄이 Task spec의 기능에 쓰였고, 기존 함수·타입과 중복되지 않고, 쓰이지 않는 분기·필드·함수나 미리 만든 확장점이 없으며, 방향이 Goal 설계와 맞다 → `update_goal`로 그 Task의 허용 경로에 `theora.budget.json`을 더하고 '측정값 <n>으로 <key>를 올린다' `answer`. 병합 tree 측정이 다른 Task의 착륙 때문에 넘친 경우도 승인. **거부**: 중복·죽은 코드·불필요한 추상화가 보이면 파일·함수를 짚어 줄이라고 `answer`. 방향이 설계와 어긋나면 `escalate`." 같은 내용을 `roles/maestro/agent.md`의 Decide-yourself 목록 (b)에 쓴다.
-3. **Implementer (`roles/implementer/agent.md`).** "코드 줄 수 상한에 막히고 `theora.budget.json`이 허용 경로에 없으면, 먼저 같은 기능을 더 적은 코드로 쓸 수 있는지 보고, 그래도 필요하면 `needs_input`으로 묻는다: 어느 키가 몇에서 몇으로, 늘어난 줄이 어디에 왜 필요한지." 허용 경로에 있으면(승인 뒤) 측정값으로 올린다.
-4. **DESIGN §3.1** 첫 단락의 "막히면 그 Task가 측정값으로 올린다"를 "막히면 Maestro가 늘어난 코드를 보고 승인한 뒤 그 Task가 측정값으로 올린다 (§17.5 (b)). 설계는 `theora.budget.json`을 허용 경로에 미리 넣지 않는다"로.
-5. **설계 작성 안내.** `roles/designer/agent.md:41`의 "Include all files the Task must change, including tests and `theora.budget.json` when needed for a budget increase"에서 `theora.budget.json` 부분을 "Do not list `theora.budget.json`; a code-size raise is approved by Maestro per Task (DESIGN §3.1, §17.5 (b))"로 바꾼다.
+2. 코드 줄 수 기준(DESIGN §3.1·§17.5 (b), implementer·designer·reviewer 계약)은 Goal line-budget의 `line-criteria`가 적는다. 이 Task는 고치지 않는다.
 
-**완료 조건.** 문서만. gate exit 0 (DESIGN 절을 읽는 테스트 포함). 변경 허용 경로: `roles/maestro/agent.md`, `roles/implementer/agent.md`, `roles/designer/agent.md`, `docs/core/design/03-budgets.md`, `docs/core/design/17-05-maestro.md`. touches: `roles/maestro/agent.md`, `docs/core/design/03-budgets.md`. deps: `budget-grant` (Maestro 계약이 새 tool 이름을 쓴다).
+**완료 조건.** 문서만. gate exit 0 (DESIGN 절을 읽는 테스트 포함). 변경 허용 경로: `roles/maestro/agent.md`, `docs/core/design/03-budgets.md`, `docs/core/design/17-05-maestro.md`. touches: `roles/maestro/agent.md`, `docs/core/design/03-budgets.md`. deps: `budget-grant` (Maestro 계약이 새 tool 이름을 쓴다).
 
 ## 3. 하지 않는 것
 
@@ -64,4 +61,4 @@
 | `goal-review` | (엔진이 붙인다) | | 전부 |
 
 - `budget-grant` brief — 왜: 토큰·시간 상한에 닿으면 판단 없이 attempt만 늘거나, 다 쓰면 사람이 전역 설정을 올리고 엔진을 재시작한다. 무엇을: implement 한도 도달을 attempt 실패가 아닌 budget blocked로 두고, Maestro(또는 사람)가 `grant_budget`으로 그 attempt에 한도를 한 번 더 주면 같은 attempt가 이어 간다. 어떻게: `Answer`와 같은 꼴의 전이·store 메서드, attempt·round의 grant 수로 한도를 곱한다.
-- `limit-criteria` brief — 왜: 상한 승인의 판단 기준이 없어 Maestro가 사람에게 넘기거나, 허용 경로에 미리 넣은 Task는 검토 없이 올린다. 무엇을: 토큰은 진척, 코드 줄 수는 비대·중복·방향으로 Maestro가 승인·거부하는 기준을 역할 계약과 DESIGN에 적는다. 어떻게: Maestro·implementer 계약, DESIGN §3.1·§17.5 (b) 문장 교체.
+- `limit-criteria` brief — 왜: 토큰 한도 승인의 판단 기준이 없으면 Maestro가 사람에게 넘긴다. 무엇을: 진척이면 grant, 맴돌면 retry(reason)·분할·escalate라는 기준을 Maestro 계약과 DESIGN에 적는다. 어떻게: Maestro 계약의 budget_exhausted 항 교체 (코드 줄 수는 line-budget Goal).
