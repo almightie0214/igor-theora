@@ -67,7 +67,7 @@ func TestJudgeRestartsAfterKeyChange(t *testing.T) {
 	if note := judgeNote(t, f, a); note == nil || !strings.Contains(note.Error, "HTTP 401") {
 		t.Fatalf("first selection: %+v", note)
 	}
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 1 || !strings.Contains(judgeNote(t, f, a).Error, "judge_unauthorized") {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 1 || !strings.Contains(judgeNote(t, f, a).Error, "judge_unauthorized") {
 		t.Fatalf("401 did not stop judging: %v requests=%d note=%+v", err, server.count(), judgeNote(t, f, a))
 	}
 	if readState(t, f).JudgeUnauthorized == nil {
@@ -75,7 +75,7 @@ func TestJudgeRestartsAfterKeyChange(t *testing.T) {
 	}
 	// A new key resumes judging in the same engine and clears the status.
 	judge.rev = "b"
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles == "" {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || a.packet.RelevantFiles == "" {
 		t.Fatalf("new key did not resume: %v requests=%d", err, server.count())
 	}
 	if readState(t, f).JudgeUnauthorized != nil {
@@ -83,7 +83,7 @@ func TestJudgeRestartsAfterKeyChange(t *testing.T) {
 	}
 	// Off or keyless: no request, no section, the attempt goes on.
 	judge.ready = false
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
 		t.Fatalf("not-ready judge was called: %v requests=%d", err, server.count())
 	}
 }
@@ -109,7 +109,7 @@ func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
 	if data, _ := os.ReadFile(filepath.Join(f.dir, ".theora", "data", "run.state")); strings.Contains(string(data), "judge_unauthorized") {
 		t.Fatal("a stale key's 401 stopped the new key")
 	}
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles == "" {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || a.packet.RelevantFiles == "" {
 		t.Fatalf("new key was not judged: %v requests=%d", err, server.count())
 	}
 	rows, err := f.db.JudgeUsageBy(f.ctx, "")
@@ -117,7 +117,7 @@ func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	judge.before = func() { judge.ready = false }
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
 		t.Fatalf("judge off mid-call: %v requests=%d", err, server.count())
 	}
 	after, err := f.db.JudgeUsageBy(f.ctx, "")
@@ -129,10 +129,10 @@ func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
 
 func checkJudgeKeySavedBeforeRequest(t *testing.T, f *fixture, a *attemptState, judge *keyedJudge, server *judgeServer) {
 	judge.ready, judge.before = true, func() { judge.rev, judge.before = "c", nil }
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 3 || readState(t, f).JudgeUnauthorized == nil {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 3 || readState(t, f).JudgeUnauthorized == nil {
 		t.Fatalf("401 of the key sent was not a stop: %v requests=%d", err, server.count())
 	}
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 3 {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 3 {
 		t.Fatalf("stopped key was sent again: %v requests=%d", err, server.count())
 	}
 }
