@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -119,7 +120,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	}
 	if err == nil {
 		result, runErr := agent.Run(ctx, spec)
-		meta = store.DesignTurnMeta{AnsweredModel: result.Last.Provider + "/" + result.Last.Model, ContextUsed: int64(result.Last.Input), ContextWindow: int64(spec.ContextTokens)}
+		meta = e.designContext(spec, result)
 		err = runErr
 		a.result = result.Maestro
 		a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
@@ -151,6 +152,40 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		e.providerMu.Unlock()
 	}
 	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(finalCtx, a, err, ""))
+}
+
+// Last describes the last main response, not a compaction delta or cumulative usage.
+func (e *Engine) designContext(spec agent.Spec, result agent.Result) store.DesignTurnMeta {
+	last := result.Last
+	if last.Provider == "" || last.Model == "" {
+		return store.DesignTurnMeta{}
+	}
+	meta := store.DesignTurnMeta{AnsweredModel: last.Provider + "/" + last.Model, ContextUsed: int64(last.Input)}
+	if last.Provider == spec.ProviderName && last.Model == spec.Model {
+		meta.ContextWindow = int64(spec.ContextTokens)
+		return meta
+	}
+	// Engine role windows are chain minima; only raw explicit entries identify
+	// the other target's window. Do not query a provider catalog here.
+	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
+	if err != nil {
+		e.deps.Logger.Warn("design context role windows unavailable", "error", err)
+	} else {
+		for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer, cfg.Roles.Designer, cfg.Roles.Babysitter, cfg.Roles.Curator} {
+			for _, entry := range role.Entries() {
+				if entry.Provider == last.Provider && entry.Model == last.Model && entry.ContextTokens > 0 && (meta.ContextWindow == 0 || int64(entry.ContextTokens) < meta.ContextWindow) {
+					meta.ContextWindow = int64(entry.ContextTokens)
+				}
+			}
+		}
+	}
+	if meta.ContextWindow == 0 {
+		window, _, err := config.ResolveContextTokens("designer", config.Role{Provider: last.Provider, Model: last.Model}, nil)
+		if err == nil {
+			meta.ContextWindow = int64(window)
+		}
+	}
+	return meta
 }
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
