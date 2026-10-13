@@ -188,15 +188,18 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return engine.Deps{}, err
 	}
 	hosting := gitops.GitHub{ProjectPath: cfg.Project.Path}
-	return engine.Deps{
+	deps := engine.Deps{
 		Judge: judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
-		MeasureLines: measureLines, ReadLineBudget: readLineBudget,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, ParentState: state["parent"],
 		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
-	}, nil
+	}
+	if err := attachLineBudget(ctx, &deps); err != nil {
+		return engine.Deps{}, err
+	}
+	return deps, nil
 }
 
 func runRoles(ctx context.Context, roles config.Roles, client func(string) (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {

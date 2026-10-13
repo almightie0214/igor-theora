@@ -17,6 +17,11 @@ func TestBudgetSubmitWithGitLineEndings(t *testing.T) {
 		t.Run(map[bool]string{false: "unchanged", true: "edited"}[edited], func(t *testing.T) {
 			t.Parallel()
 			f := newGitFixture(t, oneTask(), nil)
+			f.e.deps.ReadLineBudget = func(data []byte) (LineBudget, error) {
+				var b LineBudget
+				err := json.Unmarshal(data, &b)
+				return b, err
+			}
 			f.gitCmd("config", "core.autocrlf", "false")
 			cap, err := json.MarshalIndent(LineBudget{100, 100, 100, 12, 5, nil}, "", "  ")
 			if err != nil {

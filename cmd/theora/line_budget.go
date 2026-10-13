@@ -1,9 +1,31 @@
 package main
 
 import (
+	"context"
+
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/policy"
 )
+
+// Use §12's Theora marker from the configured branch, not an editable checkout
+// or the budget file itself: a missing budget in Theora must still fail.
+func attachLineBudget(ctx context.Context, deps *engine.Deps) error {
+	head, err := deps.Git.Head(ctx)
+	if err != nil {
+		return err
+	}
+	files, err := deps.Git.BaseTreeFiles(ctx, head)
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if file == "docs/core/REVIEW-PROTOCOL.md" {
+			deps.MeasureLines, deps.ReadLineBudget = measureLines, readLineBudget
+			break
+		}
+	}
+	return nil
+}
 
 func engineLineBudget(b policy.Budget) engine.LineBudget {
 	return engine.LineBudget{CoreLines: b.CoreLines, CorePackageLines: b.CorePackageLines, CmdTheoraLines: b.CmdTheoraLines, CorePackages: b.CorePackages, SQLiteTables: b.SQLiteTables}

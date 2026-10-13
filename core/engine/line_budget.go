@@ -233,6 +233,9 @@ func budgetPathChanged(files []string) bool {
 }
 
 func (e *Engine) checkBudgetCandidate(ctx context.Context, a *attemptState) error {
+	if e.deps.ReadLineBudget == nil {
+		return nil
+	}
 	files, err := e.deps.Git.ChangedFiles(ctx, a.base, a.candidate)
 	if err != nil {
 		return err

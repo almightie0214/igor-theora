@@ -10,6 +10,9 @@ import (
 )
 
 func (e *Engine) checkBudgetWorktree(ctx context.Context, a *attemptState) error {
+	if e.deps.ReadLineBudget == nil {
+		return nil
+	}
 	_, err := e.deps.Git.FileAt(ctx, a.base, "theora.budget.json")
 	absent := errors.Is(err, gitops.ErrFileNotFound)
 	if err != nil && !absent {
