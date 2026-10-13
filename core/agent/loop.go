@@ -466,6 +466,12 @@ func (l *loop) digestCall(call codex.Item) (bool, string, error) {
 	if err := decodeArguments(call.Arguments, &value); err != nil {
 		return false, "submit_digest rejected: " + err.Error(), nil
 	}
+	if l.spec.CheckDigest != nil {
+		if err := l.spec.CheckDigest(value.Content); err != nil {
+			l.result.RejectedDigest = &value
+			return false, "submit_digest rejected: " + err.Error() + ". Fix it and call submit_digest again.", nil
+		}
+	}
 	l.result.Kind, l.result.Digest = "submit_digest", &value
 	return true, "digest submitted", nil
 }

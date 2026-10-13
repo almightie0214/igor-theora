@@ -15,7 +15,7 @@ import (
 
 const (
 	lessonsFile          = "theora.lessons.md" // The old curator Goal is replaced in lessons-curate.
-	lessonsMaxRunes      = 12000
+	lessonsFallbackRunes = 12000
 	lessonsPairsMaxRunes = 8000
 )
 
@@ -120,9 +120,6 @@ func parseDigest(text string) (string, string) {
 func parseLessonsFormat(text, header string) (string, string) {
 	if !utf8.ValidString(text) {
 		return "", "not valid UTF-8"
-	}
-	if utf8.RuneCountInString(text) > lessonsMaxRunes {
-		return "", "exceeds 12000 runes"
 	}
 	first, body, _ := strings.Cut(text, "\n")
 	if !regexp.MustCompile(header).MatchString(strings.TrimSuffix(first, "\r")) {

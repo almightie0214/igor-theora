@@ -18,6 +18,7 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 	spec := e.agentSpecWith(ctx, a, "curator", s)
 	spec.Packet = fmt.Sprintf("# Task\n\nID: %s\nTarget: %s/%s\n\nNew through: %d (last input log line).\n\n# Current digest\n\n%s\n\n# New pairs (log order)\n\n%s",
 		a.task.ID, a.task.GoalID, a.task.ID, batch.through, batch.digest, strings.Join(batch.pairs, ""))
+	spec.CheckDigest = func(text string) error { return checkDigest(batch, text) }
 	result, err := agent.Run(ctx, spec)
 	a.usage.Input, a.usage.Output, a.usage.CachedInput = result.Usage.Input, result.Usage.Output, result.Usage.CachedInput
 	a.result = result.Digest
@@ -31,7 +32,11 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 	}
 	if err != nil {
-		a.result = map[string]any{"digest": result.Digest, "reason": err.Error()}
+		digest := result.Digest
+		if digest == nil {
+			digest = result.RejectedDigest
+		}
+		a.result = map[string]any{"digest": digest, "reason": err.Error()}
 		e.deps.Logger.Warn("curator failed", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "curate", "reason", err.Error())
 	}
 	if failure(err) == graph.ProviderRejected {
@@ -44,13 +49,20 @@ func (e *Engine) runCurator(ctx context.Context, a *attemptState, batch curatorB
 	return e.closeStage(writeCtx, a, err, "")
 }
 
-func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text string) error {
+func checkDigest(batch curatorBatch, text string) error {
 	through, err := digestThrough(text)
 	if err != nil {
 		return err
 	}
 	if through != batch.through {
 		return fmt.Errorf("digest through %d must equal input log line %d", through, batch.through)
+	}
+	return nil
+}
+
+func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text string) error {
+	if err := checkDigest(batch, text); err != nil {
+		return err
 	}
 	e.mergeMu.Lock()
 	defer e.mergeMu.Unlock()

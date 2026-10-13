@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -123,11 +124,6 @@ func badDigest(mode string) string {
 		return digestText("25.0", "Output")
 	case "overflow":
 		return digestText(strings.Repeat("9", 100), "Output")
-	case "too long":
-		return digestText("25", strings.Repeat("가", 12000))
-	case "raw CRLF over":
-		text := strings.ReplaceAll(digestText("25", "Output"), "\n", "\r\n")
-		return text + strings.Repeat("가", 12001-utf8.RuneCountInString(text))
 	default:
 		return digestText("25", "Output") + "\xff"
 	}
@@ -135,13 +131,14 @@ func badDigest(mode string) string {
 
 func TestE2ECurateRejectsBadThrough(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"old", "future", "run.index", "overflow", "too long", "raw CRLF over", "invalid UTF-8"} {
+	for _, mode := range []string{"old", "future", "run.index", "overflow", "invalid UTF-8"} {
 		t.Run(mode, func(t *testing.T) {
 			f := newCurator(t)
 			before := digestText("5", "Current")
 			f.write(".theora/lessons/digest.md", before)
 			seedCurator(f, 25)
 			text := badDigest(mode)
+			f.e.deps.Limits.MaxTotalTokens = 6 // One rejection, then exhaust on the next response.
 			if mode == "invalid UTF-8" {
 				// The provider protocol itself replaces invalid bytes in JSON;
 				// exercise the publication validator directly for that boundary.
@@ -154,7 +151,7 @@ func TestE2ECurateRejectsBadThrough(t *testing.T) {
 			checkCurator(t, f)
 			waitCurator(t, f)
 			runs := curateRuns(t, f)
-			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.InternalError || runs[0].Usage.Input != 5 {
+			if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.BudgetExhausted || runs[0].Usage.Input != 10 {
 				t.Fatalf("bad output row: %+v", runs)
 			}
 			if lessonFile(t, f, "digest.md") != before {
@@ -167,6 +164,82 @@ func TestE2ECurateRejectsBadThrough(t *testing.T) {
 			waitCurator(t, f)
 			if len(curateRuns(t, f)) != 2 {
 				t.Fatal("failed batch did not remain eligible")
+			}
+		})
+	}
+}
+
+func TestCuratorKeepsRejectedDigest(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	before := digestText("5", "Current")
+	last := digestText("26", "Last rejected content")
+	f.write(".theora/lessons/digest.md", before)
+	seedCurator(f, 25)
+	f.e.deps.Limits.MaxTotalTokens = 12 // Two rejections; the third response exceeds the budget.
+	f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n > 0 {
+			out := req.Items[len(req.Items)-1].Output
+			if !strings.HasPrefix(out, "submit_digest rejected:") || !strings.Contains(out, "must equal input log line 25") {
+				t.Errorf("missing validation feedback: %q", out)
+			}
+		}
+		if n == 0 {
+			return digestReply(digestText("5", "First rejected content")), nil
+		}
+		return digestReply(last), nil
+	})
+	checkCurator(t, f)
+	waitCurator(t, f)
+	runs := curateRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.BudgetExhausted || f.provider.count("t1/curator") != 3 {
+		t.Fatalf("rejected run: %+v", runs)
+	}
+	var result struct {
+		Digest *struct {
+			Content string `json:"content"`
+		} `json:"digest"`
+		Reason string `json:"reason"`
+	}
+	if err := json.Unmarshal([]byte(runs[0].Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if result.Digest == nil || result.Digest.Content != last || !strings.Contains(result.Reason, "budget_exhausted") {
+		t.Fatalf("lost last rejected content: %+v", result)
+	}
+	if lessonFile(t, f, "digest.md") != before {
+		t.Fatal("published rejected digest")
+	}
+	if _, err := os.Stat(filepath.Join(f.e.lessonsDir(), "digest-5.md")); !os.IsNotExist(err) {
+		t.Fatalf("archived current digest on rejection: %v", err)
+	}
+}
+
+func TestCuratorCorrectsRejectedDigest(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"old", "future", "run.index", "overflow"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newCurator(t)
+			before := digestText("5", "Current")
+			accepted := digestText("25", "Corrected content")
+			f.write(".theora/lessons/digest.md", before)
+			seedCurator(f, 25)
+			f.provider.set("t1/curator", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					return digestReply(badDigest(mode)), nil
+				}
+				out := req.Items[len(req.Items)-1].Output
+				if !strings.HasPrefix(out, "submit_digest rejected:") || !strings.HasSuffix(out, "Fix it and call submit_digest again.") {
+					t.Errorf("missing correction instruction: %q", out)
+				}
+				return digestReply(accepted), nil
+			})
+			checkCurator(t, f)
+			waitCurator(t, f)
+			runs := curateRuns(t, f)
+			if len(runs) != 1 || runs[0].Status != "succeeded" || f.provider.count("t1/curator") != 2 || lessonFile(t, f, "digest.md") != accepted || lessonFile(t, f, "digest-5.md") != before {
+				t.Fatalf("corrected digest not published: %+v", runs)
 			}
 		})
 	}
@@ -255,13 +328,13 @@ func TestCuratorSpecCutsAtFindingLimit(t *testing.T) {
 		}
 		requireText(t, packet, "New through: 64", "## L936.0")
 		text := digestText("64", "")
-		text += strings.Repeat("가", 12000-utf8.RuneCountInString(text))
+		text += strings.Repeat("가", 30000-utf8.RuneCountInString(text))
 		return digestReply(text), nil
 	})
 	checkCurator(t, f)
 	waitCurator(t, f)
-	if utf8.RuneCountInString(lessonFile(t, f, "digest.md")) != 12000 || curateRuns(t, f)[0].Status != "succeeded" {
-		t.Fatal("rejected rune boundary")
+	if utf8.RuneCountInString(lessonFile(t, f, "digest.md")) != 30000 || curateRuns(t, f)[0].Status != "succeeded" {
+		t.Fatal("rejected large digest")
 	}
 }
 

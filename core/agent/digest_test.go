@@ -2,11 +2,70 @@ package agent
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestSubmitDigestRejectedThenAccepted(t *testing.T) {
+	t.Parallel()
+	s, p := testSpec(t,
+		response(call("submit_digest", `{"content":"first"}`)),
+		response(call("submit_digest", `{"content":"second"}`)))
+	s.Role = "curator"
+	var checked []string
+	s.CheckDigest = func(text string) error {
+		checked = append(checked, text)
+		if text == "first" {
+			return errors.New("wrong through")
+		}
+		return nil
+	}
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit_digest" || r.Digest == nil || r.Digest.Content != "second" || len(p.requests) != 2 {
+		t.Fatalf("accepted result: %+v %v", r, err)
+	}
+	if len(checked) != 2 || checked[0] != "first" || checked[1] != "second" {
+		t.Fatalf("checked submissions: %v", checked)
+	}
+	want := "submit_digest rejected: wrong through. Fix it and call submit_digest again."
+	items := p.requests[1].Items
+	if items[len(items)-1].Output != want {
+		t.Fatalf("rejection tool result: %+v", items)
+	}
+}
+
+func TestSubmitDigestRejectedUntilBudget(t *testing.T) {
+	t.Parallel()
+	s, p := testSpec(t,
+		response(call("submit_digest", `{"content":"first"}`)),
+		response(call("submit_digest", `{"content":"second"}`)),
+		response(call("submit_digest", `{"content":"unprocessed"}`)))
+	s.Role = "curator"
+	var checked []string
+	s.CheckDigest = func(text string) error {
+		checked = append(checked, text)
+		return errors.New("wrong through")
+	}
+	s.Limits.MaxTotalTokens = 2
+	for i := range p.responses {
+		p.responses[i].Usage.Output = 1
+	}
+	r, err := Run(context.Background(), s)
+	assertFailure(t, err, "budget_exhausted")
+	if r.Kind != "" || r.Digest != nil || r.RejectedDigest == nil || r.RejectedDigest.Content != "second" || len(p.requests) != 3 {
+		t.Fatalf("rejected-only result: %+v", r)
+	}
+	if len(checked) != 2 || checked[0] != "first" || checked[1] != "second" {
+		t.Fatalf("checked submissions: %v", checked)
+	}
+	items := p.requests[2].Items
+	if !strings.HasPrefix(items[len(items)-1].Output, "submit_digest rejected:") {
+		t.Fatalf("rejection tool result: %+v", items)
+	}
+}
 
 func TestSubmitDigestEndsRun(t *testing.T) {
 	t.Parallel()
