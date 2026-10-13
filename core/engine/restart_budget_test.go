@@ -22,7 +22,7 @@ func TestRestartSpentSkipsOnlyContinuedFirstInput(t *testing.T) {
 		{Kind: "note", Payload: `{}`, At: start.Add(time.Minute)},
 	}
 	for _, continued := range []bool{false, true} {
-		tokens, duration, err := implementSpent(store.Run{StartedAt: start}, events, continued)
+		tokens, duration, err := stageSpent(store.Run{StartedAt: start}, events, continued)
 		want := 112
 		if continued {
 			want = 42
@@ -37,12 +37,12 @@ func TestRestartSpentRejectsInvalidUsage(t *testing.T) {
 	t.Parallel()
 	start := newClock().Now()
 	for _, payload := range []string{`{"Usage":{"Input":-1}}`, `{"Usage":{"Input":1,"CachedInput":2}}`, `{"Usage":{"Output":-1}}`, `{"Usage":"bad"}`, `{`} {
-		_, _, err := implementSpent(store.Run{StartedAt: start}, []store.Event{{Kind: agent.ModelResponse, Payload: payload, At: start}}, false)
+		_, _, err := stageSpent(store.Run{StartedAt: start}, []store.Event{{Kind: agent.ModelResponse, Payload: payload, At: start}}, false)
 		if err == nil {
 			t.Fatalf("accepted %s", payload)
 		}
 	}
-	_, _, err := implementSpent(store.Run{StartedAt: start}, []store.Event{{Kind: agent.ModelRequest, Payload: `{}`, At: start.Add(-time.Second)}}, false)
+	_, _, err := stageSpent(store.Run{StartedAt: start}, []store.Event{{Kind: agent.ModelRequest, Payload: `{}`, At: start.Add(-time.Second)}}, false)
 	if err == nil {
 		t.Fatal("accepted event before run start")
 	}
@@ -56,7 +56,7 @@ func TestRestartDurationUsesOnlyExecutionEvents(t *testing.T) {
 			{Kind: kind, Payload: `{}`, At: start.Add(time.Minute)},
 			{Kind: "note", Payload: `{"operator_answer":{"Answer":"Proceed"}}`, At: start.Add(24 * time.Hour)},
 		}
-		_, duration, err := implementSpent(store.Run{StartedAt: start}, events, false)
+		_, duration, err := stageSpent(store.Run{StartedAt: start}, events, false)
 		want := time.Minute
 		if kind == "note" {
 			want = 0

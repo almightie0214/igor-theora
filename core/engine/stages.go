@@ -110,6 +110,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	}
 	if role == "reviewer" {
 		spec.DiffBases = a.diffBases
+		a.reviewPrior.apply(&spec)
 	} else if writer {
 		if role == "implementer" {
 			if s.Roles.Babysitter.Provider != "" {
@@ -130,6 +131,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		// The implement request retains the original task, dependencies and
 		// history packet. Only the review-specific context is new.
 		packet := a.packet
+		packet.CandidateCommit = a.candidate
 		packet.GoalTitle, packet.GoalSpec, packet.TaskID, packet.TaskTitle, packet.TaskSpec = "", "", "", "", ""
 		packet.Dependencies, packet.GateCommands, packet.RunAllow = nil, nil, nil
 		packet.Branch, packet.Previous, packet.Operator = "", nil, nil
@@ -159,6 +161,11 @@ func agentModel(s Settings, role string) Role {
 }
 
 func (e *Engine) agent(ctx context.Context, a *attemptState, role string) (agent.Result, error) {
+	if role == "reviewer" {
+		if err := e.reviewNotes(ctx, a); err != nil {
+			return agent.Result{}, err
+		}
+	}
 	result, err := agent.Run(ctx, e.agentSpec(ctx, a, role))
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	return result, err
@@ -205,17 +212,22 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) implementNotes(ctx context.Context, a *attemptState) error {
-	if a.continuedFrom != 0 {
-		data, err := stageContinuation([]byte("null"), a.continuedFrom)
-		if err != nil {
-			return err
-		}
-		if err := e.deps.Store.AppendEvent(ctx, a.runID, "note", string(data), e.deps.Clock.Now()); err != nil {
-			return err
-		}
+	if err := e.continuationNote(ctx, a, a.continuedFrom); err != nil {
+		return err
 	}
 	if a.outputOnly {
 		return e.writeNote(ctx, a.runID, map[string]bool{"output_only": true})
+	}
+	return nil
+}
+
+func (e *Engine) continuationNote(ctx context.Context, a *attemptState, id int64) error {
+	if id != 0 {
+		data, err := stageContinuation([]byte("null"), id)
+		if err != nil {
+			return err
+		}
+		return e.deps.Store.AppendEvent(ctx, a.runID, "note", string(data), e.deps.Clock.Now())
 	}
 	return nil
 }
@@ -477,6 +489,30 @@ func gateAffectedRecord(packages []string) any {
 		return len(packages)
 	}
 	return packages
+}
+
+func (prior *reviewContinuation) apply(spec *agent.Spec) {
+	if prior == nil {
+		return
+	}
+	spec.Prior, spec.RoundMessage, spec.PriorTarget = prior.conversation, prior.message, prior.target
+	spec.Continued = true
+	spec.Limits.MaxTotalTokens -= prior.tokens
+	spec.Limits.MaxRunDuration -= prior.duration
+}
+
+func (e *Engine) reviewNotes(ctx context.Context, a *attemptState) error {
+	if a.reviewPrior == nil {
+		return nil
+	}
+	if err := e.continuationNote(ctx, a, a.reviewPrior.runID); err != nil {
+		return err
+	}
+	l := e.agentSpec(ctx, a, "reviewer").Limits
+	if l.MaxTotalTokens <= 0 || l.MaxRunDuration <= 0 {
+		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
+	}
+	return nil
 }
 
 func (e *Engine) review(ctx context.Context, a *attemptState) error {

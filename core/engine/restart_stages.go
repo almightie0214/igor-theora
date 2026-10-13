@@ -73,9 +73,10 @@ func (e *Engine) selectLaterEntry(ctx context.Context, a *attemptState, runs []s
 		return fmt.Errorf("restart implement submission missing")
 	}
 	if a.entry == "review" {
-		// Restarted review gets a newly filled task packet, not the implementer's
-		// original packet prefix. Its findings/dispositions still come from runs.
-		a.packetContext = ""
+		e.readReviewContinuation(ctx, a, runs)
+		if a.reviewPrior == nil {
+			a.packetContext = ""
+		}
 	}
 	return nil
 }

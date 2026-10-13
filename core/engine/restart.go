@@ -35,9 +35,9 @@ func (e *Engine) interruptOpenRuns(ctx context.Context, task graph.Task) error {
 		// The provenance note is written before any request, so even a process death
 		// before FinishRun retains the output-only first-response budget rule.
 		events, readErr := e.deps.Store.Events(ctx, run.ID)
-		if readErr == nil && run.Stage == "implement" {
+		if readErr == nil && (run.Stage == "implement" || run.Stage == "review") {
 			if id := continuedNote(events); id != 0 {
-				encoded, err := stageContinuation([]byte("null"), id)
+				encoded, err := stageContinuation(normalizeResult(data), id)
 				if err != nil {
 					return err
 				}
@@ -145,7 +145,7 @@ func selectImplementEntry(a *attemptState, last store.Run, found bool) {
 		return
 	}
 	if found {
-		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure)
+		a.continuedFrom, a.feedback = last.ID, restartText(last.Failure, "implementer")
 		if a.fromReview && len(a.findings) > 0 {
 			// Submit validation reads finding obligations from RoundMessage. Retain
 			// those obligations without opening another round or adding a Round title.
@@ -163,11 +163,15 @@ func selectImplementEntry(a *attemptState, last store.Run, found bool) {
 	}
 }
 
-func restartText(kind graph.Failure) string {
-	if kind != graph.ProviderUnavailable && kind != graph.ProviderRejected {
-		return restartMessage
+func restartText(kind graph.Failure, role string) string {
+	message := restartMessage
+	if role == "reviewer" {
+		message = reviewRestartMessage
 	}
-	return "# Restart\nprovider 요청이 실패해 run이 끝났다(" + string(kind) + "). 마지막 기록 뒤의 tool 호출은 실행되지 않았을 수 있다. worktree는 그대로다. `git status`·`git diff`로 확인하고 계속하라."
+	if kind == graph.ProviderUnavailable || kind == graph.ProviderRejected {
+		message = strings.Replace(message, "프로세스가 재시작됐다.", "provider 요청이 실패해 run이 끝났다("+string(kind)+").", 1)
+	}
+	return message
 }
 
 func (e *Engine) checkRestartTree(ctx context.Context, a *attemptState) error {

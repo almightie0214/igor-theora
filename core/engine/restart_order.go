@@ -80,7 +80,7 @@ func checkRunLink(runs []store.Run, i int) error {
 			return fmt.Errorf("parse run %d result: %w", run.ID, err)
 		}
 	}
-	if err := checkContinuedLink(run, prev, value.ContinuedFrom); err != nil {
+	if err := checkReviewLink(runs, i, value.ContinuedFrom); err != nil {
 		return err
 	}
 	if prev.Stage == "implement" && run.Round < prev.Round {
@@ -136,6 +136,22 @@ func unchangedReviewFix(runs []store.Run) bool {
 		}
 	}
 	return false
+}
+
+func checkReviewLink(runs []store.Run, i int, id int64) error {
+	if runs[i].Stage != "review" {
+		return checkContinuedLink(runs[i], runs[i-1], id)
+	}
+	if id == 0 {
+		return nil
+	}
+	run := runs[i]
+	for j := i - 1; j >= 0 && runs[j].Stage == "review" && runs[j].Round == run.Round; j-- {
+		if runs[j].ID == id {
+			return nil
+		}
+	}
+	return fmt.Errorf("run %d review continuation link mismatch", run.ID)
 }
 
 func checkContinuedLink(run, prev store.Run, id int64) error {

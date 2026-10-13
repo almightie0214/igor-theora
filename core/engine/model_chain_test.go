@@ -107,11 +107,11 @@ func TestPriorTargetSwitchSkipsInputAcrossRuns(t *testing.T) {
 		return store.Event{Kind: agent.ModelResponse, Payload: string(data)}
 	}
 	target := prior
-	spent, _, err := implementSpent(store.Run{}, []store.Event{responseEvent(second)}, false, &target)
+	spent, _, err := stageSpent(store.Run{}, []store.Event{responseEvent(second)}, false, &target)
 	if err != nil || spent != 5 || target != second.Target() {
 		t.Fatal(spent, target, err)
 	}
-	spent, _, err = implementSpent(store.Run{}, []store.Event{responseEvent(third)}, false, &target)
+	spent, _, err = stageSpent(store.Run{}, []store.Event{responseEvent(third)}, false, &target)
 	if err != nil || spent != 85 {
 		t.Fatal(spent, err)
 	}
@@ -132,7 +132,7 @@ func TestPriorTargetSwitchSkipsInputAcrossRuns(t *testing.T) {
 	old := second
 	old.Model = ""
 	target = prior
-	spent, _, err = implementSpent(store.Run{}, []store.Event{responseEvent(old)}, false, &target)
+	spent, _, err = stageSpent(store.Run{}, []store.Event{responseEvent(old)}, false, &target)
 	if err != nil || spent != 985 {
 		t.Fatal("old events must count input", spent, err)
 	}

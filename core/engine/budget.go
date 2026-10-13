@@ -104,7 +104,7 @@ func (e *Engine) budgetReason(ctx context.Context, a *attemptState) (string, err
 		run = *recorded
 	}
 	target := a.budgetTarget
-	tokens, duration, err := implementSpent(run, events, a.continuedFrom != 0 || a.outputOnly, &target)
+	tokens, duration, err := stageSpent(run, events, a.continuedFrom != 0 || a.outputOnly, &target)
 	if err != nil {
 		return "", err
 	}

@@ -23,6 +23,7 @@ type attemptState struct {
 	round                                     int
 	packet                                    agent.PacketInput
 	conversation                              *agent.Conversation
+	reviewPrior                               *reviewContinuation
 	priorTarget, budgetTarget                 codex.TargetAccount
 	submit                                    *agent.Submit
 	findings                                  []agent.Finding
@@ -185,6 +186,9 @@ func (e *Engine) rounds(ctx context.Context, a *attemptState) error {
 }
 
 func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) error {
+	if stage == "implement" {
+		a.reviewPrior = nil
+	}
 	if stage == "implement" && a.syncHead {
 		if err := e.syncOpeningImplement(ctx, a); err != nil {
 			return err
@@ -272,13 +276,23 @@ func (e *Engine) closeStage(ctx context.Context, a *attemptState, cause error, p
 	return nil
 }
 
+func (a *attemptState) stageContinuationID() int64 {
+	if a.stage == "implement" {
+		return a.continuedFrom
+	}
+	if a.stage == "review" && a.reviewPrior != nil {
+		return a.reviewPrior.runID
+	}
+	return 0
+}
+
 func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 	data, err := json.Marshal(a.result)
 	if err != nil {
 		return nil, fmt.Errorf("encode stage result: %w", err)
 	}
-	if a.stage == "implement" && a.continuedFrom != 0 {
-		data, err = stageContinuation(data, a.continuedFrom)
+	if id := a.stageContinuationID(); id != 0 {
+		data, err = stageContinuation(data, id)
 		if err != nil {
 			return nil, err
 		}

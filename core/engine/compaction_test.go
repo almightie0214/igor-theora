@@ -96,7 +96,7 @@ func TestCompactionBudgetCarryAndConversation(t *testing.T) {
 		events = append(events, store.Event{Kind: kind, Payload: string(data)})
 	}
 	for _, continued := range []bool{false, true} {
-		spent, _, err := implementSpent(store.Run{}, events, continued)
+		spent, _, err := stageSpent(store.Run{}, events, continued)
 		want := 127
 		if continued {
 			want = 37

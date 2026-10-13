@@ -88,6 +88,11 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 			return false, fmt.Errorf("parse run %d result: %w", run.ID, err)
 		}
 	}
+	// Review events are read only when review is the selected restart entry.
+	// A damaged review conversation starts fresh rather than resetting the Task.
+	if run.Stage == "review" {
+		return false, applyAttemptResult(a, run, value)
+	}
 	events, err := e.deps.Store.Events(ctx, run.ID)
 	if err != nil {
 		return false, err
@@ -113,7 +118,7 @@ func (e *Engine) readAttemptRun(ctx context.Context, a *attemptState, run store.
 		return false, err
 	}
 	if run.Round == a.round {
-		tokens, duration, err := implementSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
+		tokens, duration, err := stageSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
 		if err != nil {
 			return false, err
 		}
@@ -242,7 +247,7 @@ func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs [
 		if err != nil {
 			return err
 		}
-		tokens, duration, err := implementSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
+		tokens, duration, err := stageSpent(run, events, skipsFirstInput(run, events), &a.budgetTarget)
 		if err != nil {
 			return err
 		}
@@ -252,6 +257,77 @@ func (e *Engine) carryEarlierBudget(ctx context.Context, a *attemptState, runs [
 		}
 	}
 	return nil
+}
+
+type reviewContinuation struct {
+	conversation *agent.Conversation
+	target       codex.TargetAccount
+	runID        int64
+	message      string
+	tokens       int
+	duration     time.Duration
+}
+
+func (e *Engine) readReviewContinuation(ctx context.Context, a *attemptState, runs []store.Run) {
+	prior, runID, err := e.reviewContinuationFromRuns(ctx, a, runs)
+	if err != nil {
+		e.deps.Logger.Warn("review starts fresh", "task", a.task.GoalID+"/"+a.task.ID, "attempt", a.task.Attempt, "run", runID, "stage", "review", "reason", err.Error())
+		return
+	}
+	a.reviewPrior = prior
+}
+
+func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState, runs []store.Run) (*reviewContinuation, int64, error) {
+	start := len(runs)
+	for start > 0 && runs[start-1].Stage == "review" && runs[start-1].Round == a.round {
+		start--
+	}
+	prior := &reviewContinuation{}
+	var sourceEvents []store.Event
+	var budgetTarget codex.TargetAccount
+	for _, run := range runs[start:] {
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return nil, run.ID, err
+		}
+		for _, event := range events {
+			if event.Kind == agent.ModelResponse {
+				prior.runID, prior.message = run.ID, restartText(run.Failure, "reviewer")
+				sourceEvents = events
+				break
+			}
+		}
+		tokens, duration, err := stageSpent(run, events, skipsFirstInput(run, events) || continuedNote(events) != 0, &budgetTarget)
+		if err != nil {
+			return nil, run.ID, err
+		}
+		prior.tokens += tokens
+		prior.duration += duration
+	}
+	if prior.runID == 0 {
+		return nil, 0, nil
+	}
+	conversation, err := readReviewConversation(a, sourceEvents)
+	if err != nil {
+		return nil, prior.runID, err
+	}
+	prior.conversation, prior.target = conversation, lastResponseTarget(sourceEvents, codex.TargetAccount{})
+	return prior, prior.runID, nil
+}
+
+func readReviewConversation(a *attemptState, events []store.Event) (*agent.Conversation, error) {
+	conversation, found, err := conversationFromEvents(events)
+	if err != nil {
+		return nil, err
+	}
+	if !found || len(conversation.Items) == 0 {
+		return nil, fmt.Errorf("review packet missing")
+	}
+	item := conversation.Items[0]
+	if item.Kind != "message" || item.Role != "user" || !strings.Contains(item.Text, fmt.Sprintf("\nDiff: %s..%s\n", a.base, a.candidate)) {
+		return nil, fmt.Errorf("review packet diff mismatch")
+	}
+	return conversation, nil
 }
 
 func lastResponseTarget(events []store.Event, initial codex.TargetAccount) codex.TargetAccount {
@@ -306,7 +382,7 @@ func outputOnlyEvent(events []store.Event) bool {
 	return false
 }
 
-func implementSpent(run store.Run, events []store.Event, continued bool, prior ...*codex.TargetAccount) (int, time.Duration, error) {
+func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*codex.TargetAccount) (int, time.Duration, error) {
 	var target codex.TargetAccount
 	if len(prior) > 0 {
 		target = *prior[0]
