@@ -362,6 +362,9 @@ func TestInheritOutputOnlySurvivesProcessDeath(t *testing.T) {
 func TestAnswerCompactionOnlyReopens(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
+	// Observe the continued round's budget failure, not a fresh attempt that
+	// Tick may admit immediately after collecting that failure.
+	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxTotalTokens = 10
 	task, asked, base := seedReviewAnswer(t, f)
 	resp := response()
