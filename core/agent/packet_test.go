@@ -106,7 +106,11 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		},
 		"briefer":    {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것"},
 		"babysitter": {"written_200", "submit", "Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
-		"curator":    {"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix"},
+		"curator": {
+			"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix",
+			"current Task's required actions and current findings", "not the full Don't and Fix", "Shared filenames or terms alone are not evidence", "another Task, history, quotations, or an allowed-path list",
+			"contrast a positive action with a confusing mere mention", "trace effects along that path", "Explicitly required regression tests count as current work", "Do not include or exclude a lesson solely because the edit is documentation, code, or tests", "do not add an examples field or any new required digest field",
+		},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", role, "agent.md"))
 		if err != nil {

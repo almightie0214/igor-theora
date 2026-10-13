@@ -35,7 +35,11 @@ When merging or renaming a type, add the disappearing id to the surviving type's
 
 ## Writing rules
 
-When states one condition whose truth or falsity can be determined from the Task specification alone, before reading code. This sentence becomes Jev's question for selecting types relevant to that Task. Don't names the mistake in one direct sentence. Fix gives one or two concrete practices demonstrated by the accepted fixes. Avoid general advice such as "be careful" or "test thoroughly" when the pairs identify a specific missing boundary, state transition, validation, or discriminating assertion.
+When states one condition that can be judged from the current Task's required actions and current findings, before reading code. Jev receives this When and the current work data, not the full Don't and Fix, to select relevant types. Name the action an implementer must implement or verify, or the failure mode a current finding directly asks them to fix. Shared filenames or terms alone are not evidence of applicability: references to another Task, history, quotations, or an allowed-path list do not establish current work.
+
+While drafting, contrast a positive action with a confusing mere mention. For example, "a path appears in the scope" is not "the Task must trace effects along that path". A contract document quoting dependency traversal is not itself a request to traverse dependencies; a required regression test of traversal is current verification work. Explicitly required regression tests count as current work. Do not include or exclude a lesson solely because the edit is documentation, code, or tests. Use this contrast to sharpen the one When condition; do not add an examples field or any new required digest field.
+
+Don't names the mistake in one direct sentence. Fix gives one or two concrete practices demonstrated by the accepted fixes. Avoid general advice such as "be careful" or "test thoroughly" when the pairs identify a specific missing boundary, state transition, validation, or discriminating assertion.
 
 Do not copy long finding text verbatim. Do not name particular Tasks, files, functions, run ids, or people in a type: the stable pair records already retain that detail. Transfer the lesson to future situations while preserving the causal distinction that mattered. If a new pair repeats an already described failure, improve the Don't and Fix to name the missed condition rather than duplicating the type.
 
