@@ -281,7 +281,7 @@ func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState
 	start := len(runs)
 	// A durable completed verdict is a boundary, not an interrupted conversation.
 	// Re-reviewing it must use the findings it produced, not its old packet.
-	for start > 0 && runs[start-1].Stage == "review" && runs[start-1].Round == a.round && sameAsInterrupted(runs[start-1]) {
+	for start > 0 && runs[start-1].Stage == "review" && runs[start-1].Round == a.round && unfinishedReview(runs[start-1]) {
 		start--
 	}
 	prior := &reviewContinuation{}
@@ -315,6 +315,13 @@ func (e *Engine) reviewContinuationFromRuns(ctx context.Context, a *attemptState
 	}
 	prior.conversation, prior.target = conversation, lastResponseTarget(sourceEvents, codex.TargetAccount{})
 	return prior, prior.runID, nil
+}
+
+func unfinishedReview(run store.Run) bool {
+	var value attemptRunResult
+	// readAttemptRuns has already validated results; a verdict ends the segment
+	// even when cancellation made the terminal status interrupted.
+	return sameAsInterrupted(run) && json.Unmarshal(normalizeResult(run.Result), &value) == nil && value.Verdict == ""
 }
 
 func readReviewConversation(a *attemptState, events []store.Event) (*agent.Conversation, error) {

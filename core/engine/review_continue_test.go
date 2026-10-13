@@ -184,6 +184,71 @@ func TestRestartReviewStartsNewRoundFresh(t *testing.T) {
 	}
 }
 
+func TestRestartReviewWithInterruptedVerdictStartsFresh(t *testing.T) {
+	t.Parallel()
+	for _, verdict := range []string{"pass", "changes_requested"} {
+		t.Run(verdict, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			a := seedReviewAttempt(t, f, nil)
+			a.findings = []agent.Finding{{Severity: "blocking", File: "t1.txt", Summary: "Old finding", Reason: "Old obligation"}}
+			a.submit.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Corrected"}}
+			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				packet := req.Items[0].Text
+				if n == 0 {
+					requireText(t, packet, "Old finding", "Old obligation")
+					if verdict == "pass" {
+						return passReview(1), nil
+					}
+					return response(toolCall("submit_review", map[string]any{"verdict": verdict, "summary": "New finding", "prior": []map[string]any{{"finding": 1, "resolved": true, "reason": "Fixed"}}, "findings": []agent.Finding{{Severity: "blocking", File: "t1.txt", Summary: "New finding", Reason: "New obligation"}}})), nil
+				}
+				if len(req.Items) != 1 || strings.Contains(packet, "Old finding") || strings.Contains(packet, "# Restart") {
+					t.Errorf("completed interrupted verdict reused old packet: %+v", req.Items)
+				}
+				if verdict == "changes_requested" {
+					requireText(t, packet, "# Prior findings", "New finding", "New obligation")
+					return passReview(1), nil
+				}
+				if strings.Contains(packet, "# Prior findings") {
+					t.Error("completed pass retained old validation obligations", packet)
+				}
+				return passReview(), nil
+			})
+			value := saveInterruptedReviewVerdict(t, f, a, verdict)
+			next := resetReview(t, f)
+			spec := f.e.agentSpec(f.ctx, next, "reviewer")
+			if next.reviewPrior != nil || spec.Prior != nil || spec.Continued || spec.Limits.MaxTotalTokens != f.deps.Limits.MaxTotalTokens {
+				t.Fatal("completed interrupted verdict continued conversation or budget")
+			}
+			if !reflect.DeepEqual(next.findings, value.Findings) {
+				t.Fatalf("verdict findings lost: %+v want %+v", next.findings, value.Findings)
+			}
+			f.done()
+			reviews := runsAt(f.runs("t1"), "review")
+			if len(reviews) != 2 || continuedID(reviews[1]) != 0 || reviews[1].Status != "succeeded" || reviews[1].Attempt != 1 || reviews[1].Round != 1 || f.provider.count("t1/implementer") != 0 {
+				t.Fatalf("completed interrupted review lifecycle: %+v", reviews)
+			}
+		})
+	}
+}
+
+func saveInterruptedReviewVerdict(t *testing.T, f *fixture, a *attemptState, verdict string) agent.Review {
+	// Cancel after the accepted terminal tool, before closing the review.
+	err := f.e.review(f.ctx, a)
+	if err != nil && failure(err) != graph.ReviewRejected {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(f.ctx)
+	cancel()
+	out := f.e.fail(ctx, a, context.Canceled)
+	first := runsAt(f.runs("t1"), "review")[0]
+	var value agent.Review
+	if out.err != nil || out.event.Failure != graph.Interrupted || first.Status != "interrupted" || json.Unmarshal([]byte(first.Result), &value) != nil || value.Verdict != verdict {
+		t.Fatalf("interrupted verdict not saved: %+v %+v", out, first)
+	}
+	return value
+}
+
 func TestRestartReviewWithoutResponseStartsFresh(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
