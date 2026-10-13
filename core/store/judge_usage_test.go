@@ -2,8 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -36,6 +38,81 @@ func TestJudgeUsageRows(t *testing.T) {
 		t.Fatalf("curator row: %v %q %v", run, errText, err)
 	}
 	checkJudgeSums(t, s, now)
+}
+
+func TestJudgeUsageLessonsPurpose(t *testing.T) {
+	t.Parallel()
+	for _, old := range []bool{false, true} {
+		t.Run(map[bool]string{false: "fresh", true: "old CHECK"}[old], func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			ctx := context.Background()
+			at := time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC)
+			before := JudgeUsage{At: at, Purpose: "relevant_files", GoalID: "g", TaskID: "a", RunID: 7, Model: "jev", Requests: 3, InputTokens: 1000, OutputTokens: 5, Error: "old error"}
+			if old {
+				seedJudgeUsageCheck(t, path, before)
+			}
+			s, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer s.Close()
+			row := before
+			row.Purpose = "lessons"
+			if err := s.AddJudgeUsage(ctx, row); err != nil {
+				t.Fatal(err)
+			}
+			var id int64
+			if err := s.db.QueryRow("SELECT id FROM judge_usage WHERE purpose='lessons'").Scan(&id); err != nil || (old && id != 201) {
+				t.Fatalf("lessons id=%d err=%v", id, err)
+			}
+			if old {
+				var got JudgeUsage
+				var stamp string
+				err := s.db.QueryRow("SELECT at,purpose,goal_id,task_id,run_id,model,requests,input_tokens,output_tokens,error FROM judge_usage WHERE id=1").Scan(&stamp, &got.Purpose, &got.GoalID, &got.TaskID, &got.RunID, &got.Model, &got.Requests, &got.InputTokens, &got.OutputTokens, &got.Error)
+				got.At, _ = time.Parse(time.RFC3339, stamp)
+				if err != nil || got != before {
+					t.Fatalf("old row changed: %+v err=%v", got, err)
+				}
+			}
+			if err := s.AddJudgeUsage(ctx, JudgeUsage{At: at, Purpose: "invalid"}); err == nil {
+				t.Fatal("rebuilt CHECK accepts an invalid purpose")
+			}
+			// Opening an already-expanded table must leave it and its rows alone.
+			if _, err := s.db.Exec("CREATE TRIGGER keep_judge_usage AFTER INSERT ON judge_usage BEGIN SELECT 1; END"); err != nil {
+				t.Fatal(err)
+			}
+			next, err := Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer next.Close()
+			var triggers int
+			if err := next.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name='keep_judge_usage'").Scan(&triggers); err != nil || triggers != 1 {
+				t.Fatalf("already-expanded table was rebuilt: %d %v", triggers, err)
+			}
+		})
+	}
+}
+
+func seedJudgeUsageCheck(t *testing.T, path string, before JudgeUsage) {
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Store{db: db}
+	defer s.Close()
+	definition := strings.Replace(schema, "'curator','lessons'", "'curator'", 1)
+	if _, err := db.Exec(definition); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddJudgeUsage(context.Background(), before); err != nil {
+		t.Fatal(err)
+	}
+	// A deleted highest id must not be reused after rebuilding.
+	if _, err := db.Exec("INSERT INTO judge_usage SELECT 200,at,purpose,goal_id,task_id,run_id,model,requests,input_tokens,output_tokens,error FROM judge_usage; DELETE FROM judge_usage WHERE id=200"); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func checkJudgeSums(t *testing.T, s *Store, now time.Time) {

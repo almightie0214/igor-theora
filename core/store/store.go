@@ -48,35 +48,14 @@ func Open(path string) (*Store, error) {
 	if err := retryLocked(func() error { _, err := db.Exec(schema); return err }); err != nil {
 		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), db.Close())
 	}
-	if err := addCachedColumn(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := rebuildRuns(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := rebuildEdges(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := ensureDisplayColumns(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := addTaskAllowedColumn(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := addBriefTask(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := addWatchTask(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := addDesignTask(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := fillNullSeq(db); err != nil {
-		return nil, errors.Join(err, db.Close())
-	}
-	if err := ensureModelUsage(db); err != nil {
-		return nil, errors.Join(err, db.Close())
+	for _, change := range []func(*sql.DB) error{
+		addCachedColumn, rebuildRuns, rebuildEdges, rebuildJudgeUsage,
+		ensureDisplayColumns, addTaskAllowedColumn, addBriefTask, addWatchTask,
+		addDesignTask, fillNullSeq, ensureModelUsage,
+	} {
+		if err := change(db); err != nil {
+			return nil, errors.Join(err, db.Close())
+		}
 	}
 	return &Store{db: db}, nil
 }

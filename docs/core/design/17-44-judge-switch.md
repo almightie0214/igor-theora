@@ -5,6 +5,7 @@
 `Choice`·curator 후보 유형과 아래의 관련 동작·완료 조건은 (2026-10-12 jev-usage로 제거. 이력). 현재 `liveJudge`는 `Nouls`만 제공하고 curator는 Jev를 호출하지 않는다.
 
 **동작.**
+- **교훈.** Jev가 꺼지면 교훈 유형은 count 내림차순(같으면 id 오름차순)으로 안내와 합쳐 12,000 rune 안까지 넣는 fallback을 쓴다 (lessons-select §3; WARN `lessons judge skipped`와 prepare note `fallback`, 요청·사용량 행 없음).
 - **기본값.** `theora.json`에 `judge`가 없으면 `{"provider": "typesafe", "model": "jev-latest"}`로 켜져 있다 (`judgeSettings`. `Default()`·`init`은 여전히 쓰지 않는다). `judge`가 있으면 model·url·가격·월 상한을 덮어쓰는 용도다.
 - **토글 `judge.json`.** `.theora/config/judge.json` `{"enabled": <bool>}` (0600, `writeConfigJSON`). `credits.json`처럼 실행 중 바로 적용되는 설정이라 `theora.json` 밖에 둔다 (§3.2). 파일이 없거나 읽을 수 없거나 `enabled`가 없으면 켜짐이다.
 - **활성.** Jev는 토글이 켜져 있고 `typesafe-auth.json`의 `api_key`가 비어 있지 않거나 `judge.url`이 있을 때 활성이다 (`judgeActive`). 키가 있고 토글이 켜져 있는 것이 §13 외부 전송의 동의다.
