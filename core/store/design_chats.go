@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -169,6 +170,17 @@ func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) error {
 		return ErrDesignTurnNotPending
 	}
 	return err
+}
+
+// SetDesignRunResult makes a validated reply durable before its turn is exposed.
+// The run stays open for worktree cleanup; stopped turns cannot consume its proposal.
+func (s *Store) SetDesignRunResult(ctx context.Context, runID int64, result any, usage Usage) error {
+	data, err := json.Marshal(result)
+	if err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET result=?,input_tokens=?,output_tokens=?,cached_input_tokens=? WHERE id=? AND stage='design' AND status='running'`, string(data), usage.Input, usage.Output, usage.CachedInput, runID)
+	return affected(res, err, "save open design run result")
 }
 
 func (s *Store) AnswerDesignTurn(ctx context.Context, id, runID int64, text string, meta DesignTurnMeta, at time.Time) error {

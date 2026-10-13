@@ -34,6 +34,51 @@ func readDesignChat(t *testing.T, s *Store, id int64) (DesignChat, []DesignTurn)
 	return chat, turns
 }
 
+func TestStoreDesignRunResult(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	chat, turn := newDesignChat(t, s, "proposal", at)
+	run, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
+	designError(t, err, nil)
+	designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
+	result := map[string]any{"text": "proposal", "draft_action": DraftAction{Action: "delete", Revision: 1, Goal: "g"}}
+	usage := Usage{Input: 5, Output: 3, CachedInput: 2}
+	designError(t, s.SetDesignRunResult(ctx, run, result, usage), nil)
+	ref := graph.TaskRef{GoalID: DesignGoal, ID: DesignTask}
+	before, err := s.LastRun(ctx, ref, "design")
+	designError(t, err, nil)
+	if before.Status != "running" || !before.FinishedAt.IsZero() || before.Usage != usage || designDraftAction(before.Result) == nil {
+		t.Fatal(before)
+	}
+	_, turns := readDesignChat(t, s, chat)
+	if turns[0].Answer != "" || turns[0].DraftAction != nil {
+		t.Fatal("run result alone exposed a proposal", turns)
+	}
+	decisionRefused(t, s, chat, "초안삭제 r1", ErrDesignTurnPending)
+	// A stop between the durable result and conditional answer remains the winner.
+	designError(t, s.StopDesignTurn(ctx, chat, turn, at), nil)
+	if err := s.AnswerDesignTurn(ctx, turn, run, "proposal", DesignTurnMeta{}, at); err == nil {
+		t.Fatal("late reply beat stop")
+	}
+	decisionRefused(t, s, chat, "초안삭제 r1", ErrDesignProposalAbsent)
+	if err := s.SetDesignRunResult(ctx, run, make(chan int), usage); err == nil {
+		t.Fatal("unencodable result accepted")
+	}
+	after, err := s.LastRun(ctx, ref, "design")
+	designError(t, err, nil)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("failed encoding changed run", before, after)
+	}
+	designError(t, s.FinishRun(ctx, run, "interrupted", graph.Interrupted, before.Result, usage, at), nil)
+	if err := s.SetDesignRunResult(ctx, run, result, usage); err == nil {
+		t.Fatal("closed run changed")
+	}
+	if err := s.SetDesignRunResult(ctx, run+100, result, usage); err == nil {
+		t.Fatal("missing run accepted")
+	}
+}
+
 func TestStoreDesignTurnsLifecycle(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()

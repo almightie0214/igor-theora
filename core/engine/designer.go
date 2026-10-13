@@ -135,6 +135,9 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	if err == nil {
+		err = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result, a.usage)
+	}
 	turnErr := e.finishDesignTurn(writeCtx, turn, a.runID, a.result, meta, err)
 	// Keep the linked run open until worktree cleanup has completed.
 	treeErr := e.removeTaskTree(writeCtx, a.worktree, "")

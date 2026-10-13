@@ -2,10 +2,15 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -141,6 +146,10 @@ func testDesignProposalConfirmation(t *testing.T) {
 	if err != nil || decision.Action != "register" || len(decision.Card) == 0 {
 		t.Fatal(decision, err)
 	}
+	finishDesignProposalDecision(t, f, turn, decision)
+}
+
+func finishDesignProposalDecision(t *testing.T, f *fixture, turn store.DesignTurn, decision store.DesignDecision) {
 	goal, tasks, edges, err := graph.ParseGoalSpec(decision.Card)
 	if err != nil {
 		t.Fatal(err)
@@ -158,5 +167,136 @@ func testDesignProposalConfirmation(t *testing.T) {
 	c, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
 	if err != nil || c.GoalID != "draft" || turns[len(turns)-1].RunID != 0 {
 		t.Fatal(c, turns, err)
+	}
+}
+
+func TestDesignProposalDuringCleanup(t *testing.T) {
+	t.Parallel()
+	for _, restart := range []bool{false, true} {
+		t.Run(fmt.Sprint(restart), func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "제안")
+			card := draftGoal("draft")
+			card["design"] = "설계"
+			if _, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(card)), f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			entered, release := make(chan struct{}, 1), make(chan struct{})
+			defer close(release)
+			f.e.deps.Git = designTreeGit{Git: f.git, entered: entered, release: release}
+			f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				return response(toolCall("reply", map[string]any{"text": "제안 답", "draft_action": proposalForMode("register")})), nil
+			})
+			f.tick()
+			awaitSignal(t, entered)
+			row, run := checkOpenDesignProposal(t, f, turn)
+			if restart {
+				reopenDesignProposal(t, f, release)
+				after, err := f.db.LastRun(f.ctx, designRef(), "design")
+				if err != nil || after.Status != "interrupted" || after.Result != run.Result || after.Usage != run.Usage || !reflect.DeepEqual(readDesignTurn(t, f, turn), row) {
+					t.Fatal("reset lost published result", after, row, err)
+				}
+			}
+			decision, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now())
+			if err != nil || decision.Action != "register" || len(decision.Card) == 0 {
+				t.Fatal("published confirmation refused", decision, err)
+			}
+			if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignRegistering) {
+				t.Fatal("confirmation consumed twice", err)
+			}
+			finishDesignProposalDecision(t, f, turn, decision)
+			if !restart {
+				release <- struct{}{}
+				finishDesigner(t, f)
+				checkProposalAnswer(t, f, turn, "register", proposalForMode("register"))
+			}
+			if f.provider.count("/designer") != 1 {
+				t.Fatal("confirmation or reset ran designer")
+			}
+		})
+	}
+}
+
+func checkOpenDesignProposal(t *testing.T, f *fixture, turn store.DesignTurn) (store.DesignTurn, store.Run) {
+	row := readDesignTurn(t, f, turn)
+	run, err := f.db.LastRun(f.ctx, designRef(), "design")
+	if err != nil || run.Status != "running" || !run.FinishedAt.IsZero() || row.DraftAction == nil || row.Answer == "" || row.Error != "" {
+		t.Fatal("reply exposed without durable proposal or run closed early", row, run, err)
+	}
+	if run.Usage != (store.Usage{Input: 5, Output: 3, CachedInput: 2}) {
+		t.Fatal("usage not durable before cleanup", run)
+	}
+	var result agent.MaestroResult
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil || result.Text != row.Answer {
+		t.Fatal("durable reply differs from turn", result, row, err)
+	}
+	if err := f.db.StopDesignTurn(f.ctx, turn.ChatID, turn.ID, f.clock.Now()); !errors.Is(err, store.ErrDesignTurnNotPending) {
+		t.Fatal("reply did not win against stop", err)
+	}
+	return row, run
+}
+
+func reopenDesignProposal(t *testing.T, f *fixture, release chan struct{}) {
+	// Drop the old worker's database while cleanup is held, so it cannot record
+	// closeStage. This leaves exactly the on-disk state of an exit after reply.
+	if err := f.db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	f.cancel()
+	release <- struct{}{}
+	awaitDesignerError(t, f)
+	var err error
+	f.db, err = store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.ctx, f.cancel = context.WithCancel(context.Background())
+	t.Cleanup(f.cancel)
+	f.deps.Store = f.db
+	f.e = New(f.deps)
+	if err := f.e.resetDesigner(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func awaitDesignerError(t *testing.T, f *fixture) {
+	select {
+	case err := <-f.e.designer.done:
+		if err == nil {
+			t.Fatal("expected database write failure")
+		}
+		f.e.designer = nil
+	case <-time.After(10 * time.Second):
+		t.Fatal("designer timed out")
+	}
+}
+
+func TestDesignProposalResultWriteFailure(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "제안")
+	if _, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(draftGoal("draft"))), f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TRIGGER reject_design_result BEFORE UPDATE OF result ON runs WHEN NEW.status='running' BEGIN SELECT RAISE(ABORT,'result write failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "제안", "draft_action": proposalForMode("register")})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.Answer != "" || row.Error == "" || row.DraftAction != nil {
+		t.Fatal("reply published after result write failed", row)
+	}
+	if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignProposalAbsent) {
+		t.Fatal(err)
 	}
 }
