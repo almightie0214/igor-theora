@@ -116,7 +116,12 @@ const inputFinding = `{"severity":"blocking","file":"src/f20.go","summary":"Keep
 func TestJudgeInputIncludesCurrentFindings(t *testing.T) {
 	t.Parallel()
 	f, a, j := newJudgeInput(t, "goal-review")
-	id := seedJudgeRun(t, f, a, "goal_review", 0, "succeeded", `{"needs":"fix","verdict":"changes_requested","findings":[`+inputFinding+`]}`)
+	// Goal fixes now seed files only from findings, not the aggregate spec.
+	findings := []string{inputFinding}
+	for i := 0; i < 20; i++ {
+		findings = append(findings, fmt.Sprintf(`{"file":"src/f%02d.go"}`, i))
+	}
+	id := seedJudgeRun(t, f, a, "goal_review", 0, "succeeded", `{"needs":"fix","verdict":"changes_requested","findings":[`+strings.Join(findings, ",")+`]}`)
 	lessons, files := prepareJudge(t, f, a)
 	if len(j.calls) != 2 || len(j.calls[1].questions) != 21 || files.Named != 21 {
 		t.Fatalf("did not exercise both calls and >20 file pool: %+v", j.calls)
@@ -132,7 +137,7 @@ func TestJudgeInputIncludesCurrentFindings(t *testing.T) {
 	if j.calls[0].state != j.calls[1].state || lessons.Given.Input.Source.Run != id || files.Input.Source.Run != id {
 		t.Fatal("selectors did not share the same input/source")
 	}
-	if len(a.findings) != 1 || a.fromReview {
+	if len(a.findings) != len(findings) || a.fromReview {
 		t.Fatalf("existing Goal fix state changed: %+v", a.findings)
 	}
 }

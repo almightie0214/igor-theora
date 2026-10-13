@@ -18,17 +18,21 @@ type Judge interface {
 }
 
 type relevantNote struct {
-	Paths       []string        `json:"paths,omitempty"`
-	Scores      []float64       `json:"scores,omitempty"`
-	Candidates  int             `json:"candidates"`
-	Named       int             `json:"named"`
-	Requests    int             `json:"requests"`
-	InputTokens int             `json:"input_tokens"`
-	MS          int64           `json:"ms"`
-	Skipped     string          `json:"skipped,omitempty"`
-	Error       string          `json:"error,omitempty"`
-	Selection   string          `json:"selection,omitempty"`
-	Input       *judgeInputNote `json:"input,omitempty"`
+	Paths         []string           `json:"paths,omitempty"`
+	Scores        []float64          `json:"scores,omitempty"`
+	Candidates    int                `json:"candidates"`
+	Named         int                `json:"named"`
+	Requests      int                `json:"requests"`
+	InputTokens   int                `json:"input_tokens"`
+	MS            int64              `json:"ms"`
+	Skipped       string             `json:"skipped,omitempty"`
+	Error         string             `json:"error,omitempty"`
+	Selection     string             `json:"selection,omitempty"`
+	Input         *judgeInputNote    `json:"input,omitempty"`
+	Probabilities map[string]float64 `json:"probabilities,omitempty"`
+	Bonuses       map[string]float64 `json:"bonuses,omitempty"`
+	Direct        []string           `json:"direct,omitempty"`
+	Truncated     int                `json:"truncated,omitempty"`
 }
 
 func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
@@ -43,9 +47,6 @@ func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	note.MS = e.deps.Clock.Now().Sub(start).Milliseconds()
 	if ctx.Err() != nil {
 		return ctx.Err()
-	}
-	if errors.Is(err, ErrJudgeOff) && note.Named == 0 {
-		return nil
 	}
 	if err != nil && !errors.Is(err, ErrJudgeOff) {
 		note.Error = err.Error()
@@ -66,49 +67,184 @@ func (e *Engine) relevantNote(ctx context.Context, a *attemptState, key string, 
 }
 
 func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNote, string, error) {
-	note := relevantNote{}
+	note := relevantNote{Selection: "judge_error"}
 	start := e.deps.Clock.Now()
+	if err := e.prepareJudgeInput(ctx, a); err != nil {
+		return note, "", err
+	}
 	files, err := e.deps.Git.BaseTreeFiles(ctx, a.base)
 	if err != nil {
 		return note, "", err
 	}
 	candidates := relevantCandidates(files)
 	note.Candidates = len(candidates)
-	text := a.packet.GoalSpec + "\n" + a.task.Spec
-	pick := relevantPick(candidates, text)
-	note.Named, note.Skipped = pick.named, pick.skipped
-	if pick.named == 0 && a.judgeInput.inputError() == nil && !e.judgeReady() {
-		return note, "", ErrJudgeOff
+	text := a.task.Spec
+	if a.task.ID == "goal-review" {
+		text = ""
+	}
+	pick := relevantTargets(candidates, text, a)
+	note.Named, note.Skipped, note.Direct = pick.named, pick.skipped, pick.direct
+	if pick.named == 0 && relevantDocuments(files, a) {
+		note.Selection = "documents_only"
+		return note, "", nil
 	}
 	if pick.skipped != "" {
+		note.Selection = pick.skipped
 		return note, "", nil
+	}
+	if pick.named == 0 && a.judgeInput.inputError() == nil && !e.judgeReady() {
+		note.Selection = "judge_off"
+		return note, "", ErrJudgeOff
 	}
 	questions, summaries, err := e.relevantQuestions(ctx, a.base, pick.pool)
 	if err != nil {
 		return note, "", err
 	}
-	scores := map[string]float64{}
-	for _, name := range pick.pool {
-		scores[name] = pathBonus(name, text)
-	}
-	if pick.judge && len(pick.pool) <= 600 {
-		var answers map[string]float64
-		answers, err = e.relevantAnswers(ctx, a, questions, &note, start)
-		if err == nil {
-			for name, value := range answers {
-				scores[name] += value
-			}
-		}
-	}
+	scores, err := e.relevantScores(ctx, a, pick, text, questions, &note, start)
 	if err != nil && pick.named == 0 {
 		return note, "", err
 	}
-	sortRelevant(pick.pool, scores)
-	note.Paths = pick.pool[:min(pick.limit, len(pick.pool))]
+	note.Paths = relevantPaths(pick, scores, note.Probabilities)
+	note.Truncated = max(0, len(pick.findings)-20)
+	if len(note.Paths) == 0 {
+		note.Selection = "below_threshold"
+	}
 	for _, name := range note.Paths {
 		note.Scores = append(note.Scores, scores[name])
 	}
 	return note, relevantSection(note.Paths, summaries), err
+}
+
+func (e *Engine) relevantScores(ctx context.Context, a *attemptState, pick relevantPlan, text string, questions []codex.JudgeQuestion, note *relevantNote, start time.Time) (map[string]float64, error) {
+	note.Bonuses = map[string]float64{}
+	scores := map[string]float64{}
+	for _, name := range pick.pool {
+		note.Bonuses[name] = pathBonus(name, text)
+		scores[name] = note.Bonuses[name]
+	}
+	note.Selection = "explicit"
+	if !pick.judge {
+		return scores, nil
+	}
+	if len(pick.pool) > 600 {
+		note.Selection = "too_many"
+		return scores, nil
+	}
+	answers, err := e.relevantAnswers(ctx, a, questions, note, start)
+	relevantOutcome(note, err, pick.named)
+	if err == nil {
+		note.Probabilities = map[string]float64{}
+		for _, q := range questions {
+			note.Probabilities[q.ID] = answers[q.ID]
+			scores[q.ID] += answers[q.ID]
+		}
+	}
+	return scores, err
+}
+
+func relevantOutcome(note *relevantNote, err error, named int) {
+	if err == nil {
+		note.Selection = "discovered"
+		if named > 0 {
+			note.Selection = "ranked"
+		}
+	} else if errors.Is(err, ErrJudgeOff) {
+		note.Selection = "judge_off"
+	} else if note.Selection != "input_error" {
+		note.Selection = "judge_error"
+	}
+}
+
+// Seed only exact current targets; findings retain their source order.
+func relevantTargets(candidates []string, text string, a *attemptState) relevantPlan {
+	pick := relevantPick(candidates, text)
+	present, direct := map[string]bool{}, map[string]bool{}
+	for _, name := range candidates {
+		present[name] = true
+	}
+	for _, finding := range a.judgeInput.findings {
+		if present[finding.File] && !direct[finding.File] {
+			pick.findings = append(pick.findings, finding.File)
+			direct[finding.File] = true
+		}
+	}
+	pick.direct = append([]string(nil), pick.findings...)
+	if a.task.ID != "goal-review" {
+		for _, name := range a.task.Touches {
+			if present[name] && !direct[name] {
+				pick.direct = append(pick.direct, name)
+				direct[name] = true
+			}
+		}
+	}
+	if len(pick.direct) == 0 {
+		return pick
+	}
+	pool := append([]string(nil), pick.direct...)
+	for _, name := range candidates {
+		if pathBonus(name, text) >= 1 && !direct[name] {
+			pool = append(pool, name)
+		}
+	}
+	pick.pool, pick.named, pick.limit = pool, len(pool), 20
+	pick.judge, pick.skipped = len(pool) > 20, ""
+	return pick
+}
+
+func relevantPaths(pick relevantPlan, scores, probabilities map[string]float64) []string {
+	pool := []string{}
+	for _, name := range pick.pool {
+		if pick.named > 0 || probabilities[name] > .5 {
+			pool = append(pool, name)
+		}
+	}
+	sortRelevant(pool, scores)
+	priority := map[string]int{}
+	for i, name := range pick.findings {
+		priority[name] = len(pick.findings) - i + 1
+	}
+	if probabilities == nil {
+		for _, name := range pick.direct {
+			if priority[name] == 0 {
+				priority[name] = 1
+			}
+		}
+	}
+	sort.SliceStable(pool, func(i, j int) bool { return priority[pool[i]] > priority[pool[j]] })
+	if len(pool) == 0 {
+		return nil
+	}
+	return pool[:min(pick.limit, len(pool))]
+}
+
+func relevantDocuments(files []string, a *attemptState) bool {
+	if a.judgeInput.inputError() != nil || len(a.task.Touches) == 0 || len(a.task.Allowed) == 0 {
+		return false
+	}
+	present, directories := map[string]bool{}, map[string]bool{".": true}
+	for _, name := range files {
+		present[name] = true
+		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
+			directories[dir] = true
+		}
+	}
+	for _, name := range append(append([]string{}, a.task.Touches...), a.task.Allowed...) {
+		if !relevantDocumentPath(name, present, directories) {
+			return false
+		}
+	}
+	return true
+}
+
+func relevantDocumentPath(name string, present, directories map[string]bool) bool {
+	if name == "" || path.IsAbs(name) || path.Clean(name) != name || strings.ContainsAny(name, "\\\\:*") || strings.HasPrefix(name, "../") || directories[name] {
+		return false
+	}
+	switch path.Ext(name) {
+	case ".md", ".txt", ".rst", ".adoc":
+		return present[name] || directories[path.Dir(name)]
+	}
+	return false
 }
 
 func relevantCandidates(files []string) []string {
@@ -147,11 +283,13 @@ func relevantPick(candidates []string, text string) relevantPlan {
 }
 
 type relevantPlan struct {
-	pool    []string
-	limit   int
-	judge   bool
-	named   int
-	skipped string
+	pool     []string
+	limit    int
+	judge    bool
+	named    int
+	skipped  string
+	direct   []string
+	findings []string
 }
 
 func sortRelevant(paths []string, scores map[string]float64) {
@@ -173,9 +311,9 @@ func (e *Engine) relevantQuestions(ctx context.Context, base string, pool []stri
 		}
 		summaries[name] = declarationHeads(name, data)
 		questions = append(questions, codex.JudgeQuestion{ID: name,
-			Instructions: judgeDataInstruction + "Doing the work in this Task requires reading or changing the file below.\n" + name + "\n" + strings.Join(summaries[name], "\n"),
-			True:         "The Task names this file, its package, or a function/type in it, or describes behavior this file implements",
-			False:        "The Task concerns other packages or behavior; this file is unrelated"})
+			Instructions: judgeDataInstruction + "To solve the current work or current findings, is it necessary to directly read or change the behavior implemented by this file?\n" + name + "\n" + strings.Join(summaries[name], "\n"),
+			True:         "The behavior being implemented, called, or tested, or a current finding, has a concrete connection to this file's path or declarations",
+			False:        "Only allowed scope, another Task, history, quotation, or similar words connect this file; or the supplied data does not establish a necessary connection"})
 	}
 	return questions, summaries, nil
 }
@@ -227,6 +365,9 @@ func pathBonus(name, text string) float64 {
 }
 
 func relevantSection(paths []string, summaries map[string][]string) string {
+	if len(paths) == 0 {
+		return ""
+	}
 	var b strings.Builder
 	b.WriteString("Candidates ranked by a classifier from the Task text. Read before relying on them; other files may matter. The repository is the source of truth.\n")
 	for _, name := range paths {

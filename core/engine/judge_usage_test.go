@@ -98,7 +98,7 @@ func (s *judgeServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	answers := map[string]any{}
 	for id := range body.Questions {
-		answers[id] = map[string]float64{"noul": .5}
+		answers[id] = map[string]float64{"noul": .6}
 	}
 	_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 70}})
 }

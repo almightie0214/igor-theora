@@ -29,7 +29,7 @@ func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQue
 	j.questions = qs
 	answers := map[string]float64{}
 	for _, q := range qs {
-		answers[q.ID] = .2
+		answers[q.ID] = .6
 	}
 	var err error
 	if j.run != nil {
@@ -99,7 +99,7 @@ func TestRelevantFilesPacketSection(t *testing.T) {
 				return answers, nil
 			}
 			a.task.Spec = "Change src/ behavior " + strings.Repeat("字", 7000)
-			want := &relevantNote{Paths: []string{"src/f09.go", "src/f00.go", "src/f01.go", "src/f02.go", "src/f03.go", "src/f04.go", "src/f05.go", "src/f06.go", "src/f07.go", "src/f08.go"}, Scores: []float64{1.1, .7, .7, .7, .7, .7, .7, .7, .7, .7}, Candidates: 12, Requests: 1, InputTokens: 99}
+			want := &relevantNote{Paths: []string{"src/f09.go"}, Scores: []float64{1.1}, Candidates: 12, Requests: 1, InputTokens: 99}
 			if named {
 				a.task.Spec = "Change src/f11.go and f10.go and " + a.task.Spec
 				want = &relevantNote{Paths: []string{"src/f11.go", "src/f10.go"}, Scores: []float64{2, 1}, Candidates: 12, Named: 2}
@@ -125,9 +125,10 @@ func TestRelevantFilesPacketSection(t *testing.T) {
 
 func checkRelevantRanking(t *testing.T, f *fixture, j *testJudge, a *attemptState, wantNote *relevantNote) {
 	note := relevantFromEvents(relevantEvents(t, f, f.runs("t1")[0]))
-	if note.Input != nil {
-		wantNote.Input = note.Input // Input contract is tested separately; retain ranking assertions.
-	}
+	// Expanded audit fields have independent full assertions in TestRelevantSelectionNote.
+	wantNote.Input, wantNote.Selection = note.Input, note.Selection
+	wantNote.Probabilities, wantNote.Bonuses = note.Probabilities, note.Bonuses
+	wantNote.Direct, wantNote.Truncated = note.Direct, note.Truncated
 	if !reflect.DeepEqual(note, wantNote) {
 		t.Fatalf("note=%+v want=%+v", note, wantNote)
 	}

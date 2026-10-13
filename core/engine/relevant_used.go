@@ -96,7 +96,7 @@ func (e *Engine) recordRelevantUsed(ctx context.Context, a *attemptState) {
 
 func (e *Engine) collectRelevantUsed(ctx context.Context, a *attemptState) (*relevantUsed, error) {
 	note, base, err := e.relevantRecord(ctx, a)
-	if err != nil || note == nil || len(note.Paths) == 0 {
+	if err != nil || note == nil {
 		return nil, err
 	}
 	runs, err := e.deps.Store.Runs(ctx, ref(a.task), &a.task.Attempt)
