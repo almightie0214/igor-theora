@@ -169,7 +169,8 @@ def summarize_policy(manifest, cases, export, responses):
         raise ValueError("export contains unknown case")
     if not export.get("source") or export.get("origin") not in ("fake", "jev"):
         raise ValueError("export source/origin required")
-    groups, rows, costs = {}, [], {k: [] for k in ("requests", "input_tokens", "ms")}
+    groups, rows = {}, []
+    costs = {kind: {k: [] for k in ("requests", "input_tokens", "ms")} for kind in LABELS}
     totals, item_counts = {}, {}
     complete = {kind: export["origin"] == "jev" for kind in LABELS}
     actual_evaluation = {kind: False for kind in LABELS}
@@ -209,9 +210,9 @@ def summarize_policy(manifest, cases, export, responses):
                 capture = capture_coverage(record, selected, set(labels))
                 group["coverage"].update(capture)
                 verified = verified and bool(capture.get("capture_complete"))
-                for field in costs:
-                    if note and field in note:
-                        costs[field].append(note[field])
+            for field in costs[kind]:
+                if note and field in note:
+                    costs[kind][field].append(note[field])
             complete[kind] = complete[kind] and verified
             rows.append({"id": case_id, "kind": kind, "branch": branch, "reason": reason,
                          "request": request_status, "selected": selected,
@@ -232,7 +233,8 @@ def summarize_policy(manifest, cases, export, responses):
             "metric_scope": "engine selections vs human labels; fake = contract only",
             "groups": groups, "totals": {k: rates(v) for k, v in totals.items()},
             "item_metrics": {k: rates(v) for k, v in item_counts.items()},
-            "cases": rows, "cost": {k: cost(v) for k, v in costs.items()}}
+            "cases": rows, "cost": {kind: {k: cost(v) for k, v in fields.items()}
+                                     for kind, fields in costs.items()}}
 
 
 def aggregate(manifest, exports, response_list=()):

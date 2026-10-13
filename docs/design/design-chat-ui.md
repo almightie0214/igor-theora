@@ -72,10 +72,14 @@
 
 ## 4. 채팅 화면 (`design-chat-screen`)
 
+현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 입력창 안 우측 전송/정지, 아래 첨부 왼쪽·모델/effort 오른쪽, 테두리 없는 컨트롤과 키보드 포커스, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
+
+읽기 위치는 §5.1의 하단 40px 규칙과 turn id + user/answer anchor를 쓴다. 입력 높이·첨부·패널·이미지·진행 로그·화면 크기 변경도 같은 외부 보정 경계를 지나며 전송 성공은 강제로 하단으로 보내지 않는다. 새 대화는 하단이다. 재렌더/화면 이탈 시 observer를 해제하고 진행 node·커서·열림 상태와 내부 로그/원문 스크롤은 보존한다. 현지 HH:MM과 사용자/답 사이를 포함한 날짜 경계, 목록/머리의 공유 제목(초안이 없으면 기존 title), 마지막 완료 요청의 모델·턴 관측과 현재 선택 모델의 비교는 §5.2–5.3을 따른다. `다음 요청에서 확인`·`측정값 없음`·`창 크기 미확인`은 서로 다른 상태다. 아래 화면 항목은 기존 Task 이력이며 이 현재 계약이 우선한다.
+
 **API** (`cmd/theora/console_design.go`):
 
 1. `POST /design/send` 본문: `{chat, text, model?, attachments?: [{name, mime, data(base64)}]}`. 이 경로만 본문 상한 16 MiB (`consoleBody`에 상한 인자를 더하고 다른 경로는 64 KiB 그대로). `model`은 `{provider, model, effort}`이며 `consoleModelChoices`의 목록에 있는 provider·model이고 effort가 설정 Role 카드가 받는 값이어야 한다 (아니면 400). 저장할 때 `context_tokens`는 서버가 이 순서로 정한다: (a) `roles.designer` 항목 중 같은 provider·model에 `context_tokens`가 있으면 그 값, (b) `config.ResolveContextTokens("designer", config.Role{Provider, Model}, catalog)`(catalog·내장 표), (c) 다른 역할 항목 중 같은 provider·model의 `context_tokens` 중 가장 작은 값. 0이거나 오류이면 400 `이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요`. 첨부 검사는 store(1절)의 오류를 400으로.
-2. `GET /api/design/<id>`의 turn에 `cached`, `model`(고른 값 객체 또는 null), `answered_model`, `context_used`, `context_window`, `attachments`(`id, name, mime, size`); chat에 `cached` 합계와 `context_used`·`context_window`(마지막 답한 턴 값).
+2. `GET /api/design/<id>`의 turn에 `cached`, `model`(고른 값 객체 또는 null), `answered_model`, `context_used`, `context_window`, `attachments`(`id, name, mime, size`); chat에 `cached` 합계와 `context_used`·`context_window`·`context_model`·`context_turn`. [design-chat-controls §5.3](design-chat-controls.md#53-컨텍스트)이 이 컨텍스트 계약을 대체한다: 가장 최근 유효 측정 모델(provider/model)이 있는 턴의 값과 원래 모델·턴을 함께 준다. 실패·정지의 유효 측정도 포함하며 최신 턴이 미측정이면 이전 관측은 이전 턴으로만 표시한다. 관측이 없으면 모델은 빈 문자열, 턴·used·window는 0이다. engine은 마지막 본 요청의 agent Last를 쓰고 compaction delta·누적 usage를 쓰지 않는다. 실제 모델=spec 모델일 때만 spec 창을 쓰며, 다른 실제 모델은 같은 provider/model의 명시 역할 창 중 최솟값 또는 기존 config 내장 표만 사용하고 새 카탈로그 조회·추정 없이 미확인은 window=0이다. 입력·읽기·현재 선택 모델과 비교하는 UI 변경은 같은 설계 §4·§5를 따른다 (옛 Task 이력은 유지).
 3. `GET /api/design/attachment/<id>`: 그 첨부의 바이트를 mime으로 (`Content-Disposition: inline`, `X-Content-Type-Options: nosniff`). text도 `text/plain; charset=utf-8`. 같은 Sec-Fetch-Site 검사.
 
 **화면** (`cmd/theora/console/design.js`, `console.css`의 design 규칙):
@@ -96,6 +100,131 @@
 ## 5. 착륙 뒤
 
 - 콘솔 재빌드 뒤 브라우저로 확인: 메시지 보내기(아이콘), text·이미지 첨부, 모델 바꿔 보내기와 답 아래 모델 이름, 컨텍스트 표시, 초안 토글 유지, 1000px 미만 배치.
+
+### `chat-layout` 브라우저 확인 — Round 2 실행 증거
+
+확인 이름: **설계 입력과 패널**. 정적 문자열 단언과 별도로 실제 headless Chromium에서 후보 자원을 로드하고 CDP의 마우스·키보드 입력, DOM geometry, computed style, HTTP 요청과 저장 결과를 검사했다.
+
+**환경과 격리.** Windows (브라우저 UA: Windows NT 10.0; Win64; x64), Node v24.16.0, Chrome/149.0.7827.55 (CDP 1.3, revision `3188f8a607ae7e067593be8aab7f02d2451fec07`), viewport 1280×900 및 375×900, device scale factor 1, 밝은/어두운 테마. 기존 브라우저 캐시의 실행 파일을 사용하고 새 임시 프로필로 띄웠다 (`--headless=new --remote-debugging-port=0 --user-data-dir=<temp> --no-first-run --disable-background-networking --disable-sync --disable-extensions --no-proxy-server --no-sandbox`). 운영 DB·설정·프로필과 실제 provider는 사용하지 않았다.
+
+**Fixture.** 허용된 `console_design_controls_test.go`에 일회성 `TestConsoleDesignBrowserRuntime`을 추가해 실행했다. `writeConsole`의 임시 project/store와 random loopback port의 `httptest` 서버에서 후보의 `design.js`·`console.css`·`views.js`를 실제 HTTP로 제공했다. 화면의 sidebar/workspace/header/content 틀에 `design.create`를 연결했으며 get/post는 브라우저 fetch, reload는 실제 `design.draw`다. `/api/settings`·`/api/settings/models`만 186자 모델 이름을 주는 격리된 fixture로 대체했다. 165자 이름의 text 첨부는 브라우저 File/DataTransfer로 기존 파일 입력에 넣었다. 대화·초안·pending 턴·연결 run·로그 event는 임시 store에 생성했다.
+
+`/design/stop`, `/design/send`, `/api/design`, `/api/log`는 실제 `uiHandlerControl`을 통과했다. 서버 주소를 random port와 일치시켜 Host/Origin 검증도 통과했다. 정지 요청의 응답을 채널로 지연시켜 중복 클릭을 확인한 뒤 실제 정지 처리로 넘겼다. 정리 완료는 fixture endpoint에서 연결 run에 `FinishRun(interrupted)`를 적용한 뒤 API를 다시 읽었다. 따라서 실제 HTTP 정지/영속 상태/정리 상태/다음 전송을 확인한 것이며, 이 브라우저 검사 자체에서 provider 취소나 엔진 worktree 정리를 실행했다고 주장하지 않는다. 진행 표시에는 실제 로그 API를 사용하되 주입된 로그 본문 renderer는 event 개수와 cursor를 표시하는 fixture였다. 기존 공용 로그 본문의 모든 렌더링까지 검증한 것은 아니다.
+
+브라우저가 없는 환경의 merge gate에 새 필수 런타임을 넣거나 테스트를 skip하지 않도록 일회성 실행 fixture는 확인 후 제거했다. 기존 `TestConsoleDesignControls`·`TestConsoleDesignPanel`은 계속 정적 배선 테스트로 남으며 이 브라우저 증거를 대신하지 않는다.
+
+**확인 항목과 관측.**
+
+| 항목 | 실제 브라우저 관측 |
+| --- | --- |
+| 승인 입력 배치·안쪽 전송 | 네 viewport/theme 조합에서 전송 아이콘은 textarea 오른쪽이면서 composer 경계 안에 있었다. 첨부 버튼은 textarea 아래, 모델은 첨부 오른쪽이었다. textarea는 실제 input event로 높이를 갱신했다. |
+| 긴 모델·첨부 | 186자 모델을 명시 선택하고 165자 첨부 칩을 표시한 네 조합에서 document 및 composer의 `scrollWidth > clientWidth` 판정은 false였다. 숨겨서 통과시키지 않았으며 모델·첨부 제거 컨트롤은 그대로 있었다. |
+| hover·키보드 포커스 | CDP mouseMoved로 첨부 버튼을 hover: 밝음 `rgb(247, 247, 248)`, 어두움 `rgb(24, 24, 27)` (각 테마의 `--bg-sub`). 첨부 버튼에서 실제 Tab 입력 뒤 모델 컨트롤은 `:focus-visible=true`, `outline=solid 2px`, `border=0px`였다. |
+| 패널 전후 고정 토글 | 실제 마우스 클릭으로 열고 닫은 전후 토글 좌표는 1280px에서 `(1238,58)`, 375px에서 `(333,58)`, 크기는 모두 `30×30`으로 동일했다. 열린 좁은 overlay에서도 `elementFromPoint`가 토글 버튼을 반환했다. |
+| 탭·패널 조작 | 열린 패널에서 JSON 탭을 실제 클릭하고 복사 버튼의 출현 및 `aria-pressed=true`를 확인한 뒤 같은 토글로 닫았다. |
+| 진행 표시 | 실제 클릭으로 펼치기 → draw 갱신 뒤 동일 progress node와 열린 상태 유지 → 로그 요청 횟수 증가(폴링) → 다시 클릭하여 접기를 확인했다. |
+| Ctrl+Enter·중복 방지 | pending 입력에서 실제 Ctrl+Enter 키 입력 뒤 post 수는 0. 정지 아이콘 클릭 뒤 `/design/stop {chat:1,turn:1}` 한 건, HTTP 응답을 지연한 동안 추가 클릭 후에도 한 건이었다. |
+| 실제 정지→정리→전송 | 정지 응답 뒤 실제 API/화면에 `사용자가 생성을 정지했습니다.`가 나타났고 버튼은 비활성 `생성 정리 중`. 작성 text와 첨부 칩은 남았다. 연결 run 종료와 API 갱신 뒤 활성 전송 아이콘으로 돌아왔고 `/design/send`가 성공했다. Go에서 저장된 첫 턴의 정지 표식과 다음 턴의 `정리 뒤 전송` text도 검사했다. 성공 뒤에만 입력이 비워졌다. |
+
+**후보 자원 SHA-256.** 브라우저 실행 중 embed된 자원을 측정했다.
+
+```text
+design.js    72eb5a7ae105fded5706c0e73e64758202d96323b764a3eae51b47df5a0c2f3d
+console.css  86d8f8955596027cb5a244df03df0e9057bd4ba234829a11ca10ed715d337f3f
+```
+
+**직접 실행한 명령과 최종 원문 결과** (일회성 fixture의 최종 실행; exit 0):
+
+```text
+go test ./cmd/theora -run ^TestConsoleDesignBrowserRuntime$ -count=1 -v -timeout=3m
+
+Environment {"protocolVersion":"1.3","product":"Chrome/149.0.7827.55","revision":"@3188f8a607ae7e067593be8aab7f02d2451fec07","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36","jsVersion":"14.9.207.21"}
+PASS layout 1280 light {"toggle":{"x":1238,"y":58,"w":30,"h":30,"right":1268,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(247, 247, 248)","expected":"#f7f7f8"},"overflow":false}
+PASS layout 1280 dark {"toggle":{"x":1238,"y":58,"w":30,"h":30,"right":1268,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(24, 24, 27)","expected":"#18181b"},"overflow":false}
+PASS layout 375 light {"toggle":{"x":333,"y":58,"w":30,"h":30,"right":363,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(247, 247, 248)","expected":"#f7f7f8"},"overflow":false}
+PASS layout 375 dark {"toggle":{"x":333,"y":58,"w":30,"h":30,"right":363,"bottom":88},"focus":{"id":"design-model","visible":true,"outline":"solid","width":"2px","border":"0px"},"hover":{"actual":"rgb(24, 24, 27)","expected":"#18181b"},"overflow":false}
+PASS progress expand/refresh/poll/collapse
+PASS actual HTTP stop → disabled cleanup; Ctrl+Enter send-only; input/attachment retained [{"path":"/design/stop","payload":{"chat":1,"turn":1}}]
+PASS cleanup completion → actual HTTP send, composer cleared only on success
+--- PASS: TestConsoleDesignBrowserRuntime (2.32s)
+PASS
+ok github.com/almightie0214/igor-theora/cmd/theora 2.360s
+```
+
+초기 fixture 실행은 HTTP handler의 허용 Host와 random port 불일치로 실패했다. 위 최종 실행은 handler를 실제 listen address에 맞춘 뒤의 결과이며, 후보 UI/CSS를 변경해서 통과시킨 것이 아니다.
+
+### `chat-reading` 브라우저 확인 — 설계 읽는 위치 (Round 1 자원)
+
+**실행 환경.** Windows, Node, headless Chromium `Chrome/149.0.7827.55` (CDP 1.3, revision `3188f8a607ae7e067593be8aab7f02d2451fec07`), 브라우저 현지 시간대 `Asia/Seoul`. viewport 1280×900·375×900, 밝은/어두운 테마 네 조합과 읽는 중 1280×740으로 변경을 검사했다. 캐시된 브라우저 실행 파일과 새 임시 프로필, random loopback `httptest` 서버를 사용했다. 운영 `.theora/`·설정·실제 provider는 사용하지 않았다.
+
+**Fixture와 한계.** 허용 경로 `console_design_reading_test.go`의 일회성 `TestConsoleDesignReadingBrowser`에서 후보 embed 자원 `design.js`·`console.css`·`views.js`를 HTTP로 제공했다. 실제 `design.create`/`draw`와 DOM event handler를 실행했고, CDP Runtime 평가로 scrollTop·메시지 bounding rect·레이아웃·표시 문자열·node 동일성·로그 요청 after를 검사했다. 입력은 textarea input, File/DataTransfer change, 버튼 click, 모델 change로 전달했다. 네트워크 get/post와 로그 본문 renderer는 메모리 fixture다. 전송 성공/답 추가와 SSE처럼 요청 중 지연된 redraw를 주입했으며 실제 SSE transport·provider·store 쓰기를 이 검사에서 실행했다고 주장하지 않는다. 진행 로그 본문은 높이가 있는 fixture 행이며 공용 로그 renderer 전체의 검증은 아니다. 이미지 로딩은 fixture SVG를 실제 HTTP로 받아 수행했다. ResizeObserver/MutationObserver를 원래 API의 subclass로 계수해 재렌더 뒤 각 1개, 이탈 뒤 각 0개를 확인했다. 브라우저/Node를 gate 필수 의존으로 만들거나 skip을 넣지 않도록 일회성 fixture는 실행 뒤 제거했다. 영구 `TestConsoleDesignReading`은 정적 배선 회귀 검사이고 아래 실제 동작 증거를 대신하지 않는다.
+
+**관측.**
+
+- 네 viewport/theme 조합에서 입력 확대(220px 상한)/축소·첨부 추가/삭제·패널 토글 뒤 하단 오차 ≤2px, 입력과 thread 겹침 없음, document 가로 넘침 없음.
+- 하단에서 비예약 크기 이미지 로딩·전송 성공·답 추가/redraw 뒤에도 하단.
+- 위로 읽을 때 입력 크기 변경·앞 메시지 이미지 로딩·패널 토글·전송/redraw·지연 요청 중 입력 뒤 동일 메시지 키와 상대 위치 오차 ≤2px. 요청 도중 쓴 입력도 유지.
+- 진행 로그 펼침/접힘·폴링 뒤 외부 하단, 위를 읽을 때는 anchor 유지. redraw 뒤 progress node 동일성·열림 상태·내부 scrollTop=100 유지, 후속 요청에 after>0. 첫 브라우저 검사에서 내부 scrollTop이 0으로 바뀌는 것을 발견해 재삽입 전후 로그/원문 위치를 보존하도록 수정했다.
+- viewport 변경 뒤 anchor 유지, anchor 턴 제거 때만 기존 scrollTop 제한 복원, 새 대화는 하단. 재렌더와 화면 이탈의 observer 계수 확인.
+- 현지 자정을 넘는 같은 턴의 사용자/답 사이에 `2026-10-13`/`2026-10-14`, 시각 `23:59`/`00:01`. 빈 문자열 answered_at을 넣은 실패 fixture에는 time 없음, 정지 fixture의 저장 시각은 `03:04`. 이 실행은 실제 API의 Go zero time 문자열을 검증하지 않았으며 해당 누락은 아래 Round 2에서 따로 확인했다.
+- 목록/머리 공유 초안 제목, 초안 없는 대화의 기존 title, 등록 뒤 같은 제목에 G-9·상태·링크. 명시 beta 선택과 alpha 관측은 `다음 요청에서 확인` 및 alpha 관측 설명, beta 실측 갱신은 30%, 창 0은 `창 크기 미확인`, 모델 없는 관측은 `측정값 없음`, 실제 입력 0은 0%. 기본 역할 alpha→beta 변경도 동일 비교.
+
+**후보 자원 SHA-256.**
+
+```text
+design.js    d0f9e19be123db800cbe5ab7678814fe0e987ef07957b8cb1f221cd4bff95df2
+console.css  411449f5de143c2b3f9fdc7e68b68413245fa4a6ba2f0ce6e1c98a8eca852b8c
+```
+
+**직접 실행한 명령과 최종 원문 결과** (일회성 fixture 최종 실행, exit 0):
+
+```text
+go test ./cmd/theora -run ^TestConsoleDesignReading -count=1 -v -timeout=3m
+
+PASS bottom/resize/attachments/panel 1280 light ok
+PASS bottom/resize/attachments/panel 1280 dark ok
+PASS bottom/resize/attachments/panel 375 light ok
+PASS bottom/resize/attachments/panel 375 dark ok
+Local zone Asia/Seoul
+PASS bottom image/send/reply ok
+PASS shared title/local midnight/context ok
+PASS registered title/default model/missing timestamps ok
+PASS anchor/resize/image/send/SSE input ok
+PASS progress node/cursor/open/internal scroll/external correction ok
+PASS viewport anchor setup ok
+PASS viewport resize anchor ok
+PASS past-reading progress changes/program correction/anchor absence ok
+PASS new chat bottom/observer departure ok
+--- PASS: TestConsoleDesignReadingBrowser (15.08s)
+PASS
+ok github.com/almightie0214/igor-theora/cmd/theora 15.102s
+```
+
+초기 일회성 fixture 실행은 평가 코드의 줄바꿈 escaping, 실시간 모델 목록 fixture 모양, 등록 상태 해제 뒤 composer redraw 누락 때문에 실패했다. fixture를 바로잡은 최종 실행과 후보의 내부 로그 위치 수정 후 결과를 위에 기록했다.
+
+### `chat-reading` Round 2 — API zero time 회귀 확인
+
+`answered_at`이 없는 pending·옛 실패의 실제 API 표현은 `0001-01-01T00:00:00Z`다. `localTime`은 기존 `views.js`의 `dateAt`처럼 `0001`로 시작하는 시각을 없는 값으로 처리한다. 따라서 답의 `<time>`·날짜 구분선뿐 아니라 날짜 경계의 내부 상태도 갱신하지 않는다.
+
+**검증 범위와 환경.** Windows, 위와 같은 Chromium 149.0.7827.55/CDP 1.3, 임시 프로필·loopback `httptest` 서버, 시간대 `Asia/Seoul`을 CDP로 고정. `readingTimeRows`는 pending·옛 실패·다음 날 완료·정지 `store.DesignTurn`을 실제 `designTurnRow`에 전달하고 그 결과를 `json.Marshal`했다. 이 JSON을 후보 `design.create`/`draw`에 공급해 DOM을 검사했다. 시각은 현지 `23:58`, `23:59`, 다음 날 `00:00`/`00:01`, 정지 `00:02`/`00:03`이다. 첫 두 턴의 답에는 `<time>`이 없고 날짜 구분선은 정확히 `2026-10-13,2026-10-14` 두 개뿐이었다. 이전 zero time이 날짜 상태를 바꾸어 뒤 턴의 구분선을 추가하는 회귀도 잡는 조건이다. 운영 DB·실제 provider는 쓰지 않았고 API row 생산/직렬화와 UI 렌더링을 연결했으며 store 조회나 HTTP API transport 자체를 실행한 것은 아니다.
+
+영구 `TestConsoleDesignReadingTimes`는 실제 직렬화 값과 JS의 zero-time 제외 순서, 날짜 상태 변경 전 반환을 검사한다. 일회성 `TestConsoleDesignReadingTimeBrowser`는 위 DOM 결과를 실제 Chromium에서 검사했으며, 외부 런타임을 gate 필수 의존으로 만들거나 skip을 넣지 않도록 실행 후 제거했다. 수정 guard만 잠시 제거하고 이 동일 브라우저 검사를 실행했을 때 `invented answer time 1`로 실패했으며 guard를 복구한 뒤 다시 통과했다.
+
+**수정 자원 SHA-256.** `design.js` = `6e08ed0c3a37a851a38990f771efecb3862682bb97b1bdf0bd7122c473c12fc0`. CSS는 Round 1 이후 바꾸지 않았다. Round 1의 전체 읽기 검사는 그때의 자원에 대한 증거이며 이번 브라우저 실행은 zero-time 시각/날짜 경계의 수정에 집중했다.
+
+**직접 실행한 최종 명령과 원문 결과** (guard 복구 후, exit 0):
+
+```text
+go test ./cmd/theora -run ^TestConsoleDesignReadingTime -count=1 -v -timeout=2m
+
+=== RUN   TestConsoleDesignReadingTimes
+--- PASS: TestConsoleDesignReadingTimes (0.00s)
+=== RUN   TestConsoleDesignReadingTimeBrowser
+PASS actual API zero time: pending/old failure have no answer time/date; next-day boundary and completed/stop clocks intact
+--- PASS: TestConsoleDesignReadingTimeBrowser (0.88s)
+PASS
+ok github.com/almightie0214/igor-theora/cmd/theora 0.895s
+```
 
 ## 6. 하지 않는 것
 

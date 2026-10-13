@@ -255,7 +255,10 @@ func TestDesignerContinueDraft(t *testing.T) {
 			if saved {
 				// The store commit succeeds but no tool_result is ever recorded.
 				designEvent(t, f, prior.RunID, agent.ModelResponse, codex.Response{Provider: "codex", Model: "designer", Items: []codex.Item{toolCall("save_draft", map[string]any{"design": "draft 原文", "goal": draftGoal("draft")})}})
-				if _, err := (designActions{f.ctx, f.e, prior.ChatID}).SaveDraft("draft 原文", []byte(briefJSON(draftGoal("draft")))); err != nil {
+				// Seed the draft saved before this completed turn was stopped.
+				goal := draftGoal("draft")
+				goal["design"] = "draft 原文"
+				if _, err := f.db.SaveDesignDraft(f.ctx, prior.ChatID, []byte(briefJSON(goal)), f.clock.Now()); err != nil {
 					t.Fatal(err)
 				}
 				chat, _, err := f.db.DesignChat(f.ctx, prior.ChatID)

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -67,6 +68,93 @@ func TestE2EGoalReviewFindingsSurviveRestart(t *testing.T) {
 				t.Fatalf("Task review not reopened: %d", taskReviews)
 			}
 		})
+	}
+}
+
+func TestRelevantPrepareRestartKeepsSelection(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"changed", "off", "empty", "fresh"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f, a, _ := newJudgeInput(t, "t1")
+			a.task.Spec, a.task.Touches = "Check behavior", nil
+			j := &testJudge{}
+			if mode == "empty" {
+				j.run = func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
+					answers := map[string]float64{}
+					for _, q := range qs {
+						answers[q.ID] = .1
+					}
+					return answers, nil
+				}
+			}
+			f.deps.Judge = j
+			f.e = New(f.deps)
+			_, first := prepareJudge(t, f, a)
+			section, lessons, base := a.packet.RelevantFiles, a.lessons, a.base
+			if j.calls != 2 || first.BaseCommit != base || (section == "") != (mode == "empty") {
+				t.Fatalf("initial selection: %+v calls=%d", first, j.calls)
+			}
+			j.run = func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
+				answers := map[string]float64{}
+				for _, q := range qs {
+					answers[q.ID] = .99
+				}
+				return answers, nil
+			}
+			if mode == "off" {
+				f.deps.Judge = nil
+			}
+			f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=99 -->\nChanged digest")
+			f.e = New(f.deps)
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.ReadyStatus {
+				t.Fatalf("prepare restart did not reset in the same attempt: %+v", task)
+			}
+			if mode == "fresh" {
+				f.commit(map[string]string{"src/f00.go": "package src\nfunc NewDeclaration() {}\n"})
+				f.moveMain("HEAD")
+				if err := f.git.RemoveWorktree(f.ctx, a.worktree, a.branch); err != nil {
+					t.Fatal(err)
+				}
+			}
+			f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
+			restarted := f.e.newAttempt(a.task, nil)
+			// A later prepare with no selection must not erase the earlier record.
+			seedJudgeRun(t, f, restarted, "prepare", 1, "interrupted", `{"base_commit":"unrelated"}`)
+			_, second := prepareJudge(t, f, restarted)
+			if mode == "fresh" && restarted.base == base {
+				t.Fatal("test did not change the worktree base")
+			}
+			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				if section != "" {
+					requireText(t, requestText(req), section)
+				} else if strings.Contains(requestText(req), "# Relevant files") {
+					t.Fatal("empty snapshot gained a file section")
+				}
+				return writeSubmit("src/f00.go", "package src\nfunc Changed() {}\n"), nil
+			})
+			if err := f.e.stage(f.ctx, restarted, "implement", func() error { return f.e.implement(f.ctx, restarted) }); err != nil {
+				t.Fatal(err)
+			}
+			checkRelevantRestart(t, f, restarted, first, second, section, lessons, j.calls)
+		})
+	}
+}
+
+func checkRelevantRestart(t *testing.T, f *fixture, a *attemptState, first, second *relevantNote, section, lessons string, calls int) {
+	if calls != 2 || a.lessons != lessons || a.packet.RelevantFiles != section || !reflect.DeepEqual(first, second) {
+		t.Fatalf("restart changed selection: first=%+v second=%+v calls=%d", first, second, calls)
+	}
+	note, base, err := f.e.relevantRecord(f.ctx, a)
+	if err != nil || base != first.BaseCommit || !reflect.DeepEqual(note, first) {
+		t.Fatalf("selection/base not retained: %+v %s %v", note, base, err)
+	}
+	rows, err := f.db.JudgeUsageBy(f.ctx, "")
+	if err != nil || rows["g1"].Requests != 2 || rows["g1"].InputTokens != 198 {
+		t.Fatalf("restart added judge usage: %v %v", rows, err)
 	}
 }
 

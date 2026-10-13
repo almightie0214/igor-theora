@@ -53,7 +53,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/design/send", "/design/register", "/run/control", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/design/send", "/design/register", "/design/stop", "/run/control", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -140,7 +140,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.shownModels(data)
 	case "/settings/limits":
 		return c.limits(data)
-	case "/design/send", "/design/register":
+	case "/design/send", "/design/register", "/design/stop":
 		return c.designAction(ctx, path, data, s)
 	case "/goal/add":
 		return c.goal(ctx, data, s)

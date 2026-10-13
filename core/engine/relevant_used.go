@@ -52,10 +52,16 @@ func (e *Engine) relevantRecord(ctx context.Context, a *attemptState) (*relevant
 		if err != nil {
 			return nil, "", err
 		}
-		note = relevantFromEvents(events)
-		var value attemptRunResult
-		if json.Unmarshal([]byte(run.Result), &value) == nil {
-			base = value.BaseCommit
+		selected := relevantFromEvents(events)
+		if selected == nil {
+			continue
+		}
+		note, base = selected, selected.BaseCommit
+		if base == "" {
+			var value attemptRunResult
+			if json.Unmarshal([]byte(run.Result), &value) == nil {
+				base = value.BaseCommit
+			}
 		}
 	}
 	return note, base, nil
@@ -66,18 +72,25 @@ func (e *Engine) fillRelevant(ctx context.Context, a *attemptState) {
 		return
 	}
 	note, base, err := e.relevantRecord(ctx, a)
-	if err != nil || note == nil || len(note.Paths) == 0 {
+	if err != nil || note == nil {
 		return
 	}
+	section, err := e.relevantSectionAt(ctx, note, base)
+	if err == nil {
+		a.packet.RelevantFiles = section
+	}
+}
+
+func (e *Engine) relevantSectionAt(ctx context.Context, note *relevantNote, base string) (string, error) {
 	summaries := map[string][]string{}
 	for _, name := range note.Paths {
 		data, err := e.deps.Git.FileAt(ctx, base, name)
 		if err != nil {
-			return
+			return "", err
 		}
 		summaries[name] = declarationHeads(name, data)
 	}
-	a.packet.RelevantFiles = relevantSection(note.Paths, summaries)
+	return relevantSection(note.Paths, summaries), nil
 }
 
 func (e *Engine) recordRelevantUsed(ctx context.Context, a *attemptState) {

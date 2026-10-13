@@ -72,6 +72,9 @@ func TestDesignChosenModelAndMeta(t *testing.T) {
 			if err != nil || spec.ContextTokens != window || spec.Limits.MaxInputChars != window*12/5 {
 				t.Fatal(spec.Limits, spec.ContextTokens, err)
 			}
+			// These scripted response targets need their own explicit windows;
+			// they no longer borrow the initial spec target's window.
+			f.write(".theora/config/theora.json", fmt.Sprintf(`{"roles":{"reviewer":[{"provider":"xai","model":"answered-0","effort":"high","context_tokens":%d},{"provider":"xai","model":"answered-1","effort":"high","context_tokens":%d}]}}`, window, window))
 			if mode != "default" && spec.Fallback != nil || mode == "default" && !reflect.DeepEqual(spec.Fallback, role.Fallback) {
 				t.Fatal("unexpected fallback", spec.Fallback)
 			}
@@ -268,7 +271,9 @@ func TestDesignLongDelimiterAttachmentRequest(t *testing.T) {
 			requests := make(chan codex.Request, 1)
 			f.provider.set("/chosen", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				requests <- req
-				return response(toolCall("reply", map[string]any{"text": "첨부 답"})), nil
+				r := response(toolCall("reply", map[string]any{"text": "첨부 답"}))
+				r.Provider, r.Model = req.Provider, req.Model
+				return r, nil
 			})
 			f.tick()
 			finishDesigner(t, f)

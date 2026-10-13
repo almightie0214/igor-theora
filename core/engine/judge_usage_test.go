@@ -25,6 +25,13 @@ func judgeNote(t *testing.T, f *fixture, a *attemptState) *relevantNote {
 	return relevantFromEvents(relevantEvents(t, f, f.runs("t1")[0]))
 }
 
+// Admission probes need distinct attempts: repeated prepare in one attempt now
+// reuses its selection. Keep the shared run id for the existing usage assertions.
+func nextJudgeSelection(f *fixture, a *attemptState) error {
+	a.task.Attempt++
+	return f.e.selectRelevant(f.ctx, a)
+}
+
 func TestJudgeMonthlyCap(t *testing.T) {
 	t.Parallel()
 	f, j := relevantFixture(t)
@@ -43,7 +50,7 @@ func TestJudgeMonthlyCap(t *testing.T) {
 	if capWarns() != 1 || !strings.Contains(f.log.String(), `"reason":"judge_cap"`) || strings.Contains(f.log.String(), "relevant files skipped") {
 		t.Fatalf("first cap WARN: %s", f.log.String())
 	}
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || j.calls != 0 || capWarns() != 1 {
+	if err := nextJudgeSelection(f, a); err != nil || j.calls != 0 || capWarns() != 1 {
 		t.Fatalf("second capped selection: %v calls=%d warns=%d", err, j.calls, capWarns())
 	}
 	checkCapNextMonth(t, f, j, a, spent)
@@ -60,7 +67,7 @@ func checkCapNextMonth(t *testing.T, f *fixture, j *testJudge, a *attemptState, 
 	if err := f.db.AddJudgeUsage(f.ctx, spent); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || j.calls != 1 || a.packet.RelevantFiles == "" {
+	if err := nextJudgeSelection(f, a); err != nil || j.calls != 1 || a.packet.RelevantFiles == "" {
 		t.Fatalf("new month did not send: %v calls=%d", err, j.calls)
 	}
 	spent.InputTokens, spent.OutputTokens = 800, 0
@@ -68,7 +75,7 @@ func checkCapNextMonth(t *testing.T, f *fixture, j *testJudge, a *attemptState, 
 		t.Fatal(err)
 	}
 	for range 2 {
-		if err := f.e.selectRelevant(f.ctx, a); err != nil || j.calls != 1 {
+		if err := nextJudgeSelection(f, a); err != nil || j.calls != 1 {
 			t.Fatalf("November cap sent: %v calls=%d", err, j.calls)
 		}
 	}
@@ -118,7 +125,7 @@ func TestJudgeStopsAfterUnauthorized(t *testing.T) {
 	a := prepareRelevant(t, f)
 	for i, want := range []string{"HTTP 429", "HTTP 529", "", "HTTP 401", "judge_unauthorized", "judge_unauthorized"} {
 		if i > 0 {
-			if err := f.e.selectRelevant(f.ctx, a); err != nil {
+			if err := nextJudgeSelection(f, a); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -137,7 +144,7 @@ func TestJudgeStopsAfterUnauthorized(t *testing.T) {
 	checkJudgeRows(t, f, a)
 	// A new engine child judges again.
 	f.e = New(f.deps)
-	if err := f.e.selectRelevant(f.ctx, a); err != nil || server.count() != 5 || a.packet.RelevantFiles == "" {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 5 || a.packet.RelevantFiles == "" {
 		t.Fatalf("new engine did not judge: %v requests=%d", err, server.count())
 	}
 	checkJudgeStateReset(t, f)

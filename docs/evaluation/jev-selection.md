@@ -50,7 +50,7 @@ manifest `candidates.files/lessons`에 당시 base의 코드 후보와 고정 di
 
 ## 4. 집계 schema·명령·열
 
-`jev_selection.py`는 표준 라이브러리의 로컬 JSON 읽기/집계만 한다. 네트워크/키/운영 DB 기능과 선택 정책 복제가 없다. engine export 최상위는 `{source, policy, origin, revision, cases}`. case는 `{id, goal, task, attempt, base, digest, files, lessons, diff, outside, tool_counts}`. files/lessons에는 `{request, prepare, capture_status, used?}`가 온다. request가 null이면 전송 hash를 꾸미지 않는다. prepare는 실제 note이고 request는 실제 경계의 `{state, questions}`다. questions는 Go `JudgeQuestion`의 `ID/Instructions/True/False`를 보관한다.
+`jev_selection.py`는 표준 라이브러리의 로컬 JSON 읽기/집계만 한다. 네트워크/키/운영 DB 기능과 선택 정책 복제가 없다. engine export 최상위는 `{source, policy, origin, revision, cases}`. case는 `{id, goal, task, attempt, base, digest, files, lessons, diff, outside, tool_counts}`. files/lessons에는 `{request, prepare, capture_status, used?}`가 온다. 두 prepare 모두 `selection/error/requests/input_tokens/ms`를 그대로 내보낸다. 교훈 사유는 `ranked/below_threshold/none/judge_off/judge_error/input_error`이며 기존 `fallback`은 원래 의미로 함께 남는다. 비용은 files/lessons를 섞지 않으며 구판에 없는 교훈 시간은 복원하지 않는다. request가 null이면 전송 hash를 꾸미지 않는다. prepare는 실제 note이고 request는 실제 경계의 `{state, questions}`다. questions는 Go `JudgeQuestion`의 `ID/Instructions/True/False`를 보관한다.
 
 응답 파일은 다음 record의 JSON 배열이다(정확한 원 응답도 별도로 보관):
 
@@ -80,7 +80,7 @@ python -B docs/evaluation/jev_selection.py --manifest .theora/evidence/jev-selec
 | coverage | 모든 생략/실패/빈 추천/response_missing/note_missing/capture_pending/failed/interrupted/capture_note_missing/complete |
 | edited_hit/missed/empty_missed, edited_recall | 기존 후보 코드의 성공한 쓰기 관측. 빈 추천 뒤 missed도 포함 |
 | cases | case별 선택/FP·FN/보류/무호출 사유/분기/최종 diff/후보 밖 파일/성공 도구 수. 교훈 유형별 양성·음성은 manifest와 case별 지표로 확인 |
-| cost.requests/input_tokens/ms | 파일 note의 중앙값/nearest-rank p90와 표본 n. 교훈 비용·선택 rune 수·실제 실험 총 비용은 별도 사용량 export를 함께 보고 |
+| cost.files/lessons.requests/input_tokens/ms | 파일·교훈 prepare note를 각각 집계한 중앙값/nearest-rank p90와 필드별 표본 n. 무호출의 실제 0도 포함하고 구판의 없는 값은 0으로 채우지 않음. 선택 rune 수·실제 실험 총 비용은 별도 export를 함께 보고 |
 
 구판 note 누락을 추천 없음으로 소급하지 않는다. 모든 manifest 사례를 coverage 분모에 남긴다. missing prepare는 정확도 계산에서 제외하되 빠진 개수를 숨기지 않는다. 성공 capture의 네 배열만 edited recall에 넣으며 미완료/실패/기록 누락을 성공으로 세지 않는다.
 

@@ -64,7 +64,7 @@
    - 끝난 턴은 처음 펼칠 때 한 번 `after=0`으로 받는다.
    - 요청 오류는 패널 안 한 줄 `로그를 불러오지 못했습니다: <오류>`이고 다음 주기에 다시 한다.
 5. **보존.** `create`의 closure에 `Map<turnID, {node, runID, after, open, busy}>`를 둔다. `draw`는 HTML에 `div[data-progress="<turn id>"]` 자리만 넣고, `innerHTML` 뒤에 같은 턴의 보관 `node`로 그 자리를 바꾼다. `run_id`가 바뀐 턴은 보관 항목을 새로 만든다 (2절 3, 이전 run의 행은 버린다). 다른 대화로 옮기면 Map을 비운다.
-6. **스크롤.** 패널이 열려 있고 `#design-thread`가 바닥(40px 안)에 있으면, 새 행이 붙은 뒤 바닥으로 내린다. 아니면 위치를 지킨다 (Task 로그와 같은 규칙, `console.js:806`).
+6. **스크롤.** 외부 `#design-thread` 보정의 정본은 [design-chat-controls §5.1](design-chat-controls.md#51-스크롤)이다. 펼침/접힘·새 행·진행 문구·오류 높이 변경도 입력·첨부·이미지·패널과 같은 경계를 쓴다. 하단 40px 규칙이면 새 하단, 위를 읽으면 메시지 키와 상대 위치를 보존하며 전송 성공도 추적을 강제로 켜지 않는다. 별도의 외부 scrollTop 쓰기는 하지 않는다. §4.5의 node·커서·열림 상태를 유지하고 재삽입 때 내부 로그와 펼친 원문의 scrollTop도 보존한다. 내부 로그 자체의 스크롤 규칙은 바꾸지 않는다.
 7. **CSS** (`console.css`): `.design-progress-head`는 테두리·배경 없는 회색 글자 버튼이다. `.design-progress-log`는 왼쪽 2px 선(`var(--line)`)과 들여쓰기, 최대 높이 360px에 `overflow:auto`. 행 자체는 기존 `.event*` 규칙을 쓴다. `prefers-reduced-motion`에서는 점 애니메이션 규칙을 지금처럼 끈다.
 
 ## 5. Task (Goal `design-progress`)
