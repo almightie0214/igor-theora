@@ -364,6 +364,9 @@ func (e *Engine) bindTalk(ctx context.Context, a *attemptState, runs []store.Run
 		gate, findings = a.packet.Previous.GateOutput, a.packet.Previous.Findings
 	}
 	a.feedback = attemptNotice(a.task.Attempt, string(kind), head, a.base, mergedFrom, merged, gate, findings)
+	if op := a.packet.Operator; op != nil && strings.HasPrefix(op.Answer, "retry — ") {
+		a.feedback += "\n\n# Operator\n\n" + op.Answer
+	}
 	if oldBase == "" {
 		oldBase = a.base
 	}
