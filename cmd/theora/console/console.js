@@ -4,7 +4,7 @@ const $ = id => document.getElementById(id);
 const state = {boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null};
 let route, routeTask, home, screen;
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',design:'설계'};
-const design=D.create(get,post,navigate,fail,()=>view(++state.serial));
+const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
 function applyRoute() {
  const previous=screen;
  route=location.pathname;
@@ -811,7 +811,7 @@ async function loadLog() {
    for(const run of runs) {
     let section=$('log-run-'+run.run);
     if(!section){section=document.createElement('section');section.id='log-run-'+run.run;section.innerHTML='<div class="run-heading"></div>';box.append(section);}
-    drawLogRun(section,run,key);
+    state.after=Math.max(state.after,drawLogRun(section,run,key));
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
    box.scrollTop=bottom?box.scrollHeight:top;
@@ -822,14 +822,16 @@ function drawLogRun(section,run,key) {
  section.classList.toggle('run-open',!!run.open);
  section.modelData ||= {request:null,responseModel:'',model:'',effort:'',pending:null};
  paintRunHeading(section,run.header);
- for(const e of run.events){appendLogEvent(section,e,run.open,key);state.after=Math.max(state.after,e.seq);}
+ let after=0;
+ for(const e of run.events){appendLogEvent(section,e,run.open,key);after=Math.max(after,e.seq);}
  if(!run.open){flushModel(section,key);section.querySelector(':scope>.event-waiting')?.remove();}
  if(!run.open)for(const line of section.querySelectorAll(':scope>.event[data-kind="tool_call"]'))if(!line.dataset.paired)line.querySelector('.event-result').textContent='—';
  for(const gate of run.gates||[]) {
   let nested=$('log-run-'+gate.run);
   if(!nested){nested=document.createElement('section');nested.className='run-nested';nested.id='log-run-'+gate.run;nested.innerHTML='<div class="run-nested-heading"></div>';section.append(nested);}
-  drawLogRun(nested,gate,key);
+  after=Math.max(after,drawLogRun(nested,gate,key));
  }
+ return after;
 }
 function logPair(section,e) {
  const lines=[...section.querySelectorAll(':scope>.event')];

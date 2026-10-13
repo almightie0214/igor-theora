@@ -151,6 +151,11 @@ func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
 	return &turns[0], nil
 }
 
+func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`, runID, id)
+	return err
+}
+
 func (s *Store) AnswerDesignTurn(ctx context.Context, id, runID int64, text string, meta DesignTurnMeta, at time.Time) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("design answer must not be empty")

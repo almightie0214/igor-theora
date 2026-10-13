@@ -311,7 +311,7 @@ func TestConsoleLogRowsJoin(t *testing.T) {
 	requireConsoleText(t, detail, "setAttribute('aria-expanded',String(expanded))", "detail.hidden=!expanded", "for(const seq of line.logData.seqs)", "data.pending.has(seq)", "data.bodies.has(seq)", "data.bodies.get(seq)", "data.bodies.set(seq,body)", "?event='+seq", "body.kind==='model_response'?'── 모델 응답 ──'", "body.kind==='tool_result'?'── 결과 ──'", "불러오는 중…", "오류: ", "detail.scrollTop=scrollTop", "if(part&&!part.dataset.failed)return", "body.diff.path", "['old','- ','diff-del-line']", "['new','+ ','diff-add-line']", "line.textContent=prefix+textLine")
 	testConsoleLogColors(t, views, style)
 	load := consoleScriptRange(t, script, "async function loadLog(", "function logPair(")
-	requireConsoleText(t, load, "'?after='+state.after", "section.modelData ||=", "paintRunHeading(section,run.header)", "appendLogEvent(section,e,run.open,key)", "state.after=Math.max(state.after,e.seq)", "if(!run.open){flushModel(section,key);section.querySelector(':scope>.event-waiting')?.remove();}")
+	requireConsoleText(t, load, "'?after='+state.after", "section.modelData ||=", "paintRunHeading(section,run.header)", "appendLogEvent(section,e,run.open,key)", "state.after=Math.max(state.after,drawLogRun(section,run,key))", "after=Math.max(after,e.seq)", "if(!run.open){flushModel(section,key);section.querySelector(':scope>.event-waiting')?.remove();}")
 	if strings.Index(load, "if(!run.open){flushModel") < strings.Index(load, "for(const e of run.events)") || strings.Contains(load, "event-detail") {
 		t.Fatal("closed run must finish after all events without redrawing detail")
 	}

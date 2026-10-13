@@ -25,7 +25,7 @@ function chatList(chats,id) {
 function thread(data,engine,warning,open) {
  const c=data?.chat;
  const heading=c?.goal_id?`G-${c.goal_seq} ${V.esc(c.goal_id)} (${V.esc(c.draft_title)}) 등록됨 · ${goalLink(c.goal_id)}`:V.esc(c?.title||'새 대화');
- const turns=(data?.turns||[]).map(t=>`<article><div class="design-user" title="${V.esc(V.stamp(t.created_at))}"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div></div><div class="design-answer" title="${V.esc(V.stamp(t.answered_at))}">${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):`<p class="muted">${engine==='stopped'?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':'<span class="design-typing"><i></i><i></i><i></i></span> 설계자가 답하는 중입니다'}</p>`}${t.answer?`<small>${V.esc(t.answered_model)} · ${tokens(t)}</small>`:''}</div></article>`).join('');
+ const turns=(data?.turns||[]).map(t=>`<article><div class="design-user" title="${V.esc(V.stamp(t.created_at))}"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div></div><div class="design-answer" title="${V.esc(V.stamp(t.answered_at))}">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${t.answer?`<small>${V.esc(t.answered_model)} · ${tokens(t)}</small>`:''}</div></article>`).join('');
  return `<div class="design-heading"><h2>${heading}</h2><small>${tokens(c)}</small><button id="design-draft-toggle" class="icon-btn" aria-expanded="${open}" title="${open?'초안 닫기':'초안 열기'}">${panelIcon}</button></div><p class="warning">${V.esc(warning?'경고: '+warning:'')}</p><div id="design-thread"><div class="design-messages">${turns}</div></div><div class="design-input">${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p></div>`;
 }
 function draftPanel(data,tab) {
@@ -41,10 +41,12 @@ function draftPanel(data,tab) {
 }
 
 // One console owns the current draft, outstanding actions and confirmation dialog.
-export function create(get,post,navigate,fail,reload) {
+export function create(get,post,navigate,fail,reload,drawLogRun) {
  let data=null,tab='design',warning='',warningChat=0,sending=false,registering=false,dialog=null;
  let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
+ const progress=new Map();
+ let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
  const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
  function toggleDraft(open) {
   draftState=open?'open':'closed';
@@ -64,7 +66,7 @@ export function create(get,post,navigate,fail,reload) {
   if(entering){models=null;modelsRequested=false;modelRound++;}
   data=detail;
   if(chatID!==id) {
-   chatID=id;files=[];fileError='';
+   chatID=id;files=[];fileError='';progress.clear();
    const last=data?.turns?.at(-1)?.model;
    selected=last?last.provider+':'+last.model:'';effort=last?.effort||'high';
   }
@@ -87,12 +89,97 @@ export function create(get,post,navigate,fail,reload) {
    $('design-effort').onchange=()=>{effort=$('design-effort').value;};
    paintModels();paintFiles();resizeText();loadModels();
   }
+  mountProgress(root,engine,valid);
   $('design-thread').scrollTop=top;
   $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
   $('design-draft-close').onclick=()=>toggleDraft(false);
   $('design-register').onclick=confirm;
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(data.draft,null,2)).catch(fail);
+ }
+ function mountProgress(root,engine,valid) {
+  progressValid=valid;engineState=engine;
+  for(const t of data?.turns||[]) {
+   const slot=root.querySelector(`[data-progress="${t.id}"]`);if(!slot){progress.delete(t.id);continue;}
+   let p=progress.get(t.id);
+   if(!p||p.runID!==t.run_id) {
+    const node=document.createElement('div');node.className='design-progress';
+    node.innerHTML=t.run_id?'<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow">▸</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>':'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
+    p={node,runID:t.run_id,after:0,open:false,busy:false,loaded:false,final:false,calls:new Map(),activity:'시작하는 중'};
+    progress.set(t.id,p);
+    if(t.run_id)node.querySelector('button').onclick=()=>{
+     p.open=!p.open;node.querySelector('button').setAttribute('aria-expanded',String(p.open));
+     node.querySelector('.design-progress-arrow').textContent=p.open?'▾':'▸';
+     node.querySelector('.design-progress-log').hidden=!p.open;
+     if(p.open&&!p.loaded)loadProgress(t.id,p);
+     progressClocks();
+    };
+   }
+   const pending=!t.answer&&!t.error;
+   if(p.pending&&!pending)p.final=true;
+   p.pending=pending;p.turn=t;slot.replaceWith(p.node);paintProgress(p);
+   if(pending||p.final)loadProgress(t.id,p);
+  }
+  progressClocks();
+ }
+ function elapsed(start,end=Date.now()) {
+  const n=Math.max(0,Math.floor((end-Date.parse(start))/1000));
+  return n>=3600?`${Math.floor(n/3600)}시간 ${Math.floor(n%3600/60)}분`:n>=60?`${Math.floor(n/60)}분 ${n%60}초`:`${n}초`;
+ }
+ function paintProgress(p) {
+  const t=p.turn,stopped=!p.runID&&engineState==='stopped';
+  let text=t.error?'작업 기록':`${elapsed(t.created_at,Date.parse(t.answered_at))} 동안 작업`;
+  if(p.pending)text=stopped?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':`${p.runID?p.activity:'설계자 차례를 기다리는 중'} · ${elapsed(t.created_at)}`;
+  p.node.querySelector('.design-progress-text').textContent=text;
+  p.node.querySelector('.design-typing').hidden=!p.pending||stopped;
+ }
+ function progressActivity(p,events) {
+  for(const e of events) {
+   if(e.kind==='tool_call'){p.calls.set(e.call||e.seq,e);p.activity=toolActivity(e);}
+   else if(e.kind==='tool_result'){
+    p.calls.delete(e.call||[...p.calls.keys()].at(-1));
+    const last=[...p.calls.values()].at(-1);p.activity=last?toolActivity(last):'모델 응답을 기다리는 중';
+   }else if(e.kind==='model_request')p.activity='모델 응답을 기다리는 중';
+  }
+ }
+ function toolActivity(e) {
+  const labels={read_file:'파일을 읽는 중',list_dir:'폴더를 보는 중',search:'검색하는 중',save_draft:'초안을 저장하는 중',reply:'답을 정리하는 중'};
+  const path=['read_file','list_dir','search'].includes(e.label)?' · '+Array.from(e.text||'').slice(0,60).join(''):'';
+  return (labels[e.label]||e.label+' 실행 중')+path;
+ }
+ async function loadProgress(id,p) {
+  if(!p.runID||p.busy||!progressValid())return;
+  p.busy=true;const pending=p.pending;
+  try {
+   const runs=await get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after);
+   if(!progressValid()||progress.get(id)!==p)return;
+   const thread=$('design-thread'),top=thread.scrollTop,bottom=thread.scrollHeight-top-thread.clientHeight<40;
+   const log=p.node.querySelector('.design-progress-log');
+   for(const run of runs) {
+    progressActivity(p,run.events);
+    p.after=Math.max(p.after,drawLogRun(log.querySelector('section'),run,'theora-designer/designer'));
+   }
+   log.querySelector('.error-text').hidden=true;p.loaded=true;
+   if(!pending)p.final=false;
+   paintProgress(p);thread.scrollTop=p.open&&bottom?thread.scrollHeight:top;
+  }catch(error){
+   if(progressValid()&&progress.get(id)===p){const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;}
+  }finally{p.busy=false;progressClocks();}
+ }
+ function progressClocks() {
+  const active=progressValid(),pending=active&&[...progress.values()].some(p=>p.pending);
+  const needsLog=p=>p.runID&&(p.pending||p.final||(p.open&&!p.loaded));
+  const logs=active&&[...progress.values()].some(needsLog);
+  if(!pending){clearInterval(progressTimer);progressTimer=null;}
+  if(!logs){clearInterval(logTimer);logTimer=null;}
+  if(pending&&!progressTimer)progressTimer=setInterval(()=>{
+   if(!progressValid()){progressClocks();return;}
+   for(const p of progress.values())if(p.pending)paintProgress(p);
+  },1000);
+  if(logs&&!logTimer)logTimer=setInterval(()=>{
+   if(!progressValid()){progressClocks();return;}
+   for(const [id,p] of progress)if(needsLog(p))loadProgress(id,p);
+  },2000);
  }
  function resizeText() {
   const input=$('design-text');if(!input)return;

@@ -118,6 +118,34 @@ func TestStoreDesignTurnsLifecycle(t *testing.T) {
 	})
 }
 
+func TestStoreSetDesignTurnRun(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	for _, state := range []string{"answered", "failed"} {
+		t.Run(state, func(t *testing.T) {
+			chat, id := newDesignChat(t, s, "question", at)
+			designError(t, s.SetDesignTurnRun(ctx, id, 17), nil)
+			c, turns := readDesignChat(t, s, chat)
+			pending, err := s.PendingDesignTurn(ctx)
+			designError(t, err, nil)
+			if !c.Pending || turns[0].RunID != 17 || pending == nil || pending.ID != id || pending.RunID != 17 {
+				t.Fatal(c, turns, pending)
+			}
+			if state == "answered" {
+				designError(t, s.AnswerDesignTurn(ctx, id, 17, "answer", DesignTurnMeta{}, at), nil)
+			} else {
+				designError(t, s.FailDesignTurn(ctx, id, 17, "failed", DesignTurnMeta{}), nil)
+			}
+			_, before := readDesignChat(t, s, chat)
+			designError(t, s.SetDesignTurnRun(ctx, id, 99), nil)
+			_, after := readDesignChat(t, s, chat)
+			if !reflect.DeepEqual(before, after) {
+				t.Fatal(before, after)
+			}
+		})
+	}
+}
+
 func TestStoreDesignTurnAtomic(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

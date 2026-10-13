@@ -77,6 +77,54 @@ func readDesignTurn(t *testing.T, f *fixture, turn store.DesignTurn) store.Desig
 	return store.DesignTurn{}
 }
 
+func TestDesignTurnRunLinkedAtStart(t *testing.T) {
+	for _, interrupted := range []bool{false, true} {
+		t.Run(fmt.Sprint(interrupted), func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "진행 상황")
+			entered, release := make(chan struct{}, 1), make(chan struct{})
+			f.provider.set("/designer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				entered <- struct{}{}
+				select {
+				case <-ctx.Done():
+					return codex.Response{}, ctx.Err()
+				case <-release:
+					return response(toolCall("reply", map[string]any{"text": "답"})), nil
+				}
+			})
+			f.tick()
+			awaitSignal(t, entered)
+			id := f.e.designer.runID
+			row := readDesignTurn(t, f, turn)
+			run, err := f.db.LastRun(f.ctx, designRef(), "design")
+			if err != nil || row.RunID != id || row.Answer != "" || run.Status != "running" {
+				t.Fatal(row, run, err)
+			}
+			if interrupted {
+				f.e.designer.cancel()
+				finishDesigner(t, f)
+				run, err = f.db.LastRun(f.ctx, designRef(), "design")
+				if err != nil || run.Status != "interrupted" {
+					t.Fatal(run, err)
+				}
+				f.tick()
+				awaitSignal(t, entered)
+				next := f.e.designer.runID
+				if row = readDesignTurn(t, f, turn); next == id || row.RunID != next || row.Answer != "" || row.Error != "" {
+					t.Fatal(row, id, next)
+				}
+				id = next
+			}
+			close(release)
+			finishDesigner(t, f)
+			if row = readDesignTurn(t, f, turn); row.RunID != id || row.Answer != "답" {
+				t.Fatal(row, id)
+			}
+		})
+	}
+}
+
 func TestEngineStartsDesignRun(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)

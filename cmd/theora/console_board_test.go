@@ -143,7 +143,7 @@ func TestConsoleDetailLogAndDraftMarkup(t *testing.T) {
 	html := mustConsoleAsset(t, "index.html")
 	requireConsoleText(t, html, `<button id="raw" type="button" aria-pressed="false">원본</button></nav>`)
 	requireConsoleText(t, js, `<details id="task-compose">`, `class="compose-row"`, `<textarea id="task-message" rows="2"`, `data-action="answer"`, `data-action="tell"`)
-	requireConsoleText(t, js, "raw.getAttribute('aria-pressed')", "raw.classList.toggle('btn-accent'", "V.eventChip(e)", "box.append(section)", "state.after=Math.max(state.after,e.seq)", "box.scrollTop=bottom?box.scrollHeight:top")
+	requireConsoleText(t, js, "raw.getAttribute('aria-pressed')", "raw.classList.toggle('btn-accent'", "V.eventChip(e)", "box.append(section)", "state.after=Math.max(state.after,drawLogRun(section,run,key))", "box.scrollTop=bottom?box.scrollHeight:top")
 	if strings.Contains(js, "$('raw').checked") {
 		t.Fatal("raw button still uses checkbox state")
 	}

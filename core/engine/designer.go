@@ -53,6 +53,9 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if err := e.deps.Store.SetDesignTurnRun(ctx, turn.ID, a.runID); err != nil {
+		return err
+	}
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
 	e.designer = j

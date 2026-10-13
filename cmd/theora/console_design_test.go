@@ -579,6 +579,93 @@ func TestConsoleDesignAPI(t *testing.T) {
 	designStatus(t, r, 404, "")
 }
 
+func TestConsoleDesignProgressLog(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	ctx, at := context.Background(), time.Date(2026, 10, 13, 0, 0, 0, 0, time.UTC)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "진행"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDesignTurnRun(ctx, turn, id); err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range []struct{ kind, payload string }{
+		{"tool_call", `{"name":"read_file","call_id":"a","arguments":"{\"path\":\"core/engine/designer.go\"}"}`},
+		{"tool_result", `{"call_id":"a","output":"file contents"}`},
+		{"model_request", `{"Model":"designer","Items":[]}`},
+	} {
+		if err := s.AppendEvent(ctx, id, e.kind, e.payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	type progressRun struct {
+		Run    int64
+		Open   bool
+		Events []struct {
+			Seq         int64
+			Label, Kind string
+		}
+	}
+	read := func(after int64) []progressRun {
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, httptest.NewRequest("GET", fmt.Sprintf("http://localhost:1234/api/log/theora-designer/designer?run=%d&after=%d", id, after), nil))
+		designStatus(t, r, 200, "")
+		var runs []progressRun
+		if err := json.Unmarshal(r.Body.Bytes(), &runs); err != nil {
+			t.Fatal(err)
+		}
+		return runs
+	}
+	runs := read(0)
+	if len(runs) != 1 || runs[0].Run != id || !runs[0].Open || len(runs[0].Events) != 3 || runs[0].Events[0].Label != "read_file" {
+		t.Fatal(runs)
+	}
+	for i, kind := range []string{"tool_call", "tool_result", "model_request"} {
+		if runs[0].Events[i].Kind != kind {
+			t.Fatal(runs)
+		}
+	}
+	if next := read(runs[0].Events[2].Seq); len(next) != 1 || len(next[0].Events) != 0 {
+		t.Fatal(next)
+	}
+	t.Run("pending turn", func(t *testing.T) {
+		api := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+		if api["turns"].([]any)[0].(map[string]any)["run_id"] != float64(id) || !api["chat"].(map[string]any)["pending"].(bool) {
+			t.Fatal(api)
+		}
+	})
+	seedTask(t, s)
+	other := seedRun(t, s, "implement", 1)
+	r := httptest.NewRecorder()
+	h.ServeHTTP(r, httptest.NewRequest("GET", fmt.Sprintf("http://localhost:1234/api/log/theora-designer/designer?run=%d", other), nil))
+	designStatus(t, r, 400, "run not found for selected task and attempt")
+}
+
+func TestConsoleDesignProgressScreen(t *testing.T) {
+	d := mustConsoleAsset(t, "design.js")
+	requireConsoleText(t, d, "design-progress", "design-progress-head", "aria-expanded", "설계자 차례를 기다리는 중", "모델 응답을 기다리는 중", "파일을 읽는 중", "동안 작업", "/api/log/theora-designer/designer?run=", "},1000)", "},2000)")
+	js := navScript(t)
+	requireConsoleText(t, js, "D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun)")
+	draw := consoleTextSection(t, js, "function drawLogRun(", "function logPair(")
+	requireConsoleText(t, draw, "return after", "after=Math.max(after,drawLogRun(nested,gate,key))")
+	if strings.Contains(draw, "state.after") {
+		t.Fatal("shared renderer changes Task cursor", draw)
+	}
+	requireConsoleText(t, js, "state.after=Math.max(state.after,drawLogRun(section,run,key))")
+	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-progress-log{")
+	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
+	requireConsoleSequence(t, mount, "progress.get(t.id)", "p.runID!==t.run_id", "progress.set(t.id,p)", "p.pending&&!pending", "slot.replaceWith(p.node)")
+	requireConsoleText(t, mount, "p.open=!p.open", "if(p.open&&!p.loaded)loadProgress(t.id,p)")
+	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
+	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "await get(", "progress.get(id)!==p", "progressActivity(p,run.events)", "drawLogRun(", "if(!pending)p.final=false", "p.open&&bottom?thread.scrollHeight:top", "p.busy=false")
+	requireConsoleText(t, load, "로그를 불러오지 못했습니다:")
+	requireConsoleText(t, d, "progress.clear()", "p.pending||p.final||(p.open&&!p.loaded)")
+}
+
 func TestConsoleDesignScreen(t *testing.T) {
 	_, _, _, h := writeConsole(t)
 	for _, path := range []string{"/design", "/design/123"} {
@@ -588,7 +675,7 @@ func TestConsoleDesignScreen(t *testing.T) {
 	js := servedConsoleText(t, h, "/static/design.js")
 	badge := consoleTextSection(t, js, "function chatBadge(", "function chatList(")
 	requireConsoleText(t, badge, "등록됨 G-${c.goal_seq}", "답하는 중", "오류", "${V.esc(label)}")
-	requireConsoleText(t, js, "Goal로 등록", "설계자가 답하는 중입니다", "엔진이 꺼져 있습니다", "초안이 바뀌었습니다", "Goal을 등록하는 중입니다", "이미 같은 id의 Goal")
+	requireConsoleText(t, js, "Goal로 등록", "설계자 차례를 기다리는 중", "엔진이 꺼져 있습니다", "초안이 바뀌었습니다", "Goal을 등록하는 중입니다", "이미 같은 id의 Goal")
 	requireConsoleText(t, js, `id="design-draft-toggle"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-send" aria-label="보내기 (Ctrl+Enter)"`, "theora.design.draft", "aria-expanded", "초안 열기", "초안 닫기")
 	for _, removed := range []string{"비캐시 입력", "사용자 ·", "설계자 ·", ">보내기 (Ctrl+Enter)</button>"} {
 		if strings.Contains(js, removed) {
