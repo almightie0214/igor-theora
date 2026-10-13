@@ -29,14 +29,17 @@ type lessonsNote struct {
 	Text  string        `json:"lessons_text"`
 }
 type lessonsGiven struct {
-	Digest    string             `json:"digest"`
-	Pairs     []string           `json:"pairs"`
-	Types     []string           `json:"types"`
-	Scores    map[string]float64 `json:"scores,omitempty"`
-	Fallback  string             `json:"fallback"`
-	Selection string             `json:"selection,omitempty"`
-	Error     string             `json:"error,omitempty"`
-	Input     *judgeInputNote    `json:"input,omitempty"`
+	Digest      string             `json:"digest"`
+	Pairs       []string           `json:"pairs"`
+	Types       []string           `json:"types"`
+	Scores      map[string]float64 `json:"scores,omitempty"`
+	Fallback    string             `json:"fallback"`
+	Selection   string             `json:"selection,omitempty"`
+	Error       string             `json:"error,omitempty"`
+	Input       *judgeInputNote    `json:"input,omitempty"`
+	Requests    int                `json:"requests"`
+	InputTokens int                `json:"input_tokens"`
+	MS          int64              `json:"ms"`
 }
 
 func (e *Engine) lessonsDir() string {
@@ -55,7 +58,7 @@ func (e *Engine) readLessons(ctx context.Context, a *attemptState, _ string) str
 		return text
 	}
 	body, through := e.localDigest(a)
-	given := &lessonsGiven{Digest: through, Types: []string{}}
+	given := &lessonsGiven{Digest: through, Types: []string{}, Selection: "none"}
 	if body != "" {
 		body = e.pickLessons(ctx, a, body, given)
 	}
@@ -101,6 +104,8 @@ func splitLessonTypes(body string) (string, []lessonType) {
 }
 
 func (e *Engine) pickLessons(ctx context.Context, a *attemptState, body string, given *lessonsGiven) string {
+	start := e.deps.Clock.Now()
+	defer func() { given.MS = e.deps.Clock.Now().Sub(start).Milliseconds() }()
 	intro, types := splitLessonTypes(body)
 	var err error
 	if a.stage != "prepare" || a.runID == 0 {
@@ -111,6 +116,7 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, body string, 
 	} else if !e.judgeReady() {
 		err = ErrJudgeOff
 	} else if len(types) > 0 {
+		given.Selection = "below_threshold"
 		given.Scores, err = e.lessonScores(ctx, a, types, given)
 	}
 	if err != nil {
@@ -139,7 +145,21 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, body string, 
 		intro = next
 		given.Types = append(given.Types, typ.id)
 	}
+	lessonsOutcome(given, err)
 	return intro
+}
+
+func lessonsOutcome(given *lessonsGiven, err error) {
+	if err == nil {
+		if len(given.Types) > 0 {
+			given.Selection = "ranked"
+		}
+	} else if given.Selection != "input_error" {
+		given.Selection, given.Error = "judge_error", err.Error()
+		if errors.Is(err, ErrJudgeOff) {
+			given.Selection = "judge_off"
+		}
+	}
 }
 
 func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []lessonType, given *lessonsGiven) (map[string]float64, error) {
@@ -159,6 +179,7 @@ func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []less
 		var err error
 		given.Input = e.judgeCallInput(a, questions)
 		answers, usage, err = e.deps.Judge.Nouls(ctx, given.Input.State, questions)
+		given.Requests, given.InputTokens = usage.Requests, usage.InputTokens
 		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
 			return usage, fmt.Errorf("selection exceeded 60 seconds")
 		}

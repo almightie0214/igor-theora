@@ -407,6 +407,87 @@ func checkLessonsCriteriaRecord(t *testing.T, given *lessonsGiven, j *testJudge,
 	}
 }
 
+func TestLessonsSelectionNote(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"ranked", "below_threshold", "none", "empty", "judge_off", "judge_error", "missing", "input_error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			body := pickThree()
+			if mode == "none" {
+				body = pickIntro
+			} else if mode == "empty" {
+				body = ""
+			}
+			j := &testJudge{}
+			f, a := newLessonsPick(t, j, body)
+			j.run = func(_ context.Context, _ []codex.JudgeQuestion) (map[string]float64, error) {
+				f.clock.advance(17 * time.Millisecond)
+				scores := map[string]float64{"a": .7, "b": .69, "c": .1}
+				if mode == "below_threshold" {
+					scores["a"] = .69
+				} else if mode == "judge_error" {
+					return nil, errors.New("transport failed")
+				} else if mode == "missing" {
+					delete(scores, "a")
+				}
+				return scores, nil
+			}
+			if mode == "judge_off" {
+				f.deps.Judge = nil
+				f.e = New(f.deps)
+			} else if mode == "input_error" {
+				a.judgeInput = &judgeInput{err: errors.New("input lookup failed")}
+			}
+			given := prepareLessonsPick(t, f, a).Given
+			wantReason, wantError := mode, ""
+			switch mode {
+			case "empty":
+				wantReason = "none"
+			case "judge_off":
+				wantError = "judge_off"
+			case "judge_error":
+				wantError = "transport failed"
+			case "missing":
+				wantReason, wantError = "judge_error", "judge omitted or returned invalid answer"
+			case "input_error":
+				wantError = "input lookup failed"
+			}
+			if given.Selection != wantReason || given.Error != wantError {
+				t.Fatalf("selection/error: %+v", given)
+			}
+			wantCalls := map[string]int{"ranked": 1, "below_threshold": 1, "judge_error": 1, "missing": 1}[mode]
+			if j.calls != wantCalls {
+				t.Fatalf("calls=%d want=%d", j.calls, wantCalls)
+			}
+			checkLessonMeasurements(t, f, a, given, j.calls, wantError)
+			checkLessonOutcome(t, given, wantReason)
+		})
+	}
+}
+
+func checkLessonMeasurements(t *testing.T, f *fixture, a *attemptState, given *lessonsGiven, calls int, errorText string) {
+	if calls > 0 {
+		if calls != 1 || given.Requests != 1 || given.InputTokens != 99 || given.MS != 17 || given.Input == nil {
+			t.Fatalf("call measurements: %+v calls=%d", given, calls)
+		}
+		assertLessonsUsage(t, f, a, errorText)
+	} else {
+		rows, err := f.db.JudgeUsageBy(f.ctx, "")
+		if err != nil || len(rows) != 0 || given.Requests != 0 || given.InputTokens != 0 || given.MS != 0 || given.Input != nil {
+			t.Fatalf("uncalled measurements: %+v rows=%v err=%v", given, rows, err)
+		}
+	}
+}
+
+func checkLessonOutcome(t *testing.T, given *lessonsGiven, reason string) {
+	if reason == "ranked" && !reflect.DeepEqual(given.Types, []string{"a"}) {
+		t.Fatalf("successful types: %+v", given)
+	}
+	if reason == "below_threshold" && (len(given.Types) != 0 || len(given.Scores) != 3 || given.Fallback != "") {
+		t.Fatalf("low scores recorded as fallback or lost: %+v", given)
+	}
+}
+
 func TestLessonsPickMonthlyCap(t *testing.T) {
 	t.Parallel()
 	j := &testJudge{}
@@ -418,5 +499,8 @@ func TestLessonsPickMonthlyCap(t *testing.T) {
 	note := prepareLessonsPick(t, f, a)
 	if j.calls != 0 || note.Given.Fallback != "judge_cap" || !reflect.DeepEqual(note.Given.Types, []string{"b", "c", "a"}) {
 		t.Fatalf("capped: calls=%d note=%+v", j.calls, note.Given)
+	}
+	if note.Given.Selection != "judge_error" || note.Given.Error != "judge_cap" || note.Given.Requests != 0 || note.Given.InputTokens != 0 || note.Given.Input != nil {
+		t.Fatalf("cap admission fabricated measurements: %+v", note.Given)
 	}
 }
