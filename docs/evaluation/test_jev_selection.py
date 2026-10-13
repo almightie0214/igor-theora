@@ -52,11 +52,50 @@ class SelectionTests(unittest.TestCase):
         self.assertEqual(report["item_metrics"]["evaluation/lessons/check"]["tp"], 1)
         self.assertEqual(report["item_metrics"]["evaluation/files/b"]["fn"], 1)
         self.assertEqual(row["outside"], ["new_test.go"])
-        self.assertEqual(report["cost"]["input_tokens"], {"n": 1, "median": 10, "p90": 10})
+        self.assertEqual(report["cost"]["files"]["input_tokens"], {"n": 1, "median": 10, "p90": 10})
         self.assertEqual(report["quality_by_kind"]["files"], "검증 자료 있음")
         self.assertEqual(report["quality_by_kind"]["lessons"], "미검증")
         self.assertEqual(report["quality"], "미검증")
         self.assertEqual(selection.aggregate(manifest, [export], [response])["quality_comparison"], "미검증")
+
+    def test_lesson_reasons_and_separate_measurements(self):
+        manifest, export, _ = example()
+        manifest["cases"], export["cases"] = [], []
+        reasons = ("ranked", "below_threshold", "none", "judge_off", "judge_error")
+        for i, reason in enumerate(reasons):
+            case_id = "lesson-" + reason
+            manifest["cases"].append({"id": case_id, "split": "evaluation", "category": "mixed"})
+            called = reason in ("ranked", "below_threshold", "judge_error")
+            given = {"types": ["check"] if reason == "ranked" else [], "selection": reason,
+                     "fallback": "transport failed" if reason == "judge_error" else "",
+                     "error": "transport failed" if reason == "judge_error" else "",
+                     "requests": 2 if called else 0, "input_tokens": 20 if called else 0,
+                     "ms": (i + 1) * 10 if called else 0}
+            request = None
+            if called:
+                request = {"state": "Current task", "questions": [
+                    {"ID": "check", "Instructions": "Applies?", "True": "Yes", "False": "No"}]}
+                qhash, ihash = selection.hashes(request)
+                given["input"] = {"state": request["state"], "model": "jev-test",
+                                  "question_hash": qhash, "input_hash": ihash}
+            export["cases"].append({"id": case_id, "base": "frozen-base", "digest": "12",
+                                    "files": {}, "lessons": {"request": request, "prepare": given}})
+        report = self.report(manifest, export)
+        coverage = report["groups"]["evaluation/lessons/mixed/0"]["coverage"]
+        for reason in reasons:
+            self.assertEqual(coverage[reason], 1)
+        self.assertNotIn("selected", coverage)
+        self.assertEqual(report["cost"]["lessons"]["requests"], {"n": 5, "median": 2, "p90": 2})
+        self.assertEqual(report["cost"]["lessons"]["input_tokens"], {"n": 5, "median": 20, "p90": 20})
+        self.assertEqual(report["cost"]["lessons"]["ms"], {"n": 5, "median": 10, "p90": 50})
+        self.assertEqual(report["cost"]["files"]["ms"], {"n": 0, "median": None, "p90": None})
+        # Old notes lack measurements; missing fields are not synthetic zeroes.
+        old = copy.deepcopy(export["cases"][0])
+        old["id"] = "old"
+        old["lessons"] = {"request": None, "prepare": {"types": []}}
+        export["cases"].append(old)
+        manifest["cases"].append({"id": "old", "split": "evaluation", "category": "mixed"})
+        self.assertEqual(self.report(manifest, export)["cost"]["lessons"]["ms"]["n"], 5)
 
     def test_empty_missed_and_denominators(self):
         manifest, export, _ = example()

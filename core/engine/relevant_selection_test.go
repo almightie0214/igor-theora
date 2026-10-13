@@ -39,6 +39,34 @@ func selectNote(t *testing.T, f *fixture, a *attemptState) *relevantNote {
 	return note
 }
 
+func TestRelevantRecordKeepsOriginalBase(t *testing.T) {
+	t.Parallel()
+	f, j := relevantFixture(t)
+	a := selectionAttempt(f)
+	base := a.base
+	old := &relevantNote{Paths: []string{"src/f01.go"}, Selection: "explicit"}
+	if err := f.e.stage(f.ctx, a, "prepare", func() error {
+		a.result = map[string]string{"base_commit": base}
+		f.e.relevantNote(f.ctx, a, "relevant_files", old)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	a.base = f.commit(map[string]string{"src/f01.go": "package src\nfunc NewDeclaration() {}\n"})
+	seedJudgeRun(t, f, a, "prepare", 1, "interrupted", `{"base_commit":"unrelated"}`)
+	note := selectNote(t, f, a)
+	if note.BaseCommit != base || j.calls != 0 || !reflect.DeepEqual(note.Paths, old.Paths) {
+		t.Fatalf("old selection was replaced: %+v calls=%d", note, j.calls)
+	}
+	if strings.Contains(a.packet.RelevantFiles, "NewDeclaration") {
+		t.Fatal("snapshot declarations came from a later base")
+	}
+	stored, selectedBase, err := f.e.relevantRecord(f.ctx, a)
+	if err != nil || selectedBase != base || !reflect.DeepEqual(stored, note) {
+		t.Fatalf("copied old note lost its original base: %+v %s %v", stored, selectedBase, err)
+	}
+}
+
 func TestRelevantCurrentTargets(t *testing.T) {
 	t.Parallel()
 	f, j := relevantFixture(t)

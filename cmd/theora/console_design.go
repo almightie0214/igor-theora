@@ -75,7 +75,8 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 	cleaning := false
 	rows := []consoleRow{}
 	uncached, cached, output := 0, 0, 0
-	var used, window int64
+	var used, window, contextTurn int64
+	contextModel := ""
 	for _, t := range turns {
 		row, err := designTurnRow(t, stopping[t.RunID])
 		if err != nil {
@@ -86,8 +87,10 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 		uncached += t.Uncached
 		cached += t.Cached
 		output += t.Output
-		if t.Answer != "" {
+		provider, model, measured := strings.Cut(t.AnsweredModel, "/")
+		if measured && provider != "" && model != "" {
 			used, window = t.ContextUsed, t.ContextWindow
+			contextModel, contextTurn = t.AnsweredModel, t.ID
 		}
 	}
 	var draft any
@@ -100,6 +103,7 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 	chat["stopping"] = cleaning
 	chat["uncached"], chat["cached"], chat["output"] = uncached, cached, output
 	chat["context_used"], chat["context_window"] = used, window
+	chat["context_model"], chat["context_turn"] = contextModel, contextTurn
 	return consoleRow{"chat": chat, "turns": rows, "draft": draft}, nil, 200
 }
 
