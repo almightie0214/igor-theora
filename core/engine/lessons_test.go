@@ -51,6 +51,25 @@ func newLessonsMerge(t *testing.T) (*fixture, *mergedCheck) {
 	return f, g
 }
 
+func TestDigestHasNoSizeLimit(t *testing.T) {
+	t.Parallel()
+	header := "<!-- theora-lessons through=12 -->\n"
+	typeText := "\n\n## large_type (1)\n- When: " + strings.Repeat("가", 13000) + "\n- Don't: mistake\n- Fix: correction\n"
+	text := header + "# Lessons\n\n" + strings.Repeat("나", 30000-len([]rune(header+"# Lessons\n\n"+typeText))) + typeText
+	if len([]rune(text)) != 30000 {
+		t.Fatal("fixture must contain 30000 runes")
+	}
+	body, reason := parseDigest(text)
+	if reason != "" || body != lessonsBody(text) {
+		t.Fatalf("large digest: reason %q, body runes %d", reason, len([]rune(body)))
+	}
+	for _, invalid := range []string{strings.Replace(text, "through=12", "through=12.0", 1), text + "\xff"} {
+		if _, reason := parseDigest(invalid); reason == "" {
+			t.Fatal("accepted invalid format or UTF-8")
+		}
+	}
+}
+
 func TestLessonsReadFromBaseCommit(t *testing.T) {
 	t.Parallel()
 	want := lessonsBody(lessonsAtPrepare)
@@ -107,8 +126,8 @@ func checkLessonsFiles(t *testing.T) {
 		{"missing", "", "digest read failed"},
 		{"first line", "<!-- theora-lessons through=10.0 -->\n# Lessons\n", "first line"},
 		{"no header", "# Lessons\n", "first line"},
-		{"too long", header + strings.Repeat("가", lessonsMaxRunes-len(header)+1), "12000"},
-		{"limit", header + strings.Repeat("가", lessonsMaxRunes-len(header)), ""},
+		{"large", header + strings.Repeat("가", 30000-len(header)), ""},
+		{"invalid UTF-8", header + "\xff", "not valid UTF-8"},
 	}
 	for _, tc := range cases {
 		commit := f.base
@@ -119,7 +138,7 @@ func checkLessonsFiles(t *testing.T) {
 		got := f.e.readLessons(f.ctx, a, commit)
 		logged := f.log.String()[before:]
 		if tc.reason == "" {
-			if logged != "" || (tc.name == "missing" && got != "") || (tc.name == "limit" && got != lessonsBody(tc.text)) {
+			if logged != "" || got != lessonsBody(tc.text) {
 				t.Errorf("%s: lessons %d runes, log %q", tc.name, len([]rune(got)), logged)
 			}
 			continue

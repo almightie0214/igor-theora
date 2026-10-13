@@ -95,6 +95,8 @@ type Spec struct {
 	ReadOutput func(callID string) (string, error)
 	// CheckSubmit validates engine-owned global scope before accepting a submission.
 	CheckSubmit func() error
+	// CheckDigest validates curator content before accepting a submission.
+	CheckDigest func(string) error
 	// Watch synchronously checks implementer direction at run-local milestones.
 	Watch func(ctx context.Context, trigger, trace string) (string, error)
 }
@@ -104,15 +106,17 @@ type DiffRange struct{ From, To string }
 type Conversation struct{ Items []codex.Item }
 
 type Result struct {
-	Kind         string
-	Submit       *Submit
-	Review       *Review
-	Question     *Question
-	Maestro      *MaestroResult
-	Watch        *WatchResult
-	Digest       *Digest
-	Conversation Conversation
-	Usage        codex.Usage
+	Kind     string
+	Submit   *Submit
+	Review   *Review
+	Question *Question
+	Maestro  *MaestroResult
+	Watch    *WatchResult
+	Digest   *Digest
+	// RejectedDigest is the last rejected content, not a successful submission.
+	RejectedDigest *Digest
+	Conversation   Conversation
+	Usage          codex.Usage
 }
 
 // Digest is the complete local lessons edition returned by submit_digest.
