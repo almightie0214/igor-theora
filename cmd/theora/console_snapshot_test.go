@@ -146,6 +146,89 @@ func TestConsoleDonePaginationIncludesClosed(t *testing.T) {
 	}
 }
 
+func TestConsoleGoalReviewRunning(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	dir, s := projectStore(t)
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"Goal","spec":"spec","tasks":[{"id":"a","title":"A","spec":"spec","touches":["a.txt"]},{"id":"b","title":"B","spec":"spec","touches":["b.txt"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"a", "b"} {
+		ref := graph.TaskRef{GoalID: "g", ID: id}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	}
+	transitionTask(t, s, graph.TaskRef{GoalID: "g", ID: "goal-review"}, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	if _, err := s.StartRun(ctx, store.Run{GoalID: "g", TaskID: "a", Stage: "curate", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status graph.Status, stage string, running, ready int) {
+		d, err := consoleSnapshot(ctx, s, dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(d.Tasks) != 1 {
+			t.Fatalf("board: %+v", d.Tasks)
+		}
+		want := consoleRow{"id": "goal-review", "status": status, "stage": stage, "round": 0, "attempt": 0}
+		checkConsoleTaskFields(t, d.Tasks[0], want)
+		if d.Counts["running"] != running || d.Counts["ready"] != ready || d.Counts["done"] != 2 {
+			t.Fatal(d.Counts)
+		}
+		row, err := consoleTask(ctx, s, "g/goal-review")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkConsoleTaskFields(t, row, want)
+		stored, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+		if err != nil || stored.Status != graph.ReadyStatus || stored.Attempt != 0 {
+			t.Fatalf("stored Task: %+v %v", stored, err)
+		}
+		row, err = consoleTask(ctx, s, "g/a")
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkConsoleTaskFields(t, row, consoleRow{"status": graph.Done, "stage": ""})
+		if len(d.GraphTasks) != 2 {
+			t.Fatal(d.GraphTasks)
+		}
+		for _, row := range d.GraphTasks {
+			checkConsoleTaskFields(t, row, consoleRow{"status": graph.Done, "stage": ""})
+		}
+	}
+	check(graph.ReadyStatus, "", 0, 1)
+	id, _, err := s.StartGoalReviewRun(ctx, "g", "goal-review", store.DesignHash(goal.Design), time.Now())
+	if err != nil || id == 0 {
+		t.Fatalf("start Goal review: %d %v", id, err)
+	}
+	check(graph.Running, "goal_review", 1, 0)
+	if err := s.FinishRun(ctx, id, "succeeded", "", `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	check(graph.ReadyStatus, "", 0, 1)
+	if _, err := s.StartRun(ctx, store.Run{GoalID: "g", TaskID: "goal-review", Stage: "curate", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	check(graph.ReadyStatus, "", 0, 1)
+	facts := consoleTextSection(t, mustConsoleAsset(t, "console.js"), "function taskFacts(", "async function refreshTask(")
+	requireConsoleText(t, facts, "tell=task.status==='running' && task.stage!=='goal_review'", `compose.querySelector('[data-action="tell"]').hidden=!tell`)
+	detail := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function detailFacts(", "export function goalBoardTable(")
+	requireConsoleText(t, detail, "task.status==='running' && task.stage", `<span class="chip mono">${esc(task.stage)} · r${esc(task.round)}</span>`)
+	requireConsoleSequence(t, detail, "${badge(task.status)}", "${stage}", "attempt ${task.attempt}")
+}
+
+func checkConsoleTaskFields(t *testing.T, row, want consoleRow) {
+	for key, value := range want {
+		if row[key] != value {
+			t.Fatalf("Task field %s: got %v, want %v (row: %+v)", key, row[key], value, row)
+		}
+	}
+}
+
 func TestConsoleEngineObservesParentWithoutChangingTextRun(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)

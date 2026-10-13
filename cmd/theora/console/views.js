@@ -162,7 +162,8 @@ function taskHint(t, tasks, control={}, engine='running') {
 }
 export function detailFacts(task) {
  const actions=task.status==='blocked'?actionButton('재시도','retry'):'';
- return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i><span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
+ const stage=task.status==='running' && task.stage?`<span class="chip mono">${esc(task.stage)} · r${esc(task.round)}</span>`:'';
+ return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i><span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
 }
 export function goalBoardTable() {
  return '<table id="goal-board" class="goal-board"><thead><tr><th>ID</th><th class="title-col">제목</th><th>상태</th></tr></thead><tbody></tbody></table>';
