@@ -27,7 +27,7 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		// Attach to the packet block itself, before role merging. A checkpoint
 		// can share its user message without moving this cache boundary.
 		if isPacket(index, item) {
-			blocks[0]["cache_control"] = cacheControl()
+			blocks[len(blocks)-1]["cache_control"] = cacheControl()
 		}
 		last := len(messages) - 1
 		if last >= 0 && messages[last].Role == role {

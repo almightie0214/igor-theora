@@ -14,7 +14,7 @@ func TestEncodeImages(t *testing.T) {
 			{Mime: "image/png", Data: []byte{1, 2, 3}},
 			{Mime: "image/jpeg", Data: []byte{0, 255}},
 		}},
-		{Kind: "message", Role: "user", Text: "continue"},
+		{Kind: "message", Role: "user", Text: "# Checkpoint\n\nstate"},
 		{Kind: "message", Role: "assistant", Text: "answer", Images: []codex.Image{{Mime: "image/png", Data: []byte{1}}}},
 	}})
 	if err != nil {
@@ -23,10 +23,10 @@ func TestEncodeImages(t *testing.T) {
 	body := jsonValue(t, data).(map[string]any)
 	want := jsonValue(t, []byte(`[
 		{"role":"user","content":[
-			{"type":"text","text":"look","cache_control":{"type":"ephemeral","ttl":"1h"}},
+			{"type":"text","text":"look"},
 			{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"}},
-			{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"AP8="}},
-			{"type":"text","text":"continue"}
+			{"type":"image","source":{"type":"base64","media_type":"image/jpeg","data":"AP8="},"cache_control":{"type":"ephemeral","ttl":"1h"}},
+			{"type":"text","text":"# Checkpoint\n\nstate"}
 		]},
 		{"role":"assistant","content":[{"type":"text","text":"answer","cache_control":{"type":"ephemeral","ttl":"1h"}}]}
 	]`))
@@ -50,18 +50,26 @@ func TestEncodeImageFreeBytes(t *testing.T) {
 
 func TestEncodeImageLastCacheBlock(t *testing.T) {
 	t.Parallel()
-	data, err := Options(nil).Encode(codex.Request{Items: []codex.Item{
-		{Kind: "message", Role: "user", Text: "look", Images: []codex.Image{{Mime: "image/png", Data: []byte{1, 2, 3}}}},
-	}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	body := jsonValue(t, data).(map[string]any)
-	want := jsonValue(t, []byte(`[{"role":"user","content":[
-		{"type":"text","text":"look","cache_control":{"type":"ephemeral","ttl":"1h"}},
-		{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"},"cache_control":{"type":"ephemeral","ttl":"1h"}}
-	]}]`))
-	if !reflect.DeepEqual(body["messages"], want) {
-		t.Fatalf("messages=%s", data)
+	for _, checkpoint := range []bool{false, true} {
+		items := []codex.Item{
+			{Kind: "message", Role: "user", Text: "look", Images: []codex.Image{{Mime: "image/png", Data: []byte{1, 2, 3}}}},
+		}
+		suffix := ""
+		if checkpoint {
+			items = append(items, codex.Item{Kind: "message", Role: "user", Text: "# Checkpoint\n\nstate"})
+			suffix = `,{"type":"text","text":"# Checkpoint\n\nstate","cache_control":{"type":"ephemeral","ttl":"1h"}}`
+		}
+		data, err := Options(nil).Encode(codex.Request{Items: items})
+		if err != nil {
+			t.Fatal(err)
+		}
+		body := jsonValue(t, data).(map[string]any)
+		want := jsonValue(t, []byte(`[{"role":"user","content":[
+			{"type":"text","text":"look"},
+			{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AQID"},"cache_control":{"type":"ephemeral","ttl":"1h"}}`+suffix+`
+		]}]`))
+		if !reflect.DeepEqual(body["messages"], want) {
+			t.Fatalf("checkpoint=%t messages=%s", checkpoint, data)
+		}
 	}
 }
