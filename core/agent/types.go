@@ -87,7 +87,10 @@ type Spec struct {
 	// OutputDir holds full run output only while this attempt is active.
 	// Empty disables file output (for runs without an attempt worktree).
 	OutputDir string
-	Logger    *slog.Logger
+	// TempDir is the engine-owned run directory for child process temporary files.
+	// Empty leaves the inherited temporary environment unchanged.
+	TempDir string
+	Logger  *slog.Logger
 	// ReadOutput returns the stored tool result for a call in this Task.
 	ReadOutput func(callID string) (string, error)
 	// CheckSubmit validates engine-owned global scope before accepting a submission.

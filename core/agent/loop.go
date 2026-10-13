@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -33,6 +34,20 @@ type loop struct {
 
 // Run retains the full conversation in Result, including on failure.
 func Run(ctx context.Context, spec Spec) (Result, error) {
+	if spec.TempDir != "" {
+		if err := os.MkdirAll(spec.TempDir, 0700); err != nil {
+			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("create agent run temp: %w", err)}
+		}
+		defer func() {
+			if err := os.RemoveAll(spec.TempDir); err != nil {
+				logger := spec.Logger
+				if logger == nil {
+					logger = slog.Default().With("run", spec.RunID, "stage", spec.Role)
+				}
+				logger.Warn("remove agent run temp", "error", err)
+			}
+		}()
+	}
 	spec, err := prepareSpec(spec)
 	if err != nil {
 		return Result{}, &RunError{Failure: "internal_error", Cause: err}

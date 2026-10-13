@@ -12,3 +12,5 @@ gate 명령의 정의는 대상 프로젝트에 커밋된 `theora.gate.json`이�
 
 환경변수: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `LocalAppData`, `TEMP`, `TMP`, `TMPDIR`, `GOPATH`, `GOCACHE`, `GOMODCACHE`, `GOFLAGS`, `GOTOOLCHAIN`, `GOPROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`만 상속한다. 그 밖은 전달하지 않는다 (`LocalAppData`는 Windows go build cache 기본 경로 유도용). 자식은 프로세스 그룹(Unix `Setpgid`, Windows Job object 또는 `CREATE_NEW_PROCESS_GROUP`+tree kill)으로 시작하고 timeout·취소 시 그룹 전체를 종료한다.
 
+엔진이 돌리는 gate와 에이전트 `run` 도구에는 `TMP`·`TEMP`·`TMPDIR`을 run 전용 폴더 `<ProjectPath>/.theora/tmp/run-<id>-<종류>`로 바꿔 준다 (gate는 `gate`, 에이전트는 role 이름; run id가 0이면 기존 환경을 상속한다). run이 끝나면 결과와 관계없이 지우고, 엔진 시작 때 남은 `run-*`를 지운다. 테스트 임시 파일·`go-build` 작업 폴더가 강제 종료 뒤에 남지 않게 한다.
+
