@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -9,6 +10,80 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+func TestContinuationFits(t *testing.T) {
+	t.Parallel()
+	items := compactionPacket()
+	items = append(items, compactionExchange("old", 100)...)
+	items = append(items, codex.Item{Kind: "message", Role: "user", Text: "# Turn\ncurrent"})
+	if !ContinuationFits(items, 2000) || ContinuationFits(nil, 2000) || ContinuationFits(items, 0) {
+		t.Fatal("small valid continuation or invalid input")
+	}
+	// Below high-water but above protected low-water, even before a pending
+	// call grows into a large tool result.
+	items[len(items)-1].Text += strings.Repeat("x", 950)
+	items = append(items, codex.Item{Kind: "function_call", CallID: "large", Name: "read_file", Arguments: `{}`})
+	if float64(inputChars(items))/2.4 >= 1000 || ContinuationFits(items, 2000) {
+		t.Fatal("protected input must be checked below high-water")
+	}
+	items = append(items, codex.Item{Kind: "function_call_output", CallID: "large", Output: strings.Repeat("x", 2500)})
+	if _, err := planCompaction(items, 2000); err == nil || ContinuationFits(items, 2000) {
+		t.Fatal("high-water protected overflow must fail planning")
+	}
+	items = compactionPacket()
+	items = append(items, compactionExchange("old", 3000)...)
+	items = append(items, compactionExchange("latest", 10)...)
+	items = append(items, codex.Item{Kind: "message", Role: "user", Text: "# Turn\ncurrent"})
+	if _, err := planCompaction(items, 2000); err != nil || !ContinuationFits(items, 2000) {
+		t.Fatal("compactable high-water input rejected", err)
+	}
+}
+
+func TestCompactionProtectsTurn(t *testing.T) {
+	t.Parallel()
+	for _, beforeFirst := range []bool{true, false} {
+		t.Run(fmt.Sprint(beforeFirst), func(t *testing.T) {
+			t.Parallel()
+			first := response(call("list_dir", `{"path":"."}`))
+			first.Usage.Input = 100000
+			replies := []codex.Response{first, deltaResponse(`{"notes":["old turn"]}`), response(call("submit", `{"summary":"done","tests_run":[]}`))}
+			size := 100000
+			if beforeFirst {
+				size, replies = 240000, replies[1:]
+			}
+			s, p := compactionSpec(t, 200000, size, replies...)
+			old := codex.Item{Kind: "message", Role: "user", Text: "# Turn\nold user request"}
+			s.Prior.Items = append(s.Prior.Items[:1], append([]codex.Item{old}, s.Prior.Items[1:]...)...)
+			s.RoundMessage = "# Turn\n지금: 2026-10-14T00:00:00Z\ncurrent user request 原文"
+			if _, err := Run(context.Background(), s); err != nil {
+				t.Fatal(err)
+			}
+			count := 0
+			for _, req := range p.requests {
+				if req.Instructions == CheckpointInstructions {
+					count++
+					if !strings.Contains(req.Items[0].Text, "old user request") {
+						t.Fatal("old Turn was not removed")
+					}
+				}
+			}
+			if count != 1 {
+				t.Fatal("compaction did not execute", count)
+			}
+			last := p.requests[len(p.requests)-1]
+			found := false
+			for _, item := range last.Items {
+				if item.Text == old.Text {
+					t.Fatal("old Turn retained")
+				}
+				found = found || item.Text == s.RoundMessage
+			}
+			if !found {
+				t.Fatal("latest Turn changed or removed")
+			}
+		})
+	}
+}
 
 func compactionExchange(id string, size int) []codex.Item {
 	return []codex.Item{

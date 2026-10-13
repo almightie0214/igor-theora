@@ -110,6 +110,8 @@ tick마다 (`startBrief` 다음 자리) `e.designer`가 없고 `canStart()`이�
 
 ### 3-3 packet (§7.7 순서)
 
+턴 시작은 [design-chat-flow §3](design-chat-flow.md#3-직전-턴을-이어-받는다)가 정본이다. 직전 run의 마지막 본 요청·응답·짝이 맞는 tool 결과에 현재 `# Turn`을 붙여 이어 간다. provider·이미지·base 변경 조회·실제 입력의 compaction 가능성 조건이 맞지 않으면 WARN을 남기고 아래 새 packet으로 시작한다. 현재 초안 원문은 매 턴 보내며 최신 `# Turn`은 compaction에서 보호한다. compaction은 모델 Items만 줄이고 store의 대화·답·첨부는 바꾸지 않는다. CacheKey와 턴 상한은 그대로이며 이어 가는 첫 본 응답의 비캐시 입력은 예산에서 뺀다.
+
 - `# Chat`: 대화 id, 제목, 지금 시각, 등록 상태(등록된 대화는 run이 시작되지 않으므로 늘 "등록 전").
 - `# Conversation`: 이 대화의 이전 턴(답 또는 error가 있는 것) 전부를 `## 사용자 <시각>` / `## 설계자 <시각>` 블록으로. 합이 200,000자를 넘으면 첫 턴과 가장 최근 턴들만 넣고 그 사이에 `(중간 n턴 생략)` 한 줄.
 - `# Draft`: `draft`가 있으면 revision과 카드 JSON 원문, 없으면 "아직 없음".

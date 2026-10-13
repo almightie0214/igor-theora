@@ -36,6 +36,7 @@ type DesignTurn struct {
 	Model, AnsweredModel       string
 	ContextUsed, ContextWindow int64
 	Attachments                []DesignAttachmentInfo
+	DraftAction                *DraftAction
 }
 
 type DesignTurnInput struct {
@@ -241,9 +242,16 @@ func (s *Store) FinishDesignRegistration(ctx context.Context, chat int64, goalID
 	return affected(res, err, "finish design registration")
 }
 
-func (s *Store) CancelDesignRegistration(ctx context.Context, chat int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE design_chats SET registering_revision=NULL WHERE id=?`, chat)
-	return err
+func (s *Store) CancelDesignRegistration(ctx context.Context, chat int64) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	if err = cancelDesignRegistration(ctx, tx, chat); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 const designChatColumns = `c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
@@ -309,7 +317,7 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 }
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -317,8 +325,8 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	turns := []DesignTurn{}
 	for rows.Next() {
 		var t DesignTurn
-		var created, answered string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow); err != nil {
+		var created, answered, result string
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
@@ -331,6 +339,7 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 				return nil, err
 			}
 		}
+		t.DraftAction = designDraftAction(result)
 		turns = append(turns, t)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
