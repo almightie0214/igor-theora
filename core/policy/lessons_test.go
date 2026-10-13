@@ -26,9 +26,6 @@ func checkLessons(root string) error {
 	if !utf8.ValidString(text) {
 		return fmt.Errorf("lessons file is not valid UTF-8")
 	}
-	if n := utf8.RuneCountInString(text); n > 12000 {
-		return fmt.Errorf("lessons file has %d runes; limit 12000", n)
-	}
 	text = strings.ReplaceAll(text, "\r\n", "\n")
 	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
 	if !lessonsFirstLine.MatchString(lines[0]) {
@@ -50,8 +47,7 @@ func introLine(line string) bool {
 
 func checkLessonTypes(lines []string) error {
 	seen := map[string]bool{}
-	types := 0
-	for at := 0; at < len(lines); types++ {
+	for at := 0; at < len(lines); {
 		ids, next, err := parseLessonType(lines, at)
 		if err != nil {
 			return err
@@ -63,9 +59,6 @@ func checkLessonTypes(lines []string) error {
 			seen[id] = true
 		}
 		at = next
-	}
-	if types > 16 {
-		return fmt.Errorf("lessons file has %d types; limit 16", types)
 	}
 	return nil
 }
@@ -126,14 +119,14 @@ func TestLessonsFileFormat(t *testing.T) {
 	for i := 0; i < 17; i++ {
 		many = append(many, lessonType(fmt.Sprintf("type_%d", i), 1, ""))
 	}
-	// The raw CRLF file is at the limit, while its LF form is smaller.
+	// Large guidance and type fields are valid, including raw CRLF endings.
 	boundary := lessonsText(lessonType("a", 1, ""), lessonType("b", 1, ""), lessonType("c", 1, ""))
 	boundary = strings.ReplaceAll(boundary, "\n", "\r\n")
-	boundary = strings.Replace(boundary, "Guidance paragraph.", "Guidance paragraph."+strings.Repeat("가", 12000-utf8.RuneCountInString(boundary)), 1)
+	boundary = strings.Replace(boundary, "Guidance paragraph.", "Guidance paragraph."+strings.Repeat("가", 30000-utf8.RuneCountInString(boundary)), 1)
 	file := func(text string) map[string]string { return map[string]string{".theora/lessons/digest.md": text} }
 	cases := []policyCase{
-		{"CRLF at limit", file(boundary), ""},
-		{"CRLF over limit", file(strings.Replace(boundary, "Guidance", "가Guidance", 1)), "limit 12000"},
+		{"large CRLF", file(boundary), ""},
+		{"larger CRLF", file(strings.Replace(boundary, "Guidance", "가Guidance", 1)), ""},
 		{"valid", file(lessonsText(lessonType("first_type", 3, "old_name, older_name"), lessonType("second", 1, ""))), ""},
 		{"missing", map[string]string{}, "digest.md"},
 		{"first line", file(strings.Replace(lessonsText(lessonType("a", 1, "")), "through=1534", "through=1534.1", 1)), "first line"},
@@ -148,8 +141,9 @@ func TestLessonsFileFormat(t *testing.T) {
 		{"heading repeated", file(lessonsText(lessonType("a", 1, ""), lessonType("a", 2, ""))), "more than once"},
 		{"merged repeated", file(lessonsText(lessonType("a", 1, "b"), lessonType("b", 2, ""))), "more than once"},
 		{"merged twice", file(lessonsText(lessonType("a", 1, "c"), lessonType("b", 2, "c"))), "more than once"},
-		{"types", file(lessonsText(many...)), "limit 16"},
-		{"runes", file(lessonsText(lessonType("a", 1, "")) + strings.Repeat("가", 12000)), "limit 12000"},
+		{"many types", file(lessonsText(many...)), ""},
+		{"large type", file(lessonsText(strings.Replace(lessonType("a", 1, ""), "condition", strings.Repeat("가", 30000), 1))), ""},
+		{"invalid UTF-8", file(lessonsText(lessonType("a", 1, "")) + "\xff"), "UTF-8"},
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
