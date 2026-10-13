@@ -164,7 +164,7 @@ func TestNextAttemptInheritsMergedContinueBase(t *testing.T) {
 
 func TestE2EProviderStopInMergedRound(t *testing.T) {
 	t.Parallel()
-	f, g := newGitMergedFix(t)
+	f, g := newMergedFix(t)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
 			return writeSubmit("changed/file.go", "candidate\n"), nil

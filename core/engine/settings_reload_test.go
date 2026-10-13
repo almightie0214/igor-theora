@@ -90,10 +90,15 @@ func TestSettingsReloadNextRun(t *testing.T) {
 
 func TestSettingsReloadBabysitter(t *testing.T) {
 	t.Parallel()
-	for _, enabled := range []bool{false, true} {
-		t.Run(map[bool]string{false: "disable", true: "enable"}[enabled], func(t *testing.T) {
+	for _, variant := range gitVariantRows("TestSettingsReloadBabysitter") {
+		t.Run(variant.name, func(t *testing.T) {
+			if strings.HasPrefix(variant.name, "snapshot ") {
+				settingsWatchSnapshot(t, variant.name == "snapshot off", variant.maker())
+				return
+			}
 			t.Parallel()
-			f := newWatchFixture(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}})
+			enabled := variant.name == "enable"
+			f := configureWatchFixture(t, variant.maker()(t, []graph.Task{{ID: "t1", Touches: []string{"t1.txt"}}, {ID: "t2", Touches: []string{"t2.txt"}}}, nil))
 			f.e.deps.Limits.MaxParallelTasks = 1
 			if enabled {
 				f.e.deps.Roles.Babysitter = Role{}
@@ -133,13 +138,10 @@ func TestSettingsReloadBabysitter(t *testing.T) {
 			}
 		})
 	}
-	for _, disable := range []bool{false, true} {
-		t.Run(map[bool]string{false: "snapshot model", true: "snapshot off"}[disable], func(t *testing.T) { settingsWatchSnapshot(t, disable) })
-	}
 }
 
-func settingsWatchSnapshot(t *testing.T, disable bool) {
-	f := newWatchFixture(t, oneTask())
+func settingsWatchSnapshot(t *testing.T, disable bool, makeFixture fixtureMaker) {
+	f := configureWatchFixture(t, makeFixture(t, oneTask(), nil))
 	a := watchAttempt(t, f)
 	f.provider.set("t1/babysitter", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return response(toolCall("ok", map[string]any{})), nil

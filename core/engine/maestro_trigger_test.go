@@ -64,7 +64,7 @@ func TestAutomaticMaestroLimitAfterNewBlockingRun(t *testing.T) {
 	blockForMaestro(f, "t1")
 	r := ref(f.task("t1"))
 	var lastMaestro int64
-	for i := 0; i < 10; i++ {
+	for i := 0; i < 5; i++ {
 		id, err := f.db.StartRun(f.ctx, store.Run{GoalID: r.GoalID, TaskID: r.ID, Attempt: 1, Round: i + 1, Stage: "maestro", StartedAt: f.clock.Now()})
 		if err != nil {
 			t.Fatal(err)
@@ -109,7 +109,7 @@ func checkAutomaticMaestroLimit(t *testing.T, f *fixture, blocked, lastMaestro i
 	if err != nil || len(prior) == 0 || events[0].Seq <= prior[len(prior)-1].Seq {
 		t.Fatalf("%s limit no longer visible after latest Maestro: %+v %v", phase, prior, err)
 	}
-	if len(runsAt(f.runs("t1"), "maestro")) != 10 {
+	if len(runsAt(f.runs("t1"), "maestro")) != 5 {
 		t.Fatalf("%s started an exhausted automatic run", phase)
 	}
 }

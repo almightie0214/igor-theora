@@ -8,9 +8,11 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -48,16 +50,51 @@ func moveBranchDuringGate(project, limitText string) error {
 	return os.WriteFile(marker, append(data, 'x'), 0600)
 }
 
+// Fake variants inject the same remote movement after a successful integration
+// gate. The real representative keeps the child that moves the on-disk ref.
+type raceGate struct {
+	Gate
+	f            *fixture
+	limit, moves int
+}
+
+func (g *raceGate) Run(ctx context.Context, tree string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	report, err := g.Gate.Run(ctx, tree, commands, opts)
+	if err != nil || !report.Passed || filepath.Base(tree) != "integration" || g.moves >= g.limit {
+		return report, err
+	}
+	g.f.emptyCommit()
+	g.f.moveMain("HEAD")
+	g.moves++
+	if err := os.WriteFile(filepath.Join(g.f.dir, ".theora", "race-count"), []byte(strings.Repeat("x", g.moves)), 0600); err != nil {
+		return report, err
+	}
+	return report, nil
+}
+
+func raceFixtureFrom(t *testing.T, makeFixture fixtureMaker, races int) *fixture {
+	f := makeFixture(t, oneTask(), nil)
+	if _, fake := f.git.(*fakeGit); fake {
+		f.e.deps.Gate = &raceGate{Gate: f.e.deps.Gate, f: f, limit: races}
+	} else {
+		f.setGate(childArgs("race", f.dir, strconv.Itoa(races)))
+	}
+	return f
+}
+
 func TestE2EMergeRetriesWhenRemoteMainMoved(t *testing.T) {
 	t.Parallel()
-	for _, races := range []int{1, 3, 4} {
-		t.Run(strconv.Itoa(races), func(t *testing.T) {
+	for _, variant := range gitVariantRows("TestE2EMergeRetriesWhenRemoteMainMoved") {
+		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
-			f := newGitFixture(t, oneTask(), nil)
+			races, err := strconv.Atoi(variant.name)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f := raceFixtureFrom(t, variant.maker(), races)
 			f.e.deps.Limits.MaxAttempts = 1
-			f.setGate(childArgs("race", f.dir, strconv.Itoa(races)))
 			f.provider.set("t1/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-				f.gitCmd("commit", "--allow-empty", "-qm", "Head advanced before merge")
+				f.emptyCommit()
 				f.moveMain("HEAD")
 				return passReview(), nil
 			})
@@ -86,7 +123,7 @@ func TestE2EMergeRetriesWhenRemoteMainMoved(t *testing.T) {
 func assertRaceOutcome(t *testing.T, f *fixture, races int) {
 	task := f.task("t1")
 	if races <= 3 {
-		if task.Status != graph.Done || f.gitCmd("rev-parse", "refs/remotes/fixture/main") != task.MergedCommit {
+		if task.Status != graph.Done || f.remoteHead() != task.MergedCommit {
 			t.Fatalf("race retry did not integrate: %+v", task)
 		}
 		return

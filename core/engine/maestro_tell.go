@@ -27,7 +27,7 @@ func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []stor
 	if c.counted, err = e.deps.Store.CountAutomaticMaestroRuns(ctx, ref(task)); err != nil {
 		return nil, err
 	}
-	if c.counted >= 10 {
+	if c.counted >= 5 {
 		var seq int64
 		for i := len(runs) - 1; i >= 0; i-- {
 			if runs[i].Stage == "maestro" {

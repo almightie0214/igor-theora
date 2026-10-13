@@ -120,35 +120,32 @@ func restartCaptureConflict(t *testing.T, f *fixture, a *attemptState, mode stri
 
 func TestCaptureConflictKeepsReviewDispositions(t *testing.T) {
 	t.Parallel()
-	for _, kind := range []string{"head_sync", "markers"} {
-		t.Run(kind, func(t *testing.T) {
-			for _, mode := range []string{"live", "boundary", "requested", "submitted"} {
-				t.Run(mode, func(t *testing.T) {
-					t.Parallel()
-					f, g := syncFixture(t)
-					disposition := agent.Disposition{Finding: 1, Action: "fixed", Reason: "Corrected behavior and verified the regression"}
-					scriptCaptureReviewFix(t, f, kind == "markers", disposition)
-					a := seedCaptureReviewRejection(t, f)
-					seedCaptureReviewConflict(t, f, a, kind == "markers")
-					a = restartCaptureConflict(t, f, a, mode)
-					if len(a.reviewDispositions) != 1 || a.reviewDispositions[0] != disposition {
-						t.Fatalf("finding response lost: %+v", a.reviewDispositions)
-					}
-					out := f.e.runAttempt(f.ctx, a, false)
-					if out.err != nil || out.event.Commit == "" || len(g.trees) != 0 {
-						t.Fatalf("completion: %+v", out)
-					}
-					reviews := runsAt(f.runs("t1"), "review")
-					if len(reviews) != 2 || reviews[1].Round != 3 || f.task("t1").Attempt != 1 {
-						t.Fatal("review fix did not finish in the same attempt")
-					}
-					if len(a.submit.Dispositions) != 0 {
-						t.Fatal("conflict submit must have empty dispositions")
-					}
-					if err := checkImplementOrder(f.runs("t1")); err != nil {
-						t.Fatal(err)
-					}
-				})
+	for _, variant := range gitVariantRows("TestCaptureConflictKeepsReviewDispositions") {
+		kind, mode, _ := strings.Cut(variant.name, "/")
+		t.Run(variant.name, func(t *testing.T) {
+			t.Parallel()
+			f, g := configureSyncFixture(variant.maker()(t, oneTask(), nil))
+			disposition := agent.Disposition{Finding: 1, Action: "fixed", Reason: "Corrected behavior and verified the regression"}
+			scriptCaptureReviewFix(t, f, kind == "markers", disposition)
+			a := seedCaptureReviewRejection(t, f)
+			seedCaptureReviewConflict(t, f, a, kind == "markers")
+			a = restartCaptureConflict(t, f, a, mode)
+			if len(a.reviewDispositions) != 1 || a.reviewDispositions[0] != disposition {
+				t.Fatalf("finding response lost: %+v", a.reviewDispositions)
+			}
+			out := f.e.runAttempt(f.ctx, a, false)
+			if out.err != nil || out.event.Commit == "" || len(g.trees) != 0 {
+				t.Fatalf("completion: %+v", out)
+			}
+			reviews := runsAt(f.runs("t1"), "review")
+			if len(reviews) != 2 || reviews[1].Round != 3 || f.task("t1").Attempt != 1 {
+				t.Fatal("review fix did not finish in the same attempt")
+			}
+			if len(a.submit.Dispositions) != 0 {
+				t.Fatal("conflict submit must have empty dispositions")
+			}
+			if err := checkImplementOrder(f.runs("t1")); err != nil {
+				t.Fatal(err)
 			}
 		})
 	}

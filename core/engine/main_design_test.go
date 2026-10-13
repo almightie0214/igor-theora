@@ -11,17 +11,19 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 	t.Parallel()
-	for _, body := range []string{"", "Design A\n", "Design A\r\n"} {
+	for _, variant := range gitVariantRows("TestE2EDesignCommittedOnRegistration") {
+		body := variant.name
 		t.Run(body, func(t *testing.T) {
 			t.Parallel()
 			tasks := append(oneTask(), graph.Task{ID: "pending", Title: "Pending", Spec: "Wait", Touches: []string{"pending.txt"}, Status: graph.Pending})
-			f := newGitFixture(t, tasks, []graph.Edge{{From: "t1", To: "pending"}})
+			f := variant.maker()(t, tasks, []graph.Edge{{From: "t1", To: "pending"}})
 			f.provider.set("pending/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 				return response(toolCall("ask_user", map[string]any{"question": "Keep Goal open for design updates"})), nil
 			})
@@ -31,9 +33,9 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 				if err != nil || goal.DesignPublished != store.DesignHash(body) {
 					t.Error(goal, err)
 				}
-				head := f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main")
+				head := f.publishedHead()
 				if body != "" {
-					if f.gitCmd("log", "-1", "--format=%s", head) != "Design g1" {
+					if f.commitSubject(head) != "Design g1" {
 						t.Error("design not first")
 					}
 					requireText(t, req.Items[0].Text, "Design: docs/design/g1.md")
@@ -43,7 +45,7 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 					}
 					// Keep this Goal open to test subsequent A → B → A updates.
 					updateDesign(t, f, "Design B\n")
-				} else if strings.Contains(f.gitCmd("log", "--format=%s", head), "Design g1") {
+				} else if strings.Contains(f.subjectLog(head), "Design g1") {
 					t.Error("empty design committed")
 				}
 				return writeSubmit("t1.txt", "implemented\n"), nil
@@ -60,27 +62,27 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 				return
 			}
 			f.tick()
-			if f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Design B" {
+			if strings.TrimSpace(f.fileAt(f.remoteHead(), "docs/design/g1.md")) != "Design B" {
 				t.Fatal("late update missing")
 			}
 			updateDesign(t, f, body)
 			f.tick()
-			if f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Design A" {
+			if strings.TrimSpace(f.fileAt(f.remoteHead(), "docs/design/g1.md")) != "Design A" {
 				t.Fatal("A to B to A was not written")
 			}
-			hash, err := f.git.LatestDesignHash(f.ctx, "g1", f.gitCmd("rev-parse", "fixture/main"))
+			hash, err := f.git.LatestDesignHash(f.ctx, "g1", f.remoteHead())
 			if err != nil || hash != store.DesignHash(body) {
 				t.Fatal(hash, err)
 			}
-			head := f.gitCmd("rev-parse", "fixture/main")
+			head := f.remoteHead()
 			f.tick()
-			if f.gitCmd("rev-parse", "fixture/main") != head {
+			if f.remoteHead() != head {
 				t.Fatal("unchanged design repeated")
 			}
 			updateDesign(t, f, "")
 			f.tick()
 			goal, err := f.db.Goal(f.ctx, "g1")
-			if err != nil || goal.DesignPublished != "" || f.gitCmd("rev-parse", "fixture/main") != head {
+			if err != nil || goal.DesignPublished != "" || f.remoteHead() != head {
 				t.Fatal(goal, err)
 			}
 		})
@@ -89,7 +91,7 @@ func TestE2EDesignCommittedOnRegistration(t *testing.T) {
 
 func TestE2EDesignUpdatePublishedAfterGoalDone(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Design A\n")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		requireText(t, requestText(req), "Design: docs/design/g1.md")
@@ -102,7 +104,7 @@ func TestE2EDesignUpdatePublishedAfterGoalDone(t *testing.T) {
 	if err != nil || goal.Design != "Design B\n" || goal.DesignPublished != store.DesignHash("Design A\n") {
 		t.Fatal("late update not pending", goal, err)
 	}
-	if f.task("t1").Status != graph.Running || f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Design A" {
+	if f.task("t1").Status != graph.Running || strings.TrimSpace(f.fileAt(f.remoteHead(), "docs/design/g1.md")) != "Design A" {
 		t.Fatal("Task collected or design published too early")
 	}
 	published := false
@@ -111,7 +113,7 @@ func TestE2EDesignUpdatePublishedAfterGoalDone(t *testing.T) {
 		if err != nil || len(tasks) != 1 || graph.GoalStatus(tasks) != "done" {
 			t.Error("design push must follow completion of the whole Goal", tasks, err)
 		}
-		if f.gitCmd("log", "-1", "--format=%s", commit) != "Design g1" {
+		if f.commitSubject(commit) != "Design g1" {
 			t.Error("late update did not create a design commit")
 		}
 		published = true
@@ -123,10 +125,10 @@ func TestE2EDesignUpdatePublishedAfterGoalDone(t *testing.T) {
 	if err != nil || !published || goal.DesignPublished != store.DesignHash("Design B\n") {
 		t.Fatal("completed Goal's design was not recorded", goal, err, published)
 	}
-	if f.task("t1").Status != graph.Done || f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Design B" {
+	if f.task("t1").Status != graph.Done || strings.TrimSpace(f.fileAt(f.remoteHead(), "docs/design/g1.md")) != "Design B" {
 		t.Fatal("completed Goal's design missing from main")
 	}
-	if f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != f.gitCmd("rev-parse", "fixture/main") {
+	if f.publishedHead() != f.remoteHead() {
 		t.Fatal("design not pushed to remote main")
 	}
 }
@@ -247,7 +249,7 @@ func seedTaskVerdict(t *testing.T, f *fixture, verdict string) {
 
 func TestDesignTaskEditsRemainOnMain(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Card design\n")
 	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 		return writeSubmit("docs/design/g1.md", "Task edited design\n"), nil
@@ -255,14 +257,14 @@ func TestDesignTaskEditsRemainOnMain(t *testing.T) {
 	f.done()
 	head := f.task("t1").MergedCommit
 	f.tick()
-	if f.gitCmd("rev-parse", "fixture/main") != head || f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Task edited design" {
+	if f.remoteHead() != head || strings.TrimSpace(f.fileAt(f.remoteHead(), "docs/design/g1.md")) != "Task edited design" {
 		t.Fatal("Task edit reset")
 	}
 }
 
 func TestDesignAckLostAfterFileEdit(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Card design\n")
 	pushes := 0
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
@@ -278,29 +280,27 @@ func TestDesignAckLostAfterFileEdit(t *testing.T) {
 	}
 	// A separately reviewed Task changed the published file before the engine
 	// could save the hash. The design subject, not the file, is authoritative.
-	f.gitCmd("merge", "--ff-only", "fixture/main")
-	f.write("docs/design/g1.md", "Task edited design\n")
-	f.gitCmd("add", "docs/design/g1.md")
-	f.gitCmd("commit", "-qm", "Task edited design")
+	f.resetHead(f.remoteHead())
+	f.commitNamed(map[string]string{"docs/design/g1.md": "Task edited design\n"}, "Task edited design")
 	f.moveMain("HEAD")
-	head := f.gitCmd("rev-parse", "fixture/main")
+	head := f.remoteHead()
 	f.e.deps.Git = f.git
 	if _, err := f.e.syncGoalDesigns(f.ctx); err != nil {
 		t.Fatal(err)
 	}
 	goal, err := f.db.Goal(f.ctx, "g1")
-	if err != nil || goal.DesignPublished != store.DesignHash(goal.Design) || f.gitCmd("rev-parse", "fixture/main") != head || pushes != 1 {
+	if err != nil || goal.DesignPublished != store.DesignHash(goal.Design) || f.remoteHead() != head || pushes != 1 {
 		t.Fatal(goal, err, pushes)
 	}
 	f.done()
-	if f.gitCmd("show", "fixture/main:docs/design/g1.md") != "Task edited design" {
+	if strings.TrimSpace(f.fileAt(f.remoteHead(), "docs/design/g1.md")) != "Task edited design" {
 		t.Fatal("ack reconciliation rewrote file")
 	}
 }
 
 func TestE2EDesignPublishFailureIsPerGoal(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	updateDesign(t, f, "Unpublished design\n")
 	goal := graph.Goal{ID: "g2", Title: "Other", Spec: "Other", Issue: 9}
 	task := graph.Task{GoalID: "g2", ID: "t2", Title: "Other", Spec: "Other", Status: graph.Pending, Touches: []string{"t2.txt"}}
@@ -308,7 +308,7 @@ func TestE2EDesignPublishFailureIsPerGoal(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
-		if f.gitCmd("log", "-1", "--format=%s", commit) == "Design g1" {
+		if f.commitSubject(commit) == "Design g1" {
 			return errors.New("design denied")
 		}
 		return f.git.PushCommit(ctx, remote, commit, branch)
@@ -319,7 +319,7 @@ func TestE2EDesignPublishFailureIsPerGoal(t *testing.T) {
 	}
 	updateDesign(t, f, "")
 	f.done()
-	if f.gitOK("cat-file", "-e", "fixture/main:docs/design/g1.md") {
+	if _, err := f.git.FileAt(f.ctx, f.remoteHead(), "docs/design/g1.md"); !errors.Is(err, gitops.ErrFileNotFound) {
 		t.Fatal("empty card wrote a file")
 	}
 }

@@ -30,15 +30,19 @@ func (f *fixture) openGit() {
 }
 
 func (f *fixture) commit(files map[string]string) string {
+	return f.commitNamed(files, "Fixture change")
+}
+
+func (f *fixture) commitNamed(files map[string]string, summary string) string {
 	for name, body := range files {
 		f.write(name, body)
 	}
 	if _, ok := f.git.(*fakeGit); !ok {
 		f.gitCmd("add", "-A")
-		f.gitCmd("commit", "-qm", "Fixture change")
+		f.gitCmd("commit", "-qm", summary)
 		return f.head()
 	}
-	id, err := f.git.Capture(f.ctx, f.dir, gitops.Message{Summary: "Fixture change", Task: "g1/t1", Attempt: 1, Round: 1})
+	id, err := f.git.Capture(f.ctx, f.dir, gitops.Message{Summary: summary, Task: "g1/t1", Attempt: 1, Round: 1})
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -112,6 +116,16 @@ func (f *fixture) remoteHead() string {
 	return id
 }
 
+func (f *fixture) publishedHead() string {
+	g, ok := f.git.(*fakeGit)
+	if !ok {
+		return f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main")
+	}
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	return g.state.remote["main"]
+}
+
 func (f *fixture) treeHead(path string) string {
 	id, err := f.git.WorktreeHead(f.ctx, path)
 	if err != nil {
@@ -134,6 +148,34 @@ func (f *fixture) commitCount(base, head string) string {
 		f.t.Fatal(err)
 	}
 	return fmt.Sprint(len(ids))
+}
+
+func (f *fixture) commitMessage(commit string) string {
+	g, ok := f.git.(*fakeGit)
+	if !ok {
+		return f.gitCmd("show", "-s", "--format=%B", commit)
+	}
+	g.state.mu.Lock()
+	defer g.state.mu.Unlock()
+	return strings.TrimSpace(g.state.commits[commit].message)
+}
+
+func (f *fixture) commitSubject(commit string) string {
+	subject, _, _ := strings.Cut(f.commitMessage(commit), "\n")
+	return subject
+}
+
+func (f *fixture) subjectLog(head string) string {
+	lines, err := f.git.UpstreamLog(f.ctx, f.base, head)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	var subjects []string
+	for _, line := range lines {
+		_, subject, _ := strings.Cut(line, " ")
+		subjects = append(subjects, subject)
+	}
+	return strings.Join(subjects, "\n")
 }
 
 func (f *fixture) calls(method string) []string {

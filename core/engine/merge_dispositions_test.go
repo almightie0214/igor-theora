@@ -72,16 +72,11 @@ func seedReviewFixMergedBoundary(t *testing.T, f *fixture) *attemptState {
 
 func TestMergedContinueKeepsReviewDispositions(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"live", "merge boundary", "requested", "submitted"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, variant := range gitVariantRows("TestMergedContinueKeepsReviewDispositions") {
+		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
-			var f *fixture
-			var g *mergedCheck
-			if mode == "live" {
-				f, g = newMergedFix(t)
-			} else {
-				f, g = newGitMergedFix(t)
-			}
+			mode := variant.name
+			f, g := mergedFixFrom(t, variant.maker())
 			f.e.deps.Limits.MaxFixRounds = 3
 			f.deps = f.e.deps
 			disposition := scriptMergedReviewFix(t, f)

@@ -22,6 +22,11 @@ func newGitMergedFix(t *testing.T) (*fixture, *mergedCheck) {
 	return mergedFixFixture(t, f, g)
 }
 
+func mergedFixFrom(t *testing.T, makeFixture fixtureMaker) (*fixture, *mergedCheck) {
+	f, g := mergedCheckFixture(t, makeFixture(t, oneTask(), nil), goPackageFailure("--- FAIL: TestChanged\nFAIL\texample.org/project/changed\t0.100s\n", ""), "changed/file.go")
+	return mergedFixFixture(t, f, g)
+}
+
 func mergedFixFixture(t *testing.T, f *fixture, g *mergedCheck) (*fixture, *mergedCheck) {
 	f.e.deps.Limits.MaxFixRounds = 2
 	f.deps = f.e.deps
@@ -198,10 +203,11 @@ func openMergedImplement(t *testing.T, f *fixture, a *attemptState, requested bo
 
 func TestRestartAfterMergedGateContinue(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"merge boundary", "before request", "requested"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, variant := range gitVariantRows("TestRestartAfterMergedGateContinue") {
+		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
-			f, g := newGitMergedFix(t)
+			mode := variant.name
+			f, g := mergedFixFrom(t, variant.maker())
 			a := seedMergedBoundary(t, f)
 			if mode != "merge boundary" {
 				openMergedImplement(t, f, a, mode == "requested")
@@ -240,7 +246,7 @@ func TestProviderFailureAfterMergedGateContinue(t *testing.T) {
 		}
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f, g := newGitMergedFix(t)
+			f, g := newMergedFix(t)
 			a := seedMergedBoundary(t, f)
 			openMergedImplement(t, f, a, requested)
 			closeProviderRun(t, f, a.runID, graph.ProviderUnavailable)

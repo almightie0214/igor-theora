@@ -16,7 +16,7 @@ import (
 
 func TestAttemptFailureKeepsTree(t *testing.T) {
 	t.Parallel()
-	f := newGitFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.e.deps.Limits.MaxAttempts = 1
 	f.e.deps.Limits.MaxFixRounds = 1
 	f.setGate(childArgs("fail"))
@@ -42,7 +42,7 @@ func TestAttemptFailureKeepsTree(t *testing.T) {
 	if _, err := os.Stat(f.e.attemptOutputs(task, 1)); err != nil {
 		t.Fatalf("failed attempt removed outputs: %v", err)
 	}
-	if _, err := f.git.Local(f.ctx, f.dir, "show-ref", "--verify", "--quiet", "refs/heads/"+branch); err != nil {
+	if exists, err := f.git.BranchExists(f.ctx, branch); err != nil || !exists {
 		t.Fatalf("failed attempt removed branch: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "salvage", "g1--t1--a1.patch")); err != nil {

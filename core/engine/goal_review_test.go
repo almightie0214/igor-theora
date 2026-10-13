@@ -247,9 +247,10 @@ func goalFixedSubmit(body string, roundOne bool) codex.Response {
 
 func TestE2EGoalReviewFindingsFixedInRounds(t *testing.T) {
 	t.Parallel()
-	for _, retry := range []bool{false, true} {
-		t.Run(fmt.Sprint(retry), func(t *testing.T) {
-			f := newGitFixture(t, twoReviewTasks(), nil)
+	for _, variant := range gitVariantRows("TestE2EGoalReviewFindingsFixedInRounds") {
+		t.Run(variant.name, func(t *testing.T) {
+			retry := variant.name == "true"
+			f := variant.maker()(t, twoReviewTasks(), nil)
 			g := &goalFixGate{failures: 1}
 			f.deps.Gate = g
 			// One allowed round exhausts attempt 1 on its first failed gate.
@@ -282,7 +283,7 @@ func TestE2EGoalReviewFindingsFixedInRounds(t *testing.T) {
 			if len(runsAt(runs, "goal_review")) != 1 || len(runsAt(runs, "gate")) < 2 || len(runsAt(runs, "review")) != 1 || len(runsAt(runs, "merge")) != 1 {
 				t.Fatal(runs)
 			}
-			if f.gitCmd("rev-parse", "fixture/main") != task.MergedCommit {
+			if f.remoteHead() != task.MergedCommit {
 				t.Fatal("fix not in remote main")
 			}
 		})
