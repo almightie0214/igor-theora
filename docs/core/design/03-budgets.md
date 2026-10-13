@@ -55,3 +55,12 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 4. **기록과 판정.** implementer는 submit `adjacent` 배열에 파일마다 `{"file": "<경로>", "rule": "1"|"2a"|"2b", "reason": "<근거>"}`를 적는다 (최대 50개, file 중복 금지). reviewer packet은 allowed가 있으면 허용 경로 밖 파일과 근거를 대조하고, 없으면 `# Adjacent changes`에 항목을 그대로 싣는다. `notes`는 reviewer에게 가지 않는다. reviewer는 허용 경로 밖 파일이 이 근거와 1~3에 맞으면 범위 위반으로 보지 않고, 근거가 없거나 규칙 밖이면 blocking으로 올린다. Maestro는 이 두 종류의 needs_input을 escalate하지 않고 규칙대로 진행하라고 answer한다.
 5. **정본.** 규칙 안의 사례는 설계 파일에 따로 적지 않는다. 규칙 밖의 승인만 그 Goal의 설계 파일에 적고 등록본에도 `goal update`의 `design`으로 반영한다. 엔진은 바뀐 design을 main에 발행한다 (task-to-main §3). Goal review run 시작 뒤에는 design 변경이 금지된다 (task-to-main §4-2).
 
+### 3.6 implement 토큰·시간 한도 승인 (사용자 결정 2026-10-13)
+
+implement의 토큰·시간 한도(`Budget: "limit"`)에 닿은 `budget_exhausted: ` blocked는 Maestro가 진척을 판단한다 (§7.6·§17.5). 전역 `limits`는 바꾸지 않고, `grant_budget`은 그 attempt에 기본 한도만큼 한 번 더 주어 같은 attempt·round의 worktree·대화를 잇는다.
+
+- **승인 (`grant_budget`).** run마다 멈춘 지점이 다르고, salvage가 자라고, gate·리뷰 단계가 앞으로 갔으며, 남은 일이 구체적이면 승인한다. 필수 인자 `reason`에는 관측 근거와 다음 run이 집중할 곳을 쓴다.
+- **거부.** 같은 파일을 고쳤다 되돌리기를 반복하거나, 같은 실패·같은 tool 호출이 되풀이되거나, salvage가 자라지 않으면 승인하지 않는다. 다른 접근이 있으면 `retry`하고 인자 `reason`에 다음 attempt가 바꿀 접근을 쓴다. Task가 너무 크면 남은 요구·테스트·실제 deps를 담아 분할(`add_goal` 뒤 원래 Goal을 `close_goal`)하고, 설계 문제면 구체적 선택과 근거를 적어 `escalate`한다.
+- **판단 구간.** 승인 횟수 제한은 없다. 매번 앞선 grant 이후의 진척만 보며, 첫 승인에는 현재 attempt 시작 이후를 본다. 앞선 승인 근거를 다시 써서 정체를 가리지 않는다. 이는 승인 판단 기준이며 엔진의 별도 자동 Maestro run 상한을 바꾸지 않는다.
+- **범위.** 다른 역할의 예산과 context 예산(`Budget: "context"`)은 기존 규칙 그대로다. 코드 줄 수 기준(§3.1·§17.5 (b))은 이 토큰·시간 승인 기준의 대상이 아니다.
+
