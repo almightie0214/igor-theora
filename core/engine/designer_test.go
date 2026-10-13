@@ -78,6 +78,7 @@ func readDesignTurn(t *testing.T, f *fixture, turn store.DesignTurn) store.Desig
 }
 
 func TestDesignTurnRunLinkedAtStart(t *testing.T) {
+	t.Parallel()
 	for _, interrupted := range []bool{false, true} {
 		t.Run(fmt.Sprint(interrupted), func(t *testing.T) {
 			t.Parallel()
