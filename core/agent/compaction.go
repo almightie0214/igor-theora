@@ -80,6 +80,32 @@ func planCompaction(items []codex.Item, window int) (compactionPlan, error) {
 	return assembleCompactionPlan(items, removed, previous), nil
 }
 
+// ContinuationFits checks both future protected input and any immediate compaction.
+// It does not mutate the conversation or request a checkpoint.
+func ContinuationFits(items []codex.Item, window int) bool {
+	if window <= 0 || len(items) == 0 {
+		return false
+	}
+	groups, _, err := compactionGroups(items)
+	if err != nil {
+		return false
+	}
+	protectCompactionGroups(groups, items)
+	protected := inputChars(items[:1])
+	for _, group := range groups {
+		if group.protected {
+			protected += group.chars
+		}
+	}
+	if !compactionFits(protected, window) {
+		return false
+	}
+	if float64(inputChars(items))/compactionCharsPerToken >= float64(window)*compactionHighWater {
+		_, err = planCompaction(items, window)
+	}
+	return err == nil
+}
+
 func compactionFits(chars, window int) bool {
 	return float64(chars)/compactionCharsPerToken+float64(window)*checkpointWater <= float64(window)*compactionLowWater
 }
@@ -180,7 +206,7 @@ func compactionInstruction(item codex.Item) bool {
 		return false
 	}
 	heading, _, _ := strings.Cut(item.Text, "\n")
-	if heading == "# Restart" || heading == "# Operator answer" || heading == "# Direction check" {
+	if heading == "# Restart" || heading == "# Operator answer" || heading == "# Direction check" || heading == "# Turn" {
 		return true
 	}
 	if !strings.HasPrefix(heading, "# Round ") {

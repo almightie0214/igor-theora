@@ -115,7 +115,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		spec, err = e.designSpec(ctx, a, turn, "")
 	}
 	if err == nil {
-		spec.Packet, spec.Images, err = e.designPacket(ctx, turn, spec.ContextTokens)
+		err = e.designContinue(ctx, a, turn, &spec)
 	}
 	if err == nil {
 		result, runErr := agent.Run(ctx, spec)
