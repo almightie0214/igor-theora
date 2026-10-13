@@ -16,8 +16,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Faults sit on the response boundary, after actual Git has changed the bare
-// remote. Every repository operation still uses gitops and real temporary Git.
+// Faults sit on the response boundary, after the underlying backend has
+// changed its remote. Git operations otherwise delegate to that backend.
 type publicationGit struct {
 	Git
 	push   func(context.Context, string, string, string) error
@@ -80,7 +80,7 @@ func assertPublishedRange(t *testing.T, f *fixture, head, next string) {
 	if json.Unmarshal([]byte(run.Result), &value) != nil || run.Status != "succeeded" || value.ExpectedOld != head || value.New != next {
 		t.Fatal(run)
 	}
-	if f.gitCmd("--git-dir="+f.fixtureRemote, "rev-parse", "main") != next {
+	if f.publishedHead() != next {
 		t.Fatal("remote differs")
 	}
 	path, _ := f.e.taskTree(task, 1)
@@ -148,10 +148,11 @@ func TestE2EMergePushAckLost(t *testing.T) {
 
 func TestE2EMergeAckLostOnLastTry(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"accepted", "offline", "absent", "middle"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, variant := range gitVariantRows("TestE2EMergeAckLostOnLastTry") {
+		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
-			f := newGitFixture(t, oneTask(), nil)
+			mode := variant.name
+			f := variant.maker()(t, oneTask(), nil)
 			f.e.deps.Limits.MaxAttempts = 1
 			pushes := 0
 			offline := false

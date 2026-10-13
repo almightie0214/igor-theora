@@ -27,22 +27,20 @@ func (g *countedBuildGit) BuildChanged(ctx context.Context, base, head string) (
 
 func TestRebuildTriggersOnCoreChange(t *testing.T) {
 	t.Parallel()
-	for _, path := range []string{"core/change.go", "cmd/theora/change.go", "go.mod", "go.sum", "docs/change.md"} {
-		t.Run(path, func(t *testing.T) {
+	for _, variant := range gitVariantRows("TestRebuildTriggersOnCoreChange") {
+		t.Run(variant.name, func(t *testing.T) {
 			t.Parallel()
-			testRebuildPath(t, path)
-		})
-	}
-	for _, step := range []string{"build", "version"} {
-		t.Run(step+" failure", func(t *testing.T) {
-			t.Parallel()
-			testRebuildFailure(t, step)
+			if step, failure := strings.CutSuffix(variant.name, " failure"); failure {
+				testRebuildFailure(t, step, variant.maker())
+			} else {
+				testRebuildPath(t, variant.name, variant.maker())
+			}
 		})
 	}
 }
 
-func testRebuildPath(t *testing.T, path string) {
-	f := newGitFixture(t, oneTask(), nil)
+func testRebuildPath(t *testing.T, path string, makeFixture fixtureMaker) {
+	f := makeFixture(t, oneTask(), nil)
 	git := &countedBuildGit{Git: f.git}
 	f.deps.Git, f.deps.Revision = git, func() string { return f.base }
 	calls := 0
@@ -58,7 +56,7 @@ func testRebuildPath(t *testing.T, path string) {
 		t.Fatal("diffed unchanged binary head")
 	}
 	commitBuildFile(f, path, "change\n")
-	head := f.gitCmd("rev-parse", "HEAD")
+	head := f.head()
 	if path == "docs/change.md" {
 		for range 3 {
 			f.tick()
@@ -99,12 +97,7 @@ func checkBuildCommand(t *testing.T, f *fixture, dir string, argv []string, call
 	if dir != wantDir || opts.Timeout != 10*time.Minute {
 		t.Fatalf("build dir=%s timeout=%s", dir, opts.Timeout)
 	}
-	if f.gitCmd("-C", dir, "branch", "--show-current") != "" {
-		t.Fatal("build checkout is not detached")
-	}
-	if f.gitCmd("-C", dir, "rev-parse", "HEAD") != f.gitCmd("rev-parse", "HEAD") {
-		t.Fatal("wrong build head")
-	}
+	checkBuildCheckout(t, f, dir)
 	if call%2 == 1 {
 		if len(argv) != 6 || argv[0] != "go" || argv[1] != "build" || argv[2] != "-o" || argv[4] != "-buildvcs=false" || argv[5] != "./cmd/theora" {
 			t.Fatalf("build argv: %v", argv)
@@ -117,8 +110,18 @@ func checkBuildCommand(t *testing.T, f *fixture, dir string, argv []string, call
 	}
 }
 
-func testRebuildFailure(t *testing.T, step string) {
-	f := newGitFixture(t, oneTask(), nil)
+func checkBuildCheckout(t *testing.T, f *fixture, dir string) {
+	branch, registered, err := f.git.RegisteredBranch(f.ctx, dir)
+	if err != nil || !registered || branch != "" {
+		t.Fatal("build checkout is not detached")
+	}
+	if f.treeHead(dir) != f.head() {
+		t.Fatal("wrong build head")
+	}
+}
+
+func testRebuildFailure(t *testing.T, step string, makeFixture fixtureMaker) {
+	f := makeFixture(t, oneTask(), nil)
 	f.deps.Revision = func() string { return f.base }
 	calls := 0
 	f.deps.BuildCommand = func(_ context.Context, _ string, argv []string, _ gate.Options) (gate.CommandResult, error) {
@@ -276,5 +279,5 @@ func (g countedBuildGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
 
 func TestRebuildBuildsWithoutVCSStamp(t *testing.T) {
 	t.Parallel()
-	testRebuildPath(t, "core/change.go")
+	testRebuildPath(t, "core/change.go", newGitFixture)
 }

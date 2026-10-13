@@ -66,37 +66,23 @@ TestBindRejectsUnknownBranch
 TestBindSharesRepository
 TestEngineWrapperSharesRepoLock
 TestFixtureGitUsesEngineRepo`},
-		{"Budget merge content/resolution; fake ResolveBudgetConflict is a stub", `
+		{"Budget bytes, staged index, merge parents and max-value commit notes are Git results; restart points inspect on-disk merge state", `
 TestBudgetCaptureSyncLeavesOtherConflicts
 TestBudgetCaptureSyncRestartsWithoutRound
 TestBudgetConflictRoundPrepare
 TestE2EBudgetCaptureSyncMergesWithoutRound
 TestE2EBudgetConflictMergesWithoutRound`},
-		{"Conflict markers, Git checkpoint commits or upstream log; fake has no markers and UpstreamLog is a stub", `
-TestCaptureConflictKeepsReviewDispositions
+		{"Git-created marker lines, checkpoint commits and unchanged on-disk status across restart are the subject", `
 TestCaptureRejectsLeftConflictMarkers
 TestConflictImplementCommitKeepsEditsAfterRestart
-TestConflictRoundsDoNotCountAsFixRounds
-TestInterruptedCaptureResultFinishesSync
 TestRestartSyncConflictLeavesWorktree`},
-		{"Design publication/content/history; fake design methods are stubs", `
-TestDesignAckLostAfterFileEdit
-TestDesignTaskEditsRemainOnMain
+		{"Selected real matrix representatives (slow-tests section 4); other variants use fake Git", `
+TestCaptureConflictKeepsReviewDispositions
 TestE2EDesignCommittedOnRegistration
-TestE2EDesignPublishFailureIsPerGoal
-TestE2EDesignUpdatePublishedAfterGoalDone
-TestE2EMergeUpdatesIssueChecklist
-TestRunControlAdmission`},
-		{"Salvage patch content/availability is needed; fake Salvage is a stub", `
-TestAttemptFailureKeepsTree
-TestCompactionFailureFailsRun
-TestE2ERetryWithUnavailableSalvagePatch`},
-		{"Fails with fake merged continuation (internal_error / missing salvage); keep existing assertions", `
-TestE2EProviderStopInMergedRound
 TestMergedContinueKeepsReviewDispositions
-TestMergedGateUnchangedRoundWithoutPassedGateRunsGate
-TestProviderFailureAfterMergedGateContinue
 TestRestartAfterMergedGateContinue`},
+		{"Asserts Git diff line bytes (+changed) in the salvage patch, not merely patch availability", `
+TestCompactionFailureFailsRun`},
 		{"Worktree/branch movement, ownership and inherited head inspection", `
 TestInheritAmbiguousMovedTreePreparesFresh
 TestInheritCarriesSameNumber

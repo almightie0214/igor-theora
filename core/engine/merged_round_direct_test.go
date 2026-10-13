@@ -156,7 +156,7 @@ func TestMergedGateChangedRoundRunsGateAndReview(t *testing.T) {
 
 func TestMergedGateUnchangedRoundWithoutPassedGateRunsGate(t *testing.T) {
 	t.Parallel()
-	f, g := newGitMergedFix(t)
+	f, g := newMergedFix(t)
 	seedMergedBoundary(t, f)
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {

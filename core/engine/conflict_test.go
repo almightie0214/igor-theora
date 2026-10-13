@@ -17,16 +17,18 @@ import (
 )
 
 func newConflictFixture(t *testing.T) (*fixture, *mergedCheck) {
-	f := newGitFixture(t, oneTask(), nil)
+	return conflictFixtureFrom(t, newGitFixture)
+}
+
+func conflictFixtureFrom(t *testing.T, makeFixture fixtureMaker) (*fixture, *mergedCheck) {
+	f := makeFixture(t, oneTask(), nil)
 	f.setGate([]string{"go", "test", "./..."})
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 	f.e.deps.Gate = g
 	f.e.deps.Limits.MaxAttempts = 1
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
-			f.write("base.txt", "upstream\n")
-			f.gitCmd("add", "base.txt")
-			f.gitCmd("commit", "-qm", "Concurrent upstream change")
+			f.commitNamed(map[string]string{"base.txt": "upstream\n"}, "Concurrent upstream change")
 			f.moveMain("HEAD")
 		} else {
 			requireText(t, req.Items[0].Text, "통합 head", "충돌 해소였다", "# Conflict files", "base.txt")
@@ -188,7 +190,7 @@ func seedConflictBoundary(t *testing.T, f *fixture) *attemptState {
 	if err := f.e.closeStage(f.ctx, a, err, ""); err != nil {
 		t.Fatal(err)
 	}
-	if f.git.PendingMerge(f.ctx, a.worktree) || f.gitCmd("-C", a.worktree, "rev-parse", "HEAD") != a.candidate {
+	if f.git.PendingMerge(f.ctx, a.worktree) || f.treeHead(a.worktree) != a.candidate {
 		t.Fatal("merge stage touched task worktree")
 	}
 	return a
@@ -279,7 +281,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	t.Parallel()
 	t.Run("review_cap", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newConflictFixture(t)
+		f, _ := conflictFixtureFrom(t, newFixture)
 		original := f.provider.scripts["t1/reviewer"]
 		f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 			if n == 0 {
@@ -324,7 +326,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	t.Run("third_conflict_abort", testThirdConflictAbort)
 	t.Run("pending_failure_abort", func(t *testing.T) {
 		t.Parallel()
-		f, _ := newConflictFixture(t)
+		f, _ := conflictFixtureFrom(t, newFixture)
 		a := seedConflictBoundary(t, f)
 		first := a.conflictTree.Next
 		seedConflictStop(t, f, a, "after_request")
@@ -338,7 +340,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 
 func testThirdConflictAbort(t *testing.T) {
 	t.Parallel()
-	f, _ := newConflictFixture(t)
+	f, _ := conflictFixtureFrom(t, newFixture)
 	a := seedConflictBoundary(t, f)
 	first := a.conflictTree.Next
 	seedConflictStop(t, f, a, "after_request")
@@ -377,7 +379,7 @@ func testThirdConflictAbort(t *testing.T) {
 }
 
 func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first mergedNext) {
-	if f.git.PendingMerge(f.ctx, a.worktree) || f.gitCmd("-C", a.worktree, "rev-parse", "HEAD") != first.PreviousCandidate {
+	if f.git.PendingMerge(f.ctx, a.worktree) || f.treeHead(a.worktree) != first.PreviousCandidate {
 		t.Fatal("pending merge carried to salvage")
 	}
 	runs := f.runs("t1")

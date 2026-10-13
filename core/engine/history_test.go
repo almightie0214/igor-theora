@@ -19,7 +19,7 @@ func TestE2ERetryWithUnavailableSalvagePatch(t *testing.T) {
 	for _, mode := range []string{"missing", "directory"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
-			f := newGitFixture(t, oneTask(), nil)
+			f := newFixture(t, oneTask(), nil)
 			f.deps.Limits.MaxAttempts, f.deps.Limits.MaxFixRounds = 1, 1
 			f.setGate(childArgs("content", "t1.txt", "corrected\n"))
 			f.e = New(f.deps)
@@ -60,7 +60,7 @@ func TestE2ERetryWithUnavailableSalvagePatch(t *testing.T) {
 				}
 			}
 			requireText(t, f.log.String(), `"level":"WARN"`, `"task":"g1/t1"`, fmt.Sprintf(`"run":%d`, failed.ID), `"stage":"gate"`, "previous salvage patch unavailable")
-			if f.gitCmd("show", "refs/remotes/fixture/main:t1.txt") != "corrected" {
+			if strings.TrimSpace(f.fileAt(f.remoteHead(), "t1.txt")) != "corrected" {
 				t.Error("retry did not merge the corrected candidate")
 			}
 		})

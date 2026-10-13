@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -10,7 +11,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// Delegate Git operations to the real repository, interrupting the head read
+// Delegate Git operations to the fixture backend, interrupting the head read
 // that follows captureCandidate and precedes the first capture_sync note.
 type captureStopGit struct {
 	Git
@@ -52,7 +53,7 @@ func TestInterruptedCaptureResultFinishesSync(t *testing.T) {
 	for _, path := range []string{"upstream.txt", "t1.txt"} {
 		t.Run(path, func(t *testing.T) {
 			t.Parallel()
-			f, g := syncFixture(t)
+			f, g := fakeSyncFixture(t)
 			a := seedSubmittedAttempt(t, f)
 			head := moveSyncHead(f, path, "upstream\n")
 			intent := stopCaptureBeforeSync(t, f, a, head)
@@ -80,7 +81,7 @@ func TestInterruptedCaptureResultFinishesSync(t *testing.T) {
 				t.Fatalf("completion: %+v", out)
 			}
 			checkCaptureRows(t, f, intent, path == "upstream.txt")
-			if parents := f.gitCmd("show", "-s", "--format=%P", out.event.Commit); parents != intent.Candidate+" "+head {
+			if parents := strings.Join(f.parents(out.event.Commit), " "); parents != intent.Candidate+" "+head {
 				t.Fatalf("candidate was recommitted: %s", parents)
 			}
 			if err := checkImplementOrder(f.runs("t1")); err != nil {
