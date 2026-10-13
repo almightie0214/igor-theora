@@ -54,7 +54,20 @@ func seedCurator(f *fixture, count int) {
 	f.write(".theora/lessons/log", log.String())
 }
 
-func checkCurator(t *testing.T, f *fixture) { f.tick() }
+// Existing digest tests explicitly publish a no-change candidate, then tick.
+// Ordinary ticks alone must never trigger a digest run.
+func mergeCurator(t *testing.T, f *fixture) {
+	head := f.head()
+	a := &attemptState{task: f.task("t1"), base: head, candidate: head}
+	if err := f.e.merge(f.ctx, a); err != nil || a.merged == "" {
+		t.Fatalf("merge: %v, merged=%q", err, a.merged)
+	}
+}
+
+func checkCurator(t *testing.T, f *fixture) {
+	mergeCurator(t, f)
+	f.tick()
+}
 
 func waitCurator(t *testing.T, f *fixture) {
 	f.e.mu.Lock()
@@ -163,7 +176,7 @@ func TestE2ECurateRejectsBadThrough(t *testing.T) {
 			checkCurator(t, f)
 			waitCurator(t, f)
 			if len(curateRuns(t, f)) != 2 {
-				t.Fatal("failed batch did not remain eligible")
+				t.Fatal("next merge did not make failed batch eligible")
 			}
 		})
 	}
@@ -351,6 +364,174 @@ func TestCuratorSpecMarksReceivedLessons(t *testing.T) {
 	})
 	checkCurator(t, f)
 	waitCurator(t, f)
+}
+
+func TestE2ECurateStartsOnlyAfterMerge(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	seedCurator(f, 20)
+	for range 5 {
+		f.tick()
+	}
+	if len(curateRuns(t, f)) != 0 || f.provider.count("t1/curator") != 0 {
+		t.Fatal("curate started before a merge")
+	}
+	// Drive prepare, implement, gate, review and publication, without findings.
+	// Even a merge recording zero new pairs must send a notice.
+	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
+	f.done()
+	waitCurator(t, f)
+	for range 5 {
+		f.tick()
+	}
+	runs := curateRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "succeeded" || f.provider.count("t1/curator") != 1 {
+		t.Fatalf("merge did not start exactly one curate: %+v", runs)
+	}
+	if lessonFile(t, f, "digest.md") != digestText("20", "New digest") {
+		t.Fatal("merged batch not published")
+	}
+}
+
+func TestCurateNoticeKeptWhileMergeHeld(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	seedCurator(f, 20)
+	f.e.deps.Limits.MaxTotalTokens = 6
+	f.provider.set("t1/curator", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return digestReply(digestText("21", "Rejected")), nil
+	})
+	mergeCurator(t, f)
+	// Coalescing must not block a second merge before the next tick.
+	mergeCurator(t, f)
+	f.e.mergeMu.Lock()
+	err := f.e.Tick(f.ctx)
+	f.e.mergeMu.Unlock()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(curateRuns(t, f)) != 0 || len(f.e.curateDue) != 1 {
+		t.Fatal("busy merge consumed the notice or started a run")
+	}
+	f.tick()
+	waitCurator(t, f)
+	for range 5 {
+		f.tick()
+	}
+	runs := curateRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.BudgetExhausted || len(f.e.curateDue) != 0 {
+		t.Fatalf("notice retried after starting: %+v", runs)
+	}
+}
+
+func TestE2ECurateFailureIsNotRetried(t *testing.T) {
+	t.Parallel()
+	f := newCurator(t)
+	seedCurator(f, 20)
+	before := digestText("0", "Current")
+	f.write(".theora/lessons/digest.md", before)
+	// Keep reported input below the context-compaction threshold while making
+	// two uncorrected submissions exhaust the run's token budget.
+	f.e.deps.Roles.Curator.ContextTokens = 10000000
+	reject := func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n%2 == 1 && !strings.HasPrefix(req.Items[len(req.Items)-1].Output, "submit_digest rejected:") {
+			t.Error("curator did not receive rejection")
+		}
+		r := digestReply(digestText("0", "Still wrong"))
+		r.Usage.Input = f.deps.Limits.MaxTotalTokens/2 + 1
+		return r, nil
+	}
+	f.provider.set("t1/curator", reject)
+	f.transition("t1", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
+	f.done()
+	waitCurator(t, f)
+	for range 10 {
+		f.clock.advance(time.Hour)
+		f.tick()
+	}
+	runs := curateRuns(t, f)
+	if len(runs) != 1 || runs[0].Status != "failed" || runs[0].Failure != graph.BudgetExhausted || f.provider.count("t1/curator") != 2 {
+		t.Fatalf("failed curate retried: %+v", runs)
+	}
+	// A second Task fixes a review finding, publishes, and records a fresh pair.
+	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "g2", Title: "Next", Spec: "Next", Issue: 10}, []graph.Task{{GoalID: "g2", ID: "t2", Title: "Next", Spec: "Next", Status: graph.Pending, Touches: []string{"t2.txt"}}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("t2/reviewer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return rejectReview(), nil
+		}
+		return passReview(1), nil
+	})
+	f.provider.set("t2/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return writeSubmit("t2.txt", "first\n"), nil
+		}
+		return response(toolCall("write_file", map[string]any{"path": "t2.txt", "content": "fixed\n"}), toolCall("submit", map[string]any{"summary": "Fixed", "tests_run": []string{"fixture gate"}, "dispositions": []map[string]any{{"finding": 1, "action": "fixed", "reason": "Corrected boundary"}}})), nil
+	})
+	f.provider.set("t2/curator", reject)
+	f.until(func() bool {
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "g2", ID: "t2"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.Status == graph.Done
+	})
+	waitCurator(t, f)
+	for range 5 {
+		f.tick()
+	}
+	next, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "g2", ID: "t2"}, nil)
+	next = runsAt(next, "curate")
+	if err != nil || len(next) != 1 || next[0].Failure != graph.BudgetExhausted || f.provider.count("t2/curator") != 2 || len(curateRuns(t, f)) != 1 {
+		t.Fatalf("next merge did not start one new curate: %+v, %v", next, err)
+	}
+	if lines := strings.Count(lessonFile(t, f, "log"), "\n"); lines != 21 {
+		t.Fatalf("next merge did not record a fresh pair: %d", lines)
+	}
+	if lessonFile(t, f, "digest.md") != before {
+		t.Fatal("rejected digest was published")
+	}
+}
+
+func TestCurateNoticeDiscardedWhenIneligible(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"role off", "backoff", "short batch", "input error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newCurator(t)
+			seedCurator(f, 20)
+			role := f.e.deps.Roles.Curator
+			switch mode {
+			case "role off":
+				f.e.deps.Roles.Curator = Role{}
+			case "backoff":
+				f.e.startAfter = f.clock.Now().Add(time.Hour)
+			case "short batch":
+				seedCurator(f, 19)
+			case "input error":
+				f.write(".theora/lessons/g1.pairs.md", "")
+			}
+			checkCurator(t, f)
+			if len(curateRuns(t, f)) != 0 || len(f.e.curateDue) != 0 {
+				t.Fatal("ineligible notice was not discarded")
+			}
+			seedCurator(f, 20)
+			f.e.deps.Roles.Curator = role
+			f.e.startAfter = f.clock.Now()
+			for range 5 {
+				f.tick()
+			}
+			if len(curateRuns(t, f)) != 0 {
+				t.Fatal("discarded notice was retried after condition cleared")
+			}
+			checkCurator(t, f)
+			waitCurator(t, f)
+			if runs := curateRuns(t, f); len(runs) != 1 || runs[0].Status != "succeeded" {
+				t.Fatalf("next merge did not start curate: %+v", runs)
+			}
+		})
+	}
 }
 
 func TestCuratorStartsAfterFinishedBatches(t *testing.T) {
