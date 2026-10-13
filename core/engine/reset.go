@@ -33,6 +33,7 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := validateDeps(e.deps); err != nil {
 		return err
 	}
+	e.resetRunTemp()
 	if err := e.resetSideRuns(ctx); err != nil {
 		return err
 	}
