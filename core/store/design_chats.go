@@ -29,10 +29,24 @@ type DesignChat struct {
 }
 
 type DesignTurn struct {
-	ID, ChatID, RunID     int64
-	Text, Answer, Error   string
-	CreatedAt, AnsweredAt time.Time
-	Uncached, Output      int
+	ID, ChatID, RunID          int64
+	Text, Answer, Error        string
+	CreatedAt, AnsweredAt      time.Time
+	Uncached, Cached, Output   int
+	Model, AnsweredModel       string
+	ContextUsed, ContextWindow int64
+	Attachments                []DesignAttachmentInfo
+}
+
+type DesignTurnInput struct {
+	Text        string
+	Model       string
+	Attachments []DesignAttachment
+}
+
+type DesignTurnMeta struct {
+	AnsweredModel              string
+	ContextUsed, ContextWindow int64
 }
 
 func addDesignTask(db *sql.DB) (err error) {
@@ -51,10 +65,11 @@ func addDesignTask(db *sql.DB) (err error) {
 	return tx.Commit()
 }
 
-func (s *Store) AddDesignTurn(ctx context.Context, chat int64, text string, at time.Time) (chatID, turnID int64, err error) {
-	if strings.TrimSpace(text) == "" || len(text) > 32768 {
-		return 0, 0, errors.New("design message requires text within 32 KiB")
+func (s *Store) AddDesignTurn(ctx context.Context, chat int64, input DesignTurnInput, at time.Time) (chatID, turnID int64, err error) {
+	if err := checkDesignTurnInput(input); err != nil {
+		return 0, 0, err
 	}
+	text := input.Text
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, 0, err
@@ -82,7 +97,7 @@ func (s *Store) AddDesignTurn(ctx context.Context, chat int64, text string, at t
 	if c.Pending {
 		return 0, 0, ErrDesignTurnPending
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,created_at) VALUES(?,?,?)`, chat, text, timestamp(at))
+	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,model,created_at) VALUES(?,?,?,?)`, chat, text, input.Model, timestamp(at))
 	if err != nil {
 		return 0, 0, err
 	}
@@ -90,10 +105,22 @@ func (s *Store) AddDesignTurn(ctx context.Context, chat int64, text string, at t
 	if err != nil {
 		return 0, 0, err
 	}
+	for _, a := range input.Attachments {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO design_attachments(turn_id,name,mime,size,data) VALUES(?,?,?,?,COALESCE(?,X''))`, turnID, a.Name, a.Mime, len(a.Data), a.Data); err != nil {
+			return 0, 0, err
+		}
+	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), chat); err != nil {
 		return 0, 0, err
 	}
 	return chat, turnID, tx.Commit()
+}
+
+func checkDesignTurnInput(input DesignTurnInput) error {
+	if strings.TrimSpace(input.Text) == "" || len(input.Text) > 32768 {
+		return errors.New("design message requires text within 32 KiB")
+	}
+	return checkDesignAttachments(input.Attachments)
 }
 
 // Acquire the SQLite write lock before reading admission state, including across
@@ -124,19 +151,19 @@ func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
 	return &turns[0], nil
 }
 
-func (s *Store) AnswerDesignTurn(ctx context.Context, id, runID int64, text string, at time.Time) error {
+func (s *Store) AnswerDesignTurn(ctx context.Context, id, runID int64, text string, meta DesignTurnMeta, at time.Time) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("design answer must not be empty")
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=? WHERE id=? AND answer IS NULL AND error=''`, text, timestamp(at), runID, id)
+	res, err := s.db.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, text, timestamp(at), runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
 	return affected(res, err, "answer design turn")
 }
 
-func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string) error {
+func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string, meta DesignTurnMeta) error {
 	if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\r\n") {
 		return errors.New("design error must be one nonempty line")
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, id)
+	_, err := s.db.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
 	return err
 }
 
@@ -253,10 +280,8 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 	return chat, turns, tx.Commit()
 }
 
-func designTurns(ctx context.Context, q interface {
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0) FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +290,7 @@ func designTurns(ctx context.Context, q interface {
 	for rows.Next() {
 		var t DesignTurn
 		var created, answered string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output); err != nil {
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
@@ -280,5 +305,14 @@ func designTurns(ctx context.Context, q interface {
 		}
 		turns = append(turns, t)
 	}
-	return turns, rows.Err()
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return nil, err
+	}
+	for i := range turns {
+		turns[i].Attachments, err = designTurnAttachments(ctx, q, turns[i].ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return turns, nil
 }

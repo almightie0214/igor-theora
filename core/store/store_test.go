@@ -25,8 +25,8 @@ func TestOpenIsIdempotent(t *testing.T) {
 		if closeErr := s.Close(); closeErr != nil {
 			t.Fatal(closeErr)
 		}
-		if err != nil || count != 13 {
-			t.Fatalf("tables = %d, %v; want 13", count, err)
+		if err != nil || count != 14 {
+			t.Fatalf("tables = %d, %v; want 14", count, err)
 		}
 	}
 }
