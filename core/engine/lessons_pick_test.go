@@ -81,7 +81,7 @@ func TestLessonsPickByJudge(t *testing.T) {
 		t.Fatalf("judge calls=%d questions=%+v", j.calls, j.questions)
 	}
 	for _, q := range j.questions {
-		want := codex.JudgeQuestion{ID: q.ID, Instructions: "Does this Task match this condition? Task changes " + q.ID, True: "matches", False: "does not match"}
+		want := codex.JudgeQuestion{ID: q.ID, Instructions: judgeDataInstruction + "Does this Task match this condition? Task changes " + q.ID, True: "matches", False: "does not match"}
 		if q != want {
 			t.Fatalf("question=%+v want=%+v", q, want)
 		}
@@ -174,8 +174,7 @@ func TestLessonsPickUsesTaskText(t *testing.T) {
 		a := f.e.newAttempt(task, nil)
 		a.base = f.base
 		prepareLessonsPick(t, f, a)
-		want := "# Task\n" + string([]rune(task.Spec)[:6000])
-		if j.state != want || strings.Contains(j.state, "GOAL SPEC") || a.packet.GoalSpec != goal.Spec {
+		if len([]rune(j.state)) != 6000 || !strings.Contains(j.state, "Task id: "+task.ID) || !strings.Contains(j.state, "Task title: "+task.Title) || !strings.Contains(j.state, "Goal title: Long Goal") || !strings.Contains(j.state, "# Work\nChange "+task.ID+".") || !strings.HasSuffix(j.state, "[truncated]") || strings.Contains(j.state, "GOAL SPEC") || a.packet.GoalSpec != goal.Spec {
 			t.Fatalf("judge state=%q", j.state)
 		}
 	}

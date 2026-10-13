@@ -46,12 +46,8 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 	if base == "" {
 		base = a.base
 	}
-	a.lessons = ""
-	if !curatorTask(a.task.GoalID) {
-		a.lessons = e.readLessons(ctx, a, base)
-		if a.stage != "prepare" {
-			e.fillRelevant(ctx, a)
-		}
+	if err := e.selectionPacket(ctx, a, base); err != nil {
+		return err
 	}
 	edges, err := e.deps.Store.Edges(ctx, a.task.GoalID)
 	if err != nil {
@@ -72,6 +68,26 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
 	return e.finishTaskPacket(ctx, a)
+}
+
+func (e *Engine) selectionPacket(ctx context.Context, a *attemptState, base string) error {
+	a.lessons = ""
+	if curatorTask(a.task.GoalID) {
+		return nil
+	}
+	if a.stage == "prepare" && a.runID != 0 {
+		if err := e.prepareJudgeInput(ctx, a); err != nil {
+			return err
+		}
+	}
+	a.lessons = e.readLessons(ctx, a, base)
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	if a.stage != "prepare" {
+		e.fillRelevant(ctx, a)
+	}
+	return nil
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
