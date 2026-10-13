@@ -20,7 +20,7 @@ type PacketInput struct {
 func Packet(ctx context.Context, s *store.Store, in PacketInput) (string, error) {
 	var out strings.Builder
 	b, now := in.Briefing, in.Now
-	fmt.Fprintf(&out, "# Briefing\n%s\nNow: %s\n\n# Snapshot\n", b.Text, now.UTC().Format(time.RFC3339))
+	fmt.Fprintf(&out, "# Briefing\n%s\nNow: %s\n\n", b.Text, now.UTC().Format(time.RFC3339))
 	if err := briefStatus(ctx, s, &out, in.HandedOver); err != nil {
 		return "", err
 	}
@@ -47,9 +47,10 @@ func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, hand
 	if err != nil {
 		return err
 	}
-	out.WriteString("ID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT\n")
+	out.WriteString("# Goal outcomes\n")
+	var snapshot, inbox strings.Builder
+	snapshot.WriteString("# Snapshot\nID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT\n")
 	closed := map[string]bool{}
-	var inbox strings.Builder
 	for _, goal := range goals {
 		tasks, err := s.Tasks(ctx, goal.ID)
 		if err != nil {
@@ -60,8 +61,13 @@ func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, hand
 		if status == "closed" || status == "done" {
 			continue
 		}
-		fmt.Fprintf(out, "%s\t%s\t-\t-\t-\t-\n", goal.ID, status)
-		if err := briefTaskRows(ctx, s, out, &inbox, tasks); err != nil {
+		summary := goal.Summary
+		if summary == "" {
+			summary = "-"
+		}
+		fmt.Fprintf(out, "%s\t%s\t%s\n", goal.ID, goal.Title, summary)
+		fmt.Fprintf(&snapshot, "%s\t%s\t-\t-\t-\t-\n", goal.ID, status)
+		if err := briefTaskRows(ctx, s, &snapshot, &inbox, tasks); err != nil {
 			return err
 		}
 	}
@@ -72,7 +78,7 @@ func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, hand
 	if err := briefMaestroInbox(ctx, s, &inbox, notices, closed, handedOver); err != nil {
 		return err
 	}
-	fmt.Fprintf(out, "\nInbox\n%s", inbox.String())
+	fmt.Fprintf(out, "\n%s\nInbox\n%s", snapshot.String(), inbox.String())
 	return nil
 }
 
