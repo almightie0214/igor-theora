@@ -157,7 +157,7 @@ func TestE2EMaestroRunLimit(t *testing.T) {
 		f.tick()
 	}
 	runs := runsAt(f.runs("t1"), "maestro")
-	if len(runs) != 5 || f.provider.count("t1/maestro") != 5 {
+	if len(runs) != 10 || f.provider.count("t1/maestro") != 10 {
 		t.Fatalf("run limit: %+v", runs)
 	}
 	for i, run := range runs {

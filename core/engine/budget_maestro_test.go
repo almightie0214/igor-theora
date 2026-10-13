@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestE2EMaestroGrantsBudget(t *testing.T) {
@@ -37,6 +38,73 @@ func TestE2EMaestroGrantsBudget(t *testing.T) {
 	runs := runsAt(f.runs("t1"), "implement")
 	if len(runs) != 2 || runs[0].Attempt != runs[1].Attempt || runs[0].Round != runs[1].Round {
 		t.Fatalf("grant changed attempt: %+v", runs)
+	}
+}
+
+func TestMaestroCapTen(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	f.e.deps.Limits.MaxTotalTokens = 100
+	// Each continuation consumes more than the additional grant, forcing a
+	// fresh budget decision without changing the Task's attempt or round.
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		r := response(codex.Item{Kind: "message", Role: "assistant", Text: "unfinished concrete work"})
+		r.Usage = codex.Usage{Output: 101}
+		return r, nil
+	})
+	f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("grant_budget", map[string]string{"reason": "finish the concrete work"})), nil
+	})
+	r := graph.TaskRef{GoalID: "g1", ID: "t1"}
+	f.until(func() bool {
+		seq, err := f.db.MaestroLimitSeq(f.ctx, r)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return seq > 0
+	})
+	f.waitJobs()
+	for i := 0; i < 3; i++ {
+		f.tick()
+	}
+	checkBudgetMaestroDecisions(t, f)
+	implement := runsAt(f.runs("t1"), "implement")
+	if len(implement) != 11 || f.provider.count("t1/implementer") != 11 {
+		t.Fatalf("expected eleven budget stops: %+v", implement)
+	}
+	for _, run := range implement {
+		if run.Attempt != 1 || run.Round != 1 || run.Failure != graph.BudgetExhausted {
+			t.Fatalf("budget stop changed attempt/round: %+v", run)
+		}
+	}
+	events, err := f.db.Events(f.ctx, implement[10].ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	limitNotes := 0
+	for _, event := range events {
+		if event.Kind == "note" && event.Payload == `{"maestro":"limit reached"}` {
+			limitNotes++
+		}
+	}
+	task := f.task("t1")
+	if limitNotes != 1 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "budget_exhausted: ") {
+		t.Fatalf("eleventh budget stop not handed over: notes=%d task=%+v", limitNotes, task)
+	}
+}
+
+func checkBudgetMaestroDecisions(t *testing.T, f *fixture) {
+	maestro := runsAt(f.runs("t1"), "maestro")
+	if len(maestro) != 10 || f.provider.count("t1/maestro") != 10 {
+		t.Fatalf("budget decisions must use the automatic cap: %+v", maestro)
+	}
+	for i, run := range maestro {
+		if run.Round != i+1 || run.Status != "succeeded" || !strings.Contains(run.Result, `"action":"grant_budget"`) {
+			t.Fatalf("budget decision %d: %+v", i+1, run)
+		}
+	}
+	if count, err := f.db.CountAutomaticMaestroRuns(f.ctx, ref(f.task("t1"))); err != nil || count != 10 {
+		t.Fatalf("budget decisions not counted: %d %v", count, err)
 	}
 }
 
