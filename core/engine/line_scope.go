@@ -1,7 +1,6 @@
 package engine
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -11,7 +10,7 @@ import (
 )
 
 func (e *Engine) checkBudgetWorktree(ctx context.Context, a *attemptState) error {
-	want, err := e.deps.Git.FileAt(ctx, a.base, "theora.budget.json")
+	_, err := e.deps.Git.FileAt(ctx, a.base, "theora.budget.json")
 	absent := errors.Is(err, gitops.ErrFileNotFound)
 	if err != nil && !absent {
 		return err
@@ -28,11 +27,12 @@ func (e *Engine) checkBudgetWorktree(ctx context.Context, a *attemptState) error
 	if err != nil || !info.Mode().IsRegular() {
 		return fmt.Errorf("theora.budget.json is outside Task scope")
 	}
-	got, err := root.ReadFile("theora.budget.json")
+	// Git compares the clean-filtered representation that capture will record.
+	changed, err := e.deps.Git.Local(ctx, a.worktree, "diff", "--name-only", "-z", a.base, "--", "theora.budget.json")
 	if err != nil {
 		return err
 	}
-	if absent || !bytes.Equal(got, want) {
+	if absent || changed != "" {
 		return fmt.Errorf("theora.budget.json is outside Task scope")
 	}
 	return nil

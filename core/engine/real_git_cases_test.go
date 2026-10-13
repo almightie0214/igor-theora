@@ -61,6 +61,9 @@ TestE2EUnchangedCandidateAlreadyInMain
 
 func extraGitGroups() []realGitGroup {
 	return []realGitGroup{
+		{"Git clean-filter line-ending conversion and nonconflicting textual merges producing parser errors require real Git", `
+TestBudgetSubmitWithGitLineEndings
+TestLineSyntaxMergedOpensFixRound`},
 		{"Repository binding, locking or real fixture identity is the subject", `
 TestBindRejectsUnknownBranch
 TestBindSharesRepository

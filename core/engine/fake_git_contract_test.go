@@ -213,6 +213,7 @@ func TestFakeGitContract(t *testing.T) {
 		{"advance", contractAdvance, []any{true, true, true, true}},
 		{"markers", contractMarkers, []any{"base.txt", true, true, true, true, true}},
 		{"budget", func(c *gitContract) []any { return contractBudget(c, false) }, []any{"base.txt,theora.budget.json", true, true, "base.txt", true, true, true, false, true, true}},
+		{"budget-diff", func(c *gitContract) []any { return []any{contractBudgetDiff(c)} }, []any{[]string{"", "theora.budget.json\x00", "unknown commit rejected"}}},
 		{"budget-invalid", func(c *gitContract) []any { return contractBudget(c, true) }, []any{"base.txt,theora.budget.json", false, true, "base.txt,theora.budget.json", true, true, true, false, true, true}},
 		{"salvage", contractSalvage, []any{true, true, true, true, true, true}},
 		{"log", contractLog, []any{[]string{"Merge task candidate", "Right change", "Left change"}, []string{"Merge task candidate", "Right change"}, true, true}},

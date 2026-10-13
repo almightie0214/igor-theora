@@ -282,7 +282,7 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
 	if err := e.checkGateLines(ctx, a, path, merged, compared); err != nil {
-		return err
+		return lineMeasurementFailure(ctx, a, err, merged)
 	}
 	return e.checkedGate(ctx, a, path, commit, merged, compared...)
 }

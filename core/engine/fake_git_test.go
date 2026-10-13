@@ -425,6 +425,12 @@ func (g *fakeGitBound) Dirty(ctx context.Context, path string) (bool, error) {
 func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (string, error) {
 	err := g.begin(ctx, "Local", path, args)
 	defer g.state.mu.Unlock()
+	if len(args) == 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && slices.Equal(args[4:], []string{"--", "theora.budget.json"}) {
+		if err != nil {
+			return "", err
+		}
+		return g.localBudgetDiff(path, args[3])
+	}
 	if len(args) != 3 {
 		return "", fmt.Errorf("unsupported Local argv %v", args)
 	}

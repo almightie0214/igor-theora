@@ -50,7 +50,10 @@ func (g *lineGate) Run(_ context.Context, path string, _ [][]string, opts gate.O
 func (g *lineGate) count() int { g.mu.Lock(); defer g.mu.Unlock(); return len(g.paths) }
 
 func newLineFixture(t *testing.T, tasks []graph.Task) (*fixture, *lineGate) {
-	f := newFixture(t, tasks, nil)
+	return setLineFixture(t, newFixture(t, tasks, nil))
+}
+
+func setLineFixture(t *testing.T, f *fixture) (*fixture, *lineGate) {
 	cap := LineBudget{CoreLines: 100, CorePackageLines: 100, CmdTheoraLines: 100, CorePackages: 12, SQLiteTables: 5}
 	data, err := json.Marshal(cap)
 	if err != nil {
