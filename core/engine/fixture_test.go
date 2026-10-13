@@ -599,6 +599,11 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(0)
 	}
+	for _, arg := range os.Args {
+		if arg == "--" {
+			os.Exit(m.Run())
+		}
+	}
 	if err := prepareFixtureTemplate(); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
