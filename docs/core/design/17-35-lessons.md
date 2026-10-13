@@ -88,7 +88,7 @@ Jev `Choice`·curator 후보 유형 판정 경로는 (2026-10-12 jev-usage로 �
 
 #### 17.35-5 측정과 사용 판별 (이 절이 병합된 뒤 첫 두 Goal, 운영 세션)
 
-**현재 측정 계약 (2026-10-14).** [jev-selection §5.2·6](../../design/jev-selection.md#5-빈-추천과-탈락까지-측정할-수-있게-남긴다)을 따른다. 빈 추천·생략·실패·note 누락·미완료 capture를 분모와 coverage에서 구별한다. fake 회귀 검사와 실제 JEV 품질 비교/운영 관측은 별개이며, 실제 비교는 별도 운영자 승인 뒤 수행한다. 구현 병합이나 추천 수 감소만으로 효과 개선을 선언하지 않는다. 아래 수치는 과거 측정 이력이다.
+**현재 측정 계약 (2026-10-14).** [jev-selection §5.2·6](../../design/jev-selection.md#5-빈-추천과-탈락까지-측정할-수-있게-남긴다)을 따른다. 빈 추천·생략·실패·note 누락·미완료 capture를 분모와 coverage에서 구별한다. fake 회귀 검사와 실제 JEV 품질 비교/운영 관측은 별개이며, 실제 비교는 별도 운영자 승인 뒤 수행한다. 구현 병합이나 추천 수 감소만으로 효과 개선을 선언하지 않는다. 재현 절차·export schema·사람 라벨 기준·승인 및 담당/표본/보고 위치는 [JEV 선택 평가 절차](../../evaluation/jev-selection.md)에 둔다. `TestJevSelectionCases`는 운영 자료 대신 고정 개발 fixture를 실제 prepare→implement→capture로 실행해 state/questions와 선택/빈 추천 missed를 내보낸다. 표준 라이브러리 offline 집계는 모든 manifest 사례의 분기·생략·실패·보류·기록 누락·미완료 coverage를 보존하며 실제 응답 없는 파일/교훈 품질 칸은 `미검증`이다. 실제 baseline/JEV 응답 및 운영 50 capture·30 교훈 prepare 표본은 아직 수집하지 않았고 구현 PASS는 품질 PASS가 아니다. 아래 수치는 과거 측정 이력이다.
 
 `.theora/evidence/jev-20261010/`의 스크립트로 같은 방식으로 다시 센다: 병합된 round 1 implement run의 첫 쓰기 전 과금 비율(기준 46.2%)과 첫 쓰기 전 읽기 호출 수(기준 중앙값 20·p90 52), Task당 round 1 finding 수와 유형 분포, Jev 요청 수·입력 토큰·시간, fail-open 발생 수.
 
