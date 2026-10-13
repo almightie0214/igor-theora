@@ -21,7 +21,17 @@ type mergeResult struct {
 	PublicationUnknown bool        `json:"publication_unknown,omitempty"`
 }
 
-func (e *Engine) merge(ctx context.Context, a *attemptState) error { return e.mergeLocked(ctx, a) }
+func (e *Engine) merge(ctx context.Context, a *attemptState) error {
+	err := e.mergeLocked(ctx, a)
+	if err == nil && a.merged != "" {
+		select {
+		case e.curateDue <- struct{}{}:
+		default:
+		}
+		e.Wake()
+	}
+	return err
+}
 
 func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 	e.mergeMu.Lock()

@@ -29,6 +29,11 @@ type curatorBatch struct {
 // Snapshot under the same mutex as pair recording. The worker never rereads
 // the log: pairs appended while the model runs belong to the next digest.
 func (e *Engine) checkCurator(ctx context.Context) error {
+	select {
+	case <-e.curateDue:
+	default:
+		return nil
+	}
 	if !e.ctl.ancillary() {
 		return nil
 	}
@@ -39,6 +44,10 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	// A merged-tree gate may hold this mutex for minutes. Do not hold up
 	// completion collection or admission while waiting for a lessons snapshot.
 	if !e.mergeMu.TryLock() {
+		select {
+		case e.curateDue <- struct{}{}:
+		default:
+		}
 		return nil
 	}
 	batch, err := e.curatorInput(ctx)

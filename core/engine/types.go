@@ -184,6 +184,7 @@ type Engine struct {
 	issueMu                 sync.Mutex // guards the Goal lock map
 	issueLocks              map[string]*sync.Mutex
 	wake                    chan struct{}
+	curateDue               chan struct{}   // merge notices, coalesced until the next tick
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
@@ -241,7 +242,7 @@ func New(deps Deps) *Engine {
 	if deps.BuildCommand == nil {
 		deps.BuildCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, wake: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
 }
 

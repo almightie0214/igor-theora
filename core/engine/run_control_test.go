@@ -337,13 +337,13 @@ func TestRunControlAncillary(t *testing.T) {
 		seedCurator(f, curatorMinPairs)
 		for _, mode := range []string{store.ControlStopped, store.ControlDraining} {
 			setControl(t, f, mode, "")
-			f.tick()
+			checkCurator(t, f) // Publish a merge notice in each control mode.
 			if len(runsAt(f.runs("t1"), "curate")) != 0 {
 				t.Fatal("curator started while stopped or draining")
 			}
 		}
 		setControl(t, f, store.ControlRunning, "")
-		f.tick()
+		checkCurator(t, f)
 		waitCurator(t, f)
 		if len(runsAt(f.runs("t1"), "curate")) != 1 {
 			t.Fatal("eligible curator never started")

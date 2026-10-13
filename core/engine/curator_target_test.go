@@ -47,6 +47,7 @@ func TestCuratorBusyMergeDoesNotHoldTick(t *testing.T) {
 	t.Parallel()
 	f := newCurator(t)
 	seedCurator(f, 20)
+	mergeCurator(t, f)
 	f.e.mergeMu.Lock()
 	done := make(chan error, 1)
 	go func() { done <- f.e.Tick(f.ctx) }()
@@ -64,7 +65,7 @@ func TestCuratorBusyMergeDoesNotHoldTick(t *testing.T) {
 	if len(curateRuns(t, f)) != 0 {
 		t.Fatal("read an unfinished pair snapshot")
 	}
-	checkCurator(t, f)
+	f.tick()
 	waitCurator(t, f)
 	if len(curateRuns(t, f)) != 1 {
 		t.Fatal("did not start after merge mutex was released")
