@@ -61,6 +61,9 @@ func consoleResourcePath(path string) bool {
 	if _, ok := designAddress(path, "/api/design/"); ok {
 		return true
 	}
+	if _, ok := designAddress(path, "/api/design/attachment/"); ok {
+		return true
+	}
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	if parts[0] == "api" {
 		return len(parts) == 3 && parts[1] == "goal" && parts[2] != "" || len(parts) == 4 && (parts[1] == "task" || parts[1] == "log")
@@ -111,13 +114,23 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 	if !strings.HasPrefix(path, "/api/") {
 		return false
 	}
-	if (path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget") && r.Header.Get("Sec-Fetch-Site") != "" && r.Header.Get("Sec-Fetch-Site") != "same-origin" && r.Header.Get("Sec-Fetch-Site") != "none" {
+	if !consoleReadSite(r) {
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
+		return true
+	}
+	if strings.HasPrefix(path, "/api/design/attachment/") {
+		consoleDesignAttachment(w, r, s)
 		return true
 	}
 	value, err, code := consoleAPI(r, s, project)
 	consoleJSON(w, value, err, code)
 	return true
+}
+
+func consoleReadSite(r *http.Request) bool {
+	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
+	protected := strings.HasPrefix(path, "/api/design/attachment/") || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget"
+	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
 func consoleJSON(w http.ResponseWriter, value any, err error, code int) {

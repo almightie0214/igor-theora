@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"mime"
 	"net/http"
@@ -58,17 +59,17 @@ func consoleWritePath(path string) bool {
 	return false
 }
 
-func consoleBody(r *http.Request) ([]byte, error) {
+func consoleBody(r *http.Request, limit int64) ([]byte, error) {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 	if err != nil || media != "application/json" {
 		return nil, errors.New("expected application/json")
 	}
-	data, err := io.ReadAll(io.LimitReader(r.Body, 65537))
+	data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
 	if err != nil {
 		return nil, err
 	}
-	if len(data) > 65536 {
-		return nil, errors.New("JSON body exceeds 64 KiB")
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("JSON body exceeds %d KiB", limit/1024)
 	}
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
@@ -97,7 +98,11 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 			return
 		}
 	}
-	data, err := consoleBody(r)
+	limit := int64(64 * 1024)
+	if r.URL.Path == "/design/send" {
+		limit = 16 * 1024 * 1024
+	}
+	data, err := consoleBody(r, limit)
 	if err != nil {
 		consoleJSON(w, nil, err, 400)
 		return

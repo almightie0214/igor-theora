@@ -1,12 +1,16 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"image"
+	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -57,7 +61,7 @@ func designAnswered(t *testing.T, s *store.Store, turn int64, failed bool) int64
 	if failed {
 		err = s.FailDesignTurn(ctx, turn, run, "설계자가 답하지 못했습니다 (no_submit).", store.DesignTurnMeta{})
 	} else {
-		err = s.AnswerDesignTurn(ctx, turn, run, "답과 **초안**", store.DesignTurnMeta{}, at)
+		err = s.AnswerDesignTurn(ctx, turn, run, "답과 **초안**", store.DesignTurnMeta{AnsweredModel: "codex/answer", ContextUsed: 100, ContextWindow: 200000}, at)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +127,173 @@ func TestConsoleDesignSend(t *testing.T) {
 	h.ServeHTTP(r, req)
 	designStatus(t, r, 403, "forbidden")
 	designStatus(t, consolePost(h, "/design/send", `{"chat":0,"text":"x","extra":1}`), 400, "")
+	t.Run("models", testDesignSendModels)
+	t.Run("attachments", testDesignSendFiles)
+}
+
+func testDesignSendModels(t *testing.T) {
+	entry := func(window int) string {
+		return fmt.Sprintf(`{"provider":"codex","model":"chosen","effort":"high","context_tokens":%d}`, window)
+	}
+	for _, tc := range []struct {
+		name, roles, model, effort string
+		catalog, want, code        int
+	}{
+		{"catalog", `{}`, "chosen", "xhigh", 345678, 345678, 200},
+		{"designer wins", `{"designer":[` + entry(234567) + `]}`, "chosen", "high", 345678, 234567, 200},
+		{"other roles minimum", `{"designer":[{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}],"implementer":[` + entry(1000000) + `],"reviewer":[` + entry(200000) + `]}`, "chosen", "low", 0, 200000, 200},
+		{"catalog before other roles", `{"reviewer":[` + entry(200000) + `]}`, "chosen", "medium", 345678, 345678, 200},
+		{"built in", `{}`, "gpt-6.1-sol", "high", 0, 1050000, 200},
+		{"unlisted", `{}`, "outside", "high", 345678, 0, 400},
+		{"unknown window", `{}`, "chosen", "high", 0, 0, 400},
+		{"invalid effort", `{}`, "chosen", "invalid", 345678, 0, 400},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s, c, h := writeConsole(t)
+			writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":`+tc.roles+`}`)
+			c.models = func(context.Context, string, string) (consoleModelList, error) {
+				return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": tc.catalog}}, nil
+			}
+			body, err := json.Marshal(map[string]any{"text": "model test", "model": map[string]string{"provider": "codex", "model": tc.model, "effort": tc.effort}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			r := consolePost(h, "/design/send", string(body))
+			designStatus(t, r, tc.code, "")
+			if tc.code == 400 {
+				if tc.name == "unknown window" {
+					designStatus(t, r, 400, "이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요")
+				}
+				chats, err := s.DesignChats(context.Background())
+				if err != nil || len(chats) != 0 {
+					t.Fatal(chats, err)
+				}
+				return
+			}
+			var ids struct{ Chat, Turn int64 }
+			if err := json.Unmarshal(r.Body.Bytes(), &ids); err != nil {
+				t.Fatal(err)
+			}
+			_, turns, err := s.DesignChat(context.Background(), ids.Chat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got map[string]any
+			if err := json.Unmarshal([]byte(turns[0].Model), &got); err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]any{"provider": "codex", "model": tc.model, "effort": tc.effort, "context_tokens": float64(tc.want)}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatal(got, want)
+			}
+			api := designRead(t, h, fmt.Sprintf("/api/design/%d", ids.Chat))["turns"].([]any)[0].(map[string]any)
+			if !reflect.DeepEqual(api["model"], want) {
+				t.Fatal(api)
+			}
+		})
+	}
+	_, _, _, h := writeConsole(t)
+	for _, model := range []string{`{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1}`, `{"provider":"xai","model":"grok-4.7","effort":"medium"}`, `{"provider":"claude","model":"claude-opus-5","effort":"xhigh"}`, `{"provider":"bad","model":"m","effort":"high"}`} {
+		designStatus(t, consolePost(h, "/design/send", `{"text":"no","model":`+model+`}`), 400, "")
+	}
+}
+
+func designImage(t *testing.T) []byte {
+	var data bytes.Buffer
+	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
+		t.Fatal(err)
+	}
+	return data.Bytes()
+}
+
+func testDesignSendFiles(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	png := designImage(t)
+	text := []byte(strings.Repeat("x", 70000))
+	files := []map[string]any{{"name": "image.png", "mime": "image/png", "data": png}, {"name": "note.md", "mime": "text/plain", "data": text}}
+	body, err := json.Marshal(map[string]any{"text": "files", "attachments": files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(body) <= 65536 {
+		t.Fatal("fixture must exceed 64 KiB")
+	}
+	r := consolePost(h, "/design/send", string(body))
+	designStatus(t, r, 200, "")
+	var ids struct{ Chat, Turn int64 }
+	if err := json.Unmarshal(r.Body.Bytes(), &ids); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.DesignAttachments(context.Background(), ids.Chat)
+	if err != nil || len(stored) != 2 || !bytes.Equal(stored[0].Data, png) || !bytes.Equal(stored[1].Data, text) {
+		t.Fatal(stored, err)
+	}
+	api := designRead(t, h, fmt.Sprintf("/api/design/%d", ids.Chat))["turns"].([]any)[0].(map[string]any)
+	infos := api["attachments"].([]any)
+	for i, raw := range infos {
+		got := raw.(map[string]any)
+		a := stored[i]
+		want := map[string]any{"id": float64(a.ID), "name": a.Name, "mime": a.Mime, "size": float64(len(a.Data))}
+		if !reflect.DeepEqual(got, want) {
+			t.Fatal(got, want)
+		}
+	}
+	if len(infos) != 2 {
+		t.Fatal(infos)
+	}
+	for _, path := range []string{"/design/register", "/settings/limits", "/goal/add"} {
+		designStatus(t, consolePost(h, path, string(body)), 400, "JSON body exceeds 64 KiB")
+	}
+	files[0]["mime"] = "image/jpeg"
+	body, err = json.Marshal(map[string]any{"text": "mismatch", "attachments": files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	designStatus(t, consolePost(h, "/design/send", string(body)), 400, "image MIME does not match data")
+	designStatus(t, consolePost(h, "/design/send", `{"text":"bad","attachments":[{"name":"n","mime":"text/plain","data":"!"}]}`), 400, "")
+	designStatus(t, consolePost(h, "/design/send", `{"text":"too big"}`+strings.Repeat(" ", 16*1024*1024)), 400, "JSON body exceeds 16384 KiB")
+	chats, err := s.DesignChats(context.Background())
+	if err != nil || len(chats) != 1 {
+		t.Fatal(chats, err)
+	}
+}
+
+func TestConsoleDesignAttachment(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	files := []store.DesignAttachment{{Name: "i.png", Mime: "image/png", Data: designImage(t)}, {Name: "n.md", Mime: "text/plain", Data: []byte("한글 <b>text</b>")}}
+	chat, _, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "files", Attachments: files}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := s.DesignAttachments(context.Background(), chat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range stored {
+		path := fmt.Sprintf("http://localhost:1234/api/design/attachment/%d", a.ID)
+		for _, site := range []string{"", "same-origin", "none", "cross-site", "same-site"} {
+			req := httptest.NewRequest("GET", path, nil)
+			req.Header.Set("Sec-Fetch-Site", site)
+			r := httptest.NewRecorder()
+			h.ServeHTTP(r, req)
+			if site == "cross-site" || site == "same-site" {
+				designStatus(t, r, 403, "forbidden")
+				continue
+			}
+			mime := a.Mime
+			if mime == "text/plain" {
+				mime += "; charset=utf-8"
+			}
+			if r.Code != 200 || !bytes.Equal(r.Body.Bytes(), a.Data) || r.Header().Get("Content-Type") != mime || r.Header().Get("Content-Disposition") != "inline" || r.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Fatal(r.Code, r.Header(), r.Body)
+			}
+		}
+	}
+	for _, id := range []string{"999", "0", "bad"} {
+		r := httptest.NewRecorder()
+		h.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234/api/design/attachment/"+id, nil))
+		designStatus(t, r, 404, "")
+	}
 }
 
 func assertDesignGoal(t *testing.T, s *store.Store, card string) {
@@ -320,19 +491,26 @@ func TestConsoleDesignAPI(t *testing.T) {
 	t.Run("detail tokens", func(t *testing.T) {
 		v := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
 		c := v["chat"].(map[string]any)
-		if c["uncached"] != float64(80) || c["output"] != float64(26) {
+		if c["uncached"] != float64(80) || c["cached"] != float64(120) || c["output"] != float64(26) || c["context_used"] != float64(100) || c["context_window"] != float64(200000) {
 			t.Fatal(c)
 		}
 		turns := v["turns"].([]any)
 		for _, row := range turns {
 			tr := row.(map[string]any)
-			if tr["uncached"] != float64(40) || tr["output"] != float64(13) || tr["run_id"].(float64) == 0 {
+			if tr["uncached"] != float64(40) || tr["cached"] != float64(60) || tr["output"] != float64(13) || tr["run_id"].(float64) == 0 || tr["model"] != nil || len(tr["attachments"].([]any)) != 0 {
 				t.Fatal(tr)
 			}
 		}
 		failed := turns[1].(map[string]any)
 		if failed["run_id"] != float64(failedRun) || failed["error"] == "" {
 			t.Fatal(failed)
+		}
+	})
+	t.Run("answered metadata", func(t *testing.T) {
+		v := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+		answered := v["turns"].([]any)[0].(map[string]any)
+		if answered["answered_model"] != "codex/answer" || answered["context_used"] != float64(100) || answered["context_window"] != float64(200000) {
+			t.Fatal(answered)
 		}
 	})
 	t.Run("list fields", func(t *testing.T) {
@@ -350,6 +528,15 @@ func TestConsoleDesignAPI(t *testing.T) {
 			if c["id"] == float64(chat) && (c["draft_id"] != "g" || c["draft_title"] != "Goal" || c["error"] == "" || c["pending"] != false) {
 				t.Fatal(c)
 			}
+		}
+	})
+	t.Run("pending retains last answered context", func(t *testing.T) {
+		if _, _, err := s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "pending"}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		c := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)
+		if c["pending"] != true || c["context_used"] != float64(100) || c["context_window"] != float64(200000) || c["cached"] != float64(120) {
+			t.Fatal(c)
 		}
 	})
 	if designRead(t, h, fmt.Sprintf("/api/design/%d", empty))["draft"] != nil {
@@ -370,7 +557,19 @@ func TestConsoleDesignScreen(t *testing.T) {
 	badge := consoleTextSection(t, js, "function chatBadge(", "function chatList(")
 	requireConsoleText(t, badge, "등록됨 G-${c.goal_seq}", "답하는 중", "오류", "${V.esc(label)}")
 	requireConsoleText(t, js, "Goal로 등록", "설계자가 답하는 중입니다", "엔진이 꺼져 있습니다", "초안이 바뀌었습니다", "Goal을 등록하는 중입니다", "이미 같은 id의 Goal")
-	for _, path := range []string{"/design/1", "/api/design/1", "/static/design.js", "/design/send", "/design/register"} {
+	requireConsoleText(t, js, `id="design-draft-toggle"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-send" aria-label="보내기 (Ctrl+Enter)"`, "theora.design.draft", "aria-expanded", "초안 열기", "초안 닫기")
+	for _, removed := range []string{"비캐시 입력", "사용자 ·", "설계자 ·", ">보내기 (Ctrl+Enter)</button>"} {
+		if strings.Contains(js, removed) {
+			t.Fatal("obsolete screen text", removed)
+		}
+	}
+	css := servedConsoleText(t, h, "/static/console.css")
+	regions := consoleTextSection(t, css, ".design-layout>aside,.design-layout>section{", "}")
+	if strings.Contains(regions, "border-radius") || strings.Contains(regions, "padding:") || strings.Contains(regions, "border:") {
+		t.Fatal(regions)
+	}
+	requireConsoleText(t, css, "grid-template-columns:240px minmax(0,1fr) 440px", ".design-layout.draft-closed", "@media (width < 1000px)", ".design-message{", "max-width:80%", "border-radius:14px", "max-height:220px")
+	for _, path := range []string{"/design/1", "/api/design/1", "/api/design/attachment/1", "/static/design.js", "/design/send", "/design/register"} {
 		if !uiKnownPath(path) {
 			t.Fatal(path)
 		}
@@ -401,5 +600,7 @@ func TestConsoleDesignWiring(t *testing.T) {
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
 	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "$('design-text')?.value", "$('design-thread')?.scrollTop", "root.innerHTML=", "$('design-text').value=text", "$('design-thread').scrollTop=top")
-	requireConsoleText(t, draw, "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()")
+	requireConsoleText(t, draw, "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintModels();paintFiles();resizeText();loadModels()")
+	requireConsoleText(t, d, "get('/api/settings/models')", "get('/api/settings')", "settings.models_shown", "models||settings.models", "data?.turns?.at(-1)?.model", "select.disabled=!selected", "localStorage.getItem('theora.design.draft')", "localStorage.setItem('theora.design.draft'", "Math.max(image.width,image.height)", "longest>2000", "canvas.toBlob", "mime,0.9", "new TextDecoder('utf-8',{fatal:true})", "files.length>=5", "total>10*1048576||text>256*1024", "blob.size>5*1048576")
+	requireConsoleText(t, send, "await adding", "files.map(({name,mime,data})=>({name,mime,data}))", "const choice=$('design-model')?.value||''", "if(choice)", "payload.model=", "effort:$('design-effort').value")
 }
