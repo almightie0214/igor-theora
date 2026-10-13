@@ -44,8 +44,8 @@
 1. 사용자가 `설계` 화면에서 메시지를 보낸다 → UI가 `design_turns`에 행을 넣고(첫 메시지면 `design_chats` 행도) 엔진을 wake한다.
 2. 엔진이 tick마다 가장 오래된 미완료 턴이 있으면 designer run 하나를 연다 (한 번에 하나, 슬롯 밖, brief와 따로 센다).
 3. designer는 main head worktree를 읽고, 필요하면 `skill`로 brainstorm·grill 본문을 불러오고, 초안이 바뀌면 `save_draft`로 저장하고, `reply`로 답하며 끝난다.
-4. 화면은 스레드와 초안 미리보기를 다시 그린다. 사용자는 계속 대화하거나 `Goal로 등록`을 누른다.
-5. 확인 대화상자에서 `등록`을 누르면 UI가 저장된 초안(본 revision)을 `goal add`와 같은 경로로 등록한다. 엔진은 지금처럼 다음 tick에 main에 `Design <goal-id>` commit을 발행하고 Task를 시작한다 (task-to-main §3). 등록된 대화는 읽기 전용이 된다.
+4. 화면은 스레드와 초안 미리보기를 다시 그린다. 등록·삭제 요청에는 현재 초안의 제안과 정확한 확인 문구로 답한다. 모호하면 되묻는다.
+5. 사용자가 다음 메시지에 `등록 <goal-id> r<revision>` / `초안삭제 r<revision>`을 그대로 입력하면 서버가 설계자 run 없이 처리한다. 등록은 `goal add`와 같은 경로이며 엔진이 다음 tick에 main에 설계를 발행한 뒤 Task를 시작한다. issue 경고면 대기한다. 등록된 대화는 읽기 전용이며 삭제는 초안만 비운다. [design-chat-flow §§4–5](design-chat-flow.md#4-등록삭제-요청에는-바로-제안한다)가 정본이고 등록 버튼·dialog는 없다.
 
 ## 2. 저장
 
@@ -126,13 +126,13 @@ tick마다 (`startBrief` 다음 자리) `e.designer`가 없고 `canStart()`이�
 | `read_file`·`list_dir`·`search` | §7.3 | worktree 읽기 (Maestro와 같다) |
 | `skill` | `name` (이번 run의 skill 이름 enum) | role-contracts §4: run 시작 때 읽은 `roles/designer/skills/<name>.md` 본문을 그대로 돌려준다. 비종료 |
 | `save_draft` | `design`(string), `goal`(object: `id`·`title`·`summary`·`spec`·`tasks`) | 비종료. 엔진이 `goal`에 `design`을 넣어 카드 바이트를 만들고 `graph.ParseGoalSpec`으로 검증한다. `goal`에 `design` 키가 있으면 거부. 오류는 `tool_error: <SpecError 문자열>`로 돌려주고 저장하지 않는다. 통과하면 `SaveDesignDraft`로 저장하고 `saved revision <n>: <id> tasks <t> edges <e>`와 경고 줄을 돌려준다. 경고: 같은 id의 Goal이 이미 등록됨, cross-goal deps의 `<goal>/<task>`가 등록되지 않음 (등록 때 거부될 것). |
-| `reply` | `text` | **종료**. `AnswerDesignTurn`을 쓰고 wake. result `{"action":"reply","text":..}` (brief와 같은 `MaestroResult`) |
+| `reply` | `text`, `draft_action?` | **종료**. 선택 제안 `{action:<register 또는 delete>, revision:<양수 정수>, goal:<초안 id>}`를 agent가 검증한다 (잘못된 인자는 tool_error 후 계속). 엔진은 현재 초안 id·revision과 대조해 맞는 제안만 runs.result·답에 남기고 대상 제목/id/revision·효과·정확한 확인 문구를 답 끝에 붙인다. 불일치면 제안 없이 명시 오류 답. 제안은 초안·Goal을 바꾸지 않는다. [design-chat-flow §5.1](design-chat-flow.md#51-제안)이 정본 |
 
 쓰기 tool(`write_file` 등)·`run`·`read_output`은 없다. 설계 파일은 파일이 아니라 store의 `draft`에만 쓴다 (`.theora/` 아래 파일을 쓰지 않는다). `goal-review` Task는 넣지 않는다 (엔진이 등록 때 덧붙인다, `core/graph/goal_review.go`).
 
 ### 3-4a instructions
 
-role-contracts §3의 순서 그대로다: (1) `AGENTS.md` 블록 → (2) `roles/designer/agent.md` → (3) designer tool 안내 → (4) skill 블록(`brainstorm`·`grill`). role-contracts 1-5는 `AGENTS.md`를 저장소 역할(run이 worktree에서 저장소 파일을 읽고 그 저장소의 코드·설계를 만들거나 판정하는 역할)에만 붙이고, 새 역할은 `prepareSpec`의 상수 `repositoryRoles`에 더한다고 정했으며 designer를 그 예로 든다. designer는 이 기준에 들고 `AGENTS.md`의 둘째 항목이 바로 설계 작성 규칙(설계 파일 위치·등록·Task 단락)이므로 `repositoryRoles`에 넣는다. 블록 머리의 "Goal registration … do not apply" 문장도 designer에 맞다 (등록은 사용자의 버튼, 5-4). `repositoryRoles`와 `prepareSpec`의 허용 역할(`core/agent/loop.go`)에 `designer`를 더하는 것은 `designer-tools`가 한다.
+role-contracts §3의 순서 그대로다: (1) `AGENTS.md` 블록 → (2) `roles/designer/agent.md` → (3) designer tool 안내 → (4) skill 블록(`brainstorm`·`grill`). role-contracts 1-5는 `AGENTS.md`를 저장소 역할(run이 worktree에서 저장소 파일을 읽고 그 저장소의 코드·설계를 만들거나 판정하는 역할)에만 붙이고, 새 역할은 `prepareSpec`의 상수 `repositoryRoles`에 더한다고 정했으며 designer를 그 예로 든다. designer는 이 기준에 들고 `AGENTS.md`의 둘째 항목이 바로 설계 작성 규칙(설계 파일 위치·등록·Task 단락)이므로 `repositoryRoles`에 넣는다. 블록 머리의 "Goal registration … do not apply" 문장도 designer에 맞다 (등록은 사용자의 대화 확인, 5-4). `repositoryRoles`와 `prepareSpec`의 허용 역할(`core/agent/loop.go`)에 `designer`를 더하는 것은 `designer-tools`가 한다.
 
 ### 3-5 상한과 실패
 
@@ -149,9 +149,9 @@ role-contracts §3의 순서 그대로다: (1) `AGENTS.md` 블록 → (2) `roles
 2. **설정 화면.** Role·모델 탭에 카드 "Designer — 설계 채팅" (설명 `설계 채팅에서 초안 작성`, 끄기 없음). 왼쪽 열 `implementer, maestro, designer`, 오른쪽 `reviewer, briefer` 순.
 3. **계약.** 제목·초안 형식·skill(`grill`·`sketch-review`, brainstorm 없음)은 [outcome-first 2–3절](outcome-first.md#2-설계-채팅의-grilling)로 대체한다.
    `roles/designer/agent.md`(상시 계약, §12의 4,000–16,000자)와 skill 둘 `roles/designer/skills/brainstorm.md`·`grill.md`(role-contracts §2 형식: 첫 세 줄 `---` / `description: <1–200자 한 줄>` / `---`, 본문 1–16,000자). 계약·skill 본문은 다른 역할과 같이 영어로 쓰고, 사용자에게 하는 답과 초안은 한국어로 쓰라고 계약에 적는다. role-contracts 1-2의 기준대로 모든 턴에 필요한 규칙(초안 형식·카드 규칙·금지 어휘)은 `agent.md`, 상황별 절차만 skill이다.
-   - `agent.md`: 역할(사람과 대화해 Theora Goal 하나의 설계 초안과 카드를 만든다. 구현하지 않는다), 읽는 순서(instructions 앞에 붙은 `AGENTS.md`는 다시 읽지 않는다 → DESIGN.md 목차 → 주제의 절 → 코드는 `search`로 위치를 찾고 주변만), 초안 형식(`# <짧은 한국어 결과 문장> (<id>)` → 한 줄 요약 → `## 0. 관측`(요청 요지 + 직접 확인한 `파일:행`) → 설계 절 → `하지 않는 것` → `## N. Task` 단락 형식 — 이 파일 8절과 같은 모양), 카드 규칙(id 영어 소문자-하이픈·단계 접두사 없음, title = 설계 제목의 한국어 문장 ≤ 40자, Task spec = Task 단락 + 빈 줄 + `규칙:` 문단, Task는 한 implementer run 크기 약 300줄 이하, touches는 실제 고칠 production 파일, `allowed`는 Task 단락의 "변경 허용 경로"와 같은 경로 **접두사** 목록(glob 아님: `core/store/runs.go`는 `runs_test.go`를 덮지 않으므로 테스트 파일도 하나씩 적거나 디렉터리 접두사를 쓴다, `theora.budget.json` 포함, 모든 touches를 덮어야 한다 — `validateAllowed`), cross-goal deps는 `# Goals`에 있는 `<goal>/<task>`만, `goal-review`는 넣지 않음), §3.2 금지 어휘(식별자·파일·테스트 이름), 원칙(엔진 결정은 측정한 고정 규칙, 과설계 금지, 나중 일은 "하지 않는 것"), 사용자에게 보이는 선택(화면·문구·이름·비용)은 정하지 말고 기본값을 제안해 묻는다, 초안이 바뀌면 `save_draft`, `reply`는 바뀐 것·정해야 할 것·다음에 할 것을 짧게. 등록 버튼은 사용자만 누른다: 등록했다고 말하지 않는다.
+   - `agent.md`: 역할(사람과 대화해 Theora Goal 하나의 설계 초안과 카드를 만든다. 구현하지 않는다), 읽는 순서(instructions 앞에 붙은 `AGENTS.md`는 다시 읽지 않는다 → DESIGN.md 목차 → 주제의 절 → 코드는 `search`로 위치를 찾고 주변만), 초안 형식(`# <짧은 한국어 결과 문장> (<id>)` → 한 줄 요약 → `## 0. 관측`(요청 요지 + 직접 확인한 `파일:행`) → 설계 절 → `하지 않는 것` → `## N. Task` 단락 형식 — 이 파일 8절과 같은 모양), 카드 규칙(id 영어 소문자-하이픈·단계 접두사 없음, title = 설계 제목의 한국어 문장 ≤ 40자, Task spec = Task 단락 + 빈 줄 + `규칙:` 문단, Task는 한 implementer run 크기 약 300줄 이하, touches는 실제 고칠 production 파일, `allowed`는 Task 단락의 "변경 허용 경로"와 같은 경로 **접두사** 목록(glob 아님: `core/store/runs.go`는 `runs_test.go`를 덮지 않으므로 테스트 파일도 하나씩 적거나 디렉터리 접두사를 쓴다, `theora.budget.json` 포함, 모든 touches를 덮어야 한다 — `validateAllowed`), cross-goal deps는 `# Goals`에 있는 `<goal>/<task>`만, `goal-review`는 넣지 않음), §3.2 금지 어휘(식별자·파일·테스트 이름), 원칙(엔진 결정은 측정한 고정 규칙, 과설계 금지, 나중 일은 "하지 않는 것"), 사용자에게 보이는 선택(화면·문구·이름·비용)은 정하지 말고 기본값을 제안해 묻는다, 초안이 바뀌면 `save_draft`, `reply`는 바뀐 것·정해야 할 것·다음에 할 것을 짧게. 등록·삭제는 제안과 이후 사용자 확인으로 구별하고 성공 전 실행했다고 말하지 않는다 ([design-chat-flow §§4–5](design-chat-flow.md#4-등록삭제-요청에는-바로-제안한다)). 등록·삭제 요청에는 재조사·초안 수정·sketch-review 없이 현재 초안의 대상·revision·효과와 정확한 확인 문구로 답하며 모호하면 되묻는다.
    - `skills/brainstorm.md` — description: "Use when the request is vague or its scope and direction are undecided; ask questions and lay out options before drafting." 본문: 한 번에 질문 1–3개, 이미 답한 것은 다시 묻지 않음, 선택지 2–3개를 장단점·비용과 함께 내고 권고 하나, 범위 밖은 "하지 않는 것"으로, 결정된 것·열린 질문을 `reply` 끝에 목록으로. 초안은 요구가 정리된 뒤에 쓴다.
-   - `skills/grill.md` — description: "Use when a draft exists and the user mentions review or registration, or after a large change; attack the draft and fix what you find." 본문 체크리스트: 요구와 각 Task 완료 조건 테스트가 실제로 그 요구를 검증하는가, 관측의 `파일:행`을 다시 열어 확인했는가, touches·변경 허용 경로가 실제 수정 파일과 맞는가, deps(같은 Goal·다른 Goal)의 순서, Task 크기, 실패·재시작·동시 실행 경로, 측정 없는 숫자, 금지 어휘, DESIGN의 어느 절을 고치는지, 과설계. 찾은 것을 고쳐 `save_draft`하고 고친 것과 남긴 것을 `reply`에 적는다.
+   - `skills/grill.md` — description: "Use when the person requests a draft check or after a substantial revision; never for registration or deletion alone." 본문 체크리스트: 요구와 각 Task 완료 조건 테스트가 실제로 그 요구를 검증하는가, 관측의 `파일:행`을 다시 열어 확인했는가, touches·변경 허용 경로가 실제 수정 파일과 맞는가, deps(같은 Goal·다른 Goal)의 순서, Task 크기, 실패·재시작·동시 실행 경로, 측정 없는 숫자, 금지 어휘, DESIGN의 어느 절을 고치는지, 과설계. 찾은 것을 고쳐 `save_draft`하고 고친 것과 남긴 것을 `reply`에 적는다.
    - 스킬은 모델이 고른다. 화면에 스킬 버튼은 두지 않는다 (사용자가 "grill 해줘"라고 쓰면 된다).
 
 ## 5. 콘솔
@@ -165,7 +165,7 @@ role-contracts §3의 순서 그대로다: (1) `AGENTS.md` 블록 → (2) `roles
 세 칸 (좁은 화면에서는 위에서 아래로 쌓인다).
 - **대화 목록 (왼쪽).** 위에 `새 대화` 버튼. 행마다 제목(초안이 있으면 `<draft id> (<draft title>)`, 없으면 대화 title), 갱신 시각, 상태 배지: `답하는 중`(미완료 턴), `오류`(마지막 턴 error), `등록됨 G-<n>`(등록된 대화). 비면 `아직 대화가 없습니다. 새 대화로 설계를 시작하세요.`
 - **스레드 (가운데).** 턴마다 사용자 메시지와 설계자 답(`V.md`)을 시각과 함께. 설계자 답 아래 작은 글씨 `비캐시 입력 <n> · 출력 <m> 토큰`. 대화 머리에 합계. 미완료 턴이면 답 자리에 `설계자가 답하는 중입니다…`, 엔진이 `stopped`면 대신 `엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.` error면 그 한 줄을 오류 색으로. 아래 입력칸(textarea, 32 KiB)과 `보내기` (Ctrl+Enter). 미완료 턴이 있으면 입력칸은 그대로 두고 `보내기`만 막는다. 등록된 대화는 입력칸 대신 `등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다.`와 Goal 링크.
-- **초안 (오른쪽).** 머리에 `초안 r<revision>`과 `Goal로 등록` 버튼(초안이 없거나 미완료 턴이 있거나 등록된 대화면 비활성. 비활성 이유를 title로). 탭 `설계`(design을 `V.md`) / `Task`(Task 표: id·제목·deps·touches) / `JSON`(카드 원문, `복사` 버튼 — 밖에서 리뷰할 때 쓴다). 초안이 없으면 `설계자가 초안을 저장하면 여기에 보입니다.`
+- **초안 (오른쪽).** 머리에 `초안 r<revision>` (등록 버튼·dialog 없음; 등록·삭제는 대화의 정확한 확인 문구로만 처리). 탭 `설계`(design을 `V.md`) / `Task`(Task 표: id·제목·deps·touches) / `JSON`(카드 원문, `복사` 버튼 — 밖에서 리뷰할 때 쓴다). 초안이 없으면 `설계자가 초안을 저장하면 여기에 보입니다.`
 
 갱신: SSE `changed`(엔진 tick 완료 통지)를 받으면 `/design` 화면에서만 `GET /api/design`과 열린 대화의 `GET /api/design/<id>`를 다시 읽는다. 입력칸의 작성 중 글과 스레드 스크롤은 다시 그릴 때 유지한다 (갱신 때 로그 스크롤이 튀던 결함, 사용자 보고 2026-10-11, 을 되풀이하지 않는다).
 
@@ -174,33 +174,28 @@ role-contracts §3의 순서 그대로다: (1) `AGENTS.md` 블록 → (2) `roles
 | 경로 | 동작 |
 | --- | --- |
 | `GET /api/design` | `{chats:[{id,title,draft_id,draft_title,revision,pending,error,goal_id,goal_seq,updated_at}]}` |
-| `GET /api/design/<id>` | `{chat:{…같은 필드, created_at}, turns:[{id,text,created_at,answer,answered_at,error,run_id,uncached,output}], draft: <카드 object 또는 null>}`. 없는 id는 404 |
-| `POST /design/send` | `{chat, text}` (`chat` 0이면 새 대화) → `AddDesignTurn` → `connectWake` → `{chat, turn}`. 빈 text·32 KiB 초과 400, `ErrDesignTurnPending`·`ErrDesignChatRegistered` 409. 엔진이 꺼져 있어도 저장한다 |
-| `POST /design/register` | `{chat, revision}` → 5-4 → `{goal, warning}` |
+| `GET /api/design/<id>` | `{chat:{…같은 필드, created_at}, turns:[{id,text,created_at,answer,answered_at,error,run_id,uncached,output,draft_action?}], draft: <카드 object 또는 null>}`. 없는 id는 404 |
+| `POST /design/send` | `{chat, text}`. 정확한 확인은 모델 검증·일반 턴 추가보다 먼저 소비하여 설계자 run 없이 처리한다 ([design-chat-flow §5.2](design-chat-flow.md#52-실행과-경쟁)). 확인 첨부는 400, 제안 없음·낡음·pending은 409·무변경. 일반 입력은 기존 `AddDesignTurn` → wake. 빈 text·32 KiB 초과 400, pending·등록됨 409. 엔진이 꺼져 있어도 저장한다 |
+| `POST /design/register` | `{chat, revision}`만으로는 등록하지 않고 409. 대화의 제안에 정확한 확인 문구를 입력해야 한다 |
 
 두 POST는 다른 콘솔 쓰기와 같이 `consoleWritePath`에 들고 `application/json`·64 KiB 본문 규칙과 same-origin 검사(`/settings/roles`와 같은 `Sec-Fetch-Site`)를 따른다.
 
 ### 5-4 등록
 
-1. `Goal로 등록`을 누르면 확인 대화상자(`<dialog>`)가 뜬다. 문구: `Goal <id> (<title>)를 등록합니다.` / `Task <n>개<, 다른 Goal 의존 <k>개>. 등록하면 엔진이 다음 tick에 main에 Design <id> commit을 발행하고 Task를 시작합니다.` / Task 목록(id·deps). 버튼 `등록`·`취소`. 대화상자는 지금 보고 있는 `revision`을 들고 있다.
-2. `등록` → `POST /design/register {chat, revision}`. Goal 등록(`issueService.register`)은 GitHub issue 생성을 기다린 뒤 `store.AddGoal`을 하므로 (`cmd/theora/goal_issue.go:123-150`) 대화 표식과 한 트랜잭션으로 묶을 수 없다. 그래서 **등록 표식**으로 잠근다.
-   - (a) `BeginDesignRegistration(chat, revision)`. 오류는 409 문구로 바꾼다: `ErrDesignChatRegistered` → `이미 등록된 대화입니다`, `ErrDesignTurnPending` → `설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요`, `ErrDesignDraftChanged` → `초안이 바뀌었습니다 (r<n>). 다시 확인하세요`, `ErrDesignRegistering`은 아래 (d).
-   - (b) 돌려받은 `draft` 바이트를 `consoleControl.goal`(지금의 `POST /goal/add` 본체: `ParseGoalSpec` → `issueService.register`)에 그대로 넘긴다. 상태 코드도 그 함수의 것이다: spec 오류 400(등록 단계의 `*graph.SpecError`, 예: `missing_dependency`도 400 — 5-5), 중복 id·제약 409, 그 밖 500.
-   - (c) 성공이면 `FinishDesignRegistration(chat, id)`, 실패면 `CancelDesignRegistration(chat)` 뒤 오류를 돌려준다.
-   - (d) **진행 중과 중단의 구분.** UI 프로세스는 하나다(`ui.pid`, §17.11-1). `consoleControl`에 진행 중인 등록의 대화 id 집합(`c.mu`로 지킨다)을 두고 (a) 전에 넣고 (c) 뒤에 뺀다. 이미 집합에 있으면 409 `Goal을 등록하는 중입니다`. 집합에 없는데 store에 표식이 있으면 이전 UI가 등록 도중 죽은 흔적이다. 흔적은 **언제나 `CancelDesignRegistration`으로 지우기만 하고** (a)부터 다시 한다. 등록됨으로 자동으로 바꾸지 않는다. `POST /design/send`가 `ErrDesignRegistering`을 받았을 때도 같다 (집합에 있으면 409 `Goal을 등록하는 중입니다`, 흔적이면 지운 뒤 한 번 다시 `AddDesignTurn`).
-   - (e) **중복 id.** 등록 본체가 중복 id로 409를 돌려주면 대화상자에 `이미 같은 id의 Goal <id>가 있습니다. Goal 화면에서 확인하세요.`와 그 Goal 링크를 보이고 대화는 미등록으로 둔다. 사용자는 Goal이 이 초안의 것이면 대화를 그대로 두고 떠나고, 아니면 설계자에게 id를 바꾸라고 말해 새 초안으로 다시 등록한다.
-   - **자동 맞춤을 두지 않는 근거.** 흔적이 Goal을 실제로 만든 채 남는 것은 `store.AddGoal` commit과 `FinishDesignRegistration` 사이(같은 프로세스의 연속한 두 store 쓰기)에 UI가 죽은 경우뿐이다. 그때도 잃는 것은 없다: Goal과 Task는 확인한 초안대로 등록돼 엔진이 실행하고, 대화에 "등록됨" 표시만 빠진다. 반대로 같은 id의 Goal을 이 등록 결과로 판정하려면 Goal·Task·edge 전부를 초안과 비교해야 하고(리뷰 r2·r3), 틀리면 등록되지 않은 초안의 대화를 읽기 전용으로 잠근다. 드문 표시 누락을 409 안내로 사용자에게 보이는 쪽이 작고 안전하다. Goal 삽입과 대화 기록을 한 트랜잭션으로 묶지 않는 이유는 등록 본체(`issueService.register`)를 CLI·`POST /goal/add`·Maestro `add_goal`과 같은 경로로 두기 위해서다.
-   - 그래서 다른 탭의 전송·설계자의 `save_draft`는 등록 중에 409·tool_error로 막히고, 등록된 Goal과 대화의 초안 revision이 어긋나지 않는다. 중단 뒤 Goal 없이 issue만 남는 경우는 지금의 `goal add`와 같은 한계다.
-3. 실패는 대화상자 안에 오류 문자열을 그대로 보인다. 성공하면 대화상자를 닫고 스레드 머리에 `G-<n> <id> (<title>) 등록됨`과 Goal 링크(프로젝트 화면의 Goal 카드). 성공 응답의 `warning`이 비어 있지 않으면 그 아래에 경고 색으로 `경고: <warning>`을 함께 보인다. 예: issue 생성이 실패해도 로컬 등록은 성공하고 `issue not created …; the Goal waits until 'theora goal issue <id>' succeeds`를 돌려주며 (`cmd/theora/goal_issue.go:99`) 엔진은 issue가 생길 때까지 그 Goal의 Task를 시작하지 않는다 (`core/engine/scheduler.go:99`). 경고는 그 응답에서만 보인다 (저장하지 않는다. 이후의 상태는 Goal 화면이 보인다).
-4. 승인은 사용자의 버튼뿐이다. designer의 tool에는 등록이 없고 모델 출력은 등록을 일으키지 않는다 (legacy #10의 원칙).
+[design-chat-flow §5](design-chat-flow.md#5-대화로-초안을-처리한다)가 이 절을 대체하는 정본이다.
+
+1. agent는 등록·삭제를 실행하지 않고 `reply`에 현재 초안의 제안만 남긴다. engine은 실제 초안 id·revision과 대조하여 대상 제목/id/revision·효과·정확한 확인 문구를 답 끝에 붙인다. 불일치면 제안 없이 명시 오류 답으로 끝낸다. 답이 저장되고 error가 빈 턴의 해당 run 결과에 있는 제안만 노출·소비한다.
+2. 사용자가 이후 `/design/send`에 `등록 <goal-id> r<revision>` / `초안삭제 r<revision>`을 그대로 입력할 때만 처리한다 (앞뒤 공백 제거 외 추정 없음). `BeginDesignDecision`은 최신 제안·초안·pending·등록 상태를 쓰기 transaction으로 검사하고 확인 턴과 등록 표식을 함께 기록한다. 삭제는 초안만 비우고 revision을 올리며 대화·첨부는 유지한다. 확인 턴이 최신 턴이 되어 이중 소비를 막는다.
+3. 등록은 확인 card를 기존 `consoleControl.goal` → `issueService.register`에 넘긴다. 성공/실패와 warning은 `FinishDesignDecision`으로 답·표식에 함께 영속 저장한다. issue 경고면 Goal은 issue가 생성될 때까지 대기한다. HTTP 연결이 끊겨도 bounded write context로 기록한다. 실패한 확인은 자동 실행하지 않고 새 제안을 받는다.
+4. 진행 중 등록은 in-memory 집합으로 구별한다. 종료 뒤 남은 표식·처리중 답은 cleanup에서 결과 미확인·Goal 확인 안내로 마감한다. 자동 등록·자동 연결은 없다. Goal 삽입과 대화 표식 사이의 종료·중복 id 한계는 그대로 사용자에게 보인다. 등록된 대화는 읽기 전용이다. 버튼·dialog와 revision만 보낸 `/design/register` 등록 경로는 없다.
 
 ### 5-5 `POST /goal/add`의 등록 단계 spec 오류
 
-`consoleControl.goal`은 `ParseGoalSpec` 오류만 400이고, 등록 단계에서 store가 돌려주는 `*graph.SpecError`(cross-goal deps의 `missing_dependency`, `core/store/tasks.go:85`)는 500으로 보낸다 (`cmd/theora/console_write.go:203-216`). CLI `goal add`는 같은 오류를 exit 2(사용자 입력 오류)로 낸다 (§17.47). `errors.As(err, *graph.SpecError)`면 400으로 바꾼다. `Goal 추가` 대화상자와 `Goal로 등록`이 같이 고쳐진다.
+`consoleControl.goal`은 `ParseGoalSpec` 오류만 400이고, 등록 단계에서 store가 돌려주는 `*graph.SpecError`(cross-goal deps의 `missing_dependency`, `core/store/tasks.go:85`)는 500으로 보낸다 (`cmd/theora/console_write.go:203-216`). CLI `goal add`는 같은 오류를 exit 2(사용자 입력 오류)로 낸다 (§17.47). `errors.As(err, *graph.SpecError)`면 400으로 바꾼다. `Goal 추가` 대화상자와 대화 확인 등록이 같은 검증 본체를 쓴다.
 
 ### 5-6 착륙 뒤 브라우저 확인 (운영 세션)
 
-콘솔 테스트는 httptest의 API 응답과 제공되는 정적 자원의 내용(이벤트 배선의 순서)으로 단언하고 브라우저 동작은 운영 세션이 확인한다 (`cmd/theora/console_nav_test.go:11-12`의 관례). 착륙 뒤 실제 콘솔에서: 새 대화 → 보내기(Ctrl+Enter 포함) → 답과 초안 미리보기 → 다른 탭에서 메시지를 보낸 뒤 옛 revision으로 등록하면 `초안이 바뀌었습니다` → 확인한 revision으로 등록 → 새로고침 뒤 `등록됨`과 읽기 전용 → SSE 갱신 중 입력칸 글·스레드 스크롤 유지 → 375px 폭에서 세 칸이 쌓이고 가로 스크롤 없음 → 엔진을 끄고 보내면 꺼짐 문구, 켜면 답.
+콘솔 테스트는 httptest의 API 응답과 제공되는 정적 자원의 내용(이벤트 배선의 순서)으로 단언하고 브라우저 동작은 운영 세션이 확인한다 (`cmd/theora/console_nav_test.go:11-12`의 관례). 착륙 뒤 실제 콘솔에서: 새 대화 → 보내기(Ctrl+Enter 포함) → 답과 초안 미리보기 → 등록 요청에 제안·확인 문구 안내 → 다른 탭에서 메시지를 보낸 뒤 옛 제안 확인은 409 → 새 제안의 정확한 확인 문구로 등록 → 새로고침 뒤 `등록됨`과 읽기 전용 → SSE 갱신 중 입력칸 글·스레드 스크롤 유지 → 375px 폭에서 세 칸이 쌓이고 가로 스크롤 없음 → 엔진을 끄고 보내면 꺼짐 문구, 켜면 답.
 
 ## 6. 하지 않는 것
 

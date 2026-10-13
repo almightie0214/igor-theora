@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -16,6 +18,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -82,6 +88,29 @@ func designDraft(t *testing.T, s *store.Store, card string) int64 {
 	}
 	return chat
 }
+func designOffer(t *testing.T, s *store.Store, chat int64) {
+	ctx, at := context.Background(), time.Now()
+	_, turn, err := s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "등록 제안 요청"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, _, err := s.DesignChat(ctx, chat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := fmt.Sprintf(`{"action":"reply","text":"제안","draft_action":{"action":"register","revision":%d,"goal":%q}}`, c.Revision, c.DraftID)
+	if err := s.FinishRun(ctx, run, "succeeded", "", result, store.Usage{}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AnswerDesignTurn(ctx, turn, run, "제안", store.DesignTurnMeta{}, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func designUnlocked(t *testing.T, s *store.Store, chat int64) {
 	c, _, err := s.DesignChat(context.Background(), chat)
 	if err != nil || c.GoalID != "" || c.RegisteringRevision != nil {
@@ -115,7 +144,12 @@ func TestConsoleDesignSend(t *testing.T) {
 		designStatus(t, designPost(h, "/design/send", 0, 0, text), 400, "")
 	}
 	chat := designDraft(t, s, issueSpec)
-	designStatus(t, designPost(h, "/design/register", chat, 1, ""), 200, "")
+	if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishDesignRegistration(context.Background(), chat, "g", time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 409, "이미 등록된 대화")
 	if wakes != 1 {
 		t.Fatal("rejected send woke engine", wakes)
@@ -354,40 +388,57 @@ func designFresh(project string, s *store.Store) http.Handler {
 }
 
 func TestConsoleDesignRegister(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	chat := designProposed(t, s, issueSpec, "register", "answered")
+	before, turns := designDecisionChat(t, s, chat)
+	for _, revision := range []int64{0, 1, 2} {
+		designStatus(t, designPost(h, "/design/register", chat, revision, ""), 409, "확인 문구")
+	}
+	after, now := designDecisionChat(t, s, chat)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, now) {
+		t.Fatal("revision-only request changed chat", after, now)
+	}
+	if _, err := s.Goal(context.Background(), "g"); err == nil {
+		t.Fatal("revision-only request registered Goal")
+	}
+}
+
+func TestConsoleDesignConfirmedRegister(t *testing.T) {
 	t.Run("revision pending success duplicate", func(t *testing.T) {
 		_, s, _, h := writeConsole(t)
 		chat := designDraft(t, s, issueSpec)
-		designStatus(t, designPost(h, "/design/register", chat, 2, ""), 409, "초안이 바뀌었습니다 (r1)")
+		designStatus(t, designPost(h, "/design/register", chat, 2, ""), 409, "확인 문구")
 		_, turn, err := s.AddDesignTurn(context.Background(), chat, store.DesignTurnInput{Text: "more"}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
-		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "설계자가 답하는 중입니다")
+		designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 409, "설계자가 답하는 중입니다")
 		designAnswered(t, s, turn, false)
-		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 200, `"goal":"g"`)
+		designOffer(t, s, chat)
+		designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 200, `"goal":"g"`)
 		assertDesignGoal(t, s, issueSpec)
 		c, _, err := s.DesignChat(context.Background(), chat)
 		if err != nil || c.GoalID != "g" || c.RegisteringRevision != nil || c.RegisteredAt.IsZero() {
 			t.Fatal(c, err)
 		}
-		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "이미 등록된 대화")
-		other := designDraft(t, s, issueSpec)
-		designStatus(t, designPost(h, "/design/register", other, 1, ""), 409, "이미 같은 id의 Goal g")
+		designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 409, "이미 등록된 대화")
+		other := designProposed(t, s, issueSpec, "register", "answered")
+		designStatus(t, designPost(h, "/design/send", other, 0, "등록 g r1"), 409, "이미 같은 id의 Goal g")
 		designUnlocked(t, s, other)
 	})
 	t.Run("missing dependency unlocks", func(t *testing.T) {
 		_, s, _, h := writeConsole(t)
 		card := strings.Replace(issueSpec, `"touches"`, `"deps":["absent/t"],"touches"`, 1)
-		chat := designDraft(t, s, card)
-		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 400, "missing_dependency")
+		chat := designProposed(t, s, card, "register", "answered")
+		designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 400, "missing_dependency")
 		designUnlocked(t, s, chat)
 		designStatus(t, designPost(h, "/design/send", chat, 0, "change dependency"), 200, "")
 	})
 	t.Run("issue warning remains registered", func(t *testing.T) {
 		_, s, c, h := writeConsole(t)
 		c.issues.host = &issueHost{failures: 5}
-		chat := designDraft(t, s, issueSpec)
-		r := designPost(h, "/design/register", chat, 1, "")
+		chat := designProposed(t, s, issueSpec, "register", "answered")
+		r := designPost(h, "/design/send", chat, 0, "등록 g r1")
 		designStatus(t, r, 200, "theora goal issue")
 		var value struct{ Warning string }
 		if err := json.Unmarshal(r.Body.Bytes(), &value); err != nil || !strings.Contains(value.Warning, "theora goal issue g") {
@@ -409,11 +460,11 @@ func TestConsoleGoalAddSpecErrorStatus(t *testing.T) {
 func TestConsoleDesignRegisterLocks(t *testing.T) {
 	t.Run("in progress", func(t *testing.T) {
 		_, s, c, h := writeConsole(t)
-		chat := designDraft(t, s, issueSpec)
+		chat := designProposed(t, s, issueSpec, "register", "answered")
 		entered, release := make(chan struct{}), make(chan struct{})
 		c.issues.host = &issueHost{onCreate: func() { close(entered); <-release }}
 		done := make(chan *httptest.ResponseRecorder, 1)
-		go func() { done <- designPost(h, "/design/register", chat, 1, "") }()
+		go func() { done <- designPost(h, "/design/send", chat, 0, "등록 g r1") }()
 		awaitSignal(t, entered)
 		// Always release the HTTP request even if an assertion fails.
 		defer func() {
@@ -426,7 +477,7 @@ func TestConsoleDesignRegisterLocks(t *testing.T) {
 			}
 		}()
 		designStatus(t, designPost(h, "/design/send", chat, 0, "while locked"), 409, "Goal을 등록하는 중입니다")
-		designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "Goal을 등록하는 중입니다")
+		designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 409, "Goal을 등록하는 중입니다")
 		_, err := s.SaveDesignDraft(context.Background(), chat, []byte(strings.Replace(issueSpec, "Design", "changed", 1)), time.Now())
 		if !errors.Is(err, store.ErrDesignRegistering) {
 			t.Fatal(err)
@@ -440,11 +491,11 @@ func TestConsoleDesignRegisterLocks(t *testing.T) {
 	})
 	t.Run("stale without goal", func(t *testing.T) {
 		dir, s, _, _ := writeConsole(t)
-		chat := designDraft(t, s, issueSpec)
+		chat := designProposed(t, s, issueSpec, "register", "answered")
 		if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
 			t.Fatal(err)
 		}
-		designStatus(t, designPost(designFresh(dir, s), "/design/register", chat, 1, ""), 200, `"goal":"g"`)
+		designStatus(t, designPost(designFresh(dir, s), "/design/send", chat, 0, "등록 g r1"), 200, `"goal":"g"`)
 	})
 	for _, same := range []bool{true, false} {
 		t.Run(fmt.Sprintf("stale duplicate same=%t", same), func(t *testing.T) {
@@ -454,12 +505,12 @@ func TestConsoleDesignRegisterLocks(t *testing.T) {
 				card = strings.Replace(card, "Design", "different", 1)
 			}
 			designStatus(t, consolePost(h, "/goal/add", card), 200, "")
-			chat := designDraft(t, s, issueSpec)
+			chat := designProposed(t, s, issueSpec, "register", "answered")
 			if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
 				t.Fatal(err)
 			}
 			h = designFresh(dir, s)
-			designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "이미 같은 id의 Goal g")
+			designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 409, "이미 같은 id의 Goal g")
 			designUnlocked(t, s, chat)
 			if _, err := s.SaveDesignDraft(context.Background(), chat, []byte(issueSpec), time.Now()); err != nil {
 				t.Fatal(err)
@@ -479,7 +530,7 @@ func TestConsoleDesignRegisterLocks(t *testing.T) {
 }
 
 func TestConsoleDesignFlow(t *testing.T) {
-	_, s, _, h := writeConsole(t)
+	dir, s, _, h := writeConsole(t)
 	r := designPost(h, "/design/send", 0, 0, "새 대화")
 	designStatus(t, r, 200, "")
 	var ids struct{ Chat, Turn int64 }
@@ -497,7 +548,15 @@ func TestConsoleDesignFlow(t *testing.T) {
 	if chat["revision"] != float64(1) || v["draft"].(map[string]any)["design"] != strings.Repeat("D", 70000) || v["turns"].([]any)[0].(map[string]any)["answer"] != "답과 **초안**" {
 		t.Fatal(v)
 	}
-	designStatus(t, designPost(h, "/design/register", ids.Chat, 1, ""), 200, "")
+	designEngineOffer(t, dir, s, ids.Chat)
+	proposal := designRead(t, h, path)["turns"].([]any)[1].(map[string]any)
+	if proposal["draft_action"].(map[string]any)["action"] != "register" || !strings.Contains(proposal["answer"].(string), "`등록 g r1`") {
+		t.Fatal(proposal)
+	}
+	if _, err := s.Goal(context.Background(), "g"); err == nil {
+		t.Fatal("proposal registered without confirmation")
+	}
+	designStatus(t, designPost(h, "/design/send", ids.Chat, 0, "등록 g r1"), 200, "")
 	assertDesignGoal(t, s, card)
 	for _, chat := range []map[string]any{designRead(t, h, path)["chat"].(map[string]any), designRead(t, h, "/api/design")["chats"].([]any)[0].(map[string]any)} {
 		if chat["goal_id"] != "g" || chat["status"] != "등록됨" || chat["goal_seq"].(float64) <= 0 {
@@ -505,6 +564,73 @@ func TestConsoleDesignFlow(t *testing.T) {
 		}
 	}
 	designStatus(t, designPost(h, "/design/send", ids.Chat, 0, "again"), 409, "이미 등록된 대화")
+}
+
+// Run a real engine with a scripted provider, then stop it before confirmation.
+func designEngineOffer(t *testing.T, dir string, s *store.Store, chat int64) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	_, turn, err := s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "등록하자"}, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, dir, "init", "-b", "main")
+	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n")
+	gitTest(t, dir, "add", ".gitignore")
+	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "fixture")
+	remote := t.TempDir()
+	gitTest(t, remote, "init", "--bare")
+	gitTest(t, dir, "remote", "add", "fixture", remote)
+	gitTest(t, dir, "push", "-u", "fixture", "main")
+	repo, err := gitops.Open(ctx, dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles := filepath.Join(dir, ".theora", "roles")
+	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Discuss and propose draft actions. ", 150))
+	provider := tellScript(func(context.Context, codex.Request) (codex.Response, error) {
+		return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "function_call", Name: "reply", CallID: "proposal", Arguments: `{"text":"등록 제안","draft_action":{"action":"register","revision":1,"goal":"g"}}`}}}, nil
+	})
+	role := engine.Role{Provider: "codex", Model: "designer", ContextTokens: 166667}
+	ticks := make(chan struct{}, 16)
+	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: wakeClock{}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role, Designer: role}, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }})
+	done := make(chan error, 1)
+	go func() { done <- e.Run(ctx) }()
+	defer func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil && !errors.Is(err, context.Canceled) {
+				t.Error(err)
+			}
+		case <-time.After(10 * time.Second):
+			t.Error("designer engine did not stop")
+		}
+	}()
+	for {
+		awaitSignal(t, ticks)
+		_, turns, err := s.DesignChat(ctx, chat)
+		if err != nil {
+			t.Fatal(err)
+		}
+		last := turns[len(turns)-1]
+		if last.ID != turn {
+			t.Fatal(last)
+		}
+		if last.Error != "" {
+			t.Fatal(last)
+		}
+		if last.Answer != "" {
+			if last.DraftAction == nil {
+				t.Fatal(last)
+			}
+			return
+		}
+	}
 }
 
 func TestConsoleDesignAPI(t *testing.T) {
@@ -676,7 +802,7 @@ func TestConsoleDesignScreen(t *testing.T) {
 	js := servedConsoleText(t, h, "/static/design.js")
 	badge := consoleTextSection(t, js, "function chatBadge(", "function chatList(")
 	requireConsoleText(t, badge, "등록됨 G-${c.goal_seq}", "답하는 중", "오류", "${V.esc(label)}")
-	requireConsoleText(t, js, "Goal로 등록", "설계자 차례를 기다리는 중", "엔진이 꺼져 있습니다", "초안이 바뀌었습니다", "Goal을 등록하는 중입니다", "이미 같은 id의 Goal")
+	requireConsoleText(t, js, "설계자 차례를 기다리는 중", "엔진이 꺼져 있습니다", "초안 r${c?.revision||0}")
 	requireConsoleText(t, js, `id="design-draft-toggle"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-send" aria-label="보내기 (Ctrl+Enter)"`, "theora.design.draft", "aria-expanded", "초안 열기", "초안 닫기")
 	for _, removed := range []string{"비캐시 입력", "사용자 ·", "설계자 ·", ">보내기 (Ctrl+Enter)</button>"} {
 		if strings.Contains(js, removed) {
@@ -696,6 +822,17 @@ func TestConsoleDesignScreen(t *testing.T) {
 	}
 }
 
+func TestConsoleDesignNoRegisterButton(t *testing.T) {
+	_, _, _, h := writeConsole(t)
+	js := servedConsoleText(t, h, "/static/design.js")
+	for _, removed := range []string{"design-register", "Goal로 등록", "design-confirm", "design-cancel", "design-dialog", "/design/register", "function confirm(", "function register(", "dialog", "showModal"} {
+		if strings.Contains(js, removed) {
+			t.Fatalf("registration wiring remains: %s", removed)
+		}
+	}
+	requireConsoleText(t, js, "post('/design/send',payload)", "V.md(t.answer)")
+}
+
 func TestConsoleDesignWiring(t *testing.T) {
 	js := navScript(t)
 	d := mustConsoleAsset(t, "design.js")
@@ -709,12 +846,8 @@ func TestConsoleDesignWiring(t *testing.T) {
 	requireConsoleText(t, mustConsoleAsset(t, "views.js"), `id="project-goal-${esc(g.id)}"`)
 	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
 	requireConsoleSequence(t, view, "if(screen==='design')", "await design.draw(", "serial===state.serial")
-	send := consoleTextSection(t, d, "async function send()", "function confirm()")
+	send := consoleTextSection(t, d, "async function send()", "return {draw}")
 	requireConsoleSequence(t, send, "post('/design/send'", "result.status!==200", "input.value=''", "await reload()", "navigate('/design/'+result.chat)")
-	confirm := consoleTextSection(t, d, "function confirm()", "async function register(")
-	requireConsoleSequence(t, confirm, "revision=data.chat.revision", "dialog.showModal()", "register(chat,revision,d.id)")
-	reg := consoleTextSection(t, d, "async function register(", "return {draw}")
-	requireConsoleSequence(t, reg, "post('/design/register',{chat,revision})", "result.status===409 || result.status===400", "error.textContent=result.error", "warning=result.warning", "shown.close();await reload()")
 	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
 	requireConsoleSequence(t, js, "events.addEventListener('changed',()=>refresh())")
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")

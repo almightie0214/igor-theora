@@ -126,6 +126,9 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		if err == nil && result.Maestro == nil {
 			err = &agent.RunError{Failure: string(graph.NoSubmit)}
 		}
+		if err == nil {
+			err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
+		}
 	}
 	if ctx.Err() != nil {
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
@@ -144,6 +147,31 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		turnErr = e.finishDesignTurn(writeCtx, turn, runID, a.result, meta, err)
 	}
 	return errors.Join(closeErr, turnErr, e.removeTaskTree(writeCtx, a.worktree, ""))
+}
+
+func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *agent.MaestroResult) error {
+	a := result.DraftAction
+	if a == nil {
+		return nil
+	}
+	// Do not publish an unchecked proposal, even if reading the draft fails.
+	result.DraftAction = nil
+	c, _, err := e.deps.Store.DesignChat(ctx, chat)
+	if err != nil {
+		return fmt.Errorf("read draft for proposal: %w", err)
+	}
+	if len(c.Draft) == 0 || c.Revision != a.Revision || c.DraftID != a.Goal {
+		result.Text = "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록·삭제하지 않았습니다."
+		return nil
+	}
+	effect, confirmation := "초안만 비웁니다. 대화와 첨부는 유지됩니다.", fmt.Sprintf("초안삭제 r%d", a.Revision)
+	if a.Action == "register" {
+		effect = "Goal을 등록하면 main에 설계를 발행한 뒤 Task를 시작합니다. issue 경고가 있으면 issue가 생성될 때까지 Goal은 대기합니다."
+		confirmation = fmt.Sprintf("등록 %s r%d", a.Goal, a.Revision)
+	}
+	result.Text += fmt.Sprintf("\n\n대상: %s (%s), 초안 r%d.\n%s\n이것은 제안이며 아직 등록·삭제하지 않았습니다. 실행하려면 다음 확인 문구를 그대로 입력하세요:\n`%s`", c.DraftTitle, a.Goal, a.Revision, effect, confirmation)
+	result.DraftAction = a
+	return nil
 }
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {

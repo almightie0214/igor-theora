@@ -22,27 +22,26 @@ function chatBadge(c) {
 function chatList(chats,id) {
  return `<button id="design-new">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong>${V.esc(c.draft_id?`${c.draft_id} (${c.draft_title})`:c.title)}</strong><small>${V.relative(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
-function thread(data,engine,warning,open) {
+function thread(data,engine,open) {
  const c=data?.chat;
  const heading=c?.goal_id?`G-${c.goal_seq} ${V.esc(c.goal_id)} (${V.esc(c.draft_title)}) 등록됨 · ${goalLink(c.goal_id)}`:V.esc(c?.title||'새 대화');
  const turns=(data?.turns||[]).map(t=>`<article><div class="design-user" title="${V.esc(V.stamp(t.created_at))}"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div></div><div class="design-answer" title="${V.esc(V.stamp(t.answered_at))}">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${t.answer?`<small>${V.esc(t.answered_model)} · ${tokens(t)}</small>`:''}</div></article>`).join('');
- return `<div class="design-heading"><h2>${heading}</h2><small>${tokens(c)}</small><button id="design-draft-toggle" class="icon-btn" aria-expanded="${open}" title="${open?'초안 닫기':'초안 열기'}">${panelIcon}</button></div><p class="warning">${V.esc(warning?'경고: '+warning:'')}</p><div id="design-thread"><div class="design-messages">${turns}</div></div><div class="design-input">${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p></div>`;
+ return `<div class="design-heading"><h2>${heading}</h2><small>${tokens(c)}</small><button id="design-draft-toggle" class="icon-btn" aria-expanded="${open}" title="${open?'초안 닫기':'초안 열기'}">${panelIcon}</button></div><div id="design-thread"><div class="design-messages">${turns}</div></div><div class="design-input">${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p></div>`;
 }
 function draftPanel(data,tab) {
  const c=data?.chat,d=data?.draft;
- const reason=!d?'초안이 없습니다':c.pending?'설계자가 답하는 중입니다':c.goal_id?'이미 등록된 대화입니다':'';
  let body='설계자가 초안을 저장하면 여기에 보입니다.';
  if(d) {
   if(tab==='design')body=V.md(d.design||'');
   if(tab==='tasks')body='<div class="md-table"><table><thead><tr><th>id</th><th>제목</th><th>deps</th><th>touches</th></tr></thead><tbody>'+d.tasks.map(t=>`<tr><td>${V.esc(t.id)}</td><td>${V.esc(t.title)}</td><td>${V.esc((t.deps||[]).join(', '))}</td><td>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join('')+'</tbody></table></div>';
   if(tab==='json')body=`<button id="design-copy">복사</button><pre>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }
- return `<div class="row"><h2>초안 r${c?.revision||0}</h2><button id="design-draft-close" class="icon-btn" title="초안 닫기" aria-label="초안 닫기">×</button><button id="design-register" title="${reason}" ${reason?'disabled':''}>Goal로 등록</button></div><nav class="tabs">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav><div class="design-draft-body">${body}</div>`;
+ return `<div class="row"><h2>초안 r${c?.revision||0}</h2><button id="design-draft-close" class="icon-btn" title="초안 닫기" aria-label="초안 닫기">×</button></div><nav class="tabs">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav><div class="design-draft-body">${body}</div>`;
 }
 
-// One console owns the current draft, outstanding actions and confirmation dialog.
+// One console owns the current draft and outstanding chat actions.
 export function create(get,post,navigate,fail,reload,drawLogRun) {
- let data=null,tab='design',warning='',warningChat=0,sending=false,registering=false,dialog=null;
+ let data=null,tab='design',sending=false;
  let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  const progress=new Map();
@@ -73,7 +72,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   // Capture after the reads, so text typed during a request is retained too.
   const text=$('design-text')?.value||'',top=$('design-thread')?.scrollTop||0,focus=document.activeElement?.id;
   const listTop=root.querySelector('.design-list')?.scrollTop||0,draftTop=root.querySelector('.design-draft-body')?.scrollTop||0;
-  root.innerHTML=`<div class="design-layout ${draftOpen()?'':'draft-closed'}"><aside class="design-list">${chatList(list.chats,id)}</aside><section class="design-conversation">${thread(data,engine,warningChat===id?warning:'',draftOpen())}</section><section class="design-draft" ${draftOpen()?'':'hidden'}>${draftPanel(data,tab)}</section></div>`;
+  root.innerHTML=`<div class="design-layout ${draftOpen()?'':'draft-closed'}"><aside class="design-list">${chatList(list.chats,id)}</aside><section class="design-conversation">${thread(data,engine,draftOpen())}</section><section class="design-draft" ${draftOpen()?'':'hidden'}>${draftPanel(data,tab)}</section></div>`;
   root.querySelector('.design-list').scrollTop=listTop;root.querySelector('.design-draft-body').scrollTop=draftTop;
   if($('design-text'))$('design-text').value=text;
   if(focus==='design-text')$('design-text')?.focus({preventScroll:true});
@@ -93,7 +92,6 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   $('design-thread').scrollTop=top;
   $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
   $('design-draft-close').onclick=()=>toggleDraft(false);
-  $('design-register').onclick=confirm;
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(data.draft,null,2)).catch(fail);
  }
@@ -290,35 +288,6 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    }
   } catch(error){fail(error);}
   finally{sending=false;if($('design-send'))$('design-send').disabled=!!data?.chat.pending;}
- }
- function confirm() {
-  if(!data?.draft || data.chat.pending || data.chat.goal_id)return;
-  const d=data.draft,chat=data.chat.id,revision=data.chat.revision;
-  dialog?.remove();dialog=document.createElement('dialog');dialog.id='design-dialog';
-  const cross=d.tasks.flatMap(t=>t.deps||[]).filter(dep=>dep.includes('/')).length;
-  dialog.innerHTML=`<h2>Goal ${V.esc(d.id)} (${V.esc(d.title)})를 등록합니다.</h2><p>Task ${d.tasks.length}개${cross?`, 다른 Goal 의존 ${cross}개`:''}. 등록하면 엔진이 다음 tick에 main에 Design ${V.esc(d.id)} commit을 발행하고 Task를 시작합니다.</p><ul>${d.tasks.map(t=>`<li>${V.esc(t.id)} · deps: ${V.esc((t.deps||[]).join(', '))}</li>`).join('')}</ul><p id="design-register-error" class="error-text" role="alert"></p><button id="design-confirm">등록</button><button id="design-cancel">취소</button>`;
-  document.body.append(dialog);dialog.showModal();
-  $('design-cancel').onclick=()=>dialog.close();
-  $('design-confirm').onclick=()=>register(chat,revision,d.id);
- }
- async function register(chat,revision,goal) {
-  if(registering)return;
-  const shown=dialog,button=$('design-confirm'),error=$('design-register-error');
-  registering=true;button.disabled=true;$('design-cancel').disabled=true;
-  shown.oncancel=event=>event.preventDefault();
-  try {
-   const result=await post('/design/register',{chat,revision});
-   if(result.status===409 || result.status===400) {
-    error.textContent=result.error||'초안이 바뀌었습니다. 다시 확인하세요';
-    if(error.textContent.includes('이미 같은 id의 Goal'))error.insertAdjacentHTML('beforeend',goalLink(goal));
-    // Goal을 등록하는 중입니다: keep this error inside the confirmation.
-    return;
-   }
-   if(result.status!==200){error.textContent=result.error;return;}
-   warning=result.warning||'';warningChat=chat;
-   shown.close();await reload();
-  } catch(err){error.textContent=err.message;}
-  finally{registering=false;button.disabled=false;$('design-cancel').disabled=false;shown.oncancel=null;}
  }
  return {draw};
 }

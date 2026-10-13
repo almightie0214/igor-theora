@@ -4,33 +4,42 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+// DraftAction proposes a draft operation; only user confirmation can execute it.
+type DraftAction struct {
+	Action   string `json:"action"`
+	Revision int64  `json:"revision"`
+	Goal     string `json:"goal"`
+}
 
 // DesignActions saves a draft through the engine's Goal validation path.
 type DesignActions interface {
 	SaveDraft(design string, goal json.RawMessage) (string, error)
 }
 
-const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text). goal must be an object without a design key; registration belongs to the user. save_draft continues the run on success or tool error. End with exactly one reply."
+const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text, draft_action?). draft_action only proposes register or delete for the current draft; tell the user to type the exact confirmation, never claim execution. goal must be an object without a design key; registration belongs to the user. save_draft continues the run on success or tool error. End with exactly one reply."
 
 func designerSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("save_draft", "Save a design and Goal object as a validated draft, not a registered Goal; continue the run on success or error. The Goal object must not contain design.", "design goal", map[string]any{"design": field("string"), "goal": field("object")}),
-		toolSchema("reply", "Reply to the requesting user and end the run.", "text", map[string]any{"text": field("string")}),
+		toolSchema("reply", "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation.", "text", map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"register", "delete"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}),
 	}
 }
 
 func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	switch call.Name {
 	case "reply":
-		text, err := parseMaestroArgument(call.Arguments, "text")
+		reply, err := parseDesignReply(call.Arguments)
 		if err != nil {
 			return false, "tool_error: " + err.Error(), nil
 		}
 		l.result.Kind = "reply"
-		l.result.Maestro = &MaestroResult{Action: "reply", Text: text}
+		l.result.Maestro = reply
 		return true, "ok", nil
 	case "save_draft":
 		design, goal, err := parseDraftArguments(call.Arguments)
@@ -48,6 +57,39 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	default:
 		return false, "", nil
 	}
+}
+
+func parseDesignReply(raw string) (*MaestroResult, error) {
+	var args struct {
+		Text        *string         `json:"text"`
+		DraftAction json.RawMessage `json:"draft_action"`
+	}
+	if err := decodeArguments(raw, &args); err != nil {
+		return nil, err
+	}
+	if args.Text == nil || strings.TrimSpace(*args.Text) == "" {
+		return nil, errors.New("text must be a nonempty string")
+	}
+	r := &MaestroResult{Action: "reply", Text: *args.Text}
+	if args.DraftAction == nil {
+		return r, nil
+	}
+	var a DraftAction
+	if err := decodeArguments(string(args.DraftAction), &a); err != nil {
+		return nil, fmt.Errorf("draft_action: %w", err)
+	}
+	if a.Action != "register" && a.Action != "delete" {
+		return nil, errors.New("draft_action.action must be register or delete")
+	}
+	if a.Revision <= 0 {
+		return nil, errors.New("draft_action.revision must be a positive integer")
+	}
+	valid := regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`).MatchString(a.Goal)
+	if !valid {
+		return nil, errors.New("draft_action.goal must be a Goal id")
+	}
+	r.DraftAction = &a
+	return r, nil
 }
 
 func parseDraftArguments(raw string) (string, json.RawMessage, error) {

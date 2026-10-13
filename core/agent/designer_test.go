@@ -129,6 +129,60 @@ func testDesignerInvalidDraft(t *testing.T) {
 	}
 }
 
+func TestDesignerDraftAction(t *testing.T) {
+	t.Parallel()
+	for _, action := range []string{"register", "delete", ""} {
+		t.Run(action, func(t *testing.T) {
+			args := `{"text":"답"}`
+			if action != "" {
+				args = `{"text":"답","draft_action":{"action":"` + action + `","revision":3,"goal":"draft"}}`
+			}
+			s, _ := testSpec(t, response(call("reply", args)))
+			s.Role = "designer"
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Maestro == nil || r.Maestro.Text != "답" {
+				t.Fatal(r, err)
+			}
+			if action == "" {
+				if r.Maestro.DraftAction != nil {
+					t.Fatal(r.Maestro)
+				}
+			} else if !reflect.DeepEqual(r.Maestro.DraftAction, &DraftAction{Action: action, Revision: 3, Goal: "draft"}) {
+				t.Fatal(r.Maestro)
+			}
+		})
+	}
+	for _, proposal := range []string{
+		`null`, `[]`, `"register"`, `true`, `1`, `{}`,
+		`{"action":"other","revision":1,"goal":"draft"}`,
+		`{"action":1,"revision":1,"goal":"draft"}`,
+		`{"action":"register","revision":0,"goal":"draft"}`,
+		`{"action":"register","revision":-1,"goal":"draft"}`,
+		`{"action":"register","revision":1.5,"goal":"draft"}`,
+		`{"action":"register","revision":"1","goal":"draft"}`,
+		`{"action":"register","revision":null,"goal":"draft"}`,
+		`{"action":"register","revision":9223372036854775808,"goal":"draft"}`,
+		`{"action":"register","revision":1,"goal":" "}`,
+		`{"action":"register","revision":1,"goal":"bad id"}`,
+		`{"action":"register","revision":1,"goal":1}`,
+		`{"action":"register","revision":1,"goal":null}`,
+		`{"action":"delete","revision":1}`,
+		`{"action":"delete","revision":1,"goal":"draft","extra":true}`,
+	} {
+		t.Run(proposal, func(t *testing.T) {
+			s, p := testSpec(t, response(call("reply", `{"text":"bad","draft_action":`+proposal+`}`)), response(call("reply", `{"text":"valid"}`)))
+			s.Role = "designer"
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Maestro.Text != "valid" || r.Maestro.DraftAction != nil || len(p.requests) != 2 {
+				t.Fatal(r, err)
+			}
+			if out := skillOutput(t, p.requests[1].Items, "reply"); !strings.HasPrefix(out, "tool_error:") {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
 func TestDesignerReplyEndsRun(t *testing.T) {
 	t.Parallel()
 	s, p := testSpec(t, response(call("reply", `{"text":"답 그대로\n다음 단계"}`), call("save_draft", `{"design":"ignored","goal":{}}`)))

@@ -62,7 +62,7 @@ loop:
 | `diff` | reviewer | `from?`, `path?` (문자열) | `git diff <from>..<candidate>` (기본 `base`), 경로가 있으면 `--literal-pathspecs`로 한 경로만. `from`은 `BaseCommit`과 `DiffBases`만 허용. 512 KiB 초과분은 글자 경계에서 잘라내고 표시 |
 | `read_file`·`list_dir`·`search` | designer | 위 읽기 tool과 같은 인자 | main head worktree 읽기 전용; 쓰기·`run`·`read_output` 없음 |
 | `save_draft` | designer | `design`(string), `goal`(object) | 엔진의 카드 검증·초안 저장 결과 또는 `tool_error` 반환, 비종료. `goal`의 `design` 키는 거부 ([designer-chat §3-4](../../design/designer-chat.md)) |
-| `reply` | designer | `text`(필수 string) | `MaestroResult{Action:"reply", Text:..}`로 run 종료 |
+| `reply` | designer | `text`(필수 string), `draft_action?` (`action`: register/delete, 양수 정수 `revision`, 초안 id `goal`) | 타입·enum·revision·goal을 검증하고 오류는 tool_error 후 계속. 검증된 제안은 `MaestroResult.DraftAction`에 남기며 등록·삭제를 실행하지 않음. 엔진 대조·답 안내·사용자 확인은 [design-chat-flow §5](../../design/design-chat-flow.md#5-대화로-초안을-처리한다)가 정본 |
 | `submit` | implementer | `summary`(필수, 첫 줄 ≤72자), `tests_run`(문자열 배열), `dispositions?`: `[{finding: <index>, action ∈ {fixed,rejected}, reason}]` (fix round에서 findings가 있었으면 **필수**, 모든 finding에 하나씩), `notes?` | run 성공 |
 | `ask_user` | implementer | `question`(필수, ≤2,000자), `context?` | spec이 모순되거나 결정이 사용자의 것일 때만. run 종료 `needs_input` |
 | `submit_review` | reviewer | `verdict` ∈ {`pass`,`changes_requested`}, `findings`: `[{severity ∈ {blocking,minor}, file, line?, summary, reason}]`, `summary` | `changes_requested`는 blocking finding이 1개 이상일 때만 유효. 불일치면 거부하고 다시 요구 |

@@ -273,29 +273,6 @@ func designWindow(target config.Role, roles map[string][]config.Role, catalog ma
 	return window
 }
 
-func (c *consoleControl) beginDesign(ctx context.Context, s *store.Store, chat, revision int64) ([]byte, error) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.designRegistering[chat] {
-		return nil, store.ErrDesignRegistering
-	}
-	if c.designRegistering == nil {
-		c.designRegistering = make(map[int64]bool)
-	}
-	c.designRegistering[chat] = true
-	card, err := s.BeginDesignRegistration(ctx, chat, revision)
-	if errors.Is(err, store.ErrDesignRegistering) {
-		err = s.CancelDesignRegistration(ctx, chat)
-		if err == nil {
-			card, err = s.BeginDesignRegistration(ctx, chat, revision)
-		}
-	}
-	if err != nil {
-		delete(c.designRegistering, chat)
-	}
-	return card, err
-}
-
 func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var input struct {
 		Chat     int64 `json:"chat"`
@@ -307,9 +284,5 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	if input.Chat <= 0 || input.Revision < 0 {
 		return nil, 400, errors.New("chat과 revision을 확인하세요")
 	}
-	card, err := c.beginDesign(ctx, s, input.Chat, input.Revision)
-	if err != nil {
-		return designWriteError(ctx, s, input.Chat, err)
-	}
-	return c.completeDesignRegistration(ctx, s, input.Chat, 0, card)
+	return nil, 409, errors.New("등록하려면 설계자의 제안에 확인이 필요합니다. 대화에 정확한 확인 문구를 입력하세요")
 }

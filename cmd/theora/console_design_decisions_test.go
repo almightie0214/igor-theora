@@ -243,7 +243,7 @@ func TestConsoleDesignDecisionLocks(t *testing.T) {
 	for _, text := range []string{"등록 g r1", "new message", "초안삭제 r1"} {
 		designRefused(t, h, s, chat, fmt.Sprintf(`{"chat":%d,"text":%q}`, chat, text), 409)
 	}
-	designStatus(t, designPost(h, "/design/register", chat, 1, ""), 409, "등록하는 중")
+	designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 409, "등록하는 중")
 	if _, err := s.SaveDesignDraft(context.Background(), chat, []byte(strings.Replace(card, "Confirmed", "changed", 1)), time.Now()); !errors.Is(err, store.ErrDesignRegistering) {
 		t.Fatal(err)
 	}
@@ -389,7 +389,7 @@ func testDesignDecisionAPI(t *testing.T) {
 				t.Fatal(err)
 			}
 			if state == "answered" {
-				designStatus(t, designPost(h, "/design/register", chat, 1, ""), 200, `"goal":"g"`)
+				designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 200, `"goal":"g"`)
 				assertDesignGoal(t, s, issueSpec)
 			}
 		})
