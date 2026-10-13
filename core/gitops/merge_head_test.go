@@ -10,6 +10,7 @@ import (
 
 func TestGitMergeHeadReportsConflicts(t *testing.T) {
 	t.Run("conflict_and_empty_capture", func(t *testing.T) {
+		t.Parallel()
 		ctx := context.Background()
 		r, dir, base := repository(t)
 		path := taskTree(t, r, dir, base)
@@ -50,6 +51,7 @@ func TestGitMergeHeadReportsConflicts(t *testing.T) {
 		}
 	})
 	t.Run("clean_refused_and_errors", func(t *testing.T) {
+		t.Parallel()
 		ctx := context.Background()
 		r, dir, base := repository(t)
 		path := taskTree(t, r, dir, base)
@@ -81,6 +83,7 @@ func TestGitMergeHeadReportsConflicts(t *testing.T) {
 		}
 	})
 	t.Run("log_limit", func(t *testing.T) {
+		t.Parallel()
 		r, dir, base := repository(t)
 		for i := 0; i < 52; i++ {
 			gitTest(t, dir, "commit", "--allow-empty", "-qm", "Upstream")

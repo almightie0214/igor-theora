@@ -19,6 +19,8 @@ import (
 type fakeCommit struct {
 	parents []string
 	files   map[string][]byte
+	message string
+	order   int
 }
 type fakeWorktree struct {
 	branch, head, dir string
@@ -82,10 +84,14 @@ func fakeClone(files map[string][]byte) map[string][]byte {
 	}
 	return out
 }
-func (s *fakeGitState) commit(parents []string, files map[string][]byte) string {
+func (s *fakeGitState) commit(parents []string, files map[string][]byte, messages ...string) string {
 	s.sequence++
 	id := fmt.Sprintf("%x", sha1.Sum([]byte(fmt.Sprintf("fake commit %d", s.sequence))))
-	s.commits[id] = fakeCommit{parents: slices.Clone(parents), files: fakeClone(files)}
+	message := ""
+	if len(messages) > 0 {
+		message = messages[0]
+	}
+	s.commits[id] = fakeCommit{parents: slices.Clone(parents), files: fakeClone(files), message: message, order: s.sequence}
 	return id
 }
 func fakeReadTree(dir string) (map[string][]byte, error) {
@@ -221,28 +227,6 @@ func (s *fakeGitState) base(a, b string) string {
 	}
 	return ""
 }
-func (s *fakeGitState) mergeFiles(head, candidate string) (map[string][]byte, []string) {
-	base := s.commits[s.base(head, candidate)].files
-	left, right := s.commits[head].files, s.commits[candidate].files
-	out := fakeClone(left)
-	var conflicts []string
-	for _, name := range fakeChanges(base, right) {
-		lv, lp := left[name]
-		rv, rp := right[name]
-		bv, bp := base[name]
-		changed := lp != bp || !bytes.Equal(lv, bv)
-		if changed && (lp != rp || !bytes.Equal(lv, rv)) {
-			conflicts = append(conflicts, name)
-			continue
-		}
-		if rp {
-			out[name] = bytes.Clone(rv)
-		} else {
-			delete(out, name)
-		}
-	}
-	return out, conflicts
-}
 func (s *fakeGitState) tree(path string) (fakeWorktree, error) {
 	w, ok := s.worktrees[path]
 	if !ok {
@@ -258,7 +242,7 @@ func (s *fakeGitState) setHead(path, id string) {
 		s.branches[w.branch] = id
 	}
 }
-func (s *fakeGitState) capture(path string) (string, error) {
+func (s *fakeGitState) capture(path string, messages ...string) (string, error) {
 	w, err := s.tree(path)
 	if err != nil {
 		return "", err
@@ -274,7 +258,7 @@ func (s *fakeGitState) capture(path string) (string, error) {
 	if w.pending {
 		parents = append(parents, w.target)
 	}
-	id := s.commit(parents, files)
+	id := s.commit(parents, files, messages...)
 	s.setHead(path, id)
 	return id, nil
 }
@@ -410,7 +394,11 @@ func (g *fakeGitBound) Capture(ctx context.Context, path string, message gitops.
 	if err != nil {
 		return "", err
 	}
-	return g.state.capture(path)
+	text, err := fakeCaptureMessage(message)
+	if err != nil {
+		return "", err
+	}
+	return g.state.capture(path, text)
 }
 func (g *fakeGitBound) WorktreeHead(ctx context.Context, path string) (string, error) {
 	err := g.begin(ctx, "WorktreeHead", path)
@@ -433,33 +421,6 @@ func (g *fakeGitBound) Dirty(ctx context.Context, path string) (bool, error) {
 	}
 	files, err := fakeReadTree(path)
 	return w.pending || len(fakeChanges(g.state.commits[w.head].files, files)) > 0, err
-}
-func (g *fakeGitBound) Merge(ctx context.Context, path, head, candidate string) (string, error) {
-	err := g.begin(ctx, "Merge", path, head, candidate)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return "", err
-	}
-	if g.state.ancestors(candidate)[head] {
-		return candidate, nil
-	}
-	if err := fakeWriteTree(path, g.state.commits[head].files); err != nil {
-		return "", err
-	}
-	g.state.setHead(path, head)
-	if g.state.ancestors(head)[candidate] {
-		return "", errors.New("empty merge commit")
-	}
-	files, conflicts := g.state.mergeFiles(head, candidate)
-	if len(conflicts) > 0 {
-		return "", &gitops.ErrMergeConflict{Files: conflicts}
-	}
-	if err := fakeWriteTree(path, files); err != nil {
-		return "", err
-	}
-	id := g.state.commit([]string{head, candidate}, files)
-	g.state.setHead(path, id)
-	return id, nil
 }
 func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (string, error) {
 	err := g.begin(ctx, "Local", path, args)
@@ -495,71 +456,6 @@ func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (
 	w.branch, w.head = "", args[2]
 	g.state.worktrees[path] = w
 	return "", nil
-}
-func (g *fakeGitBound) MergeHead(ctx context.Context, path, commit string) ([]string, error) {
-	err := g.begin(ctx, "MergeHead", path, commit)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return nil, err
-	}
-	w, err := g.state.tree(path)
-	if err != nil {
-		return nil, err
-	}
-	if w.pending {
-		return slices.Clone(w.files), nil
-	}
-	files, err := fakeReadTree(path)
-	if err != nil {
-		return nil, err
-	}
-	if len(fakeChanges(g.state.commits[w.head].files, files)) > 0 {
-		return nil, gitops.ErrMergeRefused
-	}
-	if g.state.ancestors(w.head)[commit] {
-		return nil, nil
-	}
-	merged, conflicts := g.state.mergeFiles(w.head, commit)
-	if err := fakeWriteTree(path, merged); err != nil {
-		return nil, err
-	}
-	if len(conflicts) > 0 {
-		w.pending, w.target, w.files = true, commit, slices.Clone(conflicts)
-		g.state.worktrees[path] = w
-		return conflicts, nil
-	}
-	id := g.state.commit([]string{w.head, commit}, merged)
-	g.state.setHead(path, id)
-	return nil, nil
-}
-func (g *fakeGitBound) PendingMerge(ctx context.Context, path string) bool {
-	err := g.begin(ctx, "PendingMerge", path)
-	defer g.state.mu.Unlock()
-	return err == nil && g.state.worktrees[path].pending
-}
-func (g *fakeGitBound) ConflictFiles(ctx context.Context, path string) ([]string, error) {
-	err := g.begin(ctx, "ConflictFiles", path)
-	defer g.state.mu.Unlock()
-	return slices.Clone(g.state.worktrees[path].files), err
-}
-func (g *fakeGitBound) AbortMerge(ctx context.Context, path string) error {
-	err := g.begin(ctx, "AbortMerge", path)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	w, err := g.state.tree(path)
-	if err != nil {
-		return err
-	}
-	if !w.pending {
-		return errors.New("no merge to abort")
-	}
-	if err := fakeWriteTree(path, g.state.commits[w.head].files); err != nil {
-		return err
-	}
-	g.state.setHead(path, w.head)
-	return nil
 }
 func (s *fakeGitState) push(commit, branch string) error {
 	if _, ok := s.commits[commit]; !ok {
@@ -814,6 +710,16 @@ func (g *fakeGitBound) FastForwardTask(ctx context.Context, path, next, old stri
 	if err != nil {
 		return err
 	}
+	w, err := g.state.tree(path)
+	if err != nil {
+		return err
+	}
+	if !strings.HasPrefix(g.branch, "theora/") || w.branch != g.branch {
+		return errors.New("fast-forward requires the owned task branch")
+	}
+	if g.state.ancestors(w.head)[next] {
+		return nil
+	}
 	return g.state.checkout(path, next, old)
 }
 func (g *fakeGitBound) PrimaryCheckout(ctx context.Context) (string, bool, error) {
@@ -877,37 +783,4 @@ func (g *fakeGitBound) BuildChanged(ctx context.Context, base, head string) (boo
 		}
 	}
 	return false, err
-}
-
-// The following operations are not used for Git-result assertions on the fake.
-// They remain recorded and fault-injectable; their disk-specific tests use Git.
-func (g *fakeGitBound) Salvage(ctx context.Context, path, base, patch string) (int, error) {
-	err := g.begin(ctx, "Salvage", path, base, patch)
-	defer g.state.mu.Unlock()
-	return 0, err
-}
-func (g *fakeGitBound) UpstreamLog(ctx context.Context, from, to string) ([]string, error) {
-	err := g.begin(ctx, "UpstreamLog", from, to)
-	defer g.state.mu.Unlock()
-	return nil, err
-}
-func (g *fakeGitBound) ResolveBudgetConflict(ctx context.Context, path string) (bool, error) {
-	err := g.begin(ctx, "ResolveBudgetConflict", path)
-	defer g.state.mu.Unlock()
-	return false, err
-}
-func (g *fakeGitBound) PrepareGoalDesign(ctx context.Context, goal string) (string, error) {
-	err := g.begin(ctx, "PrepareGoalDesign", goal)
-	defer g.state.mu.Unlock()
-	return "", err
-}
-func (g *fakeGitBound) CommitGoalDesign(ctx context.Context, path, goal, hash string) (string, error) {
-	err := g.begin(ctx, "CommitGoalDesign", path, goal, hash)
-	defer g.state.mu.Unlock()
-	return "", err
-}
-func (g *fakeGitBound) LatestDesignHash(ctx context.Context, head, goal string) (string, error) {
-	err := g.begin(ctx, "LatestDesignHash", head, goal)
-	defer g.state.mu.Unlock()
-	return "", err
 }

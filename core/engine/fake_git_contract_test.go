@@ -60,6 +60,9 @@ func newGitContract(t *testing.T, real bool) *gitContract {
 	return c
 }
 func (c *gitContract) command(args ...string) string {
+	return c.commandEnv(nil, args...)
+}
+func (c *gitContract) commandEnv(extra []string, args ...string) string {
 	cmd := exec.CommandContext(c.ctx, "git", fixtureGitArgs(c.dir, args...)...)
 	// Remove repository selectors and config injection, retaining host essentials.
 	var env []string
@@ -69,7 +72,7 @@ func (c *gitContract) command(args ...string) string {
 			env = append(env, entry)
 		}
 	}
-	cmd.Env = append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1")
+	cmd.Env = append(append(env, "GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_CONFIG_SYSTEM="+os.DevNull, "GIT_CONFIG_NOSYSTEM=1"), extra...)
 	data, err := cmd.CombinedOutput()
 	if err != nil {
 		c.t.Fatalf("git %v: %v\n%s", args, err, data)
@@ -208,6 +211,15 @@ func TestFakeGitContract(t *testing.T) {
 		{"k", contractMove, []any{false, true, true, true, true, false, true, true, "base\n", true}},
 		{"graph", contractGraph, []any{true, true, false, 3, true, true}},
 		{"advance", contractAdvance, []any{true, true, true, true}},
+		{"markers", contractMarkers, []any{"base.txt", true, true, true, true, true}},
+		{"budget", func(c *gitContract) []any { return contractBudget(c, false) }, []any{"base.txt,theora.budget.json", true, true, "base.txt", true, true, true, false, true, true}},
+		{"budget-invalid", func(c *gitContract) []any { return contractBudget(c, true) }, []any{"base.txt,theora.budget.json", false, true, "base.txt,theora.budget.json", true, true, true, false, true, true}},
+		{"salvage", contractSalvage, []any{true, true, true, true, true, true}},
+		{"log", contractLog, []any{[]string{"Merge task candidate", "Right change", "Left change"}, []string{"Merge task candidate", "Right change"}, true, true}},
+		{"log-limit", contractLogLimit, []any{50, "History 50", "History 01", true}},
+		{"design", contractDesign, []any{true, true, true, true, true, true, true, true, true, true, true, true}},
+		{"design-invalid", contractDesignInvalid, []any{true, true, true}},
+		{"task-forward", contractTaskForward, []any{true, true, true, true, true, true, true, true, true, true}},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
