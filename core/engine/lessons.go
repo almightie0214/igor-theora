@@ -29,11 +29,14 @@ type lessonsNote struct {
 	Text  string        `json:"lessons_text"`
 }
 type lessonsGiven struct {
-	Digest   string             `json:"digest"`
-	Pairs    []string           `json:"pairs"`
-	Types    []string           `json:"types"`
-	Scores   map[string]float64 `json:"scores,omitempty"`
-	Fallback string             `json:"fallback"`
+	Digest    string             `json:"digest"`
+	Pairs     []string           `json:"pairs"`
+	Types     []string           `json:"types"`
+	Scores    map[string]float64 `json:"scores,omitempty"`
+	Fallback  string             `json:"fallback"`
+	Selection string             `json:"selection,omitempty"`
+	Error     string             `json:"error,omitempty"`
+	Input     *judgeInputNote    `json:"input,omitempty"`
 }
 
 func (e *Engine) lessonsDir() string {
@@ -102,10 +105,13 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, body string, 
 	var err error
 	if a.stage != "prepare" || a.runID == 0 {
 		err = errors.New("not_prepare")
+	} else if a.judgeInput.inputError() != nil {
+		given.Selection, given.Error = "input_error", a.judgeInput.err.Error()
+		err = errors.New("input_error")
 	} else if !e.judgeReady() {
 		err = ErrJudgeOff
 	} else if len(types) > 0 {
-		given.Scores, err = e.lessonScores(ctx, a, types)
+		given.Scores, err = e.lessonScores(ctx, a, types, given)
 	}
 	if err != nil {
 		given.Fallback = err.Error()
@@ -136,21 +142,21 @@ func (e *Engine) pickLessons(ctx context.Context, a *attemptState, body string, 
 	return intro
 }
 
-func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []lessonType) (map[string]float64, error) {
+func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []lessonType, given *lessonsGiven) (map[string]float64, error) {
 	questions := make([]codex.JudgeQuestion, 0, len(types))
 	for _, typ := range types {
 		questions = append(questions, codex.JudgeQuestion{ID: typ.id,
-			Instructions: "Does this Task match this condition? " + typ.when, True: "matches", False: "does not match"})
+			Instructions: judgeDataInstruction + "Does this Task match this condition? " + typ.when, True: "matches", False: "does not match"})
 	}
 	start := e.deps.Clock.Now()
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	text := []rune(a.task.Spec)
 	var answers map[string]float64
 	err := e.judgeCall(bounded, "lessons", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context) (codex.JudgeUsage, error) {
 		var usage codex.JudgeUsage
 		var err error
-		answers, usage, err = e.deps.Judge.Nouls(ctx, "# Task\n"+string(text[:min(6000, len(text))]), questions)
+		given.Input = e.judgeCallInput(a, questions)
+		answers, usage, err = e.deps.Judge.Nouls(ctx, given.Input.State, questions)
 		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
 			return usage, fmt.Errorf("selection exceeded 60 seconds")
 		}

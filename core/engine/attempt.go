@@ -61,6 +61,7 @@ type attemptState struct {
 	budgetFile                                string
 	budgetBase                                *LineBudget
 	budgetCodeCommit                          string
+	judgeInput                                *judgeInput
 	lessons                                   string
 	job                                       *job
 }

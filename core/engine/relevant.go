@@ -18,15 +18,17 @@ type Judge interface {
 }
 
 type relevantNote struct {
-	Paths       []string  `json:"paths,omitempty"`
-	Scores      []float64 `json:"scores,omitempty"`
-	Candidates  int       `json:"candidates"`
-	Named       int       `json:"named"`
-	Requests    int       `json:"requests"`
-	InputTokens int       `json:"input_tokens"`
-	MS          int64     `json:"ms"`
-	Skipped     string    `json:"skipped,omitempty"`
-	Error       string    `json:"error,omitempty"`
+	Paths       []string        `json:"paths,omitempty"`
+	Scores      []float64       `json:"scores,omitempty"`
+	Candidates  int             `json:"candidates"`
+	Named       int             `json:"named"`
+	Requests    int             `json:"requests"`
+	InputTokens int             `json:"input_tokens"`
+	MS          int64           `json:"ms"`
+	Skipped     string          `json:"skipped,omitempty"`
+	Error       string          `json:"error,omitempty"`
+	Selection   string          `json:"selection,omitempty"`
+	Input       *judgeInputNote `json:"input,omitempty"`
 }
 
 func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
@@ -75,7 +77,7 @@ func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNot
 	text := a.packet.GoalSpec + "\n" + a.task.Spec
 	pick := relevantPick(candidates, text)
 	note.Named, note.Skipped = pick.named, pick.skipped
-	if pick.judge && pick.named == 0 && !e.judgeReady() {
+	if pick.named == 0 && a.judgeInput.inputError() == nil && !e.judgeReady() {
 		return note, "", ErrJudgeOff
 	}
 	if pick.skipped != "" {
@@ -171,7 +173,7 @@ func (e *Engine) relevantQuestions(ctx context.Context, base string, pool []stri
 		}
 		summaries[name] = declarationHeads(name, data)
 		questions = append(questions, codex.JudgeQuestion{ID: name,
-			Instructions: "Doing the work in this Task requires reading or changing the file below.\n" + name + "\n" + strings.Join(summaries[name], "\n"),
+			Instructions: judgeDataInstruction + "Doing the work in this Task requires reading or changing the file below.\n" + name + "\n" + strings.Join(summaries[name], "\n"),
 			True:         "The Task names this file, its package, or a function/type in it, or describes behavior this file implements",
 			False:        "The Task concerns other packages or behavior; this file is unrelated"})
 	}
@@ -179,12 +181,19 @@ func (e *Engine) relevantQuestions(ctx context.Context, base string, pool []stri
 }
 
 func (e *Engine) relevantAnswers(ctx context.Context, a *attemptState, questions []codex.JudgeQuestion, note *relevantNote, start time.Time) (map[string]float64, error) {
-	text := []rune(a.task.Spec)
+	if err := e.prepareJudgeInput(ctx, a); err != nil {
+		return nil, err
+	}
+	if a.judgeInput.err != nil {
+		note.Selection = "input_error"
+		return nil, a.judgeInput.err
+	}
 	var answers map[string]float64
 	err := e.judgeCall(ctx, "relevant_files", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context) (codex.JudgeUsage, error) {
 		var usage codex.JudgeUsage
 		var err error
-		answers, usage, err = e.deps.Judge.Nouls(ctx, "# Task\n"+string(text[:min(6000, len(text))]), questions)
+		note.Input = e.judgeCallInput(a, questions)
+		answers, usage, err = e.deps.Judge.Nouls(ctx, note.Input.State, questions)
 		note.Requests, note.InputTokens = usage.Requests, usage.InputTokens
 		return usage, err
 	})
