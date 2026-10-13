@@ -81,7 +81,10 @@ func TestLessonsPickByJudge(t *testing.T) {
 		t.Fatalf("judge calls=%d questions=%+v", j.calls, j.questions)
 	}
 	for _, q := range j.questions {
-		want := codex.JudgeQuestion{ID: q.ID, Instructions: judgeDataInstruction + "Does this Task match this condition? Task changes " + q.ID, True: "matches", False: "does not match"}
+		want := codex.JudgeQuestion{ID: q.ID,
+			Instructions: judgeDataInstruction + "Does this When condition apply to work the current Task must directly perform or to fixing a current finding? When: Task changes " + q.ID,
+			True:         "The required implementation or verification (including explicitly required regression tests) satisfies the condition, or a current finding directly concerns this failure mode; there is a work connection beyond shared filenames or terms.",
+			False:        "The condition appears only in another Task, reference, history, quotation, or an allowed-path list, or the supplied data gives no evidence it applies to the current work."}
 		if q != want {
 			t.Fatalf("question=%+v want=%+v", q, want)
 		}
@@ -276,6 +279,131 @@ func TestLessonsPickThresholdAndTies(t *testing.T) {
 				t.Fatalf("types=%v body=%q", note.Given.Types, a.lessons)
 			}
 		})
+	}
+}
+
+// These tests inspect the actual call contract, not the fake's semantic quality.
+func TestLessonsCriteriaDistinguishMention(t *testing.T) {
+	t.Parallel()
+	const when = "The Task traces dependency effects or verifies traversal behavior."
+	body := pickIntro + "\n\n## traversal (1)\n- When: " + when + "\n- Don't: private mistake text\n- Fix: private correction text"
+	for _, tc := range []struct {
+		name, work, finding string
+	}{
+		{"implementation", "Trace dependency effects when an input changes.", ""},
+		{"regression", "Add the explicitly required regression test for dependency traversal.", ""},
+		{"finding", "Fix the current review finding.", `{"file":"t1.txt","summary":"Traversal misses a dependent","reason":"Trace dependency effects before publishing the result"}`},
+		{"mention", "Edit a contract document quoting dependency traversal as history and another Task's work; do not implement traversal.", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			// Constant transport response: no semantic labels are scored here.
+			j := &testJudge{}
+			f, a := newLessonsPick(t, j, body)
+			f.deps.JudgeSettings.Model = "jev-input-test"
+			a.task.Spec = tc.work
+			a.task.Allowed = []string{"docs/dependency-traversal.md"}
+			var source int64
+			if tc.finding != "" {
+				source = seedJudgeRun(t, f, a, "review", 1, "succeeded", `{"verdict":"changes_requested","findings":[`+tc.finding+`]}`)
+			}
+			note := prepareLessonsPick(t, f, a)
+			if j.calls != 1 || len(j.questions) != 1 {
+				t.Fatalf("calls=%d questions=%+v", j.calls, j.questions)
+			}
+			q := j.questions[0]
+			requireText(t, q.Instructions, judgeDataInstruction, "current Task must directly perform", "fixing a current finding", "When: "+when)
+			requireText(t, q.True, "required implementation or verification", "explicitly required regression tests", "current finding directly concerns this failure mode", "beyond shared filenames or terms")
+			requireText(t, q.False, "another Task", "reference", "history", "quotation", "allowed-path list", "no evidence it applies to the current work")
+			requireText(t, j.state, "# Work\n"+tc.work, "Permitted changes (allowed)", "docs/dependency-traversal.md")
+			if q.ID != "traversal" || strings.Contains(q.Instructions, "private") || q.True == "matches" || q.False == "does not match" {
+				t.Fatalf("wrong question boundary: %+v", q)
+			}
+			checkInputNote(t, note.Given.Input, inputCall{j.state, j.questions}, a.base)
+			if source != 0 {
+				requireText(t, j.state, "# Current findings", "Traversal misses a dependent", "Trace dependency effects before publishing the result")
+				if note.Given.Input.Source == nil || note.Given.Input.Source.Run != source {
+					t.Fatalf("finding source missing: %+v", note.Given.Input)
+				}
+			}
+		})
+	}
+}
+
+func TestLessonsCriteriaKeepSelectionRules(t *testing.T) {
+	t.Parallel()
+	b, c := pickBlock("b", 2, ""), pickBlock("c", 2, "")
+	first := pickBlock("a", 9, "")
+	first += strings.Repeat("가", lessonsFallbackRunes-utf8.RuneCountInString(pickIntro+"\n\n"+first+"\n\n"+b+"\n\n"+c))
+	large := pickBlock("d", 10, strings.Repeat("나", 14000))
+	body := pickIntro + "\n\n" + c + "\n\n" + b + "\n\n" + large + "\n\n" + first
+	pair := "## L20.0\n- file: t1.txt\nRequired pair\n\n"
+	for _, mode := range []string{"ranked", "below_threshold", "judge_error", "judge_off"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			scores := map[string]float64{"a": .7, "b": .7, "c": .7, "d": .69}
+			if mode == "below_threshold" {
+				scores["a"], scores["b"], scores["c"] = .69, .69, .69
+			}
+			j := &testJudge{run: func(context.Context, []codex.JudgeQuestion) (map[string]float64, error) {
+				if mode == "judge_error" {
+					return nil, errors.New("criteria transport failure")
+				}
+				return scores, nil
+			}}
+			var judge Judge = j
+			if mode == "judge_off" {
+				judge = nil
+			}
+			f, a := newLessonsPick(t, judge, body)
+			f.deps.JudgeSettings.Model = "jev-input-test"
+			f.write(".theora/lessons/current.pairs.md", pair+"## L21.0\n- file: unrelated.txt\nOutside touches\n")
+			f.write(".theora/lessons/log", "L20.0\nL21.0\n")
+			note := prepareLessonsPick(t, f, a)
+			wantDigest := pickIntro + "\n\n" + first + "\n\n" + b + "\n\n" + c
+			wantTypes := []string{"a", "b", "c"}
+			if mode == "below_threshold" {
+				wantDigest, wantTypes = pickIntro, []string{}
+			}
+			want := strings.TrimSpace(wantDigest + "\n\n# Lessons from the same files\n\n" + pair)
+			if a.lessons != want || note.Text != want || note.Given.Digest != "12" || !reflect.DeepEqual(note.Given.Types, wantTypes) || !reflect.DeepEqual(note.Given.Pairs, []string{"L20.0"}) {
+				t.Fatalf("selection changed: types=%v pairs=%v digest=%s runes=%d", note.Given.Types, note.Given.Pairs, note.Given.Digest, utf8.RuneCountInString(note.Text))
+			}
+			if (mode == "judge_error" || mode == "judge_off") && (utf8.RuneCountInString(wantDigest) != 12000 || utf8.RuneCountInString(note.Text) <= 12000) {
+				t.Fatal("fallback must stay within 12,000 runes, with a separate pair budget")
+			}
+			checkLessonsCriteriaRecord(t, note.Given, j, a.base, mode, scores)
+		})
+	}
+}
+
+func checkLessonsCriteriaRecord(t *testing.T, given *lessonsGiven, j *testJudge, base, mode string, scores map[string]float64) {
+	wantFallback := ""
+	switch mode {
+	case "judge_off":
+		wantFallback = "judge_off"
+	case "judge_error":
+		wantFallback = "criteria transport failure"
+	}
+	if given.Fallback != wantFallback {
+		t.Fatalf("fallback=%q want=%q", given.Fallback, wantFallback)
+	}
+	if wantFallback != "" {
+		if given.Scores != nil {
+			t.Fatal("fallback fabricated scores")
+		}
+	} else if !reflect.DeepEqual(given.Scores, scores) {
+		t.Fatalf("full scores lost: %v", given.Scores)
+	}
+	if mode == "judge_off" {
+		if j.calls != 0 || given.Input != nil {
+			t.Fatal("disabled judge fabricated call evidence")
+		}
+	} else {
+		if j.calls != 1 || len(j.questions) != 4 {
+			t.Fatalf("calls=%d questions=%d", j.calls, len(j.questions))
+		}
+		checkInputNote(t, given.Input, inputCall{j.state, j.questions}, base)
 	}
 }
 

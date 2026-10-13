@@ -146,7 +146,9 @@ func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []less
 	questions := make([]codex.JudgeQuestion, 0, len(types))
 	for _, typ := range types {
 		questions = append(questions, codex.JudgeQuestion{ID: typ.id,
-			Instructions: judgeDataInstruction + "Does this Task match this condition? " + typ.when, True: "matches", False: "does not match"})
+			Instructions: judgeDataInstruction + "Does this When condition apply to work the current Task must directly perform or to fixing a current finding? When: " + typ.when,
+			True:         "The required implementation or verification (including explicitly required regression tests) satisfies the condition, or a current finding directly concerns this failure mode; there is a work connection beyond shared filenames or terms.",
+			False:        "The condition appears only in another Task, reference, history, quotation, or an allowed-path list, or the supplied data gives no evidence it applies to the current work."})
 	}
 	start := e.deps.Clock.Now()
 	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
