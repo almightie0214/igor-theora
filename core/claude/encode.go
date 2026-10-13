@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 
@@ -19,20 +20,20 @@ func cacheControl() map[string]string {
 func encodeRequest(req codex.Request) ([]byte, error) {
 	messages := make([]message, 0, len(req.Items))
 	for index, item := range req.Items {
-		role, block, err := itemBlock(item)
+		role, blocks, err := itemBlock(item)
 		if err != nil {
 			return nil, fmt.Errorf("encode Messages item %d: %w", index, err)
 		}
 		// Attach to the packet block itself, before role merging. A checkpoint
 		// can share its user message without moving this cache boundary.
 		if isPacket(index, item) {
-			block["cache_control"] = cacheControl()
+			blocks[0]["cache_control"] = cacheControl()
 		}
 		last := len(messages) - 1
 		if last >= 0 && messages[last].Role == role {
-			messages[last].Content = append(messages[last].Content, block)
+			messages[last].Content = append(messages[last].Content, blocks...)
 		} else {
-			messages = append(messages, message{Role: role, Content: []map[string]any{block}})
+			messages = append(messages, message{Role: role, Content: blocks})
 		}
 	}
 	for i := range messages {
@@ -91,22 +92,29 @@ func toolResultsFirst(blocks []map[string]any) []map[string]any {
 	return ordered
 }
 
-func itemBlock(item codex.Item) (string, map[string]any, error) {
+func itemBlock(item codex.Item) (string, []map[string]any, error) {
 	switch item.Kind {
 	case "message":
 		if item.Role != "user" && item.Role != "assistant" {
 			return "", nil, fmt.Errorf("unsupported message role %q", item.Role)
 		}
-		return item.Role, map[string]any{"type": "text", "text": item.Text}, nil
+		blocks := []map[string]any{{"type": "text", "text": item.Text}}
+		if item.Role == "user" {
+			for _, image := range item.Images {
+				blocks = append(blocks, map[string]any{"type": "image", "source": map[string]string{
+					"type": "base64", "media_type": image.Mime, "data": base64.StdEncoding.EncodeToString(image.Data)}})
+			}
+		}
+		return item.Role, blocks, nil
 	case "function_call":
 		input := make(map[string]json.RawMessage)
 		if json.Unmarshal([]byte(item.Arguments), &input) != nil || input == nil {
 			input = make(map[string]json.RawMessage)
 		}
-		return "assistant", map[string]any{"type": "tool_use", "id": item.CallID,
-			"name": item.Name, "input": input}, nil
+		return "assistant", []map[string]any{{"type": "tool_use", "id": item.CallID,
+			"name": item.Name, "input": input}}, nil
 	case "function_call_output":
-		return "user", map[string]any{"type": "tool_result", "tool_use_id": item.CallID, "content": item.Output}, nil
+		return "user", []map[string]any{{"type": "tool_result", "tool_use_id": item.CallID, "content": item.Output}}, nil
 	case "reasoning":
 		var raw map[string]json.RawMessage
 		if err := json.Unmarshal(item.Raw, &raw); err != nil {
@@ -119,7 +127,7 @@ func itemBlock(item codex.Item) (string, map[string]any, error) {
 		for key, value := range raw {
 			block[key] = value
 		}
-		return "assistant", block, nil
+		return "assistant", []map[string]any{block}, nil
 	default:
 		return "", nil, fmt.Errorf("unsupported request item kind %q", item.Kind)
 	}

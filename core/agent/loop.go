@@ -53,7 +53,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		return Result{}, &RunError{Failure: "internal_error", Cause: err}
 	}
 	l := loop{spec: spec, started: spec.Clock.Now(), lastTarget: spec.PriorTarget}
-	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet}}
+	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet, Images: spec.Images}}
 	if spec.Prior != nil {
 		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
 	}
@@ -222,6 +222,7 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	l.lastTarget = resp.Target()
 	l.skipInput = false
 	l.lastInput = resp.Usage.Input
+	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, resp.Usage.Input
 	l.responses++
 	return resp, l.emit(ModelResponse, resp)
 }
