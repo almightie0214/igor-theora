@@ -17,6 +17,7 @@ const (
 	Reset            EventKind = "reset"
 	Retry            EventKind = "retry"
 	Answer           EventKind = "answer"
+	BudgetGrant      EventKind = "budget_grant"
 	Close            EventKind = "close"
 )
 
@@ -27,6 +28,7 @@ type Event struct {
 	Reason              string
 	MaxAttempts         int
 	AllDependenciesDone bool
+	LimitReached        bool
 }
 
 // Transition holds the complete replacement for mutable lifecycle fields.
@@ -103,7 +105,7 @@ func eventStates(kind EventKind) (Status, Status) {
 		return ReadyStatus, Done
 	case AttemptMerged:
 		return Running, Done
-	case Retry, Answer:
+	case Retry, Answer, BudgetGrant:
 		return Blocked, ReadyStatus
 	default:
 		return "", ""
@@ -143,9 +145,10 @@ func validateEvent(task Task, ev Event) error {
 		if ev.MaxAttempts < 1 {
 			return &EventError{"invalid_max_attempts"}
 		}
-	case Answer:
-		if !strings.HasPrefix(task.BlockedReason, "needs_input: ") {
-			return fmt.Errorf("%w: %s -> %s (answer requires needs_input)", ErrTransitionNotAllowed, task.Status, ReadyStatus)
+	case BudgetGrant, Answer:
+		prefix := map[EventKind]string{BudgetGrant: "budget_exhausted: ", Answer: "needs_input: "}[ev.Kind]
+		if !strings.HasPrefix(task.BlockedReason, prefix) {
+			return fmt.Errorf("%w: %s requires %s blocked", ErrTransitionNotAllowed, ev.Kind, prefix)
 		}
 	}
 	return nil
@@ -153,6 +156,10 @@ func validateEvent(task Task, ev Event) error {
 
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
+	if ev.Failure == BudgetExhausted && ev.LimitReached {
+		tr.To, tr.Reason = Blocked, "budget_exhausted: "+ev.Reason
+		return tr, nil
+	}
 	switch ev.Failure {
 	case Interrupted, ProviderUnavailable, ProviderRejected, ConflictUnresolved:
 		return tr, nil

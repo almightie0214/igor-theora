@@ -77,7 +77,8 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 		fmt.Fprintf(&b, "%s %s\n", message.At.Format("2006-01-02T15:04:05Z07:00"), message.Payload)
 	}
 	in.OperatorMessages = b.String()
-	return in, nil
+	err = e.maestroBudgetHistory(ctx, task, &in)
+	return in, err
 }
 
 type registeredGoal struct{ Title, Spec, JSON string }

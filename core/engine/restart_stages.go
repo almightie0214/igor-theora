@@ -13,7 +13,11 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 		if err != nil {
 			return err
 		}
-		applyOperator(a, source.ID)
+		if budgetLimit(*source) {
+			applyBudgetOperator(a, source.ID)
+		} else {
+			applyOperator(a, source.ID)
+		}
 		if last := runs[len(runs)-1]; last.Stage == "implement" {
 			a.continuedFrom = last.ID
 		}

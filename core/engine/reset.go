@@ -115,7 +115,8 @@ func (e *Engine) salvage(ctx context.Context, a *attemptState) (string, error) {
 		return "", err
 	}
 	path := filepath.Join(e.deps.ProjectPath, ".theora", "salvage", filepath.Base(a.worktree)+".patch")
-	_, err := e.deps.Git.Salvage(ctx, a.worktree, a.base, path)
+	n, err := e.deps.Git.Salvage(ctx, a.worktree, a.base, path)
+	a.salvageBytes = n
 	return path, err
 }
 
@@ -130,7 +131,13 @@ func (e *Engine) historyBefore(ctx context.Context, a *attemptState, before int6
 	}
 	var previous agent.PreviousAttempt
 	for _, run := range runs {
-		if run.Stage == "maestro" || run.ID == a.runID || before != 0 && run.ID >= before {
+		if run.ID == a.runID || before != 0 && run.ID >= before {
+			continue
+		}
+		if err := e.operatorAnswer(ctx, a, run.ID); err != nil {
+			return err
+		}
+		if run.Stage == "maestro" {
 			continue
 		}
 		if err := e.readHistoryRun(ctx, a, run, &previous); err != nil {
@@ -222,12 +229,19 @@ func (e *Engine) operatorAnswer(ctx context.Context, a *attemptState, runID int6
 		}
 		var note struct {
 			Operator *agent.OperatorAnswer `json:"operator_answer"`
+			budgetNote
 		}
 		if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
 			return err
 		}
 		if note.Operator != nil {
 			a.packet.Operator = note.Operator
+		}
+		if note.Grant != nil {
+			a.packet.Operator = &agent.OperatorAnswer{Answer: note.Grant.Reason, Question: "budget granted"}
+		}
+		if note.Action != nil && note.Action.Action == "retry" {
+			a.packet.Operator = &agent.OperatorAnswer{Answer: "retry — " + note.Action.Reason}
 		}
 	}
 	return nil

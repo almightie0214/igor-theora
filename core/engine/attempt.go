@@ -36,6 +36,8 @@ type attemptState struct {
 	usage                                     store.Usage
 	validated                                 []mergeValidated
 	continuedFrom                             int64
+	budgetGrants                              int
+	salvageBytes                              int
 	spentTokens                               int
 	spentDuration                             time.Duration
 	packetContext                             string
@@ -278,7 +280,7 @@ func stageResult(a *attemptState, patch, budget string) ([]byte, error) {
 		}
 	}
 	if patch != "" || budget != "" {
-		data, err = mergeResultFields(data, patch, budget)
+		data, err = mergeResultFields(data, patch, budget, a.salvageBytes)
 	}
 	if err == nil && a.afterAbort != nil {
 		var value map[string]json.RawMessage
@@ -308,7 +310,7 @@ func withBoolField(data []byte, key string) ([]byte, error) {
 	return json.Marshal(value)
 }
 
-func mergeResultFields(data []byte, patch, budget string) ([]byte, error) {
+func mergeResultFields(data []byte, patch, budget string, n int) ([]byte, error) {
 	var value map[string]json.RawMessage
 	if err := json.Unmarshal(data, &value); err != nil {
 		return nil, err
@@ -322,6 +324,9 @@ func mergeResultFields(data []byte, patch, budget string) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
+	}
+	if budget == "limit" {
+		value["salvage_bytes"], _ = json.Marshal(n)
 	}
 	if budget != "" {
 		value["budget"], err = json.Marshal(budget)
@@ -368,11 +373,18 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	failedRun := a.runID
 	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts, Question: a.question}
 	var err error
+	event.LimitReached = a.stage == "implement" && implementRole(a.task.GoalID) == "implementer" && kind == graph.BudgetExhausted && budgetCause(cause) == "limit"
+	if event.LimitReached {
+		event.Reason, err = e.budgetReason(ctx, a)
+		if err != nil {
+			return outcome{err: err}
+		}
+	}
 	if _, err = graph.Next(a.task, event); err != nil {
 		return outcome{err: err}
 	}
 	patch := ""
-	if kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
+	if !event.LimitReached && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}
 		}

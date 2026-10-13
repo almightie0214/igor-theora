@@ -16,12 +16,13 @@ type MaestroResult struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with answer, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
+const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with answer, grant_budget, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
 
 func maestroSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("answer", "Answer this Task's question and end the run.", "text", map[string]any{"text": field("string")}),
-		toolSchema("retry", "Retry this Task and end the run; the engine enforces the two-retry cap.", "", map[string]any{}),
+		toolSchema("retry", "Retry this Task with optional direction and end the run; the engine enforces the two-retry cap.", "", map[string]any{"reason": field("string")}),
+		toolSchema("grant_budget", "Grant one more base budget to the blocked implement attempt and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("close_goal", "Close this Goal with a reason and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("reply", "Reply to the human without changing state and end the run.", "text", map[string]any{"text": field("string")}),
 		toolSchema("escalate", "Explain what the human must do without changing state and end the run.", "reason", map[string]any{"reason": field("string")}),
@@ -46,9 +47,12 @@ func (l *loop) maestroCall(call codex.Item) (bool, string, error) {
 	if !known {
 		return false, "", nil
 	}
-	value, err := parseMaestroArgument(call.Arguments, key)
+	value, err := parseMaestroArgument(call.Arguments, key, call.Name == "retry")
 	if err != nil {
 		return false, "tool_error: " + err.Error(), nil
+	}
+	if call.Name != "retry" && key != "" && value == "" {
+		return false, "tool_error: argument must not be empty", nil
 	}
 	result := MaestroResult{Action: call.Name}
 	if key == "text" {
@@ -72,10 +76,8 @@ func maestroArgument(name string, once bool) (string, bool) {
 	switch name {
 	case "answer", "reply":
 		return "text", true
-	case "close_goal", "escalate":
+	case "close_goal", "escalate", "grant_budget", "retry":
 		return "reason", true
-	case "retry":
-		return "", true
 	case "restart":
 		return "", once
 	case "add_goal", "update_goal":
@@ -84,7 +86,7 @@ func maestroArgument(name string, once bool) (string, bool) {
 	return "", false
 }
 
-func parseMaestroArgument(raw, key string) (string, error) {
+func parseMaestroArgument(raw, key string, optional ...bool) (string, error) {
 	var args map[string]json.RawMessage
 	if err := decodeArguments(raw, &args); err != nil {
 		return "", err
@@ -98,6 +100,9 @@ func parseMaestroArgument(raw, key string) (string, error) {
 		return "", nil
 	}
 	value, ok := args[key]
+	if !ok && len(optional) > 0 && optional[0] {
+		return "", nil
+	}
 	if !ok || string(value) == "null" {
 		return "", fmt.Errorf("argument %q is required and must not be null", key)
 	}
@@ -130,7 +135,9 @@ func (l *loop) maestroAction(name, value string) error {
 	case "answer":
 		return l.spec.Actions.Answer(value)
 	case "retry":
-		return l.spec.Actions.Retry()
+		return l.spec.Actions.Retry(value)
+	case "grant_budget":
+		return l.spec.Actions.GrantBudget(value)
 	case "close_goal":
 		return l.spec.Actions.CloseGoal(value)
 	case "add_goal":

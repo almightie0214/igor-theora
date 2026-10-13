@@ -86,6 +86,8 @@ compaction 전까지 `items`는 append-only다 (§17.4). 요청 직전 직전 �
 - `max_total_tokens`(기본 1,000,000, run당 `Input − CachedInput + Output` 누적: 캐시에서 읽지 않은 입력과 출력. §17.15의 provider·모델·계정 전환 뒤 첫 응답은 비캐시 입력을 제외하고 출력만 더하며, 전환 전 failed 시도의 `Tried` 사용량은 예산에는 더하지 않는다 (usage는 모두 전액). 캐시 적중이 입력의 90% 이상이라 전체 입력으로 세면 작은 Task도 끊긴다, 2026-10-06 P2 운영 관측)과 `max_run_duration`(기본 2h). 둘 중 하나라도 넘으면 `budget_exhausted`.
 - 재시작 뒤 이어 가는 implement run의 한도는 같은 attempt·round의 앞선 implement run들이 쓴 토큰·시간을 뺀 값이다 (§17.2). provider 실패 뒤 같은 attempt를 잇는 run도 같다 (§17.16). 이어 간 run의 첫 응답 비캐시 입력은 재독 비용이므로 예산에서 제외하되 usage는 전액 기록한다. 남은 한도가 0 이하면 새 run을 즉시 `budget_exhausted`로 닫는다.
 - compaction delta 요청과 compaction 뒤 첫 응답의 비캐시 입력도 재독 비용이므로 예산에서 제외한다 (§17.4). 출력은 모두 더하고 events·runs의 usage는 전액 기록한다. §17.2 예산 이월도 delta 요청·응답을 구분해 같은 제외를 적용한다. 대화 복원은 delta 요청을 대화 snapshot으로 사용하지 않는다 (다음 본 요청 전 중단되면 직전 본 대화를 쓴다).
+implement의 토큰·시간 한도(`Budget: "limit"`) 도달은 attempt를 소모하지 않고 `blocked`(`budget_exhausted: tokens=<사용>/<한도> duration=<사용>/<한도>`)로 둔다. `BudgetGrant`는 이 blocked에만 허용하며 `GrantBudget`은 가장 최근 failed implement의 `budget_exhausted` run에 `{"budget_grant":{"by":"human|maestro","reason":"…"}}` note를 쓰고 같은 attempt를 ready로 바꾸는 단일 트랜잭션이다. 같은 attempt·round이며 가장 최근 `retry` note 뒤의 run만 세어 `기본 한도 × (1 + grant 수) − 앞선 implement 사용분`을 loop·deadline·사전 검사에 적용한다. 승인 뒤 worktree·대화를 같은 round로 잇고 `Operator: budget granted — <reason>`을 전달한다. pending conflict merge·부분 해결도 남기며, 다음 attempt 준비로 나갈 때에는 durable conflict continuation을 복원하여 carry 전에 abort하고 이전 base·candidate와 표식을 정리한다. provider context 초과·입력 상한 및 다른 stage는 기존 attempt 실패 규칙이다.
+
 - 무진전: 직전 `no_progress_window`(기본 4)개의 tool 호출이 이름·인자 모두 동일하면 "같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라"는 user message를 1회 넣는다. 그 뒤 다시 같은 조건이면 `no_progress`.
 - 스텝 수·tool 호출 수로는 실패시키지 않는다.
 

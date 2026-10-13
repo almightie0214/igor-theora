@@ -14,12 +14,12 @@ import (
 // answeredImplement continues the same attempt when the latest implement run
 // closed as needs_input and an operator answer is already recorded.
 func (e *Engine) answeredImplement(ctx context.Context, task graph.Task) (*attemptState, error) {
-	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
+	runs, err := e.runsAfterRetry(ctx, task)
 	if err != nil {
 		return nil, err
 	}
-	runs = taskAttemptRuns(runs)
-	if len(runs) == 0 || runs[len(runs)-1].Stage != "implement" || runs[len(runs)-1].Failure != graph.NeedsInput {
+	runs = currentAttemptRuns(runs, task.Attempt)
+	if len(runs) == 0 || runs[len(runs)-1].Stage != "implement" || (runs[len(runs)-1].Failure != graph.NeedsInput && !budgetLimit(runs[len(runs)-1])) {
 		return nil, nil
 	}
 	ok, err := e.hasOperatorAnswer(ctx, runs[len(runs)-1].ID)
@@ -89,7 +89,7 @@ func (e *Engine) answeredNeedsInput(ctx context.Context, runs []store.Run, start
 		if next == nil {
 			return nil, nil
 		}
-		if next.Stage == "implement" && next.Failure == graph.NeedsInput {
+		if next.Stage == "implement" && (next.Failure == graph.NeedsInput || budgetLimit(*next)) {
 			ok, err := e.hasOperatorAnswer(ctx, next.ID)
 			if err != nil || ok {
 				if ok {
@@ -125,7 +125,7 @@ func (e *Engine) answerLink(ctx context.Context, runs []store.Run, current store
 			continue
 		}
 		prev := runs[i-1]
-		if prev.Stage == "implement" && prev.Round == current.Round && prev.Attempt == current.Attempt && (prev.Failure == graph.NeedsInput || sameAsInterrupted(prev)) {
+		if prev.Stage == "implement" && prev.Round == current.Round && prev.Attempt == current.Attempt && (prev.Failure == graph.NeedsInput || budgetLimit(prev) || sameAsInterrupted(prev)) {
 			return prev.ID, nil
 		}
 		break
@@ -162,9 +162,10 @@ func (e *Engine) hasOperatorAnswer(ctx context.Context, runID int64) (bool, erro
 			continue
 		}
 		var note struct {
-			Operator *agent.OperatorAnswer `json:"operator_answer"`
+			Operator *agent.OperatorAnswer    `json:"operator_answer"`
+			Grant    *struct{ Reason string } `json:"budget_grant"`
 		}
-		if json.Unmarshal([]byte(event.Payload), &note) == nil && note.Operator != nil && strings.TrimSpace(note.Operator.Answer) != "" {
+		if json.Unmarshal([]byte(event.Payload), &note) == nil && (note.Grant != nil || note.Operator != nil && strings.TrimSpace(note.Operator.Answer) != "") {
 			return true, nil
 		}
 	}

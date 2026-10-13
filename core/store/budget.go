@@ -1,0 +1,51 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+// GrantBudget records the direction on the stopped implement, not the deciding run.
+func (s *Store) GrantBudget(ctx context.Context, ref graph.TaskRef, reason, by string) (err error) {
+	if strings.TrimSpace(reason) == "" {
+		return errors.New("budget grant reason must not be empty")
+	}
+	if err := checkBy(by); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin budget grant: %w", err)
+	}
+	defer rollback(tx, &err)
+	task, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", ref.GoalID, ref.ID))
+	if err != nil {
+		return err
+	}
+	tr, err := graph.Next(task, graph.Event{Kind: graph.BudgetGrant})
+	if err != nil {
+		return err
+	}
+	var runID int64
+	err = tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE goal_id=? AND task_id=? AND stage='implement' AND status='failed' AND failure='budget_exhausted' ORDER BY id DESC LIMIT 1`, ref.GoalID, ref.ID).Scan(&runID)
+	if errors.Is(err, sql.ErrNoRows) {
+		return errors.New("budget blocked task has no matching implement run")
+	}
+	if err != nil {
+		return fmt.Errorf("read budget grant run: %w", err)
+	}
+	now := time.Now()
+	if err := appendNote(ctx, tx, runID, map[string]any{"budget_grant": map[string]string{"by": by, "reason": reason}}, now); err != nil {
+		return err
+	}
+	if err := applyTransition(ctx, tx, task, tr, now); err != nil {
+		return err
+	}
+	return tx.Commit()
+}

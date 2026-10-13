@@ -68,11 +68,11 @@ func normalizeResult(data string) []byte {
 }
 
 func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptState, error) {
-	runs, err := e.deps.Store.Runs(ctx, ref(task), &task.Attempt)
+	runs, err := e.runsAfterRetry(ctx, task)
 	if err != nil {
 		return nil, err
 	}
-	runs = taskAttemptRuns(runs)
+	runs = currentAttemptRuns(runs, task.Attempt)
 	if len(runs) == 0 {
 		return nil, fmt.Errorf("no current attempt runs")
 	}
@@ -109,12 +109,8 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	if err := e.selectRestartEntry(ctx, a, runs[start:], found); err != nil {
 		return nil, err
 	}
-	// Publication is judged before requiring a worktree. A stopped process may
-	// have removed it after recording the successful merge result.
-	if a.entry != "merge" || len(a.validated) == 0 {
-		if err := e.checkRestartTree(ctx, a); err != nil {
-			return nil, err
-		}
+	if err := e.restartReady(ctx, a, last, found, chain != nil); err != nil {
+		return nil, err
 	}
 	a.syncHead = true
 	return a, nil
@@ -140,8 +136,12 @@ func taskAttemptRuns(runs []store.Run) []store.Run {
 }
 
 func selectImplementEntry(a *attemptState, last store.Run, found bool) {
-	if found && last.Failure == graph.NeedsInput && a.packet.Operator != nil {
-		applyOperator(a, last.ID)
+	if (last.Failure == graph.NeedsInput || budgetLimit(last)) && a.packet.Operator != nil {
+		if budgetLimit(last) {
+			applyBudgetOperator(a, last.ID)
+		} else {
+			applyOperator(a, last.ID)
+		}
 		return
 	}
 	if found {

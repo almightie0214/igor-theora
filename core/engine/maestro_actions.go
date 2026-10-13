@@ -36,7 +36,11 @@ func (a maestroActions) Answer(text string) error {
 	return a.apply(func() error { return a.engine.deps.Store.Answer(a.ctx, a.task, text, "maestro") })
 }
 
-func (a maestroActions) Retry() error {
+func (a maestroActions) GrantBudget(reason string) error {
+	return a.apply(func() error { return a.engine.deps.Store.GrantBudget(a.ctx, a.task, reason, "maestro") })
+}
+
+func (a maestroActions) Retry(reason string) error {
 	return a.apply(func() error {
 		count, err := a.engine.deps.Store.CountMaestroRetries(a.ctx, a.task)
 		if err != nil {
@@ -45,7 +49,7 @@ func (a maestroActions) Retry() error {
 		if count >= 2 {
 			return fmt.Errorf("maestro retry limit reached: this Task has already been retried twice")
 		}
-		return a.engine.deps.Store.Retry(a.ctx, a.task, "maestro")
+		return a.engine.deps.Store.Retry(a.ctx, a.task, "maestro", reason)
 	})
 }
 

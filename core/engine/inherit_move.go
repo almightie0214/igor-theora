@@ -247,6 +247,14 @@ func (e *Engine) carryLocated(ctx context.Context, repo Git, a *attemptState, no
 	if pathDone {
 		path = toPath
 	}
+	runs, err := e.deps.Store.Runs(ctx, ref(a.task), nil)
+	if err != nil {
+		return err
+	}
+	source := treeSource{attempt: note.From, path: path, branch: note.FromBranch}
+	if err := e.cleanSourceConflict(ctx, a, repo, &source, runs); err != nil {
+		return err
+	}
 	return carryDirty(ctx, repo, path, a.task.GoalID, a.task.ID, note.From)
 }
 

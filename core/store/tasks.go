@@ -235,7 +235,7 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 	if tr.To == graph.ReadyStatus {
 		limit++
 	}
-	events = append(events, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, Question: strings.TrimPrefix(tr.Reason, "needs_input: ")})
+	events = append(events, graph.Event{Kind: graph.BudgetGrant}, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, Question: strings.TrimPrefix(tr.Reason, "needs_input: ")}, graph.Event{Kind: graph.AttemptFailed, Failure: tr.Failure, MaxAttempts: limit, LimitReached: true, Reason: strings.TrimPrefix(tr.Reason, "budget_exhausted: ")})
 	for _, event := range events {
 		if expected, err := graph.Next(task, event); err == nil && expected == tr {
 			return nil

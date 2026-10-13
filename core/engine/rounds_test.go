@@ -129,14 +129,14 @@ func TestE2ENoSubmitFailsAttempt(t *testing.T) {
 		t.Fatal("missing submission advanced main")
 	}
 }
-func TestE2EBudgetExhaustedCountsAsAttempt(t *testing.T) {
+func TestE2EBudgetExhaustedBlocksSameAttempt(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	f.deps.Limits.MaxTotalTokens = 4
 	f.deps.Limits.MaxAttempts = 2
 	f.e = New(f.deps)
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	if task := f.task("t1"); task.Attempt != 2 || task.BlockedReason != "budget_exhausted" {
+	if task := f.task("t1"); task.Attempt != 1 || !strings.HasPrefix(task.BlockedReason, "budget_exhausted: ") {
 		t.Fatalf("wrong budget failure: %+v", task)
 	}
 }

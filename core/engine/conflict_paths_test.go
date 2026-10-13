@@ -68,7 +68,7 @@ func TestAbortDropsMovedConflictMarkersBeforeSalvageAndCarry(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(a.worktree, "keep.md"), []byte("safe edit\n"), 0600); err != nil {
 				t.Fatal(err)
 			}
-			result := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"})
+			result := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "context"})
 			if result.err != nil {
 				t.Fatal(result.err)
 			}

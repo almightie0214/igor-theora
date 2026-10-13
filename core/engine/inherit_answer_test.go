@@ -24,7 +24,7 @@ func TestInheritReviewFixAfterBudget(t *testing.T) {
 		if n == 0 {
 			return rejectReview(), nil
 		}
-		return passReview(), nil
+		return passReview(1), nil
 	})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
@@ -34,18 +34,19 @@ func TestInheritReviewFixAfterBudget(t *testing.T) {
 		}
 		if n == 1 {
 			resp := response(toolCall("read_file", map[string]any{"path": "t1.txt"}))
-			resp.Usage = codex.Usage{Output: 20}
+			resp.Usage = codex.Usage{Output: 11}
 			return resp, nil
 		}
 		last := req.Items[len(req.Items)-1].Text
-		requireText(t, last, "# Attempt 2", "# Previous findings", "Check behavior")
-		if strings.Contains(last, "\n# Findings\n") {
-			t.Error("continued message used a findings heading")
-		}
-		return response(toolCall("submit", map[string]any{"summary": "Address finding", "tests_run": []string{"fixture gate"}, "dispositions": []any{}})), nil
+		requireText(t, last, "budget granted", "# Round 2", "Check behavior")
+		return response(toolCall("submit", map[string]any{"summary": "Address finding", "tests_run": []string{"fixture gate"}, "dispositions": []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "addressed"}}})), nil
 	})
-	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
-	if f.task("t1").Status != graph.Done {
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	if err := f.db.GrantBudget(f.ctx, ref(f.task("t1")), "finish review fix", "human"); err != nil {
+		t.Fatal(err)
+	}
+	f.done()
+	if f.task("t1").Status != graph.Done || f.task("t1").Attempt != 1 {
 		t.Fatalf("continued fix did not finish: %+v log=%s", f.task("t1"), f.log.String())
 	}
 	runs := runsAt(f.runs("t1"), "implement")
@@ -123,9 +124,7 @@ func TestAnswerFallbackInheritsTree(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = f.db.AppendEvent(f.ctx, run.ID, "model_request", "{", f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+	appendRestartEvent(t, f, run.ID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "invalid packet"}}}, f.clock.Now())
 	if err = f.db.AppendEvent(f.ctx, run.ID, "note", `{"operator_answer":{"Question":"Which behavior?","Answer":"Use option A"}}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}

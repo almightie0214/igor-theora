@@ -117,7 +117,7 @@ func uiMethod(path string) string {
 		return http.MethodPost
 	}
 	switch path {
-	case "/task/answer", "/task/tell", "/task/retry", "/goal/close":
+	case "/task/answer", "/task/tell", "/task/retry", "/task/grant", "/goal/close":
 		return http.MethodPost
 	default:
 		return http.MethodGet
@@ -197,13 +197,7 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 	if err := r.ParseForm(); err != nil {
 		return a, err
 	}
-	fields := []string{"task"}
-	switch a.command {
-	case "task answer", "task tell":
-		fields = append(fields, "text")
-	case "goal close":
-		fields = []string{"goal", "reason"}
-	}
+	fields := uiWriteFields(a.command)
 	for key, values := range r.PostForm {
 		if len(values) != 1 || key != fields[0] && (len(fields) != 2 || key != fields[1]) {
 			return a, fmt.Errorf("invalid form parameter %q", key)
@@ -212,10 +206,23 @@ func uiWriteArguments(r *http.Request) (arguments, error) {
 	for _, field := range fields {
 		a.values = append(a.values, r.PostForm.Get(field))
 	}
-	if a.command == "goal close" && (strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "") {
-		return a, errors.New("goal and close reason must not be blank")
+	if fields[len(fields)-1] == "reason" && (strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "") {
+		return a, fmt.Errorf("%s and %s reason must not be blank", fields[0], strings.TrimPrefix(a.command, "goal "))
 	}
 	return a, nil
+}
+
+func uiWriteFields(command string) []string {
+	switch command {
+	case "task answer", "task tell":
+		return []string{"task", "text"}
+	case "task grant":
+		return []string{"task", "reason"}
+	case "goal close":
+		return []string{"goal", "reason"}
+	default:
+		return []string{"task"}
+	}
 }
 
 func uiTableOutput(ctx context.Context, s *store.Store, parts []string, out *bytes.Buffer, project string) error {

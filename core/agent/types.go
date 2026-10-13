@@ -14,7 +14,8 @@ import (
 // JSON arguments contain the Goal object, not the tool's enclosing arguments.
 type Actions interface {
 	Answer(text string) error
-	Retry() error
+	Retry(reason string) error
+	GrantBudget(reason string) error
 	CloseGoal(reason string) error
 	AddGoal(data []byte) error
 	UpdateGoal(data []byte) error

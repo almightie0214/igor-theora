@@ -54,7 +54,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		connectWake(a.wakeAt)
 		_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
 		return resultCode(err), err
-	case "task retry", "task answer", "task tell":
+	case "task retry", "task answer", "task tell", "task grant":
 		return taskCommand(ctx, s, a)
 	case "status":
 		err = statusOutput(ctx, s, a.values, out, project)
@@ -139,6 +139,8 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) 
 		if errors.Is(err, store.ErrTellEmpty) {
 			return 2, err
 		}
+	} else if a.command == "task grant" {
+		err = s.GrantBudget(ctx, ref, a.values[1], "human")
 	} else if a.command == "task answer" {
 		err = s.Answer(ctx, ref, a.values[1], "human")
 		if errors.Is(err, store.ErrAnswerEmpty) {

@@ -156,8 +156,8 @@ func TestRestartCarriesBudget(t *testing.T) {
 			if err := f.e.transition(f.ctx, task, out.event); err != nil {
 				t.Fatal(err)
 			}
-			if task := f.task("t1"); task.Attempt != 2 || task.Status != graph.ReadyStatus {
-				t.Fatalf("budget did not consume attempt: %+v", task)
+			if task := f.task("t1"); task.Attempt != 1 || task.Status != graph.Blocked || !strings.HasPrefix(task.BlockedReason, "budget_exhausted: ") {
+				t.Fatalf("budget limit did not block same attempt: %+v", task)
 			}
 		})
 	}

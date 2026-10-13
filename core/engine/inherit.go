@@ -87,6 +87,9 @@ func (e *Engine) adoptTree(ctx context.Context, a *attemptState) (bool, error) {
 	if err != nil || source == nil {
 		return false, err
 	}
+	if err := e.cleanSourceConflict(ctx, a, repo, source, runs); err != nil {
+		return false, err
+	}
 	if reason := e.sourceReady(ctx, repo, *source); reason != "" {
 		e.warnInherit(a, reason)
 		return false, nil

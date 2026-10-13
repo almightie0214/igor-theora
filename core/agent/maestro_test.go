@@ -23,11 +23,12 @@ func (a *recordedActions) record(name, value string) error {
 	a.values = append(a.values, value)
 	return a.err
 }
-func (a *recordedActions) Answer(text string) error      { return a.record("answer", text) }
-func (a *recordedActions) Retry() error                  { return a.record("retry", "") }
-func (a *recordedActions) CloseGoal(reason string) error { return a.record("close_goal", reason) }
-func (a *recordedActions) AddGoal(data []byte) error     { return a.record("add_goal", string(data)) }
-func (a *recordedActions) UpdateGoal(data []byte) error  { return a.record("update_goal", string(data)) }
+func (a *recordedActions) Answer(text string) error        { return a.record("answer", text) }
+func (a *recordedActions) Retry(reason string) error       { return a.record("retry", reason) }
+func (a *recordedActions) GrantBudget(reason string) error { return a.record("grant_budget", reason) }
+func (a *recordedActions) CloseGoal(reason string) error   { return a.record("close_goal", reason) }
+func (a *recordedActions) AddGoal(data []byte) error       { return a.record("add_goal", string(data)) }
+func (a *recordedActions) UpdateGoal(data []byte) error    { return a.record("update_goal", string(data)) }
 
 func TestMaestroToolsCallActions(t *testing.T) {
 	t.Parallel()
@@ -129,7 +130,7 @@ func testMaestroRestartMode(t *testing.T) {
 		for _, tool := range p.requests[0].Tools {
 			names = append(names, tool.Name)
 		}
-		want := []string{"read_file", "list_dir", "search", "answer", "retry", "close_goal", "reply", "escalate", "add_goal", "update_goal"}
+		want := []string{"read_file", "list_dir", "search", "answer", "retry", "grant_budget", "close_goal", "reply", "escalate", "add_goal", "update_goal"}
 		if once {
 			want = append(want, "restart")
 		}

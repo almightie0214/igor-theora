@@ -78,7 +78,9 @@ TestCaptureRejectsLeftConflictMarkers
 TestConflictImplementCommitKeepsEditsAfterRestart
 TestConflictRoundsDoNotCountAsFixRounds
 TestInterruptedCaptureResultFinishesSync
-TestRestartSyncConflictLeavesWorktree`},
+TestRestartSyncConflictLeavesWorktree
+TestConflictRoundBudgetGrant
+TestConflictRoundBudgetRetry`},
 		{"Design publication/content/history; fake design methods are stubs", `
 TestDesignAckLostAfterFileEdit
 TestDesignTaskEditsRemainOnMain

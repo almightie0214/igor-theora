@@ -204,7 +204,10 @@ function paintInbox(d) {
   const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})):V.esc(n.title);
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
   const text=`<span class="inbox-kind">${kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
-  if (n.task) return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`;
+  if (n.task) {
+   const task=d.tasks.find(t=>t.goal===n.goal&&t.id===n.task), grant=task?.status==='blocked'&&(task.blocked_reason||'').startsWith('budget_exhausted: ');
+   return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`+(grant?V.actionButton('예산 승인','grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}"`):'');
+  }
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
@@ -761,7 +764,7 @@ async function openTask(key,changeURL=true) {
  try {
   const task=await get('/api/task/'+key);
   if(serial!==state.detailSerial)return;
-  $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2" placeholder="답변 · 지시"></textarea><button data-action="answer" class="btn-accent" hidden>답변</button><button data-action="tell" hidden>지시</button></div></details>';
+  $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2" placeholder="답변 · 지시"></textarea><button data-action="answer" class="btn-accent" hidden>답변</button><button data-action="tell" hidden>지시</button><button data-action="grant" hidden>예산 승인</button></div></details>';
   const compose=$('task-compose');
   let composeOpen=false;try{composeOpen=localStorage.getItem('compose')==='true';}catch{}
   compose.open=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:')||composeOpen;
@@ -776,7 +779,9 @@ function taskFacts(task) {
  const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running';
  compose.querySelector('[data-action="answer"]').hidden=!answer;
  compose.querySelector('[data-action="tell"]').hidden=!tell;
- compose.hidden=!answer&&!tell&&!$('task-message').value;
+ const grant=task.status==='blocked'&&(task.blocked_reason||'').startsWith('budget_exhausted: ');
+ compose.querySelector('[data-action="grant"]').hidden=!grant;
+ compose.hidden=!answer&&!tell&&!$('task-message').value&&!grant;
 }
 async function refreshTask(snapshotSerial) {
  const key=state.selected, serial=state.detailSerial;
@@ -1113,6 +1118,11 @@ async function sendAction(action,button) {
   state.settings.limits={max_parallel_tasks:result.max_parallel_tasks};
   state.settingsDirty=true;state.settingsSerial++;
   return result;
+ }
+ if(action==='grant'){
+  const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value;
+  if(!reason||!reason.trim())throw new Error('예산 승인 이유를 입력하세요.');
+  return post('/task/grant',{task:button.dataset.grantRef||state.selected,reason},true);
  }
  if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);
  if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);

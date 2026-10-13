@@ -117,8 +117,12 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 		spec.Continued = a.continuedFrom != 0 || a.outputOnly
-		spec.Limits.MaxTotalTokens -= a.spentTokens
-		spec.Limits.MaxRunDuration -= a.spentDuration
+		factor := 1
+		if role == "implementer" {
+			factor += a.budgetGrants
+		}
+		spec.Limits.MaxTotalTokens = factor*l.MaxTotalTokens - a.spentTokens
+		spec.Limits.MaxRunDuration = time.Duration(factor)*l.MaxRunDuration - a.spentDuration
 	}
 	if a.packetContext != "" && role == "reviewer" && packetNamesBase(a.packetContext, []string{a.base}) {
 		// The implement request retains the original task, dependencies and
@@ -174,8 +178,11 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 	if err := e.implementNotes(ctx, a); err != nil {
 		return err
 	}
-	l := e.settings().Limits
-	if a.spentTokens >= l.MaxTotalTokens || a.spentDuration >= l.MaxRunDuration {
+	if err := e.implementBudget(ctx, a); err != nil {
+		return err
+	}
+	l := e.agentSpec(ctx, a, implementRole(a.task.GoalID)).Limits
+	if l.MaxTotalTokens <= 0 || l.MaxRunDuration <= 0 {
 		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))

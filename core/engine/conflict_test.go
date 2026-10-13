@@ -328,7 +328,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 		a := seedConflictBoundary(t, f)
 		first := a.conflictTree.Next
 		seedConflictStop(t, f, a, "after_request")
-		result := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"})
+		result := f.e.fail(f.ctx, a, &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "context"})
 		if result.err != nil || result.event.Failure != graph.BudgetExhausted {
 			t.Fatalf("failed: %+v", result)
 		}

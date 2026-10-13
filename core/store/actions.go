@@ -75,7 +75,7 @@ func (s *Store) Answer(ctx context.Context, ref graph.TaskRef, text, by string) 
 }
 
 // Retry reads dependencies, resets the task, and records who asked in one transaction.
-func (s *Store) Retry(ctx context.Context, ref graph.TaskRef, by string) (err error) {
+func (s *Store) Retry(ctx context.Context, ref graph.TaskRef, by string, reasons ...string) (err error) {
 	if err := checkBy(by); err != nil {
 		return err
 	}
@@ -100,7 +100,11 @@ func (s *Store) Retry(ctx context.Context, ref graph.TaskRef, by string) (err er
 	if err := applyTransition(ctx, tx, task, tr, now); err != nil {
 		return err
 	}
-	if err := appendAction(ctx, tx, ref, map[string]any{"by": by, "action": "retry"}, now); err != nil {
+	reason := ""
+	if len(reasons) > 0 {
+		reason = reasons[0]
+	}
+	if err := appendAction(ctx, tx, ref, map[string]any{"by": by, "action": "retry", "reason": reason}, now); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {

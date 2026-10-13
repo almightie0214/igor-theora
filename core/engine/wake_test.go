@@ -163,7 +163,7 @@ func TestMaestroActionsWakeOnlyAfterSuccess(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	a := maestroActions{ctx: f.ctx, engine: f.e, task: graph.TaskRef{GoalID: "g1", ID: "t1"}}
-	if err := a.Retry(); err == nil {
+	if err := a.Retry(""); err == nil {
 		t.Fatal("retry of pending Task succeeded")
 	}
 	if len(f.e.wake) != 0 {

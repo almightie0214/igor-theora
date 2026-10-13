@@ -133,7 +133,7 @@ func TestNextAttemptInheritsMergedContinueBase(t *testing.T) {
 	if err := f.e.moveMergedTree(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	err := &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
+	err := &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "context"}
 	out := f.e.fail(f.ctx, a, err)
 	if out.err != nil {
 		t.Fatal(out.err)

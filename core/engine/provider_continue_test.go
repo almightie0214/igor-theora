@@ -32,7 +32,9 @@ func TestE2EProviderFailureContinuesImplement(t *testing.T) {
 		t.Fatal("backoff started a run")
 	}
 	f.clock.advance(time.Second)
-	f.until(func() bool { return f.task("t1").Attempt == 2 && f.provider.count("t1/implementer") == 4 })
+	f.until(func() bool {
+		return f.task("t1").Status == graph.Blocked && f.task("t1").Attempt == 1 && f.provider.count("t1/implementer") == 4
+	})
 	if !saw() {
 		t.Fatal("continued implement was not requested")
 	}

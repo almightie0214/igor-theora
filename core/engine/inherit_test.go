@@ -782,19 +782,25 @@ func TestInheritMovedHeadKeepsTalk(t *testing.T) {
 			f.moveMain("HEAD")
 			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "kept.txt"), "kept\n")
 			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
-			resp.Usage = codex.Usage{Output: 30}
+			resp.Usage = codex.Usage{Output: 21}
 			return resp, nil
 		}
 		if n == 1 {
-			requireText(t, text, "# Attempt 2")
-			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a2", "again.txt"), "again\n")
+			requireText(t, text, "budget granted — first direction")
+			f.write(filepath.Join(".theora", "worktrees", "g1--t1--a1", "again.txt"), "again\n")
 			resp := response(toolCall("read_file", map[string]any{"path": "kept.txt"}))
-			resp.Usage = codex.Usage{Output: 30}
+			resp.Usage = codex.Usage{Output: 21}
 			return resp, nil
 		}
-		requireText(t, text, "# Attempt 3", "# Attempt 2")
+		requireText(t, text, "budget granted — first direction", "budget granted — second direction")
 		return writeSubmit("t1.txt", "kept\n"), nil
 	})
+	for _, reason := range []string{"first direction", "second direction"} {
+		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		if err := f.db.GrantBudget(f.ctx, ref(f.task("t1")), reason, "human"); err != nil {
+			t.Fatal(err)
+		}
+	}
 	f.until(func() bool { return f.provider.count("t1/implementer") >= 3 })
 	if strings.Contains(f.log.String(), "inherit conversation unavailable") {
 		t.Fatal("moved-head conversation was rejected")
@@ -817,7 +823,7 @@ func TestInheritOutputOnlySurvivesRestart(t *testing.T) {
 			return resp, nil
 		}
 		if n == 1 {
-			requireText(t, requestText(req), "# Attempt 2")
+			requireText(t, requestText(req), "budget granted")
 			resp := response(toolCall("read_file", map[string]any{"path": "README.md"}))
 			resp.Usage = codex.Usage{Input: 100, Output: 1}
 			return resp, nil
@@ -826,16 +832,20 @@ func TestInheritOutputOnlySurvivesRestart(t *testing.T) {
 			<-ctx.Done()
 			return codex.Response{}, ctx.Err()
 		}
-		requireText(t, requestText(req), "# Attempt 2", "# Restart")
+		requireText(t, requestText(req), "budget granted", "# Restart")
 		return writeSubmit("t1.txt", "kept\n"), nil
 	})
+	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+	if err := f.db.GrantBudget(f.ctx, ref(f.task("t1")), "finish file", "human"); err != nil {
+		t.Fatal(err)
+	}
 	f.until(func() bool { return f.provider.count("t1/implementer") >= 3 })
 	f.cancel()
 	f.waitJobs()
 	f.ctx, f.cancel = context.WithCancel(context.Background())
 	t.Cleanup(f.cancel)
-	if !outputOnlyNoted(t, f) {
-		t.Fatal("inherited run did not persist output-only accounting")
+	if continuedID(runsAt(f.runs("t1"), "implement")[1]) == 0 {
+		t.Fatal("granted run did not persist continuation accounting")
 	}
 	f.e = New(f.deps)
 	if err := f.e.Reset(f.ctx); err != nil {
