@@ -2,7 +2,7 @@
 
 ### 3.1 코드 규모
 
-상한의 정본은 `theora.budget.json`이며 `core/policy`가 gate에서 검사한다. 막히면 그 Task가 측정값으로 올린다. 현재 값과 측정은 콘솔 설정의 코드 예산 카드에서 본다. 이력은 git log에 남기고 DESIGN에는 적지 않는다. `theora.budget.json`은 touches에 넣지 않는다. 상한 충돌이나 병합 tree gate 초과는 병합된 tree를 다시 측정한 값으로 갱신한다 (§17.32·§17.22).
+상한의 정본은 `theora.budget.json`(main)이며 전역 규칙이다. Task는 이 파일을 고치지 않고 packet으로 받는다. 엔진이 gate 전에 후보를 재서 넘치면 Task를 멈추고, Maestro가 늘어난 코드를 보고 승인하면 그 증가분을 Task에 기록했다가 Task가 main에 병합될 때 병합과 함께 상한에 더한다 (§17.5 (b)). candidate gate의 저장소 정책 검사는 엔진이 넘긴 상한(`THEORA_BUDGET_FILE`: main 상한 + 그 Task 증가분)으로 한다. 현재 값과 측정은 콘솔 설정의 코드 예산 카드에서 본다. 이력은 git log에 남기고 DESIGN에는 적지 않는다.
 
 | 대상 | 상한 |
 | --- | ---: |
