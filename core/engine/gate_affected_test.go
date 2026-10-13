@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -45,6 +46,28 @@ func TestEngineAffectedProcess(t *testing.T) {
 			os.Exit(7)
 		}
 		os.Exit(0)
+	}
+}
+
+func TestProcessChildLeavesNoTemplate(t *testing.T) {
+	t.Parallel()
+	dir := filepath.Join(t.TempDir(), "child")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	result, err := gate.RunCommand(context.Background(), ".", engineAffectedArgs("args", "x"), gate.Options{
+		Timeout: waitWindow,
+		Env:     map[string]string{"TMP": dir, "TEMP": dir, "TMPDIR": dir},
+	})
+	if err != nil || result.ExitCode != 0 || string(result.Stdout) != "x" {
+		t.Fatalf("child result=%+v error=%v", result, err)
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("child left temporary entries: %v", entries)
 	}
 }
 
