@@ -2,7 +2,19 @@ import * as V from '/static/views.js';
 const $=id=>document.getElementById(id);
 const goalLink=id=>`<a href="/projects" data-design-goal="${V.esc(id)}">Goal ${V.esc(id)} 확인 →</a>`;
 const count=n=>n>=1000?(n/1000).toFixed(1)+'k':String(n||0);
-const tokens=t=>`입력 ${count((t?.uncached||0)+(t?.cached||0))} (캐시 ${count(t?.cached)}) · 출력 ${count(t?.output)} · 컨텍스트 ${count(t?.context_used)} / ${count(t?.context_window)} (${t?.context_window?Math.round(t.context_used/t.context_window*100):0}%)`;
+const tokens=t=>`입력 ${count((t?.uncached||0)+(t?.cached||0))} (캐시 ${count(t?.cached)}) · 출력 ${count(t?.output)}`;
+const chatTitle=c=>c?.draft_id?`${c.draft_id} (${c.draft_title})`:c?.title||'새 대화';
+function contextValue(model,used,window) {
+ if(!model||!Number.isFinite(used)||used<0)return '측정값 없음';
+ if(!window)return '창 크기 미확인';
+ return `${count(used)} / ${count(window)} (${Math.round(used/window*100)}%)`;
+}
+function localTime(at) {
+ if(!at)return null;
+ const d=new Date(at);if(!Number.isFinite(d.getTime()))return null;
+ const pad=n=>String(n).padStart(2,'0');
+ return {day:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,clock:`${pad(d.getHours())}:${pad(d.getMinutes())}`};
+}
 const icon=path=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${path}"/></svg>`;
 const panelIcon=icon('M14 3v18 M3 3h18v18H3z');
 const accept='image/png,image/jpeg,text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml,.sql,.css,.html,.txt,.log';
@@ -20,13 +32,22 @@ function chatBadge(c) {
  return `<span class="badge ${tone}">${V.esc(label)}</span>`;
 }
 function chatList(chats,id) {
- return `<button id="design-new">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong>${V.esc(c.draft_id?`${c.draft_id} (${c.draft_title})`:c.title)}</strong><small>${V.relative(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-new">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong>${V.esc(chatTitle(c))}</strong><small>${V.relative(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
 function thread(data,engine,warning) {
  const c=data?.chat;
- const heading=c?.goal_id?`G-${c.goal_seq} ${V.esc(c.goal_id)} (${V.esc(c.draft_title)}) 등록됨 · ${goalLink(c.goal_id)}`:V.esc(c?.title||'새 대화');
- const turns=(data?.turns||[]).map(t=>`<article><div class="design-user" title="${V.esc(V.stamp(t.created_at))}"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div></div><div class="design-answer" title="${V.esc(V.stamp(t.answered_at))}">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${t.answer?`<small>${V.esc(t.answered_model)} · ${tokens(t)}</small>`:''}</div></article>`).join('');
- return `<div class="design-heading"><h2>${heading}</h2><small>${tokens(c)}</small></div><p class="warning">${V.esc(warning?'경고: '+warning:'')}</p><div id="design-thread"><div class="design-messages">${turns}</div></div><div class="design-input">${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p></div>`;
+ const heading=V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'');
+ let day='';
+ const time=at=>{
+  const local=localTime(at);if(!local)return {divider:'',clock:''};
+  const divider=day===local.day?'':`<div class="design-date">${local.day}</div>`;day=local.day;
+  return {divider,clock:`<time datetime="${V.esc(at)}" title="${V.esc(V.stamp(at))}">${local.clock}</time>`};
+ };
+ const turns=(data?.turns||[]).map(t=>{
+  const user=time(t.created_at),answer=time(t.answered_at);
+  return `<article>${user.divider}<div class="design-user" data-message="${t.id}:user"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div>${user.clock}</div>${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${answer.clock}${t.answer||t.answered_model?`<small>${V.esc(t.answered_model)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:''}</div></article>`;
+ }).join('');
+ return `<div class="design-heading"><h2>${heading}</h2><small>${tokens(c)}<span id="design-context"></span></small></div><p class="warning">${V.esc(warning?'경고: '+warning:'')}</p><div id="design-thread"><div class="design-messages">${turns}</div></div><div class="design-input">${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p></div>`;
 }
 function draftPanel(data,tab) {
  const c=data?.chat,d=data?.draft;
@@ -40,6 +61,17 @@ function draftPanel(data,tab) {
  return `<div class="design-draft-heading"><h2>초안 r${c?.revision||0}</h2><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}<button id="design-register" title="${reason}" ${reason?'disabled':''}>Goal로 등록</button></nav></div><div class="design-draft-body">${body}</div>`;
 }
 
+function captureReading(thread) {
+ const top=thread.scrollTop,edge=thread.getBoundingClientRect().top;
+ const anchor=[...thread.querySelectorAll('[data-message]')].find(node=>node.getBoundingClientRect().bottom>edge);
+ return {bottom:thread.scrollHeight-top-thread.clientHeight<40,top,key:anchor?.dataset.message,offset:anchor?anchor.getBoundingClientRect().top-edge:0};
+}
+function restoreReading(thread,position) {
+ const anchor=position.key?thread.querySelector(`[data-message="${position.key}"]`):null;
+ const top=position.bottom?thread.scrollHeight:anchor?thread.scrollTop+anchor.getBoundingClientRect().top-thread.getBoundingClientRect().top-position.offset:position.top;
+ thread.scrollTop=Math.max(0,Math.min(top,thread.scrollHeight-thread.clientHeight));
+}
+
 // One console owns the current draft, outstanding actions and confirmation dialog.
 export function create(get,post,navigate,fail,reload,drawLogRun) {
  let data=null,tab='design',warning='',warningChat=0,sending=false,stopping=false,stopTarget=null,registering=false,dialog=null;
@@ -48,7 +80,41 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const progress=new Map();
  let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
  const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
- function toggleDraft(open) {
+ let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0;
+ function applyReading() {
+  if(!readingThread?.isConnected)return;
+  restoreReading(readingThread,reading);
+  const next=captureReading(readingThread);next.bottom=reading.bottom;reading=next;
+  readingApplied=readingThread.scrollTop;readingHeight=readingThread.scrollHeight;readingView=readingThread.clientHeight;
+ }
+ function changeReading(action) {action();applyReading();}
+ function watchReading(root,position) {
+  readingThread=$('design-thread');reading=position;applyReading();
+  const thread=readingThread;
+  const adjust=()=>applyReading();
+  const scroll=()=>{
+   if(readingHeight!==thread.scrollHeight||readingView!==thread.clientHeight){adjust();return;}
+   if(Math.abs(thread.scrollTop-readingApplied)<1)return;
+   reading=captureReading(thread);readingApplied=thread.scrollTop;
+  };
+  const sizes=new ResizeObserver(adjust);
+  for(const node of [thread,root.querySelector('.design-messages'),root.querySelector('.design-input')])sizes.observe(node);
+  const leaving=new MutationObserver(()=>{if(!thread.isConnected)readingClose();});
+  leaving.observe(root,{childList:true});
+  thread.addEventListener('scroll',scroll);thread.addEventListener('load',adjust,true);
+  readingClose=()=>{sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);readingThread=null;reading=null;};
+ }
+ function paintContext() {
+  const node=$('design-context');if(!node)return;
+  const c=data?.chat,first=settings?.roles.designer?.[0];
+  const colon=selected.indexOf(':');
+  const choice=selected?selected.slice(0,colon)+'/'+selected.slice(colon+1):first?first.provider+'/'+first.model:'';
+  const observed=contextValue(c?.context_model,c?.context_used,c?.context_window);
+  const label=c?.context_model?`마지막 완료 요청 · 턴 ${c.context_turn} · ${c.context_model} 컨텍스트 ${observed}`:'측정값 없음';
+  node.textContent=' · '+(c?.context_model&&choice!==c.context_model?'선택 모델 컨텍스트: 다음 요청에서 확인 · '+label:label);
+  node.title=node.textContent;
+ }
+ function toggleDraft(open) {changeReading(()=>{
   draftState=open?'open':'closed';
   try {localStorage.setItem('theora.design.draft',draftState);}catch{}
   const layout=document.querySelector('.design-layout');
@@ -57,13 +123,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const button=$('design-draft-toggle');
   button?.setAttribute('aria-expanded',String(open));
   if(button){button.title=open?'초안 닫기':'초안 열기';button.setAttribute('aria-label',button.title);}
- }
+ });}
  async function draw(root,id,engine,valid) {
   const entering=!root.querySelector('.design-layout');
   const [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,entering||!settings?get('/api/settings'):null]);
   if(!valid())return;
   if(config)settings=config;
   if(entering){models=null;modelsRequested=false;modelRound++;}
+  const sameChat=chatID===id&&!entering;
   data=detail;
   if(chatID!==id) {
    chatID=id;files=[];fileError='';progress.clear();
@@ -71,7 +138,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    selected=last?last.provider+':'+last.model:'';effort=last?.effort||'high';
   }
   // Capture after the reads, so text typed during a request is retained too.
-  const text=$('design-text')?.value||'',top=$('design-thread')?.scrollTop||0,focus=document.activeElement?.id;
+  const text=sameChat?$('design-text')?.value||'':'',focus=document.activeElement?.id;
+  const position=sameChat?captureReading($('design-thread')):{bottom:true,top:0};
+  if(sameChat&&reading)position.bottom=reading.bottom;
+  readingClose();
+  const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log,.event-detail')].map(node=>({node,top:node.scrollTop})));
   const listTop=root.querySelector('.design-list')?.scrollTop||0,draftTop=root.querySelector('.design-draft-body')?.scrollTop||0;
   root.innerHTML=`<div class="design-layout ${draftOpen()?'':'draft-closed'}"><button id="design-draft-toggle" class="icon-btn" aria-expanded="${draftOpen()}" aria-label="${draftOpen()?'초안 닫기':'초안 열기'}" title="${draftOpen()?'초안 닫기':'초안 열기'}">${panelIcon}</button><aside class="design-list">${chatList(list.chats,id)}</aside><section class="design-conversation">${thread(data,engine,warningChat===id?warning:'')}</section><section class="design-draft" ${draftOpen()?'':'hidden'}>${draftPanel(data,tab)}</section></div>`;
   root.querySelector('.design-list').scrollTop=listTop;root.querySelector('.design-draft-body').scrollTop=draftTop;
@@ -87,12 +158,13 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    $('design-text').onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
    $('design-attach').onclick=()=>$('design-file-input').click();
    $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
-   $('design-model').onchange=()=>{selected=$('design-model').value;effort='high';paintEffort();};
+   $('design-model').onchange=()=>{selected=$('design-model').value;effort='high';paintEffort();paintContext();};
    $('design-effort').onchange=()=>{effort=$('design-effort').value;};
    paintModels();paintFiles();resizeText();loadModels();
   }
   mountProgress(root,engine,valid);
-  $('design-thread').scrollTop=top;
+  for(const {node,top} of logTops)node.scrollTop=top;
+  paintContext();watchReading(root,position);
   $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
   $('design-register').onclick=confirm;
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
@@ -108,13 +180,13 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     node.innerHTML=t.run_id?'<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow">▸</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>':'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
     p={node,runID:t.run_id,after:0,open:false,busy:false,loaded:false,final:false,calls:new Map(),activity:'시작하는 중'};
     progress.set(t.id,p);
-    if(t.run_id)node.querySelector('button').onclick=()=>{
+    if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
      p.open=!p.open;node.querySelector('button').setAttribute('aria-expanded',String(p.open));
      node.querySelector('.design-progress-arrow').textContent=p.open?'▾':'▸';
      node.querySelector('.design-progress-log').hidden=!p.open;
      if(p.open&&!p.loaded)loadProgress(t.id,p);
      progressClocks();
-    };
+    });
    }
    const pending=!t.answer&&!t.error;
    if(p.pending&&!pending)p.final=true;
@@ -127,13 +199,13 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const n=Math.max(0,Math.floor((end-Date.parse(start))/1000));
   return n>=3600?`${Math.floor(n/3600)}시간 ${Math.floor(n%3600/60)}분`:n>=60?`${Math.floor(n/60)}분 ${n%60}초`:`${n}초`;
  }
- function paintProgress(p) {
+ function paintProgress(p) {changeReading(()=>{
   const t=p.turn,stopped=!p.runID&&engineState==='stopped';
   let text=t.error?'작업 기록':`${elapsed(t.created_at,Date.parse(t.answered_at))} 동안 작업`;
   if(p.pending)text=stopped?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':`${p.runID?p.activity:'설계자 차례를 기다리는 중'} · ${elapsed(t.created_at)}`;
   p.node.querySelector('.design-progress-text').textContent=text;
   p.node.querySelector('.design-typing').hidden=!p.pending||stopped;
- }
+ });}
  function progressActivity(p,events) {
   for(const e of events) {
    if(e.kind==='tool_call'){p.calls.set(e.call||e.seq,e);p.activity=toolActivity(e);}
@@ -154,7 +226,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   try {
    const runs=await get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after);
    if(!progressValid()||progress.get(id)!==p)return;
-   const thread=$('design-thread'),top=thread.scrollTop,bottom=thread.scrollHeight-top-thread.clientHeight<40;
+   changeReading(()=>{
    const log=p.node.querySelector('.design-progress-log');
    for(const run of runs) {
     progressActivity(p,run.events);
@@ -162,9 +234,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    }
    log.querySelector('.error-text').hidden=true;p.loaded=true;
    if(!pending)p.final=false;
-   paintProgress(p);thread.scrollTop=p.open&&bottom?thread.scrollHeight:top;
+   paintProgress(p);
+   });
   }catch(error){
-   if(progressValid()&&progress.get(id)===p){const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;}
+   if(progressValid()&&progress.get(id)===p)changeReading(()=>{const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;});
   }finally{p.busy=false;progressClocks();}
  }
  function progressClocks() {
@@ -182,10 +255,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    for(const [id,p] of progress)if(needsLog(p))loadProgress(id,p);
   },2000);
  }
- function resizeText() {
+ function resizeText() {changeReading(()=>{
   const input=$('design-text');if(!input)return;
   input.style.height='auto';input.style.height=Math.min(input.scrollHeight,220)+'px';
- }
+ });}
  function paintModels() {
   const select=$('design-model');if(!select)return;
   const configured=new Set(Object.values(settings.roles).flat().map(r=>r.provider+':'+r.model));
@@ -202,7 +275,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     options+=`<option value="${V.esc(key)}">${V.esc(provider+' / '+model)}</option>`;
    }
   }
-  select.innerHTML=options;select.value=selected;paintEffort();
+  select.innerHTML=options;select.value=selected;paintEffort();paintContext();
  }
  function paintEffort() {
   const select=$('design-effort');if(!select)return;
@@ -216,12 +289,12 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const round=modelRound;
   try {const fresh=await get('/api/settings/models');if(round!==modelRound)return;models=fresh;paintModels();}catch(error){if(round===modelRound)fail(error);}
  }
- function paintFiles() {
+ function paintFiles() {changeReading(()=>{
   if(!$('design-files'))return;
   $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file"><span>${V.esc(a.name)} · ${size(a.bytes.length)}</span><button data-remove-file="${i}" class="icon-btn" aria-label="${V.esc(a.name)} 제거">×</button></span>`).join('');
   for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(sending)return;files.splice(Number(button.dataset.removeFile),1);paintFiles();};
   $('design-error').textContent=fileError;
- }
+ });}
  function queueFiles(incoming) {
   if(sending||data?.chat.goal_id)return;
   const chat=chatID;
@@ -295,7 +368,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  async function send() {
   if(sending || stopWaiting() || data?.chat.pending || data?.chat.goal_id)return;
   const input=$('design-text'),text=input?.value||'',chat=data?.chat.id||0;
-  if(!text.trim() || new TextEncoder().encode(text).length>32768){$('design-error').textContent='메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다';return;}
+  if(!text.trim() || new TextEncoder().encode(text).length>32768){fileError='메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
   const payload={chat,text};
   if(choice){const colon=choice.indexOf(':');payload.model={provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
@@ -310,6 +383,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(input.isConnected)input.value='';
    if(location.pathname===(chat?'/design/'+chat:'/design') && $('design-text')?.value===text)$('design-text').value='';
    if(location.pathname===(chat?'/design/'+chat:'/design')) {
+    resizeText();
     if(chat)await reload();else await navigate('/design/'+result.chat);
    }
   } catch(error){fail(error);}

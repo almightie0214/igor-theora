@@ -72,7 +72,9 @@
 
 ## 4. 채팅 화면 (`design-chat-screen`)
 
-현재 입력창·정지 상태·초안 패널의 계약은 [design-chat-controls §3–4](design-chat-controls.md#4-입력창과-패널)가 정본이다. 입력창 안 우측 전송/정지, 아래 첨부 왼쪽·모델/effort 오른쪽, 테두리 없는 컨트롤과 키보드 포커스, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
+현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 입력창 안 우측 전송/정지, 아래 첨부 왼쪽·모델/effort 오른쪽, 테두리 없는 컨트롤과 키보드 포커스, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
+
+읽기 위치는 §5.1의 하단 40px 규칙과 turn id + user/answer anchor를 쓴다. 입력 높이·첨부·패널·이미지·진행 로그·화면 크기 변경도 같은 외부 보정 경계를 지나며 전송 성공은 강제로 하단으로 보내지 않는다. 새 대화는 하단이다. 재렌더/화면 이탈 시 observer를 해제하고 진행 node·커서·열림 상태와 내부 로그/원문 스크롤은 보존한다. 현지 HH:MM과 사용자/답 사이를 포함한 날짜 경계, 목록/머리의 공유 제목(초안이 없으면 기존 title), 마지막 완료 요청의 모델·턴 관측과 현재 선택 모델의 비교는 §5.2–5.3을 따른다. `다음 요청에서 확인`·`측정값 없음`·`창 크기 미확인`은 서로 다른 상태다. 아래 화면 항목은 기존 Task 이력이며 이 현재 계약이 우선한다.
 
 **API** (`cmd/theora/console_design.go`):
 
@@ -150,6 +152,55 @@ ok github.com/almightie0214/igor-theora/cmd/theora 2.360s
 ```
 
 초기 fixture 실행은 HTTP handler의 허용 Host와 random port 불일치로 실패했다. 위 최종 실행은 handler를 실제 listen address에 맞춘 뒤의 결과이며, 후보 UI/CSS를 변경해서 통과시킨 것이 아니다.
+
+### `chat-reading` 브라우저 확인 — 설계 읽는 위치
+
+**실행 환경.** Windows, Node, headless Chromium `Chrome/149.0.7827.55` (CDP 1.3, revision `3188f8a607ae7e067593be8aab7f02d2451fec07`), 브라우저 현지 시간대 `Asia/Seoul`. viewport 1280×900·375×900, 밝은/어두운 테마 네 조합과 읽는 중 1280×740으로 변경을 검사했다. 캐시된 브라우저 실행 파일과 새 임시 프로필, random loopback `httptest` 서버를 사용했다. 운영 `.theora/`·설정·실제 provider는 사용하지 않았다.
+
+**Fixture와 한계.** 허용 경로 `console_design_reading_test.go`의 일회성 `TestConsoleDesignReadingBrowser`에서 후보 embed 자원 `design.js`·`console.css`·`views.js`를 HTTP로 제공했다. 실제 `design.create`/`draw`와 DOM event handler를 실행했고, CDP Runtime 평가로 scrollTop·메시지 bounding rect·레이아웃·표시 문자열·node 동일성·로그 요청 after를 검사했다. 입력은 textarea input, File/DataTransfer change, 버튼 click, 모델 change로 전달했다. 네트워크 get/post와 로그 본문 renderer는 메모리 fixture다. 전송 성공/답 추가와 SSE처럼 요청 중 지연된 redraw를 주입했으며 실제 SSE transport·provider·store 쓰기를 이 검사에서 실행했다고 주장하지 않는다. 진행 로그 본문은 높이가 있는 fixture 행이며 공용 로그 renderer 전체의 검증은 아니다. 이미지 로딩은 fixture SVG를 실제 HTTP로 받아 수행했다. ResizeObserver/MutationObserver를 원래 API의 subclass로 계수해 재렌더 뒤 각 1개, 이탈 뒤 각 0개를 확인했다. 브라우저/Node를 gate 필수 의존으로 만들거나 skip을 넣지 않도록 일회성 fixture는 실행 뒤 제거했다. 영구 `TestConsoleDesignReading`은 정적 배선 회귀 검사이고 아래 실제 동작 증거를 대신하지 않는다.
+
+**관측.**
+
+- 네 viewport/theme 조합에서 입력 확대(220px 상한)/축소·첨부 추가/삭제·패널 토글 뒤 하단 오차 ≤2px, 입력과 thread 겹침 없음, document 가로 넘침 없음.
+- 하단에서 비예약 크기 이미지 로딩·전송 성공·답 추가/redraw 뒤에도 하단.
+- 위로 읽을 때 입력 크기 변경·앞 메시지 이미지 로딩·패널 토글·전송/redraw·지연 요청 중 입력 뒤 동일 메시지 키와 상대 위치 오차 ≤2px. 요청 도중 쓴 입력도 유지.
+- 진행 로그 펼침/접힘·폴링 뒤 외부 하단, 위를 읽을 때는 anchor 유지. redraw 뒤 progress node 동일성·열림 상태·내부 scrollTop=100 유지, 후속 요청에 after>0. 첫 브라우저 검사에서 내부 scrollTop이 0으로 바뀌는 것을 발견해 재삽입 전후 로그/원문 위치를 보존하도록 수정했다.
+- viewport 변경 뒤 anchor 유지, anchor 턴 제거 때만 기존 scrollTop 제한 복원, 새 대화는 하단. 재렌더와 화면 이탈의 observer 계수 확인.
+- 현지 자정을 넘는 같은 턴의 사용자/답 사이에 `2026-10-13`/`2026-10-14`, 시각 `23:59`/`00:01`. 실패의 없는 answered_at에는 time 없음, 정지 fixture의 저장 시각은 `03:04`.
+- 목록/머리 공유 초안 제목, 초안 없는 대화의 기존 title, 등록 뒤 같은 제목에 G-9·상태·링크. 명시 beta 선택과 alpha 관측은 `다음 요청에서 확인` 및 alpha 관측 설명, beta 실측 갱신은 30%, 창 0은 `창 크기 미확인`, 모델 없는 관측은 `측정값 없음`, 실제 입력 0은 0%. 기본 역할 alpha→beta 변경도 동일 비교.
+
+**후보 자원 SHA-256.**
+
+```text
+design.js    d0f9e19be123db800cbe5ab7678814fe0e987ef07957b8cb1f221cd4bff95df2
+console.css  411449f5de143c2b3f9fdc7e68b68413245fa4a6ba2f0ce6e1c98a8eca852b8c
+```
+
+**직접 실행한 명령과 최종 원문 결과** (일회성 fixture 최종 실행, exit 0):
+
+```text
+go test ./cmd/theora -run ^TestConsoleDesignReading -count=1 -v -timeout=3m
+
+PASS bottom/resize/attachments/panel 1280 light ok
+PASS bottom/resize/attachments/panel 1280 dark ok
+PASS bottom/resize/attachments/panel 375 light ok
+PASS bottom/resize/attachments/panel 375 dark ok
+Local zone Asia/Seoul
+PASS bottom image/send/reply ok
+PASS shared title/local midnight/context ok
+PASS registered title/default model/missing timestamps ok
+PASS anchor/resize/image/send/SSE input ok
+PASS progress node/cursor/open/internal scroll/external correction ok
+PASS viewport anchor setup ok
+PASS viewport resize anchor ok
+PASS past-reading progress changes/program correction/anchor absence ok
+PASS new chat bottom/observer departure ok
+--- PASS: TestConsoleDesignReadingBrowser (15.08s)
+PASS
+ok github.com/almightie0214/igor-theora/cmd/theora 15.102s
+```
+
+초기 일회성 fixture 실행은 평가 코드의 줄바꿈 escaping, 실시간 모델 목록 fixture 모양, 등록 상태 해제 뒤 composer redraw 누락 때문에 실패했다. fixture를 바로잡은 최종 실행과 후보의 내부 로그 위치 수정 후 결과를 위에 기록했다.
 
 ## 6. 하지 않는 것
 

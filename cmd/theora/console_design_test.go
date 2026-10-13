@@ -663,7 +663,7 @@ func TestConsoleDesignProgressScreen(t *testing.T) {
 	requireConsoleSequence(t, mount, "progress.get(t.id)", "p.runID!==t.run_id", "progress.set(t.id,p)", "p.pending&&!pending", "slot.replaceWith(p.node)")
 	requireConsoleText(t, mount, "p.open=!p.open", "if(p.open&&!p.loaded)loadProgress(t.id,p)")
 	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
-	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "await get(", "progress.get(id)!==p", "progressActivity(p,run.events)", "drawLogRun(", "if(!pending)p.final=false", "p.open&&bottom?thread.scrollHeight:top", "p.busy=false")
+	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "await get(", "progress.get(id)!==p", "progressActivity(p,run.events)", "drawLogRun(", "if(!pending)p.final=false", "paintProgress(p)", "p.busy=false")
 	requireConsoleText(t, load, "로그를 불러오지 못했습니다:")
 	requireConsoleText(t, d, "progress.clear()", "p.pending||p.final||(p.open&&!p.loaded)")
 }
@@ -720,7 +720,7 @@ func TestConsoleDesignWiring(t *testing.T) {
 	requireConsoleSequence(t, js, "events.addEventListener('changed',()=>refresh())")
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
-	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "$('design-text')?.value", "$('design-thread')?.scrollTop", "root.innerHTML=", "$('design-text').value=text", "$('design-thread').scrollTop=top")
+	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "$('design-text')?.value", "captureReading($('design-thread'))", "readingClose()", "root.innerHTML=", "$('design-text').value=text", "watchReading(root,position)")
 	requireConsoleText(t, draw, "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintModels();paintFiles();resizeText();loadModels()")
 	requireConsoleText(t, d, "get('/api/settings/models')", "get('/api/settings')", "settings.models_shown", "models||settings.models", "data?.turns?.at(-1)?.model", "select.disabled=!selected", "localStorage.getItem('theora.design.draft')", "localStorage.setItem('theora.design.draft'", "Math.max(image.width,image.height)", "longest>2000", "canvas.toBlob", "mime,0.9", "new TextDecoder('utf-8',{fatal:true})", "files.length>=5", "total>10*1048576||text>256*1024", "blob.size>5*1048576")
 	requireConsoleSequence(t, send, "const choice=$('design-model').value,chosenEffort=$('design-effort').value", "const payload={chat,text}", "payload.model=", "effort:chosenEffort", "await adding", "payload.attachments=files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',payload)")
