@@ -17,6 +17,9 @@ func (e *Engine) Wake() {
 	case e.wake <- struct{}{}:
 	default:
 	}
+	if e.deps.AfterWake != nil {
+		e.deps.AfterWake()
+	}
 }
 
 func (e *Engine) wakeAfter(ctx context.Context, delay time.Duration) {

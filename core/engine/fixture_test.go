@@ -254,6 +254,7 @@ type fixture struct {
 	log           *testLog
 	deps          Deps
 	e             *Engine
+	woken         chan struct{}
 }
 
 func newFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixture {
@@ -272,6 +273,7 @@ func newConfiguredFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, 
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
 	f := &fixture{t: t, ctx: ctx, cancel: cancel, dir: dir, clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}}
+	f.woken = make(chan struct{}, 1)
 	if real {
 		f.openGit()
 	} else {
@@ -316,6 +318,12 @@ func newConfiguredFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, 
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
 	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}, Maestro: Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
+	f.deps.AfterWake = func() {
+		select {
+		case f.woken <- struct{}{}:
+		default:
+		}
+	}
 	f.deps.Limits = fixtureLimits()
 	f.e = New(f.deps)
 	return f
@@ -466,15 +474,44 @@ func (e errWaitLimit) Error() string {
 	return fmt.Sprintf("wait limit %s exceeded; last progress %s ago", e.limit, e.idle)
 }
 
-func waitProgress(check func() bool, progress func() int, step func(), window, limit time.Duration) error {
+// progressStepper separates event-driven steps from the wait's idle/total bounds.
+// value and ended describe the end of the last step, not the last poll.
+type progressStepper struct {
+	wake            <-chan struct{}
+	started, follow bool
+	value           int
+	ended           time.Duration
+}
+
+func (s *progressStepper) run(progress func() int, step func(), start time.Time) {
+	before := progress()
+	signaled := false
+	select {
+	case <-s.wake:
+		signaled = true
+	default:
+	}
+	primary := s.wake == nil || !s.started || signaled || before != s.value || time.Since(start)-s.ended >= time.Second
+	if !primary && !s.follow {
+		return
+	}
+	step()
+	s.value, s.ended = progress(), time.Since(start)
+	// A follow-up cannot generate another follow-up without an independent signal.
+	s.follow = primary && before != s.value
+	s.started = true
+}
+
+func waitProgress(check func() bool, progress func() int, step func(), wake <-chan struct{}, window, limit time.Duration) error {
 	// Timer timestamps and Since use the real clock without a direct time.Now call.
 	start := <-time.After(0)
 	last := time.Duration(0)
 	value := progress()
 	tick := time.NewTicker(5 * time.Millisecond)
 	defer tick.Stop()
+	steps := progressStepper{wake: wake}
 	for {
-		step()
+		steps.run(progress, step, start)
 		if check() {
 			return nil
 		}
@@ -503,7 +540,7 @@ func untilMessage(err error, task graph.Task, logs string) string {
 }
 
 func (f *fixture) until(check func() bool) {
-	if err := waitProgress(check, f.progress, f.tick, waitWindow, 10*time.Minute); err != nil {
+	if err := waitProgress(check, f.progress, f.tick, f.woken, waitWindow, 10*time.Minute); err != nil {
 		f.t.Fatal(untilMessage(err, f.task("t1"), f.log.String()))
 	}
 }
@@ -528,7 +565,7 @@ func (f *fixture) waitJobs() {
 		}
 		return !pending
 	}
-	if err := waitProgress(check, f.progress, func() {}, waitWindow, 10*time.Minute); err != nil {
+	if err := waitProgress(check, f.progress, func() {}, nil, waitWindow, 10*time.Minute); err != nil {
 		f.t.Fatalf("attempts did not stop (%v); logs=%s", err, f.log.String())
 	}
 }

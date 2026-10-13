@@ -11,12 +11,110 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestWaitProgressStepsOnSignals(t *testing.T) {
+	t.Parallel()
+	for _, signal := range []string{"wake", "progress"} {
+		t.Run(signal, func(t *testing.T) {
+			t.Parallel()
+			wake := make(chan struct{}, 1)
+			steps, value, checks := 0, 0, 0
+			var quiet <-chan time.Time
+			sent := false
+			check := func() bool {
+				checks++
+				if !sent {
+					select {
+					case <-quiet:
+						if steps != 1 {
+							t.Fatalf("quiet steps=%d, want 1", steps)
+						}
+						if signal == "wake" {
+							wake <- struct{}{}
+						} else {
+							value--
+						}
+						sent = true
+					default:
+					}
+					return false
+				}
+				if steps != 2 {
+					t.Fatalf("%s did not step on the next poll: steps=%d", signal, steps)
+				}
+				return true
+			}
+			err := waitProgress(check, func() int { return value }, func() {
+				steps++
+				if steps == 1 {
+					quiet = time.After(300 * time.Millisecond)
+				}
+			}, wake, 10*time.Second, 15*time.Second)
+			if err != nil || steps != 2 || checks < 2 {
+				t.Fatalf("err=%v steps=%d checks=%d", err, steps, checks)
+			}
+		})
+	}
+	t.Run("fallback", func(t *testing.T) {
+		t.Parallel()
+		steps := 0
+		var ended time.Time
+		err := waitProgress(func() bool { return steps == 2 }, func() int { return 0 }, func() {
+			steps++
+			if steps == 1 {
+				ended = <-time.After(0)
+			} else if elapsed := time.Since(ended); elapsed < time.Second {
+				t.Fatalf("fallback step after %s, want at least 1s", elapsed)
+			}
+		}, make(chan struct{}, 1), 10*time.Second, 15*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+	})
+	t.Run("one follow-up only", func(t *testing.T) {
+		t.Parallel()
+		steps, value := 0, 0
+		var quiet <-chan time.Time
+		check := func() bool {
+			select {
+			case <-quiet:
+				return true
+			default:
+				return false
+			}
+		}
+		err := waitProgress(check, func() int { return value }, func() {
+			steps++
+			value++ // A repeated warning changes progress on every tick.
+			if steps == 1 {
+				quiet = time.After(300 * time.Millisecond)
+			}
+		}, make(chan struct{}, 1), 10*time.Second, 15*time.Second)
+		if err != nil || steps != 2 {
+			t.Fatalf("err=%v steps=%d, want exactly the first and one follow-up", err, steps)
+		}
+	})
+}
+
+func TestUntilTicksOnEvents(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	ticks := 0
+	f.deps.AfterTick = func() { ticks++ }
+	f.e = New(f.deps)
+	f.done()
+	t.Logf("oneTask lifecycle ticks=%d", ticks)
+	// Measured before: 65 ticks; with event-driven waiting: 7. Allow twice that.
+	if ticks > 14 {
+		t.Fatalf("oneTask lifecycle ticks=%d, want at most 14", ticks)
+	}
+}
+
 func TestWaitProgressFailsOnlyWithoutProgress(t *testing.T) {
 	t.Run("slow with progress", func(t *testing.T) {
 		start := <-time.After(0)
 		progress := func() int { return int(time.Since(start) / (20 * time.Millisecond)) }
 		err := waitProgress(func() bool { return time.Since(start) >= 300*time.Millisecond },
-			progress, func() {}, 50*time.Millisecond, 2*time.Second)
+			progress, func() {}, nil, 50*time.Millisecond, 2*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -28,7 +126,7 @@ func TestWaitProgressFailsOnlyWithoutProgress(t *testing.T) {
 		start := <-time.After(0)
 		steps := 0
 		err := waitProgress(func() bool { return false }, func() int { return 1 },
-			func() { steps++ }, 50*time.Millisecond, 2*time.Second)
+			func() { steps++ }, nil, 50*time.Millisecond, 2*time.Second)
 		var stopped errNoProgress
 		if !errors.As(err, &stopped) {
 			t.Fatalf("got %v, want errNoProgress", err)
@@ -45,7 +143,7 @@ func TestWaitProgressFailsOnlyWithoutProgress(t *testing.T) {
 		start := <-time.After(0)
 		progress := func() int { return int(time.Since(start) / (20 * time.Millisecond)) }
 		err := waitProgress(func() bool { return false }, progress, func() {},
-			50*time.Millisecond, 200*time.Millisecond)
+			nil, 50*time.Millisecond, 200*time.Millisecond)
 		var stopped errWaitLimit
 		if !errors.As(err, &stopped) {
 			t.Fatalf("got %v, want errWaitLimit", err)
@@ -70,7 +168,7 @@ func TestWaitProgressTracksLastChange(t *testing.T) {
 		return -int(elapsed / (20 * time.Millisecond))
 	}
 	err := waitProgress(func() bool { return false }, progress, func() {},
-		50*time.Millisecond, 2*time.Second)
+		nil, 50*time.Millisecond, 2*time.Second)
 	var stopped errNoProgress
 	if !errors.As(err, &stopped) {
 		t.Fatalf("got %v, want errNoProgress", err)
@@ -86,7 +184,7 @@ func TestWaitProgressTracksLastChange(t *testing.T) {
 func TestWaitProgressStepsBeforeCheck(t *testing.T) {
 	steps := 0
 	err := waitProgress(func() bool { return steps == 1 }, func() int { return 0 },
-		func() { steps++ }, 50*time.Millisecond, 200*time.Millisecond)
+		func() { steps++ }, nil, 50*time.Millisecond, 200*time.Millisecond)
 	if err != nil || steps != 1 {
 		t.Fatalf("err=%v steps=%d, want immediate success after one step", err, steps)
 	}

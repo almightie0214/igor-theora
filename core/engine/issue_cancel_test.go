@@ -64,7 +64,7 @@ func TestE2EIssueCloseCancellationKeepsFailureNote(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			if err := waitProgress(func() bool { return ctx.Err() != nil }, f.progress, tick, waitWindow, 10*time.Minute); err != nil {
+			if err := waitProgress(func() bool { return ctx.Err() != nil }, f.progress, tick, nil, waitWindow, 10*time.Minute); err != nil {
 				t.Fatal(err)
 			}
 			f.waitJobs()

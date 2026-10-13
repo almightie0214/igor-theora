@@ -148,6 +148,8 @@ type Deps struct {
 	BuildCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	// AfterTick observes completed ticks; it does not participate in scheduling.
 	AfterTick func()
+	// AfterWake observes Wake calls; it does not participate in scheduling.
+	AfterWake func()
 }
 
 type taskKey struct{ goal, task string }

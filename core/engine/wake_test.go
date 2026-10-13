@@ -11,6 +11,25 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestWakeCallsAfterWake(t *testing.T) {
+	t.Parallel()
+	calls := 0
+	e := &Engine{wake: make(chan struct{}, 1)}
+	e.deps.AfterWake = func() {
+		calls++
+		if len(e.wake) != 1 {
+			t.Error("AfterWake ran before the channel send")
+		}
+	}
+	e.Wake()
+	e.Wake() // The second send coalesces, but the observer still runs.
+	if calls != 2 || len(e.wake) != 1 {
+		t.Fatalf("calls=%d queued=%d, want 2 and 1", calls, len(e.wake))
+	}
+	e.deps.AfterWake = nil
+	e.Wake()
+}
+
 func runForWake(t *testing.T, f *fixture) <-chan graph.Status {
 	states := make(chan graph.Status, 64)
 	f.deps.AfterTick = func() {
