@@ -40,7 +40,7 @@ func (j *testJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQue
 
 func relevantFixture(t *testing.T) (*fixture, *testJudge) {
 	f := newFixture(t, oneTask(), nil)
-	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\nOffline digest\n")
+	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n")
 	for i := 0; i < 12; i++ {
 		f.write(fmt.Sprintf("src/f%02d.go", i), "package src\nfunc value() string { return \"SECRET\" }\n")
 	}

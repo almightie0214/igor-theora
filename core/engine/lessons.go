@@ -4,12 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
@@ -24,8 +29,11 @@ type lessonsNote struct {
 	Text  string        `json:"lessons_text"`
 }
 type lessonsGiven struct {
-	Digest string   `json:"digest"`
-	Pairs  []string `json:"pairs"`
+	Digest   string             `json:"digest"`
+	Pairs    []string           `json:"pairs"`
+	Types    []string           `json:"types"`
+	Scores   map[string]float64 `json:"scores,omitempty"`
+	Fallback string             `json:"fallback"`
 }
 
 func (e *Engine) lessonsDir() string {
@@ -44,11 +52,16 @@ func (e *Engine) readLessons(ctx context.Context, a *attemptState, _ string) str
 		return text
 	}
 	body, through := e.localDigest(a)
+	given := &lessonsGiven{Digest: through, Types: []string{}}
+	if body != "" {
+		body = e.pickLessons(ctx, a, body, given)
+	}
 	pairs, err := e.lessonPairs()
 	if err != nil {
 		e.lessonsWarn(a, err.Error())
 	}
 	ids := selectLessons(a.task, pairs)
+	given.Pairs = ids
 	if len(ids) > 0 {
 		body += "\n\n# Lessons from the same files\n\n"
 		for _, id := range ids {
@@ -57,12 +70,105 @@ func (e *Engine) readLessons(ctx context.Context, a *attemptState, _ string) str
 	}
 	body = strings.TrimSpace(body)
 	if a.stage == "prepare" && a.runID != 0 {
-		note := lessonsNote{Given: &lessonsGiven{Digest: through, Pairs: ids}, Text: body}
+		note := lessonsNote{Given: given, Text: body}
 		if err := e.writeNote(ctx, a.runID, note); err != nil {
 			e.lessonsWarn(a, err.Error())
 		}
 	}
 	return body
+}
+
+type lessonType struct {
+	id, text, when string
+	count          int
+}
+
+func splitLessonTypes(body string) (string, []lessonType) {
+	parts := strings.Split("\n"+body, "\n## ")
+	types := []lessonType{}
+	for _, block := range parts[1:] {
+		heading, tail, _ := strings.Cut(block, "\n")
+		id, count, _ := strings.Cut(strings.TrimSpace(heading), " (")
+		n, _ := strconv.Atoi(strings.TrimSuffix(count, ")"))
+		_, condition, _ := strings.Cut(tail, "- When: ")
+		when, _, _ := strings.Cut(condition, "\n")
+		types = append(types, lessonType{id: id, count: n, when: strings.TrimSpace(when), text: "## " + strings.TrimSpace(block)})
+	}
+	return strings.TrimSpace(parts[0]), types
+}
+
+func (e *Engine) pickLessons(ctx context.Context, a *attemptState, body string, given *lessonsGiven) string {
+	intro, types := splitLessonTypes(body)
+	var err error
+	if a.stage != "prepare" || a.runID == 0 {
+		err = errors.New("not_prepare")
+	} else if !e.judgeReady() {
+		err = ErrJudgeOff
+	} else if len(types) > 0 {
+		given.Scores, err = e.lessonScores(ctx, a, types)
+	}
+	if err != nil {
+		given.Fallback = err.Error()
+		e.deps.Logger.Warn("lessons judge skipped", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "reason", given.Fallback)
+		intro = string([]rune(intro)[:min(lessonsFallbackRunes, utf8.RuneCountInString(intro))])
+	}
+	sort.Slice(types, func(i, j int) bool {
+		left, right := types[i], types[j]
+		if given.Scores[left.id] != given.Scores[right.id] {
+			return given.Scores[left.id] > given.Scores[right.id]
+		}
+		if left.count != right.count {
+			return left.count > right.count
+		}
+		return left.id < right.id
+	})
+	for _, typ := range types {
+		if err == nil && given.Scores[typ.id] < .7 {
+			continue
+		}
+		next := strings.TrimSpace(intro + "\n\n" + typ.text)
+		if err != nil && utf8.RuneCountInString(next) > lessonsFallbackRunes {
+			continue
+		}
+		intro = next
+		given.Types = append(given.Types, typ.id)
+	}
+	return intro
+}
+
+func (e *Engine) lessonScores(ctx context.Context, a *attemptState, types []lessonType) (map[string]float64, error) {
+	questions := make([]codex.JudgeQuestion, 0, len(types))
+	for _, typ := range types {
+		questions = append(questions, codex.JudgeQuestion{ID: typ.id,
+			Instructions: "Does this Task match this condition? " + typ.when, True: "matches", False: "does not match"})
+	}
+	start := e.deps.Clock.Now()
+	bounded, cancel := e.deps.Clock.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	text := []rune(a.task.Spec)
+	var answers map[string]float64
+	err := e.judgeCall(bounded, "lessons", a.task.GoalID, a.task.ID, a.runID, func(ctx context.Context) (codex.JudgeUsage, error) {
+		var usage codex.JudgeUsage
+		var err error
+		answers, usage, err = e.deps.Judge.Nouls(ctx, "# Task\n"+string(text[:min(6000, len(text))]), questions)
+		if ctx.Err() != nil || e.deps.Clock.Now().Sub(start) >= 60*time.Second {
+			return usage, fmt.Errorf("selection exceeded 60 seconds")
+		}
+		if err != nil {
+			return usage, err
+		}
+		for _, q := range questions {
+			value, ok := answers[q.ID]
+			if !ok || !(value >= 0 && value <= 1) {
+				return usage, fmt.Errorf("judge omitted or returned invalid answer")
+			}
+		}
+		return usage, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return answers, nil
 }
 
 func (e *Engine) lessonSnapshot(ctx context.Context, a *attemptState) (string, bool, error) {
