@@ -125,6 +125,7 @@ func TestRelevantFilesPacketSection(t *testing.T) {
 
 func checkRelevantRanking(t *testing.T, f *fixture, j *testJudge, a *attemptState, wantNote *relevantNote) {
 	note := relevantFromEvents(relevantEvents(t, f, f.runs("t1")[0]))
+	wantNote.BaseCommit = a.base
 	// Expanded audit fields have independent full assertions in TestRelevantSelectionNote.
 	wantNote.Input, wantNote.Selection = note.Input, note.Selection
 	wantNote.Probabilities, wantNote.Bonuses = note.Probabilities, note.Bonuses
@@ -413,6 +414,8 @@ func TestRelevantFilesOnlyForNewConversation(t *testing.T) {
 			t.Fatalf("continued conversation classified: %v", err)
 		}
 		a.conversation = nil
+		// Rejection starts a new attempt; a repeated prepare in this attempt uses its snapshot.
+		a.task.Attempt++
 		a.packet.Previous = &agent.PreviousAttempt{InheritedWorktree: "yes", Failure: "review_rejected"}
 		if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
 			t.Fatal(err)

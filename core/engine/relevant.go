@@ -18,6 +18,7 @@ type Judge interface {
 }
 
 type relevantNote struct {
+	BaseCommit    string             `json:"base_commit,omitempty"`
 	Paths         []string           `json:"paths,omitempty"`
 	Scores        []float64          `json:"scores,omitempty"`
 	Candidates    int                `json:"candidates"`
@@ -38,6 +39,20 @@ type relevantNote struct {
 func (e *Engine) selectRelevant(ctx context.Context, a *attemptState) error {
 	a.packet.RelevantFiles = ""
 	if a.round != 1 || a.conversation != nil || curatorTask(a.task.GoalID) {
+		return nil
+	}
+	stored, base, err := e.relevantRecord(ctx, a)
+	if err != nil {
+		return err
+	}
+	if stored != nil {
+		stored.BaseCommit = base
+		section, err := e.relevantSectionAt(ctx, stored, base)
+		if err != nil {
+			return err
+		}
+		a.packet.RelevantFiles = section
+		e.relevantNote(ctx, a, "relevant_files", stored)
 		return nil
 	}
 	start := e.deps.Clock.Now()
@@ -67,7 +82,7 @@ func (e *Engine) relevantNote(ctx context.Context, a *attemptState, key string, 
 }
 
 func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNote, string, error) {
-	note := relevantNote{Selection: "judge_error"}
+	note := relevantNote{Selection: "judge_error", BaseCommit: a.base}
 	start := e.deps.Clock.Now()
 	if err := e.prepareJudgeInput(ctx, a); err != nil {
 		return note, "", err
