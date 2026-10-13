@@ -31,7 +31,7 @@ func TestTellFailureLimit(t *testing.T) {
 	f.waitJobs()
 	f.until(func() bool {
 		runs := runsAt(f.runs("t1"), "maestro")
-		return len(runs) == 8 && runs[7].Status == "failed"
+		return len(runs) == 13 && runs[12].Status == "failed"
 	})
 	f.waitJobs()
 	f.tick()
@@ -39,7 +39,7 @@ func TestTellFailureLimit(t *testing.T) {
 	// A process replacement must not reset the failure count for this note.
 	f.e = New(f.deps)
 	f.tick()
-	if f.provider.count("t1/maestro") != 8 {
+	if f.provider.count("t1/maestro") != 13 {
 		t.Fatal("restart retriggered exhausted tell")
 	}
 	f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
@@ -50,20 +50,21 @@ func TestTellFailureLimit(t *testing.T) {
 	}
 	f.until(func() bool {
 		runs := runsAt(f.runs("t1"), "maestro")
-		return len(runs) == 9 && runs[8].Status == "succeeded"
+		return len(runs) == 14 && runs[13].Status == "succeeded"
 	})
 	f.waitJobs()
 	for i := 0; i < 3; i++ {
 		f.tick()
 	}
-	if f.provider.count("t1/maestro") != 9 {
+	if f.provider.count("t1/maestro") != 14 {
 		t.Fatal("succeeded tell retriggered")
 	}
 }
 
 func checkTellLimit(t *testing.T, f *fixture, triggerRun int64) {
 	runs := runsAt(f.runs("t1"), "maestro")
-	if len(runs) != 8 || f.provider.count("t1/maestro") != 8 {
+	// Three tell failures plus ten automatic failures; the tell cap stays three.
+	if len(runs) != 13 || f.provider.count("t1/maestro") != 13 {
 		t.Fatalf("tell limit: %+v", runs)
 	}
 	for _, run := range runs {
@@ -79,7 +80,7 @@ func checkTellLimit(t *testing.T, f *fixture, triggerRun int64) {
 	if err != nil || len(lastEvents) == 0 || events[1].Seq <= lastEvents[len(lastEvents)-1].Seq {
 		t.Fatalf("limit event order: %+v %v", lastEvents, err)
 	}
-	automaticEvents, err := f.db.Events(f.ctx, runs[7].ID)
+	automaticEvents, err := f.db.Events(f.ctx, runs[12].ID)
 	if err != nil || events[2].Seq <= automaticEvents[len(automaticEvents)-1].Seq {
 		t.Fatalf("automatic limit event order: %+v %v", automaticEvents, err)
 	}
@@ -106,12 +107,12 @@ func TestTellCompactionFailureLimit(t *testing.T) {
 	f.waitJobs()
 	f.until(func() bool {
 		runs := runsAt(f.runs("t1"), "maestro")
-		return len(runs) == 8 && runs[7].Status == "failed"
+		return len(runs) == 13 && runs[12].Status == "failed"
 	})
 	f.waitJobs()
 	f.tick()
 	runs := runsAt(f.runs("t1"), "maestro")
-	if len(runs) != 8 {
+	if len(runs) != 13 {
 		t.Fatalf("compaction runs: %+v", runs)
 	}
 	for _, run := range runs {
@@ -125,7 +126,7 @@ func TestTellCompactionFailureLimit(t *testing.T) {
 	}
 	f.e = New(f.deps)
 	f.tick()
-	if len(runsAt(f.runs("t1"), "maestro")) != 8 {
+	if len(runsAt(f.runs("t1"), "maestro")) != 13 {
 		t.Fatal("restart retriggered compaction failures")
 	}
 }
