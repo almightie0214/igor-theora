@@ -131,21 +131,26 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	defer cancel()
 	turnErr := e.finishDesignTurn(writeCtx, turn, a.runID, a.result, meta, err)
-	stopped, stopErr := e.designStopped(writeCtx, turn.ChatID, turn.ID)
+	// Keep the linked run open until worktree cleanup has completed.
+	treeErr := e.removeTaskTree(writeCtx, a.worktree, "")
+	cancel()
+	// File cleanup must not consume the deadline for recording the final run.
+	finalCtx, finalCancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer finalCancel()
+	stopped, stopErr := e.designStopped(finalCtx, turn.ChatID, turn.ID)
 	if stopped {
+		turnErr = errors.Join(turnErr, e.deps.Store.FinishStoppedDesignTurn(finalCtx, turn.ID, a.runID, meta))
+	}
+	if stopped || ctx.Err() != nil {
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: context.Canceled}
-		turnErr = errors.Join(turnErr, e.deps.Store.FinishStoppedDesignTurn(writeCtx, turn.ID, a.runID, meta))
 	}
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
 		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, "design", err)
 		e.providerMu.Unlock()
 	}
-	// Keep the linked run open until worktree cleanup has completed.
-	treeErr := e.removeTaskTree(writeCtx, a.worktree, "")
-	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(writeCtx, a, err, ""))
+	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(finalCtx, a, err, ""))
 }
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -317,6 +318,114 @@ func testDesignStopAtStart(t *testing.T) {
 	}
 	if row := readDesignTurn(t, f, turn); row.RunID != 0 || row.Error != store.DesignTurnStopped {
 		t.Fatal(row)
+	}
+}
+
+func TestDesignTurnCleanupDeadline(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "cleanup deadline")
+	entered, treeEntered, release := make(chan struct{}, 1), make(chan struct{}, 1), make(chan struct{})
+	defer close(release)
+	f.e.deps.Git = designTreeGit{Git: f.git, entered: treeEntered, release: release}
+	f.provider.set("/designer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			r := response(toolCall("list_dir", map[string]any{"path": "."}))
+			r.Provider, r.Model = "codex", "designer"
+			return r, nil
+		}
+		entered <- struct{}{}
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.tick()
+	awaitSignal(t, entered)
+	id := f.e.designer.runID
+	stopDesign(t, f, turn)
+	f.tick()
+	awaitSignal(t, treeEntered)
+	// The injected cleanup context really expires; it cannot be reused to write.
+	f.clock.advance(31 * time.Second)
+	select {
+	case err := <-f.e.designer.done:
+		f.e.designer.done <- err
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal("cleanup error lost", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("designer did not finish after cleanup deadline")
+	}
+	if err := f.e.collectDesigner(); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+	if f.e.designer != nil {
+		t.Fatal("finished job remains")
+	}
+	checkDesignStopRunUsage(t, f, id)
+	row := readDesignTurn(t, f, turn)
+	if row.Error != store.DesignTurnStopped || row.RunID != id || row.Uncached != 3 || row.Output != 3 || row.ContextUsed != 5 || row.AnsweredAt.IsZero() {
+		t.Fatal(row)
+	}
+}
+
+func TestDesignTurnStopDuringCleanup(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "stop during cleanup")
+			treeEntered, release := make(chan struct{}, 1), make(chan struct{})
+			defer close(release)
+			f.e.deps.Git = designTreeGit{Git: f.git, entered: treeEntered, release: release}
+			f.provider.set("/designer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					r := response(toolCall("list_dir", map[string]any{"path": "."}))
+					r.Provider, r.Model = "codex", "designer"
+					return r, nil
+				}
+				if kind == graph.ProviderRejected {
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "rejected"}
+				}
+				return codex.Response{}, codex.ErrProviderUnavailable
+			})
+			f.tick()
+			awaitSignal(t, treeEntered)
+			id := f.e.designer.runID
+			pending, err := f.db.PendingDesignTurn(f.ctx)
+			if err != nil || pending == nil || pending.ID != turn.ID {
+				t.Fatal(pending, err)
+			}
+			run, err := f.db.LastRun(f.ctx, designRef(), "design")
+			if err != nil || run.Status != "running" {
+				t.Fatal(run, err)
+			}
+			paused := f.e.authPaused // A provider rejection may already have paused admission.
+			stopDesign(t, f, turn)
+			stoppedAt := readDesignTurn(t, f, turn).AnsweredAt
+			// Check both a tick-cancelled job and durable intent before another tick.
+			if kind == graph.ProviderUnavailable {
+				f.tick()
+			}
+			release <- struct{}{}
+			finishDesigner(t, f)
+			checkStoppedDesign(t, f, turn, id)
+			row := readDesignTurn(t, f, turn)
+			if row.AnsweredModel != "codex/designer" || row.ContextUsed != 5 || row.ContextWindow != 166667 || !row.AnsweredAt.Equal(stoppedAt) || row.Uncached != 3 || row.Output != 3 {
+				t.Fatal(row)
+			}
+			checkDesignStopRunUsage(t, f, id)
+			if f.e.authPaused != paused {
+				t.Fatal("stop finalization changed admission's existing auth state")
+			}
+		})
+	}
+}
+
+func checkDesignStopRunUsage(t *testing.T, f *fixture, id int64) {
+	run, err := f.db.LastRun(f.ctx, designRef(), "design")
+	if err != nil || run.ID != id || run.Status != "interrupted" || run.Failure != graph.Interrupted || run.FinishedAt.IsZero() || run.Usage != (store.Usage{Input: 5, CachedInput: 2, Output: 3}) {
+		t.Fatal(run, err)
 	}
 }
 
