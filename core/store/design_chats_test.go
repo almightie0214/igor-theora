@@ -137,7 +137,7 @@ func TestStoreSetDesignTurnRun(t *testing.T) {
 				designError(t, s.FailDesignTurn(ctx, id, 17, "failed", DesignTurnMeta{}), nil)
 			}
 			_, before := readDesignChat(t, s, chat)
-			designError(t, s.SetDesignTurnRun(ctx, id, 99), nil)
+			designError(t, s.SetDesignTurnRun(ctx, id, 99), ErrDesignTurnNotPending)
 			_, after := readDesignChat(t, s, chat)
 			if !reflect.DeepEqual(before, after) {
 				t.Fatal(before, after)
