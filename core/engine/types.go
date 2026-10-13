@@ -172,6 +172,10 @@ type attemptRun struct {
 }
 
 type Engine struct {
+	remote struct {
+		mu   sync.Mutex
+		name string
+	}
 	deps                    Deps
 	issueMu                 sync.Mutex // guards the Goal lock map
 	issueLocks              map[string]*sync.Mutex

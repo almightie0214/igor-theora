@@ -3,6 +3,8 @@ package engine
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
 	"net/url"
 	"path/filepath"
 
@@ -12,6 +14,106 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 	_ "modernc.org/sqlite"
 )
+
+func TestMainRemoteRemembered(t *testing.T) {
+	t.Parallel()
+	t.Run("success and moving head", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, nil, nil)
+		next := f.commit(map[string]string{"next.txt": "next\n"})
+		for i, want := range []string{f.base, next, next} {
+			if i == 1 {
+				f.moveMain(next)
+			}
+			head, err := f.e.goalHead(f.ctx, "g1")
+			if err != nil || head != want {
+				t.Fatalf("goalHead call %d = %q, %v; want %q", i+1, head, err, want)
+			}
+		}
+		if calls := f.calls("Upstream"); len(calls) != 1 {
+			t.Fatalf("Upstream calls = %v; want one", calls)
+		}
+		calls := f.calls("RemoteHead")
+		if len(calls) != 3 {
+			t.Fatalf("RemoteHead calls = %v; want three", calls)
+		}
+		for _, call := range calls {
+			if call != "RemoteHead [fixture main]" {
+				t.Fatalf("unexpected remote lookup: %s", call)
+			}
+		}
+	})
+	t.Run("upstream error is not remembered", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, nil, nil)
+		wantErr := errors.New("upstream lookup failed")
+		f.failNext("Upstream", wantErr)
+		if head, err := f.e.goalHead(f.ctx, "g1"); head != "" || !errors.Is(err, wantErr) {
+			t.Fatalf("first goalHead = %q, %v; want upstream error", head, err)
+		}
+		if calls := f.calls("RemoteHead"); len(calls) != 0 {
+			t.Fatalf("RemoteHead called after upstream error: %v", calls)
+		}
+		for i := 0; i < 2; i++ {
+			if head, err := f.e.goalHead(f.ctx, "g1"); err != nil || head != f.base {
+				t.Fatalf("goalHead after error = %q, %v; want %q", head, err, f.base)
+			}
+		}
+		if calls := f.calls("Upstream"); len(calls) != 2 {
+			t.Fatalf("Upstream calls = %v; want failed lookup and one successful lookup", calls)
+		}
+	})
+	t.Run("absent upstream is not remembered", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t, nil, nil)
+		g := f.git.(*fakeGit)
+		g.state.mu.Lock()
+		delete(g.state.tracking, "main")
+		g.state.mu.Unlock()
+		if head, err := f.e.goalHead(f.ctx, "g1"); head != "" || err == nil || err.Error() != "main requires an upstream for main" {
+			t.Fatalf("goalHead without upstream = %q, %v", head, err)
+		}
+		if calls := f.calls("RemoteHead"); len(calls) != 0 {
+			t.Fatalf("RemoteHead called without upstream: %v", calls)
+		}
+		f.moveMain(f.base)
+		if head, err := f.e.goalHead(f.ctx, "g1"); err != nil || head != f.base {
+			t.Fatalf("goalHead after upstream added = %q, %v; want %q", head, err, f.base)
+		}
+		if calls := f.calls("Upstream"); len(calls) != 2 {
+			t.Fatalf("Upstream calls = %v; want absent lookup and successful lookup", calls)
+		}
+	})
+}
+
+func TestMainRemoteConcurrent(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, nil, nil)
+	start := make(chan struct{})
+	results := make(chan error, 8)
+	for i := 0; i < cap(results); i++ {
+		go func() {
+			<-start
+			head, err := f.e.goalHead(f.ctx, "g1")
+			if err == nil && head != f.base {
+				err = fmt.Errorf("head = %q; want %q", head, f.base)
+			}
+			results <- err
+		}()
+	}
+	close(start)
+	for i := 0; i < cap(results); i++ {
+		if err := <-results; err != nil {
+			t.Error(err)
+		}
+	}
+	if calls := f.calls("Upstream"); len(calls) != 1 {
+		t.Fatalf("concurrent Upstream calls = %v; want one", calls)
+	}
+	if calls := f.calls("RemoteHead"); len(calls) != cap(results) {
+		t.Fatalf("concurrent RemoteHead calls = %v; want %d", calls, cap(results))
+	}
+}
 
 func (f *fixture) gitOK(args ...string) bool {
 	_, err := f.gitResult(context.Background(), args...)
