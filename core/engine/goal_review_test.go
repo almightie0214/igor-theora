@@ -16,6 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func twoReviewTasks() []graph.Task {
@@ -168,12 +169,29 @@ func TestE2EGoalReviewPassCompletesTask(t *testing.T) {
 func TestE2EGoalReviewRunRetriedWhenInterrupted(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), nil)
+	entered, release := make(chan struct{}), make(chan struct{})
 	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		if n == 0 {
+			close(entered)
+			select {
+			case <-release:
+			case <-ctx.Done():
+			}
 			return codex.Response{}, context.Canceled
 		}
 		return passReview(), nil
 	})
+	f.until(func() bool {
+		select {
+		case <-entered:
+			return true
+		default:
+			return false
+		}
+	})
+	// Hold new admission so a fast retry cannot hide the first finished run.
+	setControl(t, f, store.ControlStopped, "")
+	close(release)
 	f.until(func() bool { runs := f.runs("goal-review"); return len(runs) == 1 && runs[0].Status != "running" })
 	task := f.task("goal-review")
 	if task.Attempt != 0 || task.Status != graph.ReadyStatus || len(f.e.active) != 0 {
@@ -182,6 +200,7 @@ func TestE2EGoalReviewRunRetriedWhenInterrupted(t *testing.T) {
 	if f.runs(task.ID)[0].Result != "" {
 		t.Fatal("interrupted review has result")
 	}
+	setControl(t, f, store.ControlRunning, "")
 	f.done()
 	runs := f.runs(task.ID)
 	if len(runs) != 2 || runs[1].Status != "succeeded" || f.task(task.ID).Attempt != 0 {

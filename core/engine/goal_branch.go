@@ -20,6 +20,11 @@ func (e *Engine) goalHead(ctx context.Context, goal string) (string, error) {
 }
 
 func (e *Engine) mainRemote(ctx context.Context) (string, error) {
+	e.remote.mu.Lock()
+	defer e.remote.mu.Unlock()
+	if e.remote.name != "" {
+		return e.remote.name, nil
+	}
 	remote, ok, err := e.deps.Git.Upstream(ctx, e.deps.Branch)
 	if err != nil {
 		return "", err
@@ -27,6 +32,7 @@ func (e *Engine) mainRemote(ctx context.Context) (string, error) {
 	if !ok {
 		return "", fmt.Errorf("main requires an upstream for %s", e.deps.Branch)
 	}
+	e.remote.name = remote
 	return remote, nil
 }
 
