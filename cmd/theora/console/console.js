@@ -776,7 +776,7 @@ function taskFacts(task) {
  const facts=$('detail-facts'), html=V.detailFacts(task);
  if(facts.innerHTML!==html)facts.innerHTML=html;
  // Only visibility changes on a wake: keep compose, input, draft and open state.
- const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running';
+ const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running' && task.stage!=='goal_review';
  compose.querySelector('[data-action="answer"]').hidden=!answer;
  compose.querySelector('[data-action="tell"]').hidden=!tell;
  const grant=task.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));

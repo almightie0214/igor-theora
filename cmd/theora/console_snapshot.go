@@ -346,18 +346,24 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			row := consoleTaskRow(t, edges, append(sources, tasks...))
 			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
 			row["updated_at"] = times[g.ID+"/"+t.ID]
-			if run, ok := active[g.ID+"/"+t.ID]; ok && t.Status == graph.Running {
-				row["stage"], row["round"] = run.Stage, run.Round
-				if mergedTreeGate(run) {
-					row["stage"] = "merge"
-				}
-			}
+			run, ok := active[g.ID+"/"+t.ID]
+			consoleRunStage(row, t, run, ok)
 			ts = append(ts, row)
 		}
 		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
 	}
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
 	return gs, ts, nil
+}
+
+func consoleRunStage(row consoleRow, t graph.Task, run store.Run, ok bool) {
+	if !ok || !(t.Status == graph.Running || t.Status == graph.ReadyStatus && run.Stage == "goal_review") {
+		return
+	}
+	row["status"], row["stage"], row["round"] = graph.Running, run.Stage, run.Round
+	if mergedTreeGate(run) {
+		row["stage"] = "merge"
+	}
 }
 
 func goalIssueWait(g graph.Goal) bool {
