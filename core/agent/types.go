@@ -66,6 +66,7 @@ type Spec struct {
 	Lessons string
 	// Skills holds the role's guidance snapshot, populated at the start of Run.
 	Skills      []Skill
+	Images      []codex.Image
 	Fallback    []codex.Target
 	PriorTarget codex.TargetAccount
 	Prior       *Conversation
@@ -117,6 +118,10 @@ type Result struct {
 	RejectedDigest *Digest
 	Conversation   Conversation
 	Usage          codex.Usage
+	Last           struct {
+		Provider, Model string
+		Input           int
+	}
 }
 
 // Digest is the complete local lessons edition returned by submit_digest.

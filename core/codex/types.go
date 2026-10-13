@@ -2,6 +2,7 @@
 package codex
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,6 +43,13 @@ type Request struct {
 type Item struct {
 	Kind, Role, Text, CallID, Name, Arguments, Output string
 	Raw                                               json.RawMessage
+	// Images are input parts of user messages only.
+	Images []Image
+}
+
+type Image struct {
+	Mime string
+	Data []byte
 }
 
 type ToolSpec struct {
@@ -138,8 +146,14 @@ func (i Item) MarshalJSON() ([]byte, error) {
 		if i.Role == "assistant" {
 			kind = "output_text"
 		}
-		return json.Marshal(map[string]any{"type": i.Kind, "role": i.Role,
-			"content": []any{map[string]string{"type": kind, "text": i.Text}}})
+		content := []any{map[string]string{"type": kind, "text": i.Text}}
+		if i.Role == "user" {
+			for _, image := range i.Images {
+				content = append(content, map[string]string{"type": "input_image",
+					"image_url": "data:" + image.Mime + ";base64," + base64.StdEncoding.EncodeToString(image.Data)})
+			}
+		}
+		return json.Marshal(map[string]any{"type": i.Kind, "role": i.Role, "content": content})
 	case "function_call":
 		return json.Marshal(map[string]string{"type": i.Kind, "call_id": i.CallID, "name": i.Name, "arguments": i.Arguments})
 	case "function_call_output":
@@ -151,13 +165,16 @@ func (i Item) MarshalJSON() ([]byte, error) {
 
 func (i *Item) UnmarshalJSON(raw []byte) error {
 	var v struct {
-		Type      string                  `json:"type"`
-		Role      string                  `json:"role"`
-		CallID    string                  `json:"call_id"`
-		Name      string                  `json:"name"`
-		Arguments string                  `json:"arguments"`
-		Output    string                  `json:"output"`
-		Content   []struct{ Text string } `json:"content"`
+		Type      string `json:"type"`
+		Role      string `json:"role"`
+		CallID    string `json:"call_id"`
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+		Output    string `json:"output"`
+		Content   []struct {
+			Type, Text string
+			ImageURL   string `json:"image_url"`
+		} `json:"content"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return errors.New("invalid response item JSON")
@@ -165,13 +182,33 @@ func (i *Item) UnmarshalJSON(raw []byte) error {
 	*i = Item{Kind: v.Type, Role: v.Role, CallID: v.CallID, Name: v.Name, Arguments: v.Arguments, Output: v.Output}
 	var text strings.Builder
 	for _, part := range v.Content {
-		text.WriteString(part.Text)
+		if i.Kind == "message" && i.Role == "user" && part.Type == "input_image" {
+			image, err := decodeImage(part.ImageURL)
+			if err != nil {
+				return err
+			}
+			i.Images = append(i.Images, image)
+		} else {
+			text.WriteString(part.Text)
+		}
 	}
 	i.Text = text.String()
 	if i.Kind == "reasoning" {
 		i.Raw = append(json.RawMessage(nil), raw...)
 	}
 	return nil
+}
+
+func decodeImage(url string) (Image, error) {
+	mime, data, ok := strings.Cut(url, ";base64,")
+	if !ok || !strings.HasPrefix(mime, "data:") || len(mime) == len("data:") {
+		return Image{}, errors.New("invalid input image data URL")
+	}
+	decoded, err := base64.StdEncoding.DecodeString(data)
+	if err != nil {
+		return Image{}, fmt.Errorf("decode input image base64: %w", err)
+	}
+	return Image{Mime: strings.TrimPrefix(mime, "data:"), Data: decoded}, nil
 }
 
 func requestBody(req Request) ([]byte, error) {

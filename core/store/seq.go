@@ -23,6 +23,10 @@ func ensureDisplayColumns(db *sql.DB) error {
 		{"runs", "progress", "TEXT"},
 		{"tasks", "brief", "TEXT NOT NULL DEFAULT ''"},
 		{"quotas", "credit_state", "TEXT NOT NULL DEFAULT ''"},
+		{"design_turns", "model", "TEXT NOT NULL DEFAULT ''"},
+		{"design_turns", "answered_model", "TEXT NOT NULL DEFAULT ''"},
+		{"design_turns", "context_used", "INTEGER NOT NULL DEFAULT 0"},
+		{"design_turns", "context_window", "INTEGER NOT NULL DEFAULT 0"},
 	} {
 		found, err := columnExists(db, column.table, column.name)
 		if err != nil {

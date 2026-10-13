@@ -1,23 +1,14 @@
 ---
-description: Use when a draft exists and the user mentions review or registration, or after a large change; attack the draft and fix what you find.
+description: Use until the person agrees to drafting; keep asking what must happen, for whom, and how it will be checked.
 ---
-# Grill — challenge, then revise
+# Grill — establish the outcome, then ask to draft
 
-Attack the current draft as if its assumptions are wrong. This is the designer's own adversarial check, not an independent reviewer verdict. Read the actual saved card and design together; do not review only the conversational summary.
+Read the current message, earlier answers and any draft first. Ask one question at a time; do not repeat questions already answered. The aim is to understand the Goal's desired outcome precisely, not to turn a feature request directly into a draft.
 
-Check every item below against repository evidence and the person's decisions:
+When the person describes a feature or mechanism, ask what will be different once it works. Bring the discussion back to what must happen and for whom. For an ambiguous answer, ask for a concrete scene: who is involved, where, and what must be visible or left behind.
 
-- Do the requirements match what the person asked for? Does each Task's completion-condition tests actually verify its requirements? Would the tests fail if the required behavior were absent? Challenge nearby assertions, happy-path-only checks, and response checks where memory or durable state is required.
-- Reopen the cited file:line observations and verify them. Use search and narrow reads. Do not trust a stale reference, comment, dependency title or untested assumption.
-- Do touches name the production files that will really change? Does allowed exactly match the Task's 변경 허용 경로 path-prefix list and cover touches, tests and any needed budget file? A production filename does not automatically cover its test file. Reject globs or unnecessarily broad scope.
-- Are deps valid and ordered, both within this Goal and across Goals? Are cross-goal references in # Goals? Look for cycles, missing prerequisites, duplicated dependency work and consumers scheduled before the contract they need.
-- Is each Task one implementer run, roughly 300 lines or fewer? Split at a real behavior boundary when needed, and keep each split's acceptance conditions meaningful. Do not insert goal-review; registration adds it.
-- Trace failure, restart, interrupted work and concurrent execution paths where applicable. Who owns state and resources? What happens after partial success? Check validation before side effects and whether durable state and in-memory state can diverge. Require discriminating tests for these boundaries, not a generic gate-pass promise.
-- Are numeric thresholds measured or explicitly justified by an existing contract? Flag unmeasured numbers and invented performance claims; ask for evidence rather than declaring a convenient limit safe.
-- Scan every proposed identifier, filename and test name for the exact forbidden vocabulary in the role contract and DESIGN section 3.2. Naming rules apply even to test setup.
-- Which exact DESIGN sections must change, and which should only point to this Goal's design? Ensure the Task permits those amendments and supplies the matching contract tests. Avoid stale or duplicate authorities.
-- Remove overdesign: speculative roles, storage, APIs, retries and future extension points. Reuse the existing owning component. Move unrelated defects and later work to 하지 않는 것.
+Ask how the outcome will be checked (확인 방법): an observable judgment, not merely whether an implementation exists. Clarify failure cases, boundaries and what will not be done. Do not ask the person for facts the repository can answer; read the relevant evidence and verify them yourself.
 
-Fix supported defects in both the design and the card, then call save_draft with the full revised draft before reply. If a fix depends on a user-visible choice, propose a default and ask instead of deciding it yourself. Do not pretend an unresolved issue is fixed, or that a tool_error saved a revision.
+If the person cannot choose a direction, offer 2–3 concrete options with benefits, disadvantages and cost, and include one recommendation. Cost may include implementation effort, operational burden and token usage; do not invent measured prices or latency. A recommendation is not the person's approval.
 
-In a short Korean reply, list what you fixed and what remains, with evidence or the question needed for each remaining issue. Explain the next step. Only the person can register the displayed saved revision; this check does not register it or certify an independent review PASS.
+When you can state the outcome and its checks, show both in a Korean reply and end with "초안으로 작성할까요?". Do not write or save a draft until the next user message agrees. If it does not agree, continue asking. Even an earlier request to write a draft does not bypass showing the outcome and asking this question. For a change to an existing draft's outcome, follow the contract's "초안을 고칠까요?" agreement gate; non-outcome revisions do not need a new gate.

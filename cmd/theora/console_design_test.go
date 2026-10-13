@@ -55,9 +55,9 @@ func designAnswered(t *testing.T, s *store.Store, turn int64, failed bool) int64
 		t.Fatal(err)
 	}
 	if failed {
-		err = s.FailDesignTurn(ctx, turn, run, "설계자가 답하지 못했습니다 (no_submit).")
+		err = s.FailDesignTurn(ctx, turn, run, "설계자가 답하지 못했습니다 (no_submit).", store.DesignTurnMeta{})
 	} else {
-		err = s.AnswerDesignTurn(ctx, turn, run, "답과 **초안**", at)
+		err = s.AnswerDesignTurn(ctx, turn, run, "답과 **초안**", store.DesignTurnMeta{}, at)
 	}
 	if err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func designAnswered(t *testing.T, s *store.Store, turn int64, failed bool) int64
 func designDraft(t *testing.T, s *store.Store, card string) int64 {
 	ctx := context.Background()
 	at := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
-	chat, turn, err := s.AddDesignTurn(ctx, 0, "새로운 설계", at)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "새로운 설계"}, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestConsoleDesignRegister(t *testing.T) {
 		_, s, _, h := writeConsole(t)
 		chat := designDraft(t, s, issueSpec)
 		designStatus(t, designPost(h, "/design/register", chat, 2, ""), 409, "초안이 바뀌었습니다 (r1)")
-		_, turn, err := s.AddDesignTurn(context.Background(), chat, "more", time.Now())
+		_, turn, err := s.AddDesignTurn(context.Background(), chat, store.DesignTurnInput{Text: "more"}, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -307,12 +307,12 @@ func TestConsoleDesignFlow(t *testing.T) {
 func TestConsoleDesignAPI(t *testing.T) {
 	_, s, _, h := writeConsole(t)
 	ctx := context.Background()
-	empty, _, err := s.AddDesignTurn(ctx, 0, "아직 초안 없음", time.Now())
+	empty, _, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "아직 초안 없음"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
 	chat := designDraft(t, s, issueSpec)
-	_, turn, err := s.AddDesignTurn(ctx, chat, "failure", time.Now())
+	_, turn, err := s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "failure"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

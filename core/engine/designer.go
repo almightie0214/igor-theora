@@ -125,16 +125,16 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, err error) error {
 	if err == nil {
-		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, e.deps.Clock.Now())
+		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, store.DesignTurnMeta{}, e.deps.Clock.Now())
 	}
 	kind := failure(err)
 	switch kind {
 	case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
 		return nil
 	case graph.BudgetExhausted:
-		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine)
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, store.DesignTurnMeta{})
 	default:
-		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind))
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), store.DesignTurnMeta{})
 	}
 }
 

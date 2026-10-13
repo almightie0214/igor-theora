@@ -116,11 +116,11 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 		return nil, 400, errors.New("메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다")
 	}
 	c.mu.Lock()
-	chat, turn, err := s.AddDesignTurn(ctx, input.Chat, input.Text, c.now())
+	chat, turn, err := s.AddDesignTurn(ctx, input.Chat, store.DesignTurnInput{Text: input.Text}, c.now())
 	if errors.Is(err, store.ErrDesignRegistering) && !c.designRegistering[input.Chat] {
 		err = s.CancelDesignRegistration(ctx, input.Chat)
 		if err == nil {
-			chat, turn, err = s.AddDesignTurn(ctx, input.Chat, input.Text, c.now())
+			chat, turn, err = s.AddDesignTurn(ctx, input.Chat, store.DesignTurnInput{Text: input.Text}, c.now())
 		}
 	}
 	c.mu.Unlock()

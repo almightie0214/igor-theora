@@ -6,6 +6,8 @@ lessons-select §3의 추가 예외: open 시 `judge_usage.purpose` CHECK에 `le
 
 task-to-main §3의 추가 예외: `goals.design_published TEXT NOT NULL DEFAULT ''`를 open 시 없는 경우 더한다. main에 발행한 design 원문의 SHA-256이며 Task가 모두 done·closed인 옛 Goal은 현재 design hash로 채우고 열린 Goal은 다음 tick의 발행을 기다린다. `goals.pr`·`goals.landed_commit`은 옛 데이터 컬럼으로 남지만 새 흐름에서 쓰지 않는다. 새 Goal의 설계는 main에 발행하며 Goal 브랜치·PR·착륙 상태는 저장하지 않는다.
 
+[design-chat-ui §1](../../design/design-chat-ui.md#1-첨부모델컨텍스트를-저장한다-design-turn-store)의 추가 예외: open 시 `design_turns.model`·`answered_model`·`context_used`·`context_window`가 없으면 아래 정의의 기본값으로 열을 더하며, 동시 open의 `duplicate column name`은 성공으로 본다. `design_attachments`는 schema의 멱등 적용으로 만든다.
+
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
@@ -93,7 +95,18 @@ CREATE TABLE IF NOT EXISTS design_turns (
   run_id INTEGER,
   answer TEXT,
   answered_at TEXT,
+  model TEXT NOT NULL DEFAULT '',
+  answered_model TEXT NOT NULL DEFAULT '',
+  context_used INTEGER NOT NULL DEFAULT 0,
+  context_window INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS design_attachments (
+  id INTEGER PRIMARY KEY,
+  turn_id INTEGER NOT NULL REFERENCES design_turns(id),
+  name TEXT NOT NULL,
+  mime TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  data BLOB NOT NULL);
 ```
 
 - 설계 대화·초안·턴과 등록 표식은 [designer-chat §2](../../design/designer-chat.md#2-저장)를 따른다. 예약 Goal `theora-designer`/Task `designer`는 open이 멱등으로 만들며 `theora-briefer`·`theora-babysitter`와 같이 Goal 목록·cross-goal 의존 대상·release 목록에서 뺀다. Goal별 사용량에는 run이 있을 때만 보인다. `design` stage는 attempt 0을 허용하며 옛 CHECK는 위의 runs 재구성 규칙으로 확장한다.
