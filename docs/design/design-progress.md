@@ -38,7 +38,7 @@
 
 ## 2. 턴과 run 잇기
 
-1. **store.** `SetDesignTurnRun(ctx, turnID, runID int64) error`: `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`.
+1. **store.** `SetDesignTurnRun(ctx, turnID, runID int64) error`: `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`. [design-chat-controls §3](design-chat-controls.md#3-해당-턴의-생성만-정지한다)의 확장으로 조건에 맞는 행이 없으면 `ErrDesignTurnNotPending`, DB 실패면 그 오류를 반환해 연결 거부와 쓰기 실패를 구별한다. error 반환형과 pending 연결은 유지한다.
 2. **engine.** `startDesigner`는 `StartRun` 바로 뒤에 `SetDesignTurnRun(turn.ID, a.runID)`를 부른다. 실패하면 지금 `StartRun` 실패와 같이 오류를 돌려준다.
 3. 같은 턴을 provider 실패나 중단 뒤 새 run이 다시 맡으면 `run_id`가 새 run으로 바뀐다. 답·오류를 쓸 때의 `run_id`는 지금처럼 그 run이다.
 4. `Pending`은 `answer IS NULL AND error=''`로 계산하므로(`design_chats.go:223`) `run_id`가 있어도 답하는 중 판정은 바뀌지 않는다. 턴 토큰 JOIN(`:284`)은 진행 중 run의 값을 보일 수 있지만, 화면은 토큰 줄을 답이 있을 때만 그린다 (`design.js:28`).

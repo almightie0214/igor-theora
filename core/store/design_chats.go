@@ -127,8 +127,15 @@ func checkDesignTurnInput(input DesignTurnInput) error {
 // stores opened by the engine and UI. A rejected operation rolls this write back.
 func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, id)
-	if err = affected(res, err, "find design chat"); err != nil {
+	if err != nil {
 		return DesignChat{}, err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return DesignChat{}, err
+	}
+	if n == 0 {
+		return DesignChat{}, sql.ErrNoRows
 	}
 	c, err := scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
 	if err != nil {
@@ -152,7 +159,14 @@ func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
 }
 
 func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) error {
-	_, err := s.db.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`, runID, id)
+	res, err := s.db.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`, runID, id)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return ErrDesignTurnNotPending
+	}
 	return err
 }
 
@@ -172,7 +186,11 @@ func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string
 	return err
 }
 
-func (s *Store) SaveDesignDraft(ctx context.Context, chat int64, card []byte, at time.Time) (revision int64, err error) {
+func (s *Store) SaveDesignDraft(ctx context.Context, chat int64, card []byte, at time.Time) (int64, error) {
+	return s.saveDesignDraft(ctx, chat, 0, card, at)
+}
+
+func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []byte, at time.Time) (revision int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -181,6 +199,11 @@ func (s *Store) SaveDesignDraft(ctx context.Context, chat int64, card []byte, at
 	c, err := designChatForWrite(ctx, tx, chat)
 	if err != nil {
 		return 0, err
+	}
+	if turn != 0 {
+		if err = pendingDesignTurnForWrite(ctx, tx, chat, turn); err != nil {
+			return 0, err
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=?,draft_revision=draft_revision+1,updated_at=? WHERE id=?`, string(card), timestamp(at), chat); err != nil {
 		return 0, err
