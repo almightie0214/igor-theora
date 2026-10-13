@@ -100,6 +100,8 @@ CREATE TABLE IF NOT EXISTS design_turns (
 
 ## 3. designer run (엔진)
 
+사용자 정지는 [design-chat-controls §3](design-chat-controls.md#3-해당-턴의-생성만-정지한다)이 정본이다. 시작은 기존 `SetDesignTurnRun`으로 pending일 때만 연결하며 정지와 경합하거나 연결 DB 오류가 나면 열린 run을 interrupted로 닫고 launch하지 않는다. tick은 수집·시작 전 정지 표식을 확인해 해당 designer context만 취소하며 실행 정지 모드에서도 확인한다. 사용자 정지 턴은 reset 뒤 다시 실행되지 않고 일반 interrupted 턴의 기존 재시작은 유지한다. 정지와 reply는 조건부 쓰기의 단일 승자이며 engine의 `save_draft`는 `SaveDesignTurnDraft`로 pending 검사와 초안 저장을 같은 transaction에서 한다. 정지 이전 초안은 남고 늦은 저장·답은 정지 문구·시각·연결 run을 덮지 않는다. 유효 측정값은 보완하고 usage·worktree 정리가 끝난 뒤 run을 닫는다. 다음 메시지는 저장할 수 있지만 기존 job 정리가 끝나야 시작한다.
+
 ### 3-1 시작 조건
 
 tick마다 (`startBrief` 다음 자리) `e.designer`가 없고 `canStart()`이고 `PendingDesignTurn`이 있으면 run 하나를 시작한다: `theora-designer/designer`에 `stage='design'`, `attempt` 0, `round` = 그 Task의 design run 순번. 한 번에 하나이며 `max_parallel_tasks` 슬롯을 쓰지 않는다. Maestro·brief와 동시에 돌 수 있다. `collect`·`stop`(30s)·`readWorkersActive`·`waitingRuns`는 brief job과 같은 자리에 더한다. 재빌드 교체는 brief처럼 이 run이 끝나길 기다린다.
@@ -125,7 +127,7 @@ tick마다 (`startBrief` 다음 자리) `e.designer`가 없고 `canStart()`이�
 | --- | --- | --- |
 | `read_file`·`list_dir`·`search` | §7.3 | worktree 읽기 (Maestro와 같다) |
 | `skill` | `name` (이번 run의 skill 이름 enum) | role-contracts §4: run 시작 때 읽은 `roles/designer/skills/<name>.md` 본문을 그대로 돌려준다. 비종료 |
-| `save_draft` | `design`(string), `goal`(object: `id`·`title`·`summary`·`spec`·`tasks`) | 비종료. 엔진이 `goal`에 `design`을 넣어 카드 바이트를 만들고 `graph.ParseGoalSpec`으로 검증한다. `goal`에 `design` 키가 있으면 거부. 오류는 `tool_error: <SpecError 문자열>`로 돌려주고 저장하지 않는다. 통과하면 `SaveDesignDraft`로 저장하고 `saved revision <n>: <id> tasks <t> edges <e>`와 경고 줄을 돌려준다. 경고: 같은 id의 Goal이 이미 등록됨, cross-goal deps의 `<goal>/<task>`가 등록되지 않음 (등록 때 거부될 것). |
+| `save_draft` | `design`(string), `goal`(object: `id`·`title`·`summary`·`spec`·`tasks`) | 비종료. 엔진이 `goal`에 `design`을 넣어 카드 바이트를 만들고 `graph.ParseGoalSpec`으로 검증한다. `goal`에 `design` 키가 있으면 거부. 오류는 `tool_error: <SpecError 문자열>`로 돌려주고 저장하지 않는다. 통과하면 `SaveDesignTurnDraft`로 pending 턴에만 저장하고 `saved revision <n>: <id> tasks <t> edges <e>`와 경고 줄을 돌려준다. 경고: 같은 id의 Goal이 이미 등록됨, cross-goal deps의 `<goal>/<task>`가 등록되지 않음 (등록 때 거부될 것). |
 | `reply` | `text` | **종료**. `AnswerDesignTurn`을 쓰고 wake. result `{"action":"reply","text":..}` (brief와 같은 `MaestroResult`) |
 
 쓰기 tool(`write_file` 등)·`run`·`read_output`은 없다. 설계 파일은 파일이 아니라 store의 `draft`에만 쓴다 (`.theora/` 아래 파일을 쓰지 않는다). `goal-review` Task는 넣지 않는다 (엔진이 등록 때 덧붙인다, `core/graph/goal_review.go`).
@@ -175,10 +177,11 @@ role-contracts §3의 순서 그대로다: (1) `AGENTS.md` 블록 → (2) `roles
 | --- | --- |
 | `GET /api/design` | `{chats:[{id,title,draft_id,draft_title,revision,pending,error,goal_id,goal_seq,updated_at}]}` |
 | `GET /api/design/<id>` | `{chat:{…같은 필드, created_at}, turns:[{id,text,created_at,answer,answered_at,error,run_id,uncached,output}], draft: <카드 object 또는 null>}`. 없는 id는 404 |
+| `POST /design/stop` | `{chat,turn}` → 현재 pending 턴 정지 의도 저장·wake → `{chat,turn}`. 잘못된 값 400, 없음 404, 다른 대화·완료·등록됨/등록 중 409. 200은 provider 종료 완료가 아니다. 연결된 열린 run은 대화 상세의 chat·turn `stopping`으로 정리 중 상태를 준다 (§3의 정본 참조) |
 | `POST /design/send` | `{chat, text}` (`chat` 0이면 새 대화) → `AddDesignTurn` → `connectWake` → `{chat, turn}`. 빈 text·32 KiB 초과 400, `ErrDesignTurnPending`·`ErrDesignChatRegistered` 409. 엔진이 꺼져 있어도 저장한다 |
 | `POST /design/register` | `{chat, revision}` → 5-4 → `{goal, warning}` |
 
-두 POST는 다른 콘솔 쓰기와 같이 `consoleWritePath`에 들고 `application/json`·64 KiB 본문 규칙과 same-origin 검사(`/settings/roles`와 같은 `Sec-Fetch-Site`)를 따른다.
+세 POST는 다른 콘솔 쓰기와 같이 `consoleWritePath`에 들고 `application/json`·64 KiB 본문 규칙과 same-origin 검사(`/settings/roles`와 같은 `Sec-Fetch-Site`)를 따른다.
 
 ### 5-4 등록
 

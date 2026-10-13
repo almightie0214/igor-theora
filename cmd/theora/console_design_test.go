@@ -508,6 +508,7 @@ func TestConsoleDesignFlow(t *testing.T) {
 }
 
 func TestConsoleDesignAPI(t *testing.T) {
+	t.Run("stopped linked run cleanup", testConsoleDesignStopping)
 	t.Run("draft actions", testDesignDecisionAPI)
 	_, s, _, h := writeConsole(t)
 	ctx := context.Background()

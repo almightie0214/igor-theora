@@ -26,6 +26,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 			return err
 		}
 	}
+	if err := e.stopDesigner(ctx); err != nil {
+		return err
+	}
 	if err := e.collectCompleted(ctx); err != nil {
 		return err
 	}
