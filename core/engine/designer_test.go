@@ -278,7 +278,7 @@ func TestDesignPacketConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := queueDesign(t, f, first.ChatID, "현재 질문")
-	packet, err := f.e.designPacket(f.ctx, current)
+	packet, _, err := f.e.designPacket(f.ctx, current, f.deps.Roles.Designer.ContextTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -297,7 +297,7 @@ func TestDesignPacketConversation(t *testing.T) {
 		}
 	}
 	current = queueDesign(t, f, first.ChatID, "마지막 메시지")
-	packet, err = f.e.designPacket(f.ctx, current)
+	packet, _, err = f.e.designPacket(f.ctx, current, f.deps.Roles.Designer.ContextTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -323,7 +323,7 @@ func TestDesignPacketGoals(t *testing.T) {
 		}
 	}
 	turn := queueDesign(t, f, 0, "Goal 목록")
-	packet, err := f.e.designPacket(f.ctx, turn)
+	packet, _, err := f.e.designPacket(f.ctx, turn, f.deps.Roles.Designer.ContextTokens)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -443,7 +443,10 @@ func TestDesignRunTurnCap(t *testing.T) {
 				f.e.deps.Limits.MaxTotalTokens = 100
 				f.e.deps.Limits.MaxRunDuration = time.Minute
 			}
-			spec := f.e.designSpec(f.ctx, a, turn, "packet")
+			spec, err := f.e.designSpec(f.ctx, a, turn, "packet")
+			if err != nil {
+				t.Fatal(err)
+			}
 			tokens, duration := 300000, 30*time.Minute
 			if mode == "smaller" {
 				tokens, duration = 100, time.Minute

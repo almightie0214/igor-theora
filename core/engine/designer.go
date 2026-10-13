@@ -77,13 +77,28 @@ func (e *Engine) collectDesigner() error {
 	}
 }
 
-func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, packet string) agent.Spec {
+func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, packet string) (agent.Spec, error) {
 	spec := e.agentSpec(ctx, a, "designer")
+	if turn.Model != "" {
+		var model struct {
+			Provider, Model, Effort string
+			ContextTokens           int `json:"context_tokens"`
+		}
+		if err := json.Unmarshal([]byte(turn.Model), &model); err != nil {
+			return spec, fmt.Errorf("read design turn model: %w", err)
+		}
+		if model.Provider == "" || model.Model == "" || model.ContextTokens <= 0 {
+			return spec, errors.New("design turn model requires provider, model and positive context_tokens")
+		}
+		spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
+		spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, "", nil
+		spec.Limits.MaxInputChars = spec.ContextTokens * 12 / 5
+	}
 	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)
 	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
 	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
 	spec.Design = designActions{ctx, e, turn.ChatID}
-	return spec
+	return spec, nil
 }
 
 func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.DesignTurn) error {
@@ -91,12 +106,17 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	if err == nil {
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
 	}
-	var packet string
+	var spec agent.Spec
+	var meta store.DesignTurnMeta
 	if err == nil {
-		packet, err = e.designPacket(ctx, turn)
+		spec, err = e.designSpec(ctx, a, turn, "")
 	}
 	if err == nil {
-		result, runErr := agent.Run(ctx, e.designSpec(ctx, a, turn, packet))
+		spec.Packet, spec.Images, err = e.designPacket(ctx, turn, spec.ContextTokens)
+	}
+	if err == nil {
+		result, runErr := agent.Run(ctx, spec)
+		meta = store.DesignTurnMeta{AnsweredModel: result.Last.Provider + "/" + result.Last.Model, ContextUsed: int64(result.Last.Input), ContextWindow: int64(spec.ContextTokens)}
 		err = runErr
 		a.result = result.Maestro
 		a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
@@ -118,23 +138,23 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	closeErr := e.closeStage(writeCtx, a, err, "")
 	var turnErr error
 	if closeErr == nil {
-		turnErr = e.finishDesignTurn(writeCtx, turn, runID, a.result, err)
+		turnErr = e.finishDesignTurn(writeCtx, turn, runID, a.result, meta, err)
 	}
 	return errors.Join(closeErr, turnErr, e.removeTaskTree(writeCtx, a.worktree, ""))
 }
 
-func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, err error) error {
+func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
 	if err == nil {
-		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, store.DesignTurnMeta{}, e.deps.Clock.Now())
+		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, meta, e.deps.Clock.Now())
 	}
 	kind := failure(err)
 	switch kind {
 	case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
 		return nil
 	case graph.BudgetExhausted:
-		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, store.DesignTurnMeta{})
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, meta)
 	default:
-		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), store.DesignTurnMeta{})
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
 	}
 }
 
