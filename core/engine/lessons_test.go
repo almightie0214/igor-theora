@@ -138,7 +138,8 @@ func checkLessonsFiles(t *testing.T) {
 		got := f.e.readLessons(f.ctx, a, commit)
 		logged := f.log.String()[before:]
 		if tc.reason == "" {
-			if logged != "" || got != lessonsBody(tc.text) {
+			want := []rune(lessonsBody(tc.text))
+			if got != string(want[:min(lessonsFallbackRunes, len(want))]) || !strings.Contains(logged, `"msg":"lessons judge skipped"`) || !strings.Contains(logged, `"reason":"not_prepare"`) {
 				t.Errorf("%s: lessons %d runes, log %q", tc.name, len([]rune(got)), logged)
 			}
 			continue

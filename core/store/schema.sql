@@ -58,7 +58,7 @@ CREATE TABLE IF NOT EXISTS briefings (
   answered_at TEXT, sent_at TEXT, error TEXT NOT NULL DEFAULT '', UNIQUE (chat_id, message_id));
 CREATE TABLE IF NOT EXISTS judge_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator')),
+  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons')),
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL,
   requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
   error TEXT NOT NULL DEFAULT '');
