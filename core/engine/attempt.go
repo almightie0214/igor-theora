@@ -57,6 +57,9 @@ type attemptState struct {
 	headChecks                                []headSyncCheck
 	captureSync                               *captureSyncNote
 	packetBase                                string
+	budgetFile                                string
+	budgetBase                                *LineBudget
+	budgetCodeCommit                          string
 	lessons                                   string
 	job                                       *job
 }
@@ -351,6 +354,8 @@ func failure(err error) graph.Failure {
 	var conflict *gitops.ErrMergeConflict
 	var moved *gitops.ErrBranchMoved
 	switch {
+	case isLineBudgetError(err):
+		return graph.LineBudgetExceeded
 	case errors.As(err, &run):
 		return graph.Failure(run.Failure)
 	case errors.Is(err, context.Canceled):
@@ -371,20 +376,15 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	defer cancel()
 	kind := failure(cause)
 	failedRun := a.runID
-	event := graph.Event{Kind: graph.AttemptFailed, Failure: kind, MaxAttempts: e.settings().Limits.MaxAttempts, Question: a.question}
-	var err error
-	event.LimitReached = a.stage == "implement" && implementRole(a.task.GoalID) == "implementer" && kind == graph.BudgetExhausted && budgetCause(cause) == "limit"
-	if event.LimitReached {
-		event.Reason, err = e.budgetReason(ctx, a)
-		if err != nil {
-			return outcome{err: err}
-		}
+	event, err := e.failureEvent(ctx, a, cause)
+	if err != nil {
+		return outcome{err: err}
 	}
 	if _, err = graph.Next(a.task, event); err != nil {
 		return outcome{err: err}
 	}
 	patch := ""
-	if !event.LimitReached && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
+	if !event.LimitReached && kind != graph.LineBudgetExceeded && kind != graph.Interrupted && kind != graph.ProviderUnavailable && kind != graph.ProviderRejected && kind != graph.NeedsInput {
 		if abortErr := e.abortConflict(ctx, a); abortErr != nil {
 			return outcome{err: abortErr}
 		}

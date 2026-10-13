@@ -205,7 +205,7 @@ function paintInbox(d) {
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
   const text=`<span class="inbox-kind">${kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
   if (n.task) {
-   const task=d.tasks.find(t=>t.goal===n.goal&&t.id===n.task), grant=task?.status==='blocked'&&(task.blocked_reason||'').startsWith('budget_exhausted: ');
+   const task=d.tasks.find(t=>t.goal===n.goal&&t.id===n.task), grant=task?.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));
    return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`+(grant?V.actionButton('예산 승인','grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}"`):'');
   }
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
@@ -779,7 +779,7 @@ function taskFacts(task) {
  const compose=$('task-compose'), answer=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:'), tell=task.status==='running';
  compose.querySelector('[data-action="answer"]').hidden=!answer;
  compose.querySelector('[data-action="tell"]').hidden=!tell;
- const grant=task.status==='blocked'&&(task.blocked_reason||'').startsWith('budget_exhausted: ');
+ const grant=task.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));
  compose.querySelector('[data-action="grant"]').hidden=!grant;
  compose.hidden=!answer&&!tell&&!$('task-message').value&&!grant;
 }

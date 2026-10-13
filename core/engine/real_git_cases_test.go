@@ -66,12 +66,12 @@ TestBindRejectsUnknownBranch
 TestBindSharesRepository
 TestEngineWrapperSharesRepoLock
 TestFixtureGitUsesEngineRepo`},
-		{"Budget bytes, staged index, merge parents and max-value commit notes are Git results; restart points inspect on-disk merge state", `
-TestBudgetCaptureSyncLeavesOtherConflicts
-TestBudgetCaptureSyncRestartsWithoutRound
-TestBudgetConflictRoundPrepare
-TestE2EBudgetCaptureSyncMergesWithoutRound
-TestE2EBudgetConflictMergesWithoutRound`},
+		{"Budget edit rejection and main-budget adoption inspect real staged conflicts and persisted capture restart states", `
+TestBudgetCaptureSyncAllowsMainLimits
+TestBudgetCaptureSyncRestartRejectsEdits
+TestBudgetConflictCandidateRejected
+TestBudgetCaptureSyncEditsOutOfScope
+TestBudgetConflictEditsOutOfScope`},
 		{"Git-created marker lines, checkpoint commits and unchanged on-disk status across restart are the subject", `
 TestCaptureRejectsLeftConflictMarkers
 TestConflictImplementCommitKeepsEditsAfterRestart

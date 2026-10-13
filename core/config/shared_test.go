@@ -10,7 +10,7 @@ import (
 
 func TestConfigSharedPathsDefault(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
-	want := []string{"docs/", "theora.budget.json"}
+	want := []string{"docs/"}
 	cfg, err := Parse(path, []byte(`{}`))
 	if err != nil || !reflect.DeepEqual(cfg.Limits.SharedPaths, want) {
 		t.Fatal(cfg.Limits, err)

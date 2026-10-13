@@ -72,6 +72,9 @@ func (e *Engine) finishCaptureSync(ctx context.Context, a *attemptState, note ca
 		return err
 	}
 	a.base, a.candidate = note.From, note.Candidate
+	if err := e.checkBudgetCandidate(ctx, a); err != nil {
+		return err
+	}
 	a.captureSync = nil
 	if head != note.Candidate {
 		parents, err := repo.CommitParents(ctx, head)

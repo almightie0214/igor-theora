@@ -36,6 +36,11 @@ func ReadBudget(root string) (Budget, error) {
 	if err != nil {
 		return Budget{}, err
 	}
+	return ParseBudget(data)
+}
+
+// ParseBudget reads the strict five-key limits from bytes.
+func ParseBudget(data []byte) (Budget, error) {
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	opening, err := decoder.Token()
 	if err != nil || opening != json.Delim('{') {

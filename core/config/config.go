@@ -119,7 +119,7 @@ func Default(projectPath, roleContracts string) Config {
 			Designer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Limits: Limits{
-			SharedPaths:      []string{"docs/", "theora.budget.json"},
+			SharedPaths:      []string{"docs/"},
 			MaxParallelTasks: 2, MaxAttempts: 3, MaxFixRounds: 2,
 			MaxTotalTokens: 1000000, MaxRunDuration: Duration(2 * time.Hour), NoProgressWindow: 4,
 			TickInterval:           Duration(60 * time.Second),

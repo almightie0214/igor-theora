@@ -112,6 +112,13 @@ func eventStates(kind EventKind) (Status, Status) {
 	}
 }
 
+func actionBlockReason(kind EventKind, reason string) bool {
+	if kind == BudgetGrant {
+		return strings.HasPrefix(reason, "budget_exhausted: ") || strings.HasPrefix(reason, "line_budget: ")
+	}
+	return strings.HasPrefix(reason, "needs_input: ")
+}
+
 func validateReviewPass(task Task, ev Event) error {
 	if task.ID != "goal-review" || strings.TrimSpace(ev.Commit) == "" {
 		return &EventError{"invalid_goal_review_pass"}
@@ -147,7 +154,7 @@ func validateEvent(task Task, ev Event) error {
 		}
 	case BudgetGrant, Answer:
 		prefix := map[EventKind]string{BudgetGrant: "budget_exhausted: ", Answer: "needs_input: "}[ev.Kind]
-		if !strings.HasPrefix(task.BlockedReason, prefix) {
+		if !actionBlockReason(ev.Kind, task.BlockedReason) {
 			return fmt.Errorf("%w: %s requires %s blocked", ErrTransitionNotAllowed, ev.Kind, prefix)
 		}
 	}
@@ -156,6 +163,10 @@ func validateEvent(task Task, ev Event) error {
 
 func failedAttempt(tr Transition, ev Event) (Transition, error) {
 	tr.Failure = ev.Failure
+	if ev.Failure == LineBudgetExceeded {
+		tr.To, tr.Reason = Blocked, "line_budget: "+ev.Reason
+		return tr, nil
+	}
 	if ev.Failure == BudgetExhausted && ev.LimitReached {
 		tr.To, tr.Reason = Blocked, "budget_exhausted: "+ev.Reason
 		return tr, nil

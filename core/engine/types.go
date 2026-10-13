@@ -63,6 +63,7 @@ type Git interface {
 	RemoteHead(context.Context, string, string) (string, error)
 	PrepareGoalDesign(context.Context, string) (string, error)
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
+	CommitBudget(context.Context, string, []byte, string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
 	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
 	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
@@ -121,12 +122,14 @@ type Limits struct {
 }
 
 type Deps struct {
-	Store         *store.Store
-	Git           Git
-	Gate          Gate
-	Hosting       Hosting
-	ReleaseBranch string
-	Judge         Judge
+	MeasureLines   func(string) (LineBudget, error)
+	ReadLineBudget func([]byte) (LineBudget, error)
+	Store          *store.Store
+	Git            Git
+	Gate           Gate
+	Hosting        Hosting
+	ReleaseBranch  string
+	Judge          Judge
 	// JudgeSettings prices, caps and names judge rows; nil uses the default price without a cap.
 	JudgeSettings                         *config.Judge
 	Provider                              agent.Provider

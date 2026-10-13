@@ -12,19 +12,26 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+func (l *loop) finishSubmit(call codex.Item) (bool, string, error) {
+	var value Submit
+	err := decodeArguments(call.Arguments, &value)
+	if err == nil {
+		err = validateSubmit(value, l.spec.RoundMessage)
+	}
+	if err == nil && l.spec.CheckSubmit != nil {
+		err = l.spec.CheckSubmit()
+	}
+	if err != nil {
+		return false, "submit rejected: " + err.Error(), nil
+	}
+	l.result.Kind, l.result.Submit = "submit", &value
+	return true, "submitted", nil
+}
+
 func (l *loop) terminal(call codex.Item) (bool, string, error) {
 	switch {
 	case call.Name == "submit" && writerRole(l.spec.Role):
-		var value Submit
-		err := decodeArguments(call.Arguments, &value)
-		if err == nil {
-			err = validateSubmit(value, l.spec.RoundMessage)
-		}
-		if err != nil {
-			return false, "submit rejected: " + err.Error(), nil
-		}
-		l.result.Kind, l.result.Submit = "submit", &value
-		return true, "submitted", nil
+		return l.finishSubmit(call)
 	case call.Name == "submit_review" && l.spec.Role == "reviewer":
 		var value Review
 		err := decodeArguments(call.Arguments, &value)

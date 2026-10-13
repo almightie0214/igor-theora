@@ -32,6 +32,9 @@ func (s *Store) GrantBudget(ctx context.Context, ref graph.TaskRef, reason, by s
 	if err != nil {
 		return err
 	}
+	if strings.HasPrefix(task.BlockedReason, "line_budget: ") {
+		return grantLines(ctx, tx, task, tr, reason, by)
+	}
 	var runID int64
 	err = tx.QueryRowContext(ctx, `SELECT id FROM runs WHERE goal_id=? AND task_id=? AND stage='implement' AND status='failed' AND failure='budget_exhausted' ORDER BY id DESC LIMIT 1`, ref.GoalID, ref.ID).Scan(&runID)
 	if errors.Is(err, sql.ErrNoRows) {

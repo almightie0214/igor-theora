@@ -1,0 +1,39 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/almightie0214/igor-theora/core/gitops"
+)
+
+func (e *Engine) checkBudgetWorktree(ctx context.Context, a *attemptState) error {
+	want, err := e.deps.Git.FileAt(ctx, a.base, "theora.budget.json")
+	absent := errors.Is(err, gitops.ErrFileNotFound)
+	if err != nil && !absent {
+		return err
+	}
+	root, err := os.OpenRoot(a.worktree)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	info, err := root.Lstat("theora.budget.json")
+	if os.IsNotExist(err) && absent {
+		return nil
+	}
+	if err != nil || !info.Mode().IsRegular() {
+		return fmt.Errorf("theora.budget.json is outside Task scope")
+	}
+	got, err := root.ReadFile("theora.budget.json")
+	if err != nil {
+		return err
+	}
+	if absent || !bytes.Equal(got, want) {
+		return fmt.Errorf("theora.budget.json is outside Task scope")
+	}
+	return nil
+}

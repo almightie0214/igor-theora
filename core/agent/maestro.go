@@ -22,7 +22,7 @@ func maestroSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("answer", "Answer this Task's question and end the run.", "text", map[string]any{"text": field("string")}),
 		toolSchema("retry", "Retry this Task with optional direction and end the run; the engine enforces the two-retry cap.", "", map[string]any{"reason": field("string")}),
-		toolSchema("grant_budget", "Grant one more base budget to the blocked implement attempt and end the run.", "reason", map[string]any{"reason": field("string")}),
+		toolSchema("grant_budget", "Approve the recorded code-size overage of a line_budget blocked gate, or grant one more base token/time budget to a budget_exhausted blocked implement attempt, and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("close_goal", "Close this Goal with a reason and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("reply", "Reply to the human without changing state and end the run.", "text", map[string]any{"text": field("string")}),
 		toolSchema("escalate", "Explain what the human must do without changing state and end the run.", "reason", map[string]any{"reason": field("string")}),

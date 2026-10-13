@@ -24,6 +24,9 @@ func (e *Engine) selectRestartEntry(ctx context.Context, a *attemptState, runs [
 		return nil
 	}
 	last := runs[len(runs)-1]
+	if selectLineEntry(a, last) {
+		return nil
+	}
 	a.entry = last.Stage
 	if conflictStartsRound(a, last, found) {
 		e.continueConflictRound(a)

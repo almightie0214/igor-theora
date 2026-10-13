@@ -110,8 +110,15 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 }
 
 func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string, gateRerun *bool) (string, error) {
-	if head == a.base && !a.mergedGateDue {
-		return a.candidate, nil
+	fast := head == a.base && !a.mergedGateDue
+	if fast {
+		grants, err := e.lineGrants(ctx, a.task)
+		if err != nil {
+			return "", err
+		}
+		if len(grants) == 0 {
+			return a.candidate, nil
+		}
 	}
 	repo, err := e.goalRepo(ctx, a.task.GoalID)
 	if err != nil {
@@ -133,6 +140,10 @@ func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head
 		if _, err := repo.Local(ctx, path, "checkout", "--detach", commit); err != nil {
 			return "", err
 		}
+	}
+	commit, err = e.commitLineBudget(ctx, a, repo, path, head, commit)
+	if err != nil || fast {
+		return commit, err
 	}
 	err = e.mergedGate(ctx, a, path, head, commit, gateRerun)
 	if err == nil {

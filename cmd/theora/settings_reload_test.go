@@ -45,7 +45,7 @@ func TestSettingsReaderSharedPaths(t *testing.T) {
 	r, _ := settingsFile(t)
 	ctx := context.Background()
 	first, err := r.reload(ctx)
-	if err != nil || first == nil || strings.Join(first.Limits.SharedPaths, ",") != "docs/,theora.budget.json" {
+	if err != nil || first == nil || strings.Join(first.Limits.SharedPaths, ",") != "docs/" {
 		t.Fatal(first, err)
 	}
 	putSettings(t, r, `{"limits":{"shared_paths":["docs/design/","README.md"]}}`)

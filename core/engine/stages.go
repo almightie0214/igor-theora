@@ -70,7 +70,7 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		}
 		a.packet.Dependencies = append(a.packet.Dependencies, agent.PacketDependency{Title: title, MergedCommit: task.MergedCommit})
 	}
-	return e.goalFixInput(ctx, a)
+	return e.finishTaskPacket(ctx, a)
 }
 
 func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) agent.Spec {
@@ -90,6 +90,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage}, Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
 		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: model.ContextTokens * 12 / 5,
 			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
+		CheckSubmit: func() error { return e.checkBudgetWorktree(ctx, a) },
 		ReadOutput: func(callID string) (string, error) {
 			return e.deps.Store.ToolOutput(ctx, graph.TaskRef{GoalID: a.task.GoalID, ID: a.task.ID}, callID)
 		},
@@ -218,7 +219,12 @@ func (e *Engine) implementNotes(ctx context.Context, a *attemptState) error {
 	return nil
 }
 
-func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) error {
+func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) (err error) {
+	defer func() {
+		if err == nil {
+			err = e.checkBudgetCandidate(ctx, a)
+		}
+	}()
 	if a.capturedHead != "" {
 		a.candidate, a.capturedHead = a.capturedHead, ""
 		a.result = map[string]string{"candidate_commit": a.candidate}
@@ -275,6 +281,13 @@ func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, erro
 }
 
 func (e *Engine) gate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
+	if err := e.checkGateLines(ctx, a, path, merged, compared); err != nil {
+		return err
+	}
+	return e.checkedGate(ctx, a, path, commit, merged, compared...)
+}
+
+func (e *Engine) checkedGate(ctx context.Context, a *attemptState, path, commit string, merged bool, compared ...string) error {
 	candidateGate := candidateGateCheck(a, path, merged, compared)
 	events := &gateEvents{engine: e, ctx: context.WithoutCancel(ctx), runID: a.runID}
 	report, skipped, runErr := e.runGate(ctx, a, path, commit, compared, candidateGate, events.observe)
@@ -397,6 +410,9 @@ func (e *Engine) runGate(ctx context.Context, a *attemptState, path, commit stri
 		return gate.Report{}, nil, err
 	}
 	opts.Observe = observe
+	if a.budgetFile != "" {
+		opts.Env = map[string]string{"THEORA_BUDGET_FILE": a.budgetFile}
+	}
 	report, err := e.deps.Gate.Run(ctx, path, definition.Commands, opts)
 	return report, gateSkipped(skipped, report), err
 }
@@ -477,6 +493,9 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 		if len(a.task.Touches) > 0 && !graph.TouchesOverlap([]string{file}, a.task.Touches) {
 			a.packet.OutsideTouches = append(a.packet.OutsideTouches, file)
 		}
+	}
+	if err := e.codeBudgetPacket(ctx, a, true); err != nil {
+		return err
 	}
 	if err := e.goalFixReview(ctx, a); err != nil {
 		return err

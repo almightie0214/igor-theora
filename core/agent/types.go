@@ -90,6 +90,8 @@ type Spec struct {
 	Logger    *slog.Logger
 	// ReadOutput returns the stored tool result for a call in this Task.
 	ReadOutput func(callID string) (string, error)
+	// CheckSubmit validates engine-owned global scope before accepting a submission.
+	CheckSubmit func() error
 	// Watch synchronously checks implementer direction at run-local milestones.
 	Watch func(ctx context.Context, trigger, trace string) (string, error)
 }

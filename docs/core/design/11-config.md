@@ -5,7 +5,7 @@
   "project": {"path": "<절대 경로>", "branch": "main", "role_contracts": "<Theora checkout의 roles 절대 경로>"},
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
-  "limits": {"shared_paths": ["docs/", "theora.budget.json"],
+  "limits": {"shared_paths": ["docs/"],
              "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
              "no_progress_window": 4, "tick_interval": "60s",
@@ -32,7 +32,7 @@ opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": 
 
 `roles.<role>.context_tokens`는 선택 정수이며 0 또는 생략은 미설정, 음수는 설정 오류다. 역할 예시의 모델은 `theora run` 시작 시(§17.46으로 다시 읽을 때도) 설정 → Codex 카탈로그 → 모델 표 순으로 윈도우를 해석한다 (§17.1). 직접 지정할 때는 예를 들어 `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1050000}`로 쓴다. 표에 없는 모델도 설정 로드는 통과하며, 실행에 필요한 윈도우를 얻지 못할 때만 exit 2다. `limits.max_input_chars`가 있으면 "limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다"는 설정 오류다.
 
-`limits.shared_paths`는 병렬 판정에서 제외할 경로 접두 목록이며 기본값은 `["docs/", "theora.budget.json"]`이다. touches와 같은 상대 경로 접두 검증(절대 경로·`..` 금지)을 적용하며 최대 50개다. 빈 배열은 공유 경로가 없음을 뜻한다. 다음 admission부터 적용한다 (§4.5·§17.46).
+`limits.shared_paths`는 병렬 판정에서 제외할 경로 접두 목록이며 기본값은 `["docs/"]`이다. `theora.budget.json`은 Task 변경 범위와 무관하게 엔진만 변경한다. touches와 같은 상대 경로 접두 검증(절대 경로·`..` 금지)을 적용하며 최대 50개다. 빈 배열은 공유 경로가 없음을 뜻한다. 다음 admission부터 적용한다 (§4.5·§17.46).
 
 `project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
 

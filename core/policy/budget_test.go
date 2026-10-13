@@ -72,6 +72,15 @@ func checkModule(root string) error {
 
 func checkLines(root string) (int, error) {
 	budget, err := ReadBudget(root)
+	return checkLinesBudget(root, budget, err)
+}
+
+func checkRepositoryLines(root string) (int, error) {
+	budget, err := repositoryBudget(root)
+	return checkLinesBudget(root, budget, err)
+}
+
+func checkLinesBudget(root string, budget Budget, err error) (int, error) {
 	if err != nil {
 		return 0, err
 	}
@@ -98,6 +107,15 @@ func checkLines(root string) (int, error) {
 
 func checkTables(root string) error {
 	budget, err := ReadBudget(root)
+	return checkTablesBudget(root, budget, err)
+}
+
+func checkRepositoryTables(root string) error {
+	budget, err := repositoryBudget(root)
+	return checkTablesBudget(root, budget, err)
+}
+
+func checkTablesBudget(root string, budget Budget, err error) error {
 	if err != nil {
 		return err
 	}
