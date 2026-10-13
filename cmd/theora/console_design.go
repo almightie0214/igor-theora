@@ -149,9 +149,9 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	}
 	turnInput := store.DesignTurnInput{Text: input.Text}
 	if input.Model != nil {
-		model, err := c.designModel(ctx, config.Role{Provider: input.Model.Provider, Model: input.Model.Model, Effort: input.Model.Effort})
+		model, code, err := c.designModel(ctx, config.Role{Provider: input.Model.Provider, Model: input.Model.Model, Effort: input.Model.Effort})
 		if err != nil {
-			return nil, 400, err
+			return nil, code, err
 		}
 		turnInput.Model = model
 	}
@@ -199,19 +199,21 @@ func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.St
 	_, _ = w.Write(a.Data)
 }
 
-func (c *consoleControl) designModel(ctx context.Context, role config.Role) (string, error) {
+func (c *consoleControl) designModel(ctx context.Context, role config.Role) (string, int, error) {
 	levels := map[string][]string{"codex": {"low", "medium", "high", "xhigh"}, "claude": {"low", "medium", "high"}, "xai": {"low", "high"}}
 	if !containsAccount(levels[role.Provider], role.Effort) {
-		return "", errors.New("모델 provider와 effort를 확인하세요")
+		return "", 400, errors.New("모델 provider와 effort를 확인하세요")
 	}
 	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
 	if err != nil {
-		return "", err
+		return "", 500, err
 	}
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	// The menu queries live models too; validate against the current provider list.
-	_, _ = c.queryModels(ctx, role.Provider)
+	if _, err := c.queryModels(ctx, role.Provider); err != nil {
+		return "", 500, fmt.Errorf("모델 목록을 조회하지 못했습니다: %w", err)
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	roles := consoleRoleLists(cfg.Roles)
@@ -222,14 +224,17 @@ func (c *consoleControl) designModel(ctx context.Context, role config.Role) (str
 		}
 	}
 	if !found {
-		return "", errors.New("목록에 없는 모델입니다")
+		return "", 400, errors.New("목록에 없는 모델입니다")
 	}
 	role.ContextTokens = designWindow(role, roles, c.catalog)
 	if role.ContextTokens <= 0 {
-		return "", errors.New("이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요")
+		return "", 400, errors.New("이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요")
 	}
 	data, err := json.Marshal(consoleRow{"provider": role.Provider, "model": role.Model, "effort": role.Effort, "context_tokens": role.ContextTokens})
-	return string(data), err
+	if err != nil {
+		return "", 500, err
+	}
+	return string(data), 200, nil
 }
 
 func designWindow(target config.Role, roles map[string][]config.Role, catalog map[string]int) int {

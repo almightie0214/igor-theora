@@ -43,7 +43,7 @@ function draftPanel(data,tab) {
 // One console owns the current draft, outstanding actions and confirmation dialog.
 export function create(get,post,navigate,fail,reload) {
  let data=null,tab='design',warning='',warningChat=0,sending=false,registering=false,dialog=null;
- let settings=null,models=null,modelsRequested=false,chatID=null,selected='',effort='high',files=[],adding=Promise.resolve(),fileError='',draftState=null;
+ let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
  function toggleDraft(open) {
@@ -57,9 +57,11 @@ export function create(get,post,navigate,fail,reload) {
   if(button)button.title=open?'초안 닫기':'초안 열기';
  }
  async function draw(root,id,engine,valid) {
-  const [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,settings?null:get('/api/settings')]);
+  const entering=!root.querySelector('.design-layout');
+  const [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,entering||!settings?get('/api/settings'):null]);
   if(!valid())return;
   if(config)settings=config;
+  if(entering){models=null;modelsRequested=false;modelRound++;}
   data=detail;
   if(chatID!==id) {
    chatID=id;files=[];fileError='';
@@ -123,7 +125,8 @@ export function create(get,post,navigate,fail,reload) {
  }
  async function loadModels() {
   if(modelsRequested)return;modelsRequested=true;
-  try {models=await get('/api/settings/models');paintModels();}catch(error){fail(error);}
+  const round=modelRound;
+  try {const fresh=await get('/api/settings/models');if(round!==modelRound)return;models=fresh;paintModels();}catch(error){if(round===modelRound)fail(error);}
  }
  function paintFiles() {
   if(!$('design-files'))return;
@@ -182,13 +185,14 @@ export function create(get,post,navigate,fail,reload) {
   if(sending || data?.chat.pending || data?.chat.goal_id)return;
   const input=$('design-text'),text=input?.value||'',chat=data?.chat.id||0;
   if(!text.trim() || new TextEncoder().encode(text).length>32768){$('design-error').textContent='메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다';return;}
+  const choice=$('design-model').value,chosenEffort=$('design-effort').value;
+  const payload={chat,text};
+  if(choice){const colon=choice.indexOf(':');payload.model={provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
   sending=true;$('design-send').disabled=true;
   try {
    await adding;
    if((data?.chat.id||0)!==chat)return;
-   const payload={chat,text,attachments:files.map(({name,mime,data})=>({name,mime,data}))};
-   const choice=$('design-model')?.value||'';
-   if(choice){const colon=choice.indexOf(':');payload.model={provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:$('design-effort').value};}
+   payload.attachments=files.map(({name,mime,data})=>({name,mime,data}));
    const result=await post('/design/send',payload);
    if(result.status!==200){if($('design-error'))$('design-error').textContent=result.error;return;}
    if((data?.chat.id||0)===chat){files=[];fileError='';paintFiles();}
