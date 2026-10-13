@@ -153,7 +153,7 @@ ok github.com/almightie0214/igor-theora/cmd/theora 2.360s
 
 초기 fixture 실행은 HTTP handler의 허용 Host와 random port 불일치로 실패했다. 위 최종 실행은 handler를 실제 listen address에 맞춘 뒤의 결과이며, 후보 UI/CSS를 변경해서 통과시킨 것이 아니다.
 
-### `chat-reading` 브라우저 확인 — 설계 읽는 위치
+### `chat-reading` 브라우저 확인 — 설계 읽는 위치 (Round 1 자원)
 
 **실행 환경.** Windows, Node, headless Chromium `Chrome/149.0.7827.55` (CDP 1.3, revision `3188f8a607ae7e067593be8aab7f02d2451fec07`), 브라우저 현지 시간대 `Asia/Seoul`. viewport 1280×900·375×900, 밝은/어두운 테마 네 조합과 읽는 중 1280×740으로 변경을 검사했다. 캐시된 브라우저 실행 파일과 새 임시 프로필, random loopback `httptest` 서버를 사용했다. 운영 `.theora/`·설정·실제 provider는 사용하지 않았다.
 
@@ -166,7 +166,7 @@ ok github.com/almightie0214/igor-theora/cmd/theora 2.360s
 - 위로 읽을 때 입력 크기 변경·앞 메시지 이미지 로딩·패널 토글·전송/redraw·지연 요청 중 입력 뒤 동일 메시지 키와 상대 위치 오차 ≤2px. 요청 도중 쓴 입력도 유지.
 - 진행 로그 펼침/접힘·폴링 뒤 외부 하단, 위를 읽을 때는 anchor 유지. redraw 뒤 progress node 동일성·열림 상태·내부 scrollTop=100 유지, 후속 요청에 after>0. 첫 브라우저 검사에서 내부 scrollTop이 0으로 바뀌는 것을 발견해 재삽입 전후 로그/원문 위치를 보존하도록 수정했다.
 - viewport 변경 뒤 anchor 유지, anchor 턴 제거 때만 기존 scrollTop 제한 복원, 새 대화는 하단. 재렌더와 화면 이탈의 observer 계수 확인.
-- 현지 자정을 넘는 같은 턴의 사용자/답 사이에 `2026-10-13`/`2026-10-14`, 시각 `23:59`/`00:01`. 실패의 없는 answered_at에는 time 없음, 정지 fixture의 저장 시각은 `03:04`.
+- 현지 자정을 넘는 같은 턴의 사용자/답 사이에 `2026-10-13`/`2026-10-14`, 시각 `23:59`/`00:01`. 빈 문자열 answered_at을 넣은 실패 fixture에는 time 없음, 정지 fixture의 저장 시각은 `03:04`. 이 실행은 실제 API의 Go zero time 문자열을 검증하지 않았으며 해당 누락은 아래 Round 2에서 따로 확인했다.
 - 목록/머리 공유 초안 제목, 초안 없는 대화의 기존 title, 등록 뒤 같은 제목에 G-9·상태·링크. 명시 beta 선택과 alpha 관측은 `다음 요청에서 확인` 및 alpha 관측 설명, beta 실측 갱신은 30%, 창 0은 `창 크기 미확인`, 모델 없는 관측은 `측정값 없음`, 실제 입력 0은 0%. 기본 역할 alpha→beta 변경도 동일 비교.
 
 **후보 자원 SHA-256.**
@@ -201,6 +201,30 @@ ok github.com/almightie0214/igor-theora/cmd/theora 15.102s
 ```
 
 초기 일회성 fixture 실행은 평가 코드의 줄바꿈 escaping, 실시간 모델 목록 fixture 모양, 등록 상태 해제 뒤 composer redraw 누락 때문에 실패했다. fixture를 바로잡은 최종 실행과 후보의 내부 로그 위치 수정 후 결과를 위에 기록했다.
+
+### `chat-reading` Round 2 — API zero time 회귀 확인
+
+`answered_at`이 없는 pending·옛 실패의 실제 API 표현은 `0001-01-01T00:00:00Z`다. `localTime`은 기존 `views.js`의 `dateAt`처럼 `0001`로 시작하는 시각을 없는 값으로 처리한다. 따라서 답의 `<time>`·날짜 구분선뿐 아니라 날짜 경계의 내부 상태도 갱신하지 않는다.
+
+**검증 범위와 환경.** Windows, 위와 같은 Chromium 149.0.7827.55/CDP 1.3, 임시 프로필·loopback `httptest` 서버, 시간대 `Asia/Seoul`을 CDP로 고정. `readingTimeRows`는 pending·옛 실패·다음 날 완료·정지 `store.DesignTurn`을 실제 `designTurnRow`에 전달하고 그 결과를 `json.Marshal`했다. 이 JSON을 후보 `design.create`/`draw`에 공급해 DOM을 검사했다. 시각은 현지 `23:58`, `23:59`, 다음 날 `00:00`/`00:01`, 정지 `00:02`/`00:03`이다. 첫 두 턴의 답에는 `<time>`이 없고 날짜 구분선은 정확히 `2026-10-13,2026-10-14` 두 개뿐이었다. 이전 zero time이 날짜 상태를 바꾸어 뒤 턴의 구분선을 추가하는 회귀도 잡는 조건이다. 운영 DB·실제 provider는 쓰지 않았고 API row 생산/직렬화와 UI 렌더링을 연결했으며 store 조회나 HTTP API transport 자체를 실행한 것은 아니다.
+
+영구 `TestConsoleDesignReadingTimes`는 실제 직렬화 값과 JS의 zero-time 제외 순서, 날짜 상태 변경 전 반환을 검사한다. 일회성 `TestConsoleDesignReadingTimeBrowser`는 위 DOM 결과를 실제 Chromium에서 검사했으며, 외부 런타임을 gate 필수 의존으로 만들거나 skip을 넣지 않도록 실행 후 제거했다. 수정 guard만 잠시 제거하고 이 동일 브라우저 검사를 실행했을 때 `invented answer time 1`로 실패했으며 guard를 복구한 뒤 다시 통과했다.
+
+**수정 자원 SHA-256.** `design.js` = `6e08ed0c3a37a851a38990f771efecb3862682bb97b1bdf0bd7122c473c12fc0`. CSS는 Round 1 이후 바꾸지 않았다. Round 1의 전체 읽기 검사는 그때의 자원에 대한 증거이며 이번 브라우저 실행은 zero-time 시각/날짜 경계의 수정에 집중했다.
+
+**직접 실행한 최종 명령과 원문 결과** (guard 복구 후, exit 0):
+
+```text
+go test ./cmd/theora -run ^TestConsoleDesignReadingTime -count=1 -v -timeout=2m
+
+=== RUN   TestConsoleDesignReadingTimes
+--- PASS: TestConsoleDesignReadingTimes (0.00s)
+=== RUN   TestConsoleDesignReadingTimeBrowser
+PASS actual API zero time: pending/old failure have no answer time/date; next-day boundary and completed/stop clocks intact
+--- PASS: TestConsoleDesignReadingTimeBrowser (0.88s)
+PASS
+ok github.com/almightie0214/igor-theora/cmd/theora 0.895s
+```
 
 ## 6. 하지 않는 것
 

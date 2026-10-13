@@ -1,9 +1,55 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func readingTimeRows(t *testing.T) []consoleRow {
+	at := func(day, hour, minute int) time.Time {
+		return time.Date(2026, 10, day, hour, minute, 0, 0, time.FixedZone("test", 9*60*60))
+	}
+	turns := []store.DesignTurn{
+		{ID: 1, Text: "pending", CreatedAt: at(13, 23, 58)},
+		{ID: 2, Text: "old failure", CreatedAt: at(13, 23, 59), Error: "failed"},
+		{ID: 3, Text: "next day", CreatedAt: at(14, 0, 0), Answer: "done", AnsweredAt: at(14, 0, 1)},
+		{ID: 4, Text: "stop", CreatedAt: at(14, 0, 2), Error: "사용자가 생성을 정지했습니다.", AnsweredAt: at(14, 0, 3)},
+	}
+	rows := []consoleRow{}
+	for _, turn := range turns {
+		row, err := designTurnRow(turn, false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows = append(rows, row)
+	}
+	return rows
+}
+
+func TestConsoleDesignReadingTimes(t *testing.T) {
+	body, err := json.Marshal(readingTimeRows(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rows []consoleRow
+	if err := json.Unmarshal(body, &rows); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows[:2] {
+		if row["answered_at"] != "0001-01-01T00:00:00Z" {
+			t.Fatalf("missing answer time API representation: %v", row)
+		}
+	}
+	d := mustConsoleAsset(t, "design.js")
+	local := consoleTextSection(t, d, "function localTime(", "const icon=")
+	requireConsoleSequence(t, local, "if(!at||String(at).startsWith('0001'))return null", "new Date(at)", "getFullYear()")
+	thread := consoleTextSection(t, d, "function thread(", "function draftPanel(")
+	requireConsoleSequence(t, thread, "const local=localTime(at);if(!local)return {divider:'',clock:''}", "day===local.day", "day=local.day", "<time datetime=")
+}
 
 func TestConsoleDesignReading(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
@@ -30,7 +76,7 @@ func TestConsoleDesignReading(t *testing.T) {
 		t.Fatal("external scroll is not owned by one correction")
 	}
 	requireConsoleText(t, d, "slot.replaceWith(p.node)", "p.runID!==t.run_id", "p.open=!p.open", "onclick=()=>changeReading(()=>{")
-	requireConsoleText(t, d, "V.esc(chatTitle(c))", "const user=time(t.created_at),answer=time(t.answered_at)", "day===local.day", "${local.day}", "${local.clock}", "if(!at)return null", "getFullYear()", "getMonth()+1", "getDate()", "getHours()", "getMinutes()")
+	requireConsoleText(t, d, "V.esc(chatTitle(c))", "const user=time(t.created_at),answer=time(t.answered_at)", "day===local.day", "${local.day}", "${local.clock}", "if(!at||String(at).startsWith('0001'))return null", "getFullYear()", "getMonth()+1", "getDate()", "getHours()", "getMinutes()")
 	ctx := consoleTextSection(t, d, "function paintContext()", "function toggleDraft(")
 	requireConsoleText(t, ctx, "settings?.roles.designer?.[0]", "selected.slice(0,colon)+'/'+selected.slice(colon+1)", "choice!==c.context_model", "다음 요청에서 확인", "c.context_turn", "c.context_model", "c?.context_used", "c?.context_window", "마지막 완료 요청")
 	requireConsoleText(t, d, "측정값 없음", "창 크기 미확인", "if(!window)", "used/window*100")

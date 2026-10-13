@@ -10,7 +10,7 @@ function contextValue(model,used,window) {
  return `${count(used)} / ${count(window)} (${Math.round(used/window*100)}%)`;
 }
 function localTime(at) {
- if(!at)return null;
+ if(!at||String(at).startsWith('0001'))return null;
  const d=new Date(at);if(!Number.isFinite(d.getTime()))return null;
  const pad=n=>String(n).padStart(2,'0');
  return {day:`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`,clock:`${pad(d.getHours())}:${pad(d.getMinutes())}`};
