@@ -31,7 +31,7 @@
    - `TestMergeBudgetInvalidLeavesConflict`: 실제 저장소 병합은 `ours`와 `theirs`에 하나씩(지금 첫 항목 `"extra": 1`), 두 subtest만 남긴다. 단언(충돌 파일 목록, `MergeHead`, `ResolveBudgetConflict`가 풀지 않고 파일 그대로, `ConflictFiles`)은 그대로다.
 2. 다음 테스트의 subtest에 `t.Parallel()`을 넣는다. 각 subtest가 자기 `repository(t)`/`budgetBranches`를 만들고 package 전역 상태를 바꾸지 않는 것을 implementer가 확인한다 (전역 hook을 바꾸는 subtest는 직렬로 두고 PR에 이유를 적는다): `TestBudgetInterruptedWriteStaysOutsideCapture`, `TestMergeResolvesBudgetConflictByMax`, `TestCaptureBudgetMessageKeepsInputs`, `TestMergeBudgetIOFailureKeepsCause`, `TestInterruptedDeletionRejectsReusedLocations`, `TestRemoveWorktreeAfterInterruptedDeletion`, `TestGitMergeHeadReportsConflicts`, `TestWorktreeAddRejectsCancelledAndInvalidInput`.
 
-**완료 조건.** gate exit 0. 테스트 이름 `TestParseMergeBudgetRejectsInvalid` 존재, `TestMergeBudgetInvalidLeavesConflict`의 subtest가 2개. 변경 허용 경로: `core/gitops/` (`_test.go`만 고친다. production 파일 변경은 범위 위반). touches: `core/gitops/budget_merge_test.go`. deps: 없음.
+**완료 조건.** gate exit 0. 테스트 이름 `TestParseMergeBudgetRejectsInvalid` 존재, `TestMergeBudgetInvalidLeavesConflict`의 subtest가 2개. 변경 허용 경로: `core/gitops/` (`_test.go`만 고친다. production 파일 변경은 범위 위반), `theora.budget.json`(§3.1 예산을 측정값으로 올릴 때만, touches 아님). touches: `core/gitops/budget_merge_test.go`. deps: 없음.
 
 ## 2. main upstream 이름을 기억한다 (`main-remote-cache`, production)
 
@@ -39,7 +39,7 @@
 2. 엔진 프로세스가 도는 동안 upstream 설정을 바꾸면 엔진 재시작 뒤에 반영된다. 이 한 줄을 `docs/core/design/09-git.md`의 프로젝트 저장소 요건 항목(main의 upstream이 있다) 뒤에 적는다.
 3. `RemoteHead`는 기억하지 않는다 (remote-tracking 값은 fetch로 움직인다).
 
-**완료 조건.** `TestMainRemoteRemembered`(새 `core/engine/goal_branch_test.go` 또는 기존 파일): 가짜 Git에서 `goalHead`를 세 번 부르면 `Upstream` 호출 기록이 1이고 `RemoteHead`는 3; 첫 `Upstream`이 오류면 둘째 호출이 다시 `Upstream`을 부른다. 기존 테스트 통과. gate exit 0. 변경 허용 경로: `core/engine/goal_branch.go`, `core/engine/types.go`(Engine struct), `core/engine/goal_branch_test.go`, `docs/core/design/09-git.md`. touches: `core/engine/goal_branch.go`. deps: 없음.
+**완료 조건.** `TestMainRemoteRemembered`(새 `core/engine/goal_branch_test.go` 또는 기존 파일): 가짜 Git에서 `goalHead`를 세 번 부르면 `Upstream` 호출 기록이 1이고 `RemoteHead`는 3; 첫 `Upstream`이 오류면 둘째 호출이 다시 `Upstream`을 부른다. 기존 테스트 통과. gate exit 0. 변경 허용 경로: `core/engine/goal_branch.go`, `core/engine/types.go`(Engine struct), `core/engine/goal_branch_test.go`, `docs/core/design/09-git.md`, `theora.budget.json`(§3.1 예산을 측정값으로 올릴 때만, touches 아님). touches: `core/engine/goal_branch.go`. deps: 없음.
 
 ## 3. 가짜 Git의 stub을 채운다 (`fake-git-more`, 테스트만)
 
@@ -54,7 +54,7 @@
 7. **파일 나누기.** `fake_git_test.go`는 이미 논리 899줄로 900줄 상한(`internal/structurecheck/metrics.go:18`)에 닿았다. 이 Task가 책임별로 나눈다: 병합·충돌·budget은 새 `fake_git_merge_test.go`, 설계 commit·`UpstreamLog`·`Salvage`는 새 `fake_git_history_test.go`. 계약 시나리오도 `fake_git_contract_test.go`가 상한에 닿으면 새 `fake_git_contract_more_test.go`에 둔다.
 8. 이 Task는 기존 테스트를 옮기지 않는다.
 
-**완료 조건.** `TestFakeGitContract`에 위 여섯의 시나리오가 fake·real 두 변형으로 통과. gate exit 0 (structurecheck 포함). 변경 허용 경로: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`, 새 `core/engine/fake_git_merge_test.go`, 새 `core/engine/fake_git_history_test.go`, 새 `core/engine/fake_git_contract_more_test.go`. touches: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`. deps: 없음.
+**완료 조건.** `TestFakeGitContract`에 위 여섯의 시나리오가 fake·real 두 변형으로 통과. gate exit 0 (structurecheck 포함). 변경 허용 경로: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`, 새 `core/engine/fake_git_merge_test.go`, 새 `core/engine/fake_git_history_test.go`, 새 `core/engine/fake_git_contract_more_test.go`, `theora.budget.json`(§3.1 예산을 측정값으로 올릴 때만, touches 아님). touches: `core/engine/fake_git_test.go`, `core/engine/fake_git_contract_test.go`. deps: 없음.
 
 ## 4. 실제 git 테스트를 줄인다 (`real-git-trim`, 테스트만)
 
@@ -76,7 +76,7 @@
    재시작 **지점**(`before_note`·`before_merge`·`conflict`·`clean`, inherit의 `cut`, `TestConflictRoundRestoresAfterRestart`의 point 등)은 그 지점의 디스크 git 상태가 검사 대상이므로 줄이지 않는다.
 3. `TestRealGitFixtureCount`의 상한을 측정값으로 내리고(1항 26개 중 2항 표로 변형을 남기는 4개를 빼면 최선 75), 분류 표를 갱신한다. 변형만 가짜로 옮긴 테스트는 함수 이름이 계속 실제에 닿으므로 상한에서 빠지지 않는다; 대신 새 `TestRealGitVariants`가 2항 표의 테스트마다 실제로 도는 변형 이름을 helper 표에서 읽어 표와 같은지 확인한다 (변형을 다시 늘리면 실패).
 
-**완료 조건.** 1·2항 이동과 3항 상한. 옮긴 테스트의 단언은 그대로. gate exit 0. PR에 `go test ./core/engine -count=1 -json`의 leaf 합(실제·가짜 묶음별)을 전후로 적는다. 변경 허용 경로: `core/engine/` (`_test.go`만 고친다). touches: `core/engine/real_git_cases_test.go`, `core/engine/real_git_count_test.go`, `core/engine/fake_git_test.go`. deps: `fake-git-more`.
+**완료 조건.** 1·2항 이동과 3항 상한. 옮긴 테스트의 단언은 그대로. gate exit 0. PR에 `go test ./core/engine -count=1 -json`의 leaf 합(실제·가짜 묶음별)을 전후로 적는다. 변경 허용 경로: `core/engine/` (`_test.go`만 고친다), `theora.budget.json`(§3.1 예산을 측정값으로 올릴 때만, touches 아님). touches: `core/engine/real_git_cases_test.go`, `core/engine/real_git_count_test.go`, `core/engine/fake_git_test.go`. deps: `fake-git-more`.
 
 ## 5. 기대와 측정
 
