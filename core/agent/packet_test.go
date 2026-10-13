@@ -98,9 +98,9 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
 		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
-		"reviewer":    {"submit_review", "blocking", "Prior findings"},
+		"reviewer":    {"submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과"},
 		"designer":    {"save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json"},
-		"briefer":     {"## How to brief", "explain-stuck", "usage-briefing", "1,500"},
+		"briefer":     {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것"},
 		"babysitter":  {"written_200", "submit", "Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
 		"curator":     {"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix"},
 	} {
@@ -110,6 +110,9 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		}
 		if n := utf8.RuneCount(data); n < 4000 || n > 16000 {
 			t.Errorf("%s contract has %d characters; want 4000–16000", role, n)
+		}
+		if role == "briefer" && strings.Contains(string(data), "running → user action needed") {
+			t.Error("briefer contract still orders Tasks by stage")
 		}
 		for _, word := range words {
 			if !strings.Contains(string(data), word) {
