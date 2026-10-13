@@ -789,7 +789,7 @@ func TestConsoleDesignProgressScreen(t *testing.T) {
 	requireConsoleSequence(t, mount, "progress.get(t.id)", "p.runID!==t.run_id", "progress.set(t.id,p)", "p.pending&&!pending", "slot.replaceWith(p.node)")
 	requireConsoleText(t, mount, "p.open=!p.open", "if(p.open&&!p.loaded)loadProgress(t.id,p)")
 	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
-	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "await get(", "progress.get(id)!==p", "progressActivity(p,run.events)", "drawLogRun(", "if(!pending)p.final=false", "paintProgress(p)", "p.busy=false")
+	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "await get(", "progress.get(id)!==p", "progressActivity(p,run.events)", "drawLogRun(", "p.final=run.open", "paintProgress(p)", "p.busy=false")
 	requireConsoleText(t, load, "로그를 불러오지 못했습니다:")
 	requireConsoleText(t, d, "progress.clear()", "p.pending||p.final||(p.open&&!p.loaded)")
 }
@@ -862,7 +862,7 @@ func TestConsoleDesignWiring(t *testing.T) {
 		t.Fatal("waiting send reads replaced controls", waiting)
 	}
 	refreshModels := consoleTextSection(t, d, "async function loadModels()", "function paintFiles()")
-	requireConsoleSequence(t, draw, "const entering=!root.querySelector('.design-layout')", "entering||!settings?get('/api/settings'):null", "if(!valid())return", "if(config)settings=config", "if(entering){models=null;modelsRequested=false;modelRound++;}", "if(chatID!==id)", "selected=last?", "paintModels();paintFiles();resizeText();loadModels()")
+	requireConsoleSequence(t, draw, "const entering=!root.querySelector('.design-layout')", "get('/api/settings')", "if(!valid())return", "if(config)settings=config", "if(entering){models=null;modelsRequested=false;modelRound++;}", "if(chatID!==id)", "selected=last?", "paintModels();paintFiles();resizeText();loadModels()")
 	entry := consoleTextSection(t, draw, "if(entering){", "if(chatID!==id)")
 	if strings.Contains(entry, "selected=") || strings.Contains(entry, "effort=") {
 		t.Fatal("reentry discards an explicit selection", entry)

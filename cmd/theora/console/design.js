@@ -125,7 +125,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  });}
  async function draw(root,id,engine,valid) {
   const entering=!root.querySelector('.design-layout');
-  const [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,entering||!settings?get('/api/settings'):null]);
+  const [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,get('/api/settings')]);
   if(!valid())return;
   if(config)settings=config;
   if(entering){models=null;modelsRequested=false;modelRound++;}
@@ -187,7 +187,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     });
    }
    const pending=!t.answer&&!t.error;
-   if(p.pending&&!pending)p.final=true;
+   if((p.pending&&!pending)||t.stopping)p.final=true;
    p.pending=pending;p.turn=t;slot.replaceWith(p.node);paintProgress(p);
    if(pending||p.final)loadProgress(t.id,p);
   }
@@ -220,7 +220,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function loadProgress(id,p) {
   if(!p.runID||p.busy||!progressValid())return;
-  p.busy=true;const pending=p.pending;
+  p.busy=true;
   try {
    const runs=await get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after);
    if(!progressValid()||progress.get(id)!==p)return;
@@ -229,9 +229,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    for(const run of runs) {
     progressActivity(p,run.events);
     p.after=Math.max(p.after,drawLogRun(log.querySelector('section'),run,'theora-designer/designer'));
+    // A stopped turn can still have an open run during cleanup.
+    p.final=run.open;
    }
    log.querySelector('.error-text').hidden=true;p.loaded=true;
-   if(!pending)p.final=false;
    paintProgress(p);
    });
   }catch(error){

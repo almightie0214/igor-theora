@@ -88,3 +88,21 @@ func TestConsoleDesignReading(t *testing.T) {
 	css := mustConsoleAsset(t, "console.css")
 	requireConsoleText(t, css, "height:100%;min-height:0", "#design-thread,.design-draft-body{flex:1;min-height:0;overflow:auto}", ".design-input{flex:none", "#design-thread{overflow-anchor:none;scroll-behavior:auto}", ".design-date{", "#design-thread time{")
 }
+
+// These pin the redraw/polling boundaries; actual DOM execution is recorded in design-chat-ui.md.
+func TestConsoleDesignReadingRoleChanges(t *testing.T) {
+	d := mustConsoleAsset(t, "design.js")
+	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
+	requireConsoleSequence(t, draw, "id?get('/api/design/'+id):null,get('/api/settings')", "if(!valid())return", "if(config)settings=config", "if(chatID!==id)", "selected=last?", "paintModels()", "paintContext();watchReading")
+}
+
+func TestConsoleDesignProgressFinish(t *testing.T) {
+	d := mustConsoleAsset(t, "design.js")
+	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
+	requireConsoleText(t, mount, "if((p.pending&&!pending)||t.stopping)p.final=true", "slot.replaceWith(p.node)", "if(pending||p.final)loadProgress(t.id,p)")
+	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
+	requireConsoleSequence(t, load, "for(const run of runs)", "drawLogRun(", "p.final=run.open", "p.loaded=true", "p.busy=false;progressClocks()")
+	if strings.Count(load, "p.final=") != 1 {
+		t.Fatal("only the actual run response can end final polling")
+	}
+}

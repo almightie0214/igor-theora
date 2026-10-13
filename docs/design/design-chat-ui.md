@@ -226,6 +226,39 @@ PASS
 ok github.com/almightie0214/igor-theora/cmd/theora 0.895s
 ```
 
+### `goal-review` — 정지 뒤 최종 로그와 열린 화면의 기본 역할 갱신
+
+정지 의도 저장으로 턴이 non-pending이 되어도 연결된 run은 정리 중일 수 있다. `design.js`는 `/api/log`의 `run.open`이 true인 동안 마지막 조회를 유지하고, 실제 닫힌 응답을 공용 renderer에 전달한 뒤 종료한다. 처음부터 정리 중인 턴을 열어도 `turn.stopping`으로 조회를 시작한다. 빈 응답·조회 오류만으로 마지막 조회를 마감하지 않는다. 진행 node·커서·펼침 상태와 기존 2초 폴링을 재사용한다.
+
+설계 `draw`는 같은 대화의 SSE 재그리기를 포함해 매번 `/api/settings`를 읽는다. 이 경로는 설정·보관 목록만 읽으며 provider 후보 조회를 추가하지 않는다. 유효한 draw의 설정을 모델 목록·기본 모델 이름·컨텍스트 비교에 함께 적용하고, 같은 대화에서 작성 중인 text와 명시 모델/effort는 유지한다. 기존 진입 때만 갱신하던 검사는 다른 탭에서 역할을 바꾼 뒤 열린 대화가 재그려지는 경계를 놓쳤다.
+
+**실행한 브라우저 회귀 검사.** 허용된 `console_design_reading_test.go`에 일회성 `TestConsoleDesignReviewBrowser`를 넣어 실행했다. Windows, Node 24.16.0, Chromium 149.0.7827.55/CDP 1.3, 새 임시 프로필·loopback `httptest` 서버에서 후보 embed 자원 `design.js`·`views.js`·`console.css`를 사용했다. `console.js`의 `drawLogRun`부터 `paintEventBody`까지 실제 공용 renderer 함수를 그대로 추출해 `design.create`에 주입했다. 실제 DOM에서 다음을 검사했다.
+
+- pending run의 model_request·미완료 tool_call을 받은 뒤 패널을 펼침 → 정지 표식과 `stopping:true`로 같은 대화 redraw → `/api/log` 응답은 여전히 `open:true`. 다음 조회가 유지되고 `after=2`였다.
+- 빈 응답과 조회 오류를 주입해도 마지막 조회 유지, 오류 표시 후 정상 응답에서 해제. 늦은 정리 event seq 3을 받아 추가한 뒤 redraw에도 같은 progress node·section·펼침 상태 유지.
+- 지연 종료 후 `stopping:false`로 redraw → `open:false`, `after=3` 응답의 최종 event seq 4 추가. 실제 공용 renderer가 `run-open`과 `.event-waiting`을 제거하고 미완료 tool의 `실행 중…`을 `—`로 마감. 이후 폴링과 불필요한 재조회 없음.
+- 이미 정지됐으나 정리 중인 턴으로 새 화면 진입: 접힌 상태에서도 조회·폴링 시작, 닫힌 run 응답을 받은 뒤 종료.
+- 대화를 떠나지 않고 기본 역할 alpha→beta 변경 후 redraw: 기본 option 이름 갱신, 이전 alpha 관측은 `다음 요청에서 확인` 및 원래 관측 설명, 새 beta 관측은 불일치 없이 30%. 작성 text 보존. 명시 alpha/low 선택 뒤 역할 변경·redraw에도 모델/effort 보존 및 명시 선택 기준 비교.
+
+get 응답과 역할 변경은 메모리 fixture이며 실제 API transport·설정 저장·provider 취소·엔진 정리·SSE 연결을 실행한 검사가 아니다. SSE가 호출하는 동일 `design.draw` 경계를 직접 실행했다. 브라우저 interval은 계수 가능한 콜백으로 주입해 2초 로그 콜백의 유지/종료를 결정적으로 검사했으며 실제 2초 지연 측정은 하지 않았다. 운영 DB·설정·provider를 쓰지 않았다. 새 필수 브라우저 의존이나 skip을 gate에 넣지 않도록 일회성 fixture는 실행 후 제거했다. 영구 `TestConsoleDesignProgressFinish`·`TestConsoleDesignReadingRoleChanges` 및 기존 배선 테스트는 이 경계를 정적으로 고정하며 위 DOM 실행 증거를 대신하지 않는다.
+
+**회귀 감도 확인.** run 종료 판정을 잠시 non-pending 기준으로 바꾸면 동일 브라우저 검사가 `stopped turn must still poll open run`으로 실패했다. 해당 수정만 복구하고 설정 조회를 이전의 진입/빈 캐시 조건으로 바꾸면 `same-chat settings not refreshed`로 실패했다. 두 수정 모두 복구한 최종 실행은 exit 0이었다. 최초 fixture 실행은 favicon 요청을 자원으로 처리한 테스트 서버 오류로 실패했으며, 404 처리 후 후보 자원을 변경하지 않고 통과했다.
+
+**직접 실행한 최종 명령과 원문 결과** (일회성 fixture, 두 수정 복구 후):
+
+```text
+go test ./cmd/theora -run ^TestConsoleDesignReviewBrowser$ -count=1 -v -timeout=2m
+
+=== RUN   TestConsoleDesignReviewBrowser
+    console_design_reading_test.go:63: Environment {"protocolVersion":"1.3","product":"Chrome/149.0.7827.55","revision":"@3188f8a607ae7e067593be8aab7f02d2451fec07","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36","jsVersion":"14.9.207.21"}
+        PASS stopped open run → late event → closed run: same node, cursor, panel; real shared renderer closes run-open/waiting/tool; polling ends
+        PASS same-chat default alpha → beta: old alpha mismatch, new beta 30%, text and explicit model/effort retained
+
+--- PASS: TestConsoleDesignReviewBrowser (0.35s)
+PASS
+ok  github.com/almightie0214/igor-theora/cmd/theora 0.366s
+```
+
 ## 6. 하지 않는 것
 
 - 다른 화면의 카드형(설정 `.card` 등)은 바꾸지 않는다.
