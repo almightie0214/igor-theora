@@ -17,10 +17,11 @@ import (
 )
 
 type maestroJob struct {
-	cancel context.CancelFunc
-	done   chan error
-	mu     sync.Mutex
-	runID  int64 // observation for the rebuild waiting log
+	cancel         context.CancelFunc
+	done           chan error
+	mu             sync.Mutex
+	runID          int64 // observation for the rebuild waiting log
+	chatID, turnID int64 // populated only by the designer job
 }
 
 type maestroCandidate struct {

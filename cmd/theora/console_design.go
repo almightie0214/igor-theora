@@ -28,6 +28,9 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 	if path == "/design/send" {
 		return c.designSend(ctx, data, s)
 	}
+	if path == "/design/stop" {
+		return c.designStop(ctx, data, s)
+	}
 	return c.designRegister(ctx, data, s)
 }
 
@@ -66,6 +69,11 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 	if err != nil {
 		return nil, err, 500
 	}
+	stopping, err := designStopping(ctx, s, turns)
+	if err != nil {
+		return nil, err, 500
+	}
+	cleaning := false
 	rows := []consoleRow{}
 	uncached, cached, output := 0, 0, 0
 	var used, window int64
@@ -80,7 +88,8 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 		for _, a := range t.Attachments {
 			attachments = append(attachments, consoleRow{"id": a.ID, "name": a.Name, "mime": a.Mime, "size": a.Size})
 		}
-		rows = append(rows, consoleRow{"id": t.ID, "text": t.Text, "created_at": t.CreatedAt, "answer": t.Answer, "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments})
+		rows = append(rows, consoleRow{"id": t.ID, "text": t.Text, "created_at": t.CreatedAt, "answer": t.Answer, "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping[t.RunID], "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments})
+		cleaning = cleaning || stopping[t.RunID]
 		uncached += t.Uncached
 		cached += t.Cached
 		output += t.Output
@@ -95,6 +104,7 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 		}
 	}
 	chat := designChatRow(c)
+	chat["stopping"] = cleaning
 	chat["uncached"], chat["cached"], chat["output"] = uncached, cached, output
 	chat["context_used"], chat["context_window"] = used, window
 	return consoleRow{"chat": chat, "turns": rows, "draft": draft}, nil, 200

@@ -53,11 +53,11 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := e.deps.Store.SetDesignTurnRun(ctx, turn.ID, a.runID); err != nil {
+	if linked, err := e.linkDesigner(ctx, a, turn.ID); err != nil || !linked {
 		return err
 	}
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
+	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}
 	e.designer = j
 	go func() {
 		defer cancel()
@@ -100,7 +100,7 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)
 	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
 	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
-	spec.Design = designActions{ctx, e, turn.ChatID}
+	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	return spec, nil
 }
 
@@ -132,33 +132,42 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
+	turnErr := e.finishDesignTurn(writeCtx, turn, a.runID, a.result, meta, err)
+	stopped, stopErr := e.designStopped(writeCtx, turn.ChatID, turn.ID)
+	if stopped {
+		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: context.Canceled}
+		turnErr = errors.Join(turnErr, e.deps.Store.FinishStoppedDesignTurn(writeCtx, turn.ID, a.runID, meta))
+	}
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
 		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, "design", err)
 		e.providerMu.Unlock()
 	}
-	runID := a.runID
-	closeErr := e.closeStage(writeCtx, a, err, "")
-	var turnErr error
-	if closeErr == nil {
-		turnErr = e.finishDesignTurn(writeCtx, turn, runID, a.result, meta, err)
-	}
-	return errors.Join(closeErr, turnErr, e.removeTaskTree(writeCtx, a.worktree, ""))
+	// Keep the linked run open until worktree cleanup has completed.
+	treeErr := e.removeTaskTree(writeCtx, a.worktree, "")
+	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(writeCtx, a, err, ""))
 }
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
+	var writeErr error
 	if err == nil {
-		return e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, meta, e.deps.Clock.Now())
+		writeErr = e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, meta, e.deps.Clock.Now())
+	} else {
+		kind := failure(err)
+		switch kind {
+		case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
+		case graph.BudgetExhausted:
+			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, meta)
+		default:
+			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
+		}
 	}
-	kind := failure(err)
-	switch kind {
-	case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
-		return nil
-	case graph.BudgetExhausted:
-		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, meta)
-	default:
-		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
+	stopped, readErr := e.designStopped(ctx, turn.ChatID, turn.ID)
+	if readErr == nil && stopped {
+		// The conditional write lost to the stop. Its zero-row error is not a run error.
+		return e.deps.Store.FinishStoppedDesignTurn(ctx, turn.ID, runID, meta)
 	}
+	return errors.Join(writeErr, readErr)
 }
 
 func (e *Engine) resetDesigner(ctx context.Context) error {
@@ -181,6 +190,7 @@ type designActions struct {
 	ctx  context.Context
 	e    *Engine
 	chat int64
+	turn int64
 }
 
 func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, error) {
@@ -212,7 +222,7 @@ func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, er
 	if err != nil {
 		return "", err
 	}
-	revision, err := a.e.deps.Store.SaveDesignDraft(a.ctx, a.chat, card, a.e.deps.Clock.Now())
+	revision, err := a.e.deps.Store.SaveDesignTurnDraft(a.ctx, a.chat, a.turn, card, a.e.deps.Clock.Now())
 	if err != nil {
 		return "", err
 	}

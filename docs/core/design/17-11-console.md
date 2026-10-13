@@ -58,7 +58,7 @@
   - **개요**: spec(원문, 접힘), 선행·후행 Task, touches, merged_commit, run 표(id·attempt·round·stage·status·failure·시작·종료·uncached 입력·출력), `Goal 닫기`.
 - 답변·지시·Goal 닫기 입력창은 SSE 갱신과 무관하게 보존된다 (보드는 바뀐 행만 다시 그린다).
 
-**설계.** `/design`·`/design/<chat id>`와 `/static/design.js`를 제공한다. 대화 목록·스레드·초안 미리보기의 세 칸, revision을 확인한 등록 대화상자와 SSE 갱신 시 입력·스크롤 보존은 [designer-chat 5절](../../design/designer-chat.md#5-콘솔)을 따른다. 사이드바에서 완료와 사용량 사이에 `설계`(chat)를 둔다.
+**설계.** `/design`·`/design/<chat id>`와 `/static/design.js`를 제공한다. 대화 목록·스레드·초안 미리보기의 세 칸, revision을 확인한 등록 대화상자와 SSE 갱신 시 입력·스크롤 보존은 [designer-chat 5절](../../design/designer-chat.md#5-콘솔)을 따른다. 사이드바에서 완료와 사용량 사이에 `설계`(chat)를 둔다. 해당 턴의 생성 정지와 연결한 run의 정리 중 상태는 [design-chat-controls §3](../../design/design-chat-controls.md#3-해당-턴의-생성만-정지한다)을 따른다.
 
 **완료.** done Task 목록(검색, 50개씩 페이지). 열: Goal / Task / 제목 / attempt / merged_commit(12자) / 완료 시각. closed Goal의 done Task도 보이며 Goal 이름 옆에 `closed` 배지를 단다.
 
@@ -177,9 +177,10 @@ GET은 §16.1의 Host 검사를, POST는 §17.3의 Host·Origin 검사를 그대
 | `POST /provider/disconnect` | `{provider,account}`. account 필수, provider/key 검증 후 CLI와 같은 계정 삭제 경로(§17.14-1). 잘못된 계정은 400. |
 | `POST /provider/order` | `{provider,accounts:[key…]}`. 현존하는 해당 provider key 집합의 정확한 순열만 받는다. 잘못된 입력은 400과 파일 불변, 성공은 0600 `accounts.json` 쓰기와 wake (§17.14-4). |
 | `GET /api/design` | `{chats:[{id,title,draft_id,draft_title,revision,pending,error,goal_id,goal_seq,updated_at}]}`. |
-| `GET /api/design/<id>` | `{chat:{…같은 필드,created_at,uncached,output},turns:[{id,text,created_at,answer,answered_at,error,run_id,uncached,output}],draft:<카드 object 또는 null>}`. 없는 id 404. 실패 턴도 토큰 합계에 포함한다. |
+| `GET /api/design/<id>` | `{chat:{…같은 필드,created_at,uncached,output},turns:[{id,text,created_at,answer,answered_at,error,run_id,uncached,output}],draft:<카드 object 또는 null>}`. 없는 id 404. 실패 턴도 토큰 합계에 포함한다. chat·각 turn의 `stopping`은 정지 턴에 연결된 실제 design run이 아직 열린 상태일 때 true이며 worktree 정리·run 종료 뒤 false다. |
+| `POST /design/stop` | `{chat,turn}` → 해당 pending 턴에 정지 의도 저장·wake → `{chat,turn}`. 양수 아닌 값·인자 오류 400, 없음 404, 다른 대화·완료·등록됨/등록 중 409. 200은 provider 종료가 아니다. same-origin·JSON·64 KiB 검사를 따른다 ([design-chat-controls §3](../../design/design-chat-controls.md#3-해당-턴의-생성만-정지한다)). |
 | `POST /design/send` | `{chat,text}` → 새 턴 저장·wake → `{chat,turn}`. chat 0은 새 대화. 빈 text·32 KiB 초과 400, 미완료·등록됨·등록 중 409. 엔진이 꺼져 있어도 저장한다. |
-| `POST /design/register` | `{chat,revision}` → 저장된 초안으로 `consoleControl.goal` → `{goal,warning}`. 확인 revision·등록 표식·중단 흔적 처리와 오류는 designer-chat 5-4를 따른다. 두 POST의 Sec-Fetch-Site 검사는 `/settings/roles`와 같다. |
+| `POST /design/register` | `{chat,revision}` → 저장된 초안으로 `consoleControl.goal` → `{goal,warning}`. 확인 revision·등록 표식·중단 흔적 처리와 오류는 designer-chat 5-4를 따른다. 설계 POST의 Sec-Fetch-Site 검사는 `/settings/roles`와 같다. |
 | `POST /goal/add` | Goal JSON 원문 → `theora goal add`와 같은 검증과 `store.AddGoal`. 등록 단계의 spec 오류도 400 (designer-chat 5-5). |
 | `POST /run/control` | `{action:"start|until|stop|halt",target:"…"}` → `{control,child}`. 없는 target 400, 끝난 범위 409. 꺼진 엔진에서 start·until만 기동하며 stop·halt는 409 (run-control 6절). |
 | `POST /engine/start`, `/engine/stop`, `/ui/restart`, `/ui/stop` | start는 `/run/control`의 start 별칭. stop은 설정의 프로세스 끄기. 나머지는 17.11-1. |
