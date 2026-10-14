@@ -45,7 +45,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 			defer cancel()
 			remote, readErr := e.mainRemote(check)
 			if readErr == nil {
-				readErr = e.refreshMain(check, remote)
+				_, readErr = e.refreshMergeMain(check, remote)
 			}
 			if readErr == nil {
 				var head string
@@ -75,8 +75,12 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 	}
 	gateRerun := false
 	for tries := 0; tries < 4; tries++ {
-		if err := e.refreshMain(ctx, remote); err != nil {
+		raced, err := e.refreshMergeMain(ctx, remote)
+		if err != nil {
 			return err
+		}
+		if raced {
+			continue
 		}
 		head, err := e.mergeGateHead(ctx, a)
 		if err != nil {

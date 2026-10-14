@@ -2,7 +2,9 @@ package engine
 
 import (
 	"context"
+	"errors"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -75,7 +77,7 @@ func (e *Engine) refreshMain(ctx context.Context, remote string) error {
 		return err
 	}
 	if forward && head != local {
-		if _, err := e.deps.Git.CasRef(ctx, e.localRef(), local, head); err != nil {
+		if err := e.catchUpMain(ctx, local, head); err != nil {
 			return err
 		}
 	}
@@ -86,6 +88,24 @@ func (e *Engine) refreshMain(ctx context.Context, remote string) error {
 	}
 	e.stateLocalMain(local, head, !forward && !behind)
 	return nil
+}
+
+type mainCatchUpRace struct{ error }
+
+// A failed CAS is a race only when a fresh observation confirms a head move.
+func (e *Engine) catchUpMain(ctx context.Context, local, old string) error {
+	_, err := e.deps.Git.CasRef(ctx, e.localRef(), local, old)
+	if err == nil {
+		return nil
+	}
+	actual, readErr := e.deps.Git.RefHead(ctx, e.localRef())
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	if actual != old {
+		return errors.Join(err, &mainCatchUpRace{&gitops.ErrBranchMoved{Actual: actual}})
+	}
+	return err
 }
 
 func (e *Engine) publishMain(ctx context.Context, remote, next, old string) error {

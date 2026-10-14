@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -196,6 +197,90 @@ func TestMergeLocalRaceRetries(t *testing.T) {
 				t.Fatal(included, err)
 			}
 		})
+	}
+}
+
+func TestMergeLocalCatchUpRace(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"competing-tick", "four-ticks", "command-error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			race, exhaust := mode != "command-error", mode == "four-ticks"
+			f := localFixture(t, oneTask())
+			f.e.deps.Limits.MaxAttempts = 1
+			start := make(chan struct{})
+			f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				select {
+				case <-start:
+					return writeSubmit("t1.txt", "implemented\n"), nil
+				case <-ctx.Done():
+					return codex.Response{}, ctx.Err()
+				}
+			})
+			var user string
+			f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				user = f.commit(map[string]string{"user.txt": "user\n"})
+				return passReview(), nil
+			})
+			injected := 0
+			fault := errors.New("catch-up update-ref failed")
+			g := localCasGit{Git: f.git}
+			g.cas = func(ctx context.Context, ref, next, old string) (gitops.CommandResult, error) {
+				if user != "" && next == user && (injected == 0 || exhaust && injected < 4) {
+					injected++
+					if race {
+						// Tick wins H->U between the worker's RefHead and CAS.
+						if _, err := f.git.CasRef(ctx, ref, next, old); err != nil {
+							t.Fatal(err)
+						}
+						if exhaust {
+							user = f.commit(map[string]string{"user.txt": fmt.Sprint(injected)})
+						}
+					}
+					// Actual Git reports an ordinary command error, not a typed race.
+					return gitops.CommandResult{ExitCode: 1}, fault
+				}
+				return f.git.CasRef(ctx, ref, next, old)
+			}
+			f.e.deps.Git = g
+			f.tick()
+			close(start)
+			f.waitJobs()
+			f.tick()
+			merges := runsAt(f.runs("t1"), "merge")
+			task := f.task("t1")
+			if injected == 0 || len(merges) != 1 || task.Attempt != 1 {
+				t.Fatal(injected, merges, task)
+			}
+			if exhaust {
+				if injected != 4 || task.Status != graph.Blocked || merges[0].Failure != graph.MergeRaced {
+					t.Fatal(injected, merges, task)
+				}
+				return
+			}
+			if !race {
+				if task.Status != graph.Blocked || merges[0].Status == "succeeded" || !strings.Contains(merges[0].Result, fault.Error()) {
+					t.Fatal(merges, task)
+				}
+				return
+			}
+			checkLocalCatchUpPublished(t, f, user)
+		})
+	}
+}
+
+func checkLocalCatchUpPublished(t *testing.T, f *fixture, user string) {
+	run := runsAt(f.runs("t1"), "merge")[0]
+	task := f.task("t1")
+	var result mergeResult
+	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	if task.Status != graph.Done || run.Status != "succeeded" || result.ExpectedOld != user || result.New != localHead(t, f) || result.New != task.MergedCommit {
+		t.Fatal(result, run, task)
+	}
+	if got := f.fileAt(result.New, "user.txt"); got != "user\n" {
+		t.Fatal(got)
 	}
 }
 
