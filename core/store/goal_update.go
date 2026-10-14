@@ -12,7 +12,7 @@ import (
 )
 
 // UpdateGoal validates the same JSON as goal add, then atomically changes only
-// titles, summary, design, specs, task briefs and allowed paths. Missing keys keep
+// titles, summary, design, specs, task briefs, allowed paths and touches. Missing keys keep
 // stored design/brief/allowed values; empty design, null brief or empty allowed
 // clears that field. A completed goal is rejected. The count is changed records
 // (one Goal and/or its Tasks), not changed fields. Existing
@@ -83,10 +83,14 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, task
 		if err != nil {
 			return 0, fmt.Errorf("encode updated allowed: %w", err)
 		}
-		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), timestamp(now), goal.ID, task.ID); err != nil {
+		touches, err := encodeTaskPaths(task.Touches)
+		if err != nil {
+			return 0, fmt.Errorf("encode updated touches: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE tasks SET title=?,spec=?,brief=?,allowed=?,touches=?,updated_at=? WHERE goal_id=? AND id=?", task.Title, task.Spec, task.Brief, string(allowed), string(touches), timestamp(now), goal.ID, task.ID); err != nil {
 			return 0, fmt.Errorf("update task %s: %w", task.ID, err)
 		}
-		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed}
+		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches}
 	}
 	for _, task := range tasks {
 		fields := make(map[string]any)
@@ -144,10 +148,10 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		if !task.AllowedSet {
 			task.Allowed = old.Allowed
 		}
-		if err := checkUpdatedPaths(i, old, task); err != nil {
+		if err := checkUpdatedPaths(i, task); err != nil {
 			return nil, err
 		}
-		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief && samePrefixes(old.Allowed, task.Allowed) {
+		if old.Title == task.Title && old.Spec == task.Spec && old.Brief == task.Brief && samePrefixes(old.Allowed, task.Allowed) && samePrefixes(old.Touches, task.Touches) {
 			continue
 		}
 		if old.Status == graph.Done {
@@ -158,13 +162,10 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 	return changed, nil
 }
 
-func checkUpdatedPaths(index int, old, task graph.Task) error {
-	if !samePrefixes(old.Touches, task.Touches) {
-		return &graph.SpecError{Rule: "touches_changed", Path: task.ID, Detail: "touches changes are not allowed"}
-	}
-	for j, touch := range old.Touches {
+func checkUpdatedPaths(index int, task graph.Task) error {
+	for j, touch := range task.Touches {
 		if len(task.Allowed) > 0 && !graph.CoversPath(task.Allowed, touch) {
-			return &graph.SpecError{Rule: "touches_outside_allowed", Path: fmt.Sprintf("$.tasks[%d].touches[%d]", index, j), Detail: "stored touch is outside allowed paths"}
+			return &graph.SpecError{Rule: "touches_outside_allowed", Path: fmt.Sprintf("$.tasks[%d].touches[%d]", index, j), Detail: "touch is outside allowed paths"}
 		}
 	}
 	return nil
