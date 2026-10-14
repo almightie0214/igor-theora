@@ -886,8 +886,8 @@ func TestConsoleDesignWiring(t *testing.T) {
 	requireConsoleSequence(t, js, "events.addEventListener('changed',()=>refresh())")
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
-	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "$('design-text')?.value", "captureReading($('design-thread'))", "readingClose()", "root.innerHTML=", "$('design-text').value=text", "watchReading(root,position)")
-	requireConsoleText(t, draw, "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintModels();paintFiles();resizeText();loadModels()")
+	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "bindEditor()", "updateContents(root,list,id,engine,valid,position,sameChat)", "watchReading(root,position)")
+	requireConsoleText(t, draw, "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintFiles();resizeText()", "paintModels();loadModels()")
 	requireConsoleText(t, d, "get('/api/settings/models')", "get('/api/settings')", "settings.models_shown", "models||settings.models", "data?.turns?.at(-1)?.model", "select.disabled=!selected", "localStorage.getItem('theora.design.draft')", "localStorage.setItem('theora.design.draft'", "Math.max(image.width,image.height)", "longest>2000", "canvas.toBlob", "mime,0.9", "new TextDecoder('utf-8',{fatal:true})", "files.length>=5", "total>10*1048576||text>256*1024", "blob.size>5*1048576")
 	requireConsoleSequence(t, send, "const choice=$('design-model').value,chosenEffort=$('design-effort').value", "const payload={chat,text}", "payload.model=", "effort:chosenEffort", "await adding", "payload.attachments=files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',payload)")
 	waiting := consoleTextSection(t, send, "await adding", "post('/design/send',payload)")
@@ -895,8 +895,8 @@ func TestConsoleDesignWiring(t *testing.T) {
 		t.Fatal("waiting send reads replaced controls", waiting)
 	}
 	refreshModels := consoleTextSection(t, d, "async function loadModels()", "function paintFiles()")
-	requireConsoleSequence(t, draw, "const entering=!root.querySelector('.design-layout')", "get('/api/settings')", "if(!valid())return", "if(config)settings=config", "if(entering){models=null;modelsRequested=false;modelRound++;}", "if(chatID!==id)", "selected=last?", "paintModels();paintFiles();resizeText();loadModels()")
-	entry := consoleTextSection(t, draw, "if(entering){", "if(chatID!==id)")
+	requireConsoleSequence(t, draw, "const entering=!root.querySelector('.design-layout')", "get('/api/settings')", "if(!valid())return", "if(config)settings=config", "if(entering){models=null;modelsRequested=false;modelRound++;}", "if(!sameChat)", "selected=last?", "paintFiles();resizeText()", "paintModels();loadModels()")
+	entry := consoleTextSection(t, draw, "if(entering){", "if(!sameChat)")
 	if strings.Contains(entry, "selected=") || strings.Contains(entry, "effort=") {
 		t.Fatal("reentry discards an explicit selection", entry)
 	}

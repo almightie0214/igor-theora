@@ -65,12 +65,12 @@ func TestConsoleDesignPreview(t *testing.T) {
 		t.Fatal("paint asynchronously decodes images")
 	}
 	queue := consoleTextSection(t, d, "function queueFiles(", "async function readFile(")
-	requireConsoleSequence(t, queue, "if(sending||data?.chat.goal_id)return", "const chat=chatID", "adding=adding.then(async()=>", "if(chat!==chatID)return", "files.length>=5", "const a=await readFile(file)", "if(chat!==chatID)return", "total>10*1048576||text>256*1024", "files.push(a)", "catch(error){if(chat!==chatID)return;fileError=error.message;}", "paintFiles()")
+	requireConsoleSequence(t, queue, "if(sending||data?.chat.goal_id)return", "const chat=chatID,e=editor", "const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id", "adding=adding.then(async()=>", "if(!active())return", "files.length>=5", "const a=await readFile(file)", "if(!active())return", "total>10*1048576||text>256*1024", "files.push(a)", "catch(error){if(!active())return;fileError=error.message;}", "paintFiles()")
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
 	requireConsoleSequence(t, send, "await adding", "files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',payload)", "if(result.status!==200)", "return;}", "files=[];fileError='';paintFiles()")
 	requireConsoleText(t, send, "catch(error){fail(error);}")
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
-	requireConsoleSequence(t, draw, "if(chatID!==id)", "chatID=id;files=[];fileError=''", "paintModels();paintFiles();resizeText()", "watchReading(root,position)")
+	requireConsoleSequence(t, draw, "if(!sameChat)", "chatID=id;files=[];fileError=''", "bindEditor()", "paintFiles();resizeText()", "paintModels();loadModels()", "watchReading(root,position)")
 	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-file canvas{display:block;flex:none;max-width:96px;max-height:96px}")
 	for _, forbidden := range []string{"createObjectURL", "toDataURL", "data:image/"} {
 		if strings.Contains(d, forbidden) {
