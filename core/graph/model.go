@@ -28,6 +28,7 @@ type Task struct {
 	Allowed                     []string
 	AllowedSet                  bool
 	Seq                         int
+	Compare                     string // JSON source text; empty for ordinary Tasks.
 }
 
 // Edge points from a prerequisite to its dependent task.
@@ -46,6 +47,8 @@ func (e Edge) SourceGoal() string {
 type TaskRef struct {
 	GoalID, ID string
 	Touches    []string
+	Isolated   bool
+	Pair       string
 }
 
 type taskKey struct{ goal, id string }

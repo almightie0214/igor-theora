@@ -10,6 +10,31 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestGoalStopAllowsCompareGoals(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx := context.Background()
+	const goal = "theora-compare-x"
+	if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: "Compare", Spec: "s"}, []graph.Task{{GoalID: goal, ID: "p1-a", Status: graph.Pending, Compare: `{"pair":1}`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, stopped := range []bool{true, false} {
+		if changed, err := s.SetGoalStopped(ctx, goal, stopped); err != nil || !changed {
+			t.Fatal(changed, err)
+		}
+		got, err := s.Goal(ctx, goal)
+		if err != nil || got.Stopped != stopped {
+			t.Fatal(got, err)
+		}
+		if changed, err := s.SetGoalStopped(ctx, goal, stopped); err != nil || changed {
+			t.Fatal("not idempotent", changed, err)
+		}
+		if changed, err := s.SetGoalStopped(ctx, "theora-briefer", stopped); changed || !errors.Is(err, ErrGoalUnknown) {
+			t.Fatal(changed, err)
+		}
+	}
+}
+
 func TestGoalStopped(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

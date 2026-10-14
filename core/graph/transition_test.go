@@ -8,6 +8,45 @@ import (
 	"testing"
 )
 
+func TestReviewPassedForCompareTask(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name         string
+		task         Task
+		commit, rule string
+		want         Transition
+	}{
+		{"compare", Task{ID: "p1-a", Compare: `{"pair":1}`, Status: Running, Attempt: 1}, "c", "", Transition{From: Running, To: Done, Attempt: 1, MergedCommit: "c"}},
+		{"ordinary running", Task{ID: "t", Status: Running, Attempt: 1}, "c", "invalid_goal_review_pass", Transition{}},
+		{"empty commit", Task{Compare: "{}", Status: Running, Attempt: 1}, "", "invalid_goal_review_pass", Transition{}},
+		{"blank commit", Task{Compare: "{}", Status: Running, Attempt: 1}, "  ", "invalid_goal_review_pass", Transition{}},
+		{"goal review", Task{ID: "goal-review", Status: ReadyStatus}, "c", "", Transition{From: ReadyStatus, To: Done, MergedCommit: "c"}},
+		{"no attempt", Task{Compare: "{}", Status: Running}, "c", "running_without_attempt", Transition{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Next(tc.task, Event{Kind: ReviewPassed, Commit: tc.commit})
+			if got != tc.want {
+				t.Fatalf("got %+v; want %+v", got, tc.want)
+			}
+			if tc.rule == "" {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				var invalid *EventError
+				if !errors.As(err, &invalid) || invalid.Rule != tc.rule {
+					t.Fatalf("got %v; want %s", err, tc.rule)
+				}
+			}
+		})
+	}
+	for _, state := range []Status{Pending, ReadyStatus, Done, Blocked} {
+		if _, err := Next(Task{Compare: "{}", Status: state, Attempt: 1}, Event{Kind: ReviewPassed, Commit: "c"}); !errors.Is(err, ErrTransitionNotAllowed) {
+			t.Fatalf("state %s: %v", state, err)
+		}
+	}
+}
+
 func TestNextCoversTransitionTable(t *testing.T) {
 	cases := []struct {
 		name  string

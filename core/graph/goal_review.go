@@ -8,7 +8,7 @@ import (
 
 // WithGoalReview appends the final whole-Goal review without changing inputs.
 func WithGoalReview(tasks []Task, edges []Edge) ([]Task, []Edge) {
-	if len(tasks) < 2 {
+	if len(tasks) < 2 || strings.HasPrefix(tasks[0].GoalID, "theora-") {
 		return tasks, edges
 	}
 	for _, task := range tasks {

@@ -53,7 +53,12 @@ func Next(task Task, ev Event) (Transition, error) {
 	if ev.Kind == Close {
 		return closeTask(task, ev)
 	}
-	from, to := eventStates(ev.Kind)
+	if ev.Kind == ReviewPassed {
+		if err := validateReviewPass(task, ev); err != nil {
+			return Transition{}, err
+		}
+	}
+	from, to := eventStates(task, ev.Kind)
 	if task.Status != from || from == "" {
 		return Transition{}, fmt.Errorf("%w: %s -> %s (%s)", ErrTransitionNotAllowed, task.Status, to, ev.Kind)
 	}
@@ -93,7 +98,7 @@ func closeTask(task Task, ev Event) (Transition, error) {
 	}
 }
 
-func eventStates(kind EventKind) (Status, Status) {
+func eventStates(task Task, kind EventKind) (Status, Status) {
 	switch kind {
 	case DependenciesDone:
 		return Pending, ReadyStatus
@@ -102,6 +107,9 @@ func eventStates(kind EventKind) (Status, Status) {
 	case AttemptFailed, Reset:
 		return Running, ReadyStatus
 	case ReviewPassed:
+		if task.Compare != "" {
+			return Running, Done
+		}
 		return ReadyStatus, Done
 	case AttemptMerged:
 		return Running, Done
@@ -120,7 +128,7 @@ func actionBlockReason(kind EventKind, reason string) bool {
 }
 
 func validateReviewPass(task Task, ev Event) error {
-	if task.ID != "goal-review" || strings.TrimSpace(ev.Commit) == "" {
+	if (task.ID != "goal-review" && task.Compare == "") || strings.TrimSpace(ev.Commit) == "" {
 		return &EventError{"invalid_goal_review_pass"}
 	}
 	return nil

@@ -169,6 +169,7 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		if !task.AllowedSet {
 			task.Allowed = old.Allowed
 		}
+		task.Compare = old.Compare
 		task.Status = old.Status
 		tasks[i] = task
 	}

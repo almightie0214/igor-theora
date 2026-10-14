@@ -39,7 +39,7 @@ func UpTo(tasks []Task, edges []Edge, boundary int) []TaskRef {
 	for _, task := range tasks {
 		key := taskKey{task.GoalID, task.ID}
 		if seen[key] && !controlTaskEnded(task) {
-			result = append(result, TaskRef{task.GoalID, task.ID, slices.Clone(task.Touches)})
+			result = append(result, TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: slices.Clone(task.Touches)})
 			delete(seen, key)
 		}
 	}
@@ -57,7 +57,7 @@ func LiveScope(scope []TaskRef, tasks []Task, stopped map[string]bool) []TaskRef
 	var live []TaskRef
 	for _, r := range scope {
 		if !stopped[r.GoalID] || running[taskKey{r.GoalID, r.ID}] {
-			live = append(live, TaskRef{r.GoalID, r.ID, slices.Clone(r.Touches)})
+			live = append(live, TaskRef{GoalID: r.GoalID, ID: r.ID, Touches: slices.Clone(r.Touches), Isolated: r.Isolated, Pair: r.Pair})
 		}
 	}
 	return live

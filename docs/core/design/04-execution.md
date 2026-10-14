@@ -11,7 +11,7 @@
 pending  의존 Task 중 done이 아닌 것이 있다
 ready    모든 의존이 done이다. 실행 대기
 running  attempt 하나가 진행 중이다 (세부 stage는 현재 run이 가진다)
-done     main에 들어간 merged_commit이 있다 (goal-review pass는 현재 main head)
+done     merged_commit이 있다 (보통 Task는 main에 병합, goal-review pass는 현재 main head, 비교 Task는 리뷰를 통과한 candidate이며 main에 없다)
 blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌린다 (의존이 아직 done이 아니면 pending)
 ```
 
@@ -22,6 +22,7 @@ blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌
 | pending | ready | 모든 의존이 done |
 | ready | running | engine이 attempt를 시작 (동시 Task 수 < `max_parallel_tasks`) |
 | running | done | remote main 게시 확인과 성공한 merge run 결과 저장 뒤 merged_commit 기록 |
+| running | done | 비교 Task의 리뷰 PASS (`ReviewPassed`), 통과한 candidate commit을 merged_commit으로 기록 (main에 없다) |
 | ready | done | goal-review Task의 Goal review pass (`ReviewPassed`), 현재 remote-tracking main head를 merged_commit으로 기록 |
 | running | ready | attempt 실패이고 attempt < `max_attempts`, 또는 재기동 reset |
 | running | blocked | attempt 실패이고 attempt = `max_attempts`, 또는 `needs_input` (§4.4) |
@@ -92,6 +93,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
 - `touches` 배제: Task의 `touches`(경로 접두 목록)에서 `limits.shared_paths` 접두 안의 항목을 뺀 배타 경로가 `running`인 Task의 배타 경로와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. 선언이 전부 shared인 Task는 다른 Task를 막지 않고 막히지도 않는다. 지난 기록의 빈 touches 행만 혼자 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 새 Task는 touches가 필수다. 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
+- 비교 Task(`Compare != ""`, `TaskRef.Isolated`)는 경로 배제를 양방향으로 건너뛴다. 같은 Task의 중복 실행 금지는 그대로다.
 - 점유 = `running` Task에서 멈춘 attempt(`continued`에 있고 `active`에 없음)를 뺀 것. 허용된 이어 가기를 새 attempt 앞에 두고 한 번의 슬롯·touches 판정으로 고른다 (run-control 2-3).
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
 - engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 실행 상태 확인(run-control 2절) → 로컬 main 전진·main head 확인·재빌드(§17.5, auth pause 중에도 확인)·교체 판정(§17.10) → 설계 발행 확인(task-to-main §3)·ready 계산 → goal-review Task의 Goal review 시작 조건 확인(task-to-main §4, 슬롯 밖에서 한 번에 하나) → brief·Maestro 시작 조건 확인(§17.13·§17.5, attempt 슬롯 밖에서 각각 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.

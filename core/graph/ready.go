@@ -2,8 +2,10 @@ package graph
 
 import (
 	"cmp"
+	"encoding/json"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 )
 
@@ -29,7 +31,7 @@ func Ready(tasks []Task, edges []Edge) []TaskRef {
 	var result []TaskRef
 	for _, task := range tasks {
 		if (task.Status == Pending || task.Status == ReadyStatus) && !waiting[taskKey{task.GoalID, task.ID}] {
-			result = append(result, TaskRef{task.GoalID, task.ID, slices.Clone(task.Touches)})
+			result = append(result, taskRef(task))
 		}
 	}
 	slices.SortFunc(result, func(a, b TaskRef) int {
@@ -47,12 +49,26 @@ func Ready(tasks []Task, edges []Edge) []TaskRef {
 	return result
 }
 
+func taskRef(task Task) TaskRef {
+	r := TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: slices.Clone(task.Touches), Isolated: task.Compare != ""}
+	if r.Isolated {
+		var meta struct {
+			Pair int `json:"pair"`
+		}
+		// Invalid metadata remains isolated; the attempt validates it before use.
+		if err := json.Unmarshal([]byte(task.Compare), &meta); err == nil && meta.Pair > 0 {
+			r.Pair = task.GoalID + "#" + strconv.Itoa(meta.Pair)
+		}
+	}
+	return r
+}
+
 // Startable greedily selects a mutually non-overlapping subset in input order.
 // Slot limits belong to the caller; running contains only active tasks.
 func Startable(ready []TaskRef, running []Task, shared []string) []TaskRef {
 	active := make([]TaskRef, 0, len(running)+len(ready))
 	for _, task := range running {
-		active = append(active, TaskRef{task.GoalID, task.ID, task.Touches})
+		active = append(active, taskRef(task))
 	}
 	var result []TaskRef
 	for _, task := range ready {
@@ -75,7 +91,7 @@ func TouchWaits(waiting, active []TaskRef, shared []string) map[string][]string 
 			if task.GoalID == other.GoalID && task.ID == other.ID {
 				continue
 			}
-			if TouchesBlock(task.Touches, other.Touches, shared) {
+			if !task.Isolated && !other.Isolated && TouchesBlock(task.Touches, other.Touches, shared) {
 				waits[key] = append(waits[key], other.GoalID+"/"+other.ID)
 			}
 		}
@@ -88,7 +104,7 @@ func blockedBy(task TaskRef, active []TaskRef, shared []string) bool {
 		if task.GoalID == other.GoalID && task.ID == other.ID {
 			return true
 		}
-		if TouchesBlock(task.Touches, other.Touches, shared) {
+		if !task.Isolated && !other.Isolated && TouchesBlock(task.Touches, other.Touches, shared) {
 			return true
 		}
 	}

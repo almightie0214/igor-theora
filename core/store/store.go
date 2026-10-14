@@ -53,7 +53,7 @@ func Open(path string) (*Store, error) {
 		addCachedColumn,
 		func(db *sql.DB) error { return addRunModelColumn(db, fillRunModelColumn) },
 		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
-		ensureDisplayColumns, addTaskAllowedColumn, addGoalStoppedColumn, addBriefTask,
+		ensureDisplayColumns, addTaskAllowedColumn, addTaskCompareColumn, addGoalStoppedColumn, addBriefTask,
 		addDesignTask, addRetroTask, fillNullSeq, ensureModelUsage,
 	} {
 		if err := change(db); err != nil {
@@ -162,6 +162,18 @@ func addTaskAllowedColumn(db *sql.DB) error {
 	_, err = db.Exec("ALTER TABLE tasks ADD COLUMN allowed TEXT NOT NULL DEFAULT '[]'")
 	if err != nil && !strings.Contains(err.Error(), "duplicate column name: allowed") {
 		return fmt.Errorf("add tasks.allowed: %w", err)
+	}
+	return nil
+}
+
+func addTaskCompareColumn(db *sql.DB) error {
+	found, err := columnExists(db, "tasks", "compare")
+	if err != nil || found {
+		return err
+	}
+	_, err = db.Exec("ALTER TABLE tasks ADD COLUMN compare TEXT NOT NULL DEFAULT ''")
+	if err != nil && !strings.Contains(err.Error(), "duplicate column name: compare") {
+		return fmt.Errorf("add tasks.compare: %w", err)
 	}
 	return nil
 }
