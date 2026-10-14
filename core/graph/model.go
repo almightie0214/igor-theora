@@ -14,6 +14,7 @@ type Goal struct {
 	PR              int
 	LandedCommit    string
 	Seq             int
+	Stopped         bool
 }
 
 type Task struct {

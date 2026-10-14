@@ -26,7 +26,7 @@ func TestConsoleGoalOrder(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, tasks, err := consoleTasks(ctx, s)
+	_, tasks, _, err := consoleTasks(ctx, s)
 	if err != nil {
 		t.Fatal(err)
 	}

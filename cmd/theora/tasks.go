@@ -37,23 +37,12 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 			return updateGoal(ctx, s, path, out, a.wakeAt)
 		}
 		return addGoal(ctx, s, path, project, a.issues, a.stderr, a.wakeAt)
+	case "goal stop", "goal start":
+		return goalStopCommand(ctx, s, a, out)
 	case "goal issue":
 		return goalIssueCommand(ctx, s, a, project, out, a.stderr)
 	case "goal close":
-		if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
-			return 2, errors.New("goal and close reason must not be blank")
-		}
-		id, err := resolveGoalArg(ctx, s, a.values[0])
-		if err != nil {
-			return commandCode(err), err
-		}
-		count, err := s.CloseGoal(ctx, id, a.values[1], "human")
-		if err != nil {
-			return 1, err
-		}
-		connectWake(a.wakeAt)
-		_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
-		return resultCode(err), err
+		return closeGoalCommand(ctx, s, a, out)
 	case "task retry", "task answer", "task tell", "task grant":
 		return taskCommand(ctx, s, a)
 	case "status":
@@ -62,6 +51,23 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		return logOutput(ctx, s, a, out)
 	}
 	return commandCode(err), err
+}
+
+func closeGoalCommand(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
+	if strings.TrimSpace(a.values[0]) == "" || strings.TrimSpace(a.values[1]) == "" {
+		return 2, errors.New("goal and close reason must not be blank")
+	}
+	id, err := resolveGoalArg(ctx, s, a.values[0])
+	if err != nil {
+		return commandCode(err), err
+	}
+	count, err := s.CloseGoal(ctx, id, a.values[1], "human")
+	if err != nil {
+		return 1, err
+	}
+	connectWake(a.wakeAt)
+	_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
+	return resultCode(err), err
 }
 
 func addGoal(ctx context.Context, s *store.Store, path, project string, issues *goalIssues, stderr io.Writer, addresses ...string) (int, error) {

@@ -235,7 +235,7 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	if err != nil {
 		return nil, err
 	}
-	_, tasks, err := consoleTasks(ctx, s)
+	_, tasks, _, err := consoleTasks(ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -274,7 +274,7 @@ func consoleDone(ctx context.Context, s *store.Store, query url.Values) (console
 		}
 		page = n
 	}
-	_, tasks, err := consoleTasks(ctx, s)
+	_, tasks, _, err := consoleTasks(ctx, s)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +338,7 @@ func consoleUsageRows(ctx context.Context, s *store.Store, by string) (consoleRo
 		return nil, err
 	}
 	if by == "" || by == "goal" {
-		goals, _, err := consoleTasks(ctx, s)
+		goals, _, _, err := consoleTasks(ctx, s)
 		if err != nil {
 			return nil, err
 		}

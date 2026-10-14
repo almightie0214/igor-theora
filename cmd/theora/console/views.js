@@ -157,6 +157,7 @@ function refLabel(dep, t) {
 }
 function taskHint(t, tasks, control={}, engine='running') {
  if(t.status==='done')return '';
+ if(t.goal_stopped && ['pending','ready'].includes(t.status))return 'Goal 종료됨 · Goal을 시작하면 진행';
  if(t.status==='running' && (engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))))return '멈춤 · 시작하면 이어 감';
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
@@ -178,7 +179,9 @@ function goalWaitChips(waits,goals,dep='선행 G-',touches='파일 대기 G-') {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.id===w.goal);return `<span class="chip goal-wait" title="${esc(g?goalLabel(g,true):`G-${w.seq}`)}">${esc(w.kind==='dep'?dep:touches)}${esc(w.seq)}</span>`;}).join('');
 }
 export function goalGroup(g,folded,goals=[]) {
- return `<tr class="group"><td colspan="3"><button data-goal-group="${esc(g.id)}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc(goalLabel(g,true))}</strong>${goalWaitChips(g.waits_for,goals,'선행 G-','파일 대기 G-')}${badge(g.status)}<span class="count">${g.done}/${g.total}</span></button></td></tr>`;
+ const chip=g.stopped?'<span class="chip">종료됨</span>':'';
+ const action=['done','closed'].includes(g.status)?'':`<button class="goal-stop ${g.stopped?'btn-accent':''}" data-action="goal-${g.stopped?'start':'stop'}" data-goal="${esc(g.id)}" title="${g.stopped?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${g.stopped?'시작':'종료'}</button>`;
+ return `<tr class="group"><td colspan="3"><div class="goal-group-actions"><button data-goal-group="${esc(g.id)}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc(goalLabel(g,true))}</strong>${goalWaitChips(g.waits_for,goals,'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {
  return `<tr class="group"><td colspan="3"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
@@ -206,7 +209,7 @@ export function boardGraph(nodes,goals) {
    positions.set(taskKey(t),{t,x:16+column*228,y:y+28+row*64,outside});columns.set(column,row+1);
   }
   const height=28+Math.max(...columns.values())*64;
-  lanes+=`<rect class="graph-lane" x="8" y="${y}" width="${width-16}" height="${height}" rx="8"/><foreignObject x="16" y="${y+3}" width="${width-32}" height="24"><div class="graph-label"><span class="clip">${esc(goalLabel(g,true))}${outside?' · 다른 Goal 선행':''}</span>${goalWaitChips(g.waits_for,goals)}</div></foreignObject>`;
+  lanes+=`<rect class="graph-lane" x="8" y="${y}" width="${width-16}" height="${height}" rx="8"/><foreignObject x="16" y="${y+3}" width="${width-32}" height="24"><div class="graph-label"><span class="clip">${esc(goalLabel(g,true))}${outside?' · 다른 Goal 선행':''}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}</div></foreignObject>`;
   y+=height+12;
  }
  let edges='', cards='';

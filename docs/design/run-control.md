@@ -88,6 +88,8 @@ CREATE TABLE IF NOT EXISTS run_control (
    | `draining` | 아니오 | 예 (범위와 상관없이 모두) | 아니오 | 아니오 | 예 |
    | `stopped` | 아니오 | 아니오 | 아니오 | 아니오 | 예 |
 
+   Goal 종료(goal-order 2-2)는 그 Goal의 새 attempt·Goal review만 막는다.
+
    - **슬롯 (지적 4).** 지금은 `RunningTasks` 전부가 슬롯·touches를 차지한다. 그래서 정지·범위 밖으로 잇지 않는 `running` Task(이하 **멈춘 attempt**: `e.continued`에 있고 `e.active`에 없음)가 실제로 돌지 않는데도 범위 안 Task의 슬롯을 영원히 막는다.
      - 바꾼 뒤의 **점유**는 `RunningTasks`에서 멈춘 attempt를 뺀 것이다.
      - `admit`은 허용된 이어 가기를 앞에, 허용된 새 attempt를 뒤에 두고, 한 번의 `graph.Startable(후보, 점유, shared_paths)`와 `slots = max_parallel_tasks - len(점유)`로 고른다. 이어 가기면 `launch(e.continued[key])`, 새 것이면 `start`다.

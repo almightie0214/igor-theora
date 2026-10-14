@@ -46,6 +46,23 @@ func UpTo(tasks []Task, edges []Edge, boundary int) []TaskRef {
 	return result
 }
 
+// LiveScope excludes stopped Goals' new work, retaining stored running Tasks.
+func LiveScope(scope []TaskRef, tasks []Task, stopped map[string]bool) []TaskRef {
+	running := make(map[taskKey]bool)
+	for _, task := range tasks {
+		if task.Status == Running {
+			running[taskKey{task.GoalID, task.ID}] = true
+		}
+	}
+	var live []TaskRef
+	for _, r := range scope {
+		if !stopped[r.GoalID] || running[taskKey{r.GoalID, r.ID}] {
+			live = append(live, TaskRef{r.GoalID, r.ID, slices.Clone(r.Touches)})
+		}
+	}
+	return live
+}
+
 func controlTaskEnded(task Task) bool {
 	return task.Status == Done || (task.Status == Blocked && strings.HasPrefix(task.BlockedReason, "closed: "))
 }

@@ -28,7 +28,7 @@ func TestRunControlPlan(t *testing.T) {
 			if mode == store.ControlUntil {
 				c.Target = "g/b"
 			}
-			p, next := controlPlan(c, tasks, edges, controlBusy{active: 1})
+			p, next := controlPlan(c, tasks, edges, controlBusy{active: 1}, nil)
 			if next != "" {
 				t.Fatal("unexpected transition", next)
 			}
@@ -52,7 +52,7 @@ func TestRunControlPlan(t *testing.T) {
 			}
 		})
 	}
-	p, _ := controlPlan(store.RunControl{Mode: store.ControlUntil, Target: "g"}, tasks, edges, controlBusy{})
+	p, _ := controlPlan(store.RunControl{Mode: store.ControlUntil, Target: "g"}, tasks, edges, controlBusy{}, nil)
 	if !p.allows(ref(tasks[3]), false) || p.allows(ref(tasks[2]), false) {
 		t.Fatal("Goal boundary or cross-Goal prerequisite lost")
 	}
@@ -65,7 +65,7 @@ func checkControlTransitions(t *testing.T, tasks []graph.Task) {
 	ended[1].Status, ended[1].BlockedReason = graph.Blocked, "closed: finished"
 	for _, target := range []string{"g/b", "gone/task"} {
 		for _, busy := range []controlBusy{{}, {active: 1}, {continued: 1}, {reads: true}} {
-			p, next := controlPlan(store.RunControl{Mode: store.ControlUntil, Target: target}, ended, nil, busy)
+			p, next := controlPlan(store.RunControl{Mode: store.ControlUntil, Target: target}, ended, nil, busy, nil)
 			want := store.ControlDraining
 			reason := "until reached"
 			if target == "gone/task" {
@@ -77,7 +77,7 @@ func checkControlTransitions(t *testing.T, tasks []graph.Task) {
 			if next != want || p.mode != want || p.reason != reason {
 				t.Fatalf("until transition: %+v %s", p, next)
 			}
-			p, next = controlPlan(store.RunControl{Mode: store.ControlDraining}, ended, nil, busy)
+			p, next = controlPlan(store.RunControl{Mode: store.ControlDraining}, ended, nil, busy, nil)
 			if busy != (controlBusy{}) && (next != "" || !p.allows(ref(tasks[3]), true)) {
 				t.Fatal("draining must retain all continuation work", p, next)
 			}

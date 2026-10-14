@@ -23,7 +23,7 @@ func seedIssueWait(t *testing.T, s *store.Store) {
 	}
 }
 func checkIssueWaitRows(t *testing.T, s *store.Store, waiting bool) {
-	goals, _, err := consoleTasks(context.Background(), s)
+	goals, _, _, err := consoleTasks(context.Background(), s)
 	if err != nil {
 		t.Fatal(err)
 	}

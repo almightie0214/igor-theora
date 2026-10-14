@@ -10,10 +10,13 @@ task-to-main §3의 추가 예외: `goals.design_published TEXT NOT NULL DEFAULT
 
 [register-review §5](../../design/register-review.md#5-저장소)의 추가 예외: open 시 `design_turns.kind TEXT NOT NULL DEFAULT ''`가 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 턴은 `''`(사용자·확인), 엔진 턴은 `review`·`revise`다. `design_review` stage는 attempt 0을 허용하며 위의 runs 재구성 규칙으로 확장한다.
 
+goal-order §2-2의 추가 예외: open 시 `goals.stopped INTEGER NOT NULL DEFAULT 0`이 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 Goal은 시작 상태(false)다.
+
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT '',
+  stopped INTEGER NOT NULL DEFAULT 0,
   design TEXT NOT NULL DEFAULT '',
   design_published TEXT NOT NULL DEFAULT '',
   issue INTEGER NOT NULL DEFAULT 0,

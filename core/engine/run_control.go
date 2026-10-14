@@ -9,9 +9,11 @@ import (
 )
 
 type control struct {
-	mode   string
-	scope  map[taskKey]bool
-	reason string
+	mode    string
+	scope   map[taskKey]bool
+	live    map[taskKey]bool
+	stopped map[string]bool
+	reason  string
 }
 
 type controlBusy struct {
@@ -20,11 +22,17 @@ type controlBusy struct {
 }
 
 func (c control) allows(r graph.TaskRef, continued bool) bool {
+	if !continued && c.stopped[r.GoalID] {
+		return false
+	}
 	switch c.mode {
 	case store.ControlRunning:
 		return true
 	case store.ControlUntil:
-		return c.scope[taskKey{r.GoalID, r.ID}]
+		if continued {
+			return c.scope[taskKey{r.GoalID, r.ID}]
+		}
+		return c.live[taskKey{r.GoalID, r.ID}]
 	case store.ControlDraining:
 		return continued
 	default:
@@ -38,17 +46,21 @@ func (c control) ancillary() bool {
 
 // controlPlan fixes the admission rules for one tick, including automatic mode
 // changes. Draining counts all suspended attempts, not just the old until range.
-func controlPlan(c store.RunControl, tasks []graph.Task, edges []graph.Edge, busy controlBusy) (control, string) {
-	p := control{mode: c.Mode}
+func controlPlan(c store.RunControl, tasks []graph.Task, edges []graph.Edge, busy controlBusy, stopped map[string]bool) (control, string) {
+	p := control{mode: c.Mode, stopped: stopped}
 	if c.Mode == store.ControlUntil {
 		boundary, found := controlBoundary(c.Target, tasks)
-		p.scope = make(map[taskKey]bool)
+		p.scope, p.live = make(map[taskKey]bool), make(map[taskKey]bool)
 		if found {
-			for _, r := range graph.UpTo(tasks, edges, boundary) {
+			scope := graph.UpTo(tasks, edges, boundary)
+			for _, r := range scope {
 				p.scope[taskKey{r.GoalID, r.ID}] = true
 			}
+			for _, r := range graph.LiveScope(scope, tasks, stopped) {
+				p.live[taskKey{r.GoalID, r.ID}] = true
+			}
 		}
-		if len(p.scope) == 0 {
+		if len(p.live) == 0 {
 			p.mode, p.reason = store.ControlDraining, "until reached"
 			if !found {
 				p.reason = "until target missing"
@@ -100,8 +112,18 @@ func (e *Engine) readControl(ctx context.Context) error {
 			busy.continued++
 		}
 	}
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return err
+	}
+	stopped := make(map[string]bool)
+	for _, g := range goals {
+		if g.Stopped {
+			stopped[g.ID] = true
+		}
+	}
 	var next string
-	e.ctl, next = controlPlan(c, tasks, edges, busy)
+	e.ctl, next = controlPlan(c, tasks, edges, busy, stopped)
 	if next == "" {
 		return nil
 	}

@@ -52,7 +52,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -90,7 +90,7 @@ func decodeConsole(data []byte, value any) error {
 }
 
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
-	if r.URL.Path == "/retro/run" || strings.HasPrefix(r.URL.Path, "/settings/") || strings.HasPrefix(r.URL.Path, "/design/") {
+	if r.URL.Path == "/run/goal" || r.URL.Path == "/retro/run" || strings.HasPrefix(r.URL.Path, "/settings/") || strings.HasPrefix(r.URL.Path, "/design/") {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
 			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
@@ -126,6 +126,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 	switch path {
 	case "/retro/run":
 		return c.retroRun(ctx, data, s)
+	case "/run/goal":
+		return c.goalStop(ctx, data, s)
 	case "/run/control":
 		return c.runControl(ctx, data, s)
 	case "/engine/start":

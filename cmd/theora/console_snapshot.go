@@ -42,7 +42,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err != nil {
 		return d, err
 	}
-	goals, tasks, err := consoleTasks(ctx, s)
+	goals, tasks, stored, err := consoleTasks(ctx, s)
 	if err != nil {
 		return d, err
 	}
@@ -62,7 +62,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		open[id] = g["status"] != "done" && g["status"] != "closed"
 	}
 	consoleBoardRows(&d, tasks, open, closed)
-	d.Control, err = consoleRunControl(ctx, s, tasks)
+	d.Control, err = consoleRunControl(ctx, s, tasks, stored, goals)
 	if err != nil {
 		return d, err
 	}
@@ -109,7 +109,7 @@ func consoleBoardRows(d *consoleData, tasks []consoleRow, open, closed map[strin
 	sort.Slice(d.Tasks, func(i, j int) bool { return d.Tasks[i]["seq"].(int) < d.Tasks[j]["seq"].(int) })
 }
 
-func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow) (consoleRow, error) {
+func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow, tasks []graph.Task, goals []consoleRow) (consoleRow, error) {
 	ctl, err := s.RunControl(ctx)
 	if err != nil {
 		return nil, err
@@ -118,11 +118,13 @@ func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow) (
 	if ctl.Mode != store.ControlUntil {
 		return row, nil
 	}
-	var tasks []graph.Task
+	stopped := make(map[string]bool)
+	for _, g := range goals {
+		stopped[g["id"].(string)] = g["stopped"].(bool)
+	}
 	var edges []graph.Edge
 	for _, r := range rows {
-		task := graph.Task{GoalID: r["goal"].(string), ID: r["id"].(string), Seq: r["seq"].(int), Status: r["status"].(graph.Status), BlockedReason: r["blocked_reason"].(string)}
-		tasks = append(tasks, task)
+		task := graph.Task{GoalID: r["goal"].(string), ID: r["id"].(string)}
 		for _, before := range r["before"].([]string) {
 			fromGoal, from := task.GoalID, before
 			if parts := strings.SplitN(before, "/", 2); len(parts) == 2 {
@@ -141,7 +143,7 @@ func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow) (
 	}
 	row["boundary"] = boundary
 	if boundary > 0 {
-		for _, ref := range graph.UpTo(tasks, edges, boundary) {
+		for _, ref := range graph.LiveScope(graph.UpTo(tasks, edges, boundary), tasks, stopped) {
 			row["scope"] = append(row["scope"].([]string), ref.GoalID+"/"+ref.ID)
 		}
 	}
@@ -311,41 +313,43 @@ func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {
 	return consoleRow{"kind": "maestro", "goal": n.Task.GoalID, "task": n.Task.ID, "seq": task.Seq, "task_title": task.Title, "title": "Maestro", "text": strings.TrimSpace(text), "at": n.At, "url": "", "run": n.RunID, "limit_seq": n.LimitSeq}
 }
 
-func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleRow, error) {
+func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleRow, []graph.Task, error) {
 	goals, err := s.Goals(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	times, err := s.TaskTimes(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	runs, err := s.LatestTaskRuns(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	active := map[string]store.Run{}
 	for _, run := range runs {
 		active[run.GoalID+"/"+run.TaskID] = run
 	}
 	gs, ts := []consoleRow{}, []consoleRow{}
+	var stored []graph.Task
 	for _, g := range goals {
 		tasks, err := s.Tasks(ctx, g.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
+		stored = append(stored, tasks...)
 		edges, err := s.Edges(ctx, g.ID)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		sources, err := consoleEdgeSources(ctx, s, g.ID, edges)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		status := graph.GoalStatus(tasks)
 		issueFailure, err := goalIssueCloseFailure(ctx, s, tasks)
 		if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 		done := 0
 		for _, t := range tasks {
@@ -354,16 +358,17 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			}
 			row := consoleTaskRow(t, edges, append(sources, tasks...))
 			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
+			row["goal_stopped"] = g.Stopped
 			row["updated_at"] = times[g.ID+"/"+t.ID]
 			run, ok := active[g.ID+"/"+t.ID]
 			consoleRunStage(row, t, run, ok)
 			ts = append(ts, row)
 		}
-		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
+		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
 	}
 	consoleLinks(ts)
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
-	return gs, ts, nil
+	return gs, ts, stored, nil
 }
 
 func consoleRunStage(row consoleRow, t graph.Task, run store.Run, ok bool) {

@@ -9,6 +9,25 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestConsoleGoalStopViews(t *testing.T) {
+	t.Parallel()
+	views := mustConsoleAsset(t, "views.js")
+	js := mustConsoleAsset(t, "console.js")
+	group := consoleTextSection(t, views, "export function goalGroup(", "export function finishedGoals(")
+	requireConsoleText(t, group, "g.stopped", "종료됨", "goal-${g.stopped?'start':'stop'}", "data-goal=", "['done','closed'].includes(g.status)", "진행 중인 attempt는 끝까지 갑니다.")
+	requireConsoleSequence(t, group, "<button data-goal-group=", "</button>${action}")
+	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
+	requireConsoleText(t, hint, "t.goal_stopped && ['pending','ready'].includes(t.status)", "Goal 종료됨 · Goal을 시작하면 진행")
+	lane := consoleTextSection(t, views, "const height=", "let edges=")
+	requireConsoleText(t, lane, "g.stopped", "종료됨")
+	send := consoleTextSection(t, js, "async function sendAction(", "document.addEventListener('click'")
+	requireConsoleText(t, send, "post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)})")
+	click := consoleTextSection(t, js, "const goalGroup=", "document.addEventListener('keydown'")
+	requireConsoleText(t, click, "if(!action.disabled)writeAction(action)")
+	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
+	requireConsoleText(t, write, "button.disabled=true", "종료 중…", "시작 중…", "if(goalAction)button.textContent=label")
+}
+
 // Static checks consume the embedded assets. The operational session checks
 // browser layout and interactions separately; no browser runtime is required.
 func TestConsoleBoardViews(t *testing.T) {

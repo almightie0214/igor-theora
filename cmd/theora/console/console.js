@@ -1124,6 +1124,8 @@ async function writeAction(button) {
  if(state.writeBusy)return;
  if(state.uiRestart!==null)return;
  state.writeBusy=true;button.disabled=true;
+ const goalAction=['goal-stop','goal-start'].includes(action), label=button.textContent;
+ if(goalAction)button.textContent=action==='goal-stop'?'종료 중…':'시작 중…';
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
  const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
@@ -1139,7 +1141,7 @@ async function writeAction(button) {
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
  }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
- finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
+ finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;if(goalAction)button.textContent=label;}
 }
 async function sendAction(action,button) {
  if(action==='retro-run')return post('/retro/run',{});
@@ -1166,6 +1168,7 @@ async function sendAction(action,button) {
   return post('/task/grant',{task:button.dataset.grantRef||state.selected,reason},true);
  }
  if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.selected,...(action==='retry'?{}:{text:$('task-message').value})},true);
+ if(['goal-stop','goal-start'].includes(action))return post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)});
  if(action==='goal-close')return post('/goal/close',{goal:state.selected.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
  if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}

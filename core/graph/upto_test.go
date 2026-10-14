@@ -5,6 +5,32 @@ import (
 	"testing"
 )
 
+func TestLiveScope(t *testing.T) {
+	t.Parallel()
+	tasks := []Task{
+		{GoalID: "a", ID: "ready", Seq: 1, Status: ReadyStatus},
+		{GoalID: "a", ID: "run", Seq: 2, Status: Running, Touches: []string{"run"}},
+		{GoalID: "b", ID: "wait", Seq: 3, Status: Pending},
+	}
+	edges := []Edge{{GoalID: "b", FromGoal: "a", From: "ready", To: "wait"}}
+	scope := UpTo(tasks, edges, 3)
+	got := LiveScope(scope, tasks, map[string]bool{"a": true})
+	want := []TaskRef{{GoalID: "a", ID: "run", Touches: []string{"run"}}, {GoalID: "b", ID: "wait"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatal(got, want)
+	}
+	got[0].Touches[0] = "changed"
+	if scope[1].Touches[0] != "run" || tasks[1].Touches[0] != "run" {
+		t.Fatal("live touches alias input")
+	}
+	if got := LiveScope(scope, tasks, nil); !reflect.DeepEqual(got, scope) {
+		t.Fatal(got, scope)
+	}
+	if got := LiveScope(nil, tasks, nil); len(got) != 0 {
+		t.Fatal(got)
+	}
+}
+
 func TestUpTo(t *testing.T) {
 	tasks := []Task{
 		{GoalID: "g", ID: "a", Seq: 1, Status: Pending, Touches: []string{"a"}},
