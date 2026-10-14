@@ -10,7 +10,7 @@
 | --- | --- | --- |
 | Task 리뷰 | 작업 브랜치(엔진은 candidate commit), 범위 `base_commit..candidate_commit`, 병합 대상 main | Goal 카드의 Goal spec과 해당 Task spec·`allowed`(읽을 DESIGN 절, 완료 조건 테스트, 변경 허용 경로). 충돌 해소도 같은 Task의 round다 (§17.32) |
 | Goal 리뷰 (`goal-review` Task) | Goal의 Task별 main 병합 범위 `<expected_old>..<new>`와 현재 main | `# Goal`의 title·spec·design, `# Task merges`의 Task spec·성공한 merge run 범위, `# Files now`의 현재 파일. Goal 목적·설계 대비 누락과 Task 간 어긋남을 본다. Task 하나의 세부 리뷰를 반복하지 않고 사이에 들어온 다른 Goal 변경은 문맥으로만 읽는다 ([task-to-main §4](../design/task-to-main.md)) |
-| 설계 리뷰 | 등록 전 설계안 (별도 설계 PR 없음) | Goal별 설계 파일 `docs/design/<goal-id>.md`와 Goal 카드, 고치는 DESIGN 절·인용 결정·사용자 결정 |
+| 설계 리뷰 | 등록 전 설계안 (별도 설계 PR 없음) | Goal별 설계 초안 `.theora/drafts/<goal-id>.md`와 Goal 카드, 고치는 DESIGN 절·인용 결정·사용자 결정 |
 
 리뷰 요청자는 종류, Goal id, head(설계 리뷰는 설계안 판본)를 준다. Task 리뷰는 Task id·base·candidate, Goal 리뷰는 Task별 병합 범위와 현재 main head도 준다. PR이 있는 사람 쪽 요청에는 PR 번호도 적는다. 빠진 것이 있으면 리뷰를 시작하지 않고 요청한다. Task reviewer run의 입력은 packet이다: `# Goal`·`# Task`, `# Repository`(base·candidate commit, diff 통계, gate 결과), `# Implementer claims`, `# Prior findings`(있으면). Goal review run은 `# Goal review`·`# Goal`·`# Task merges`·`# Files now`를 받는다. Task별 범위는 성공한 merge run의 `expected_old`·`new`(40자 SHA)다.
 
@@ -137,7 +137,7 @@ igor-theora 저장소를 docs/core/REVIEW-PROTOCOL.md 절차대로 리뷰해줘.
 종류: 설계 리뷰 | Task 리뷰 | Goal 리뷰(goal-review). Goal: <goal>, Task: <task, 해당할 때>.
 Task 리뷰: 병합 대상 main, base: <sha>, candidate: <sha>, PR #<n, 있을 때>.
 Goal 리뷰: 현재 main head <sha>, Task별 병합 범위 <task> <expected_old>..<new>와 해당 Goal 카드·Task spec·현재 파일 목록.
-설계 리뷰: docs/design/<goal-id>.md의 <판본>과 Goal 카드 <제공한 JSON>.
+설계 리뷰: .theora/drafts/<goal-id>.md의 <판본>과 Goal 카드 <제공한 JSON>.
 읽기 전용이면 제공된 gate 원문과 head를 대조하고 출처를 적어줘. 사람 쪽 원문은 첫 줄·끝줄 revision이 리뷰 head와 같고 둘 다 clean일 때만 증거야.
 결과는 §5 형식으로, 이전 finding이 있으면 번호별 해결 여부와 미해결 reraises도 써줘.
 ```
