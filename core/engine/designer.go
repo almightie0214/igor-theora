@@ -263,7 +263,11 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 	} else {
 		kind := failure(err)
 		switch kind {
-		case graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted:
+		case graph.Interrupted:
+		case graph.ProviderUnavailable, graph.ProviderRejected:
+			if turn.Kind == "revise" {
+				writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
+			}
 		case graph.BudgetExhausted:
 			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, meta)
 		default:

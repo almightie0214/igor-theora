@@ -8,9 +8,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -54,6 +56,89 @@ func TestDesignRegisterRequestsReview(t *testing.T) {
 	}
 	t.Run("transaction", testDesignRequestTransaction)
 	t.Run("reset", testDesignRequestReset)
+}
+
+func TestDesignReviseProviderFailure(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			review := queueDesignReview(t, f, 0, proposalForMode("register"))
+			f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				return designReviewResponse(), nil
+			})
+			runDesignRequest(t, f)
+			turn, err := f.db.PendingDesignTurn(f.ctx)
+			if err != nil || turn == nil || turn.Kind != "revise" {
+				t.Fatal(turn, err)
+			}
+			f.provider.set("/designer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					r := response(toolCall("list_dir", map[string]any{"path": "."}))
+					r.Provider, r.Model = "codex", "designer"
+					return r, nil
+				}
+				if kind == graph.ProviderRejected {
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "denied"}
+				}
+				return codex.Response{}, codex.ErrProviderUnavailable
+			})
+			runDesignRequest(t, f)
+			run := checkDesignReviseFailed(t, f, *turn, kind)
+			chat, turns, err := f.db.DesignChat(f.ctx, review.ChatID)
+			if err != nil || chat.Pending || chat.GoalID != "" || len(turns) != 3 {
+				t.Fatal(chat, turns, err)
+			}
+			if pending, err := f.db.PendingDesignTurn(f.ctx); err != nil || pending != nil {
+				t.Fatal(pending, err)
+			}
+			checkDesignReviseAfterFailure(t, f, *turn, run, kind)
+		})
+	}
+}
+
+func checkDesignReviseFailed(t *testing.T, f *fixture, turn store.DesignTurn, kind graph.Failure) store.Run {
+	run, err := f.db.LastRun(f.ctx, designRef(), "design")
+	if err != nil || run.Status != "failed" || run.Failure != kind || run.FinishedAt.IsZero() {
+		t.Fatal(run, err)
+	}
+	row := readDesignTurn(t, f, turn)
+	if row.Error != fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind) || row.Answer != "" || row.RunID != run.ID || row.AnsweredModel != "codex/designer" || row.Uncached != 3 || row.Output != 3 {
+		t.Fatal(row, run)
+	}
+	return run
+}
+
+func checkDesignReviseAfterFailure(t *testing.T, f *fixture, turn store.DesignTurn, run store.Run, kind graph.Failure) {
+	if kind == graph.ProviderRejected {
+		if !f.e.authPaused {
+			t.Fatal("auth not paused")
+		}
+		f.write(filepath.Join(".theora", "config", "codex-auth.json"), "new auth")
+	}
+	f.clock.advance(time.Minute)
+	if !f.e.canStart() {
+		t.Fatal("admission still paused")
+	}
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "사용자에게 답했습니다"})), nil
+	})
+	f.tick()
+	f.tick()
+	last, err := f.db.LastRun(f.ctx, designRef(), "design")
+	if err != nil || last.ID != run.ID || f.e.designer != nil || f.provider.count("/designer") != 2 {
+		t.Fatal("failed revise reran automatically", last, err)
+	}
+	user := queueDesign(t, f, turn.ChatID, "이렇게 고쳐 주세요")
+	f.tick()
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, user); row.Answer != "사용자에게 답했습니다" || row.Error != "" || f.provider.count("/designer") != 3 {
+		t.Fatal(row)
+	}
+	if row := readDesignTurn(t, f, turn); row.Error == "" || row.RunID != run.ID {
+		t.Fatal("new input changed failed revise", row)
+	}
 }
 
 func runDesignRequest(t *testing.T, f *fixture) {

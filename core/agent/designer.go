@@ -10,7 +10,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// DraftAction proposes a draft operation; only user confirmation can execute it.
+// DraftAction requests registration review or proposes deletion for user confirmation.
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
@@ -23,7 +23,7 @@ type DesignActions interface {
 	UpdateCard(id, status, reason string, body *string) (string, error)
 }
 
-const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text, draft_action?). draft_action only proposes register or delete for the current draft; tell the user to type the exact confirmation, never claim execution. goal must be an object without a design key; registration belongs to the user. save_draft continues the run on success or tool error. Use update_card(id, status?, reason?, body?) for retro card edits; status can only be dropped and requires the user's decision and a reason. Adoption is Goal registration, never an update_card status. End with exactly one reply."
+const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text, draft_action?). draft_action register requests an independent review of the current draft; after PASS the engine registers that revision without a registration confirmation phrase. Only draft_action delete requires the user to type the exact confirmation `초안삭제 r<n>`; neither proposal is execution, so never claim execution before a successful result. goal must be an object without a design key. save_draft continues the run on success or tool error. Use update_card(id, status?, reason?, body?) for retro card edits; status can only be dropped and requires the user's decision and a reason. Adoption is Goal registration, never an update_card status. End with exactly one reply."
 
 func designerSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{

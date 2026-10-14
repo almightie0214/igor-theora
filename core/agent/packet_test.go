@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -149,6 +150,36 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 					t.Errorf("designer contract contains obsolete %q", word)
 				}
 			}
+		}
+	}
+}
+
+func TestDesignerRequestRegistrationInstructions(t *testing.T) {
+	t.Parallel()
+	s, p := testSpec(t, response(call("reply", `{"text":"설계 리뷰를 요청합니다"}`)))
+	s.Role, s.RoleContracts = "designer", filepath.Join("..", "..", "roles")
+	s.Packet = "좋아, 등록하자"
+	result, err := Run(context.Background(), s)
+	if err != nil || result.Kind != "reply" || len(p.requests) != 1 {
+		t.Fatalf("result=%+v err=%v requests=%d", result, err, len(p.requests))
+	}
+	instructions := p.requests[0].Instructions
+	for _, want := range []string{
+		"draft_action register requests an independent review of the current draft",
+		"after PASS the engine registers that revision without a registration confirmation phrase",
+		"Only draft_action delete requires the user to type the exact confirmation `초안삭제 r<n>`",
+	} {
+		if !strings.Contains(instructions, want) {
+			t.Errorf("assembled designer instructions missing %q", want)
+		}
+	}
+	for _, absent := range []string{
+		"draft_action only proposes register or delete for the current draft; tell the user to type the exact confirmation",
+		"registration belongs to the user",
+		"등록 <goal-id> r<revision>",
+	} {
+		if strings.Contains(instructions, absent) {
+			t.Errorf("assembled designer instructions contain obsolete %q", absent)
 		}
 	}
 }
