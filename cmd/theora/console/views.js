@@ -141,11 +141,16 @@ export function groupRow(status,count,collapsed,columns) {
  return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}"><span>${collapsed?'▸':'▾'}</span><i class="dot ${status}"></i><strong>${status[0].toUpperCase()+status.slice(1)}</strong><span class="count">${count}</span></button></td>`;
 }
 export const taskEnded = t => t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '));
+function heldRun(t,control,engine) {
+ return t.status==='running' && (engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t))));
+}
 function untilButton(t,control,engine) {
  if(taskEnded(t))return '';
- const pressed=control.target===taskKey(t), paused=engine==='stopped' || control.mode==='stopped';
- const title=pressed?'여기까지 실행 중':`${taskLabel(t,false)}${paused?'까지 실행':'까지만 실행하고 멈춤'}`;
- return `<button class="icon-btn until" data-action="run-until" data-target="${esc(taskKey(t))}" data-seq="${t.seq}" aria-label="여기까지 실행" aria-pressed="${pressed}" title="${esc(title)}">▶|</button>`;
+ const key=taskKey(t), pressed=control.target===key, name=taskLabel(t,false);
+ const label=engine==='stopped' || ['stopped','draining'].includes(control.mode)?'여기까지 실행':control.mode==='until' && !(control.scope||[]).includes(key)?'여기까지로 변경':'여기까지만 실행';
+ const title=pressed?'여기까지 실행 중':label==='여기까지 실행'?`${name}까지 실행`:label==='여기까지로 변경'?`실행 범위를 ${name}까지로 변경`:`${name}까지만 실행하고 멈춤`;
+ const icon=t.status==='running' && !heldRun(t,control,engine)?'❚❚':'▶|';
+ return `<button class="icon-btn until" data-action="run-until" data-target="${esc(key)}" data-seq="${t.seq}" aria-label="${label}" aria-pressed="${pressed}" title="${esc(title)}">${icon}</button>`;
 }
 export function taskRow(t, tasks, control={}, engine='running') {
  const hint=taskHint(t,tasks,control,engine);
@@ -158,7 +163,7 @@ function refLabel(dep, t) {
 function taskHint(t, tasks, control={}, engine='running') {
  if(t.status==='done')return '';
  if(t.goal_stopped && ['pending','ready'].includes(t.status))return 'Goal 종료됨 · Goal을 시작하면 진행';
- if(t.status==='running' && (engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))))return '멈춤 · 시작하면 이어 감';
+ if(heldRun(t,control,engine))return '멈춤 · 시작하면 이어 감';
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;

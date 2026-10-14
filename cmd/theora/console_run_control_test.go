@@ -271,9 +271,10 @@ func TestConsoleRunControlOutsideScopeStage(t *testing.T) {
 		check("", 0)
 	}
 	views := mustConsoleAsset(t, "views.js")
+	held := consoleTextSection(t, views, "function heldRun(", "\nfunction ")
+	requireConsoleText(t, held, "engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))")
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
-	requireConsoleText(t, hint, "engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))")
-	requireConsoleSequence(t, hint, "return '멈춤 · 시작하면 이어 감'", "if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`")
+	requireConsoleSequence(t, hint, "if(heldRun(t,control,engine))return '멈춤 · 시작하면 이어 감'", "if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`")
 	// Both the Task board and Goal table must consume this shared hint.
 	requireConsoleText(t, views, "const hint=taskHint(t,tasks,control,engine)", "${clipped(taskHint(t,tasks,control,engine),'subtext')}")
 }
@@ -292,7 +293,7 @@ func TestConsoleRunControlScript(t *testing.T) {
 	}
 	requireConsoleText(t, js, "post('/run/control',{action:action.slice(4),target:button.dataset.target||''})", "engine.pid!==pending.child", "control.mode==='stopped'", "engine.state==='running' && !engine.restarting", "action==='run-halt'?60000:30000", "긴급종료가 아직 끝나지 않았습니다 (자식 pid ${pending.child})")
 	button := consoleTextSection(t, views, "function untilButton(", "export function taskRow(")
-	requireConsoleSequence(t, button, "if(taskEnded(t))return '';", "aria-label=\"여기까지 실행\"")
+	requireConsoleSequence(t, button, "if(taskEnded(t))return '';", "aria-label=\"${label}\"")
 	requireConsoleText(t, views, "t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '))", "${untilButton(t,control,engine)}", "aria-pressed=\"${pressed}\"", "이 Goal까지 실행", "g.tasks.some(t=>!taskEnded(t))", "멈춤 · 시작하면 이어 감", "엔진 끄기", "UI 종료")
 	requireConsoleText(t, js, "classList.toggle('in-scope'", "classList.toggle('scope-preview'", "task.seq<=state.preview")
 	requireConsoleText(t, css, ".halt.holding::before{animation:halt-fill 600ms linear forwards}", "tr.in-scope", "tr.scope-preview")
