@@ -161,6 +161,8 @@ func checkRelevantRestart(t *testing.T, f *fixture, a *attemptState, first, seco
 func TestGoalReviewPacketListsTaskRanges(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"base.txt"}}, {ID: "t2", Touches: []string{"base.txt"}}}, []graph.Edge{{From: "t1", To: "t2"}})
+	// Keep t2 out of admission until the other Goal has merged, regardless of sorting.
+	f.transition("t2", graph.Event{Kind: graph.Close, Reason: "wait for interleaved edit"})
 	f.deps.Limits.MaxParallelTasks = 1
 	f.e = New(f.deps)
 	other := graph.Goal{ID: "other", Title: "Other", Spec: "Other Goal", Issue: 10}
@@ -178,6 +180,14 @@ func TestGoalReviewPacketListsTaskRanges(t *testing.T) {
 		packet = req.Items[0].Text
 		return passReview(), nil
 	})
+	f.until(func() bool {
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "other", ID: "t15"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task.Status == graph.Done
+	})
+	f.transition("t2", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 	f.done()
 	var spans []mergeResult
 	for _, id := range []string{"t1", "t2"} {
