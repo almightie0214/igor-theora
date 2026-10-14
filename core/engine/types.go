@@ -72,6 +72,7 @@ type Git interface {
 	RemoveWorktree(context.Context, string, string) error
 	PrepareIntegration(context.Context) (string, error)
 	Capture(context.Context, string, gitops.Message) (string, error)
+	SubmitTree(context.Context, string, string) (string, []string, error)
 	Salvage(context.Context, string, string, string) (int, error)
 	Merge(context.Context, string, string, string) (string, error)
 	PrimaryCheckout(context.Context) (string, bool, error)
