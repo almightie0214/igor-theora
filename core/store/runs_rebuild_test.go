@@ -78,6 +78,42 @@ func TestStoreRunProgressRebuild(t *testing.T) {
 	}
 }
 
+func TestRunsRebuildKeepsModelBackfill(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "old.sqlite3")
+	definition := strings.Replace(schema, ",'maestro','release'", "", 1)
+	definition = strings.Replace(definition, "  model TEXT NOT NULL DEFAULT '',\n", "", 1)
+	s := runsStoreWithDefinition(t, path, "native", definition)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, id, "model_response", `{"Provider":"codex","Model":"gpt-6-luna"}`, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("UPDATE runs SET status='succeeded',finished_at=? WHERE id=?", timestamp(at), id); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	present, err := runsHaveStages(ctx, s.db)
+	if err != nil || !present {
+		t.Fatalf("stages=%v err=%v", present, err)
+	}
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil || len(runs) != 1 || runs[0].ID != id || runs[0].Model != "codex/gpt-6-luna" {
+		t.Fatalf("rebuilt runs=%+v err=%v", runs, err)
+	}
+}
+
 func TestRunsRebuildKeepsRows(t *testing.T) {
 	for _, cached := range []string{"native", "appended", "absent"} {
 		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached) })

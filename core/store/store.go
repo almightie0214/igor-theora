@@ -2,6 +2,7 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	_ "embed"
 	"errors"
@@ -49,7 +50,9 @@ func Open(path string) (*Store, error) {
 		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), db.Close())
 	}
 	for _, change := range []func(*sql.DB) error{
-		addCachedColumn, rebuildRuns, rebuildEdges, rebuildJudgeUsage,
+		addCachedColumn,
+		func(db *sql.DB) error { return addRunModelColumn(db, fillRunModelColumn) },
+		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
 		ensureDisplayColumns, addTaskAllowedColumn, addGoalStoppedColumn, addBriefTask, addWatchTask,
 		addDesignTask, addRetroTask, fillNullSeq, ensureModelUsage,
 	} {
@@ -85,6 +88,68 @@ func addCachedColumn(db *sql.DB) error {
 				return fmt.Errorf("add cached input column: %w", err)
 			}
 		}
+	}
+	return nil
+}
+
+// Adding the column and filling terminal rows commit together. The body is
+// supplied explicitly so tests can exercise a failed fill after ALTER TABLE.
+func addRunModelColumn(db *sql.DB, body func(context.Context, *sql.Conn) error) (err error) {
+	ctx := context.Background()
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return fmt.Errorf("run model connection: %w", err)
+	}
+	defer func() { err = errors.Join(err, conn.Close()) }()
+	err = func() (err error) {
+		if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+			return fmt.Errorf("lock run model fill: %w", err)
+		}
+		defer func() {
+			if err != nil {
+				_, failure := conn.ExecContext(ctx, "ROLLBACK")
+				if failure == nil && strings.Contains(err.Error(), "duplicate column name: model") {
+					err = nil // Another opener already committed the column and fill.
+				} else {
+					err = errors.Join(err, failure)
+				}
+			}
+		}()
+		if err := body(ctx, conn); err != nil {
+			return fmt.Errorf("fill run model column: %w", err)
+		}
+		if _, err := conn.ExecContext(ctx, "COMMIT"); err != nil {
+			return fmt.Errorf("commit run model fill: %w", err)
+		}
+		return nil
+	}()
+	if err != nil {
+		return err
+	}
+	// Old engine children can still finish rows without model after the column
+	// exists. Supplement only recent empty terminal rows on every open.
+	_, err = conn.ExecContext(ctx, `UPDATE runs SET model=`+runModelSQL+`
+	 WHERE model='' AND status<>'running'
+	 AND finished_at >= strftime('%Y-%m-%dT%H:%M:%SZ','now','-7 days')`)
+	if err != nil {
+		return fmt.Errorf("supplement recent run models: %w", err)
+	}
+	return nil
+}
+
+func fillRunModelColumn(ctx context.Context, conn *sql.Conn) error {
+	var found bool
+	if err := conn.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM pragma_table_info('runs') WHERE name='model')").Scan(&found); err != nil {
+		return fmt.Errorf("inspect run model column: %w", err)
+	}
+	if found {
+		return nil
+	}
+	if _, err := conn.ExecContext(ctx, "ALTER TABLE runs ADD COLUMN model TEXT NOT NULL DEFAULT ''"); err != nil {
+		return fmt.Errorf("add run model column: %w", err)
+	}
+	if _, err := conn.ExecContext(ctx, "UPDATE runs SET model="+runModelSQL+" WHERE status<>'running'"); err != nil {
+		return fmt.Errorf("fill terminal run models: %w", err)
 	}
 	return nil
 }

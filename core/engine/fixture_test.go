@@ -97,7 +97,7 @@ type testProvider struct {
 	requests []codex.Request
 }
 
-func (p *testProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
+func (p *testProvider) Complete(ctx context.Context, req codex.Request) (result codex.Response, err error) {
 	id := packetValue(req.Items[0].Text, "ID: ")
 	key := id + "/" + req.Model
 	p.mu.Lock()
@@ -110,6 +110,9 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (codex.R
 	if f != nil {
 		return f(ctx, req, n)
 	}
+	// Scripts retain deliberately missing or switched targets; defaults identify
+	// the provider and model that actually answered, like the file provider.
+	defer func() { result.Provider, result.Model = "codex", req.Model }()
 	if req.Model == "maestro" {
 		return response(toolCall("escalate", map[string]any{"reason": "Ask the operator"})), nil
 	}

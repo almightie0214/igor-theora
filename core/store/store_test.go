@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -12,6 +13,168 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
+
+func TestOpenAddsRunModelColumn(t *testing.T) {
+	t.Run("recent", checkRunModelWindow)
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	definition := strings.Replace(schema, "  model TEXT NOT NULL DEFAULT '',\n", "", 1)
+	s := runsStoreWithDefinition(t, path, "native", definition)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	ids := seedRunModelRows(t, s, ref, at)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"codex/gpt-6-luna", "", "", ""}
+	for n := range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs, err := s.Runs(ctx, ref, nil)
+		if err != nil || len(runs) != 4 {
+			t.Fatalf("runs=%+v err=%v", runs, err)
+		}
+		for i, run := range runs {
+			if run.Model != want[i] {
+				t.Fatalf("open %d run %d model=%q want=%q", n, i, run.Model, want[i])
+			}
+		}
+		if n == 0 {
+			if err := s.FinishRun(ctx, ids[3], "interrupted", graph.Interrupted, "", Usage{}, at); err != nil {
+				t.Fatal(err)
+			}
+			want[3] = "codex/gpt-6-luna"
+			finished, err := s.LastRun(ctx, ref, "implement")
+			if err != nil || finished.Model != want[3] {
+				t.Fatalf("finished=%+v err=%v", finished, err)
+			}
+			// An added event must not rewrite an already recorded terminal model.
+			if err := s.AppendEvent(ctx, ids[0], "model_response", `{"Provider":"codex","Model":"changed"}`, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// Build terminal and running rows using only the pre-model columns.
+func seedRunModelRows(t *testing.T, s *Store, ref graph.TaskRef, at time.Time) []int64 {
+	ctx := context.Background()
+	var ids []int64
+	for i, responses := range [][]string{
+		{`{"Provider":"codex","Model":"gpt-6.1-sol"}`, `{"Provider":"codex","Model":"gpt-6-luna"}`},
+		{`{"Provider":"codex"}`}, nil,
+		{`{"Provider":"codex","Model":"gpt-6-luna"}`},
+	} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, id)
+		for _, payload := range responses {
+			if err := s.AppendEvent(ctx, id, "model_response", payload, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if i < 3 {
+			if _, err := s.db.Exec("UPDATE runs SET status='succeeded',finished_at=? WHERE id=?", timestamp(at), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	return ids
+}
+
+// Simulate old children that INSERT and finish without naming the new column.
+func checkRunModelWindow(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Second)
+	for i, age := range []time.Duration{time.Hour, 8 * 24 * time.Hour, time.Hour} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at.Add(-age)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.AppendEvent(ctx, id, "model_response", `{"Provider":"codex","Model":"gpt-6-luna"}`, at); err != nil {
+			t.Fatal(err)
+		}
+		if i < 2 {
+			if _, err := s.db.Exec("UPDATE runs SET status='succeeded',finished_at=? WHERE id=?", timestamp(at.Add(-age)), id); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		runs, err := s.Runs(ctx, ref, nil)
+		if err != nil || len(runs) != 3 {
+			t.Fatalf("runs=%+v err=%v", runs, err)
+		}
+		for i, want := range []string{"codex/gpt-6-luna", "", ""} {
+			if runs[i].Model != want {
+				t.Fatalf("run %d model=%q want=%q", i, runs[i].Model, want)
+			}
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestAddRunModelColumnRollsBackFailedUpdate(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, id, "model_response", `{"Provider":"codex","Model":"gpt-6-luna"}`, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("UPDATE runs SET status='succeeded',finished_at=? WHERE id=?", timestamp(at), id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("ALTER TABLE runs DROP COLUMN model"); err != nil {
+		t.Fatal(err)
+	}
+	err = addRunModelColumn(s.db, func(ctx context.Context, conn *sql.Conn) error {
+		if _, err := conn.ExecContext(ctx, `CREATE TEMP TRIGGER run_model_error BEFORE UPDATE ON runs BEGIN SELECT RAISE(ABORT,'injected model UPDATE error'); END`); err != nil {
+			return err
+		}
+		return fillRunModelColumn(ctx, conn)
+	})
+	if err == nil || !strings.Contains(err.Error(), "injected model UPDATE error") {
+		t.Fatalf("fill error=%v", err)
+	}
+	found, err := columnExists(s.db, "runs", "model")
+	if err != nil || found {
+		t.Fatalf("failed fill left column: found=%v err=%v", found, err)
+	}
+	if err := addRunModelColumn(s.db, fillRunModelColumn); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil || len(runs) != 1 || runs[0].Model != "codex/gpt-6-luna" {
+		t.Fatalf("retry runs=%+v err=%v", runs, err)
+	}
+}
 
 func TestOpenIsIdempotent(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "nested # & +", "core.sqlite3")
