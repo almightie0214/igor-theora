@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"time"
 )
 
@@ -21,11 +22,12 @@ type restartState struct {
 	Reason string    `json:"reason"`
 }
 type runState struct {
-	Parent         json.RawMessage `json:"parent,omitempty"`
-	BinaryRevision string          `json:"binary_revision"`
-	AuthPaused     *authState      `json:"auth_paused"`
-	PushFailed     *pushState      `json:"push_failed"`
-	LastRestart    *restartState   `json:"last_restart"`
+	Parent         json.RawMessage     `json:"parent,omitempty"`
+	BinaryRevision string              `json:"binary_revision"`
+	AuthPaused     *authState          `json:"auth_paused"`
+	PushFailed     *pushState          `json:"push_failed"`
+	LastRestart    *restartState       `json:"last_restart"`
+	TouchWaits     map[string][]string `json:"touch_waits"`
 	// JudgeUnauthorized is set by a judge 401 and lives until this child ends.
 	JudgeUnauthorized *time.Time `json:"judge_unauthorized,omitempty"`
 }
@@ -77,6 +79,15 @@ func writeRunState(project string, state any) error {
 		return closeErr
 	}
 	return os.Rename(file.Name(), filepath.Join(dir, "run.state"))
+}
+
+func (e *Engine) stateTouchWaits(waits map[string][]string) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	if !reflect.DeepEqual(e.state.TouchWaits, waits) {
+		e.state.TouchWaits = waits
+		e.writeStateLocked()
+	}
 }
 
 func (e *Engine) stateAuth(paused bool, provider string) {

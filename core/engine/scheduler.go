@@ -18,6 +18,8 @@ func (e *Engine) Tick(ctx context.Context) error {
 	e.reloadSettings(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.touchWaits = map[string][]string{}
+	defer func() { e.stateTouchWaits(e.touchWaits) }()
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -66,29 +68,32 @@ func (e *Engine) admit(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var candidates []graph.TaskRef
+	var occupied []graph.Task
+	limits := e.settings().Limits
+	defer func() {
+		e.touchWaits = touchWaitsAfterAdmit(candidates, occupied, func(r graph.TaskRef) bool {
+			return e.active[taskKey{r.GoalID, r.ID}] != nil
+		}, limits.SharedPaths)
+	}()
 	if !e.canStart() {
+		// No selection occurs, but actual occupied tasks can still block ready work.
+		running, err := e.deps.Store.RunningTasks(ctx)
+		if err != nil {
+			return err
+		}
+		candidates, occupied = e.controlCandidates(ready, running)
 		return nil
 	}
-	if err := e.startBrief(ctx); err != nil {
+	if err := e.startAncillary(ctx); err != nil {
 		return err
-	}
-	if err := e.startDesigner(ctx); err != nil {
-		return err
-	}
-	if e.ctl.ancillary() {
-		if err := e.startRetro(ctx); err != nil {
-			return err
-		}
-		if err := e.startMaestro(ctx); err != nil {
-			return err
-		}
 	}
 	running, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
 	}
-	candidates, occupied := e.controlCandidates(ready, running)
-	limits := e.settings().Limits
+	candidates, occupied = e.controlCandidates(ready, running)
+	limits = e.settings().Limits
 	slots := limits.MaxParallelTasks - len(occupied)
 	for _, r := range graph.Startable(candidates, occupied, limits.SharedPaths) {
 		if slots <= 0 || !e.canStart() {
@@ -104,6 +109,39 @@ func (e *Engine) admit(ctx context.Context) error {
 		slots--
 	}
 	return nil
+}
+
+// startAncillary admits the non-Task roles before the Task occupancy snapshot.
+func (e *Engine) startAncillary(ctx context.Context) error {
+	if err := e.startBrief(ctx); err != nil {
+		return err
+	}
+	if err := e.startDesigner(ctx); err != nil {
+		return err
+	}
+	if !e.ctl.ancillary() {
+		return nil
+	}
+	if err := e.startRetro(ctx); err != nil {
+		return err
+	}
+	return e.startMaestro(ctx)
+}
+
+func touchWaitsAfterAdmit(candidates []graph.TaskRef, occupied []graph.Task, started func(graph.TaskRef) bool, shared []string) map[string][]string {
+	active := make([]graph.TaskRef, 0, len(occupied)+len(candidates))
+	for _, task := range occupied {
+		active = append(active, ref(task))
+	}
+	var waiting []graph.TaskRef
+	for _, r := range candidates {
+		if started(r) {
+			active = append(active, r)
+		} else {
+			waiting = append(waiting, r)
+		}
+	}
+	return graph.TouchWaits(waiting, active, shared)
 }
 
 func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {

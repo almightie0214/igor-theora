@@ -338,7 +338,7 @@ function goalBoard() {
   const item=ended?(current||state.goalTasks.get(g.id)):null;
   const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches).sort((a,b)=>a.seq-b.seq);
   if(q && !rows.length)continue;
-  html+=V.goalGroup(g,folded);
+  html+=V.goalGroup(g,folded,d.goals);
   if(folded)continue;
   if(ended && (!item || item.error))html+=`<tr><td colspan="3" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
   else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('');
@@ -361,10 +361,7 @@ function toggleGoalGroup(id) {
 function graphBoard() {
  if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
  const d=state.snapshot, all=[...d.tasks,...(d.graph_tasks||[])], goal=$('goal-filter').value;
- const own=all.filter(t=>t.goal===goal);
- const before=new Set(own.flatMap(t=>(t.before||[]).map(id=>id.includes('/')?id:t.goal+'/'+id)));
- const nodes=goal?all.filter(t=>t.goal===goal || before.has(V.taskKey(t))):all;
- const html=V.boardGraph(nodes,d.goals), root=$('board-graph');
+ const html=V.boardGraph(V.graphNodes(all,goal),d.goals), root=$('board-graph');
  if(html!==state.graphHTML) {
   const focus=boardFocus(root,'.graph-node[data-task]');
   root.innerHTML=html;state.graphHTML=html;

@@ -66,6 +66,23 @@ func Startable(ready []TaskRef, running []Task, shared []string) []TaskRef {
 	return result
 }
 
+// TouchWaits reports actual touch blockers in active order, without selecting tasks.
+func TouchWaits(waiting, active []TaskRef, shared []string) map[string][]string {
+	waits := map[string][]string{}
+	for _, task := range waiting {
+		key := task.GoalID + "/" + task.ID
+		for _, other := range active {
+			if task.GoalID == other.GoalID && task.ID == other.ID {
+				continue
+			}
+			if TouchesBlock(task.Touches, other.Touches, shared) {
+				waits[key] = append(waits[key], other.GoalID+"/"+other.ID)
+			}
+		}
+	}
+	return waits
+}
+
 func blockedBy(task TaskRef, active []TaskRef, shared []string) bool {
 	for _, other := range active {
 		if task.GoalID == other.GoalID && task.ID == other.ID {

@@ -208,6 +208,7 @@ type Engine struct {
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
+	touchWaits              map[string][]string // this tick's write-only observation, guarded by mu
 	reset, stopping         bool
 	ctl                     control // fixed for the current tick under mu
 	backoff                 time.Duration

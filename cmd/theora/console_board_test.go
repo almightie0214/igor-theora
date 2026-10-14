@@ -18,7 +18,7 @@ func TestConsoleLabelsUseSeq(t *testing.T) {
 	labels := consoleTextSection(t, views, "export function taskLabel", "export const taskLink")
 	requireConsoleText(t, labels, "`T-${task.seq}`", "`G-${goal.seq}`", "`${number} | ${task.title}`", "`${number} | ${goal.title}`")
 	row := consoleTextSection(t, views, "export function taskRow", "export function detailFacts")
-	requireConsoleText(t, row, "goalCell(t)", "taskLabel(t,false)", "taskLabel(dep,false):id", "d.goal===t.goal && d.id===id", "'대기: '")
+	requireConsoleText(t, row, "goalCell(t)", "taskLabel(t,false)", "taskLabel(dep,false)", "taskKey(dep)===(id.includes('/')?id:t.goal+'/'+id)", "refLabel(", "'대기: '")
 	facts := consoleTextSection(t, views, "export function detailFacts", "export function eventChip")
 	requireConsoleText(t, facts, "goalLabel({seq:task.goal_seq,id:task.goal})", "taskLabel(task)", "attempt ${task.attempt}", "'재시도'")
 	done := consoleTextSection(t, views, "export function doneTable", "export function usageSummary")

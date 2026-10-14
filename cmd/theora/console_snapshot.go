@@ -51,6 +51,9 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		return d, err
 	}
 	consoleIssueLinks(goals, repo)
+	consoleTaskWaits(tasks, d.Engine)
+	delete(d.Engine, "touch_waits") // internal input; the public observation is tasks[].waits
+	consoleGoalWaitsFor(goals, tasks)
 	d.Goals = goals
 	closed, open := map[string]bool{}, map[string]bool{}
 	for _, g := range goals {
@@ -358,6 +361,7 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 		}
 		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
 	}
+	consoleLinks(ts)
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
 	return gs, ts, nil
 }
@@ -496,6 +500,11 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 			row[key] = raw
 		}
 	}
+	var waits map[string][]string
+	if err := json.Unmarshal(state["touch_waits"], &waits); len(state["touch_waits"]) > 0 && err != nil {
+		return nil, fmt.Errorf("decode touch_waits: %w", err)
+	}
+	row["touch_waits"] = waits
 	if status == "running" && revision != "" && revision != engine.BinaryRevision() {
 		row["next_ready"] = consoleNextReady(ctx, project, revision)
 	}
