@@ -61,6 +61,7 @@ TestE2EUnchangedCandidateAlreadyInMain
 
 func extraGitGroups() []realGitGroup {
 	return []realGitGroup{
+		{"submit-scope requires one real Git notice/capture/review boundary representative", `TestE2ESubmitScope`},
 		{"Git clean-filter line-ending conversion and nonconflicting textual merges producing parser errors require real Git", `
 TestBudgetSubmitWithGitLineEndings
 TestLineSyntaxMergedOpensFixRound`},
