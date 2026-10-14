@@ -24,7 +24,7 @@ function attachments(items) {
  return (items||[]).map(a=>`<a class="design-file" href="/api/design/attachment/${a.id}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="/api/design/attachment/${a.id}" alt="${V.esc(a.name)}" height="96">`:''}<span>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
- return `<div class="design-compose"><div id="design-files" class="design-files"></div><div class="design-compose-entry"><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)">${icon('M12 19V5 M5 12l7-7 7 7')}</button></div><div class="design-compose-tools"><button id="design-attach" class="icon-btn" title="파일 첨부" aria-label="파일 첨부">${icon('M21 11l-9 9a5 5 0 0 1-7-7L15 3a3 3 0 0 1 4 4L9 17a1 1 0 0 1-2-2l9-9')}</button><input id="design-file-input" type="file" multiple accept="${accept}" hidden><div class="design-model-tools"><select id="design-model" aria-label="모델"></select><select id="design-effort" aria-label="추론 강도"></select></div></div></div>`;
+ return `<div class="design-compose"><div id="design-files" class="design-files"></div><div class="design-compose-entry"><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)">${icon('M12 19V5 M5 12l7-7 7 7')}</button></div></div><div class="design-compose-tools"><button id="design-attach" class="icon-btn" title="파일 첨부" aria-label="파일 첨부">${icon('M21 11l-9 9a5 5 0 0 1-7-7L15 3a3 3 0 0 1 4 4L9 17a1 1 0 0 1-2-2l9-9')}</button><input id="design-file-input" type="file" multiple accept="${accept}" hidden><div class="design-model-tools"><select id="design-model" aria-label="모델"></select><select id="design-effort" aria-label="추론 강도"></select></div></div>`;
 }
 function chatBadge(c) {
  const tone=c.goal_id?'done':c.pending?'running':c.error?'blocked':'pending';
@@ -291,6 +291,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintFiles() {changeReading(()=>{
   if(!$('design-files'))return;
   $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file"><span>${V.esc(a.name)} · ${size(a.bytes.length)}</span><button data-remove-file="${i}" class="icon-btn" aria-label="${V.esc(a.name)} 제거">×</button></span>`).join('');
+  for(const [i,chip] of [...$('design-files').children].entries())if(files[i].preview)chip.prepend(files[i].preview);
   for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(sending)return;files.splice(Number(button.dataset.removeFile),1);paintFiles();};
   $('design-error').textContent=fileError;
  });}
@@ -339,7 +340,20 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(bytes.includes(0))throw Error('text 파일에는 NUL을 넣을 수 없습니다');
   }
   let binary='';for(const b of bytes)binary+=String.fromCharCode(b);
-  return {name:file.name,mime,bytes,data:btoa(binary)};
+  const preview=mime.startsWith('image/')?await imagePreview(bytes,mime,file.name):null;
+  return {name:file.name,mime,bytes,data:btoa(binary),preview};
+ }
+ async function imagePreview(bytes,mime,name) {
+  const image=await createImageBitmap(new Blob([bytes],{type:mime}));
+  try {
+   const preview=document.createElement('canvas'),scale=Math.min(1,96/Math.max(image.width,image.height));
+   preview.width=Math.max(1,Math.round(image.width*scale));preview.height=Math.max(1,Math.round(image.height*scale));
+   preview.setAttribute('role','img');preview.setAttribute('aria-label',name);
+   const context=preview.getContext('2d');
+   if(!context)throw Error('이미지 미리보기를 만들지 못했습니다');
+   context.drawImage(image,0,0,preview.width,preview.height);
+   return preview;
+  }finally{image.close();}
  }
  const pendingTurn=()=>data?.turns?.find(t=>!t.answer&&!t.error);
  const stopWaiting=()=>stopping||data?.chat.stopping||!!(stopTarget&&stopTarget.chat===data?.chat.id);

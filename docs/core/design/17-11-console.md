@@ -58,7 +58,7 @@
   - **개요**: spec(원문, 접힘), 선행·후행 Task, touches, merged_commit, run 표(id·attempt·round·stage·status·failure·시작·종료·uncached 입력·출력), `Goal 닫기`.
 - 답변·지시·Goal 닫기 입력창은 SSE 갱신과 무관하게 보존된다 (보드는 바뀐 행만 다시 그린다).
 
-**설계.** `/design`·`/design/<chat id>`와 `/static/design.js`를 제공한다. 대화 목록·스레드·초안 미리보기의 세 칸, 대화의 정확한 확인 문구로 하는 등록·초안 삭제(등록 버튼·dialog 없음)와 SSE 갱신 시 입력·스크롤 보존은 [designer-chat 5절](../../design/designer-chat.md#5-콘솔)을 따른다. 사이드바에서 완료와 사용량 사이에 `설계`(chat)를 둔다. 해당 턴의 생성 정지와 연결한 run의 정리 중 상태는 [design-chat-controls §3](../../design/design-chat-controls.md#3-해당-턴의-생성만-정지한다)을 따른다.
+**설계.** `/design`·`/design/<chat id>`와 `/static/design.js`를 제공한다. 대화 목록·스레드·초안 미리보기의 세 칸, 대화의 정확한 확인 문구로 하는 등록·초안 삭제(등록 버튼·dialog 없음)와 SSE 갱신 시 입력·스크롤 보존은 [designer-chat 5절](../../design/designer-chat.md#5-콘솔)을 따른다. 사이드바에서 완료와 사용량 사이에 `설계`(chat)를 둔다. 입력 외형·전송 전 이미지 썸네일은 [chat-compose §2–4](../../design/chat-compose.md#2-배치와-소유권)를 따른다(얇은 바깥 테두리·안쪽 전송/정지, 테두리 밖 첨부·모델·추론 도구, textarea 강조선·select 화살표만 제거, 버튼/select 포커스 유지). 해당 턴의 생성 정지와 연결한 run의 정리 중 상태는 [design-chat-controls §3](../../design/design-chat-controls.md#3-해당-턴의-생성만-정지한다)을 따른다.
 
 **완료.** done Task 목록(검색, 50개씩 페이지). 열: Goal / Task / 제목 / attempt / merged_commit(12자) / 완료 시각. closed Goal의 done Task도 보이며 Goal 이름 옆에 `closed` 배지를 단다.
 

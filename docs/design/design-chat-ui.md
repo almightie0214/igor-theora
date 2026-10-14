@@ -72,7 +72,7 @@
 
 ## 4. 채팅 화면 (`design-chat-screen`)
 
-현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 입력창 안 우측 전송/정지, 아래 첨부 왼쪽·모델/effort 오른쪽, 테두리 없는 컨트롤과 키보드 포커스, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
+현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 입력 외형·전송 전 이미지 썸네일은 [chat-compose §2–4](chat-compose.md#2-배치와-소유권)를 따른다. 얇은 입력 테두리 안 우측 전송/정지, 밖의 다음 형제 도구 줄에 첨부 왼쪽·모델/effort 오른쪽을 둔다. textarea 강조선·select 화살표와 전용 여백만 제거하고 버튼/select의 키보드 포커스는 유지한다. 테두리 없는 컨트롤, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
 
 읽기 위치는 §5.1의 하단 40px 규칙과 turn id + user/answer anchor를 쓴다. 입력 높이·첨부·패널·이미지·진행 로그·화면 크기 변경도 같은 외부 보정 경계를 지나며 전송 성공은 강제로 하단으로 보내지 않는다. 새 대화는 하단이다. 재렌더/화면 이탈 시 observer를 해제하고 진행 node·커서·열림 상태와 내부 로그/원문 스크롤은 보존한다. 현지 HH:MM과 사용자/답 사이를 포함한 날짜 경계, 목록/머리의 공유 제목(초안이 없으면 기존 title), 마지막 완료 요청의 모델·턴 관측과 현재 선택 모델의 비교는 §5.2–5.3을 따른다. `다음 요청에서 확인`·`측정값 없음`·`창 크기 미확인`은 서로 다른 상태다. 아래 화면 항목은 기존 Task 이력이며 이 현재 계약이 우선한다.
 
@@ -257,6 +257,80 @@ go test ./cmd/theora -run ^TestConsoleDesignReviewBrowser$ -count=1 -v -timeout=
 --- PASS: TestConsoleDesignReviewBrowser (0.35s)
 PASS
 ok  github.com/almightie0214/igor-theora/cmd/theora 0.366s
+```
+
+### `compose-view` — 설계 입력창과 이미지 미리보기 브라우저 확인
+
+정본: [chat-compose §2–4](chat-compose.md#4-검증). 기존 Task·실행 증거는 위에 그대로 두며 이 확인은 입력 외형과 전송 전 첨부 표시만 대상으로 한다.
+
+**환경·격리.** Windows/amd64, Go 1.26.5, Node v24.16.0, headless Chrome 149.0.7827.55/CDP 1.3, viewport 1280×900 및 375×900, device scale factor 1, 밝은/어두운 테마의 네 조합에서 전체 시나리오를 반복했다. 설치된 Chromium 실행 파일과 새 임시 프로필을 사용했다. 시작 인자는 `--headless=new --remote-debugging-port=0 --user-data-dir=<temp> --no-first-run --disable-background-networking --disable-sync --disable-extensions --no-proxy-server --no-sandbox`다. 운영 데이터·설정·provider·외부 네트워크를 사용하지 않았다.
+
+**실행 대역.** 허용된 `console_design_compose_test.go`에 일회성 `TestConsoleComposeBrowser`를 넣었다. loopback `httptest` 서버가 후보 embed `design.js`·`views.js`·`console.css`, sidebar/workspace/header/content 틀과 외부 테스트 module을 제공했다. 모든 응답에 현재와 같은 `Content-Security-Policy: default-src 'self'`를 적용했다. 테스트 module은 실제 `design.create`/`draw`를 사용했다. get은 20개 완료 메시지·긴 모델명·대화 상태의 고정 메모리 응답, post는 실제 loopback fetch의 `/design/send`·`/design/stop` 400/200 고정 응답이다. 요청 직전에 포착한 payload의 base64를 디코딩하여 최종 전송 이미지와 미리보기의 **모든 RGBA 픽셀을 비교**했다. 서버 저장·provider 취소·엔진 정리는 이 검사 대상이 아니다.
+
+실제 CDP Tab/Home/Shift+Tab으로 버튼/select 포커스·네이티브 모델 선택·textarea 포커스를 확인했다. 나머지 조작은 실제 DOM click/input/change와 File/DataTransfer, 이미지 파일을 가진 paste event로 실행했다(운영체제 파일 dialog/클립보드 자체의 자동화가 아니다). 파일 선택으로 40×80 PNG, 붙여넣기로 160×80 JPEG, 파일 선택으로 2400×1200 JPEG와 긴 이름의 text를 추가했다. 최종 JPEG는 2000×1000, 썸네일은 최대 96px이며 text에는 canvas가 없었다. 원본과 재인코딩 결과를 구별할 수 있는 색 영역을 사용했다. 긴 파일명과 모델명에서도 document/첨부 줄의 가로 넘침이 없었다.
+
+**실패·경쟁·읽기.** 잘못된 PNG, UTF-8 오류, 256 KiB 초과 text, 5 MiB 초과 PNG, 10 MiB 합계 초과 및 5개 개수 제한을 실제 파일 queue로 검사했다. 테스트 module에서 작은 canvas의 `getContext`만 null로 바꿔 준비 실패를 주입하고 원래 메서드로 되돌렸다. bitmap close를 계수해 성공·실패 모두 해제를 확인했다. HTTP 400과 post Promise rejection(`fixture network`, 통신 실패의 UI 경계 대역)을 각각 주입하여 작성 text·정상 첨부·미리보기·명시 모델/effort가 남는지 확인했다. 정상 200 뒤에는 작성 입력·첨부만 비워졌다. 같은 대화 SSE가 사용하는 `draw` 경계를 직접 호출해 같은 canvas 참조·작성 text를 검사했다(실제 SSE 접속 검사는 아니다). 이미지 디코딩 Promise를 붙잡은 동안 대화를 바꾼 뒤 해제해 새 대화에 결과가 붙지 않음을 확인했다.
+
+pending 버튼은 정확한 `{chat:1,turn:99}`의 stop을 보냈다. stop 400에도 첨부를 유지했고, stop 200/정리 중 fixture에서는 버튼이 비활성, 완료 fixture 뒤에는 전송 상태였다. 하단과 위쪽 메시지 key/상대 offset을 각각 검사하면서 입력 확대/축소·썸네일 추가/제거·패널 토글을 실행했다. 도구 줄 wrap 경계는 테스트에서 모델 도구 줄의 inline width를 잠시 100%로 만들어 실제 두 줄 배치/ResizeObserver 보정을 강제한 뒤 원복했다. 네 화면 조합에서 하단과 위쪽 읽기 위치가 유지됐다. 픽셀·geometry·computed style의 직접 브라우저 검사이며 정적 배선 검사로 이 결과를 대체하지 않았다.
+
+**회귀 감도.** 최종 bytes 대신 원본 file bytes를 preview에 전달하는 수정만 잠시 넣으면 동일 검사가 `preview pixels differ from request large.jpg`로 실패(exit 1)했다. 원복한 최종 후보의 전체 실행은 아래처럼 exit 0이다. 초기 대역은 마지막 option에서 ArrowDown이 wrap한다고 잘못 가정하여 실패했고, 네이티브 Home 선택으로 수정했다. 또 stop 성공 후 바로 전송 가능해진다고 기다리던 대역을 정리 중/완료 fixture의 분리된 상태 전이로 고쳤다. 이 두 준비 오류를 production 동작 변경으로 우회하지 않았다.
+
+브라우저 없는 일반 Linux/Windows gate에 의존성을 추가하지 않도록 **일회성 함수·Node 대역·임시 import는 실행 후 제거했다**. 영구 `TestConsoleDesignComposer`·`TestConsoleDesignPreview`는 태그 구조/CSS/최종 바이트·queue·수명·전송 필드 경계를 검사하며 브라우저 실행을 요구하거나 skip하지 않는다.
+
+**최종 후보 자원 SHA-256 및 직접 실행 원문** (아래 명령 exit 0):
+
+```text
+go test ./cmd/theora -run ^TestConsoleComposeBrowser$ -count=1 -v -timeout=3m
+=== RUN   TestConsoleComposeBrowser
+    console_design_compose_test.go:93: design.js sha256 aeb061046d2ab9eaa38606c823f785a795a13c605549f7ec8a0af10cc04e1941; console.css sha256 4d8af9daf9bb2dc56b816c5d322a09294e945dc66b623fdefc4d5d9dc6e241b2
+        Browser {"protocolVersion":"1.3","product":"Chrome/149.0.7827.55","revision":"@3188f8a607ae7e067593be8aab7f02d2451fec07","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36","jsVersion":"14.9.207.21"} Node v24.16.0 executable C:\Users\user\AppData\Local\ms-playwright\chromium-1228\chrome-win64\chrome.exe
+        PASS layout 1280 light outside tools / inside send / neutral 1px border / no textarea outline / select appearance none padding 4px / long model no overflow
+        PASS real Tab button design-send focus 2px
+        PASS real Tab button design-attach focus 2px
+        PASS real Tab select focus 2px
+        PASS real Home native model selection and disabled effort
+        PASS real Shift+Tab textarea no outline
+        PASS file PNG / paste JPEG / 2400px JPEG → 2000px; aspect ratio 40x80,96x48; all preview pixels equal decoded actual send base64; only data,mime,name; text no canvas; same canvas/text after SSE draw
+        PASS remove changes only matching preview/request; invalid decode/UTF8/text size/count/canvas null reject without erasing text/files; bitmaps closed success and failure; HTTP and network send failure preserve text/previews/model/effort
+        PASS oversized image >5MiB and final byte total >10MiB rejected; normal preview/text retained
+        PASS exact pending turn stop / stop failure preserves composer / disabled cleanup / completed send; success clears composer only
+        PASS delayed image discarded on chat switch; bottom and upper message key/offset retained across thumbnail add/remove, textarea grow/shrink panel toggle and forced tool wrap at 1280 light
+        PASS layout 1280 dark outside tools / inside send / neutral 1px border / no textarea outline / select appearance none padding 4px / long model no overflow
+        PASS real Tab button design-send focus 2px
+        PASS real Tab button design-attach focus 2px
+        PASS real Tab select focus 2px
+        PASS real Home native model selection and disabled effort
+        PASS real Shift+Tab textarea no outline
+        PASS file PNG / paste JPEG / 2400px JPEG → 2000px; aspect ratio 40x80,96x48; all preview pixels equal decoded actual send base64; only data,mime,name; text no canvas; same canvas/text after SSE draw
+        PASS remove changes only matching preview/request; invalid decode/UTF8/text size/count/canvas null reject without erasing text/files; bitmaps closed success and failure; HTTP and network send failure preserve text/previews/model/effort
+        PASS oversized image >5MiB and final byte total >10MiB rejected; normal preview/text retained
+        PASS exact pending turn stop / stop failure preserves composer / disabled cleanup / completed send; success clears composer only
+        PASS delayed image discarded on chat switch; bottom and upper message key/offset retained across thumbnail add/remove, textarea grow/shrink panel toggle and forced tool wrap at 1280 dark
+        PASS layout 375 light outside tools / inside send / neutral 1px border / no textarea outline / select appearance none padding 4px / long model no overflow
+        PASS real Tab button design-send focus 2px
+        PASS real Tab button design-attach focus 2px
+        PASS real Tab select focus 2px
+        PASS real Home native model selection and disabled effort
+        PASS real Shift+Tab textarea no outline
+        PASS file PNG / paste JPEG / 2400px JPEG → 2000px; aspect ratio 40x80,96x48; all preview pixels equal decoded actual send base64; only data,mime,name; text no canvas; same canvas/text after SSE draw
+        PASS remove changes only matching preview/request; invalid decode/UTF8/text size/count/canvas null reject without erasing text/files; bitmaps closed success and failure; HTTP and network send failure preserve text/previews/model/effort
+        PASS oversized image >5MiB and final byte total >10MiB rejected; normal preview/text retained
+        PASS exact pending turn stop / stop failure preserves composer / disabled cleanup / completed send; success clears composer only
+        PASS delayed image discarded on chat switch; bottom and upper message key/offset retained across thumbnail add/remove, textarea grow/shrink panel toggle and forced tool wrap at 375 light
+        PASS layout 375 dark outside tools / inside send / neutral 1px border / no textarea outline / select appearance none padding 4px / long model no overflow
+        PASS real Tab button design-send focus 2px
+        PASS real Tab button design-attach focus 2px
+        PASS real Tab select focus 2px
+        PASS real Home native model selection and disabled effort
+        PASS real Shift+Tab textarea no outline
+        PASS file PNG / paste JPEG / 2400px JPEG → 2000px; aspect ratio 40x80,96x48; all preview pixels equal decoded actual send base64; only data,mime,name; text no canvas; same canvas/text after SSE draw
+        PASS remove changes only matching preview/request; invalid decode/UTF8/text size/count/canvas null reject without erasing text/files; bitmaps closed success and failure; HTTP and network send failure preserve text/previews/model/effort
+        PASS oversized image >5MiB and final byte total >10MiB rejected; normal preview/text retained
+        PASS exact pending turn stop / stop failure preserves composer / disabled cleanup / completed send; success clears composer only
+        PASS delayed image discarded on chat switch; bottom and upper message key/offset retained across thumbnail add/remove, textarea grow/shrink panel toggle and forced tool wrap at 375 dark
+--- PASS: TestConsoleComposeBrowser (10.43s)
+PASS
+ok  	github.com/almightie0214/igor-theora/cmd/theora	10.445s
 ```
 
 ## 6. 하지 않는 것
