@@ -89,8 +89,18 @@ func TestE2EReviewPacketKeepsAdjacentAfterRestart(t *testing.T) {
 			t.Run(map[bool]string{true: "allowed", false: "prose"}[len(allowed) > 0]+"/"+stage, func(t *testing.T) {
 				f := newFixture(t, []graph.Task{{ID: "t1", Touches: []string{"src/main.go"}, Allowed: allowed}}, nil)
 				entries := []agent.Adjacent{{File: "src/cause.go", Rule: "2a", Reason: "confirmed cause"}, {File: "src/cause_test.go", Rule: "2a", Reason: "regression"}}
-				f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-					return allowedWrites([]string{"src/main.go", "src/cause.go", "src/cause_test.go"}, entries), nil
+				f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+					if n == 0 {
+						initial := entries
+						if len(allowed) > 0 {
+							initial = nil
+						}
+						return allowedWrites([]string{"src/main.go", "src/cause.go", "src/cause_test.go"}, initial), nil
+					}
+					if len(allowed) > 0 {
+						requireText(t, itemsText(req.Items), "Not submitted yet", "submit scope notice: ", "src/cause.go", "src/cause_test.go")
+					}
+					return response(toolCall("submit", agent.Submit{Summary: "Change files", TestsRun: []string{}, Adjacent: entries})), nil
 				})
 				f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 					packet := req.Items[0].Text
@@ -133,7 +143,9 @@ func TestE2EReviewPacketKeepsAdjacentAfterRestart(t *testing.T) {
 					t.Fatalf("restart did not retain stage %s: %+v %s", stage, next, f.log.String())
 				}
 				f.done()
-				if f.provider.count("t1/implementer") != 1 || f.provider.count("t1/reviewer") != 1 || f.task("t1").Attempt != 1 {
+				// Allowed cases have a notice and grounded resubmission before restart.
+				wantImplement := map[bool]int{true: 2, false: 1}[len(allowed) > 0]
+				if f.provider.count("t1/implementer") != wantImplement || f.provider.count("t1/reviewer") != 1 || f.task("t1").Attempt != 1 {
 					t.Fatal("restart repeated implementation or skipped review")
 				}
 				if a.candidate != "" && f.task("t1").MergedCommit != a.candidate {
