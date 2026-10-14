@@ -25,7 +25,8 @@ func TestConsoleGoalStopViews(t *testing.T) {
 	click := consoleTextSection(t, js, "const goalGroup=", "document.addEventListener('keydown'")
 	requireConsoleText(t, click, "if(!action.disabled)writeAction(action)")
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
-	requireConsoleText(t, write, "button.disabled=true", "종료 중…", "시작 중…", "if(goalAction)button.textContent=label")
+	requireConsoleText(t, write, "button.disabled=true", "종료 중…", "시작 중…")
+	requireConsoleSequence(t, write, "await refresh(", "if(goalAction)button.textContent=label;", "catch(error)", "if(goalAction)button.textContent=label;", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}")
 }
 
 // Static checks consume the embedded assets. The operational session checks

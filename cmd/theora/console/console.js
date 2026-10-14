@@ -1140,8 +1140,9 @@ async function writeAction(button) {
   if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
- }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
- finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;if(goalAction)button.textContent=label;}
+  if(goalAction)button.textContent=label;
+ }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(goalAction)button.textContent=label;if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
  if(action==='retro-run')return post('/retro/run',{});
