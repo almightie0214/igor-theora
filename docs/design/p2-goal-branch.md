@@ -2,7 +2,7 @@
 
 > [task-to-main](task-to-main.md)으로 대체(2·4·5절). 착륙 표시(8절)와 착륙 fix Task 교훈 쌍(7-1)은 task-to-main §§5·4-5를 따른다.
 
-이 파일이 이 Goal의 설계 정본이다. DESIGN.md는 §17.48에 이 파일을 가리키는 한 줄만 둔다. 앞으로 Goal의 설계는 DESIGN.md의 새 절이 아니라 Goal별 파일(`docs/design/<goal-id>.md`)에 쓴다 (6절).
+이 파일이 이 Goal의 설계 정본이다. DESIGN.md는 §17.48에 이 파일을 가리키는 한 줄만 둔다. 앞으로 Goal의 설계는 DESIGN.md의 새 절이 아니라 Goal별 파일(`docs/design/<goal-id>.md`)로 둔다 (6절. 초안은 `.theora/drafts/`에 쓰고 엔진이 발행한다).
 
 ## 0. 관측 (2026-10-10)
 
@@ -68,7 +68,7 @@ land (한 번에 하나): main을 goal/<goal>에 동기화 → gate → Goal rev
 
 ## 6. 설계 파일
 
-1. 새 Goal의 설계는 `docs/design/<goal-id>.md` 하나에 쓴다. DESIGN.md에 새 절을 만들지 않는다. 기존 DESIGN.md §0~§17은 그대로 정본이며, 설계 파일이 DESIGN.md의 규칙을 바꾸면 같은 Goal에서 DESIGN.md의 해당 문장을 고친다 (절 번호를 새로 잡지 않는다).
+1. 새 Goal의 설계는 `docs/design/<goal-id>.md` 하나로 둔다. 초안은 `.theora/drafts/<goal-id>.md`에 쓰고, 등록된 설계를 엔진이 이 경로에 발행한다(AGENTS.md). DESIGN.md에 새 절을 만들지 않는다. 기존 DESIGN.md §0~§17은 그대로 정본이며, 설계 파일이 DESIGN.md의 규칙을 바꾸면 같은 Goal에서 DESIGN.md의 해당 문장을 고친다 (절 번호를 새로 잡지 않는다).
 2. 설계는 설계 담당자(지금은 운영 세션)가 사용자와 정해 쓰고, 리뷰한 뒤 사용자의 승인으로 Goal 카드(`design` 포함)로 등록한다. 설계 PR을 따로 두지 않는다. 대화로 설계하는 Theora 채팅창은 이 Goal의 범위 밖이다 (후속 설계).
 3. Task spec과 role 계약의 "읽을 DESIGN 절"은 Goal에 설계 파일이 있으면 그 파일을 먼저 가리킨다 (packet의 Goal spec 뒤에 `Design: docs/design/<goal-id>.md` 한 줄).
 
