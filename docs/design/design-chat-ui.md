@@ -464,6 +464,108 @@ $ go run ./cmd/structurecheck -root cmd/theora
 
 두 명령 exit 0. structurecheck JSON의 `summary` 원문은 `{"files":188,"functions":2000,"findings":33,"soft_warnings":33,"hard_findings":0,"blocking_findings":0,"exceptions":0,"complete":true}`다. `git diff --check`는 exit 0·출력 없음, `git diff -- cmd/theora/console_design_input_test.go`는 출력 없음이었다. 이 round의 최종 변경은 이 문서뿐이다.
 
+### `goal-review` Round 1 — 실제 첫 전송 HTTP·SSE 확인
+
+**판정:** finding 1에서 빠졌다고 지적한 `chat-input-stability` §4.2.2 **설계 첫 전송 유지**를 아래 임시 콘솔에서 직접 실행했다. 데스크톱/375px × 밝은/어두운 테마의 네 조합 모두 통과했다. 앞선 `input-dom` Round 2의 400 POST 증거를 첫 성공의 증거로 재사용하지 않았다. **실제 OS 한글 IME는 미확인**이며, 정본 §4.2와 운영자 결정대로 착륙 후 운영자 확인 대상이다. 이번 compositionstart/end는 합성 가드 검사이지 실제 한글 조합·확정 키의 관측이 아니다.
+
+**검사 대상/후보 식별:** 작업 HEAD/base `d7805ff6f11656e09fd2f58b169091bd51e554f9`(Merge task candidate). 첫 전송 변경까지 병합된 이 HEAD의 embedded `index.html`, `console.js`, `design.js`, `views.js`, `console.css`를 변경 없이 제공했다. 자원별 SHA256은 아래 원문에 있다. 이번 round의 최종 변경은 이 문서뿐이며 production 및 기존 테스트의 diff는 없다. 문서 후보 commit은 제출 뒤 엔진이 생성한다.
+
+**환경/격리:** Windows NT 10.0 Win64(x64), 기존 설치 Microsoft Edge `155.0.4283.45` / CDP 1.3 / V8 `15.5.9.4`, Node `v24.16.0`(win32). OS 입력기: 사용하지 않음/미확인. `Emulation.setDeviceMetricsOverride`로 1280×900와 375×900(DPR 1)을 설정하고 실제 CSS의 light/dark 테마를 각각 적용했다. 새 의존성·브라우저 설치·실제 provider·운영 DB·운영 설정·운영 대화는 사용하지 않았다. `httptest.NewServer`의 loopback 고정 JSON/HTTP·SSE 서버와 worktree `.theora/first-browser-*` 아래 일회성 Node CDP driver/새 browser profile만 사용했다. 브라우저 옵션은 `--headless=new --remote-debugging-port=0 --user-data-dir=<임시 profile> --no-first-run --disable-background-networking --disable-sync --disable-extensions --no-proxy-server --no-sandbox`였다.
+
+**실행 경계/측정 방법:**
+
+- 실제 `index.html`이 실제 `console.js`/`design.js`/`views.js`를 로드했다. draw/create/navigate/get/post/reload/라우터를 fixture로 대체하거나 직접 호출하지 않았다. 실제 버튼·입력/파일 change·Ctrl+Enter 이벤트·사이드바 및 대화 링크, history.back/forward와 직접 URL 진입으로 검사했다. 입력 문자열 편집과 composition 이벤트는 합성이며 trusted 키보드/IME 검사는 아니다.
+- 서버는 snapshot(정지한 엔진, 빈 Task/Goal), quotas, settings/models, 대화 목록과 ID 7/11의 고정 상세를 제공했다. POST 응답은 `{chat:11,turn:101}`, 상세는 실제 API 형태의 해당 turn과 고정 답을 사용했다. 요청별 channel로 POST와 GET을 각각 붙잡고, 제어 요청으로 개별 응답을 풀었다. 요청 기록은 서버에서 수집한 **실제 POST body/GET 경로**다. 시각·답·ID는 테스트 fixture이며 운영 실행/저장의 증거가 아니다.
+- 서버가 실제 `text/event-stream`에 `event: engine` 또는 `event: changed`와 `data: {}`를 flush했다. 원래 `EventSource('/events')`의 listener → refresh → snapshot/quotas → view → design/settings/detail GET 경로를 그대로 실행했다. engine 이벤트는 실패한 상세의 정상화에, changed 이벤트는 오래된 `/design` GET의 순서 역전에 사용했다. SSE를 합성하거나 알림을 억제하지 않았다.
+- 전송 전에 textarea, `.design-layout`, `.design-conversation`, `#design-thread`, `.design-input`, `.design-compose`, `.design-compose-entry`, `.design-compose-tools`, 전송/첨부 버튼과 모델/effort select의 참조를 저장했다. subtree MutationObserver는 removedNodes가 그 참조 자체 또는 참조를 포함하는 조상인지 검사했다. 별도 연결 상태 계수도 사용했다. 최종 노드 동일성뿐 아니라 순간 분리/재부착도 검출하는 검사다. 명시 화면 이동 이후에는 새 composer에 새 관측기를 설치했다.
+- textarea의 value setter, focus와 setSelectionRange 호출을 계수했다. fixture의 명시 사용자 편집/선택만 계수에서 제외했다. PNG는 브라우저 canvas.toBlob → File/DataTransfer → 실제 file input change로 준비했고 text 파일도 함께 첨부했다. 실패 시 같은 canvas 참조·toDataURL 픽셀·첨부 수·선택 모델/effort를 확인했다. 각 DOM 검사에서 uncaught error/unhandledrejection이 없는지도 단언했다.
+
+**항목별 관측(각 네 조합에서 동일):**
+
+1. **첫 POST/후속 GET 각각 대기:** POST를 붙잡은 동안 URL은 `/design`, textarea/틀은 계속 연결되었고 원문·backward 선택(2–6)·포커스가 남았다. 서버가 받은 payload는 chat 0, 원문 `original request`, 명시 codex/beta/medium, PNG/text 첨부 2개였다. POST를 성공시킨 뒤 GET `/api/design/11`을 별도로 붙잡았다. GET 대기에도 화면이 비지 않았고 확정 URL은 `/design/11`, screen은 design, 기존 textarea/틀/모델 선택은 그대로였다. 입력 변화 없는 성공만 value를 **한 번** 비우고 첨부를 비웠다. 노드 제거/연결 중단과 focus/선택 복원 호출은 0이었다.
+2. **수락 대기/history:** GET 대기 중 버튼은 disabled였다. 그 상태에서 **비어 있지 않은 새 입력** `blocked second request`로 Ctrl+Enter를 보내도 POST는 첫 요청 1개뿐이었다. 상세에 해당 turn 101이 오면 대기가 풀리고 그 새 입력은 남았다. CDP navigation history의 새 entry와 직전 `/design` entry를 확인했다. 뒤로 가기는 메시지 없는 `/design`의 **새** textarea, 앞으로 가기는 `/design/11`의 상세로 갔다. `/design/11` 직접 주소 진입도 같은 고정 상세를 조회/표시했다.
+3. **요청 이후 편집/조합:** POST 대기 중 `new edit during request` 전체를 입력하고 backward 선택(3–9)을 설정했다. 평상시 편집 및 합성 compositionstart 상태를 각각 검사했다. 성공/ID 승계/GET 대기/상세 완료 모두 그 문자열을 그대로 남겼다. GET 대기에서 선택(3–9, backward)과 포커스가 같은 것을 단언했고, 모든 경계의 value/focus/선택 쓰기는 0이었다. 성공은 전송한 첨부만 비웠다. compositionend는 검사가 끝난 뒤 명시적으로 발생시켰다.
+4. **검증/거부/통신 실패:** 공백뿐인 입력과 32,769-byte 입력은 POST 0. 고정 400/409와 통신 실패는 각각 POST 1이었다. 통신 실패는 `Content-Length: 1000`의 HTTP 헤더와 `{`만 보낸 뒤 연결을 닫아 response.text 읽기가 실패하도록 만들었다. 모든 경우 URL `/design`, 현재 text·backward 선택·포커스·PNG canvas/픽셀·text 첨부·beta/medium 선택이 유지되었고 value/focus/선택 쓰기는 0이었다. 클라이언트 검증/HTTP 오류는 기존 design-error, 통신 오류는 기존 notice 경로에서 관측했다.
+5. **성공 후 GET 503:** POST 대기 중 쓴 `after request before detail`은 확정 ID 승계 뒤와 실패한 상세 GET 뒤에도 남았다. `/design/11`과 연결된 기존 틀, disabled 수락 대기가 유지되고 기존 notice에 503이 표시되었다. 추가 보내기에도 POST가 늘지 않았다. 다음 **실제 engine SSE**의 기존 refresh가 정상 상세를 가져와 turn 101의 수락 대기를 해제했다. 새 입력/DOM은 그대로, POST는 여전히 1개였다. 이후 보내기를 고정 409로 관측했으며 그 실제 payload는 **chat 11**이었다(chat 0을 재사용하지 않음).
+6. **이탈/재진입 뒤 늦은 응답:** 새 `/design`과 기존 `/design/7` 각각에서, 프로젝트 화면 이탈·프로젝트를 거쳐 같은 URL 재진입·다른 대화 이동의 3경계와 성공/409/통신 실패의 3결과를 조합했다. **18건/폭·테마, 총 72건**이다. 이동은 실제 console 링크로 실행했고 재진입/다른 대화의 새 composer에는 `current fresh composer` 및 새 PNG/text 첨부를 넣었다. 원래 POST를 늦게 풀어도 현재 URL·입력·첨부/픽셀·오류/notice가 같았다. 프로젝트 화면의 HTML도 같았고 늦은 성공 때문에 새 상세 GET/이동이 생기지 않았다. 현재 composer 관측에서도 제거/연결 중단과 value/focus/선택 쓰기는 0이었다.
+7. **GET 응답 역전:** `/design`의 실제 changed SSE가 시작한 목록 GET을 오래된 `STALE LIST MUST NOT PAINT` 응답으로 붙잡았다. 그 사이 첫 POST 성공과 새 ID 11의 상세 GET/화면 반영을 먼저 끝냈다. `new ID text`를 쓴 뒤 오래된 GET을 마지막에 풀었다. 최신 URL·수락 완료·turn 101 메시지·새 입력/틀이 유지되고 stale 목록이 화면에 나타나지 않았다. 여기서 성공 직후의 의도된 text 비움만 1회, 뒤늦은 GET의 추가 value/focus/선택 쓰기는 0이었다.
+
+일회성 `TestConsoleDesignFirstBrowser`와 설치 실행기 탐색용 `TestConsoleFirstBrowserLocate`는 이번 run에서만 작성·실행한 뒤 제거했다. 정리 확인용 일회성 `TestConsoleFirstBrowserCleanup`도 실행 뒤 제거했다. base의 Test/Benchmark/Fuzz 선언을 삭제·개명하지 않았고 `console_design_first_send_test.go`는 base와 byte-for-byte diff가 없다. 브라우저/Windows 경로를 영구 gate 의존성이나 skip으로 추가하지 않았다. 임시 driver/profile은 실행 뒤 제거했다.
+
+초기 fixture 실행에서는 이전 페이지의 남은 SSE 연결, 헤더 전 socket drop이 통신 실패로 고정되지 않는 문제, 재진입 시 반복 평가한 전역 const, 누적 이동으로 브라우저의 50-entry history 한도에 닿은 잘못된 계수 단언, 마지막 SSE 정리 대기가 실패했다. native EventSource.close를 페이지 간 fixture 정리에 사용하고, 통신 실패를 응답 본문 도중 종료로 고정하고, 평가 스코프를 분리하고, 폭/테마 suite 시작 때만 CDP history를 reset한 뒤 suite 안의 실제 push/back/forward entry를 검사하고, 마지막 연결을 명시 정리하여 고쳤다. production 수정이나 동작 단언의 삭제 없이 아래 최종 실행이 통과했다. 실제 한글 IME/사람의 외형 관찰/운영 provider 저장·등록/정지 엔진까지 검증했다고 주장하지 않는다.
+
+**브라우저 실행 원문(마지막 실행, exit 0):**
+
+```text
+$ go test ./cmd/theora -run TestConsoleDesignFirstBrowser$ -count=1 -v
+=== RUN   TestConsoleDesignFirstBrowser
+    console_design_first_send_test.go:93: index.html SHA256 43c0e95f063b31b2a413cd991fcec171a45846f57332b1f961fe6081b9a30b16
+    console_design_first_send_test.go:93: console.js SHA256 63b6d2f1f00aad6b146e53aa83103a81014708e09cef0ab1b39a2498ac6c55d2
+    console_design_first_send_test.go:93: design.js SHA256 099deb72f226acb0436f9be6540b9241052c5e38b6f00806709a8749c574ff8c
+    console_design_first_send_test.go:93: views.js SHA256 e4ad34c9a353ba69f5ea64c59b9ccc522ab0cc398795fafe17a5a21b297ad506
+    console_design_first_send_test.go:93: console.css SHA256 cdc7c6410503462a15158c6df87f9e5dae9657e3bd16468252d5329958809772
+    console_design_first_send_test.go:101: ENV win32 node v24.16.0 {"Browser":"Edg/155.0.4283.45","Protocol-Version":"1.3","User-Agent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/155.0.0.0 Safari/537.36 Edg/155.0.0.0","V8-Version":"15.5.9.4","WebKit-Version":"537.36 (@50f24ef2aa5369a074b8888b7db82d9c0652d642)","webSocketDebuggerUrl":"ws://127.0.0.1:61259/devtools/browser/4fb53ffd-fd7c-4647-97c5-f2b003c28f07"}
+        PASS {"width":1280,"theme":"light","removed":0,"disconnected":0,"lateCases":18,"outcomes":["held POST/GET persistent DOM; captured chat0/beta/medium/2 attachments; unchanged success clear once; acceptance guard; push/back/forward/direct","request edits and synthetic active composition preserve whole value/backward selection/focus; success clears sent attachments only","empty/32769-byte/400/409/socket-drop preserve input/selection/focus/PNG pixels/text attachment/model/effort; zero or one POST","GET 503 retains confirmed ID/DOM/new text/accepted disabled; no repost; real engine SSE normalizes; following POST chat11","18 late responses: new/existing x projects/same-URL reentry/other-chat x success/409/socket-drop; current URL/input/attachments/errors/DOM unchanged","real changed SSE old /design GET held; new ID detail first; stale list returns last without overwriting new-ID screen"],"ime":"synthetic composition guard only; actual Korean IME NOT VERIFIED, operator after landing"}
+        PASS {"width":1280,"theme":"dark","removed":0,"disconnected":0,"lateCases":18,"outcomes":["held POST/GET persistent DOM; captured chat0/beta/medium/2 attachments; unchanged success clear once; acceptance guard; push/back/forward/direct","request edits and synthetic active composition preserve whole value/backward selection/focus; success clears sent attachments only","empty/32769-byte/400/409/socket-drop preserve input/selection/focus/PNG pixels/text attachment/model/effort; zero or one POST","GET 503 retains confirmed ID/DOM/new text/accepted disabled; no repost; real engine SSE normalizes; following POST chat11","18 late responses: new/existing x projects/same-URL reentry/other-chat x success/409/socket-drop; current URL/input/attachments/errors/DOM unchanged","real changed SSE old /design GET held; new ID detail first; stale list returns last without overwriting new-ID screen"],"ime":"synthetic composition guard only; actual Korean IME NOT VERIFIED, operator after landing"}
+        PASS {"width":375,"theme":"light","removed":0,"disconnected":0,"lateCases":18,"outcomes":["held POST/GET persistent DOM; captured chat0/beta/medium/2 attachments; unchanged success clear once; acceptance guard; push/back/forward/direct","request edits and synthetic active composition preserve whole value/backward selection/focus; success clears sent attachments only","empty/32769-byte/400/409/socket-drop preserve input/selection/focus/PNG pixels/text attachment/model/effort; zero or one POST","GET 503 retains confirmed ID/DOM/new text/accepted disabled; no repost; real engine SSE normalizes; following POST chat11","18 late responses: new/existing x projects/same-URL reentry/other-chat x success/409/socket-drop; current URL/input/attachments/errors/DOM unchanged","real changed SSE old /design GET held; new ID detail first; stale list returns last without overwriting new-ID screen"],"ime":"synthetic composition guard only; actual Korean IME NOT VERIFIED, operator after landing"}
+        PASS {"width":375,"theme":"dark","removed":0,"disconnected":0,"lateCases":18,"outcomes":["held POST/GET persistent DOM; captured chat0/beta/medium/2 attachments; unchanged success clear once; acceptance guard; push/back/forward/direct","request edits and synthetic active composition preserve whole value/backward selection/focus; success clears sent attachments only","empty/32769-byte/400/409/socket-drop preserve input/selection/focus/PNG pixels/text attachment/model/effort; zero or one POST","GET 503 retains confirmed ID/DOM/new text/accepted disabled; no repost; real engine SSE normalizes; following POST chat11","18 late responses: new/existing x projects/same-URL reentry/other-chat x success/409/socket-drop; current URL/input/attachments/errors/DOM unchanged","real changed SSE old /design GET held; new ID detail first; stale list returns last without overwriting new-ID screen"],"ime":"synthetic composition guard only; actual Korean IME NOT VERIFIED, operator after landing"}
+        PASS all four viewport/theme suites; real embedded console.js HTTP/SSE/router; no provider or operational data
+
+--- PASS: TestConsoleDesignFirstBrowser (26.02s)
+PASS
+ok  	github.com/almightie0214/igor-theora/cmd/theora	26.043s
+```
+
+정리 확인 원문(exit 0, 확인용 테스트도 이후 제거):
+
+```text
+$ go test ./cmd/theora -run TestConsoleFirstBrowserCleanup$ -count=1 -v
+=== RUN   TestConsoleFirstBrowserCleanup
+    console_design_first_send_test.go:15: temporary profiles left: 0; cleaned remaining directories: 0
+--- PASS: TestConsoleFirstBrowserCleanup (0.00s)
+PASS
+ok  	github.com/almightie0214/igor-theora/cmd/theora	0.182s
+```
+
+임시 브라우저 fixture 제거 뒤 지정 회귀 검사 원문(exit 0):
+
+```text
+$ go test ./cmd/theora -run 'TestConsoleDesign(InputDOM|Composition|FirstSend|SendRace|Reading|ReadingRoleChanges|ProgressFinish|Controls|Panel|Preview|Wiring|Composer)$|TestConsoleNavigateInPage$' -count=1 -v
+=== RUN   TestConsoleDesignComposer
+--- PASS: TestConsoleDesignComposer (0.00s)
+=== RUN   TestConsoleDesignPreview
+--- PASS: TestConsoleDesignPreview (0.00s)
+=== RUN   TestConsoleDesignControls
+--- PASS: TestConsoleDesignControls (0.00s)
+=== RUN   TestConsoleDesignPanel
+--- PASS: TestConsoleDesignPanel (0.00s)
+=== RUN   TestConsoleDesignFirstSend
+--- PASS: TestConsoleDesignFirstSend (0.00s)
+=== RUN   TestConsoleDesignSendRace
+--- PASS: TestConsoleDesignSendRace (0.00s)
+=== RUN   TestConsoleDesignInputDOM
+--- PASS: TestConsoleDesignInputDOM (0.00s)
+=== RUN   TestConsoleDesignComposition
+--- PASS: TestConsoleDesignComposition (0.00s)
+=== RUN   TestConsoleDesignReading
+--- PASS: TestConsoleDesignReading (0.00s)
+=== RUN   TestConsoleDesignReadingRoleChanges
+--- PASS: TestConsoleDesignReadingRoleChanges (0.00s)
+=== RUN   TestConsoleDesignProgressFinish
+--- PASS: TestConsoleDesignProgressFinish (0.00s)
+=== RUN   TestConsoleDesignWiring
+--- PASS: TestConsoleDesignWiring (0.00s)
+=== RUN   TestConsoleNavigateInPage
+=== PAUSE TestConsoleNavigateInPage
+=== CONT  TestConsoleNavigateInPage
+--- PASS: TestConsoleNavigateInPage (0.00s)
+PASS
+ok  	github.com/almightie0214/igor-theora/cmd/theora	0.129s
+$ go run ./cmd/structurecheck -root cmd/theora
+```
+
+structurecheck은 exit 0이며 JSON `summary` 원문은 `{"files":194,"functions":2033,"findings":33,"soft_warnings":33,"hard_findings":0,"blocking_findings":0,"exceptions":0,"complete":true}`였다. `git diff -- cmd/theora/console_design_first_send_test.go cmd/theora/console/console.js cmd/theora/console/design.js`는 exit 0·출력 없음이었다. 전체 저장소 build/vet/test 및 merge gate는 이 구현 세션에서 실행하지 않았다.
+
 ## 6. 하지 않는 것
 
 - 다른 화면의 카드형(설정 `.card` 등)은 바꾸지 않는다.
