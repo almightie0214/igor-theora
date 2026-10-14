@@ -63,6 +63,15 @@ func TestMergedGateUsesHeadFile(t *testing.T) {
 				head = f.remoteHead()
 				return passReview(), nil
 			})
+			if mode == "missing" {
+				f.done()
+				checkRoundStages(t, f, "prepare1 implement1 capture1 gate1 review1 merge1")
+				assertAbsentResult(t, runsAt(f.runs("t1"), "merge")[0])
+				if f.branchHead("main") != f.task("t1").MergedCommit {
+					t.Fatal("absent head gate prevented publication")
+				}
+				return
+			}
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 			if task := f.task("t1"); task.BlockedReason != string(graph.MergedGateFailed) {
 				t.Fatalf("new head gate ignored: %+v", task)
@@ -135,6 +144,16 @@ func TestMissingGateFileFailsGate(t *testing.T) {
 			f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
 				return writeSubmit("theora.gate.json", gateFile(childArgs("pass"))), nil
 			})
+			if mode == "missing" {
+				f.done()
+				checkRoundStages(t, f, "prepare1 implement1 capture1 review1 merge1")
+				assertAbsentResult(t, runsAt(f.runs("t1"), "capture")[0])
+				assertAbsentResult(t, runsAt(f.runs("t1"), "merge")[0])
+				if f.provider.count("t1/reviewer") != 1 {
+					t.Fatal("absent gate skipped independent review")
+				}
+				return
+			}
 			f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 			if task := f.task("t1"); task.BlockedReason != string(graph.GateFailed) {
 				t.Fatalf("bad gate did not fail in gate stage: %+v", task)
