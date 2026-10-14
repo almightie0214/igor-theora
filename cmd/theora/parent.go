@@ -33,10 +33,12 @@ type parentOptions struct {
 }
 
 type parentState struct {
-	Restarts int    `json:"restarts"`
-	LastExit int    `json:"last_exit"`
-	Revision string `json:"binary_revision"`
-	PID      int    `json:"pid"`
+	Restarts   int    `json:"restarts"`
+	LastExit   int    `json:"last_exit"`
+	Revision   string `json:"binary_revision"`
+	PID        int    `json:"pid"`
+	StoppedAt  string `json:"stopped_at,omitempty"`
+	StopReason string `json:"stop_reason,omitempty"`
 }
 
 type parentFailures struct {
@@ -102,17 +104,24 @@ func writeParentControl(ctx context.Context, project string, args []string) (cod
 	return 0, nil
 }
 
-func superviseChildren(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (int, error) {
+func superviseChildren(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
 	binary, previous := opts.binary, ""
 	failed := make(map[string]bool)
 	state := parentState{Revision: engine.BinaryRevision(), PID: os.Getpid()}
+	reason := "exit"
+	defer func() {
+		if writeErr := recordParentStop(ctx, cfg.Project.Path, opts.clock, state, reason, err); writeErr != nil {
+			code, err = 1, errors.Join(err, writeErr)
+		}
+	}()
 	failures := parentFailures{}
 	tail := &childStderr{out: opts.stderr}
 	for {
 		if err := writeParentState(cfg.Project.Path, state); err != nil {
 			return 1, err
 		}
-		if stop, err := parentHalt(ctx, cfg.Project.Path); stop {
+		if stopReason, err := parentHalt(ctx, cfg.Project.Path); stopReason != "" {
+			reason = stopReason
 			return resultCode(err), err
 		}
 		start := opts.clock.Now()
@@ -121,7 +130,8 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		if writeErr := writeParentState(cfg.Project.Path, state); writeErr != nil {
 			return 1, writeErr
 		}
-		if exit, cause, stop := parentExit(ctx, cfg.Project.Path, code, tail.data, err); stop {
+		if exit, cause, stopReason := parentExit(ctx, cfg.Project.Path, code, tail.data, err); stopReason != "" {
+			reason = stopReason
 			return exit, cause
 		}
 		if code != 3 && previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
@@ -148,17 +158,17 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 }
 
 // A busy wake port requires operator action, not a child restart or Maestro.
-func parentExit(ctx context.Context, project string, code int, stderr []byte, err error) (int, error, bool) {
-	if stop, stopErr := takeStop(project); stopErr != nil || stop {
-		return resultCode(stopErr), stopErr, true
+func parentExit(ctx context.Context, project string, code int, stderr []byte, err error) (int, error, string) {
+	if reason, stopErr := parentHalt(ctx, project); reason != "" {
+		return resultCode(stopErr), stopErr, reason
 	}
 	if code == 1 && strings.Contains(string(stderr), " 포트를 쓰는 프로세스를 종료하라") {
-		return 1, err, true
+		return 1, err, "port"
 	}
-	if ctx.Err() != nil || code == 0 {
-		return 0, nil, true
+	if code == 0 {
+		return 0, nil, "exit"
 	}
-	return 0, nil, false
+	return 0, nil, ""
 }
 
 func nextChildBinary(project string, failed map[string]bool) (string, error) {
@@ -263,7 +273,7 @@ func (f *parentFailures) ask(ctx context.Context, cfg config.Config, opts parent
 		return fmt.Errorf("parent Maestro failed: %w", err)
 	}
 	if decision.Action != "restart" {
-		return fmt.Errorf("parent Maestro %s: %s %s", decision.Action, decision.Text, decision.Reason)
+		return fmt.Errorf("parent Maestro %s: %s %s: %w", decision.Action, decision.Text, decision.Reason, decision)
 	}
 	f.at, f.exits = nil, nil
 	return nil

@@ -440,6 +440,9 @@ func consoleTaskNotice(t consoleRow) consoleRow {
 }
 
 func consoleSystemInbox(d *consoleData) {
+	if notice := consoleStopNotice(d.Engine); notice != nil {
+		d.Inbox = append(d.Inbox, notice)
+	}
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if value := d.Engine[key]; value != nil {
 			text, _ := json.Marshal(value)
@@ -450,15 +453,28 @@ func consoleSystemInbox(d *consoleData) {
 	}
 }
 
+func consoleStopNotice(row consoleRow) consoleRow {
+	at, _ := row["stopped_at"].(string)
+	reason, _ := row["stop_reason"].(string)
+	if row["state"] != "stopped" || at == "" {
+		return nil
+	}
+	switch reason {
+	case "exit", "maestro", "port":
+	default:
+		return nil
+	}
+	title := "🛑 엔진이 멈췄다"
+	text := fmt.Sprintf("이유: %s\n마지막 exit code: %v\nrestarts: %v\n멈춘 시각: %s\n콘솔에서 다시 시작", reason, row["last_exit"], row["restarts"], at)
+	return consoleRow{"kind": "engine_stopped", "key": "engine-stopped:" + at, "goal": "", "task": "", "title": title, "text": text, "at": at, "url": ""}
+}
+
 func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 	state, err := readRunState(project)
 	if err != nil {
 		return nil, err
 	}
-	var parent struct {
-		PID, Restarts int
-		LastExit      int `json:"last_exit"`
-	}
+	var parent parentState
 	_ = json.Unmarshal(state["parent"], &parent)
 	var revision string
 	_ = json.Unmarshal(state["binary_revision"], &revision)
@@ -471,7 +487,7 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 			pid, restarting = parent.PID, true
 		}
 	}
-	row := consoleRow{"state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "auth_paused": nil, "push_failed": nil}
+	row := consoleRow{"state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if raw := state[key]; len(raw) > 0 && string(raw) != "null" {
 			row[key] = raw
