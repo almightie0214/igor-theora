@@ -57,7 +57,8 @@ func TestNoWatchRunDuringImplement(t *testing.T) {
 				if n != 2 || !strings.Contains(items[len(items)-1].Output, "[exit 0]") {
 					t.Errorf("test result: %+v", items[len(items)-1])
 				}
-				return response(toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"go test -run ^TestTask$ -count=1"}})), nil
+				return response(toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"go test -run ^TestTask$ -count=1"},
+					"adjacent": []agent.Adjacent{{File: "outside.txt", Rule: "1", Reason: "Synthetic outside-path write exercises the direction notice; scope validity is not under test here"}}})), nil
 			})
 			f.done()
 			if f.provider.count("t1/implementer") != 3 {

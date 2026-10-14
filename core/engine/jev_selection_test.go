@@ -201,7 +201,8 @@ func (out *jevExport) UsedCapture(t *testing.T, f *fixture, a *attemptState, edi
 		}
 		items = append(items, toolCall("edit_file", map[string]any{"path": "src/validate.go", "old": "absent", "new": "bad"}),
 			toolCall("write_file", map[string]any{"path": "src/a_test.go", "content": "package src\n// synthetic change\n"}),
-			toolCall("submit", map[string]any{"summary": "Fixture capture", "tests_run": []string{}, "dispositions": dispositions}))
+			toolCall("submit", map[string]any{"summary": "Fixture capture", "tests_run": []string{}, "dispositions": dispositions,
+				"adjacent": []agent.Adjacent{{File: "src/a_test.go", Rule: "1", Reason: "Synthetic test setup written by the capture fixture"}}}))
 		for i := range items {
 			items[i].CallID = fmt.Sprintf("fixture-%d", i)
 		}
