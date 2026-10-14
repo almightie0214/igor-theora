@@ -41,7 +41,7 @@ func TestConsoleSnapshotStructureInbox(t *testing.T) {
 		t.Fatal(d.Inbox, err)
 	}
 	row := d.Inbox[0]
-	for key, want := range (consoleRow{"kind": "structure", "goal": "g", "task": "t", "seq": task.Seq, "task_title": task.Title, "title": "📐 구조 검토", "text": "core/engine 12010줄 — 12000 단계를 넘음", "url": "", "run": 0}) {
+	for key, want := range (consoleRow{"kind": "structure", "id": "core_package_lines:core/engine", "goal": "g", "task": "t", "seq": task.Seq, "task_title": task.Title, "title": "📐 구조 검토", "text": "core/engine 12010줄 — 12000 단계를 넘음", "url": "", "run": 0}) {
 		if row[key] != want {
 			t.Fatal(key, row)
 		}

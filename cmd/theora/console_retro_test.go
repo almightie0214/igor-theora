@@ -357,13 +357,28 @@ func TestConsoleTaskRunQuery(t *testing.T) {
 }
 
 func checkRetroChatWiring(t *testing.T) {
-	script, err := consoleFiles.ReadFile("console/console.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, part := range []string{"retro:'🔁 자가개선'", "n.kind==='retro'", "data-action=\"retro-chat\"", "설계 상담", "post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`", "name:card.id+'.md',mime:'text/plain',data:card.source", "if(result.status!==200)throw", "navigate('/design/'+result.chat)"} {
-		if !strings.Contains(string(script), part) {
-			t.Fatal(fmt.Sprintf("missing UI wiring: %s", part))
+	js := mustConsoleAsset(t, "console.js")
+	paint := consoleTextSection(t, js, "function paintInbox", "\nfunction ")
+	requireConsoleSequence(t, paint,
+		"if (n.kind==='retro') return `<button class=\"inbox-item\" data-action=\"design-chat\" data-card=\"${V.esc(n.id)}\">${text}</button>`",
+		"if (n.kind==='structure') return `<button class=\"inbox-item\" data-action=\"design-chat\" data-card=\"${V.esc(n.id)}\">${text}</button>`",
+		"if (n.task)", "data-task=", "if (n.kind==='auth_paused')", "if (n.url && /^https?:")
+	for _, part := range []string{">설계 상담</button>", "issue 사본"} {
+		if strings.Contains(paint, part) {
+			t.Fatal("unexpected nested card control", part)
 		}
+	}
+	send := consoleTextSection(t, js, "async function sendAction", "\ndocument.addEventListener('click'")
+	requireConsoleSequence(t, send,
+		"if(action==='design-chat')",
+		"(n.kind==='retro'||n.kind==='structure')&&n.id===button.dataset.card",
+		"if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.')",
+		"card.kind==='retro'",
+		"post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]})",
+		"post('/design/send',{chat:0,text:`구조 검토 카드(${card.text}, T-${card.seq} 착륙)를 상담하자`})",
+		"if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.')",
+		"$('inbox').hidden=true", "navigate('/design/'+result.chat)")
+	if strings.Contains(send, "action==='retro-chat'") {
+		t.Fatal("old card action remains")
 	}
 }

@@ -16,7 +16,7 @@ func consoleStructureInbox(ctx context.Context, s *store.Store, d *consoleData) 
 		if err != nil {
 			return err
 		}
-		d.Inbox = append(d.Inbox, consoleRow{"kind": "structure", "goal": step.Task.GoalID, "task": step.Task.ID, "seq": step.TaskSeq, "task_title": task.Title, "title": "📐 구조 검토", "text": step.Text(), "at": step.At, "url": "", "run": 0})
+		d.Inbox = append(d.Inbox, consoleRow{"kind": "structure", "id": step.Key + ":" + step.Package, "goal": step.Task.GoalID, "task": step.Task.ID, "seq": step.TaskSeq, "task_title": task.Title, "title": "📐 구조 검토", "text": step.Text(), "at": step.At, "url": "", "run": 0})
 	}
 	return nil
 }

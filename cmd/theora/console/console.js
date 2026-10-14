@@ -229,11 +229,12 @@ function paintInbox(d) {
   const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})):V.esc(n.title);
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
   const text=`<span class="inbox-kind">${kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
+  if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
+  if (n.kind==='structure') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.task) {
    const task=d.tasks.find(t=>t.goal===n.goal&&t.id===n.task), grant=task?.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));
    return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`+(grant?V.actionButton('예산 승인','grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}"`):'');
   }
-  if (n.kind==='retro') return `<div class="inbox-item">${text}${n.url?`<a href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">issue 사본</a>`:''}<button data-action="retro-chat" data-card="${V.esc(n.id)}">설계 상담</button></div>`;
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
@@ -1147,10 +1148,12 @@ async function writeAction(button) {
 }
 async function sendAction(action,button) {
  if(action==='retro-run')return post('/retro/run',{});
- if(action==='retro-chat'){
-  const card=state.snapshot.inbox.find(n=>n.kind==='retro'&&n.id===button.dataset.card);
+ if(action==='design-chat'){
+  const card=state.snapshot.inbox.find(n=>(n.kind==='retro'||n.kind==='structure')&&n.id===button.dataset.card);
   if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
-  const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]});
+  const result=card.kind==='retro'
+   ?await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]})
+   :await post('/design/send',{chat:0,text:`구조 검토 카드(${card.text}, T-${card.seq} 착륙)를 상담하자`});
   if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
   $('inbox').hidden=true;navigate('/design/'+result.chat);return result;
  }
