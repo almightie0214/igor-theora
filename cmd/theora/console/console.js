@@ -5,7 +5,9 @@ const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),
 let route, routeTask, home, screen;
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',ops:'운영',design:'설계',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
-function applyRoute() {
+function applyRoute(firstSend=null) {
+ const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
+ if(continued)firstSend.adopt();
  const previous=screen;
  route=location.pathname;
  routeTask=route.startsWith('/task/')?route.slice('/task/'.length):'';
@@ -20,7 +22,7 @@ function applyRoute() {
  $('page-tools').hidden=!['tasks','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
- $('content').replaceChildren();$('page-detail').hidden=true;
+ if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;
  $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a'))link.classList.toggle('active',link.textContent.includes(titles[screen]));
 }
@@ -34,11 +36,12 @@ async function leaveSettings() {
  }
  return !state.dragging;
 }
-async function navigate(path) {
+async function navigate(path,firstSend=null) {
  const move=++state.navigation;
  if(!await leaveSettings() || move!==state.navigation)return;
+ if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || path!=='/design/'+firstSend.chat || !firstSend.current()))return;
  const serial=++state.serial;
- history.pushState(null,'',path);applyRoute();await view(serial,true);
+ history.pushState(null,'',path);applyRoute(firstSend);await view(serial,true);
 }
 window.addEventListener('popstate',async()=>{
  if(!state.snapshot){applyRoute();return;}

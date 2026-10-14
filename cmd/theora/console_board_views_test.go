@@ -62,7 +62,7 @@ func TestConsoleBoardViews(t *testing.T) {
 	requireConsoleText(t, js, "boardView:'status'", "localStorage.getItem('boardView')", "if(['status','goals','graph'].includes(saved))state.boardView=saved", "catch{}")
 	board := consoleTextSection(t, js, "function board()", "function boardTools()")
 	requireConsoleSequence(t, board, "boardTools()", "if(state.boardView==='goals')return goalBoard()", "if(state.boardView==='graph')return graphBoard()", "V.boardTable()")
-	apply := consoleTextSection(t, js, "function applyRoute()", "async function leaveSettings()")
+	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings()")
 	requireConsoleText(t, apply, "$('page-tools').hidden=!['tasks','projects','usage'].includes(screen)", "$('search').hidden=!['tasks','done'].includes(screen);")
 	click := consoleTextSection(t, js, "const boardView=", "const group=")
 	requireConsoleSequence(t, click, "state.boardView=boardView.dataset.boardView", "remember('boardView',state.boardView)", "$('content').replaceChildren();board()")
