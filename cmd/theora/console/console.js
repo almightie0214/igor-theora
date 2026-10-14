@@ -197,7 +197,7 @@ function header(d) {
 }
 function runButtons(mode,ctrl) {
  let html='';
- if(mode!=='running')html+=V.actionButton('시작','run-start',`class="btn btn-accent" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'시작'}"`);
+ if(mode!=='running')html+=V.actionButton('전체 시작','run-start',`class="btn btn-accent" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'전체 시작'}"`);
  if(['running','until'].includes(mode))html+=V.actionButton('종료','run-stop','class="btn" '+ctrl);
  if(['running','until','draining'].includes(mode))html+=V.actionButton('긴급종료','run-halt','class="btn btn-danger halt" aria-label="긴급종료 (길게 누르기)" title="0.6초 길게 누르면 진행 중인 run을 바로 끊습니다. worktree는 남고 다음 시작 때 이어 갑니다."');
  return html;
