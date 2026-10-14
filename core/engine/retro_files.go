@@ -42,16 +42,16 @@ func (e *Engine) publishRetroCard(root *os.Root, name string, c agent.Card, resu
 		return err
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "status: open\nissue: 0\nsynced:\nnotified:\ngoal:\nreason:\n---\n# %s\n**문제.** %s\n**개선.** %s\n**효과.** %s\n## 근거\n", c.Title, c.Problem, c.Improvement, c.Effect)
+	fmt.Fprintf(&b, "# %s\n**문제.** %s\n**개선.** %s\n**효과.** %s\n## 근거\n", c.Title, c.Problem, c.Improvement, c.Effect)
 	for _, ev := range c.Evidence {
 		fmt.Fprintf(&b, "- %s = %.2f (runs %v)\n", ev.Metric, ev.Value, result.Metrics.Values[ev.Metric].Runs)
 	}
 	fmt.Fprintf(&b, "## 제안\n%s\n", c.Proposal)
-	if b.Len() > 64<<10 {
-		e.deps.Logger.Warn("ignore invalid retro card", "file", name, "error", "exceeds 64 KiB")
+	if err := checkCardSize(RetroCard{Status: "open", Body: b.String()}); err != nil {
+		e.deps.Logger.Warn("ignore invalid retro card", "file", name, "error", err)
 		return nil
 	}
-	return writeRetroFile(root, name, []byte(b.String()))
+	return writeRetroFile(root, name, []byte("status: open\nissue: 0\nsynced:\nnotified:\ngoal:\nreason:\n---\n"+b.String()))
 }
 
 func writeRetroFile(root *os.Root, name string, data []byte) error {

@@ -111,6 +111,33 @@ func readCard(root *os.Root, id string) (RetroCard, error) {
 	return c, nil
 }
 
+// Check both current bytes and the completed sync head before admitting a body
+// or making a remote change. Reserve the full int width for an unknown issue
+// and graph.validID's 40 bytes for a future adoption. A drop reason is supplied
+// by the user and checked with that decision, not silently clipped.
+func checkCardSize(c RetroCard) error {
+	size := len(c.bytes())
+	if c.Issue == 0 {
+		c.Issue = int(^uint(0) >> 1)
+	}
+	c.Synced = c.hash()
+	// Body sync is recorded before notification, so its intermediate head must fit too.
+	size = max(size, len(c.bytes()))
+	if c.Status == "open" && c.Goal == "" {
+		c.Status, c.Goal, c.Notified = "adopted", strings.Repeat("g", 40), "adopted"
+	}
+	if c.Status == "dropped" {
+		c.Notified = "dropped"
+	}
+	if c.Status == "adopted" && c.Notified != "closed" {
+		c.Notified = "adopted"
+	}
+	if size > 64<<10 || len(c.bytes()) > 64<<10 {
+		return fmt.Errorf("exceeds 64 KiB including completed card header")
+	}
+	return nil
+}
+
 func (c RetroCard) hash() string { return fmt.Sprintf("%x", sha256.Sum256([]byte(c.Body))) }
 func (c RetroCard) bytes() []byte {
 	return []byte(fmt.Sprintf("status: %s\nissue: %d\nsynced: %s\nnotified: %s\ngoal: %s\nreason: %s\n---\n%s", c.Status, c.Issue, c.Synced, c.Notified, c.Goal, c.Reason, c.Body))

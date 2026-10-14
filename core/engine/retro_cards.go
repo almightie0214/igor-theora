@@ -151,6 +151,9 @@ func (e *Engine) syncCard(ctx context.Context, root *os.Root, id string, budget 
 		if err != nil {
 			return err
 		}
+		if err := checkCardSize(c); err != nil {
+			return err
+		}
 		// Adoption is local and independent of hosting availability.
 		if before != string(c.bytes()) {
 			if err := writeRetroFile(root, id+".md", c.bytes()); err != nil {
@@ -270,8 +273,8 @@ func (a designActions) UpdateCard(id, status, reason string, body *string) (stri
 		c.Body = *body
 	}
 	data := c.bytes()
-	if len(data) > 64<<10 {
-		return "", fmt.Errorf("exceeds 64 KiB")
+	if err := checkCardSize(c); err != nil {
+		return "", err
 	}
 	if err := writeRetroFile(root, id+".md", data); err != nil {
 		return "", err
