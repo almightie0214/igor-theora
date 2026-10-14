@@ -120,7 +120,7 @@ func TestRebuildPendingWaitsForReadJobs(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, oneTask(), nil)
 			stagedBuild(f, "implement", 1, 0)
-			j := &maestroJob{done: make(chan error, 1), cancel: func() {}}
+			j := &backgroundJob{done: make(chan error, 1), cancel: func() {}}
 			if stage == "maestro" {
 				f.e.maestro = j
 			} else {

@@ -170,7 +170,7 @@ func (e *Engine) waitingRuns() []int64 {
 		}
 		worker.mu.Unlock()
 	}
-	for _, worker := range []*maestroJob{e.maestro, e.goalReview, e.brief, e.designer, e.retro} {
+	for _, worker := range []*backgroundJob{e.maestro, e.goalReview, e.brief, e.designer, e.retro} {
 		if worker == nil {
 			continue
 		}

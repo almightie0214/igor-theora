@@ -55,7 +55,7 @@ func (e *Engine) startBrief(ctx context.Context) error {
 		return err
 	}
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
+	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
 	e.brief = j
 	go func() {
 		defer cancel()
@@ -63,19 +63,6 @@ func (e *Engine) startBrief(ctx context.Context) error {
 		e.Wake()
 	}()
 	return nil
-}
-
-func (e *Engine) collectBrief() error {
-	if e.brief == nil {
-		return nil
-	}
-	select {
-	case err := <-e.brief.done:
-		e.brief = nil
-		return err
-	default:
-		return nil
-	}
 }
 
 func (e *Engine) runBrief(ctx context.Context, a *attemptState, b store.Briefing) error {

@@ -62,7 +62,7 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 		return err
 	}
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}
+	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}
 	e.designer = j
 	go func() {
 		defer cancel()
@@ -70,19 +70,6 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 		e.Wake()
 	}()
 	return nil
-}
-
-func (e *Engine) collectDesigner() error {
-	if e.designer == nil {
-		return nil
-	}
-	select {
-	case err := <-e.designer.done:
-		e.designer = nil
-		return err
-	default:
-		return nil
-	}
 }
 
 func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, packet string) (agent.Spec, error) {
