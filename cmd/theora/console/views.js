@@ -178,9 +178,11 @@ export function goalBoardTable() {
 function goalWaitChips(waits,goals,dep='선행 G-',touches='파일 대기 G-') {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.id===w.goal);return `<span class="chip goal-wait" title="${esc(g?goalLabel(g,true):`G-${w.seq}`)}">${esc(w.kind==='dep'?dep:touches)}${esc(w.seq)}</span>`;}).join('');
 }
-export function goalGroup(g,folded,goals=[]) {
+export function goalGroup(g,folded,goals=[],goalPending=null) {
  const chip=g.stopped?'<span class="chip">종료됨</span>':'';
- const action=['done','closed'].includes(g.status)?'':`<button class="goal-stop ${g.stopped?'btn-accent':''}" data-action="goal-${g.stopped?'start':'stop'}" data-goal="${esc(g.id)}" title="${g.stopped?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${g.stopped?'시작':'종료'}</button>`;
+ const pending=goalPending?.goal===g.id?goalPending.action:'', start=pending?pending==='goal-start':g.stopped;
+ const label=pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료');
+ const action=['done','closed'].includes(g.status)?'':`<button class="goal-stop ${start?'btn-accent':''}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${label}</button>`;
  return `<tr class="group"><td colspan="3"><div class="goal-group-actions"><button data-goal-group="${esc(g.id)}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc(goalLabel(g,true))}</strong>${goalWaitChips(g.waits_for,goals,'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {

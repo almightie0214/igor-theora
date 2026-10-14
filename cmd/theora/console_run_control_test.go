@@ -307,7 +307,7 @@ func TestConsoleRunControlButtonWait(t *testing.T) {
 	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
 	requireConsoleSequence(t, wait, "state.enginePending={action,target,button,sent:false", "state.engineTimer=setInterval", "if(Date.now()>=state.enginePending.until){header(state.snapshot);return;}")
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
-	requireConsoleSequence(t, write, "state.writeBusy=true;button.disabled=true", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)", "state.enginePending.sent=true", "await refresh(", "catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}")
+	requireConsoleSequence(t, write, "state.writeBusy=true;button.disabled=true", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)", "state.enginePending.sent=true", "await refresh(", "catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;")
 	progress := consoleTextSection(t, js, "function engineProgress(", "function waitEngine(")
 	// Both target arrival and timeout must release the exact original button,
 	// not just remove the header's pending markup or stop its polling timer.

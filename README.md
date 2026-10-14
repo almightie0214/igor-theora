@@ -1,48 +1,102 @@
 # Igor Theora
 
-Igor Theora는 Goal의 의존 Task를 선택하고, Task별 worktree에서 구현·검사·독립 리뷰를 거쳐 통합하는 Agent 실행 코어다. Phase 1은 이 최소 루프를 작은 코드 예산 안에서 구축한다.
+Theora는 Git 저장소의 변경 작업을 구현부터 검사·독립 리뷰·재작업·main 반영까지 사람 대신 계속 진행시키는 로컬 실행기다. 사용자는 Goal(결과와 확인 방법, Task 목록)을 정하고 질문에 답하며, 정상적인 검사 실패·리뷰 지적의 수정 반복은 엔진이 한다.
 
 ```text
-Goal(JSON) 등록
+Goal 등록 (콘솔 설계 채팅 또는 goal.json)
 → 의존이 끝난 Task를 자동 선택
 → Implementer가 Task 전용 worktree에서 구현
-→ 구조 gate + 프로젝트 검사(go build/vet/test)
-→ 독립 Reviewer가 diff 검토
-→ main에 non-force 통합
-→ 다음 ready Task 자동 시작
+→ 후보 tree에 theora.gate.json 실행
+→ 독립 Reviewer가 diff 검토 (지적이면 같은 worktree에서 수정 round)
+→ main과 병합, 필요하면 병합 tree gate, upstream에 non-force push → Task done
+→ 다음 ready Task 자동 시작 → Task가 둘 이상이면 마지막에 Goal 전체 리뷰
 ```
 
-## 시작
+## 전제
 
-Go 1.26과 Git 2.36 이상이 필요하다. Theora checkout에서 바이너리를 빌드한다.
+- Go 1.26 이상
+- Git 2.36 이상
+- GitHub CLI `gh` 로그인 (`gh auth status`가 exit 0이어야 한다. 엔진이 Goal issue를 쓰고 push 전제를 확인한다)
+- 대상 프로젝트의 통합 브랜치 `main`에 upstream (`git push -u origin main`)
+- ChatGPT(codex)·Claude·xAI 중 하나의 계정
 
-```powershell
-go build -o .theora/bin/theora.exe ./cmd/theora
-.theora/bin/theora.exe init --project <프로젝트 절대 경로> --branch main
-.theora/bin/theora.exe login --project <프로젝트 절대 경로>
-.theora/bin/theora.exe goal add <goal.json> --project <프로젝트 절대 경로>
-.theora/bin/theora.exe run --project <프로젝트 절대 경로>
-```
+Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 이름의 `.exe`를 생략한다.
 
-Linux/macOS에서는 출력 바이너리 이름의 `.exe`를 생략할 수 있다. `login`이 출력한 URL을 브라우저로 열어 로그인한다.
+## 처음 한 번
 
-merge 조건은 대상 프로젝트 루트에 커밋된 `theora.gate.json`이다 ([설계 §16.6](docs/core/design/16-phase2-first.md#166-merge-gate-theoragatejson)). `init`은 이 파일이 없을 때 표지 파일에 따라 Go(build·vet·test), Rust(build·test), npm(test script가 있을 때), Python(pytest) 중 첫 해당 초안을 쓰고 출력한다. 초안을 확인·수정한 뒤 Git에 커밋하라. 해당 표지가 없으면 직접 정의해야 하며, 기존 gate 파일은 덮어쓰지 않는다.
+아래 명령은 Theora checkout에서 실행한다. 본문의 `theora`는 `.theora/bin/theora.exe`를 뜻한다. `<프로젝트 절대 경로>`는 대상 Git 프로젝트 경로로 바꾼다. foreground 실행 뒤의 명령은 다른 터미널에서 실행한다.
 
-`theora gate --project <프로젝트 절대 경로>`는 현재 tree의 gate 파일을 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 모두 통과하면 exit 0, 명령 실패는 1, 파일이 없거나 틀리면 2다. `.theora/config/theora.json` 없이도 실행할 수 있다. 명령은 순서대로 실행하며 첫 실패에서 멈춘다. `run`은 시작 시 통합 브랜치 head의 gate 파일을 검증하고, 후보 tree는 base commit의, 병합 tree는 새 head의 gate 파일로 검사한다. 이 저장소의 gate는 Go build·vet·test와 `go run ./cmd/structurecheck -root .`(구조·gofmt 검사)를 실행한다. `theora structurecheck` 명령은 없다.
+1. **빌드.**
+   ```powershell
+   go build -o .theora/bin/theora.exe ./cmd/theora
+   ```
+   끝나면 보이는 것: `.theora/bin/theora.exe` 바이너리.
+2. **초기화.** 기존 설정·gate 파일은 덮어쓰지 않는다. `project.role_contracts`는 Theora checkout의 `roles/`를 가리키므로 checkout을 옮기면 고친다.
+   ```powershell
+   .theora/bin/theora.exe init --project "<프로젝트 절대 경로>" --branch main
+   ```
+   끝나면 보이는 것: 대상의 `.theora/config/theora.json`, gate가 없으면 `go.mod` → `Cargo.toml` → `package.json`(test script 필요) → `pyproject.toml` 순서로 첫 해당 표지의 `theora.gate.json` 초안과 그 출력. 초안을 확인·수정해 **main에 커밋한다** (엔진은 커밋된 gate를 읽는다). 표지가 없으면 직접 쓴다. 형식 예는 [이 저장소의 theora.gate.json](theora.gate.json)이다.
+3. **로그인.** `codex` 대신 `claude` 또는 `xai`를 선택할 수 있다. codex·claude는 출력된 URL을 브라우저로 열어 승인한다 (codex callback은 `127.0.0.1:1455`, claude는 임의 포트). xai는 출력된 URL을 열고 출력된 코드를 입력한다. `init`의 기본 역할은 모두 codex다. **Claude/xAI만 쓴다면 다음 실행 전에** 대상의 `.theora/config/theora.json`을 열어 `roles`의 `implementer`·`reviewer`·`maestro`·`briefer`·`designer` 다섯 역할 각각의 `provider`를 로그인한 provider로, `model`을 그 provider의 모델로 바꾸고 저장한다 (Claude 예: `claude` / `claude-opus-4-6`, xAI 예: `xai` / `grok-4.7`). 다른 설정은 그대로 둔다.
+   ```powershell
+   .theora/bin/theora.exe login --provider codex --project "<프로젝트 절대 경로>"
+   ```
+   끝나면 보이는 것: 대상의 `.theora/config/<provider>-auth.json`(첫 계정), 추가 계정은 `<provider>-auth-<n>.json`(n은 2부터, 모두 0600). 자격은 자체 파일에만 저장하고 외부 CLI나 그 자격 파일을 읽지 않는다. 삭제는 `logout --provider <provider> [--account <key>] --project "<프로젝트 절대 경로>"`.
+4. **실행.** foreground 부모가 엔진 자식과 콘솔 `http://127.0.0.1:7470/`을 띄운다.
+   ```powershell
+   .theora/bin/theora.exe run --start --project "<프로젝트 절대 경로>"
+   ```
+   끝나면 보이는 것: 콘솔과 실행 중인 엔진. `--start` 없는 `run`은 **정지 상태**로 뜨며 콘솔 시작 버튼이나 `theora start`로 시작한다. `--start` 대신 `--until <goal>[/<task>]`를 주면 거기까지만 실행한다. 종료는 Ctrl+C 또는 `theora stop` (`--now`는 진행 중 작업을 끊는다). 별도 터미널의 start·stop에도 `--project "<프로젝트 절대 경로>"`를 붙인다.
+5. **Goal 등록.** 콘솔 `설계` 페이지의 설계 채팅으로 결과·확인 방법·Task를 정하고 등록한다 (등록 전 리뷰어 검토를 거친다). 또는 아래 예제를 Theora checkout의 `.theora/goal.json`에 저장해 등록한다. 대상의 `README.md` 한 줄을 고치는 docs Task다.
+   ```json
+   {
+     "id": "first-doc", "title": "첫 문서 변경", "spec": "README에 Theora 문서 자동화 안내를 추가한다. main에 병합·push된 README.md에 안내 문장이 있는지 확인한다.",
+     "tasks": [{
+       "id": "docs", "title": "README에 안내 한 줄 추가",
+       "spec": "README.md 마지막에 '이 프로젝트는 Theora로 문서 변경을 자동화합니다.' 한 줄을 추가한다. 다른 내용은 바꾸지 않는다. main의 README.md에 이 문장이 있으면 완료다.",
+       "touches": ["README.md"], "allowed": ["README.md"]
+     }]
+   }
+   ```
+   ```powershell
+   .theora/bin/theora.exe goal add .theora/goal.json --project "<프로젝트 절대 경로>"
+   ```
+   끝나면 보이는 것: 콘솔 Goal 보드의 `first-doc`. 형식의 정본은 [설계 §10](docs/core/design/10-cli.md)이다. Task가 둘 이상이면 엔진이 마지막 `goal-review`를 덧붙인다.
+6. **확인.** 콘솔 Goal 보드에서 Task 상태(ready → running → done)와 로그를 본다. 터미널에서도 `status [goal]`로 조회한다.
+   ```powershell
+   .theora/bin/theora.exe status first-doc --project "<프로젝트 절대 경로>"
+   ```
+   끝나면 보이는 것: Goal·Task 상태. Task `done`은 main에 병합되어 push된 상태다. Goal issue가 GitHub에 사본으로 생기고 마지막 Task 뒤 닫힌다.
 
-다른 provider는 먼저 `claude auth login` 또는 `grok login --oauth`로 해당 CLI에 로그인한 뒤, `theora login --provider claude` 또는 `theora login --provider xai`를 실행한다 (`--project`로 대상 프로젝트 지정). Theora는 이때 CLI 자격을 한 번 가져오고 이후 자체 인증 파일로 직접 refresh한다. `logout --provider <provider>`는 해당 provider의 인증 파일만 삭제한다.
+## 시작이 거부될 때
 
-`.theora/config/theora.json`의 `roles.<role>.provider` (`codex`·`claude`·`xai`)와 `model`을 원하는 값으로 바꾼 뒤 `run`을 재시작한다. 기본 provider는 `codex`이고, xAI 모델은 사용자가 지정한다 (예: `grok-4.5`).
+| 메시지 | 할 일 |
+|---|---|
+| `theora.gate.json을 정의하라 (theora init이 초안을 쓴다)` | gate 파일을 쓰고 통합 브랜치에 커밋 |
+| `release에는 upstream이 필요하다: git push -u <remote> <branch>` | 통합 브랜치에 upstream 설정 (문구의 release는 옛 이름이고 모든 run에 해당) |
+| `release에는 gh 인증이 필요하다: gh auth login` | `gh auth login` |
+| `config already exists` | `init`은 한 번. `.theora/config/theora.json`을 직접 고치거나 콘솔 설정에서 |
+| `1455 포트를 쓰는 프로세스를 종료하라` | codex 로그인 포트 충돌: 해당 프로세스를 종료하고 다시 로그인 |
+| 콘솔 계정 탭에 provider가 `연결 안 됨` | 그 provider로 `login`. 해당 계정이 없다면 3번처럼 역할의 provider/model을 보유 계정으로 바꾼다 (역할이 쓰는 provider마다 자격 필요) |
 
-`status [goal]`은 실행 중에도 Goal·Task 상태를 조회하고, `log <goal>/<task> [--attempt n] [--run id] [--raw]`는 저장된 실행 기록을 출력한다. 막힌 Task는 `task retry <goal>/<task>`, 질문으로 멈춘 Task는 `task answer <goal>/<task> "답변"`으로 다시 대기시킨다. `run`은 foreground로 실행하며 Ctrl+C로 종료한다. 인증 파일은 `logout`으로 삭제한다.
+## 멈춤·질문·재시작
 
-설정은 `.theora/config/theora.json` 하나다. `init`은 기존 설정을 덮어쓰지 않는다. `project.role_contracts`는 Theora checkout의 `roles/` 디렉터리를 가리키며, checkout을 옮기면 이 경로도 수정한다. Goal JSON 형식은 [설계 §10](docs/core/design/10-cli.md#10-cli-cmdtheora)을 따른다.
+Task가 질문으로 멈추면 콘솔 받은편지함 또는 `task answer <goal>/<task> "답"`. attempt를 다 쓴 `blocked`는 `task retry <goal>/<task>`. 설계·Task 추가는 `goal update <goal.json>` (엔진이 덧붙인 goal-review는 저장된 그대로 둔다).
 
-## 문서
+바이너리를 다시 빌드하면 부모를 재시작한다. 설정 중 `roles`·`limits`·`tools`는 다음 run부터 재시작 없이 적용된다 ([§17.46](docs/core/design/17-46-live-settings.md)).
 
-- [Phase 1 설계](docs/core/DESIGN.md)
-- [작업 큐](docs/core/TASKS.md)
-- [리뷰 절차](docs/core/REVIEW-PROTOCOL.md)
+로그는 콘솔 또는 `log <goal>/<task> [--attempt n] [--run id]`. 이 절의 CLI 명령 앞에도 `.theora/bin/theora.exe`를 쓰고 `--project "<프로젝트 절대 경로>"`를 붙인다.
+
+## 신뢰 경계
+
+모델의 파일 도구는 자기 worktree 밖을 읽고 쓰지 못하고, 명령 실행은 allowlist argv를 worktree cwd에서 돌린다. **그 명령(`go test` 등)은 사용자 계정의 OS 권한으로 돈다. 샌드박스가 없다.** 그래서 Theora는 자기가 신뢰하는 저장소에서 자기 계정으로 쓰는 도구다. 신뢰하지 않는 코드를 Goal로 주거나 모르는 저장소를 대상으로 하면 그 저장소의 테스트·빌드 스크립트가 사용자 권한으로 실행된다. 기본 연결은 provider API·GitHub(`gh`, release 조회)·통합 브랜치의 Git upstream remote(push·fetch)·설정했을 때 Telegram이고, 설정에서 Jev(`judge`)를 켜면 `api.typesafe.ai` 또는 설정한 `judge.url`로도 Task 자료(제목·spec·경로·finding 요약)를 보낸다. host 목록과 전송 범위는 [§13](docs/core/design/13-security.md)을 따른다. provider 토큰은 `.theora/config/*-auth*.json`과 메모리에만 있고 로그·DB·콘솔 응답에 없다.
+
+## 설정과 문서
+
+설정은 `.theora/config/theora.json` 하나다 (역할별 provider·model, limits, tools). 콘솔 설정 페이지가 같은 파일을 고친다. Telegram은 선택이며 콘솔 설정에서 넣는다.
+
+`theora gate [--all] --project "<프로젝트 절대 경로>"`는 현재 tree의 gate 파일을 설정 파일 없이도 실행하고 명령별 argv·exit code·stdout·stderr를 출력한다. 순서대로 실행해 첫 실패에서 멈추며, 모두 통과하면 exit 0, 명령 실패는 1, 파일이 없거나 틀리면 2다. gate에 affected가 정의돼 있으면 기본은 영향받는 패키지만 테스트하고 `--all`은 전체를 테스트한다. 엔진은 시작 시 통합 브랜치 head의 gate를 검증하고 후보 tree는 base commit의, 병합 tree는 새 head의 gate로 검사한다. 이 저장소의 gate는 Go build·vet·test와 구조·gofmt 검사를 실행한다.
+
+[설계](docs/core/DESIGN.md) · [운영 브리프](docs/core/OPERATOR-BRIEF.md) · [리뷰 절차](docs/core/REVIEW-PROTOCOL.md) · [구조 정책](docs/code-structure-policy.md)
 
 ## 참고 계보
 

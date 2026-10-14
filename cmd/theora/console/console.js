@@ -1,7 +1,7 @@
 import * as V from '/static/views.js';
 import * as D from '/static/design.js';
 const $ = id => document.getElementById(id);
-const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null};
+const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null};
 let route, routeTask, home, screen;
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',ops:'운영',design:'설계'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
@@ -338,7 +338,7 @@ function goalBoard() {
   const item=ended?(current||state.goalTasks.get(g.id)):null;
   const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches).sort((a,b)=>a.seq-b.seq);
   if(q && !rows.length)continue;
-  html+=V.goalGroup(g,folded,d.goals);
+  html+=V.goalGroup(g,folded,d.goals,state.goalPending);
   if(folded)continue;
   if(ended && (!item || item.error))html+=`<tr><td colspan="3" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
   else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('');
@@ -1124,8 +1124,8 @@ async function writeAction(button) {
  if(state.writeBusy)return;
  if(state.uiRestart!==null)return;
  state.writeBusy=true;button.disabled=true;
- const goalAction=['goal-stop','goal-start'].includes(action), label=button.textContent;
- if(goalAction)button.textContent=action==='goal-stop'?'종료 중…':'시작 중…';
+ const goalAction=['goal-stop','goal-start'].includes(action);
+ if(goalAction){state.goalPending={goal:button.dataset.goal,action};if(screen==='tasks' && state.boardView==='goals')goalBoard();}
  // Open synchronously so OAuth isn't blocked as an unsolicited popup.
  const popup=action==='provider-connect'?window.open('about:blank','_blank'):null;
  if(popup)popup.opener=null;
@@ -1140,9 +1140,10 @@ async function writeAction(button) {
   if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
   else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
-  if(goalAction)button.textContent=label;
- }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(goalAction)button.textContent=label;if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
- finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
+ }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;
+  if(goalAction){state.goalPending=null;if(screen==='tasks' && state.boardView==='goals')goalBoard();}
+ }
 }
 async function sendAction(action,button) {
  if(action==='retro-run')return post('/retro/run',{});

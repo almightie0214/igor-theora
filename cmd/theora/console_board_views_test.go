@@ -14,7 +14,7 @@ func TestConsoleGoalStopViews(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	js := mustConsoleAsset(t, "console.js")
 	group := consoleTextSection(t, views, "export function goalGroup(", "export function finishedGoals(")
-	requireConsoleText(t, group, "g.stopped", "종료됨", "goal-${g.stopped?'start':'stop'}", "data-goal=", "['done','closed'].includes(g.status)", "진행 중인 attempt는 끝까지 갑니다.")
+	requireConsoleText(t, group, "g.stopped", "종료됨", "goal-${start?'start':'stop'}", "data-goal=", "['done','closed'].includes(g.status)", "진행 중인 attempt는 끝까지 갑니다.")
 	requireConsoleSequence(t, group, "<button data-goal-group=", "</button>${action}")
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
 	requireConsoleText(t, hint, "t.goal_stopped && ['pending','ready'].includes(t.status)", "Goal 종료됨 · Goal을 시작하면 진행")
@@ -25,8 +25,31 @@ func TestConsoleGoalStopViews(t *testing.T) {
 	click := consoleTextSection(t, js, "const goalGroup=", "document.addEventListener('keydown'")
 	requireConsoleText(t, click, "if(!action.disabled)writeAction(action)")
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
-	requireConsoleText(t, write, "button.disabled=true", "종료 중…", "시작 중…")
-	requireConsoleSequence(t, write, "await refresh(", "if(goalAction)button.textContent=label;", "catch(error)", "if(goalAction)button.textContent=label;", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}")
+	requireConsoleText(t, write, "button.disabled=true", "state.goalPending={goal:button.dataset.goal,action}")
+	requireConsoleSequence(t, write, "await refresh(", "catch(error)", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;", "if(goalAction){state.goalPending=null;")
+}
+
+// Follow request state through both board replacement paths and final cleanup.
+// These are embedded-source checks, not browser DOM execution tests.
+func TestConsoleGoalStopPending(t *testing.T) {
+	t.Parallel()
+	js := mustConsoleAsset(t, "console.js")
+	views := mustConsoleAsset(t, "views.js")
+	requireConsoleText(t, js, "goalPending:null")
+	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
+	requireConsoleSequence(t, write, "if(state.writeBusy)return", "state.writeBusy=true", "state.goalPending={goal:button.dataset.goal,action}", "if(screen==='tasks' && state.boardView==='goals')goalBoard()", "await sendAction(action,button)", "await refresh(", "catch(error)", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;", "state.goalPending=null", "if(screen==='tasks' && state.boardView==='goals')goalBoard()")
+	group := consoleTextSection(t, views, "export function goalGroup(", "export function finishedGoals(")
+	requireConsoleText(t, group, "goalPending=null", "goalPending?.goal===g.id?goalPending.action:''", "pending?pending==='goal-start':g.stopped", "pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료')", "${pending?'disabled aria-busy=\"true\"':''}", "${label}")
+	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
+	requireConsoleSequence(t, board, "V.goalGroup(g,folded,d.goals,state.goalPending)", "if(folded)continue", "if(html!==state.goalBoardHTML)", "body.innerHTML=html;state.goalBoardHTML=html")
+	toggle := consoleTextSection(t, js, "function toggleGoalGroup(", "function graphBoard()")
+	requireConsoleSequence(t, toggle, "state.goalFolds.set(id,!folded)", "goalBoard()")
+	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
+	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
+	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
+	requireConsoleText(t, view, "if (screen==='tasks') {board();")
+	route := consoleTextSection(t, js, "function board()", "function boardTools()")
+	requireConsoleText(t, route, "if(state.boardView==='goals')return goalBoard()")
 }
 
 // Static checks consume the embedded assets. The operational session checks
@@ -60,7 +83,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	requireConsoleText(t, fold, "item.done || item.snapshot===state.snapshot", "state.goalBusy.has(id)", "state.goalBusy.add(id)", "state.goalBusy.delete(id)")
 	requireConsoleSequence(t, fold, "const snapshot=state.snapshot", "await get('/api/goal/'+encodeURIComponent(id))", "done:data.status==='done',snapshot,rows:data.tasks.map", "catch(error)", "fail(error)", "error:true", "finally")
 	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
-	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && g.id!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded,d.goals)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
+	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && g.id!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded,d.goals,state.goalPending)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
 	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const current=ended?goalRows(g.id):null", "if(ended && !folded && !current)readGoalTasks(g.id)", "const item=ended?(current||state.goalTasks.get(g.id)):null")
 	requireConsoleSequence(t, board, "if(html!==state.goalBoardHTML)", "boardFocus(body,'[data-task],[data-goal-group]')", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,'[data-task],[data-goal-group]')", "markSelected()")
 	if strings.Contains(board+fold, "total") || strings.Contains(board, "innerHTML!==") {
@@ -98,7 +121,7 @@ func TestConsoleClosedGoalRefreshKeepsRows(t *testing.T) {
 	// Freshness controls the read only. The displayed item is chosen separately,
 	// before search or loading logic can remove the existing Goal/task elements.
 	requireConsoleText(t, goals, "const current=ended?goalRows(g.id):null;\n  if(ended && !folded && !current)readGoalTasks(g.id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(g.id)):null;")
-	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(g.id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded,d.goals)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
+	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(g.id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded,d.goals,state.goalPending)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
 }
 
 // The API fixture demonstrates why closed Goal cache validity cannot use
