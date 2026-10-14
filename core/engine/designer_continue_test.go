@@ -112,9 +112,165 @@ func TestDesignerContinuesTurn(t *testing.T) {
 	}
 }
 
+func TestDesignerContinueImage(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	prior := seedDesignPrior(t, f, "", f.base, []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}, false)
+	png := designPNG(t, 0, 1)
+	requests := designerRequests(t, f)
+	next := queueDesignInput(t, f, prior.ChatID, store.DesignTurnInput{Text: "look at this", Attachments: []store.DesignAttachment{{Name: "a.png", Mime: "image/png", Data: png}}})
+	f.tick()
+	finishDesigner(t, f)
+	req := readDesignRequest(t, requests)
+	last := req.Items[len(req.Items)-1]
+	if last.Kind != "message" || last.Role != "user" || !strings.HasPrefix(last.Text, "# Turn\n") || !reflect.DeepEqual(last.Images, []codex.Image{{Mime: "image/png", Data: png}}) {
+		t.Fatal("image not on turn user message")
+	}
+	requireText(t, last.Text, "## Message\nlook at this", "a.png (이미지, 요청에 첨부)")
+	row := readDesignTurn(t, f, next)
+	events, err := f.db.Events(f.ctx, row.RunID)
+	if err != nil || continuedNote(events) != prior.RunID || row.Error != "" || row.Answer != "new answer" {
+		t.Fatal("image turn did not continue", row, err)
+	}
+}
+
+func TestDesignerContinueAfterFailed(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	requests := designerRequests(t, f)
+	first := queueDesign(t, f, 0, "successful user")
+	f.tick()
+	finishDesigner(t, f)
+	first = readDesignTurn(t, f, first)
+	<-requests
+	events, err := f.db.Events(f.ctx, first.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prior, found, err := conversationFromEvents(events)
+	if err != nil || !found {
+		t.Fatal("successful conversation missing", err)
+	}
+	// Record a live failed turn with attachments and an additional tool result;
+	// none of its run-only investigation may enter the next request.
+	f.provider.set("/designer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 1 {
+			return response(toolCall("list_dir", map[string]any{"path": "."})), nil
+		}
+		return codex.Response{}, &agent.RunError{Failure: "internal_error", Cause: errors.New("failed investigation")}
+	})
+	failed := queueDesignInput(t, f, first.ChatID, store.DesignTurnInput{Text: "failed question 原文", Attachments: []store.DesignAttachment{{Name: "missed.png", Mime: "image/png", Data: designPNG(t, 0, 1)}}})
+	f.tick()
+	finishDesigner(t, f)
+	failed = readDesignTurn(t, f, failed)
+	if failed.Error != "설계자가 답하지 못했습니다 (internal_error)." || len(failed.Attachments) != 1 {
+		t.Fatal("did not exercise failed turn", failed)
+	}
+	// A second missed turn verifies that messages keep their chronological order.
+	f.clock.advance(time.Second)
+	secondFailed := queueDesign(t, f, first.ChatID, "second failed question")
+	f.tick()
+	finishDesigner(t, f)
+	secondFailed = readDesignTurn(t, f, secondFailed)
+	if secondFailed.Error != failed.Error {
+		t.Fatal(secondFailed)
+	}
+	requests = designerRequests(t, f)
+	next := queueDesign(t, f, first.ChatID, "this turn")
+	f.tick()
+	finishDesigner(t, f)
+	req := readDesignRequest(t, requests)
+	if len(req.Items) != len(prior.Items)+1 || !reflect.DeepEqual(req.Items[:len(prior.Items)], prior.Items) {
+		t.Fatal("request did not start with successful run conversation")
+	}
+	last := req.Items[len(req.Items)-1]
+	missed := "## 답하지 못한 메시지\n- " + failed.CreatedAt.Format(time.RFC3339) + ": failed question 原文 (첨부 1개는 다시 보내지 않았다)\n- " + secondFailed.CreatedAt.Format(time.RFC3339) + ": second failed question\n"
+	requireText(t, last.Text, missed, "## Message\nthis turn")
+	if strings.Index(last.Text, missed) >= strings.Index(last.Text, "## Message") || len(last.Images) != 0 {
+		t.Fatal("missed messages misplaced or attachments resent")
+	}
+	row := readDesignTurn(t, f, next)
+	events, err = f.db.Events(f.ctx, row.RunID)
+	if err != nil || continuedNote(events) != first.RunID || row.Error != "" || row.Answer != "new answer" {
+		t.Fatal("did not continue from successful run", row, err)
+	}
+}
+
+func TestDesignerContinueImageLimit(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name                                               string
+		priorCount, currentCount, priorBytes, currentBytes int
+		continued                                          bool
+	}{
+		{"count-over", 18, 3, 0, 0, false},
+		{"count-under", 2, 1, 0, 0, true},
+		{"count-at", 18, 2, 0, 0, true},
+		{"bytes-over", 4, 1, 14 << 20, 2 << 20, false},
+		{"bytes-at", 4, 1, 14 << 20, 1 << 20, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			old := designTurnImages(t, tc.priorCount, tc.priorBytes)
+			items := []codex.Item{{Kind: "message", Role: "user", Text: "packet", Images: old[:1]}, {Kind: "message", Role: "user", Text: "previous turn", Images: old[1:]}}
+			prior := seedDesignPrior(t, f, "", f.base, items, false)
+			var attachments []store.DesignAttachment
+			for i, image := range designTurnImages(t, tc.currentCount, tc.currentBytes) {
+				attachments = append(attachments, store.DesignAttachment{Name: fmt.Sprintf("%d.png", i), Mime: image.Mime, Data: image.Data})
+			}
+			requests := designerRequests(t, f)
+			next := queueDesignInput(t, f, prior.ChatID, store.DesignTurnInput{Text: "next", Attachments: attachments})
+			f.tick()
+			finishDesigner(t, f)
+			req := readDesignRequest(t, requests)
+			last := req.Items[len(req.Items)-1]
+			if strings.HasPrefix(last.Text, "# Turn\n") != tc.continued {
+				t.Fatal("wrong image-limit decision")
+			}
+			assertDesignImageLimits(t, req.Items)
+			if tc.continued {
+				if !reflect.DeepEqual(req.Items[:len(items)], items) || len(last.Images) != tc.currentCount {
+					t.Fatal("continued request lost images")
+				}
+			} else if len(req.Items) != 1 || !strings.HasPrefix(last.Text, "# Chat\n") || !strings.Contains(f.log.String(), `"level":"WARN","msg":"design turn starts fresh"`) || !strings.Contains(f.log.String(), `"reason":"images over request limit"`) {
+				t.Fatal("missing fresh packet/image WARN", f.log.String())
+			}
+			row := readDesignTurn(t, f, next)
+			events, err := f.db.Events(f.ctx, row.RunID)
+			if err != nil || (continuedNote(events) == prior.RunID) != tc.continued || row.Error != "" || row.Answer != "new answer" {
+				t.Fatal("incorrect final turn/note", row, err)
+			}
+		})
+	}
+}
+
+func assertDesignImageLimits(t *testing.T, items []codex.Item) {
+	count, size := 0, 0
+	for _, item := range items {
+		count += len(item.Images)
+		for _, image := range item.Images {
+			size += len(image.Data)
+		}
+	}
+	if count > 20 || size > designImageBytes {
+		t.Fatal("sent request exceeding image limits", count, size)
+	}
+}
+
+func designTurnImages(t *testing.T, count, size int) []codex.Image {
+	var images []codex.Image
+	for i := 0; i < count; i++ {
+		data := designPNG(t, size/count, byte(i))
+		images = append(images, codex.Image{Mime: "image/png", Data: data})
+	}
+	return images
+}
+
 func TestDesignerContinueFresh(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"no-prior", "no-run", "failed", "events", "no-events", "provider", "image", "changes-error", "base-absent", "draft-large", "attachment-large", "changes-large", "limit", "stopped", "delta-A", "delta-B"} {
+		continued := mode == "limit" || mode == "stopped" || mode == "delta-A" || mode == "provider" || mode == "image" || mode == "delta-B"
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			f := newDesignFixture(t, nil)
@@ -125,7 +281,6 @@ func TestDesignerContinueFresh(t *testing.T) {
 			f.tick()
 			finishDesigner(t, f)
 			req := readDesignRequest(t, requests)
-			continued := mode == "limit" || mode == "stopped" || mode == "delta-A"
 			message := req.Items[len(req.Items)-1].Text
 			if strings.HasPrefix(message, "# Turn\n") != continued {
 				t.Fatalf("continued=%t items=%d last=%.100s", continued, len(req.Items), message)

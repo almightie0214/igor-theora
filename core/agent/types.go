@@ -67,6 +67,7 @@ type Spec struct {
 	// Skills holds the role's guidance snapshot, populated at the start of Run.
 	Skills      []Skill
 	Images      []codex.Image
+	RoundImages []codex.Image
 	Fallback    []codex.Target
 	PriorTarget codex.TargetAccount
 	Prior       *Conversation

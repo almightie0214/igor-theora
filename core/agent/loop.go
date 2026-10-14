@@ -58,7 +58,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
 	}
 	if spec.RoundMessage != "" {
-		l.message(spec.RoundMessage)
+		l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: spec.RoundMessage, Images: spec.RoundImages})
 	}
 	return l.run(ctx)
 }
