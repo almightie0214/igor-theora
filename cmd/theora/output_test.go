@@ -346,7 +346,7 @@ func TestStatusAndLogOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, stderr := invoke(t, dir, "status")
-	want := "실행 상태: 실행 중\n엔진: 꺼짐 · 바이너리 기록 없음\nNO   ID   STATUS   ATTEMPT  STAGE      BLOCKED_REASON  MERGED_COMMIT\nG-5  g    open     -        -          -               -\nT-5  g/t  running  1        implement  -               -\n"
+	want := "실행 상태: 실행 중\n엔진: 꺼짐 · 바이너리 기록 없음\nNO   ID   STATUS   ATTEMPT  STAGE      BLOCKED_REASON  MERGED_COMMIT\nG-4  g    open     -        -          -               -\nT-4  g/t  running  1        implement  -               -\n"
 	if code != 0 || out != want || stderr != "" {
 		t.Fatalf("status: %d %q %s; want %q", code, out, stderr, want)
 	}

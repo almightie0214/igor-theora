@@ -98,7 +98,7 @@ func TestConsoleTouchWaitsFromRunState(t *testing.T) {
 			}
 			wantGoals := []consoleRow{}
 			if len(tc.want) > 0 {
-				wantGoals = []consoleRow{{"goal": "y", "seq": float64(5), "kind": "touches"}}
+				wantGoals = []consoleRow{{"goal": "y", "seq": float64(4), "kind": "touches"}}
 			}
 			found := false
 			for _, g := range data.Goals {

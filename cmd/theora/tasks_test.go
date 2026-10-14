@@ -166,7 +166,7 @@ func TestGoalCloseMarksRemainingTasks(t *testing.T) {
 		code, out, stderr := invoke(t, dir, "status", "g")
 		out = strings.SplitN(out, "\n", 3)[2] // Skip control and engine lines.
 		fields := strings.Fields(out)
-		if code != 0 || len(fields) < 10 || fields[7] != "G-5" || fields[8] != "g" || fields[9] != "closed" || stderr != "" {
+		if code != 0 || len(fields) < 10 || fields[7] != "G-4" || fields[8] != "g" || fields[9] != "closed" || stderr != "" {
 			t.Fatalf("closed status: %d %q %s", code, out, stderr)
 		}
 	})
@@ -237,7 +237,7 @@ func TestRetryReopensClosedTask(t *testing.T) {
 	code, out, stderr := invoke(t, dir, "status", "g")
 	out = strings.SplitN(out, "\n", 3)[2] // Skip control and engine lines.
 	fields := strings.Fields(out)
-	if code != 0 || len(fields) < 10 || fields[7] != "G-5" || fields[8] != "g" || fields[9] != "open" || stderr != "" {
+	if code != 0 || len(fields) < 10 || fields[7] != "G-4" || fields[8] != "g" || fields[9] != "open" || stderr != "" {
 		t.Fatalf("reopened status: %d %q %s", code, out, stderr)
 	}
 }

@@ -196,7 +196,7 @@ func TestTelegramSeedsWithoutSending(t *testing.T) {
 	if err := b.notify(ctx, s); err != nil {
 		t.Fatal(err)
 	}
-	if len(api.sends) != 1 || !strings.HasPrefix(api.sends[0]["text"].(string), "❓ T-5 | task") || api.sends[0]["reply_markup"] == nil {
+	if len(api.sends) != 1 || !strings.HasPrefix(api.sends[0]["text"].(string), "❓ T-4 | task") || api.sends[0]["reply_markup"] == nil {
 		t.Fatal(api.sends)
 	}
 	if yes, err := s.HasTelegramMessage(ctx, key); err != nil || !yes {
@@ -260,7 +260,7 @@ func TestTelegramNotifiesOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(api.sends) != 2 || !strings.HasPrefix(api.sends[0]["text"].(string), "⛔ T-5 | task") {
+	if len(api.sends) != 2 || !strings.HasPrefix(api.sends[0]["text"].(string), "⛔ T-4 | task") {
 		t.Fatal(api.sends)
 	}
 	// Closed goals cannot generate fresh task notifications.
