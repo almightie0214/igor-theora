@@ -229,7 +229,7 @@ func TestDesignReviewPrior(t *testing.T) {
 	finishDesigner(t, f)
 	row := readDesignTurn(t, f, second)
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
-	if err != nil || run.Round != 2 || run.Status != "succeeded" || row.Answer != "설계 리뷰 r2: PASS. Verified diff" || f.provider.count("/reviewer") != 3 {
+	if err != nil || run.Round != 2 || run.Status != "succeeded" || row.Answer != "설계 리뷰 r2: PASS. Verified diff\n\n엔진에 등록 기능이 없어 등록하지 않았습니다." || f.provider.count("/reviewer") != 3 {
 		t.Fatal(row, run, err)
 	}
 	if next, err := f.db.PendingDesignTurn(f.ctx); err != nil || next != nil {
@@ -443,7 +443,7 @@ func checkReviewRestart(t *testing.T, f *fixture, turn store.DesignTurn) {
 	finishDesigner(t, f)
 	run, err = f.db.LastRun(f.ctx, designRef(), "design_review")
 	row := readDesignTurn(t, f, turn)
-	if err != nil || run.ID == id || run.Round != 2 || run.Status != "succeeded" || row.Answer != "설계 리뷰 r1: PASS. Verified diff" || row.RunID != run.ID {
+	if err != nil || run.ID == id || run.Round != 2 || run.Status != "succeeded" || row.Answer != "설계 리뷰 r1: PASS. Verified diff\n\n엔진에 등록 기능이 없어 등록하지 않았습니다." || row.RunID != run.ID {
 		t.Fatal(run, row, err)
 	}
 }

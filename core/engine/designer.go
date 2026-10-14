@@ -130,6 +130,13 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		err = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result, a.usage)
 	}
 	turnErr := e.finishDesignTurn(writeCtx, turn, a.runID, a.result, meta, err)
+	value, _ := a.result.(*designReviewResult)
+	registering := value != nil && value.registering
+	// Registration has its own bounded context; start cleanup with a fresh deadline.
+	if registering {
+		cancel()
+		writeCtx, cancel = e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	}
 	// Keep the linked run open until worktree cleanup has completed.
 	treeErr := e.removeTaskTree(writeCtx, a.worktree, "")
 	cancel()
@@ -140,7 +147,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	if stopped {
 		turnErr = errors.Join(turnErr, e.deps.Store.FinishStoppedDesignTurn(finalCtx, turn.ID, a.runID, meta))
 	}
-	if stopped || ctx.Err() != nil {
+	if !registering && (stopped || ctx.Err() != nil) {
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: context.Canceled}
 	}
 	if err != nil && failure(err) == graph.ProviderRejected {
@@ -234,6 +241,9 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 	var writeErr error
 	if turn.Kind == "review" {
 		writeErr = e.finishDesignReview(ctx, turn, runID, result, meta, err)
+		if value, ok := result.(*designReviewResult); ok && value.registering {
+			return writeErr // Registration already recorded with a fresh deadline and stop precedence.
+		}
 	} else if err == nil {
 		writeErr = e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, meta, e.deps.Clock.Now())
 	} else {
@@ -257,6 +267,9 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 func (e *Engine) resetDesigner(ctx context.Context) error {
 	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
 	if err != nil {
+		return err
+	}
+	if err := e.resetDesignRegistrations(ctx, runs); err != nil {
 		return err
 	}
 	for _, run := range runs {

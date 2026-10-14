@@ -196,10 +196,17 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	}
+	attachGoalRegistration(&deps, nil)
 	if err := attachLineBudget(ctx, &deps); err != nil {
 		return engine.Deps{}, err
 	}
 	return deps, nil
+}
+
+func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {
+	deps.RegisterGoal = func(ctx context.Context, card []byte) (string, error) {
+		return registerGoalCard(ctx, deps.ProjectPath, issues, deps.Store, card)
+	}
 }
 
 func runRoles(ctx context.Context, roles config.Roles, client func(string) (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
