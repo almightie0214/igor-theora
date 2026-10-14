@@ -196,13 +196,17 @@ export function finishedGoals(count,folded) {
 export function goalTaskRow(t,tasks,control={},engine='running') {
  return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span>${untilButton(t,control,engine)}</span></td></tr>`;
 }
-export function graphNodes(all,goal) {
- if(!goal)return all;
- const own=all.filter(t=>t.goal===goal);
- const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>id.includes('/')?id:t.goal+'/'+id)));
- return all.filter(t=>t.goal===goal || refs.has(taskKey(t)));
+export function taskMatches(t,q) {
+ return `${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
 }
-export function boardGraph(nodes,goals) {
+export function graphNodes(all,goal,q='') {
+ if(!goal && !q)return all;
+ const goals=new Set(all.filter(t=>(!goal||t.goal===goal) && taskMatches(t,q)).map(t=>t.goal));
+ const own=all.filter(t=>goals.has(t.goal));
+ const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>id.includes('/')?id:t.goal+'/'+id)));
+ return all.filter(t=>goals.has(t.goal) || refs.has(taskKey(t)));
+}
+export function boardGraph(nodes,goals,q='') {
  if(!nodes.length)return empty('열린 Goal이 없습니다.');
  const minimum=Math.min(...nodes.map(t=>t.depth)), maximum=Math.max(...nodes.map(t=>t.depth));
  const width=Math.max(32+(maximum-minimum)*228+180,...goals.map(g=>220+(g.waits_for||[]).length*140)), positions=new Map();
@@ -234,7 +238,7 @@ export function boardGraph(nodes,goals) {
    const x=source.x+180, sy=source.y+26, ty=p.y+26, mid=(x+p.x)/2;
    edges+=`<path class="graph-edge wait" d="M ${x} ${sy} C ${mid} ${sy}, ${mid} ${ty}, ${p.x} ${ty}"><title>파일 겹침</title></path>`;
   }
-  const nodeClass=p.outside?'class="graph-node outside"':'class="graph-node"';
+  const nodeClass=`class="graph-node${p.outside?' outside':''}${q && taskMatches(t,q)?' match':''}"`;
   cards+=`<foreignObject x="${p.x}" y="${p.y}" width="180" height="52"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" title="${esc(taskLabel(t))}"><div class="graph-node-head"><span class="mono">${esc(taskLabel(t,false))}</span>${badge(t.status)}</div>${clipped(t.title)}</div></foreignObject>`;
  }
  return `<svg width="${width}" height="${y+4}" aria-label="Task 의존 그래프"><defs><marker id="graph-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path class="graph-arrow" d="M 0 0 L 8 4 L 0 8 Z"/></marker></defs>${lanes}${edges}${cards}</svg>`;
