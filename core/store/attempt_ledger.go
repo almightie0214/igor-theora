@@ -20,6 +20,9 @@ type AttemptRow struct {
 	GoalSeq      int       `json:"goal_seq"`
 	TaskSeq      int       `json:"task_seq"`
 	Attempt      int       `json:"attempt"`
+	Execution    int       `json:"execution"`
+	Questions    int       `json:"questions"`
+	Finished     bool      `json:"finished"`
 	Models       []string  `json:"models"`
 	Rounds       int       `json:"rounds"`
 	Outcome      string    `json:"outcome"`
@@ -49,14 +52,28 @@ type attemptTask struct {
 
 type attemptRow struct {
 	AttemptRow
-	compare    bool
-	lastReview string
+	compare         bool
+	lastReview      string
+	onlyInterrupted bool
 }
 
 type attemptTaskKey struct{ goal, task string }
 
-// AttemptLedger selects attempts by their first start in the inclusive window.
-// All of an attempt's runs contribute, even if they end outside the window.
+// GoalCreatedAt supplies the durable registration time for comparison reports.
+func (s *Store) GoalCreatedAt(ctx context.Context, id string) (time.Time, error) {
+	var text string
+	if err := s.db.QueryRowContext(ctx, "SELECT created_at FROM goals WHERE id=?", id).Scan(&text); err != nil {
+		if err == sql.ErrNoRows {
+			return time.Time{}, ErrGoalNotFound
+		}
+		return time.Time{}, fmt.Errorf("read goal creation time: %w", err)
+	}
+	at, err := time.Parse(time.RFC3339, text)
+	return at, err
+}
+
+// AttemptLedger selects executions by their first start in the inclusive window.
+// All of an execution's runs contribute, even if they end outside the window.
 func (s *Store) AttemptLedger(ctx context.Context, since, until time.Time) (ledger []AttemptRow, err error) {
 	if since.After(until) {
 		return nil, fmt.Errorf("attempt ledger: since must not follow until")
@@ -134,27 +151,43 @@ func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]a
 		if err != nil {
 			return nil, err
 		}
-		if len(ledger) == 0 || !ledger[len(ledger)-1].contains(run) {
-			task := tasks[attemptTaskKey{run.GoalID, run.TaskID}]
-			row := attemptRow{AttemptRow: task.row, compare: task.compare}
-			row.Attempt, row.Models, row.Outcome = run.Attempt, []string{}, "interrupted"
-			if (task.status == "ready" || task.status == "running") && task.attempt == run.Attempt {
-				row.Outcome = "open"
+		execution := 1
+		newRow := len(ledger) == 0
+		if !newRow {
+			previous := ledger[len(ledger)-1]
+			newRow = !previous.contains(run)
+			if !newRow && run.Stage == "prepare" && !previous.onlyInterrupted {
+				newRow, execution = true, previous.Execution+1
 			}
+		}
+		if newRow {
+			task := tasks[attemptTaskKey{run.GoalID, run.TaskID}]
+			row := attemptRow{AttemptRow: task.row, compare: task.compare, onlyInterrupted: true}
+			row.Attempt, row.Execution, row.Models, row.Outcome = run.Attempt, execution, []string{}, "interrupted"
 			ledger = append(ledger, row)
 		}
 		if err := ledger[len(ledger)-1].addRun(run, until); err != nil {
 			return nil, err
 		}
 	}
+	return finishAttemptRows(ledger, tasks), rows.Err()
+}
+
+func finishAttemptRows(ledger []attemptRow, tasks map[attemptTaskKey]attemptTask) []AttemptRow {
 	result := make([]AttemptRow, 0, len(ledger))
-	for _, row := range ledger {
+	for i, row := range ledger {
+		task := tasks[attemptTaskKey{row.Goal, row.Task}]
+		last := i+1 == len(ledger) || !ledger[i+1].contains(Run{GoalID: row.Goal, TaskID: row.Task, Attempt: row.Attempt})
+		row.Finished = !(last && task.attempt == row.Attempt && (task.status == "running" || task.status == "ready" || task.status == "pending"))
+		if !row.Finished && task.status != "pending" && row.Outcome == "interrupted" {
+			row.Outcome = "open"
+		}
 		if row.compare && row.lastReview == "succeeded" {
 			row.Outcome = "passed"
 		}
 		result = append(result, row.AttemptRow)
 	}
-	return result, rows.Err()
+	return result
 }
 
 func (r AttemptRow) contains(run Run) bool {
@@ -162,6 +195,12 @@ func (r AttemptRow) contains(run Run) bool {
 }
 
 func (r *attemptRow) addRun(run Run, until time.Time) error {
+	if run.Status != "interrupted" {
+		r.onlyInterrupted = false
+	}
+	if run.Failure == "needs_input" {
+		r.Questions++
+	}
 	if r.FirstRun.IsZero() || run.StartedAt.Before(r.FirstRun) {
 		r.FirstRun = run.StartedAt
 	}

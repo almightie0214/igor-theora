@@ -81,35 +81,44 @@ func parseComparePlan(data []byte, cfg config.Config) (comparePlan, map[string]c
 	if decoder.Decode(new(any)) != io.EOF {
 		return plan, nil, fmt.Errorf("compare plan must contain exactly one JSON object")
 	}
+	lists, err := validateComparePlan(plan, cfg)
+	return plan, lists, err
+}
+
+func validateComparePlan(plan comparePlan, cfg config.Config) (map[string]config.Role, error) {
 	if !regexp.MustCompile(`^[a-z0-9-]{1,24}$`).MatchString(plan.ID) {
-		return plan, nil, fmt.Errorf("compare id must match [a-z0-9-]{1,24}")
+		return nil, fmt.Errorf("compare id must match [a-z0-9-]{1,24}")
 	}
 	if len(plan.Arms) < 2 {
-		return plan, nil, fmt.Errorf("compare needs at least 2 arms")
+		return nil, fmt.Errorf("compare needs at least 2 arms")
 	}
 	if cfg.Limits.MaxParallelTasks < len(plan.Arms) {
-		return plan, nil, fmt.Errorf("compare needs max_parallel_tasks >= %d", len(plan.Arms))
+		return nil, fmt.Errorf("compare needs max_parallel_tasks >= %d", len(plan.Arms))
 	}
 	if len(plan.Tasks) == 0 {
-		return plan, nil, fmt.Errorf("compare needs at least 1 task")
+		return nil, fmt.Errorf("compare needs at least 1 task")
 	}
 	roles := make(map[string]config.Role)
 	for name, raw := range plan.Arms {
 		if !regexp.MustCompile(`^[a-z0-9]{1,12}$`).MatchString(name) {
-			return plan, nil, fmt.Errorf("compare arm %q must match [a-z0-9]{1,12}", name)
+			return nil, fmt.Errorf("compare arm %q must match [a-z0-9]{1,12}", name)
 		}
 		if !bytes.HasPrefix(bytes.TrimSpace(raw), []byte("[")) {
-			return plan, nil, fmt.Errorf("compare arm %s requires a role list", name)
+			return nil, fmt.Errorf("compare arm %s requires a role list", name)
 		}
 		// Parse uses the same list and value validation as the run configuration.
 		validated, err := config.Parse(filepath.Join(cfg.Project.Path, ".theora", "config", "theora.json"), []byte(fmt.Sprintf(`{"roles":{"implementer":%s}}`, raw)))
 		if err != nil {
-			return plan, nil, fmt.Errorf("compare arm %s: %w", name, err)
+			return nil, fmt.Errorf("compare arm %s: %w", name, err)
 		}
 		roles[name] = validated.Roles.Implementer
 	}
-	return plan, roles, nil
+	return roles, nil
 }
+
+type compareIDError struct{ id string }
+
+func (e *compareIDError) Error() string { return fmt.Sprintf("compare id %s already exists", e.id) }
 
 type compareInputError struct{ message string }
 
@@ -124,10 +133,15 @@ func compareSource(ctx context.Context, s *store.Store, source string) (graph.Ta
 	if err != nil {
 		return task, "", err
 	}
+	return compareOriginal(ctx, s, task)
+}
+
+func compareOriginal(ctx context.Context, s *store.Store, task graph.Task) (graph.Task, string, error) {
+	source := task.GoalID + "/" + task.ID
 	if strings.HasPrefix(task.GoalID, "theora-") || task.ID == "goal-review" || task.Compare != "" {
 		return task, "", &compareInputError{message: source + ": reserved, goal-review or compare task cannot be compared"}
 	}
-	runs, err := s.Runs(ctx, ref, nil)
+	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
 	if err != nil {
 		return task, "", err
 	}
@@ -195,12 +209,20 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 }
 
 func addCompare(ctx context.Context, s *store.Store, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]int, error), logger *slog.Logger) (int, error) {
-	plan, lists, err := parseComparePlan(data, cfg)
+	plan, _, err := parseComparePlan(data, cfg)
+	if err != nil {
+		return 2, err
+	}
+	return addComparePlan(ctx, s, plan, data, cfg, out, wake, catalog, logger)
+}
+
+func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]int, error), logger *slog.Logger) (int, error) {
+	lists, err := validateComparePlan(plan, cfg)
 	if err != nil {
 		return 2, err
 	}
 	if _, err := s.Goal(ctx, "theora-compare-"+plan.ID); err == nil {
-		return 2, fmt.Errorf("compare id %s already exists", plan.ID)
+		return 2, &compareIDError{id: plan.ID}
 	} else if !errors.Is(err, store.ErrGoalNotFound) {
 		return 1, err
 	}

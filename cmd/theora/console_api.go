@@ -51,13 +51,16 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
 }
 
 func consoleResourcePath(path string) bool {
+	if compareReportPath(path, "/api/compare/report/") {
+		return true
+	}
 	if _, ok := designAddress(path, "/api/design/"); ok {
 		return true
 	}
@@ -79,11 +82,11 @@ func consoleResourcePath(path string) bool {
 
 func consolePage(path string) bool {
 	switch path {
-	case "/ops", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/budget":
+	case "/compare", "/ops", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/budget":
 		return true
 	}
 	_, design := designAddress(path, "/design/")
-	return design || taskAddress(path)
+	return design || taskAddress(path) || compareReportPath(path, "/compare/report/")
 }
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
@@ -143,6 +146,9 @@ func consoleJSON(w http.ResponseWriter, value any, err error, code int) {
 }
 
 func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
+	if r.URL.Path == "/api/compare" || r.URL.Path == "/api/compare/candidates" || compareReportPath(r.URL.Path, "/api/compare/report/") {
+		return consoleCompareAPI(r, s, time.Now())
+	}
 	if r.URL.Path == "/api/design" || strings.HasPrefix(r.URL.Path, "/api/design/") {
 		return consoleDesignAPI(r, s)
 	}

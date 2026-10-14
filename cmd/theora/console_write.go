@@ -52,7 +52,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -90,7 +90,7 @@ func decodeConsole(data []byte, value any) error {
 }
 
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
-	if r.URL.Path == "/run/goal" || r.URL.Path == "/retro/run" || strings.HasPrefix(r.URL.Path, "/settings/") || strings.HasPrefix(r.URL.Path, "/design/") {
+	if r.URL.Path == "/compare/add" || r.URL.Path == "/run/goal" || r.URL.Path == "/retro/run" || strings.HasPrefix(r.URL.Path, "/settings/") || strings.HasPrefix(r.URL.Path, "/design/") {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
 			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
@@ -141,8 +141,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.configuration(ctx, path, data)
 	case "/design/send", "/design/register", "/design/stop":
 		return c.designAction(ctx, path, data, s)
-	case "/goal/add":
-		return c.goal(ctx, data, s)
+	case "/goal/add", "/compare/add":
+		return c.addConsoleGoal(ctx, path, data, s)
 	case "/provider/connect", "/provider/disconnect", "/provider/order":
 		return c.provider(ctx, path, data)
 	case "/provider/credits":

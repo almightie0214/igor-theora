@@ -155,3 +155,11 @@ G-154/T-370   1        codex/gpt-6.1-sol  2       merged           3         1  
 ## 변경 (model-compare)
 
 `AttemptRow`와 `retro attempts` 표에 `source`·`arm` 열을 더한다. 값은 `tasks.compare` JSON의 원 Task(`<goal>/<task>`)와 arm 이름이며, 보통 Task는 둘 다 빈 문자열이다. 비교 attempt의 마지막 `review` run이 `succeeded`이면 기존 merge 판정보다 먼저 outcome을 `passed`로 한다. 비교 attempt는 리뷰 PASS에서 병합 없이 끝나므로 `merged`와 구분한다. 그 밖의 결과·집계·기간 선택 규칙은 그대로다 (model-compare §2-5).
+
+## 변경 (compare-console)
+
+행 하나는 attempt 안의 실행 하나다. run을 id 순으로 보고 prepare마다 새 실행을 시작한다. run이 모두 interrupted인 실행은 다음 prepare 실행과 합쳐 첫 prepare의 시간도 포함한다. succeeded·failed run이 있으면 implement가 없어도 별도 행으로 남는다(prepare internal_error 뒤 retry 포함). prepare 없는 answer·provider 재개는 같은 실행이다.
+
+`AttemptRow` JSON에 `execution`(attempt 안에서 1부터), `questions`(실행의 failure needs_input run 수), `finished`를 더한다. 현재 Task attempt의 마지막 실행이고 Task status가 running·ready·pending이면 finished false, 나머지(앞 attempt·앞 실행 및 done·blocked 마지막 실행)는 true다. open도 현재 attempt 마지막 실행에만 적용한다. 진행 중 수정 round의 outcome review_rejected는 유지하되 finished false로 구별한다. blocked needs_input은 true, answer 뒤 이어지는 동안 false, PASS 뒤 true이며 questions는 남는다.
+
+outcome·rounds·토큰·시간·findings·models는 그 실행의 run만 집계한다. wall은 실행의 MIN(started_at)→MAX(finished_at)(열린 run은 until)이다. 기간은 실행 첫 시작으로 고른다. `retro attempts` 표에 `exec`·`finished` 열을 더하며 JSON에는 세 필드 모두 있다. 콘솔 보고서는 finished 행만 arm별 모수로 세고 쌍 칸에는 현재 attempt 마지막 실행을 표시한다 ([compare-console §2-3](compare-console.md#2-3-보고서-집계-cmdtheoraconsole_comparego)).

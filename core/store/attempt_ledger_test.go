@@ -68,7 +68,7 @@ func checkAttemptMerged(t *testing.T) {
 		ledgerRun(t, s, r)
 	}
 	rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(300))
-	want := AttemptRow{Goal: "g", Task: "work", GoalSeq: 7, TaskSeq: 9, Attempt: 1, Models: []string{"A", "B"}, Rounds: 2,
+	want := AttemptRow{Goal: "g", Task: "work", GoalSeq: 7, TaskSeq: 9, Attempt: 1, Execution: 1, Finished: true, Models: []string{"A", "B"}, Rounds: 2,
 		Outcome: "merged", Findings: 2, Rejected: 1, Implement: Usage{Input: 300, CachedInput: 100, Output: 13},
 		Review: Usage{Input: 120, CachedInput: 50, Output: 7}, Other: Usage{Input: 60, CachedInput: 9, Output: 6},
 		ImplementMin: 0.7, ReviewMin: 0.4, GateMin: 0.4, WallMin: 1.6,
@@ -85,7 +85,7 @@ func checkAttemptOutcomes(t *testing.T) {
 		runs                   []Run
 	}{
 		{"budget", "blocked", "budget_exhausted", 1, 1, []Run{{Stage: "review", Status: "failed", Failure: graph.ReviewRejected}, {Stage: "implement", Status: "failed", Failure: graph.BudgetExhausted}}},
-		{"last failed", "running", "gate_failed", 1, 1, []Run{{Stage: "review", Status: "failed", Failure: graph.ReviewRejected}, {Stage: "gate", Status: "failed", Failure: graph.GateFailed}, {Stage: "prepare"}}},
+		{"last failed", "running", "gate_failed", 1, 1, []Run{{Stage: "review", Status: "failed", Failure: graph.ReviewRejected}, {Stage: "gate", Status: "failed", Failure: graph.GateFailed}, {Stage: "capture"}}},
 		{"running", "running", "open", 1, 1, []Run{{Stage: "implement", Round: 3, Status: "running"}}},
 		{"ready", "ready", "open", 1, 1, []Run{{Stage: "gate", Status: "running"}}},
 		{"older", "running", "interrupted", 2, 1, []Run{{Stage: "implement", Status: "interrupted", Failure: graph.Interrupted}}},
@@ -197,6 +197,115 @@ func TestAttemptLedgerCompareRows(t *testing.T) {
 				t.Fatalf("JSON round trip: %+v %v", decoded, err)
 			}
 		})
+	}
+}
+
+func TestAttemptLedgerSplitsExecutions(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		first     []Run
+		count     int
+		outcome   string
+		questions int
+	}{
+		{"retry", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed, Usage: Usage{Input: 100, Output: 10}}}, 2, "gate_failed", 0},
+		{"interrupted prepare", []Run{{Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted}}, 1, "merged", 0},
+		{"failed prepare", []Run{{Stage: "prepare", Status: "failed", Failure: graph.InternalError}}, 2, "internal_error", 0},
+		{"answer", []Run{{Stage: "prepare"}, {Stage: "implement", Round: 1, Status: "failed", Failure: graph.NeedsInput}}, 1, "merged", 1},
+		{"ordinary", nil, 1, "merged", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			retroTaskRow(t, s, "g", "work", "done", 1, `[]`)
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=1"); err != nil {
+				t.Fatal(err)
+			}
+			runs := append([]Run{}, tc.first...)
+			if tc.name != "answer" {
+				runs = append(runs, Run{Stage: "prepare"})
+			}
+			runs = append(runs, Run{Stage: "implement", Round: 1, Usage: Usage{Input: 200, Output: 20}}, Run{Stage: "capture"}, Run{Stage: "gate"}, Run{Stage: "review"}, Run{Stage: "merge"})
+			var question int64
+			for i, r := range runs {
+				r.GoalID, r.TaskID, r.Attempt = "g", "work", 1
+				r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
+				id := ledgerRun(t, s, r)
+				if tc.name == "answer" && i == 2 {
+					data, err := json.Marshal(map[string]int64{"continued_from": question})
+					if err != nil {
+						t.Fatal(err)
+					}
+					if err := s.AppendEvent(context.Background(), id, "note", string(data), r.StartedAt); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if r.Failure == graph.NeedsInput {
+					question = id
+				}
+			}
+			rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
+			ledgerEqual(t, len(rows), tc.count)
+			ledgerEqual(t, []any{rows[0].Execution, rows[0].Outcome}, []any{1, tc.outcome})
+			last := rows[len(rows)-1]
+			ledgerEqual(t, []any{last.Execution, last.Outcome, last.Rounds, last.Questions, last.Finished}, []any{tc.count, "merged", 1, tc.questions, true})
+			if tc.count == 2 {
+				ledgerEqual(t, []any{last.Implement.Input, last.WallMin, rows[0].WallMin}, []any{200, 6.0, float64(len(tc.first))})
+			}
+			if tc.name == "retry" {
+				ledgerEqual(t, []any{rows[0].Implement.Input, rows[0].Implement.Output, rows[0].Finished}, []any{100, 10, true})
+			}
+			if tc.name == "failed prepare" {
+				ledgerEqual(t, []any{rows[0].Rounds, rows[0].Implement}, []any{0, Usage{}})
+			}
+			if tc.count == 1 {
+				ledgerEqual(t, []any{last.FirstRun, last.WallMin}, []any{ledgerAt(0), float64(len(runs))})
+			}
+		})
+	}
+	t.Run("finished", checkExecutionFinished)
+}
+
+func ledgerEqual(t *testing.T, got, want any) {
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("got %+v; want %+v", got, want)
+	}
+}
+
+func checkExecutionFinished(t *testing.T) {
+	for _, status := range []string{"running", "ready", "pending", "blocked", "done"} {
+		t.Run(status, func(t *testing.T) {
+			s := newStore(t)
+			retroTaskRow(t, s, "g", "work", status, 1, `[]`)
+			if _, err := s.db.Exec("UPDATE tasks SET attempt=2"); err != nil {
+				t.Fatal(err)
+			}
+			for i, r := range []Run{
+				{Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.GateFailed},
+				{Attempt: 2, Stage: "prepare"},
+				{Attempt: 2, Stage: "implement", Status: "failed", Failure: graph.NeedsInput},
+				{Attempt: 2, Stage: "prepare"},
+				{Attempt: 2, Stage: "review", Status: "failed", Failure: graph.ReviewRejected},
+				{Attempt: 2, Stage: "implement", Round: 2, Status: "running"},
+			} {
+				r.GoalID, r.TaskID, r.StartedAt = "g", "work", ledgerAt(i*60)
+				ledgerRun(t, s, r)
+			}
+			rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
+			finished := status == "blocked" || status == "done"
+			if len(rows) != 3 || !rows[0].Finished || !rows[1].Finished || rows[2].Finished != finished || rows[2].Outcome != "review_rejected" {
+				t.Fatalf("finished: %+v", rows)
+			}
+		})
+	}
+	s := newStore(t)
+	retroTaskRow(t, s, "g", "work", "blocked", 1, `[]`)
+	if _, err := s.db.Exec("UPDATE tasks SET attempt=1"); err != nil {
+		t.Fatal(err)
+	}
+	ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: 1, Stage: "implement", Status: "failed", Failure: graph.NeedsInput})
+	rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
+	if len(rows) != 1 || !rows[0].Finished || rows[0].Questions != 1 || rows[0].Outcome != "needs_input" {
+		t.Fatalf("blocked: %+v", rows)
 	}
 }
 
