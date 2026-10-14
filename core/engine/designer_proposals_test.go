@@ -20,7 +20,7 @@ import (
 
 func TestDesignReplyProposal(t *testing.T) {
 	t.Parallel()
-	t.Run("confirmation registers saved draft", testDesignProposalConfirmation)
+	t.Run("review registers saved draft", testDesignProposalReview)
 	for _, mode := range []string{"register", "delete", "revision mismatch", "goal mismatch", "no draft", "none"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -88,11 +88,13 @@ func checkProposalAnswer(t *testing.T, f *fixture, turn store.DesignTurn, mode s
 		if !reflect.DeepEqual(result.DraftAction, a) || row.DraftAction == nil {
 			t.Fatal(result, row)
 		}
-		requireText(t, row.Answer, "제안 답", "새 설계 (draft)", "초안 r1", "제안이며", "확인 문구")
 		if mode == "register" {
-			requireText(t, row.Answer, "main", "설계를 발행한 뒤 Task", "issue", "대기", "`등록 draft r1`")
+			requireText(t, row.Answer, "r1 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.")
+			if strings.Contains(row.Answer, "확인 문구") || strings.Contains(row.Answer, "`등록") {
+				t.Fatal(row.Answer)
+			}
 		} else {
-			requireText(t, row.Answer, "초안만 비웁니다", "대화와 첨부는 유지", "`초안삭제 r1`")
+			requireText(t, row.Answer, "제안 답", "새 설계 (draft)", "초안 r1", "제안이며", "확인 문구", "초안만 비웁니다", "대화와 첨부는 유지", "`초안삭제 r1`")
 		}
 	default:
 		checkAbsentProposal(t, row, result, mode)
@@ -126,7 +128,7 @@ func checkProposalState(t *testing.T, f *fixture, turn store.DesignTurn, before 
 	}
 }
 
-func testDesignProposalConfirmation(t *testing.T) {
+func testDesignProposalReview(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "저장하고 제안")
@@ -142,30 +144,31 @@ func testDesignProposalConfirmation(t *testing.T) {
 	if row.DraftAction == nil {
 		t.Fatal(row)
 	}
-	decision, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now())
-	if err != nil || decision.Action != "register" || len(decision.Card) == 0 {
-		t.Fatal(decision, err)
+	if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignTurnPending) {
+		t.Fatal(err)
 	}
-	finishDesignProposalDecision(t, f, turn, decision)
+	finishDesignProposalReview(t, f, turn)
 }
 
-func finishDesignProposalDecision(t *testing.T, f *fixture, turn store.DesignTurn, decision store.DesignDecision) {
-	goal, tasks, edges, err := graph.ParseGoalSpec(decision.Card)
-	if err != nil {
+func finishDesignProposalReview(t *testing.T, f *fixture, turn store.DesignTurn) {
+	f.e.deps.RegisterGoal = func(ctx context.Context, card []byte) (string, error) {
+		goal, tasks, edges, err := graph.ParseGoalSpec(card)
+		if err == nil {
+			err = f.db.AddGoal(ctx, goal, tasks, edges)
+		}
+		return "", err
+	}
+	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+	if err := f.e.startDesigner(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.AddGoal(f.ctx, goal, tasks, edges); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishDesignDecision(f.ctx, turn.ChatID, decision.TurnID, goal.ID, "Goal을 등록했습니다", f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+	finishDesigner(t, f)
 	registered, err := f.db.Goal(f.ctx, "draft")
 	if err != nil || registered.Design != "설계" {
 		t.Fatal(registered, err)
 	}
 	c, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
-	if err != nil || c.GoalID != "draft" || turns[len(turns)-1].RunID != 0 {
+	if err != nil || c.GoalID != "draft" || turns[len(turns)-1].Kind != "review" || turns[len(turns)-1].RunID == 0 {
 		t.Fatal(c, turns, err)
 	}
 }
@@ -198,19 +201,16 @@ func TestDesignProposalDuringCleanup(t *testing.T) {
 					t.Fatal("reset lost published result", after, row, err)
 				}
 			}
-			decision, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now())
-			if err != nil || decision.Action != "register" || len(decision.Card) == 0 {
-				t.Fatal("published confirmation refused", decision, err)
+			if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignTurnPending) {
+				t.Fatal("review did not block confirmation", err)
 			}
-			if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignRegistering) {
-				t.Fatal("confirmation consumed twice", err)
-			}
-			finishDesignProposalDecision(t, f, turn, decision)
 			if !restart {
 				release <- struct{}{}
 				finishDesigner(t, f)
 				checkProposalAnswer(t, f, turn, "register", proposalForMode("register"))
 			}
+			f.e.deps.Git = f.git
+			finishDesignProposalReview(t, f, turn)
 			if f.provider.count("/designer") != 1 {
 				t.Fatal("confirmation or reset ran designer")
 			}

@@ -19,7 +19,7 @@ func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store
 	}
 	var prior store.DesignTurn
 	for _, row := range turns {
-		if row.ID < turn.ID && row.ID > prior.ID {
+		if row.Kind != "review" && row.ID < turn.ID && row.ID > prior.ID {
 			prior = row
 		}
 	}

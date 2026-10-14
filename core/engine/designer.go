@@ -219,7 +219,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	}
 	// Do not publish an unchecked proposal, even if reading the draft fails.
 	result.DraftAction = nil
-	c, _, err := e.deps.Store.DesignChat(ctx, chat)
+	c, turns, err := e.deps.Store.DesignChat(ctx, chat)
 	if err != nil {
 		return fmt.Errorf("read draft for proposal: %w", err)
 	}
@@ -227,11 +227,20 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 		result.Text = "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록·삭제하지 않았습니다."
 		return nil
 	}
-	effect, confirmation := "초안만 비웁니다. 대화와 첨부는 유지됩니다.", fmt.Sprintf("초안삭제 r%d", a.Revision)
 	if a.Action == "register" {
-		effect = "Goal을 등록하면 main에 설계를 발행한 뒤 Task를 시작합니다. issue 경고가 있으면 issue가 생성될 때까지 Goal은 대기합니다."
-		confirmation = fmt.Sprintf("등록 %s r%d", a.Goal, a.Revision)
+		latest, err := e.designReviewLatest(ctx, turns, 0)
+		if err != nil {
+			return err
+		}
+		if latest != nil && latest.Revision == a.Revision && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
+			result.Text += fmt.Sprintf("\n\n초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요.", a.Revision)
+			return nil
+		}
+		result.Text += fmt.Sprintf("\n\nr%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision)
+		result.DraftAction = a
+		return nil
 	}
+	effect, confirmation := "초안만 비웁니다. 대화와 첨부는 유지됩니다.", fmt.Sprintf("초안삭제 r%d", a.Revision)
 	result.Text += fmt.Sprintf("\n\n대상: %s (%s), 초안 r%d.\n%s\n이것은 제안이며 아직 등록·삭제하지 않았습니다. 실행하려면 다음 확인 문구를 그대로 입력하세요:\n`%s`", c.DraftTitle, a.Goal, a.Revision, effect, confirmation)
 	result.DraftAction = a
 	return nil
@@ -245,7 +254,12 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 			return writeErr // Registration already recorded with a fresh deadline and stop precedence.
 		}
 	} else if err == nil {
-		writeErr = e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, meta, e.deps.Clock.Now())
+		value := result.(*agent.MaestroResult)
+		var next *store.DesignTurnNext
+		if proposal := value.DraftAction; proposal != nil && proposal.Action == "register" {
+			next = &store.DesignTurnNext{Kind: "review", Text: fmt.Sprintf("설계 리뷰 · %s r%d", proposal.Goal, proposal.Revision)}
+		}
+		writeErr = e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, runID, value.Text, meta, e.deps.Clock.Now(), next)
 	} else {
 		kind := failure(err)
 		switch kind {
@@ -265,6 +279,9 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 }
 
 func (e *Engine) resetDesigner(ctx context.Context) error {
+	if err := e.deps.Store.ExpireDesignRegisterProposals(ctx, e.deps.Clock.Now()); err != nil {
+		return err
+	}
 	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
 	if err != nil {
 		return err

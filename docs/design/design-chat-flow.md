@@ -1,6 +1,8 @@
 # 설계자 턴을 이어 받고 대화로 등록한다 (design-chat-flow)
 
-설계자는 직전 턴의 대화와 조사를 이어 받아 답하고, 등록·삭제 요청에는 다시 조사하지 않고 확인 문구를 제안하며, 사용자가 그 문구를 입력하면 설계자 턴 없이 초안이 등록되거나 지워진다.
+설계자는 직전 설계자 턴의 대화와 조사를 이어 받아 답하고, 등록·삭제 요청에는 다시 조사하지 않는다. 등록은 리뷰 요청 뒤 PASS한 판본을 엔진이 등록하며, 삭제만 정확한 확인 문구로 초안을 비운다.
+
+등록 경로는 [register-review §§3·6.2·7.1·8](register-review.md#31-등록-요청)이 대체하는 정본이다. 아래 원래 요청·관측·Task는 착륙 이력이며 등록 확인 문구의 근거가 아니다.
 
 이 파일이 이 Goal의 설계 정본이다. 설계 채팅 #1(2026-10-13) 초안 r3/r4를 두 Goal로 나눈 뒤쪽이다. 화면·정지·읽는 위치·컨텍스트 표시는 Goal `design-chat-controls`가 맡는다.
 
@@ -12,12 +14,12 @@
 
 **관측할 결과.**
 - 직전 턴이 끝난 대화에서 다음 턴의 run은 직전 run의 대화(마지막 본 요청 + 응답 + 짝이 맞는 tool 결과) 뒤에 이번 턴 메시지 하나를 붙여 시작한다. 같은 CacheKey(`design-chat:<chat>`)라 provider 캐시가 이어진다. 설계자는 그 사이 main에서 바뀌지 않은 파일을 다시 읽지 않아도 된다. 이번 턴 메시지(사용자 원문·첨부·base 변경·현재 초안)는 compaction에서 지워지지 않는다.
-- "등록하자"·"지워줘" 같은 요청에 설계자는 다시 조사하거나 `sketch-review`를 부르지 않고, 대상 id·revision·효과와 정확한 확인 문구를 답한다.
-- 사용자가 그 확인 문구를 그대로 입력하면 서버가 설계자 run 없이 Goal을 등록하거나 초안만 지운다. 등록 버튼·확인 dialog는 없어진다.
+- "등록하자"·"지워줘" 같은 요청에 설계자는 다시 조사하거나 `sketch-review`를 부르지 않는다. 등록에는 리뷰 요청·PASS 뒤 등록을 안내하며 확인 문구는 없다. 삭제는 대상 id·revision·효과와 정확한 확인 문구를 답한다.
+- 등록 제안은 답과 함께 리뷰 턴을 만든다. 지적 반영 턴은 리뷰어를 건너뛰어 직전 설계자 대화를 이어받고, 새 판본으로 리뷰를 요청한다. PASS 뒤 엔진이 등록한다. 삭제 확인 문구는 서버가 설계자 run 없이 초안만 지운다. 등록 버튼·확인 dialog는 없다.
 
 **확인 방법.**
 1. 테스트: 7절 각 Task의 완료 조건 테스트.
-2. 착륙 뒤 운영 확인: 다음 설계 대화에서 둘째 턴 이후 run의 첫 본 요청(compaction 요청 제외) Items 수가 1보다 크고, `continued_from` note가 직전 턴의 run id다. 첫 본 응답의 `CachedInput`을 직전 run 마지막 요청의 `Input`과 나란히 기록한다(첫 요청 전 compaction이 없었던 경우)(캐시 적중은 provider 쪽이라 보장이 아니라 관측이다). "등록하자" 턴은 `skill` 호출 없이 끝나고, 확인 문구 입력 뒤 Goal이 등록된다.
+2. 착륙 뒤 운영 확인: 다음 설계 대화에서 둘째 턴 이후 run의 첫 본 요청(compaction 요청 제외) Items 수가 1보다 크고, `continued_from` note가 직전 턴의 run id다. 첫 본 응답의 `CachedInput`을 직전 run 마지막 요청의 `Input`과 나란히 기록한다(첫 요청 전 compaction이 없었던 경우)(캐시 적중은 provider 쪽이라 보장이 아니라 관측이다). "등록하자" 턴은 `skill` 호출 없이 리뷰를 요청하고, reviewer PASS 뒤 Goal이 등록된다 (register-review의 운영 확인으로 대체).
 
 ## 1. 부족한 것
 
@@ -41,7 +43,7 @@
 
 ## 2. 소유권과 정본
 
-이어받기 판정과 이어받기 메시지는 engine(`core/engine/designer_continue.go`), `# Turn` 보호는 agent compaction, 확인 소비·초안 삭제는 store, 확인 입력·등록 실행은 cmd/theora가 맡는다. agent는 등록을 실행하지 않고 답에 제안만 남긴다. 기존 Goal 등록·runs.result·events·SQLite 쓰기 lock·wake/SSE를 재사용한다. 새 역할·테이블·열·tool·자동 재시도·상한은 추가하지 않는다.
+이어받기 판정과 메시지는 engine(`core/engine/designer_continue.go`), `# Turn` 보호는 agent compaction, 삭제 확인 소비는 store와 cmd/theora가 맡는다. 등록 제안 전환·리뷰·PASS 뒤 등록·답과 다음 턴의 원자성은 [register-review §2](register-review.md#2-소유권과-정본)의 소유권을 따른다. agent는 등록을 실행하지 않고 답에 리뷰 요청을 남긴다. 기존 Goal 등록·runs.result·events·SQLite 쓰기 lock·wake/SSE를 재사용한다.
 
 designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.4·§17.11-5의 해당 항목은 이 Goal을 가리키게 한다. outcome-first §2–3의 초안 승인 게이트는 유지한다.
 
@@ -51,7 +53,7 @@ designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.
 
 ### 3.1 이어 가는 조건
 
-이번 턴 T의 직전 턴 P는 같은 대화에서 id가 T보다 작은 것 중 가장 큰 턴이다. 다음을 모두 만족하면 이어 가고, 하나라도 아니면 지금처럼 새 packet으로 시작하며 WARN 한 줄(`design turn starts fresh`, chat·turn·prior run·reason)을 남긴다. reset하지 않는다.
+이번 턴 T의 직전 턴 P는 같은 대화에서 id가 T보다 작고 kind가 review가 아닌 것 중 가장 큰 턴이다 ([register-review §3.4](register-review.md#34-지적-반영-턴)). 다음을 모두 만족하면 이어 가고, 하나라도 아니면 지금처럼 새 packet으로 시작하며 WARN 한 줄(`design turn starts fresh`, chat·turn·prior run·reason)을 남긴다. reset하지 않는다.
 
 1. P가 있고 `P.RunID > 0`이다. 확인 턴(5.2)은 run이 없으므로 그다음 턴은 새 packet이다.
 2. P의 error가 `설계자가 답하지 못했습니다`로 시작하지 않는다. 답이 있거나, 한도 문구·정지 문구로 끝난 턴은 이어 간다(그 run이 읽은 것은 유효하다). 실패 원인이 대화 자체일 수 있는 오류 턴만 새로 시작한다.
@@ -86,26 +88,24 @@ designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.
 
 `roles/designer/agent.md`를 고친다.
 - `sketch-review`는 사용자가 점검을 요청했거나 이번 턴에 초안을 크게 고친 뒤에만 부른다. 등록·삭제 요청은 부를 이유가 아니다(`:63`의 "registration"을 뺀다).
-- 등록·삭제 요청을 받으면 파일을 다시 읽거나 초안을 고치지 않고 바로 답한다. 답에는 대상 id·title·revision·효과(등록: main에 설계 발행 뒤 Task 시작, issue 경고 시 대기 / 삭제: 초안만 비움)를 적는다. `register-ask`에서는 화면의 등록 버튼을 안내하고, `draft-proposals`에서 `draft_action` 제안과 정확한 확인 문구 안내로 바꾼다(`:73` 문장).
+- 등록·삭제 요청을 받으면 파일을 다시 읽거나 초안을 고치지 않고 바로 답한다. 등록은 `draft_action` register로 리뷰를 요청하고 PASS 뒤 엔진 등록을 안내한다. 확인 문구는 안내하지 않는다. 삭제는 대상 id·title·revision·효과(초안만 비움)와 정확한 확인 문구를 적는다. 리뷰 지적 메시지는 [register-review §7.1](register-review.md#71-설계자-rolesdesigneragentmd)을 따른다.
 - 요청이 모호하면(어느 초안인지, 등록인지 삭제인지) 되묻는다.
 
 ## 5. 대화로 초안을 처리한다
 
 ### 5.1 제안
 
-`reply(text, draft_action?)`의 선택 객체는 `{action:"register"|"delete", revision:<양수 정수>, goal:<초안 id>}`다. agent는 타입·enum·revision·goal을 검증하며 오류는 tool_error로 돌려주고 계속한다. 검증된 객체는 `MaestroResult.DraftAction`에 남기며 다른 역할 결과는 그대로다. engine은 실제 초안 revision·id와 대조한다. 불일치면 제안을 남기지 않고 명시 오류 답으로 끝낸다. 일치하면 서버가 답 끝에 대상 제목/id/revision·효과·정확한 확인 문구를 붙인다. 등록 효과에는 설계 발행·Task 실행과 issue 경고 시 대기를 구별한다. 제안만으로 초안·Goal 상태는 바뀌지 않는다.
+`reply(text, draft_action?)`의 선택 객체는 `{action:"register"|"delete", revision:<양수 정수>, goal:<초안 id>}`다. agent는 타입·enum·revision·goal을 검증하며 오류는 tool_error로 돌려주고 계속한다. 검증된 객체는 `MaestroResult.DraftAction`에 남기며 다른 역할 결과는 그대로다. engine은 실제 초안 revision·id와 대조한다. 불일치면 제안을 남기지 않고 명시 오류 답으로 끝낸다. 일치한 register에는 `r<n> 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.`를 붙이고 답과 review 턴을 한 transaction으로 저장한다. 가장 최근 리뷰 결과가 같은 revision의 changes_requested이면 제안을 지우고 정해진 재리뷰 거부 안내로 멈춘다 ([register-review §3.1](register-review.md#31-등록-요청)). delete만 대상 제목/id/revision·효과·정확한 확인 문구를 붙인다. 제안 자체로 초안·Goal을 바꾸지 않으며 등록은 리뷰 PASS 뒤에만 한다.
 
-기존 runs.result에 답과 제안을 저장하고 DesignTurn 읽기/API에 `draft_action` 선택 객체를 노출한다. 별도 schema는 없다. 계약은 제안·사용자 확인·실행 결과를 구별하며 성공 전 등록/삭제했다고 말하지 못하게 한다. 모호한 요청은 대상과 의도를 다시 묻는다.
+기존 runs.result에 답과 제안을 선기록한다. register는 곧바로 최신 review 턴이 생겨 확인 대상이 아니다. delete는 자격 있는 `draft_action`을 노출한다. 계약은 리뷰 요청·PASS·등록 성공, 삭제 제안·사용자 확인·실행 결과를 구별하며 성공 전 등록/삭제했다고 말하지 못하게 한다. 모호한 요청은 대상과 의도를 다시 묻는다.
 
 **제안 자격.** 제안은 턴에 답이 저장되었고(`answer` 있음) error가 비었으며 `turn.run_id`의 run 결과에 있을 때만 노출·소비한다. 정지·실패·답 저장 경합에서 진 턴은 run 결과에 제안이 있어도 노출하지 않고 확인은 409다. 엔진은 결과를 턴 답보다 먼저 run에 저장하므로(`core/engine/designer.go:124–144`, `core/engine/attempt.go:289–290`) run 결과만으로 판정하지 않는다.
 
 ### 5.2 실행과 경쟁
 
-기존 `POST /design/send` 본문을 유지한다. 확인 판정은 일반 턴 추가와 모델 검증보다 먼저 한다. 가장 최근 턴이 제안 자격(5.1)을 가진 제안을 갖고 현재 draft revision/id가 같으며 입력이 `등록 <goal-id> r<revision>` 또는 `초안삭제 r<revision>`와 정확히 같을 때만 실행한다. 앞뒤 공백 제거 외 자연어 추정은 없다. 확인에 첨부는 400으로 거부하고 선택 모델/effort는 실행에 관여하지 않는다. 확인 형식인데 제안이 없거나 낡았으면 409·무변경이다. 일반 입력은 기존 designer 턴으로 보내며 이전 제안은 최신 턴이 아니게 된다. pending이 있으면 확인도 거부한다.
+등록은 [register-review §§3·5·6](register-review.md#3-흐름)을 따른다. pending review 턴이 입력·확인·초안 저장을 막으며 registering_revision 표식은 쓰지 않는다. PASS를 선기록한 뒤 주입된 등록 본체를 호출하고 결과를 저장한다. 지적이면 revise 턴으로 이어지고 같은 판본 재리뷰는 거부한다. 재시작은 전환 전 register 제안을 무효화하고, 저장된 PASS의 등록 결과를 대조하되 자동 재등록하지 않는다.
 
-`BeginDesignDecision`은 쓰기 transaction의 첫 쓰기로 경쟁을 직렬화하고 최신 제안·초안·pending·등록 상태를 검사한다. 확인 턴을 이미 완료된 처리중 안내 답으로 기록한다. 등록이면 같은 transaction에서 registering_revision을 잡고 확인 card를 반환한다. 삭제이면 같은 transaction에서 draft만 비우고 revision을 1 올려 완료 답을 남긴다. 확인 턴이 최신 턴이 되어 같은 제안의 이중 소비를 막는다. 거부는 확인 턴도 만들지 않는다. 대화·기존 턴·첨부·title은 유지한다.
-
-콘솔 등록은 기존 공통 Goal 등록·in-memory 등록 집합·Finish/CancelDesignRegistration을 공유한다. `FinishDesignDecision`은 확인 턴의 처리중 안내를 성공 링크와 warning 또는 실패 사유로 교체해 저장한다. HTTP가 끊겨도 기존 bounded write context로 표식 정리·결과 기록을 마친다. 실패해도 소비한 확인을 자동 실행하지 않고 새 제안을 받는다. UI 프로세스 종료로 남은 표식/처리중 답은 기존 cleanup 경계에서 결과 미확인·Goal 확인 안내로 마감한다. 표식 정리와 안내 마감은 같은 transaction으로 하여 중간 종료 뒤에도 다시 마감할 수 있게 한다. 재시작 때 자동 등록하지 않는다. Goal 삽입과 대화 표식 사이의 종료·중복 id 한계는 자동 연결로 숨기지 않는다.
+삭제 확인 판정은 일반 턴 추가와 모델 검증보다 먼저 한다. 최신 턴에 자격 있는 delete 제안이 있고 현재 draft revision/id가 같으며 입력이 `초안삭제 r<revision>`와 정확히 같을 때만 실행한다. 앞뒤 공백 제거 외 추정은 없다. 확인 첨부는 400, 제안 없음·낡음·pending은 409·무변경이다. `BeginDesignDecision`은 쓰기 transaction에서 검사하고 초안만 비워 revision을 1 올리고 완료 확인 턴을 남긴다. 대화·기존 턴·첨부·title은 유지하며 이중 소비는 막는다. 옛 콘솔의 표식·처리중 답 정리는 [register-review §8](register-review.md#8-자기-변경과-전환)을 따른다.
 
 ### 5.3 배포 순서
 
@@ -117,7 +117,7 @@ Task마다 main이 동작해야 한다. 그래서 확인 소비(store `draft-dec
 2. `save_draft`의 부분 수정 tool, Task spec을 설계 Task 단락에서 엔진이 채우는 것. 관측: run 4307은 오타 세 곳만 고친 r4를 다시 전체 저장하는 데 5분 걸렸다(r3 14:52:40 → r4 14:57:51, 32,500자). 출력 크기를 줄이는 후보로 따로 설계한다.
 3. compaction 알고리즘·첨부 상한 변경. 3.4의 보호 제목 하나만 더한다.
 4. 화면·정지·읽는 위치·컨텍스트 표시 — `design-chat-controls`.
-5. 모델의 등록 실행 tool, 모호한 승인 추정, 무확인 등록/삭제, 종료 뒤 자동 재등록/자동 연결.
+5. 모델의 등록 실행 tool, 모호한 승인 추정, 삭제 확인 생략, 종료 뒤 자동 재등록. 분명한 등록 요청·리뷰 PASS 뒤 엔진 등록과 재시작 대조는 register-review가 맡는다.
 6. 대화·첨부·등록 Goal 삭제.
 
 ## 7. Task

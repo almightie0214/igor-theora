@@ -67,6 +67,17 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 }
 
 func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn, before int64) ([]agent.Finding, error) {
+	latest, err := e.designReviewLatest(ctx, turns, before)
+	if err != nil {
+		return nil, err
+	}
+	if latest != nil && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
+		return latest.Review.Findings, nil
+	}
+	return nil, nil
+}
+
+func (e *Engine) designReviewLatest(ctx context.Context, turns []store.DesignTurn, before int64) (*designReviewResult, error) {
 	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
 	if err != nil {
 		return nil, err
@@ -79,7 +90,7 @@ func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn
 	}
 	for i := len(turns) - 1; i >= 0; i-- {
 		turn := turns[i]
-		if turn.Kind != "review" || turn.ID >= before {
+		if turn.Kind != "review" || (before > 0 && turn.ID >= before) {
 			continue
 		}
 		var value designReviewResult
@@ -87,12 +98,7 @@ func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn
 			if err := json.Unmarshal([]byte(data), &value); err != nil {
 				return nil, fmt.Errorf("read design review %d: %w", turn.RunID, err)
 			}
-		}
-		if value.Review != nil {
-			if value.Review.Verdict == "changes_requested" {
-				return value.Review.Findings, nil
-			}
-			return nil, nil
+			return &value, nil
 		}
 	}
 	return nil, nil
