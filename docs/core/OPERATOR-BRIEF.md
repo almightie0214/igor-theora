@@ -49,7 +49,7 @@ Maestro가 한다. 사람은 `theora status`의 `MAESTRO` 절과 UI `/run`을 �
 
 ## 4. 상태별 행동
 
-Maestro가 질문 답변·retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. 사람은 `MAESTRO` 절의 `escalate`·`limit reached`와 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 말한다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `부모 바이너리 revision ≠ head`면 사람이 `run` 부모를 재시작한다.
+Maestro가 질문 답변·retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. 사람은 `MAESTRO` 절의 `escalate`·`limit reached`와 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 말한다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `status` 엔진 줄에 "부모 … 코드 바뀜 → run 재시작 필요"가 보이면 사람이 `run` 부모를 재시작한다.
 
 ## 5. 후속 Goal
 

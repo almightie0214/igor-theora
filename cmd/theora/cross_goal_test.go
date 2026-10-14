@@ -102,7 +102,7 @@ func assertWaitsStatus(t *testing.T, text string) {
 			rows[fields[1]] = line
 		}
 	}
-	for _, tc := range []struct{ id, reason string }{{"b/t1", `"waits a/t1"`}, {"b/t2", `"waits local"`}, {"b/mix", `"waits a/t1, local"`}} {
+	for _, tc := range []struct{ id, reason string }{{"b/t1", "waits a/t1"}, {"b/t2", "waits local"}, {"b/mix", "waits a/t1, local"}} {
 		line := rows[tc.id]
 		if !strings.Contains(line, tc.reason) || !strings.Contains(line, "pending") || strings.Contains(line, "a/d") {
 			t.Fatalf("%s row=%s; output=%s", tc.id, line, text)

@@ -46,7 +46,7 @@ func TestTelegramDecisionLeavesTextStatusUnchanged(t *testing.T) {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
-	if err := maestroOutput(ctx, s, nil, &out); err != nil {
+	if err := maestroOutput(ctx, s, nil, false, &out); err != nil {
 		t.Fatal(err)
 	}
 	if out.Len() != 0 {

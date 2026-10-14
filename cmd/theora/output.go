@@ -18,16 +18,16 @@ import (
 )
 
 func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {
+	return statusOutputAll(ctx, s, args, false, out, project...)
+}
+
+func statusOutputAll(ctx context.Context, s *store.Store, args []string, all bool, out io.Writer, project ...string) error {
 	if len(args) > 0 {
 		id, err := resolveGoalArg(ctx, s, args[0])
 		if err != nil {
 			return err
 		}
 		args = []string{id}
-	}
-	goals, err := s.Goals(ctx)
-	if err != nil {
-		return err
 	}
 	c, err := s.RunControl(ctx)
 	if err != nil {
@@ -36,9 +36,25 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 	if _, err := fmt.Fprintln(out, controlLine(c)); err != nil {
 		return err
 	}
+	if len(project) > 0 {
+		if _, err := fmt.Fprintln(out, engineLine(ctx, project[0])); err != nil {
+			return err
+		}
+	}
+	if err := statusTable(ctx, s, args, all, out); err != nil {
+		return err
+	}
+	return maestroOutput(ctx, s, args, all, out, project...)
+}
+
+func statusTable(ctx context.Context, s *store.Store, args []string, all bool, out io.Writer) error {
+	goals, err := s.Goals(ctx)
+	if err != nil {
+		return err
+	}
 	table := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
-	fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
 	found := len(args) == 0
+	shown, done, closed := 0, 0, 0
 	for _, goal := range goals {
 		if len(args) > 0 && goal.ID != args[0] {
 			continue
@@ -48,27 +64,75 @@ func statusOutput(ctx context.Context, s *store.Store, args []string, out io.Wri
 		if err != nil {
 			return err
 		}
-		note := "-"
-		if goalIssueWait(goal) {
-			note = "issue 없음 — 대기"
-		}
-		fmt.Fprintf(table, "G-%d\t%s\t%s\t-\t-\t%s\t-\n", goal.Seq, goal.ID, graph.GoalStatus(tasks), note)
-		for _, task := range tasks {
-			if err := taskRow(ctx, s, task, table); err != nil {
-				return err
+		status := graph.GoalStatus(tasks)
+		if !all && len(args) == 0 {
+			switch status {
+			case "done":
+				done++
+				continue
+			case "closed":
+				closed++
+				continue
 			}
+		}
+		if shown == 0 {
+			fmt.Fprintln(table, "NO\tID\tSTATUS\tATTEMPT\tSTAGE\tBLOCKED_REASON\tMERGED_COMMIT")
+		}
+		shown++
+		if err := statusGoalRows(ctx, s, goal, tasks, status, table); err != nil {
+			return err
 		}
 	}
 	if !found {
 		return fmt.Errorf("goal %q not found", args[0])
 	}
+	return statusTableEnd(table, out, shown, done, closed)
+}
+
+func statusTableEnd(table *tabwriter.Writer, out io.Writer, shown, done, closed int) error {
 	if err := table.Flush(); err != nil {
 		return err
 	}
-	return maestroOutput(ctx, s, args, out, project...)
+	if shown == 0 {
+		if _, err := fmt.Fprintln(out, "진행 중인 Goal 없음"); err != nil {
+			return err
+		}
+	}
+	return hiddenGoals(out, done, closed)
 }
 
-func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project ...string) error {
+func statusGoalRows(ctx context.Context, s *store.Store, goal graph.Goal, tasks []graph.Task, status string, out io.Writer) error {
+	note := "-"
+	if goalIssueWait(goal) {
+		note = "issue 없음 — 대기"
+	}
+	if _, err := fmt.Fprintf(out, "G-%d\t%s\t%s\t-\t-\t%s\t-\n", goal.Seq, goal.ID, status, note); err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		if err := taskRow(ctx, s, task, out); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func hiddenGoals(out io.Writer, done, closed int) error {
+	var counts []string
+	if done > 0 {
+		counts = append(counts, fmt.Sprintf("done %d", done))
+	}
+	if closed > 0 {
+		counts = append(counts, fmt.Sprintf("closed %d", closed))
+	}
+	if len(counts) == 0 {
+		return nil
+	}
+	_, err := fmt.Fprintf(out, "숨긴 Goal: %s (--all)\n", strings.Join(counts, " · "))
+	return err
+}
+
+func maestroOutput(ctx context.Context, s *store.Store, args []string, all bool, out io.Writer, project ...string) error {
 	goal := ""
 	if len(args) > 0 {
 		goal = args[0]
@@ -77,18 +141,10 @@ func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Wr
 	if err != nil {
 		return err
 	}
-	// Decisions are exposed in the console inbox and Telegram; the text status
-	// contract still lists only replies, escalations and outstanding limits.
-	visible := notices[:0]
-	for _, notice := range notices {
-		if notice.Action == "answer" {
-			notice.Action = ""
-		}
-		if notice.Action != "" || notice.Limit {
-			visible = append(visible, notice)
-		}
+	notices, err = statusNotices(ctx, s, notices, all)
+	if err != nil {
+		return err
 	}
-	notices = visible
 	lines := ""
 	if len(project) > 0 {
 		lines, err = stateLines(ctx, project[0])
@@ -110,6 +166,29 @@ func maestroOutput(ctx context.Context, s *store.Store, args []string, out io.Wr
 	}
 	_, err = io.WriteString(out, b.String())
 	return err
+}
+
+func statusNotices(ctx context.Context, s *store.Store, notices []store.MaestroNotice, all bool) ([]store.MaestroNotice, error) {
+	// Decisions belong to the console inbox and Telegram, not text status.
+	visible := notices[:0]
+	for _, notice := range notices {
+		if !all {
+			task, err := s.Task(ctx, notice.Task)
+			if err != nil {
+				return nil, err
+			}
+			if task.Status == graph.Done || task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ") {
+				continue
+			}
+		}
+		if notice.Action == "answer" {
+			notice.Action = ""
+		}
+		if notice.Action != "" || notice.Limit {
+			visible = append(visible, notice)
+		}
+	}
+	return visible, nil
 }
 
 func usageOutput(ctx context.Context, s *store.Store, args []string, out io.Writer, project string) error {
@@ -175,7 +254,7 @@ func taskRow(ctx context.Context, s *store.Store, task graph.Task, out io.Writer
 			return err
 		}
 	}
-	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, task.Status, task.Attempt, stage, displayCell(reason), displayCell(task.MergedCommit))
+	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, task.Status, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))
 	return err
 }
 
@@ -207,11 +286,26 @@ func taskWaits(ctx context.Context, s *store.Store, task graph.Task) (string, er
 	return "waits " + strings.Join(waiting, ", "), nil
 }
 
-func displayCell(value string) string {
+func reasonCell(value string) string {
 	if value == "" {
 		return "-"
 	}
-	return fmt.Sprintf("%q", value)
+	value = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(value)
+	runes := []rune(value)
+	if len(runes) > 80 {
+		return string(runes[:79]) + "…"
+	}
+	return value
+}
+
+func commitCell(value string) string {
+	if value == "" {
+		return "-"
+	}
+	if len(value) > 12 {
+		return value[:12]
+	}
+	return value
 }
 
 func runLabel(run store.Run) string {

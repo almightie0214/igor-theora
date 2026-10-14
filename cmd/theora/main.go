@@ -185,7 +185,7 @@ func flagAllowed(command, name string) bool {
 		return map[string]bool{"project": true, "child": true, "start": true, "until": true}[name]
 	case "stop":
 		return map[string]bool{"project": true, "now": true}[name]
-	case "gate":
+	case "gate", "status":
 		return map[string]bool{"project": true, "all": true}[name]
 	case "retro metrics":
 		return map[string]bool{"project": true, "since": true, "json": true}[name]

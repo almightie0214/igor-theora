@@ -35,7 +35,7 @@ func TestStatusHasNoLandingSection(t *testing.T) {
 	transitionTask(t, s, r, graph.Event{Kind: graph.AttemptMerged, Commit: "main-head"})
 	seedRun(t, s, "land", 1)
 	var out bytes.Buffer
-	if err := statusOutput(context.Background(), s, nil, &out, dir); err != nil {
+	if err := statusOutputAll(context.Background(), s, nil, true, &out, dir); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(out.String(), "LANDING") || strings.Contains(out.String(), "landing") || !strings.Contains(out.String(), "done") {

@@ -85,7 +85,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 			if goal != "" {
 				args = []string{goal}
 			}
-			if err := statusOutput(context.Background(), s, args, &want); err != nil {
+			if err := statusOutput(context.Background(), s, args, &want, dir); err != nil {
 				t.Fatal(err)
 			}
 			path := "/status"

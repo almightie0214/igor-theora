@@ -15,6 +15,218 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestStatusHidesFinishedGoals(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"finished", "closed", "active"} {
+		addSeqGoal(t, s, `{"id":"`+id+`","title":"Goal","spec":"spec","tasks":[{"id":"t","title":"Task","spec":"spec","touches":["t.txt"]}]}`)
+	}
+	finishWaitsTask(t, s, graph.TaskRef{GoalID: "finished", ID: "t"})
+	if _, err := s.CloseGoal(ctx, "closed", "stop", "human"); err != nil {
+		t.Fatal(err)
+	}
+	for _, all := range []bool{false, true} {
+		checkStatusGoalView(t, s, dir, all)
+	}
+	checkStatusFinishedSelection(t, s, dir)
+	checkStatusAllDone(t, s)
+}
+
+func checkStatusGoalView(t *testing.T, s *store.Store, dir string, all bool) {
+	var out bytes.Buffer
+	if err := statusOutputAll(context.Background(), s, nil, all, &out, dir); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"status"}
+	if all {
+		args = append(args, "--all")
+	}
+	code, text, stderr := invoke(t, dir, args...)
+	if code != 0 || stderr != "" || text != out.String() {
+		t.Fatalf("CLI all=%v: %d %q %s vs %q", all, code, text, stderr, out.String())
+	}
+	for _, id := range []string{"finished", "closed", "active"} {
+		checkStatusGoalRows(t, text, id, all || id == "active")
+	}
+	if all && strings.Contains(text, "숨긴 Goal:") || !all && !strings.Contains(text, "숨긴 Goal: done 1 · closed 1 (--all)") {
+		t.Fatal(text)
+	}
+}
+
+func checkStatusGoalRows(t *testing.T, text, id string, visible bool) {
+	if strings.Contains(text, id+"/t") != visible {
+		t.Fatalf("visible=%v id=%s: %s", visible, id, text)
+	}
+	found := false
+	for _, line := range strings.Split(text, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 1 && strings.HasPrefix(fields[0], "G-") && fields[1] == id {
+			found = true
+		}
+	}
+	if found != visible {
+		t.Fatalf("Goal visible=%v id=%s: %s", visible, id, text)
+	}
+}
+
+func checkStatusFinishedSelection(t *testing.T, s *store.Store, dir string) {
+	ctx := context.Background()
+	var out bytes.Buffer
+	if err := statusOutput(ctx, s, []string{"finished"}, &out); err != nil || !strings.Contains(out.String(), "finished/t") || strings.Contains(out.String(), "숨긴 Goal:") {
+		t.Fatalf("selected done Goal: %s %v", &out, err)
+	}
+	code, text, stderr := invoke(t, dir, "status", "finished")
+	if code != 0 || stderr != "" || !strings.Contains(text, "finished/t") {
+		t.Fatal(code, text, stderr)
+	}
+}
+
+func checkStatusAllDone(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	if err := s.Retry(ctx, graph.TaskRef{GoalID: "closed", ID: "t"}, "human"); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"closed", "active"} {
+		finishWaitsTask(t, s, graph.TaskRef{GoalID: id, ID: "t"})
+	}
+	var out bytes.Buffer
+	if err := statusOutput(ctx, s, nil, &out); err != nil || !strings.Contains(out.String(), "진행 중인 Goal 없음\n숨긴 Goal: done 3 (--all)") || strings.Contains(out.String(), "MERGED_COMMIT") {
+		t.Fatalf("all done: %s %v", &out, err)
+	}
+}
+
+func TestStatusCells(t *testing.T) {
+	t.Parallel()
+	_, s := projectStore(t)
+	ref := seedTask(t, s)
+	reason := strings.Repeat("한", 100) + "\r\n\t" + strings.Repeat("글", 100)
+	// Include controls before the truncation boundary too.
+	reason = "앞\r\n\t" + reason
+	commit := strings.Repeat("abcdef0123", 4)
+	var out bytes.Buffer
+	task := graph.Task{GoalID: ref.GoalID, ID: ref.ID, Status: graph.Blocked, BlockedReason: reason, MergedCommit: commit}
+	if err := taskRow(context.Background(), s, task, &out); err != nil {
+		t.Fatal(err)
+	}
+	cells := strings.Split(strings.TrimSuffix(out.String(), "\n"), "\t")
+	if len(cells) != 7 || len([]rune(cells[5])) != 80 || !strings.HasSuffix(cells[5], "…") || strings.ContainsAny(cells[5], "\r\n\t\"") || cells[6] != commit[:12] {
+		t.Fatal(cells)
+	}
+	for _, tc := range []struct{ input, want string }{{"", "-"}, {"a\r\n\tb", "a   b"}, {strings.Repeat("한", 80), strings.Repeat("한", 80)}} {
+		if got := reasonCell(tc.input); got != tc.want {
+			t.Fatalf("reason %q: %q != %q", tc.input, got, tc.want)
+		}
+	}
+	if commitCell("") != "-" || commitCell("short") != "short" {
+		t.Fatal("empty or short commit")
+	}
+}
+
+func TestStatusMaestroFilter(t *testing.T) {
+	t.Parallel()
+	t.Run("escalations", statusEscalations)
+	for _, mode := range []string{"blocked-limit", "reply", "escalate", "limit"} {
+		t.Run(mode, func(t *testing.T) { statusActiveNotice(t, mode) })
+	}
+}
+
+func statusEscalations(t *testing.T) {
+	_, s := projectStore(t)
+	ctx := context.Background()
+	for _, id := range []string{"finished", "closed", "blocked"} {
+		addSeqGoal(t, s, `{"id":"`+id+`","title":"Goal","spec":"spec","tasks":[{"id":"t","title":"Task","spec":"spec","touches":["t.txt"]}]}`)
+		ref := graph.TaskRef{GoalID: id, ID: "t"}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		if id == "finished" {
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "head"})
+		} else {
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+		}
+		if id == "closed" {
+			if _, err := s.CloseGoal(ctx, id, "stop", "human"); err != nil {
+				t.Fatal(err)
+			}
+		}
+		run, err := s.StartRun(ctx, store.Run{GoalID: id, TaskID: "t", Attempt: 1, Stage: "maestro", StartedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, run, "succeeded", "", `{"action":"escalate","reason":"Choose"}`, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, all := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := statusOutputAll(ctx, s, nil, all, &out); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"finished", "closed", "blocked"} {
+			if strings.Contains(out.String(), id+"/t  escalate: Choose") != (all || id == "blocked") {
+				t.Fatal(all, out.String())
+			}
+		}
+	}
+}
+
+func statusActiveNotice(t *testing.T, mode string) {
+	_, s := projectStore(t)
+	ctx := context.Background()
+	ref := seedTask(t, s)
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	id := statusNoticeRun(t, s, ref, mode)
+	result := `{"action":"` + mode + `","text":"Reply","reason":"Choose"}`
+	if mode == "blocked-limit" {
+		if err := s.FinishRun(ctx, id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+	} else if err := s.FinishRun(ctx, id, "succeeded", "", result, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	want := "g/t  " + mode + ": "
+	if strings.Contains(mode, "limit") {
+		if err := s.AppendEvent(ctx, id, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		want = "g/t  limit reached"
+		checkStatusLimitOnly(t, s)
+	}
+	var out bytes.Buffer
+	if err := statusOutput(ctx, s, nil, &out); err != nil || !strings.Contains(out.String(), want) {
+		t.Fatalf("active notice: %s %v", &out, err)
+	}
+	if mode == "blocked-limit" {
+		if err := s.Retry(ctx, ref, "human"); err != nil {
+			t.Fatal(err)
+		}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "head"})
+	out.Reset()
+	if err := statusOutput(ctx, s, nil, &out); err != nil || strings.Contains(out.String(), "MAESTRO") {
+		t.Fatalf("done notice: %s %v", &out, err)
+	}
+}
+
+func statusNoticeRun(t *testing.T, s *store.Store, ref graph.TaskRef, mode string) int64 {
+	id := seedRun(t, s, "implement", 1)
+	if strings.Contains(mode, "limit") {
+		return id
+	}
+	if err := s.Tell(context.Background(), ref, "Please explain", "human"); err != nil {
+		t.Fatal(err)
+	}
+	return seedRun(t, s, "maestro", 1)
+}
+
+func checkStatusLimitOnly(t *testing.T, s *store.Store) {
+	notices, err := s.MaestroNotices(context.Background(), "g")
+	if err != nil || len(notices) != 1 || notices[0].Action != "" || !notices[0].Limit {
+		t.Fatalf("limit-only notice: %+v %v", notices, err)
+	}
+}
+
 func TestUsageOutput(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
@@ -134,7 +346,7 @@ func TestStatusAndLogOutputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	code, out, stderr := invoke(t, dir, "status")
-	want := "실행 상태: 실행 중\nNO   ID   STATUS   ATTEMPT  STAGE      BLOCKED_REASON  MERGED_COMMIT\nG-5  g    open     -        -          -               -\nT-5  g/t  running  1        implement  -               -\n"
+	want := "실행 상태: 실행 중\n엔진: 꺼짐 · 바이너리 기록 없음\nNO   ID   STATUS   ATTEMPT  STAGE      BLOCKED_REASON  MERGED_COMMIT\nG-5  g    open     -        -          -               -\nT-5  g/t  running  1        implement  -               -\n"
 	if code != 0 || out != want || stderr != "" {
 		t.Fatalf("status: %d %q %s; want %q", code, out, stderr, want)
 	}

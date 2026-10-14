@@ -13,7 +13,7 @@
 1. **넘김 판정을 한 곳에 둔다.** `core/engine`에 `func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool, error)`를 둔다: `task.Status`가 `blocked`이고 `BlockedReason`이 `closed: `로 시작하지 않으며, `s.MaestroHandedOver(ctx, MaestroBlockingRun(runs))`(runs는 `s.Runs(ctx, ref, nil)`)가 참이면 참이다. 쓰는 것은 `task`의 `GoalID`·`ID`·`Status`·`BlockedReason`뿐이다. §17.18-1의 넘김 정의 그대로이며 Telegram의 `telegramTaskNotices`도 이 함수를 쓰도록 바꾼다 (동작은 같다. closed Goal 판정은 호출부에 남는다).
 2. **콘솔 받은편지함.** Maestro `escalate`·한도 행(`kind` `maestro`)은 그 Task가 `TaskHandedOver`일 때만 넣는다. "🧭 Maestro 결정" 행(`kind` `decision`, `answer`)은 그 Task가 `done`이 아닐 때만 넣는다. 그래서 사람이 답했거나(`answer` → `ready`), 재시도됐거나(`retry`), 끝났거나(`done`), 같은 Task가 새 run으로 다시 blocked되어 아직 Maestro가 보지 않은 escalate는 빠진다. 행의 필드·문구·순서와 Task 행(needs_input·blocked는 바로 보인다, §17.18-3), closed Goal 제외, release·auth_paused·push_failed 행은 그대로다. 알림 종의 개수와 Telegram `/status`의 "받은편지함 n개"는 `consoleSnapshot`을 쓰므로 같이 맞는다.
 3. **브리핑 packet.** `briefStatus`(packet `# Snapshot`)의 Inbox에 넣는 Maestro 줄도 2와 같은 규칙을 따른다 (`answer`는 done이 아닐 때, `escalate`·한도는 `TaskHandedOver`일 때). 줄 형식은 그대로다.
-4. **바뀌지 않는 것.** `store.MaestroNotices`(Task마다 가장 최근 Maestro run 하나. Telegram 키와 `theora status`가 쓴다), Telegram 알림(키로 한 번 보내는 사건 알림이고 보낸 것을 지우지 않는다. Maestro escalate·한도·결정 알림은 지금처럼 run이 끝날 때 보낸다), `theora status`의 `MAESTRO` 절(Task별 마지막 Maestro 결과의 기록이다).
+4. **바뀌지 않는 것.** `store.MaestroNotices`(Task마다 가장 최근 Maestro run 하나. Telegram 키와 `theora status`가 쓴다), Telegram 알림(키로 한 번 보내는 사건 알림이고 보낸 것을 지우지 않는다. Maestro escalate·한도·결정 알림은 지금처럼 run이 끝날 때 보낸다), `theora status`의 `MAESTRO` 절(Task별 마지막 Maestro 결과의 기록이다) → [status-view](../../design/status-view.md)에서 기본은 done·closed Task의 notice만 빼고(콘솔의 `TaskHandedOver` 규칙과 다르다), `--all`이 전체 기록이다.
 
 #### 17.20-2 완료 Task의 상세와 주소
 

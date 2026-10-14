@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -59,8 +60,8 @@ func stateLines(ctx context.Context, project string) (string, error) {
 		return "", err
 	}
 	keys := make([]string, 0, len(state))
-	for key, value := range state {
-		if string(value) != "null" {
+	for key := range state {
+		if key != "binary_revision" && key != "parent" {
 			keys = append(keys, key)
 		}
 	}
@@ -71,25 +72,125 @@ func stateLines(ctx context.Context, project string) (string, error) {
 		if err := json.Compact(&compact, state[key]); err != nil {
 			return "", err
 		}
-		fmt.Fprintf(&b, "%s: %s\n", key, compact.String())
-	}
-	var parent parentState
-	if json.Unmarshal(state["parent"], &parent) == nil && parent.Revision != "" {
-		cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
-		if err != nil {
-			return "", err
-		}
-		repo, err := gitops.Open(ctx, project, cfg.Project.Branch)
-		if err != nil {
-			return "", err
-		}
-		head, err := repo.Head(ctx)
-		if err != nil {
-			return "", err
-		}
-		if parent.Revision != head {
-			b.WriteString("부모 바이너리 revision ≠ head\n")
+		value := compact.String()
+		if value != "null" && value != "{}" && value != "[]" {
+			fmt.Fprintf(&b, "%s: %s\n", key, value)
 		}
 	}
 	return b.String(), nil
+}
+
+func engineLine(ctx context.Context, project string) string {
+	row, err := consoleEngine(ctx, project)
+	if err != nil {
+		return "엔진: main 비교 실패: " + reasonCell(err.Error())
+	}
+	running := row["state"] == "running"
+	revision, _ := row["revision"].(string)
+	line := "엔진: 꺼짐"
+	if running {
+		line = "엔진: 켜짐"
+	}
+	if revision == "" {
+		line += " · 바이너리 기록 없음"
+	} else if running {
+		line += " · 바이너리 " + commitCell(revision)
+	} else {
+		line += " · 마지막 바이너리 " + commitCell(revision)
+	}
+	state, err := readRunState(project)
+	if err != nil {
+		return line + " · main 비교 실패: " + reasonCell(err.Error())
+	}
+	var parent parentState
+	_ = json.Unmarshal(state["parent"], &parent)
+	if (!running || revision == "") && parent.Revision == "" {
+		return line
+	}
+	facts, err := engineFacts(ctx, project, revision, parent.Revision, running)
+	if err != nil {
+		return line + facts + " · main 비교 실패: " + reasonCell(err.Error())
+	}
+	return line + facts
+}
+
+func engineFacts(ctx context.Context, project, revision, parent string, running bool) (string, error) {
+	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return "", err
+	}
+	repo, err := gitops.Open(ctx, project, cfg.Project.Branch)
+	if err != nil {
+		return "", err
+	}
+	head, err := repo.Head(ctx)
+	if err != nil {
+		return "", err
+	}
+	facts := ""
+	if running && revision != "" {
+		facts, err = binaryComparison(ctx, repo, project, revision, head)
+		if err != nil {
+			return "", err
+		}
+	}
+	tail, err := parentCodeTail(ctx, repo, project, parent, head)
+	return facts + tail, err
+}
+
+func binaryComparison(ctx context.Context, repo *gitops.Repo, project, revision, head string) (string, error) {
+	if revision == head {
+		return " = main", nil
+	}
+	ancestor, err := statusAncestor(ctx, repo, project, revision, head)
+	if err != nil {
+		return "", err
+	}
+	if !ancestor {
+		return " · main의 조상이 아님", nil
+	}
+	count, err := consoleGitMetadata(ctx, project, "rev-list", "--count", revision+".."+head)
+	if err != nil {
+		return "", err
+	}
+	changed, err := repo.BuildChanged(ctx, revision, head)
+	if err != nil {
+		return "", err
+	}
+	change := "없음"
+	if changed {
+		change = "있음"
+	}
+	return fmt.Sprintf(" · main보다 %s commit 뒤, 빌드 대상 변경 %s", strings.TrimSpace(string(count)), change), nil
+}
+
+func statusAncestor(ctx context.Context, repo *gitops.Repo, project, revision, head string) (bool, error) {
+	exists, err := repo.CommitExists(ctx, revision)
+	if err != nil {
+		return false, err
+	}
+	if !exists {
+		return false, fmt.Errorf("commit %q 없음", revision)
+	}
+	_, err = consoleGitMetadata(ctx, project, "merge-base", "--is-ancestor", revision, head)
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func parentCodeTail(ctx context.Context, repo *gitops.Repo, project, revision, head string) (string, error) {
+	if revision == "" || revision == head {
+		return "", nil
+	}
+	ancestor, err := statusAncestor(ctx, repo, project, revision, head)
+	if err != nil || !ancestor {
+		return "", err
+	}
+	paths, err := consoleGitMetadata(ctx, project, "diff", "--name-only", "--no-ext-diff", "--no-textconv", revision, head, "--", "cmd/theora/parent*.go", ":(exclude)*_test.go")
+	if err != nil || len(paths) == 0 {
+		return "", err
+	}
+	return " · 부모 " + commitCell(revision) + " 코드 바뀜 → run 재시작 필요", nil
 }

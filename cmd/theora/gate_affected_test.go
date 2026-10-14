@@ -128,8 +128,8 @@ func TestGateCommandAllFlag(t *testing.T) {
 		})
 	}
 	for _, flag := range []string{"--all", "--all=false"} {
-		code, _, stderr := invoke(t, t.TempDir(), "status", flag)
-		if code != 2 || !strings.Contains(stderr, "--all is not valid for status") {
+		code, _, stderr := invoke(t, t.TempDir(), "usage", flag)
+		if code != 2 || !strings.Contains(stderr, "--all is not valid for usage") {
 			t.Fatalf("%s outside gate: code=%d stderr=%s", flag, code, stderr)
 		}
 	}
