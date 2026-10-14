@@ -62,6 +62,8 @@ type Git interface {
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	RemoteHead(context.Context, string, string) (string, error)
+	RefHead(context.Context, string) (string, error)
+	CasRef(context.Context, string, string, string) (gitops.CommandResult, error)
 	PrepareGoalDesign(context.Context, string) (string, error)
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
 	CommitBudget(context.Context, string, []byte, string) (string, error)
@@ -182,8 +184,9 @@ type attemptRun struct {
 
 type Engine struct {
 	remote struct {
-		mu   sync.Mutex
-		name string
+		mu    sync.Mutex
+		name  string
+		known bool
 	}
 	deps                    Deps
 	issueMu                 sync.Mutex // guards the Goal lock map
@@ -223,6 +226,7 @@ type Engine struct {
 	judgeCapMonth           string // UTC month whose cap WARN was logged
 	stateMu                 sync.Mutex
 	state                   runState
+	uncheckedHead           string // guarded by stateMu
 	buildChecked, buildOn   bool
 	buildHead, buildTried   string
 	skippedHead             string

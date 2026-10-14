@@ -47,6 +47,48 @@ func (g publicationGit) RemoveWorktree(ctx context.Context, path, branch string)
 
 func TestE2ETaskMergesIntoMain(t *testing.T) {
 	t.Parallel()
+	t.Run("local", func(t *testing.T) {
+		t.Parallel()
+		f := newGitFixture(t, oneTask(), nil)
+		f.gitCmd("remote", "remove", "fixture")
+		f.done()
+		task := f.task("t1")
+		if task.Status != graph.Done || f.gitCmd("rev-parse", "refs/theora/main") != task.MergedCommit || f.head() != task.MergedCommit {
+			t.Fatal(task)
+		}
+		if f.e.state.PushFailed != nil || strings.Contains(runsAt(f.runs("t1"), "merge")[0].Result, "push_error") {
+			t.Fatal("local merge tried pushing")
+		}
+	})
+	t.Run("local_dirty_and_design", func(t *testing.T) {
+		t.Parallel()
+		f := newGitFixture(t, oneTask(), nil)
+		f.gitCmd("remote", "remove", "fixture")
+		updateDesign(t, f, "# Local design\n")
+		f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+			return writeSubmit("base.txt", "candidate\n"), nil
+		})
+		f.write("base.txt", "operator changes\n")
+		f.done()
+		task := f.task("t1")
+		head := f.gitCmd("rev-parse", "main")
+		if head == task.MergedCommit || f.gitCmd("rev-parse", "refs/theora/main") != task.MergedCommit || !strings.Contains(f.log.String(), "local main not advanced") {
+			t.Fatal(task, f.log.String())
+		}
+		data, err := os.ReadFile(filepath.Join(f.dir, "base.txt"))
+		if err != nil || string(data) != "operator changes\n" {
+			t.Fatal(string(data), err)
+		}
+		goal, err := f.db.Goal(f.ctx, "g1")
+		if err != nil || goal.DesignPublished == "" || !strings.Contains(f.gitCmd("log", "--format=%s", "refs/theora/main"), "Design g1") {
+			t.Fatal(goal, err)
+		}
+		f.gitCmd("restore", "base.txt")
+		f.tick()
+		if f.head() != task.MergedCommit || f.task("t1").Status != graph.Done {
+			t.Fatal("local dirty checkout did not advance after cleaning")
+		}
+	})
 	f := newOtherGoalFixture(t)
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 		name := "a.txt"

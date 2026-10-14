@@ -21,13 +21,19 @@ type restartState struct {
 	At     time.Time `json:"at"`
 	Reason string    `json:"reason"`
 }
+type localMainState struct {
+	Local  string `json:"local"`
+	Theora string `json:"theora"`
+}
+
 type runState struct {
-	Parent         json.RawMessage     `json:"parent,omitempty"`
-	BinaryRevision string              `json:"binary_revision"`
-	AuthPaused     *authState          `json:"auth_paused"`
-	PushFailed     *pushState          `json:"push_failed"`
-	LastRestart    *restartState       `json:"last_restart"`
-	TouchWaits     map[string][]string `json:"touch_waits"`
+	LocalMainDiverged *localMainState     `json:"local_main_diverged,omitempty"`
+	Parent            json.RawMessage     `json:"parent,omitempty"`
+	BinaryRevision    string              `json:"binary_revision"`
+	AuthPaused        *authState          `json:"auth_paused"`
+	PushFailed        *pushState          `json:"push_failed"`
+	LastRestart       *restartState       `json:"last_restart"`
+	TouchWaits        map[string][]string `json:"touch_waits"`
 	// JudgeUnauthorized is set by a judge 401 and lives until this child ends.
 	JudgeUnauthorized *time.Time `json:"judge_unauthorized,omitempty"`
 }
@@ -112,6 +118,33 @@ func (e *Engine) statePush(failed bool) {
 		e.state.PushFailed = nil
 	}
 	e.writeStateLocked()
+}
+
+func (e *Engine) stateLocalMain(local, head string, diverged bool) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	var next *localMainState
+	if diverged {
+		next = &localMainState{local, head}
+	}
+	if reflect.DeepEqual(e.state.LocalMainDiverged, next) {
+		return
+	}
+	first := e.state.LocalMainDiverged == nil
+	e.state.LocalMainDiverged = next
+	e.writeStateLocked()
+	if next != nil && first {
+		e.deps.Logger.Warn("local main diverged", "stage", "main", "local", local, "theora", head)
+	}
+}
+
+func (e *Engine) stateUncheckedBranch(head string) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	if e.uncheckedHead != head {
+		e.uncheckedHead = head
+		e.deps.Logger.Warn("local "+e.deps.Branch+" not checked out; not advanced", "stage", "main")
+	}
 }
 
 func (e *Engine) stateRestart(reason string) {

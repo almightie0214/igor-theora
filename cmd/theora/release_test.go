@@ -42,9 +42,9 @@ func TestRunRefusesReleaseWithoutUpstreamOrGh(t *testing.T) {
 		ghErr      error
 		calls      int
 	}{
-		{"no upstream", "release에는 upstream이 필요하다: git push -u <remote> <branch>", false, nil, 0},
-		{"gh missing", "gh auth login", true, errors.New("gh executable not found"), 1},
-		{"gh failed", "gh auth login", true, errors.New("exit status 1"), 1},
+		{"no upstream", "theora login", false, nil, 0},
+		{"gh missing", "theora login", true, errors.New("gh executable not found"), 1},
+		{"gh failed", "theora login", true, errors.New("exit status 1"), 1},
 		{"authenticated", "theora login", true, nil, 1},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -59,10 +59,7 @@ func TestRunRefusesReleaseWithoutUpstreamOrGh(t *testing.T) {
 			}
 			var out, stderr bytes.Buffer
 			code := execute(context.Background(), []string{"run", "--child"}, dir, &out, &stderr, "127.0.0.1:0", check)
-			wantCode := 2
-			if test.name == "authenticated" {
-				wantCode = 1 // Release checks passed; provider login is still required.
-			}
+			wantCode := 1 // Upstream and gh are optional; provider login is still required.
 			if code != wantCode || !strings.Contains(stderr.String(), test.want) || calls != test.calls {
 				t.Fatalf("exit=%d calls=%d stderr=%s", code, calls, &stderr)
 			}
@@ -79,7 +76,7 @@ func TestRunReleaseDisabledSkipsChecks(t *testing.T) {
 	var out, stderr bytes.Buffer
 	check := func(context.Context, string) error { t.Fatal("gh must follow upstream check"); return nil }
 	code := execute(context.Background(), []string{"run", "--child"}, dir, &out, &stderr, "127.0.0.1:0", check)
-	if code != 2 || !strings.Contains(stderr.String(), "upstream") {
+	if code != 1 || !strings.Contains(stderr.String(), "theora login") {
 		t.Fatalf("exit=%d stderr=%s", code, &stderr)
 	}
 }

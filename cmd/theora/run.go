@@ -29,33 +29,39 @@ var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora ini
 var errRunContextInvalid = errors.New("role context_tokens configuration error")
 
 func runConfigurationError(err error) bool {
-	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid)
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
 }
 
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
 	if a.child {
-		if err := requireRunRelease(ctx, cfg, checkGh); err != nil {
-			return 2, err
+		build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+			return checkedRunDeps(ctx, cfg, logger, checkGh)
 		}
+		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, build, a.wakeAt))
 	}
 	return runCommand(ctx, cfg, a, out, stderr, logger)
 }
 
-// Only the child checks main publishing prerequisites, after config load and before
-// starting the engine. Other commands and the supervising parent do not.
-func requireRunRelease(ctx context.Context, cfg config.Config, checkGh func(context.Context, string) error) error {
-	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
+func runHosting(ctx context.Context, repo *gitops.Repo, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, error) {
+	remote, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	_, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
-	if err != nil || !exists {
-		return errors.New("release에는 upstream이 필요하다: git push -u <remote> <branch>")
+	var hosting engine.Hosting
+	mode := "off"
+	if exists {
+		if checkGh(ctx, cfg.Project.Path) == nil {
+			hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
+			mode = "on"
+		}
+	} else {
+		remote = "none"
+		if _, err := repo.RefHead(ctx, "refs/theora/"+cfg.Project.Branch); err != nil {
+			return nil, err
+		}
 	}
-	if err := checkGh(ctx, cfg.Project.Path); err != nil {
-		return fmt.Errorf("release에는 gh 인증이 필요하다: gh auth login: %w", err)
-	}
-	return nil
+	logger.Info("upstream: " + remote + "; hosting: " + mode)
+	return hosting, nil
 }
 
 func ghAuthStatus(ctx context.Context, project string) error {
@@ -152,20 +158,35 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+	return checkedRunDeps(ctx, cfg, logger, ghAuthStatus)
+}
+
+func checkedRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Deps, func() error, error) {
 	judge := runJudge(cfg)
 	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		return engine.Deps{}, nil, err
 	}
-	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return newFileProvider(cfg.Project.Path, logger) }, judge)
+	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return newFileProvider(cfg.Project.Path, logger) }, judge, checkGh)
 	if err != nil {
 		return engine.Deps{}, nil, errors.Join(err, s.Close())
 	}
 	return deps, s.Close, nil
 }
 
-func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge) (engine.Deps, error) {
+func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger, s *store.Store, newProvider func() *fileProvider, judge engine.Judge, checks ...func(context.Context, string) error) (engine.Deps, error) {
+	if logger == nil {
+		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
+	}
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
+	if err != nil {
+		return engine.Deps{}, err
+	}
+	checkGh := ghAuthStatus
+	if len(checks) > 0 {
+		checkGh = checks[0]
+	}
+	hosting, err := runHosting(ctx, repo, cfg, logger, checkGh)
 	if err != nil {
 		return engine.Deps{}, err
 	}
@@ -177,9 +198,6 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
 		return engine.Deps{}, err
 	}
-	if logger == nil {
-		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	}
 	roles, err := runRoles(ctx, cfg.Roles, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }, logger)
 	if err != nil {
 		return engine.Deps{}, err
@@ -188,7 +206,6 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
-	hosting := gitops.GitHub{ProjectPath: cfg.Project.Path}
 	deps := engine.Deps{
 		Judge: judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,

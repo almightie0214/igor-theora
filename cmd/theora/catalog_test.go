@@ -22,7 +22,11 @@ import (
 
 // localRunDeps uses the production assembly with fixture clients, so new
 // startup queries never contact real provider endpoints in dependency tests.
-func localRunDeps(t *testing.T, ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+func localRunDeps(t *testing.T, ctx context.Context, cfg config.Config, logger *slog.Logger, checks ...func(context.Context, string) error) (engine.Deps, func() error, error) {
+	check := func(context.Context, string) error { return nil }
+	if len(checks) > 0 {
+		check = checks[0]
+	}
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprint(w, `{"data":[]}`)
 	}))
@@ -43,7 +47,7 @@ func localRunDeps(t *testing.T, ctx context.Context, cfg config.Config, logger *
 	if err != nil {
 		return engine.Deps{}, nil, err
 	}
-	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return p }, judge)
+	deps, err := assembleRunDeps(ctx, cfg, logger, s, func() *fileProvider { return p }, judge, check)
 	if err != nil {
 		return engine.Deps{}, nil, errors.Join(err, s.Close())
 	}

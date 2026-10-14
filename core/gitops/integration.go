@@ -190,10 +190,10 @@ func (r *Repo) BranchHead(ctx context.Context, branch string) (string, bool, err
 	return id, true, nil
 }
 
-// AdvanceBranch moves refs/heads/branch to commit when commit descends from
-// expectedOld. A checkout uses merge --ff-only only if its HEAD is still
-// expectedOld; otherwise the ref moves by compare-and-swap. An empty
-// expectedOld creates the ref.
+// AdvanceBranch only advances a checked-out branch, using ff-only after
+// comparing HEAD with expectedOld. Unchecked-out user refs are never written.
+var ErrBranchNotCheckedOut = errors.New("branch not checked out")
+
 func (r *Repo) AdvanceBranch(ctx context.Context, branch, commit, expectedOld string) (CommandResult, error) {
 	if err := r.checkRef(ctx, branch); err != nil {
 		return refusedCommand(err)
@@ -220,7 +220,7 @@ func (r *Repo) AdvanceBranch(ctx context.Context, branch, commit, expectedOld st
 	if checked {
 		return r.mergeForward(ctx, path, commit, expectedOld)
 	}
-	return r.casRef(ctx, branch, commit, expectedOld)
+	return refusedCommand(ErrBranchNotCheckedOut)
 }
 
 func refusedCommand(err error) (CommandResult, error) {
@@ -260,12 +260,56 @@ func (r *Repo) mergeForward(ctx context.Context, path, commit, expectedOld strin
 	return r.commandIn(ctx, path, "merge", "--ff-only", commit)
 }
 
-func (r *Repo) casRef(ctx context.Context, branch, commit, expectedOld string) (CommandResult, error) {
+// CasRef publishes only to the engine's namespace; never dereference a symref.
+func (r *Repo) CasRef(ctx context.Context, ref, commit, expectedOld string) (CommandResult, error) {
+	if err := r.checkTheoraRef(ctx, ref); err != nil {
+		return refusedCommand(err)
+	}
+	if err := commitID(commit); err != nil {
+		return refusedCommand(err)
+	}
 	old := expectedOld
 	if old == "" {
 		old = strings.Repeat("0", len(commit))
+	} else if err := commitID(old); err != nil {
+		return refusedCommand(err)
 	}
-	return r.commandIn(ctx, r.path, "update-ref", "refs/heads/"+branch, commit, old)
+	return r.commandIn(ctx, r.path, "update-ref", "--no-deref", ref, commit, old)
+}
+
+func (r *Repo) checkTheoraRef(ctx context.Context, ref string) error {
+	branch, ok := strings.CutPrefix(ref, "refs/theora/")
+	if !ok || branch == "" {
+		return errors.New("expected refs/theora/<branch>")
+	}
+	return r.checkRef(ctx, branch)
+}
+
+var ErrSymbolicTheoraRef = errors.New("symbolic theora ref")
+
+// RefHead returns an empty head for an absent ref, and rejects symbolic refs.
+func (r *Repo) RefHead(ctx context.Context, ref string) (string, error) {
+	if err := r.checkTheoraRef(ctx, ref); err != nil {
+		return "", err
+	}
+	if _, err := r.run(ctx, r.path, nil, nil, "symbolic-ref", "-q", ref); err == nil {
+		return "", fmt.Errorf("%w: %s는 symbolic ref다: 지우고 다시 시작하라", ErrSymbolicTheoraRef, ref)
+	} else {
+		var exit *exec.ExitError
+		if !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return "", err
+		}
+	}
+	out, err := r.run(ctx, r.path, nil, nil, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	if err != nil {
+		var exit *exec.ExitError
+		if errors.As(err, &exit) && exit.ExitCode() == 1 {
+			return "", nil
+		}
+		return "", err
+	}
+	id := strings.TrimSpace(string(out))
+	return id, commitID(id)
 }
 
 func (r *Repo) commandIn(ctx context.Context, dir string, args ...string) (CommandResult, error) {

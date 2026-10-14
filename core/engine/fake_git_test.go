@@ -680,10 +680,15 @@ func (g *fakeGitBound) UpdateBranch(ctx context.Context, next, old string) error
 func (g *fakeGitBound) AdvanceBranch(ctx context.Context, branch, next, old string) (gitops.CommandResult, error) {
 	err := g.begin(ctx, "AdvanceBranch", branch, next, old)
 	defer g.state.mu.Unlock()
-	if err == nil {
-		err = g.state.forward(branch, next, old)
+	if err != nil {
+		return gitops.CommandResult{}, err
 	}
-	return gitops.CommandResult{}, err
+	for path, tree := range g.state.worktrees {
+		if tree.branch == branch {
+			return gitops.CommandResult{}, g.state.checkout(path, next, old)
+		}
+	}
+	return gitops.CommandResult{ExitCode: -1}, gitops.ErrBranchNotCheckedOut
 }
 func (s *fakeGitState) checkout(path, next, old string) error {
 	w, err := s.tree(path)

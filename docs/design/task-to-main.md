@@ -44,6 +44,8 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
    - remote-tracking ref는 엔진 자신의 push가 성공하면 같이 움직인다. 엔진 밖에서 main이 움직인 것(사람의 병합)은 merge의 fetch가 받는다.
    - `goalRef`는 `project.branch`를 돌려준다. 이름을 쓰는 곳은 push, advance 대상, packet `Branch`다.
    - 하드코딩된 `"goal/"+id`는 모두 지운다 (engine·release·gitops·cmd/theora. 위치는 부록 A).
+> project-add §4-2 보완: upstream이 없으면 통합 head는 `refs/theora/<branch>`이고 게시는 그 ref의 CAS다. 아래 fetch는 사용자 브랜치의 자손 따라잡기와 엔진 ref 조회, push는 엔진 ref의 원자 CAS로 읽는다. 사용자 checkout은 게시 확인과 무관하며 dirty 질문은 없다.
+
 2. **merge (§4.3-6을 바꾼다).** `mergeLocked`의 loop는 그대로 두고 head를 읽는 방법과 갱신 방법을 바꾼다. 각 시도는 다음 순서다.
    1. `git fetch <remote> <project.branch>` 뒤 `H = goalHead`.
    2. **이미 들어갔는지 먼저 본다 (2-2a).**
@@ -63,7 +65,7 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
    - **2-2b push 결과를 모르면 attempt를 소모하지 않는다.** 이 run에 `merge_validated` note가 생긴 뒤의 **모든 종료**(시도 횟수 소진, 중간 재시도의 fetch 실패, 그 밖의 오류)는 끝내기 전에 한 번 더 fetch해 2-2a를 본다. restart merge의 fetch가 실패해도 같다. `N`이 remote main에 있으면 성공이다. fetch가 실패해 알 수 없으면 merge run을 `merge_raced`가 아니라 `interrupted`로 닫는다 (result `publication_unknown: true`). `interrupted`는 attempt를 늘리지도 blocked로 만들지도 않고(`transition.go`의 `failedAttempt`) worktree를 남긴다. 재진입은 restart merge이며 2-2a가 note의 `H..N`으로 끝낸다. `N`이 remote main에 없다고 확인되면 그 run은 지금 loop가 낸 결과 그대로 끝난다: 다시 병합하다 난 `merge_conflict`(충돌 round로 이어짐)·`merged_gate_failed`(수정 round로 이어짐)는 지금처럼 continuation을 갖고, push 재시도를 다 쓴 경우만 `merge_raced`다. 그래서 push된 작업이 blocked로 남거나 다른 attempt로 다시 구현되는 일이 없고, 성공한 merge run이 늘 `H..N`을 갖는다 (4-3).
    - **2-2c 이미 들어 있는 무변경 후보.** `unchangedLandFix`(4-2)로 `candidate == base`인 후보가 merge에 왔는데 그 사이 main이 앞으로 가서 후보가 `H`의 조상이면, 병합할 것이 없다 (지금 `integration.go:47`은 반대 방향만 보고 빈 commit에서 실패한다). 그때는 병합·gate·push 없이 `expected_old = new = H`로 done이다. 후보 tree는 이미 gate를 통과한 main의 일부이기 때문이다.
 3. **로컬 main 전진 (push 뒤).** 지금 `release/run.go`의 `advanceLocal`과 `gitops.AdvanceBranch`를 engine으로 옮겨, push 성공 직후 같은 merge run 안에서 부른다.
-   - 주 checkout이 main이면 ff-only로, 아니면 CAS로 전진한다.
+   - 로컬 `<branch>`는 checkout돼 있을 때만 ff-only로 전진시키고, checkout돼 있지 않으면 전진·생성 없이 head마다 WARN 한 번이며 다시 checkout하면 다음 tick에 재시도한다. `update-ref` CAS는 엔진 ref(`refs/theora/*`)에만 쓰며 항상 `--no-deref`와 `<expected_old>`를 준다.
    - 실패(주 checkout dirty 등)는 WARN이며 Task done을 바꾸지 않는다.
    - tick마다 로컬이 remote-tracking보다 뒤면 같은 전진을 다시 시도한다. 지금 `runner.go` `localBehind`가 하던 일을 scheduler로 옮긴다.
    - 그래서 지금 merge의 `main_checkout_dirty` 질문(`ErrDirtyCheckout` → `needs_input`, `merge_answer.go`의 stash 답)은 쓰지 않는다. 병합의 확인이 로컬 checkout이 아니라 remote push이기 때문이다. 해당 분기와 `merge_answer.go`는 지운다.

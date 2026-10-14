@@ -445,8 +445,8 @@ func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 		t.Fatalf("missing auth: %d %s", code, stderr)
 	}
 	lines := strings.Split(strings.TrimSpace(stderr), "\n")
-	if len(lines) != 2 {
-		t.Fatalf("want missing-provider INFO and run ERROR: %s", stderr)
+	if len(lines) != 3 {
+		t.Fatalf("want startup INFO, missing-provider INFO and run ERROR: %s", stderr)
 	}
 	for i, line := range lines {
 		var record map[string]any
@@ -460,7 +460,10 @@ func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 		if record["level"] != level {
 			t.Fatalf("wrong log level: %s", line)
 		}
-		if i == 0 && (record["msg"] != "role provider unavailable at start" || record["provider"] != "codex") {
+		if i == 0 && record["msg"] != "upstream: fixture; hosting: on" {
+			t.Fatalf("missing startup modes: %s", line)
+		}
+		if i == 1 && (record["msg"] != "role provider unavailable at start" || record["provider"] != "codex") {
 			t.Fatalf("missing provider not logged: %s", line)
 		}
 	}

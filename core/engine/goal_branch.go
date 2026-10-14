@@ -2,7 +2,6 @@ package engine
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -10,11 +9,14 @@ import (
 
 func (e *Engine) goalRef(goal string) (string, error) { return e.deps.Branch, nil }
 
-// goalHead reads the cached remote main; only publication paths fetch.
+// goalHead reads the integration head; publication paths refresh it.
 func (e *Engine) goalHead(ctx context.Context, goal string) (string, error) {
 	remote, err := e.mainRemote(ctx)
 	if err != nil {
 		return "", err
+	}
+	if remote == "" {
+		return e.deps.Git.RefHead(ctx, e.localRef())
 	}
 	return e.deps.Git.RemoteHead(ctx, remote, e.deps.Branch)
 }
@@ -22,7 +24,7 @@ func (e *Engine) goalHead(ctx context.Context, goal string) (string, error) {
 func (e *Engine) mainRemote(ctx context.Context) (string, error) {
 	e.remote.mu.Lock()
 	defer e.remote.mu.Unlock()
-	if e.remote.name != "" {
+	if e.remote.known {
 		return e.remote.name, nil
 	}
 	remote, ok, err := e.deps.Git.Upstream(ctx, e.deps.Branch)
@@ -30,10 +32,68 @@ func (e *Engine) mainRemote(ctx context.Context) (string, error) {
 		return "", err
 	}
 	if !ok {
-		return "", fmt.Errorf("main requires an upstream for %s", e.deps.Branch)
+		remote = ""
 	}
-	e.remote.name = remote
+	e.remote.name, e.remote.known = remote, true
 	return remote, nil
+}
+
+func (e *Engine) localRef() string { return "refs/theora/" + e.deps.Branch }
+
+func (e *Engine) resetMain(ctx context.Context) error {
+	remote, err := e.mainRemote(ctx)
+	if err != nil || remote != "" {
+		return err
+	}
+	head, err := e.deps.Git.RefHead(ctx, e.localRef())
+	if err != nil || head != "" {
+		return err
+	}
+	local, _, err := e.deps.Git.BranchHead(ctx, e.deps.Branch)
+	if err != nil {
+		return err
+	}
+	_, err = e.deps.Git.CasRef(ctx, e.localRef(), local, "")
+	return err
+}
+
+func (e *Engine) refreshMain(ctx context.Context, remote string) error {
+	if remote != "" {
+		_, err := e.deps.Git.Fetch(ctx, remote, e.deps.Branch)
+		return err
+	}
+	head, err := e.deps.Git.RefHead(ctx, e.localRef())
+	if err != nil {
+		return err
+	}
+	local, exists, err := e.deps.Git.BranchHead(ctx, e.deps.Branch)
+	if err != nil || !exists {
+		return err
+	}
+	forward, err := e.deps.Git.IsAncestor(ctx, head, local)
+	if err != nil {
+		return err
+	}
+	if forward && head != local {
+		if _, err := e.deps.Git.CasRef(ctx, e.localRef(), local, head); err != nil {
+			return err
+		}
+	}
+	// A local checkout behind the engine is normal, not divergence.
+	behind, err := e.deps.Git.IsAncestor(ctx, local, head)
+	if err != nil {
+		return err
+	}
+	e.stateLocalMain(local, head, !forward && !behind)
+	return nil
+}
+
+func (e *Engine) publishMain(ctx context.Context, remote, next, old string) error {
+	if remote == "" {
+		_, err := e.deps.Git.CasRef(ctx, e.localRef(), next, old)
+		return err
+	}
+	return e.deps.Git.PushCommit(ctx, remote, next, e.deps.Branch)
 }
 
 func (e *Engine) goalRepo(ctx context.Context, goal string) (Git, error) {
@@ -80,7 +140,7 @@ func (e *Engine) publishGoalDesign(ctx context.Context, card graph.Goal, hash st
 	if err != nil {
 		return err
 	}
-	if _, err := e.deps.Git.Fetch(ctx, remote, e.deps.Branch); err != nil {
+	if err := e.refreshMain(ctx, remote); err != nil {
 		return err
 	}
 	head, err := e.goalHead(ctx, card.ID)
@@ -100,7 +160,7 @@ func (e *Engine) publishGoalDesign(ctx context.Context, card graph.Goal, hash st
 		if err != nil {
 			return err
 		}
-		if err := e.deps.Git.PushCommit(ctx, remote, next, e.deps.Branch); err != nil {
+		if err := e.publishMain(ctx, remote, next, head); err != nil {
 			return err
 		}
 	}

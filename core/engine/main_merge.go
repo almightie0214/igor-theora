@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -36,11 +37,42 @@ func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head stri
 			result.ExpectedOld, result.New, result.Continue = v.Head, v.Commit, nil
 			result.PublicationUnknown = false
 			a.merged = v.Commit
-			e.statePush(false)
+			remote, err := e.mainRemote(ctx)
+			if err != nil {
+				return false, err
+			}
+			if remote != "" {
+				e.statePush(false)
+			}
 			return true, nil
 		}
 	}
 	return false, nil
+}
+
+// Publication intent must be durable before the atomic push or engine-ref CAS.
+func (e *Engine) publishMerge(ctx context.Context, a *attemptState, remote, head, next string) (bool, error) {
+	if err := e.publishLineSteps(ctx, a.runID, head); err != nil {
+		return false, err
+	}
+	note := mergeValidated{Head: head, Commit: next, Measure: landingMeasure(a.lineMeasure)}
+	if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": note}); err != nil {
+		return false, err
+	}
+	a.validated = append(a.validated, note)
+	if err := e.publishMain(ctx, remote, next, head); err != nil {
+		if remote != "" {
+			code := pushExitCode(err)
+			a.result.(*mergeResult).PushError = &code
+			e.statePush(true)
+		}
+		return false, nil // The merge loop retries publication within its four tries.
+	}
+	a.merged = next
+	if remote != "" {
+		e.statePush(false)
+	}
+	return true, e.publishLineSteps(ctx, a.runID, next)
 }
 
 func readMergeValidated(events []store.Event) ([]mergeValidated, error) {
@@ -74,6 +106,14 @@ func pushExitCode(err error) int {
 func (e *Engine) advanceLocal(parent context.Context) {
 	ctx, cancel := e.deps.Clock.WithTimeout(parent, 30*time.Second)
 	defer cancel()
+	remote, err := e.mainRemote(ctx)
+	if err == nil && remote == "" {
+		err = e.refreshMain(ctx, remote)
+	}
+	if err != nil {
+		e.deps.Logger.Warn("main refresh failed", "stage", "main", "exit_code", pushExitCode(err))
+		return
+	}
 	head, err := e.goalHead(ctx, "")
 	if err != nil {
 		e.deps.Logger.Warn("main tracking head unavailable", "stage", "main", "exit_code", pushExitCode(err))
@@ -90,11 +130,17 @@ func (e *Engine) advanceLocal(parent context.Context) {
 	if exists {
 		forward, err := e.deps.Git.IsAncestor(ctx, local, head)
 		if err != nil || !forward {
-			e.deps.Logger.Warn("local main is not behind tracking head", "stage", "main")
+			if remote != "" || err != nil {
+				e.deps.Logger.Warn("local main is not behind tracking head", "stage", "main")
+			}
 			return
 		}
 	}
 	if _, err := e.deps.Git.AdvanceBranch(ctx, e.deps.Branch, head, local); err != nil {
+		if errors.Is(err, gitops.ErrBranchNotCheckedOut) {
+			e.stateUncheckedBranch(head)
+			return
+		}
 		e.deps.Logger.Warn("local main not advanced", "stage", "main", "exit_code", pushExitCode(err))
 		return
 	}

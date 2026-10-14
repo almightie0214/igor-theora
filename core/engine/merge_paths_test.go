@@ -46,6 +46,8 @@ func TestE2EDetachedPrimaryUpdatesBranchWithCAS(t *testing.T) {
 	t.Parallel()
 	f := newGitFixture(t, oneTask(), nil)
 	f.gitCmd("switch", "--detach", f.base)
+	// A detached primary stays untouched; only a checked-out main can advance.
+	f.gitCmd("worktree", "add", t.TempDir(), "main")
 	f.done()
 	task := f.task("t1")
 	if f.gitCmd("rev-parse", "refs/remotes/fixture/main") != task.MergedCommit || task.MergedCommit == f.base || f.gitCmd("rev-parse", "main") != task.MergedCommit {

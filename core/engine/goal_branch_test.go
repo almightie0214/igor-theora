@@ -63,14 +63,17 @@ func TestMainRemoteRemembered(t *testing.T) {
 			t.Fatalf("Upstream calls = %v; want failed lookup and one successful lookup", calls)
 		}
 	})
-	t.Run("absent upstream is not remembered", func(t *testing.T) {
+	t.Run("absent upstream is remembered", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, nil, nil)
 		g := f.git.(*fakeGit)
 		g.state.mu.Lock()
 		delete(g.state.tracking, "main")
 		g.state.mu.Unlock()
-		if head, err := f.e.goalHead(f.ctx, "g1"); head != "" || err == nil || err.Error() != "main requires an upstream for main" {
+		if err := f.e.resetMain(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		if head, err := f.e.goalHead(f.ctx, "g1"); head != f.base || err != nil {
 			t.Fatalf("goalHead without upstream = %q, %v", head, err)
 		}
 		if calls := f.calls("RemoteHead"); len(calls) != 0 {
@@ -80,8 +83,8 @@ func TestMainRemoteRemembered(t *testing.T) {
 		if head, err := f.e.goalHead(f.ctx, "g1"); err != nil || head != f.base {
 			t.Fatalf("goalHead after upstream added = %q, %v; want %q", head, err, f.base)
 		}
-		if calls := f.calls("Upstream"); len(calls) != 2 {
-			t.Fatalf("Upstream calls = %v; want absent lookup and successful lookup", calls)
+		if calls := f.calls("Upstream"); len(calls) != 1 {
+			t.Fatalf("Upstream calls = %v; want cached local mode", calls)
 		}
 	})
 }

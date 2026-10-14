@@ -45,7 +45,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 			defer cancel()
 			remote, readErr := e.mainRemote(check)
 			if readErr == nil {
-				_, readErr = e.deps.Git.Fetch(check, remote, e.deps.Branch)
+				readErr = e.refreshMain(check, remote)
 			}
 			if readErr == nil {
 				var head string
@@ -75,7 +75,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 	}
 	gateRerun := false
 	for tries := 0; tries < 4; tries++ {
-		if _, err := e.deps.Git.Fetch(ctx, remote, e.deps.Branch); err != nil {
+		if err := e.refreshMain(ctx, remote); err != nil {
 			return err
 		}
 		head, err := e.mergeGateHead(ctx, a)
@@ -102,22 +102,8 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 			return err
 		}
 		result.New = next
-		if err := e.publishLineSteps(ctx, a.runID, head); err != nil {
+		if published, err := e.publishMerge(ctx, a, remote, head, next); published || err != nil {
 			return err
-		}
-		note := mergeValidated{Head: head, Commit: next, Measure: landingMeasure(a.lineMeasure)}
-		if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": note}); err != nil {
-			return err
-		}
-		a.validated = append(a.validated, note)
-		if err := e.deps.Git.PushCommit(ctx, remote, next, e.deps.Branch); err == nil {
-			a.merged = next
-			e.statePush(false)
-			return e.publishLineSteps(ctx, a.runID, next)
-		} else {
-			code := pushExitCode(err)
-			result.PushError = &code
-			e.statePush(true)
 		}
 	}
 	return &agent.RunError{Failure: string(graph.MergeRaced)}

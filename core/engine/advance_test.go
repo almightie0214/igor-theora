@@ -15,6 +15,8 @@ func TestE2EAppliedCommitRemainsDoneAfterUserAdvancesBranch(t *testing.T) {
 			f := newGitFixture(t, oneTask(), nil)
 			if checkout == "detached" {
 				f.gitCmd("checkout", "--detach")
+				// Application now requires a checkout, even when primary is detached.
+				f.gitCmd("worktree", "add", t.TempDir(), "main")
 			}
 			f.tick()
 			f.waitJobs()
