@@ -102,14 +102,9 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 		return err
 	}
 	goal.Design = design
-	workCtx, cancel := context.WithCancel(ctx)
-	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: id}
-	e.goalReview = j
-	go func() {
-		defer cancel()
-		j.done <- e.runGoalReview(workCtx, task, goal, id)
-		e.Wake()
-	}()
+	e.startBackground(ctx, &e.goalReview, &backgroundJob{runID: id}, func(workCtx context.Context) error {
+		return e.runGoalReview(workCtx, task, goal, id)
+	})
 	return nil
 }
 

@@ -89,10 +89,9 @@ func (e *Engine) startRetro(ctx context.Context) error {
 		return errors.Join(err, e.closeStage(finalCtx, a, err, ""))
 	}
 	spec := e.agentSpecWith(ctx, a, "retro", s)
-	workCtx, cancel := context.WithCancel(ctx)
-	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
-	e.retro = j
-	go func() { defer cancel(); j.done <- e.runRetro(workCtx, a, spec, runs, s.Limits.SharedPaths); e.Wake() }()
+	e.startBackground(ctx, &e.retro, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
+		return e.runRetro(workCtx, a, spec, runs, s.Limits.SharedPaths)
+	})
 	return nil
 }
 
