@@ -45,6 +45,10 @@ type toolArguments struct {
 }
 
 func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool) {
+	return executeToolObserved(ctx, spec, call, nil)
+}
+
+func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules *ruleState) (string, bool) {
 	if !toolAvailable(spec.Role, call.Name) {
 		return "unknown tool: " + call.Name, false
 	}
@@ -63,7 +67,7 @@ func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool)
 	case "read_output":
 		output, err = readOutputTool(spec, args)
 	default:
-		output, err = fileTool(spec, args, call.Name)
+		output, err = fileTool(spec, args, call.Name, rules)
 	}
 	if err != nil {
 		return toolFailure(call.Name, err)
@@ -140,12 +144,13 @@ func toolAvailable(role, name string) bool {
 	return false
 }
 
-func fileTool(spec Spec, args toolArguments, name string) (string, error) {
+func fileTool(spec Spec, args toolArguments, name string, rules *ruleState) (string, error) {
 	root, path, err := checkedPath(spec.Worktree, args.Path)
 	if err != nil {
 		return "", err
 	}
 	defer root.Close()
+	before := rules.before(spec, root, path, name)
 	switch name {
 	case "read_file":
 		return readTool(root, path, args.Offset, args.Limit)
@@ -156,7 +161,7 @@ func fileTool(spec Spec, args toolArguments, name string) (string, error) {
 			err = root.WriteFile(path, []byte(args.Content), 0644)
 		}
 	case "edit_file":
-		return editTool(root, path, args.Old, args.New)
+		_, err = editTool(root, path, args.Old, args.New)
 	case "delete_file":
 		var info os.FileInfo
 		info, err = root.Stat(path)
@@ -170,6 +175,7 @@ func fileTool(spec Spec, args toolArguments, name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	rules.after(spec, root, path, name, before)
 	return "ok", nil
 }
 

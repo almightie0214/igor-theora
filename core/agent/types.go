@@ -82,9 +82,12 @@ type Spec struct {
 	ServiceTier                        string
 	Limits                             Limits
 	RunAllow                           [][]string
-	Clock                              Clock
-	Provider                           Provider
-	Sink                               Sink
+	// Allowed is the Task's path list; AllowedPath is its engine-owned predicate.
+	Allowed     []string
+	AllowedPath func(rel string) bool
+	Clock       Clock
+	Provider    Provider
+	Sink        Sink
 	// OutputDir holds full run output only while this attempt is active.
 	// Empty disables file output (for runs without an attempt worktree).
 	OutputDir string

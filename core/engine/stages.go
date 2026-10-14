@@ -133,6 +133,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 				spec.Watch = e.watchCallback(a, spec.OutputDir)
 			}
 			spec.Lessons = a.lessons
+			fillAllowed(&spec, a.task.Allowed)
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 		spec.Continued = a.continuedFrom != 0 || a.outputOnly
@@ -162,6 +163,15 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		spec.Packet += "\n# Conflict files\n" + strings.Join(next.Files, "\n")
 	}
 	return spec
+}
+
+func fillAllowed(spec *agent.Spec, paths []string) {
+	if len(paths) == 0 {
+		return
+	}
+	allowed := append([]string(nil), paths...)
+	spec.Allowed = allowed
+	spec.AllowedPath = func(rel string) bool { return graph.CoversPath(allowed, rel) }
 }
 
 func agentModel(s Settings, role string) Role {

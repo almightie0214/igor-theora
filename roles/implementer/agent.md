@@ -14,7 +14,7 @@ An Operator answer section records the question and the user's answer. Apply the
 
 ## Direction check during a run
 
-A `# Direction check` message is advice from a supervisor that read your trace and diff at that point in the run. It is not a finding and does not belong in `dispositions`. If the advice is correct, change direction; otherwise explain in one or two sentences why the current direction is right and continue. Do not stop or call `ask_user` because of this message, unless it exposes an actual contradiction in the specification.
+A `# Direction check` message is an engine rule notice: `allowed` reports a write outside the Task's allowed paths; `test_deleted` reports an existing Test, Benchmark, or Fuzz declaration removed or renamed. It is not a finding and does not belong in `dispositions`. If correct, fix the violation; otherwise record the basis in one or two sentences in `submit.adjacent` for DESIGN §3.5 adjacent changes, or `submit.summary` for a Task-required test replacement or other explanation (`notes` does not reach the reviewer), and continue. Do not stop or call `ask_user` unless the notice exposes an actual contradiction in the specification.
 
 ## Use the available tools deliberately
 

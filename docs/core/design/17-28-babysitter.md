@@ -100,3 +100,10 @@ nudge 17개는 Task 문장과 어긋난 코드 8, 충돌 해소에서 한쪽 의
 
 100 점검 뒤 written_200 nudge가 0이면 그 시점 제거를 제안한다. submit nudge가 3% 미만이고 round 1 changes_requested가 기준보다 낮지 않으면 submit 점검 제거를 제안한다. 둘 다 수치와 함께 사용자에게 묻는다. 문턱 200도 넘는 run 수와 넘는 시점 측정으로 다시 본다.
 
+### 17.28-7 철회와 규칙 알림
+
+| 규칙 | 조건 | 문장 (고정) |
+| --- | --- | --- |
+| `allowed` | implementer의 성공한 `write_file`·`edit_file`·`delete_file`에서 `AllowedPath`가 nil이 아니고 실제 쓰기에 쓴 링크를 푼 상대 경로에 대해 거짓. Task의 `allowed`가 비면 `Allowed`·`AllowedPath` 모두 nil이고 touches는 판정에 쓰지 않는다 | `<rel>`은 이 Task의 변경 허용 경로 밖이다 (허용: `<Allowed 목록>`). DESIGN §3.5의 딸린 변경이면 submit의 `adjacent`에 `file`·`rule`(1·2a·2b)·`reason`을 적어라. 아니면 되돌려라. 허용 경로 안에서 풀 수 없으면 그 이유를 `submit.summary`에 남기고 범위를 넓히지 마라. |
+| `test_deleted` | implementer의 성공한 `*_test.go` 쓰기·삭제에서 실행 전후 `go/parser.ParseFile`(`SkipObjectResolution`)의 수신자 없는 최상위 `*ast.FuncDecl` 중 `Test`·`Benchmark`·`Fuzz` 접두 이름 집합을 비교해 사라진 이름이 있음. 삭제 후는 빈 집합이며 어느 쪽이든 파싱 실패면 생략. 주석·raw string의 가짜 선언은 제외 | `<파일>`에서 `<이름들>`이 사라졌다 (이름 변경 포함). 기존 테스트 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 요구가 없으면 복원하고, 있으면 `submit.summary`에 그 Task 문장을 적어라. |
+
