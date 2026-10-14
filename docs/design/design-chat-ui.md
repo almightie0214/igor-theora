@@ -72,9 +72,9 @@
 
 ## 4. 채팅 화면 (`design-chat-screen`)
 
-현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 입력 외형·전송 전 이미지 썸네일은 [chat-compose §2–4](chat-compose.md#2-배치와-소유권)를 따른다. 얇은 입력 테두리 안 우측 전송/정지, 밖의 다음 형제 도구 줄에 첨부 왼쪽·모델/effort 오른쪽을 둔다. textarea 강조선·select 화살표와 전용 여백만 제거하고 버튼/select의 키보드 포커스는 유지한다. 테두리 없는 컨트롤, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
+현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 연결된 입력 DOM 수명·조합 및 첫 전송 연결은 [chat-input-stability §2–4](chat-input-stability.md#2-연결된-입력창을-유지한다)를 따른다. 같은 대화 갱신·초안 탭 전환에서는 입력과 조상을 교체/분리하지 않고 value/selection/focus 복원 없이 내용 영역만 갱신한다. 이벤트는 composer 생성 때 한 번 연결하며 조합 중 Ctrl+Enter와 send는 전송하지 않는다. 파일 준비의 늦은 결과는 chat ID뿐 아니라 현재 연결된 composer 수명을 확인한다. 다른 대화 이동·화면 이탈·등록 후 읽기 전용 전환은 편집 종료다. 입력 외형·전송 전 이미지 썸네일은 [chat-compose §2–4](chat-compose.md#2-배치와-소유권)를 따른다. 얇은 입력 테두리 안 우측 전송/정지, 밖의 다음 형제 도구 줄에 첨부 왼쪽·모델/effort 오른쪽을 둔다. textarea 강조선·select 화살표와 전용 여백만 제거하고 버튼/select의 키보드 포커스는 유지한다. 테두리 없는 컨트롤, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
 
-읽기 위치는 §5.1의 하단 40px 규칙과 turn id + user/answer anchor를 쓴다. 입력 높이·첨부·패널·이미지·진행 로그·화면 크기 변경도 같은 외부 보정 경계를 지나며 전송 성공은 강제로 하단으로 보내지 않는다. 새 대화는 하단이다. 재렌더/화면 이탈 시 observer를 해제하고 진행 node·커서·열림 상태와 내부 로그/원문 스크롤은 보존한다. 현지 HH:MM과 사용자/답 사이를 포함한 날짜 경계, 목록/머리의 공유 제목(초안이 없으면 기존 title), 마지막 완료 요청의 모델·턴 관측과 현재 선택 모델의 비교는 §5.2–5.3을 따른다. `다음 요청에서 확인`·`측정값 없음`·`창 크기 미확인`은 서로 다른 상태다. 아래 화면 항목은 기존 Task 이력이며 이 현재 계약이 우선한다.
+읽기 위치는 §5.1의 하단 40px 규칙과 turn id + user/answer anchor를 쓴다. 입력 높이·첨부·패널·이미지·진행 로그·화면 크기 변경도 같은 외부 보정 경계를 지나며 전송 성공은 강제로 하단으로 보내지 않는다. 새 대화는 하단이다. 같은 대화 갱신에는 observer를 중복 없이 유지하고 다른 대화 이동/화면 이탈 때 해제한다. 진행 node·커서·열림 상태와 내부 로그/원문 스크롤은 보존한다. 현지 HH:MM과 사용자/답 사이를 포함한 날짜 경계, 목록/머리의 공유 제목(초안이 없으면 기존 title), 마지막 완료 요청의 모델·턴 관측과 현재 선택 모델의 비교는 §5.2–5.3을 따른다. `다음 요청에서 확인`·`측정값 없음`·`창 크기 미확인`은 서로 다른 상태다. 아래 화면 항목은 기존 Task 이력이며 이 현재 계약이 우선한다.
 
 **API** (`cmd/theora/console_design.go`):
 
@@ -332,6 +332,79 @@ go test ./cmd/theora -run ^TestConsoleComposeBrowser$ -count=1 -v -timeout=3m
 PASS
 ok  	github.com/almightie0214/igor-theora/cmd/theora	10.445s
 ```
+
+### `input-dom` 확인 — 연결된 입력 DOM (실제 IME 미확인)
+
+**판정:** `설계 입력 유지`의 DOM·합성 이벤트 부분은 아래 임시 Chromium fixture에서 확인했다. 실제 한글 IME의 `한글을 작성합니다` 조합은 **미확인 필수 완료 조건**이다. headless 환경에서 OS 입력기를 조작하지 않았으며 합성 composition 이벤트로 실제 IME PASS를 대신하지 않는다. §4.2.1 전체 PASS가 아니다.
+
+**환경·대상:** Windows NT 10.0 Win64(x64), 로컬 Node 실행기, Chrome/149.0.7827.55 / CDP 1.3 / revision `3188f8a607ae7e067593be8aab7f02d2451fec07`. 기존 설치 브라우저만 사용했다. 1280×900·375×900, DPR 1, 밝은/어두운 테마를 CDP device metrics와 실제 CSS로 설정했다. 기준 base는 `307ae6fc2594e587154a6594185f993a3821e5b0`. 마지막 후보 `design.js` SHA256은 `4c30fcd6dcde10924ba8d0f1987821a4f6a1d1d12619445f5849ff859757c9d2`다.
+
+**격리·방법:** 허용된 `console_design_input_test.go`에 일회성 `TestConsoleDesignBrowserRuntime`, 이어 `TestConsoleDesignBrowserFinal`을 넣어 실행했다. 임시 `httptest` loopback 서버가 embedded `design.js`·`views.js`·`console.css`와 고정 JSON을 반환했다. 별도 fixture가 `create`의 get/post/reload 경계를 연결했다. HTTP 반환값으로 새 대화(0)·기존 대화(7), pending/run·답·초안·등록 상태를 주입하고 `draw`를 호출했다. 실제 `console.js` SSE/라우터를 실행한 검사는 아니며 changed/engine 알림의 동일 draw 경계를 직접 호출했다. 로그 본문은 seq와 스크롤 가능한 `.event-detail`을 그리는 fixture renderer다. 실제 공용 로그 renderer 전체·provider 정지/등록 엔진 경로는 이번 브라우저 검사의 증거가 아니다. 운영 DB·설정·provider·외부 요청·새 의존성은 사용하지 않았다.
+
+브라우저는 `--headless=new --remote-debugging-port=0 --user-data-dir=<worktree .theora 임시 프로필> --no-first-run --disable-background-networking --disable-sync --disable-extensions --no-proxy-server --no-sandbox`로 띄웠다. 표준 Node WebSocket으로 CDP Runtime 평가를 실행했다. DOM MutationObserver의 removedNodes를 초기 textarea·입력 조상·thread 참조와 비교하여 분리/재부착도 검출했고, textarea value setter/focus 호출을 계수했다. KeyboardEvent/CompositionEvent는 **합성 이벤트**이며 trusted 키보드·OS IME 입력이 아니다. 파일은 실제 File/DataTransfer·arrayBuffer·canvas/bitmap 경계를 사용했다. 임시 실행 fixture와 프로필은 실행 뒤 제거했다. 영구 검사 `TestConsoleDesignInputDOM`·`TestConsoleDesignComposition` 및 기존 회귀 테스트는 남겼으며 browser 설치를 merge gate의 새 필수 의존성으로 만들지 않았다. 이 세션에서 만든 실행기 탐색용 `TestConsoleDesignBrowserLocate`도 제거했으며 base의 기존 테스트 삭제/개명은 없다.
+
+**관측:**
+
+- 같은 대화 갱신·합성 조합 중 답 도착·초안 변경/탭 전환에 textarea, `.design-layout`, `.design-conversation`, `.design-input`, 입력 도구와 `#design-thread`가 계속 연결되었다. 제거 이력·갱신 value/focus 쓰기는 모두 0. 문자열·backward 선택(3–8)·커서·activeElement가 유지되었다.
+- `isComposing` 단축키 및 composer 조합 상태의 단축키/보내기 버튼은 POST 0. compositionend만으로 전송되지 않았고 이후 Ctrl+Enter는 POST 1. 고정 400 거부 뒤 입력은 남았다. 초기 시험의 `oncompositionstart` 프로퍼티 대입이 Chrome 이벤트를 연결하지 않는 문제는 실제 fixture에서 실패했고, 생성 시 한 번 `addEventListener`로 연결하여 통과했다.
+- 실제 PNG 미리보기 canvas와 text 첨부, 명시 beta/medium 선택이 갱신 후 유지되었다. 모델 option 참조도 그대로였으며 같은 편집 동안 실시간 모델 조회는 1회. 아래 modelGets 9는 파일 경쟁 검사를 위한 9개 명시 화면 진입의 합계다.
+- 메시지 위쪽 anchor/상대 위치와 입력 높이 변경 후 하단 40px 규칙을 확인했다. 진행 node·펼침·양수 내부 로그/상세 scrollTop, HTTP after 커서가 유지되면서 새 로그가 추가되었다. observer는 같은 대화 중 유지, 이탈 후 활성 수 0. 아래 closed는 성공적으로 닫힌 ResizeObserver 누계다.
+- arrayBuffer를 붙잡고 다른 대화 또는 같은 ID로 이탈/재진입한 뒤 준비를 완료/실패시켜도 이전 파일·오류가 새 composer에 나타나지 않았다. 등록된 상세는 textarea 없는 읽기 전용으로 전환했다.
+- 모든 갱신을 새 편집으로 취급하도록 `const sameChat=false`만 주입한 음성 대조는 `connected DOM refresh`에서 실패했다. 이 대조는 과거 incident 재현이 아니라 교체 구현을 검출하는 구성된 변형이다.
+- 최종 진행 갱신의 guard 순서 보완 후 별도 마지막 후보 시험에서 같은 run node 유지, HTML이 같을 때 run ID 42→43 node 교체, run ID 0/완료 시 slot 없는 이전 node 제거를 확인했다. 최종 후보에서도 네 폭/테마 조합의 입력 연결·값/선택/포커스와 늦은 파일 성공/실패 무효를 재검사했다.
+
+**남은 확인:** 실제 OS 한글 입력기로 조합하는 필수 시나리오(자모 분리·중복·누락·확정 키), 실제 console SSE의 changed/engine 이벤트를 통한 전체 경로, trusted 키보드 및 사람이 외형을 관찰하는 확인은 실행하지 않았다. 첫 전송 route/POST 응답 경쟁은 후속 `first-send` Task 범위이며 변경하지 않았다. 과거 브라우저 실행 증거는 수정하지 않았다.
+
+**실행 원문 — 넓은 fixture (진행 guard 순서 보완 전 자원):**
+
+```text
+$ go test ./cmd/theora -run TestConsoleDesignBrowserRuntime$ -count=1 -v
+=== RUN   TestConsoleDesignBrowserRuntime
+    console_design_input_test.go:29: design.js SHA256 415b7ceac892d709ddf8696862f4d497f7f503cb09cdba2e1c03c5ea161680f9
+    console_design_input_test.go:52: Browser {"protocolVersion":"1.3","product":"Chrome/149.0.7827.55","revision":"@3188f8a607ae7e067593be8aab7f02d2451fec07","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36","jsVersion":"14.9.207.21"} platform win32
+        1280 light {"width":1280,"theme":"light","results":[{"id":0,"draws":9,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":9,"ime":"synthetic only; actual Korean IME NOT VERIFIED"},{"id":7,"draws":16,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":18,"ime":"synthetic only; actual Korean IME NOT VERIFIED"}]}
+        1280 dark {"width":1280,"theme":"dark","results":[{"id":0,"draws":9,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":9,"ime":"synthetic only; actual Korean IME NOT VERIFIED"},{"id":7,"draws":16,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":18,"ime":"synthetic only; actual Korean IME NOT VERIFIED"}]}
+        375 light {"width":375,"theme":"light","results":[{"id":0,"draws":9,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":9,"ime":"synthetic only; actual Korean IME NOT VERIFIED"},{"id":7,"draws":16,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":18,"ime":"synthetic only; actual Korean IME NOT VERIFIED"}]}
+        375 dark {"width":375,"theme":"dark","results":[{"id":0,"draws":9,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":9,"ime":"synthetic only; actual Korean IME NOT VERIFIED"},{"id":7,"draws":16,"posts":1,"modelGets":9,"connectedRemovals":0,"valueWrites":0,"focusWrites":0,"closed":18,"ime":"synthetic only; actual Korean IME NOT VERIFIED"}]}
+        NEGATIVE replacement rejected: Error: connected DOM refresh
+            at check (http://127.0.0.1:56706/?broken=1:6:45)
+            at window.runProbe (http://127.0.0.1:56706/?broken=1:42:3)
+--- PASS: TestConsoleDesignBrowserRuntime (10.40s)
+PASS
+ok  	github.com/almightie0214/igor-theora/cmd/theora	10.413s
+```
+
+**실행 원문 — 마지막 후보:**
+
+```text
+$ go test ./cmd/theora -run TestConsoleDesignBrowserFinal$ -count=1 -v
+=== RUN   TestConsoleDesignBrowserFinal
+    console_design_input_test.go:23: design.js SHA256 4c30fcd6dcde10924ba8d0f1987821a4f6a1d1d12619445f5849ff859757c9d2
+    console_design_input_test.go:32: Browser {"protocolVersion":"1.3","product":"Chrome/149.0.7827.55","revision":"@3188f8a607ae7e067593be8aab7f02d2451fec07","userAgent":"Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/149.0.0.0 Safari/537.36","jsVersion":"14.9.207.21"}
+        1280 light [{"id":0,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"},{"id":7,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"}]
+        1280 dark [{"id":0,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"},{"id":7,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"}]
+        375 light [{"id":0,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"},{"id":7,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"}]
+        375 dark [{"id":0,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"},{"id":7,"removed":0,"writes":0,"focus":0,"posts":1,"runTransitions":"passed","lateFiles":"success and error discarded","ime":"NOT VERIFIED"}]
+--- PASS: TestConsoleDesignBrowserFinal (7.85s)
+PASS
+ok  	github.com/almightie0214/igor-theora/cmd/theora	7.870s
+```
+
+두 명령 모두 exit 0. 영구 Go 정적 검사는 실제 DOM 실행·OS IME의 대체 증거가 아니다.
+
+임시 fixture 제거 뒤 마지막 패키지 검사 원문:
+
+```text
+$ go fmt ./cmd/theora
+(exit 0, 출력 없음)
+$ go test ./cmd/theora -count=1 -timeout=25m
+ok  	github.com/almightie0214/igor-theora/cmd/theora	25.702s
+$ go test ./core/policy -count=1
+ok  	github.com/almightie0214/igor-theora/core/policy	1.722s
+$ go run ./cmd/structurecheck -root cmd/theora
+```
+
+structurecheck의 JSON `summary` 원문은 `{"files":188,"functions":2000,"findings":33,"soft_warnings":33,"hard_findings":0,"blocking_findings":0,"exceptions":0,"complete":true}`였으며 exit 0. 패키지 검사에는 새 InputDOM/Composition과 기존 Reading/ReadingRoleChanges/ProgressFinish/Controls/Panel/Preview/Wiring/Composer가 포함된다. `git diff --check`는 exit 0·출력 없음. 전체 저장소 build/vet/gate는 이 구현 세션에서 실행하지 않았다.
 
 ## 6. 하지 않는 것
 

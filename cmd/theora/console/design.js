@@ -56,7 +56,10 @@ function thread(data,engine) {
   const user=time(t.created_at),answer=time(t.answered_at);
   return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${answer.clock}${t.answer||t.answered_model?`<small>${V.esc(t.answered_model)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:''}</div></article>`;
  }).join('');
- return `<div class="design-heading"><h2>${heading}</h2><small>${tokens(c)}<span id="design-context"></span></small></div><div id="design-thread"><div class="design-messages">${turns}</div></div><div class="design-input">${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p></div>`;
+ return {heading:`<h2>${heading}</h2><small>${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
+}
+function inputPanel(c) {
+ return `${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p>`;
 }
 function draftPanel(data,tab) {
  const c=data?.chat,d=data?.draft;
@@ -88,7 +91,12 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const progress=new Map();
  let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
  const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
- let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0;
+ let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
+ const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
+ function put(node,html) {
+  if(node.designHTML===html)return;
+  node.innerHTML=html;node.designHTML=html;
+ }
  function applyReading() {
   if(!readingThread?.isConnected)return;
   restoreReading(readingThread,reading);
@@ -119,19 +127,22 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const choice=selected?selected.slice(0,colon)+'/'+selected.slice(colon+1):first?first.provider+'/'+first.model:'';
   const observed=contextValue(c?.context_model,c?.context_used,c?.context_window);
   const label=c?.context_model?`마지막 완료 요청 · 턴 ${c.context_turn} · ${c.context_model} 컨텍스트 ${observed}`:'측정값 없음';
-  node.textContent=' · '+(c?.context_model&&choice!==c.context_model?'선택 모델 컨텍스트: 다음 요청에서 확인 · '+label:label);
-  node.title=node.textContent;
+  const text=' · '+(c?.context_model&&choice!==c.context_model?'선택 모델 컨텍스트: 다음 요청에서 확인 · '+label:label);
+  if(node.textContent!==text){node.textContent=text;node.title=text;}
  }
  function toggleDraft(open) {changeReading(()=>{
   draftState=open?'open':'closed';
   try {localStorage.setItem('theora.design.draft',draftState);}catch{}
+  paintDraft(open);
+ });}
+ function paintDraft(open) {
   const layout=document.querySelector('.design-layout');
   layout?.classList.toggle('draft-closed',!open);
   layout?.querySelector('.design-draft')?.toggleAttribute('hidden',!open);
   const button=$('design-draft-toggle');
   button?.setAttribute('aria-expanded',String(open));
   if(button){button.title=open?'초안 닫기':'초안 열기';button.setAttribute('aria-label',button.title);}
- });}
+ }
  async function draw(root,id,engine,valid) {
   const entering=!root.querySelector('.design-layout');
   const [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,get('/api/settings')]);
@@ -140,48 +151,72 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(entering){models=null;modelsRequested=false;modelRound++;}
   const sameChat=chatID===id&&!entering;
   data=detail;
-  if(chatID!==id) {
+  if(!sameChat) {
    chatID=id;files=[];fileError='';progress.clear();
    const last=data?.turns?.at(-1)?.model;
    selected=last?last.provider+':'+last.model:'';effort=last?.effort||'high';
   }
-  // Capture after the reads, so text typed during a request is retained too.
-  const text=sameChat?$('design-text')?.value||'':'',focus=document.activeElement?.id;
+  // Capture after the reads, without touching the connected composer.
   const position=sameChat?captureReading($('design-thread')):{bottom:true,top:0};
   if(sameChat&&reading)position.bottom=reading.bottom;
-  readingClose();
+  if(!sameChat) {
+   readingClose();editor=null;
+   root.innerHTML=`<div class="design-layout"><button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside><section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel(data?.chat)}</div></section><section class="design-draft"></section></div>`;
+   bindEditor();
+   $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
+  }else if(data?.chat.goal_id&&editor) {
+   // Registration deliberately ends this editing instance.
+   editor=null;put(root.querySelector('.design-input'),inputPanel(data.chat));
+  }
+  updateContents(root,list,id,engine,valid,position,sameChat);
+ }
+ function bindEditor() {
+  const input=$('design-text');if(!input)return;
+  const e={input,composing:false};editor=e;
+  input.addEventListener('compositionstart',()=>{e.composing=true;});
+  input.addEventListener('compositionend',()=>{e.composing=false;resizeText();});
+  input.onkeydown=event=>{
+   if(event.isComposing||e.composing)return;
+   if(event.ctrlKey && event.key==='Enter'){event.preventDefault();send();}
+  };
+  input.oninput=resizeText;
+  input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
+  $('design-send').onclick=()=>pendingTurn()?stop():send();
+  $('design-attach').onclick=()=>$('design-file-input').click();
+  $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
+  $('design-model').onchange=()=>{selected=$('design-model').value;effort='high';paintEffort();paintContext();};
+  $('design-effort').onchange=()=>{effort=$('design-effort').value;};
+  paintFiles();resizeText();
+ }
+ function updateContents(root,list,id,engine,valid,position,sameChat) {
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log,.event-detail')].map(node=>({node,top:node.scrollTop})));
-  const listTop=root.querySelector('.design-list')?.scrollTop||0,draftTop=root.querySelector('.design-draft-body')?.scrollTop||0;
-  root.innerHTML=`<div class="design-layout ${draftOpen()?'':'draft-closed'}"><button id="design-draft-toggle" class="icon-btn" aria-expanded="${draftOpen()}" aria-label="${draftOpen()?'초안 닫기':'초안 열기'}" title="${draftOpen()?'초안 닫기':'초안 열기'}">${panelIcon}</button><aside class="design-list">${chatList(list.chats,id)}</aside><section class="design-conversation">${thread(data,engine)}</section><section class="design-draft" ${draftOpen()?'':'hidden'}>${draftPanel(data,tab)}</section></div>`;
-  root.querySelector('.design-list').scrollTop=listTop;root.querySelector('.design-draft-body').scrollTop=draftTop;
-  if($('design-text'))$('design-text').value=text;
-  if(focus==='design-text')$('design-text')?.focus({preventScroll:true});
+  const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
+  const listTop=listNode.scrollTop,draftTop=draftNode.querySelector('.design-draft-body')?.scrollTop||0;
+  const content=thread(data,engine);
+  put(listNode,chatList(list.chats,id));
+  put(root.querySelector('.design-heading'),content.heading);
+  put(root.querySelector('.design-messages'),content.messages);
+  put(draftNode,draftPanel(data,tab));
+  listNode.scrollTop=listTop;draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   $('design-new').onclick=()=>navigate('/design');
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
-  if($('design-send'))$('design-send').onclick=()=>pendingTurn()?stop():send();
-  if($('design-text')) {
-   $('design-text').onkeydown=event=>{if(event.ctrlKey && event.key==='Enter'){event.preventDefault();send();}};
-   $('design-text').oninput=resizeText;
-   $('design-text').onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
-   $('design-attach').onclick=()=>$('design-file-input').click();
-   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
-   $('design-model').onchange=()=>{selected=$('design-model').value;effort='high';paintEffort();paintContext();};
-   $('design-effort').onchange=()=>{effort=$('design-effort').value;};
-   paintModels();paintFiles();resizeText();loadModels();
-  }
+  if(editor){paintModels();loadModels();}
   mountProgress(root,engine,valid);
   for(const {node,top} of logTops)node.scrollTop=top;
-  paintContext();watchReading(root,position);
-  $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
+  paintContext();
+  if(sameChat){reading=position;applyReading();}else watchReading(root,position);
+  paintDraft(draftOpen());
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(data.draft,null,2)).catch(fail);
  }
  function mountProgress(root,engine,valid) {
   progressValid=valid;engineState=engine;
   for(const t of data?.turns||[]) {
-   const slot=root.querySelector(`[data-progress="${t.id}"]`);if(!slot){progress.delete(t.id);continue;}
+   let slot=root.querySelector(`[data-progress="${t.id}"]`);
    let p=progress.get(t.id);
+   if(!slot&&!p?.node.isConnected){progress.delete(t.id);continue;}
+   if(!slot&&p.runID!==t.run_id)slot=p.node;
    if(!p||p.runID!==t.run_id) {
     const node=document.createElement('div');node.className='design-progress';
     node.innerHTML=t.run_id?'<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow">▸</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>':'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
@@ -197,7 +232,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    }
    const pending=!t.answer&&!t.error;
    if((p.pending&&!pending)||t.stopping)p.final=true;
-   p.pending=pending;p.turn=t;slot.replaceWith(p.node);paintProgress(p);
+   p.pending=pending;p.turn=t;if(slot)slot.replaceWith(p.node);paintProgress(p);
    if(pending||p.final)loadProgress(t.id,p);
   }
   progressClocks();
@@ -283,13 +318,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     options+=`<option value="${V.esc(key)}">${V.esc(provider+' / '+model)}</option>`;
    }
   }
-  select.innerHTML=options;select.value=selected;paintEffort();paintContext();
+  if(select.designHTML!==options){put(select,options);select.value=selected;}
+  paintEffort();paintContext();
  }
  function paintEffort() {
   const select=$('design-effort');if(!select)return;
   const levels=efforts[selected.split(':')[0]]||['low','medium','high'];
   if(!levels.includes(effort))effort='high';
-  select.innerHTML=levels.map(e=>`<option ${e===effort?'selected':''}>${e}</option>`).join('');
+  put(select,levels.map(e=>`<option ${e===effort?'selected':''}>${e}</option>`).join(''));
   select.disabled=!selected;
  }
  async function loadModels() {
@@ -306,20 +342,21 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  });}
  function queueFiles(incoming) {
   if(sending||data?.chat.goal_id)return;
-  const chat=chatID;
+  const chat=chatID,e=editor;
+  const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id;
   adding=adding.then(async()=>{
-   if(chat!==chatID)return;
+   if(!active())return;
    fileError='';
    for(const file of incoming) {
-    if(chat!==chatID)return;
+    if(!active())return;
     try {
      if(files.length>=5)throw Error('첨부는 한 턴에 5개까지입니다');
      const a=await readFile(file);
-     if(chat!==chatID)return;
+     if(!active())return;
      const next=[...files,a],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
      if(total>10*1048576||text>256*1024)throw Error('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다');
      files.push(a);
-    }catch(error){if(chat!==chatID)return;fileError=error.message;}
+    }catch(error){if(!active())return;fileError=error.message;}
     paintFiles();
    }
   });
@@ -372,7 +409,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   button.disabled=sending||stopWaiting();
   button.title=stopWaiting()?'생성 정리 중':busy?'생성 정지':'보내기 (Ctrl+Enter)';
   button.setAttribute('aria-label',button.title);
-  button.innerHTML=icon(busy?'M6 6h12v12H6z':'M12 19V5 M5 12l7-7 7 7');
+  put(button,icon(busy?'M6 6h12v12H6z':'M12 19V5 M5 12l7-7 7 7'));
  }
  async function stop() {
   const turn=pendingTurn(),chat=data?.chat.id;
@@ -388,6 +425,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   finally{stopping=false;paintSend();}
  }
  async function send() {
+  if(editor?.composing)return;
   if(sending || stopWaiting() || data?.chat.pending || data?.chat.goal_id)return;
   const input=$('design-text'),text=input?.value||'',chat=data?.chat.id||0;
   if(!text.trim() || new TextEncoder().encode(text).length>32768){fileError='메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다';paintFiles();return;}

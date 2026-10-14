@@ -55,9 +55,9 @@ func TestConsoleDesignReading(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	requireConsoleText(t, d, "scrollHeight-top-thread.clientHeight<40", "data-message=\"${t.id}:user\"", "data-message=\"${t.id}:answer\"", "getBoundingClientRect().bottom>edge", "position.key", "position.offset", "Math.max(0,Math.min(top,thread.scrollHeight-thread.clientHeight))")
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
-	requireConsoleSequence(t, draw, "await Promise.all", "if(!valid())return", "const sameChat=chatID===id&&!entering", "$('design-text')?.value", "captureReading($('design-thread'))", "readingClose()", "root.innerHTML=", "$('design-text').value=text", "mountProgress(root,engine,valid)", "watchReading(root,position)")
-	requireConsoleText(t, draw, "{bottom:true,top:0}", "if(chatID!==id)", "progress.clear()", "paintContext()", "paintEffort();paintContext()")
-	requireConsoleSequence(t, draw, "const logTops=", ".design-progress-log,.event-detail", "node.scrollTop", "root.innerHTML=", "mountProgress(root,engine,valid)", "for(const {node,top} of logTops)node.scrollTop=top")
+	requireConsoleSequence(t, draw, "await Promise.all", "if(!valid())return", "const sameChat=chatID===id&&!entering", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "updateContents(root,list,id,engine,valid,position,sameChat)", "mountProgress(root,engine,valid)", "else watchReading(root,position)")
+	requireConsoleText(t, draw, "{bottom:true,top:0}", "if(!sameChat)", "progress.clear()", "paintContext()", "paintEffort();paintContext()")
+	requireConsoleSequence(t, draw, "const logTops=", ".design-progress-log,.event-detail", "node.scrollTop", "put(root.querySelector('.design-messages'),content.messages)", "mountProgress(root,engine,valid)", "for(const {node,top} of logTops)node.scrollTop=top")
 	watch := consoleTextSection(t, d, "function watchReading(", "function paintContext(")
 	requireConsoleText(t, watch, "new ResizeObserver(adjust)", ".design-messages", ".design-input", "new MutationObserver(", "!thread.isConnected", "sizes.disconnect()", "leaving.disconnect()", "removeEventListener('scroll'", "removeEventListener('load'", "addEventListener('load',adjust,true)", "Math.abs(thread.scrollTop-readingApplied)<1", "reading=captureReading(thread)")
 	for _, boundary := range [][2]string{
@@ -93,7 +93,7 @@ func TestConsoleDesignReading(t *testing.T) {
 func TestConsoleDesignReadingRoleChanges(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
-	requireConsoleSequence(t, draw, "id?get('/api/design/'+id):null,get('/api/settings')", "if(!valid())return", "if(config)settings=config", "if(chatID!==id)", "selected=last?", "paintModels()", "paintContext();watchReading")
+	requireConsoleSequence(t, draw, "id?get('/api/design/'+id):null,get('/api/settings')", "if(!valid())return", "if(config)settings=config", "if(!sameChat)", "selected=last?", "paintModels()", "paintContext();", "else watchReading")
 }
 
 func TestConsoleDesignProgressFinish(t *testing.T) {
