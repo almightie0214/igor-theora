@@ -22,7 +22,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	t.Parallel()
 	js := navScript(t)
 	click := consoleTextSection(t, js, "document.addEventListener('click',event=>", "document.addEventListener('keydown',event=>")
-	requireConsoleSequence(t, click, "closest('a[href]')", "event.button===0", "!event.ctrlKey", "!event.shiftKey", "!event.metaKey", "!event.altKey", "!link.hasAttribute('target')", "url.origin===location.origin", "consolePath(url.pathname)", "event.preventDefault();navigate(url.pathname)")
+	requireConsoleSequence(t, click, "closest('a[href]')", "event.button===0", "!event.ctrlKey", "!event.shiftKey", "!event.metaKey", "!event.altKey", "!link.hasAttribute('target')", "url.origin===location.origin", "consolePath(url.pathname)", "event.preventDefault();navigate(url.pathname+url.search)")
 	paths := consoleTextSection(t, js, "function consolePath(", "try { document.documentElement")
 	requireConsoleText(t, paths, "'/'", "'/tasks'", "'/done'", "'/projects'", "'/usage'", "'/usage-view'", "'/settings'", "'/settings/accounts'", "'/settings/roles'", "'/settings/notify'", "'/settings/budget'", `^\/task\/[^/]+\/[^/]+$`)
 	nav := consoleTextSection(t, js, "async function navigate(", "window.addEventListener('popstate'")
@@ -41,7 +41,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	if strings.Contains(pop+apply, "history.") || strings.Contains(js, "const routeTask") || strings.Contains(js, "openedRoute") {
 		t.Fatal("fixed route or history mutation on back navigation")
 	}
-	requireConsoleText(t, js, "paintIcons();\napplyRoute();\nrefresh();", "board();if(routeTask && location.pathname==='/task/'+routeTask && state.selected!==routeTask)await openTask(routeTask,false)", "if(changeURL)history.replaceState(null,'',home)", "if(changeURL)history.replaceState(null,'','/task/'+key)")
+	requireConsoleText(t, js, "paintIcons();\napplyRoute();\nrefresh();", "board();if(routeTask && location.pathname==='/task/'+routeTask && (state.selected!==routeTask || state.runFocus))await openTask(routeTask,false)", "if(changeURL)history.replaceState(null,'',home)", "if(changeURL){state.runFocus='';history.replaceState(null,'','/task/'+key);}")
 }
 
 func TestConsoleNavigateSettingsSave(t *testing.T) {
