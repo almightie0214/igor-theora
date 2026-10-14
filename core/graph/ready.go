@@ -11,8 +11,11 @@ import (
 // Task to be done, including across Goals. Returned slices do not alias input.
 func Ready(tasks []Task, edges []Edge) []TaskRef {
 	states := make(map[taskKey]Status, len(tasks))
+	seqs := make(map[taskKey]int, len(tasks))
 	for _, task := range tasks {
-		states[taskKey{task.GoalID, task.ID}] = task.Status
+		key := taskKey{task.GoalID, task.ID}
+		states[key] = task.Status
+		seqs[key] = task.Seq
 	}
 	counts := make(map[taskKey]int)
 	waiting := make(map[taskKey]bool)
@@ -30,6 +33,9 @@ func Ready(tasks []Task, edges []Edge) []TaskRef {
 		}
 	}
 	slices.SortFunc(result, func(a, b TaskRef) int {
+		if order := cmp.Compare(seqs[taskKey{a.GoalID, a.ID}], seqs[taskKey{b.GoalID, b.ID}]); order != 0 {
+			return order
+		}
 		if order := cmp.Compare(counts[taskKey{a.GoalID, a.ID}], counts[taskKey{b.GoalID, b.ID}]); order != 0 {
 			return order
 		}
