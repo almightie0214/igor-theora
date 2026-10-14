@@ -320,7 +320,7 @@ export function roleEntryBadge(accounts,provider,now=Date.now()) {
  return '';
 }
 // Optional roles: an empty list turns them off (DESIGN 17.28-1, 17.35-4).
-export const offRoles=['babysitter','curator'];
+export const offRoles=['babysitter','curator','retro'];
 export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
 }
@@ -357,7 +357,7 @@ export function roleEntry(name,r,index,count,models,accounts,shown=[],configured
  return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}" aria-label="fast mode" title="${codex?'fast mode':'fast는 Codex만'}" ${codex?'':'disabled'}>⚡</button><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ▾</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
 }
 export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
- const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',designer:'설계 채팅에서 초안 작성',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기'};
+ const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',designer:'설계 채팅에서 초안 작성',briefer:'Telegram 브리핑',babysitter:'방향 감독 · 모델의 끄기를 선택하면 끄기',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기',retro:'운영 회고 · 모델의 끄기를 선택하면 끄기'};
  const configured=configuredModels(roles);
  const card=name=>`<section class="card role role-${name}" data-role="${name}" data-off="${offRoles.includes(name)&&!roles[name].length}"><div class="row"><h2>${name==='designer'?'Designer — 설계 채팅':name[0].toUpperCase()+name.slice(1)}</h2><small class="save-status"></small></div><small>${descriptions[name]}</small><small class="role-inherited">${inherited[name]?esc(inherited[name])+' 설정을 따름':''}</small><div class="role-entries">${(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>roleEntry(name,r,i,roles[name].length,models,accounts,shown,configured)).join('')}</div>${actionButton('+ 모델 추가','role-add','class="text-btn role-add"')}</section>`;
  const size=name=>2+Math.max(1,roles[name].length), height=column=>column.reduce((n,name)=>n+size(name),0);

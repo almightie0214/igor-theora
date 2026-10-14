@@ -51,7 +51,7 @@ func Open(path string) (*Store, error) {
 	for _, change := range []func(*sql.DB) error{
 		addCachedColumn, rebuildRuns, rebuildEdges, rebuildJudgeUsage,
 		ensureDisplayColumns, addTaskAllowedColumn, addBriefTask, addWatchTask,
-		addDesignTask, fillNullSeq, ensureModelUsage,
+		addDesignTask, addRetroTask, fillNullSeq, ensureModelUsage,
 	} {
 		if err := change(db); err != nil {
 			return nil, errors.Join(err, db.Close())

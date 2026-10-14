@@ -16,7 +16,7 @@ import (
 func TestConsoleSettingsBabysitterCard(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "export const offRoles=['babysitter','curator'];", "offRoles.includes(name)?option('','끄기'):''", `data-pick="${esc(key)}"`, "babysitter:'방향 감독", "curator:'교훈 갱신", "for(const name of offRoles)(height(left)<=height(right)?left:right).push(name)")
+	requireConsoleText(t, views, "export const offRoles=['babysitter','curator','retro'];", "offRoles.includes(name)?option('','끄기'):''", `data-pick="${esc(key)}"`, "babysitter:'방향 감독", "curator:'교훈 갱신", "for(const name of offRoles)(height(left)<=height(right)?left:right).push(name)")
 	c.models = nil
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	var settings consoleRolesSnapshot

@@ -20,6 +20,7 @@ type Config struct {
 	Tools   Tools   `json:"tools"`
 	Models  Models  `json:"models"`
 	Judge   *Judge  `json:"judge,omitempty"`
+	Retro   Retro   `json:"retro"`
 }
 
 type Project struct {
@@ -66,6 +67,7 @@ type Roles struct {
 	Designer    Role `json:"designer"`
 	Babysitter  Role `json:"babysitter,omitempty"`
 	Curator     Role `json:"curator,omitempty"`
+	Retro       Role `json:"retro,omitempty"`
 }
 
 type Limits struct {
@@ -111,6 +113,7 @@ func Default(projectPath, roleContracts string) Config {
 	return Config{
 		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts},
 		Models:  Models{Shown: []string{}},
+		Retro:   Retro{Every: "1d", At: "09:00"},
 		Roles: Roles{
 			Implementer: Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
@@ -327,6 +330,9 @@ func (c Config) validate() error {
 	if err := validateModelSettings(c); err != nil {
 		return err
 	}
+	if err := c.Retro.Validate(); err != nil {
+		return err
+	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)
 }
 
@@ -380,6 +386,9 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		return err
 	}
 	if err := optionalRole(&roles.Curator, "curator", fields, roles.Maestro); err != nil {
+		return err
+	}
+	if err := optionalRole(&roles.Retro, "retro", fields, roles.Maestro); err != nil {
 		return err
 	}
 	roles.Designer = roles.Maestro

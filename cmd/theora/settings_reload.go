@@ -56,5 +56,5 @@ func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &engine.Settings{Roles: roles, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}, nil
+	return &engine.Settings{Roles: roles, Retro: cfg.Retro, Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow}, nil
 }

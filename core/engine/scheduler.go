@@ -73,6 +73,9 @@ func (e *Engine) admit(ctx context.Context) error {
 		return err
 	}
 	if e.ctl.ancillary() {
+		if err := e.startRetro(ctx); err != nil {
+			return err
+		}
 		if err := e.startMaestro(ctx); err != nil {
 			return err
 		}
@@ -234,6 +237,9 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collectDesigner(); err != nil {
 		return err
 	}
+	if err := e.collectRetro(); err != nil {
+		return err
+	}
 	if err := e.collectMaestro(); err != nil {
 		return err
 	}
@@ -309,25 +315,11 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	designer := e.designer
-	if designer != nil {
-		designer.cancel()
-	}
-	brief := e.brief
-	if brief != nil {
-		brief.cancel()
-	}
-	goalReview := e.goalReview
-	if goalReview != nil {
-		goalReview.cancel()
-	}
-	curator := e.curator
-	if curator != nil {
-		curator.cancel()
-	}
-	maestro := e.maestro
-	if maestro != nil {
-		maestro.cancel()
+	reads := []*maestroJob{e.maestro, e.brief, e.designer, e.curator, e.goalReview, e.retro}
+	for _, j := range reads {
+		if j != nil {
+			j.cancel()
+		}
 	}
 	building := e.building
 	if building != nil {
@@ -357,7 +349,7 @@ func (e *Engine) stop(parent context.Context) error {
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	if err := waitReads(ctx, maestro, brief, designer, curator, goalReview); err != nil {
+	if err := waitReads(ctx, reads...); err != nil {
 		return err
 	}
 	// A final tick records completed merges without admitting any new work.

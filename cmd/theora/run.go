@@ -192,7 +192,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Judge: judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
-		Roles: roles, ParentState: state["parent"],
+		Roles: roles, Retro: cfg.Retro, ParentState: state["parent"],
 		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	}
@@ -212,8 +212,8 @@ func runRoles(ctx context.Context, roles config.Roles, client func(string) (*cod
 		name string
 		role config.Role
 		dest *engine.Role
-	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"designer", roles.Designer, &result.Designer}, {"babysitter", roles.Babysitter, &result.Babysitter}, {"curator", roles.Curator, &result.Curator}} {
-		if (entry.name == "babysitter" || entry.name == "curator") && entry.role.Provider == "" {
+	}{{"implementer", roles.Implementer, &result.Implementer}, {"reviewer", roles.Reviewer, &result.Reviewer}, {"maestro", roles.Maestro, &result.Maestro}, {"briefer", roles.Briefer, &result.Briefer}, {"designer", roles.Designer, &result.Designer}, {"babysitter", roles.Babysitter, &result.Babysitter}, {"curator", roles.Curator, &result.Curator}, {"retro", roles.Retro, &result.Retro}} {
+		if (entry.name == "babysitter" || entry.name == "curator" || entry.name == "retro") && entry.role.Provider == "" {
 			continue
 		}
 		resolved, err := resolveRoleList(entry.name, entry.role, catalog, logger)

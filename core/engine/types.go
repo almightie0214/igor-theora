@@ -110,7 +110,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Designer, Babysitter, Curator Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Designer, Babysitter, Curator, Retro Role }
 
 type Limits struct {
 	SharedPaths                                 []string
@@ -136,6 +136,7 @@ type Deps struct {
 	Clock                                 Clock
 	Limits                                Limits
 	Roles                                 Roles
+	Retro                                 config.Retro
 	RunAllow                              [][]string
 	Reload                                func(context.Context) (*Settings, error)
 	ProjectPath, Branch, RoleContractsDir string
@@ -196,6 +197,7 @@ type Engine struct {
 	maestro                 *maestroJob
 	brief                   *maestroJob
 	designer                *maestroJob
+	retro                   *maestroJob
 	goalReview              *maestroJob
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
@@ -251,7 +253,7 @@ func validateDeps(deps Deps) error {
 	if deps.Store == nil || deps.Git == nil || deps.Provider == nil || deps.Clock == nil || deps.ProjectPath == "" || deps.Branch == "" {
 		return fmt.Errorf("store, git, provider, clock, project path and branch are required")
 	}
-	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunAllow: deps.RunAllow})
+	return validateSettings(Settings{Roles: deps.Roles, Limits: deps.Limits, RunAllow: deps.RunAllow, Retro: deps.Retro})
 }
 
 func validateLimits(l Limits) error {

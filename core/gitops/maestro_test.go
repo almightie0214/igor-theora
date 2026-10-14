@@ -11,7 +11,7 @@ func TestMaestroDetachedWorktreeOwnership(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
 	ctx := context.Background()
-	for _, name := range []string{"maestro", "designer"} {
+	for _, name := range []string{"maestro", "designer", "retro"} {
 		t.Run(name, func(t *testing.T) {
 			path := filepath.Join(dir, ".theora", "worktrees", name)
 			if err := r.AddWorktree(ctx, path, "", base); err != nil {

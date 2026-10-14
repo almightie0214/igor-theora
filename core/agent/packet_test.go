@@ -108,6 +108,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		},
 		"briefer":    {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것"},
 		"babysitter": {"written_200", "submit", "Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
+		"retro":      {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file"},
 		"curator": {
 			"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix",
 			"current Task's required actions and current findings", "not the full Don't and Fix", "Shared filenames or terms alone are not evidence", "another Task, history, quotations, or an allowed-path list",

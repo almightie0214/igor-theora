@@ -52,7 +52,12 @@ func validateRoles(roles Roles) error {
 		}
 	}
 	if !rolesEqual(roles.Curator, Role{}) {
-		return validateRoleList("curator", roles.Curator)
+		if err := validateRoleList("curator", roles.Curator); err != nil {
+			return err
+		}
+	}
+	if !rolesEqual(roles.Retro, Role{}) {
+		return validateRoleList("retro", roles.Retro)
 	}
 	return nil
 }

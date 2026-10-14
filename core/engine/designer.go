@@ -177,7 +177,7 @@ func (e *Engine) designContext(spec agent.Spec, result agent.Result) store.Desig
 	if err != nil {
 		e.deps.Logger.Warn("design context role windows unavailable", "error", err)
 	} else {
-		for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer, cfg.Roles.Designer, cfg.Roles.Babysitter, cfg.Roles.Curator} {
+		for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer, cfg.Roles.Designer, cfg.Roles.Babysitter, cfg.Roles.Curator, cfg.Roles.Retro} {
 			for _, entry := range role.Entries() {
 				if entry.Provider == last.Provider && entry.Model == last.Model && entry.ContextTokens > 0 && (meta.ContextWindow == 0 || int64(entry.ContextTokens) < meta.ContextWindow) {
 					meta.ContextWindow = int64(entry.ContextTokens)

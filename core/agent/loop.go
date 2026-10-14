@@ -114,9 +114,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "babysitter", "curator", "designer":
+	case "implementer", "reviewer", "maestro", "briefer", "babysitter", "curator", "designer", "retro":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, babysitter, curator, or designer")
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, babysitter, curator, designer, or retro")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -149,6 +149,8 @@ func toolGuidance(role string) string {
 		return maestroToolInstructions
 	case "briefer":
 		return briefToolInstructions
+	case "retro":
+		return retroToolInstructions
 	case "designer":
 		return designerToolInstructions
 	case "babysitter":
@@ -443,6 +445,8 @@ func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
 		return l.maestroCall(call)
 	case "briefer":
 		return l.briefCall(call)
+	case "retro":
+		return l.retroCall(call)
 	case "designer":
 		return l.designerCall(call)
 	case "babysitter":

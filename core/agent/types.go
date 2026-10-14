@@ -98,6 +98,7 @@ type Spec struct {
 	CheckSubmit func() error
 	// CheckDigest validates curator content before accepting a submission.
 	CheckDigest func(string) error
+	CheckCards  func([]Card) error
 	// Watch synchronously checks implementer direction at run-local milestones.
 	Watch func(ctx context.Context, trigger, trace string) (string, error)
 }
@@ -114,6 +115,7 @@ type Result struct {
 	Maestro  *MaestroResult
 	Watch    *WatchResult
 	Digest   *Digest
+	Cards    *Cards
 	// RejectedDigest is the last rejected content, not a successful submission.
 	RejectedDigest *Digest
 	Conversation   Conversation

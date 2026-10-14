@@ -39,7 +39,7 @@ func TestDetailOverviewShowsSlug(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/snapshot")), &snap); err != nil {
 		t.Fatal(err)
 	}
-	if len(snap.Tasks) != 1 || snap.Tasks[0]["goal"] != "g" || snap.Tasks[0]["id"] != "t" || snap.Tasks[0]["seq"] != float64(4) || snap.Tasks[0]["goal_seq"] != float64(4) {
+	if len(snap.Tasks) != 1 || snap.Tasks[0]["goal"] != "g" || snap.Tasks[0]["id"] != "t" || snap.Tasks[0]["seq"] != float64(5) || snap.Tasks[0]["goal_seq"] != float64(5) {
 		t.Fatalf("snapshot task identity: %+v", snap.Tasks)
 	}
 	views := mustConsoleAsset(t, "views.js")
@@ -84,7 +84,7 @@ func TestConsoleDetailRelatedAndDone(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/task/g/b")), &detail); err != nil {
 		t.Fatal(err)
 	}
-	if detail.GoalSeq != 4 || len(detail.Related) != 2 || detail.Related[0]["seq"] != float64(4) || detail.Related[0]["title"] != "First" || detail.Related[0]["status"] != "done" {
+	if detail.GoalSeq != 5 || len(detail.Related) != 2 || detail.Related[0]["seq"] != float64(5) || detail.Related[0]["title"] != "First" || detail.Related[0]["status"] != "done" {
 		t.Fatalf("completed predecessor: %+v", detail)
 	}
 	if _, err := s.CloseGoal(context.Background(), "g", "stop", "human"); err != nil {
@@ -94,7 +94,7 @@ func TestConsoleDetailRelatedAndDone(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/done")), &done); err != nil {
 		t.Fatal(err)
 	}
-	if len(done.Rows) != 1 || done.Rows[0]["goal_seq"] != float64(4) || done.Rows[0]["closed"] != true || done.Rows[0]["seq"] != float64(4) {
+	if len(done.Rows) != 1 || done.Rows[0]["goal_seq"] != float64(5) || done.Rows[0]["closed"] != true || done.Rows[0]["seq"] != float64(5) {
 		t.Fatalf("closed goal done identity: %+v", done.Rows)
 	}
 	view := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function doneTable", "export function usageSummary")
@@ -119,7 +119,7 @@ func TestConsoleInboxLabelsCarrySeq(t *testing.T) {
 		if notice["task_title"] != nil {
 			title = notice["task_title"]
 		}
-		if notice["seq"] != float64(4) || title != "task" || notice["goal"] != "g" || notice["task"] != "t" {
+		if notice["seq"] != float64(5) || title != "task" || notice["goal"] != "g" || notice["task"] != "t" {
 			t.Fatalf("inbox task label identity: %+v", notice)
 		}
 	}
@@ -130,7 +130,7 @@ func TestConsoleInboxLabelsCarrySeq(t *testing.T) {
 	if err := json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/snapshot")), &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if len(snapshot.Inbox) != 1 || snapshot.Inbox[0]["kind"] != "decision" || snapshot.Inbox[0]["seq"] != float64(4) || snapshot.Inbox[0]["task_title"] != "task" {
+	if len(snapshot.Inbox) != 1 || snapshot.Inbox[0]["kind"] != "decision" || snapshot.Inbox[0]["seq"] != float64(5) || snapshot.Inbox[0]["task_title"] != "task" {
 		t.Fatalf("decision task label identity: %+v", snapshot.Inbox)
 	}
 }

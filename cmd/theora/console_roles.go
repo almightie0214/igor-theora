@@ -19,6 +19,7 @@ func consoleRoleLists(roles config.Roles) map[string][]config.Role {
 		"designer":    roles.Designer.Entries(),
 		"babysitter":  consoleWatchEntries(roles.Babysitter),
 		"curator":     consoleWatchEntries(roles.Curator),
+		"retro":       consoleWatchEntries(roles.Retro),
 	}
 }
 
@@ -31,7 +32,7 @@ func consoleWatchEntries(role config.Role) []config.Role {
 
 func consoleRoleEntries(lists map[string][]config.Role) []config.Role {
 	var entries []config.Role
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer", "babysitter", "curator"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer", "babysitter", "curator", "retro"} {
 		entries = append(entries, lists[name]...)
 	}
 	return entries
@@ -63,7 +64,7 @@ func consoleArrayRoles(data json.RawMessage) (config.Roles, error) {
 		}
 	}
 	// The settings UI represents off as an empty optional array.
-	for _, name := range []string{"babysitter", "curator"} {
+	for _, name := range []string{"babysitter", "curator", "retro"} {
 		raw, ok := fields[name]
 		if !ok {
 			continue

@@ -26,12 +26,12 @@ func TestProjectsGoalRowsShowSummary(t *testing.T) {
 	for _, goal := range snapshot.Goals {
 		switch goal["id"] {
 		case "with-summary":
-			if goal["summary"] != "Longer explanation" || goal["title"] != "Short title" || goal["seq"] != float64(4) || goal["total"] != float64(1) || goal["status"] != "open" {
+			if goal["summary"] != "Longer explanation" || goal["title"] != "Short title" || goal["seq"] != float64(5) || goal["total"] != float64(1) || goal["status"] != "open" {
 				t.Fatal(goal)
 			}
 			found++
 		case "without-summary":
-			if goal["summary"] != "" || goal["seq"] != float64(5) {
+			if goal["summary"] != "" || goal["seq"] != float64(6) {
 				t.Fatal(goal)
 			}
 			found++

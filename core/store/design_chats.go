@@ -11,7 +11,7 @@ import (
 
 const DesignGoal = "theora-designer"
 const DesignTask = "designer"
-const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer')"
+const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer','theora-retro')"
 
 var (
 	ErrDesignChatRegistered = errors.New("design chat is registered")

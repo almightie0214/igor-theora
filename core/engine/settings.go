@@ -5,9 +5,12 @@ import (
 	"fmt"
 	"reflect"
 	"slices"
+
+	"github.com/almightie0214/igor-theora/core/config"
 )
 
 type Settings struct {
+	Retro    config.Retro
 	Roles    Roles
 	Limits   Limits
 	RunAllow [][]string
@@ -33,6 +36,11 @@ func validateSettings(s Settings) error {
 			return fmt.Errorf("engine role %s ContextTokens must be positive", name)
 		}
 	}
+	if s.Retro != (config.Retro{}) {
+		if err := s.Retro.Validate(); err != nil {
+			return err
+		}
+	}
 	return validateLimits(s.Limits)
 }
 
@@ -40,7 +48,7 @@ func validateSettings(s Settings) error {
 func (e *Engine) settings() Settings {
 	e.settingsMu.Lock()
 	defer e.settingsMu.Unlock()
-	return Settings{Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
+	return Settings{Retro: e.deps.Retro, Roles: e.deps.Roles, Limits: e.deps.Limits, RunAllow: e.deps.RunAllow}
 }
 
 func equalLimits(a, b Limits) bool {
@@ -80,6 +88,10 @@ func (e *Engine) reloadSettings(ctx context.Context) {
 	if !reflect.DeepEqual(e.deps.RunAllow, next.RunAllow) {
 		changed = append(changed, "run_allow")
 	}
+	if e.deps.Retro != next.Retro {
+		changed = append(changed, "retro")
+	}
+	e.deps.Retro = next.Retro
 	e.deps.Roles, e.deps.Limits, e.deps.RunAllow = next.Roles, next.Limits, next.RunAllow
 	e.settingsMu.Unlock()
 	if len(changed) != 0 {

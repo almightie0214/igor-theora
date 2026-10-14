@@ -26,7 +26,7 @@ func TestTelegramStatusIncludesEngineAndTasks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "T-4 implement r1"} {
+	for _, part := range []string{"엔진 running", "auth_paused", "push_failed", "T-5 implement r1"} {
 		if !strings.Contains(text, part) {
 			t.Fatal(part, text)
 		}

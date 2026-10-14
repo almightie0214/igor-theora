@@ -125,6 +125,8 @@ func (e *Engine) authRole() Role {
 		return roles.Maestro
 	case "brief":
 		return roles.Briefer
+	case "retro":
+		return roles.Retro
 	case "design":
 		return roles.Designer
 	case "curate":
