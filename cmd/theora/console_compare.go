@@ -38,30 +38,6 @@ func consoleCompareAPI(r *http.Request, s *store.Store, now time.Time) (any, err
 	return value, err, consoleErrorCode(err)
 }
 
-func consoleCompareList(ctx context.Context, s *store.Store, now time.Time) (consoleRow, error) {
-	goals, err := s.Goals(ctx)
-	if err != nil {
-		return nil, err
-	}
-	rows := []consoleRow{}
-	for _, goal := range goals {
-		if !strings.HasPrefix(goal.ID, "theora-compare-") {
-			continue
-		}
-		report, err := consoleCompareReport(ctx, s, strings.TrimPrefix(goal.ID, "theora-compare-"), now)
-		if err != nil {
-			return nil, err
-		}
-		summary := []consoleRow{}
-		for _, arm := range report["summary"].([]compareSummary) {
-			summary = append(summary, consoleRow{"arm": arm.Arm, "n": arm.N, "passed": arm.Passed})
-		}
-		rows = append(rows, consoleRow{"id": report["id"], "goal": goal.ID, "title": goal.Title, "created_at": report["created_at"], "arms": report["arms"], "pairs": report["pairs_total"], "tasks": report["tasks"], "summary": summary})
-	}
-	sort.SliceStable(rows, func(i, j int) bool { return rows[i]["created_at"].(time.Time).After(rows[j]["created_at"].(time.Time)) })
-	return consoleRow{"compares": rows}, nil
-}
-
 func consoleCompareCandidates(ctx context.Context, s *store.Store, query url.Values) (consoleRow, error) {
 	page := 1
 	if text := query.Get("page"); text != "" {

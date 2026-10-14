@@ -56,7 +56,11 @@ CLI 쪽 등록 함수의 시그니처가 콘솔에서 쓰기 어렵게 생겼으
 - **갱신.** `/events`(SSE) 신호가 오면 지금 화면이 `compare`면 다시 GET해 그린다 (다른 화면의 기존 방식과 같다). 다시 그릴 때 스크롤 위치를 유지한다 (§17.25의 로그 스크롤 교훈과 같은 처리: 스크롤 컨테이너는 `#content-wrap`(`overflow:auto`)이므로 재렌더 전후 그 `scrollTop`을 보존).
 - **CSS.** 칩·표는 기존 클래스(`badge`, `segments`, 표)를 쓰고 새 규칙은 arm 칩과 dialog 안 Task 목록 높이(최대 40vh 스크롤) 정도다.
 
-### 2-3. 보고서 집계 (`cmd/theora/console_compare.go`)
+<a id="2-3-보고서-집계-cmdtheoraconsole_comparego"></a>
+
+### 2-3. 보고서 집계
+
+순수 Task index·요약·룰은 `cmd/theora/compare_projection.go`, 상세 조회·원 Task 표시는 `cmd/theora/console_compare_report.go`, 목록 전용 조회는 `cmd/theora/console_compare_list.go`에 둔다. 경로 분기·후보 검색·등록은 `cmd/theora/console_compare.go`에 남긴다. 내부 책임 경계는 [focused-reading §3](focused-reading.md#3-비교의-집계와-조회를-나눈다)을 따른다. 아래 외부 JSON·집계 계약은 그대로다.
 
 `GET /api/compare/report/<id>`:
 
@@ -80,7 +84,7 @@ CLI 쪽 등록 함수의 시그니처가 콘솔에서 쓰기 어렵게 생겼으
 - `rule`: **모든 arm의 `n > 0`일 때만** 있고 아니면 `null`(UI는 안내 줄에 `아직 끝난 attempt가 없는 arm이 있습니다`). 각 arm을 첫 arm(arms 순서 = plan의 사전순) 대비로: `pass_gap_points = |r1_pass_rate(arm) − r1_pass_rate(첫 arm)| × 100`(소수 첫째 자리. model-compare 2-6의 지표는 **r1 PASS율**이다), `implement_token_ratio = (uncached + output 합)(arm) / (첫 arm)`(첫 arm 합이 0이면 `null`). `pairs` = 쌍 수(등록 때 정해진 값, 진행과 무관).
 - 사례별 기대값(완료 조건 테스트): (a) 등록 직후 — `tasks.total 6, pending 6`, 모든 arm `n 0`, 비율 null, `rule null`, 쌍 표 6칸 모두 `pending` 배지. (b) 한 arm만 끝남 — 그 arm만 `n > 0`, 다른 arm `n 0`, `rule null`. (c) 실패 뒤 재시도 — `p2-a` a1 `gate_failed`, a2 `passed` → a의 `n`에 둘 다 들고(`passed 1 of 2`), 쌍 표 칸은 a2의 `passed · r1 · attempt 2`. (d) 수정 round 진행 중 — `p2-b` attempt 1에 review 거부 run이 있고 Task가 `running`(round 2 implement 중) → 표의 outcome은 `review_rejected`지만 끝난 attempt가 아니라 b의 `n`에 들지 않고, 쌍 표 칸은 `running · attempt 1`. (e) 최종 PASS율은 같고 r1 PASS율이 다름 — a 20 실행 모두 r1 passed, b 20 실행 모두 r2 passed → `pass_gap_points.b = 100.0`. (f1) answer 재개 — `p1-b` a1 implement `needs_input` → Task blocked: b의 `n 1`, outcome `needs_input`, 칸 `needs_input · ❓1`. `task answer` 뒤 prepare 없이 implement가 이어져 running: 그 행은 진행 중 → `n 0`, 칸 `running · attempt 1 · ❓1`. PASS 뒤: `n 1, passed 1`, 칸 `passed · r<rounds> · ❓1`. (f2) retry 재실행 — `max_attempts 1`에서 a1 실행 1 `gate_failed` → blocked → retry → 새 prepare → 실행 2: 실행 2가 running이면 `n 1`(실행 1의 실패)이고 칸은 `running · attempt 1 · 실행 2`; PASS하면 `n 2, passed 1`, 칸은 실행 2의 `passed · 실행 2`. (f3) prepare 실패 뒤 retry — a1 prepare `internal_error` → blocked → retry → prepare → implement → PASS: 실행 1(implement 없음, outcome `internal_error`, rounds 0)이 행으로 남아 `n 2, passed 1`.
 - `source_title`·`source_seq`는 원 Task 행에서 읽는다 (없으면 id만). 단가는 없다 (attempt-ledger 5절).
-- 비교 Goal 목록(`GET /api/compare`)은 같은 함수의 요약 부분만 (쌍 표 생략)이다. 비교 Goal이 많아도 한 화면에 수십 개 수준이므로 Goal마다 `AttemptLedger` 한 번씩이다 (성능 측정은 3절).
+- 비교 Goal 목록(`GET /api/compare`)은 [focused-reading §3.2](focused-reading.md#32-목록-전용-조회)의 목록 전용 조회로 만든다. 요청마다 비교 Goal들의 생성 시각·Tasks·순수 index를 읽고, 가장 이른 생성 시각부터 같은 요청의 `now`까지 `AttemptLedger`를 한 번 읽는다 (비교가 없으면 0번). 장부를 Goal별로 묶고 각 Goal의 `created_at <= FirstRun <= now`인 행의 `finished` 값 그대로 arm/n/passed를 요약한다. 상세 보고서·쌍 셀·룰·원 Task 제목/번호 조회는 하지 않는다. 생성 시각 내림차순 stable 정렬·빈 배열·외부 JSON은 그대로이며, 조회 실패·취소는 부분 성공이나 재시도 없이 반환한다. 요청 간 캐시·전체 snapshot transaction은 없다. 3절의 응답 시간은 착륙 뒤 운영 목표이며 이번 구조 정리의 측정값은 아니다.
 
 ### 2-4. 바뀌는 문장
 
