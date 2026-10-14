@@ -98,8 +98,19 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
 		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
-		"reviewer":    {"submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과"},
-		"maestro":     {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
+		"reviewer": {
+			"submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과", "or a design review run",
+			"## Design review", "`# Design review` packet", "REVIEW-PROTOCOL §0", "There is no diff or gate",
+			"`# Design` and `# Goal card`", "REVIEW-PROTOCOL §4's design-review checklist and four questions",
+			"OPERATOR-BRIEF §2", "forbidden-word-free test names", "allowed paths containing all needed files", "DESIGN sections to read",
+			"For question 4, use `# Open tasks`' current store information, including overlapping Tasks' full specs",
+			"Published design files may be older than the registered cards and are not evidence for this question",
+			"Compare `# User messages` with the draft's `## 0. 결과`",
+			"a design that departs from the user's requests or decisions is blocking",
+			"`# Designer reply` is a claim, not evidence", "Apply the existing `prior` and `reraises` rules",
+			"PASS leads directly to engine registration of that revision",
+		},
+		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
 			"save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
 			"A proposal is not user confirmation, and user confirmation is not a successful execution result.", "등록 <goal-id> r<revision>", "초안삭제 r<revision>", "Ask again if the target or intent is unclear", "Never say the Goal was registered or the draft deleted before a successful execution result.", "There is no write_file, edit_file, run or read_output.",
@@ -119,8 +130,8 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := utf8.RuneCount(data); n < 4000 || n > 16000 {
-			t.Errorf("%s contract has %d characters; want 4000–16000", role, n)
+		if n := utf8.RuneCount(data); n < 4000 || n > 18000 {
+			t.Errorf("%s contract has %d characters; want 4000–18000", role, n)
 		}
 		if role == "briefer" && strings.Contains(string(data), "running → user action needed") {
 			t.Error("briefer contract still orders Tasks by stage")
