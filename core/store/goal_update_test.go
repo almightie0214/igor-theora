@@ -176,7 +176,6 @@ func TestGoalUpdateTouchesOutsideAllowed(t *testing.T) {
 func TestGoalUpdateRejectsStructureChanges(t *testing.T) {
 	base := strings.Replace(updateOriginal, "goal spec", "changed goal spec", 1)
 	cases := []struct{ name, data string }{
-		{"addition", strings.TrimSuffix(base, "]}") + `,{"id":"c","title":"added","spec":"added","touches":["core/store/"]}]}`},
 		{"deletion", base[:strings.Index(base, `,{"id":"b"`)] + `]}`},
 		{"replacement", strings.Replace(base, `"id":"b"`, `"id":"c"`, 1)},
 		{"deps removal", strings.Replace(base, `,"deps":["a"]`, "", 1)},
@@ -204,6 +203,9 @@ func TestGoalUpdateRejectsStructureChanges(t *testing.T) {
 			var invalid *graph.SpecError
 			if !errors.As(err, &invalid) || count != 0 || before != goalUpdateSnapshot(t, s) {
 				t.Fatalf("must reject atomically: count=%d err=%v", count, err)
+			}
+			if tc.name == "deletion" && (invalid.Rule != "task_deleted" || invalid.Path != "$.tasks") {
+				t.Fatalf("deletion rule: %+v", invalid)
 			}
 			if tc.name == "done touches" && invalid.Rule != "done_task_changed" {
 				t.Fatalf("done touches rule: %s", invalid.Rule)
@@ -270,6 +272,294 @@ func TestGoalUpdateRollsBackWriteFailure(t *testing.T) {
 	if err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("write failure partially applied: count=%d err=%v", count, err)
 	}
+}
+
+func addUpdateTask(base, task string) string {
+	return strings.TrimSuffix(base, "]}") + "," + task + "]}"
+}
+
+const updateAdded = `{"id":"c","title":"added","spec":"added spec","touches":["docs/new.go"],"allowed":["docs/new.go"],"deps":["b"]}`
+
+func TestGoalUpdateAddsTask(t *testing.T) {
+	for _, includeEdge := range []bool{false, true} {
+		t.Run(fmt.Sprint(includeEdge), func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			base := strings.ReplaceAll(updateOriginal, `"spec":"first spec"`, `"spec":"first spec","allowed":["core/","cmd/theora/"]`)
+			base = strings.ReplaceAll(base, `"spec":"second spec"`, `"spec":"second spec","allowed":["core/"]`)
+			seedTaskAddition(t, s, base)
+			review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Omitted allowed on old Tasks must use their stored values. The
+			// review's file scope is stale and must be ignored on this addition.
+			data := addUpdateTask(updateOriginal, updateAdded)
+			if includeEdge {
+				data = strings.Replace(data, `"deps":["a","b"]`, `"deps":["a","b","c"]`, 1)
+			} else {
+				data = strings.Replace(data, `,"deps":["a","b"]`, "", 1)
+			}
+			count, err := s.UpdateGoal(ctx, []byte(data), "human")
+			if err != nil || count != 2 {
+				t.Fatalf("addition: count=%d err=%v", count, err)
+			}
+			checkAddedTask(t, s, review.Seq+1)
+			checkAddedReviewEdges(t, s, "a", "b", "c")
+			checkAdditionReady(t, s)
+		})
+	}
+}
+
+func checkAddedTask(t *testing.T, s *Store, seq int) {
+	ctx := context.Background()
+	added, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "c"})
+	if err != nil || added.Status != graph.Pending || added.Attempt != 0 || added.Seq != seq {
+		t.Fatalf("new task: %+v %v", added, err)
+	}
+	review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+	if err != nil || !reflect.DeepEqual(review.Touches, []string{"cmd/theora/", "core/store/", "docs/new.go"}) || !reflect.DeepEqual(review.Allowed, []string{"cmd/theora/", "core/", "docs/new.go"}) {
+		t.Fatalf("review scope: %+v %v", review, err)
+	}
+	var runs, notes int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM runs WHERE task_id='c'").Scan(&runs); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM events").Scan(&notes); err != nil || runs != 0 || notes != 0 {
+		t.Fatalf("new task action/run: runs=%d notes=%d err=%v", runs, notes, err)
+	}
+}
+
+func seedTaskAddition(t *testing.T, s *Store, data string) {
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkAddedReviewEdges(t *testing.T, s *Store, ids ...string) {
+	edges, err := s.Edges(context.Background(), "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sources []string
+	for _, edge := range edges {
+		if edge.To == "goal-review" {
+			sources = append(sources, edge.From)
+		}
+	}
+	if !samePrefixes(sources, ids) {
+		t.Fatalf("review dependencies: got=%v want=%v", sources, ids)
+	}
+}
+
+func additionReady(t *testing.T, s *Store) []string {
+	tasks, err := s.Tasks(context.Background(), "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, err := s.Edges(context.Background(), "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var ids []string
+	for _, ref := range graph.Ready(tasks, edges) {
+		ids = append(ids, ref.ID)
+	}
+	return ids
+}
+
+func checkAdditionReady(t *testing.T, s *Store) {
+	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"a"}) {
+		t.Fatalf("before dependencies: %v", ids)
+	}
+	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "a-commit"})
+	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"b"}) {
+		t.Fatalf("after first dependency: %v", ids)
+	}
+	ref.ID = "b"
+	moveTask(t, s, ref, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "b-commit"})
+	if ids := additionReady(t, s); !reflect.DeepEqual(ids, []string{"c"}) {
+		t.Fatalf("new task must precede review: %v", ids)
+	}
+}
+
+func TestGoalUpdateAddsGoalReview(t *testing.T) {
+	base := `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"a","title":"first","spec":"first spec","touches":["src/a"],"allowed":["src/a"]}]}`
+	for _, explicit := range []bool{false, true} {
+		t.Run(fmt.Sprint(explicit), func(t *testing.T) {
+			s := newStore(t)
+			seedTaskAddition(t, s, base)
+			data := addUpdateTask(base, `{"id":"b","title":"second","spec":"second spec","touches":["src/b"],"allowed":["src/b"]}`)
+			if explicit {
+				data = addUpdateTask(data, `{"id":"goal-review","title":"custom review","spec":"custom spec","touches":["src/"],"allowed":["src/"],"deps":["a","b"]}`)
+			}
+			count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
+			if err != nil || count != 2 {
+				t.Fatalf("add review: count=%d err=%v", count, err)
+			}
+			checkCreatedReview(t, s, explicit)
+			checkAddedReviewEdges(t, s, "a", "b")
+		})
+	}
+}
+
+func checkCreatedReview(t *testing.T, s *Store, explicit bool) {
+	ctx := context.Background()
+	a, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "a"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "b"})
+	if err != nil || b.Status != graph.ReadyStatus || b.Seq != a.Seq+1 {
+		t.Fatalf("independent added task: %+v %v", b, err)
+	}
+	review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+	if err != nil || review.Status != graph.Pending || review.Seq != b.Seq+1 {
+		t.Fatalf("review: %+v %v", review, err)
+	}
+	if explicit {
+		if review.Title != "custom review" || !reflect.DeepEqual(review.Allowed, []string{"src/"}) {
+			t.Fatalf("explicit review replaced: %+v", review)
+		}
+		return
+	}
+	if !reflect.DeepEqual(review.Touches, []string{"src/a", "src/b"}) || !reflect.DeepEqual(review.Allowed, review.Touches) {
+		t.Fatalf("generated review scope: %+v", review)
+	}
+}
+
+func TestGoalUpdateAddsLinkedTasks(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	base := strings.Replace(updateOriginal, `"spec":"second spec"`, `"spec":"second spec","allowed":["core/store/"]`, 1)
+	seedTaskAddition(t, s, base)
+	oldReview, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Change an old Task's scope, keep b's allowed by omission, and use a
+	// forward dependency between the new Tasks. Seq follows file order.
+	data := strings.Replace(updateOriginal, `"spec":"first spec","touches":["core/store/","cmd/theora/"]`, `"spec":"narrowed","touches":["core/graph/"],"allowed":["core/graph/"]`, 1)
+	data = addUpdateTask(data, strings.Replace(updateAdded, `"b"`, `"d"`, 1))
+	data = addUpdateTask(data, `{"id":"d","title":"d","spec":"spec","touches":["docs/d.go"],"allowed":["docs/"],"deps":["b"]}`)
+	count, err := s.UpdateGoal(ctx, []byte(data), "human")
+	if err != nil || count != 4 {
+		t.Fatalf("linked additions: count=%d err=%v", count, err)
+	}
+	for i, id := range []string{"c", "d"} {
+		task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: id})
+		if err != nil || task.Status != graph.Pending || task.Seq != oldReview.Seq+i+1 {
+			t.Fatalf("file order/state: %+v %v", task, err)
+		}
+	}
+	review, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "goal-review"})
+	if err != nil || !reflect.DeepEqual(review.Touches, []string{"core/graph/", "core/store/", "docs/d.go", "docs/new.go"}) || !reflect.DeepEqual(review.Allowed, []string{"core/graph/", "core/store/", "docs/", "docs/new.go"}) {
+		t.Fatalf("final scopes not used: %+v %v", review, err)
+	}
+	checkAddedReviewEdges(t, s, "a", "b", "c", "d")
+	edges, err := s.Edges(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, edge := range edges {
+		if edge.From == "d" && edge.To == "c" {
+			return
+		}
+	}
+	t.Fatal("new Task dependency was not inserted")
+}
+
+func TestGoalUpdateTaskAdditionWriteFailure(t *testing.T) {
+	for _, trigger := range []string{
+		`CREATE TRIGGER fail_added_task BEFORE INSERT ON tasks WHEN NEW.id='c' BEGIN SELECT RAISE(ABORT,'insert failed'); END`,
+		`CREATE TRIGGER fail_added_edge BEFORE INSERT ON task_edges WHEN NEW.from_task='c' BEGIN SELECT RAISE(ABORT,'edge failed'); END`,
+		`CREATE TRIGGER fail_review_update BEFORE UPDATE ON tasks WHEN NEW.id='goal-review' BEGIN SELECT RAISE(ABORT,'review update failed'); END`,
+	} {
+		t.Run(trigger, func(t *testing.T) {
+			s := newStore(t)
+			seedUpdateGoal(t, s)
+			if _, err := s.db.Exec(trigger); err != nil {
+				t.Fatal(err)
+			}
+			before := goalUpdateSnapshot(t, s)
+			data := addUpdateTask(strings.Replace(updateOriginal, "goal spec", "changed", 1), updateAdded)
+			count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
+			if err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
+				t.Fatalf("addition write failure partially applied: count=%d err=%v", count, err)
+			}
+		})
+	}
+}
+
+func TestGoalUpdateRejectsTaskAddition(t *testing.T) {
+	cases := []struct{ name, rule, task string }{
+		{"review_started", "review_started", updateAdded},
+		{"review_cycle", "cycle", strings.Replace(updateAdded, `"b"`, `"goal-review"`, 1)},
+		{"deleted", "task_deleted", strings.Replace(updateAdded, `"b"`, `"a"`, 1)},
+		{"old_target", "deps_changed", strings.Replace(updateAdded, `"b"`, `"a"`, 1)},
+		{"missing_cross_goal", "missing_dependency", strings.Replace(updateAdded, `"b"`, `"other/missing"`, 1)},
+		{"cross_cycle", "cycle", strings.Replace(updateAdded, `"b"`, `"other/x"`, 1)},
+		{"cross_old", "", strings.Replace(updateAdded, `"b"`, `"other/x"`, 1)},
+		{"cross_transitive_cycle", "cycle", strings.Replace(updateAdded, `"b"`, `"third/z"`, 1)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			seedUpdateGoal(t, s)
+			base := prepareAdditionCase(t, s, tc.name)
+			before := goalUpdateSnapshot(t, s)
+			count, err := s.UpdateGoal(context.Background(), []byte(addUpdateTask(base, tc.task)), "human")
+			if tc.rule == "" {
+				if err != nil || count != 3 {
+					t.Fatalf("allowed cross dep: count=%d err=%v", count, err)
+				}
+				checkAddedReviewEdges(t, s, "a", "b", "c")
+				return
+			}
+			var invalid *graph.SpecError
+			if !errors.As(err, &invalid) || invalid.Rule != tc.rule || count != 0 || before != goalUpdateSnapshot(t, s) {
+				t.Fatalf("must reject atomically as %s: count=%d err=%v", tc.rule, count, err)
+			}
+		})
+	}
+}
+
+func prepareAdditionCase(t *testing.T, s *Store, name string) string {
+	base := updateOriginal
+	switch name {
+	case "review_started":
+		// A historical interrupted review also prevents additions.
+		if _, err := s.db.Exec(`INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES('g','goal-review',0,0,'goal_review','interrupted','2026-10-14T00:00:00Z')`); err != nil {
+			t.Fatal(err)
+		}
+	case "deleted":
+		base = strings.Replace(base, `{"id":"b","title":"second","spec":"second spec","touches":["core/store/"],"deps":["a"]},`, "", 1)
+		base = strings.Replace(base, `"deps":["a","b"]`, `"deps":["a"]`, 1)
+	case "old_target":
+		base = strings.Replace(base, `"deps":["a"]`, `"deps":["a","c"]`, 1)
+	case "cross_cycle", "cross_old", "cross_transitive_cycle":
+		dep := "g/goal-review"
+		if name == "cross_old" {
+			ref := graph.TaskRef{GoalID: "g", ID: "a"}
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+			dep = "g/a"
+		}
+		seedTaskAddition(t, s, `{"id":"other","title":"other","spec":"spec","tasks":[{"id":"x","title":"x","spec":"spec","touches":["other/"],"deps":["`+dep+`"]}]}`)
+		if name == "cross_transitive_cycle" {
+			seedTaskAddition(t, s, `{"id":"third","title":"third","spec":"spec","tasks":[{"id":"z","title":"z","spec":"spec","touches":["third/"],"deps":["other/x"]}]}`)
+		}
+	}
+	// Purpose changes must also roll back when task addition is rejected.
+	return strings.Replace(base, "goal spec", "changed goal spec", 1)
 }
 
 // Include timestamps and every lifecycle/run/event column in atomicity checks.

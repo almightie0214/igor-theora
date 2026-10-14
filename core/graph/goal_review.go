@@ -16,7 +16,19 @@ func WithGoalReview(tasks []Task, edges []Edge) ([]Task, []Edge) {
 			return tasks, edges
 		}
 	}
-	var touches, allowed []string
+	touches, allowed := GoalReviewPaths(tasks)
+	goal := tasks[0].GoalID
+	links := append([]Edge(nil), edges...)
+	for _, task := range tasks {
+		links = append(links, Edge{GoalID: goal, From: task.ID, To: "goal-review"})
+	}
+	out := append([]Task(nil), tasks...)
+	out = append(out, Task{GoalID: goal, ID: "goal-review", Title: "Goal 전체 리뷰", Spec: "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", Status: Pending, Touches: touches, Allowed: allowed})
+	return out, links
+}
+
+// GoalReviewPaths computes the whole-Goal scope from its non-review Tasks.
+func GoalReviewPaths(tasks []Task) (touches, allowed []string) {
 	prose := false
 	for _, task := range tasks {
 		touches = append(touches, task.Touches...)
@@ -30,14 +42,7 @@ func WithGoalReview(tasks []Task, edges []Edge) ([]Task, []Edge) {
 	for depth := reviewDepth(touches, allowed) - 1; len(touches) > 50 || len(allowed) > 100; depth-- {
 		touches, allowed = reviewPaths(touches, depth), reviewPaths(allowed, depth)
 	}
-	goal := tasks[0].GoalID
-	links := append([]Edge(nil), edges...)
-	for _, task := range tasks {
-		links = append(links, Edge{GoalID: goal, From: task.ID, To: "goal-review"})
-	}
-	out := append([]Task(nil), tasks...)
-	out = append(out, Task{GoalID: goal, ID: "goal-review", Title: "Goal 전체 리뷰", Spec: "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", Status: Pending, Touches: touches, Allowed: allowed})
-	return out, links
+	return touches, allowed
 }
 
 func reviewDepth(groups ...[]string) int {

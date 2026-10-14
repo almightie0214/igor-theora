@@ -28,7 +28,7 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 - main에 upstream이 있고 `gh auth status`가 exit 0이어야 시작한다. 엔진은 Task 병합과 설계 commit을 upstream의 main에 non-force push한다. Goal 브랜치는 만들지 않는다. `limits.land_gate`가 남아 있으면 시작 시 설정 오류이므로 지운다. `core/p2`는 전환 뒤에도 이력으로 남긴다.
 - 자격 파일(`codex-auth.json` 등, 역할의 provider별)이 없으면 브라우저 로그인이 필요하다. 사용자 몫이므로 보고하고 그 provider를 쓰는 일은 멈춘다.
 - Goal 등록: 사용자와 정해 리뷰·승인받은 설계를 `docs/design/<goal-id>.md` 하나로 쓰고 Goal JSON의 선택 `design`(Markdown, 최대 256 KiB)에 넣어 `theora goal add <goal.json>` 또는 콘솔 `/goal/add`로 등록한다. 로컬 Goal 카드가 정본이며 issue는 사본이다. 엔진은 다음 tick에 설계를 main의 `Design <goal-id>` commit으로 발행하고, 그 hash가 등록본과 같아진 뒤 Task admission·Goal review를 시작한다 (별도 설계 PR 없음). 발행 실패는 해당 Goal만 대기하고 다음 tick에 재시도한다. 등록 전 2절 체크리스트를 통과시킨다.
-- `goal add`는 Task가 2개 이상이고 `goal-review`가 없으면 다른 Task 전부에 의존하는 마지막 `goal-review`(Goal 전체 리뷰)를 자동으로 덧붙인다. 등록 JSON에는 쓰지 않는다. `goal update` JSON에는 엔진이 덧붙인 Task와 deps를 **저장된 그대로** 넣는다 (Task 집합·deps 변경 금지). Task가 하나면 그 Task의 독립 리뷰가 Goal 리뷰다.
+- `goal add`는 Task가 2개 이상이고 `goal-review`가 없으면 다른 Task 전부에 의존하는 마지막 `goal-review`(Goal 전체 리뷰)를 자동으로 덧붙인다. 등록 JSON에는 쓰지 않는다. `goal update` JSON에는 엔진이 덧붙인 Task와 deps를 **저장된 그대로** 넣는다 (Task 삭제·기존 Task의 deps 변경 금지. 새 Task는 goal review 시작 전까지 더할 수 있고, 그러면 goal-review의 deps·touches·allowed가 다시 계산된다). Task가 하나면 그 Task의 독립 리뷰가 Goal 리뷰다.
 - 설계 변경은 `goal update`의 `design`으로 반영한다. Goal review run이 한 번이라도 시작되면 design 변경은 거부된다. 설계를 바꿔야 하면 Goal을 닫고 새 Goal로 등록한다.
 - `theora run --start --project I:\project\igor-theora`를 **터미널 탭**에서 시작한다 (foreground). 플래그 없는 새 `theora run`은 정지로 뜬다. `--start`는 바로 실행, `--until <goal>[/<task>]`는 등록 순서 경계까지 실행이며 둘은 함께 주지 않는다. 자식 교체·실패 재시도는 실행 상태를 유지하고, 기본 정지는 부모 바이너리를 새로 띄울 때부터 적용된다. 바이너리를 다시 빌드하면 run을 재시작한다.
 

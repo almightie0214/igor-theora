@@ -32,33 +32,47 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 		if task.GoalID != goal.ID {
 			return fmt.Errorf("task %s belongs to a different goal", task.ID)
 		}
-		if err := checkNewTask(task); err != nil {
-			return fmt.Errorf("insert task %s: %w", task.ID, err)
-		}
-		data, err := encodeTaskPaths(task.Touches)
-		if err != nil {
-			return fmt.Errorf("encode touches: %w", err)
-		}
-		allowed, err := encodeTaskPaths(task.Allowed)
-		if err != nil {
-			return fmt.Errorf("encode allowed: %w", err)
-		}
-		_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,seq,created_at,updated_at)
-			SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, now, now)
-		if err != nil {
-			return fmt.Errorf("insert task %s: %w", task.ID, err)
+		if err := insertTask(ctx, tx, task, now); err != nil {
+			return err
 		}
 	}
 	for _, edge := range edges {
 		if edge.GoalID != goal.ID {
 			return fmt.Errorf("edge belongs to a different goal")
 		}
-		if _, err = tx.ExecContext(ctx, "INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES(?,?,?,?)", edge.GoalID, edge.SourceGoal(), edge.From, edge.To); err != nil {
-			return fmt.Errorf("insert edge: %w", err)
+		if err := insertEdge(ctx, tx, edge); err != nil {
+			return err
 		}
 	}
 	if err = tx.Commit(); err != nil {
 		return fmt.Errorf("commit goal: %w", err)
+	}
+	return nil
+}
+
+func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string) error {
+	if err := checkNewTask(task); err != nil {
+		return fmt.Errorf("insert task %s: %w", task.ID, err)
+	}
+	data, err := encodeTaskPaths(task.Touches)
+	if err != nil {
+		return fmt.Errorf("encode touches: %w", err)
+	}
+	allowed, err := encodeTaskPaths(task.Allowed)
+	if err != nil {
+		return fmt.Errorf("encode allowed: %w", err)
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO tasks(goal_id,id,title,spec,touches,allowed,status,attempt,blocked_reason,merged_commit,brief,seq,created_at,updated_at)
+		SELECT ?,?,?,?,?,?,?,?,NULLIF(?,''),NULLIF(?,''),?,COALESCE(MAX(seq),0)+1,?,? FROM tasks`, task.GoalID, task.ID, task.Title, task.Spec, string(data), string(allowed), task.Status, task.Attempt, task.BlockedReason, task.MergedCommit, task.Brief, now, now)
+	if err != nil {
+		return fmt.Errorf("insert task %s: %w", task.ID, err)
+	}
+	return nil
+}
+
+func insertEdge(ctx context.Context, tx *sql.Tx, edge graph.Edge) error {
+	if _, err := tx.ExecContext(ctx, "INSERT INTO task_edges(goal_id,from_goal,from_task,to_task) VALUES(?,?,?,?)", edge.GoalID, edge.SourceGoal(), edge.From, edge.To); err != nil {
+		return fmt.Errorf("insert edge: %w", err)
 	}
 	return nil
 }

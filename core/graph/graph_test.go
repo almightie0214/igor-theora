@@ -100,6 +100,33 @@ func TestStartableExcludesOverlappingTouches(t *testing.T) {
 	}
 }
 
+func TestWithGoalReview(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "g", ID: "a", Touches: []string{"./src/a/"}, Allowed: []string{"src/a/"}},
+		{GoalID: "g", ID: "b", Touches: []string{"src/b/"}, Allowed: []string{"src/b/"}},
+	}
+	edges := []Edge{{GoalID: "g", From: "a", To: "b"}}
+	out, links := WithGoalReview(tasks, edges)
+	if len(out) != 3 || len(links) != 3 || len(tasks) != 2 || len(edges) != 1 {
+		t.Fatalf("input mutation or missing review: %+v %+v", out, links)
+	}
+	review := out[2]
+	if review.ID != "goal-review" || review.Status != Pending || !reflect.DeepEqual(review.Touches, []string{"src/a/", "src/b/"}) || !reflect.DeepEqual(review.Allowed, review.Touches) {
+		t.Fatalf("review: %+v", review)
+	}
+	if err := Validate(out, links); err != nil {
+		t.Fatal(err)
+	}
+	again, againEdges := WithGoalReview(out, links)
+	if !reflect.DeepEqual(again, out) || !reflect.DeepEqual(againEdges, links) {
+		t.Fatal("explicit review must be unchanged")
+	}
+	single, singleEdges := WithGoalReview(tasks[:1], nil)
+	if !reflect.DeepEqual(single, tasks[:1]) || len(singleEdges) != 0 {
+		t.Fatal("single Task must not get a review")
+	}
+}
+
 func TestGoalStatus(t *testing.T) {
 	for _, tc := range []struct {
 		tasks []Task
