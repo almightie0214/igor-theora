@@ -79,3 +79,50 @@ func retroMetricsOutput(out io.Writer, metrics store.Metrics, asJSON bool) error
 	}
 	return w.Flush()
 }
+
+func retroAttemptsCommand(ctx context.Context, a arguments, cfg config.Config, out io.Writer, until time.Time) (code int, err error) {
+	duration, err := retroDuration(a.since)
+	if err != nil {
+		return 2, err
+	}
+	s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		return 1, err
+	}
+	defer func() {
+		err = errors.Join(err, s.Close())
+		if err != nil {
+			code = 1
+		}
+	}()
+	rows, err := s.AttemptLedger(ctx, until.Add(-duration), until)
+	if err != nil {
+		return 1, err
+	}
+	err = retroAttemptsOutput(out, rows, a.jsonOutput)
+	return resultCode(err), err
+}
+
+func retroAttemptsOutput(out io.Writer, rows []store.AttemptRow, asJSON bool) error {
+	if asJSON {
+		return json.NewEncoder(out).Encode(rows)
+	}
+	if len(rows) == 0 {
+		_, err := fmt.Fprintln(out, "해당 기간 attempt 없음")
+		return err
+	}
+	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
+	if _, err := fmt.Fprintln(w, "NO\tattempt\tmodels\trounds\toutcome\tfindings\trejected\timpl(unc/cached/out)\treview(unc/cached/out)\timpl_min\treview_min\tgate_min\twall_min\tspec\ttouches\tallowed\tdeps"); err != nil {
+		return err
+	}
+	for _, r := range rows {
+		if _, err := fmt.Fprintf(w, "G-%d/T-%d\t%d\t%s\t%d\t%s\t%d\t%d\t%d/%d/%d\t%d/%d/%d\t%.1f\t%.1f\t%.1f\t%.1f\t%d\t%d\t%d\t%d\n",
+			r.GoalSeq, r.TaskSeq, r.Attempt, strings.Join(r.Models, ","), r.Rounds, r.Outcome, r.Findings, r.Rejected,
+			r.Implement.Input-r.Implement.CachedInput, r.Implement.CachedInput, r.Implement.Output,
+			r.Review.Input-r.Review.CachedInput, r.Review.CachedInput, r.Review.Output,
+			r.ImplementMin, r.ReviewMin, r.GateMin, r.WallMin, r.SpecChars, r.Touches, r.Allowed, r.Deps); err != nil {
+			return err
+		}
+	}
+	return w.Flush()
+}
