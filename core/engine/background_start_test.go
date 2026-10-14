@@ -9,6 +9,7 @@ import (
 	"go/format"
 	"go/parser"
 	"go/token"
+	"strings"
 	"testing"
 )
 
@@ -24,9 +25,9 @@ func TestBackgroundStart(t *testing.T) {
 			woke := make(chan struct{}, 2)
 			e.deps.AfterWake = func() { woke <- struct{}{} }
 			var child context.Context
-			e.startBackground(parent, &e.designer, j, func(ctx context.Context) error {
+			e.startBackground(parent, &e.retro, j, func(ctx context.Context) error {
 				child = ctx
-				if e.designer != j || j.runID != 19 || j.chatID != 23 || j.turnID != 29 || j.cancel == nil || cap(j.done) != 1 {
+				if e.retro != j || j.runID != 19 || j.chatID != 23 || j.turnID != 29 || j.cancel == nil || cap(j.done) != 1 {
 					return errors.New("slot and metadata must be published before immediate work")
 				}
 				if ctx == parent || ctx.Err() != nil {
@@ -36,17 +37,17 @@ func TestBackgroundStart(t *testing.T) {
 			})
 			awaitSignal(t, woke)
 			// Wake follows delivery. The deferred cancel follows Wake, not collection.
-			if len(j.done) != 1 || len(e.wake) != 1 || e.designer != j {
+			if len(j.done) != 1 || len(e.wake) != 1 || e.retro != j {
 				t.Fatal("completion/wake missing or worker cleared slot")
 			}
 			awaitSignal(t, child.Done())
 			if child.Err() != context.Canceled || parent.Err() != nil {
 				t.Fatal("child context cleanup affected parent", child.Err(), parent.Err())
 			}
-			if err := collectBackground(&e.designer); err != want || e.designer != nil {
+			if err := collectBackground(&e.retro); err != want || e.retro != nil {
 				t.Fatal("completion changed", err, want)
 			}
-			if err := collectBackground(&e.designer); err != nil || len(j.done) != 0 || len(woke) != 0 {
+			if err := collectBackground(&e.retro); err != nil || len(j.done) != 0 || len(woke) != 0 {
 				t.Fatal("completion or wake delivered more than once", err)
 			}
 			select {
@@ -66,7 +67,7 @@ func TestBackgroundStartCancel(t *testing.T) {
 	started, woke := make(chan struct{}, 2), make(chan struct{}, 2)
 	e.deps.AfterWake = func() { woke <- struct{}{} }
 	var children [2]context.Context
-	slots := []**backgroundJob{&e.brief, &e.designer}
+	slots := []**backgroundJob{&e.brief, &e.retro}
 	jobs := []*backgroundJob{{runID: 31}, {runID: 37, chatID: 41, turnID: 43}}
 	for i, slot := range slots {
 		e.startBackground(parent, slot, jobs[i], func(ctx context.Context) error {
@@ -78,7 +79,7 @@ func TestBackgroundStartCancel(t *testing.T) {
 	}
 	awaitSignal(t, started)
 	awaitSignal(t, started)
-	if err := collectBackground(&e.designer); err != nil || e.designer != jobs[1] {
+	if err := collectBackground(&e.retro); err != nil || e.retro != jobs[1] {
 		t.Fatal("running slot changed", err)
 	}
 	jobs[0].cancel()
@@ -95,7 +96,7 @@ func TestBackgroundStartCancel(t *testing.T) {
 	// Parent cancellation still reaches the other worker, with the same error.
 	cancel()
 	awaitSignal(t, woke)
-	if err := collectBackground(&e.designer); err != context.Canceled || e.designer != nil {
+	if err := collectBackground(&e.retro); err != context.Canceled || e.retro != nil {
 		t.Fatal("parent cancel error changed", err)
 	}
 	if len(woke) != 0 {
@@ -109,7 +110,7 @@ func TestBackgroundStartWiring(t *testing.T) {
 		file, function, slot, metadata, work string
 	}{
 		{"brief.go", "startBrief", "brief", "&backgroundJob{runID: a.runID}", "e.runBrief(workCtx, a, *b)"},
-		{"designer.go", "startDesigner", "designer", "&backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}", "e.runDesigner(workCtx, a, *turn)"},
+		{"designer.go", "startDesignTurn", "slot", "&backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}", "e.runDesigner(workCtx, a, turn)"},
 		{"retro.go", "startRetro", "retro", "&backgroundJob{runID: a.runID}", "e.runRetro(workCtx, a, spec, runs, s.Limits.SharedPaths)"},
 		{"maestro.go", "startMaestro", "maestro", "&backgroundJob{runID: a.runID}", "e.runMaestroMode(workCtx, a, packet, false)"},
 		{"curator.go", "checkCurator", "curator", "&backgroundJob{runID: a.runID}", "e.runCurator(workCtx, a, batch, s)"},
@@ -136,7 +137,8 @@ func TestBackgroundStartWiring(t *testing.T) {
 			if len(call.Args) != 4 {
 				t.Fatal("startBackground must take context, slot, metadata and work")
 			}
-			for i, want := range []string{"ctx", "&e." + tc.slot, tc.metadata} {
+			slot := backgroundSlotSyntax(t, fset, fn, tc.slot)
+			for i, want := range []string{"ctx", slot, tc.metadata} {
 				if got := backgroundSyntax(t, fset, call.Args[i]); got != want {
 					t.Fatalf("argument %d = %s, want %s", i, got, want)
 				}
@@ -151,6 +153,16 @@ func TestBackgroundStartWiring(t *testing.T) {
 			}
 		})
 	}
+}
+
+func backgroundSlotSyntax(t *testing.T, fset *token.FileSet, fn *ast.FuncDecl, slot string) string {
+	if slot != "slot" {
+		return "&e." + slot
+	}
+	if !strings.Contains(backgroundSyntax(t, fset, fn.Body), "e.designers[turn.ChatID] = slot") {
+		t.Fatal("designer slot not published to chat map")
+	}
+	return "&slot"
 }
 
 func backgroundStartCall(t *testing.T, fset *token.FileSet, fn *ast.FuncDecl) *ast.CallExpr {

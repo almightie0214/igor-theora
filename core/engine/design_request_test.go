@@ -127,7 +127,7 @@ func checkDesignReviseAfterFailure(t *testing.T, f *fixture, turn store.DesignTu
 	f.tick()
 	f.tick()
 	last, err := f.db.LastRun(f.ctx, designRef(), "design")
-	if err != nil || last.ID != run.ID || f.e.designer != nil || f.provider.count("/designer") != 2 {
+	if err != nil || last.ID != run.ID || f.e.designers[turn.ChatID] != nil || f.provider.count("/designer") != 2 {
 		t.Fatal("failed revise reran automatically", last, err)
 	}
 	user := queueDesign(t, f, turn.ChatID, "이렇게 고쳐 주세요")

@@ -83,7 +83,8 @@ func testDesignContextLast(t *testing.T) {
 		} {
 			data, err := json.Marshal(event.value)
 			if err == nil {
-				err = f.db.AppendEvent(ctx, f.e.designer.runID, event.kind, string(data), f.clock.Now())
+				row := readDesignTurn(t, f, turn)
+				err = f.db.AppendEvent(ctx, row.RunID, event.kind, string(data), f.clock.Now())
 			}
 			if err != nil {
 				return codex.Response{}, err
