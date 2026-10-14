@@ -53,14 +53,14 @@ designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.
 
 ### 3.1 이어 가는 조건
 
-이번 턴 T의 직전 턴 P는 같은 대화에서 id가 T보다 작고 kind가 review가 아닌 것 중 가장 큰 턴이다 ([register-review §3.4](register-review.md#34-지적-반영-턴)). 다음을 모두 만족하면 이어 가고, 하나라도 아니면 지금처럼 새 packet으로 시작하며 WARN 한 줄(`design turn starts fresh`, chat·turn·prior run·reason)을 남긴다. reset하지 않는다.
+이번 턴 T의 직전 턴 P는 같은 대화에서 id가 T보다 작고 kind가 review가 아니며 error가 `설계자가 답하지 못했습니다`로 시작하지 않는 것 중 가장 큰 턴이다 ([register-review §3.4](register-review.md#34-지적-반영-턴), [designer-parallel §2.3](designer-parallel.md#23-설계자-이어-가기-조건을-넓힌다)). 다음을 모두 만족하면 이어 가고, 하나라도 아니면 지금처럼 새 packet으로 시작하며 WARN 한 줄(`design turn starts fresh`, chat·turn·prior run·reason)을 남긴다. reset하지 않는다.
 
 1. P가 있고 `P.RunID > 0`이다. 확인 턴(5.2)은 run이 없으므로 그다음 턴은 새 packet이다.
-2. P의 error가 `설계자가 답하지 못했습니다`로 시작하지 않는다. 답이 있거나, 한도 문구·정지 문구로 끝난 턴은 이어 간다(그 run이 읽은 것은 유효하다). 실패 원인이 대화 자체일 수 있는 오류 턴만 새로 시작한다.
+2. 실패 턴은 건너뛰고 마지막 정상 턴 P에서 이어 간다. P와 T 사이의 non-review 실패 턴은 `missed`로 모아 3.3 메시지에 표시한다. 실패 원인이 대화 자체일 수 있으므로 실패 턴의 run 대화는 쓰지 않는다. P가 없으면 새 packet이다. 답이 있거나, 한도 문구·정지 문구로 끝난 턴은 계속 P가 될 수 있다(그 run이 읽은 것은 유효하다).
 3. P run의 events로 `conversationFromEvents`가 대화를 돌려준다(found).
-4. 이번 spec의 provider가 P run의 **마지막 본 응답**(compaction delta 응답 제외, `conversationFromEvents`와 같은 기준)의 provider와 같다. 같은 provider 안의 모델·계정 변경은 이어 간다(기존 target 변경·계정 reasoning 규칙을 따른다).
+4. provider 일치 조건은 삭제한다. provider·모델·계정이 바뀌어도 이어 가며, reasoning은 요청마다 대상 provider의 것만 남기는 keep 규칙을 따른다([designer-parallel §2.2](designer-parallel.md#22-reasoning은-대상-provider가-만든-것만-남긴다-keep)). `PriorTarget`은 P run의 마지막 본 응답(compaction delta 응답 제외) target 그대로다.
 5. 복원한 대화에 3.3의 이어받기 메시지를 붙인 Items가 이번 spec의 `ContextTokens`에 들어간다. 판정은 기존 compaction 규칙의 두 단계다: (a) compaction 필요 여부와 상관없이 보호 입력 — `items[0]`·최신 `# Turn`·최신 완결 group·결과 없는 호출 group — 의 합이 low-water 안이다(`compactionFits`, `core/agent/compaction.go:49–57,83–85`). 지금 high-water 아래여도 tool 결과가 쌓이면 compaction이 돌고, 그때 보호 입력이 넘으면 반드시 실패하기 때문이다. (b) 지금 high-water 이상이면(`needsCompaction`과 같은 기준) `planCompaction`도 성공한다. agent는 이 판정을 `ContinuationFits(items, window) bool` 하나로 노출하고 engine은 요청 전에 부른다. 안 들어가면 새 packet이다. 새 packet은 창에 맞춰 첨부량을 다시 정한다(`core/engine/designer_packet.go:63–77`). 창 크기 비교나 턴에 저장된 `context_window`로 판정하지 않는다.
-6. T에 이미지 첨부가 없다(이어받기 메시지는 text만 붙는다, 1절).
+6. T의 이미지는 `designIncluded`가 고른 text가 아닌 첨부를 이어받기 메시지와 같은 user item의 `Images`(`RoundImages`)로 붙인다. 복원한 대화 items의 이미지와 이번 턴에 넣을 이미지의 합이 20개·15 MiB를 넘으면 새 packet으로 시작하고 WARN reason은 `images over request limit`이다. 새 packet은 기존처럼 오래된 이미지부터 뺀다. 이미지는 `inputChars`에 세지 않으므로 이 상한 판정은 조건 5와 별도로 한다.
 7. base가 바뀌었으면 `Git.ChangedFiles(P.BaseCommit, 이번 base)`가 성공한다. 오류이거나 P.BaseCommit이 비었으면 새 packet이다.
 
 ### 3.2 이어 가는 run의 spec
@@ -75,7 +75,8 @@ designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.
 - `## Base` — P run의 BaseCommit과 이번 base가 같으면 `main 그대로 (<12자>)`. 다르면 `main <old 12자>..<new 12자>`와 `ChangedFiles` 전체 목록, 끝에 `직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.` 목록을 자르지 않는다(자르면 빠진 파일이 바뀌었다는 근거가 없다).
 - `## Draft` — 지금 packet의 `# Draft`와 같은 내용(revision과 카드 원문, 없으면 `아직 없음`). 매 턴 보낸다. 직전 대화의 `save_draft` 인자는 compaction이나 결과 없는 호출 제거로 사라질 수 있어(`core/engine/conversation_events.go:21–56`, `core/agent/compaction_run.go:99–111`) 대화 안의 초안을 근거로 삼지 않는다.
 - `## Goals` — `designGoals` 그대로.
-- `## Message` — T의 메시지 원문. T의 text 첨부는 지금 packet과 같은 형식과 상한(`designIncluded`)으로 붙인다.
+- `## 답하지 못한 메시지` — `missed`가 있을 때만 `## Message` 앞에 넣는다. 시간 순으로 `- <턴 created_at RFC3339>: <text>`를 쓰고, 첨부가 있으면 그 줄 끝에 `(첨부 <n>개는 다시 보내지 않았다)`를 붙인다. 실패 턴의 첨부는 다시 보내지 않는다.
+- `## Message` — T의 메시지 원문. T의 text 첨부는 지금 packet과 같은 형식과 상한(`designIncluded`)으로 붙인다. 선택된 이미지 첨부는 이 메시지와 같은 user item의 `Images`로 보낸다.
 - `## Finish` — `designFinish` 본문 그대로.
 
 ### 3.4 compaction 보호

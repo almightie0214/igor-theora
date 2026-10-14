@@ -17,13 +17,8 @@ func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store
 	if err != nil {
 		return err
 	}
-	var prior store.DesignTurn
-	for _, row := range turns {
-		if row.Kind != "review" && row.ID < turn.ID && row.ID > prior.ID {
-			prior = row
-		}
-	}
-	conversation, target, base, reason := e.designPrior(ctx, prior, turn, spec.ProviderName)
+	prior, missed := designPrevious(turns, turn.ID)
+	conversation, target, base, reason := e.designPrior(ctx, prior)
 	if reason == "" {
 		files, err := e.deps.Store.DesignAttachments(ctx, turn.ChatID)
 		if err != nil {
@@ -35,13 +30,16 @@ func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store
 				current = append(current, file)
 			}
 		}
-		message, err := e.designTurnMessage(ctx, chat, turn, base, a.base, current, spec.ContextTokens)
+		message, images, err := e.designTurnMessage(ctx, chat, turn, base, a.base, current, missed, spec.ContextTokens)
 		if err != nil {
 			reason = err.Error()
+		} else if !designImagesFit(conversation.Items, images) {
+			reason = "images over request limit"
 		} else if !agent.ContinuationFits(append(append([]codex.Item(nil), conversation.Items...), codex.Item{Kind: "message", Role: "user", Text: message}), spec.ContextTokens) {
 			reason = "continuation input does not fit"
 		} else {
 			spec.Prior, spec.PriorTarget, spec.Continued, spec.RoundMessage = conversation, target, true, message
+			spec.RoundImages = images
 			return e.continuationNote(ctx, a, prior.RunID)
 		}
 	}
@@ -50,17 +48,9 @@ func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store
 	return err
 }
 
-func (e *Engine) designPrior(ctx context.Context, prior, turn store.DesignTurn, provider string) (*agent.Conversation, codex.TargetAccount, string, string) {
+func (e *Engine) designPrior(ctx context.Context, prior store.DesignTurn) (*agent.Conversation, codex.TargetAccount, string, string) {
 	if prior.ID == 0 || prior.RunID <= 0 {
 		return nil, codex.TargetAccount{}, "", "previous turn has no run"
-	}
-	if strings.HasPrefix(prior.Error, "설계자가 답하지 못했습니다") {
-		return nil, codex.TargetAccount{}, "", "previous turn failed"
-	}
-	for _, file := range turn.Attachments {
-		if file.Mime != "text/plain" {
-			return nil, codex.TargetAccount{}, "", "current turn has an image"
-		}
 	}
 	events, err := e.deps.Store.Events(ctx, prior.RunID)
 	if err != nil {
@@ -71,9 +61,6 @@ func (e *Engine) designPrior(ctx context.Context, prior, turn store.DesignTurn, 
 		return nil, codex.TargetAccount{}, "", fmt.Sprintf("previous conversation unavailable: %v", err)
 	}
 	target := designResponseTarget(events)
-	if target.Provider != provider {
-		return nil, target, "", "previous response provider differs"
-	}
 	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
 	if err != nil {
 		return nil, target, "", err.Error()
@@ -107,7 +94,7 @@ func designResponseTarget(events []store.Event) codex.TargetAccount {
 	return lastResponseTarget(responses, codex.TargetAccount{})
 }
 
-func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, turn store.DesignTurn, old, base string, files []store.DesignAttachment, window int) (string, error) {
+func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, turn store.DesignTurn, old, base string, files []store.DesignAttachment, missed []store.DesignTurn, window int) (string, []codex.Image, error) {
 	var out strings.Builder
 	fmt.Fprintf(&out, "# Turn\n지금: %s\n\n## Base\n", e.deps.Clock.Now().Format(time.RFC3339))
 	if old == base {
@@ -115,7 +102,7 @@ func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, t
 	} else {
 		changed, err := e.deps.Git.ChangedFiles(ctx, old, base)
 		if err != nil {
-			return "", fmt.Errorf("read changed design files: %w", err)
+			return "", nil, fmt.Errorf("read changed design files: %w", err)
 		}
 		fmt.Fprintf(&out, "main %.12s..%.12s\n", old, base)
 		for _, file := range changed {
@@ -126,7 +113,17 @@ func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, t
 	out.WriteString("\n## Draft\n" + designDraft(chat))
 	out.WriteString("\n## Goals\n")
 	if err := e.designGoals(ctx, &out); err != nil {
-		return "", err
+		return "", nil, err
+	}
+	if len(missed) > 0 {
+		out.WriteString("\n## 답하지 못한 메시지\n")
+		for _, row := range missed {
+			fmt.Fprintf(&out, "- %s: %s", row.CreatedAt.Format(time.RFC3339), row.Text)
+			if n := len(row.Attachments); n > 0 {
+				fmt.Fprintf(&out, " (첨부 %d개는 다시 보내지 않았다)", n)
+			}
+			out.WriteString("\n")
+		}
 	}
 	fmt.Fprintf(&out, "\n## Message\n%s\n", turn.Text)
 	finish := strings.Replace(designFinish, "# Finish", "## Finish", 1)
@@ -134,5 +131,42 @@ func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, t
 	included := designIncluded(files, designTextBudget(window, rest), max(0, window*27/25-rest))
 	out.WriteString(designAttachments(files, included, false))
 	out.WriteString(finish)
-	return out.String(), nil
+	var images []codex.Image
+	for _, file := range files {
+		if file.Mime != "text/plain" && included[file.ID] {
+			images = append(images, codex.Image{Mime: file.Mime, Data: file.Data})
+		}
+	}
+	return out.String(), images, nil
+}
+
+// DesignChat returns turns in id order; retain that order for missed messages.
+func designPrevious(turns []store.DesignTurn, id int64) (store.DesignTurn, []store.DesignTurn) {
+	var prior store.DesignTurn
+	var missed []store.DesignTurn
+	for _, row := range turns {
+		if row.Kind == "review" || row.ID >= id {
+			continue
+		}
+		if strings.HasPrefix(row.Error, "설계자가 답하지 못했습니다") {
+			missed = append(missed, row)
+		} else {
+			prior, missed = row, nil
+		}
+	}
+	return prior, missed
+}
+
+func designImagesFit(items []codex.Item, images []codex.Image) bool {
+	count, size := len(images), 0
+	for _, image := range images {
+		size += len(image.Data)
+	}
+	for _, item := range items {
+		count += len(item.Images)
+		for _, image := range item.Images {
+			size += len(image.Data)
+		}
+	}
+	return count <= 20 && size <= designImageBytes
 }
