@@ -23,7 +23,6 @@ type Usage struct { Input, Output, CachedInput int }
 items = prior가 있으면 그 items + [this round 메시지], 없으면 [task packet(user message)]
 loop:
   if 예산 초과(§7.6) → run 실패 budget_exhausted
-  implement run의 미결 방향 점검(§17.28-2)을 동기로 실행; nudge는 # Direction check user message 추가 (compaction 전)
   resp = provider.Complete(instructions=§7.7 순서, items, tools)
   items += resp.Items
   usage 누적, events에 기록
@@ -32,9 +31,9 @@ loop:
   if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
   for call in calls (순서대로, 병렬 없음):
      if call.Name == skill → 이번 run에 읽은 skill 본문을 반환 (§7.3), 계속
-     if call.Name == submit → 방향 점검(§17.28-2); nudge면 tool_error 출력과 # Direction check를 붙이고 다음 요청 (뒤의 call 무시)
      if call.Name == submit/submit_review/ask_user/ok/nudge → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
      out = tool 실행 (§7.3) ; items += function_call_output(out)
+     implement run의 성공한 쓰기 직후 규칙 판정(§17.28-7); 위반은 note로 기록하고 반복 끝에 한 # Direction check user message로 알림
   무진전 검사(§7.6)
 ```
 
@@ -126,6 +125,6 @@ implement의 토큰·시간 한도(`Budget: "limit"`) 도달은 attempt를 소�
   6. `# Operator answer` (있으면) 질문과 답
   7. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`
 - fix round는 새 packet이 아니라 같은 대화에 붙는 **round 메시지**다: `# Round <n>` 제목 아래 gate 출력 또는 findings(번호 붙임), 그리고 "각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라".
-- implement run의 방향 점검(§17.28-2)이 text를 돌려주면 다음 요청 전에 user message `# Direction check` + 빈 줄 + text를 붙인다. finding이 아니며 `dispositions`에 넣지 않고 무진전 판정을 초기화하지 않는다.
+- implement run의 규칙 알림(§17.28-7)은 역할 설정과 무관하게 성공한 쓰기 직후 판정한다. `allowed`(허용 경로 밖 쓰기)·`test_deleted`(기존 테스트 선언 삭제·개명) 각각 run당 한 번이며, 같은 반복의 위반은 다음 요청 전에 user message `# Direction check` + 빈 줄 + 고정 문장들을 줄바꿈으로 잇는다. note는 `{"watch":{"rule":"<이름>","detail":"<푼 상대 경로>","names":[…]}}` (`names`는 `test_deleted`만)이다. 거부·tool 오류는 판정하지 않으며 읽기 오류는 WARN 뒤 그 규칙만 생략한다. finding이 아니며 `dispositions`에 넣지 않고 무진전 판정을 초기화하지 않는다.
 - reviewer packet의 `# Repository`에는 `base..candidate` diff 통계(`git diff --stat`), gate 결과 요약, 그리고 `touches` 밖에서 바뀐 파일 목록(있으면 `# Changes outside declared touches`)이 추가된다. implementer의 `submit` summary는 **`# Implementer claims`** 제목으로 넣되 "검증 대상이지 사실이 아니다"를 명시한다. round≥2에는 `# Prior findings` 아래 이전 findings와 dispositions를 번호 그대로 넣고 "해결 여부를 먼저 판정하라. 거절 사유가 타당하면 닫고, 아니면 같은 번호로 다시 올려라. 새 finding은 blocking만 올린다"를 붙인다.
 

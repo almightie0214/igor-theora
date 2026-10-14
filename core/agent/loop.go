@@ -29,6 +29,7 @@ type loop struct {
 	lastTarget                 codex.TargetAccount
 	requests                   requestLog
 	watch                      watchState
+	rules                      ruleState
 	directionHeld              bool
 }
 
@@ -332,6 +333,7 @@ func (l *loop) message(text string) {
 }
 
 func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
+	defer l.ruleMessage()
 	count := 0
 	start := len(l.result.Conversation.Items) - len(items)
 	for index, call := range items {
@@ -392,7 +394,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	// An empty draft-save result is still an executed action, not a file tool.
 	if out == "" && !done && err == nil && !(l.spec.Role == "designer" && call.Name == "save_draft") {
 		var denied bool
-		out, denied = executeTool(ctx, l.spec, call)
+		out, denied = executeToolObserved(ctx, l.spec, call, &l.rules)
 		if denied {
 			l.denials++
 		}
@@ -400,19 +402,30 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 			l.watch.lines += writtenLines(call)
 		}
 	}
+	if sinkErr := l.finishCall(call, out, text); sinkErr != nil {
+		return false, sinkErr
+	}
+	return done, err
+}
+
+// finishCall records the tool result before its rule notes and advice.
+func (l *loop) finishCall(call codex.Item, out, text string) error {
 	limit := 64 << 10
 	if call.Name == "diff" {
 		limit = 512 << 10
 	}
 	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(out, limit)}
 	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
-	if sinkErr := l.emit(ToolResult, item); sinkErr != nil {
-		return false, sinkErr
+	if err := l.emit(ToolResult, item); err != nil {
+		return err
+	}
+	if err := l.ruleNotes(); err != nil {
+		return err
 	}
 	if text != "" {
 		l.message("# Direction check\n\n" + text)
 	}
-	return done, err
+	return nil
 }
 
 // acceptTerminal checks direction before an implementer's submit is accepted.

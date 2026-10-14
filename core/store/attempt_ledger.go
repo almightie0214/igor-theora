@@ -1,0 +1,196 @@
+package store
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"math"
+	"slices"
+	"time"
+	"unicode/utf8"
+)
+
+// AttemptRow combines attempt labels, costs and the Task's current features.
+type AttemptRow struct {
+	Goal         string    `json:"goal"`
+	Task         string    `json:"task"`
+	GoalSeq      int       `json:"goal_seq"`
+	TaskSeq      int       `json:"task_seq"`
+	Attempt      int       `json:"attempt"`
+	Models       []string  `json:"models"`
+	Rounds       int       `json:"rounds"`
+	Outcome      string    `json:"outcome"`
+	Findings     int       `json:"findings"`
+	Rejected     int       `json:"rejected"`
+	Implement    Usage     `json:"implement"`
+	Review       Usage     `json:"review"`
+	Other        Usage     `json:"other"`
+	ImplementMin float64   `json:"implement_min"`
+	ReviewMin    float64   `json:"review_min"`
+	GateMin      float64   `json:"gate_min"`
+	WallMin      float64   `json:"wall_min"`
+	SpecChars    int       `json:"spec_chars"`
+	Touches      int       `json:"touches"`
+	Allowed      int       `json:"allowed"`
+	Deps         int       `json:"deps"`
+	FirstRun     time.Time `json:"first_run"`
+	LastRun      time.Time `json:"last_run"`
+}
+
+type attemptTask struct {
+	row     AttemptRow
+	status  string
+	attempt int
+}
+
+type attemptTaskKey struct{ goal, task string }
+
+// AttemptLedger selects attempts by their first start in the inclusive window.
+// All of an attempt's runs contribute, even if they end outside the window.
+func (s *Store) AttemptLedger(ctx context.Context, since, until time.Time) (ledger []AttemptRow, err error) {
+	if since.After(until) {
+		return nil, fmt.Errorf("attempt ledger: since must not follow until")
+	}
+	tx, err := s.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return nil, fmt.Errorf("begin attempt ledger: %w", err)
+	}
+	defer rollback(tx, &err)
+	tasks, err := readAttemptTasks(ctx, tx)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := readAttemptRows(ctx, tx, tasks, until)
+	if err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(); err != nil {
+		return nil, fmt.Errorf("finish attempt snapshot: %w", err)
+	}
+	ledger = make([]AttemptRow, 0, len(rows))
+	for _, row := range rows {
+		if row.FirstRun.Before(since) || row.FirstRun.After(until) {
+			continue
+		}
+		row.WallMin = row.LastRun.Sub(row.FirstRun).Minutes()
+		for _, minutes := range []*float64{&row.ImplementMin, &row.ReviewMin, &row.GateMin, &row.WallMin} {
+			*minutes = math.Round(*minutes*10) / 10
+		}
+		ledger = append(ledger, row)
+	}
+	slices.SortStableFunc(ledger, func(a, b AttemptRow) int { return a.FirstRun.Compare(b.FirstRun) })
+	return ledger, nil
+}
+
+func readAttemptTasks(ctx context.Context, tx *sql.Tx) (map[attemptTaskKey]attemptTask, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,COALESCE(g.seq,0),COALESCE(t.seq,0),t.status,t.attempt,t.spec,
+		json_array_length(t.touches),json_array_length(t.allowed),
+		(SELECT COUNT(*) FROM task_edges e WHERE e.goal_id=t.goal_id AND e.to_task=t.id)
+		FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE g.id NOT IN `+reservedGoals)
+	if err != nil {
+		return nil, fmt.Errorf("query attempt tasks: %w", err)
+	}
+	defer rows.Close()
+	tasks := make(map[attemptTaskKey]attemptTask)
+	for rows.Next() {
+		var task attemptTask
+		var spec string
+		r := &task.row
+		if err := rows.Scan(&r.Goal, &r.Task, &r.GoalSeq, &r.TaskSeq, &task.status, &task.attempt, &spec, &r.Touches, &r.Allowed, &r.Deps); err != nil {
+			return nil, fmt.Errorf("read attempt task: %w", err)
+		}
+		r.SpecChars = utf8.RuneCountInString(spec)
+		tasks[attemptTaskKey{r.Goal, r.Task}] = task
+	}
+	return tasks, rows.Err()
+}
+
+func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]attemptTask, until time.Time) ([]AttemptRow, error) {
+	rows, err := tx.QueryContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,task_id,attempt,id")
+	if err != nil {
+		return nil, fmt.Errorf("query attempt runs: %w", err)
+	}
+	defer rows.Close()
+	var ledger []AttemptRow
+	for rows.Next() {
+		run, err := scanRun(rows)
+		if err != nil {
+			return nil, err
+		}
+		if len(ledger) == 0 || !ledger[len(ledger)-1].contains(run) {
+			task := tasks[attemptTaskKey{run.GoalID, run.TaskID}]
+			row := task.row
+			row.Attempt, row.Models, row.Outcome = run.Attempt, []string{}, "interrupted"
+			if (task.status == "ready" || task.status == "running") && task.attempt == run.Attempt {
+				row.Outcome = "open"
+			}
+			ledger = append(ledger, row)
+		}
+		if err := ledger[len(ledger)-1].addRun(run, until); err != nil {
+			return nil, err
+		}
+	}
+	return ledger, rows.Err()
+}
+
+func (r AttemptRow) contains(run Run) bool {
+	return r.Goal == run.GoalID && r.Task == run.TaskID && r.Attempt == run.Attempt
+}
+
+func (r *AttemptRow) addRun(run Run, until time.Time) error {
+	if r.FirstRun.IsZero() || run.StartedAt.Before(r.FirstRun) {
+		r.FirstRun = run.StartedAt
+	}
+	end := run.FinishedAt
+	if end.IsZero() {
+		end = until
+	}
+	if end.After(r.LastRun) {
+		r.LastRun = end
+	}
+	minutes := end.Sub(run.StartedAt).Minutes()
+	usage := &r.Other
+	switch run.Stage {
+	case "implement":
+		usage = &r.Implement
+		r.ImplementMin += minutes
+		r.Rounds = max(r.Rounds, run.Round)
+		if run.Model != "" && !slices.Contains(r.Models, run.Model) {
+			r.Models = append(r.Models, run.Model)
+		}
+	case "review":
+		usage = &r.Review
+		r.ReviewMin += minutes
+		if run.Failure == "review_rejected" {
+			r.Rejected++
+		}
+	case "gate":
+		r.GateMin += minutes
+	}
+	usage.Input += run.Usage.Input
+	usage.CachedInput += run.Usage.CachedInput
+	usage.Output += run.Usage.Output
+	return r.addRunOutcome(run)
+}
+
+func (r *AttemptRow) addRunOutcome(run Run) error {
+	var result struct {
+		Verdict  string            `json:"verdict"`
+		Findings []json.RawMessage `json:"findings"`
+	}
+	if (run.Stage == "review" || run.Stage == "goal_review") && run.Result != "" {
+		if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
+			return fmt.Errorf("attempt run %d result: %w", run.ID, err)
+		}
+	}
+	if run.Stage == "review" {
+		r.Findings += len(result.Findings)
+	}
+	if run.Status == "succeeded" && (run.Stage == "merge" || run.Stage == "goal_review" && result.Verdict == "pass") {
+		r.Outcome = "merged"
+	} else if r.Outcome != "merged" && run.Status == "failed" {
+		r.Outcome = string(run.Failure)
+	}
+	return nil
+}
