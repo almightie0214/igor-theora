@@ -530,7 +530,7 @@ func TestConsoleDesignRegisterLocks(t *testing.T) {
 }
 
 func TestConsoleDesignFlow(t *testing.T) {
-	dir, s, _, h := writeConsole(t)
+	dir, s, c, h := writeConsole(t)
 	r := designPost(h, "/design/send", 0, 0, "새 대화")
 	designStatus(t, r, 200, "")
 	var ids struct{ Chat, Turn int64 }
@@ -548,15 +548,12 @@ func TestConsoleDesignFlow(t *testing.T) {
 	if chat["revision"] != float64(1) || v["draft"].(map[string]any)["design"] != strings.Repeat("D", 70000) || v["turns"].([]any)[0].(map[string]any)["answer"] != "답과 **초안**" {
 		t.Fatal(v)
 	}
-	designEngineOffer(t, dir, s, ids.Chat)
-	proposal := designRead(t, h, path)["turns"].([]any)[1].(map[string]any)
-	if proposal["draft_action"].(map[string]any)["action"] != "register" || !strings.Contains(proposal["answer"].(string), "`등록 g r1`") {
-		t.Fatal(proposal)
+	designEngineOffer(t, dir, s, c, ids.Chat)
+	turns := designRead(t, h, path)["turns"].([]any)
+	proposal := turns[1].(map[string]any)
+	if strings.Contains(proposal["answer"].(string), "확인 문구") || !strings.Contains(proposal["answer"].(string), "r1 설계 리뷰를 시작합니다.") || len(turns) != 3 || !strings.Contains(turns[2].(map[string]any)["answer"].(string), "설계 리뷰 r1: PASS.") {
+		t.Fatal(turns)
 	}
-	if _, err := s.Goal(context.Background(), "g"); err == nil {
-		t.Fatal("proposal registered without confirmation")
-	}
-	designStatus(t, designPost(h, "/design/send", ids.Chat, 0, "등록 g r1"), 200, "")
 	assertDesignGoal(t, s, card)
 	for _, chat := range []map[string]any{designRead(t, h, path)["chat"].(map[string]any), designRead(t, h, "/api/design")["chats"].([]any)[0].(map[string]any)} {
 		if chat["goal_id"] != "g" || chat["status"] != "등록됨" || chat["goal_seq"].(float64) <= 0 {
@@ -566,8 +563,8 @@ func TestConsoleDesignFlow(t *testing.T) {
 	designStatus(t, designPost(h, "/design/send", ids.Chat, 0, "again"), 409, "이미 등록된 대화")
 }
 
-// Run a real engine with a scripted provider, then stop it before confirmation.
-func designEngineOffer(t *testing.T, dir string, s *store.Store, chat int64) {
+// Run a real engine from a registration request through reviewer PASS.
+func designEngineOffer(t *testing.T, dir string, s *store.Store, c *consoleControl, chat int64) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	_, turn, err := s.AddDesignTurn(ctx, chat, store.DesignTurnInput{Text: "등록하자"}, time.Now())
@@ -592,12 +589,33 @@ func designEngineOffer(t *testing.T, dir string, s *store.Store, chat int64) {
 	}
 	roles := filepath.Join(dir, ".theora", "roles")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Discuss and propose draft actions. ", 150))
-	provider := tellScript(func(context.Context, codex.Request) (codex.Response, error) {
+	writeTestFile(t, filepath.Join(roles, "reviewer", "agent.md"), strings.Repeat("Review saved design independently. ", 150))
+	provider := tellScript(func(ctx context.Context, req codex.Request) (codex.Response, error) {
+		if req.Model == "reviewer" {
+			_, turns, err := s.DesignChat(ctx, chat)
+			if err != nil || len(turns) != 3 || turns[2].Kind != "review" || turns[1].DraftAction == nil || strings.Contains(turns[1].Answer, "확인 문구") {
+				t.Error("request did not create review", turns, err)
+			}
+			if _, err := s.Goal(ctx, "g"); !errors.Is(err, store.ErrGoalNotFound) {
+				t.Error("registered before PASS", err)
+			}
+			if _, err := s.BeginDesignDecision(ctx, chat, store.DesignTurnInput{Text: "등록 g r1"}, time.Now()); !errors.Is(err, store.ErrDesignTurnPending) {
+				t.Error("review did not block confirmation", err)
+			}
+			return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "function_call", Name: "submit_review", CallID: "review", Arguments: `{"verdict":"pass","summary":"검증됨","findings":[],"prior":[]}`}}}, nil
+		}
 		return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "function_call", Name: "reply", CallID: "proposal", Arguments: `{"text":"등록 제안","draft_action":{"action":"register","revision":1,"goal":"g"}}`}}}, nil
 	})
 	role := engine.Role{Provider: "codex", Model: "designer", ContextTokens: 166667}
 	ticks := make(chan struct{}, 16)
-	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: wakeClock{}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role, Designer: role}, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }})
+	reviewer := role
+	reviewer.Model = "reviewer"
+	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: wakeClock{}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: reviewer, Maestro: role, Designer: role}, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }, AfterTick: func() { ticks <- struct{}{} }, RegisterGoal: func(ctx context.Context, card []byte) (string, error) {
+		warning, err := registerGoalCard(ctx, dir, c.issues, s, card)
+		// Do not admit the new Goal's Tasks: this test ends at registration.
+		cancel()
+		return warning, err
+	}})
 	done := make(chan error, 1)
 	go func() { done <- e.Run(ctx) }()
 	defer func() {
@@ -613,21 +631,14 @@ func designEngineOffer(t *testing.T, dir string, s *store.Store, chat int64) {
 	}()
 	for {
 		awaitSignal(t, ticks)
-		_, turns, err := s.DesignChat(ctx, chat)
+		stored, turns, err := s.DesignChat(context.Background(), chat)
 		if err != nil {
 			t.Fatal(err)
 		}
-		last := turns[len(turns)-1]
-		if last.ID != turn {
-			t.Fatal(last)
+		if turns[1].ID != turn || turns[1].Error != "" || turns[len(turns)-1].Error != "" {
+			t.Fatal(turns)
 		}
-		if last.Error != "" {
-			t.Fatal(last)
-		}
-		if last.Answer != "" {
-			if last.DraftAction == nil {
-				t.Fatal(last)
-			}
+		if stored.GoalID == "g" {
 			return
 		}
 	}

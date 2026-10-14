@@ -113,9 +113,11 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
 			"save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
-			"A proposal is not user confirmation, and user confirmation is not a successful execution result.", "등록 <goal-id> r<revision>", "초안삭제 r<revision>", "Ask again if the target or intent is unclear", "Never say the Goal was registered or the draft deleted before a successful execution result.", "There is no write_file, edit_file, run or read_output.",
+			"A deletion proposal is not user confirmation, and user confirmation is not a successful execution result.", "초안삭제 r<revision>", "Ask again if the target or intent is unclear", "Never say the Goal was registered or the draft deleted before a successful execution result.", "There is no write_file, edit_file, run or read_output.",
+			"propose draft_action register as a review request, not a registration result", "independent reviewer PASS leads directly to engine registration of that revision", "Do not instruct the person to type a registration confirmation phrase", "Distinguish review request, review PASS and registration success",
+			"`# Review findings`", "fix blocking findings", "save_draft and propose register with the new revision", "each finding number's fix or reason for not fixing it", "changes `## 0. 결과` or requires user choices (screens, wording, names or cost)", "ask the person without a proposal", "If you disagree with a finding, ask the person with evidence", "Do not resave an identical draft to evade that rule",
 			"Call skill with sketch-review only when the person requests a draft check or you substantially revised the draft in this turn, never for a registration or deletion request.",
-			"For registration or deletion requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision and the effect (registration publishes the design on main before Tasks start, with issue warnings leaving the Goal waiting; deletion empties only the draft), propose draft_action and explain the exact confirmation phrase, and ask which draft or action is intended if the request is ambiguous.",
+			"For registration or deletion requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision.",
 		},
 		"briefer":    {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것"},
 		"babysitter": {"written_200", "submit", "Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
@@ -142,7 +144,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			}
 		}
 		if role == "designer" {
-			for _, word := range []string{"brainstorm", "## 0. 관측", "registration button"} {
+			for _, word := range []string{"brainstorm", "## 0. 관측", "registration button", "등록 <goal-id> r<revision>"} {
 				if strings.Contains(string(data), word) {
 					t.Errorf("designer contract contains obsolete %q", word)
 				}

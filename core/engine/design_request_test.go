@@ -1,0 +1,302 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestDesignRegisterRequestsReview(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"register", "delete", "revision mismatch", "goal mismatch", "no draft", "none"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "등록 또는 삭제")
+			if mode != "no draft" {
+				if _, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(draftGoal("draft"))), f.clock.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a := proposalForMode(mode)
+			f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				args := map[string]any{"text": "제안 답"}
+				if a != nil {
+					args["draft_action"] = a
+				}
+				return response(toolCall("reply", args)), nil
+			})
+			runDesignRequest(t, f)
+			checkProposalAnswer(t, f, turn, mode, a)
+			_, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if mode == "register" {
+				if len(turns) != 2 || turns[1].Kind != "review" || turns[1].Answer != "" || turns[1].Error != "" {
+					t.Fatal(turns)
+				}
+				if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignTurnPending) {
+					t.Fatal(err)
+				}
+			} else if len(turns) != 1 {
+				t.Fatal("unexpected next turn", turns)
+			}
+		})
+	}
+	t.Run("transaction", testDesignRequestTransaction)
+	t.Run("reset", testDesignRequestReset)
+}
+
+func runDesignRequest(t *testing.T, f *fixture) {
+	if err := f.e.startDesigner(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	finishDesigner(t, f)
+}
+
+func testDesignRequestTransaction(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "등록")
+	if _, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(draftGoal("draft"))), f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`CREATE TRIGGER reject_review_turn BEFORE INSERT ON design_turns WHEN NEW.kind='review' BEGIN SELECT RAISE(ABORT,'review insert failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "제안 답", "draft_action": proposalForMode("register")})), nil
+	})
+	if err := f.e.startDesigner(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	awaitDesignerError(t, f)
+	_, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
+	if err != nil || len(turns) != 1 || turns[0].Answer != "" || turns[0].DraftAction != nil {
+		t.Fatal("reply published without next turn", turns, err)
+	}
+}
+
+func testDesignRequestReset(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "옛 등록 제안")
+	card := []byte(briefJSON(draftGoal("draft")))
+	if _, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, card, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := &agent.MaestroResult{Text: "등록 draft r1", DraftAction: proposalForMode("register")}
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, id, value.Text, store.DesignTurnMeta{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if err := f.e.resetDesigner(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+		chat, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
+		if err != nil || chat.Revision != 2 || string(chat.Draft) != string(card) || len(turns) != 1 {
+			t.Fatal(chat, turns, err)
+		}
+		if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignDraftChanged) {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestDesignReviewSameRevision(t *testing.T) {
+	t.Parallel()
+	t.Run("latest result", testDesignRequestLatest)
+	for _, revised := range []bool{false, true} {
+		t.Run(fmt.Sprint(revised), func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesignReview(t, f, 0, proposalForMode("register"))
+			f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return designReviewResponse(), nil })
+			runDesignRequest(t, f)
+			f.provider.set("/designer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+				if revised && n == 0 {
+					return response(toolCall("save_draft", map[string]any{"design": "새 판본", "goal": draftGoal("draft")})), nil
+				}
+				revision := int64(1)
+				if revised {
+					revision = 2
+				}
+				return response(toolCall("reply", map[string]any{"text": "답", "draft_action": agent.DraftAction{Action: "register", Goal: "draft", Revision: revision}})), nil
+			})
+			runDesignRequest(t, f)
+			chat, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
+			if err != nil || chat.GoalID != "" || f.provider.count("/reviewer") != 1 {
+				t.Fatal(chat, err)
+			}
+			last := turns[len(turns)-1]
+			if revised {
+				if chat.Revision != 2 || last.Kind != "review" || turns[len(turns)-2].DraftAction == nil {
+					t.Fatal(chat, turns)
+				}
+			} else {
+				if last.Kind != "revise" || last.DraftAction != nil || chat.Pending || last.Answer != "답\n\n초안 r1은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요." {
+					t.Fatal(chat, turns)
+				}
+				if _, err := f.db.BeginDesignDecision(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "등록 draft r1"}, f.clock.Now()); !errors.Is(err, store.ErrDesignProposalAbsent) {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func testDesignRequestLatest(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesignReview(t, f, 0, proposalForMode("register"))
+	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return designReviewResponse(), nil })
+	runDesignRequest(t, f)
+	revise, err := f.db.PendingDesignTurn(f.ctx)
+	if err != nil || revise == nil {
+		t.Fatal(revise, err)
+	}
+	// Seed a second historical request on the same revision. The latest PASS
+	// failed to register; an older changes_requested must not block a new review.
+	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Round: 2, StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	value := &agent.MaestroResult{Text: "두 번째 요청", DraftAction: proposalForMode("register")}
+	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.AnswerDesignTurnThen(f.ctx, revise.ID, id, value.Text, store.DesignTurnMeta{}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "리뷰 요청"}); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(1, 2), nil })
+	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) { return "", errors.New("등록 실패") }
+	runDesignRequest(t, f)
+	request := queueDesign(t, f, turn.ChatID, "다시 등록하자")
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "제안 답", "draft_action": proposalForMode("register")})), nil
+	})
+	runDesignRequest(t, f)
+	checkProposalAnswer(t, f, request, "register", proposalForMode("register"))
+	next, err := f.db.PendingDesignTurn(f.ctx)
+	if err != nil || next == nil || next.Kind != "review" || f.provider.count("/reviewer") != 2 {
+		t.Fatal(next, err)
+	}
+}
+
+func TestDesignReviseContinues(t *testing.T) {
+	t.Parallel()
+	for _, fresh := range []bool{false, true} {
+		t.Run(fmt.Sprint(fresh), func(t *testing.T) {
+			t.Parallel()
+			testDesignReviseContinues(t, fresh)
+		})
+	}
+}
+
+func testDesignReviseContinues(t *testing.T, fresh bool) {
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "저장하고 등록하자")
+	requests := make(chan codex.Request, 4)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		requests <- req
+		r := response(toolCall("reply", map[string]any{"text": "설계자 제안", "draft_action": agent.DraftAction{Action: "register", Goal: "draft", Revision: int64(n/2 + 1)}}))
+		if n%2 == 0 {
+			r = response(toolCall("save_draft", map[string]any{"design": fmt.Sprintf("설계 판본 %d", n/2+1), "goal": draftGoal("draft")}))
+		}
+		r.Provider, r.Model = req.Provider, req.Model
+		return r, nil
+	})
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return designReviewResponse(), nil
+		}
+		requireText(t, req.Items[0].Text, "설계 판본 2", "# Prior findings", "結果を訂正", "설계자 제안")
+		return passReview(1, 2), nil
+	})
+	runDesignRequest(t, f)
+	<-requests
+	last := <-requests
+	first := readDesignTurn(t, f, turn)
+	runDesignRequest(t, f)
+	revise, err := f.db.PendingDesignTurn(f.ctx)
+	if err != nil || revise == nil || revise.Kind != "revise" {
+		t.Fatal(revise, err)
+	}
+	checkDesignReviewChanges(t, f, store.DesignTurn{ID: revise.ID - 1, ChatID: turn.ChatID})
+	if fresh {
+		f.e.deps.Roles.Designer.Provider = "claude"
+	}
+	runDesignRequest(t, f)
+	next := <-requests
+	<-requests
+	checkDesignReviseRequest(t, f, *revise, first, last, next, fresh)
+	checkDesignReviewPacketTitles(t, f, turn.ChatID)
+	calls := 0
+	f.e.deps.RegisterGoal = func(ctx context.Context, card []byte) (string, error) {
+		calls++
+		return "", addRegistrationCard(ctx, f.db, card)
+	}
+	runDesignRequest(t, f)
+	chat, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
+	goal, goalErr := f.db.Goal(f.ctx, "draft")
+	if err != nil || goalErr != nil || chat.GoalID != "draft" || chat.Revision != 2 || goal.Design != "설계 판본 2" || calls != 1 || len(turns) != 4 || !strings.Contains(turns[3].Answer, "설계 리뷰 r2: PASS.") {
+		t.Fatal(chat, turns, goal, calls, err, goalErr)
+	}
+}
+
+func checkDesignReviseRequest(t *testing.T, f *fixture, revise, first store.DesignTurn, last, next codex.Request, fresh bool) {
+	priorID := first.RunID
+	if fresh {
+		priorID = 0
+		if len(next.Items) != 1 {
+			t.Fatal("expected a fresh packet", next.Items)
+		}
+		requireText(t, next.Items[0].Text, "## 설계 리뷰 요청 ", "## 리뷰 결과 ", "# Message\n"+revise.Text+"\n")
+	} else {
+		if len(next.Items) <= len(last.Items) || briefJSON(next.Items[:len(last.Items)]) != briefJSON(last.Items) {
+			t.Fatalf("revise lost designer request prefix: lengths %d/%d, logs=%s", len(next.Items), len(last.Items), f.log.String())
+		}
+		requireText(t, next.Items[len(next.Items)-1].Text, "## Message\n"+revise.Text+"\n")
+	}
+	if strings.Contains(next.Items[0].Text, "# Design review\n") {
+		t.Fatal("revise consumed reviewer conversation", next.Items)
+	}
+	row := readDesignTurn(t, f, revise)
+	events, err := f.db.Events(f.ctx, row.RunID)
+	if err != nil || continuedNote(events) != priorID || row.DraftAction == nil || row.DraftAction.Revision != 2 {
+		t.Fatal(row, events, err)
+	}
+}
+
+func checkDesignReviewPacketTitles(t *testing.T, f *fixture, chat int64) {
+	next, err := f.db.PendingDesignTurn(f.ctx)
+	if err != nil || next == nil || next.ChatID != chat {
+		t.Fatal(next, err)
+	}
+	packet, _, err := f.e.designPacket(f.ctx, *next, 166667)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, packet, "## 설계 리뷰 요청 ", "## 리뷰 결과 ", "## 리뷰 지적 ", "## 설계자 ", "# Review findings")
+}

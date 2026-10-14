@@ -34,19 +34,7 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 		if prior.ID >= turn.ID || (prior.Answer == "" && prior.Error == "") {
 			continue
 		}
-		answer, at := prior.Answer, prior.AnsweredAt
-		if prior.Error != "" {
-			answer, at = prior.Error, prior.CreatedAt
-		}
-		names := make([]string, len(prior.Attachments))
-		for i, file := range prior.Attachments {
-			names[i] = file.Name
-		}
-		attached := ""
-		if len(names) > 0 {
-			attached = "\n(첨부: " + strings.Join(names, ", ") + ")"
-		}
-		blocks = append(blocks, fmt.Sprintf("## 사용자 %s\n%s%s\n\n## 설계자 %s\n%s\n\n", prior.CreatedAt.Format(time.RFC3339), prior.Text, attached, at.Format(time.RFC3339), answer))
+		blocks = append(blocks, designConversationBlock(prior))
 	}
 	out.WriteString(designConversation(blocks))
 	out.WriteString("\n# Draft\n")
@@ -67,6 +55,29 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 		}
 	}
 	return out.String(), images, nil
+}
+
+func designConversationBlock(turn store.DesignTurn) string {
+	answer, at := turn.Answer, turn.AnsweredAt
+	if turn.Error != "" {
+		answer, at = turn.Error, turn.CreatedAt
+	}
+	names := make([]string, len(turn.Attachments))
+	for i, file := range turn.Attachments {
+		names[i] = file.Name
+	}
+	attached := ""
+	if len(names) > 0 {
+		attached = "\n(첨부: " + strings.Join(names, ", ") + ")"
+	}
+	requestTitle, answerTitle := "사용자", "설계자"
+	switch turn.Kind {
+	case "review":
+		requestTitle, answerTitle = "설계 리뷰 요청", "리뷰 결과"
+	case "revise":
+		requestTitle = "리뷰 지적"
+	}
+	return fmt.Sprintf("## %s %s\n%s%s\n\n## %s %s\n%s\n\n", requestTitle, turn.CreatedAt.Format(time.RFC3339), turn.Text, attached, answerTitle, at.Format(time.RFC3339), answer)
 }
 
 func designDraft(chat store.DesignChat) string {
