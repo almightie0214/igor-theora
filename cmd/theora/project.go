@@ -336,7 +336,23 @@ func projectRegistryRead() (string, projectRegistry, error) {
 }
 
 func projectRecord(a arguments) (err error) {
-	path, registry, err := projectRegistryRead()
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return err
+	}
+	path := filepath.Join(home, ".theora", "projects.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		return fmt.Errorf("프로젝트 목록 기록 잠금을 얻지 못했다: %w", err)
+	}
+	defer func() { err = errors.Join(err, os.Remove(lock.Name())) }()
+	if err := lock.Close(); err != nil {
+		return err
+	}
+	_, registry, err := projectRegistryRead()
 	if err != nil {
 		return err
 	}
@@ -348,9 +364,6 @@ func projectRecord(a arguments) (err error) {
 	registry.Projects = append(registry.Projects, projectEntry{a.project, a.branch, time.Now().Format(time.RFC3339)})
 	data, err := json.MarshalIndent(registry, "", "  ")
 	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
 	file, err := os.CreateTemp(filepath.Dir(path), "projects-")

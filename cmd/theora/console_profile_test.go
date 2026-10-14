@@ -15,11 +15,16 @@ import (
 // Tests never reach the real profile endpoints; the closed port fails at once.
 func TestMain(m *testing.M) {
 	accountProfileURLs = profileURLs{claude: "http://127.0.0.1:1/profile", xai: "http://127.0.0.1:1/user"}
-	home, err := os.MkdirTemp("", "theora-test-home-")
+	// Empty-directory projects must not inherit the checkout's repository.
+	cache, err := os.UserCacheDir()
 	if err != nil {
 		panic(err)
 	}
-	for _, key := range []string{"HOME", "USERPROFILE"} {
+	home, err := os.MkdirTemp(cache, "theora-tests-")
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"HOME", "USERPROFILE", "TMPDIR", "TMP", "TEMP"} {
 		if err := os.Setenv(key, home); err != nil {
 			panic(err)
 		}

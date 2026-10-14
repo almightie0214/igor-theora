@@ -66,11 +66,7 @@ func (r *Repo) WithBranch(ctx context.Context, branch string) (*Repo, error) {
 
 // Open validates the repository without changing its refs or working files.
 func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
-	path, err := filepath.Abs(projectPath)
-	if err != nil {
-		return nil, fmt.Errorf("project path: %w", err)
-	}
-	path, err = filepath.EvalSymlinks(path)
+	path, err := physicalPath(projectPath)
 	if err != nil {
 		return nil, fmt.Errorf("physical project path: %w", err)
 	}
@@ -97,9 +93,9 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 // InspectProject checks a project root without requiring a repository or commit.
 // It returns every independent validation failure, without writing any files.
 func InspectProject(ctx context.Context, projectPath, branch string) (*Repo, []error) {
-	path, err := filepath.Abs(projectPath)
+	path, err := physicalPath(projectPath)
 	if err != nil {
-		return nil, []error{err}
+		return nil, []error{fmt.Errorf("project path must be a directory: %w", err)}
 	}
 	r := &Repo{path: path, branch: branch, refs: &refNames{valid: map[string]bool{}}}
 	failures := r.rootChecks(ctx, true)
@@ -148,9 +144,6 @@ func (r *Repo) repositoryChecks(ctx context.Context, allowAbsent bool) []error {
 	if strings.TrimSpace(string(bare)) == "true" {
 		return append(failures, errors.New("bare repository is not supported"))
 	}
-	if allowAbsent {
-		return failures
-	}
 	top, gitErr := r.run(ctx, r.path, nil, nil, "rev-parse", "--show-toplevel")
 	if gitErr != nil {
 		failures = append(failures, gitErr)
@@ -194,6 +187,51 @@ func samePath(a, b string) bool {
 	left, e1 := os.Stat(a)
 	right, e2 := os.Stat(b)
 	return e1 == nil && e2 == nil && os.SameFile(left, right)
+}
+
+// physicalPath also resolves directory links exposed as irregular files rather
+// than symlinks, such as junctions. Both project entry points use this result.
+func physicalPath(path string) (string, error) {
+	path, err := filepath.Abs(path)
+	if err != nil {
+		return "", err
+	}
+	for range 40 {
+		path, err = filepath.EvalSymlinks(path)
+		if err != nil {
+			return "", err
+		}
+		changed := false
+		for part := path; ; part = filepath.Dir(part) {
+			info, err := os.Lstat(part)
+			if err != nil {
+				return "", err
+			}
+			if info.Mode()&os.ModeIrregular != 0 {
+				target, err := os.Readlink(part)
+				if err != nil {
+					return "", err
+				}
+				rest, err := filepath.Rel(part, path)
+				if err != nil {
+					return "", err
+				}
+				if !filepath.IsAbs(target) {
+					target = filepath.Join(filepath.Dir(part), target)
+				}
+				path = filepath.Join(target, rest)
+				changed = true
+				break
+			}
+			if filepath.Dir(part) == part {
+				break
+			}
+		}
+		if !changed {
+			return path, nil
+		}
+	}
+	return "", errors.New("too many directory links in project path")
 }
 
 func checkPathLength(path string) error {

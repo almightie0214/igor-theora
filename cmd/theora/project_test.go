@@ -56,6 +56,159 @@ func addProject(t *testing.T, dir string, args ...string) string {
 	return out
 }
 
+func TestProjectAddRefusesParentRepo(t *testing.T) {
+	home := projectHome(t)
+	parent := projectRepo(t, true)
+	dir := filepath.Join(parent, "sub")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, filepath.Join(dir, "user.txt"), "keep")
+	head := projectGitText(t, parent, "rev-parse", "HEAD")
+	index := readFileString(t, filepath.Join(parent, ".git", "index"))
+	code, out, stderr := invoke(t, parent, "project", "add", "sub")
+	if code != 2 || !strings.Contains(out, "repository toplevel") {
+		t.Fatal(code, out, stderr)
+	}
+	for _, name := range []string{".git", ".theora", ".gitignore", "theora.gate.json"} {
+		if _, err := os.Stat(filepath.Join(dir, name)); !os.IsNotExist(err) {
+			t.Fatal("wrote rejected project", name, err)
+		}
+	}
+	if head != projectGitText(t, parent, "rev-parse", "HEAD") || index != readFileString(t, filepath.Join(parent, ".git", "index")) || readFileString(t, filepath.Join(dir, "user.txt")) != "keep" {
+		t.Fatal("changed parent repository or user file")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".theora", "projects.json")); !os.IsNotExist(err) {
+		t.Fatal("wrote registry", err)
+	}
+}
+
+func TestProjectAddChecksPhysicalPathLength(t *testing.T) {
+	projectHome(t)
+	root := t.TempDir()
+	target := filepath.Join(root, strings.Repeat("x", max(1, 180-len(root))))
+	if err := os.MkdirAll(target, 0700); err != nil {
+		t.Fatal(err)
+	}
+	gitTest(t, target, "init", "-b", "main")
+	gitTest(t, target, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "--allow-empty", "-m", "initial")
+	link := filepath.Join(t.TempDir(), "alias")
+	parentDirectoryLink(t, target, link)
+	physical, err := os.Readlink(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(filepath.Join(physical, ".theora", "worktrees", "integration")) <= 200 {
+		t.Fatal("fixture physical path must exceed 200", physical)
+	}
+	if len(filepath.Join(link, ".theora", "worktrees", "integration")) > 200 {
+		t.Fatal("fixture alias must pass the lexical length check", link)
+	}
+	head := projectGitText(t, target, "rev-parse", "HEAD")
+	code, out, stderr := invoke(t, root, "project", "add", link)
+	if code != 2 || !strings.Contains(out, "exceeds 200") {
+		t.Fatal(code, out, stderr)
+	}
+	if _, err := gitops.Open(context.Background(), link, "main"); err == nil || !strings.Contains(err.Error(), "exceeds 200") {
+		t.Fatal("Open must reject the same physical length", err)
+	}
+	for _, name := range []string{".gitignore", "theora.gate.json", ".theora"} {
+		if _, err := os.Stat(filepath.Join(target, name)); !os.IsNotExist(err) {
+			t.Fatal("wrote through rejected link", name, err)
+		}
+	}
+	if projectGitText(t, target, "rev-parse", "HEAD") != head {
+		t.Fatal("committed through rejected link")
+	}
+}
+
+func TestProjectAddRegistryContention(t *testing.T) {
+	home := projectHome(t)
+	first := t.TempDir()
+	addProject(t, first)
+	path := filepath.Join(home, ".theora", "projects.json")
+	before := readFileString(t, path)
+	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.Remove(lock.Name()); err != nil && !os.IsNotExist(err) {
+			t.Error(err)
+		}
+	})
+	if err := lock.Close(); err != nil {
+		t.Fatal(err)
+	}
+	second := t.TempDir()
+	out := addProject(t, second)
+	if !strings.Contains(out, "목록: WARN") || strings.Contains(out, "목록: 기록됨") || readFileString(t, path) != before {
+		t.Fatal("contention must warn without overwriting the registry", out)
+	}
+	if _, err := config.Load(filepath.Join(second, ".theora", "config", "theora.json")); err != nil {
+		t.Fatal("contention must not prevent project creation", err)
+	}
+	if err := os.Remove(lock.Name()); err != nil {
+		t.Fatal(err)
+	}
+	addProject(t, t.TempDir())
+	assertProjectRegistry(t, readFileString(t, path))
+}
+
+func TestProjectAddConcurrentRegistry(t *testing.T) {
+	home := projectHome(t)
+	first := t.TempDir()
+	addProject(t, first)
+	type result struct {
+		path, out, stderr string
+		code              int
+	}
+	const count = 6
+	results := make(chan result, count)
+	start := make(chan struct{})
+	for range count {
+		dir := t.TempDir()
+		go func() {
+			<-start
+			var out, stderr bytes.Buffer
+			code := executeWithIssues(context.Background(), []string{"project", "add", dir}, dir, &out, &stderr, "127.0.0.1:1", testIssues(), nil)
+			results <- result{dir, out.String(), stderr.String(), code}
+		}()
+	}
+	close(start)
+	var added []result
+	for range count {
+		r := <-results
+		if r.code != 0 || r.stderr != "" {
+			t.Fatal(r)
+		}
+		added = append(added, r)
+	}
+	_, registry, err := projectRegistryRead()
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths := map[string]bool{}
+	for _, entry := range registry.Projects {
+		if paths[entry.Path] {
+			t.Fatal("duplicate registry entry", entry)
+		}
+		paths[entry.Path] = true
+	}
+	if !paths[first] {
+		t.Fatal("lost the previous project", home)
+	}
+	for _, r := range added {
+		if strings.Contains(r.out, "목록: 기록됨") {
+			if !paths[r.path] {
+				t.Fatal("lost a successfully recorded project", r)
+			}
+		} else if !strings.Contains(r.out, "목록: WARN") {
+			t.Fatal("missing registry outcome", r)
+		}
+	}
+}
+
 func TestProjectAddEmptyDirectory(t *testing.T) {
 	projectHome(t)
 	dir := t.TempDir()

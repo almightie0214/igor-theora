@@ -12,10 +12,22 @@ import (
 )
 
 func TestInspectProjectWithoutCommit(t *testing.T) {
+	cache, err := os.UserCacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	dir := t.TempDir()
+	dir, err := os.MkdirTemp(cache, "theora-project-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := os.RemoveAll(dir); err != nil {
+			t.Error(err)
+		}
+	})
 	ctx := context.Background()
 	r, failures := InspectProject(ctx, dir, "main")
 	if r == nil || len(failures) != 0 {
