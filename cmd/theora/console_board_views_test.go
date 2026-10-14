@@ -137,5 +137,5 @@ func TestConsoleBoardGraph(t *testing.T) {
 	requireConsoleText(t, mark, "tr[data-task],.graph-node[data-task]", "classList.toggle('selected',tr.dataset.task===state.selected)")
 	keys := consoleTextSection(t, js, "document.addEventListener('keydown'", "$('search').oninput")
 	requireConsoleText(t, keys, "event.key==='Enter'", "matches('tr[data-task],.graph-node[data-task]')", "openTask(event.target.dataset.task)")
-	requireConsoleText(t, css, ".graph-edge.cross{stroke:var(--accent);stroke-dasharray:5 4}", ".graph-node[data-status=running]{border-left-color:var(--running)}", ".graph-node.selected{background:var(--select)}", ".graph-node.outside{opacity:.65}")
+	requireConsoleText(t, css, ".graph-edge.cross{stroke:var(--accent);stroke-dasharray:5 4}", ".graph-node[data-status=running]{border-left-color:var(--running)}", ".graph-node.selected{background:var(--selected);box-shadow:inset 0 0 0 2px var(--accent)}", ".graph-node.outside{opacity:.65}")
 }
