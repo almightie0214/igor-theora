@@ -31,7 +31,8 @@ loop:
   if calls 없음 → "submit 또는 tool을 호출하라" user message 추가 (연속 2회면 no_progress)
   for call in calls (순서대로, 병렬 없음):
      if call.Name == skill → 이번 run에 읽은 skill 본문을 반환 (§7.3), 계속
-     if call.Name == submit/submit_review/ask_user/ok/nudge → 인자 검증 후 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
+     if call.Name == submit이고 변경 근거 누락 안내 → 비종료 tool_result 저장, 뒤의 call을 대화에서 제거하고 다음 provider 응답을 받음 (§7.3)
+     if call.Name == submit/submit_review/ask_user/ok/nudge → 검증·점검을 통과하면 run 종료 (ask_user는 needs_input), 뒤의 call은 무시
      out = tool 실행 (§7.3) ; items += function_call_output(out)
      implement run의 성공한 쓰기 직후 규칙 판정(§17.28-7); 위반은 note로 기록하고 반복 끝에 한 # Direction check user message로 알림
   무진전 검사(§7.6)
@@ -39,7 +40,7 @@ loop:
 
 스텝 수 상한은 없다. 매 요청은 전체 `items`를 보낸다 (stateless, `store:false`).
 
-원래 응답은 `model_response` event에 그대로 남긴다. 다음 요청에 재사용하는 대화에서는 종료 tool 뒤에 무시한 `function_call`과 incomplete 응답에서 실행하지 않은 `function_call`을 제외한다. 실행하지 않은 호출을 응답 없는 상태로 provider에 되돌려 보내지 않는다. incomplete 때 마지막 assistant message를 버리는 범위도 그 응답 안으로 한정한다.
+원래 응답은 `model_response` event에 그대로 남긴다. 다음 요청에 재사용하는 대화에서는 종료 tool 또는 submit 누락 안내 뒤에 무시한 `function_call`과 incomplete 응답에서 실행하지 않은 `function_call`을 제외한다. 실행하지 않은 호출을 응답 없는 상태로 provider에 되돌려 보내지 않는다. incomplete 때 마지막 assistant message를 버리는 범위도 그 응답 안으로 한정한다.
 
 ### 7.3 Tool
 
@@ -65,9 +66,11 @@ loop:
 | `save_draft` | designer | `design`(string), `goal`(object) | 엔진의 카드 검증·초안 저장 결과 또는 `tool_error` 반환, 비종료. `goal`의 `design` 키는 거부 ([designer-chat §3-4](../../design/designer-chat.md)) |
 | `update_card` | designer | `id`, `status?`(dropped만), `reason?`, `body?` | 있는 retro 카드만 카드별 mutex·temp+rename으로 수정. 상태 변경은 open만, dropped에는 사유 필수. 본문은 `---` 아래만 교체하며 현재 직렬화와 동기화·채택 후 머리(미정 issue 번호의 최대 자릿수·본문 sha256·notified·미정 Goal id의 40바이트)를 포함한 직렬화가 모두 64 KiB 이하여야 한다. 버림 사유는 그 결정의 입력과 함께 검사한다. worker도 gh 호출 전에 같은 크기 검사를 한다. adopted·dropped 결정은 불변이고 채택은 사용자 Goal 등록을 worker가 반영한다. 오류는 tool_error, 비종료 ([retro §4](../../design/retro.md#4-카드-사본상담알림-retro-cards-production)) |
 | `reply` | designer | `text`(필수 string), `draft_action?` (`action`: register/delete, 양수 정수 `revision`, 초안 id `goal`) | 타입·enum·revision·goal을 검증하고 오류는 tool_error 후 계속. 검증된 제안은 `MaestroResult.DraftAction`에 남기며 등록·삭제를 실행하지 않음. 엔진 대조·답 안내·사용자 확인은 [design-chat-flow §5](../../design/design-chat-flow.md#5-대화로-초안을-처리한다)가 정본 |
-| `submit` | implementer | `summary`(필수, 첫 줄 ≤72자), `tests_run`(문자열 배열), `dispositions?`: `[{finding: <index>, action ∈ {fixed,rejected}, reason}]` (fix round에서 findings가 있었으면 **필수**, 모든 finding에 하나씩), `notes?` | run 성공 |
+| `submit` | implementer | `summary`(필수, 첫 줄 ≤72자), `tests_run`(문자열 배열), `dispositions?`: `[{finding: <index>, action ∈ {fixed,rejected}, reason}]` (fix round에서 findings가 있었으면 **필수**, 모든 finding에 하나씩), `notes?`, `adjacent?`: `[{file, rule ∈ {1,2a,2b}, reason}]` (최대 50개, 파일 중복 금지, §3.5) | 점검 통과 시 run 성공, 변경 근거 누락 안내 시 비종료 |
 | `ask_user` | implementer | `question`(필수, ≤2,000자), `context?` | spec이 모순되거나 결정이 사용자의 것일 때만. run 종료 `needs_input` |
 | `submit_review` | reviewer | `verdict` ∈ {`pass`,`changes_requested`}, `findings`: `[{severity ∈ {blocking,minor}, file, line?, summary, reason}]`, `summary` | `changes_requested`는 blocking finding이 1개 이상일 때만 유효. 불일치면 거부하고 다시 요구 |
+
+`submit`은 인자 decode → `validateSubmit`(adjacent·dispositions 포함) → 기존 `CheckSubmit` → implementer의 `CheckAdjacent` 순서로 검사한다. `CheckAdjacent`가 nil이거나 빈 문자열·nil을 반환하면 기존처럼 성공한다. 안내·nil이면 `Result.Submit`을 설정하지 않고 기존 `finishCall`로 안내 tool_result를 저장하며, 같은 응답의 뒤 호출은 실행·다음 요청 전송에서 제외한다. 오류는 기존 `submit rejected` 결과로 돌려주고, 안내 저장 오류는 run 실패이며 제출 성공으로 진행하지 않는다. 안내는 예산·무진전 상태를 초기화하지 않는다. 반복 억제·보완·명시적 spec 예외 및 최종 reviewer 판단의 계약은 [submit-scope §§3–4](../../design/submit-scope.md)에 따른다.
 
 reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.md`·Issue #466과 같은 결정).
 

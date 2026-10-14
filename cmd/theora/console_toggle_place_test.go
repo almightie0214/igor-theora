@@ -28,7 +28,7 @@ func TestConsoleToggleInPlace(t *testing.T) {
 	if strings.Contains(tools, "$('search')") {
 		t.Fatal("board view controls change search visibility")
 	}
-	apply := consoleTextSection(t, js, "function applyRoute()", "async function leaveSettings()")
+	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings()")
 	requireConsoleText(t, apply, "$('search').hidden=!['tasks','done'].includes(screen);")
 	if strings.Contains(apply, "state.boardView==='graph'") {
 		t.Fatal("graph route hides search")

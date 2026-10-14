@@ -881,7 +881,7 @@ func TestConsoleDesignWiring(t *testing.T) {
 	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
 	requireConsoleSequence(t, view, "if(screen==='design')", "await design.draw(", "serial===state.serial")
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
-	requireConsoleSequence(t, send, "post('/design/send'", "result.status!==200", "input.value=''", "await reload()", "navigate('/design/'+result.chat)")
+	requireConsoleSequence(t, send, "post('/design/send'", "result.status!==200", "input.value=''", "await reload()", "navigate('/design/'+result.chat,{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}})")
 	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
 	requireConsoleSequence(t, js, "events.addEventListener('changed',()=>refresh())")
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
