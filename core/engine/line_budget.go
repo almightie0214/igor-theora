@@ -109,14 +109,11 @@ func (e *Engine) checkLineBudget(ctx context.Context, a *attemptState, path, com
 	if err != nil {
 		return err
 	}
-	cap, _, err := e.lineLimits(ctx, a.task, head)
+	cap, err := e.measureAndGrantLines(ctx, a, path, head)
 	if err != nil {
 		return err
 	}
-	count, err := e.deps.MeasureLines(path)
-	if err != nil {
-		return err
-	}
+	count := *a.lineMeasure
 	over := map[string]int{}
 	limits := cap.values()
 	var parts []string
@@ -149,6 +146,33 @@ func (e *Engine) checkLineBudget(ctx context.Context, a *attemptState, path, com
 	}
 	a.budgetFile = filepath.Join(dir, strconv.FormatInt(a.runID, 10)+".json")
 	return os.WriteFile(a.budgetFile, data, 0600)
+}
+
+// Record line growth before checking structural limits or committing the budget.
+func (e *Engine) measureAndGrantLines(ctx context.Context, a *attemptState, path, head string) (LineBudget, error) {
+	cap, _, err := e.lineLimits(ctx, a.task, head)
+	if err != nil {
+		return LineBudget{}, err
+	}
+	count, err := e.deps.MeasureLines(path)
+	if err != nil {
+		return LineBudget{}, err
+	}
+	a.lineMeasure = &count
+	over := map[string]int{}
+	for _, key := range []string{"core_lines", "core_package_lines", "cmd_theora_lines"} {
+		if value := count.values()[key] - cap.values()[key]; value > 0 {
+			over[key] = value
+		}
+	}
+	if len(over) == 0 {
+		return cap, nil
+	}
+	if err := e.writeNote(ctx, a.runID, map[string]any{"line_grant": map[string]any{"by": "engine", "reason": "auto", "over": over}}); err != nil {
+		return LineBudget{}, err
+	}
+	cap, _, err = e.lineLimits(ctx, a.task, head)
+	return cap, err
 }
 
 func lineNumber(value int) string {

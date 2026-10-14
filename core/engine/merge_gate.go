@@ -15,7 +15,7 @@ import (
 
 // The merge row stays open while each check has its own gate row. The retry
 // allowance belongs to that merge invocation, including all CAS iterations.
-func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool) (err error) {
+func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool, measurement error) (err error) {
 	ordinary, _, countErr := e.attemptRoundCounts(ctx, a)
 	if countErr != nil {
 		return countErr
@@ -35,7 +35,12 @@ func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, co
 		*a = outer
 	}()
 	a.worktree = tree
-	err = e.stage(ctx, a, "gate", func() error { return e.gate(ctx, a, tree, head, true, head, commit) })
+	err = e.stage(ctx, a, "gate", func() error {
+		if measurement != nil {
+			return lineMeasurementFailure(ctx, a, measurement, true)
+		}
+		return e.gate(ctx, a, tree, head, true, head, commit)
+	})
 	failedID = a.runID
 	if err == nil {
 		return nil

@@ -73,10 +73,10 @@ func setLineFixture(t *testing.T, f *fixture) (*fixture, *lineGate) {
 		b.CoreLines, b.CorePackageLines = 90, 80
 		b.PackageLines = map[string]int{"core/engine": 80, "core/store": 10}
 		if _, err := os.Stat(filepath.Join(root, "t1.txt")); err == nil {
-			b.CoreLines = 110
+			b.SQLiteTables = 6
 		}
 		if _, err := os.Stat(filepath.Join(root, "t2.txt")); err == nil {
-			b.CoreLines = 120
+			b.SQLiteTables = 7
 		}
 		return b, nil
 	}
@@ -108,7 +108,7 @@ func lineMain(t *testing.T, f *fixture) LineBudget {
 }
 func assertLineDone(t *testing.T, f *fixture, g *lineGate, want int) {
 	f.done()
-	if lineMain(t, f).CoreLines != want || f.commitSubject(f.publishedHead()) != "Budget g1/t1" {
+	if lineMain(t, f).SQLiteTables != want || f.commitSubject(f.publishedHead()) != "Budget g1/t1" {
 		t.Fatalf("budget %v subject %s", lineMain(t, f), f.commitSubject(f.publishedHead()))
 	}
 	for _, run := range f.runs("t1") {
@@ -125,14 +125,14 @@ func TestPacketShowsCodeBudget(t *testing.T) {
 	t.Parallel()
 	f, _ := newLineFixture(t, []graph.Task{{ID: "t1", Touches: []string{"core/engine/stages.go"}}})
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, req.Items[0].Text, "# Code size budget", "core_lines 90 / 100 (여유 10)", "core_package_lines 80 / 100 (여유 20)", "cmd_theora_lines 100 / 100 (여유 0)", "core_packages 12 / 12 (여유 0)", "sqlite_tables 5 / 5 (여유 0)", "core/engine 80 / 100 (여유 20)", "이 상한은 전역 규칙이다.")
+		requireText(t, req.Items[0].Text, "# Code size budget", "core_lines 90 / 100 (여유 10)", "core_package_lines 80 / 100 (여유 20)", "cmd_theora_lines 100 / 100 (여유 0)", "core_packages 12 / 12 (여유 0)", "sqlite_tables 5 / 5 (여유 0)", "core/engine 80 / 100 (여유 20)", "이 상한은 전역 규칙이다.", "엔진이 재서 기록하고 병합 때 상한에 더한다.", "표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다.")
 		return writeSubmit("t1.txt", "complete"), nil
 	})
-	waitLineBlocked(t, f)
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, req.Items[0].Text, "# Code size budget", "Task 증가분:", "core_lines +20")
+		requireText(t, req.Items[0].Text, "# Code size budget", "Task 증가분:", "sqlite_tables +1")
 		return passReview(), nil
 	})
+	waitLineBlocked(t, f)
 	approveLines(t, f, "t1", "human")
 	f.done()
 }
@@ -170,7 +170,7 @@ func TestLineBudgetBlocksBeforeGate(t *testing.T) {
 	}
 	stop := readLineStop(runs[0])
 	capture := runsAt(f.runs("t1"), "capture")[0]
-	if stop == nil || stop.Stage != "candidate" || stop.Main != f.base || stop.Commit != captureCommit(capture) || stop.Over["core_lines"] != 10 {
+	if stop == nil || stop.Stage != "candidate" || stop.Main != f.base || stop.Commit != captureCommit(capture) || stop.Over["sqlite_tables"] != 1 {
 		t.Fatalf("stop %+v", stop)
 	}
 }
@@ -198,7 +198,7 @@ func TestLineBudgetGrantCandidate(t *testing.T) {
 			} else {
 				approveLines(t, f, "t1", by)
 			}
-			assertLineDone(t, f, g, 110)
+			assertLineDone(t, f, g, 6)
 			events, err := f.db.Events(f.ctx, runsAt(f.runs("t1"), "gate")[0].ID)
 			if err != nil {
 				t.Fatal(err)
@@ -222,7 +222,7 @@ func TestLineBudgetFastForwardPath(t *testing.T) {
 	waitLineBlocked(t, f)
 	candidate := captureCommit(runsAt(f.runs("t1"), "capture")[0])
 	approveLines(t, f, "t1", "human")
-	assertLineDone(t, f, g, 110)
+	assertLineDone(t, f, g, 6)
 	if parents := f.parents(f.publishedHead()); len(parents) != 1 || parents[0] != candidate {
 		t.Fatal("Budget not above candidate", parents)
 	}

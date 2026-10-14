@@ -60,6 +60,7 @@ type attemptState struct {
 	packetBase                                string
 	budgetFile                                string
 	budgetBase                                *LineBudget
+	lineMeasure                               *LineBudget
 	budgetCodeCommit                          string
 	judgeInput                                *judgeInput
 	lessons                                   string

@@ -68,14 +68,14 @@ func TestLineBudgetGrantMerged(t *testing.T) {
 	f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
 		b, err := measure(root)
 		if filepath.Base(root) == "integration" {
-			b.CoreLines = 120
+			b.SQLiteTables = 7
 		}
 		return b, err
 	}
 	blockLineStage(t, f, a, "merge", func() error { return f.e.merge(f.ctx, a) })
 	runs := runsAt(f.runs("t1"), "gate")
 	stop := readLineStop(runs[len(runs)-1])
-	if stop == nil || stop.Stage != "merged" || stop.Over["core_lines"] != 10 || g.count() != 1 {
+	if stop == nil || stop.Stage != "merged" || stop.Over["sqlite_tables"] != 1 || g.count() != 1 {
 		t.Fatalf("stop %+v gates %d", stop, g.count())
 	}
 	// Another Task uses the detached integration tree while this one is blocked.
@@ -93,7 +93,7 @@ func TestLineBudgetGrantMerged(t *testing.T) {
 	if err != nil || next == nil || next.entry != "merge" || next.round != 1 {
 		t.Fatalf("restart %+v %v", next, err)
 	}
-	assertLineDone(t, f, g, 120)
+	assertLineDone(t, f, g, 7)
 	if g.count() != 2 {
 		t.Fatal("merged grant reran candidate gate", g.paths)
 	}
@@ -109,7 +109,7 @@ func TestLineBudgetGrantsAddUp(t *testing.T) {
 	}
 	f.e.deps.Limits.MaxParallelTasks = 1
 	f.done()
-	if cap := lineMain(t, f); cap.CoreLines != 130 {
+	if cap := lineMain(t, f); cap.SQLiteTables != 8 {
 		t.Fatal("grants not additive", cap)
 	}
 	for _, id := range []string{"t1", "t2"} {
@@ -144,7 +144,7 @@ func TestLineBudgetPushAckLost(t *testing.T) {
 		t.Fatal(err)
 	}
 	published := f.publishedHead()
-	if lineMain(t, f).CoreLines != 110 || f.commitSubject(published) != "Budget g1/t1" {
+	if lineMain(t, f).SQLiteTables != 6 || f.commitSubject(published) != "Budget g1/t1" {
 		t.Fatal("lost budget publication")
 	}
 	// Simulate death after the merge result but before the Task done transition.
@@ -181,7 +181,8 @@ func TestLineBudgetMergedRepairExcludesBudget(t *testing.T) {
 				t.Fatal(err)
 			}
 			if mode == "main-raised" {
-				advanceLineMain(f, 130)
+				head := f.commit(map[string]string{"other.txt": "tables raised", "theora.budget.json": `{"core_lines":100,"core_package_lines":100,"cmd_theora_lines":100,"core_packages":12,"sqlite_tables":8}`})
+				f.moveMain(head)
 			}
 			if mode == "restart" || mode == "main-raised" {
 				next, err := f.e.restartAttempt(f.ctx, f.task("t1"))
@@ -209,11 +210,8 @@ func TestLineBudgetMergedRepairExcludesBudget(t *testing.T) {
 				t.Fatalf("out %+v logs %s", out, f.log.String())
 			}
 			f.transition("t1", out.event)
-			want := 110
-			if mode == "main-raised" {
-				want = 140
-			}
-			if lineMain(t, f).CoreLines != want || !strings.Contains(f.commitMessage(f.publishedHead()), "Budget-Grant: core_lines") {
+			wantTables := map[string]int{"unchanged": 6, "edited": 6, "restart": 6, "main-raised": 9}[mode]
+			if lineMain(t, f).CoreLines != 100 || lineMain(t, f).SQLiteTables != wantTables || !strings.Contains(f.commitMessage(f.publishedHead()), "Budget-Grant: sqlite_tables") {
 				t.Fatal("wrong final budget", lineMain(t, f))
 			}
 		})

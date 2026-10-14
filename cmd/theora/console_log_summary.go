@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -261,8 +262,26 @@ func consoleCallFields(row consoleRow, payload string) {
 	}
 }
 
+func consoleEventSummary(event store.Event) (string, string) {
+	var note struct {
+		Grant *struct {
+			By   string         `json:"by"`
+			Over map[string]int `json:"over"`
+		} `json:"line_grant"`
+	}
+	if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil || note.Grant == nil {
+		return briefer.EventSummary(event)
+	}
+	var parts []string
+	for key, value := range note.Grant.Over {
+		parts = append(parts, fmt.Sprintf("%s +%d", key, value))
+	}
+	sort.Strings(parts)
+	return "줄 예산 승인", note.Grant.By + ": " + strings.Join(parts, ", ")
+}
+
 func consoleEvent(event store.Event) consoleRow {
-	label, text := briefer.EventSummary(event)
+	label, text := consoleEventSummary(event)
 	row := consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind}
 	switch event.Kind {
 	case "tool_call":

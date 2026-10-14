@@ -105,7 +105,7 @@ func (e *Engine) codeBudgetPacket(ctx context.Context, a *attemptState, review b
 			fmt.Fprintf(&out, "%s %+d\n", key, count.values()[key]-values[key])
 		}
 	}
-	out.WriteString("이 상한은 전역 규칙이다. `theora.budget.json`을 고치지 않는다. 넘을 것 같으면 먼저 더 적은 코드로 쓸 수 있는지 보고, 그래도 필요하면 그대로 제출한다 — 엔진이 재고 Maestro가 판단한다.")
+	out.WriteString("이 상한은 전역 규칙이다. `theora.budget.json`을 고치지 않는다. 넘을 것 같으면 먼저 더 적은 코드로 쓸 수 있는지 보고, 그래도 필요하면 그대로 제출한다 — 엔진이 재서 기록하고 병합 때 상한에 더한다. 표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다.")
 	a.packet.CodeBudget = out.String()
 	return nil
 }

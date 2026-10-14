@@ -25,18 +25,19 @@ func TestLineBudgetEveryKey(t *testing.T) {
 		return LineBudget{CoreLines: 110, CorePackageLines: 120, CmdTheoraLines: 130, CorePackages: 13, SQLiteTables: 6}, nil
 	}
 	waitLineBlocked(t, f)
-	want := map[string]int{"core_lines": 10, "core_package_lines": 20, "cmd_theora_lines": 30, "core_packages": 1, "sqlite_tables": 1}
+	want := map[string]int{"core_packages": 1, "sqlite_tables": 1}
 	stop := readLineStop(runsAt(f.runs("t1"), "gate")[0])
 	for key, count := range want {
 		if stop.Over[key] != count {
 			t.Fatal("wrong overage", stop)
 		}
 	}
-	if len(stop.Over) != len(want) || g.count() != 0 || !strings.Contains(f.task("t1").BlockedReason, "core_package_lines 120/100") {
+	if len(stop.Over) != len(want) || g.count() != 0 || !strings.Contains(f.task("t1").BlockedReason, "sqlite_tables 6/5") {
 		t.Fatal(stop)
 	}
 	approveLines(t, f, "t1", "human")
 	f.done()
+	want["core_lines"], want["core_package_lines"], want["cmd_theora_lines"] = 10, 20, 30
 	cap := lineMain(t, f).values()
 	for key, count := range want {
 		if cap[key]-g.caps[0].values()[key] != 0 || cap[key] != (LineBudget{100, 100, 100, 12, 5, nil}).values()[key]+count {
@@ -57,20 +58,20 @@ func TestLineBudgetGrantsStopAtRetry(t *testing.T) {
 	}
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	next.task = f.task("t1")
-	f.e.deps.MeasureLines = func(string) (LineBudget, error) { return LineBudget{CoreLines: 120}, nil }
+	f.e.deps.MeasureLines = func(string) (LineBudget, error) { return LineBudget{SQLiteTables: 7}, nil }
 	blockLineStage(t, f, next, "gate", func() error { return f.e.gate(f.ctx, next, next.worktree, next.base, false) })
 	grants, err := f.e.lineGrants(f.ctx, f.task("t1"))
-	if err != nil || grants["core_lines"] != 10 {
+	if err != nil || grants["sqlite_tables"] != 1 {
 		t.Fatal(grants, err)
 	}
 	approveLines(t, f, "t1", "human")
 	grants, err = f.e.lineGrants(f.ctx, f.task("t1"))
-	if err != nil || grants["core_lines"] != 20 {
+	if err != nil || grants["sqlite_tables"] != 2 {
 		t.Fatal(grants, err)
 	}
 	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
 	next.task = f.task("t1")
-	f.e.deps.MeasureLines = func(string) (LineBudget, error) { return LineBudget{CoreLines: 130}, nil }
+	f.e.deps.MeasureLines = func(string) (LineBudget, error) { return LineBudget{SQLiteTables: 8}, nil }
 	blockLineStage(t, f, next, "gate", func() error { return f.e.gate(f.ctx, next, next.worktree, next.base, false) })
 	if err := f.db.Retry(f.ctx, ref(f.task("t1")), "human", "new approach"); err != nil {
 		t.Fatal(err)
