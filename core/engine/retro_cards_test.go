@@ -56,6 +56,57 @@ func cardCycle(t *testing.T, f *fixture) {
 	f.tick()
 }
 
+func TestRetroCardsLocalOnlyWithoutHosting(t *testing.T) {
+	t.Parallel()
+	for _, issue := range []int{0, 9} {
+		t.Run(fmt.Sprint(issue), func(t *testing.T) {
+			t.Parallel()
+			f, h := newCardFixture(t)
+			c := cardValue(t, f)
+			root, err := cardRoot(f.dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer root.Close()
+			c.Issue = issue
+			c.Synced = c.hash()
+			if err := writeRetroFile(root, c.ID+".md", c.bytes()); err != nil {
+				t.Fatal(err)
+			}
+			f.e.deps.Hosting = nil
+			registerCardChat(t, f, "g1", f.clock.Now())
+			f.tick()
+			got := cardValue(t, f)
+			calls, _ := h.snapshot()
+			want := c
+			want.Status, want.Goal = "adopted", "g1"
+			if string(got.bytes()) != string(want.bytes()) || calls != "" {
+				t.Fatal(got, calls)
+			}
+			if f.e.cardSync != nil || f.e.cardRetry != nil {
+				t.Fatal("local sync launched a remote job or scheduled retry")
+			}
+			// A fixed old mtime detects rewriting even on coarse timestamp filesystems.
+			path := f.e.retroDir() + "/cards/" + c.ID + ".md"
+			if err := os.Chtimes(path, f.clock.Now(), f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			before, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.tick()
+			after, err := os.Stat(path)
+			if err != nil || !before.ModTime().Equal(after.ModTime()) {
+				t.Fatal("unchanged card rewritten", err)
+			}
+			if f.e.cardSync != nil || f.e.cardRetry != nil || strings.Contains(f.log.String(), `"level":"WARN"`) {
+				t.Fatal(f.log.String())
+			}
+		})
+	}
+}
+
 func TestRetroCardOpensIssue(t *testing.T) {
 	t.Parallel()
 	f, h := newCardFixture(t)

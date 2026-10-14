@@ -33,6 +33,26 @@ func checkIssueWaitRows(t *testing.T, s *store.Store, waiting bool) {
 		}
 	}
 }
+func TestSnapshotIssueWaitFalse(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir, s := projectStore(t)
+	seedIssueWait(t, s)
+	data, err := consoleSnapshot(context.Background(), s, dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(data.Goals) != 3 {
+		t.Fatal(data.Goals)
+	}
+	for _, goal := range data.Goals {
+		if goal["issue_wait"] != false {
+			t.Fatal(goal)
+		}
+	}
+}
+
 func TestStatusShowsIssueWait(t *testing.T) {
 	t.Parallel()
 	_, s := projectStore(t)
@@ -43,14 +63,14 @@ func TestStatusShowsIssueWait(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, line := range strings.Split(out.String(), "\n") {
-		if strings.Contains(line, "missing") && strings.HasPrefix(line, "G-") && !strings.Contains(line, "issue 없음 — 대기") {
+		if strings.Contains(line, "missing") && strings.HasPrefix(line, "G-") && strings.Contains(line, "issue 없음 — 대기") {
 			t.Fatal(line)
 		}
 	}
-	if strings.Count(out.String(), "issue 없음 — 대기") != 1 {
+	if strings.Count(out.String(), "issue 없음 — 대기") != 0 {
 		t.Fatal(out.String())
 	}
-	checkIssueWaitRows(t, s, true)
+	checkIssueWaitRows(t, s, false)
 	view, err := os.ReadFile("console/views.js")
 	if err != nil {
 		t.Fatal(err)

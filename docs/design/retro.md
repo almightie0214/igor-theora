@@ -98,7 +98,7 @@
 ## 4. 카드 사본·상담·알림 (`retro-cards`, production)
 
 1. **동기화 worker.** 엔진이 소유한 goroutine 하나 (`curator`·`designer` job과 같은 `backgroundJob` 형태, 내부 수명 소유권은 [focused-reading §2](focused-reading.md#2-엔진-작업-수명을-한곳에-둔다) 참조; tick은 worker가 없고 할 일이 있을 때 시작만 하고 `e.mu`를 쥔 채 gh를 부르지 않는다). worker는 카드 파일을 읽어 한 번에 최대 5개의 gh 호출을 하고, 호출마다 30초 timeout context, 끝나면 `Wake()`. 엔진 종료 때 cancel. 카드 파일은 카드별 mutex 아래 temp + rename으로 머리만 바꾼다 (본문 그대로). `Hosting`에 `CreateIssue(ctx, title, bodyFile)`를 더한다 (`gitops.GitHub`에 이미 있음; 엔진 test fake `testHosting`에도).
-2. **issue 규칙.** 카드마다 머리 `(status, notified)`로 정한다:
+2. **issue 규칙.** Hosting이 nil이면 tick에서 아래 3항의 로컬 채택 전이만 카드별 mutex 아래 파일에 쓴다. job·`cardCall`·호출 budget·retry map은 없고, 바뀌지 않은 파일은 다음 tick에 다시 쓰지 않는다. hosting on일 때만 카드마다 머리 `(status, notified)`로 정한다:
    - `issue: 0` → `CreateIssue`(제목 `[retro] <title>`, 본문 첫 줄 "로컬 `.theora/retro/cards/<id>.md`의 사본" + 카드 본문) 뒤 `issue`·`synced`(본문 sha256)를 쓴다. issue 제목은 이후 바꾸지 않는다.
    - 본문 해시 ≠ `synced` → `EditIssue` 뒤 `synced` 갱신.
    - `adopted`이고 `notified`가 `adopted`·`closed`가 아니며 그 Goal의 `issue`가 0이 아님 → "Goal <goal> (#<Goal issue>)" 코멘트, `notified: adopted`. Goal issue가 아직 0이면(등록 때 gh 실패, `cmd/theora/goal_issue.go:99`) 코멘트를 미룬다.

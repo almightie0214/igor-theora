@@ -381,9 +381,7 @@ func consoleRunStage(row consoleRow, t graph.Task, run store.Run, ok bool) {
 	}
 }
 
-func goalIssueWait(g graph.Goal) bool {
-	return g.Issue == 0 && !strings.HasPrefix(g.ID, "theora-")
-}
+func goalIssueWait(graph.Goal) bool { return false }
 
 func consoleEdgeSources(ctx context.Context, s *store.Store, goal string, edges []graph.Edge) ([]graph.Task, error) {
 	var tasks []graph.Task

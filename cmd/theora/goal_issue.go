@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -23,22 +25,34 @@ type goalIssues struct {
 	host         issueHosting
 	wait         func(context.Context, time.Duration) error
 	closeTimeout time.Duration
+	project      string
+	checkGh      func(context.Context, string) error
 }
 
 func issueService(project string, supplied *goalIssues) *goalIssues {
 	if supplied != nil {
 		return supplied
 	}
-	return &goalIssues{host: gitops.GitHub{ProjectPath: project}, wait: func(ctx context.Context, d time.Duration) error {
-		timer := time.NewTimer(d)
-		defer timer.Stop()
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-			return nil
-		}
-	}}
+	return &goalIssues{project: project, checkGh: ghAuthStatus, host: gitops.GitHub{ProjectPath: project}, wait: clock{}.Wait}
+}
+
+func (g *goalIssues) hosting(ctx context.Context) (issueHosting, error) {
+	if g.project == "" {
+		return g.host, nil
+	}
+	cfg, err := config.Load(filepath.Join(g.project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return nil, err
+	}
+	repo, err := gitops.Open(ctx, g.project, cfg.Project.Branch)
+	if err != nil {
+		return nil, err
+	}
+	_, enabled, err := hostingEnabled(ctx, repo, cfg, g.checkGh)
+	if err != nil || !enabled {
+		return nil, err
+	}
+	return g.host, nil
 }
 
 // The CLI cannot import release; keep this registration card in its CLI owner.
@@ -67,6 +81,10 @@ func (g *goalIssues) create(ctx context.Context, goal graph.Goal, tasks []graph.
 	if strings.HasPrefix(goal.ID, "theora-") {
 		return 0, "", nil
 	}
+	host, err := g.hosting(ctx)
+	if err != nil || host == nil {
+		return 0, "", err
+	}
 	file, err := os.CreateTemp("", "theora-issue-*.md")
 	if err != nil {
 		return 0, "", fmt.Errorf("create issue card: %w", err)
@@ -82,7 +100,7 @@ func (g *goalIssues) create(ctx context.Context, goal graph.Goal, tasks []graph.
 		if err := ctx.Err(); err != nil {
 			return 0, "", err
 		}
-		n, _, records, callErr := g.host.CreateIssue(ctx, goal.Title, file.Name())
+		n, _, records, callErr := host.CreateIssue(ctx, goal.Title, file.Name())
 		if callErr == nil {
 			return n, "", nil
 		}
@@ -96,7 +114,7 @@ func (g *goalIssues) create(ctx context.Context, goal graph.Goal, tasks []graph.
 	if err := ctx.Err(); err != nil {
 		return 0, "", err
 	}
-	return 0, fmt.Sprintf("issue not created (exit %d); the Goal waits until 'theora goal issue %s' succeeds", exit, goal.ID), nil
+	return 0, fmt.Sprintf("issue not created (exit %d); issue 없이 진행한다. 나중에 `theora goal issue %s`로 만든다", exit, goal.ID), nil
 }
 
 func (g *goalIssues) close(ctx context.Context, goal string, n int, out io.Writer) error {

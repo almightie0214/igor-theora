@@ -72,8 +72,24 @@ func TestRunReleaseHostingWiring(t *testing.T) {
 				if mode == "gh-failed" && calls != 1 {
 					t.Fatal(calls)
 				}
+				checkRunLocalRegistration(t, deps, dir)
 			}
 		})
+	}
+}
+
+func checkRunLocalRegistration(t *testing.T, deps engine.Deps, dir string) {
+	// Runtime registration keeps the startup decision, rather than
+	// reloading configuration or probing gh on every designer registration.
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), "invalid after startup")
+	ctx := context.Background()
+	warning, err := deps.RegisterGoal(ctx, []byte(issueSpec))
+	if err != nil || warning != "" {
+		t.Fatal(warning, err)
+	}
+	goal, err := deps.Store.Goal(ctx, "g")
+	if err != nil || goal.Issue != 0 {
+		t.Fatal(goal, err)
 	}
 }
 

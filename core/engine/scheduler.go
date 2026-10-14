@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -142,7 +141,7 @@ func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {
 	}
 	waiting := make(map[string]bool, len(goals))
 	for _, goal := range goals {
-		waiting[goal.ID] = (goal.Issue == 0 && !strings.HasPrefix(goal.ID, "theora-")) || store.DesignHash(goal.Design) != goal.DesignPublished
+		waiting[goal.ID] = store.DesignHash(goal.Design) != goal.DesignPublished
 	}
 	var ready []graph.TaskRef
 	for _, r := range graph.Ready(tasks, edges) {

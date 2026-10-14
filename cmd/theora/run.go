@@ -43,18 +43,17 @@ func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr i
 }
 
 func runHosting(ctx context.Context, repo *gitops.Repo, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, error) {
-	remote, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
+	remote, enabled, err := hostingEnabled(ctx, repo, cfg, checkGh)
 	if err != nil {
 		return nil, err
 	}
 	var hosting engine.Hosting
 	mode := "off"
-	if exists {
-		if checkGh(ctx, cfg.Project.Path) == nil {
-			hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
-			mode = "on"
-		}
-	} else {
+	if enabled {
+		hosting = gitops.GitHub{ProjectPath: cfg.Project.Path}
+		mode = "on"
+	}
+	if remote == "" {
 		remote = "none"
 		if _, err := repo.RefHead(ctx, "refs/theora/"+cfg.Project.Branch); err != nil {
 			return nil, err
@@ -62,6 +61,18 @@ func runHosting(ctx context.Context, repo *gitops.Repo, cfg config.Config, logge
 	}
 	logger.Info("upstream: " + remote + "; hosting: " + mode)
 	return hosting, nil
+}
+
+// Registration and run startup use the same hosting decision.
+func hostingEnabled(ctx context.Context, repo *gitops.Repo, cfg config.Config, checkGh func(context.Context, string) error) (string, bool, error) {
+	remote, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
+	if err != nil {
+		return "", false, err
+	}
+	if !exists {
+		return "", false, nil
+	}
+	return remote, checkGh(ctx, cfg.Project.Path) == nil, nil
 }
 
 func ghAuthStatus(ctx context.Context, project string) error {
@@ -214,7 +225,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
 	}
-	attachGoalRegistration(&deps, nil)
+	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
 	if err := attachLineBudget(ctx, &deps); err != nil {
 		return engine.Deps{}, err
 	}

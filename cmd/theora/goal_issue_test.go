@@ -82,6 +82,65 @@ func assertGoalIssue(t *testing.T, s *store.Store, n int) {
 	}
 }
 
+func TestGoalAddSkipsIssueWhenHostingOff(t *testing.T) {
+	for _, mode := range []string{"no-upstream", "gh-failed"} {
+		t.Run(mode, func(t *testing.T) { testGoalAddHosting(t, mode) })
+	}
+}
+
+func TestGoalAddIssueFailureWarnsAndRegisters(t *testing.T) {
+	testGoalAddHosting(t, "on")
+}
+
+func testGoalAddHosting(t *testing.T, mode string) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := gitProject(t)
+	if mode != "no-upstream" {
+		gitTest(t, dir, "remote", "add", "fixture", t.TempDir())
+		gitTest(t, dir, "update-ref", "refs/remotes/fixture/main", "main")
+		gitTest(t, dir, "branch", "--set-upstream-to=fixture/main", "main")
+	}
+	writeTestFile(t, filepath.Join(dir, "goal.json"), issueSpec)
+	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	h := &issueHost{failures: 5}
+	clock := &parentClock{}
+	service := issueService(dir, nil)
+	service.host, service.wait = h, clock.Wait
+	checks := 0
+	service.checkGh = func(context.Context, string) error {
+		checks++
+		if mode == "gh-failed" {
+			return errors.New("secret auth failure")
+		}
+		return nil
+	}
+	code, _, stderr := issueExecute(dir, service, "goal", "add", "goal.json")
+	if code != 0 {
+		t.Fatal(code, stderr)
+	}
+	assertGoalIssue(t, s, 0)
+	if mode == "on" {
+		if h.calls != 5 || len(clock.waits) != 4 || !strings.Contains(stderr, "issue 없이 진행한다. 나중에 `theora goal issue g`로 만든다") || strings.Count(stderr, "\n") != 1 || strings.Contains(stderr, "secret") {
+			t.Fatal(h.calls, clock.waits, stderr)
+		}
+	} else if h.calls != 0 || len(clock.waits) != 0 || stderr != "" {
+		t.Fatal(h.calls, clock.waits, stderr)
+	}
+	wantChecks := 1
+	if mode == "no-upstream" {
+		wantChecks = 0
+	}
+	if checks != wantChecks {
+		t.Fatal("hosting checks", checks, wantChecks)
+	}
+}
+
 func TestGoalAddCreatesIssue(t *testing.T) {
 	dir, s, service, h, _ := issueSetup(t)
 	h.onCreate = func() {
@@ -151,7 +210,7 @@ func TestGoalAddIssueFailureKeepsGoal(t *testing.T) {
 	if code != 0 || h.calls != 5 || len(clock.waits) != 4 || strings.Count(stderr, "\n") != 1 {
 		t.Fatal(code, stderr, h.calls, clock.waits)
 	}
-	if !strings.Contains(stderr, "issue not created (exit 7); the Goal waits until 'theora goal issue g' succeeds") || strings.Contains(stderr, "secret") {
+	if !strings.Contains(stderr, "issue not created (exit 7); issue 없이 진행한다. 나중에 `theora goal issue g`로 만든다") || strings.Contains(stderr, "secret") {
 		t.Fatal(stderr)
 	}
 	assertGoalIssue(t, s, 0)

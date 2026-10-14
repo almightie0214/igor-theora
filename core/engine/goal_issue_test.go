@@ -162,20 +162,15 @@ func TestE2EGoalWithoutIssueWaits(t *testing.T) {
 		got, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: id, ID: task.ID})
 		return err == nil && got.Status == graph.Done
 	})
-	if f.task("t1").Status != graph.ReadyStatus || f.task("t2").Status != graph.Pending || f.task("t1").Attempt != 0 || len(f.runs("t1")) != 0 {
+	// The historical wait case now completes ordinary and reserved Goals alike.
+	f.done()
+	if f.task("t1").Status != graph.Done || f.task("t2").Status != graph.Done || f.provider.count("t1/implementer") == 0 {
 		t.Fatal(f.task("t1"), f.task("t2"), f.runs("t1"))
-	}
-	if f.provider.count("t1/implementer") != 0 {
-		t.Fatal("started without issue")
 	}
 	calls, _ := h.snapshot()
 	if len(h.edits)+len(h.comments) != 0 || strings.Contains(calls, "issue") {
-		t.Fatal("issued issue calls while waiting or merging a reserved Goal", calls, h.edits, h.comments)
+		t.Fatal("issued issue calls for an ordinary or reserved Goal without an issue", calls, h.edits, h.comments)
 	}
-	if _, err := f.db.SetGoalIssueIfMissing(f.ctx, "g1", 9); err != nil {
-		t.Fatal(err)
-	}
-	f.done()
 	if f.task("t1").Attempt != 1 {
 		t.Fatal(f.task("t1"))
 	}

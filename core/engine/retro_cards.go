@@ -42,6 +42,9 @@ func (e *Engine) cardStep(ctx context.Context, c *RetroCard) (string, string, er
 			c.Status, c.Goal = "adopted", goals[0]
 		}
 	}
+	if e.deps.Hosting == nil {
+		return "", "", nil
+	}
 	if c.Issue == 0 {
 		return "create", "", nil
 	}
@@ -88,6 +91,9 @@ func (e *Engine) startCardSync(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	if e.deps.Hosting == nil {
+		return e.localCards(ctx, cards)
+	}
 	var ids []string
 	for _, c := range cards {
 		if !e.cardReady(c.ID) {
@@ -109,6 +115,45 @@ func (e *Engine) startCardSync(ctx context.Context) error {
 		return e.syncCards(workCtx, ids)
 	})
 	return nil
+}
+
+// Local adoption has no remote job, call budget or retry state.
+func (e *Engine) localCards(ctx context.Context, cards []RetroCard) error {
+	if len(cards) == 0 {
+		return nil
+	}
+	root, err := cardRoot(e.deps.ProjectPath)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	for _, c := range cards {
+		if err := e.localCard(ctx, root, c.ID); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) localCard(ctx context.Context, root *os.Root, id string) error {
+	lock := e.cardLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+	c, err := readCard(root, id)
+	if err != nil {
+		return err
+	}
+	before := string(c.bytes())
+	if _, _, err := e.cardStep(ctx, &c); err != nil {
+		return err
+	}
+	if before == string(c.bytes()) {
+		return nil
+	}
+	if err := checkCardSize(c); err != nil {
+		return err
+	}
+	return writeRetroFile(root, id+".md", c.bytes())
 }
 
 func (e *Engine) syncCards(ctx context.Context, ids []string) error {
