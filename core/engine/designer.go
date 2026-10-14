@@ -39,9 +39,13 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	stage := "design"
+	if turn.Kind == "review" {
+		stage = "design_review"
+	}
 	round := 1
 	for _, run := range runs {
-		if run.Stage == "design" {
+		if run.Stage == stage {
 			round++
 		}
 	}
@@ -49,8 +53,8 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a := &attemptState{task: task, stage: "design", round: round, base: base, worktree: e.designTree()}
-	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Round: round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
+	a := &attemptState{task: task, stage: stage, round: round, base: base, worktree: e.designTree()}
+	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return err
 	}
@@ -110,25 +114,12 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	if err == nil {
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
 	}
-	var spec agent.Spec
 	var meta store.DesignTurnMeta
 	if err == nil {
-		spec, err = e.designSpec(ctx, a, turn, "")
-	}
-	if err == nil {
-		err = e.designContinue(ctx, a, turn, &spec)
-	}
-	if err == nil {
-		result, runErr := agent.Run(ctx, spec)
-		meta = e.designContext(spec, result)
-		err = runErr
-		a.result = result.Maestro
-		a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
-		if err == nil && result.Maestro == nil {
-			err = &agent.RunError{Failure: string(graph.NoSubmit)}
-		}
-		if err == nil {
-			err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
+		if turn.Kind == "review" {
+			meta, err = e.runDesignReview(ctx, a, turn)
+		} else {
+			meta, err = e.runDesignAgent(ctx, a, turn)
 		}
 	}
 	if ctx.Err() != nil {
@@ -154,10 +145,30 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	}
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
-		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, "design", err)
+		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, a.stage, err)
 		e.providerMu.Unlock()
 	}
 	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(finalCtx, a, err, ""))
+}
+
+func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+	spec, err := e.designSpec(ctx, a, turn, "")
+	if err == nil {
+		err = e.designContinue(ctx, a, turn, &spec)
+	}
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	result, err := agent.Run(ctx, spec)
+	a.result = result.Maestro
+	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	if err == nil && result.Maestro == nil {
+		err = &agent.RunError{Failure: string(graph.NoSubmit)}
+	}
+	if err == nil {
+		err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
+	}
+	return e.designContext(spec, result), err
 }
 
 // Last describes the last main response, not a compaction delta or cumulative usage.
@@ -221,7 +232,9 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
 	var writeErr error
-	if err == nil {
+	if turn.Kind == "review" {
+		writeErr = e.finishDesignReview(ctx, turn, runID, result, meta, err)
+	} else if err == nil {
 		writeErr = e.deps.Store.AnswerDesignTurn(ctx, turn.ID, runID, result.(*agent.MaestroResult).Text, meta, e.deps.Clock.Now())
 	} else {
 		kind := failure(err)
@@ -247,7 +260,7 @@ func (e *Engine) resetDesigner(ctx context.Context) error {
 		return err
 	}
 	for _, run := range runs {
-		if run.Stage == "design" && run.Status == "running" {
+		if (run.Stage == "design" || run.Stage == "design_review") && run.Status == "running" {
 			err = e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, run.Result, run.Usage, e.deps.Clock.Now())
 			if err != nil && !errors.Is(err, store.ErrRunAlreadyFinished) {
 				return err

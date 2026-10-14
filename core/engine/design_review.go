@@ -1,0 +1,235 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type designReviewResult struct {
+	Revision int64         `json:"revision"`
+	Goal     string        `json:"goal"`
+	Review   *agent.Review `json:"review"`
+}
+
+type designReviewMismatch struct{ revision int64 }
+
+func (err *designReviewMismatch) Error() string {
+	return fmt.Sprintf("리뷰할 초안 r%d이 지금 초안과 달라 리뷰하지 않았습니다.", err.revision)
+}
+
+func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+	chat, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	var request store.DesignTurn
+	for _, row := range turns {
+		if row.ID >= turn.ID {
+			break
+		}
+		request = row
+	}
+	proposal := request.DraftAction
+	if proposal == nil || proposal.Action != "register" || proposal.Revision != chat.Revision || proposal.Goal != chat.DraftID || len(chat.Draft) == 0 {
+		revision := chat.Revision
+		if proposal != nil {
+			revision = proposal.Revision
+		}
+		return store.DesignTurnMeta{}, &designReviewMismatch{revision}
+	}
+	prior, err := e.designReviewPrior(ctx, turns, turn.ID)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	packet, err := e.designReviewPacket(ctx, a, chat, turns, request, prior)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	spec := e.agentSpec(ctx, a, "reviewer")
+	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
+	result, err := agent.Run(ctx, spec)
+	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review}
+	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	if err == nil && result.Review == nil {
+		err = &agent.RunError{Failure: string(graph.NoSubmit)}
+	}
+	return e.designContext(spec, result), err
+}
+
+func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn, before int64) ([]agent.Finding, error) {
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return nil, err
+	}
+	results := make(map[int64]string)
+	for _, run := range runs {
+		if run.Stage == "design_review" {
+			results[run.ID] = run.Result
+		}
+	}
+	for i := len(turns) - 1; i >= 0; i-- {
+		turn := turns[i]
+		if turn.Kind != "review" || turn.ID >= before {
+			continue
+		}
+		var value designReviewResult
+		if data := results[turn.RunID]; data != "" && data != "null" {
+			if err := json.Unmarshal([]byte(data), &value); err != nil {
+				return nil, fmt.Errorf("read design review %d: %w", turn.RunID, err)
+			}
+		}
+		if value.Review != nil {
+			if value.Review.Verdict == "changes_requested" {
+				return value.Review.Findings, nil
+			}
+			return nil, nil
+		}
+	}
+	return nil, nil
+}
+
+func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat store.DesignChat, turns []store.DesignTurn, request store.DesignTurn, prior []agent.Finding) (string, error) {
+	goal, tasks, _, err := graph.ParseGoalSpec(chat.Draft)
+	if err != nil {
+		return "", err
+	}
+	var card map[string]json.RawMessage
+	if err := json.Unmarshal(chat.Draft, &card); err != nil {
+		return "", err
+	}
+	delete(card, "design")
+	data, err := json.MarshalIndent(card, "", "  ")
+	if err != nil {
+		return "", err
+	}
+	var out strings.Builder
+	fmt.Fprintf(&out, "# Design review\nREVIEW-PROTOCOL 0절의 설계 리뷰다. diff는 없다. 아래 판본만 판정한다.\nchat %d, Goal %s, 초안 r%d, main %.12s\n지금: %s\n\n# Design\n%s\n\n# Goal card\n%s\n\n# Open tasks\n", chat.ID, chat.DraftID, chat.Revision, a.base, e.deps.Clock.Now().Format(time.RFC3339), goal.Design, data)
+	var paths []string
+	for _, task := range tasks {
+		paths = append(paths, task.Touches...)
+		paths = append(paths, task.Allowed...)
+	}
+	if err := e.designReviewTasks(ctx, &out, paths); err != nil {
+		return "", err
+	}
+	out.WriteString("\n# User messages\n")
+	var blocks []string
+	for _, turn := range turns {
+		if turn.ID > request.ID || turn.Kind != "" {
+			continue
+		}
+		var names []string
+		for _, file := range turn.Attachments {
+			names = append(names, file.Name)
+		}
+		attached := ""
+		if len(names) > 0 {
+			attached = "\n(첨부: " + strings.Join(names, ", ") + ")"
+		}
+		blocks = append(blocks, fmt.Sprintf("## 사용자 %s\n%s%s\n\n", turn.CreatedAt.Format(time.RFC3339), turn.Text, attached))
+	}
+	out.WriteString(designConversation(blocks))
+	fmt.Fprintf(&out, "\n# Designer reply\n%s\n", request.Answer)
+	if len(prior) > 0 {
+		out.WriteString("\n# Prior findings\n")
+		out.WriteString(designReviewFindings(prior))
+	}
+	return out.String(), nil
+}
+
+func (e *Engine) designReviewTasks(ctx context.Context, out *strings.Builder, paths []string) error {
+	goals, err := e.deps.Store.Goals(ctx)
+	if err != nil {
+		return err
+	}
+	for _, goal := range goals {
+		tasks, err := e.deps.Store.Tasks(ctx, goal.ID)
+		if err != nil {
+			return err
+		}
+		edges, err := e.deps.Store.Edges(ctx, goal.ID)
+		if err != nil {
+			return err
+		}
+		heading := false
+		for _, task := range tasks {
+			if task.Status == graph.Done || (task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")) {
+				continue
+			}
+			if !heading {
+				fmt.Fprintf(out, "G-%d %s (%s)\n", goal.Seq, goal.ID, goal.Title)
+				heading = true
+			}
+			designReviewTask(out, task, edges, paths)
+		}
+	}
+	return nil
+}
+
+func designReviewTask(out *strings.Builder, task graph.Task, edges []graph.Edge, paths []string) {
+	var deps []string
+	for _, edge := range edges {
+		if edge.GoalID == task.GoalID && edge.To == task.ID {
+			deps = append(deps, edge.SourceGoal()+"/"+edge.From)
+		}
+	}
+	fmt.Fprintf(out, "%s %s — %s; touches [%s]; allowed [%s]; deps [%s]\n", task.ID, task.Status, task.Title, strings.Join(task.Touches, ", "), strings.Join(task.Allowed, ", "), strings.Join(deps, ", "))
+	owned := append(append([]string(nil), task.Touches...), task.Allowed...)
+	if len(task.Touches) == 0 || (len(paths) > 0 && graph.TouchesOverlap(owned, paths)) {
+		fmt.Fprintf(out, "%s\n", task.Spec)
+	}
+}
+
+func designReviewFindings(findings []agent.Finding) string {
+	var out strings.Builder
+	for i, finding := range findings {
+		file := finding.File
+		if finding.Line > 0 {
+			file += fmt.Sprintf(":%d", finding.Line)
+		}
+		fmt.Fprintf(&out, "%d. [%s] %s — %s\n%s\n", i+1, finding.Severity, file, finding.Summary, finding.Reason)
+	}
+	return out.String()
+}
+
+func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
+	if err != nil {
+		if failure(err) == graph.Interrupted {
+			return nil // A resultless pending review can be retried after restart.
+		}
+		text := fmt.Sprintf("리뷰어가 답하지 못했습니다 (%s).", failure(err))
+		var mismatch *designReviewMismatch
+		if errors.As(err, &mismatch) {
+			text = mismatch.Error()
+		} else if failure(err) == graph.BudgetExhausted {
+			text = "리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다."
+		}
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, text, meta)
+	}
+	value := result.(*designReviewResult)
+	review := value.Review
+	answer := fmt.Sprintf("설계 리뷰 r%d: PASS. %s", value.Revision, review.Summary)
+	var next *store.DesignTurnNext
+	if review.Verdict == "changes_requested" {
+		blocking, minor := 0, 0
+		for _, finding := range review.Findings {
+			if finding.Severity == "blocking" {
+				blocking++
+			} else {
+				minor++
+			}
+		}
+		body := designReviewFindings(review.Findings) + "리뷰 요약: " + review.Summary
+		answer = fmt.Sprintf("설계 리뷰 r%d: 수정 요청 — blocking %d, minor %d\n%s", value.Revision, blocking, minor, body)
+		next = &store.DesignTurnNext{Kind: "revise", Text: fmt.Sprintf("# Review findings\n설계 리뷰 r%d (run %d)의 지적을 반영한다.\n%s", value.Revision, runID, body)}
+	}
+	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now(), next)
+}
