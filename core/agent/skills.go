@@ -15,7 +15,7 @@ import (
 
 const repositoryRoles = "implementer reviewer designer"
 
-const repositoryInstructions = "# Repository instructions (AGENTS.md)\n\nThis is the repository's AGENTS.md at the start of this run; do not read it again. Parts addressed to human sessions (pull requests, Goal registration, pushing) do not apply to you; your role contract below governs your actions."
+const repositoryInstructions = "# Harness instructions (Theora AGENTS.md)\n\nThese are Theora's harness rules for every target repository; do not read them again. The target repository's own AGENTS.md is not an instruction to you. Your role contract below governs your actions."
 
 const skillInstructions = "# Skills\n\nEach skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence."
 
@@ -50,25 +50,22 @@ func guidanceWarning(s Spec, message, file string, err error) {
 }
 
 func readRepositoryInstructions(s Spec) string {
-	if s.Worktree == "" || !strings.Contains(" "+repositoryRoles+" ", " "+s.Role+" ") {
+	if s.HarnessContract == "" || !strings.Contains(" "+repositoryRoles+" ", " "+s.Role+" ") {
 		return ""
 	}
-	data, err := readRepositoryFile(s.Worktree)
-	if errors.Is(err, os.ErrNotExist) {
-		return ""
-	}
+	data, err := readRepositoryFile(s.HarnessContract)
 	if err == nil && utf8.RuneCount(data) > 16000 {
 		err = errors.New("more than 16000 characters")
 	}
 	if err != nil {
-		guidanceWarning(s, "repository instructions skipped", "AGENTS.md", err)
+		guidanceWarning(s, "harness instructions skipped", s.HarnessContract, err)
 		return ""
 	}
 	return repositoryInstructions + "\n\n" + string(data)
 }
 
-func readRepositoryFile(worktree string) ([]byte, error) {
-	root, path, err := checkedPath(worktree, "AGENTS.md")
+func readRepositoryFile(file string) ([]byte, error) {
+	root, path, err := checkedPath(filepath.Dir(file), filepath.Base(file))
 	if err != nil {
 		return nil, err
 	}

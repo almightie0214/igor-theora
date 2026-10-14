@@ -5,10 +5,55 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestDefaultHarnessFollowsSource(t *testing.T) {
+	_, source, _, ok := runtime.Caller(0)
+	want := ""
+	if ok && filepath.IsAbs(source) {
+		want = filepath.Clean(filepath.Join(filepath.Dir(source), "..", "..", "AGENTS.md"))
+	}
+	if got := DefaultHarness(); got != want {
+		t.Fatalf("DefaultHarness=%q want=%q", got, want)
+	}
+	root := t.TempDir()
+	if got := harnessFromSource(root); got != filepath.Join(root, "AGENTS.md") {
+		t.Fatal(got)
+	}
+	if got := harnessFromSource(""); got != "" {
+		t.Fatalf("missing source selected project: %q", got)
+	}
+}
+
+func TestConfigHarnessContractValues(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	for _, value := range []string{DefaultHarness(), "", filepath.Join(t.TempDir(), "custom.md")} {
+		data, err := json.Marshal(map[string]any{"project": map[string]string{"harness_contract": value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Parse(path, data)
+		if err != nil || cfg.Project.HarnessContract != value {
+			t.Fatalf("parse=%+v err=%v", cfg.Project, err)
+		}
+		if err := Save(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path)
+		if err != nil || got.Project.HarnessContract != value {
+			t.Fatalf("load=%+v err=%v", got.Project, err)
+		}
+	}
+	cfg, err := Parse(path, []byte(`{}`))
+	if err != nil || cfg.Project.HarnessContract != DefaultHarness() {
+		t.Fatalf("omitted harness=%+v err=%v", cfg.Project, err)
+	}
+}
 
 func TestConfigRoundTripAndUnknownKeyRejected(t *testing.T) {
 	root := t.TempDir()
@@ -70,6 +115,10 @@ func TestConfigDefaultsMatchDesign(t *testing.T) {
 	if err := decoder.Decode(&want); err != nil {
 		t.Fatal(err)
 	}
+	if want.Project.HarnessContract != "<Theora checkout의 AGENTS.md 절대 경로>" {
+		t.Fatal("DESIGN must name the Theora harness file")
+	}
+	want.Project.HarnessContract = DefaultHarness()
 	want.Roles.Designer = want.Roles.Maestro
 	if want.Roles.Implementer.Provider != "codex" || want.Roles.Reviewer.Provider != "codex" {
 		t.Fatal("DESIGN role providers must default to codex")
@@ -123,6 +172,7 @@ func TestConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
 		`{"project":{"path":"relative"}}`, `{"project":{"role_contracts":"roles"}}`,
+		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
 		`{"project":{"branch":""}}`, `{"gate":{"commands":[]}}`,
 		`{"gate":{"commands":[[]]}}`, `{"gate":{"commands":[[""]]}}`,
 		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,

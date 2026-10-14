@@ -61,6 +61,8 @@ type Spec struct {
 	// Instructions is the role contract text. RoleContracts, when set, is the
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string
+	// HarnessContract is the explicitly configured Theora instructions file.
+	HarnessContract string
 	// Lessons contains the local digest body and selected accepted pairs. It is
 	// appended after the tool instructions and skills for the implementer role only.
 	Lessons string

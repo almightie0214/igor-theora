@@ -114,6 +114,52 @@ func TestRunRequiresGateFile(t *testing.T) {
 	}
 }
 
+func TestRunRequiresHarnessContract(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, mode := range []string{"absent", "project"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := readyRunProject(t)
+			path := filepath.Join(dir, ".theora", "config", "theora.json")
+			cfg := config.Default(dir, config.DefaultRoles(dir))
+			cfg.Project.HarnessContract = ""
+			wantFile := filepath.Join(dir, ".theora", "AGENTS.md")
+			if err := config.Save(path, cfg); err != nil {
+				t.Fatal(err)
+			}
+			if mode == "absent" {
+				// A target AGENTS.md is not sufficient to start a trimmed build.
+				writeTestFile(t, filepath.Join(dir, "AGENTS.md"), "Target rules")
+				code, _, stderr := invoke(t, dir, "run", "--child")
+				if code != 2 || !strings.Contains(stderr, "project.harness_contract를 적어라") {
+					t.Fatalf("startup=%d %s", code, stderr)
+				}
+				return
+			}
+			writeTestFile(t, wantFile, "Harness rules")
+			cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
+			writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+				deps, closeDeps, err := localRunDeps(t, ctx, cfg, logger)
+				if err == nil && deps.HarnessContract != wantFile {
+					t.Errorf("harness dependency=%q want=%q", deps.HarnessContract, wantFile)
+				}
+				deps.Clock = gateStartClock{cancel: cancel}
+				return deps, closeDeps, err
+			}
+			code, err := runChild(ctx, dir, runEngine(ctx, cfg, logger, build, "127.0.0.1:0"))
+			if code != 0 || err != nil || !errors.Is(ctx.Err(), context.Canceled) {
+				t.Fatalf("startup=%d err=%v logs=%s", code, err, logs.String())
+			}
+		})
+	}
+}
+
 type gateStartClock struct {
 	clock
 	cancel context.CancelFunc

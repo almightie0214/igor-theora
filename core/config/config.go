@@ -25,10 +25,11 @@ type Config struct {
 }
 
 type Project struct {
-	Path          string `json:"path"`
-	Branch        string `json:"branch"`
-	ReleaseBranch string `json:"-"`
-	RoleContracts string `json:"role_contracts"`
+	Path            string `json:"path"`
+	Branch          string `json:"branch"`
+	ReleaseBranch   string `json:"-"`
+	RoleContracts   string `json:"role_contracts"`
+	HarnessContract string `json:"harness_contract"`
 }
 
 type Gate struct {
@@ -112,7 +113,7 @@ func (d *Duration) UnmarshalJSON(data []byte) error {
 // Default returns a fresh configuration; paths are supplied by the caller.
 func Default(projectPath, roleContracts string) Config {
 	return Config{
-		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts},
+		Project: Project{Path: projectPath, Branch: "main", RoleContracts: roleContracts, HarnessContract: DefaultHarness()},
 		Models:  Models{Shown: []string{}},
 		Retro:   Retro{Every: "1d", At: "09:00"},
 		Roles: Roles{
@@ -212,13 +213,30 @@ func rejectLandGate(fields map[string]json.RawMessage) error {
 
 // DefaultRoles locates roles in the source checkout, or projectPath for trimmed builds.
 func DefaultRoles(projectPath string) string {
+	if root := sourceCheckout(); root != "" {
+		return filepath.Join(root, "roles")
+	}
+	return filepath.Join(projectPath, "roles")
+}
+
+// DefaultHarness never substitutes the target project for the Theora checkout.
+func DefaultHarness() string {
+	return harnessFromSource(sourceCheckout())
+}
+
+func harnessFromSource(root string) string {
+	if root == "" {
+		return ""
+	}
+	return filepath.Join(root, "AGENTS.md")
+}
+
+func sourceCheckout() string {
 	_, source, _, ok := runtime.Caller(0)
 	if ok && filepath.IsAbs(source) {
-		return filepath.Join(filepath.Dir(source), "..", "..", "roles")
+		return filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
 	}
-	// A build with trimmed source paths cannot locate its Theora checkout.
-	// In that case the project supplies roles, or sets role_contracts explicitly.
-	return filepath.Join(projectPath, "roles")
+	return ""
 }
 
 // JSON null must not silently retain a default for an explicitly supplied key.
@@ -297,7 +315,7 @@ func Save(path string, cfg Config) error {
 	return nil
 }
 
-func (c Config) validate() error {
+func (c Config) validateProject() error {
 	for _, entry := range []struct {
 		key, value string
 	}{
@@ -308,11 +326,21 @@ func (c Config) validate() error {
 			return fmt.Errorf("%s must be an absolute path", entry.key)
 		}
 	}
+	if c.Project.HarnessContract != "" && !filepath.IsAbs(c.Project.HarnessContract) {
+		return fmt.Errorf("project.harness_contract must be an absolute path")
+	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
 	}
 	if c.Project.ReleaseBranch != "" {
 		return fmt.Errorf("release_branch는 Goal 착륙(p2-goal-branch)으로 대체됐다: project.branch를 main으로 바꾸고 release_branch를 지운다")
+	}
+	return nil
+}
+
+func (c Config) validate() error {
+	if err := c.validateProject(); err != nil {
+		return err
 	}
 	if err := validateRoles(c.Roles); err != nil {
 		return err

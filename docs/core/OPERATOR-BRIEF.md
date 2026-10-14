@@ -12,6 +12,16 @@
 5. **토큰 값을 읽거나 출력하지 않는다.** 자격 파일은 존재·mtime만 본다. 브라우저 로그인을 대신하지 않는다.
 6. **검사는 직접 돌린 원문만 적는다.** 문서·goal을 push하기 전에도 `theora gate`를 돌린다 (DESIGN §5·§11의 블록은 테스트가 파싱한다).
 
+## Theora 개발 정본과 등록 규칙
+
+- 설계 정본은 [DESIGN.md](DESIGN.md)이며 구조 수치와 판정은 [code-structure-policy.md](../code-structure-policy.md)를 따른다. 충돌하면 Phase 1에서는 DESIGN이 우선한다.
+- 초안은 `.theora/drafts/<goal-id>.md`에 designer 계약 형식(결과 → 부족한 것 → Task)으로 쓴다. `docs/design/`에 초안을 직접 두지 않는다. 엔진 발행 경로와 같은 추적되지 않는 파일은 로컬 main의 fast-forward를 막는다. 사용자 승인·Goal design 등록·엔진 발행 순서는 아래 시작 점검을 따른다.
+- 구현 전에 발행된 설계 파일의 Task 단락·지정 절, DESIGN의 지정 절과 §3, 해당 Task, [IMPLEMENTER-BRIEF](IMPLEMENTER-BRIEF.md)를 순서대로 읽는다. DESIGN 전체 읽기는 설계 세션의 몫이다 (약 995줄·10만 자, §12).
+- Theora의 `project.branch`는 `main`이다. upstream이 있으면 Task base는 remote-tracking main head이며 없으면 엔진 소유 통합 ref다. `core/p1`·`core/p2`는 이전 흐름의 이력으로 남긴다.
+- 사람은 main 직접 push로 절차를 우회하지 않는다. 엔진의 Task 병합·설계 commit non-force push만 예외다 ([task-to-main §§2–3](../design/task-to-main.md), 사용자 병합 상시 위임 2026-10-07).
+- Theora의 merge gate는 루트 `theora.gate.json`이며 `theora gate`(또는 `go run ./cmd/theora gate`) exit 0과 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)의 독립 리뷰 PASS가 병합 조건이다 (§16.6). 검증 원문은 PR 증거에도 남긴다.
+- 기존 코어는 `legacy-core` 태그에 있다. 참고로만 읽고 새 코어에서 import하지 않는다. 복사 함수의 출처는 DESIGN §2.2에 따라 기록한다 (구현 브리프 §2).
+
 ## 1. 시작 점검
 
 ```powershell

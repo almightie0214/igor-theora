@@ -265,7 +265,9 @@ func TestDesignerInstructionsBlocks(t *testing.T) {
 	contract := s.Instructions
 	const repository = "# Repository\nDesign rules here.\n"
 	const body = "# Brainstorm\nAsk first.\n"
-	putSkillText(t, filepath.Join(s.Worktree, "AGENTS.md"), repository)
+	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
+	putSkillText(t, s.HarnessContract, repository)
+	putSkillText(t, filepath.Join(s.Worktree, "AGENTS.md"), "Not designer instructions")
 	putSkillText(t, filepath.Join(s.RoleContracts, "designer", "skills", "brainstorm.md"), skillFileText("Explore the request", body))
 	r, err := Run(context.Background(), s)
 	if err != nil || r.Kind != "reply" || len(p.requests) != 2 {

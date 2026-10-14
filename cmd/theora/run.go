@@ -27,9 +27,10 @@ import (
 
 var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora init이 초안을 쓴다)")
 var errRunContextInvalid = errors.New("role context_tokens configuration error")
+var errRunHarnessMissing = errors.New("project.harness_contract를 적어라")
 
 func runConfigurationError(err error) bool {
-	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
 }
 
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
@@ -189,6 +190,10 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
+	harness, err := runHarnessContract(cfg.Project)
+	if err != nil {
+		return engine.Deps{}, err
+	}
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
 	if err != nil {
 		return engine.Deps{}, err
@@ -223,13 +228,32 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, Retro: cfg.Retro, ParentState: state["parent"],
 		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
-		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts,
+		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: harness,
 	}
 	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
 	if err := attachLineBudget(ctx, &deps); err != nil {
 		return engine.Deps{}, err
 	}
 	return deps, nil
+}
+
+// An empty source default is usable only with a project-supplied harness.
+func runHarnessContract(project config.Project) (string, error) {
+	if project.HarnessContract != "" {
+		return project.HarnessContract, nil
+	}
+	file := filepath.Join(project.Path, ".theora", "AGENTS.md")
+	info, err := os.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", errRunHarnessMissing
+	}
+	if err != nil {
+		return "", fmt.Errorf("read harness contract: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", fmt.Errorf("%w: %s is not a regular file", errRunHarnessMissing, file)
+	}
+	return file, nil
 }
 
 func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {

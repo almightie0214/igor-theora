@@ -136,16 +136,16 @@ type Deps struct {
 	ReleaseBranch  string
 	Judge          Judge
 	// JudgeSettings prices, caps and names judge rows; nil uses the default price without a cap.
-	JudgeSettings                         *config.Judge
-	Provider                              agent.Provider
-	Clock                                 Clock
-	Limits                                Limits
-	Roles                                 Roles
-	Retro                                 config.Retro
-	RunAllow                              [][]string
-	Reload                                func(context.Context) (*Settings, error)
-	ProjectPath, Branch, RoleContractsDir string
-	Logger                                *slog.Logger
+	JudgeSettings                                          *config.Judge
+	Provider                                               agent.Provider
+	Clock                                                  Clock
+	Limits                                                 Limits
+	Roles                                                  Roles
+	Retro                                                  config.Retro
+	RunAllow                                               [][]string
+	Reload                                                 func(context.Context) (*Settings, error)
+	ProjectPath, Branch, RoleContractsDir, HarnessContract string
+	Logger                                                 *slog.Logger
 	// ParentState is an observation snapshot supplied by the CLI, never read for decisions.
 	ParentState json.RawMessage
 	// ObservedState is the child's snapshot, used only by parent MaestroOnce writes.
