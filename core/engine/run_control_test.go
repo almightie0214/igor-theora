@@ -468,6 +468,8 @@ func TestRunControlSuspendedFreesSlot(t *testing.T) {
 		t.Run(map[bool]string{false: "until drains", true: "line cleared"}[clearLine], func(t *testing.T) {
 			t.Parallel()
 			f := newFixture(t, controlTasks("t2", "t1"), nil)
+			// t2 must have the earlier seq for the range, but t1 must start first.
+			f.transition("t2", graph.Event{Kind: graph.Close, Reason: "wait for suspended t1"})
 			f.deps.Limits.MaxParallelTasks = 1
 			f.e = New(f.deps)
 			a, releaseA := holdControlTask(f, "t1")
@@ -477,6 +479,7 @@ func TestRunControlSuspendedFreesSlot(t *testing.T) {
 			first := runsAt(f.runs("t1"), "implement")[0]
 			setControl(t, f, store.ControlStopped, "")
 			replaceControlEngine(t, f)
+			f.transition("t2", graph.Event{Kind: graph.Retry, AllDependenciesDone: true})
 			count := f.provider.requestCount()
 			f.tick()
 			if f.provider.requestCount() != count || len(f.e.active) != 0 || f.task("t1").Status != graph.Running {
