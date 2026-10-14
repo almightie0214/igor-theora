@@ -8,6 +8,8 @@ import (
 	"os"
 	"path/filepath"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/engine"
 )
 
 func runtimePath(project, name string) string {
@@ -59,12 +61,30 @@ func clearOldStop(project string, started time.Time) error {
 	return nil
 }
 
-func parentHalt(ctx context.Context, project string) (bool, error) {
+func parentHalt(ctx context.Context, project string) (string, error) {
 	if ctx.Err() != nil {
-		return true, nil
+		return "user", nil
 	}
 	stop, err := takeStop(project)
-	return stop || err != nil, err
+	if err != nil {
+		return "exit", err
+	}
+	if stop {
+		return "user", nil
+	}
+	return "", nil
+}
+
+func recordParentStop(ctx context.Context, project string, clock engine.Clock, state parentState, reason string, err error) error {
+	var decision *engine.ErrMaestroResult
+	if ctx.Err() != nil {
+		reason = "user"
+	} else if errors.As(err, &decision) && decision.Action != "restart" {
+		reason = "maestro"
+	}
+	state.StoppedAt = clock.Now().UTC().Format(time.RFC3339Nano)
+	state.StopReason = reason
+	return writeParentState(project, state)
 }
 
 func takeStop(project string) (bool, error) {
