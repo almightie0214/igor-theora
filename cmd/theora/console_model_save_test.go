@@ -341,9 +341,9 @@ func checkShownWriteAccess(t *testing.T, h http.Handler, body string) {
 	}
 }
 
-func TestInitShownModels(t *testing.T) {
+func TestProjectAddShownModels(t *testing.T) {
 	dir := t.TempDir()
-	if code, _, stderr := invoke(t, dir, "init"); code != 0 {
+	if code, _, stderr := invoke(t, dir, "project", "add", dir); code != 0 {
 		t.Fatal(stderr)
 	}
 	data, err := os.ReadFile(filepath.Join(dir, ".theora", "config", "theora.json"))

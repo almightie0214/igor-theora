@@ -3,12 +3,57 @@ package gitops
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestInspectProjectWithoutCommit(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := t.TempDir()
+	ctx := context.Background()
+	r, failures := InspectProject(ctx, dir, "main")
+	if r == nil || len(failures) != 0 {
+		t.Fatal(r, failures)
+	}
+	if _, err := r.LocalIndex(ctx, "", "init", "-b", "main"); err != nil {
+		t.Fatal(err)
+	}
+	if _, failures := InspectProject(ctx, dir, "main"); len(failures) != 0 {
+		t.Fatal(failures)
+	}
+	if _, err := Open(ctx, dir, "main"); err == nil {
+		t.Fatal("Open accepted a branch without a commit")
+	}
+	if _, err := os.Stat(filepath.Join(dir, ".theora")); !os.IsNotExist(err) {
+		t.Fatal("inspection wrote project state", err)
+	}
+}
+
+func TestInspectProjectRejectsInvalidRoots(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	bare := t.TempDir()
+	gitTest(t, bare, "init", "--bare")
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{bare, file, filepath.Join(t.TempDir(), "missing")} {
+		if _, failures := InspectProject(context.Background(), path, "main"); len(failures) == 0 {
+			t.Fatal("accepted invalid root", path)
+		}
+	}
+	if _, failures := InspectProject(context.Background(), t.TempDir(), "bad branch"); len(failures) == 0 {
+		t.Fatal("accepted invalid branch")
+	}
+}
 
 func TestGitVersionRequiresNULWorktreeSupport(t *testing.T) {
 	t.Parallel()

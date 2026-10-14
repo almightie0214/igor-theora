@@ -34,10 +34,10 @@ func testWakeAddress(t *testing.T) string {
 	return listener.Addr().String()
 }
 
-func TestInitRefusesExistingConfig(t *testing.T) {
+func TestProjectAddRefusesExisting(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	code, _, stderr := invoke(t, dir, "init")
+	code, _, stderr := invoke(t, dir, "project", "add", dir)
 	if code != 0 {
 		t.Fatalf("init: %d %s", code, stderr)
 	}
@@ -53,7 +53,7 @@ func TestInitRefusesExistingConfig(t *testing.T) {
 	if _, ok := fields["gate"]; ok {
 		t.Fatal("init must not put gate in theora.json")
 	}
-	code, _, stderr = invoke(t, dir, "init", "--branch", "different")
+	code, _, stderr = invoke(t, dir, "project", "add", dir, "--branch", "different")
 	after, err := os.ReadFile(path)
 	if code != 1 || !strings.Contains(stderr, "already exists") || err != nil || !bytes.Equal(before, after) {
 		t.Fatalf("second init: %d %s; changed=%v, %v", code, stderr, !bytes.Equal(before, after), err)
@@ -128,7 +128,7 @@ func TestRunControlFlags(t *testing.T) {
 func TestLoginProviderFlag(t *testing.T) {
 	t.Parallel()
 	project, cwd := t.TempDir(), t.TempDir()
-	if code, _, stderr := invoke(t, cwd, "init", "--project", project); code != 0 {
+	if code, _, stderr := invoke(t, cwd, "project", "add", project); code != 0 {
 		t.Fatalf("init: %d %s", code, stderr)
 	}
 	configDir := filepath.Join(project, ".theora", "config")
@@ -178,13 +178,17 @@ func TestLoginProviderFlag(t *testing.T) {
 	})
 }
 
-func TestInitRejectsBlankFlags(t *testing.T) {
+func TestProjectAddRejectsBlankFlags(t *testing.T) {
 	t.Parallel()
 	for _, flag := range []string{"--branch", "--project"} {
 		for _, value := range []string{"", " \t\n"} {
 			t.Run(flag+"="+value, func(t *testing.T) {
 				dir := t.TempDir()
-				code, _, stderr := invoke(t, dir, "init", flag, value)
+				args := []string{"project", "add", dir, flag, value}
+				if flag == "--project" {
+					args = []string{"project", "add", value}
+				}
+				code, _, stderr := invoke(t, dir, args...)
 				if code != 2 || !strings.Contains(stderr, flag+" must not be blank") {
 					t.Errorf("blank flag: %d %s", code, stderr)
 				}

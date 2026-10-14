@@ -82,26 +82,8 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 	if err := checkVersion(string(version)); err != nil {
 		return nil, err
 	}
-	bare, err := r.run(ctx, path, nil, nil, "rev-parse", "--is-bare-repository")
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(string(bare)) == "true" {
-		return nil, errors.New("bare repository is not supported")
-	}
-	top, err := r.run(ctx, path, nil, nil, "rev-parse", "--show-toplevel")
-	if err != nil {
-		return nil, err
-	}
-	if !samePath(path, strings.TrimSpace(string(top))) {
-		return nil, errors.New("project path must equal repository toplevel")
-	}
-	info, err := os.Stat(filepath.Join(path, ".git"))
-	if err != nil {
-		return nil, fmt.Errorf("project git directory: %w", err)
-	}
-	if !info.IsDir() {
-		return nil, errors.New("linked worktree cannot be a project root")
+	if failures := r.rootChecks(ctx, false); len(failures) > 0 {
+		return nil, errors.Join(failures...)
 	}
 	if err := r.checkRef(ctx, branch); err != nil {
 		return nil, err
@@ -109,10 +91,87 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 	if _, err := r.Head(ctx); err != nil {
 		return nil, err
 	}
-	if err := checkPathLength(filepath.Join(path, ".theora", "worktrees", "integration")); err != nil {
-		return nil, err
-	}
 	return r, nil
+}
+
+// InspectProject checks a project root without requiring a repository or commit.
+// It returns every independent validation failure, without writing any files.
+func InspectProject(ctx context.Context, projectPath, branch string) (*Repo, []error) {
+	path, err := filepath.Abs(projectPath)
+	if err != nil {
+		return nil, []error{err}
+	}
+	r := &Repo{path: path, branch: branch, refs: &refNames{valid: map[string]bool{}}}
+	failures := r.rootChecks(ctx, true)
+	version, err := r.run(ctx, path, nil, nil, "--version")
+	if err == nil {
+		err = checkVersion(string(version))
+	}
+	if err != nil {
+		failures = append(failures, err)
+	}
+	if err := r.checkRef(ctx, branch); err != nil {
+		failures = append(failures, err)
+	}
+	return r, failures
+}
+
+func (r *Repo) rootChecks(ctx context.Context, allowNew bool) []error {
+	var failures []error
+	if err := checkPathLength(filepath.Join(r.path, ".theora", "worktrees", "integration")); err != nil {
+		failures = append(failures, err)
+	}
+	info, err := os.Stat(r.path)
+	if err != nil || !info.IsDir() {
+		return append(failures, errors.New("project path must be a directory"))
+	}
+	info, err = os.Lstat(filepath.Join(r.path, ".git"))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		failures = append(failures, fmt.Errorf("project git directory: %w", err))
+	} else if err == nil && !info.IsDir() {
+		failures = append(failures, errors.New("linked worktree cannot be a project root (.git must be a directory)"))
+	} else if err != nil && !allowNew {
+		failures = append(failures, errors.New("project git directory is missing"))
+	}
+	return append(failures, r.repositoryChecks(ctx, allowNew && errors.Is(err, os.ErrNotExist))...)
+}
+
+func (r *Repo) repositoryChecks(ctx context.Context, allowAbsent bool) []error {
+	var failures []error
+	bare, gitErr := r.run(ctx, r.path, nil, nil, "rev-parse", "--is-bare-repository")
+	if gitErr != nil {
+		if !allowAbsent {
+			failures = append(failures, gitErr)
+		}
+		return failures
+	}
+	if strings.TrimSpace(string(bare)) == "true" {
+		return append(failures, errors.New("bare repository is not supported"))
+	}
+	if allowAbsent {
+		return failures
+	}
+	top, gitErr := r.run(ctx, r.path, nil, nil, "rev-parse", "--show-toplevel")
+	if gitErr != nil {
+		failures = append(failures, gitErr)
+	} else if !samePath(r.path, strings.TrimSpace(string(top))) {
+		failures = append(failures, errors.New("project path must equal repository toplevel"))
+	}
+	return failures
+}
+
+// LocalIndex runs a local command with a separate index for project creation.
+func (r *Repo) LocalIndex(ctx context.Context, index string, args ...string) (string, error) {
+	if classifyGit(args) == gitNetwork {
+		return "", errors.New("git LocalIndex refuses network subcommands")
+	}
+	// Validation status must not refresh the user's index as a side effect.
+	env := []string{"GIT_OPTIONAL_LOCKS=0"}
+	if index != "" {
+		env = append(env, "GIT_INDEX_FILE="+index)
+	}
+	out, err := r.run(ctx, r.path, nil, env, args...)
+	return strings.TrimSpace(string(out)), err
 }
 
 func checkVersion(version string) error {

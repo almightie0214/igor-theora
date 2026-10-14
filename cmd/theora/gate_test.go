@@ -267,7 +267,7 @@ func assertGateCommandOutput(t *testing.T, mode, dir string, commands [][]string
 func assertDraftGate(t *testing.T, dir, out string, commands [][]string) {
 	data, err := os.ReadFile(filepath.Join(dir, "theora.gate.json"))
 	if commands == nil {
-		if !os.IsNotExist(err) || out != "" {
+		if !os.IsNotExist(err) || !strings.Contains(out, "gate: 없음") {
 			t.Fatalf("unexpected draft: %q %v out=%q", data, err, out)
 		}
 		return
@@ -279,12 +279,12 @@ func assertDraftGate(t *testing.T, dir, out string, commands [][]string) {
 	if err != nil || !reflect.DeepEqual(definition.Commands, commands) || definition.Timeout != config.Duration(30*time.Minute) {
 		t.Fatalf("draft: %+v %v", definition, err)
 	}
-	if !strings.Contains(out, string(data)) || !strings.Contains(out, "확인 후 커밋하라") {
+	if !strings.Contains(out, "+ theora.gate.json") || !strings.Contains(out, "gate: 초안") {
 		t.Fatalf("missing draft or guidance: %q", out)
 	}
 }
 
-func TestInitDraftsGateFile(t *testing.T) {
+func TestProjectAddDraftsGateFile(t *testing.T) {
 	t.Parallel()
 	goCommands := [][]string{{"go", "build", "./..."}, {"go", "vet", "./..."}, {"go", "test", "./...", "-count=1"}}
 	for _, test := range []struct {
@@ -307,13 +307,13 @@ func TestInitDraftsGateFile(t *testing.T) {
 			for name, content := range test.files {
 				writeTestFile(t, filepath.Join(dir, name), content)
 			}
-			code, out, stderr := invoke(t, t.TempDir(), "init", "--project", dir)
+			code, out, stderr := invoke(t, t.TempDir(), "project", "add", dir)
 			if code != 0 || stderr != "" {
 				t.Fatalf("init: %d %s", code, stderr)
 			}
 			if before, ok := test.files["theora.gate.json"]; ok {
 				data, err := os.ReadFile(filepath.Join(dir, "theora.gate.json"))
-				if err != nil || string(data) != before || out != "" {
+				if err != nil || string(data) != before || !strings.Contains(out, "theora.gate.json (kept)") {
 					t.Fatalf("changed existing gate: %q %v out=%q", data, err, out)
 				}
 				return

@@ -15,7 +15,20 @@ import (
 // Tests never reach the real profile endpoints; the closed port fails at once.
 func TestMain(m *testing.M) {
 	accountProfileURLs = profileURLs{claude: "http://127.0.0.1:1/profile", xai: "http://127.0.0.1:1/user"}
+	home, err := os.MkdirTemp("", "theora-test-home-")
+	if err != nil {
+		panic(err)
+	}
+	for _, key := range []string{"HOME", "USERPROFILE"} {
+		if err := os.Setenv(key, home); err != nil {
+			panic(err)
+		}
+	}
 	code := m.Run()
+	if err := os.RemoveAll(home); err != nil {
+		println(err.Error())
+		code = 1
+	}
 	if err := clearChildBuilds(); err != nil {
 		println(err.Error())
 		code = 1

@@ -109,11 +109,11 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <init|login|logout|goal add|compare add|goal update|goal close|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|usage|retro metrics|retro attempts|ui|gate|version>")
+		return a, errors.New("usage: theora <project add|project list|login|logout|goal add|compare add|goal update|goal close|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|usage|retro metrics|retro attempts|ui|gate|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
-	case "goal", "task", "events", "ui", "retro", "compare":
+	case "goal", "task", "events", "ui", "retro", "compare", "project":
 		if len(a.values) > 0 {
 			a.command += " " + a.values[0]
 			a.values = a.values[1:]
@@ -133,7 +133,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -161,7 +161,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 		_, sinceErr := retroDuration(a.since)
 		err = errors.Join(err, sinceErr)
 	}
-	return errors.Join(err, validateRunFlags(a, fs))
+	return errors.Join(err, validateRunFlags(a, fs), projectArguments(a))
 }
 
 func validateRunFlags(a arguments, fs *flag.FlagSet) error {
@@ -189,8 +189,8 @@ func flagAllowed(command, name string) bool {
 		return map[string]bool{"project": true, "all": true}[name]
 	case "retro metrics", "retro attempts":
 		return map[string]bool{"project": true, "since": true, "json": true}[name]
-	case "init":
-		return map[string]bool{"project": true, "branch": true}[name]
+	case "project add", "project list":
+		return map[string]string{"project add": "branch", "project list": ""}[command] == name
 	case "log":
 		return name == "project" || name == "attempt" || name == "run" || name == "raw"
 	case "login":
@@ -206,12 +206,8 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	switch a.command {
 	case "version":
 		return versionCommand(out)
-	case "init":
-		err := initialize(a, cwd)
-		if err == nil {
-			err = draftGate(a.project, out)
-		}
-		return resultCode(err), err
+	case "project add", "project list":
+		return projectCommand(ctx, a, cwd, out)
 	case "gate":
 		return gateCommand(ctx, a.project, out, a.all)
 	case "events compact":
@@ -267,33 +263,4 @@ func resultCode(err error) int {
 		return 1
 	}
 	return 0
-}
-
-func initialize(a arguments, cwd string) (err error) {
-	path := filepath.Join(a.project, ".theora", "config", "theora.json")
-	if _, err := os.Lstat(path); err == nil {
-		return errors.New("config already exists")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	cfg := config.Default(a.project, config.DefaultRoles(cwd))
-	cfg.Project.Branch = a.branch
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	// Serialize init callers without exposing an empty configuration to readers.
-	lock, err := os.OpenFile(path+".lock", os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
-	if err != nil {
-		return fmt.Errorf("config initialization already active or inaccessible: %w", err)
-	}
-	defer func() { err = errors.Join(err, os.Remove(lock.Name())) }()
-	if err := lock.Close(); err != nil {
-		return err
-	}
-	if _, err := os.Lstat(path); err == nil {
-		return errors.New("config already exists")
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return config.Save(path, cfg)
 }

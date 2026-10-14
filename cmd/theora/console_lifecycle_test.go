@@ -161,7 +161,7 @@ func TestConsoleUIRestartOnlyMovesForward(t *testing.T) {
 	t.Parallel()
 	dir := gitProject(t)
 	old := consoleGit(t, dir, "rev-parse", "HEAD")
-	consoleGit(t, dir, "commit", "--allow-empty", "-m", "next")
+	consoleGit(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "--allow-empty", "-m", "next")
 	next := consoleGit(t, dir, "rev-parse", "HEAD")
 	binary := runtimePath(dir, "new.exe")
 	writeTestFile(t, binary, "binary")

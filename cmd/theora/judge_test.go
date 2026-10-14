@@ -96,9 +96,9 @@ func TestRunStartsWithoutJudgeKey(t *testing.T) {
 	}
 }
 
-func TestInitOmitsJudge(t *testing.T) {
+func TestProjectAddOmitsJudge(t *testing.T) {
 	root := t.TempDir()
-	code, _, stderr := invoke(t, root, "init")
+	code, _, stderr := invoke(t, root, "project", "add", root)
 	if code != 0 {
 		t.Fatal(code, stderr)
 	}

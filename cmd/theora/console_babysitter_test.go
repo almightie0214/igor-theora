@@ -66,9 +66,9 @@ func TestConsoleSettingsSevenRoleCards(t *testing.T) {
 	}
 }
 
-func TestInitBabysitterOff(t *testing.T) {
+func TestProjectAddBabysitterOff(t *testing.T) {
 	dir := t.TempDir()
-	code, _, stderr := invoke(t, dir, "init")
+	code, _, stderr := invoke(t, dir, "project", "add", dir)
 	if code != 0 {
 		t.Fatal(code, stderr)
 	}

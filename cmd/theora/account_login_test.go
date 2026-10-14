@@ -150,7 +150,7 @@ func checkLoginOtherProvider(t *testing.T) {
 func TestLogoutAccountRemovesFileAndOrder(t *testing.T) {
 	t.Parallel()
 	project, dir := accountProject(t)
-	if code, _, stderr := invoke(t, project, "init"); code != 0 {
+	if code, _, stderr := invoke(t, project, "project", "add", project); code != 0 {
 		t.Fatal(stderr)
 	}
 	writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
@@ -187,7 +187,7 @@ func TestLogoutAccountRemovesFileAndOrder(t *testing.T) {
 
 func checkLogoutNamedAccount(t *testing.T) {
 	project, dir := accountProject(t)
-	if code, _, stderr := invoke(t, project, "init"); code != 0 {
+	if code, _, stderr := invoke(t, project, "project", "add", project); code != 0 {
 		t.Fatal(stderr)
 	}
 	kept := writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")
@@ -286,7 +286,7 @@ func checkAccountOrderWriteFailure(t *testing.T) {
 func TestLogoutRejectsInvalidAccount(t *testing.T) {
 	t.Parallel()
 	project, dir := accountProject(t)
-	if code, _, stderr := invoke(t, project, "init"); code != 0 {
+	if code, _, stderr := invoke(t, project, "project", "add", project); code != 0 {
 		t.Fatal(stderr)
 	}
 	writeStoredAuth(t, dir, "codex-auth.json", "codex", "one", "")

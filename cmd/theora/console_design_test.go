@@ -552,7 +552,7 @@ func designEngineOffer(t *testing.T, dir string, s *store.Store, c *consoleContr
 	gitTest(t, dir, "init", "-b", "main")
 	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n")
 	gitTest(t, dir, "add", ".gitignore")
-	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "fixture")
+	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "--allow-empty", "-m", "fixture")
 	remote := t.TempDir()
 	gitTest(t, remote, "init", "--bare")
 	gitTest(t, dir, "remote", "add", "fixture", remote)
