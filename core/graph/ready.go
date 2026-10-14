@@ -65,16 +65,21 @@ func blockedBy(task TaskRef, active []TaskRef, shared []string) bool {
 		if task.GoalID == other.GoalID && task.ID == other.ID {
 			return true
 		}
-		// Only stored empty declarations are exclusive with every task.
-		if len(task.Touches) == 0 || len(other.Touches) == 0 {
-			return true
-		}
-		a, b := exclusiveTouches(task.Touches, shared), exclusiveTouches(other.Touches, shared)
-		if len(a) > 0 && len(b) > 0 && TouchesOverlap(a, b) {
+		if TouchesBlock(task.Touches, other.Touches, shared) {
 			return true
 		}
 	}
 	return false
+}
+
+// TouchesBlock is the scheduler's path exclusion rule, including shared paths.
+func TouchesBlock(a, b []string, shared []string) bool {
+	// Only stored empty declarations are exclusive with every task.
+	if len(a) == 0 || len(b) == 0 {
+		return true
+	}
+	a, b = exclusiveTouches(a, shared), exclusiveTouches(b, shared)
+	return len(a) > 0 && len(b) > 0 && TouchesOverlap(a, b)
 }
 
 func exclusiveTouches(touches, shared []string) []string {

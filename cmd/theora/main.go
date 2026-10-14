@@ -23,8 +23,8 @@ type arguments struct {
 	values                                      []string
 	attempt                                     int
 	run                                         int64
-	raw, child, all, now, start                 bool
-	until                                       string
+	raw, child, all, now, start, jsonOutput     bool
+	until, since                                string
 	childArgs                                   []string
 	wakeAt                                      string
 	issues                                      *goalIssues
@@ -81,6 +81,8 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.BoolVar(&a.now, "now", false, "halt current work and wait for a new child")
 	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
+	fs.StringVar(&a.since, "since", "7d", "metrics lookback duration")
+	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
 	fs.BoolVar(&a.child, "child", false, "")
 	var flags, words []string
 	for i := 0; i < len(args); i++ {
@@ -98,7 +100,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -107,11 +109,11 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		return a, err
 	}
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <init|login|logout|goal add|goal update|goal close|goal issue|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|usage|ui|gate|version>")
+		return a, errors.New("usage: theora <init|login|logout|goal add|goal update|goal close|goal issue|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|usage|retro metrics|ui|gate|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
-	case "goal", "task", "events", "ui":
+	case "goal", "task", "events", "ui", "retro":
 		if len(a.values) > 0 {
 			a.command += " " + a.values[0]
 			a.values = a.values[1:]
@@ -131,7 +133,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"init": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -155,6 +157,10 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 			err = fmt.Errorf("--%s must be positive", f.Name)
 		}
 	})
+	if a.command == "retro metrics" {
+		_, sinceErr := retroDuration(a.since)
+		err = errors.Join(err, sinceErr)
+	}
 	return errors.Join(err, validateRunFlags(a, fs))
 }
 
@@ -181,8 +187,10 @@ func flagAllowed(command, name string) bool {
 		return map[string]bool{"project": true, "now": true}[name]
 	case "gate":
 		return map[string]bool{"project": true, "all": true}[name]
+	case "retro metrics":
+		return map[string]bool{"project": true, "since": true, "json": true}[name]
 	case "init":
-		return name == "project" || name == "branch"
+		return map[string]bool{"project": true, "branch": true}[name]
 	case "log":
 		return name == "project" || name == "attempt" || name == "run" || name == "raw"
 	case "login":
@@ -197,12 +205,7 @@ func flagAllowed(command, name string) bool {
 func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
 	switch a.command {
 	case "version":
-		version := "devel"
-		if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
-			version = info.Main.Version
-		}
-		_, err := fmt.Fprintln(out, "theora "+version)
-		return resultCode(err), err
+		return versionCommand(out)
 	case "init":
 		err := initialize(a, cwd)
 		if err == nil {
@@ -232,6 +235,9 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 	if map[string]bool{"start": true, "stop": true}[a.command] {
 		return runControlCommand(ctx, a, cfg.Project.Path, out, 60*time.Second)
 	}
+	if a.command == "retro metrics" {
+		return retroMetricsCommand(ctx, a, cfg, out, time.Now())
+	}
 	if a.command == "usage" {
 		s, err := store.Open(filepath.Join(cfg.Project.Path, ".theora", "data", "core.sqlite3"))
 		if err != nil {
@@ -242,6 +248,15 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return commandCode(err), err
 	}
 	return databaseCommand(ctx, a, cfg.Project.Path, cwd, out)
+}
+
+func versionCommand(out io.Writer) (int, error) {
+	version := "devel"
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		version = info.Main.Version
+	}
+	_, err := fmt.Fprintln(out, "theora "+version)
+	return resultCode(err), err
 }
 
 func resultCode(err error) int {

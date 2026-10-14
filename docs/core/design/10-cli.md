@@ -18,6 +18,7 @@ theora task tell <goal>/<task> <text>           최신 run에 사람의 operator
 theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec·allowed·touches를 고치고 Task를 더한다 (§16.7)
 theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
 theora usage [goal]                             Goal별(인자 없음) 또는 그 Goal의 Task별 토큰 집계 표 (§16.2)
+theora retro metrics [--since 7d|36h] [--json]    store 운영 지표. 기본 최근 7일, 끝은 현재 시각. JSON 또는 이름순 이름·값·근거 run 표 (docs/design/retro.md §2)
 theora ui                                       127.0.0.1:7470에 운영 콘솔과 Telegram (§16.1·§17.11). 엔진과 별개 프로세스. Ctrl+C로 종료
 theora ui stop                                  떠 있는 UI를 끝낸다 (POST /ui/stop. 연결은 됐는데 응답이 없거나 2xx 뒤에도 살아 있으면 ui.pid kill. 연결 거부·2xx 아닌 응답이면 kill 없이 exit 1. §17.11-1)
 theora gate                                     현재 tree에서 theora.gate.json을 엔진과 같은 코드로 실행. exit 0 = merge 조건 통과 (§16.6)
