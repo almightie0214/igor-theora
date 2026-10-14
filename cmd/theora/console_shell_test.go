@@ -185,12 +185,12 @@ func TestConsoleShellMarkup(t *testing.T) {
 }
 
 func assertShellNav(t *testing.T, html string) {
-	for _, menu := range []string{"프로젝트", "Task 보드", "완료", "사용량", "운영", "설정"} {
+	for _, menu := range []string{"프로젝트", "Task 보드", "완료", "사용량", "비교", "운영", "설정"} {
 		if !strings.Contains(html, menu) {
 			t.Fatal("missing menu", menu)
 		}
 	}
-	for _, href := range []string{`href="/projects"`, `href="/tasks"`, `href="/done"`, `href="/usage">`, `href="/ops"`, `href="/settings"`} {
+	for _, href := range []string{`href="/projects"`, `href="/tasks"`, `href="/done"`, `href="/usage">`, `href="/compare"`, `href="/ops"`, `href="/settings"`} {
 		if !strings.Contains(html, href) {
 			t.Fatal("missing", href)
 		}

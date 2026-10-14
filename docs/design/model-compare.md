@@ -168,3 +168,9 @@
 - 단가 표 (attempt-ledger 5절과 같다).
 - 원 Task 사양이 `goal update`로 바뀐 뒤의 시점 복원 — 지금 사양을 복사한다.
 - 비교 attempt에 main의 뒤 commit을 가져오는 선택지 — 비교의 전제에 어긋난다.
+
+## 변경 (compare-console)
+
+콘솔은 CLI와 같은 plan 등록 함수를 다시 쓴다. `/compare`에서 모델 arm 둘 이상과 비교 가능한 완료 Task를 골라 등록하고 `/compare/report/<id>`에서 진행 중·완료 보고서를 본다. 위 5절의 비교 전용 화면 제외는 이 변경으로 대체되며 `compare show`는 여전히 만들지 않는다. arm당 fallback 모델 목록은 CLI에서만 입력한다.
+
+보고서는 arm 요약(끝난 실행 전체)·쌍 표(현재 attempt의 마지막 실행)·사전 등록 룰 입력값을 보여 준다. r1 PASS율 차·implement 토큰 비율은 서버 집계값이며, 20쌍 이상·차 15%p 이내·비용 절반 이하의 판정은 사람이 한다. 단가·자동 판정·모델 전환은 없으며 SSE 갱신 때 스크롤을 유지한다.
