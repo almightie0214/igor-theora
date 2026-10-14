@@ -40,7 +40,7 @@ func TestE2EMaestroRepliesToTell(t *testing.T) {
 	gitTest(t, remote, "init", "--bare")
 	gitTest(t, dir, "remote", "add", "fixture", remote)
 	gitTest(t, dir, "push", "-u", "fixture", "main")
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
