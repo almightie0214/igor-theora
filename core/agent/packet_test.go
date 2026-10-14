@@ -131,7 +131,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		},
 		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
-			"harness instructions", "save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
+			"harness instructions", "If docs/core/DESIGN.md is absent", "save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
 			"A deletion proposal is not user confirmation, and user confirmation is not a successful execution result.", "초안삭제 r<revision>", "Ask again if the target or intent is unclear", "Never say the Goal was registered or the draft deleted before a successful execution result.", "There is no write_file, edit_file, run or read_output.",
 			"propose draft_action register as a review request, not a registration result", "independent reviewer PASS leads directly to engine registration of that revision", "Do not instruct the person to type a registration confirmation phrase", "Distinguish review request, review PASS and registration success",
 			"`# Review findings`", "fix blocking findings", "save_draft and propose register with the new revision", "each finding number's fix or reason for not fixing it", "changes `## 0. 결과` or requires user choices (screens, wording, names or cost)", "ask the person without a proposal", "If you disagree with a finding, ask the person with evidence", "Do not resave an identical draft to evade that rule",
@@ -167,6 +167,47 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 					t.Errorf("designer contract contains obsolete %q", word)
 				}
 			}
+		}
+	}
+}
+
+func TestDesignerContractForbidsTheoraRulesElsewhere(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile(filepath.Join("..", "..", "roles", "designer", "agent.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	_, branch, ok := strings.Cut(text, "If docs/core/DESIGN.md is absent")
+	if !ok {
+		t.Fatal("designer contract lacks the other-project branch")
+	}
+	branch, _, _ = strings.Cut(branch, "\n## ")
+	for _, want := range []string{
+		"Use that repository's README, existing documents and code as evidence",
+		"do not apply:\n\n- Theora DESIGN sections;\n- DESIGN §3 budgets;\n- DESIGN §3.2 forbidden vocabulary;\n- theora.budget.json;\n- docs/core/design references.",
+		"Cite only existing, directly inspected files as file:line",
+		"저장소가 비어 있다", "touches and allowed name the paths to create",
+		"The card rules (ids, titles, Task size and allowed path prefixes) still apply to every target",
+		"If the repository has no theora.gate.json and a Task in this Goal introduces a build or test system (such as go.mod), explicitly require creation of theora.gate.json in that Task's spec and allowed paths",
+		"include it in touches", "commands from the DESIGN §16.6 table, reproduced here",
+		`["go","build","./..."]`, `["go","vet","./..."]`, `["go","test","./...","-count=1"]`,
+		`["cargo","build"]`, `["cargo","test"]`, `["npm","test"]`, `["pytest"]`,
+		"The gate definition is read from the attempt's base: the Task creating it is reviewed without a gate, and the next Task uses the gate after it merges",
+		"The reviewer forbids gate-file changes not required by the Task spec",
+	} {
+		if !strings.Contains(branch, want) {
+			t.Errorf("other-project branch missing %q", want)
+		}
+	}
+	for _, want := range []string{
+		"When the target is Theora (docs/core/DESIGN.md exists)",
+		"When the target is Theora, never list `theora.budget.json`",
+		"When the target is Theora, respect DESIGN budgets",
+		"When the target is Theora, the exact forbidden vocabulary",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("designer contract lacks conditional rule %q", want)
 		}
 	}
 }
