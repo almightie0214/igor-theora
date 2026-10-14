@@ -6,7 +6,53 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func TestCaptureWithoutGateOrder(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		name, result, stage, status string
+		round                       int
+		accepted                    bool
+	}{
+		{"absent-first", `{"gate":"absent"}`, "review", "succeeded", 1, true},
+		{"absent-fix", `{"gate":"absent"}`, "review", "succeeded", 2, true},
+		{"unmarked-first", `{}`, "review", "succeeded", 1, false},
+		{"unmarked-fix", `{}`, "review", "succeeded", 2, false},
+		{"wrong-marker", `{"gate":"passed"}`, "review", "succeeded", 1, false},
+		{"bad-result", `{"gate":true}`, "review", "succeeded", 1, false},
+		{"failed-capture", `{"gate":"absent"}`, "review", "failed", 1, false},
+		{"merge-still-requires-review", `{"gate":"absent"}`, "merge", "succeeded", 2, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			runs := []store.Run{
+				{ID: 1, Stage: "capture", Round: test.round, Status: test.status, Result: test.result},
+				{ID: 2, Stage: test.stage, Round: test.round, Status: "running"},
+			}
+			accepted := validAttemptStep(runs[0], runs[1]) && checkRunLink(runs, 1) == nil
+			if accepted != test.accepted {
+				t.Fatalf("accepted=%t want=%t: %+v", accepted, test.accepted, runs)
+			}
+		})
+	}
+	// Existing unchanged review fixes require prior succeeded gate evidence,
+	// not the new absence marker, and must remain accepted.
+	runs := []store.Run{
+		{ID: 1, Stage: "prepare", Round: 1, Status: "succeeded"},
+		{ID: 2, Stage: "implement", Round: 1, Status: "succeeded"},
+		{ID: 3, Stage: "capture", Round: 1, Status: "succeeded", CandidateCommit: "c"},
+		{ID: 4, Stage: "gate", Round: 1, Status: "succeeded", CandidateCommit: "c"},
+		{ID: 5, Stage: "review", Round: 1, Status: "failed", Failure: graph.ReviewRejected},
+		{ID: 6, Stage: "implement", Round: 2, Status: "succeeded"},
+		{ID: 7, Stage: "capture", Round: 2, Status: "succeeded", CandidateCommit: "c", Result: `{"candidate_commit":"c","unchanged":true}`},
+		{ID: 8, Stage: "review", Round: 2, Status: "running"},
+	}
+	if err := checkImplementOrder(runs); err != nil {
+		t.Fatalf("unchanged review fix rejected: %v", err)
+	}
+}
 
 func TestRestartStageMaterialMismatchResets(t *testing.T) {
 	t.Parallel()

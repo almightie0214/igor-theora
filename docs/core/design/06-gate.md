@@ -1,6 +1,6 @@
 ## 6. Gate
 
-gate 명령의 정의는 대상 프로젝트에 커밋된 `theora.gate.json`이다 (§16.6). 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, gate 파일의 `timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 잘렸음을 표시한다. 출력은 `events`에 `tool_result`로 넣는다. 파일로 쓰지 않는다.
+gate 명령의 정의는 대상 프로젝트에 커밋된 `theora.gate.json`이다 (§16.6). 읽을 commit에 파일이 없으면(`gitops.ErrFileNotFound`만 없음) gate run을 열지 않고 리뷰한다. capture·merge 결과에 `gate: "absent"`를 남기며, gate_skip 기억은 읽거나 쓰지 않는다. 파일이 있지만 파싱 실패·빈 commands면 gate run을 열어 실패한다. 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, gate 파일의 `timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 잘렸음을 표시한다. 출력은 `events`에 `tool_result`로 넣는다. 파일로 쓰지 않는다.
 
 선택 argv `affected`와 명령 인자 `{affected}`를 지원한다. 자리가 있으면 대상 tree에서 `affected`를 먼저 실행하고 base..대상 commit의 변경 경로(이름 바뀜은 양쪽 경로)를 stdin으로 한 줄씩 전달한다. Task의 기준은 attempt `base_commit`, 병합 tree는 fetch한 병합 직전 main head H다 (범위 H..병합 commit N). 마지막 `goal-review`의 슬롯 밖 Goal review run은 새 gate를 실행하지 않는다 (task-to-main §4). stdout의 비지 않은 줄들로 자리 하나를 여러 인자로 펼친다. 키 없이 자리를 쓰면 `gate.json: {affected} without affected` 오류다. 키와 자리 모두 없으면 기존 동작 그대로다.
 

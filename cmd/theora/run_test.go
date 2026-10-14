@@ -22,6 +22,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -70,6 +72,7 @@ func TestRunRequiresGateFile(t *testing.T) {
 			wantCode := 2
 			switch mode {
 			case "missing", "other-branch":
+				wantCode = 1 // Absent committed gate is allowed; login is checked next.
 				gitTest(t, dir, "rm", "theora.gate.json")
 				gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Remove gate")
 				if mode == "other-branch" {
@@ -106,6 +109,133 @@ func TestRunRequiresGateFile(t *testing.T) {
 			}
 			if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
 				t.Fatalf("startup check leaked lock: %v", err)
+			}
+		})
+	}
+}
+
+type gateStartClock struct {
+	clock
+	cancel context.CancelFunc
+}
+
+func (c gateStartClock) Wait(ctx context.Context, _ time.Duration) error {
+	c.cancel()
+	return ctx.Err()
+}
+
+func TestRunStartAllowsAbsentGate(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, mode := range []string{"absent", "go", "invalid"} {
+		t.Run(mode, func(t *testing.T) {
+			dir := readyRunProject(t)
+			gitTest(t, dir, "rm", "theora.gate.json")
+			if mode == "go" {
+				writeTestFile(t, filepath.Join(dir, "go.mod"), "module example.org/empty\n\ngo 1.26\n")
+				gitTest(t, dir, "add", "go.mod")
+			} else if mode == "invalid" {
+				writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[]}`)
+				gitTest(t, dir, "add", "theora.gate.json")
+			}
+			gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Gate startup input")
+			if mode == "invalid" {
+				code, _, stderr := invoke(t, dir, "run", "--child")
+				if code != 2 || !strings.Contains(stderr, "theora.gate.json을 정의하라") {
+					t.Fatalf("invalid gate accepted: %d %s", code, stderr)
+				}
+				return
+			}
+			cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
+			if err := config.Save(filepath.Join(dir, ".theora", "config", "theora.json"), cfg); err != nil {
+				t.Fatal(err)
+			}
+			gitTest(t, dir, "update-ref", "refs/remotes/fixture/main", "main")
+			writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, nil))
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			// The first engine wait occurs after reset and its first tick; stop there
+			// rather than imposing an elapsed startup deadline on Git processes.
+			build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+				deps, closeDeps, err := localRunDeps(t, ctx, cfg, logger)
+				deps.Clock = gateStartClock{cancel: cancel}
+				return deps, closeDeps, err
+			}
+			err = runEngine(ctx, cfg, logger, build, "127.0.0.1:0")
+			if err != nil || !errors.Is(ctx.Err(), context.Canceled) {
+				t.Fatalf("absent gate prevented startup: %v %s", err, logs.String())
+			}
+			checkGateStartLogs(t, mode, logs.String())
+			if _, err := os.Stat(filepath.Join(dir, "theora.gate.json")); !os.IsNotExist(err) {
+				t.Fatalf("startup generated gate: %v", err)
+			}
+		})
+	}
+}
+
+func checkGateStartLogs(t *testing.T, mode, logs string) {
+	if !strings.Contains(logs, `"level":"INFO","msg":"gate: none"`) {
+		t.Fatalf("missing gate startup info: %s", logs)
+	}
+	wantWarnings := 0
+	if mode == "go" {
+		wantWarnings = 1
+	}
+	if strings.Count(logs, `"level":"WARN"`) != wantWarnings || mode == "go" && !strings.Contains(logs, "gate 없음: go.mod가 있다. theora.gate.json을 두라") {
+		t.Fatalf("gate warnings: %s", logs)
+	}
+}
+
+func TestRunAbsentGateMarkers(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	for _, test := range []struct {
+		files  map[string]string
+		marker string
+	}{
+		{map[string]string{"Cargo.toml": "", "go.mod": ""}, "go.mod"},
+		{map[string]string{"Cargo.toml": "", "package.json": `{"scripts":{"test":""}}`}, "Cargo.toml"},
+		{map[string]string{"package.json": `{"scripts":{"test":""}}`}, "package.json"},
+		{map[string]string{"package.json": `{"scripts":{}}`, "pyproject.toml": ""}, "pyproject.toml"},
+		{map[string]string{"package.json": `{"scripts":{}}`}, ""},
+	} {
+		t.Run(test.marker+"-"+fmt.Sprint(len(test.files)), func(t *testing.T) {
+			dir := gitProject(t)
+			gitTest(t, dir, "rm", "theora.gate.json")
+			for name, data := range test.files {
+				writeTestFile(t, filepath.Join(dir, name), data)
+				gitTest(t, dir, "add", name)
+			}
+			gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Markers without gate")
+			// Checkout-only files must not affect the committed-head decision.
+			writeTestFile(t, filepath.Join(dir, "go.mod"), "module checkout.invalid\n")
+			writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[]}`)
+			repo, err := gitops.Open(context.Background(), dir, "main")
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			err = requireRunGate(context.Background(), repo, slog.New(slog.NewJSONHandler(&logs, nil)))
+			if err != nil || strings.Count(logs.String(), "gate: none") != 1 {
+				t.Fatalf("head gate not accepted: %v %s", err, logs.String())
+			}
+			want := 0
+			if test.marker != "" {
+				want = 1
+				if !strings.Contains(logs.String(), "gate 없음: "+test.marker+"가 있다.") {
+					t.Fatal(logs.String())
+				}
+			}
+			if strings.Count(logs.String(), `"level":"WARN"`) != want {
+				t.Fatalf("expected one selected marker warning: %s", logs.String())
 			}
 		})
 	}

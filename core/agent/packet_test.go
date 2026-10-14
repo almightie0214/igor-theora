@@ -64,6 +64,23 @@ func TestPacketLayout(t *testing.T) {
 	}
 }
 
+func TestPacketAbsentGate(t *testing.T) {
+	t.Parallel()
+	packet := BuildPacket(PacketInput{Role: "reviewer", GateAbsent: true, GateSummary: "stale output"})
+	for _, text := range []string{"Gate commands:\n(없음: theora.gate.json이 base에 없다)", "Gate results:\ntheora.gate.json 없음: 이 저장소에는 검사 명령이 없다. 검사 결과 없이 diff만으로 판정한다."} {
+		if !strings.Contains(packet, text) {
+			t.Errorf("missing absence evidence: %s", packet)
+		}
+	}
+	if strings.Contains(packet, "stale output") || strings.Contains(BuildRoundMessage(2, "", nil), "# Gate output") {
+		t.Fatal("absent gate retained output")
+	}
+	// An empty command list from an invalid definition is not absence evidence.
+	if strings.Contains(BuildPacket(PacketInput{Role: "reviewer", GateSummary: "parse failed"}), "theora.gate.json 없음") {
+		t.Fatal("invalid definition presented as absent")
+	}
+}
+
 func TestPacketPointsToGoalDesign(t *testing.T) {
 	t.Parallel()
 	for _, role := range []string{"implementer", "reviewer"} {

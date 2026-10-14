@@ -39,8 +39,9 @@ func (e *Engine) taskPacket(ctx context.Context, a *attemptState) error {
 		return err
 	}
 	a.packet.BaseCommit, a.packet.Branch = a.base, branch
-	// Invalid or missing definitions fail in the gate stage, not prepare.
-	definition, _ := e.loadGate(ctx, a.base)
+	// Invalid definitions fail in the gate stage, not prepare; absence has no gate.
+	definition, gateErr := e.loadGate(ctx, a.base)
+	a.packet.GateAbsent = errors.Is(gateErr, gitops.ErrFileNotFound)
 	a.packet.GateCommands, a.packet.RunAllow = definition.Commands, e.settings().RunAllow
 	base := a.packetBase
 	if base == "" {
@@ -305,6 +306,14 @@ func (e *Engine) captureCandidate(ctx context.Context, a *attemptState) (err err
 	a.candidate = commit
 	a.result = map[string]string{"candidate_commit": commit}
 	return nil
+}
+
+func (e *Engine) gateAbsent(ctx context.Context, commit string) (bool, error) {
+	_, err := e.deps.Git.FileAt(ctx, commit, "theora.gate.json")
+	if errors.Is(err, gitops.ErrFileNotFound) {
+		return true, nil
+	}
+	return false, err
 }
 
 func (e *Engine) loadGate(ctx context.Context, commit string) (config.Gate, error) {

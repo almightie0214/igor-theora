@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -168,7 +169,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err != nil {
 		return engine.Deps{}, err
 	}
-	if err := requireRunGate(ctx, repo); err != nil {
+	if err := requireRunGate(ctx, repo, logger); err != nil {
 		return engine.Deps{}, err
 	}
 	provider := newProvider()
@@ -253,12 +254,19 @@ func acquireLock(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 }
 
-func requireRunGate(ctx context.Context, repo *gitops.Repo) error {
+func requireRunGate(ctx context.Context, repo *gitops.Repo, logger *slog.Logger) error {
 	head, err := repo.Head(ctx)
 	if err != nil {
 		return err
 	}
 	data, err := repo.FileAt(ctx, head, "theora.gate.json")
+	if errors.Is(err, gitops.ErrFileNotFound) {
+		if logger == nil {
+			logger = slog.Default()
+		}
+		logger.Info("gate: none")
+		return warnAbsentGate(ctx, repo, head, logger)
+	}
 	if err == nil {
 		_, err = config.ParseGate(data)
 	}
@@ -267,6 +275,30 @@ func requireRunGate(ctx context.Context, repo *gitops.Repo) error {
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %v", errRunGateInvalid, err)
+	}
+	return nil
+}
+
+func warnAbsentGate(ctx context.Context, repo *gitops.Repo, head string, logger *slog.Logger) error {
+	for _, marker := range []string{"go.mod", "Cargo.toml", "package.json", "pyproject.toml"} {
+		data, err := repo.FileAt(ctx, head, marker)
+		if errors.Is(err, gitops.ErrFileNotFound) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if marker == "package.json" {
+			var pkg struct{ Scripts map[string]json.RawMessage }
+			if json.Unmarshal(data, &pkg) != nil {
+				continue
+			}
+			if _, exists := pkg.Scripts["test"]; !exists {
+				continue
+			}
+		}
+		logger.Warn("gate 없음: " + marker + "가 있다. theora.gate.json을 두라")
+		break
 	}
 	return nil
 }

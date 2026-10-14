@@ -13,9 +13,35 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+// Read and classify the publishing head before any direct-completion path.
+func (e *Engine) mergeGateHead(ctx context.Context, a *attemptState) (string, error) {
+	head, err := e.goalHead(ctx, a.task.GoalID)
+	if err != nil {
+		return "", err
+	}
+	absent, err := e.gateAbsent(ctx, head)
+	if err != nil {
+		return "", err
+	}
+	result := a.result.(*mergeResult)
+	result.Gate = ""
+	if absent {
+		result.Gate = "absent"
+	}
+	return head, nil
+}
+
 // The merge row stays open while each check has its own gate row. The retry
 // allowance belongs to that merge invocation, including all CAS iterations.
 func (e *Engine) mergedGate(ctx context.Context, a *attemptState, tree, head, commit string, rerun *bool, measurement error) (err error) {
+	absent, readErr := e.gateAbsent(ctx, head)
+	if readErr != nil {
+		return readErr
+	}
+	if absent {
+		a.result.(*mergeResult).Gate = "absent"
+		return nil
+	}
 	ordinary, _, countErr := e.attemptRoundCounts(ctx, a)
 	if countErr != nil {
 		return countErr

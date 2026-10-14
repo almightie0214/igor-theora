@@ -20,6 +20,13 @@ import (
 
 func gateCommand(ctx context.Context, project string, out io.Writer, all ...bool) (int, error) {
 	data, err := os.ReadFile(filepath.Join(project, "theora.gate.json"))
+	if errors.Is(err, os.ErrNotExist) {
+		_, err := fmt.Fprintln(out, "theora.gate.json 없음: 검사 없음")
+		if err != nil {
+			return 1, err
+		}
+		return 0, nil
+	}
 	if err != nil {
 		return 2, fmt.Errorf("read theora.gate.json: %w", err)
 	}

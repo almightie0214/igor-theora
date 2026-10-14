@@ -19,6 +19,7 @@ type mergeResult struct {
 	Continue           *mergedNext `json:"continue,omitempty"`
 	PushError          *int        `json:"push_error,omitempty"`
 	PublicationUnknown bool        `json:"publication_unknown,omitempty"`
+	Gate               string      `json:"gate,omitempty"`
 }
 
 func (e *Engine) merge(ctx context.Context, a *attemptState) error {
@@ -77,7 +78,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 		if _, err := e.deps.Git.Fetch(ctx, remote, e.deps.Branch); err != nil {
 			return err
 		}
-		head, err := e.goalHead(ctx, a.task.GoalID)
+		head, err := e.mergeGateHead(ctx, a)
 		if err != nil {
 			return err
 		}
