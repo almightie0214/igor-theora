@@ -14,9 +14,11 @@ import (
 )
 
 type designReviewResult struct {
-	Revision int64         `json:"revision"`
-	Goal     string        `json:"goal"`
-	Review   *agent.Review `json:"review"`
+	Revision    int64         `json:"revision"`
+	Goal        string        `json:"goal"`
+	Review      *agent.Review `json:"review"`
+	card        []byte
+	registering bool
 }
 
 type designReviewMismatch struct{ revision int64 }
@@ -56,7 +58,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	spec := e.agentSpec(ctx, a, "reviewer")
 	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
 	result, err := agent.Run(ctx, spec)
-	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review}
+	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, card: chat.Draft}
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	if err == nil && result.Review == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
@@ -216,6 +218,9 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 	}
 	value := result.(*designReviewResult)
 	review := value.Review
+	if review.Verdict == "pass" {
+		return e.registerDesignReview(ctx, turn, runID, value, meta)
+	}
 	answer := fmt.Sprintf("설계 리뷰 r%d: PASS. %s", value.Revision, review.Summary)
 	var next *store.DesignTurnNext
 	if review.Verdict == "changes_requested" {
@@ -232,4 +237,107 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 		next = &store.DesignTurnNext{Kind: "revise", Text: fmt.Sprintf("# Review findings\n설계 리뷰 r%d (run %d)의 지적을 반영한다.\n%s", value.Revision, runID, body)}
 	}
 	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now(), next)
+}
+
+func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn, runID int64, value *designReviewResult, meta store.DesignTurnMeta) error {
+	stopped, err := e.designStopped(ctx, turn.ChatID, turn.ID)
+	if err != nil || stopped {
+		return err
+	}
+	// The saved PASS is the restart boundary. Once started, stop cannot change
+	// registration's outcome or cancel its body.
+	value.registering = true
+	goalID := ""
+	answer := fmt.Sprintf("설계 리뷰 r%d: PASS. %s\n\n", value.Revision, value.Review.Summary)
+	if e.deps.RegisterGoal == nil {
+		answer += "엔진에 등록 기능이 없어 등록하지 않았습니다."
+	} else {
+		bodyCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
+		warning, callErr := e.deps.RegisterGoal(bodyCtx, value.card)
+		cancel()
+		if callErr != nil {
+			answer += "Goal을 등록하지 못했습니다: " + callErr.Error() + " 다시 등록을 요청하면 리뷰부터 다시 합니다."
+		} else {
+			goalID = value.Goal
+			answer += fmt.Sprintf("Goal %s를 등록했습니다. [Goal 확인](/projects).", goalID)
+			if warning != "" {
+				answer += " issue 경고로 대기합니다: " + warning
+			} else {
+				answer += " main에 설계를 발행한 뒤 Task를 시작합니다."
+			}
+		}
+	}
+	finish, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	return e.deps.Store.FinishDesignReviewRegistration(finish, turn.ChatID, turn.ID, runID, goalID, answer, meta, e.deps.Clock.Now())
+}
+
+func designPassedRuns(runs []store.Run) (map[int64]designReviewResult, error) {
+	values := make(map[int64]designReviewResult)
+	for _, run := range runs {
+		if run.Stage != "design_review" || run.Result == "" {
+			continue
+		}
+		var value designReviewResult
+		if err := json.Unmarshal([]byte(run.Result), &value); err != nil {
+			return nil, fmt.Errorf("read design review %d: %w", run.ID, err)
+		}
+		if value.Review != nil && value.Review.Verdict == "pass" {
+			values[run.ID] = value
+		}
+	}
+	return values, nil
+}
+
+func (e *Engine) resetDesignRegistrations(ctx context.Context, runs []store.Run) error {
+	values, err := designPassedRuns(runs)
+	if err != nil {
+		return err
+	}
+	if len(values) == 0 {
+		return nil
+	}
+	chats, err := e.deps.Store.DesignChats(ctx)
+	if err != nil {
+		return err
+	}
+	for _, chat := range chats {
+		if chat.GoalID != "" {
+			continue
+		}
+		_, turns, err := e.deps.Store.DesignChat(ctx, chat.ID)
+		if err != nil {
+			return err
+		}
+		// Only the latest unfinished PASS can be the interrupted registration.
+		// An older stopped review must not consume a newer review's outcome.
+		for i := len(turns) - 1; i >= 0; i-- {
+			turn := turns[i]
+			value, ok := values[turn.RunID]
+			if !ok || turn.Kind != "review" || turn.Answer != "" || (turn.Error != "" && turn.Error != store.DesignTurnStopped) {
+				continue
+			}
+			if err := e.resetDesignRegistration(ctx, chat, turn, value); err != nil {
+				return err
+			}
+			break
+		}
+	}
+	return nil
+}
+
+func (e *Engine) resetDesignRegistration(ctx context.Context, chat store.DesignChat, turn store.DesignTurn, value designReviewResult) error {
+	goalID, answer := "", "등록 결과를 확인하지 못해 등록하지 않은 것으로 봅니다. 다시 등록을 요청하세요."
+	if chat.Revision == value.Revision && chat.DraftID == value.Goal {
+		same, err := e.deps.Store.DesignCardRegistered(ctx, chat.Draft)
+		if err != nil {
+			return err
+		}
+		if same {
+			goalID = value.Goal
+			answer = fmt.Sprintf("Goal %s 등록을 재시작 뒤 확인했습니다. [Goal 확인](/projects).", goalID)
+		}
+	}
+	meta := store.DesignTurnMeta{AnsweredModel: turn.AnsweredModel, ContextUsed: turn.ContextUsed, ContextWindow: turn.ContextWindow}
+	return e.deps.Store.FinishDesignReviewRegistration(ctx, chat.ID, turn.ID, turn.RunID, goalID, answer, meta, e.deps.Clock.Now())
 }

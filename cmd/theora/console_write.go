@@ -220,17 +220,23 @@ func (c *consoleControl) limits(data []byte) (consoleRow, int, error) {
 	return consoleRow{"max_parallel_tasks": input.MaxParallel}, 200, nil
 }
 
-func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func registerGoalCard(ctx context.Context, project string, issues *goalIssues, s *store.Store, data []byte) (string, error) {
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
 	if err != nil {
-		return nil, 400, goalSpecError(ctx, c.project, data, err)
+		return "", goalSpecError(ctx, project, data, err)
 	}
 	var warning bytes.Buffer
-	err = issueService(c.project, c.issues).register(ctx, s, goal, tasks, edges, &warning)
+	err = issueService(project, issues).register(ctx, s, goal, tasks, edges, &warning)
+	text := strings.TrimSpace(warning.String())
+	if err != nil && text != "" {
+		err = errors.Join(err, errors.New(text))
+	}
+	return text, err
+}
+
+func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	warning, err := registerGoalCard(ctx, c.project, c.issues, s, data)
 	if err != nil {
-		if warning.Len() != 0 {
-			err = errors.Join(err, errors.New(strings.TrimSpace(warning.String())))
-		}
 		var invalid *graph.SpecError
 		if errors.As(err, &invalid) {
 			return nil, 400, err
@@ -246,5 +252,5 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) 
 		return nil, 500, err
 	}
 	connectWake(c.wake)
-	return consoleRow{"warning": strings.TrimSpace(warning.String())}, 200, nil
+	return consoleRow{"warning": warning}, 200, nil
 }

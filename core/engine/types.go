@@ -123,6 +123,7 @@ type Limits struct {
 }
 
 type Deps struct {
+	RegisterGoal   func(context.Context, []byte) (warning string, err error)
 	MeasureLines   func(string) (LineBudget, error)
 	ReadLineBudget func([]byte) (LineBudget, error)
 	Store          *store.Store
