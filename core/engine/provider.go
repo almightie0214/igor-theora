@@ -87,6 +87,9 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	if stage == "curate" {
 		provider = roles.Curator.Provider
 	}
+	if stage == "retro" {
+		provider = roles.Retro.Provider
+	}
 	e.stopForAuth(task, run, stage, provider, cause)
 }
 
