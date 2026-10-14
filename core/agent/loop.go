@@ -110,7 +110,8 @@ func prepareSpec(s Spec) (Spec, error) {
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
 	}
-	if err := readRoleContract(&s); err != nil {
+	roleSource, err := readRoleContract(&s)
+	if err != nil {
 		return s, err
 	}
 	if utf8.RuneCountInString(s.Instructions) < 4000 || len(s.Instructions) > 64<<10 {
@@ -121,8 +122,7 @@ func prepareSpec(s Spec) (Spec, error) {
 		return s, err
 	}
 	s.Instructions += "\n\n" + toolGuidance(s.Role)
-	var err error
-	s, err = addGuidance(s)
+	s, err = addGuidance(s, roleSource)
 	if err != nil {
 		return s, err
 	}

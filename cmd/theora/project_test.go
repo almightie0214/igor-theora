@@ -444,7 +444,7 @@ func TestProjectAddUntrackedGitignoreAllowed(t *testing.T) {
 func TestProjectAddUnbornAlwaysCommits(t *testing.T) {
 	projectHome(t)
 	dir := projectRepo(t, false)
-	writeTestFile(t, filepath.Join(dir, ".gitignore"), " /.theora/ \n")
+	writeTestFile(t, filepath.Join(dir, ".gitignore"), "/.theora/ \n")
 	out := addProject(t, dir)
 	if !strings.Contains(out, ".gitignore (kept)") || strings.Contains(out, "commit: none") {
 		t.Fatal(out)
@@ -454,6 +454,46 @@ func TestProjectAddUnbornAlwaysCommits(t *testing.T) {
 	}
 	if got := projectGitText(t, dir, "rev-list", "--count", "HEAD"); got != "1" {
 		t.Fatal(got)
+	}
+}
+
+func TestProjectAddIgnoresState(t *testing.T) {
+	projectHome(t)
+	for _, tc := range []struct {
+		name, pattern string
+		kept          bool
+	}{
+		{"leading-space", " /.theora/ \n", false},
+		{"leading-tab", "\t.theora/\n", false},
+		{"crlf", "/.theora/\r\n", true},
+		{"trailing-spaces", ".theora/   \n", true},
+		{"spaces-crlf", "/.theora/   \r\n", true},
+		{"escaped-space", ".theora/\\ \n", false},
+		{"trailing-tab", ".theora/\t\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := projectRepo(t, false)
+			writeTestFile(t, filepath.Join(dir, ".gitignore"), tc.pattern)
+			out := addProject(t, dir)
+			if strings.Contains(out, ".gitignore (kept)") != tc.kept {
+				t.Fatal(out)
+			}
+			want := tc.pattern
+			if !tc.kept {
+				want += ".theora/\n"
+			}
+			if got := readFileString(t, filepath.Join(dir, ".gitignore")); got != want {
+				t.Fatalf("gitignore=%q want=%q", got, want)
+			}
+			state := ".theora/config/theora.json"
+			if _, err := os.Stat(filepath.Join(dir, filepath.FromSlash(state))); err != nil {
+				t.Fatal(err)
+			}
+			projectGitText(t, dir, "check-ignore", "-q", "--", state)
+			if got := projectGitText(t, dir, "status", "--porcelain", "--untracked-files=all"); got != "" {
+				t.Fatal("state exposed in git status", got)
+			}
+		})
 	}
 }
 

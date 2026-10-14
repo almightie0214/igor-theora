@@ -155,7 +155,7 @@ func TestSkillFilesInvalidSkipped(t *testing.T) {
 	}
 	putSkillText(t, filepath.Join(dir, "zz-valid.md"), skillFileText(strings.Repeat("한", 200), strings.Repeat("한", 16000)))
 	var log bytes.Buffer
-	s.Logger = slog.New(slog.NewJSONHandler(&log, nil))
+	s.Logger = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	if _, err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +439,7 @@ func TestRepositoryInstructionsLinkBoundary(t *testing.T) {
 				s.HarnessContract = filepath.Join(s.Worktree, "AGENTS.md")
 				toolDirectoryLink(t, dir, s.HarnessContract)
 				var log bytes.Buffer
-				s.Logger = slog.New(slog.NewJSONHandler(&log, nil))
+				s.Logger = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))
 				if _, err := Run(context.Background(), s); err != nil {
 					t.Fatal(err)
 				}
@@ -499,7 +499,7 @@ func TestHarnessInstructionsAbsent(t *testing.T) {
 				putSkillText(t, s.HarnessContract, strings.Repeat("한", 16000))
 			}
 			var log bytes.Buffer
-			s.Logger = slog.New(slog.NewJSONHandler(&log, nil))
+			s.Logger = slog.New(slog.NewJSONHandler(&log, &slog.HandlerOptions{Level: slog.LevelWarn}))
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)
 			}

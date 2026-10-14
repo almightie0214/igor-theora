@@ -186,7 +186,9 @@ func projectFiles(project string, out io.Writer) ([]string, string, error) {
 	}
 	kept := false
 	for _, line := range strings.Split(string(data), "\n") {
-		line = strings.TrimSpace(line)
+		// Leading whitespace is part of a Git pattern. Trimming an escaped
+		// trailing space leaves its backslash, so it cannot match these rules.
+		line = strings.TrimRight(strings.TrimSuffix(line, "\r"), " ")
 		kept = kept || line == ".theora/" || line == "/.theora/"
 	}
 	var changed []string

@@ -75,21 +75,21 @@ func checkProjectContract(root, relative string) error {
 	return err
 }
 
-func readRoleContract(s *Spec) error {
-	dir, _, err := s.ContractPath(filepath.Join("roles", s.Role))
+func readRoleContract(s *Spec) (string, error) {
+	dir, source, err := s.ContractPath(filepath.Join("roles", s.Role))
 	if err != nil {
-		return fmt.Errorf("role contract unreadable: %w", err)
+		return source, fmt.Errorf("role contract unreadable: %w", err)
 	}
 	if dir == "" {
-		return nil
+		return source, nil
 	}
 	file := filepath.Join(dir, "agent.md")
 	data, err := os.ReadFile(file)
 	if err != nil {
-		return fmt.Errorf("role contract unreadable: %w", err)
+		return source, fmt.Errorf("role contract unreadable: %w", err)
 	}
 	s.Instructions = string(data)
-	return nil
+	return source, nil
 }
 
 // Skill is guidance read once at the start of a run.
@@ -97,7 +97,7 @@ type Skill struct {
 	Name, Description, Body string
 }
 
-func addGuidance(s Spec) (Spec, error) {
+func addGuidance(s Spec, roleSource string) (Spec, error) {
 	s.Skills = readSkills(s)
 	if len(s.Skills) > 0 {
 		s.Instructions += "\n\n" + skillInstructions + "\n"
@@ -105,13 +105,23 @@ func addGuidance(s Spec) (Spec, error) {
 			s.Instructions += "\n- " + skill.Name + ": " + skill.Description
 		}
 	}
-	text, err := readRepositoryInstructions(s)
+	text, harnessSource, err := readRepositoryInstructions(s)
 	if err != nil {
 		return s, err
 	}
 	if text != "" {
 		s.Instructions = text + "\n\n" + s.Instructions
 	}
+	// Use the sources returned by the reads, not a fresh filesystem probe.
+	logger := s.Logger
+	if logger == nil {
+		logger = slog.Default().With("run", s.RunID, "stage", s.Role)
+	}
+	attrs := []any{"agent_run", s.RunID, "role", s.Role, s.Role, roleSource}
+	if harnessSource != "" {
+		attrs = append(attrs, "harness", harnessSource)
+	}
+	logger.Info("contracts", attrs...)
 	return s, nil
 }
 
@@ -123,29 +133,29 @@ func guidanceWarning(s Spec, message, file string, err error) {
 	logger.Warn(message, "run", s.RunID, "role", s.Role, "file", file, "reason", err.Error())
 }
 
-func readRepositoryInstructions(s Spec) (string, error) {
+func readRepositoryInstructions(s Spec) (string, string, error) {
 	if !strings.Contains(" "+repositoryRoles+" ", " "+s.Role+" ") {
-		return "", nil
+		return "", "", nil
 	}
 	file, source, err := s.ContractPath("AGENTS.md")
 	if err != nil {
-		return "", fmt.Errorf("role contract unreadable: %w", err)
+		return "", source, fmt.Errorf("role contract unreadable: %w", err)
 	}
 	if file == "" {
-		return "", nil
+		return "", source, nil
 	}
 	data, err := readRepositoryFile(file)
 	if err != nil && source == "project" {
-		return "", fmt.Errorf("role contract unreadable: %w", err)
+		return "", source, fmt.Errorf("role contract unreadable: %w", err)
 	}
 	if err == nil && utf8.RuneCount(data) > 16000 {
 		err = errors.New("more than 16000 characters")
 	}
 	if err != nil {
 		guidanceWarning(s, "harness instructions skipped", file, err)
-		return "", nil
+		return "", source, nil
 	}
-	return repositoryInstructions + "\n\n" + string(data), nil
+	return repositoryInstructions + "\n\n" + string(data), source, nil
 }
 
 func readRepositoryFile(file string) ([]byte, error) {
