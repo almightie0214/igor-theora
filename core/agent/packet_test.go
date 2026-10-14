@@ -99,6 +99,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 	for role, words := range map[string][]string{
 		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
 		"reviewer":    {"submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과"},
+		"maestro":     {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead"},
 		"designer": {
 			"save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
 			"A proposal is not user confirmation, and user confirmation is not a successful execution result.", "등록 <goal-id> r<revision>", "초안삭제 r<revision>", "Ask again if the target or intent is unclear", "Never say the Goal was registered or the draft deleted before a successful execution result.", "There is no write_file, edit_file, run or read_output.",
@@ -133,6 +134,34 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 				if strings.Contains(string(data), word) {
 					t.Errorf("designer contract contains obsolete %q", word)
 				}
+			}
+		}
+	}
+}
+
+func TestRoleCodeBudgetAuthority(t *testing.T) {
+	t.Parallel()
+	lineRule := "automatically approves and records line-count increases"
+	countRule := "Maestro judges table (`sqlite_tables`) and package-count (`core_packages`) overruns"
+	for file, words := range map[string][]string{
+		"implementer/agent.md":             {lineRule, countRule},
+		"reviewer/agent.md":                {"the engine automatically approves and records line counts", "Maestro judges `sqlite_tables`/`core_packages` overruns"},
+		"designer/agent.md":                {lineRule, countRule},
+		"designer/skills/sketch-review.md": {lineRule, countRule},
+		"maestro/agent.md":                 {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run"},
+	} {
+		data, err := os.ReadFile(filepath.Join("..", "..", "roles", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, word := range words {
+			if !strings.Contains(string(data), word) {
+				t.Errorf("%s missing %q", file, word)
+			}
+		}
+		for _, word := range []string{"Maestro decides whether to approve the increase", "Maestro approves budgets", "raised by the engine after Maestro approval", "read the added production code in the packet's diff", "also approve an overrun caused by another Task landing first"} {
+			if strings.Contains(string(data), word) {
+				t.Errorf("%s contains obsolete %q", file, word)
 			}
 		}
 	}

@@ -2,7 +2,9 @@
 
 ### 3.1 코드 규모
 
-상한의 정본은 `theora.budget.json`(main)이며 전역 규칙이다. Task는 이 파일을 고치지 않고 packet으로 받는다. 엔진이 gate 전에 후보를 재서 넘치면 Task를 멈추고, Maestro가 늘어난 코드를 보고 승인하면 그 증가분을 Task에 기록했다가 Task가 main에 병합될 때 병합과 함께 상한에 더한다 (§17.5 (b)). candidate gate의 저장소 정책 검사는 엔진이 넘긴 상한(`THEORA_BUDGET_FILE`: main 상한 + 그 Task 증가분)으로 한다. 현재 값과 측정은 콘솔 설정의 코드 예산 카드에서 본다. 이력은 git log에 남기고 DESIGN에는 적지 않는다.
+상한의 정본은 `theora.budget.json`(main)이며 전역 규칙이다. Task는 이 파일을 고치지 않고 packet으로 받는다. 엔진이 gate 전에 후보를 재서 줄 수 키(`core_lines`·`core_package_lines`·`cmd_theora_lines`) 초과는 기계적으로 승인해 `line_grant`(by `engine`)로 기록하고 gate를 계속한다 (Maestro run 없음). 표·패키지 수(`sqlite_tables`·`core_packages`) 초과는 Task를 멈추고 Maestro가 본다 (§17.5 (b)). 승인된 증가분은 Task에 기록했다가 Task가 main에 병합될 때 `Budget <goal>/<task>` commit으로 병합과 함께 상한에 더한다. candidate gate의 저장소 정책 검사는 엔진이 넘긴 상한(`THEORA_BUDGET_FILE`: main 상한 + 그 Task 증가분)으로 한다. 현재 값과 측정은 콘솔 설정의 코드 예산 카드에서 본다. 이력은 git log에 남기고 DESIGN에는 적지 않는다.
+
+착륙한 main의 줄 수는 고정 단계(`core_lines` 5,000줄, `core_package_lines` 2,000줄, `cmd_theora_lines` 2,000줄)로 누적 성장을 본다. 단계값은 `floor(측정값 / step) * step`이며 첫 측정은 기준선만 기록한다. 새 단계로 올라갈 때 받은편지함과 브리핑 Inbox에 키별 `📐 구조 검토` 카드(`structure`)를 보이고 Telegram은 넘김마다 한 번 알린다. 같은 단계 안의 착륙은 카드를 유지하고, 이후 착륙에서 단계 아래로 내려가면 카드가 사라진다 (closed Goal의 Task여도 main 상태이므로 표시한다). 콘솔 설정의 코드 예산 카드는 다음 단계도 보인다. 엔진은 구조 개선 Goal을 자동 등록하지 않으며, 사용자가 카드를 보고 설계부터 가져간다. 단계값은 설정이 아닌 상수이고 카드 닫기 버튼은 없다.
 
 | 대상 | 상한 |
 | --- | ---: |
@@ -62,5 +64,5 @@ implement의 토큰·시간 한도(`Budget: "limit"`)에 닿은 `budget_exhauste
 - **승인 (`grant_budget`).** run마다 멈춘 지점이 다르고, salvage가 자라고, gate·리뷰 단계가 앞으로 갔으며, 남은 일이 구체적이면 승인한다. 필수 인자 `reason`에는 관측 근거와 다음 run이 집중할 곳을 쓴다.
 - **거부.** 같은 파일을 고쳤다 되돌리기를 반복하거나, 같은 실패·같은 tool 호출이 되풀이되거나, salvage가 자라지 않으면 승인하지 않는다. 다른 접근이 있으면 `retry`하고 인자 `reason`에 다음 attempt가 바꿀 접근을 쓴다. Task가 너무 크면 남은 요구·테스트·실제 deps를 담아 분할(`add_goal` 뒤 원래 Goal을 `close_goal`)하고, 설계 문제면 구체적 선택과 근거를 적어 `escalate`한다.
 - **판단 구간.** 승인 횟수 제한은 없다. 매번 앞선 grant 이후의 진척만 보며, 첫 승인에는 현재 attempt 시작 이후를 본다. 앞선 승인 근거를 다시 써서 정체를 가리지 않는다. 이는 승인 판단 기준이며 엔진의 별도 자동 Maestro run 상한을 바꾸지 않는다.
-- **범위.** 다른 역할의 예산과 context 예산(`Budget: "context"`)은 기존 규칙 그대로다. 코드 줄 수 기준(§3.1·§17.5 (b))은 이 토큰·시간 승인 기준의 대상이 아니다.
+- **범위.** 다른 역할의 예산과 context 예산(`Budget: "context"`)은 기존 규칙 그대로다. 코드 규모 기준(§3.1·§17.5 (b))은 이 토큰·시간 승인 기준의 대상이 아니다.
 

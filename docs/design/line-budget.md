@@ -21,6 +21,8 @@
 6. **budget 병합 장치를 지운다.** Task가 파일을 바꾸지 않으므로 충돌이 나지 않는다.
 7. **Maestro 자동 run 상한은 Task당 10회.** 지금처럼 막힘으로 자동으로 뜬 Maestro run만 센다(사람 tell·부모 질의 제외, provider 실패·`interrupted` 제외, 성공·실패 모두). 상수만 5→10. 예산 승인 판단도 10회 안에 든다. 10회를 다 쓴 Task는 문제가 있다고 보고 사람에게 넘긴다.
 
+2026-10-14 line-auto-grant가 줄 수 키의 Maestro 판정을 엔진 승인으로 바꿨다.
+
 ## 1. 코드 줄 수 예산을 엔진이 다룬다 (`line-budget`, production)
 
 1. **측정 주입.** `engine.Deps`에 `MeasureLines func(root string) (LineBudget, error)`와 `ReadLineBudget func(data []byte) (LineBudget, error)`를 둔다 (engine이 정의한 타입·함수형; `cmd/theora/run.go`가 `core/policy`의 `MeasureBudget`·`ReadBudget`(바이트를 받는 꼴로 나눈다)으로 채운다. engine은 `core/policy`를 import하지 않는다, §3.2 소비자 정의). `LineBudget`은 다섯 키와 패키지별 줄 수.
