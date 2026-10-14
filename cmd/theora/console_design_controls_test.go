@@ -15,7 +15,7 @@ func TestConsoleDesignControls(t *testing.T) {
 		t.Fatal("keyboard stop or removed panel close is wired")
 	}
 	state := consoleTextSection(t, d, "const pendingTurn=", "async function send()")
-	requireConsoleText(t, state, "find(t=>!t.answer&&!t.error)", "data?.chat.stopping", "stopTarget.chat===data?.chat.id", "button.disabled=sending||stopWaiting()", "busy?'생성 정지':'보내기 (Ctrl+Enter)'", "'생성 정리 중'", "button.setAttribute('aria-label',button.title)", "busy?'M6 6h12v12H6z'")
+	requireConsoleText(t, state, "find(t=>!t.answer&&!t.error)", "data?.chat.stopping", "stopTarget.chat===data?.chat.id", "button.disabled=sending||!!accepted||stopWaiting()", "busy?'생성 정지':'보내기 (Ctrl+Enter)'", "'생성 정리 중'", "button.setAttribute('aria-label',button.title)", "busy?'M6 6h12v12H6z'")
 	stop := consoleTextSection(t, d, "async function stop()", "async function send()")
 	requireConsoleSequence(t, stop, "const turn=pendingTurn(),chat=data?.chat.id", "if(!turn||!chat||sending||stopWaiting()||data.chat.goal_id)return", "const target={chat,turn:turn.id}", "stopping=true;paintSend()", "await post('/design/stop',target)", "if(result.status===200)stopTarget=target", "await reload()", "finally{stopping=false;paintSend();}")
 	requireConsoleText(t, draw, "stopTarget&&stopTarget.chat===data?.chat.id", "t.id===stopTarget.turn&&!t.answer&&!t.error", "stopTarget=null")
@@ -24,8 +24,8 @@ func TestConsoleDesignControls(t *testing.T) {
 		t.Fatal("turn stop clears composer or stops global execution")
 	}
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
-	requireConsoleSequence(t, send, "if(sending || stopWaiting() || data?.chat.pending || data?.chat.goal_id)return", "const choice=", "sending=true;paintSend()", "await adding", "post('/design/send',payload)", "if(result.status!==200)", "fileError=result.error;paintFiles();}return;", "files=[]", "input.value=''", "finally{sending=false;paintSend();}")
-	requireConsoleText(t, send, "!text.trim()", "new TextEncoder().encode(text).length>32768", "catch(error){fail(error);}")
+	requireConsoleSequence(t, send, "if(sending || stopWaiting() || data?.chat.pending || data?.chat.goal_id)return", "const choice=", "sending=true;paintSend()", "await adding", "post('/design/send',payload)", "if(result.status!==200)", "fileError=result.error;paintFiles();return;}", "files=[]", "input.value=''", "finally{if(currentEditor(e)){sending=false;paintSend();}}")
+	requireConsoleText(t, send, "!text.trim()", "new TextEncoder().encode(text).length>32768", "catch(error){if(currentEditor(e))fail(error);}")
 	// Registration now uses the next chat message, never a button or dialog.
 	for _, removed := range []string{"design-register", "function confirm()", "dialog.showModal()", "post('/design/register'"} {
 		if strings.Contains(d, removed) {

@@ -85,7 +85,7 @@ function restoreReading(thread,position) {
 
 // One console owns the current draft and outstanding chat actions.
 export function create(get,post,navigate,fail,reload,drawLogRun) {
- let data=null,tab='design',sending=false,stopping=false,stopTarget=null;
+ let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
  let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  const progress=new Map();
@@ -151,7 +151,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(entering){models=null;modelsRequested=false;modelRound++;}
   const sameChat=chatID===id&&!entering;
   data=detail;
+  if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
   if(!sameChat) {
+   accepted=null;sending=false;
    chatID=id;files=[];fileError='';progress.clear();
    const last=data?.turns?.at(-1)?.model;
    selected=last?last.provider+':'+last.model:'';effort=last?.effort||'high';
@@ -172,7 +174,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function bindEditor() {
   const input=$('design-text');if(!input)return;
-  const e={input,composing:false};editor=e;
+  const e={input,composing:false};editor=e;e.change=0;
+  for(const type of ['input','compositionstart','compositionend'])input.addEventListener(type,()=>{e.change++;});
   input.addEventListener('compositionstart',()=>{e.composing=true;});
   input.addEventListener('compositionend',()=>{e.composing=false;resizeText();});
   input.onkeydown=event=>{
@@ -406,7 +409,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintSend() {
   const button=$('design-send');if(!button)return;
   const busy=!!pendingTurn()||stopWaiting();
-  button.disabled=sending||stopWaiting();
+  button.disabled=sending||!!accepted||stopWaiting();
   button.title=stopWaiting()?'생성 정리 중':busy?'생성 정지':'보내기 (Ctrl+Enter)';
   button.setAttribute('aria-label',button.title);
   put(button,icon(busy?'M6 6h12v12H6z':'M12 19V5 M5 12l7-7 7 7'));
@@ -427,7 +430,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  async function send() {
   if(editor?.composing)return;
   if(sending || stopWaiting() || data?.chat.pending || data?.chat.goal_id)return;
-  const input=$('design-text'),text=input?.value||'',chat=data?.chat.id||0;
+  if(accepted)return;
+  const input=$('design-text'),e=editor,change=e?.change,text=input?.value||'',chat=chatID||0;
+  if(!currentEditor(e))return;
+  const active=()=>currentEditor(e)&&chatID===chat;
   if(!text.trim() || new TextEncoder().encode(text).length>32768){fileError='메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
   const payload={chat,text};
@@ -435,19 +441,19 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   sending=true;paintSend();
   try {
    await adding;
-   if((data?.chat.id||0)!==chat)return;
+   if(!active())return;
    payload.attachments=files.map(({name,mime,data})=>({name,mime,data}));
    const result=await post('/design/send',payload);
-   if(result.status!==200){if((data?.chat.id||0)===chat){fileError=result.error;paintFiles();}return;}
-   if((data?.chat.id||0)===chat){files=[];fileError='';paintFiles();}
-   if(input.isConnected)input.value='';
-   if(location.pathname===(chat?'/design/'+chat:'/design') && $('design-text')?.value===text)$('design-text').value='';
-   if(location.pathname===(chat?'/design/'+chat:'/design')) {
-    resizeText();
-    if(chat)await reload();else await navigate('/design/'+result.chat);
-   }
-  } catch(error){fail(error);}
-  finally{sending=false;paintSend();}
+   if(!active())return;
+   if(result.status!==200){fileError=result.error;paintFiles();return;}
+   accepted={chat:result.chat,turn:result.turn};
+   files=[];fileError='';paintFiles();
+   if(e.change===change&&!e.composing){input.value='';resizeText();}
+   paintSend();
+   if(chat)await reload();
+   else await navigate('/design/'+result.chat,{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}});
+  } catch(error){if(currentEditor(e))fail(error);}
+  finally{if(currentEditor(e)){sending=false;paintSend();}}
  }
  return {draw};
 }
