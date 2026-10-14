@@ -53,7 +53,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/design/send", "/design/register", "/design/stop", "/run/control", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
 		return true
 	}
 	return false
@@ -91,7 +91,7 @@ func decodeConsole(data []byte, value any) error {
 }
 
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
-	if strings.HasPrefix(r.URL.Path, "/design/") || r.URL.Path == "/settings/roles" || r.URL.Path == "/settings/models" || r.URL.Path == "/settings/limits" {
+	if r.URL.Path == "/retro/run" || strings.HasPrefix(r.URL.Path, "/settings/") || strings.HasPrefix(r.URL.Path, "/design/") {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
 			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)
@@ -125,6 +125,8 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 
 func (c *consoleControl) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
 	switch path {
+	case "/retro/run":
+		return c.retroRun(ctx, data, s)
 	case "/run/control":
 		return c.runControl(ctx, data, s)
 	case "/engine/start":
@@ -134,12 +136,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.runControl(ctx, []byte(`{"action":"start"}`), s)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
-	case "/settings/roles":
-		return c.roles(ctx, data)
-	case "/settings/models":
-		return c.shownModels(data)
-	case "/settings/limits":
-		return c.limits(data)
+	case "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
+		return c.configuration(ctx, path, data)
 	case "/design/send", "/design/register", "/design/stop":
 		return c.designAction(ctx, path, data, s)
 	case "/goal/add":
@@ -157,6 +155,19 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return nil, 400, err
 	}
 	return c.lifecycle(ctx, path)
+}
+
+func (c *consoleControl) configuration(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
+	switch path {
+	case "/settings/roles":
+		return c.roles(ctx, data)
+	case "/settings/models":
+		return c.shownModels(data)
+	case "/settings/retro":
+		return c.retroSettings(data)
+	default:
+		return c.limits(data)
+	}
 }
 
 func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, int, error) {

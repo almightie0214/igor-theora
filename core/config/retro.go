@@ -1,7 +1,10 @@
 package config
 
 import (
+	"encoding/json"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -23,4 +26,32 @@ func (r Retro) Validate() error {
 		return fmt.Errorf("retro.at must be HH:MM: %w", err)
 	}
 	return nil
+}
+
+// SaveRetro replaces only the schedule, sharing the config write lock and revision.
+func SaveRetro(path string, retro Retro, revision string) (string, error) {
+	rolesMu.Lock()
+	defer rolesMu.Unlock()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", err
+	}
+	if rolesRevision(data) != revision {
+		return "", ErrConfigChanged
+	}
+	if err := retro.Validate(); err != nil {
+		return "", err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return "", err
+	}
+	if fields == nil {
+		return "", errors.New("config must be an object")
+	}
+	fields["retro"], err = json.Marshal(retro)
+	if err != nil {
+		return "", err
+	}
+	return writeConfig(path, rawConfig(fields))
 }

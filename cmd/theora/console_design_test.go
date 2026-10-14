@@ -842,7 +842,7 @@ func TestConsoleDesignWiring(t *testing.T) {
 	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
 	requireConsoleText(t, apply, "screen==='design'", "titles[screen]")
 	link := consoleTextSection(t, js, "const link=event.target.closest('a[href]')", "if(!event.target.closest('.model-pick")
-	requireConsoleSequence(t, link, "link.dataset.designGoal", "link.closest('dialog')?.close()", "state.projectOpen=true;state.projectTab='goals'", "navigate(url.pathname)", "'project-goal-'+link.dataset.designGoal", "scrollIntoView")
+	requireConsoleSequence(t, link, "link.dataset.designGoal", "link.closest('dialog')?.close()", "state.projectOpen=true;state.projectTab='goals'", "navigate(url.pathname+url.search)", "'project-goal-'+link.dataset.designGoal", "scrollIntoView")
 	requireConsoleText(t, d, `data-design-goal="${V.esc(id)}"`)
 	requireConsoleText(t, mustConsoleAsset(t, "views.js"), `id="project-goal-${esc(g.id)}"`)
 	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")

@@ -395,6 +395,25 @@ export function budgetCard(budget) {
  const rows=items.map(([key,title])=>{const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit;return `<tr class="${rate>=90?'warning':''}"><td>${title}${budget.next_step?.[key]!=null?` · 다음 단계 ${esc(budget.next_step[key])}`:''}</td><td>${esc(limit)}</td><td>${esc(measured)}</td><td>${rate.toFixed(1)}%</td></tr>`;}).join('');
  return `<div class="card budget-card"><h2>코드 예산</h2><p class="mono">${esc(budget.root)}</p><div class="budget-table"><table><thead><tr><th>항목</th><th>상한</th><th>측정</th><th>사용률</th></tr></thead><tbody>${rows}</tbody></table></div><small>보기 전용 · 상한은 저장소의 theora.budget.json에서 Goal을 거쳐 바뀝니다.</small></div>`;
 }
+export function retroStatus(retro) {
+ if(!retro)return '';
+ const last=retro.last;
+ return `<p>${retro.configured?'역할 설정됨':'역할 미설정'} · 다음 실행 예정: ${retro.next?esc(stamp(retro.next)):'없음'}</p>${last?`<p>지난 run ${esc(last.id)} · ${esc(stamp(last.finished_at))} · ${esc(last.trigger)} · ${esc(last.status)} · 카드 ${esc(last.cards)}개${last.failure?' · '+esc(last.failure):''}</p>`:'<p>지난 실행 없음</p>'}${retro.running?'<p>실행 중</p>':''}`;
+}
+export function retroCard(retro) {
+ if(!retro)return '';
+ return `<div class="card" id="retro-card"><h2>자가개선</h2><p>빈도와 시각은 다음 tick부터 적용됩니다. 역할 미설정이면 빈도는 저장만 됩니다.</p><label>빈도<select data-retro="every">${['off','12h','1d','3d','7d'].map(value=>`<option value="${value}" ${retro.every===value?'selected':''}>${value}</option>`).join('')}</select></label><label>시각<input type="time" data-retro="at" value="${esc(retro.at)}" required></label><p class="save-status" role="status"></p><p class="model-error" role="alert"></p><div id="retro-status">${retroStatus(retro)}</div>${actionButton('지금 한 번 실행','retro-run')}</div>`;
+}
+export function retroMetrics(data,since) {
+ const values=Object.entries(data.values||{}).sort(([a],[b])=>a.localeCompare(b));
+ const groups=[['Task (상위 10)',/^(tasks_done|task_wall_h|implement_runs|review_rejected|gate_failed)/],['ready 대기',/^ready_wait/],['대기 구간',/^(human_wait|maestro_wait)/],['리뷰 반복',/^(review_rounds|reraises)/],['flake 후보',/^(gate_flaky|test_failed_goals)/],['병합',/^merge_/],['보조 run',/^(aux_failed|interrupted|tokens_m|cached_pct)/]];
+ const tables=groups.map(([title,pattern])=>{
+  const rows=values.filter(([key])=>pattern.test(key));
+  const recorded=rows.some(([key,m])=>key.includes('@') || m.value!==0 || m.runs?.length);
+  return `<section class="card"><h2>${title}</h2>${recorded?`<table><thead><tr><th>지표</th><th>값</th><th>Runs</th></tr></thead><tbody>${rows.map(([key,m])=>`<tr><td>${esc(key)}</td><td>${esc(m.value)}</td><td>${(m.runs||[]).map(id=>data.run_links?.[id]?`<a href="${esc(data.run_links[id])}">${esc(id)}</a>`:esc(id)).join(' · ')}</td></tr>`).join('')}</tbody></table>`:empty('기간 안 기록 없음')}</section>`;
+ }).join('');
+ return `<label>기간<select id="ops-since">${['1d','7d','30d'].map(value=>`<option value="${value}" ${since===value?'selected':''}>${value}</option>`).join('')}</select></label><p>${esc(stamp(data.since))} ~ ${esc(stamp(data.until))}</p>${tables}`;
+}
 export function limitsCard(limits) {
  return `<div class="card"><h2>병렬 수</h2><p>저장하면 다음 admission부터 적용됩니다. 낮춰도 진행 중인 Task는 멈추지 않습니다.</p><div class="row"><label for="max-parallel-tasks">max_parallel_tasks</label><input id="max-parallel-tasks" type="number" min="1" max="16" step="1" required value="${esc(limits?.max_parallel_tasks)}">${actionButton('저장','settings-limits')}</div></div>`;
 }
@@ -402,7 +421,7 @@ export function settings(data,tab) {
  let body='';
  if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles)+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
- if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`;
+ if (tab==='notify') body=`<div class="card"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label>${actionButton('확인','telegram-token')}<div id="telegram-state">${telegramState(data.telegram)}</div></div>`+retroCard(data.retro);
  if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget);
  const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['notify','알림']];
  return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2><small class="mono">.theora/config/theora.json</small>${tab==='roles'?'<p>저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.</p>':''}</div></div>${body}<div class="card settings-exit"><p>엔진 프로세스를 끕니다. 진행 중 run은 끊기고 다음 시작 때 이어 갑니다.</p>${actionButton('엔진 끄기','engine-stop')}${actionButton('UI 종료','ui-stop')}</div></div></div>`;

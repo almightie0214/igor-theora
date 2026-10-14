@@ -1,20 +1,22 @@
 import * as V from '/static/views.js';
 import * as D from '/static/design.js';
 const $ = id => document.getElementById(id);
-const state = {boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null};
+const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null};
 let route, routeTask, home, screen;
-const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',design:'설계'};
+const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',ops:'운영',design:'설계'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
 function applyRoute() {
  const previous=screen;
  route=location.pathname;
  routeTask=route.startsWith('/task/')?route.slice('/task/'.length):'';
+ state.runFocus=routeTask?new URLSearchParams(location.search).get('run')||'':'';
+ if(!/^[1-9]\d*$/.test(state.runFocus))state.runFocus='';
  home=routeTask?'/tasks':route;
- screen=route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?'tasks':({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ screen=route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?'tasks':({'/ops':'ops','/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  if(!routeTask || state.selected!==routeTask)clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
- $('counts').hidden=screen==='design' || ['projects','usage','settings'].includes(screen);
+ $('counts').hidden=screen==='design' || ['projects','usage','settings','ops'].includes(screen);
  $('page-tools').hidden=!['tasks','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
@@ -46,8 +48,31 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/ops', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
+function taskRunLink(url) {
+ return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
+}
+function focusTaskRun(box) {
+ if(!state.runFocus)return;
+ const section=$('log-run-'+state.runFocus);
+ if(section && box.contains(section)) {
+  detailTab('log');
+  for(const detail of section.querySelectorAll('details'))detail.open=true;
+  section.scrollIntoView({block:'center'});
+ }
+ state.runFocus='';
+}
+function updateRetroStatus(retro) {
+ if(!state.settings)return;
+ for(const key of ['next','last','running','configured'])state.settings.retro[key]=retro[key];
+ const box=$('retro-status');if(box)box.innerHTML=V.retroStatus(state.settings.retro);
+}
+document.addEventListener('change',event=>{
+ if(event.target.id==='ops-since'){state.opsSince=event.target.value;refresh();}
+ if(!event.target.matches('[data-retro]'))return;
+ state.settings.retro[event.target.dataset.retro]=event.target.value;autosave('retro');
+});
 try { document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'; state.quota=localStorage.getItem('quota')||'codex'; } catch {}
 try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
 const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
@@ -352,7 +377,12 @@ async function view(serial,redraw=false) {
   const path=route,id=Number(route.split('/')[2]||0);
   await design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design' && route===path && serial===state.serial);return;
  }
- if (screen==='tasks') {board();if(routeTask && location.pathname==='/task/'+routeTask && state.selected!==routeTask)await openTask(routeTask,false);return;}
+ if (screen==='tasks') {board();if(routeTask && location.pathname==='/task/'+routeTask && (state.selected!==routeTask || state.runFocus))await openTask(routeTask,false);return;}
+ if(screen==='ops') {
+  const data=await get('/api/retro/metrics?since='+state.opsSince);
+  if(serial!==state.serial)return;
+  $('content').innerHTML=V.retroMetrics(data,state.opsSince);return;
+ }
  if (screen==='projects') {
   const d=state.snapshot;
   $('page-summary').textContent=`Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
@@ -375,7 +405,7 @@ async function view(serial,redraw=false) {
  if (state.settings && !state.settingsDirty && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');
   if(serial!==state.serial)return;
-  state.settings.telegram=data.telegram;
+  state.settings.telegram=data.telegram;updateRetroStatus(data.retro);
   $('telegram-state').innerHTML=V.telegramState(data.telegram);
   state.settingsDirty=false;
   return;
@@ -760,9 +790,10 @@ async function loadGoal() {
  finally{if(serial===state.detailSerial)state.goalRequest=null;}
 }
 async function openTask(key,changeURL=true) {
- if(changeURL)history.replaceState(null,'','/task/'+key);
+ if(changeURL){state.runFocus='';history.replaceState(null,'','/task/'+key);}
  const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
  try {
+  if(state.runFocus){detailTab('log');$('raw').setAttribute('aria-pressed','false');$('raw').classList.remove('btn-accent');}
   const task=await get('/api/task/'+key);
   if(serial!==state.detailSerial)return;
   $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2" placeholder="답변 · 지시"></textarea><button data-action="answer" class="btn-accent" hidden>답변</button><button data-action="tell" hidden>지시</button><button data-action="grant" hidden>예산 승인</button></div></details>';
@@ -816,6 +847,7 @@ async function loadLog() {
    }
    if(!runs.length&&!box.children.length)box.innerHTML=V.empty('아직 로그가 없습니다.');
    box.scrollTop=bottom?box.scrollHeight:top;
+   focusTaskRun(box);
   }
  }catch(error){if(serial===state.logSerial)fail(error);}finally{if(serial===state.logSerial){state.logBusy=false;if(state.logDirty)loadLog();}}
 }
@@ -1014,7 +1046,7 @@ async function sendSettings() {
  const kind=state.saveQueue.values().next().value;
  state.saveQueue.delete(kind);
  if(kind==='roles'&&!validRoles())return;
- const payload=kind==='roles'?{roles:readRoles()}:{shown:[...(state.settings.models_shown||[])]};
+ const payload=kind==='roles'?{roles:readRoles()}:kind==='retro'?{retro:{every:state.settings.retro.every,at:state.settings.retro.at}}:{shown:[...(state.settings.models_shown||[])]};
  try {
   const result=await post('/settings/'+kind,{revision:state.settings.revision,...payload});
   if(result.status===200) {
@@ -1026,8 +1058,9 @@ async function sendSettings() {
     for(const [name,parent] of Object.entries(state.settings.roles_inherited||{}))
      if(JSON.stringify(payload.roles[name])!==JSON.stringify(payload.roles[parent]))delete state.settings.roles_inherited[name];
    }
-   for(const node of document.querySelectorAll(kind==='roles'?'.role .save-status':'#shown-models .save-status'))node.textContent='저장됨 '+V.clock(new Date().toISOString());
-   for(const node of document.querySelectorAll(kind==='roles'?'.role .model-error':'#shown-models .model-error'))node.textContent='';
+   for(const node of document.querySelectorAll(kind==='retro'?'#retro-card .save-status':kind==='roles'?'.role .save-status':'#shown-models .save-status'))node.textContent='저장됨 '+V.clock(new Date().toISOString());
+   if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
+   for(const node of document.querySelectorAll(kind==='retro'?'#retro-card .model-error':kind==='roles'?'.role .model-error':'#shown-models .model-error'))node.textContent='';
   } else if(result.status===409) {
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    finishDrag(true,true);
@@ -1045,7 +1078,7 @@ async function sendSettings() {
 }
 function settingsError(kind,message) {
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
- const node=match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#shown-models .model-error':'.role-entry .model-error');
+ const node=kind==='retro'?document.querySelector('#retro-card .model-error'):match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#shown-models .model-error':'.role-entry .model-error');
  if(node)node.textContent=message;
 }
 document.addEventListener('change',event=>{
@@ -1112,6 +1145,7 @@ async function writeAction(button) {
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
+ if(action==='retro-run')return post('/retro/run',{});
  if(action==='retro-chat'){
   const card=state.snapshot.inbox.find(n=>n.kind==='retro'&&n.id===button.dataset.card);
   if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
@@ -1149,9 +1183,9 @@ document.addEventListener('click',event=>{
  const link=event.target.closest('a[href]');
  if(link && state.snapshot && !event.defaultPrevented && event.button===0 && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey && !link.hasAttribute('target') && !link.hasAttribute('download')) {
   const url=new URL(link.href,location.href);
-  if(url.origin===location.origin && !url.search && !url.hash && consolePath(url.pathname)) {
+  if(url.origin===location.origin && (!url.search || taskRunLink(url)) && !url.hash && consolePath(url.pathname)) {
    if(link.dataset.designGoal){link.closest('dialog')?.close();state.projectOpen=true;state.projectTab='goals';}
-   event.preventDefault();navigate(url.pathname).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
+   event.preventDefault();navigate(url.pathname+url.search).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
   }
  }
  if(!event.target.closest('.model-pick,.shown-pick'))closeMenus();

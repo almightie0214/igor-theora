@@ -1,6 +1,9 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,6 +28,79 @@ func TestRetroConfig(t *testing.T) {
 		if _, err := Parse(path, []byte(raw)); err == nil {
 			t.Fatalf("accepted %s", raw)
 		}
+	}
+}
+
+func TestSaveRetro(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := []byte(`{"roles": {"retro": {}}, "limits": {"max_attempts":7}, "tools": {"run_allow":[["go"]]}}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	revision := rolesRevision(original)
+	var before map[string]json.RawMessage
+	if err := json.Unmarshal(original, &before); err != nil {
+		t.Fatal(err)
+	}
+	for _, every := range []string{"off", "12h", "1d", "3d", "7d"} {
+		next, err := SaveRetro(path, Retro{Every: every, At: "18:35"}, revision)
+		if err != nil {
+			t.Fatal(every, err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil || next != rolesRevision(data) {
+			t.Fatal(next, err)
+		}
+		var after map[string]json.RawMessage
+		if err := json.Unmarshal(data, &after); err != nil {
+			t.Fatal(err)
+		}
+		for key, raw := range before {
+			if !bytes.Equal(raw, after[key]) {
+				t.Fatal("other key changed", key)
+			}
+		}
+		cfg, err := Load(path)
+		if err != nil || cfg.Retro.Every != every || cfg.Retro.At != "18:35" || cfg.Limits.MaxAttempts != 7 || cfg.Roles.Retro.Provider == "" {
+			t.Fatal(cfg, err)
+		}
+		revision = next
+	}
+}
+
+func TestSaveRetroRejects(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "theora.json")
+	stable := []byte(`{"retro":{"every":"off","at":"18:35"}}`)
+	if err := os.WriteFile(path, stable, 0600); err != nil {
+		t.Fatal(err)
+	}
+	revision := rolesRevision(stable)
+	if _, err := SaveRetro(path, Retro{Every: "1d", At: "09:00"}, "stale"); !errors.Is(err, ErrConfigChanged) {
+		t.Fatal(err)
+	}
+	if _, err := SaveRetro(path, Retro{Every: "2d", At: "09:00"}, revision); err == nil {
+		t.Fatal("invalid frequency accepted")
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(data, stable) {
+		t.Fatal("rejected write changed file", err)
+	}
+	bad := []byte(`{"tools":{"unknown":true}}`)
+	if err := os.WriteFile(path, bad, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := SaveRetro(path, Retro{Every: "1d", At: "09:00"}, rolesRevision(bad)); err == nil {
+		t.Fatal("published invalid configuration")
+	}
+	data, err = os.ReadFile(path)
+	if err != nil || !bytes.Equal(data, bad) {
+		t.Fatal("invalid config changed", err)
+	}
+	files, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(files) != 1 {
+		t.Fatal("temp files left", files, err)
 	}
 }
 
