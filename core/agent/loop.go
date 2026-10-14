@@ -24,6 +24,7 @@ type loop struct {
 	lastName, lastArguments    string
 	repeatCount                int
 	warned                     bool
+	pauseCalls                 bool
 	lastInput                  int
 	skipInput                  bool
 	lastTarget                 codex.TargetAccount
@@ -320,6 +321,7 @@ func (l *loop) message(text string) {
 
 func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, error) {
 	defer l.ruleMessage()
+	l.pauseCalls = false
 	count := 0
 	start := len(l.result.Conversation.Items) - len(items)
 	for index, call := range items {
@@ -339,6 +341,10 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 				err = l.budget(ctx, parent)
 			}
 			return done, err
+		}
+		if l.pauseCalls {
+			l.dropCalls(start+index+1, start+len(items))
+			return false, l.progress(call)
 		}
 		if l.denials >= 10 {
 			return false, &RunError{Failure: "tool_denied"}
@@ -399,7 +405,12 @@ func (l *loop) finishCall(call codex.Item, out string) error {
 	}
 	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(out, limit)}
 	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
-	if err := l.emit(ToolResult, item); err != nil {
+	var payload any = item
+	if l.pauseCalls {
+		// Item omits output names on the provider wire; retain the notice name in events.
+		payload = map[string]string{"type": item.Kind, "call_id": item.CallID, "name": item.Name, "output": item.Output}
+	}
+	if err := l.emit(ToolResult, payload); err != nil {
 		return err
 	}
 	if err := l.ruleNotes(); err != nil {

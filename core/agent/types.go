@@ -99,6 +99,9 @@ type Spec struct {
 	ReadOutput func(callID string) (string, error)
 	// CheckSubmit validates engine-owned global scope before accepting a submission.
 	CheckSubmit func() error
+	// CheckAdjacent returns a nonterminal notice for a validated implementer submit.
+	// Empty accepts the submission; an error rejects it without a notice.
+	CheckAdjacent func(Submit) (string, error)
 	// CheckDigest validates curator content before accepting a submission.
 	CheckDigest func(string) error
 	CheckCards  func([]Card) error

@@ -21,8 +21,16 @@ func (l *loop) finishSubmit(call codex.Item) (bool, string, error) {
 	if err == nil && l.spec.CheckSubmit != nil {
 		err = l.spec.CheckSubmit()
 	}
+	var notice string
+	if err == nil && l.spec.Role == "implementer" && l.spec.CheckAdjacent != nil {
+		notice, err = l.spec.CheckAdjacent(value)
+	}
 	if err != nil {
 		return false, "submit rejected: " + err.Error(), nil
+	}
+	if notice != "" {
+		l.pauseCalls = true
+		return false, notice, nil
 	}
 	l.result.Kind, l.result.Submit = "submit", &value
 	return true, "submitted", nil
