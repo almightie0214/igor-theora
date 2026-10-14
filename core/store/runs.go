@@ -61,8 +61,8 @@ func checkRunStage(run Run) error {
 	if run.Stage == "goal_review" {
 		return fmt.Errorf("Goal review requires StartGoalReviewRun to pin design")
 	}
-	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true, "design": true, "retro": true}[run.Stage]) || run.Round < 0 {
-		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch, curate, design and retro may use zero) and nonnegative round")
+	if run.Attempt < 0 || (run.Attempt == 0 && !map[string]bool{"maestro": true, "brief": true, "watch": true, "curate": true, "design": true, "retro": true, "design_review": true}[run.Stage]) || run.Round < 0 {
+		return fmt.Errorf("start run requires positive attempt (maestro, brief, watch, curate, design, retro and design_review may use zero) and nonnegative round")
 	}
 	return nil
 }

@@ -8,6 +8,8 @@ task-to-main §3의 추가 예외: `goals.design_published TEXT NOT NULL DEFAULT
 
 [design-chat-ui §1](../../design/design-chat-ui.md#1-첨부모델컨텍스트를-저장한다-design-turn-store)의 추가 예외: open 시 `design_turns.model`·`answered_model`·`context_used`·`context_window`가 없으면 아래 정의의 기본값으로 열을 더하며, 동시 open의 `duplicate column name`은 성공으로 본다. `design_attachments`는 schema의 멱등 적용으로 만든다.
 
+[register-review §5](../../design/register-review.md#5-저장소)의 추가 예외: open 시 `design_turns.kind TEXT NOT NULL DEFAULT ''`가 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 턴은 `''`(사용자·확인), 엔진 턴은 `review`·`revise`다. `design_review` stage는 attempt 0을 허용하며 위의 runs 재구성 규칙으로 확장한다.
+
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
@@ -38,7 +40,7 @@ CREATE TABLE IF NOT EXISTS task_edges (
 CREATE TABLE IF NOT EXISTS runs (
   id INTEGER PRIMARY KEY AUTOINCREMENT, goal_id TEXT NOT NULL, task_id TEXT NOT NULL,
   attempt INTEGER NOT NULL, round INTEGER NOT NULL,
-  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro')),
+  stage TEXT NOT NULL CHECK (stage IN ('prepare','implement','capture','gate','review','merge','maestro','release','brief','watch','land','curate','goal_review','design','retro','design_review')),
   status TEXT NOT NULL CHECK (status IN ('running','succeeded','failed','interrupted')),
   failure TEXT, started_at TEXT NOT NULL, finished_at TEXT,
   worktree TEXT, base_commit TEXT, candidate_commit TEXT, merged_commit TEXT,
@@ -90,6 +92,7 @@ CREATE TABLE IF NOT EXISTS design_chats (
 CREATE TABLE IF NOT EXISTS design_turns (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL REFERENCES design_chats(id),
+  kind TEXT NOT NULL DEFAULT '',
   text TEXT NOT NULL,
   created_at TEXT NOT NULL,
   run_id INTEGER,
@@ -110,6 +113,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 ```
 
 - 설계 대화·초안·턴과 등록 표식은 [designer-chat §2](../../design/designer-chat.md#2-저장)를 따른다. 확인 소비·초안 삭제·등록 결과는 [design-chat-flow §§5.1–5.2](../../design/design-chat-flow.md#5-대화로-초안을-처리한다)를 따른다. 제안은 `turn.run_id`의 `runs.result.draft_action`에서 읽으며 답이 있고 error가 빈 턴만 노출·소비한다. `BeginDesignDecision`의 첫 쓰기가 SQLite 쓰기 lock을 잡고 최신 제안·현재 초안·pending·등록 상태를 검사한다. 확인 턴(완료된 안내 답, run 없음)과 초안만 비우기(revision +1) 또는 등록 revision lock은 같은 transaction으로 저장한다. `FinishDesignDecision`은 등록 성공/실패 답과 등록 표식을 함께 저장한다. 기존 `CancelDesignRegistration` 정리 경계는 남은 처리중 답을 결과 미확인·Goal 확인 안내로 바꾸면서 표식을 같은 transaction에서 지운다. open은 등록을 자동 실행하지 않으며 실패·종료 후에는 새 제안이 필요하다. 새 테이블·열은 없다. 예약 Goal `theora-designer`/Task `designer`는 open이 멱등으로 만들며 `theora-briefer`·`theora-babysitter`와 같이 Goal 목록·cross-goal 의존 대상·release 목록에서 뺀다. Goal별 사용량에는 run이 있을 때만 보인다. `design` stage는 attempt 0을 허용하며 옛 CHECK는 위의 runs 재구성 규칙으로 확장한다.
+- 리뷰 등록 흐름은 [register-review §§3.3·3.6·5](../../design/register-review.md#5-저장소)을 따른다(이전 확인 등록 경로를 대체한다). `AnswerDesignTurnThen`은 pending 답과 선택적인 `review`/`revise` 다음 턴을 한 쓰기 transaction에 저장하고 0행이면 다음 턴 없이 오류다. `SetDesignRunResult`는 열린 `design`·`design_review` run에 결과를 선기록한다. `FinishDesignReviewRegistration`은 같은 대화의 pending 또는 정지 표시만 있는 `review` 턴을 결과 답으로 바꾸며 성공이면 등록됨과 남은 pending 턴의 정해진 실패 한 줄을 함께 기록한다. 실패는 goal_id 없이 답만 기록한다. `PendingDesignTurn`은 등록된 대화를 제외한다. `DesignCardRegistered`는 읽기 snapshot에서 Goal id·title·summary·spec·design, Task id·title·spec·touches·allowed·brief와 받는 쪽 Goal이 이 Goal인 의존 전체를 대조한다(엔진이 덧붙인 goal-review와 그 의존만 제외). `ExpireDesignRegisterProposals`는 쓰기 lock 아래 등록되지 않은 대화의 최신 확인 자격 있는 register 제안이 현재 초안과 일치할 때만 내용 없이 revision을 1 올린다. 이미 소비된 확인·등록 표식은 건드리지 않으며 반복 호출은 멱등이다.
 - 턴 정지와 조건부 초안 저장은 [design-chat-controls §3](../../design/design-chat-controls.md#3-해당-턴의-생성만-정지한다)을 따른다. `StopDesignTurn(ctx, chat, turn, at)`은 기존 SQLite 쓰기 lock을 먼저 잡는 transaction에서 같은 대화의 pending 턴만 받아 `error='사용자가 생성을 정지했습니다.'`와 `answered_at`을 저장한다. 없음은 `sql.ErrNoRows`, 다른 대화는 `ErrDesignTurnChatMismatch`, 완료·정지는 `ErrDesignTurnNotPending`, 등록/등록 중은 기존 대화 오류다. reply와 정지는 단일 승자이며 정지 턴은 pending 조회에서 빠진다. `SaveDesignTurnDraft(ctx, chat, turn, card, at)`은 같은 lock·transaction에서 해당 턴의 pending을 검사한 뒤 초안과 revision을 쓴다. 이전 초안과 첨부는 정지가 지우지 않는다. 기존 `SaveDesignDraft`는 턴 조건 없는 계약을 유지한다.
 - `SetDesignTurnRun`은 pending 연결 성공에 nil, 조건에 맞는 행이 없으면 `ErrDesignTurnNotPending`, DB 실패에는 원래 오류를 반환한다. `FinishStoppedDesignTurn(ctx, turn, runID, meta)`은 정지 표식이 있는 턴에만 적용해 문구·시각·이미 연결된 run을 유지하고, run이 없을 때만 보완한다. provider/model이 모두 있는 모델 문자열과 음수가 아닌 used/window의 유효 측정만 보완하며, 빈/잘못된 측정은 이전 값을 지우지 않는다. engine의 정지·finish 배선과 HTTP는 design-chat-controls의 후속 `design-cancel` Task가 함께 연다.
 - 예약 Goal `theora-retro`/Task `retro`는 open 때 멱등으로 만들며 `blocked`, `closed: reserved for retro runs`다. 예약 Goal 목록과 LatestTaskRuns에서 제외하고 `retro` stage는 attempt 0을 허용한다. 정기 run의 시작 note는 `{"retro_trigger":"schedule","slot":"<RFC3339>"}`, 수동 run은 `{"retro_trigger":"now"}`다. 성공 result는 카드와 해당 입력 Metrics를 보관한다. 카드 정본 `.theora/retro/cards/R<run>.<n>.md`는 DB 밖에 temp + rename으로 쓰고, 재시작은 성공 result의 누락 파일만 발행한다 ([retro §3](../../design/retro.md#3-회고-run-retro-run-production)).

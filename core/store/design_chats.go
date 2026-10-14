@@ -31,7 +31,7 @@ type DesignChat struct {
 
 type DesignTurn struct {
 	ID, ChatID, RunID          int64
-	Text, Answer, Error        string
+	Kind, Text, Answer, Error  string
 	CreatedAt, AnsweredAt      time.Time
 	Uncached, Cached, Output   int
 	Model, AnsweredModel       string
@@ -153,7 +153,7 @@ func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, 
 }
 
 func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
-	turns, err := designTurns(ctx, s.db, `t.answer IS NULL AND t.error='' ORDER BY t.id LIMIT 1`)
+	turns, err := designTurns(ctx, s.db, `t.answer IS NULL AND t.error='' AND EXISTS(SELECT 1 FROM design_chats c WHERE c.id=t.chat_id AND c.goal_id IS NULL) ORDER BY t.id LIMIT 1`)
 	if err != nil || len(turns) == 0 {
 		return nil, err
 	}
@@ -179,16 +179,12 @@ func (s *Store) SetDesignRunResult(ctx context.Context, runID int64, result any,
 	if err != nil {
 		return err
 	}
-	res, err := s.db.ExecContext(ctx, `UPDATE runs SET result=?,input_tokens=?,output_tokens=?,cached_input_tokens=? WHERE id=? AND stage='design' AND status='running'`, string(data), usage.Input, usage.Output, usage.CachedInput, runID)
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET result=?,input_tokens=?,output_tokens=?,cached_input_tokens=? WHERE id=? AND stage IN ('design','design_review') AND status='running'`, string(data), usage.Input, usage.Output, usage.CachedInput, runID)
 	return affected(res, err, "save open design run result")
 }
 
 func (s *Store) AnswerDesignTurn(ctx context.Context, id, runID int64, text string, meta DesignTurnMeta, at time.Time) error {
-	if strings.TrimSpace(text) == "" {
-		return errors.New("design answer must not be empty")
-	}
-	res, err := s.db.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, text, timestamp(at), runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
-	return affected(res, err, "answer design turn")
+	return s.AnswerDesignTurnThen(ctx, id, runID, text, meta, at, nil)
 }
 
 func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string, meta DesignTurnMeta) error {
@@ -329,7 +325,7 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 }
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -338,7 +334,7 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	for rows.Next() {
 		var t DesignTurn
 		var created, answered, result string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result); err != nil {
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
