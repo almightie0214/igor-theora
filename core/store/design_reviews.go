@@ -76,12 +76,14 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 }
 
 // DesignCardRegistered compares registration content in one read snapshot, not
-// lifecycle fields. Only an engine-added final review Task is omitted.
+// lifecycle fields. Expand the expected graph with its exact engine-added final
+// review Task and dependencies; an explicit custom review is not interchangeable.
 func (s *Store) DesignCardRegistered(ctx context.Context, card []byte) (same bool, err error) {
 	goal, tasks, edges, err := graph.ParseGoalSpec(card)
 	if err != nil {
 		return false, err
 	}
+	tasks, edges = graph.WithGoalReview(tasks, edges)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
@@ -101,33 +103,28 @@ func (s *Store) DesignCardRegistered(ctx context.Context, card []byte) (same boo
 	if err != nil {
 		return false, err
 	}
-	same, omitReview := designCardTasks(found, tasks)
-	if !same {
+	if !designCardTasks(found, tasks) {
 		return false, nil
 	}
-	same, err = designCardEdges(ctx, tx, goal.ID, edges, omitReview)
+	same, err = designCardEdges(ctx, tx, goal.ID, edges)
 	if err != nil {
 		return false, err
 	}
 	return same, tx.Commit()
 }
 
-func designCardTasks(found map[string]graph.Task, tasks []graph.Task) (same, omitReview bool) {
+func designCardTasks(found map[string]graph.Task, tasks []graph.Task) bool {
 	for _, task := range tasks {
 		old, ok := found[task.ID]
 		if !ok || old.Title != task.Title || old.Spec != task.Spec || old.Brief != task.Brief || !samePrefixes(old.Touches, task.Touches) || !samePrefixes(old.Allowed, task.Allowed) {
-			return false, false
+			return false
 		}
 		delete(found, task.ID)
 	}
-	omitReview = len(tasks) >= 2 && len(found) == 1
-	if omitReview {
-		delete(found, "goal-review")
-	}
-	return len(found) == 0, omitReview
+	return len(found) == 0
 }
 
-func designCardEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge, omitReview bool) (bool, error) {
+func designCardEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge) (bool, error) {
 	wanted := make(map[graph.Edge]bool, len(edges))
 	for _, edge := range edges {
 		edge.FromGoal = edge.SourceGoal()
@@ -142,9 +139,6 @@ func designCardEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph
 		var edge graph.Edge
 		if err := rows.Scan(&edge.GoalID, &edge.FromGoal, &edge.From, &edge.To); err != nil {
 			return false, err
-		}
-		if omitReview && edge.To == "goal-review" {
-			continue
 		}
 		if !wanted[edge] {
 			return false, nil

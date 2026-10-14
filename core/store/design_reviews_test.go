@@ -218,6 +218,42 @@ func TestDesignCardRegistered(t *testing.T) {
 	}
 }
 
+func TestDesignCardRegisteredFinalTask(t *testing.T) {
+	const finalTask = `{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["core/store/"],"deps":["a","b"]}`
+	for _, tc := range []struct {
+		name, task string
+		matches    bool
+	}{
+		{"generated definition", finalTask, true},
+		{"custom spec", strings.Replace(finalTask, `"spec":"`, `"spec":"custom `, 1), false},
+		{"custom title", strings.Replace(finalTask, "Goal 전체 리뷰", "custom review", 1), false},
+		{"custom allowed", strings.Replace(finalTask, `"touches":`, `"allowed":["core/"],"touches":`, 1), false},
+		{"custom touches", strings.Replace(finalTask, `"core/store/"`, `"core/"`, 1), false},
+		{"missing dependency", strings.Replace(finalTask, `["a","b"]`, `["a"]`, 1), false},
+		{"different dependency", strings.Replace(finalTask, `["a","b"]`, `["a","other/t1"]`, 1), false},
+		{"extra dependency", strings.Replace(finalTask, `["a","b"]`, `["a","b","other/t1"]`, 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			addGoalText(t, s, `{"id":"other","title":"other","spec":"other","tasks":[{"id":"t1","title":"one","spec":"one","touches":["core/store/"]}]}`)
+			card := strings.TrimSuffix(reviewCard, "]}") + "," + tc.task + "]}"
+			addGoalText(t, s, card)
+			same, err := s.DesignCardRegistered(ctx, []byte(reviewCard))
+			designError(t, err, nil)
+			if same != tc.matches {
+				t.Fatalf("base card matched stored final Task: got %v, want %v", same, tc.matches)
+			}
+			// A card that actually declares this final Task must still match itself.
+			same, err = s.DesignCardRegistered(ctx, []byte(card))
+			designError(t, err, nil)
+			if !same {
+				t.Fatal("explicit final Task did not match its own registered card")
+			}
+		})
+	}
+}
+
 func TestDesignRegisterProposalsExpire(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()
