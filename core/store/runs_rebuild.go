@@ -20,6 +20,7 @@ const runsNextSQL = `CREATE TABLE runs_next (
   cached_input_tokens INTEGER NOT NULL DEFAULT 0,
   result TEXT,
   progress TEXT,
+  model TEXT NOT NULL DEFAULT '',
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id))`
 
 // Keep the foreign-key pragmas and the transaction on the same connection.

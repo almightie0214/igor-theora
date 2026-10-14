@@ -10,6 +10,58 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestRunFinishStoresModel(t *testing.T) {
+	first := `{"Provider":"codex","Model":"gpt-6.1-sol"}`
+	last := `{"Provider":"codex","Model":"gpt-6-luna"}`
+	for _, test := range []struct {
+		name, status, want string
+		failure            graph.Failure
+		responses          []string
+	}{
+		{"last", "succeeded", "codex/gpt-6-luna", "", []string{first, last}},
+		{"none", "succeeded", "", "", nil},
+		{"missing", "succeeded", "codex/gpt-6.1-sol", "", []string{first, `{"Provider":"codex"}`}},
+		{"empty", "succeeded", "codex/gpt-6.1-sol", "", []string{first, `{"Provider":"codex","Model":""}`}},
+		{"interrupted", "interrupted", "codex/gpt-6-luna", graph.Interrupted, []string{first, last}},
+		{"failed", "failed", "codex/gpt-6-luna", graph.ProviderUnavailable, []string{first, last}},
+		{"no-provider", "succeeded", "/gpt-6-luna", "", []string{`{"Model":"gpt-6-luna"}`}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			s := newStore(t)
+			ref := addTasks(t, s)
+			ctx := context.Background()
+			at := time.Date(2026, 10, 14, 1, 0, 0, 0, time.UTC)
+			run := Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at}
+			id, err := s.StartRun(ctx, run)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, payload := range test.responses {
+				if err := s.AppendEvent(ctx, id, "model_response", payload, at); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := s.AppendEvent(ctx, id, "model_request", last, at); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.FinishRun(ctx, id, test.status, test.failure, "", Usage{}, at); err != nil {
+				t.Fatal(err)
+			}
+			runs, err := s.Runs(ctx, ref, nil)
+			if err != nil || len(runs) != 1 || runs[0].Model != test.want {
+				t.Fatalf("runs=%+v err=%v; want model %q", runs, err, test.want)
+			}
+			run.Model = test.want
+			if run.Model == "" {
+				run.Model = "codex/implementer"
+			}
+			if _, err := s.StartRun(ctx, run); err == nil {
+				t.Fatal("input model accepted")
+			}
+		})
+	}
+}
+
 func TestStoreRunProgress(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)

@@ -27,13 +27,13 @@ type Run struct {
 	StartedAt, FinishedAt                               time.Time
 	Worktree, BaseCommit, CandidateCommit, MergedCommit string
 	Usage                                               Usage
-	Result, Progress                                    string
+	Result, Progress, Model                             string
 }
 
 // StartRun always opens a new row, including repeated stages of the same attempt.
 // ID and terminal fields are output-only; commit fields describe the known input.
 func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
-	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Usage != (Usage{}) {
+	if run.ID != 0 || run.Failure != "" || !run.FinishedAt.IsZero() || run.Result != "" || run.Progress != "" || run.Model != "" || run.Usage != (Usage{}) {
 		return 0, fmt.Errorf("start run requires empty output fields")
 	}
 	if run.Status != "" && run.Status != "running" {
@@ -95,7 +95,7 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 	if current != "running" {
 		return fmt.Errorf("finish run %d: %w", id, ErrRunAlreadyFinished)
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),input_tokens=?,output_tokens=?,cached_input_tokens=?,finished_at=? WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, usage.CachedInput, timestamp(finishedAt), id)
+	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),input_tokens=?,output_tokens=?,cached_input_tokens=?,finished_at=?,model=`+runModelSQL+` WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, usage.CachedInput, timestamp(finishedAt), id)
 	if err = affected(res, err, "finish open run"); err != nil {
 		return err
 	}
@@ -130,13 +130,20 @@ func checkRunFinish(status string, failure graph.Failure, usage Usage) error {
 	return nil
 }
 
+// The last response with a model is authoritative, including compaction and
+// fallback responses. Requests cannot identify the model that actually answered.
+const runModelSQL = `COALESCE((SELECT COALESCE(json_extract(payload,'$.Provider'),'') || '/' || json_extract(payload,'$.Model')
+ FROM events WHERE run_id = runs.id AND kind = 'model_response'
+ AND json_extract(payload,'$.Model') IS NOT NULL AND json_extract(payload,'$.Model') <> ''
+ ORDER BY seq DESC LIMIT 1), '')`
+
 const runColumns = `id,goal_id,task_id,attempt,round,stage,status,COALESCE(failure,''),started_at,COALESCE(finished_at,''),
-	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,''),COALESCE(progress,'')`
+	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,''),COALESCE(progress,''),model`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var run Run
 	var started, finished string
-	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result, &run.Progress)
+	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result, &run.Progress, &run.Model)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return run, fmt.Errorf("read run: %w", ErrRunNotFound)
