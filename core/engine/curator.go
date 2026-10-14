@@ -66,7 +66,7 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 		return err
 	}
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
+	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
 	e.curator = j
 	go func() {
 		defer cancel()
@@ -165,17 +165,4 @@ func (e *Engine) resetCurator(ctx context.Context) error {
 		}
 	}
 	return nil
-}
-
-func (e *Engine) collectCurator() error {
-	if e.curator == nil {
-		return nil
-	}
-	select {
-	case err := <-e.curator.done:
-		e.curator = nil
-		return err
-	default:
-		return nil
-	}
 }

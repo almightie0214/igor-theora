@@ -355,7 +355,7 @@ func TestDesignTurnCleanupDeadline(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("designer did not finish after cleanup deadline")
 	}
-	if err := f.e.collectDesigner(); !errors.Is(err, context.Canceled) {
+	if err := collectBackground(&f.e.designer); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if f.e.designer != nil {

@@ -55,7 +55,7 @@ func finishDesigner(t *testing.T, f *fixture) {
 	case err := <-f.e.designer.done:
 		// Put it back so Tick exercises collection, not just the worker.
 		f.e.designer.done <- err
-		if err := f.e.collectDesigner(); err != nil {
+		if err := collectBackground(&f.e.designer); err != nil {
 			t.Fatal(err)
 		}
 	case <-time.After(10 * time.Second):

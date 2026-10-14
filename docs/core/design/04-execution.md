@@ -100,6 +100,7 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
 - engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 실행 상태 확인(run-control 2절) → 로컬 main 전진·main head 확인·재빌드(§17.5, auth pause 중에도 확인)·교체 판정(§17.10) → 설계 발행 확인(task-to-main §3)·ready 계산 → goal-review Task의 Goal review 시작 조건 확인(task-to-main §4, 슬롯 밖에서 한 번에 하나) → brief·Maestro 시작 조건 확인(§17.13·§17.5, attempt 슬롯 밖에서 각각 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.
+- 기존 일곱 백그라운드 슬롯의 내부 수명 소유권은 [focused-reading §2](../../design/focused-reading.md#2-엔진-작업-수명을-한곳에-둔다)를 따른다. `background_jobs.go`의 `backgroundJob`·공유 수집·결과를 유지하는 종료 대기는 기존 슬롯과 tick 잠금 아래에서 동작하며, 시작 정책·역할별 DB 처리·상태 전이·종료 상한·§4.6 reset은 바꾸지 않는다.
 
 ### 4.6 재기동 reset
 

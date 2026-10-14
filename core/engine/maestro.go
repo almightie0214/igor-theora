@@ -8,21 +8,12 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-type maestroJob struct {
-	cancel         context.CancelFunc
-	done           chan error
-	mu             sync.Mutex
-	runID          int64 // observation for the rebuild waiting log
-	chatID, turnID int64 // populated only by the designer job
-}
 
 type maestroCandidate struct {
 	task           graph.Task
@@ -159,7 +150,7 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
+	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
 	e.maestro = j
 	go func() {
 		defer cancel()
@@ -183,19 +174,6 @@ func (e *Engine) maestroLimit(ctx context.Context, run store.Run, afterSeq int64
 		}
 	}
 	return e.deps.Store.AppendEvent(ctx, run.ID, "note", `{"maestro":"limit reached"}`, e.deps.Clock.Now())
-}
-
-func (e *Engine) collectMaestro() error {
-	if e.maestro == nil {
-		return nil
-	}
-	select {
-	case err := <-e.maestro.done:
-		e.maestro = nil
-		return err
-	default:
-		return nil
-	}
 }
 
 func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet string, once bool) error {

@@ -259,32 +259,12 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
-	if err := e.collectBrief(); err != nil {
-		return err
-	}
-	if err := e.collectDesigner(); err != nil {
-		return err
-	}
-	if e.cardSync != nil {
-		select {
-		case err := <-e.cardSync.done:
-			e.cardSync = nil
-			if err != nil {
-				return err
-			}
-		default:
+	for _, slot := range []**backgroundJob{&e.brief, &e.designer, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator} {
+		if err := collectBackground(slot); err != nil {
+			return err
 		}
 	}
-	if err := e.collectRetro(); err != nil {
-		return err
-	}
-	if err := e.collectMaestro(); err != nil {
-		return err
-	}
-	if err := e.collectGoalReview(); err != nil {
-		return err
-	}
-	return e.collectCurator()
+	return nil
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -353,7 +333,7 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	reads := []*maestroJob{e.maestro, e.brief, e.designer, e.curator, e.goalReview, e.retro, e.cardSync}
+	reads := []*backgroundJob{e.maestro, e.brief, e.designer, e.curator, e.goalReview, e.retro, e.cardSync}
 	for _, j := range reads {
 		if j != nil {
 			j.cancel()
@@ -387,24 +367,9 @@ func (e *Engine) stop(parent context.Context) error {
 			return fmt.Errorf("engine shutdown exceeded 30s: %w", ctx.Err())
 		}
 	}
-	if err := waitReads(ctx, reads...); err != nil {
+	if err := waitBackground(ctx, reads...); err != nil {
 		return err
 	}
 	// A final tick records completed merges without admitting any new work.
 	return e.Tick(ctx)
-}
-
-func waitReads(ctx context.Context, jobs ...*maestroJob) error {
-	for _, j := range jobs {
-		if j == nil {
-			continue
-		}
-		select {
-		case err := <-j.done:
-			j.done <- err
-		case <-ctx.Done():
-			return fmt.Errorf("read job shutdown exceeded 30s: %w", ctx.Err())
-		}
-	}
-	return nil
 }

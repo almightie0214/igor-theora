@@ -103,7 +103,7 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 	}
 	goal.Design = design
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: id}
+	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: id}
 	e.goalReview = j
 	go func() {
 		defer cancel()
@@ -177,19 +177,6 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 	usage := store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, usage, e.deps.Clock.Now())
 	return errors.Join(finishErr, e.removeTaskTree(writeCtx, a.worktree, ""))
-}
-
-func (e *Engine) collectGoalReview() error {
-	if e.goalReview == nil {
-		return nil
-	}
-	select {
-	case err := <-e.goalReview.done:
-		e.goalReview = nil
-		return err
-	default:
-		return nil
-	}
 }
 
 func (e *Engine) resetGoalReview(ctx context.Context) error {

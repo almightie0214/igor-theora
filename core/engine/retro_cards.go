@@ -106,7 +106,7 @@ func (e *Engine) startCardSync(ctx context.Context) error {
 		return nil
 	}
 	work, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1)}
+	j := &backgroundJob{cancel: cancel, done: make(chan error, 1)}
 	e.cardSync = j
 	go func() { defer cancel(); j.done <- e.syncCards(work, ids); e.Wake() }()
 	return nil
