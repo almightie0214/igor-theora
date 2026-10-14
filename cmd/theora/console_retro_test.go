@@ -298,15 +298,48 @@ func TestConsoleTaskRunQuery(t *testing.T) {
 	t.Parallel()
 	_, s, _, h := writeConsole(t)
 	ref := seedTask(t, s)
-	id := consoleRetroRunRow(t, s, ref, "implement", time.Now().Add(-time.Hour), "succeeded", "", `{}`, 0)
+	id := consoleRetroRunRow(t, s, ref, "gate", time.Now().Add(-time.Hour), "running", "", "", 0)
+	output := "--- FAIL: TestGateEvidence\n" + strings.Repeat("failure output\n", 30)
+	payload, err := json.Marshal(map[string]string{"gate_failed": output})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(context.Background(), id, "note", string(payload), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(context.Background(), id, "failed", graph.GateFailed, `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	page := consoleStatus(t, h, "GET", fmt.Sprintf("/task/g/t?run=%d", id), "")
 	if page.Code != http.StatusOK || page.Body.String() != consoleIndex(t) {
 		t.Fatal(page.Code, page.Body)
 	}
-	log := consoleStatus(t, h, "GET", fmt.Sprintf("/api/log/g/t?run=%d", id), "")
-	if log.Code != 200 || !strings.Contains(log.Body.String(), fmt.Sprintf(`"run":%d`, id)) {
-		t.Fatal(log.Code, log.Body)
-	}
+	t.Run("expandable failure event", func(t *testing.T) {
+		log := consoleStatus(t, h, "GET", fmt.Sprintf("/api/log/g/t?run=%d", id), "")
+		var rows []struct {
+			Run    int64
+			Open   bool
+			Events []struct {
+				Seq   int64
+				More  bool
+				Label string
+			}
+		}
+		if err := json.Unmarshal(log.Body.Bytes(), &rows); err != nil || log.Code != 200 || len(rows) != 1 || rows[0].Run != id || rows[0].Open || len(rows[0].Events) != 1 || !rows[0].Events[0].More || rows[0].Events[0].Label != "gate_failed" {
+			t.Fatal(log.Code, log.Body, err)
+		}
+		// The focus path fetches the full body, not the truncated summary.
+		// Browser execution is an operational check.
+		body := consoleStatus(t, h, "GET", fmt.Sprintf("/api/log/g/t?event=%d", rows[0].Events[0].Seq), "")
+		var detail struct{ Text string }
+		if err := json.Unmarshal(body.Body.Bytes(), &detail); err != nil || body.Code != 200 {
+			t.Fatal(body.Code, body.Body, err)
+		}
+		var full map[string]string
+		if err := json.Unmarshal([]byte(detail.Text), &full); err != nil || full["gate_failed"] != output {
+			t.Fatal(detail.Text, err)
+		}
+	})
 	js := mustConsoleAsset(t, "console.js")
 	requireConsoleText(t, js, "new URLSearchParams(location.search).get('run')", "state.selected!==routeTask || state.runFocus", "(!url.search || taskRunLink(url))", "navigate(url.pathname+url.search)")
 	open := consoleTextSection(t, js, "async function openTask", "function taskFacts")
@@ -314,7 +347,13 @@ func TestConsoleTaskRunQuery(t *testing.T) {
 	load := consoleTextSection(t, js, "async function loadLog", "function drawLogRun")
 	requireConsoleText(t, load, "drawLogRun(section,run,key)", "focusTaskRun(box)", "serial!==state.logSerial")
 	focus := consoleTextSection(t, js, "function focusTaskRun", "function updateRetroStatus")
-	requireConsoleText(t, focus, "$('log-run-'+state.runFocus)", "box.contains(section)", "detail.open=true", "section.scrollIntoView({block:'center'})", "state.runFocus=''")
+	requireConsoleSequence(t, focus, "if(!state.runFocus)return", "$('log-run-'+state.runFocus)", "box.contains(section)", "detailTab('log')", `for(const line of section.querySelectorAll('.event[aria-expanded="false"]'))toggleEventDetail(line)`, "section.scrollIntoView({block:'center'})", "state.runFocus=''")
+	row := consoleTextSection(t, js, "function drawLogRow", "function toggleEventDetail")
+	requireConsoleText(t, row, "line.className='event'", "if(e.more)", "line.setAttribute('aria-expanded','false')", "toggleEventDetail(line)")
+	toggle := consoleTextSection(t, js, "function toggleEventDetail", "async function appendEventDetail")
+	requireConsoleSequence(t, toggle, "line.setAttribute('aria-expanded',String(expanded))", "detail.className='event-detail'", "detail.hidden=!expanded", "if(expanded)for(const seq of line.logData.seqs)appendEventDetail(line,seq)")
+	fetch := consoleTextSection(t, js, "async function appendEventDetail", "function paintEventBody")
+	requireConsoleText(t, fetch, "get('/api/log/'+data.key+'?event='+seq)", "paintEventBody(part,body")
 }
 
 func checkRetroChatWiring(t *testing.T) {

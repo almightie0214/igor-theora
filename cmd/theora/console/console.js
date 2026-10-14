@@ -58,7 +58,7 @@ function focusTaskRun(box) {
  const section=$('log-run-'+state.runFocus);
  if(section && box.contains(section)) {
   detailTab('log');
-  for(const detail of section.querySelectorAll('details'))detail.open=true;
+  for(const line of section.querySelectorAll('.event[aria-expanded="false"]'))toggleEventDetail(line);
   section.scrollIntoView({block:'center'});
  }
  state.runFocus='';
