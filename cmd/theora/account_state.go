@@ -5,11 +5,17 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+// Matches agent.CheckpointInstructions at the request boundary; cmd cannot
+// import agent in production. TestReasoningOwner checks the protocol text.
+const checkpointInstructions = "제거되는 기록에서 다음 필드의 증분만 JSON으로 적어라: `decisions`(내린 결정과 거절한 선택), `open_findings`(아직 안 고친 gate 실패·finding), `blockers`, `remaining_work`, `notes`(파일·심볼 경로 등 다시 찾기 어려운 사실). 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열"
 
 type accountsState struct {
 	Accounts  map[string]accountState `json:"accounts"`
@@ -24,10 +30,29 @@ type accountState struct {
 }
 
 type accountCache struct {
-	Model    string    `json:"model"`
-	Account  string    `json:"account"`
-	Switched bool      `json:"switched"`
-	At       time.Time `json:"at"`
+	Model             string            `json:"model"`
+	Account           string            `json:"account"`
+	Switched          bool              `json:"switched,omitempty"` // Read old records only.
+	Accounts          map[string]string `json:"accounts"`
+	SwitchedProviders []string          `json:"switched_providers"`
+	At                time.Time         `json:"at"`
+}
+
+func accountCacheFromRecord(cache accountCache) accountCache {
+	if cache.Accounts == nil {
+		cache.Accounts = make(map[string]string)
+		if cache.Switched {
+			cache.SwitchedProviders = []string{"codex", "xai"}
+		} else if cache.Model != "" {
+			provider, _, _ := strings.Cut(cache.Account, "-")
+			cache.Accounts[provider] = cache.Account
+		}
+	}
+	cache.Switched = false
+	if cache.SwitchedProviders == nil {
+		cache.SwitchedProviders = []string{}
+	}
+	return cache
 }
 
 // Only future model-denial cooldowns survive a child restart; usage is judged
@@ -56,7 +81,7 @@ func (p *fileProvider) resetAccountState() {
 		}
 	}
 	for key, cache := range saved.CacheKeys {
-		p.state.CacheKeys[key] = cache
+		p.state.CacheKeys[key] = accountCacheFromRecord(cache)
 	}
 	p.saveAccountState()
 }
@@ -75,6 +100,9 @@ func (p *fileProvider) saveAccountState() {
 }
 
 func writeAccountState(path string, state accountsState) error {
+	for key, cache := range state.CacheKeys {
+		state.CacheKeys[key] = accountCacheFromRecord(cache)
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return err
 	}
@@ -106,61 +134,68 @@ func (p *fileProvider) accountRequest(account string, req codex.Request) codex.R
 	}
 	p.mu.Lock()
 	cache, found := p.state.CacheKeys[key]
-	responses := req.Provider == "codex" || req.Provider == "xai"
-	found = found && cache.Model != ""
-	if !found {
-		cache = accountCache{}
+	oldFormat := cache.Accounts == nil
+	cache = accountCacheFromRecord(cache)
+	if req.Instructions != checkpointInstructions {
+		previous, known := cache.Accounts[req.Provider]
+		changed := (known && previous != account) || (!known && requestHasReasoning(req.Items, req.Provider))
+		if changed && !slices.Contains(cache.SwitchedProviders, req.Provider) {
+			cache.SwitchedProviders = append(cache.SwitchedProviders, req.Provider)
+			slices.Sort(cache.SwitchedProviders)
+		}
+		if !found || oldFormat || previous != account || cache.Account != account || cache.Model != req.Model || changed {
+			cache.Accounts[req.Provider] = account
+			cache.Account, cache.Model, cache.At = account, req.Model, p.now().UTC()
+			p.state.CacheKeys[key] = cache
+			p.saveAccountState()
+		}
 	}
-	switched := cacheChanged(cache, found, account, req)
-	if !found || cache.Account != account || cache.Model != req.Model || cache.Switched != switched {
-		p.state.CacheKeys[key] = accountCache{Account: account, Model: req.Model, Switched: switched, At: p.now().UTC()}
-		p.saveAccountState()
-	}
+	switched := slices.Contains(cache.SwitchedProviders, req.Provider)
 	p.mu.Unlock()
-	if responses && switched {
-		req.Items = withoutReasoning(req.Items)
-	}
-	if req.Provider == "claude" {
-		req.Items = claudeReasoning(req.Items)
-	}
+	req.Items = providerReasoning(req.Items, req.Provider, switched)
 	return req
 }
 
-func cacheChanged(cache accountCache, found bool, account string, req codex.Request) bool {
-	return cache.Switched || (found && (cache.Account != account || cache.Model != req.Model)) || (!found && requestHasReasoning(req.Items))
-}
-
-func requestHasReasoning(items []codex.Item) bool {
+func requestHasReasoning(items []codex.Item, provider string) bool {
 	for _, item := range items {
-		if item.Kind == "reasoning" {
+		if item.Kind == "reasoning" && reasoningOwner(item.Raw) == provider {
 			return true
 		}
 	}
 	return false
 }
 
-// Allocate a new slice: the agent's items and events are append-only input.
-func withoutReasoning(input []codex.Item) []codex.Item {
-	items := make([]codex.Item, 0, len(input))
-	for _, item := range input {
-		if item.Kind != "reasoning" {
-			items = append(items, item)
-		}
+func reasoningOwner(raw json.RawMessage) string {
+	var item struct {
+		Type string          `json:"type"`
+		ID   json.RawMessage `json:"id"`
 	}
-	return items
+	if json.Unmarshal(raw, &item) != nil {
+		return ""
+	}
+	switch item.Type {
+	case "thinking", "redacted_thinking":
+		return "claude"
+	case "reasoning":
+		var id string
+		if json.Unmarshal(item.ID, &id) != nil {
+			return "codex"
+		}
+		uuid, _ := regexp.MatchString(`^rs_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`, id)
+		if uuid {
+			return "xai"
+		}
+		return "codex"
+	}
+	return ""
 }
 
-func claudeReasoning(input []codex.Item) []codex.Item {
+// Allocate a new slice: the agent's items and events are append-only input.
+func providerReasoning(input []codex.Item, provider string, switched bool) []codex.Item {
 	items := make([]codex.Item, 0, len(input))
 	for _, item := range input {
-		if item.Kind == "reasoning" {
-			var raw struct {
-				Type string `json:"type"`
-			}
-			_ = json.Unmarshal(item.Raw, &raw)
-			if raw.Type != "thinking" && raw.Type != "redacted_thinking" {
-				continue
-			}
+		if item.Kind == "reasoning" && (reasoningOwner(item.Raw) != provider || (switched && provider != "claude")) {
+			continue
 		}
 		items = append(items, item)
 	}

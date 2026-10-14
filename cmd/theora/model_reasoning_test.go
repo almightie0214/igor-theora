@@ -9,7 +9,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-func TestFileProviderDropsReasoningOnModelSwitch(t *testing.T) {
+func TestFileProviderKeepsReasoningOnModelSwitch(t *testing.T) {
 	t.Parallel()
 	var p *fileProvider
 	srv := reasoningServer(t, &p)
@@ -21,9 +21,9 @@ func TestFileProviderDropsReasoningOnModelSwitch(t *testing.T) {
 	req = reasoningRequest("codex", "model-key", "run")
 	assertReasoningRequest(t, p, req, "codex", true)
 	req.Model = "another-model"
-	assertReasoningRequest(t, p, req, "codex", false)
+	assertReasoningRequest(t, p, req, "codex", true)
 	cache := readStateFile(t, p.statePath).CacheKeys["model-key"]
-	if cache.Model != req.Model || !cache.Switched {
+	if cache.Model != req.Model || cache.Accounts["codex"] != "codex" || len(cache.SwitchedProviders) != 0 {
 		t.Fatal(cache)
 	}
 	// An old record without model cannot establish who made encrypted input.
@@ -52,7 +52,7 @@ func TestFileProviderDropsReasoningOnModelSwitch(t *testing.T) {
 	// Untouched Responses requests keep their own items, including xAI.
 	seed := codex.Request{Provider: "xai", Model: "grok", CacheKey: "xai-fresh"}
 	_ = p.accountRequest("xai", seed)
-	seed.Items = []codex.Item{foreign}
+	seed.Items = []codex.Item{reasoningRequest("xai", "", "").Items[1]}
 	if sent := p.accountRequest("xai", seed); len(sent.Items) != 1 {
 		t.Fatal(sent)
 	}

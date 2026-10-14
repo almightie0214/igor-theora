@@ -118,7 +118,7 @@ func checkStateWrites(t *testing.T, p *fileProvider, now time.Time) {
 		t.Fatal("write kept a cache record older than 7 days")
 	}
 	cache := state.CacheKeys[req.CacheKey]
-	if cache != (accountCache{Account: "codex", Model: req.Model, At: now.Add(time.Second)}) || state.Accounts["codex"].State != "active" {
+	if !reflect.DeepEqual(cache, accountCache{Account: "codex", Model: req.Model, Accounts: map[string]string{"codex": "codex"}, SwitchedProviders: []string{}, At: now.Add(time.Second)}) || state.Accounts["codex"].State != "active" {
 		t.Fatal("request state was not persisted", state)
 	}
 	// Pin the file's timestamp to make even rapid redundant writes observable.

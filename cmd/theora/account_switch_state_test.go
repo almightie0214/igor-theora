@@ -10,6 +10,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -61,7 +63,7 @@ func checkStateSwitch(t *testing.T) {
 	p.logger = slog.New(slog.NewJSONHandler(accountLogSink(func(data []byte) {
 		if strings.Contains(string(data), `"msg":"provider account switch"`) {
 			state := readStateFile(t, p.statePath)
-			if state.Accounts["codex"].State != "exhausted" || state.Accounts["codex"].Until != p.now().Add(time.Hour).Format(time.RFC3339) || !state.CacheKeys["same-key"].Switched || state.CacheKeys["same-key"].Account != "codex-2" {
+			if state.Accounts["codex"].State != "exhausted" || state.Accounts["codex"].Until != p.now().Add(time.Hour).Format(time.RFC3339) || !slices.Contains(state.CacheKeys["same-key"].SwitchedProviders, "codex") || state.CacheKeys["same-key"].Account != "codex-2" {
 				t.Error("switch log preceded state write", state)
 			}
 			logged = true
@@ -78,7 +80,7 @@ func checkStateSwitch(t *testing.T) {
 	project := filepath.Dir(filepath.Dir(p.dir))
 	p = newFileProviderAt(project, nil, p.now)
 	after := readStateFile(t, p.statePath)
-	if len(after.Accounts) != 1 || after.Accounts["codex"] != before.Accounts["codex"] || after.CacheKeys["same-key"] != before.CacheKeys["same-key"] {
+	if len(after.Accounts) != 1 || after.Accounts["codex"] != before.Accounts["codex"] || !reflect.DeepEqual(after.CacheKeys["same-key"], before.CacheKeys["same-key"]) {
 		t.Fatal("actual restart did not retain only exhaustion and cache", after)
 	}
 }

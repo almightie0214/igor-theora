@@ -69,7 +69,7 @@ func TestFileProviderFallsToNextModel(t *testing.T) {
 	p.logger = slog.New(slog.NewJSONHandler(io.MultiWriter(&logs, accountLogSink(func(data []byte) {
 		if strings.Contains(string(data), `"msg":"provider model switch"`) {
 			cache := readStateFile(t, p.statePath).CacheKeys["same-key"]
-			if cache.Model != "second" || cache.Account != "xai" || !cache.Switched {
+			if cache.Model != "second" || cache.Account != "xai" || cache.Accounts["xai"] != "xai" {
 				t.Error("model switch INFO preceded destination cache write", cache)
 			}
 		}

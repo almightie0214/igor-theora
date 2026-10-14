@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -50,6 +51,9 @@ func reasoningServer(t *testing.T, current **fileProvider) *httptest.Server {
 
 func reasoningRequest(name, key, run string) codex.Request {
 	raw := json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque-test-block"}`)
+	if name == "xai" {
+		raw = json.RawMessage(`{"type":"reasoning","id":"rs_01234567-89ab-cdef-0123-456789abcdef","status":"completed","summary":[],"encrypted_content":"opaque-test-block"}`)
+	}
 	if name == "claude" {
 		raw = json.RawMessage(`{"type":"thinking","thinking":"opaque-test-block","signature":"fake-signature"}`)
 	}
@@ -115,7 +119,7 @@ func checkReasoningOrder(t *testing.T, name string) {
 	if len(state.Accounts) != 1 || state.Accounts[name].State != "active" {
 		t.Fatal("previous priority account still active", state.Accounts)
 	}
-	if !state.CacheKeys["changed-key"].Switched || !state.CacheKeys["fallback-run"].Switched || state.CacheKeys["other-key"].Switched {
+	if !slices.Contains(state.CacheKeys["changed-key"].SwitchedProviders, name) || !slices.Contains(state.CacheKeys["fallback-run"].SwitchedProviders, name) || len(state.CacheKeys["other-key"].SwitchedProviders) != 0 {
 		t.Fatal("cache keys not isolated", state.CacheKeys)
 	}
 }
@@ -148,7 +152,7 @@ func checkReasoningRestart(t *testing.T, name string) {
 	for _, key := range []string{"mismatch", "switched", "missing", "unchanged", "new-first"} {
 		cache := state.CacheKeys[key]
 		want := key == "mismatch" || key == "switched" || key == "missing"
-		if cache.Account != name || cache.Switched != want || !cache.At.Equal(now()) {
+		if cache.Account != name || cache.Accounts[name] != name || slices.Contains(cache.SwitchedProviders, name) != want || !cache.At.Equal(now()) {
 			t.Fatalf("cache %s = %+v, want account %s switched %v", key, cache, name, want)
 		}
 	}
@@ -192,7 +196,7 @@ func checkReasoningFailure(t *testing.T, name, reason string) {
 	assertReasoningRequest(t, p, reasoningRequest(name, "changed-key", "switch"), name+"-2", name == "claude")
 	state := readStateFile(t, p.statePath)
 	// A usage stop never writes accounts.state (§17.39-3).
-	if wantState := map[string]string{"quota": "", "rejected": "rejected"}[reason]; state.Accounts[name].State != wantState || !state.CacheKeys["changed-key"].Switched || state.CacheKeys["other-key"].Switched {
+	if wantState := map[string]string{"quota": "", "rejected": "rejected"}[reason]; state.Accounts[name].State != wantState || state.CacheKeys["changed-key"].Accounts[name] != name+"-2" || !slices.Contains(state.CacheKeys["changed-key"].SwitchedProviders, name) || len(state.CacheKeys["other-key"].SwitchedProviders) != 0 {
 		t.Fatal("actual switch did not isolate cache keys", state)
 	}
 	assertReasoningRequest(t, p, reasoningRequest(name, "changed-key", "later"), name+"-2", name == "claude")
