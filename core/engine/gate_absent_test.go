@@ -199,6 +199,9 @@ func TestMergeGateAbsenceResults(t *testing.T) {
 			if mode == "published" {
 				f.moveMain(a.candidate)
 				a.validated = []mergeValidated{{Head: a.base, Commit: a.candidate}}
+				// The first fetch fails before the normal head inspection; the
+				// deferred publication check must supply the absence marker.
+				f.failNext("Fetch", errors.New("transient fetch failure"))
 			} else if mode == "unchanged" {
 				a.candidate = a.base
 			}
@@ -228,6 +231,37 @@ func TestMergeGateAbsenceResults(t *testing.T) {
 				t.Fatal("test did not exercise the direct merge path")
 			}
 		})
+	}
+}
+
+func TestDeferredPublicationGateReadError(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	removeFixtureGate(t, f)
+	a := seedSubmittedAttempt(t, f)
+	if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.captureForRound(f.ctx, a) }); err != nil {
+		t.Fatal(err)
+	}
+	f.moveMain(a.candidate)
+	a.validated = []mergeValidated{{Head: a.base, Commit: a.candidate}}
+	cause := errors.New("publication gate read failed")
+	f.failNext("Fetch", errors.New("transient fetch failure"))
+	f.failNext("FileAt", cause)
+	err := f.e.stage(f.ctx, a, "merge", func() error { return f.e.mergeLocked(f.ctx, a) })
+	if !errors.Is(err, cause) {
+		t.Fatalf("publication read error lost: %v", err)
+	}
+	// stage leaves failures open for its caller to record the interruption.
+	if closeErr := f.e.closeStage(f.ctx, a, err, ""); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+	run := runsAt(f.runs("t1"), "merge")[0]
+	if run.Status != "interrupted" || run.Failure != graph.Interrupted || !strings.Contains(run.Result, `"publication_unknown":true`) {
+		t.Fatalf("publication error not recorded: %+v", run)
+	}
+	result := a.result.(*mergeResult)
+	if !result.PublicationUnknown || result.Gate != "" || len(f.calls("PushCommit")) != 0 {
+		t.Fatalf("read error completed publication: %+v", result)
 	}
 }
 

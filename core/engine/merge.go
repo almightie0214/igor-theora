@@ -49,7 +49,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 			}
 			if readErr == nil {
 				var head string
-				head, readErr = e.goalHead(check, a.task.GoalID)
+				head, readErr = e.mergeGateHead(check, a)
 				if readErr == nil {
 					var included bool
 					included, readErr = e.finishPublished(check, a, head)
