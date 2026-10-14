@@ -62,7 +62,7 @@ func TestJudgeRestartsAfterKeyChange(t *testing.T) {
 	f.deps.Judge = judge
 	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: h.URL}
 	f.e = New(f.deps)
-	a := prepareRelevant(t, f)
+	a := prepareRankedRelevant(t, f)
 	// judgeNote also points later direct selections at the prepare run.
 	if note := judgeNote(t, f, a); note == nil || !strings.Contains(note.Error, "HTTP 401") {
 		t.Fatalf("first selection: %+v", note)
@@ -81,10 +81,10 @@ func TestJudgeRestartsAfterKeyChange(t *testing.T) {
 	if readState(t, f).JudgeUnauthorized != nil {
 		t.Fatal("run.state kept judge 401 after the key changed")
 	}
-	// Off or keyless: no request, no section, the attempt goes on.
+	// Off or keyless: no request, five fallback files, the attempt goes on.
 	judge.ready = false
-	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
-		t.Fatalf("not-ready judge was called: %v requests=%d", err, server.count())
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || len(sectionPaths(a.packet.RelevantFiles)) != 5 {
+		t.Fatalf("not-ready judge did not use fallback: %v requests=%d", err, server.count())
 	}
 }
 
@@ -102,7 +102,7 @@ func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
 	f.deps.Judge = judge
 	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: h.URL}
 	f.e = New(f.deps)
-	a := prepareRelevant(t, f)
+	a := prepareRankedRelevant(t, f)
 	if note := judgeNote(t, f, a); note == nil || !strings.Contains(note.Error, "HTTP 401") {
 		t.Fatalf("first selection: %+v", note)
 	}
@@ -117,7 +117,7 @@ func TestJudgeLateUnauthorizedAndMidCallOff(t *testing.T) {
 		t.Fatal(err)
 	}
 	judge.before = func() { judge.ready = false }
-	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || a.packet.RelevantFiles != "" {
+	if err := nextJudgeSelection(f, a); err != nil || server.count() != 2 || len(sectionPaths(a.packet.RelevantFiles)) != 5 {
 		t.Fatalf("judge off mid-call: %v requests=%d", err, server.count())
 	}
 	after, err := f.db.JudgeUsageBy(f.ctx, "")

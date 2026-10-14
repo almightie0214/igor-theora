@@ -10,13 +10,27 @@
 **결과를 확인할 상태.**
 
 1. 일반 Task와 Goal 리뷰 수정 모두 실제 작업 설명으로 파일·교훈을 고른다. Goal 리뷰 수정에서는 현재 유효한 finding의 파일·요약·이유가 두 판정에 도달한다. 다른 Task의 작업이나 허용 경로의 단순 언급을 현재 수행할 행위로 해석하지 않는다.
-2. 명시된 대상은 값싼 결정 규칙으로 제공하고, JEV로 찾을 때에는 관련성이 낮은 항목으로 정원을 채우지 않는다. 명확한 문서 전용 작업은 전체 코드 파일 판정을 생략한다. 테스트 전용·혼합·불명확한 작업은 같은 이유로 생략하지 않는다.
+2. 이름 신호 1~20개는 값싼 결정 규칙으로 전부 제공하고, 20개 초과는 JEV로 순위를 매겨 finding 파일 먼저 최대 5개만 제공한다. 이름 신호가 없는 작업은 문서·테스트 전용·혼합·불명확 여부와 무관하게 전체 코드 파일 판정을 하지 않는다 (후속 jev-cleanup).
 3. 선택한 항목뿐 아니라 판정 입력, 원점수, 생략·실패 사유와 빈 추천 뒤의 실제 사용도 남는다. 같은 attempt의 round·재시작에는 기존 교훈 snapshot과 관련 파일 기록을 사용한다.
 4. 고정 사례의 계약 검증, 같은 사례의 기존/개선 판정 비교, 착륙 후 운영 관측을 구분한다. 요청 성공·테스트 통과·추천 감소만으로 판단 정확도나 결함 예방이 개선됐다고 선언하지 않는다.
 
 **검사.** §6의 회귀 사례, 입력/선택 기록의 일치, 오프라인 집계 검사를 Task gate와 독립 리뷰로 확인한다. 실제 JEV 품질 비교와 새 파일 선택 50 attempt·교훈 선택 30 attempt의 운영 관측은 §6.4의 운영자가 수행하고 결과를 이 설계에 연결한다. 이 표본 수는 기존 `jev-usage` §3과 `lessons-select` §4의 재측정 시점이며 통계적 충분성의 보증은 아니다.
 
 **완료의 구분.** 네 구현 Task와 엔진의 Goal review가 끝나면 기능·측정 수단이 구현된 것이다. 실제 판정 비교/운영 표본이 없으면 효과는 `미검증`, 기준을 못 맞추면 `개선 확인 실패`로 보고한다. 코드 병합을 효과 검증 완료로 바꾸어 쓰지 않는다. 구현 이후 운영 검증의 담당은 이 Goal을 운영하는 사용자/운영 세션이며, Theora 엔진에 자동 예약이나 백그라운드 재평가 기능은 만들지 않는다. 데이터 도달 확인은 사용자 요청에 따라 이 Codex 대화의 후속 점검으로 수행한다.
+
+### 0.1 후속 라벨 측정 (2026-10-14, jev-cleanup)
+
+[jev-cleanup §0·2](jev-cleanup.md)가 현재 파일 선택 규칙의 정본이다. 최근 Task 70개 × 교훈 유형 18개 = 1,260쌍(sol 라벨, 양성 440), 파일 attempt 39개 × 후보 약 55개를 측정했다. 파일 양성은 round 1 implement 도구 인자의 `.go` 최대 15개, 음성은 그 밖의 무작위 40개이며 도구 호출 성공은 확인하지 않았다.
+
+| 설정 | lessons AUROC | 파일 AUROC | 파일 recall@5 / @10 |
+| --- | --- | --- | --- |
+| 지금 질문·criteria, 평문 state (운영 블록 예산 미재현) | **0.953** | 0.936 | 0.53 / 0.76 |
+| 고친 것 (lessons: 평서문 하나·criteria 없음; 파일: read/change 둘; 필드 객체; 메타 지시 제거) | 0.907 | 0.936 | 0.54 / 0.77 |
+| 고친 것 + `work` 영어 번역 (30 Task 부분집합: 0.950 / 0.890 / 0.885) | 0.885 | — | — |
+
+**측정한 문턱.** 교훈 0.7은 precision 0.91 / recall 0.71, 0.6은 0.83 / 0.83(Task당 유형 수 중앙값 5, sol 라벨 6). 파일 0.5는 precision 0.98 / recall 0.37, 0.3은 0.93 / 0.52다. 기존 상수 0.7·0.5와 질문·criteria·state 형식·언어를 유지한다. 최적값이나 보정된 정확도라고 주장하지 않는다.
+
+**한계.** 현재 질문 변형은 운영 블록별 예산·findings 블록을 재현하지 않고 문자열을 6,000자에서 잘랐다(findings는 표본에서 비었다). lessons 변형은 평서문 하나·criteria 제거이지 조건 둘 분리가 아니며 파일만 read/change 둘로 분리했다. 재측정은 [평가 절차 §0](../evaluation/jev-selection.md#0-2026-10-14-라벨-측정)의 운영 스크립트 `.theora/evidence/jev-cleanup/measure.py`와 별도 승인 경계를 따른다. 엔진에 always 규칙은 추가하지 않는다.
 
 ## 1. 부족한 것
 
@@ -84,16 +98,14 @@ flowchart TD
 - 직접 대상은 **§2.1에서 고른 finding의 file**, 일반 Task의 `touches` 중 정확히 존재하는 후보 파일이다. 디렉터리를 모든 하위 파일로 확장하지 않는다. 새 파일·후보 밖 파일은 context에만 남기고 `FileAt`을 호출하지 않는다.
 - 이름 신호는 현재 **Task spec**에서만 기존 전체 경로/파일명 검색으로 구한다. Goal spec 전체와 `allowed`는 이름 신호로 쓰지 않는다. Goal 리뷰 수정에서는 집계된 touches/allowed와 공통 spec으로 후보를 늘리지 않고 현재 findings만 직접 대상으로 삼는다.
 - 직접 대상이 우선이고 그 뒤 기존 경로 가산·경로 순이다. 동일 파일은 한 번만 넣는다. finding 파일이 여러 개면 finding 순서를 유지한다.
-- 직접 대상과 이름 신호의 합이 1–20개면 전부 제공하고 JEV를 부르지 않는다. 20개 초과면 상한 20 안에 finding 파일을 먼저 두고 나머지를 기존 JEV 원점수+경로 가산 순으로 채운다. finding 자체가 20개를 넘으면 앞의 20개를 제공하고 잘린 수를 기록한다. 전체 지적 목록과 이전 시도 정보는 기존 implement packet/feedback 경로를 유지한다.
-- 20개 초과 분기의 실패·꺼짐·600문항 초과는 같은 직접 대상 우선·가산·경로 순의 20개 fallback이다. 이 분기는 이미 이름이 있는 후보의 순서 정하기이므로 §3.3의 익명 탐색 하한을 적용하지 않는다.
+- 직접 대상과 이름 신호의 합이 1–20개면 전부 제공하고 JEV를 부르지 않는다. 20개 초과면 상한 5 안에 finding 파일을 먼저 두고 나머지를 기존 JEV 원점수+경로 가산 순으로 채운다. finding 자체가 5개를 넘으면 앞의 5개를 제공하고 잘린 수를 기록한다. 전체 지적 목록과 이전 시도 정보는 기존 implement packet/feedback 경로를 유지한다.
+- 20개 초과 분기의 실패·꺼짐·600문항 초과는 finding 파일 먼저, 그다음 이름 순 최대 5개 fallback이다. 이 분기는 이미 이름이 있는 후보의 순서 정하기이므로 원점수 하한을 적용하지 않는다.
 
-### 3.2 확실한 문서 작업은 전체 코드 판정을 생략한다
+### 3.2 이름 신호가 없으면 전체 코드 판정을 하지 않는다
 
-직접 대상/이름 신호가 0개이고, `touches`와 `allowed`가 모두 비어 있지 않으며 **모든 항목이 명시 문서 파일**일 때 `documents_only`로 생략한다. 이번 규칙의 명시 문서는 저장소 상대 경로의 `.md`, `.txt`, `.rst`, `.adoc` 파일이며, 각 항목이 실제 base의 해당 파일이거나 아직 없는 같은 확장자의 새 파일이어야 한다. 디렉터리·루트·알 수 없는 prefix·확장자만 파일처럼 보이는 디렉터리는 이 판정을 통과하지 않는다. 현재 finding에 코드 후보가 하나라도 있으면 생략하지 않는다.
+직접 대상/이름 신호가 0개면 Jev를 부르지 않고 `selection: no_targets`와 빈 추천을 남긴다. 문서·테스트 전용·혼합·넓은 prefix·빈 범위 모두 같은 규칙이다. `pick.direct`가 비어도 spec 경로 언급 파일은 이름 신호이므로 1~20개면 전부 제공한다. 전체 코드 추측 추천을 없앤 것이며 읽기 권한 제한이 아니다. 문서에서 명시한 코드 참조도 §3.1로 제공한다.
 
-`docs/` 같은 넓은 prefix, 비어 있는 범위, 테스트 전용, 코드 혼합, 판단 불가이면 기존 JEV 탐색 경로를 유지한다. Task 제목의 '문서', '테스트'라는 단어로 분류하지 않는다. 문서라도 명시한 코드 참조는 §3.1로 제공한다. 이 규칙은 문서 작성에 코드 읽기가 필요 없다는 판정이 아니라, 실측상 효과가 낮았던 **전체 코드 추측 추천**을 생략하는 것이다.
-
-### 3.3 이름이 없는 탐색은 부정적인 후보를 채우지 않는다
+### 3.3 질문·문턱과 측정
 
 질문은 다음 관계 하나를 묻는다: **현재 작업이나 현재 지적을 해결하려면 이 파일이 구현하는 동작을 직접 읽거나 바꿀 필요가 있는가?**
 
@@ -101,11 +113,9 @@ flowchart TD
 - false: 허용 범위, 다른 Task, 과거 사례, 인용이나 비슷한 단어만 등장한다. 또는 필요한 연결을 주어진 자료로 확인할 수 없다.
 - 파일 경로와 선언 머리의 기존 형식·상한은 유지한다. 본문·호출 그래프를 새로 보내지 않는다.
 
-**원점수 p > 0.5인 후보만** 기존 가산+원점수 순으로 최대 10개 제공한다. p = 0.5도 제외하며 0개면 섹션을 만들지 않는다. 부족한 칸을 다시 채우지 않는다. 하한은 가산을 더하기 **전** 원점수에 적용한다.
+이름 없는 전수 탐색 분기는 [jev-cleanup §2-0](jev-cleanup.md#2-0-파일-선택-coreenginerelevantgo)으로 제거했다. 파일 문턱 0.5 상수는 유지하지만 이름 신호 20개 초과는 하한 없이 최대 5개 순위를 고른다. 2026-10-14 측정에서 파일 0.5 precision 0.98 / recall 0.37, 0.3은 0.93 / 0.52였다. 교훈 0.7은 0.91 / 0.71, 0.6은 0.83 / 0.83이다 (§0.1). 기존 문턱은 이 측정 안에서 정당하나 최적값·보정된 정확도·오선택 해결의 보증은 아니다.
 
-0.5는 보정된 정확도나 측정한 최적값이 아니다. 이 초안은 이진 질문에서 참이 거짓보다 우세하지 않은 답을 긍정 추천으로 바꾸지 않는 최소 기준으로 제안한다. 실제 임계값의 유용성은 §6에서 기존 정책과 비교하며, 이 값만으로 오선택이 해결됐다고 보지 않는다. 교훈의 기존 0.7은 바꾸지 않는다.
-
-**실패.** JEV 꺼짐·키 없음·월 상한·401·오류·시간 초과·답 누락·범위 밖 점수는 현재 fail-open을 유지한다. 이름 없는 탐색은 섹션 없이 간다. 실패를 `below_threshold`로 기록하지 않는다. 후보 0과 600 초과도 별개 사유다. 부모 context 취소는 지금처럼 prepare 취소로 전파한다.
+**실패.** JEV 꺼짐·키 없음·월 상한·401·오류·시간 초과·답 누락·범위 밖 점수는 fail-open을 유지한다. 20개 초과는 finding 파일 먼저·이름 순 최대 5개 fallback이며 입력 오류도 같다. 이름 신호 0개는 실패나 꺼짐이 아니라 항상 `no_targets` 무호출이다. 600문항 초과의 `too_many`는 남긴다. 부모 context 취소는 지금처럼 prepare 취소로 전파한다.
 
 ## 4. 교훈 조건은 수행할 행위와 단순 언급을 구분한다
 
@@ -136,7 +146,7 @@ flowchart TD
 
 파일 질문은 base의 파일·선언과 그 빌드의 질문 문장으로, 교훈 질문은 보관된 digest와 그 빌드의 문장으로 다시 만들 수 있다. 평가 export에는 **정확한 state와 전체 질문**을 함께 보관한다. 모델명 `jev-latest`는 정확한 serving revision이 아니다. 응답/현재 클라이언트에 실제 revision 근거가 없으면 `unknown`으로 두며 미래 재현을 보장하지 않는다.
 
-사유는 `explicit`, `ranked`, `discovered`, `documents_only`, `below_threshold`, `none`, `too_many`, `judge_off`, `judge_error`, `input_error`로 구분한다. 오류에서는 실제 원인을 기존 `error`에 남긴다. 결정적 선택·생략도 prepare note는 남기되 요청/usage 행을 새로 만들지 않는다. 정보 수집 범위는 이번 준비에서 사용한 질문 최대 600개와 기존 입력 한도 안이며 원문 log·코드 본문·자격정보는 저장하지 않는다. hash는 클라이언트 호출 입력의 식별이며 모든 HTTP 배치가 전송/성공했다는 증거는 아니다. 부분 실패는 실제 usage.Requests와 오류로 구분한다.
+파일 사유는 `explicit`, `ranked`, `no_targets`, `too_many`, `judge_off`, `judge_error`, `input_error`로 구분한다 (과거 `discovered`·`documents_only`·`below_threshold`·`none` note는 이력으로 읽는다). 오류에서는 실제 원인을 기존 `error`에 남긴다. 결정적 선택·생략도 prepare note는 남기되 요청/usage 행을 새로 만들지 않는다. 정보 수집 범위는 이번 준비에서 사용한 질문 최대 600개와 기존 입력 한도 안이며 원문 log·코드 본문·자격정보는 저장하지 않는다. hash는 클라이언트 호출 입력의 식별이며 모든 HTTP 배치가 전송/성공했다는 증거는 아니다. 부분 실패는 실제 usage.Requests와 오류로 구분한다.
 
 ### 5.2 사용 집계의 분모를 보존한다
 
@@ -155,8 +165,9 @@ note 쓰기 실패는 기존 WARN과 fail-open을 유지한다. 평가 도구는
 필수 사례는 다음과 같다.
 
 - Goal 리뷰 수정 두 건: `run-control/goal-review`와 `line-budget/goal-review`. 현재 finding의 코드 파일을 직접 대상으로 제공하고 공통 문장만으로 `goal_review.go`를 선택하지 않는다.
-- 문서 전용 `measure-notes`: JEV 파일 요청 0, 빈 섹션·`documents_only` note. mixed, broad prefix, tests-only 변형은 이 사유로 생략하지 않는다.
-- 이름 없는 후보 점수 0.09·0.49·0.5·0.51 및 디렉터리 가산: 원점수 경계가 동작하고 0.5 이하는 가산으로 살아나지 않는다. 모든 점수가 낮으면 빈 목록이다.
+- 문서 전용 `measure-notes` 및 이름 없는 mixed/broad prefix/tests-only 변형: JEV 파일 요청 0, 빈 섹션·`no_targets` note.
+- 이름 없는 후보 점수 0.09·0.49·0.5·0.51 및 디렉터리 가산: 점수·켜짐 여부와 무관하게 파일 질문을 보내지 않고 빈 목록이다.
+- 이름 신호 1개(spec만 포함)·20개는 무호출·전부 제공, 21개는 호출·최대 5개·finding 우선, finding 6개도 상한 5개와 잘린 수를 검사한다.
 - 입력 유효값을 정의하는 Task와 계약 문서 편집: 교훈 라벨의 양성/음성 대조 사례. fake 점수로 실제 JEV가 옳게 분류했다고 주장하지 않는다.
 - 긴 Task, 긴 scope, 여러 findings: 6,000 rune와 잘림 기록, 유효 finding 전달, 다른 Goal/Task 글의 혼입 없음.
 - 꺼짐·누락·시간 초과·인증·월 상한·입력 조회 실패, 빈 추천의 capture, 재시작 뒤 snapshot 재사용, 새 attempt의 이전 Task findings 포함, 최신 빈 Task verdict 뒤 오래된 Goal finding 부활 방지.
@@ -224,7 +235,7 @@ manifest에는 case id, 개발용/평가용 구분, Task/Goal/attempt, 당시 so
 
    brief — 왜: 현재 수정 지적과 재시도의 이전 검토가 판정에 빠진다. 무엇을: 두 판정에 같은 작업 자료와 출처·잘림·입력 기록을 제공한다. 어떻게: 기존 Store.Runs를 읽는 JEV 전용 자료 구성과 6,000 rune 조립, 기존 note를 사용한다.
 
-2. **`relevant-selection` — 필요한 파일만 추천하고 빈 결과도 센다** (약 300줄) — §3·5.1의 파일 점수/사유·5.2·7. 부족한 것: 1-3, 1-4, 1-6(탈락/빈 추천). DESIGN §17.35·17.44를 읽는다. 완료 조건: `TestRelevantCurrentTargets`는 finding 우선·정확한 touches·Task 이름만 seed로 쓰고 다른 Goal Task의 파일이나 넓은 allowed는 seed가 아님을 검사한다. `TestRelevantDocumentSelection`은 명시 문서 전용의 0호출과 mixed/tests-only/broad/unknown/코드 finding의 비생략을 검사한다. `TestRelevantRawThreshold`는 0.09/0.49/0.5/0.51·가산·빈 결과·10개 상한을 검사한다. `TestRelevantEmptySelectionUsage`는 빈 추천 뒤 성공한 코드 쓰기를 실제 capture까지 진행해 missed note에 기록하고 실패한 쓰기는 제외한다. 기존 named 1–20 무호출, >20 fallback, >600, timeout/401/cap 검사를 유지한다. `TestRelevantSelectionNote`는 전체 원점수·직접 대상·선택 사유와 packet 경로가 일치함을 검사한다.
+2. **`relevant-selection` — 필요한 파일만 추천하고 빈 결과도 센다** (약 300줄) — §3·5.1의 파일 점수/사유·5.2·7. 부족한 것: 1-3, 1-4, 1-6(탈락/빈 추천). DESIGN §17.35·17.44를 읽는다. 완료 조건: `TestRelevantCurrentTargets`는 finding 우선·정확한 touches·Task 이름만 seed로 쓰고 다른 Goal Task의 파일이나 넓은 allowed는 seed가 아님을 검사한다. `TestRelevantDocumentSelection`은 문서/mixed/tests-only/broad/unknown의 이름 신호 0개 무호출과 코드 finding의 직접 제공을 검사한다. `TestRelevantRawThreshold`는 0.09/0.49/0.5/0.51·가산·오류·꺼짐에 무관한 no_targets 무호출을 검사한다. `TestRelevantNoTargetsSkipsJudge`는 이름 0/1/20/21개·finding 우선·5개 상한을 검사한다 (후속 jev-cleanup). `TestRelevantEmptySelectionUsage`는 빈 추천 뒤 성공한 코드 쓰기를 실제 capture까지 진행해 missed note에 기록하고 실패한 쓰기는 제외한다. 기존 named 1–20 무호출, >20 fallback, >600, timeout/401/cap 검사를 유지한다. `TestRelevantSelectionNote`는 전체 원점수·직접 대상·선택 사유와 packet 경로가 일치함을 검사한다.
 
    변경 허용 경로: `core/engine/relevant.go`, `core/engine/relevant_used.go`, `core/engine/relevant_test.go`, `core/engine/relevant_selection_test.go`, `docs/core/design/17-35-lessons.md`, `docs/core/design/17-44-judge-switch.md`. touches: `core/engine/relevant.go`, `core/engine/relevant_used.go`, `docs/core/design/17-35-lessons.md`, `docs/core/design/17-44-judge-switch.md`. deps: `judge-input`.
 

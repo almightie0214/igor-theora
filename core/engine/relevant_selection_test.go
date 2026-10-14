@@ -124,7 +124,7 @@ func TestRelevantCurrentTargetsRankedAndFallback(t *testing.T) {
 			if failed {
 				want = append(want, "src/f00.go")
 			}
-			for i := 1; len(want) < 20; i++ {
+			for i := 1; len(want) < 5; i++ {
 				want = append(want, fmt.Sprintf("src/f%02d.go", i))
 			}
 			if !reflect.DeepEqual(note.Paths, want) || j.calls != 1 {
@@ -143,7 +143,7 @@ func TestRelevantCurrentTargetsRankedAndFallback(t *testing.T) {
 		}
 		seedJudgeRun(t, f, a, "goal_review", 0, "succeeded", `{"needs":"fix","findings":[`+strings.Join(findings, ",")+`]}`)
 		_, note := prepareJudge(t, f, a)
-		if !reflect.DeepEqual(note.Paths, paths[:20]) || note.Truncated != 1 || len(j.calls) != 1 {
+		if !reflect.DeepEqual(note.Paths, paths[:5]) || note.Truncated != 16 || len(j.calls) != 1 {
 			t.Fatalf("finding limit/order: %+v", note)
 		}
 	})
@@ -155,19 +155,19 @@ func TestRelevantDocumentSelection(t *testing.T) {
 		name             string
 		touches, allowed []string
 		finding          string
-		skip             bool
+		named            int
 	}{
-		{"existing", []string{"notes.md"}, []string{"notes.md"}, "", true},
-		{"new", []string{"src/new.adoc"}, []string{"src/new.adoc"}, "", true},
-		{"extensions", []string{"new.md", "new.txt"}, []string{"new.rst", "new.adoc"}, "", true},
-		{"mixed", []string{"notes.md", "src/f00.go"}, []string{"src/"}, "", false},
-		{"tests_only", []string{"src/a_test.go"}, []string{"src/a_test.go"}, "", false},
-		{"broad", []string{"src/"}, []string{"src/"}, "", false},
-		{"root", []string{"."}, []string{"."}, "", false},
-		{"unknown", []string{"unknown/new.md"}, []string{"unknown/new.md"}, "", false},
-		{"directory", []string{"folder.md"}, []string{"folder.md"}, "", false},
-		{"empty", nil, []string{"notes.md"}, "", false},
-		{"code_finding", []string{"notes.md"}, []string{"notes.md"}, "src/f00.go", false},
+		{"existing", []string{"notes.md"}, []string{"notes.md"}, "", 0},
+		{"new", []string{"src/new.adoc"}, []string{"src/new.adoc"}, "", 0},
+		{"extensions", []string{"new.md", "new.txt"}, []string{"new.rst", "new.adoc"}, "", 0},
+		{"mixed", []string{"notes.md", "src/f00.go"}, []string{"src/"}, "", 1},
+		{"tests_only", []string{"src/a_test.go"}, []string{"src/a_test.go"}, "", 0},
+		{"broad", []string{"src/"}, []string{"src/"}, "", 0},
+		{"root", []string{"."}, []string{"."}, "", 0},
+		{"unknown", []string{"unknown/new.md"}, []string{"unknown/new.md"}, "", 0},
+		{"directory", []string{"folder.md"}, []string{"folder.md"}, "", 0},
+		{"empty", nil, []string{"notes.md"}, "", 0},
+		{"code_finding", []string{"notes.md"}, []string{"notes.md"}, "src/f00.go", 1},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -181,16 +181,19 @@ func TestRelevantDocumentSelection(t *testing.T) {
 				seedJudgeRun(t, f, a, "review", 1, "succeeded", `{"verdict":"changes_requested","findings":[{"file":"`+tc.finding+`"}]}`)
 			}
 			note := selectNote(t, f, a)
-			if (note.Selection == "documents_only") != tc.skip {
-				t.Fatalf("document decision: %+v", note)
+			if note.Named != tc.named {
+				t.Fatalf("name signals: %+v want=%d", note, tc.named)
 			}
-			if tc.skip {
+			if tc.named == 0 {
+				if note.Selection != "no_targets" {
+					t.Fatalf("document decision: %+v", note)
+				}
 				rows, err := f.db.JudgeUsageBy(f.ctx, "")
 				if j.calls != 0 || note.Input != nil || a.packet.RelevantFiles != "" || err != nil || len(rows) != 0 {
 					t.Fatalf("document skip called judge: %+v rows=%v err=%v", note, rows, err)
 				}
-			} else if j.calls != 1 && note.Named == 0 {
-				t.Fatalf("uncertain work skipped discovery: %+v calls=%d", note, j.calls)
+			} else if j.calls != 0 || note.Selection != "explicit" {
+				t.Fatalf("named work called judge: %+v calls=%d", note, j.calls)
 			}
 		})
 	}
@@ -230,18 +233,9 @@ func TestRelevantRawThreshold(t *testing.T) {
 			a := selectionAttempt(f)
 			a.task.Spec = "Change behavior in src/"
 			note := selectNote(t, f, a)
-			want, reason := 0, "below_threshold"
-			if mode == "boundary" {
-				want, reason = 9, "discovered"
-			}
-			if mode == "cap" {
-				want, reason = 10, "discovered"
-			}
-			if mode == "off" {
-				reason = "judge_off"
-			}
-			if mode == "missing" || mode == "invalid" || mode == "error" {
-				reason = "judge_error"
+			want, reason := 0, "no_targets"
+			if j.calls != 0 {
+				t.Fatal("unnamed work called judge")
 			}
 			if len(note.Paths) != want || note.Selection != reason || (a.packet.RelevantFiles == "") != (want == 0) {
 				t.Fatalf("threshold: %+v", note)
@@ -252,23 +246,8 @@ func TestRelevantRawThreshold(t *testing.T) {
 }
 
 func checkRawSelection(t *testing.T, note *relevantNote, mode string) {
-	if mode == "boundary" || mode == "empty" || mode == "cap" {
-		if len(note.Probabilities) != 12 || len(note.Bonuses) != 12 {
-			t.Fatalf("dropped candidates lost audit scores: %+v", note)
-		}
-	}
-	if mode == "boundary" {
-		for i, p := range []float64{.09, .49, .5, .51} {
-			name := fmt.Sprintf("src/f%02d.go", i)
-			if note.Probabilities[name] != p || note.Bonuses[name] != .5 {
-				t.Fatalf("raw threshold audit: %+v", note)
-			}
-		}
-	}
-	for _, name := range note.Paths {
-		if note.Probabilities[name] <= .5 || note.Bonuses[name] != .5 {
-			t.Fatalf("bonus crossed raw threshold: %+v", note)
-		}
+	if note.Input != nil || len(note.Probabilities) != 0 || note.Requests != 0 || note.Candidates != 12 {
+		t.Fatalf("%s: unnamed selection sent input: %+v", mode, note)
 	}
 }
 
