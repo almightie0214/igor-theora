@@ -61,14 +61,9 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if linked, err := e.linkDesigner(ctx, a, turn.ID); err != nil || !linked {
 		return err
 	}
-	workCtx, cancel := context.WithCancel(ctx)
-	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}
-	e.designer = j
-	go func() {
-		defer cancel()
-		j.done <- e.runDesigner(workCtx, a, *turn)
-		e.Wake()
-	}()
+	e.startBackground(ctx, &e.designer, &backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}, func(workCtx context.Context) error {
+		return e.runDesigner(workCtx, a, *turn)
+	})
 	return nil
 }
 

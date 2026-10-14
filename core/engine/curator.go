@@ -65,14 +65,9 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	workCtx, cancel := context.WithCancel(ctx)
-	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
-	e.curator = j
-	go func() {
-		defer cancel()
-		j.done <- e.runCurator(workCtx, a, batch, s)
-		e.Wake()
-	}()
+	e.startBackground(ctx, &e.curator, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
+		return e.runCurator(workCtx, a, batch, s)
+	})
 	return nil
 }
 

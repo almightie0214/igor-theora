@@ -16,6 +16,19 @@ type backgroundJob struct {
 	chatID, turnID int64 // populated only by the designer job
 }
 
+// startBackground publishes the prepared metadata and slot before work can run.
+// The caller owns admission and persistence under e.mu; workers never clear slots.
+func (e *Engine) startBackground(ctx context.Context, slot **backgroundJob, j *backgroundJob, work func(context.Context) error) {
+	workCtx, cancel := context.WithCancel(ctx)
+	j.cancel, j.done = cancel, make(chan error, 1)
+	*slot = j
+	go func() {
+		defer cancel()
+		j.done <- work(workCtx)
+		e.Wake()
+	}()
+}
+
 // collectBackground consumes a completed result once, including errors.
 func collectBackground(slot **backgroundJob) error {
 	if *slot == nil {

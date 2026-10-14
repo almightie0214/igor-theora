@@ -149,14 +149,9 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 		return errors.Join(err, e.closeStage(writeCtx, a, cause, ""))
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
-	workCtx, cancel := context.WithCancel(ctx)
-	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
-	e.maestro = j
-	go func() {
-		defer cancel()
-		j.done <- e.runMaestroMode(workCtx, a, packet, false)
-		e.Wake()
-	}()
+	e.startBackground(ctx, &e.maestro, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
+		return e.runMaestroMode(workCtx, a, packet, false)
+	})
 	return nil
 }
 

@@ -54,14 +54,9 @@ func (e *Engine) startBrief(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	workCtx, cancel := context.WithCancel(ctx)
-	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
-	e.brief = j
-	go func() {
-		defer cancel()
-		j.done <- e.runBrief(workCtx, a, *b)
-		e.Wake()
-	}()
+	e.startBackground(ctx, &e.brief, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
+		return e.runBrief(workCtx, a, *b)
+	})
 	return nil
 }
 
