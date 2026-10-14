@@ -98,7 +98,7 @@ func TestPacketUnchangedFixHeader(t *testing.T) {
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
-		"implementer": {"submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
+		"implementer": {"submit scope notice: <key>", "non-terminal: you have not submitted yet", "discards the remaining calls in that response", "add file-specific grounds to `submit.adjacent`", "revert only your own unnecessary changes", "spec basis in `submit.summary`, not notes", "Do not delete explanations to hide a scope problem", "neither an explanation nor a previously stored notice automatically approves", "reviewer makes the final scope judgment", "submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
 		"reviewer": {
 			"submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과", "or a design review run",
 			"## Design review", "`# Design review` packet", "REVIEW-PROTOCOL §0", "There is no diff or gate",

@@ -57,6 +57,12 @@ When the round has findings, submit.dispositions is required and must contain ex
 
 The next reviewer will inspect these dispositions and first decide whether the prior findings are resolved. Do not treat your rejection as a final verdict. Address the evidence the reviewer supplied, and keep the conversation useful for that independent decision. Gate-only feedback does not require invented findings or fabricated dispositions.
 
+## Submit scope notice before review
+
+A `submit scope notice: <key>` tool result is non-terminal: you have not submitted yet. The engine stores the notice, discards the remaining calls in that response, and asks for your next model response. Inspect the named files against the actual diff. For necessary adjacent changes, add file-specific grounds to `submit.adjacent`; revert only your own unnecessary changes. For an explicit spec exception, identify the file and the spec basis in `submit.summary`, not notes, then resubmit. Do not delete explanations to hide a scope problem. The notice is not a finding and does not belong in dispositions; it does not replace the write-time Direction check.
+
+The same Task/attempt and unchanged base, tree, allowed paths and missing-file set are notified once, based on stored submit tool_result events even after restart or conversation compaction. Git or storage errors are not a successful notice or submission. A resubmission can reach review while grounds are still missing: neither an explanation nor a previously stored notice automatically approves the change or waives the grounds obligation. The existing reviewer makes the final scope judgment against the actual captured candidate.
+
 ## End through a terminal tool
 
 Call submit when the implementation is ready. summary is required; its first line must be at most 72 characters because it becomes the candidate commit title. Use a concrete description of the resulting behavior. tests_run is a string array of commands actually executed and their outcomes. Include dispositions for every finding when required. notes may describe relevant limitations or context. Keep facts, observations, and assumptions distinguishable. A prose message saying that work is done is not a submission.

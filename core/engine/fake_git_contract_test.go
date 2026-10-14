@@ -192,6 +192,7 @@ func TestFakeGitContract(t *testing.T) {
 		want []any
 	}{
 		{"a", contractCapture, []any{1, 1, true, "new.txt", "new\n", "new\n", false, "empty"}},
+		{"SubmitTree", contractSubmitTree, []any{true, true, "base.txt,new.txt", true, true, true, true, true, "base.txt,new.txt", true}},
 		{"b", contractMerge, []any{"nil", 2, 3, true, "left.txt,right.txt", "left\n", "right\n", "left\n", "right\n", true}},
 		{"c", contractFF, []any{"nil", true, 1, "base\n", "candidate\n", "candidate\n", true}},
 		{"c2", contractOlder, []any{"error", true, "new\n", "new\n", 1}},
