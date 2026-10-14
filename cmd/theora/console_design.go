@@ -118,7 +118,7 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 	for _, a := range t.Attachments {
 		attachments = append(attachments, consoleRow{"id": a.ID, "name": a.Name, "mime": a.Mime, "size": a.Size})
 	}
-	row := consoleRow{"id": t.ID, "text": t.Text, "created_at": t.CreatedAt, "answer": t.Answer, "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
+	row := consoleRow{"id": t.ID, "kind": t.Kind, "text": t.Text, "created_at": t.CreatedAt, "answer": t.Answer, "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
 	if t.DraftAction != nil {
 		row["draft_action"] = t.DraftAction
 	}
@@ -154,7 +154,7 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	}
 }
 
-// Admission and stale-marker cleanup share the instance lock with registration.
+// Admission and cleanup of old UI registration markers share the instance lock.
 func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var input struct {
 		Chat  int64  `json:"chat"`
@@ -192,7 +192,7 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	}
 	c.mu.Lock()
 	chat, turn, err := s.AddDesignTurn(ctx, input.Chat, turnInput, c.now())
-	if errors.Is(err, store.ErrDesignRegistering) && !c.designRegistering[input.Chat] {
+	if errors.Is(err, store.ErrDesignRegistering) {
 		err = s.CancelDesignRegistration(ctx, input.Chat)
 		if err == nil {
 			chat, turn, err = s.AddDesignTurn(ctx, input.Chat, turnInput, c.now())
@@ -306,5 +306,5 @@ func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *sto
 	if input.Chat <= 0 || input.Revision < 0 {
 		return nil, 400, errors.New("chat과 revision을 확인하세요")
 	}
-	return nil, 409, errors.New("등록하려면 설계자의 제안에 확인이 필요합니다. 대화에 정확한 확인 문구를 입력하세요")
+	return nil, 409, errors.New("등록은 대화에서 요청하면 설계 리뷰 PASS 뒤 진행됩니다")
 }

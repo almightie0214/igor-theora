@@ -1,7 +1,6 @@
 package store
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -89,12 +88,12 @@ func TestDesignDecisionOnce(t *testing.T) {
 		decisionRefused(t, s, chat, "초안삭제 r1", ErrDesignProposalAbsent)
 	})
 	t.Run("exact input", func(t *testing.T) {
-		chat, _ := decisionProposal(t, s, "register")
-		for _, text := range []string{"등록 other r1", "등록 g r2", "등록  g r1", "등록 g r01", "등록 g r1 please", "초안삭제 r1"} {
+		chat, _ := decisionProposal(t, s, "delete")
+		for _, text := range []string{"초안삭제 r2", "초안삭제  r1", "초안삭제 r01", "초안삭제 r1 please", "등록 g r1"} {
 			decisionRefused(t, s, chat, text, ErrDesignConfirmation)
 		}
 		before, turns := readDesignChat(t, s, chat)
-		_, err := s.BeginDesignDecision(context.Background(), chat, DesignTurnInput{Text: "등록 g r1", Attachments: []DesignAttachment{{Name: "x"}}}, designAt())
+		_, err := s.BeginDesignDecision(context.Background(), chat, DesignTurnInput{Text: "초안삭제 r1", Attachments: []DesignAttachment{{Name: "x"}}}, designAt())
 		var attachmentErr *DesignAttachmentError
 		if !errors.As(err, &attachmentErr) {
 			t.Fatal(err)
@@ -163,7 +162,7 @@ func TestDesignDecisionDelete(t *testing.T) {
 	designError(t, err, nil)
 	decision, err := decisionBegin(s, chat, "초안삭제 r1")
 	designError(t, err, nil)
-	if decision.TurnID == 0 || decision.Card != nil {
+	if decision.TurnID == 0 || decision.Action != "delete" {
 		t.Fatal(decision)
 	}
 	designError(t, s.Close(), nil)
@@ -200,28 +199,21 @@ func TestDesignDecisionRegisterLock(t *testing.T) {
 	before, turns := readDesignChat(t, s, chat)
 	_, err := s.db.Exec(`CREATE TRIGGER reject_decision BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'turn failed'); END`)
 	designError(t, err, nil)
-	if _, err := decisionBegin(s, chat, "등록 g r1"); err == nil {
-		t.Fatal("turn failure ignored")
-	}
+	// Register confirmations are rejected before attempting any turn insertion.
+	decisionRefused(t, s, chat, "등록 g r1", ErrDesignProposalAbsent)
 	after, now := readDesignChat(t, s, chat)
 	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, now) {
 		t.Fatal("partial lock or confirmation", before, after, turns, now)
 	}
 	_, err = s.db.Exec(`DROP TRIGGER reject_decision`)
 	designError(t, err, nil)
-	decision, err := decisionBegin(s, chat, "등록 g r1")
+	decisionRefused(t, s, chat, "등록 g r1", ErrDesignProposalAbsent)
+	_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "등록 g r1"}, designAt())
 	designError(t, err, nil)
 	after, now = readDesignChat(t, s, chat)
-	if after.RegisteringRevision == nil || *after.RegisteringRevision != decision.Revision || decision.Revision != before.Revision || !bytes.Equal(decision.Card, before.Draft) || len(now) != 2 || now[1].ID != decision.TurnID || now[1].Answer != designDecisionProcessing || now[1].RunID != 0 || after.Pending {
-		t.Fatal(decision, after, now)
+	if after.RegisteringRevision != nil || after.GoalID != "" || !after.Pending || len(now) != 2 || now[1].Answer != "" {
+		t.Fatal(after, now)
 	}
-	decisionRefused(t, s, chat, "등록 g r1", ErrDesignRegistering)
-	_, err = s.SaveDesignDraft(ctx, chat, []byte(`{}`), designAt())
-	designError(t, err, ErrDesignRegistering)
-	_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next"}, designAt())
-	designError(t, err, ErrDesignRegistering)
-	designError(t, s.FinishDesignDecision(ctx, chat, decision.TurnID, "g", "registered /goals/g", designAt()), nil)
-	decisionRefused(t, s, chat, "등록 g r1", ErrDesignChatRegistered)
 	chat, _ = decisionProposal(t, s, "register")
 	_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "pending"}, designAt())
 	designError(t, err, nil)
@@ -278,7 +270,12 @@ func checkDecisionFinish(t *testing.T, outcome string) {
 	defer func() { s.Close() }()
 	ctx := context.Background()
 	chat, _ := decisionProposal(t, s, "register")
-	decision, err := decisionBegin(s, chat, "등록 g r1")
+	// Seed a processing turn left by an old UI; new decisions cannot create it.
+	res, err := s.db.Exec(`INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at) VALUES(?,?,?,?,?)`, chat, "등록 g r1", timestamp(designAt()), designDecisionProcessing, timestamp(designAt()))
+	designError(t, err, nil)
+	turn, err := res.LastInsertId()
+	designError(t, err, nil)
+	_, err = s.BeginDesignRegistration(ctx, chat, 1)
 	designError(t, err, nil)
 	goal, answer := "", "등록 실패: duplicate id"
 	if outcome == "success" {
@@ -291,7 +288,7 @@ func checkDecisionFinish(t *testing.T, outcome string) {
 		checkDecisionCleanup(t, s, chat)
 		answer = designDecisionUnknown
 	} else {
-		checkDecisionFinishAtomic(t, s, chat, decision.TurnID, goal, answer)
+		checkDecisionFinishAtomic(t, s, chat, turn, goal, answer)
 	}
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
@@ -300,7 +297,7 @@ func checkDecisionFinish(t *testing.T, outcome string) {
 	if c.RegisteringRevision != nil || c.GoalID != goal || c.Revision != 1 || len(turns) != 2 || turns[1].Answer != answer || turns[1].RunID != 0 || c.Pending {
 		t.Fatal(c, turns)
 	}
-	if err := s.FinishDesignDecision(ctx, chat, decision.TurnID, "wrong", "late replacement", designAt()); err == nil {
+	if err := s.FinishDesignDecision(ctx, chat, turn, "wrong", "late replacement", designAt()); err == nil {
 		t.Fatal("final answer replaced")
 	}
 	want := ErrDesignProposalAbsent

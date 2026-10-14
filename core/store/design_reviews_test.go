@@ -277,7 +277,10 @@ func TestDesignRegisterProposalsExpire(t *testing.T) {
 			case "registered":
 				_, err = s.db.Exec(`UPDATE design_chats SET goal_id='g' WHERE id=?`, chat)
 			case "consumed", "consumed without marker":
-				_, err = decisionBegin(s, chat, "등록 g r1")
+				// Seed an old UI confirmation; current decisions only delete.
+				_, err = s.db.Exec(`INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at) VALUES(?,?,?,?,?)`, chat, "등록 g r1", timestamp(at), designDecisionProcessing, timestamp(at))
+				designError(t, err, nil)
+				_, err = s.BeginDesignRegistration(ctx, chat, 1)
 				designError(t, err, nil)
 				if state == "consumed without marker" {
 					_, err = s.db.Exec(`UPDATE design_chats SET registering_revision=NULL WHERE id=?`, chat)

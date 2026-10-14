@@ -15,19 +15,17 @@ var (
 	ErrDesignConfirmation   = errors.New("design confirmation does not match proposal")
 )
 
-// DraftAction is a proposal, not permission to execute without confirmation.
+// DraftAction requests a registration review or proposes a confirmed deletion.
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
 	Goal     string `json:"goal"`
 }
 
-// DesignDecision holds the consumed confirmation and the locked registration card.
-// Delete decisions are already complete when BeginDesignDecision returns.
+// DesignDecision holds a consumed deletion confirmation, already completed.
 type DesignDecision struct {
 	TurnID int64
 	DraftAction
-	Card []byte
 }
 
 const designDecisionProcessing = "Goal 등록을 처리하고 있습니다."
@@ -73,13 +71,11 @@ func (s *Store) BeginDesignDecision(ctx context.Context, chat int64, input Desig
 	if err != nil {
 		return decision, err
 	}
-	answer := designDecisionProcessing
-	if a.Action == "delete" {
-		answer = fmt.Sprintf("초안 %s r%d를 삭제했습니다. 대화와 첨부는 유지됩니다.", a.Goal, a.Revision)
-		_, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft='',draft_revision=draft_revision+1,updated_at=? WHERE id=?`, timestamp(at), chat)
-	} else {
-		_, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_revision=?,updated_at=? WHERE id=?`, a.Revision, timestamp(at), chat)
+	if a.Action != "delete" {
+		return decision, ErrDesignProposalAbsent
 	}
+	answer := fmt.Sprintf("초안 %s r%d를 삭제했습니다. 대화와 첨부는 유지됩니다.", a.Goal, a.Revision)
+	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft='',draft_revision=draft_revision+1,updated_at=? WHERE id=?`, timestamp(at), chat)
 	if err != nil {
 		return decision, err
 	}
@@ -92,9 +88,6 @@ func (s *Store) BeginDesignDecision(ctx context.Context, chat int64, input Desig
 		return decision, err
 	}
 	decision.DraftAction = a
-	if a.Action == "register" {
-		decision.Card = c.Draft
-	}
 	return decision, tx.Commit()
 }
 
@@ -119,9 +112,10 @@ func designDecisionAction(ctx context.Context, tx *sql.Tx, c DesignChat, text st
 	return a, nil
 }
 
-// FinishDesignDecision replaces the processing answer and finishes or cancels
-// registration atomically. The caller supplies the success link/warning or the
-// failure reason; an empty goalID denotes failure. A consumed decision is never
+// FinishDesignDecision completes historical UI processing answers atomically.
+// New confirmations only delete drafts and never create a processing answer.
+// The caller supplies the success link/warning or failure reason; an empty goalID
+// denotes failure. A consumed decision is never
 // executed again, including after a failed registration.
 func (s *Store) FinishDesignDecision(ctx context.Context, chat, turn int64, goalID, answer string, at time.Time) (err error) {
 	if strings.TrimSpace(answer) == "" || answer == designDecisionProcessing {
@@ -147,9 +141,8 @@ func (s *Store) FinishDesignDecision(ctx context.Context, chat, turn int64, goal
 	return tx.Commit()
 }
 
-// The existing UI cleanup boundary calls CancelDesignRegistration only after
-// excluding an in-memory registration. Keep the unknown-result answer and marker
-// cleanup in one transaction, so interruption cannot expose an executable turn.
+// Clean up markers and processing answers left by old UI registrations in one
+// transaction, so interruption cannot expose an executable turn.
 func cancelDesignRegistration(ctx context.Context, tx *sql.Tx, chat int64) error {
 	if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET registering_revision=NULL WHERE id=?`, chat); err != nil {
 		return err

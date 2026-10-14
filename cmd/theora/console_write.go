@@ -42,7 +42,6 @@ type consoleControl struct {
 	judgeModels       string
 	wakeSettings      func(string)
 	issues            *goalIssues
-	designRegistering map[int64]bool
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {

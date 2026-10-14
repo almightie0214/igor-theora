@@ -126,7 +126,7 @@ func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64
 	if _, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(`{"id":"`+goal+`"}`), f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	// Seed a saved proposal; user confirmation itself never launches a designer.
+	// Seed a historical saved proposal without launching a designer.
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
@@ -144,11 +144,18 @@ func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64
 	if err := f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(result), store.Usage{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	decision, err := f.db.BeginDesignDecision(f.ctx, chat, store.DesignTurnInput{Text: "등록 " + goal + " r1"}, at)
+	// Seed historical run-free registration for the card adoption fixture.
+	_, confirmation, err := f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "등록 " + goal + " r1"}, at)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.FinishDesignDecision(f.ctx, chat, decision.TurnID, goal, "registered", at); err != nil {
+	if err := f.db.AnswerDesignTurn(f.ctx, confirmation, 0, "registered", store.DesignTurnMeta{}, at); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.BeginDesignRegistration(f.ctx, chat, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishDesignRegistration(f.ctx, chat, goal, at); err != nil {
 		t.Fatal(err)
 	}
 	_, turns, err := f.db.DesignChat(f.ctx, chat)

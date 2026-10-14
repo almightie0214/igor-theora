@@ -34,6 +34,15 @@ function chatBadge(c) {
 function chatList(chats,id) {
  return `<button id="design-new">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong>${V.esc(chatTitle(c))}</strong><small>${V.relative(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
+function turnRequest(t,clock) {
+ if(t.kind==='review'||t.kind==='revise') {
+  const revision=t.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]||'';
+  const label=t.kind==='review'?t.text:`리뷰 지적 반영 · ${revision}`;
+  const details=t.kind==='revise'?`<details class="design-findings"><summary>리뷰 지적 보기</summary><pre>${V.esc(t.text)}</pre></details>`:'';
+  return `<div class="design-system" data-message="${t.id}:system"><p>${V.esc(label)}</p>${details}${clock}</div>`;
+ }
+ return `<div class="design-user" data-message="${t.id}:user"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div>${clock}</div>`;
+}
 function thread(data,engine) {
  const c=data?.chat;
  const heading=V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'');
@@ -45,7 +54,7 @@ function thread(data,engine) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article>${user.divider}<div class="design-user" data-message="${t.id}:user"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div>${user.clock}</div>${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${answer.clock}${t.answer||t.answered_model?`<small>${V.esc(t.answered_model)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:''}</div></article>`;
+  return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${answer.clock}${t.answer||t.answered_model?`<small>${V.esc(t.answered_model)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:''}</div></article>`;
  }).join('');
  return `<div class="design-heading"><h2>${heading}</h2><small>${tokens(c)}<span id="design-context"></span></small></div><div id="design-thread"><div class="design-messages">${turns}</div></div><div class="design-input">${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p></div>`;
 }
