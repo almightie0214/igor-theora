@@ -21,7 +21,7 @@ function applyRoute() {
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  $('content').replaceChildren();$('page-detail').hidden=true;
- $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen) || (screen==='tasks' && state.boardView==='graph');
+ $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a'))link.classList.toggle('active',link.textContent.includes(titles[screen]));
 }
 async function leaveSettings() {
@@ -186,11 +186,11 @@ function header(d) {
  chip.textContent=name;chip.title=target?.title||d.control.target||name;
  const action=pending?.action;
  const label=action==='run-halt'?'긴급종료 중…':action==='run-stop'||action==='engine-stop'?'종료 중…':'시작 중…';
- const attrs='class="btn" '+ctrl+' disabled aria-busy="true"';
+ const attrs='class="btn run-toggle" '+ctrl+' disabled aria-busy="true"';
  const stopped=new Set(d.goals.filter(g=>g.stopped).map(g=>g.id)), scope=new Set(d.control.scope);
  const covered=mode==='until' && d.tasks.every(t=>V.taskEnded(t) || stopped.has(t.goal) || scope.has(V.taskKey(t)));
- let html=pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl,covered);
- html+=(e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'');
+ let html=e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'';
+ html+=pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl,covered);
  if(!state.holding && state.engineHTML!==html){$('engine-actions').innerHTML=html;state.engineHTML=html;bindHalt();}
  const selected=$('goal-filter').value;
  const options='<option value="">모든 Goal</option>'+d.goals.filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(g.id)}">${V.esc(V.goalLabel(g,true))}</option>`).join('');
@@ -198,10 +198,10 @@ function header(d) {
  paintInbox(d);
 }
 function runButtons(mode,ctrl,covered) {
- let html='';
- if(mode!=='running' && !covered)html+=V.actionButton('전체 시작','run-start',`class="btn btn-accent" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'전체 시작'}"`);
- if(['running','until'].includes(mode))html+=V.actionButton('종료','run-stop','class="btn" '+ctrl);
+ const start=mode!=='running' && !covered?V.actionButton('전체 시작','run-start',`class="btn btn-accent run-toggle" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'전체 시작'}"`):'';
+ let html=mode==='until'?start:'';
  if(['running','until','draining'].includes(mode))html+=V.actionButton('긴급종료','run-halt','class="btn btn-danger halt" aria-label="긴급종료 (길게 누르기)" title="0.6초 길게 누르면 진행 중인 run을 바로 끊습니다. worktree는 남고 다음 시작 때 이어 갑니다."');
+ html+=['running','until'].includes(mode)?V.actionButton('종료','run-stop','class="btn run-toggle" '+ctrl):start;
  return html;
 }
 const HOLD_MS=600;
@@ -289,7 +289,6 @@ function boardTools() {
   const active=button.dataset.boardView===state.boardView;
   button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
  }
- $('search').hidden=state.boardView==='graph';
 }
 function goalFold(g) {return state.goalFolds.get(g.id) ?? ['done','closed'].includes(g.status);}
 function goalRows(id) {
@@ -363,8 +362,8 @@ function toggleGoalGroup(id) {
 }
 function graphBoard() {
  if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
- const d=state.snapshot, all=[...d.tasks,...(d.graph_tasks||[])], goal=$('goal-filter').value;
- const html=V.boardGraph(V.graphNodes(all,goal),d.goals), root=$('board-graph');
+ const d=state.snapshot, all=[...d.tasks,...(d.graph_tasks||[])], goal=$('goal-filter').value, q=$('search').value.toLowerCase();
+ const nodes=V.graphNodes(all,goal,q), html=q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q), root=$('board-graph');
  if(html!==state.graphHTML) {
   const focus=boardFocus(root,'.graph-node[data-task]');
   root.innerHTML=html;state.graphHTML=html;

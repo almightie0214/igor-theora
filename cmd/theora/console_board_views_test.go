@@ -58,12 +58,12 @@ func TestConsoleBoardViews(t *testing.T) {
 	t.Parallel()
 	js := mustConsoleAsset(t, "console.js")
 	tools := consoleTextSection(t, js, "function boardTools()", "function goalFold(")
-	requireConsoleText(t, tools, `aria-label="보드 보기"`, `data-board-view="status">상태별`, `data-board-view="goals">Goal별`, `data-board-view="graph">그래프`, "button.classList.toggle('active',active)", "aria-pressed", "$('search').hidden=state.boardView==='graph'")
+	requireConsoleText(t, tools, `aria-label="보드 보기"`, `data-board-view="status">상태별`, `data-board-view="goals">Goal별`, `data-board-view="graph">그래프`, "button.classList.toggle('active',active)", "aria-pressed")
 	requireConsoleText(t, js, "boardView:'status'", "localStorage.getItem('boardView')", "if(['status','goals','graph'].includes(saved))state.boardView=saved", "catch{}")
 	board := consoleTextSection(t, js, "function board()", "function boardTools()")
 	requireConsoleSequence(t, board, "boardTools()", "if(state.boardView==='goals')return goalBoard()", "if(state.boardView==='graph')return graphBoard()", "V.boardTable()")
 	apply := consoleTextSection(t, js, "function applyRoute()", "async function leaveSettings()")
-	requireConsoleText(t, apply, "$('page-tools').hidden=!['tasks','projects','usage'].includes(screen)", "screen==='tasks' && state.boardView==='graph'")
+	requireConsoleText(t, apply, "$('page-tools').hidden=!['tasks','projects','usage'].includes(screen)", "$('search').hidden=!['tasks','done'].includes(screen);")
 	click := consoleTextSection(t, js, "const boardView=", "const group=")
 	requireConsoleSequence(t, click, "state.boardView=boardView.dataset.boardView", "remember('boardView',state.boardView)", "$('content').replaceChildren();board()")
 }
@@ -164,7 +164,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 	js := mustConsoleAsset(t, "console.js")
 	css := mustConsoleAsset(t, "console.css")
 	graph := consoleTextSection(t, views, "export function boardGraph(", "export function eventChip(")
-	requireConsoleText(t, graph, "열린 Goal이 없습니다.", "<svg", "<foreignObject", `class="graph-node"`, `class="graph-node outside"`, "data-task=", "data-status=", `tabindex="0" role="button"`, "taskLabel(t)", "t.depth-minimum", "column*228", "row*64", "y+28", "height=28+Math.max(...columns.values())*64", "goalLabel(g,true)", "다른 Goal 선행", "graph-lane", "graph-edge cross", "t.links", "graph-edge wait", "파일 겹침", "marker-end", "id.includes('/')?id:t.goal+'/'+id", "source.x+180", "source.y+26", "${lanes}${edges}${cards}")
+	requireConsoleText(t, graph, "열린 Goal이 없습니다.", "<svg", "<foreignObject", `class="graph-node${p.outside?' outside':''}`, "data-task=", "data-status=", `tabindex="0" role="button"`, "taskLabel(t)", "t.depth-minimum", "column*228", "row*64", "y+28", "height=28+Math.max(...columns.values())*64", "goalLabel(g,true)", "다른 Goal 선행", "graph-lane", "graph-edge cross", "t.links", "graph-edge wait", "파일 겹침", "marker-end", "id.includes('/')?id:t.goal+'/'+id", "source.x+180", "source.y+26", "${lanes}${edges}${cards}")
 	for _, forbidden := range []string{"style=", "http", "<script"} {
 		if strings.Contains(graph, forbidden) {
 			t.Fatal("graph violates offline CSP", forbidden)
@@ -181,14 +181,14 @@ func TestConsoleBoardGraph(t *testing.T) {
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
 	requireConsoleText(t, hint, "파일 대기: ", "refLabel(", "t.status==='ready' && t.waits?.length", "refs(t.deps||[])", "refs(t.waits)", "||id")
 	nodes := consoleTextSection(t, views, "export function graphNodes(", "export function boardGraph(")
-	requireConsoleText(t, nodes, ".links", ".waits", "if(!goal)return all", "return all.filter(", "refs.has(taskKey(t))")
+	requireConsoleText(t, nodes, ".links", ".waits", "if(!goal && !q)return all", "return all.filter(", "refs.has(taskKey(t))")
 	waitEdges := consoleTextSection(t, graph, "for(const id of t.waits", "const nodeClass=")
 	requireConsoleText(t, waitEdges, "positions.get(", "graph-edge wait", "<title>파일 겹침</title>")
 	if strings.Contains(waitEdges, "marker-end") {
 		t.Fatal("touch edge has arrowhead")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(V.graphNodes(all,goal),d.goals)")
+	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,d.goals,q)")
 	requireConsoleSequence(t, board, "if(html!==state.graphHTML)", "boardFocus(root,'.graph-node[data-task]')", "root.innerHTML=html;state.graphHTML=html", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
 	if strings.Contains(board, "innerHTML!==") || strings.Contains(board, "before") || strings.Contains(graph, "t.before") {
 		t.Fatal("graph uses unreduced dependencies or compares live DOM with selected classes")
