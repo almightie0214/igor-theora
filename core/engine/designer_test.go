@@ -587,6 +587,10 @@ func TestDesignRunUsesRepositoryContract(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// This test exercises the Theora source when no project role overrides it.
+	if err := os.RemoveAll(filepath.Join(f.dir, ".theora", "roles", "designer")); err != nil {
+		t.Fatal(err)
+	}
 	f.deps.RoleContractsDir = roles
 	f.e = New(f.deps)
 	turn := queueDesign(t, f, 0, "저장소 계약")
