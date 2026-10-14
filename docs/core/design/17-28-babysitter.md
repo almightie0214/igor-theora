@@ -1,5 +1,7 @@
 ### 17.28 방향 감독 (babysitter): implement run 도중 흔적과 diff를 읽고 한 마디 한다
 
+**철회 (2026-10-14).** 비용·nudge 분류·Jev 실험 측정 뒤 사용자는 "기계 규칙만 남기고 babysitter를 없앤다", 이어 "package_test 규칙은 빼고 둘만"으로 결정했다. 역할·새 watch run·예약 Goal 생성·설정 카드는 제거한다. 17.28-1~6은 이력이며 현재 계약은 17.28-7이다. 옛 설정 키는 무시·WARN 뒤 역할 저장에서 소거하고 옛 DB 행은 유지한다.
+
 **배경 (Issue #405, 2026-10-09 사용자 결정으로 설계).** 지금 implement run을 보는 눈은 둘뿐이고 둘 다 늦다. reviewer는 submit 뒤의 diff를 보고, Maestro는 `blocked`·`tell`일 때만 돈다. 기계적으로는 열심히 진행하지만 spec이 요구하지 않는 범용 엔진·새 상태 모델·설정 화면을 만들거나, 확인하지 않은 API·제약을 사실로 놓고 그 위에 쌓거나, 반례가 나왔는데 같은 접근을 반복하거나, 완료 기준을 자기 편하게 바꾸는 run은 submit까지 아무도 돌려세우지 않는다 (p2-ops implement 하나가 요청 396개·전체 입력 19.6M이었다, §17.4). 이 절은 run 도중 **두 번 이하**의 짧은 점검으로 그런 방향을 되돌릴 기회를 만든다. 완성된 결과의 사후 리뷰(reviewer)와 막힌 Task의 복구(Maestro)를 대체하지 않는다.
 
 **사용자 결정 (2026-10-09).** (1) 시점은 첫 쓰기와 run 예산의 33%·66%다 (2026-10-12 개정: 17.28-6). (2) 점검 동안 implementer는 기다린다 (동기). (3) 권한은 조언뿐이다: `ok` 또는 `nudge`. 중단·실패·전이는 없다.
@@ -98,12 +100,33 @@ nudge 17개는 Task 문장과 어긋난 코드 8, 충돌 해소에서 한쪽 의
 | round 1 review changes_requested · findings/review | 23.1%, 0.40 / 19.0%, 0.21 | 낮아지는지 본다; 인과나 목표 수치는 단정하지 않는다 |
 | 점검 비용 / implement 과금, 대기 합 | 19.9%, 3,505 s / 23.5%, 2,817 s | +28% 점검과 점검당 비용 상승을 수치로 보고한다 |
 
+**17.28-7에서 철회.** 아래 제안은 당시 측정 계획의 이력이다.
+
 100 점검 뒤 written_200 nudge가 0이면 그 시점 제거를 제안한다. submit nudge가 3% 미만이고 round 1 changes_requested가 기준보다 낮지 않으면 submit 점검 제거를 제안한다. 둘 다 수치와 함께 사용자에게 묻는다. 문턱 200도 넘는 run 수와 넘는 시점 측정으로 다시 본다.
 
-### 17.28-7 철회와 규칙 알림
+#### 17.28-7 철회와 규칙 알림
+
+설계 정본은 [babysitter-remove](../../design/babysitter-remove.md) 0·2·3절이다. 운영 DB 읽기 전용 측정(2026-10-14, watch run 3880 이후)에서 점검 166회가 4.88M, implement 청구의 32%였다. nudge 23개는 코드 결함 7·전제/범위/완료 기준 7·절차 규칙 6(허용 경로 밖 3·테스트 범위 3)·충돌 해소의 의도 상실 3으로, 대부분 리뷰 finding·절차 규칙이었다. 앞 측정 17개 중 15개는 submit 직전에도 같은 지적이다. written_200 ok 뒤 submit 점검 41회의 nudge는 0이었다. 리뷰+fix round 하나를 아끼는 손익분기 nudge율은 약 19%인데 실제는 4~7%; round 1 changes_requested 15%(9/60)와 기준 19~23%의 차이는 2건뿐이다. Jev의 packet 전체 state 넓은 질문(AUROC 0.50~0.68)과 Task별 원자 규칙×hunk 격자(noul·criteria·Choice, ok/nudge 개방률 동일) 두 실험 모두 신호가 없었다. #405의 헤매는 run은 이제 §7.6·예산·Maestro가 맡는다. 이 수치는 운영 관측이며 구현 테스트 결과가 아니다.
+
+LLM 방향 감독은 제거하고 다음 두 규칙만 implementer의 성공한 쓰기 직후 비용 없이 알린다. run당 규칙마다 한 번, 같은 반복의 알림은 한 `# Direction check` user message로 합친다. 거부·tool_error는 판정하지 않고 읽기/파싱 실패는 WARN 뒤 해당 규칙을 생략한다. 다른 역할에는 없다. note는 `{"watch":{"rule":"<이름>","detail":"<경로>","names":[…]}}`이며 names는 test_deleted만 쓴다. git·외부 프로세스·LLM 없이 경로 비교와 go/parser만 쓴다. 조언이지 쓰기 거부가 아니며 무진전 판정을 초기화하지 않는다. package_test는 예외가 다섯이고도 과거 3건 중 1건만 잡아 넣지 않는다; 계약과 리뷰어에 맡긴다.
 
 | 규칙 | 조건 | 문장 (고정) |
 | --- | --- | --- |
 | `allowed` | implementer의 성공한 `write_file`·`edit_file`·`delete_file`에서 `AllowedPath`가 nil이 아니고 실제 쓰기에 쓴 링크를 푼 상대 경로에 대해 거짓. Task의 `allowed`가 비면 `Allowed`·`AllowedPath` 모두 nil이고 touches는 판정에 쓰지 않는다 | `<rel>`은 이 Task의 변경 허용 경로 밖이다 (허용: `<Allowed 목록>`). DESIGN §3.5의 딸린 변경이면 submit의 `adjacent`에 `file`·`rule`(1·2a·2b)·`reason`을 적어라. 아니면 되돌려라. 허용 경로 안에서 풀 수 없으면 그 이유를 `submit.summary`에 남기고 범위를 넓히지 마라. |
 | `test_deleted` | implementer의 성공한 `*_test.go` 쓰기·삭제에서 실행 전후 `go/parser.ParseFile`(`SkipObjectResolution`)의 수신자 없는 최상위 `*ast.FuncDecl` 중 `Test`·`Benchmark`·`Fuzz` 접두 이름 집합을 비교해 사라진 이름이 있음. 삭제 후는 빈 집합이며 어느 쪽이든 파싱 실패면 생략. 주석·raw string의 가짜 선언은 제외 | `<파일>`에서 `<이름들>`이 사라졌다 (이름 변경 포함). 기존 테스트 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 요구가 없으면 복원하고, 있으면 `submit.summary`에 그 Task 문장을 적어라. |
 
+
+충돌 round는 §17.32 뒤 base_commit이 병합한 upstream head이므로 리뷰어가 기존 `base_commit..candidate_commit` diff에서 upstream 변경의 되돌림·의도 상실을 확인한다. 두 부모 diff 배선은 추가하지 않는다. 가장 최근 규칙 알림은 §17.4 compaction이 계속 보호한다. 시작 때 resetWatch는 옛 running watch run만 interrupted로 닫고 예약 Goal을 만들지 않는다. stage CHECK와 attempt 0 허용, reservedGoals의 옛 id 제외, 옛 run 사용량 표시는 남는다.
+
+**착륙 뒤 측정 (운영 세션, Task 아님).** 착륙 commit 뒤 처음 시작한 implement run 100개의 id 집합을 먼저 고정한다. 해당 run events와 같은 Task·attempt의 review로 센다. round 1 implement가 착륙 뒤 시작한 attempt 중 round 1 review의 첫 실제 pass/changes_requested 결과만 분모로 삼고, gate 실패로 round 1 review가 없으면 제외한다. review가 60개 미달이면 같은 기준으로 run 집합을 늘린다.
+
+| 지표 | 기준·기대 |
+| --- | --- |
+| watch run 수·청구 (집합의 최소 id 이상) | 기존 1.32/run·implement의 32% → 0 |
+| 규칙별 watch.rule note 수 | 둘 다 0이 아니면 조건이 살아 있다; run의 30% 초과면 조건 재검토 |
+| 알림 후속 조치율 | note 뒤 같은 run의 10 tool_call 및 submit에서 대응: allowed는 원문 path가 같은 쓰기/삭제 또는 adjacent의 해당 파일 또는 summary의 해당 경로; test_deleted는 names가 쓰기 인자 또는 summary에 재등장. 실제 복원 여부는 재지 않는다. 10호출 전 종료는 별도, 나머지 기대 80% 이상. notes는 세지 않는다 |
+| round 1 review changes_requested | 기준 15%(9/60), 30%를 넘으면 사용자에게 수치 보고; 역할 복원이 아니라 §7.6·예산·lessons부터 검토 |
+| findings/review | 기준 0.27, 보고만 한다 |
+| 충돌 round 리뷰의 의도 상실 finding | # Merge conflict 뒤 upstream 되돌림 지적을 사람이 분류해 횟수 보고 (과거 nudge 3건) |
+
+읽기 전용 측정기의 작성·운영 DB 확인·재빌드/재시작과 결과 한 단락 기록은 착륙 뒤 운영 세션이 한다. 보류 초안의 17.28 논의는 이 철회 결정과 측정 계획에 흡수한다.

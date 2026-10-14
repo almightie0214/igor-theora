@@ -58,7 +58,7 @@ func TestSkillsListedAndLoaded(t *testing.T) {
 	unknown.CallID = "unknown"
 	bad := call("skill", `{"name":"alpha","path":"anything"}`)
 	bad.CallID = "bad"
-	s, p := skillRunSpec(t, "implementer", response(first), response(second, other, unknown, bad), response(watchSubmit()))
+	s, p := skillRunSpec(t, "implementer", response(first), response(second, other, unknown, bad), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	contract := s.Instructions
 	s.Lessons = "# Lessons\nLesson at the end."
 	file := filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md")
@@ -98,7 +98,7 @@ func TestSkillsListedAndLoaded(t *testing.T) {
 		t.Fatalf("argument error=%q", got)
 	}
 	p.before, p.requests = nil, nil
-	p.responses = []codex.Response{response(first), response(watchSubmit())}
+	p.responses = []codex.Response{response(first), response(call("submit", `{"summary":"done","tests_run":[]}`))}
 	if _, err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestSkillFilesInvalidSkipped(t *testing.T) {
 		"ah-body":    skillFileText("text", strings.Repeat("한", 16001)),
 		"ai-empty":   skillFileText("text", ""),
 	}
-	s, p := skillRunSpec(t, "implementer", response(call("skill", `{"name":"zz-valid"}`)), response(watchSubmit()))
+	s, p := skillRunSpec(t, "implementer", response(call("skill", `{"name":"zz-valid"}`)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	dir := filepath.Join(s.RoleContracts, s.Role, "skills")
 	for name, text := range invalid {
 		putSkillText(t, filepath.Join(dir, name+".md"), text)
@@ -180,7 +180,7 @@ func TestSkillFilesInvalidSkipped(t *testing.T) {
 }
 
 func testSkillFileLimit(t *testing.T) {
-	s, p := skillRunSpec(t, "implementer", response(call("skill", `{"name":"skill-20"}`)), response(watchSubmit()))
+	s, p := skillRunSpec(t, "implementer", response(call("skill", `{"name":"skill-20"}`)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	var names []string
 	for i := 0; i < 21; i++ {
 		name := fmt.Sprintf("skill-%02d", i)
@@ -207,14 +207,12 @@ func roleEnd(role string) codex.Item {
 	switch role {
 	case "briefer", "maestro", "designer":
 		return call("reply", `{"text":"done"}`)
-	case "babysitter":
-		return call("ok", `{}`)
 	case "reviewer":
 		return call("submit_review", `{"verdict":"pass","findings":[],"summary":"ok","prior":[]}`)
 	case "curator":
 		return call("submit_digest", `{"content":"output"}`)
 	default:
-		return watchSubmit()
+		return call("submit", `{"summary":"done","tests_run":[]}`)
 	}
 }
 
@@ -226,8 +224,6 @@ func roleToolText(role string) string {
 		return briefToolInstructions
 	case "designer":
 		return designerToolInstructions
-	case "babysitter":
-		return watchToolInstructions
 	case "curator":
 		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
@@ -237,7 +233,7 @@ func roleToolText(role string) string {
 
 func TestNoSkillsKeepsRequest(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"briefer", "maestro", "babysitter", "curator", "reviewer", "implementer", "designer"} {
+	for _, role := range []string{"briefer", "maestro", "curator", "reviewer", "implementer", "designer"} {
 		t.Run(role, func(t *testing.T) {
 			s, p := skillRunSpec(t, role, response(roleEnd(role)))
 			contract := s.Instructions
@@ -261,7 +257,7 @@ func TestNoSkillsKeepsRequest(t *testing.T) {
 
 func TestRepositoryInstructionsPrepended(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"implementer", "reviewer", "babysitter", "designer", "maestro", "briefer", "curator"} {
+	for _, role := range []string{"implementer", "reviewer", "designer", "maestro", "briefer", "curator"} {
 		t.Run(role, func(t *testing.T) {
 			s, p := skillRunSpec(t, role, response(roleEnd(role)))
 			contract := s.Instructions
@@ -271,7 +267,7 @@ func TestRepositoryInstructionsPrepended(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := contract + "\n\n" + roleToolText(role)
-			if role == "implementer" || role == "reviewer" || role == "babysitter" || role == "designer" {
+			if role == "implementer" || role == "reviewer" || role == "designer" {
 				want = "# Repository instructions (AGENTS.md)\n\nThis is the repository's AGENTS.md at the start of this run; do not read it again. Parts addressed to human sessions (pull requests, Goal registration, pushing) do not apply to you; your role contract below governs your actions.\n\n# Repository\nInstructions.\n\n\n" + want
 			}
 			if p.requests[0].Instructions != want {
@@ -298,7 +294,7 @@ func TestRoleSkillFilesValid(t *testing.T) {
 	t.Parallel()
 	// Keep the role directory names literal so affected selects this package
 	// for any new skill file, not only the names that already exist.
-	for _, role := range []string{"briefer", "maestro", "babysitter", "curator", "reviewer", "implementer", "designer"} {
+	for _, role := range []string{"briefer", "maestro", "curator", "reviewer", "implementer", "designer"} {
 		files, err := filepath.Glob(filepath.Join("..", "..", "roles", role, "skills", "*.md"))
 		if err != nil {
 			t.Fatal(err)
@@ -383,7 +379,7 @@ func TestAffectedSelectsAgentForSkillFiles(t *testing.T) {
 
 func TestSkillsForEveryRole(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"implementer", "reviewer", "babysitter", "maestro", "briefer", "curator"} {
+	for _, role := range []string{"implementer", "reviewer", "maestro", "briefer", "curator"} {
 		t.Run(role, func(t *testing.T) {
 			s, p := skillRunSpec(t, role, response(call("skill", `{"name":"alpha"}`)), response(roleEnd(role)))
 			putSkillText(t, filepath.Join(s.RoleContracts, role, "skills", "alpha.md"), skillFileText("Situation", "Guidance\n"))
@@ -408,7 +404,7 @@ func TestSkillsForEveryRole(t *testing.T) {
 
 func TestRepositoryInstructionsReadError(t *testing.T) {
 	t.Parallel()
-	s, p := skillRunSpec(t, "implementer", response(watchSubmit()))
+	s, p := skillRunSpec(t, "implementer", response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	if err := os.Mkdir(filepath.Join(s.Worktree, "AGENTS.md"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -424,7 +420,7 @@ func TestRepositoryInstructionsReadError(t *testing.T) {
 
 func TestRepositoryInstructionsLinkBoundary(t *testing.T) {
 	t.Parallel()
-	for _, role := range []string{"implementer", "reviewer", "babysitter", "designer"} {
+	for _, role := range []string{"implementer", "reviewer", "designer"} {
 		for _, target := range []string{"outside", ".git", ".theora"} {
 			t.Run(role+"/"+target, func(t *testing.T) {
 				s, p := skillRunSpec(t, role, response(roleEnd(role)))
@@ -469,7 +465,7 @@ func TestSkillArgumentsRejected(t *testing.T) {
 	t.Parallel()
 	for _, raw := range []string{`{}`, `null`, `{"name":null}`, `{"name":3}`, `{"name":""}`, `{"name":"alpha"} {}`, `{"path":"alpha"}`} {
 		t.Run(raw, func(t *testing.T) {
-			s, p := skillRunSpec(t, "implementer", response(call("skill", raw)), response(watchSubmit()))
+			s, p := skillRunSpec(t, "implementer", response(call("skill", raw)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 			putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md"), skillFileText("text", "body"))
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)

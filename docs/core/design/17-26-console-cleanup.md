@@ -22,7 +22,7 @@
 
 #### 17.26-4 Role·모델 두 열
 
-- `.settings-body`를 container(`container-type: inline-size`)로 두고, 본문 폭이 900px 이상이면(`@container (width >= 900px)`) `.role-grid`는 flex 행과 독립 `.role-col` 두 열(각 열 `display:flex; flex-direction:column; gap:16px; flex:1 1 0; min-width:0`, 전체 최대 폭 1,136px, 간격 16px, 카드 위쪽 정렬)이다. 왼쪽은 Implementer·Maestro, 오른쪽은 Reviewer·Briefer이고 Babysitter는 렌더할 때 예상 높이(카드마다 2 + 모델 줄 수)가 낮은 열의 아래에 붙는다(같으면 왼쪽). 렌더 사이에는 열이 고정이라 한쪽을 펼쳐도 다른 쪽은 움직이지 않는다. 그보다 좁으면 `.role-col { display: contents }`로 wrapper를 없애고 한 열 grid(최대 560px)에 카드 order 1~5로 Implementer·Reviewer·Maestro·Briefer·Babysitter를 놓는다 (§17.31-2). 보일 모델 카드는 `.role-grid` 밖 위의 전체 폭 카드다. 1440×900에서 본문은 약 950px라 두 열이 된다 (사이드바 240px·설정 메뉴 200px).
+- `.settings-body`를 container(`container-type: inline-size`)로 두고, 본문 폭이 900px 이상이면(`@container (width >= 900px)`) `.role-grid`는 flex 행과 독립 `.role-col` 두 열(각 열 `display:flex; flex-direction:column; gap:16px; flex:1 1 0; min-width:0`, 전체 최대 폭 1,136px, 간격 16px, 카드 위쪽 정렬)이다. 역할 카드는 일곱이다. 왼쪽은 Implementer·Maestro·Designer, 오른쪽은 Reviewer·Briefer이고 Curator·Retro는 각각 렌더할 때 예상 높이(카드마다 2 + 모델 줄 수)가 낮은 열의 아래에 붙는다(같으면 왼쪽). 렌더 사이에는 열이 고정이라 한쪽을 펼쳐도 다른 쪽은 움직이지 않는다. 그보다 좁으면 `.role-col { display: contents }`로 wrapper를 없애고 한 열 grid(최대 560px)에 카드 order 1~7로 Implementer·Reviewer·Maestro·Designer·Briefer·Curator·Retro를 놓는다 (§17.31-2). 보일 모델 카드는 `.role-grid` 밖 위의 전체 폭 카드다. 1440×900에서 본문은 약 950px라 두 열이 된다 (사이드바 240px·설정 메뉴 200px).
 
 #### 17.26-5 완료 조건과 변경 허용 경로
 

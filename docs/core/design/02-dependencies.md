@@ -19,7 +19,6 @@ core/policy/           이 문서의 기계적 규칙을 검사하는 테스트�
 roles/implementer/     구현 역할 계약 agent.md (§12).
 roles/reviewer/        독립 리뷰 역할 계약 agent.md (§12).
 roles/maestro/         읽기 전용 운영·조율 역할 계약 agent.md (§12, §17.5).
-roles/babysitter/      implement run 방향 감독 역할 계약 agent.md (§12, §17.28).
 roles/curator/         theora.lessons.md 갱신 역할 계약 agent.md (§12, §17.35-4).
 theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `theora gate` exit 0이다.
 theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. implementer instructions 끝에 붙는다 (§17.35-1).

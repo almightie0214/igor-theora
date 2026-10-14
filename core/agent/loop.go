@@ -28,9 +28,7 @@ type loop struct {
 	skipInput                  bool
 	lastTarget                 codex.TargetAccount
 	requests                   requestLog
-	watch                      watchState
 	rules                      ruleState
-	directionHeld              bool
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -71,16 +69,6 @@ func (l *loop) run(parent context.Context) (Result, error) {
 		if err := l.budget(ctx, parent); err != nil {
 			return l.result, err
 		}
-		text, err := l.checkDirection(ctx, false)
-		if err != nil {
-			return l.result, requestFailure(parent, ctx, err)
-		}
-		if text != "" {
-			l.message("# Direction check\n\n" + text)
-		}
-		if err := l.budget(ctx, parent); err != nil {
-			return l.result, err
-		}
 		if err := l.compactIfNeeded(ctx); err != nil {
 			return l.result, requestFailure(parent, ctx, err)
 		}
@@ -115,9 +103,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "babysitter", "curator", "designer", "retro":
+	case "implementer", "reviewer", "maestro", "briefer", "curator", "designer", "retro":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, babysitter, curator, designer, or retro")
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, curator, designer, or retro")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -154,8 +142,6 @@ func toolGuidance(role string) string {
 		return retroToolInstructions
 	case "designer":
 		return designerToolInstructions
-	case "babysitter":
-		return watchToolInstructions
 	case "curator":
 		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
@@ -341,13 +327,13 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 			continue
 		}
 		count++
-		// A tool call breaks the empty-response streak, even if advice holds its terminal result.
+		// A tool call breaks the empty-response streak.
 		l.empty = 0
 		if err := l.budget(ctx, parent); err != nil {
 			return false, err
 		}
 		done, err := l.executeCall(ctx, parent, call)
-		if done || err != nil || l.directionHeld {
+		if done || err != nil {
 			l.dropCalls(start+index+1, start+len(items))
 			if err == nil {
 				err = l.budget(ctx, parent)
@@ -390,7 +376,7 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
-	done, out, text, err := l.acceptTerminal(ctx, parent, call)
+	done, out, err := l.acceptTerminal(call)
 	// An empty draft-save result is still an executed action, not a file tool.
 	if out == "" && !done && err == nil && !(l.spec.Role == "designer" && call.Name == "save_draft") {
 		var denied bool
@@ -398,18 +384,15 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		if denied {
 			l.denials++
 		}
-		if writerRole(l.spec.Role) && isWrite(call.Name) && !denied && !strings.HasPrefix(out, "tool_error:") {
-			l.watch.lines += writtenLines(call)
-		}
 	}
-	if sinkErr := l.finishCall(call, out, text); sinkErr != nil {
+	if sinkErr := l.finishCall(call, out); sinkErr != nil {
 		return false, sinkErr
 	}
 	return done, err
 }
 
 // finishCall records the tool result before its rule notes and advice.
-func (l *loop) finishCall(call codex.Item, out, text string) error {
+func (l *loop) finishCall(call codex.Item, out string) error {
 	limit := 64 << 10
 	if call.Name == "diff" {
 		limit = 512 << 10
@@ -422,34 +405,15 @@ func (l *loop) finishCall(call codex.Item, out, text string) error {
 	if err := l.ruleNotes(); err != nil {
 		return err
 	}
-	if text != "" {
-		l.message("# Direction check\n\n" + text)
-	}
 	return nil
 }
 
-// acceptTerminal checks direction before an implementer's submit is accepted.
-// The caller records the call output before appending the returned advice.
-func (l *loop) acceptTerminal(ctx, parent context.Context, call codex.Item) (bool, string, string, error) {
-	l.directionHeld = false
+// acceptTerminal loads skills or dispatches the role's terminal action.
+func (l *loop) acceptTerminal(call codex.Item) (bool, string, error) {
 	if call.Name == "skill" && len(l.spec.Skills) > 0 {
-		return false, loadSkill(l.spec.Skills, call.Arguments), "", nil
+		return false, loadSkill(l.spec.Skills, call.Arguments), nil
 	}
-	if l.spec.Role == "implementer" && call.Name == "submit" {
-		text, err := l.checkDirection(ctx, true)
-		if err != nil {
-			return false, "", "", requestFailure(parent, ctx, err)
-		}
-		if err := l.budget(ctx, parent); err != nil {
-			return false, "", "", err
-		}
-		if text != "" {
-			l.directionHeld = true
-			return false, directionPending, text, nil
-		}
-	}
-	done, out, err := l.dispatchTerminal(call)
-	return done, out, "", err
+	return l.dispatchTerminal(call)
 }
 
 func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
@@ -462,8 +426,6 @@ func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
 		return l.retroCall(call)
 	case "designer":
 		return l.designerCall(call)
-	case "babysitter":
-		return l.watchTerminal(call)
 	case "curator":
 		return l.digestCall(call)
 	default:

@@ -475,3 +475,21 @@ func TestCheckpointHistoryBounds(t *testing.T) {
 		t.Fatalf("checkpoint round trip failed: %v", err)
 	}
 }
+
+func TestCompactionProtectsLatestDirectionCheck(t *testing.T) {
+	items := compactionPacket()
+	old := codex.Item{Kind: "message", Role: "user", Text: "# Direction check\n\n" + strings.Repeat("old", 500)}
+	latest := codex.Item{Kind: "message", Role: "user", Text: "# Direction check\n\nfile.txt은 이 Task의 변경 허용 경로 밖이다 (허용: src/)."}
+	items = append(items, old)
+	items = append(items, compactionExchange("old", 1000)...)
+	start := len(items)
+	items = append(items, latest)
+	items = append(items, compactionExchange("latest", 10)...)
+	plan, err := planCompaction(items, 1500)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(plan.Suffix, items[start:]) || len(plan.Removed) != start-1 || plan.Removed[0] != 1 {
+		t.Fatalf("plan=%+v", plan)
+	}
+}

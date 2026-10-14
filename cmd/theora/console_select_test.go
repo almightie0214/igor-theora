@@ -54,7 +54,7 @@ func TestConsoleRolesAutosave(t *testing.T) {
 	valid := consoleTextSection(t, js, "function validRoles(", "async function flushSettings(")
 	requireConsoleText(t, valid, "empty=!entry.dataset.model", "V.offRoles.includes(card.dataset.role)", "card.dataset.off==='true'", "if((empty&&!off)||!markWindow(entry))valid=false")
 	if strings.Contains(valid, ".length") {
-		t.Fatal("explicit babysitter off must not depend on the list length")
+		t.Fatal("explicit optional role off must not depend on the list length")
 	}
 	requireConsoleText(t, edit, "if(action==='role-add'){card.dataset.off='false';entries.push({provider:'',model:'',effort:'high'})", "openMenu(card.querySelector('.role-entry:last-child .model-name'))")
 	choices := consoleTextSection(t, js, "function roleModelChoices(", "function markWindow(")
@@ -79,7 +79,7 @@ func TestConsoleRoleColumnsIndependent(t *testing.T) {
 		t.Fatal("role rows still coupled")
 	}
 	narrow := consoleTextSection(t, css, "@container (width < 900px)", "\n.role-entry")
-	requireConsoleText(t, narrow, ".role-col{display:contents}", ".role-implementer{order:1}", ".role-reviewer{order:2}", ".role-maestro{order:3}", ".role-briefer{order:4}", ".role-babysitter{order:5}", ".role-curator{order:6}")
+	requireConsoleText(t, narrow, ".role-col{display:contents}", ".role-implementer{order:1}", ".role-reviewer{order:2}", ".role-maestro{order:3}", ".role-designer{order:4}", ".role-briefer{order:5}", ".role-curator{order:6}", ".role-retro{order:7}")
 }
 
 func TestConsoleRoleDragReorder(t *testing.T) {

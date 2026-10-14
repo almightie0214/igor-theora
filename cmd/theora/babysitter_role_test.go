@@ -13,12 +13,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
-func TestBabysitterOnlyCodexCatalog(t *testing.T) {
+func TestBrieferOnlyCodexCatalog(t *testing.T) {
 	for _, tc := range []struct {
 		name, model string
 		tokens      int
 	}{
-		{"babysitter", "watch-model", 500000},
+
 		{"briefer", "brief-model", 872000},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -36,12 +36,7 @@ func TestBabysitterOnlyCodexCatalog(t *testing.T) {
 			role := config.Role{Provider: "xai", Model: "grok-4.7"}
 			roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
 			catalogRole := config.Role{Provider: "codex", Model: tc.model, Effort: "low", ServiceTier: "priority"}
-			if tc.name == "babysitter" {
-				catalogRole.Fallback = []config.Role{role}
-				roles.Babysitter = catalogRole
-			} else {
-				roles.Briefer = catalogRole
-			}
+			roles.Briefer = catalogRole
 			result, err := runRoles(context.Background(), roles, func(provider string) (*codex.Client, error) {
 				if provider != "codex" {
 					return nil, codex.ErrNotLoggedIn
@@ -51,10 +46,7 @@ func TestBabysitterOnlyCodexCatalog(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := result.Babysitter
-			if tc.name == "briefer" {
-				r = result.Briefer
-			}
+			r := result.Briefer
 			if calls != 1 || r.ContextTokens != tc.tokens || r.Provider != "codex" || r.Effort != "low" || r.ServiceTier != "priority" || len(r.Fallback) != len(catalogRole.Fallback) {
 				t.Fatal(result, calls)
 			}
@@ -62,7 +54,7 @@ func TestBabysitterOnlyCodexCatalog(t *testing.T) {
 	}
 }
 
-func TestRunRolesBabysitterOff(t *testing.T) {
+func TestRunRolesOptionalOff(t *testing.T) {
 	role := config.Role{Provider: "xai", Model: "grok-4.7"}
 	roles := config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
 	result, err := runRoles(context.Background(), roles, func(provider string) (*codex.Client, error) {
@@ -71,7 +63,7 @@ func TestRunRolesBabysitterOff(t *testing.T) {
 		}
 		return nil, codex.ErrNotLoggedIn
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil || result.Babysitter.Provider != "" || result.Babysitter.Model != "" {
+	if err != nil || result.Curator.Provider != "" || result.Retro.Provider != "" {
 		t.Fatal(result, err)
 	}
 }

@@ -225,7 +225,7 @@ func TestRuleNoticesOnlyForImplementer(t *testing.T) {
 			s.Role, s.Allowed = role, []string{"allowed/"}
 			s.AllowedPath = func(string) bool { return false }
 			ruleFile(t, s, "a_test.go", "package sample\nfunc TestA() {}\n")
-			runRule(t, s) // Watch is nil; no role configuration is needed.
+			runRule(t, s) // No role configuration is needed.
 			texts := ruleDirections(p.requests[1])
 			if role == "implementer" {
 				if len(events.notes) != 2 || len(texts) != 1 || !strings.Contains(texts[0], "허용 경로 밖") || !strings.Contains(texts[0], "TestA") {

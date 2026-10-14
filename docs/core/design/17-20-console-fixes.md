@@ -35,7 +35,7 @@
 
 #### 17.20-6 사용량의 예약 Goal
 
-`store.Usage(ctx, "")`(Goal별)는 run이 하나도 없는 `theora-briefer`·`theora-babysitter` 행을 뺀다 (`HAVING g.id NOT IN ('theora-briefer','theora-babysitter') OR COUNT(r.id)>0`). brief·watch run이 있으면 §17.13·§17.28대로 해당 행이 보인다 (실제 사용량이며 역할별 `brief`·`watch`와 합계가 맞는다). `theora usage`, `/usage` 텍스트, `/api/usage?by=goal`이 모두 이 함수라 같이 바뀐다. `theora usage theora-briefer`·`theora usage theora-babysitter`(Task별)와 다른 Goal의 0 행은 그대로다.
+`store.Usage(ctx, "")`(Goal별)는 run이 하나도 없는 예약 Goal 행을 뺀다. brief run과 옛 watch run이 있을 때만 해당 행이 보인다 (실제 사용량이며 역할별 `brief`·`watch`와 합계가 맞는다; §17.28, 철회). `theora usage`, `/usage` 텍스트, `/api/usage?by=goal`이 모두 이 함수라 같이 바뀐다. 예약 Goal을 지정한 `theora usage`(Task별)와 다른 Goal의 0 행은 그대로다.
 
 #### 17.20-7 Task (Goal `p2-console-fixes`)
 

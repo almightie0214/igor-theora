@@ -1,5 +1,7 @@
 ### 17.36 독립된 tool 호출은 한 응답에 묶는다
 
+**§17.28 철회 반영 (2026-10-14).** 아래 방향 감독 역할·카드·점검 관련 설명과 당시 완료 조건은 이력이다. 현재 역할 카드는 일곱이며 끄기는 Curator·Retro에만 있다; 카드 배치·순서는 §17.26-4, 규칙 알림은 §17.28-7을 따른다.
+
 **관측 (2026-10-10, `core.sqlite3`, implement 응답 중 function_call이 있는 것).** 요청은 이미 `parallel_tool_calls: true`(§8)지만 호출 하나뿐인 응답이 많다. 응답의 `Model` 기준으로 호출 하나뿐인 응답 비율·응답당 호출 수·run당 요청 수는 grok-4.7 49%·2.04·56.2 (run 51, 응답 2,868), gpt-6.1-sol 49%·3.10·20.5 (60, 1,232), gpt-6-luna 85%·1.41·50.8 (13, 661)이고, `Model`을 기록하기 전의 응답 7,233개는 84%·1.57이다. 왕복마다 대화 전체(평균 입력 67k~102k, 캐시 적중 95~98%)를 다시 보내고 2~7초가 든다. §7.6 예산은 캐시 입력을 세지 않으므로 이 비용은 예산에 거의 보이지 않지만 지연·캐시 입력 과금·provider 한도는 쓴다. 예: run 1596(p2-lessons `lessons-inject`)에서 `search` 1개 → `edit_file` 1개 → `edit_file` 5개 → `search` 1개 → `search` 1개 → `read_file` 1개가 각각 별도 응답이었다.
 
 **결정.** 고정 tool 안내 `toolInstructions`(§7.7, implementer·reviewer 공통)에 `Put independent calls (several reads, searches or edits) in one response; they run in order.`를 넣는다. 실행 순서(§7.2의 순서대로·병렬 없음)와 종료 tool 뒤 호출을 무시하는 규칙은 그대로다. maestro·briefer·babysitter 안내는 바꾸지 않는다.

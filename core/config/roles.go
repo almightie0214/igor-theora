@@ -20,9 +20,6 @@ var rolesMu sync.Mutex
 // MarshalJSON leaves the optional role out of Default and init output.
 func (roles Roles) MarshalJSON() ([]byte, error) {
 	values := map[string]Role{"implementer": roles.Implementer, "reviewer": roles.Reviewer, "maestro": roles.Maestro, "briefer": roles.Briefer, "designer": roles.Designer}
-	if !rolesEqual(roles.Babysitter, Role{}) {
-		values["babysitter"] = roles.Babysitter
-	}
 	if !rolesEqual(roles.Curator, Role{}) {
 		values["curator"] = roles.Curator
 	}
@@ -94,9 +91,6 @@ func encodeRoles(roles Roles, hadMaestro, hadBriefer, hadDesigner bool) []byte {
 	}
 	if hadDesigner || !rolesEqual(roles.Designer, roles.Maestro) {
 		values["designer"] = savedRole(roles.Designer, roles.Maestro)
-	}
-	if !rolesEqual(roles.Babysitter, Role{}) {
-		values["babysitter"] = savedRole(roles.Babysitter, roles.Maestro)
 	}
 	if !rolesEqual(roles.Curator, Role{}) {
 		values["curator"] = savedRole(roles.Curator, roles.Maestro)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -60,14 +61,14 @@ type Role struct {
 }
 
 type Roles struct {
-	Implementer Role `json:"implementer"`
-	Reviewer    Role `json:"reviewer"`
-	Maestro     Role `json:"maestro"`
-	Briefer     Role `json:"briefer"`
-	Designer    Role `json:"designer"`
-	Babysitter  Role `json:"babysitter,omitempty"`
-	Curator     Role `json:"curator,omitempty"`
-	Retro       Role `json:"retro,omitempty"`
+	Implementer Role            `json:"implementer"`
+	Reviewer    Role            `json:"reviewer"`
+	Maestro     Role            `json:"maestro"`
+	Briefer     Role            `json:"briefer"`
+	Designer    Role            `json:"designer"`
+	Babysitter  json.RawMessage `json:"babysitter,omitempty"`
+	Curator     Role            `json:"curator,omitempty"`
+	Retro       Role            `json:"retro,omitempty"`
 }
 
 type Limits struct {
@@ -222,6 +223,29 @@ func DefaultRoles(projectPath string) string {
 
 // JSON null must not silently retain a default for an explicitly supplied key.
 func rejectNull(data []byte) error {
+	// The ignored role's payload is opaque, including nulls in old settings.
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	for key, raw := range fields {
+		if !strings.EqualFold(key, "roles") {
+			continue
+		}
+		var roles map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &roles); err != nil {
+			return err
+		}
+		for name := range roles {
+			if strings.EqualFold(name, "babysitter") {
+				delete(roles, name)
+			}
+		}
+		if roles != nil {
+			fields[key], _ = json.Marshal(roles)
+		}
+	}
+	data, _ = json.Marshal(fields)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	for {
 		token, err := decoder.Token()
@@ -382,8 +406,8 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 			return err
 		}
 	}
-	if err := optionalRole(&roles.Babysitter, "babysitter", fields, roles.Maestro); err != nil {
-		return err
+	if len(roles.Babysitter) > 0 {
+		slog.Warn("roles.babysitter는 더 이상 쓰이지 않는다")
 	}
 	if err := optionalRole(&roles.Curator, "curator", fields, roles.Maestro); err != nil {
 		return err
@@ -409,7 +433,7 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 }
 
 // optionalRole leaves an absent key off. An object inherits the parent's first
-// entry key by key; an array stands alone (DESIGN 17.28-1, 17.35-4).
+// entry key by key; an array stands alone (DESIGN 17.35-4).
 func optionalRole(role *Role, name string, fields map[string]json.RawMessage, parent Role) error {
 	*role = Role{}
 	data, ok := fields[name]

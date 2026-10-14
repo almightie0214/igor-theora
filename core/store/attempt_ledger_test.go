@@ -124,6 +124,7 @@ func checkAttemptWindow(t *testing.T) {
 	for _, tc := range []struct{ attempt, start int }{{3, 120}, {2, 0}, {1, 60}, {1, -1}, {4, 121}} {
 		ledgerRun(t, s, Run{GoalID: "g", TaskID: "work", Attempt: tc.attempt, Stage: "merge", StartedAt: ledgerAt(tc.start)})
 	}
+	seedWatchTask(t, s)
 	for _, goal := range []string{"theora-briefer", "theora-babysitter", "theora-designer", "theora-retro"} {
 		// Reserved tasks already exist in Open's schema initialization.
 		var task string

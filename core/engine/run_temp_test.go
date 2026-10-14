@@ -122,7 +122,7 @@ func TestAgentSpecGetsRoleTemp(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
 	a := &attemptState{task: f.task("t1"), runID: 42, worktree: f.dir}
-	for _, role := range []string{"implementer", "reviewer", "maestro", "designer", "briefer", "curator", "babysitter"} {
+	for _, role := range []string{"implementer", "reviewer", "maestro", "designer", "briefer", "curator"} {
 		spec := f.e.agentSpec(f.ctx, a, role)
 		if want := filepath.Join(f.dir, ".theora", "tmp", "run-42-"+role); spec.TempDir != want {
 			t.Fatalf("%s temp=%q want %q", role, spec.TempDir, want)

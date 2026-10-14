@@ -102,11 +102,7 @@ TestE2ERebuildFollowsIntegrationWithoutRelease
 TestRebuildBuildsWithoutVCSStamp`},
 		{"Primary checkout synchronization observed by maestro", `TestMaestroReadsRemoteMain`},
 		{"Designer continuation checkpoint executes Git status and diff on its worktree", `TestDesignerCompactionKeepsChat`},
-		{"Agent watchTrace executes Git", `
-TestE2EWatchRunDuringImplement
-TestResetClosesOpenWatchRun
-TestSettingsReloadBabysitter
-TestWatchRunDurationCap`},
+		{"Implementer write/test/submit boundary uses real Git", `TestNoWatchRunDuringImplement`},
 	}
 }
 

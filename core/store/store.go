@@ -53,7 +53,7 @@ func Open(path string) (*Store, error) {
 		addCachedColumn,
 		func(db *sql.DB) error { return addRunModelColumn(db, fillRunModelColumn) },
 		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
-		ensureDisplayColumns, addTaskAllowedColumn, addGoalStoppedColumn, addBriefTask, addWatchTask,
+		ensureDisplayColumns, addTaskAllowedColumn, addGoalStoppedColumn, addBriefTask,
 		addDesignTask, addRetroTask, fillNullSeq, ensureModelUsage,
 	} {
 		if err := change(db); err != nil {

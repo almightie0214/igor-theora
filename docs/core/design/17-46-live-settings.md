@@ -8,8 +8,7 @@
 
    | 키 | 적용 시점 |
    | --- | --- |
-   | `roles.*` (아래 babysitter 제외) | 다음에 여는 run(`agentSpec`)부터. 열린 run의 모델·fallback 목록은 그대로다. 이어 가는 run(§17.2·§17.16·§17.22)도 새 run이라 새 모델이며, 다른 모델로 대화를 잇는 것은 §17.15 자동 전환과 같다 (입력 상한은 새 모델의 `ContextTokens`, 넘으면 §7.5 축약. 작은 창으로 바꿔 축약이 실패하면 지금의 실패 경로다). `roles.curator`를 끄면 이미 등록한 교훈 Goal은 지금처럼 implementer로 돈다 |
-   | `roles.babysitter` | 켜기는 **다음 implement run**부터 (watch callback은 implement run을 열 때 붙고, 열린 implement에는 붙지 않는다). 끄기와 모델 변경은 **다음 watch run**부터: callback이 머리에서 `settings()`를 한 번 읽어(snapshot) 그 babysitter가 꺼져 있으면 run을 열지 않고 `"", nil`을 돌려주고, 켜져 있으면 `openWatch` 뒤 spec도 **같은 snapshot**으로 만든다 (판정과 spec 사이에 바꿔 들어도 그 watch run은 판정 때의 모델이다) |
+   | `roles.*` | 다음에 여는 run(`agentSpec`)부터. 열린 run의 모델·fallback 목록은 그대로다. 이어 가는 run(§17.2·§17.16·§17.22)도 새 run이라 새 모델이며, 다른 모델로 대화를 잇는 것은 §17.15 자동 전환과 같다 (입력 상한은 새 모델의 `ContextTokens`, 넘으면 §7.5 축약. 작은 창으로 바꿔 축약이 실패하면 지금의 실패 경로다). `roles.curator`를 끄면 이미 등록한 교훈 Goal은 지금처럼 implementer로 돈다 |
    | `limits.max_parallel_tasks` | 다음 admission (바꿔 든 그 tick 포함). 낮춰도 도는 Task는 멈추지 않는다 |
    | `limits.shared_paths` | 다음 admission (바꿔 든 그 tick 포함). 도는 Task는 멈추지 않는다 |
    | `limits.max_attempts`·`max_fix_rounds` | 그 판정을 하는 때 (진행 중 attempt의 다음 실패·fix round 판정부터) |
@@ -33,14 +32,14 @@
    - `type Settings struct { Roles Roles; Limits Limits; RunAllow [][]string }`와 `Deps.Reload` (nil이면 감지하지 않는다. 테스트 기본값).
    - `Engine.settingsMu sync.Mutex`가 `New` 뒤의 `e.deps.Roles`·`e.deps.Limits`·`e.deps.RunAllow`를 지킨다. 읽기는 `func (e *Engine) settings() Settings` (mutex 아래 복사) 하나로 하고, production 코드의 이 세 필드 직접 읽기를 모두 바꾼다 (2026-10-10 측정 25줄·참조식 30개, `types.go`의 `New`·`validateDeps` 제외). 한 판정·한 spec 안에서는 한 번 읽은 값을 쓴다. 바꿔 들 때 slice는 통째로 바꾸고 제자리에서 고치지 않는다. 테스트가 `New` 뒤 run 전에 `f.e.deps.Limits`·`Roles`를 고치는 것(52줄)은 그대로 둔다 — `settings()`가 `e.deps`를 읽기 때문이다.
    - `Tick` 첫머리, `e.mu`를 잡기 **전에**, `ctx.Err()`가 nil이면 `Reload`를 부른다. catalog 조회 동안 `e.mu`를 쥐지 않으므로 Maestro Actions(§17.5)처럼 `e.mu`를 잡는 goroutine을 막지 않는다 (`Tick`은 `Run`에서 직렬이라 그 tick의 완료 수집·admission은 조회가 끝날 때까지 늦어진다. 조회는 파일이 바뀐 tick에만 있다). 오류 → WARN `settings reload rejected`(error), 지금 값 유지. 단 `ctx`가 취소되어 생긴 오류는 남기지 않는다 (종료 중). 값이 오면 Briefer 빈 값을 `New`처럼 Maestro로 채운 뒤(같은 함수로 뺀다) `validateLimits`와 `validateDeps`의 `ContextTokens` 검사를 통과해야 한다 (실패 → 같은 WARN, 지금 값 유지). 통과하면 mutex 아래 세 필드를 바꾸고 INFO `settings reloaded`(바뀐 묶음 `roles`·`limits`·`run_allow`)를 남긴다. 바뀐 묶음이 없으면 (공백·`models.shown`·`project`만 바뀜, 첫 tick의 같은 내용) 로그도 없다.
-   - `agentSpec(ctx, a, role)`은 `settings()`를 한 번 읽어 `agentSpecWith(ctx, a, role, s Settings)`를 부른다 (몸체는 지금의 `agentSpec`이고 `e.deps`의 세 필드 대신 `s`를 읽는다). `watchCallback`의 반환 함수는 머리에서 `s := e.settings()`를 읽어 `s.Roles.Babysitter.Provider`가 비었으면 `"", nil`을 돌려주고, 아니면 `openWatch` 뒤 `e.agentSpecWith(ctx, w, "babysitter", s)`로 spec을 만든다 (1의 babysitter 행). 교차 실행을 재현하도록 `Engine`에 테스트만 채우는 훅 `afterWatchCheck func()`(nil이면 부르지 않음, `afterSelectedHead`와 같은 꼴)를 두고 판정 직후 부른다.
+   - `agentSpec(ctx, a, role)`은 `settings()`를 한 번 읽어 `agentSpecWith(ctx, a, role, s Settings)`를 부른다 (몸체는 지금의 `agentSpec`이고 `e.deps`의 세 필드 대신 `s`를 읽는다).
    - `taskPacket`·`agentSpec`의 `RunAllow`는 각각 그때의 `settings().RunAllow`다 (1의 `tools.run_allow` 행. 지금과 같은 자리에서 읽는 값만 바뀐다).
 
 4. **콘솔.** `POST /settings/roles`가 저장에 성공하면 `connectWake`로 자식을 깨운다 (`/goal/add`와 같다. `tick_interval`을 기다리지 않는다). 409·400·500이면 깨우지 않는다. Role·모델 탭 머리 설명에 한 줄: `저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.` 거부(2의 오류)는 엔진 로그 WARN만 남긴다: 콘솔의 저장은 이미 같은 검사(창 크기 §17.34, 목록 선택 §17.31)를 하므로 거부는 손으로 고친 파일에서만 생긴다.
 
 **바뀌는 문장.** 이 Task가 고친다: §8의 "roles는 `theora run` 시작 시 읽으므로 모델을 바꾸면 재시작한다" → "roles·limits·tools는 실행 중에도 다시 읽어 다음 run부터 쓴다 (§17.46)". §11의 `context_tokens` 문단 "`theora run` 시작 시" 뒤에 "(§17.46으로 다시 읽을 때도)"를 넣는다. §11 끝에 "`project`·`judge` 밖의 키는 저장하면 실행 중인 자식이 다음 tick에 바꿔 든다 (§17.46)." 한 줄.
 
-**예산.** `core/engine` 약 +50 (`Settings`·mutex·읽기 함수·`Tick` 머리·검증·watch snapshot·`agentSpecWith`), `core/config` 약 +5 (`Parse`), `cmd/theora` 약 +40 (감지 closure·wake). §3.1 상한에 막히면 측정값으로 올리고 `core/policy`를 같은 PR에서 고친다 (사용자 규칙). §17.45 뒤 engine 상한은 내려간 측정값이 기준이다.
+**예산.** `core/engine` 약 +50 (`Settings`·mutex·읽기 함수·`Tick` 머리·검증·`agentSpecWith`), `core/config` 약 +5 (`Parse`), `cmd/theora` 약 +40 (감지 closure·wake). §3.1 상한에 막히면 측정값으로 올리고 `core/policy`를 같은 PR에서 고친다 (사용자 규칙). §17.45 뒤 engine 상한은 내려간 측정값이 기준이다.
 
 **순서.** engine을 건드리므로 열린 engine Goal(G-71 `p2-engine-split-1`, 그 뒤 `p2-engine-split-2`)이 끝난 뒤 등록한다. §17.45 뒤 release 흐름은 `core/release`의 `Runner`가 호출마다 `e.deps`에서 만드는데, 거기서 읽는 `ReleaseBranch` 등은 바꿔 들지 않는 값이고 reviewer 모델은 `Host.Review` → `agentSpec`이 `settings()`로 고른다.
 
@@ -48,7 +47,6 @@
 - `core/engine/settings_reload_test.go` (fixture, scripted provider):
   - `TestSettingsReloadNextRun`: `MaxParallelTasks` 1, implementer 모델 A로 Task 1의 implement run이 열려 provider 응답을 기다리는 동안 `Reload`가 implementer 모델 B와 `MaxParallelTasks` 2를 돌려주면, 그 tick에 Task 2가 시작되고 Task 2의 첫 `model_request`는 B, Task 1의 열린 run의 다음 `model_request`는 A다. INFO `settings reloaded`의 묶음은 `roles`·`limits`다. 다음 tick의 `Reload`가 `nil, nil`이면 로그가 없고, 같은 값의 `Settings`가 와도 로그가 없다.
   - `TestSettingsReloadRejected`: `Reload` 오류 → WARN `settings reload rejected`, `settings()` 그대로; `TickInterval` 0인 값 → WARN, 그대로; implementer `ContextTokens` 0인 값 → WARN, 그대로; 취소된 `ctx`의 오류 → WARN 없음.
-  - `TestSettingsReloadBabysitter`: babysitter가 켜진 채 열린 implement run의 watch 트리거 전에 `Reload`가 babysitter를 끄면 watch run이 열리지 않는다; 꺼진 채 연 implement run 도중 켜면 그 run에는 watch run이 없고 다음 implement run에는 있다; `afterWatchCheck`에서 babysitter 모델을 A에서 B로 바꿔 들거나 끄면 그 watch run의 `model_request`는 A이고, 다음 watch 트리거는 B로 열리거나(바꾼 경우) 열리지 않는다(끈 경우).
   - `TestSettingsReloadRunAllow`: implement run이 목록 X로 열린 뒤 `Reload`가 목록 Y를 주면, 그 run의 spec은 X로 끝나고 같은 attempt의 다음 run(review) spec과 다음 attempt의 packet·spec은 Y다.
   - 기존 engine 테스트는 단언을 바꾸지 않고 통과한다.
 - `core/config/parse_test.go`의 `TestParseMatchesLoad`: 같은 바이트로 `Parse`와 `Load`가 같은 `Config`를 돌려준다 (`project.path` 기본값 포함).

@@ -111,7 +111,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Designer, Babysitter, Curator, Retro Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Designer, Curator, Retro Role }
 
 type Limits struct {
 	SharedPaths                                 []string
@@ -192,9 +192,6 @@ type Engine struct {
 	runCtx                  context.Context // guarded by providerMu
 	mu, mergeMu, providerMu sync.Mutex
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
-	watchMu                 sync.Mutex // admission and sequence, never held during agent.Run
-	watchBackoffUntil       time.Time
-	watchBackoffReason      string
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *maestroJob
 	brief                   *maestroJob
@@ -232,8 +229,6 @@ type Engine struct {
 	// afterSelectedHead runs after an inherit merge selects the incorporated
 	// integration head and before that head is recorded as the prepare base.
 	afterSelectedHead func(ctx context.Context, head string)
-	// afterWatchCheck is a test hook between watch admission and spec construction.
-	afterWatchCheck func()
 	// afterControlRead is a test hook before the automatic compare-and-set.
 	afterControlRead func()
 }

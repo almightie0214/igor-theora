@@ -13,7 +13,7 @@ import (
 func TestConsoleSettingsCuratorCard(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "curator:'교훈 갱신", "export const offRoles=['babysitter','curator','retro'];")
+	requireConsoleText(t, views, "curator:'교훈 갱신", "export const offRoles=['curator','retro'];")
 	c.models = nil
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	var settings consoleRolesSnapshot
@@ -29,7 +29,7 @@ func TestConsoleSettingsCuratorCard(t *testing.T) {
 		t.Fatal(r.Code, r.Body)
 	}
 	cfg, err := config.Load(path)
-	if err != nil || cfg.Roles.Curator.Model != "gpt-6.1-sol" || !rolesBlank(cfg.Roles.Babysitter) {
+	if err != nil || cfg.Roles.Curator.Model != "gpt-6.1-sol" || len(cfg.Roles.Babysitter) != 0 {
 		t.Fatal(cfg.Roles, err)
 	}
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {

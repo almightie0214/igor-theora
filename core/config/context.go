@@ -46,11 +46,6 @@ func validateRoles(roles Roles) error {
 			return err
 		}
 	}
-	if !rolesEqual(roles.Babysitter, Role{}) {
-		if err := validateRoleList("babysitter", roles.Babysitter); err != nil {
-			return err
-		}
-	}
 	if !rolesEqual(roles.Curator, Role{}) {
 		if err := validateRoleList("curator", roles.Curator); err != nil {
 			return err

@@ -25,7 +25,6 @@ func gitVariantRows(test string) []gitVariant {
 		"TestCaptureConflictKeepsReviewDispositions": {{"head_sync/live", true}, {"head_sync/boundary", false}, {"head_sync/requested", false}, {"head_sync/submitted", false}, {"markers/live", true}, {"markers/boundary", false}, {"markers/requested", false}, {"markers/submitted", false}},
 		"TestMergedContinueKeepsReviewDispositions":  {{"live", true}, {"merge boundary", false}, {"requested", false}, {"submitted", false}},
 		"TestRestartAfterMergedGateContinue":         {{"merge boundary", true}, {"before request", false}, {"requested", true}},
-		"TestSettingsReloadBabysitter":               {{"disable", true}, {"enable", true}, {"snapshot model", true}, {"snapshot off", true}},
 	}[test]
 }
 
@@ -47,7 +46,6 @@ func TestRealGitVariants(t *testing.T) {
 		"TestCaptureConflictKeepsReviewDispositions": {"head_sync/live", "markers/live"},
 		"TestMergedContinueKeepsReviewDispositions":  {"live"},
 		"TestRestartAfterMergedGateContinue":         {"merge boundary", "requested"},
-		"TestSettingsReloadBabysitter":               {"disable", "enable", "snapshot model", "snapshot off"},
 	}
 	for name, expected := range want {
 		var actual []string

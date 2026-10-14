@@ -26,9 +26,6 @@ func toolSpecs(role string) []codex.ToolSpec {
 	if role == "designer" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, designerSchemas()...)
 	}
-	if role == "babysitter" {
-		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, watchSchemas()...)
-	}
 	if role == "maestro" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, maestroSchemas()...)
 	}

@@ -24,7 +24,7 @@ Compare `# User messages` with the draft's `## 0. 결과`: a design that departs
 
 ## Task review
 
-Task target is main; packet `base_commit` comes from remote-tracking main. Judge `base_commit..candidate_commit`, including same-Task conflict rounds (§17.32); there is no sync Task. Match gate evidence to the candidate. Verify fixes and numbered findings with `prior` and `reraises` when supplied. Gate checks semantics. No gh, merge or push.
+Task target is main; packet `base_commit` comes from remote-tracking main. Judge `base_commit..candidate_commit`, including same-Task conflict rounds (§17.32); there is no sync Task. In a conflict round, check in that diff that the resolution did not revert or drop the intent of the upstream changes it merged. Match gate evidence to the candidate. Verify fixes and numbered findings with `prior` and `reraises` when supplied. Gate checks semantics. No gh, merge or push.
 
 ## Goal review
 

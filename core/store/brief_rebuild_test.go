@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func TestStageCheckAddsLandAndCurate(t *testing.T) {
@@ -18,7 +20,7 @@ func TestStageCheckAddsLandAndCurate(t *testing.T) {
 		at            time.Time
 	}{
 		{"brief", ",'brief'", []string{"native", "appended", "absent"}, []string{"brief"}, BriefGoal, BriefTask, 0, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)},
-		{"watch", ",'watch'", []string{"native", "appended", "absent"}, []string{"watch"}, WatchGoal, WatchTask, 0, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)},
+		{"watch", "", []string{"native", "appended", "absent"}, []string{"watch"}, "theora-babysitter", "babysitter", 0, time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)},
 		{"release", ",'release'", []string{"native", "appended", "absent"}, []string{"release"}, "", "", 2, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)},
 		{"land and curate", ",'land','curate'", []string{"native"}, []string{"land", "curate", "release"}, "", "", 2, time.Date(2026, 10, 11, 0, 0, 0, 0, time.UTC)},
 	} {
@@ -29,6 +31,15 @@ func TestStageCheckAddsLandAndCurate(t *testing.T) {
 					s := runsStoreWithDefinition(t, path, cached, strings.Replace(schema, tc.removed, "", 1))
 					ref := addTasks(t, s)
 					before, events := seedOldRuns(t, s, ref, cached)
+					var watchID int64
+					if tc.name == "watch" {
+						seedWatchTask(t, s)
+						var err error
+						watchID, err = s.StartRun(context.Background(), Run{GoalID: tc.goal, TaskID: tc.task, Stage: "watch", Round: 1, StartedAt: tc.at})
+						if err != nil {
+							t.Fatal(err)
+						}
+					}
 					if err := s.Close(); err != nil {
 						t.Fatal(err)
 					}
@@ -38,6 +49,12 @@ func TestStageCheckAddsLandAndCurate(t *testing.T) {
 					}
 					defer s.Close()
 					assertRunsRebuilt(t, s, ref, before, events)
+					if watchID != 0 {
+						row, err := s.LastRun(context.Background(), graph.TaskRef{GoalID: tc.goal, ID: tc.task}, "watch")
+						if err != nil || row.ID != watchID || row.Stage != "watch" || row.Status != "running" {
+							t.Fatal(row, err)
+						}
+					}
 					goal, task := tc.goal, tc.task
 					if goal == "" {
 						goal, task = ref.GoalID, ref.ID

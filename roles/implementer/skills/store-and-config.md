@@ -43,7 +43,7 @@ go test ./core/config -run '^TestConfigDefaultsMatchDesign$' -count=1
 
 The running child checks changed config bytes each tick and adopts validated settings without restarting. Open runs keep their starting snapshot, including model, fallback list, limits, and run allowance; subsequently opened runs use the new values. Invalid reloads warn and keep the active settings.
 
-- `roles.*` normally applies to the next run. Babysitter enabling starts with the next implement run; disabling or changing its model applies to the next watch run, using one snapshot for the enable decision and spec.
+- `roles.*` normally applies to the next run. Open runs keep their starting snapshot.
 - Parallelism and shared paths apply at the next admission without stopping running Tasks. Attempt/fix-round limits apply at their next decision. Tick/backoff values apply at the next wait/calculation.
 - `tools.run_allow` applies to the next run's spec; a continued conversation may contain an old packet, but the actual new allowance governs execution. This skill cannot expand it.
 - `models.shown` affects only the console. `project.*` and `judge` are not hot-loaded; changed values require restart and produce a warning. Role changes do not clear authentication pauses.

@@ -110,6 +110,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			"a design that departs from the user's requests or decisions is blocking",
 			"`# Designer reply` is a claim, not evidence", "Apply the existing `prior` and `reraises` rules",
 			"PASS leads directly to engine registration of that revision",
+			"In a conflict round, check in that diff that the resolution did not revert or drop the intent of the upstream changes it merged.",
 		},
 		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
@@ -120,9 +121,8 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			"Call skill with sketch-review only when the person requests a draft check or you substantially revised the draft in this turn, never for a registration or deletion request.",
 			"For registration or deletion requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision.",
 		},
-		"briefer":    {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것"},
-		"babysitter": {"written_200", "submit", "Four questions", "Size is not a reason", "Separate claims from observations", "Without evidence, choose ok", "nudge", "2,000", "# Direction check"},
-		"retro":      {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file"},
+		"briefer": {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것"},
+		"retro":   {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file"},
 		"curator": {
 			"digest.md", "exactly one type", "no \"other\"", "`- Merged:`", "closest existing type", "through", "log line number", "submit_digest", "no reviewer", "accepted fix",
 			"current Task's required actions and current findings", "not the full Don't and Fix", "Shared filenames or terms alone are not evidence", "another Task, history, quotations, or an allowed-path list",

@@ -93,7 +93,7 @@ func TestRunRolesMergesProviderCatalogs(t *testing.T) {
 			x := config.Role{Provider: "xai", Model: "grok-4.7"}
 			primary := c
 			primary.Fallback = []config.Role{a, x}
-			roles := config.Roles{Implementer: primary, Reviewer: c, Maestro: a, Briefer: x, Designer: a, Babysitter: x}
+			roles := config.Roles{Implementer: primary, Reviewer: c, Maestro: a, Briefer: x, Designer: a}
 			var logs bytes.Buffer
 			got, err := runRoles(context.Background(), roles, client, slog.New(slog.NewJSONHandler(&logs, nil)))
 			expected := map[string]int{"codex": 872000, "claude": 200000, "xai": 600000}
@@ -106,8 +106,8 @@ func TestRunRolesMergesProviderCatalogs(t *testing.T) {
 				expected[bad] = table[bad]
 			}
 			minimum := min(expected["codex"], expected["claude"], expected["xai"])
-			windows := []int{got.Implementer.ContextTokens, got.Reviewer.ContextTokens, got.Maestro.ContextTokens, got.Briefer.ContextTokens, got.Babysitter.ContextTokens}
-			wantWindows := []int{minimum, expected["codex"], expected["claude"], expected["xai"], expected["xai"]}
+			windows := []int{got.Implementer.ContextTokens, got.Reviewer.ContextTokens, got.Maestro.ContextTokens, got.Briefer.ContextTokens}
+			wantWindows := []int{minimum, expected["codex"], expected["claude"], expected["xai"]}
 			if err != nil || !reflect.DeepEqual(windows, wantWindows) {
 				t.Fatal(got, err, expected)
 			}
