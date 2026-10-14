@@ -110,7 +110,7 @@ tick마다 (`startBrief` 다음 자리) `e.designer`가 없고 `canStart()`이�
 
 ### 3-2 worktree
 
-`.theora/worktrees/designer`를 main remote head(`e.goalHead(ctx, "")`)에 detached로 만들고 run이 끝나면 지운다 (Maestro와 같은 `removeTaskTree` → `AddWorktree` → run → `removeTaskTree`). 시작 시 정리(`resetDesigner`, §4.6 reset 자리)는 열린 design run을 `interrupted`로 닫고 worktree를 지운다. 미완료 턴은 그대로라 다음 tick에 다시 시작한다.
+[designer-parallel §2.1](designer-parallel.md#21-대화마다-설계자-run을-따로-돌린다)에 따라 대화마다 run 하나를 따로 동시에 돌린다. `.theora/worktrees/designer-<chat>`를 main remote head(`e.goalHead(ctx, "")`)에 detached로 만들고 run이 끝나면 지운다 (Maestro와 같은 `removeTaskTree` → `AddWorktree` → run → `removeTaskTree`). 시작 시 정리(`resetDesigner`, §4.6 reset 자리)는 열린 design run을 `interrupted`로 닫고 이전 `designer`와 모든 `designer-<chat>` worktree를 지운다. 미완료 턴은 그대로라 다음 tick에 다시 시작한다.
 
 ### 3-3 packet (§7.7 순서)
 

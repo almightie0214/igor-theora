@@ -48,14 +48,26 @@ func queueDesign(t *testing.T, f *fixture, chat int64, text string) store.Design
 }
 
 func finishDesigner(t *testing.T, f *fixture) {
-	if f.e.designer == nil {
-		t.Fatal("design job missing")
+	if len(f.e.designers) != 1 {
+		t.Fatal("expected one design job", len(f.e.designers))
+	}
+	for chat := range f.e.designers {
+		finishDesignerChat(t, f, chat)
+	}
+}
+
+func finishDesignerChat(t *testing.T, f *fixture, chat int64) {
+	slot := f.e.designers[chat]
+	if slot == nil {
+		t.Fatal("design job missing", chat)
 	}
 	select {
-	case err := <-f.e.designer.done:
-		// Put it back so Tick exercises collection, not just the worker.
-		f.e.designer.done <- err
-		if err := collectBackground(&f.e.designer); err != nil {
+	case err := <-slot.done:
+		// Put it back so collection exercises the same lifecycle as Tick.
+		slot.done <- err
+		err = collectBackground(&slot)
+		delete(f.e.designers, chat)
+		if err != nil {
 			t.Fatal(err)
 		}
 	case <-time.After(10 * time.Second):
@@ -96,14 +108,14 @@ func TestDesignTurnRunLinkedAtStart(t *testing.T) {
 			})
 			f.tick()
 			awaitSignal(t, entered)
-			id := f.e.designer.runID
+			id := f.e.designers[turn.ChatID].runID
 			row := readDesignTurn(t, f, turn)
 			run, err := f.db.LastRun(f.ctx, designRef(), "design")
 			if err != nil || row.RunID != id || row.Answer != "" || run.Status != "running" {
 				t.Fatal(row, run, err)
 			}
 			if interrupted {
-				f.e.designer.cancel()
+				f.e.designers[turn.ChatID].cancel()
 				finishDesigner(t, f)
 				run, err = f.db.LastRun(f.ctx, designRef(), "design")
 				if err != nil || run.Status != "interrupted" {
@@ -111,7 +123,7 @@ func TestDesignTurnRunLinkedAtStart(t *testing.T) {
 				}
 				f.tick()
 				awaitSignal(t, entered)
-				next := f.e.designer.runID
+				next := f.e.designers[turn.ChatID].runID
 				if row = readDesignTurn(t, f, turn); next == id || row.RunID != next || row.Answer != "" || row.Error != "" {
 					t.Fatal(row, id, next)
 				}
@@ -130,7 +142,6 @@ func TestEngineStartsDesignRun(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
 	first := queueDesign(t, f, 0, "첫 설계 메시지")
-	second := queueDesign(t, f, 0, "두 번째 대화")
 	entered, release := make(chan struct{}, 1), make(chan struct{})
 	f.provider.set("/designer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 		entered <- struct{}{}
@@ -151,16 +162,17 @@ func TestEngineStartsDesignRun(t *testing.T) {
 		t.Fatal(runs, err)
 	}
 	r := runs[0]
-	checkDesignAdmission(t, f, r)
-	if row := readDesignTurn(t, f, second); row.Answer != "" || row.RunID != 0 {
-		t.Fatal(row)
-	}
+	checkDesignAdmission(t, f, r, first.ChatID)
 	close(release)
 	finishDesigner(t, f)
 	if _, err := os.Stat(r.Worktree); !os.IsNotExist(err) {
 		t.Fatal("worktree not removed", err)
 	}
 	if row := readDesignTurn(t, f, first); row.Answer == "" {
+		t.Fatal(row)
+	}
+	second := queueDesign(t, f, first.ChatID, "두 번째 메시지")
+	if row := readDesignTurn(t, f, second); row.Answer != "" || row.RunID != 0 {
 		t.Fatal(row)
 	}
 	f.tick()
@@ -174,8 +186,8 @@ func TestEngineStartsDesignRun(t *testing.T) {
 	}
 }
 
-func checkDesignAdmission(t *testing.T, f *fixture, r store.Run) {
-	if r.GoalID != store.DesignGoal || r.TaskID != store.DesignTask || r.Stage != "design" || r.Attempt != 0 || r.Round != 1 || r.BaseCommit != f.base || r.Worktree != f.e.designTree() {
+func checkDesignAdmission(t *testing.T, f *fixture, r store.Run, chat int64) {
+	if r.GoalID != store.DesignGoal || r.TaskID != store.DesignTask || r.Stage != "design" || r.Attempt != 0 || r.Round != 1 || r.BaseCommit != f.base || r.Worktree != f.e.designTree(chat) {
 		t.Fatal(r)
 	}
 	if len(f.e.active) != 0 {
@@ -220,19 +232,19 @@ func TestEngineStartsDesignRunAlongsideReads(t *testing.T) {
 	for _, ch := range signals {
 		awaitSignal(t, ch)
 	}
-	if f.e.designer == nil || f.e.brief == nil || f.e.maestro == nil || len(f.e.active) != 1 {
+	if f.e.designers[turn.ChatID] == nil || f.e.brief == nil || f.e.maestro == nil || len(f.e.active) != 1 {
 		t.Fatal("slot-free concurrent admission failed")
 	}
 	if err := f.e.stop(f.ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f.e.designer != nil {
+	if f.e.designers[turn.ChatID] != nil {
 		t.Fatal("stop did not collect designer")
 	}
 	if row := readDesignTurn(t, f, turn); row.Answer != "" || row.Error != "" {
 		t.Fatal(row)
 	}
-	if _, err := os.Stat(f.e.designTree()); !os.IsNotExist(err) {
+	if _, err := os.Stat(f.e.designTree(turn.ChatID)); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
 }
@@ -525,7 +537,7 @@ func TestDesignRunsClosedAtStart(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
 	turn := queueDesign(t, f, 0, "재시작")
-	path := f.e.designTree()
+	path := f.e.designTree(turn.ChatID)
 	if err := f.git.AddWorktree(f.ctx, path, "", f.base); err != nil {
 		t.Fatal(err)
 	}

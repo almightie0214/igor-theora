@@ -259,12 +259,12 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
-	for _, slot := range []**backgroundJob{&e.brief, &e.designer, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator} {
+	for _, slot := range []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator} {
 		if err := collectBackground(slot); err != nil {
 			return err
 		}
 	}
-	return nil
+	return e.collectDesigners()
 }
 
 func (e *Engine) collect(ctx context.Context) error {
@@ -333,7 +333,10 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	reads := []*backgroundJob{e.maestro, e.brief, e.designer, e.curator, e.goalReview, e.retro, e.cardSync}
+	reads := []*backgroundJob{e.maestro, e.brief, e.curator, e.goalReview, e.retro, e.cardSync}
+	for _, j := range e.designers {
+		reads = append(reads, j)
+	}
 	for _, j := range reads {
 		if j != nil {
 			j.cancel()

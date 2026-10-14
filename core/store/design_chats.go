@@ -160,6 +160,10 @@ func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
 	return &turns[0], nil
 }
 
+func (s *Store) PendingDesignTurns(ctx context.Context) ([]DesignTurn, error) {
+	return designTurns(ctx, s.db, `t.id IN (SELECT MIN(p.id) FROM design_turns p JOIN design_chats c ON c.id=p.chat_id WHERE p.answer IS NULL AND p.error='' AND c.goal_id IS NULL GROUP BY p.chat_id) ORDER BY t.id`)
+}
+
 func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) error {
 	res, err := s.db.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`, runID, id)
 	if err != nil {

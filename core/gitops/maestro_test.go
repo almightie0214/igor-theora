@@ -7,6 +7,39 @@ import (
 	"testing"
 )
 
+func TestDetachedTreeNames(t *testing.T) {
+	t.Parallel()
+	r, dir, base := repository(t)
+	ctx := context.Background()
+	for _, name := range []string{"maestro", "designer", "retro", "designer-3", "designer-12"} {
+		path := filepath.Join(dir, ".theora", "worktrees", name)
+		if err := r.AddWorktree(ctx, path, "", base); err != nil {
+			t.Fatal(name, err)
+		}
+		if branch := gitTest(t, path, "branch", "--show-current"); branch != "" {
+			t.Fatal("not detached", name, branch)
+		}
+		if err := r.RemoveWorktree(ctx, path, ""); err != nil {
+			t.Fatal(name, err)
+		}
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("worktree remains", name, err)
+		}
+		if _, err := os.Stat(path + ".owner"); !os.IsNotExist(err) {
+			t.Fatal("owner remains", name, err)
+		}
+	}
+	for _, name := range []string{"designer-0", "designer-03", "designer-x", "designer-", "designer--3", "designer-3x"} {
+		path := filepath.Join(dir, ".theora", "worktrees", name)
+		if err := r.AddWorktree(ctx, path, "", base); err == nil {
+			t.Fatal("invalid name accepted", name)
+		}
+		if err := r.RemoveWorktree(ctx, path, ""); err == nil {
+			t.Fatal("invalid deletion accepted", name)
+		}
+	}
+}
+
 func TestMaestroDetachedWorktreeOwnership(t *testing.T) {
 	t.Parallel()
 	r, dir, base := repository(t)
