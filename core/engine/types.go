@@ -214,6 +214,7 @@ type Engine struct {
 	authStamp               time.Time
 	authProvider            string
 	authStage               string
+	authModel               *Role // guarded by providerMu; nil uses settings
 	authNotified            map[int64]bool
 	judgeMu                 sync.Mutex
 	judgeStopped            bool   // a 401 stops judging until the key changes

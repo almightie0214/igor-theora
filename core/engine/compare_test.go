@@ -8,6 +8,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gate"
@@ -61,6 +62,83 @@ func checkCompareDone(t *testing.T, f *fixture, id, base, main string) {
 		if _, err := os.Lstat(name); !os.IsNotExist(err) {
 			t.Errorf("not collected: %s: %v", name, err)
 		}
+	}
+}
+
+func TestE2ECompareAuthWatchesArmProviders(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"error", "failed", "incomplete"} {
+		t.Run(status, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, nil, nil)
+			f.goalID = "theora-compare-auth"
+			primary, unlisted, failCalls := "codex", "xai", 1
+			if status == "incomplete" {
+				primary, unlisted, failCalls = "xai", "codex", 2
+			}
+			fallback := []codex.Target{{Provider: "claude", Model: "arm-fallback", Effort: "high"}}
+			meta := compareMeta{Source: "source/t1", Pair: 1, Base: f.base, Arm: "a",
+				Role: Role{Provider: primary, Model: "arm-a", ContextTokens: 166667, Fallback: fallback}}
+			data, err := json.Marshal(meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := graph.Task{GoalID: f.goalID, ID: "t1", Title: "Arm", Spec: "Implement", Status: graph.Pending, Touches: []string{"t1.txt"}, Compare: string(data)}
+			if err := f.db.AddGoal(f.ctx, graph.Goal{ID: f.goalID, Title: "Compare", Spec: "Auth"}, []graph.Task{task}, nil); err != nil {
+				t.Fatal(err)
+			}
+			stamp := f.clock.Now()
+			setAuthFileTime(t, f.dir, primary, stamp)
+			setAuthFileTime(t, f.dir, "claude", stamp)
+			f.provider.set("t1/arm-a", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if req.Provider != primary || !reflect.DeepEqual(req.Fallback, fallback) {
+					t.Error("arm request lost provider list", req.Provider, req.Fallback)
+				}
+				if n >= failCalls {
+					return writeSubmit("t1.txt", "authenticated\n"), nil
+				}
+				if status == "error" {
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "all arm providers rejected"}
+				}
+				return codex.Response{Status: status, Error: "all arm providers rejected"}, nil
+			})
+			f.until(func() bool {
+				return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/arm-a") == failCalls
+			})
+			implement := runsAt(f.runs("t1"), "implement")
+			if len(implement) != 1 || implement[0].Failure != graph.ProviderRejected || f.e.canStart() || readState(t, f).AuthPaused == nil {
+				t.Fatal("arm rejection did not durably pause admission", implement)
+			}
+			if paused := readState(t, f).AuthPaused; paused.Provider != primary {
+				t.Fatal("pause used configured provider instead of arm provider", paused)
+			}
+			setAuthFileTime(t, f.dir, unlisted, stamp.Add(time.Hour))
+			if f.e.canStart() {
+				t.Fatal("unlisted provider lifted arm pause")
+			}
+			setAuthFileTime(t, f.dir, "claude", stamp.Add(2*time.Hour))
+			if !f.e.canStart() || readState(t, f).AuthPaused != nil {
+				t.Fatal("arm-only fallback auth change did not lift admission pause")
+			}
+			// A subsequent reviewer rejection must not retain the arm's auth list.
+			f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "reviewer rejected"}
+				}
+				return passPacketReview(req), nil
+			})
+			f.until(func() bool { return f.task("t1").Status == graph.ReadyStatus && f.provider.count("t1/reviewer") == 1 })
+			setAuthFileTime(t, f.dir, "claude", stamp.Add(3*time.Hour))
+			if f.e.canStart() {
+				t.Fatal("arm list leaked into reviewer auth pause")
+			}
+			setAuthFileTime(t, f.dir, "codex", stamp.Add(4*time.Hour))
+			f.done()
+			if f.task("t1").Attempt != 1 || f.provider.count("t1/implementer") != 0 {
+				t.Fatal("auth failure consumed attempt or lost arm model", f.task("t1"))
+			}
+			checkCompareDone(t, f, "t1", f.base, f.base)
+		})
 	}
 }
 

@@ -50,6 +50,14 @@ func attemptModel(a *attemptState, s Settings, role string) Role {
 	return agentModel(s, role)
 }
 
+func (e *Engine) attemptProvider(a *attemptState, role string) observedProvider {
+	p := observedProvider{engine: e, task: a.task.GoalID + "/" + a.task.ID, run: a.runID, stage: a.stage}
+	if role == "implementer" && a.compare != nil {
+		p.model = &a.compare.Role
+	}
+	return p
+}
+
 func (e *Engine) attemptHead(ctx context.Context, a *attemptState) (string, error) {
 	if a.compare != nil {
 		return a.compare.Base, nil

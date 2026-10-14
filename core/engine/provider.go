@@ -19,6 +19,7 @@ type observedProvider struct {
 	task   string
 	run    int64
 	stage  string
+	model  *Role // non-settings role selected by a comparison arm
 }
 
 func (p observedProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
@@ -45,23 +46,23 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 	}
 	var rejected *codex.ErrProviderRejected
 	if errors.As(err, &rejected) {
-		e.observeAuth(p.task, p.run, p.stage, req.Provider, err)
+		e.observeAuth(p.task, p.run, p.stage, req.Provider, err, p.model)
 	} else if resp.Status == "failed" && resp.ErrorCode != "context_length_exceeded" {
-		e.observeAuth(p.task, p.run, p.stage, req.Provider, errors.New(resp.Error))
+		e.observeAuth(p.task, p.run, p.stage, req.Provider, errors.New(resp.Error), p.model)
 	}
 	return resp, err
 }
 
 // All auth state is accessed while holding providerMu.
-func (e *Engine) observeAuth(task string, run int64, stage, provider string, cause error) {
-	e.stopForAuth(task, run, stage, provider, cause)
+func (e *Engine) observeAuth(task string, run int64, stage, provider string, cause error, models ...*Role) {
+	e.stopForAuth(task, run, stage, provider, cause, models...)
 	if e.authNotified == nil {
 		e.authNotified = make(map[int64]bool)
 	}
 	e.authNotified[run] = true
 }
 
-func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
+func (e *Engine) pauseAuth(task string, run int64, stage string, cause error, models ...*Role) {
 	// The request already paused admission. Cleanup may arrive after the file
 	// changed and canStart lifted that pause; do not pause again for this run.
 	if e.authNotified[run] {
@@ -90,10 +91,13 @@ func (e *Engine) pauseAuth(task string, run int64, stage string, cause error) {
 	if stage == "retro" {
 		provider = roles.Retro.Provider
 	}
-	e.stopForAuth(task, run, stage, provider, cause)
+	if len(models) > 0 && models[0] != nil {
+		provider = models[0].Provider
+	}
+	e.stopForAuth(task, run, stage, provider, cause, models...)
 }
 
-func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cause error) {
+func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cause error, models ...*Role) {
 	if e.authPaused {
 		return
 	}
@@ -103,6 +107,10 @@ func (e *Engine) stopForAuth(task string, run int64, stage, provider string, cau
 	e.authPaused = true
 	e.authProvider = provider
 	e.authStage = stage
+	e.authModel = nil
+	if len(models) > 0 {
+		e.authModel = models[0]
+	}
 	e.authStamp = e.authTime()
 	e.stateAuth(true, provider)
 	e.deps.Logger.Warn("provider rejected; fix auth (theora login) or roles model, then restart theora run", "task", task, "run", run, "stage", stage, "error", cause.Error())
@@ -120,6 +128,9 @@ func (e *Engine) authTime() time.Time {
 }
 
 func (e *Engine) authRole() Role {
+	if e.authModel != nil {
+		return *e.authModel
+	}
 	roles := e.settings().Roles
 	switch e.authStage {
 	case "review", "release", "land", "goal_review", "design_review":

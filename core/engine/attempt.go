@@ -448,7 +448,11 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 	err = errors.Join(err, e.closeStage(ctx, a, cause, patch))
 	if kind == graph.ProviderRejected {
 		e.providerMu.Lock()
-		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause)
+		var model *Role
+		if a.stage == "implement" && a.compare != nil {
+			model = &a.compare.Role
+		}
+		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, failedRun, a.stage, cause, model)
 		e.providerMu.Unlock()
 	}
 	return outcome{event: event, err: err}

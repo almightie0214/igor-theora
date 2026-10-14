@@ -104,7 +104,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
 		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
 		RunID:    strconv.FormatInt(a.runID, 10), TempDir: e.runTemp(a.runID, role), RunAllow: s.RunAllow, Clock: e.deps.Clock,
-		Provider: observedProvider{e, a.task.GoalID + "/" + a.task.ID, a.runID, a.stage}, Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
+		Provider: e.attemptProvider(a, role), Logger: e.deps.Logger.With("task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", a.stage),
 		Limits: agent.Limits{MaxTotalTokens: l.MaxTotalTokens, MaxInputChars: model.ContextTokens * 12 / 5,
 			NoProgressWindow: l.NoProgressWindow, MaxRunDuration: l.MaxRunDuration, RunTimeout: l.RunTimeout},
 		CheckSubmit: func() error { return e.checkBudgetWorktree(ctx, a) },
