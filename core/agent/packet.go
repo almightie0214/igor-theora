@@ -28,6 +28,7 @@ type PacketInput struct {
 	CodeBudget                                             string
 	SyncReview                                             string
 	UnchangedFix                                           bool
+	GateAbsent                                             bool
 }
 
 type PacketDependency struct{ Title, MergedCommit string }
@@ -55,7 +56,7 @@ func BuildPacket(in PacketInput) string {
 		fmt.Fprintf(&b, "\nDependency: %s; merged_commit: %s\n", dep.Title, dep.MergedCommit)
 	}
 	fmt.Fprintf(&b, "\n# Repository\n\nbase_commit: %s\nIntegration branch: %s\nGate commands:\n", in.BaseCommit, in.Branch)
-	writeCommands(&b, in.GateCommands)
+	in = writePacketGate(&b, in)
 	b.WriteString("\nrun_allow:\n")
 	writeCommands(&b, in.RunAllow)
 	if in.Role == "reviewer" {
@@ -97,6 +98,16 @@ func BuildPacket(in PacketInput) string {
 		b.WriteString("\n# Finish\n\n작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`를 호출한다.\n")
 	}
 	return b.String()
+}
+
+func writePacketGate(b *strings.Builder, in PacketInput) PacketInput {
+	if in.GateAbsent {
+		b.WriteString("(없음: theora.gate.json이 base에 없다)\n")
+		in.GateSummary = "theora.gate.json 없음: 이 저장소에는 검사 명령이 없다. 검사 결과 없이 diff만으로 판정한다."
+	} else {
+		writeCommands(b, in.GateCommands)
+	}
+	return in
 }
 
 func writeAllowedChanges(b *strings.Builder, in PacketInput) {

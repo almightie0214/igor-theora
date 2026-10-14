@@ -58,7 +58,7 @@ func TestGateCommand(t *testing.T) {
 			switch mode {
 			case "fail":
 				wantCode, wantExit = 1, 7
-			case "missing", "invalid":
+			case "invalid":
 				wantCode = 2
 			case "start-failure":
 				commands[0] = []string{filepath.Join(dir, "absent-executable")}
@@ -88,8 +88,32 @@ func TestGateCommand(t *testing.T) {
 				}
 				return // No argv exists to execute or report for a missing/invalid file.
 			}
+			if mode == "missing" {
+				if out != "theora.gate.json 없음: 검사 없음\n" || stderr != "" {
+					t.Fatalf("missing file: out=%q stderr=%q", out, stderr)
+				}
+				return
+			}
 			assertGateCommandOutput(t, mode, dir, commands, wantExit, out, stderr)
 		})
+	}
+}
+
+func TestGateCommandWithoutFile(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	dir := t.TempDir()
+	code, out, stderr := invoke(t, dir, "gate")
+	if code != 0 || out != "theora.gate.json 없음: 검사 없음\n" || stderr != "" {
+		t.Fatalf("absent gate: %d %q %q", code, out, stderr)
+	}
+	for _, data := range []string{`{`, `{"commands":[]}`} {
+		writeTestFile(t, filepath.Join(dir, "theora.gate.json"), data)
+		code, out, stderr = invoke(t, dir, "gate")
+		if code != 2 || out != "" || !strings.Contains(stderr, "parse theora.gate.json") {
+			t.Fatalf("invalid gate: %d %q %q", code, out, stderr)
+		}
 	}
 }
 

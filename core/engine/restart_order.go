@@ -89,13 +89,25 @@ func checkRunLink(runs []store.Run, i int) error {
 			return fmt.Errorf("run %d has no fix trigger", run.ID)
 		}
 	}
-	if run.Stage == "review" && prev.Stage == "capture" && !unchangedReviewFix(runs[:i]) {
+	return checkCaptureLink(runs, i)
+}
+
+func checkCaptureLink(runs []store.Run, i int) error {
+	run, prev := runs[i], runs[i-1]
+	if run.Stage == "review" && prev.Stage == "capture" && !captureWithoutGate(prev) && !unchangedReviewFix(runs[:i]) {
 		return fmt.Errorf("run %d review skipped gate outside unchanged review fix", run.ID)
 	}
 	if run.Stage == "merge" && prev.Stage == "capture" && !unchangedMergedFix(runs[:i]) {
 		return fmt.Errorf("run %d merge skipped gate and review outside unchanged merged fix", run.ID)
 	}
 	return nil
+}
+
+func captureWithoutGate(run store.Run) bool {
+	var value struct {
+		Gate string `json:"gate"`
+	}
+	return run.Stage == "capture" && json.Unmarshal([]byte(run.Result), &value) == nil && value.Gate == "absent"
 }
 
 func unchangedMergedFix(runs []store.Run) bool {
@@ -177,6 +189,9 @@ func validAttemptStep(prev, run store.Run) bool {
 	}
 	if run.Round != prev.Round {
 		return false
+	}
+	if run.Stage == "review" && captureWithoutGate(prev) && prev.Status == "succeeded" {
+		return true
 	}
 	return validStageStep(prev, run)
 }
