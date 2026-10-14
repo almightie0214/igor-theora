@@ -95,7 +95,7 @@ func (e *Engine) agentSpec(ctx context.Context, a *attemptState, role string) ag
 }
 
 func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string, s Settings) agent.Spec {
-	model := agentModel(s, role)
+	model := attemptModel(a, s, role)
 	writer := role == "implementer" || role == "curator"
 	a.packet.Role, a.packet.Round = role, a.round
 	l := s.Limits

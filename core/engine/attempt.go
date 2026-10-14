@@ -19,6 +19,8 @@ import (
 
 type attemptState struct {
 	task                                      graph.Task
+	compare                                   *compareMeta
+	compareErr                                error
 	worktree, branch, base, candidate, merged string
 	round                                     int
 	packet                                    agent.PacketInput
@@ -79,7 +81,9 @@ func (e *Engine) newAttempt(task graph.Task, prior *attemptState) *attemptState 
 		return prior
 	}
 	path, branch := e.taskTree(task, task.Attempt)
-	return &attemptState{task: task, round: 1, worktree: path, branch: branch}
+	a := &attemptState{task: task, round: 1, worktree: path, branch: branch}
+	a.compare, a.compareErr = readCompare(task.Compare)
+	return a
 }
 
 func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptState) outcome {
@@ -89,13 +93,18 @@ func (e *Engine) attempt(ctx context.Context, task graph.Task, prior *attemptSta
 func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare bool) error {
 	var err error
 	if prepare {
-		err = e.stage(ctx, a, "prepare", func() error { return e.prepare(ctx, a) })
+		err = e.stage(ctx, a, "prepare", func() error {
+			if a.compareErr != nil {
+				return a.compareErr
+			}
+			return e.prepare(ctx, a)
+		})
 	}
 	for err == nil {
 		if a.entry != "merge" {
 			err = e.rounds(ctx, a)
 		}
-		if err != nil {
+		if err != nil || a.compare != nil {
 			break
 		}
 		err = e.stage(ctx, a, "merge", func() error { return e.merge(ctx, a) })
@@ -119,6 +128,9 @@ func (e *Engine) runAttemptStages(ctx context.Context, a *attemptState, prepare 
 
 func (e *Engine) runAttempt(ctx context.Context, a *attemptState, prepare bool) outcome {
 	err := e.runAttemptStages(ctx, a, prepare)
+	if err == nil && a.compare != nil {
+		return outcome{event: graph.Event{Kind: graph.ReviewPassed, Commit: a.candidate}}
+	}
 	if a.merged != "" && err == nil {
 		return outcome{event: graph.Event{Kind: graph.AttemptMerged, Commit: a.merged}}
 	}

@@ -249,6 +249,7 @@ type fixture struct {
 	ctx           context.Context
 	cancel        context.CancelFunc
 	dir, base     string
+	goalID        string
 	fixtureRemote string
 	db            *store.Store
 	git           Git
@@ -275,7 +276,7 @@ func newGitFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge) *fixtur
 func newConfiguredFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, issue int, real bool) *fixture {
 	dir := t.TempDir()
 	ctx, cancel := context.WithCancel(context.Background())
-	f := &fixture{t: t, ctx: ctx, cancel: cancel, dir: dir, clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}}
+	f := &fixture{t: t, ctx: ctx, cancel: cancel, dir: dir, goalID: "g1", clock: newClock(), provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}}, log: &testLog{}}
 	f.woken = make(chan struct{}, 1)
 	if real {
 		f.openGit()
@@ -440,14 +441,14 @@ func repoFromGit(g Git) *gitops.Repo {
 func (g *pushGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
 
 func (f *fixture) task(id string) graph.Task {
-	task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: "g1", ID: id})
+	task, err := f.db.Task(context.Background(), graph.TaskRef{GoalID: f.goalID, ID: id})
 	if err != nil {
 		f.t.Fatal(err)
 	}
 	return task
 }
 func (f *fixture) runs(id string) []store.Run {
-	runs, err := f.db.Runs(context.Background(), graph.TaskRef{GoalID: "g1", ID: id}, nil)
+	runs, err := f.db.Runs(context.Background(), graph.TaskRef{GoalID: f.goalID, ID: id}, nil)
 	if err != nil {
 		f.t.Fatal(err)
 	}
@@ -549,7 +550,7 @@ func (f *fixture) until(check func() bool) {
 }
 func (f *fixture) done() {
 	f.until(func() bool {
-		tasks, err := f.db.Tasks(f.ctx, "g1")
+		tasks, err := f.db.Tasks(f.ctx, f.goalID)
 		if err != nil {
 			f.t.Fatal(err)
 		}

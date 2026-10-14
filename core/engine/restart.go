@@ -80,8 +80,11 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	if last.Stage == "prepare" {
 		return nil, nil
 	}
-	path, branch := e.taskTree(task, task.Attempt)
-	a := &attemptState{task: task, worktree: path, branch: branch, round: last.Round}
+	a := e.newAttempt(task, nil)
+	if a.compareErr != nil {
+		return nil, a.compareErr
+	}
+	a.round = last.Round
 	start := latestPrepareIndex(runs)
 	if err := checkImplementOrder(runs[start:]); err != nil {
 		return nil, err

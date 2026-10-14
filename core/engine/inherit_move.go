@@ -294,7 +294,11 @@ func moveOutputs(from, to string) error {
 }
 
 func (e *Engine) mergeIfMoved(ctx context.Context, repo Git, a *attemptState, worktree, recordedBase string) (bool, string, error) {
-	note, err := e.inspectHead(ctx, repo, a.task.GoalID, worktree, recordedBase)
+	head, err := e.attemptHead(ctx, a)
+	if err != nil {
+		return false, "", err
+	}
+	note, err := e.inspectHead(ctx, repo, head, worktree, recordedBase)
 	if err != nil {
 		return false, "", err
 	}

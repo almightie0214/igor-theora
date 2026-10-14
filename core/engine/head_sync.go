@@ -24,11 +24,7 @@ type headSyncCheck struct {
 
 // inspectHead leaves edits and active merges alone. Conflict on a clean tree
 // is aborted here; capture is the place that opens a conflict round.
-func (e *Engine) inspectHead(ctx context.Context, repo Git, goal, worktree, base string) (*headSyncNote, error) {
-	head, err := e.goalHead(ctx, goal)
-	if err != nil {
-		return nil, err
-	}
+func (e *Engine) inspectHead(ctx context.Context, repo Git, head, worktree, base string) (*headSyncNote, error) {
 	note := &headSyncNote{From: base, To: head, Outcome: "same"}
 	if head == base {
 		return note, nil
@@ -73,7 +69,11 @@ func (e *Engine) syncOpeningImplement(ctx context.Context, a *attemptState) erro
 	if err != nil {
 		return err
 	}
-	note, err := e.inspectHead(ctx, repo, a.task.GoalID, a.worktree, a.base)
+	head, err := e.attemptHead(ctx, a)
+	if err != nil {
+		return err
+	}
+	note, err := e.inspectHead(ctx, repo, head, a.worktree, a.base)
 	if err != nil {
 		return err
 	}

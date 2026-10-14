@@ -79,6 +79,8 @@ CREATE TABLE IF NOT EXISTS run_control (
    - 예: 서로 독립인 A(T-1)·B(T-2)·C(T-3)에서 B에 줄을 두면 A와 B가 돌고 C는 돌지 않는다.
    - 줄을 둔 뒤 등록된 Goal은 seq가 더 커서 범위 밖이다. 같은 range 안의 시작 순서는 지금의 admission 순서 그대로다.
 
+   실행 범위가 비교 쌍의 ready arm 일부만 덮으면 그 쌍은 시작하지 않는다 (범위를 넓히거나 한쪽만 시작하지 않는다).
+
 3. **mode별 허용과 슬롯.**
 
    | | 새 attempt | 이어 가기 (`continued`) | Goal review 시작 | Maestro·curator 시작, 설계 발행 | brief |

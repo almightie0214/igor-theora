@@ -280,7 +280,3 @@ func validateLimits(l Limits) error {
 	}
 	return nil
 }
-
-func ref(task graph.Task) graph.TaskRef {
-	return graph.TaskRef{GoalID: task.GoalID, ID: task.ID, Touches: task.Touches}
-}

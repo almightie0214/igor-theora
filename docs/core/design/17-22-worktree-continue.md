@@ -59,6 +59,8 @@ prepare(§4.3-1)는 history(§7.7)를 읽은 뒤, 새 worktree를 만들기 전�
 
 **round 1 capture.** 이어받은 attempt의 round 1 capture에서 새 변경이 없으면 worktree HEAD가 base와 다를 때 그 HEAD가 candidate다 (fix round의 "직전 candidate 그대로"와 같다). 같으면 `empty_candidate`다.
 
+비교 attempt는 이어받기·재시작에서도 head를 `compare.base`로 고정하므로 main의 뒤 commit을 동기화하지 않는다.
+
 #### 17.22-5 대화를 이을지는 실패 종류가 정한다
 
 이어받은 attempt의 round 1 implement는 아래 표를 따른다. "이어 감"은 이전 attempt의 가장 최근 `model_request`가 있는 implement run에서 §17.2의 방법(같은 코드)으로 대화를 복원해 Prior로 쓰는 것이다 (새 attempt라 예산은 새로 시작하고, 첫 응답은 §17.2처럼 `Output`만 예산에 든다). 복원할 implement run이 없거나 복원이 실패하면 "새 대화"로 한다 (WARN. 이어받은 worktree는 그대로 쓴다).

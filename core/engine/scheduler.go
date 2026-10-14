@@ -95,20 +95,7 @@ func (e *Engine) admit(ctx context.Context) error {
 	candidates, occupied = e.controlCandidates(ready, running)
 	limits = e.settings().Limits
 	slots := limits.MaxParallelTasks - len(occupied)
-	for _, r := range graph.Startable(candidates, occupied, limits.SharedPaths) {
-		if slots <= 0 || !e.canStart() {
-			break
-		}
-		key := taskKey{r.GoalID, r.ID}
-		if a := e.continued[key]; a != nil {
-			delete(e.continued, key)
-			e.launch(ctx, a.task, a)
-		} else if err := e.start(ctx, r); err != nil {
-			return err
-		}
-		slots--
-	}
-	return nil
+	return e.startCandidates(ctx, ready, graph.Startable(candidates, occupied, limits.SharedPaths), slots)
 }
 
 // startAncillary admits the non-Task roles before the Task occupancy snapshot.
@@ -305,7 +292,7 @@ func (e *Engine) collect(ctx context.Context) error {
 		select {
 		case result := <-j.done:
 			delete(e.active, key)
-			if result.err != nil && result.event.Kind != graph.AttemptMerged {
+			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
 				return result.err
 			}
 			if e.stopping && result.event.Failure == graph.Interrupted {
@@ -315,7 +302,7 @@ func (e *Engine) collect(ctx context.Context) error {
 				return err
 			}
 			e.mergedIssue(ctx, j.task, result.event)
-			if result.event.Kind == graph.AttemptMerged {
+			if result.event.Kind == graph.AttemptMerged || result.event.Kind == graph.ReviewPassed {
 				path, branch := e.taskTree(j.task, j.task.Attempt)
 				if err := e.finish(ctx, &attemptState{task: j.task, worktree: path, branch: branch}); err != nil {
 					return err
