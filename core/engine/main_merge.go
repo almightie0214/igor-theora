@@ -12,8 +12,9 @@ import (
 )
 
 type mergeValidated struct {
-	Head   string `json:"head"`
-	Commit string `json:"commit"`
+	Head    string       `json:"head"`
+	Commit  string       `json:"commit"`
+	Measure *lineMeasure `json:"measure,omitempty"`
 }
 
 func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head string) (bool, error) {
@@ -26,6 +27,9 @@ func (e *Engine) finishPublished(ctx context.Context, a *attemptState, head stri
 		if included {
 			// This run also needs durable evidence if its result write is interrupted.
 			if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": v}); err != nil {
+				return false, err
+			}
+			if err := e.publishLineSteps(ctx, a.runID, head); err != nil {
 				return false, err
 			}
 			result := a.result.(*mergeResult)

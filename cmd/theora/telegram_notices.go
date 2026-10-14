@@ -69,6 +69,15 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		result = append(result, telegramMaestroNotices(n, tasksByRef[n.Task.GoalID+"/"+n.Task.ID])...)
 	}
+	steps, err := s.LineSteps(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, step := range steps {
+		if step.To > step.From {
+			result = append(result, telegramNotice{task: step.Task, key: "structure:" + step.Key + ":" + step.Commit, text: fmt.Sprintf("📐 구조 검토 %s (T-%d)", step.Text(), step.TaskSeq)})
+		}
+	}
 	return result, nil
 }
 

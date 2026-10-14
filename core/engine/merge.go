@@ -101,7 +101,10 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 			return err
 		}
 		result.New = next
-		note := mergeValidated{Head: head, Commit: next}
+		if err := e.publishLineSteps(ctx, a.runID, head); err != nil {
+			return err
+		}
+		note := mergeValidated{Head: head, Commit: next, Measure: landingMeasure(a.lineMeasure)}
 		if err := e.writeNote(ctx, a.runID, map[string]any{"merge_validated": note}); err != nil {
 			return err
 		}
@@ -109,7 +112,7 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 		if err := e.deps.Git.PushCommit(ctx, remote, next, e.deps.Branch); err == nil {
 			a.merged = next
 			e.statePush(false)
-			return nil
+			return e.publishLineSteps(ctx, a.runID, next)
 		} else {
 			code := pushExitCode(err)
 			result.PushError = &code
@@ -122,6 +125,9 @@ func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 func (e *Engine) integrationCandidate(ctx context.Context, a *attemptState, head string, gateRerun *bool) (string, error) {
 	fast := head == a.base && !a.mergedGateDue
 	if fast {
+		if err := e.fastLineMeasure(ctx, a); err != nil {
+			return "", err
+		}
 		grants, err := e.lineGrants(ctx, a.task)
 		if err != nil {
 			return "", err

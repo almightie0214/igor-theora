@@ -31,6 +31,7 @@ type Git interface {
 	BranchExists(context.Context, string) (bool, error)
 	Carry(context.Context, string, string, string, int) (string, error)
 	CommitParents(context.Context, string) ([]string, error)
+	FirstParents(context.Context, string) ([]string, error)
 	ConflictFiles(context.Context, string) ([]string, error)
 	Confirmed(context.Context, string, string) bool
 	DeleteTaskBranch(context.Context, string) error

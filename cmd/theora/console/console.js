@@ -197,7 +197,7 @@ function bindHalt() {
  for(const name of ['pointerup','pointerleave','pointercancel','keyup','blur'])button.addEventListener(name,cancelHalt);
 }
 function paintInbox(d) {
- const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
+ const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',structure:'📐 구조 검토',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
  $('inbox-count').textContent=d.inbox.length;
  $('inbox').innerHTML=d.inbox.map(n=>{
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;

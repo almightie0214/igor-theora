@@ -72,6 +72,9 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err := consoleMaestroInbox(ctx, s, &d, notices, closed); err != nil {
 		return d, err
 	}
+	if err := consoleStructureInbox(ctx, s, &d); err != nil {
+		return d, err
+	}
 	if d.Judge, err = judgeView(ctx, s, cfg.Judge, project, time.Now()); err != nil {
 		return d, err
 	}
