@@ -5,6 +5,7 @@ theora init [--project <dir>] [--branch main]   .theora/config/theora.json 생�
 theora login [--provider codex|claude|xai]      codex(기본)는 §8.1 PKCE 로그인. claude는 PKCE, xai는 device flow 직접 로그인 (§17.12). URL을 stdout에 쓰고 xai는 코드도 쓴다. 이미 연결돼 있어도 다음 계정을 추가한다 (§17.14-1). --account는 받지 않는다
 theora logout [--provider codex|claude|xai] [--account <key>]  그 계정의 인증 파일을 지우고 목록에서 뺀다. --account 기본값은 <provider>. 표시 파일은 남긴다 (§17.14-1)
 theora goal add <goal.json>                     Goal과 Task를 등록 (id 중복이면 거부, 부분 등록 없음; Task 2개 이상이고 goal-review가 없으면 마지막 리뷰 Task와 전부에 대한 의존을 덧붙임)
+theora compare add <plan.json>                  원 Task의 병합 attempt base에서 arm별 비교 Goal 등록, issue·goal-review·병합 없음 (docs/design/model-compare.md §2-4)
 theora goal stop <goal>                         새 attempt·Goal review를 막음. 진행 중 attempt는 끝까지. 출력 G-<seq> <goal> stopped, 반복 exit 0, 없음·끝난 Goal exit 2
 theora goal start <goal>                        새 Task 시작 허용. 출력 G-<seq> <goal> started, 반복 exit 0, 없음·끝난 Goal exit 2
 theora goal issue <goal>                        issue 사본이 없으면 생성(12초 간격 최대 5번), 있으면 번호 출력

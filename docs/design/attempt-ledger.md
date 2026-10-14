@@ -151,3 +151,7 @@ G-154/T-370   1        codex/gpt-6.1-sol  2       merged           3         1  
 - Task별 모델 지정, 자동 라우팅, Jev 질문 — 이 표로 라벨을 모은 뒤 별도 설계.
 - 콘솔 화면 (CLI `--json`으로 충분. 필요하면 콘솔 Goal에서).
 - 과거 `goal update`로 바뀐 spec의 시점별 보존.
+
+## 변경 (model-compare)
+
+`AttemptRow`와 `retro attempts` 표에 `source`·`arm` 열을 더한다. 값은 `tasks.compare` JSON의 원 Task(`<goal>/<task>`)와 arm 이름이며, 보통 Task는 둘 다 빈 문자열이다. 비교 attempt의 마지막 `review` run이 `succeeded`이면 기존 merge 판정보다 먼저 outcome을 `passed`로 한다. 비교 attempt는 리뷰 PASS에서 병합 없이 끝나므로 `merged`와 구분한다. 그 밖의 결과·집계·기간 선택 규칙은 그대로다 (model-compare §2-5).

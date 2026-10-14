@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"testing"
@@ -142,6 +143,60 @@ func checkAttemptWindow(t *testing.T) {
 	}
 	if rows := ledgerRead(t, s, ledgerAt(200), ledgerAt(300)); rows == nil || len(rows) != 0 {
 		t.Fatalf("empty rows: %+v", rows)
+	}
+}
+
+func TestAttemptLedgerCompareRows(t *testing.T) {
+	for _, tc := range []struct {
+		name, meta, want string
+		runs             []Run
+	}{
+		{"compare pass", `{"source":"original/work","arm":"a"}`, "passed", []Run{{Stage: "review", Status: "failed", Failure: graph.ReviewRejected}, {Stage: "review"}}},
+		{"last review fails", `{"source":"original/work","arm":"b"}`, "review_rejected", []Run{{Stage: "review"}, {Stage: "review", Status: "failed", Failure: graph.ReviewRejected}}},
+		{"last review running", `{"source":"original/work","arm":"b"}`, "open", []Run{{Stage: "review"}, {Stage: "review", Status: "running"}}},
+		{"last review interrupted", `{"source":"original/work","arm":"b"}`, "open", []Run{{Stage: "review"}, {Stage: "review", Status: "interrupted", Failure: graph.Interrupted}}},
+		{"pass precedes merge rule", `{"source":"original/work","arm":"a"}`, "passed", []Run{{Stage: "review"}, {Stage: "merge"}}},
+		{"compare no review", `{"source":"original/work","arm":"a"}`, "gate_failed", []Run{{Stage: "gate", Status: "failed", Failure: graph.GateFailed}}},
+		{"ordinary merged", "", "merged", []Run{{Stage: "review"}, {Stage: "merge"}}},
+		{"ordinary reviewed", "", "open", []Run{{Stage: "review"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			retroTaskRow(t, s, "theora-compare-x", "work", "running", 1, `[]`)
+			if _, err := s.db.Exec("UPDATE tasks SET compare=?,attempt=1 WHERE goal_id='theora-compare-x'", tc.meta); err != nil {
+				t.Fatal(err)
+			}
+			for i, r := range tc.runs {
+				r.GoalID, r.TaskID, r.Attempt = "theora-compare-x", "work", 1
+				r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
+				ledgerRun(t, s, r)
+			}
+			rows := ledgerRead(t, s, ledgerAt(0), ledgerAt(300))
+			if len(rows) != 1 || rows[0].Outcome != tc.want {
+				t.Fatalf("rows: %+v; want %s", rows, tc.want)
+			}
+			if tc.meta == "" {
+				if rows[0].Source != "" || rows[0].Arm != "" {
+					t.Fatalf("ordinary labels: %+v", rows[0])
+				}
+			} else {
+				var labels struct{ Source, Arm string }
+				if err := json.Unmarshal([]byte(tc.meta), &labels); err != nil {
+					t.Fatal(err)
+				}
+				if rows[0].Source != labels.Source || rows[0].Arm != labels.Arm {
+					t.Fatalf("compare labels: %+v", rows[0])
+				}
+			}
+			data, err := json.Marshal(rows)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var decoded []AttemptRow
+			if err := json.Unmarshal(data, &decoded); err != nil || !reflect.DeepEqual(rows, decoded) {
+				t.Fatalf("JSON round trip: %+v %v", decoded, err)
+			}
+		})
 	}
 }
 

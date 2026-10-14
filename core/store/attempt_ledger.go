@@ -15,6 +15,8 @@ import (
 type AttemptRow struct {
 	Goal         string    `json:"goal"`
 	Task         string    `json:"task"`
+	Source       string    `json:"source"`
+	Arm          string    `json:"arm"`
 	GoalSeq      int       `json:"goal_seq"`
 	TaskSeq      int       `json:"task_seq"`
 	Attempt      int       `json:"attempt"`
@@ -42,6 +44,13 @@ type attemptTask struct {
 	row     AttemptRow
 	status  string
 	attempt int
+	compare bool
+}
+
+type attemptRow struct {
+	AttemptRow
+	compare    bool
+	lastReview string
 }
 
 type attemptTaskKey struct{ goal, task string }
@@ -84,7 +93,7 @@ func (s *Store) AttemptLedger(ctx context.Context, since, until time.Time) (ledg
 }
 
 func readAttemptTasks(ctx context.Context, tx *sql.Tx) (map[attemptTaskKey]attemptTask, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,COALESCE(g.seq,0),COALESCE(t.seq,0),t.status,t.attempt,t.spec,
+	rows, err := tx.QueryContext(ctx, `SELECT t.goal_id,t.id,COALESCE(g.seq,0),COALESCE(t.seq,0),t.status,t.attempt,t.spec,t.compare,
 		json_array_length(t.touches),json_array_length(t.allowed),
 		(SELECT COUNT(*) FROM task_edges e WHERE e.goal_id=t.goal_id AND e.to_task=t.id)
 		FROM tasks t JOIN goals g ON g.id=t.goal_id WHERE g.id NOT IN `+reservedGoals)
@@ -95,10 +104,17 @@ func readAttemptTasks(ctx context.Context, tx *sql.Tx) (map[attemptTaskKey]attem
 	tasks := make(map[attemptTaskKey]attemptTask)
 	for rows.Next() {
 		var task attemptTask
-		var spec string
+		var spec, meta string
 		r := &task.row
-		if err := rows.Scan(&r.Goal, &r.Task, &r.GoalSeq, &r.TaskSeq, &task.status, &task.attempt, &spec, &r.Touches, &r.Allowed, &r.Deps); err != nil {
+		if err := rows.Scan(&r.Goal, &r.Task, &r.GoalSeq, &r.TaskSeq, &task.status, &task.attempt, &spec, &meta, &r.Touches, &r.Allowed, &r.Deps); err != nil {
 			return nil, fmt.Errorf("read attempt task: %w", err)
+		}
+		if meta != "" {
+			var labels struct{ Source, Arm string }
+			if err := json.Unmarshal([]byte(meta), &labels); err != nil {
+				return nil, fmt.Errorf("attempt task %s/%s compare: %w", r.Goal, r.Task, err)
+			}
+			r.Source, r.Arm, task.compare = labels.Source, labels.Arm, true
 		}
 		r.SpecChars = utf8.RuneCountInString(spec)
 		tasks[attemptTaskKey{r.Goal, r.Task}] = task
@@ -112,7 +128,7 @@ func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]a
 		return nil, fmt.Errorf("query attempt runs: %w", err)
 	}
 	defer rows.Close()
-	var ledger []AttemptRow
+	var ledger []attemptRow
 	for rows.Next() {
 		run, err := scanRun(rows)
 		if err != nil {
@@ -120,7 +136,7 @@ func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]a
 		}
 		if len(ledger) == 0 || !ledger[len(ledger)-1].contains(run) {
 			task := tasks[attemptTaskKey{run.GoalID, run.TaskID}]
-			row := task.row
+			row := attemptRow{AttemptRow: task.row, compare: task.compare}
 			row.Attempt, row.Models, row.Outcome = run.Attempt, []string{}, "interrupted"
 			if (task.status == "ready" || task.status == "running") && task.attempt == run.Attempt {
 				row.Outcome = "open"
@@ -131,14 +147,21 @@ func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]a
 			return nil, err
 		}
 	}
-	return ledger, rows.Err()
+	result := make([]AttemptRow, 0, len(ledger))
+	for _, row := range ledger {
+		if row.compare && row.lastReview == "succeeded" {
+			row.Outcome = "passed"
+		}
+		result = append(result, row.AttemptRow)
+	}
+	return result, rows.Err()
 }
 
 func (r AttemptRow) contains(run Run) bool {
 	return r.Goal == run.GoalID && r.Task == run.TaskID && r.Attempt == run.Attempt
 }
 
-func (r *AttemptRow) addRun(run Run, until time.Time) error {
+func (r *attemptRow) addRun(run Run, until time.Time) error {
 	if r.FirstRun.IsZero() || run.StartedAt.Before(r.FirstRun) {
 		r.FirstRun = run.StartedAt
 	}
@@ -174,7 +197,7 @@ func (r *AttemptRow) addRun(run Run, until time.Time) error {
 	return r.addRunOutcome(run)
 }
 
-func (r *AttemptRow) addRunOutcome(run Run) error {
+func (r *attemptRow) addRunOutcome(run Run) error {
 	var result struct {
 		Verdict  string            `json:"verdict"`
 		Findings []json.RawMessage `json:"findings"`
@@ -185,6 +208,9 @@ func (r *AttemptRow) addRunOutcome(run Run) error {
 		}
 	}
 	if run.Stage == "review" {
+		if r.compare {
+			r.lastReview = run.Status
+		}
 		r.Findings += len(result.Findings)
 	}
 	if run.Status == "succeeded" && (run.Stage == "merge" || run.Stage == "goal_review" && result.Verdict == "pass") {
