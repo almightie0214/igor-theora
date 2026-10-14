@@ -30,7 +30,7 @@ func TestTellRepliesDoNotConsumeAutomaticMaestroLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 		f.waitJobs()
-		if err := f.e.collectMaestro(); err != nil {
+		if err := collectBackground(&f.e.maestro); err != nil {
 			t.Fatal(err)
 		}
 	}

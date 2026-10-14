@@ -193,16 +193,16 @@ type Engine struct {
 	mu, mergeMu, providerMu sync.Mutex
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
-	maestro                 *maestroJob
-	brief                   *maestroJob
-	designer                *maestroJob
-	retro                   *maestroJob
-	cardSync                *maestroJob
+	maestro                 *backgroundJob
+	brief                   *backgroundJob
+	designer                *backgroundJob
+	retro                   *backgroundJob
+	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex
 	cardRetry               map[string]time.Time
-	goalReview              *maestroJob
-	curator                 *maestroJob // one digest run outside the attempt slots
+	goalReview              *backgroundJob
+	curator                 *backgroundJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job
 	continued               map[taskKey]*attemptState
 	touchWaits              map[string][]string // this tick's write-only observation, guarded by mu

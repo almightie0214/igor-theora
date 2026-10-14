@@ -90,7 +90,7 @@ func (e *Engine) startRetro(ctx context.Context) error {
 	}
 	spec := e.agentSpecWith(ctx, a, "retro", s)
 	workCtx, cancel := context.WithCancel(ctx)
-	j := &maestroJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
+	j := &backgroundJob{cancel: cancel, done: make(chan error, 1), runID: a.runID}
 	e.retro = j
 	go func() { defer cancel(); j.done <- e.runRetro(workCtx, a, spec, runs, s.Limits.SharedPaths); e.Wake() }()
 	return nil
@@ -144,19 +144,6 @@ func (e *Engine) runRetro(ctx context.Context, a *attemptState, spec agent.Spec,
 		return e.writeRetroCards(id, a.result.(retroResult))
 	}
 	return nil
-}
-
-func (e *Engine) collectRetro() error {
-	if e.retro == nil {
-		return nil
-	}
-	select {
-	case err := <-e.retro.done:
-		e.retro = nil
-		return err
-	default:
-		return nil
-	}
 }
 
 func (e *Engine) resetRetro(ctx context.Context) error {
