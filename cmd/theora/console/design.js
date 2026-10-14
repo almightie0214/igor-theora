@@ -39,9 +39,9 @@ function turnRequest(t,clock) {
   const revision=t.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]||'';
   const label=t.kind==='review'?t.text:`리뷰 지적 반영 · ${revision}`;
   const details=t.kind==='revise'?`<details class="design-findings"><summary>리뷰 지적 보기</summary><pre>${V.esc(t.text)}</pre></details>`:'';
-  return `<div class="design-system" data-message="${t.id}:system"><p>${V.esc(label)}</p>${details}${clock}</div>`;
+  return `<div class="design-system" data-message="${t.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
- return `<div class="design-user" data-message="${t.id}:user"><p class="design-message">${V.esc(t.text)}</p><div class="design-files">${attachments(t.attachments)}</div>${clock}</div>`;
+ return `<div class="design-user" data-message="${t.id}:user"><div class="design-user-row">${clock}<p class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div></div>`;
 }
 function thread(data,engine) {
  const c=data?.chat;
@@ -54,7 +54,7 @@ function thread(data,engine) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${answer.clock}${t.answer||t.answered_model?`<small>${V.esc(t.answered_model)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:''}</div></article>`;
+  return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}</div></article>`;
  }).join('');
  return {heading:`<h2>${heading}</h2><small>${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
 }
@@ -247,7 +247,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintProgress(p) {changeReading(()=>{
   const t=p.turn,stopped=!p.runID&&engineState==='stopped';
   let text=t.error?'작업 기록':`${elapsed(t.created_at,Date.parse(t.answered_at))} 동안 작업`;
-  if(p.pending)text=stopped?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':`${p.runID?p.activity:'설계자 차례를 기다리는 중'} · ${elapsed(t.created_at)}`;
+  if(p.pending)text=stopped?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':`${p.runID?p.activity:'시작하는 중'} · ${elapsed(t.created_at)}`;
   p.node.querySelector('.design-progress-text').textContent=text;
   p.node.querySelector('.design-typing').hidden=!p.pending||stopped;
  });}
