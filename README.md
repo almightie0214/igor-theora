@@ -36,11 +36,11 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
    .theora/bin/theora.exe init --project "<프로젝트 절대 경로>" --branch main
    ```
    끝나면 보이는 것: 대상의 `.theora/config/theora.json`, gate가 없으면 `go.mod` → `Cargo.toml` → `package.json`(test script 필요) → `pyproject.toml` 순서로 첫 해당 표지의 `theora.gate.json` 초안과 그 출력. 초안을 확인·수정해 **main에 커밋한다** (엔진은 커밋된 gate를 읽는다). 표지가 없으면 직접 쓴다. 형식 예는 [이 저장소의 theora.gate.json](theora.gate.json)이다.
-3. **로그인.** `codex` 대신 `claude` 또는 `xai`를 선택할 수 있다. codex·claude는 출력된 URL을 브라우저로 열어 승인한다 (codex callback은 `127.0.0.1:1455`, claude는 임의 포트). xai는 출력된 URL을 열고 출력된 코드를 입력한다.
+3. **로그인.** `codex` 대신 `claude` 또는 `xai`를 선택할 수 있다. codex·claude는 출력된 URL을 브라우저로 열어 승인한다 (codex callback은 `127.0.0.1:1455`, claude는 임의 포트). xai는 출력된 URL을 열고 출력된 코드를 입력한다. `init`의 기본 역할은 모두 codex다. **Claude/xAI만 쓴다면 다음 실행 전에** 대상의 `.theora/config/theora.json`을 열어 `roles`의 `implementer`·`reviewer`·`maestro`·`briefer`·`designer` 다섯 역할 각각의 `provider`를 로그인한 provider로, `model`을 그 provider의 모델로 바꾸고 저장한다 (Claude 예: `claude` / `claude-opus-4-6`, xAI 예: `xai` / `grok-4.7`). 다른 설정은 그대로 둔다.
    ```powershell
    .theora/bin/theora.exe login --provider codex --project "<프로젝트 절대 경로>"
    ```
-   끝나면 보이는 것: 대상의 `.theora/config/<provider>-auth-<n>.json`(0600). 자격은 자체 파일에만 저장하고 외부 CLI나 그 자격 파일을 읽지 않는다. 삭제는 `logout --provider <provider> [--account <key>] --project "<프로젝트 절대 경로>"`.
+   끝나면 보이는 것: 대상의 `.theora/config/<provider>-auth.json`(첫 계정), 추가 계정은 `<provider>-auth-<n>.json`(n은 2부터, 모두 0600). 자격은 자체 파일에만 저장하고 외부 CLI나 그 자격 파일을 읽지 않는다. 삭제는 `logout --provider <provider> [--account <key>] --project "<프로젝트 절대 경로>"`.
 4. **실행.** foreground 부모가 엔진 자식과 콘솔 `http://127.0.0.1:7470/`을 띄운다.
    ```powershell
    .theora/bin/theora.exe run --start --project "<프로젝트 절대 경로>"
@@ -49,7 +49,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
 5. **Goal 등록.** 콘솔 `설계` 페이지의 설계 채팅으로 결과·확인 방법·Task를 정하고 등록한다 (등록 전 리뷰어 검토를 거친다). 또는 아래 예제를 Theora checkout의 `.theora/goal.json`에 저장해 등록한다. 대상의 `README.md` 한 줄을 고치는 docs Task다.
    ```json
    {
-     "id": "first-doc", "title": "첫 문서 변경",
+     "id": "first-doc", "title": "첫 문서 변경", "spec": "README에 Theora 문서 자동화 안내를 추가한다. main에 병합·push된 README.md에 안내 문장이 있는지 확인한다.",
      "tasks": [{
        "id": "docs", "title": "README에 안내 한 줄 추가",
        "spec": "README.md 마지막에 '이 프로젝트는 Theora로 문서 변경을 자동화합니다.' 한 줄을 추가한다. 다른 내용은 바꾸지 않는다. main의 README.md에 이 문장이 있으면 완료다.",
@@ -76,7 +76,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
 | `release에는 gh 인증이 필요하다: gh auth login` | `gh auth login` |
 | `config already exists` | `init`은 한 번. `.theora/config/theora.json`을 직접 고치거나 콘솔 설정에서 |
 | `1455 포트를 쓰는 프로세스를 종료하라` | codex 로그인 포트 충돌: 해당 프로세스를 종료하고 다시 로그인 |
-| 콘솔 계정 탭에 provider가 `연결 안 됨` | 그 provider로 `login` (역할이 쓰는 provider마다 자격이 있어야 한다) |
+| 콘솔 계정 탭에 provider가 `연결 안 됨` | 그 provider로 `login`. 해당 계정이 없다면 3번처럼 역할의 provider/model을 보유 계정으로 바꾼다 (역할이 쓰는 provider마다 자격 필요) |
 
 ## 멈춤·질문·재시작
 
