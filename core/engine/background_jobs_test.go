@@ -37,12 +37,12 @@ func TestBackgroundCollect(t *testing.T) {
 
 func TestBackgroundCollectOrder(t *testing.T) {
 	t.Parallel()
-	names := []string{"brief", "designer", "cardSync", "retro", "maestro", "goalReview", "curator", "success"}
+	names := []string{"brief", "cardSync", "retro", "maestro", "goalReview", "curator", "success"}
 	for stop, name := range names {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			e := &Engine{}
-			slots := []**backgroundJob{&e.brief, &e.designer, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator}
+			slots := []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator}
 			jobs := make([]*backgroundJob, len(slots))
 			results := make([]error, len(slots))
 			for i, slot := range slots {
@@ -88,7 +88,7 @@ func TestBackgroundCollectAttemptFirst(t *testing.T) {
 	j := &job{done: make(chan outcome, 1)}
 	j.done <- outcome{err: want}
 	e := &Engine{active: map[taskKey]*job{{"g1", "t1"}: j}}
-	slots := []**backgroundJob{&e.brief, &e.designer, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator}
+	slots := []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator}
 	for _, slot := range slots {
 		*slot = &backgroundJob{done: make(chan error, 1)}
 		(*slot).done <- nil

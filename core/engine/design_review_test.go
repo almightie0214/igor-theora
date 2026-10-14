@@ -74,7 +74,7 @@ func TestDesignReviewChanges(t *testing.T) {
 	finishDesigner(t, f)
 	checkReviewPacket(t, <-packet)
 	checkDesignReviewChanges(t, f, turn)
-	checkDesignReviewRun(t, f)
+	checkDesignReviewRun(t, f, turn.ChatID)
 	checkDesignReviewUnregistered(t, f, turn.ChatID)
 }
 
@@ -94,9 +94,9 @@ func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 	}
 }
 
-func checkDesignReviewRun(t *testing.T, f *fixture) {
+func checkDesignReviewRun(t *testing.T, f *fixture, chat int64) {
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
-	if err != nil || run.Attempt != 0 || run.Round != 1 || run.Status != "succeeded" || run.BaseCommit != f.base || run.Worktree != f.e.designTree() || run.Usage.Input != 5 {
+	if err != nil || run.Attempt != 0 || run.Round != 1 || run.Status != "succeeded" || run.BaseCommit != f.base || run.Worktree != f.e.designTree(chat) || run.Usage.Input != 5 {
 		t.Fatal(run, err)
 	}
 	var result designReviewResult

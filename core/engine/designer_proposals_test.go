@@ -261,12 +261,19 @@ func reopenDesignProposal(t *testing.T, f *fixture, release chan struct{}) {
 }
 
 func awaitDesignerError(t *testing.T, f *fixture) {
+	if len(f.e.designers) != 1 {
+		t.Fatal("expected one design job")
+	}
+	var job *backgroundJob
+	for _, j := range f.e.designers {
+		job = j
+	}
 	select {
-	case err := <-f.e.designer.done:
+	case err := <-job.done:
 		if err == nil {
 			t.Fatal("expected database write failure")
 		}
-		f.e.designer = nil
+		delete(f.e.designers, job.chatID)
 	case <-time.After(10 * time.Second):
 		t.Fatal("designer timed out")
 	}

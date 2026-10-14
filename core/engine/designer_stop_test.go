@@ -28,7 +28,7 @@ func checkStoppedDesign(t *testing.T, f *fixture, turn store.DesignTurn, id int6
 	if err != nil || run.ID != id || run.Status != "interrupted" || run.Failure != graph.Interrupted || row.RunID != id || row.Error != store.DesignTurnStopped || row.Answer != "" || row.AnsweredAt.IsZero() {
 		t.Fatal(row, run, err)
 	}
-	if _, err := os.Stat(f.e.designTree()); !os.IsNotExist(err) {
+	if _, err := os.Stat(f.e.designTree(turn.ChatID)); !os.IsNotExist(err) {
 		t.Fatal("worktree remains", err)
 	}
 }
@@ -53,13 +53,12 @@ func TestDesignTurnCancel(t *testing.T) {
 		})
 	}
 	turn := queueDesign(t, f, 0, "정지")
-	other := queueDesign(t, f, 0, "다른 대화")
 	queueBrief(t, f)
 	f.tick()
 	awaitSignal(t, entered)
 	awaitSignal(t, taskEntered)
 	awaitSignal(t, briefEntered)
-	id := f.e.designer.runID
+	id := f.e.designers[turn.ChatID].runID
 	stopDesign(t, f, turn)
 	if err := f.e.stopDesigner(f.ctx); err != nil {
 		t.Fatal(err)
@@ -77,6 +76,7 @@ func TestDesignTurnCancel(t *testing.T) {
 		default:
 		}
 	}
+	other := queueDesign(t, f, 0, "다른 대화")
 	if row := readDesignTurn(t, f, other); row.RunID != 0 || row.Error != "" || row.Answer != "" {
 		t.Fatal(row)
 	}
@@ -98,7 +98,7 @@ func TestDesignStopWhilePaused(t *testing.T) {
 	})
 	f.tick()
 	awaitSignal(t, entered)
-	id := f.e.designer.runID
+	id := f.e.designers[turn.ChatID].runID
 	if _, err := f.db.SetRunControl(f.ctx, store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestDesignStopWhilePaused(t *testing.T) {
 	stopDesign(t, f, turn)
 	f.tick()
 	awaitSignal(t, cancelled)
-	f.until(func() bool { return f.e.designer == nil })
+	f.until(func() bool { return f.e.designers[turn.ChatID] == nil })
 	checkStoppedDesign(t, f, turn, id)
 }
 
@@ -136,7 +136,7 @@ func TestDesignTurnLateReply(t *testing.T) {
 	})
 	f.tick()
 	awaitSignal(t, entered)
-	id := f.e.designer.runID
+	id := f.e.designers[turn.ChatID].runID
 	stopDesign(t, f, turn)
 	at := readDesignTurn(t, f, turn).AnsweredAt
 	if _, err := spec.Design.SaveDraft("정지 후", raw); !errors.Is(err, store.ErrDesignTurnNotPending) {
@@ -150,7 +150,7 @@ func TestDesignTurnLateReply(t *testing.T) {
 	f.tick()
 	awaitSignal(t, cancelled)
 	f.tick()
-	if f.e.designer == nil || f.e.designer.runID != id || readDesignTurn(t, f, next).RunID != 0 {
+	if f.e.designers[turn.ChatID] == nil || f.e.designers[turn.ChatID].runID != id || readDesignTurn(t, f, next).RunID != 0 {
 		t.Fatal("next run started before cleanup")
 	}
 	release <- struct{}{}
@@ -201,7 +201,7 @@ func testDesignStopCleanup(t *testing.T) {
 	})
 	f.tick()
 	awaitSignal(t, entered)
-	id := f.e.designer.runID
+	id := f.e.designers[turn.ChatID].runID
 	stopDesign(t, f, turn)
 	f.tick()
 	awaitSignal(t, treeEntered)
@@ -247,7 +247,7 @@ func TestDesignTurnStopReset(t *testing.T) {
 		if err := f.e.startDesigner(f.ctx); err != nil {
 			t.Fatal(err)
 		}
-		if f.e.designer != nil || f.provider.count("/designer") != 0 {
+		if f.e.designers[turn.ChatID] != nil || f.provider.count("/designer") != 0 {
 			t.Fatal("stopped turn launched")
 		}
 		runs, err := f.db.Runs(f.ctx, designRef(), nil)
@@ -258,7 +258,7 @@ func TestDesignTurnStopReset(t *testing.T) {
 		f.e = New(f.e.deps)
 		f.tick()
 		runs, err = f.db.Runs(f.ctx, designRef(), nil)
-		if err != nil || len(runs) != 1 || f.e.designer != nil {
+		if err != nil || len(runs) != 1 || f.e.designers[turn.ChatID] != nil {
 			t.Fatal(runs, err)
 		}
 	})
@@ -313,7 +313,7 @@ func testDesignStopAtStart(t *testing.T) {
 		t.Fatal(err)
 	}
 	runs, err := f.db.Runs(f.ctx, designRef(), nil)
-	if err != nil || len(runs) != 1 || runs[0].Status != "interrupted" || f.e.designer != nil || f.provider.count("/designer") != 0 {
+	if err != nil || len(runs) != 1 || runs[0].Status != "interrupted" || f.e.designers[turn.ChatID] != nil || f.provider.count("/designer") != 0 {
 		t.Fatal(runs, err)
 	}
 	if row := readDesignTurn(t, f, turn); row.RunID != 0 || row.Error != store.DesignTurnStopped {
@@ -340,25 +340,25 @@ func TestDesignTurnCleanupDeadline(t *testing.T) {
 	})
 	f.tick()
 	awaitSignal(t, entered)
-	id := f.e.designer.runID
+	id := f.e.designers[turn.ChatID].runID
 	stopDesign(t, f, turn)
 	f.tick()
 	awaitSignal(t, treeEntered)
 	// The injected cleanup context really expires; it cannot be reused to write.
 	f.clock.advance(31 * time.Second)
 	select {
-	case err := <-f.e.designer.done:
-		f.e.designer.done <- err
+	case err := <-f.e.designers[turn.ChatID].done:
+		f.e.designers[turn.ChatID].done <- err
 		if !errors.Is(err, context.Canceled) {
 			t.Fatal("cleanup error lost", err)
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("designer did not finish after cleanup deadline")
 	}
-	if err := collectBackground(&f.e.designer); !errors.Is(err, context.Canceled) {
+	if err := f.e.collectDesigners(); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if f.e.designer != nil {
+	if f.e.designers[turn.ChatID] != nil {
 		t.Fatal("finished job remains")
 	}
 	checkDesignStopRunUsage(t, f, id)
@@ -391,7 +391,7 @@ func TestDesignTurnStopDuringCleanup(t *testing.T) {
 			})
 			f.tick()
 			awaitSignal(t, treeEntered)
-			id := f.e.designer.runID
+			id := f.e.designers[turn.ChatID].runID
 			pending, err := f.db.PendingDesignTurn(f.ctx)
 			if err != nil || pending == nil || pending.ID != turn.ID {
 				t.Fatal(pending, err)
@@ -432,7 +432,7 @@ func checkDesignStopRunUsage(t *testing.T, f *fixture, id int64) {
 func testDesignLinkError(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
-	queueDesign(t, f, 0, "DB error")
+	turn := queueDesign(t, f, 0, "DB error")
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
@@ -445,7 +445,7 @@ func testDesignLinkError(t *testing.T) {
 		t.Fatal("link error not returned")
 	}
 	runs, err := f.db.Runs(f.ctx, designRef(), nil)
-	if err != nil || len(runs) != 1 || runs[0].Status != "interrupted" || f.e.designer != nil {
+	if err != nil || len(runs) != 1 || runs[0].Status != "interrupted" || f.e.designers[turn.ChatID] != nil {
 		t.Fatal(runs, err)
 	}
 	if f.provider.count("/designer") != 0 {

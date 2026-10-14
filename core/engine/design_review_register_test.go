@@ -72,7 +72,7 @@ func TestDesignReviewRegisters(t *testing.T) {
 			if err := f.e.resetDesigner(f.ctx); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.e.startDesigner(f.ctx); err != nil || f.e.designer != nil || (mode != "nil" && calls != 1) || f.provider.count("/reviewer") != 1 {
+			if err := f.e.startDesigner(f.ctx); err != nil || f.e.designers[turn.ChatID] != nil || (mode != "nil" && calls != 1) || f.provider.count("/reviewer") != 1 {
 				t.Fatal("unexpected retry", calls, err)
 			}
 		})
@@ -244,7 +244,7 @@ func TestDesignReviewRegisterReset(t *testing.T) {
 			}
 			if mode != "pending" {
 				checkRegistrationNext(t, f, next, mode == "same")
-			} else if err := f.e.startDesigner(f.ctx); err != nil || f.e.designer != nil {
+			} else if err := f.e.startDesigner(f.ctx); err != nil || f.e.designers[turn.ChatID] != nil {
 				t.Fatal("reset started a completed review", err)
 			}
 			if calls != 1 || f.provider.count("/reviewer") != 1 {

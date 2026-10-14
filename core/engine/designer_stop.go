@@ -25,14 +25,26 @@ func (e *Engine) designStopped(ctx context.Context, chat, turn int64) (bool, err
 
 // Tick owns the job; only its provider context is cancelled by a turn stop.
 func (e *Engine) stopDesigner(ctx context.Context) error {
-	if e.designer == nil {
-		return nil
+	var errs error
+	for _, j := range e.designers {
+		stopped, err := e.designStopped(ctx, j.chatID, j.turnID)
+		if stopped {
+			j.cancel()
+		}
+		errs = errors.Join(errs, err)
 	}
-	stopped, err := e.designStopped(ctx, e.designer.chatID, e.designer.turnID)
-	if stopped {
-		e.designer.cancel()
+	return errs
+}
+
+func (e *Engine) collectDesigners() error {
+	var errs error
+	for chat, slot := range e.designers {
+		errs = errors.Join(errs, collectBackground(&slot))
+		if slot == nil {
+			delete(e.designers, chat)
+		}
 	}
-	return err
+	return errs
 }
 
 func (e *Engine) linkDesigner(ctx context.Context, a *attemptState, turn int64) (bool, error) {

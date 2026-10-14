@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -19,18 +21,30 @@ const designTurnDuration = 30 * time.Minute
 const designBudgetLine = "이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
 
 func designRef() graph.TaskRef { return graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask} }
-func (e *Engine) designTree() string {
-	return filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "designer")
+func (e *Engine) designTree(chat int64) string {
+	return filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", fmt.Sprintf("designer-%d", chat))
 }
 
 func (e *Engine) startDesigner(ctx context.Context) error {
-	if e.designer != nil || !e.canStart() {
+	if !e.canStart() {
 		return nil
 	}
-	turn, err := e.deps.Store.PendingDesignTurn(ctx)
-	if err != nil || turn == nil {
+	turns, err := e.deps.Store.PendingDesignTurns(ctx)
+	if err != nil {
 		return err
 	}
+	for _, turn := range turns {
+		if e.designers[turn.ChatID] != nil {
+			continue
+		}
+		if err := e.startDesignTurn(ctx, turn); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) error {
 	task, err := e.deps.Store.Task(ctx, designRef())
 	if err != nil {
 		return err
@@ -53,7 +67,7 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	a := &attemptState{task: task, stage: stage, round: round, base: base, worktree: e.designTree()}
+	a := &attemptState{task: task, stage: stage, round: round, base: base, worktree: e.designTree(turn.ChatID)}
 	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return err
@@ -61,9 +75,14 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 	if linked, err := e.linkDesigner(ctx, a, turn.ID); err != nil || !linked {
 		return err
 	}
-	e.startBackground(ctx, &e.designer, &backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}, func(workCtx context.Context) error {
-		return e.runDesigner(workCtx, a, *turn)
+	var slot *backgroundJob
+	e.startBackground(ctx, &slot, &backgroundJob{runID: a.runID, chatID: turn.ChatID, turnID: turn.ID}, func(workCtx context.Context) error {
+		return e.runDesigner(workCtx, a, turn)
 	})
+	if e.designers == nil {
+		e.designers = make(map[int64]*backgroundJob)
+	}
+	e.designers[turn.ChatID] = slot
 	return nil
 }
 
@@ -283,7 +302,27 @@ func (e *Engine) resetDesigner(ctx context.Context) error {
 			}
 		}
 	}
-	return e.removeTaskTree(ctx, e.designTree(), "")
+	return e.resetDesignTrees(ctx)
+}
+
+func (e *Engine) resetDesignTrees(ctx context.Context) error {
+	root := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees")
+	err := e.removeTaskTree(ctx, filepath.Join(root, "designer"), "")
+	entries, readErr := os.ReadDir(root)
+	if os.IsNotExist(readErr) {
+		return err
+	}
+	if readErr != nil {
+		return errors.Join(err, readErr)
+	}
+	for _, entry := range entries {
+		digits := strings.TrimPrefix(entry.Name(), "designer-")
+		if !entry.IsDir() || digits == entry.Name() || len(digits) == 0 || digits[0] < '1' || digits[0] > '9' || strings.Trim(digits, "0123456789") != "" {
+			continue
+		}
+		err = errors.Join(err, e.removeTaskTree(ctx, filepath.Join(root, entry.Name()), ""))
+	}
+	return err
 }
 
 type designActions struct {

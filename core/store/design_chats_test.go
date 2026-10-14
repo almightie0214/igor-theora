@@ -34,6 +34,39 @@ func readDesignChat(t *testing.T, s *Store, id int64) (DesignChat, []DesignTurn)
 	return chat, turns
 }
 
+func TestPendingDesignTurnsPerChat(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	pending, err := s.PendingDesignTurns(ctx)
+	designError(t, err, nil)
+	if len(pending) != 0 {
+		t.Fatal(pending)
+	}
+	b, first := newDesignChat(t, s, "B", at)
+	a, second := newDesignChat(t, s, "A", at.Add(-time.Hour))
+	_, failed := newDesignChat(t, s, "C", at)
+	designError(t, s.FailDesignTurn(ctx, failed, 0, "failed", DesignTurnMeta{}), nil)
+	d, _ := newDesignChat(t, s, "D", at)
+	// A registered chat can retain a pending row after interrupted registration.
+	_, err = s.db.ExecContext(ctx, `UPDATE design_chats SET goal_id='registered' WHERE id=?`, d)
+	designError(t, err, nil)
+	// Deliberately seed two pending rows in B to verify oldest-per-chat selection.
+	_, err = s.db.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,created_at) VALUES(?, 'later B', ?)`, b, at)
+	designError(t, err, nil)
+	designError(t, s.SetDesignTurnRun(ctx, first, 17), nil)
+	pending, err = s.PendingDesignTurns(ctx)
+	designError(t, err, nil)
+	if len(pending) != 2 || pending[0].ID != first || pending[0].ChatID != b || pending[0].RunID != 17 || pending[1].ID != second || pending[1].ChatID != a {
+		t.Fatal(pending)
+	}
+	one, err := s.PendingDesignTurn(ctx)
+	designError(t, err, nil)
+	if one == nil || one.ID != first {
+		t.Fatal(one)
+	}
+}
+
 func TestStoreDesignRunResult(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

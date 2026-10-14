@@ -196,7 +196,7 @@ type Engine struct {
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *backgroundJob
 	brief                   *backgroundJob
-	designer                *backgroundJob
+	designers               map[int64]*backgroundJob
 	retro                   *backgroundJob
 	cardSync                *backgroundJob
 	cardMu                  sync.Mutex
