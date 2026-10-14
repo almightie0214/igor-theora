@@ -78,6 +78,9 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if d.Judge, err = judgeView(ctx, s, cfg.Judge, project, time.Now()); err != nil {
 		return d, err
 	}
+	if err := consoleRetroInbox(&d, project, repo); err != nil {
+		return d, err
+	}
 	consoleSystemInbox(&d)
 	return d, nil
 }

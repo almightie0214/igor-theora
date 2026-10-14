@@ -197,7 +197,7 @@ function bindHalt() {
  for(const name of ['pointerup','pointerleave','pointercancel','keyup','blur'])button.addEventListener(name,cancelHalt);
 }
 function paintInbox(d) {
- const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',structure:'📐 구조 검토',engine_stopped:'🛑 엔진 정지',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
+ const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',structure:'📐 구조 검토',retro:'🔁 자가개선',engine_stopped:'🛑 엔진 정지',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
  $('inbox-count').textContent=d.inbox.length;
  $('inbox').innerHTML=d.inbox.map(n=>{
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
@@ -208,6 +208,7 @@ function paintInbox(d) {
    const task=d.tasks.find(t=>t.goal===n.goal&&t.id===n.task), grant=task?.status==='blocked'&&['budget_exhausted: ','line_budget: '].some(prefix=>(task.blocked_reason||'').startsWith(prefix));
    return `<button class="inbox-item" data-task="${V.esc(n.goal+'/'+n.task)}">${text}</button>`+(grant?V.actionButton('예산 승인','grant',`data-grant-ref="${V.esc(n.goal+'/'+n.task)}"`):'');
   }
+  if (n.kind==='retro') return `<div class="inbox-item">${text}${n.url?`<a href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">issue 사본</a>`:''}<button data-action="retro-chat" data-card="${V.esc(n.id)}">설계 상담</button></div>`;
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
@@ -1111,6 +1112,13 @@ async function writeAction(button) {
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;}
 }
 async function sendAction(action,button) {
+ if(action==='retro-chat'){
+  const card=state.snapshot.inbox.find(n=>n.kind==='retro'&&n.id===button.dataset.card);
+  if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
+  const result=await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]});
+  if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
+  $('inbox').hidden=true;navigate('/design/'+result.chat);return result;
+ }
  if(action.startsWith('run-'))return post('/run/control',{action:action.slice(4),target:button.dataset.target||''});
  if(action==='settings-limits'){
   const input=$('max-parallel-tasks');

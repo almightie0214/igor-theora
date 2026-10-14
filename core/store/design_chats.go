@@ -262,6 +262,25 @@ func (s *Store) CancelDesignRegistration(ctx context.Context, chat int64) (err e
 	return tx.Commit()
 }
 
+// DesignChatGoalsByPrefix returns registered Goals in registration order.
+// Only the first user turn identifies the card; a numeric continuation is not a match.
+func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT c.goal_id FROM design_chats c JOIN design_turns t ON t.id=(SELECT MIN(id) FROM design_turns WHERE chat_id=c.id) WHERE c.goal_id IS NOT NULL AND substr(t.text,1,length(?))=? AND (length(t.text)=length(?) OR substr(t.text,length(?)+1,1) NOT GLOB '[0-9.]') ORDER BY c.registered_at,c.id`, prefix, prefix, prefix, prefix)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var goals []string
+	for rows.Next() {
+		var goal string
+		if err := rows.Scan(&goal); err != nil {
+			return nil, err
+		}
+		goals = append(goals, goal)
+	}
+	return goals, rows.Err()
+}
+
 const designChatColumns = `c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error=''),

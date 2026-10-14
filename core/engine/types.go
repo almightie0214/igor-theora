@@ -87,6 +87,7 @@ type Git interface {
 
 // Hosting is the issue consumer's contract. Records contain every invocation.
 type Hosting interface {
+	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
 	EditIssue(context.Context, int, string) ([]gitops.CommandResult, error)
 	CommentIssue(context.Context, int, string) ([]gitops.CommandResult, error)
 	CloseIssue(context.Context, int, string) ([]gitops.CommandResult, error)
@@ -198,6 +199,10 @@ type Engine struct {
 	brief                   *maestroJob
 	designer                *maestroJob
 	retro                   *maestroJob
+	cardSync                *maestroJob
+	cardMu                  sync.Mutex
+	cardLocks               map[string]*sync.Mutex
+	cardRetry               map[string]time.Time
 	goalReview              *maestroJob
 	curator                 *maestroJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job

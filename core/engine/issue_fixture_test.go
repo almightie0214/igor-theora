@@ -11,10 +11,12 @@ import (
 )
 
 type testHosting struct {
-	mu     sync.Mutex
-	f      *fixture
-	calls  []string
-	bodies []string
+	mu         sync.Mutex
+	f          *fixture
+	calls      []string
+	bodies     []string
+	closeTexts []string
+	titles     []string
 }
 
 func (h *testHosting) record(name, path string) ([]gitops.CommandResult, error) {
@@ -31,12 +33,15 @@ func (h *testHosting) record(name, path string) ([]gitops.CommandResult, error) 
 	return []gitops.CommandResult{{Argv: []string{"gh", "issue", name}, Stdout: "fixture stdout", Stderr: "fixture stderr"}}, nil
 }
 
-func (h *testHosting) CreateIssue(_ context.Context, _ string, path string) (int, string, []gitops.CommandResult, error) {
+func (h *testHosting) CreateIssue(_ context.Context, title string, path string) (int, string, []gitops.CommandResult, error) {
+	h.mu.Lock()
+	h.titles = append(h.titles, title)
+	h.mu.Unlock()
 	rec, err := h.record("issue", path)
 	return 9, "https://example.test/issues/9", rec, err
 }
 func (h *testHosting) EditIssue(_ context.Context, _ int, path string) ([]gitops.CommandResult, error) {
-	return nil, nil
+	return h.record("edit", path)
 }
 func (h *testHosting) CommentIssue(_ context.Context, n int, path string) ([]gitops.CommandResult, error) {
 	records, err := h.record("comment", path)
@@ -46,6 +51,9 @@ func (h *testHosting) CommentIssue(_ context.Context, n int, path string) ([]git
 	return records, err
 }
 func (h *testHosting) CloseIssue(_ context.Context, n int, comment string) ([]gitops.CommandResult, error) {
+	h.mu.Lock()
+	h.closeTexts = append(h.closeTexts, comment)
+	h.mu.Unlock()
 	records, err := h.record("close", "")
 	records[0].Argv = []string{"gh", "issue", "close", fmt.Sprint(n), "--comment", comment}
 	return records, err

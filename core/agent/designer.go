@@ -20,19 +20,39 @@ type DraftAction struct {
 // DesignActions saves a draft through the engine's Goal validation path.
 type DesignActions interface {
 	SaveDraft(design string, goal json.RawMessage) (string, error)
+	UpdateCard(id, status, reason string, body *string) (string, error)
 }
 
-const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text, draft_action?). draft_action only proposes register or delete for the current draft; tell the user to type the exact confirmation, never claim execution. goal must be an object without a design key; registration belongs to the user. save_draft continues the run on success or tool error. End with exactly one reply."
+const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text, draft_action?). draft_action only proposes register or delete for the current draft; tell the user to type the exact confirmation, never claim execution. goal must be an object without a design key; registration belongs to the user. save_draft continues the run on success or tool error. Use update_card(id, status?, reason?, body?) for retro card edits; status can only be dropped and requires the user's decision and a reason. Adoption is Goal registration, never an update_card status. End with exactly one reply."
 
 func designerSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("save_draft", "Save a design and Goal object as a validated draft, not a registered Goal; continue the run on success or error. The Goal object must not contain design.", "design goal", map[string]any{"design": field("string"), "goal": field("object")}),
+		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
 		toolSchema("reply", "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation.", "text", map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"register", "delete"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}),
 	}
 }
 
 func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	switch call.Name {
+	case "update_card":
+		var args struct {
+			ID     string  `json:"id"`
+			Status string  `json:"status"`
+			Reason string  `json:"reason"`
+			Body   *string `json:"body"`
+		}
+		if err := decodeArguments(call.Arguments, &args); err != nil {
+			return false, "tool_error: " + err.Error(), nil
+		}
+		if l.spec.Design == nil {
+			return false, "tool_error: design actions unavailable", nil
+		}
+		out, err := l.spec.Design.UpdateCard(args.ID, args.Status, args.Reason, args.Body)
+		if err != nil {
+			out = "tool_error: " + err.Error()
+		}
+		return false, out, nil
 	case "reply":
 		reply, err := parseDesignReply(call.Arguments)
 		if err != nil {

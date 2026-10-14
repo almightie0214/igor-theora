@@ -158,7 +158,7 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 }
 
 func (e *Engine) readWorkersActive() bool {
-	return e.maestro != nil || e.goalReview != nil || e.brief != nil || e.designer != nil || e.retro != nil
+	return e.maestro != nil || e.goalReview != nil || e.brief != nil || e.designer != nil || e.retro != nil || e.cardSync != nil
 }
 
 func (e *Engine) waitingRuns() []int64 {

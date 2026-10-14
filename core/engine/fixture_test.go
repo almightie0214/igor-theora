@@ -560,6 +560,7 @@ func (f *fixture) waitJobs() {
 		pending := f.e.maestro != nil && len(f.e.maestro.done) == 0
 		pending = pending || (f.e.goalReview != nil && len(f.e.goalReview.done) == 0)
 		pending = pending || (f.e.curator != nil && len(f.e.curator.done) == 0)
+		pending = pending || (f.e.cardSync != nil && len(f.e.cardSync.done) == 0)
 		for _, j := range f.e.active {
 			pending = pending || len(j.done) == 0
 		}

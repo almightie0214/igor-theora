@@ -35,6 +35,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if e.stopping {
 		return nil
 	}
+	if err := e.startCardSync(ctx); err != nil {
+		return err
+	}
 	if err := e.readControl(ctx); err != nil {
 		return err
 	}
@@ -237,6 +240,16 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collectDesigner(); err != nil {
 		return err
 	}
+	if e.cardSync != nil {
+		select {
+		case err := <-e.cardSync.done:
+			e.cardSync = nil
+			if err != nil {
+				return err
+			}
+		default:
+		}
+	}
 	if err := e.collectRetro(); err != nil {
 		return err
 	}
@@ -315,7 +328,7 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	reads := []*maestroJob{e.maestro, e.brief, e.designer, e.curator, e.goalReview, e.retro}
+	reads := []*maestroJob{e.maestro, e.brief, e.designer, e.curator, e.goalReview, e.retro, e.cardSync}
 	for _, j := range reads {
 		if j != nil {
 			j.cancel()

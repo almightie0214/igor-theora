@@ -26,11 +26,15 @@ func (d *draftRecorder) SaveDraft(design string, goal json.RawMessage) (string, 
 	return d.out, d.err
 }
 
+func (d *draftRecorder) UpdateCard(id, status, reason string, body *string) (string, error) {
+	return d.out, d.err
+}
+
 func TestDesignerToolSchemas(t *testing.T) {
 	t.Parallel()
 	for _, withSkill := range []bool{false, true} {
 		s := Spec{Role: "designer"}
-		want := []string{"read_file", "list_dir", "search", "save_draft", "reply"}
+		want := []string{"read_file", "list_dir", "search", "save_draft", "update_card", "reply"}
 		if withSkill {
 			s.Skills = []Skill{{Name: "brainstorm", Description: "Explore", Body: "Ask"}}
 			want = append(want, "skill")
@@ -276,7 +280,7 @@ func TestDesignerInstructionsBlocks(t *testing.T) {
 		for _, tool := range req.Tools {
 			names = append(names, tool.Name)
 		}
-		if !reflect.DeepEqual(names, []string{"read_file", "list_dir", "search", "save_draft", "reply", "skill"}) {
+		if !reflect.DeepEqual(names, []string{"read_file", "list_dir", "search", "save_draft", "update_card", "reply", "skill"}) {
 			t.Fatal(names)
 		}
 	}

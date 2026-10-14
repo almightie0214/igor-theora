@@ -69,6 +69,11 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		result = append(result, telegramMaestroNotices(n, tasksByRef[n.Task.GoalID+"/"+n.Task.ID])...)
 	}
+	retro, err := telegramRetroNotices(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	result = append(result, retro...)
 	system, err := telegramSystemNotices(ctx, s, project)
 	return append(result, system...), err
 }
