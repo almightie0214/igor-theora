@@ -330,7 +330,9 @@ func testDesignReviseContinues(t *testing.T, fresh bool) {
 	}
 	checkDesignReviewChanges(t, f, store.DesignTurn{ID: revise.ID - 1, ChatID: turn.ChatID})
 	if fresh {
-		f.e.deps.Roles.Designer.Provider = "claude"
+		// Provider changes now continue; an empty latest conversation snapshot
+		// still forces a fresh packet while keeping the revise assertions intact.
+		designEvent(t, f, first.RunID, agent.ModelRequest, codex.Request{})
 	}
 	runDesignRequest(t, f)
 	next := <-requests
