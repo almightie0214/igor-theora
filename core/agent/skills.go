@@ -19,26 +19,100 @@ const repositoryInstructions = "# Harness instructions (Theora AGENTS.md)\n\nThe
 
 const skillInstructions = "# Skills\n\nEach skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence."
 
+// ContractPath selects a harness file or an entire role directory.
+// A present but invalid project entry never falls back to Theora.
+func (s Spec) ContractPath(relative string) (string, string, error) {
+	role := strings.TrimPrefix(relative, "roles"+string(filepath.Separator))
+	if relative != "AGENTS.md" && (role == relative || role == "" || strings.ContainsAny(role, `/\\`) || strings.Contains(role, "..")) {
+		return "", "", errors.New("invalid contract selector")
+	}
+	if s.ProjectContracts != "" {
+		file, err := projectContractPath(s.ProjectContracts, relative)
+		if err == nil {
+			return file, "project", checkProjectContract(s.ProjectContracts, relative)
+		}
+		if !errors.Is(err, os.ErrNotExist) {
+			return file, "project", err
+		}
+	}
+	if relative == "AGENTS.md" {
+		return s.HarnessContract, "theora", nil
+	}
+	if s.RoleContracts == "" {
+		return "", "theora", nil
+	}
+	return filepath.Join(s.RoleContracts, strings.TrimPrefix(relative, "roles"+string(filepath.Separator))), "theora", nil
+}
+
+func projectContractPath(root, relative string) (string, error) {
+	file := root
+	parts := append([]string{""}, strings.Split(relative, string(filepath.Separator))...)
+	for i, part := range parts {
+		file = filepath.Join(file, part)
+		info, err := os.Lstat(file)
+		if err != nil {
+			return file, err
+		}
+		if info.Mode()&os.ModeSymlink != 0 || (!info.IsDir() && !info.Mode().IsRegular()) {
+			return file, fmt.Errorf("%s is not a regular contract file or directory", file)
+		}
+		if i < len(parts)-1 && !info.IsDir() {
+			return file, fmt.Errorf("%s is not a contract directory", file)
+		}
+	}
+	return file, nil
+}
+
+func checkProjectContract(root, relative string) error {
+	if relative != "AGENTS.md" {
+		relative = filepath.Join(relative, "agent.md")
+	}
+	file, err := projectContractPath(root, relative)
+	if err != nil {
+		return err
+	}
+	_, err = readRepositoryFile(file)
+	return err
+}
+
+func readRoleContract(s *Spec) error {
+	dir, _, err := s.ContractPath(filepath.Join("roles", s.Role))
+	if err != nil {
+		return fmt.Errorf("role contract unreadable: %w", err)
+	}
+	if dir == "" {
+		return nil
+	}
+	file := filepath.Join(dir, "agent.md")
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return fmt.Errorf("role contract unreadable: %w", err)
+	}
+	s.Instructions = string(data)
+	return nil
+}
+
 // Skill is guidance read once at the start of a run.
 type Skill struct {
 	Name, Description, Body string
 }
 
-func addGuidance(s Spec) Spec {
-	s.Skills = nil
-	if s.RoleContracts != "" {
-		s.Skills = readSkills(s)
-	}
+func addGuidance(s Spec) (Spec, error) {
+	s.Skills = readSkills(s)
 	if len(s.Skills) > 0 {
 		s.Instructions += "\n\n" + skillInstructions + "\n"
 		for _, skill := range s.Skills {
 			s.Instructions += "\n- " + skill.Name + ": " + skill.Description
 		}
 	}
-	if text := readRepositoryInstructions(s); text != "" {
+	text, err := readRepositoryInstructions(s)
+	if err != nil {
+		return s, err
+	}
+	if text != "" {
 		s.Instructions = text + "\n\n" + s.Instructions
 	}
-	return s
+	return s, nil
 }
 
 func guidanceWarning(s Spec, message, file string, err error) {
@@ -49,19 +123,29 @@ func guidanceWarning(s Spec, message, file string, err error) {
 	logger.Warn(message, "run", s.RunID, "role", s.Role, "file", file, "reason", err.Error())
 }
 
-func readRepositoryInstructions(s Spec) string {
-	if s.HarnessContract == "" || !strings.Contains(" "+repositoryRoles+" ", " "+s.Role+" ") {
-		return ""
+func readRepositoryInstructions(s Spec) (string, error) {
+	if !strings.Contains(" "+repositoryRoles+" ", " "+s.Role+" ") {
+		return "", nil
 	}
-	data, err := readRepositoryFile(s.HarnessContract)
+	file, source, err := s.ContractPath("AGENTS.md")
+	if err != nil {
+		return "", fmt.Errorf("role contract unreadable: %w", err)
+	}
+	if file == "" {
+		return "", nil
+	}
+	data, err := readRepositoryFile(file)
+	if err != nil && source == "project" {
+		return "", fmt.Errorf("role contract unreadable: %w", err)
+	}
 	if err == nil && utf8.RuneCount(data) > 16000 {
 		err = errors.New("more than 16000 characters")
 	}
 	if err != nil {
-		guidanceWarning(s, "harness instructions skipped", s.HarnessContract, err)
-		return ""
+		guidanceWarning(s, "harness instructions skipped", file, err)
+		return "", nil
 	}
-	return repositoryInstructions + "\n\n" + string(data)
+	return repositoryInstructions + "\n\n" + string(data), nil
 }
 
 func readRepositoryFile(file string) ([]byte, error) {
@@ -74,7 +158,20 @@ func readRepositoryFile(file string) ([]byte, error) {
 }
 
 func readSkills(s Spec) []Skill {
-	dir := filepath.Join(s.RoleContracts, s.Role, "skills")
+	base, source, err := s.ContractPath(filepath.Join("roles", s.Role))
+	if err != nil || base == "" {
+		return nil // Role contract selection was already checked by prepareSpec.
+	}
+	dir := filepath.Join(base, "skills")
+	if source == "project" {
+		_, err = projectContractPath(s.ProjectContracts, filepath.Join("roles", s.Role, "skills"))
+		if err != nil {
+			if !errors.Is(err, os.ErrNotExist) {
+				guidanceWarning(s, "role skill skipped", dir, err)
+			}
+			return nil
+		}
+	}
 	entries, err := os.ReadDir(dir) // ReadDir sorts by file name.
 	if err != nil {
 		if !errors.Is(err, os.ErrNotExist) {
@@ -94,7 +191,7 @@ func readSkills(s Spec) []Skill {
 			guidanceWarning(s, "role skill skipped", file, errors.New("more than 20 skill files"))
 			continue
 		}
-		skill, err := readSkill(file)
+		skill, err := readSelectedSkill(s, source, file)
 		if err != nil {
 			guidanceWarning(s, "role skill skipped", file, err)
 			continue
@@ -102,6 +199,15 @@ func readSkills(s Spec) []Skill {
 		skills = append(skills, skill)
 	}
 	return skills
+}
+
+func readSelectedSkill(s Spec, source, file string) (Skill, error) {
+	if source == "project" {
+		if _, err := projectContractPath(s.ProjectContracts, filepath.Join("roles", s.Role, "skills", filepath.Base(file))); err != nil {
+			return Skill{}, err
+		}
+	}
+	return readSkill(file)
 }
 
 func readSkill(file string) (Skill, error) {

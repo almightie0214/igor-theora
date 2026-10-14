@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -54,6 +55,111 @@ func addProject(t *testing.T, dir string, args ...string) string {
 		t.Fatal(code, out, stderr)
 	}
 	return out
+}
+
+func checkRunStartupLogs(t *testing.T, stderr string) {
+	lines := strings.Split(strings.TrimSpace(stderr), "\n")
+	if len(lines) != 4 {
+		t.Fatalf("want contracts INFO, startup INFO, missing-provider INFO and run ERROR: %s", stderr)
+	}
+	for i, line := range lines {
+		var record map[string]any
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatalf("stderr is not slog JSONL: %s %v", stderr, err)
+		}
+		level := "INFO"
+		if i == len(lines)-1 {
+			level = "ERROR"
+		}
+		if record["level"] != level {
+			t.Fatalf("wrong log level: %s", line)
+		}
+		if i == 0 && (record["msg"] != "contracts" || record["harness"] != "theora") {
+			t.Fatalf("missing contract sources: %s", line)
+		}
+		if i == 1 && record["msg"] != "upstream: fixture; hosting: on" {
+			t.Fatalf("missing startup modes: %s", line)
+		}
+		if i == 2 && (record["msg"] != "role provider unavailable at start" || record["provider"] != "codex") {
+			t.Fatalf("missing provider not logged: %s", line)
+		}
+	}
+}
+
+func TestRunLogsContractSources(t *testing.T) {
+	projectHome(t)
+	for _, present := range []bool{false, true} {
+		dir := readyRunProject(t)
+		cfg := config.Default(dir, config.DefaultRoles(dir))
+		cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
+		writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+		if present {
+			writeTestFile(t, filepath.Join(dir, ".theora", "AGENTS.md"), "Project harness")
+			writeTestFile(t, filepath.Join(dir, ".theora", "roles", "reviewer", "agent.md"), strings.Repeat("Project reviewer. ", 300))
+		}
+		var logs bytes.Buffer
+		deps, closeDeps, err := localRunDeps(t, context.Background(), cfg, slog.New(slog.NewJSONHandler(&logs, nil)))
+		if err != nil {
+			t.Fatal(err, logs.String())
+		}
+		if err := closeDeps(); err != nil {
+			t.Fatal(err)
+		}
+		if deps.ProjectPath != dir {
+			t.Fatal("wrong project dependency", deps.ProjectPath)
+		}
+		var entry map[string]any
+		for _, line := range strings.Split(logs.String(), "\n") {
+			var value map[string]any
+			if json.Unmarshal([]byte(line), &value) == nil && value["msg"] == "contracts" {
+				entry = value
+			}
+		}
+		if entry["level"] != "INFO" {
+			t.Fatal("no contracts INFO", logs.String())
+		}
+		for _, name := range []string{"harness", "implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro"} {
+			want := "theora"
+			if present && (name == "harness" || name == "reviewer") {
+				want = "project"
+			}
+			if entry[name] != want {
+				t.Fatalf("source %s=%v want=%s logs=%s", name, entry[name], want, logs.String())
+			}
+		}
+	}
+}
+
+func TestRunProjectContractUnreadable(t *testing.T) {
+	projectHome(t)
+	dir := t.TempDir()
+	cfg := config.Default(dir, config.DefaultRoles(dir))
+	if err := os.MkdirAll(filepath.Join(dir, ".theora", "roles", "reviewer"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	called := false
+	_, err := assembleRunDeps(context.Background(), cfg, slog.New(slog.NewJSONHandler(&bytes.Buffer{}, nil)), nil, func() *fileProvider {
+		called = true
+		return nil
+	}, nil)
+	if err == nil || !strings.Contains(err.Error(), "role contract unreadable") || called {
+		t.Fatalf("startup error=%v provider initialized=%t", err, called)
+	}
+}
+
+func TestProjectAddDoesNotCopyContracts(t *testing.T) {
+	projectHome(t)
+	dir := t.TempDir()
+	out := addProject(t, dir)
+	for _, name := range []string{"AGENTS.md", "roles"} {
+		if _, err := os.Lstat(filepath.Join(dir, ".theora", name)); !os.IsNotExist(err) {
+			t.Fatalf("copied contract %s: %v", name, err)
+		}
+	}
+	line := "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)"
+	if strings.Count(out, line+"\n") != 1 {
+		t.Fatal("missing or repeated contract guidance", out)
+	}
 }
 
 func TestProjectAddRefusesParentRepo(t *testing.T) {

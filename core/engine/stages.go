@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -101,7 +102,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 	a.packet.Role, a.packet.Round = role, a.round
 	l := s.Limits
 	spec := agent.Spec{Role: role, Worktree: a.worktree, BaseCommit: a.base, CandidateCommit: a.candidate,
-		HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), PriorFindings: len(a.packet.PriorFindings), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
+		ProjectContracts: filepath.Join(e.deps.ProjectPath, ".theora"), HarnessContract: e.deps.HarnessContract, RoleContracts: e.deps.RoleContractsDir, Packet: agent.BuildPacket(a.packet), PriorFindings: len(a.packet.PriorFindings), ProviderName: model.Provider, Model: model.Model, Effort: model.Effort, ServiceTier: model.ServiceTier,
 		Fallback: model.Fallback, ContextTokens: model.ContextTokens, OutputDir: e.attemptOutputs(a.task, a.task.Attempt),
 		CacheKey: fmt.Sprintf("%s/%s/a%d/%s", a.task.GoalID, a.task.ID, a.task.Attempt, role),
 		RunID:    strconv.FormatInt(a.runID, 10), TempDir: e.runTemp(a.runID, role), RunAllow: s.RunAllow, Clock: e.deps.Clock,

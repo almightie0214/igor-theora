@@ -37,7 +37,7 @@ opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": 
 
 `project.path`의 기본값은 `init`의 cwd 또는 `--project`이며, 로드 시 생략되면 설정 파일 위치의 프로젝트 루트다. `project.role_contracts`는 §7.7대로 역할 파일들이 있는 Theora checkout의 `roles/`를 가리킨다. 로컬 빌드의 소스 경로에서 이 기본값을 구하며, 소스 절대 경로를 제거한 빌드는 `init`의 cwd(로드 시 프로젝트 루트)의 `roles/`를 사용한다. 바이너리를 소스 checkout 없이 옮겨 실행할 때에는 이 값을 실제 역할 디렉터리로 지정한다.
 
-`project.harness_contract`는 하네스 지시 파일의 절대 경로다 (§7.7). 기본값과 키 없는 기존 설정은 `DefaultHarness()`로 Theora 소스 checkout의 `AGENTS.md`를 가리킨다. 소스 절대 경로를 제거한 빌드에서는 빈 값이며, `DefaultRoles`와 달리 대상 프로젝트 경로로 대체하지 않는다. 명시적 빈 값은 유지한다. 이 값도 비어 있고 `<project>/.theora/AGENTS.md`가 없으면 `theora run` 시작은 `project.harness_contract를 적어라`로 exit 2다. 해당 프로젝트 파일이 있으면 시작할 수 있다. 파일 없음·읽기 오류·16,000자 초과의 agent 처리 규칙은 §7.7을 따른다.
+`project.harness_contract`는 하네스 지시 파일의 절대 경로다 (§7.7). 기본값과 키 없는 기존 설정은 `DefaultHarness()`로 Theora 소스 checkout의 `AGENTS.md`를 가리킨다. 소스 절대 경로를 제거한 빌드에서는 빈 값이며, `DefaultRoles`와 달리 대상 프로젝트 경로로 대체하지 않는다. 명시적 빈 값은 유지한다. 이 값도 비어 있고 `<project>/.theora/AGENTS.md`가 없으면 `theora run` 시작은 `project.harness_contract를 적어라`로 exit 2다. 해당 프로젝트 파일이 있으면 시작할 수 있다. 프로젝트 `.theora/AGENTS.md`가 있으면 이 설정 파일보다 우선하며, `.theora/roles/<role>/`은 해당 역할의 설정 `role_contracts`보다 우선한다. 복사 없이 매 agent run마다 탐색하고, 프로젝트 계약이 읽기 불가·디렉터리·링크이면 오류이며 Theora 것으로 물러나지 않는다. 길이·WARN 규칙은 §7.7을 따른다.
 
 `limits.land_gate`는 없어진 설정이다. 값과 무관하게 이 키가 있으면 "land_gate는 task-to-main으로 없어졌다: limits에서 지운다"는 설정 오류다. Task gate만 남으며 착륙 worker·gate·Goal 브랜치는 없다 ([task-to-main](../../design/task-to-main.md)).
 

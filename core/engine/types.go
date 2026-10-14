@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -18,6 +19,24 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// ContractSources reports startup sources using the same selection as agent runs.
+func ContractSources(projectPath, roles, harness string) (map[string]string, error) {
+	s := agent.Spec{ProjectContracts: filepath.Join(projectPath, ".theora"), RoleContracts: roles, HarnessContract: harness}
+	sources := make(map[string]string)
+	for _, name := range []string{"harness", "implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro"} {
+		relative := filepath.Join("roles", name)
+		if name == "harness" {
+			relative = "AGENTS.md"
+		}
+		_, source, err := s.ContractPath(relative)
+		if err != nil {
+			return nil, fmt.Errorf("role contract unreadable: %w", err)
+		}
+		sources[name] = source
+	}
+	return sources, nil
+}
 
 type Clock interface {
 	Now() time.Time

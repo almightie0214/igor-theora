@@ -190,8 +190,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	harness, err := runHarnessContract(cfg.Project)
-	if err != nil {
+	if err := logContractSources(cfg.Project, logger); err != nil {
 		return engine.Deps{}, err
 	}
 	repo, err := gitops.Open(ctx, cfg.Project.Path, cfg.Project.Branch)
@@ -228,7 +227,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, Retro: cfg.Retro, ParentState: state["parent"],
 		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
-		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: harness,
+		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 	}
 	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
 	if err := attachLineBudget(ctx, &deps); err != nil {
@@ -237,23 +236,20 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	return deps, nil
 }
 
-// An empty source default is usable only with a project-supplied harness.
-func runHarnessContract(project config.Project) (string, error) {
-	if project.HarnessContract != "" {
-		return project.HarnessContract, nil
-	}
-	file := filepath.Join(project.Path, ".theora", "AGENTS.md")
-	info, err := os.Lstat(file)
-	if errors.Is(err, os.ErrNotExist) {
-		return "", errRunHarnessMissing
-	}
+func logContractSources(project config.Project, logger *slog.Logger) error {
+	sources, err := engine.ContractSources(project.Path, project.RoleContracts, project.HarnessContract)
 	if err != nil {
-		return "", fmt.Errorf("read harness contract: %w", err)
+		return err
 	}
-	if !info.Mode().IsRegular() {
-		return "", fmt.Errorf("%w: %s is not a regular file", errRunHarnessMissing, file)
+	if project.HarnessContract == "" && sources["harness"] == "theora" {
+		return errRunHarnessMissing
 	}
-	return file, nil
+	var attrs []any
+	for _, name := range []string{"harness", "implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro"} {
+		attrs = append(attrs, name, sources[name])
+	}
+	logger.Info("contracts", attrs...)
+	return nil
 }
 
 func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -111,12 +110,8 @@ func prepareSpec(s Spec) (Spec, error) {
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
 	}
-	if s.RoleContracts != "" {
-		data, err := os.ReadFile(filepath.Join(s.RoleContracts, s.Role, "agent.md"))
-		if err != nil {
-			return s, fmt.Errorf("read role contract: %w", err)
-		}
-		s.Instructions = string(data)
+	if err := readRoleContract(&s); err != nil {
+		return s, err
 	}
 	if utf8.RuneCountInString(s.Instructions) < 4000 || len(s.Instructions) > 64<<10 {
 		return s, errors.New("role contract must contain at least 4000 characters and at most 64 KiB")
@@ -126,7 +121,11 @@ func prepareSpec(s Spec) (Spec, error) {
 		return s, err
 	}
 	s.Instructions += "\n\n" + toolGuidance(s.Role)
-	s = addGuidance(s)
+	var err error
+	s, err = addGuidance(s)
+	if err != nil {
+		return s, err
+	}
 	if s.Role == "implementer" && s.Lessons != "" {
 		s.Instructions += "\n\n" + s.Lessons
 	}

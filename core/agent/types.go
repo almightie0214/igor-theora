@@ -63,6 +63,8 @@ type Spec struct {
 	Instructions, RoleContracts, Packet, RoundMessage string
 	// HarnessContract is the explicitly configured Theora instructions file.
 	HarnessContract string
+	// ProjectContracts is the project's local .theora directory, not its worktree.
+	ProjectContracts string
 	// Lessons contains the local digest body and selected accepted pairs. It is
 	// appended after the tool instructions and skills for the implementer role only.
 	Lessons string

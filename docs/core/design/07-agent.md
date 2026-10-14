@@ -99,7 +99,7 @@ implement의 토큰·시간 한도(`Budget: "limit"`) 도달은 attempt를 소�
 ### 7.7 프롬프트 조립
 
 - `instructions`는 다음 블록을 빈 줄 하나(`\n\n`)로 잇는다. 매 run 시작 때 읽은 사본을 run 안에서 쓰므로 목록·본문·캐시 접두가 도중에 바뀌지 않고 교훈은 끝에 남는다.
-  1. 저장소 역할(`repositoryRoles`: implementer·reviewer·designer)에만 `Spec.HarnessContract`(설정 `project.harness_contract`가 가리키는 Theora 루트 `AGENTS.md`)의 아래 머리와 전문을 앞에 붙인다. worktree의 AGENTS.md는 읽지 않는다. 경로가 비어 있으면 붙이지 않으며, 16,000자(rune) 초과 또는 읽기 오류(파일 없음 포함)는 `harness instructions skipped` WARN 한 줄(사유 포함) 뒤 생략한다. maestro·briefer·curator에는 붙이지 않는다.
+  1. 저장소 역할(`repositoryRoles`: implementer·reviewer·designer)에만 `Spec.ProjectContracts/AGENTS.md`(프로젝트 루트의 `.theora/AGENTS.md`)가 있으면 그것, 없으면 `Spec.HarnessContract`(설정 `project.harness_contract`가 가리키는 Theora 루트 `AGENTS.md`)의 아래 머리와 전문을 앞에 붙인다. 프로젝트 파일은 전체 대체이며 설정 파일에 덧붙이지 않는다. worktree의 AGENTS.md는 읽지 않는다. 프로젝트 파일도 없고 설정 경로가 비어 있으면 붙이지 않는다. 출처와 무관하게 16,000자(rune) 초과는 `harness instructions skipped` WARN 한 줄(사유 포함) 뒤 생략하며 Theora 파일로 물러나지 않는다. Theora 파일의 읽기 오류(파일 없음 포함)도 같은 WARN 뒤 생략한다. 있는 프로젝트 계약이 읽기 불가(권한·디렉터리·링크)이면 `role contract unreadable` 오류로 run을 시작하지 않는다. maestro·briefer·curator에는 붙이지 않는다.
      ```text
      # Harness instructions (Theora AGENTS.md)
 
@@ -107,9 +107,9 @@ implement의 토큰·시간 한도(`Budget: "limit"`) 도달은 attempt를 소�
 
      <AGENTS.md 전문>
      ```
-  2. `roles/<role>/agent.md` 전문. `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 4,000자 하한·64 KiB 상한 검사는 이 파일에만 적용한다.
+  2. `roles/<role>/agent.md` 전문. `Spec.ProjectContracts/roles/<role>/`이 있으면 그 디렉터리, 없으면 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 프로젝트 역할 디렉터리는 계약·skill을 통째 대체하며 섞지 않는다. 디렉터리만 있고 agent.md가 없거나 읽기 불가·디렉터리·링크이면 `role contract unreadable` 오류이며 Theora 계약으로 물러나지 않는다. 출처와 무관하게 4,000자 하한·64 KiB 상한 검사는 이 파일에만 적용한다.
   3. 고정 tool 사용 안내(코드에 상수).
-  4. skill이 하나 이상이면 다음 블록. `<role_contracts>/<role>/skills/*.md`를 이름순으로 앞 20개만 읽어 `Spec.Skills`에 둔다 (§12). `role_contracts`가 비어 있으면 읽지 않는다. 디렉터리가 없으면 instructions와 tools는 기존과 같다. 형식·이름·길이가 틀린 파일과 21번째 이후 파일은 각 파일마다 `role skill skipped` WARN 한 줄(`role`, `file`, `reason`) 뒤 생략하며 run은 실패하지 않는다. skill tool은 목록이 있을 때만 tools 맨 끝에 더한다.
+  4. skill이 하나 이상이면 다음 블록. 위에서 선택한 역할 디렉터리의 `skills/*.md`를 이름순으로 앞 20개만 읽어 `Spec.Skills`에 둔다 (§12). 프로젝트 역할 디렉터리도 없고 `role_contracts`도 비어 있으면 읽지 않는다. 선택한 skill 디렉터리가 없으면 instructions와 tools는 기존과 같으며 Theora skill로 물러나지 않는다. 형식·이름·길이가 틀린 파일과 21번째 이후 파일은 각 파일마다 `role skill skipped` WARN 한 줄(`role`, `file`, `reason`) 뒤 생략하며 run은 실패하지 않는다. skill tool은 목록이 있을 때만 tools 맨 끝에 더한다.
      ```text
      # Skills
 
