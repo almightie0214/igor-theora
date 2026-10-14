@@ -78,11 +78,13 @@ Goal 등록 (콘솔 설계 채팅 또는 goal.json)
 
 2-5. **멈춤·질문·재시작.** 짧은 단락 셋: Task가 질문으로 멈추면 콘솔 받은편지함 또는 `task answer <goal>/<task> "답"`. attempt를 다 쓴 `blocked`는 `task retry`. 설계·Task 추가는 `goal update <goal.json>`(엔진이 덧붙인 goal-review는 저장된 그대로 둔다). 바이너리를 다시 빌드하면 부모를 재시작한다. 설정 중 `roles`·`limits`·`tools`는 다음 run부터 재시작 없이 적용된다 (§17.46). 로그는 콘솔 또는 `log <goal>/<task> [--attempt n] [--run id]`.
 
-2-6. **신뢰 경계.** 한 단락, §13과 같은 말로: 모델의 파일 도구는 자기 worktree 밖을 읽고 쓰지 못하고, 명령 실행은 allowlist argv를 worktree cwd에서 돌린다. **그 명령(`go test` 등)은 사용자 계정의 OS 권한으로 돌며 샌드박스가 없다.** 그래서 Theora는 자기가 신뢰하는 저장소에서 자기 계정으로 쓰는 도구다. 신뢰하지 않는 코드를 Goal로 주거나 모르는 저장소를 대상으로 하면 그 저장소의 테스트·빌드 스크립트가 사용자 권한으로 실행된다. 외부로 나가는 네트워크는 provider API·GitHub(`gh`, release 조회)·설정했을 때 Telegram뿐이다 (목록은 §13). 토큰은 `.theora/config/*-auth*.json`과 메모리에만 있고 로그·DB·콘솔 응답에 없다.
+2-6. **신뢰 경계.** 한 단락, §13과 같은 말로: 모델의 파일 도구는 자기 worktree 밖을 읽고 쓰지 못하고, 명령 실행은 allowlist argv를 worktree cwd에서 돌린다. **그 명령(`go test` 등)은 사용자 계정의 OS 권한으로 돌며 샌드박스가 없다.** 그래서 Theora는 자기가 신뢰하는 저장소에서 자기 계정으로 쓰는 도구다. 신뢰하지 않는 코드를 Goal로 주거나 모르는 저장소를 대상으로 하면 그 저장소의 테스트·빌드 스크립트가 사용자 권한으로 실행된다. 외부로 나가는 네트워크는 기본으로 provider API·GitHub(`gh`, release 조회)·통합 브랜치의 Git upstream remote(push·fetch)·설정했을 때 Telegram이고, 설정에서 Jev(`judge`)를 켜면 `api.typesafe.ai` 또는 설정한 `judge.url`로도 Task 자료(제목·spec·경로·finding 요약)를 보낸다 (host 목록과 전송 범위는 §13). 토큰은 `.theora/config/*-auth*.json`과 메모리에만 있고 로그·DB·콘솔 응답에 없다.
 
 2-7. **설정과 문서.** `.theora/config/theora.json` 하나 (역할별 provider·model, limits, tools). 콘솔 설정 페이지가 같은 파일을 고친다. Telegram은 선택이며 콘솔 설정에서 넣는다. 문서 링크: [설계](docs/core/DESIGN.md), [운영 브리프](docs/core/OPERATOR-BRIEF.md), [리뷰 절차](docs/core/REVIEW-PROTOCOL.md), [구조 정책](docs/code-structure-policy.md). `theora gate [--all]` 설명은 지금 README의 문장을 한 단락으로 줄여 여기에 둔다. "참고 계보" 절은 그대로 둔다.
 
 2-8. **지운다.** CLI 자격 복사 단락(33행), `theora structurecheck 명령은 없다`, `grok-4.5` 예시, "Phase 1", `docs/core/TASKS.md` 링크(작업 큐는 콘솔이 보여 준다).
+
+**결정 보완 (2026-10-14, T-392 needs_input에 답하며).** 2-6의 네트워크 문장은 §13 8·9행대로 Git upstream remote와 선택 기능 Jev를 포함한다. 위 2-6 문장이 그 결과다.
 
 ## 3. 하지 않는 것
 
