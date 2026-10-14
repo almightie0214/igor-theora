@@ -121,7 +121,7 @@ implement의 토큰·시간 한도(`Budget: "limit"`) 도달은 attempt를 소�
   1. `# Goal` title, spec
   2. `# Task` id, title, spec, 의존 Task들의 title·merged_commit
   3. `# Repository` base_commit, 통합 브랜치, gate 명령, `run_allow`
-  4. `# Relevant files` (judge가 켜진 새 implement 대화의 round 1만, §17.35-2) 후보 상위 10개의 경로와 선언 머리. 본문 없이 prepare base에서 고른다.
+  4. `# Relevant files` (새 implement 대화의 round 1만, §17.35-2) 이름 신호 0개면 절 없음; 1~20개면 Jev 활성 여부와 무관하게 전부; 20개 초과면 정상·fallback 모두 최대 5개(finding 파일 먼저)의 경로와 선언 머리. 본문 없이 prepare base에서 고른다.
   5. `# Previous attempt` (있으면) failure, 이전 summary, salvage patch, 마지막 gate 출력 또는 findings. 이어받은 worktree의 새 대화(§17.22-5)는 salvage 본문 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 넣는다. findings 머리줄은 `Last findings (reference only; not findings of this round. If this round's RoundMessage has no "# Findings" section, submit.dispositions is []):`이고 목록은 `n. <json>`이다. 이것은 이번 round의 `# Findings`가 아니다
   6. `# Operator answer` (있으면) 질문과 답
   7. `# Finish` "작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`" / reviewer는 `submit_review`

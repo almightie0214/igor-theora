@@ -214,7 +214,11 @@ func TestJudgeInputUsesLatestTaskVerdict(t *testing.T) {
 			a.task.Attempt = 2
 			a.worktree, a.branch = f.e.taskTree(a.task, 2)
 			prepareJudge(t, f, a)
-			if len(j.calls) != 2 {
+			wantCalls := 2
+			if kind == "empty_task_verdict" {
+				wantCalls = 1 // No finding targets; only lessons call Jev.
+			}
+			if len(j.calls) != wantCalls {
 				t.Fatalf("calls=%d", len(j.calls))
 			}
 			for _, call := range j.calls {
@@ -367,11 +371,20 @@ func checkInputFallback(t *testing.T, events []store.Event, kind string) {
 	}
 	if kind == "explicit" {
 		wantNamed = 1
-	} else if files.Selection != "input_error" || !strings.Contains(files.Error, "judge input:") {
-		t.Fatalf("missing file input error: %+v", files)
 	}
-	if files.Named != wantNamed || files.Input != nil || len(files.Paths) != min(20, wantNamed) || files.Requests != 0 {
+	checkFileInputFallback(t, files, wantNamed)
+	if files.Named != wantNamed || files.Input != nil || len(files.Paths) != min(5, wantNamed) || files.Requests != 0 {
 		t.Fatalf("file fallback: %+v", files)
+	}
+}
+
+func checkFileInputFallback(t *testing.T, files *relevantNote, named int) {
+	if named == 0 {
+		if files.Selection != "no_targets" || files.Error != "" {
+			t.Fatalf("unnamed input failure sent judge: %+v", files)
+		}
+	} else if named > 20 && (files.Selection != "input_error" || !strings.Contains(files.Error, "judge input:")) {
+		t.Fatalf("missing file input error: %+v", files)
 	}
 }
 

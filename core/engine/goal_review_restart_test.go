@@ -73,11 +73,17 @@ func TestE2EGoalReviewFindingsSurviveRestart(t *testing.T) {
 
 func TestRelevantPrepareRestartKeepsSelection(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"changed", "off", "empty", "fresh"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, tc := range []struct {
+		mode  string
+		calls int
+	}{{"changed", 2}, {"off", 2}, {"empty", 1}, {"fresh", 2}} {
+		t.Run(tc.mode, func(t *testing.T) {
+			mode := tc.mode
 			t.Parallel()
 			f, a, _ := newJudgeInput(t, "t1")
-			a.task.Spec, a.task.Touches = "Check behavior", nil
+			if mode == "empty" {
+				a.task.Spec, a.task.Touches = "Check behavior", nil
+			}
 			j := &testJudge{}
 			if mode == "empty" {
 				j.run = func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
@@ -92,7 +98,7 @@ func TestRelevantPrepareRestartKeepsSelection(t *testing.T) {
 			f.e = New(f.deps)
 			_, first := prepareJudge(t, f, a)
 			section, lessons, base := a.packet.RelevantFiles, a.lessons, a.base
-			if j.calls != 2 || first.BaseCommit != base || (section == "") != (mode == "empty") {
+			if j.calls != tc.calls || first.BaseCommit != base || (section == "") != (mode == "empty") {
 				t.Fatalf("initial selection: %+v calls=%d", first, j.calls)
 			}
 			j.run = func(_ context.Context, qs []codex.JudgeQuestion) (map[string]float64, error) {
@@ -145,7 +151,11 @@ func TestRelevantPrepareRestartKeepsSelection(t *testing.T) {
 }
 
 func checkRelevantRestart(t *testing.T, f *fixture, a *attemptState, first, second *relevantNote, section, lessons string, calls int) {
-	if calls != 2 || a.lessons != lessons || a.packet.RelevantFiles != section || !reflect.DeepEqual(first, second) {
+	wantCalls := 2
+	if first.Selection == "no_targets" {
+		wantCalls = 1
+	}
+	if calls != wantCalls || a.lessons != lessons || a.packet.RelevantFiles != section || !reflect.DeepEqual(first, second) {
 		t.Fatalf("restart changed selection: first=%+v second=%+v calls=%d", first, second, calls)
 	}
 	note, base, err := f.e.relevantRecord(f.ctx, a)
@@ -153,7 +163,7 @@ func checkRelevantRestart(t *testing.T, f *fixture, a *attemptState, first, seco
 		t.Fatalf("selection/base not retained: %+v %s %v", note, base, err)
 	}
 	rows, err := f.db.JudgeUsageBy(f.ctx, "")
-	if err != nil || rows["g1"].Requests != 2 || rows["g1"].InputTokens != 198 {
+	if err != nil || rows["g1"].Requests != int64(wantCalls) || rows["g1"].InputTokens != int64(99*wantCalls) {
 		t.Fatalf("restart added judge usage: %v %v", rows, err)
 	}
 }

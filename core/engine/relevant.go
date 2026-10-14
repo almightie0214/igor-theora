@@ -98,32 +98,18 @@ func (e *Engine) rankRelevant(ctx context.Context, a *attemptState) (relevantNot
 		text = ""
 	}
 	pick := relevantTargets(candidates, text, a)
-	note.Named, note.Skipped, note.Direct = pick.named, pick.skipped, pick.direct
-	if pick.named == 0 && relevantDocuments(files, a) {
-		note.Selection = "documents_only"
+	note.Named, note.Direct = pick.named, pick.direct
+	if pick.named == 0 {
+		note.Selection = "no_targets"
 		return note, "", nil
-	}
-	if pick.skipped != "" {
-		note.Selection = pick.skipped
-		return note, "", nil
-	}
-	if pick.named == 0 && a.judgeInput.inputError() == nil && !e.judgeReady() {
-		note.Selection = "judge_off"
-		return note, "", ErrJudgeOff
 	}
 	questions, summaries, err := e.relevantQuestions(ctx, a.base, pick.pool)
 	if err != nil {
 		return note, "", err
 	}
 	scores, err := e.relevantScores(ctx, a, pick, text, questions, &note, start)
-	if err != nil && pick.named == 0 {
-		return note, "", err
-	}
 	note.Paths = relevantPaths(pick, scores, note.Probabilities)
-	note.Truncated = max(0, len(pick.findings)-20)
-	if len(note.Paths) == 0 {
-		note.Selection = "below_threshold"
-	}
+	note.Truncated = max(0, len(pick.findings)-pick.limit)
 	for _, name := range note.Paths {
 		note.Scores = append(note.Scores, scores[name])
 	}
@@ -146,7 +132,7 @@ func (e *Engine) relevantScores(ctx context.Context, a *attemptState, pick relev
 		return scores, nil
 	}
 	answers, err := e.relevantAnswers(ctx, a, questions, note, start)
-	relevantOutcome(note, err, pick.named)
+	relevantOutcome(note, err)
 	if err == nil {
 		note.Probabilities = map[string]float64{}
 		for _, q := range questions {
@@ -157,12 +143,9 @@ func (e *Engine) relevantScores(ctx context.Context, a *attemptState, pick relev
 	return scores, err
 }
 
-func relevantOutcome(note *relevantNote, err error, named int) {
+func relevantOutcome(note *relevantNote, err error) {
 	if err == nil {
-		note.Selection = "discovered"
-		if named > 0 {
-			note.Selection = "ranked"
-		}
+		note.Selection = "ranked"
 	} else if errors.Is(err, ErrJudgeOff) {
 		note.Selection = "judge_off"
 	} else if note.Selection != "input_error" {
@@ -202,23 +185,25 @@ func relevantTargets(candidates []string, text string, a *attemptState) relevant
 		}
 	}
 	pick.pool, pick.named, pick.limit = pool, len(pool), 20
-	pick.judge, pick.skipped = len(pool) > 20, ""
+	pick.judge = len(pool) > 20
+	if pick.judge {
+		pick.limit = 5
+	}
 	return pick
 }
 
 func relevantPaths(pick relevantPlan, scores, probabilities map[string]float64) []string {
-	pool := []string{}
-	for _, name := range pick.pool {
-		if pick.named > 0 || probabilities[name] > .5 {
-			pool = append(pool, name)
-		}
+	pool := append([]string(nil), pick.pool...)
+	if pick.judge && probabilities == nil {
+		sort.Strings(pool)
+	} else {
+		sortRelevant(pool, scores)
 	}
-	sortRelevant(pool, scores)
 	priority := map[string]int{}
 	for i, name := range pick.findings {
 		priority[name] = len(pick.findings) - i + 1
 	}
-	if probabilities == nil {
+	if !pick.judge {
 		for _, name := range pick.direct {
 			if priority[name] == 0 {
 				priority[name] = 1
@@ -232,35 +217,9 @@ func relevantPaths(pick relevantPlan, scores, probabilities map[string]float64) 
 	return pool[:min(pick.limit, len(pool))]
 }
 
-func relevantDocuments(files []string, a *attemptState) bool {
-	if a.judgeInput.inputError() != nil || len(a.task.Touches) == 0 || len(a.task.Allowed) == 0 {
-		return false
-	}
-	present, directories := map[string]bool{}, map[string]bool{".": true}
-	for _, name := range files {
-		present[name] = true
-		for dir := path.Dir(name); dir != "."; dir = path.Dir(dir) {
-			directories[dir] = true
-		}
-	}
-	for _, name := range append(append([]string{}, a.task.Touches...), a.task.Allowed...) {
-		if !relevantDocumentPath(name, present, directories) {
-			return false
-		}
-	}
-	return true
-}
-
-func relevantDocumentPath(name string, present, directories map[string]bool) bool {
-	if name == "" || path.IsAbs(name) || path.Clean(name) != name || strings.ContainsAny(name, "\\\\:*") || strings.HasPrefix(name, "../") || directories[name] {
-		return false
-	}
-	switch path.Ext(name) {
-	case ".md", ".txt", ".rst", ".adoc":
-		return present[name] || directories[path.Dir(name)]
-	}
-	return false
-}
+// relevantThreshold records the measured file threshold; named ranking does not
+// filter by it, and unnamed discovery no longer sends questions.
+const relevantThreshold = .5
 
 func relevantCandidates(files []string) []string {
 	candidates := []string{}
@@ -283,15 +242,9 @@ func relevantPick(candidates []string, text string) relevantPlan {
 		}
 	}
 	pick.named = len(pick.pool)
-	pick.judge = pick.named == 0 || pick.named > 20
-	if pick.named == 0 {
-		pick.pool = append([]string(nil), candidates...)
-		pick.limit = 10
-		if len(candidates) == 0 {
-			pick.skipped = "none"
-		} else if len(candidates) > 600 {
-			pick.skipped = "too_many"
-		}
+	pick.judge = pick.named > 20
+	if pick.judge {
+		pick.limit = 5
 	}
 	sortRelevant(pick.pool, scores)
 	return pick
@@ -302,7 +255,6 @@ type relevantPlan struct {
 	limit    int
 	judge    bool
 	named    int
-	skipped  string
 	direct   []string
 	findings []string
 }

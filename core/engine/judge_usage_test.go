@@ -42,9 +42,9 @@ func TestJudgeMonthlyCap(t *testing.T) {
 	if err := f.db.AddJudgeUsage(f.ctx, spent); err != nil {
 		t.Fatal(err)
 	}
-	a := prepareRelevant(t, f)
+	a := prepareRankedRelevant(t, f)
 	capWarns := func() int { return strings.Count(f.log.String(), `"msg":"judge monthly cap reached"`) }
-	if note := judgeNote(t, f, a); j.calls != 0 || a.packet.RelevantFiles != "" || note == nil || note.Error != "judge_cap" {
+	if note := judgeNote(t, f, a); j.calls != 0 || len(sectionPaths(a.packet.RelevantFiles)) != 5 || note == nil || note.Error != "judge_cap" {
 		t.Fatalf("capped month sent a request: calls=%d note=%+v", j.calls, note)
 	}
 	if capWarns() != 1 || !strings.Contains(f.log.String(), `"reason":"judge_cap"`) || strings.Contains(f.log.String(), "relevant files skipped") {
@@ -122,7 +122,7 @@ func TestJudgeStopsAfterUnauthorized(t *testing.T) {
 	f.deps.Judge = codex.Judge{Model: "jev-test", Key: "secret-judge-key", URL: h.URL, HTTP: h.Client()}
 	f.deps.JudgeSettings = &config.Judge{Provider: "typesafe", Model: "jev-test", URL: h.URL}
 	f.e = New(f.deps)
-	a := prepareRelevant(t, f)
+	a := prepareRankedRelevant(t, f)
 	for i, want := range []string{"HTTP 429", "HTTP 529", "", "HTTP 401", "judge_unauthorized", "judge_unauthorized"} {
 		if i > 0 {
 			if err := nextJudgeSelection(f, a); err != nil {
@@ -130,7 +130,7 @@ func TestJudgeStopsAfterUnauthorized(t *testing.T) {
 			}
 		}
 		note := judgeNote(t, f, a)
-		if note == nil || !strings.Contains(note.Error, want) || (want == "") != (a.packet.RelevantFiles != "") {
+		if note == nil || !strings.Contains(note.Error, want) || len(sectionPaths(a.packet.RelevantFiles)) != 5 {
 			t.Fatalf("selection %d: note=%+v section=%q", i, note, a.packet.RelevantFiles)
 		}
 		if sent := min(i+1, 4); server.count() != sent {

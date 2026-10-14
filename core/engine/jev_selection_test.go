@@ -152,6 +152,7 @@ func runJevCase(t *testing.T, data jevData, tc jevCase) jevExport {
 	if !reflect.DeepEqual(sectionPaths(a.packet.RelevantFiles), tc.ExpectedPaths) && len(tc.ExpectedPaths) != 0 {
 		t.Fatal("packet selection differs")
 	}
+	checkJevNoTargets(t, tc, files, j)
 	if len(tc.ExpectedPaths) == 0 && a.packet.RelevantFiles != "" {
 		t.Fatal("empty selection produced packet section")
 	}
@@ -163,6 +164,12 @@ func runJevCase(t *testing.T, data jevData, tc jevCase) jevExport {
 	out.Lessons = jevRecord{Request: jevRequest(t, j, "lessons", lessons.Given.Input), Prepare: lessons.Given, CaptureStatus: "not_applicable"}
 	out.UsedCapture(t, f, a, tc.Edit)
 	return out
+}
+
+func checkJevNoTargets(t *testing.T, tc jevCase, files *relevantNote, j *jevJudge) {
+	if tc.ExpectedReason == "no_targets" && (files.Input != nil || files.Requests != 0 || len(j.calls["files"].Questions) != 0) {
+		t.Fatal("unnamed work called file judge")
+	}
 }
 
 func jevRequest(t *testing.T, j *jevJudge, kind string, input *judgeInputNote) *jevCall {

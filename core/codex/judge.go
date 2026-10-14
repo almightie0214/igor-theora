@@ -4,11 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -54,22 +56,59 @@ func (j Judge) Nouls(ctx context.Context, state string, qs []JudgeQuestion) (map
 		}
 		seen[q.ID] = true
 	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	var firstErr error
+	slots := make(chan struct{}, 4)
+batches:
 	for start := 0; start < len(qs); start += 40 {
-		end := min(start+40, len(qs))
-		batch, tokens, err := j.noulBatch(ctx, state, qs[start:end])
-		usage.Requests++
-		usage.InputTokens += tokens
-		if err != nil {
-			return nil, usage, err
+		select {
+		case slots <- struct{}{}:
+		case <-ctx.Done():
+			break batches
 		}
-		for id, value := range batch {
-			answers[id] = value
+		if ctx.Err() != nil {
+			<-slots
+			break
 		}
+		batchQs := qs[start:min(start+40, len(qs))]
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { <-slots }()
+			batch, tokens, completed, err := j.noulBatch(ctx, state, batchQs)
+			mu.Lock()
+			defer mu.Unlock()
+			// Canceled requests have no completed response to account for.
+			if completed {
+				usage.Requests++
+				usage.InputTokens += tokens
+			}
+			if err != nil {
+				if firstErr == nil {
+					firstErr = err
+					cancel()
+				}
+				return
+			}
+			for id, value := range batch {
+				answers[id] = value
+			}
+		}()
+	}
+	wg.Wait()
+	if firstErr != nil {
+		return nil, usage, firstErr
+	}
+	if ctx.Err() != nil {
+		return nil, usage, ctx.Err()
 	}
 	return answers, usage, nil
 }
 
-func (j Judge) noulBatch(ctx context.Context, state string, qs []JudgeQuestion) (map[string]float64, int, error) {
+func (j Judge) noulBatch(ctx context.Context, state string, qs []JudgeQuestion) (map[string]float64, int, bool, error) {
 	questions := map[string]noulQuestion{}
 	for _, q := range qs {
 		questions[q.ID] = noulQuestion{"noul", q.Instructions, map[string]string{"true": q.True, "false": q.False}}
@@ -80,11 +119,12 @@ func (j Judge) noulBatch(ctx context.Context, state string, qs []JudgeQuestion) 
 		Questions map[string]noulQuestion `json:"questions"`
 	}{state, j.Model, questions})
 	if err != nil {
-		return nil, 0, fmt.Errorf("encode judge request")
+		return nil, 0, false, fmt.Errorf("encode judge request")
 	}
 	data, err := j.post(ctx, body)
 	if err != nil {
-		return nil, 0, err
+		var status *JudgeStatusError
+		return nil, 0, len(data) > 0 || errors.As(err, &status), err
 	}
 	var response struct {
 		Answers map[string]struct {
@@ -95,17 +135,17 @@ func (j Judge) noulBatch(ctx context.Context, state string, qs []JudgeQuestion) 
 		} `json:"usage"`
 	}
 	if json.Unmarshal(data, &response) != nil {
-		return nil, 0, j.responseError("invalid JSON", data)
+		return nil, 0, true, j.responseError("invalid JSON", data)
 	}
 	answers := map[string]float64{}
 	for _, q := range qs {
 		value := response.Answers[q.ID].Noul
 		if value == nil || math.IsNaN(*value) || *value < 0 || *value > 1 {
-			return nil, response.Usage.InputTokens, j.responseError("missing or invalid answer", data)
+			return nil, response.Usage.InputTokens, true, j.responseError("missing or invalid answer", data)
 		}
 		answers[q.ID] = *value
 	}
-	return answers, response.Usage.InputTokens, nil
+	return answers, response.Usage.InputTokens, true, nil
 }
 
 func (j Judge) post(ctx context.Context, body []byte) ([]byte, error) {
@@ -140,7 +180,7 @@ func (j Judge) post(ctx context.Context, body []byte) ([]byte, error) {
 		return nil, &JudgeStatusError{Status: resp.StatusCode, text: j.responseError(fmt.Sprintf("HTTP %d", resp.StatusCode), data).Error()}
 	}
 	if len(data) > 2*1024*1024 {
-		return nil, j.responseError("response too large", data)
+		return data, j.responseError("response too large", data)
 	}
 	return data, nil
 }

@@ -8,13 +8,16 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
 func TestJudgeNoulBatches(t *testing.T) {
 	key := "test-secret-key"
 	sizes := []int{}
+	var mu sync.Mutex
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer "+key {
 			t.Errorf("request: %s, auth %q", r.Method, r.Header.Get("Authorization"))
@@ -30,7 +33,9 @@ func TestJudgeNoulBatches(t *testing.T) {
 		if body.State != "task state" || body.Model != "jev-test" {
 			t.Errorf("body: %+v", body)
 		}
+		mu.Lock()
 		sizes = append(sizes, len(body.Questions))
+		mu.Unlock()
 		answers := map[string]any{}
 		for id, q := range body.Questions {
 			if q.Type != "noul" || q.Instructions != "read it" || q.Criteria["true"] != "yes" || q.Criteria["false"] != "no" {
@@ -47,7 +52,10 @@ func TestJudgeNoulBatches(t *testing.T) {
 	}
 	j := Judge{Model: "jev-test", Key: key, URL: server.URL, HTTP: server.Client()}
 	answers, usage, err := j.Nouls(context.Background(), "task state", qs)
-	if err != nil || len(answers) != 95 || usage.Requests != 3 || usage.InputTokens != 30 || !reflect.DeepEqual(sizes, []int{40, 40, 15}) {
+	mu.Lock()
+	defer mu.Unlock()
+	sort.Ints(sizes)
+	if err != nil || len(answers) != 95 || usage.Requests != 3 || usage.InputTokens != 30 || !reflect.DeepEqual(sizes, []int{15, 40, 40}) {
 		t.Fatalf("answers=%d usage=%+v sizes=%v err=%v", len(answers), usage, sizes, err)
 	}
 	for _, value := range answers {
