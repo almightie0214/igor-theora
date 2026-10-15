@@ -113,6 +113,7 @@ func TestDesignerQueueOrder(t *testing.T) {
 }
 
 func TestDesignerQueueStop(t *testing.T) {
+	t.Parallel()
 	for _, ending := range []string{"stop", "failure"} {
 		for _, explicit := range []string{"send", "promote"} {
 			t.Run(ending+"/"+explicit, func(t *testing.T) {
@@ -182,6 +183,7 @@ func assertWaitingDesign(t *testing.T, f *fixture, turns ...store.DesignTurn) {
 }
 
 func TestDesignerQueueAttachments(t *testing.T) {
+	t.Parallel()
 	for _, fresh := range []bool{false, true} {
 		t.Run(briefJSON(fresh), func(t *testing.T) {
 			t.Parallel()
