@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
 
 ### 3-1 시작 조건
 
-tick마다 (`startBrief` 다음 자리) `e.designer`가 없고 `canStart()`이고 `PendingDesignTurn`이 있으면 run 하나를 시작한다: `theora-designer/designer`에 `stage='design'`, `attempt` 0, `round` = 그 Task의 design run 순번. 한 번에 하나이며 `max_parallel_tasks` 슬롯을 쓰지 않는다. Maestro·brief와 동시에 돌 수 있다. `collect`·`stop`(30s)·`readWorkersActive`·`waitingRuns`는 brief job과 같은 자리에 더한다. 재빌드 교체는 brief처럼 이 run이 끝나길 기다린다.
+tick마다 (`startBrief` 다음 자리) `e.designer`가 없고 `canStart()`이고 `PendingDesignTurn`이 있으면 run 하나를 시작한다: `theora-designer/designer`에 `stage='design'`, `attempt` 0, `round` = 그 Task의 design run 순번. 한 번에 하나이며 `max_parallel_tasks` 슬롯을 쓰지 않는다. Maestro·brief와 동시에 돌 수 있다. `collect`·`stop`(30s)·`readWorkersActive`·`waitingRuns`는 brief job과 같은 자리에 더한다. 재빌드 교체는 brief처럼 이 run이 끝나길 기다린다. 교체 대기 중에도 시작한다([design-during-rebuild](design-during-rebuild.md)).
 
 ### 3-2 worktree
 

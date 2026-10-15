@@ -316,7 +316,7 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
 ## 11. 열린 질문
 
 - 사람이 GitHub에서 main에 병합하는 것(엔진 밖)은 2-2의 non-ff 거부와 fetch로 흡수된다. 그 변경은 어떤 gate도 거치지 않는다. 막을지는 정하지 않았다 (지금과 같다).
-- 재빌드가 Task마다 일어나는 빈도가 문제가 되면(재빌드 대기 중 admission 정지), "Goal의 Task가 모두 done일 때만 재빌드" 같은 규칙을 측정 뒤 따로 설계한다.
+- 재빌드가 Task마다 일어나는 빈도가 문제가 되면(재빌드 대기 중 Task admission 정지), "Goal의 Task가 모두 done일 때만 재빌드" 같은 규칙을 측정 뒤 따로 설계한다.
 
 ## 부록 A. 고칠 문장
 
