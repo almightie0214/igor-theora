@@ -18,6 +18,10 @@ import (
 func designQueueScript(t *testing.T) string {
 	_, _, c, h := writeConsole(t)
 	c.wakeSettings = func(string) {}
+	return designQueuePage(t, h)
+}
+
+func designQueuePage(t *testing.T, h http.Handler) string {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
 	t.Cleanup(server.Close)
 	d := mustConsoleAsset(t, "design.js")
@@ -26,14 +30,14 @@ func designQueueScript(t *testing.T) string {
  const base=` + strconv.Quote(server.URL) + `;
  const network=globalThis.fetch;
  globalThis.fetch=(path,options)=>network(new URL(path,base),options);
- let posts=[],drop=false,reject=false,reloads=0,api,id=0,beforeReload=null;
+ let posts=[],statuses=[],drop=false,reject=false,reloads=0,api,id=0,beforeReload=null;
  const tick=()=>new Promise(resolve=>setImmediate(resolve));
  const get=async path=>{const r=await fetch(path);assert.equal(r.status,200,path);return r.json();};
  const post=async(path,payload)=>{
   posts.push({path,payload:structuredClone(payload)});
   if(reject){const status=reject===true?409:reject;reject=false;return {status,error:'version conflict'};}
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Origin':'http://localhost:1234'},body:JSON.stringify(payload)});
-  const body=await r.json();
+  const body=await r.json();statuses.push(r.status);
   if(drop){drop=false;assert.equal(r.status,200);throw Error('response lost');}
   return {...body,status:r.status};
  };
@@ -85,6 +89,64 @@ func TestConsoleDesignQueueView(t *testing.T) {
  setText('new draft after 503');reject=false;await send();assert.deepEqual(posts.at(-1).payload,uncertain);assert.equal(input().value,'new draft after 503');
  console.log('queue HTTP/store: lost first response + immutable request retry, immediate transcript, attachment edit, 409 retention, CAS version, promotion/cancel, Stop pause/reload/explicit restart, 503 snapshot retry OK',process.version,process.platform,process.arch);
  `)
+}
+
+func TestConsoleDesignStopRunningView(t *testing.T) {
+	for _, control := range []string{"design-stop", "design-send"} {
+		t.Run(control, func(t *testing.T) {
+			_, s, c, h := writeConsole(t)
+			c.wakeSettings = func(string) {}
+			first := postDesignInput(t, h, "/design/send", map[string]any{"text": "older ready", "request_id": "ready"}, 200)
+			steer := postDesignInput(t, h, "/design/send", map[string]any{"chat": first.Chat, "text": "higher priority", "mode": "steer", "request_id": "steer"}, 200)
+			queued := postDesignInput(t, h, "/design/send", map[string]any{"chat": first.Chat, "text": "keep queued", "mode": "queue", "request_id": "queued"}, 200)
+			ctx := context.Background()
+			run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: c.now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.ClaimDesignQueue(ctx, first.Chat, steer.Turn, 0, run, c.now()); err != nil {
+				t.Fatal(err)
+			}
+			runDesignJS(t, designQueuePage(t, h)+`
+  id=`+strconv.FormatInt(first.Chat, 10)+`;location.pathname='/design/'+id;await draw();
+  const active=`+strconv.FormatInt(steer.Turn, 10)+`,waiting=`+strconv.FormatInt(queued.Turn, 10)+`,run=`+strconv.FormatInt(run, 10)+`;
+  let snapshot=await get('/api/design/'+id);assert.equal(snapshot.chat.current_run,run);
+  assert.equal(snapshot.turns[0].delivery,'ready');assert.ok(snapshot.turns[0].id<active);assert.equal(snapshot.turns[1].delivery,'running');assert.equal(snapshot.turns[1].run_id,run);
+  await document.getElementById(`+strconv.Quote(control)+`).onclick();assert.deepEqual(posts.at(-1),{path:'/design/stop',payload:{chat:id,turn:active}});
+  snapshot=await get('/api/design/'+id);assert.equal(snapshot.chat.queue_paused,true);
+  assert.equal(snapshot.turns[0].error,'');assert.equal(snapshot.turns[0].delivery,'ready','Stop must preserve the lower-id waiting input');
+  assert.ok(snapshot.turns[1].error);assert.equal(snapshot.turns[1].id,active);assert.equal(snapshot.turns[2].id,waiting);assert.equal(snapshot.turns[2].delivery,'queued');assert.equal(snapshot.turns[2].error,'');
+  console.log('Stop real HTTP/store: lower ready id preserved, higher running id stopped, queue paused and preserved; control='+`+strconv.Quote(control)+`,process.version,process.platform,process.arch);
+  `)
+		})
+	}
+}
+
+func TestConsoleDesignQueueAfterRejectedView(t *testing.T) {
+	for _, status := range []int{400, 409} {
+		t.Run(strconv.Itoa(status), func(t *testing.T) {
+			runDesignJS(t, designQueueScript(t)+`
+  const expected=`+strconv.Itoa(status)+`;
+  setText('first');await send();const usedID=posts[0].payload.request_id;
+  setText('queue target');await send();const snapshot=await get('/api/design/'+id),q=snapshot.turns.at(-1).id;
+  setText('rejected new input');await attach('draft.txt');
+  const uuid=crypto.randomUUID;if(expected===409)crypto.randomUUID=()=>usedID;else document.getElementById('design-mode').value='invalid';
+  await send();crypto.randomUUID=uuid;assert.equal(posts.at(-1).path,'/design/send');assert.equal(statuses.at(-1),expected,'must receive a real HTTP rejection');
+  assert.equal(input().value,'rejected new input');assert.equal(document.getElementById('design-files').children.length,1);
+  await action(q,'edit');assert.equal(input().value,'rejected new input','nonempty draft still blocks queue edit');
+  setText('');await action(q,'edit');assert.equal(input().value,'','attachment alone still blocks queue edit');assert.equal(document.getElementById('design-files').children.length,1);
+  document.getElementById('design-files').querySelector('[data-remove-file]').onclick();assert.equal(document.getElementById('design-files').children.length,0);assert.doesNotMatch(document.getElementById('design-delivery-note').textContent,/재시도/);assert.equal(document.getElementById('design-send').getAttribute('aria-label'),'생성 정지');
+  const sentCount=posts.length;await action(q,'edit');assert.equal(posts.length,sentCount);assert.equal(input().value,'queue target','cleared confirmed rejection must allow queue edit');assert.equal(document.getElementById('design-edit-cancel').hidden,false);
+  setText('edited after rejection');await send();assert.equal(posts.at(-1).path,'/design/queue/edit');assert.equal(statuses.at(-1),200);
+  assert.equal((await get('/api/design/'+id)).turns.find(t=>t.id===q).text,'edited after rejection');
+  // Unlike confirmed rejection, a lost response remains protected even when emptied.
+  document.getElementById('design-mode').value='queue';setText('uncertain input');await attach('unknown.txt');drop=true;await send();const original=structuredClone(posts.at(-1));
+  setText('');document.getElementById('design-files').querySelector('[data-remove-file]').onclick();await action(q,'edit');assert.equal(input().value,'');assert.match(document.getElementById('design-error').textContent,/먼저/);assert.equal(document.getElementById('design-edit-cancel').hidden,true);
+  await send();assert.deepEqual(posts.at(-1),original,'unconfirmed input must retain the original retry');
+  console.log('queue edit after actual '+expected+': nonempty draft/attachments protected, cleared rejection abandoned, queue edit succeeds, unknown response still protected',process.version,process.platform,process.arch);
+  `)
+		})
+	}
 }
 
 func TestConsoleDesignSteerSendView(t *testing.T) {

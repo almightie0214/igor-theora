@@ -646,7 +646,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function editQueue(t) {
   const e=editor,change=e.change,oldFiles=files;
-  if(e.composing||e.retry||e.editing||e.input.value||files.length){fileError='작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 수정하세요';paintFiles();return;}
+  if(e.composing||e.retry?.uncertain||e.editing||e.input.value||files.length){fileError='작성 중인 메시지와 첨부를 먼저 보내거나 비운 뒤 수정하세요';paintFiles();return;}
   sending=true;paintSend();paintQueue(document);
   try {
    await adding;
@@ -659,7 +659,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     loaded.push({name:a.name,mime:a.mime,bytes,data:btoa(binary),preview});
    }
    if(!currentEditor(e)||e.change!==change||e.composing||files!==oldFiles||files.length||e.input.value)return;
-   e.editing={id:t.id,edit_version:t.edit_version};e.input.value=t.text;e.change++;
+   e.retry=null;e.editing={id:t.id,edit_version:t.edit_version};e.input.value=t.text;e.change++;
    files=loaded;const m=t.model;
    selected=m?m.provider+':'+m.model:'';effort=m?.effort||'high';tier=m?.service_tier||'';contextTokens=m?.context_tokens||0;
    fileError='';paintFiles();paintModels();e.input.focus();
@@ -681,11 +681,18 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   }catch(error){if(currentEditor(e))fail(error);}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
  }
- const pendingTurn=()=>data?.turns?.filter(t=>!['queued','steer','cancelled'].includes(t.delivery)).find(t=>!t.answer&&!t.error);
+ const pendingTurn=()=>{
+  const turns=(data?.turns||[]).filter(t=>!t.answer&&!t.error),run=data?.chat.current_run;
+  if(run)return turns.find(t=>t.run_id===run);
+  const running=turns.find(t=>t.delivery==='running');if(running)return running;
+  // Without an executing run, retain Stop-before-start for a ready input.
+  return turns.find(t=>t.delivery==='ready'||!t.delivery);
+ };
  const hasDraft=()=>!!$('design-text')?.value.trim()||!!files.length;
  const stopWaiting=()=>stopping||data?.chat.stopping||!!(stopTarget&&stopTarget.chat===data?.chat.id);
  function paintSend() {
   const button=$('design-send');if(!button)return;
+  if(editor?.retry&&!editor.retry.uncertain&&!editor.editing&&!editor.input.value&&!files.length)editor.retry=null;
   const busy=(!!pendingTurn()&&!hasDraft()&&!editor?.retry?.uncertain&&!editor?.editing)||stopWaiting();
   const stop=$('design-stop');if(stop){stop.hidden=!pendingTurn()&&!stopWaiting();stop.disabled=sending||stopWaiting();}
   const note=$('design-delivery-note');if(note)note.textContent=editor?.editing?'대기 메시지 수정 중 · 닫아도 작성값은 남습니다':editor?.retry?'전송 재시도 · 같은 요청으로 결과를 확인합니다':data?.chat.queue_paused?'대기열 자동 전송 정지 · 보내기/지금 보내기로 재개':$('design-mode')?.value==='steer'?'현재 단계가 끝나면 반영 (호출을 강제 중단하지 않음)':'';
