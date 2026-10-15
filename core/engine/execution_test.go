@@ -268,6 +268,7 @@ func TestExecutionAncillaryIsolation(t *testing.T) {
 	}
 	t.Run("design and briefing", testExecutionRoles)
 	t.Run("comparison", testExecutionComparison)
+	t.Run("comparison stop during dispatch", testExecutionCompareStop)
 }
 
 func testExecutionRoles(t *testing.T) {
@@ -296,6 +297,79 @@ func testExecutionRoles(t *testing.T) {
 	awaitSignal(t, brief)
 	if !f.e.ctl.ancillary() {
 		t.Fatal("all ancillary roles disabled")
+	}
+}
+
+func testExecutionCompareStop(t *testing.T) {
+	t.Parallel()
+	for _, before := range []bool{true, false} {
+		name := "between arms"
+		if before {
+			name = "before dispatch"
+		}
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newCompareFixture(t, "t1", "t2", "t3", "t4")
+			activateExecution(t, f)
+			for _, stopped := range []bool{true, false} {
+				if _, err := f.db.SetGoalStopped(f.ctx, f.goalID, stopped); err != nil {
+					t.Fatal(err)
+				}
+			}
+			a, b := holdCompareArm(f, "t1"), holdCompareArm(f, "t2")
+			stop := func() {
+				changed, err := f.db.SetGoalStopped(f.ctx, f.goalID, true)
+				if err != nil || !changed {
+					t.Fatal("comparison stop", changed, err)
+				}
+			}
+			if before {
+				if err := f.e.readControl(f.ctx); err != nil {
+					t.Fatal(err)
+				}
+				ready, err := f.e.ready(f.ctx)
+				if err != nil {
+					t.Fatal(err)
+				}
+				candidates, _ := f.e.controlCandidates(ready, nil)
+				stop()
+				if err := f.e.startCandidates(f.ctx, ready, candidates, 4); err != nil {
+					t.Fatal(err)
+				}
+				checkCompareStates(t, f)
+			} else {
+				f.e.deps.Limits.MaxParallelTasks = 4
+				f.e.afterGroupArm = func(r graph.TaskRef) {
+					if r.ID == "t1" {
+						checkCompareStates(t, f, "t1")
+						stop()
+					}
+				}
+				f.tick()
+				checkCompareStates(t, f, "t1", "t2")
+				if t.Failed() {
+					return
+				}
+			}
+			for _, id := range []string{"t1", "t2", "t3", "t4"} {
+				state, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: f.goalID, ID: id})
+				if err != nil || state.Selected {
+					t.Fatal("stop did not persist", id, state, err)
+				}
+			}
+			close(a)
+			close(b)
+			if !before {
+				f.until(func() bool { return f.task("t1").Status == graph.Done && f.task("t2").Status == graph.Done })
+				checkCompareDone(t, f, "t1", f.base, f.base)
+				checkCompareDone(t, f, "t2", f.base, f.base)
+			}
+			f.tick()
+			checkCompareStates(t, f)
+			if f.task("t3").Attempt != 0 || f.task("t4").Attempt != 0 {
+				t.Fatal("later pair started after stop")
+			}
+		})
 	}
 }
 

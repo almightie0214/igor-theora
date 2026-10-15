@@ -110,9 +110,25 @@ func (e *Engine) startCandidates(ctx context.Context, ready, candidates []graph.
 		if len(group) > slots {
 			continue
 		}
-		for _, r := range group {
-			if err := e.start(ctx, r); err != nil {
+		start := e.start
+		if e.ctl.execution && group[0].Pair != "" {
+			selected, err := e.executionGroup(ctx, group)
+			if err != nil {
 				return err
+			}
+			if !selected {
+				continue
+			}
+			// Admission belongs to the entire pair. A later comparison stop drains
+			// these arms and holds later groups, rather than splitting this group.
+			start = e.startAdmitted
+		}
+		for _, r := range group {
+			if err := start(ctx, r); err != nil {
+				return err
+			}
+			if e.afterGroupArm != nil {
+				e.afterGroupArm(r)
 			}
 			slots--
 		}

@@ -197,12 +197,16 @@ func (e *Engine) transition(ctx context.Context, task graph.Task, event graph.Ev
 }
 
 func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
-	task, err := e.deps.Store.Task(ctx, r)
-	if err != nil {
-		return err
-	}
 	selected, err := e.executionSelected(ctx, r)
 	if err != nil || !selected {
+		return err
+	}
+	return e.startAdmitted(ctx, r)
+}
+
+func (e *Engine) startAdmitted(ctx context.Context, r graph.TaskRef) error {
+	task, err := e.deps.Store.Task(ctx, r)
+	if err != nil {
 		return err
 	}
 	if e.active[taskKey{r.GoalID, r.ID}] != nil {

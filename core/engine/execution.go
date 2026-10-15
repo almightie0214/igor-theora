@@ -95,6 +95,23 @@ func (e *Engine) executionSelected(ctx context.Context, r graph.TaskRef) (bool, 
 	return task.Status == graph.Running, err
 }
 
+// Generation brackets make the separate row reads one consistent selection
+// decision. Movement holds the group for the next tick; there is no retry.
+func (e *Engine) executionGroup(ctx context.Context, group []graph.TaskRef) (bool, error) {
+	before, err := e.deps.Store.ExecutionControl(ctx)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range group {
+		selected, err := e.executionSelected(ctx, r)
+		if err != nil || !selected {
+			return false, err
+		}
+	}
+	after, err := e.deps.Store.ExecutionControl(ctx)
+	return err == nil && before.Generation == after.Generation, err
+}
+
 func (e *Engine) startPaused(ctx context.Context, task graph.Task) error {
 	prior := e.continued[taskKey{task.GoalID, task.ID}]
 	var err error
