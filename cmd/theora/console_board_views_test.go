@@ -18,7 +18,7 @@ func TestConsoleGoalStopViews(t *testing.T) {
 	requireConsoleSequence(t, group, "<button data-goal-group=", "</button>${action}")
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
 	requireConsoleText(t, hint, "t.goal_stopped && ['pending','ready'].includes(t.status)", "Goal 종료됨 · Goal을 시작하면 진행")
-	lane := consoleTextSection(t, views, "const height=", "let edges=")
+	lane := consoleTextSection(t, views, "for(const {g,y,height}", "for(const e of routes)")
 	requireConsoleText(t, lane, "g.stopped", "종료됨")
 	send := consoleTextSection(t, js, "async function sendAction(", "document.addEventListener('click'")
 	requireConsoleText(t, send, "post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)})")
