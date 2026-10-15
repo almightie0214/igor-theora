@@ -81,7 +81,7 @@ func TestCompleteAttachesQuotaOnSuccessOnly(t *testing.T) {
 		}))
 		opts := CodexOptions(nil)
 		opts.URL = srv.URL
-		opts.Decode = func(io.Reader) (Response, error) { return Response{Status: "completed"}, nil }
+		opts.Decode = func(io.Reader, StreamObserver) (Response, error) { return Response{Status: "completed"}, nil }
 		q, err := NewClient(quotaAuth(t, "codex"), opts).Complete(context.Background(), Request{})
 		srv.Close()
 		if (q.Quota != nil) != (status < 300) || (err == nil) != (status < 300) {

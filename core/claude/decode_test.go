@@ -42,7 +42,7 @@ func TestDecodeMessagesFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := Options(nil).Decode(strings.NewReader(string(data)))
+			got, err := Options(nil).Decode(strings.NewReader(string(data)), nil)
 			if tc.unavailable {
 				if !errors.Is(err, codex.ErrProviderUnavailable) {
 					t.Fatalf("error = %v", err)

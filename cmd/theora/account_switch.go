@@ -132,6 +132,12 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 	if err != nil {
 		return codex.Response{}, err
 	}
+	if observer := req.Observer; observer != nil {
+		req.Observer = func(event codex.StreamEvent) error {
+			event.Target = to
+			return observer(event)
+		}
+	}
 	result, err := client.Complete(ctx, req)
 	if err == nil {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key

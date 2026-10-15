@@ -232,7 +232,7 @@ func connectReasoningClient(t *testing.T, p *fileProvider, name, endpoint string
 		opts = claude.Options(file.auth)
 	}
 	opts.URL, opts.Now, opts.QuotaURL = endpoint+"/model", p.now, ""
-	opts.Decode = func(r io.Reader) (codex.Response, error) {
+	opts.Decode = func(r io.Reader, _ codex.StreamObserver) (codex.Response, error) {
 		data, err := io.ReadAll(r)
 		return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "text", Text: string(data)}}}, err
 	}

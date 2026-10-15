@@ -62,7 +62,7 @@ func connectQuotaClient(p *fileProvider, key, endpoint string, decode func(io.Re
 	opts.Wait = func(context.Context, time.Duration) error { return nil }
 	opts.Logger = p.logger
 	if decode != nil {
-		opts.Decode = decode
+		opts.Decode = func(r io.Reader, _ codex.StreamObserver) (codex.Response, error) { return decode(r) }
 	}
 	file.current = codex.NewClient(file.auth, opts)
 }

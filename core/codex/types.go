@@ -29,9 +29,28 @@ type Tried struct {
 	Usage                               Usage
 }
 
+// StreamObserver runs synchronously for one request, never on a shared Client.
+type StreamObserver func(StreamEvent) error
+
+// StreamEvent identifies an output within the current transport attempt.
+// Consumers increment their request-local attempt number on each begin, including
+// account/model switches. Item and Part are provider output/content indexes.
+type StreamEvent struct {
+	Op, Kind, Text, ItemID, CallID, Name string
+	Item, Part                           int
+	Target                               TargetAccount
+}
+
+// ErrStreamObserver is a local delivery failure, not a provider failure.
+// Cause is intentionally not unwrapped into provider/auth retry classification.
+type ErrStreamObserver struct{ Cause error }
+
+func (e *ErrStreamObserver) Error() string { return "stream observer: " + e.Cause.Error() }
+
 type Request struct {
-	Fallback                           []Target `json:"-"`
-	Provider                           string   `json:"-"`
+	Observer                           StreamObserver `json:"-"`
+	Fallback                           []Target       `json:"-"`
+	Provider                           string         `json:"-"`
 	Model, Effort, Instructions, RunID string
 	CacheKey                           string
 	ServiceTier                        string

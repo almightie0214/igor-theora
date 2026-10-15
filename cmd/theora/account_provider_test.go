@@ -42,7 +42,7 @@ func newAccountProvider(t *testing.T, name, endpoint string) *fileProvider {
 		}
 		opts.URL, opts.QuotaURL, opts.TokenURL = endpoint+"/model", endpoint+"/quota", endpoint+"/token"
 		opts.Now = p.now
-		opts.Decode = func(r io.Reader) (codex.Response, error) {
+		opts.Decode = func(r io.Reader, _ codex.StreamObserver) (codex.Response, error) {
 			data, err := io.ReadAll(r)
 			return codex.Response{Items: []codex.Item{{Kind: "text", Text: string(data)}}, Status: "completed"}, err
 		}

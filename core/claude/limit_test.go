@@ -135,7 +135,7 @@ func runProviderLimit(t *testing.T, opts codex.Options, header http.Header, body
 	defer server.Close()
 	var waits []time.Duration
 	opts.URL = server.URL
-	opts.Decode = func(io.Reader) (codex.Response, error) {
+	opts.Decode = func(io.Reader, codex.StreamObserver) (codex.Response, error) {
 		return codex.Response{Status: "completed"}, nil
 	}
 	opts.Wait = func(_ context.Context, d time.Duration) error {

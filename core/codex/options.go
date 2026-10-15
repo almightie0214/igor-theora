@@ -9,7 +9,7 @@ func CodexOptions(auth *Auth) Options {
 		QuotaFromHeaders: codexQuotaHeaders,
 		Limit:            codexAccountLimit,
 		Encode:           requestBody,
-		Decode:           DecodeStream,
+		Decode:           decodeProgress,
 		Headers: func(run string) map[string]string {
 			account := ""
 			if auth != nil {
@@ -31,7 +31,7 @@ func XAIOptions() Options {
 		ModelsURL:        "https://api.x.ai/v1/models",
 		QuotaFromHeaders: xaiQuotaHeaders,
 		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, false) },
-		Decode:           DecodeStream,
+		Decode:           decodeProgress,
 		Headers:          func(string) map[string]string { return map[string]string{} },
 	}
 }

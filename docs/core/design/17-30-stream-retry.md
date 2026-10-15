@@ -8,6 +8,8 @@
 3. ctx 취소(§4.5 Ctrl+C·교체·`max_run_duration`)는 재시도 없이 ctx 오류다 (`readResponse`가 이미 그렇게 한다).
 4. 바뀌지 않는 것: 종료 이벤트가 온 응답(`completed`·`failed`·`incomplete`)의 처리, 408·429·5xx·연결 실패의 루프와 한도 판정, `context_length_exceeded`(§4.4), `ErrModelUnsupported`, `fileProvider`의 계정·모델 전환(§17.14-2·§17.15-3: 이 오류는 "그 밖의 오류"이며 Client 안에서 재시도가 끝난 뒤에만 보인다), agent loop·engine (오류 종류가 같으므로 코드가 바뀌지 않는다). **세 provider 모두에 적용된다.** xAI는 같은 `Client`·`DecodeStream`을 쓰고, Claude(`core/claude`)는 자기 `decodeStream`이 `codex.Frames`를 쓰며 같은 `codex.Client`로 보낸다 (`core/claude/options.go`). provider 분기는 두지 않는다 (Claude의 끊긴 스트림도 같은 짧은 오류다). `core/claude`의 코드는 바뀌지 않는다.
 
+**요청별 진행 관측 (chat-experience §7.1).** `Request.Observer`가 있으면 실제 HTTP 시도마다 `begin`을 보낸다. broken·overloaded·incomplete·cancel·rejected(HTTP 거부 포함) 시 해당 시도의 preview를 `invalidate`한 뒤 기존 반환/재시도 정책을 따른다. 무효화는 backoff 대기나 다음 계정·모델 시도보다 먼저 전달한다. 정상 completed는 무효화하지 않는다. 같은 item id가 다시 와도 소비자는 새 begin으로 attempt를 구분한다. observer 오류는 로컬 전달 오류 `ErrStreamObserver`이며 provider 오류로 재시도하거나 계정을 차단하지 않고 부분 tool items도 반환하지 않는다. Claude도 공유 Client의 attempt 경계를 따르며 Messages fragment 전달은 별도 구현한다.
+
 **바뀌는 문장.** 이 절의 Task가 고친다: §8.2 "재시도" 문단(끊긴 스트림을 재시도 목록에 더하고 `ErrStreamBroken`을 적는다), §8.2 SSE 문단의 "종료 이벤트 없이 스트림이 끝나면 `provider_unavailable`"(재시도 뒤에), §17.19-1의 1(같은 루프를 공유하는 세 번째 경우).
 
 **예산.** `core/codex` production logical lines 22줄 증가. §17.29가 병합된 base의 `core/**` 합계·상한 16,901에서 이 Task 구현 뒤 측정 16,923으로 늘었다. §3.1과 `core/policy` 상한을 측정값 16,923으로 올린다 (2026-10-07 사용자 결정: 상한을 올리지 쪼개지 않는다).

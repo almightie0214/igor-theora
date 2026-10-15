@@ -93,6 +93,12 @@ type messageEvent struct {
 }
 
 func decodeStream(r io.Reader) (codex.Response, error) {
+	return decodeProgress(r, nil)
+}
+
+// Messages fragments are added by the claude-stream task; attempt boundaries
+// already come from the shared client.
+func decodeProgress(r io.Reader, _ codex.StreamObserver) (codex.Response, error) {
 	var result codex.Response
 	var usage messageUsage
 	blocks := make(map[int]*contentBlock)

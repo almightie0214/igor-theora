@@ -14,11 +14,7 @@ var ErrStreamBroken = fmt.Errorf("stream broken: %w", ErrProviderUnavailable)
 // DecodeStream consumes complete SSE frames; terminal failure and incomplete
 // events are valid responses, while a truncated stream is unavailable.
 func DecodeStream(r io.Reader) (Response, error) {
-	var result Response
-	err := Frames(r, func(event, data string) (bool, error) {
-		return applyEvent(&result, event, data)
-	})
-	return result, err
+	return decodeProgress(r, nil)
 }
 
 // Frames dispatches SSE event/data frames until fn reports a terminal event.
@@ -56,12 +52,7 @@ func Frames(r io.Reader, fn func(event, data string) (terminal bool, err error))
 }
 
 func applyEvent(result *Response, name, data string) (bool, error) {
-	if name == "" {
-		var envelope struct{ Type string }
-		if json.Unmarshal([]byte(data), &envelope) == nil {
-			name = envelope.Type
-		}
-	}
+	name = eventName(name, data)
 	switch name {
 	case "response.output_item.done", "response.completed", "response.failed", "response.incomplete":
 	default:
