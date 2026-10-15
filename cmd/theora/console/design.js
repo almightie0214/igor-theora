@@ -337,7 +337,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const stored=saved||(previous.provider===provider&&previous.model===model?previous:{});
   effort=stored.effort||(Array.isArray(c.reasoning_efforts)?previous.effort:'')||'';
   tier=stored.service_tier||(Array.isArray(c.service_tiers)?previous.service_tier:'')||'';
-  contextTokens=stored.context_tokens||c.context_tokens||0;
+  // Admission owns the window rules for a new choice, not another role's window.
+  contextTokens=0;
   let changed=Array.isArray(c.reasoning_efforts)&&!!previous.effort&&!levels.includes(previous.effort);
   if(Array.isArray(c.reasoning_efforts)&&!levels.includes(effort)) {effort=levels.includes('high')?'high':levels[0]||'';changed=true;}
   if(Array.isArray(c.service_tiers)&&tier&&tier!=='default'&&!c.service_tiers.some(t=>t.id===tier)) {tier='default';changed=true;}
@@ -370,11 +371,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   $('design-reasoning').oninput=()=>{
    const c=modelCapability(),levels=modelLevels(c),value=levels[Number($('design-reasoning').value)];
    if(!value||$('design-reasoning').disabled)return;
-   editModel();effort=value;paintModels();
+   editModel();effort=value;contextTokens=0;paintModels();
   };
   $('design-fast').onclick=()=>{
    const fast=fastTier(modelCapability());if(!fast||$('design-fast').disabled)return;
-   editModel();tier=tier===fast.id?'default':fast.id;paintModels();
+   editModel();tier=tier===fast.id?'default':fast.id;contextTokens=0;paintModels();
   };
  }
  function paintModelList() {
@@ -427,7 +428,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   button.disabled=!fast;button.setAttribute('aria-pressed',String(on));
   const reason=fast?'Fast: 추가 사용량이 생길 수 있습니다.':Array.isArray(c.service_tiers)?'Fast 미지원':'Fast 지원 미확인';
   button.title=reason;$('design-fast-note').textContent=reason+(m.service_tier&&m.service_tier!=='default'&&!on?` · 저장 선택 ${m.service_tier}${fast?' (Fast 아님)':''}`:'');
-  $('design-model').designModel={...m,context_tokens:m.context_tokens||c.context_tokens||0};
+  $('design-model').designModel={...m,context_tokens:m.context_tokens||0};
  }
  async function loadModels() {
   if(modelsRequested)return;modelsRequested=true;

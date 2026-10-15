@@ -106,7 +106,7 @@ node('text').value='queued question';status=200;
 let finish;api.wait(new Promise(resolve=>{finish=resolve;}));
 const waiting=api.send();choose('three');finish();await waiting;
 assert.equal(posted.length,1);assert.equal(posted[0].path,'/design/send');
-assert.deepEqual(queued[0].model,{provider:'codex',model:'six',effort:'ultra',service_tier:'actual-priority',context_tokens:90000});
+assert.deepEqual(queued[0].model,{provider:'codex',model:'six',effort:'ultra',service_tier:'actual-priority',context_tokens:0},'new choices let admission resolve the window');
 assert.equal(node('model').value,'codex:three');assert.equal(node('text').value,'');assert.equal(reloads,1);
 choose('five');node('reasoning').value='4';node('reasoning').oninput();
 assert.equal(queued[0].model.model,'six');assert.equal(queued[0].model.effort,'ultra');
@@ -139,6 +139,7 @@ for(const source of ['turn','role']) {
  else assert.equal(posted.at(-1).payload.model,undefined,'untouched default role stays inherited');
  node('fast').onclick();
  assert.equal(node('fast').getAttribute('aria-pressed'),'true');assert.equal(node('effort').value,'ultra');
+ assert.equal(node('model').designModel.context_tokens,0,'edited selection resolves its window at admission');
  await api.send();assert.equal(posted.at(-1).payload.model.service_tier,'actual-priority');
  node('fast').onclick();
  assert.equal(node('fast').getAttribute('aria-pressed'),'false');assert.equal(node('effort').value,'ultra');
@@ -177,6 +178,16 @@ assert.equal(node('fast').disabled,true);assert.ok(node('fast-note').textContent
 node('text').value='reuse blank tier';await api.send();
 console.log(JSON.stringify(posted.at(-1).payload));
 `
+	payload := designModelRequest(t, script)
+	next := postDesignInput(t, h, "/design/send", payload, 200)
+	if lookups != 0 || !reflect.DeepEqual(first.Input["model"], next.Input["model"]) {
+		t.Fatalf("stored blank tier changed or queried catalog: lookups=%d first=%v next=%v", lookups, first.Input, next.Input)
+	}
+	t.Log("accepted by HTTP/store with identical saved model, no current catalog lookup")
+}
+
+// Consume send's actual serialized payload at the HTTP boundary, not a rebuilt model.
+func designModelRequest(t *testing.T, script string) map[string]any {
 	node, err := exec.LookPath("node")
 	if err != nil {
 		t.Fatal(err)
@@ -191,11 +202,51 @@ console.log(JSON.stringify(posted.at(-1).payload));
 	if err := json.Unmarshal(output, &payload); err != nil {
 		t.Fatalf("decode JS request: %v\n%s", err, output)
 	}
-	next := postDesignInput(t, h, "/design/send", payload, 200)
-	if lookups != 0 || !reflect.DeepEqual(first.Input["model"], next.Input["model"]) {
-		t.Fatalf("stored blank tier changed or queried catalog: lookups=%d first=%v next=%v", lookups, first.Input, next.Input)
+	t.Logf("JS request %s", output)
+	return payload
+}
+
+func TestConsoleDesignModelWindow(t *testing.T) {
+	_, s, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	window := 200000
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": window}}, nil
 	}
-	t.Logf("JS request %saccepted by HTTP/store with identical saved model, no current catalog lookup", output)
+	writeTestFile(t, filepath.Join(c.project, ".theora", "config", "theora.json"), `{"roles":{"designer":{"provider":"codex","model":"other","effort":"high","context_tokens":777},"reviewer":{"provider":"codex","model":"chosen","effort":"high","context_tokens":90000}}}`)
+	script := designModelScript(t) + `
+config.roles.reviewer=[{provider:'codex',model:'chosen',effort:'high',context_tokens:90000}];
+catalog.codex.push({...item('chosen',3),context_tokens:200000});
+detail.chat.id=0;api.init(config,detail);await api.loadModels();choose('chosen');
+node('text').value='new model window';await api.send();
+console.log(JSON.stringify(posted.at(-1).payload));
+`
+	first := postDesignInput(t, h, "/design/send", designModelRequest(t, script), 200)
+	if first.Input["model"].(map[string]any)["context_tokens"] != float64(200000) {
+		t.Fatal("other role window overrode catalog", first)
+	}
+	designAnswered(t, s, first.Turn, false)
+	window = 300000
+	if _, err := c.queryModels(context.Background(), "codex"); err != nil {
+		t.Fatal(err)
+	}
+	saved, err := json.Marshal(map[string]any{"chat": first.Chat, "model": first.Input["model"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script = designModelScript(t) + `
+const saved=` + string(saved) + `;
+config.roles.reviewer=[{provider:'codex',model:'chosen',effort:'high',context_tokens:90000}];
+catalog.codex.push({...item('chosen',3),context_tokens:300000});
+detail.chat.id=saved.chat;api.init(config,detail,saved.model);await api.loadModels();
+node('text').value='keep stored window';await api.send();
+console.log(JSON.stringify(posted.at(-1).payload));
+`
+	next := postDesignInput(t, h, "/design/send", designModelRequest(t, script), 200)
+	if !reflect.DeepEqual(first.Input["model"], next.Input["model"]) {
+		t.Fatal("catalog refresh changed stored window", first, next)
+	}
+	t.Log("HTTP/store: new choice resolves catalog 200000 instead of reviewer 90000; unchanged saved window stays 200000 despite catalog 300000")
 }
 
 const designModelDOM = `import assert from 'node:assert/strict';
