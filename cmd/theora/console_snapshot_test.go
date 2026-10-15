@@ -218,7 +218,7 @@ func TestConsoleGoalReviewRunning(t *testing.T) {
 	requireConsoleText(t, facts, "tell=task.status==='running' && task.stage!=='goal_review'", `compose.querySelector('[data-action="tell"]').hidden=!tell`)
 	detail := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function detailFacts(", "export function goalBoardTable(")
 	requireConsoleText(t, detail, "task.status==='running' && task.stage", `<span class="chip mono">${esc(task.stage)} · r${esc(task.round)}</span>`)
-	requireConsoleSequence(t, detail, "${badge(task.status)}", "${stage}", "attempt ${task.attempt}")
+	requireConsoleSequence(t, detail, "${badge(task.status)}", "${stage}", "attempt ${task.attempt??'—'}")
 }
 
 func checkConsoleTaskFields(t *testing.T, row, want consoleRow) {
