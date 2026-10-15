@@ -12,10 +12,10 @@ func TestConsoleProjectViews(t *testing.T) {
 	if err != nil {
 		t.Fatal("project view JS requires node:", err)
 	}
-	for _, fixture := range []string{"console_project_route_test.mjs", "console_graph_test.mjs"} {
+	for _, fixture := range []string{"console_project_route_test.mjs", "console_graph_test.mjs", "console_graph_interaction_test.mjs"} {
 		t.Run(fixture, func(t *testing.T) {
 			cmd := exec.Command(node, fixture)
-			cmd.Dir = consoleModuleDir(t, fixture)
+			cmd.Dir = consoleModuleDir(t, fixture, "console_project_route_test.mjs")
 			output, err := cmd.CombinedOutput()
 			t.Log(string(output))
 			if err != nil {

@@ -56,6 +56,7 @@
 
 **Task 보드 (스크린샷 1·4).**
 - 보드 위 보기 전환 `상태별 · Goal별 · 그래프`(board-graph). 아래 규칙은 `상태별`이다. `done` Task가 보드에 없다는 규칙은 `상태별`의 것이며, `Goal별`은 열린 Goal의 done Task와 접힌 `끝난 Goal`을, `그래프`는 열린 Goal의 done Task와 다른 Goal 선행을 보인다. 보기 선택은 기억하며, Goal별 묶음과 그래프의 규칙은 `docs/design/board-graph.md` 2·4·5절이다.
+- 그래프 배치·비동기 갱신·출력 강조의 정본은 `docs/design/graph-compact.md` §0~4다. 노드 클릭/Enter는 기존 상세 열기와 해당 표시 Goal 안의 직접 출력 강조를 함께 수행하며 Space는 강조를 토글한다. 같은 노드·Esc·빈 공간은 강조를 해제한다. 강조는 상세 선택과 독립이고 프로젝트/표시 Goal/Task로 구분하며 상태 갱신 뒤 유지한다.
 - 필터: 프로젝트(전체 또는 등록 출처 하나), Goal 선택(closed·done Goal 제외), 검색(프로젝트명·Goal/Task ID·제목·spec). 프로젝트 필터·사이드바 선택·제목·counts는 URL의 조회 범위에서 함께 파생한다(console-project-board §2).
 - 상태 그룹 순서는 `Blocked → Running → Ready → Pending`(사람이 볼 것이 위)이며 그룹은 접힌다. `done` Task와 **closed Goal의 Task는 보드에 없다** (`완료 n →`가 완료 화면으로 간다).
 - 열: Goal(제목·id) / Task id / 제목 / 상태 배지와 보조 문구 / attempt / touches / 갱신(상대 시각, `updated_at`). 보조 문구: blocked는 `!` 표시와 사유 첫 줄(needs_input이면 질문 첫 줄), running은 `<stage> · r<round>`, pending은 `대기: <미완료 선행 Task id들>`, ready는 `다음 선택 예정`.

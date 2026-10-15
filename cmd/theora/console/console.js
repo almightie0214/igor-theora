@@ -3,7 +3,7 @@ import * as D from '/static/design.js';
 import * as T from '/static/table.js';
 const $ = id => document.getElementById(id);
 const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null,compareData:null,compareForm:null,compareModels:null};
-Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',goalFilter:'',doneView:'done',signalAgain:false});
+Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',goalFilter:'',doneView:'done',signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
 const localSource=source=>!source || source===currentProject();
@@ -79,6 +79,7 @@ function applyRoute(firstSend=null) {
  state.goalFilter=query.get('goal')||'';$('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
  screen=route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/ops':'ops','/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
@@ -469,24 +470,57 @@ function toggleGoalGroup(id) {
  if(!folded && !state.goalTasks.get(id)?.done)state.goalTasks.delete(id);
  goalBoard();
 }
-function graphBoard() {
+async function graphBoard() {
  if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
- const d=boardData(), goal=state.goalFilter.split('/').at(-1), q=state.query.toLowerCase();
+ const root=$('board-graph'), generation=++state.graphSerial, serial=state.serial, snapshot=state.snapshot;
+ const scope=JSON.stringify([state.project,state.goalFilter,state.query]);
+ const current=()=>generation===state.graphSerial && serial===state.serial && snapshot===state.snapshot && root===$('board-graph') && screen==='tasks' && state.boardView==='graph' && scope===JSON.stringify([state.project,state.goalFilter,state.query]);
+ const d=boardData(), goal=state.goalFilter.split('/').at(-1), q=state.query.toLowerCase(), active=new Set();
  const sources=d.graph_sources||[{tasks:d.tasks,graph_tasks:d.graph_tasks||[]}];
- const parts=sources.filter(s=>!state.goalFilter||s.project===state.goalFilter.split('/')[0]).map(s=>{
-  const all=[...s.tasks,...s.graph_tasks], nodes=V.graphNodes(all,goal,q);
-  if(!nodes.length)return '';
-  return V.boardGraph(nodes,d.goals.filter(g=>g.project===s.project),q,goal);
- });
- const html=parts.join('')||V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.'), root=$('board-graph');
- if(html!==state.graphHTML) {
-  const focus=boardFocus(root,'.graph-node[data-task]');
-  const scrolls=new Map([...root.querySelectorAll('[data-graph-scroll]')].map(el=>[el.dataset.graphScroll,el.scrollLeft]));
-  root.innerHTML=html;state.graphHTML=html;
-  for(const el of root.querySelectorAll('[data-graph-scroll]'))el.scrollLeft=scrolls.get(el.dataset.graphScroll)||0;
-  focusBoard(root,focus,'.graph-node[data-task]');
+ try {
+  const work=sources.filter(s=>!state.goalFilter||s.project===state.goalFilter.split('/')[0]).map(s=>{
+   const all=[...s.tasks,...s.graph_tasks], nodes=V.graphNodes(all,goal,q), goals=d.goals.filter(g=>g.project===s.project);
+   for(const {g} of V.graphGroups(nodes,goals,q,goal))active.add(V.goalKey(g));
+   if(!nodes.length)return '';
+   return V.boardGraph(nodes,goals,q,goal,state.graphCache);
+  });
+  for(const key of state.graphCache.keys())if(!active.has(key))state.graphCache.delete(key);
+  const parts=await Promise.all(work);
+  if(!current())return;
+  const html=parts.join('')||V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.');
+  if(html!==state.graphHTML) {
+   const focus=boardFocus(root,'.graph-node[data-task]');
+   const scrolls=new Map([...root.querySelectorAll('[data-graph-scroll]')].map(el=>[el.dataset.graphScroll,el.scrollLeft]));
+   root.innerHTML=html;state.graphHTML=html;
+   for(const el of root.querySelectorAll('[data-graph-scroll]'))el.scrollLeft=scrolls.get(el.dataset.graphScroll)||0;
+   focusBoard(root,focus,'.graph-node[data-task]');
+  }
+  markSelected();paintGraphSelection();
+ }catch(error){if(current()){state.graphPick=null;paintGraphSelection();fail(error);}}
+}
+function paintGraphSelection() {
+ const root=$('board-graph');
+ if(!root)return;
+ const nodes=[...root.querySelectorAll('.graph-node[data-task]')], pick=state.graphPick;
+ const chosen=nodes.find(n=>n.dataset.task===pick?.task && n.closest('[data-graph-goal]').dataset.graphGoal===pick.goal);
+ if(!chosen)state.graphPick=null;
+ for(const n of nodes)n.setAttribute('aria-pressed',String(n===chosen));
+ for(const group of root.querySelectorAll('[data-graph-goal]')) {
+  const layer=group.querySelector('.graph-overlay');layer.replaceChildren();
+  if(group.dataset.graphGoal!==state.graphPick?.goal)continue;
+  for(const edge of group.querySelectorAll('[data-edge-source]')) {
+   if(edge.dataset.edgeSource!==state.graphPick.task)continue;
+   const copy=edge.cloneNode(true);copy.removeAttribute('data-edge-source');
+   copy.setAttribute('class','graph-highlight'+(edge.classList.contains('wait')?' wait':edge.classList.contains('cross') && !edge.classList.contains('tip')?' cross':''));
+   if(copy.hasAttribute('marker-end'))copy.setAttribute('marker-end',`url(#${layer.dataset.marker})`);
+   layer.append(copy);
+  }
  }
- markSelected();
+}
+function selectGraphNode(node) {
+ const pick={goal:node.closest('[data-graph-goal]').dataset.graphGoal,task:node.dataset.task};
+ state.graphPick=state.graphPick?.goal===pick.goal && state.graphPick.task===pick.task?null:pick;
+ paintGraphSelection();
 }
 async function routeDetail() {
  if(!routeTask || location.pathname!=='/task/'+routeTask)return;
@@ -501,7 +535,7 @@ async function view(serial,redraw=false) {
   await design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design' && route===path && serial===state.serial);return;
  }
  if(['tasks','projects'].includes(screen) && !await readBoard(serial))return;
- if (screen==='tasks') {board();await routeDetail();return;}
+ if (screen==='tasks') {await board();await routeDetail();return;}
  if(screen==='compare'){await drawCompare(serial);return;}
  if(screen==='ops') {
   const data=await get('/api/retro/metrics?since='+state.opsSince);
@@ -1465,14 +1499,19 @@ document.addEventListener('click',event=>{
  const goalGroup=event.target.closest('[data-goal-group]');if(goalGroup){toggleGoalGroup(goalGroup.dataset.goalGroup);return;}
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
- const task=event.target.closest('[data-task]');if(task){openTask(task.dataset.task);return;}
+ const task=event.target.closest('[data-task]');if(task){if(task.matches('.graph-node'))selectGraphNode(task);openTask(task.dataset.task);return;}
+ if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}
  const compare=event.target.closest('tr[data-compare]');if(compare){navigate('/compare/report/'+compare.dataset.compare).catch(fail);return;}
  const quota=event.target.closest('[data-quota]');if(quota&&!event.target.closest('a')){state.quota=quota.dataset.quota;remember('quota',state.quota);quotas();return;}
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
 });
 document.addEventListener('keydown',event=>{
  menuKey(event);
- if(event.key==='Enter'&&event.target.matches('tr[data-task],.graph-node[data-task]'))openTask(event.target.dataset.task);
+ if(event.key==='Escape' && state.graphPick){state.graphPick=null;paintGraphSelection();}
+ if(['Enter',' '].includes(event.key) && event.target.matches('.graph-node[data-task]')) {
+  event.preventDefault();selectGraphNode(event.target);if(event.key==='Enter')openTask(event.target.dataset.task);
+ }
+ if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota],tr[data-compare]')){event.preventDefault();event.target.click();}
  // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.
  const row=event.target.closest?.('.provider-table tr[data-account]');
