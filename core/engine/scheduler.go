@@ -56,7 +56,8 @@ func (e *Engine) Tick(ctx context.Context) error {
 		return err
 	}
 	if e.switching != nil {
-		return nil
+		// Design turns are user-facing; the switch waits for them via readWorkersActive.
+		return e.startDesigner(ctx)
 	}
 	return e.admit(ctx)
 }
