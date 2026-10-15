@@ -93,6 +93,11 @@ func designConversationBlock(turn store.DesignTurn) string {
 		requestTitle, answerTitle = "설계 리뷰 요청", "리뷰 결과"
 	case "revise":
 		requestTitle = "리뷰 지적"
+	case "answer":
+		requestTitle = "결정 답변"
+	}
+	if len(turn.Decision) != 0 {
+		answer += "\n\n결정 카드: " + string(turn.Decision)
 	}
 	return fmt.Sprintf("## %s %s\n%s%s\n\n## %s %s\n%s\n\n", requestTitle, turn.CreatedAt.Format(time.RFC3339), turn.Text, attached, answerTitle, at.Format(time.RFC3339), answer)
 }

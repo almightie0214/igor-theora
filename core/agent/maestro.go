@@ -11,10 +11,11 @@ import (
 
 // MaestroResult records the successful terminal tool and its arguments.
 type MaestroResult struct {
-	Action      string       `json:"action"`
-	Text        string       `json:"text,omitempty"`
-	Reason      string       `json:"reason,omitempty"`
-	DraftAction *DraftAction `json:"draft_action,omitempty"`
+	Action      string        `json:"action"`
+	Text        string        `json:"text,omitempty"`
+	Reason      string        `json:"reason,omitempty"`
+	DraftAction *DraftAction  `json:"draft_action,omitempty"`
+	Decision    *DesignChoice `json:"decision,omitempty"`
 }
 
 const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with answer, grant_budget, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."

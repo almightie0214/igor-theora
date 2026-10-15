@@ -184,6 +184,9 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
 	if err == nil {
+		_, err = designChoiceResult(turn, result.Maestro)
+	}
+	if err == nil {
 		err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
 	}
 	return e.designContext(spec, result), err
@@ -257,7 +260,29 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	return nil
 }
 
+// designChoiceResult is dormant until the reply producer is enabled. Answer
+// inputs carry context, never registration or deletion authority.
+func designChoiceResult(turn store.DesignTurn, value *agent.MaestroResult) (json.RawMessage, error) {
+	if turn.Kind == "answer" && value.DraftAction != nil {
+		return nil, errors.New("a question answer cannot authorize a draft action")
+	}
+	if value.Decision == nil {
+		return nil, nil
+	}
+	if !turn.AcceptsChoices || turn.Kind == "review" || value.DraftAction != nil {
+		return nil, errors.New("decision requires client capability, a designer turn and no draft action")
+	}
+	raw, err := json.Marshal(value.Decision)
+	if err == nil {
+		_, err = agent.ParseDesignChoice(raw)
+	}
+	return raw, err
+}
+
 func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, runID int64, result any, meta store.DesignTurnMeta, err error) error {
+	if err == nil && turn.Kind != "review" {
+		meta.Decision, err = designChoiceResult(turn, result.(*agent.MaestroResult))
+	}
 	var writeErr error
 	if turn.Kind == "review" {
 		writeErr = e.finishDesignReview(ctx, turn, runID, result, meta, err)
