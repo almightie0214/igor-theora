@@ -83,7 +83,7 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	case "reply":
 		reply, err := parseDesignReply(call.Arguments)
 		if err != nil {
-			return false, "tool_error: " + err.Error(), nil
+			return false, "tool_error: " + err.Error(), l.stream.close()
 		}
 		l.result.Kind = "reply"
 		l.result.Maestro = reply

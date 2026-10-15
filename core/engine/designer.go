@@ -118,6 +118,24 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	spec.ChatBoundary = e.designBoundary(turn.ID)
+	sink := spec.Sink
+	spec.Sink = func(kind string, payload json.RawMessage) error {
+		var note struct {
+			Stream json.RawMessage `json:"design_stream"`
+		}
+		if kind != agent.Note {
+			return sink(kind, payload)
+		}
+		if err := json.Unmarshal(payload, &note); err != nil {
+			return err
+		}
+		if len(note.Stream) == 0 || string(note.Stream) == "null" {
+			return sink(kind, payload)
+		}
+		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
+	}
 	return spec, nil
 }
 
@@ -135,7 +153,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		}
 	}
 	if ctx.Err() != nil {
-		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
+		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: errors.Join(ctx.Err(), err)}
 	}
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	if err == nil {
@@ -164,7 +182,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		turnErr = errors.Join(turnErr, e.deps.Store.FinishStoppedDesignTurn(finalCtx, turn.ID, a.runID, meta))
 	}
 	if !registering && (stopped || ctx.Err() != nil) {
-		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: context.Canceled}
+		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: errors.Join(context.Canceled, err)}
 	}
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()

@@ -921,6 +921,7 @@ function appendModelEvent(section,e,open,key) {
  else data.pending=pending;
 }
 function appendLogEvent(section,e,open,key) {
+ if(e.kind==='note'&&e.design_stream===true)return;
  if(e.kind==='model_request'||e.kind==='model_response'){appendModelEvent(section,e,open,key);return;}
  const pair=logPair(section,e);
  if(pair) {

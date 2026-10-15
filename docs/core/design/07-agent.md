@@ -44,6 +44,8 @@ loop:
 
 원래 응답은 `model_response` event에 그대로 남긴다. 다음 요청에 재사용하는 대화에서는 종료 tool 또는 submit 누락 안내 뒤에 무시한 `function_call`과 incomplete 응답에서 실행하지 않은 `function_call`을 제외한다. 실행하지 않은 호출을 응답 없는 상태로 provider에 되돌려 보내지 않는다. incomplete 때 마지막 assistant message를 버리는 범위도 그 응답 안으로 한정한다.
 
+일반 designer 본 요청에만 동기 observer를 붙여 `note.design_stream`을 기록한다 ([chat-experience §§7.1–7.3](../../design/chat-experience.md#7-실제-응답-스트리밍)). run 안의 request 번호와 transport begin마다 증가하는 attempt, output item 번호로 구분하며 실제 provider/model은 item begin에만 남긴다. commentary와 첫 reply 후보의 공개 text만 기록하고 raw 인자·reasoning은 넣지 않는다. 첫 안전 조각은 즉시, 이후 100ms/4KiB 및 item/request 경계에서 append를 flush하며 주입 Clock을 쓴다. 항목당 256KiB 뒤에는 truncated를 표시하되 뒤 JSON도 검사하여 malformed·중복 key이면 reset한다. provider 종료의 end는 미확정 표시이며 parseDesignReply 검증 실패·재시도·방향 변경·run 종료는 reset한다. 최종 답은 기존 engine 보정·저장이 정본이다. Sink 오류는 internal_error로 전달하고 provider 장애로 재시도하지 않는다. engine은 design_stream note만 취소와 독립된 30초 쓰기 context(주입 Clock, cancel 해제)로 저장하며 그 외 event의 취소 동작은 유지한다. 취소 분류는 interrupted로 두되 기존 오류를 Cause에 결합한다. 이 note는 Items·request 재조립·compaction·usage에 포함하지 않으며 checkpoint 요청과 다른 역할에는 observer가 없다.
+
 ### 7.3 Tool
 
 모든 경로 인자는 worktree 상대 경로다. 절대 경로, `..` 포함, symlink를 거쳐 worktree 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.

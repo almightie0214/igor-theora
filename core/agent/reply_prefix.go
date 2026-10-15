@@ -14,26 +14,35 @@ const replyPrefixLimit = 256 * 1024
 // when ok becomes false, and must still validate the final reply normally.
 // Malformed input, duplicate keys and oversized text return no preview.
 func replyPrefix(raw string) (text string, ok bool) {
-	p := replyPrefixReader{raw: raw}
-	if p.next() != '{' {
-		return "", false
-	}
-	done := p.container(0, true)
-	if done {
-		p.next()
-	}
-	if p.bad || (done && p.pos != len(raw)) || !p.found {
+	p := readReplyPrefix(raw)
+	if p.bad || !p.found || p.capped {
 		return "", false
 	}
 	return p.text, true
 }
 
+// readReplyPrefix retains a bounded public string while still checking later JSON.
+func readReplyPrefix(raw string) replyPrefixReader {
+	p := replyPrefixReader{raw: raw}
+	if c := p.next(); c != '{' {
+		p.bad = p.bad || c != 0
+		return p
+	}
+	done := p.container(0, true)
+	if done {
+		p.next()
+	}
+	p.bad = p.bad || (done && p.pos != len(raw))
+	return p
+}
+
 type replyPrefixReader struct {
-	raw   string
-	pos   int
-	bad   bool
-	found bool
-	text  string
+	raw    string
+	pos    int
+	bad    bool
+	capped bool
+	found  bool
+	text   string
 }
 
 // next skips only JSON whitespace. Zero means end of input; a literal NUL is
@@ -207,11 +216,11 @@ func (p *replyPrefixReader) string(public bool) (string, bool) {
 		if !done {
 			return out.String(), false
 		}
-		if public && out.Len()+utf8.RuneLen(r) > replyPrefixLimit {
-			p.bad = true
-			return "", false
+		if public && (p.capped || out.Len()+utf8.RuneLen(r) > replyPrefixLimit) {
+			p.capped = true
+		} else {
+			out.WriteRune(r)
 		}
-		out.WriteRune(r)
 	}
 	return out.String(), false
 }

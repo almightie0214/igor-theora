@@ -14,6 +14,45 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestConsoleLogDesignStream(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	seedTask(t, s)
+	id := seedRun(t, s, "implement", 1)
+	ctx := context.Background()
+	for _, payload := range []string{`{"message":"ordinary"}`, `{"design_stream":{"request":1,"attempt":1,"item":0,"kind":"reply","op":"append","text":"preview"}}`} {
+		if err := s.AppendEvent(ctx, id, "note", payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequest("GET", "/api/log/g/t", nil)
+	runs, err := consoleLog(req, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := checkConsoleLogPrefix(t, runs, 0)
+	events := runs[0]["events"].([]consoleRow)
+	if len(events) != 2 || events[0]["design_stream"] != nil || events[0]["text"] != "ordinary" {
+		t.Fatal(events)
+	}
+	if events[1]["design_stream"] != true || events[1]["label"] != nil || events[1]["text"] != nil || events[1]["call"] != nil {
+		t.Fatal(events[1])
+	}
+	runs, err = consoleLog(httptest.NewRequest("GET", fmt.Sprintf("/api/log/g/t?after=%d", after), nil), s)
+	if err != nil || checkConsoleLogPrefix(t, runs, after) != after {
+		t.Fatalf("cursor=%d runs=%v error=%v", after, runs, err)
+	}
+	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	script := servedConsoleText(t, handler, "/static/console.js")
+	appendRow := consoleScriptRange(t, script, "function appendLogEvent(", "function logEventText(")
+	guard := "if(e.kind==='note'&&e.design_stream===true)return;"
+	if !strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(appendRow, "function appendLogEvent(section,e,open,key) {")), guard) {
+		t.Fatal("presentation guard must run before row rendering")
+	}
+	requireConsoleText(t, appendRow, "const line=drawLogRow(section,e,open,key)", "const pair=logPair(section,e)")
+	requireConsoleText(t, script, "for(const e of run.events){appendLogEvent(section,e,run.open,key);after=Math.max(after,e.seq);}", "state.after=Math.max(state.after,drawLogRun(section,run,key))")
+}
+
 func TestConsoleLogStoredAnswer(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, answer, want string }{

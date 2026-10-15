@@ -12,6 +12,8 @@
 - **화면 (`console.js`).** `tool_call` 줄은 `data-call`을 갖고 결과 칸이 `실행 중…`이다 (run이 끝났으면 `—`). 같은 run 구역에서 `data-call`이 같은 `tool_result`가 오면 새 줄을 만들지 않고 그 줄의 결과 칸을 `result`로 채우고 `tone`이 `error`면 줄의 칩을 `kind-error`로 바꾼다. `call` 없는 `tool_result`가 같은 구역의 바로 앞 줄인 `call` 없는 `tool_call` 줄(release)의 결과 칸이 비어 있으면 그 줄에 붙는다. 그 밖에 `call`이 없거나 짝 호출 줄이 없으면 단독 줄이다 (gate 명령 결과는 지금처럼 `결과`/`실패` 칩과 argv). 짝이 없다는 것만으로 `error`가 아니다: 단독 줄도 붙은 줄도 색은 위 `tone`(exit ≠ 0·`tool_error:`·`tool_denied:`)만으로 정한다. `model_request` 줄은 `응답 대기…`를 달고, 같은 구역의 다음 `model_response`가 짝 없는 가장 최근 모델 줄을 채운다 (`text`를 응답의 것으로 바꾸고 걸린 시간 `· 8초`를 붙인다. 시간은 두 event `at`의 차). 증분 받기(`after`)는 그대로이며 짝은 이미 그린 줄에서 찾으므로 호출과 결과가 다른 받기에 와도 같다. 열 배치는 지금 `.event` grid(시각·칩·내용)이고 결과는 내용 칸 끝에 회색으로 붙는다.
 - briefer의 log tool(`core/engine/brief_reads.go`)은 지금 출력 그대로다. `BriefEventSummary`의 동작은 바꾸지 않는다 (콘솔은 새 요약을 `cmd/theora`에 둔다).
 
+설계 스트리밍의 `note.design_stream`은 presentation 전용이다. 서버는 이 note에만 `design_stream: true` 표시를 주고 요약·tool 행으로 펼치지 않는다. 일반 로그 renderer는 표시된 note를 그리지 않되 원래 seq로 cursor를 전진시킨다. 다른 note와 일반 모델/tool 로그는 그대로다.
+
 #### 17.29-2 펼치기
 
 - **API.** `GET /api/log/<goal>/<task>?event=<seq>` → `{"seq":N,"kind":"…","text":"…"}`. `event`는 `after`·`attempt`·`run`과 함께 쓰지 않는다 (같이 오면 400). seq의 event가 그 Task의 run에 속하지 않으면 404다. store에 seq와 Task로 event 하나를 읽는 메서드를 둔다 (run의 Task를 함께 확인한다).

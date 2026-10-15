@@ -29,6 +29,8 @@ type loop struct {
 	lastTarget                 codex.TargetAccount
 	requests                   requestLog
 	rules                      ruleState
+	designRequests             int
+	stream                     *designStream
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -59,7 +61,11 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	if spec.RoundMessage != "" {
 		l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: spec.RoundMessage, Images: spec.RoundImages})
 	}
-	return l.run(ctx)
+	result, runErr := l.run(ctx)
+	if streamErr := l.stream.close(); streamErr != nil && !errors.Is(runErr, streamErr) {
+		runErr = errors.Join(runErr, streamErr)
+	}
+	return result, runErr
 }
 
 func (l *loop) run(parent context.Context) (Result, error) {
@@ -193,7 +199,13 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	if err := l.emit(ModelRequest, data); err != nil {
 		return codex.Response{}, err
 	}
+	if err := l.designObserver(&req); err != nil {
+		return codex.Response{}, err
+	}
 	resp, err := l.spec.Provider.Complete(ctx, req)
+	if streamErr := l.stream.finish(err != nil || resp.Status != "completed"); streamErr != nil {
+		return resp, streamErr
+	}
 	if noteErr := l.countTried(resp, err); noteErr != nil {
 		return resp, noteErr
 	}

@@ -281,6 +281,16 @@ func consoleEventSummary(event store.Event) (string, string) {
 }
 
 func consoleEvent(event store.Event) consoleRow {
+	var note struct {
+		DesignStream json.RawMessage `json:"design_stream"`
+	}
+	if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && len(note.DesignStream) > 0 && string(note.DesignStream) != "null" {
+		return consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind, "design_stream": true}
+	}
+	return consoleLogEvent(event)
+}
+
+func consoleLogEvent(event store.Event) consoleRow {
 	label, text := consoleEventSummary(event)
 	row := consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind}
 	switch event.Kind {
