@@ -317,11 +317,11 @@ async function readGoalTasks(id) {
 function boardFocus(root,selectors) {
  const focused=document.activeElement;
  if(!root.contains(focused) || !focused.matches(selectors))return null;
- return {task:focused.dataset.task,group:focused.dataset.goalGroup};
+ return {task:focused.dataset.task,group:focused.dataset.goalGroup,goal:focused.closest('[data-graph-goal]')?.dataset.graphGoal};
 }
 function focusBoard(root,focus,selectors) {
  if(!focus)return;
- const target=[...root.querySelectorAll(selectors)].find(el=>focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group);
+ const target=[...root.querySelectorAll(selectors)].find(el=>(focus.task?el.dataset.task===focus.task:el.dataset.goalGroup===focus.group) && el.closest('[data-graph-goal]')?.dataset.graphGoal===focus.goal);
  target?.focus({preventScroll:true});
 }
 function goalBoard() {
@@ -367,10 +367,12 @@ function toggleGoalGroup(id) {
 function graphBoard() {
  if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
  const d=state.snapshot, all=[...d.tasks,...(d.graph_tasks||[])], goal=$('goal-filter').value, q=$('search').value.toLowerCase();
- const nodes=V.graphNodes(all,goal,q), html=q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q), root=$('board-graph');
+ const nodes=V.graphNodes(all,goal,q), html=q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q,goal), root=$('board-graph');
  if(html!==state.graphHTML) {
   const focus=boardFocus(root,'.graph-node[data-task]');
+  const scrolls=new Map([...root.querySelectorAll('[data-graph-scroll]')].map(el=>[el.dataset.graphScroll,el.scrollLeft]));
   root.innerHTML=html;state.graphHTML=html;
+  for(const el of root.querySelectorAll('[data-graph-scroll]'))el.scrollLeft=scrolls.get(el.dataset.graphScroll)||0;
   focusBoard(root,focus,'.graph-node[data-task]');
  }
  markSelected();

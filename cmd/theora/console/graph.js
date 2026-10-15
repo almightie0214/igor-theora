@@ -46,18 +46,18 @@ function rowGaps(rows,rank,nodes) {
   const source=byID.get(address(t,id));
   if(!source)continue;
   if(kind==='links' && source.goal===t.goal && Math.abs(source.depth-t.depth)<=1)continue;
-  const own=new Set([source,t].filter(n=>n.goal===rows[0].goal).map(n=>rank.get(key(n))));
+  const own=new Set([source,t].filter(n=>rank.has(key(n))).map(n=>rank.get(key(n))));
   for(const row of own)counts.set(row,(counts.get(row)||0)+1);
  }
  return row=>Math.max(12,4*((counts.get(row)||0)+1));
 }
 
-export function graphLayout(nodes,goals) {
+export function graphLayout(nodes,goals,local=false) {
  const positions=new Map(), lanes=[];
  const minimum=Math.min(...nodes.map(t=>t.depth));
  let y=16;
  for(const g of goals) {
-  const rows=nodes.filter(t=>t.goal===g.id).sort(order);
+  const rows=(local?[...nodes]:nodes.filter(t=>t.goal===g.id)).sort(order);
   if(!rows.length)continue;
   const rank=arrange(rows), gap=rowGaps(rows,rank,nodes), levels=new Map();
   let height=28+gap(0);
@@ -65,10 +65,10 @@ export function graphLayout(nodes,goals) {
    const above=row?Math.max(gap(row-1),gap(row)):gap(0), below=Math.max(gap(row),gap(row+1));
    levels.set(row,{y:y+height,above,below});height+=card.height+below;
   }
-  for(const t of rows)positions.set(key(t),{t,x:32+(t.depth-minimum)*card.column,...levels.get(rank.get(key(t))),outside:['done','closed'].includes(g.status)});
+  for(const t of rows)positions.set(key(t),{t,x:32+(t.depth-minimum)*card.column,...levels.get(rank.get(key(t))),outside:t.goal!==g.id || ['done','closed'].includes(g.status)});
   lanes.push({g,y,height});y+=height+12;
  }
- return {positions,lanes,width:Math.max(64,...[...positions.values()].map(p=>p.x+card.width+32),...goals.map(g=>220+(g.waits_for||[]).length*140)),height:y+4};
+ return {positions,lanes,width:Math.max(64,...[...positions.values()].map(p=>p.x+card.width+32),...(local?[]:goals.map(g=>220+(g.waits_for||[]).length*140))),height:y+4};
 }
 
 // All segments are axis aligned; ports touch only their own card boundary.

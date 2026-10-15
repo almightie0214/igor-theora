@@ -209,17 +209,28 @@ export function graphNodes(all,goal,q='') {
  const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>id.includes('/')?id:t.goal+'/'+id)));
  return all.filter(t=>goals.has(t.goal) || refs.has(taskKey(t)));
 }
-export function boardGraph(nodes,goals,q='') {
- if(!nodes.length)return empty('열린 Goal이 없습니다.');
- const layout=graphLayout(nodes,goals), {positions,lanes:groups}=layout;
- const routes=graphRoutes(positions);
+export function graphGroups(nodes,goals,q='',goal='') {
+ const byID=new Map(nodes.map(t=>[taskKey(t),t]));
+ return goals.filter(g=>!['done','closed'].includes(g.status) && (!goal || g.id===goal)).flatMap(g=>{
+  const own=nodes.filter(t=>t.goal===g.id);
+  if(!own.length || q && !own.some(t=>taskMatches(t,q)))return [];
+  const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>id.includes('/')?id:t.goal+'/'+id)));
+  const external=[...refs].map(id=>byID.get(id)).filter(t=>t && t.goal!==g.id);
+  // References are leaves, never a recursive expansion of another Goal.
+  return [{g,rows:[...own,...external.map(t=>({...t,links:[],waits:[]}))]}];
+ });
+}
+export function boardGraph(nodes,goals,q='',goal='') {
+ const groups=graphGroups(nodes,goals,q,goal);
+ if(!groups.length)return empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.');
+ return groups.map(({g,rows},index)=>graphGoal(rows,g,goals,q,index)).join('');
+}
+function graphGoal(nodes,g,goals,q,index) {
+ const layout=graphLayout(nodes,[g],true), {positions}=layout;
+ const routes=graphRoutes(positions), marker=`graph-arrow-${index}`;
  const width=Math.max(layout.width,...routes.flatMap(e=>e.points.map(p=>p[0]+12)));
  const height=Math.max(layout.height,...routes.flatMap(e=>e.points.map(p=>p[1]+12)));
- let lanes='', edges='', cards='';
- for(const {g,y,height} of groups) {
-  const outside=['done','closed'].includes(g.status);
-  lanes+=`<rect class="graph-lane" x="8" y="${y}" width="${width-16}" height="${height}" rx="8"/><foreignObject x="16" y="${y+3}" width="${width-32}" height="24"><div class="graph-label"><span class="clip">${esc(goalLabel(g,true))}${outside?' · 다른 Goal 선행':''}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}</div></foreignObject>`;
- }
+ let edges='', cards='';
  for(const e of routes) {
   if(e.wait) {
    edges+=`<path class="graph-edge wait" d="${e.d}"><title>파일 겹침</title></path>`;
@@ -227,15 +238,19 @@ export function boardGraph(nodes,goals,q='') {
   }
   const edgeClass=`graph-edge${e.cross?' cross':''}${e.done?' done':''}`;
   // A solid final segment connects even a dashed cross-Goal line to its head.
-  edges+=`<path class="${edgeClass}" d="${e.d}"/><path class="${edgeClass} tip" d="${e.tail}" marker-end="url(#graph-arrow-${e.tone})"/>`;
+  edges+=`<path class="${edgeClass}" d="${e.d}"/><path class="${edgeClass} tip" d="${e.tail}" marker-end="url(#${marker}-${e.tone})"/>`;
  }
  for(const p of positions.values()) {
   const t=p.t;
   const nodeClass=`class="graph-node${p.outside?' outside':''}${q && taskMatches(t,q)?' match':''}"`;
-  cards+=`<foreignObject x="${p.x}" y="${p.y}" width="180" height="52"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" title="${esc(taskLabel(t))}"><div class="graph-node-head"><span class="mono">${esc(taskLabel(t,false))}</span>${badge(t.status)}</div>${clipped(t.title)}</div></foreignObject>`;
+  const origin=goals.find(origin=>origin.id===t.goal);
+  const label=p.outside?`G-${origin?.seq ?? t.goal_seq} · ${taskLabel(t,false)}`:taskLabel(t,false);
+  const title=p.outside?`${origin?.title || t.goal_title || t.goal} · ${t.title}`:t.title;
+  cards+=`<foreignObject x="${p.x}" y="${p.y}" width="180" height="52"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" title="${esc(p.outside?label+' | '+title:taskLabel(t))}"><div class="graph-node-head"><span class="mono">${esc(label)}</span>${badge(t.status)}</div>${clipped(title)}</div></foreignObject>`;
  }
- const markers=['normal','cross','done'].map(tone=>`<marker id="graph-arrow-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
- return `<svg width="${width}" height="${height}" aria-label="Task 의존 그래프"><defs>${markers}</defs>${lanes}${edges}${cards}</svg>`;
+ const markers=['normal','cross','done'].map(tone=>`<marker id="${marker}-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
+ const heading=`<div class="graph-label"><span class="clip" title="${esc(goalLabel(g,true))}">${esc(goalLabel(g,true))}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}</div>`;
+ return `<section class="graph-goal" data-graph-goal="${esc(g.id)}">${heading}<div class="graph-scroll" data-graph-scroll="${esc(g.id)}"><svg width="${width}" height="${height}" aria-label="${esc(goalLabel(g,true))} Task 의존 그래프"><defs>${markers}</defs>${edges}${cards}</svg></div></section>`;
 }
 export function eventChip(e) {
  let tone='tool';

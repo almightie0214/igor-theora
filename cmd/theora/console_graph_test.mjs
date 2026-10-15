@@ -8,7 +8,7 @@ const asset = name => readFile(new URL('./console/'+name,import.meta.url),'utf8'
 const moduleURL = source => 'data:text/javascript;base64,'+Buffer.from(source).toString('base64');
 const geometryURL=moduleURL(await asset('graph.js'));
 const {graphLayout,graphRoutes,card}=await import(geometryURL);
-const {boardGraph,graphNodes}=await import(moduleURL((await asset('views.js')).replace("'./graph.js'",JSON.stringify(geometryURL))));
+const {boardGraph,graphNodes,graphGroups}=await import(moduleURL((await asset('views.js')).replace("'./graph.js'",JSON.stringify(geometryURL))));
 const css=await asset('console.css');
 const task=(id,depth,seq,links=[],extra={})=>({goal:'g',id,title:id,spec:'',depth,seq,links,status:'pending',...extra});
 const goals=[{id:'g',seq:1,title:'Main',status:'open'},{id:'h',seq:2,title:'Other',status:'done'}];
@@ -20,6 +20,26 @@ export const scenarios={
  denseLong:[task('a',0,1),task('b',1,2,['a']),task('c',2,3,['a','b']),task('d',3,4,['a','c']),task('e',4,5,['a','d']),task('f',5,6,['a','e'])],
  mixed:[task('a',0,1,[],{waits:['b','c','absent']}),task('b',0,2),task('c',2,3,['a','missing','h/x']),task('x',0,4,[],{goal:'h'}),task('y',1,5,['x'],{goal:'h'})]
 };
+// Operator fixture: render scrollHTML inside #board-graph using the shipped CSS,
+// or supply these rows/goals as a snapshot to the real console graph view.
+// At desktop and 390px, in light/dark: compare each .graph-scroll's scrollWidth
+// and clientWidth, set the first two scrollLeft to different offsets, confirm the
+// short Goal/title/document do not move. Focus the long-b reference to long-a/a2,
+// select it (all copies highlight), then publish scrollChanged. Each scrollLeft
+// and that exact display-Goal+Task focus must remain. Republishing identical
+// rows must retain DOM identity. Check click/Enter opens the original Task.
+// Record main hash, observations and captures under the design's evidence path.
+const chain=(goal,count)=>Array.from({length:count},(_,i)=>task('a'+i,i+1,i+1,i?['a'+(i-1)]:[],{goal,goal_seq:goal==='long-a'?10:11}));
+export const scrollFixture={
+ goals:[{id:'long-a',seq:10,title:'Long A',status:'open'},{id:'long-b',seq:11,title:'Long B',status:'open'},{id:'short',seq:12,title:'Short',status:'open'},{id:'finished',seq:13,title:'Finished source',status:'done'}],
+ nodes:[...chain('long-a',8),...chain('long-b',6),task('only',40,1,[],{goal:'short'}),task('ref',0,1,['missing/ancestor'],{goal:'finished',status:'done'})]
+};
+scrollFixture.nodes[0].links=['finished/ref'];
+scrollFixture.nodes[1].waits=['finished/ref','missing/task'];
+scrollFixture.nodes[8].links=['long-a/a2'];
+scrollFixture.nodes[9].waits=['long-a/a2'];
+export const scrollChanged=scrollFixture.nodes.map(t=>({...t,status:t.goal==='finished'?'done':'running'}));
+export const scrollHTML=boardGraph(scrollFixture.nodes,scrollFixture.goals);
 const key=t=>t.goal+'/'+t.id;
 const coords=layout=>[...layout.positions].map(([id,p])=>[id,p.x,p.y]);
 const decode=d=>[...d.matchAll(/[ML] ([\d.e+-]+) ([\d.e+-]+)/g)].map(m=>[Number(m[1]),Number(m[2])]);
@@ -31,15 +51,16 @@ function enters(a,b,p) {
  assert.equal(a[0],b[0],'route segment is neither horizontal nor vertical');
  return a[0]>p.x && a[0]<p.x+180 && Math.max(a[1],b[1])>p.y && Math.min(a[1],b[1])<p.y+52;
 }
+const localLayout=nodes=>graphLayout(graphGroups(nodes,goals)[0].rows,[goals[0]],true);
 function checkGeometry(nodes) {
- const layout=graphLayout(nodes,goals), routes=graphRoutes(layout.positions);
+ const layout=localLayout(nodes), routes=graphRoutes(layout.positions);
  const cards=[...layout.positions.values()];
  for(let i=0;i<cards.length;i++)for(let j=i+1;j<cards.length;j++) {
   const a=cards[i], b=cards[j];
   assert.ok(a.x+180<=b.x || b.x+180<=a.x || a.y+52<=b.y || b.y+52<=a.y,'cards overlap');
  }
  const html=boardGraph(nodes,goals);
- const svg=html.match(/^<svg width="([\d.]+)" height="([\d.]+)"/);
+ const svg=html.match(/<svg width="([\d.]+)" height="([\d.]+)"/);
  assert.ok(svg);
  const paths=[...html.matchAll(/<path class="(graph-edge[^\"]*)" d="([^\"]*)"([^>]*)>/g)];
  let index=0;
@@ -62,7 +83,7 @@ function checkGeometry(nodes) {
    assert.deepEqual(decode(tip[2]),[[end[0]-14,end[1]],end]);
    assert.ok(end[0]-previous[0]>=14,'solid tail must lie on final approach');
    assert.ok(tip[1].endsWith(' tip'));
-   assert.ok(tip[3].includes(`marker-end="url(#graph-arrow-${e.tone})"`));
+   assert.ok(tip[3].includes(`marker-end="url(#graph-arrow-0-${e.tone})"`));
    assert.ok(!body[3].includes('marker-end'));
   }
  }
@@ -74,9 +95,9 @@ function checkGeometry(nodes) {
 for(const [name,nodes] of Object.entries(scenarios))test(name+' computed and rendered routes avoid every card',()=>{
  const {layout,routes}=checkGeometry(nodes);
  const changed=nodes.map(t=>({...t,status:t.seq%2?'done':'running'}));
- assert.deepEqual(coords(graphLayout(changed,goals)),coords(layout),'status must not move cards');
- assert.deepEqual(graphRoutes(graphLayout(changed,goals).positions).map(e=>e.points),routes.map(e=>e.points),'status must not move edges');
- assert.deepEqual(coords(graphLayout([...nodes].reverse(),goals)),coords(layout),'input ordering must not change layout');
+ assert.deepEqual(coords(localLayout(changed)),coords(layout),'status must not move cards');
+ assert.deepEqual(graphRoutes(localLayout(changed).positions).map(e=>e.points),routes.map(e=>e.points),'status must not move edges');
+ assert.deepEqual(coords(localLayout([...nodes].reverse())),coords(layout),'input ordering must not change layout');
 });
 
 test('simple chain is horizontal without detours',()=>{
@@ -152,7 +173,7 @@ test('dense long connections leave visible space between parallel SVG strokes',(
 
 test('mixed edges include cross-Goal, same-column and backwards waits, and omit missing references',()=>{
  const {routes}=checkGeometry(scenarios.mixed);
- assert.equal(routes.length,5);
+ assert.equal(routes.length,4); // h/y is not recursively expanded from the h/x reference.
  assert.ok(routes.some(e=>e.cross && !e.wait));
  assert.ok(routes.some(e=>e.wait && e.source.x===e.target.x));
  assert.ok(routes.some(e=>e.wait && e.source.x>e.target.x));
@@ -167,7 +188,7 @@ test('only two done endpoints color both dependency body and head; wait never co
   const bodyClass=`graph-edge${cross?' cross':''}${done?' done':''}`;
   assert.ok(html.includes(`class="${bodyClass}"`));
   assert.ok(html.includes(`class="${bodyClass} tip"`));
-  assert.ok(html.includes(`url(#graph-arrow-${tone})`));
+  assert.ok(html.includes(`url(#graph-arrow-0-${tone})`));
  }
  for(const [selector,token] of [['.graph-edge','--muted'],['.graph-edge.cross','--accent'],['.graph-edge.done','--done'],['.graph-arrow','--muted'],['.graph-arrow.cross','--accent'],['.graph-arrow.done','--done']]) {
   const block=css.slice(css.indexOf(selector+'{')).split('}')[0];
@@ -175,6 +196,60 @@ test('only two done endpoints color both dependency body and head; wait never co
  }
  assert.match(css,/\.graph-edge\.cross\{[^}]*stroke-dasharray:5 4/);
  assert.match(css,/\.graph-edge\.tip\{stroke-dasharray:none\}/);
+});
+
+test('each Goal renders only its own width and direct, deduplicated reference cards',()=>{
+ const {nodes,goals}=scrollFixture, groups=graphGroups(nodes,goals);
+ assert.deepEqual(groups.map(p=>p.g.id),['long-a','long-b','short']);
+ const sections=[...scrollHTML.matchAll(/<section class="graph-goal" data-graph-goal="([^"]*)">(.*?)<\/section>/g)];
+ assert.equal(sections.length,3);
+ const widths=sections.map(section=>Number(section[2].match(/<svg width="([\d.]+)"/)[1]));
+ assert.ok(widths[0]>1500 && widths[1]>1000);
+ assert.ok(widths[2]<300,'short Goal must not inherit global depth or long Goal width');
+ for(const [i,section] of sections.entries()) {
+  assert.ok(section[2].indexOf('class="graph-label"')<section[2].indexOf('class="graph-scroll"'),'title outside scrolling region');
+  assert.ok(section[2].includes(`data-graph-scroll="${section[1]}"`));
+  const keys=[...section[2].matchAll(/data-task="([^"]*)"/g)].map(m=>m[1]);
+  assert.equal(new Set(keys).size,keys.length,'one copy of a Task per display Goal');
+  assert.deepEqual(new Set(keys),new Set(groups[i].rows.map(key)));
+  const layout=graphLayout(groups[i].rows,[groups[i].g],true);
+  const paths=[...section[2].matchAll(/<path class="graph-edge[^\"]*" d="([^\"]*)"/g)];
+  for(const path of paths) {
+   const points=decode(path[1]);
+   for(let j=1;j<points.length;j++)for(const p of layout.positions.values())assert.ok(!enters(points[j-1],points[j],p));
+  }
+ }
+ assert.match(sections[0][2],/G-13 · T-1/);
+ assert.match(sections[0][2],/Finished source · ref/);
+ assert.match(sections[1][2],/G-10 · T-3/);
+ assert.match(sections[1][2],/Long A · a2/);
+ assert.ok(!sections[1][2].includes('data-task="long-a/a1"'),'reference prerequisites must not expand');
+ assert.ok(!scrollHTML.includes('data-task="missing/'));
+ const ids=[...scrollHTML.matchAll(/<marker id="([^"]+)"/g)].map(m=>m[1]);
+ assert.equal(ids.length,9);assert.equal(new Set(ids).size,9);
+ for(const m of scrollHTML.matchAll(/marker-end="url\(#([^)]*)\)"/g))assert.ok(ids.includes(m[1]));
+ const changed=graphGroups(scrollChanged,goals);
+ for(let i=0;i<groups.length;i++)assert.deepEqual(coords(graphLayout(changed[i].rows,[groups[i].g],true)),coords(graphLayout(groups[i].rows,[groups[i].g],true)),'status-only refresh keeps all local coordinates');
+ assert.equal(boardGraph(nodes,goals),scrollHTML,'unchanged snapshot produces identical HTML');
+});
+
+test('Goal filter and search retain references without creating external or finished sections',()=>{
+ const {nodes,goals}=scrollFixture;
+ const filtered=boardGraph(graphNodes(nodes,'long-b','a4'),goals,'a4','long-b');
+ assert.equal((filtered.match(/<section /g)||[]).length,1);
+ assert.ok(filtered.includes('data-graph-goal="long-b"'));
+ assert.ok(filtered.includes('data-task="long-a/a2"'));
+ assert.ok(!filtered.includes('data-graph-goal="long-a"'));
+ assert.ok(!filtered.includes('data-graph-goal="finished"'));
+ const done=boardGraph(graphNodes(nodes,'long-a','a0'),goals,'a0','long-a');
+ assert.ok(done.includes('data-task="finished/ref"'));
+ assert.ok(!done.includes('data-graph-goal="finished"'));
+ assert.ok(boardGraph(graphNodes(nodes,'','ref'),goals,'ref').includes('일치하는 Task가 없습니다.'));
+ const hostileGoal={id:'x"<&',seq:20,title:'<img onerror="bad"> & source',status:'open'};
+ const hostile=task('x"<&',0,1,[],{goal:hostileGoal.id,title:'<script>bad</script>'});
+ const escaped=boardGraph([hostile],[hostileGoal]);
+ assert.ok(escaped.includes('data-graph-goal="x&quot;&lt;&amp;"'));
+ assert.ok(!escaped.includes('<img') && !escaped.includes('<script>'));
 });
 
 test('SVG marker tip and neutral cards retain search, selection and focus',()=>{

@@ -18,7 +18,7 @@ func TestConsoleGoalStopViews(t *testing.T) {
 	requireConsoleSequence(t, group, "<button data-goal-group=", "</button>${action}")
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
 	requireConsoleText(t, hint, "t.goal_stopped && ['pending','ready'].includes(t.status)", "Goal 종료됨 · Goal을 시작하면 진행")
-	lane := consoleTextSection(t, views, "for(const {g,y,height}", "for(const e of routes)")
+	lane := consoleTextSection(t, views, "const heading=", "export function eventChip(")
 	requireConsoleText(t, lane, "g.stopped", "종료됨")
 	send := consoleTextSection(t, js, "async function sendAction(", "document.addEventListener('click'")
 	requireConsoleText(t, send, "post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)})")
@@ -164,7 +164,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 	js := mustConsoleAsset(t, "console.js")
 	css := mustConsoleAsset(t, "console.css")
 	graph := consoleTextSection(t, views, "export function boardGraph(", "export function eventChip(")
-	requireConsoleText(t, graph, "열린 Goal이 없습니다.", "<svg", "<foreignObject", `class="graph-node${p.outside?' outside':''}`, "data-task=", "data-status=", `tabindex="0" role="button"`, "taskLabel(t)", "graphLayout(nodes,goals)", "graphRoutes(positions)", "goalLabel(g,true)", "다른 Goal 선행", "graph-lane", "graph-edge wait", "파일 겹침", "marker-end", "${lanes}${edges}${cards}")
+	requireConsoleText(t, graph, "열린 Goal이 없습니다.", "<svg", "<foreignObject", `class="graph-node${p.outside?' outside':''}`, "data-task=", "data-status=", `tabindex="0" role="button"`, "taskLabel(t)", "graphLayout(nodes,[g],true)", "graphRoutes(positions)", "goalLabel(g,true)", "data-graph-goal=", "data-graph-scroll=", "graph-edge wait", "파일 겹침", "marker-end", "${edges}${cards}")
 	for _, forbidden := range []string{"style=", "http", "<script"} {
 		if strings.Contains(graph, forbidden) {
 			t.Fatal("graph violates offline CSP", forbidden)
@@ -172,7 +172,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 	}
 	group := consoleTextSection(t, views, "export function goalGroup(", "export function finishedGoals(")
 	requireConsoleText(t, group, "waits_for", "선행 G-", "파일 대기 G-", "goalWaitChips(g.waits_for,goals")
-	lane := consoleTextSection(t, graph, "for(const {g,y,height}", "for(const e of routes)")
+	lane := consoleTextSection(t, graph, "const heading=", "</section>`;")
 	requireConsoleText(t, lane, "goalWaitChips(g.waits_for,goals)")
 	chips := consoleTextSection(t, views, "function goalWaitChips(", "export function goalGroup(")
 	requireConsoleText(t, chips, "goals.find(g=>g.id===w.goal)", "goalLabel(g,true)", "`G-${w.seq}`", "title=", "esc(")
@@ -188,7 +188,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 		t.Fatal("touch edge has arrowhead")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,d.goals,q)")
+	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,d.goals,q,goal)")
 	requireConsoleSequence(t, board, "if(html!==state.graphHTML)", "boardFocus(root,'.graph-node[data-task]')", "root.innerHTML=html;state.graphHTML=html", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
 	if strings.Contains(board, "innerHTML!==") || strings.Contains(board, "before") || strings.Contains(graph, "t.before") {
 		t.Fatal("graph uses unreduced dependencies or compares live DOM with selected classes")
