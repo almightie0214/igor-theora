@@ -278,6 +278,9 @@ func (e *Engine) launch(ctx context.Context, task graph.Task, prior *attemptStat
 	a.job = j
 	go func() {
 		defer cancel()
+		if e.beforeAttempt != nil {
+			e.beforeAttempt()
+		}
 		j.done <- e.runAttempt(workCtx, a, prior == nil)
 		e.Wake()
 	}()

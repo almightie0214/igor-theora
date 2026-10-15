@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -335,6 +336,173 @@ func TestTaskStopCleanupFailure(t *testing.T) {
 	f.tick()
 	if f.task("t1").Status != graph.Paused {
 		t.Fatal("cleanup repair did not finish stop")
+	}
+}
+
+func TestTaskStopBeforePrepare(t *testing.T) {
+	t.Parallel()
+	for _, timing := range []string{"after stop", "during stop"} {
+		t.Run(timing, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			entered, release := make(chan struct{}), make(chan struct{}, 1)
+			t.Cleanup(func() { close(release) })
+			first := make(chan struct{}, 1)
+			first <- struct{}{}
+			f.e.beforeAttempt = func() {
+				select {
+				case <-first:
+					close(entered)
+					<-release
+				default:
+				}
+			}
+			activateExecution(t, f)
+			selectExecution(t, f, "task", "start", "g1/t1")
+			f.tick()
+			awaitSignal(t, entered)
+			selectExecution(t, f, "task", "stop", "g1/t1")
+			f.tick()
+			if len(f.runs("t1")) != 0 || f.task("t1").Status != graph.Running {
+				t.Fatal("fixture did not stop before first run")
+			}
+			if timing == "during stop" {
+				selectExecution(t, f, "task", "start", "g1/t1")
+				f.tick()
+				if len(f.runs("t1")) != 0 {
+					t.Fatal("duplicate job before join")
+				}
+			}
+			release <- struct{}{}
+			if timing == "after stop" {
+				f.until(func() bool { return f.task("t1").Status == graph.Paused })
+				if len(f.runs("t1")) != 0 {
+					t.Fatal("stop fabricated a run")
+				}
+				selectExecution(t, f, "task", "start", "g1/t1")
+			}
+			f.done()
+			if f.task("t1").Attempt != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+				t.Fatal("restart did not prepare the same attempt", f.task("t1"), f.runs("t1"))
+			}
+		})
+	}
+}
+
+func TestTaskStopRestartPublication(t *testing.T) {
+	t.Parallel()
+	for _, cut := range []string{"after result", "before result"} {
+		t.Run(cut, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			activateExecution(t, f)
+			selectExecution(t, f, "task", "start", "g1/t1")
+			f.tick()
+			awaitAttempt(t, f.e.active[taskKey{"g1", "t1"}])
+			run := runsAt(f.runs("t1"), "merge")[0]
+			var published mergeResult
+			if err := json.Unmarshal([]byte(run.Result), &published); err != nil {
+				t.Fatal(err)
+			}
+			if run.Status != "succeeded" || published.New == "" || f.task("t1").Status != graph.Running {
+				t.Fatal("fixture missed the pre-transition cut", run, f.task("t1"))
+			}
+			if cut == "before result" {
+				// Process death discards the in-memory result, not merge_validated events.
+				executionSQL(t, f, "UPDATE runs SET status='running',failure='',result='',finished_at=NULL WHERE id=?", run.ID)
+			}
+			selectExecution(t, f, "task", "stop", "g1/t1")
+			f.e = New(f.deps)
+			f.tick()
+			if f.task("t1").Status != graph.Done || f.task("t1").MergedCommit != published.New {
+				t.Fatal("restart forgot publication", f.task("t1"))
+			}
+			if len(f.calls("PushCommit")) != 1 {
+				t.Fatal("restart republished")
+			}
+			last := runsAt(f.runs("t1"), "merge")
+			if last[len(last)-1].Status != "succeeded" {
+				t.Fatal("done lacks durable merge success", last)
+			}
+		})
+	}
+}
+
+type taskStopCheckGit struct {
+	Git
+	check func(context.Context) error
+}
+
+func (g taskStopCheckGit) IsAncestor(ctx context.Context, a, b string) (bool, error) {
+	if err := g.check(ctx); err != nil {
+		return false, err
+	}
+	return g.Git.IsAncestor(ctx, a, b)
+}
+
+func TestTaskStopPublicationCheckFailure(t *testing.T) {
+	t.Parallel()
+	for _, fault := range []string{"git", "finish"} {
+		t.Run(fault, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			g := &taskStopGit{Git: f.git, entered: make(chan struct{}), publish: true, unknown: true}
+			f.e.deps.Git = g
+			activateExecution(t, f)
+			selectExecution(t, f, "task", "start", "g1/t1")
+			f.tick()
+			awaitSignal(t, g.entered)
+			j := f.e.active[taskKey{"g1", "t1"}]
+			selectExecution(t, f, "task", "stop", "g1/t1")
+			f.tick()
+			awaitAttempt(t, j)
+			g.mu.Lock()
+			g.unreadable = false
+			g.mu.Unlock()
+			if fault == "git" {
+				f.e.deps.Git = taskStopCheckGit{Git: g, check: func(ctx context.Context) error {
+					runs, err := f.db.OpenRuns(ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+					if err != nil {
+						return err
+					}
+					if len(runs) > 0 {
+						return errors.New("check fault")
+					}
+					return nil
+				}}
+			} else {
+				executionSQL(t, f, `CREATE TRIGGER stop_finish_fault BEFORE UPDATE OF status ON runs
+				WHEN NEW.stage='merge' AND NEW.status='succeeded' BEGIN SELECT RAISE(ABORT,'check fault'); END`)
+			}
+			err := f.e.Tick(f.ctx)
+			if err == nil || !strings.Contains(err.Error(), "check fault") {
+				t.Fatal("fault missed confirmation run", err)
+			}
+			assertStoppedCheckClosed(t, f, j)
+			if fault == "finish" {
+				executionSQL(t, f, "DROP TRIGGER stop_finish_fault")
+			}
+			f.e.deps.Git = g
+			f.until(func() bool { return f.task("t1").Status == graph.Done })
+			if len(f.calls("PushCommit")) != 1 {
+				t.Fatal("confirmation republished")
+			}
+		})
+	}
+}
+
+func assertStoppedCheckClosed(t *testing.T, f *fixture, j *job) {
+	if f.task("t1").Status != graph.Running || f.e.active[taskKey{"g1", "t1"}] != j {
+		t.Fatal("failed confirmation freed occupancy")
+	}
+	open, err := f.db.OpenRuns(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"})
+	if err != nil || len(open) != 0 {
+		t.Fatal("confirmation left an open run", open, err)
+	}
+	merges := runsAt(f.runs("t1"), "merge")
+	last := merges[len(merges)-1]
+	if len(merges) != 2 || last.Status != "interrupted" || !strings.Contains(last.Result, `"publication_unknown":true`) {
+		t.Fatal("failed confirmation lost its uncertainty", merges)
 	}
 }
 

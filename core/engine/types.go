@@ -259,6 +259,8 @@ type Engine struct {
 	afterControlRead func()
 	// afterGroupArm is a test hook between arms of an admitted group.
 	afterGroupArm func(graph.TaskRef)
+	// beforeAttempt is a test hook before the worker opens its first stage.
+	beforeAttempt func()
 }
 
 func New(deps Deps) *Engine {

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -103,39 +104,62 @@ func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) err
 	return nil
 }
 
-// An interrupted merge normally confirms publication in mergeLocked's bounded
-// final check. If that check failed, retain running occupancy until a fresh read
-// can decide. This path may finalize a publication, but must never publish one.
+// Durable success is final even before the Task transition. Without it, every
+// recorded intent must be checked: process death can leave an empty result, and
+// a later failed confirmation must not hide the original publication evidence.
 func (e *Engine) stoppedPublication(ctx context.Context, task graph.Task, runs []store.Run) (string, error) {
-	for i := len(runs) - 1; i >= 0; i-- {
-		run := runs[i]
-		if run.Stage == "maestro" || integrationGate(run) {
+	var validated []mergeValidated
+	var last store.Run
+	unknown := false
+	for _, run := range runs {
+		if run.Stage != "merge" {
 			continue
 		}
-		if run.Stage != "merge" {
-			return "", nil
-		}
+		last = run
 		var result mergeResult
 		if err := json.Unmarshal(normalizeResult(run.Result), &result); err != nil {
 			return "", err
 		}
-		if !result.PublicationUnknown {
-			return "", nil
+		if run.Status == "running" {
+			// Only joined workers enter here. Retry a previously failed close before
+			// opening another confirmation run, without discarding its intent.
+			if err := e.closeStoppedMerge(ctx, run); err != nil {
+				return "", err
+			}
+			unknown = true
 		}
-		return e.checkStoppedPublication(ctx, task, run)
+		if run.Status == "succeeded" && result.New != "" {
+			return result.New, nil
+		}
+		unknown = unknown || result.PublicationUnknown
+		events, err := e.deps.Store.Events(ctx, run.ID)
+		if err != nil {
+			return "", err
+		}
+		notes, err := readMergeValidated(events)
+		if err != nil {
+			return "", err
+		}
+		validated = append(validated, notes...)
 	}
-	return "", nil
+	if len(validated) == 0 {
+		if unknown {
+			return "", fmt.Errorf("unknown publication has no recorded intent")
+		}
+		return "", nil
+	}
+	return e.checkStoppedPublication(ctx, task, last, validated)
 }
 
-func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, run store.Run) (string, error) {
-	events, err := e.deps.Store.Events(ctx, run.ID)
+func (e *Engine) closeStoppedMerge(ctx context.Context, run store.Run) error {
+	data, err := withBoolField(normalizeResult(run.Result), "publication_unknown")
 	if err != nil {
-		return "", err
+		return err
 	}
-	validated, err := readMergeValidated(events)
-	if err != nil {
-		return "", err
-	}
+	return e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, string(data), run.Usage, e.deps.Clock.Now())
+}
+
+func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, run store.Run, validated []mergeValidated) (string, error) {
 	e.mergeMu.Lock()
 	defer e.mergeMu.Unlock()
 	remote, err := e.mainRemote(ctx)
@@ -158,16 +182,29 @@ func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, r
 			return "", err
 		}
 		if included {
-			result := a.result
-			err := e.stage(ctx, a, "merge", func() error {
-				a.result = result
-				_, err := e.finishPublished(ctx, a, head)
-				return err
-			})
-			return a.merged, err
+			return e.recordStoppedPublication(ctx, a, head)
 		}
 	}
 	return "", nil
+}
+
+func (e *Engine) recordStoppedPublication(ctx context.Context, a *attemptState, head string) (string, error) {
+	result := a.result.(*mergeResult)
+	err := e.stage(ctx, a, "merge", func() error {
+		a.result = result
+		_, err := e.finishPublished(ctx, a, head)
+		return err
+	})
+	if err == nil {
+		return a.merged, nil
+	}
+	// stage leaves failed executions open. A failed confirmation must close too,
+	// even after cancellation or a transient FinishRun failure, and remain
+	// explicitly uncertain so its saved inputs can be checked on the next tick.
+	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+	defer cancel()
+	a.result, a.merged, result.PublicationUnknown = result, "", true
+	return "", errors.Join(err, e.closeStage(writeCtx, a, context.Canceled, ""))
 }
 
 func (e *Engine) clearTaskTemp(runs []store.Run) error {

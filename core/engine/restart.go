@@ -74,6 +74,11 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 	}
 	runs = currentAttemptRuns(runs, task.Attempt)
 	if len(runs) == 0 {
+		// A selected Task can be stopped after admission but before its first run.
+		// It still owns this attempt; nil starts its not-yet-entered prepare.
+		if task.Status == graph.Paused {
+			return nil, nil
+		}
 		return nil, fmt.Errorf("no current attempt runs")
 	}
 	last := runs[len(runs)-1]
