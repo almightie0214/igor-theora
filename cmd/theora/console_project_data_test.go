@@ -55,6 +55,37 @@ func TestConsoleProjectData(t *testing.T) {
 	checkProjectDataFailures(t, home, a, b, sa)
 }
 
+func TestConsoleProjectGraphSearch(t *testing.T) {
+	projectHome(t)
+	dir, s := projectStore(t)
+	addSeqGoal(t, s, `{"id":"g","title":"Goal","spec":"s","tasks":[{"id":"root","title":"Root","spec":"s","touches":["root.txt"]},{"id":"a","title":"Predecessor","spec":"s","touches":["a.txt"],"deps":["root"]},{"id":"b","title":"needle-target","spec":"s","touches":["b.txt"],"deps":["a"]}]}`)
+	var d struct {
+		Counts     map[string]int
+		BoardTasks []consoleRow `json:"tasks"`
+		GoalRows   []consoleRow `json:"goal_tasks"`
+		Sources    []struct {
+			Project    string
+			Tasks      []consoleRow
+			GraphTasks []consoleRow `json:"graph_tasks"`
+		} `json:"graph_sources"`
+	}
+	decodeProjectJSON(t, consoleGet(t, s, dir, "/api/project-board?q=needle-target"), &d)
+	if !reflect.DeepEqual(d.Counts, map[string]int{"ready": 0, "pending": 1, "blocked": 0, "running": 0, "done": 0}) || len(d.BoardTasks) != 1 || len(d.GoalRows) != 1 || len(d.Sources) != 1 {
+		t.Fatalf("search scope: %+v", d)
+	}
+	source := d.Sources[0]
+	if len(source.Tasks) != 1 || len(source.GraphTasks) != 1 {
+		t.Fatalf("direct graph context: %+v", source)
+	}
+	a, b := source.GraphTasks[0], source.Tasks[0]
+	if a["goal"] != "g" || a["id"] != "a" || a["project"] != source.Project || a["depth"] != float64(0) || b["id"] != "b" || b["depth"] != float64(1) || d.BoardTasks[0]["depth"] != float64(1) {
+		t.Fatalf("same-Goal predecessor/depth: %+v", source)
+	}
+	if !reflect.DeepEqual(b["links"], []any{"a"}) {
+		t.Fatal("lost dependency", b)
+	}
+}
+
 func checkProjectBoardSources(t *testing.T, d consoleProjectData) {
 	for i, source := range d.Projects {
 		if source.Error != "" || source.Counts["done"] != 2 || source.Counts["ready"]+source.Counts["pending"] != 2 {
