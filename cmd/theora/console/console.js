@@ -486,12 +486,12 @@ function goalBoard() {
   if(ended && !folded && !current)readGoalTasks(id);
   // Keep the displayed rows while a closed Goal is being checked again.
   const item=ended?(current||state.goalTasks.get(id)):null;
-  const rows=(state.browse?current.rows:ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches).sort((a,b)=>a.seq-b.seq);
+  const rows=(state.browse?current.rows:ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches).sort((a,b)=>a.seq-b.seq).map(t=>executionTask(t));
   if(q && !rows.length)continue;
   html+=V.goalGroup(g,folded,d.goals,state.goalPending);
   if(folded)continue;
   if(ended && (!item || item.error))html+=`<tr><td colspan="${V.columnCount('goals')}" class="muted">${item?.error?'불러오지 못함 — 다시 펼치세요':'불러오는 중…'}</td></tr>`;
-  else html+=rows.map(t=>V.goalTaskRow(executionTask(t),all,state.snapshot.control,state.snapshot.engine.state)).join('');
+  else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('');
  }
  const body=$('goal-board').querySelector('tbody');
  if(html!==state.goalBoardHTML) {
@@ -963,7 +963,8 @@ async function refreshOnce() {
   const reads=await Promise.all([get('/api/snapshot'),get('/api/quotas')].map(request=>request.then(value=>({value}),error=>({error}))));
   for(const read of reads)if(read.error)throw read.error;
   const [{value:snapshot},{value:limits}]=reads;
-  if (serial!==state.serial || !acceptExecution(currentProject(),snapshot.execution)) return;
+  if (serial!==state.serial) return;
+  if(snapshot.execution?.contract===1 && !acceptExecution(currentProject(),snapshot.execution))return;
   // The restart button shows only for a newer revision, so a changed ui_revision is the new UI.
   if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}
   state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
@@ -1018,7 +1019,8 @@ async function openTask(key,changeURL=true) {
  } catch(error) {if(serial===state.detailSerial)fail(error);}
 }
 function taskFacts(task) {
- const facts=$('detail-facts'), html=V.detailFacts(executionTask(task));
+ task=executionTask(task);
+ const facts=$('detail-facts'), html=V.detailFacts(task);
  if(facts.innerHTML!==html){const focused=facts.contains(document.activeElement)?document.activeElement?.dataset.executionKey:null;facts.innerHTML=html;if(focused)focusExecution(facts,focused);}
  if(task.readonly)return;
  // Only visibility changes on a wake: keep compose, input, draft and open state.
