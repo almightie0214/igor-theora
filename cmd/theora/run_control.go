@@ -57,7 +57,7 @@ func controlRun(ctx context.Context, s *store.Store, project, wake, action, targ
 	} else {
 		result.Child = 0
 	}
-	connectWake(wake)
+	connectProjectWake(project, wake)
 	return result, nil
 }
 

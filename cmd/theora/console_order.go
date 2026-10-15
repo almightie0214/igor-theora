@@ -43,7 +43,7 @@ func (c *consoleControl) credits(data []byte) (consoleRow, int, error) {
 	if err := writeConfigJSON(dir, "credits.json", allow); err != nil {
 		return nil, 500, err
 	}
-	connectWake(c.wake)
+	connectProjectWake(c.project, c.wake)
 	return consoleRow{"credits": allow}, 200, nil
 }
 
@@ -82,7 +82,7 @@ func (c *consoleControl) disconnect(data []byte) (consoleRow, int, error) {
 	if err != nil {
 		return nil, 500, err
 	}
-	connectWake(c.wake)
+	connectProjectWake(c.project, c.wake)
 	return consoleRow{}, 200, nil
 }
 
@@ -112,7 +112,7 @@ func (c *consoleControl) order(data []byte) (consoleRow, int, error) {
 	if err := writeOrderDoc(dir, doc); err != nil {
 		return nil, 500, err
 	}
-	connectWake(c.wake)
+	connectProjectWake(c.project, c.wake)
 	return consoleRow{}, 200, nil
 }
 

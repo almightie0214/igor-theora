@@ -45,7 +45,8 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{wakeSettings: connectWake, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	signals.project = project
+	return &consoleControl{wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
@@ -208,7 +209,7 @@ func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, in
 		code = 500
 	}
 	if code == 200 {
-		connectWake(c.wake)
+		connectProjectWake(c.project, c.wake)
 	}
 	return consoleRow{"revision": revision}, code, err
 }
@@ -261,6 +262,6 @@ func (c *consoleControl) goal(ctx context.Context, data []byte, s *store.Store) 
 		}
 		return nil, 500, err
 	}
-	connectWake(c.wake)
+	connectProjectWake(c.project, c.wake)
 	return consoleRow{"warning": warning}, 200, nil
 }

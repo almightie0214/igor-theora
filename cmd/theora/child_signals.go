@@ -23,7 +23,14 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 		executable = executables[0]
 	}
 	ctx, cancel := context.WithCancel(ctx)
-	signals := &childSignals{project: project, wake: port.listener.Addr().String(), ctx: ctx, cancel: cancel, store: deps.Store, query: query, due: due, now: time.Now}
+	defer cancel()
+	wake := ""
+	if contract, err := deps.Store.ExecutionControl(ctx); err != nil {
+		return err
+	} else if contract.Contract == 0 {
+		wake = port.listener.Addr().String()
+	}
+	signals := &childSignals{project: project, wake: wake, ctx: ctx, cancel: cancel, store: deps.Store, query: query, due: due, now: time.Now}
 	defer signals.close()
 	after := deps.AfterTick
 	deps.AfterTick = func() {
@@ -153,7 +160,7 @@ func (s *childSignals) poll() {
 		close(done)
 		// No query, no change: a wake would only start the next tick's poll.
 		if queried {
-			connectWake(s.wake)
+			connectProjectWake(s.project, s.wake)
 		}
 	}(s.done)
 }
@@ -169,7 +176,7 @@ func (s *childSignals) close() {
 }
 
 func (s *childSignals) refresh() {
-	defer connectWake(s.wake)
+	defer connectProjectWake(s.project, s.wake)
 	dir := filepath.Join(s.project, ".theora", "config")
 	for _, name := range []string{"codex", "claude", "xai"} {
 		for _, key := range accountFiles(dir, name) {

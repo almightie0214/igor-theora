@@ -160,7 +160,7 @@ func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMes
 	if err != nil {
 		return "이미 처리됨: " + b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
 	}
-	connectWake(b.wake)
+	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
 	return "답변을 기록했습니다"
 }

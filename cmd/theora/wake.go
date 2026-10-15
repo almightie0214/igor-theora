@@ -8,6 +8,7 @@ import (
 )
 
 const wakeAddress = "127.0.0.1:7471"
+const wakeTimeout = time.Second
 
 func wakeTarget(addresses []string) string {
 	if len(addresses) > 0 && addresses[0] != "" {

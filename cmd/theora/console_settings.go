@@ -182,7 +182,7 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 	if !running || writeRuntimeSignal(c.project, "quota") != nil {
 		return false
 	}
-	connectWake(c.wake)
+	connectProjectWake(c.project, c.wake)
 	timeout := time.After(10 * time.Second)
 	for {
 		select {

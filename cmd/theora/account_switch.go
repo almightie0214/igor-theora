@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"path/filepath"
 	"strings"
 	"time"
@@ -100,7 +99,7 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 		// A changed skip decision was logged under the mutex; wake outside it.
 		if blocked.changed {
 			blocked.changed = false
-			connectWake(p.wake)
+			connectProjectWake(p.project, p.wake)
 		}
 	}()
 	for _, target := range targets {
@@ -287,7 +286,7 @@ func (p *fileProvider) accountSwitch(provider, from, to, reason, detail string) 
 
 func (p *fileProvider) wakeAccountSwitch(provider string) {
 	// The failed account state was written before selecting the destination.
-	conn, err := net.DialTimeout("tcp", p.wake, time.Second)
+	conn, err := dialProjectWake(context.Background(), p.project, p.wake)
 	if err != nil {
 		p.logger.Warn("wake after provider account switch", "provider", provider, "error", err)
 		return

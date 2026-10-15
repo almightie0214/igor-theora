@@ -257,7 +257,7 @@ func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data 
 	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
 		return 1, err
 	}
-	connectWake(wake)
+	connectProjectWake(cfg.Project.Path, wake)
 	goal, err = s.Goal(ctx, goal.ID)
 	if err != nil {
 		return 1, err

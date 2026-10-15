@@ -49,7 +49,7 @@ func (b *telegramBot) briefRequest(ctx context.Context, s *store.Store, m *teleg
 		return "브리핑 저장 실패"
 	}
 	if added {
-		connectWake(b.wake)
+		connectProjectWake(b.project, b.wake)
 		b.signals.publish(1)
 	}
 	return ""
