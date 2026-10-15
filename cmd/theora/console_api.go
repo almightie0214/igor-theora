@@ -54,7 +54,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -162,6 +162,8 @@ func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, in
 	var value any
 	var err error
 	switch r.URL.Path {
+	case "/api/projects", "/api/project-board", "/api/project-done":
+		return consoleProjectAPI(r, project)
 	case "/api/snapshot":
 		value, err = consoleSnapshot(r.Context(), s, project)
 	case "/api/quotas":
