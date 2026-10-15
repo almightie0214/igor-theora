@@ -10,7 +10,6 @@ import (
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -268,15 +267,11 @@ func awaitDesignerError(t *testing.T, f *fixture) {
 	for _, j := range f.e.designers {
 		job = j
 	}
-	select {
-	case err := <-job.done:
-		if err == nil {
-			t.Fatal("expected database write failure")
-		}
-		delete(f.e.designers, job.chatID)
-	case <-time.After(10 * time.Second):
-		t.Fatal("designer timed out")
+	err := waitDesigner(t, f, job)
+	if err == nil {
+		t.Fatal("expected database write failure")
 	}
+	delete(f.e.designers, job.chatID)
 }
 
 func TestDesignProposalResultWriteFailure(t *testing.T) {

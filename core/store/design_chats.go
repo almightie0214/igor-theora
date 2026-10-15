@@ -153,7 +153,7 @@ func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, 
 }
 
 func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
-	turns, err := designTurns(ctx, s.db, `t.answer IS NULL AND t.error='' AND EXISTS(SELECT 1 FROM design_chats c WHERE c.id=t.chat_id AND c.goal_id IS NULL) ORDER BY t.id LIMIT 1`)
+	turns, err := s.pendingDesignTurns(ctx, `t.answer IS NULL AND t.error='' AND EXISTS(SELECT 1 FROM design_chats c WHERE c.id=t.chat_id AND c.goal_id IS NULL) ORDER BY t.id LIMIT 1`)
 	if err != nil || len(turns) == 0 {
 		return nil, err
 	}
@@ -161,11 +161,19 @@ func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
 }
 
 func (s *Store) PendingDesignTurns(ctx context.Context) ([]DesignTurn, error) {
-	return designTurns(ctx, s.db, `t.id IN (SELECT MIN(p.id) FROM design_turns p JOIN design_chats c ON c.id=p.chat_id WHERE p.answer IS NULL AND p.error='' AND c.goal_id IS NULL GROUP BY p.chat_id) ORDER BY t.id`)
+	return s.pendingDesignTurns(ctx, `t.id IN (SELECT MIN(p.id) FROM design_turns p JOIN design_chats c ON c.id=p.chat_id WHERE p.answer IS NULL AND p.error='' AND c.goal_id IS NULL GROUP BY p.chat_id) ORDER BY t.id`)
 }
 
-func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) error {
-	res, err := s.db.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`, runID, id)
+func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	if err = recordDesignExecution(ctx, tx, id, runID); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=? AND answer IS NULL AND error=''`, runID, id)
 	if err != nil {
 		return err
 	}
@@ -173,7 +181,10 @@ func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) error {
 	if err == nil && n == 0 {
 		return ErrDesignTurnNotPending
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // SetDesignRunResult makes a validated reply durable before its turn is exposed.
@@ -191,12 +202,22 @@ func (s *Store) AnswerDesignTurn(ctx context.Context, id, runID int64, text stri
 	return s.AnswerDesignTurnThen(ctx, id, runID, text, meta, at, nil)
 }
 
-func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string, meta DesignTurnMeta) error {
+func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string, meta DesignTurnMeta) (err error) {
 	if strings.TrimSpace(line) == "" || strings.ContainsAny(line, "\r\n") {
 		return errors.New("design error must be one nonempty line")
 	}
-	_, err := s.db.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
-	return err
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	if err = recordDesignExecution(ctx, tx, id, runID); err != nil {
+		return err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) SaveDesignDraft(ctx context.Context, chat int64, card []byte, at time.Time) (int64, error) {

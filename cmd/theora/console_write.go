@@ -38,7 +38,7 @@ type consoleControl struct {
 	modelMu           sync.Mutex
 	catalog           map[string]int
 	catalogByProvider map[string]map[string]int
-	listed            map[string][]string
+	listed            map[string]consoleModelList
 	judgeModels       string
 	wakeSettings      func(string)
 	issues            *goalIssues

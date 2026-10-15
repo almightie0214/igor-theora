@@ -269,7 +269,7 @@ func designTurnImages(t *testing.T, count, size int) []codex.Image {
 
 func TestDesignerContinueFresh(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"no-prior", "no-run", "failed", "events", "no-events", "provider", "image", "changes-error", "base-absent", "draft-large", "attachment-large", "changes-large", "limit", "stopped", "delta-A", "delta-B"} {
+	for _, mode := range []string{"no-prior", "no-run", "failed", "events", "no-events", "provider", "image", "base-absent", "draft-large", "attachment-large", "limit", "stopped", "delta-A", "delta-B"} {
 		continued := mode == "limit" || mode == "stopped" || mode == "delta-A" || mode == "provider" || mode == "image" || mode == "delta-B"
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -350,15 +350,6 @@ func adjustDesignFresh(t *testing.T, f *fixture, prior store.DesignTurn, input *
 		if _, err := f.db.SaveDesignDraft(f.ctx, prior.ChatID, []byte(briefJSON(map[string]string{"design": strings.Repeat("d", 98000)})), f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
-	case "changes-error":
-		f.moveMain(f.commit(map[string]string{"changed.go": "new"}))
-		f.failNext("ChangedFiles", errors.New("changed files failed"))
-	case "changes-large":
-		files := make(map[string]string)
-		for i := 0; i < 2500; i++ {
-			files[fmt.Sprintf("files/%04d-%s.go", i, strings.Repeat("x", 40))] = "new"
-		}
-		f.moveMain(f.commit(files))
 	}
 }
 
@@ -370,29 +361,37 @@ func TestDesignerContinueBase(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			prior := seedDesignPrior(t, f, "", f.base, []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}, false)
 			base := f.base
-			var names []string
 			if changed {
-				files := make(map[string]string)
-				for i := 0; i < 250; i++ {
-					name := fmt.Sprintf("changed-%03d.go", i)
-					names = append(names, name)
-					files[name] = "new"
-				}
-				base = f.commit(files)
+				base = f.emptyCommit()
 				f.moveMain(base)
 			}
 			requests := designerRequests(t, f)
+			callsBefore := len(f.calls("ChangedFiles"))
 			queueDesign(t, f, prior.ChatID, "next")
 			f.tick()
 			finishDesigner(t, f)
 			req := readDesignRequest(t, requests)
 			text := req.Items[len(req.Items)-1].Text
+			if !strings.HasPrefix(text, "# Turn\n") {
+				t.Fatal("did not continue", text)
+			}
+			if strings.Contains(f.log.String(), `"msg":"design turn starts fresh"`) {
+				t.Fatal("unexpected fresh WARN", f.log.String())
+			}
+			if calls := f.calls("ChangedFiles"); len(calls) != callsBefore {
+				t.Fatal("changed files read during design turn", calls)
+			}
 			if !changed {
 				requireText(t, text, "main 그대로 ("+base[:12]+")")
 			} else {
-				requireText(t, text, "main "+f.base[:12]+".."+base[:12], "직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.")
-				for _, name := range names {
-					requireText(t, text, "\n"+name+"\n")
+				_, section, _ := strings.Cut(text, "\n## Base\n")
+				section, _, _ = strings.Cut(section, "\n## Draft\n")
+				want := fmt.Sprintf("main %.12s..%.12s\nmain이 바뀌었다. 직전 턴까지 읽은 파일은 지금과 다를 수 있으니, 초안에 인용하기 전에 다시 읽는다.\n", f.base, base)
+				if section != want {
+					t.Fatalf("Base = %q, want %q", section, want)
+				}
+				if strings.Contains(text, "직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.") {
+					t.Fatal("old base wording remains", text)
 				}
 			}
 		})

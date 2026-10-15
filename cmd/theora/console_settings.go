@@ -105,11 +105,15 @@ type consoleModelItem struct {
 	ID            string `json:"id"`
 	ContextTokens int    `json:"context_tokens"`
 	Listed        bool   `json:"listed"`
+	codex.ModelCapabilities
+	CapabilityLookupFailed bool `json:"capability_lookup_failed,omitempty"`
 }
 
 type consoleModelList struct {
-	IDs     []string
-	Catalog map[string]int
+	IDs          []string
+	Catalog      map[string]int
+	Capabilities map[string]codex.ModelCapabilities
+	LookupFailed bool
 }
 
 type consoleModelStatus struct {
@@ -206,16 +210,17 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.listed == nil {
-		c.listed = map[string][]string{}
+		c.listed = map[string]consoleModelList{}
 	}
-	c.listed[provider] = nil
+	// Unlike windows, capabilities must describe the current connection only.
+	c.listed[provider] = consoleModelList{LookupFailed: err != nil}
 	if c.catalogByProvider == nil {
 		c.catalogByProvider = map[string]map[string]int{}
 	}
 	// A successful empty catalog still counts as received. Failures keep the
 	// last good windows and leave a never-received provider eligible for lookup.
 	if err == nil {
-		c.listed[provider] = list.IDs
+		c.listed[provider] = list
 		c.catalogByProvider[provider] = list.Catalog
 		c.catalog = map[string]int{}
 		for _, windows := range c.catalogByProvider {
@@ -227,10 +232,11 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 	return list, err
 }
 
-func consoleModelChoices(roles map[string][]config.Role, listed map[string][]string, catalog map[string]int) map[string][]consoleModelItem {
+func consoleModelChoices(roles map[string][]config.Role, listed map[string]consoleModelList, catalog map[string]int) map[string][]consoleModelItem {
 	choices := map[string][]consoleModelItem{}
 	for _, provider := range []string{"codex", "claude", "xai"} {
-		names := append([]string{}, listed[provider]...)
+		list := listed[provider]
+		names := append([]string{}, list.IDs...)
 		for _, role := range consoleRoleEntries(roles) {
 			if role.Provider == provider && !containsAccount(names, role.Model) {
 				names = append(names, role.Model)
@@ -243,7 +249,7 @@ func consoleModelChoices(roles map[string][]config.Role, listed map[string][]str
 				continue
 			}
 			window, _, _ := config.ResolveContextTokens("", config.Role{Provider: provider, Model: name}, catalog)
-			items = append(items, consoleModelItem{ID: name, ContextTokens: window, Listed: containsAccount(listed[provider], name)})
+			items = append(items, consoleModelItem{ID: name, ContextTokens: window, Listed: containsAccount(list.IDs, name), ModelCapabilities: list.Capabilities[name], CapabilityLookupFailed: list.LookupFailed})
 		}
 		choices[provider] = items
 	}
@@ -274,22 +280,22 @@ func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, o
 	client := codex.NewClient(auth, opts)
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	list := consoleModelList{IDs: []string{}}
+	list := consoleModelList{IDs: []string{}, Catalog: map[string]int{}, Capabilities: map[string]codex.ModelCapabilities{}}
+	var models map[string]codex.CatalogModel
 	var err error
-	if provider != "codex" {
-		var windows map[string]int
-		windows, err = client.ModelWindows(ctx)
-		list.Catalog = map[string]int{}
-		for model, window := range windows {
-			list.IDs = append(list.IDs, model)
-			if window > 0 {
-				list.Catalog[model] = window
-			}
-		}
+	if provider == "codex" {
+		models, err = client.CatalogModels(ctx)
 	} else {
-		list.Catalog, err = client.Catalog(ctx)
-		for name := range list.Catalog {
-			list.IDs = append(list.IDs, name)
+		models, err = client.ListedModels(ctx)
+	}
+	for id, model := range models {
+		if id == "" {
+			continue
+		}
+		list.IDs = append(list.IDs, id)
+		list.Capabilities[id] = model.ModelCapabilities
+		if model.ContextTokens > 0 {
+			list.Catalog[id] = model.ContextTokens
 		}
 	}
 	sort.Strings(list.IDs)
