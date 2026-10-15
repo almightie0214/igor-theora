@@ -20,6 +20,8 @@ goal-order §2-2의 추가 예외: open 시 `goals.stopped INTEGER NOT NULL DEFA
 
 실행 전용 읽기는 기존 goalColumns/taskColumns와 분리한다. `ExecutionControl`은 여섯 열의 지원 여부를 먼저 확인하고 옛 DB에는 Supported=false를 반환한다 (없는 run_control 행은 계약 0). `TaskExecution`은 지원 확인 뒤 선택·Task 명령 세대·Goal 최초 요청 순서와 소유 Task의 실행 중인 attempt 0 goal_review run id를 읽는다. 옛 DB에는 ErrExecutionSchemaUnsupported이며 OpenReadOnly는 생성·전환 없이 기존 보드·상세·run·event 조회를 계속 제공한다. run id가 0이면 실행 중인 슬롯 밖 리뷰가 없다는 뜻이며 일반 attempt와 혼동하지 않는다.
 
+[task-execution-parallel §3](../../design/task-execution-parallel.md#3-고정-실행-순서와-자동시작)의 등록 경계: 계약 1에서 `SetExecutionAutoStart`는 expected generation을 검사하고 auto_start와 명령 세대만 변경한다. ON은 소급 선택하지 않고 OFF는 기존 선택을 해제하지 않는다. `AddGoal`·`UpdateGoal`의 공통 Task 삽입은 같은 쓰기 transaction에서 현재 자동시작을 읽어 새 일반 Task만 현재 명령 세대로 선택하고 최초 Goal 요청 순서를 부여한다. 선행·기존 Task·기존 goal-review 선택은 바꾸지 않으며 Goal stopped 값으로 미래 등록을 막지 않는다. 비교 메타가 있는 Task와 `theora-` 내부 Goal은 자동시작에서 제외한다. 프로젝트 전체 종료의 선택 해제·auto OFF는 한 transaction이다. 계약 1의 신규 비교 Goal은 stopped로 등록하며, 기존 `SetGoalStopped` 어댑터만 비교 선택과 명령 세대를 함께 바꾼다. 비교의 최초 프로젝트 요청 순서는 부여하지 않고 진행 중 비교의 lifecycle·run은 건드리지 않는다. 계약 0의 등록·비교 시작/종료는 기존 동작을 유지한다.
+
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
