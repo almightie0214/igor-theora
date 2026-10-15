@@ -65,7 +65,7 @@ func TestConsoleBoardViews(t *testing.T) {
 	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings()")
 	requireConsoleText(t, apply, "$('page-tools').hidden=!['tasks','projects','usage'].includes(screen)", "$('search').hidden=!['tasks','done'].includes(screen);")
 	click := consoleTextSection(t, js, "const boardView=", "const group=")
-	requireConsoleSequence(t, click, "state.boardView=boardView.dataset.boardView", "remember('boardView',state.boardView)", "$('content').replaceChildren();board()")
+	requireConsoleSequence(t, click, "state.boardView=boardView.dataset.boardView", "remember('boardView',state.boardView)", "navigate(listPath())")
 }
 
 func TestConsoleGoalBoard(t *testing.T) {
@@ -79,12 +79,12 @@ func TestConsoleGoalBoard(t *testing.T) {
 		t.Fatal("three-column Goal table inherits seven-column widths")
 	}
 	fold := consoleTextSection(t, js, "function goalFold(", "function boardFocus(")
-	requireConsoleText(t, fold, "state.goalFolds.get(g.id) ?? ['done','closed'].includes(g.status)")
+	requireConsoleText(t, fold, "state.goalFolds.get(V.goalKey(g)) ?? ['done','closed'].includes(g.status)")
 	requireConsoleText(t, fold, "item.done || item.snapshot===state.snapshot", "state.goalBusy.has(id)", "state.goalBusy.add(id)", "state.goalBusy.delete(id)")
-	requireConsoleSequence(t, fold, "const snapshot=state.snapshot", "await get('/api/goal/'+encodeURIComponent(id))", "done:data.status==='done',snapshot,rows:data.tasks.map", "catch(error)", "fail(error)", "error:true", "finally")
+	requireConsoleSequence(t, fold, "const snapshot=state.snapshot", "await get(sourcePath('/api/goal/'+encodeURIComponent(goal),project))", "if(serial!==state.serial)return", "done:data.status==='done',snapshot,rows:data.tasks.map", "catch(error)", "fail(error)", "error:true", "finally")
 	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
-	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && g.id!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded,d.goals,state.goalPending)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
-	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const current=ended?goalRows(g.id):null", "if(ended && !folded && !current)readGoalTasks(g.id)", "const item=ended?(current||state.goalTasks.get(g.id)):null")
+	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && V.goalKey(g)!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded,d.goals,state.goalPending)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
+	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const id=V.goalKey(g), current=ended?goalRows(id):null", "if(ended && !folded && !current)readGoalTasks(id)", "const item=ended?(current||state.goalTasks.get(id)):null")
 	requireConsoleSequence(t, board, "if(html!==state.goalBoardHTML)", "boardFocus(body,'[data-task],[data-goal-group]')", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,'[data-task],[data-goal-group]')", "markSelected()")
 	if strings.Contains(board+fold, "total") || strings.Contains(board, "innerHTML!==") {
 		t.Fatal("Goal cache or rendering compares counts or live DOM")
@@ -115,13 +115,13 @@ func TestConsoleClosedGoalRefreshKeepsRows(t *testing.T) {
 	requireConsoleText(t, rows, "return item && (item.done || item.snapshot===state.snapshot)?item:null;")
 	read := consoleTextSection(t, js, "async function readGoalTasks(", "function boardFocus(")
 	// No cache deletion or loading entry is published before the request yields.
-	requireConsoleText(t, read, "state.goalBusy.add(id);\n try {\n  const data=await get('/api/goal/'+encodeURIComponent(id));")
-	requireConsoleSequence(t, read, "await get(", "state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal:id}))})", "finally{", "state.goalBusy.delete(id)", "if(screen==='tasks' && state.boardView==='goals')goalBoard()")
+	requireConsoleText(t, read, "state.goalBusy.add(id);\n try {\n  const [project,goal]=id.split('/');\n  const data=await get(sourcePath('/api/goal/'+encodeURIComponent(goal),project));")
+	requireConsoleSequence(t, read, "await get(", "state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal,project,readonly:!localSource(project)}))})", "finally{", "state.goalBusy.delete(id)", "if(screen==='tasks' && state.boardView==='goals')goalBoard()")
 	goals := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
 	// Freshness controls the read only. The displayed item is chosen separately,
 	// before search or loading logic can remove the existing Goal/task elements.
-	requireConsoleText(t, goals, "const current=ended?goalRows(g.id):null;\n  if(ended && !folded && !current)readGoalTasks(g.id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(g.id)):null;")
-	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(g.id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded,d.goals,state.goalPending)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
+	requireConsoleText(t, goals, "const id=V.goalKey(g), current=ended?goalRows(id):null;\n  if(ended && !folded && !current)readGoalTasks(id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(id)):null;")
+	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded,d.goals,state.goalPending)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
 }
 
 // The API fixture demonstrates why closed Goal cache validity cannot use

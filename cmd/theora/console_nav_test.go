@@ -41,7 +41,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	if strings.Contains(pop+apply, "history.") || strings.Contains(js, "const routeTask") || strings.Contains(js, "openedRoute") {
 		t.Fatal("fixed route or history mutation on back navigation")
 	}
-	requireConsoleText(t, js, "paintIcons();\napplyRoute();\nrefresh();", "board();if(routeTask && location.pathname==='/task/'+routeTask && (state.selected!==routeTask || state.runFocus))await openTask(routeTask,false)", "if(changeURL)history.replaceState(null,'',home)", "if(changeURL){state.runFocus='';history.replaceState(null,'','/task/'+key);}")
+	requireConsoleText(t, js, "paintIcons();\napplyRoute();\nrefresh();", "board();await routeDetail()", "const key=(state.source||currentProject())+'/'+routeTask", "state.selected!==key || state.runFocus", "await openTask(key,false)", "if(changeURL)history.replaceState(null,'',home)", "if(changeURL){state.runFocus='';history.replaceState(null,'',taskAddress(key));}")
 }
 
 func TestConsoleNavigateSettingsSave(t *testing.T) {
@@ -70,7 +70,7 @@ func TestConsoleNavigateDropsLateView(t *testing.T) {
 	click := consoleTextSection(t, js, "const link=event.target.closest('a[href]')", "if(!event.target.closest('.model-pick")
 	requireConsoleSequence(t, click, "link && state.snapshot", "event.preventDefault();navigate(")
 	done := consoleTextSection(t, js, "if (screen==='done')", "if (screen==='usage')")
-	requireConsoleSequence(t, done, "await get(`/api/done", "if (serial!==state.serial) return", "$('content').innerHTML=V.doneTable(data)")
+	requireConsoleSequence(t, done, "await get('/api/project-done?'+new URLSearchParams(", "if (serial!==state.serial) return", "$('content').innerHTML=V.doneTable(data)")
 	usage := consoleTextSection(t, js, "if (screen==='usage')", "if (state.settings &&")
 	requireConsoleSequence(t, usage, "await get('/api/usage?by='", "if (serial!==state.serial) return", "$('page-tools').innerHTML", "$('page-summary').textContent", "$('content').innerHTML=V.usage(data")
 }
@@ -138,7 +138,7 @@ func TestConsoleLogKeepsScroll(t *testing.T) {
 	t.Parallel()
 	js := navScript(t)
 	load := consoleTextSection(t, js, "async function loadLog(", "function drawLogRun(")
-	structured := consoleTextSection(t, load, "const runs=await get('/api/log/", "}catch(error)")
+	structured := consoleTextSection(t, load, "const runs=await get(taskReadPath('/api/log/'", "}catch(error)")
 	requireConsoleSequence(t, structured, "if(serial!==state.logSerial", "const top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40", "let section=$('log-run-'+run.run)", "if(!section){", "document.createElement('section')", "box.append(section);}", "drawLogRun(section,run,key)", "box.scrollTop=bottom?box.scrollHeight:top")
 	if strings.Count(structured, "box.append(section)") != 1 || strings.Contains(structured, "replaceChildren") || strings.Contains(structured, "box.textContent") {
 		t.Fatal("refresh rebuilds or moves existing expanded log nodes")

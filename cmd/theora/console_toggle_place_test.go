@@ -34,7 +34,7 @@ func TestConsoleToggleInPlace(t *testing.T) {
 		t.Fatal("graph route hides search")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleSequence(t, board, "q=$('search').value.toLowerCase()", "V.graphNodes(all,goal,q)", "q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q,goal)")
+	requireConsoleSequence(t, board, "q=state.query.toLowerCase()", "V.graphNodes(all,goal,q)", "q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q,goal)")
 }
 
 func TestConsoleGraphSearch(t *testing.T) {

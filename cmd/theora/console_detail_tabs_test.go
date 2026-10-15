@@ -94,10 +94,10 @@ func TestConsoleDetailTabs(t *testing.T) {
 	html := mustConsoleAsset(t, "index.html")
 	requireConsoleText(t, html, `data-detail-tab="log" class="active">로그`, `data-detail-tab="goal">Goal`, `data-detail-tab="task">Task`, `id="raw" type="button" aria-pressed="false">원본`, `id="detail-goal" hidden`)
 	js := mustConsoleAsset(t, "console.js")
-	requireConsoleText(t, js, "localStorage.getItem('detailTab')", "remember('detailTab',button.dataset.detailTab)", "$('raw').hidden=state.detailTab!=='log'", "if(state.detailTab==='goal')loadGoal()", "get('/api/goal/'+encodeURIComponent(goal))", "if(!state.task || state.goalRequest)return", "if(state.goal){paintGoal();return;}", "if(serial!==state.detailSerial)return", "state.goal=null;state.goalRequest=null")
+	requireConsoleText(t, js, "localStorage.getItem('detailTab')", "remember('detailTab',button.dataset.detailTab)", "$('raw').hidden=state.detailTab!=='log'", "if(state.detailTab==='goal')loadGoal()", "get(sourcePath('/api/goal/'+encodeURIComponent(goal),state.source))", "if(!state.task || state.goalRequest)return", "if(state.goal){paintGoal();return;}", "if(serial!==state.detailSerial)return", "state.goal=null;state.goalRequest=null")
 	views := mustConsoleAsset(t, "views.js")
 	goal := consoleTextSection(t, views, "export function goalOverview", "export function taskOverview")
-	requireConsoleText(t, goal, "goalLabel(g,true)", "md(g.summary)", "g.tasks.filter(t=>t.status==='done')", "${done}/${g.tasks.length}", "'[x]':'[ ]'", "<li data-task=", "<button data-task=", "badge(t.status)", "selected===g.id+'/'+t.id", "md(g.design || g.spec)", `href="${esc(issueURL)}"`)
+	requireConsoleText(t, goal, "goalLabel(g,true)", "md(g.summary)", "g.tasks.filter(t=>t.status==='done')", "${done}/${g.tasks.length}", "'[x]':'[ ]'", "<li data-task=", "<button data-task=", "badge(t.status)", "selected===taskKey({...t,goal:g.id,project:g.project})", "md(g.design || g.spec)", `href="${esc(issueURL)}"`)
 	task := consoleTextSection(t, views, "export function taskOverviewData", "export function roleEntryBadge")
 	labels := []string{"['왜'", "['무엇을'", "['어떻게'", "['누가'", "['언제'", "['어디서'"}
 	positions := []int{}
@@ -113,7 +113,7 @@ func TestConsoleDetailTabs(t *testing.T) {
 			t.Fatalf("question order = %v", positions)
 		}
 	}
-	requireConsoleText(t, task, "goal.summary || goal.title || t.goal_title", "what:t.title", "how:'spec 원문 참고'", "mdInline(esc(brief.why))", "mdInline(esc(brief.what))", "mdInline(esc(brief.how))", "t.runs.at(-1)", "run.stage", "run.round", "run.status", "badge(task.status)", "links(t.before)", "links(t.after)", "theora/${esc(taskKey(t))}/a${esc(t.attempt)}", "goal/${esc(t.goal)}", "t.touches", "<details><summary>완료 조건 · 변경 허용 경로 · spec 원문", "${md(t.spec)}", "t.runs.map")
+	requireConsoleText(t, task, "goal.summary || goal.title || t.goal_title", "what:t.title", "how:'spec 원문 참고'", "mdInline(esc(brief.why))", "mdInline(esc(brief.what))", "mdInline(esc(brief.how))", "t.runs.at(-1)", "run.stage", "run.round", "run.status", "badge(task.status)", "links(t.before)", "links(t.after)", "theora/${esc(t.goal+'/'+t.id)}/a${esc(t.attempt)}", "goal/${esc(t.goal)}", "t.touches", "<details><summary>완료 조건 · 변경 허용 경로 · spec 원문", "${md(t.spec)}", "t.runs.map")
 	if strings.Contains(task, "goal-close") {
 		t.Fatal("Goal close must not be in Task tab")
 	}

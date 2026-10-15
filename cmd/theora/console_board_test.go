@@ -18,7 +18,7 @@ func TestConsoleLabelsUseSeq(t *testing.T) {
 	labels := consoleTextSection(t, views, "export function taskLabel", "export const taskLink")
 	requireConsoleText(t, labels, "`T-${task.seq}`", "`G-${goal.seq}`", "`${number} | ${task.title}`", "`${number} | ${goal.title}`")
 	row := consoleTextSection(t, views, "export function taskRow", "export function detailFacts")
-	requireConsoleText(t, row, "goalCell(t)", "taskLabel(t,false)", "taskLabel(dep,false)", "taskKey(dep)===(id.includes('/')?id:t.goal+'/'+id)", "refLabel(", "'대기: '")
+	requireConsoleText(t, row, "goalCell(t)", "taskLabel(t,false)", "taskLabel(dep,false)", "dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)", "refLabel(", "'대기: '")
 	facts := consoleTextSection(t, views, "export function detailFacts", "export function eventChip")
 	requireConsoleText(t, facts, "goalLabel({seq:task.goal_seq,id:task.goal})", "taskLabel(task)", "attempt ${task.attempt}", "'재시도'")
 	done := consoleTextSection(t, views, "export function doneTable", "export function usageSummary")
@@ -44,7 +44,7 @@ func TestDetailOverviewShowsSlug(t *testing.T) {
 	}
 	views := mustConsoleAsset(t, "views.js")
 	overview := consoleTextSection(t, views, "export function taskOverviewData", "export function roleEntryBadge")
-	requireConsoleText(t, overview, "['왜'", "['무엇을'", "['어떻게'", "['누가'", "['언제'", "['어디서'", "esc(taskKey(t))", "t.related", "taskLink(task)", "links(t.before)", "links(t.after)", "<details>", "${md(t.spec)}", "merged_commit", "uncached 입력")
+	requireConsoleText(t, overview, "['왜'", "['무엇을'", "['어떻게'", "['누가'", "['언제'", "['어디서'", "esc(t.goal+'/'+t.id)", "t.related", "taskLink(task)", "links(t.before)", "links(t.after)", "<details>", "${md(t.spec)}", "merged_commit", "uncached 입력")
 	requireConsoleText(t, mustConsoleAsset(t, "console.css"), "grid-template-columns:120px minmax(0,1fr)", ".btn-danger{border-color:var(--blocked)")
 }
 
@@ -59,7 +59,7 @@ func TestBoardTableMarkup(t *testing.T) {
 	}
 	requireConsoleText(t, table, `id="board"`, "['Goal','ID','제목','상태','Attempt','Touches','갱신']", "<tbody></tbody>")
 	board := consoleTextSection(t, js, "function board()", "async function view")
-	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,state.snapshot.tasks,state.snapshot.control,state.snapshot.engine.state)")
+	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state)")
 	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "'▸':'▾'", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)
 	requireConsoleText(t, js, "event.target.closest('[data-group]')", "row.dataset.collapsed", "if (row.innerHTML!==html) row.innerHTML=html")
 	requireConsoleText(t, css, "tr.group td", "th:first-child{width:180px}", "th:nth-child(2){width:64px}", ".col-extra{display:none}", "#detail{flex:0 0 48%", "min-width:520px", "@media (width < 900px)")
