@@ -279,7 +279,11 @@ func (p *replyPrefixReader) hex() (rune, bool) {
 		if p.pos == len(p.raw) {
 			return 0, false
 		}
-		n := strings.IndexByte("0123456789abcdef", p.raw[p.pos]|0x20)
+		c := p.raw[p.pos]
+		if c >= 'A' && c <= 'F' {
+			c += 'a' - 'A'
+		}
+		n := strings.IndexByte("0123456789abcdef", c)
 		if n < 0 {
 			p.bad = true
 			return 0, false

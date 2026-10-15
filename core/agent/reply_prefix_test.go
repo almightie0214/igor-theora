@@ -19,6 +19,7 @@ func TestReplyPrefix(t *testing.T) {
 		{"split escape", `{"text":"답\`, "답"},
 		{"split Unicode", `{"text":"답\uD5`, "답"},
 		{"Unicode", `{"text":"\uD55c\uAE00"}`, "한글"},
+		{"mixed hex case", `{"text":"\ud55C\uAe00"}`, "한글"},
 		{"split pair", `{"text":"답\uD83D`, "답"},
 		{"split pair slash", `{"text":"답\uD83D\`, "답"},
 		{"split pair marker", `{"text":"답\uD83D\u`, "답"},
@@ -129,6 +130,21 @@ func TestReplyPrefixLimit(t *testing.T) {
 	got, ok := replyPrefix(raw)
 	if !ok || got != strings.Repeat("a", replyPrefixLimit) {
 		t.Fatalf("encoded limit: got %d bytes, %v", len(got), ok)
+	}
+}
+
+func TestReplyPrefixRejectsControlHex(t *testing.T) {
+	for _, prefix := range []string{`{"text":"public\u`, `{"text":"public","x":"\u`} {
+		for control := byte(0); control < 0x20; control++ {
+			for digit := 0; digit < 4; digit++ {
+				hex := []byte("0000")
+				hex[digit] = control
+				raw := prefix + string(hex) + `"}`
+				if got, ok := replyPrefix(raw); ok || got != "" {
+					t.Fatalf("control %#x at digit %d in %q: got %q, %v", control, digit, prefix, got, ok)
+				}
+			}
+		}
 	}
 }
 
