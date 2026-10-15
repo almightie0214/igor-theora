@@ -303,7 +303,7 @@ func TestProjectAddDraftsGateFile(t *testing.T) {
 		{"npm-no-test-python", map[string]string{"package.json": `{}`, "pyproject.toml": "[project]"}, [][]string{{"pytest"}}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			dir := t.TempDir()
+			dir := outsideRepoDir(t)
 			for name, content := range test.files {
 				writeTestFile(t, filepath.Join(dir, name), content)
 			}

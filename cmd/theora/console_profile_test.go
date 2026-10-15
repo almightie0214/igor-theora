@@ -12,19 +12,23 @@ import (
 	"time"
 )
 
+var startTemp, startCache string
+
 // Tests never reach the real profile endpoints; the closed port fails at once.
 func TestMain(m *testing.M) {
+	startTemp = os.TempDir()
+	// Capture the cache before HOME changes: on Unix it is derived from HOME.
+	var err error
+	startCache, err = os.UserCacheDir()
+	if err != nil {
+		panic(err)
+	}
 	accountProfileURLs = profileURLs{claude: "http://127.0.0.1:1/profile", xai: "http://127.0.0.1:1/user"}
-	// Empty-directory projects must not inherit the checkout's repository.
-	cache, err := os.UserCacheDir()
+	home, err := os.MkdirTemp("", "theora-test-home-")
 	if err != nil {
 		panic(err)
 	}
-	home, err := os.MkdirTemp(cache, "theora-tests-")
-	if err != nil {
-		panic(err)
-	}
-	for _, key := range []string{"HOME", "USERPROFILE", "TMPDIR", "TMP", "TEMP"} {
+	for _, key := range []string{"HOME", "USERPROFILE"} {
 		if err := os.Setenv(key, home); err != nil {
 			panic(err)
 		}
