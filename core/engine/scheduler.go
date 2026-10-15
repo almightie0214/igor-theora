@@ -144,7 +144,7 @@ func (e *Engine) ready(ctx context.Context) ([]graph.TaskRef, error) {
 		waiting[goal.ID] = store.DesignHash(goal.Design) != goal.DesignPublished
 	}
 	var ready []graph.TaskRef
-	for _, r := range graph.Ready(tasks, edges) {
+	for _, r := range e.executionReady(tasks, edges) {
 		if waiting[r.GoalID] {
 			continue
 		}
@@ -197,14 +197,40 @@ func (e *Engine) transition(ctx context.Context, task graph.Task, event graph.Ev
 }
 
 func (e *Engine) start(ctx context.Context, r graph.TaskRef) error {
+	selected, err := e.executionSelected(ctx, r)
+	if err != nil || !selected {
+		return err
+	}
+	return e.startAdmitted(ctx, r)
+}
+
+func (e *Engine) startAdmitted(ctx context.Context, r graph.TaskRef) error {
 	task, err := e.deps.Store.Task(ctx, r)
 	if err != nil {
 		return err
+	}
+	if e.active[taskKey{r.GoalID, r.ID}] != nil {
+		return nil
+	}
+	if e.ctl.execution && task.Status == graph.Paused {
+		return e.startPaused(ctx, task)
+	}
+	key := taskKey{r.GoalID, r.ID}
+	if a := e.continued[key]; a != nil && task.Status == graph.Running {
+		delete(e.continued, key)
+		a.task = task
+		e.launch(ctx, task, a)
+		return nil
 	}
 	// A Maestro action (or human command) may have changed a ready snapshot.
 	if task.Status != graph.ReadyStatus {
 		return nil
 	}
+	return e.startReady(ctx, task)
+}
+
+func (e *Engine) startReady(ctx context.Context, task graph.Task) error {
+	r := ref(task)
 	prior, err := e.pendingMerge(ctx, task)
 	if err != nil {
 		return err
