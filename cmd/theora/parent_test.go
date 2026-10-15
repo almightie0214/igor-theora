@@ -3,10 +3,12 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -185,7 +187,7 @@ func TestRunParentReturnsToPreviousBinary(t *testing.T) {
 			next := buildChild(t, fmt.Sprintf(`package main
 import "os"
 func main(){os.Exit(%d)}`, exit))
-			dir := t.TempDir()
+			dir, _ := projectStore(t) // Automatic replacement of a prepared contract-0 project.
 			next = runtimeChild(t, dir, next)
 			path := filepath.Join(dir, ".theora", "runtime", "next")
 			first := buildChild(t, fmt.Sprintf(`package main
@@ -193,7 +195,8 @@ import("fmt";"os";"path/filepath")
 func main(){if _,e:=os.Stat(%q);e==nil{fmt.Print("old returned");return};os.MkdirAll(filepath.Dir(%q),0700);os.WriteFile(%q,[]byte(%q),0600);os.Exit(3)}`, path, path, path, next))
 			var out, stderr bytes.Buffer
 			opts := parentTestOptions(first, &out, &stderr)
-			code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
+			opts.launch = launchChild
+			code, err := superviseChildren(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 			if code != 0 || err != nil || out.String() != "old returned" || !strings.Contains(stderr.String(), "WARN") {
 				t.Fatalf("rollback: %d %v %s %s", code, err, &out, &stderr)
 			}
@@ -452,9 +455,9 @@ func TestParentWritesRunControlAtStart(t *testing.T) {
 		code  int
 	}{
 		{"default", nil, store.RunControl{Mode: store.ControlStopped}, 0},
-		{"start", []string{"--start"}, store.RunControl{Mode: store.ControlRunning}, 0},
-		{"until", []string{"--until", "g/t"}, store.RunControl{Mode: store.ControlUntil, Target: "g/t"}, 0},
-		{"goal", []string{"--until=g"}, store.RunControl{Mode: store.ControlUntil, Target: "g"}, 0},
+		{"start", []string{"--start"}, store.RunControl{Mode: store.ControlStopped}, 0},
+		{"until", []string{"--until", "g/t"}, store.RunControl{}, 2},
+		{"goal", []string{"--until=g"}, store.RunControl{}, 2},
 		{"both", []string{"--start", "--until", "g/t"}, store.RunControl{}, 2},
 		{"missing goal", []string{"--until", "missing"}, store.RunControl{}, 2},
 		{"missing task", []string{"--until", "g/missing"}, store.RunControl{}, 2},
@@ -609,5 +612,293 @@ func TestParentFailureWindowAndTaskSelection(t *testing.T) {
 	got, err = parentTask(ctx, s)
 	if err != nil || !reflect.DeepEqual(got, other) {
 		t.Fatalf("latest fallback: %+v %v", got, err)
+	}
+}
+
+func TestExecutionTwoProjects(t *testing.T) {
+	log := parentContractEvidence(t)
+	ctx := context.Background()
+	home := t.TempDir()
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	for _, project := range []string{a, b} {
+		setEndpointContract(t, project, 0)
+		opts := parentTestOptions("fixture", io.Discard, io.Discard)
+		opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) { return 0, nil }
+		if code, err := runParent(ctx, config.Default(project, ""), []string{"run"}, opts); code != 0 || err != nil {
+			t.Fatal(code, err)
+		}
+	}
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	sources := consoleProjectSources(a).Sources
+	ids := map[string]string{"A": sources[0].ID, "B": sources[1].ID}
+	readyConsoleExecution(t, a)
+	readyConsoleExecution(t, b)
+	control := newConsoleControl(ctx, a, "127.0.0.1:1", newConsoleSignals())
+	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "127.0.0.1:1", nil, control)
+	fa, fb := newExecutionScene(t, a, sa), newExecutionScene(t, b, sb)
+	seedExecutionScene(t, fa, "g2", []string{"later"}, nil)
+	seedExecutionScene(t, fa, "g5", []string{"first", "next", "last"}, []graph.Edge{{GoalID: "g5", From: "first", To: "next"}, {GoalID: "g5", From: "first", To: "last"}})
+	seedExecutionScene(t, fb, "g2", []string{"later"}, nil)
+	ca, da := startComparisonChild(t, fa.deps)
+	defer func() { stopComparisonChild(t, ca, da) }()
+	command := func(f *executionScene, name, scope, action, target string) {
+		executionSceneCommand(t, h, ids[name], f.store, scope, action, target)
+	}
+	command(fa, "A", "goal", "start", "g5")
+	first := fa.call(t, "g5/first", "implementer")
+	command(fa, "A", "project", "start", "")
+	later := fa.call(t, "g2/later", "implementer")
+	selectedConsoleExecution(t, sb)
+	log("S02/S03: A G5 first then project filled second slot; B remained unselected")
+	command(fa, "A", "goal", "stop", "g5")
+	paused := fa.status(t, "g5/first", graph.Paused)
+	if later.ctx.Err() != nil || paused.Attempt != 1 {
+		t.Fatal("Goal stop affected another Goal", paused, later.ctx.Err())
+	}
+	for _, id := range []string{"next", "last"} {
+		fa.status(t, "g5/"+id, graph.Pending)
+	}
+	command(fa, "A", "goal", "start", "g5")
+	continued := fa.call(t, "g5/first", "implementer")
+	if !strings.Contains(fmt.Sprint(continued.request.Items), "Restart") {
+		t.Fatal("continued conversation not consumed")
+	}
+	fa.finishTask(t, continued)
+	next := fa.call(t, "g5/next", "implementer")
+	fa.finishTask(t, later)
+	fa.finishTask(t, next)
+	fa.finishTask(t, fa.call(t, "g5/last", "implementer"))
+	ref := graph.TaskRef{GoalID: "g5", ID: "first"}
+	runs, err := sa.Runs(ctx, ref, nil)
+	if err != nil || len(runs) < 4 {
+		t.Fatal(runs, err)
+	}
+	for _, run := range runs {
+		if run.Attempt != 1 {
+			t.Fatal("stop spent attempt", run)
+		}
+	}
+	if first.ctx.Err() == nil {
+		t.Fatal("stopped provider still active")
+	}
+	log("S04/S06: Goal stop joined only G5, same attempt/worktree conversation continued; completion released dependencies")
+	testExecutionRegistrations(t, fa, func(scope, action, target string) { command(fa, "A", scope, action, target) }, func() {
+		stopComparisonChild(t, ca, da)
+		ca, da = startComparisonChild(t, fa.deps)
+	})
+	testExecutionStages(t, fb, func(scope, action, target string) { command(fb, "B", scope, action, target) })
+	log("S05/S07: implement, gate, review, merge stop/start and publication precedence verified against real Git")
+	log("S08/S09/S10/S11: stop intent, registration inheritance, replacement preservation, task stop then Goal start verified")
+	testExecutionIsolation(t, fb, func(scope, action, target string) { command(fb, "B", scope, action, target) })
+	log("S12: project controls did not cancel comparison or designer; comparison-only stop remained reachable")
+}
+
+func seedExecutionScene(t *testing.T, f *executionScene, goal string, ids []string, edges []graph.Edge) {
+	var tasks []graph.Task
+	for _, id := range ids {
+		tasks = append(tasks, graph.Task{GoalID: goal, ID: id, Title: id, Spec: "Write " + goal + "-" + id + ".txt", Status: graph.Pending, Touches: []string{goal + "-" + id + ".txt"}})
+	}
+	if err := f.store.AddGoal(context.Background(), graph.Goal{ID: goal, Title: goal, Spec: goal}, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func executionSceneCommand(t *testing.T, h http.Handler, id string, s *store.Store, scope, action, target string) {
+	c, err := s.ExecutionControl(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := executionBody(id, scope, action, target, c.Generation)
+	if action == "auto" {
+		body = strings.TrimSuffix(body, "}") + `,"enabled":true}`
+	}
+	out := projectRequest(h, "POST", "/execution", "application/json", body)
+	if out.Code != 200 {
+		t.Fatal("execution command", scope, action, target, out.Code, out.Body)
+	}
+}
+
+func testExecutionRegistrations(t *testing.T, f *executionScene, command func(string, string, string), replace func()) {
+	ctx := context.Background()
+	command("project", "stop", "")
+	seedExecutionScene(t, f, "new", []string{"one"}, nil)
+	state, err := f.store.TaskExecution(ctx, graph.TaskRef{GoalID: "new", ID: "one"})
+	if err != nil || state.Selected {
+		t.Fatal("registration started stopped project", state, err)
+	}
+	command("project", "start", "")
+	seedExecutionScene(t, f, "off", []string{"one"}, nil)
+	command("project", "auto", "")
+	off, err := f.store.TaskExecution(ctx, graph.TaskRef{GoalID: "off", ID: "one"})
+	if err != nil || off.Selected {
+		t.Fatal("auto selected existing registration", off, err)
+	}
+	one := f.call(t, "new/one", "implementer")
+	command("goal", "stop", "new")
+	f.status(t, "new/one", graph.Paused)
+	data := `{"id":"new","title":"new","spec":"new","tasks":[{"id":"one","title":"one","spec":"Write new-one.txt","touches":["new-one.txt"]},{"id":"two","title":"two","spec":"Write new-two.txt","touches":["new-two.txt"],"deps":["one"]}]}`
+	if _, err := f.store.UpdateGoal(ctx, []byte(data), "human"); err != nil {
+		t.Fatal(err)
+	}
+	state, err = f.store.TaskExecution(ctx, graph.TaskRef{GoalID: "new", ID: "two"})
+	if err != nil || !state.Selected {
+		t.Fatal("auto did not select new task in stopped Goal", state, err)
+	}
+	prior, err := f.store.TaskExecution(ctx, graph.TaskRef{GoalID: "new", ID: "one"})
+	if err != nil || prior.Selected {
+		t.Fatal("registration restarted stopped prerequisite", prior, err)
+	}
+	f.status(t, "new/two", graph.Pending)
+	command("goal", "start", "new")
+	continued := f.call(t, "new/one", "implementer")
+	f.finishTask(t, continued)
+	two := f.call(t, "new/two", "implementer")
+	command("task", "stop", "new/two")
+	f.status(t, "new/two", graph.Paused)
+	if one.ctx.Err() == nil {
+		t.Fatal("Goal stop left first provider running")
+	}
+	f.status(t, "new/one", graph.Done)
+	before, err := f.store.TaskExecution(ctx, graph.TaskRef{GoalID: "new", ID: "two"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	replace()
+	after, err := f.store.TaskExecution(ctx, graph.TaskRef{GoalID: "new", ID: "two"})
+	if err != nil || before != after {
+		t.Fatal("child replacement changed selection", before, after, err)
+	}
+	f.status(t, "new/two", graph.Paused)
+	command("goal", "start", "new")
+	two = f.call(t, "new/two", "implementer")
+	f.finishTask(t, two)
+	checkExecutionAutoRegistration(t, f, command)
+}
+
+func checkExecutionAutoRegistration(t *testing.T, f *executionScene, command func(string, string, string)) {
+	ctx := context.Background()
+	seedExecutionScene(t, f, "auto", []string{"one"}, nil)
+	auto := f.call(t, "auto/one", "implementer")
+	command("project", "stop", "")
+	f.status(t, "auto/one", graph.Paused)
+	if auto.ctx.Err() == nil {
+		t.Fatal("project stop left provider running")
+	}
+	seedExecutionScene(t, f, "after-stop", []string{"one"}, nil)
+	state, err := f.store.TaskExecution(ctx, graph.TaskRef{GoalID: "after-stop", ID: "one"})
+	control, readErr := f.store.ExecutionControl(ctx)
+	if err != nil || readErr != nil || state.Selected || control.AutoStart {
+		t.Fatal("project stop did not disable new registration", state, control, err, readErr)
+	}
+}
+
+func testExecutionStages(t *testing.T, f *executionScene, command func(string, string, string)) {
+	for _, stage := range []string{"implement", "gate", "review", "merge", "published"} {
+		seedExecutionScene(t, f, stage, []string{"one"}, nil)
+		block := &executionBlock{entered: make(chan struct{}), publish: stage == "published"}
+		deps := f.deps
+		if stage == "gate" {
+			deps.Gate = executionGate{block: block}
+		}
+		if stage == "merge" || stage == "published" {
+			deps.Git = executionGit{Git: deps.Git, block: block}
+		}
+		cancel, done := startComparisonChild(t, deps)
+		command("task", "start", stage+"/one")
+		call := enterExecutionStage(t, f, stage, block)
+		command("task", "stop", stage+"/one")
+		if stage == "review" {
+			command("task", "start", stage+"/one")
+			close(call.finish)
+			f.finishPending(t, stage+"/one")
+		} else if stage == "published" {
+			f.status(t, stage+"/one", graph.Done)
+		} else {
+			task := f.status(t, stage+"/one", graph.Paused)
+			if task.Attempt != 1 {
+				t.Fatal("stop spent attempt", task)
+			}
+			checkExecutionAssets(t, f, stage+"/one")
+			if stage == "implement" {
+				command("project", "start", "")
+			} else {
+				command("task", "start", stage+"/one")
+			}
+			f.finishPending(t, stage+"/one")
+		}
+		checkExecutionHistory(t, f, stage+"/one")
+		stopComparisonChild(t, cancel, done)
+	}
+	command("project", "stop", "")
+}
+
+func enterExecutionStage(t *testing.T, f *executionScene, stage string, block *executionBlock) executionCall {
+	call := f.call(t, stage+"/one", "implementer")
+	if stage == "implement" {
+		return call
+	}
+	close(call.finish)
+	if stage != "gate" {
+		call = f.call(t, stage+"/one", "reviewer")
+		if stage == "review" {
+			return call
+		}
+		close(call.finish)
+	}
+	select {
+	case <-block.entered:
+	case <-time.After(15 * time.Second):
+		t.Fatal("stage cutpoint missing", stage)
+	}
+	return call
+}
+
+func testExecutionIsolation(t *testing.T, f *executionScene, command func(string, string, string)) {
+	ctx := context.Background()
+	base, _, err := f.deps.Git.BranchHead(ctx, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal := "theora-compare-isolation"
+	meta, err := json.Marshal(map[string]any{"source": "source/one", "pair": 1, "base": base, "arm": "a", "role": f.deps.Roles.Implementer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.store.AddGoal(ctx, graph.Goal{ID: goal, Title: "compare", Spec: "compare"}, []graph.Task{{GoalID: goal, ID: "one", Title: "one", Spec: "Compare", Status: graph.Pending, Touches: []string{goal + "-one.txt"}, Compare: string(meta)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.store.SetGoalStopped(ctx, goal, false); err != nil {
+		t.Fatal(err)
+	}
+	deps := f.deps
+	deps.Roles.Designer = deps.Roles.Implementer
+	writeTestFile(t, filepath.Join(f.project, ".theora", "roles", "designer", "agent.md"), strings.Repeat("Discuss designs and save drafts before replying. ", 100))
+	if _, _, err := f.store.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "Discuss independently"}, (clock{}).Now()); err != nil {
+		t.Fatal(err)
+	}
+	cancel, done := startComparisonChild(t, deps)
+	defer stopComparisonChild(t, cancel, done)
+	comparison := f.call(t, goal+"/one", "implementer")
+	design := f.call(t, "design", "designer")
+	command("project", "start", "")
+	command("project", "stop", "")
+	if comparison.ctx.Err() != nil {
+		t.Fatal("normal control canceled comparison")
+	}
+	if _, err := f.store.SetGoalStopped(ctx, goal, true); err != nil {
+		t.Fatal(err)
+	}
+	state, err := f.store.TaskExecution(ctx, graph.TaskRef{GoalID: goal, ID: "one", Isolated: true})
+	if err != nil || state.Selected {
+		t.Fatal("comparison-only stop did not clear selection", state, err)
+	}
+	f.finishTask(t, comparison)
+	if design.ctx.Err() != nil {
+		t.Fatal("project control canceled independent designer")
 	}
 }

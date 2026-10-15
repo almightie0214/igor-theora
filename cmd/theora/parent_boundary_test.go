@@ -38,7 +38,7 @@ func main(){os.Exit(2)}`)
 
 func TestRunParentStopsRepeatedFailedReplacement(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
+	dir, _ := projectStore(t) // Contract-0 automatic replacement keeps its old fallback.
 	next := runtimeChild(t, dir, buildChild(t, `package main
 import "os"
 func main(){os.Exit(1)}`))
@@ -48,7 +48,8 @@ import "os"
 func main(){os.WriteFile(%q,[]byte(%q),0600);os.Exit(3)}`, path, next))
 	var stderr bytes.Buffer
 	opts := parentTestOptions(first, io.Discard, &stderr)
-	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
+	opts.launch = launchChild
+	code, err := superviseChildren(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
 	if code != 1 || err == nil || !strings.Contains(err.Error(), "already failed") || strings.Count(stderr.String(), "WARN") != 1 {
 		t.Fatalf("repeat replacement: %d %v %s", code, err, &stderr)
 	}

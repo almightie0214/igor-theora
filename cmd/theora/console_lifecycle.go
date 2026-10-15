@@ -66,6 +66,13 @@ func consoleControlInput(data []byte) (consoleRunInput, error) {
 }
 
 func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return nil, 500, err
+	}
+	if control.Contract == 1 {
+		return nil, 409, errors.New("execution contract 1 requires /execution; old run control is disabled")
+	}
 	input, err := consoleControlInput(data)
 	if err != nil {
 		return nil, 400, err

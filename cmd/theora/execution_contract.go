@@ -13,14 +13,15 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Preparation advertises the boundary, not permission to activate a database.
-// Only execution-activate may connect a 0 -> 1 writer to parent cold startup.
+// All preparation paths are integrated. Only a newly invoked supported parent
+// may activate; a child under an old parent keeps contract 0.
 const executionParentContract = 1
 const executionChildContract = 1
-const executionActivationReady = false
+const executionActivationReady = true
 const executionContractCommand = "__execution-contract"
 
 type executionSupport struct {
@@ -120,13 +121,60 @@ func checkExecutionBinary(ctx context.Context, binary string, contract int, opts
 	return nil
 }
 
+// Hold the same exclusive lock a child needs through backup and activation,
+// then publish the parent identity before allowing any child to take it.
+func coldParentControl(ctx context.Context, project string, args []string, opts parentOptions) (code int, err error) {
+	path := filepath.Join(project, ".theora", "data", "run.lock")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return 1, err
+	}
+	lock, err := acquireLock(path)
+	if err != nil {
+		return 1, fmt.Errorf("lock execution cold start: %w", err)
+	}
+	defer func() {
+		if failure := errors.Join(lock.Close(), os.Remove(path)); failure != nil {
+			code, err = 1, errors.Join(err, failure)
+		}
+	}()
+	if _, err := fmt.Fprint(lock, os.Getpid()); err != nil {
+		return 1, err
+	}
+	if err := checkParent(project); err != nil {
+		return 1, err
+	}
+	if code, err := writeParentControl(ctx, project, args, opts); err != nil {
+		return code, err
+	}
+	err = writeParentState(project, parentState{PID: os.Getpid(), Revision: engine.BinaryRevision(), ExecutionContract: executionParentContract})
+	return resultCode(err), err
+}
+
+func activateParentExecution(ctx context.Context, project string, s *store.Store) (int64, error) {
+	dir := filepath.Join(project, ".theora", "backups")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return 0, err
+	}
+	file, err := os.CreateTemp(dir, "execution-0-*.sqlite3")
+	if err != nil {
+		return 0, err
+	}
+	if err := file.Close(); err != nil {
+		return 0, err
+	}
+	return s.ActivateExecution(ctx, file.Name())
+}
+
 // This path is owned by a newly invoked parent, never by runEngine or next.
-// Contract 0 intentionally keeps the existing command/admission/UI behavior.
 func writeExecutionColdStart(ctx context.Context, s *store.Store, a arguments) error {
 	generation, err := s.ResetExecution(ctx)
 	if err != nil {
 		return err
 	}
+	return selectExecutionColdStart(ctx, s, a, generation)
+}
+
+func selectExecutionColdStart(ctx context.Context, s *store.Store, a arguments, generation int64) error {
 	request := store.ExecutionRequest{Action: "start", Scope: "project", ExpectedGeneration: generation}
 	if a.until != "" {
 		request.Target = a.until
@@ -137,6 +185,6 @@ func writeExecutionColdStart(ctx context.Context, s *store.Store, a arguments) e
 	} else if !a.start {
 		return nil
 	}
-	_, err = s.SelectExecution(ctx, request)
+	_, err := s.SelectExecution(ctx, request)
 	return err
 }

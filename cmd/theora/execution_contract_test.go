@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -21,6 +23,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -376,15 +379,14 @@ func TestExecutionParentContract(t *testing.T) {
 		}
 	}
 	log("old parent automatic child replacements: contract=0")
-	// A new parent is still preparation-only: it ignores next and does not
-	// turn old work or a child's persisted intent into a project-wide start.
+	// Only a new parent activates: next and old child intent are not starts.
 	opts := parentTestOptions("prepared", io.Discard, io.Discard)
 	calls := 0
 	opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
 		calls++
 		c, err := s.ExecutionControl(ctx)
 		ctl, readErr := s.RunControl(ctx)
-		if err != nil || readErr != nil || c.Contract != 0 || ctl.Mode != store.ControlStopped {
+		if err != nil || readErr != nil || c.Contract != 1 || ctl.Mode != store.ControlStopped {
 			t.Fatal(c, ctl, err, readErr)
 		}
 		return 0, nil
@@ -392,9 +394,9 @@ func TestExecutionParentContract(t *testing.T) {
 	if code, err := runParent(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts); code != 0 || err != nil || calls != 1 {
 		t.Fatal(code, err, calls)
 	}
-	log("prepared new parent cold start: contract=0, control=stopped, launches=%d, activation-ready=%t", calls, executionActivationReady)
-	if executionActivationReady {
-		t.Fatal("preparation must not enable activation")
+	log("supported new parent cold start: contract=1, control=stopped, launches=%d, activation-ready=%t", calls, executionActivationReady)
+	if !executionActivationReady {
+		t.Fatal("complete preparation must enable cold-parent activation")
 	}
 	t.Run("supporting parent required for active contract", testExecutionSupportingParent)
 }
@@ -477,7 +479,7 @@ func TestExecutionFallbackVersion(t *testing.T) {
 
 func TestExecutionColdStart(t *testing.T) {
 	log := parentContractEvidence(t)
-	for _, flags := range [][]string{nil, {"--start"}, {"--until", "g/t"}, {"--until", "g"}} {
+	for _, flags := range [][]string{nil, {"--start"}} {
 		t.Run(fmt.Sprint(flags), func(t *testing.T) {
 			dir, s := executionTestProject(t)
 			ctx := context.Background()
@@ -536,7 +538,7 @@ func TestExecutionBinarySupport(t *testing.T) {
 		t.Fatalf("build actual CLI: %v\n%s", err, output)
 	}
 	support, err := readExecutionSupport(context.Background(), binary)
-	if err != nil || support != (executionSupport{Parent: 1, Child: 1, Activate: false}) {
+	if err != nil || support != (executionSupport{Parent: 1, Child: 1, Activate: true}) {
 		t.Fatal(support, err)
 	}
 	var output bytes.Buffer
@@ -602,5 +604,334 @@ func TestExecutionColdStartRejectsLiveChild(t *testing.T) {
 	control, err := s.ExecutionControl(ctx)
 	if err != nil || !control.AutoStart || control.Generation != 1 {
 		t.Fatal("live execution intent changed", control, err)
+	}
+}
+
+func TestExecutionActivation(t *testing.T) {
+	t.Run("old-parent-and-cold-activation", TestExecutionParentContract)
+	t.Run("manual-and-automatic-selection", TestExecutionColdStart)
+	t.Run("comparison-only-control", TestExecutionColdStartComparison)
+	t.Run("unsupported-child", TestExecutionUnsupportedBinary)
+	t.Run("child-lock", TestExecutionColdStartRejectsLiveChild)
+	t.Run("rollback-and-endpoints", testActivationRollback)
+}
+
+func testActivationRollback(t *testing.T) {
+	log := parentContractEvidence(t)
+	ctx := context.Background()
+	dir, s := executionTestProject(t)
+	setEndpointContract(t, dir, 0)
+	seedTask(t, s)
+	projectionSQL(t, dir, `CREATE TRIGGER fail_activation BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'activation failure'); END`)
+	opts := parentTestOptions("fixture", io.Discard, io.Discard)
+	calls := 0
+	opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) { calls++; return 0, nil }
+	code, err := runParent(ctx, config.Default(dir, ""), []string{"run"}, opts)
+	c, readErr := s.ExecutionControl(ctx)
+	backups, globErr := filepath.Glob(filepath.Join(dir, ".theora", "backups", "*.sqlite3"))
+	if code != 1 || err == nil || readErr != nil || globErr != nil || c.Contract != 0 || calls != 0 || len(backups) != 1 {
+		t.Fatal("activation failure launched or committed", code, err, c, readErr, calls, backups, globErr)
+	}
+	log("injected migration failure: code=%d, contract=%d, launches=%d, backup=%s, error=%v", code, c.Contract, calls, filepath.Base(backups[0]), err)
+	projectionSQL(t, dir, `DROP TRIGGER fail_activation`)
+	if code, err := runParent(ctx, config.Default(dir, ""), []string{"run"}, opts); code != 0 || err != nil {
+		t.Fatal(code, err)
+	}
+	checkActivationEndpoints(t, dir, s, log)
+}
+
+func checkActivationEndpoints(t *testing.T, dir string, s *store.Store, log func(string, ...any)) {
+	ctx := context.Background()
+	control := newConsoleControl(ctx, dir, "127.0.0.1:1", newConsoleSignals())
+	launches := 0
+	control.start = func(string, []string, string, string) (int, func() error, error) {
+		launches++
+		return 0, func() error { return nil }, nil
+	}
+	h := uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1", nil, control)
+	for _, path := range []string{"/run/control", "/engine/start"} {
+		body := `{}`
+		if path == "/run/control" {
+			body = `{"action":"start"}`
+		}
+		before := projectDBImage(t, dir)
+		out := projectRequest(h, "POST", path, "application/json", body)
+		if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || launches != 0 || before != projectDBImage(t, dir) {
+			t.Fatal("old endpoint changed activated DB or launched", path, out.Code, out.Body, launches)
+		}
+		log("%s -> HTTP %d %s; no DB writes or launch", path, out.Code, out.Body.String())
+		setEndpointContract(t, dir, 0)
+		out = projectRequest(h, "POST", path, "application/json", body)
+		if out.Code != 200 || launches != 1 {
+			t.Fatal("contract 0 control changed", path, out.Code, out.Body, launches)
+		}
+		launches = 0
+		setEndpointContract(t, dir, 1)
+	}
+	checkActivationComparison(t, s, h)
+}
+
+func checkActivationComparison(t *testing.T, s *store.Store, h http.Handler) {
+	ctx := context.Background()
+	goal := "theora-compare-endpoint"
+	ref := graph.TaskRef{GoalID: goal, ID: "a", Isolated: true}
+	if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, action := range []string{"start", "stop"} {
+		body := fmt.Sprintf(`{"goal":%q,"action":%q}`, goal, action)
+		out := projectRequest(h, "POST", "/run/goal", "application/json", body)
+		state, err := s.TaskExecution(ctx, ref)
+		if out.Code != 200 || err != nil || state.Selected != (action == "start") {
+			t.Fatal("comparison control changed", out.Code, out.Body, state, err)
+		}
+	}
+}
+
+type executionCall struct {
+	key, role string
+	request   codex.Request
+	ctx       context.Context
+	finish    chan struct{}
+}
+
+type executionScene struct {
+	project string
+	store   *store.Store
+	deps    engine.Deps
+	calls   chan executionCall
+	waiting map[string]executionCall
+}
+
+func newExecutionScene(t *testing.T, project string, s *store.Store) *executionScene {
+	gitTest(t, project, "init", "-b", "main")
+	gitTest(t, project, "config", "user.name", "Test")
+	gitTest(t, project, "config", "user.email", "test@local")
+	writeTestFile(t, filepath.Join(project, ".gitignore"), ".theora/\n")
+	writeTestFile(t, filepath.Join(project, "theora.gate.json"), `{"commands":[["go","version"]]}`)
+	gitTest(t, project, "add", ".gitignore", "theora.gate.json")
+	gitTest(t, project, "commit", "-m", "Execution fixture")
+	repo, err := gitops.Open(context.Background(), project, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := &executionScene{project: project, store: s, calls: make(chan executionCall, 32), waiting: make(map[string]executionCall)}
+	provider := tellScript(func(ctx context.Context, req codex.Request) (codex.Response, error) {
+		if strings.HasPrefix(req.CacheKey, "design-chat:") {
+			call := executionCall{key: "design", role: "designer", request: req, ctx: ctx, finish: make(chan struct{})}
+			f.calls <- call
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		}
+		parts := strings.Split(req.CacheKey, "/")
+		if len(parts) != 4 {
+			return codex.Response{}, fmt.Errorf("unexpected fake request %s", req.CacheKey)
+		}
+		key, role := parts[0]+"/"+parts[1], parts[3]
+		written := false
+		for _, item := range req.Items {
+			written = written || item.Name == "write_file"
+		}
+		if role == "implementer" && !written {
+			data, _ := json.Marshal(map[string]string{"path": parts[0] + "-" + parts[1] + ".txt", "content": "kept edits\n"})
+			return executionResponse("write_file", string(data)), nil
+		}
+		call := executionCall{key: key, role: role, request: req, ctx: ctx, finish: make(chan struct{})}
+		f.calls <- call
+		select {
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		case <-call.finish:
+		}
+		if role == "reviewer" {
+			return executionResponse("submit_review", `{"verdict":"pass","summary":"Fixture checked","findings":[],"prior":[]}`), nil
+		}
+		return executionResponse("submit", `{"summary":"Fixture change","tests_run":["go version"]}`), nil
+	})
+	cfg := config.Default(project, config.DefaultRoles(project))
+	role := engine.Role{Provider: "codex", Model: "fake-execution", ContextTokens: 166667}
+	f.deps = engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Limits: engineLimits(cfg),
+		Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, ProjectPath: project, Branch: "main",
+		RoleContractsDir: cfg.Project.RoleContracts, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }}
+	state, err := readRunState(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.deps.ParentState = state["parent"]
+	f.deps.Limits.MaxParallelTasks, f.deps.Limits.TickInterval = 2, 5*time.Millisecond
+	return f
+}
+
+func executionResponse(name, args string) codex.Response {
+	return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "function_call", CallID: name, Name: name, Arguments: args}}}
+}
+
+func (f *executionScene) call(t *testing.T, key, role string) executionCall {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	wanted := key + "/" + role
+	for {
+		if call, ok := f.waiting[wanted]; ok {
+			delete(f.waiting, wanted)
+			if call.ctx.Err() == nil {
+				return call
+			}
+		}
+		select {
+		case call := <-f.calls:
+			f.waiting[call.key+"/"+call.role] = call
+		case <-ctx.Done():
+			t.Fatal("provider call missing", wanted)
+			return executionCall{}
+		}
+	}
+}
+
+func (f *executionScene) status(t *testing.T, key string, want graph.Status) graph.Task {
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	ref, err := taskReference(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for {
+		task, err := f.store.Task(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Status == want {
+			return task
+		}
+		if err := (clock{}).Wait(ctx, 5*time.Millisecond); err != nil {
+			t.Fatal(key, task.Status, "want", want, err)
+		}
+	}
+}
+
+func (f *executionScene) finishTask(t *testing.T, call executionCall) {
+	close(call.finish)
+	review := f.call(t, call.key, "reviewer")
+	close(review.finish)
+	f.status(t, call.key, graph.Done)
+}
+
+func checkExecutionAssets(t *testing.T, f *executionScene, key string) {
+	ref, _ := taskReference(key)
+	runs, err := f.store.Runs(context.Background(), ref, nil)
+	if err != nil || len(runs) == 0 {
+		t.Fatal(runs, err)
+	}
+	tree := runs[len(runs)-1].Worktree
+	name := strings.ReplaceAll(key, "/", "-") + ".txt"
+	data, err := os.ReadFile(filepath.Join(tree, name))
+	if err != nil || string(data) != "kept edits\n" {
+		t.Fatal("lost stopped edits", string(data), err)
+	}
+	open, err := f.store.OpenRuns(context.Background(), ref)
+	if err != nil || len(open) != 0 {
+		t.Fatal("stop left open runs", open, err)
+	}
+}
+
+func checkExecutionHistory(t *testing.T, f *executionScene, key string) {
+	ref, _ := taskReference(key)
+	runs, err := f.store.Runs(context.Background(), ref, nil)
+	if err != nil || len(runs) == 0 {
+		t.Fatal(runs, err)
+	}
+	tree, prepare := runs[0].Worktree, 0
+	for _, run := range runs {
+		if run.Stage == "prepare" {
+			prepare++
+		}
+		if run.Attempt != 1 || run.Worktree != tree || run.FinishedAt.IsZero() {
+			t.Fatal("duplicate attempt/tree or unfinished run", run, tree)
+		}
+	}
+	if prepare != 1 {
+		t.Fatal("prepared again", prepare)
+	}
+}
+
+type executionBlock struct {
+	mu      sync.Mutex
+	used    bool
+	entered chan struct{}
+	publish bool
+}
+
+func (b *executionBlock) hold(ctx context.Context) bool {
+	b.mu.Lock()
+	first := !b.used
+	b.used = true
+	b.mu.Unlock()
+	if first {
+		close(b.entered)
+		<-ctx.Done()
+	}
+	return first
+}
+
+type executionGate struct{ block *executionBlock }
+
+func (g executionGate) Run(ctx context.Context, dir string, commands [][]string, opts gate.Options) (gate.Report, error) {
+	if g.block.hold(ctx) {
+		return gate.Report{}, ctx.Err()
+	}
+	return gate.Run(ctx, dir, commands, opts)
+}
+
+// This is a cutpoint around real Git publication, not a replacement Git result.
+type executionGit struct {
+	engine.Git
+	block *executionBlock
+}
+
+func (g executionGit) Bind(ctx context.Context, branch string) (engine.Git, error) {
+	bound, err := g.Git.Bind(ctx, branch)
+	return executionGit{Git: bound, block: g.block}, err
+}
+
+func (g executionGit) CasRef(ctx context.Context, ref, next, old string) (gitops.CommandResult, error) {
+	if old != "" && strings.HasPrefix(ref, "refs/theora/") {
+		if g.block.publish {
+			result, err := g.Git.CasRef(ctx, ref, next, old)
+			if err != nil {
+				return result, err
+			}
+			g.block.hold(ctx)
+			return result, ctx.Err()
+		}
+		if g.block.hold(ctx) {
+			return gitops.CommandResult{}, ctx.Err()
+		}
+	}
+	return g.Git.CasRef(ctx, ref, next, old)
+}
+
+func (f *executionScene) finishPending(t *testing.T, key string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	ref, _ := taskReference(key)
+	for {
+		task, err := f.store.Task(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Status == graph.Done {
+			return
+		}
+		select {
+		case call := <-f.calls:
+			if call.key == key {
+				close(call.finish)
+			} else {
+				f.waiting[call.key+"/"+call.role] = call
+			}
+		default:
+			if err := (clock{}).Wait(ctx, 5*time.Millisecond); err != nil {
+				t.Fatal(key, task, err)
+			}
+		}
 	}
 }

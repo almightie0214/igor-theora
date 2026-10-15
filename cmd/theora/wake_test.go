@@ -436,8 +436,12 @@ func projectWakePost(t *testing.T, project string, s *store.Store, command strin
 	body, content := "", "application/json"
 	switch command {
 	case "start", "stop":
-		path = "/run/control"
-		body = fmt.Sprintf(`{"action":%q,"target":""}`, command)
+		path = "/execution"
+		control, err := s.ExecutionControl(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = executionBody(consoleProjectSources(project).Sources[0].ID, "project", command, "", control.Generation)
 	case "goal stop", "goal start":
 		path = "/run/goal"
 		body = fmt.Sprintf(`{"action":%q,"goal":"g"}`, strings.TrimPrefix(command, "goal "))
