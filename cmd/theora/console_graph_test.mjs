@@ -17,6 +17,7 @@ export const scenarios={
  offsetChain:[task('idle',0,1),task('a',0,2),task('b',1,3,['a']),task('c',2,4,['b'])],
  branch:[task('a',0,1),task('b',0,2),task('c',1,3,['b']),task('d',1,4,['a']),task('e',2,5,['c','d'])],
  long:[task('a',0,1),task('b',1,2,['a']),task('c',2,3,['a','b']),task('d',3,4,['a','c'])],
+ denseLong:[task('a',0,1),task('b',1,2,['a']),task('c',2,3,['a','b']),task('d',3,4,['a','c']),task('e',4,5,['a','d']),task('f',5,6,['a','e'])],
  mixed:[task('a',0,1,[],{waits:['b','c','absent']}),task('b',0,2),task('c',2,3,['a','missing','h/x']),task('x',0,4,[],{goal:'h'}),task('y',1,5,['x'],{goal:'h'})]
 };
 const key=t=>t.goal+'/'+t.id;
@@ -124,6 +125,29 @@ test('long connections use separate channels and target ports',()=>{
  }
  const incoming=routes.filter(e=>e.target.t.id==='c');
  assert.equal(new Set(incoming.map(e=>e.points.at(-1)[1])).size,incoming.length);
+});
+
+test('dense long connections leave visible space between parallel SVG strokes',()=>{
+ const {layout,routes}=checkGeometry(scenarios.denseLong);
+ assert.equal(new Set([...layout.positions.values()].map(p=>p.y)).size,1,'fixture must keep the intervening cards on one row');
+ const long=routes.filter(e=>e.source.t.id==='a' && e.target.x-e.source.x>card.column);
+ assert.equal(long.length,4,'exercise four competing detours from the same source');
+ const stroke=Number(css.match(/\.graph-edge\{[^}]*stroke-width:([\d.]+)/)[1]);
+ assert.ok(stroke>0);
+ // checkGeometry has already compared these coordinates to the rendered paths.
+ const segments=long.map(e=>e.points.slice(1).map((p,i)=>[e.points[i],p]).filter(([a,b])=>a[1]===b[1]));
+ let sameSide=0;
+ const centre=long[0].source.y+26;
+ for(let i=0;i<segments.length;i++)for(let j=i+1;j<segments.length;j++) {
+  for(const [a,b] of segments[i])for(const [c,d] of segments[j]) {
+   const overlap=Math.min(Math.max(a[0],b[0]),Math.max(c[0],d[0]))-Math.max(Math.min(a[0],b[0]),Math.min(c[0],d[0]));
+   if(overlap<=32)continue; // Short shared port approaches are not long bodies.
+   if((a[1]-centre)*(c[1]-centre)>0)sameSide++;
+   const distance=Math.abs(a[1]-c[1]);
+   assert.ok(distance>=4 && distance-stroke>=2,`parallel bodies overlap for ${overlap}px: centres ${distance}px apart with ${stroke}px strokes`);
+  }
+ }
+ assert.ok(sameSide>0,'fixture must compare long overlapping projections on the same side of the row');
 });
 
 test('mixed edges include cross-Goal, same-column and backwards waits, and omit missing references',()=>{
