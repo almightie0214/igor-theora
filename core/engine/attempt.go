@@ -213,7 +213,7 @@ func (e *Engine) openStage(ctx context.Context, a *attemptState, stage string) e
 		defer e.stageMu.Unlock()
 		a.job.mu.Lock()
 		defer a.job.mu.Unlock()
-		if a.job.switching {
+		if a.job.switching || a.job.userStop {
 			return context.Canceled
 		}
 	}

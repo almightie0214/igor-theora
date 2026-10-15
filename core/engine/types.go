@@ -190,6 +190,7 @@ type job struct {
 	mu        sync.Mutex
 	last      attemptRun
 	switching bool // guarded by mu and the engine's stageMu
+	userStop  bool // set under stageMu and mu; scheduler reads under Engine.mu
 }
 
 // Kept after close, until the worker opens its next run.
@@ -258,6 +259,8 @@ type Engine struct {
 	afterControlRead func()
 	// afterGroupArm is a test hook between arms of an admitted group.
 	afterGroupArm func(graph.TaskRef)
+	// beforeAttempt is a test hook before the worker opens its first stage.
+	beforeAttempt func()
 }
 
 func New(deps Deps) *Engine {

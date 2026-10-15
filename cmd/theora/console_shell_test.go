@@ -42,7 +42,9 @@ func TestConsoleAssetsOffline(t *testing.T) {
 		t.Fatal("no console assets")
 	}
 	for _, entry := range entries {
-		if entry.IsDir() {
+		// The fixed vendor bytes and license contain attribution URLs, not
+		// console loading references. TestConsoleGraphRouteAsset pins both assets.
+		if entry.IsDir() || entry.Name() == "elk.bundled.js" || entry.Name() == "elk-license.txt" {
 			continue
 		}
 		text, err := readConsoleAsset(entry.Name())

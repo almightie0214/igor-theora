@@ -34,7 +34,7 @@ func TestConsoleToggleInPlace(t *testing.T) {
 		t.Fatal("graph route hides search")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleSequence(t, board, "q=state.query.toLowerCase()", "V.graphNodes(all,goal,q)", "V.boardGraph(nodes,d.goals.filter(g=>g.project===s.project),q,goal)", "V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.')")
+	requireConsoleSequence(t, board, "q=state.query.toLowerCase()", "V.graphNodes(all,goal,q)", "V.boardGraph(nodes,goals,q,goal,state.graphCache)", "V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.')")
 }
 
 func TestConsoleGraphSearch(t *testing.T) {
@@ -43,7 +43,7 @@ func TestConsoleGraphSearch(t *testing.T) {
 	js := mustConsoleAsset(t, "console.js")
 	matches := consoleTextSection(t, views, "export function taskMatches(", "export function graphNodes(")
 	requireConsoleText(t, matches, "return `${t.project_name||''} ${t.goal} ${t.goal_title||''} ${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);")
-	nodes := consoleTextSection(t, views, "export function graphNodes(", "export function boardGraph(")
+	nodes := consoleTextSection(t, views, "export function graphNodes(", "export async function boardGraph(")
 	requireConsoleSequence(t, nodes,
 		"export function graphNodes(all,goal,q='')",
 		"if(!goal && !q)return all",
@@ -51,8 +51,8 @@ func TestConsoleGraphSearch(t *testing.T) {
 		"const own=all.filter(t=>goals.has(t.goal))",
 		"const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>graphRef(t,id))))",
 		"return all.filter(t=>goals.has(t.goal) || refs.has(taskKey(t)))")
-	graph := consoleTextSection(t, views, "export function boardGraph(", "export function eventChip(")
-	requireConsoleText(t, graph, "export function boardGraph(nodes,goals,q='',goal='')", "q && taskMatches(t,q)?' match':''", "${nodeClass} data-task=")
+	graph := consoleTextSection(t, views, "export async function boardGraph(", "export function eventChip(")
+	requireConsoleText(t, graph, "export async function boardGraph(nodes,goals,q='',goal='',cache=new Map())", "q && taskMatches(t,q)?' match':''", "${nodeClass} data-task=")
 	buttons := consoleTextSection(t, js, "function runButtons(", "const HOLD_MS")
 	requireConsoleSequence(t, buttons,
 		"const start=mode!=='running' && !covered?V.actionButton('전체 시작','run-start',",

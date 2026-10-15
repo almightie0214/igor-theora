@@ -47,7 +47,7 @@ func TestConsoleGoalStopPending(t *testing.T) {
 	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
-	requireConsoleText(t, view, "if (screen==='tasks') {board();")
+	requireConsoleText(t, view, "if (screen==='tasks') {await board();")
 	route := consoleTextSection(t, js, "function board()", "function boardTools()")
 	requireConsoleText(t, route, "if(state.boardView==='goals')return goalBoard()")
 }
@@ -73,7 +73,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	js := mustConsoleAsset(t, "console.js")
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
-	table := consoleTextSection(t, views, "export function goalBoardTable()", "export function boardGraph(")
+	table := consoleTextSection(t, views, "export function goalBoardTable()", "export async function boardGraph(")
 	requireConsoleText(t, table, "tableFrame('goals','goal-board')", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskLabel(t,false)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`, "columnCount('goals')")
 	requireConsoleText(t, mustConsoleAsset(t, "table.js"), "goals:['id','title','status']")
 	fold := consoleTextSection(t, js, "function goalFold(", "function boardFocus(")
@@ -106,7 +106,7 @@ func TestConsoleClosedGoalRefreshKeepsRows(t *testing.T) {
 	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
-	requireConsoleText(t, view, "if (screen==='tasks') {board();")
+	requireConsoleText(t, view, "if (screen==='tasks') {await board();")
 	board := consoleTextSection(t, js, "function board()", "function boardTools()")
 	requireConsoleText(t, board, "if(state.boardView==='goals')return goalBoard()")
 	rows := consoleTextSection(t, js, "function goalRows(", "async function readGoalTasks(")
@@ -161,8 +161,8 @@ func TestConsoleBoardGraph(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	js := mustConsoleAsset(t, "console.js")
 	css := mustConsoleAsset(t, "console.css")
-	graph := consoleTextSection(t, views, "export function boardGraph(", "export function eventChip(")
-	requireConsoleText(t, graph, "열린 Goal이 없습니다.", "<svg", "<foreignObject", `class="graph-node${p.outside?' outside':''}`, "data-task=", "data-status=", `tabindex="0" role="button"`, "taskLabel(t)", "graphLayout(nodes,[g],true)", "graphRoutes(positions)", "goalLabel(g,true)", "data-graph-goal=", "data-graph-scroll=", "graph-edge wait", "파일 겹침", "marker-end", "${edges}${cards}")
+	graph := consoleTextSection(t, views, "export async function boardGraph(", "export function eventChip(")
+	requireConsoleText(t, graph, "열린 Goal이 없습니다.", "<svg", "<foreignObject", `class="graph-node${p.outside?' outside':''}`, "data-task=", "data-status=", `tabindex="0" role="button"`, "taskLabel(t)", "await graphLayout(nodes,g,cache)", "graphRoutes(layout)", "goalLabel(g,true)", "data-graph-goal=", "data-graph-scroll=", "graph-edge wait", "파일 겹침", "marker-end", "${edges}<g class=", "${cards}")
 	for _, forbidden := range []string{"style=", "http", "<script"} {
 		if strings.Contains(graph, forbidden) {
 			t.Fatal("graph violates offline CSP", forbidden)
@@ -178,7 +178,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 	requireConsoleText(t, refs, "`G-${dep.goal_seq} T-${dep.seq}`", "taskLabel(dep,false)")
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
 	requireConsoleText(t, hint, "파일 대기: ", "refLabel(", "t.status==='ready' && t.waits?.length", "refs(t.deps||[])", "refs(t.waits)", "||id")
-	nodes := consoleTextSection(t, views, "export function graphNodes(", "export function boardGraph(")
+	nodes := consoleTextSection(t, views, "export function graphNodes(", "export async function boardGraph(")
 	requireConsoleText(t, nodes, ".links", ".waits", "if(!goal && !q)return all", "return all.filter(", "refs.has(taskKey(t))")
 	waitEdges := consoleTextSection(t, graph, "if(e.wait)", "const edgeClass=")
 	requireConsoleText(t, waitEdges, "${e.d}", "graph-edge wait", "<title>파일 겹침</title>", "continue;")
@@ -186,7 +186,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 		t.Fatal("touch edge has arrowhead")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,d.goals.filter(g=>g.project===s.project),q,goal)")
+	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,goals,q,goal,state.graphCache)")
 	requireConsoleSequence(t, board, "if(html!==state.graphHTML)", "boardFocus(root,'.graph-node[data-task]')", "root.innerHTML=html;state.graphHTML=html", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
 	if strings.Contains(board, "innerHTML!==") || strings.Contains(board, "before") || strings.Contains(graph, "t.before") {
 		t.Fatal("graph uses unreduced dependencies or compares live DOM with selected classes")
@@ -194,6 +194,6 @@ func TestConsoleBoardGraph(t *testing.T) {
 	mark := consoleTextSection(t, js, "function markSelected()", "function engineReached(")
 	requireConsoleText(t, mark, "tr[data-task],.graph-node[data-task]", "classList.toggle('selected',tr.dataset.task===state.selected)")
 	keys := consoleTextSection(t, js, "document.addEventListener('keydown'", "$('search').oninput")
-	requireConsoleText(t, keys, "event.key==='Enter'", "matches('tr[data-task],.graph-node[data-task]')", "openTask(event.target.dataset.task)")
+	requireConsoleText(t, keys, "event.key==='Enter'", "matches('.graph-node[data-task]')", "matches('tr[data-task]')", "openTask(event.target.dataset.task)")
 	requireConsoleText(t, css, ".graph-edge.cross{stroke:var(--accent);stroke-dasharray:5 4}", ".graph-edge.done{stroke:var(--done)}", ".graph-arrow.done{fill:var(--done)}", ".graph-arrow.cross{fill:var(--accent)}", ".graph-edge.tip{stroke-dasharray:none}", ".graph-node.selected{background:var(--selected);box-shadow:inset 0 0 0 2px var(--accent)}", ".graph-node.outside{opacity:.65}", ".graph-edge.wait{stroke:var(--muted);stroke-dasharray:3 4}")
 }

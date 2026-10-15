@@ -31,6 +31,8 @@
 
 `provider_*`·`interrupted`·`needs_input`(§17.22-9) 밖의 실패(§4.4의 attempt 소모 실패 전부. `merged_gate_failed`는 17.22-2의 round 상한일 때만 여기 온다)에서 `fail`은 salvage patch를 지금처럼 쓰고 run을 닫은 뒤 Task worktree·브랜치·`.owner`·attempt 작업 출력(§17.6-3)을 **남긴다**. Task 전이(`ready` + attempt+1, 마지막이면 `blocked`)·salvage·`# Previous attempt`의 재료는 지금 그대로다. implementer 대화는 events에 이미 있다 (지우지 않는다).
 
+계약 1의 개별 Task 종료도 worktree·브랜치·출력·대화·attempt·사용량을 유지한다 ([task-execution-parallel §2](../../design/task-execution-parallel.md#2-시작종료)). 실제 worker 종료 후 그 attempt의 run 임시 디렉터리만 정리하며, 다른 Task의 임시 자료를 지우지 않는다. 재시작은 같은 프로세스에서 §17.2의 단계별 복원·재진입 규칙을 쓴다. 확정 게시가 있으면 paused로 되돌리지 않고 done이며, 게시 여부가 불명확하면 새 게시를 하지 않는 확인 경로로 판단하기 전까지 running을 유지한다.
+
 지우는 때는 셋뿐이다: Task `done`(§4.3-7, 지금과 같다), 17.22-4의 판정이 "이어받지 않음"으로 끝난 뒤(그 prepare가 지운다), 사람이 지울 때(`goal close`로 닫힌 Task의 worktree는 §4.3-2·§17.16-4처럼 남고 정리는 운영자 몫이다. 엔진이 Goal close에 지우지는 않는다). §4.6 reset도 worktree를 지우지 않고 다음 prepare의 판정에 맡긴다. 한 Task의 worktree는 언제나 많아야 하나다 (이어받기는 옮기는 것이다).
 
 #### 17.22-4 다음 attempt의 prepare는 먼저 이어받을 수 있는지 판정한다
