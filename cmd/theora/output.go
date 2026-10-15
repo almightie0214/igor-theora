@@ -29,11 +29,7 @@ func statusOutputAll(ctx context.Context, s *store.Store, args []string, all boo
 		}
 		args = []string{id}
 	}
-	c, err := s.RunControl(ctx)
-	if err != nil {
-		return err
-	}
-	if _, err := fmt.Fprintln(out, controlLine(c)); err != nil {
+	if err := statusExecution(ctx, s, args, out); err != nil {
 		return err
 	}
 	if len(project) > 0 {
@@ -254,7 +250,11 @@ func taskRow(ctx context.Context, s *store.Store, task graph.Task, out io.Writer
 			return err
 		}
 	}
-	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, task.Status, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))
+	label, err := taskExecutionLabel(ctx, s, task, runs)
+	if err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "T-%d\t%s/%s\t%s\t%d\t%s\t%s\t%s\n", task.Seq, task.GoalID, task.ID, label, task.Attempt, stage, reasonCell(reason), commitCell(task.MergedCommit))
 	return err
 }
 

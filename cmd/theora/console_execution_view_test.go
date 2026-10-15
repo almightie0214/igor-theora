@@ -1,0 +1,319 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func projectionSQL(t *testing.T, project, text string) {
+	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(text)
+	closeErr := db.Close()
+	if err != nil || closeErr != nil {
+		t.Fatal(err, closeErr)
+	}
+}
+
+func projectionRows(t *testing.T, s *store.Store) map[string]consoleRow {
+	_, rows, _, err := consoleTasks(context.Background(), s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byID := map[string]consoleRow{}
+	for _, row := range rows {
+		byID[fmt.Sprint(row["goal"], "/", row["id"])] = row
+	}
+	return byID
+}
+
+func TestExecutionProjection(t *testing.T) {
+	log := consoleExecutionEvidence(t)
+	project, s := executionTestProject(t)
+	ctx := context.Background()
+	tasks := []graph.Task{}
+	for _, id := range []string{"idle", "queued", "paused", "restart", "active", "stop", "goal-review"} {
+		tasks = append(tasks, graph.Task{GoalID: "view", ID: id, Status: graph.ReadyStatus})
+	}
+	if err := s.AddGoal(ctx, graph.Goal{ID: "view"}, tasks, nil); err != nil {
+		t.Fatal(err)
+	}
+	projectionSQL(t, project, `UPDATE run_control SET command_generation=8;
+	 UPDATE tasks SET execution_selected=1,command_generation=7 WHERE id IN ('queued','restart','active','goal-review');
+	 UPDATE tasks SET status='paused' WHERE id IN ('paused','restart');
+	 UPDATE tasks SET status='running',attempt=1 WHERE id IN ('active','stop')`)
+	for _, id := range []string{"active", "stop"} {
+		if _, err := s.StartRun(ctx, store.Run{GoalID: "view", TaskID: id, Attempt: 1, Stage: "implement", StartedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for id, stage := range map[string]string{"idle": "maestro", "queued": "design", "paused": "brief"} {
+		if _, err := s.StartRun(ctx, store.Run{GoalID: "view", TaskID: id, Stage: stage, StartedAt: time.Now()}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	review, _, err := s.StartGoalReviewRun(ctx, "view", "goal-review", store.DesignHash(""), time.Now())
+	if err != nil || review == 0 {
+		t.Fatal(review, err)
+	}
+	checkExecutionProjection(t, project, s, log, review)
+}
+
+func checkExecutionProjection(t *testing.T, project string, s *store.Store, log func(string, ...any), review int64) {
+	ctx := context.Background()
+	rows := projectionRows(t, s)
+	for id, want := range map[string]string{"idle": "unselected", "queued": "waiting", "paused": "paused", "restart": "waiting", "active": "active", "stop": "stopping", "goal-review": "active"} {
+		state := rows["view/"+id]["execution"].(consoleRow)
+		if state["state"] != want || state["generation"] != int64(8) {
+			t.Fatalf("%s: %+v", id, state)
+		}
+		log("%s: %s", id, mustProjectionJSON(t, rows["view/"+id]))
+	}
+	checkConsoleTaskFields(t, rows["view/goal-review"], consoleRow{"status": graph.ReadyStatus, "stage": "goal_review", "attempt": 0})
+	state := rows["view/goal-review"]["execution"].(consoleRow)
+	if state["active_run_id"] != review || state["goal_review_run_id"] != review {
+		t.Fatal("lost slot-free review owner", state)
+	}
+	d, err := consoleSnapshot(ctx, s, project)
+	if err != nil || d.Counts["running"] != 3 || d.Counts["paused"] != 2 {
+		t.Fatal(d.Counts, err)
+	}
+	log("snapshot counts=%v execution=%v", d.Counts, d.Execution)
+	checkProjectionDetails(t, s, rows, log)
+	if err := s.FinishRun(ctx, review, "interrupted", graph.Interrupted, `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	projectionSQL(t, project, `UPDATE tasks SET status='paused',execution_selected=0 WHERE id='goal-review'`)
+	if row := projectionRows(t, s)["view/goal-review"]; row["execution"].(consoleRow)["active"] != false || row["status"] != graph.Paused {
+		t.Fatal("closed review remained active", row)
+	}
+}
+
+func checkProjectionDetails(t *testing.T, s *store.Store, rows map[string]consoleRow, log func(string, ...any)) {
+	ctx := context.Background()
+	for _, id := range []string{"paused", "restart", "goal-review", "stop"} {
+		detail, err := consoleTask(ctx, s, "view/"+id)
+		if err != nil || mustProjectionJSON(t, detail["execution"]) != mustProjectionJSON(t, rows["view/"+id]["execution"]) {
+			t.Fatal("detail disagrees", id, detail, err)
+		}
+	}
+	var text bytes.Buffer
+	if err := statusOutput(ctx, s, nil, &text); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"running 3 · paused 2", "ready · active", "paused · waiting", "running · stopping", "generation=8"} {
+		if !strings.Contains(text.String(), want) {
+			t.Fatalf("missing %q: %s", want, &text)
+		}
+	}
+	log("CLI:\n%s", &text)
+}
+
+func mustProjectionJSON(t *testing.T, value any) string {
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+func TestExecutionProjectionSource(t *testing.T) {
+	log := consoleExecutionEvidence(t)
+	a, sa, b, sb, id, _, h := consoleExecutionFixture(t)
+	readyConsoleExecution(t, a)
+	readyConsoleExecution(t, b)
+	own := consoleProjectSources(a).Sources[0].ID
+	first := projectRequest(h, "POST", "/execution", "application/json", executionBody(id, "task", "start", "g/b", 0))
+	if first.Code != 200 {
+		t.Fatal(first.Code, first.Body)
+	}
+	var delayed map[string]any
+	if err := json.Unmarshal(first.Body.Bytes(), &delayed); err != nil {
+		t.Fatal(err)
+	}
+	log("delayed first response: %s", first.Body)
+	second := projectRequest(h, "POST", "/execution", "application/json", executionBody(id, "task", "stop", "g/b", 1))
+	if second.Code != 200 {
+		t.Fatal(second.Code, second.Body)
+	}
+	var latest map[string]any
+	if err := json.Unmarshal(second.Body.Bytes(), &latest); err != nil {
+		t.Fatal(err)
+	}
+	view := checkProjectionReply(t, latest, id)
+	log("latest response: %s", second.Body)
+	checkProjectionSources(t, a, sa, b, sb, id, own, delayed, view, h, log)
+}
+
+func TestExecutionProjectionAfterCommand(t *testing.T) {
+	for _, mode := range []string{"latest", "read-error"} {
+		t.Run(mode, func(t *testing.T) { checkProjectionAfterCommand(t, mode) })
+	}
+}
+
+func checkProjectionAfterCommand(t *testing.T, mode string) {
+	log := consoleExecutionEvidence(t)
+	_, _, b, sb, id, c, h := consoleExecutionFixture(t)
+	wake := readyConsoleExecution(t, b)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	r := httptest.NewRequest("POST", "http://127.0.0.1:1234/execution", strings.NewReader(executionBody(id, "task", "start", "g/a", 0))).WithContext(ctx)
+	r.Header.Set("Content-Type", "application/json")
+	// publish follows command completion but precedes the new source read. Hold
+	// that boundary while an independent command advances the destination.
+	c.signals.mu.Lock()
+	done := make(chan *httptest.ResponseRecorder, 1)
+	go func() {
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, r)
+		done <- out
+	}()
+	func() {
+		defer c.signals.mu.Unlock()
+		select {
+		case <-wake:
+		case <-time.After(5 * time.Second):
+			t.Fatal("command did not reach destination wake")
+		}
+		if mode == "read-error" {
+			cancel()
+		} else if _, err := sb.SetExecutionAutoStart(context.Background(), true, 1); err != nil {
+			t.Fatal(err)
+		}
+	}()
+	select {
+	case out := <-done:
+		checkProjectionAfterReply(t, mode, id, out)
+		log("command/latest-read boundary %s: %s", mode, out.Body)
+	case <-time.After(5 * time.Second):
+		t.Fatal("command response did not finish")
+	}
+}
+
+func checkProjectionAfterReply(t *testing.T, mode, id string, out *httptest.ResponseRecorder) {
+	var value map[string]any
+	if err := json.Unmarshal(out.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	if out.Code != 200 || value["accepted"] != true || value["generation"] != float64(1) {
+		t.Fatal("lost accepted command", out.Code, value)
+	}
+	if mode == "read-error" {
+		if value["state_error"] == nil || value["snapshot"] != nil {
+			t.Fatal("read failure replaced acceptance or invented state", value)
+		}
+		return
+	}
+	view := value["snapshot"].(map[string]any)
+	control := view["execution"].(map[string]any)
+	if view["project"] != id || control["generation"] != float64(2) || control["auto_start"] != true {
+		t.Fatal("reused pre-command state", value)
+	}
+}
+
+func checkProjectionReply(t *testing.T, latest map[string]any, id string) map[string]any {
+	view := latest["snapshot"].(map[string]any)
+	if latest["accepted"] != true || view["project"] != id || view["execution"].(map[string]any)["generation"] != float64(2) {
+		t.Fatal("no latest destination snapshot", latest)
+	}
+	for _, item := range view["tasks"].([]any) {
+		row := item.(map[string]any)
+		if row["project"] != id {
+			t.Fatal("wrong source", row)
+		}
+		if row["goal"] == "g" && row["id"] == "b" && row["execution"].(map[string]any)["selected"] != false {
+			t.Fatal("returned pre-command selection", row)
+		}
+	}
+	return view
+}
+
+func checkProjectionSources(t *testing.T, a string, sa *store.Store, b string, sb *store.Store, id, own string, delayed, view map[string]any, h http.Handler, log func(string, ...any)) {
+	stale := projectRequest(h, "POST", "/execution", "application/json", executionBody(id, "task", "start", "g/b", 1))
+	if stale.Code != 409 {
+		t.Fatal(stale.Code, stale.Body)
+	}
+	selectedConsoleExecution(t, sb, "g/a")
+	selectedConsoleExecution(t, sa)
+	data, err := consoleReadProjects(context.Background(), a, url.Values{})
+	if err != nil || data.Partial || data.Execution[id]["generation"] != int64(2) || data.Execution[own]["generation"] != int64(0) {
+		t.Fatal(data.Execution, err)
+	}
+	// Responses remain source- and command-stamped, even when delivered after a
+	// later command or while another source with the same Task IDs is displayed.
+	oldView := delayed["snapshot"].(map[string]any)
+	if oldView["project"] == own || oldView["execution"].(map[string]any)["generation"] == view["execution"].(map[string]any)["generation"] {
+		t.Fatal("late response indistinguishable from current state", delayed)
+	}
+	detail := projectRequest(h, "GET", "/api/task/g/a?project="+id, "", "")
+	if detail.Code != 200 || !strings.Contains(detail.Body.String(), `"project":"`+id+`"`) || !strings.Contains(detail.Body.String(), `"generation":2`) {
+		t.Fatal(detail.Code, detail.Body)
+	}
+	log("stale command: %s; detail: %s", stale.Body, detail.Body)
+	runConsoleExecutionProvider(t, b, sb, log)
+	rows := projectionRows(t, sb)
+	if rows["g/a"]["execution"].(consoleRow)["selected"] != true || rows["g/b"]["execution"].(consoleRow)["selected"] != false {
+		t.Fatal("provider execution changed selection", rows)
+	}
+}
+
+func TestExecutionProjectionOldProject(t *testing.T) {
+	log := consoleExecutionEvidence(t)
+	project, s := executionTestProject(t)
+	if err := s.AddGoal(context.Background(), graph.Goal{ID: "old"}, []graph.Task{{GoalID: "old", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	setEndpointContract(t, project, 0)
+	projectionSQL(t, project, `ALTER TABLE tasks DROP COLUMN execution_selected;
+	 ALTER TABLE tasks DROP COLUMN command_generation;
+	 ALTER TABLE goals DROP COLUMN first_request_order;
+	 ALTER TABLE run_control DROP COLUMN execution_contract;
+	 ALTER TABLE run_control DROP COLUMN auto_start;
+	 ALTER TABLE run_control DROP COLUMN command_generation`)
+	path := filepath.Join(project, ".theora", "data", "core.sqlite3")
+	r, err := store.OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	view, err := consoleExecutionSnapshot(context.Background(), r, "old-source")
+	if err != nil || view["execution"].(consoleRow)["supported"] != false {
+		t.Fatal(view, err)
+	}
+	row := view["tasks"].([]consoleRow)[0]
+	if row["status"] != graph.ReadyStatus || row["execution"] != nil {
+		t.Fatal("changed old projection", row)
+	}
+	if _, err := consoleTask(context.Background(), r, "old/a"); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("read migrated old database", err)
+	}
+	control, err := r.ExecutionControl(context.Background())
+	if err != nil || control.Supported {
+		t.Fatal(control, err)
+	}
+	log("old project read-only view: %s; database bytes unchanged", mustProjectionJSON(t, view))
+}

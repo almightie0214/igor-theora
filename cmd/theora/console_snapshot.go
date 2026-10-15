@@ -22,6 +22,7 @@ type consoleData struct {
 	Project    consoleRow     `json:"project"`
 	Engine     consoleRow     `json:"engine"`
 	Control    consoleRow     `json:"control"`
+	Execution  consoleRow     `json:"execution"`
 	Counts     map[string]int `json:"counts"`
 	Goals      []consoleRow   `json:"goals"`
 	Tasks      []consoleRow   `json:"tasks"`
@@ -39,11 +40,17 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err != nil {
 		return d, err
 	}
-	d.Project = consoleRow{"name": filepath.Base(project), "path": project, "branch": cfg.Project.Branch}
+	source := consoleProjectSources(project).Sources[0] // The startup source is always first.
+	d.Project = consoleRow{"id": source.ID, "name": filepath.Base(project), "path": project, "branch": cfg.Project.Branch}
 	d.Engine, err = consoleEngine(ctx, project)
 	if err != nil {
 		return d, err
 	}
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return d, err
+	}
+	d.Execution = consoleExecutionControl(control)
 	goals, tasks, stored, err := consoleTasks(ctx, s)
 	if err != nil {
 		return d, err
@@ -90,7 +97,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err := consoleInboxHide(ctx, s, &d, project); err != nil {
 		return d, err
 	}
-	return d, nil
+	return d, consoleExecutionUnchanged(ctx, s, control)
 }
 
 func consoleBoardRows(d *consoleData, tasks []consoleRow, open, closed map[string]bool) {
@@ -106,7 +113,7 @@ func consoleBoardRows(d *consoleData, tasks []consoleRow, open, closed map[strin
 			continue
 		}
 		d.Tasks = append(d.Tasks, t)
-		d.Counts[string(t["status"].(graph.Status))]++
+		d.Counts[consoleCountStatus(t)]++
 		if t["status"] == graph.Blocked {
 			d.Inbox = append(d.Inbox, consoleTaskNotice(t))
 		}
@@ -322,6 +329,10 @@ func consoleMaestroRow(n store.MaestroNotice, task graph.Task) consoleRow {
 }
 
 func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleRow, []graph.Task, error) {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	goals, err := s.Goals(ctx)
 	if err != nil {
 		return nil, nil, nil, err
@@ -370,13 +381,16 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 			row["updated_at"] = times[g.ID+"/"+t.ID]
 			run, ok := active[g.ID+"/"+t.ID]
 			consoleRunStage(row, t, run, ok)
+			if err := consoleExecutionTask(ctx, s, control, row, t, run, ok); err != nil {
+				return nil, nil, nil, err
+			}
 			ts = append(ts, row)
 		}
 		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
 	}
 	consoleLinks(ts)
 	sort.Slice(gs, func(i, j int) bool { return consoleGoalLess(gs[i], gs[j]) })
-	return gs, ts, stored, nil
+	return gs, ts, stored, consoleExecutionUnchanged(ctx, s, control)
 }
 
 func consoleRunStage(row consoleRow, t graph.Task, run store.Run, ok bool) {

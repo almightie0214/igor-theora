@@ -62,7 +62,21 @@ func consoleProjectDetailAPI(r *http.Request, s *store.Store, project string) (v
 			code = consoleErrorCode(err)
 		}()
 	}
-	return consoleResourceAPI(r, s)
+	value, err, code = consoleResourceAPI(r, s)
+	if err == nil && !strings.HasPrefix(r.URL.Path, "/api/log/") {
+		source, failure := consoleProjectSources(project).resolve(id)
+		if failure != nil {
+			return nil, failure, consoleErrorCode(failure)
+		}
+		row := value.(consoleRow)
+		row["project"] = source.ID
+		if rows, ok := row["tasks"].([]consoleRow); ok {
+			for _, task := range rows {
+				task["project"] = source.ID
+			}
+		}
+	}
+	return value, err, code
 }
 
 func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text string, err error) {
@@ -90,7 +104,7 @@ func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text
 // JSON object or PostForm, whose existing field validation remains unchanged.
 func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store, project, wake string, control *consoleControl) {
 	if r.URL.Path == "/execution" {
-		control.write(w, r, s)
+		consoleExecutionWriteView(w, r, control)
 		return
 	}
 	request, id, explicit, err := consoleDetailRequest(r)
