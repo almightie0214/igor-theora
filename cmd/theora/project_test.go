@@ -149,7 +149,7 @@ func TestRunProjectContractUnreadable(t *testing.T) {
 
 func TestProjectAddDoesNotCopyContracts(t *testing.T) {
 	projectHome(t)
-	dir := t.TempDir()
+	dir := outsideRepoDir(t)
 	out := addProject(t, dir)
 	for _, name := range []string{"AGENTS.md", "roles"} {
 		if _, err := os.Lstat(filepath.Join(dir, ".theora", name)); !os.IsNotExist(err) {
@@ -230,7 +230,7 @@ func TestProjectAddChecksPhysicalPathLength(t *testing.T) {
 
 func TestProjectAddRegistryContention(t *testing.T) {
 	home := projectHome(t)
-	first := t.TempDir()
+	first := outsideRepoDir(t)
 	addProject(t, first)
 	path := filepath.Join(home, ".theora", "projects.json")
 	before := readFileString(t, path)
@@ -246,7 +246,7 @@ func TestProjectAddRegistryContention(t *testing.T) {
 	if err := lock.Close(); err != nil {
 		t.Fatal(err)
 	}
-	second := t.TempDir()
+	second := outsideRepoDir(t)
 	out := addProject(t, second)
 	if !strings.Contains(out, "목록: WARN") || strings.Contains(out, "목록: 기록됨") || readFileString(t, path) != before {
 		t.Fatal("contention must warn without overwriting the registry", out)
@@ -257,13 +257,13 @@ func TestProjectAddRegistryContention(t *testing.T) {
 	if err := os.Remove(lock.Name()); err != nil {
 		t.Fatal(err)
 	}
-	addProject(t, t.TempDir())
+	addProject(t, outsideRepoDir(t))
 	assertProjectRegistry(t, readFileString(t, path))
 }
 
 func TestProjectAddConcurrentRegistry(t *testing.T) {
 	home := projectHome(t)
-	first := t.TempDir()
+	first := outsideRepoDir(t)
 	addProject(t, first)
 	type result struct {
 		path, out, stderr string
@@ -273,7 +273,7 @@ func TestProjectAddConcurrentRegistry(t *testing.T) {
 	results := make(chan result, count)
 	start := make(chan struct{})
 	for range count {
-		dir := t.TempDir()
+		dir := outsideRepoDir(t)
 		go func() {
 			<-start
 			var out, stderr bytes.Buffer
@@ -317,7 +317,7 @@ func TestProjectAddConcurrentRegistry(t *testing.T) {
 
 func TestProjectAddEmptyDirectory(t *testing.T) {
 	projectHome(t)
-	dir := t.TempDir()
+	dir := outsideRepoDir(t)
 	out := addProject(t, dir, "--branch", "trunk")
 	info, err := os.Stat(filepath.Join(dir, ".git"))
 	if err != nil || !info.IsDir() {
@@ -572,7 +572,7 @@ func TestProjectAddRefusesInvalidPaths(t *testing.T) {
 		}
 	}
 	for _, name := range []string{".gitignore", "theora.gate.json"} {
-		dir := t.TempDir()
+		dir := outsideRepoDir(t)
 		if err := os.MkdirAll(filepath.Join(dir, name), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -616,7 +616,7 @@ func TestProjectListRegistry(t *testing.T) {
 	if code, out, stderr := invoke(t, t.TempDir(), "project", "list"); code != 0 || !strings.Contains(out, "추가된 프로젝트 없음") {
 		t.Fatal(code, out, stderr)
 	}
-	first, second := t.TempDir(), t.TempDir()
+	first, second := outsideRepoDir(t), outsideRepoDir(t)
 	addProject(t, first)
 	addProject(t, second)
 	path := filepath.Join(home, ".theora", "projects.json")
@@ -643,7 +643,7 @@ func TestProjectListRegistry(t *testing.T) {
 	t.Run("home unavailable", func(t *testing.T) {
 		t.Setenv("HOME", "")
 		t.Setenv("USERPROFILE", "")
-		out := addProject(t, t.TempDir())
+		out := addProject(t, outsideRepoDir(t))
 		if !strings.Contains(out, "목록: WARN") {
 			t.Fatal(out)
 		}
