@@ -22,7 +22,8 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 	}
 	defer rollback(tx, &err)
 	now := timestamp(time.Now())
-	if _, err = tx.ExecContext(ctx, "INSERT INTO goals(id,title,spec,summary,design,issue,seq,created_at) SELECT ?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,? FROM goals", goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, goal.Issue, now); err != nil {
+	if _, err = tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
+		CASE WHEN ? AND COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0)=1 THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, goal.Issue, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
 	if err := checkGoalDependencies(ctx, tx, tasks, edges); err != nil {
@@ -67,7 +68,7 @@ func insertTask(ctx context.Context, tx *sql.Tx, task graph.Task, now string) er
 	if err != nil {
 		return fmt.Errorf("insert task %s: %w", task.ID, err)
 	}
-	return nil
+	return selectRegisteredTask(ctx, tx, task)
 }
 
 func insertEdge(ctx context.Context, tx *sql.Tx, edge graph.Edge) error {

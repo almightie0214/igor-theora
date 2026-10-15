@@ -45,6 +45,28 @@ func executionOldStore(t *testing.T, path string) *Store {
 	return runsStoreWithDefinition(t, path, "native", definition)
 }
 
+// Old-schema fixtures cannot use today's registration writer, which requires
+// prepared execution columns. Seed the same graph directly without upgrading it.
+func seedOldExecutionTasks(t *testing.T, s *Store) graph.TaskRef {
+	at := "2026-10-15T01:00:00Z"
+	if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('g','goal','spec',1,?)`, at); err != nil {
+		t.Fatal(err)
+	}
+	for i, task := range []struct{ id, title, spec, status, touches string }{
+		{"a", "first", "a spec", "ready", `["core/graph/"]`},
+		{"b", "second", "b spec", "pending", `[]`},
+		{"goal-review", "Goal 전체 리뷰", "이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.", "pending", `["core/graph/"]`},
+	} {
+		if _, err := s.db.Exec(`INSERT INTO tasks(goal_id,id,title,spec,status,touches,seq,created_at,updated_at) VALUES('g',?,?,?,?,?,?,?,?)`, task.id, task.title, task.spec, task.status, task.touches, i+1, at, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.db.Exec(`INSERT INTO task_edges VALUES('g','g','a','b'),('g','g','a','goal-review'),('g','g','b','goal-review')`); err != nil {
+		t.Fatal(err)
+	}
+	return graph.TaskRef{GoalID: "g", ID: "a"}
+}
+
 func TestExecutionSchema(t *testing.T) {
 	t.Run("concurrent opens preserve data", testExecutionConcurrent)
 	t.Run("rollback restores schema and rows", testExecutionRollback)
@@ -55,7 +77,7 @@ func testExecutionConcurrent(t *testing.T) {
 	path := executionProject(t)
 	s := executionOldStore(t, path)
 	ctx := context.Background()
-	ref := addTasks(t, s)
+	ref := seedOldExecutionTasks(t, s)
 	id, reviewID := seedExecutionRecords(t, s)
 	beforeTasks, err := s.Tasks(ctx, "g")
 	if err != nil {
@@ -114,7 +136,8 @@ func seedExecutionRecords(t *testing.T, s *Store) (int64, int64) {
 	if err := s.AppendEvent(ctx, id, "note", `{"saved":"data"}`, at); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.AddGoal(ctx, graph.Goal{ID: "review-goal"}, []graph.Task{{GoalID: "review-goal", ID: "goal-review", Status: graph.ReadyStatus}}, nil); err != nil {
+	if _, err := s.db.Exec(`INSERT INTO goals(id,title,spec,seq,created_at) VALUES('review-goal','','',2,?);
+		INSERT INTO tasks(goal_id,id,title,spec,status,seq,created_at,updated_at) VALUES('review-goal','goal-review','','','ready',4,?,?)`, timestamp(at), timestamp(at), timestamp(at)); err != nil {
 		t.Fatal(err)
 	}
 	reviewID, _, err := s.StartGoalReviewRun(ctx, "review-goal", "goal-review", DesignHash(""), at)
@@ -225,7 +248,7 @@ func checkExecutionReferences(t *testing.T, s *Store, id int64, rowID int) {
 
 func testExecutionRollback(t *testing.T) {
 	s := executionOldStore(t, executionProject(t))
-	ref := addTasks(t, s)
+	ref := seedOldExecutionTasks(t, s)
 	// Fail FK validation after the columns, copy, DROP, rename and index rebuild.
 	// The whole transaction must restore the original DB, including the bad edge.
 	if _, err := s.db.Exec("CREATE INDEX task_title ON tasks(title); PRAGMA foreign_keys=OFF; INSERT INTO task_edges VALUES('g','g','absent','a'); PRAGMA foreign_keys=ON"); err != nil {
