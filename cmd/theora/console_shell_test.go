@@ -1,8 +1,19 @@
 package main
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os/exec"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 func readConsoleAsset(name string) (string, error) {
@@ -198,8 +209,10 @@ func assertShellNav(t *testing.T, html string) {
 }
 
 func assertShellChrome(t *testing.T, html string) {
-	if !strings.Contains(html, `id="collapse"`) || !strings.Contains(html, "사이드바 접기") {
-		t.Fatal("collapse button")
+	requireConsoleText(t, html, `id="collapse"`, "사이드바 접기")
+	requireConsoleText(t, html, `aria-expanded="true" aria-controls="sidebar"`)
+	if strings.Contains(html, `id="user"`) || strings.Contains(html, "로컬 사용자") {
+		t.Fatal("local user footer remains")
 	}
 	if !strings.Contains(html, `id="quota-card"`) || !strings.Contains(html, "한도") {
 		t.Fatal("quota card")
@@ -237,10 +250,13 @@ func assertShellIcons(t *testing.T, assets, views string) {
 }
 
 func assertShellMeasures(t *testing.T, css, js string) {
-	for _, part := range []string{"240px", "56px", "46px", "48%", "520px", "380px", "60vh", "1100px", "900px"} {
+	for _, part := range []string{"240px", "56px", "46px", "48%", "520px", "380px", "60vh", "900px"} {
 		if !strings.Contains(css, part) {
 			t.Fatal("missing measure", part)
 		}
+	}
+	if !strings.Contains(js, "(width < 1100px)") {
+		t.Fatal("missing automatic sidebar fold breakpoint")
 	}
 	if !strings.Contains(js, "볼 것이 없습니다") {
 		t.Fatal("empty inbox")
@@ -258,20 +274,18 @@ func TestConsoleShellFitsViewport(t *testing.T) {
 
 func assertHeaderKeepsInputs(t *testing.T, css string) {
 	header := cssDeclBlock(t, css, "header{")
-	if !strings.Contains(header, "height:46px") || !strings.Contains(header, "flex-wrap:nowrap") || !strings.Contains(header, "overflow-x:auto") {
-		t.Fatal("header is not a single scrolling line")
+	if !strings.Contains(header, "min-height:46px") || !strings.Contains(header, "flex-wrap:wrap") || !strings.Contains(header, "overflow:auto") {
+		t.Fatal("header must grow with wrapped inputs and scroll on short viewports")
 	}
-	if strings.Contains(header, "overflow:hidden") {
-		t.Fatal("header clips goal select or search")
+	for _, clipped := range []string{";height:46px", "max-height:46px", "overflow-y:hidden", "overflow:hidden"} {
+		if strings.Contains(header, clipped) {
+			t.Fatal("header clips wrapped controls", clipped)
+		}
 	}
 	filters := cssDeclBlock(t, css, "#filters{")
-	if strings.Contains(filters, "display:none") || !strings.Contains(filters, "flex:0 0 auto") {
-		t.Fatal("filters can shrink away")
-	}
-	inputs := cssDeclBlock(t, css, "#goal-filter,#search{")
-	if !strings.Contains(inputs, "min-width:8em") || !strings.Contains(inputs, "flex:0 0 auto") {
-		t.Fatal("goal select or search can shrink to nothing")
-	}
+	requireConsoleText(t, filters, "flex-wrap:wrap", "min-width:0", "max-width:100%")
+	search := cssDeclBlock(t, css, "#search{")
+	requireConsoleText(t, search, "width:320px", "flex:0 1 320px", "max-width:100%")
 	for _, id := range []string{"#filters", "#goal-filter", "#search", "#bell", "#theme", "#engine-actions"} {
 		assertControlStaysShown(t, css, id)
 	}
@@ -340,3 +354,168 @@ func assertDetailStaysInView(t *testing.T, css, js string) {
 		t.Fatal("opening a task leaves the detail head above the viewport")
 	}
 }
+
+// Real browser DOM against the shipped controller, CSS and isolated HTTP APIs.
+// No copied layout implementation or browser automation protocol is involved.
+func TestConsoleShellDOM(t *testing.T) {
+	projectHome(t)
+	dir, s := projectStore(t)
+	addSeqGoal(t, s, `{"id":"g","title":"Layout Goal","spec":"s","tasks":[{"id":"done","title":"Done task","spec":"s","touches":["a"]},{"id":"open","title":"Open task","spec":"s","touches":["b"]}]}`)
+	ref := graph.TaskRef{GoalID: "g", ID: "done"}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "0123456789abcdef"})
+	reports := make(chan string, 1)
+	server := httptest.NewUnstartedServer(nil)
+	app := uiHandler(s, dir, server.Listener.Addr().String(), "127.0.0.1:1")
+	server.Config.Handler = shellDOMHandler(app, reports)
+	server.Start()
+	defer server.Close()
+	browser := shellBrowser(t)
+	t.Logf("Browser executable: %s; temporary HOME/project DB/profile; ephemeral HTTP %s", browser, server.URL)
+	for _, width := range []int{1440, 1024, 390} {
+		runShellBrowser(t, browser, server.URL, width, reports)
+	}
+}
+
+func shellBrowser(t *testing.T) string {
+	for _, name := range []string{"chromium", "chromium-browser", "google-chrome", "chrome", "C:/Program Files/Google/Chrome/Application/chrome.exe", "msedge", "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
+	}
+	t.Fatal("actual shell DOM check requires Chromium/Edge")
+	return ""
+}
+
+func shellDOMHandler(app http.Handler, reports chan<- string) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/layout-host":
+			width := r.URL.Query().Get("width")
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			fmt.Fprintf(w, `<iframe title="Console viewport" width="%s" height="900" src="/tasks?view=status"></iframe><script type="module" src="/layout-check.js"></script>`, width)
+		case "/layout-check.js":
+			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+			io.WriteString(w, shellDOMScript)
+		case "/layout-result":
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				http.Error(w, err.Error(), 400)
+				return
+			}
+			reports <- string(body)
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			app.ServeHTTP(w, r)
+		}
+	})
+}
+
+func runShellBrowser(t *testing.T, browser, origin string, width int, reports <-chan string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, browser, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--force-device-scale-factor=1", "--window-size=1600,1100", "--user-data-dir="+t.TempDir(), fmt.Sprintf("%s/layout-host?width=%d", origin, width))
+	var output bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &output, &output
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	var raw string
+	select {
+	case raw = <-reports:
+	case <-ctx.Done():
+	}
+	cancel()
+	err := cmd.Wait() // The browser stays open until its DOM report; terminate it.
+	if raw == "" {
+		t.Fatalf("no DOM report: %v\n%s", err, output.String())
+	}
+	t.Logf("Actual DOM report: %s (browser terminated after report: %v)", raw, err)
+	var report struct {
+		Status   string `json:"status"`
+		Viewport int    `json:"viewport"`
+	}
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Viewport != width {
+		t.Fatalf("DOM check failed: %v %s", err, raw)
+	}
+}
+
+const shellDOMScript = `
+const frame=document.querySelector('iframe'), w=()=>frame.contentWindow, d=()=>frame.contentDocument;
+const $=s=>d().querySelector(s), all=s=>[...d().querySelectorAll(s)];
+const check=(ok,message)=>{if(!ok)throw new Error(message);};
+const wait=async fn=>{for(let n=0;n<400;n++){if(fn())return;await new Promise(r=>setTimeout(r,20));}throw new Error('DOM wait: '+fn);};
+const visible=el=>!!el&&el.checkVisibility({visibilityProperty:true,contentVisibilityAuto:true});
+const rect=el=>el.getBoundingClientRect();
+const metrics=[];
+function focusable(el){return visible(el)&&el.tabIndex>=0&&!el.disabled;}
+function reach(el) {
+ check(focusable(el),'not focusable: '+el.outerHTML);
+ el.focus();check(d().activeElement===el,'focus failed: '+el.outerHTML);
+ el.scrollIntoView({block:'nearest',inline:'nearest'});
+ const r=rect(el);check(r.left>=-1&&r.right<=w().innerWidth+1&&r.top>=0&&r.bottom<=w().innerHeight,'unreachable: '+el.outerHTML);
+}
+function order(selector) {
+ const controls=all('#filters select,#filters input,#filters button').filter(focusable);
+ const expected=[$('#project-filter'),...all(selector),$('#search')];
+ check(expected.every((el,i)=>controls[i]===el),'DOM sequential tab order differs');
+ check(!all('[tabindex]').some(el=>el.tabIndex>0),'positive tabindex overrides DOM order');
+ for(const el of expected)reach(el);
+ return expected.map(el=>el.id||el.textContent);
+}
+function sidebar(folded) {
+ const button=$('#collapse');
+ check(d().body.classList.contains('collapsed')===folded,'wrong sidebar state');
+ check(button.getAttribute('aria-expanded')===String(!folded),'sidebar aria-expanded');
+ check(button.getAttribute('aria-controls')==='sidebar','sidebar aria-controls');
+ check(button.getAttribute('aria-label')===(folded?'사이드바 펼치기':'사이드바 접기'),'sidebar accessible name');
+ reach(button);
+ check(visible($('.brand-text'))===!folded,'brand text hidden state');
+ check(visible($('#project-list'))===!folded,'project links hidden state');
+ if(!folded)check(rect($('.brand')).right<=rect(button).left,'collapse not right of brand');
+ check(!$('#user')&&!$('.user-badge'),'user footer remains');
+ check(Math.abs(rect($('#sidebar')).bottom-rect($('#quota-card')).bottom-12)<=1,'quota card not at sidebar bottom');
+}
+function header(page,tabOrder) {
+ const search=$('#search'),filters=$('#filters'),h=$('header');
+ check(visible(search),'search hidden');
+ const r=rect(search),f=rect(filters);
+ check(r.left>=f.left-1&&r.right<=f.right+1,'search outside filter bounds');
+ check(Math.round(r.width)===Math.min(320,Math.round(f.width)),'search not default 320px or viewport width');
+ if(w().innerWidth===390)check(r.top>=rect($('#page-tools')).bottom-1,'narrow search did not wrap');
+ reach(search);
+ check(rect(search).bottom<=rect(h).bottom+1,'header clips search');
+ for(const el of all('#top-right button,#top-right a'))reach(el);
+ metrics.push({page,tabOrder,searchWidth:r.width,headerHeight:rect(h).height,searchWrapped:r.top>=rect($('#page-tools')).bottom-1});
+}
+async function go(path,ready) {
+ const link=d().createElement('a');link.href=path;d().body.append(link);link.click();link.remove();await wait(ready);
+}
+let result;
+try {
+ await wait(()=>$('#board tr[data-task]')&&$('#quota-card summary'));
+ const width=w().innerWidth;
+ sidebar(width<1100);$('#collapse').click();sidebar(width>=1100);$('#collapse').click();sidebar(width<1100);
+ check(!visible($('#detail'))&&!visible($('#page-detail'))&&!visible($('#inbox')),'closed panels are visible');
+ header('tasks',order('[data-board-view]'));
+ const summary=$('#quota-card summary');reach(summary);summary.click();await wait(()=>$('#quota-card details').open&&visible($('#quota-list')));
+ const q=rect($('#quota-list'));check(q.left>=0&&q.right<=width+1&&q.top>=0&&q.bottom<=900,'quota popover clipped');
+ summary.click();await wait(()=>!$('#quota-card details').open&&!visible($('#quota-list')));
+ $('#bell').click();check(visible($('#inbox'))&&$('#bell').getAttribute('aria-expanded')==='true','inbox open');
+ $('#bell').click();check(!visible($('#inbox'))&&$('#bell').getAttribute('aria-expanded')==='false','inbox close');
+ const run=$('#engine-actions [data-action="run-start"]');reach(run);
+ check($('#engine-actions').getAttribute('aria-label').includes('실행 제어'),'operating project label absent');
+ await go('/done',()=>$('#content tr[data-task]')&&$('[data-done-view]'));
+ check(!visible($('#goal-filter')),'Goal filter visible on done');header('done',order('[data-done-view]'));
+ $('#content tr[data-task]').click();await wait(()=>visible($('#detail'))&&$('#detail-facts h2'));
+ header('done detail',order('[data-done-view]'));reach($('#close-detail'));$('#close-detail').click();
+ check(!visible($('#detail')),'closed detail visible');
+ await go('/projects',()=>d().body.dataset.screen==='projects'&&$('#page-tools button'));
+ check(!visible($('#filters'))&&!visible($('#project-filter'))&&!visible($('#search')),'board controls visible off board');
+ check(visible($('#page-tools'))&&$('#page-tools').parentElement===$('header'),'project tools lost');
+ await go('/tasks',()=>$('#board tr[data-task]')&&$('[data-board-view]'));
+ header('tasks return',order('[data-board-view]'));
+ result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; inbox; operating controls; done detail; project route round-trip'};
+} catch(error) {result={status:'fail',viewport:w().innerWidth,error:error.stack};}
+await fetch('/layout-result',{method:'POST',body:JSON.stringify(result)});
+`
