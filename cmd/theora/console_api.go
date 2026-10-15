@@ -47,6 +47,9 @@ func consoleUsagePage(r *http.Request) bool {
 }
 
 func uiKnownPath(path string) bool {
+	if _, ok := designAddress(path, "/api/design/stream/"); ok {
+		return true
+	}
 	if consolePage(path) || consoleWritePath(path) {
 		return true
 	}
@@ -121,6 +124,10 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 		consoleJSON(w, nil, errors.New("forbidden fetch site"), http.StatusForbidden)
 		return true
 	}
+	if strings.HasPrefix(path, "/api/design/stream/") {
+		consoleDesignStream(w, r, s)
+		return true
+	}
 	if strings.HasPrefix(path, "/api/design/attachment/") {
 		consoleDesignAttachment(w, r, s)
 		return true
@@ -132,7 +139,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 
 func consoleReadSite(r *http.Request) bool {
 	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
-	protected := strings.HasPrefix(path, "/api/design/attachment/") || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget"
+	protected := strings.HasPrefix(path, "/api/design/stream/") || strings.HasPrefix(path, "/api/design/attachment/") || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget"
 	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
