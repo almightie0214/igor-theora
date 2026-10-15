@@ -34,6 +34,9 @@ func runConfigurationError(err error) bool {
 
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
 	if a.child {
+		if err := checkChildExecution(ctx, cfg.Project.Path); err != nil {
+			return 1, err
+		}
 		build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 			return checkedRunDeps(ctx, cfg, logger, checkGh)
 		}

@@ -34,6 +34,103 @@ func executionProject(t *testing.T) string {
 	return filepath.Join(dir, "core.sqlite3")
 }
 
+func TestExecutionParentReset(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	addExecutionGoal(t, s, "g", "a", "b")
+	generation := executionCommand(t, s, 0, "project", "start", "")
+	if _, err := s.SetExecutionAutoStart(ctx, true, generation); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("UPDATE tasks SET status='paused',attempt=2 WHERE id='a'"); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Tasks(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := executionState(t, s, "g", "a").FirstRequestOrder
+	generation, err = s.ResetExecution(ctx)
+	if err != nil || generation != 3 {
+		t.Fatal(generation, err)
+	}
+	checkExecutionReset(t, s, before, order)
+	t.Run("inactive", testExecutionResetInactive)
+}
+
+func checkExecutionReset(t *testing.T, s *Store, before []graph.Task, order int64) {
+	ctx := context.Background()
+	control, err := s.ExecutionControl(ctx)
+	if err != nil || control.Contract != 1 || control.AutoStart || control.Generation != 3 {
+		t.Fatal(control, err)
+	}
+	for _, id := range []string{"a", "b", "goal-review"} {
+		state := executionState(t, s, "g", id)
+		if state.Selected || state.Generation != 3 || state.FirstRequestOrder != order {
+			t.Fatal(id, state)
+		}
+	}
+	after, err := s.Tasks(ctx, "g")
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("reset changed lifecycle data", before, after, err)
+	}
+	if _, err := s.SelectExecution(ctx, ExecutionRequest{Scope: "project", Action: "start", ExpectedGeneration: 2}); !errors.Is(err, ErrExecutionGeneration) {
+		t.Fatal("stale command admitted", err)
+	}
+}
+
+func testExecutionResetInactive(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0,command_generation=3"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResetExecution(ctx); !errors.Is(err, ErrExecutionContractInactive) {
+		t.Fatal("reset activated preparation", err)
+	}
+	control, err := s.ExecutionControl(ctx)
+	if err != nil || control.Contract != 0 || control.Generation != 3 {
+		t.Fatal(control, err)
+	}
+}
+
+func TestExecutionParentResetRollback(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	const goal = "theora-compare-reset"
+	if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1,"arm":"a"}`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetGoalStopped(ctx, goal, false); err != nil {
+		t.Fatal(err)
+	}
+	before := executionState(t, s, goal, "a")
+	if _, err := s.db.Exec("CREATE TRIGGER stop_reset BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'reset failure'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResetExecution(ctx); err == nil {
+		t.Fatal("reset ignored storage failure")
+	}
+	if state := executionState(t, s, goal, "a"); state != before {
+		t.Fatal("failed reset changed selection", state, before)
+	}
+	g, err := s.Goal(ctx, goal)
+	if err != nil || g.Stopped {
+		t.Fatal("failed reset stopped comparison", g, err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER stop_reset"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ResetExecution(ctx); err != nil {
+		t.Fatal(err)
+	}
+	state := executionState(t, s, goal, "a")
+	g, err = s.Goal(ctx, goal)
+	if err != nil || !g.Stopped || state.Selected {
+		t.Fatal("manual cold start left comparison selected", g, state, err)
+	}
+}
+
 func executionOldStore(t *testing.T, path string) *Store {
 	definition := strings.Replace(schema, ",'paused'", "", 1)
 	for _, line := range strings.Split(schema, "\n") {

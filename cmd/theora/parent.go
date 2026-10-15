@@ -29,16 +29,18 @@ type parentOptions struct {
 	deps           func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error)
 	logger         *slog.Logger
 	launch         func(string, []string, parentOptions, *childStderr) (int, error)
+	support        func(context.Context, string) (executionSupport, error)
 	ui             *parentUIOptions
 }
 
 type parentState struct {
-	Restarts   int    `json:"restarts"`
-	LastExit   int    `json:"last_exit"`
-	Revision   string `json:"binary_revision"`
-	PID        int    `json:"pid"`
-	StoppedAt  string `json:"stopped_at,omitempty"`
-	StopReason string `json:"stop_reason,omitempty"`
+	ExecutionContract int    `json:"execution_contract"`
+	Restarts          int    `json:"restarts"`
+	LastExit          int    `json:"last_exit"`
+	Revision          string `json:"binary_revision"`
+	PID               int    `json:"pid"`
+	StoppedAt         string `json:"stopped_at,omitempty"`
+	StopReason        string `json:"stop_reason,omitempty"`
 }
 
 type parentFailures struct {
@@ -52,6 +54,9 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 	if err := checkParent(cfg.Project.Path); err != nil {
 		return 1, err
 	}
+	if err := checkExecutionColdStart(cfg.Project.Path); err != nil {
+		return 1, err
+	}
 	defer func() {
 		if clearErr := clearParentPID(cfg.Project.Path); clearErr != nil {
 			err = errors.Join(err, clearErr)
@@ -61,7 +66,7 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 	if err := clearOldStop(cfg.Project.Path, started); err != nil {
 		return 1, err
 	}
-	if code, err := writeParentControl(ctx, cfg.Project.Path, args); err != nil {
+	if code, err := writeParentControl(ctx, cfg.Project.Path, args, opts); err != nil {
 		return code, err
 	}
 	if opts.launch == nil {
@@ -72,7 +77,7 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 }
 
 // Only a new parent resets control; child replacement and retries keep it.
-func writeParentControl(ctx context.Context, project string, args []string) (code int, err error) {
+func writeParentControl(ctx context.Context, project string, args []string, opts parentOptions) (code int, err error) {
 	a, err := parseArguments(args, project)
 	if err != nil {
 		return 2, err
@@ -92,7 +97,22 @@ func writeParentControl(ctx context.Context, project string, args []string) (cod
 			code, err = 1, errors.Join(err, closeErr)
 		}
 	}()
-	if _, err := s.SetRunControl(ctx, ctl, nil); err != nil {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return 1, err
+	}
+	if control.Contract > executionParentContract {
+		return 1, fmt.Errorf("parent does not support execution contract %d", control.Contract)
+	}
+	if err := checkExecutionBinary(ctx, opts.binary, control.Contract, opts); err != nil {
+		return 1, err
+	}
+	if control.Contract == 1 {
+		err = writeExecutionColdStart(ctx, s, a)
+	} else {
+		_, err = s.SetRunControl(ctx, ctl, nil)
+	}
+	if err != nil {
 		if errors.Is(err, store.ErrControlTargetUnknown) || errors.Is(err, store.ErrControlTargetDone) {
 			return 2, err
 		}
@@ -107,7 +127,7 @@ func writeParentControl(ctx context.Context, project string, args []string) (cod
 func superviseChildren(ctx context.Context, cfg config.Config, args []string, opts parentOptions) (code int, err error) {
 	binary, previous := opts.binary, ""
 	failed := make(map[string]bool)
-	state := parentState{Revision: engine.BinaryRevision(), PID: os.Getpid()}
+	state := parentState{Revision: engine.BinaryRevision(), PID: os.Getpid(), ExecutionContract: executionParentContract}
 	reason := "exit"
 	defer func() {
 		if writeErr := recordParentStop(ctx, cfg.Project.Path, opts.clock, state, reason, err); writeErr != nil {
@@ -123,6 +143,9 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		if stopReason, err := parentHalt(ctx, cfg.Project.Path); stopReason != "" {
 			reason = stopReason
 			return resultCode(err), err
+		}
+		if err := checkParentChild(ctx, cfg.Project.Path, binary, opts); err != nil {
+			return 1, err
 		}
 		start := opts.clock.Now()
 		code, err := opts.launch(binary, args, opts, tail)
@@ -316,6 +339,9 @@ func parentTask(ctx context.Context, s *store.Store) (graph.TaskRef, error) {
 
 func runCommand(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger) (int, error) {
 	if a.child {
+		if err := checkChildExecution(ctx, cfg.Project.Path); err != nil {
+			return 1, err
+		}
 		return runChild(ctx, cfg.Project.Path, runEngine(ctx, cfg, logger, runDeps, a.wakeAt))
 	}
 	binary, err := os.Executable()

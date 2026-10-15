@@ -53,6 +53,44 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 	return c, nil
 }
 
+// ResetExecution is a manual parent cold start, not child replacement. It
+// clears intent (including comparisons), retaining request order, paused state,
+// attempts and runs. Taking writer authority also invalidates stale UI commands.
+// It deliberately cannot activate contract 0.
+func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error) {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !control.Supported {
+		return 0, ErrExecutionSchemaUnsupported
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin execution reset: %w", err)
+	}
+	defer rollback(tx, &err)
+	generation, err = lockExecutionRequest(ctx, tx, control.Generation)
+	if err != nil {
+		return generation, err
+	}
+	generation++
+	if _, err = tx.ExecContext(ctx, `UPDATE tasks SET execution_selected=0,command_generation=?
+		WHERE goal_id NOT IN `+reservedGoals, generation); err != nil {
+		return 0, fmt.Errorf("reset task execution: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE goals SET stopped=1 WHERE id IN (SELECT goal_id FROM tasks WHERE compare<>'')"); err != nil {
+		return 0, fmt.Errorf("reset comparison execution: %w", err)
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET auto_start=0,command_generation=? WHERE id=1", generation); err != nil {
+		return 0, fmt.Errorf("reset execution control: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit execution reset: %w", err)
+	}
+	return generation, nil
+}
+
 func (s *Store) TaskExecution(ctx context.Context, ref graph.TaskRef) (TaskExecution, error) {
 	var state TaskExecution
 	control, err := s.ExecutionControl(ctx)
