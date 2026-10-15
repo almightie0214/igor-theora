@@ -52,7 +52,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop":
+	case "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -124,17 +124,14 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 
 func (c *consoleControl) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
 	switch path {
+	case "/inbox/dismiss":
+		return c.inboxDismiss(ctx, data, s)
 	case "/retro/run":
 		return c.retroRun(ctx, data, s)
 	case "/run/goal":
 		return c.goalStop(ctx, data, s)
-	case "/run/control":
-		return c.runControl(ctx, data, s)
-	case "/engine/start":
-		if err := decodeConsole(data, &struct{}{}); err != nil {
-			return nil, 400, err
-		}
-		return c.runControl(ctx, []byte(`{"action":"start"}`), s)
+	case "/run/control", "/engine/start":
+		return c.runAction(ctx, path, data, s)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
 	case "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
@@ -156,6 +153,17 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return nil, 400, err
 	}
 	return c.lifecycle(ctx, path)
+}
+
+// The engine-start endpoint is the empty-body form of run/control's start action.
+func (c *consoleControl) runAction(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+	if path == "/engine/start" {
+		if err := decodeConsole(data, &struct{}{}); err != nil {
+			return nil, 400, err
+		}
+		data = []byte(`{"action":"start"}`)
+	}
+	return c.runControl(ctx, data, s)
 }
 
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
