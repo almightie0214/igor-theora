@@ -351,14 +351,102 @@ func adjustDesignFresh(t *testing.T, f *fixture, prior store.DesignTurn, input *
 			t.Fatal(err)
 		}
 	case "changes-error":
-		f.moveMain(f.commit(map[string]string{"changed.go": "new"}))
+		f.moveMain(f.emptyCommit())
 		f.failNext("ChangedFiles", errors.New("changed files failed"))
 	case "changes-large":
-		files := make(map[string]string)
+		setDesignChanges(t, f, true)
+	}
+}
+
+// Keep the recording Git boundary and one-shot errors, but supply names without
+// creating thousands of files that AddWorktree would then have to copy.
+type designChangeGit struct {
+	Git
+	names []string
+}
+
+func (g designChangeGit) ChangedFiles(ctx context.Context, base, head string) ([]string, error) {
+	_, err := g.Git.ChangedFiles(ctx, base, head)
+	return g.names, err
+}
+
+func setDesignChanges(t *testing.T, f *fixture, large bool) ([]string, string) {
+	names := []string{"changed.go", "other.go"}
+	if large {
+		names = nil
 		for i := 0; i < 2500; i++ {
-			files[fmt.Sprintf("files/%04d-%s.go", i, strings.Repeat("x", 40))] = "new"
+			names = append(names, fmt.Sprintf("files/%04d-%s.go", i, strings.Repeat("x", 40)))
 		}
-		f.moveMain(f.commit(files))
+	}
+	// The supplied list alone must cross the protected-input size boundary;
+	// rejection must not depend on incidental draft or conversation overhead.
+	list := []codex.Item{{Kind: "message", Role: "user", Text: strings.Join(names, "\n")}}
+	if agent.ContinuationFits(list, f.e.deps.Roles.Designer.ContextTokens) == large {
+		t.Fatal("change list is on the wrong side of the input budget", len(names), len(list[0].Text))
+	}
+	base := f.emptyCommit()
+	f.moveMain(base)
+	f.e.deps.Git = designChangeGit{Git: f.git, names: names}
+	return names, base
+}
+
+func TestDesignerContinueChangeLimit(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"small", "large", "error"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			f.e.deps.Roles.Designer.ContextTokens = 200000
+			items := []codex.Item{{Kind: "message", Role: "user", Text: "original packet"}}
+			prior := seedDesignPrior(t, f, "", f.base, items, false)
+			names, base := setDesignChanges(t, f, mode == "large")
+			reason := "continuation input does not fit"
+			if mode == "error" {
+				f.failNext("ChangedFiles", errors.New("changed files failed"))
+				reason = "read changed design files: changed files failed"
+			}
+			requests := designerRequests(t, f)
+			next := queueDesign(t, f, prior.ChatID, "next user")
+			f.tick()
+			finishDesigner(t, f)
+			req := readDesignRequest(t, requests)
+			if calls := f.calls("ChangedFiles"); !reflect.DeepEqual(calls, []string{fmt.Sprintf("ChangedFiles [%s %s]", f.base, base)}) {
+				t.Fatal("did not consume the changed-base list", calls)
+			}
+			message := req.Items[len(req.Items)-1].Text
+			wantNote := int64(0)
+			if mode == "small" {
+				prefix := append(append([]codex.Item(nil), items...), codex.Item{Kind: "message", Role: "assistant", Text: "previous answer"})
+				want := fmt.Sprintf("main %.12s..%.12s\n%s\n직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.\n", f.base, base, strings.Join(names, "\n"))
+				assertDesignChangedPacket(t, req, prefix, want)
+				if strings.Contains(f.log.String(), `"msg":"design turn starts fresh"`) {
+					t.Fatal("unexpected fresh WARN", f.log.String())
+				}
+				wantNote = prior.RunID
+			} else if len(req.Items) != 1 || !strings.HasPrefix(message, "# Chat\n") || !strings.Contains(f.log.String(), `"level":"WARN","msg":"design turn starts fresh"`) || !strings.Contains(f.log.String(), `"reason":"`+reason+`"`) {
+				t.Fatal("missing fresh packet or rejection reason", req.Items, f.log.String())
+			}
+			row := readDesignTurn(t, f, next)
+			events, err := f.db.Events(f.ctx, row.RunID)
+			if err != nil || continuedNote(events) != wantNote || row.Error != "" || row.Answer != "new answer" {
+				t.Fatal("incorrect final turn/note", row, err)
+			}
+		})
+	}
+}
+
+func assertDesignChangedPacket(t *testing.T, req codex.Request, prefix []codex.Item, wantBase string) {
+	if len(req.Items) != len(prefix)+1 || !reflect.DeepEqual(req.Items[:len(prefix)], prefix) {
+		t.Fatal("small change list did not continue the prior conversation", req.Items)
+	}
+	message := req.Items[len(req.Items)-1].Text
+	if !strings.HasPrefix(message, "# Turn\n") {
+		t.Fatal("missing turn message", message)
+	}
+	_, section, _ := strings.Cut(message, "\n## Base\n")
+	section, _, _ = strings.Cut(section, "\n## Draft\n")
+	if section != wantBase {
+		t.Fatal("changed files lost", section)
 	}
 }
 
