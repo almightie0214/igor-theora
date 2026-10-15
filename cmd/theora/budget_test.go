@@ -78,6 +78,10 @@ func TestTaskGrantCommand(t *testing.T) {
 				if resp.Code != 200 {
 					t.Fatalf("HTTP: %d %s", resp.Code, resp.Body.String())
 				}
+				// Each HTTP call has its own body; the handler adds project context
+				// to a request copy, so its parsed form is not cached on this fixture.
+				req = httptest.NewRequest("POST", "http://127.0.0.1:7470/task/grant", strings.NewReader("task=g%2Ft&reason=finish+the+remaining+work"))
+				req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 				resp = httptest.NewRecorder()
 				uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)).ServeHTTP(resp, req)
 				if resp.Code != 409 {

@@ -256,6 +256,8 @@ type Engine struct {
 	afterSelectedHead func(ctx context.Context, head string)
 	// afterControlRead is a test hook before the automatic compare-and-set.
 	afterControlRead func()
+	// afterGroupArm is a test hook between arms of an admitted group.
+	afterGroupArm func(graph.TaskRef)
 }
 
 func New(deps Deps) *Engine {

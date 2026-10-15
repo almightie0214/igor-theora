@@ -1,20 +1,24 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -328,4 +332,309 @@ func TestFailedWritesDoNotConnectWakePort(t *testing.T) {
 		conn.Close()
 		t.Fatal("failed write emitted wake")
 	}
+}
+
+func TestProjectWakeIsolation(t *testing.T) {
+	record := endpointEvidence(t)
+	for _, command := range []string{"task answer", "task retry", "task tell", "task grant", "goal add", "goal update", "goal issue", "goal close", "goal stop", "goal start", "start", "stop"} {
+		modes := []bool{false}
+		if command != "goal update" && command != "goal issue" {
+			modes = append(modes, true)
+		}
+		for _, viaUI := range modes {
+			t.Run(fmt.Sprintf("%s/UI=%t", command, viaUI), func(t *testing.T) { projectWakeCommand(t, command, viaUI) })
+		}
+		record("%s available entrypoints: both targets isolated, same IDs", command)
+	}
+	t.Run("provider and child quota", projectWakeProviders)
+	record("account-switch, provider headers and child quota refresh/poll use target endpoint")
+	t.Run("compare registration", projectWakeCompare)
+	record("compare registration uses target endpoint and fake role catalog")
+	t.Run("console writes", projectWakeSettings)
+	record("credits, limits, provider login/order/disconnect and account refresh are isolated")
+	t.Run("long-lived consumers", projectWakeRetarget)
+	record("long-lived console and Telegram re-read replacement, reject foreign records")
+	t.Run("SSE reconnect", projectWakeStream)
+	record("two SSE streams isolated; A replacement address re-read without B wake")
+}
+
+func projectWakeInputs(t *testing.T, project string, s *store.Store, command string) []string {
+	if command == "goal add" {
+		writeTestFile(t, filepath.Join(project, "goal.json"), `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`)
+		return []string{"goal.json"}
+	}
+	ref := seedTask(t, s)
+	run := seedRun(t, s, "implement", 1)
+	switch command {
+	case "task answer", "task retry", "task grant":
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		failure := graph.GateFailed
+		if command == "task answer" {
+			failure = graph.NeedsInput
+		}
+		if command == "task grant" {
+			failure = graph.BudgetExhausted
+		}
+		if err := s.FinishRun(context.Background(), run, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, Question: "Choose?", LimitReached: command == "task grant", MaxAttempts: 1})
+		if command == "task retry" {
+			return []string{"g/t"}
+		}
+	case "goal update":
+		writeTestFile(t, filepath.Join(project, "goal.json"), `{"id":"g","title":"changed","spec":"spec","tasks":[{"id":"t","title":"task","spec":"changed","touches":["t.txt"]}]}`)
+		return []string{"goal.json"}
+	case "goal close":
+		return []string{"g", "split"}
+	case "goal stop", "goal start", "goal issue":
+		return []string{"g"}
+	case "start", "stop":
+		return nil
+	}
+	return []string{"g/t", "Option A"}
+}
+
+func projectWakeCommand(t *testing.T, command string, viaUI bool) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	va, vb := projectWakeInputs(t, a, sa, command), projectWakeInputs(t, b, sb, command)
+	la, lb := endpointListener(t, a), endpointListener(t, b)
+	for _, item := range []struct {
+		project       string
+		s             *store.Store
+		values        []string
+		target, other *net.TCPListener
+	}{{a, sa, va, la, lb}, {b, sb, vb, lb, la}} {
+		if viaUI {
+			projectWakePost(t, item.project, item.s, command, item.values)
+		} else {
+			var stderr bytes.Buffer
+			args := append(strings.Fields(command), item.values...)
+			issues := testIssues()
+			if command == "goal issue" {
+				issues.host.(*issueHost).onCreate = func() { item.target = replaceEndpointListener(t, item.project) }
+			}
+			code := executeWithIssues(context.Background(), args, item.project, io.Discard, &stderr, wakeAddress, issues)
+			if code != 0 {
+				t.Fatalf("command %s: %d %s", command, code, stderr.String())
+			}
+		}
+		conn := acceptEndpoint(t, item.target)
+		conn.Close()
+		quietEndpoint(t, item.other)
+		if strings.HasPrefix(command, "task ") || command == "goal update" || command == "goal close" {
+			if err := wakeWriteSnapshot(item.s, command); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+}
+
+func projectWakePost(t *testing.T, project string, s *store.Store, command string, values []string) {
+	path := "/" + strings.ReplaceAll(command, " ", "/")
+	body, content := "", "application/json"
+	switch command {
+	case "start", "stop":
+		path = "/run/control"
+		body = fmt.Sprintf(`{"action":%q,"target":""}`, command)
+	case "goal stop", "goal start":
+		path = "/run/goal"
+		body = fmt.Sprintf(`{"action":%q,"goal":"g"}`, strings.TrimPrefix(command, "goal "))
+	case "goal add":
+		data, err := os.ReadFile(filepath.Join(project, values[0]))
+		if err != nil {
+			t.Fatal(err)
+		}
+		body = string(data)
+	default:
+		form := url.Values{}
+		fields := uiWriteFields(command)
+		for i, field := range fields {
+			form.Set(field, values[i])
+		}
+		body, content = form.Encode(), "application/x-www-form-urlencoded"
+	}
+	r := httptest.NewRequest("POST", "http://127.0.0.1:1234"+path, strings.NewReader(body))
+	r.Header.Set("Content-Type", content)
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), project, wakeAddress, signals)
+	c.issues = testIssues()
+	out := httptest.NewRecorder()
+	uiHandlerControl(s, project, "127.0.0.1:1234", wakeAddress, signals, c).ServeHTTP(out, r)
+	if out.Code != 200 {
+		t.Fatalf("%s: %d %s", path, out.Code, out.Body)
+	}
+}
+
+func projectWakeProviders(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	la, lb := endpointListener(t, a), endpointListener(t, b)
+	for _, item := range []struct {
+		project       string
+		s             *store.Store
+		target, other *net.TCPListener
+	}{{a, sa, la, lb}, {b, sb, lb, la}} {
+		p := newFileProvider(item.project, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		p.store = item.s
+		p.wakeAccountSwitch("codex")
+		conn := acceptEndpoint(t, item.target)
+		conn.Close()
+		quietEndpoint(t, item.other)
+		p.saveQuota(context.Background(), "codex", codex.Quota{Plan: "fixture"})
+		conn = acceptEndpoint(t, item.target)
+		conn.Close()
+		quietEndpoint(t, item.other)
+		writeTestFile(t, filepath.Join(item.project, ".theora", "config", "codex-auth.json"), `{}`)
+		ctx, cancel := context.WithCancel(context.Background())
+		signals := &childSignals{project: item.project, ctx: ctx, cancel: cancel, store: item.s, now: time.Now, query: func(context.Context, string) (codex.Quota, error) { return codex.Quota{Plan: "queried"}, nil }, due: func() []string { return []string{"codex"} }}
+		signals.refresh()
+		conn = acceptEndpoint(t, item.target)
+		conn.Close()
+		quietEndpoint(t, item.other)
+		signals.poll()
+		conn = acceptEndpoint(t, item.target)
+		conn.Close()
+		quietEndpoint(t, item.other)
+		signals.close()
+		quotas, err := item.s.Quotas(context.Background())
+		if err != nil || len(quotas) != 1 || quotas[0].Plan != "queried" {
+			t.Fatal(quotas, err)
+		}
+	}
+}
+
+func projectWakeCompare(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	la, lb := endpointListener(t, a), endpointListener(t, b)
+	for _, item := range []struct {
+		project       string
+		s             *store.Store
+		target, other *net.TCPListener
+	}{{a, sa, la, lb}, {b, sb, lb, la}} {
+		goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"source","title":"source","spec":"spec","tasks":[{"id":"one","title":"one","spec":"spec","touches":["one"]},{"id":"two","title":"two","spec":"spec","touches":["two"]}]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := item.s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+			t.Fatal(err)
+		}
+		for _, task := range []string{"one", "two"} {
+			compareRun(t, item.s, task, "implement", 1, 1, strings.Repeat("1", 40), "succeeded")
+			compareRun(t, item.s, task, "merge", 1, 1, strings.Repeat("2", 40), "succeeded")
+		}
+		cfg := config.Default(item.project, config.DefaultRoles(item.project))
+		code, err := addCompare(context.Background(), item.s, comparePlanJSON("test", "a", "b"), cfg, io.Discard, "", compareCatalog, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		if code != 0 || err != nil {
+			t.Fatal(code, err)
+		}
+		conn := acceptEndpoint(t, item.target)
+		conn.Close()
+		quietEndpoint(t, item.other)
+	}
+}
+
+func projectWakeStream(t *testing.T) {
+	a, sa := executionTestProject(t)
+	b, sb := executionTestProject(t)
+	la, lb := endpointListener(t, a), endpointListener(t, b)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	as, bs := newConsoleSignals(), newConsoleSignals()
+	ae, be := projectEventStream(t, ctx, a, sa, as), projectEventStream(t, ctx, b, sb, bs)
+	awaitConsoleEvent(t, ae, "changed")
+	awaitConsoleEvent(t, be, "changed")
+	retry := make(chan time.Time)
+	stopped := make(chan struct{})
+	bstopped := make(chan struct{})
+	go func() { defer close(stopped); as.watchTicks(ctx, wakeAddress, retry, nil) }()
+	go func() { defer close(bstopped); bs.watchTicks(ctx, wakeAddress, nil, nil) }()
+	ac, bc := acceptEndpoint(t, la), acceptEndpoint(t, lb)
+	defer bc.Close()
+	awaitConsoleEvent(t, ae, "changed")
+	awaitConsoleEvent(t, ae, "engine")
+	awaitConsoleEvent(t, be, "changed")
+	awaitConsoleEvent(t, be, "engine")
+	if _, err := ac.Write([]byte("\n")); err != nil {
+		t.Fatal(err)
+	}
+	awaitConsoleEvent(t, ae, "changed")
+	select {
+	case event := <-be:
+		t.Fatal("A notified B", event)
+	case <-time.After(30 * time.Millisecond):
+	}
+	if err := ac.Close(); err != nil {
+		t.Fatal(err)
+	}
+	awaitConsoleEvent(t, ae, "engine")
+	// A new listener and atomic publication replace only A's destination.
+	port, err := openWakePort("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer port.listener.Close()
+	if _, err := publishExecutionEndpoint(a, port); err != nil {
+		t.Fatal(err)
+	}
+	retry <- time.Now()
+	next := acceptEndpoint(t, port.listener.(*net.TCPListener))
+	defer next.Close()
+	awaitConsoleEvent(t, ae, "changed")
+	awaitConsoleEvent(t, ae, "engine")
+	quietEndpoint(t, la)
+	quietEndpoint(t, lb)
+	if _, err := bc.Write([]byte("\n")); err != nil {
+		t.Fatal(err)
+	}
+	awaitConsoleEvent(t, be, "changed")
+	select {
+	case event := <-ae:
+		t.Fatal("B notified A", event)
+	case <-time.After(30 * time.Millisecond):
+	}
+	cancel()
+	for _, done := range []chan struct{}{stopped, bstopped} {
+		select {
+		case <-done:
+		case <-time.After(3 * time.Second):
+			t.Fatal("watch did not stop")
+		}
+	}
+}
+
+func projectEventStream(t *testing.T, ctx context.Context, project string, s *store.Store, signals *consoleSignals) <-chan string {
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.Handler = uiHandlerSignals(s, project, server.Listener.Addr().String(), wakeAddress, signals)
+	server.Start()
+	t.Cleanup(server.Close)
+	r, err := http.NewRequestWithContext(ctx, "GET", server.URL+"/events", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp, err := server.Client().Do(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { resp.Body.Close() })
+	if resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "text/event-stream" {
+		t.Fatal(resp.Status, resp.Header)
+	}
+	events := make(chan string, 20)
+	go func() {
+		defer close(events)
+		scanner := bufio.NewScanner(resp.Body)
+		for scanner.Scan() {
+			if strings.HasPrefix(scanner.Text(), "event: ") {
+				select {
+				case events <- strings.TrimPrefix(scanner.Text(), "event: "):
+				case <-ctx.Done():
+					return
+				}
+			}
+		}
+	}()
+	return events
 }

@@ -52,7 +52,7 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 		}
 		c.mu.Unlock()
 		if err == nil {
-			connectWake(c.wake)
+			connectProjectWake(c.project, c.wake)
 		}
 		c.signals.publish(1)
 		done <- err

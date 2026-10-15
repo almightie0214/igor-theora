@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -84,6 +85,87 @@ func writeExecutionSelection(ctx context.Context, tx *sql.Tx, request ExecutionR
 	if _, err := tx.ExecContext(ctx, `UPDATE run_control SET command_generation=?,
 		auto_start=CASE WHEN ? THEN 0 ELSE auto_start END WHERE id=1`, generation, !start && request.Scope == "project"); err != nil {
 		return fmt.Errorf("write execution generation: %w", err)
+	}
+	return nil
+}
+
+// SetExecutionAutoStart affects only future registrations. It shares the command
+// generation with explicit selection; turning it off never deselects work.
+func (s *Store) SetExecutionAutoStart(ctx context.Context, enabled bool, expected int64) (generation int64, err error) {
+	if expected < 0 {
+		return 0, fmt.Errorf("negative expected execution generation")
+	}
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !control.Supported {
+		return 0, ErrExecutionSchemaUnsupported
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin auto start: %w", err)
+	}
+	defer rollback(tx, &err)
+	generation, err = lockExecutionRequest(ctx, tx, expected)
+	if err != nil {
+		return generation, err
+	}
+	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET auto_start=?,command_generation=? WHERE id=1", enabled, generation+1); err != nil {
+		return generation, fmt.Errorf("write auto start: %w", err)
+	}
+	if err = tx.Commit(); err != nil {
+		return generation, fmt.Errorf("commit auto start: %w", err)
+	}
+	return generation + 1, nil
+}
+
+// insertTask already owns the writer lock. Never expand to prerequisites or
+// existing Tasks, including a previously selected Goal review's new inputs.
+func selectRegisteredTask(ctx context.Context, tx *sql.Tx, task graph.Task) error {
+	if task.Compare != "" || strings.HasPrefix(task.GoalID, "theora-") {
+		return nil
+	}
+	var enabled bool
+	var generation int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract=1 AND auto_start=1 FROM run_control WHERE id=1),0),
+		COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&enabled, &generation); err != nil {
+		return fmt.Errorf("read registration auto start: %w", err)
+	}
+	if !enabled {
+		return nil
+	}
+	refs := []graph.TaskRef{{GoalID: task.GoalID, ID: task.ID}}
+	if err := executionOrder(ctx, tx, refs); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE tasks SET execution_selected=1,command_generation=? WHERE goal_id=? AND id=?", generation, task.GoalID, task.ID); err != nil {
+		return fmt.Errorf("select registered task: %w", err)
+	}
+	return nil
+}
+
+// The existing comparison Goal adapter alone changes comparison intent. Its
+// stopped flag remains the UI/admission switch; in-flight pairs still finish.
+func selectCompareGoal(ctx context.Context, tx *sql.Tx, goal string, stopped bool) error {
+	var contract int
+	var generation int64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),
+		COALESCE((SELECT command_generation FROM run_control WHERE id=1),0)`).Scan(&contract, &generation); err != nil {
+		return fmt.Errorf("read comparison contract: %w", err)
+	}
+	if contract != 1 {
+		return nil
+	}
+	if _, err := lockExecutionRequest(ctx, tx, generation); err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE tasks SET execution_selected=?,command_generation=? WHERE goal_id=? AND compare<>''
+		AND status<>'done' AND NOT (status='blocked' AND substr(COALESCE(blocked_reason,''),1,8)='closed: ')`, !stopped, generation+1, goal); err != nil {
+		return fmt.Errorf("write comparison selection: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET command_generation=? WHERE id=1", generation+1); err != nil {
+		return fmt.Errorf("write comparison generation: %w", err)
 	}
 	return nil
 }

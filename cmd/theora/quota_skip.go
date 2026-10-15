@@ -166,7 +166,7 @@ func (p *fileProvider) quotaRecheck(ctx context.Context, provider, key, model st
 		if p.store != nil && ctx.Err() == nil {
 			saveQueried(ctx, p.store, key, q, err, p.now())
 		}
-		connectWake(p.wake)
+		connectProjectWake(p.project, p.wake)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

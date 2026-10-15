@@ -10,6 +10,7 @@ import (
 )
 
 type consoleSignals struct {
+	project   string // Assigned before watch starts; immutable during its lifetime.
 	mu        sync.Mutex
 	listeners map[chan struct{}]uint8
 }
@@ -92,7 +93,7 @@ func (s *consoleSignals) watchTicks(ctx context.Context, address string, retry, 
 	var conn net.Conn
 	dial := func() {
 		var err error
-		conn, err = (&net.Dialer{Timeout: time.Second}).DialContext(ctx, "tcp", address)
+		conn, err = dialProjectWake(ctx, s.project, address)
 		if err != nil {
 			conn = nil
 			return

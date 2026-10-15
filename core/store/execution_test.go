@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
@@ -438,6 +440,306 @@ func TestExecutionSelectionErrors(t *testing.T) {
 	if _, err := s.db.Exec("DROP TRIGGER reject_selection"); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Keep raw SQL observations under .theora as well as in verbose test output.
+func executionObservation(t *testing.T, s *Store, label string) {
+	control, err := s.ExecutionControl(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows, err := s.db.Query(`SELECT goal_id,tasks.id,execution_selected,tasks.command_generation,first_request_order,stopped,status
+		FROM tasks JOIN goals ON goals.id=tasks.goal_id ORDER BY tasks.seq`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := fmt.Sprintf("%s %s control=%+v\n", t.Name(), label, control)
+	for rows.Next() {
+		var goal, id, status string
+		var selected, generation, order, stopped int64
+		if err := rows.Scan(&goal, &id, &selected, &generation, &order, &stopped, &status); err != nil {
+			t.Fatal(err)
+		}
+		text += fmt.Sprintf("%s/%s selected=%d generation=%d order=%d stopped=%d status=%s\n", goal, id, selected, generation, order, stopped, status)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		t.Fatal(err)
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(filepath.Dir(filepath.Dir(wd)), ".theora", strings.ReplaceAll(t.Name(), "/", "-")+"-"+label+".txt")
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Log(text)
+}
+
+func autoStartCommand(t *testing.T, s *Store, enabled bool, generation int64) int64 {
+	got, err := s.SetExecutionAutoStart(context.Background(), enabled, generation)
+	if err != nil || got != generation+1 {
+		t.Fatalf("auto=%t at %d: %d %v", enabled, generation, got, err)
+	}
+	return got
+}
+
+func TestExecutionAutoStart(t *testing.T) {
+	t.Run("switches and internal registration", testExecutionAutoSwitches)
+	t.Run("stopped Goal and prerequisite", testExecutionAutoUpdate)
+	t.Run("project stop concurrent registration", testExecutionAutoStop)
+	t.Run("project stop concurrent update", testExecutionAutoUpdateRace)
+	t.Run("errors roll back", testExecutionAutoErrors)
+}
+
+func testExecutionAutoSwitches(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	addExecutionGoal(t, s, "before", "a")
+	generation := autoStartCommand(t, s, true, 0)
+	checkExecutionSelected(t, s, "before", "a", false, 0)
+	addExecutionGoal(t, s, "after", "a", "b")
+	for _, id := range []string{"a", "b", "goal-review"} {
+		checkExecutionSelected(t, s, "after", id, true, generation)
+	}
+	checkExecutionOrders(t, s, []string{"after"})
+	addExecutionGoal(t, s, "theora-synthetic", "a")
+	checkExecutionSelected(t, s, "theora-synthetic", "a", false, 0)
+	if err := s.AddGoal(context.Background(), graph.Goal{ID: "comparison"}, []graph.Task{{GoalID: "comparison", ID: "arm", Status: graph.ReadyStatus, Compare: `{"pair":1}`}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	checkExecutionSelected(t, s, "comparison", "arm", false, 0)
+	generation = autoStartCommand(t, s, false, generation)
+	checkExecutionSelected(t, s, "after", "a", true, 1)
+	addExecutionGoal(t, s, "off", "a")
+	checkExecutionSelected(t, s, "off", "a", false, 0)
+	generation = autoStartCommand(t, s, true, generation)
+	checkExecutionSelected(t, s, "off", "a", false, 0)
+	addExecutionGoal(t, s, "again", "a")
+	checkExecutionSelected(t, s, "again", "a", true, generation)
+	checkExecutionOrders(t, s, []string{"after", "again"})
+	executionObservation(t, s, "switches")
+}
+
+func testExecutionAutoUpdate(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	addExecutionGoal(t, s, "g", "a")
+	addExecutionGoal(t, s, "other", "a")
+	generation := executionCommand(t, s, 0, "goal", "start", "other")
+	generation = executionCommand(t, s, generation, "goal", "start", "g")
+	generation = executionCommand(t, s, generation, "goal", "stop", "g")
+	// An old Goal stop marker must not become a future-registration veto.
+	if _, err := s.SetGoalStopped(ctx, "g", true); err != nil {
+		t.Fatal(err)
+	}
+	generation = autoStartCommand(t, s, true, generation)
+	data := []byte(`{"id":"g","title":"g","spec":"g","tasks":[
+		{"id":"a","title":"a","spec":"a","touches":["g/a"]},
+		{"id":"b","title":"b","spec":"b","touches":["g/b"],"deps":["a"]}]}`)
+	if _, err := s.UpdateGoal(ctx, data, "maestro"); err != nil {
+		t.Fatal(err)
+	}
+	checkExecutionSelected(t, s, "g", "a", false, 3)
+	checkExecutionSelected(t, s, "g", "b", true, generation)
+	checkExecutionSelected(t, s, "g", "goal-review", true, generation)
+	checkExecutionSelected(t, s, "other", "a", true, 1)
+	checkExecutionOrders(t, s, []string{"other", "g"})
+	tasks, err := s.Tasks(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges, err := s.Edges(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	candidates := graph.ExecutionCandidates(tasks, edges, []graph.TaskRef{{GoalID: "g", ID: "b"}, {GoalID: "g", ID: "goal-review"}})
+	if len(candidates) != 0 {
+		t.Fatalf("auto start woke a stopped prerequisite: %+v", candidates)
+	}
+	generation = executionCommand(t, s, generation, "task", "stop", "g/goal-review")
+	data = []byte(strings.TrimSuffix(string(data), `]}`) + `,{"id":"c","title":"c","spec":"c","touches":["g/c"]},{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["g/a","g/b"],"deps":["a","b"]}]}`)
+	if _, err := s.UpdateGoal(ctx, data, "human"); err != nil {
+		t.Fatal(err)
+	}
+	checkExecutionSelected(t, s, "g", "c", true, generation)
+	checkExecutionSelected(t, s, "g", "goal-review", false, generation)
+	checkExecutionSelected(t, s, "g", "b", true, generation-1)
+	executionObservation(t, s, "update")
+}
+
+func testExecutionAutoStop(t *testing.T) {
+	s, path := newExecutionStore(t)
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	ctx := context.Background()
+	generation := int64(0)
+	for i := range 12 {
+		generation = autoStartCommand(t, s, true, generation)
+		goal := fmt.Sprintf("race-%d", i)
+		begin := make(chan struct{})
+		registered := make(chan error, 1)
+		go func() {
+			<-begin
+			registered <- other.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus}}, nil)
+		}()
+		close(begin)
+		generation = executionCommand(t, s, generation, "project", "stop", "")
+		if err := <-registered; err != nil {
+			t.Fatal(err)
+		}
+		state := executionState(t, s, goal, "a")
+		if state.Selected || (state.Generation != 0 && state.Generation != generation) {
+			t.Fatalf("nonserial stop/registration: %+v", state)
+		}
+		control, err := other.ExecutionControl(ctx)
+		if err != nil || control.AutoStart || control.Generation != generation {
+			t.Fatalf("auto stop: %+v %v", control, err)
+		}
+		addExecutionGoal(t, other, fmt.Sprintf("later-%d", i), "a")
+		checkExecutionSelected(t, s, fmt.Sprintf("later-%d", i), "a", false, 0)
+	}
+	generation = executionCommand(t, s, generation, "project", "start", "")
+	addExecutionGoal(t, other, "after-start", "a")
+	checkExecutionSelected(t, s, "after-start", "a", false, 0)
+	checkExecutionSelected(t, s, "race-0", "a", true, generation)
+	executionObservation(t, other, "serialized")
+}
+
+func testExecutionAutoUpdateRace(t *testing.T) {
+	s, path := newExecutionStore(t)
+	other, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	ctx := context.Background()
+	generation := int64(0)
+	for i := range 12 {
+		goal := fmt.Sprintf("update-%d", i)
+		addExecutionGoal(t, s, goal, "a")
+		generation = autoStartCommand(t, s, true, generation)
+		data := []byte(fmt.Sprintf(`{"id":%q,"title":%q,"spec":%q,"tasks":[
+			{"id":"a","title":"a","spec":"a","touches":[%q]},
+			{"id":"b","title":"b","spec":"b","touches":[%q]}]}`, goal, goal, goal, goal+"/a", goal+"/b"))
+		begin := make(chan struct{})
+		updated := make(chan error, 1)
+		go func() {
+			<-begin
+			_, err := other.UpdateGoal(ctx, data, "maestro")
+			updated <- err
+		}()
+		close(begin)
+		generation = executionCommand(t, s, generation, "project", "stop", "")
+		if err := <-updated; err != nil {
+			t.Fatal(err)
+		}
+		state := executionState(t, s, goal, "b")
+		if state.Selected || (state.Generation != 0 && state.Generation != generation) || (state.FirstRequestOrder != 0) != (state.Generation != 0) {
+			t.Fatalf("nonserial stop/update: %+v", state)
+		}
+		checkExecutionSelected(t, s, goal, "goal-review", false, state.Generation)
+		checkExecutionSelected(t, s, goal, "a", false, generation)
+	}
+	executionObservation(t, other, "serialized-update")
+}
+
+func testExecutionAutoErrors(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	if _, err := s.SetExecutionAutoStart(ctx, true, -1); err == nil {
+		t.Fatal("accepted negative generation")
+	}
+	autoStartCommand(t, s, true, 0)
+	if got, err := s.SetExecutionAutoStart(ctx, false, 0); got != 1 || !errors.Is(err, ErrExecutionGeneration) {
+		t.Fatal(got, err)
+	}
+	if _, err := s.db.Exec(`CREATE TRIGGER reject_order BEFORE UPDATE OF first_request_order ON goals BEGIN SELECT RAISE(ABORT,'order rejected'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, graph.Goal{ID: "failed"}, []graph.Task{{GoalID: "failed", ID: "a", Status: graph.ReadyStatus}}, nil); err == nil {
+		t.Fatal("registration ignored selection error")
+	}
+	if _, err := s.Goal(ctx, "failed"); !errors.Is(err, ErrGoalNotFound) {
+		t.Fatal("partial registration", err)
+	}
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0,auto_start=0,command_generation=0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetExecutionAutoStart(ctx, true, 0); !errors.Is(err, ErrExecutionContractInactive) {
+		t.Fatal(err)
+	}
+	addExecutionGoal(t, s, "contract-zero", "a")
+	checkExecutionSelected(t, s, "contract-zero", "a", false, 0)
+	executionObservation(t, s, "inactive")
+}
+
+func TestCompareControlIsolation(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	generation := autoStartCommand(t, s, true, 0)
+	const goal = "theora-compare-new"
+	tasks := []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1,"arm":"a"}`}, {GoalID: goal, ID: "b", Status: graph.ReadyStatus, Compare: `{"pair":1,"arm":"b"}`}}
+	if err := s.AddGoal(ctx, graph.Goal{ID: goal}, tasks, nil); err != nil {
+		t.Fatal(err)
+	}
+	g, err := s.Goal(ctx, goal)
+	if err != nil || !g.Stopped {
+		t.Fatalf("new comparison has no explicit start: %+v %v", g, err)
+	}
+	for _, id := range []string{"a", "b"} {
+		checkExecutionSelected(t, s, goal, id, false, 0)
+	}
+	generation = executionCommand(t, s, generation, "project", "start", "")
+	checkExecutionSelected(t, s, goal, "a", false, 0)
+	if changed, err := s.SetGoalStopped(ctx, goal, false); err != nil || !changed {
+		t.Fatal("existing comparison start", changed, err)
+	}
+	generation++
+	for _, id := range []string{"a", "b"} {
+		checkExecutionSelected(t, s, goal, id, true, generation)
+		if state := executionState(t, s, goal, id); state.FirstRequestOrder != 0 {
+			t.Fatal("comparison got project order", state)
+		}
+	}
+	if changed, err := s.SetGoalStopped(ctx, goal, false); err != nil || changed {
+		t.Fatal("duplicate comparison start", changed, err)
+	}
+	testCompareStop(t, s, goal, generation)
+}
+
+func testCompareStop(t *testing.T, s *Store, goal string, generation int64) {
+	ctx := context.Background()
+	at := time.Date(2026, 10, 15, 1, 0, 0, 0, time.UTC)
+	ref := graph.TaskRef{GoalID: goal, ID: "a"}
+	if err := s.ApplyTransition(ctx, ref, graph.Transition{From: graph.ReadyStatus, To: graph.Running, Attempt: 1}, at); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.StartRun(ctx, Run{GoalID: goal, TaskID: "a", Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	generation = executionCommand(t, s, generation, "project", "stop", "")
+	checkExecutionSelected(t, s, goal, "a", true, generation-1)
+	if _, err := s.SetGoalStopped(ctx, goal, true); err != nil {
+		t.Fatal(err)
+	}
+	generation++
+	for _, id := range []string{"a", "b"} {
+		checkExecutionSelected(t, s, goal, id, false, generation)
+	}
+	task, err := s.Task(ctx, ref)
+	runs, runErr := s.Runs(ctx, ref, nil)
+	if err != nil || runErr != nil || task.Status != graph.Running || len(runs) != 1 || runs[0].Status != "running" {
+		t.Fatalf("comparison stop cut off in-flight work: %+v %+v %v %v", task, runs, err, runErr)
+	}
+	if err := (executionProvider{`{"Provider":"fake","Model":"scripted"}`}).finish(ctx, s, run, at); err != nil {
+		t.Fatal(err)
+	}
+	checkExecutionSelected(t, s, goal, "a", false, generation)
+	executionObservation(t, s, "comparison")
 }
 
 func TestExecutionSequenceLimits(t *testing.T) {

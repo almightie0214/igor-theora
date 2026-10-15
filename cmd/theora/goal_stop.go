@@ -25,7 +25,7 @@ func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Wr
 	if err != nil {
 		return 1, err
 	}
-	connectWake(a.wakeAt)
+	connectProjectWake(a.project, a.wakeAt)
 	state := "started"
 	if stopped {
 		state = "stopped"
@@ -56,6 +56,6 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Sto
 			return nil, 500, err
 		}
 	}
-	connectWake(c.wake)
+	connectProjectWake(c.project, c.wake)
 	return consoleRow{"goal": input.Goal, "stopped": stopped}, 200, nil
 }

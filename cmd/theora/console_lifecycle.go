@@ -34,7 +34,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 		if err := writeRuntimeSignal(c.project, name); err != nil {
 			return nil, 500, err
 		}
-		connectWake(c.wake)
+		connectProjectWake(c.project, c.wake)
 		return consoleRow{}, 200, nil
 	case "/ui/restart":
 		if state["next_ready"] != true {
@@ -93,7 +93,7 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 	if _, code, err := c.startEngine(input); err != nil {
 		return nil, code, err
 	}
-	connectWake(c.wake)
+	connectProjectWake(c.project, c.wake)
 	return consoleRow{"control": ctl, "child": 0}, 200, nil
 }
 

@@ -8,7 +8,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -131,7 +130,7 @@ func loginProvider(ctx context.Context, provider, path string, out io.Writer, pk
 }
 
 func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buildDeps func(context.Context, config.Config, *slog.Logger) (engine.Deps, func() error, error), addresses ...string) (err error) {
-	port, err := openWakePort(wakeTarget(addresses))
+	port, publish, err := openExecutionPort(ctx, cfg.Project.Path, addresses)
 	if err != nil {
 		return err
 	}
@@ -164,8 +163,17 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 			err = errors.Join(err, fmt.Errorf("close run store: %w", closeErr))
 		}
 	}()
+	if publish {
+		remove, err := publishExecutionEndpoint(cfg.Project.Path, port)
+		if err != nil {
+			return err
+		}
+		defer func() { err = errors.Join(err, remove()) }()
+	}
 	provider := deps.Provider.(*fileProvider)
-	provider.wake = port.listener.Addr().String()
+	if !publish {
+		provider.wake = port.listener.Addr().String()
+	}
 	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota, provider.pollDue)
 }
 
@@ -368,6 +376,7 @@ type fileProvider struct {
 	mu        sync.Mutex
 	files     map[string]*providerFile
 	dir       string
+	project   string
 	order     accountOrderCache
 	state     accountsState
 	statePath string
@@ -401,7 +410,7 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), logger: logger, wake: wakeAddress, now: now,
+	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), project: project, logger: logger, now: now,
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
@@ -518,7 +527,7 @@ func (p *fileProvider) saveQuota(ctx context.Context, provider string, q codex.Q
 	if !changed {
 		return
 	}
-	conn, err := net.DialTimeout("tcp", p.wake, time.Second)
+	conn, err := dialProjectWake(ctx, p.project, p.wake)
 	if err != nil {
 		p.logger.Warn("wake after provider quota", "provider", provider, "error", err)
 		return

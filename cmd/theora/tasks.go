@@ -24,6 +24,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 			code = 1
 		}
 	}()
+	a.project = project
 	if a.stderr == nil {
 		a.stderr = io.Discard
 	}
@@ -34,7 +35,7 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 			path = filepath.Join(cwd, path)
 		}
 		if a.command == "goal update" {
-			return updateGoal(ctx, s, path, out, a.wakeAt)
+			return updateGoal(ctx, s, path, project, out, a.wakeAt)
 		}
 		return addGoal(ctx, s, path, project, a.issues, a.stderr, a.wakeAt)
 	case "goal stop", "goal start":
@@ -65,7 +66,7 @@ func closeGoalCommand(ctx context.Context, s *store.Store, a arguments, out io.W
 	if err != nil {
 		return 1, err
 	}
-	connectWake(a.wakeAt)
+	connectProjectWake(a.project, a.wakeAt)
 	_, err = fmt.Fprintf(out, "Closed %d tasks\n", count)
 	return resultCode(err), err
 }
@@ -85,7 +86,11 @@ func addGoal(ctx context.Context, s *store.Store, path, project string, issues *
 		return 2, err
 	}
 	if err == nil {
-		connectWake(wakeTarget(addresses))
+		injected := ""
+		if len(addresses) > 0 {
+			injected = addresses[0]
+		}
+		connectProjectWake(project, injected)
 	}
 	return resultCode(err), err
 }
@@ -109,7 +114,7 @@ func goalSpecError(ctx context.Context, project string, data []byte, err error) 
 	return graph.SuggestTouches(err, data, strings.Split(strings.TrimSuffix(string(files), "\x00"), "\x00"))
 }
 
-func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer, addresses ...string) (int, error) {
+func updateGoal(ctx context.Context, s *store.Store, path, project string, out io.Writer, addresses ...string) (int, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return 1, fmt.Errorf("read goal: %w", err)
@@ -122,7 +127,11 @@ func updateGoal(ctx context.Context, s *store.Store, path string, out io.Writer,
 		}
 		return 1, err
 	}
-	connectWake(wakeTarget(addresses))
+	injected := ""
+	if len(addresses) > 0 {
+		injected = addresses[0]
+	}
+	connectProjectWake(project, injected)
 	_, err = fmt.Fprintf(out, "Updated %d items\n", count)
 	return resultCode(err), err
 }
@@ -156,7 +165,7 @@ func taskCommand(ctx context.Context, s *store.Store, a arguments) (int, error) 
 		err = s.Retry(ctx, ref, "human")
 	}
 	if err == nil {
-		connectWake(a.wakeAt)
+		connectProjectWake(a.project, a.wakeAt)
 	}
 	return resultCode(err), err
 }

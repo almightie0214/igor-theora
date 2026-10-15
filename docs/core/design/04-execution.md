@@ -52,13 +52,13 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task
 
 #### 실행 선택과 요청 순서 (execution-selection 준비)
 
-`Store.SelectExecution`은 계약 1 fixture 전용의 저장 연산이며 CLI·HTTP·엔진 admission에는 아직 연결하지 않는다. 계약 0/없는 control 행은 `ErrExecutionContractInactive`, 옛 읽기 schema는 `ErrExecutionSchemaUnsupported`로 거부한다. 기존 mode/target과 보드 조회 열은 바꾸지 않는다.
+`Store.SelectExecution`은 계약 1 fixture에서 검증하는 저장 연산이다. 엔진 admission은 계약 1에서 이 선택을 읽으며 CLI·HTTP·지원 부모 냉기동의 운영 연결은 후속 Task다. 계약 0/없는 control 행은 `ErrExecutionContractInactive`, 옛 읽기 schema는 `ErrExecutionSchemaUnsupported`로 거부한다. 기존 mode/target과 보드 조회 열은 바꾸지 않는다.
 
 - 입력은 scope(project/goal/task), action(start/stop), target(프로젝트는 빈 값, Goal id 또는 goal/task), ExpectedGeneration이다. transaction의 첫 쓰기로 SQLite writer 권한을 얻은 뒤 계약·현재 generation·등록 snapshot을 읽는다. 범위·선행 closure·선택·Task generation·Goal 최초 요청 순서·프로젝트 종료의 auto OFF를 함께 commit한다. 실패는 전부 rollback한다.
 - start는 요청 시점의 일반 프로젝트 Task와 필요한 미완료 선행을 추가한다. stop은 지정 범위만 해제한다. 비교와 예약 내부 역할은 명시적 target과 선행 closure에서도 제외하고 done/closed는 변경하지 않는다. 등록이나 goal-review의 선행 추가는 이미 선택한 snapshot을 넓히지 않는다. 다시 전체 start를 요청하면 그 시점의 개별 종료 대상도 다시 포함한다.
 - 요청은 현재 generation과 일치해야 한다. 성공은 generation을 한 번 증가시키고 대상 Task에 기록한다. 동일 ExpectedGeneration의 재전송·동시 패자는 `ErrExecutionGeneration`과 현재 generation을 받아 아무것도 변경하지 않는다. 자동으로 최신 generation에 재시도하지 않는다. 같은 내용을 새 generation으로 명시적으로 요청하면 새로운 snapshot이다. generation/최초 순서가 int64 한계에 닿으면 변경 없이 `ErrExecutionSequenceFull`이다.
 - 최초 start에서 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 여러 새 Goal은 Goal seq 등록순이다. G5 start 뒤 전체 start, 종료/재시작, 중복 요청은 기존 최초 순서를 유지하며 같은 Goal의 나중 Task에도 이 순서가 적용된다. 숫자 우선순위나 별도 큐는 아니다.
-- 선택 연산은 status·attempt·blocked_reason·기록을 바꾸거나 job을 만들지 않는다. 종료 중 start는 최신 선택/generation만 기록하며 실제 job 종료 전 running을 풀지 않는다. 기존 lifecycle writer와 늦은 run 종료는 선택/generation을 쓰지 않으므로 최신 시작 의도를 지우지 않는다. 취소·dispatch 배선은 후속 Task다. 순수 `ExecutionCandidates`는 선택된 pending/ready/paused에 의존 완료 조건을 적용하고 blocked를 우회하지 않으며 입력 상태를 바꾸지 않는다. 요청 순서·슬롯·touches의 admission 연결은 후속 Task다.
+- 선택 연산은 status·attempt·blocked_reason·기록을 바꾸거나 job을 만들지 않는다. 종료 중 start는 최신 선택/generation만 기록하며 실제 job 종료 전 running을 풀지 않는다. 기존 lifecycle writer와 늦은 run 종료는 선택/generation을 쓰지 않으므로 최신 시작 의도를 지우지 않는다. 실제 사용자 취소·정리 배선은 후속 task-stop이다. 순수 `ExecutionCandidates`는 선택된 pending/ready/paused에 의존 완료 조건을 적용하고 blocked를 우회하지 않으며 입력 상태를 바꾸지 않는다. 계약 1 admission은 일반 Task의 최초 Goal 요청 순서, 같은 Goal의 Task 등록순을 사용한다. paused와 process continued를 신규 후보보다 무조건 앞세우지 않으며 슬롯·touches·의존 조건은 그대로다. paused는 실제 dispatch 때만 `ExecutionStarted`로 기존 attempt를 잇고, active는 선점하지 않는다.
 
 ### 4.3 attempt 절차
 
@@ -113,7 +113,8 @@ attempt를 **소모하지 않는** 것: `interrupted`(재기동 reset), `provide
 - `max_parallel_tasks`(기본 2)개의 attempt가 동시에 진행된다. 같은 Task의 attempt는 동시에 둘일 수 없다.
 - `touches` 배제: Task의 `touches`(경로 접두 목록)에서 `limits.shared_paths` 접두 안의 항목을 뺀 배타 경로가 `running`인 Task의 배타 경로와 겹치면 시작하지 않는다. 겹침 = `/`로 정규화·소문자화한 접두 일치. 선언이 전부 shared인 Task는 다른 Task를 막지 않고 막히지도 않는다. 지난 기록의 빈 touches 행만 혼자 실행한다(다른 running이 없을 때 시작, 실행 중에는 다른 Task가 시작하지 않음). 새 Task는 touches가 필수다. 쓰기를 막지는 않는다. 밖의 변경은 reviewer packet에 표시된다(§7.7).
 - 비교 Task(`Compare != ""`, `TaskRef.Isolated`)는 경로 배제를 양방향으로 건너뛴다. 같은 Task의 중복 실행 금지는 그대로다. 같은 `Pair`의 ready arm들은 남은 슬롯이 그 수 이상일 때만 같은 tick에 모두 시작하며 부족하면 뒤 후보를 계속 본다. 실행 범위 필터가 ready arm 하나라도 제외하면 쌍 전체를 보류한다. 이미 running·done·blocked인 구성원은 세지 않아 a2는 홀로 시작할 수 있다.
-- 점유 = `running` Task에서 멈춘 attempt(`continued`에 있고 `active`에 없음)를 뺀 것. 허용된 이어 가기를 새 attempt 앞에 두고 한 번의 슬롯·touches 판정으로 고른다 (run-control 2-3).
+- 점유 = `running` Task에서 멈춘 attempt(`continued`에 있고 `active`에 없음)를 뺀 것. 계약 0은 허용된 이어 가기를 새 attempt 앞에 두고 한 번의 슬롯·touches 판정으로 고른다 (run-control 2-3). 계약 1은 일반 Task의 실행 선택·최초 요청 순서를 사용하며 continued도 같은 순서에 넣는다.
+- 계약 1의 비교 후보는 비교 Task 행의 별도 실행 선택을 읽는다. 그룹 dispatch 직전 generation 전후가 같은 선택 판단으로 ready arm 전체를 승인하거나 보류한다. 승인 뒤 arm 사이에 비교 종료가 와도 그 그룹은 모두 시작하여 끝내며 이후 그룹은 보류한다. 일반 프로젝트 선택·종료는 그 행을 바꾸지 않는다. 비교 내부 continued·pair 순서, 그룹 전체 슬롯 판정, 격리·결과 처리는 유지하며 비교 종료는 이미 시작한 arm을 process continued까지 끝내는 의미다. 기존 비교 전용 Goal 시작/종료 어댑터는 비교 Task의 별도 선택만 갱신한다. 준비 단계에서 신규 비교는 선택 0으로 admission하지 않는다. 비-Task 역할은 프로젝트 실행 선택으로 일괄 중단하지 않는다.
 - merge(§4.3-6)는 전역 mutex로 직렬화한다. gate·implement·review는 Task 간 병렬이다.
 - engine은 tick(§17.8의 wake 신호 또는 `tick_interval`, 기본 60s)마다: reset 필요 여부 → 완료 결과 수집 → 실행 상태 확인(run-control 2절) → 로컬 main 전진·main head 확인·재빌드(§17.5, auth pause 중에도 확인)·교체 판정(§17.10) → 설계 발행 확인(task-to-main §3)·ready 계산 → goal-review Task의 Goal review 시작 조건 확인(task-to-main §4, 슬롯 밖에서 한 번에 하나) → brief·Maestro 시작 조건 확인(§17.13·§17.5, attempt 슬롯 밖에서 각각 한 번에 하나) → 빈 슬롯만큼 attempt 시작. Maestro의 store Actions 결과는 다음 tick에 읽는다.
 - Ctrl+C: 진행 중 모델 요청과 자식 프로세스를 취소하고(`SIGKILL`/`TerminateProcess` 프로세스 그룹) 열린 run을 `interrupted`로 닫은 뒤 종료한다. 종료 대기 상한 30s.

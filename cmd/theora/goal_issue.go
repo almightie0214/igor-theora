@@ -211,7 +211,7 @@ func goalIssueCommand(ctx context.Context, s *store.Store, a arguments, project 
 			err = errors.Join(err, service.close(ctx, id, n, stderr))
 		}
 		if err == nil {
-			connectWake(a.wakeAt)
+			connectProjectWake(project, a.wakeAt)
 			current, readErr := s.Goal(ctx, id)
 			err = readErr
 			n = current.Issue

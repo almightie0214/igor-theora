@@ -18,6 +18,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+type uiProjectPath struct{}
+
 func uiCommand(ctx context.Context, command, project, wakeAt string) error {
 	if command == "ui stop" {
 		return stopUI(ctx, project)
@@ -73,6 +75,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			return
 		}
 		if r.Method == http.MethodPost {
+			r = r.WithContext(context.WithValue(r.Context(), uiProjectPath{}, project))
 			consoleProjectWrite(w, r, s, project, wakeAt, control)
 			return
 		}
@@ -155,6 +158,7 @@ func uiWrite(w http.ResponseWriter, r *http.Request, s *store.Store, address str
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	a, err := uiWriteArguments(r)
 	a.wakeAt = address
+	a.project, _ = r.Context().Value(uiProjectPath{}).(string)
 	code, body := 2, "ok"
 	if err == nil {
 		if a.command == "goal close" {
@@ -162,7 +166,7 @@ func uiWrite(w http.ResponseWriter, r *http.Request, s *store.Store, address str
 			count, err = s.CloseGoal(r.Context(), a.values[0], a.values[1], "human")
 			code = resultCode(err)
 			if err == nil {
-				connectWake(address)
+				connectProjectWake(a.project, address)
 			}
 			body = fmt.Sprintf("closed %d tasks", count)
 		} else {

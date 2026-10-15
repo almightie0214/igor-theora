@@ -155,7 +155,7 @@ func consoleRunControl(ctx context.Context, s *store.Store, rows []consoleRow, t
 	return row, nil
 }
 
-// consoleGraphSources selects only direct cross-Goal sources of the board rows.
+// consoleGraphSources selects direct sources, including same-Goal search context.
 // Filtering the full list retains the same Goal and Task order as tasks.
 func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
 	present, wanted := map[string]bool{}, map[string]bool{}
@@ -168,7 +168,10 @@ func consoleGraphSources(tasks, graphTasks, all []consoleRow) []consoleRow {
 	}
 	for _, row := range append(append([]consoleRow{}, tasks...), graphTasks...) {
 		for _, before := range row["before"].([]string) {
-			if strings.Contains(before, "/") && !present[before] {
+			if !strings.Contains(before, "/") {
+				before = row["goal"].(string) + "/" + before
+			}
+			if !present[before] {
 				wanted[before] = true
 			}
 		}
