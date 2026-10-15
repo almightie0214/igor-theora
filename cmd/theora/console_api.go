@@ -220,6 +220,9 @@ func consoleErrorCode(err error) int {
 	if err == nil {
 		return 200
 	}
+	if errors.Is(err, store.ErrExecutionGeneration) {
+		return 409
+	}
 	var invalid *consoleInputError
 	if errors.As(err, &invalid) || errors.Is(err, store.ErrTaskNotFound) {
 		return 400
@@ -243,11 +246,23 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 	if err != nil {
 		return nil, err
 	}
-	rows := []consoleRow{}
-	for _, task := range tasks {
-		rows = append(rows, consoleRow{"id": task.ID, "title": task.Title, "status": task.Status, "seq": task.Seq})
+	view, err := consoleExecutionSnapshot(ctx, s, "")
+	if err != nil {
+		return nil, err
 	}
-	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "tasks": rows}, nil
+	rows := []consoleRow{}
+	if view["execution"].(consoleRow)["contract"] == 1 {
+		for _, task := range view["tasks"].([]consoleRow) {
+			if task["goal"] == id {
+				rows = append(rows, task)
+			}
+		}
+	} else {
+		for _, task := range tasks {
+			rows = append(rows, consoleRow{"id": task.ID, "title": task.Title, "status": task.Status, "seq": task.Seq})
+		}
+	}
+	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": view["execution"], "tasks": rows}, nil
 }
 
 func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, error) {
@@ -259,10 +274,11 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 	if err != nil {
 		return nil, err
 	}
-	_, tasks, _, err := consoleTasks(ctx, s)
+	view, err := consoleExecutionSnapshot(ctx, s, "")
 	if err != nil {
 		return nil, err
 	}
+	tasks := view["tasks"].([]consoleRow)
 	runs, err := s.Runs(ctx, ref, nil)
 	if err != nil {
 		return nil, err
@@ -278,6 +294,7 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 				task["brief"] = json.RawMessage(stored.Brief)
 			}
 			task["runs"] = rows
+			task["execution_control"] = view["execution"]
 			related, err := consoleRelated(ctx, s, ref)
 			if err != nil {
 				return nil, err

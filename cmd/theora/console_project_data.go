@@ -14,10 +14,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
-// This projection has no operational fields. In particular, it never reads or
-// changes run control, inbox dismissals, engine state, settings or quotas.
+// Project reads observe execution support and intent without changing control,
+// migrating databases, or consulting engine settings, quotas or inbox state.
 type consoleProjectData struct {
 	Projects      []consoleProjectSource `json:"projects"`
+	Execution     map[string]consoleRow  `json:"execution"`
 	Partial       bool                   `json:"partial"`
 	RegistryError string                 `json:"registry_error,omitempty"`
 	Counts        map[string]int         `json:"counts"`
@@ -42,7 +43,7 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 		return nil, err, consoleErrorCode(err)
 	}
 	if r.URL.Path == "/api/projects" {
-		return consoleRow{"projects": data.Projects, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200
+		return consoleRow{"projects": data.Projects, "execution": data.Execution, "partial": data.Partial, "registry_error": data.RegistryError}, nil, 200
 	}
 	if r.URL.Path == "/api/project-done" {
 		return consoleProjectDonePage(data, query), nil, 200
@@ -69,7 +70,7 @@ func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
 
 func consoleReadProjects(ctx context.Context, project string, query url.Values) (consoleProjectData, error) {
 	sources := consoleProjectSources(project)
-	d := consoleProjectData{Projects: sources.Sources, RegistryError: sources.Error, Partial: sources.Error != "",
+	d := consoleProjectData{Projects: sources.Sources, Execution: map[string]consoleRow{}, RegistryError: sources.Error, Partial: sources.Error != "",
 		Counts: consoleProjectCounts(), Goals: []consoleRow{}, Tasks: []consoleRow{}, GoalTasks: []consoleRow{}, GraphSources: []consoleRow{}, Done: []consoleRow{}}
 	selected := query.Get("project")
 	if selected != "" {
@@ -83,11 +84,12 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 			d.Partial = true
 			continue
 		}
-		goals, tasks, err := consoleProjectRows(ctx, sources, *source)
+		goals, tasks, execution, err := consoleProjectRows(ctx, sources, *source)
 		if err != nil {
 			source.Error, d.Partial = err.Error(), true
 			continue
 		}
+		d.Execution[source.ID] = execution
 		source.Counts = consoleProjectCounts()
 		if selected == "" || source.ID == selected {
 			consoleProjectBoard(&d, *source, goals, tasks, query.Get("q"))
@@ -100,22 +102,23 @@ func consoleReadProjects(ctx context.Context, project string, query url.Values) 
 	return d, nil
 }
 
-func consoleProjectRows(ctx context.Context, sources consoleProjects, source consoleProjectSource) ([]consoleRow, []consoleRow, error) {
+func consoleProjectRows(ctx context.Context, sources consoleProjects, source consoleProjectSource) ([]consoleRow, []consoleRow, consoleRow, error) {
 	s, err := sources.open(source.ID)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
-	goals, tasks, _, err := consoleTasks(ctx, s)
+	view, err := consoleExecutionSnapshot(ctx, s, source.ID)
 	err = errors.Join(err, s.Close())
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
+	goals, tasks := view["goals"].([]consoleRow), view["tasks"].([]consoleRow)
 	for _, rows := range [][]consoleRow{goals, tasks} {
 		for _, row := range rows {
 			row["project"], row["project_name"] = source.ID, source.Name
 		}
 	}
-	return goals, tasks, nil
+	return goals, tasks, view["execution"].(consoleRow), nil
 }
 
 func consoleProjectCounts() map[string]int {
@@ -185,7 +188,7 @@ func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
 			g["rows"] = append(g["rows"].([]consoleRow), row)
 		}
 	}
-	return consoleRow{"projects": d.Projects, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "rows": rows, "groups": groups, "total": total, "page": page}
+	return consoleRow{"projects": d.Projects, "execution": d.Execution, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "rows": rows, "groups": groups, "total": total, "page": page}
 }
 
 func consoleProjectDoneLess(a, b consoleRow, grouped bool) bool {
