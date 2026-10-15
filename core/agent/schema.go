@@ -7,7 +7,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-func toolSpecs(role string) []codex.ToolSpec {
+func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	if role == "curator" {
 		return []codex.ToolSpec{toolSchema("submit_digest", "Return the complete new digest, with the input's last log line as through.", "content", map[string]any{"content": field("string")})}
 	}
@@ -24,7 +24,7 @@ func toolSpecs(role string) []codex.ToolSpec {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, retroSchema())
 	}
 	if role == "designer" {
-		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, designerSchemas()...)
+		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, designerSchemas(acceptsChoices...)...)
 	}
 	if role == "maestro" {
 		return append([]codex.ToolSpec{tools[0], tools[2], tools[3]}, maestroSchemas()...)

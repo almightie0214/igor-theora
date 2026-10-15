@@ -52,10 +52,11 @@ type Spec struct {
 	// DiffBases lists additional full commit IDs allowed as diff starting points.
 	DiffBases []string
 	// DiffRanges authorizes exact from/to pairs for whole-Goal review.
-	DiffRanges []DiffRange
-	Actions    Actions
-	Brief      BriefActions
-	Design     DesignActions
+	DiffRanges     []DiffRange
+	Actions        Actions
+	Brief          BriefActions
+	AcceptsChoices bool // Current input's durable decision-card capability.
+	Design         DesignActions
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the

@@ -43,6 +43,10 @@ function turnRequest(t,clock) {
  }
  return `<div class="design-user" data-message="${t.id}:user"><div class="design-user-row">${clock}<p class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}"><small data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
 }
+function decisionCard(t,pending) {
+ const d=t.decision;if(!d)return '';
+ return `<section class="design-choice" data-choice="${t.id}" aria-label="결정 질문"><h3>${V.esc(d.title)}</h3><p>${V.esc(d.description||'')}</p><fieldset ${pending?'':'disabled'}><legend>${pending?'답을 선택하거나 직접 입력하세요':'답변 수용됨'}</legend>${d.options.map(o=>`<label><input type="radio" name="choice-${t.id}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===d.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')}<label><input type="radio" name="choice-${t.id}" data-choice-option="">직접 입력</label><textarea data-choice-text aria-label="결정 답 직접 입력 (32 KiB)" rows="2"></textarea><button data-choice-send ${pending?'':'hidden'}>답 보내기</button><p data-choice-error class="error-text" role="alert"></p></fieldset></section>`;
+}
 function completedDuration(t) {
  if(!localTime(t.created_at)||!localTime(t.answered_at))return '';
  const seconds=(Date.parse(t.answered_at)-Date.parse(t.created_at))/1000;
@@ -59,7 +63,7 @@ function thread(data,engine) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p class="muted">${V.esc(t.answer)}</p>`:t.answer?V.md(t.answer):''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p class="muted">${V.esc(t.answer)}</p>`:t.answer?V.md(t.answer):''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${decisionCard(t,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading:`<h2>${heading}</h2><small class="design-chat-stats">누적 사용량 · ${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
 }
@@ -94,14 +98,33 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  const progress=new Map();
- let stream=null;
+ let stream=null,choiceState=null;
  let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
  const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
  function put(node,html) {
   if(node.designHTML===html)return;
+  const card=data?.chat.pending_choice&&node.matches('.design-messages')?node.querySelector(`[data-choice="${data.chat.pending_choice}"]`):null;
+  if(card){putChoiceMessages(node,html,card);node.designHTML=html;return;}
   node.innerHTML=html;node.designHTML=html;
+ }
+ function putChoiceMessages(node,html,card) {
+  // Keep the live question and both ancestors connected. Only its transcript
+  // siblings change; moving the input out and back would terminate native IME.
+  const staged=document.createElement('div');staged.innerHTML=html;
+  const answer=card.parentElement,article=answer.parentElement,keys=new Set();
+  for(const next of [...staged.children]) {
+   const key=next.dataset.threadTurn;keys.add(key);
+   const current=node.querySelector(`[data-thread-turn="${key}"]`);
+   if(current!==article) {if(current)current.replaceWith(next);else node.append(next);continue;}
+   const nextAnswer=next.querySelector('.design-answer'),nextCard=nextAnswer.querySelector('[data-choice]');
+   for(const child of [...article.children])if(child!==answer)child.remove();
+   for(const child of [...next.children])if(child!==nextAnswer)answer.before(child);
+   for(const child of [...answer.children])if(child!==card)child.remove();
+   for(const child of [...nextAnswer.children])if(child!==nextCard)card.before(child);
+  }
+  for(const child of [...node.children])if(!keys.has(child.dataset.threadTurn))child.remove();
  }
  function applyReading() {
   if(!readingThread?.isConnected)return;
@@ -215,7 +238,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
   if(editor){paintModels();loadModels();}
-  mountProgress(root,engine,valid);paintQueue(root);
+  mountProgress(root,engine,valid);paintQueue(root);mountChoice(root);
   for(const {node,top} of logTops)node.scrollTop=top;
   paintContext();
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
@@ -565,13 +588,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!$('design-files'))return;
   $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file"><span>${V.esc(a.name)} · ${size(a.bytes.length)}</span><button data-remove-file="${i}" class="icon-btn" aria-label="${V.esc(a.name)} 제거">×</button></span>`).join('');
   for(const [i,chip] of [...$('design-files').children].entries())if(files[i].preview)chip.prepend(files[i].preview);
-  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(sending)return;files.splice(Number(button.dataset.removeFile),1);paintFiles();};
+  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending)return;files.splice(Number(button.dataset.removeFile),1);paintFiles();};
   $('design-error').textContent=fileError;resizeText();
  });}
  function queueFiles(incoming) {
+  if(data?.chat.pending_choice)return;
   if(sending||data?.chat.goal_id)return;
   const chat=chatID,e=editor;
-  const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id;
+  const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id&&!data?.chat.pending_choice;
   adding=adding.then(async()=>{
    if(!active())return;
    fileError='';
@@ -642,7 +666,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function renderQueue() {
   const root=document.querySelector('.design-layout');if(!root)return;
-  changeReading(()=>{put(root.querySelector('.design-messages'),thread(data,engineState).messages);mountProgress(root,engineState,progressValid);paintQueue(root);mountStream(root);});
+  changeReading(()=>{put(root.querySelector('.design-messages'),thread(data,engineState).messages);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
  }
  async function editQueue(t) {
   const e=editor,change=e.change,oldFiles=files;
@@ -658,7 +682,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     const preview=a.mime.startsWith('image/')?await imagePreview(bytes,a.mime,a.name):null;
     loaded.push({name:a.name,mime:a.mime,bytes,data:btoa(binary),preview});
    }
-   if(!currentEditor(e)||e.change!==change||e.composing||files!==oldFiles||files.length||e.input.value)return;
+   if(!currentEditor(e)||data?.chat.pending_choice||e.change!==change||e.composing||files!==oldFiles||files.length||e.input.value)return;
    e.retry=null;e.editing={id:t.id,edit_version:t.edit_version};e.input.value=t.text;e.change++;
    files=loaded;const m=t.model;
    selected=m?m.provider+':'+m.model:'';effort=m?.effort||'high';tier=m?.service_tier||'';contextTokens=m?.context_tokens||0;
@@ -668,7 +692,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function queueAction(action,id) {
   const e=editor,t=data?.turns.find(t=>t.id===id);
-  if(!currentEditor(e)||!t||sending||accepted||data.chat.goal_id)return;
+  if(!currentEditor(e)||!t||sending||accepted||data.chat.goal_id||(data.chat.pending_choice&&action!=='cancel'))return;
   if(action==='edit'){await editQueue(t);return;}
   const chat=chatID;
   sending=true;paintSend();paintQueue(document);
@@ -680,6 +704,41 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    await reload();
   }catch(error){if(currentEditor(e))fail(error);}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
+ }
+ function mountChoice(root) {
+  const source=data?.chat.pending_choice,chat=chatID;
+  if(!source){choiceState=null;return;}
+  if(choiceState?.source!==source||choiceState.chat!==chat)choiceState={chat,source,option:null,text:'',retry:null,busy:false,error:'',composing:false};
+  const state=choiceState,node=root.querySelector(`[data-choice="${source}"]`);if(!node)return;
+  const input=node.querySelector('[data-choice-text]'),button=node.querySelector('[data-choice-send]');
+  const paint=()=>{
+   for(const radio of node.querySelectorAll('[data-choice-option]')){radio.checked=state.option===radio.dataset.choiceOption;radio.disabled=state.busy||!!state.retry;}
+   input.disabled=state.busy||!!state.retry;
+   button.disabled=state.busy||(!state.retry&&(state.option===null||(state.option===''&&!state.text.trim())));
+   button.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'답 보내기';
+   node.querySelector('[data-choice-error]').textContent=state.error;
+  };
+  if(!state.composing&&input.value!==state.text)input.value=state.text;
+  for(const radio of node.querySelectorAll('[data-choice-option]'))radio.onchange=()=>{if(!state.busy&&!state.retry){state.option=radio.dataset.choiceOption;paint();}};
+  input.oninput=()=>{if(!state.busy&&!state.retry){state.text=input.value;state.option='';paint();}};
+  input.oncompositionstart=()=>{state.composing=true;};input.oncompositionend=()=>{state.composing=false;};
+  button.onclick=()=>answerChoice(state,paint);paint();
+ }
+ async function answerChoice(state,paint) {
+  if(state!==choiceState||state.busy||state.composing)return;
+  if(!state.retry) {
+   if(state.option===null||(state.option===''&&!state.text.trim()))return;
+   if(new TextEncoder().encode(state.text).length>32768&&state.option===''){state.error='답은 32 KiB 이하여야 합니다';paint();return;}
+   const model=$('design-model')?.value?$('design-model').designModel:null;
+   state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,...(model?{model:{...model}}:{}),...(state.option?{option_id:state.option}:{text:state.text})};
+  }
+  state.busy=true;state.error='';paint();
+  try {
+   const result=await post('/design/choice/answer',state.retry);
+   if(result.status!==200){state.error=result.error;if(result.status<500)state.retry=null;}
+   if(choiceState===state)await reload();
+  }catch(error){state.error='답 전송 결과 미확인 · 같은 답을 재확인하세요';fail(error);}
+  finally{state.busy=false;if(choiceState===state)mountChoice(document);}
  }
  const pendingTurn=()=>{
   const turns=(data?.turns||[]).filter(t=>!t.answer&&!t.error),run=data?.chat.current_run;
@@ -698,7 +757,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const note=$('design-delivery-note');if(note)note.textContent=editor?.editing?'대기 메시지 수정 중 · 닫아도 작성값은 남습니다':editor?.retry?'전송 재시도 · 같은 요청으로 결과를 확인합니다':data?.chat.queue_paused?'대기열 자동 전송 정지 · 보내기/지금 보내기로 재개':$('design-mode')?.value==='steer'?'현재 단계가 끝나면 반영 (호출을 강제 중단하지 않음)':'';
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
   button.hidden=!busy&&!sending&&!accepted&&!editor?.retry?.uncertain&&!$('design-text')?.value.trim()&&!files.length;
-  button.disabled=sending||!!accepted||stopWaiting();
+  button.disabled=sending||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
+   const locked=!!data?.chat.pending_choice;
+   for(const id of ['design-text','design-attach','design-file-input','design-mode'])if($(id))$(id).disabled=locked;
+   for(const node of $('design-files')?.querySelectorAll('[data-remove-file]')||[])node.disabled=locked;
+   if(locked&&note)note.textContent='결정 카드에 먼저 답하세요 · 작성 중인 메시지와 첨부는 유지됩니다';
   button.title=stopWaiting()?'생성 정리 중':busy?'생성 정지':'보내기 (Ctrl+Enter)';
   button.setAttribute('aria-label',button.title);
   put(button,icon(busy?'M6 6h12v12H6z':'M12 19V5 M5 12l7-7 7 7'));
@@ -727,7 +790,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!e.retry?.uncertain&&new TextEncoder().encode(text).length>32768){fileError='메시지는 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
   const mode=data?.chat.queue_paused?'steer':($('design-mode')?.value||'queue');
-  const payload={chat,text,mode:pendingTurn()?mode:'send'};
+  const payload={chat,text,mode:pendingTurn()?mode:'send',accepts_choices:true};
   if(choice){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
   sending=true;paintSend();
   try {

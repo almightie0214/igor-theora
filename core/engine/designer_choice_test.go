@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -15,8 +16,8 @@ func designerChoice() *agent.DesignChoice {
 	return &agent.DesignChoice{Title: "구현 방식을 선택하세요", Options: []agent.DesignChoiceOption{{ID: "a", Label: "첫째"}, {ID: "b", Label: "둘째"}}, Recommended: "a"}
 }
 
-// Inject an internal terminal result: external reply parsing is deliberately
-// still disabled. This exercises the consumer without enabling a producer.
+// Seed a completed question for consumer-specific tests; producer tests below
+// run real agent parsing and inspect the tools actually sent to the provider.
 func finishChoice(t *testing.T, f *fixture, turn store.DesignTurn, value *agent.MaestroResult) {
 	d := readDesignDelivery(t, f, turn)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", BaseCommit: f.base, StartedAt: f.clock.Now()})
@@ -200,6 +201,139 @@ func checkRejectedChoice(t *testing.T, f *fixture, turn store.DesignTurn, value 
 	chat, _, err := f.db.DesignChat(f.ctx, turn.ChatID)
 	if err != nil || chat.PendingChoiceID != 0 {
 		t.Fatal(chat, err)
+	}
+}
+
+func TestDesignerChoiceOldClient(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"send", "old tab", "queued restart", "revise restart"} {
+		for _, flag := range []bool{false, true} {
+			t.Run(fmt.Sprintf("%s_%t", mode, flag), func(t *testing.T) {
+				t.Parallel()
+				f := newDesignFixture(t, nil)
+				turn := choiceClientTurn(t, f, mode, flag)
+				requests := make(chan codex.Request, 3)
+				f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+					requests <- req
+					if n == 0 {
+						return response(toolCall("reply", map[string]any{"text": "질문", "decision": designerChoice()})), nil
+					}
+					return response(toolCall("reply", map[string]any{"text": "old reply"})), nil
+				})
+				f.tick()
+				finishDesigner(t, f)
+				req := readDesignRequest(t, requests)
+				has := false
+				for _, tool := range req.Tools {
+					has = has || strings.Contains(string(tool.Parameters), `"decision"`)
+				}
+				if has != flag {
+					t.Fatal("wrong advertised capability", mode, flag, req.Tools)
+				}
+				row := readDesignTurn(t, f, turn)
+				chat, _, err := f.db.DesignChat(f.ctx, turn.ChatID)
+				if err != nil || row.Error != "" || row.AcceptsChoices != flag {
+					t.Fatal(row, err)
+				}
+				if flag {
+					if len(row.Decision) == 0 || chat.PendingChoiceID != turn.ID || row.Answer != "질문" {
+						t.Fatal(row, chat)
+					}
+				} else {
+					second := readDesignRequest(t, requests)
+					if !strings.Contains(briefJSON(second.Items), "tool_error:") || row.Decision != nil || chat.PendingChoiceID != 0 || row.Answer != "old reply" {
+						t.Fatal(second.Items, row, chat)
+					}
+				}
+			})
+		}
+	}
+}
+
+func choiceClientTurn(t *testing.T, f *fixture, mode string, flag bool) store.DesignTurn {
+	if mode == "send" {
+		return queueDesignInput(t, f, 0, store.DesignTurnInput{Text: "API input", AcceptsChoices: flag})
+	}
+	parent := queueDesignInput(t, f, 0, store.DesignTurnInput{Text: "new page predecessor", AcceptsChoices: mode == "old tab" || flag})
+	run := seedDesignPosition(t, f, parent)
+	if mode == "revise restart" {
+		next := &store.DesignTurnNext{Kind: "review", Text: "review source"}
+		if err := f.db.AnswerDesignTurnThen(f.ctx, parent.ID, run, "reply", store.DesignTurnMeta{}, f.clock.Now(), next); err != nil {
+			t.Fatal(err)
+		}
+		_, turns, err := f.db.DesignChat(f.ctx, parent.ChatID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		review := turns[len(turns)-1]
+		run = seedDesignPosition(t, f, review)
+		if err := f.db.AnswerDesignTurnThen(f.ctx, review.ID, run, "changes requested", store.DesignTurnMeta{}, f.clock.Now(), &store.DesignTurnNext{Kind: "revise", Text: "revise source"}); err != nil {
+			t.Fatal(err)
+		}
+		_, turns, err = f.db.DesignChat(f.ctx, parent.ChatID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		turn := turns[len(turns)-1]
+		d := readDesignDelivery(t, f, turn)
+		if d.SourceTurnID == nil || *d.SourceTurnID != review.ID || turn.AcceptsChoices != flag {
+			t.Fatal(turn)
+		}
+		reopenDesignQueue(t, f)
+		return readDesignTurn(t, f, turn)
+	}
+	turn := queueDesignInput(t, f, parent.ChatID, store.DesignTurnInput{Text: "tab or queue input", Mode: "queue", RequestID: "queued", AcceptsChoices: flag})
+	if err := f.db.AnswerDesignTurn(f.ctx, parent.ID, run, "previous reply", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if mode == "queued restart" {
+		reopenDesignQueue(t, f)
+	}
+	return turn
+}
+
+func TestDesignerChoiceAnswerContext(t *testing.T) {
+	t.Parallel()
+	for _, continued := range []bool{false, true} {
+		t.Run(fmt.Sprint(continued), func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			question, queued := newChoiceChat(t, f)
+			if continued {
+				designEvent(t, f, question.RunID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "original request"}}})
+				designEvent(t, f, question.RunID, agent.ModelResponse, response(toolCall("reply", map[string]any{"text": question.Answer, "decision": designerChoice()})))
+				designEvent(t, f, question.RunID, agent.ToolResult, map[string]any{"call_id": "reply", "output": "ok"})
+			}
+			// Another chat continues even while this question is unresolved.
+			other := queueDesign(t, f, 0, "other chat only")
+			requests := queueRequests(t, f)
+			f.tick()
+			finishDesigner(t, f)
+			req := readDesignRequest(t, requests)
+			if !strings.Contains(briefJSON(req.Items), other.Text) || strings.Contains(briefJSON(req.Items), question.Text) {
+				t.Fatal(req.Items)
+			}
+			answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, "b", store.DesignTurnInput{RequestID: "chosen", AcceptsChoices: true}, f.clock.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.tick()
+			finishDesigner(t, f)
+			req = readDesignRequest(t, requests)
+			text := req.Items[len(req.Items)-1].Text
+			requireText(t, text, fmt.Sprintf("source %d", question.ID), "option: b", "구현 방식을 선택하세요", "둘째")
+			if strings.Contains(briefJSON(req.Items), queued.Text) || strings.Contains(briefJSON(req.Items), other.Text) {
+				t.Fatal(req.Items)
+			}
+			if strings.HasPrefix(text, "# Turn\n") != continued {
+				t.Fatal("wrong continuation path", text)
+			}
+			row := readDesignDelivery(t, f, answer.DesignTurn)
+			if row.Answer == "" || row.Error != "" || row.SourceTurnID == nil || *row.SourceTurnID != question.ID {
+				t.Fatal(row)
+			}
+			checkChoiceQueue(t, f, queued)
+		})
 	}
 }
 

@@ -34,7 +34,7 @@ func maestroSchemas() []codex.ToolSpec {
 }
 
 func specTools(s Spec) []codex.ToolSpec {
-	tools := toolSpecs(s.Role)
+	tools := toolSpecs(s.Role, s.AcceptsChoices)
 	if s.Role == "maestro" && s.MaestroOnce {
 		tools = append(tools, toolSchema("restart", "Request that the parent restart its child and end the run.", "", map[string]any{}))
 	}

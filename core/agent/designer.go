@@ -52,11 +52,17 @@ type DesignActions interface {
 
 const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text, draft_action?). draft_action register requests an independent review of the current draft; after PASS the engine registers that revision without a registration confirmation phrase. Only draft_action delete requires the user to type the exact confirmation `초안삭제 r<n>`; neither proposal is execution, so never claim execution before a successful result. goal must be an object without a design key. save_draft continues the run on success or tool error. Use update_card(id, status?, reason?, body?) for retro card edits; status can only be dropped and requires the user's decision and a reason. Adoption is Goal registration, never an update_card status. End with exactly one reply."
 
-func designerSchemas() []codex.ToolSpec {
+func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
+	properties := map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"register", "delete"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}
+	description := "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation."
+	if len(acceptsChoices) > 0 && acceptsChoices[0] {
+		properties["decision"] = designerChoiceSchema()
+		description += " decision asks a blocking question and must not accompany draft_action. Recommendation is not a user choice."
+	}
 	return []codex.ToolSpec{
 		toolSchema("save_draft", "Save a design and Goal object as a validated draft, not a registered Goal; continue the run on success or error. The Goal object must not contain design.", "design goal", map[string]any{"design": field("string"), "goal": field("object")}),
 		toolSchema("update_card", "Update an existing retro card body or record the user's drop decision with a reason. Adoption happens only through Goal registration.", "id", map[string]any{"id": field("string"), "status": map[string]any{"type": "string", "enum": []string{"dropped"}}, "reason": field("string"), "body": field("string")}),
-		toolSchema("reply", "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation.", "text", map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"register", "delete"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}),
+		toolSchema("reply", description, "text", properties),
 	}
 }
 
@@ -81,7 +87,7 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 		}
 		return false, out, nil
 	case "reply":
-		reply, err := parseDesignReply(call.Arguments)
+		reply, err := parseDesignReply(call.Arguments, l.spec.AcceptsChoices)
 		if err != nil {
 			return false, "tool_error: " + err.Error(), l.stream.close()
 		}
@@ -106,10 +112,11 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	}
 }
 
-func parseDesignReply(raw string) (*MaestroResult, error) {
+func parseDesignReply(raw string, acceptsChoices ...bool) (*MaestroResult, error) {
 	var args struct {
 		Text        *string         `json:"text"`
 		DraftAction json.RawMessage `json:"draft_action"`
+		Decision    json.RawMessage `json:"decision"`
 	}
 	if err := decodeArguments(raw, &args); err != nil {
 		return nil, err
@@ -118,6 +125,14 @@ func parseDesignReply(raw string) (*MaestroResult, error) {
 		return nil, errors.New("text must be a nonempty string")
 	}
 	r := &MaestroResult{Action: "reply", Text: *args.Text}
+	if args.Decision != nil {
+		if len(acceptsChoices) == 0 || !acceptsChoices[0] || args.DraftAction != nil {
+			return nil, errors.New("decision requires client capability and no draft_action")
+		}
+		var err error
+		r.Decision, err = ParseDesignChoice(args.Decision)
+		return r, err
+	}
 	if args.DraftAction == nil {
 		return r, nil
 	}
@@ -137,6 +152,17 @@ func parseDesignReply(raw string) (*MaestroResult, error) {
 	}
 	r.DraftAction = &a
 	return r, nil
+}
+
+func designerChoiceSchema() map[string]any {
+	text := func(low, high int) map[string]any {
+		return map[string]any{"type": "string", "minLength": low, "maxLength": high}
+	}
+	id := text(1, 40)
+	id["pattern"] = `^[A-Za-z0-9_-]{1,40}$`
+	options := array(object("id label", map[string]any{"id": id, "label": text(1, 120), "description": text(0, 400)}))
+	options["minItems"], options["maxItems"] = 2, 5
+	return object("title options recommended", map[string]any{"title": text(1, 160), "description": text(0, 400), "options": options, "recommended": id})
 }
 
 func parseDraftArguments(raw string) (string, json.RawMessage, error) {
