@@ -20,7 +20,22 @@ var ErrDesignSteered = errors.New("design turn superseded by accepted steering")
 
 const DesignSteeredText = "추가 지시를 반영해 이어서 진행합니다."
 const designSteeredResult = `{"action":"steered","text":"추가 지시를 반영해 이어서 진행합니다."}`
-const designSteerQuery = `SELECT EXISTS(SELECT 1 FROM design_turns t JOIN design_turns s ON s.chat_id=t.chat_id AND s.id<>t.id WHERE t.id=? AND t.run_id IS NOT NULL AND s.delivery='steer' AND s.run_id IS NULL AND s.answer IS NULL AND s.error='')`
+const designWaitingInput = `s.kind IN ('','answer') AND s.delivery IN ('ready','queued','steer','running') AND s.answer IS NULL AND s.error=''`
+const designSteerQuery = `SELECT EXISTS(SELECT 1 FROM design_turns t JOIN design_turns s ON s.chat_id=t.chat_id AND s.id<>t.id WHERE t.id=? AND t.run_id IS NOT NULL AND s.run_id IS NULL AND s.answer IS NULL AND s.error='' AND (s.delivery='steer' OR (t.kind='review' AND ` + designWaitingInput + `)))`
+
+func designReplySteered(ctx context.Context, tx *sql.Tx, turn int64, next *DesignTurnNext) (bool, error) {
+	steer, err := designSteerPending(ctx, tx, turn)
+	if err != nil || steer || next == nil || next.Kind != "review" {
+		return steer, err
+	}
+	return designInputWaiting(ctx, tx, turn)
+}
+
+func designInputWaiting(ctx context.Context, tx *sql.Tx, turn int64) (bool, error) {
+	var pending bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns t JOIN design_turns s ON s.chat_id=t.chat_id AND s.id<>t.id WHERE t.id=? AND `+designWaitingInput+`)`, turn).Scan(&pending)
+	return pending, err
+}
 
 // DesignSteerPending is advisory; terminal and draft writes repeat it while
 // holding writer authority. It never exposes the new instruction to the agent.
@@ -169,6 +184,9 @@ func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []
 		return nil, err
 	}
 	defer rollback(tx, &err)
+	if err = fillDesignSources(ctx, tx); err != nil {
+		return nil, err
+	}
 	turns, err := designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, chat)
 	if err != nil {
 		return nil, err
@@ -240,13 +258,8 @@ func claimDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, version
 	if !valid {
 		return d, errors.New("design claim requires an open matching run")
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET previous_turn_id=(SELECT last_design_turn_id FROM design_chats WHERE id=?) WHERE id=? AND run_id IS NULL`, d.ChatID, d.ID); err != nil {
+	if err := writeDesignClaim(ctx, tx, d, at); err != nil {
 		return d, err
-	}
-	if d.Kind != "review" {
-		if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET last_design_turn_id=? WHERE id=?`, d.ID, d.ChatID); err != nil {
-			return d, err
-		}
 	}
 	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='running',run_id=?,edit_version=edit_version+1 WHERE id=?`, run, d.ID); err != nil {
 		return d, err
@@ -259,6 +272,23 @@ func claimDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, version
 		return d, err
 	}
 	return d, tx.Commit()
+}
+
+func writeDesignClaim(ctx context.Context, tx *sql.Tx, d DesignDelivery, at time.Time) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET previous_turn_id=(SELECT last_design_turn_id FROM design_chats WHERE id=?) WHERE id=? AND run_id IS NULL`, d.ChatID, d.ID); err != nil {
+		return err
+	}
+	// New user input retires automatic work, never reviving it after the queue.
+	if d.Kind == "" || d.Kind == "answer" {
+		if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer=?,answered_at=? WHERE chat_id=? AND kind IN ('review','revise') AND answer IS NULL AND error=''`, DesignSteeredText, timestamp(at), d.ChatID); err != nil {
+			return err
+		}
+	}
+	if d.Kind != "review" {
+		_, err := tx.ExecContext(ctx, `UPDATE design_chats SET last_design_turn_id=? WHERE id=?`, d.ID, d.ChatID)
+		return err
+	}
+	return nil
 }
 
 func designRunStage(kind string) string {

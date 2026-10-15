@@ -198,7 +198,11 @@ func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, 
 	if c.GoalID != "" {
 		return c, ErrDesignChatRegistered
 	}
-	if c.RegisteringRevision != nil {
+	var registering sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT registering_turn_id FROM design_chats WHERE id=?`, id).Scan(&registering); err != nil {
+		return c, err
+	}
+	if c.RegisteringRevision != nil || registering.Valid {
 		return c, ErrDesignRegistering
 	}
 	return c, nil

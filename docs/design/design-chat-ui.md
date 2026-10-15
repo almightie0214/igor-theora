@@ -31,6 +31,8 @@
 - **레이아웃**: 상자를 없애고 세 영역을 1px 세로선으로만 나눈다. 대화는 가운데 최대 폭 820px 열, 사용자 메시지는 오른쪽 말풍선, 설계자 답은 배경 없이 왼쪽 본문이다. 초안 패널은 머리의 토글 버튼으로 열고 닫는다.
 - 카드형 제거는 이 화면만이다. 다른 화면(설정의 `.card` 등)은 바꾸지 않는다.
 
+현재 입력 API·큐·결정 답·모델 snapshot 계약은 [chat-experience §§3–5](chat-experience.md)가 아래 Task 이력보다 우선한다. `/design/send`와 `/design/queue/edit`는 16 MiB JSON 경계에서 text 또는 검증된 첨부를 수용한다. 명시 모델은 provider/model/effort/service_tier/context_tokens를 저장하며 Fast는 catalog의 실제 tier id다. 모델 생략도 수용 시점 기본 역할·창·fallback을 snapshot으로 저장한다(옛 빈 model 행의 실행은 기존 역할 경로 유지). 새 explicit 선택은 단일 객체만 허용하며 fallback 없이 저장된 ServiceTier를 provider request까지 전달한다. capability 미확인 때 새 effort 선택은 거절하고 기존 역할/턴에 저장된 선택은 유지한다. accepts_choices는 model JSON 밖에 저장되며 누락은 false다. 카드 UI가 준비되기 전 기존 화면은 이를 보내지 않고 질문 생성 schema도 아직 켜지 않는다. 원 request_id 재시도는 현재 설정이나 수정된 snapshot을 비교하지 않고 최초 의도로 판별한다. 큐 수정/취소/승격과 질문 답 route·readback은 DESIGN §17.11의 API 표를 따른다.
+
 ## 1. 첨부·모델·컨텍스트를 저장한다 (`design-turn-store`)
 
 1. **schema** (`core/store/schema.sql`, store open이 기존 DB에 멱등으로 더한다 — `seq.go:35`의 열 추가 방식):

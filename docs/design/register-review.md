@@ -60,7 +60,7 @@
 
 설계 리뷰어는 별도 역할로 두지 않고 기존 `reviewer` 역할(설정·모델·계약)을 쓴다. 판정 기준이 이미 REVIEW-PROTOCOL 0절·4절의 설계 리뷰에 있고, 리뷰어 tool(`read_file`·`list_dir`·`search`·`submit_review`)로 충분하다. 새 테이블·tool·설정 키는 없다. `design_turns`에 열 하나, runs stage 값 하나를 더한다(5절).
 
-엔진 등록은 `registering_revision` 표식을 쓰지 않는다. pending `설계 리뷰` 턴이 그 대화의 입력·확인·초안 저장을 막는 잠금이다. 이 규칙은 옛 UI 바이너리의 store 코드에도 그대로 적용된다(1-5, 8절).
+엔진 등록은 `registering_revision` 표식을 쓰지 않는다. [chat-experience §6.2](chat-experience.md#62-독립-리뷰와-goal-등록)가 새 입력·등록 순서의 정본이다. 리뷰 중 큐/끼어들기는 수용하지만 이전 등록 제안보다 먼저 처리한다. PASS 뒤 등록 본체 직전에 writer transaction으로 `registering_turn_id`를 얻고, 잠금 이후 입력·정지는 등록 진행 오류로 거부한다. 옛 UI가 지우는 `registering_revision`과 분리한다.
 
 DESIGN §5(05-storage)·§12(12-roles)·§17.11(17-11-console)과 REVIEW-PROTOCOL 0절·6절, designer-chat §4–5와 design-chat-flow §§4–5의 등록 문장은 이 Goal을 가리키게 한다.
 
@@ -88,8 +88,8 @@ DESIGN §5(05-storage)·§12(12-roles)·§17.11(17-11-console)과 REVIEW-PROTOCO
 
 engine은 pending 턴의 종류가 `review`이면 설계자 대신 리뷰어 run을 시작한다. 설계자와 같은 슬롯(`e.designer`, 한 번에 하나)과 같은 worktree(`.theora/worktrees/designer`, main head)를 쓴다. run은 design 의사 Task(`store.DesignGoal/DesignTask`)의 stage `design_review`이고 attempt는 0이며 턴에 연결한다(`linkDesigner`). 정지는 설계자 턴과 같다(등록 단계는 3.3).
 
-1. 검토 대상은 리뷰 턴 바로 앞 턴의 `DraftAction`(register)이다. 그것이 없거나 현재 초안의 id·revision과 다르면 리뷰하지 않는다. 턴을 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 실패 처리하고 run을 failed로 닫는다.
-2. spec은 `agentSpec(…, "reviewer")`에 4절 packet, `PriorFindings` = 이전 지적 수, `OutputDir` 없음이다. 리뷰어 한도는 reviewer 설정 그대로다.
+1. 검토 대상은 리뷰 턴의 `source_turn_id`가 직접 가리키는 같은 chat의 designer/revise 턴의 `DraftAction`(register)이다. 생성 id로 직전 턴을 추정하지 않는다. NULL source인 옛 follow-up은 chat-experience §4의 일회성 백필을 완료하고, 확인 불가한 출처는 원문을 유지한 대기 오류로 자동 실행·등록에서 제외한다. 그것이 없거나 현재 초안의 id·revision과 다르면 리뷰하지 않는다. 턴을 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 실패 처리하고 run을 failed로 닫는다.
+2. spec은 `agentSpec(…, "reviewer")`에 4절 packet, `PriorFindings` = 이전 지적 수, `OutputDir` 없음이다. 리뷰어 한도는 reviewer 설정 그대로다. run별 `ChatBoundary`는 새 입력에서 안전하게 종료하기 위한 검사이며 새 steering을 reviewer 판단 prompt에 주입하지 않는다. 입력은 다음 designer run에 전달하고 수정한 판본은 새 리뷰를 받는다.
 3. 결과 `result.Review`를 run 결과 `{"revision":r,"goal":id,"review":{…}}`로 먼저 저장한다(`SetDesignRunResult`와 같은 순서).
 4. 판정별 처리:
    - `changes_requested`: 리뷰 턴의 답(5.3 형식)과 `리뷰 지적 반영` 턴(5.4 text)을 한 transaction으로 저장한다.
@@ -98,15 +98,15 @@ engine은 pending 턴의 종류가 `review`이면 설계자 대신 리뷰어 run
 
 ### 3.3 PASS 뒤 등록
 
-1. `pass` 결과가 run에 저장된 뒤 `Deps.RegisterGoal(ctx, card)`(6.3)를 초안 card로 한 번 부른다. card는 3.2-1에서 대조한 판본이다(pending 리뷰 턴이 초안 저장을 막는다). 자동 재시도는 없다(issue 생성 재시도는 본체 안의 기존 5회다).
+1. `pass` 결과가 run에 저장된 뒤 `BeginDesignReviewRegistration`이 한 writer transaction에서 직접 source의 제안·현재 초안 판본·pending review/stop·unresolved choice·미처리 사용자 입력(일반 queued 포함)을 재검사하고 `registering_turn_id`를 설정한다. 먼저 수용된 입력이 있으면 이전 제안/PASS를 steered로 닫고 designer로 돌린다. 사용자 입력 claim도 남은 자동 review/revise를 닫아, 입력 처리 뒤 옛 제안을 재실행하지 않는다. 잠금을 얻은 뒤 transaction 밖에서 `Deps.RegisterGoal(ctx, card)`(6.3)를 대조한 초안 card로 한 번 부른다. 자동 재시도는 없다(issue 생성 재시도는 본체 안의 기존 5회다).
 2. 등록 단계는 정지로 끊지 않는다. 호출 context는 `context.WithoutCancel`에 5분 상한을 둔다(본체의 issue 재시도 대기 48초와 gh 호출 다섯 번을 담는 값이며 측정값이 아니다). 등록을 시작한 뒤 도착한 정지는 등록 결과를 바꾸지 않는다.
 3. store `FinishDesignReviewRegistration(chat, turn, run, goalID, answer, meta)`: 한 transaction에서 리뷰 턴에 답을 저장한다. 턴이 pending이거나 정지 표시만 있는 경우를 받으며, 정지 표시는 결과 답으로 바뀐다. 성공이면 대화의 `goal_id`·`registered_at`도 기록한다. 같은 transaction에서 그 대화에 남은 pending 턴을 모두 `Goal이 등록되어 이 메시지는 처리하지 않았습니다. 바뀐 점은 Goal 화면이나 goal update로 반영하세요.` 한 줄로 실패 처리한다. 답은 `설계 리뷰 r<n>: PASS. <요약>`에 기존 등록 문구를 붙인다. 성공은 `Goal <id>를 등록했습니다. [Goal 확인](/projects).`이고 뒤에 issue 경고로 대기 또는 main 발행 뒤 Task 시작이 온다. 실패는 `Goal을 등록하지 못했습니다: <원인> 다시 등록을 요청하면 리뷰부터 다시 합니다.`이다.
 
-**등록 중 정지와 입력.** 정지는 store 규칙상(옛 UI 포함) 등록 단계에도 기록될 수 있고, 그러면 pending 잠금이 풀려 새 메시지가 들어올 수 있다(`core/store/design_stops.go:34`, `core/store/design_chats.go:99,271`). 등록 단계는 이를 막지 않는 대신 결과를 이렇게 정한다. 그 메시지는 엔진 슬롯이 등록으로 차 있어 등록이 끝날 때까지 실행되지 않는다. 등록이 성공하면 위 3의 transaction이 그 메시지를 처리하지 않은 것으로 닫는다. 실패하면 보통 턴으로 처리된다. 방어로 `PendingDesignTurn`은 등록된 대화의 턴을 고르지 않는다. 그래서 등록된 대화에는 실행될 pending 턴이 남지 않는다.
+**등록 중 정지와 입력.** 새 store의 공통 admission은 `registering_turn_id` 이후 send/queue/steer/choice/stop을 `ErrDesignRegistering`으로 거부한다. 입력 수용과 등록 시작은 동일 SQLite writer 경계의 단일 승자다. 등록 결과 기록은 자기 잠금 아래 이루어지고 성공·실패 모두 같은 transaction에서 잠금을 해제한다. 옛 UI가 이미 남긴 정지/입력 이력의 등록 결과 우선 계약은 유지한다. 성공하면 위 3의 transaction이 미처리 메시지를 사유와 함께 닫고, 실패하면 보통 턴으로 처리한다. `PendingDesignTurn`은 등록 중/등록된 대화를 고르지 않는다.
 
 ### 3.4 지적 반영 턴
 
-`리뷰 지적 반영` 턴은 보통 설계자 턴으로 처리한다. 이어받기의 직전 턴은 id가 더 작은 턴 중 `review`가 아닌 가장 최근 턴이다(1-6). 메시지는 턴 text(5.4)이며 이어받기의 `## Message`나 새 packet의 `# Message`로 들어간다. 설계자는 7.1의 규칙으로 고치고 다시 등록 제안을 낸다. 그러면 3.1이 다음 리뷰 턴을 만든다. 제안이 없으면 반복은 그 답에서 멈춘다.
+`리뷰 지적 반영` 턴은 보통 설계자 턴으로 처리한다. 지적은 직접 `source_turn_id`의 review에서 가져오고, 이어받기의 직전 designer 턴은 실제 `previous_turn_id` 실행 chain을 따른다. review run의 대화는 이어받지 않는다. 메시지는 턴 text(5.4)이며 이어받기의 `## Message`나 새 packet의 `# Message`로 들어간다. 설계자는 7.1의 규칙으로 고치고 다시 등록 제안을 낸다. 그러면 3.1이 다음 리뷰 턴을 만든다. 제안이 없으면 반복은 그 답에서 멈춘다.
 
 ### 3.5 반복의 끝
 
@@ -131,7 +131,7 @@ engine이 만든다. 순서와 제목을 고정한다.
   - Goal마다 `G-<seq> <id> (<title>)` 한 줄, Task마다 `<task> <status> — <title>; touches […]; allowed […]; deps […]`를 적는다.
   - 그 Task의 touches·allowed 중 하나가 초안 어느 Task의 touches·allowed와 경로 접두로 겹치거나, touches가 비어 있으면(전체를 막는 Task) store의 현재 spec 원문을 그 줄 아래에 싣는다. 발행된 설계 파일은 없거나 등록본보다 낡을 수 있으므로 근거로 삼지 않는다.
   - 겹치지 않는 Task는 한 줄만 적는다. 관측(2026-10-14): 열린 Task 33개의 spec 합계는 138,633자, 가장 긴 것은 60,047자다. 모두 싣지 않는 이유다.
-- `# User messages` — 이 대화의 종류 `''`(사용자) 턴 text를 오래된 순으로 시각과 함께 적는다. 첨부는 이름만 적는다. 설계자 packet의 대화 생략 규칙(`designConversation`, 200,000자)을 그대로 쓴다. 초안이 사용자 요청·결정을 따르는지(결과 기준) 판정하는 근거다.
+- `# User messages` — 직접 source의 실제 `previous_turn_id` 실행 chain과 source 자체에서 종류 `''`(사용자)·`answer`(결정 답)만 실행 순서대로 시각과 함께 적는다. 결정 답에는 연결된 질문과 선택/free text 원문이 포함된다. 생성 id가 작은 queued/cancelled·미실행 입력과 첨부는 제외하고, source보다 id가 커도 먼저 실행한 결정 답은 포함한다. 첨부는 이름만 적는다. 설계자 packet의 대화 생략 규칙(`designConversation`, 200,000자)을 그대로 쓴다. 초안이 사용자 요청·결정을 따르는지(결과 기준) 판정하는 근거다.
 - `# Designer reply` — 이 리뷰를 요청한 설계자 턴의 답 text(지적별 처리 주장). 주장이지 근거가 아니다.
 - `# Prior findings` — 이 대화의 가장 최근 리뷰 결과가 `changes_requested`이면 그 지적 전체를 결과의 순서대로 1부터 번호를 매겨 적는다(severity·file·line·summary·reason). 없으면 절을 생략하고 `PriorFindings`는 0이다.
 

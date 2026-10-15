@@ -495,7 +495,7 @@ func TestDesignDispatchPriority(t *testing.T) {
 		_, err := s.db.Exec(`UPDATE design_turns SET delivery=?,source_turn_id=? WHERE id=?`, delivery, ids[0], ids[i])
 		designError(t, err, nil)
 	}
-	for _, id := range []int64{ids[4], ids[3], ids[2], ids[1], ids[0]} {
+	for _, id := range []int64{ids[4], ids[3], ids[2], ids[1]} {
 		pending, err := s.PendingDesignTurn(ctx)
 		designError(t, err, nil)
 		if pending == nil || pending.ID != id {
@@ -510,6 +510,11 @@ func TestDesignDispatchPriority(t *testing.T) {
 		}
 		designError(t, s.AnswerDesignTurn(ctx, id, run, "done", DesignTurnMeta{}, at), terminalErr)
 		designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+	}
+	pending, err := s.PendingDesignTurn(ctx)
+	designError(t, err, nil)
+	if pending != nil {
+		t.Fatal("superseded review selected after user input", pending)
 	}
 }
 

@@ -34,7 +34,7 @@ func TestConsoleToggleInPlace(t *testing.T) {
 		t.Fatal("graph route hides search")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleSequence(t, board, "q=$('search').value.toLowerCase()", "V.graphNodes(all,goal,q)", "q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q)")
+	requireConsoleSequence(t, board, "q=$('search').value.toLowerCase()", "V.graphNodes(all,goal,q)", "q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q,goal)")
 }
 
 func TestConsoleGraphSearch(t *testing.T) {
@@ -52,7 +52,7 @@ func TestConsoleGraphSearch(t *testing.T) {
 		"const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>id.includes('/')?id:t.goal+'/'+id)))",
 		"return all.filter(t=>goals.has(t.goal) || refs.has(taskKey(t)))")
 	graph := consoleTextSection(t, views, "export function boardGraph(", "export function eventChip(")
-	requireConsoleText(t, graph, "export function boardGraph(nodes,goals,q='')", "q && taskMatches(t,q)?' match':''", "${nodeClass} data-task=")
+	requireConsoleText(t, graph, "export function boardGraph(nodes,goals,q='',goal='')", "q && taskMatches(t,q)?' match':''", "${nodeClass} data-task=")
 	buttons := consoleTextSection(t, js, "function runButtons(", "const HOLD_MS")
 	requireConsoleSequence(t, buttons,
 		"const start=mode!=='running' && !covered?V.actionButton('전체 시작','run-start',",

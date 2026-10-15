@@ -120,7 +120,14 @@ func addReviewUserAttachment(t *testing.T, f *fixture) int64 {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.db.AnswerDesignTurn(f.ctx, turn, 0, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.AnswerDesignTurn(f.ctx, turn, run, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return chat

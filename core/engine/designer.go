@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -101,7 +102,9 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	if turn.Model != "" {
 		var model struct {
 			Provider, Model, Effort string
-			ContextTokens           int `json:"context_tokens"`
+			ContextTokens           int            `json:"context_tokens"`
+			ServiceTier             string         `json:"service_tier"`
+			Fallback                []codex.Target `json:"fallback"`
 		}
 		if err := json.Unmarshal([]byte(turn.Model), &model); err != nil {
 			return spec, fmt.Errorf("read design turn model: %w", err)
@@ -110,7 +113,7 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 			return spec, errors.New("design turn model requires provider, model and positive context_tokens")
 		}
 		spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
-		spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, "", nil
+		spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
 		spec.Limits.MaxInputChars = spec.ContextTokens * 12 / 5
 	}
 	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)

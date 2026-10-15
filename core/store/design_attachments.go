@@ -124,3 +124,43 @@ func (s *Store) DesignAttachmentData(ctx context.Context, id int64) (DesignAttac
 	err := s.db.QueryRowContext(ctx, `SELECT id,turn_id,name,mime,size,data FROM design_attachments WHERE id=?`, id).Scan(&a.ID, &a.TurnID, &a.Name, &a.Mime, &a.Size, &a.Data)
 	return a, err
 }
+
+// FindDesignRequest compares initial client intent before the caller resolves
+// current model defaults or capabilities. Admission repeats this lookup under
+// writer authority, so concurrent first requests still create only one input.
+func (s *Store) FindDesignRequest(ctx context.Context, chat, source int64, option string, input DesignTurnInput) (d DesignDelivery, err error) {
+	if err = checkDesignAttachments(input.Attachments); err != nil {
+		return d, err
+	}
+	hash, err := designRequestHash(chat, input)
+	if source != 0 {
+		hash, err = designChoiceHash(chat, source, option, input)
+	}
+	if err != nil {
+		return d, err
+	}
+	if input.RequestID == "" {
+		return d, sql.ErrNoRows
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return d, err
+	}
+	defer rollback(tx, &err)
+	d, err = designRequestTurn(ctx, tx, input.RequestID, hash)
+	if err != nil {
+		return d, err
+	}
+	return d, tx.Commit()
+}
+
+type DesignInputState struct {
+	QueuePaused                         bool
+	CurrentRun                          int64
+	RegisteringTurnID, LastDesignTurnID *int64
+}
+
+func (s *Store) DesignInputState(ctx context.Context, chat int64) (state DesignInputState, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT queue_paused,registering_turn_id,last_design_turn_id,COALESCE((SELECT r.id FROM design_turns t JOIN runs r ON r.id=t.run_id WHERE t.chat_id=design_chats.id AND r.status='running' ORDER BY r.id DESC LIMIT 1),0) FROM design_chats WHERE id=?`, chat).Scan(&state.QueuePaused, &state.RegisteringTurnID, &state.LastDesignTurnID, &state.CurrentRun)
+	return state, err
+}
