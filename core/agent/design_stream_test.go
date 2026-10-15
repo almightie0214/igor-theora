@@ -237,6 +237,7 @@ func TestDesignStreamBatching(t *testing.T) {
 		}
 	})
 	t.Run("sink", testDesignStreamSink)
+	t.Run("terminal usage", testDesignStreamTerminalUsage)
 }
 
 func testDesignStreamBoundary(t *testing.T) {
@@ -259,6 +260,75 @@ func testDesignStreamBoundary(t *testing.T) {
 	}
 	if streamText(r.notes) != "" {
 		t.Fatal(r.notes)
+	}
+}
+
+func testDesignStreamTerminalUsage(t *testing.T) {
+	for _, stage := range []string{"append", "end", "response"} {
+		t.Run(stage, func(t *testing.T) {
+			s, _ := testSpec(t)
+			s.Role = "designer"
+			boom, responseErr := errors.New("terminal preview write failed"), errors.New("response write failed")
+			op := stage
+			if stage == "response" {
+				op = "end"
+			}
+			appends, responses, tools, calls := 0, 0, 0, 0
+			var saved codex.Response
+			s.Sink = func(kind string, data json.RawMessage) error {
+				var n struct {
+					Stream designStreamNote `json:"design_stream"`
+				}
+				if kind == Note && json.Unmarshal(data, &n) == nil {
+					if n.Stream.Op == "append" {
+						appends++
+					}
+					if n.Stream.Op == op && (op != "append" || appends == 2) {
+						return boom
+					}
+				}
+				switch kind {
+				case ToolCall, ToolResult:
+					tools++
+				case ModelResponse:
+					responses++
+					if err := json.Unmarshal(data, &saved); err != nil {
+						return err
+					}
+					if stage == "response" {
+						return responseErr
+					}
+				}
+				return nil
+			}
+			resp := response(call("reply", `{"text":"final"}`))
+			resp.Provider, resp.Model = "claude", "actual"
+			resp.Usage = codex.Usage{Input: 10, CachedInput: 4, Output: 3}
+			resp.Tried = []codex.Tried{{Provider: "codex", Model: "first", ErrorCode: "denied", Usage: codex.Usage{Input: 30, CachedInput: 2, Output: 5}}}
+			s.Provider = designStreamProvider(func(_ context.Context, req codex.Request) (codex.Response, error) {
+				calls++
+				for _, e := range []codex.StreamEvent{{Op: "begin"}, replyFragment(`{"text":"first`), replyFragment(` tail"}`)} {
+					if err := req.Observer(e); err != nil {
+						return codex.Response{}, err
+					}
+				}
+				return resp, nil
+			})
+			r, err := Run(context.Background(), s)
+			assertFailure(t, err, "internal_error")
+			if !errors.Is(err, boom) || (stage == "response" && !errors.Is(err, responseErr)) {
+				t.Fatalf("lost write error: %v", err)
+			}
+			if r.Usage != (codex.Usage{Input: 40, CachedInput: 6, Output: 8}) {
+				t.Fatalf("lost completed usage and Tried: %+v", r.Usage)
+			}
+			if responses != 1 || !reflect.DeepEqual(saved, resp) {
+				t.Fatalf("lost actual response/Tried: responses=%d saved=%+v", responses, saved)
+			}
+			if calls != 1 || tools != 0 || r.Maestro != nil {
+				t.Fatalf("tools ran or request retried: calls=%d tools=%d result=%+v", calls, tools, r)
+			}
+		})
 	}
 }
 

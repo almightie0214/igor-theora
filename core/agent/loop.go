@@ -189,7 +189,7 @@ func validateLimits(l Limits, continued bool) error {
 	return nil
 }
 
-func (l *loop) complete(ctx context.Context) (codex.Response, error) {
+func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	req := codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort, ServiceTier: l.spec.ServiceTier, Fallback: l.spec.Fallback,
 		Instructions: l.spec.Instructions, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey, Items: l.result.Conversation.Items, Tools: specTools(l.spec)}
 	data, err := l.requestPayload(req)
@@ -202,9 +202,10 @@ func (l *loop) complete(ctx context.Context) (codex.Response, error) {
 	if err := l.designObserver(&req); err != nil {
 		return codex.Response{}, err
 	}
-	resp, err := l.spec.Provider.Complete(ctx, req)
+	resp, err = l.spec.Provider.Complete(ctx, req)
 	if streamErr := l.stream.finish(err != nil || resp.Status != "completed"); streamErr != nil {
-		return resp, streamErr
+		// Preserve accounting and response records, but fail before any tools run.
+		defer func() { err = errors.Join(streamErr, err) }()
 	}
 	if noteErr := l.countTried(resp, err); noteErr != nil {
 		return resp, noteErr
