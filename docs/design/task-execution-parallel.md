@@ -316,7 +316,9 @@ touches: cmd/theora/console/execution.js, cmd/theora/console/index.html. deps: t
 
 변경 허용 경로: cmd/theora/execution_contract.go, cmd/theora/execution_contract_test.go, cmd/theora/parent.go, cmd/theora/parent_test.go, core/store/execution_schema.go, core/store/execution_schema_test.go, docs/core/OPERATOR-BRIEF.md, docs/core/design/04-execution.md, docs/core/design/05-storage.md, docs/core/design/10-cli.md, docs/design/run-control.md, docs/design/goal-order.md, docs/design/console-project-board.md, docs/core/design/17-10-rebuild.md, docs/core/design/17-11-console.md, docs/core/design/01-scope.md.
 
-touches: cmd/theora/execution_contract.go, core/store/execution_schema.go. deps: execution-admission, execution-api, execution-cli, execution-schema, execution-selection, execution-view, goal-review-stop, parent-contract, project-controls, project-wake, registration-start, task-controls, task-stop, console-project-board/goal-review.
+운영 승인(2026-10-16, execution-activate 1차 needs_input): cmd/theora/console_lifecycle.go를 allowed·touches에 더한다. 범위는 계약 1에서 consoleControl.runControl의 /run/control·/engine/start mode/target 쓰기와 자식 시작을 409 + /execution 안내로 거부하는 것뿐이다(§5.4). 계약 0과 비교 전용 제어는 유지하고 회귀 검사는 execution_contract_test.go에 launcher 주입으로 실제 자식 실행 없이 둔다.
+
+touches: cmd/theora/execution_contract.go, core/store/execution_schema.go, cmd/theora/console_lifecycle.go. deps: execution-admission, execution-api, execution-cli, execution-schema, execution-selection, execution-view, goal-review-stop, parent-contract, project-controls, project-wake, registration-start, task-controls, task-stop, console-project-board/goal-review.
 
 등록과 실행 범위의 교체는 §9를 따른다. 기존 G-176에 허용된 작업 범위만 대체하고 부모를 재시작하지 않는다.
 
