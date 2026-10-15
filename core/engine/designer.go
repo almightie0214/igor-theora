@@ -119,6 +119,7 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)
 	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
 	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
+	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	spec.ChatBoundary = e.designBoundary(turn.ID)
 	sink := spec.Sink
@@ -291,8 +292,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	return nil
 }
 
-// designChoiceResult is dormant until the reply producer is enabled. Answer
-// inputs carry context, never registration or deletion authority.
+// Answer inputs carry context, never registration or deletion authority.
 func designChoiceResult(turn store.DesignTurn, value *agent.MaestroResult) (json.RawMessage, error) {
 	if turn.Kind == "answer" && value.DraftAction != nil {
 		return nil, errors.New("a question answer cannot authorize a draft action")
