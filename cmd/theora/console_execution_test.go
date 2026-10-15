@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -455,6 +456,90 @@ func checkConsoleExecutionResponse(t *testing.T, s *store.Store, out *httptest.R
 		}
 	}
 	return value
+}
+
+func checkTaskExecutionBefore(t *testing.T, s *store.Store) {
+	ctx := context.Background()
+	tasks := []graph.Task{{GoalID: "path", ID: "c", Status: graph.Pending}, {GoalID: "path", ID: "end", Status: graph.Pending}, {GoalID: "path", ID: "done", Status: graph.ReadyStatus}}
+	edges := []graph.Edge{{GoalID: "path", FromGoal: "g", From: "b", To: "c"}, {GoalID: "path", From: "c", To: "end"}, {GoalID: "path", From: "done", To: "end"}}
+	if err := s.AddGoal(ctx, graph.Goal{ID: "path"}, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	transitionTask(t, s, graph.TaskRef{GoalID: "path", ID: "done"}, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, graph.TaskRef{GoalID: "path", ID: "done"}, graph.Event{Kind: graph.AttemptMerged, Commit: "fixture"})
+	task, err := consoleTask(ctx, s, "path/end")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := task["execution_before"].([]consoleRow)
+	seen := map[string]bool{}
+	for _, row := range rows {
+		seen[row["goal"].(string)+"/"+row["id"].(string)] = true
+	}
+	if len(rows) != 3 || !seen["path/c"] || !seen["g/a"] || !seen["g/b"] {
+		t.Fatal("incomplete unfinished prerequisite scope", rows)
+	}
+}
+
+func TestConsoleTaskExecution(t *testing.T) {
+	log := consoleExecutionEvidence(t)
+	a, sa, b, sb, id, control, _ := consoleExecutionFixture(t)
+	readyConsoleExecution(t, a)
+	readyConsoleExecution(t, b)
+	for _, s := range []*store.Store{sa, sb} {
+		var tasks []graph.Task
+		for _, name := range []string{"pauseoff", "pauseon", "readyon", "pendingon", "stopping", "active", "blocked"} {
+			tasks = append(tasks, graph.Task{GoalID: "matrix", ID: name, Title: name, Spec: "fixture", Touches: []string{name}, Status: graph.ReadyStatus})
+		}
+		if err := s.AddGoal(context.Background(), graph.Goal{ID: "matrix", Title: "State matrix"}, tasks, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checkTaskExecutionBefore(t, sb)
+	reset := func() {
+		for _, project := range []string{a, b} {
+			projectionSQL(t, project, `UPDATE tasks SET execution_selected=0;
+    UPDATE tasks SET status='paused' WHERE id IN ('pauseoff','pauseon');
+    UPDATE tasks SET status='pending' WHERE id='pendingon';
+    UPDATE tasks SET status='running' WHERE id IN ('stopping','active');
+    UPDATE tasks SET status='blocked',blocked_reason='needs_input: fixture' WHERE id='blocked';
+    UPDATE tasks SET execution_selected=1 WHERE id IN ('pauseon','readyon','pendingon','active')`)
+		}
+	}
+	server := httptest.NewUnstartedServer(nil)
+	handler := uiHandlerControl(sa, a, server.Listener.Addr().String(), control.wake, control.signals, control)
+	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/fixture/reset":
+			reset()
+			w.WriteHeader(204)
+		case "/fixture/finish":
+			projectionSQL(t, b, `UPDATE tasks SET status='paused' WHERE goal_id='matrix' AND id='active'`)
+			w.WriteHeader(204)
+		default:
+			handler.ServeHTTP(w, r)
+		}
+	})
+	server.Start()
+	defer server.Close()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "console_execution_test.mjs", server.URL, filepath.Join(b, "browser"), id)
+	output, err := cmd.CombinedOutput()
+	log("command=%v\n%s", cmd.Args, output)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The browser's Task start selected the prerequisite in B, never A. Leave
+	// only that chosen prerequisite for the real Git + scripted provider check.
+	selected := projectionRows(t, sb)["g/a"]["execution"].(consoleRow)["selected"]
+	if selected != true || projectionRows(t, sa)["g/a"]["execution"].(consoleRow)["selected"] != false {
+		t.Fatal("Task source or prerequisite selection lost")
+	}
+	projectionSQL(t, b, `UPDATE tasks SET execution_selected=0 WHERE goal_id!='g' OR id!='a'; UPDATE tasks SET status='paused' WHERE status='running'`)
+	runConsoleExecutionProvider(t, b, sb, log)
 }
 
 func runConsoleExecutionProvider(t *testing.T, project string, s *store.Store, log func(string, ...any)) {

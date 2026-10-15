@@ -54,7 +54,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -103,7 +103,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 				media = "text/css; charset=utf-8"
 			case "elk-license.txt":
 				media = "text/plain; charset=utf-8"
-			case "console.js", "views.js", "design.js", "graph.js", "elk.bundled.js", "table.js":
+			case "console.js", "views.js", "design.js", "graph.js", "elk.bundled.js", "table.js", "execution.js":
 				media = "text/javascript; charset=utf-8"
 			default:
 				http.NotFound(w, r)
@@ -265,6 +265,36 @@ func consoleGoal(ctx context.Context, s *store.Store, id string) (consoleRow, er
 	return consoleRow{"id": goal.ID, "title": goal.Title, "summary": goal.Summary, "spec": goal.Spec, "design": goal.Design, "issue": goal.Issue, "seq": goal.Seq, "status": graph.GoalStatus(tasks), "execution": view["execution"], "tasks": rows}, nil
 }
 
+// Walk only unfinished prerequisites, just as a Task start does. The detail
+// remains complete even when board search hides an ancestor or its Goal.
+func consoleExecutionBefore(task consoleRow, tasks []consoleRow) []consoleRow {
+	byKey := map[string]consoleRow{}
+	for _, row := range tasks {
+		byKey[row["goal"].(string)+"/"+row["id"].(string)] = row
+	}
+	seen := map[string]bool{}
+	visit := []consoleRow{task}
+	for i := 0; i < len(visit); i++ {
+		row := visit[i]
+		for _, id := range row["before"].([]string) {
+			if !strings.Contains(id, "/") {
+				id = row["goal"].(string) + "/" + id
+			}
+			next := byKey[id]
+			if seen[id] || next == nil || next["status"] == graph.Done || next["closed"] == true {
+				continue
+			}
+			seen[id] = true
+			visit = append(visit, next)
+		}
+	}
+	rows := []consoleRow{}
+	for _, row := range visit[1:] {
+		rows = append(rows, consoleRow{"goal": row["goal"], "id": row["id"], "seq": row["seq"], "title": row["title"], "status": row["status"]})
+	}
+	return rows
+}
+
 func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, error) {
 	ref, err := taskReference(name)
 	if err != nil {
@@ -295,6 +325,9 @@ func consoleTask(ctx context.Context, s *store.Store, name string) (consoleRow, 
 			}
 			task["runs"] = rows
 			task["execution_control"] = view["execution"]
+			if task["execution"] != nil {
+				task["execution_before"] = consoleExecutionBefore(task, tasks)
+			}
 			related, err := consoleRelated(ctx, s, ref)
 			if err != nil {
 				return nil, err
