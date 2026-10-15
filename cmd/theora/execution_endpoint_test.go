@@ -382,6 +382,10 @@ func replaceEndpointListener(t *testing.T, project string) *net.TCPListener {
 }
 
 func endpointListener(t *testing.T, project string) *net.TCPListener {
+	// Contract-1 execution consumers require the endpoint's supported parent.
+	if err := writeParentState(project, parentState{PID: os.Getpid(), ExecutionContract: 1}); err != nil {
+		t.Fatal(err)
+	}
 	port, publish, err := openExecutionPort(context.Background(), project, nil)
 	if err != nil || !publish {
 		t.Fatal(port, publish, err)
