@@ -334,6 +334,120 @@ func reopenDesignQueue(t *testing.T, f *fixture) {
 	}
 }
 
+func TestDesignerQueueClosedRestart(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	requests := queueRequests(t, f)
+	root := queueDesign(t, f, 0, "completed predecessor")
+	f.tick()
+	finishDesigner(t, f)
+	readDesignRequest(t, requests)
+	turn := queueDesign(t, f, root.ChatID, "interrupted input")
+	entered := make(chan struct{})
+	f.provider.set("/designer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.tick()
+	awaitSignal(t, entered)
+	turn = readDesignTurn(t, f, turn)
+	queued := waitingDesign(t, f, root.ChatID, "queued after interruption", nil)
+	steer := queueDesignInput(t, f, root.ChatID, store.DesignTurnInput{Text: "steer after interruption", Mode: "steer", RequestID: "restart-steer"})
+	// Gracefully stop the worker: the run closes before the database is reopened.
+	f.e.designers[turn.ChatID].cancel()
+	finishDesigner(t, f)
+	run, err := f.db.LastRun(f.ctx, designRef(), "design")
+	if err != nil || run.ID != turn.RunID || run.Status != "interrupted" || run.Failure != graph.Interrupted {
+		t.Fatal("worker did not close interrupted run", run, err)
+	}
+	reopenDesignQueue(t, f)
+	row := readDesignDelivery(t, f, turn)
+	if row.Delivery != "ready" || row.RunID != turn.RunID || row.PreviousTurnID == nil || *row.PreviousTurnID != root.ID {
+		t.Fatal("unexpected reopened execution snapshot", row)
+	}
+	requests = queueRequests(t, f)
+	f.tick()
+	finishDesigner(t, f)
+	checkDesignPredecessor(t, f, turn, root.ID)
+	if readDesignTurn(t, f, turn).RunID == turn.RunID || readDesignTurn(t, f, steer).RunID != 0 {
+		t.Fatal("steer overtook the interrupted input or old run was reused")
+	}
+	req := readDesignRequest(t, requests)
+	requireText(t, req.Items[len(req.Items)-1].Text, "interrupted input")
+	if strings.Contains(briefJSON(req.Items), steer.Text) || strings.Contains(briefJSON(req.Items), queued.Text) {
+		t.Fatal("waiting inputs reached interrupted input's new run")
+	}
+	f.tick()
+	finishDesigner(t, f)
+	checkDesignPredecessor(t, f, steer, turn.ID)
+	readDesignRequest(t, requests)
+	steer = readDesignTurn(t, f, steer)
+	// Check the final tail and fresh history, not merely the first retry's answer.
+	designEvent(t, f, steer.RunID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: strings.Repeat("x", 400001)}}})
+	f.tick()
+	finishDesigner(t, f)
+	checkDesignPredecessor(t, f, queued, steer.ID)
+	req = readDesignRequest(t, requests)
+	if len(req.Items) != 1 {
+		t.Fatal("expected fresh history after restart")
+	}
+	requireText(t, req.Items[0].Text, root.Text, "\n"+turn.Text+"\n", "\n"+steer.Text+"\n", queued.Text)
+	if strings.Index(req.Items[0].Text, "\n"+turn.Text+"\n") > strings.Index(req.Items[0].Text, "\n"+steer.Text+"\n") {
+		t.Fatal("fresh history is not in execution order")
+	}
+}
+
+func TestDesignerQueueProviderRestart(t *testing.T) {
+	t.Parallel()
+	for _, kind := range []graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected} {
+		t.Run(string(kind), func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "retry provider input")
+			queued := waitingDesign(t, f, turn.ChatID, "paused queued input", nil)
+			f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				if kind == graph.ProviderUnavailable {
+					return codex.Response{}, codex.ErrProviderUnavailable
+				}
+				return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "rejected"}
+			})
+			f.tick()
+			finishDesigner(t, f)
+			turn = readDesignTurn(t, f, turn)
+			run, err := f.db.LastRun(f.ctx, designRef(), "design")
+			if err != nil || run.Status != "failed" || run.Failure != kind || turn.Answer != "" || turn.Error != "" {
+				t.Fatal("wrong provider failure boundary", run, turn, err)
+			}
+			reopenDesignQueue(t, f)
+			row := readDesignDelivery(t, f, turn)
+			pending, err := f.db.PendingDesignTurn(f.ctx)
+			if err != nil || row.Delivery != "ready" || pending == nil || pending.ID != turn.ID {
+				t.Fatal("reopen stranded an accepted provider retry", row, pending, err)
+			}
+			requests := queueRequests(t, f)
+			f.tick()
+			finishDesigner(t, f)
+			row = readDesignDelivery(t, f, turn)
+			if row.RunID == turn.RunID || row.Answer == "" || row.PreviousTurnID != nil {
+				t.Fatal("retry lost the original execution position", row)
+			}
+			req := readDesignRequest(t, requests)
+			requireText(t, req.Items[0].Text, "# Message\n"+turn.Text)
+			if strings.Contains(briefJSON(req.Items), queued.Text) {
+				t.Fatal("paused queue leaked into retry")
+			}
+			assertWaitingDesign(t, f, queued)
+			promoteDesign(t, f, queued)
+			f.tick()
+			finishDesigner(t, f)
+			checkDesignPredecessor(t, f, queued, turn.ID)
+			req = readDesignRequest(t, requests)
+			requireText(t, req.Items[len(req.Items)-1].Text, queued.Text)
+		})
+	}
+}
+
 func TestDesignerQueueRestart(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
