@@ -153,6 +153,13 @@ func consoleJSON(w http.ResponseWriter, value any, err error, code int) {
 }
 
 func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
+	if consoleDetailPath(r.URL.Path) {
+		return consoleProjectDetailAPI(r, s, project)
+	}
+	return consoleCurrentAPI(r, s, project)
+}
+
+func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
 	if r.URL.Path == "/api/compare" || r.URL.Path == "/api/compare/candidates" || compareReportPath(r.URL.Path, "/api/compare/report/") {
 		return consoleCompareAPI(r, s, time.Now())
 	}
