@@ -46,6 +46,10 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
+		if fixture == "console_project_route_test.mjs" {
+			data = []byte(strings.Replace(string(data), "const V=await import(views);", "const V=await import(views);const T=await import('"+tableURL+"');", 1))
+			data = []byte(strings.Replace(string(data), "{V,D:", "{V,T,D:", 1))
+		}
 		if err := os.WriteFile(filepath.Join(dir, fixture), data, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -54,6 +58,14 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 }
 
 func TestConsoleTableColumns(t *testing.T) {
+	runTableConsole(t, "columns")
+}
+
+func TestConsoleTableSizing(t *testing.T) {
+	runTableConsole(t, "sizing")
+}
+
+func runTableConsole(t *testing.T, mode string) {
 	projectHome(t)
 	dir, s := projectStore(t)
 	title := strings.Repeat("전체제목", 10)
@@ -66,7 +78,7 @@ func TestConsoleTableColumns(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	requireConsoleText(t, servedConsoleText(t, h, "/static/table.js"), "export function tableFrame", "goal:{label:'Goal',width:320}")
+	requireConsoleText(t, servedConsoleText(t, h, "/static/table.js"), "export function tableFrame", "goal:{label:'Goal',width:320,min:160}")
 	if !uiKnownPath("/static/table.js") {
 		t.Fatal("table module not routed")
 	}
@@ -80,6 +92,11 @@ func TestConsoleTableColumns(t *testing.T) {
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/table-change":
+			if r.URL.Query().Get("finish") == "1" {
+				ref := graph.TaskRef{GoalID: "g", ID: "b"}
+				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+				transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "fedcba9876543210"})
+			}
 			changes <- struct{}{}
 			w.WriteHeader(http.StatusNoContent)
 		case "/events":
@@ -103,7 +120,8 @@ func TestConsoleTableColumns(t *testing.T) {
 	})
 	server.Start()
 	defer server.Close()
-	output, err := exec.Command(node, "console_table_test.mjs", server.URL, t.TempDir()).CombinedOutput()
+	cmd := exec.Command(node, "console_table_test.mjs", server.URL, t.TempDir(), mode)
+	output, err := cmd.CombinedOutput()
 	t.Log(string(output))
 	if err != nil {
 		t.Fatal(err)

@@ -39,18 +39,33 @@ for(const folded of [true,false]) {
 assert.doesNotMatch(V.doneTable({rows:[],page:1,total:0}),/<table/);
 assert.match(V.doneTable({rows:[],page:1,total:0}),/0–0 \/ 0/);
 console.log('Column contracts: board 7 / Goal 3 / done 6; Goal 320px; row IDs, widths, colspan, folds, escaping, empty page OK');
+for(const screen of ['board','goals','done']) {
+ const keys=T.screens[screen==='done'?'done':'board'];
+ for(const id of keys) {
+  const load=value=>T.readWidths(screen,{getItem:()=>JSON.stringify({[id]:value,unknown:400})});
+  for(const value of [T.columns[id].min,T.maxWidth])assert.equal(load(value)[id],value);
+  for(const value of [T.columns[id].min-1,T.maxWidth+1,'320',null,true,{},[],NaN,Infinity,-Infinity])assert.deepEqual(load(value),{});
+ }
+ for(const text of ['{','[]','null','42','"bad"','{"unknown":320}','{"goal":1e999}'])assert.deepEqual(T.readWidths(screen,{getItem:()=>text}),{});
+ assert.deepEqual(T.readWidths(screen,{getItem(){throw new Error('disabled');}}),{});
+}
+Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw new Error('denied getter');}});
+assert.deepEqual(T.readWidths('board'),{});assert.match(T.tableFrame('board','board'),/width="320"/);
+delete globalThis.localStorage;
+assert.equal(T.storageKey('board'),T.storageKey('goals'));assert.notEqual(T.storageKey('board'),T.storageKey('done'));
+console.log('Sizing validation PASS: every column min/max, invalid numbers/types, unknown IDs, damaged JSON, storage getter/read exceptions, independent keys');
 
 let receiveDOM;
 async function browserDOM(profile,width,url) {
  const args=['--headless','--disable-gpu','--no-sandbox','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--force-device-scale-factor=1','--window-size=1600,1100','--user-data-dir='+join(profile,String(width)),url];
- for(const name of ['chromium','chromium-browser','google-chrome','chrome','msedge','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe','C:/Program Files/Google/Chrome/Application/chrome.exe']) {
+ for(const name of ['chromium','chromium-browser','google-chrome','chrome','C:/Program Files/Google/Chrome/Application/chrome.exe','msedge','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']) {
   const child=spawn(name,args,{stdio:['ignore','pipe','pipe']});
   const result=await new Promise((resolve,reject)=>{
-   let err='';const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+err));},40000);
+   let err='',reported;const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+err));},40000);
    child.stderr.on('data',data=>err+=data);
-   receiveDOM=value=>{clearTimeout(timer);resolve(value);child.kill();};
+   receiveDOM=value=>{reported=value;child.kill();};
    child.once('error',error=>{clearTimeout(timer);error.code==='ENOENT'?resolve(null):reject(error);});
-   child.once('close',code=>{clearTimeout(timer);reject(new Error('Browser exited before DOM result '+code+': '+err));});
+   child.once('close',code=>{clearTimeout(timer);reported?resolve(reported):reject(new Error('Browser exited before DOM result '+code+': '+err));});
   });
   if(!result)continue;
   assert.equal(result.status,'pass',result.error);
@@ -146,23 +161,120 @@ async function checkDOM(width) {
  check(wrap.scrollLeft>=left,'detail lost horizontal scroll');
  return metrics;
 }
+// Run real modules/DOM with dispatched events per the operator-approved contract.
+// OS input and OS capture remain post-landing observations, not synthetic claims.
+// The parent survives iframe reloads so restoration consumes newly created modules.
+async function checkSizing(restore=false) {
+ const frame=document.querySelector('iframe'), metrics=[];
+ const check=(value,message)=>{if(!value)throw new Error(message);};
+ const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Sizing wait timed out: '+predicate);};
+ const $=s=>frame.contentDocument.querySelector(s), w=()=>frame.contentWindow;
+ const h=(table,id)=>$(table+' [data-size="'+id+'"]');
+ const col=(table,id)=>Math.round(h(table,id).closest('th').getBoundingClientRect().width);
+ const boardKey='theora.table.board',doneKey='theora.table.done';
+ const stored=key=>JSON.parse(localStorage.getItem(key));
+ const warnings=[];let pointerTarget;
+ function listenWarnings() {
+  const original=w().console.warn;
+  w().console.warn=(...args)=>{warnings.push(args.join(' '));original(...args);};
+ }
+ async function mouse(type,x,y) {
+  const target=type==='mouseReleased'?pointerTarget.closest('table').querySelector('tr[data-task]'):pointerTarget;
+  target.dispatchEvent(new (w().PointerEvent)({mousePressed:'pointerdown',mouseMoved:'pointermove',mouseReleased:'pointerup'}[type],{bubbles:true,cancelable:true,pointerId:1001,clientX:x,clientY:y,button:0,buttons:type==='mouseReleased'?0:1}));
+  if(type==='mouseReleased')target.dispatchEvent(new (w().MouseEvent)('click',{bubbles:true,cancelable:true,button:0}));
+ }
+ async function key(type,key,modifiers=0){frame.contentDocument.activeElement.dispatchEvent(new (w().KeyboardEvent)(type==='keyDown'?'keydown':'keyup',{key,bubbles:true,cancelable:true,shiftKey:modifiers===8}));}
+ async function press(el,value,modifiers=0){el.focus();await key('keyDown',value,modifiers);await key('keyUp',value,modifiers);}
+ async function start(el) {
+  pointerTarget=el;el.scrollIntoView({block:'nearest',inline:'nearest'});const r=el.getBoundingClientRect(),x=r.x+r.width/2,y=r.y+r.height/2;
+  await mouse('mousePressed',x,y);
+  check(el.closest('table').hasAttribute('data-sizing'),'drag did not start');check(el===frame.contentDocument.activeElement,'handle not focused');
+  return {x,y};
+ }
+ async function reload(path='/tasks?view=status') {
+  const before=frame.contentDocument;frame.src=path;
+  await wait(()=>frame.contentDocument!==before && $('#board tr[data-task]'));listenWarnings();
+ }
+ async function refresh(finish=false) {
+  let reads=0,pending=0;const win=w(),original=win.fetch;
+  win.fetch=async(...args)=>{reads++;pending++;try{return await original(...args);}finally{pending--;}};
+  await fetch('/table-change'+(finish?'?finish=1':''));await wait(()=>reads>=3 && pending===0);
+  await new Promise(r=>setTimeout(r,100));win.fetch=original;
+ }
+ await wait(()=>$('#board tr[data-task]'));listenWarnings();
+ if(restore) {
+  const present=localStorage.getItem(boardKey)!==null;
+  if(present)check(col('#board','goal')===410 && col('#board','title')===210 && stored(doneKey).goal===380,'reopened profile restored wrong widths');
+  return [{browserRestart:present?'restored 410/210; done 380':'UNVERIFIED: headless profile did not retain storage; same-page reload/rerender verified in preceding run',osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'}];
+ }
+ localStorage.removeItem(boardKey);localStorage.removeItem(doneKey);await reload();
+ let el=h('#board','goal'),p=await start(el);
+ await mouse('mouseMoved',p.x+90,p.y);check(col('#board','goal')===410,'drag preview');
+ check(localStorage.getItem(boardKey)===null,'drag saved before end');
+ await refresh();check(h('#board','goal')===el && el.closest('table').hasAttribute('data-sizing'),'refresh removed active board handle');
+ await mouse('mouseReleased',p.x+90,p.y+70);
+ check(stored(boardKey).goal===410 && $('#detail').hidden,'drag not saved or opened Task');
+ await reload();check(col('#board','goal')===410,'drag reload lost width');
+ el=h('#board','title');await press(el,'ArrowRight');check(stored(boardKey).title>=330,'keyboard not saved');const title=stored(boardKey).title;
+ check(el.getAttribute('role')==='separator'&&el.getAttribute('aria-orientation')==='vertical'&&Number(el.getAttribute('aria-valuenow'))===title,'separator aria');
+ await reload();check(col('#board','title')===title,'keyboard reload lost width');
+ $('[data-board-view="goals"]').click();await wait(()=>$('#goal-board tr[data-task]'));
+ check(col('#goal-board','title')===title,'Goal board did not share width');
+ await press(h('#goal-board','title'),'Home');check(stored(boardKey).title===160,'minimum key boundary');
+ await press(h('#goal-board','title'),'ArrowLeft');check(stored(boardKey).title===160,'minimum clamp');
+ await press(h('#goal-board','title'),'End');check(stored(boardKey).title===1600,'maximum key boundary');
+ await press(h('#goal-board','title'),'ArrowRight');check(stored(boardKey).title===1600,'maximum clamp');
+ await press(h('#goal-board','title'),'Home');await press(h('#goal-board','title'),'ArrowRight',8);
+ check(stored(boardKey).title===210,'Shift keyboard step');
+ await reload();el=h('#board','goal');const before=localStorage.getItem(boardKey);p=await start(el);
+ await mouse('mouseMoved',p.x+40,p.y);await key('keyDown','Escape');await key('keyUp','Escape');await mouse('mouseReleased',p.x+40,p.y+70);
+ check(col('#board','goal')===410 && localStorage.getItem(boardKey)===before && $('#detail').hidden,'Escape committed or clicked Task');
+ p=await start(el);await mouse('mouseMoved',p.x+60,p.y);
+ el.dispatchEvent(new (w().PointerEvent)('pointercancel',{bubbles:true,pointerId:1001}));await mouse('mouseReleased',p.x+60,p.y);
+ check(!el.closest('table').hasAttribute('data-sizing') && col('#board','goal')===410 && localStorage.getItem(boardKey)===before,'pointer cancel committed');
+ p=await start(el);await mouse('mouseMoved',p.x+30,p.y);el.dispatchEvent(new (w().PointerEvent)('lostpointercapture',{bubbles:true,pointerId:1001}));await mouse('mouseMoved',p.x+31,p.y);await mouse('mouseReleased',p.x+31,p.y);
+ check(col('#board','goal')===410 && localStorage.getItem(boardKey)===before,'capture loss committed');
+ $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
+ check(col('.done-table','goal')===320,'done shared board Goal');
+ el=h('.done-table','goal');p=await start(el);await mouse('mouseMoved',p.x+50,p.y);
+ await refresh(true);check(h('.done-table','goal')===el && el.closest('table').hasAttribute('data-sizing'),'changed done refresh removed active handle');
+ check($('.done-table').querySelectorAll('tr[data-task]').length===1,'done redraw not deferred');
+ await mouse('mouseReleased',p.x+50,p.y);await wait(()=>$('.done-table').querySelectorAll('tr[data-task]').length===2);
+ check(col('.done-table','goal')===370 && stored(doneKey).goal===370 && stored(boardKey).goal===410,'done independent save');
+ check($('#detail').hidden,'resize generated task click');
+ await press(h('.done-table','goal'),'ArrowRight');check(stored(doneKey).goal===380,'done keyboard');
+ await reload();check(col('#board','goal')===410 && col('#board','title')===210,'board widths changed from done');
+ const boardSaved=localStorage.getItem(boardKey),doneSaved=localStorage.getItem(doneKey);
+ frame.width=390;await wait(()=>w().innerWidth===390);await refresh();check(col('#board','goal')===410,'narrow clamped saved width');
+ frame.width=1440;await wait(()=>w().innerWidth===1440);await reload();
+ check(col('#board','goal')===410 && localStorage.getItem(boardKey)===boardSaved && localStorage.getItem(doneKey)===doneSaved,'narrow layout overwrote storage');
+ // A failing write uses the default read path rather than keeping an unsaved width.
+ localStorage.removeItem(boardKey);await reload();
+ const proto=w().Storage.prototype,set=proto.setItem;proto.setItem=function(){throw new Error('fixture storage denied');};
+ await press(h('#board','goal'),'ArrowRight');check(col('#board','goal')===320 && localStorage.getItem(boardKey)===null,'storage write exception did not use default');proto.setItem=set;
+ localStorage.setItem(boardKey,boardSaved);await reload();check(col('#board','goal')===410 && col('#board','title')===210,'final reload restore');
+ const row=$('#board tr[data-task]');row.dispatchEvent(new (w().PointerEvent)('pointerdown',{bubbles:true,button:0,pointerId:1001}));row.click();
+ await wait(()=>!$('#detail').hidden && $('#detail-facts h2'));$('#close-detail').click();check($('#detail').hidden,'normal Task click broken after resize');
+ metrics.push({drag:410,doneDrag:370,doneKeyboard:380,sharedTitle:210,narrow:390,desktop:1440,checks:'dispatched PointerEvent/KeyboardEvent; Escape/pointercancel/lostpointercapture event, changed SSE deferral, no resize Task click, normal Task click, reload/rerender, independent storage, storage write exception',captureWarnings:warnings,osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'});
+ return metrics;
+}
 if(process.argv[2]) {
- const origin=new URL(process.argv[2]);let width=1440;
+ const origin=new URL(process.argv[2]), sizing=process.argv[4]==='sizing';let width=1440,restore=false;
  const proxy=createServer((req,res)=>{
   if(req.url==='/table-host') {
    res.setHeader('Content-Type','text/html');
-   res.end(`<iframe title="Console test viewport" width="${width}" height="900" frameborder="0" src="/tasks"></iframe>`);return;
+   res.end(`<iframe title="Console test viewport" width="${width}" height="900" frameborder="0" src="/tasks?view=status"></iframe>${sizing?'<script type="module" src="/table-check.js"></script>':''}`);return;
   }
   if(req.url==='/table-result') {
    let body='';req.on('data',data=>body+=data);req.on('end',()=>{res.end('OK');receiveDOM(JSON.parse(body));});return;
   }
   if(req.url==='/table-check.js') {
    res.setHeader('Content-Type','text/javascript');
-   res.end(`let result;try{const metrics=await (${checkDOM})(${width});result={status:'pass',browser:navigator.userAgent,viewport:innerWidth,metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/table-result',{method:'POST',body:JSON.stringify(result)});`);return;
+   res.end(`let result;try{const metrics=await (${sizing?checkSizing:checkDOM})(${sizing?restore:width});result={status:'pass',browser:navigator.userAgent,viewport:${sizing?'document.querySelector("iframe").contentWindow.innerWidth':'innerWidth'},metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/table-result',{method:'POST',body:JSON.stringify(result)});`);return;
   }
   const upstream=request(new URL(req.url,origin),{method:req.method,headers:{...req.headers,host:origin.host}},response=>{
    res.writeHead(response.statusCode,response.headers);
-   if(response.headers['content-type']?.startsWith('text/html')) {
+   if(!sizing && response.headers['content-type']?.startsWith('text/html')) {
     let html='';response.on('data',data=>html+=data);response.on('end',()=>res.end(html.replace('</body>','<script type="module" src="/table-check.js"></script></body>')));
    } else response.pipe(res);
   });
@@ -171,6 +283,7 @@ if(process.argv[2]) {
  await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
  console.log('DOM environment:',process.platform,process.version,'temporary store; ephemeral HTTP/SSE proxy; isolated browser profile');
  try {
-  for(width of [1440,1024,390])await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);
+  for(width of sizing?[1440]:[1440,1024,390])await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);
+  if(sizing){restore=true;await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);}
  } finally {proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
 }

@@ -1,5 +1,6 @@
 import * as V from '/static/views.js';
 import * as D from '/static/design.js';
+import * as T from '/static/table.js';
 const $ = id => document.getElementById(id);
 const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null,compareData:null,compareForm:null,compareModels:null};
 Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',goalFilter:'',signalAgain:false});
@@ -83,6 +84,7 @@ function applyRoute(firstSend=null) {
  $('page-tools').hidden=!['tasks','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
+ state.tablePending=false;tableSizing.cancel();
  if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;
  $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a'))link.classList.toggle('active',link.textContent.includes(titles[screen]));
@@ -493,8 +495,14 @@ async function view(serial,redraw=false) {
   const data=await get('/api/project-done?'+new URLSearchParams({project:state.project,q:state.query,page:String(state.page)}));
   if (serial!==state.serial) return;
   state.projects=data.projects;state.browse=data;browseHeader(data);syncPolling();
+  if(tableSizing.active){state.tablePending=true;return;}
   const html=V.doneTable(data);
-  if(!$('prev') || html!==state.doneHTML){$('content').innerHTML=html;state.doneHTML=html;}
+  if(!$('prev') || html!==state.doneHTML) {
+   const col=document.activeElement?.dataset.size, left=$('content').querySelector('.table-scroll')?.scrollLeft||0;
+   $('content').innerHTML=html;state.doneHTML=html;
+   if(col)$('content').querySelector(`[data-size="${col}"]`)?.focus({preventScroll:true});
+   const wrap=$('content').querySelector('.table-scroll');if(wrap)wrap.scrollLeft=left;
+  }
   markSelected();
   $('prev').onclick=()=>{state.page--;navigate(listPath('/done'));};$('next').onclick=()=>{state.page++;navigate(listPath('/done'));};await routeDetail();return;
  }
@@ -1401,6 +1409,11 @@ async function sendAction(action,button) {
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }
+const tableSizing=T.bindSizing(document,()=>{
+ if(screen!=='done')return;
+ if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
+ else if(state.browse)state.doneHTML=V.doneTable(state.browse);
+});
 document.addEventListener('click',event=>{
  if(state.dragged){state.dragged=false;event.preventDefault();return;}
  const link=event.target.closest('a[href]');
