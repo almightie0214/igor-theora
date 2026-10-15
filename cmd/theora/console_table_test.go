@@ -57,6 +57,30 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 	return dir
 }
 
+func TestConsoleProjectBoardDOM(t *testing.T) {
+	home := projectHome(t)
+	a, sa := projectStore(t)
+	b, sb := projectStore(t)
+	const spec = `{"id":"g","title":"Shared Goal","spec":"s","tasks":[{"id":"a","title":"Predecessor","spec":"s","touches":["a.txt"]},{"id":"b","title":"needle-target","spec":"s","touches":["b.txt"],"deps":["a"]},{"id":"c","title":"Unrelated","spec":"s","touches":["c.txt"]}]}`
+	addSeqGoal(t, sa, spec)
+	addSeqGoal(t, sb, spec)
+	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.Handler = uiHandler(sa, a, server.Listener.Addr().String(), "127.0.0.1:1")
+	server.Start()
+	defer server.Close()
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "console_table_test.mjs", server.URL, t.TempDir(), "projects")
+	output, err := cmd.CombinedOutput()
+	t.Log(string(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConsoleTableColumns(t *testing.T) {
 	runTableConsole(t, "columns")
 }

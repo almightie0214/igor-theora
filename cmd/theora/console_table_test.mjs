@@ -292,8 +292,60 @@ async function checkDoneDisplay(width) {
  if(width===390)check(wrap.scrollLeft>0,'narrow done table inaccessible');
  return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM selected/expanded/direct detail reload/closed; absolute completion and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft}];
 }
+async function checkProjectBoard(width) {
+ const frame=document.querySelector('iframe'), w=()=>frame.contentWindow, doc=()=>frame.contentDocument, $=s=>doc().querySelector(s);
+ const check=(value,message)=>{if(!value)throw new Error(message);};
+ const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Project DOM wait timed out: '+predicate);};
+ await wait(()=>$('#board tr[data-task]'));
+ if(doc().body.classList.contains('collapsed'))$('#collapse').click();
+ const {projects}=await (await w().fetch('/api/projects')).json();
+ check(projects.length===2,'requires two registered project fixtures');
+ const metrics=[];
+ for(const theme of ['light','dark']) {
+  doc().documentElement.dataset.theme=theme;
+  for(const selected of [projects[0].id,projects[1].id,'']) {
+   const filter=$('#project-filter');filter.value=selected;filter.dispatchEvent(new (w().Event)('change',{bubbles:true}));
+   await wait(()=>new URL(w().location.href).searchParams.get('project')===selected && $('#project-filter').value===selected && [...doc().querySelectorAll('#board tr[data-task]')].length===(selected?4:8));
+   const links=[...doc().querySelectorAll('#project-list a')];
+   check(links.length===2,'missing sidebar projects');
+   for(const link of links) {
+    const active=new URL(link.href).searchParams.get('project')===selected, style=w().getComputedStyle(link);
+    check(link.classList.contains('active')===active,'sidebar selection disagrees with filter');
+    check(style.color===w().getComputedStyle($('#title')).getPropertyValue('color') || active,'inactive project has accent color');
+    if(active) {
+     const peer=links.find(x=>x!==link), plain=w().getComputedStyle(peer);
+     check(style.backgroundColor!==plain.backgroundColor && style.color!==plain.color,'selected project has no visible style: '+theme);
+     check(style.backgroundColor!=='rgba(0, 0, 0, 0)','selected project background is transparent');
+    } else check(style.backgroundColor==='rgba(0, 0, 0, 0)','cleared project retains selection background');
+   }
+   check(doc().querySelectorAll('#project-list a.active').length===(selected?1:0),'whole scope did not clear project selection');
+   check($('#sidebar nav a[href="/tasks"]').classList.contains('active')===!selected,'whole scope navigation selection');
+   metrics.push({theme,selected: selected||'all',styles:links.map(link=>({active:link.classList.contains('active'),background:w().getComputedStyle(link).backgroundColor,color:w().getComputedStyle(link).color}))});
+  }
+ }
+ // Consume the real searched API in the shipped controller and graph renderer.
+ const source=projects[1].id, link=[...doc().querySelectorAll('#project-list a')].find(a=>new URL(a.href).searchParams.get('project')===source);
+ link.click();await wait(()=>$('#project-filter').value===source && new URL(w().location.href).searchParams.get('project')===source);
+ const search=$('#search');search.value='needle-target';search.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ await wait(()=>doc().querySelectorAll('#board tr[data-task]').length===1);
+ check($('#board tr[data-task]').dataset.task===source+'/g/b','state board includes graph context');
+ check($('#counts [data-count="pending"] strong').textContent==='1' && $('#counts [data-count="ready"] strong').textContent==='0','counts include graph context');
+ const data=await (await w().fetch('/api/project-board?'+new URLSearchParams({project:source,q:'needle-target'}))).json();
+ check(data.tasks.length===1 && data.tasks[0].id==='b' && data.goal_tasks.length===1,'API search results widened');
+ const graph=data.graph_sources[0];
+ check(graph.project===source && graph.graph_tasks.length===1 && graph.graph_tasks[0].id==='a','API lost same-Goal direct predecessor');
+ check(graph.tasks[0].depth===1 && graph.graph_tasks[0].depth===0,'API depth ignores predecessor');
+ $('[data-board-view="graph"]').click();await wait(()=>$('.graph-node[data-task="'+source+'/g/b"]'));
+ const a=$('.graph-node[data-task="'+source+'/g/a"]'),b=$('.graph-node[data-task="'+source+'/g/b"]');
+ check(a && b && doc().querySelectorAll('.graph-node').length===2,'searched graph lost predecessor or widened scope');
+ check(!a.classList.contains('match') && b.classList.contains('match'),'search/context styling differs');
+ check(Number(a.parentElement.getAttribute('x'))<Number(b.parentElement.getAttribute('x')),'graph depth columns collapsed');
+ check(doc().querySelectorAll('.graph-edge:not(.tip)').length===1 && $('.graph-edge.tip[marker-end]'),'same-Goal dependency edge absent');
+ metrics.push({source,search:'needle-target',tasks:data.tasks.map(t=>t.id),context:graph.graph_tasks.map(t=>t.id),depths:[graph.graph_tasks[0].depth,graph.tasks[0].depth],nodes:2,edges:1});
+ return metrics;
+}
 if(process.argv[2]) {
- const origin=new URL(process.argv[2]), done=process.argv[4]==='done', sizing=process.argv[4]==='sizing'||done;let width=1440,restore=false;
+ const origin=new URL(process.argv[2]), projects=process.argv[4]==='projects', done=process.argv[4]==='done', sizing=process.argv[4]==='sizing'||done||projects;let width=1440,restore=false;
  const proxy=createServer((req,res)=>{
   if(req.url==='/table-host') {
    res.setHeader('Content-Type','text/html');
@@ -304,7 +356,7 @@ if(process.argv[2]) {
   }
   if(req.url==='/table-check.js') {
    res.setHeader('Content-Type','text/javascript');
-   res.end(`let result;try{const metrics=await (${done?checkDoneDisplay:sizing?checkSizing:checkDOM})(${sizing&&!done?restore:width});result={status:'pass',browser:navigator.userAgent,viewport:${sizing?'document.querySelector("iframe").contentWindow.innerWidth':'innerWidth'},metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/table-result',{method:'POST',body:JSON.stringify(result)});`);return;
+   res.end(`let result;try{const metrics=await (${projects?checkProjectBoard:done?checkDoneDisplay:sizing?checkSizing:checkDOM})(${sizing&&!done&&!projects?restore:width});result={status:'pass',browser:navigator.userAgent,viewport:${sizing?'document.querySelector("iframe").contentWindow.innerWidth':'innerWidth'},metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/table-result',{method:'POST',body:JSON.stringify(result)});`);return;
   }
   const upstream=request(new URL(req.url,origin),{method:req.method,headers:{...req.headers,host:origin.host}},response=>{
    res.writeHead(response.statusCode,response.headers);
@@ -318,6 +370,6 @@ if(process.argv[2]) {
  console.log('DOM environment:',process.platform,process.version,'temporary store; ephemeral HTTP/SSE proxy; isolated browser profile');
  try {
   for(width of sizing&&!done?[1440]:[1440,1024,390])await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);
-  if(sizing&&!done){restore=true;await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);}
+  if(sizing&&!done&&!projects){restore=true;await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);}
  } finally {proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
 }
