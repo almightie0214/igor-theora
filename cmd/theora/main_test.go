@@ -36,7 +36,7 @@ func testWakeAddress(t *testing.T) string {
 
 func TestProjectAddRefusesExisting(t *testing.T) {
 	t.Parallel()
-	dir := t.TempDir()
+	dir := outsideRepoDir(t)
 	code, _, stderr := invoke(t, dir, "project", "add", dir)
 	if code != 0 {
 		t.Fatalf("init: %d %s", code, stderr)
@@ -128,9 +128,7 @@ func TestRunControlFlags(t *testing.T) {
 func TestLoginProviderFlag(t *testing.T) {
 	t.Parallel()
 	project, cwd := t.TempDir(), t.TempDir()
-	if code, _, stderr := invoke(t, cwd, "project", "add", project); code != 0 {
-		t.Fatalf("init: %d %s", code, stderr)
-	}
+	configProject(t, project)
 	configDir := filepath.Join(project, ".theora", "config")
 	for _, name := range []string{"codex", "claude"} {
 		writeTestFile(t, filepath.Join(configDir, name+"-auth.json"), name+" credentials")

@@ -97,7 +97,7 @@ func TestRunStartsWithoutJudgeKey(t *testing.T) {
 }
 
 func TestProjectAddOmitsJudge(t *testing.T) {
-	root := t.TempDir()
+	root := outsideRepoDir(t)
 	code, _, stderr := invoke(t, root, "project", "add", root)
 	if code != 0 {
 		t.Fatal(code, stderr)

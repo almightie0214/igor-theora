@@ -342,7 +342,7 @@ func checkShownWriteAccess(t *testing.T, h http.Handler, body string) {
 }
 
 func TestProjectAddShownModels(t *testing.T) {
-	dir := t.TempDir()
+	dir := outsideRepoDir(t)
 	if code, _, stderr := invoke(t, dir, "project", "add", dir); code != 0 {
 		t.Fatal(stderr)
 	}
