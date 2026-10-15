@@ -195,6 +195,38 @@ func startSelectedReview(t *testing.T, s *Store) (graph.TaskRef, int64, time.Tim
 	return r, id, at
 }
 
+func TestGoalReviewRunInterrupt(t *testing.T) {
+	t.Parallel()
+	s, _ := newExecutionStore(t)
+	r, id, at := startSelectedReview(t, s)
+	ctx := context.Background()
+	usage := Usage{Input: 31, Output: 7, CachedInput: 11}
+	if err := s.InterruptGoalReviewRun(ctx, id, Usage{Input: -1}); err == nil {
+		t.Fatal("negative usage accepted")
+	}
+	if err := s.InterruptGoalReviewRun(ctx, 0, usage); err == nil {
+		t.Fatal("missing run accepted")
+	}
+	if err := s.InterruptGoalReviewRun(ctx, id, usage); err != nil {
+		t.Fatal(err)
+	}
+	run, err := s.LastRun(ctx, r, "goal_review")
+	if err != nil || run.Status != "running" || run.Failure != graph.Interrupted || run.Usage != usage || !run.FinishedAt.IsZero() {
+		t.Fatalf("interruption lost durable ownership or usage: %+v %v", run, err)
+	}
+	checkExecutionSelected(t, s, "g", r.ID, true, 1)
+	if err := s.FinishRun(ctx, id, "succeeded", "", `{"verdict":"pass"}`, usage, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.InterruptGoalReviewRun(ctx, id, Usage{Input: 99}); err == nil {
+		t.Fatal("closed PASS overwritten")
+	}
+	run, err = s.LastRun(ctx, r, "goal_review")
+	if err != nil || run.Status != "succeeded" || run.Usage != usage || run.Result != `{"verdict":"pass"}` {
+		t.Fatalf("PASS changed: %+v %v", run, err)
+	}
+}
+
 func TestGoalReviewRunStop(t *testing.T) {
 	for _, immediate := range []bool{false, true} {
 		t.Run(fmt.Sprint(immediate), func(t *testing.T) {

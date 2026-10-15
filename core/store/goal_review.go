@@ -117,6 +117,17 @@ func (s *Store) CompleteReviewedTask(ctx context.Context, goal, task, commit str
 	return s.ApplyTransition(ctx, graph.TaskRef{GoalID: goal, ID: task}, tr, now)
 }
 
+// InterruptGoalReviewRun records completed snapshot cleanup and usage without
+// releasing durable ownership. Collection or Reset decides paused versus ready
+// from the stored execution selection before closing this interrupted run.
+func (s *Store) InterruptGoalReviewRun(ctx context.Context, id int64, usage Usage) error {
+	if err := checkRunFinish("interrupted", graph.Interrupted, usage); err != nil {
+		return err
+	}
+	res, err := s.db.ExecContext(ctx, `UPDATE runs SET failure='interrupted',input_tokens=?,output_tokens=?,cached_input_tokens=?,model=`+runModelSQL+` WHERE id=? AND stage='goal_review' AND attempt=0 AND status='running'`, usage.Input, usage.Output, usage.CachedInput, id)
+	return affected(res, err, "mark interrupted Goal review")
+}
+
 // StopGoalReviewRun is called only after the owned review worker and cleanup
 // finish. Keep the open run as ownership evidence until pause and close commit
 // together; neither lifecycle write changes the latest execution selection.

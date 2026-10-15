@@ -450,6 +450,71 @@ func testGoalReviewResetPass(t *testing.T) {
 	}
 }
 
+func TestGoalReviewStopBeforePoll(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"collect", "reset"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			testGoalReviewStopBeforePoll(t, mode)
+		})
+	}
+}
+
+func testGoalReviewStopBeforePoll(t *testing.T, mode string) {
+	f := newFixture(t, twoReviewTasks(), nil)
+	activateExecution(t, f)
+	selectExecution(t, f, "project", "start", "")
+	entered := make(chan struct{})
+	f.provider.set("goal-review/reviewer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n > 0 {
+			return passReview(), nil
+		}
+		close(entered)
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.until(func() bool { return f.provider.count("goal-review/reviewer") == 1 })
+	awaitSignal(t, entered)
+	j := f.e.goalReview
+	selectExecution(t, f, "task", "stop", "g1/goal-review")
+	f.cancel() // Parent exits before any poll can observe the saved stop.
+	f.waitJobs()
+	j.mu.Lock()
+	stopped := j.userStop
+	j.mu.Unlock()
+	if stopped {
+		t.Fatal("fixture already polled the stop")
+	}
+	f.ctx, f.cancel = context.WithCancel(context.Background())
+	t.Cleanup(f.cancel)
+	if task := f.task("goal-review"); task.Status != graph.ReadyStatus || task.Attempt != 0 {
+		t.Fatalf("fixture already finalized interruption: %+v", task)
+	}
+	path := filepath.Join(f.dir, ".theora", "worktrees", "release")
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("worker did not finish snapshot cleanup: %v", err)
+	}
+	if mode == "reset" {
+		f.e = New(f.deps)
+		if err := f.e.Reset(f.ctx); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		f.tick() // Last collection after the old parent has been cancelled.
+	}
+	runs := f.runs("goal-review")
+	if task := f.task("goal-review"); task.Status != graph.Paused || task.Attempt != 0 || len(runs) != 1 || runs[0].Status != "interrupted" {
+		t.Fatalf("saved stop lost after parent exit: %+v %+v", task, runs)
+	}
+	state, err := f.db.TaskExecution(f.ctx, graph.TaskRef{GoalID: "g1", ID: "goal-review"})
+	if err != nil || state.Selected || state.Generation != 2 {
+		t.Fatalf("finalization changed stop selection: %+v %v", state, err)
+	}
+	selectExecution(t, f, "task", "start", "g1/goal-review")
+	f.done()
+	checkGoalReviewRestart(t, f, false)
+}
+
 func TestGoalReviewStopCleanupFailure(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, twoReviewTasks(), nil)

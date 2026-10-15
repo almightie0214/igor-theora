@@ -128,18 +128,30 @@ func (e *Engine) pollGoalReview(parent context.Context, r graph.TaskRef, j *back
 	if err != nil {
 		return err
 	}
+	j.mu.Lock()
 	if !state.Selected {
-		j.mu.Lock()
 		j.userStop = true
-		j.mu.Unlock()
+	}
+	stopped := j.userStop
+	j.mu.Unlock()
+	if stopped {
 		j.cancel()
 	}
 	run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
 	if err != nil {
 		return err
 	}
-	if run.ID == j.runID && run.Status == "succeeded" {
+	if run.ID != j.runID {
+		return nil
+	}
+	if run.Status == "succeeded" {
 		_, err = e.applyGoalReview(ctx, r, run)
+	}
+	if run.Status == "running" && run.Failure == graph.Interrupted {
+		if stopped {
+			return e.deps.Store.StopGoalReviewRun(ctx, run.ID, run.Usage, e.deps.Clock.Now())
+		}
+		return e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", run.Usage, e.deps.Clock.Now())
 	}
 	return err
 }
@@ -178,10 +190,10 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 			err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 		}
 	}
-	return e.finishGoalReview(ctx, a, j, result, err)
+	return e.finishGoalReview(ctx, a, result, err)
 }
 
-func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, j *backgroundJob, result agent.Result, err error) error {
+func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, result agent.Result, err error) error {
 	task, id := a.task, a.runID
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
@@ -217,17 +229,28 @@ func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, j *backg
 		data = string(encoded)
 	}
 	usage := store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
-	j.mu.Lock()
-	stopped := j.userStop
-	j.mu.Unlock()
-	if stopped && kind == graph.Interrupted {
-		if err := e.removeTaskTree(writeCtx, a.worktree, ""); err != nil {
-			return err // Keep the run open; never claim paused before cleanup.
-		}
-		return e.deps.Store.StopGoalReviewRun(writeCtx, id, usage, e.deps.Clock.Now())
+	if kind == graph.Interrupted {
+		return e.interruptGoalReview(writeCtx, a, usage)
 	}
 	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, usage, e.deps.Clock.Now())
 	return errors.Join(finishErr, e.removeTaskTree(writeCtx, a.worktree, ""))
+}
+
+func (e *Engine) interruptGoalReview(ctx context.Context, a *attemptState, usage store.Usage) error {
+	control, err := e.deps.Store.ExecutionControl(ctx)
+	if err != nil {
+		return err
+	}
+	if control.Contract == 1 {
+		if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
+			return err
+		}
+		// Keep durable ownership until collection or Reset reads the saved stop.
+		// Parent cancellation alone cannot decide the Task's final status.
+		return e.deps.Store.InterruptGoalReviewRun(ctx, a.runID, usage)
+	}
+	finishErr := e.deps.Store.FinishRun(ctx, a.runID, "interrupted", graph.Interrupted, "", usage, e.deps.Clock.Now())
+	return errors.Join(finishErr, e.removeTaskTree(ctx, a.worktree, ""))
 }
 
 func (e *Engine) resetGoalReview(ctx context.Context) error {
