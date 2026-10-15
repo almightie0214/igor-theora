@@ -125,6 +125,12 @@ func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignT
 	if err != nil {
 		return 0, err
 	}
+	// Queued rows alone do not occupy the composer, especially after Stop.
+	if input.Mode == "" || input.Mode == "send" {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns WHERE chat_id=? AND answer IS NULL AND error='' AND delivery IN ('ready','steer','running'))`, chat).Scan(&c.Pending); err != nil {
+			return 0, err
+		}
+	}
 	delivery, err := designInputDelivery(c.Pending, input.Mode)
 	if err != nil {
 		return 0, err
@@ -140,7 +146,7 @@ func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignT
 	if err = insertDesignAttachments(ctx, tx, id, input.Attachments); err != nil {
 		return 0, err
 	}
-	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), chat)
+	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=?,queue_paused=CASE WHEN ? THEN 0 ELSE queue_paused END WHERE id=?`, timestamp(at), input.Mode != "queue", chat)
 	return id, err
 }
 
@@ -192,7 +198,7 @@ func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, 
 }
 
 func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
-	turns, err := s.pendingDesignTurns(ctx, `t.answer IS NULL AND t.error='' AND t.delivery IN ('ready','running') AND EXISTS(SELECT 1 FROM design_chats c WHERE c.id=t.chat_id AND c.goal_id IS NULL) ORDER BY t.id LIMIT 1`)
+	turns, err := s.pendingDesignTurns(ctx, `t.id=(`+designDispatchCandidate+`) ORDER BY t.id LIMIT 1`)
 	if err != nil || len(turns) == 0 {
 		return nil, err
 	}
@@ -200,7 +206,7 @@ func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
 }
 
 func (s *Store) PendingDesignTurns(ctx context.Context) ([]DesignTurn, error) {
-	return s.pendingDesignTurns(ctx, `t.id IN (SELECT MIN(p.id) FROM design_turns p JOIN design_chats c ON c.id=p.chat_id WHERE p.answer IS NULL AND p.error='' AND p.delivery IN ('ready','running') AND c.goal_id IS NULL GROUP BY p.chat_id) ORDER BY t.id`)
+	return s.pendingDesignTurns(ctx, `t.id=(`+designDispatchCandidate+`) ORDER BY t.id`)
 }
 
 func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) (err error) {
@@ -253,8 +259,22 @@ func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string
 	if err = recordDesignExecution(ctx, tx, id, runID); err != nil {
 		return err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id); err != nil {
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
+	if err != nil {
 		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n != 0 {
+		var chat int64
+		if err = tx.QueryRowContext(ctx, `SELECT chat_id FROM design_turns WHERE id=?`, id).Scan(&chat); err != nil {
+			return err
+		}
+		if err = pauseDesignQueue(ctx, tx, chat); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

@@ -257,6 +257,7 @@ func TestDesignQueueClaimSnapshot(t *testing.T) {
 		t.Fatal(promoted)
 	}
 	designError(t, s.AnswerDesignTurn(ctx, turns[0].ID, firstRun, "done", DesignTurnMeta{}, at), nil)
+	designError(t, s.FinishRun(ctx, firstRun, "succeeded", "", "null", Usage{}, at), nil)
 	run := fieldRun(t, s, "design", "", true)
 	claimed, err := s.ClaimDesignQueue(ctx, chat, d.ID, 1, run, at)
 	designError(t, err, nil)
@@ -320,6 +321,7 @@ func TestDesignQueuePromoteAfterEnd(t *testing.T) {
 				if promoted.Delivery != "ready" {
 					t.Fatal(promoted)
 				}
+				designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
 				pending, err := s.PendingDesignTurns(ctx)
 				designError(t, err, nil)
 				if len(pending) != 1 || pending[0].ID != queued.ID {
@@ -398,6 +400,112 @@ func TestDesignQueueIntent(t *testing.T) {
 		designError(t, err, ErrDesignRequestChanged)
 	}
 	queueCounts(t, s, 1, 1, 2)
+}
+
+// All locks and ordering are rechecked after the advisory read, under writer authority.
+func TestDesignDispatchClaimRecheck(t *testing.T) {
+	for _, change := range []string{"priority", "active", "paused", "decision", "registering", "registered", "edit", "cancel"} {
+		t.Run(change, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			ctx, at := context.Background(), designAt()
+			chat, d := queuedTurn(t, s, "candidate")
+			_, turns := readDesignChat(t, s, chat)
+			designError(t, s.AnswerDesignTurn(ctx, turns[0].ID, 0, "done", DesignTurnMeta{}, at), nil)
+			pending, err := s.PendingDesignTurns(ctx)
+			designError(t, err, nil)
+			if len(pending) != 1 || pending[0].ID != d.ID {
+				t.Fatal(pending)
+			}
+			want := ErrDesignQueueChanged
+			switch change {
+			case "priority":
+				_, err = s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "explicit ready"}, at)
+			case "active":
+				_, err = s.ClaimDesignQueue(ctx, chat, d.ID, 0, fieldRun(t, s, "design", "", true), at)
+			case "paused":
+				err = s.PauseDesignQueue(ctx, chat)
+			case "decision":
+				_, err = s.db.Exec(`UPDATE design_turns SET decision='{}' WHERE id=?`, turns[0].ID)
+			case "registering":
+				_, err = s.db.Exec(`UPDATE design_chats SET registering_revision=1 WHERE id=?`, chat)
+				want = ErrDesignRegistering
+			case "registered":
+				_, err = s.db.Exec(`UPDATE design_chats SET goal_id=? WHERE id=?`, DesignGoal, chat)
+				want = ErrDesignChatRegistered
+			case "edit":
+				_, err = s.EditDesignQueue(ctx, chat, d.ID, 0, DesignTurnInput{Text: "edited"}, at)
+			case "cancel":
+				_, err = s.CancelDesignQueue(ctx, chat, d.ID, 0, at)
+			}
+			designError(t, err, nil)
+			_, err = s.ClaimDesignQueue(ctx, chat, d.ID, d.EditVersion, fieldRun(t, s, "design", "", true), at)
+			designError(t, err, want)
+		})
+	}
+}
+
+func TestDesignDispatchClaimRace(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "dispatch.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	other, err := Open(path)
+	designError(t, err, nil)
+	defer other.Close()
+	ctx, at := context.Background(), designAt()
+	chat, first := newDesignChat(t, s, "first", at)
+	runs := []int64{fieldRun(t, s, "design", "", true), fieldRun(t, s, "design", "", true)}
+	start, results := make(chan struct{}), make(chan error, 2)
+	for i, db := range []*Store{s, other} {
+		go func(db *Store, run int64) {
+			<-start
+			_, err := db.ClaimDesignQueue(ctx, chat, first, 0, run, at)
+			results <- err
+		}(db, runs[i])
+	}
+	close(start)
+	a, b := <-results, <-results
+	if a != nil {
+		a, b = b, a
+	}
+	designError(t, a, nil)
+	designError(t, b, ErrDesignQueueChanged)
+	turns, err := s.DesignDeliveries(ctx, chat)
+	designError(t, err, nil)
+	if turns[0].PreviousTurnID != nil || turns[0].EditVersion != 1 || turns[0].Delivery != "running" {
+		t.Fatal("duplicate claim changed execution root", turns)
+	}
+}
+
+func TestDesignDispatchPriority(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	chat := fieldChat(t, s)
+	// Insert in the reverse of dispatch order. Explicit source ids distinguish
+	// follow-ups from the old-format source transition.
+	var ids []int64
+	for _, kind := range []string{"review", "", "", "", "answer"} {
+		ids = append(ids, fieldTurn(t, s, chat, kind, 0, nil))
+	}
+	for i, delivery := range []string{"ready", "queued", "ready", "steer", "ready"} {
+		_, err := s.db.Exec(`UPDATE design_turns SET delivery=?,source_turn_id=? WHERE id=?`, delivery, ids[0], ids[i])
+		designError(t, err, nil)
+	}
+	for _, id := range []int64{ids[4], ids[3], ids[2], ids[1], ids[0]} {
+		pending, err := s.PendingDesignTurn(ctx)
+		designError(t, err, nil)
+		if pending == nil || pending.ID != id {
+			t.Fatal("wrong dispatch priority", pending, id)
+		}
+		run := fieldRun(t, s, designRunStage(pending.Kind), "", true)
+		_, err = s.ClaimDesignQueue(ctx, chat, id, 0, run, at)
+		designError(t, err, nil)
+		designError(t, s.AnswerDesignTurn(ctx, id, run, "done", DesignTurnMeta{}, at), nil)
+		designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+	}
 }
 
 func TestDesignQueueInvalid(t *testing.T) {

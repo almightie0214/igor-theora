@@ -331,11 +331,11 @@ func TestDesignPacketConversation(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, oneTask())
 	first := queueDesign(t, f, 0, "처음 사용자")
-	if err := f.db.AnswerDesignTurn(f.ctx, first.ID, 0, "처음 답", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
+	if err := f.db.AnswerDesignTurn(f.ctx, first.ID, seedDesignPosition(t, f, first), "처음 답", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	next := queueDesign(t, f, first.ChatID, "다음 사용자")
-	if err := f.db.FailDesignTurn(f.ctx, next.ID, 0, "실패한 턴", store.DesignTurnMeta{}); err != nil {
+	if err := f.db.FailDesignTurn(f.ctx, next.ID, seedDesignPosition(t, f, next), "실패한 턴", store.DesignTurnMeta{}); err != nil {
 		t.Fatal(err)
 	}
 	card := []byte(briefJSON(draftGoal("draft")))
@@ -343,6 +343,7 @@ func TestDesignPacketConversation(t *testing.T) {
 		t.Fatal(err)
 	}
 	current := queueDesign(t, f, first.ChatID, "현재 질문")
+	seedDesignPosition(t, f, current)
 	packet, _, err := f.e.designPacket(f.ctx, current, f.deps.Roles.Designer.ContextTokens)
 	if err != nil {
 		t.Fatal(err)
@@ -357,11 +358,12 @@ func TestDesignPacketConversation(t *testing.T) {
 	for i := 0; i < 6; i++ {
 		turn := queueDesign(t, f, first.ChatID, fmt.Sprintf("큰 턴 %d", i))
 		answer := fmt.Sprintf("큰 답 %d ", i) + strings.Repeat("가", 45000)
-		if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, 0, answer, store.DesignTurnMeta{}, f.clock.Now()); err != nil {
+		if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, seedDesignPosition(t, f, turn), answer, store.DesignTurnMeta{}, f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
 	}
 	current = queueDesign(t, f, first.ChatID, "마지막 메시지")
+	seedDesignPosition(t, f, current)
 	packet, _, err = f.e.designPacket(f.ctx, current, f.deps.Roles.Designer.ContextTokens)
 	if err != nil {
 		t.Fatal(err)

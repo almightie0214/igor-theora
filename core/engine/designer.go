@@ -45,6 +45,16 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 }
 
 func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) error {
+	deliveries, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
+	if err != nil {
+		return err
+	}
+	var delivery store.DesignDelivery
+	for _, d := range deliveries {
+		if d.ID == turn.ID {
+			delivery, turn = d, d.DesignTurn
+		}
+	}
 	task, err := e.deps.Store.Task(ctx, designRef())
 	if err != nil {
 		return err
@@ -72,7 +82,7 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 	if err != nil {
 		return err
 	}
-	if linked, err := e.linkDesigner(ctx, a, turn.ID); err != nil || !linked {
+	if linked, err := e.linkDesigner(ctx, a, delivery); err != nil || !linked {
 		return err
 	}
 	var slot *backgroundJob
@@ -268,6 +278,8 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 		case graph.ProviderUnavailable, graph.ProviderRejected:
 			if turn.Kind == "revise" {
 				writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
+			} else {
+				writeErr = e.deps.Store.PauseDesignQueue(ctx, turn.ChatID)
 			}
 		case graph.BudgetExhausted:
 			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, designBudgetLine, meta)

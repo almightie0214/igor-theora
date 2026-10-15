@@ -37,7 +37,7 @@ func readDesignRequest(t *testing.T, requests <-chan codex.Request) codex.Reques
 }
 
 func answerDesignInput(t *testing.T, f *fixture, turn store.DesignTurn) {
-	if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, 0, "지난 답", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
+	if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, seedDesignPosition(t, f, turn), "지난 답", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 }

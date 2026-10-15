@@ -13,7 +13,11 @@ import (
 )
 
 func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec) error {
-	chat, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	if err != nil {
+		return err
+	}
+	turns, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
 	if err != nil {
 		return err
 	}
@@ -133,12 +137,41 @@ func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, t
 	return out.String(), images, nil
 }
 
-// DesignChat returns turns in id order; retain that order for missed messages.
-func designPrevious(turns []store.DesignTurn, id int64) (store.DesignTurn, []store.DesignTurn) {
+// Walk durable execution links, not creation ids. Follow-up review results have
+// explicit sources; they may accompany a revise but never supply its conversation.
+func designHistory(turns []store.DesignDelivery, id int64) []store.DesignTurn {
+	byID := make(map[int64]store.DesignDelivery, len(turns))
+	for _, row := range turns {
+		byID[row.ID] = row
+	}
+	var backwards []store.DesignTurn
+	seen := make(map[int64]bool)
+	for row := byID[id]; row.ID != 0 && !seen[row.ID]; {
+		seen[row.ID] = true
+		if row.ID != id {
+			backwards = append(backwards, row.DesignTurn)
+		}
+		if row.Kind == "revise" && row.SourceTurnID != nil {
+			if review := byID[*row.SourceTurnID]; review.Kind == "review" && review.RunID > 0 {
+				backwards = append(backwards, review.DesignTurn)
+			}
+		}
+		if row.PreviousTurnID == nil {
+			break
+		}
+		row = byID[*row.PreviousTurnID]
+	}
+	for i, j := 0, len(backwards)-1; i < j; i, j = i+1, j-1 {
+		backwards[i], backwards[j] = backwards[j], backwards[i]
+	}
+	return backwards
+}
+
+func designPrevious(turns []store.DesignDelivery, id int64) (store.DesignTurn, []store.DesignTurn) {
 	var prior store.DesignTurn
 	var missed []store.DesignTurn
-	for _, row := range turns {
-		if row.Kind == "review" || row.ID >= id {
+	for _, row := range designHistory(turns, id) {
+		if row.Kind == "review" {
 			continue
 		}
 		if strings.HasPrefix(row.Error, "설계자가 답하지 못했습니다") {

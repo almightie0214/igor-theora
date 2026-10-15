@@ -131,6 +131,28 @@ func designDelivery(ctx context.Context, tx *sql.Tx, id int64) (DesignDelivery, 
 	return d, err
 }
 
+// DesignDeliveries reads admission and execution snapshots without changing the
+// chat-history DTO used by existing clients and old-format initialization.
+func (s *Store) DesignDeliveries(ctx context.Context, chat int64) (deliveries []DesignDelivery, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(tx, &err)
+	turns, err := designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id`, chat)
+	if err != nil {
+		return nil, err
+	}
+	for _, turn := range turns {
+		d := DesignDelivery{DesignTurn: turn}
+		if err = tx.QueryRowContext(ctx, `SELECT delivery,request_id,edit_version,accepts_choices,previous_turn_id,source_turn_id FROM design_turns WHERE id=?`, turn.ID).Scan(&d.Delivery, &d.RequestID, &d.EditVersion, &d.AcceptsChoices, &d.PreviousTurnID, &d.SourceTurnID); err != nil {
+			return nil, err
+		}
+		deliveries = append(deliveries, d)
+	}
+	return deliveries, tx.Commit()
+}
+
 func insertDesignAttachments(ctx context.Context, tx *sql.Tx, turn int64, files []DesignAttachment) error {
 	for _, a := range files {
 		if _, err := tx.ExecContext(ctx, `INSERT INTO design_attachments(turn_id,name,mime,size,data) VALUES(?,?,?,?,COALESCE(?,X''))`, turn, a.Name, a.Mime, len(a.Data), a.Data); err != nil {
@@ -155,7 +177,68 @@ func (s *Store) PromoteDesignQueue(ctx context.Context, chat, turn, version int6
 	return s.changeDesignQueue(ctx, chat, turn, version, "promote", DesignTurnInput{}, 0, at)
 }
 
-// ClaimDesignQueue is the versioned storage primitive; dispatch policy is separate.
+// Candidate selection is advisory. The writer repeats this query at claim time.
+// A linked open run owns the chat through cleanup, even after publishing its reply.
+const designDispatchCandidate = `SELECT p.id FROM design_turns p JOIN design_chats c ON c.id=p.chat_id
+ WHERE p.chat_id=t.chat_id AND p.answer IS NULL AND p.error='' AND p.delivery IN ('ready','queued','steer','running')
+ AND c.goal_id IS NULL AND c.registering_revision IS NULL AND c.registering_turn_id IS NULL
+ AND (c.queue_paused=0 OR p.delivery='running')
+ AND NOT EXISTS(SELECT 1 FROM design_turns q WHERE q.chat_id=c.id AND q.decision IS NOT NULL
+ AND NOT EXISTS(SELECT 1 FROM design_turns b WHERE b.kind='answer' AND b.source_turn_id=q.id))
+ ORDER BY CASE WHEN p.delivery='running' THEN -1 WHEN p.kind='answer' THEN 0 WHEN p.delivery='steer' THEN 1
+ WHEN p.kind IN ('review','revise') THEN 4 WHEN p.delivery='queued' THEN 3 ELSE 2 END,p.id LIMIT 1`
+
+func claimDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, version, run int64, at time.Time) (DesignDelivery, error) {
+	var active bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns a JOIN runs r ON r.id=a.run_id WHERE a.chat_id=? AND r.status='running')`, d.ChatID).Scan(&active); err != nil {
+		return d, err
+	}
+	if active {
+		return d, ErrDesignQueueChanged
+	}
+	var candidate sql.NullInt64
+	if err := tx.QueryRowContext(ctx, `SELECT (`+designDispatchCandidate+`) FROM design_turns t WHERE t.id=?`, d.ID).Scan(&candidate); err != nil {
+		return d, err
+	}
+	if !candidate.Valid || candidate.Int64 != d.ID || d.EditVersion != version {
+		return d, ErrDesignQueueChanged
+	}
+	var valid bool
+	if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM runs WHERE id=? AND goal_id=? AND task_id=? AND status='running' AND stage=?)`, run, DesignGoal, DesignTask, designRunStage(d.Kind)).Scan(&valid); err != nil {
+		return d, err
+	}
+	if !valid {
+		return d, errors.New("design claim requires an open matching run")
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET previous_turn_id=(SELECT last_design_turn_id FROM design_chats WHERE id=?) WHERE id=? AND run_id IS NULL`, d.ChatID, d.ID); err != nil {
+		return d, err
+	}
+	if d.Kind != "review" {
+		if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET last_design_turn_id=? WHERE id=?`, d.ID, d.ChatID); err != nil {
+			return d, err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='running',run_id=?,edit_version=edit_version+1 WHERE id=?`, run, d.ID); err != nil {
+		return d, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), d.ChatID); err != nil {
+		return d, err
+	}
+	d, err := designDelivery(ctx, tx, d.ID)
+	if err != nil {
+		return d, err
+	}
+	return d, tx.Commit()
+}
+
+func designRunStage(kind string) string {
+	if kind == "review" {
+		return "design_review"
+	}
+	return "design"
+}
+
+// ClaimDesignQueue rechecks admission locks, priority and ownership atomically.
 func (s *Store) ClaimDesignQueue(ctx context.Context, chat, turn, version, run int64, at time.Time) (DesignDelivery, error) {
 	if run <= 0 {
 		return DesignDelivery{}, errors.New("design claim requires a run")
@@ -182,6 +265,9 @@ func (s *Store) changeDesignQueue(ctx context.Context, chat, turn, version int64
 	if designQueueRepeated(d, version, action) {
 		return d, tx.Commit()
 	}
+	if action == "claim" {
+		return claimDesignQueue(ctx, tx, d, version, run, at)
+	}
 	if err = checkDesignQueue(d, version, action); err != nil {
 		return d, err
 	}
@@ -196,7 +282,7 @@ func (s *Store) changeDesignQueue(ctx context.Context, chat, turn, version int64
 	if n != 1 {
 		return d, ErrDesignQueueChanged
 	}
-	if err = writeDesignQueue(ctx, tx, d, action, input, run); err != nil {
+	if err = writeDesignQueue(ctx, tx, d, action, input); err != nil {
 		return d, err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), chat); err != nil {
@@ -209,7 +295,7 @@ func (s *Store) changeDesignQueue(ctx context.Context, chat, turn, version int64
 	return d, tx.Commit()
 }
 
-func writeDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, action string, input DesignTurnInput, run int64) error {
+func writeDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, action string, input DesignTurnInput) error {
 	delivery := d.Delivery
 	switch action {
 	case "edit":
@@ -225,6 +311,9 @@ func writeDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, action 
 	case "cancel":
 		delivery = "cancelled"
 	case "promote":
+		if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET queue_paused=0 WHERE id=?`, d.ChatID); err != nil {
+			return err
+		}
 		delivery = "ready"
 		var active bool
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns WHERE chat_id=? AND id<>? AND answer IS NULL AND error='' AND (delivery='running' OR run_id IS NOT NULL))`, d.ChatID, d.ID).Scan(&active); err != nil {
@@ -232,14 +321,6 @@ func writeDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, action 
 		}
 		if active {
 			delivery = "steer"
-		}
-	case "claim":
-		delivery = "running"
-		if err := recordDesignExecution(ctx, tx, d.ID, run); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET run_id=? WHERE id=?`, run, d.ID); err != nil {
-			return err
 		}
 	}
 	_, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery=? WHERE id=?`, delivery, d.ID)

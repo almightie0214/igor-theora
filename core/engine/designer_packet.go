@@ -18,7 +18,11 @@ const designFinish = "\n# Finish\n초안을 바꿨으면 reply 전에 save_draft
 const designTextAbsent = " (본문은 이번 요청에 없음)\n"
 
 func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window int) (string, []codex.Image, error) {
-	chat, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	if err != nil {
+		return "", nil, err
+	}
+	turns, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
 	if err != nil {
 		return "", nil, err
 	}
@@ -26,12 +30,13 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 	if err != nil {
 		return "", nil, err
 	}
-	files = files[:sort.Search(len(files), func(i int) bool { return files[i].TurnID > turn.ID })]
+	history := designHistory(turns, turn.ID)
+	files = designHistoryFiles(files, history, turn.ID)
 	var out strings.Builder
 	fmt.Fprintf(&out, "# Chat\n%d — %s\n지금: %s\n등록 전\n\n# Conversation\n", chat.ID, chat.Title, e.deps.Clock.Now().Format(time.RFC3339))
 	blocks := []string{}
-	for _, prior := range turns {
-		if prior.ID >= turn.ID || (prior.Answer == "" && prior.Error == "") {
+	for _, prior := range history {
+		if prior.Answer == "" && prior.Error == "" {
 			continue
 		}
 		blocks = append(blocks, designConversationBlock(prior))
@@ -55,6 +60,18 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 		}
 	}
 	return out.String(), images, nil
+}
+
+func designHistoryFiles(files []store.DesignAttachment, history []store.DesignTurn, current int64) []store.DesignAttachment {
+	byTurn := make(map[int64][]store.DesignAttachment)
+	for _, file := range files {
+		byTurn[file.TurnID] = append(byTurn[file.TurnID], file)
+	}
+	var selected []store.DesignAttachment
+	for _, turn := range history {
+		selected = append(selected, byTurn[turn.ID]...)
+	}
+	return append(selected, byTurn[current]...)
 }
 
 func designConversationBlock(turn store.DesignTurn) string {
@@ -95,7 +112,11 @@ func designTextBudget(window, rest int) int {
 // A file that does not fit does not prevent a later, smaller file from fitting.
 func designIncluded(files []store.DesignAttachment, textBudget, packetBudget int) map[int64]bool {
 	ordered := append([]store.DesignAttachment(nil), files...)
-	sort.SliceStable(ordered, func(i, j int) bool { return ordered[i].TurnID > ordered[j].TurnID })
+	rank := make(map[int64]int)
+	for i, file := range files {
+		rank[file.TurnID] = i
+	}
+	sort.SliceStable(ordered, func(i, j int) bool { return rank[ordered[i].TurnID] > rank[ordered[j].TurnID] })
 	included := make(map[int64]bool)
 	imageBytes, imageCount := 0, 0
 	for _, file := range ordered {

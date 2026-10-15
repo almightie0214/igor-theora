@@ -381,6 +381,7 @@ func checkDesignReviewPacketTitles(t *testing.T, f *fixture, chat int64) {
 	if err != nil || next == nil || next.ChatID != chat {
 		t.Fatal(next, err)
 	}
+	seedDesignPosition(t, f, *next)
 	packet, _, err := f.e.designPacket(f.ctx, *next, 166667)
 	if err != nil {
 		t.Fatal(err)

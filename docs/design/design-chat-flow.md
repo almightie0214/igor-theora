@@ -53,9 +53,9 @@ designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.
 
 ### 3.1 이어 가는 조건
 
-이번 턴 T의 직전 턴 P는 같은 대화에서 id가 T보다 작고 kind가 review가 아니며 error가 `설계자가 답하지 못했습니다`로 시작하지 않는 것 중 가장 큰 턴이다 ([register-review §3.4](register-review.md#34-지적-반영-턴), [designer-parallel §2.3](designer-parallel.md#23-설계자-이어-가기-조건을-넓힌다)). 다음을 모두 만족하면 이어 가고, 하나라도 아니면 지금처럼 새 packet으로 시작하며 WARN 한 줄(`design turn starts fresh`, chat·turn·prior run·reason)을 남긴다. reset하지 않는다.
+이번 턴 T의 직전 턴 P는 실제 claim 때 확정한 `previous_turn_id` chain을 따라 찾는다. 생성 id는 실행 순서가 아니다. chain에서 kind가 review가 아니며 error가 `설계자가 답하지 못했습니다`로 시작하지 않는 마지막 실행 턴을 쓴다 ([chat-experience §4](chat-experience.md#4-저장-상태큐입력-api)). 실행하지 않은 queued/cancelled 행과 그 첨부는 fresh packet·이어받기 모두에서 제외한다. fresh packet은 chain의 실행 순서와 이번 입력의 첨부만 사용하고, 첨부 예산도 생성 id가 아니라 그 순서의 최신 턴부터 배분한다. revise의 독립 리뷰 결과는 직접 `source_turn_id`로 연결된 실행 review만 포함하며 그 run 대화는 이어받지 않는다. 다음을 모두 만족하면 이어 가고, 하나라도 아니면 지금처럼 새 packet으로 시작하며 WARN 한 줄(`design turn starts fresh`, chat·turn·prior run·reason)을 남긴다. reset하지 않는다.
 
-1. P가 있고 `P.RunID > 0`이다. 확인 턴(5.2)은 run이 없으므로 그다음 턴은 새 packet이다.
+1. P가 있고 `P.RunID > 0`이다. run 없는 확인 턴(5.2)은 실제 실행 chain과 마지막 designer 포인터를 바꾸지 않는다.
 2. 실패 턴은 건너뛰고 마지막 정상 턴 P에서 이어 간다. P와 T 사이의 non-review 실패 턴은 `missed`로 모아 3.3 메시지에 표시한다. 실패 원인이 대화 자체일 수 있으므로 실패 턴의 run 대화는 쓰지 않는다. P가 없으면 새 packet이다. 답이 있거나, 한도 문구·정지 문구로 끝난 턴은 계속 P가 될 수 있다(그 run이 읽은 것은 유효하다).
 3. P run의 events로 `conversationFromEvents`가 대화를 돌려준다(found).
 4. provider 일치 조건은 삭제한다. provider·모델·계정이 바뀌어도 이어 가며, reasoning은 요청마다 대상 provider의 것만 남기는 keep 규칙을 따른다([designer-parallel §2.2](designer-parallel.md#22-reasoning은-대상-provider가-만든-것만-남긴다-keep)). `PriorTarget`은 P run의 마지막 본 응답(compaction delta 응답 제외) target 그대로다.
@@ -75,7 +75,7 @@ designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.
 - `## Base` — P run의 BaseCommit과 이번 base가 같으면 `main 그대로 (<12자>)`. 다르면 `main <old 12자>..<new 12자>`와 `main이 바뀌었다. 직전 턴까지 읽은 파일은 지금과 다를 수 있으니, 초안에 인용하기 전에 다시 읽는다.` 한 줄이다. 바뀐 파일 목록은 보내지 않는다. 설계자가 초안 저장 전에 인용 파일을 다시 읽는다([designer-base-check](designer-base-check.md)).
 - `## Draft` — 지금 packet의 `# Draft`와 같은 내용(revision과 카드 원문, 없으면 `아직 없음`). 매 턴 보낸다. 직전 대화의 `save_draft` 인자는 compaction이나 결과 없는 호출 제거로 사라질 수 있어(`core/engine/conversation_events.go:21–56`, `core/agent/compaction_run.go:99–111`) 대화 안의 초안을 근거로 삼지 않는다.
 - `## Goals` — `designGoals` 그대로.
-- `## 답하지 못한 메시지` — `missed`가 있을 때만 `## Message` 앞에 넣는다. 시간 순으로 `- <턴 created_at RFC3339>: <text>`를 쓰고, 첨부가 있으면 그 줄 끝에 `(첨부 <n>개는 다시 보내지 않았다)`를 붙인다. 실패 턴의 첨부는 다시 보내지 않는다.
+- `## 답하지 못한 메시지` — `missed`가 있을 때만 `## Message` 앞에 넣는다. predecessor chain의 실행 순으로 `- <턴 created_at RFC3339>: <text>`를 쓰고, 첨부가 있으면 그 줄 끝에 `(첨부 <n>개는 다시 보내지 않았다)`를 붙인다. 실패 턴의 첨부는 다시 보내지 않는다.
 - `## Message` — T의 메시지 원문. T의 text 첨부는 지금 packet과 같은 형식과 상한(`designIncluded`)으로 붙인다. 선택된 이미지 첨부는 이 메시지와 같은 user item의 `Images`로 보낸다.
 - `## Finish` — `designFinish` 본문 그대로.
 

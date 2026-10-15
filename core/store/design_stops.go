@@ -35,7 +35,33 @@ func (s *Store) StopDesignTurn(ctx context.Context, chat, turn int64, at time.Ti
 	if err = affected(res, err, "stop design turn"); err != nil {
 		return err
 	}
+	if err = pauseDesignQueue(ctx, tx, chat); err != nil {
+		return err
+	}
 	return tx.Commit()
+}
+
+// PauseDesignQueue keeps accepted inputs after a failed run. The current input's
+// provider retry/reset contract is unchanged; only waiting inputs are paused.
+func (s *Store) PauseDesignQueue(ctx context.Context, chat int64) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	if err = pauseDesignQueue(ctx, tx, chat); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func pauseDesignQueue(ctx context.Context, tx *sql.Tx, chat int64) error {
+	if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET queue_paused=1 WHERE id=?`, chat); err != nil {
+		return err
+	}
+	// An unconsumed interruption becomes a waiting input, never a silent retry.
+	_, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='queued',edit_version=edit_version+1 WHERE chat_id=? AND delivery='steer' AND run_id IS NULL AND answer IS NULL AND error=''`, chat)
+	return err
 }
 
 // The caller holds the SQLite write lock acquired by designChatForWrite.
