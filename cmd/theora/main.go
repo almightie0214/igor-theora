@@ -24,6 +24,7 @@ type arguments struct {
 	attempt                                     int
 	run                                         int64
 	raw, child, all, now, start, jsonOutput     bool
+	untilSet, nowSet                            bool
 	until, since                                string
 	childArgs                                   []string
 	wakeAt                                      string
@@ -111,6 +112,10 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	if err := fs.Parse(flags); err != nil {
 		return a, err
 	}
+	fs.Visit(func(f *flag.Flag) {
+		a.untilSet = a.untilSet || f.Name == "until"
+		a.nowSet = a.nowSet || f.Name == "now"
+	})
 	if len(words) == 0 {
 		return a, errors.New("usage: theora <project add|project list|login|logout|goal add|compare add|goal update|goal close|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|usage|retro metrics|retro attempts|ui|gate|version>")
 	}
@@ -136,7 +141,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 0}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -144,7 +149,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if a.provider != "codex" && a.provider != "claude" && a.provider != "xai" {
 		return errors.New("--provider must be codex, claude, or xai")
 	}
-	if a.command == "start" && len(a.values) > 0 && !controlTarget(a.values[0]) {
+	if (a.command == "start" || a.command == "stop") && len(a.values) > 0 && !controlTarget(a.values[0]) {
 		return errors.New("expected <goal>[/<task>]")
 	}
 	var err error
@@ -225,6 +230,9 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return resultCode(err), err
 	}
 	if a.command == "run" {
+		if err := executionRunFlags(ctx, a, cfg.Project.Path); err != nil {
+			return 2, err
+		}
 		return startRun(ctx, cfg, a, out, stderr, logger, checkGh)
 	}
 	if map[string]bool{"login": true, "logout": true}[a.command] {

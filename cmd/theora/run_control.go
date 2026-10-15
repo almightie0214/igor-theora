@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -93,7 +94,32 @@ func runControlCommand(ctx context.Context, a arguments, project string, out io.
 	if err != nil {
 		return 1, err
 	}
-	defer func() { err = errors.Join(err, s.Close()); code = resultCode(err) }()
+	defer func() {
+		err = errors.Join(err, s.Close())
+		if code == 0 {
+			code = resultCode(err)
+		}
+	}()
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return 1, err
+	}
+	if control.Contract == 1 {
+		if a.nowSet || a.now {
+			return 2, errors.New("stop --now는 제거되었습니다. stop [goal[/task]]을 사용하세요")
+		}
+		scope, target := "project", ""
+		if len(a.values) > 0 {
+			target, scope = a.values[0], "goal"
+			if strings.Contains(target, "/") {
+				scope = "task"
+			}
+		}
+		return executionCommand(ctx, s, project, scope, a.command, target, out)
+	}
+	if a.command == "stop" && len(a.values) > 0 {
+		return 2, errors.New("계약 0의 stop은 대상을 받지 않습니다")
+	}
 	action, target := a.command, ""
 	if len(a.values) > 0 {
 		action, target = "until", a.values[0]
@@ -112,6 +138,55 @@ func runControlCommand(ctx context.Context, a arguments, project string, out io.
 	}
 	_, err = fmt.Fprintln(out, controlLine(result.Control))
 	return resultCode(err), err
+}
+
+// Execution commands share the source, generation, launch and wake boundary
+// with POST /execution. The response acknowledges intent, not job completion.
+func executionCommand(ctx context.Context, s *store.Store, project, scope, action, target string, out io.Writer) (int, error) {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return 1, err
+	}
+	source, err := consoleProjectSources(project).resolve("")
+	if err != nil {
+		return 1, err
+	}
+	c := newConsoleControl(ctx, project, "", newConsoleSignals())
+	value, status, err := c.execute(ctx, consoleExecutionInput{Project: source.ID, Scope: scope, Action: action, Target: &target, Expected: &control.Generation})
+	if err != nil {
+		code := 1
+		if status == 400 {
+			code = 2
+		}
+		return code, fmt.Errorf("%s %s %s (accepted=%v, generation=%v): %w", scope, action, target, value["accepted"], value["generation"], err)
+	}
+	label := target
+	if scope == "project" {
+		label = source.Name
+	}
+	state := "시작 요청"
+	if action == "stop" {
+		state = "종료 요청 (중단·정리 확인 중)"
+	}
+	_, err = fmt.Fprintf(out, "%s: %s %s · 명령 세대 %v\n", state, scope, label, value["generation"])
+	return resultCode(err), err
+}
+
+func executionRunFlags(ctx context.Context, a arguments, project string) error {
+	if !a.untilSet && a.until == "" {
+		return nil
+	}
+	contract, err := projectExecutionContract(ctx, project)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil // A new contract-0 project has no database yet.
+	}
+	if err != nil {
+		return err
+	}
+	if contract == 1 {
+		return errors.New("--until은 제거되었습니다. start [goal[/task]]을 사용하세요")
+	}
+	return nil
 }
 
 func waitControlHalt(ctx context.Context, s *store.Store, project string, child int, limit time.Duration) error {

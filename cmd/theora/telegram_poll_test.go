@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -16,9 +17,174 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func TestExecutionTelegram(t *testing.T) {
+	log := consoleExecutionEvidence(t)
+	a, sa, b, sb, _, _, _ := consoleExecutionFixture(t)
+	wake := readyConsoleExecution(t, a)
+	readyConsoleExecution(t, b)
+	ctx := context.Background()
+	replies := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Text string }
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		replies <- body.Text
+		fmt.Fprint(w, `{"ok":true,"result":{"message_id":1}}`)
+	}))
+	defer server.Close()
+	bot := newTelegram(ctx, a, "", server.URL, newConsoleSignals())
+	bot.cfg.Token, bot.cfg.ChatID = "test", 42
+	send := func(chat int64, text string) {
+		bot.accept(ctx, sa, bot.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: chat}, Text: text}})
+	}
+	send(99, "/run")
+	selectedConsoleExecution(t, sa)
+	if len(replies) != 0 {
+		t.Fatal("unauthorized chat received a reply")
+	}
+	send(42, "/run")
+	awaitSignal(t, wake)
+	selectedConsoleExecution(t, sa, "g/a", "g/b", "other/a")
+	selectedConsoleExecution(t, sb)
+	started := telegramExecutionReply(t, replies)
+	if !strings.Contains(started, "시작 요청") {
+		t.Fatal(started)
+	}
+	log("/run: %s; only current project snapshot selected; other project/comparison excluded", started)
+	if err := sa.AddGoal(ctx, graph.Goal{ID: "late"}, []graph.Task{{GoalID: "late", ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	selectedConsoleExecution(t, sa, "g/a", "g/b", "other/a")
+	requests, interrupted, cancel, done := startTelegramExecution(t, a, sa)
+	defer stopComparisonChild(t, cancel, done)
+	awaitComparisonRequest(t, requests, done)
+	ref := graph.TaskRef{GoalID: "g", ID: "a"}
+	task, err := sa.Task(ctx, ref)
+	if err != nil || task.Status != graph.Running {
+		t.Fatal(task, err)
+	}
+	control, err := sa.ExecutionControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sa.SetExecutionAutoStart(ctx, true, control.Generation); err != nil {
+		t.Fatal(err)
+	}
+	send(42, "/stop")
+	stopped := telegramExecutionReply(t, replies)
+	if !strings.Contains(stopped, "중단·정리 확인 중") {
+		t.Fatal(stopped)
+	}
+	checkTelegramExecutionStopped(t, sa, ref, interrupted)
+	selectedConsoleExecution(t, sb)
+	log("/stop: %s; active fake provider cancelled; g/a paused; all selections cleared; auto OFF; other project unchanged", stopped)
+}
+
+func telegramExecutionReply(t *testing.T, replies <-chan string) string {
+	if len(replies) != 1 {
+		t.Fatal("expected exactly one Telegram reply", len(replies))
+	}
+	return <-replies
+}
+
+func checkTelegramExecutionStopped(t *testing.T, s *store.Store, ref graph.TaskRef, interrupted <-chan struct{}) {
+	select {
+	case <-interrupted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("/stop drained instead of cancelling the running provider")
+	}
+	waitTelegramPaused(t, s, ref)
+	selected, err := s.TaskExecution(context.Background(), ref)
+	if err != nil || selected.Selected {
+		t.Fatal(selected, err)
+	}
+	control, err := s.ExecutionControl(context.Background())
+	if err != nil || control.AutoStart {
+		t.Fatal(control, err)
+	}
+	selectedConsoleExecutionAfterStop(t, s)
+}
+
+func startTelegramExecution(t *testing.T, project string, s *store.Store) (<-chan codex.Request, <-chan struct{}, context.CancelFunc, <-chan error) {
+	gitTest(t, project, "init", "-b", "main")
+	gitTest(t, project, "config", "user.name", "Test")
+	gitTest(t, project, "config", "user.email", "test@local")
+	writeTestFile(t, filepath.Join(project, ".gitignore"), ".theora/\n")
+	writeTestFile(t, filepath.Join(project, "theora.gate.json"), `{"commands":[["go","version"]]}`)
+	gitTest(t, project, "add", ".gitignore", "theora.gate.json")
+	gitTest(t, project, "commit", "-m", "Telegram fixture")
+	repo, err := gitops.Open(context.Background(), project, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan codex.Request, 4)
+	interrupted := make(chan struct{}, 4)
+	provider := tellScript(func(ctx context.Context, req codex.Request) (codex.Response, error) {
+		requests <- req
+		<-ctx.Done()
+		interrupted <- struct{}{}
+		return codex.Response{}, ctx.Err()
+	})
+	cfg := config.Default(project, config.DefaultRoles(project))
+	role := engine.Role{Provider: "codex", Model: "fake-telegram", ContextTokens: 166667}
+	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{},
+		Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
+		ProjectPath: project, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }}
+	state, err := readRunState(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	deps.ParentState = state["parent"]
+	deps.Limits.MaxParallelTasks = 1
+	deps.Limits.TickInterval = 5 * time.Millisecond
+	cancel, done := startComparisonChild(t, deps)
+	return requests, interrupted, cancel, done
+}
+
+func waitTelegramPaused(t *testing.T, s *store.Store, ref graph.TaskRef) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for ctx.Err() == nil {
+		task, err := s.Task(ctx, ref)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if task.Status == graph.Paused {
+			runs, err := s.Runs(ctx, ref, nil)
+			if err != nil || len(runs) == 0 || runs[len(runs)-1].FinishedAt.IsZero() {
+				t.Fatal(runs, err)
+			}
+			return
+		}
+		if err := (clock{}).Wait(ctx, 5*time.Millisecond); err != nil {
+			break
+		}
+	}
+	t.Fatal("running Task never became paused after /stop")
+}
+
+func selectedConsoleExecutionAfterStop(t *testing.T, s *store.Store) {
+	tasks, err := s.Tasks(context.Background(), "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		state, err := s.TaskExecution(context.Background(), graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+		if err != nil || state.Selected {
+			t.Fatal(task, state, err)
+		}
+	}
+}
 
 func TestTelegramBackoff(t *testing.T) {
 	t.Parallel()

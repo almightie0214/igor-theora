@@ -1,5 +1,7 @@
 ### 17.18 Telegram은 Maestro가 넘긴 것만 묻는다
 
+**실행 명령의 계약 분기** ([task-execution-parallel §5.5](../../design/task-execution-parallel.md)): 계약 0에서는 `/run` 실행·`/stop` 진행 중 attempt 뒤 종료·`/halt` 긴급종료를 유지한다. 지원 부모 냉기동으로 전환한 계약 1에서는 `/run`이 **연결 프로젝트의 요청 시점 Task 전체**를 시작하고 `/stop`은 그 프로젝트 Task에 즉시 중단을 요청하며 자동시작도 OFF로 저장한다. 비교·다른 프로젝트·설계 채팅은 범위 밖이다. 이후 등록은 이 snapshot을 넓히지 않는다. `/halt`는 제거 안내만 반환하고 선택이나 긴급종료 파일을 바꾸지 않는다. `/help`도 해당 계약에 맞게 안내한다. 명령은 CLI와 같은 출처별 실행 경계로 전달하고 결과의 명령 세대는 접수한 의도이지 실제 중단·정리 완료가 아니다.
+
 **관측 (2026-10-08 11:03, `p2-model-chain/model-chain-console` a2).** implementer가 needs_input("submit이 dispositions를 거절한다. 엔진이 기대하는 형식이 다른가")을 냈다. §17.11-4대로 Telegram이 질문을 바로 보냈고 같은 때 자동 Maestro run(976)이 시작했다. 사용자가 37초 뒤 답장("그건 나도 모르지")해 Task가 `ready`가 되었고, Maestro의 정답(`dispositions: []`, `core/agent/finish.go`의 `roundFindings`는 현재 round의 `# Findings`만 센다)은 `running -> ready` 전이 거부로 기록되지 않았다. 엔진 내부 형식처럼 Maestro(§17.5 Maestro 재량)가 답할 질문이 사람에게 먼저 갔다.
 
 **사용자 결정 (2026-10-08).** 문제는 Maestro가 먼저 처리한다. Maestro가 풀지 못해 사람에게 넘긴 것만 사람에게 묻는다. 운영 세션이 있으면 그것도 먼저 보수적으로 정하고 결과를 보고한다 (운영 절차, 코드 밖).

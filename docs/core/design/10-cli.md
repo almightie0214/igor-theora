@@ -1,5 +1,9 @@
 ## 10. CLI (`cmd/theora`)
 
+**실행 계약 준비/전환:** 아래 기존 실행 명령은 계약 0에서 유지한다. 계약 1은 지원 부모의 냉기동 전환 뒤에만 사용한다 ([task-execution-parallel §5.4–5.5](../../design/task-execution-parallel.md)). 계약 1에서는 `start/stop [goal[/task]]`의 인자 없음이 해당 프로젝트 전체, Goal 인자가 해당 Goal 전체, Task 인자가 해당 Task다. 시작은 요청 시점 범위와 필요한 미완료 선행을 추가하며, 종료는 명시 범위만 즉시 중단 요청한다. `goal start/stop`도 일반 Goal에는 같은 의미이고 비교 Goal만 기존 전용 시작/종료(진행 중 작업은 완료)를 유지한다. 비교는 일반 프로젝트 범위에서 제외한다.
+
+계약 1의 `run --until`·`stop --now`는 제거 안내와 exit 2를 반환하며 실행 선택·긴급종료 파일을 바꾸지 않는다. `run --start`는 현재 프로젝트 전체 시작이다. CLI는 출처·세대·기동·wake를 `/execution`과 같은 경계로 처리하고 목표 엔진만 기동한다. 결과는 명령 세대와 **요청 접수**이며 종료·정리 완료를 뜻하지 않는다. 계약 0의 등록 순서 경계·drain·긴급종료 의미는 전환 전까지 그대로다.
+
 ```text
 theora project add <path> [--branch main]       경로를 검증하고 git·초기 commit·.gitignore·설정을 만든다 (설정이 있으면 거부). 표지가 있을 때만 gate 초안을 생성·commit한다
 theora project list                            홈 .theora/projects.json의 path·branch·theora.json 존재 여부를 한 줄씩 출력한다

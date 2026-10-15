@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"strings"
@@ -126,7 +127,7 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 	case map[string]bool{"/run": true, "/stop": true, "/halt": true}[m.Text]:
 		text = b.control(ctx, s, m.Text)
 	case m.Text == "/help":
-		text = "/status: 엔진·Task·한도 상태 조회\n/run: 실행 시작\n/stop: 진행 중 attempt 뒤 종료\n/halt: 긴급종료\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 텍스트는 담당자에게 브리핑을 요청합니다"
+		text = telegramControlHelp(ctx, s)
 	default:
 		text = b.briefRequest(ctx, s, m, time.Now())
 	}
@@ -140,12 +141,39 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 
 func (b *telegramBot) control(ctx context.Context, s *store.Store, command string) string {
 	action := map[string]string{"/run": "start", "/stop": "stop", "/halt": "halt"}[command]
+	control, err := s.ExecutionControl(ctx)
+	if err == nil && control.Contract == 1 {
+		if command == "/halt" {
+			return "/halt는 제거되었습니다. /stop으로 연결 프로젝트의 Task를 종료하세요"
+		}
+		var out bytes.Buffer
+		_, err = executionCommand(ctx, s, b.project, "project", action, "", &out)
+		if err == nil {
+			b.signals.publish(1)
+			return strings.TrimSpace(out.String())
+		}
+	}
+	if err != nil {
+		return b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
+	}
 	result, err := controlRun(ctx, s, b.project, b.wake, action, "")
 	if err != nil {
 		return b.clean(strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error()))
 	}
 	b.signals.publish(1)
 	return controlLine(result.Control)
+}
+
+func telegramControlHelp(ctx context.Context, s *store.Store) string {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return "실행 계약 조회 실패"
+	}
+	commands := "/run: 실행 시작\n/stop: 진행 중 attempt 뒤 종료\n/halt: 긴급종료"
+	if control.Contract == 1 {
+		commands = "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용"
+	}
+	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 텍스트는 담당자에게 브리핑을 요청합니다"
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMessage) string {
