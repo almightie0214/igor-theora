@@ -123,7 +123,8 @@ export function resetText(at) {
  else if (minutes) left=`${minutes}분`;
  return `${left} 후 · ${absolute}`;
 }
-export const taskKey = t => `${t.goal}/${t.id}`;
+export const goalKey = g => (g.project?g.project+'/':'')+(g.goal||g.id);
+export const taskKey = t => `${t.project?t.project+'/':''}${t.goal}/${t.id}`;
 export function taskLabel(task, withTitle=true) {
  const number = task.seq ? `T-${task.seq}` : task.id;
  return withTitle ? `${number} | ${task.title}` : number;
@@ -145,10 +146,14 @@ export function groupRow(status,count,collapsed,columns) {
 }
 export const taskEnded = t => t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '));
 function heldRun(t,control,engine) {
+ if(t.readonly)return false;
+ t={...t,project:''};
  return t.status==='running' && (engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t))));
 }
 function untilButton(t,control,engine) {
  if(taskEnded(t))return '';
+ if(t.readonly)return '';
+ t={...t,project:''};
  const key=taskKey(t), pressed=control.target===key, name=taskLabel(t,false);
  const label=engine==='stopped' || ['stopped','draining'].includes(control.mode)?'여기까지 실행':control.mode==='until' && !(control.scope||[]).includes(key)?'여기까지로 변경':'여기까지만 실행';
  const title=pressed?'여기까지 실행 중':label==='여기까지 실행'?`${name}까지 실행`:label==='여기까지로 변경'?`실행 범위를 ${name}까지로 변경`:`${name}까지만 실행하고 멈춤`;
@@ -170,15 +175,15 @@ function taskHint(t, tasks, control={}, engine='running') {
  let hint = '다음 선택 예정';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
- const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>taskKey(dep)===(id.includes('/')?id:t.goal+'/'+id)),t)||id).join(', ');
+ const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)),t)||id).join(', ');
  if (t.status==='pending') hint = '대기: '+refs(t.deps||[]);
  if (t.status==='ready' && t.waits?.length) hint = '파일 대기: '+refs(t.waits);
  return hint;
 }
 export function detailFacts(task) {
- const actions=task.status==='blocked'?actionButton('재시도','retry'):'';
+ const actions=!task.readonly && task.status==='blocked'?actionButton('재시도','retry'):'';
  const stage=task.status==='running' && task.stage?`<span class="chip mono">${esc(task.stage)} · r${esc(task.round)}</span>`:'';
- return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i><span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
+ return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i>${task.project_name?esc(task.project_name)+(task.readonly?' · 읽기 전용':'')+' · ':''}<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
 }
 export function goalBoardTable() {
  return '<table id="goal-board" class="goal-board"><thead><tr><th>ID</th><th class="title-col">제목</th><th>상태</th></tr></thead><tbody></tbody></table>';
@@ -190,8 +195,8 @@ export function goalGroup(g,folded,goals=[],goalPending=null) {
  const chip=g.stopped?'<span class="chip">종료됨</span>':'';
  const pending=goalPending?.goal===g.id?goalPending.action:'', start=pending?pending==='goal-start':g.stopped;
  const label=pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료');
- const action=['done','closed'].includes(g.status)?'':`<button class="goal-stop ${start?'btn-accent':''}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${label}</button>`;
- return `<tr class="group"><td colspan="3"><div class="goal-group-actions"><button data-goal-group="${esc(g.id)}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc(goalLabel(g,true))}</strong>${goalWaitChips(g.waits_for,goals,'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
+ const action=g.readonly || ['done','closed'].includes(g.status)?'':`<button class="goal-stop ${start?'btn-accent':''}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${label}</button>`;
+ return `<tr class="group"><td colspan="3"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc(goalLabel(g,true))}</strong>${goalWaitChips(g.waits_for,goals,'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {
  return `<tr class="group"><td colspan="3"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
@@ -311,13 +316,19 @@ export function quotaCells(q,credits) {
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
- const {total,done}=projectProgress(d);
- return `<table class="project-table"><thead><tr><th>프로젝트</th><th>경로</th><th>진행</th><th>실행</th><th>대기</th></tr></thead><tbody><tr data-project tabindex="0" role="button" class="selected"><td><i class="dot on"></i> ${clipped(d.project.name)}</td><td class="mono">${clipped(d.project.path)}</td><td>${done}/${total} <small>${total?Math.round(done/total*100):0}%</small></td><td>${d.counts.running}</td><td>${d.counts.pending+d.counts.ready}</td></tr></tbody></table>`;
+ const rows=d.projects.map(p=>{
+  const {done,total}=projectProgress({goals:d.goals.filter(g=>g.project===p.id)});
+  return `<tr><td><a href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':'<small>읽기 전용</small>'}</td><td class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td><td>${p.error?'—':`${done}/${total} <small>${total?Math.round(done/total*100):0}%</small>`}</td><td>${p.counts?.running??'—'}</td><td>${p.counts?p.counts.pending+p.counts.ready:'—'}</td><td><button data-project="${esc(p.id)}">Goal · 개요</button></td></tr>`;
+ }).join('');
+ return `<table class="project-table"><thead><tr><th>프로젝트</th><th>경로</th><th>진행</th><th>실행</th><th>대기</th><th>상세</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
- const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>`<tr id="project-goal-${esc(g.id)}"><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
- return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch)}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
+ const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>{
+  const task=(d.goal_tasks||d.tasks||[]).find(t=>t.project===p.id && t.goal===g.id);
+  return `<tr id="project-goal-${esc(g.id)}"><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small>${task?`<button data-goal-open="${esc(taskKey(task))}">Goal 설계</button>`:''}</td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`;
+ }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
+ return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
 export function goalIssueCard(g) {
  const link=g.issue_url, issue=g.issue ? (link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
@@ -354,9 +365,9 @@ export function judgeLine(j) {
 }
 export function goalOverview(g, selected, issueURL='') {
  const done=g.tasks.filter(t=>t.status==='done').length;
- const until=g.tasks.some(t=>!taskEnded(t)) && !['done','closed'].includes(g.status)?actionButton('이 Goal까지 실행','run-until',`data-target="${esc(g.id)}"`):'';
+ const until=!g.readonly && g.tasks.some(t=>!taskEnded(t)) && !['done','closed'].includes(g.status)?actionButton('이 Goal까지 실행','run-until',`data-target="${esc(g.id)}"`):'';
  const issue=g.issue?(/^https?:\/\//.test(issueURL)?`<a href="${esc(issueURL)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
- return `<h2>${esc(goalLabel(g,true))}</h2><div class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${done}/${g.tasks.length}</span>${until}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(g.id+'/'+t.id)}" class="${selected===g.id+'/'+t.id?'selected':''}"><button data-task="${esc(g.id+'/'+t.id)}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section class="markdown">${md(g.design || g.spec)}</section>`;
+ return `<h2>${esc(goalLabel(g,true))}</h2><div class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${done}/${g.tasks.length}</span>${until}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}" class="${selected===taskKey({...t,goal:g.id,project:g.project})?'selected':''}"><button data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section class="markdown">${md(g.design || g.spec)}</section>`;
 }
 export function taskOverview(t, goal) {
  return `<div id="overview-data">${taskOverviewData(t,goal)}</div>`;
@@ -366,7 +377,7 @@ export function taskOverviewData(t, goal={}) {
  const brief=t.brief || {why:goal.summary || goal.title || t.goal_title,what:t.title,how:'spec 원문 참고'}, run=t.runs.at(-1);
  const who='implementer가 구현하고 reviewer가 검토한다'+(run?` · ${run.stage} · round ${run.round} · ${run.status}`:' · run 없음');
  const when=`선행 ${links(t.before)} 다음 · 후행 ${links(t.after)} 전 · ${badge(t.status)} · attempt ${esc(t.attempt)}`;
- const where=`<code>theora/${esc(taskKey(t))}/a${esc(t.attempt)}</code> → <code>goal/${esc(t.goal)}</code><br>touches: ${esc((t.touches||[]).join(', '))}<br>merged_commit: <code>${esc(t.merged_commit)||'—'}</code>`;
+ const where=`<code>theora/${esc(t.goal+'/'+t.id)}/a${esc(t.attempt)}</code> → <code>goal/${esc(t.goal)}</code><br>touches: ${esc((t.touches||[]).join(', '))}<br>merged_commit: <code>${esc(t.merged_commit)||'—'}</code>`;
  const rows=[['왜',mdInline(esc(brief.why))],['무엇을',mdInline(esc(brief.what))],['어떻게',mdInline(esc(brief.how))],['누가',esc(who)],['언제',when],['어디서',where]];
  return `<table class="task-brief"><tbody>${rows.map(([label,text])=>`<tr><th scope="row">${label}</th><td class="markdown">${text}</td></tr>`).join('')}</tbody></table><details><summary>완료 조건 · 변경 허용 경로 · spec 원문</summary><div class="markdown">${md(t.spec)}</div></details><div class="run-table"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }

@@ -341,7 +341,7 @@ func TestConsoleTaskRunQuery(t *testing.T) {
 		}
 	})
 	js := mustConsoleAsset(t, "console.js")
-	requireConsoleText(t, js, "new URLSearchParams(location.search).get('run')", "state.selected!==routeTask || state.runFocus", "(!url.search || taskRunLink(url))", "navigate(url.pathname+url.search)")
+	requireConsoleText(t, js, "new URLSearchParams(location.search).get('run')", "state.selected!==key || state.runFocus", "(!url.search || taskRunLink(url) || ['/tasks','/done','/projects'].includes(url.pathname) || url.pathname.startsWith('/task/'))", "navigate(url.pathname+url.search)")
 	open := consoleTextSection(t, js, "async function openTask", "function taskFacts")
 	requireConsoleText(t, open, "if(state.runFocus){detailTab('log');$('raw').setAttribute('aria-pressed','false')", "await loadLog()")
 	load := consoleTextSection(t, js, "async function loadLog", "function drawLogRun")
@@ -353,7 +353,7 @@ func TestConsoleTaskRunQuery(t *testing.T) {
 	toggle := consoleTextSection(t, js, "function toggleEventDetail", "async function appendEventDetail")
 	requireConsoleSequence(t, toggle, "line.setAttribute('aria-expanded',String(expanded))", "detail.className='event-detail'", "detail.hidden=!expanded", "if(expanded)for(const seq of line.logData.seqs)appendEventDetail(line,seq)")
 	fetch := consoleTextSection(t, js, "async function appendEventDetail", "function paintEventBody")
-	requireConsoleText(t, fetch, "get('/api/log/'+data.key+'?event='+seq)", "paintEventBody(part,body")
+	requireConsoleText(t, fetch, "get(taskReadPath('/api/log/',data.key)+'&event='+seq)", "paintEventBody(part,body")
 }
 
 func checkRetroChatWiring(t *testing.T) {

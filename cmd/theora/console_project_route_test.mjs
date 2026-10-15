@@ -1,0 +1,185 @@
+// Run the shipped controller and views with isolated API data and a small DOM.
+// This fixture checks interactions, not browser layout.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import vm from 'node:vm';
+const read=name=>readFile(new URL(name,import.meta.url),'utf8');
+const dataURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
+const graph=dataURL(await read('console/graph.js'));
+const V=await import(dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph))));
+const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
+const html=await read('console/index.html');
+const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
+class Element {
+ constructor(tag='div'){this.tag=tag;this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this._text='';this._html='';this.handlers={};}
+ get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
+ get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
+ get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
+ setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='hidden')this.hidden=true;if(k==='value')this.value=v;}
+ getAttribute(k){return k.startsWith('data-')?this.dataset[attrName(k.slice(5))]??null:this.attrs[k]??null;} hasAttribute(k){return this.getAttribute(k)!==null;}
+ append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
+ before(n){const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
+ remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
+ replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this._html='';this._text='';this.append(...nodes);}
+ set innerHTML(text){this.replaceChildren();this._html=text;parse(text,this);}
+ get innerHTML(){return this._html;}
+ set textContent(text){this.replaceChildren();this._text=String(text);}
+ get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
+ get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
+ get firstChild(){return this.children[0];}
+ contains(el){return el===this||this.children.some(n=>n.contains(el));}
+ matches(selector){return selector.split(',').some(s=>match(this,s.trim()));}
+ closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
+ querySelectorAll(selector){const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
+ querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
+ addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
+ focus(){document.activeElement=this;} scrollIntoView(){}
+ click(){dispatch('click',{target:this,button:0});}
+}
+function match(node,s){
+ const parts=s.split(/\s+/);if(parts.length>1){const last=parts.pop();return match(node,last)&&!!node.parent?.closest(parts.join(' '));}
+ const tag=s.match(/^[a-z]+/);if(tag&&node.tag!==tag[0])return false;
+ for(const [,id] of s.matchAll(/#([\w-]+)/g))if(node.id!==id)return false;
+ for(const [,cls] of s.matchAll(/\.([\w-]+)/g))if(!node.classList.contains(cls))return false;
+ for(const [,key,value] of s.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g))if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;
+ return true;
+}
+function parse(text,root){
+ const stack=[root];for(const token of text.matchAll(/<\/?([\w-]+)([^>]*)>|([^<]+)/g)){
+  if(token[3]){stack.at(-1)._text+=token[3];continue;}
+  if(token[0].startsWith('</')){if(stack.length>1)stack.pop();continue;}
+  const n=new Element(token[1]);for(const a of token[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g))n.setAttribute(a[1],a[2]??'');
+  stack.at(-1).append(n);if(!['input','meta','link','br','hr'].includes(n.tag)&&!token[0].endsWith('/>'))stack.push(n);
+ }
+}
+const body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
+const handlers={},windowHandlers={};
+const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s),createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
+const $=document.getElementById;
+let location=new URL('http://fixture.invalid/tasks');
+const entries=[location.href];let position=0;
+const history={pushState(_a,_b,path){entries.splice(++position);entries.push(new URL(path,location).href);location=new URL(entries[position]);context.location=location;},replaceState(_a,_b,path){entries[position]=new URL(path,location).href;location=new URL(entries[position]);context.location=location;}};
+const counts=(ready=0,blocked=0)=>({ready,blocked,pending:0,running:0,done:1});
+const projects=[{id:'A',name:'Alpha',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',path:'/isolated/B',current:false,counts:counts(0,1)}];
+const row=p=>({project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
+const rows=projects.map(row);
+const goals=projects.map(p=>({project:p.id,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
+const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
+let requests=[],writes=[],slow=null,partial=false;
+const response=data=>({ok:true,status:200,json:async()=>structuredClone(data),text:async()=>typeof data==='string'?data:JSON.stringify(data)});
+async function fetch(path,options={}){
+ const url=new URL(path,location);requests.push(url.pathname+url.search);
+ if(options.method==='POST'){writes.push({url,options});return response({});}
+ if(url.pathname==='/api/snapshot')return response(snapshot);
+ if(url.pathname==='/api/quotas')return response([{key:'codex',provider:'codex',connected:false,rank:1,name:'fixture',windows:[]}]);
+ if(url.pathname==='/api/projects')return response({projects});
+ if(url.pathname==='/api/project-board'){
+  const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
+  const tasks=rows.filter(t=>(!project||t.project===project)&&JSON.stringify(t).toLowerCase().includes(q));
+  const data={projects,counts:counts(tasks.filter(t=>t.status==='ready').length,tasks.filter(t=>t.status==='blocked').length),tasks,goals:goals.filter(g=>!project||g.project===project),graph_sources:[],goal_tasks:tasks,partial,registry_error:partial?'fixture registry offline':''};
+  if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
+  return response(data);
+ }
+ if(url.pathname==='/api/project-done')return response({projects,partial,registry_error:partial?'fixture registry offline':'',counts:counts(1,1),rows:rows.map(t=>({...t,status:'done'})),total:120,page:Number(url.searchParams.get('page')||1)});
+ if(url.pathname.startsWith('/api/task/'))return response(rows.find(t=>t.project===url.searchParams.get('project')));
+ if(url.pathname.startsWith('/api/goal/'))return response(goals.find(g=>g.project===url.searchParams.get('project')));
+ if(url.pathname.startsWith('/api/log/'))return response([]);
+ if(url.pathname.startsWith('/log/'))return response('raw '+url.searchParams.get('project'));
+ throw new Error('unexpected request '+url);
+}
+const storage=new Map();
+let context;
+function boot(path) {
+ body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
+ for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
+ location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
+ context=vm.createContext({V,D:{create:()=>({})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{addEventListener(){}},setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},prompt:()=> 'reason'});
+ vm.runInContext(code,context);
+}
+boot(location.href);
+const run=text=>vm.runInContext(text,context);
+const flush=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
+function dispatch(type,event){event.preventDefault??=()=>{};for(const fn of handlers[type]||[])fn(event);}
+async function move(path){await run('navigate('+JSON.stringify(path)+')');}
+async function back(delta){position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
+const boardRows=()=>document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task);
+function check(project,ready,blocked){
+ assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,'1');
+ assert.equal(document.querySelector('[data-count="ready"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
+ assert.deepEqual(document.querySelectorAll('#project-list a.active').map(a=>new URL(a.href).searchParams.get('project')),project?[project]:[]);
+ assert.ok($('title').textContent.includes(project?projects.find(p=>p.id===project).name:'전체 프로젝트'));
+ const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
+}
+await flush();check('',1,1);
+// Use the real filter change handler, then the delegated sidebar link handler.
+$('project-filter').value='A';$('project-filter').onchange();await flush();check('A',1,0);
+document.querySelectorAll('#project-list a')[1].click();await flush();check('B',0,1);
+await move('/tasks');check('',1,1);
+await back(-1);check('B',0,1);await back(1);check('',1,1);
+// Same Goal slug in two projects remains independently selectable.
+assert.match($('goal-filter').innerHTML,/value="A\/g"/);assert.match($('goal-filter').innerHTML,/value="B\/g"/);
+$('goal-filter').value='B/g';$('goal-filter').onchange();await flush();assert.deepEqual(boardRows(),['B/g/t']);assert.equal(location.searchParams.get('goal'),'B/g');
+boot(location.href);await flush();assert.equal($('goal-filter').value,'B/g');assert.deepEqual(boardRows(),['B/g/t']);
+$('project-filter').value='A';$('project-filter').onchange();await flush();assert.equal(run('state.goalFilter'),'');check('A',1,0);
+await move('/tasks');check('',1,1);
+// New read projection, not the earlier operational snapshot, owns durable row status.
+rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
+assert.equal($('group-blocked').hidden,false);assert.equal($('group-ready').hidden,true);
+await move('/tasks?project=A&view=goals');assert.ok(document.querySelector('#goal-board [data-action="goal-start"]'));
+rows[0].status='ready';goals[0].stopped=false;await move('/tasks?view=status');check('',1,1);
+console.log('PASS all → A → B → all: filter, sidebar, title, counts and actual state-board rows; back/forward');
+// Search and board view are URL-owned; reload and direct entry consume them.
+await move('/tasks?project=B&q=Beta&view=status&page=3');
+boot(location.href);await flush();check('B',0,1);assert.equal($('search').value,'Beta');assert.equal(run('state.page'),3);
+document.querySelector('[data-board-view="goals"]').click();await flush();assert.equal(location.searchParams.get('view'),'goals');assert.equal(run('state.project'),'B');assert.equal($('search').value,'Beta');assert.ok($('goal-board'));
+boot(location.href);await flush();assert.equal(run('state.boardView'),'goals');assert.ok($('goal-board'));
+await move('/tasks?project=B&view=status');
+const old={project:'A'};slow=old;const pending=move('/tasks?project=A');await flush();assert.equal(typeof old.release,'function');
+await move('/tasks?project=B');check('B',0,1);old.release();await pending;check('B',0,1);
+console.log('PASS URL refresh/direct entry restores query/view/page; slow A cannot overwrite B');
+await move('/done?project=A&q=keep&view=goals&page=2');
+const foreign=document.querySelectorAll('tr[data-task]').find(n=>n.dataset.task==='B/g/t');foreign.click();await flush();
+assert.equal(run('state.selected'),'B/g/t');assert.equal(new URL(location).searchParams.get('project'),'A');assert.equal(new URL(location).searchParams.get('source'),'B');
+assert.equal($('task-compose'),null);assert.equal(document.querySelector('#detail [data-action]'),null);
+assert.match($('detail-heading').textContent,/Beta Task/);assert.match($('detail-heading').textContent,/Beta · 읽기 전용/);assert.ok(requests.includes('/api/task/g/t?project=B'));assert.ok(requests.some(p=>p.startsWith('/api/log/g/t?project=B&after=')));
+await run("detailTab('goal')");await flush();assert.equal(document.querySelector('#detail [data-action]'),null);
+const goalTask=document.querySelector('#detail-goal [data-task]');assert.equal(goalTask.dataset.task,'B/g/t');
+// History and a fresh controller both retain the separate list and detail sources.
+await back(-1);assert.equal($('detail').hidden,true);await back(1);assert.equal(run('state.selected'),'B/g/t');assert.equal(location.searchParams.get('page'),'2');
+// Reload the detail URL, then close back to the independent done-list context.
+boot(location.href);await flush();assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.boardView'),'goals');assert.equal(run('state.project'),'A');assert.equal($('search').value,'keep');
+$('close-detail').onclick();assert.equal(location.pathname,'/done');assert.equal(location.searchParams.get('page'),'2');assert.equal(location.searchParams.get('q'),'keep');assert.equal(location.searchParams.get('project'),'A');
+await run('view(++state.serial)');assert.equal($('detail').hidden,true);
+console.log('PASS done list scope/query/view/page is independent of foreign detail source; direct detail reload/close; foreign Task/Goal writes absent');
+// Default old links still read the startup source, not the external list scope.
+await move('/task/g/t?project=B');assert.equal(run('state.selected'),'A/g/t');assert.ok($('task-compose'));assert.match($('detail-heading').textContent,/Alpha Task/);
+await run("detailTab('goal')");await flush();assert.ok(document.querySelector('#detail [data-action="run-until"]'));
+$('task-message').value='current message';
+for(const action of ['retry','answer','tell','grant']) {
+ await run(`sendAction('${action}',{dataset:{}})`);const write=writes.at(-1);
+ assert.equal(write.url.pathname,'/task/'+action);assert.equal(write.url.searchParams.get('project'),'A');assert.equal(new URLSearchParams(write.options.body).get('task'),'g/t');
+}
+for(const action of ['goal-start','goal-stop']) {
+ await run(`sendAction('${action}',{dataset:{goal:'g'}})`);const write=writes.at(-1);
+ assert.equal(write.url.pathname,'/run/goal');assert.equal(write.url.searchParams.get('project'),'A');assert.equal(JSON.parse(write.options.body).goal,'g');
+}
+// Defense in depth: a stale/fabricated foreign task action never becomes a write.
+await move('/task/g/t?source=B');const before=writes.length;
+for(const action of ['retry','answer','tell','grant','goal-close'])await assert.rejects(run(`sendAction('${action}',{dataset:{}})`),/읽기 전용/);
+assert.equal(writes.length,before);
+// Global engine controls still belong to Alpha while Beta detail is open.
+await run("sendAction('run-start',{dataset:{}})");assert.equal(writes.at(-1).url.searchParams.get('project'),'A');
+$('raw').onclick();await flush();assert.equal($('detail-log').textContent,'raw B');
+await move('/projects');assert.equal(document.querySelectorAll('.project-table a').length,2);assert.equal(document.querySelectorAll('[data-project]').length,2);
+assert.ok(document.querySelector('.project-table a').href.includes('/tasks?project=A'));
+document.querySelectorAll('[data-project]')[0].click();document.querySelector('[data-project-tab="overview"]').click();assert.match($('page-detail-body').textContent,/main/);document.querySelector('[data-project-tab="goals"]').click();
+document.querySelectorAll('[data-project]')[1].click();assert.match($('page-detail-body').textContent,/Beta/);
+const designLink=document.querySelector('[data-goal-open]');assert.equal(designLink.dataset.goalOpen,'B/g/t');designLink.click();await flush();
+assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.detailTab'),'goal');assert.equal(document.querySelector('#detail [data-action]'),null);
+assert.match($('engine-actions').getAttribute('aria-label'),/Alpha/);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);assert.match($('quota-list').textContent,/Alpha/);
+console.log('PASS old detail links → startup project, current Goal controls and explicit-source writes retain engine IDs; foreign request guard; raw logs; project board/secondary links; operational labels');
+partial=true;await move('/done');assert.match($('notice').textContent,/fixture registry offline/);await move('/tasks');assert.match($('notice').textContent,/일부 프로젝트 조회 불가/);
+partial=false;await move('/tasks');assert.equal($('notice').textContent,'');
+console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
+assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
+console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);

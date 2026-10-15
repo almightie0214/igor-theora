@@ -44,7 +44,7 @@ func TestConsoleTaskAddress(t *testing.T) {
 		t.Fatalf("answer: %d %v", answer.Code, answer.Header())
 	}
 	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "routeTask?'tasks'", "history.replaceState")
+	requireConsoleText(t, js, "routeTask?(home==='/done'?'done':'tasks')", "history.replaceState")
 	done := consoleTextSection(t, servedConsoleText(t, h, "/static/views.js"), "export function doneTable", "export function usageSummary")
 	requireConsoleText(t, done, `data-task=`, `tabindex="0"`, `role="button"`)
 }
