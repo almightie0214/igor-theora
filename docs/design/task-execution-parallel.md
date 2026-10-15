@@ -254,7 +254,9 @@ touches: cmd/theora/wake.go, cmd/theora/run.go, cmd/theora/execution_endpoint.go
 
 변경 허용 경로: cmd/theora/parent.go, cmd/theora/parent_test.go, cmd/theora/parent_round2_test.go, cmd/theora/parent_ui.go, cmd/theora/parent_ui_test.go, cmd/theora/child_signals.go, cmd/theora/run.go, cmd/theora/main.go, cmd/theora/execution_contract.go, cmd/theora/execution_contract_test.go, core/store/execution_schema.go, core/store/execution_schema_test.go, docs/core/design/17-10-rebuild.md, docs/core/design/17-11-console.md.
 
-touches: cmd/theora/parent.go, cmd/theora/execution_contract.go. deps: project-wake.
+운영 승인(2026-10-16, parent-contract round 3 리뷰 Finding 1): core/engine/reset.go를 allowed·touches에 더한다. 범위는 수동 냉기동에서 paused가 된 비교 Task의 열린 run을 기존 interruptOpenRuns 경로로 interrupted 종료(continued_from·output_only provenance 유지)하는 것뿐이다. paused Task를 RunningTasks나 running attempt 재진입/Reset 루프에 섞지 않고, Store에 종료 SQL을 복제하거나 새 공개 API·활성화 동작을 추가하지 않는다. 회귀 검사는 execution_contract_test.go의 TestExecutionColdStartComparison에 열린 implement run fixture로 둔다.
+
+touches: cmd/theora/parent.go, cmd/theora/execution_contract.go, core/engine/reset.go. deps: project-wake.
 
 9. **execution-api — 프로젝트 출처를 포함한 실행 API를 제공한다** (production 약 240줄) — 읽을 절: §2·§4·§5.2·§5.5, DESIGN §3·§13·§17.3·§17.11. 부족한 것: 1-1·1-6.
 
