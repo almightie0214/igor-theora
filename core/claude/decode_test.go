@@ -42,7 +42,7 @@ func TestDecodeMessagesFixtures(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := Options(nil).Decode(strings.NewReader(string(data)))
+			got, err := Options(nil).Decode(strings.NewReader(string(data)), nil)
 			if tc.unavailable {
 				if !errors.Is(err, codex.ErrProviderUnavailable) {
 					t.Fatalf("error = %v", err)
@@ -79,6 +79,29 @@ func assertMessageResponse(t *testing.T, got, want codex.Response) {
 		if !reflect.DeepEqual(got.Items[i], want.Items[i]) {
 			t.Fatalf("item = %+v; want %+v", got.Items[i], want.Items[i])
 		}
+	}
+}
+
+func TestDecodeMessagesObserverMatches(t *testing.T) {
+	for _, name := range []string{"text", "tool", "thinking", "max_tokens", "error", "overloaded", "api_error", "unsigned_thinking", "truncated"} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/" + name + ".sse")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, plainErr := decodeStream(strings.NewReader(string(data)))
+			got, observedErr := decodeProgress(strings.NewReader(string(data)), func(codex.StreamEvent) error { return nil })
+			if !reflect.DeepEqual(got, want) || errors.Is(observedErr, codex.ErrProviderUnavailable) != errors.Is(plainErr, codex.ErrProviderUnavailable) {
+				t.Fatalf("observed %+v / %v plain %+v / %v", got, observedErr, want, plainErr)
+			}
+		})
+	}
+	_, err := decodeProgress(strings.NewReader("event: content_block_delta\ndata: {invalid}\n\n"), func(event codex.StreamEvent) error {
+		t.Errorf("invalid JSON fragment: %+v", event)
+		return nil
+	})
+	if !errors.Is(err, codex.ErrProviderUnavailable) {
+		t.Fatalf("invalid JSON error %v", err)
 	}
 }
 

@@ -621,7 +621,7 @@ func newQuotaProvider(t *testing.T, name, endpoint string) *fileProvider {
 		opts = claude.Options(a)
 	}
 	opts.URL, opts.TokenURL, opts.QuotaURL = endpoint, endpoint+"/token", endpoint
-	opts.Decode = func(r io.Reader) (codex.Response, error) {
+	opts.Decode = func(r io.Reader, _ codex.StreamObserver) (codex.Response, error) {
 		_, err := io.Copy(io.Discard, r)
 		return codex.Response{Status: "completed"}, err
 	}

@@ -119,7 +119,7 @@ func TestOptionsHooks(t *testing.T) {
 				Headers: func(run string) map[string]string {
 					return map[string]string{"X-Protocol": run, "Authorization": "wrong", "Content-Type": "wrong", "Accept": "wrong"}
 				},
-				Decode: func(r io.Reader) (Response, error) {
+				Decode: func(r io.Reader, _ StreamObserver) (Response, error) {
 					decoded = true
 					body, err := io.ReadAll(r)
 					return Response{Status: "failed", Error: string(body)}, err
@@ -148,7 +148,7 @@ func TestOptionsHookErrors(t *testing.T) {
 	}
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte("custom")) }))
 	defer s.Close()
-	client = NewClient(testAuth(), Options{URL: s.URL, Decode: func(io.Reader) (Response, error) { return Response{}, decodeErr }})
+	client = NewClient(testAuth(), Options{URL: s.URL, Decode: func(io.Reader, StreamObserver) (Response, error) { return Response{}, decodeErr }})
 	if _, err := client.Complete(context.Background(), Request{}); !errors.Is(err, decodeErr) {
 		t.Fatal(err)
 	}

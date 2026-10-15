@@ -33,7 +33,11 @@ func switchClient(p *fileProvider, key, endpoint string, decode func(io.Reader) 
 	opts.QuotaURL = ""
 	opts.Now = func() time.Time { return p.now() }
 	opts.Wait = func(context.Context, time.Duration) error { return nil }
-	opts.Decode, opts.Logger = decode, p.logger
+	opts.Decode = nil
+	if decode != nil {
+		opts.Decode = func(r io.Reader, _ codex.StreamObserver) (codex.Response, error) { return decode(r) }
+	}
+	opts.Logger = p.logger
 	file.current = codex.NewClient(file.auth, opts)
 }
 

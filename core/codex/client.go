@@ -17,7 +17,7 @@ import (
 type Options struct {
 	URL, TokenURL string
 	Encode        func(Request) ([]byte, error)
-	Decode        func(io.Reader) (Response, error)
+	Decode        func(io.Reader, StreamObserver) (Response, error)
 	Headers       func(run string) map[string]string
 	Limit         func(http.Header, []byte) error
 	Now           func() time.Time
@@ -46,7 +46,7 @@ func NewClient(auth *Auth, opts Options) *Client {
 		opts.Encode = requestBody
 	}
 	if opts.Decode == nil {
-		opts.Decode = DecodeStream
+		opts.Decode = decodeProgress
 	}
 	if opts.Headers == nil {
 		opts.Headers = CodexOptions(auth).Headers
@@ -78,6 +78,7 @@ func (c *Client) Complete(ctx context.Context, req Request) (Response, error) {
 	if err != nil {
 		return Response{}, err
 	}
+	req.Observer = c.streamObserver(req)
 	return c.complete(ctx, req, body, refreshed)
 }
 
@@ -87,11 +88,15 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 	var known []string
 	var seen *Quota
 	for retries := 0; ; {
-		resp, sent, err := c.send(ctx, req.cacheID(), body)
+		resp, sent, err := c.sendAttempt(ctx, req, body)
 		known = append(known, sent.secrets...)
+		if observerFailed(err) {
+			return Response{}, err
+		}
 		if ctx.Err() != nil {
-			if resp != nil {
-				resp.Body.Close()
+			closeResponse(resp)
+			if delivery := invalidateStream(req, resp); delivery != nil {
+				return Response{}, delivery
 			}
 			return Response{}, ctx.Err()
 		}
@@ -136,6 +141,9 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 	stop := c.quotaLimit(ctx, resp, sendErr, known, q)
 	if ctx.Err() != nil {
 		closeResponse(resp)
+		if delivery := invalidateStream(req, resp); delivery != nil {
+			return false, Response{}, delivery
+		}
 		return false, Response{}, ctx.Err()
 	}
 	if stop != nil {
@@ -147,7 +155,7 @@ func (c *Client) finishSend(ctx context.Context, req Request, resp *http.Respons
 		return false, Response{}, stop
 	}
 	if sendErr == nil && resp != nil && !retryStatus(resp.StatusCode) {
-		result, err := c.readResponse(ctx, resp, known)
+		result, err := c.readAttempt(ctx, req, resp, known)
 		if errors.Is(err, ErrStreamBroken) {
 			return c.retryBroken(ctx, req, retries, err)
 		}
@@ -237,7 +245,7 @@ func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Respo
 	return response, sent, err
 }
 
-func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string) (Response, error) {
+func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets []string, observer StreamObserver) (Response, error) {
 	defer resp.Body.Close()
 	secrets = append(secrets, c.auth.secretValues()...)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -257,7 +265,10 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		}
 		return Response{}, &ErrProviderRejected{Status: resp.StatusCode, Body: message}
 	}
-	result, err := c.opts.Decode(resp.Body)
+	result, err := c.opts.Decode(resp.Body, observer)
+	if observerFailed(err) {
+		return Response{}, err
+	}
 	if ctx.Err() != nil {
 		return Response{}, ctx.Err()
 	}

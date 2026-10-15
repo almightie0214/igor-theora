@@ -12,7 +12,7 @@ func Options(auth *codex.Auth) codex.Options {
 		URL:              "https://api.anthropic.com/v1/messages",
 		ModelsURL:        "https://api.anthropic.com/v1/models?limit=100",
 		Encode:           encodeRequest,
-		Decode:           decodeStream,
+		Decode:           decodeProgress,
 		QuotaURL:         "https://api.anthropic.com/api/oauth/usage",
 		QuotaFromHeaders: quotaFromHeaders,
 		Headers: func(string) map[string]string {

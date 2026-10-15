@@ -110,7 +110,7 @@ func checkStreamScrubbed(t *testing.T) {
 	client := NewClient(testAuth(), Options{})
 	token := client.auth.AccessToken
 	resp := &http.Response{StatusCode: 200, Body: io.NopCloser(streamErrorReader{message: "bad trailer " + token + " old-secret"})}
-	_, err := client.readResponse(context.Background(), resp, []string{"old-secret"})
+	_, err := client.readResponse(context.Background(), resp, []string{"old-secret"}, nil)
 	if !errors.Is(err, ErrStreamBroken) || !errors.Is(err, ErrProviderUnavailable) || strings.Contains(err.Error(), token) || strings.Contains(err.Error(), "old-secret") || !strings.Contains(err.Error(), "[redacted]") {
 		t.Fatal(err)
 	}
