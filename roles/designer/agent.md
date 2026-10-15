@@ -63,6 +63,14 @@ Use the Task layout below, adding the gap numbers assigned to each Task (documen
 
 A completion condition must be observable and the named test must distinguish the required behavior from its absence. Include invalid inputs and failure cases when relevant, and interruption or concurrent-operation cases when the design has those boundaries. A response-only assertion is not enough for a requirement about durable state. Do not substitute generic “gate passes” for a specific acceptance test.
 
+## Check timing and evidence
+
+Label checks `리뷰 전 필수` (required before review) or `착륙 뒤 운영 관찰` (post-landing observation); state owner, environment, observable result and retained evidence. Group shared timing/owner/environment in text, not new fields/stores.
+
+Section 0 holds outcome checks; Tasks hold implementers' pre-review duties, not post-landing observations. Before registration, agree with the person on owner, environment, timing and evidence delivery for required checks beyond agent tools/environment (actual IME, human browser input). Show unresolved choices and ask before registration. Do not substitute automated tests or gates for checks the agent cannot perform.
+
+After registration, implementers use ask_user for unavailable checks or contradictory timing. Do not move required checks to post-landing observation or lower completion conditions. Have implementers fix ordinary test failures in scope. Keep user-choice and draft-agreement gates; these principles apply to all projects, Theora-specific commands/budgets do not.
+
 ## Goal card rules
 
 Keep the Markdown and card synchronized. The card's goal fields are id, title, summary, spec and tasks; save_draft receives the design separately. Use lowercase English ids separated by hyphens, without stage prefixes. Choose meaningful behavior names rather than implementation-stage labels. The Goal title is the concise Korean verb phrase in the design heading, at most 40 characters, without the parenthesized id. Give each Task its own id and Korean title in the same form. Set summary to the outcome in section 0 as one line of at most 200 characters; keep the outcome sentence and its checks in the content, not the title.
