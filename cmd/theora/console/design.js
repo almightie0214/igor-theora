@@ -726,7 +726,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const active=()=>currentEditor(e)&&chatID===chat;
   if(!e.retry?.uncertain&&new TextEncoder().encode(text).length>32768){fileError='메시지는 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
-  const payload={chat,text,mode:pendingTurn()?($('design-mode')?.value||'queue'):'send'};
+  const mode=data?.chat.queue_paused?'steer':($('design-mode')?.value||'queue');
+  const payload={chat,text,mode:pendingTurn()?mode:'send'};
   if(choice){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
   sending=true;paintSend();
   try {

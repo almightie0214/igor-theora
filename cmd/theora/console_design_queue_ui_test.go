@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -118,6 +119,37 @@ func TestConsoleDesignStopRunningView(t *testing.T) {
   assert.ok(snapshot.turns[1].error);assert.equal(snapshot.turns[1].id,active);assert.equal(snapshot.turns[2].id,waiting);assert.equal(snapshot.turns[2].delivery,'queued');assert.equal(snapshot.turns[2].error,'');
   console.log('Stop real HTTP/store: lower ready id preserved, higher running id stopped, queue paused and preserved; control='+`+strconv.Quote(control)+`,process.version,process.platform,process.arch);
   `)
+			if err := s.FinishRun(ctx, run, "interrupted", graph.Interrupted, "", store.Usage{}, c.now()); err != nil {
+				t.Fatal(err)
+			}
+			runDesignJS(t, designQueuePage(t, h)+`
+  id=`+strconv.FormatInt(first.Chat, 10)+`;location.pathname='/design/'+id;await draw();
+  const before=await get('/api/design/'+id);assert.equal(before.chat.current_run,0);assert.equal(before.chat.queue_paused,true);assert.equal(before.turns[0].delivery,'ready');assert.equal(before.turns[2].delivery,'queued');
+  // The DOM fixture does not select the first option natively; reproduce the browser default.
+  document.getElementById('design-mode').value='queue';
+  setText('explicit restart');await send();assert.equal(statuses.at(-1),200);assert.equal(posts.at(-1).payload.mode,'steer','paused explicit send must outrank the older ready input');
+  const after=await get('/api/design/'+id);assert.equal(after.chat.queue_paused,false);assert.equal(after.turns.length,before.turns.length+1);assert.equal(after.turns.at(-1).text,'explicit restart');assert.equal(after.turns.at(-1).delivery,'steer');
+  assert.deepEqual(after.turns.slice(0,-1),before.turns,'restart must preserve every existing ready/stopped/queued input');assert.equal(input().value,'');
+  console.log('after run cleanup: default send clears pause, outranks older ready, and preserves existing inputs',process.version,process.platform,process.arch);
+  `)
+			next, err := s.PendingDesignTurn(ctx)
+			if err != nil || next == nil {
+				t.Fatal(next, err)
+			}
+			_, rows, err := s.DesignChat(ctx, first.Chat)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if next.ID != rows[len(rows)-1].ID || next.Text != "explicit restart" {
+				t.Fatal("restart is not the next dispatch candidate", next)
+			}
+			nextRun, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: c.now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.ClaimDesignQueue(ctx, first.Chat, next.ID, 0, nextRun, c.now()); err != nil {
+				t.Fatal("restart must be executable", err)
+			}
 		})
 	}
 }
