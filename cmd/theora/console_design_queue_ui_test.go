@@ -1,0 +1,193 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+// Run the embedded module with a connected DOM and the real HTTP/store API.
+// The only transport fault drops a successful POST response, not the write.
+func designQueueScript(t *testing.T) string {
+	_, _, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
+	t.Cleanup(server.Close)
+	d := mustConsoleAsset(t, "design.js")
+	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V={esc:s=>String(s??''),md:s=>String(s),empty:s=>s,relative:()=>'',stamp:s=>s};", 1)
+	return designStreamDOM + d + `
+ const base=` + strconv.Quote(server.URL) + `;
+ const network=globalThis.fetch;
+ globalThis.fetch=(path,options)=>network(new URL(path,base),options);
+ let posts=[],drop=false,reject=false,reloads=0,api,id=0,beforeReload=null;
+ const tick=()=>new Promise(resolve=>setImmediate(resolve));
+ const get=async path=>{const r=await fetch(path);assert.equal(r.status,200,path);return r.json();};
+ const post=async(path,payload)=>{
+  posts.push({path,payload:structuredClone(payload)});
+  if(reject){const status=reject===true?409:reject;reject=false;return {status,error:'version conflict'};}
+  const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Origin':'http://localhost:1234'},body:JSON.stringify(payload)});
+  const body=await r.json();
+  if(drop){drop=false;assert.equal(r.status,200);throw Error('response lost');}
+  return {...body,status:r.status};
+ };
+ const draw=()=>api.draw(root,id,'running',()=>true);
+ const open=()=>{api=create(get,post,async(path,first)=>{if(first?.current())first.adopt();id=Number(path.split('/').at(-1));location.pathname=path;await draw();},()=>{},async()=>{reloads++;if(beforeReload)beforeReload();await draw();},(node,run)=>Math.max(0,...run.events.map(e=>e.seq)));};
+ const input=()=>document.getElementById('design-text');
+ const setText=value=>{input().value=value;input().fire('input');input().oninput();};
+ const send=()=>document.getElementById('design-send').onclick();
+ const action=(turn,kind)=>root.querySelectorAll('[data-queue-action]').find(b=>Number(b.dataset.turn)===turn&&b.dataset.queueAction===kind).onclick();
+ const label=turn=>root.querySelector('[data-delivery="'+turn+'"]').textContent;
+ const attach=async(name='note.txt')=>{document.getElementById('design-file-input').onchange({target:{files:[{name,type:'text/plain',size:3,arrayBuffer:async()=>new Uint8Array([97,98,99]).buffer}],value:'x'}});await tick();await tick();};
+ open();location.pathname='/design';await draw();
+ `
+}
+
+func TestConsoleDesignQueueView(t *testing.T) {
+	runDesignJS(t, designQueueScript(t)+`
+ setText('first');await attach();drop=true;await send();
+ assert.equal(input().value,'first');assert.equal(document.getElementById('design-files').children.length,1);
+ assert.equal(id,0,'lost first response must not change chat 0');
+ const original=structuredClone(posts.at(-1));assert.ok(original.payload.request_id);
+ // Retrying must use the original intent even if the composer changes meanwhile.
+ setText('next draft');await send();assert.deepEqual(posts.at(-1),original);
+ assert.equal(input().value,'next draft','only consumed text is cleared');assert.ok(id>0);
+ let snapshot=await get('/api/design/'+id);assert.equal(snapshot.turns.length,1);
+ setText('queue me');await attach('queued.txt');beforeReload=()=>{assert.ok(root.querySelectorAll('[data-message]').some(n=>n.textContent.includes('queue me')),'POST input must be visible before detail reload');assert.ok(root.querySelectorAll('[data-delivery]').some(n=>n.textContent.includes('대기열')));};await send();beforeReload=null;
+ snapshot=await get('/api/design/'+id);const q=snapshot.turns.at(-1).id;
+ assert.equal(snapshot.turns.at(-1).delivery,'queued');assert.match(label(q),/대기열/);
+ assert.match(root.querySelector('[data-message="'+q+':user"]').textContent,/queue me/);
+ await action(q,'edit');assert.equal(input().value,'queue me');assert.equal(document.getElementById('design-files').children.length,1);
+ setText('edited');reject=true;await send();assert.equal(input().value,'edited');
+ assert.equal(document.getElementById('design-files').children.length,1,'409 keeps attachments');
+ assert.match(document.getElementById('design-error').textContent,/version conflict/);
+ await send();snapshot=await get('/api/design/'+id);assert.equal(snapshot.turns.at(-1).text,'edited');assert.equal(snapshot.turns.at(-1).edit_version,1);
+ assert.equal(snapshot.turns.at(-1).attachments[0].name,'queued.txt');
+ assert.equal(posts.at(-1).payload.edit_version,0,'retry keeps original CAS version');
+ await action(q,'now');assert.equal(posts.at(-1).payload.edit_version,1,'promotion uses confirmed server version');
+ snapshot=await get('/api/design/'+id);assert.equal(snapshot.turns.at(-1).id,q);assert.equal(snapshot.turns.at(-1).delivery,'ready');assert.match(label(q),/수용됨/);
+ setText('cancel me');await send();snapshot=await get('/api/design/'+id);const cancel=snapshot.turns.at(-1).id;
+ await action(cancel,'cancel');snapshot=await get('/api/design/'+id);assert.equal(snapshot.turns.at(-1).delivery,'cancelled');assert.match(label(cancel),/취소됨/);
+ // A new UI instance reads pending state, IDs and versions from the server.
+ root.replaceChildren();open();await draw();assert.match(label(q),/수용됨/);assert.match(label(cancel),/취소됨/);
+ setText('keep after stop');await send();snapshot=await get('/api/design/'+id);const keep=snapshot.turns.at(-1).id;
+ await document.getElementById('design-stop').onclick();snapshot=await get('/api/design/'+id);
+ assert.equal(snapshot.chat.queue_paused,true);assert.equal(snapshot.turns.at(-1).delivery,'queued');assert.match(label(keep),/자동 전송 정지/);
+ root.replaceChildren();open();await draw();assert.match(label(keep),/자동 전송 정지/);
+ await action(keep,'now');snapshot=await get('/api/design/'+id);assert.equal(snapshot.chat.queue_paused,false);assert.equal(snapshot.turns.at(-1).id,keep);assert.equal(snapshot.turns.at(-1).delivery,'ready');
+ setText('unknown server result');await attach('uncertain.txt');reject=503;await send();const uncertain=posts.at(-1).payload;assert.equal(input().value,'unknown server result');assert.match(root.querySelector('#design-files').textContent,/uncertain.txt/);
+ setText('new draft after 503');reject=false;await send();assert.deepEqual(posts.at(-1).payload,uncertain);assert.equal(input().value,'new draft after 503');
+ console.log('queue HTTP/store: lost first response + immutable request retry, immediate transcript, attachment edit, 409 retention, CAS version, promotion/cancel, Stop pause/reload/explicit restart, 503 snapshot retry OK',process.version,process.platform,process.arch);
+ `)
+}
+
+func TestConsoleDesignSteerSendView(t *testing.T) {
+	script := strings.TrimSuffix(designStreamScript(t), "\n{")
+	script = strings.Replace(script, "return {status:200};", `if(path==='/design/send'){
+ const input={id:71,text:payload.text,delivery:'steer',edit_version:0,model:payload.model};detail.turns.push(input);return {status:200,chat:7,turn:71,input};}return {status:200};`, 1)
+	runDesignJS(t, script+`
+ await draw();const input=document.getElementById('design-text'),mode=document.getElementById('design-mode');
+ mode.value='steer';mode.onchange();assert.match(document.getElementById('design-delivery-note').textContent,/현재 단계가 끝나면 반영/);
+ input.value='새 방향';input.fire('input');input.oninput();
+ input.fire('compositionstart');await document.getElementById('design-send').onclick();assert.equal(posts.length,0,'IME click must not send');input.fire('compositionend');
+ input.onkeydown({key:'Enter',shiftKey:true,preventDefault(){throw Error('newline submitted');}});assert.equal(posts.length,0);
+ input.onkeydown({key:'Enter',shiftKey:false,preventDefault(){}});await tick();
+ assert.equal(posts.length,1);assert.equal(posts[0].path,'/design/send');assert.equal(posts[0].payload.mode,'steer');assert.ok(posts[0].payload.request_id);
+ assert.equal(input.value,'');assert.match(root.querySelector('[data-delivery="71"]').textContent,/반영 대기/);assert.doesNotMatch(root.querySelector('[data-delivery="71"]').textContent,/반영됨/);
+ mode.value='queue';mode.onchange();assert.equal(posts[0].payload.mode,'steer','next timing never changes the accepted input');
+ console.log('steer controls: connected selector, honest safe-boundary description, IME/Shift+Enter guard, Enter send, request id and accepted-not-applied state OK',process.version,process.platform,process.arch);
+ `)
+}
+
+func TestConsoleDesignQueueVersionView(t *testing.T) {
+	runDesignJS(t, designQueueScript(t)+`
+ setText('first');await send();setText('queued');await send();
+ let snapshot=await get('/api/design/'+id);const q=snapshot.turns.at(-1).id;
+ await action(q,'edit');setText('my edit');await attach();
+ // Another tab edits the same version. This is a real store conflict.
+ let result=await post('/design/queue/edit',{chat:id,turn:q,edit_version:0,text:'other tab'});assert.equal(result.status,200);
+ await send();assert.equal(input().value,'my edit');assert.equal(document.getElementById('design-files').children.length,1);
+ assert.equal(posts.at(-1).payload.edit_version,0);
+ snapshot=await get('/api/design/'+id);assert.equal(snapshot.turns.at(-1).text,'other tab');assert.equal(snapshot.turns.at(-1).edit_version,1);
+ await draw();assert.equal(input().value,'my edit','server redraw cannot replace a conflicting draft');
+ assert.match(root.querySelector('[data-message="'+q+':user"]').textContent,/other tab/);
+ console.log('queue real stale CAS: 409 retains local text and attachment while authoritative transcript updates OK',process.version,process.platform,process.arch);
+ `)
+}
+
+// Use actual request-detail formatting for both full and compact log payloads.
+func designRequestDetails(t *testing.T) string {
+	checkpoint := codex.Request{Model: "actual", Items: []codex.Item{{Kind: "message", Role: "user", Text: "# 요약할 기록\n요약할 자료"}}}
+	raw, err := json.Marshal(checkpoint)
+	if err != nil {
+		t.Fatal(err)
+	}
+	full := consoleRow{"kind": "model_request", "text": consoleRequestDetail(string(raw))}
+	item, err := json.Marshal(checkpoint.Items[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	compact := consoleRow{"kind": "model_request", "text": consoleRequestDetail(`{"Model":"actual","Keep":0,"Append":[{"item":` + string(item) + `}]}`)}
+	main := consoleRow{"kind": "model_request", "text": consoleRequestDetail(`{"Model":"actual","Keep":2,"Append":[]}`)}
+	body, err := json.Marshal(map[string]any{"1": full, "2": compact, "3": main, "4": main})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(body)
+}
+
+func TestConsoleDesignSteerView(t *testing.T) {
+	_, s, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	first := postDesignInput(t, h, "/design/send", map[string]any{"text": "active", "request_id": "active"}, 200)
+	queued := postDesignInput(t, h, "/design/send", map[string]any{"chat": first.Chat, "text": "queued", "request_id": "queued", "mode": "queue"}, 200)
+	ctx := context.Background()
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: c.now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetDesignTurnRun(ctx, first.Turn, run); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := designRead(t, h, "/api/design/"+strconv.FormatInt(first.Chat, 10))
+	body, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := strings.TrimSuffix(designStreamScript(t), "\n{")
+	script = strings.Replace(script, "if(path.startsWith('/api/log/'))return [];", "if(path.includes('?event='))return requestBodies[path.split('=').at(-1)];if(path.startsWith('/api/log/'))return logs;", 1)
+	script = strings.Replace(script, "return {status:200};", "if(path==='/design/stop'){detail.chat.queue_paused=true;detail.chat.pending=false;detail.turns[0].delivery='done';detail.turns[0].error='stopped';}return {status:200};", 1)
+	runDesignJS(t, script+`
+ const requestBodies=`+designRequestDetails(t)+`;let logs=[];detail=`+string(body)+`;location.pathname='/design/'+detail.chat.id;
+ const active=detail.turns[0],q=detail.turns[1];active.delivery='running';
+ const view=()=>api.draw(root,detail.chat.id,'running',()=>true);
+ const label=id=>root.querySelector('[data-delivery="'+id+'"]').textContent;
+ await view();await tick();assert.match(label(active.id),/반영 중/);assert.doesNotMatch(label(active.id),/반영됨/);
+ // Checkpoint/compaction and tools cannot establish application.
+ logs=[{id:active.run_id,open:true,events:[{seq:1,kind:'model_request'}]}];await view();await tick();assert.doesNotMatch(label(active.id),/반영됨/,'failed checkpoint without note is not main');
+ logs=[{id:active.run_id,open:true,events:[{seq:2,kind:'model_request'}]}];await view();await tick();assert.doesNotMatch(label(active.id),/반영됨/);
+ logs=[{id:active.run_id,open:true,events:[{seq:3,kind:'model_request'}]}];await view();await tick();assert.match(label(active.id),/반영됨/);
+ const input=document.getElementById('design-text');input.value='unsent draft';input.fire('input');input.oninput();input.focus();input.selectionStart=2;input.selectionEnd=4;
+ await root.querySelectorAll('[data-queue-action]').find(b=>b.dataset.queueAction==='edit').onclick();
+ assert.equal(input.value,'unsent draft');assert.equal(document.activeElement,input);assert.equal(input.selectionStart,2);assert.match(document.getElementById('design-error').textContent,/먼저/);
+ await document.getElementById('design-stop').onclick();await tick();await view();
+ assert.equal(posts.at(-1).path,'/design/stop');assert.equal(posts.at(-1).payload.turn,active.id);
+ assert.equal(input.value,'unsent draft');assert.equal(detail.turns[1].id,q.id);assert.equal(detail.turns[1].delivery,'queued');assert.match(label(q.id),/자동 전송 정지/);
+ // A steer claim is not application until the new run's first main request.
+ active.delivery='steered';active.error='';active.answer='추가 지시를 반영해 이어서 진행합니다.';
+ q.delivery='steer';await view();assert.match(label(q.id),/반영 대기/);
+ q.delivery='running';q.run_id=999;logs=[];await view();await tick();assert.doesNotMatch(label(q.id),/반영됨/);
+ logs=[{id:999,open:true,events:[{seq:4,kind:'model_request'}]}];await view();await tick();assert.match(label(q.id),/반영됨/);
+ q.run_id=1000;logs=[];await view();await tick();assert.doesNotMatch(label(q.id),/반영됨/,'new run cannot inherit old application');
+ console.log('steer view: claim vs actual main request, compaction exclusion, per-run reset, Stop queue pause/preservation, draft/focus/selection edit guard OK',process.version,process.platform,process.arch);
+ `)
+	if queued.Turn <= first.Turn {
+		t.Fatal("queue fixture order")
+	}
+}

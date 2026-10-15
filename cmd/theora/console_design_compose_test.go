@@ -40,6 +40,7 @@ const nodes={'design-send':button,'design-text':input,'design-model':{value:''},
 const $=id=>nodes[id],icon=s=>s,put=(n,s)=>{n.html=s;};
 let data={chat:{id:1},turns:[]},sending=false,accepted=null,stopping=false,stopTarget=null,files=[],fileError='',chatID=1;
 const editor={input,change:0,composing:false},currentEditor=e=>e===editor;
+ const document={querySelector:()=>null,querySelectorAll:()=>[]},paintQueue=()=>{};
 let adding=Promise.resolve(),requests=[],status=400;
 const post=async(path,payload)=>{requests.push({path,payload});return {status,error:'test rejection',chat:1,turn:9};};
 const paintFiles=()=>paintSend(),resizeText=()=>paintSend(),reload=async()=>{},navigate=async()=>{},fail=e=>{throw e;};
@@ -110,8 +111,8 @@ func TestConsoleDesignPreview(t *testing.T) {
 	queue := consoleTextSection(t, d, "function queueFiles(", "async function readFile(")
 	requireConsoleSequence(t, queue, "if(sending||data?.chat.goal_id)return", "const chat=chatID,e=editor", "const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id", "adding=adding.then(async()=>", "if(!active())return", "files.length>=5", "const a=await readFile(file)", "if(!active())return", "total>10*1048576||text>256*1024", "files.push(a)", "catch(error){if(!active())return;fileError=error.message;}", "paintFiles()")
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
-	requireConsoleSequence(t, send, "await adding", "files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',payload)", "if(result.status!==200)", "paintFiles();return;}", "files=[];fileError='';paintFiles()")
-	requireConsoleText(t, send, "catch(error){if(currentEditor(e))fail(error);}")
+	requireConsoleSequence(t, send, "await adding", "files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',request.payload)", "if(result.status!==200)", "paintFiles();return;}", "files=files.filter(f=>!request.files.includes(f));fileError='';paintFiles()")
+	requireConsoleText(t, send, "catch(error){if(currentEditor(e)){fileError=accepted?'메시지는 수용됨 · 저장 상태를 다시 불러오세요':'전송 결과 미확인 · 같은 요청을 재전송하세요';paintFiles();fail(error);}}")
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
 	requireConsoleSequence(t, draw, "if(!sameChat)", "chatID=id;files=[];fileError=''", "bindEditor()", "paintFiles();resizeText()", "paintModels();loadModels()", "watchReading(root,position)")
 	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-file canvas{display:block;flex:none;max-width:96px;max-height:96px}")
