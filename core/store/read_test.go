@@ -1,0 +1,192 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func TestStoreReadOnly(t *testing.T) {
+	t.Run("missing", func(t *testing.T) {
+		root := t.TempDir()
+		for _, path := range []string{filepath.Join(root, "missing.sqlite3"), filepath.Join(root, "absent", "core.sqlite3")} {
+			if s, err := OpenReadOnly(path); err == nil {
+				s.Close()
+				t.Fatal("missing database accepted")
+			}
+		}
+		entries, err := os.ReadDir(root)
+		if err != nil || len(entries) != 0 {
+			t.Fatalf("read created files: %v, %v", entries, err)
+		}
+	})
+	t.Run("existing", checkReadOnlyExisting)
+	t.Run("schema", checkReadOnlySchema)
+	t.Run("wal", func(t *testing.T) {
+		path := filepath.Join(t.TempDir(), "core.sqlite3")
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer s.Close()
+		r, err := OpenReadOnly(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		// Commit on a separate writer after the read connection is established.
+		ref := addTasks(t, s)
+		if task, err := r.Task(context.Background(), ref); err != nil || task.ID != ref.ID {
+			t.Fatalf("committed WAL task=%+v error=%v", task, err)
+		}
+	})
+}
+
+func checkReadOnlyExisting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "db # space.sqlite3")
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := addTasks(t, s)
+	// General Open fills these numbers; a read must leave them untouched.
+	if _, err := s.db.Exec("UPDATE tasks SET seq=NULL WHERE goal_id=? AND id<>?", ref.GoalID, ref.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := readDatabaseBytes(t, path)
+	filesBefore, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	checkReadOnlyFiles(t, path, filesBefore)
+	ctx := context.Background()
+	if task, err := r.Task(ctx, ref); err != nil || task.ID != ref.ID {
+		t.Fatalf("read task=%+v err=%v", task, err)
+	}
+	if _, err := r.Goals(ctx); err != nil {
+		t.Fatal(err)
+	}
+	checkReadOnlyWrites(t, r)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	checkReadOnlyFiles(t, path, filesBefore)
+	if after := readDatabaseBytes(t, path); !bytes.Equal(before, after) {
+		t.Fatal("database schema or data changed after reads and rejected writes")
+	}
+}
+
+func checkReadOnlyFiles(t *testing.T, path string, before []os.DirEntry) {
+	after, err := os.ReadDir(filepath.Dir(path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	known := make(map[string]bool)
+	for _, file := range before {
+		known[file.Name()] = true
+	}
+	for _, file := range after {
+		if !known[file.Name()] && file.Name() != filepath.Base(path)+"-wal" && file.Name() != filepath.Base(path)+"-shm" {
+			t.Fatalf("read created unexpected file %s", file.Name())
+		}
+	}
+}
+
+func checkReadOnlyWrites(t *testing.T, r *Store) {
+	ctx := context.Background()
+	for _, query := range []string{
+		"INSERT INTO goals(id,title,spec,created_at) VALUES('new','new','new','now')",
+		"UPDATE tasks SET title='changed'", "DELETE FROM tasks", "CREATE TABLE unwanted(id INTEGER)",
+	} {
+		if _, err := r.db.Exec(query); err == nil {
+			t.Fatalf("read connection allowed %s", query)
+		}
+	}
+	if err := r.AddGoal(ctx, graph.Goal{ID: "new", Title: "new"}, nil, nil); err == nil {
+		t.Fatal("store writer succeeded on read connection")
+	}
+	// Replaced connections must be read-only too, even if query_only is disabled.
+	r.db.SetMaxIdleConns(0)
+	conn, err := r.db.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	var queryOnly int
+	if err := conn.QueryRowContext(ctx, "PRAGMA query_only").Scan(&queryOnly); err != nil || queryOnly != 1 {
+		t.Fatalf("replacement query_only=%d error=%v", queryOnly, err)
+	}
+	if _, err := conn.ExecContext(ctx, "PRAGMA query_only=OFF"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := conn.ExecContext(ctx, "UPDATE tasks SET title='changed'"); err == nil {
+		t.Fatal("mode=ro allowed a write after query_only was disabled")
+	}
+}
+
+func readDatabaseBytes(t *testing.T, path string) []byte {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func checkReadOnlySchema(t *testing.T) {
+	for _, mutation := range []string{"ALTER TABLE tasks DROP COLUMN compare", "DROP TABLE events"} {
+		path := filepath.Join(t.TempDir(), "core.sqlite3")
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.db.Exec(mutation); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.Close(); err != nil {
+			t.Fatal(err)
+		}
+		before := readDatabaseBytes(t, path)
+		r, err := OpenReadOnly(path)
+		if !errors.Is(err, ErrReadSchemaUnsupported) {
+			if r != nil {
+				r.Close()
+			}
+			t.Fatalf("unsupported schema accepted: %v", err)
+		}
+		if !reflect.DeepEqual(before, readDatabaseBytes(t, path)) {
+			t.Fatal("unsupported schema was modified")
+		}
+	}
+	path := filepath.Join(t.TempDir(), "empty.sqlite3")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("CREATE TABLE unrelated(id INTEGER)"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s, err := OpenReadOnly(path); !errors.Is(err, ErrReadSchemaUnsupported) {
+		if s != nil {
+			s.Close()
+		}
+		t.Fatalf("unrelated database error=%v", err)
+	}
+}
