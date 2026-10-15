@@ -12,8 +12,10 @@ type backgroundJob struct {
 	cancel         context.CancelFunc
 	done           chan error
 	mu             sync.Mutex
-	runID          int64 // observation for the rebuild waiting log
-	chatID, turnID int64 // populated only by the designer job
+	runID          int64        // observation for the rebuild waiting log
+	chatID, turnID int64        // populated only by the designer job
+	poll           func() error // Goal review Task cancellation and durable completion
+	userStop       bool         // protected by mu; distinct from parent cancellation
 }
 
 // startBackground publishes the prepared metadata and slot before work can run.
@@ -34,8 +36,23 @@ func collectBackground(slot **backgroundJob) error {
 	if *slot == nil {
 		return nil
 	}
+	if (*slot).poll != nil {
+		if err := (*slot).poll(); err != nil {
+			return err // Keep ownership when Task finalization cannot be confirmed.
+		}
+	}
 	select {
 	case err := <-(*slot).done:
+		if (*slot).poll != nil {
+			if finalErr := (*slot).poll(); finalErr != nil {
+				(*slot).done <- err
+				return finalErr
+			}
+		}
+		if err != nil && (*slot).poll != nil {
+			(*slot).done <- err
+			return err
+		}
 		*slot = nil
 		return err
 	default:

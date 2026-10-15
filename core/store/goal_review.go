@@ -14,11 +14,19 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 	if task != "goal-review" || now.IsZero() {
 		return 0, "", fmt.Errorf("invalid Goal review identity or start time")
 	}
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return 0, "", err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, "", err
 	}
 	defer rollback(tx, &err)
+	// Serialize selection and admission before reading either snapshot.
+	if _, err = tx.ExecContext(ctx, "UPDATE tasks SET updated_at=updated_at WHERE goal_id=? AND id=?", goal, task); err != nil {
+		return 0, "", err
+	}
 	var published string
 	if err = tx.QueryRowContext(ctx, "SELECT design,design_published FROM goals WHERE id=?", goal).Scan(&design, &published); err != nil {
 		return 0, "", err
@@ -26,34 +34,60 @@ func (s *Store) StartGoalReviewRun(ctx context.Context, goal, task, designHash s
 	if DesignHash(design) != designHash || published != designHash {
 		return 0, "", nil
 	}
-	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
-	if err != nil {
+	current, eligible, err := goalReviewCandidate(ctx, tx, goal, task, control.Supported)
+	if err != nil || !eligible {
 		return 0, "", err
 	}
-	missing, err := dependenciesMissing(ctx, tx, goal, task)
-	if err != nil {
-		return 0, "", err
-	}
-	if current.Status != graph.ReadyStatus || missing {
-		return 0, "", nil
-	}
-	var exists bool
-	if err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' AND (status='running' OR result IS NOT NULL))", goal, task).Scan(&exists); err != nil {
-		return 0, "", err
-	}
-	if exists {
-		return 0, "", nil
-	}
-	result, err := tx.ExecContext(ctx, "INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES(?,?,0,0,'goal_review','running',?)", goal, task, timestamp(now))
-	if err != nil {
-		return 0, "", err
-	}
-	id, err = result.LastInsertId()
+	id, err = insertGoalReviewRun(ctx, tx, current, now)
 	if err != nil {
 		return 0, "", err
 	}
 	err = tx.Commit()
 	return id, design, err
+}
+
+func goalReviewCandidate(ctx context.Context, tx *sql.Tx, goal, task string, supported bool) (graph.Task, bool, error) {
+	current, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", goal, task))
+	if err != nil {
+		return current, false, err
+	}
+	var contract int
+	var selected bool
+	if supported {
+		if err = tx.QueryRowContext(ctx, "SELECT COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0),execution_selected FROM tasks WHERE goal_id=? AND id=?", goal, task).Scan(&contract, &selected); err != nil {
+			return current, false, err
+		}
+	}
+	if contract == 1 && !selected {
+		return current, false, nil
+	}
+	if current.Status != graph.ReadyStatus && !(contract == 1 && current.Status == graph.Paused && current.Attempt == 0) {
+		return current, false, nil
+	}
+	missing, err := dependenciesMissing(ctx, tx, goal, task)
+	if err != nil || missing {
+		return current, false, err
+	}
+	var exists bool
+	err = tx.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='goal_review' AND (status='running' OR result IS NOT NULL))", goal, task).Scan(&exists)
+	return current, !exists, err
+}
+
+func insertGoalReviewRun(ctx context.Context, tx *sql.Tx, task graph.Task, now time.Time) (int64, error) {
+	if task.Status == graph.Paused {
+		tr, err := graph.Next(task, graph.Event{Kind: graph.ExecutionStarted, AllDependenciesDone: true})
+		if err != nil {
+			return 0, err
+		}
+		if err = applyTransition(ctx, tx, task, tr, now); err != nil {
+			return 0, err
+		}
+	}
+	result, err := tx.ExecContext(ctx, "INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at) VALUES(?,?,0,0,'goal_review','running',?)", task.GoalID, task.ID, timestamp(now))
+	if err != nil {
+		return 0, err
+	}
+	return result.LastInsertId()
 }
 
 func checkReviewDesign(ctx context.Context, tx *sql.Tx, old, goal graph.Goal) error {
@@ -81,6 +115,46 @@ func (s *Store) CompleteReviewedTask(ctx context.Context, goal, task, commit str
 		return err
 	}
 	return s.ApplyTransition(ctx, graph.TaskRef{GoalID: goal, ID: task}, tr, now)
+}
+
+// StopGoalReviewRun is called only after the owned review worker and cleanup
+// finish. Keep the open run as ownership evidence until pause and close commit
+// together; neither lifecycle write changes the latest execution selection.
+func (s *Store) StopGoalReviewRun(ctx context.Context, id int64, usage Usage, now time.Time) (err error) {
+	if err = checkRunFinish("interrupted", graph.Interrupted, usage); err != nil {
+		return err
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	if _, err = tx.ExecContext(ctx, "UPDATE runs SET status=status WHERE id=?", id); err != nil {
+		return err
+	}
+	run, err := scanRun(tx.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE id=?", id))
+	if err != nil {
+		return err
+	}
+	if run.Stage != "goal_review" || run.Attempt != 0 || run.Status != "running" {
+		return fmt.Errorf("run %d is not an open Goal review", id)
+	}
+	task, err := scanTask(tx.QueryRowContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE goal_id=? AND id=?", run.GoalID, run.TaskID))
+	if err != nil {
+		return err
+	}
+	tr, err := graph.Next(task, graph.Event{Kind: graph.UserStopped, GoalReviewRunning: true})
+	if err != nil {
+		return err
+	}
+	if err = applyTransition(ctx, tx, task, tr, now); err != nil {
+		return err
+	}
+	res, err := tx.ExecContext(ctx, `UPDATE runs SET status='interrupted',failure='interrupted',result=NULL,input_tokens=?,output_tokens=?,cached_input_tokens=?,finished_at=?,model=`+runModelSQL+` WHERE id=? AND status='running'`, usage.Input, usage.Output, usage.CachedInput, timestamp(now), id)
+	if err = affected(res, err, "stop Goal review run"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (s *Store) RunningGoalReviewRuns(ctx context.Context) ([]Run, error) {

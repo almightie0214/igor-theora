@@ -405,6 +405,9 @@ func checkExecutionReviewStop(t *testing.T, s *Store) {
 
 func checkExecutionReviewCycle(t *testing.T, s *Store, ref graph.TaskRef) {
 	ctx := context.Background()
+	if _, err := s.db.Exec("UPDATE tasks SET execution_selected=1 WHERE id='goal-review'"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.db.Exec("UPDATE tasks SET status='done',merged_commit='published' WHERE id IN ('a','b')"); err != nil {
 		t.Fatal(err)
 	}

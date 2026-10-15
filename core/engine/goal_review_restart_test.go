@@ -3,9 +3,12 @@ package engine
 import (
 	"context"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -223,5 +226,277 @@ func TestGoalReviewPacketListsTaskRanges(t *testing.T) {
 	}
 	if strings.Contains(packet, "t15 ") {
 		t.Fatal("other Goal is in review scope")
+	}
+}
+
+func TestGoalReviewStopRace(t *testing.T) {
+	t.Parallel()
+	t.Run("late pass", testGoalReviewLatePass)
+	t.Run("completion during collection", testGoalReviewCollectPass)
+	t.Run("pass before reset", testGoalReviewResetPass)
+	for _, mode := range []string{"after-pause", "new-engine", "immediate", "findings"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			testGoalReviewRestart(t, mode)
+		})
+	}
+}
+
+func testGoalReviewRestart(t *testing.T, mode string) {
+	f := newFixture(t, twoReviewTasks(), nil)
+	activateExecution(t, f)
+	selectExecution(t, f, "project", "start", "")
+	entered, cancelled, release := make(chan struct{}), make(chan struct{}), make(chan struct{})
+	t.Cleanup(func() {
+		select {
+		case <-release:
+		default:
+			close(release)
+		}
+	})
+	f.provider.set("goal-review/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		if strings.Contains(requestText(req), "# Goal review") {
+			if n == 0 {
+				close(entered)
+				<-ctx.Done()
+				close(cancelled)
+				<-release
+				return codex.Response{}, ctx.Err()
+			}
+			if mode == "findings" {
+				return rejectReview(), nil
+			}
+			return passReview(), nil
+		}
+		requireText(t, requestText(req), "# Prior findings", "Check behavior")
+		return passReview(1), nil
+	})
+	f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, requestText(req), "# Findings", "Check behavior")
+		return goalFixedSubmit("Goal corrected after restart\n", true), nil
+	})
+	f.until(func() bool { return f.provider.count("goal-review/reviewer") == 1 })
+	awaitSignal(t, entered)
+	selectExecution(t, f, "task", "stop", "g1/goal-review")
+	f.tick()
+	awaitSignal(t, cancelled)
+	if mode == "immediate" {
+		selectExecution(t, f, "task", "start", "g1/goal-review")
+		f.tick()
+		if f.provider.count("goal-review/reviewer") != 1 || f.e.goalReview == nil {
+			t.Fatal("restart overlapped the old review")
+		}
+	}
+	close(release)
+	if mode != "immediate" {
+		f.until(func() bool { return f.task("goal-review").Status == graph.Paused && f.e.goalReview == nil })
+		if mode == "new-engine" {
+			f.cancel()
+			f.waitJobs()
+			f.ctx, f.cancel = context.WithCancel(context.Background())
+			t.Cleanup(f.cancel)
+			f.e = New(f.deps)
+			if err := f.e.Reset(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		selectExecution(t, f, "task", "start", "g1/goal-review")
+	}
+	f.done()
+	checkGoalReviewRestart(t, f, mode == "findings")
+}
+
+func checkGoalReviewRestart(t *testing.T, f *fixture, fix bool) {
+	task := f.task("goal-review")
+	runs := f.runs(task.ID)
+	wantAttempt, wantImplement := 0, 0
+	if fix {
+		wantAttempt, wantImplement = 1, 1
+	}
+	if task.Attempt != wantAttempt || f.provider.count("goal-review/implementer") != wantImplement || len(runsAt(runs, "goal_review")) != 2 {
+		t.Fatalf("wrong review restart path: %+v %+v", task, runs)
+	}
+	if !fix {
+		if len(runs) != 2 || runs[0].Status != "interrupted" || runs[1].Status != "succeeded" {
+			t.Fatalf("review-only restart made attempt stages: %+v", runs)
+		}
+		path, _ := f.e.taskTree(task, 1)
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("implementation worktree created: %v", err)
+		}
+	}
+	state, err := f.db.TaskExecution(f.ctx, ref(task))
+	if err != nil || !state.Selected || state.Generation != 3 {
+		t.Fatalf("late stop overwrote latest start: %+v %v", state, err)
+	}
+}
+
+type goalReviewStopGit struct {
+	Git
+	entered, release chan struct{}
+	fail             bool
+}
+
+func (g goalReviewStopGit) RemoveWorktree(ctx context.Context, path, branch string) error {
+	if filepath.Base(path) == "release" {
+		close(g.entered)
+		select {
+		case <-g.release:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		if g.fail {
+			return context.DeadlineExceeded
+		}
+	}
+	return g.Git.RemoveWorktree(ctx, path, branch)
+}
+
+func testGoalReviewLatePass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	g := goalReviewStopGit{Git: f.git, entered: make(chan struct{}), release: make(chan struct{})}
+	f.e.deps.Git = g
+	t.Cleanup(func() {
+		select {
+		case <-g.release:
+		default:
+			close(g.release)
+		}
+	})
+	activateExecution(t, f)
+	selectExecution(t, f, "project", "start", "")
+	f.until(func() bool { return len(runsAt(f.runs("goal-review"), "goal_review")) == 1 })
+	awaitSignal(t, g.entered)
+	selectExecution(t, f, "task", "stop", "g1/goal-review")
+	f.tick()
+	if task := f.task("goal-review"); task.Status != graph.Done || task.Attempt != 0 || task.MergedCommit != f.remoteHead() {
+		t.Fatalf("durable PASS lost to stop: %+v", task)
+	}
+	if f.e.goalReview == nil {
+		t.Fatal("released the review slot before snapshot cleanup")
+	}
+	close(g.release)
+	f.until(func() bool { return f.e.goalReview == nil })
+	if runs := f.runs("goal-review"); len(runs) != 1 || runs[0].Status != "succeeded" {
+		t.Fatalf("PASS rerun or implementation started: %+v", runs)
+	}
+}
+
+func testGoalReviewCollectPass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	activateExecution(t, f)
+	selectExecution(t, f, "project", "start", "")
+	entered, release := make(chan struct{}), make(chan struct{})
+	f.provider.set("goal-review/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		select {
+		case <-release:
+			return passReview(), nil
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		}
+	})
+	f.until(func() bool { return f.provider.count("goal-review/reviewer") == 1 })
+	awaitSignal(t, entered)
+	j := f.e.goalReview
+	poll, first := j.poll, true
+	j.poll = func() error {
+		err := poll()
+		if first {
+			first = false
+			selectExecution(t, f, "task", "stop", "g1/goal-review")
+			close(release)
+			select {
+			case doneErr := <-j.done:
+				j.done <- doneErr
+			case <-time.After(10 * time.Second):
+				t.Fatal("review did not finish during collection")
+			}
+		}
+		return err
+	}
+	f.tick()
+	if task := f.task("goal-review"); task.Status != graph.Done || task.Attempt != 0 || f.e.goalReview != nil {
+		t.Fatalf("completion lost between poll and join: %+v", task)
+	}
+}
+
+func testGoalReviewResetPass(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	g := goalReviewStopGit{Git: f.git, entered: make(chan struct{}), release: make(chan struct{})}
+	f.e.deps.Git = g
+	activateExecution(t, f)
+	selectExecution(t, f, "project", "start", "")
+	f.until(func() bool { return len(runsAt(f.runs("goal-review"), "goal_review")) == 1 })
+	awaitSignal(t, g.entered)
+	selectExecution(t, f, "task", "stop", "g1/goal-review")
+	f.cancel() // No tick gets to collect the saved PASS before process replacement.
+	close(g.release)
+	f.waitJobs()
+	if f.task("goal-review").Status != graph.ReadyStatus {
+		t.Fatal("fixture already applied PASS")
+	}
+	f.ctx, f.cancel = context.WithCancel(context.Background())
+	t.Cleanup(f.cancel)
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if task := f.task("goal-review"); task.Status != graph.Done || task.Attempt != 0 || len(f.runs(task.ID)) != 1 {
+		t.Fatalf("unselected durable PASS lost on reset: %+v", task)
+	}
+}
+
+func TestGoalReviewStopCleanupFailure(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	activateExecution(t, f)
+	selectExecution(t, f, "project", "start", "")
+	entered := make(chan struct{})
+	f.provider.set("goal-review/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		close(entered)
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.until(func() bool { return f.provider.count("goal-review/reviewer") == 1 })
+	awaitSignal(t, entered)
+	g := goalReviewStopGit{Git: f.git, entered: make(chan struct{}), release: make(chan struct{}), fail: true}
+	f.e.deps.Git = g
+	selectExecution(t, f, "task", "stop", "g1/goal-review")
+	f.tick()
+	awaitSignal(t, g.entered)
+	if f.task("goal-review").Status != graph.ReadyStatus {
+		t.Fatal("paused before cleanup finished")
+	}
+	close(g.release)
+	f.waitJobs()
+	if err := f.e.Tick(f.ctx); err != context.DeadlineExceeded {
+		t.Fatalf("cleanup error lost: %v", err)
+	}
+	run := runsAt(f.runs("goal-review"), "goal_review")[0]
+	if f.task("goal-review").Status != graph.ReadyStatus || f.e.goalReview == nil || run.Status != "running" {
+		t.Fatalf("cleanup failure claimed pause or lost ownership: %+v", run)
+	}
+	path := filepath.Join(f.dir, ".theora", "worktrees", "release")
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal("cleanup failure lost snapshot", err)
+	}
+	// A new engine can retry cleanup and finish the unselected open review.
+	f.cancel()
+	f.ctx, f.cancel = context.WithCancel(context.Background())
+	t.Cleanup(f.cancel)
+	f.e = New(f.deps)
+	if err := f.e.Reset(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	run = runsAt(f.runs("goal-review"), "goal_review")[0]
+	if f.task("goal-review").Status != graph.Paused || f.task("goal-review").Attempt != 0 || run.Status != "interrupted" {
+		t.Fatalf("reset did not finish interrupted stop: %+v", run)
+	}
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
+		t.Fatalf("reset did not clean snapshot: %v", err)
 	}
 }

@@ -172,3 +172,118 @@ func TestGoalUpdateRejectsDesignAfterGoalReviewStarts(t *testing.T) {
 		t.Fatal("interrupted run did not fix design")
 	}
 }
+
+func startSelectedReview(t *testing.T, s *Store) (graph.TaskRef, int64, time.Time) {
+	r := readyReviewedGoal(t, s)
+	ctx := context.Background()
+	goal, err := s.Goal(ctx, r.GoalID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetGoalDesignPublished(ctx, goal.ID, goal.Design, DesignHash(goal.Design)); err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
+	if id, _, err := s.StartGoalReviewRun(ctx, r.GoalID, r.ID, DesignHash(goal.Design), at); err != nil || id != 0 {
+		t.Fatalf("unselected review started: %d %v", id, err)
+	}
+	executionCommand(t, s, 0, "task", "start", "g/goal-review")
+	id, _, err := s.StartGoalReviewRun(ctx, r.GoalID, r.ID, DesignHash(goal.Design), at)
+	if err != nil || id == 0 {
+		t.Fatalf("selected review not started: %d %v", id, err)
+	}
+	return r, id, at
+}
+
+func TestGoalReviewRunStop(t *testing.T) {
+	for _, immediate := range []bool{false, true} {
+		t.Run(fmt.Sprint(immediate), func(t *testing.T) {
+			t.Parallel()
+			s, _ := newExecutionStore(t)
+			r, id, at := startSelectedReview(t, s)
+			ctx := context.Background()
+			generation := executionCommand(t, s, 1, "task", "stop", "g/goal-review")
+			if immediate {
+				generation = executionCommand(t, s, generation, "task", "start", "g/goal-review")
+			}
+			usage := Usage{Input: 31, Output: 7, CachedInput: 11}
+			if err := s.StopGoalReviewRun(ctx, id, usage, at); err != nil {
+				t.Fatal(err)
+			}
+			checkStoppedGoalReviewRun(t, s, r, usage)
+			checkExecutionSelected(t, s, "g", r.ID, immediate, generation)
+			if err := s.StopGoalReviewRun(ctx, id, usage, at); err == nil {
+				t.Fatal("closed run stopped twice")
+			}
+			goal, err := s.Goal(ctx, r.GoalID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !immediate {
+				if next, _, err := s.StartGoalReviewRun(ctx, r.GoalID, r.ID, DesignHash(goal.Design), at); err != nil || next != 0 {
+					t.Fatalf("unselected paused review started: %d %v", next, err)
+				}
+				executionCommand(t, s, generation, "task", "start", "g/goal-review")
+			}
+			next, _, err := s.StartGoalReviewRun(ctx, r.GoalID, r.ID, DesignHash(goal.Design), at)
+			if err != nil || next <= id {
+				t.Fatalf("review restart: %d %v", next, err)
+			}
+			task, err := s.Task(ctx, r)
+			if err != nil || task.Status != graph.ReadyStatus || task.Attempt != 0 {
+				t.Fatalf("review turned into implementation: %+v %v", task, err)
+			}
+			if duplicate, _, err := s.StartGoalReviewRun(ctx, r.GoalID, r.ID, DesignHash(goal.Design), at); err != nil || duplicate != 0 {
+				t.Fatalf("duplicate review: %d %v", duplicate, err)
+			}
+		})
+	}
+}
+
+func checkStoppedGoalReviewRun(t *testing.T, s *Store, r graph.TaskRef, usage Usage) {
+	ctx := context.Background()
+	task, err := s.Task(ctx, r)
+	if err != nil || task.Status != graph.Paused || task.Attempt != 0 {
+		t.Fatalf("not paused: %+v %v", task, err)
+	}
+	run, err := s.LastRun(ctx, r, "goal_review")
+	if err != nil || run.Status != "interrupted" || run.Failure != graph.Interrupted || run.Usage != usage || run.Result != "" {
+		t.Fatalf("not closed with usage: %+v %v", run, err)
+	}
+}
+
+func TestGoalReviewRunStopRollback(t *testing.T) {
+	t.Parallel()
+	s, _ := newExecutionStore(t)
+	r, id, at := startSelectedReview(t, s)
+	ctx := context.Background()
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StopGoalReviewRun(ctx, id, Usage{}, at); err == nil {
+		t.Fatal("contract 0 accepted pause")
+	}
+	if _, err := s.db.Exec("UPDATE run_control SET execution_contract=1; CREATE TRIGGER fail_review_close BEFORE UPDATE OF finished_at ON runs BEGIN SELECT RAISE(ABORT,'close failed'); END"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StopGoalReviewRun(ctx, id, Usage{}, at); err == nil {
+		t.Fatal("close failure ignored")
+	}
+	task, err := s.Task(ctx, r)
+	if err != nil || task.Status != graph.ReadyStatus {
+		t.Fatalf("failed close left partial pause: %+v %v", task, err)
+	}
+	run, err := s.LastRun(ctx, r, "goal_review")
+	if err != nil || run.Status != "running" {
+		t.Fatalf("failed close changed run: %+v %v", run, err)
+	}
+	if _, err := s.db.Exec("DROP TRIGGER fail_review_close"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, id, "succeeded", "", `{"verdict":"pass"}`, Usage{}, at); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.StopGoalReviewRun(ctx, id, Usage{}, at); err == nil {
+		t.Fatal("durable PASS was treated as open work")
+	}
+}

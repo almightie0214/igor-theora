@@ -341,3 +341,98 @@ func TestRebuildWaitsForGoalReview(t *testing.T) {
 	f.cancel()
 	f.waitJobs()
 }
+
+func TestGoalReviewTaskStop(t *testing.T) {
+	t.Parallel()
+	for _, scope := range []string{"task", "goal", "project"} {
+		t.Run(scope, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, twoReviewTasks())
+			activateExecution(t, f)
+			selectExecution(t, f, "project", "start", "")
+			entered, cancelled := make(chan struct{}), make(chan struct{})
+			f.provider.set("goal-review/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+				close(entered)
+				<-ctx.Done()
+				close(cancelled)
+				return codex.Response{}, ctx.Err()
+			})
+			f.until(func() bool { return f.provider.count("goal-review/reviewer") == 1 })
+			awaitSignal(t, entered)
+			r := ref(f.task("goal-review"))
+			state, err := f.db.TaskExecution(f.ctx, r)
+			if err != nil || state.GoalReviewRunID == 0 || f.task(r.ID).Status != graph.ReadyStatus || len(f.e.active) != 0 {
+				t.Fatalf("not a slot-free ready review: %+v %v", state, err)
+			}
+			roleContexts := startReviewStopRoles(t, f)
+			// A stop directed at another Goal review must not cancel this one.
+			addExecutionGoal(t, f, "other", []graph.Task{{ID: "goal-review", Touches: []string{"other.txt"}}}, nil)
+			selectExecution(t, f, "goal", "stop", "other")
+			f.tick()
+			select {
+			case <-cancelled:
+				t.Fatal("another Goal's stop cancelled this review")
+			default:
+			}
+			target := map[string]string{"task": "g1/goal-review", "goal": "g1", "project": ""}[scope]
+			selectExecution(t, f, scope, "stop", target)
+			f.until(func() bool { return f.task(r.ID).Status == graph.Paused && f.e.goalReview == nil })
+			awaitSignal(t, cancelled)
+			for _, ctx := range roleContexts {
+				if ctx.Err() != nil {
+					t.Fatal("Task stop cancelled a non-Task role", ctx.Err())
+				}
+			}
+			runs := runsAt(f.runs(r.ID), "goal_review")
+			state, err = f.db.TaskExecution(f.ctx, r)
+			if err != nil || state.Selected || state.GoalReviewRunID != 0 || len(runs) != 1 || runs[0].Failure != graph.Interrupted || f.task(r.ID).Attempt != 0 {
+				t.Fatalf("stop: %+v %+v %v", state, runs, err)
+			}
+			if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "release")); !os.IsNotExist(err) {
+				t.Fatalf("review snapshot not cleaned: %v", err)
+			}
+		})
+	}
+}
+
+func startReviewStopRoles(t *testing.T, f *fixture) []context.Context {
+	contexts := make(chan context.Context, 2)
+	for _, role := range []string{"designer", "briefer"} {
+		f.provider.set("/"+role, func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			contexts <- ctx
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		})
+	}
+	queueDesign(t, f, 0, "Design while review stops")
+	queueBrief(t, f)
+	f.tick()
+	var out []context.Context
+	for range 2 {
+		select {
+		case ctx := <-contexts:
+			out = append(out, ctx)
+		case <-time.After(10 * time.Second):
+			t.Fatal("non-Task role did not start")
+		}
+	}
+	return out
+}
+
+func TestGoalReviewStopContractZero(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), nil)
+	entered := make(chan context.Context, 1)
+	f.provider.set("goal-review/reviewer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		entered <- ctx
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.until(func() bool { return f.provider.count("goal-review/reviewer") == 1 })
+	ctx := <-entered
+	setControl(t, f, store.ControlStopped, "")
+	f.tick()
+	if ctx.Err() != nil || f.task("goal-review").Status != graph.ReadyStatus || f.e.goalReview == nil {
+		t.Fatal("contract 0 stop changed the existing review flow")
+	}
+}

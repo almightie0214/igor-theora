@@ -35,6 +35,9 @@ func (e *Engine) checkGoalReviews(ctx context.Context, ready []graph.TaskRef) ([
 		if err != nil && !errors.Is(err, store.ErrRunNotFound) {
 			return nil, err
 		}
+		if e.goalReview != nil && e.goalReview.runID == run.ID {
+			continue // Do not dispatch a fix or restart before this worker joins.
+		}
 		if err == nil && run.Status == "succeeded" && run.Result != "" {
 			fix, err := e.applyGoalReview(ctx, r, run)
 			if err != nil {
@@ -74,6 +77,9 @@ func (e *Engine) completeGoalReview(ctx context.Context, r graph.TaskRef) error 
 	if err != nil {
 		return err
 	}
+	if task.Status == graph.Done {
+		return nil
+	}
 	head, err := e.goalHead(ctx, r.GoalID)
 	if err != nil {
 		return err
@@ -105,10 +111,41 @@ func (e *Engine) startGoalReview(ctx context.Context, r graph.TaskRef) error {
 	e.startBackground(ctx, &e.goalReview, &backgroundJob{runID: id}, func(workCtx context.Context) error {
 		return e.runGoalReview(workCtx, task, goal, id)
 	})
+	j := e.goalReview
+	j.poll = func() error { return e.pollGoalReview(ctx, r, j) }
 	return nil
 }
 
+// Runs under the tick lock even when the Task is absent from selected ready work.
+func (e *Engine) pollGoalReview(parent context.Context, r graph.TaskRef, j *backgroundJob) error {
+	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
+	defer cancel()
+	control, err := e.deps.Store.ExecutionControl(ctx)
+	if err != nil || control.Contract != 1 {
+		return err
+	}
+	state, err := e.deps.Store.TaskExecution(ctx, r)
+	if err != nil {
+		return err
+	}
+	if !state.Selected {
+		j.mu.Lock()
+		j.userStop = true
+		j.mu.Unlock()
+		j.cancel()
+	}
+	run, err := e.deps.Store.LastRun(ctx, r, "goal_review")
+	if err != nil {
+		return err
+	}
+	if run.ID == j.runID && run.Status == "succeeded" {
+		_, err = e.applyGoalReview(ctx, r, run)
+	}
+	return err
+}
+
 func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.Goal, id int64) error {
+	j := e.goalReview // Published before launch; retained until this worker joins.
 	// The reserved release snapshot holds main for the final Goal review.
 	a := &attemptState{task: task, stage: "goal_review", runID: id, worktree: filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "release")}
 	var result agent.Result
@@ -134,8 +171,18 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		}
 	}
 	if ctx.Err() != nil {
-		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
+		j.mu.Lock()
+		stopped := j.userStop
+		j.mu.Unlock()
+		if !stopped || result.Review == nil {
+			err = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
+		}
 	}
+	return e.finishGoalReview(ctx, a, j, result, err)
+}
+
+func (e *Engine) finishGoalReview(ctx context.Context, a *attemptState, j *backgroundJob, result agent.Result, err error) error {
+	task, id := a.task, a.runID
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	if failure(err) == graph.ProviderRejected {
@@ -170,6 +217,15 @@ func (e *Engine) runGoalReview(ctx context.Context, task graph.Task, goal graph.
 		data = string(encoded)
 	}
 	usage := store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	j.mu.Lock()
+	stopped := j.userStop
+	j.mu.Unlock()
+	if stopped && kind == graph.Interrupted {
+		if err := e.removeTaskTree(writeCtx, a.worktree, ""); err != nil {
+			return err // Keep the run open; never claim paused before cleanup.
+		}
+		return e.deps.Store.StopGoalReviewRun(writeCtx, id, usage, e.deps.Clock.Now())
+	}
 	finishErr := e.deps.Store.FinishRun(writeCtx, id, status, kind, data, usage, e.deps.Clock.Now())
 	return errors.Join(finishErr, e.removeTaskTree(writeCtx, a.worktree, ""))
 }
@@ -179,9 +235,57 @@ func (e *Engine) resetGoalReview(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	control, err := e.deps.Store.ExecutionControl(ctx)
+	if err != nil {
+		return err
+	}
 	for _, run := range runs {
+		if control.Contract == 1 {
+			r := graph.TaskRef{GoalID: run.GoalID, ID: run.TaskID}
+			state, err := e.deps.Store.TaskExecution(ctx, r)
+			if err != nil {
+				return err
+			}
+			if !state.Selected {
+				path := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "release")
+				if err := e.removeTaskTree(ctx, path, ""); err != nil {
+					return err
+				}
+				if err := e.deps.Store.StopGoalReviewRun(ctx, run.ID, run.Usage, e.deps.Clock.Now()); err != nil {
+					return err
+				}
+				continue
+			}
+		}
 		if err := e.deps.Store.FinishRun(ctx, run.ID, "interrupted", graph.Interrupted, "", run.Usage, e.deps.Clock.Now()); err != nil {
 			return err
+		}
+	}
+	if control.Contract == 1 {
+		return e.resetGoalReviewResults(ctx)
+	}
+	return nil
+}
+
+// A durable PASS can outlive its worker and a later deselection. Initialization
+// must finish it without requiring the Task to reenter the selected ready list.
+func (e *Engine) resetGoalReviewResults(ctx context.Context) error {
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		if task.ID != "goal-review" || task.Attempt != 0 || task.Status != graph.ReadyStatus {
+			continue
+		}
+		value, err := e.taskGoalReview(ctx, task)
+		if err != nil {
+			return err
+		}
+		if value != nil && value.Verdict == "pass" {
+			if err := e.completeGoalReview(ctx, ref(task)); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
