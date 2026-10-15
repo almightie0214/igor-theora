@@ -50,6 +50,16 @@ Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task
 
 이 보완은 P1-T01 산출물에 빠진 전이 조건·결과 전달 계약을 명시한다. 상태 전이 표와 attempt 소모 정책은 그대로다.
 
+#### 실행 선택과 요청 순서 (execution-selection 준비)
+
+`Store.SelectExecution`은 계약 1 fixture 전용의 저장 연산이며 CLI·HTTP·엔진 admission에는 아직 연결하지 않는다. 계약 0/없는 control 행은 `ErrExecutionContractInactive`, 옛 읽기 schema는 `ErrExecutionSchemaUnsupported`로 거부한다. 기존 mode/target과 보드 조회 열은 바꾸지 않는다.
+
+- 입력은 scope(project/goal/task), action(start/stop), target(프로젝트는 빈 값, Goal id 또는 goal/task), ExpectedGeneration이다. transaction의 첫 쓰기로 SQLite writer 권한을 얻은 뒤 계약·현재 generation·등록 snapshot을 읽는다. 범위·선행 closure·선택·Task generation·Goal 최초 요청 순서·프로젝트 종료의 auto OFF를 함께 commit한다. 실패는 전부 rollback한다.
+- start는 요청 시점의 일반 프로젝트 Task와 필요한 미완료 선행을 추가한다. stop은 지정 범위만 해제한다. 비교와 예약 내부 역할은 명시적 target과 선행 closure에서도 제외하고 done/closed는 변경하지 않는다. 등록이나 goal-review의 선행 추가는 이미 선택한 snapshot을 넓히지 않는다. 다시 전체 start를 요청하면 그 시점의 개별 종료 대상도 다시 포함한다.
+- 요청은 현재 generation과 일치해야 한다. 성공은 generation을 한 번 증가시키고 대상 Task에 기록한다. 동일 ExpectedGeneration의 재전송·동시 패자는 `ErrExecutionGeneration`과 현재 generation을 받아 아무것도 변경하지 않는다. 자동으로 최신 generation에 재시도하지 않는다. 같은 내용을 새 generation으로 명시적으로 요청하면 새로운 snapshot이다. generation/최초 순서가 int64 한계에 닿으면 변경 없이 `ErrExecutionSequenceFull`이다.
+- 최초 start에서 선택된 Goal에만 최초 요청 순서를 한 번 부여한다. 여러 새 Goal은 Goal seq 등록순이다. G5 start 뒤 전체 start, 종료/재시작, 중복 요청은 기존 최초 순서를 유지하며 같은 Goal의 나중 Task에도 이 순서가 적용된다. 숫자 우선순위나 별도 큐는 아니다.
+- 선택 연산은 status·attempt·blocked_reason·기록을 바꾸거나 job을 만들지 않는다. 종료 중 start는 최신 선택/generation만 기록하며 실제 job 종료 전 running을 풀지 않는다. 기존 lifecycle writer와 늦은 run 종료는 선택/generation을 쓰지 않으므로 최신 시작 의도를 지우지 않는다. 취소·dispatch 배선은 후속 Task다. 순수 `ExecutionCandidates`는 선택된 pending/ready/paused에 의존 완료 조건을 적용하고 blocked를 우회하지 않으며 입력 상태를 바꾸지 않는다. 요청 순서·슬롯·touches의 admission 연결은 후속 Task다.
+
 ### 4.3 attempt 절차
 
 한 attempt는 아래 순서를 정확히 따른다. 각 stage는 `runs` 행 하나다. engine은 호출자가 §11에 따라 기본값을 적용한 `Limits`와 main (`project.branch`)을 받으며 기본값을 다시 정하지 않는다. 한도 값이 0 이하이거나 브랜치가 비어 있으면 reset에서 작업을 시작하기 전에 거부한다.

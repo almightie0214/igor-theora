@@ -20,7 +20,7 @@ func TestConsoleLabelsUseSeq(t *testing.T) {
 	row := consoleTextSection(t, views, "export function taskRow", "export function detailFacts")
 	requireConsoleText(t, row, "goalCell(t)", "taskLabel(t,false)", "taskLabel(dep,false)", "dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)", "refLabel(", "'대기: '")
 	facts := consoleTextSection(t, views, "export function detailFacts", "export function eventChip")
-	requireConsoleText(t, facts, "goalLabel({seq:task.goal_seq,id:task.goal})", "taskLabel(task)", "attempt ${task.attempt}", "'재시도'")
+	requireConsoleText(t, facts, "goalLabel({seq:task.goal_seq,id:task.goal})", "taskLabel(task)", "attempt ${task.attempt??'—'}", "'재시도'")
 	done := consoleTextSection(t, views, "export function doneTable", "export function usageSummary")
 	requireConsoleText(t, done, "goalCell(t)", "clipped(taskLabel(t,false))")
 	requireConsoleText(t, js, "V.goalLabel(g,true)", "V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})", "d.tasks.find(t=>t.goal===n.goal && t.id===n.task)", "V.detailFacts(task)")
@@ -100,7 +100,7 @@ func TestConsoleDetailRelatedAndDone(t *testing.T) {
 		t.Fatalf("closed goal done identity: %+v", done.Rows)
 	}
 	view := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, view, "tableFrame('done','',rows)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`, "(t.merged_commit||'').slice(0,12)", "relative(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
+	requireConsoleText(t, view, "tableFrame('done','',rows)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`, "(t.merged_commit||'').slice(0,12)", "doneTime(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
 }
 
 func TestConsoleInboxLabelsCarrySeq(t *testing.T) {
