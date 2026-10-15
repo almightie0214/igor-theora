@@ -97,7 +97,7 @@
 - **이어받기 메시지(§3.3).** `missed`가 있으면 `## Message` 앞에 `## 답하지 못한 메시지` 절을 넣고, 턴마다 `- <턴 created_at RFC3339>: <text>`를 시간 순으로 쓴다. 실패 턴에 첨부가 있으면 그 줄 끝에 `(첨부 <n>개는 다시 보내지 않았다)`를 붙인다. `# Turn` 제목·나머지 절 순서는 그대로다.
 - **agent.** `agent.Spec`에 `RoundImages []codex.Image`를 더한다. `Run`에서 `RoundMessage`를 붙일 때 그 item의 `Images`로 넣는다. 다른 역할은 비워 두므로 동작이 같다.
 - **조건 5(창에 들어감)** 판정은 그대로이며 이미지는 판정 대상이 아니다(지금 새 packet의 이미지 예산 기준을 따른다).
-- 이어 간 run은 지금처럼 `continuationNote(P.RunID)`를 남긴다. 새로 시작하는 나머지 이유(run 없음, events 없음, base 없음, 창 초과, ChangedFiles 오류)와 WARN 줄은 그대로다.
+- 이어 간 run은 지금처럼 `continuationNote(P.RunID)`를 남긴다. 새로 시작하는 나머지 이유(run 없음, events 없음, base 없음, 창 초과)와 WARN 줄은 그대로다.
 
 ### 2.4 화면 (`cmd/theora/console/design.js`, `console.css`)
 
