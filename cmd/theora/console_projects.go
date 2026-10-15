@@ -12,12 +12,13 @@ import (
 )
 
 type consoleProjectSource struct {
-	ID      string `json:"id"`
-	Name    string `json:"name"`
-	Path    string `json:"path"`
-	Branch  string `json:"branch"`
-	Current bool   `json:"current"`
-	Error   string `json:"error,omitempty"`
+	ID      string         `json:"id"`
+	Name    string         `json:"name"`
+	Path    string         `json:"path"`
+	Branch  string         `json:"branch"`
+	Current bool           `json:"current"`
+	Error   string         `json:"error,omitempty"`
+	Counts  map[string]int `json:"counts,omitempty"`
 }
 
 type consoleProjects struct {
