@@ -227,7 +227,7 @@ func writeDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, action 
 	case "promote":
 		delivery = "ready"
 		var active bool
-		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns WHERE chat_id=? AND id<>? AND (delivery='running' OR (run_id IS NOT NULL AND answer IS NULL AND error='')))`, d.ChatID, d.ID).Scan(&active); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns WHERE chat_id=? AND id<>? AND answer IS NULL AND error='' AND (delivery='running' OR run_id IS NOT NULL))`, d.ChatID, d.ID).Scan(&active); err != nil {
 			return err
 		}
 		if active {

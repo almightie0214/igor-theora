@@ -275,6 +275,64 @@ func TestDesignQueueClaimSnapshot(t *testing.T) {
 	}
 }
 
+func TestDesignQueuePromoteAfterEnd(t *testing.T) {
+	for _, origin := range []string{"claim", "open"} {
+		for _, ending := range []string{"answer", "failure", "stop"} {
+			t.Run(origin+"/"+ending, func(t *testing.T) {
+				ctx, at := context.Background(), designAt()
+				path := filepath.Join(t.TempDir(), "promote.sqlite3")
+				s, err := Open(path)
+				designError(t, err, nil)
+				t.Cleanup(func() { designError(t, s.Close(), nil) })
+				chat, first := newDesignChat(t, s, "active", at)
+				run := fieldRun(t, s, "design", "", true)
+				if origin == "claim" {
+					_, err = s.ClaimDesignQueue(ctx, chat, first, 0, run, at)
+					designError(t, err, nil)
+				} else {
+					designError(t, s.SetDesignTurnRun(ctx, first, run), nil)
+					designError(t, s.Close(), nil)
+					s, err = Open(path)
+					designError(t, err, nil)
+				}
+				queued, err := s.AcceptDesignTurn(ctx, chat, queueInput("after-end"), at)
+				designError(t, err, nil)
+				if queued.Delivery != "queued" {
+					t.Fatal(queued)
+				}
+				switch ending {
+				case "answer":
+					designError(t, s.AnswerDesignTurn(ctx, first, run, "finished", DesignTurnMeta{}, at), nil)
+				case "failure":
+					designError(t, s.FailDesignTurn(ctx, first, run, "failed", DesignTurnMeta{}), nil)
+				case "stop":
+					designError(t, s.StopDesignTurn(ctx, chat, first, at), nil)
+				}
+				// Existing terminal writers leave this marker unchanged. Admission
+				// must honor the durable answer/error even before run cleanup ends.
+				var delivery string
+				designError(t, s.db.QueryRow(`SELECT delivery FROM design_turns WHERE id=?`, first).Scan(&delivery), nil)
+				if delivery != "running" {
+					t.Fatal(delivery)
+				}
+				promoted, err := s.PromoteDesignQueue(ctx, chat, queued.ID, 0, at)
+				designError(t, err, nil)
+				if promoted.Delivery != "ready" {
+					t.Fatal(promoted)
+				}
+				pending, err := s.PendingDesignTurns(ctx)
+				designError(t, err, nil)
+				if len(pending) != 1 || pending[0].ID != queued.ID {
+					t.Fatal(pending)
+				}
+				if promoted.Model != queued.Model || !reflect.DeepEqual(promoted.Attachments, queued.Attachments) {
+					t.Fatal(promoted, queued)
+				}
+			})
+		}
+	}
+}
+
 func TestDesignQueueFirstRace(t *testing.T) {
 	for _, different := range []bool{false, true} {
 		path := filepath.Join(t.TempDir(), "first.sqlite3")
