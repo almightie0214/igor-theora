@@ -47,6 +47,66 @@ func TestReviewPassedForCompareTask(t *testing.T) {
 	}
 }
 
+func TestExecutionPausedTransition(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		task  Task
+		event Event
+		want  Transition
+	}{
+		{"stop attempt", Task{ID: "t", Status: Running, Attempt: 3}, Event{Kind: UserStopped}, Transition{From: Running, To: Paused, Attempt: 3, Failure: Interrupted}},
+		{"stop background review", Task{ID: "goal-review", Status: ReadyStatus}, Event{Kind: UserStopped, GoalReviewRunning: true}, Transition{From: ReadyStatus, To: Paused, Failure: Interrupted}},
+		{"restart attempt", Task{ID: "t", Status: Paused, Attempt: 3}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 3}},
+		{"restart background review", Task{ID: "goal-review", Status: Paused}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: ReadyStatus}},
+		{"restart review fix", Task{ID: "goal-review", Status: Paused, Attempt: 2}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}, Transition{From: Paused, To: Running, Attempt: 2}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := tc.task
+			got, err := Next(tc.task, tc.event)
+			if err != nil || got != tc.want || !reflect.DeepEqual(tc.task, before) {
+				t.Fatalf("got %+v, %v; want %+v; input=%+v", got, err, tc.want, tc.task)
+			}
+		})
+	}
+	for _, task := range []Task{
+		{ID: "t", Status: Pending}, {ID: "t", Status: ReadyStatus},
+		{ID: "goal-review", Status: ReadyStatus}, // no live review
+		{ID: "t", Status: Running}, {ID: "t", Status: Running, Attempt: -1},
+		{ID: "t", Status: Blocked, BlockedReason: "needs_input: question", Attempt: 2},
+		{ID: "t", Status: Blocked, BlockedReason: "closed: ended"},
+		{ID: "t", Status: Done, MergedCommit: "published", Attempt: 2},
+		{ID: "goal-review", Status: Done, MergedCommit: "pass"},
+	} {
+		before := task
+		for _, kind := range []EventKind{UserStopped, ExecutionStarted} {
+			if tr, err := Next(task, Event{Kind: kind, AllDependenciesDone: true}); err == nil || tr != (Transition{}) {
+				t.Fatalf("accepted %+v %s: %+v", task, kind, tr)
+			}
+		}
+		if !reflect.DeepEqual(task, before) {
+			t.Fatal("rejected event mutated task")
+		}
+	}
+	for _, task := range []Task{{ID: "t", Status: Paused}, {ID: "t", Status: Paused, Attempt: 2}, {ID: "goal-review", Status: Paused}} {
+		if _, err := Next(task, Event{Kind: ExecutionStarted}); err == nil {
+			t.Fatalf("started without dependencies: %+v", task)
+		}
+		for _, kind := range []EventKind{AttemptStarted, Reset, DependenciesDone, UserStopped, Retry, Answer} {
+			if _, err := Next(task, Event{Kind: kind, AllDependenciesDone: true}); err == nil {
+				t.Fatalf("paused accepted old event %s", kind)
+			}
+		}
+	}
+	if _, err := Next(Task{ID: "t", Status: Paused}, Event{Kind: ExecutionStarted, AllDependenciesDone: true}); err == nil {
+		t.Fatal("ordinary attempt zero started")
+	}
+	// An old interruption still returns ready, never paused.
+	tr, err := Next(Task{Status: Running, Attempt: 2}, Event{Kind: AttemptFailed, Failure: Interrupted, MaxAttempts: 3})
+	if err != nil || tr.To != ReadyStatus || tr.Attempt != 2 {
+		t.Fatalf("old interruption changed: %+v %v", tr, err)
+	}
+}
+
 func TestNextCoversTransitionTable(t *testing.T) {
 	cases := []struct {
 		name  string
