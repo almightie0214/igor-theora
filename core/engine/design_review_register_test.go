@@ -3,7 +3,9 @@ package engine
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -80,6 +82,9 @@ func TestDesignReviewRegisters(t *testing.T) {
 }
 
 func checkReviewRegistration(t *testing.T, f *fixture, turn store.DesignTurn, card []byte, mode string) {
+	if owner := reviewRegistrationOwner(t, f); owner != 0 {
+		t.Fatal("registration retained lock", owner)
+	}
 	row := readDesignTurn(t, f, turn)
 	want := map[string]string{
 		"success":   "main에 설계를 발행한 뒤 Task를 시작합니다.",
@@ -132,15 +137,14 @@ func TestDesignReviewRegisterStop(t *testing.T) {
 			awaitSignal(t, entered)
 			bodyCtx := <-bodyContexts
 			checkRegistrationLock(t, f, turn)
-			if err := f.db.StopDesignTurn(f.ctx, turn.ChatID, turn.ID, f.clock.Now()); err != nil {
+			if err := f.db.StopDesignTurn(f.ctx, turn.ChatID, turn.ID, f.clock.Now()); !errors.Is(err, store.ErrDesignRegistering) {
 				t.Fatal(err)
 			}
-			next := queueDesign(t, f, turn.ChatID, "바뀐 요청")
 			if err := f.e.stopDesigner(f.ctx); err != nil {
 				t.Fatal(err)
 			}
 			f.clock.advance(31 * time.Second) // Exhaust the original reply deadline, not registration's.
-			if err := f.e.startDesigner(f.ctx); err != nil || bodyCtx.Err() != nil || f.provider.count("/designer") != 0 || readDesignTurn(t, f, next).RunID != 0 {
+			if err := f.e.startDesigner(f.ctx); err != nil || bodyCtx.Err() != nil || f.provider.count("/designer") != 0 {
 				t.Fatal("registration must retain the slot and uncancelled context", err, bodyCtx.Err())
 			}
 			release <- struct{}{}
@@ -153,18 +157,37 @@ func TestDesignReviewRegisterStop(t *testing.T) {
 			if err != nil || run.Status != "succeeded" || run.Usage.Input != 5 {
 				t.Fatal(run, err)
 			}
-			checkRegistrationNext(t, f, next, success)
+			if !success {
+				next := queueDesign(t, f, turn.ChatID, "바뀐 요청")
+				checkRegistrationNext(t, f, next, false)
+			}
 		})
 	}
 }
 
+func reviewRegistrationOwner(t *testing.T, f *fixture) int64 {
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var owner sql.NullInt64
+	if err := db.QueryRow(`SELECT registering_turn_id FROM design_chats LIMIT 1`).Scan(&owner); err != nil {
+		t.Fatal(err)
+	}
+	return owner.Int64
+}
+
 func checkRegistrationLock(t *testing.T, f *fixture, turn store.DesignTurn) {
+	if owner := reviewRegistrationOwner(t, f); owner != turn.ID {
+		t.Fatal("registration body did not own the durable lock", owner)
+	}
 	chat, _, err := f.db.DesignChat(f.ctx, turn.ChatID)
 	if err != nil || chat.RegisteringRevision != nil || !chat.Pending {
 		t.Fatal(chat, err)
 	}
-	if _, _, err := f.db.AddDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "blocked"}, f.clock.Now()); !errors.Is(err, store.ErrDesignTurnPending) {
-		t.Fatal("pending review must lock input", err)
+	if _, _, err := f.db.AddDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "blocked"}, f.clock.Now()); !errors.Is(err, store.ErrDesignRegistering) {
+		t.Fatal("registration must lock input", err)
 	}
 }
 
@@ -232,10 +255,7 @@ func TestDesignReviewRegisterReset(t *testing.T) {
 			// Exercise both pending reviews and stops with new input during registration.
 			var next store.DesignTurn
 			if mode != "pending" {
-				if err := f.db.StopDesignTurn(f.ctx, turn.ChatID, turn.ID, f.clock.Now()); err != nil {
-					t.Fatal(err)
-				}
-				next = queueDesign(t, f, turn.ChatID, "다음 메시지")
+				next = oldRegistrationInput(t, f, turn)
 			}
 			reopenDesignProposal(t, f, release) // Close DB before old worker can finalize; reopen and reset.
 			checkRegistrationReset(t, f, turn, mode)
@@ -254,7 +274,31 @@ func TestDesignReviewRegisterReset(t *testing.T) {
 	}
 }
 
+// Model persisted rows from an old UI, not an admission bypass in current code.
+func oldRegistrationInput(t *testing.T, f *fixture, turn store.DesignTurn) store.DesignTurn {
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE design_turns SET error=?,answered_at=? WHERE id=?`, store.DesignTurnStopped, f.clock.Now().Format(time.RFC3339Nano), turn.ID); err != nil {
+		t.Fatal(err)
+	}
+	res, err := db.Exec(`INSERT INTO design_turns(chat_id,text,created_at) VALUES(?,'다음 메시지',?)`, turn.ChatID, f.clock.Now().Format(time.RFC3339Nano))
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return store.DesignTurn{ID: id, ChatID: turn.ChatID}
+}
+
 func checkRegistrationReset(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
+	if owner := reviewRegistrationOwner(t, f); owner != 0 {
+		t.Fatal("reset retained registration lock", owner)
+	}
 	row := readDesignTurn(t, f, turn)
 	want := "등록 결과를 확인하지 못해 등록하지 않은 것으로 봅니다. 다시 등록을 요청하세요."
 	if mode == "same" || mode == "pending" {
@@ -266,6 +310,81 @@ func checkRegistrationReset(t *testing.T, f *fixture, turn store.DesignTurn, mod
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
 	if err != nil || run.Status != "interrupted" || !strings.Contains(run.Result, `"verdict":"pass"`) {
 		t.Fatal(run, err)
+	}
+}
+
+func TestDesignRegisterAfterRestart(t *testing.T) {
+	t.Parallel()
+	for _, unknown := range []bool{false, true} {
+		t.Run(map[bool]string{true: "unknown source", false: "pass before admission"}[unknown], func(t *testing.T) {
+			t.Parallel()
+			f, turn, card := newReviewRegistration(t)
+			stageDesignPass(t, f, turn)
+			if unknown {
+				clearReviewSource(t, f, turn)
+				if err := addRegistrationCard(f.ctx, f.db, card); err != nil {
+					t.Fatal(err)
+				}
+			} else if _, err := f.db.AcceptDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "queued after PASS", Mode: "queue", RequestID: "after-pass"}, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			calls := 0
+			f.deps.RegisterGoal = func(context.Context, []byte) (string, error) { calls++; return "", nil }
+			reopenDesignQueue(t, f)
+			chat, _, err := f.db.DesignChat(f.ctx, turn.ChatID)
+			if err != nil || chat.GoalID != "" {
+				t.Fatal("unknown external outcome became registered", chat, err)
+			}
+			row := readDesignTurn(t, f, turn)
+			if unknown && row.Error == "" {
+				t.Fatal("unknown source not blocked", row)
+			}
+			if !unknown && !strings.Contains(row.Answer, "등록 결과를 확인하지 못해") {
+				t.Fatal(row)
+			}
+			f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+				return response(toolCall("reply", map[string]any{"text": "new intent processed"})), nil
+			})
+			if unknown {
+				if err := f.e.startDesigner(f.ctx); err != nil || len(f.e.designers) != 0 {
+					t.Fatal("unknown source selected", err)
+				}
+			} else {
+				runDesignRequest(t, f)
+			}
+			if calls != 0 || f.provider.count("/reviewer") != 0 {
+				t.Fatal("restart duplicated external registration or review", calls)
+			}
+		})
+	}
+}
+
+func stageDesignPass(t *testing.T, f *fixture, turn store.DesignTurn) {
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.db.SetDesignTurnRun(f.ctx, turn.ID, run); err != nil {
+		t.Fatal(err)
+	}
+	value := &designReviewResult{Revision: 1, Goal: "draft", Review: &agent.Review{Verdict: "pass", Summary: "saved"}}
+	if err := f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func clearReviewSource(t *testing.T, f *fixture, turn store.DesignTurn) {
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`UPDATE design_turns SET source_turn_id=NULL WHERE id=?`, turn.ID); err != nil {
+		t.Fatal(err)
+	}
+	// Same-chat adjacency has the wrong kind, so the old-format source is unknown.
+	if _, err := db.Exec(`UPDATE design_turns SET kind='review' WHERE id=(SELECT MIN(id) FROM design_turns WHERE chat_id=?)`, turn.ChatID); err != nil {
+		t.Fatal(err)
 	}
 }
 

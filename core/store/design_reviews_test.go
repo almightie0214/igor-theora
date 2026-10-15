@@ -2,6 +2,8 @@ package store
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -167,6 +169,133 @@ func TestDesignReviewFinish(t *testing.T) {
 				t.Fatal("refusal mutated chat", state)
 			}
 		})
+	}
+}
+
+func registrationTurn(t *testing.T, s *Store) (int64, int64, int64) {
+	ctx, at := context.Background(), designAt()
+	chat, parent, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "register"}, at)
+	designError(t, err, nil)
+	_, err = s.SaveDesignDraft(ctx, chat, []byte(reviewCard), at)
+	designError(t, err, nil)
+	run := fieldRun(t, s, "design", fieldProposal, false)
+	designError(t, s.AnswerDesignTurnThen(ctx, parent, run, "proposal", DesignTurnMeta{}, at, &DesignTurnNext{Kind: "review", Text: "review"}), nil)
+	_, turns := readDesignChat(t, s, chat)
+	turn := turns[1].ID
+	run = fieldRun(t, s, "design_review", "", true)
+	designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
+	designError(t, s.SetDesignRunResult(ctx, run, map[string]any{"revision": 1, "goal": "g", "review": map[string]string{"verdict": "pass"}}, Usage{}), nil)
+	return chat, turn, run
+}
+
+func TestDesignRegisterInputRace(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"input", "register", "concurrent"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "race.sqlite3")
+			s, err := Open(path)
+			designError(t, err, nil)
+			defer s.Close()
+			chat, turn, run := registrationTurn(t, s)
+			other, err := Open(path)
+			designError(t, err, nil)
+			defer other.Close()
+			ctx, at := context.Background(), designAt()
+			start, sent, locked := make(chan struct{}), make(chan error, 1), make(chan error, 1)
+			sentDone, lockDone := make(chan struct{}), make(chan struct{})
+			go func() {
+				<-start
+				if order == "register" {
+					<-lockDone
+				}
+				_, err := other.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "new intent", Mode: "queue", RequestID: "race"}, at)
+				sent <- err
+				close(sentDone)
+			}()
+			go func() {
+				<-start
+				if order == "input" {
+					<-sentDone
+				}
+				locked <- s.BeginDesignReviewRegistration(ctx, chat, turn, run, 1, "g", DesignTurnMeta{}, at)
+				close(lockDone)
+			}()
+			close(start)
+			sendErr, lockErr := <-sent, <-locked
+			if lockErr == nil {
+				designError(t, sendErr, ErrDesignRegistering)
+				checkReviewAdmissionLock(t, s, chat, turn)
+				designError(t, s.FinishDesignReviewRegistration(ctx, chat, turn, run, "", "registration failed", DesignTurnMeta{}, at), nil)
+				_, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "after failure"}, at)
+				designError(t, err, nil)
+			} else {
+				designError(t, sendErr, nil)
+				designError(t, lockErr, ErrDesignSteered)
+				_, turns := readDesignChat(t, s, chat)
+				if len(turns) != 3 || turns[1].Answer != DesignSteeredText || turns[2].Text != "new intent" {
+					t.Fatal(turns)
+				}
+			}
+		})
+	}
+}
+
+func TestDesignRegisterAdmission(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"stop", "revision", "source", "choice", "foreign source"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			chat, turn, run := registrationTurn(t, s)
+			ctx, at := context.Background(), designAt()
+			want := ErrDesignProposalAbsent
+			var err error
+			switch mode {
+			case "stop":
+				err = s.StopDesignTurn(ctx, chat, turn, at)
+				want = ErrDesignTurnNotPending
+			case "revision":
+				_, err = s.db.Exec(`UPDATE design_chats SET draft_revision=2 WHERE id=?`, chat)
+				want = ErrDesignDraftChanged
+			case "source":
+				_, err = s.db.Exec(`UPDATE design_turns SET source_turn_id=NULL,text='original message' WHERE id=?`, turn)
+				designError(t, err, nil)
+				_, err = s.db.Exec(`UPDATE runs SET result='{}' WHERE id=(SELECT run_id FROM design_turns WHERE chat_id=? AND kind='')`, chat)
+				want = ErrDesignTurnNotPending
+			case "choice":
+				_, err = s.db.Exec(`UPDATE design_turns SET decision='{}' WHERE chat_id=? AND kind=''`, chat)
+				want = ErrDesignChoicePending
+			case "foreign source":
+				parent := fieldTurn(t, s, fieldChat(t, s), "", fieldRun(t, s, "design", fieldProposal, false), "proposal")
+				_, err = s.db.Exec(`UPDATE design_turns SET source_turn_id=? WHERE id=?`, parent, turn)
+			}
+			designError(t, err, nil)
+			designError(t, s.BeginDesignReviewRegistration(ctx, chat, turn, run, 1, "g", DesignTurnMeta{}, at), want)
+			var owner any
+			designError(t, s.db.QueryRow(`SELECT registering_turn_id FROM design_chats WHERE id=?`, chat).Scan(&owner), nil)
+			if owner != nil {
+				t.Fatal("rejected admission retained a lock", owner)
+			}
+		})
+	}
+}
+
+func checkReviewAdmissionLock(t *testing.T, s *Store, chat, turn int64) {
+	ctx, at := context.Background(), designAt()
+	for i, mode := range []string{"send", "queue", "steer"} {
+		_, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "late", Mode: mode, RequestID: fmt.Sprint(i)}, at)
+		designError(t, err, ErrDesignRegistering)
+	}
+	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignRegistering)
+	_, err := s.AnswerDesignChoice(ctx, chat, turn, "option", DesignTurnInput{RequestID: "late-choice"}, at)
+	if !errors.Is(err, ErrDesignRegistering) {
+		t.Fatal(err)
+	}
+	var owner int64
+	designError(t, s.db.QueryRow(`SELECT registering_turn_id FROM design_chats WHERE id=?`, chat).Scan(&owner), nil)
+	if owner != turn {
+		t.Fatal(owner)
 	}
 }
 

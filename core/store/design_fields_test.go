@@ -273,6 +273,46 @@ func assertSourceFailures(t *testing.T, s *Store) {
 	}
 }
 
+func TestDesignReviewSourceTransition(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "transition.sqlite3")
+	s, err := Open(path) // delivery-schema has already initialized this DB.
+	designError(t, err, nil)
+	chat := fieldChat(t, s)
+	parent := fieldTurn(t, s, chat, "", fieldRun(t, s, "design", fieldProposal, false), "proposal")
+	_, err = s.db.Exec(`UPDATE design_turns SET accepts_choices=1 WHERE id=?`, parent)
+	designError(t, err, nil)
+	// An old writer appends after initialization, before source-only consumption.
+	review := fieldTurn(t, s, chat, "review", 0, nil)
+	other := fieldChat(t, s)
+	prior := fieldTurn(t, s, other, "review", fieldRun(t, s, "design_review", fieldReview, false), "findings")
+	revise := fieldTurn(t, s, other, "revise", 0, nil)
+	unknown := fieldTurn(t, s, fieldChat(t, s), "review", 0, nil)
+	_, err = s.DesignDeliveries(context.Background(), chat)
+	designError(t, err, nil)
+	assertSource(t, s, review, parent, true, "")
+	assertSource(t, s, revise, prior, false, "")
+	assertSource(t, s, unknown, 0, false, designSourceUnknown)
+	// Changing adjacency after the one-time fill cannot change the source.
+	fieldTurn(t, s, chat, "", 0, "unrelated")
+	designError(t, s.Close(), nil)
+	opened := make(chan *Store, 2)
+	failures := make(chan error, 2)
+	for i := 0; i < 2; i++ {
+		go func() {
+			next, err := Open(path)
+			opened <- next
+			failures <- err
+		}()
+	}
+	for i := 0; i < 2; i++ {
+		s = <-opened
+		designError(t, <-failures, nil)
+		assertSource(t, s, review, parent, true, "")
+		assertSource(t, s, revise, prior, false, "")
+		designError(t, s.Close(), nil)
+	}
+}
+
 func TestDesignOldClientFields(t *testing.T) {
 	s := newStore(t)
 	ctx, at := context.Background(), designAt()

@@ -32,13 +32,11 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	var request store.DesignTurn
-	for _, row := range turns {
-		if row.ID >= turn.ID {
-			break
-		}
-		request = row
+	deliveries, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
 	}
+	request := designReviewSource(deliveries, turn.ID)
 	proposal := request.DraftAction
 	if proposal == nil || proposal.Action != "register" || proposal.Revision != chat.Revision || proposal.Goal != chat.DraftID || len(chat.Draft) == 0 {
 		revision := chat.Revision
@@ -51,7 +49,8 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	packet, err := e.designReviewPacket(ctx, a, chat, turns, request, prior)
+	history := append(designHistory(deliveries, request.ID), request)
+	packet, err := e.designReviewPacket(ctx, a, chat, history, request, prior)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
@@ -69,6 +68,21 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
 	return e.designContext(spec, result), err
+}
+
+func designReviewSource(turns []store.DesignDelivery, id int64) store.DesignTurn {
+	var source int64
+	for _, row := range turns {
+		if row.ID == id && row.SourceTurnID != nil {
+			source = *row.SourceTurnID
+		}
+	}
+	for _, row := range turns {
+		if row.ID == source && (row.Kind == "" || row.Kind == "revise") && row.Error == "" {
+			return row.DesignTurn
+		}
+	}
+	return store.DesignTurn{}
 }
 
 func (e *Engine) designReviewPrior(ctx context.Context, turns []store.DesignTurn, before int64) ([]agent.Finding, error) {
@@ -136,7 +150,7 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	out.WriteString("\n# User messages\n")
 	var blocks []string
 	for _, turn := range turns {
-		if turn.ID > request.ID || turn.Kind != "" {
+		if turn.Kind != "" && turn.Kind != "answer" {
 			continue
 		}
 		var names []string
@@ -255,8 +269,14 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 	if err != nil || stopped {
 		return err
 	}
-	// The saved PASS is the restart boundary. Once started, stop cannot change
-	// registration's outcome or cancel its body.
+	// Admission repeats stop, source, revision, choice and queued input checks
+	// under the same writer authority used by send. The external call owns no tx.
+	if err := e.deps.Store.BeginDesignReviewRegistration(ctx, turn.ChatID, turn.ID, runID, value.Revision, value.Goal, meta, e.deps.Clock.Now()); err != nil {
+		if errors.Is(err, store.ErrDesignDraftChanged) || errors.Is(err, store.ErrDesignProposalAbsent) {
+			return e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, "등록할 초안 또는 요청 출처가 바뀌어 등록하지 않았습니다. 다시 등록을 요청하세요.", meta)
+		}
+		return err
+	}
 	value.registering = true
 	goalID := ""
 	answer := fmt.Sprintf("설계 리뷰 r%d: PASS. %s\n\n", value.Revision, value.Review.Summary)

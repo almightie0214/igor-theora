@@ -43,7 +43,7 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
-	steer, err := designSteerPending(ctx, tx, turn)
+	steer, err := designReplySteered(ctx, tx, turn, next)
 	if err != nil {
 		return err
 	}
@@ -87,6 +87,68 @@ func checkDesignFollowup(ctx context.Context, tx *sql.Tx, turn int64) error {
 	return checkDesignChoice(ctx, tx, chat)
 }
 
+// BeginDesignReviewRegistration admits the external body without holding a DB
+// transaction across it. Input acceptance and registration have one writer winner.
+func (s *Store) BeginDesignReviewRegistration(ctx context.Context, chat, turn, run, revision int64, goal string, meta DesignTurnMeta, at time.Time) (err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer rollback(tx, &err)
+	c, err := designChatForWrite(ctx, tx, chat)
+	if err != nil {
+		return err
+	}
+	if err = fillDesignSources(ctx, tx); err != nil {
+		return err
+	}
+	if err = pendingDesignTurnForWrite(ctx, tx, chat, turn); err != nil {
+		return err
+	}
+	if err = checkDesignChoice(ctx, tx, chat); err != nil {
+		return err
+	}
+	if err = checkReviewRegistrationSource(ctx, tx, chat, turn, run, revision, goal); err != nil {
+		return err
+	}
+	if c.Revision != revision || c.DraftID != goal || len(c.Draft) == 0 {
+		return ErrDesignDraftChanged
+	}
+	waiting, err := designInputWaiting(ctx, tx, turn)
+	if err != nil {
+		return err
+	}
+	if waiting {
+		if err = finishDesignSteered(ctx, tx, turn, run, meta, at); err != nil {
+			return err
+		}
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		return ErrDesignSteered
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_turn_id=? WHERE id=?`, turn, chat); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func checkReviewRegistrationSource(ctx context.Context, tx *sql.Tx, chat, turn, run, revision int64, goal string) error {
+	var proposal string
+	err := tx.QueryRowContext(ctx, `SELECT r.result FROM design_turns t JOIN design_turns p ON p.id=t.source_turn_id AND p.chat_id=t.chat_id JOIN runs r ON r.id=p.run_id WHERE t.id=? AND t.chat_id=? AND t.kind='review' AND t.run_id=? AND p.kind IN ('','revise') AND p.answer IS NOT NULL AND p.error='' AND r.stage='design'`, turn, chat, run).Scan(&proposal)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrDesignProposalAbsent
+	}
+	if err != nil {
+		return err
+	}
+	a := designDraftAction(proposal)
+	if a == nil || a.Action != "register" || a.Revision != revision || a.Goal != goal {
+		return ErrDesignProposalAbsent
+	}
+	return nil
+}
+
 const designRegisteredMessage = "Goal이 등록되어 이 메시지는 처리하지 않았습니다. 바뀐 점은 Goal 화면이나 goal update로 반영하세요."
 
 // FinishDesignReviewRegistration records the outcome even if a stop arrived
@@ -100,8 +162,19 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 		return err
 	}
 	defer rollback(tx, &err)
-	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
 		return err
+	}
+	var registered string
+	var owner, oldLock sql.NullInt64
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(goal_id,''),registering_turn_id,registering_revision FROM design_chats WHERE id=?`, chat).Scan(&registered, &owner, &oldLock); err != nil {
+		return err
+	}
+	if registered != "" {
+		return ErrDesignChatRegistered
+	}
+	if oldLock.Valid || (owner.Valid && owner.Int64 != turn) {
+		return ErrDesignRegistering
 	}
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
@@ -117,6 +190,9 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 		if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET error=?,answered_at=? WHERE chat_id=? AND answer IS NULL AND error=''`, designRegisteredMessage, timestamp(at), chat); err != nil {
 			return err
 		}
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_turn_id=NULL WHERE id=? AND registering_turn_id=?`, chat, turn); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -205,7 +281,10 @@ func (s *Store) ExpireDesignRegisterProposals(ctx context.Context, at time.Time)
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE goal_id IS NULL`); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.goal_id IS NULL AND c.registering_revision IS NULL`)
+	if err = fillDesignSources(ctx, tx); err != nil {
+		return err
+	}
+	rows, err := tx.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.goal_id IS NULL AND c.registering_revision IS NULL AND c.registering_turn_id IS NULL`)
 	if err != nil {
 		return err
 	}
@@ -221,16 +300,24 @@ func (s *Store) ExpireDesignRegisterProposals(ctx context.Context, at time.Time)
 		return err
 	}
 	for _, c := range chats {
-		a, checkErr := designDecisionAction(ctx, tx, c, "")
-		if errors.Is(checkErr, ErrDesignConfirmation) {
-			if a.Action == "register" {
-				if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft_revision=draft_revision+1,updated_at=? WHERE id=?`, timestamp(at), c.ID); err != nil {
-					return err
-				}
-			}
-		} else if checkErr != nil && !errors.Is(checkErr, ErrDesignTurnPending) && !errors.Is(checkErr, ErrDesignProposalAbsent) && !errors.Is(checkErr, ErrDesignDraftChanged) {
-			return checkErr
+		if err = expireDesignProposal(ctx, tx, c, at); err != nil {
+			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func expireDesignProposal(ctx context.Context, tx *sql.Tx, c DesignChat, at time.Time) error {
+	a, err := designDecisionAction(ctx, tx, c, "")
+	if errors.Is(err, ErrDesignConfirmation) {
+		if a.Action == "register" {
+			_, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft_revision=draft_revision+1,updated_at=? WHERE id=?`, timestamp(at), c.ID)
+			return err
+		}
+		return nil
+	}
+	if errors.Is(err, ErrDesignTurnPending) || errors.Is(err, ErrDesignProposalAbsent) || errors.Is(err, ErrDesignDraftChanged) {
+		return nil
+	}
+	return err
 }

@@ -104,7 +104,7 @@ designer-chat §3-3(packet)·§3-5·§4·§5-4와 DESIGN §5·§7.3·§12·§17.
 
 ### 5.2 실행과 경쟁
 
-등록은 [register-review §§3·5·6](register-review.md#3-흐름)을 따른다. pending review 턴이 입력·확인·초안 저장을 막으며 registering_revision 표식은 쓰지 않는다. PASS를 선기록한 뒤 주입된 등록 본체를 호출하고 결과를 저장한다. 지적이면 revise 턴으로 이어지고 같은 판본 재리뷰는 거부한다. 재시작은 전환 전 register 제안을 무효화하고, 저장된 PASS의 등록 결과를 대조하되 자동 재등록하지 않는다.
+등록은 [register-review §§3·5·6](register-review.md#3-흐름)과 입력 경합의 정본 [chat-experience §6.2](chat-experience.md#62-독립-리뷰와-goal-등록)를 따른다. review/revise는 직접 source_turn_id를 기록하고, 리뷰 packet에는 source의 실제 실행 chain의 사용자 입력·결정 답만 포함한다. queued 입력이 남아 있어도 이전 제안/PASS를 등록하지 않고 designer로 돌리며 reviewer 판단에 새 지시를 주입하지 않는다. PASS 선기록 뒤 writer transaction이 stop·판본·결정·미처리 입력을 재검사해 registering_turn_id를 얻고 transaction 밖에서 등록 본체를 호출한다. 잠금 이후 send/queue/steer/choice/stop은 등록 진행 오류로 거부하며 registering_revision은 재사용하지 않는다. 결과와 잠금 해제는 함께 저장하고, 옛 정지/입력 이력에 대한 등록 결과 우선 처리는 유지한다. 지적이면 revise 턴으로 이어지고 같은 판본 재리뷰는 거부한다. 재시작은 전환 전 register 제안을 무효화하고, 저장된 PASS의 등록 결과를 내용 전체로 대조하되 출처 불명인 행은 등록하지 않고 자동 중복 등록도 하지 않는다.
 
 삭제 확인 판정은 일반 턴 추가와 모델 검증보다 먼저 한다. 최신 턴에 자격 있는 delete 제안이 있고 현재 draft revision/id가 같으며 입력이 `초안삭제 r<revision>`와 정확히 같을 때만 실행한다. 앞뒤 공백 제거 외 추정은 없다. 확인 첨부는 400, 제안 없음·낡음·pending은 409·무변경이다. `BeginDesignDecision`은 쓰기 transaction에서 검사하고 초안만 비워 revision을 1 올리고 완료 확인 턴을 남긴다. 대화·기존 턴·첨부·title은 유지하며 이중 소비는 막는다. 옛 콘솔의 표식·처리중 답 정리는 [register-review §8](register-review.md#8-자기-변경과-전환)을 따른다.
 

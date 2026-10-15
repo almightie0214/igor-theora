@@ -141,6 +141,205 @@ func checkDesignReviseAfterFailure(t *testing.T, f *fixture, turn store.DesignTu
 	}
 }
 
+func TestDesignReviewSteer(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"steer", "queue"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f, turn, _ := newReviewRegistration(t)
+			entered, release := make(chan string, 1), make(chan struct{}, 1)
+			f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n > 0 {
+					t.Error("reviewer continued past the input boundary", req.Items)
+					return passReview(), nil
+				}
+				entered <- req.Items[0].Text
+				select {
+				case <-release:
+					return response(toolCall("read_file", map[string]any{"path": "README.md"})), nil
+				case <-ctx.Done():
+					return codex.Response{}, ctx.Err()
+				}
+			})
+			calls := 0
+			f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) { calls++; return "", nil }
+			if err := f.e.startDesigner(f.ctx); err != nil {
+				t.Fatal(err)
+			}
+			packet := <-entered
+			input, err := f.db.AcceptDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "NEW-DIRECTION", Mode: mode, RequestID: mode}, f.clock.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			release <- struct{}{}
+			finishDesigner(t, f)
+			if strings.Contains(packet, "NEW-DIRECTION") || calls != 0 || readDesignTurn(t, f, turn).Answer != store.DesignSteeredText {
+				t.Fatal("review consumed steering or registered old card", packet, calls)
+			}
+			consumed := make(chan string, 1)
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				var text strings.Builder
+				for _, item := range req.Items {
+					text.WriteString(item.Text)
+				}
+				consumed <- text.String()
+				return response(toolCall("reply", map[string]any{"text": "새 요청에 답함"})), nil
+			})
+			runDesignRequest(t, f)
+			if !strings.Contains(<-consumed, "NEW-DIRECTION") || readDesignTurn(t, f, input.DesignTurn).Answer != "새 요청에 답함" {
+				t.Fatal("new input was not delivered to designer")
+			}
+			if err := f.e.startDesigner(f.ctx); err != nil || f.e.designers[turn.ChatID] != nil || calls != 0 || f.provider.count("/reviewer") != 1 {
+				t.Fatal("old review restarted", calls, err)
+			}
+		})
+	}
+}
+
+func TestDesignReviewInputOrder(t *testing.T) {
+	t.Parallel()
+	t.Run("proposal waits for queue", testDesignProposalQueue)
+	t.Run("source and consumed answers", testDesignReviewConsumed)
+	for _, kind := range []string{"review", "revise"} {
+		t.Run("queued before "+kind, func(t *testing.T) { testDesignAutomaticQueue(t, kind) })
+	}
+}
+
+func testDesignAutomaticQueue(t *testing.T, kind string) {
+	t.Parallel()
+	f, turn, _ := newReviewRegistration(t)
+	if kind == "revise" {
+		f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return designReviewResponse(), nil })
+		runDesignRequest(t, f)
+		pending, err := f.db.PendingDesignTurn(f.ctx)
+		if err != nil || pending == nil || pending.Kind != "revise" {
+			t.Fatal(pending, err)
+		}
+		turn = *pending
+	}
+	input, err := f.db.AcceptDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "new intent first", Mode: "queue", RequestID: "queued"}, f.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if !strings.Contains(req.Items[0].Text, "new intent first") {
+			t.Error("automatic work ran before input", req.Items)
+		}
+		return response(toolCall("reply", map[string]any{"text": "new intent processed"})), nil
+	})
+	runDesignRequest(t, f)
+	if readDesignTurn(t, f, turn).Answer != store.DesignSteeredText || readDesignTurn(t, f, input.DesignTurn).Answer != "new intent processed" {
+		t.Fatal("automatic work was not retired")
+	}
+	if err := f.e.startDesigner(f.ctx); err != nil || f.e.designers[turn.ChatID] != nil {
+		t.Fatal("old automatic work revived", err)
+	}
+}
+
+func testDesignProposalQueue(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "register")
+	if _, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(draftGoal("draft"))), f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		if _, err := f.db.AcceptDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "queued intent", Mode: "queue", RequestID: "queued"}, f.clock.Now()); err != nil {
+			t.Error(err)
+		}
+		return response(toolCall("reply", map[string]any{"text": "register", "draft_action": proposalForMode("register")})), nil
+	})
+	runDesignRequest(t, f)
+	_, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
+	if err != nil || len(turns) != 2 || turns[0].Answer != store.DesignSteeredText || turns[0].DraftAction != nil || turns[1].Text != "queued intent" {
+		t.Fatal(turns, err)
+	}
+}
+
+func testDesignReviewConsumed(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	first, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "QUESTION-INPUT", AcceptsChoices: true}, f.clock.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	queued := waitingDesign(t, f, first.ChatID, "NEVER-DELIVERED", []store.DesignAttachment{{Name: "private.txt", Mime: "text/plain", Data: []byte("private")}})
+	request := waitingDesign(t, f, first.ChatID, "REGISTER-REQUEST", nil)
+	if _, err := f.db.SaveDesignDraft(f.ctx, first.ChatID, []byte(briefJSON(draftGoal("draft"))), f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// The choice producer is still dormant at this intermediate Task; use its
+	// existing terminal-result seam, then consume the real stored answer path.
+	finishChoice(t, f, first.DesignTurn, &agent.MaestroResult{Action: "reply", Text: "choose", Decision: designerChoice()})
+	d := readDesignDelivery(t, f, queued)
+	if _, err := f.db.CancelDesignQueue(f.ctx, first.ChatID, queued.ID, d.EditVersion, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.db.AnswerDesignChoice(f.ctx, first.ChatID, first.ID, "", store.DesignTurnInput{Text: "USER-CHOICE", RequestID: "choice"}, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "choice consumed"})), nil
+	})
+	runDesignRequest(t, f)
+	// This older queued request executes after the higher-id choice answer.
+	f.provider.set("/designer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "SOURCE-REPLY", "draft_action": proposalForMode("register")})), nil
+	})
+	runDesignRequest(t, f)
+	pending, err := f.db.PendingDesignTurn(f.ctx)
+	if err != nil || pending == nil || pending.Kind != "review" || readDesignTurn(t, f, request).Answer == "" {
+		t.Fatal(pending, err)
+	}
+	turn := *pending
+	insertReviewNeighbour(t, f, &turn)
+	packet := make(chan string, 1)
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		packet <- req.Items[0].Text
+		return designReviewResponse(), nil
+	})
+	runDesignRequest(t, f)
+	var got string
+	select {
+	case got = <-packet:
+	default:
+		t.Fatal("reviewer was not called", readDesignTurn(t, f, turn))
+	}
+	checkConsumedReviewPacket(t, got)
+	if readDesignTurn(t, f, turn).Error != "" || f.provider.count("/reviewer") != 1 {
+		t.Fatal("review did not use explicit source")
+	}
+}
+
+func checkConsumedReviewPacket(t *testing.T, got string) {
+	for _, want := range []string{"QUESTION-INPUT", "USER-CHOICE", "# Question", "SOURCE-REPLY", "REGISTER-REQUEST"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("missing %s: %s", want, got)
+		}
+	}
+	for _, absent := range []string{"NEVER-DELIVERED", "private.txt", "UNRELATED-NEIGHBOUR"} {
+		if strings.Contains(got, absent) {
+			t.Errorf("included %s", absent)
+		}
+	}
+}
+
+func insertReviewNeighbour(t *testing.T, f *fixture, turn *store.DesignTurn) {
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	id := turn.ID
+	if _, err := db.Exec(`UPDATE design_turns SET id=? WHERE id=?`, id+2, id); err != nil {
+		t.Fatal(err)
+	}
+	turn.ID += 2
+	if _, err := db.Exec(`INSERT INTO design_turns(id,chat_id,text,answer,created_at) VALUES(?,?,'UNRELATED-NEIGHBOUR','not a model turn',?)`, id+1, turn.ChatID, f.clock.Now().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func runDesignRequest(t *testing.T, f *fixture) {
 	if err := f.e.startDesigner(f.ctx); err != nil {
 		t.Fatal(err)
