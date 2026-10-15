@@ -19,6 +19,8 @@ const (
 	Answer           EventKind = "answer"
 	BudgetGrant      EventKind = "budget_grant"
 	Close            EventKind = "close"
+	UserStopped      EventKind = "user_stopped"
+	ExecutionStarted EventKind = "execution_started"
 )
 
 type Event struct {
@@ -29,6 +31,7 @@ type Event struct {
 	MaxAttempts         int
 	AllDependenciesDone bool
 	LimitReached        bool
+	GoalReviewRunning   bool // A live attempt 0 background review owns this Task.
 }
 
 // Transition holds the complete replacement for mutable lifecycle fields.
@@ -50,7 +53,10 @@ func (e *EventError) Error() string { return "invalid task event: " + e.Rule }
 // Next is pure. Callers confirm scheduler slots and merge refs before sending
 // the corresponding events; graph owns all resulting lifecycle values.
 func Next(task Task, ev Event) (Transition, error) {
-	if ev.Kind == Close {
+	switch ev.Kind {
+	case UserStopped, ExecutionStarted:
+		return executionTransition(task, ev)
+	case Close:
 		return closeTask(task, ev)
 	}
 	if ev.Kind == ReviewPassed {
@@ -84,6 +90,35 @@ func Next(task Task, ev Event) (Transition, error) {
 		}
 	}
 	return tr, nil
+}
+
+// executionTransition is opt-in: existing events never create Paused. Selection
+// alone has no lifecycle effect; ExecutionStarted means actual job dispatch.
+func executionTransition(task Task, ev Event) (Transition, error) {
+	tr := Transition{From: task.Status, Attempt: task.Attempt}
+	if task.Attempt < 0 {
+		return Transition{}, &EventError{"negative_attempt"}
+	}
+	background := task.ID == "goal-review" && task.Compare == "" && task.Attempt == 0
+	switch ev.Kind {
+	case UserStopped:
+		if (task.Status == Running && task.Attempt > 0) || (background && task.Status == ReadyStatus && ev.GoalReviewRunning) {
+			tr.To, tr.Failure = Paused, Interrupted
+			return tr, nil
+		}
+	case ExecutionStarted:
+		if task.Status == Paused && ev.AllDependenciesDone {
+			if background {
+				tr.To = ReadyStatus
+				return tr, nil
+			}
+			if task.Attempt > 0 {
+				tr.To = Running
+				return tr, nil
+			}
+		}
+	}
+	return Transition{}, fmt.Errorf("%w: %s (%s)", ErrTransitionNotAllowed, task.Status, ev.Kind)
 }
 
 func closeTask(task Task, ev Event) (Transition, error) {

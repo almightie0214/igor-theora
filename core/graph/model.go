@@ -61,6 +61,7 @@ const (
 	Running     Status = "running"
 	Done        Status = "done"
 	Blocked     Status = "blocked"
+	Paused      Status = "paused"
 )
 
 type Failure string

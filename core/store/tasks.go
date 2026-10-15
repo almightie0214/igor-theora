@@ -230,7 +230,7 @@ func (s *Store) DependenciesDone(ctx context.Context, ref graph.TaskRef) (bool, 
 
 func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.Transition) error {
 	var missing bool
-	if task.Status == graph.Pending || task.Status == graph.Blocked {
+	if task.Status == graph.Pending || task.Status == graph.Blocked || task.Status == graph.Paused {
 		var err error
 		if missing, err = dependenciesMissing(ctx, tx, task.GoalID, task.ID); err != nil {
 			return err
@@ -245,6 +245,11 @@ func checkTransition(ctx context.Context, tx *sql.Tx, task graph.Task, tr graph.
 		{Kind: graph.Reset}, {Kind: graph.Retry, AllDependenciesDone: !missing}, {Kind: graph.Answer},
 		{Kind: graph.Close, Reason: strings.TrimPrefix(tr.Reason, "closed: ")},
 	}
+	execution, err := executionEvents(ctx, tx, task, tr, !missing)
+	if err != nil {
+		return err
+	}
+	events = append(events, execution...)
 	limit := task.Attempt
 	if tr.To == graph.ReadyStatus {
 		limit++

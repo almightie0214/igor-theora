@@ -2,6 +2,7 @@ CREATE TABLE IF NOT EXISTS goals (
   id TEXT PRIMARY KEY, title TEXT NOT NULL, spec TEXT NOT NULL,
   summary TEXT NOT NULL DEFAULT '',
   stopped INTEGER NOT NULL DEFAULT 0,
+  first_request_order INTEGER NOT NULL DEFAULT 0 CHECK (first_request_order >= 0),
   design TEXT NOT NULL DEFAULT '',
   design_published TEXT NOT NULL DEFAULT '',
   issue INTEGER NOT NULL DEFAULT 0,
@@ -15,7 +16,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   touches TEXT NOT NULL DEFAULT '[]',
   allowed TEXT NOT NULL DEFAULT '[]',
   compare TEXT NOT NULL DEFAULT '',
-  status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked')),
+  execution_selected INTEGER NOT NULL DEFAULT 0 CHECK (execution_selected IN (0,1)),
+  command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0),
+  status TEXT NOT NULL CHECK (status IN ('pending','ready','running','done','blocked','paused')),
   attempt INTEGER NOT NULL DEFAULT 0,
   blocked_reason TEXT, merged_commit TEXT,
   seq INTEGER,
@@ -68,7 +71,10 @@ CREATE TABLE IF NOT EXISTS judge_usage (
 CREATE TABLE IF NOT EXISTS run_control (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   mode TEXT NOT NULL CHECK (mode IN ('stopped','running','until','draining')),
-  target TEXT NOT NULL DEFAULT '');
+  target TEXT NOT NULL DEFAULT '',
+  execution_contract INTEGER NOT NULL DEFAULT 0 CHECK (execution_contract IN (0,1)),
+  auto_start INTEGER NOT NULL DEFAULT 0 CHECK (auto_start IN (0,1)),
+  command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   title TEXT NOT NULL,

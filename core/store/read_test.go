@@ -49,6 +49,76 @@ func TestStoreReadOnly(t *testing.T) {
 	})
 }
 
+func TestReadOnlyBeforeExecutionSchema(t *testing.T) {
+	path := executionProject(t)
+	s := executionOldStore(t, path)
+	ref := addTasks(t, s)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	before := readDatabaseBytes(t, path)
+	r, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	control, err := r.ExecutionControl(ctx)
+	if err != nil || control != (ExecutionControl{}) {
+		t.Fatalf("old control %+v: %v", control, err)
+	}
+	if _, err := r.TaskExecution(ctx, ref); !errors.Is(err, ErrExecutionSchemaUnsupported) {
+		t.Fatalf("old execution read: %v", err)
+	}
+	checkExecutionOldBoard(t, r, ref)
+	checkReadOnlyWrites(t, r)
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(before, readDatabaseBytes(t, path)) {
+		t.Fatal("old project modified")
+	}
+	// A prepared project is distinguishable from an unsupported old project.
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	r, err = OpenReadOnly(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	control, err = r.ExecutionControl(ctx)
+	if err != nil || control != (ExecutionControl{Supported: true}) {
+		t.Fatalf("prepared control %+v: %v", control, err)
+	}
+	if state, err := r.TaskExecution(ctx, ref); err != nil || state != (TaskExecution{}) {
+		t.Fatalf("prepared execution %+v: %v", state, err)
+	}
+}
+
+func checkExecutionOldBoard(t *testing.T, r *Store, ref graph.TaskRef) {
+	ctx := context.Background()
+	if task, err := r.Task(ctx, ref); err != nil || task.ID != ref.ID {
+		t.Fatalf("old task %+v: %v", task, err)
+	}
+	if goals, err := r.Goals(ctx); err != nil || len(goals) != 1 {
+		t.Fatalf("old goals %+v: %v", goals, err)
+	}
+	if _, err := r.GoalBySeq(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.TaskBySeq(ctx, 1); err != nil {
+		t.Fatal(err)
+	}
+	if edges, err := r.Edges(ctx, "g"); err != nil || len(edges) != 3 {
+		t.Fatalf("old edges %+v: %v", edges, err)
+	}
+	if _, err := r.Runs(ctx, ref, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func checkReadOnlyExisting(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "db # space.sqlite3")
 	s, err := Open(path)

@@ -13,6 +13,7 @@ ready    모든 의존이 done이다. 실행 대기
 running  attempt 하나가 진행 중이다 (세부 stage는 현재 run이 가진다)
 done     merged_commit이 있다 (보통 Task는 main에 병합, goal-review pass는 현재 main head, 비교 Task는 리뷰를 통과한 candidate이며 main에 없다)
 blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌린다 (의존이 아직 done이 아니면 pending)
+paused   계약 1에서 실제 중단·정리 확인 뒤 자료를 유지하며 대기한다 (단순 선택 해제와 다름)
 ```
 
 전이 표 (이 표에 없는 전이는 금지다):
@@ -29,6 +30,12 @@ blocked  blocked_reason이 있다. 사람이 `theora task retry`로 ready로 돌
 | blocked | ready | 사람이 retry이고 모든 의존이 done (attempt 카운터는 0으로 돌아간다), 또는 `needs_input`에 answer (카운터 유지) |
 | blocked | pending | 사람이 retry인데 done이 아닌 의존이 있다 (`goal close`로 닫힌 pending Task, §16.7). 카운터는 0 |
 | pending·ready·blocked | blocked | 사람이 `theora goal close` (reason `closed: <사유>`, §16.7) |
+| running | paused | 계약 1의 사용자 종료 뒤 실제 중단·정리 확인 (`UserStopped`), attempt 유지 |
+| ready | paused | 계약 1의 attempt 0 goal-review가 실행 중인 별도 run을 소유하며 중단·정리 확인 |
+| paused | running | 계약 1의 보통 attempt 실제 재시작 (`ExecutionStarted`), 의존 완료·양의 attempt 유지 |
+| paused | ready | 계약 1의 attempt 0 goal-review 재시작, 의존 완료·별도 리뷰 경로 유지 |
+
+[task-execution-parallel §§2·5](../../design/task-execution-parallel.md#2-시작종료)의 준비 계약: 기존 이벤트·계약 0은 paused를 만들지 않는다. 새 순수 이벤트 `UserStopped`는 실제 종료·정리 확인 후 보통 running Task를 paused로 바꾸며 attempt를 유지한다. `goal-review`의 attempt 0은 저장 상태 ready에서도 실행 중인 슬롯 밖 run을 소유할 수 있다. 이 경우 `GoalReviewRunning` 확인을 전달한 UserStopped만 paused를 허용한다. `ExecutionStarted`는 선택 버튼이 아니라 의존 완료·실제 dispatch 시점의 이벤트다. paused 보통 Task는 기존 양의 attempt로 running, attempt 0 goal-review는 ready로 돌아가 별도 리뷰 경로를 쓴다. 선택 대기 중에는 paused를 그대로 유지한다. pending/ready/blocked의 선택 해제는 상태를 바꾸지 않고 done/closed는 이 이벤트로 되돌리지 않는다. store의 기존 전이 writer는 계약 1과 실제 리뷰 run 소유를 확인한 경우에만 새 전이를 허용한다. 지원 부모 냉기동 활성화·선택 연산·cancel 배선은 후속 Task이며 이 준비 단계는 운영에 연결하지 않는다.
 
 Goal 상태는 파생값이다: 모든 Task done → `done`, done이 아닌 Task가 모두 `closed: ` reason의 blocked → `closed`(§16.7), blocked가 하나라도 → `blocked`, 그 외 `open`. 저장하지 않고 계산한다.
 
