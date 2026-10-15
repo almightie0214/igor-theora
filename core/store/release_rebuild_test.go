@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,6 +26,10 @@ func TestRunsRebuildStageSubset(t *testing.T) {
 			// This schema-only fixture lacks the usage trigger. Create it before
 			// measuring schema_version so the comparison isolates runs rebuilding.
 			if err := ensureModelUsage(s.db); err != nil {
+				t.Fatal(err)
+			}
+			// Install delivery indexes before measuring only the runs CHECK change.
+			if err := fillDesignFields(context.Background(), s.db); err != nil {
 				t.Fatal(err)
 			}
 			var before int

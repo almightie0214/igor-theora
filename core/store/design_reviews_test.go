@@ -26,7 +26,7 @@ func TestDesignTurnKind(t *testing.T) {
 	ctx, at := context.Background(), designAt()
 	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "old message"}, at)
 	designError(t, err, nil)
-	_, err = s.db.Exec(`ALTER TABLE design_turns DROP COLUMN kind`)
+	_, err = s.db.Exec(`DROP INDEX design_answer_source; ALTER TABLE design_turns DROP COLUMN kind`)
 	designError(t, err, nil)
 	designError(t, s.Close(), nil)
 	s, err = Open(path)

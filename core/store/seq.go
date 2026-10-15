@@ -28,6 +28,17 @@ func ensureDisplayColumns(db *sql.DB) error {
 		{"design_turns", "answered_model", "TEXT NOT NULL DEFAULT ''"},
 		{"design_turns", "context_used", "INTEGER NOT NULL DEFAULT 0"},
 		{"design_turns", "context_window", "INTEGER NOT NULL DEFAULT 0"},
+		{"design_turns", "delivery", "TEXT NOT NULL DEFAULT 'ready'"},
+		{"design_turns", "request_id", "TEXT NOT NULL DEFAULT ''"},
+		{"design_turns", "request_hash", "TEXT NOT NULL DEFAULT ''"},
+		{"design_turns", "accepts_choices", "INTEGER NOT NULL DEFAULT 0"},
+		{"design_turns", "edit_version", "INTEGER NOT NULL DEFAULT 0"},
+		{"design_turns", "previous_turn_id", "INTEGER"},
+		{"design_turns", "source_turn_id", "INTEGER"},
+		{"design_turns", "decision", "TEXT"},
+		{"design_chats", "last_design_turn_id", "INTEGER"},
+		{"design_chats", "queue_paused", "INTEGER NOT NULL DEFAULT 0"},
+		{"design_chats", "registering_turn_id", "INTEGER"},
 	} {
 		found, err := columnExists(db, column.table, column.name)
 		if err != nil {
@@ -44,7 +55,10 @@ func ensureDisplayColumns(db *sql.DB) error {
 			return fmt.Errorf("add %s.%s: %w", column.table, column.name, err)
 		}
 	}
-	return ensureDesignColumn(db)
+	if err := ensureDesignColumn(db); err != nil {
+		return err
+	}
+	return fillDesignFields(context.Background(), db)
 }
 
 func retryLocked(op func() error) error {

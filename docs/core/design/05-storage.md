@@ -10,6 +10,8 @@ task-to-main §3의 추가 예외: `goals.design_published TEXT NOT NULL DEFAULT
 
 [register-review §5](../../design/register-review.md#5-저장소)의 추가 예외: open 시 `design_turns.kind TEXT NOT NULL DEFAULT ''`가 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 턴은 `''`(사용자·확인), 엔진 턴은 `review`·`revise`다. `design_review` stage는 attempt 0을 허용하며 위의 runs 재구성 규칙으로 확장한다.
 
+[chat-experience §§4–5·8](../../design/chat-experience.md#4-저장-상태큐입력-api)의 추가 예외: open 시 아래 `design_turns`의 delivery·request_id·request_hash·accepts_choices·edit_version·previous_turn_id·source_turn_id·decision과 `design_chats`의 last_design_turn_id·queue_paused·registering_turn_id가 없으면 기본값으로 더한다. 동시 open의 duplicate column은 성공이다. 열 추가 뒤 쓰기 transaction에서 `design_request_id` (`request_id<>''`인 request_id, 대화 전체)와 `design_answer_source` (`kind='answer'`인 source_turn_id)의 부분 unique index를 만든다 (seq 인덱스처럼 schema.sql 밖). 옛 request id 없는 행의 hash는 빈 문자열, capability는 false다. 답/오류는 done, 열린 run 연결은 running, 나머지는 ready로 보충한다. 실행 이력은 run 연결과 완료 답 또는 실제 design run으로 확인하고, 같은 chat의 id 순으로 미실행 입력·run 없는 확인 턴·review를 제외한 predecessor와 마지막 designer를 NULL인 곳에만 채운다. 기존 답·첨부·source를 다시 쓰지 않는다. NULL source의 옛 review/revise는 같은 chat의 바로 앞 턴을 확인한다. review는 정상 designer/revise의 등록 제안, revise는 review의 changes_requested 결과가 있어야 하며 해당 stage·완료 답·오류 없음도 확인한다. 확인된 source와 부모 capability를 함께 기록하고, 확인 불가한 pending은 원문을 유지한 명시적 대기 오류로 자동 실행·등록에서 제외한다. open·pending 조회·답/후속 턴 writer transaction에서 이 전환을 보충하므로 전환 도중 옛 writer가 쓴 행도 처리한다. 새 review/revise writer는 직접 부모 id와 capability를 답과 같은 transaction에 쓴다. 큐·질문 API와 모델 schema는 아직 공개하지 않는다.
+
 goal-order §2-2의 추가 예외: open 시 `goals.stopped INTEGER NOT NULL DEFAULT 0`이 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 Goal은 시작 상태(false)다.
 
 ```sql
@@ -92,12 +94,23 @@ CREATE TABLE IF NOT EXISTS design_chats (
   goal_id TEXT,
   registered_at TEXT,
   registering_revision INTEGER,
+  last_design_turn_id INTEGER,
+  queue_paused INTEGER NOT NULL DEFAULT 0,
+  registering_turn_id INTEGER,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS design_turns (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL REFERENCES design_chats(id),
   kind TEXT NOT NULL DEFAULT '',
+  delivery TEXT NOT NULL DEFAULT 'ready',
+  request_id TEXT NOT NULL DEFAULT '',
+  request_hash TEXT NOT NULL DEFAULT '',
+  accepts_choices INTEGER NOT NULL DEFAULT 0,
+  edit_version INTEGER NOT NULL DEFAULT 0,
+  previous_turn_id INTEGER,
+  source_turn_id INTEGER,
+  decision TEXT,
   text TEXT NOT NULL,
   created_at TEXT NOT NULL,
   run_id INTEGER,

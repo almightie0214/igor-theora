@@ -29,12 +29,15 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 		return err
 	}
 	defer rollback(tx, &err)
+	if err = fillDesignSources(ctx, tx); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, text, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn)
 	if err = affected(res, err, "answer design turn"); err != nil {
 		return err
 	}
 	if next != nil {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,created_at) SELECT chat_id,?,?,? FROM design_turns WHERE id=?`, next.Kind, next.Text, timestamp(at), turn); err != nil {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,created_at,source_turn_id,accepts_choices) SELECT chat_id,?,?,?,id,accepts_choices FROM design_turns WHERE id=?`, next.Kind, next.Text, timestamp(at), turn); err != nil {
 			return err
 		}
 		if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=(SELECT chat_id FROM design_turns WHERE id=?)`, timestamp(at), turn); err != nil {
@@ -58,6 +61,9 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 	}
 	defer rollback(tx, &err)
 	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
+		return err
+	}
+	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,error='' WHERE id=? AND chat_id=? AND kind='review' AND answer IS NULL AND error IN ('',?)`, answer, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, chat, DesignTurnStopped)
