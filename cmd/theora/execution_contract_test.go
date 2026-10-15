@@ -48,20 +48,17 @@ func parentContractEvidence(t *testing.T) func(string, ...any) {
 // Exercise parent startup through real Engine.Reset/admission, not just the
 // selected bits: interrupted comparisons have a separate running/drain path.
 func TestExecutionColdStartComparison(t *testing.T) {
-	for _, mode := range []string{"manual", "replacement", "drain"} {
+	for _, mode := range []string{"manual", "manual-open", "replacement", "drain"} {
 		t.Run(mode, func(t *testing.T) {
 			log := parentContractEvidence(t)
 			cfg, deps, ref, requests := coldComparison(t)
 			cancel, done := startComparisonChild(t, deps)
-			prior := awaitComparisonRequest(t, requests)
+			prior := awaitComparisonRequest(t, requests, done)
 			stopComparisonChild(t, cancel, done)
-			before, err := deps.Store.Runs(context.Background(), ref, nil)
-			if err != nil || len(before) != 2 || before[0].Stage != "prepare" || before[1].Stage != "implement" || before[1].Failure != graph.Interrupted {
-				t.Fatalf("missing interrupted attempt: %+v %v", before, err)
-			}
-			task, err := deps.Store.Task(context.Background(), ref)
-			if err != nil || task.Status != graph.Running || task.Attempt != 1 {
-				t.Fatal("fixture is not a running comparison", task, err)
+			before := interruptedComparison(t, deps.Store, ref)
+			if mode == "manual-open" {
+				before = openColdComparison(t, deps.Store, ref, before)
+				log("crash fixture: implement run=%d remains running with empty result; note contains continued_from=%d and output_only=true", before[2].ID, before[1].ID)
 			}
 			if mode == "drain" {
 				if _, err := deps.Store.SetGoalStopped(context.Background(), ref.GoalID, true); err != nil {
@@ -70,20 +67,21 @@ func TestExecutionColdStartComparison(t *testing.T) {
 			}
 			opts := parentTestOptions("fixture", io.Discard, io.Discard)
 			opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
-				if mode == "manual" {
+				if strings.HasPrefix(mode, "manual") {
 					checkColdComparisonWaiting(t, deps, ref, before, requests)
 					if _, err := deps.Store.SetGoalStopped(context.Background(), ref.GoalID, false); err != nil {
 						t.Fatal(err)
 					}
 				}
 				cancel, done := startComparisonChild(t, deps)
-				next := awaitComparisonRequest(t, requests)
+				next := awaitComparisonRequest(t, requests, done)
 				stopComparisonChild(t, cancel, done)
 				checkComparisonContinuation(t, deps, ref, before, prior, next)
 				return 0, nil
 			}
 			var code int
-			if mode == "manual" {
+			var err error
+			if strings.HasPrefix(mode, "manual") {
 				code, err = runParent(context.Background(), cfg, []string{"run", "--child"}, opts)
 			} else {
 				// A replacement remains under the same parent and must not reset
@@ -93,13 +91,59 @@ func TestExecutionColdStartComparison(t *testing.T) {
 			if code != 0 || err != nil {
 				t.Fatal(code, err)
 			}
-			if mode == "manual" {
-				log("manual: real engine startup and ordinary project start admitted no comparison job; comparison-only start continued attempt=1, original worktree/history, continued_from=%d", before[1].ID)
+			if strings.HasPrefix(mode, "manual") {
+				log("%s: real engine startup closed open runs as interrupted with provenance intact; cold start and ordinary project start admitted no comparison job; comparison-only start continued attempt=1, original worktree/history, continued_from=%d", mode, before[len(before)-1].ID)
 			} else {
 				log("%s: replacement child continued the interrupted running arm with attempt=1, original worktree/history, continued_from=%d", mode, before[1].ID)
 			}
 		})
 	}
+}
+
+func interruptedComparison(t *testing.T, s *store.Store, ref graph.TaskRef) []store.Run {
+	before, err := s.Runs(context.Background(), ref, nil)
+	if err != nil || len(before) != 2 || before[0].Stage != "prepare" || before[1].Stage != "implement" || before[1].Failure != graph.Interrupted {
+		t.Fatalf("missing interrupted attempt: %+v %v", before, err)
+	}
+	task, err := s.Task(context.Background(), ref)
+	if err != nil || task.Status != graph.Running || task.Attempt != 1 {
+		t.Fatal("fixture is not a running comparison", task, err)
+	}
+	return before
+}
+
+// Seed process death during a continued provider request, before FinishRun.
+// Use the real engine's consumed events and worktree for a restorable attempt;
+// the new continuation and its provenance are durable but still open.
+func openColdComparison(t *testing.T, s *store.Store, ref graph.TaskRef, before []store.Run) []store.Run {
+	ctx := context.Background()
+	prior := before[len(before)-1]
+	id, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: prior.Attempt, Round: prior.Round,
+		Stage: "implement", Worktree: prior.Worktree, BaseCommit: prior.BaseCommit, StartedAt: prior.StartedAt})
+	if err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.Events(ctx, prior.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, event := range events {
+		if err := s.AppendEvent(ctx, id, event.Kind, event.Payload, event.At); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AppendEvent(ctx, id, "note", fmt.Sprintf(`{"continued_from":%d,"output_only":true}`, prior.ID), prior.FinishedAt); err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil || len(runs) != len(before)+1 {
+		t.Fatal("open comparison fixture", runs, err)
+	}
+	opened := runs[len(runs)-1]
+	if opened.ID != id || opened.Status != "running" || opened.Result != "" || opened.Failure != "" || !opened.FinishedAt.IsZero() {
+		t.Fatal("fixture is already closed", opened)
+	}
+	return runs
 }
 
 func coldComparison(t *testing.T) (config.Config, engine.Deps, graph.TaskRef, <-chan codex.Request) {
@@ -179,14 +223,16 @@ func stopComparisonChild(t *testing.T, cancel context.CancelFunc, done <-chan er
 	}
 }
 
-func awaitComparisonRequest(t *testing.T, requests <-chan codex.Request) codex.Request {
+func awaitComparisonRequest(t *testing.T, requests <-chan codex.Request, done <-chan error) codex.Request {
 	select {
 	case req := <-requests:
 		return req
+	case err := <-done:
+		t.Fatal("comparison child exited before the fixture provider", err)
 	case <-time.After(10 * time.Second):
 		t.Fatal("comparison child did not reach the fixture provider")
-		return codex.Request{}
 	}
+	return codex.Request{}
 }
 
 func checkColdComparisonWaiting(t *testing.T, deps engine.Deps, ref graph.TaskRef, before []store.Run, requests <-chan codex.Request) {
@@ -202,6 +248,8 @@ func checkColdComparisonWaiting(t *testing.T, deps engine.Deps, ref graph.TaskRe
 	for n := 0; n < 3; n++ {
 		awaitSignal(t, ticks)
 	}
+	before = checkColdComparisonRuns(t, deps.Store, ref, before)
+	stopComparisonChild(t, cancel, done)
 	checkComparisonHeld(t, deps.Store, ref, before, requests)
 	control, err := deps.Store.ExecutionControl(ctx)
 	if err != nil {
@@ -211,11 +259,42 @@ func checkColdComparisonWaiting(t *testing.T, deps engine.Deps, ref graph.TaskRe
 	if _, err := deps.Store.SelectExecution(ctx, store.ExecutionRequest{Scope: "project", Action: "start", ExpectedGeneration: control.Generation}); err != nil {
 		t.Fatal(err)
 	}
+	// A fresh child and tick channel rule out consuming pre-command ticks.
+	ticks = make(chan struct{}, 4)
+	cancel, done = startComparisonChild(t, deps)
 	for n := 0; n < 3; n++ {
 		awaitSignal(t, ticks)
 	}
 	stopComparisonChild(t, cancel, done)
 	checkComparisonHeld(t, deps.Store, ref, before, requests)
+}
+
+func checkColdComparisonRuns(t *testing.T, s *store.Store, ref graph.TaskRef, before []store.Run) []store.Run {
+	after, err := s.Runs(context.Background(), ref, nil)
+	if err != nil || len(after) != len(before) {
+		t.Fatal("cold startup opened a new job", after, err)
+	}
+	for i, want := range before {
+		if want.Status == "running" {
+			closed := after[i]
+			if closed.Status != "interrupted" || closed.Failure != graph.Interrupted || closed.FinishedAt.IsZero() {
+				t.Fatal("cold startup left comparison run open", closed)
+			}
+			var result struct {
+				ContinuedFrom int64 `json:"continued_from"`
+				OutputOnly    bool  `json:"output_only"`
+			}
+			if err := json.Unmarshal([]byte(closed.Result), &result); err != nil || result.ContinuedFrom != before[i-1].ID || !result.OutputOnly {
+				t.Fatal("cold startup lost run provenance", closed, err)
+			}
+			want.Status, want.Failure = "interrupted", graph.Interrupted
+			want.FinishedAt, want.Result = closed.FinishedAt, closed.Result
+		}
+		if !reflect.DeepEqual(want, after[i]) {
+			t.Fatal("cold startup changed retained run fields", want, after[i])
+		}
+	}
+	return after
 }
 
 func checkComparisonHeld(t *testing.T, s *store.Store, ref graph.TaskRef, before []store.Run, requests <-chan codex.Request) {
@@ -241,16 +320,20 @@ func checkComparisonContinuation(t *testing.T, deps engine.Deps, ref graph.TaskR
 		t.Fatal("comparison did not continue the same attempt", task, err)
 	}
 	runs, err := deps.Store.Runs(context.Background(), ref, nil)
-	if err != nil || len(runs) != 3 || runs[2].Stage != "implement" || runs[2].Attempt != 1 || runs[2].Worktree != before[1].Worktree {
-		t.Fatal("comparison restarted instead of continuing", runs, err)
+	if err != nil || len(runs) != len(before)+1 {
+		t.Fatal("comparison opened unexpected runs", runs, err)
+	}
+	last, prev := runs[len(runs)-1], before[len(before)-1]
+	if last.Stage != "implement" || last.Attempt != 1 || last.Worktree != prev.Worktree {
+		t.Fatal("comparison restarted instead of continuing", runs)
 	}
 	var result struct {
 		ContinuedFrom int64 `json:"continued_from"`
 	}
-	if err := json.Unmarshal([]byte(runs[2].Result), &result); err != nil || result.ContinuedFrom != before[1].ID {
-		t.Fatal("comparison lost continuation provenance", runs[2], err)
+	if err := json.Unmarshal([]byte(last.Result), &result); err != nil || result.ContinuedFrom != prev.ID {
+		t.Fatal("comparison lost continuation provenance", last, err)
 	}
-	checkComparisonHistory(t, runs[2].Worktree, prior, next)
+	checkComparisonHistory(t, last.Worktree, prior, next)
 }
 
 func checkComparisonHistory(t *testing.T, tree string, prior, next codex.Request) {

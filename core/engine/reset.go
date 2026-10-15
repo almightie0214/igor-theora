@@ -40,6 +40,9 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 	if err := e.resetSideRuns(ctx); err != nil {
 		return err
 	}
+	if err := e.interruptPausedComparisons(ctx); err != nil {
+		return err
+	}
 	tasks, err := e.deps.Store.RunningTasks(ctx)
 	if err != nil {
 		return err
@@ -67,6 +70,25 @@ func (e *Engine) resetTasks(ctx context.Context) error {
 		return err
 	}
 	e.reset = true
+	return nil
+}
+
+// Manual cold startup pauses comparisons before the child exists. Their open
+// runs still need the normal process-death close, including event provenance.
+// Do not put these Tasks into the running restart/reset loop or admit them.
+func (e *Engine) interruptPausedComparisons(ctx context.Context) error {
+	tasks, _, err := e.graph(ctx)
+	if err != nil {
+		return err
+	}
+	for _, task := range tasks {
+		if task.Status != graph.Paused || task.Compare == "" {
+			continue
+		}
+		if err := e.interruptOpenRuns(ctx, task); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
