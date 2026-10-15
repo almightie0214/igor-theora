@@ -190,6 +190,88 @@ func TestEngineStartsDesignRun(t *testing.T) {
 	}
 }
 
+func TestRebuildPendingStartsDesignTurn(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, []graph.Task{
+		{ID: "t1", Touches: []string{"t1.txt"}},
+		{ID: "t2", Touches: []string{"t2.txt"}},
+		{ID: "t3", Touches: []string{"t3.txt"}},
+	})
+	a := stagedBuild(f, "gate", 1, 0)
+	f.e.deps.Limits.MaxParallelTasks = 3
+	blockForMaestro(f, "t3")
+	f.transition("t2", graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+	if !f.e.canStart() || f.task("t2").Status != graph.ReadyStatus || automaticMaestro(f.task("t3"), f.runs("t3")) == nil {
+		t.Fatal("admission conditions are not enabled")
+	}
+	first := queueDesign(t, f, 0, "교체 대기 중 설계")
+	entered, release := make(chan struct{}, 1), make(chan struct{})
+	f.provider.set("/designer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		entered <- struct{}{}
+		select {
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		case <-release:
+			return response(toolCall("reply", map[string]any{"text": "답했습니다"})), nil
+		}
+	})
+	f.tick()
+	awaitSignal(t, entered)
+	checkPendingDesignAdmission(t, f, a, first)
+	if len(f.runs("t2")) != 0 || len(runsAt(f.runs("t3"), "maestro")) != 0 {
+		t.Fatal("waiting admitted Task or Maestro work")
+	}
+	if err := f.e.closeStage(f.ctx, a, nil, ""); err != nil {
+		t.Fatal(err)
+	}
+	delete(f.e.active, taskKey{"g1", "t1"})
+	a.job = nil
+	// Only the blocked designer now prevents switching.
+	f.tick()
+	close(release)
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, first); row.Answer != "답했습니다" {
+		t.Fatal(row)
+	}
+	second := queueDesign(t, f, first.ChatID, "교체가 먼저인 다음 턴")
+	err := f.e.Tick(f.ctx)
+	if next, ok := err.(*ErrRestartInto); !ok || next.Binary != "ready" {
+		t.Fatal("completed design did not allow switch", err)
+	}
+	runs, err := f.db.Runs(f.ctx, designRef(), nil)
+	if err != nil || len(runs) != 1 {
+		t.Fatal("switch admitted another design run", runs, err)
+	}
+	if row := readDesignTurn(t, f, second); row.RunID != 0 {
+		t.Fatal("switch admitted the second turn", row)
+	}
+}
+
+func checkPendingDesignAdmission(t *testing.T, f *fixture, a *attemptState, turn store.DesignTurn) {
+	runs, err := f.db.Runs(f.ctx, designRef(), nil)
+	if err != nil || len(runs) != 1 {
+		t.Fatal(runs, err)
+	}
+	r := runs[0]
+	if r.Stage != "design" || r.Attempt != 0 || r.Round != 1 || r.Worktree != f.e.designTree(turn.ChatID) || r.Status != "running" {
+		t.Fatal(r)
+	}
+	if row := readDesignTurn(t, f, turn); row.RunID != r.ID {
+		t.Fatal(row)
+	}
+	if len(f.e.active) != 1 || f.e.active[taskKey{"g1", "t1"}] != a.job {
+		t.Fatal("design changed Task slots", f.e.active)
+	}
+	waiting := f.e.waitingRuns()
+	want := map[int64]bool{a.runID: true, r.ID: true}
+	for _, id := range waiting {
+		delete(want, id)
+	}
+	if len(waiting) != 2 || len(want) != 0 {
+		t.Fatal("waiting runs missing gate or design", waiting)
+	}
+}
+
 func checkDesignAdmission(t *testing.T, f *fixture, r store.Run, chat int64) {
 	if r.GoalID != store.DesignGoal || r.TaskID != store.DesignTask || r.Stage != "design" || r.Attempt != 0 || r.Round != 1 || r.BaseCommit != f.base || r.Worktree != f.e.designTree(chat) {
 		t.Fatal(r)
