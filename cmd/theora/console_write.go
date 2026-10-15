@@ -42,6 +42,8 @@ type consoleControl struct {
 	judgeModels       string
 	wakeSettings      func(string)
 	issues            *goalIssues
+	execution         map[string]*consoleExecutionProcess
+	support           func(context.Context, string) (executionSupport, error)
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
@@ -53,7 +55,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -90,8 +92,20 @@ func decodeConsole(data []byte, value any) error {
 	return nil
 }
 
+func consoleWriteFetch(path string) bool {
+	switch path {
+	case "/compare/add", "/run/goal", "/retro/run":
+		return true
+	}
+	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
+}
+
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
-	if r.URL.Path == "/compare/add" || r.URL.Path == "/run/goal" || r.URL.Path == "/retro/run" || strings.HasPrefix(r.URL.Path, "/settings/") || strings.HasPrefix(r.URL.Path, "/design/") {
+	if r.URL.Path == "/execution" {
+		c.executionWrite(w, r)
+		return
+	}
+	if consoleWriteFetch(r.URL.Path) {
 		site := r.Header.Get("Sec-Fetch-Site")
 		if site != "" && site != "same-origin" && site != "none" {
 			consoleJSON(w, nil, errors.New("forbidden fetch site"), 403)

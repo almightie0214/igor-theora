@@ -27,6 +27,8 @@ func (s *Store) UpdateGoal(ctx, data []byte, by string) (int, error)        // �
 
 **페이지.** 상태 표는 5초마다 다시 그려지므로(§16.7 관측 5) 입력 폼을 표 밖에 둔다: 표 아래 폼 하나(`task` 입력칸 — 표의 Task id를 누르면 채워진다 —, `text` textarea, `Answer`·`Retry` 버튼)와 `goal`·`reason`·`Close` 폼 하나. 동작 뒤 응답 본문을 폼 옆에 쓰고 즉시 `poll()`한다. 꾸밈 없음. (§17.11-2의 상세 패널이 이 폼을 대체한다. 네 POST 경로와 위조 방지는 그대로다.)
 
+**프로젝트 실행 API (task-execution-parallel §5.2·5.5).** `POST /execution`만 등록된 외부 프로젝트의 실행 선택을 변경할 수 있다. 출처 ID를 본문 `project`로 명시하고 서버 등록 목록에서 해석한다. 다른 외부 POST는 계속 거부한다. 계약 0/실행 저장 형식 미지원은 503이며 활성화하지 않는다. 계약 1의 요청·냉기동·오류 응답은 §17.11-5의 `/execution` 계약을 따른다. Host·Origin 검사와 JSON 객체·64KiB·strict 필드 검증을 그대로 적용하며 `Sec-Fetch-Site`도 same-origin/none만 허용한다. 요청 수락은 실행/중단 완료를 의미하지 않는다.
+
 **동시 `theora run`.** 바뀌는 것이 없다. engine은 tick마다 DB를 다시 읽으므로 answer·retry로 `ready`가 된 Task는 다음 tick에 시작된다 (§17.8이 쓰기 뒤 wake를 보내 그 tick을 바로 당긴다). `running` Task에는 어떤 동작도 전이 표(§4.2)가 거부한다.
 
 **기록.** 사람의 지시는 `events`에 남아야 한다 (§5: events가 유일한 실행 증거다). `Answer`는 지금처럼 `operator_answer` note를 남기고(engine이 읽는다), `Retry`·`CloseGoal`·`UpdateGoal`은 영향받는 각 Task의 가장 최근 run에 `note` `{"operator_action":{"by":<by 인자>,"action":"retry"|"close_goal"|"update_goal","reason"|"changed":..}}`를 같은 트랜잭션 안에서 append한다. `Answer`의 `operator_answer` payload에도 `by`를 더한다 (engine의 `operatorAnswer`는 `Question`·`Answer`만 읽으므로 호환된다). run이 하나도 없는 Task(시작 전)는 note를 받을 곳이 없으므로 `tasks` 행의 변경 자체가 기록이다. `by`는 호출자가 준다 (CLI·UI는 `human`, §17.5 Maestro는 `maestro`). `theora log`는 이 note를 다른 note처럼 보인다. `UpdateGoal`의 `changed`는 변경된 레코드의 새 `title`·`spec`을 `goal`·`task` 객체로 담는다. Goal 레코드 변경은 그 Goal의 모든 Task에 영향을 주며, Task만 바꾸면 바뀐 Task에만 기록한다. 변경 없는 update는 note도 남기지 않는다.

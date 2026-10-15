@@ -89,6 +89,10 @@ func consoleProjectRawLog(r *http.Request, s *store.Store, project string) (text
 // All POST paths share this boundary; the query is not merged into either the
 // JSON object or PostForm, whose existing field validation remains unchanged.
 func consoleProjectWrite(w http.ResponseWriter, r *http.Request, s *store.Store, project, wake string, control *consoleControl) {
+	if r.URL.Path == "/execution" {
+		control.write(w, r, s)
+		return
+	}
 	request, id, explicit, err := consoleDetailRequest(r)
 	if err != nil {
 		uiRequestError(w, r, err.Error(), http.StatusBadRequest)

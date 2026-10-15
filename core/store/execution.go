@@ -23,13 +23,25 @@ var (
 	ErrExecutionContractInactive = errors.New("execution selection requires contract 1")
 	ErrExecutionGeneration       = errors.New("execution command generation changed")
 	ErrExecutionSequenceFull     = errors.New("execution sequence is exhausted")
+	ErrExecutionTargetEnded      = errors.New("execution target has no unfinished project tasks")
 )
 
 // SelectExecution atomically fixes the scope, selection, per-task command
 // generation and first Goal request order. It does not dispatch or cancel jobs,
 // change lifecycle fields, or expose an operational command under contract 0.
 // The returned generation is current even on a generation mismatch.
-func (s *Store) SelectExecution(ctx context.Context, request ExecutionRequest) (generation int64, err error) {
+func (s *Store) SelectExecution(ctx context.Context, request ExecutionRequest) (int64, error) {
+	return s.executionSelection(ctx, request, true)
+}
+
+// CheckExecution validates the same request-time snapshot and generation without
+// saving selection. A console may then start a waiting parent before applying it.
+func (s *Store) CheckExecution(ctx context.Context, request ExecutionRequest) error {
+	_, err := s.executionSelection(ctx, request, false)
+	return err
+}
+
+func (s *Store) executionSelection(ctx context.Context, request ExecutionRequest, apply bool) (generation int64, err error) {
 	if request.Action != "start" && request.Action != "stop" {
 		return 0, fmt.Errorf("invalid execution action %q", request.Action)
 	}
@@ -60,6 +72,12 @@ func (s *Store) SelectExecution(ctx context.Context, request ExecutionRequest) (
 	refs, err := graph.ExecutionScope(tasks, edges, request.Scope, request.Target, start)
 	if err != nil {
 		return generation, err
+	}
+	if request.Scope != "project" && len(refs) == 0 {
+		return generation, ErrExecutionTargetEnded
+	}
+	if !apply {
+		return generation, nil
 	}
 	if err = writeExecutionSelection(ctx, tx, request, refs, generation+1); err != nil {
 		return generation, err

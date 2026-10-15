@@ -111,14 +111,22 @@ func (p consoleProjects) open(id string) (*store.Store, error) {
 }
 
 func consoleProjectRead(project string) (*store.Store, error) {
+	path, err := consoleProjectDatabase(project)
+	if err != nil {
+		return nil, err
+	}
+	return store.OpenReadOnly(path)
+}
+
+func consoleProjectDatabase(project string) (string, error) {
 	path := filepath.Join(project, ".theora", "data", "core.sqlite3")
 	canonical, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return nil, fmt.Errorf("resolve project database: %w", err)
+		return "", fmt.Errorf("resolve project database: %w", err)
 	}
 	rel, err := filepath.Rel(project, canonical)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) || filepath.IsAbs(rel) {
-		return nil, fmt.Errorf("project database is outside registered project")
+		return "", fmt.Errorf("project database is outside registered project")
 	}
-	return store.OpenReadOnly(canonical)
+	return canonical, nil
 }
