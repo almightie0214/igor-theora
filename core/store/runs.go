@@ -85,6 +85,11 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 		return fmt.Errorf("begin run finish: %w", err)
 	}
 	defer rollback(tx, &err)
+	// Acquire writer authority before sampling status. A console input can
+	// otherwise commit between the read and write, invalidating the snapshot.
+	if _, err = tx.ExecContext(ctx, "UPDATE runs SET status=status WHERE id=?", id); err != nil {
+		return fmt.Errorf("lock run %d for finish: %w", id, err)
+	}
 	var current string
 	if err = tx.QueryRowContext(ctx, "SELECT status FROM runs WHERE id=?", id).Scan(&current); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {

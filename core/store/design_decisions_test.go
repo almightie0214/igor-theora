@@ -114,7 +114,9 @@ func TestDesignDecisionEligible(t *testing.T) {
 			want := ErrDesignProposalAbsent
 			switch state {
 			case "no answer":
-				_, err = s.db.Exec(`UPDATE design_turns SET answer=NULL WHERE id=?`, turn)
+				// Restore the pending input, including its delivery state; terminal
+				// publication now closes delivery along with the answer.
+				_, err = s.db.Exec(`UPDATE design_turns SET answer=NULL,delivery='ready' WHERE id=?`, turn)
 				want = ErrDesignTurnPending
 			case "error":
 				_, err = s.db.Exec(`UPDATE design_turns SET error='stopped' WHERE id=?`, turn)
