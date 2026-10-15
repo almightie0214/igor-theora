@@ -12,7 +12,9 @@
 | 함수 logical lines | 60 권장 / 100 하드 |
 | 함수 cyclomatic complexity | 15 |
 | 함수 nesting depth | 4 |
-| 서드파티 모듈 | 2 (`modernc.org/sqlite`, `golang.org/x/sys`) |
+| Go 직접 서드파티 모듈 | 2 (`modernc.org/sqlite`, `golang.org/x/sys`) |
+
+Go AST·줄 수 예산은 그대로다. 별도의 정적 JS 자산 예외 하나는 §2.2의 고정 elkjs 0.12.0 원본 번들이며 npm/Go 의존 상한을 늘리지 않는다.
 
 logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`의 것을 그대로 쓴다.
 

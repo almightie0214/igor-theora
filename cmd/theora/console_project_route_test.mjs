@@ -3,11 +3,18 @@
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import vm from 'node:vm';
+import {createRequire} from 'node:module';
+globalThis.ELK=createRequire(import.meta.url)('./console/elk.bundled.js');
 const read=name=>readFile(new URL(name,import.meta.url),'utf8');
 const dataURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 const graph=dataURL(await read('console/graph.js'));
-const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)));
-const V=await import(views);
+const table=dataURL(await read('console/table.js')),T=await import(table);
+const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
+const shipped=await import(views), graphWork=new Set();
+const V={...shipped,boardGraph:(...args)=>{
+ const promise=shipped.boardGraph(...args);graphWork.add(promise);
+ promise.then(()=>graphWork.delete(promise),()=>graphWork.delete(promise));return promise;
+}};
 const {goalLink}=await import(dataURL((await read('console/design.js')).replace("'/static/views.js'",JSON.stringify(views))+'\nexport {goalLink};'));
 const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
 const html=await read('console/index.html');
@@ -19,6 +26,8 @@ class Element {
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
  setAttribute(k,v){this.attrs[k]=String(v);if(k.startsWith('data-'))this.dataset[attrName(k.slice(5))]=String(v);if(k==='hidden')this.hidden=true;if(k==='value')this.value=v;}
  getAttribute(k){return k.startsWith('data-')?this.dataset[attrName(k.slice(5))]??null:this.attrs[k]??null;} hasAttribute(k){return this.getAttribute(k)!==null;}
+ removeAttribute(k){delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];}
+ cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
  before(n){const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
@@ -111,12 +120,12 @@ function boot(path) {
  body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({V,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({V,T,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
 const run=text=>vm.runInContext(text,context);
-const flush=async()=>{for(let i=0;i<8;i++)await new Promise(resolve=>setImmediate(resolve));};
+const flush=async(waitGraph=true)=>{for(let i=0;i<8;i++){await new Promise(resolve=>setImmediate(resolve));if(waitGraph)await Promise.allSettled([...graphWork]);}};
 function dispatch(type,event){event.preventDefault??=()=>{};for(const fn of handlers[type]||[])fn(event);}
 async function move(path){await run('navigate('+JSON.stringify(path)+')');}
 async function back(delta){position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
@@ -265,7 +274,7 @@ async function checkGraphState() {
  const old=document.querySelector('#board-graph').firstChild;await run('refreshSignal()');assert.equal(document.querySelector('#board-graph').firstChild,old,'unchanged HTML retains DOM');
  rows[1].title='Changed foreign Task';await run('refreshSignal()');
  assert.deepEqual(scrolls().map(n=>n.scrollLeft),[41,87]);assert.equal(document.activeElement.dataset.task,'B/g/t');assert.equal(document.activeElement.closest('[data-graph-goal]').dataset.graphGoal,'B/g');assert.equal(document.activeElement.focusOptions.preventScroll,true);
- const markers=document.querySelectorAll('marker').map(n=>n.id);assert.equal(markers.length,6);assert.equal(new Set(markers).size,6);
+ const markers=document.querySelectorAll('marker').map(n=>n.id);assert.equal(markers.length,8);assert.equal(new Set(markers).size,8);
  rows[1].title='Beta Task';
  console.log('PASS graph: project-unique markers, groups and focus keys; independent scroll and exact foreign focus retained after change; unchanged DOM retained');
 }
@@ -380,3 +389,5 @@ async function checkDoneViews() {
  doneRows=null;
  console.log('PASS done-views: actual controller project/search filters, default completion and Goal ordering, repeated group heading, 50/10 rows, all three page resets, empty results; detail selection/expand/direct URL reload/close preserve done/attempt/commit/time, source and list context; board preference independent');
 }
+// Reuse only the isolated DOM/API setup for the graph contract scenarios.
+export {document,run,flush,dispatch,move,rows,goals,projects,requests,V};

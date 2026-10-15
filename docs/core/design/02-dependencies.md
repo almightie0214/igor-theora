@@ -30,6 +30,7 @@ theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. im
 
 - `core/**`와 `cmd/theora/**`가 import할 수 있는 것: Go 표준 라이브러리, `modernc.org/sqlite`, `golang.org/x/sys`, `core/**`. `internal/structurecheck`는 import하지 않고 이 저장소의 gate가 binary(`go run ./cmd/structurecheck`)로만 실행한다 (§16.6).
 - `internal/**`, `web/**`, 그 밖의 서드파티 모듈은 금지다. 새 의존을 넣으려면 이 문서를 고친다.
+- 콘솔 정적 JavaScript 예외 하나: elkjs 0.12.0의 수정하지 않은 `lib/elk.bundled.js`와 EPL-2.0 라이선스를 로컬 embed 자산으로 제공한다. 버전·원본·해시는 `docs/design/graph-compact.md` §2와 `cmd/theora/console/elk-license.txt`에 고정한다. npm 빌드 시스템·Go 모듈·CDN 런타임 요청·CSP 완화는 추가하지 않는다.
 - `core/` 내부 허용 방향 (화살표 반대는 금지):
 
 ```text

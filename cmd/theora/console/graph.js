@@ -1,142 +1,81 @@
-// Geometry only: status is deliberately absent from placement and routing.
-const key = t => t.goal+'/'+t.id;
-const address = (t,id) => id.includes('/')?id:t.goal+'/'+id;
-const order = (a,b) => a.seq-b.seq || (key(a)<key(b)?-1:key(a)>key(b)?1:0);
-export const card = {width:180,height:52,column:228,row:64};
-
-function arrange(rows) {
- const columns=new Map(), rank=new Map(), peers=new Map(rows.map(t=>[key(t),[]]));
- for(const t of rows) {
-  if(!columns.has(t.depth))columns.set(t.depth,[]);
-  columns.get(t.depth).push(t);
-  for(const id of t.links||[]) {
-   const other=address(t,id);
-   if(!peers.has(other))continue;
-   peers.get(key(t)).push(other);peers.get(other).push(key(t));
-  }
- }
- const depths=[...columns.keys()].sort((a,b)=>a-b);
- for(const col of columns.values())col.sort(order).forEach((t,i)=>rank.set(key(t),i));
- // Alternating barycentres untangle seq inversions without changing depth.
- for(const forward of [true,false,true]) {
-  for(const depth of forward?depths:[...depths].reverse()) {
-   const score=t=>{
-    const near=peers.get(key(t)).filter(id=>{
-     const other=rows.find(n=>key(n)===id);
-     return forward?other.depth<depth:other.depth>depth;
-    });
-    return near.length?near.reduce((n,id)=>n+rank.get(id),0)/near.length:rank.get(key(t));
-   };
-   const sorted=columns.get(depth).map(t=>({t,score:score(t)})).sort((a,b)=>a.score-b.score || order(a.t,b.t));
-   let previous=-1;
-   for(const {t,score} of sorted) {
-    const row=Math.max(previous+1,Math.floor(score));
-    rank.set(key(t),row);previous=row;
-   }
-  }
- }
- return rank;
-}
-
-// Reserve local row gutters for connections that may need to pass a card.
-// Adjacent chains keep the original spacing; status never affects this budget.
-function rowGaps(rows,rank,nodes) {
- const byID=new Map(nodes.map(t=>[key(t),t])), counts=new Map();
- for(const t of nodes)for(const kind of ['links','waits'])for(const id of t[kind]||[]) {
-  const source=byID.get(address(t,id));
-  if(!source)continue;
-  if(kind==='links' && source.goal===t.goal && Math.abs(source.depth-t.depth)<=1)continue;
-  const own=new Set([source,t].filter(n=>rank.has(key(n))).map(n=>rank.get(key(n))));
-  for(const row of own)counts.set(row,(counts.get(row)||0)+1);
- }
- return row=>Math.max(12,4*((counts.get(row)||0)+1));
-}
-
-export function graphLayout(nodes,goals,local=false) {
- const positions=new Map(), lanes=[];
- const minimum=Math.min(...nodes.map(t=>t.depth));
- let y=16;
- for(const g of goals) {
-  const rows=(local?[...nodes]:nodes.filter(t=>t.goal===g.id)).sort(order);
-  if(!rows.length)continue;
-  const rank=arrange(rows), gap=rowGaps(rows,rank,nodes), levels=new Map();
-  let height=28+gap(0);
-  for(let row=0;row<=Math.max(...rank.values());row++) {
-   const above=row?Math.max(gap(row-1),gap(row)):gap(0), below=Math.max(gap(row),gap(row+1));
-   levels.set(row,{y:y+height,above,below});height+=card.height+below;
-  }
-  for(const t of rows)positions.set(key(t),{t,x:32+(t.depth-minimum)*card.column,...levels.get(rank.get(key(t))),outside:t.goal!==g.id || ['done','closed'].includes(g.status)});
-  lanes.push({g,y,height});y+=height+12;
- }
- return {positions,lanes,width:Math.max(64,...[...positions.values()].map(p=>p.x+card.width+32),...(local?[]:goals.map(g=>220+(g.waits_for||[]).length*140))),height:y+4};
-}
-
-// All segments are axis aligned; ports touch only their own card boundary.
-function clear(a,b,boxes) {
- return boxes.every(p=>a[1]===b[1]?
-  !(a[1]>p.y && a[1]<p.y+card.height && Math.max(a[0],b[0])>p.x && Math.min(a[0],b[0])<p.x+card.width):
-  !(a[0]>p.x && a[0]<p.x+card.width && Math.max(a[1],b[1])>p.y && Math.min(a[1],b[1])<p.y+card.height));
-}
-const length = points => points.slice(1).reduce((n,p,i)=>n+Math.abs(p[0]-points[i][0])+Math.abs(p[1]-points[i][1]),0);
+// ELK owns both placement and orthogonal routing. Cached values contain geometry only.
+const key = t => (t.project?t.project+'/':'')+t.goal+'/'+t.id;
+const address = (t,id) => (t.project?t.project+'/':'')+(id.includes('/')?id:t.goal+'/'+id);
+const order = (a,b) => a.seq-b.seq || key(a).localeCompare(key(b));
+export const card = {width:180,height:52};
 const pathText = points => points.map((p,i)=>`${i?'L':'M'} ${p[0]} ${p[1]}`).join(' ');
-// 4px centre spacing leaves a visible gap between the 1.5px strokes.
-function parallelSpan(a,b,c,d) {
+const segments = points => points.slice(1).map((p,i)=>[points[i],p]);
+function overlap(a,b,c,d) {
  const axis=a[1]===b[1]?0:1, fixed=1-axis;
- if(c[fixed]!==d[fixed] || Math.abs(a[fixed]-c[fixed])>=4)return 0;
- return Math.max(0,Math.min(Math.max(a[axis],b[axis]),Math.max(c[axis],d[axis]))-Math.max(Math.min(a[axis],b[axis]),Math.min(c[axis],d[axis])));
+ return a[fixed]===b[fixed] && c[fixed]===d[fixed] && a[fixed]===c[fixed] &&
+  Math.min(Math.max(a[axis],b[axis]),Math.max(c[axis],d[axis]))>Math.max(Math.min(a[axis],b[axis]),Math.min(c[axis],d[axis]));
 }
-function channelLevels(p) {
- const levels=[];
- for(let offset=4;offset<p.above;offset+=4)levels.push(p.y-offset);
- for(let offset=4;offset<p.below;offset+=4)levels.push(p.y+card.height+offset);
- return levels;
+function unrelatedOverlap(edges) {
+ return edges.some((e,i)=>edges.slice(i+1).some(f=>e.source!==f.source && e.target!==f.target &&
+  segments(e.points).some(([a,b])=>segments(f.points).some(([c,d])=>overlap(a,b,c,d)))));
 }
-
-export function graphRoutes(positions) {
- const boxes=[...positions.values()], edges=[];
- for(const target of boxes) {
-  for(const kind of ['links','waits'])for(const id of target.t[kind]||[]) {
-   const source=positions.get(address(target.t,id));
-   if(source)edges.push({source,target,wait:kind==='waits'});
+function elkInput(nodes,edges,split) {
+ const fan=new Map(nodes.map(n=>[n.id,new Set(edges.filter(e=>e.source===n.id).map(e=>e.target)).size]));
+ const input=e=>e.target+':in'+(split && fan.get(e.source)>1?':'+e.source:'');
+ return {id:'root',layoutOptions:{'elk.algorithm':'layered','elk.direction':'RIGHT','elk.edgeRouting':'ORTHOGONAL',
+  'elk.spacing.nodeNode':'24','elk.layered.spacing.nodeNodeBetweenLayers':'48','elk.spacing.edgeEdge':'10',
+  'elk.layered.spacing.edgeEdgeBetweenLayers':'10','elk.padding':'[top=16,left=32,bottom=16,right=32]','elk.randomSeed':'1'},
+  children:nodes.map(n=>({id:n.id,width:180,height:52,layoutOptions:{'elk.portConstraints':'FIXED_POS'},
+   ports:[{id:n.id+':out',x:180,y:26,layoutOptions:{'elk.port.side':'EAST'}},
+    ...[...new Set([n.id+':in',...edges.filter(e=>e.target===n.id).map(input)])].map(id=>({id,x:0,y:26,layoutOptions:{'elk.port.side':'WEST'}}))]})),
+  edges:edges.map(e=>({id:e.id,sources:[e.source+':out'],targets:[input(e)]}))};
+}
+function geometry(result,edges) {
+ const positions=new Map(result.children.map(n=>[n.id,{x:n.x,y:n.y}]));
+ const routes=edges.map(e=>{
+  const sections=result.edges.find(r=>r.id===e.id)?.sections;
+  if(sections?.length!==1)throw new Error('ELK edge has no single section');
+  const s=sections[0];
+  return {...e,points:[s.startPoint,...(s.bendPoints||[]),s.endPoint].map(p=>[p.x,p.y])};
+ });
+ return {positions,routes,width:result.width,height:result.height};
+}
+function enters(a,b,p) {
+ return a[1]===b[1]?
+  a[1]>p.y && a[1]<p.y+52 && Math.max(a[0],b[0])>p.x && Math.min(a[0],b[0])<p.x+180:
+  a[0]>p.x && a[0]<p.x+180 && Math.max(a[1],b[1])>p.y && Math.min(a[1],b[1])<p.y+52;
+}
+function validate(layout) {
+ for(const e of layout.routes) {
+  const s=layout.positions.get(e.source), t=layout.positions.get(e.target), first=e.points[0], end=e.points.at(-1), prev=e.points.at(-2);
+  if(first[0]!==s.x+180 || first[1]!==s.y+26 || end[0]!==t.x || end[1]!==t.y+26 || prev[1]!==end[1] || end[0]-prev[0]<=3)throw new Error('ELK central port or arrow approach invalid');
+  for(const [a,b] of segments(e.points)) {
+   if(a[0]!==b[0] && a[1]!==b[1])throw new Error('ELK edge is not orthogonal');
+   if([...layout.positions.values()].some(p=>enters(a,b,p)))throw new Error('ELK edge enters a card');
   }
  }
- const ports=new Map();
- for(const e of edges)for(const [side,p] of [['out',e.source],['in',e.target]]) {
-  const id=side+key(p.t);
-  if(!ports.has(id))ports.set(id,[]);
-  ports.get(id).push(e);
+ if(unrelatedOverlap(layout.routes))throw new Error('ELK unrelated edges share a segment');
+ return layout;
+}
+async function calculate(nodes,edges) {
+ if(!globalThis.ELK)throw new Error('ELK local asset unavailable');
+ const elk=new globalThis.ELK();
+ let layout=geometry(await elk.layout(elkInput(nodes,edges,false)),edges);
+ if(unrelatedOverlap(layout.routes))layout=geometry(await elk.layout(elkInput(nodes,edges,true)),edges);
+ return validate(layout);
+}
+export async function graphLayout(nodes,g,cache=new Map()) {
+ const rows=[...nodes].sort(order), ids=new Set(rows.map(key)), edges=[];
+ for(const t of rows)for(const kind of ['links','waits'])for(const id of [...new Set(t[kind]||[])].sort()) {
+  const source=address(t,id);
+  if(ids.has(source))edges.push({source,target:key(t),wait:kind==='waits',id:JSON.stringify([source,key(t),kind])});
  }
- const used=[];
- return edges.map((e,index)=>{
-  const {source:s,target:t}=e;
-  const port=(side,p)=>{
-   const group=ports.get(side+key(p.t)), i=group.indexOf(e);
-   const fraction=(index+1)/(edges.length+1);
-   return {y:p.y+26+(i-(group.length-1)/2)*Math.min(8,32/group.length),gap:side==='in'?18+6*fraction:10+8*fraction};
-  };
-  const out=port('out',s), into=port('in',t);
-  const start=[s.x+card.width,out.y], end=[t.x-3,into.y];
-  const a=[start[0]+out.gap,start[1]], b=[t.x-into.gap,end[1]];
-  const candidates=[];
-  if(end[0]>start[0]) {
-   candidates.push([start,end]);
-   const mid=a[0]+(b[0]-a[0])*(index+1)/(edges.length+1);
-   candidates.push([start,[mid,start[1]],[mid,end[1]],end]);
-  }
-  // Prefer nearby row gaps; use real 4px channels, not fractional jitter.
-  const levels=new Set([start[1],end[1],...boxes.flatMap(channelLevels)]);
-  for(const level of levels)candidates.push([start,a,[a[0],level],[b[0],level],b,end]);
-  const valid=candidates.filter(points=>points.slice(1).every((p,i)=>
-   (p[0]===points[i][0] || p[1]===points[i][1]) && clear(points[i],p,boxes) &&
-   (p[1]!==points[i][1] || used.every(([a,b])=>parallelSpan(points[i],p,a,b)<=32))));
-  // Short port approaches may be close; long horizontal bodies must be separate.
-  const overlap=points=>points.slice(1).reduce((n,p,i)=>n+used.reduce((sum,[a,b])=>sum+parallelSpan(points[i],p,a,b),0),0);
-  valid.sort((a,b)=>length(a)+overlap(a)*2-length(b)-overlap(b)*2);
-  if(!valid.length)throw new Error('No card-free graph route');
-  const points=valid[0].filter((p,i,all)=>!i || p[0]!==all[i-1][0] || p[1]!==all[i-1][1]);
-  points.slice(1).forEach((p,i)=>used.push([points[i],p]));
-  const cross=s.t.goal!==t.t.goal, done=!e.wait && s.t.status==='done' && t.t.status==='done';
-  const tone=done?'done':cross?'cross':'normal';
-  return {...e,points,d:pathText(points),tail:pathText([[end[0]-14,end[1]],end]),cross,done,tone};
+ const input=rows.map(t=>({id:key(t)})), topology=JSON.stringify([input,edges]), group=(g.project?g.project+'/':'')+g.id;
+ if(cache.get(group)?.topology!==topology)cache.set(group,{topology,promise:calculate(input,edges)});
+ const layout=await cache.get(group).promise, byID=new Map(rows.map(t=>[key(t),t]));
+ return {...layout,positions:new Map([...layout.positions].map(([id,p])=>[id,{...p,t:byID.get(id),outside:byID.get(id).goal!==g.id}]))};
+}
+export function graphRoutes(layout) {
+ return layout.routes.map(e=>{
+  const source=layout.positions.get(e.source), target=layout.positions.get(e.target);
+  const points=e.points.map(p=>[...p]);points.at(-1)[0]-=3;
+  const end=points.at(-1), prev=points.at(-2), cross=source.t.goal!==target.t.goal;
+  const done=!e.wait && source.t.status==='done' && target.t.status==='done', tone=done?'done':cross?'cross':'normal';
+  return {...e,source,target,points,d:pathText(points),tail:pathText([[Math.max(prev[0],end[0]-14),end[1]],end]),cross,done,tone};
  });
 }

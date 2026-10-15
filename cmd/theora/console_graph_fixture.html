@@ -1,0 +1,67 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Isolated shipped console graph fixture</title>
+<style>body{margin:0;font:13px system-ui}iframe{border:0;width:100%;height:900px}pre{white-space:pre-wrap}</style>
+<pre id="result">RUNNING — isolated synthetic data; no operational controls</pre>
+<iframe id="app" src="/tasks?view=graph"></iframe>
+<script type="module">
+const frame=document.getElementById('app'),output=document.getElementById('result'),params=new URLSearchParams(location.search);
+if(params.has('width'))frame.style.width=params.get('width')+'px';
+const results=[],assert=(ok,message)=>{if(!ok)throw new Error(message);results.push(message);};
+const until=async(predicate)=>{const end=performance.now()+15000;while(!predicate()){if(performance.now()>end)throw new Error('timed out waiting for real async DOM');await new Promise(requestAnimationFrame);}};
+try{
+ await until(()=>frame.contentDocument.querySelector('[data-graph-goal="B/g"] .graph-node'));
+ const d=frame.contentDocument,w=frame.contentWindow;d.documentElement.dataset.theme=params.get('theme')||'light';
+ const group=id=>d.querySelector(`[data-graph-goal="${id}"]`),node=(g,id)=>group(g).querySelector(`[data-task="${id}"]`),layer=g=>group(g).querySelector('.graph-overlay');
+ const paths=g=>[...layer(g).children],edges=g=>[...group(g).querySelectorAll('[data-edge-source]')];
+ const click=n=>n.dispatchEvent(new w.MouseEvent('click',{bubbles:true,button:0}));
+ const key=(n,key)=>n.dispatchEvent(new w.KeyboardEvent('keydown',{bubbles:true,key,cancelable:true}));
+ const check=(g,id)=>{
+  const originals=edges(g).filter(e=>e.dataset.edgeSource===id),copies=paths(g);
+  assert(node(g,id).getAttribute('aria-pressed')==='true','aria pressed '+g+' '+id);
+  assert(copies.length===originals.length && copies.every((e,i)=>e.getAttribute('d')===originals[i].getAttribute('d')),'only direct bodies/tips copied '+g);
+  const accent=w.getComputedStyle(d.documentElement).getPropertyValue('--accent').trim();
+  const marker=group(g).querySelector('[id="'+layer(g).dataset.marker+'"] path');
+  const probe=d.createElement('span');probe.style.color=accent;d.body.append(probe);const color=w.getComputedStyle(probe).color;probe.remove();
+  assert(w.getComputedStyle(marker).fill===color && copies.every(e=>w.getComputedStyle(e).stroke===color),'actual computed body and arrow accent colors match');
+  assert(w.getComputedStyle(layer(g)).pointerEvents==='none','overlay pointer-events none');
+  assert(copies.every((e,i)=>w.getComputedStyle(e).strokeDasharray===w.getComputedStyle(originals[i]).strokeDasharray),'cross/wait dashes and solid tips retained');
+  assert(copies.every(e=>!e.hasAttribute('marker-end') || e.getAttribute('marker-end')===`url(#${layer(g).dataset.marker})`),'independent highlight marker, waits have no invented head');
+  assert(edges(g).every(e=>e.compareDocumentPosition(layer(g))&w.Node.DOCUMENT_POSITION_FOLLOWING),'highlight above every shared original');
+ };
+ const original=edges('A/g').map(e=>e.outerHTML).join('');
+ click(node('A/g','A/g/a'));check('A/g','A/g/a');
+ await until(()=>d.querySelector('#detail-facts')?.textContent.includes('a'));
+ assert(d.querySelector('#detail').hidden===false && frame.contentWindow.location.pathname==='/task/g/a','existing click opens original Task detail');
+ assert(paths('B/g').length===0 && paths('A/h').length===0,'project and other display Goal isolated');
+ click(node('A/g','A/g/a'));assert(paths('A/g').length===0,'same-node toggle');
+ key(node('A/g','A/g/b'),'Enter');check('A/g','A/g/b');
+ await until(()=>frame.contentWindow.location.pathname==='/task/g/b');assert(true,'Enter also opens detail');
+ key(node('A/g','A/g/b'),' ');assert(paths('A/g').length===0,'Space toggles off');
+ key(node('A/g','A/g/a'),' ');check('A/g','A/g/a');
+ key(node('A/g','A/g/a'),'Escape');assert(paths('A/g').length===0,'Esc clears');
+ click(node('A/g','A/g/a'));click(group('A/g').querySelector('svg'));assert(paths('A/g').length===0,'blank SVG clears');
+ click(node('A/g','A/g/c'));assert(node('A/g','A/g/c').getAttribute('aria-pressed')==='true' && edges('A/g').every(e=>e.dataset.edgeSource!=='A/g/c') && paths('A/g').length===0,'leaf selects without invented output');
+ click(node('A/h','A/g/a'));check('A/h','A/g/a');assert(paths('A/g').length===0,'reference highlights only its display Goal');
+ click(node('B/g','B/g/a'));check('B/g','B/g/a');
+ assert(edges('A/g').map(e=>e.outerHTML).join('')===original,'original paths/colors/markers unchanged after clear');
+ const first=group('A/g').querySelector('.graph-scroll'),second=group('B/g').querySelector('.graph-scroll');
+ first.scrollLeft=31;second.scrollLeft=67;const left=[first.scrollLeft,second.scrollLeft];assert(left[0]===31 && left[1]===67,'two actual independent overflowing Goal scrollers');node('B/g','B/g/a').focus({preventScroll:true});
+ const saved=group('B/g');
+ // A response is not evidence of completion: wait for a subsequent snapshot/board round.
+ const seen=()=>w.performance.getEntriesByType('resource').filter(e=>e.name.includes('/api/project-board')).length;
+ const count=seen();await fetch('/fixture/update',{method:'POST'});await until(()=>seen()>count);await new Promise(resolve=>w.requestAnimationFrame(()=>w.requestAnimationFrame(resolve)));
+ assert(group('B/g')===saved,'unchanged SSE round retains DOM');
+ await fetch('/fixture/update?change=1',{method:'POST'});await until(()=>group('B/g')!==saved);
+ check('B/g','B/g/a');assert(group('B/g').textContent.includes('Updated'),'changed SSE round paints latest state');
+ assert(d.activeElement.dataset.task==='B/g/a' && d.activeElement.closest('[data-graph-goal]').dataset.graphGoal==='B/g','exact project/display-Goal focus retained');
+ assert(group('A/g').querySelector('.graph-scroll').scrollLeft===left[0] && group('B/g').querySelector('.graph-scroll').scrollLeft===left[1],'independent actual scrollLeft retained');
+ assert(d.querySelectorAll('.graph-arrow.highlight').length===4,'one independent accent marker per displayed SVG');
+ const required=[...d.querySelectorAll('script[src],link[href]')].map(n=>n.src||n.href);
+ assert(required.every(url=>new URL(url).origin===location.origin),'all shipped loading URLs local');
+ const bundle=await fetch('/static/elk.bundled.js'),bytes=await bundle.arrayBuffer();
+ const hash=[...new Uint8Array(await crypto.subtle.digest('SHA-256',bytes))].map(n=>n.toString(16).padStart(2,'0')).join('');
+ assert(bundle.ok && hash==='1222e44f953ce7746af23801e723708f8e6f436b8b377a6a5fc7552f34a307b3','HTTP fixed bundle bytes match');
+ output.textContent='PASS '+JSON.stringify({userAgent:navigator.userAgent,width:frame.clientWidth,theme:d.documentElement.dataset.theme,scrollLeft:left,checks:results},null,2);
+}catch(error){output.textContent='FAIL '+error.stack;throw error;}
+</script>
