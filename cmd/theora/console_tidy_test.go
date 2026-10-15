@@ -63,7 +63,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"catch(error)", "fail(error)", "button.disabled=engineAction && !!state.enginePending")
 	refresh := consoleTextSection(t, js, "async function refresh(", "function revealDetail(")
 	requireConsoleSequence(t, refresh, "get('/api/snapshot')", "if (serial!==state.serial) return;", "state.snapshot=snapshot", "header(snapshot)")
-	requireConsoleText(t, js, "events.addEventListener('engine',()=>refresh())", "events.addEventListener('changed',()=>refresh())")
+	requireConsoleText(t, js, "events.addEventListener('engine',refreshSignal)", "events.addEventListener('changed',refreshSignal)")
 }
 
 func TestConsoleAccountQuotaColumns(t *testing.T) {

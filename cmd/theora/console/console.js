@@ -51,9 +51,11 @@ async function readBoard(serial) {
  if(serial!==state.serial)return false;
  state.projects=data.projects;
  const own=currentProject(), local=state.snapshot.tasks.concat(state.snapshot.graph_tasks||[]);
- data.tasks=data.tasks.map(t=>({...(t.project===own?local.find(x=>x.goal===t.goal&&x.id===t.id):{}),...t,readonly:t.project!==own}));
+ const row=t=>({...(t.project===own?local.find(x=>x.goal===t.goal&&x.id===t.id):{}),...t,readonly:t.project!==own});
+ data.tasks=data.tasks.map(row);data.goal_tasks=data.goal_tasks.map(row);
+ data.graph_sources=data.graph_sources.map(s=>({...s,tasks:s.tasks.map(row),graph_tasks:s.graph_tasks.map(row)}));
  data.goals=data.goals.map(g=>({...(g.project===own?state.snapshot.goals.find(x=>x.id===g.id):{}),...g,readonly:g.project!==own}));
- state.browse=data;browseHeader(data);
+ state.browse=data;browseHeader(data);syncPolling();
  return true;
 }
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',ops:'운영',design:'설계',compare:'비교'};
@@ -84,6 +86,7 @@ function applyRoute(firstSend=null) {
  if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;
  $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a'))link.classList.toggle('active',link.textContent.includes(titles[screen]));
+ syncPolling();
 }
 async function leaveSettings() {
  if(state.dragging)return false;
@@ -403,7 +406,7 @@ function goalBoard() {
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
  const q=state.query.toLowerCase(), selected=state.goalFilter;
- const matches=t=>`${V.taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
+ const matches=t=>V.taskMatches(t,q);
  const finished=d.goals.filter(g=>['done','closed'].includes(g.status));
  const expanded=state.goalFolds.get('@finished')===false;
  let html='';
@@ -413,11 +416,11 @@ function goalBoard() {
   const ended=['done','closed'].includes(g.status);
   if(selected && V.goalKey(g)!==selected)continue;
   const folded=goalFold(g);
-  const id=V.goalKey(g), current=ended?goalRows(id):null;
+  const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null;
   if(ended && !folded && !current)readGoalTasks(id);
   // Keep the displayed rows while a closed Goal is being checked again.
   const item=ended?(current||state.goalTasks.get(id)):null;
-  const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches).sort((a,b)=>a.seq-b.seq);
+  const rows=(state.browse?current.rows:ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches).sort((a,b)=>a.seq-b.seq);
   if(q && !rows.length)continue;
   html+=V.goalGroup(g,folded,d.goals,state.goalPending);
   if(folded)continue;
@@ -441,8 +444,14 @@ function toggleGoalGroup(id) {
 }
 function graphBoard() {
  if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
- const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])].filter(t=>!state.goalFilter||t.project===state.goalFilter.split('/')[0]), goal=state.goalFilter.split('/').at(-1), q=state.query.toLowerCase();
- const nodes=V.graphNodes(all,goal,q), html=q && !nodes.length?V.empty('일치하는 Task가 없습니다.'):V.boardGraph(nodes,d.goals,q,goal), root=$('board-graph');
+ const d=boardData(), goal=state.goalFilter.split('/').at(-1), q=state.query.toLowerCase();
+ const sources=d.graph_sources||[{tasks:d.tasks,graph_tasks:d.graph_tasks||[]}];
+ const parts=sources.filter(s=>!state.goalFilter||s.project===state.goalFilter.split('/')[0]).map(s=>{
+  const all=[...s.tasks,...s.graph_tasks], nodes=V.graphNodes(all,goal,q);
+  if(!nodes.length)return '';
+  return V.boardGraph(nodes,d.goals.filter(g=>g.project===s.project),q,goal);
+ });
+ const html=parts.join('')||V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.'), root=$('board-graph');
  if(html!==state.graphHTML) {
   const focus=boardFocus(root,'.graph-node[data-task]');
   const scrolls=new Map([...root.querySelectorAll('[data-graph-scroll]')].map(el=>[el.dataset.graphScroll,el.scrollLeft]));
@@ -481,7 +490,7 @@ async function view(serial,redraw=false) {
  if (screen==='done') {
   const data=await get('/api/project-done?'+new URLSearchParams({project:state.project,q:state.query,page:String(state.page)}));
   if (serial!==state.serial) return;
-  state.projects=data.projects;state.browse=data;browseHeader(data);
+  state.projects=data.projects;state.browse=data;browseHeader(data);syncPolling();
   $('content').innerHTML=V.doneTable(data);
   $('prev').onclick=()=>{state.page--;navigate(listPath('/done'));};$('next').onclick=()=>{state.page++;navigate(listPath('/done'));};await routeDetail();return;
  }
@@ -1433,15 +1442,24 @@ document.addEventListener('keydown',event=>{
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();history.replaceState(null,'',state.selected?taskAddress(state.selected):home);view(serial).catch(fail);};
 $('goal-filter').onchange=()=>{state.goalFilter=$('goal-filter').value;navigate(listPath());};
 $('project-filter').onchange=()=>{state.project=$('project-filter').value;state.goalFilter='';state.page=1;navigate(listPath());};
-let fallback;
+let fallback, streamOpen=false;
+function syncPolling() {
+ const external=screen==='projects' || ['tasks','done'].includes(screen) && (!state.project || state.project!==currentProject());
+ const needed=!document.hidden && (!streamOpen || state.uiRestart!==null || external);
+ if(!needed){clearInterval(fallback);fallback=null;}
+ else if(!fallback)fallback=setInterval(refreshSignal,60000);
+}
+function refreshSignal(change=false) {
+ if(document.hidden)return;
+ // Polls share an in-flight read; SSE invalidations and writes retain one trailing round.
+ if(!change && state.refreshRequest)return state.refreshRequest;
+ return refresh();
+}
 const events=new EventSource('/events');
-// While restarting, keep the fallback poll so a failed check is retried; refresh reloads on the new UI.
-events.onopen=()=>{if(state.uiRestart!==null){refresh();return;}clearInterval(fallback);fallback=null;};
-// Routine wakes refresh the sidebar from /api/quotas, not model candidates.
-// Account settings are fetched on entry, explicit writes/refresh, or a pending login.
-// The notification tab retains its existing Telegram status refresh.
-events.addEventListener('changed',()=>refresh());events.addEventListener('engine',()=>refresh());
-events.onerror=()=>{if(!fallback)fallback=setInterval(refresh,60000);};
+events.onopen=()=>{streamOpen=true;syncPolling();if(state.uiRestart!==null)refreshSignal();};
+events.addEventListener('changed',refreshSignal);events.addEventListener('engine',refreshSignal);
+events.onerror=()=>{streamOpen=false;syncPolling();};
+document.addEventListener('visibilitychange',()=>{syncPolling();if(!document.hidden)refreshSignal(true);});
 history.replaceState(null,'',boardAddress(location.href));
 paintIcons();
 applyRoute();

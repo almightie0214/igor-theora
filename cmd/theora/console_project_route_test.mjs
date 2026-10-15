@@ -35,7 +35,7 @@ class Element {
  querySelectorAll(selector){const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
  addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
- focus(){document.activeElement=this;} scrollIntoView(options){this.scrollOptions=options;}
+ focus(options){document.activeElement=this;this.focusOptions=options;} scrollIntoView(options){this.scrollOptions=options;}
  click(){dispatch('click',{target:this,button:0});}
 }
 function match(node,s){
@@ -63,9 +63,9 @@ const entries=[location.href];let position=0;
 const history={pushState(_a,_b,path){entries.splice(++position);entries.push(new URL(path,location).href);location=new URL(entries[position]);context.location=location;},replaceState(_a,_b,path){entries[position]=new URL(path,location).href;location=new URL(entries[position]);context.location=location;}};
 const counts=(ready=0,blocked=0)=>({ready,blocked,pending:0,running:0,done:1});
 const projects=[{id:'A',name:'Alpha',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',path:'/isolated/B',current:false,counts:counts(0,1)}];
-const row=p=>({project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
+const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
 const rows=projects.map(row);
-const goals=projects.map(p=>({project:p.id,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
+const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
 let requests=[],writes=[],slow=null,partial=false;
 const response=data=>({ok:true,status:200,json:async()=>structuredClone(data),text:async()=>typeof data==='string'?data:JSON.stringify(data)});
@@ -77,10 +77,12 @@ async function fetch(path,options={}){
  if(url.pathname==='/api/projects')return response({projects});
  if(url.pathname==='/api/project-board'){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
-  const tasks=rows.filter(t=>(!project||t.project===project)&&JSON.stringify(t).toLowerCase().includes(q));
-  const data={projects,counts:counts(tasks.filter(t=>t.status==='ready').length,tasks.filter(t=>t.status==='blocked').length),tasks,goals:goals.filter(g=>!project||g.project===project),graph_sources:[],goal_tasks:tasks,partial,registry_error:partial?'fixture registry offline':''};
+  const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
+  const tasks=matched.filter(t=>t.status!=='done');
+  const data={projects,counts:counts(tasks.filter(t=>t.status==='ready').length,tasks.filter(t=>t.status==='blocked').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),goal_tasks:matched,partial,registry_error:partial?'fixture registry offline':''};
+  const captured=structuredClone(data);
   if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
-  return response(data);
+  return response(captured);
  }
  if(url.pathname==='/api/project-done')return response({projects,partial,registry_error:partial?'fixture registry offline':'',counts:counts(1,1),rows:rows.map(t=>({...t,status:'done'})),total:120,page:Number(url.searchParams.get('page')||1)});
  if(url.pathname.startsWith('/api/task/'))return response(rows.find(t=>t.project===url.searchParams.get('project')));
@@ -90,12 +92,16 @@ async function fetch(path,options={}){
  throw new Error('unexpected request '+url);
 }
 const storage=new Map();
-let context;
+let context, eventStream;
+const timers=new Map();let timerID=0;
+const interval=(fn,ms)=>{const id=++timerID;timers.set(id,{fn,ms});return id;};
+async function tick(){for(const {fn,ms} of [...timers.values()])if(ms===60000)await fn();await flush();}
 function boot(path) {
+ timers.clear();document.hidden=false;
  body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({V,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{addEventListener(){}},setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},prompt:()=> 'reason'});
+ context=vm.createContext({V,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
@@ -200,4 +206,85 @@ partial=true;await move('/done');assert.match($('notice').textContent,/fixture r
 partial=false;await move('/tasks');assert.equal($('notice').textContent,'');
 console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
-console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
+const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
+await checkViews();await checkGraphState();await checkPolling();
+console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/graph.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
+
+async function checkViews() {
+ const labels=rows.map((t,i)=>[t.title,t.goal_title,goals[i].title]);
+ for(const [i,t] of rows.entries()){t.title='Identical Task';t.goal_title='Identical Goal';goals[i].title='Identical Goal';}
+ for(const [scope,q,expected] of [['','',['A/g/t','B/g/t']],['A','',['A/g/t']],['B','',['B/g/t']],['','Beta',['B/g/t']],['','absent',[]]]) {
+  await move('/tasks?'+new URLSearchParams({project:scope,q,view:'status'}));
+  for(const view of ['status','goals','graph']) {
+   document.querySelector(`[data-board-view="${view}"]`).click();await flush();
+   assert.deepEqual(visibleKeys().sort(),[...expected].sort(),`${view} scope=${scope} q=${q}`);
+   assert.equal(location.searchParams.get('project'),scope);assert.equal(location.searchParams.get('q'),q);
+   assert.equal($('project-filter').value,scope);assert.equal($('search').value,q);
+   assert.equal(run('state.snapshot.engine.state'),'stopped');assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.counts.ready'),1);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);
+   for(const status of ['ready','blocked'])assert.equal(document.querySelector(`[data-count="${status}"] strong`).textContent,String(expected.filter(k=>rows.find(t=>V.taskKey(t)===k).status===status).length));
+   for(const key of expected)assert.ok($('content').textContent.includes(projects.find(p=>p.id===key.split('/')[0]).name),'project origin visible');
+  }
+ }
+ for(const [i,t] of rows.entries())[t.title,t.goal_title,goals[i].title]=labels[i];
+ rows[1].goal_title='Unique Goalword';rows[1].project_name='OutsideName';
+ for(const q of ['Goalword','OutsideName'])for(const view of ['status','goals','graph']) {
+  await move('/tasks?'+new URLSearchParams({q,view}));assert.deepEqual(visibleKeys(),['B/g/t'],`${view} must use server Goal/project search semantics`);
+ }
+ rows[1].goal_title='Beta Goal';rows[1].project_name='Beta';
+ rows.push({...rows[1],id:'finished',title:'Completed in open Goal',status:'done',seq:2});
+ for(const view of ['goals','graph']) {
+  await move('/tasks?project=B&view='+view);assert.ok(visibleKeys().includes('B/g/finished'),'done row in open Goal comes from read projection');
+ }
+ rows.pop();
+ goals[1].status='closed';rows[1].status='done';await move('/tasks?project=B&view=goals');
+ document.querySelector('[data-goal-group="@finished"]').click();await flush();document.querySelector('[data-goal-group="B/g"]').click();await flush();
+ assert.deepEqual(visibleKeys(),['B/g/t']);rows[1].title='Fresh closed Goal Task';await run('refreshSignal()');assert.match($('content').textContent,/Fresh closed Goal Task/);
+ goals[1].status='open';rows[1].status='blocked';rows[1].title='Beta Task';
+ await move('/tasks?view=status&goal=B/g');
+ for(const view of ['status','goals','graph']) {
+  document.querySelector(`[data-board-view="${view}"]`).click();await flush();assert.deepEqual(visibleKeys(),['B/g/t']);assert.equal(location.searchParams.get('goal'),'B/g');
+ }
+ console.log('PASS project views: same A/B Goal+Task IDs, project/Goal origin, filters, Goal/project search, counts, done rows and scope across view switches');
+}
+async function checkGraphState() {
+ await move('/tasks?view=graph');
+ const scrolls=()=>document.querySelectorAll('[data-graph-scroll]');
+ assert.deepEqual(scrolls().map(n=>n.dataset.graphScroll),['A/g','B/g']);
+ scrolls()[0].scrollLeft=41;scrolls()[1].scrollLeft=87;
+ const node=document.querySelector('[data-task="B/g/t"]');node.focus();
+ const old=document.querySelector('#board-graph').firstChild;await run('refreshSignal()');assert.equal(document.querySelector('#board-graph').firstChild,old,'unchanged HTML retains DOM');
+ rows[1].title='Changed foreign Task';await run('refreshSignal()');
+ assert.deepEqual(scrolls().map(n=>n.scrollLeft),[41,87]);assert.equal(document.activeElement.dataset.task,'B/g/t');assert.equal(document.activeElement.closest('[data-graph-goal]').dataset.graphGoal,'B/g');assert.equal(document.activeElement.focusOptions.preventScroll,true);
+ const markers=document.querySelectorAll('marker').map(n=>n.id);assert.equal(markers.length,6);assert.equal(new Set(markers).size,6);
+ rows[1].title='Beta Task';
+ console.log('PASS graph: project-unique markers, groups and focus keys; independent scroll and exact foreign focus retained after change; unchanged DOM retained');
+}
+async function checkPolling() {
+ await move('/tasks?project=B&view=goals');eventStream.onopen();
+ assert.equal(timers.size,1,'external reads continue with healthy current SSE');
+ assert.equal([...timers.values()][0].ms,60000);
+ rows[1].title='External minute update';await tick();assert.match($('content').textContent,/External minute update/);
+ const old={project:'B'};slow=old;const before=requests.filter(p=>p.startsWith('/api/project-board')).length;
+ const poll=tick();await flush();assert.equal(typeof old.release,'function');
+ rows[1].title='Updated during read';
+ const sse=eventStream.handlers.changed({type:'changed'});const engine=eventStream.handlers.engine({type:'engine'});await flush();
+ assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+1,'SSE overlaps only one external read');
+ const shared=tick();await flush();assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+1,'concurrent polls share the in-flight read');
+ old.release();await Promise.all([poll,shared,sse,engine]);assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+2,'SSE invalidations combine into one trailing read');assert.match($('content').textContent,/Updated during read/);
+ document.hidden=true;dispatch('visibilitychange',{});assert.equal(timers.size,0);const hiddenCount=requests.length;
+ rows[1].title='Changed while hidden';await tick();await eventStream.handlers.changed();assert.equal(requests.length,hiddenCount);
+ document.hidden=false;dispatch('visibilitychange',{});await flush();assert.equal(timers.size,1);assert.match($('content').textContent,/Changed while hidden/);
+ for(const path of ['/projects','/done?project=B']) {
+  await move(path);assert.equal(timers.size,1);
+  const before=requests.length;projects[1].name='Beta minute update';rows[1].title='External page update '+path;
+  await tick();assert.ok(requests.length>before);assert.ok($('content').textContent.includes(path.startsWith('/done')?'External page update':'Beta minute update'));
+  projects[1].name='Beta';
+ }
+ const removed=projects.pop();
+ for(const path of ['/projects','/tasks','/done']){await move(path);assert.equal(timers.size,1,'whole-project scopes keep discovering registry changes even without a known external project');}
+ projects.push(removed);
+ for(const path of ['/tasks?project=A','/design','/design/1']){await move(path);assert.equal(timers.size,0,'no external polling on '+path);}
+ eventStream.onerror();assert.equal(timers.size,1,'existing disconnected fallback');eventStream.onopen();assert.equal(timers.size,0);
+ rows[1].title='Beta Task';
+ console.log('PASS polling: 60s external board/projects/done refresh with healthy SSE; hidden tab stops all signal reads, visible tab reads immediately; overlapping polls share a read and changed/engine combine into one trailing read without losing newer data; other pages have no new polling; disconnected fallback retained');
+}

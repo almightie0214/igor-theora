@@ -277,7 +277,7 @@ func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.quotaName(q.name,q.key)", "V.providerName(q.provider)",
 		"sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "accountQuotas()",
 		"'/api/usage?by='+state.usage", "quota.dataset.quota", "remember('quota',state.quota)",
-		"new EventSource('/events')", "events.addEventListener('changed',()=>refresh())", "events.addEventListener('engine',()=>refresh())",
+		"new EventSource('/events')", "events.addEventListener('changed',refreshSignal)", "events.addEventListener('engine',refreshSignal)",
 		"get('/api/snapshot'),get('/api/quotas')", "await view(serial)", "async function refresh(reloadSettings=false)",
 		"if (!state.settings || state.settingsDirty || state.loginPending)")
 	if strings.Contains(js, "if (!state.settings || route==='/settings'") {

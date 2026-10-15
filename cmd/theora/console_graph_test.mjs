@@ -1,4 +1,4 @@
-// Post-landing operator: node --test cmd/theora/console_graph_test.mjs
+// Run by TestConsoleProjectViews; operator may also run node --test on this file.
 // No packages, DOM stubs, or copied layout algorithm. Load the shipped ESM bytes
 // via data URLs so this also works without a package.json / on older Node ESM.
 import assert from 'node:assert/strict';
@@ -9,6 +9,27 @@ const moduleURL = source => 'data:text/javascript;base64,'+Buffer.from(source).t
 const geometryURL=moduleURL(await asset('graph.js'));
 const {graphLayout,graphRoutes,card}=await import(geometryURL);
 const {boardGraph,graphNodes,graphGroups}=await import(moduleURL((await asset('views.js')).replace("'./graph.js'",JSON.stringify(geometryURL))));
+function checkProjectGraphs() {
+ const projects=['A','B','A-42'];
+ const groups=projects.map(project=>({project,project_name:'Project '+project,goals:goals.map(g=>({...g,project,project_name:'Project '+project})),nodes:[
+  task('a',0,1,[],{project,status:'done'}),task('b',1,2,['a','h/x'],{project}),task('x',0,3,[],{project,goal:'h'})
+ ]}));
+ const markup=groups.map(s=>boardGraph(graphNodes(s.nodes,'g','b'),s.goals,'b','g')).join('');
+ const sections=[...markup.matchAll(/data-graph-goal="([^"]*)"/g)].map(m=>m[1]);
+ assert.deepEqual(sections,projects.map(p=>p+'/g'));
+ const ids=[...markup.matchAll(/<marker id="([^"]+)"/g)].map(m=>m[1]);assert.equal(ids.length,9);assert.equal(new Set(ids).size,9);
+ for(const source of groups) {
+  const selected=graphNodes(source.nodes,'g','b'), group=graphGroups(selected,source.goals,'b','g')[0];
+  assert.deepEqual(new Set(group.rows.map(t=>t.project)),new Set([source.project]));
+  const layout=graphLayout(group.rows,[group.g],true), routes=graphRoutes(layout.positions);
+  assert.equal(routes.length,2,'same-project own and cross-Goal dependencies both stay connected');
+  for(const e of routes)assert.equal(e.source.t.project,e.target.t.project);
+  const html=boardGraph(selected,source.goals,'b','g');
+  assert.ok(html.includes('Project '+source.project));
+  assert.deepEqual(new Set([...html.matchAll(/data-task="([^"]+)"/g)].map(m=>m[1])),new Set([source.project+'/g/a',source.project+'/g/b',source.project+'/h/x']));
+  assert.deepEqual(coords(layout),coords(graphLayout(graphGroups(selected.map(t=>({...t,status:'running'})),source.goals,'b','g')[0].rows,[group.g],true)));
+ }
+}
 const css=await asset('console.css');
 const task=(id,depth,seq,links=[],extra={})=>({goal:'g',id,title:id,spec:'',depth,seq,links,status:'pending',...extra});
 const goals=[{id:'g',seq:1,title:'Main',status:'open'},{id:'h',seq:2,title:'Other',status:'done'}];
@@ -269,3 +290,4 @@ test('SVG marker tip and neutral cards retain search, selection and focus',()=>{
  assert.equal(graphNodes(scenarios.mixed,'g','not-found').length,0);
  assert.ok(boardGraph([],goals).includes('열린 Goal이 없습니다.'));
 });
+test('project-local rendering keeps same Goal/Task IDs, references and markers separate',checkProjectGraphs);

@@ -906,7 +906,7 @@ func TestConsoleDesignWiring(t *testing.T) {
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
 	requireConsoleSequence(t, send, "post('/design/send'", "result.status!==200", "input.value=''", "await reload()", "navigate('/design/'+result.chat,{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}})")
 	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
-	requireConsoleSequence(t, js, "events.addEventListener('changed',()=>refresh())")
+	requireConsoleSequence(t, js, "events.addEventListener('changed',refreshSignal)")
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
 	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "bindEditor()", "updateContents(root,list,id,engine,valid,position,sameChat)", "watchReading(root,position)")

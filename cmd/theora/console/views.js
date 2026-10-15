@@ -162,7 +162,7 @@ function untilButton(t,control,engine) {
 }
 export function taskRow(t, tasks, control={}, engine='running') {
  const hint=taskHint(t,tasks,control,engine);
- return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</span>${untilButton(t,control,engine)}</span></td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+ return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}${t.project_name?clipped(t.project_name,'subtext project-origin'):''}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</span>${untilButton(t,control,engine)}</span></td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
 }
 function refLabel(dep, t) {
  if(!dep)return '';
@@ -196,7 +196,7 @@ export function goalGroup(g,folded,goals=[],goalPending=null) {
  const pending=goalPending?.goal===g.id?goalPending.action:'', start=pending?pending==='goal-start':g.stopped;
  const label=pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료');
  const action=g.readonly || ['done','closed'].includes(g.status)?'':`<button class="goal-stop ${start?'btn-accent':''}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${label}</button>`;
- return `<tr class="group"><td colspan="3"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc(goalLabel(g,true))}</strong>${goalWaitChips(g.waits_for,goals,'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
+ return `<tr class="group"><td colspan="3"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc([g.project_name,goalLabel(g,true)].filter(Boolean).join(' · '))}</strong>${goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project),'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {
  return `<tr class="group"><td colspan="3"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
@@ -205,21 +205,22 @@ export function goalTaskRow(t,tasks,control={},engine='running') {
  return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span>${untilButton(t,control,engine)}</span></td></tr>`;
 }
 export function taskMatches(t,q) {
- return `${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
+ return `${t.project_name||''} ${t.goal} ${t.goal_title||''} ${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
 }
+const graphRef = (t,id) => (t.project?t.project+'/':'')+(id.includes('/')?id:t.goal+'/'+id);
 export function graphNodes(all,goal,q='') {
  if(!goal && !q)return all;
  const goals=new Set(all.filter(t=>(!goal||t.goal===goal) && taskMatches(t,q)).map(t=>t.goal));
  const own=all.filter(t=>goals.has(t.goal));
- const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>id.includes('/')?id:t.goal+'/'+id)));
+ const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>graphRef(t,id))));
  return all.filter(t=>goals.has(t.goal) || refs.has(taskKey(t)));
 }
 export function graphGroups(nodes,goals,q='',goal='') {
  const byID=new Map(nodes.map(t=>[taskKey(t),t]));
  return goals.filter(g=>!['done','closed'].includes(g.status) && (!goal || g.id===goal)).flatMap(g=>{
-  const own=nodes.filter(t=>t.goal===g.id);
+  const own=nodes.filter(t=>t.goal===g.id && t.project===g.project);
   if(!own.length || q && !own.some(t=>taskMatches(t,q)))return [];
-  const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>id.includes('/')?id:t.goal+'/'+id)));
+  const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>graphRef(t,id))));
   const external=[...refs].map(id=>byID.get(id)).filter(t=>t && t.goal!==g.id);
   // References are leaves, never a recursive expansion of another Goal.
   return [{g,rows:[...own,...external.map(t=>({...t,links:[],waits:[]}))]}];
@@ -232,7 +233,8 @@ export function boardGraph(nodes,goals,q='',goal='') {
 }
 function graphGoal(nodes,g,goals,q,index) {
  const layout=graphLayout(nodes,[g],true), {positions}=layout;
- const routes=graphRoutes(positions), marker=`graph-arrow-${index}`;
+ const namespace=g.project?Array.from(g.project,c=>c.codePointAt(0).toString(16)).join('-')+'-':'';
+ const routes=graphRoutes(positions), marker=`graph-arrow-${namespace}${index}`;
  const width=Math.max(layout.width,...routes.flatMap(e=>e.points.map(p=>p[0]+12)));
  const height=Math.max(layout.height,...routes.flatMap(e=>e.points.map(p=>p[1]+12)));
  let edges='', cards='';
@@ -254,8 +256,9 @@ function graphGoal(nodes,g,goals,q,index) {
   cards+=`<foreignObject x="${p.x}" y="${p.y}" width="180" height="52"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" title="${esc(p.outside?label+' | '+title:taskLabel(t))}"><div class="graph-node-head"><span class="mono">${esc(label)}</span>${badge(t.status)}</div>${clipped(title)}</div></foreignObject>`;
  }
  const markers=['normal','cross','done'].map(tone=>`<marker id="${marker}-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
- const heading=`<div class="graph-label"><span class="clip" title="${esc(goalLabel(g,true))}">${esc(goalLabel(g,true))}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}</div>`;
- return `<section class="graph-goal" data-graph-goal="${esc(g.id)}">${heading}<div class="graph-scroll" data-graph-scroll="${esc(g.id)}"><svg width="${width}" height="${height}" aria-label="${esc(goalLabel(g,true))} Task 의존 그래프"><defs>${markers}</defs>${edges}${cards}</svg></div></section>`;
+ const label=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
+ const heading=`<div class="graph-label"><span class="clip" title="${esc(label)}">${esc(label)}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}</div>`;
+ return `<section class="graph-goal" data-graph-goal="${esc(goalKey(g))}">${heading}<div class="graph-scroll" data-graph-scroll="${esc(goalKey(g))}"><svg width="${width}" height="${height}" aria-label="${esc(label)} Task 의존 그래프"><defs>${markers}</defs>${edges}${cards}</svg></div></section>`;
 }
 export function eventChip(e) {
  let tone='tool';

@@ -36,10 +36,10 @@ func TestConsoleGraphGoalScroll(t *testing.T) {
 	t.Parallel()
 	views := mustConsoleAsset(t, "views.js")
 	groups := consoleTextSection(t, views, "export function graphGroups(", "export function boardGraph(")
-	requireConsoleText(t, groups, "!['done','closed'].includes(g.status)", "(!goal || g.id===goal)", "nodes.filter(t=>t.goal===g.id)", "q && !own.some(t=>taskMatches(t,q))", "new Set(own.flatMap", "...(t.links||[])", "...(t.waits||[])", "byID.get(id)", "t && t.goal!==g.id", "{...t,links:[],waits:[]}")
+	requireConsoleText(t, groups, "!['done','closed'].includes(g.status)", "(!goal || g.id===goal)", "nodes.filter(t=>t.goal===g.id && t.project===g.project)", "q && !own.some(t=>taskMatches(t,q))", "new Set(own.flatMap", "...(t.links||[])", "...(t.waits||[])", "byID.get(id)", "t && t.goal!==g.id", "{...t,links:[],waits:[]}")
 	graph := consoleTextSection(t, views, "function graphGoal(", "export function eventChip(")
-	requireConsoleText(t, graph, "graphLayout(nodes,[g],true)", "marker=`graph-arrow-${index}`", "const origin=goals.find(origin=>origin.id===t.goal)", "G-${origin?.seq ?? t.goal_seq} · ${taskLabel(t,false)}", "origin?.title || t.goal_title || t.goal", "data-task=\"${esc(taskKey(t))}\"", "data-status=\"${esc(t.status)}\"")
-	requireConsoleSequence(t, graph, `data-graph-goal="${esc(g.id)}">${heading}`, `class="graph-scroll" data-graph-scroll="${esc(g.id)}"`, "<svg", "${edges}${cards}</svg></div></section>")
+	requireConsoleText(t, graph, "graphLayout(nodes,[g],true)", "marker=`graph-arrow-${namespace}${index}`", "const origin=goals.find(origin=>origin.id===t.goal)", "G-${origin?.seq ?? t.goal_seq} · ${taskLabel(t,false)}", "origin?.title || t.goal_title || t.goal", "data-task=\"${esc(taskKey(t))}\"", "data-status=\"${esc(t.status)}\"")
+	requireConsoleSequence(t, graph, `data-graph-goal="${esc(goalKey(g))}">${heading}`, `class="graph-scroll" data-graph-scroll="${esc(goalKey(g))}"`, "<svg", "${edges}${cards}</svg></div></section>")
 	css := mustConsoleAsset(t, "console.css")
 	requireConsoleText(t, css, "#stage{flex:1;display:flex;min-height:0;min-width:0;overflow:hidden", "#content-wrap{flex:1;min-width:0;min-height:0;overflow:auto}", ".board-graph{width:100%;max-width:100%;min-width:0}", ".graph-goal{min-width:0;max-width:100%", ".graph-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto}", ".board-graph svg{display:block}", ".graph-label .clip{min-width:0;max-width:100%}")
 }
@@ -48,7 +48,7 @@ func TestConsoleGraphGoalRefresh(t *testing.T) {
 	t.Parallel()
 	js := mustConsoleAsset(t, "console.js")
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleSequence(t, board, "V.graphNodes(all,goal,q)", "V.boardGraph(nodes,d.goals,q,goal)", "if(html!==state.graphHTML)", "const focus=boardFocus(root,'.graph-node[data-task]')", "const scrolls=new Map(", "[el.dataset.graphScroll,el.scrollLeft]", "root.innerHTML=html;state.graphHTML=html", "for(const el of root.querySelectorAll('[data-graph-scroll]'))el.scrollLeft=scrolls.get(el.dataset.graphScroll)||0", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
+	requireConsoleSequence(t, board, "V.graphNodes(all,goal,q)", "V.boardGraph(nodes,d.goals.filter(g=>g.project===s.project),q,goal)", "if(html!==state.graphHTML)", "const focus=boardFocus(root,'.graph-node[data-task]')", "const scrolls=new Map(", "[el.dataset.graphScroll,el.scrollLeft]", "root.innerHTML=html;state.graphHTML=html", "for(const el of root.querySelectorAll('[data-graph-scroll]'))el.scrollLeft=scrolls.get(el.dataset.graphScroll)||0", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
 	focus := consoleTextSection(t, js, "function boardFocus(", "function goalBoard()")
 	requireConsoleText(t, focus, "goal:focused.closest('[data-graph-goal]')?.dataset.graphGoal", "el.dataset.task===focus.task", "el.closest('[data-graph-goal]')?.dataset.graphGoal===focus.goal", "target?.focus({preventScroll:true})")
 	if strings.Contains(board, "localStorage") || strings.Contains(board, "root.innerHTML!==") {

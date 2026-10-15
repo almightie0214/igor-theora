@@ -84,7 +84,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	requireConsoleSequence(t, fold, "const snapshot=state.snapshot", "await get(sourcePath('/api/goal/'+encodeURIComponent(goal),project))", "if(serial!==state.serial)return", "done:data.status==='done',snapshot,rows:data.tasks.map", "catch(error)", "fail(error)", "error:true", "finally")
 	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
 	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && V.goalKey(g)!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded,d.goals,state.goalPending)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
-	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const id=V.goalKey(g), current=ended?goalRows(id):null", "if(ended && !folded && !current)readGoalTasks(id)", "const item=ended?(current||state.goalTasks.get(id)):null")
+	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null", "if(ended && !folded && !current)readGoalTasks(id)", "const item=ended?(current||state.goalTasks.get(id)):null")
 	requireConsoleSequence(t, board, "if(html!==state.goalBoardHTML)", "boardFocus(body,'[data-task],[data-goal-group]')", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,'[data-task],[data-goal-group]')", "markSelected()")
 	if strings.Contains(board+fold, "total") || strings.Contains(board, "innerHTML!==") {
 		t.Fatal("Goal cache or rendering compares counts or live DOM")
@@ -120,8 +120,8 @@ func TestConsoleClosedGoalRefreshKeepsRows(t *testing.T) {
 	goals := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
 	// Freshness controls the read only. The displayed item is chosen separately,
 	// before search or loading logic can remove the existing Goal/task elements.
-	requireConsoleText(t, goals, "const id=V.goalKey(g), current=ended?goalRows(id):null;\n  if(ended && !folded && !current)readGoalTasks(id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(id)):null;")
-	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(id)):null", "const rows=(ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded,d.goals,state.goalPending)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
+	requireConsoleText(t, goals, "const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null;\n  if(ended && !folded && !current)readGoalTasks(id);\n  // Keep the displayed rows while a closed Goal is being checked again.\n  const item=ended?(current||state.goalTasks.get(id)):null;")
+	requireConsoleSequence(t, goals, "const item=ended?(current||state.goalTasks.get(id)):null", "const rows=(state.browse?current.rows:ended?item?.rows||[]:all.filter(t=>t.goal===g.id && t.project===g.project)).filter(matches)", "if(q && !rows.length)continue", "V.goalGroup(g,folded,d.goals,state.goalPending)", "if(ended && (!item || item.error))", "else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('')", "if(html!==state.goalBoardHTML)", "boardFocus(body,", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,")
 }
 
 // The API fixture demonstrates why closed Goal cache validity cannot use
@@ -171,7 +171,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 		}
 	}
 	group := consoleTextSection(t, views, "export function goalGroup(", "export function finishedGoals(")
-	requireConsoleText(t, group, "waits_for", "선행 G-", "파일 대기 G-", "goalWaitChips(g.waits_for,goals")
+	requireConsoleText(t, group, "waits_for", "선행 G-", "파일 대기 G-", "goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project)")
 	lane := consoleTextSection(t, graph, "const heading=", "</section>`;")
 	requireConsoleText(t, lane, "goalWaitChips(g.waits_for,goals)")
 	chips := consoleTextSection(t, views, "function goalWaitChips(", "export function goalGroup(")
@@ -188,7 +188,7 @@ func TestConsoleBoardGraph(t *testing.T) {
 		t.Fatal("touch edge has arrowhead")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,d.goals,q,goal)")
+	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,d.goals.filter(g=>g.project===s.project),q,goal)")
 	requireConsoleSequence(t, board, "if(html!==state.graphHTML)", "boardFocus(root,'.graph-node[data-task]')", "root.innerHTML=html;state.graphHTML=html", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
 	if strings.Contains(board, "innerHTML!==") || strings.Contains(board, "before") || strings.Contains(graph, "t.before") {
 		t.Fatal("graph uses unreduced dependencies or compares live DOM with selected classes")
