@@ -13,6 +13,11 @@ function listPath(path=screen==='done'?'/done':'/tasks') {
  const q=new URLSearchParams({project:state.project,q:state.query,view:state.boardView,page:String(state.page),goal:state.goalFilter});
  return path+'?'+q;
 }
+function boardAddress(path) {
+ const url=new URL(path,location.href);
+ if((['/','/tasks','/done'].includes(url.pathname)||url.pathname.startsWith('/task/')) && !['status','goals','graph'].includes(url.searchParams.get('view')))url.searchParams.set('view',state.boardView);
+ return url.pathname+url.search+url.hash;
+}
 function taskAddress(key) {
  const [source,goal,id]=taskParts(key), q=new URLSearchParams(home.split('?')[1]||'');
  q.set('source',source);q.set('from',home.startsWith('/done')?'done':'tasks');
@@ -95,6 +100,7 @@ async function navigate(path,firstSend=null) {
  if(!await leaveSettings() || move!==state.navigation)return;
  if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || path!=='/design/'+firstSend.chat || !firstSend.current()))return;
  const serial=++state.serial;
+ path=boardAddress(path);
  history.pushState(null,'',path);applyRoute(firstSend);await view(serial,true);
 }
 window.addEventListener('popstate',async()=>{
@@ -1387,7 +1393,7 @@ document.addEventListener('click',event=>{
  if(link && state.snapshot && !event.defaultPrevented && event.button===0 && !event.ctrlKey && !event.shiftKey && !event.metaKey && !event.altKey && !link.hasAttribute('target') && !link.hasAttribute('download')) {
   const url=new URL(link.href,location.href);
   if(url.origin===location.origin && (!url.search || taskRunLink(url) || ['/tasks','/done','/projects'].includes(url.pathname) || url.pathname.startsWith('/task/')) && !url.hash && consolePath(url.pathname)) {
-   if(link.dataset.designGoal){link.closest('dialog')?.close();state.projectOpen=true;state.projectTab='goals';}
+   if(link.dataset.designGoal){link.closest('dialog')?.close();state.projectOpen=true;state.projectTab='goals';state.projectDetail=currentProject();}
    event.preventDefault();navigate(url.pathname+url.search).then(()=>{if(link.dataset.designGoal)document.getElementById('project-goal-'+link.dataset.designGoal)?.scrollIntoView({block:'center'});}).catch(fail);return;
   }
  }
@@ -1436,6 +1442,7 @@ events.onopen=()=>{if(state.uiRestart!==null){refresh();return;}clearInterval(fa
 // The notification tab retains its existing Telegram status refresh.
 events.addEventListener('changed',()=>refresh());events.addEventListener('engine',()=>refresh());
 events.onerror=()=>{if(!fallback)fallback=setInterval(refresh,60000);};
+history.replaceState(null,'',boardAddress(location.href));
 paintIcons();
 applyRoute();
 refresh();

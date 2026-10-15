@@ -6,7 +6,9 @@ import vm from 'node:vm';
 const read=name=>readFile(new URL(name,import.meta.url),'utf8');
 const dataURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('base64');
 const graph=dataURL(await read('console/graph.js'));
-const V=await import(dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph))));
+const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)));
+const V=await import(views);
+const {goalLink}=await import(dataURL((await read('console/design.js')).replace("'/static/views.js'",JSON.stringify(views))+'\nexport {goalLink};'));
 const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
 const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
@@ -33,7 +35,7 @@ class Element {
  querySelectorAll(selector){const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
  addEventListener(type,fn){(this.handlers[type]??=[]).push(fn);}
- focus(){document.activeElement=this;} scrollIntoView(){}
+ focus(){document.activeElement=this;} scrollIntoView(options){this.scrollOptions=options;}
  click(){dispatch('click',{target:this,button:0});}
 }
 function match(node,s){
@@ -93,7 +95,7 @@ function boot(path) {
  body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({V,D:{create:()=>({})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{addEventListener(){}},setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},prompt:()=> 'reason'});
+ context=vm.createContext({V,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{addEventListener(){}},setTimeout,clearTimeout,setInterval:()=>1,clearInterval(){},prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
@@ -111,6 +113,15 @@ function check(project,ready,blocked){
  const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
 }
 await flush();check('',1,1);
+// A view-less entry must keep its original view even after the saved preference changes.
+assert.equal(location.pathname,'/tasks');assert.ok($('board'));
+document.querySelector('[data-board-view="goals"]').click();await flush();assert.ok($('goal-board'));
+await back(-1);assert.ok($('board'));assert.equal($('goal-board'),null);check('',1,1);
+assert.equal(document.querySelector('[data-board-view="status"]').getAttribute('aria-pressed'),'true');
+assert.equal(location.searchParams.get('view'),'status');
+await back(1);assert.ok($('goal-board'));assert.equal($('board'),null);assert.equal(location.searchParams.get('view'),'goals');
+await back(-1);boot(location.href);await flush();assert.ok($('board'));assert.equal($('goal-board'),null);check('',1,1);
+console.log('PASS initial view-less entry → Goal view → back/forward and fresh controller restore actual status/Goal boards');
 // Use the real filter change handler, then the delegated sidebar link handler.
 $('project-filter').value='A';$('project-filter').onchange();await flush();check('A',1,0);
 document.querySelectorAll('#project-list a')[1].click();await flush();check('B',0,1);
@@ -178,6 +189,13 @@ const designLink=document.querySelector('[data-goal-open]');assert.equal(designL
 assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.detailTab'),'goal');assert.equal(document.querySelector('#detail [data-action]'),null);
 assert.match($('engine-actions').getAttribute('aria-label'),/Alpha/);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);assert.match($('quota-list').textContent,/Alpha/);
 console.log('PASS old detail links → startup project, current Goal controls and explicit-source writes retain engine IDs; foreign request guard; raw logs; project board/secondary links; operational labels');
+// The chat shell emits the real design.js Goal link; A and B deliberately share g.
+await move('/design');assert.equal(run('state.projectDetail'),'B');
+document.querySelector('[data-design-goal="g"]').click();await flush();
+assert.equal(location.pathname,'/projects');assert.equal(run('state.projectDetail'),'A');
+assert.match($('page-detail-body').textContent,/Alpha Goal/);assert.doesNotMatch($('page-detail-body').textContent,/Beta Goal/);
+const linkedGoal=$('project-goal-g');assert.ok($('page-detail-body').contains(linkedGoal));assert.equal(linkedGoal.scrollOptions?.block,'center');
+console.log('PASS foreign secondary detail → design chat Goal link opens and scrolls the startup project Goal, not the same-id foreign Goal');
 partial=true;await move('/done');assert.match($('notice').textContent,/fixture registry offline/);await move('/tasks');assert.match($('notice').textContent,/일부 프로젝트 조회 불가/);
 partial=false;await move('/tasks');assert.equal($('notice').textContent,'');
 console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
