@@ -38,9 +38,35 @@ function executionTask(task,control=task.execution_control) {
  if(!task.execution)return task;
  return executionUI().decorate({...task,execution_control:control});
 }
+function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[source]) {
+ if(!source || control?.contract!==1 || scope==='goal' && goal.startsWith('theora-'))return;
+ const project=state.projects.find(p=>p.id===source);
+ const title=boardData()?.goals?.find(g=>g.project===source && g.id===goal);
+ return executionUI().decorate({project:source,goal,execution_scope:scope,execution_control:control,execution_name:[project?.name||source,scope==='goal'?V.goalLabel(title||{id:goal,title:goal},true):'프로젝트'].join(' · ')});
+}
+function projectOperations() {
+ const box=$('project-operations'), p=state.projects.find(p=>p.id===state.project);
+ const controls=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true):'';
+ const html=controls?`<strong>${V.esc(p.name)}</strong>${controls}`:'';
+ box.hidden=!html;
+ if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
+}
+function paintProjects() {
+ const d=boardData(), data={...d,projects:d.projects.map(p=>({...p,execution_ui:bulkTarget('project',p.id)}))};
+ const html=V.projects(data), focus=document.activeElement?.dataset.executionKey;
+ if($('content').innerHTML!==html){$('content').innerHTML=html;if(focus)focusExecution($('content'),focus);}
+}
 function paintExecution() {
- if(screen==='tasks')board();
+ if(screen==='tasks'){board();projectOperations();}
+ if(screen==='projects')paintProjects();
  if(state.task && $('detail-facts'))taskFacts(state.task);
+ paintGoal();
+}
+async function bulkCommand(button) {
+ const {executionScope:scope,executionSource:source,target:goal}=button.dataset;
+ const control=button.closest('#goal-data')?state.task?.execution_control:state.browse?.execution?.[source];
+ const target=bulkTarget(scope,source,goal,control);
+ if(target)await executionUI().command(target,button.dataset.executionAction);
 }
 async function taskCommand(button) {
  const key=button.dataset.executionKey;
@@ -83,7 +109,7 @@ async function readBoard(serial) {
  data.tasks=data.tasks.map(row);data.goal_tasks=data.goal_tasks.map(row);
  data.graph_sources=data.graph_sources.map(s=>({...s,tasks:s.tasks.map(row),graph_tasks:s.graph_tasks.map(row)}));
  data.goals=data.goals.map(g=>({...(g.project===own?state.snapshot.goals.find(x=>x.id===g.id):{}),...g,execution:data.execution?.[g.project],readonly:g.project!==own}));
- state.browse=data;browseHeader(data);syncPolling();
+ state.browse=data;browseHeader(data);projectOperations();syncPolling();
  return true;
 }
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',ops:'운영',design:'설계',compare:'비교'};
@@ -116,7 +142,7 @@ function applyRoute(firstSend=null) {
  const tools=$('page-tools');tools.remove();
  if(browsing)$('search').before(tools);
  else $('page-summary').before(tools);
- $('filters').hidden=!browsing;
+ $('filters').hidden=!browsing;$('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
  if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;
@@ -477,8 +503,9 @@ function goalBoard() {
  const expanded=state.goalFolds.get('@finished')===false;
  let html='';
  const open=d.goals.filter(g=>!['done','closed'].includes(g.status));
- for(const g of [...open,null,...(expanded?finished:[])]) {
+ for(let g of [...open,null,...(expanded?finished:[])]) {
   if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded);continue;}
+  g={...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)};
   const ended=['done','closed'].includes(g.status);
   if(selected && V.goalKey(g)!==selected)continue;
   const folded=goalFold(g);
@@ -517,7 +544,7 @@ async function graphBoard() {
  const sources=d.graph_sources||[{tasks:d.tasks,graph_tasks:d.graph_tasks||[]}];
  try {
   const work=sources.filter(s=>!state.goalFilter||s.project===state.goalFilter.split('/')[0]).map(s=>{
-   const all=[...s.tasks,...s.graph_tasks], nodes=V.graphNodes(all,goal,q), goals=d.goals.filter(g=>g.project===s.project);
+   const all=[...s.tasks,...s.graph_tasks], nodes=V.graphNodes(all,goal,q), goals=d.goals.filter(g=>g.project===s.project).map(g=>({...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)}));
    for(const {g} of V.graphGroups(nodes,goals,q,goal))active.add(V.goalKey(g));
    if(!nodes.length)return '';
    return V.boardGraph(nodes,goals,q,goal,state.graphCache);
@@ -584,7 +611,7 @@ async function view(serial,redraw=false) {
   const d=boardData();
   $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
   $('page-tools').innerHTML=V.actionButton('Goal 추가','goal-add');
-  $('content').innerHTML=V.projects(d);paintPagePanel();return;
+  paintProjects();paintPagePanel();return;
  }
  if (screen==='done') {
   const data=await get('/api/project-done?'+new URLSearchParams({project:state.project,q:state.query,sort:state.doneView==='goals'?'goal':'done',page:String(state.page)}));
@@ -983,8 +1010,9 @@ function paintGoal() {
  if(!state.goal)return;
  const box=$('goal-data');if(!box)return;
  const snapshotGoal=boardData()?.goals?.find(g=>g.id===state.goal.id && g.project===state.source);
- const html=V.goalOverview(state.goal,state.selected,snapshotGoal?.issue_url);
- if(box.innerHTML!==html)box.innerHTML=html;
+ const control=state.task?.execution_control||snapshotGoal?.execution||state.goal.execution;
+ const html=V.goalOverview({...state.goal,execution:control,execution_ui:bulkTarget('goal',state.source,state.goal.id,control)},state.selected,snapshotGoal?.issue_url);
+ if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
 async function loadGoal() {
  if(!state.task || state.goalRequest)return;
@@ -1036,7 +1064,7 @@ async function refreshTask(snapshotSerial) {
  const task=await get(taskReadPath('/api/task/',key));
  if(serial!==state.detailSerial||snapshotSerial!==state.serial||!$('detail-facts')||!acceptExecution(state.source,task.execution_control))return;
  task.project=state.source;task.project_name=state.projects.find(p=>p.id===state.source)?.name;task.readonly=!localSource(state.source);task.related?.forEach(t=>t.project=state.source);
- state.task=task;taskFacts(task);
+ state.task=task;taskFacts(task);paintGoal();
  const data=$('overview-data'), html=V.taskOverviewData(task,taskGoal());
  if(data.innerHTML!==html){const open=data.querySelector('details')?.open;data.innerHTML=html;data.querySelector('details').open=open;}
 }
@@ -1433,6 +1461,7 @@ function goalDialog() {
 async function writeAction(button) {
  const action=button.dataset.action;
  if(action==='task-execution'){await taskCommand(button);return;}
+ if(action==='bulk-execution'){await bulkCommand(button);return;}
  if(action.startsWith('compare-')){await compareAction(action,button);return;}
  const engineAction=action.startsWith('run-')||action==='engine-stop';
  if(engineAction && state.enginePending)return;

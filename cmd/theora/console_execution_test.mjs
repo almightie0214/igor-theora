@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
 import {createServer,request} from 'node:http';
 import {join} from 'node:path';
-const origin=new URL(process.argv[2]),profile=process.argv[3],source=process.argv[4];
+const origin=new URL(process.argv[2]),profile=process.argv[3],source=process.argv[4],mode=process.argv[5]||'task';
 let receive,width;
 async function browser() {
  const args=['--headless','--disable-gpu','--no-sandbox','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--force-device-scale-factor=1','--window-size=1600,1100','--user-data-dir='+join(profile,String(width)),`http://127.0.0.1:${proxy.address().port}/fixture-host`];
@@ -128,10 +128,116 @@ async function checkDOM(source,width) {
  check(!all('[data-action="run-until"]').length,'until reappeared in detail');
  return {width,source,commands:writes,prerequisite:'g/a',pausedVisible:true,keyboardAndTouch:'synthetic DOM events; native buttons',columnWidth:column,scrollWidth,clientWidth};
 }
+async function checkBulkDOM(source,width) {
+ const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,d=()=>frame.contentDocument;
+ const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
+ const check=(v,message)=>{if(!v)throw new Error(message);};
+ const wait=async predicate=>{for(let n=0;n<500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
+ const bulk=(root,action)=>$(root+' [data-action="bulk-execution"][data-execution-action="'+action+'"]');
+ const task=id=>$('tr[data-task="'+source+'/'+id+'"] [data-action="task-execution"]');
+ const project=action=>bulk('#project-operations',action);
+ const data=async()=>await (await original('/api/project-board?project='+source)).json();
+ const selected=(data,id)=>data.goal_tasks.find(t=>t.goal+'/'+t.id===id)?.execution.selected;
+ const writes=[],reads=[];let fail=false,hold=false,release;
+ await wait(()=>project('start'));
+ const original=w().fetch;
+ w().fetch=async(path,options={})=>{
+  reads.push(path);
+  if(fail && options.method==='POST' && path.startsWith('/execution')){fail=false;const body=JSON.parse(options.body);body.expected_generation--;options={...options,body:JSON.stringify(body)};}
+  const response=await original(path,options);
+  if(options.method==='POST' && path.startsWith('/execution')){writes.push({path,body:JSON.parse(options.body)});if(hold)await new Promise(r=>{release=r;hold=false;});}
+  return response;
+ };
+ async function click(button) {
+  check(button && !button.disabled,'bulk button unavailable');
+  button.scrollIntoView({block:'center',inline:'center'});button.focus();
+  check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
+  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=36,'bulk button clipped');
+  const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
+  button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
+  button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();
+ }
+ const idle=()=>project('start')&&!project('start').disabled;
+ const row=id=>$('tr[data-task="'+source+'/'+id+'"]');
+ const projects=await (await original('/api/projects')).json(),p=projects.projects.find(p=>p.id===source),other=projects.projects.find(p=>p.id!==source).id;
+ check($('#project-operations').textContent.includes(p.name),'operations project name missing');
+ check(project('start').getAttribute('aria-label').includes(p.name),'operations target name missing');
+ check(project('auto').textContent.includes('OFF') && $('#project-operations').textContent.includes('새 등록만'),'auto default/meaning missing');
+ check($('#project-operations').getBoundingClientRect().top>=$('#search').getBoundingClientRect().bottom,'operations above search');
+ // Search hides rows, never narrows the command snapshot scope.
+ $('#search').value='second';$('#search').dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ await wait(()=>row('g/b')&&!row('g/a'));
+ await click(project('start'));await wait(()=>idle() && task('g/b')?.dataset.executionAction==='stop');
+ check(!row('other/a'),'search did not hide unrelated Goal');
+ let snapshot=await data();check(selected(snapshot,'other/a') && selected(snapshot,'matrix/pauseoff'),'search narrowed project start');
+ check(writes[0].body.scope==='project' && writes[0].body.target==='' && !('q' in writes[0].body),'project request uses filtered rows');
+ $('#search').value='';$('#search').dispatchEvent(new (w().Event)('input',{bubbles:true}));await wait(()=>task('matrix/pauseoff'));
+ // A paused task can be stopped alone, then selected by another full start
+ // while other tasks are still selected/running. The two bulk buttons remain.
+ await click(task('matrix/pauseoff'));await wait(()=>task('matrix/pauseoff')?.dataset.executionAction==='start'&&!task('matrix/pauseoff').disabled);
+ await click(project('start'));await wait(()=>idle() && task('matrix/pauseoff')?.dataset.executionAction==='stop');
+ check(row('matrix/pauseoff').textContent.includes('paused'),'selected paused inflated to running');
+ await click(project('auto'));await wait(()=>idle() && project('auto').textContent.includes('ON'));
+ check(writes.at(-1).body.enabled===true,'auto request lost enabled');
+ await click(project('stop'));await wait(()=>project('stop')?.disabled && reads.some(p=>p==='/api/project-board?project='+source));
+ check(project('stop').textContent.includes('종료 확인'),'bulk stop declared completed early');
+ await original('/fixture/finish');await wait(()=>idle() && project('auto').textContent.includes('OFF'));
+ snapshot=await data();check(snapshot.execution[source].auto_start===false && snapshot.goal_tasks.filter(t=>!t.goal.startsWith('theora-')).every(t=>!t.execution.selected),'project stop did not clear auto/selection');
+ // Existing Goal headings and Goal detail each expose separate start/stop.
+ $('[data-board-view="goals"]').click();await wait(()=>$('#goal-board'));
+ const heading='[data-goal-group="'+source+'/g"]';
+ const goalRoot=()=>$(heading)?.closest('.goal-group-actions');
+ const goal=action=>goalRoot()?.querySelector('[data-execution-action="'+action+'"]');
+ await wait(()=>goal('start'));
+ await click(goal('start'));await wait(()=>idle()&&!goal('start').disabled && task('g/b')?.dataset.executionAction==='stop');
+ check($('#detail').hidden && !$(heading).closest('tr').nextElementSibling.hidden,'Goal command folded/opened a row');
+ check(writes.at(-1).body.scope==='goal' && writes.at(-1).body.target==='g','Goal heading target lost');
+ row('g/b').click();await wait(()=>$('#detail-facts h2'));$('#detail [data-detail-tab="goal"]').click();
+ await wait(()=>bulk('#goal-data','stop'));
+ await click(bulk('#goal-data','stop'));await wait(()=>!bulk('#goal-data','stop').disabled && task('g/b')?.dataset.executionAction==='start');
+ check(bulk('#goal-data','start').getAttribute('aria-label').includes(p.name),'Goal detail source missing');
+ $('#close-detail').click();
+ // Failures remain beside the matching control, including after a new read.
+ fail=true;await click(project('start'));await wait(()=>idle() && $('#project-operations .error-text'));
+ check(!selected(await data(),'g/b'),'failed request selected rows');
+ await click(project('start'));await wait(()=>idle() && !$('#project-operations .error-text'));
+ // Delayed consumed response must never redraw or command the other source.
+ hold=true;await click(goal('stop'));await wait(()=>release);
+ all('#project-list a').find(a=>new URL(a.href).searchParams.get('project')===other).click();
+ await wait(()=>$('#project-filter').value===other && project('start'));
+ release();await new Promise(r=>setTimeout(r,250));
+ check($('#project-filter').value===other && !row('g/b'),'late bulk response overwrote source');
+ const otherData=await (await original('/api/project-board?project='+other)).json();check(!selected(otherData,'g/a'),'bulk changed other project');
+ // All-projects query and comparison have no anonymous project-wide buttons.
+ $('#project-filter').value='';$('#project-filter').dispatchEvent(new (w().Event)('change',{bubbles:true}));
+ await wait(()=>$('#project-filter').value==='' && $('#project-operations').hidden);
+ check(!all('#engine-actions [data-action="bulk-execution"]').length,'anonymous global action');
+ all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/compare').click();await wait(()=>d().body.dataset.screen==='compare');
+ check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'comparison gained project controls');
+ all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/projects').click();await wait(()=>$('.bulk-project-table'));
+ const listButton=action=>$('.project-table [data-execution-source="'+source+'"][data-execution-action="'+action+'"]');
+ check(all('.project-table [data-execution-action="start"]').length===2,'project row controls missing');
+ await click(listButton('start'));await wait(()=>!listButton('start').disabled);
+ check(writes.at(-1).body.project===source && writes.at(-1).body.scope==='project','project row source lost');
+ await click(listButton('stop'));await wait(()=>!listButton('stop').disabled);
+ check((await data()).execution[source].auto_start===false,'list stop left auto on');
+ // Contract 0 source still renders the old Goal UI without new controls.
+ await original('/fixture/zero');all('#project-list a').find(a=>new URL(a.href).searchParams.get('project')===source).click();
+ await wait(()=>$('#project-filter').value===source && $('#goal-board'));
+ check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'contract 0 UI changed');
+ await original('/fixture/reset');
+ $('[data-board-view="status"]').click();await wait(()=>project('start') && task('g/a'));
+ // Leave the bulk-started Goal for Go's real Git + fake-provider admission.
+ await click(project('stop'));await wait(()=>project('stop')?.disabled);await original('/fixture/finish');await wait(idle);
+ $('[data-board-view="goals"]').click();await wait(()=>goal('start'));
+ await click(goal('start'));await wait(()=>idle() && task('g/a')?.dataset.executionAction==='stop');
+ check(writes.every(({path,body})=>body.project===source && new URL(path,w().location).searchParams.get('project')===source && Number.isInteger(body.expected_generation)),'command provenance/generation mismatch');
+ return {width,source,commands:writes,searchIndependent:true,pausedReincluded:true,autoStopOff:true,goalHeadingAndDetail:true,listRows:true,contractZeroUnchanged:true,input:'synthetic keyboard/touch DOM; native buttons'};
+}
 const proxy=createServer((req,res)=>{
  if(req.url==='/fixture-host') {res.setHeader('Content-Type','text/html');res.end(`<iframe width="${width}" height="900" frameborder="0" src="/tasks?project=${source}&view=status"></iframe><script type="module" src="/fixture-check.js"></script>`);return;}
  if(req.url==='/fixture-result') {let text='';req.on('data',data=>text+=data);req.on('end',()=>{res.end('OK');receive(JSON.parse(text));});return;}
- if(req.url==='/fixture-check.js') {res.setHeader('Content-Type','text/javascript');res.end(`let result;try{const metrics=await (${checkDOM})(${JSON.stringify(source)},${width});result={status:'pass',browser:navigator.userAgent,viewport:document.querySelector('iframe').contentWindow.innerWidth,metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/fixture-result',{method:'POST',body:JSON.stringify(result)});`);return;}
+ if(req.url==='/fixture-check.js') {res.setHeader('Content-Type','text/javascript');res.end(`let result;try{const metrics=await (${mode==='bulk'?checkBulkDOM:checkDOM})(${JSON.stringify(source)},${width});result={status:'pass',browser:navigator.userAgent,viewport:document.querySelector('iframe').contentWindow.innerWidth,metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/fixture-result',{method:'POST',body:JSON.stringify(result)});`);return;}
  const headers={...req.headers,host:origin.host};if(headers.origin)headers.origin=origin.origin;
  const upstream=request(new URL(req.url,origin),{method:req.method,headers},response=>{res.writeHead(response.statusCode,response.headers);response.pipe(res);});
  upstream.on('error',error=>res.destroy(error));res.on('close',()=>upstream.destroy());req.pipe(upstream);

@@ -481,7 +481,11 @@ func checkTaskExecutionBefore(t *testing.T, s *store.Store) {
 	}
 }
 
-func TestConsoleTaskExecution(t *testing.T) {
+func TestConsoleTaskExecution(t *testing.T) { runConsoleControls(t, "task") }
+
+func TestConsoleBulkExecution(t *testing.T) { runConsoleControls(t, "bulk") }
+
+func runConsoleControls(t *testing.T, mode string) {
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, control, _ := consoleExecutionFixture(t)
 	readyConsoleExecution(t, a)
@@ -498,7 +502,7 @@ func TestConsoleTaskExecution(t *testing.T) {
 	checkTaskExecutionBefore(t, sb)
 	reset := func() {
 		for _, project := range []string{a, b} {
-			projectionSQL(t, project, `UPDATE tasks SET execution_selected=0;
+			projectionSQL(t, project, `UPDATE run_control SET execution_contract=1,auto_start=0; UPDATE tasks SET execution_selected=0;
     UPDATE tasks SET status='paused' WHERE id IN ('pauseoff','pauseon');
     UPDATE tasks SET status='pending' WHERE id='pendingon';
     UPDATE tasks SET status='running' WHERE id IN ('stopping','active');
@@ -513,8 +517,15 @@ func TestConsoleTaskExecution(t *testing.T) {
 		case "/fixture/reset":
 			reset()
 			w.WriteHeader(204)
+		case "/fixture/zero":
+			projectionSQL(t, b, `UPDATE run_control SET execution_contract=0`)
+			w.WriteHeader(204)
 		case "/fixture/finish":
-			projectionSQL(t, b, `UPDATE tasks SET status='paused' WHERE goal_id='matrix' AND id='active'`)
+			query := `UPDATE tasks SET status='paused' WHERE goal_id='matrix' AND id='active'`
+			if mode == "bulk" {
+				query = `UPDATE tasks SET status='paused' WHERE status='running'`
+			}
+			projectionSQL(t, b, query)
 			w.WriteHeader(204)
 		default:
 			handler.ServeHTTP(w, r)
@@ -526,19 +537,25 @@ func TestConsoleTaskExecution(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command(node, "console_execution_test.mjs", server.URL, filepath.Join(b, "browser"), id)
+	cmd := exec.Command(node, "console_execution_test.mjs", server.URL, filepath.Join(b, "browser"), id, mode)
 	output, err := cmd.CombinedOutput()
 	log("command=%v\n%s", cmd.Args, output)
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The browser's Task start selected the prerequisite in B, never A. Leave
-	// only that chosen prerequisite for the real Git + scripted provider check.
+	// The browser selected g/a in B, never A. Bulk mode leaves the whole
+	// Goal selected so the provider check also exercises its dependent wait.
 	selected := projectionRows(t, sb)["g/a"]["execution"].(consoleRow)["selected"]
 	if selected != true || projectionRows(t, sa)["g/a"]["execution"].(consoleRow)["selected"] != false {
 		t.Fatal("Task source or prerequisite selection lost")
 	}
-	projectionSQL(t, b, `UPDATE tasks SET execution_selected=0 WHERE goal_id!='g' OR id!='a'; UPDATE tasks SET status='paused' WHERE status='running'`)
+	if mode == "bulk" {
+		if projectionRows(t, sb)["g/b"]["execution"].(consoleRow)["selected"] != true {
+			t.Fatal("bulk Goal start lost dependent selection")
+		}
+	} else {
+		projectionSQL(t, b, `UPDATE tasks SET execution_selected=0 WHERE goal_id!='g' OR id!='a'; UPDATE tasks SET status='paused' WHERE status='running'`)
+	}
 	runConsoleExecutionProvider(t, b, sb, log)
 }
 
