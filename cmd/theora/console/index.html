@@ -11,7 +11,7 @@
 <aside id="sidebar">
 <div class="side-head">
 <a class="brand" href="/tasks"><span class="logo">T</span><span class="brand-text"><strong>Theora</strong><small>로컬 콘솔</small></span></a>
-<button id="collapse" class="icon-btn" type="button" aria-label="사이드바 접기"><span class="icon" data-icon="collapse"></span></button>
+<button id="collapse" class="icon-btn" type="button" aria-label="사이드바 접기" aria-expanded="true" aria-controls="sidebar"><span class="icon" data-icon="collapse"></span></button>
 </div>
 <p class="nav-label">탐색</p>
 <nav aria-label="탐색">
@@ -27,13 +27,12 @@
 <p class="nav-label">프로젝트</p>
 <section id="project-list"></section>
 <section id="quota-card" aria-label="한도"></section>
-<footer id="user"><span class="user-badge">로</span><span>로컬 사용자</span></footer>
 </aside>
 <div id="workspace">
 <header>
 <h1 id="title">Task 보드</h1>
-<div id="filters"><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><select id="goal-filter" aria-label="Goal 선택"><option value="">모든 Goal</option></select><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"></div>
-<div id="page-tools" hidden></div><span id="page-summary" class="muted" hidden></span>
+<div id="filters"><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"><select id="goal-filter" aria-label="Goal 선택"><option value="">모든 Goal</option></select></div>
+<span id="page-summary" class="muted" hidden></span>
 <div id="counts">
 <span class="count blocked" data-count="blocked"><i class="dot"></i><span class="name">Blocked</span> <strong>0</strong></span>
 <span class="count running" data-count="running"><i class="dot"></i><span class="name">Running</span> <strong>0</strong></span>

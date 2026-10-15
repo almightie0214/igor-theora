@@ -52,7 +52,7 @@ func TestStoreReadOnly(t *testing.T) {
 func TestReadOnlyBeforeExecutionSchema(t *testing.T) {
 	path := executionProject(t)
 	s := executionOldStore(t, path)
-	ref := addTasks(t, s)
+	ref := seedOldExecutionTasks(t, s)
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
