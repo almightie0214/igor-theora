@@ -38,6 +38,10 @@
 
 ### 8.3 모델 설정
 
+**모델 capability 조회 ([chat-experience §3](../../design/chat-experience.md#3-모델추론fast)).** `CatalogModels`는 기존 Codex catalog GET 한 번에서 `models[].slug`·`max_context_window`와 `supported_reasoning_levels[].effort`·`service_tiers[]`의 공개 metadata를 읽는다. `Catalog`는 그 결과 중 양수 최대 창만 돌려주는 기존 API다. `ListedModels`는 Claude/xAI의 현재 `ModelsURL` 응답 `data[].id`·`max_input_tokens`(있으면 우선)·`context_length`와 명시된 같은 capability 필드를 읽으며, 기존 `ModelWindows` 호출자의 결과는 바꾸지 않는다. provider가 이 필드를 주지 않으면 미확인이다. 이름·provider 기본값으로 지원을 추정하지 않는다.
+
+표시용 `reasoning_efforts`는 확인된 `low, medium, high, xhigh, max, ultra`만 이 순서로 중복 없이 담는다. `service_tiers`는 실제 `id`, 공개 `name`, `description`을 유지하며 Fast를 임의의 `fast` 문자열로 바꾸지 않는다. 각 목록의 누락·null·형식 오류는 nil(미확인), 명시적 빈 배열은 빈 slice(지원값 없음)다. 선택적인 capability 형식 오류가 기존 창 조회를 실패시키지 않는다. HTTP/auth/JSON 조회 실패는 오류로 반환한다. 이 metadata는 표시 전용이며 아래의 역할 설정·provider 수용/오류 경계를 강화하지 않는다.
+
 `config.roles.<role>`은 provider·model·effort object 또는 우선순위 배열(§17.15-1)이며 기본값은 `{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}` 길이 1 목록이다. 항목마다 자기 effort·service_tier를 전달하고 소진·거부일 때 다음 항목으로 같은 요청을 보낸다. 코드는 값을 검증하지 않고 전달한다. provider가 모델을 거부하면 `provider_rejected`이며, 상태 코드와 오류 본문(토큰 제외)을 해당 run의 `note` event(`{"provider_error":"<메시지>"}`)와 WARN 로그에 남긴다. roles·limits·tools는 실행 중에도 다시 읽어 다음 run부터 쓴다 (§17.46).
 
 `roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값(미전송)이다. **fast 끔 = default**: 명시해서 끌 때는 `"service_tier":"default"`로 설정한다. 기존 파일의 명시적 빈 문자열 `""`도 같은 뜻이다. 둘 다 provider 요청에서는 키를 생략하며 모든 provider에 허용한다. 그 밖의 값은 Codex 역할에만 허용하고, 값 자체를 검증하거나 변환하지 않고 그대로 전달하며 잘못된 값은 provider가 400으로 거부한다. **fast = priority**: Fast 등급을 쓰려면 `"service_tier":"priority"`로 설정한다 (`"fast"`를 보내는 것이 아니다).

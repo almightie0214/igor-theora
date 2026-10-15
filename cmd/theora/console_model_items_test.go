@@ -147,7 +147,7 @@ func TestSettingsModelsListedFlag(t *testing.T) {
 	}
 	c.models = consoleModels // Temporary project has no credentials; no external request can be made.
 	got = readModelResponse(t, h)
-	if !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-opus-gone", ContextTokens: 1000000}}) {
+	if !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-opus-gone", ContextTokens: 1000000, CapabilityLookupFailed: true}}) {
 		t.Fatal(got)
 	}
 	var settings struct{ Models map[string][]consoleModelItem }
@@ -215,7 +215,7 @@ func TestSettingsModelsStatusAuthReadError(t *testing.T) {
 			t.Fatal("file read failure leaked path or was not one line", provider, state)
 		}
 	}
-	if !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-sonnet-5-5"}}) {
+	if !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-sonnet-5-5", CapabilityLookupFailed: true}}) {
 		t.Fatal("file read failure did not retain configured model", got.Claude)
 	}
 }
@@ -250,7 +250,7 @@ func checkModelErrors(t *testing.T, dir string, c *consoleControl, h http.Handle
 		if expired {
 			wantRequests = 0
 		}
-		if requests != wantRequests || !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-sonnet-5-5"}}) {
+		if requests != wantRequests || !reflect.DeepEqual(got.Claude, []consoleModelItem{{ID: "claude-sonnet-5-5", CapabilityLookupFailed: true}}) {
 			t.Fatal(requests, got)
 		}
 	}
