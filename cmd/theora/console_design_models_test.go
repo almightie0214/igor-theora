@@ -268,8 +268,8 @@ class Element {
  contains(node){return node===this||node?.parentElement===this;}
 }
 const nodes={};
-for(const id of ['text','send','attach','file-input','files','error','model','model-menu','model-search','model-list','effort','reasoning','effort-ticks','effort-labels','effort-note','fast','fast-note','model-note'])nodes['design-'+id]=new Element('design-'+id);
+for(const id of ['mode','stop','delivery-note','edit-cancel','text','send','attach','file-input','files','error','model','model-menu','model-search','model-list','effort','reasoning','effort-ticks','effort-labels','effort-note','fast','fast-note','model-note'])nodes['design-'+id]=new Element('design-'+id);
 nodes['design-model-menu'].hidden=true;nodes['design-model'].parentElement=new Element('picker');
-globalThis.document={getElementById:id=>nodes[id]||null,activeElement:null};
+globalThis.document={getElementById:id=>nodes[id]||null,querySelector:()=>null,querySelectorAll:()=>[],activeElement:null};
 globalThis.localStorage={getItem(){return null;}};
 `

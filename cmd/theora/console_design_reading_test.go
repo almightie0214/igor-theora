@@ -99,7 +99,7 @@ func TestConsoleDesignReadingRoleChanges(t *testing.T) {
 func TestConsoleDesignProgressFinish(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
-	requireConsoleText(t, mount, "if((p.pending&&!pending)||t.stopping)p.final=true", "slot.replaceWith(p.node)", "if(pending||p.final)loadProgress(t.id,p)")
+	requireConsoleText(t, mount, "if((p.pending&&!pending)||t.stopping)p.final=true", "slot.replaceWith(p.node)", "if(pending||p.final||(!p.loaded&&p.runID))loadProgress(t.id,p)")
 	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
 	requireConsoleSequence(t, load, "for(const run of runs)", "drawLogRun(", "p.final=run.open", "p.loaded=true", "p.busy=false;progressClocks()")
 	if strings.Count(load, "p.final=") != 1 {

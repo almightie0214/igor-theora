@@ -30,19 +30,19 @@ func TestConsoleDesignInputDOM(t *testing.T) {
 	models := consoleTextSection(t, d, "function paintModels()", "async function loadModels()")
 	requireConsoleText(t, models, "select.value=selected;select.textContent=", "paintEffort();paintContext()", "range.disabled=!levels.length||index<0", "put($('design-effort-ticks'),levels.map")
 	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
-	requireConsoleSequence(t, mount, "let slot=root.querySelector", "let p=progress.get(t.id)", "if(!slot&&!p?.node.isConnected)", "if(!slot&&p.runID!==t.run_id)slot=p.node", "if(!p||p.runID!==t.run_id)", "p.turn=t;if(slot)slot.replaceWith(p.node)", "if(pending||p.final)loadProgress(t.id,p)")
+	requireConsoleSequence(t, mount, "let slot=root.querySelector", "let p=progress.get(t.id)", "if(!slot&&!p?.node.isConnected)", "if(!slot&&p.runID!==t.run_id)slot=p.node", "if(!p||p.runID!==t.run_id)", "p.turn=t;if(slot)slot.replaceWith(p.node)", "if(pending||p.final||(!p.loaded&&p.runID))loadProgress(t.id,p)")
 }
 
 func TestConsoleDesignComposition(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	bind := consoleTextSection(t, d, "function bindEditor()", "function updateContents(")
-	requireConsoleSequence(t, bind, "const input=$('design-text');if(!input)return", "const e={input,composing:false};editor=e", "input.addEventListener('compositionstart',()=>{e.composing=true;})", "input.addEventListener('compositionend',()=>{e.composing=false;resizeText();})", "input.onkeydown=event=>", "if(event.isComposing||e.composing)return", "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()")
-	requireConsoleText(t, bind, "input.oninput=resizeText", "onclick=()=>pendingTurn()?stop():send()", "queueFiles(images)")
+	requireConsoleSequence(t, bind, "const input=$('design-text');if(!input)return", "const e={input,composing:false,retry:null,editing:null};editor=e", "input.addEventListener('compositionstart',()=>{e.composing=true;})", "input.addEventListener('compositionend',()=>{e.composing=false;resizeText();})", "input.onkeydown=event=>", "if(event.isComposing||e.composing)return", "event.key==='Enter'&&(event.ctrlKey||!event.shiftKey)", "event.preventDefault();send()")
+	requireConsoleText(t, bind, "input.oninput=resizeText", "onclick=()=>pendingTurn()&&!hasDraft()&&!editor?.retry&&!editor?.editing?stop():send()", "queueFiles(images)")
 	if strings.Count(d, "input.addEventListener('compositionstart'") != 1 || strings.Count(d, "input.addEventListener('compositionend'") != 1 || strings.Contains(bind, "setTimeout") {
 		t.Fatal("composition events are duplicated or queue a later send")
 	}
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
-	requireConsoleSequence(t, send, "if(editor?.composing)return", "if(sending || stopWaiting()", "const input=", "const payload=", "post('/design/send',payload)")
+	requireConsoleSequence(t, send, "if(editor?.composing)return", "if(sending || stopWaiting()", "const input=", "const payload=", "post('/design/send',request.payload)")
 	state := consoleTextSection(t, d, "const currentEditor=", "function put(")
 	requireConsoleText(t, state, "editor===e", "e.input.isConnected", "$('design-text')===e.input")
 	queue := consoleTextSection(t, d, "function queueFiles(", "async function readFile(")

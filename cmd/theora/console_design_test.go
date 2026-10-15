@@ -843,7 +843,7 @@ func TestConsoleDesignNoRegisterButton(t *testing.T) {
 			t.Fatalf("registration wiring remains: %s", removed)
 		}
 	}
-	requireConsoleText(t, js, "post('/design/send',payload)", "V.md(t.answer)")
+	requireConsoleText(t, js, "post('/design/send',request.payload)", "V.md(t.answer)")
 }
 
 func TestConsoleDesignReviewTurns(t *testing.T) {
@@ -910,10 +910,10 @@ func TestConsoleDesignWiring(t *testing.T) {
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
 	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "bindEditor()", "updateContents(root,list,id,engine,valid,position,sameChat)", "watchReading(root,position)")
-	requireConsoleText(t, draw, "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintFiles();resizeText()", "paintModels();loadModels()")
+	requireConsoleText(t, draw, "event.key==='Enter'&&(event.ctrlKey||!event.shiftKey)", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintFiles();resizeText()", "paintModels();loadModels()")
 	requireConsoleText(t, d, "get('/api/settings/models')", "get('/api/settings')", "settings.models_shown", "models||settings.models", "data?.turns?.at(-1)?.model", "select.disabled=!selected", "localStorage.getItem('theora.design.draft')", "localStorage.setItem('theora.design.draft'", "Math.max(image.width,image.height)", "longest>2000", "canvas.toBlob", "mime,0.9", "new TextDecoder('utf-8',{fatal:true})", "files.length>=5", "total>10*1048576||text>256*1024", "blob.size>5*1048576")
-	requireConsoleSequence(t, send, "const choice=$('design-model').value,chosenEffort=$('design-effort').value", "const payload={chat,text}", "payload.model=", "effort:chosenEffort", "await adding", "payload.attachments=files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',payload)")
-	waiting := consoleTextSection(t, send, "await adding", "post('/design/send',payload)")
+	requireConsoleSequence(t, send, "const choice=$('design-model').value,chosenEffort=$('design-effort').value", "const payload={chat,text,mode:", "payload.model=", "effort:chosenEffort", "await adding", "payload.attachments=files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',request.payload)")
+	waiting := consoleTextSection(t, send, "await adding", "post('/design/send',request.payload)")
 	if strings.Contains(waiting, "$('design-model')") || strings.Contains(waiting, "$('design-effort')") {
 		t.Fatal("waiting send reads replaced controls", waiting)
 	}
