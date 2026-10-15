@@ -41,9 +41,12 @@ type DesignTurn struct {
 }
 
 type DesignTurnInput struct {
-	Text        string
-	Model       string
-	Attachments []DesignAttachment
+	Text            string
+	Model           string // Effective model snapshot, separate from client intent.
+	Attachments     []DesignAttachment
+	Mode, RequestID string
+	RequestedModel  json.RawMessage // nil means the client omitted model selection.
+	AcceptsChoices  bool
 }
 
 type DesignTurnMeta struct {
@@ -68,59 +71,95 @@ func addDesignTask(db *sql.DB) (err error) {
 }
 
 func (s *Store) AddDesignTurn(ctx context.Context, chat int64, input DesignTurnInput, at time.Time) (chatID, turnID int64, err error) {
-	if err := checkDesignTurnInput(input); err != nil {
-		return 0, 0, err
+	turn, err := s.AcceptDesignTurn(ctx, chat, input, at)
+	return turn.ChatID, turn.ID, err
+}
+
+// AcceptDesignTurn returns the current snapshot even when a retry follows an edit.
+func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTurnInput, at time.Time) (turn DesignDelivery, err error) {
+	hash, err := designRequestHash(chat, input)
+	if err != nil {
+		return turn, err
 	}
-	text := input.Text
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return 0, 0, err
+		return turn, err
 	}
 	defer rollback(tx, &err)
+	// Writer authority precedes the global request lookup, including chat=0.
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
+		return turn, err
+	}
+	if input.RequestID != "" {
+		turn, err = designRequestTurn(ctx, tx, input.RequestID, hash)
+		if err == nil {
+			return turn, tx.Commit()
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return turn, err
+		}
+	}
+	if err = checkDesignTurnInput(input); err != nil {
+		return turn, err
+	}
+	id, err := insertDesignTurn(ctx, tx, chat, input, hash, at)
+	if err != nil {
+		return turn, err
+	}
+	turn, err = designDelivery(ctx, tx, id)
+	if err != nil {
+		return turn, err
+	}
+	return turn, tx.Commit()
+}
+
+func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignTurnInput, hash string, at time.Time) (int64, error) {
+	var err error
 	if chat == 0 {
-		line, _, _ := strings.Cut(text, "\n")
-		title := []rune(line)
-		if len(title) > 60 {
-			title = title[:60]
-		}
-		res, failure := tx.ExecContext(ctx, `INSERT INTO design_chats(title,created_at,updated_at) VALUES(?,?,?)`, string(title), timestamp(at), timestamp(at))
-		if failure != nil {
-			return 0, 0, failure
-		}
-		chat, err = res.LastInsertId()
+		chat, err = createDesignChat(ctx, tx, input.Text, at)
 		if err != nil {
-			return 0, 0, err
+			return 0, err
 		}
 	}
 	c, err := designChatForWrite(ctx, tx, chat)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
-	if c.Pending {
-		return 0, 0, ErrDesignTurnPending
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,model,created_at) VALUES(?,?,?,?)`, chat, text, input.Model, timestamp(at))
+	delivery, err := designInputDelivery(c.Pending, input.Mode)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
-	turnID, err = res.LastInsertId()
+	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,model,created_at,delivery,request_id,request_hash,accepts_choices) VALUES(?,?,?,?,?,?,?,?)`, chat, input.Text, input.Model, timestamp(at), delivery, input.RequestID, hash, input.AcceptsChoices)
 	if err != nil {
-		return 0, 0, err
+		return 0, err
 	}
-	for _, a := range input.Attachments {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO design_attachments(turn_id,name,mime,size,data) VALUES(?,?,?,?,COALESCE(?,X''))`, turnID, a.Name, a.Mime, len(a.Data), a.Data); err != nil {
-			return 0, 0, err
-		}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return 0, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), chat); err != nil {
-		return 0, 0, err
+	if err = insertDesignAttachments(ctx, tx, id, input.Attachments); err != nil {
+		return 0, err
 	}
-	return chat, turnID, tx.Commit()
+	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=?`, timestamp(at), chat)
+	return id, err
+}
+
+func createDesignChat(ctx context.Context, tx *sql.Tx, text string, at time.Time) (int64, error) {
+	line, _, _ := strings.Cut(text, "\n")
+	title := []rune(line)
+	if len(title) > 60 {
+		title = title[:60]
+	}
+	res, err := tx.ExecContext(ctx, `INSERT INTO design_chats(title,created_at,updated_at) VALUES(?,?,?)`, string(title), timestamp(at), timestamp(at))
+	if err != nil {
+		return 0, err
+	}
+	return res.LastInsertId()
 }
 
 func checkDesignTurnInput(input DesignTurnInput) error {
-	if strings.TrimSpace(input.Text) == "" || len(input.Text) > 32768 {
-		return errors.New("design message requires text within 32 KiB")
+	if (strings.TrimSpace(input.Text) == "" && len(input.Attachments) == 0) || len(input.Text) > 32768 {
+		return errors.New("design message requires text or attachments, text within 32 KiB")
 	}
 	return checkDesignAttachments(input.Attachments)
 }
@@ -153,7 +192,7 @@ func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, 
 }
 
 func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
-	turns, err := s.pendingDesignTurns(ctx, `t.answer IS NULL AND t.error='' AND EXISTS(SELECT 1 FROM design_chats c WHERE c.id=t.chat_id AND c.goal_id IS NULL) ORDER BY t.id LIMIT 1`)
+	turns, err := s.pendingDesignTurns(ctx, `t.answer IS NULL AND t.error='' AND t.delivery IN ('ready','running') AND EXISTS(SELECT 1 FROM design_chats c WHERE c.id=t.chat_id AND c.goal_id IS NULL) ORDER BY t.id LIMIT 1`)
 	if err != nil || len(turns) == 0 {
 		return nil, err
 	}
@@ -161,7 +200,7 @@ func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
 }
 
 func (s *Store) PendingDesignTurns(ctx context.Context) ([]DesignTurn, error) {
-	return s.pendingDesignTurns(ctx, `t.id IN (SELECT MIN(p.id) FROM design_turns p JOIN design_chats c ON c.id=p.chat_id WHERE p.answer IS NULL AND p.error='' AND c.goal_id IS NULL GROUP BY p.chat_id) ORDER BY t.id`)
+	return s.pendingDesignTurns(ctx, `t.id IN (SELECT MIN(p.id) FROM design_turns p JOIN design_chats c ON c.id=p.chat_id WHERE p.answer IS NULL AND p.error='' AND p.delivery IN ('ready','running') AND c.goal_id IS NULL GROUP BY p.chat_id) ORDER BY t.id`)
 }
 
 func (s *Store) SetDesignTurnRun(ctx context.Context, id, runID int64) (err error) {
@@ -308,7 +347,7 @@ func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]s
 
 const designChatColumns = `c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
- EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error=''),
+ EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),'')`
 
 func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
