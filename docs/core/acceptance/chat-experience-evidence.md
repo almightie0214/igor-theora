@@ -141,7 +141,7 @@ ok   github.com/almightie0214/igor-theora/core/store 0.125s
 
 ## 4. §9 focused 회귀와 실행 원문
 
-아래 명령은 같은 base + 변경 작업 트리, 위 Windows/Node 환경에서 실행했다. focused 기능 검사는 exit **0**; 최신 policy의 line cap 실패는 구조·정책 절에 따로 명시한다. 전체 repo build/vet/test/gate는 실행하지 않았다(엔진 소유).
+아래 명령은 같은 base + 변경 작업 트리, 위 Windows/Node 환경에서 실행했다. focused 기능 검사는 exit **0**; Round 1 로컬 policy의 line cap 실패는 구조·정책 절에 따로 명시한다. 이후 엔진 gate와 Round 2 결과는 §6에 구분한다. 전체 repo build/vet/test/gate는 실행하지 않았다(엔진 소유).
 
 ### 큐/끼어들기/질문/모델/Fast/metadata/읽기
 
@@ -221,7 +221,7 @@ ok   github.com/almightie0214/igor-theora/core/store 0.057s
 
 ### 구조·정책·schema
 
-`go test ./core/policy -count=1`은 FinishRun 변경 전 exit 0 (`ok .../core/policy 2.216s`)이었다. **최신 실행은 exit 1**이며 원문은 다음과 같다. PASS로 주장하지 않는다.
+`go test ./core/policy -count=1`은 FinishRun 변경 전 exit 0 (`ok .../core/policy 2.216s`)이었다. **Round 1 최종 로컬 실행은 exit 1**이며 원문은 다음과 같다. PASS로 주장하지 않는다.
 
 ```text
 --- FAIL: TestPolicyLineBudget (0.22s)
@@ -255,3 +255,61 @@ schema 검사 `go test ./core/store -run '^TestSchemaMatchesDesign$' -count=1`�
 | live provider smoke | **미실행 / 미확인** — 실계정 접근·THEORA_LIVE 요청 없음. fixture 성공은 smoke PASS 아님 |
 
 agent 실행 도구에 브라우저/OS IME가 없고 별도 설치는 범위 밖이다. §9에 따라 이것을 사유로 ask_user하지 않았다. 운영 후 관측(아직 실행하지 않음): owner=운영자, 환경=Goal 완료 뒤 실제 콘솔/브라우저·OS IME. 네 화면, 한/여러 줄, 설정·초안·metadata, 읽기·키보드·스크린리더 이름, 실제 한글 조합과 화면 이미지를 확인하고 결함을 후속 Goal로 기록한다. 전체 gate는 이 운영 관측을 대신하지 않는다.
+
+## 6. Round 2 gate 실패의 fixture 수정과 재검증
+
+이 라운드 tested revision: `3417cb5036b8dc8211319c128edcb9b673609e33` + `core/store/design_decisions_test.go`의 아래 setup 수정 및 이 evidence. 동일 Windows/amd64·Go 1.26.5 환경, HTTP 실행 Node `v24.16.0 win32 x64`. 실제 embedded JS/CSS와 production 코드는 이 라운드에서 바꾸지 않았다.
+
+엔진 제공 gate 출력에서는 affected/build/vet이 exit 0이고, affected package tests가 exit 1이었다. cmd/theora·engine을 포함한 다른 package와 core/policy(`2.512s`)는 통과했지만 store에서 다음 실패가 있었다. 이는 앞선 로컬 line cap 실패와 구분한다. 전체 structurecheck는 test 단계가 실패했으므로 실행되지 않았고 PASS로 주장하지 않는다.
+
+```text
+--- FAIL: TestDesignDecisionEligible (0.13s)
+    --- FAIL: TestDesignDecisionEligible/no_answer (0.01s)
+        design_chats_test.go:21: error: latest design turn has no eligible proposal; want design turn is pending
+FAIL github.com/almightie0214/igor-theora/core/store 29.318s
+```
+
+수정 전 직접 재현 명령: `go test ./core/store -run '^TestDesignDecisionEligible$' -count=1 -v`, exit **1**. 같은 no_answer 오류이며 다른 네 subtest는 PASS, 패키지 원문 `FAIL github.com/almightie0214/igor-theora/core/store 0.060s`.
+
+원인: decisionProposal은 완료된 답을 만들고 이제 terminal writer가 delivery도 done으로 쓴다. no_answer fixture가 answer만 NULL로 되돌리면 done이 남아 pending 입력을 나타내지 못한다. DESIGN §3.5 rule 1에 따라 기존 테스트의 setup SQL에 `delivery='ready'`를 함께 복원했다. 기존 ErrDesignTurnPending 기대, proposal 부재 및 거부 전후 chat/turn 비변경 단언, 모든 subtest 이름과 timeout은 그대로다. production의 오류 계약을 바꾸지 않았다.
+
+수정 후 같은 focused 명령 exit **0**, 원문:
+
+```text
+=== RUN   TestDesignDecisionEligible
+=== RUN   TestDesignDecisionEligible/no_answer
+=== RUN   TestDesignDecisionEligible/error
+=== RUN   TestDesignDecisionEligible/different_run
+=== RUN   TestDesignDecisionEligible/missing_run
+=== RUN   TestDesignDecisionEligible/invalid_result
+--- PASS: TestDesignDecisionEligible (0.05s)
+    --- PASS: TestDesignDecisionEligible/no_answer (0.01s)
+    --- PASS: TestDesignDecisionEligible/error (0.00s)
+    --- PASS: TestDesignDecisionEligible/different_run (0.01s)
+    --- PASS: TestDesignDecisionEligible/missing_run (0.00s)
+    --- PASS: TestDesignDecisionEligible/invalid_result (0.00s)
+PASS
+ok github.com/almightie0214/igor-theora/core/store 0.063s
+```
+
+추가 focused 검사(모두 이 라운드 직접 실행, exit **0**):
+
+```text
+go test ./core/store -run '^(TestDesign(Decision|FinishRunConcurrentWriter|CompletedProjection)|TestRun(FinishRoundTrip|FinishStoresModel|AndEventRejections))' -count=1 -timeout=2m
+ok github.com/almightie0214/igor-theora/core/store 0.606s
+
+go test ./cmd/theora -run '^TestDesignChat(Flow|StreamFlow)$' -count=1 -v -timeout=2m
+assets served and executed: design.js + views.js + graph.js; console.css fetched (not rendered)
+HTTP queue -> steer safe boundary -> choice -> two-tab answer -> final -> FIFO; UI reopen OK v24.16.0 win32 x64
+consumed provider order: original, steer (queue absent), choice answer (queue absent), FIFO
+independent SQLite Open: complete delivery projection unchanged
+--- PASS: TestDesignChatFlow (1.50s)
+channel-blocked partial SQLite projection unchanged after independent Open
+channel-blocked provider -> observer -> SQLite -> HTTP SSE -> embedded DOM: two early fragments, reconnect, duplicate filtering, one stored final, connected draft OK v24.16.0 win32 x64
+independent SQLite Open: complete delivery projection unchanged
+--- PASS: TestDesignChatStreamFlow (1.06s)
+PASS
+ok github.com/almightie0214/igor-theora/cmd/theora 2.584s
+```
+
+`go fmt ./core/store` exit 0 (변경 출력 없음). `go run ./cmd/structurecheck -root core/store` exit 0, 원문 summary 필드 `files:111,functions:869,findings:15,soft_warnings:15,hard_findings:0,blocking_findings:0,complete:true`. 전체 gate 재실행은 엔진 소유이며 이 focused 결과로 전체 PASS를 선포하지 않는다. §5의 화면·실제 OS 한글 IME 및 live provider 미확인 상태는 그대로다.
