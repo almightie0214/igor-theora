@@ -300,7 +300,7 @@ function header(d) {
  const stopped=new Set(d.goals.filter(g=>g.stopped).map(g=>g.id)), scope=new Set(d.control.scope);
  const covered=mode==='until' && d.tasks.every(t=>V.taskEnded(t) || stopped.has(t.goal) || scope.has(V.taskKey(t)));
  let html=e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'';
- html+=d.execution?.contract===1?'':pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl,covered);
+ if(d.execution?.contract!==1)html+=pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl,covered);
  if(!state.holding && state.engineHTML!==html){$('engine-actions').innerHTML=html;state.engineHTML=html;bindHalt();}
  paintInbox(d);
  if(state.projects.length)browseHeader();
