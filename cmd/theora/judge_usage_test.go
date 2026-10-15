@@ -140,5 +140,5 @@ func checkJudgeLine(t *testing.T, s *store.Store, dir string) {
 	requireConsoleText(t, consoleTextSection(t, views, "export function judgeLine", "export function taskOverview"), "<strong>Jev</strong>", "j.status", "j.month.cost", "(추정)", "j.cap", "j.percent", "href=\"${esc(j.url)}\"", "TypeSafe 콘솔")
 	requireConsoleText(t, consoleTextSection(t, views, "export function judgeUsage", "export function judgeLine"), "오늘 (UTC)", "이번 달 (UTC)", "전체", "비용 (추정)", "TypeSafe 콘솔")
 	requireConsoleText(t, consoleTextSection(t, views, "export function usage(data,", "export function judgeUsage"), "<th>Jev (추정)</th>", "esc(r.jev)")
-	requireConsoleText(t, js, "${V.judgeLine(state.snapshot.judge)}</div></details>", "+V.judgeUsage(data.judge)")
+	requireConsoleText(t, js, "${groups}${V.judgeLine(state.snapshot.judge)}`", "+V.judgeUsage(data.judge)")
 }

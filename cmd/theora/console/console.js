@@ -1,7 +1,7 @@
 import * as V from '/static/views.js';
 import * as D from '/static/design.js';
 const $ = id => document.getElementById(id);
-const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null,compareData:null,compareForm:null,compareModels:null};
+const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null,compareData:null,compareForm:null,compareModels:null};
 let route, routeTask, home, screen;
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',ops:'운영',design:'설계',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
@@ -249,17 +249,29 @@ function paintInbox(d) {
 function quotas() {
  const q=V.quotaChoice(state.quotas,state.quota);
  if (!q) return;
+ if(!$('quota-menu')) {
+  $('quota-card').setAttribute('aria-label','사용현황');
+  $('quota-card').innerHTML='<details id="quota-menu"><summary title="사용현황"></summary><div id="quota-list"></div></details>';
+  $('quota-menu').addEventListener('toggle',()=>{
+   const open=$('quota-menu').open;
+   if(open===state.quotaOpen)return;
+   state.quotaOpen=open;
+   if(open)refreshQuota();
+  });
+ }
  const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
- const pct=top?`<strong class="quota-pct">${top.used_percent}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
- const refreshAttrs=state.quotaPending?'disabled aria-busy="true" title="조회 중…"':state.snapshot.engine.state==='stopped'?'disabled title="엔진이 꺼져 있음"':'title="한도 새로고침"';
- const refresh=`<button data-action="quota" class="icon-btn" aria-label="한도 새로고침" ${refreshAttrs}>${V.icons.refresh}</button>`;
- const html=`<details id="quota-menu"><summary title="${V.esc(q.key)}"><i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(q.provider)} · ${V.esc(q.name || q.key)}</span>${pct}</span></summary><div id="quota-list"><div class="quota-list-head"><strong>한도</strong>${refresh}</div>${state.quotas.map(row=>V.quotaDetails(row,q.key)).join('')}${V.judgeLine(state.snapshot.judge)}</div></details>`;
+ const pct=top?`<strong class="quota-pct">${Math.round(top.used_percent)}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
+ const summary=`<i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(V.providerName(q.provider))} · ${V.esc(V.quotaName(q.name)||'계정 '+q.rank)}</span>${pct}</span>`;
+ const node=$('quota-menu').querySelector('summary');
+ if(node.innerHTML!==summary)node.innerHTML=summary;
+ const status=state.snapshot.engine.state==='stopped'?'엔진 정지':state.quotaPending?'조회 중…':state.quotaError;
+ const groups=[...new Set(state.quotas.map(row=>row.provider))].map(provider=>`<section class="quota-provider"><h3>${V.esc(V.providerName(provider))}</h3>${state.quotas.filter(row=>row.provider===provider).sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key)).join('')}</section>`).join('');
+ const html=`<div class="quota-list-head"><strong>사용현황</strong>${status?`<small role="status">${V.esc(status)}</small>`:''}</div>${groups}${V.judgeLine(state.snapshot.judge)}`;
  if (html===state.quotaHTML) return;
- const open=$('quota-menu')?.open, scrollTop=$('quota-list')?.scrollTop||0;
- const focusKey=document.activeElement?.dataset.quota;
- $('quota-card').innerHTML=html;state.quotaHTML=html;
- $('quota-menu').open=!!open;
- if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);card?.focus({preventScroll:true});}
+ const scrollTop=$('quota-list').scrollTop||0;
+ const focusKey=document.activeElement?.closest('[data-quota]')?.dataset.quota, focusLink=document.activeElement?.closest('a')?.getAttribute('href');
+ $('quota-list').innerHTML=html;state.quotaHTML=html;
+ if(focusKey){const card=[...$('quota-list').querySelectorAll('[data-quota]')].find(card=>card.dataset.quota===focusKey);(focusLink?card?.querySelector('a'):card)?.focus({preventScroll:true});}
  $('quota-list').scrollTop=scrollTop;
 }
 function board() {
@@ -1001,12 +1013,13 @@ function finishQuota() {
  clearTimeout(state.quotaTimer);state.quotaTimer=null;state.quotaPending=0;
 }
 async function refreshQuota() {
- if(state.quotaPending)return;
- state.quotaPending=Date.now();
- state.quotaTimer=setTimeout(()=>{finishQuota();quotas();},30000);
+ if(state.quotaPending || state.snapshot.engine.state==='stopped')return;
+ state.quotaError='';state.quotaPending=Date.now();
+ state.quotaTimer=setTimeout(()=>{finishQuota();state.quotaError='조회 시간 초과';quotas();},30000);
  quotas();
+ const pending=state.quotaPending;
  try {await post('/quota/refresh',{});await refresh();}
- catch(error){finishQuota();quotas();fail(error);}
+ catch(error){if(state.quotaPending!==pending)return;finishQuota();state.quotaError='조회 실패';quotas();fail(error);}
 }
 function readRoles() {
  const roles={};

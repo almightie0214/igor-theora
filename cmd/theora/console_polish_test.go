@@ -81,13 +81,16 @@ func TestQuotaListControls(t *testing.T) {
 	a := polishAssets(t)
 	js := a["console.js"]
 	quotas := consoleTextSection(t, js, "function quotas()", "function board()")
-	requireConsoleText(t, quotas, `class="quota-list-head"`, `aria-label="한도 새로고침"`, `title="한도 새로고침"`, `disabled aria-busy="true" title="조회 중…"`, `disabled title="엔진이 꺼져 있음"`, `>${V.icons.refresh}</button>`, "V.quotaDetails(row,q.key)")
-	requireConsoleSequence(t, quotas, "if (html===state.quotaHTML) return;", "open=$('quota-menu')?.open, scrollTop=$('quota-list')?.scrollTop||0", "$('quota-card').innerHTML=html;state.quotaHTML=html;", "$('quota-menu').open=!!open", "$('quota-list').scrollTop=scrollTop")
+	requireConsoleText(t, quotas, `class="quota-list-head"`, "사용현황", "조회 중…", "엔진 정지", "V.quotaDetails(row,q.key)", "addEventListener('toggle'", "if(open===state.quotaOpen)return;", "if(open)refreshQuota()")
+	if strings.Contains(quotas, `data-action="quota"`) {
+		t.Fatal("panel refresh button remains")
+	}
+	requireConsoleSequence(t, quotas, "if (html===state.quotaHTML) return;", "const scrollTop=$('quota-list').scrollTop||0", "$('quota-list').innerHTML=html;state.quotaHTML=html;", "$('quota-list').scrollTop=scrollTop")
 	views := a["views.js"]
 	choice := consoleTextSection(t, views, "export function quotaChoice", "export const providerName")
 	requireConsoleText(t, choice, "rows.find(q=>q.key===choice)", "rows.filter(q=>q.provider===choice)", "exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]", `data-quota="${esc(q.key)}" tabindex="0" role="button"`, "q.key===selected?'selected'", `href="/settings/accounts"`)
 	requireConsoleText(t, js, "quota&&!event.target.closest('a')", "state.quota=quota.dataset.quota", "remember('quota',state.quota)", "['Enter',' '].includes(event.key)", "tr[data-project],[data-quota]", "event.preventDefault();event.target.click()")
-	requireConsoleText(t, a["console.css"], ".icon-btn{width:30px;height:30px", "justify-content:space-between", ".card.selected{border-color:var(--accent)}", "[aria-busy=\"true\"] svg{animation:quota-spin", "@media (prefers-reduced-motion:reduce)", "svg{animation:none}")
+	requireConsoleText(t, a["console.css"], ".icon-btn{width:30px;height:30px", "justify-content:space-between", ".quota-account.selected{background:var(--select)}", ".quota-account:focus-visible{outline:2px solid var(--accent)")
 	if strings.Contains(views+js, " 선택</button>") {
 		t.Fatal("provider select buttons remain")
 	}
@@ -99,9 +102,8 @@ func TestQuotaResetText(t *testing.T) {
 	views := a["views.js"]
 	reset := consoleTextSection(t, views, "export function resetText", "export const taskKey")
 	requireConsoleText(t, reset, "if (!date) return '—'", "seconds<=0", "리셋 지남 · ${absolute}", "seconds/86400", "seconds%86400/3600", "seconds%3600/60", "1분 이내", "${days}일", "${hours}시간", "${minutes}분", "`${left} 후 · ${absolute}`", "getMonth()+1", "getDate()", "hourMinute(date)")
-	for _, section := range [][2]string{{"export function quotaWindows", "export function accountBadge"}, {"export function quotaCells", "const projectProgress"}} {
-		requireConsoleText(t, consoleTextSection(t, views, section[0], section[1]), "resetText(w.resets_at)")
-	}
+	requireConsoleText(t, consoleTextSection(t, views, "export function quotaCells", "const projectProgress"), "resetText(w.resets_at)")
+	requireConsoleText(t, consoleTextSection(t, views, "export function quotaWindows", "export function accountBadge"), "quotaReset(w.resets_at,now)")
 	details := consoleTextSection(t, views, "export function quotaDetails", "export const providerName")
 	requireConsoleText(t, details, "quotaWindows(q)")
 	if strings.Contains(details, "w.resets_at") || strings.Contains(views, "리셋 ${relative(") {

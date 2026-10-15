@@ -267,8 +267,15 @@ export function eventChip(e) {
  else if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
  return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(e.label)}</span>`;
 }
-export function quotaWindows(q) {
- return (q.windows||[]).map(w=>`<div class="quota-window ${w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':''}"><div class="row"><span class="badge">${esc(w.label)}</span><strong>${w.used_percent}%</strong></div><progress max="100" value="${w.used_percent}"></progress><small title="${esc(stamp(w.resets_at))}">${esc(resetText(w.resets_at))}</small></div>`).join('') || '<small>한도 정보 없음</small>';
+function quotaReset(at,now) {
+ const date=dateAt(at), seconds=date?(date.getTime()-now)/1000:0;
+ if(seconds<=0)return '<small class="quota-reset-time"><span>갱신 대기</span><span>—</span></small>';
+ const days=Math.floor(seconds/86400), hours=Math.floor(seconds%86400/3600), minutes=Math.floor(seconds%3600/60);
+ const left=days?`${days}일 ${hours}시간`:hours?`${hours}시간 ${minutes}분`:minutes?`${minutes}분`:'1분 이내';
+ return `<small class="quota-reset-time" title="${esc(stamp(date))}"><span>${left} 후</span><span>${pad(date.getMonth()+1)}/${pad(date.getDate())} ${hourMinute(date)}</span></small>`;
+}
+export function quotaWindows(q,now=Date.now()) {
+ return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span><strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress>${quotaReset(w.resets_at,now)}</div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
  const text=a.state==='active'?'사용 중':a.state==='exhausted'?`한도 소진${a.until?' · '+stamp(a.until)+'까지':''}`:a.state==='rejected'?`거부됨${a.reason?' · '+a.reason.split('\n')[0]:''}`:'대기';
@@ -279,8 +286,17 @@ export function quotaChoice(rows,choice) {
  const accounts=rows.filter(q=>q.provider===choice);
  return exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0];
 }
+export function quotaName(name) {
+ return String(name||'').replace(/([^\s@<>]+)@([^\s@<>]+)/g,(_,local,domain)=>Array.from(local).slice(0,Math.min(2,Array.from(local).length-1)).join('')+'***@'+domain);
+}
+export function quotaCredits(value) {
+ if(value==null || String(value).trim()==='')return '—';
+ const number=Number(value);
+ return Number.isFinite(number)?Math.trunc(number).toLocaleString('en-US'):String(value);
+}
 export function quotaDetails(q,selected) {
- return `<div class="card ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button"><div class="row"><strong>${esc(q.provider)} · ${q.rank}. ${esc(q.name || q.key)}</strong>${accountBadge(q)}<span>${q.connected?'● 연결됨':'○ 연결 안 됨'}</span></div><small>${esc(q.key)}</small>${quotaWindows(q)}<small>플랜 ${esc(q.plan||'—')}${q.provider==='codex'?' · credits '+esc(q.credits||'—'):''}</small><small>관측 ${relative(q.observed_at)}</small><p class="warning">${esc(q.error)}</p>${q.error?`<small>오류 ${stamp(q.error_at)}</small>`:''}${!q.connected?'<a href="/settings/accounts">계정 연결 설정 →</a>':''}</div>`;
+ const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정 →</a></small>':''}<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>${quotaWindows(q)}<small class="quota-observed" title="${esc(stamp(q.observed_at))}">관측 ${relative(q.observed_at)}</small>${q.error?`<p class="warning" title="${esc(stamp(q.error_at))}">조회 오류 · ${esc(quotaName(q.error))}</p>`:''}</div>`;
 }
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
