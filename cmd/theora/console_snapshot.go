@@ -29,6 +29,8 @@ type consoleData struct {
 	Inbox      []consoleRow   `json:"inbox"`
 	// Judge is the sidebar Jev line; null when judge is neither configured nor used.
 	Judge consoleRow `json:"judge"`
+	// dismissed holds hidden inbox keys; not part of the JSON.
+	dismissed []string
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
@@ -85,6 +87,9 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 		return d, err
 	}
 	consoleSystemInbox(&d)
+	if err := consoleInboxHide(ctx, s, &d, project); err != nil {
+		return d, err
+	}
 	return d, nil
 }
 

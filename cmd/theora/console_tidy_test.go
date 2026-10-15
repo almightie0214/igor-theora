@@ -58,7 +58,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"const engineAction=action.startsWith('run-')||action==='engine-stop'",
 		"if(engineAction && state.enginePending)return;", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)",
 		"if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}",
-		"else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';",
+		"else if(!result?.url && !action.startsWith('inbox-'))$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';",
 		"await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'))",
 		"catch(error)", "fail(error)", "button.disabled=engineAction && !!state.enginePending")
 	refresh := consoleTextSection(t, js, "async function refresh(", "function revealDetail(")

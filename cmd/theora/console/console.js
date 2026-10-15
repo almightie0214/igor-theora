@@ -229,7 +229,7 @@ function bindHalt() {
 function paintInbox(d) {
  const kinds={needs_input:'❓ 질문',blocked:'⛔ blocked',maestro:'🧭 Maestro 결정',decision:'🧭 Maestro 결정',structure:'📐 구조 검토',retro:'🔁 자가개선',engine_stopped:'🛑 엔진 정지',release:'🚀 release',auth_paused:'⚠ 계정',push_failed:'⚠'};
  $('inbox-count').textContent=d.inbox.length;
- $('inbox').innerHTML=d.inbox.map(n=>{
+ const items=d.inbox.map(n=>{
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
   const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})):V.esc(n.title);
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
@@ -243,7 +243,8 @@ function paintInbox(d) {
   if (n.kind==='auth_paused') return `<a class="inbox-item" href="/settings/accounts">${text}</a>`;
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
- }).join('')||V.empty('볼 것이 없습니다');
+ }).map((item,i)=>`<div class="inbox-row">${item}<button class="icon-btn inbox-dismiss" data-action="inbox-dismiss" data-key="${V.esc(d.inbox[i].key)}" aria-label="알림 지우기" title="알림 지우기">×</button></div>`).join('');
+ $('inbox').innerHTML=items?`<div class="inbox-head"><strong>알림</strong><button class="btn" data-action="inbox-dismiss-all">모두 지우기</button></div>${items}`:V.empty('볼 것이 없습니다');
 }
 function quotas() {
  const q=V.quotaChoice(state.quotas,state.quota);
@@ -1245,7 +1246,7 @@ async function writeAction(button) {
   if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
-  else if(!result?.url)$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
+  else if(!result?.url && !action.startsWith('inbox-'))$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
  }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;
@@ -1254,6 +1255,8 @@ async function writeAction(button) {
 }
 async function sendAction(action,button) {
  if(action==='retro-run')return post('/retro/run',{});
+ if(action==='inbox-dismiss')return post('/inbox/dismiss',{keys:[button.dataset.key]});
+ if(action==='inbox-dismiss-all')return post('/inbox/dismiss',{keys:state.snapshot.inbox.map(n=>n.key)});
  if(action==='design-chat'){
   const card=state.snapshot.inbox.find(n=>(n.kind==='retro'||n.kind==='structure')&&n.id===button.dataset.card);
   if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
