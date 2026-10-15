@@ -131,7 +131,7 @@ func checkUnknownRoleSend(t *testing.T, s *store.Store, h http.Handler) {
 		t.Fatal(err)
 	}
 	chat, turns, err := s.DesignChat(context.Background(), ids.Chat)
-	if err != nil || !chat.Pending || len(turns) != 1 || turns[0].ID != ids.Turn || turns[0].Model != "" || turns[0].Text != "use my existing role" {
+	if err != nil || !chat.Pending || len(turns) != 1 || turns[0].ID != ids.Turn || turns[0].Model != `{"provider":"codex","model":"saved-max-ultra-fast","effort":"ultra","service_tier":"priority","context_tokens":123}` || turns[0].Text != "use my existing role" {
 		t.Fatal("role path not admitted durably", chat, turns, err)
 	}
 }

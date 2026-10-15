@@ -52,7 +52,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -98,7 +98,8 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 		}
 	}
 	limit := int64(64 * 1024)
-	if r.URL.Path == "/design/send" {
+	switch r.URL.Path {
+	case "/design/send", "/design/queue/edit":
 		limit = 16 * 1024 * 1024
 	}
 	data, err := consoleBody(r, limit)
@@ -136,7 +137,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.telegram.action(ctx, path, data, s)
 	case "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
 		return c.configuration(ctx, path, data)
-	case "/design/send", "/design/register", "/design/stop":
+	case "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, s)
 	case "/goal/add", "/compare/add":
 		return c.addConsoleGoal(ctx, path, data, s)
