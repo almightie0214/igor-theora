@@ -80,6 +80,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 			return l.result, err
 		}
 		l.result.Conversation.Items = items
+		if done, err := l.chatBoundary(ctx); done || err != nil {
+			return l.result, err
+		}
 		resp, err := l.complete(ctx)
 		if err != nil {
 			return l.result, requestFailure(parent, ctx, err)
@@ -323,6 +326,10 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 	l.pauseCalls = false
 	count := 0
 	start := len(l.result.Conversation.Items) - len(items)
+	if done, err := l.chatBoundary(ctx); done || err != nil {
+		l.dropCalls(start, start+len(items))
+		return done, err
+	}
 	for index, call := range items {
 		if call.Kind != "function_call" {
 			continue
@@ -333,7 +340,7 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		if err := l.budget(ctx, parent); err != nil {
 			return false, err
 		}
-		done, err := l.executeCall(ctx, parent, call)
+		done, err := l.executeChatCall(ctx, parent, call)
 		if done || err != nil {
 			l.dropCalls(start+index+1, start+len(items))
 			if err == nil {

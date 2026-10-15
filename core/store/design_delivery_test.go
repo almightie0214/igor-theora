@@ -256,7 +256,8 @@ func TestDesignQueueClaimSnapshot(t *testing.T) {
 	if promoted.Delivery != "steer" || promoted.Model != d.Model || !reflect.DeepEqual(promoted.Attachments, d.Attachments) {
 		t.Fatal(promoted)
 	}
-	designError(t, s.AnswerDesignTurn(ctx, turns[0].ID, firstRun, "done", DesignTurnMeta{}, at), nil)
+	// Promotion was accepted before the terminal write, so the old input yields.
+	designError(t, s.AnswerDesignTurn(ctx, turns[0].ID, firstRun, "done", DesignTurnMeta{}, at), ErrDesignSteered)
 	designError(t, s.FinishRun(ctx, firstRun, "succeeded", "", "null", Usage{}, at), nil)
 	run := fieldRun(t, s, "design", "", true)
 	claimed, err := s.ClaimDesignQueue(ctx, chat, d.ID, 1, run, at)
@@ -503,7 +504,11 @@ func TestDesignDispatchPriority(t *testing.T) {
 		run := fieldRun(t, s, designRunStage(pending.Kind), "", true)
 		_, err = s.ClaimDesignQueue(ctx, chat, id, 0, run, at)
 		designError(t, err, nil)
-		designError(t, s.AnswerDesignTurn(ctx, id, run, "done", DesignTurnMeta{}, at), nil)
+		var terminalErr error
+		if id == ids[4] {
+			terminalErr = ErrDesignSteered // The already accepted steer beats this reply.
+		}
+		designError(t, s.AnswerDesignTurn(ctx, id, run, "done", DesignTurnMeta{}, at), terminalErr)
 		designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
 	}
 }

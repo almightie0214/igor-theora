@@ -110,6 +110,9 @@ type Spec struct {
 	// CheckDigest validates curator content before accepting a submission.
 	CheckDigest func(string) error
 	CheckCards  func([]Card) error
+	// ChatBoundary checks for accepted steering without injecting it into this run.
+	// Nil leaves ordinary roles unchanged; the engine owns chat admission.
+	ChatBoundary func(context.Context) (bool, error)
 }
 
 type DiffRange struct{ From, To string }

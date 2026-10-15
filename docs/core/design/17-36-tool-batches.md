@@ -6,6 +6,8 @@
 
 **결정.** 고정 tool 안내 `toolInstructions`(§7.7, implementer·reviewer 공통)에 `Put independent calls (several reads, searches or edits) in one response; they run in order.`를 넣는다. 실행 순서(§7.2의 순서대로·병렬 없음)와 종료 tool 뒤 호출을 무시하는 규칙은 그대로다. maestro·briefer·babysitter 안내는 바꾸지 않는다.
 
+**설계 채팅 경계.** [chat-experience §6.1](../../design/chat-experience.md#61-안전-경계)의 optional boundary 검사에서 steer가 관측되면 현재 실행 중인 호출은 끝내고 결과를 기록하지만 배치의 나머지 호출은 실행·다음 대화 전송에서 제외한다. raw model_response는 바꾸지 않는다. 다른 역할의 배치 순서와 terminal 규칙은 그대로다.
+
 **측정.** 운영 세션이 `.theora/evidence/batch-calls-20261010/calls_per_response.py`(읽기 전용)로 센다. 집단은 run의 `model_request`에 이 문장이 있는 implement run(`batch`)과 나머지(`before`)이고, 모델은 각 응답의 `Model`이다. 모델별 호출 하나뿐인 응답 비율, 응답당 호출 수, run당 요청 수, 평균 입력과 캐시 적중 비율을 출력한다. `batch` 집단이 implement run 30개 이상이 되면 위 관측과 같은 모델끼리 비교해 이 절에 적는다. 줄지 않으면 문장을 뺀다. 지연은 이 스크립트가 세지 않는다 (events `at`의 요청·응답 간격으로 따로 본다).
 
 **측정 결과 (2026-10-13, `calls_per_response.py`).** `batch`에서 function_call 응답이 있는 고유 implement run은 456개다(모델별 run 수는 중복 포함). 같은 모델의 `before` → `batch`: gpt-6.1-sol(run 60 → 425)은 호출 하나뿐인 응답 49% → 39%, 응답당 호출 3.10 → 3.57, run당 요청 20.8 → 12.5, 평균 입력 91k → 82k. grok-4.7(51 → 8)은 49% → 48%, 2.04 → 2.10, 57.1 → 63.4로 표본이 적다. claude-opus-5-5(2 → 25)는 62% → 58%, 1.66 → 1.68. gpt-6-luna는 `batch` run이 없다. 표본이 가장 큰 gpt-6.1-sol에서 묶음이 늘었으므로 문장을 둔다. run당 요청 수 감소에는 그 사이의 다른 변경(Task 크기, §17.35 이후 packet)도 섞여 있어 이 문장만의 효과로 보지 않는다.

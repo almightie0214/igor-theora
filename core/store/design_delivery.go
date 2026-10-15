@@ -16,6 +16,37 @@ var (
 	ErrDesignQueueChanged   = errors.New("design queue version or unexecuted state changed")
 )
 
+var ErrDesignSteered = errors.New("design turn superseded by accepted steering")
+
+const DesignSteeredText = "추가 지시를 반영해 이어서 진행합니다."
+const designSteeredResult = `{"action":"steered","text":"추가 지시를 반영해 이어서 진행합니다."}`
+const designSteerQuery = `SELECT EXISTS(SELECT 1 FROM design_turns t JOIN design_turns s ON s.chat_id=t.chat_id AND s.id<>t.id WHERE t.id=? AND t.run_id IS NOT NULL AND s.delivery='steer' AND s.run_id IS NULL AND s.answer IS NULL AND s.error='')`
+
+// DesignSteerPending is advisory; terminal and draft writes repeat it while
+// holding writer authority. It never exposes the new instruction to the agent.
+func (s *Store) DesignSteerPending(ctx context.Context, turn int64) (bool, error) {
+	var pending bool
+	err := s.db.QueryRowContext(ctx, designSteerQuery, turn).Scan(&pending)
+	return pending, err
+}
+
+func designSteerPending(ctx context.Context, tx *sql.Tx, turn int64) (bool, error) {
+	var pending bool
+	err := tx.QueryRowContext(ctx, designSteerQuery, turn).Scan(&pending)
+	return pending, err
+}
+
+// The caller owns the writer lock. The status answer and result marker are one
+// durable boundary, so restart cannot treat a superseded proposal as a reply.
+func finishDesignSteered(ctx context.Context, tx *sql.Tx, turn, run int64, meta DesignTurnMeta, at time.Time) error {
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=NULL WHERE id=? AND answer IS NULL AND error='' AND (run_id IS NULL OR run_id=?)`, DesignSteeredText, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, run)
+	if err = affected(res, err, "finish steered design turn"); err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE runs SET result=? WHERE id=? AND status='running' AND stage IN ('design','design_review')`, designSteeredResult, run)
+	return err
+}
+
 // DesignDelivery keeps the admission snapshot separate from execution metadata.
 type DesignDelivery struct {
 	DesignTurn

@@ -43,12 +43,21 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
-	if next != nil {
-		var chat int64
-		if err = tx.QueryRowContext(ctx, `SELECT chat_id FROM design_turns WHERE id=?`, turn).Scan(&chat); err != nil {
+	steer, err := designSteerPending(ctx, tx, turn)
+	if err != nil {
+		return err
+	}
+	if steer {
+		if err = finishDesignSteered(ctx, tx, turn, run, meta, at); err != nil {
 			return err
 		}
-		if err = checkDesignChoice(ctx, tx, chat); err != nil {
+		if err = tx.Commit(); err != nil {
+			return err
+		}
+		return ErrDesignSteered
+	}
+	if next != nil {
+		if err = checkDesignFollowup(ctx, tx, turn); err != nil {
 			return err
 		}
 	}
@@ -68,6 +77,14 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 		}
 	}
 	return tx.Commit()
+}
+
+func checkDesignFollowup(ctx context.Context, tx *sql.Tx, turn int64) error {
+	var chat int64
+	if err := tx.QueryRowContext(ctx, `SELECT chat_id FROM design_turns WHERE id=?`, turn).Scan(&chat); err != nil {
+		return err
+	}
+	return checkDesignChoice(ctx, tx, chat)
 }
 
 const designRegisteredMessage = "Goal이 등록되어 이 메시지는 처리하지 않았습니다. 바뀐 점은 Goal 화면이나 goal update로 반영하세요."

@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -11,6 +12,38 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func (e *Engine) designBoundary(turn int64) func(context.Context) (bool, error) {
+	return func(ctx context.Context) (bool, error) {
+		return e.deps.Store.DesignSteerPending(ctx, turn)
+	}
+}
+
+func designSteeredResult() *agent.MaestroResult {
+	return &agent.MaestroResult{Action: "steered", Text: store.DesignSteeredText}
+}
+
+// publishDesignTurn checks again after agent completion. Designer replies also
+// repeat this check in their final writer transaction, including decision writes.
+func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, run int64, result any, meta store.DesignTurnMeta) error {
+	steer, err := e.deps.Store.DesignSteerPending(ctx, turn.ID)
+	if err != nil {
+		return err
+	}
+	value, _ := result.(*agent.MaestroResult)
+	if steer || (value != nil && value.Action == "steered") {
+		meta.Decision = nil
+		return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, store.DesignSteeredText, meta, e.deps.Clock.Now(), nil)
+	}
+	if turn.Kind == "review" {
+		return e.finishDesignReview(ctx, turn, run, result, meta, nil)
+	}
+	var next *store.DesignTurnNext
+	if proposal := value.DraftAction; proposal != nil && proposal.Action == "register" {
+		next = &store.DesignTurnNext{Kind: "review", Text: fmt.Sprintf("설계 리뷰 · %s r%d", proposal.Goal, proposal.Revision)}
+	}
+	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, value.Text, meta, e.deps.Clock.Now(), next)
+}
 
 func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec) error {
 	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
@@ -60,11 +93,10 @@ func (e *Engine) designPrior(ctx context.Context, prior store.DesignTurn) (*agen
 	if err != nil {
 		return nil, codex.TargetAccount{}, "", err.Error()
 	}
-	conversation, found, err := conversationFromEvents(events)
-	if err != nil || !found || len(conversation.Items) == 0 {
+	conversation, target, err := designBoundaryConversation(events)
+	if err != nil || conversation == nil || len(conversation.Items) == 0 {
 		return nil, codex.TargetAccount{}, "", fmt.Sprintf("previous conversation unavailable: %v", err)
 	}
-	target := designResponseTarget(events)
 	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
 	if err != nil {
 		return nil, target, "", err.Error()
@@ -75,6 +107,35 @@ func (e *Engine) designPrior(ctx context.Context, prior store.DesignTurn) (*agen
 		}
 	}
 	return nil, target, "", "previous base is absent"
+}
+
+// A run steered before its first main request still owns a real input. Retain
+// its assembled Turn without claiming a synthetic model_request or application.
+func designBoundaryConversation(events []store.Event) (*agent.Conversation, codex.TargetAccount, error) {
+	conversation, _, err := conversationFromEvents(events)
+	target := designResponseTarget(events)
+	if err != nil {
+		return nil, target, err
+	}
+	for _, event := range events {
+		if event.Kind != agent.Note {
+			continue
+		}
+		var value struct {
+			Conversation *agent.Conversation `json:"design_boundary"`
+			Target       codex.TargetAccount `json:"design_target"`
+		}
+		if err := json.Unmarshal([]byte(event.Payload), &value); err != nil {
+			return nil, target, err
+		}
+		if value.Conversation != nil {
+			conversation = value.Conversation
+			if target.Provider == "" {
+				target = value.Target
+			}
+		}
+	}
+	return conversation, target, nil
 }
 
 // Use the same main/delta boundary as conversationFromEvents, then reuse the

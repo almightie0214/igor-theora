@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -9,6 +10,32 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
+
+// chatBoundary ends only the current run. The accepted input belongs to a new
+// engine run, not to this role's instructions or compaction delta.
+func (l *loop) chatBoundary(ctx context.Context) (bool, error) {
+	if l.spec.ChatBoundary == nil {
+		return false, nil
+	}
+	steer, err := l.spec.ChatBoundary(ctx)
+	if err != nil {
+		return false, &RunError{Failure: "internal_error", Cause: fmt.Errorf("check chat boundary: %w", err)}
+	}
+	if steer {
+		l.result.Kind = "steered"
+		l.result.Maestro, l.result.Review = nil, nil
+	}
+	return steer, nil
+}
+
+func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bool, error) {
+	done, err := l.executeCall(ctx, parent, call)
+	if err != nil {
+		return done, err
+	}
+	steered, err := l.chatBoundary(ctx)
+	return done || steered, err
+}
 
 // DraftAction requests registration review or proposes deletion for user confirmation.
 type DraftAction struct {

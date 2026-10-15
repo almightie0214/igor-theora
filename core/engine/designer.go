@@ -117,6 +117,7 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
 	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
+	spec.ChatBoundary = e.designBoundary(turn.ID)
 	return spec, nil
 }
 
@@ -141,6 +142,10 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		err = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result, a.usage)
 	}
 	turnErr := e.finishDesignTurn(writeCtx, turn, a.runID, a.result, meta, err)
+	if errors.Is(turnErr, store.ErrDesignSteered) {
+		a.result, err = designSteeredResult(), nil
+		turnErr = e.deps.Store.SetDesignRunResult(writeCtx, a.runID, a.result, a.usage)
+	}
 	value, _ := a.result.(*designReviewResult)
 	registering := value != nil && value.registering
 	// Registration has its own bounded context; start cleanup with a fresh deadline.
@@ -180,6 +185,11 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	result, err := agent.Run(ctx, spec)
 	a.result = result.Maestro
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	if err == nil && result.Kind == "steered" {
+		a.result = designSteeredResult()
+		err = e.writeNote(ctx, a.runID, map[string]any{"design_boundary": result.Conversation, "design_target": spec.PriorTarget})
+		return e.designContext(spec, result), err
+	}
 	if err == nil && result.Maestro == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}
@@ -284,18 +294,10 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 		meta.Decision, err = designChoiceResult(turn, result.(*agent.MaestroResult))
 	}
 	var writeErr error
-	if turn.Kind == "review" {
+	if err == nil {
+		writeErr = e.publishDesignTurn(ctx, turn, runID, result, meta)
+	} else if turn.Kind == "review" {
 		writeErr = e.finishDesignReview(ctx, turn, runID, result, meta, err)
-		if value, ok := result.(*designReviewResult); ok && value.registering {
-			return writeErr // Registration already recorded with a fresh deadline and stop precedence.
-		}
-	} else if err == nil {
-		value := result.(*agent.MaestroResult)
-		var next *store.DesignTurnNext
-		if proposal := value.DraftAction; proposal != nil && proposal.Action == "register" {
-			next = &store.DesignTurnNext{Kind: "review", Text: fmt.Sprintf("설계 리뷰 · %s r%d", proposal.Goal, proposal.Revision)}
-		}
-		writeErr = e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, runID, value.Text, meta, e.deps.Clock.Now(), next)
 	} else {
 		kind := failure(err)
 		switch kind {
@@ -311,6 +313,9 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 		default:
 			writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, fmt.Sprintf("설계자가 답하지 못했습니다 (%s).", kind), meta)
 		}
+	}
+	if value, ok := result.(*designReviewResult); ok && value.registering {
+		return writeErr // Registration already recorded with a fresh deadline and stop precedence.
 	}
 	stopped, readErr := e.designStopped(ctx, turn.ChatID, turn.ID)
 	if readErr == nil && stopped {

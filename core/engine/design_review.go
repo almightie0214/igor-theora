@@ -57,9 +57,14 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	}
 	spec := e.agentSpec(ctx, a, "reviewer")
 	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
+	spec.ChatBoundary = e.designBoundary(turn.ID)
 	result, err := agent.Run(ctx, spec)
 	a.result = &designReviewResult{Revision: chat.Revision, Goal: chat.DraftID, Review: result.Review, card: chat.Draft}
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	if result.Kind == "steered" {
+		a.result = designSteeredResult()
+		return e.designContext(spec, result), err
+	}
 	if err == nil && result.Review == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
 	}

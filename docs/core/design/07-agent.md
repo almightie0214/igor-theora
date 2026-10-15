@@ -40,6 +40,8 @@ loop:
 
 스텝 수 상한은 없다. 매 요청은 전체 `items`를 보낸다 (stateless, `store:false`).
 
+설계 채팅의 `Spec.ChatBoundary`는 선택적인 run별 검사다 ([chat-experience §6.1](../../design/chat-experience.md#61-안전-경계)). 본 provider 요청 직전, 완료 응답의 tool 실행 전, 각 tool 결과 기록 뒤(terminal 포함)에 검사하며 진행 중 provider/tool을 취소하지 않는다. 수용된 steer이면 `Result.Kind=steered`로 종료하고 끝난 tool 결과는 남기되 미실행 호출은 대화에서 제거한다. engine의 마지막 답·결정 transaction과 초안 저장 transaction도 steer를 재확인한다. 새 입력은 다음 designer run의 `# Turn`에 한 번만 전달하며 reviewer 판단에는 넣지 않는다. 첫 본 요청 전에 방향을 바꾼 run도 조립된 대화를 기존 note에 남겨 continuation을 잇되, 실제 적용을 뜻하는 `model_request`를 합성하지 않는다. callback이 없는 일반 역할은 바뀌지 않는다.
+
 원래 응답은 `model_response` event에 그대로 남긴다. 다음 요청에 재사용하는 대화에서는 종료 tool 또는 submit 누락 안내 뒤에 무시한 `function_call`과 incomplete 응답에서 실행하지 않은 `function_call`을 제외한다. 실행하지 않은 호출을 응답 없는 상태로 provider에 되돌려 보내지 않는다. incomplete 때 마지막 assistant message를 버리는 범위도 그 응답 안으로 한정한다.
 
 ### 7.3 Tool

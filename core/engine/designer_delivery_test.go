@@ -318,6 +318,168 @@ func TestDesignerQueueAttachmentOrder(t *testing.T) {
 	checkDesignPredecessor(t, f, older, newer.ID)
 }
 
+func TestDesignerSteerBoundary(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	entered, release := make(chan struct{}), make(chan struct{})
+	requests := make(chan codex.Request, 4)
+	f.provider.set("/designer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
+		requests <- req
+		if n == 0 {
+			close(entered)
+			select {
+			case <-ctx.Done():
+				return codex.Response{}, ctx.Err()
+			case <-release:
+			}
+			return response(toolCall("save_draft", map[string]any{"design": "obsolete", "goal": draftGoal("draft")}), toolCall("reply", map[string]any{"text": "obsolete"})), nil
+		}
+		return response(toolCall("reply", map[string]any{"text": "redirected"})), nil
+	})
+	first := queueDesign(t, f, 0, "original direction")
+	f.tick()
+	awaitSignal(t, entered)
+	waiting := waitingDesign(t, f, first.ChatID, "queued must stay separate", []store.DesignAttachment{{Name: "waiting.txt", Mime: "text/plain", Data: []byte("queued attachment")}})
+	steer := queueDesignInput(t, f, first.ChatID, store.DesignTurnInput{Mode: "steer", RequestID: "new-direction", Text: "unique new direction", Attachments: []store.DesignAttachment{{Name: "steer.txt", Mime: "text/plain", Data: []byte("steer attachment")}}})
+	close(release)
+	finishDesigner(t, f)
+	row := readDesignDelivery(t, f, first)
+	if row.Delivery != "steered" || row.Answer != store.DesignSteeredText || row.AnsweredAt.IsZero() || row.Error != "" {
+		t.Fatal("old input did not durably end as steered", row)
+	}
+	chat, _, err := f.db.DesignChat(f.ctx, first.ChatID)
+	if err != nil || len(chat.Draft) != 0 {
+		t.Fatal("obsolete tool ran", chat, err)
+	}
+	reopenDesignQueue(t, f)
+	f.tick()
+	finishDesigner(t, f)
+	readDesignRequest(t, requests)
+	req := readDesignRequest(t, requests)
+	text := briefJSON(req.Items)
+	if strings.Count(text, steer.Text) != 1 || !strings.Contains(text, "steer attachment") || strings.Contains(text, waiting.Text) || strings.Contains(text, "queued attachment") || strings.Contains(text, "obsolete") {
+		t.Fatal("wrong consumed continuation", text)
+	}
+	checkDesignPredecessor(t, f, steer, first.ID)
+	checkDesignContinuation(t, f, steer, row.RunID)
+	if readDesignDelivery(t, f, waiting).RunID != 0 {
+		t.Fatal("queued input ran with steering")
+	}
+}
+
+func checkDesignContinuation(t *testing.T, f *fixture, turn store.DesignTurn, prior int64) {
+	events, err := f.db.Events(f.ctx, readDesignTurn(t, f, turn).RunID)
+	if err != nil || continuedNote(events) != prior {
+		t.Fatal("steering lost its continuation", events, err)
+	}
+}
+
+func TestDesignerSteerTerminalRace(t *testing.T) {
+	t.Parallel()
+	for _, first := range []string{"steer", "terminal"} {
+		t.Run(first, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "original")
+			run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", BaseCommit: f.base, StartedAt: f.clock.Now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := f.db.ClaimDesignQueue(f.ctx, turn.ChatID, turn.ID, 0, run, f.clock.Now()); err != nil {
+				t.Fatal(err)
+			}
+			usage := store.Usage{Input: 11, Output: 3, CachedInput: 2}
+			if err := f.db.SetDesignRunResult(f.ctx, run, &agent.MaestroResult{Text: "obsolete reply"}, usage); err != nil {
+				t.Fatal(err)
+			}
+			meta := store.DesignTurnMeta{AnsweredModel: "codex/designer", ContextUsed: 9, ContextWindow: 166667}
+			if first == "terminal" {
+				if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, run, "winner", meta, f.clock.Now()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			steer := queueDesignInput(t, f, turn.ChatID, store.DesignTurnInput{Mode: "steer", RequestID: "steer", Text: "new direction"})
+			if first == "terminal" {
+				if readDesignDelivery(t, f, steer).Delivery != "ready" || readDesignTurn(t, f, turn).Answer != "winner" {
+					t.Fatal("terminal winner overwritten")
+				}
+				return
+			}
+			if _, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(`{"id":"obsolete"}`), f.clock.Now()); !errors.Is(err, store.ErrDesignSteered) {
+				t.Fatal("late draft accepted", err)
+			}
+			// Call the terminal writer directly to force admission after the last
+			// advisory agent check; the reply and decision must both disappear.
+			meta.Decision = []byte(`{"question":"obsolete"}`)
+			err = f.db.AnswerDesignTurnThen(f.ctx, turn.ID, run, "obsolete reply", meta, f.clock.Now(), nil)
+			if !errors.Is(err, store.ErrDesignSteered) {
+				t.Fatal("late terminal won", err)
+			}
+			checkDesignSteerOutcome(t, f, turn, run, meta, usage)
+		})
+	}
+}
+
+func checkDesignSteerOutcome(t *testing.T, f *fixture, turn store.DesignTurn, run int64, meta store.DesignTurnMeta, usage store.Usage) {
+	row := readDesignDelivery(t, f, turn)
+	if row.Delivery != "steered" || row.Answer != store.DesignSteeredText || len(row.Decision) != 0 || row.AnsweredModel != meta.AnsweredModel || row.ContextUsed != meta.ContextUsed {
+		t.Fatal("terminal race lost status or metadata", row)
+	}
+	stored, err := f.db.LastRun(f.ctx, designRef(), "design")
+	if err != nil || !strings.Contains(stored.Result, `"action":"steered"`) || strings.Contains(stored.Result, "obsolete") || stored.Usage != usage {
+		t.Fatal("atomic boundary lost run marker or counted usage again", stored, err)
+	}
+	if _, err := f.db.SaveDesignTurnDraft(f.ctx, turn.ChatID, turn.ID, []byte(`{"id":"late"}`), f.clock.Now()); !errors.Is(err, store.ErrDesignTurnNotPending) {
+		t.Fatal("closed turn accepted draft", err)
+	}
+	if err := f.db.AnswerDesignTurn(f.ctx, turn.ID, run, "later reply", meta, f.clock.Now()); err == nil {
+		t.Fatal("closed turn accepted reply")
+	}
+}
+
+func TestDesignerSteerReview(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	entered, release := make(chan struct{}), make(chan struct{})
+	requests := make(chan codex.Request, 1)
+	f.provider.set("/reviewer", func(ctx context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		close(entered)
+		select {
+		case <-ctx.Done():
+			return codex.Response{}, ctx.Err()
+		case <-release:
+		}
+		return passReview(), nil
+	})
+	f.tick()
+	awaitSignal(t, entered)
+	steer := queueDesignInput(t, f, turn.ChatID, store.DesignTurnInput{Mode: "steer", RequestID: "review-steer", Text: "do not judge this instruction"})
+	close(release)
+	finishDesigner(t, f)
+	req := readDesignRequest(t, requests)
+	if strings.Contains(briefJSON(req), steer.Text) {
+		t.Fatal("steering injected into reviewer")
+	}
+	row := readDesignDelivery(t, f, turn)
+	if row.Delivery != "steered" || row.Answer != store.DesignSteeredText {
+		t.Fatal("review not safely ended", row)
+	}
+	checkDesignReviewUnregistered(t, f, turn.ChatID)
+	requests = make(chan codex.Request, 1)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return response(toolCall("reply", map[string]any{"text": "new draft needed"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	req = readDesignRequest(t, requests)
+	if strings.Count(briefJSON(req.Items), steer.Text) != 1 || strings.Contains(briefJSON(req.Items), "submit_review") {
+		t.Fatal("steering not sent once to designer, or reviewer dialogue inherited", req.Items)
+	}
+}
+
 func reopenDesignQueue(t *testing.T, f *fixture) {
 	if err := f.db.Close(); err != nil {
 		t.Fatal(err)
@@ -373,22 +535,31 @@ func TestDesignerQueueClosedRestart(t *testing.T) {
 	if readDesignTurn(t, f, turn).RunID == turn.RunID || readDesignTurn(t, f, steer).RunID != 0 {
 		t.Fatal("steer overtook the interrupted input or old run was reused")
 	}
-	req := readDesignRequest(t, requests)
-	requireText(t, req.Items[len(req.Items)-1].Text, "interrupted input")
-	if strings.Contains(briefJSON(req.Items), steer.Text) || strings.Contains(briefJSON(req.Items), queued.Text) {
-		t.Fatal("waiting inputs reached interrupted input's new run")
+	// The retry owns the slot first, then yields at its first safe boundary.
+	// No synthetic main request may claim that the steering was applied yet.
+	if len(requests) != 0 || readDesignDelivery(t, f, turn).Delivery != "steered" {
+		t.Fatal("retry ignored the accepted steering")
 	}
 	f.tick()
 	finishDesigner(t, f)
 	checkDesignPredecessor(t, f, steer, turn.ID)
-	readDesignRequest(t, requests)
+	req := readDesignRequest(t, requests)
+	requireText(t, briefJSON(req.Items), "interrupted input", steer.Text)
+	if strings.Contains(briefJSON(req.Items), queued.Text) {
+		t.Fatal("queued input leaked into steering run")
+	}
+	checkDesignContinuation(t, f, steer, readDesignTurn(t, f, turn).RunID)
 	steer = readDesignTurn(t, f, steer)
-	// Check the final tail and fresh history, not merely the first retry's answer.
+	checkDesignRestartTail(t, f, root, turn, steer, queued, requests)
+}
+
+// Check the final tail and fresh history, not merely the first retry's answer.
+func checkDesignRestartTail(t *testing.T, f *fixture, root, turn, steer, queued store.DesignTurn, requests <-chan codex.Request) {
 	designEvent(t, f, steer.RunID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: strings.Repeat("x", 400001)}}})
 	f.tick()
 	finishDesigner(t, f)
 	checkDesignPredecessor(t, f, queued, steer.ID)
-	req = readDesignRequest(t, requests)
+	req := readDesignRequest(t, requests)
 	if len(req.Items) != 1 {
 		t.Fatal("expected fresh history after restart")
 	}

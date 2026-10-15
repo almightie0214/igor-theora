@@ -184,9 +184,13 @@ func TestDesignChoicePriority(t *testing.T) {
 	designError(t, err, nil)
 	ctx, at := context.Background(), designAt()
 	d, q, run := choiceSource(t, s)
-	steer, err := s.AcceptDesignTurn(ctx, d.ChatID, DesignTurnInput{Text: "steer", Mode: "steer", RequestID: "steer"}, at)
+	steer, err := s.AcceptDesignTurn(ctx, d.ChatID, DesignTurnInput{Text: "steer", Mode: "queue", RequestID: "steer"}, at)
 	designError(t, err, nil)
 	publishChoice(t, s, d, run)
+	// Seed a preexisting pending steer beside the published question. A live
+	// steer admitted before publication now supersedes the question instead.
+	_, err = s.db.Exec(`UPDATE design_turns SET delivery='steer' WHERE id=?`, steer.ID)
+	designError(t, err, nil)
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
 	designError(t, err, nil)

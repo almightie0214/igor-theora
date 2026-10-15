@@ -307,6 +307,13 @@ func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []by
 		if err = pendingDesignTurnForWrite(ctx, tx, chat, turn); err != nil {
 			return 0, err
 		}
+		steer, checkErr := designSteerPending(ctx, tx, turn)
+		if checkErr != nil {
+			return 0, checkErr
+		}
+		if steer {
+			return 0, ErrDesignSteered
+		}
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=?,draft_revision=draft_revision+1,updated_at=? WHERE id=?`, string(card), timestamp(at), chat); err != nil {
 		return 0, err
