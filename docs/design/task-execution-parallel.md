@@ -242,7 +242,9 @@ touches: core/store/execution.go, core/store/tasks.go, core/store/goal_update.go
 
 변경 허용 경로: cmd/theora/wake.go, cmd/theora/wake_test.go, cmd/theora/run.go, cmd/theora/execution_endpoint.go, cmd/theora/execution_endpoint_test.go, cmd/theora/ui.go, cmd/theora/console_write.go, cmd/theora/console_lifecycle.go, cmd/theora/tasks.go, cmd/theora/goal_stop.go, cmd/theora/goal_issue.go, cmd/theora/telegram.go, cmd/theora/telegram_poll.go, cmd/theora/telegram_brief.go, cmd/theora/console_order.go, cmd/theora/console_provider.go, cmd/theora/console_settings.go, cmd/theora/quota_skip.go, cmd/theora/parent_ui.go, docs/core/design/17-08-wake.md, docs/core/design/17-11-console.md.
 
-touches: cmd/theora/wake.go, cmd/theora/run.go, cmd/theora/execution_endpoint.go. deps: execution-schema.
+운영 승인(2026-10-16, project-wake 1차 needs_input): 기존 같은 디렉터리 wake 호출부인 cmd/theora/console_events.go, cmd/theora/run_control.go, cmd/theora/compare.go, cmd/theora/account_switch.go, cmd/theora/child_signals.go의 wake 연결 부분만 프로젝트별 endpoint 조회 경계로 연결하도록 allowed·touches에 더한다. 각 명령의 의미와 계약 0은 유지하고 새 API·활성화·부모 실행 제어는 선구현하지 않는다. 회귀 검사는 wake_test.go·execution_endpoint_test.go에 둔다.
+
+touches: cmd/theora/wake.go, cmd/theora/run.go, cmd/theora/execution_endpoint.go, cmd/theora/console_events.go, cmd/theora/run_control.go, cmd/theora/compare.go, cmd/theora/account_switch.go, cmd/theora/child_signals.go. deps: execution-schema.
 
 8. **parent-contract — 새 실행 계약의 기동 경계를 준비한다** (production 약 240줄) — 읽을 절: §3·§5.4, DESIGN §3·§10·§17.10·§17.11. 부족한 것: 1-6.
 
