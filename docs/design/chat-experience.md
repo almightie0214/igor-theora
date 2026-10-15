@@ -125,9 +125,9 @@ SSE id는 seq, 재접속은 Last-Event-ID/after다. 클라이언트는 중복 se
 - 오류/재시도/다른 계정·모델/Stop/engine 재시작/브라우저 단절 뒤 텍스트 중복·다른 chat 유입·가짜 완료·usage 중복이 없어야 한다. 조각을 받은 뒤 store를 다시 열어도 projection이 같아야 한다.
 - queue edit/claim/cancel/promote와 두 tab 답변, terminal/steer, 등록/input의 race는 실제 store transaction 결과와 새 provider 입력을 함께 검사한다. 미전송·취소 text/이미지가 모든 fresh/continued/review 경로에 없음을 검사한다.
 - 선택 카드→답→이전 queue, 답→새 카드, Stop→queue 유지, attachment-only, response 실패→입력 보존, 선택 모델 변경→기존 snapshot 불변, unsupported Fast/상위 effort, 첫 POST 응답 손실, 중복 클릭·reload를 포함한다.
-- 실제 embedded JS/CSS를 격리된 HTTP/SSE fixture로 서비스하고 desktop 및 375~390px, light/dark에서 본다. 입력 한/여러 줄의 +/send 정렬, 조건부 send, 좌측 queue/steer와 우측 설정, 초안 탭, 기존 metadata, 읽기 anchor, keyboard/focus/스크린리더 이름을 확인한다. 실제 OS 한글 IME는 별도로 확인한다; 합성 composition은 그 대체가 아니다.
+- 실제 embedded JS/CSS를 격리된 HTTP/SSE fixture로 서비스하고 desktop 및 375~390px, light/dark에서 본다. 입력 한/여러 줄의 +/send 정렬, 조건부 send, 좌측 queue/steer와 우측 설정, 초안 탭, 기존 metadata, 읽기 anchor, keyboard/focus/스크린리더 이름을 확인한다. 실제 OS 한글 IME는 별도로 확인한다; 합성 composition은 그 대체가 아니다. agent 실행 환경에는 브라우저·OS IME가 없으므로 이 화면·IME 확인은 Goal 완료 뒤 운영자가 실제 콘솔에서 하고, 결함은 후속 Goal로 고친다.
 - Task마다 focused 검사만, 전체 검사는 gate가 한다. 수용 보고에 원문·환경·이미지와 미확인을 적는다. live provider 요청은 기존 THEORA_LIVE 절차와 실제 사용 가능한 계정 범위에서만 하며 계정 부재/미실행을 PASS로 쓰지 않는다. 디자인 리뷰에는 아직 구현되지 않은 테스트의 실행을 요구하지 않는다.
-- 기존 데이터·draft revision·등록 independent-review 경계·다른 chat/Goal 실행이 유지되어야 한다. old UI 입력/new UI 입력/열린 옛 탭/재시작된 queued 입력의 질문 허용 차이, old pending review/revise의 source 백필, 큐 edit 뒤 최초 POST 재시도와 다른 payload 충돌을 명시적으로 검사한다. 마지막 goal-review가 요구 전체와 Task 간 연결을 확인한다. browser/IME를 실행할 수 없으면 그 항목의 운영자 확인을 요청하고 관찰 없는 완료를 주장하지 않는다.
+- 기존 데이터·draft revision·등록 independent-review 경계·다른 chat/Goal 실행이 유지되어야 한다. old UI 입력/new UI 입력/열린 옛 탭/재시작된 queued 입력의 질문 허용 차이, old pending review/revise의 source 백필, 큐 edit 뒤 최초 POST 재시도와 다른 payload 충돌을 명시적으로 검사한다. 마지막 goal-review가 요구 전체와 Task 간 연결을 확인한다. browser/IME를 실행할 수 없으면 ask_user로 묻지 않는다. 실제 embedded JS를 실행하는 Node DOM fixture로 가능한 동작을 검증하고, 화면·IME 항목은 제출 요약과 evidence에 "미확인 — Goal 완료 뒤 운영자 확인"으로 적는다. Task·Goal 리뷰는 이 미실행을 결함으로 보지 않으며, 관찰 없는 PASS는 쓰지 않는다.
 
 ## 10. 하지 않는 것
 
