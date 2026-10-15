@@ -3,10 +3,16 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"path/filepath"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
+	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -15,6 +21,10 @@ import (
 func designChoicePage(t *testing.T) string {
 	_, s, c, h := writeConsole(t)
 	c.wakeSettings = func(string) {}
+	return designChoiceScript(t, s, c, h)
+}
+
+func designChoiceScript(t *testing.T, s *store.Store, c *consoleControl, h http.Handler) string {
 	terminal := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/test/question" {
 			h.ServeHTTP(w, r)
@@ -48,6 +58,8 @@ func designChoicePage(t *testing.T) string {
 		}
 	})
 	return designQueuePage(t, terminal) + `
+ // Model the native insertion operation in this DOM fixture.
+ Element.prototype.before=function(...nodes){const parent=this.parent;for(const node of nodes){node.remove();const i=parent.children.indexOf(this);node.parent=parent;parent.children.splice(i,0,node);}};
  const question=async turn=>{const r=await post('/test/question',{turn});assert.equal(r.status,200);await draw();};
  const card=()=>root.querySelector('[data-choice="'+snapshot.chat.pending_choice+'"]');
  const choiceButton=()=>card().querySelector('[data-choice-send]');
@@ -110,6 +122,83 @@ func TestConsoleDesignChoiceLateAnswerView(t *testing.T) {
  free('second answer');await choiceButton().onclick();snapshot=await get('/api/design/'+id);assert.equal(snapshot.chat.pending_choice,0);assert.equal(snapshot.turns.filter(t=>t.kind==='answer').length,2);checkDraft();
  console.log('two tabs: late duplicate 409 converges to server second card; no duplicate answer or lost composer',process.version,process.platform,process.arch);
  `)
+}
+
+func TestConsoleDesignChoiceInputUpdate(t *testing.T) {
+	runDesignJS(t, designChoicePage(t)+`
+ // Observe every removal boundary, not just reconnection after rendering.
+ // Detach-and-restore loses native IME state.
+ setText('ask');await send();let snapshot=await get('/api/design/'+id);const source=snapshot.turns[0].id;
+ const q=await post('/design/send',{chat:id,text:'cancel from another tab',mode:'queue',request_id:'cancel-during-choice',accepts_choices:true});assert.equal(q.status,200);
+ await question(source);snapshot=await get('/api/design/'+id);
+ free('직접 작성 중인 답');const text=card().querySelector('[data-choice-text]'),originalCard=card();text.focus();text.selectionStart=2;text.selectionEnd=6;text.oncompositionstart();text.value+='가';
+ let detached=false;for(const method of ['remove','replaceChildren','replaceWith']){const operation=Element.prototype[method];Element.prototype[method]=function(...args){const result=operation.apply(this,args);detached ||= !text.isConnected;return result;};}
+ const cancelled=await post('/design/queue/cancel',{chat:id,turn:q.turn,edit_version:0});assert.equal(cancelled.status,200);await draw();snapshot=await get('/api/design/'+id);
+ assert.equal(snapshot.chat.pending_choice,source);assert.equal(snapshot.turns.find(t=>t.id===q.turn).delivery,'cancelled');assert.match(label(q.turn),/취소됨/,'new transcript is actually painted');
+ assert.equal(detached,false,'choice input must never disconnect during transcript update');assert.equal(card(),originalCard);assert.equal(card().querySelector('[data-choice-text]'),text);assert.equal(text.isConnected,true);assert.equal(document.activeElement,text);assert.equal(text.selectionStart,2);assert.equal(text.selectionEnd,6);assert.equal(text.value,'직접 작성 중인 답가','render must not write over in-flight composition');
+ const before=posts.length;await choiceButton().onclick();assert.equal(posts.length,before,'composition is still active after queue update');
+ text.value='직접 작성 완료';text.oninput();text.oncompositionend();await choiceButton().onclick();assert.equal(posts.at(-1).payload.text,'직접 작성 완료');snapshot=await get('/api/design/'+id);assert.equal(snapshot.chat.pending_choice,0);assert.equal(snapshot.turns.filter(t=>t.kind==='answer').length,1);
+ console.log('same-source card stays continuously connected with focus/selection/composition across actual other-tab queue cancellation; completed text accepted',process.version,process.platform,process.arch);
+ `)
+}
+
+func TestConsoleDesignChoiceDefaultChain(t *testing.T) {
+	for _, explicit := range []bool{false, true} {
+		t.Run(strconv.FormatBool(explicit), func(t *testing.T) {
+			requests := make(chan codex.Request, 1)
+			e, f := newStreamEngine(t, tellScript(func(_ context.Context, req codex.Request) (codex.Response, error) {
+				requests <- req
+				return codex.Response{Provider: req.Provider, Model: req.Model, Status: "completed", Items: []codex.Item{{Kind: "function_call", Name: "reply", CallID: "answer", Arguments: `{"text":"chain answer"}`}}}, nil
+			}))
+			designAnswered(t, f.writer, f.turn, false)
+			dir := filepath.Dir(filepath.Dir(filepath.Dir(f.file)))
+			writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"designer":[{"provider":"codex","model":"chosen","effort":"ultra","service_tier":"actual-priority","context_tokens":123456},{"provider":"claude","model":"second","effort":"high","context_tokens":65432}]}}`)
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			signals := newConsoleSignals()
+			c := newConsoleControl(ctx, dir, "", signals)
+			c.wakeSettings = func(string) {}
+			c.models = emptyConsoleModels
+			h := uiHandlerControl(f.reader, dir, "localhost:1234", "", signals, c)
+			runDesignJS(t, designChoiceScript(t, f.writer, c, h)+`
+ setText('ask with configured chain');await send();let snapshot=await get('/api/design/'+id);await question(snapshot.turns[0].id);snapshot=await get('/api/design/'+id);
+ const selectModel=value=>{document.getElementById('design-model').onclick();root.querySelectorAll('[role=option]').find(n=>n.dataset.value===value).onclick();};
+ const explicit=`+strconv.FormatBool(explicit)+`;selectModel(explicit?'codex:chosen':'');choose('b');drop=true;await choiceButton().onclick();const intent=structuredClone(posts.at(-1));assert.equal(Object.hasOwn(intent.payload,'model'),explicit,'default omits model; explicit selection sends snapshot');
+ selectModel('claude:second');await choiceButton().onclick();assert.deepEqual(posts.at(-1),intent,'uncertain retry retains original default/explicit intent');snapshot=await get('/api/design/'+id);const model=snapshot.turns.at(-1).model;assert.equal(model.model,'chosen');assert.equal(model.context_tokens,65432);assert.equal(model.service_tier,'actual-priority');assert.equal((model.fallback||[]).length,explicit?0:1);if(!explicit)assert.equal(model.fallback[0].Model,'second');
+ console.log('real UI/HTTP/store preserves default chain versus explicit choice and immutable answer retry',process.version,process.platform,process.arch);
+ `)
+			done := make(chan error, 1)
+			go func() { done <- e.Run(ctx) }()
+			defer func() {
+				cancel()
+				select {
+				case err := <-done:
+					if err != nil && !errors.Is(err, context.Canceled) {
+						t.Error(err)
+					}
+				case <-time.After(10 * time.Second):
+					t.Error("engine did not stop")
+				}
+			}()
+			select {
+			case req := <-requests:
+				want := []codex.Target{{Provider: "claude", Model: "second", Effort: "high"}}
+				if explicit {
+					want = nil
+				}
+				if req.Model != "chosen" || req.Effort != "ultra" || req.ServiceTier != "actual-priority" || !reflect.DeepEqual(req.Fallback, want) {
+					t.Fatal("engine request lost saved model selection", req)
+				}
+				text := req.Items[len(req.Items)-1].Text
+				if !strings.Contains(text, "# Choice answer") || !strings.Contains(text, "option: b") {
+					t.Fatal("not the accepted card answer request", req.Items)
+				}
+				t.Logf("actual answer request: model=%s tier=%s fallback=%+v", req.Model, req.ServiceTier, req.Fallback)
+			case <-time.After(10 * time.Second):
+				t.Fatal("no answer provider request")
+			}
+		})
+	}
 }
 
 func TestConsoleDesignChoicePendingReload(t *testing.T) {

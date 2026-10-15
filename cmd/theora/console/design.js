@@ -63,7 +63,7 @@ function thread(data,engine) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p class="muted">${V.esc(t.answer)}</p>`:t.answer?V.md(t.answer):''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${decisionCard(t,c?.pending_choice===t.id)}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p class="muted">${V.esc(t.answer)}</p>`:t.answer?V.md(t.answer):''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${decisionCard(t,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading:`<h2>${heading}</h2><small class="design-chat-stats">누적 사용량 · ${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
 }
@@ -105,7 +105,26 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
  function put(node,html) {
   if(node.designHTML===html)return;
+  const card=data?.chat.pending_choice&&node.matches('.design-messages')?node.querySelector(`[data-choice="${data.chat.pending_choice}"]`):null;
+  if(card){putChoiceMessages(node,html,card);node.designHTML=html;return;}
   node.innerHTML=html;node.designHTML=html;
+ }
+ function putChoiceMessages(node,html,card) {
+  // Keep the live question and both ancestors connected. Only its transcript
+  // siblings change; moving the input out and back would terminate native IME.
+  const staged=document.createElement('div');staged.innerHTML=html;
+  const answer=card.parentElement,article=answer.parentElement,keys=new Set();
+  for(const next of [...staged.children]) {
+   const key=next.dataset.threadTurn;keys.add(key);
+   const current=node.querySelector(`[data-thread-turn="${key}"]`);
+   if(current!==article) {if(current)current.replaceWith(next);else node.append(next);continue;}
+   const nextAnswer=next.querySelector('.design-answer'),nextCard=nextAnswer.querySelector('[data-choice]');
+   for(const child of [...article.children])if(child!==answer)child.remove();
+   for(const child of [...next.children])if(child!==nextAnswer)answer.before(child);
+   for(const child of [...answer.children])if(child!==card)child.remove();
+   for(const child of [...nextAnswer.children])if(child!==nextCard)card.before(child);
+  }
+  for(const child of [...node.children])if(!keys.has(child.dataset.threadTurn))child.remove();
  }
  function applyReading() {
   if(!readingThread?.isConnected)return;
@@ -699,7 +718,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    button.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'답 보내기';
    node.querySelector('[data-choice-error]').textContent=state.error;
   };
-  input.value=state.text;
+  if(!state.composing&&input.value!==state.text)input.value=state.text;
   for(const radio of node.querySelectorAll('[data-choice-option]'))radio.onchange=()=>{if(!state.busy&&!state.retry){state.option=radio.dataset.choiceOption;paint();}};
   input.oninput=()=>{if(!state.busy&&!state.retry){state.text=input.value;state.option='';paint();}};
   input.oncompositionstart=()=>{state.composing=true;};input.oncompositionend=()=>{state.composing=false;};
@@ -710,7 +729,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!state.retry) {
    if(state.option===null||(state.option===''&&!state.text.trim()))return;
    if(new TextEncoder().encode(state.text).length>32768&&state.option===''){state.error='답은 32 KiB 이하여야 합니다';paint();return;}
-   const model=$('design-model')?.designModel;
+   const model=$('design-model')?.value?$('design-model').designModel:null;
    state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,...(model?{model:{...model}}:{}),...(state.option?{option_id:state.option}:{text:state.text})};
   }
   state.busy=true;state.error='';paint();
