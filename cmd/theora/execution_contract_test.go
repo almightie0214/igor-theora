@@ -4,8 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,9 +15,13 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -37,6 +43,228 @@ func parentContractEvidence(t *testing.T) func(string, ...any) {
 		}
 	})
 	return func(format string, args ...any) { t.Logf(format, args...); fmt.Fprintf(file, format+"\n", args...) }
+}
+
+// Exercise parent startup through real Engine.Reset/admission, not just the
+// selected bits: interrupted comparisons have a separate running/drain path.
+func TestExecutionColdStartComparison(t *testing.T) {
+	for _, mode := range []string{"manual", "replacement", "drain"} {
+		t.Run(mode, func(t *testing.T) {
+			log := parentContractEvidence(t)
+			cfg, deps, ref, requests := coldComparison(t)
+			cancel, done := startComparisonChild(t, deps)
+			prior := awaitComparisonRequest(t, requests)
+			stopComparisonChild(t, cancel, done)
+			before, err := deps.Store.Runs(context.Background(), ref, nil)
+			if err != nil || len(before) != 2 || before[0].Stage != "prepare" || before[1].Stage != "implement" || before[1].Failure != graph.Interrupted {
+				t.Fatalf("missing interrupted attempt: %+v %v", before, err)
+			}
+			task, err := deps.Store.Task(context.Background(), ref)
+			if err != nil || task.Status != graph.Running || task.Attempt != 1 {
+				t.Fatal("fixture is not a running comparison", task, err)
+			}
+			if mode == "drain" {
+				if _, err := deps.Store.SetGoalStopped(context.Background(), ref.GoalID, true); err != nil {
+					t.Fatal(err)
+				}
+			}
+			opts := parentTestOptions("fixture", io.Discard, io.Discard)
+			opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
+				if mode == "manual" {
+					checkColdComparisonWaiting(t, deps, ref, before, requests)
+					if _, err := deps.Store.SetGoalStopped(context.Background(), ref.GoalID, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				cancel, done := startComparisonChild(t, deps)
+				next := awaitComparisonRequest(t, requests)
+				stopComparisonChild(t, cancel, done)
+				checkComparisonContinuation(t, deps, ref, before, prior, next)
+				return 0, nil
+			}
+			var code int
+			if mode == "manual" {
+				code, err = runParent(context.Background(), cfg, []string{"run", "--child"}, opts)
+			} else {
+				// A replacement remains under the same parent and must not reset
+				// execution intent or turn a comparison stop into a hard pause.
+				code, err = superviseChildren(context.Background(), cfg, []string{"run", "--child"}, opts)
+			}
+			if code != 0 || err != nil {
+				t.Fatal(code, err)
+			}
+			if mode == "manual" {
+				log("manual: real engine startup and ordinary project start admitted no comparison job; comparison-only start continued attempt=1, original worktree/history, continued_from=%d", before[1].ID)
+			} else {
+				log("%s: replacement child continued the interrupted running arm with attempt=1, original worktree/history, continued_from=%d", mode, before[1].ID)
+			}
+		})
+	}
+}
+
+func coldComparison(t *testing.T) (config.Config, engine.Deps, graph.TaskRef, <-chan codex.Request) {
+	dir, s := executionTestProject(t)
+	gitTest(t, dir, "init", "-b", "main")
+	gitTest(t, dir, "config", "user.name", "Test")
+	gitTest(t, dir, "config", "user.email", "test@local")
+	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n")
+	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["go","version"]]}`)
+	gitTest(t, dir, "add", ".gitignore", "theora.gate.json")
+	gitTest(t, dir, "commit", "-m", "Comparison fixture")
+	repo, err := gitops.Open(context.Background(), dir, "main")
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, err := repo.Head(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	role := engine.Role{Provider: "codex", Model: "arm-a", ContextTokens: 166667}
+	meta, err := json.Marshal(map[string]any{"source": "source/t", "pair": 1, "base": base, "arm": "a", "role": role})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := graph.TaskRef{GoalID: "theora-compare-cold", ID: "a", Isolated: true}
+	if err := s.AddGoal(context.Background(), graph.Goal{ID: ref.GoalID}, []graph.Task{{GoalID: ref.GoalID, ID: ref.ID, Title: "Comparison", Spec: "Write comparison.txt", Status: graph.ReadyStatus, Compare: string(meta)}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.SetGoalStopped(context.Background(), ref.GoalID, false); err != nil {
+		t.Fatal(err)
+	}
+	requests := make(chan codex.Request, 4)
+	first := true
+	provider := tellScript(func(ctx context.Context, req codex.Request) (codex.Response, error) {
+		if first {
+			first = false
+			return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "function_call", CallID: "write", Name: "write_file", Arguments: `{"path":"comparison.txt","content":"kept\n"}`}}}, nil
+		}
+		req.Items = append([]codex.Item(nil), req.Items...)
+		requests <- req
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	cfg := config.Default(dir, config.DefaultRoles(dir))
+	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{},
+		Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
+		ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts,
+		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }}
+	deps.Limits.TickInterval = 5 * time.Millisecond
+	return cfg, deps, ref, requests
+}
+
+func startComparisonChild(t *testing.T, deps engine.Deps) (context.CancelFunc, <-chan error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	done, finished := make(chan error, 1), make(chan struct{})
+	go func() { defer close(finished); done <- engine.New(deps).Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-finished:
+		case <-time.After(10 * time.Second):
+			t.Error("comparison engine did not finish cleanup")
+		}
+	})
+	return cancel, done
+}
+
+func stopComparisonChild(t *testing.T, cancel context.CancelFunc, done <-chan error) {
+	cancel()
+	select {
+	case err := <-done:
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal("comparison child shutdown", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("comparison child did not stop")
+	}
+}
+
+func awaitComparisonRequest(t *testing.T, requests <-chan codex.Request) codex.Request {
+	select {
+	case req := <-requests:
+		return req
+	case <-time.After(10 * time.Second):
+		t.Fatal("comparison child did not reach the fixture provider")
+		return codex.Request{}
+	}
+}
+
+func checkColdComparisonWaiting(t *testing.T, deps engine.Deps, ref graph.TaskRef, before []store.Run, requests <-chan codex.Request) {
+	ctx := context.Background()
+	ticks := make(chan struct{}, 4)
+	deps.AfterTick = func() {
+		select {
+		case ticks <- struct{}{}:
+		default:
+		}
+	}
+	cancel, done := startComparisonChild(t, deps)
+	for n := 0; n < 3; n++ {
+		awaitSignal(t, ticks)
+	}
+	checkComparisonHeld(t, deps.Store, ref, before, requests)
+	control, err := deps.Store.ExecutionControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Ordinary project start is not an explicit comparison start.
+	if _, err := deps.Store.SelectExecution(ctx, store.ExecutionRequest{Scope: "project", Action: "start", ExpectedGeneration: control.Generation}); err != nil {
+		t.Fatal(err)
+	}
+	for n := 0; n < 3; n++ {
+		awaitSignal(t, ticks)
+	}
+	stopComparisonChild(t, cancel, done)
+	checkComparisonHeld(t, deps.Store, ref, before, requests)
+}
+
+func checkComparisonHeld(t *testing.T, s *store.Store, ref graph.TaskRef, before []store.Run, requests <-chan codex.Request) {
+	ctx := context.Background()
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Status != graph.Paused || task.Attempt != 1 {
+		t.Fatal("cold comparison was not held", task, err)
+	}
+	after, err := s.Runs(ctx, ref, nil)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("cold startup opened a job or changed prior runs", after, err)
+	}
+	select {
+	case req := <-requests:
+		t.Fatal("cold comparison called provider", req)
+	default:
+	}
+}
+
+func checkComparisonContinuation(t *testing.T, deps engine.Deps, ref graph.TaskRef, before []store.Run, prior, next codex.Request) {
+	task, err := deps.Store.Task(context.Background(), ref)
+	if err != nil || task.Status != graph.Running || task.Attempt != 1 {
+		t.Fatal("comparison did not continue the same attempt", task, err)
+	}
+	runs, err := deps.Store.Runs(context.Background(), ref, nil)
+	if err != nil || len(runs) != 3 || runs[2].Stage != "implement" || runs[2].Attempt != 1 || runs[2].Worktree != before[1].Worktree {
+		t.Fatal("comparison restarted instead of continuing", runs, err)
+	}
+	var result struct {
+		ContinuedFrom int64 `json:"continued_from"`
+	}
+	if err := json.Unmarshal([]byte(runs[2].Result), &result); err != nil || result.ContinuedFrom != before[1].ID {
+		t.Fatal("comparison lost continuation provenance", runs[2], err)
+	}
+	checkComparisonHistory(t, runs[2].Worktree, prior, next)
+}
+
+func checkComparisonHistory(t *testing.T, tree string, prior, next codex.Request) {
+	data, err := os.ReadFile(filepath.Join(tree, "comparison.txt"))
+	// Tool-output names are transport metadata, reconstructed by call ID from
+	// persisted events. Check the actual consumed packet/call/output history.
+	for i := range prior.Items {
+		if prior.Items[i].Kind == "function_call_output" {
+			prior.Items[i].Name = ""
+		}
+	}
+	if err != nil || string(data) != "kept\n" || len(next.Items) <= len(prior.Items) || !reflect.DeepEqual(next.Items[:len(prior.Items)], prior.Items) {
+		t.Fatalf("comparison lost worktree or consumed conversation: data=%q prior=%#v next=%#v err=%v", data, prior.Items, next.Items, err)
+	}
 }
 
 func TestExecutionParentContract(t *testing.T) {

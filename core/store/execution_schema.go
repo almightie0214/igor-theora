@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -54,8 +55,8 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 }
 
 // ResetExecution is a manual parent cold start, not child replacement. It
-// clears intent (including comparisons), retaining request order, paused state,
-// attempts and runs. Taking writer authority also invalidates stale UI commands.
+// clears intent and pauses running comparisons, retaining request order, existing
+// paused state, attempts and runs. Writer authority invalidates stale UI commands.
 // It deliberately cannot activate contract 0.
 func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error) {
 	control, err := s.ExecutionControl(ctx)
@@ -74,6 +75,9 @@ func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error
 	if err != nil {
 		return generation, err
 	}
+	if err = pauseColdComparisons(ctx, tx); err != nil {
+		return 0, err
+	}
 	generation++
 	if _, err = tx.ExecContext(ctx, `UPDATE tasks SET execution_selected=0,command_generation=?
 		WHERE goal_id NOT IN `+reservedGoals, generation); err != nil {
@@ -89,6 +93,40 @@ func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error
 		return 0, fmt.Errorf("commit execution reset: %w", err)
 	}
 	return generation, nil
+}
+
+// A comparison stop normally drains running arms, including after a child
+// replacement. Only a manual cold start pauses them, so the engine's running
+// continuation exception cannot dispatch them until a comparison-only start.
+// Keep the attempt, runs, events and worktree for the existing paused entry.
+func pauseColdComparisons(ctx context.Context, tx *sql.Tx) error {
+	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare<>'' AND status='running'")
+	if err != nil {
+		return fmt.Errorf("read cold comparisons: %w", err)
+	}
+	defer rows.Close()
+	var tasks []graph.Task
+	for rows.Next() {
+		task, err := scanTask(rows)
+		if err != nil {
+			return err
+		}
+		tasks = append(tasks, task)
+	}
+	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
+		return err
+	}
+	now := time.Now()
+	for _, task := range tasks {
+		tr, err := graph.Next(task, graph.Event{Kind: graph.UserStopped})
+		if err != nil {
+			return err
+		}
+		if err := applyTransition(ctx, tx, task, tr, now); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (s *Store) TaskExecution(ctx context.Context, ref graph.TaskRef) (TaskExecution, error) {

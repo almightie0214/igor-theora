@@ -94,16 +94,34 @@ func testExecutionResetInactive(t *testing.T) {
 	}
 }
 
-func TestExecutionParentResetRollback(t *testing.T) {
-	s, _ := newExecutionStore(t)
+func runningResetComparison(t *testing.T, s *Store, goal string) graph.TaskRef {
 	ctx := context.Background()
-	const goal = "theora-compare-reset"
 	if err := s.AddGoal(ctx, graph.Goal{ID: goal}, []graph.Task{{GoalID: goal, ID: "a", Status: graph.ReadyStatus, Compare: `{"pair":1,"arm":"a"}`}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SetGoalStopped(ctx, goal, false); err != nil {
 		t.Fatal(err)
 	}
+	ref := graph.TaskRef{GoalID: goal, ID: "a"}
+	task, err := s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := graph.Next(task, graph.Event{Kind: graph.AttemptStarted})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyTransition(ctx, ref, tr, time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	return ref
+}
+
+func TestExecutionParentResetRollback(t *testing.T) {
+	s, _ := newExecutionStore(t)
+	ctx := context.Background()
+	const goal = "theora-compare-reset"
+	ref := runningResetComparison(t, s, goal)
 	before := executionState(t, s, goal, "a")
 	if _, err := s.db.Exec("CREATE TRIGGER stop_reset BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'reset failure'); END"); err != nil {
 		t.Fatal(err)
@@ -111,13 +129,7 @@ func TestExecutionParentResetRollback(t *testing.T) {
 	if _, err := s.ResetExecution(ctx); err == nil {
 		t.Fatal("reset ignored storage failure")
 	}
-	if state := executionState(t, s, goal, "a"); state != before {
-		t.Fatal("failed reset changed selection", state, before)
-	}
-	g, err := s.Goal(ctx, goal)
-	if err != nil || g.Stopped {
-		t.Fatal("failed reset stopped comparison", g, err)
-	}
+	checkFailedExecutionReset(t, s, ref, before)
 	if _, err := s.db.Exec("DROP TRIGGER stop_reset"); err != nil {
 		t.Fatal(err)
 	}
@@ -125,9 +137,28 @@ func TestExecutionParentResetRollback(t *testing.T) {
 		t.Fatal(err)
 	}
 	state := executionState(t, s, goal, "a")
-	g, err = s.Goal(ctx, goal)
+	g, err := s.Goal(ctx, goal)
 	if err != nil || !g.Stopped || state.Selected {
 		t.Fatal("manual cold start left comparison selected", g, state, err)
+	}
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Status != graph.Paused || task.Attempt != 1 {
+		t.Fatal("manual cold start left comparison running", task, err)
+	}
+}
+
+func checkFailedExecutionReset(t *testing.T, s *Store, ref graph.TaskRef, before TaskExecution) {
+	ctx := context.Background()
+	if state := executionState(t, s, ref.GoalID, ref.ID); state != before {
+		t.Fatal("failed reset changed selection", state, before)
+	}
+	task, err := s.Task(ctx, ref)
+	if err != nil || task.Status != graph.Running || task.Attempt != 1 {
+		t.Fatal("failed reset changed comparison lifecycle", task, err)
+	}
+	g, err := s.Goal(ctx, ref.GoalID)
+	if err != nil || g.Stopped {
+		t.Fatal("failed reset stopped comparison", g, err)
 	}
 }
 
