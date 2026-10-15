@@ -59,7 +59,13 @@ func TestConsoleSmallFixes(t *testing.T) {
 	if strings.Contains(done, "taskLink(") {
 		t.Fatal("done ID must not be a button")
 	}
-	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:20%}", ".provider-table th:last-child{width:110px}")
+	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:20%}", ".provider-table th:last-child{width:110px}", "#quota-card{margin-top:auto;")
+	requireConsoleSequence(t, a["html"], `id="project-filter"`, `id="page-tools"`, `id="search"`, `id="goal-filter"`)
+	for _, old := range []string{"#user", ".user-badge", "order:-1"} {
+		if strings.Contains(a["console.css"], old) {
+			t.Fatal("obsolete sidebar style", old)
+		}
+	}
 	// Run-control §6 explicitly restores these controls in the settings footer.
 	requireConsoleSequence(t, a["views.js"], `class="card settings-exit"`, "엔진 프로세스를 끕니다. 진행 중 run은 끊기고 다음 시작 때 이어 갑니다.", "actionButton('엔진 끄기','engine-stop')", "actionButton('UI 종료','ui-stop')")
 	for name, text := range a {
