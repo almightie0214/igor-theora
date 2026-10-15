@@ -122,4 +122,24 @@ state.quotas[0].state='exhausted';draw();assert.match(list().innerHTML,/한도 �
 const link=list().children.find(n=>n.dataset.quota==='codex-2').querySelector('a');document.activeElement=link;state.quotas[0].plan='Other';draw();assert.equal(document.activeElement.tag,'a');assert.equal(list().scrollTop,47);
 assert.equal(JSON.stringify(rows),originalRows);
 console.log('PASS errors: failure/timeout retry, stopped POST=0, disconnected settings link/focus, rejected/exhausted/error, server fixture unmodified');
+// consoleAccount uses key as name when credentials/identity metadata are absent.
+// Consume that API shape through the real refresh and delegated selection paths.
+for(const connected of [false,true])for(const name of [apiRows[0].key,'',null]) {
+ apiRows[0].connected=connected;apiRows[0].name=name;await receive();
+ key(list().children.find(n=>n.dataset.quota==='codex-2'),'Enter');
+ const row=list().innerHTML.split('<div class="quota-account').find(part=>part.split('>')[0].includes('data-quota="codex-2"')).split('</section>')[0].replace('data-quota="codex-2"','');
+ assert.match(row,/<strong class="quota-name">2\. 계정 2<\/strong>/);
+ assert.ok(!row.includes('codex-2'),'key must not appear in displayed text or accessibility/title attributes');
+ assert.match(summary.innerHTML,/Codex · 계정 2/);assert.ok(!summary.innerHTML.includes('codex-2'));
+ assert.equal(state.quotas[0].key,'codex-2');assert.equal(state.quotas[0].name,name);
+ if(!connected)assert.match(row,/연결 안 됨/);
+}
+// A real alias, even one resembling a different internal key, is not discarded.
+for(const name of ['팀 별칭','codex-3']) {
+ apiRows[0].name=name;await receive();
+ assert.ok(list().innerHTML.includes(`<strong class="quota-name">2. ${name}</strong>`));
+ assert.ok(summary.innerHTML.includes(`Codex · ${name}`));assert.equal(apiRows[0].name,name);
+}
+assert.equal(posts.length,7);assert.equal(JSON.stringify(rows),originalRows);
+console.log('PASS unnamed accounts: connected/disconnected API key-name, empty/null name, neutral row/summary/accessibility text, aliases and server identifiers unchanged');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js; browser layout NOT tested`);

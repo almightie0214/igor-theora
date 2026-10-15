@@ -261,7 +261,7 @@ function quotas() {
  }
  const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
  const pct=top?`<strong class="quota-pct">${Math.round(top.used_percent)}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
- const summary=`<i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(V.providerName(q.provider))} · ${V.esc(V.quotaName(q.name)||'계정 '+q.rank)}</span>${pct}</span>`;
+ const summary=`<i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(V.providerName(q.provider))} · ${V.esc(V.quotaName(q.name,q.key)||'계정 '+q.rank)}</span>${pct}</span>`;
  const node=$('quota-menu').querySelector('summary');
  if(node.innerHTML!==summary)node.innerHTML=summary;
  const status=state.snapshot.engine.state==='stopped'?'엔진 정지':state.quotaPending?'조회 중…':state.quotaError;

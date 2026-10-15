@@ -272,9 +272,9 @@ func quotaRowChoice(rows []consoleRow, provider string) string {
 func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "rows.filter(q=>q.provider===choice)", "exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]",
-		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(quotaName(q.name)||'계정 '+q.rank)}", "accountBadge({...q,reason:quotaName(q.reason)})", "quotaWindows(q)", "quotaName(q.plan)", "quotaCredits(q.credits)", "relative(q.observed_at)", "quotaName(q.error)", "quotaCells(q,credits)")
+		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}", "accountBadge({...q,reason:quotaName(q.reason)})", "quotaWindows(q)", "quotaName(q.plan)", "quotaCredits(q.credits)", "relative(q.observed_at)", "quotaName(q.error)", "quotaCells(q,credits)")
 	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.quotaName(q.name)", "V.providerName(q.provider)",
+	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.quotaName(q.name,q.key)", "V.providerName(q.provider)",
 		"sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "accountQuotas()",
 		"'/api/usage?by='+state.usage", "quota.dataset.quota", "remember('quota',state.quota)",
 		"new EventSource('/events')", "events.addEventListener('changed',()=>refresh())", "events.addEventListener('engine',()=>refresh())",

@@ -286,7 +286,8 @@ export function quotaChoice(rows,choice) {
  const accounts=rows.filter(q=>q.provider===choice);
  return exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0];
 }
-export function quotaName(name) {
+export function quotaName(name,key) {
+ if(key && name===key)return '';
  return String(name||'').replace(/([^\s@<>]+)@([^\s@<>]+)/g,(_,local,domain)=>Array.from(local).slice(0,Math.min(2,Array.from(local).length-1)).join('')+'***@'+domain);
 }
 export function quotaCredits(value) {
@@ -296,7 +297,7 @@ export function quotaCredits(value) {
 }
 export function quotaDetails(q,selected) {
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
- return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정 →</a></small>':''}<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>${quotaWindows(q)}<small class="quota-observed" title="${esc(stamp(q.observed_at))}">관측 ${relative(q.observed_at)}</small>${q.error?`<p class="warning" title="${esc(stamp(q.error_at))}">조회 오류 · ${esc(quotaName(q.error))}</p>`:''}</div>`;
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정 →</a></small>':''}<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>${quotaWindows(q)}<small class="quota-observed" title="${esc(stamp(q.observed_at))}">관측 ${relative(q.observed_at)}</small>${q.error?`<p class="warning" title="${esc(stamp(q.error_at))}">조회 오류 · ${esc(quotaName(q.error))}</p>`:''}</div>`;
 }
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
