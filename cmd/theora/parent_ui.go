@@ -28,10 +28,8 @@ func startParentUI(ctx context.Context, project string, opts parentOptions) {
 }
 
 func parentUIAlive(ctx context.Context, ui *parentUIOptions) bool {
-	pid := readUIPID(ui.pidPath)
-	if pid <= 0 || !processAlive(pid) {
-		return false
-	}
+	// The console port is shared across projects. A responding console is
+	// enough even when this project's ui.pid belongs to no running process.
 	ctx, cancel := context.WithTimeout(ctx, time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, ui.address+"/run", nil)

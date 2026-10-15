@@ -47,6 +47,9 @@ func execute(ctx context.Context, args []string, cwd string, out, stderr io.Writ
 }
 
 func executeWithIssues(ctx context.Context, args []string, cwd string, out, stderr io.Writer, wakeAt string, issues *goalIssues, ghChecks ...func(context.Context, string) error) int {
+	if len(args) == 1 && args[0] == executionContractCommand {
+		return executionSupportCommand(out)
+	}
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	arg, err := parseArguments(args, cwd)
 	if err != nil {

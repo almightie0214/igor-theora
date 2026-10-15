@@ -16,6 +16,31 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
+func TestExecutionParentSharesUI(t *testing.T) {
+	log := parentContractEvidence(t)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/run" {
+			t.Error(r.URL.Path)
+		}
+		fmt.Fprint(w, "another project's console")
+	}))
+	defer server.Close()
+	for i := 0; i < 2; i++ {
+		project, _ := executionTestProject(t)
+		opts := parentTestOptions("supporting", io.Discard, io.Discard)
+		opts.ui = &parentUIOptions{address: server.URL, pidPath: runtimePath(project, "ui.pid"), start: func(string, string, string, string) (int, func() error, error) {
+			t.Error("started duplicate shared console")
+			return 0, func() error { return nil }, nil
+		}}
+		opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) { return 0, nil }
+		code, err := runParent(context.Background(), config.Default(project, ""), []string{"run"}, opts)
+		if code != 0 || err != nil {
+			t.Fatal(code, err)
+		}
+	}
+	log("two project parents reused one responding shared UI without local ui.pid; duplicate starts=0")
+}
+
 func TestRunParentStartsUIWhenAbsent(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"absent", "alive", "stale", "no-http", "start-fails"} {
@@ -41,7 +66,7 @@ func checkParentUIStart(t *testing.T, kind string) {
 	if kind == "stale" {
 		writeTestFile(t, opts.ui.pidPath, "0")
 	}
-	if kind == "no-http" {
+	if kind != "alive" {
 		server.Close()
 	}
 	started, children := 0, 0
