@@ -258,8 +258,42 @@ async function checkSizing(restore=false) {
  metrics.push({drag:410,doneDrag:370,doneKeyboard:380,sharedTitle:210,narrow:390,desktop:1440,checks:'dispatched PointerEvent/KeyboardEvent; Escape/pointercancel/lostpointercapture event, changed SSE deferral, no resize Task click, normal Task click, reload/rerender, independent storage, storage write exception',captureWarnings:warnings,osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'});
  return metrics;
 }
+async function checkDoneDisplay(width) {
+ const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,$=s=>frame.contentDocument.querySelector(s);
+ const check=(value,message)=>{if(!value)throw new Error(message);};
+ const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Done DOM wait timed out: '+predicate);};
+ await wait(()=>$('#board tr[data-task]'));
+ $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
+ $('[data-done-view="goals"]').click();await wait(()=>$('.done-table tr.group'));
+ const row=$('.done-table tr[data-task]'),key=row.dataset.task,source=key.split('/')[0];
+ const api=await (await w().fetch('/api/task/'+key.split('/').slice(1).join('/')+'?project='+source)).json();
+ const date=new Date(api.updated_at),pad=n=>String(n).padStart(2,'0');
+ const expected=(date.getFullYear()===new Date().getFullYear()?'':date.getFullYear()+'/')+pad(date.getMonth()+1)+'/'+pad(date.getDate())+' '+pad(date.getHours())+':'+pad(date.getMinutes());
+ function cells() {
+  for(const id of ['attempt','commit','completed'])check($('.done-table td[data-col="'+id+'"]'),'missing column '+id);
+  check($('.done-table td[data-col="attempt"]').textContent===String(api.attempt),'attempt changed');
+  check($('.done-table td[data-col="commit"]').textContent===api.merged_commit.slice(0,12),'commit changed');
+  check($('.done-table td[data-col="completed"]').textContent===expected,'not local absolute completion');
+ }
+ function facts() {
+  const text=$('#detail-facts').textContent;
+  for(const value of ['done','attempt '+api.attempt,'Commit '+api.merged_commit.slice(0,12),'완료 '+expected])check(text.includes(value),'detail missing '+value);
+ }
+ cells();row.click();await wait(()=>$('#detail-facts h2'));facts();cells();
+ const address=w().location.href,context=new URL(address).searchParams;
+ check(context.get('from')==='done'&&context.get('view')==='goals'&&context.get('source')===source,'detail URL lost context');
+ $('#expand').click();check($('#detail').classList.contains('expanded'),'not expanded');facts();cells();
+ frame.src=address;await wait(()=>w().location.href===address&&$('#detail-facts h2')&&!$('#detail').classList.contains('expanded'));facts();cells();
+ $('#close-detail').click();check($('#detail').hidden,'not closed');
+ const closed=new URL(w().location.href);
+ for(const key of ['project','q','view','page'])check(closed.searchParams.get(key)===context.get(key),'close lost '+key);
+ check(closed.pathname==='/done','not done list');cells();
+ const wrap=$('.table-scroll');wrap.scrollLeft=wrap.scrollWidth;
+ if(width===390)check(wrap.scrollLeft>0,'narrow done table inaccessible');
+ return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM selected/expanded/direct detail reload/closed; absolute completion and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft}];
+}
 if(process.argv[2]) {
- const origin=new URL(process.argv[2]), sizing=process.argv[4]==='sizing';let width=1440,restore=false;
+ const origin=new URL(process.argv[2]), done=process.argv[4]==='done', sizing=process.argv[4]==='sizing'||done;let width=1440,restore=false;
  const proxy=createServer((req,res)=>{
   if(req.url==='/table-host') {
    res.setHeader('Content-Type','text/html');
@@ -270,7 +304,7 @@ if(process.argv[2]) {
   }
   if(req.url==='/table-check.js') {
    res.setHeader('Content-Type','text/javascript');
-   res.end(`let result;try{const metrics=await (${sizing?checkSizing:checkDOM})(${sizing?restore:width});result={status:'pass',browser:navigator.userAgent,viewport:${sizing?'document.querySelector("iframe").contentWindow.innerWidth':'innerWidth'},metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/table-result',{method:'POST',body:JSON.stringify(result)});`);return;
+   res.end(`let result;try{const metrics=await (${done?checkDoneDisplay:sizing?checkSizing:checkDOM})(${sizing&&!done?restore:width});result={status:'pass',browser:navigator.userAgent,viewport:${sizing?'document.querySelector("iframe").contentWindow.innerWidth':'innerWidth'},metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/table-result',{method:'POST',body:JSON.stringify(result)});`);return;
   }
   const upstream=request(new URL(req.url,origin),{method:req.method,headers:{...req.headers,host:origin.host}},response=>{
    res.writeHead(response.statusCode,response.headers);
@@ -283,7 +317,7 @@ if(process.argv[2]) {
  await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
  console.log('DOM environment:',process.platform,process.version,'temporary store; ephemeral HTTP/SSE proxy; isolated browser profile');
  try {
-  for(width of sizing?[1440]:[1440,1024,390])await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);
-  if(sizing){restore=true;await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);}
+  for(width of sizing&&!done?[1440]:[1440,1024,390])await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);
+  if(sizing&&!done){restore=true;await browserDOM(process.argv[3],width,`http://127.0.0.1:${proxy.address().port}/table-host`);}
  } finally {proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
 }

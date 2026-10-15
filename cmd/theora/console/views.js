@@ -112,6 +112,11 @@ export function stamp(at) {
  const date=dateAt(at);
  return date?`${String(date.getFullYear()).padStart(4,'0')}-${pad(date.getMonth()+1)}-${pad(date.getDate())} ${hourMinute(date)}`:'—';
 }
+export function doneTime(at,now=new Date()) {
+ const date=dateAt(at);
+ if(!date)return '—';
+ return `${date.getFullYear()===now.getFullYear()?'':date.getFullYear()+'/'}${pad(date.getMonth()+1)}/${pad(date.getDate())} ${hourMinute(date)}`;
+}
 export function resetText(at) {
  const date=dateAt(at);
  if (!date) return '—';
@@ -185,7 +190,8 @@ function taskHint(t, tasks, control={}, engine='running') {
 export function detailFacts(task) {
  const actions=!task.readonly && task.status==='blocked'?actionButton('재시도','retry'):'';
  const stage=task.status==='running' && task.stage?`<span class="chip mono">${esc(task.stage)} · r${esc(task.round)}</span>`:'';
- return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i>${task.project_name?esc(task.project_name)+(task.readonly?' · 읽기 전용':'')+' · ':''}<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
+ const done=task.status==='done'?`<span class="chip mono" title="${esc(task.merged_commit||'—')}">Commit ${esc((task.merged_commit||'').slice(0,12)||'—')}</span><span class="chip" title="${esc(stamp(task.updated_at))}">완료 ${esc(doneTime(task.updated_at))}</span>`:'';
+ return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i>${task.project_name?esc(task.project_name)+(task.readonly?' · 읽기 전용':'')+' · ':''}<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt??'—'}</span>${done}<span class="detail-actions">${actions}</span></div>`;
 }
 export function goalBoardTable() {
  return tableFrame('goals','goal-board');
@@ -342,7 +348,8 @@ export function goalIssueCard(g) {
 }
 export function doneTable(data) {
  const start=data.rows.length?(data.page-1)*50+1:0, end=data.rows.length?start+data.rows.length-1:0;
- const rows=data.rows.map(t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="goal">${goalCell(t)}</td><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}</td><td data-col="attempt" class="mono">${t.attempt}</td><td data-col="commit" class="mono" title="${esc(t.merged_commit)}">${esc((t.merged_commit||'').slice(0,12))}</td><td data-col="completed" class="muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td></tr>`).join('');
+ const row=t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="goal">${goalCell(t)}</td><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}${badge('done')}${t.project_name?clipped(t.project_name,'subtext project-origin'):''}</td><td data-col="attempt" class="mono">${t.attempt??'—'}</td><td data-col="commit" class="mono" title="${esc(t.merged_commit||'—')}">${esc((t.merged_commit||'').slice(0,12)||'—')}</td><td data-col="completed" class="muted" title="${esc(stamp(t.updated_at))}">${esc(doneTime(t.updated_at))}</td></tr>`;
+ const rows=data.groups?.length?data.groups.map(g=>`<tr class="group"><td colspan="${columnCount('done')}">${esc(g.project_name)} · ${esc(goalLabel({id:g.goal,seq:g.rows[0]?.goal_seq}))} · ${esc(g.goal_title)}</td></tr>`+g.rows.map(row).join('')).join(''):data.rows.map(row).join('');
  return `${data.rows.length?tableFrame('done','',rows):empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
