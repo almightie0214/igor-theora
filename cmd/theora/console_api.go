@@ -51,7 +51,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -98,7 +98,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 			switch name {
 			case "console.css":
 				media = "text/css; charset=utf-8"
-			case "console.js", "views.js", "design.js":
+			case "console.js", "views.js", "design.js", "graph.js":
 				media = "text/javascript; charset=utf-8"
 			default:
 				http.NotFound(w, r)

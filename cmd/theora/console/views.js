@@ -1,3 +1,5 @@
+import {graphLayout,graphRoutes} from './graph.js';
+
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Escape the complete input before any Markdown conversion; raw HTML stays text.
 export function md(text) {
@@ -209,40 +211,31 @@ export function graphNodes(all,goal,q='') {
 }
 export function boardGraph(nodes,goals,q='') {
  if(!nodes.length)return empty('열린 Goal이 없습니다.');
- const minimum=Math.min(...nodes.map(t=>t.depth)), maximum=Math.max(...nodes.map(t=>t.depth));
- const width=Math.max(32+(maximum-minimum)*228+180,...goals.map(g=>220+(g.waits_for||[]).length*140)), positions=new Map();
- let y=16, lanes='';
- for(const g of goals) {
-  const rows=nodes.filter(t=>t.goal===g.id).sort((a,b)=>a.seq-b.seq);
-  if(!rows.length)continue;
-  const columns=new Map(), outside=['done','closed'].includes(g.status);
-  for(const t of rows) {
-   const column=t.depth-minimum, row=columns.get(column)||0;
-   positions.set(taskKey(t),{t,x:16+column*228,y:y+28+row*64,outside});columns.set(column,row+1);
-  }
-  const height=28+Math.max(...columns.values())*64;
+ const layout=graphLayout(nodes,goals), {positions,lanes:groups}=layout;
+ const routes=graphRoutes(positions);
+ const width=Math.max(layout.width,...routes.flatMap(e=>e.points.map(p=>p[0]+12)));
+ const height=Math.max(layout.height,...routes.flatMap(e=>e.points.map(p=>p[1]+12)));
+ let lanes='', edges='', cards='';
+ for(const {g,y,height} of groups) {
+  const outside=['done','closed'].includes(g.status);
   lanes+=`<rect class="graph-lane" x="8" y="${y}" width="${width-16}" height="${height}" rx="8"/><foreignObject x="16" y="${y+3}" width="${width-32}" height="24"><div class="graph-label"><span class="clip">${esc(goalLabel(g,true))}${outside?' · 다른 Goal 선행':''}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}</div></foreignObject>`;
-  y+=height+12;
  }
- let edges='', cards='';
+ for(const e of routes) {
+  if(e.wait) {
+   edges+=`<path class="graph-edge wait" d="${e.d}"><title>파일 겹침</title></path>`;
+   continue;
+  }
+  const edgeClass=`graph-edge${e.cross?' cross':''}${e.done?' done':''}`;
+  // A solid final segment connects even a dashed cross-Goal line to its head.
+  edges+=`<path class="${edgeClass}" d="${e.d}"/><path class="${edgeClass} tip" d="${e.tail}" marker-end="url(#graph-arrow-${e.tone})"/>`;
+ }
  for(const p of positions.values()) {
   const t=p.t;
-  for(const id of t.links||[]) {
-   const source=positions.get(id.includes('/')?id:t.goal+'/'+id);
-   if(!source)continue;
-   const x=source.x+180, sy=source.y+26, ty=p.y+26, mid=(x+p.x)/2;
-   edges+=`<path class="${source.t.goal!==t.goal?'graph-edge cross':'graph-edge'}" d="M ${x} ${sy} C ${mid} ${sy}, ${mid} ${ty}, ${p.x} ${ty}" marker-end="url(#graph-arrow)"/>`;
-  }
-  for(const id of t.waits||[]) {
-   const source=positions.get(id.includes('/')?id:t.goal+'/'+id);
-   if(!source)continue;
-   const x=source.x+180, sy=source.y+26, ty=p.y+26, mid=(x+p.x)/2;
-   edges+=`<path class="graph-edge wait" d="M ${x} ${sy} C ${mid} ${sy}, ${mid} ${ty}, ${p.x} ${ty}"><title>파일 겹침</title></path>`;
-  }
   const nodeClass=`class="graph-node${p.outside?' outside':''}${q && taskMatches(t,q)?' match':''}"`;
   cards+=`<foreignObject x="${p.x}" y="${p.y}" width="180" height="52"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" title="${esc(taskLabel(t))}"><div class="graph-node-head"><span class="mono">${esc(taskLabel(t,false))}</span>${badge(t.status)}</div>${clipped(t.title)}</div></foreignObject>`;
  }
- return `<svg width="${width}" height="${y+4}" aria-label="Task 의존 그래프"><defs><marker id="graph-arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path class="graph-arrow" d="M 0 0 L 8 4 L 0 8 Z"/></marker></defs>${lanes}${edges}${cards}</svg>`;
+ const markers=['normal','cross','done'].map(tone=>`<marker id="graph-arrow-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
+ return `<svg width="${width}" height="${height}" aria-label="Task 의존 그래프"><defs>${markers}</defs>${lanes}${edges}${cards}</svg>`;
 }
 export function eventChip(e) {
  let tone='tool';
