@@ -49,7 +49,7 @@ touches: `cmd/theora/console/console.js`, `cmd/theora/console/views.js`, `cmd/th
 - 닫힘→열림은 refresh 1회, DOM 재렌더·선택·열린 상태 유지·조회 중 반복 열기는 중복 0회, 정상 완료 뒤 다시 열면 새 조회 1회, 정지 엔진은 POST 0회임을 실행 검증한다.
 - refresh 실패/시간 초과 후 다시 열기, 스크롤·포커스 유지와 연결 안 됨 안내를 검증한다.
 - `TestQuotaListControls`, `TestQuotaResetText`, `TestConsoleAccountQuotaCards` 등 영향을 받는 기존 계약을 맞춘다. 문자열 검사만으로 이벤트 검증을 대신하지 않는다.
-- 1440×900과 390×844, light/dark 화면을 실제 렌더링한다. 좁은 화면에서 패널·이메일·리셋 줄이 잘리지 않아야 한다. 같은 두 계정/총 세 창 fixture가 기본 높이 안에서 보이는지 확인한다.
+- 실제 브라우저 렌더링(1440×900과 390×844, light/dark, 좁은 화면에서 패널·이메일·리셋 줄 잘림 없음, 같은 두 계정/총 세 창 fixture의 기본 높이 내 표시)은 agent 실행 환경에 브라우저가 없으므로 착륙 뒤 운영자가 실제 콘솔에서 확인한다. Task는 위 동작을 실제 console.js를 실행하는 Node DOM fixture로 검증하고 제출 요약에 "실제 브라우저 layout 미확인 — 착륙 뒤 운영자 확인"을 적는다. 리뷰는 이 렌더링의 미실행을 결함으로 보지 않는다.
 
 brief — 왜: 현재 카드는 중복 설명과 큰 간격 때문에 사용량 비교가 어렵다. 무엇을: provider별 밀도 높은 사용현황 패널과 열기 자동 조회. 어떻게: 기존 표시 함수·이벤트·CSS를 수정하고 fixture 동작과 두 viewport를 검증한다.
 
