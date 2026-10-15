@@ -190,6 +190,7 @@ type job struct {
 	mu        sync.Mutex
 	last      attemptRun
 	switching bool // guarded by mu and the engine's stageMu
+	userStop  bool // set under stageMu and mu; scheduler reads under Engine.mu
 }
 
 // Kept after close, until the worker opens its next run.

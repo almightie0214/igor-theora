@@ -2,7 +2,7 @@
 
 **관측 (2026-10-06, `core.sqlite3`).** 성공한 implement run 57개는 평균 3.7분·최대 9.8분, 비캐시 입력+출력 평균 528k·최대 3.6M 토큰이다. 지금까지 `interrupted` run은 2개(운영자 재빌드, 각 1.6분·약 72k)뿐이지만 §4.6은 그 attempt 전체를 처음부터 다시 했다. §17.5가 들어오면 `core/**`·`cmd/theora/**`를 바꾼 병합마다 run이 재시작되므로(2일간 merge 31회, 동시 attempt 최대 4) 재시작 비용은 "병합당 진행 중 attempt 전부"가 된다. 재개는 그 비용을 없애기 위한 것이다.
 
-**원칙.** attempt 상태를 새로 저장하지 않는다. 지금 `runs`·`events`·worktree에 있는 것만으로 복원한다. 복원할 수 없으면 §4.6대로 reset한다 (attempt 소모 없음). 재개는 **`theora run` 시작 시** 한 번이며, 그 밖의 시점에 run을 이어 붙이는 경로는 §17.7-4(답을 받은 `ready` Task의 merge 재진입), §17.16(provider 실패 뒤 같은 attempt 재진입), §17.22-9(답을 받은 `ready` Task의 implement 재진입) 셋이다.
+**원칙.** attempt 상태를 새로 저장하지 않는다. 지금 `runs`·`events`·worktree에 있는 것만으로 복원한다. 복원할 수 없으면 §4.6대로 reset한다 (attempt 소모 없음). 재개는 **`theora run` 시작 시** 한 번이며, 그 밖의 시점에 run을 이어 붙이는 경로는 §17.7-4(답을 받은 `ready` Task의 merge 재진입), §17.16(provider 실패 뒤 같은 attempt 재진입), §17.22-9(답을 받은 `ready` Task의 implement 재진입) 셋이다. 추가로 [task-execution-parallel §§2·5.1](../../design/task-execution-parallel.md#2-시작종료)의 계약 1 사용자 종료 뒤 명시적 시작은 같은 엔진 프로세스에서 이 절의 복원 함수를 재사용한다. 선택 해제를 먼저 저장하고 해당 job만 취소하며, worker 종료·run별 임시 자료 정리 확인 뒤 `UserStopped` 전이로 paused를 기록한다. 종료 중에도 running의 슬롯·touches를 유지하고, 늦은 결과는 실행 선택·명령 세대를 쓰지 않는다. 다시 선택된 paused는 실제 admission 때 기존 attempt로 재진입한다. 전체 reset·integration 재생성·전체 temp 삭제를 이 경로에서 호출하지 않는다. 자동 프로세스 교체는 기존 running 유지 계약이며 사용자 종료와 구별한다. 게시 확인 실패는 running과 자료를 유지하고 오류를 반환하며, 확인된 게시만 성공 merge run을 기록한 뒤 done으로 전이한다. 계약 0에는 이 경로를 적용하지 않는다.
 
 **중단 시 남는 것.** Ctrl+C·§17.5의 재시작은 열린 run을 `interrupted`로 닫고(§4.5) Task는 `running`으로 둔다. 프로세스가 죽으면 run은 `running`으로 남는다. 두 경우 모두 worktree·브랜치·`.owner`는 남는다 (`fail`은 `interrupted`에서 worktree를 지우지 않는다). 시작 시 먼저 §4.6처럼 열린 run 전부를 `interrupted`로 닫은 뒤 아래 재진입을 판정한다.
 

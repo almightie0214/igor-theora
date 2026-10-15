@@ -30,6 +30,9 @@ func (e *Engine) Tick(ctx context.Context) error {
 	if err := e.stopDesigner(ctx); err != nil {
 		return err
 	}
+	if err := e.stopTasks(ctx); err != nil {
+		return err
+	}
 	if err := e.collectCompleted(ctx); err != nil {
 		return err
 	}
@@ -296,30 +299,43 @@ func (e *Engine) collect(ctx context.Context) error {
 	for key, j := range e.active {
 		select {
 		case result := <-j.done:
-			delete(e.active, key)
-			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
-				return result.err
-			}
-			if e.stopping && result.event.Failure == graph.Interrupted {
-				continue // Keep running state for startup continuation or reset.
-			}
-			if err := e.transition(ctx, j.task, result.event); err != nil {
+			if err := e.stoppedResult(ctx, j, &result); err != nil {
+				j.done <- result // Retain ownership until publication/cleanup is confirmed.
 				return err
 			}
-			e.mergedIssue(ctx, j.task, result.event)
-			if result.event.Kind == graph.AttemptMerged || result.event.Kind == graph.ReviewPassed {
-				path, branch := e.taskTree(j.task, j.task.Attempt)
-				if err := e.finish(ctx, &attemptState{task: j.task, worktree: path, branch: branch}); err != nil {
-					return err
+			if result.err != nil && result.event.Kind != graph.AttemptMerged && result.event.Kind != graph.ReviewPassed {
+				if j.userStop {
+					j.done <- result
+				} else {
+					delete(e.active, key)
 				}
-			}
-			if result.err != nil {
 				return result.err
+			}
+			delete(e.active, key)
+			if e.stopping && result.event.Failure == graph.Interrupted && !j.userStop {
+				continue // Keep running state for startup continuation or reset.
+			}
+			if err := e.applyCompleted(ctx, j.task, result); err != nil {
+				return err
 			}
 		default:
 		}
 	}
 	return nil
+}
+
+func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result outcome) error {
+	if err := e.transition(ctx, task, result.event); err != nil {
+		return err
+	}
+	e.mergedIssue(ctx, task, result.event)
+	if result.event.Kind == graph.AttemptMerged || result.event.Kind == graph.ReviewPassed {
+		path, branch := e.taskTree(task, task.Attempt)
+		if err := e.finish(ctx, &attemptState{task: task, worktree: path, branch: branch}); err != nil {
+			return err
+		}
+	}
+	return result.err
 }
 
 // Run selects startup entries once and ticks until cancelled. It waits at most
