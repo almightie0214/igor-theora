@@ -398,15 +398,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(kind==='terminal') {
    if(value.chat?.id!==s.chat||!value.turns?.some(t=>t.id===s.turn))return;
    s.done=true;s.source.close();
-   changeReading(()=>{
-    s.node.remove();s.jump.remove();data={...data,...value};
-    const content=thread(data,engineState);
-    put(s.root.querySelector('.design-messages'),content.messages);
-    put(s.root.querySelector('.design-heading'),content.heading);
-    put(s.root.querySelector('.design-draft'),draftPanel(data,tab));
-    mountProgress(s.root,engineState,progressValid);paintQueue(s.root);paintSend();paintContext();paintDraft(draftOpen());
-   });
-   Promise.resolve(reload()).catch(fail);return;
+   // The read-only terminal omits delivery and chat input/usage state. Keep
+   // the last full detail until GET succeeds; it alone can replace that state.
+   changeReading(()=>{s.node.querySelector('.design-stream-items').replaceChildren();s.jump.remove();});
+   streamStatus(s,'응답 종료 · 저장 상태 확인 중');
+   Promise.resolve(reload()).catch(error=>{
+    streamStatus(s,'저장 상태 확인 실패 · 화면을 새로고침하세요 (이전 상태 유지)');
+    fail(error);
+   });return;
   }
   if(value.chat!==s.chat||value.turn!==s.turn||value.run!==s.run||!Number.isSafeInteger(seq)||seq<0)return;
   if(seq<s.seq||(kind==='update'&&seq===s.seq))return;

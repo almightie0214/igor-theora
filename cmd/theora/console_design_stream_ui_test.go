@@ -61,7 +61,7 @@ source.emit('update',17,{run:701,events:[fragment(17,'append','old run')]});asse
 const terminal=structuredClone(detail);terminal.turns.at(-1).answer='**저장된 답** <script>bad()</script>';
 Object.assign(terminal.turns.at(-1),{answered_at:'2026-10-16T10:01:00Z',answered_model:'claude/actual',uncached:120,cached:30,output:9,context_used:150,context_window:1000});
 terminal.chat.pending=false;detail=terminal;
-source.emit('terminal',17,terminal);
+source.emit('terminal',17,terminal);await tick();
 assert.equal(source.closed,true);assert.equal(root.querySelectorAll('.design-stream').length,0);
 assert.equal(root.querySelector('[data-message="70:answer"]').querySelector('strong').textContent,'저장된 답');
 assert.equal(root.querySelectorAll('script').length,0);
@@ -159,7 +159,7 @@ const api=create(async path=>{
  if(path==='/api/settings/models')return config.models;
  if(path.startsWith('/api/log/'))return [];
  return structuredClone(detail);
-},async(path,payload)=>{posts.push({path,payload});return {status:200};},()=>{},e=>{throw e;},()=>{reloads++;},()=>0);
+},async(path,payload)=>{posts.push({path,payload});return {status:200};},()=>{},e=>{throw e;},async()=>{reloads++;await draw();},()=>0);
 const draw=(id=detail.chat.id)=>api.draw(root,id,'running',()=>location.pathname==='/design/'+id);
 const fragment=(seq,op,text='')=>({seq,request:1,attempt:1,item:0,kind:'reply',op,text});
 const text=()=>root.querySelectorAll('.design-stream-text').map(n=>n.textContent).join('');

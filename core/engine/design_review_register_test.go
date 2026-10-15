@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"errors"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -82,6 +83,7 @@ func TestDesignReviewRegisters(t *testing.T) {
 }
 
 func checkReviewRegistration(t *testing.T, f *fixture, turn store.DesignTurn, card []byte, mode string) {
+	checkReviewDelivery(t, f, turn)
 	if owner := reviewRegistrationOwner(t, f); owner != 0 {
 		t.Fatal("registration retained lock", owner)
 	}
@@ -106,6 +108,36 @@ func checkReviewRegistration(t *testing.T, f *fixture, turn store.DesignTurn, ca
 		if err != nil || !same || !strings.Contains(row.Answer, "Goal draft를 등록했습니다. [Goal 확인](/projects).") || chat.RegisteredAt.IsZero() {
 			t.Fatal(same, row, err)
 		}
+	}
+}
+
+// Both live PASS publication and restart result confirmation must close delivery
+// durably, rather than relying on Open to repair the terminal projection.
+func checkReviewDelivery(t *testing.T, f *fixture, turn store.DesignTurn) {
+	before, err := f.db.DesignDeliveries(f.ctx, turn.ChatID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, d := range before {
+		if d.ID == turn.ID {
+			found = true
+			if d.Delivery != "done" || d.Answer == "" || d.AnsweredAt.IsZero() {
+				t.Fatalf("completed review before Open: %+v", d)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("review missing", before)
+	}
+	other, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	after, err := other.DesignDeliveries(f.ctx, turn.ChatID)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatal("review projection changed on Open", before, after, err)
 	}
 }
 
@@ -296,6 +328,7 @@ func oldRegistrationInput(t *testing.T, f *fixture, turn store.DesignTurn) store
 }
 
 func checkRegistrationReset(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
+	checkReviewDelivery(t, f, turn)
 	if owner := reviewRegistrationOwner(t, f); owner != 0 {
 		t.Fatal("reset retained registration lock", owner)
 	}

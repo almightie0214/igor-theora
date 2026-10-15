@@ -86,8 +86,6 @@ func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
 	cleaning := false
 	rows := []consoleRow{}
 	uncached, cached, output := 0, 0, 0
-	var used, window, contextTurn int64
-	contextModel := ""
 	deliveries, err := s.DesignDeliveries(ctx, id)
 	if err != nil {
 		return nil, err, 500
@@ -104,11 +102,6 @@ func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
 		uncached += t.Uncached
 		cached += t.Cached
 		output += t.Output
-		provider, model, measured := strings.Cut(t.AnsweredModel, "/")
-		if measured && provider != "" && model != "" {
-			used, window = t.ContextUsed, t.ContextWindow
-			contextModel, contextTurn = t.AnsweredModel, t.ID
-		}
 	}
 	var draft any
 	if len(c.Draft) != 0 {
@@ -124,9 +117,24 @@ func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
 	chat["queue_paused"], chat["registering_turn_id"], chat["last_design_turn_id"], chat["current_run"] = state.QueuePaused, state.RegisteringTurnID, state.LastDesignTurnID, state.CurrentRun
 	chat["stopping"] = cleaning
 	chat["uncached"], chat["cached"], chat["output"] = uncached, cached, output
-	chat["context_used"], chat["context_window"] = used, window
-	chat["context_model"], chat["context_turn"] = contextModel, contextTurn
+	last := designContextTurn(deliveries)
+	chat["context_used"], chat["context_window"] = last.ContextUsed, last.ContextWindow
+	chat["context_model"], chat["context_turn"] = last.AnsweredModel, last.ID
 	return consoleRow{"chat": chat, "turns": rows, "draft": draft}, nil, 200
+}
+
+func designContextTurn(deliveries []store.DesignDelivery) store.DesignTurn {
+	var last store.DesignTurn
+	for _, d := range deliveries {
+		t := d.DesignTurn
+		provider, model, measured := strings.Cut(t.AnsweredModel, "/")
+		// Runs are allocated in dispatch order; input ids are not. Run-less
+		// historical measurements retain their existing input-order tie break.
+		if measured && provider != "" && model != "" && t.RunID >= last.RunID {
+			last = t
+		}
+	}
+	return last
 }
 
 func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {

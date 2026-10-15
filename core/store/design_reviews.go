@@ -179,7 +179,7 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,error='' WHERE id=? AND chat_id=? AND kind='review' AND answer IS NULL AND error IN ('',?)`, answer, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, chat, DesignTurnStopped)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,error='' WHERE id=? AND chat_id=? AND kind='review' AND answer IS NULL AND error IN ('',?)`, answer, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, chat, DesignTurnStopped)
 	if err = affected(res, err, "finish design review registration"); err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 		if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET goal_id=?,registered_at=?,updated_at=? WHERE id=?`, goalID, timestamp(at), timestamp(at), chat); err != nil {
 			return err
 		}
-		if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET error=?,answered_at=? WHERE chat_id=? AND answer IS NULL AND error=''`, designRegisteredMessage, timestamp(at), chat); err != nil {
+		if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',error=?,answered_at=? WHERE chat_id=? AND answer IS NULL AND error=''`, designRegisteredMessage, timestamp(at), chat); err != nil {
 			return err
 		}
 	}

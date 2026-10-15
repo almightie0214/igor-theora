@@ -9,6 +9,63 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+// Creation order A, B, C differs from dispatch order A, promoted C, queued B.
+// Keep the injected time identical so execution identity, not a timestamp tie,
+// decides which completed request supplies the chat measurement.
+func TestConsoleDesignContextDispatch(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 14, 12, 0, 0, 0, time.UTC)
+	a, err := s.AcceptDesignTurn(ctx, 0, store.DesignTurnInput{Text: "A"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish := func(d store.DesignDelivery, model string, used int64) {
+		run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.ClaimDesignQueue(ctx, d.ChatID, d.ID, d.EditVersion, run, at); err != nil {
+			t.Fatal(err)
+		}
+		meta := store.DesignTurnMeta{AnsweredModel: model, ContextUsed: used, ContextWindow: 1000}
+		if err := s.AnswerDesignTurn(ctx, d.ID, run, "answer", meta, at); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, run, "succeeded", "", "{}", store.Usage{}, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	b, err := s.AcceptDesignTurn(ctx, a.ChatID, store.DesignTurnInput{Text: "B", Mode: "queue", RequestID: "B"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := s.AcceptDesignTurn(ctx, a.ChatID, store.DesignTurnInput{Text: "C", Mode: "queue", RequestID: "C"}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(a, "codex/A", 10)
+	c, err = s.PromoteDesignQueue(ctx, a.ChatID, c.ID, c.EditVersion, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	finish(c, "claude/C", 30)
+	path := fmt.Sprintf("/api/design/%d", a.ChatID)
+	if got := designRead(t, h, path)["chat"].(map[string]any); got["context_turn"] != float64(c.ID) {
+		t.Fatal("promoted request not measured", got)
+	}
+	finish(b, "codex/B", 20)
+	value := designRead(t, h, path)
+	chat := value["chat"].(map[string]any)
+	if chat["context_turn"] != float64(b.ID) || chat["context_model"] != "codex/B" || chat["context_used"] != float64(20) || chat["context_window"] != float64(1000) {
+		t.Fatal("last completed queue request must own context", chat)
+	}
+	turns := value["turns"].([]any)
+	if turns[1].(map[string]any)["previous_turn_id"] != float64(c.ID) {
+		t.Fatal("fixture did not dispatch B after C", turns)
+	}
+}
+
 func TestConsoleDesignContext(t *testing.T) {
 	t.Parallel()
 	_, s, _, h := writeConsole(t)
