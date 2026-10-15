@@ -100,15 +100,8 @@ func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, t
 	if old == base {
 		fmt.Fprintf(&out, "main 그대로 (%.12s)\n", base)
 	} else {
-		changed, err := e.deps.Git.ChangedFiles(ctx, old, base)
-		if err != nil {
-			return "", nil, fmt.Errorf("read changed design files: %w", err)
-		}
 		fmt.Fprintf(&out, "main %.12s..%.12s\n", old, base)
-		for _, file := range changed {
-			fmt.Fprintf(&out, "%s\n", file)
-		}
-		out.WriteString("직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.\n")
+		out.WriteString("main이 바뀌었다. 직전 턴까지 읽은 파일은 지금과 다를 수 있으니, 초안에 인용하기 전에 다시 읽는다.\n")
 	}
 	out.WriteString("\n## Draft\n" + designDraft(chat))
 	out.WriteString("\n## Goals\n")

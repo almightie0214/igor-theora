@@ -61,18 +61,22 @@ func finishDesignerChat(t *testing.T, f *fixture, chat int64) {
 	if slot == nil {
 		t.Fatal("design job missing", chat)
 	}
-	select {
-	case err := <-slot.done:
-		// Put it back so collection exercises the same lifecycle as Tick.
-		slot.done <- err
-		err = collectBackground(&slot)
-		delete(f.e.designers, chat)
-		if err != nil {
-			t.Fatal(err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("designer timed out")
+	err := waitDesigner(t, f, slot)
+	// Put it back so collection exercises the same lifecycle as Tick.
+	slot.done <- err
+	err = collectBackground(&slot)
+	delete(f.e.designers, chat)
+	if err != nil {
+		t.Fatal(err)
 	}
+}
+
+// Designer jobs report progress through the fixture log and provider requests.
+func waitDesigner(t *testing.T, f *fixture, slot *backgroundJob) error {
+	if err := waitProgress(func() bool { return len(slot.done) > 0 }, f.progress, func() {}, nil, waitWindow, 10*time.Minute); err != nil {
+		t.Fatalf("designer did not finish (%v); logs=%s", err, f.log.String())
+	}
+	return <-slot.done
 }
 
 func readDesignTurn(t *testing.T, f *fixture, turn store.DesignTurn) store.DesignTurn {

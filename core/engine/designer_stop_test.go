@@ -346,14 +346,11 @@ func TestDesignTurnCleanupDeadline(t *testing.T) {
 	awaitSignal(t, treeEntered)
 	// The injected cleanup context really expires; it cannot be reused to write.
 	f.clock.advance(31 * time.Second)
-	select {
-	case err := <-f.e.designers[turn.ChatID].done:
-		f.e.designers[turn.ChatID].done <- err
-		if !errors.Is(err, context.Canceled) {
-			t.Fatal("cleanup error lost", err)
-		}
-	case <-time.After(10 * time.Second):
-		t.Fatal("designer did not finish after cleanup deadline")
+	slot := f.e.designers[turn.ChatID]
+	err := waitDesigner(t, f, slot)
+	slot.done <- err
+	if !errors.Is(err, context.Canceled) {
+		t.Fatal("cleanup error lost", err)
 	}
 	if err := f.e.collectDesigners(); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)

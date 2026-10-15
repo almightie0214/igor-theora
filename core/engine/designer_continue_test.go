@@ -269,7 +269,7 @@ func designTurnImages(t *testing.T, count, size int) []codex.Image {
 
 func TestDesignerContinueFresh(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"no-prior", "no-run", "failed", "events", "no-events", "provider", "image", "changes-error", "base-absent", "draft-large", "attachment-large", "changes-large", "limit", "stopped", "delta-A", "delta-B"} {
+	for _, mode := range []string{"no-prior", "no-run", "failed", "events", "no-events", "provider", "image", "base-absent", "draft-large", "attachment-large", "limit", "stopped", "delta-A", "delta-B"} {
 		continued := mode == "limit" || mode == "stopped" || mode == "delta-A" || mode == "provider" || mode == "image" || mode == "delta-B"
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
@@ -350,103 +350,6 @@ func adjustDesignFresh(t *testing.T, f *fixture, prior store.DesignTurn, input *
 		if _, err := f.db.SaveDesignDraft(f.ctx, prior.ChatID, []byte(briefJSON(map[string]string{"design": strings.Repeat("d", 98000)})), f.clock.Now()); err != nil {
 			t.Fatal(err)
 		}
-	case "changes-error":
-		f.moveMain(f.emptyCommit())
-		f.failNext("ChangedFiles", errors.New("changed files failed"))
-	case "changes-large":
-		setDesignChanges(t, f, true)
-	}
-}
-
-// Keep the recording Git boundary and one-shot errors, but supply names without
-// creating thousands of files that AddWorktree would then have to copy.
-type designChangeGit struct {
-	Git
-	names []string
-}
-
-func (g designChangeGit) ChangedFiles(ctx context.Context, base, head string) ([]string, error) {
-	_, err := g.Git.ChangedFiles(ctx, base, head)
-	return g.names, err
-}
-
-func setDesignChanges(t *testing.T, f *fixture, large bool) ([]string, string) {
-	names := []string{"changed.go", "other.go"}
-	if large {
-		names = nil
-		for i := 0; i < 2500; i++ {
-			names = append(names, fmt.Sprintf("files/%04d-%s.go", i, strings.Repeat("x", 40)))
-		}
-	}
-	// The supplied list alone must cross the protected-input size boundary;
-	// rejection must not depend on incidental draft or conversation overhead.
-	list := []codex.Item{{Kind: "message", Role: "user", Text: strings.Join(names, "\n")}}
-	if agent.ContinuationFits(list, f.e.deps.Roles.Designer.ContextTokens) == large {
-		t.Fatal("change list is on the wrong side of the input budget", len(names), len(list[0].Text))
-	}
-	base := f.emptyCommit()
-	f.moveMain(base)
-	f.e.deps.Git = designChangeGit{Git: f.git, names: names}
-	return names, base
-}
-
-func TestDesignerContinueChangeLimit(t *testing.T) {
-	t.Parallel()
-	for _, mode := range []string{"small", "large", "error"} {
-		t.Run(mode, func(t *testing.T) {
-			t.Parallel()
-			f := newDesignFixture(t, nil)
-			f.e.deps.Roles.Designer.ContextTokens = 200000
-			items := []codex.Item{{Kind: "message", Role: "user", Text: "original packet"}}
-			prior := seedDesignPrior(t, f, "", f.base, items, false)
-			names, base := setDesignChanges(t, f, mode == "large")
-			reason := "continuation input does not fit"
-			if mode == "error" {
-				f.failNext("ChangedFiles", errors.New("changed files failed"))
-				reason = "read changed design files: changed files failed"
-			}
-			requests := designerRequests(t, f)
-			next := queueDesign(t, f, prior.ChatID, "next user")
-			f.tick()
-			finishDesigner(t, f)
-			req := readDesignRequest(t, requests)
-			if calls := f.calls("ChangedFiles"); !reflect.DeepEqual(calls, []string{fmt.Sprintf("ChangedFiles [%s %s]", f.base, base)}) {
-				t.Fatal("did not consume the changed-base list", calls)
-			}
-			message := req.Items[len(req.Items)-1].Text
-			wantNote := int64(0)
-			if mode == "small" {
-				prefix := append(append([]codex.Item(nil), items...), codex.Item{Kind: "message", Role: "assistant", Text: "previous answer"})
-				want := fmt.Sprintf("main %.12s..%.12s\n%s\n직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.\n", f.base, base, strings.Join(names, "\n"))
-				assertDesignChangedPacket(t, req, prefix, want)
-				if strings.Contains(f.log.String(), `"msg":"design turn starts fresh"`) {
-					t.Fatal("unexpected fresh WARN", f.log.String())
-				}
-				wantNote = prior.RunID
-			} else if len(req.Items) != 1 || !strings.HasPrefix(message, "# Chat\n") || !strings.Contains(f.log.String(), `"level":"WARN","msg":"design turn starts fresh"`) || !strings.Contains(f.log.String(), `"reason":"`+reason+`"`) {
-				t.Fatal("missing fresh packet or rejection reason", req.Items, f.log.String())
-			}
-			row := readDesignTurn(t, f, next)
-			events, err := f.db.Events(f.ctx, row.RunID)
-			if err != nil || continuedNote(events) != wantNote || row.Error != "" || row.Answer != "new answer" {
-				t.Fatal("incorrect final turn/note", row, err)
-			}
-		})
-	}
-}
-
-func assertDesignChangedPacket(t *testing.T, req codex.Request, prefix []codex.Item, wantBase string) {
-	if len(req.Items) != len(prefix)+1 || !reflect.DeepEqual(req.Items[:len(prefix)], prefix) {
-		t.Fatal("small change list did not continue the prior conversation", req.Items)
-	}
-	message := req.Items[len(req.Items)-1].Text
-	if !strings.HasPrefix(message, "# Turn\n") {
-		t.Fatal("missing turn message", message)
-	}
-	_, section, _ := strings.Cut(message, "\n## Base\n")
-	section, _, _ = strings.Cut(section, "\n## Draft\n")
-	if section != wantBase {
-		t.Fatal("changed files lost", section)
 	}
 }
 
@@ -458,29 +361,37 @@ func TestDesignerContinueBase(t *testing.T) {
 			f := newDesignFixture(t, nil)
 			prior := seedDesignPrior(t, f, "", f.base, []codex.Item{{Kind: "message", Role: "user", Text: "packet"}}, false)
 			base := f.base
-			var names []string
 			if changed {
-				files := make(map[string]string)
-				for i := 0; i < 250; i++ {
-					name := fmt.Sprintf("changed-%03d.go", i)
-					names = append(names, name)
-					files[name] = "new"
-				}
-				base = f.commit(files)
+				base = f.emptyCommit()
 				f.moveMain(base)
 			}
 			requests := designerRequests(t, f)
+			callsBefore := len(f.calls("ChangedFiles"))
 			queueDesign(t, f, prior.ChatID, "next")
 			f.tick()
 			finishDesigner(t, f)
 			req := readDesignRequest(t, requests)
 			text := req.Items[len(req.Items)-1].Text
+			if !strings.HasPrefix(text, "# Turn\n") {
+				t.Fatal("did not continue", text)
+			}
+			if strings.Contains(f.log.String(), `"msg":"design turn starts fresh"`) {
+				t.Fatal("unexpected fresh WARN", f.log.String())
+			}
+			if calls := f.calls("ChangedFiles"); len(calls) != callsBefore {
+				t.Fatal("changed files read during design turn", calls)
+			}
 			if !changed {
 				requireText(t, text, "main 그대로 ("+base[:12]+")")
 			} else {
-				requireText(t, text, "main "+f.base[:12]+".."+base[:12], "직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.")
-				for _, name := range names {
-					requireText(t, text, "\n"+name+"\n")
+				_, section, _ := strings.Cut(text, "\n## Base\n")
+				section, _, _ = strings.Cut(section, "\n## Draft\n")
+				want := fmt.Sprintf("main %.12s..%.12s\nmain이 바뀌었다. 직전 턴까지 읽은 파일은 지금과 다를 수 있으니, 초안에 인용하기 전에 다시 읽는다.\n", f.base, base)
+				if section != want {
+					t.Fatalf("Base = %q, want %q", section, want)
+				}
+				if strings.Contains(text, "직전 턴에 읽은 이 파일들의 내용은 지금과 다를 수 있다.") {
+					t.Fatal("old base wording remains", text)
 				}
 			}
 		})
