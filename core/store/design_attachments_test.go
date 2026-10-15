@@ -21,6 +21,53 @@ func designPNG(t *testing.T, width, height int) []byte {
 	return b.Bytes()
 }
 
+func TestStoreDesignInputReadback(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	chat, turn := newDesignChat(t, s, "input", at)
+	run := fieldRun(t, s, "design", "", true)
+	designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
+	designError(t, s.AnswerDesignTurn(ctx, turn, run, "published", DesignTurnMeta{}, at), nil)
+	state, err := s.DesignInputState(ctx, chat)
+	designError(t, err, nil)
+	// The reply is durable, but file cleanup still owns an open run.
+	if state.CurrentRun != run || state.QueuePaused || state.RegisteringTurnID != nil || state.LastDesignTurnID == nil || *state.LastDesignTurnID != turn {
+		t.Fatal(state)
+	}
+	designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+	state, err = s.DesignInputState(ctx, chat)
+	designError(t, err, nil)
+	if state.CurrentRun != 0 {
+		t.Fatal(state)
+	}
+	_, err = s.DesignInputState(ctx, 9999)
+	designError(t, err, sql.ErrNoRows)
+}
+
+func TestStoreFindDesignOriginalRequest(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	chat, accepted := queuedTurn(t, s, "original")
+	current, err := s.EditDesignQueue(ctx, chat, accepted.ID, 0, DesignTurnInput{Text: "edited", Model: "different"}, at)
+	designError(t, err, nil)
+	original := queueInput("original")
+	original.Model = "newly resolved default"
+	found, err := s.FindDesignRequest(ctx, chat, 0, "", original)
+	designError(t, err, nil)
+	if !reflect.DeepEqual(found, current) {
+		t.Fatal(found, current)
+	}
+	original.Text = current.Text
+	_, err = s.FindDesignRequest(ctx, chat, 0, "", original)
+	designError(t, err, ErrDesignRequestChanged)
+	original.RequestID = ""
+	original.Mode = "send"
+	_, err = s.FindDesignRequest(ctx, chat, 0, "", original)
+	designError(t, err, sql.ErrNoRows)
+}
+
 func TestStoreDesignAttachments(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

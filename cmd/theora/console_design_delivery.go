@@ -1,0 +1,125 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type designInput struct {
+	Chat           int64           `json:"chat"`
+	Text           string          `json:"text"`
+	Model          json.RawMessage `json:"model"`
+	Mode           string          `json:"mode"`
+	RequestID      string          `json:"request_id"`
+	AcceptsChoices bool            `json:"accepts_choices"`
+	Attachments    []struct {
+		Name string `json:"name"`
+		Mime string `json:"mime"`
+		Data []byte `json:"data"`
+	} `json:"attachments"`
+}
+
+func (in designInput) turnInput(answer bool) (store.DesignTurnInput, error) {
+	input := store.DesignTurnInput{Text: in.Text, Mode: in.Mode, RequestID: in.RequestID, RequestedModel: in.Model, AcceptsChoices: in.AcceptsChoices}
+	for _, a := range in.Attachments {
+		input.Attachments = append(input.Attachments, store.DesignAttachment{Name: a.Name, Mime: a.Mime, Data: a.Data})
+	}
+	if in.Chat < 0 || len(in.Text) > 32768 || (!answer && strings.TrimSpace(in.Text) == "" && len(in.Attachments) == 0) {
+		return input, errors.New("메시지는 text 또는 첨부가 있어야 하며 text는 32 KiB 이하입니다")
+	}
+	if in.Mode != "" && in.Mode != "send" && in.Mode != "queue" && in.Mode != "steer" {
+		return input, errors.New("mode는 queue 또는 steer여야 합니다")
+	}
+	if (in.Mode == "queue" || in.Mode == "steer" || answer) && strings.TrimSpace(in.RequestID) == "" {
+		return input, errors.New("request_id가 필요합니다")
+	}
+	return input, nil
+}
+
+func (c *consoleControl) designDeliveryResult(ctx context.Context, s *store.Store, chat int64, d store.DesignDelivery, err error) (consoleRow, int, error) {
+	if err != nil {
+		return designWriteError(ctx, s, chat, err)
+	}
+	stopping, err := designStopping(ctx, s, []store.DesignTurn{d.DesignTurn})
+	if err != nil {
+		return nil, 500, err
+	}
+	row, err := designTurnRow(d.DesignTurn, stopping[d.RunID])
+	if err != nil {
+		return nil, 500, err
+	}
+	designDeliveryFields(row, d)
+	c.wakeSettings(c.wake)
+	return consoleRow{"chat": d.ChatID, "turn": d.ID, "input": row}, 200, nil
+}
+
+func designDeliveryFields(row consoleRow, d store.DesignDelivery) {
+	row["delivery"], row["edit_version"], row["request_id"] = d.Delivery, d.EditVersion, d.RequestID
+	row["previous_turn_id"], row["source_turn_id"] = d.PreviousTurnID, d.SourceTurnID
+}
+
+func (c *consoleControl) designQueue(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+	var in struct {
+		designInput
+		Turn    int64  `json:"turn"`
+		Version *int64 `json:"edit_version"`
+	}
+	if err := decodeConsole(data, &in); err != nil {
+		return nil, 400, err
+	}
+	if in.Chat <= 0 || in.Turn <= 0 || in.Version == nil || *in.Version < 0 {
+		return nil, 400, errors.New("chat, turn, edit_version을 확인하세요")
+	}
+	var d store.DesignDelivery
+	var err error
+	switch path {
+	case "/design/queue/edit":
+		var input store.DesignTurnInput
+		input, err = in.turnInput(false)
+		if err != nil {
+			return nil, 400, err
+		}
+		var code int
+		input.Model, code, err = c.designInputModel(ctx, in.Model, s, in.Chat)
+		if err != nil {
+			return nil, code, err
+		}
+		d, err = s.EditDesignQueue(ctx, in.Chat, in.Turn, *in.Version, input, c.now())
+	case "/design/queue/cancel":
+		d, err = s.CancelDesignQueue(ctx, in.Chat, in.Turn, *in.Version, c.now())
+	case "/design/queue/now":
+		d, err = s.PromoteDesignQueue(ctx, in.Chat, in.Turn, *in.Version, c.now())
+	}
+	return c.designDeliveryResult(ctx, s, in.Chat, d, err)
+}
+
+func (c *consoleControl) checkDesignModel(role config.Role, roles map[string][]config.Role) error {
+	savedEffort, savedTier := false, false
+	for _, r := range consoleRoleEntries(roles) {
+		if r.Provider == role.Provider && r.Model == role.Model {
+			savedEffort = savedEffort || r.Effort == role.Effort
+			savedTier = savedTier || r.ServiceTier == role.ServiceTier
+		}
+	}
+	caps := c.listed[role.Provider].Capabilities[role.Model]
+	levels := caps.ReasoningEfforts
+	if levels == nil {
+		levels = map[string][]string{"codex": {"low", "medium", "high", "xhigh"}, "claude": {"low", "medium", "high"}, "xai": {"low", "high"}}[role.Provider]
+	}
+	if !savedEffort && !containsAccount(levels, role.Effort) {
+		return errors.New("모델 provider와 effort를 확인하세요")
+	}
+	tierOK := role.ServiceTier == "" || role.ServiceTier == "default" || savedTier
+	for _, tier := range caps.ServiceTiers {
+		tierOK = tierOK || tier.ID == role.ServiceTier
+	}
+	if !tierOK {
+		return errors.New("이 모델에서 확인되지 않은 service_tier입니다")
+	}
+	return nil
+}

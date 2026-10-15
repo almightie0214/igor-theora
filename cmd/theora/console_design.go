@@ -30,6 +30,12 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 	if path == "/design/stop" {
 		return c.designStop(ctx, data, s)
 	}
+	if strings.HasPrefix(path, "/design/queue/") {
+		return c.designQueue(ctx, path, data, s)
+	}
+	if path == "/design/choice/answer" {
+		return c.designChoiceAnswer(ctx, data, s)
+	}
 	return c.designRegister(ctx, data, s)
 }
 
@@ -44,7 +50,7 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.GoalID != "" {
 		status = "등록됨"
 	}
-	return consoleRow{"id": c.ID, "title": c.Title, "draft_id": c.DraftID, "draft_title": c.DraftTitle, "revision": c.Revision, "pending": c.Pending, "error": c.Error, "goal_id": c.GoalID, "goal_seq": c.GoalSeq, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	return consoleRow{"id": c.ID, "title": c.Title, "draft_id": c.DraftID, "draft_title": c.DraftTitle, "revision": c.Revision, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "goal_id": c.GoalID, "goal_seq": c.GoalSeq, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
 func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
@@ -57,6 +63,11 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 		}
 		return consoleRow{"chats": rows}, err, consoleErrorCode(err)
 	}
+	return consoleDesignDetail(r, s)
+}
+
+func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
+	ctx := r.Context()
 	id, ok := designAddress(r.URL.Path, "/api/design/")
 	if !ok {
 		return nil, errors.New("not found"), 404
@@ -77,11 +88,17 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 	uncached, cached, output := 0, 0, 0
 	var used, window, contextTurn int64
 	contextModel := ""
-	for _, t := range turns {
+	deliveries, err := s.DesignDeliveries(ctx, id)
+	if err != nil {
+		return nil, err, 500
+	}
+	for _, d := range deliveries {
+		t := d.DesignTurn
 		row, err := designTurnRow(t, stopping[t.RunID])
 		if err != nil {
 			return nil, err, 500
 		}
+		designDeliveryFields(row, d)
 		rows = append(rows, row)
 		cleaning = cleaning || stopping[t.RunID]
 		uncached += t.Uncached
@@ -99,7 +116,12 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 			return nil, err, 500
 		}
 	}
+	state, err := s.DesignInputState(ctx, id)
+	if err != nil {
+		return nil, err, 500
+	}
 	chat := designChatRow(c)
+	chat["queue_paused"], chat["registering_turn_id"], chat["last_design_turn_id"], chat["current_run"] = state.QueuePaused, state.RegisteringTurnID, state.LastDesignTurnID, state.CurrentRun
 	chat["stopping"] = cleaning
 	chat["uncached"], chat["cached"], chat["output"] = uncached, cached, output
 	chat["context_used"], chat["context_window"] = used, window
@@ -119,6 +141,10 @@ func designTurnRow(t store.DesignTurn, stopping bool) (consoleRow, error) {
 		attachments = append(attachments, consoleRow{"id": a.ID, "name": a.Name, "mime": a.Mime, "size": a.Size})
 	}
 	row := consoleRow{"id": t.ID, "kind": t.Kind, "text": t.Text, "created_at": t.CreatedAt, "answer": t.Answer, "answered_at": t.AnsweredAt, "error": t.Error, "run_id": t.RunID, "stopping": stopping, "uncached": t.Uncached, "cached": t.Cached, "output": t.Output, "model": model, "answered_model": t.AnsweredModel, "context_used": t.ContextUsed, "context_window": t.ContextWindow, "attachments": attachments}
+	row["accepts_choices"] = t.AcceptsChoices
+	if len(t.Decision) != 0 {
+		row["decision"] = t.Decision
+	}
 	if t.DraftAction != nil {
 		row["draft_action"] = t.DraftAction
 	}
@@ -133,6 +159,10 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	switch {
 	case err == nil:
 		return nil, 200, nil
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, 404, errors.New("not found")
+	case errors.Is(err, store.ErrDesignRequestChanged), errors.Is(err, store.ErrDesignQueueChanged), errors.Is(err, store.ErrDesignChoicePending), errors.Is(err, store.ErrDesignChoiceStale), errors.Is(err, store.ErrDesignTurnChatMismatch):
+		return nil, 409, err
 	case errors.Is(err, store.ErrDesignChatRegistered):
 		return nil, 409, errors.New("이미 등록된 대화입니다")
 	case errors.Is(err, store.ErrDesignRegistering):
@@ -156,54 +186,36 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 
 // Admission and cleanup of old UI registration markers share the instance lock.
 func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
-	var input struct {
-		Chat  int64  `json:"chat"`
-		Text  string `json:"text"`
-		Model *struct {
-			Provider string `json:"provider"`
-			Model    string `json:"model"`
-			Effort   string `json:"effort"`
-		} `json:"model"`
-		Attachments []struct {
-			Name string `json:"name"`
-			Mime string `json:"mime"`
-			Data []byte `json:"data"`
-		} `json:"attachments"`
-	}
+	var input designInput
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if input.Chat < 0 || strings.TrimSpace(input.Text) == "" || len(input.Text) > 32768 {
-		return nil, 400, errors.New("메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다")
+	turnInput, err := input.turnInput(false)
+	if err != nil {
+		return nil, 400, err
 	}
-	turnInput := store.DesignTurnInput{Text: input.Text}
-	for _, a := range input.Attachments {
-		turnInput.Attachments = append(turnInput.Attachments, store.DesignAttachment{Name: a.Name, Mime: a.Mime, Data: a.Data})
+	prior, err := s.FindDesignRequest(ctx, input.Chat, 0, "", turnInput)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
 	}
-	if designConfirmationInput(input.Text) {
+	if (input.Mode == "" || input.Mode == "send") && designConfirmationInput(input.Text) {
 		return c.designDecision(ctx, s, input.Chat, turnInput)
 	}
-	if input.Model != nil {
-		model, code, err := c.designModel(ctx, config.Role{Provider: input.Model.Provider, Model: input.Model.Model, Effort: input.Model.Effort})
-		if err != nil {
-			return nil, code, err
-		}
-		turnInput.Model = model
+	model, code, err := c.designInputModel(ctx, input.Model, s, input.Chat)
+	if err != nil {
+		return nil, code, err
 	}
+	turnInput.Model = model
 	c.mu.Lock()
-	chat, turn, err := s.AddDesignTurn(ctx, input.Chat, turnInput, c.now())
+	turn, err := s.AcceptDesignTurn(ctx, input.Chat, turnInput, c.now())
 	if errors.Is(err, store.ErrDesignRegistering) {
 		err = s.CancelDesignRegistration(ctx, input.Chat)
 		if err == nil {
-			chat, turn, err = s.AddDesignTurn(ctx, input.Chat, turnInput, c.now())
+			turn, err = s.AcceptDesignTurn(ctx, input.Chat, turnInput, c.now())
 		}
 	}
 	c.mu.Unlock()
-	if err != nil {
-		return designWriteError(ctx, s, input.Chat, err)
-	}
-	c.wakeSettings(c.wake)
-	return consoleRow{"chat": chat, "turn": turn}, 200, nil
+	return c.designDeliveryResult(ctx, s, input.Chat, turn, err)
 }
 
 func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.Store) {
@@ -232,10 +244,6 @@ func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.St
 }
 
 func (c *consoleControl) designModel(ctx context.Context, role config.Role) (string, int, error) {
-	levels := map[string][]string{"codex": {"low", "medium", "high", "xhigh"}, "claude": {"low", "medium", "high"}, "xai": {"low", "high"}}
-	if !containsAccount(levels[role.Provider], role.Effort) {
-		return "", 400, errors.New("모델 provider와 effort를 확인하세요")
-	}
 	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return "", 500, err
@@ -243,9 +251,7 @@ func (c *consoleControl) designModel(ctx context.Context, role config.Role) (str
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	// The menu queries live models too; validate against the current provider list.
-	if _, err := c.queryModels(ctx, role.Provider); err != nil {
-		return "", 500, fmt.Errorf("모델 목록을 조회하지 못했습니다: %w", err)
-	}
+	_, lookupErr := c.queryModels(ctx, role.Provider)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	roles := consoleRoleLists(cfg.Roles)
@@ -255,14 +261,26 @@ func (c *consoleControl) designModel(ctx context.Context, role config.Role) (str
 			found = true
 		}
 	}
+	if err := c.checkDesignModel(role, roles); err != nil {
+		return "", 400, err
+	}
 	if !found {
+		if lookupErr != nil {
+			return "", 500, fmt.Errorf("모델 목록을 조회하지 못했습니다: %w", lookupErr)
+		}
 		return "", 400, errors.New("목록에 없는 모델입니다")
 	}
-	role.ContextTokens = designWindow(role, roles, c.catalog)
+	requestedWindow := role.ContextTokens
+	role.ContextTokens = 0
+	window := designWindow(role, roles, c.catalog)
+	if requestedWindow != 0 && requestedWindow != window {
+		return "", 400, errors.New("context_tokens가 모델 창과 일치하지 않습니다")
+	}
+	role.ContextTokens = window
 	if role.ContextTokens <= 0 {
 		return "", 400, errors.New("이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요")
 	}
-	data, err := json.Marshal(consoleRow{"provider": role.Provider, "model": role.Model, "effort": role.Effort, "context_tokens": role.ContextTokens})
+	data, err := json.Marshal(role)
 	if err != nil {
 		return "", 500, err
 	}
