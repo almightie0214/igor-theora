@@ -56,7 +56,7 @@ func TestConsoleDesignReading(t *testing.T) {
 	requireConsoleText(t, d, "scrollHeight-top-thread.clientHeight<40", "data-message=\"${t.id}:user\"", "data-message=\"${t.id}:answer\"", "getBoundingClientRect().bottom>edge", "position.key", "position.offset", "Math.max(0,Math.min(top,thread.scrollHeight-thread.clientHeight))")
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
 	requireConsoleSequence(t, draw, "await Promise.all", "if(!valid())return", "const sameChat=chatID===id&&!entering", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "updateContents(root,list,id,engine,valid,position,sameChat)", "mountProgress(root,engine,valid)", "else watchReading(root,position)")
-	requireConsoleText(t, draw, "{bottom:true,top:0}", "if(!sameChat)", "progress.clear()", "paintContext()", "paintEffort();paintContext()")
+	requireConsoleText(t, draw, "{bottom:true,top:0}", "if(!sameChat)", "progress.clear()", "paintContext()", "bindModels()")
 	requireConsoleSequence(t, draw, "const logTops=", ".design-progress-log,.event-detail", "node.scrollTop", "put(root.querySelector('.design-messages'),content.messages)", "mountProgress(root,engine,valid)", "for(const {node,top} of logTops)node.scrollTop=top")
 	watch := consoleTextSection(t, d, "function watchReading(", "function paintContext(")
 	requireConsoleText(t, watch, "new ResizeObserver(adjust)", ".design-messages", ".design-input", "new MutationObserver(", "!thread.isConnected", "sizes.disconnect()", "leaving.disconnect()", "removeEventListener('scroll'", "removeEventListener('load'", "addEventListener('load',adjust,true)", "Math.abs(thread.scrollTop-readingApplied)<1", "reading=captureReading(thread)")

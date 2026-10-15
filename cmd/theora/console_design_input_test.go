@@ -28,7 +28,7 @@ func TestConsoleDesignInputDOM(t *testing.T) {
 	put := consoleTextSection(t, d, "function put(", "function applyReading()")
 	requireConsoleSequence(t, put, "if(node.designHTML===html)return", "node.innerHTML=html;node.designHTML=html")
 	models := consoleTextSection(t, d, "function paintModels()", "async function loadModels()")
-	requireConsoleText(t, models, "if(select.designHTML!==options){put(select,options);select.value=selected;}", "put(select,levels.map", "select.disabled=!selected")
+	requireConsoleText(t, models, "select.value=selected;select.textContent=", "paintEffort();paintContext()", "range.disabled=!levels.length||index<0", "put($('design-effort-ticks'),levels.map")
 	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
 	requireConsoleSequence(t, mount, "let slot=root.querySelector", "let p=progress.get(t.id)", "if(!slot&&!p?.node.isConnected)", "if(!slot&&p.runID!==t.run_id)slot=p.node", "if(!p||p.runID!==t.run_id)", "p.turn=t;if(slot)slot.replaceWith(p.node)", "if(pending||p.final)loadProgress(t.id,p)")
 }

@@ -8,7 +8,8 @@ import (
 func TestConsoleDesignControls(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	compose := consoleTextSection(t, d, "function composer()", "function chatBadge(")
-	requireConsoleSequence(t, compose, `class="design-compose-entry"`, `id="design-attach"`, `id="design-text"`, `id="design-send"`, `class="design-compose-tools"`, `class="design-model-tools"`, `id="design-model"`, `id="design-effort"`)
+	requireConsoleSequence(t, compose, `class="design-compose-entry"`, `id="design-attach"`, `id="design-text"`, `id="design-send"`, `class="design-compose-tools"`, `class="design-model-tools"`, `id="design-fast"`, `id="design-model"`, `id="design-model-search"`, `id="design-model-list"`, `id="design-effort"`, `id="design-reasoning"`)
+	requireConsoleText(t, compose, `aria-haspopup="listbox"`, `role="combobox"`, `role="listbox"`, `type="range" min="0" step="1"`, `aria-describedby="design-fast-note"`)
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
 	requireConsoleText(t, draw, "paintSend()", "onclick=()=>pendingTurn()?stop():send()", "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()", "mountProgress(root,engine,valid)")
 	if strings.Contains(draw, "event.preventDefault();stop()") || strings.Contains(d, "design-draft-close") {

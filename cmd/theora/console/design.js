@@ -18,13 +18,13 @@ function localTime(at) {
 const icon=path=>`<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="${path}"/></svg>`;
 const panelIcon=icon('M14 3v18 M3 3h18v18H3z');
 const accept='image/png,image/jpeg,text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml,.sql,.css,.html,.txt,.log';
-const efforts={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']};
+const effortOrder=['low','medium','high','xhigh','max','ultra'];
 const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB';
 function attachments(items) {
  return (items||[]).map(a=>`<a class="design-file" href="/api/design/attachment/${a.id}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="/api/design/attachment/${a.id}" alt="${V.esc(a.name)}" height="96">`:''}<span>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
- return `<div class="design-compose"><div id="design-files" class="design-files"></div><div class="design-compose-entry"><button id="design-attach" class="icon-btn" title="파일 첨부" aria-label="파일 첨부">${icon('M12 5v14 M5 12h14')}</button><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)" hidden>${icon('M12 19V5 M5 12l7-7 7 7')}</button></div></div><div class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden><div class="design-model-tools"><select id="design-model" aria-label="모델"></select><select id="design-effort" aria-label="추론 강도"></select></div></div>`;
+ return `<div class="design-compose"><div id="design-files" class="design-files"></div><div class="design-compose-entry"><button id="design-attach" class="icon-btn" title="파일 첨부" aria-label="파일 첨부">${icon('M12 5v14 M5 12h14')}</button><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)" hidden>${icon('M12 19V5 M5 12l7-7 7 7')}</button></div></div><div class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden><div class="design-model-tools"><button id="design-fast" aria-label="Fast" aria-pressed="false" aria-describedby="design-fast-note">ϟ</button><div class="design-model-pick"><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><div id="design-model-menu" hidden><input id="design-model-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><input id="design-effort" type="hidden"><div class="design-reasoning"><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><div id="design-effort-labels" aria-hidden="true"></div><small id="design-effort-note"></small></div><small id="design-fast-note"></small><small id="design-model-note" role="status"></small></div></div>`;
 }
 function chatBadge(c) {
  const tone=c.goal_id?'done':c.pending?'running':c.error?'blocked':'pending';
@@ -91,7 +91,7 @@ function restoreReading(thread,position) {
 // One console owns the current draft and outstanding chat actions.
 export function create(get,post,navigate,fail,reload,drawLogRun) {
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
- let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',files=[],adding=Promise.resolve(),fileError='',draftState=null;
+ let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  const progress=new Map();
  let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
@@ -162,6 +162,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    chatID=id;files=[];fileError='';progress.clear();
    const last=data?.turns?.at(-1)?.model;
    selected=last?last.provider+':'+last.model:'';effort=last?.effort||'high';
+   tier=last?.service_tier||'';contextTokens=last?.context_tokens||0;
   }
   // Capture after the reads, without touching the connected composer.
   const position=sameChat?captureReading($('design-thread')):{bottom:true,top:0};
@@ -192,8 +193,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   $('design-send').onclick=()=>pendingTurn()?stop():send();
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
-  $('design-model').onchange=()=>{selected=$('design-model').value;effort='high';paintEffort();paintContext();};
-  $('design-effort').onchange=()=>{effort=$('design-effort').value;};
+  bindModels();
   paintFiles();resizeText();
  }
  function updateContents(root,list,id,engine,valid,position,sameChat) {
@@ -310,12 +310,93 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const input=$('design-text');if(!input)return;
   paintSend();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,140)+'px';
  });}
+ function currentModel() {
+  const first=settings?.roles.designer?.[0];
+  if(!selected)return first||{};
+  const colon=selected.indexOf(':');
+  return {provider:selected.slice(0,colon),model:selected.slice(colon+1),effort,service_tier:tier,context_tokens:contextTokens};
+ }
+ function modelCapability(m=currentModel()) {
+  const items=models||settings?.models;
+  if(items?.status?.[m.provider]?.ok===false)return {};
+  const found=items?.[m.provider]?.find(item=>item.id===m.model);
+  return found?.capability_lookup_failed?{}:found||{};
+ }
+ const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
+ const fastTier=c=>c.service_tiers?.find(t=>t.id==='priority'||t.name?.toLowerCase()==='fast');
+ function editModel() {
+  if(selected)return;
+  const m=currentModel();if(!m.model)return;
+  selected=m.provider+':'+m.model;effort=m.effort||'';tier=m.service_tier||'';contextTokens=m.context_tokens||0;
+ }
+ function chooseModel(value) {
+  const previous=currentModel();selected=value;
+  const colon=value.indexOf(':'),provider=value.slice(0,colon),model=value.slice(colon+1);
+  const saved=Object.values(settings.roles).flat().find(r=>r.provider===provider&&r.model===model);
+  const c=modelCapability({provider,model}),levels=modelLevels(c);
+  const stored=saved||(previous.provider===provider&&previous.model===model?previous:{});
+  effort=stored.effort||(Array.isArray(c.reasoning_efforts)?previous.effort:'')||'';
+  tier=stored.service_tier||(Array.isArray(c.service_tiers)?previous.service_tier:'')||'';
+  contextTokens=stored.context_tokens||c.context_tokens||0;
+  let changed=Array.isArray(c.reasoning_efforts)&&!!previous.effort&&!levels.includes(previous.effort);
+  if(Array.isArray(c.reasoning_efforts)&&!levels.includes(effort)) {effort=levels.includes('high')?'high':levels[0]||'';changed=true;}
+  if(Array.isArray(c.service_tiers)&&tier&&tier!=='default'&&!c.service_tiers.some(t=>t.id===tier)) {tier='default';changed=true;}
+  $('design-model-note').textContent=changed?'이 모델의 지원에 맞춰 다음 전송 설정을 기본값으로 바꿨습니다.':'';
+  paintModels();modelMenu(false);
+ }
+ function modelMenu(open) {
+  $('design-model-menu').hidden=!open;$('design-model').setAttribute('aria-expanded',String(open));
+  if(open){$('design-model-search').value='';paintModelList();$('design-model-search').focus();}
+ }
+ function bindModels() {
+  const button=$('design-model'),search=$('design-model-search'),picker=button.parentElement;
+  button.onclick=()=>modelMenu($('design-model-menu').hidden);
+  button.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();modelMenu(true);}};
+  picker.addEventListener('focusout',event=>{if(!picker.contains(event.relatedTarget))modelMenu(false);});
+  search.oninput=()=>{modelIndex=0;paintModelList();};
+  search.onkeydown=event=>{
+   if(event.isComposing)return;
+   if(event.key==='Escape'){event.preventDefault();modelMenu(false);button.focus();return;}
+   const options=$('design-model-list').querySelectorAll('[role=option]');
+   if(!options.length)return;
+   if(['ArrowDown','ArrowUp','Home','End','Enter'].includes(event.key))event.preventDefault();
+   if(event.key==='Enter'){chooseModel(options[modelIndex].dataset.value);button.focus();return;}
+   if(event.key==='ArrowDown')modelIndex=(modelIndex+1)%options.length;
+   if(event.key==='ArrowUp')modelIndex=(modelIndex+options.length-1)%options.length;
+   if(event.key==='Home')modelIndex=0;
+   if(event.key==='End')modelIndex=options.length-1;
+   markModelOption();
+  };
+  $('design-reasoning').oninput=()=>{
+   const c=modelCapability(),levels=modelLevels(c),value=levels[Number($('design-reasoning').value)];
+   if(!value||$('design-reasoning').disabled)return;
+   editModel();effort=value;paintModels();
+  };
+  $('design-fast').onclick=()=>{
+   const fast=fastTier(modelCapability());if(!fast||$('design-fast').disabled)return;
+   editModel();tier=tier===fast.id?'default':fast.id;paintModels();
+  };
+ }
+ function paintModelList() {
+  const query=$('design-model-search').value.toLowerCase(),list=$('design-model-list');
+  const options=modelOptions.filter(o=>o.label.toLowerCase().includes(query));
+  put(list,options.map((o,i)=>`<button id="design-model-option-${i}" role="option" tabindex="-1" data-value="${V.esc(o.value)}" aria-selected="${o.value===selected}">${V.esc(o.label)}</button>`).join('')||'<p>일치하는 모델 없음</p>');
+  for(const option of list.querySelectorAll('[role=option]'))option.onclick=()=>{chooseModel(option.dataset.value);$('design-model').focus();};
+  modelIndex=Math.max(0,Math.min(modelIndex,options.length-1));markModelOption();
+ }
+ function markModelOption() {
+  const options=$('design-model-list').querySelectorAll('[role=option]'),active=options[modelIndex];
+  for(const option of options)option.classList.toggle('active',option===active);
+  const search=$('design-model-search');
+  if(active){search.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
+  else search.removeAttribute('aria-activedescendant');
+ }
  function paintModels() {
-  const select=$('design-model');if(!select)return;
+  const select=$('design-model');if(!select||!settings)return;
   const configured=new Set(Object.values(settings.roles).flat().map(r=>r.provider+':'+r.model));
   const shown=settings.models_shown||[],items=models||settings.models;
   const first=settings.roles.designer?.[0];
-  let options=`<option value="">기본 (${V.esc(first?.model||'')})</option>`;
+  modelOptions=[{value:'',label:`기본 (${first?.model||'역할 미설정'})`}];
   for(const provider of ['codex','claude','xai']) {
    const names=new Set((items[provider]||[]).map(m=>m.id));
    for(const r of Object.values(settings.roles).flat())if(r.provider===provider)names.add(r.model);
@@ -323,23 +404,39 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    for(const model of [...names].sort()) {
     const key=provider+':'+model;
     if(shown.length&&!shown.includes(key)&&!configured.has(key)&&key!==selected)continue;
-    options+=`<option value="${V.esc(key)}">${V.esc(provider+' / '+model)}</option>`;
+    modelOptions.push({value:key,label:provider+' / '+model});
    }
   }
-  if(select.designHTML!==options){put(select,options);select.value=selected;}
+  select.value=selected;select.textContent=modelOptions.find(o=>o.value===selected)?.label||selected;
+  if(!$('design-model-menu').hidden)paintModelList();
   paintEffort();paintContext();
  }
  function paintEffort() {
   const select=$('design-effort');if(!select)return;
-  const levels=efforts[selected.split(':')[0]]||['low','medium','high'];
-  if(!levels.includes(effort))effort='high';
-  put(select,levels.map(e=>`<option ${e===effort?'selected':''}>${e}</option>`).join(''));
-  select.disabled=!selected;
+  const m=currentModel(),c=modelCapability(m),levels=modelLevels(c),range=$('design-reasoning');
+  const known=Array.isArray(c.reasoning_efforts),index=levels.indexOf(m.effort),fast=fastTier(c);
+  // Keep a stored unsupported/unknown selection visible; only model changes reset it.
+  select.value=m.effort||'';select.disabled=!selected;
+  range.max=String(Math.max(0,levels.length-1));range.value=String(Math.max(0,index));
+  range.disabled=!levels.length||index<0;
+  range.setAttribute('aria-valuetext',`${m.effort||'선택 없음'}${!known?' · 지원 미확인':index<0?' · 지원 목록에 없음':''}`);
+  put($('design-effort-ticks'),levels.map((e,i)=>`<option value="${i}" label="${e}"></option>`).join(''));
+  put($('design-effort-labels'),levels.map(e=>`<span>${e}</span>`).join(''));
+  $('design-effort-note').textContent=range.getAttribute('aria-valuetext');
+  const button=$('design-fast'),on=!!m.service_tier&&m.service_tier!=='default';
+  button.disabled=!fast;button.setAttribute('aria-pressed',String(on));
+  const reason=fast?'Fast: 추가 사용량이 생길 수 있습니다.':Array.isArray(c.service_tiers)?'Fast 미지원':'Fast 지원 미확인';
+  button.title=reason;$('design-fast-note').textContent=reason+(on&&!fast?` · 저장 선택 ${m.service_tier}`:'');
+  $('design-model').designModel={...m,service_tier:m.service_tier||'default',context_tokens:m.context_tokens||c.context_tokens||0};
  }
  async function loadModels() {
   if(modelsRequested)return;modelsRequested=true;
   const round=modelRound;
-  try {const fresh=await get('/api/settings/models');if(round!==modelRound)return;models=fresh;paintModels();}catch(error){if(round===modelRound)fail(error);}
+  try {const fresh=await get('/api/settings/models');if(round!==modelRound)return;models=fresh;paintModels();}catch(error){
+   if(round!==modelRound)return;
+   models={...(models||settings.models),status:Object.fromEntries(['codex','claude','xai'].map(p=>[p,{ok:false}]))};
+   paintModels();fail(error);
+  }
  }
  function paintFiles() {changeReading(()=>{
   if(!$('design-files'))return;
@@ -443,7 +540,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(new TextEncoder().encode(text).length>32768){fileError='메시지는 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
   const payload={chat,text};
-  if(choice){const colon=choice.indexOf(':');payload.model={provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
+  if(choice){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
   sending=true;paintSend();
   try {
    await adding;
