@@ -20,11 +20,12 @@ func fillDesignFields(ctx context.Context, db *sql.DB) (err error) {
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
+	// A referenced root's NULL predecessor is an intentional chain start.
 	for _, query := range []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS design_request_id ON design_turns(request_id) WHERE request_id<>''`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS design_answer_source ON design_turns(source_turn_id) WHERE kind='answer'`,
 		`UPDATE design_turns SET delivery=CASE WHEN answer IS NOT NULL OR error<>'' THEN 'done' WHEN EXISTS(SELECT 1 FROM runs r WHERE r.id=design_turns.run_id AND r.status='running') THEN 'running' ELSE 'ready' END WHERE delivery IN ('ready','running')`,
-		`UPDATE design_turns AS t SET previous_turn_id=(SELECT MAX(p.id) FROM design_turns p WHERE p.chat_id=t.chat_id AND p.id<t.id AND p.kind<>'review' AND ` + designExecutedSQL + `) WHERE previous_turn_id IS NULL AND (t.run_id IS NOT NULL AND (t.answer IS NOT NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=t.run_id AND r.stage IN ('design','design_review'))))`,
+		`UPDATE design_turns AS t SET previous_turn_id=(SELECT MAX(p.id) FROM design_turns p WHERE p.chat_id=t.chat_id AND p.id<t.id AND p.kind<>'review' AND ` + designExecutedSQL + `) WHERE previous_turn_id IS NULL AND NOT EXISTS(SELECT 1 FROM design_turns n WHERE n.chat_id=t.chat_id AND n.previous_turn_id=t.id) AND (t.run_id IS NOT NULL AND (t.answer IS NOT NULL OR EXISTS(SELECT 1 FROM runs r WHERE r.id=t.run_id AND r.stage IN ('design','design_review'))))`,
 		`UPDATE design_chats AS c SET last_design_turn_id=(SELECT MAX(p.id) FROM design_turns p WHERE p.chat_id=c.id AND p.kind<>'review' AND ` + designExecutedSQL + `) WHERE last_design_turn_id IS NULL`,
 	} {
 		if _, err = tx.ExecContext(ctx, query); err != nil {
@@ -50,6 +51,21 @@ func (s *Store) pendingDesignTurns(ctx context.Context, where string) (turns []D
 		return nil, err
 	}
 	return turns, tx.Commit()
+}
+
+// Record the first run link in execution order, never completion or input-id
+// order. Existing run links and explicit predecessors already own their place.
+func recordDesignExecution(ctx context.Context, tx *sql.Tx, id, run int64) error {
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET previous_turn_id=(SELECT last_design_turn_id FROM design_chats WHERE id=design_turns.chat_id) WHERE id=? AND run_id IS NULL AND previous_turn_id IS NULL AND answer IS NULL AND error='' AND kind<>'review' AND EXISTS(SELECT 1 FROM runs WHERE id=? AND stage='design') AND NOT EXISTS(SELECT 1 FROM design_chats WHERE id=design_turns.chat_id AND last_design_turn_id=design_turns.id)`, id, run)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil || n == 0 {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET last_design_turn_id=? WHERE id=(SELECT chat_id FROM design_turns WHERE id=?)`, id, id)
+	return err
 }
 
 // A run or a published answer identifies execution, unlike a pending input or

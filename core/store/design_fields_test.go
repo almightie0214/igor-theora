@@ -287,3 +287,116 @@ func TestDesignOldClientFields(t *testing.T) {
 	_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next normal input"}, at)
 	designError(t, err, nil)
 }
+
+func TestDesignDeliveryProgress(t *testing.T) {
+	for _, mode := range []string{"linked", "answer", "failure"} {
+		t.Run(mode, func(t *testing.T) {
+			ctx, at := context.Background(), designAt()
+			path := filepath.Join(t.TempDir(), "progress.sqlite3")
+			old := oldDesignFields(t, path)
+			chat := fieldChat(t, old)
+			first := fieldTurn(t, old, chat, "", fieldRun(t, old, "design", "", false), "first answer")
+			designError(t, old.Close(), nil)
+			s, err := Open(path)
+			designError(t, err, nil)
+			defer s.Close()
+			assertDesignLast(t, s, chat, first)
+			_, next, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next input"}, at)
+			designError(t, err, nil)
+			run := fieldRun(t, s, "design", "", true)
+			if mode == "linked" {
+				designError(t, s.SetDesignTurnRun(ctx, next, run), nil)
+			}
+			if mode == "failure" {
+				designError(t, s.FailDesignTurn(ctx, next, run, "failed", DesignTurnMeta{}), nil)
+			} else {
+				designError(t, s.AnswerDesignTurnThen(ctx, next, run, "next answer", DesignTurnMeta{}, at, nil), nil)
+			}
+			designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
+			designError(t, s.Close(), nil)
+			s, err = Open(path)
+			designError(t, err, nil)
+			defer s.Close()
+			assertDesignLast(t, s, chat, next)
+			var previous int64
+			designError(t, s.db.QueryRow(`SELECT previous_turn_id FROM design_turns WHERE id=?`, next).Scan(&previous), nil)
+			if previous != first {
+				t.Fatal("wrong execution predecessor", previous, first)
+			}
+		})
+	}
+}
+
+func TestDesignDeliveryOrder(t *testing.T) {
+	ctx, at := context.Background(), designAt()
+	path := filepath.Join(t.TempDir(), "order.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	chat := fieldChat(t, s)
+	lower := fieldTurn(t, s, chat, "", 0, nil)
+	higher := fieldTurn(t, s, chat, "", 0, nil)
+	_, err = s.db.Exec(`UPDATE design_turns SET source_turn_id=? WHERE id=?`, lower, higher)
+	designError(t, err, nil)
+	highRun := fieldRun(t, s, "design", "", true)
+	lowRun := fieldRun(t, s, "design", "", true)
+	// Claim order differs from input-id order. Completion order differs again.
+	designError(t, s.SetDesignTurnRun(ctx, higher, highRun), nil)
+	designError(t, s.SetDesignTurnRun(ctx, higher, highRun), nil)
+	assertDesignLast(t, s, chat, higher)
+	designError(t, s.SetDesignTurnRun(ctx, lower, lowRun), nil)
+	designError(t, s.AnswerDesignTurn(ctx, lower, lowRun, "lower answer", DesignTurnMeta{}, at), nil)
+	designError(t, s.AnswerDesignTurn(ctx, higher, highRun, "higher answer", DesignTurnMeta{}, at), nil)
+	assertDesignLast(t, s, chat, lower)
+	designError(t, s.SetDesignTurnRun(ctx, higher, highRun), ErrDesignTurnNotPending)
+	// Neither a run-less confirmation nor a review changes the designer tail.
+	confirmation := fieldTurn(t, s, chat, "", 0, nil)
+	designError(t, s.AnswerDesignTurn(ctx, confirmation, 0, "confirmation", DesignTurnMeta{}, at), nil)
+	review := fieldTurn(t, s, chat, "review", 0, nil)
+	_, err = s.db.Exec(`UPDATE design_turns SET source_turn_id=? WHERE id=?`, lower, review)
+	designError(t, err, nil)
+	designError(t, s.SetDesignTurnRun(ctx, review, fieldRun(t, s, "design_review", "", true)), nil)
+	designError(t, s.Close(), nil)
+	for i := 0; i < 2; i++ {
+		s, err = Open(path)
+		designError(t, err, nil)
+		defer s.Close()
+		assertDesignLast(t, s, chat, lower)
+		var firstPrevious sql.NullInt64
+		var previous, source int64
+		designError(t, s.db.QueryRow(`SELECT previous_turn_id,source_turn_id FROM design_turns WHERE id=?`, higher).Scan(&firstPrevious, &source), nil)
+		designError(t, s.db.QueryRow(`SELECT previous_turn_id FROM design_turns WHERE id=?`, lower).Scan(&previous), nil)
+		if firstPrevious.Valid || previous != higher || source != lower {
+			t.Fatal("execution order or source changed", firstPrevious, previous, source)
+		}
+		designError(t, s.Close(), nil)
+	}
+}
+
+func TestDesignDeliveryWriteFailure(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	chat := fieldChat(t, s)
+	first := fieldTurn(t, s, chat, "", 0, nil)
+	run := fieldRun(t, s, "design", "", true)
+	_, err := s.db.Exec(`CREATE TRIGGER reject_design_next BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'next rejected'); END`)
+	designError(t, err, nil)
+	if err = s.AnswerDesignTurnThen(ctx, first, run, "answer", DesignTurnMeta{}, at, &DesignTurnNext{Kind: "review", Text: "review"}); err == nil {
+		t.Fatal("expected next insert failure")
+	}
+	var last, previous, linked sql.NullInt64
+	var answer sql.NullString
+	designError(t, s.db.QueryRow(`SELECT last_design_turn_id FROM design_chats WHERE id=?`, chat).Scan(&last), nil)
+	designError(t, s.db.QueryRow(`SELECT previous_turn_id,run_id,answer FROM design_turns WHERE id=?`, first).Scan(&previous, &linked, &answer), nil)
+	if last.Valid || previous.Valid || linked.Valid || answer.Valid {
+		t.Fatal("failed answer committed execution state", last, previous, linked, answer)
+	}
+}
+
+func assertDesignLast(t *testing.T, s *Store, chat, want int64) {
+	var last int64
+	designError(t, s.db.QueryRow(`SELECT last_design_turn_id FROM design_chats WHERE id=?`, chat).Scan(&last), nil)
+	if last != want {
+		t.Fatal("wrong last designer turn", last, want)
+	}
+}

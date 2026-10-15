@@ -32,6 +32,9 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
+	if err = recordDesignExecution(ctx, tx, turn, run); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, text, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn)
 	if err = affected(res, err, "answer design turn"); err != nil {
 		return err
