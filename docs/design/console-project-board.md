@@ -144,7 +144,7 @@ brief — 왜: 현재 상세 패널 CSS가 완료 정보를 숨기며 화면마�
 
 table.js의 열 ID에 드래그와 키보드 크기 조절을 연결한다. 최소 너비·포인터 캡처·취소와 focus/aria를 제공하며 드래그 종료를 태스크 클릭으로 처리하지 않는다. 드래그 중 refresh가 핸들을 제거하지 않게 기존 DOM 갱신과 조율한다. 드래그 종료 및 키보드 조절 확정 때 localStorage에 저장한다. 태스크보드 상태별/Goal별의 같은 열 ID는 너비를 공유하고 완료 표는 독립 키로 저장한다. 재렌더·브라우저 재실행·같은 origin 서버 재시작 후 복원한다. 손상값·비유한/범위 밖 수치·storage 예외에는 기본값을 사용한다. 좁은 화면의 레이아웃이 저장 너비를 덮지 않게 한다.
 
-리뷰 전 필수 완료 조건 테스트: TestConsoleTableSizing 및 Node assert fixture: 최소/최대 경계·숫자 검증·알 수 없는 열·손상 JSON·storage 예외. 실제 DOM에서 drag/키보드→새로고침 복원, cancel/refresh 중 드래그, 클릭 오인 없음, 보드/완료 독립과 narrow→desktop 값 보존을 확인한다.
+리뷰 전 필수 완료 조건 테스트: TestConsoleTableSizing 및 Node assert fixture: 최소/최대 경계·숫자 검증·알 수 없는 열·손상 JSON·storage 예외. 실제 DOM 검증은 기존 TestConsoleTableColumns처럼 임시 프로필의 headless Chromium/Edge에서 실제 console.js·table.js를 실행하고, 페이지 안에서 PointerEvent·KeyboardEvent를 dispatch해 drag/키보드 조절→같은 임시 프로필로 다시 연 페이지에서 복원(브라우저 재실행 사이에 저장값이 남지 않으면 같은 페이지 재렌더 복원으로 확인하고 재실행 복원은 미확인으로 적는다), pointercancel·drag 중 refresh, 클릭 오인 없음, 보드/완료 독립과 narrow→desktop 값 보존을 확인한다. DevTools 원격 연결·자동화 프로토콜은 쓰지 않는다. 합성 pointerId로 setPointerCapture가 실패해도 drag는 계속되며 그 실패는 테스트 원문에 남긴다. OS 실제 포인터 입력과 포인터 캡처 동작은 미확인으로 두고 착륙 뒤 운영자가 확인한다(§0 착륙 뒤 운영 관찰). 리뷰는 이 미확인을 결함으로 보지 않는다.
 
 변경 허용 경로: cmd/theora/console/table.js, cmd/theora/console/console.js, cmd/theora/console/console.css, cmd/theora/console_table_test.go, cmd/theora/console_table_test.mjs, docs/core/design/17-24-console-layout.md.
 
