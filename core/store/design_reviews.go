@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -15,14 +16,24 @@ type DesignTurnNext struct {
 	Kind, Text string
 }
 
-// AnswerDesignTurnThen keeps the reply and the next pending message indivisible.
-// The conditional UPDATE takes writer authority before testing pending state.
-func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text string, meta DesignTurnMeta, at time.Time, next *DesignTurnNext) (err error) {
+func checkDesignReply(text string, meta DesignTurnMeta, next *DesignTurnNext) error {
 	if strings.TrimSpace(text) == "" {
 		return errors.New("design answer must not be empty")
 	}
+	if meta.Decision != nil && (next != nil || !json.Valid(meta.Decision) || string(meta.Decision) == "null") {
+		return errors.New("design question requires a validated decision and no follow-up action")
+	}
 	if next != nil && (next.Kind != "review" && next.Kind != "revise" || strings.TrimSpace(next.Text) == "") {
 		return errors.New("next design turn requires review or revise kind and nonempty text")
+	}
+	return nil
+}
+
+// AnswerDesignTurnThen keeps the reply, decision and next message indivisible.
+// Source initialization takes writer authority before testing admission state.
+func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text string, meta DesignTurnMeta, at time.Time, next *DesignTurnNext) (err error) {
+	if err = checkDesignReply(text, meta, next); err != nil {
+		return err
 	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -32,10 +43,19 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
+	if next != nil {
+		var chat int64
+		if err = tx.QueryRowContext(ctx, `SELECT chat_id FROM design_turns WHERE id=?`, turn).Scan(&chat); err != nil {
+			return err
+		}
+		if err = checkDesignChoice(ctx, tx, chat); err != nil {
+			return err
+		}
+	}
 	if err = recordDesignExecution(ctx, tx, turn, run); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, text, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=? WHERE id=? AND answer IS NULL AND error='' AND (? IS NULL OR (accepts_choices=1 AND kind<>'review'))`, text, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, nullableDesignChoice(meta.Decision), turn, nullableDesignChoice(meta.Decision))
 	if err = affected(res, err, "answer design turn"); err != nil {
 		return err
 	}

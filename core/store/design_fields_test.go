@@ -80,6 +80,12 @@ func TestDesignDeliveryFields(t *testing.T) {
 	failed := fieldTurn(t, old, fieldChat(t, old), "", 0, nil)
 	_, err = old.db.Exec(`UPDATE design_turns SET error='original failure' WHERE id=?`, failed)
 	designError(t, err, nil)
+	// Supply only the new reader's empty choice fields while taking the old
+	// snapshot; drop them again before migration so Open must still add them.
+	for _, definition := range []string{"decision TEXT", "accepts_choices INTEGER NOT NULL DEFAULT 0", "source_turn_id INTEGER"} {
+		_, err = old.db.Exec(`ALTER TABLE design_turns ADD COLUMN ` + definition)
+		designError(t, err, nil)
+	}
 	// Snapshot using the old pending expression before delivery exists.
 	columns := strings.Replace(designChatColumns, " AND t.delivery NOT IN ('cancelled','done','steered')", "", 1)
 	before, err := scanDesignChat(old.db.QueryRow(`SELECT `+columns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, chat))
@@ -88,6 +94,10 @@ func TestDesignDeliveryFields(t *testing.T) {
 	designError(t, err, nil)
 	attachments, err := old.DesignAttachments(ctx, chat)
 	designError(t, err, nil)
+	for _, name := range []string{"decision", "accepts_choices", "source_turn_id"} {
+		_, err = old.db.Exec(`ALTER TABLE design_turns DROP COLUMN ` + name)
+		designError(t, err, nil)
+	}
 	designError(t, old.Close(), nil)
 
 	// Independent connections must both finish initialization, not merely see

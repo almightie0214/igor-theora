@@ -21,7 +21,6 @@ type DesignDelivery struct {
 	DesignTurn
 	Delivery, RequestID          string
 	EditVersion                  int64
-	AcceptsChoices               bool
 	PreviousTurnID, SourceTurnID *int64
 }
 
@@ -184,8 +183,7 @@ const designDispatchCandidate = `SELECT p.id FROM design_turns p JOIN design_cha
  WHERE p.chat_id=t.chat_id AND p.answer IS NULL AND p.error='' AND p.delivery IN ('ready','queued','steer','running')
  AND c.goal_id IS NULL AND c.registering_revision IS NULL AND c.registering_turn_id IS NULL
  AND (c.queue_paused=0 OR p.run_id IS NOT NULL)
- AND NOT EXISTS(SELECT 1 FROM design_turns q WHERE q.chat_id=c.id AND q.decision IS NOT NULL
- AND NOT EXISTS(SELECT 1 FROM design_turns b WHERE b.kind='answer' AND b.source_turn_id=q.id))
+ AND NOT EXISTS(SELECT 1 FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + `)
  ORDER BY CASE WHEN p.run_id IS NOT NULL THEN -1 WHEN p.kind='answer' THEN 0 WHEN p.delivery='steer' THEN 1
  WHEN p.kind IN ('review','revise') THEN 4 WHEN p.delivery='queued' THEN 3 ELSE 2 END,p.id LIMIT 1`
 
@@ -253,7 +251,7 @@ func (s *Store) changeDesignQueue(ctx context.Context, chat, turn, version int64
 		return d, err
 	}
 	defer rollback(tx, &err)
-	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
+	if err = designQueueForWrite(ctx, tx, chat, action); err != nil {
 		return d, err
 	}
 	d, err = designDelivery(ctx, tx, turn)

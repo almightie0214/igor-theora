@@ -26,6 +26,7 @@ type DesignChat struct {
 	Draft                                     []byte
 	RegisteringRevision                       *int64
 	Pending                                   bool
+	PendingChoiceID                           int64
 	CreatedAt, UpdatedAt, RegisteredAt        time.Time
 }
 
@@ -38,6 +39,8 @@ type DesignTurn struct {
 	ContextUsed, ContextWindow int64
 	Attachments                []DesignAttachmentInfo
 	DraftAction                *DraftAction
+	Decision                   json.RawMessage
+	AcceptsChoices             bool
 }
 
 type DesignTurnInput struct {
@@ -50,6 +53,7 @@ type DesignTurnInput struct {
 }
 
 type DesignTurnMeta struct {
+	Decision                   json.RawMessage // Validated by the engine before publication.
 	AnsweredModel              string
 	ContextUsed, ContextWindow int64
 }
@@ -123,6 +127,9 @@ func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignT
 	}
 	c, err := designChatForWrite(ctx, tx, chat)
 	if err != nil {
+		return 0, err
+	}
+	if err := checkDesignChoice(ctx, tx, chat); err != nil {
 		return 0, err
 	}
 	// Queued rows alone do not occupy the composer, especially after Stop.
@@ -293,6 +300,9 @@ func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []by
 	if err != nil {
 		return 0, err
 	}
+	if err = checkDesignChoice(ctx, tx, chat); err != nil {
+		return 0, err
+	}
 	if turn != 0 {
 		if err = pendingDesignTurnForWrite(ctx, tx, chat, turn); err != nil {
 			return 0, err
@@ -312,6 +322,9 @@ func (s *Store) BeginDesignRegistration(ctx context.Context, chat, revision int6
 	defer rollback(tx, &err)
 	c, err := designChatForWrite(ctx, tx, chat)
 	if err != nil {
+		return nil, err
+	}
+	if err = checkDesignChoice(ctx, tx, chat); err != nil {
 		return nil, err
 	}
 	if c.Pending {
@@ -368,16 +381,18 @@ func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]s
 const designChatColumns = `c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),
- COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),'')`
+ COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
+ COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0)`
 
 func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered string
-	err := row.Scan(&c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error)
+	err := row.Scan(&c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID)
 	if err != nil {
 		return c, err
 	}
 	c.Draft = []byte(draft)
+	c.Pending = c.Pending || c.PendingChoiceID != 0
 	for _, entry := range []struct {
 		text   string
 		target *time.Time
@@ -428,7 +443,7 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 }
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -436,8 +451,8 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	turns := []DesignTurn{}
 	for rows.Next() {
 		var t DesignTurn
-		var created, answered, result string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result); err != nil {
+		var created, answered, result, decision string
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)
@@ -450,7 +465,12 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 				return nil, err
 			}
 		}
-		t.DraftAction = designDraftAction(result)
+		if decision != "" {
+			t.Decision = json.RawMessage(decision)
+		}
+		if t.Kind != "answer" && decision == "" {
+			t.DraftAction = designDraftAction(result)
+		}
 		turns = append(turns, t)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
