@@ -52,6 +52,7 @@ func newChoiceChat(t *testing.T, f *fixture) (store.DesignTurn, store.DesignTurn
 }
 
 func TestDesignerChoiceNoDraftAction(t *testing.T) {
+	t.Parallel()
 	for _, action := range []string{"register", "delete", "none"} {
 		t.Run(action, func(t *testing.T) {
 			t.Parallel()
@@ -124,6 +125,7 @@ func checkChoiceQueue(t *testing.T, f *fixture, queued store.DesignTurn) {
 }
 
 func TestDesignerChoicePriority(t *testing.T) {
+	t.Parallel()
 	for _, fresh := range []bool{true, false} {
 		t.Run(map[bool]string{true: "fresh", false: "continued"}[fresh], func(t *testing.T) {
 			t.Parallel()
@@ -166,6 +168,7 @@ func TestDesignerChoicePriority(t *testing.T) {
 }
 
 func TestDesignerChoiceNextQuestion(t *testing.T) {
+	t.Parallel()
 	f := newDesignFixture(t, nil)
 	question, queued := newChoiceChat(t, f)
 	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, "b", store.DesignTurnInput{RequestID: "first-answer", AcceptsChoices: true}, f.clock.Now())
@@ -201,6 +204,7 @@ func checkRejectedChoice(t *testing.T, f *fixture, turn store.DesignTurn, value 
 }
 
 func TestDesignerChoiceResultBoundary(t *testing.T) {
+	t.Parallel()
 	for _, mode := range []string{"old client", "review", "draft action", "invalid", "stopped"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
