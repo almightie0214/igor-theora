@@ -94,6 +94,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  const progress=new Map();
+ let stream=null;
  let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
  const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
@@ -107,6 +108,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   restoreReading(readingThread,reading);
   const next=captureReading(readingThread);next.bottom=reading.bottom;reading=next;
   readingApplied=readingThread.scrollTop;readingHeight=readingThread.scrollHeight;readingView=readingThread.clientHeight;
+  paintStreamJump();
  }
  function changeReading(action) {action();applyReading();}
  function watchReading(root,position) {
@@ -116,14 +118,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const scroll=()=>{
    if(readingHeight!==thread.scrollHeight||readingView!==thread.clientHeight){adjust();return;}
    if(Math.abs(thread.scrollTop-readingApplied)<1)return;
-   reading=captureReading(thread);readingApplied=thread.scrollTop;
+   reading=captureReading(thread);readingApplied=thread.scrollTop;paintStreamJump();
   };
   const sizes=new ResizeObserver(adjust);
   for(const node of [thread,root.querySelector('.design-messages'),root.querySelector('.design-input')])sizes.observe(node);
   const leaving=new MutationObserver(()=>{if(!thread.isConnected)readingClose();});
   leaving.observe(root,{childList:true});
   thread.addEventListener('scroll',scroll);thread.addEventListener('load',adjust,true);
-  readingClose=()=>{sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);readingThread=null;reading=null;};
+  readingClose=()=>{sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);clearInterval(logTimer);progressTimer=null;logTimer=null;readingThread=null;reading=null;};
  }
  function paintContext() {
   const node=$('design-context');if(!node)return;
@@ -214,6 +216,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   for(const {node,top} of logTops)node.scrollTop=top;
   paintContext();
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
+  mountStream(root);
   paintDraft(draftOpen());
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(data.draft,null,2)).catch(fail);
@@ -305,6 +308,111 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(!progressValid()){progressClocks();return;}
    for(const [id,p] of progress)if(needsLog(p))loadProgress(id,p);
   },2000);
+ }
+ function closeStream() {
+  if(!stream)return;
+  stream.source?.close();stream.node.remove();stream.jump.remove();stream=null;
+ }
+ function streamActive(s) {
+  const active=stream===s&&s.thread.isConnected&&chatID===s.chat&&location.pathname==='/design/'+s.chat;
+  if(!active&&stream===s)closeStream();
+  return active;
+ }
+ function mountStream(root) {
+  const turn=data?.turns?.find(t=>t.delivery==='running'&&t.run_id&&!t.answer&&!t.error&&!t.stopping);
+  if(!turn||data.chat.stopping){closeStream();return;}
+  if(stream&&(stream.chat!==chatID||stream.turn!==turn.id||stream.run!==turn.run_id))closeStream();
+  if(!stream) {
+   const node=document.createElement('div');node.className='design-stream';
+   node.innerHTML='<small class="design-stream-status" role="status"></small><div class="design-stream-items"></div><button class="design-stream-jump" hidden>새 응답으로 이동 ↓</button>';
+   stream={chat:chatID,turn:turn.id,run:turn.run_id,node,jump:node.querySelector('button'),root,thread:$('design-thread'),seq:0,request:0,attempt:0,items:new Map(),done:false};
+   const s=stream;
+   s.jump.onclick=()=>{if(streamActive(s)){reading.bottom=true;applyReading();paintStreamJump();}};
+   connectStream(s);
+  }
+  if(!stream.done)changeReading(()=>{
+   root.querySelector(`[data-message="${turn.id}:answer"]`)?.append(stream.node);
+   root.querySelector('.design-heading').append(stream.jump);
+  });
+ }
+ function streamStatus(s,text) {
+  if(streamActive(s))changeReading(()=>{s.node.querySelector('.design-stream-status').textContent=text;});
+ }
+ function paintStreamJump() {
+  if(stream)stream.jump.hidden=stream.done||!!reading?.bottom||!stream.items.size;
+ }
+ function connectStream(s) {
+  streamStatus(s,'실시간 응답 연결 중');
+  try {
+   const source=new EventSource(`/api/design/stream/${s.chat}?turn=${s.turn}&run=${s.run}`);s.source=source;
+   source.onopen=()=>{if(streamActive(s)&&!s.done)streamStatus(s,'실시간 응답 · 미확정');};
+   source.onerror=()=>{
+    if(!streamActive(s)||s.done)return;
+    streamStatus(s,source.readyState===2?'실시간 연결 실패 · 화면을 새로고침해 다시 연결하세요':'실시간 연결 끊김 · 재접속 중 (마지막 표시 유지)');
+   };
+   for(const kind of ['snapshot','update','terminal'])source.addEventListener(kind,event=>{
+    if(!streamActive(s)||s.done)return;
+    try {receiveStream(s,kind,JSON.parse(event.data),Number(event.lastEventId));}
+    catch {source.close();streamStatus(s,'실시간 응답을 읽지 못했습니다 · 화면을 새로고침하세요');}
+   });
+  }catch {streamStatus(s,'실시간 연결 실패 · 화면을 새로고침해 다시 연결하세요');}
+ }
+ function receiveStream(s,kind,value,seq) {
+  if(kind==='terminal') {
+   if(value.chat?.id!==s.chat||!value.turns?.some(t=>t.id===s.turn))return;
+   s.done=true;s.source.close();
+   changeReading(()=>{
+    s.node.remove();s.jump.remove();data={...data,...value};
+    const content=thread(data,engineState);
+    put(s.root.querySelector('.design-messages'),content.messages);
+    put(s.root.querySelector('.design-heading'),content.heading);
+    put(s.root.querySelector('.design-draft'),draftPanel(data,tab));
+    mountProgress(s.root,engineState,progressValid);paintSend();paintContext();paintDraft(draftOpen());
+   });
+   Promise.resolve(reload()).catch(fail);return;
+  }
+  if(value.chat!==s.chat||value.turn!==s.turn||value.run!==s.run||!Number.isSafeInteger(seq)||seq<0)return;
+  if(seq<s.seq||(kind==='update'&&seq===s.seq))return;
+  changeReading(()=>{
+   if(kind==='snapshot') {
+    s.items.clear();s.request=0;s.attempt=0;
+    s.node.querySelector('.design-stream-items').replaceChildren();
+    for(const event of value.items||[])foldStream(s,event,true);
+   }else {
+    for(const event of value.events||[])if(event.seq>s.seq&&event.seq<=seq){foldStream(s,event);s.seq=event.seq;}
+   }
+   s.seq=seq;paintStreamJump();
+  });
+ }
+ function foldStream(s,e,snapshot=false) {
+  const tool=e.kind==='tool';
+  if(!tool) {
+   if(e.request<s.request||(e.request===s.request&&e.attempt<s.attempt))return;
+   if(e.request!==s.request||e.attempt!==s.attempt) {
+    for(const [key,item] of s.items)if(item.kind!=='tool'){item.node.remove();s.items.delete(key);}
+    s.request=e.request;s.attempt=e.attempt;
+   }
+  }
+  const key=tool?'tool:'+e.call_id:`${e.request}:${e.attempt}:${e.kind}:${e.item}`;
+  let item=s.items.get(key);
+  if(e.op==='reset'){item?.node.remove();s.items.delete(key);return;}
+  if(!item) {
+   const node=document.createElement(tool?'details':'div');node.className='design-stream-item';
+   node.innerHTML=tool?'<summary></summary><p>도구 상태만 표시합니다. 상세 기록은 작업 기록에서 확인하세요.</p>':'<small></small><div class="design-stream-text"></div>';
+   item={node,kind:e.kind,text:snapshot?e.text||'':'',name:e.name||'',truncated:false};s.items.set(key,item);
+   s.node.querySelector('.design-stream-items').append(node);
+  }
+  if(tool) {
+   item.name=e.name||item.name;
+   item.node.querySelector('summary').textContent=`${item.name||'도구'} · ${e.op==='tool_result'?'완료':'실행 중'}`;
+   return;
+  }
+  if(e.op==='append'&&!snapshot)item.text+=e.text||'';
+  if(e.op==='begin')item.text=e.text||'';
+  item.truncated=item.truncated||e.truncated||e.op==='truncated';
+  item.node.querySelector('small').textContent=(e.kind==='reply'?'답변 작성 중 · 미확정':'진행 설명')+(item.truncated?' · 미리보기 한도 도달':'');
+  // Partial Markdown is text, never HTML; only the stored answer goes through V.md.
+  item.node.querySelector('.design-stream-text').textContent=item.text;
  }
  function resizeText() {changeReading(()=>{
   const input=$('design-text');if(!input)return;
@@ -527,6 +635,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    const result=await post('/design/stop',target);
    if(result.status===200)stopTarget=target;
    else if(data?.chat.id===chat){fileError=result.error;paintFiles();}
+   if(result.status===200&&stream?.chat===chat&&stream.turn===turn.id){stream.done=true;stream.source?.close();stream.items.clear();stream.node.querySelector('.design-stream-items').replaceChildren();streamStatus(stream,'생성 정지 · 저장 상태 확인 중');}
    if(data?.chat.id===chat&&location.pathname==='/design/'+chat)await reload();
   }catch(error){fail(error);}
   finally{stopping=false;paintSend();}
