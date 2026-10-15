@@ -423,11 +423,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   put($('design-effort-ticks'),levels.map((e,i)=>`<option value="${i}" label="${e}"></option>`).join(''));
   put($('design-effort-labels'),levels.map(e=>`<span>${e}</span>`).join(''));
   $('design-effort-note').textContent=range.getAttribute('aria-valuetext');
-  const button=$('design-fast'),on=!!m.service_tier&&m.service_tier!=='default';
+  const button=$('design-fast'),on=!!fast&&m.service_tier===fast.id;
   button.disabled=!fast;button.setAttribute('aria-pressed',String(on));
   const reason=fast?'Fast: 추가 사용량이 생길 수 있습니다.':Array.isArray(c.service_tiers)?'Fast 미지원':'Fast 지원 미확인';
-  button.title=reason;$('design-fast-note').textContent=reason+(on&&!fast?` · 저장 선택 ${m.service_tier}`:'');
-  $('design-model').designModel={...m,service_tier:m.service_tier||'default',context_tokens:m.context_tokens||c.context_tokens||0};
+  button.title=reason;$('design-fast-note').textContent=reason+(m.service_tier&&m.service_tier!=='default'&&!on?` · 저장 선택 ${m.service_tier}${fast?' (Fast 아님)':''}`:'');
+  $('design-model').designModel={...m,context_tokens:m.context_tokens||c.context_tokens||0};
  }
  async function loadModels() {
   if(modelsRequested)return;modelsRequested=true;

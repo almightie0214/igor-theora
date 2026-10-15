@@ -1,6 +1,12 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -116,6 +122,80 @@ assert.deepEqual(queued[0].model,posted[0].payload.model,'later choices never mu
 assert.ok(posted.every(p=>p.path==='/design/send'),'no per-chat settings writes');
 console.log('model snapshot: selection captured before attachment await, accepted queue unchanged, refusal keeps text/attachment/model and retry, no config writes OK',process.version,process.platform,process.arch);
 `)
+}
+
+func TestConsoleDesignModelFastTier(t *testing.T) {
+	runDesignJS(t, designModelScript(t)+`
+catalog.codex.find(m=>m.id==='six').service_tiers.push({id:'flex',name:'Flex'});
+const saved={provider:'codex',model:'six',effort:'ultra',service_tier:'flex',context_tokens:12345};
+for(const source of ['turn','role']) {
+ config.roles.designer=[{...saved}];posted=[];
+ api.init(config,detail,source==='turn'?saved:null);
+ assert.equal(node('fast').getAttribute('aria-pressed'),'false',source+' flex is not Fast');
+ assert.equal(node('model').designModel.service_tier,'flex');
+ assert.ok(node('fast-note').textContent.includes('저장 선택 flex (Fast 아님)'));
+ node('text').value='retain tier';await api.send();
+ if(source==='turn')assert.equal(posted.at(-1).payload.model.service_tier,'flex');
+ else assert.equal(posted.at(-1).payload.model,undefined,'untouched default role stays inherited');
+ node('fast').onclick();
+ assert.equal(node('fast').getAttribute('aria-pressed'),'true');assert.equal(node('effort').value,'ultra');
+ await api.send();assert.equal(posted.at(-1).payload.model.service_tier,'actual-priority');
+ node('fast').onclick();
+ assert.equal(node('fast').getAttribute('aria-pressed'),'false');assert.equal(node('effort').value,'ultra');
+ await api.send();assert.equal(posted.at(-1).payload.model.service_tier,'default');
+ assert.equal(saved.service_tier,'flex');assert.equal(config.roles.designer[0].service_tier,'flex');
+}
+console.log('Fast tier: saved turn/role flex is off and explained, preserved until click, on uses actual-priority, off uses default, effort unchanged OK',process.version,process.platform,process.arch);
+`)
+}
+
+func TestConsoleDesignModelBlankTier(t *testing.T) {
+	dir, s, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": 123456}}, nil
+	}
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"designer":{"provider":"codex","model":"chosen","effort":"high","context_tokens":123456}}}`)
+	first := postDesignInput(t, h, "/design/send", map[string]any{"text": "saved blank tier"}, 200)
+	designAnswered(t, s, first.Turn, false)
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"designer":{"provider":"codex","model":"other","effort":"high","context_tokens":777}}}`)
+	lookups := 0
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		lookups++
+		return consoleModelList{}, errors.New("catalog unavailable")
+	}
+	saved, err := json.Marshal(map[string]any{"chat": first.Chat, "model": first.Input["model"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := designModelScript(t) + `
+const saved=` + string(saved) + `;
+detail.chat.id=saved.chat;api.init(config,detail,saved.model);
+assert.ok(!Object.values(config.roles).flat().some(m=>m.model===saved.model.model));
+lookupError=true;await api.loadModels();
+assert.equal(node('fast').disabled,true);assert.ok(node('fast-note').textContent.includes('미확인'));
+node('text').value='reuse blank tier';await api.send();
+console.log(JSON.stringify(posted.at(-1).payload));
+`
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "--input-type=module")
+	cmd.Stdin = strings.NewReader(script)
+	output, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("Node snapshot failed: %v\n%s", err, output)
+	}
+	var payload map[string]any
+	if err := json.Unmarshal(output, &payload); err != nil {
+		t.Fatalf("decode JS request: %v\n%s", err, output)
+	}
+	next := postDesignInput(t, h, "/design/send", payload, 200)
+	if lookups != 0 || !reflect.DeepEqual(first.Input["model"], next.Input["model"]) {
+		t.Fatalf("stored blank tier changed or queried catalog: lookups=%d first=%v next=%v", lookups, first.Input, next.Input)
+	}
+	t.Logf("JS request %saccepted by HTTP/store with identical saved model, no current catalog lookup", output)
 }
 
 const designModelDOM = `import assert from 'node:assert/strict';
