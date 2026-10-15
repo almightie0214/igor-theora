@@ -62,8 +62,8 @@ func chatExperiencePage(t *testing.T, e *engine.Engine, f *streamFixture, contro
  const base=` + strconv.Quote(server.URL) + `;
  const moduleURL=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
  const asset=async name=>{const r=await fetch(base+'/static/'+name);assert.equal(r.status,200);return r.text();};
- const graph=moduleURL(await asset('graph.js'));
- const views=moduleURL((await asset('views.js')).replace("'./graph.js'",JSON.stringify(graph)));
+ const graph=moduleURL(await asset('graph.js')),table=moduleURL(await asset('table.js'));
+ const views=moduleURL((await asset('views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
  const shipped=await asset('design.js');
  const {create}=await import(moduleURL(shipped.replace("'/static/views.js'",JSON.stringify(views))));
  const css=await asset('console.css');assert.ok(css.length>1000);
