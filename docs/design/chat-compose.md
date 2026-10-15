@@ -24,8 +24,9 @@
 
 소유자는 기존 `cmd/theora/console/design.js`와 `console.css`다. 서버·store·engine은 바꾸지 않는다.
 
-- `.design-compose`에는 첨부 줄과 `.design-compose-entry`만 둔다. 얇은 중립 테두리·둥근 모서리는 유지한다. textarea와 전송/정지 버튼은 기존 entry 안에 남는다.
-- `.design-compose-tools`는 같은 `.design-input` 안에서 compose 바로 다음 형제 노드로 둔다. 클립은 왼쪽, 모델·추론은 오른쪽이다. 숨긴 파일 input과 기존 id·이벤트 배선은 유지한다. 도구 줄은 테두리를 새로 두르지 않는다.
+- 현재 배치 정본은 [chat-experience §2·§12](chat-experience.md#2-화면과-사용자-동작)다. `.design-compose`에는 첨부 줄과 `.design-compose-entry`만 둔다. 얇은 중립 테두리·둥근 모서리를 유지하고 entry 안에 왼쪽 + 첨부, 가운데 textarea, 오른쪽 조건부 전송/정지를 둔다. 한 줄과 여러 줄 모두 버튼은 textarea 아래 가장자리에 정렬한다.
+- `.design-compose-tools`는 같은 `.design-input` 안에서 compose 바로 다음 형제 노드로 둔다. 모델·추론은 오른쪽이다. 왼쪽 queue/steer와 오른쪽 Fast/모델 검색·추론 바는 chat-experience의 후속 UI Task에서 연결하며 이 배치 변경에서 동작 없는 버튼을 만들지 않는다. 숨긴 파일 input과 기존 id·이벤트 배선을 유지하고 도구 줄에는 테두리를 새로 두르지 않는다.
+- 빈 값/공백만 있고 첨부가 없으면 전송을 숨긴다. 첨부만 있으면 표시하며 원문 text와 검증된 첨부를 그대로 보내고 임의 문장을 만들지 않는다. 생성 중 정지와 정리 중 비활성 버튼은 입력 유무와 무관하게 유지한다.
 - textarea의 focus/focus-visible outline·강조 그림자를 제거한다. 상자에 focus-within 강조를 새로 만들지 않는다. 커서·선택 영역은 그대로이며 버튼과 select의 focus-visible·hover·접근 가능한 이름은 유지한다. 다른 화면의 입력 CSS에는 적용하지 않는다.
 - 설계 입력창의 두 네이티브 select에만 화살표를 숨기는 appearance 규칙을 적용하고 화살표 전용 배경·오른쪽 여백이 있으면 제거한다. 값 표시·클릭으로 목록 열기·키보드 선택·기본 모델에서 effort 비활성은 유지한다. 기존 모델 폭 제한과 말줄임을 재사용하며 남는 화살표 자리만 없앤다. 새로운 메뉴나 선택 컴포넌트는 만들지 않는다.
 - 좁은 화면에서는 기존 도구 줄 wrap을 유지하고 파일명·모델명이 길어도 가로 넘침이 없어야 한다. 입력 높이와 스크롤 보정은 기존 구현을 쓴다.

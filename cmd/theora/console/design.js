@@ -24,7 +24,7 @@ function attachments(items) {
  return (items||[]).map(a=>`<a class="design-file" href="/api/design/attachment/${a.id}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="/api/design/attachment/${a.id}" alt="${V.esc(a.name)}" height="96">`:''}<span>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
- return `<div class="design-compose"><div id="design-files" class="design-files"></div><div class="design-compose-entry"><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)">${icon('M12 19V5 M5 12l7-7 7 7')}</button></div></div><div class="design-compose-tools"><button id="design-attach" class="icon-btn" title="파일 첨부" aria-label="파일 첨부">${icon('M21 11l-9 9a5 5 0 0 1-7-7L15 3a3 3 0 0 1 4 4L9 17a1 1 0 0 1-2-2l9-9')}</button><input id="design-file-input" type="file" multiple accept="${accept}" hidden><div class="design-model-tools"><select id="design-model" aria-label="모델"></select><select id="design-effort" aria-label="추론 강도"></select></div></div>`;
+ return `<div class="design-compose"><div id="design-files" class="design-files"></div><div class="design-compose-entry"><button id="design-attach" class="icon-btn" title="파일 첨부" aria-label="파일 첨부">${icon('M12 5v14 M5 12h14')}</button><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)" hidden>${icon('M12 19V5 M5 12l7-7 7 7')}</button></div></div><div class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden><div class="design-model-tools"><select id="design-model" aria-label="모델"></select><select id="design-effort" aria-label="추론 강도"></select></div></div>`;
 }
 function chatBadge(c) {
  const tone=c.goal_id?'done':c.pending?'running':c.error?'blocked':'pending';
@@ -43,6 +43,11 @@ function turnRequest(t,clock) {
  }
  return `<div class="design-user" data-message="${t.id}:user"><div class="design-user-row">${clock}<p class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div></div>`;
 }
+function completedDuration(t) {
+ if(!localTime(t.created_at)||!localTime(t.answered_at))return '';
+ const seconds=(Date.parse(t.answered_at)-Date.parse(t.created_at))/1000;
+ return seconds>=0?` · 소요 ${Math.floor(seconds/60)}분 ${Math.floor(seconds%60)}초`:'';
+}
 function thread(data,engine) {
  const c=data?.chat;
  const heading=V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'');
@@ -54,9 +59,9 @@ function thread(data,engine) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}</div></article>`;
+  return `<article>${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error)?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p class="error-text">${V.esc(t.error)}</p>`:t.answer?V.md(t.answer):''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}</div></article>`;
  }).join('');
- return {heading:`<h2>${heading}</h2><small>${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
+ return {heading:`<h2>${heading}</h2><small class="design-chat-stats">누적 사용량 · ${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
 }
 function inputPanel(c) {
  return `${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p>`;
@@ -303,7 +308,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function resizeText() {changeReading(()=>{
   const input=$('design-text');if(!input)return;
-  input.style.height='auto';input.style.height=Math.min(input.scrollHeight,220)+'px';
+  paintSend();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,140)+'px';
  });}
  function paintModels() {
   const select=$('design-model');if(!select)return;
@@ -341,7 +346,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file"><span>${V.esc(a.name)} · ${size(a.bytes.length)}</span><button data-remove-file="${i}" class="icon-btn" aria-label="${V.esc(a.name)} 제거">×</button></span>`).join('');
   for(const [i,chip] of [...$('design-files').children].entries())if(files[i].preview)chip.prepend(files[i].preview);
   for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(sending)return;files.splice(Number(button.dataset.removeFile),1);paintFiles();};
-  $('design-error').textContent=fileError;
+  $('design-error').textContent=fileError;resizeText();
  });}
  function queueFiles(incoming) {
   if(sending||data?.chat.goal_id)return;
@@ -409,6 +414,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintSend() {
   const button=$('design-send');if(!button)return;
   const busy=!!pendingTurn()||stopWaiting();
+  button.hidden=!busy&&!sending&&!accepted&&!$('design-text')?.value.trim()&&!files.length;
   button.disabled=sending||!!accepted||stopWaiting();
   button.title=stopWaiting()?'생성 정리 중':busy?'생성 정지':'보내기 (Ctrl+Enter)';
   button.setAttribute('aria-label',button.title);
@@ -434,7 +440,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const input=$('design-text'),e=editor,change=e?.change,text=input?.value||'',chat=chatID||0;
   if(!currentEditor(e))return;
   const active=()=>currentEditor(e)&&chatID===chat;
-  if(!text.trim() || new TextEncoder().encode(text).length>32768){fileError='메시지는 비어 있지 않은 32 KiB 이하의 text여야 합니다';paintFiles();return;}
+  if(new TextEncoder().encode(text).length>32768){fileError='메시지는 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
   const payload={chat,text};
   if(choice){const colon=choice.indexOf(':');payload.model={provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
@@ -442,6 +448,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   try {
    await adding;
    if(!active())return;
+   if(!text.trim()&&!files.length){fileError='메시지나 첨부를 추가하세요';paintFiles();return;}
    payload.attachments=files.map(({name,mime,data})=>({name,mime,data}));
    const result=await post('/design/send',payload);
    if(!active())return;

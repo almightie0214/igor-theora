@@ -74,7 +74,7 @@
 
 ## 4. 채팅 화면 (`design-chat-screen`)
 
-현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 연결된 입력 DOM 수명·조합 및 첫 전송 연결은 [chat-input-stability §2–4](chat-input-stability.md#2-연결된-입력창을-유지한다)를 따른다. 같은 대화 갱신·초안 탭 전환에서는 입력과 조상을 교체/분리하지 않고 value/selection/focus 복원 없이 내용 영역만 갱신한다. 이벤트는 composer 생성 때 한 번 연결하며 조합 중 Ctrl+Enter와 send는 전송하지 않는다. 파일 준비의 늦은 결과는 chat ID뿐 아니라 현재 연결된 composer 수명을 확인한다. 다른 대화 이동·화면 이탈·등록 후 읽기 전용 전환은 편집 종료다. 입력 외형·전송 전 이미지 썸네일은 [chat-compose §2–4](chat-compose.md#2-배치와-소유권)를 따른다. 얇은 입력 테두리 안 우측 전송/정지, 밖의 다음 형제 도구 줄에 첨부 왼쪽·모델/effort 오른쪽을 둔다. textarea 강조선·select 화살표와 전용 여백만 제거하고 버튼/select의 키보드 포커스는 유지한다. 테두리 없는 컨트롤, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
+현재 입력창·정지 상태·초안 패널·읽기 표시의 계약은 [design-chat-controls §3–5](design-chat-controls.md#5-읽는-위치와-표시)가 정본이다. 연결된 입력 DOM 수명·조합 및 첫 전송 연결은 [chat-input-stability §2–4](chat-input-stability.md#2-연결된-입력창을-유지한다)를 따른다. 같은 대화 갱신·초안 탭 전환에서는 입력과 조상을 교체/분리하지 않고 value/selection/focus 복원 없이 내용 영역만 갱신한다. 이벤트는 composer 생성 때 한 번 연결하며 조합 중 Ctrl+Enter와 send는 전송하지 않는다. 파일 준비의 늦은 결과는 chat ID뿐 아니라 현재 연결된 composer 수명을 확인한다. 다른 대화 이동·화면 이탈·등록 후 읽기 전용 전환은 편집 종료다. 입력 외형·전송 전 이미지 썸네일은 [chat-compose §2–4](chat-compose.md#2-배치와-소유권)를 따른다. 현재 채팅/초안 배치 정본은 [chat-experience §2·§12](chat-experience.md#2-화면과-사용자-동작)다. 얇은 입력 테두리 안에 + 첨부·textarea·조건부 전송/정지를 같은 줄에 두고 여러 줄에서도 두 버튼을 아래에 맞춘다. 빈 값/공백만이고 첨부가 없으면 전송을 숨기고 첨부만 있으면 표시·전송한다. 밖의 다음 형제 도구 줄 오른쪽에는 모델/effort를 둔다. queue/steer·Fast/검색 dropdown/추론 바 연결은 후속 UI Task 범위다. 채팅은 772px 읽기 폭, 초안은 오른쪽 패널과 기존 설계/Task/JSON 탭을 유지하며 테마 변수로 여백과 typography를 적용한다. 응답 아래에는 실제 완료 시각·저장된 생성/완료 시각 차이의 소요·실제 answered_model·token/cache·마지막 완료 요청 context를, 머리에는 누적 사용량을 표시한다. 없는 시각이나 측정 모델을 만들지 않는다. textarea 강조선·select 화살표와 전용 여백만 제거하고 버튼/select의 키보드 포커스는 유지한다. 테두리 없는 컨트롤, `.panel-tabs`와 layout 우상단 고정 토글을 사용한다. pending 클릭은 해당 chat/turn 정지이며 정리 중에는 비활성, Ctrl+Enter는 전송 전용이다. 패널 ×만 제거하고 복사·localStorage·진행 로그·base의 등록 배선은 유지한다. 등록 UI의 소유권은 `design-chat-flow`에 있다. 아래 항목은 `design-chat-screen` Task의 이력이다.
 
 읽기 위치는 §5.1의 하단 40px 규칙과 turn id + user/answer anchor를 쓴다. 입력 높이·첨부·패널·이미지·진행 로그·화면 크기 변경도 같은 외부 보정 경계를 지나며 전송 성공은 강제로 하단으로 보내지 않는다. 새 대화는 하단이다. 같은 대화 갱신에는 observer를 중복 없이 유지하고 다른 대화 이동/화면 이탈 때 해제한다. 진행 node·커서·열림 상태와 내부 로그/원문 스크롤은 보존한다. 현지 HH:MM과 사용자/답 사이를 포함한 날짜 경계, 목록/머리의 공유 제목(초안이 없으면 기존 title), 마지막 완료 요청의 모델·턴 관측과 현재 선택 모델의 비교는 §5.2–5.3을 따른다. `다음 요청에서 확인`·`측정값 없음`·`창 크기 미확인`은 서로 다른 상태다. 아래 화면 항목은 기존 Task 이력이며 이 현재 계약이 우선한다.
 
@@ -567,6 +567,45 @@ $ go run ./cmd/structurecheck -root cmd/theora
 ```
 
 structurecheck은 exit 0이며 JSON `summary` 원문은 `{"files":194,"functions":2033,"findings":33,"soft_warnings":33,"hard_findings":0,"blocking_findings":0,"exceptions":0,"complete":true}`였다. `git diff -- cmd/theora/console_design_first_send_test.go cmd/theora/console/console.js cmd/theora/console/design.js`는 exit 0·출력 없음이었다. 전체 저장소 build/vet/test 및 merge gate는 이 구현 세션에서 실행하지 않았다.
+
+### chat-layout 구현 확인 (2026-10-15, 브라우저/IME 미확인)
+
+검사 대상은 base `139d5567fbf82733e996c72d41edc5560093fe5d` 위의 미커밋 `cmd/theora/console/design.js`·`console.css`와 compose/controls/metadata 테스트, 기존 screen 테스트의 승인 배치 치수 기대값 변경이다. Windows x64, Node `v24.16.0` 환경에서 아래 focused 검사를 실행했다. 운영 DB·설정·계정·7470 포트는 사용하지 않았다. 새 metadata 검사는 실제 `designTurnRow` JSON을 served JS의 thread에 넣으며, composer 검사는 served paintSend/send를 실행해 전송에서 소비한 text/attachments를 캡처한다. DOM 대역/정적 CSS wiring 검사이지 브라우저 픽셀·IME 증거는 아니다.
+
+```text
+$ go test ./cmd/theora -run TestConsoleDesign -count=1 -timeout=5m
+ok  github.com/almightie0214/igor-theora/cmd/theora  5.114s
+[exit 0]
+$ go test ./cmd/theora -run 'TestConsoleDesign(ComposerLayout|Metadata|FirstSend|InputDOM|Composition|Reading|SendRace)$' -count=1 -v -timeout=5m
+composer: empty/whitespace/text/attachment visibility, attachment-only and delayed POST, refusal retention, stop/cleanup, acceptance OK v24.16.0 win32 x64
+--- PASS: TestConsoleDesignComposerLayout (0.03s)
+--- PASS: TestConsoleDesignFirstSend (0.00s)
+--- PASS: TestConsoleDesignSendRace (0.00s)
+--- PASS: TestConsoleDesignInputDOM (0.00s)
+--- PASS: TestConsoleDesignComposition (0.00s)
+metadata: serialized completion, duration, actual model, tokens/cache/context, cumulative, missing, error/stop/read-only OK v24.16.0 win32 x64
+--- PASS: TestConsoleDesignMetadata (0.03s)
+--- PASS: TestConsoleDesignReading (0.00s)
+PASS
+ok  github.com/almightie0214/igor-theora/cmd/theora  0.079s
+[exit 0]
+$ go run ./cmd/structurecheck -root cmd/theora
+summary: {"files":211,"functions":2316,"findings":38,"soft_warnings":38,"hard_findings":0,"blocking_findings":0,"exceptions":0,"complete":true}
+[exit 0]
+$ go test ./core/policy -count=1
+ok  github.com/almightie0214/igor-theora/core/policy  1.930s
+[exit 0]
+$ git diff --check
+[exit 0, no output]
+```
+
+최초 focused 실행은 기존 source assertion 둘(완료 시각 inline markup, send 속성 순서)이 실패했다. markup·속성의 기존 경계를 유지해 해소했다. 다음 실행은 기존 screen 치수 단언이 440px/80%/14px/220px를 요구해 실패했다. chat-experience §12의 승인 치수 305px/88%/16px/140px로 해당 단언만 바꿨다. 최종 위 focused 검사는 모두 성공했고 기존 테스트 선언을 삭제하거나 건너뛰지 않았다. `console_design_test.go` 한 줄은 승인한 배치로 바뀐 기대값에 한정한 DESIGN §3.5(1) 딸린 변경이다.
+
+화면·실제 OS 한글 IME 항목은 **미확인 — Goal 완료 뒤 운영자 확인**이다. 운영자 답변(2026-10-15)은 chat-experience §9를 goal update로 변경했으며 화면(desktop·375–390px, light/dark)과 실제 OS 한글 IME 확인은 Goal 완료 뒤 운영자가 실제 콘솔에서 하고, 발견한 결함은 후속 Goal로 고친다고 명시했다. 따라서 이 제출에서는 나머지 완료 조건을 실제 design.js 실행을 포함한 focused 검사로 확인한다. 이 worktree의 §9 본문에는 아직 그 발행 변경이 없으므로 여기서는 기록된 운영자 답변을 적용하며 정본 파일을 임의로 편집하지 않는다.
+
+이 세션에는 브라우저·OS IME 상호작용 도구가 제공되지 않았다. 임시 Node module 가용성 진단은 `playwright ERR_MODULE_NOT_FOUND`, `puppeteer ERR_MODULE_NOT_FOUND`를 출력했으며 브라우저를 실행하지 않았다. 그 진단용으로 이번 작업 중 추가했던 `TestConsoleDesignBrowserTools`만 제거했다(기존 테스트가 아니며 수용 검사가 아님). 브라우저·Playwright를 설치하지 않았다. 스크린샷과 브라우저/IME 관측 결과는 없으며 자동 검사를 그 항목의 PASS나 실제 IME 증거로 쓰지 않는다.
+
+Goal 완료 뒤 운영자 관찰: 실제 콘솔에서 desktop·375–390px × light/dark의 한/여러 줄 +/send 정렬·빈 값/공백/첨부 조건부 send·오른쪽 모델 도구·초안 탭·metadata·갱신 중 입력 DOM/읽기 anchor·키보드/focus·접근 가능한 이름과 실제 OS 한글 조합/전송 가드를 확인한다. 실행 환경·자원 식별·관측 원문·이미지를 운영자가 남기고 결함은 후속 Goal로 처리한다. **아직 실행하지 않았다.** 전체 build/vet/test·gate는 엔진 소유다.
 
 ## 6. 하지 않는 것
 

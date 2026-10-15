@@ -8,7 +8,7 @@ import (
 func TestConsoleDesignControls(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	compose := consoleTextSection(t, d, "function composer()", "function chatBadge(")
-	requireConsoleSequence(t, compose, `class="design-compose-entry"`, `id="design-text"`, `id="design-send"`, `class="design-compose-tools"`, `id="design-attach"`, `class="design-model-tools"`, `id="design-model"`, `id="design-effort"`)
+	requireConsoleSequence(t, compose, `class="design-compose-entry"`, `id="design-attach"`, `id="design-text"`, `id="design-send"`, `class="design-compose-tools"`, `class="design-model-tools"`, `id="design-model"`, `id="design-effort"`)
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
 	requireConsoleText(t, draw, "paintSend()", "onclick=()=>pendingTurn()?stop():send()", "event.ctrlKey && event.key==='Enter'", "event.preventDefault();send()", "mountProgress(root,engine,valid)")
 	if strings.Contains(draw, "event.preventDefault();stop()") || strings.Contains(d, "design-draft-close") {
@@ -34,7 +34,7 @@ func TestConsoleDesignControls(t *testing.T) {
 	}
 	requireConsoleText(t, d, "post('/design/send',payload)", "slot.replaceWith(p.node)", "p.open=!p.open", "if(pending||p.final)loadProgress(t.id,p)", "p.pending||p.final||(p.open&&!p.loaded)")
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-compose-entry{display:flex;align-items:flex-end", "#design-text{display:block;flex:1;min-width:0", "max-height:220px", ".design-compose-tools{display:flex;align-items:center;flex-wrap:wrap", ".design-model-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap", "margin-left:auto;min-width:0;max-width:100%", "#design-model{width:clamp(80px,24vw,240px)}", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px", ".design-file span{min-width:0}", ".design-file button{flex:none}", ".design-layout button,.design-layout select{border:0;background:transparent}", ".design-layout button:not(:disabled):hover", "#design-text:focus,#design-text:focus-visible{outline:none;box-shadow:none}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent)")
+	requireConsoleText(t, css, ".design-compose-entry{display:flex;align-items:flex-end", "#design-text{display:block;flex:1;min-width:0", "max-height:140px", ".design-compose-tools{display:flex;align-items:center;flex-wrap:wrap", ".design-model-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap", "margin-left:auto;min-width:0;max-width:100%", "#design-model{width:clamp(80px,24vw,240px)}", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px", ".design-file span{min-width:0}", ".design-file button{flex:none}", ".design-layout button,.design-layout select{border:0;background:transparent}", ".design-layout button:not(:disabled):hover", "#design-text:focus,#design-text:focus-visible{outline:none;box-shadow:none}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent)")
 	if strings.Contains(css, "#design-model{flex:1}") {
 		t.Fatal("model select still fills composer width")
 	}
@@ -52,7 +52,7 @@ func TestConsoleDesignPanel(t *testing.T) {
 	toggle := consoleTextSection(t, d, "function toggleDraft(", "async function draw(")
 	requireConsoleText(t, toggle, "classList.toggle('draft-closed',!open)", "toggleAttribute('hidden',!open)", "setAttribute('aria-expanded',String(open))", "setAttribute('aria-label',button.title)")
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-layout{", "position:relative", "#design-draft-toggle{position:absolute;top:12px;right:12px;z-index:4}", ".design-draft-heading{flex:none;padding:12px 54px 0 12px}", "padding:12px 54px 12px 12px", "padding-right:54px", ".design-draft{position:absolute;inset:0 0 0 auto;width:100%;z-index:3}")
+	requireConsoleText(t, css, ".design-layout{", "position:relative", "#design-draft-toggle{position:absolute;top:12px;right:12px;z-index:4}", ".design-draft-heading{flex:none;padding:23px 54px 0 23px}", "padding:12px 54px 12px 12px", "padding-right:54px", ".design-draft{position:absolute;inset:0 0 0 auto;width:100%;z-index:3}")
 	if strings.Count(d, `id="design-draft-toggle"`) != 1 || strings.Contains(css, "#design-draft-toggle{margin-left") {
 		t.Fatal("panel toggle is duplicated or tied to conversation width")
 	}
