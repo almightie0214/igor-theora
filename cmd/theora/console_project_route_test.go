@@ -11,6 +11,7 @@ func TestConsoleProjectNavigation(t *testing.T) {
 		t.Fatal("project navigation JS requires node:", err)
 	}
 	cmd := exec.Command(node, "console_project_route_test.mjs")
+	cmd.Dir = consoleModuleDir(t, "console_project_route_test.mjs")
 	output, err := cmd.CombinedOutput()
 	t.Log(string(output))
 	if err != nil {

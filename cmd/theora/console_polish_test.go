@@ -38,19 +38,15 @@ func TestConsoleClockFormat(t *testing.T) {
 func TestConsoleNarrowTables(t *testing.T) {
 	t.Parallel()
 	a := polishAssets(t)
-	css := consoleTextSection(t, a["console.css"], "@media (width < 640px)", "\n")
-	requireConsoleText(t, css, ".task-table .narrow-hide{display:none!important}", "min-width:120px", "max-width:100%", "th:nth-child(2){width:54px}", "th.completed{width:clamp(0px,calc(100vw - 254px),80px)}", "width:clamp(0px,calc(100vw - 254px),108px)", ".done-table .completed{display:table-cell}")
-	requireConsoleText(t, a["console.js"], "window.matchMedia('(width < 640px)')", "narrowTables.addEventListener('change',()=>markSelected())", "return narrowTables.matches?3:$('detail').hidden?7:4", "cell.colSpan=boardColumns()", "V.groupRow(status,tasks.length,collapsed,boardColumns())")
-	views := a["views.js"]
-	board := consoleTextSection(t, views, "export function boardTable", "export function groupRow")
-	requireConsoleText(t, board, "['Goal','ID','제목','상태','Attempt','Touches','갱신']", "i===0||i>3?'narrow-hide '", "i===2?' title-col'")
-	row := consoleTextSection(t, views, "export function taskRow", "export function detailFacts")
-	requireConsoleText(t, row, `<td class="narrow-hide">${goalCell(t)}`, `<td class="col-extra narrow-hide mono">${t.attempt}`, `<td class="col-extra narrow-hide mono muted">${clipped((t.touches`, `<td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">`, `class="task-title title-col"`)
-	done := consoleTextSection(t, views, "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, `<th class="narrow-hide">Goal</th>`, `<th class="col-extra narrow-hide">Attempt</th>`, `<th class="col-extra narrow-hide">Commit</th>`, `<td class="narrow-hide">${goalCell(t)}`, `<td class="col-extra narrow-hide mono">${t.attempt}`, `<td class="col-extra narrow-hide mono" title="${esc(t.merged_commit)}">`, `<th class="col-extra completed">완료</th>`, `<td class="col-extra completed muted"`, `<th class="title-col">제목</th>`)
-	for _, cell := range regexp.MustCompile(`<t[hd][^>]*>`).FindAllString(done, -1) {
-		if strings.Contains(cell, "completed") && strings.Contains(cell, "narrow-hide") {
-			t.Fatal("completion column is hidden on narrow screens", cell)
+	requireConsoleText(t, a["console.css"], ".table-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto", "touch-action:pan-x pan-y")
+	requireConsoleText(t, a["console.js"], "return V.columnCount('board')", "cell.colSpan=boardColumns()", "V.groupRow(status,tasks.length,collapsed,boardColumns())")
+	row := consoleTextSection(t, a["views.js"], "export function taskRow", "export function detailFacts")
+	requireConsoleText(t, row, `data-col="goal"`, `data-col="attempt"`, `data-col="touches"`, `data-col="updated"`)
+	done := consoleTextSection(t, a["views.js"], "export function doneTable", "export function usageSummary")
+	requireConsoleText(t, done, "tableFrame('done','',rows)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`)
+	for _, old := range []string{"narrow-hide", "col-extra", "detail-only", ".task-table th:nth-child", ".task-table th:first-child"} {
+		if strings.Contains(a["console.css"]+row+done, old) {
+			t.Fatal("viewport-dependent column removal or positional width remains", old)
 		}
 	}
 }
@@ -59,7 +55,7 @@ func TestConsoleSmallFixes(t *testing.T) {
 	t.Parallel()
 	a := polishAssets(t)
 	done := consoleTextSection(t, a["views.js"], "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, `<td class="mono muted">${clipped(taskLabel(t,false))}`)
+	requireConsoleText(t, done, `<td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}`)
 	if strings.Contains(done, "taskLink(") {
 		t.Fatal("done ID must not be a button")
 	}

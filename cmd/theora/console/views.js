@@ -1,4 +1,6 @@
 import {graphLayout,graphRoutes} from './graph.js';
+import {tableFrame,columnCount} from './table.js';
+export {columnCount};
 
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // Escape the complete input before any Markdown conversion; raw HTML stays text.
@@ -134,12 +136,12 @@ export function goalLabel(goal, withTitle=false) {
  return withTitle ? `${number} | ${goal.title}` : number;
 }
 export const taskLink = (task, withTitle=true) => `<button data-task="${esc(taskKey(task))}" title="${esc(taskLabel(task))}">${esc(taskLabel(task,withTitle))}</button>`;
-const clipped = (text, cls='') => `<span class="clip ${cls}" title="${esc(text)}">${esc(text)}</span>`;
+const clipped = (text, cls='') => `<span class="clip ${cls}" title="${esc(text)}"${cls==='full-title'?' tabindex="0"':''}>${esc(text)}</span>`;
 function goalCell(t) {
- return `${clipped(t.goal_title)}<small class="goal-number"><span class="mono clip" title="${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}">${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}</span>${t.closed?badge('closed'):''}</small>`;
+ return `${clipped(t.goal_title,'full-title')}<small class="goal-number"><span class="mono clip" title="${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}">${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}</span>${t.closed?badge('closed'):''}</small>`;
 }
 export function boardTable() {
- return `<table id="board" class="task-table"><thead><tr>${['Goal','ID','제목','상태','Attempt','Touches','갱신'].map((x,i)=>`<th class="${i===0||i>3?'narrow-hide ':''}${i>3?'col-extra':''}${i===2?' title-col':''}">${x}</th>`).join('')}</tr></thead><tbody></tbody></table><div id="board-empty" class="empty" hidden>Task가 없습니다.</div>`;
+ return tableFrame('board','board')+'<div id="board-empty" class="empty" hidden>Task가 없습니다.</div>';
 }
 export function groupRow(status,count,collapsed,columns) {
  return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}"><span>${collapsed?'▸':'▾'}</span><i class="dot ${status}"></i><strong>${status[0].toUpperCase()+status.slice(1)}</strong><span class="count">${count}</span></button></td>`;
@@ -162,7 +164,7 @@ function untilButton(t,control,engine) {
 }
 export function taskRow(t, tasks, control={}, engine='running') {
  const hint=taskHint(t,tasks,control,engine);
- return `<td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}${t.project_name?clipped(t.project_name,'subtext project-origin'):''}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</span>${untilButton(t,control,engine)}</span></td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono muted">${clipped((t.touches||[]).join(', '))}</td><td class="col-extra narrow-hide muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+ return `<td data-col="goal">${goalCell(t)}</td><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}${t.project_name?clipped(t.project_name,'subtext project-origin'):''}</td><td data-col="status"><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</span>${untilButton(t,control,engine)}</span></td><td data-col="attempt" class="mono">${t.attempt}</td><td data-col="touches" class="mono muted">${clipped((t.touches||[]).join(', '))}</td><td data-col="updated" class="muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
 }
 function refLabel(dep, t) {
  if(!dep)return '';
@@ -186,7 +188,7 @@ export function detailFacts(task) {
  return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i>${task.project_name?esc(task.project_name)+(task.readonly?' · 읽기 전용':'')+' · ':''}<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt}</span><span class="detail-actions">${actions}</span></div>`;
 }
 export function goalBoardTable() {
- return '<table id="goal-board" class="goal-board"><thead><tr><th>ID</th><th class="title-col">제목</th><th>상태</th></tr></thead><tbody></tbody></table>';
+ return tableFrame('goals','goal-board');
 }
 function goalWaitChips(waits,goals,dep='선행 G-',touches='파일 대기 G-') {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.id===w.goal);return `<span class="chip goal-wait" title="${esc(g?goalLabel(g,true):`G-${w.seq}`)}">${esc(w.kind==='dep'?dep:touches)}${esc(w.seq)}</span>`;}).join('');
@@ -196,13 +198,13 @@ export function goalGroup(g,folded,goals=[],goalPending=null) {
  const pending=goalPending?.goal===g.id?goalPending.action:'', start=pending?pending==='goal-start':g.stopped;
  const label=pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료');
  const action=g.readonly || ['done','closed'].includes(g.status)?'':`<button class="goal-stop ${start?'btn-accent':''}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${label}</button>`;
- return `<tr class="group"><td colspan="3"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc([g.project_name,goalLabel(g,true)].filter(Boolean).join(' · '))}</strong>${goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project),'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
+ return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc([g.project_name,goalLabel(g,true)].filter(Boolean).join(' · '))}</strong>${goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project),'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {
- return `<tr class="group"><td colspan="3"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
+ return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
 }
 export function goalTaskRow(t,tasks,control={},engine='running') {
- return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span>${untilButton(t,control,engine)}</span></td></tr>`;
+ return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}</td><td data-col="status"><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span>${untilButton(t,control,engine)}</span></td></tr>`;
 }
 export function taskMatches(t,q) {
  return `${t.project_name||''} ${t.goal} ${t.goal_title||''} ${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
@@ -340,7 +342,8 @@ export function goalIssueCard(g) {
 }
 export function doneTable(data) {
  const start=data.rows.length?(data.page-1)*50+1:0, end=data.rows.length?start+data.rows.length-1:0;
- return `${data.rows.length?`<table class="task-table done-table"><thead><tr><th class="narrow-hide">Goal</th><th>ID</th><th class="title-col">제목</th><th class="detail-only narrow-hide">상태</th><th class="col-extra narrow-hide">Attempt</th><th class="col-extra narrow-hide">Commit</th><th class="col-extra completed">완료</th></tr></thead><tbody>${data.rows.map(t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td class="narrow-hide">${goalCell(t)}</td><td class="mono muted">${clipped(taskLabel(t,false))}</td><td class="task-title title-col">${clipped(t.title)}</td><td class="detail-only narrow-hide">${badge(t.status)}</td><td class="col-extra narrow-hide mono">${t.attempt}</td><td class="col-extra narrow-hide mono" title="${esc(t.merged_commit)}">${esc(t.merged_commit.slice(0,12))}</td><td class="col-extra completed muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td></tr>`).join('')}</tbody></table>`:empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
+ const rows=data.rows.map(t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="goal">${goalCell(t)}</td><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}</td><td data-col="attempt" class="mono">${t.attempt}</td><td data-col="commit" class="mono" title="${esc(t.merged_commit)}">${esc((t.merged_commit||'').slice(0,12))}</td><td data-col="completed" class="muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td></tr>`).join('');
+ return `${data.rows.length?tableFrame('done','',rows):empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];

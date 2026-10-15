@@ -54,15 +54,17 @@ func TestBoardTableMarkup(t *testing.T) {
 	js := mustConsoleAsset(t, "console.js")
 	css := mustConsoleAsset(t, "console.css")
 	table := consoleTextSection(t, views, "export function boardTable", "export function groupRow")
-	if strings.Count(table, "<table") != 1 {
-		t.Fatal("board must have exactly one table")
+	requireConsoleText(t, table, "tableFrame('board','board')")
+	frame := mustConsoleAsset(t, "table.js")
+	if strings.Count(frame, "<table") != 1 {
+		t.Fatal("shared frame must have exactly one table")
 	}
-	requireConsoleText(t, table, `id="board"`, "['Goal','ID','제목','상태','Attempt','Touches','갱신']", "<tbody></tbody>")
+	requireConsoleText(t, frame, "board:['goal','id','title','status','attempt','touches','updated']", "<tbody>${rows}</tbody>")
 	board := consoleTextSection(t, js, "function board()", "async function view")
 	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state)")
 	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "'▸':'▾'", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)
 	requireConsoleText(t, js, "event.target.closest('[data-group]')", "row.dataset.collapsed", "if (row.innerHTML!==html) row.innerHTML=html")
-	requireConsoleText(t, css, "tr.group td", "th:first-child{width:180px}", "th:nth-child(2){width:64px}", ".col-extra{display:none}", "#detail{flex:0 0 48%", "min-width:520px", "@media (width < 900px)")
+	requireConsoleText(t, css, "tr.group td", ".table-scroll{", "overflow-x:auto", ".full-title:is(:hover,:focus)", "#detail{flex:0 0 48%", "min-width:520px", "@media (width < 900px)")
 	for _, old := range []string{".group>summary", "group[open]", "group-blocked>summary", "class=\"task-card\"", "class=\"status-card\"", "group=document.createElement('details')"} {
 		if strings.Contains(views+js+css, old) {
 			t.Fatalf("status card markup remains: %s", old)
@@ -98,7 +100,7 @@ func TestConsoleDetailRelatedAndDone(t *testing.T) {
 		t.Fatalf("closed goal done identity: %+v", done.Rows)
 	}
 	view := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, view, "<th>ID</th>", ">Attempt</th>", ">Commit</th>", ">완료</th>", "t.merged_commit.slice(0,12)", "relative(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
+	requireConsoleText(t, view, "tableFrame('done','',rows)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`, "(t.merged_commit||'').slice(0,12)", "relative(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
 }
 
 func TestConsoleInboxLabelsCarrySeq(t *testing.T) {

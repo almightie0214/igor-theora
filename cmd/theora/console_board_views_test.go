@@ -74,10 +74,8 @@ func TestConsoleGoalBoard(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
 	table := consoleTextSection(t, views, "export function goalBoardTable()", "export function boardGraph(")
-	requireConsoleText(t, table, `id="goal-board" class="goal-board"`, "<thead>", "<th>ID</th>", ">제목</th><th>상태</th>", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskLabel(t,false)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`)
-	if strings.Contains(table, "task-table") {
-		t.Fatal("three-column Goal table inherits seven-column widths")
-	}
+	requireConsoleText(t, table, "tableFrame('goals','goal-board')", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskLabel(t,false)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`, "columnCount('goals')")
+	requireConsoleText(t, mustConsoleAsset(t, "table.js"), "goals:['id','title','status']")
 	fold := consoleTextSection(t, js, "function goalFold(", "function boardFocus(")
 	requireConsoleText(t, fold, "state.goalFolds.get(V.goalKey(g)) ?? ['done','closed'].includes(g.status)")
 	requireConsoleText(t, fold, "item.done || item.snapshot===state.snapshot", "state.goalBusy.has(id)", "state.goalBusy.add(id)", "state.goalBusy.delete(id)")
@@ -93,10 +91,10 @@ func TestConsoleGoalBoard(t *testing.T) {
 	requireConsoleSequence(t, toggle, "state.goalFolds.set(id,!folded)", "if(!folded && !state.goalTasks.get(id)?.done)state.goalTasks.delete(id)", "goalBoard()")
 	focus := consoleTextSection(t, js, "function boardFocus(", "function goalBoard()")
 	requireConsoleText(t, focus, "root.contains(focused)", "focused.matches(selectors)", "focused.dataset.task", "focused.dataset.goalGroup", "el.dataset.task===focus.task", "el.dataset.goalGroup===focus.group", "target?.focus({preventScroll:true})")
-	rule := consoleTextSection(t, css, ".goal-board{", "@media (width < 640px){.goal-board")
-	requireConsoleText(t, rule, "table-layout:fixed", "max-width:100%", "height:32px", "width:64px", "width:210px", "min-width:120px", "overflow:hidden;white-space:nowrap")
-	narrow := consoleTextSection(t, css, "@media (width < 640px){.goal-board", ".board-graph")
-	requireConsoleText(t, narrow, "width:54px", "width:clamp(0px,calc(100vw - 254px),108px)")
+	requireConsoleText(t, css, ".task-table{table-layout:fixed;min-width:100%}", ".task-table th{height:32px}", ".table-scroll{", "overflow-x:auto", ".goal-board .group .clip{min-width:0}")
+	if strings.Contains(css, ".goal-board th:nth-child") {
+		t.Fatal("Goal widths must use shared column IDs")
+	}
 }
 
 // Check the full refresh path, not just the cache validity predicate: stale
