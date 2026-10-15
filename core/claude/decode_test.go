@@ -82,6 +82,29 @@ func assertMessageResponse(t *testing.T, got, want codex.Response) {
 	}
 }
 
+func TestDecodeMessagesObserverMatches(t *testing.T) {
+	for _, name := range []string{"text", "tool", "thinking", "max_tokens", "error", "overloaded", "api_error", "unsigned_thinking", "truncated"} {
+		t.Run(name, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/" + name + ".sse")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want, plainErr := decodeStream(strings.NewReader(string(data)))
+			got, observedErr := decodeProgress(strings.NewReader(string(data)), func(codex.StreamEvent) error { return nil })
+			if !reflect.DeepEqual(got, want) || errors.Is(observedErr, codex.ErrProviderUnavailable) != errors.Is(plainErr, codex.ErrProviderUnavailable) {
+				t.Fatalf("observed %+v / %v plain %+v / %v", got, observedErr, want, plainErr)
+			}
+		})
+	}
+	_, err := decodeProgress(strings.NewReader("event: content_block_delta\ndata: {invalid}\n\n"), func(event codex.StreamEvent) error {
+		t.Errorf("invalid JSON fragment: %+v", event)
+		return nil
+	})
+	if !errors.Is(err, codex.ErrProviderUnavailable) {
+		t.Fatalf("invalid JSON error %v", err)
+	}
+}
+
 func TestDecodeMessagesUsageAndFailures(t *testing.T) {
 	stream := "event: message_start\ndata: {\"message\":{\"usage\":{\"input_tokens\":10,\"cache_read_input_tokens\":20,\"cache_creation_input_tokens\":30,\"output_tokens\":1}}}\n\n" +
 		"event: message_delta\ndata: {\"delta\":{\"stop_reason\":\"refusal\"},\"usage\":{\"input_tokens\":2,\"cache_read_input_tokens\":0,\"cache_creation_input_tokens\":3,\"output_tokens\":0}}\n\n" +

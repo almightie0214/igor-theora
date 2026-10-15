@@ -94,6 +94,8 @@ Item → `messages` 변환:
 
 **응답 SSE.** 처리 이벤트: `message_start`(`message.usage`), `content_block_start`(`content_block.type` = `text`·`tool_use{id,name}`·`thinking`·`redacted_thinking`), `content_block_delta`(`delta.type` = `text_delta.text`, `input_json_delta.partial_json` 누적, `thinking_delta.thinking`, `signature_delta.signature`), `content_block_stop`(block 확정), `message_delta`(`delta.stop_reason`, `usage.output_tokens`), `message_stop`(종료), `error`(`error.type`·`error.message`, 종료). 그 밖은 무시. `message_stop`·`error` 없이 스트림이 끝나면 `provider_unavailable`.
 
+**요청별 진행 관측 (chat-experience §7.1).** Messages decode hook은 선택적 `Request.Observer`에 content block index를 `StreamEvent.Item`으로 전달한다 (`Part`는 0). text block의 초기 text와 `text_delta`는 `append`/`text`, tool_use의 `input_json_delta.partial_json`은 `append`/`arguments`이며 tool id를 `ItemID`·`CallID`, 이름을 `Name`에 넣는다. 서로 끼어든 block도 index별로 구분하며 완성·종료 전 즉시 전달한다. thinking·signature·redacted block은 observer에 보내지 않는다. 최종 Response의 reasoning과 usage는 아래 변환을 그대로 유지한다. nil observer는 기존 결과와 같고, observer 오류는 `ErrStreamObserver`로 반환하여 provider 장애 재시도·부분 tool 반환을 막는다. attempt 시작·무효화와 재시도는 공유 Client의 §17.30 경계를 따른다.
+
 Response 변환:
 - text block → `Item{Kind: "message", Role: "assistant", Text}`. 빈 text는 버린다.
 - tool_use → `Item{Kind: "function_call", CallID: id, Name, Arguments: 누적 JSON}` (비면 `{}`).
