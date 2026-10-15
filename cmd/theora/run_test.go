@@ -39,11 +39,8 @@ func gitProject(t *testing.T) string {
 	dir := t.TempDir()
 	gitTest(t, dir, "init", "-b", "main")
 	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "--allow-empty", "-m", "initial")
-	code, _, stderr := invoke(t, dir, "project", "add", dir)
-	if code != 0 {
-		t.Fatalf("init: %d %s", code, stderr)
-	}
-	// Supply and commit a gate until init's draft is implemented.
+	configProject(t, dir)
+	// Supply and commit a gate for this marker-free project.
 	writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[["go","test","./..."]]}`)
 	gitTest(t, dir, "add", "theora.gate.json")
 	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Define gate")

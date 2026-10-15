@@ -16,10 +16,7 @@ import (
 
 func projectStore(t *testing.T) (string, *store.Store) {
 	dir := t.TempDir()
-	code, _, stderr := invoke(t, dir, "project", "add", dir)
-	if code != 0 {
-		t.Fatalf("init: %d %s", code, stderr)
-	}
+	configProject(t, dir)
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
