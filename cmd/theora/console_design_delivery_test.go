@@ -330,6 +330,106 @@ func TestConsoleDesignDefaultSnapshot(t *testing.T) {
 	}
 }
 
+func TestConsoleDesignColdCatalog(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, roles string
+		windows     map[string]map[string]int
+		want        string
+	}{
+		{"single", `{"provider":"codex","model":"cold-main","effort":"high"}`, map[string]map[string]int{"codex": {"cold-main": 240000}}, `{"provider":"codex","model":"cold-main","effort":"high","context_tokens":240000}`},
+		{"chain", `[{"provider":"codex","model":"cold-main","effort":"high","service_tier":"priority"},{"provider":"codex","model":"cold-next","effort":"ultra"},{"provider":"xai","model":"cold-last","effort":"high"}]`, map[string]map[string]int{"codex": {"cold-main": 240000, "cold-next": 180000}, "xai": {"cold-last": 96000}}, `{"provider":"codex","model":"cold-main","effort":"high","service_tier":"priority","context_tokens":96000,"fallback":[{"Provider":"codex","Model":"cold-next","Effort":"ultra","ServiceTier":""},{"Provider":"xai","Model":"cold-last","Effort":"high","ServiceTier":""}]}`},
+		{"fallback", `[{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},{"provider":"claude","model":"cold-other","effort":"high"}]`, map[string]map[string]int{"claude": {"cold-other": 64000}}, `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":64000,"fallback":[{"Provider":"claude","Model":"cold-other","Effort":"high","ServiceTier":""}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s, c, h := writeConsole(t)
+			c.wakeSettings = func(string) {}
+			writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"designer":`+tc.roles+`}}`)
+			if len(c.catalog) != 0 {
+				t.Fatal("expected empty console cache", c.catalog)
+			}
+			calls := map[string]int{}
+			c.models = func(_ context.Context, _, provider string) (consoleModelList, error) {
+				calls[provider]++
+				windows, ok := tc.windows[provider]
+				if !ok {
+					t.Errorf("unexpected provider %q", provider)
+				}
+				// Only windows: no model IDs or effort/tier capability metadata.
+				return consoleModelList{Catalog: windows}, nil
+			}
+			first := postDesignInput(t, h, "/design/send", map[string]any{"text": "cold ordinary send"}, 200)
+			snapshot := first.Input["model"].(map[string]any)
+			var want map[string]any
+			if err := json.Unmarshal([]byte(tc.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(snapshot, want) {
+				t.Fatal(snapshot, want)
+			}
+			for provider := range tc.windows {
+				if calls[provider] != 1 {
+					t.Fatal(calls)
+				}
+			}
+			if len(calls) != len(tc.windows) {
+				t.Fatal(calls)
+			}
+			_, turns, err := s.DesignChat(context.Background(), first.Chat)
+			var saved map[string]any
+			if err != nil || len(turns) != 1 {
+				t.Fatal(turns, err)
+			}
+			if err := json.Unmarshal([]byte(turns[0].Model), &saved); err != nil || !reflect.DeepEqual(saved, snapshot) {
+				t.Fatal(saved, snapshot, err)
+			}
+			body := map[string]any{"chat": first.Chat, "text": "cold retry", "mode": "queue", "request_id": "cold-retry"}
+			queued := postDesignInput(t, h, "/design/send", body, 200)
+			writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `not JSON`)
+			c.catalog = nil
+			c.models = func(context.Context, string, string) (consoleModelList, error) {
+				t.Error("original retry queried catalog")
+				return consoleModelList{}, errors.New("offline")
+			}
+			again := postDesignInput(t, h, "/design/send", body, 200)
+			if again.Chat != queued.Chat || again.Turn != queued.Turn || !reflect.DeepEqual(again.Input, queued.Input) {
+				t.Fatal(queued, again)
+			}
+		})
+	}
+}
+
+func TestConsoleDesignColdCatalogFailure(t *testing.T) {
+	t.Parallel()
+	for _, code := range []int{400, 500} {
+		t.Run(fmt.Sprint(code), func(t *testing.T) {
+			dir, s, c, h := writeConsole(t)
+			wakes := 0
+			c.wakeSettings = func(string) { wakes++ }
+			writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"designer":{"provider":"codex","model":"cold-main","effort":"high"}}}`)
+			c.models = func(context.Context, string, string) (consoleModelList, error) {
+				if code == 500 {
+					return consoleModelList{}, errors.New("catalog offline")
+				}
+				return consoleModelList{}, nil
+			}
+			body := map[string]any{"text": "retain input", "request_id": "cold-failed", "attachments": []any{map[string]any{"name": "a.txt", "mime": "text/plain", "data": []byte("retained")}}}
+			postDesignInput(t, h, "/design/send", body, code)
+			chats, err := s.DesignChats(context.Background())
+			if err != nil || len(chats) != 0 || wakes != 0 {
+				t.Fatal(chats, wakes, err)
+			}
+			c.models = func(context.Context, string, string) (consoleModelList, error) {
+				return consoleModelList{Catalog: map[string]int{"cold-main": 240000}}, nil
+			}
+			got := postDesignInput(t, h, "/design/send", body, 200)
+			if got.Input["model"].(map[string]any)["context_tokens"] != float64(240000) || wakes != 1 {
+				t.Fatal(got, wakes)
+			}
+		})
+	}
+}
+
 func TestConsoleDesignStoredSelection(t *testing.T) {
 	t.Parallel()
 	_, s, c, h := writeConsole(t)

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -43,6 +44,11 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 		return "", 500, err
 	}
 	role := cfg.Roles.Designer
+	c.modelMu.Lock()
+	defer c.modelMu.Unlock()
+	if err := c.designRoleWindows(ctx, role); err != nil {
+		return "", 500, err
+	}
 	c.mu.Lock()
 	selected, err := resolveRoleList("designer", role, c.catalog, slog.Default())
 	c.mu.Unlock()
@@ -56,6 +62,24 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 	}{designModelFields(role), selected.Fallback}
 	data, err := json.Marshal(snapshot)
 	return string(data), 200, err
+}
+
+// Called with modelMu held, so discovery and the adopted snapshot share a catalog.
+func (c *consoleControl) designRoleWindows(ctx context.Context, role config.Role) error {
+	attempted := map[string]bool{}
+	for _, entry := range role.Entries() {
+		c.mu.Lock()
+		_, _, err := config.ResolveContextTokens("designer", entry, c.catalog)
+		c.mu.Unlock()
+		if err == nil || attempted[entry.Provider] {
+			continue
+		}
+		attempted[entry.Provider] = true
+		if _, err := c.queryModels(ctx, entry.Provider); err != nil {
+			return fmt.Errorf("%s 모델 목록을 조회하지 못했습니다: %w", entry.Provider, err)
+		}
+	}
+	return nil
 }
 
 // A previously accepted selection stays usable if the current catalog is absent.
