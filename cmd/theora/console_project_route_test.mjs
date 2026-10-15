@@ -207,7 +207,7 @@ partial=false;await move('/tasks');assert.equal($('notice').textContent,'');
 console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
-await checkViews();await checkGraphState();await checkPolling();
+await checkViews();await checkGraphState();await checkPolling();await checkHiddenRounds();
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/graph.js/index.html; isolated API fixture, no operational DB/config/accounts or port; layout NOT tested`);
 
 async function checkViews() {
@@ -258,6 +258,34 @@ async function checkGraphState() {
  const markers=document.querySelectorAll('marker').map(n=>n.id);assert.equal(markers.length,6);assert.equal(new Set(markers).size,6);
  rows[1].title='Beta Task';
  console.log('PASS graph: project-unique markers, groups and focus keys; independent scroll and exact foreign focus retained after change; unchanged DOM retained');
+}
+async function checkHiddenRounds() {
+ await move('/tasks?project=B&view=goals');
+ const pending={project:'B'};slow=pending;const poll=tick();await flush();
+ assert.equal(typeof pending.release,'function');
+ rows[1].title='Latest foreign change';
+ const signal=eventStream.handlers.changed({type:'changed'});await flush();
+ document.hidden=true;dispatch('visibilitychange',{});assert.equal(timers.size,0);
+ const hiddenCount=requests.length;pending.release();await Promise.all([poll,signal]);await flush();
+ assert.equal(requests.length,hiddenCount,'queued SSE must not start snapshot, quota or foreign board reads while hidden');
+ assert.ok(!$('content').textContent.includes('Latest foreign change'),'in-flight response predates the change');
+ document.hidden=false;dispatch('visibilitychange',{});await flush();
+ assert.equal(timers.size,1);assert.match($('content').textContent,/Latest foreign change/);
+ rows[1].title='Beta Task';
+
+ await move('/tasks?project=A&view=goals');
+ const current={project:'A'};slow=current;
+ const before=requests.filter(p=>p.startsWith('/api/project-board')).length;
+ const reading=eventStream.handlers.changed({type:'changed'});await flush();
+ assert.equal(typeof current.release,'function');rows[0].title='After explicit Goal write';
+ const posts=writes.length, writing=run('writeAction(document.querySelector(\'[data-action="goal-stop"]\'))');await flush();
+ assert.equal(writes.length,posts+1);assert.equal(writes.at(-1).url.pathname,'/run/goal');assert.equal(writes.at(-1).url.searchParams.get('project'),'A');
+ assert.equal(run('state.refreshAgain'),true,'successful Goal write queued its required refresh');
+ document.hidden=true;dispatch('visibilitychange',{});current.release();await Promise.all([reading,writing]);await flush();
+ assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+2,'explicit write keeps one trailing read even while hidden');
+ assert.match($('content').textContent,/After explicit Goal write/);
+ document.hidden=false;dispatch('visibilitychange',{});await flush();rows[0].title='Alpha Task';
+ console.log('PASS queued rounds: hidden tab defers an already queued SSE read until visible; explicit Goal write still completes its trailing refresh while hidden');
 }
 async function checkPolling() {
  await move('/tasks?project=B&view=goals');eventStream.onopen();

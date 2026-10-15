@@ -2,7 +2,7 @@ import * as V from '/static/views.js';
 import * as D from '/static/design.js';
 const $ = id => document.getElementById(id);
 const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null,compareData:null,compareForm:null,compareModels:null};
-Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',goalFilter:''});
+Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',goalFilter:'',signalAgain:false});
 let route, routeTask, home, screen;
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
 const localSource=source=>!source || source===currentProject();
@@ -844,8 +844,9 @@ async function refresh(reloadSettings=false) {
 }
 async function refreshRounds() {
  do {
-  state.refreshAgain=false;
+  state.refreshAgain=false;state.signalAgain=false;
   await refreshOnce();
+  if(state.signalAgain && !document.hidden)state.refreshAgain=true;
  }while(state.refreshAgain);
 }
 async function refreshOnce() {
@@ -1451,8 +1452,8 @@ function syncPolling() {
 }
 function refreshSignal(change=false) {
  if(document.hidden)return;
- // Polls share an in-flight read; SSE invalidations and writes retain one trailing round.
- if(!change && state.refreshRequest)return state.refreshRequest;
+ // Defer queued signals while hidden without dropping a write's refresh obligation.
+ if(state.refreshRequest){if(change)state.signalAgain=true;return state.refreshRequest;}
  return refresh();
 }
 const events=new EventSource('/events');
