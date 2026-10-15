@@ -52,7 +52,7 @@ func TestConsoleDesignOriginalRequestRetry(t *testing.T) {
 	c.wakeSettings = func(string) {}
 	first := postDesignInput(t, h, "/design/send", map[string]any{"text": "first", "request_id": "first"}, 200)
 	c.models = func(context.Context, string, string) (consoleModelList, error) {
-		return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": 123456}}, nil
+		return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": 123456}, Capabilities: map[string]codex.ModelCapabilities{"chosen": {ReasoningEfforts: []string{"high"}}}}, nil
 	}
 	original := map[string]any{"chat": first.Chat, "text": "  original \n", "mode": "queue", "request_id": "queued", "model": map[string]string{"provider": "codex", "model": "chosen", "effort": "high"}, "attachments": []any{map[string]any{"name": "a.txt", "mime": "text/plain", "data": []byte("original bytes")}}}
 	queued := postDesignInput(t, h, "/design/send", original, 200)
@@ -347,6 +347,104 @@ func TestConsoleDesignStoredSelection(t *testing.T) {
 	next := postDesignInput(t, h, "/design/send", map[string]any{"chat": first.Chat, "text": "same choice", "model": model}, 200)
 	if !reflect.DeepEqual(first.Input["model"], next.Input["model"]) {
 		t.Fatal(first, next)
+	}
+}
+
+func TestConsoleDesignModelObject(t *testing.T) {
+	t.Parallel()
+	_, s, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": 123456}, Capabilities: map[string]codex.ModelCapabilities{"chosen": {ReasoningEfforts: []string{"high"}}}}, nil
+	}
+	entry := `{"provider":"codex","model":"chosen","effort":"high"}`
+	for _, raw := range []string{"[" + entry + "]", "[" + entry + `,{"provider":"claude","model":"second","effort":"high"}]`, "null", "[]"} {
+		postDesignInput(t, h, "/design/send", map[string]any{"text": "bad snapshot", "model": json.RawMessage(raw), "attachments": []any{map[string]any{"name": "a.txt", "mime": "text/plain", "data": []byte("not stored")}}}, 400)
+		chats, err := s.DesignChats(context.Background())
+		if err != nil || len(chats) != 0 {
+			t.Fatal(chats, err)
+		}
+	}
+	first := postDesignInput(t, h, "/design/send", map[string]any{"text": "first"}, 200)
+	queued := postDesignInput(t, h, "/design/send", map[string]any{"chat": first.Chat, "text": "queued", "mode": "queue", "request_id": "queued"}, 200)
+	before, err := s.DesignDeliveries(context.Background(), first.Chat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edit := designQueueBody(first.Chat, queued.Turn, 0)
+	edit["text"], edit["model"], edit["attachments"] = "changed", json.RawMessage("["+entry+"]"), []any{map[string]any{"name": "b.txt", "mime": "text/plain", "data": []byte("not stored")}}
+	postDesignInput(t, h, "/design/queue/edit", edit, 400)
+	after, err := s.DesignDeliveries(context.Background(), first.Chat)
+	files, fileErr := s.DesignAttachments(context.Background(), first.Chat)
+	if err != nil || fileErr != nil || !reflect.DeepEqual(before, after) || len(files) != 0 {
+		t.Fatal(after, files, err, fileErr)
+	}
+}
+
+func TestConsoleDesignUnconfirmedEffort(t *testing.T) {
+	t.Parallel()
+	dir, s, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": 123456}}, nil
+	}
+	model := map[string]any{"provider": "codex", "model": "chosen", "effort": "xhigh"}
+	body := map[string]any{"text": "new effort selection", "model": model}
+	for _, effort := range []string{"low", "medium", "high", "xhigh", "max", "ultra"} {
+		model["effort"] = effort
+		postDesignInput(t, h, "/design/send", body, 400)
+	}
+	model["effort"] = "xhigh"
+	chats, err := s.DesignChats(context.Background())
+	if err != nil || len(chats) != 0 {
+		t.Fatal(chats, err)
+	}
+	// A configured upper selection remains usable without capability metadata.
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":{"designer":{"provider":"codex","model":"chosen","effort":"xhigh","context_tokens":123456}}}`)
+	first := postDesignInput(t, h, "/design/send", body, 200)
+	designAnswered(t, s, first.Turn, false)
+	// The accepted turn, not current roles or capabilities, retains this choice.
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{}`)
+	body["chat"], body["text"] = first.Chat, "saved upper selection"
+	next := postDesignInput(t, h, "/design/send", body, 200)
+	if !reflect.DeepEqual(first.Input["model"], next.Input["model"]) {
+		t.Fatal(first, next)
+	}
+}
+
+func TestConsoleDesignDeleteRequestRetry(t *testing.T) {
+	t.Parallel()
+	dir, s, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		t.Error("confirmation queried catalog")
+		return consoleModelList{}, errors.New("offline")
+	}
+	chat := designProposed(t, s, issueSpec, "delete", "answered")
+	body := map[string]any{"chat": chat, "text": " \n초안삭제 r1\t ", "request_id": "delete-1", "accepts_choices": true, "model": map[string]string{"provider": "invalid", "model": "offline", "effort": "invalid"}}
+	first := postDesignInput(t, h, "/design/send", body, 200)
+	again := postDesignInput(t, h, "/design/send", body, 200)
+	if first.Chat != again.Chat || first.Turn != again.Turn || !reflect.DeepEqual(first.Input, again.Input) {
+		t.Fatal(first, again)
+	}
+	s = designReopen(t, dir, s)
+	h = designFresh(dir, s)
+	again = postDesignInput(t, h, "/design/send", body, 200)
+	if first.Turn != again.Turn || again.Input["delivery"] != "done" || again.Input["accepts_choices"] != true {
+		t.Fatal(again)
+	}
+	for _, key := range []string{"text", "model", "accepts_choices"} {
+		changed := map[string]any{}
+		for k, v := range body {
+			changed[k] = v
+		}
+		changed[key] = map[string]any{"text": "other input", "model": map[string]string{"provider": "codex", "model": "chosen", "effort": "high"}, "accepts_choices": false}[key]
+		postDesignInput(t, h, "/design/send", changed, 409)
+	}
+	after, turns := designDecisionChat(t, s, chat)
+	files, err := s.DesignAttachments(context.Background(), chat)
+	if err != nil || after.Revision != 2 || len(after.Draft) != 0 || len(turns) != 2 || len(files) != 1 || turns[1].ID != first.Turn {
+		t.Fatal(after, turns, files, err)
 	}
 }
 

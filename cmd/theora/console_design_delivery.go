@@ -108,9 +108,6 @@ func (c *consoleControl) checkDesignModel(role config.Role, roles map[string][]c
 	}
 	caps := c.listed[role.Provider].Capabilities[role.Model]
 	levels := caps.ReasoningEfforts
-	if levels == nil {
-		levels = map[string][]string{"codex": {"low", "medium", "high", "xhigh"}, "claude": {"low", "medium", "high"}, "xai": {"low", "high"}}[role.Provider]
-	}
 	if !savedEffort && !containsAccount(levels, role.Effort) {
 		return errors.New("모델 provider와 effort를 확인하세요")
 	}

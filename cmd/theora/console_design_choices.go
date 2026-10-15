@@ -20,7 +20,7 @@ type designModelFields config.Role
 func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessage, s *store.Store, chat int64) (string, int, error) {
 	if raw != nil {
 		var role config.Role
-		if string(raw) == "null" {
+		if !strings.HasPrefix(strings.TrimSpace(string(raw)), "{") {
 			return "", 400, errors.New("model은 객체여야 합니다")
 		}
 		if err := decodeConsole(raw, &role); err != nil {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -27,6 +28,28 @@ func consoleChoice(t *testing.T, s *store.Store, c *consoleControl, h http.Handl
 		t.Fatal(err)
 	}
 	return first, queued
+}
+
+func TestConsoleDesignChoiceModelObject(t *testing.T) {
+	t.Parallel()
+	_, s, c, h := writeConsole(t)
+	c.wakeSettings = func(string) {}
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		t.Error("array queried catalog")
+		return consoleModelList{}, nil
+	}
+	first, _ := consoleChoice(t, s, c, h)
+	before, err := s.DesignDeliveries(context.Background(), first.Chat)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := map[string]any{"chat": first.Chat, "source_turn_id": first.Turn, "option_id": "a", "request_id": "answer-array", "model": json.RawMessage(`[{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}]`)}
+	postDesignInput(t, h, "/design/choice/answer", body, 400)
+	after, err := s.DesignDeliveries(context.Background(), first.Chat)
+	state, _, stateErr := s.DesignChat(context.Background(), first.Chat)
+	if err != nil || stateErr != nil || !reflect.DeepEqual(before, after) || state.PendingChoiceID != first.Turn {
+		t.Fatal(before, after, state, err, stateErr)
+	}
 }
 
 func TestConsoleDesignChoiceCapability(t *testing.T) {

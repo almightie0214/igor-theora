@@ -58,11 +58,29 @@ func (s *Store) BeginDesignDecision(ctx context.Context, chat int64, input Desig
 	if len(input.Attachments) != 0 {
 		return decision, &DesignAttachmentError{Reason: "confirmation cannot have attachments"}
 	}
+	hash, err := designRequestHash(chat, input)
+	if err != nil {
+		return decision, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return decision, err
 	}
 	defer rollback(tx, &err)
+	// Serialize with every admission writer before checking the original intent.
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
+		return decision, err
+	}
+	if input.RequestID != "" {
+		prior, priorErr := designRequestTurn(ctx, tx, input.RequestID, hash)
+		if priorErr == nil {
+			decision.TurnID = prior.ID
+			return decision, tx.Commit()
+		}
+		if !errors.Is(priorErr, sql.ErrNoRows) {
+			return decision, priorErr
+		}
+	}
 	c, err := designChatForWrite(ctx, tx, chat)
 	if err != nil {
 		return decision, err
@@ -79,7 +97,7 @@ func (s *Store) BeginDesignDecision(ctx context.Context, chat int64, input Desig
 	if err != nil {
 		return decision, err
 	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at) VALUES(?,?,?,?,?)`, chat, input.Text, timestamp(at), answer, timestamp(at))
+	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at,delivery,request_id,request_hash,accepts_choices) VALUES(?,?,?,?,?,'done',?,?,?)`, chat, input.Text, timestamp(at), answer, timestamp(at), input.RequestID, hash, input.AcceptsChoices)
 	if err != nil {
 		return decision, err
 	}

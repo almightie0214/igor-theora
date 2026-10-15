@@ -199,7 +199,14 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
 	}
 	if (input.Mode == "" || input.Mode == "send") && designConfirmationInput(input.Text) {
-		return c.designDecision(ctx, s, input.Chat, turnInput)
+		if input.RequestID == "" || input.Chat == 0 {
+			return c.designDecision(ctx, s, input.Chat, turnInput)
+		}
+		if _, err := c.beginDesignDecision(ctx, s, input.Chat, turnInput); err != nil {
+			return designWriteError(ctx, s, input.Chat, err)
+		}
+		prior, err = s.FindDesignRequest(ctx, input.Chat, 0, "", turnInput)
+		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
 	}
 	model, code, err := c.designInputModel(ctx, input.Model, s, input.Chat)
 	if err != nil {
@@ -255,20 +262,24 @@ func (c *consoleControl) designModel(ctx context.Context, role config.Role) (str
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	roles := consoleRoleLists(cfg.Roles)
+	items, supported := consoleModelChoices(roles, c.listed, c.catalog)[role.Provider]
+	if !supported {
+		return "", 400, errors.New("모델 provider를 확인하세요")
+	}
 	found := false
-	for _, item := range consoleModelChoices(roles, c.listed, c.catalog)[role.Provider] {
+	for _, item := range items {
 		if item.ID == role.Model {
 			found = true
 		}
-	}
-	if err := c.checkDesignModel(role, roles); err != nil {
-		return "", 400, err
 	}
 	if !found {
 		if lookupErr != nil {
 			return "", 500, fmt.Errorf("모델 목록을 조회하지 못했습니다: %w", lookupErr)
 		}
 		return "", 400, errors.New("목록에 없는 모델입니다")
+	}
+	if err := c.checkDesignModel(role, roles); err != nil {
+		return "", 400, err
 	}
 	requestedWindow := role.ContextTokens
 	role.ContextTokens = 0

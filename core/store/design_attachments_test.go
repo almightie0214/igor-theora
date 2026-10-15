@@ -68,6 +68,74 @@ func TestStoreFindDesignOriginalRequest(t *testing.T) {
 	designError(t, err, sql.ErrNoRows)
 }
 
+func TestStoreDesignDeleteRequest(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "delete.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	other, err := Open(path)
+	designError(t, err, nil)
+	defer other.Close()
+	chat, _ := decisionProposal(t, s, "delete")
+	input := DesignTurnInput{Text: " \n초안삭제 r1\t ", RequestID: "delete-1", AcceptsChoices: true, RequestedModel: []byte(`{"provider":"invalid","model":"offline","effort":"invalid"}`)}
+	start := make(chan struct{})
+	type result struct {
+		decision DesignDecision
+		err      error
+	}
+	results := make(chan result, 2)
+	for _, writer := range []*Store{s, other} {
+		go func(writer *Store) {
+			<-start
+			d, err := writer.BeginDesignDecision(context.Background(), chat, input, designAt())
+			results <- result{d, err}
+		}(writer)
+	}
+	close(start)
+	first, second := <-results, <-results
+	designError(t, first.err, nil)
+	designError(t, second.err, nil)
+	if first.decision.TurnID == 0 || first.decision.TurnID != second.decision.TurnID {
+		t.Fatal(first, second)
+	}
+	found, err := s.FindDesignRequest(context.Background(), chat, 0, "", input)
+	designError(t, err, nil)
+	c, turns := readDesignChat(t, s, chat)
+	if found.ID != first.decision.TurnID || found.Delivery != "done" || !found.AcceptsChoices || c.Revision != 2 || len(turns) != 2 {
+		t.Fatal(found, c, turns)
+	}
+	input.Text = "other input"
+	_, err = s.AcceptDesignTurn(context.Background(), chat, input, designAt())
+	designError(t, err, ErrDesignRequestChanged)
+	_, err = s.BeginDesignDecision(context.Background(), chat, input, designAt())
+	designError(t, err, ErrDesignRequestChanged)
+}
+
+func TestStoreDesignDeleteRequestAtomic(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	chat, _ := decisionProposal(t, s, "delete")
+	before, turns := readDesignChat(t, s, chat)
+	_, err := s.db.Exec(`CREATE TEMP TRIGGER reject_delete_input BEFORE INSERT ON design_turns WHEN NEW.request_id='delete-fail' BEGIN SELECT RAISE(ABORT,'input failed'); END`)
+	designError(t, err, nil)
+	input := DesignTurnInput{Text: "초안삭제 r1", RequestID: "delete-fail"}
+	_, err = s.BeginDesignDecision(context.Background(), chat, input, designAt())
+	if err == nil || !strings.Contains(err.Error(), "input failed") {
+		t.Fatal(err)
+	}
+	after, now := readDesignChat(t, s, chat)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, now) {
+		t.Fatal(before, after, turns, now)
+	}
+	_, err = s.FindDesignRequest(context.Background(), chat, 0, "", input)
+	designError(t, err, sql.ErrNoRows)
+	_, err = s.db.Exec(`DROP TRIGGER reject_delete_input`)
+	designError(t, err, nil)
+	_, err = s.BeginDesignDecision(context.Background(), chat, input, designAt())
+	designError(t, err, nil)
+}
+
 func TestStoreDesignAttachments(t *testing.T) {
 	t.Parallel()
 	s := newStore(t)

@@ -186,7 +186,8 @@ func testDesignSendModels(t *testing.T) {
 			dir, s, c, h := writeConsole(t)
 			writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"roles":`+tc.roles+`}`)
 			c.models = func(context.Context, string, string) (consoleModelList, error) {
-				return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": tc.catalog}}, nil
+				caps := map[string]codex.ModelCapabilities{"chosen": {ReasoningEfforts: []string{"low", "medium", "high", "xhigh"}}}
+				return consoleModelList{IDs: []string{"chosen"}, Catalog: map[string]int{"chosen": tc.catalog}, Capabilities: caps}, nil
 			}
 			body, err := json.Marshal(map[string]any{"text": "model test", "model": map[string]string{"provider": "codex", "model": tc.model, "effort": tc.effort}})
 			if err != nil {
@@ -226,7 +227,11 @@ func testDesignSendModels(t *testing.T) {
 			}
 		})
 	}
-	_, _, _, h := writeConsole(t)
+	_, _, c, h := writeConsole(t)
+	c.models = func(_ context.Context, _, provider string) (consoleModelList, error) {
+		model := map[string]string{"codex": "gpt-6.1-sol", "xai": "grok-4.7", "claude": "claude-opus-5"}[provider]
+		return consoleModelList{IDs: []string{model}, Capabilities: map[string]codex.ModelCapabilities{model: {ReasoningEfforts: []string{"low", "high"}}}}, nil
+	}
 	for _, model := range []string{`{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1}`, `{"provider":"xai","model":"grok-4.7","effort":"medium"}`, `{"provider":"claude","model":"claude-opus-5","effort":"xhigh"}`, `{"provider":"bad","model":"m","effort":"high"}`} {
 		designStatus(t, consolePost(h, "/design/send", `{"text":"no","model":`+model+`}`), 400, "")
 	}
