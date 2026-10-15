@@ -9,11 +9,14 @@ import (
 )
 
 type control struct {
-	mode    string
-	scope   map[taskKey]bool
-	live    map[taskKey]bool
-	stopped map[string]bool
-	reason  string
+	execution bool
+	order     map[taskKey]int64
+	seq       map[taskKey]int
+	mode      string
+	scope     map[taskKey]bool
+	live      map[taskKey]bool
+	stopped   map[string]bool
+	reason    string
 }
 
 type controlBusy struct {
@@ -22,6 +25,9 @@ type controlBusy struct {
 }
 
 func (c control) allows(r graph.TaskRef, continued bool) bool {
+	if c.execution {
+		return c.live[taskKey{r.GoalID, r.ID}]
+	}
 	if !continued && c.stopped[r.GoalID] {
 		return false
 	}
@@ -41,7 +47,7 @@ func (c control) allows(r graph.TaskRef, continued bool) bool {
 }
 
 func (c control) ancillary() bool {
-	return c.mode == store.ControlRunning || c.mode == store.ControlUntil
+	return c.execution || c.mode == store.ControlRunning || c.mode == store.ControlUntil
 }
 
 // controlPlan fixes the admission rules for one tick, including automatic mode
@@ -91,6 +97,13 @@ func controlBoundary(target string, tasks []graph.Task) (int, bool) {
 
 // Called under mu, after completion collection and before any admission.
 func (e *Engine) readControl(ctx context.Context) error {
+	if handled, err := e.readExecution(ctx); handled || err != nil {
+		return err
+	}
+	return e.readProjectControl(ctx)
+}
+
+func (e *Engine) readProjectControl(ctx context.Context) error {
 	c, err := e.deps.Store.RunControl(ctx)
 	if err != nil {
 		return err
@@ -156,6 +169,9 @@ func (e *Engine) controlCandidates(ready []graph.TaskRef, running []graph.Task) 
 		if e.ctl.allows(r, false) {
 			candidates = append(candidates, r)
 		}
+	}
+	if e.ctl.execution {
+		candidates = e.ctl.orderExecution(candidates)
 	}
 	return candidates, occupied
 }

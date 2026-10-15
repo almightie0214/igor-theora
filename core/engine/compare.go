@@ -111,11 +111,7 @@ func (e *Engine) startCandidates(ctx context.Context, ready, candidates []graph.
 			continue
 		}
 		for _, r := range group {
-			key := taskKey{r.GoalID, r.ID}
-			if a := e.continued[key]; a != nil {
-				delete(e.continued, key)
-				e.launch(ctx, a.task, a)
-			} else if err := e.start(ctx, r); err != nil {
+			if err := e.start(ctx, r); err != nil {
 				return err
 			}
 			slots--
