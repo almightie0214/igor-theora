@@ -31,7 +31,7 @@ func (s *Store) StopDesignTurn(ctx context.Context, chat, turn int64, at time.Ti
 	if err = pendingDesignTurnForWrite(ctx, tx, chat, turn); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET error=?,answered_at=? WHERE id=? AND answer IS NULL AND error=''`, DesignTurnStopped, timestamp(at), turn)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',error=?,answered_at=? WHERE id=? AND answer IS NULL AND error=''`, DesignTurnStopped, timestamp(at), turn)
 	if err = affected(res, err, "stop design turn"); err != nil {
 		return err
 	}

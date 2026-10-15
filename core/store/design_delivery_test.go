@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -35,6 +36,97 @@ func queueCounts(t *testing.T, s *Store, chats, turns, files int) {
 			t.Fatalf("%s: %d, want %d", table, got, want)
 		}
 	}
+}
+
+// Terminal publication must not rely on Open's old-format backfill to close
+// delivery state. Compare the full public projection before and after Open.
+func TestDesignCompletedProjection(t *testing.T) {
+	for _, outcome := range []string{"reply", "choice", "stop", "failure"} {
+		t.Run(outcome, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "projection.sqlite3")
+			s, err := Open(path)
+			designError(t, err, nil)
+			defer s.Close()
+			d, _, run := choiceSource(t, s)
+			ctx, at := context.Background(), designAt()
+			switch outcome {
+			case "reply":
+				err = s.AnswerDesignTurn(ctx, d.ID, run, "final", DesignTurnMeta{}, at)
+			case "choice":
+				err = s.AnswerDesignTurn(ctx, d.ID, run, "question", DesignTurnMeta{Decision: json.RawMessage(choiceCard)}, at)
+			case "stop":
+				err = s.StopDesignTurn(ctx, d.ChatID, d.ID, at)
+			case "failure":
+				err = s.FailDesignTurn(ctx, d.ID, run, "fixture failed", DesignTurnMeta{})
+			}
+			designError(t, err, nil)
+			before, err := s.DesignDeliveries(ctx, d.ChatID)
+			designError(t, err, nil)
+			if before[0].Delivery != "done" {
+				t.Errorf("terminal %s delivery=%s, want done before Open", outcome, before[0].Delivery)
+			}
+			other, err := Open(path)
+			designError(t, err, nil)
+			defer other.Close()
+			after, err := other.DesignDeliveries(ctx, d.ChatID)
+			designError(t, err, nil)
+			if !reflect.DeepEqual(before, after) {
+				t.Fatalf("terminal projection changed on Open: %s -> %s", before[0].Delivery, after[0].Delivery)
+			}
+		})
+	}
+}
+
+// The existing connector delegates to SQLite and commits an independent Store
+// write immediately before FinishRun's first Exec. A read-first transaction has
+// already sampled status by then; its later UPDATE cannot upgrade that snapshot.
+func TestDesignFinishRunConcurrentWriter(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "finish.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	t.Cleanup(func() { designError(t, s.Close(), nil) })
+	question, queued, run := choiceSource(t, s)
+	ctx, at := context.Background(), designAt()
+	designError(t, s.AnswerDesignTurn(ctx, question.ID, run, "question", DesignTurnMeta{Decision: json.RawMessage(choiceCard)}, at), nil)
+	designError(t, s.AppendEvent(ctx, run, "model_response", `{"Provider":"codex","Model":"fixture"}`, at), nil)
+	other, err := Open(path)
+	designError(t, err, nil)
+	defer other.Close()
+	calls := 0
+	beforeWrite := func() {
+		calls++
+		_, err := other.AnswerDesignChoice(ctx, question.ChatID, question.ID, "a", DesignTurnInput{RequestID: "overlap-answer"}, at)
+		designError(t, err, nil)
+	}
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(path), OmitHost: true}
+	u.RawQuery = url.Values{"_pragma": {"journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"}}.Encode()
+	db := sql.OpenDB(controlConnector{base: s.db.Driver(), dsn: u.String(), beforeWrite: beforeWrite})
+	db.SetMaxOpenConns(1)
+	designError(t, s.db.Close(), nil)
+	s.db = db
+	usage, result := Usage{Input: 7, Output: 3, CachedInput: 2}, `{"done":true}`
+	err = s.FinishRun(ctx, run, "succeeded", "", result, usage, at)
+	if err != nil {
+		t.Fatalf("FinishRun after independent choice-answer commit: %v (writes=%d)", err, calls)
+	}
+	before, err := scanRun(s.db.QueryRow("SELECT "+runColumns+" FROM runs WHERE id=?", run))
+	designError(t, err, nil)
+	if calls != 1 || before.Status != "succeeded" || before.Failure != "" || before.Result != result || before.Usage != usage || before.Model != "codex/fixture" || !before.FinishedAt.Equal(at) {
+		t.Fatalf("terminal result after concurrent writer: %+v, writes=%d", before, calls)
+	}
+	turns, err := other.DesignDeliveries(ctx, question.ChatID)
+	designError(t, err, nil)
+	if len(turns) != 3 || turns[1].ID != queued.ID || turns[1].Delivery != "queued" || turns[2].Kind != "answer" || !reflect.DeepEqual(turns[2].SourceTurnID, &question.ID) {
+		t.Fatal("concurrent choice answer lost", turns)
+	}
+	designError(t, s.FinishRun(ctx, run, "succeeded", "", "changed", Usage{}, at), ErrRunAlreadyFinished)
+	after, err := scanRun(s.db.QueryRow("SELECT "+runColumns+" FROM runs WHERE id=?", run))
+	designError(t, err, nil)
+	if !reflect.DeepEqual(before, after) {
+		t.Fatal("duplicate finish changed stored terminal", before, after)
+	}
+	designError(t, s.FinishRun(ctx, run+999, "succeeded", "", "{}", Usage{}, at), ErrRunNotFound)
+	t.Log("independent SQLite choice-answer commit before first finish write; terminal result/usage/model saved once; second finish rejected")
 }
 
 func TestDesignQueueRetryAfterEdit(t *testing.T) {
@@ -310,8 +402,11 @@ func TestDesignQueuePromoteAfterEnd(t *testing.T) {
 				case "stop":
 					designError(t, s.StopDesignTurn(ctx, chat, first, at), nil)
 				}
-				// Existing terminal writers leave this marker unchanged. Admission
-				// must honor the durable answer/error even before run cleanup ends.
+				// Simulate an older writer leaving its marker unchanged. Current
+				// terminal writers close it atomically; admission must still honor
+				// old durable answer/error before that run's cleanup ends.
+				_, err = s.db.Exec(`UPDATE design_turns SET delivery='running' WHERE id=?`, first)
+				designError(t, err, nil)
 				var delivery string
 				designError(t, s.db.QueryRow(`SELECT delivery FROM design_turns WHERE id=?`, first).Scan(&delivery), nil)
 				if delivery != "running" {

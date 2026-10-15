@@ -270,7 +270,7 @@ func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string
 	if err = recordDesignExecution(ctx, tx, id, runID); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
 	if err != nil {
 		return err
 	}
