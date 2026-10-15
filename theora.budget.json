@@ -1,7 +1,7 @@
 {
-  "core_lines": 32160,
+  "core_lines": 32273,
   "core_package_lines": 13060,
-  "cmd_theora_lines": 11329,
+  "cmd_theora_lines": 11571,
   "core_packages": 11,
   "sqlite_tables": 14
 }
