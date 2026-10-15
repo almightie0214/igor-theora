@@ -73,11 +73,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			return
 		}
 		if r.Method == http.MethodPost {
-			if consoleWritePath(r.URL.Path) {
-				control.write(w, r, s)
-				return
-			}
-			uiWrite(w, r, s, wakeAt)
+			consoleProjectWrite(w, r, s, project, wakeAt, control)
 			return
 		}
 		if r.URL.Path == "/events" {
@@ -141,11 +137,9 @@ func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project stri
 	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
 		err = uiTableOutput(r.Context(), s, parts, &output, project)
 	case len(parts) == 3 && parts[0] == "log":
-		var a arguments
-		a, err = uiLogArguments(r)
-		if err == nil {
-			_, err = logOutput(r.Context(), s, a, &output)
-		}
+		var text string
+		text, err = consoleProjectRawLog(r, s, project)
+		output.WriteString(text)
 	default:
 		http.NotFound(w, r)
 		return
