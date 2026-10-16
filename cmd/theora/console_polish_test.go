@@ -59,8 +59,8 @@ func TestConsoleSmallFixes(t *testing.T) {
 	if strings.Contains(done, "taskLink(") {
 		t.Fatal("done ID must not be a button")
 	}
-	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:20%}", ".provider-table th:last-child{width:150px}", "#quota-card{margin-top:auto;")
-	requireConsoleSequence(t, a["html"], `id="content-wrap"`, `id="filters"`, `id="toolbar-left"`, `id="project-filter"`, `id="page-tools"`, `id="search"`, `id="content"`)
+	requireConsoleText(t, a["console.css"], ".provider-table{table-layout:fixed}", ".provider-table th:first-child{width:20%}", ".provider-table th:last-child{width:150px}", ".side-bottom{margin-top:auto;")
+	requireConsoleSequence(t, a["html"], `id="filters"`, `id="toolbar-left"`, `id="project-filter"`, `id="page-tools"`, `id="search"`, `id="content"`)
 	for _, name := range []string{"html", "console.js", "views.js"} {
 		for _, removed := range []string{"goalFilter", "goal-filter"} {
 			if strings.Contains(a[name], removed) {

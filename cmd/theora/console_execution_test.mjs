@@ -57,7 +57,8 @@ async function checkDOM(source,width) {
  const handle=table.querySelector('[data-size="stage"]');handle.focus();
  handle.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'ArrowRight',bubbles:true}));
  handle.dispatchEvent(new (w().KeyboardEvent)('keyup',{key:'ArrowRight',bubbles:true}));
- const saved=w().localStorage.getItem('theora.table.board'),column=table.querySelector('col[data-col="stage"]').getAttribute('width');
+ const saved=w().localStorage.getItem('theora.table.board');
+ let column=table.querySelector('col[data-col="stage"]').getAttribute('width');
  const scrollWidth=wrap.scrollWidth,clientWidth=wrap.clientWidth;
  if(width<570){check(scrollWidth>clientWidth,'narrow table does not preserve columns');wrap.scrollLeft=scrollWidth;check(wrap.scrollLeft>0,'narrow table cannot scroll');}
  check(saved,'column width not saved');
@@ -71,6 +72,10 @@ async function checkDOM(source,width) {
  dep.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));dep.click();
  await wait(()=>$('#detail-facts h2')?.textContent.includes('first'));
  $('#close-detail').click();
+ // The 220px sidebar leaves a smaller split at 1024px. Let the existing
+ // table sizing observer fit that area before measuring command stability.
+ await new Promise(resolve=>w().requestAnimationFrame(()=>w().requestAnimationFrame(resolve)));
+ column=table.querySelector('col[data-col="stage"]').getAttribute('width');
  // Native button semantics with synthetic keyboard/click and touch/click events.
  const start=button('g/b');start.scrollIntoView({block:'center',inline:'center'});start.focus();
  check(d().activeElement===start && w().getComputedStyle(start).outlineStyle!=='none','button focus invisible');
@@ -152,6 +157,9 @@ async function checkBulkDOM(source,width) {
  };
  async function click(button) {
   check(button && !button.disabled,'bulk button unavailable');
+  const menu=$('#toolbar-menu');
+  if(button.closest('#toolbar-menu')&&!menu.matches(':popover-open')){$('#toolbar-more').click();await wait(()=>menu.matches(':popover-open'));}
+  if(!button.closest('#toolbar-menu')&&menu.matches(':popover-open')){menu.hidePopover();await wait(()=>!menu.matches(':popover-open'));}
   button.scrollIntoView({block:'center',inline:'center'});button.focus();
   check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
   const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=24,'bulk button clipped');
@@ -165,13 +173,13 @@ async function checkBulkDOM(source,width) {
  check(!$('#project-operations').textContent.includes(p.name) && $('#title').textContent==='Task 보드','project name repeated outside selector');
  check(project('start').getAttribute('aria-label').includes(p.name),'operations target name missing');
  check(project('auto').textContent.includes('OFF') && project('auto').title.includes('새 등록만'),'auto default/meaning missing');
- check($('#project-operations').closest('#toolbar-right') && $('#search').parentElement===$('#toolbar-left') && $('#filters').parentElement===$('#content-wrap') && !$('header').contains($('#project-operations')),'operations must stay in content toolbar');
+ check($('#project-operations').closest('#toolbar-right,#toolbar-menu') && $('#search').parentElement===$('#toolbar-left') && $('#filters')===$('header'),'operations must stay in unified toolbar or its menu');
  function wideHeader() {
-  if(width<1440)return;
+  if(width<1024)return;
   const header=$('header').getBoundingClientRect();
   check(!$('#project-operations>strong') && project('auto').title.includes('기존 작업 소급 시작 안 함'),'project name or auto-start explanation');
-  const boxes=all('#title,#counts,#top-right>*').map(el=>el.getBoundingClientRect()).filter(r=>r.width>0);
-  check(header.height<=54 && Math.max(...boxes.map(r=>r.top))<Math.min(...boxes.map(r=>r.bottom)),'selected contract 1 project header must be one row: '+header.height);
+  const boxes=all('#toolbar-left,#toolbar-right').map(el=>el.getBoundingClientRect()).filter(r=>r.width>0);
+  check(header.height===40 && Math.max(...boxes.map(r=>r.top))<Math.min(...boxes.map(r=>r.bottom)),'selected contract 1 project header must be one row: '+header.height);
   for(const box of boxes)check(box.left>=header.left && box.right<=header.right,'wide header control clipped');
  }
  wideHeader();$('#collapse').click();wideHeader();$('#collapse').click();wideHeader();

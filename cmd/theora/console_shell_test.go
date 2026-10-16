@@ -280,12 +280,12 @@ func assertShellIcons(t *testing.T, assets, views string) {
 }
 
 func assertShellMeasures(t *testing.T, css, js string) {
-	for _, part := range []string{"240px", "56px", "46px", "48%", "520px", "380px", "60vh", "900px"} {
+	for _, part := range []string{"220px", "48px", "40px", "48%", "520px", "380px", "60vh", "900px"} {
 		if !strings.Contains(css, part) {
 			t.Fatal("missing measure", part)
 		}
 	}
-	if !strings.Contains(js, "(width < 1100px)") {
+	if !strings.Contains(js, "(width < 1024px)") {
 		t.Fatal("missing automatic sidebar fold breakpoint")
 	}
 	if !strings.Contains(js, "볼 것이 없습니다") {
@@ -303,43 +303,18 @@ func TestConsoleShellFitsViewport(t *testing.T) {
 }
 
 func assertHeaderKeepsInputs(t *testing.T, css string) {
-	header := cssDeclBlock(t, css, "header{")
-	if !strings.Contains(header, "min-height:46px") || !strings.Contains(header, "flex-wrap:wrap") || !strings.Contains(header, "overflow:auto") {
-		t.Fatal("header must grow with wrapped inputs and scroll on short viewports")
-	}
-	for _, clipped := range []string{";height:46px", "max-height:46px", "overflow-y:hidden", "overflow:hidden"} {
-		if strings.Contains(header, clipped) {
-			t.Fatal("header clips wrapped controls", clipped)
-		}
-	}
-	filters := cssDeclBlock(t, css, "#filters{")
-	requireConsoleText(t, filters, "position:sticky", "top:0", "z-index:2", "background:var(--bg)", "padding:16px 16px 8px", "flex-wrap:wrap", "min-width:0", "max-width:100%")
-	if strings.Contains(filters, "flex:1 1 900px") || strings.Contains(css, "#goal-filter") {
-		t.Fatal("obsolete header or Goal filter style")
-	}
-	requireConsoleText(t, css, "#filters{padding-left:12px;padding-right:12px}", "#filters:not([hidden])+#content{padding-top:0}")
-	requireConsoleText(t, cssDeclBlock(t, css, "\n#toolbar-right{"), "margin-left:auto")
-	requireConsoleText(t, cssDeclBlock(t, css, "#project-filter,#search,#filters .segments,#filters .btn,#filters button{"), "height:28px", "border-color:var(--line)", "border-radius:6px")
-	search := cssDeclBlock(t, css, "#search{")
-	requireConsoleText(t, search, "width:320px", "flex:0 1 320px", "max-width:100%")
-	for _, id := range []string{"#filters", "#search", "#bell", "#theme", "#engine-actions"} {
+	requireConsoleText(t, cssDeclBlock(t, css, "header{"), "height:40px", "flex-wrap:nowrap", "padding:0 12px", "flex:none")
+	requireConsoleText(t, cssDeclBlock(t, css, "#toolbar-left,#toolbar-right{"), "display:flex", "flex:none")
+	requireConsoleText(t, css, "#filters.search-folded #search{display:none}", "#filters.search-open #search{display:block;position:fixed", "#toolbar-menu:popover-open{display:flex")
+	for _, id := range []string{"#bell", "#theme", "#engine-actions"} {
 		assertControlStaysShown(t, css, id)
-	}
-	if !strings.Contains(css, `#theme,#bell,#engine-actions{flex:0 0 auto}`) {
-		t.Fatal("theme, bell, engine actions, or CLI status can shrink away")
 	}
 }
 
 func assertCountsShrinkFirst(t *testing.T, css string) {
-	counts := cssDeclBlock(t, css, "#counts{")
-	if !strings.Contains(counts, "min-width:0") || !strings.Contains(counts, "overflow:hidden") || !strings.Contains(counts, "flex:1 1 auto") {
-		t.Fatal("counts are not the first shrink target")
-	}
-	if strings.Contains(css, "#counts{display:none") {
-		t.Fatal("counts are removed instead of shrunk")
-	}
-	if !strings.Contains(css, "@container (max-width: 1040px){#counts .name{display:none}}") {
-		t.Fatal("counter names do not drop before other controls")
+	requireConsoleText(t, cssDeclBlock(t, css, "#counts{"), "display:flex", "color:var(--text-sub)", "font-size:12px")
+	if strings.Contains(css, "#counts .name{display:none}") {
+		t.Fatal("summary labels must remain available in the overflow menu")
 	}
 }
 
@@ -493,7 +468,7 @@ function reach(el) {
 }
 function order(selector) {
  const controls=all('#filters select,#filters input,#filters button').filter(focusable);
- const expected=[$('#project-filter'),...all(selector),$('#search')];
+ const expected=[$('#project-filter'),...all(selector),$('#search')].filter(focusable);
  check(expected.every((el,i)=>controls[i]===el),'DOM sequential tab order differs');
  check(!all('[tabindex]').some(el=>el.tabIndex>0),'positive tabindex overrides DOM order');
  for(const el of expected)reach(el);
@@ -508,29 +483,29 @@ function sidebar(folded) {
  reach(button);
  check(visible($('.brand-text'))===!folded,'brand text hidden state');
  check(visible($('#project-list'))===!folded,'project links hidden state');
- if(!folded)check(rect($('.brand')).right<=rect(button).left,'collapse not right of brand');
+ check(rect($('#sidebar')).width===(folded?48:220),'sidebar width');
+  check(rect(button).top>rect($('#sidebar nav')).bottom,'collapse not below navigation');
  check(!$('#user')&&!$('.user-badge'),'user footer remains');
  check(Math.abs(rect($('#sidebar')).bottom-rect($('#quota-card')).bottom-12)<=1,'quota card not at sidebar bottom');
 }
+function showTools() {
+ if(visible($('#toolbar-more'))&&!$('#toolbar-menu').matches(':popover-open'))$('#toolbar-more').click();
+}
 function header(page,tabOrder) {
- const search=$('#search'),filters=$('#filters'),h=$('header');
- check(visible(search)&&search.parentElement===$('#toolbar-left')&&filters.contains(search),'search hidden or outside filters');
- check(rect(search).height===28 && rect($('#project-filter')).height===28 && rect($('#page-tools .segments')).height===28,'toolbar controls must share 28px height');
- check(filters.parentElement===$('#content-wrap')&&filters.nextElementSibling===$('#content')&&!h.contains(filters),'filter parent or sibling');
- const r=rect(search),f=rect(filters),style=w().getComputedStyle(filters);
- const left=f.left+parseFloat(style.paddingLeft),right=f.right-parseFloat(style.paddingRight);
- check(r.left>=left-1&&r.right<=right+1,'search outside filter inner bounds');
- check(Math.round(r.width)===Math.min(320,Math.round(right-left)),'search not default 320px or filter inner width');
- check(f.top>=rect(h).bottom-1&&f.bottom<=rect($('#content')).top+1,'filters not below header and above table');
- if(w().innerWidth===390)check(r.top>=rect($('#page-tools')).bottom-1,'narrow search did not wrap');
- reach(search);
- check(rect(search).bottom<=f.bottom+1,'filter bar clips search');
- for(const el of all('#top-right button,#top-right a'))reach(el);
- if(w().innerWidth>=1440)check(rect($('#title')).top<rect($('#top-right')).bottom&&rect($('#top-right')).top<rect($('#title')).bottom,'wide header is not one row');
+ const search=$('#search'),h=$('header');
+ check(h===$('#filters')&&h.parentElement===$('#workspace'),'unified toolbar parent');
+ check(search.parentElement===$('#toolbar-left'),'search parent');
+ const boxes=[...h.children].filter(visible).map(rect);
+ check(rect(h).height===40&&Math.max(...boxes.map(r=>r.top))<Math.min(...boxes.map(r=>r.bottom)),'toolbar must be 40px, one row');
+ for(const box of boxes)check(box.left>=rect(h).left&&box.right<=rect(h).right+1,'toolbar child outside bounds');
+ if(!visible(search))$('#search-toggle').click();
+ reach(search);check(rect(search).height===28,'search height');
+ search.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));
+ showTools();for(const el of all('#top-right button,#engine-actions button'))if(visible(el))reach(el);
+ if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
  const wrap=$('#content-wrap'),spacer=d().createElement('div');spacer.style.height='2000px';$('#content').append(spacer);
- wrap.scrollTop=100;check(Math.abs(rect(filters).top-rect(wrap).top)<=1,'filter bar not sticky while scrolling');
- spacer.remove();wrap.scrollTop=0;
- metrics.push({page,tabOrder,searchWidth:r.width,headerHeight:rect(h).height,searchWrapped:r.top>=rect($('#page-tools')).bottom-1});
+ const top=rect(h).top;wrap.scrollTop=100;check(rect(h).top===top,'toolbar moved while scrolling');spacer.remove();wrap.scrollTop=0;
+ metrics.push({page,tabOrder,headerHeight:rect(h).height,searchFolded:h.classList.contains('search-folded')});
 }
 async function go(path,ready) {
  const link=d().createElement('a');link.href=path;d().body.append(link);link.click();link.remove();await wait(ready);
@@ -539,7 +514,8 @@ let result;
 try {
  await wait(()=>$('#board tr[data-task]')&&$('#quota-card summary'));
  const width=w().innerWidth;
- sidebar(width<1100);$('#collapse').click();sidebar(width>=1100);$('#collapse').click();sidebar(width<1100);
+ sidebar(width<1024);$('#collapse').click();sidebar(width>=1024);$('#collapse').click();sidebar(width<1024);
+  await new Promise(r=>setTimeout(r,50));
  check(!visible($('#detail'))&&!visible($('#page-detail'))&&!visible($('#inbox')),'closed panels are visible');
  header('tasks',order('[data-board-view]'));
  const engine=$('#engine'),menu=$('#engine-menu');reach(engine);
@@ -561,31 +537,30 @@ try {
  summary.click();await wait(()=>!$('#quota-card details').open&&!visible($('#quota-list')));
  $('#bell').click();check(visible($('#inbox'))&&$('#bell').getAttribute('aria-expanded')==='true','inbox open');
  $('#bell').click();check(!visible($('#inbox'))&&$('#bell').getAttribute('aria-expanded')==='false','inbox close');
- const run=$('#engine-actions [data-action="run-start"]');reach(run);
+ showTools();const run=$('#engine-actions [data-action="run-start"]');reach(run);
+  if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
  check($('#engine-actions').getAttribute('aria-label').includes('실행 제어'),'operating project label absent');
  await go('/done',()=>$('[data-done-goal]')&&$('[data-done-view]'));
  $('[data-done-goal]').click();await wait(()=>$('#content tr[data-task]'));
  check(!$('#goal-filter'),'Goal filter remains');header('done',order('[data-done-view]'));
  $('#content tr[data-task]').click();await wait(()=>visible($('#detail'))&&$('#detail-facts h2'));
  if(width>=900)header('done detail',order('[data-done-view]'));
- else check(d().elementFromPoint(rect($('#search')).left+1,rect($('#search')).top+1)?.closest('#detail'),'narrow detail does not cover filters');
+ else check(rect($('#detail')).top>=rect($('header')).bottom,'narrow detail covers toolbar');
  reach($('#close-detail'));$('#close-detail').click();
  check(!visible($('#detail')),'closed detail visible');header('done detail closed',order('[data-done-view]'));
  await go('/projects',()=>d().body.dataset.screen==='projects'&&$('#page-tools button'));
- check(visible($('#filters'))&&!visible($('#project-filter'))&&!visible($('#search')),'project toolbar or board control visibility');
- check(visible($('#page-tools'))&&$('#page-tools').parentElement===$('#toolbar-right'),'project tools lost');
- function toolbarSides(page,left,right) {
-  const f=rect($('#filters')),style=w().getComputedStyle($('#filters'));
-  check(left.parentElement===$('#toolbar-left')&&right.parentElement===$('#toolbar-right'),page+' toolbar parents');
-  check(Math.abs(rect(left).left-f.left-parseFloat(style.paddingLeft))<=1,page+' left alignment');
-  check(Math.abs(f.right-parseFloat(style.paddingRight)-rect(right).right)<=1,page+' right alignment');
-  metrics.push({page,toolbarLeft:rect(left).left,toolbarRight:rect(right).right});
- }
- toolbarSides('projects',$('#page-summary'),$('#page-tools'));check(rect($('#page-tools button')).height===24,'Goal add height');
- await go('/usage',()=>d().body.dataset.screen==='usage'&&$('#page-tools .segments'));
- toolbarSides('usage',$('#page-tools'),$('#page-summary'));check(rect($('#page-tools .segments')).height===28,'usage view height');
- await go('/compare',()=>d().body.dataset.screen==='compare'&&$('#page-tools button'));
- check(visible($('#filters'))&&$('#page-tools').parentElement===$('#toolbar-right')&&rect($('#page-tools button')).height===24,'compare toolbar action');
+  check(visible($('#filters'))&&!visible($('#project-filter'))&&!visible($('#search')),'project toolbar visibility');
+  showTools();check(visible($('#page-tools'))&&rect($('#page-tools button')).height===28,'Goal add unavailable');
+  check($('#page-tools').closest('#toolbar-right,#toolbar-menu'),'project action parent');
+  if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
+  await go('/usage',()=>d().body.dataset.screen==='usage'&&$('#page-tools .segments'));
+  showTools();check(visible($('#page-tools .segments'))&&rect($('#page-tools .segments')).height===28,'usage view height');
+  check(visible($('#page-summary')),'usage summary unavailable');
+  if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
+  await go('/compare',()=>d().body.dataset.screen==='compare'&&$('#page-tools button'));
+  showTools();check(visible($('#page-tools button'))&&rect($('#page-tools button')).height===28,'compare toolbar action');
+  if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
+
  await go('/tasks',()=>$('#board tr[data-task]')&&$('[data-board-view]'));
  header('tasks return',order('[data-board-view]'));
  result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; native engine menu fixed coordinates/top layer/ARIA; inbox; operating controls; done detail; project route round-trip'};

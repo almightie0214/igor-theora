@@ -21,19 +21,19 @@ run(`
 `);
 function toolbar(visible=true) {
  const header=document.querySelector('header'),filters=$('filters');
- assert.equal(filters.hidden,!visible);
- assert.equal(filters.parent,$('content-wrap'));
- assert.equal($('content-wrap').children[0],filters);
- assert.equal($('content-wrap').children[1],$('content'));
+ assert.equal(filters.hidden,false);
+  if(!visible)assert.equal($('page-tools').hidden,true);
+ assert.equal(filters,header);assert.equal(filters.parent,$('workspace'));
+ assert.equal($('content-wrap').children[0],$('content'));
  for(const id of ['page-tools','page-summary','project-operations','project-filter','search']){
-  assert.equal(header.contains($(id)),false,id+' leaked into header');
+  assert.equal(header.contains($(id)),true,id+' missing from header');
   assert.equal(filters.contains($(id)),true,id+' missing from toolbar');
  }
 }
 for(const path of ['/tasks','/done']){
  await move(path);toolbar();
  assert.equal($('page-tools').parent,$('toolbar-left'));
- assert.deepEqual($('toolbar-left').children.slice(0,3).map(n=>n.id),['project-filter','page-tools','search']);
+ assert.deepEqual($('toolbar-left').children.slice(0,4).map(n=>n.id),['title','project-filter','page-tools','search']);
  assert.ok($('page-tools').querySelector(path==='/tasks'?'[data-board-view]':'[data-done-view]'));
  assert.equal($('project-filter').hidden,false);assert.equal($('search').hidden,false);
  assert.equal($('project-operations').hidden,true);
@@ -44,7 +44,7 @@ assert.equal($('title').textContent,'Task 보드');
 assert.equal($('project-filter').value,'A');assert.equal($('search').value,'Alpha');
 assert.equal($('project-operations').parent,$('toolbar-right'));
 assert.equal($('project-operations').hidden,false);
-assert.deepEqual($('project-operations').querySelectorAll('button').map(n=>n.textContent),['전체 시작','전체 종료','자동시작 OFF']);
+assert.deepEqual($('project-operations').querySelectorAll('button').map(n=>n.textContent),['','','자동시작 OFF']);
 const auto=$('project-operations').querySelector('[data-execution-action="auto"]');
 assert.match(auto.getAttribute('title'),/기본 OFF.*ON 이후 새 등록만.*기존 작업 소급 시작 안 함/);
 assert.equal(auto.getAttribute('aria-pressed'),'false');
@@ -56,9 +56,9 @@ assert.match(auto.getAttribute('aria-label'),/Alpha/);
 await run('refresh()');toolbar();assert.equal($('search').value,'Alpha');
 await move('/done?project=A');toolbar();assert.equal($('project-operations').hidden,true);
 await move('/projects');toolbar();
-assert.equal($('page-summary').parent,$('toolbar-left'));
+assert.equal($('page-summary').parent,$('toolbar-right'));
 assert.match($('page-summary').textContent,/프로젝트 2 · Goal \d+ · 실행 \d+ · 대기 \d+/);
-assert.equal($('page-tools').parent,$('toolbar-right'));assert.match($('page-tools').textContent,/Goal 추가/);
+assert.equal($('page-tools').parent,$('toolbar-right'));assert.equal($('page-tools').querySelector('button').getAttribute('aria-label'),'Goal 추가');
 await move('/usage');toolbar();
 assert.equal($('page-tools').parent,$('toolbar-left'));
 assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);

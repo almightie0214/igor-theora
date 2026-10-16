@@ -12,7 +12,6 @@
 <aside id="sidebar">
 <div class="side-head">
 <a class="brand" href="/tasks"><span class="logo">T</span><span class="brand-text"><strong>Theora</strong><small>로컬 콘솔</small></span></a>
-<button id="collapse" class="icon-btn" type="button" aria-label="사이드바 접기" aria-expanded="true" aria-controls="sidebar"><span class="icon" data-icon="panel"></span></button>
 </div>
 <p class="nav-label">탐색</p>
 <nav aria-label="탐색">
@@ -26,32 +25,33 @@
 </nav>
 <p class="nav-label">프로젝트</p>
 <section id="project-list"></section>
-<section id="quota-card" aria-label="한도"></section>
+<div class="side-bottom"><button id="collapse" class="icon-btn" type="button" aria-label="사이드바 접기" aria-expanded="true" aria-controls="sidebar"><span class="icon" data-icon="panel"></span></button>
+<section id="quota-card" aria-label="한도"></section></div>
 </aside>
 <div id="workspace">
-<header>
-<h1 id="title">Task 보드</h1>
+<header id="filters">
+<div id="toolbar-left"><h1 id="title">Task 보드</h1><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"><button id="search-toggle" class="icon-btn" type="button" aria-label="검색 (/)" aria-expanded="false" aria-controls="search" hidden><span class="icon" data-icon="search"></span></button></div>
+<div id="toolbar-right">
 <div id="counts">
-<span class="count blocked" data-count="blocked"><i class="dot"></i><span class="name">막힘</span> <strong>0</strong></span>
-<span class="count running" data-count="running"><i class="dot"></i><span class="name">실행 중</span> <strong>0</strong></span>
-<span class="count ready" data-count="ready"><i class="dot"></i><span class="name">준비</span> <strong>0</strong></span>
 <span class="count pending" data-count="pending"><i class="dot"></i><span class="name">대기</span> <strong>0</strong></span>
+<span class="count ready" data-count="ready"><i class="dot"></i><span class="name">준비</span> <strong>0</strong></span>
+<span class="count running" data-count="running"><i class="dot"></i><span class="name">실행 중</span> <strong>0</strong></span>
+<span class="count blocked" data-count="blocked"><i class="dot"></i><span class="name">막힘</span> <strong>0</strong></span>
 <a href="/done">완료 <strong id="done-count">0</strong></a>
 </div>
-<div id="top-right">
-<button id="engine" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="engine-menu"></button>
-<button id="theme" class="icon-btn" type="button" aria-label="테마 전환" aria-pressed="false"><span class="icon" data-icon="moon"></span></button>
-<button id="bell" class="icon-btn" type="button" aria-label="받은편지함" aria-expanded="false"><span class="icon" data-icon="bell"></span><span id="inbox-count">0</span></button>
+<span id="page-summary" class="muted" hidden></span>
+<div id="project-operations" hidden aria-label="선택 프로젝트 실행 제어"></div>
 <span id="engine-actions"></span>
+<button id="toolbar-more" class="icon-btn" type="button" aria-label="더 보기" aria-haspopup="menu" aria-expanded="false" aria-controls="toolbar-menu" hidden><span class="icon" data-icon="more"></span></button>
+<div id="top-right">
+<button id="theme" class="icon-btn" type="button" aria-label="테마 전환" aria-pressed="false"><span class="icon" data-icon="moon"></span></button>
+<button id="engine" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="engine-menu"></button>
+<button id="bell" class="icon-btn" type="button" aria-label="받은편지함" aria-expanded="false"><span class="icon" data-icon="bell"></span><span id="inbox-count">0</span></button>
+</div>
 </div>
 </header>
 <div id="stage">
-<div id="content-wrap">
-<div id="filters">
-<div id="toolbar-left"><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"><span id="page-summary" class="muted" hidden></span></div>
-<div id="toolbar-right"><div id="project-operations" hidden aria-label="선택 프로젝트 실행 제어"></div></div>
-</div>
-<main id="content"></main></div>
+<div id="content-wrap"><main id="content"></main></div>
 <aside id="page-detail" hidden aria-label="상세 분석"><div class="detail-toolbar"><button class="icon-btn" data-page-expand aria-label="확대"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="닫기"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-body"></div></aside>
 <aside id="detail" hidden aria-label="Task 상세">
 <div class="detail-toolbar">
@@ -64,6 +64,7 @@
 </aside>
 </div>
 </div>
+<div id="toolbar-menu" popover role="menu" aria-label="도구 더 보기"></div>
 <div id="engine-menu" popover role="menu" aria-label="엔진 메뉴"></div>
 <div id="toasts" aria-label="알림"></div>
 <section id="inbox" hidden aria-label="받은편지함"></section>

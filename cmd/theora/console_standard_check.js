@@ -126,7 +126,7 @@ function iconRules(){
   if(copy.textContent.trim()&&!button.matches('.icon-btn'))continue;
   const label=button.getAttribute('aria-label');check(label&&label.trim(),selector(button)+' missing aria-label');
   equal(button.dataset.tip,label,selector(button)+' tooltip name');check(!button.hasAttribute('title'),selector(button)+' duplicate title');
-  if(!w().matchMedia('(hover: none)').matches){const r=button.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(button)+' icon size '+r.width+'×'+r.height);}
+  if(!w().matchMedia('(hover: none)').matches&&!button.closest('#toolbar-menu')){const r=button.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(button)+' icon size '+r.width+'×'+r.height);}
  }
  for(const block of all('.detail-toolbar,.detail-actions,.design-compose-entry,.model-line,#top-right,.bulk-execution'))check([...block.querySelectorAll(':scope >button.icon-btn')].filter(visible).length<=3,selector(block)+' needs more menu');
  for(const el of all('[data-tip]'))equal(el.dataset.tip,el.getAttribute('aria-label'),selector(el)+' data-tip name');
@@ -203,7 +203,8 @@ async function controlsAndStates(){
  }
  bulkButtons();
  for(const el of all('tr.selected,.graph-node.selected,#sidebar a.active,.settings-nav a.active,.design-chat.active,#quota-list .quota-account.selected').filter(visible))selectedStyle(el);
- for(const el of all('.icon-btn').filter(visible)){
+ for(const el of all('.icon-btn').filter(el=>visible(el)&&!el.closest('#toolbar-menu'))){
+
   const r=el.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(el)+' icon button: '+r.width+'×'+r.height);
  }
  const input=all('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,textarea').find(visible);
@@ -334,12 +335,97 @@ async function tipEvents(){
   metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; parentheses spacing and stable observer; primary/danger hover in both themes');
  }finally{el.remove();}
 }
+function shellGeometry(){
+ const bar=$('#filters'),r=bar.getBoundingClientRect();
+ equal(r.height,40,'(n) toolbar height');
+ const boxes=[...bar.children].filter(visible).map(el=>el.getBoundingClientRect());
+ check(Math.max(...boxes.map(r=>r.top))<Math.min(...boxes.map(r=>r.bottom)),'(n) toolbar children not in one row');
+ for(const box of boxes)check(box.left>=r.left&&box.right<=r.right+1,'(q) toolbar child outside horizontal bounds');
+ equal(w().getComputedStyle(bar).paddingLeft,'12px','toolbar left padding');equal(w().getComputedStyle(bar).paddingRight,'12px','toolbar right padding');
+ const width=$('#sidebar').getBoundingClientRect().width;
+ check([48,220].includes(width),'(o) sidebar width '+width);
+ for(const el of all('#filters input,#filters select,#filters button,#filters .segments,#toolbar-menu input,#toolbar-menu select,#toolbar-menu button,#toolbar-menu .segments').filter(visible)){
+  const small=el.matches('.small-label,.segments button');
+  equal(el.getBoundingClientRect().height,small?24:28,'(p) '+selector(el)+' height');
+ }
+ const title=w().getComputedStyle($('#title'));equal(title.fontSize,'15px','toolbar title size');equal(title.fontWeight,'600','toolbar title weight');
+ equal(all('#counts [data-count]').map(el=>el.dataset.count).join(','),'pending,ready,running,blocked','summary flow order');
+ for(const el of all('#counts .name').filter(visible))colorEqual(w().getComputedStyle(el).color,probe('color','var(--text-sub)'),'summary label');
+ for(const el of all('#sidebar nav a.active .icon').filter(visible))colorEqual(w().getComputedStyle(el).color,probe('color','var(--accent)'),'selected nav icon');
+}
+async function shellInteraction(){
+ const original=frame.width,folded=d().body.classList.contains('collapsed');
+ $('#collapse').click();await wait(()=>$('#sidebar').getBoundingClientRect().width===(folded?220:48));
+ const path=w().location.pathname+w().location.search;
+ await new Promise(resolve=>{frame.onload=resolve;frame.src=path;});await wait(()=>$('#board tr[data-task]'));
+ equal(d().body.classList.contains('collapsed'),!folded,'(o) fold after reload');
+ $('#collapse').click();await wait(()=>$('#sidebar').getBoundingClientRect().width===(folded?48:220));
+ frame.width='600';await wait(()=>visible($('#toolbar-more')));await new Promise(r=>setTimeout(r,30));shellGeometry();
+ $('#toolbar-more').click();await wait(()=>$('#toolbar-menu').matches(':popover-open')&&$('#toolbar-more').getAttribute('aria-expanded')==='true');
+ check(visible($('#counts'))&&$('#counts').closest('#toolbar-menu'),'(q) overflow summary unavailable');
+ equal($('#toolbar-more').getAttribute('aria-expanded'),'true','more aria');
+ const menuItems=[...$('#toolbar-menu').querySelectorAll('button:not(:disabled),select,input,a')].filter(visible);
+ check(menuItems.length>1,'more menu actions missing');
+ $('#toolbar-menu').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'End',bubbles:true,cancelable:true}));equal(d().activeElement,menuItems.at(-1),'more End');
+ $('#toolbar-menu').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Home',bubbles:true,cancelable:true}));equal(d().activeElement,menuItems[0],'more Home');
+ $('#toolbar-menu').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'ArrowDown',bubbles:true,cancelable:true}));equal(d().activeElement,menuItems[1],'more ArrowDown');
+ $('#toolbar-menu').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));equal(d().activeElement,$('#toolbar-more'),'more Escape focus');
+ await wait(()=>$('#toolbar-more').getAttribute('aria-expanded')==='false');
+ check(visible($('#search-toggle')),'(q) search did not fold after secondary actions');
+ const input=$('#search');$('#search-toggle').click();check(visible(input)&&d().activeElement===input,'search icon did not focus input');
+ input.value='unchanged search';input.setSelectionRange(2,6);
+ frame.width='610';await new Promise(r=>setTimeout(r,30));
+ check(input===$('#search')&&input.isConnected&&d().activeElement===input&&input.selectionStart===2&&input.selectionEnd===6,'resize lost connected search/selection');
+ input.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));check(!visible(input),'Escape did not close search');
+ d().body.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'/',bubbles:true,cancelable:true}));check(visible(input)&&d().activeElement===input,'slash did not open search');
+ const typed=new (w().KeyboardEvent)('keydown',{key:'/',bubbles:true,cancelable:true});input.dispatchEvent(typed);check(!typed.defaultPrevented,'slash intercepted while typing');
+ equal(input.value,'unchanged search','search value after width change');input.value='';input.blur();
+ input.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));
+ const movedCounts=$('#counts');frame.width='2000';await wait(()=>$('#counts').parentElement===$('#toolbar-right'));
+ check($('#counts')===movedCounts,'overflow controls replaced on expansion');
+ frame.width=original;await new Promise(r=>setTimeout(r,30));shellGeometry();
+ metrics.push({shell:{toolbarHeight:$('#filters').getBoundingClientRect().height,sidebarWidth:$('#sidebar').getBoundingClientRect().width,controls:[28,24],overflowViewport:600,checks:'(n–q) one row/horizontal bounds; 48/220 toggle + HTTP reload; more summary; search icon/slash; connected input and selection across resize'}});
+}
+async function shellDetailSearch(){
+ const original=frame.width,folded=d().body.classList.contains('collapsed');
+ if(!folded)$('#collapse').click();
+ frame.width='390';await wait(()=>visible($('#search-toggle')));await new Promise(r=>setTimeout(r,30));
+ const input=$('#search'),value=input.value;
+ for(const mode of ['light','dark']){
+  d().documentElement.dataset.theme=mode;
+  for(const method of ['icon','slash']){
+   check(visible($('#detail')),'search test requires open detail');
+   if(method==='icon')$('#search-toggle').click();
+   else d().body.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'/',bubbles:true,cancelable:true}));
+   check(visible(input)&&d().activeElement===input,'detail search did not open: '+method);
+   const r=input.getBoundingClientRect();
+   for(const x of [r.left+4,r.left+r.width/2,r.right-4])equal(d().elementFromPoint(x,r.top+r.height/2),input,'detail covers search '+method+' '+mode);
+   input.value='visible cursor';input.setSelectionRange(2,6);
+   equal(input.selectionStart,2,'detail search selection start');equal(input.selectionEnd,6,'detail search selection end');
+   input.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));
+   check(!visible(input)&&visible($('#detail')),'closing search lost detail');
+  }
+  const engine=$('#engine'),label=$('#engine .eng-label');
+  check(visible(label)&&label.getBoundingClientRect().width>0,'narrow engine label hidden');
+  const text=label.innerText.trim();check(text.includes('엔진'),'narrow engine state text missing');
+  equal(engine.getAttribute('aria-label'),'엔진 상태 · '+text,'narrow engine accessible name');
+  check(visible($('#engine .eng-dot')),'narrow engine status dot missing');shellGeometry();
+  $('#toolbar-more').click();await wait(()=>$('#toolbar-menu').matches(':popover-open'));
+  const bounds=$('#toolbar-menu').getBoundingClientRect();
+  check(bounds.left>=8&&bounds.right<=w().innerWidth-8,'narrow toolbar menu outside viewport');
+  $('#toolbar-menu').hidePopover();
+ }
+ input.value=value;input.blur();
+ frame.width=original;if(!folded)$('#collapse').click();
+ await new Promise(r=>setTimeout(r,30));
+ metrics.push('390px open Task detail: icon/slash search hit-test at left/center/right, focus and selection, both themes; visible engine dot + state label and accessible name');
+}
 async function scan(){
  for(theme of ['light','dark']){
   d().documentElement.dataset.theme=theme;
   // Let color transitions finish; scans must observe stable computed values.
   await transitions();
-  tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
+  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
  }
 }
 async function visit(path,ready,prepare=()=>{}){
@@ -351,6 +437,7 @@ async function visit(path,ready,prepare=()=>{}){
 async function tab(button,ready){screen+=' '+button;$(button).click();await wait(()=>$(ready)&&visible($(ready)));await scan();}
 try{
  await visit('/tasks?view=status','#board tr[data-task]');
+ await shellInteraction();
   check(all('[data-user]').some(el=>el.textContent.includes('🧪 표준 Goal')),'emoji Goal must remain in user data');
   check(all('[data-user]').some(el=>el.textContent.includes('🧪 Task 대기')),'emoji Task must remain in user data');
   check(all('[data-user]').some(el=>el.textContent.includes('🧪 프로젝트')),'emoji project must remain in user data');
@@ -359,8 +446,15 @@ try{
  const project=$('#project-filter').options[1].value;
  const contractProject=[...$('#project-filter').options].find(option=>option.textContent.includes('🧪 프로젝트'))?.value;
  check(contractProject,'contract 1 project fixture missing');
+ await visit('/tasks?project='+encodeURIComponent(contractProject),'#board tr[data-task]');
+ if(visible($('#toolbar-more')))$('#toolbar-more').click();
+ await new Promise(r=>setTimeout(r,10));shellGeometry();iconRules();appearance();
+ const auto=$('#project-operations [data-execution-action=auto]');check(visible(auto),'contract 1 auto-start unavailable');
+ equal(auto.getBoundingClientRect().height,24,'(p) auto-start small label height');
+ if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
  await visit('/tasks?project='+encodeURIComponent(project),'#board tr[data-task]');
  await visit('/task/ui/running','#detail-log .run-heading',()=>{$('#task-compose').open=true;});
+ await shellDetailSearch();
  check(visible($('#task-compose [data-action=tell]')),'instruction action not rendered');
  check(all('#detail-log .run-heading').length===2,'fixture must show both runs');
  check(all('#detail-log .event').length>=10,'fixture log events missing');
