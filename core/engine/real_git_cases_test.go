@@ -100,6 +100,8 @@ TestLessonsReadFromBaseCommit
 TestMergedGateIgnoresCandidateFile`},
 		{"Real branch/reset, build VCS stamping or checkout behavior", `
 TestE2ERebuildFollowsIntegrationWithoutRelease
+TestE2ERebuildIgnoresLocalOnlyCommit
+TestE2ERebuildBuildsAfterDivergedRevision
 TestRebuildBuildsWithoutVCSStamp`},
 		{"Primary checkout synchronization observed by maestro", `TestMaestroReadsRemoteMain`},
 		{"Designer continuation checkpoint executes Git status and diff on its worktree", `TestDesignerCompactionKeepsChat`},

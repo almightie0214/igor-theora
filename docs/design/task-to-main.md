@@ -139,9 +139,9 @@ Goal의 Task가 모두 done ──▶ Goal 완료, issue 닫기
 
 ## 6. 재빌드
 
-- 재빌드 판정 head는 지금처럼 로컬 `project.branch`(main)다 (`judgmentHead`). 코드는 바꾸지 않는다.
+- 재빌드 판정 head(`judgmentHead`)는 Task base·병합과 같은 `goalHead`다: upstream이 있으면 remote-tracking `<remote>/<project.branch>`, 없으면 `refs/theora/<branch>`다. 판정은 따로 fetch하지 않으며 조회 실패·빈 head인 tick은 판정하지 않는다. upstream 모드에서 로컬 main의 앞섬·갈라짐·뒤처짐은 재빌드에 영향을 주지 않는다 ([rebuild-diverged §§0~2](rebuild-diverged.md)).
 - 이제 main은 Task 병합마다 움직인다. 그래서 `core`·`cmd/theora`·`go.mod`·`go.sum`을 바꾼 Task가 병합될 때마다 재빌드한다. 빌드 중에 다시 움직이면 하나로 묶인다.
-- p2-rebuild-main의 결정("리뷰를 통과해 main에 들어간 코드로만")은 지켜진다. main의 모든 commit은 Task gate·리뷰를 통과했다. 다르게 된 점은 **여러 Task짜리 엔진 Goal이 자기 중간 상태로 돈다**는 것이다 (core/p2 시절과 같다).
+- p2-rebuild-main의 결정("리뷰를 통과해 main에 들어간 코드로만")에 따라 upstream 모드는 병합·발행된 기준 head를 따른다. 로컬 main에만 있는 직접 commit은 빌드하지 않는다. upstream 없는 로컬 모드가 앞선 사용자 commit을 엔진 ref로 ff 수용하는 동작은 그대로다. 기준 head가 마지막 빌드 시도 revision의 엄격한 조상이면 head마다 한 번 WARN `rebuild skipped: head is not a descendant`를 남기고 건너뛴다. 후손이나 갈라진 head는 diff로 빌드를 판정하며, 갈라진 head의 빌드 시작에는 INFO `rebuild from diverged revision`(head, revision)을 남긴다. 마지막 빌드 시도 revision이 바뀌면 건너뛴 head 기록을 비운다. **여러 Task짜리 엔진 Goal이 자기 중간 상태로 돈다**는 점은 같다 (core/p2 시절과 같다).
 - 그래서 설계 규칙 하나를 더한다 (OPERATOR-BRIEF 설계 절): **엔진 동작을 바꾸는 Goal은 Task마다 엔진이 동작하는 상태로 끝나야 한다.** 병합 경로처럼 한 번에 바뀌어야 하는 것은 한 Task에 둔다. 이 Goal 자신은 예외다. 지금 흐름(Goal 브랜치 → 한 번 착륙)으로 구현되므로 착륙 때 한 번에 바뀐다 (8절).
 
 ## 7. 없어지는 것

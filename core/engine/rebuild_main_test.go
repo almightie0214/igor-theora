@@ -31,9 +31,9 @@ func (g holdGate) Run(ctx context.Context, _ string, _ [][]string, _ gate.Option
 }
 
 func commitOnMain(f *fixture, path, body string) string {
-	f.write(path, body)
-	f.commit(nil)
-	return f.head()
+	head := f.commit(map[string]string{path: body})
+	f.moveMain(head)
+	return head
 }
 
 func TestE2ERebuildSkipsOlderHead(t *testing.T) {
@@ -41,7 +41,7 @@ func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 	t.Run("release", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
-		newer := commitOnMain(f, "docs/note.md", "note\n")
+		newer := f.commit(map[string]string{"docs/note.md": "note\n"})
 		g := f.git.(*fakeGit)
 		g.state.mu.Lock()
 		g.state.branches["release"] = f.base
@@ -63,7 +63,7 @@ func TestE2ERebuildSkipsOlderHead(t *testing.T) {
 	t.Run("integration", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t, oneTask(), nil)
-		newer := commitOnMain(f, "docs/note.md", "note\n")
+		newer := f.commit(map[string]string{"docs/note.md": "note\n"})
 		f.resetHead(f.base)
 		f.deps.Revision = func() string { return newer }
 		f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
@@ -97,6 +97,150 @@ func TestE2ERebuildFollowsIntegrationWithoutRelease(t *testing.T) {
 	f.tick()
 	if f.e.building == nil || f.e.building.head != head {
 		t.Fatal("empty release_branch did not follow the integration head")
+	}
+}
+
+func TestE2ERebuildIgnoresLocalOnlyCommit(t *testing.T) {
+	t.Parallel()
+	f := newGitFixture(t, oneTask(), nil)
+	enableBuild(f)
+	f.e.startAfter = f.clock.Now().Add(time.Hour)
+	t.Cleanup(func() {
+		if job := f.e.building; job != nil {
+			job.cancel()
+			awaitBuild(t, job)
+		}
+	})
+	head := f.commit(map[string]string{"core/change.go": "package change\n"})
+	f.tick()
+	if f.e.building != nil || f.e.buildTried != f.base || f.remoteHead() != f.base {
+		t.Fatal("local-only commit triggered a rebuild")
+	}
+	f.moveMain(head)
+	// A checkout behind the published head must not prevent its build either.
+	f.resetHead(f.base)
+	f.tick()
+	if f.e.building == nil || f.e.building.head != head {
+		t.Fatal("published change did not build from the integration head")
+	}
+	awaitBuild(t, f.e.building)
+	if revision, ok := BinaryRevisionOf(runtimeBinary(f, head)); !ok || revision != head {
+		t.Fatal("binary was not built for the published head", revision, ok)
+	}
+}
+
+func TestE2ERebuildBuildsAfterDivergedRevision(t *testing.T) {
+	t.Parallel()
+	f := newGitFixture(t, oneTask(), nil)
+	revision := f.commit(map[string]string{"core/local.go": "package local\n"})
+	f.resetHead(f.base)
+	head := commitOnMain(f, "core/merged.go", "package merged\n")
+	f.resetHead(revision)
+	for _, pair := range [][2]string{{revision, head}, {head, revision}} {
+		ancestor, err := f.git.IsAncestor(f.ctx, pair[0], pair[1])
+		if err != nil || ancestor {
+			t.Fatal("fixture commits did not diverge", ancestor, err)
+		}
+	}
+	enableBuild(f)
+	f.deps.Revision = func() string { return revision }
+	f.e = New(f.deps)
+	f.e.startAfter = f.clock.Now().Add(time.Hour)
+	t.Cleanup(func() {
+		if job := f.e.building; job != nil {
+			job.cancel()
+			awaitBuild(t, job)
+		}
+	})
+	f.tick()
+	if f.e.building == nil || f.e.building.head != head {
+		t.Fatal("diverged revision did not build the integration head", f.log.String())
+	}
+	if _, err := f.e.checkBuildHead(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	awaitBuild(t, f.e.building)
+	log := f.log.String()
+	if strings.Contains(log, "rebuild skipped") || strings.Count(log, "rebuild from diverged revision") != 1 || !strings.Contains(log, revision) || !strings.Contains(log, head) {
+		t.Fatal(log)
+	}
+	if built, ok := BinaryRevisionOf(runtimeBinary(f, head)); !ok || built != head {
+		t.Fatal("binary was not built for the integration head", built, ok)
+	}
+}
+
+func TestRebuildHeadLookup(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"upstream error", "head error", "empty head", "local ref"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t, oneTask(), nil)
+			enableBuild(f)
+			head := f.commit(map[string]string{"core/change.go": "package change\n"})
+			want := ""
+			switch mode {
+			case "upstream error":
+				f.failNext("Upstream", fmt.Errorf("upstream unavailable"))
+			case "head error":
+				f.failNext("RemoteHead", fmt.Errorf("head unavailable"))
+			case "empty head":
+				g := f.git.(*fakeGit)
+				g.state.mu.Lock()
+				g.state.tracking["main"] = ""
+				g.state.mu.Unlock()
+			case "local ref":
+				g := f.git.(*fakeGit)
+				g.state.mu.Lock()
+				delete(g.state.tracking, "main")
+				g.state.mu.Unlock()
+				if _, err := f.git.CasRef(f.ctx, f.e.localRef(), head, ""); err != nil {
+					t.Fatal(err)
+				}
+				f.resetHead(f.base)
+				want = head
+			}
+			got, ok, err := f.e.judgmentHead(f.ctx)
+			if (err != nil) != strings.HasSuffix(mode, "error") {
+				t.Fatal("unexpected head lookup error", err)
+			}
+			if err == nil && (got != want || ok != (want != "")) {
+				t.Fatal(got, ok, err)
+			}
+			if len(f.calls("Fetch")) != 0 || f.e.building != nil {
+				t.Fatal("head lookup fetched or started a build")
+			}
+		})
+	}
+}
+
+func TestRebuildClearsSkippedHeadAfterNewAttempt(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	revision := f.commit(map[string]string{"core/local.go": "package local\n"})
+	f.resetHead(f.base)
+	enableBuild(f)
+	f.deps.Revision = func() string { return revision }
+	f.deps.BuildCommand = func(context.Context, string, []string, gate.Options) (gate.CommandResult, error) {
+		return gate.CommandResult{ExitCode: 1}, nil
+	}
+	f.e = New(f.deps)
+	if err := f.e.checkRebuild(f.ctx); err != nil || f.e.skippedHead != f.base {
+		t.Fatal("older head was not recorded", err)
+	}
+	head := commitOnMain(f, "core/merged.go", "package merged\n")
+	if err := f.e.checkRebuild(f.ctx); err != nil || f.e.building == nil || f.e.buildTried != head || f.e.skippedHead != "" {
+		t.Fatal("new build attempt did not clear skipped head", err)
+	}
+	awaitBuild(t, f.e.building)
+	if err := f.e.collectBuild(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.moveMain(f.base)
+	if err := f.e.checkRebuild(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Count(f.log.String(), "rebuild skipped: head is not a descendant") != 2 {
+		t.Fatal("older head was not judged against the new revision", f.log.String())
 	}
 }
 

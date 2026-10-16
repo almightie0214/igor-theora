@@ -1,6 +1,6 @@
 ### 17.10 재빌드와 교체 시점 분리
 
-> **현재 흐름:** 재빌드 판정 head는 로컬 `project.branch`(main)다 ([task-to-main §6](../../design/task-to-main.md)). Task가 빌드 경로를 바꿔 main에 병합될 때마다 재빌드하므로 엔진 Goal은 Task마다 동작 가능한 상태로 끝나야 한다. `project.release_branch`·착륙 worker는 없다.
+> **현재 흐름:** 재빌드 판정 head는 Task base·병합과 같은 `goalHead`다: upstream이 있으면 remote-tracking `<remote>/<project.branch>`, 없으면 `refs/theora/<branch>`다. 로컬 main에만 있는 commit은 upstream 모드의 빌드 대상이 아니다. 마지막 빌드 시도 revision의 엄격한 조상인 head만 건너뛰며, 갈라진 head는 diff로 판정해 빌드를 시작할 때 INFO `rebuild from diverged revision`(head, revision)을 남긴다 ([task-to-main §6](../../design/task-to-main.md), [rebuild-diverged §§0~2](../../design/rebuild-diverged.md)). Task가 빌드 경로를 바꿔 main에 병합될 때마다 재빌드하므로 엔진 Goal은 Task마다 동작 가능한 상태로 끝나야 한다. `project.release_branch`·착륙 worker는 없다.
 
 **관측 (2026-10-07, p2-release 운영 로그).** §17.5의 재빌드는 빌드가 끝난 tick에 바로 `ErrRestartInto`를 돌려주고, 그때 열려 있던 run을 전부 `interrupted`로 닫는다. 09:26:24에 `release-hosting`이 병합되자 head `ff9ca971`의 빌드가 09:28:25에 끝났다. 그 순간 다른 Task(`release-store`)의 gate run 674(09:27:34 시작)가 끊겼고, 새 자식이 run 675로 같은 gate를 처음부터 다시 돌렸다(1분 48초). §17.2의 재진입 표는 gate·review를 이어 가지 않고 다시 실행한다(성공으로 닫힌 직후에 끊겨도 그렇다). 그래서 이 단계들을 끊으면 그만큼을 통째로 잃는다. 반면 implement는 대화를 복원해 이어 가므로 끊어도 잃는 것은 재독 한 번이다. 재빌드할지는 병합 diff가 정한다(`core`·`cmd/theora`·`go.mod`·`go.sum`). 이 Goal의 Task 여섯 개는 `touches`가 전부 이 경로에 걸려서, 시작 전 예측(`touches`)으로는 고를 것이 없다. 실제로 고를 수 있는 것은 빌드 시점이 아니라 **교체 시점**이다.
 
@@ -12,7 +12,7 @@
 4. **교체 조건 (tick마다 완료 수집 뒤. 대기에 들어간 그 tick에도 판정한다).** 판정은 store의 `running` 행이 아니라 engine이 추적하는 작업으로 한다: stage가 run을 닫은 뒤 다음 stage의 run을 열기 전의 틈에도 §17.2는 마지막 stage로 재진입하므로(성공으로 닫힌 gate·review도 다시 실행, prepare 뒤는 §4.6 reset) 그 틈은 안전하지 않다. attempt 작업마다 마지막으로 연 run의 stage·id와 그 run이 열려 있는지를 mutex 아래 둔다 (run을 닫아도 다음 run을 열 때까지 지우지 않는다). 다음이 모두 참이면 지금의 §17.5 절차 3(§4.5의 정지, 열린 implement run `interrupted`)과 4를 한다:
    - 모든 attempt 작업이 **열린** implement run 안에 있고, 그 run이 `continued_from` 없는 round 1이거나 `model_request`를 하나 이상 남겼다 (§17.2 표에서 이 경우만 이어 간다. 이어 간 round 1 run이 첫 요청 전에 끊기면 앞 run의 대화를 버린다. 닫힌 implement는 다시 열리고, 요청 없는 round ≥ 2 implement는 그 round를 일으킨 gate·review를 다시 실행한다).
    - Maestro·Goal review·brief·설계자·retro·card sync 작업이 없다 (curator는 기다리지 않는다, [lessons-select](../../design/lessons-select.md)).
-   - 빌드가 진행 중이 아니고, 마지막 빌드 시도(성공·실패) 뒤로 로컬 main에 빌드 경로 변경이 없다 (5).
+   - 빌드가 진행 중이 아니고, 마지막 빌드 시도(성공·실패) 뒤로 기준 head에 빌드 경로 변경이 없다 (5).
    교체하는 바이너리는 대기 중 마지막으로 성공한 빌드이며 `last_restart.reason`에는 그 바이너리의 head를 적는다. 대기 중 attempt가 implement에 들어가거나 첫 요청을 남겨도 wake는 없으므로(§17.8-1은 작업 완료만 깨운다) 판정은 다음 tick(최대 `tick_interval`)에 된다. 그동안 늦어지는 것은 교체와 2에서 보류한 작업의 admission뿐이다.
 5. **빌드 중·대기 중 head가 다시 움직이면.** 빌드 중이나 대기 중의 병합(3의 사슬)이 마지막 빌드 시도의 head 대비 `core`·`cmd/theora`·`go.mod`·`go.sum`을 바꾸면 새 head로 §17.5 절차 1~2를 다시 한다 (대기는 유지한다. 빌드 중이면 4는 거짓이다). 성공하면 그 바이너리로 바꿔 든다. 실패하면 §17.5대로 WARN을 남기고 들고 있던 바이너리를 그대로 쓴다: 실패한 head도 "마지막 빌드 시도"이므로 4의 셋째 조건은 다시 참이 될 수 있다 (옛 head의 바이너리라도 실행 중인 것보다 새롭다. 빌드 실패 기록은 관찰용이며 새 자식의 판단에 쓰이지 않으므로 새 자식은 그 head를 한 번 다시 빌드한다). 빌드 경로를 바꾸지 않은 병합(문서 등)은 다시 빌드하지 않는다. 대기 중 병합마다 교체를 한 번씩 하지 않고 마지막 head로 한 번만 교체하는 것이 목적이다.
 6. **대기 상한.** 대기 진입 뒤 **3분**(상수)이 지나면 4의 조건과 무관하게 교체한다. 열린 run은 지금처럼 `interrupted`가 되고 §17.2가 다시 실행한다. 대기 중에는 새 attempt가 시작하지 않으므로 대기는 진행 중인 사슬과 설계 run(2)의 길이로 끝나지만, review 한 번(`max_run_duration`)이나 이어서 끝나는 implement들 때문에 길어질 수 있어 상한을 둔다. 상한에 걸리면 INFO 대신 WARN. 설계 run이 겹쳐 대기가 길어져도 상한은 대기 진입 시각부터 센다.

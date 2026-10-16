@@ -88,8 +88,7 @@ func testRebuildPath(t *testing.T, path string, makeFixture fixtureMaker) {
 }
 
 func commitBuildFile(f *fixture, path, body string) {
-	f.write(path, body)
-	f.commit(nil)
+	commitOnMain(f, path, body)
 }
 
 func checkBuildCommand(t *testing.T, f *fixture, dir string, argv []string, call int, opts gate.Options) {
@@ -115,7 +114,7 @@ func checkBuildCheckout(t *testing.T, f *fixture, dir string) {
 	if err != nil || !registered || branch != "" {
 		t.Fatal("build checkout is not detached")
 	}
-	if f.treeHead(dir) != f.head() {
+	if f.treeHead(dir) != f.remoteHead() {
 		t.Fatal("wrong build head")
 	}
 }
@@ -188,7 +187,7 @@ func TestRebuildUsesProjectExecutor(t *testing.T) {
 	f.deps.Revision = func() string { return f.base }
 	f.write("go.mod", "module buildfixture\n\ngo 1.22\n")
 	f.write("cmd/theora/main.go", "package main\nfunc main() {}\n")
-	f.commit(nil)
+	f.moveMain(f.commit(nil))
 	f.e = New(f.deps)
 	var restart *ErrRestartInto
 	if err := f.e.checkRebuild(f.ctx); err != nil {

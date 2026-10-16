@@ -158,31 +158,9 @@ func pendingMergedHead(t *testing.T) {
 	close(finishImplement)
 	awaitAttempt(t, f.e.active[taskKey{"g1", "t2"}])
 	f.tick()
-	goalHead := f.task("t2").MergedCommit
-	if goalHead == "" || f.e.building != nil || f.e.switching.binary != first {
-		t.Fatal("Goal merge triggered rebuild or failed to finish")
-	}
-	// Only bringing the Goal into project.branch makes its code buildable.
-	if _, ok := f.git.(*fakeGit); ok {
-		old := f.head()
-		path, err := f.git.PrepareIntegration(f.ctx)
-		if err != nil {
-			t.Fatal(err)
-		}
-		next, err := f.git.Merge(f.ctx, path, old, goalHead)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := f.git.FastForwardCheckout(f.ctx, f.dir, next, old); err != nil {
-			t.Fatal(err)
-		}
-	} else {
-		f.gitCmd("merge", "--no-edit", goalHead)
-	}
-	head := f.branchHead("main")
-	f.tick()
-	if f.e.building == nil || f.e.building.head != head {
-		t.Fatal("landed core did not rebuild")
+	head := f.task("t2").MergedCommit
+	if head == "" || f.e.building == nil || f.e.building.head != head || f.e.switching.binary != first {
+		t.Fatal("merged core did not rebuild from the integration head")
 	}
 	awaitBuild(t, f.e.building)
 	f.tick()

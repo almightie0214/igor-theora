@@ -231,34 +231,42 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 	if head == e.buildHead {
 		return true, nil
 	}
-	older, err := e.rejectOlderHead(ctx, head)
+	older, diverged, err := e.rejectOlderHead(ctx, head)
 	if err != nil || older {
 		return false, err
 	}
-	return e.startBuild(ctx, head)
+	return e.startBuild(ctx, head, diverged)
 }
 
 func (e *Engine) judgmentHead(ctx context.Context) (string, bool, error) {
-	return e.deps.Git.BranchHead(ctx, e.deps.Branch)
+	head, err := e.goalHead(ctx, "")
+	return head, head != "", err
 }
 
-func (e *Engine) rejectOlderHead(ctx context.Context, head string) (bool, error) {
+func (e *Engine) rejectOlderHead(ctx context.Context, head string) (bool, bool, error) {
 	if head == e.skippedHead {
-		return true, nil
+		return true, false, nil
 	}
 	ok, err := e.deps.Git.IsAncestor(ctx, e.buildTried, head)
 	if err != nil {
-		return true, e.buildWarning(ctx, head, err)
+		return true, false, e.buildWarning(ctx, head, err)
 	}
 	if ok {
-		return false, nil
+		return false, false, nil
+	}
+	older, err := e.deps.Git.IsAncestor(ctx, head, e.buildTried)
+	if err != nil {
+		return true, false, e.buildWarning(ctx, head, err)
+	}
+	if !older {
+		return false, true, nil
 	}
 	e.skippedHead = head
 	e.deps.Logger.Warn("rebuild skipped: head is not a descendant", "head", head, "revision", e.buildTried)
-	return true, nil
+	return true, false, nil
 }
 
-func (e *Engine) startBuild(ctx context.Context, head string) (bool, error) {
+func (e *Engine) startBuild(ctx context.Context, head string, diverged bool) (bool, error) {
 	changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, head)
 	if err != nil {
 		// Keep operating, but an unknown diff cannot permit a switch.
@@ -268,7 +276,10 @@ func (e *Engine) startBuild(ctx context.Context, head string) (bool, error) {
 	if !changed {
 		return true, nil
 	}
-	e.buildTried = head
+	if diverged {
+		e.deps.Logger.Info("rebuild from diverged revision", "head", head, "revision", e.buildTried)
+	}
+	e.buildTried, e.skippedHead = head, ""
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &buildJob{head: head, cancel: cancel, done: make(chan buildOutcome, 1)}
 	e.building = j
