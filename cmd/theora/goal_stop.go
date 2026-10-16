@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/store"
@@ -61,7 +60,7 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Sto
 		return nil, 500, err
 	}
 	defer func() {
-		if failure := errors.Join(lock.Close(), os.Remove(lock.Name())); failure != nil {
+		if failure := closeExecutionControl(lock); failure != nil {
 			code, err = 500, errors.Join(err, failure)
 		}
 	}()

@@ -10,6 +10,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +18,72 @@ import (
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+// A nonempty directory models a path that cannot yet be deleted on either OS.
+// Wait for the failed-remove path before allowing deletion, without changing
+// the production lock format or relying on Windows-only test code.
+func TestExecutionControlRelease(t *testing.T) {
+	for _, kind := range []string{"transient", "persistent"} {
+		t.Run(kind, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "execution-control.lock")
+			marker := filepath.Join(path, "reader")
+			writeTestFile(t, marker, "held")
+			lock, err := os.Open(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			done := make(chan error, 1)
+			go func() { defer close(done); done <- closeExecutionControl(lock) }()
+			t.Cleanup(func() { <-done })
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			if kind == "transient" {
+				awaitExecutionControlClose(t, ctx, done)
+				if err := os.Remove(marker); err != nil {
+					t.Fatal(err)
+				}
+			}
+			select {
+			case err := <-done:
+				if kind == "persistent" {
+					var failure *os.PathError
+					if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &failure) || failure.Path != path {
+						t.Fatal("permanent deletion failure lost", err)
+					}
+					if data, readErr := os.ReadFile(marker); readErr != nil || string(data) != "held" {
+						t.Fatal("failed removal changed lock path", string(data), readErr)
+					}
+				} else if err != nil {
+					t.Fatal("transient deletion failure escaped", err)
+				} else if _, err := os.Stat(path); !os.IsNotExist(err) {
+					t.Fatal("lock path remains after release", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("lock release did not finish", ctx.Err())
+			}
+			t.Log(kind, "lock deletion outcome verified")
+		})
+	}
+}
+
+func awaitExecutionControlClose(t *testing.T, ctx context.Context, done <-chan error) {
+	stack := make([]byte, 1<<20)
+	for {
+		for _, trace := range strings.Split(string(stack[:runtime.Stack(stack, true)]), "goroutine ") {
+			if strings.Contains(trace, ".closeExecutionControl(") && strings.Contains(trace, ".clock.Wait(") {
+				return
+			}
+		}
+		select {
+		case err := <-done:
+			t.Fatal("lock release returned before reader left", err)
+		default:
+		}
+		if err := (clock{}).Wait(ctx, time.Millisecond); err != nil {
+			t.Fatal("lock release never waited for deletion", err)
+		}
+	}
+}
 
 func TestExecutionParentSharesUI(t *testing.T) {
 	log := parentContractEvidence(t)
