@@ -164,6 +164,16 @@ async function checkBulkDOM(source,width) {
  check(project('start').getAttribute('aria-label').includes(p.name),'operations target name missing');
  check(project('auto').textContent.includes('OFF') && $('#project-operations').textContent.includes('새 등록만'),'auto default/meaning missing');
  check($('#project-operations').closest('header') && $('#search').parentElement===$('#filters') && $('#filters').parentElement===$('#content-wrap') && $('#project-operations').getBoundingClientRect().bottom<=$('#search').getBoundingClientRect().top,'operations must stay in header above content filters');
+ function wideHeader() {
+  if(width<1440)return;
+  const header=$('header').getBoundingClientRect(),name=$('#project-operations>strong'),note=$('#project-operations small:not(.error-text)');
+  check(name.title===name.textContent && note.title===note.textContent,'abbreviated project name or auto-start explanation lost full text');
+  const boxes=all('#title,#counts,#project-operations>strong,#project-operations .bulk-execution>*,#top-right>*').map(el=>el.getBoundingClientRect()).filter(r=>r.width>0);
+  check(header.height<=54 && Math.max(...boxes.map(r=>r.top))<Math.min(...boxes.map(r=>r.bottom)),'selected contract 1 project header must be one row: '+header.height);
+  for(const box of boxes)check(box.left>=header.left && box.right<=header.right,'wide header control clipped');
+ }
+ wideHeader();$('#collapse').click();wideHeader();$('#collapse').click();wideHeader();
+ const selectedHeaderHeight=$('header').getBoundingClientRect().height;
  // Search hides rows, never narrows the command snapshot scope.
  $('#search').value='second';$('#search').dispatchEvent(new (w().Event)('input',{bubbles:true}));
  await wait(()=>row('g/b')&&!row('g/a'));
@@ -232,7 +242,7 @@ async function checkBulkDOM(source,width) {
  $('[data-board-view="goals"]').click();await wait(()=>goal('start'));
  await click(goal('start'));await wait(()=>idle() && task('g/a')?.dataset.executionAction==='stop');
  check(writes.every(({path,body})=>body.project===source && new URL(path,w().location).searchParams.get('project')===source && Number.isInteger(body.expected_generation)),'command provenance/generation mismatch');
- return {width,source,commands:writes,searchIndependent:true,pausedReincluded:true,autoStopOff:true,goalHeadingAndDetail:true,listRows:true,contractZeroUnchanged:true,input:'synthetic keyboard/touch DOM; native buttons'};
+ return {width,source,selectedHeaderHeight,commands:writes,searchIndependent:true,pausedReincluded:true,autoStopOff:true,goalHeadingAndDetail:true,listRows:true,contractZeroUnchanged:true,input:'synthetic keyboard/touch DOM; native buttons'};
 }
 const proxy=createServer((req,res)=>{
  if(req.url==='/fixture-host') {res.setHeader('Content-Type','text/html');res.end(`<iframe width="${width}" height="900" frameborder="0" src="/tasks?project=${source}&view=status"></iframe><script type="module" src="/fixture-check.js"></script>`);return;}
@@ -244,5 +254,5 @@ const proxy=createServer((req,res)=>{
 });
 await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
 console.log('Environment',process.platform,process.version,'temporary projects, isolated Chromium profiles, ephemeral HTTP/SSE; shipped assets');
-try {for(width of [1440,1024,390]){await fetch(new URL('/fixture/reset',origin));await browser();}}
+try {for(width of mode==='bulk'?[1440,2000,1024,390]:[1440,1024,390]){await fetch(new URL('/fixture/reset',origin));await browser();}}
 finally {proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}

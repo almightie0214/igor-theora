@@ -47,7 +47,7 @@ function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[sourc
 function projectOperations() {
  const box=$('project-operations'), p=state.projects.find(p=>p.id===state.project);
  const controls=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true):'';
- const html=controls?`<strong>${V.esc(p.name)}</strong>${controls}`:'';
+ const html=controls?`<strong title="${V.esc(p.name)}">${V.esc(p.name)}</strong>${controls}`:'';
  box.hidden=!html;
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
