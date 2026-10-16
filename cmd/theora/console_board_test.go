@@ -60,10 +60,10 @@ func TestBoardTableMarkup(t *testing.T) {
 	if strings.Count(frame, "<table") != 1 {
 		t.Fatal("shared frame must have exactly one table")
 	}
-	requireConsoleText(t, frame, "board:['goal','task','stage','actions']", "<tbody>${rows}</tbody>")
+	requireConsoleText(t, frame, "board:['id','task','goal','stage','actions']", "<tbody>${rows}</tbody>")
 	board := consoleTextSection(t, js, "function board()", "async function view")
-	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state)")
-	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "chevron(collapsed)", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)
+	requireConsoleText(t, board, "V.boardTable()", "['pending','ready','running','blocked']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state)")
+	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "chevron(collapsed)", "taskID(t)", "clip ${cls}", `title="${esc(text)}"`)
 	requireConsoleText(t, js, "event.target.closest('[data-group]')", "row.dataset.collapsed", "if (row.innerHTML!==html) row.innerHTML=html")
 	requireConsoleText(t, css, "tr.group td", ".table-scroll{", "overflow-x:auto", ".full-title:is(:hover,:focus)", "#detail{flex:0 0 var(--panel-width,50%)", "min-width:420px", "@container (width < 900px){#detail,#page-detail{position:absolute;inset:0;width:100%")
 	for _, old := range []string{".group>summary", "group[open]", "group-blocked>summary", "class=\"task-card\"", "class=\"status-card\"", "group=document.createElement('details')"} {

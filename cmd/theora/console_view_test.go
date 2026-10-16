@@ -275,7 +275,7 @@ func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}", "accountBadge({...q,reason:quotaName(q.reason)})", "quotaWindows(q)", "quotaName(q.plan)", "quotaCredits(q.credits)", "timeTag(q.observed_at)", "quotaName(q.error)", "quotaCells(q,credits)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.quotaName(q.name,q.key)", "V.providerName(q.provider)",
-		"sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "accountQuotas()",
+		"sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails({...row,error:row.error||state.quotaReadError},q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "accountQuotas()",
 		"'/api/usage?by='+state.usage", "quota.dataset.quota", "remember('quota',state.quota)",
 		"new EventSource('/events')", "events.addEventListener('changed',refreshSignal)", "events.addEventListener('engine',refreshSignal)",
 		"get('/api/snapshot'),get('/api/quotas')", "await view(serial)", "async function refresh(reloadSettings=false)",

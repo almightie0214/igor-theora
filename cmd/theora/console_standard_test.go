@@ -107,6 +107,26 @@ func standardRuns(t *testing.T, s *store.Store, at time.Time) {
 func standardHandler(app http.Handler, script []byte, chat int64, reports chan<- string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case "/api/snapshot", "/api/quotas":
+			kind := strings.TrimPrefix(r.URL.Path, "/api/")
+			if r.Header.Get("X-Standard-Fail") == kind {
+				http.Error(w, "standard "+kind+" unavailable", http.StatusServiceUnavailable)
+				return
+			}
+			app.ServeHTTP(w, r)
+		case "/tasks":
+			if r.URL.Query().Get("standard-load") != "1" {
+				app.ServeHTTP(w, r)
+				return
+			}
+			body, err := consoleFiles.ReadFile("console/index.html")
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			patch := `<script>const initialFetch=window.fetch.bind(window);window.fetch=async(...args)=>{if(args[0]==='/api/snapshot'&&!window.releaseSnapshot)await new Promise(resolve=>window.releaseSnapshot=resolve);return initialFetch(...args);};</script>`
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(bytes.Replace(body, []byte(`<script type="module"`), []byte(patch+`<script type="module"`), 1))
 		case "/standard-host":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintf(w, `<iframe title="Console standard viewport" width="%s" height="%s" data-chat="%d"></iframe><script type="module" src="/standard-check.js"></script>`, r.URL.Query().Get("width"), r.URL.Query().Get("height"), chat)

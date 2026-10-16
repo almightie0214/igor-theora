@@ -11,7 +11,7 @@ const moduleURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString(
 const tableURL=moduleURL(await read('table.js'));
 const T=await import(tableURL);
 const V=await import(moduleURL((await read('views.js')).replace("'./table.js'",JSON.stringify(tableURL)).replace("'./graph.js'",JSON.stringify(moduleURL(await read('graph.js'))))));
-const expected={board:['goal','task','stage','actions'],goals:['task','status','actions'],done:['goal','task','attempt','commit','completed']};
+const expected={board:['id','task','goal','stage','actions'],goals:['id','task','status','actions'],done:['goal','id','task','attempt','commit','completed']};
 const task={project:'A',goal:'g',id:'t',seq:4,goal_seq:3,title:'Full <title> & text',goal_title:'Full Goal title',status:'done',attempt:0,touches:[],merged_commit:'0123456789abcdef',updated_at:'2026-10-15T12:00:00Z'};
 const ids=markup=>[...markup.matchAll(/<td data-col="([^"]+)"/g)].map(m=>m[1]);
 for(const [screen,keys] of Object.entries(expected)) {
@@ -29,18 +29,18 @@ assert.deepEqual(ids(V.goalTaskRow(task,[task])),expected.goals);
 assert.deepEqual(ids(V.doneTable({view:'tasks',groups:[],rows:[task],page:1,total:1})),expected.done);
 assert.match(V.taskRow(task,[task]),/Full &lt;title&gt; &amp; text/);
 for(const folded of [true,false]) {
- assert.match(V.groupRow('pending',2,folded,T.columnCount('board')),/colspan="4"/);
+ assert.match(V.groupRow('pending',2,folded,T.columnCount('board')),/colspan="5"/);
  assert.ok(V.groupRow('pending',2,folded,7).includes(`aria-expanded="${!folded}"`));
  const g={project:'A',id:'g',seq:3,title:'Goal',done:0,total:2,status:'open'};
  for(const row of [V.goalGroup(g,folded),V.finishedGoals(1,folded)]) {
-  assert.match(row,/colspan="3"/);assert.ok(row.includes(`aria-expanded="${!folded}"`));
+  assert.match(row,/colspan="4"/);assert.ok(row.includes(`aria-expanded="${!folded}"`));
  }
 }
 assert.doesNotMatch(V.doneTable({view:'tasks',groups:[],rows:[],page:1,total:0}),/<table/);
 assert.match(V.doneTable({view:'tasks',groups:[],rows:[],page:1,total:0}),/0–0 \/ 0/);
-console.log('Column contracts: board 4 / Goal 3 / done 5; Goal 240px; row IDs, widths, colspan, folds, escaping, empty page OK');
+console.log('Column contracts: board 5 / Goal 4 / done 6; Goal 240px; row IDs, widths, colspan, folds, escaping, empty page OK');
 for(const screen of ['board','goals','done']) {
- const keys=screen==='done'?['goal','attempt','commit','completed']:['goal','stage','status'];
+ const keys=screen==='done'?['id','goal','attempt','commit','completed']:['id','goal','stage','status'];
  for(const id of keys) {
   const load=value=>T.readWidths(screen,{getItem:()=>JSON.stringify({[id]:value,unknown:400})});
   for(const value of [T.columns[id].min,T.maxWidth])assert.equal(load(value)[id],value);
@@ -70,8 +70,8 @@ for(const screen of ['board','goals','done']) {
  assert.equal(limit,Math.min(1600,1168-200-Object.entries(values).filter(([key])=>key!==id&&key!=='task').reduce((n,[,v])=>n+v,0)));
  assert.equal(T.resizeLimit(screen,300,T.fitWidths(screen,300),id),T.columns[id].min);
 }
-const scaled=T.fitWidths('board',620);assert.ok(Math.abs(scaled.goal/scaled.stage-1)<0.001);
-assert.deepEqual(T.readWidths('board',{getItem:()=>JSON.stringify({id:70,title:500,touches:100,updated:100,stage:300,status:240})}),{stage:300,status:240});
+const scaled=T.fitWidths('board',800);assert.ok(Math.abs(scaled.goal/scaled.stage-1)<0.001);
+assert.deepEqual(T.readWidths('board',{getItem:()=>JSON.stringify({id:70,title:500,touches:100,updated:100,stage:300,status:240})}),{id:70,stage:300,status:240});
 console.log('PASS fitWidths: 1168/620/577/minimum-only overflow; proportional shrink; minimums, area limits, immutable preferences, obsolete keys ignored');
 let receiveDOM;
 async function browserDOM(profile,width,url) {
@@ -126,12 +126,12 @@ async function checkDOM(width) {
  }
  await wait(()=>$('#board tr[data-task]'));
  let table=$('#board'),row=table.querySelector('tr[data-task]');
- columns(table,['goal','task','stage','actions']);
+ columns(table,['id','task','goal','stage','actions']);
  check(table.querySelector('th[data-col="goal"]').getBoundingClientRect().width>=120,'Goal below minimum');
- const title=row.querySelector('.full-title');title.focus();
- check(document.activeElement===title&&getComputedStyle(title).whiteSpace==='normal'&&title.scrollHeight===title.clientHeight,'keyboard cannot read full Goal title');
+ const title=[...table.querySelectorAll('.full-title')].find(el=>el.dataset.tip.length>=40);title.focus();
+ check(document.activeElement===title&&getComputedStyle(title).whiteSpace==='nowrap'&&title.scrollHeight===title.clientHeight,'keyboard cannot read full Goal title');
  title.blur();title.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
- check(title.title.length>=40,'hover title absent');
+ check(title.dataset.tip.length>=40,'full title tooltip absent');
  await unchanged(row,'#board tr[data-task]');
  const group=row.previousElementSibling;
  const button=group.querySelector('[data-group]');button.focus();button.click();
@@ -143,14 +143,14 @@ async function checkDOM(width) {
  if(width<508)scroll(table,'status');
  row.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
- columns(table,['goal','task','stage','actions']);
+ columns(table,['id','task','goal','stage','actions']);
  check(row.classList.contains('selected'),'status selection absent');
  if($('#stage').clientWidth>=900)scroll(table,'status split detail');else check($('#detail').clientWidth===$('#stage').clientWidth,'status overlay width');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'status detail did not expand');
  $('#expand').click();$('#close-detail').click();
  check($('#detail').hidden&&$('#board')===table,'status close lost table');
  $('[data-board-view="goals"]').click();await wait(()=>$('#goal-board tr[data-task]'));
- table=$('#goal-board');columns(table,['task','status','actions']);
+ table=$('#goal-board');columns(table,['id','task','status','actions']);
  const goalButton=table.querySelector('[data-goal-group]');goalButton.focus();
  await unchanged(table.querySelector('tbody'),'#goal-board tbody');check(document.activeElement===goalButton,'Goal refresh lost focus');
  goalButton.click();check(!$('#goal-board tr[data-task]'),'Goal fold failed');
@@ -162,12 +162,12 @@ async function checkDOM(width) {
  if(width===390)scroll(table,'goals');
  $('#sidebar a[href="/done"]').click();await wait(()=>$('[data-done-goal]'));$('[data-done-view="tasks"]').click();await wait(()=>$('.done-table tr[data-task]'));
  table=$('.done-table');row=table.querySelector('tr[data-task]');
- const keys=['goal','task','attempt','commit','completed'];columns(table,keys);
+ const keys=['goal','id','task','attempt','commit','completed'];columns(table,keys);
  row.focus();await unchanged(row,'.done-table tr[data-task]');check(document.activeElement===row,'done refresh lost focus');
  const wrap=table.closest('.table-scroll');if(width<570)scroll(table,'done closed');
  const left=wrap.scrollLeft;row.click();await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  check(row.classList.contains('selected'),'selection lost');columns(table,keys);
- if($('#content-wrap').clientWidth<570)scroll(table,'done split detail');else check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'done table overflow');
+ if($('#content-wrap').clientWidth<634)scroll(table,'done split detail');else check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'done table overflow');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'detail did not expand');
  // Expanded/phone detail intentionally occupies the viewport; columns remain
  // in the same DOM and become reachable again on restore/close.
@@ -339,7 +339,7 @@ async function checkDoneDisplay(width) {
  $('[data-done-view="goals"]').click();await wait(()=>$('[data-done-goal]'));
  check(!$('.done-table tr[data-task]')&&$('[data-done-goal]').getAttribute('aria-expanded')==='false','initial Goals not collapsed');
  const label=$('[data-done-goal] .full-title'),number=$('[data-done-goal] .goal-number');
- check(w().getComputedStyle(label).position!=='absolute'&&label.getBoundingClientRect().top>=number.getBoundingClientRect().bottom,'Goal title overlaps fold marker/number');
+ check(w().getComputedStyle(label).position!=='absolute'&&label.getBoundingClientRect().top===number.getBoundingClientRect().top&&label.getBoundingClientRect().left>=number.querySelector('.mono').getBoundingClientRect().right,'Goal title must share one line without overlapping number');
  check(frame.contentDocument.querySelectorAll('[data-done-sort]').length===4&&!$('.done-table th[data-col="commit"] button'),'sortable headers');
  for(const button of frame.contentDocument.querySelectorAll('[data-done-sort]'))check(!button.querySelector('[data-size]'),'size handle inside sort button');
  const group=()=>$('[data-done-goal]'),title=()=>group().querySelector('.full-title');

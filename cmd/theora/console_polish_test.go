@@ -55,7 +55,7 @@ func TestConsoleSmallFixes(t *testing.T) {
 	t.Parallel()
 	a := polishAssets(t)
 	done := consoleTextSection(t, a["views.js"], "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, `<td data-col="task" class="task-title">${taskCell(t)}`)
+	requireConsoleText(t, done, `${taskID(t)}<td data-col="task" class="task-title">${taskCell(t)}`)
 	if strings.Contains(done, "taskLink(") {
 		t.Fatal("done ID must not be a button")
 	}

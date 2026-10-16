@@ -179,7 +179,7 @@ await move('/tasks');check('',1,1);
 await back(-1);check('B',0,1);await back(1);check('',1,1);
 // Old Goal queries do not constrain any board view or enter generated URLs.
 storage.delete('boardView');boot('http://fixture.invalid/tasks?goal=B/g');await flush();check('',1,1);filterBar();
-assert.deepEqual(boardRows(),['B/g/t','A/g/t']);
+assert.deepEqual(boardRows(),['A/g/t','B/g/t']);
 document.querySelector('#board tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
 $('close-detail').onclick();await flush();assert.equal(location.searchParams.has('goal'),false);
 for(const view of ['goals','graph']) {

@@ -33,7 +33,7 @@ func TestConsoleUntilIcon(t *testing.T) {
 	t.Run("placement", func(t *testing.T) {
 		for _, section := range [][2]string{{"export function taskRow(", "function refLabel("}, {"export function goalTaskRow(", "export function taskMatches("}} {
 			row := consoleTextSection(t, views, section[0], section[1])
-			requireConsoleText(t, row, `<td data-col="actions">${untilButton(t,control,engine)}</td>`)
+			requireConsoleText(t, row, `<td data-col="actions"><span class="row-actions">${rowActions(t,control,engine)}</span></td>`)
 		}
 	})
 	t.Run("held", func(t *testing.T) {

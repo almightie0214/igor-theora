@@ -65,7 +65,7 @@ class Node {
  focus(options){assert.deepEqual({...options},{preventScroll:true});document.activeElement=this;}
  click(){document.dispatch('click',{target:this,button:0,preventDefault(){}});}
 }
-nodes.set('quota-card',new Node('quota-card'));
+nodes.set('quota-card',new Node('quota-card'));nodes.set('snapshot-status',new Node('snapshot-status'));
 const apiRows=structuredClone(rows), apiSnapshot={engine:{state:'running'}};
 const state={quotas:structuredClone(rows),quota:'codex',quotaHTML:null,quotaOpen:false,quotaPending:0,quotaTimer:null,quotaError:'',snapshot:structuredClone(apiSnapshot),serial:0,uiRestart:null};
 let posts=[], reads=[], nextPost=()=>Promise.resolve({}), notices=[], tick=Date.now();
@@ -116,7 +116,7 @@ nextPost=()=>Promise.resolve({});await toggle(false);await toggle(true);assert.e
 const latest=state.quotaPending;rejectOld(new Error('late failure'));await flush();assert.equal(state.quotaPending,latest);assert.ok(latest);assert.match(list().innerHTML,/조회 중…/);
 apiSnapshot.engine.state='stopped';await receive();await toggle(false);await toggle(true);assert.equal(posts.length,7);assert.match(list().innerHTML,/엔진 정지/);
 state.quotas[0].connected=false;state.quotas[0].state='rejected';state.quotas[0].reason='denied';state.quotas[0].error='failed';draw();
-assert.match(list().innerHTML,/연결 안 됨/);assert.match(list().innerHTML,/계정 연결 설정/);assert.match(list().innerHTML,/거부됨/);assert.match(list().innerHTML,/조회 오류/);
+assert.match(list().innerHTML,/연결 안 됨/);assert.match(list().innerHTML,/계정 연결 설정/);assert.match(list().innerHTML,/거부됨/);assert.match(list().innerHTML,/마지막 확인/);assert.match(list().innerHTML,/data-tip="failed"/);
 state.quotas[0].state='exhausted';draw();assert.match(list().innerHTML,/한도 소진/);
 const link=list().children.find(n=>n.dataset.quota==='codex-2').querySelector('a');document.activeElement=link;state.quotas[0].plan='Other';draw();assert.equal(document.activeElement.tag,'a');assert.equal(list().scrollTop,47);
 assert.equal(JSON.stringify(rows),originalRows);

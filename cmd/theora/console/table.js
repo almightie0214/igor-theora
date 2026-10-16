@@ -1,13 +1,13 @@
 // Screen-specific rows and groups stay in views.js; only the frame is shared.
 export const columns = {
- goal:{label:'Goal',width:240,min:120}, task:{label:'Task',min:200}, stage:{label:'진행',width:240,min:140},
+ id:{label:'ID',width:80,min:64}, goal:{label:'Goal',width:240,min:120}, task:{label:'제목',min:200}, stage:{label:'진행',width:240,min:140},
  status:{label:'상태',width:220,min:140}, attempt:{label:'시도',width:80,min:64},
- commit:{label:'Commit',width:140,min:96}, completed:{label:'완료',width:115,min:90}, actions:{label:'',width:128,min:128}
+ commit:{label:'Commit',width:140,min:96}, completed:{label:'완료',width:115,min:90}, actions:{label:'동작',width:128,min:128}
 };
 export const maxWidth=1600;
 export const screens = {
- board:['goal','task','stage','actions'],
- goals:['task','status','actions'], done:['goal','task','attempt','commit','completed']
+ board:['id','task','goal','stage','actions'],
+ goals:['id','task','status','actions'], done:['goal','id','task','attempt','commit','completed']
 };
 export const columnCount = screen => screens[screen].length;
 export const storageKey = screen => 'theora.table.'+(screen==='done'?'done':'board');
@@ -16,7 +16,7 @@ export function readWidths(screen,storage) {
   storage??=globalThis.localStorage;
   const data=JSON.parse(storage.getItem(storageKey(screen))), result={};
   if(!data || typeof data!=='object' || Array.isArray(data))return result;
-  const ids=screen==='done'?['goal','attempt','commit','completed']:['goal','stage','status'];
+  const ids=screen==='done'?['id','goal','attempt','commit','completed']:['id','goal','stage','status'];
   for(const id of ids) {
    const value=data[id];
    if(typeof value==='number' && Number.isFinite(value) && value>=columns[id].min && value<=maxWidth)result[id]=value;
@@ -45,7 +45,7 @@ function sizeHandle(id,value) {
  return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
 function columnHead(key,screen,saved,order) {
- const sortable=screen==='done' && key!=='commit', active=order.sort===key;
+ const sortable=screen==='done' && !['id','commit'].includes(key), active=order.sort===key;
  const label=sortable?`<button class="done-sort" data-done-sort="${key}">${columns[key].label}${active?`<span class="chevron ${order.dir==='asc'?'up':''}">${order.arrow}</span>`:''}</button>`:columns[key].label;
  return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${sizeHandle(key,saved[key]??columns[key].width)}</th>`;
 }

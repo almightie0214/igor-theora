@@ -436,16 +436,17 @@ function restartToasts(engine) {
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]:not(svg)'))el.innerHTML=V.icons[el.dataset.icon]||'';}
 const touchLayout=window.matchMedia('(hover: none), (pointer: coarse)');
 function touchRows() {
- if(!touchLayout.matches){
-  for(const more of document.querySelectorAll('.row-more')){const menu=more.querySelector('[popover]');more.before(...menu.children);more.remove();}return;
- }
+ const limit=touchLayout.matches?1:2;
  for(const cell of document.querySelectorAll('td[data-col=actions],.project-table td:last-child,.goal-group-actions>.bulk-execution')) {
-  if(cell.querySelector('.row-more'))continue;
-  const actions=[...cell.querySelectorAll('button')];if(actions.length<2)continue;
+  const region=cell.querySelector('.row-actions')||cell, prior=region.querySelector('.row-more');
+  if(prior && region.dataset.actionLimit===String(limit))continue;
+  if(prior){prior.before(...prior.querySelector('[popover]').children);prior.remove();}
+  region.dataset.actionLimit=String(limit);
+  const actions=[...region.querySelectorAll('button')];if(actions.length<=limit)continue;
   const more=document.createElement('span');more.className='row-more';
   const trigger=document.createElement('button');trigger.className='icon-btn';trigger.type='button';trigger.setAttribute('aria-label','행 동작 더 보기');trigger.setAttribute('aria-expanded','false');trigger.innerHTML=V.icons.more;
   const menu=document.createElement('div');menu.setAttribute('popover','auto');menu.className='row-menu';
-  for(const action of actions.slice(1))menu.append(action);
+  for(const action of actions.slice(limit))menu.append(action);
   trigger.onclick=event=>{event.stopPropagation();const r=trigger.getBoundingClientRect();menu.style.top=r.bottom+'px';menu.style.right=Math.max(8,window.innerWidth-r.right)+'px';menu.togglePopover();};
   menu.addEventListener('toggle',event=>{
    trigger.setAttribute('aria-expanded',String(event.newState==='open'));
@@ -455,7 +456,7 @@ function touchRows() {
    }
   });
   menu.addEventListener('keydown',event=>{if(event.key==='Escape'){event.preventDefault();menu.hidePopover();trigger.focus();}});
-  more.append(trigger,menu);cell.append(more);
+  more.append(trigger,menu);region.append(more);
  }
 }
 touchLayout.addEventListener('change',touchRows);
@@ -635,11 +636,11 @@ function quotas() {
  }
  const top=[...(q.windows||[])].sort((a,b)=>b.used_percent-a.used_percent)[0];
  const pct=top?`<strong class="quota-pct">${Math.round(top.used_percent)}%</strong><span class="chip">${V.esc(top.label)}</span>`:'<small>한도 정보 없음</small>';
- const summary=`<i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(V.providerName(q.provider))} · ${V.esc(V.quotaName(q.name,q.key)||'계정 '+q.rank)}</span>${pct}</span>`;
+ const summary=`<i class="dot ${q.connected?'on':''}"></i><span class="quota-text"><span class="quota-who">${V.esc(V.providerName(q.provider))} · ${V.esc(V.quotaName(q.name,q.key)||'계정 '+q.rank)}</span>${pct}${q.error||state.quotaReadError?V.stale(q.observed_at,q.error||state.quotaReadError):''}</span>`;
  const node=$('quota-menu').querySelector('summary');
  if(node.innerHTML!==summary)node.innerHTML=summary;
  const status=state.snapshot.engine.state==='stopped'?'엔진 정지':state.quotaPending?'조회 중…':state.quotaError;
- const groups=[...new Set(state.quotas.map(row=>row.provider))].map(provider=>`<section class="quota-provider"><h3>${V.esc(V.providerName(provider))}</h3>${state.quotas.filter(row=>row.provider===provider).sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key)).join('')}</section>`).join('');
+ const groups=[...new Set(state.quotas.map(row=>row.provider))].map(provider=>`<section class="quota-provider"><h3>${V.esc(V.providerName(provider))}</h3>${state.quotas.filter(row=>row.provider===provider).sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails({...row,error:row.error||state.quotaReadError},q.key)).join('')}</section>`).join('');
  const html=`<div class="quota-list-head"><strong>사용현황${state.snapshot.project?.name?' · '+V.esc(state.snapshot.project.name):''}</strong>${status?`<small role="status">${V.esc(status)}</small>`:''}</div>${groups}${V.judgeLine(state.snapshot.judge)}`;
  if (html===state.quotaHTML) return;
  const scrollTop=$('quota-list').scrollTop||0;
@@ -658,8 +659,8 @@ function board() {
  const focused=body.contains(document.activeElement)?document.activeElement:null;
  const focusedGroup=focused?.closest('[data-group]')?.dataset.group;
  const focusedCommand=focused?.closest('[data-execution-key]')?.dataset.executionKey;
- const statuses=['blocked','running','ready','pending'];
- if(rows.some(t=>t.execution))statuses.splice(2,0,'paused');
+ const statuses=['pending','ready','running','blocked'];
+ if(rows.some(t=>t.execution))statuses.push('paused');
  else if($('group-paused'))$('group-paused').hidden=true;
  for (const status of statuses) {
   let group=$('group-'+status);
@@ -670,13 +671,14 @@ function board() {
   for (const raw of tasks) {
    const t=executionTask(raw);
    const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.hidden=collapsed;
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',V.taskLabel(t)+' · '+V.statusName(t.status));row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);
   }
  }
  for (const row of existing.values()) row.remove();
  $('board-empty').hidden=rows.length>0;
+ if(!rows.length)$('board-empty').innerHTML=V.empty(state.query?'일치하는 Task가 없습니다.':'Task가 없습니다.',!!state.query);
  if(focused && body.contains(focused))focused.focus({preventScroll:true});
  else if(focusedGroup)body.querySelector(`[data-group="${focusedGroup}"]`)?.focus({preventScroll:true});
  else if(focusedCommand)focusExecution(body,focusedCommand);
@@ -697,7 +699,7 @@ function doneTools() {
  }
 }
 function paintDone() {
- const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir});
+ const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir},!!state.query);
  if(!$('prev') || html!==state.doneHTML) {
   const focused=document.activeElement?.closest('[data-done-goal]')||document.activeElement, focus=state.doneFocus||(['doneGoal','doneSort','size','task'].map(key=>[key,focused?.dataset[key]]).find(([,value])=>value)), left=root.querySelector('.table-scroll')?.scrollLeft||0;
   root.innerHTML=html;state.doneHTML=html;state.doneFocus=null;
@@ -777,6 +779,8 @@ function goalBoard() {
   else html+=rows.map(t=>V.goalTaskRow(t,all,state.snapshot.control,state.snapshot.engine.state)).join('');
  }
  const body=$('goal-board').querySelector('tbody');
+ $('goal-empty').hidden=q?all.some(matches):d.goals.length>0;
+ if(!$('goal-empty').hidden)$('goal-empty').innerHTML=V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',!!q);
  if(html!==state.goalBoardHTML) {
   const focus=boardFocus(body,'[data-task],[data-goal-group]');
   body.innerHTML=html;state.goalBoardHTML=html;
@@ -972,7 +976,8 @@ function paintPagePanel() {
 // Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
 function accountQuotas() {
  for(const row of document.querySelectorAll('.provider-table tr[data-account]')) {
-  const q=state.quotas.find(q=>q.key===row.dataset.account);
+  const found=state.quotas.find(q=>q.key===row.dataset.account);
+  const q=found&&{...found,error:found.error||state.quotaReadError};
   const a=state.settings?.accounts.find(a=>a.key===row.dataset.account)||{};
   row.querySelector('.quota-use').innerHTML=V.quotaCells(q,state.settings?.credits);
   row.querySelector('.account-detail').innerHTML=V.accountDetail({...a,...q,plan:q?.plan||a.plan});
@@ -1242,8 +1247,15 @@ async function refreshRounds() {
   if(state.signalAgain && !document.hidden)state.refreshAgain=true;
  }while(state.refreshAgain);
 }
+function snapshotStatus(busy=false) {
+ let node=$('snapshot-status');
+ if(!node){node=document.createElement('span');node.id='snapshot-status';$('toolbar-more').before(node);}
+ node.innerHTML=(busy?`<span class="refreshing" aria-label="새로고침 중">${V.icons.spinner}</span>`:'')+(state.snapshotError?V.stale(state.snapshotAt,state.snapshotError):'');
+}
 async function refreshOnce() {
  const serial=++state.serial;
+ if(!state.snapshot)$('content').innerHTML=V.skeleton();
+ snapshotStatus(true);
  try {
   // Wait for both reads even on failure; a failed quota read must not leave a snapshot in flight.
   const reads=await Promise.all([get('/api/snapshot'),get('/api/quotas')].map(request=>request.then(value=>({value}),error=>({error}))));
@@ -1252,13 +1264,18 @@ async function refreshOnce() {
    if(state.uiRevision===undefined)state.uiRevision=revision;
    if(revision!==state.uiRevision){if(!state.reloading){state.reloading=true;location.reload();}return;}
   }
-  for(const read of reads)if(read.error)throw read.error;
-  const [{value:snapshot},{value:limits}]=reads;
   if (serial!==state.serial) return;
+  const [{value:snapshot,error:snapshotError},{value:limits,error:quotaError}]=reads;
+  state.quotaReadError=quotaError?.message||'';
+  if(limits)state.quotas=limits;
+  state.snapshotError=snapshotError?.message||'';
+  if(snapshotError){if(state.snapshot){quotas();accountQuotas();}throw snapshotError;}
   if(snapshot.execution?.contract===1 && !acceptExecution(currentProject(),snapshot.execution))return;
-  state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
+  state.snapshotAt=new Date().toISOString();state.snapshot=snapshot;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
+  if(quotaError)throw quotaError;
   if(serial===state.serial)closeToast('refresh');
- } catch(error) {if(serial===state.serial)fail(error,'refresh');}
+ } catch(error) {if(serial===state.serial){if(!state.snapshot)$('content').innerHTML=V.empty('목록을 불러오지 못했습니다.');fail(error,'refresh');}}
+ finally {if(serial===state.serial)snapshotStatus();}
 }
 function revealDetail() {
  const panel=$('detail');
@@ -1798,13 +1815,13 @@ async function sendAction(action,button) {
   state.settingsDirty=true;state.settingsSerial++;
   return result;
  }
- if(['grant','answer','retry','tell','goal-close'].includes(action) && !button.dataset.grantRef && !localSource(state.source))throw new Error('외부 프로젝트는 읽기 전용입니다.');
+ if(['grant','answer','retry','tell','goal-close'].includes(action) && !button.dataset.grantRef && !button.dataset.retryRef && !localSource(state.source))throw new Error('외부 프로젝트는 읽기 전용입니다.');
  if(action==='grant'){
   const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value;
   if(!reason||!reason.trim())throw new Error('예산 승인 이유를 입력하세요.');
   return post('/task/grant',{task:button.dataset.grantRef||state.taskRef,reason},true);
  }
- if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:state.taskRef,...(action==='retry'?{}:{text:$('task-message').value})},true);
+ if(['answer','retry','tell'].includes(action))return post('/task/'+action,{task:button.dataset.retryRef||state.taskRef,...(action==='retry'?{}:{text:$('task-message').value})},true);
  if(['goal-stop','goal-start'].includes(action))return post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)});
  if(action==='goal-close')return post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
@@ -1819,7 +1836,7 @@ async function sendAction(action,button) {
 const tableSizing=T.bindSizing(document,()=>{
  if(screen!=='done')return;
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
- else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir});
+ else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir},!!state.query);
 });
 document.addEventListener('click',event=>{
  if(state.dragged){state.dragged=false;event.preventDefault();return;}
@@ -1852,6 +1869,7 @@ document.addEventListener('click',event=>{
  if(boardView){state.boardView=boardView.dataset.boardView;remember('boardView',state.boardView);navigate(listPath());return;}
  const goalGroup=event.target.closest('[data-goal-group]');if(goalGroup){toggleGoalGroup(goalGroup.dataset.goalGroup);return;}
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
+ const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.page=1;navigate(listPath());return;}
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('.graph-node'))selectGraphNode(task);openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}

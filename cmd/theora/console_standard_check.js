@@ -551,12 +551,95 @@ async function touchTargets(){
  equal(command.action,'stop','touch secondary action');equal(command.scope,'project','touch command scope');equal(command.project,source,'touch command source');
  metrics.push('Deterministic coarse-media fixture (not physical touch): actual shipped CSS/controller, 44px icons/rows/toolbar in both themes; project row one action + more, Escape focus, secondary stop reaches /execution with original project; writes rejected by fixture');
 }
+function tableRows(){
+ if(w().matchMedia('(hover: none), (pointer: coarse)').matches)return;
+ for(const head of all('.task-table th,.project-table th,.goal-table th,.usage-table th,.run-table th').filter(visible))equal(head.getBoundingClientRect().height,32,'(u) '+selector(head)+' header');
+ for(const row of all('.task-table tbody tr,.project-table tbody tr,.goal-table tbody tr,.usage-table tbody tr,.run-table tbody tr').filter(visible)){
+  equal(row.getBoundingClientRect().height,row.matches('.group')?32:36,'(u) '+selector(row)+' row');
+ }
+ for(const cell of all('.task-table td[data-col=id]').filter(visible)){equal(w().getComputedStyle(cell).fontSize,'12px','ID type size');equal(w().getComputedStyle(cell).paddingLeft,'12px','ID cell padding');}
+ for(const title of all('.task-table .full-title').filter(visible)){
+  equal(w().getComputedStyle(title).whiteSpace,'nowrap','(v) title whitespace');equal(title.scrollHeight,title.clientHeight,'(v) title height');check(title.dataset.tip===title.textContent,'(v) full title tooltip');
+ }
+ const groups=all('#board tr.group').filter(visible).map(row=>row.querySelector('[data-group]').dataset.group).filter(status=>status!=='paused');
+ if(groups.length)equal(groups.join(','),['pending','ready','running','blocked'].filter(status=>groups.includes(status)).join(','),'(y) flow order');
+ for(const row of all('tr[data-task]').filter(visible)){
+  check(row.getAttribute('aria-label'),'(y) accessible row status missing');
+  const actions=row.querySelector('.row-actions');if(!actions||row.closest('[inert]'))continue;
+  const selected=row.matches('.selected'),focused=row.contains(d().activeElement);
+  equal(w().getComputedStyle(actions).opacity,selected||focused?'1':'0','(w) default row actions');
+  const buttons=[...actions.querySelectorAll('button')].filter(el=>!el.closest('[popover]'));
+  check(buttons.filter(el=>!el.querySelector('[data-icon=more]')).length<=2,'(w) too many actions');
+  const prior=d().activeElement;row.focus({preventScroll:true});equal(w().getComputedStyle(actions).opacity,'1','(w) row focus actions');
+  const child=buttons.find(el=>!el.disabled);if(child){child.focus({preventScroll:true});equal(w().getComputedStyle(actions).opacity,'1','(w) child focus actions');}
+  row.classList.add('selected');selectedStyle(row);if(!selected)row.classList.remove('selected');
+  if(prior?.isConnected)prior.focus({preventScroll:true});else d().activeElement.blur();
+  const retry=actions.querySelector('[data-action=retry]');if(retry){equal(retry.textContent,'재시도','(w) retry label');check(retry.matches('.small-label'),'(w) retry component');equal(retry.getBoundingClientRect().height,24,'(w) retry height');}
+ }
+}
+async function staleSnapshot(){
+ const original=w().fetch,rows=all('#board tr[data-task]'),html=rows.map(row=>row.innerHTML),summary=$('#counts').textContent;
+ let failing=true,reads=0,release;
+ w().fetch=async(path,options)=>{
+  if(String(path)==='/api/snapshot'){
+   reads++;await new Promise(resolve=>release=resolve);
+   return original(path,{...options,headers:{'X-Standard-Fail':failing?'snapshot':''}});
+  }
+  return original(path,options);
+ };
+ const signal=()=>d().dispatchEvent(new (w().Event)('visibilitychange'));
+ try{
+  signal();await wait(()=>release);check($('#snapshot-status .refreshing'),'(au) revalidation spinner missing');
+  check(rows.every((row,i)=>row==all('#board tr[data-task]')[i]&&row.innerHTML===html[i]),'(au) loading emptied rows');release();release=null;
+  await wait(()=>$('#snapshot-status .stale'));
+  check(rows.every((row,i)=>row==all('#board tr[data-task]')[i]&&row.innerHTML===html[i]),'(au) failure changed rows');
+  check($('#counts').textContent.startsWith(summary),'(au) failure changed summary');
+  const stale=$('#snapshot-status .stale');check(stale.textContent.includes('마지막 확인'),'(au) stale text missing');check(stale.dataset.tip.includes('standard snapshot unavailable'),'(au) stale cause missing');
+  stale.focus();await wait(()=>visible($('#control-tip')));check($('#control-tip').textContent.includes('standard snapshot unavailable'),'(au) failure tooltip');stale.blur();
+  failing=false;signal();await wait(()=>reads>=2&&release);release();release=null;await wait(()=>!$('#snapshot-status .stale')&&!$('#snapshot-status .refreshing'));
+  metrics.push('(au) HTTP 503 snapshot: previous row nodes/content and counts retained; toolbar busy/stale/cause tooltip; HTTP success clears stale');
+ }finally{w().fetch=original;release?.();}
+}
+async function initialList(){
+ screen='/tasks?view=status';
+ await new Promise(resolve=>{frame.onload=resolve;frame.src='/tasks?view=status&standard-load=1';});
+ await wait(()=>all('#content .skeleton>div').length===3&&w().releaseSnapshot);
+ for(const row of all('#content .skeleton>div'))equal(row.getBoundingClientRect().height,36,'initial skeleton row');
+ check(!$('#board'), 'initial list must wait for snapshot');w().releaseSnapshot();
+ await wait(()=>$('#board tr[data-task]'));await scan();
+ metrics.push('Initial HTTP snapshot held: exactly three 36px skeleton rows; real response replaces them with board');
+}
+async function emptyFilter(){
+ const before=new URL(w().location.href),search=$('#search');
+ search.value='standard-no-match-923';search.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ await wait(()=>$('#board-empty [data-clear-filter]'));
+ check(!all('#board tr[data-task]').length,'filtered list is not empty');
+ $('#board-empty [data-clear-filter]').click();await wait(()=>$('#board tr[data-task]')&&!$('#search').value);
+ const after=new URL(w().location.href);check(!after.searchParams.get('q'),'clear filter left URL query');
+ for(const key of ['project','view'])equal(after.searchParams.get(key),before.searchParams.get(key),'filter context '+key);
+ metrics.push('No matching rows: clear-filter link restores actual board, clears query in URL, retains project/view');
+}
+async function staleQuotas(){
+ const original=w().fetch,before=await (await original('/api/quotas')).json();let failing=true;
+ w().fetch=(path,options)=>original(path,String(path)==='/api/quotas'?{...options,headers:{'X-Standard-Fail':failing?'quotas':''}}:options);
+ const signal=()=>d().dispatchEvent(new (w().Event)('visibilitychange'));
+ try{
+  signal();await wait(()=>$('.quota-account .stale'));
+  const list=$('#quota-list').innerHTML,stale=$('.quota-account .stale');
+  check(list.includes('42%')&&stale.textContent.includes('마지막 확인'), 'quota failure discarded prior windows');
+  check(stale.dataset.tip.includes('standard quotas unavailable'),'quota failure cause');
+  const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(before[0].observed_at))/60000));
+  check(stale.textContent.includes(minutes+'분 전'),'quota timestamp must use observed_at');
+  failing=false;signal();await wait(()=>!$('.quota-account .stale')&&!$('#snapshot-status .refreshing'));
+  metrics.push('HTTP quota failure: saved windows and observed_at age retained; cause tooltip; next success removes warning');
+ }finally{w().fetch=original;}
+}
 async function scan(){
  for(theme of ['light','dark']){
   d().documentElement.dataset.theme=theme;
   // Let color transitions finish; scans must observe stable computed values.
   await transitions();
-  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
+  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();await controlsAndStates();tableRows();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
  }
 }
 async function visit(path,ready,prepare=()=>{}){
@@ -567,7 +650,9 @@ async function visit(path,ready,prepare=()=>{}){
 }
 async function tab(button,ready){screen+=' '+button;$(button).click();await wait(()=>$(ready)&&visible($(ready)));await scan();}
 try{
- await visit('/tasks?view=status','#board tr[data-task]');
+ await initialList();
+ equal(all('#board tr.group').filter(visible).map(row=>row.querySelector('[data-group]').dataset.group).filter(status=>status!=='paused').join(','),'pending,ready,running,blocked','(y) complete flow fixture');
+ await staleSnapshot();await staleQuotas();await emptyFilter();
  await shellInteraction();
   await splitLayout();
   check(all('[data-user]').some(el=>el.textContent.includes('🧪 표준 Goal')),'emoji Goal must remain in user data');

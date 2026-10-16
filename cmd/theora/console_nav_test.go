@@ -90,7 +90,7 @@ func TestConsoleRefreshCoalesces(t *testing.T) {
 	once := consoleTextSection(t, js, "async function refreshOnce(", "function revealDetail(")
 	// Both reads finish before an error is thrown, so an early quota failure
 	// cannot allow the next round to overlap a still-pending snapshot.
-	requireConsoleSequence(t, once, "await Promise.all([get('/api/snapshot'),get('/api/quotas')]", "request.then(value=>({value}),error=>({error}))", "for(const read of reads)if(read.error)throw read.error", "if (serial!==state.serial) return", "state.snapshot=snapshot", "await view(serial)", "catch(error)")
+	requireConsoleSequence(t, once, "await Promise.all([get('/api/snapshot'),get('/api/quotas')]", "request.then(value=>({value}),error=>({error}))", "if (serial!==state.serial) return", "state.quotaReadError=quotaError?.message||''", "if(snapshotError)", "state.snapshot=snapshot", "await view(serial)", "if(quotaError)throw quotaError", "catch(error)")
 	if strings.Count(js, "get('/api/snapshot')") != 1 {
 		t.Fatal("snapshot can be requested outside the serialized rounds")
 	}

@@ -44,13 +44,17 @@ async function checkDOM(source,width) {
  };
  function action(id,want,disabled=false) {
   const b=button(id);check(b,'missing button '+id);check(b.dataset.executionAction===want,'wrong action '+id);check(b.disabled===disabled,'disabled '+id);
-  check(b.getAttribute('aria-label').includes(row(id).querySelector('td[data-col="task"] small').textContent.trim()),'missing target name '+id);
+  check(b.getAttribute('aria-label').includes(row(id).querySelector('td[data-col="id"]').textContent.trim()),'missing target name '+id);
  }
- for(const [id,want,disabled] of [['matrix/pauseoff','start'],['matrix/pauseon','stop'],['g/a','start'],['matrix/readyon','stop'],['g/b','start'],['matrix/pendingon','stop'],['matrix/stopping','start',true],['matrix/blocked','start',true]])action(id,want,!!disabled);
- const blockedMark=row('matrix/blocked').querySelector('[data-col="stage"] .blocked-mark'),blockedBox=blockedMark.getBoundingClientRect();
- check(blockedBox.width===16 && blockedBox.height===16,'blocked mark must stay 16px: '+JSON.stringify({width:blockedBox.width,height:blockedBox.height}));
+ for(const [id,want,disabled] of [['matrix/pauseoff','start'],['matrix/pauseon','stop'],['g/a','start'],['matrix/readyon','stop'],['g/b','start'],['matrix/pendingon','stop'],['matrix/stopping','start',true]])action(id,want,!!disabled);
+ check(!row('matrix/blocked').querySelector('.blocked-mark'),'grouped row repeats blocked state');
+ check(row('matrix/blocked').getAttribute('aria-label').includes('막힘'),'blocked accessible state missing');
+ check(!button('matrix/blocked'),'blocked row exposes unavailable start');
+ for(const b of all('#board .execution-icon')){const box=b.getBoundingClientRect();check(box.width===24&&box.height===24,'row action must be 24px: '+box.width+'×'+box.height);}
  check(row('matrix/pauseoff').closest('tbody') && !row('matrix/pauseoff').hidden,'paused task omitted');
  check(button('matrix/stopping').getAttribute('aria-label').includes('일시정지 중'),'stopping labeled completed');
+ check(row('matrix/stopping').getBoundingClientRect().height===36,'disabled reason expanded stopping row');
+ const reason=row('matrix/stopping').querySelector('.row-actions small');check(reason&&reason.textContent==='일시정지 확인 대기'&&reason.scrollHeight===reason.clientHeight,'disabled row reason missing or wraps');
  check(!all('[data-action="run-until"]').length,'until remains in contract 1');
  check(!all('#engine-actions [data-action^="run-"]').length,'old global run control remains');
  const table=$('#board'),wrap=table.closest('.table-scroll');
@@ -160,6 +164,8 @@ async function checkBulkDOM(source,width) {
   const menu=$('#toolbar-menu');
   if(button.closest('#toolbar-menu')&&!menu.matches(':popover-open')){$('#toolbar-more').click();await wait(()=>menu.matches(':popover-open'));}
   if(!button.closest('#toolbar-menu')&&menu.matches(':popover-open')){menu.hidePopover();await wait(()=>!menu.matches(':popover-open'));}
+  const rowMenu=button.closest('.row-menu');
+  if(rowMenu&&!rowMenu.matches(':popover-open')){rowMenu.parentElement.querySelector('button').click();await wait(()=>rowMenu.matches(':popover-open'));}
   button.scrollIntoView({block:'center',inline:'center'});button.focus();
   check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
   const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=24,'bulk button clipped');

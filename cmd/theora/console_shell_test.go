@@ -234,7 +234,7 @@ func TestConsolePanelNavStyles(t *testing.T) {
 	requireConsoleText(t, wide, ".settings-nav{position:sticky;top:0;align-self:start")
 	narrow := consoleTextSection(t, css, "@media (width < 900px){", ".settings-body{")
 	requireConsoleText(t, narrow, ".settings-nav{flex-direction:row", "flex-wrap:wrap")
-	requireConsoleText(t, cssDeclBlock(t, css, ".project-table td:first-child>small{"), "display:block", "color:var(--muted)")
+	requireConsoleText(t, cssDeclBlock(t, css, ".project-table td:first-child>small{"), "display:inline", "color:var(--muted)")
 	requireConsoleText(t, cssDeclBlock(t, css, ".goal-title{"), "border:0", "background:transparent", "text-decoration:none")
 }
 
