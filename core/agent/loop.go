@@ -30,6 +30,7 @@ type loop struct {
 	requests                   requestLog
 	rules                      ruleState
 	designRequests             int
+	runRequested               bool
 	stream                     *designStream
 }
 

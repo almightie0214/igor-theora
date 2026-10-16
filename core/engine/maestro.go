@@ -22,6 +22,7 @@ type maestroCandidate struct {
 	round, counted int
 	message        store.Event
 	waitingAt      time.Time
+	consult        store.Run
 }
 
 func automaticMaestro(task graph.Task, runs []store.Run) *maestroCandidate {
@@ -82,46 +83,49 @@ func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool,
 	return s.MaestroHandedOver(ctx, MaestroBlockingRun(runs))
 }
 
-func (e *Engine) startMaestro(ctx context.Context) error {
-	if e.maestro != nil || !e.canStart() {
-		return nil
-	}
+func (e *Engine) selectMaestro(ctx context.Context) (*maestroCandidate, error) {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var candidates []*maestroCandidate
 	for _, task := range tasks {
 		runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		c, err := e.maestroTarget(ctx, task, runs)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if c == nil {
-			continue
+		if c != nil {
+			candidates = append(candidates, c)
 		}
-		candidates = append(candidates, c)
 	}
-	sort.Slice(candidates, func(i, j int) bool {
-		a, b := candidates[i], candidates[j]
-		if a.waitingAt.Equal(b.waitingAt) {
-			return a.blockedRun.ID < b.blockedRun.ID
-		}
-		return a.waitingAt.Before(b.waitingAt)
-	})
+	sort.Slice(candidates, func(i, j int) bool { return maestroBefore(candidates[i], candidates[j]) })
 	if len(candidates) == 0 {
+		return nil, nil
+	}
+	return candidates[0], nil
+}
+
+func (e *Engine) startMaestro(ctx context.Context) error {
+	if e.maestro != nil || !e.canStart() {
 		return nil
 	}
-	c := candidates[0]
+	c, err := e.selectMaestro(ctx)
+	if err != nil || c == nil {
+		return err
+	}
 	base, err := e.goalHead(ctx, c.task.GoalID)
 	if err != nil {
 		return err
 	}
 	a := &attemptState{task: c.task, stage: "maestro", round: c.round, base: base,
 		worktree: filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", "maestro")}
+	if c.consult.ID != 0 {
+		a.role = "designer"
+	}
 	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: a.task.GoalID, TaskID: a.task.ID, Stage: "maestro",
 		Attempt: a.task.Attempt, Round: a.round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
@@ -134,10 +138,13 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 	if c.message.Seq != 0 {
 		kind = "message"
 	}
-	err = e.deps.Store.RecordMaestroTrigger(ctx, a.runID, kind, c.message.Seq, e.deps.Clock.Now())
+	if a.role == "designer" {
+		kind = "consult"
+	}
+	err = e.deps.Store.RecordMaestroTrigger(ctx, a.runID, kind, c.message.Seq, e.deps.Clock.Now(), c.consult.ID)
 	var packet string
 	if err == nil {
-		packet, err = e.maestroPacket(ctx, c.task, c.runs, c.message.Seq)
+		packet, err = e.candidatePacket(ctx, c)
 	}
 	if err != nil {
 		writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -146,13 +153,23 @@ func (e *Engine) startMaestro(ctx context.Context) error {
 		if ctx.Err() != nil {
 			cause = &agent.RunError{Failure: string(graph.Interrupted), Cause: ctx.Err()}
 		}
-		return errors.Join(err, e.closeStage(writeCtx, a, cause, ""))
+		return errors.Join(err, e.finishMaestro(writeCtx, a, cause))
 	}
 	e.deps.Logger.Info("stage started", "task", a.task.GoalID+"/"+a.task.ID, "run", a.runID, "stage", "maestro")
 	e.startBackground(ctx, &e.maestro, &backgroundJob{runID: a.runID}, func(workCtx context.Context) error {
 		return e.runMaestroMode(workCtx, a, packet, false)
 	})
 	return nil
+}
+
+func maestroBefore(a, b *maestroCandidate) bool {
+	if (a.consult.ID != 0) != (b.consult.ID != 0) {
+		return a.consult.ID != 0
+	}
+	if a.waitingAt.Equal(b.waitingAt) {
+		return a.blockedRun.ID < b.blockedRun.ID
+	}
+	return a.waitingAt.Before(b.waitingAt)
 }
 
 func (e *Engine) maestroLimit(ctx context.Context, run store.Run, afterSeq int64) error {
@@ -177,7 +194,7 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
 	}
 	if err == nil {
-		spec := e.agentSpec(ctx, a, "maestro")
+		spec := e.maestroSpec(ctx, a)
 		spec.Packet, spec.CacheKey = packet, fmt.Sprintf("%s/%s/maestro", a.task.GoalID, a.task.ID)
 		spec.Actions = maestroActions{ctx, e, ref(a.task)}
 		spec.MaestroOnce = once
@@ -193,10 +210,10 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 	defer cancel()
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
-		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, a.runID, "maestro", err)
+		e.pauseAuth(a.task.GoalID+"/"+a.task.ID, a.runID, "maestro", err, e.roleModel(a))
 		e.providerMu.Unlock()
 	}
-	closeErr := e.closeStage(writeCtx, a, err, "")
+	closeErr := e.finishMaestro(writeCtx, a, err)
 	if closeErr != nil {
 		return closeErr
 	}

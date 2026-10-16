@@ -88,7 +88,7 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 		return nil, code, err
 	}
 	defer func() {
-		if failure := errors.Join(lock.Close(), os.Remove(lock.Name())); failure != nil {
+		if failure := closeExecutionControl(lock); failure != nil {
 			code, err = 500, errors.Join(err, failure)
 		}
 	}()

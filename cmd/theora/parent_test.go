@@ -87,7 +87,7 @@ func buildChild(t *testing.T, source string) string {
 func parentTestOptions(binary string, out, stderr io.Writer) parentOptions {
 	return parentOptions{support: func(context.Context, string) (executionSupport, error) {
 		return executionSupport{Parent: 1, Child: 1}, nil
-	}, ui: &parentUIOptions{start: func(string, string, string, string) (int, func() error, error) {
+	}, ui: &parentUIOptions{address: "http://127.0.0.1:0", start: func(string, string, string, string) (int, func() error, error) {
 		return 0, func() error { return nil }, nil
 	}}, binary: binary, stdin: strings.NewReader("console input"), stdout: out, stderr: stderr,
 		clock: &parentClock{at: time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)}, once: engine.MaestroOnce,
@@ -650,7 +650,11 @@ func TestExecutionTwoProjects(t *testing.T) {
 	command(fa, "A", "goal", "start", "g5")
 	command(fa, "A", "project", "start", "")
 	ca, da := startComparisonChild(t, fa.deps)
-	defer func() { stopComparisonChild(t, ca, da) }()
+	defer func() {
+		if ca != nil {
+			stopComparisonChild(t, ca, da)
+		}
+	}()
 	first, later, order := testExecutionDispatch(t, fa)
 	selectedConsoleExecution(t, sb)
 	log("S02: runnable G5 and older G2 queued together; both G5 jobs dispatched before G2; independent G2 filled released slot")
@@ -697,10 +701,17 @@ func TestExecutionTwoProjects(t *testing.T) {
 		t.Fatal("stopped provider still active")
 	}
 	log("S04/S06: Goal stop joined only G5, same attempt/worktree conversation continued; completion released dependencies")
+	// The completed dispatch scenario owns no active jobs. Give registration its
+	// own child lifetime, rather than spending its bounded context on earlier Git.
+	stopComparisonChild(t, ca, da)
+	ca, da = startComparisonChild(t, fa.deps)
 	testExecutionRegistrations(t, fa, func(scope, action, target string) { command(fa, "A", scope, action, target) }, func() {
 		stopComparisonChild(t, ca, da)
 		ca, da = startComparisonChild(t, fa.deps)
 	})
+	// A is now stopped; do not leave an idle child to expire during B's stages.
+	stopComparisonChild(t, ca, da)
+	ca = nil
 	testExecutionStages(t, fb, func(scope, action, target string) { command(fb, "B", scope, action, target) })
 	log("S05/S07: implement, gate, review, merge stop/start and publication precedence verified against real Git")
 	log("S08/S09/S10/S11: stop intent, registration inheritance, replacement preservation, task stop then Goal start verified")
