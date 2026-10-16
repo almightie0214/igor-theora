@@ -31,7 +31,7 @@ func skillFileText(description, body string) string {
 
 func skillRunSpec(t *testing.T, role string, replies ...codex.Response) (Spec, *queuedProvider) {
 	s, p := testSpec(t, replies...)
-	s.Role, s.RoleContracts = role, t.TempDir()
+	s.Role = role
 	putSkillText(t, filepath.Join(s.RoleContracts, role, "agent.md"), s.Instructions)
 	return s, p
 }
@@ -75,7 +75,7 @@ func TestSkillsListedAndLoaded(t *testing.T) {
 		t.Fatalf("result=%+v err=%v requests=%d", r, err, len(p.requests))
 	}
 	block := "# Skills\n\nEach skill below is guidance for one situation. When your current step matches a description, call skill with that name; the guidance returns as the tool result. Skills add no tools or permissions, and the role contract above takes precedence.\n\n- alpha: First situation\n- zulu: Last situation"
-	want := contract + "\n\n" + toolInstructions + "\n\n" + block + "\n\n" + s.Lessons
+	want := contract + "\n\n" + roleToolText(s.Role) + "\n\n" + block + "\n\n" + s.Lessons
 	for _, req := range p.requests {
 		if req.Instructions != want {
 			t.Fatalf("instructions differ: %q", req.Instructions)
@@ -218,12 +218,14 @@ func roleEnd(role string) codex.Item {
 
 func roleToolText(role string) string {
 	switch role {
+	case "implementer", "reviewer":
+		return sharedToolBlock(role) + "\n\n" + toolInstructions
 	case "maestro":
 		return maestroToolInstructions
 	case "briefer":
 		return briefToolInstructions
 	case "designer":
-		return designerToolInstructions
+		return sharedToolBlock(role) + "\n\n" + designerToolInstructions
 	case "curator":
 		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
@@ -245,7 +247,14 @@ func TestNoSkillsKeepsRequest(t *testing.T) {
 			}
 			s.RoleContracts = ""
 			p.responses = []codex.Response{response(roleEnd(role))}
-			if _, err := Run(context.Background(), s); err != nil {
+			_, err := Run(context.Background(), s)
+			if strings.Contains(" "+repositoryRoles+" ", " "+role+" ") {
+				if err == nil || !strings.Contains(err.Error(), "role contract unreadable") || len(p.requests) != 1 {
+					t.Fatalf("missing tool directory: error=%v requests=%d", err, len(p.requests))
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			if p.requests[1].Instructions != p.requests[0].Instructions || !reflect.DeepEqual(p.requests[1].Tools, p.requests[0].Tools) {
@@ -416,7 +425,7 @@ func TestRepositoryInstructionsReadError(t *testing.T) {
 	if _, err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	if p.requests[0].Instructions != s.Instructions+"\n\n"+toolInstructions || strings.Count(log.String(), "harness instructions skipped") != 1 {
+	if p.requests[0].Instructions != s.Instructions+"\n\n"+roleToolText(s.Role) || strings.Count(log.String(), "harness instructions skipped") != 1 {
 		t.Fatalf("read error did not skip with one warning: %s", log.String())
 	}
 }
@@ -503,7 +512,7 @@ func TestHarnessInstructionsAbsent(t *testing.T) {
 			if _, err := Run(context.Background(), s); err != nil {
 				t.Fatal(err)
 			}
-			want := s.Instructions + "\n\n" + toolInstructions
+			want := s.Instructions + "\n\n" + roleToolText(s.Role)
 			if mode == "limit" {
 				want = repositoryInstructions + "\n\n" + strings.Repeat("한", 16000) + "\n\n" + want
 			}

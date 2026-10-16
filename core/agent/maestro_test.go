@@ -292,6 +292,18 @@ func checkConsultGuidance(t *testing.T, guidance, contracts string) {
 	if err != nil || !strings.Contains(guidance, string(contract)) {
 		t.Fatalf("designer contract absent: %v", err)
 	}
+	shared, err := os.ReadFile(filepath.Join(contracts, "tools.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	role, err := os.ReadFile(filepath.Join(contracts, "designer", "tools.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := string(contract) + "\n\n# Tools\n\n" + string(shared) + "\n\n" + string(role) + "\n\n" + consultToolInstructions
+	if !strings.HasSuffix(guidance, want) {
+		t.Fatal("consult must retain its contract, both tool files, and only the consult constant in order")
+	}
 }
 
 func TestRequestRunValidation(t *testing.T) {

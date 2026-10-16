@@ -45,6 +45,12 @@ func newPacketDeps(t *testing.T, tasks []graph.Task) Deps {
 		if err := os.WriteFile(path, []byte(strings.Repeat("Follow the task contract. ", 180)), 0600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(roles, role, "tools.md"), []byte(role+" tool instructions."), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(roles, "tools.md"), []byte("Shared tool instructions."), 0600); err != nil {
+		t.Fatal(err)
 	}
 	model := func(name string) Role { return Role{Provider: "codex", Model: name, ContextTokens: 166667} }
 	return Deps{Store: db, Clock: newClock(), Provider: &testProvider{scripts: map[string]script{}, counts: map[string]int{}},

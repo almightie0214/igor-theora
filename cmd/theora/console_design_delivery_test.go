@@ -264,6 +264,7 @@ func runDesignSnapshot(t *testing.T, dir string, s *store.Store, accepted design
 	}
 	roles := filepath.Join(dir, ".theora", "roles")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Discuss and reply. ", 300))
+	writeDesignTools(t, roles)
 	requests := make(chan codex.Request, 1)
 	provider := tellScript(func(_ context.Context, req codex.Request) (codex.Response, error) {
 		requests <- req
