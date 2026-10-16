@@ -11,6 +11,59 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestTelegramRunningTellEscalation(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		to    string
+		count int
+	}{{"human", 1}, {"", 1}, {"designer", 0}} {
+		t.Run("to="+tc.to, func(t *testing.T) {
+			t.Parallel()
+			to := tc.to
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ctx := context.Background()
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			seedRun(t, s, "implement", 1)
+			if err := s.Tell(ctx, ref, "DESIGN 충돌을 확인해 주세요", "human"); err != nil {
+				t.Fatal(err)
+			}
+			id := seedRun(t, s, "maestro", 1)
+			messages, err := s.OperatorMessages(ctx, ref)
+			if err != nil || len(messages) != 1 {
+				t.Fatal(messages, err)
+			}
+			if err := s.RecordMaestroTrigger(ctx, id, "message", messages[0].Seq, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			result := `{"action":"escalate","reason":"사람이 DESIGN 충돌을 결정해야 합니다"`
+			if to != "" {
+				result += `,"to":"` + to + `"`
+			}
+			if err := s.FinishRun(ctx, id, "succeeded", "", result+`}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := b.notify(ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			want := to != "designer"
+			if len(api.sends) != tc.count || telegramSent(api, "🧭 g/t\n사람이 DESIGN 충돌을 결정해야 합니다") != want {
+				t.Fatal(api.sends)
+			}
+			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", id)); err != nil || yes != want {
+				t.Fatal(yes, err)
+			}
+			task, err := s.Task(ctx, ref)
+			if err != nil || task.Status != graph.Running {
+				t.Fatal(task, err)
+			}
+		})
+	}
+}
+
 func TestTelegramWaitsForMaestroHandover(t *testing.T) {
 	t.Parallel()
 	t.Run("needs_input without maestro", telegramWaitsNeedsInput)

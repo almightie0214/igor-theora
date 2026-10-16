@@ -8,6 +8,30 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestMaestroNoticesIncludeDestination(t *testing.T) {
+	t.Parallel()
+	for _, to := range []string{"", "human", "designer"} {
+		t.Run("to="+to, func(t *testing.T) {
+			t.Parallel()
+			s := newStore(t)
+			ref := addTasks(t, s)
+			result := `{"action":"escalate","reason":"Decision"`
+			if to != "" {
+				result += `,"to":"` + to + `"`
+			}
+			id := endedMaestro(t, s, ref, "succeeded", "", result+`}`)
+			notices, err := s.MaestroNotices(context.Background(), ref.GoalID)
+			if err != nil || len(notices) != 1 {
+				t.Fatal(notices, err)
+			}
+			n := notices[0]
+			if n.RunID != id || n.Action != "escalate" || n.Text != "Decision" || n.To != to {
+				t.Fatalf("destination lost from notice: %+v", n)
+			}
+		})
+	}
+}
+
 func TestMaestroNoticesUseLatestRunAndEventOrder(t *testing.T) {
 	s := newStore(t)
 	ref := addTasks(t, s)

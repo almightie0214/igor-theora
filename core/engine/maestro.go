@@ -194,10 +194,9 @@ func (e *Engine) runMaestroMode(ctx context.Context, a *attemptState, packet str
 		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
 	}
 	if err == nil {
-		spec := e.maestroSpec(ctx, a)
+		spec := e.maestroSpec(ctx, a, once)
 		spec.Packet, spec.CacheKey = packet, fmt.Sprintf("%s/%s/maestro", a.task.GoalID, a.task.ID)
 		spec.Actions = maestroActions{ctx, e, ref(a.task)}
-		spec.MaestroOnce = once
 		var result agent.Result
 		result, err = agent.Run(ctx, spec)
 		a.result = result.Maestro

@@ -159,6 +159,83 @@ func checkConsultContinuation(t *testing.T, impl []store.Run) {
 	}
 }
 
+func TestConsultUnavailableHandsToHuman(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"running tell", "parent"} {
+		for _, to := range []string{"", "human"} {
+			t.Run(mode+"/to="+to, func(t *testing.T) {
+				t.Parallel()
+				checkConsultUnavailable(t, mode, to)
+			})
+		}
+	}
+}
+
+func checkConsultUnavailable(t *testing.T, mode, to string) {
+	f := newConsultFixture(t)
+	if mode == "parent" {
+		// Even a consultable blocked Task cannot consult in the parent's
+		// single-run execution context: only restart starts a child again.
+		blockForMaestro(f, "t1")
+	} else {
+		f.provider.set("t1/implementer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		})
+		f.until(func() bool { return f.task("t1").Status == graph.Running && f.provider.count("t1/implementer") == 1 })
+		if err := f.db.Tell(f.ctx, ref(f.task("t1")), "Instruction conflicts with DESIGN", "human"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		for _, tool := range req.Tools {
+			if tool.Name == "escalate" && strings.Contains(string(tool.Parameters), "designer") {
+				t.Error("unavailable consultation advertised in schema")
+			}
+		}
+		if mode == "running tell" {
+			requireText(t, requestText(req), "Instruction conflicts with DESIGN")
+		} else {
+			requireText(t, requestText(req), "# Engine failure")
+		}
+		if n == 0 {
+			return response(toolCall("escalate", map[string]any{"reason": "Ask designer", "to": "designer"})), nil
+		}
+		requireText(t, itemsText(req.Items), "tool_error: invalid escalation destination")
+		args := map[string]any{"reason": "Operator decision"}
+		if to != "" {
+			args["to"] = to
+		}
+		return response(toolCall("escalate", args)), nil
+	})
+	kind := "message"
+	if mode == "parent" {
+		checkOnceDecision(t, MaestroOnce(f.ctx, f.deps, Trigger{Task: ref(f.task("t1"))}), "escalate")
+		kind = "parent"
+	} else {
+		f.until(func() bool {
+			runs := runsAt(f.runs("t1"), "maestro")
+			return len(runs) == 1 && runs[0].Status == "succeeded"
+		})
+	}
+	runs := runsAt(f.runs("t1"), "maestro")
+	if len(runs) != 1 || runs[0].Status != "succeeded" || !strings.Contains(runs[0].Result, `"to":"human"`) || f.provider.count("t1/maestro") != 2 {
+		t.Fatalf("unavailable consultation outcome: %+v", runs)
+	}
+	checkConsultTrigger(t, f, runs[0], kind, 0)
+	if mode == "running tell" {
+		for range 3 {
+			f.tick()
+		}
+		if f.task("t1").Status != graph.Running || len(runsAt(f.runs("t1"), "maestro")) != 1 {
+			t.Fatal("tell changed Task state or started another Maestro")
+		}
+	}
+	if f.provider.count("t1/designer") != 0 {
+		t.Fatal("unavailable consultation started")
+	}
+}
+
 func TestConsultOnByDefault(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)

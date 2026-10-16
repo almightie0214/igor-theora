@@ -11,10 +11,10 @@ import (
 // MaestroNotice is the latest reply, decision or escalation and current limit.
 // Event order matters: a limit may be appended to a much older run.
 type MaestroNotice struct {
-	Task             graph.TaskRef
-	Action, Text, At string
-	Limit            bool
-	RunID, LimitSeq  int64
+	Task                 graph.TaskRef
+	Action, Text, At, To string
+	Limit                bool
+	RunID, LimitSeq      int64
 }
 
 func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNotice, error) {
@@ -47,13 +47,13 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 		if !notice.Limit {
 			notice.LimitSeq = 0
 		}
-		var value struct{ Action, Text, Reason string }
+		var value struct{ Action, Text, Reason, To string }
 		if json.Unmarshal([]byte(result), &value) == nil {
 			switch value.Action {
 			case "reply", "answer":
 				notice.Action, notice.Text = value.Action, value.Text
 			case "escalate":
-				notice.Action, notice.Text = value.Action, value.Reason
+				notice.Action, notice.Text, notice.To = value.Action, value.Reason, value.To
 			}
 		}
 		if notice.Action != "" || notice.Limit {

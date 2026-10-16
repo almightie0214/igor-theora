@@ -129,9 +129,13 @@ func telegramRunRequests(ctx context.Context, s *store.Store, task graph.Task, c
 
 func telegramCurrentMaestro(ctx context.Context, s *store.Store, n store.MaestroNotice, task graph.Task) ([]telegramNotice, error) {
 	if n.Action == "escalate" {
-		handed, err := engine.TaskHandedOver(ctx, s, task)
-		if err != nil || !handed {
-			return nil, err
+		if task.Status == graph.Blocked {
+			handed, err := engine.TaskHandedOver(ctx, s, task)
+			if err != nil || !handed {
+				return nil, err
+			}
+		} else if n.To != "human" && n.To != "" {
+			return nil, nil
 		}
 		current, err := telegramQuestionCurrent(ctx, s, task, nil, n)
 		if err != nil || !current {
@@ -220,7 +224,7 @@ func telegramQuestionCurrent(ctx context.Context, s *store.Store, task graph.Tas
 	}
 	for _, n := range notices {
 		if n.Task.ID == task.ID {
-			return n.RunID == maestro.RunID && n.Action == maestro.Action && n.Text == maestro.Text && n.Limit == maestro.Limit && n.LimitSeq == maestro.LimitSeq, nil
+			return n.RunID == maestro.RunID && n.Action == maestro.Action && n.Text == maestro.Text && n.To == maestro.To && n.Limit == maestro.Limit && n.LimitSeq == maestro.LimitSeq, nil
 		}
 	}
 	return maestro.RunID == 0 && !maestro.Limit, nil

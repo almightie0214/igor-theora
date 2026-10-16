@@ -14,13 +14,15 @@ import (
 // Consultation and its human-facing decisions are enabled together.
 const consultOn = true
 
+// Only open blocked Tasks can use the scheduled consultation path.
 // Budget exhaustion stays with Maestro's budget decision and human handover.
 func consultAllowed(task graph.Task) bool {
-	return !strings.HasPrefix(task.BlockedReason, "budget_exhausted: ")
+	return task.Status == graph.Blocked && !strings.HasPrefix(task.BlockedReason, "closed: ") &&
+		!strings.HasPrefix(task.BlockedReason, "budget_exhausted: ")
 }
 
 func consultCandidate(task graph.Task, runs []store.Run) *maestroCandidate {
-	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") || !consultAllowed(task) {
+	if !consultAllowed(task) {
 		return nil
 	}
 	b := MaestroBlockingRun(runs)
@@ -99,13 +101,15 @@ func (e *Engine) candidatePacket(ctx context.Context, c *maestroCandidate) (stri
 	return agent.BuildMaestroPacket(in), nil
 }
 
-func (e *Engine) maestroSpec(ctx context.Context, a *attemptState) agent.Spec {
+func (e *Engine) maestroSpec(ctx context.Context, a *attemptState, once bool) agent.Spec {
 	role := "maestro"
 	if a.role != "" {
 		role = a.role
 	}
 	spec := e.agentSpec(ctx, a, role)
-	spec.ConsultEnabled = e.consultOn && consultAllowed(a.task)
+	// The parent runs only this query and cannot schedule a consultation.
+	spec.MaestroOnce = once
+	spec.ConsultEnabled = !once && e.consultOn && consultAllowed(a.task)
 	if a.role == "designer" {
 		spec.Consult = true
 		spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
