@@ -435,16 +435,17 @@ func projectWakePost(t *testing.T, project string, s *store.Store, command strin
 	path := "/" + strings.ReplaceAll(command, " ", "/")
 	body, content := "", "application/json"
 	switch command {
-	case "start", "stop":
+	case "start", "stop", "goal stop", "goal start":
 		path = "/execution"
 		control, err := s.ExecutionControl(context.Background())
 		if err != nil {
 			t.Fatal(err)
 		}
-		body = executionBody(consoleProjectSources(project).Sources[0].ID, "project", command, "", control.Generation)
-	case "goal stop", "goal start":
-		path = "/run/goal"
-		body = fmt.Sprintf(`{"action":%q,"goal":"g"}`, strings.TrimPrefix(command, "goal "))
+		scope, action, target := "project", command, ""
+		if strings.HasPrefix(command, "goal ") {
+			scope, action, target = "goal", strings.TrimPrefix(command, "goal "), values[0]
+		}
+		body = executionBody(consoleProjectSources(project).Sources[0].ID, scope, action, target, control.Generation)
 	case "goal add":
 		data, err := os.ReadFile(filepath.Join(project, values[0]))
 		if err != nil {

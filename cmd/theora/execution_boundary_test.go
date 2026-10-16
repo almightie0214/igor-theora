@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -285,7 +284,7 @@ func TestExecutionCommandTransition(t *testing.T) {
 			locked := true
 			defer func() {
 				if locked {
-					if err := errors.Join(lock.Close(), os.Remove(lock.Name())); err != nil {
+					if err := closeExecutionControl(lock); err != nil {
 						t.Error(err)
 					}
 				}
@@ -316,7 +315,7 @@ func TestExecutionCommandTransition(t *testing.T) {
 				t.Fatal(control, err)
 			}
 			before := projectDBImage(t, project)
-			err = errors.Join(lock.Close(), os.Remove(lock.Name()))
+			err = closeExecutionControl(lock)
 			locked = false
 			if err != nil {
 				t.Fatal(err)

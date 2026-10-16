@@ -136,7 +136,7 @@ func lockExecutionControl(ctx context.Context, project string) (*os.File, error)
 		lock, err := acquireLock(path)
 		if err == nil {
 			if _, err := fmt.Fprint(lock, os.Getpid()); err != nil {
-				return nil, errors.Join(err, lock.Close(), os.Remove(path))
+				return nil, errors.Join(err, closeExecutionControl(lock))
 			}
 			return lock, nil
 		}
@@ -145,6 +145,24 @@ func lockExecutionControl(ctx context.Context, project string) (*os.File, error)
 		}
 		if err := (clock{}).Wait(ctx, 10*time.Millisecond); err != nil {
 			return nil, fmt.Errorf("execution contract control is busy; retry /execution: %w", err)
+		}
+	}
+}
+
+// A waiter briefly opens the PID file while checking its owner. On Windows
+// that read can delay deletion even after the owner closes its own handle.
+// Keep ownership until removal succeeds; permanent failures remain errors.
+func closeExecutionControl(lock *os.File) error {
+	closeErr := lock.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	for {
+		err := os.Remove(lock.Name())
+		if err == nil {
+			return closeErr
+		}
+		if waitErr := (clock{}).Wait(ctx, 10*time.Millisecond); waitErr != nil {
+			return errors.Join(closeErr, err, waitErr)
 		}
 	}
 }
@@ -170,7 +188,7 @@ func controlRun(ctx context.Context, s *store.Store, project, wake, action, targ
 	if err != nil {
 		return result, err
 	}
-	defer func() { err = errors.Join(err, lock.Close(), os.Remove(lock.Name())) }()
+	defer func() { err = errors.Join(err, closeExecutionControl(lock)) }()
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return result, err
@@ -189,7 +207,7 @@ func coldParentControl(ctx context.Context, project string, args []string, opts 
 		return 1, err
 	}
 	defer func() {
-		if failure := errors.Join(controlLock.Close(), os.Remove(controlLock.Name())); failure != nil {
+		if failure := closeExecutionControl(controlLock); failure != nil {
 			code, err = 1, errors.Join(err, failure)
 		}
 	}()
@@ -210,6 +228,9 @@ func coldParentControl(ctx context.Context, project string, args []string, opts 
 		return 1, err
 	}
 	if err := checkParent(project); err != nil {
+		return 1, err
+	}
+	if err := checkParentUIExecution(ctx, project, opts); err != nil {
 		return 1, err
 	}
 	if code, err := writeParentControl(ctx, project, args, opts); err != nil {
