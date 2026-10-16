@@ -81,7 +81,7 @@ const init=()=>create(async path=>{
  if(path==='/api/design')return {chats:[detail(7).chat,detail(8).chat,...(details.has(19)?[detail(19).chat]:[])]};
  if(path==='/api/settings')return config;if(path==='/api/settings/models')return config.models;
  return structuredClone(detail(Number(path.split('/').at(-1))));
-},async(path,payload)=>{posts.push({path,payload});const result=nextResult?await nextResult:{status:200,chat:payload.chat||9,turn:99};if(result.status===200){const d=detail(result.chat);d.turns.push({id:result.turn,text:payload.text,answer:'complete',delivery:'done'});details.set(result.chat,d);}return result;},async(path,first)=>{if(first?.current())first.adopt();location.pathname=path;await draw(Number(path.split('/').at(-1)));},e=>errors.push(e),async()=>draw(Number(location.pathname.split('/').at(-1))),()=>0);
+},async(path,payload)=>{posts.push({path,payload});const result=nextResult?await nextResult:{status:200,chat:payload.chat||9,turn:99};if(result.status===200){const d=detail(result.chat);if(path==='/design/queue/edit')d.turns=d.turns.map(t=>t.id===result.turn?result.input:t);else d.turns.push({id:result.turn,text:payload.text,answer:'complete',delivery:'done'});details.set(result.chat,d);}return result;},async(path,first)=>{if(first?.current())first.adopt();location.pathname=path;await draw(Number(path.split('/').at(-1)));},e=>errors.push(e),async()=>draw(Number(location.pathname.split('/').at(-1))),()=>0);
 const draw=async id=>{location.pathname=id?'/design/'+id:'/design';await api.draw(root,id||0,'running',()=>true);await settle();};
 const node=id=>doc.getElementById(id),text=()=>node('design-text'),chips=()=>node('design-files').children;
 const input=value=>{text().value=value;text().fire('input');text().oninput();};
@@ -183,6 +183,29 @@ await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await s
 node('design-edit-cancel').onclick();await settle();assert.equal(records.get(7).text,'editing queued');
 input('');await settle();assert.equal(records.has(7),false);
 console.log('PASS queue edit never persists; edit close persists remaining input; empty draft deletes key');
+
+// A successful queued edit ends editing: text typed during its POST becomes
+// ordinary unsent input and must survive navigation and a new page lifetime.
+for(const [status,remaining] of [[200,'typed while edit was sending'],[200,null],[409,'still editing after rejection']]) {
+ await draw(8);details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});await draw(7);
+ assert.equal(text().value,'');root.querySelector('[data-queue-action="edit"]').onclick();await settle();input('sent queue edit');await attach('edited.png');
+ pending=deferred();nextResult=pending.promise;send();await settle();
+ const editPost=posts.at(-1);assert.equal(editPost.path,'/design/queue/edit');assert.equal(editPost.payload.text,'sent queue edit');assert.equal(editPost.payload.turn,70);assert.equal(editPost.payload.edit_version,1);assert.equal(editPost.payload.attachments.length,1);
+ if(remaining!==null)input(remaining);await settle();assert.equal(records.has(7),false,'pending edits must not be saved as unsent drafts');
+ pending.resolve(status===200?{status,chat:7,turn:70,input:{id:70,text:editPost.payload.text,delivery:'queued',edit_version:2,attachments:[]}}:{status,error:'queue edit rejected'});await settle();nextResult=null;
+ if(status===200) {
+  assert.equal(text().value,remaining||'');assert.equal(chips().length,0);assert.equal(node('design-edit-cancel').hidden,true);
+  if(remaining!==null){assert.equal(records.get(7)?.text,remaining);assert.equal(records.get(7).files.length,0);}
+  else assert.equal(records.has(7),false,'unchanged accepted edit must not become an unsent draft');
+  await draw(8);await draw(7);assert.equal(text().value,remaining||'');assert.equal(chips().length,0);
+  root.replaceChildren();api=init();await draw(7);assert.equal(text().value,remaining||'');assert.equal(chips().length,0);
+ }else {
+  assert.equal(text().value,remaining);assert.equal(node('design-edit-cancel').hidden,false);assert.equal(records.has(7),false,'rejected edit stays editing, not an unsent draft');assert.match(node('design-error').textContent,/queue edit rejected/);
+  node('design-edit-cancel').onclick();await settle();assert.equal(records.get(7).text,remaining);
+ }
+ input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();assert.equal(records.has(7),false);
+}
+console.log('PASS delayed queue edit success saves only remaining ordinary input across navigation/fresh controller, consumes sent files, leaves unchanged input empty; rejection stays unsaved editing until closed');
 
 // A registered chat has no composer at all. Direct entry and navigation from
 // an editable chat must still render the list, transcript and draft normally.

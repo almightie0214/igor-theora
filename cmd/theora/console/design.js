@@ -898,6 +898,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    e.retry=null;e.editing=null;
    files=files.filter(f=>!request.files.includes(f));fileError='';paintFiles();
    if(e.change===request.change&&!e.composing){input.value='';resizeText();}
+   if(request.edit)saveCompose();
    paintSend();
    if(chat)await reload();
    else await navigate('/design/'+result.chat,{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}});
