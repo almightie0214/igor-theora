@@ -232,7 +232,7 @@ func checkRunRequestRender(t *testing.T, inbox []consoleRow) {
 		t.Fatal(err)
 	}
 	script := mustConsoleAsset(t, "console.js")
-	paint := consoleScriptRange(t, script, "function paintInbox(d)", "function quotas()")
+	paint := consoleScriptRange(t, script, "const inboxTitle=", "function quotas()")
 	send := consoleScriptRange(t, script, "async function sendAction(action,button)", "const tableSizing")
 	runDesignJS(t, `import assert from 'node:assert/strict';
 import * as V from './console/views.js';
@@ -246,14 +246,14 @@ assert.ok(JSON.parse(request.argv).includes('a  b'));
 assert.equal(request.text.split('\n').length,4);
 assert.ok(request.text.length>1000);
 // Bind the rendered content to the actual whitespace-preserving, unclamped CSS.
-const blocks=[...nodes.inbox.innerHTML.matchAll(/<pre>([\s\S]*?)<\/pre>/g)].map(m=>m[1]);
+const blocks=[...nodes.inbox.innerHTML.matchAll(/<pre data-user>([\s\S]*?)<\/pre>/g)].map(m=>m[1]);
 assert.deepEqual(blocks,['<code>'+V.esc(request.argv)+'</code>',V.esc(request.text)]);
 const preRule=css.match(/^pre\{([^}]*)\}/m)[1];
 assert.match(preRule, /white-space:pre-wrap(?:;|$)/);
 assert.match(preRule, /overflow-wrap:anywhere(?:;|$)/);
 assert.doesNotMatch(preRule, /line-clamp|height:|overflow:(?:hidden|clip)/);
 assert.match(css, /#inbox\{[^}]*overflow:auto/);
-assert.ok(nodes.inbox.innerHTML.includes('🔧 명령 승인 T-4 | task'));
+assert.ok(nodes.inbox.innerHTML.includes('<strong data-user>명령 승인 T-4 | task</strong>'));
 const buttons=[...nodes.inbox.innerHTML.matchAll(/<button[^>]*data-action="approve-command"[^>]*>/g)].map(m=>m[0]);
 assert.equal(buttons.length,2);
 for(const html of buttons){
@@ -269,14 +269,14 @@ func checkInboxDecisionRender(t *testing.T, inbox []consoleRow) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	paint := consoleScriptRange(t, mustConsoleAsset(t, "console.js"), "function paintInbox(d)", "function quotas()")
+	paint := consoleScriptRange(t, mustConsoleAsset(t, "console.js"), "const inboxTitle=", "function quotas()")
 	runDesignJS(t, `import assert from 'node:assert/strict';
 import * as V from './console/views.js';
 const nodes={'inbox':{},'inbox-count':{}};
 const $=id=>nodes[id];
 `+paint+`
 paintInbox(`+string(data)+`);
-assert.match(nodes.inbox.innerHTML, /inbox-kind">🧭 설계자 결정</);
+assert.match(nodes.inbox.innerHTML, /inbox-kind">설계자 결정</);
 assert.match(nodes.inbox.innerHTML, /inbox-body">설계대로 경로 추가</);
 assert.doesNotMatch(nodes.inbox.innerHTML, /🧭 Maestro 결정/);
 `)
