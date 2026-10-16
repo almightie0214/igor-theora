@@ -61,7 +61,7 @@ func stateLines(ctx context.Context, project string) (string, error) {
 	}
 	keys := make([]string, 0, len(state))
 	for key := range state {
-		if key != "binary_revision" && key != "parent" {
+		if key != "binary_revision" && key != "parent" && key != "rebuild" && key != "writer_pid" {
 			keys = append(keys, key)
 		}
 	}

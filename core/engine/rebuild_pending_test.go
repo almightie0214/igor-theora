@@ -138,7 +138,7 @@ func TestRebuildPendingFinishesChain(t *testing.T) {
 func TestRebuildPendingCap(t *testing.T) {
 	t.Parallel()
 	f, _ := newWaitingBuild(t, nil)
-	f.clock.advance(30*time.Minute - time.Nanosecond)
+	f.clock.advance(3*time.Minute - time.Nanosecond)
 	f.tick()
 	f.clock.advance(time.Nanosecond)
 	switchBuild(t, f)

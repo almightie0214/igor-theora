@@ -277,6 +277,54 @@ func TestRebuildStopsActiveRun(t *testing.T) {
 
 func (g countedBuildGit) GitRepo() *gitops.Repo { return repoFromGit(g.Git) }
 
+func TestBinaryRevisionOf(t *testing.T) {
+	t.Parallel()
+	for _, mode := range []string{"match", "size", "mtime", "missing binary", "missing record", "invalid head"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			path := filepath.Join(t.TempDir(), "binary")
+			head := strings.Repeat("a", 40)
+			if err := os.WriteFile(path, []byte("binary"), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := writeRevisionFile(path, head); err != nil {
+				t.Fatal(err)
+			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			switch mode {
+			case "size":
+				if err := os.WriteFile(path, []byte("larger binary"), 0700); err != nil {
+					t.Fatal(err)
+				}
+				err = os.Chtimes(path, info.ModTime(), info.ModTime())
+			case "mtime":
+				stamp := info.ModTime().Add(time.Hour)
+				err = os.Chtimes(path, stamp, stamp)
+			case "missing binary":
+				err = os.Remove(path)
+			case "missing record":
+				err = os.Remove(path + ".revision")
+			case "invalid head":
+				err = os.WriteFile(path+".revision", []byte("not-a-head\n"), 0600)
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, ok := BinaryRevisionOf(path)
+			want := ""
+			if mode == "match" {
+				want = head
+			}
+			if got != want || ok != (mode == "match") {
+				t.Fatalf("revision: %q %t; want %q %t", got, ok, want, mode == "match")
+			}
+		})
+	}
+}
+
 func TestRebuildBuildsWithoutVCSStamp(t *testing.T) {
 	t.Parallel()
 	testRebuildPath(t, "core/change.go", newGitFixture)
