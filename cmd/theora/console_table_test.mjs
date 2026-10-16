@@ -145,7 +145,7 @@ async function checkDOM(width) {
  await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  columns(table,['goal','task','stage','actions']);
  check(row.classList.contains('selected'),'status selection absent');
- if(width>=1400)check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'desktop detail overflow');else if(width>=900)scroll(table,'status detail open');
+ if($('#stage').clientWidth>=900)scroll(table,'status split detail');else check($('#detail').clientWidth===$('#stage').clientWidth,'status overlay width');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'status detail did not expand');
  $('#expand').click();$('#close-detail').click();
  check($('#detail').hidden&&$('#board')===table,'status close lost table');
@@ -167,7 +167,7 @@ async function checkDOM(width) {
  const wrap=table.closest('.table-scroll');if(width<570)scroll(table,'done closed');
  const left=wrap.scrollLeft;row.click();await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  check(row.classList.contains('selected'),'selection lost');columns(table,keys);
- if(width>=1400)check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'done desktop detail overflow');else if(width>=900)scroll(table,'done detail open');
+ if($('#content-wrap').clientWidth<570)scroll(table,'done split detail');else check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'done table overflow');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'detail did not expand');
  // Expanded/phone detail intentionally occupies the viewport; columns remain
  // in the same DOM and become reachable again on restore/close.
@@ -361,7 +361,7 @@ async function checkDoneDisplay(width) {
   const data=await response.json();data.groups[0].goal_title+=' changed on signal';
   return new (w().Response)(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
  };
- title().focus();await fetch('/table-change');await wait(()=>title().textContent.endsWith(' changed on signal'));w().fetch=original;
+ title().focus();await fetch('/table-change');await wait(()=>title().textContent.endsWith(' changed on signal'));
  check(focused()&&group().getAttribute('aria-expanded')==='true','changed signal lost title Goal focus/fold');
  await wait(()=>$('.done-table tr[data-task]'));
  function clickDoneTarget(key) {
@@ -389,14 +389,16 @@ async function checkDoneDisplay(width) {
  async function checkDoneClickAfterRefresh() {
  const row=$('.done-table tr[data-task]'),key=row.dataset.task,source=key.split('/')[0];
  const path='/api/task/'+key.split('/').slice(1).join('/')+'?project='+source;
- let refreshed=false;
+ let refreshed=false,changeRequested=false;const signalled=w().fetch;
+ // Keep the signalled fixture for any preceding trailing reads until this
+ // test requests the unmodified list, rather than racing its own fixture.
  // Hold the real task API response until the real SSE-driven list read has
  // removed the signalled title above. No direct renderer or detail calls.
  w().fetch=async(...args)=>{
-  const response=await original(...args);
+  const response=await (changeRequested?original:signalled)(...args);
   if(String(args[0])===path) {
    check(row.isConnected,'row detached before task API response');
-   await fetch('/table-change');
+   changeRequested=true;await fetch('/table-change');
    await wait(()=>!row.isConnected&&title().textContent===label.textContent);
    const current=[...frame.contentDocument.querySelectorAll('.done-table tr[data-task]')].find(row=>row.dataset.task===key);
    check(current?.isConnected&&current!==row,'SSE did not replace the same task row');refreshed=true;
@@ -417,7 +419,10 @@ async function checkDoneDisplay(width) {
   check($('.done-table tr[data-task] td[data-col="commit"]').textContent===api.merged_commit.slice(0,12),'commit changed');
   const cell=$('.done-table tr[data-task] td[data-col="completed"]'),time=cell.querySelector('time');
   check(cell.textContent===expected,'relative completion changed');check(time&&Date.parse(time.dateTime)===date.getTime()&&time.tabIndex===0&&time.dataset.tip===absolute,'completion time semantics/KST');
-  time.focus({preventScroll:true});check($('#control-tip').textContent===absolute&&!$('#control-tip').hidden,'completion focus absolute tooltip');time.blur();
+  // Full-width/expanded detail makes the underlying list inert. Check the
+   // same completion tooltip in the usable foreground, not behind the panel.
+   const target=$('#content-wrap').inert?[...frame.contentDocument.querySelectorAll('#detail-facts time')].find(el=>el.dateTime===time.dateTime):time;
+   check(target,'foreground completion time absent');target.focus({preventScroll:true});check($('#control-tip').textContent===absolute&&!$('#control-tip').hidden,'completion focus absolute tooltip');target.blur();
  }
  function facts() {
   const text=$('#detail-facts').textContent;

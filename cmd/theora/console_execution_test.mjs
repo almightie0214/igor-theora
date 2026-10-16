@@ -235,6 +235,7 @@ async function checkBulkDOM(source,width) {
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/compare').click();await wait(()=>d().body.dataset.screen==='compare');
  check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'comparison gained project controls');
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/projects').click();await wait(()=>$('.bulk-project-table'));
+ if($('#content-wrap').inert){$('[data-page-back]').click();await wait(()=>!$('#content-wrap').inert);}
  const listButton=action=>$('.project-table [data-execution-source="'+source+'"][data-execution-action="'+action+'"]');
  check(all('.project-table [data-execution-action="start"]').length===2,'project row controls missing');
  await click(listButton('start'));await wait(()=>!listButton('start').disabled);
