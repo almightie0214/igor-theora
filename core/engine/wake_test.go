@@ -130,7 +130,7 @@ func TestEngineWakesOnMaestroCompletion(t *testing.T) {
 		close(entered)
 		select {
 		case <-release:
-			return response(toolCall("escalate", map[string]any{"reason": "Ask the operator"})), nil
+			return response(toolCall("escalate", map[string]any{"reason": "Ask the operator", "to": "human"})), nil
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}

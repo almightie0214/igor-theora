@@ -112,7 +112,7 @@ func TestE2EMaestroRetryCap(t *testing.T) {
 		if n < 3 {
 			return response(toolCall("retry", map[string]any{})), nil
 		}
-		return response(toolCall("escalate", map[string]any{"reason": "Retry cap"})), nil
+		return response(toolCall("escalate", map[string]any{"reason": "Retry cap", "to": "human"})), nil
 	})
 	f.until(func() bool {
 		runs := runsAt(f.runs("t1"), "maestro")

@@ -403,7 +403,7 @@ function paintInbox(d) {
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
   const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})):V.esc(n.title);
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
-  const text=`<span class="inbox-kind">${kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
+  const text=`<span class="inbox-kind">${n.kind==='decision'?V.esc(n.title):kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.kind==='structure') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.task) {

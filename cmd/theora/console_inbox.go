@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -53,6 +54,29 @@ func consoleInboxOccurrence(ctx context.Context, s *store.Store, n consoleRow) (
 		}
 	}
 	return last, nil
+}
+
+// Questions and blocked reasons become human work only after coordination ends.
+func consoleInboxHandover(ctx context.Context, s *store.Store, d *consoleData) error {
+	shown := d.Inbox[:0]
+	for _, n := range d.Inbox {
+		if n["kind"] == "blocked" || n["kind"] == "needs_input" {
+			task, err := s.Task(ctx, graph.TaskRef{GoalID: n["goal"].(string), ID: n["task"].(string)})
+			if err != nil {
+				return err
+			}
+			handed, err := engine.TaskHandedOver(ctx, s, task)
+			if err != nil {
+				return err
+			}
+			if !handed {
+				continue
+			}
+		}
+		shown = append(shown, n)
+	}
+	d.Inbox = shown
+	return nil
 }
 
 func consoleInboxRead(project string) ([]string, error) {

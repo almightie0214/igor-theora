@@ -41,7 +41,7 @@ func TestMaestroAdmissionBackoffAndAuth(t *testing.T) {
 					}
 					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "Unauthorized"}
 				}
-				return response(toolCall("escalate", map[string]any{"reason": "Human choice"})), nil
+				return response(toolCall("escalate", map[string]any{"reason": "Human choice", "to": "human"})), nil
 			})
 			f.until(func() bool {
 				runs := runsAt(f.runs("t1"), "maestro")
@@ -89,7 +89,7 @@ func TestMaestroOneAtATimeOutsideAttemptSlots(t *testing.T) {
 		entered <- struct{}{}
 		select {
 		case <-release:
-			return response(toolCall("escalate", map[string]any{"reason": "Oldest"})), nil
+			return response(toolCall("escalate", map[string]any{"reason": "Oldest", "to": "human"})), nil
 		case <-ctx.Done():
 			return codex.Response{}, ctx.Err()
 		}

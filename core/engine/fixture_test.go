@@ -114,7 +114,7 @@ func (p *testProvider) Complete(ctx context.Context, req codex.Request) (result 
 	// the provider and model that actually answered, like the file provider.
 	defer func() { result.Provider, result.Model = "codex", req.Model }()
 	if req.Model == "maestro" {
-		return response(toolCall("escalate", map[string]any{"reason": "Ask the operator"})), nil
+		return response(toolCall("escalate", map[string]any{"reason": "Ask the operator", "to": "human"})), nil
 	}
 	if req.Model == "reviewer" {
 		return passPacketReview(req), nil

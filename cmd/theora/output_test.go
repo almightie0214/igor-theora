@@ -96,6 +96,38 @@ func checkStatusAllDone(t *testing.T, s *store.Store) {
 	}
 }
 
+func TestStatusShowsConsult(t *testing.T) {
+	t.Parallel()
+	_, s := projectStore(t)
+	ref := seedTask(t, s)
+	consoleNeedsInput(t, s, ref, "Which?", 1)
+	origin := noticeDesignerEscalate(t, s)
+	id := startNoticeConsult(t, s, origin)
+	finishNoticeConsult(t, s, id)
+	for _, phase := range []string{"reply", "next running", "escalate"} {
+		if phase == "next running" {
+			seedRun(t, s, "maestro", 1)
+		}
+		if phase == "escalate" {
+			id := startNoticeConsult(t, s, origin)
+			if err := s.FinishRun(context.Background(), id, "succeeded", "", `{"action":"escalate","to":"human","reason":"환경 선택\n상세"}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var out bytes.Buffer
+		if err := statusOutput(context.Background(), s, nil, &out); err != nil {
+			t.Fatal(err)
+		}
+		text := out.String()
+		if !strings.Contains(text, "MAESTRO\n") || strings.Count(text, "g/t  consult: 설계대로 경로 추가\n") != 1 || strings.Contains(text, "근거 §2") {
+			t.Fatal(phase, text)
+		}
+		if phase == "escalate" && (!strings.Contains(text, "g/t  consult: 환경 선택\n") || strings.Contains(text, "g/t  escalate:")) {
+			t.Fatal(text)
+		}
+	}
+}
+
 func TestStatusCells(t *testing.T) {
 	t.Parallel()
 	_, s := projectStore(t)

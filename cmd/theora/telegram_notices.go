@@ -51,16 +51,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		}
 		for _, t := range tasks {
 			tasksByRef[g.ID+"/"+t.ID] = t
-			runs, err := s.Runs(ctx, graph.TaskRef{GoalID: g.ID, ID: t.ID}, nil)
-			if err != nil {
-				return nil, err
-			}
-			issueNotices, err := issueCloseNotices(ctx, s, t, runs)
-			if err != nil {
-				return nil, err
-			}
-			result = append(result, issueNotices...)
-			taskNotices, err := telegramTaskNotices(ctx, s, t, runs, closed[g.ID], maestro[g.ID+"/"+t.ID])
+			taskNotices, err := telegramTaskCandidates(ctx, s, t, closed[g.ID], maestro[g.ID+"/"+t.ID])
 			if err != nil {
 				return nil, err
 			}
@@ -71,8 +62,17 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 		if closed[n.Task.GoalID] {
 			continue
 		}
-		result = append(result, telegramMaestroNotices(n, tasksByRef[n.Task.GoalID+"/"+n.Task.ID])...)
+		ns, err := telegramCurrentMaestro(ctx, s, n, tasksByRef[n.Task.GoalID+"/"+n.Task.ID])
+		if err != nil {
+			return nil, err
+		}
+		result = append(result, ns...)
 	}
+	consults, err := telegramConsultNotices(ctx, s, tasksByRef, closed)
+	if err != nil {
+		return nil, err
+	}
+	result = append(result, consults...)
 	retro, err := telegramRetroNotices(ctx, s)
 	if err != nil {
 		return nil, err
@@ -80,6 +80,52 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 	result = append(result, retro...)
 	system, err := telegramSystemNotices(ctx, s, project)
 	return append(result, system...), err
+}
+
+func telegramTaskCandidates(ctx context.Context, s *store.Store, task graph.Task, closed bool, maestro store.MaestroNotice) ([]telegramNotice, error) {
+	runs, err := s.Runs(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID}, nil)
+	if err != nil {
+		return nil, err
+	}
+	issues, err := issueCloseNotices(ctx, s, task, runs)
+	if err != nil {
+		return nil, err
+	}
+	notices, err := telegramTaskNotices(ctx, s, task, runs, closed, maestro)
+	return append(issues, notices...), err
+}
+
+func telegramCurrentMaestro(ctx context.Context, s *store.Store, n store.MaestroNotice, task graph.Task) ([]telegramNotice, error) {
+	if n.Action == "escalate" {
+		handed, err := engine.TaskHandedOver(ctx, s, task)
+		if err != nil || !handed {
+			return nil, err
+		}
+		current, err := telegramQuestionCurrent(ctx, s, task, nil, n)
+		if err != nil || !current {
+			return nil, err
+		}
+	}
+	return telegramMaestroNotices(n, task), nil
+}
+
+func telegramConsultNotices(ctx context.Context, s *store.Store, tasks map[string]graph.Task, closed map[string]bool) ([]telegramNotice, error) {
+	decisions, err := s.ConsultDecisions(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	result := []telegramNotice{}
+	for _, decision := range decisions {
+		if closed[decision.Task.GoalID] {
+			continue
+		}
+		name := decision.Task.GoalID + "/" + decision.Task.ID
+		task := tasks[name]
+		result = append(result, telegramNotice{task: decision.Task,
+			key:  fmt.Sprintf("consult:%s:%d", name, decision.RunID),
+			text: fmt.Sprintf("🧭 설계자 결정 T-%d | %s\n%s\n이의가 있으면 UI의 지시(tell)로 알려 주세요", task.Seq, task.Title, telegramClip(decision.Text, 1500))})
+	}
+	return result, nil
 }
 
 func telegramSystemNotices(ctx context.Context, s *store.Store, project string) ([]telegramNotice, error) {

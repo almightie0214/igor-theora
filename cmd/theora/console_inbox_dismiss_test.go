@@ -37,6 +37,8 @@ func newConsoleDismiss(t *testing.T) (string, *store.Store, graph.TaskRef, http.
 	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which?", 1)
+	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
+	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || len(rows[0]["key"].(string)) != 16 {
 		t.Fatalf("inbox: %+v", rows)
@@ -131,6 +133,8 @@ func consoleDismissNewStop(t *testing.T) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	consoleFailRun(t, s, "t", "implement", 2, graph.NeedsInput)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Which?", MaxAttempts: 1})
+	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
+	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	rows := consoleInboxOf(t, s, dir)
 	if len(rows) != 1 || rows[0]["key"] == key || rows[0]["text"] != row["text"] {
 		t.Fatalf("new stop: %+v, old: %+v", rows, row)

@@ -159,6 +159,29 @@ func checkConsultContinuation(t *testing.T, impl []store.Run) {
 	}
 }
 
+func TestConsultOnByDefault(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	blockForMaestro(f, "t1")
+	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		found := false
+		for _, tool := range req.Tools {
+			if tool.Name == "escalate" {
+				found = strings.Contains(string(tool.Parameters), "designer")
+			}
+		}
+		if !found {
+			t.Error("default Maestro schema lacks designer")
+		}
+		return response(toolCall("escalate", map[string]any{"reason": "Need design intent"})), nil
+	})
+	run := consultStep(t, f, "automatic")
+	if !strings.Contains(run.Result, `"to":"designer"`) {
+		t.Fatalf("default result: %s", run.Result)
+	}
+	checkConsultHandover(t, f, false)
+}
+
 func TestConsultOffKeepsHandover(t *testing.T) {
 	t.Parallel()
 	f := newConsultFixture(t)

@@ -379,6 +379,8 @@ func TestTelegramStatusMessage(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	telegramAsked(t, s)
+	telegramEscalate(t, s)
+	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	ctx := context.Background()
 	now := time.Now()
 	if err := s.SaveQuota(ctx, "codex", store.Quota{Windows: []store.QuotaWindow{{Label: "1주", UsedPercent: 88, ResetsAt: now.Add(time.Hour)}}}, now); err != nil {
@@ -398,7 +400,21 @@ func TestTelegramStatusMessage(t *testing.T) {
 		}
 		ref := graph.TaskRef{GoalID: id, ID: "t"}
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		run, err := s.StartRun(ctx, store.Run{GoalID: id, TaskID: "t", Attempt: 1, Stage: "implement", StartedAt: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, run, "failed", graph.NeedsInput, `{}`, store.Usage{}, now); err != nil {
+			t.Fatal(err)
+		}
 		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: strings.Repeat("한", 100), MaxAttempts: 1})
+		maestro, err := s.StartRun(ctx, store.Run{GoalID: id, TaskID: "t", Attempt: 1, Stage: "maestro", StartedAt: now})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, maestro, "succeeded", "", `{"action":"escalate","to":"human","reason":"Human choice"}`, store.Usage{}, now); err != nil {
+			t.Fatal(err)
+		}
 	}
 	text, err := telegramStatus(ctx, s, b.project, now)
 	if err != nil || !utf8.ValidString(text) || utf8.RuneCountInString(text) > 4000 || !strings.Contains(text, "… 외 ") {

@@ -350,7 +350,7 @@ func TestMaestroReadsRemoteMain(t *testing.T) {
 				if err != nil || strings.ReplaceAll(string(data), "\r\n", "\n") != "Remote design\n" {
 					t.Error(string(data), err)
 				}
-				return response(toolCall("escalate", map[string]any{"reason": "Ask operator"})), nil
+				return response(toolCall("escalate", map[string]any{"reason": "Ask operator", "to": "human"})), nil
 			})
 			if once {
 				err := MaestroOnce(f.ctx, f.deps, Trigger{Task: graph.TaskRef{GoalID: "g1", ID: "t1"}})

@@ -36,6 +36,8 @@ func consoleInboxEscalateResolves(t *testing.T) {
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
 	consoleFailRun(t, s, "t", "implement", 2, graph.NeedsInput)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Again?", MaxAttempts: 1})
+	finishConsoleMaestro(t, s, "t", `{"action":"escalate","to":"human","reason":"Human choice"}`)
+	finishConsoleMaestro(t, s, "t", `{"action":"reply","text":"Waiting for human"}`)
 	again := consoleInboxOf(t, s, dir)
 	if len(again) != 1 || again[0]["kind"] != "needs_input" {
 		t.Fatalf("reblock inbox: %+v", again)
@@ -125,6 +127,86 @@ func finishConsoleMaestro(t *testing.T, s *store.Store, task, result string) {
 	if err := s.FinishRun(context.Background(), id, "succeeded", "", result, store.Usage{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
+}
+
+func noticeDesignerEscalate(t *testing.T, s *store.Store) int64 {
+	id := seedRun(t, s, "maestro", 1)
+	if err := s.FinishRun(context.Background(), id, "succeeded", "", `{"action":"escalate","to":"designer","reason":"Design choice"}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func startNoticeConsult(t *testing.T, s *store.Store, origin int64) int64 {
+	id := seedRun(t, s, "maestro", 1)
+	if err := s.RecordMaestroTrigger(context.Background(), id, "consult", 0, time.Now(), origin); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func finishNoticeConsult(t *testing.T, s *store.Store, id int64) {
+	if err := s.FinishConsultReply(context.Background(), id, `{"action":"reply","text":"설계대로 경로 추가\n근거 §2"}`, store.Usage{}, "설계대로 경로 추가\n근거 §2"); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInboxShowsConsultDecision(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	consoleNeedsInput(t, s, ref, "Which path?", 1)
+	origin := noticeDesignerEscalate(t, s)
+	if inbox := consoleInboxOf(t, s, dir); len(inbox) != 0 {
+		t.Fatal("pending consultation reached inbox", inbox)
+	}
+	id := startNoticeConsult(t, s, origin)
+	if inbox := consoleInboxOf(t, s, dir); len(inbox) != 0 {
+		t.Fatal("running consultation reached inbox", inbox)
+	}
+	finishNoticeConsult(t, s, id)
+	for _, next := range []bool{false, true} {
+		if next {
+			seedRun(t, s, "maestro", 1)
+		}
+		inbox := consoleInboxOf(t, s, dir)
+		var decisions []consoleRow
+		for _, row := range inbox {
+			if row["kind"] == "decision" {
+				decisions = append(decisions, row)
+			}
+		}
+		if len(inbox) != 1 || len(decisions) != 1 || decisions[0]["title"] != "🧭 설계자 결정" || decisions[0]["text"] != "설계대로 경로 추가" || decisions[0]["run"] != float64(id) {
+			t.Fatalf("next=%v inbox=%+v", next, inbox)
+		}
+		checkInboxDecisionRender(t, inbox)
+	}
+	if err := s.Answer(context.Background(), ref, "Continue", "maestro"); err != nil {
+		t.Fatal(err)
+	}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abc"})
+	if inbox := consoleInboxOf(t, s, dir); len(inbox) != 0 {
+		t.Fatal(inbox)
+	}
+}
+
+func checkInboxDecisionRender(t *testing.T, inbox []consoleRow) {
+	data, err := json.Marshal(consoleRow{"inbox": inbox, "tasks": []consoleRow{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	paint := consoleScriptRange(t, mustConsoleAsset(t, "console.js"), "function paintInbox(d)", "function quotas()")
+	runDesignJS(t, `import assert from 'node:assert/strict';
+import * as V from './console/views.js';
+const nodes={'inbox':{},'inbox-count':{}};
+const $=id=>nodes[id];
+`+paint+`
+paintInbox(`+string(data)+`);
+assert.match(nodes.inbox.innerHTML, /inbox-kind">🧭 설계자 결정</);
+assert.match(nodes.inbox.innerHTML, /inbox-body">설계대로 경로 추가</);
+assert.doesNotMatch(nodes.inbox.innerHTML, /🧭 Maestro 결정/);
+`)
 }
 
 func consoleInboxOf(t *testing.T, s *store.Store, dir string) []consoleRow {

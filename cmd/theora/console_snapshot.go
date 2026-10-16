@@ -283,10 +283,36 @@ func consoleCycleRows(before map[string][]string) map[string]bool {
 }
 
 func consoleMaestroInbox(ctx context.Context, s *store.Store, d *consoleData, notices []store.MaestroNotice, closed map[string]bool) error {
+	if err := consoleInboxHandover(ctx, s, d); err != nil {
+		return err
+	}
 	for _, n := range notices {
 		if err := consoleMaestroNotice(ctx, s, d, n, closed); err != nil {
 			return err
 		}
+	}
+	return consoleConsultInbox(ctx, s, d, closed)
+}
+
+func consoleConsultInbox(ctx context.Context, s *store.Store, d *consoleData, closed map[string]bool) error {
+	decisions, err := s.ConsultDecisions(ctx, "")
+	if err != nil {
+		return err
+	}
+	for _, decision := range decisions {
+		if closed[decision.Task.GoalID] {
+			continue
+		}
+		task, err := s.Task(ctx, decision.Task)
+		if err != nil {
+			return err
+		}
+		if task.Status == graph.Done {
+			continue
+		}
+		row := consoleDecisionRow(store.MaestroNotice{Task: decision.Task, RunID: decision.RunID, Text: decision.Text, At: decision.At}, task)
+		row["title"] = "🧭 설계자 결정"
+		d.Inbox = append(d.Inbox, row)
 	}
 	return nil
 }

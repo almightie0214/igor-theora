@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"unicode/utf8"
 
@@ -66,6 +67,91 @@ func TestTelegramNotificationKeysAndText(t *testing.T) {
 	ns := telegramMaestroNotices(store.MaestroNotice{Task: ref, Action: "answer", Text: strings.Repeat("답", 1600), RunID: 26}, task)
 	if len(ns) != 1 || ns[0].key != "decision:g/t:26" || utf8.RuneCountInString(strings.Split(ns[0].text, "\n")[1]) != 1500 {
 		t.Fatal(ns)
+	}
+}
+
+func TestTelegramNotifiesConsultDecision(t *testing.T) {
+	t.Parallel()
+	for _, order := range []string{"before next", "next running", "next finished"} {
+		t.Run(order, func(t *testing.T) {
+			t.Parallel()
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			telegramAsked(t, s)
+			origin := noticeDesignerEscalate(t, s)
+			id := startNoticeConsult(t, s, origin)
+			finishNoticeConsult(t, s, id)
+			if order != "before next" {
+				next := seedRun(t, s, "maestro", 1)
+				if order == "next finished" {
+					if err := s.FinishRun(b.ctx, next, "succeeded", "", `{"action":"reply","text":"Applied"}`, store.Usage{}, time.Now()); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for range 2 {
+				if err := b.notify(b.ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), "🧭 설계자 결정 T-4 | task\n설계대로 경로 추가\n근거 §2\n이의가 있으면 UI의 지시(tell)로 알려 주세요") {
+				t.Fatal(api.sends)
+			}
+			if yes, err := s.HasTelegramMessage(b.ctx, fmt.Sprintf("consult:g/t:%d", id)); err != nil || !yes {
+				t.Fatal(yes, err)
+			}
+		})
+	}
+}
+
+func TestTelegramWaitsForConsult(t *testing.T) {
+	t.Parallel()
+	for _, question := range []bool{false, true} {
+		t.Run(fmt.Sprint(question), func(t *testing.T) {
+			t.Parallel()
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			if question {
+				telegramAsked(t, s)
+			} else {
+				telegramGateBlocked(t, s)
+			}
+			origin := noticeDesignerEscalate(t, s)
+			if err := b.notify(b.ctx, s); err != nil || len(api.sends) != 0 {
+				t.Fatal(err, api.sends)
+			}
+			id := startNoticeConsult(t, s, origin)
+			if err := b.notify(b.ctx, s); err != nil || len(api.sends) != 0 {
+				t.Fatal(err, api.sends)
+			}
+			if err := s.FinishRun(b.ctx, id, "succeeded", "", `{"action":"escalate","to":"human","reason":"User must choose"}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			for range 2 {
+				if err := b.notify(b.ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			checkTelegramConsultEscalate(t, b, s, api, id, question)
+		})
+	}
+}
+
+func checkTelegramConsultEscalate(t *testing.T, b *telegramBot, s *store.Store, api *telegramFixture, id int64, question bool) {
+	key := fmt.Sprintf("maestro:g/t:%d", id)
+	if question {
+		key = fmt.Sprintf("input:g/t:%d", id)
+		if len(api.sends) != 1 || !telegramSent(api, "❓ T-4 | task\nUser must choose") {
+			t.Fatal(api.sends)
+		}
+	} else if len(api.sends) != 2 || !telegramSent(api, "🧭 g/t\nUser must choose") {
+		t.Fatal(api.sends)
+	}
+	if telegramSent(api, "Design choice") {
+		t.Fatal(api.sends)
+	}
+	if yes, err := s.HasTelegramMessage(b.ctx, key); err != nil || !yes {
+		t.Fatal(yes, err)
 	}
 }
 

@@ -11,8 +11,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Enabled only after the contracts and human-facing notices land together.
-const consultOn = false
+// Consultation and its human-facing decisions are enabled together.
+const consultOn = true
 
 // Budget exhaustion stays with Maestro's budget decision and human handover.
 func consultAllowed(task graph.Task) bool {
