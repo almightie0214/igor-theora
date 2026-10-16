@@ -30,7 +30,7 @@ class Element {
  removeAttribute(k){delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];}
  cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
- before(n){const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
+ before(n){n.remove();const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this._html='';this._text='';this.append(...nodes);}
  set innerHTML(text){this.replaceChildren();this._html=text;parse(text,this);}
@@ -40,6 +40,9 @@ class Element {
  get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
  getBoundingClientRect(){return this.bounds||{bottom:60};}
  get firstChild(){return this.children[0];}
+  get parentElement(){return this.parent;}
+  get isConnected(){return this===body||!!this.parent?.isConnected;}
+  get nextElementSibling(){return this.parent?.children[this.parent.children.indexOf(this)+1];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
  matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
  showPopover(){this.popoverOpen=true;for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
@@ -147,10 +150,10 @@ const boardRows=()=>document.querySelectorAll('#board tr[data-task]').map(row=>r
 function filterBar(){
  assert.equal($('goal-filter'),null);
  const filters=$('filters'),wrap=$('content-wrap');
- assert.equal(filters.hidden,false);assert.equal(filters.parent,wrap);assert.equal(wrap.children[0],filters);
- assert.equal(wrap.children[1],$('content'));assert.equal(document.querySelector('header').contains(filters),false);
+ assert.equal(filters.hidden,false);assert.equal(filters,document.querySelector('header'));assert.equal(filters.parent,$('workspace'));
+ assert.equal(wrap.children[0],$('content'));assert.equal(document.querySelector('header').contains(filters),true);
  assert.deepEqual(filters.children.map(n=>n.id),['toolbar-left','toolbar-right']);
- assert.deepEqual($('toolbar-left').children.map(n=>n.id),['project-filter','page-tools','search','page-summary']);
+ assert.deepEqual($('toolbar-left').children.map(n=>n.id),['title','project-filter','page-tools','search','search-toggle']);
 }
 function check(project,ready,blocked){
  assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,'1');

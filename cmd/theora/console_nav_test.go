@@ -30,7 +30,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	pop := consoleTextSection(t, js, "window.addEventListener('popstate'", "function consolePath(")
 	requireConsoleSequence(t, pop, "applyRoute()", "await view(serial,true)")
 	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
-	requireConsoleSequence(t, apply, "route=location.pathname", "routeTask=", "home=", "screen=", "clearTaskDetail(false)", "$('title').textContent", "document.body.dataset.screen", "$('counts').hidden", "$('page-tools').hidden", "$('page-summary').hidden", "if(['projects','compare'].includes(screen))$('toolbar-right').append(tools)", "else $('search').before(tools)", "$(screen==='usage'?'toolbar-right':'toolbar-left').append(summary)", "$('filters').hidden=!['tasks','done','projects','usage','compare'].includes(screen)", "$('search').hidden", "link.classList.toggle('active'")
+	requireConsoleSequence(t, apply, "route=location.pathname", "routeTask=", "home=", "screen=", "clearTaskDetail(false)", "$('title').textContent", "document.body.dataset.screen", "$('counts').hidden", "$('page-tools').hidden", "$('page-summary').hidden", "if(['projects','compare'].includes(screen))$('project-operations').before(tools)", "else $('search').before(tools)", "$('search').hidden", "link.classList.toggle('active'")
 	for _, fragment := range []string{nav, pop, apply} {
 		for _, forbidden := range []string{"/api/snapshot", "/api/quotas", "refresh(", "location.reload", "quota-card"} {
 			if strings.Contains(fragment, forbidden) {
