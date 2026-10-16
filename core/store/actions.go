@@ -14,12 +14,12 @@ import (
 
 var (
 	ErrAnswerEmpty = errors.New("answer must not be empty")
-	ErrInvalidBy   = errors.New("by must be human or maestro")
+	ErrInvalidBy   = errors.New("by is not allowed for this action")
 	ErrStashBy     = errors.New("stash는 사람만 답할 수 있다")
 )
 
 func checkBy(by string) error {
-	if by != "human" && by != "maestro" {
+	if by != "human" && by != "maestro" && by != "designer" && by != "engine" {
 		return ErrInvalidBy
 	}
 	return nil
@@ -30,8 +30,8 @@ func (s *Store) Answer(ctx context.Context, ref graph.TaskRef, text, by string) 
 	if strings.TrimSpace(text) == "" {
 		return ErrAnswerEmpty
 	}
-	if err := checkBy(by); err != nil {
-		return err
+	if by != "human" && by != "maestro" {
+		return ErrInvalidBy
 	}
 	if by != "human" && strings.EqualFold(strings.TrimSpace(text), "stash") {
 		return ErrStashBy

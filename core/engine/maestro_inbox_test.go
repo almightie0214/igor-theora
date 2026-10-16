@@ -66,10 +66,12 @@ func checkMergeLimitHandover(t *testing.T, f *fixture) {
 	f.transition("merge", graph.Event{Kind: graph.AttemptFailed, Failure: graph.MergedGateFailed, MaxAttempts: 1})
 	mergeID := inboxFailRun(f, "merge", "merge", graph.MergedGateFailed)
 	gateID := inboxFailRun(f, "merge", "gate", graph.MergedGateFailed)
+	wantHanded(t, f, "merge", false)
 	if err := f.db.AppendEvent(f.ctx, gateID, "note", `{"maestro":"limit reached"}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
-	wantHanded(t, f, "merge", false)
+	// A limit on any Task run after B counts, including its nested gate.
+	wantHanded(t, f, "merge", true)
 	if err := f.db.AppendEvent(f.ctx, mergeID, "note", `{"maestro":"limit reached"}`, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}

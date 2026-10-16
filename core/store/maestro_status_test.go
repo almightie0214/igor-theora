@@ -95,6 +95,100 @@ func TestMaestroHandedOverNeedsEscalateAfterBlockOrLimitNote(t *testing.T) {
 	check(later, true)
 }
 
+func TestMaestroHandedOverByDestination(t *testing.T) {
+	for _, tc := range []struct {
+		name, result string
+		want         bool
+	}{
+		{"old", `{"action":"escalate","reason":"old"}`, true},
+		{"human", `{"action":"escalate","to":"human"}`, true},
+		{"designer", `{"action":"escalate","to":"designer"}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newStore(t)
+			ref := addTasks(t, s)
+			blocking := Run{ID: actionRun(t, s, ref, "implement", graph.NeedsInput), GoalID: ref.GoalID, TaskID: ref.ID}
+			endedMaestro(t, s, ref, "succeeded", "", tc.result)
+			checkHandedOver(t, s, blocking, tc.want)
+		})
+	}
+	t.Run("two replies then third escalation", func(t *testing.T) {
+		s := newStore(t)
+		ref := addTasks(t, s)
+		ctx := context.Background()
+		blocking := Run{ID: actionRun(t, s, ref, "implement", graph.NeedsInput), GoalID: ref.GoalID, TaskID: ref.ID}
+		for i := 0; i < 2; i++ {
+			origin := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"designer"}`)
+			checkHandedOver(t, s, blocking, false)
+			id := startConsult(t, s, ref, origin)
+			checkHandedOver(t, s, blocking, false)
+			if err := s.FinishConsultReply(ctx, id, `{"action":"reply","text":"decision"}`, Usage{}, "decision"); err != nil {
+				t.Fatal(err)
+			}
+			checkHandedOver(t, s, blocking, false)
+		}
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "maestro", StartedAt: time.Now()})
+		if err != nil {
+			t.Fatal(err)
+		}
+		checkHandedOver(t, s, blocking, false)
+		if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"escalate","to":"designer"}`, Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		checkHandedOver(t, s, blocking, true)
+	})
+	t.Run("consult escalation", func(t *testing.T) {
+		s := newStore(t)
+		ref := addTasks(t, s)
+		ctx := context.Background()
+		blocking := Run{ID: actionRun(t, s, ref, "implement", graph.NeedsInput), GoalID: ref.GoalID, TaskID: ref.ID}
+		origin := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"designer"}`)
+		id := startConsult(t, s, ref, origin)
+		if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"escalate","to":"human"}`, Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		checkHandedOver(t, s, blocking, true)
+	})
+	t.Run("limit on a later run", func(t *testing.T) {
+		s := newStore(t)
+		ref := addTasks(t, s)
+		blocking := Run{ID: actionRun(t, s, ref, "implement", graph.NeedsInput), GoalID: ref.GoalID, TaskID: ref.ID}
+		id := endedMaestro(t, s, ref, "failed", graph.NoProgress, "")
+		if err := s.AppendEvent(context.Background(), id, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		checkHandedOver(t, s, blocking, true)
+	})
+}
+
+func checkHandedOver(t *testing.T, s *Store, blocking Run, want bool) {
+	got, err := s.MaestroHandedOver(context.Background(), blocking)
+	if err != nil || got != want {
+		t.Fatalf("handed over=%v err=%v want=%v", got, err, want)
+	}
+}
+
+func TestConsultDecisionsOutliveNextMaestro(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	origin := endedMaestro(t, s, ref, "succeeded", "", `{"action":"escalate","to":"designer"}`)
+	id := startConsult(t, s, ref, origin)
+	if err := s.FinishConsultReply(ctx, id, `{"action":"reply","text":"Decision\nDetails"}`, Usage{}, "Decision\nDetails"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "maestro", StartedAt: time.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	decisions, err := s.ConsultDecisions(ctx, ref.GoalID)
+	if err != nil || len(decisions) != 1 || decisions[0].Task.GoalID != ref.GoalID || decisions[0].Task.ID != ref.ID || decisions[0].RunID != id || decisions[0].Text != "Decision\nDetails" || decisions[0].At == "" {
+		t.Fatalf("decisions=%+v err=%v", decisions, err)
+	}
+	if decisions, err := s.ConsultDecisions(ctx, "missing"); err != nil || len(decisions) != 0 {
+		t.Fatalf("goal filter=%+v %v", decisions, err)
+	}
+}
+
 func endedMaestro(t *testing.T, s *Store, ref graph.TaskRef, status string, failure graph.Failure, result string) int64 {
 	ctx := context.Background()
 	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Stage: "maestro", Attempt: 1, Round: 1, StartedAt: time.Now()})

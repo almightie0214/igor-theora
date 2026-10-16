@@ -85,6 +85,16 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 		return fmt.Errorf("begin run finish: %w", err)
 	}
 	defer rollback(tx, &err)
+	if err = finishRun(ctx, tx, id, status, failure, result, usage, finishedAt); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit run finish: %w", err)
+	}
+	return nil
+}
+
+func finishRun(ctx context.Context, tx *sql.Tx, id int64, status string, failure graph.Failure, result string, usage Usage, finishedAt time.Time) (err error) {
 	// Acquire writer authority before sampling status. A console input can
 	// otherwise commit between the read and write, invalidating the snapshot.
 	if _, err = tx.ExecContext(ctx, "UPDATE runs SET status=status WHERE id=?", id); err != nil {
@@ -101,13 +111,7 @@ func (s *Store) FinishRun(ctx context.Context, id int64, status string, failure 
 		return fmt.Errorf("finish run %d: %w", id, ErrRunAlreadyFinished)
 	}
 	res, err := tx.ExecContext(ctx, `UPDATE runs SET status=?,failure=NULLIF(?,''),result=NULLIF(?,''),input_tokens=?,output_tokens=?,cached_input_tokens=?,finished_at=?,model=`+runModelSQL+` WHERE id=? AND status='running'`, status, failure, result, usage.Input, usage.Output, usage.CachedInput, timestamp(finishedAt), id)
-	if err = affected(res, err, "finish open run"); err != nil {
-		return err
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("commit run finish: %w", err)
-	}
-	return nil
+	return affected(res, err, "finish open run")
 }
 
 func checkRunFinish(status string, failure graph.Failure, usage Usage) error {

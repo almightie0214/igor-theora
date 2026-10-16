@@ -63,21 +63,59 @@ func (s *Store) MaestroNotices(ctx context.Context, goalID string) ([]MaestroNot
 	return notices, rows.Err()
 }
 
+// ConsultDecision remains visible independently of later Maestro runs.
+type ConsultDecision struct {
+	Task     graph.TaskRef
+	RunID    int64
+	Text, At string
+}
+
+func (s *Store) ConsultDecisions(ctx context.Context, goalID string) ([]ConsultDecision, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT r.goal_id,r.task_id,r.id,json_extract(r.result,'$.text'),r.finished_at
+ FROM runs r WHERE (?='' OR r.goal_id=?) AND r.status='succeeded' AND `+consultRunSQL+`
+ AND CASE WHEN json_valid(r.result) THEN json_extract(r.result,'$.action') END='reply' ORDER BY r.id`, goalID, goalID)
+	if err != nil {
+		return nil, fmt.Errorf("query consult decisions: %w", err)
+	}
+	defer rows.Close()
+	var decisions []ConsultDecision
+	for rows.Next() {
+		var decision ConsultDecision
+		if err := rows.Scan(&decision.Task.GoalID, &decision.Task.ID, &decision.RunID, &decision.Text, &decision.At); err != nil {
+			return nil, fmt.Errorf("read consult decision: %w", err)
+		}
+		decisions = append(decisions, decision)
+	}
+	return decisions, rows.Err()
+}
+
 // MaestroHandedOver reports whether blocking was given to a person.
-// A succeeded Maestro run after blocking that ended with escalate counts,
-// as does a limit note on blocking itself. MaestroNotice.RunID is the
-// escalate run, not the run that carries the limit note.
+// Human escalations and exhausted consultation limits count. A designer
+// escalation already linked to a consultation is not a pending handover.
 func (s *Store) MaestroHandedOver(ctx context.Context, blocking Run) (bool, error) {
 	if blocking.ID == 0 {
 		return false, nil
 	}
 	var handed bool
-	err := s.db.QueryRowContext(ctx, `SELECT
-		EXISTS(SELECT 1 FROM runs WHERE goal_id=? AND task_id=? AND stage='maestro' AND id>? AND status='succeeded'
-			AND CASE WHEN json_valid(result) THEN json_extract(result,'$.action') END='escalate')
-		OR EXISTS(SELECT 1 FROM events WHERE run_id=? AND kind='note'
-			AND CASE WHEN json_valid(payload) THEN json_extract(payload,'$.maestro') END='limit reached')`,
-		blocking.GoalID, blocking.TaskID, blocking.ID, blocking.ID).Scan(&handed)
+	err := s.db.QueryRowContext(ctx, `WITH later AS (
+ SELECT * FROM runs WHERE goal_id=? AND task_id=? AND stage='maestro' AND id>?),
+ consults AS (SELECT r.* FROM later r WHERE `+consultRunSQL+`),
+ latest AS (SELECT r.* FROM later r WHERE r.status='succeeded' AND NOT EXISTS(
+ SELECT 1 FROM events e WHERE e.run_id=r.id AND e.kind='note'
+ AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro_trigger.kind') END='consult')
+ ORDER BY r.id DESC LIMIT 1)
+ SELECT EXISTS(SELECT 1 FROM later WHERE status='succeeded'
+ AND CASE WHEN json_valid(result) THEN json_extract(result,'$.action') END='escalate'
+ AND CASE WHEN json_valid(result) THEN COALESCE(json_extract(result,'$.to'),'human') END='human')
+ OR EXISTS(SELECT 1 FROM latest m WHERE json_valid(m.result)
+ AND json_extract(m.result,'$.action')='escalate' AND json_extract(m.result,'$.to')='designer'
+ AND (SELECT COUNT(*) FROM consults)>=2 AND NOT EXISTS(
+ SELECT 1 FROM consults c JOIN events e ON e.run_id=c.id WHERE e.kind='note'
+ AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro_trigger.consult_of') END=m.id))
+ OR EXISTS(SELECT 1 FROM events e JOIN runs r ON r.id=e.run_id
+ WHERE r.goal_id=? AND r.task_id=? AND r.id>=? AND e.kind='note'
+ AND CASE WHEN json_valid(e.payload) THEN json_extract(e.payload,'$.maestro') END='limit reached')`,
+		blocking.GoalID, blocking.TaskID, blocking.ID, blocking.GoalID, blocking.TaskID, blocking.ID).Scan(&handed)
 	if err != nil {
 		return false, fmt.Errorf("read maestro handover: %w", err)
 	}
