@@ -17,6 +17,13 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 	if path == "/ui/stop" {
 		return consoleRow{}, 200, nil
 	}
+	if path == "/ui/restart" {
+		next, err := nextChildBinary(c.project, nil)
+		if err != nil || next == "" {
+			next, err = c.executable()
+		}
+		return consoleRow{"next": next}, statusForError(err), err
+	}
 	state, err := c.engineState(ctx, c.project)
 	if err != nil {
 		return nil, 500, err
@@ -36,7 +43,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 		}
 		connectProjectWake(c.project, c.wake)
 		return consoleRow{}, 200, nil
-	case "/ui/restart":
+	case "/ui/update":
 		if !c.uiUpdate.ready(state, c.now()) {
 			return nil, 409, errors.New("새 UI 버전이 없다")
 		}
@@ -44,6 +51,28 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 		return consoleRow{"next": next}, statusForError(err), err
 	}
 	return nil, 404, errors.New("not found")
+}
+
+// Contract 1 starts a cold parent without selecting work. Do not take the
+// contract-0 file lock: the new parent needs it while initializing.
+func (c *consoleControl) startExecutionEngine(ctx context.Context, s *store.Store) (consoleRow, int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	parent, err := consoleExecutionParent(c.project)
+	if err != nil {
+		return nil, 500, err
+	}
+	if parent.PID > 0 && processAlive(parent.PID) || c.executionProcess(c.project) != nil {
+		return nil, 409, errors.New("엔진이 이미 실행 중이다")
+	}
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return nil, 500, err
+	}
+	if _, err := c.executionEngine(ctx, c.project, s, control.Generation); err != nil {
+		return nil, 500, err
+	}
+	return consoleRow{}, 200, nil
 }
 
 type consoleRunInput struct {

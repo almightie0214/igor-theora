@@ -294,7 +294,8 @@ func TestConsoleRunControlScript(t *testing.T) {
 	requireConsoleText(t, js, "post('/run/control',{action:action.slice(4),target:button.dataset.target||''})", "engine.pid!==pending.child", "control.mode==='stopped'", "engine.state==='running' && !engine.restarting", "action==='run-halt'?60000:30000", "긴급종료가 아직 끝나지 않았습니다 (자식 pid ${pending.child})")
 	button := consoleTextSection(t, views, "function untilButton(", "export function taskRow(")
 	requireConsoleSequence(t, button, "if(taskEnded(t))return '';", "aria-label=\"${label}\"")
-	requireConsoleText(t, views, "t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '))", "${untilButton(t,control,engine)}", "aria-pressed=\"${pressed}\"", "이 Goal까지 실행", "g.tasks.some(t=>!taskEnded(t))", "멈춤 · 시작하면 이어 감", "엔진 끄기", "UI 종료")
+	requireConsoleText(t, views, "t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '))", "${untilButton(t,control,engine)}", "aria-pressed=\"${pressed}\"", "이 Goal까지 실행", "g.tasks.some(t=>!taskEnded(t))", "멈춤 · 시작하면 이어 감")
+	requireConsoleText(t, js, "stopped?'엔진 켜기':'엔진 끄기'", "V.actionButton('UI 재시작','ui-restart'")
 	requireConsoleText(t, js, "classList.toggle('in-scope'", "classList.toggle('scope-preview'", "task.seq<=state.preview")
 	requireConsoleText(t, css, ".halt.holding::before{animation:halt-fill 600ms linear forwards}", "tr.in-scope", "tr.scope-preview")
 }
@@ -303,8 +304,10 @@ func TestConsoleRunControlButtonWait(t *testing.T) {
 	t.Parallel()
 	js := mustConsoleAsset(t, "console.js")
 	views := mustConsoleAsset(t, "views.js")
-	// These request buttons survive ordinary snapshot updates outside the header.
-	requireConsoleText(t, views, "actionButton('엔진 끄기','engine-stop')", "actionButton('이 Goal까지 실행','run-until'")
+	// Goal request buttons survive snapshot updates outside the header; process
+	// controls now live in the engine popover.
+	requireConsoleText(t, views, "actionButton('이 Goal까지 실행','run-until'")
+	requireConsoleText(t, js, "stopped?'engine-start':'engine-stop'")
 	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
 	requireConsoleSequence(t, wait, "state.enginePending={action,target,button,sent:false", "state.engineTimer=setInterval", "if(Date.now()>=state.enginePending.until){header(state.snapshot);return;}")
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")

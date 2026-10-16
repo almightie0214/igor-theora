@@ -73,8 +73,9 @@ func TestConsoleSmallFixes(t *testing.T) {
 			t.Fatal("obsolete sidebar style", old)
 		}
 	}
-	// Run-control §6 explicitly restores these controls in the settings footer.
-	requireConsoleSequence(t, a["views.js"], `class="card settings-exit"`, "엔진 프로세스를 끕니다. 진행 중 run은 끊기고 다음 시작 때 이어 갑니다.", "actionButton('엔진 끄기','engine-stop')", "actionButton('UI 종료','ui-stop')")
+	if strings.Contains(a["views.js"], "settings-exit") {
+		t.Fatal("settings process controls remain")
+	}
 	for name, text := range a {
 		if name == "views.js" {
 			text = strings.Replace(text, "actionButton('UI 종료','ui-stop')", "", 1)

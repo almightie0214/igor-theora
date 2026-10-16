@@ -42,8 +42,7 @@
 <a href="/done">완료 <strong id="done-count">0</strong> →</a>
 </div>
 <div id="top-right">
-<div id="engine"></div>
-<a class="btn" href="/status" target="_blank" rel="noopener noreferrer">CLI status</a>
+<button id="engine" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="engine-menu"></button>
 <button id="theme" class="icon-btn" type="button" aria-label="테마 전환"><span class="icon" data-icon="moon"></span></button>
 <button id="bell" class="icon-btn" type="button" aria-label="받은편지함" aria-expanded="false"><span class="icon" data-icon="bell"></span><span id="inbox-count">0</span></button>
 <span id="engine-actions"></span>
@@ -65,6 +64,7 @@
 </aside>
 </div>
 </div>
+<div id="engine-menu" popover role="menu" aria-label="엔진 메뉴"></div>
 <div id="toasts" aria-label="알림"></div>
 <section id="inbox" hidden aria-label="받은편지함"></section>
 </body>

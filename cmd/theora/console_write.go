@@ -182,6 +182,13 @@ func (c *consoleControl) runAction(ctx context.Context, path string, data []byte
 		if err := decodeConsole(data, &struct{}{}); err != nil {
 			return nil, 400, err
 		}
+		control, err := s.ExecutionControl(ctx)
+		if err != nil {
+			return nil, 500, err
+		}
+		if control.Contract == 1 {
+			return c.startExecutionEngine(ctx, s)
+		}
 		data = []byte(`{"action":"start"}`)
 	}
 	return c.runControl(ctx, data, s)

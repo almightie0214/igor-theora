@@ -224,8 +224,8 @@ func assertShellChrome(t *testing.T, html string) {
 			t.Fatal("counter", name)
 		}
 	}
-	if !strings.Contains(html, `href="/status"`) || !strings.Contains(html, "CLI status") || !strings.Contains(html, `target="_blank"`) {
-		t.Fatal("CLI status")
+	if strings.Contains(html, `href="/status"`) || strings.Contains(html, "CLI status") {
+		t.Fatal("CLI status remains")
 	}
 	if !strings.Contains(html, `id="bell"`) || !strings.Contains(html, "받은편지함") {
 		t.Fatal("bell")
@@ -295,7 +295,7 @@ func assertHeaderKeepsInputs(t *testing.T, css string) {
 	for _, id := range []string{"#filters", "#search", "#bell", "#theme", "#engine-actions"} {
 		assertControlStaysShown(t, css, id)
 	}
-	if !strings.Contains(css, `#theme,#bell,#engine-actions,header a[href="/status"]{flex:0 0 auto}`) {
+	if !strings.Contains(css, `#theme,#bell,#engine-actions{flex:0 0 auto}`) {
 		t.Fatal("theme, bell, engine actions, or CLI status can shrink away")
 	}
 }
@@ -511,6 +511,20 @@ try {
  sidebar(width<1100);$('#collapse').click();sidebar(width>=1100);$('#collapse').click();sidebar(width<1100);
  check(!visible($('#detail'))&&!visible($('#page-detail'))&&!visible($('#inbox')),'closed panels are visible');
  header('tasks',order('[data-board-view]'));
+ const engine=$('#engine'),menu=$('#engine-menu');reach(engine);
+ check(engine.getAttribute('aria-haspopup')==='menu'&&!$('header').contains(menu),'engine menu boundary');
+ check(!$('#top-right a[href="/status"]')&&visible(engine),'engine button or removed CLI link');
+ engine.click();await wait(()=>menu.matches(':popover-open')&&engine.getAttribute('aria-expanded')==='true');
+ const m=rect(menu),e=rect(engine);
+ check(w().getComputedStyle(menu).position==='fixed'&&Math.abs(m.top-e.bottom-4)<=1,'engine menu position');
+ check(Math.abs(m.right-e.right)<=1&&m.left>=0&&m.right<=width+1&&m.bottom<=900,'engine menu outside viewport');
+ check(d().elementFromPoint(m.left+8,m.top+8)?.closest('#engine-menu'),'engine menu clipped by header');
+ check(all('#engine-menu [role="menuitem"]').length===2,'engine menu items');
+ for(const item of all('#engine-menu button'))reach(item);
+ engine.click();await wait(()=>!menu.matches(':popover-open')&&engine.getAttribute('aria-expanded')==='false');
+ engine.click();await wait(()=>menu.matches(':popover-open'));
+ menu.hidePopover();await wait(()=>engine.getAttribute('aria-expanded')==='false');
+ metrics.push({engineMenu:{position:'fixed',top:m.top,right:m.right,headerBottom:rect($('header')).bottom}});
  const summary=$('#quota-card summary');reach(summary);summary.click();await wait(()=>$('#quota-card details').open&&visible($('#quota-list')));
  const q=rect($('#quota-list'));check(q.left>=0&&q.right<=width+1&&q.top>=0&&q.bottom<=900,'quota popover clipped');
  summary.click();await wait(()=>!$('#quota-card details').open&&!visible($('#quota-list')));
@@ -530,7 +544,7 @@ try {
  check(visible($('#page-tools'))&&$('#page-tools').parentElement===$('header'),'project tools lost');
  await go('/tasks',()=>$('#board tr[data-task]')&&$('[data-board-view]'));
  header('tasks return',order('[data-board-view]'));
- result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; inbox; operating controls; done detail; project route round-trip'};
+ result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; native engine menu fixed coordinates/top layer/ARIA; inbox; operating controls; done detail; project route round-trip'};
 } catch(error) {result={status:'fail',viewport:w().innerWidth,error:error.stack};}
 await fetch('/layout-result',{method:'POST',body:JSON.stringify(result)});
 `

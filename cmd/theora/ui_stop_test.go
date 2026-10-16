@@ -138,7 +138,7 @@ func TestConsoleUIStopAndPIDOwnership(t *testing.T) {
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal(err)
 	}
-	if out := consolePost(h, "/ui/restart", `{}`); out.Code != 409 {
+	if out := consolePost(h, "/ui/restart", `{}`); out.Code != 200 {
 		t.Fatal(out.Code, out.Body)
 	}
 }

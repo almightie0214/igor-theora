@@ -105,7 +105,7 @@ func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error) (s
 		case next := <-c.exit:
 			return next, nil
 		case <-ticks.C:
-			row, _, err := c.lifecycle(ctx, "/ui/restart")
+			row, _, err := c.lifecycle(ctx, "/ui/update")
 			if err == nil {
 				select {
 				case c.exit <- row["next"].(string):
