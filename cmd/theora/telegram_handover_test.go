@@ -68,7 +68,7 @@ func telegramWaitsEscalate(t *testing.T) {
 		t.Fatal(err)
 	}
 	question := telegramQuestionID(api)
-	if question == 0 || !strings.Contains(api.sends[question-1]["text"].(string), "어느 쪽?") || api.sends[question-1]["reply_markup"] == nil {
+	if question == 0 || len(api.sends) != 1 || telegramSent(api, "🧭") || !strings.Contains(api.sends[question-1]["text"].(string), "사람 선택") || api.sends[question-1]["reply_markup"] == nil {
 		t.Fatal(api.sends)
 	}
 	m := &telegramMessage{Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &struct {
@@ -141,6 +141,84 @@ func telegramWaitsNewBlock(t *testing.T) {
 	if err := b.notify(ctx, s); err != nil || telegramSent(api, "⛔") {
 		t.Fatal(err, api.sends)
 	}
+}
+
+func TestTelegramQuestionCarriesEscalateReason(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, question string
+		count          int
+	}{
+		{"escalate", "사람 선택", 1},
+		{"limit", "어느 쪽?\n질문 원문", 2},
+		{"gate_failed", "", 2},
+		{"later reply", "어느 쪽?\n질문 원문", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ctx := context.Background()
+			last, maestro := telegramQuestionCase(t, s, tc.name)
+			if err := b.notify(ctx, s); err != nil {
+				t.Fatal(err)
+			}
+			if len(api.sends) != tc.count {
+				t.Fatal(api.sends)
+			}
+			if tc.question != "" {
+				telegramCheckQuestion(t, s, api, tc.question, last)
+			} else if !telegramSent(api, "⛔ T-4 | task\ngate_failed") || !telegramSent(api, "🧭 g/t\n사람 선택") {
+				t.Fatal(api.sends)
+			}
+			if telegramSent(api, "🧭 g/t") != (tc.name == "limit" || tc.name == "gate_failed") {
+				t.Fatal(api.sends)
+			}
+			if tc.name == "limit" && !telegramSent(api, "🧭 g/t Maestro 한도 도달") {
+				t.Fatal(api.sends)
+			}
+			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", maestro)); err != nil || yes != (tc.name == "gate_failed") {
+				t.Fatal(yes, err)
+			}
+			if err := b.notify(ctx, s); err != nil || len(api.sends) != tc.count {
+				t.Fatal(err, api.sends)
+			}
+		})
+	}
+}
+
+func telegramCheckQuestion(t *testing.T, s *store.Store, api *telegramFixture, question string, last int64) {
+	want := "❓ T-4 | task\n" + question + "\n이 메시지에 답장하면 답변으로 기록됩니다"
+	if api.sends[0]["text"] != want || !telegramQuestion(api, "❓ T-4 | task") {
+		t.Fatal(api.sends)
+	}
+	if yes, err := s.HasTelegramMessage(context.Background(), fmt.Sprintf("input:g/t:%d", last)); err != nil || !yes {
+		t.Fatal(yes, err)
+	}
+}
+
+func telegramQuestionCase(t *testing.T, s *store.Store, name string) (int64, int64) {
+	ctx := context.Background()
+	var last int64
+	if name == "gate_failed" {
+		_, last = telegramGateBlocked(t, s)
+	} else {
+		_, last = telegramAsked(t, s)
+	}
+	if name == "limit" {
+		if err := s.AppendEvent(ctx, last, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	} else {
+		last = telegramEscalate(t, s)
+	}
+	maestro := last
+	if name == "later reply" {
+		last = seedRun(t, s, "maestro", 1)
+		if err := s.FinishRun(ctx, last, "succeeded", "", `{"action":"reply","text":"지시 확인"}`, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return last, maestro
 }
 
 func TestTelegramSendsOnMaestroLimit(t *testing.T) {

@@ -22,7 +22,7 @@
 - run이 `reply` 없이 끝나면(예산·무진전·그 밖의 실패) `briefings.error`에 실패 종류 한 줄을 쓰고 wake한다. `provider_unavailable`·`provider_rejected`·`interrupted`는 쓰지 않고 행을 남겨 10분 안이면 다시 시작한다 (Maestro와 같다).
 - 사용량 화면의 역할별 탭에 `brief`가 따로 보인다 (`store.StageUsage`).
 
-**바뀌지 않는 것.** 알림 다섯 종류와 키, ❓ 답장이 answer가 되는 것, `/status` 고정 텍스트, Maestro의 시작 조건 (brief run은 작업 Task에 매달리지 않는다. briefer의 `tell`은 사람의 `tell`과 같으므로 Maestro가 그 Task를 맡는다).
+**바뀌지 않는 것.** 알림 다섯 종류와 키(needs_input의 ❓ 본문은 [escalate-question](../../design/escalate-question.md)), ❓ 답장이 answer가 되는 것, `/status` 고정 텍스트, Maestro의 시작 조건 (brief run은 작업 Task에 매달리지 않는다. briefer의 `tell`은 사람의 `tell`과 같으므로 Maestro가 그 Task를 맡는다).
 
 **Task (Goal `p2-briefer`. `p2-console`·`p2-login`·`p2-accounts`(§17.14) 뒤 등록한다. 셋과 touches가 겹친다).** `briefer` 하나.
 - 범위: `roles.briefer`와 상속, `SaveRoles`의 `briefer` 키, `roles/briefer/agent.md`, 예약 Goal `theora-briefer`와 표시 제외, 시작 시 열린 brief run 정리, `briefings` 표와 store 메서드(`AddBriefing`·`PendingBriefing`·`AnswerBriefing`·`FailBriefing`·`UnsentBriefings`·`MarkBriefingSent`·`RecentBriefings`, `TellOnce`), stage `brief`와 engine의 briefer run(packet·tool), Telegram 수신의 브리핑 요청과 답 전송, 설정 화면 네 번째 카드, 테이블 상한 8.
