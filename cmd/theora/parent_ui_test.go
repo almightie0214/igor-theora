@@ -10,7 +10,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,69 +18,38 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// A nonempty directory models a path that cannot yet be deleted on either OS.
-// Wait for the failed-remove path before allowing deletion, without changing
-// the production lock format or relying on Windows-only test code.
+// Release no longer deletes or waits for deletion: it unlocks and closes the
+// fixed file. Keep checking real failures, now from a closed OS handle.
 func TestExecutionControlRelease(t *testing.T) {
-	for _, kind := range []string{"transient", "persistent"} {
-		t.Run(kind, func(t *testing.T) {
-			path := filepath.Join(t.TempDir(), "execution-control.lock")
-			marker := filepath.Join(path, "reader")
-			writeTestFile(t, marker, "held")
-			lock, err := os.Open(path)
-			if err != nil {
-				t.Fatal(err)
-			}
-			done := make(chan error, 1)
-			go func() { defer close(done); done <- closeExecutionControl(lock) }()
-			t.Cleanup(func() { <-done })
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			if kind == "transient" {
-				awaitExecutionControlClose(t, ctx, done)
-				if err := os.Remove(marker); err != nil {
-					t.Fatal(err)
-				}
-			}
-			select {
-			case err := <-done:
-				if kind == "persistent" {
-					var failure *os.PathError
-					if !errors.Is(err, context.DeadlineExceeded) || !errors.As(err, &failure) || failure.Path != path {
-						t.Fatal("permanent deletion failure lost", err)
-					}
-					if data, readErr := os.ReadFile(marker); readErr != nil || string(data) != "held" {
-						t.Fatal("failed removal changed lock path", string(data), readErr)
-					}
-				} else if err != nil {
-					t.Fatal("transient deletion failure escaped", err)
-				} else if _, err := os.Stat(path); !os.IsNotExist(err) {
-					t.Fatal("lock path remains after release", err)
-				}
-			case <-ctx.Done():
-				t.Fatal("lock release did not finish", ctx.Err())
-			}
-			t.Log(kind, "lock deletion outcome verified")
-		})
+	project := t.TempDir()
+	lock, err := lockExecutionControl(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func awaitExecutionControlClose(t *testing.T, ctx context.Context, done <-chan error) {
-	stack := make([]byte, 1<<20)
-	for {
-		for _, trace := range strings.Split(string(stack[:runtime.Stack(stack, true)]), "goroutine ") {
-			if strings.Contains(trace, ".closeExecutionControl(") && strings.Contains(trace, ".clock.Wait(") {
-				return
-			}
-		}
-		select {
-		case err := <-done:
-			t.Fatal("lock release returned before reader left", err)
-		default:
-		}
-		if err := (clock{}).Wait(ctx, time.Millisecond); err != nil {
-			t.Fatal("lock release never waited for deletion", err)
-		}
+	path := lock.Name()
+	before, err := lock.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closeExecutionControl(lock); err != nil {
+		t.Fatal("OS lock release failed", err)
+	}
+	if err := lock.Close(); !errors.Is(err, os.ErrClosed) {
+		t.Fatal("release left the handle open", err)
+	}
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("release removed or replaced the fixed file", err)
+	}
+	if err := closeExecutionControl(lock); !errors.Is(err, os.ErrClosed) {
+		t.Fatal("closed handle error was hidden", err)
+	}
+	next, err := lockExecutionControl(context.Background(), project)
+	if err != nil {
+		t.Fatal("released OS lock could not be acquired", err)
+	}
+	if err := closeExecutionControl(next); err != nil {
+		t.Fatal(err)
 	}
 }
 

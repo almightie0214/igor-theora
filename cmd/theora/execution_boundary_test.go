@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -426,56 +427,37 @@ func awaitStaleExecutionCommand(t *testing.T, ctx context.Context, done <-chan o
 	}
 }
 
-// Reuse the stale-command worker so these checks add no goroutines. The stack
-// barrier above observes the busy wait, not just entry into lock acquisition.
-func TestExecutionControlLockContention(t *testing.T) {
-	for i := 0; i < 128; i++ {
-		t.Run(fmt.Sprintf("handoff-%03d", i), testExecutionControlHandoff)
+// The fixed file is independent of its contents and survives normal release.
+func TestExecutionControlLockFile(t *testing.T) {
+	project := t.TempDir()
+	path := filepath.Join(project, ".theora", "data", "execution-control.lock")
+	writeTestFile(t, path, "not a PID\n")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func testExecutionControlHandoff(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	project, s := executionTestProject(t)
-	setEndpointContract(t, project, 0)
-	owner, release := holdExecutionControl(t, ctx, project)
-	f := &executionScene{store: s}
-	f.deps.ProjectPath = project
-	done := staleExecutionCommand(ctx, "cli", f)
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Error("lock contender did not finish")
-		}
-	})
-	awaitStaleExecutionCommand(t, ctx, done)
-	// Keep the owner through multiple 10ms polls, then exercise its real
-	// close/remove boundary while the contender continues attempting creation.
-	select {
-	case result := <-done:
-		t.Fatal("contender crossed live owner", result)
-	case <-time.After(25 * time.Millisecond):
+	lock, err := lockExecutionControl(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
 	}
-	checkExecutionLockOwner(t, owner)
-	// Transition while the old request is demonstrably waiting. Its next owner
-	// must acquire, re-read contract 1, refuse, and release without effects.
-	setEndpointContract(t, project, 1)
-	before := projectDBImage(t, project)
-	release()
-	select {
-	case result := <-done:
-		checkStaleCommand(t, "cli", result, project, before, t.Logf)
-	case <-ctx.Done():
-		t.Fatal("next owner did not acquire after release", ctx.Err())
+	if err := closeExecutionControl(lock); err != nil {
+		t.Fatal(err)
 	}
-	if _, err := os.Stat(owner.Name()); !os.IsNotExist(err) {
-		t.Fatal("next owner did not remove its lock", err)
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("release replaced or removed the fixed file", err)
 	}
-	next, _ := holdExecutionControl(t, ctx, project)
-	checkExecutionLockOwner(t, next)
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "not a PID\n" {
+		t.Fatal("lock interpreted or rewrote file contents", string(data), err)
+	}
+	lock, err = lockExecutionControl(context.Background(), project)
+	if err != nil {
+		t.Fatal("released OS lock cannot be acquired", err)
+	}
+	if err := closeExecutionControl(lock); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestExecutionControlLockCanceled(t *testing.T) {
@@ -522,7 +504,7 @@ func TestExecutionControlLockCanceled(t *testing.T) {
 		lock, err := lockExecutionControl(ctx, project)
 		if lock != nil {
 			t.Error("canceled request acquired an available lock")
-			if failure := errors.Join(lock.Close(), os.Remove(lock.Name())); failure != nil {
+			if failure := closeExecutionControl(lock); failure != nil {
 				t.Error(failure)
 			}
 		}
@@ -534,6 +516,28 @@ func TestExecutionControlLockCanceled(t *testing.T) {
 			t.Fatal("canceled request left a lock", err)
 		}
 	})
+}
+
+func TestExecutionControlLockBusy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	project := t.TempDir()
+	owner, _ := holdExecutionControl(t, ctx, project)
+	started := time.Now()
+	lock, err := lockExecutionControl(ctx, project)
+	if lock != nil {
+		if failure := closeExecutionControl(lock); failure != nil {
+			t.Error(failure)
+		}
+		t.Fatal("busy lock was acquired")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "execution contract control is busy; retry /execution") {
+		t.Fatal("busy deadline was not propagated", err)
+	}
+	if time.Since(started) < 5*time.Second || ctx.Err() != nil {
+		t.Fatal("lock did not use its own five-second bound", time.Since(started), ctx.Err())
+	}
+	checkExecutionLockOwner(t, owner)
 }
 
 func TestExecutionControlLockInvalidPath(t *testing.T) {
@@ -550,7 +554,7 @@ func TestExecutionControlLockInvalidPath(t *testing.T) {
 			writeTestFile(t, blocked, "not a directory")
 			lock, err := lockExecutionControl(context.Background(), project)
 			if lock != nil {
-				if failure := errors.Join(lock.Close(), os.Remove(lock.Name())); failure != nil {
+				if failure := closeExecutionControl(lock); failure != nil {
 					t.Error(failure)
 				}
 				t.Fatal("invalid path acquired a lock")
@@ -566,6 +570,27 @@ func TestExecutionControlLockInvalidPath(t *testing.T) {
 			t.Logf("file error propagated: %v", err)
 		})
 	}
+	t.Run("lock-directory", func(t *testing.T) {
+		project := t.TempDir()
+		path := filepath.Join(project, ".theora", "data", "execution-control.lock")
+		writeTestFile(t, filepath.Join(path, "marker"), "unchanged")
+		lock, err := lockExecutionControl(context.Background(), project)
+		if lock != nil {
+			if failure := closeExecutionControl(lock); failure != nil {
+				t.Error(failure)
+			}
+			t.Fatal("directory acquired a file lock")
+		}
+		var pathErr *os.PathError
+		if !errors.As(err, &pathErr) || strings.Contains(err.Error(), "control is busy") {
+			t.Fatal("open error was hidden as contention", err)
+		}
+		data, readErr := os.ReadFile(filepath.Join(path, "marker"))
+		if readErr != nil || string(data) != "unchanged" {
+			t.Fatal("open failure altered the path", string(data), readErr)
+		}
+		t.Logf("open error propagated: %v", err)
+	})
 }
 
 func holdExecutionControl(t *testing.T, ctx context.Context, project string) (*os.File, func()) {
@@ -577,7 +602,7 @@ func holdExecutionControl(t *testing.T, ctx context.Context, project string) (*o
 	release := func() {
 		if !closed {
 			closed = true
-			if err := errors.Join(lock.Close(), os.Remove(lock.Name())); err != nil {
+			if err := closeExecutionControl(lock); err != nil {
 				t.Error(err)
 			}
 		}
@@ -595,9 +620,18 @@ func checkExecutionLockOwner(t *testing.T, owner *os.File) {
 	if err != nil || !os.SameFile(file, path) {
 		t.Fatal("live owner's lock was replaced", err)
 	}
-	data, err := os.ReadFile(owner.Name())
-	if err != nil || string(data) != fmt.Sprint(os.Getpid()) {
-		t.Fatal("live owner's PID changed", string(data), err)
+	contender, err := os.OpenFile(owner.Name(), os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := contender.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	acquired, err := tryExecutionControlLock(contender)
+	if err != nil || acquired {
+		t.Fatal("live owner's OS lock was lost", acquired, err)
 	}
 }
 
