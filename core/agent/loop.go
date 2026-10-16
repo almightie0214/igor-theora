@@ -130,7 +130,11 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err := validateLimits(s.Limits, s.Continued); err != nil {
 		return s, err
 	}
-	s.Instructions += "\n\n" + toolGuidance(s.Role)
+	guidance := toolGuidance(s.Role)
+	if s.Consult {
+		guidance = consultToolInstructions
+	}
+	s.Instructions += "\n\n" + guidance
 	s, err = addGuidance(s, roleSource)
 	if err != nil {
 		return s, err
@@ -447,6 +451,9 @@ func (l *loop) acceptTerminal(call codex.Item) (bool, string, error) {
 }
 
 func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
+	if l.spec.Consult {
+		return l.maestroCall(call)
+	}
 	switch l.spec.Role {
 	case "maestro":
 		return l.maestroCall(call)
