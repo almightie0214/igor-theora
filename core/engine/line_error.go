@@ -19,9 +19,7 @@ func lineMeasurementFailure(ctx context.Context, a *attemptState, err error, mer
 	if !errors.As(err, &syntax) {
 		return err
 	}
-	var output gate.Text
-	output.Add("Code budget measurement: " + err.Error() + "\n")
-	a.gateOutput = output.String()
+	a.gateOutput = gate.Summary(gate.Report{}, a.runID, "Code budget measurement: "+err.Error()+"\n", nil)
 	a.gateReport = gate.Report{Passed: false}
 	a.result = map[string]any{"passed": false, "output": a.gateOutput}
 	kind := graph.GateFailed

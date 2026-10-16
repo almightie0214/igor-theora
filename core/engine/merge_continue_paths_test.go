@@ -15,8 +15,8 @@ import (
 func TestMergedContinueUsesLastRerun(t *testing.T) {
 	t.Parallel()
 	f, g := newMergedFix(t)
-	g.failures[1] = goPackageFailure("FAIL\texample.org/project/other\t0.100s\n", "first failure")
-	g.failures[2] = goPackageFailure("FAIL\texample.org/project/other\t0.200s\n", "second failure")
+	g.failures[1] = goPackageFailure("--- FAIL: TestOther (0.00s)\n    other_test.go:1: first failure\nFAIL\texample.org/project/other\t0.100s\n", "")
+	g.failures[2] = goPackageFailure("--- FAIL: TestOther (0.00s)\n    other_test.go:1: second failure\nFAIL\texample.org/project/other\t0.200s\n", "")
 	a := seedMergedBoundary(t, f)
 	merge, next := mergedFixRecord(t, f)
 	gates := runsAt(f.runs("t1"), "gate")

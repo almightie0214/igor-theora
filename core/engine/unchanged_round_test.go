@@ -73,7 +73,13 @@ func TestUnchangedRoundReturnsToReview(t *testing.T) {
 			t.Error("review must use a fresh conversation")
 		}
 		requireText(t, req.Items[0].Text, "# Prior findings", "Check behavior", "Check scope",
-			"1. rejected: Behavior matches the requirement", "2. rejected: Scope matches the requirement", "gate passed")
+			"1. rejected: Behavior matches the requirement", "2. rejected: Scope matches the requirement",
+			"exit 0; stdout 12 bytes; stderr 0 bytes; read_output \"gate-")
+		output, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), summaryOutputID(t, req.Items[0].Text))
+		if err != nil {
+			t.Error(err)
+		}
+		requireText(t, output, "gate passed")
 		return passReview(1, 2), nil
 	})
 	f.done()

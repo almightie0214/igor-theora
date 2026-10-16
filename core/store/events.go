@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -16,6 +18,9 @@ import (
 func (s *Store) ToolOutput(ctx context.Context, ref graph.TaskRef, callID string) (string, error) {
 	if callID == "" {
 		return "", fmt.Errorf("call_id must not be empty")
+	}
+	if parts := regexp.MustCompile(`^gate-([0-9]+)-([0-9]+)$`).FindStringSubmatch(callID); parts != nil {
+		return s.gateOutput(ctx, ref, callID, parts[1], parts[2])
 	}
 	var output string
 	err := s.db.QueryRowContext(ctx, `SELECT json_extract(e.payload,'$.output')
@@ -30,6 +35,41 @@ func (s *Store) ToolOutput(ctx context.Context, ref graph.TaskRef, callID string
 		return "", fmt.Errorf("read tool output: %w", err)
 	}
 	return output, nil
+}
+
+// gateOutput reads the nth tool_result, not the nth gate-shaped payload.
+func (s *Store) gateOutput(ctx context.Context, ref graph.TaskRef, id, run, ordinal string) (string, error) {
+	runID, runErr := strconv.ParseInt(run, 10, 64)
+	n, numberErr := strconv.ParseInt(ordinal, 10, 64)
+	if runErr != nil || numberErr != nil || runID <= 0 || n <= 0 {
+		return "", fmt.Errorf("unknown call_id %q", id)
+	}
+	var payload string
+	err := s.db.QueryRowContext(ctx, `SELECT e.payload FROM events e JOIN runs r ON r.id=e.run_id
+		WHERE r.id=? AND r.goal_id=? AND r.task_id=? AND e.kind='tool_result'
+		ORDER BY e.seq LIMIT 1 OFFSET ?`, runID, ref.GoalID, ref.ID, n-1).Scan(&payload)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", fmt.Errorf("unknown call_id %q", id)
+	}
+	if err != nil {
+		return "", fmt.Errorf("read gate output: %w", err)
+	}
+	var command struct {
+		Argv                             json.RawMessage
+		Stdout, Stderr                   []byte
+		StdoutTruncated, StderrTruncated bool
+	}
+	if err := json.Unmarshal([]byte(payload), &command); err != nil {
+		return "", fmt.Errorf("decode gate output: %w", err)
+	}
+	if command.Argv == nil {
+		return "", fmt.Errorf("unknown call_id %q", id)
+	}
+	text := string(command.Stdout) + "\n" + string(command.Stderr)
+	if command.StdoutTruncated || command.StderrTruncated {
+		text = fmt.Sprintf("[gate capture truncated: stdout=%t stderr=%t]\n", command.StdoutTruncated, command.StderrTruncated) + text
+	}
+	return text, nil
 }
 
 type Event struct {

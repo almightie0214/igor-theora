@@ -131,7 +131,13 @@ func addHistoryRun(t *testing.T, f *fixture, stage string, kind graph.Failure, r
 func TestHistoryBoundsGateOutput(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	data, err := json.Marshal(map[string]string{"output": strings.Repeat("x", 500000)})
+	report := gate.Report{}
+	for i := 0; i < 900; i++ {
+		report.Commands = append(report.Commands, gate.CommandResult{Argv: []string{"go", "build", "./..."}})
+	}
+	report.Commands = append(report.Commands, gate.CommandResult{Argv: []string{"go", "vet"}, ExitCode: 1, Stderr: []byte("final failure cause")})
+	output := gate.Summary(report, 100, "", nil)
+	data, err := json.Marshal(map[string]string{"output": output})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,8 +146,12 @@ func TestHistoryBoundsGateOutput(t *testing.T) {
 	if err := f.e.history(f.ctx, a); err != nil {
 		t.Fatal(err)
 	}
-	if a.packet.Previous == nil || len(a.packet.Previous.GateOutput) > gate.TextLimit {
-		t.Fatal("old gate result bypassed packet output bound")
+	if len(output) <= 64<<10 || a.packet.Previous == nil || a.packet.Previous.GateOutput != output {
+		t.Fatal("history changed an already bounded command summary")
 	}
-	requireText(t, a.packet.Previous.GateOutput, "[truncated ")
+	notice := attemptNotice(2, "gate_failed", f.base, f.base, f.base, false, output, nil)
+	if !strings.HasSuffix(notice, output) {
+		t.Fatal("inherited attempt clipped the gate summary")
+	}
+	requireText(t, a.packet.Previous.GateOutput, "final failure cause", `read_output "gate-100-901"`)
 }
