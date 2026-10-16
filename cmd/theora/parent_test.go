@@ -642,21 +642,29 @@ func TestExecutionTwoProjects(t *testing.T) {
 	h := uiHandlerControl(sa, a, "127.0.0.1:1234", "127.0.0.1:1", nil, control)
 	fa, fb := newExecutionScene(t, a, sa), newExecutionScene(t, b, sb)
 	seedExecutionScene(t, fa, "g2", []string{"later"}, nil)
-	seedExecutionScene(t, fa, "g5", []string{"first", "next", "last"}, []graph.Edge{{GoalID: "g5", From: "first", To: "next"}, {GoalID: "g5", From: "first", To: "last"}})
+	seedExecutionScene(t, fa, "g5", []string{"first", "peer", "next", "last"}, []graph.Edge{{GoalID: "g5", From: "first", To: "next"}, {GoalID: "g5", From: "first", To: "last"}})
 	seedExecutionScene(t, fb, "g2", []string{"later"}, nil)
-	ca, da := startComparisonChild(t, fa.deps)
-	defer func() { stopComparisonChild(t, ca, da) }()
 	command := func(f *executionScene, name, scope, action, target string) {
 		executionSceneCommand(t, h, ids[name], f.store, scope, action, target)
 	}
 	command(fa, "A", "goal", "start", "g5")
-	first := fa.call(t, "g5/first", "implementer")
 	command(fa, "A", "project", "start", "")
-	later := fa.call(t, "g2/later", "implementer")
+	ca, da := startComparisonChild(t, fa.deps)
+	defer func() { stopComparisonChild(t, ca, da) }()
+	first, later, order := testExecutionDispatch(t, fa)
 	selectedConsoleExecution(t, sb)
-	log("S02/S03: A G5 first then project filled second slot; B remained unselected")
+	log("S02: runnable G5 and older G2 queued together; both G5 jobs dispatched before G2; independent G2 filled released slot")
+	later = testExecutionSameID(t, fa, fb, later, func(name, scope, action, target string) {
+		f := fa
+		if name == "B" {
+			f = fb
+		}
+		command(f, name, scope, action, target)
+	})
+	log("S12: simultaneous A/B g2/later; A stop/start canceled only A; B provider and durable open run ID stayed active")
 	command(fa, "A", "goal", "stop", "g5")
 	paused := fa.status(t, "g5/first", graph.Paused)
+	executionOrder(t, fa, "g5/first", order)
 	if later.ctx.Err() != nil || paused.Attempt != 1 {
 		t.Fatal("Goal stop affected another Goal", paused, later.ctx.Err())
 	}
@@ -665,6 +673,8 @@ func TestExecutionTwoProjects(t *testing.T) {
 	}
 	command(fa, "A", "goal", "start", "g5")
 	continued := fa.call(t, "g5/first", "implementer")
+	executionOrder(t, fa, "g5/first", order)
+	log("S03: G5 first_request_order=%d unchanged through stop/start while G2 kept running", order)
 	if !strings.Contains(fmt.Sprint(continued.request.Items), "Restart") {
 		t.Fatal("continued conversation not consumed")
 	}

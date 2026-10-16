@@ -121,9 +121,46 @@ func checkExecutionBinary(ctx context.Context, binary string, contract int, opts
 	return nil
 }
 
+// Serialize cold activation with old control writes, signals and process launch.
+// run.lock cannot serve this purpose: a running child owns it while receiving
+// control requests. The bounded wait also lets a console-launched parent wait
+// until its launching request has returned. Dead owners use acquireLock's PID check.
+func lockExecutionControl(ctx context.Context, project string) (*os.File, error) {
+	path := filepath.Join(project, ".theora", "data", "execution-control.lock")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	for {
+		lock, err := acquireLock(path)
+		if err == nil {
+			if _, err := fmt.Fprint(lock, os.Getpid()); err != nil {
+				return nil, errors.Join(err, lock.Close(), os.Remove(path))
+			}
+			return lock, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, err
+		}
+		if err := (clock{}).Wait(ctx, 10*time.Millisecond); err != nil {
+			return nil, fmt.Errorf("execution contract control is busy; retry /execution: %w", err)
+		}
+	}
+}
+
 // Hold the same exclusive lock a child needs through backup and activation,
 // then publish the parent identity before allowing any child to take it.
 func coldParentControl(ctx context.Context, project string, args []string, opts parentOptions) (code int, err error) {
+	controlLock, err := lockExecutionControl(ctx, project)
+	if err != nil {
+		return 1, err
+	}
+	defer func() {
+		if failure := errors.Join(controlLock.Close(), os.Remove(controlLock.Name())); failure != nil {
+			code, err = 1, errors.Join(err, failure)
+		}
+	}()
 	path := filepath.Join(project, ".theora", "data", "run.lock")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return 1, err

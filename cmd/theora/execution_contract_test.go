@@ -614,6 +614,8 @@ func TestExecutionActivation(t *testing.T) {
 	t.Run("unsupported-child", TestExecutionUnsupportedBinary)
 	t.Run("child-lock", TestExecutionColdStartRejectsLiveChild)
 	t.Run("rollback-and-endpoints", testActivationRollback)
+	t.Run("old-control-transition", TestExecutionControlTransition)
+	t.Run("old-control-serial", TestExecutionControlSerial)
 }
 
 func testActivationRollback(t *testing.T) {
