@@ -50,10 +50,13 @@ func TestConsoleStandard(t *testing.T) {
 
 func standardFixture(t *testing.T) (string, *store.Store, int64) {
 	dir, s, db := consoleCompareFixture(t, "standard")
-	addSeqGoal(t, s, `{"id":"ui","title":"🧪 표준 Goal","spec":"# 설명\n\n> 중립 인용\n\n**굵은 글자**와 본문","tasks":[{"id":"pending","title":"🧪 Task 대기","spec":"s","touches":["a"]},{"id":"ready","title":"준비","spec":"s","touches":["b"]},{"id":"running","title":"실행 중","spec":"s","touches":["c"]},{"id":"blocked","title":"막힘","spec":"s","touches":["d"]},{"id":"done","title":"완료","spec":"s","touches":["e"]},{"id":"paused","title":"일시정지","spec":"s","touches":["f"]}]}`)
+	compareSQL(t, db, "UPDATE tasks SET title='🧪 비교 원본' WHERE goal_id='source' AND id='one'")
+	addSeqGoal(t, s, `{"id":"ui","title":"🧪 표준 Goal","spec":"# 설명\n\n> 중립 인용\n\n**굵은 글자**와 본문","tasks":[{"id":"pending","title":"🧪 Task 대기","spec":"s","touches":["a"]},{"id":"ready","title":"준비","spec":"s","touches":["b"]},{"id":"running","title":"실행 중","spec":"s","touches":["c"]},{"id":"blocked","title":"막힘","spec":"s","touches":["d"]},{"id":"done","title":"완료","spec":"s","touches":["e"]},{"id":"paused","title":"일시정지","spec":"s","touches":["f"]},{"id":"budget","title":"예산 대기","spec":"s","touches":["h"]}]}`)
 	for _, status := range []string{"pending", "ready", "running", "blocked", "done", "paused"} {
 		compareSQL(t, db, "UPDATE tasks SET status=?,attempt=1 WHERE goal_id='ui' AND id=?", status, status)
 	}
+	compareSQL(t, db, "UPDATE tasks SET blocked_reason='needs_input: 질문' WHERE goal_id='ui' AND id='blocked'")
+	compareSQL(t, db, "UPDATE tasks SET status='blocked',blocked_reason='budget_exhausted: 승인 필요' WHERE goal_id='ui' AND id='budget'")
 	addSeqGoal(t, s, `{"id":"closed","title":"닫힌 Goal","spec":"s","tasks":[{"id":"done","title":"닫힌 작업","spec":"s","touches":["g"]}]}`)
 	compareSQL(t, db, "UPDATE tasks SET status='done' WHERE goal_id='closed'")
 	if _, err := s.CloseGoal(context.Background(), "closed", "표준 fixture", "human"); err != nil {
@@ -150,7 +153,7 @@ func runStandardBrowser(t *testing.T, ctx context.Context, browser, origin strin
 		Height  int    `json:"height"`
 		Screens int    `json:"screens"`
 	}
-	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 46 {
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 50 {
 		t.Fatalf("standard check failed: %v %s", err, raw)
 	}
 }

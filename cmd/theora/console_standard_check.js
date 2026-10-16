@@ -149,6 +149,11 @@ async function focusTips(){
 }
 async function controlsAndStates(){
  iconRules();await focusTips();
+ for(const button of all('.compose-row button,[data-action="inbox-dismiss-all"]').filter(visible)){
+  check(button.matches('.small-label'),selector(button)+' missing small-label');
+  const style=w().getComputedStyle(button);equal(button.getBoundingClientRect().height,24,selector(button)+' small-label height');
+  equal(style.fontSize,'12px',selector(button)+' small-label font');equal(style.paddingLeft,'8px',selector(button)+' small-label padding');
+ }
  const handle=all('.column-size').find(visible);
  if(handle){
   handle.focus({preventScroll:true});await transitions();
@@ -264,6 +269,21 @@ async function tipEvents(){
   try{
    await wait(()=>span.getAttribute('tabindex')==='0');span.focus();check(visible(tip()),'data-tip focus');equal(tip().textContent,'상태 설명','data-tip name');
    span.dataset.tip='바뀐 상태 설명';await wait(()=>tip().textContent==='바뀐 상태 설명');equal(span.getAttribute('aria-label'),'바뀐 상태 설명','updated data-tip name');span.blur();
+   let changes=0;const observer=new (w().MutationObserver)(records=>changes+=records.length);
+   observer.observe(tip(),{childList:true,subtree:true});
+   try{
+    for(const name of ['설명(참고)','설명  (참고)','동작  (Ctrl+Enter)']){
+     span.dataset.tip=name;await wait(()=>span.getAttribute('aria-label')===name);span.focus();
+     // Compare synchronously so even a broken observer cannot starve cleanup.
+     equal(tip().textContent,name,'tooltip must retain original spacing');
+     check(tip().querySelector('kbd'),'parenthetical suffix missing');
+     equal(w().getComputedStyle(tip()).whiteSpace,'pre-wrap','tooltip whitespace rendering');
+     await new Promise(resolve=>setTimeout(resolve,0));const before=changes;
+     const probe=d().createElement('span');d().body.append(probe);
+     try{await new Promise(resolve=>setTimeout(resolve,0));equal(changes,before,'unrelated mutation rewrote tooltip');}finally{probe.remove();}
+     span.blur();
+    }
+   }finally{observer.disconnect();}
   }finally{span.remove();}
   el.style.cssText='position:fixed;top:4px;left:4px';d().body.append(el);
   const before=theme;
@@ -273,7 +293,7 @@ async function tipEvents(){
     for(const kind of ['icon-danger','btn-accent']){el.classList.add(kind);await hoverStates();el.classList.remove(kind);}
    }
   }finally{theme=before;d().documentElement.dataset.theme=before;}
-  metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; primary/danger hover in both themes');
+  metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; parentheses spacing and stable observer; primary/danger hover in both themes');
  }finally{el.remove();}
 }
 async function scan(){
@@ -284,10 +304,10 @@ async function scan(){
   tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();await tipEvents();}screens++;
  }
 }
-async function visit(path,ready){
+async function visit(path,ready,prepare=()=>{}){
  screen=path;
  await new Promise(resolve=>{frame.onload=resolve;frame.src=path;});
- await wait(()=>$(ready));
+ await wait(()=>$(ready));prepare();
  await scan();
 }
 async function tab(button,ready){screen+=' '+button;$(button).click();await wait(()=>$(ready)&&visible($(ready)));await scan();}
@@ -302,13 +322,16 @@ try{
  const contractProject=[...$('#project-filter').options].find(option=>option.textContent.includes('🧪 프로젝트'))?.value;
  check(contractProject,'contract 1 project fixture missing');
  await visit('/tasks?project='+encodeURIComponent(project),'#board tr[data-task]');
- await visit('/task/ui/running','#detail-log .run-heading');
+ await visit('/task/ui/running','#detail-log .run-heading',()=>{$('#task-compose').open=true;});
+ check(visible($('#task-compose [data-action=tell]')),'instruction action not rendered');
  check(all('#detail-log .run-heading').length===2,'fixture must show both runs');
  check(all('#detail-log .event').length>=10,'fixture log events missing');
  await tab('[data-detail-tab=task]','#detail-overview .task-brief');
  await tab('[data-detail-tab=goal]','#goal-data');
  await visit('/task/g/t?source='+encodeURIComponent(contractProject),'#detail-overview .task-brief');
  await tab('[data-detail-tab=goal]','#goal-data .bulk-execution button[data-execution-scope=goal]:not(.execution-icon)');
+ await visit('/task/ui/blocked','#task-compose [data-action=answer]:not([hidden])');
+ await visit('/task/ui/budget','#task-compose [data-action=grant]:not([hidden])',()=>{$('#task-compose').open=true;});
  await visit('/tasks?view=goals','#goal-board');
  await visit('/tasks?view=graph','.graph-node');
  await visit('/done?view=goals','.done-table');
@@ -318,6 +341,11 @@ try{
  await visit('/usage','.usage-table');
  await visit('/compare','tr[data-compare]');
  await visit('/compare/report/standard','.compare-arm-chip');
+ const source=$('button[data-task="source/one"] [data-user]');check(source&&source.textContent.includes('🧪 비교 원본'),'compare source emoji must remain user data');
+ const result=all('button[data-task]').find(button=>button.dataset.task.startsWith('theora-compare-'));check(result,'compare result fixture missing');
+ const symbol=d().createTextNode(' ⚡');result.append(symbol);
+ try{rejects(iconRules,'compare app result symbol','symbol label');}finally{symbol.remove();}
+ metrics.push('compare source emoji retained; app result symbol rejected');
  await visit('/design/'+frame.dataset.chat,'.design-answer');
  for(const page of ['accounts','roles','notify','budget'])await visit('/settings/'+page,'.settings-body > *');
  await fetch('/standard-result',{method:'POST',body:JSON.stringify({status:'pass',width:w().innerWidth,height:w().innerHeight,screens,elements,font:fonts(),browser:navigator.userAgent,metrics})});

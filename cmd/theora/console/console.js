@@ -444,7 +444,7 @@ function paintInbox(d) {
   if (n.url && /^https?:\/\//i.test(n.url)) return `<a class="inbox-item" href="${V.esc(n.url)}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   return `<div class="inbox-item">${text}</div>`;
  }).map((item,i)=>`<div class="inbox-row">${item}<button class="icon-btn inbox-dismiss" data-action="inbox-dismiss" data-key="${V.esc(d.inbox[i].key)}" aria-label="알림 지우기">${V.icons.x}</button></div>`).join('');
- $('inbox').innerHTML=items?`<div class="inbox-head"><strong>알림</strong><button class="btn" data-action="inbox-dismiss-all">모두 지우기</button></div>${items}`:V.empty('볼 것이 없습니다');
+ $('inbox').innerHTML=items?`<div class="inbox-head"><strong>알림</strong><button class="small-label" data-action="inbox-dismiss-all">모두 지우기</button></div>${items}`:V.empty('볼 것이 없습니다');
 }
 function quotas() {
  const q=V.quotaChoice(state.quotas,state.quota);
@@ -1124,7 +1124,7 @@ async function openTask(key,changeURL=true) {
   const task=await get(taskReadPath('/api/task/',key));
   if(serial!==state.detailSerial)return;
   if(!acceptExecution(state.source,task.execution_control)){await refresh();if(serial===state.detailSerial && state.selected===key)return openTask(key,false);return;}
-  $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2" placeholder="답변 · 지시"></textarea><button data-action="answer" class="btn-accent" hidden>답변</button><button data-action="tell" hidden>지시</button><button data-action="grant" hidden>예산 승인</button></div></details>';
+  $('detail-heading').innerHTML='<div id="detail-facts"></div><details id="task-compose"><summary>답변 · 지시</summary><div class="compose-row"><textarea id="task-message" rows="2" placeholder="답변 · 지시"></textarea><button data-action="answer" class="small-label btn-accent" hidden>답변</button><button data-action="tell" class="small-label" hidden>지시</button><button data-action="grant" class="small-label" hidden>예산 승인</button></div></details>';
   const compose=$('task-compose');
   let composeOpen=false;try{composeOpen=localStorage.getItem('compose')==='true';}catch{}
   compose.open=task.status==='blocked'&&(task.blocked_reason||'').startsWith('needs_input:')||composeOpen;

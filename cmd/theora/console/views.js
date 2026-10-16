@@ -139,9 +139,9 @@ export function bindTips(doc) {
  }
  function show(el) {
   hide();if(!el.isConnected||!label(el))return;target=el;
-  const text=label(el),shortcut=/\s*(\([^()]+\))$/.exec(text);
+  const text=label(el),shortcut=/(\([^()]+\))$/.exec(text);
   tip.replaceChildren(doc.createTextNode(shortcut?text.slice(0,shortcut.index):text));
-  if(shortcut){const key=doc.createElement('kbd');key.textContent=' '+shortcut[1];tip.append(key);}
+  if(shortcut){const key=doc.createElement('kbd');key.textContent=shortcut[1];tip.append(key);}
   el.setAttribute('aria-describedby',[(el.getAttribute('aria-describedby')||''),tip.id].filter(Boolean).join(' '));
   tip.showPopover();const r=el.getBoundingClientRect(),box=tip.getBoundingClientRect();
   tip.style.left=Math.max(4,Math.min(win.innerWidth-box.width-4,r.left+(r.width-box.width)/2))+'px';
@@ -150,6 +150,8 @@ export function bindTips(doc) {
  const control=event=>event.target.closest('button.icon-btn,[data-tip]');
  doc.querySelectorAll('button,[data-tip]').forEach(prepare);
  new win.MutationObserver(records=>{
+  records=records.filter(record=>!tip.contains(record.target));
+  if(!records.length)return;
   for(const record of records){
    if(record.type==='attributes')prepare(record.target,record.attributeName);
    for(const node of record.addedNodes||[])if(node.nodeType===1){prepare(node);node.querySelectorAll('button,[data-tip]').forEach(prepare);}
@@ -637,7 +639,7 @@ export function compareReport(data,goalPending=null) {
  const columns=['arm','attempt','passed','r1 PASS','라운드 평균','impl uncached','impl output','wall 평균','findings'];
  const pairs=data.pairs.map(p=>{
   const label=p.source_seq?`${goalLabel({seq:p.source_seq.goal})}/${taskLabel({seq:p.source_seq.task,title:p.source_title})}`:p.source;
-  return `<tr data-compare="${esc(data.id)}"><td>${p.pair}</td><td><button data-task="${esc(p.source)}" title="${esc(label)}">${esc(label)}</button></td>${data.arms.map(a=>`<td>${compareCell(data.goal,p.arms[a.name])}</td>`).join('')}</tr>`;
+  return `<tr data-compare="${esc(data.id)}"><td>${p.pair}</td><td><button data-task="${esc(p.source)}" title="${esc(label)}"><span data-user>${esc(label)}</span></button></td>${data.arms.map(a=>`<td>${compareCell(data.goal,p.arms[a.name])}</td>`).join('')}</tr>`;
  }).join('');
  const rule=data.rule?data.arms.slice(1).map(a=>`${esc(a.name)}/${esc(data.arms[0].name)}: PASS율 차 ${compareNumber(data.rule.pass_gap_points[a.name])}p · implement 토큰 비율 ${compareNumber(data.rule.implement_token_ratio[a.name],3)}`).join(' · '):'아직 끝난 attempt가 없는 arm이 있습니다';
  return `<section>${head}<h3>arm 요약</h3><div class="run-table"><table><thead><tr>${columns.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${summary}</tbody></table></div><h3>쌍 결과</h3><div class="run-table"><table><thead><tr><th>쌍</th><th>Task</th>${data.arms.map(a=>`<th>${esc(a.name)}</th>`).join('')}</tr></thead><tbody>${pairs}</tbody></table></div><p class="muted">사전 등록 룰(model-compare 2-6): 20쌍 이상 · r1 PASS율 차 15%p 이내 · 비용 절반 이하. 현재 쌍 ${data.pairs_total} · ${rule}</p></section>`;
