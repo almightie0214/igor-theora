@@ -32,6 +32,19 @@ func (a maestroActions) apply(action func() error) error {
 	return nil
 }
 
+func (a maestroActions) RequestRun(argv []string, reason string) error {
+	return a.apply(func() error {
+		runs, err := a.engine.deps.Store.MaestroRuns(a.ctx, a.task)
+		if err != nil {
+			return err
+		}
+		if len(runs) == 0 || runs[len(runs)-1].Status != "running" {
+			return errors.New("request_run requires an active Maestro run")
+		}
+		return a.engine.deps.Store.RequestRun(a.ctx, a.task, runs[len(runs)-1].ID, argv, reason, "maestro")
+	})
+}
+
 func (a maestroActions) Answer(text string) error {
 	return a.apply(func() error { return a.engine.deps.Store.Answer(a.ctx, a.task, text, "maestro") })
 }

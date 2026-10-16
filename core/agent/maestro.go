@@ -19,7 +19,7 @@ type MaestroResult struct {
 	Decision    *DesignChoice `json:"decision,omitempty"`
 }
 
-const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal and update_goal continue the run. End with answer, grant_budget, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
+const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal, update_goal and request_run continue the run. After request_run, end with escalate explicitly to human. End with answer, grant_budget, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
 
 const consultToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files. Decide from the Goal design's intent. If the registered Goal needs changes, use update_goal then reply with the decision, design section and Maestro's next actions. End with exactly one reply or escalate. Escalate only to human for a user's decision or environment issue. No skills, drafts, writing or run tools are available. Rejected tools return tool_error and continue the run."
 
@@ -53,6 +53,9 @@ func (l *loop) maestroValues(call codex.Item, key string) (string, string, error
 			return "", "", fmt.Errorf("destination must be a string: %w", err)
 		}
 	}
+	if l.runRequested && (args.To == nil || to != "human") {
+		return "", "", errors.New("escalate must be to human after request_run")
+	}
 	if to != "human" && !(to == "designer" && l.spec.ConsultEnabled && !l.spec.Consult) {
 		return "", "", errors.New("invalid escalation destination")
 	}
@@ -70,6 +73,7 @@ func maestroSchemas() []codex.ToolSpec {
 		toolSchema("close_goal", "Close this Goal with a reason and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("reply", "Reply to the human without changing state and end the run.", "text", map[string]any{"text": field("string")}),
 		escalateSchema(false),
+		toolSchema("request_run", "Ask a human to approve one complete argv for execution in the blocked attempt worktree; continue, then escalate to human.", "argv reason", map[string]any{"argv": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 32}, "reason": field("string")}),
 		toolSchema("add_goal", "Register a Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
 		toolSchema("update_goal", "Update a registered Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
 	}
@@ -113,6 +117,9 @@ func (l *loop) maestroCall(call codex.Item) (bool, string, error) {
 			return false, "tool_error: not available in consult", nil
 		}
 	}
+	if call.Name == "request_run" {
+		return false, l.requestRun(call.Arguments), nil
+	}
 	key, known := maestroArgument(call.Name, l.spec.MaestroOnce)
 	if !known {
 		return false, "", nil
@@ -140,6 +147,40 @@ func (l *loop) maestroCall(call codex.Item) (bool, string, error) {
 	}
 	l.result.Kind, l.result.Maestro = call.Name, &result
 	return true, "ok", nil
+}
+
+func (l *loop) requestRun(raw string) string {
+	if l.runRequested {
+		return "tool_error: one request per run"
+	}
+	var args struct {
+		Argv   []string `json:"argv"`
+		Reason string   `json:"reason"`
+	}
+	if err := decodeArguments(raw, &args); err != nil {
+		return "tool_error: " + err.Error()
+	}
+	if len(args.Argv) < 1 || len(args.Argv) > 32 {
+		return "tool_error: argv must contain 1–32 nonempty strings"
+	}
+	size := 0
+	for _, arg := range args.Argv {
+		if arg == "" {
+			return "tool_error: argv must contain 1–32 nonempty strings"
+		}
+		size += len(arg)
+	}
+	if size > 4096 || strings.TrimSpace(args.Reason) == "" {
+		return "tool_error: argv must be at most 4 KiB and reason must not be empty"
+	}
+	if l.spec.Actions == nil {
+		return "tool_error: Maestro actions are unavailable"
+	}
+	if err := l.spec.Actions.RequestRun(args.Argv, args.Reason); err != nil {
+		return "tool_error: " + err.Error()
+	}
+	l.runRequested = true
+	return "ok"
 }
 
 func maestroArgument(name string, once bool) (string, bool) {
@@ -194,6 +235,13 @@ func parseMaestroArgument(raw, key string, optional ...bool) (string, error) {
 }
 
 func (l *loop) maestroAction(name, value string) error {
+	if l.runRequested {
+		switch name {
+		case "escalate", "add_goal", "update_goal":
+		default:
+			return errors.New("escalate must be to human after request_run")
+		}
+	}
 	switch name {
 	case "reply", "escalate", "restart":
 		return nil
