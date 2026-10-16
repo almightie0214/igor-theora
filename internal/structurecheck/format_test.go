@@ -2,6 +2,8 @@ package structurecheck
 
 import (
 	"os"
+	"path/filepath"
+	"reflect"
 	"testing"
 )
 
@@ -34,6 +36,38 @@ func TestReportsUnformattedGoFile(t *testing.T) {
 				t.Fatalf("checker changed source: %q, err = %v", contents, err)
 			}
 		})
+	}
+}
+
+func TestCheckSkipsNestedRepositories(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, ".git", "gitdir: elsewhere\n")
+	unformatted := "package sample\n\nfunc bad( ) {}\n"
+	for _, path := range []string{"plain/bad.go", "linked/bad.go", "repo/bad.go", "deep/a/bad.go"} {
+		writeTestFile(t, root, path, unformatted)
+	}
+	writeTestFile(t, root, "linked/.git", "gitdir: elsewhere\n")
+	writeTestFile(t, root, "repo/.git/HEAD", "ref: refs/heads/main\n")
+	writeTestFile(t, root, "deep/a/.git", "gitdir: elsewhere\n")
+	writeTestFile(t, root, "deep/ok.go", "package sample\n")
+
+	assertFormatDecision(t, Check(root), "plain/bad.go", FailureFormat)
+	sources, err := Discover(root)
+	if err != nil {
+		t.Fatalf("Discover() error = %v", err)
+	}
+	var got []string
+	for _, source := range sources {
+		got = append(got, source.Path)
+	}
+	want := []string{"deep/ok.go", "plain/bad.go"}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("Discover() paths = %v, want %v", got, want)
+	}
+
+	sources, err = Discover(filepath.Join(root, "linked"))
+	if err != nil || len(sources) != 1 || sources[0].Path != "bad.go" {
+		t.Fatalf("Discover(linked) = %v, %v; want bad.go", sources, err)
 	}
 }
 
