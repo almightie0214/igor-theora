@@ -41,6 +41,34 @@ func checkedPath(worktree, name string) (*os.Root, string, error) {
 	return root, rel, err
 }
 
+func isTempPath(name string) bool {
+	return name == "{tmp}" || strings.HasPrefix(name, "{tmp}/")
+}
+
+func runTempBase(spec Spec) (string, error) {
+	if spec.Role != "implementer" {
+		return "", fmt.Errorf("{tmp} is only available to implementer")
+	}
+	if spec.TempDir == "" {
+		return "", fmt.Errorf("run temp directory is unavailable")
+	}
+	return filepath.Abs(spec.TempDir)
+}
+
+func expandTempArgs(spec Spec, argv []string) ([]string, error) {
+	expanded := append([]string(nil), argv...)
+	for i, arg := range expanded {
+		if isTempPath(arg) {
+			base, err := runTempBase(spec)
+			if err != nil {
+				return nil, err
+			}
+			expanded[i] = base + strings.TrimPrefix(arg, "{tmp}")
+		}
+	}
+	return expanded, nil
+}
+
 func pathSyntax(name string) error {
 	normalized := strings.ReplaceAll(name, "\\", "/")
 	if name == "" || strings.HasPrefix(normalized, "/") || strings.Contains(normalized, ":") {
