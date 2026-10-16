@@ -618,6 +618,8 @@ func TestExecutionActivation(t *testing.T) {
 	t.Run("old-control-transition", TestExecutionControlTransition)
 	t.Run("old-control-serial", TestExecutionControlSerial)
 	t.Run("old-command-transition", TestExecutionCommandTransition)
+	t.Run("old-goal-endpoint", TestExecutionGoalEndpoint)
+	t.Run("shared-preparation-ui", TestExecutionParentUITransition)
 }
 
 func testActivationRollback(t *testing.T) {
