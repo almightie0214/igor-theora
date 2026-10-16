@@ -318,7 +318,7 @@ func assertHeaderKeepsInputs(t *testing.T, css string) {
 		t.Fatal("obsolete header or Goal filter style")
 	}
 	requireConsoleText(t, css, "#filters{padding-left:12px;padding-right:12px}", "#filters:not([hidden])+#content{padding-top:0}")
-	requireConsoleText(t, cssDeclBlock(t, css, "}#toolbar-right{"), "margin-left:auto")
+	requireConsoleText(t, cssDeclBlock(t, css, "\n#toolbar-right{"), "margin-left:auto")
 	requireConsoleText(t, cssDeclBlock(t, css, "#project-filter,#search,#filters .segments,#filters .btn,#filters button{"), "height:32px", "border-color:var(--line)", "border-radius:6px")
 	search := cssDeclBlock(t, css, "#search{")
 	requireConsoleText(t, search, "width:320px", "flex:0 1 320px", "max-width:100%")
