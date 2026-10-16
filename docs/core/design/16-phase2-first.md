@@ -144,7 +144,7 @@ P2 운영에서 gate(`config.gate.commands`)와 merge 조건(`scripts/check.ps1`
 
 lint·format 검사는 프로젝트마다 도구가 달라 초안에 넣지 않는다. 표는 실제로 쓰는 언어가 생길 때 늘린다.
 
-**gofmt.** `gofmt -l`은 위반이 있어도 exit 0이라 gate 명령으로 쓸 수 없다. 이 저장소는 `cmd/structurecheck`(`internal/structurecheck`)가 `go/format`으로 각 `.go` 파일을 포맷해 원문과 다르면 hard finding으로 보고한다 (`.theora`·`.relay`는 기존처럼 제외).
+**gofmt.** `gofmt -l`은 위반이 있어도 exit 0이라 gate 명령으로 쓸 수 없다. 이 저장소는 `cmd/structurecheck`(`internal/structurecheck`)가 `go/format`으로 각 `.go` 파일을 포맷해 원문과 다르면 hard finding으로 보고한다 (root 바로 아래 `.theora`·`.relay`와 검사 root가 아닌 디렉터리 중 `.git` 항목이 있는 디렉터리 아래 전체는 제외).
 
 **지우는 것.** `config.gate`(§11), `theora structurecheck` 내부 명령과 `cmd/theora/structurecheck.go`, `scripts/check.ps1`·`check.sh`. `config.gate`와 `theora structurecheck`는 `p2-gate` Goal의 Task가 지운다. `scripts/check.*` 삭제와 merge 조건 문구 교체(AGENTS.md·REVIEW-PROTOCOL·IMPLEMENTER-BRIEF·TASKS.md 머리말·OPERATOR-BRIEF)는 `gate-cli`가 병합되어 `theora gate`가 생긴 뒤 운영 세션이 문서 커밋 하나로 한다 (그 전에는 지금 문구가 유효하다).
 

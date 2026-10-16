@@ -1,6 +1,7 @@
 package structurecheck
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -37,10 +38,10 @@ func (e *DiscoveryError) Unwrap() error {
 	return e.Err
 }
 
-// Discover reads every Go source below root except files below .git
-// directories and the root-relative .relay and .theora local data directories. Directory
-// symlinks are not followed, and file symlinks must resolve to regular files
-// within root.
+// Discover reads every Go source below root except files below .git directories,
+// non-root directories containing a .git entry, and the root-relative .relay and
+// .theora local data directories. Directory symlinks are not followed, and file
+// symlinks must resolve to regular files within root.
 func Discover(root string) ([]Source, error) {
 	canonicalRoot, err := canonicalDirectory(root)
 	if err != nil {
@@ -56,6 +57,15 @@ func Discover(root string) ([]Source, error) {
 		if entry.IsDir() {
 			if path != canonicalRoot && (entry.Name() == ".git" || slices.Contains(localRoots, path)) {
 				return filepath.SkipDir
+			}
+			if path != canonicalRoot {
+				_, err := os.Lstat(filepath.Join(path, ".git"))
+				if err == nil {
+					return filepath.SkipDir
+				}
+				if !errors.Is(err, fs.ErrNotExist) {
+					return discoveryError(canonicalRoot, path, "stat nested git", err)
+				}
 			}
 			return nil
 		}
