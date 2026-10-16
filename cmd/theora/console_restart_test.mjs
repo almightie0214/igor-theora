@@ -78,7 +78,7 @@ const details=new Map();
 const detail=id=>details.get(id)||{chat:{id,queue_paused:false},turns:[]};
 const config={roles:{designer:[{provider:'codex',model:'actual',effort:'high'}]},models:{codex:[],claude:[],xai:[]}};
 const init=()=>create(async path=>{
- if(path==='/api/design')return {chats:[detail(7).chat,detail(8).chat]};
+ if(path==='/api/design')return {chats:[detail(7).chat,detail(8).chat,...(details.has(19)?[detail(19).chat]:[])]};
  if(path==='/api/settings')return config;if(path==='/api/settings/models')return config.models;
  return structuredClone(detail(Number(path.split('/').at(-1))));
 },async(path,payload)=>{posts.push({path,payload});const result=nextResult?await nextResult:{status:200,chat:payload.chat||9,turn:99};if(result.status===200){const d=detail(result.chat);d.turns.push({id:result.turn,text:payload.text,answer:'complete',delivery:'done'});details.set(result.chat,d);}return result;},async(path,first)=>{if(first?.current())first.adopt();location.pathname=path;await draw(Number(path.split('/').at(-1)));},e=>errors.push(e),async()=>draw(Number(location.pathname.split('/').at(-1))),()=>0);
@@ -183,6 +183,29 @@ await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await s
 node('design-edit-cancel').onclick();await settle();assert.equal(records.get(7).text,'editing queued');
 input('');await settle();assert.equal(records.has(7),false);
 console.log('PASS queue edit never persists; edit close persists remaining input; empty draft deletes key');
+
+// A registered chat has no composer at all. Direct entry and navigation from
+// an editable chat must still render the list, transcript and draft normally.
+const registered={chat:{id:19,title:'Registered conversation',goal_id:'registered-goal',goal_seq:42,revision:3},turns:[{id:190,text:'Registered request',answer:'Registered answer',delivery:'done'}],draft:{design:'Registered design content',tasks:[{id:'registered-task',title:'Registered task title'}]}};
+details.set(19,registered);records.set(19,{text:'Do not restore this old draft',files:[]});
+const checkRegistered=()=>{
+ assert.equal(text(),null);assert.equal(node('design-send'),null);
+ assert.match(root.querySelector('.design-input').textContent,/등록된 대화입니다/);
+ assert.match(root.querySelector('.design-list').textContent,/Registered conversation/);
+ assert.match(root.querySelector('.design-heading').textContent,/G-42 등록됨/);
+ assert.equal(root.querySelector('.design-heading').querySelector('[data-design-goal]').dataset.designGoal,'registered-goal');
+ assert.match(root.querySelector('.design-messages').textContent,/Registered request/);assert.match(root.querySelector('.design-messages').textContent,/Registered answer/);
+ assert.match(root.querySelector('.design-draft').textContent,/초안 r3/);assert.match(root.querySelector('.design-draft-body').textContent,/Registered design content/);
+};
+const postsBeforeRegistered=posts.length,storedRegistered=structuredClone(records.get(19)),historyBeforeRegistered=history.length;
+root.replaceChildren();api=init();await assert.doesNotReject(()=>draw(19));checkRegistered();
+await draw(8);input('Keep editable chat draft');await settle();await assert.doesNotReject(()=>draw(19));checkRegistered();
+await assert.doesNotReject(()=>draw(19));checkRegistered();
+root.querySelector('[data-draft-tab="tasks"]').onclick();await settle();assert.match(root.querySelector('.design-draft-body').textContent,/Registered task title/);
+root.querySelector('[data-draft-tab="json"]').onclick();await settle();assert.match(root.querySelector('.design-draft-body').textContent,/registered-task/);
+assert.equal(posts.length,postsBeforeRegistered);assert.deepEqual(records.get(19),storedRegistered);assert.equal(history.slice(historyBeforeRegistered).some(([,key])=>key===19),false);assert.deepEqual(errors,[]);
+await draw(8);assert.equal(text().value,'Keep editable chat draft');
+console.log('PASS registered chat direct entry, editable → registered navigation and repeated draw render read-only list/transcript/Goal link/draft tabs without composer, storage access, send or error');
 
 // Storage is optional: absent/open/write/quota errors are silent and cannot
 // disable normal input, files or sending. No error callback/toast is produced.

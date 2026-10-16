@@ -276,7 +276,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!sameChat) {
    readingClose();editor=null;
    root.innerHTML=`<div class="design-layout"><button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside><section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel(data?.chat)}</div></section><section class="design-draft"></section></div>`;
-   bindEditor();editor.composeLoad=loadCompose(editor,id||0);
+   bindEditor();if(editor)editor.composeLoad=loadCompose(editor,id||0);
    $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
   }else if(data?.chat.goal_id&&editor) {
    // Registration deliberately ends this editing instance.
