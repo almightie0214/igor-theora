@@ -117,7 +117,16 @@ func TestMergedGateIgnoresCandidateFile(t *testing.T) {
 	if len(gates) != 2 || gates[0].Status != "succeeded" || gates[1].Status != "succeeded" {
 		t.Fatalf("candidate gate used instead of integration-side commits: %+v", gates)
 	}
-	requireText(t, gates[1].Result, "gate passed", `"passed":true`)
+	requireText(t, gates[1].Result, "exit 0; stdout 12 bytes; stderr 0 bytes", `"passed":true`)
+	var result struct{ Output string }
+	if err := json.Unmarshal([]byte(gates[1].Result), &result); err != nil {
+		t.Fatal(err)
+	}
+	output, err := f.db.ToolOutput(f.ctx, ref(f.task("t1")), summaryOutputID(t, result.Output))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, output, "gate passed")
 	data, err := f.git.FileAt(f.ctx, f.task("t1").MergedCommit, "theora.gate.json")
 	if err != nil || string(data) != definition("fail", "1m") {
 		t.Fatalf("merged file must differ from executed head definition: %s, %v", data, err)
