@@ -97,6 +97,66 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
  let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
+ // Serialize reads, writes and accepted-send edits so a late response cannot
+ // overwrite a newer draft. Storage failures never change the live composer.
+ let composeDB,composeQueue=Promise.resolve();
+ function composeTask(action) {
+  const result=composeQueue.then(async()=>{
+   if(!composeDB)composeDB=new Promise((resolve,reject)=>{
+    const open=indexedDB.open('theora-design',1);
+    open.onupgradeneeded=()=>open.result.createObjectStore('compose');
+    open.onsuccess=()=>resolve(open.result);open.onerror=()=>reject(open.error);
+   });
+   return action(await composeDB);
+  });
+  composeQueue=result.catch(()=>{});return result;
+ }
+ function composeIO(db,mode,key,value) {
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction('compose',mode),store=tx.objectStore('compose');
+   const request=mode==='readonly'?store.get(key):value?.text||value?.files.length?store.put(value,key):store.delete(key);
+   tx.oncomplete=()=>resolve(request.result);tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+  });
+ }
+ const composeValue=(text,items)=>({text,files:items.map(f=>({name:f.name,mime:f.mime,blob:new Blob([f.bytes],{type:f.mime})}))});
+ function saveCompose() {
+  if(!currentEditor(editor)||editor.editing)return;
+  const key=editor.composeKey??(chatID||0),value=composeValue(editor.input.value,files);
+  composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
+ }
+ async function loadCompose(e,key) {
+  const change=e?.change,oldFiles=files;
+  try {
+   const value=await composeTask(db=>composeIO(db,'readonly',key));
+   if(!value)return;
+   const loaded=await Promise.all(value.files.map(f=>readFile(new File([f.blob],f.name,{type:f.mime}))));
+   if(!currentEditor(e)||(chatID||0)!==key||e.change!==change||files!==oldFiles||e.editing)return;
+   e.input.value=value.text;files=loaded;paintFiles();resizeText();
+  }catch{}
+ }
+ async function acceptedCompose(chat,result,request,active) {
+  if(request.edit)return;
+  if(active()) {
+   if(editor.input.value===request.payload.text&&!editor.composing){editor.input.value='';resizeText();}
+   files=files.filter(f=>!request.files.includes(f));
+   const value=composeValue(editor.input.value,files);
+   editor.composeKey=result.chat;
+   composeTask(async db=>{await composeIO(db,'readwrite',result.chat,value);if(!chat)await composeIO(db,'readwrite',0,null);}).catch(()=>{});
+  }else {
+   await composeTask(async db=>{
+    const value=await composeIO(db,'readonly',chat)||{text:'',files:[]};
+    if(value.text===request.payload.text)value.text='';
+    const remaining=[],sentFiles=request.files.slice();
+    for(const f of value.files) {
+     const bytes=new Uint8Array(await f.blob.arrayBuffer());
+     const index=sentFiles.findIndex(sent=>sent.name===f.name&&sent.mime===f.mime&&sent.bytes.length===bytes.length&&sent.bytes.every((b,i)=>b===bytes[i]));
+     if(index<0)remaining.push(f);else sentFiles.splice(index,1);
+    }
+    value.files=remaining;await composeIO(db,'readwrite',result.chat,value);
+    if(!chat)await composeIO(db,'readwrite',0,null);
+   }).catch(()=>{});
+  }
+ }
  const progress=new Map();
  let stream=null,choiceState=null;
  let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
@@ -195,7 +255,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!sameChat) {
    readingClose();editor=null;
    root.innerHTML=`<div class="design-layout"><button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside><section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel(data?.chat)}</div></section><section class="design-draft"></section></div>`;
-   bindEditor();
+   bindEditor();loadCompose(editor,id||0);
    $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
   }else if(data?.chat.goal_id&&editor) {
    // Registration deliberately ends this editing instance.
@@ -214,11 +274,12 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(event.key==='Enter'&&(event.ctrlKey||!event.shiftKey)){event.preventDefault();send();}
   };
   input.oninput=resizeText;
+  input.addEventListener('input',saveCompose);
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
   $('design-send').onclick=()=>pendingTurn()&&!hasDraft()&&!editor?.retry&&!editor?.editing?stop():send();
   $('design-stop').onclick=stop;
   $('design-mode').onchange=paintSend;
-  $('design-edit-cancel').onclick=()=>{if(!sending&&!e.retry?.uncertain){e.editing=null;e.retry=null;fileError='';paintFiles();}};
+  $('design-edit-cancel').onclick=()=>{if(!sending&&!e.retry?.uncertain){e.editing=null;e.retry=null;fileError='';saveCompose();paintFiles();}};
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
   bindModels();
@@ -587,13 +648,13 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!$('design-files'))return;
   $('design-files').innerHTML=files.map((a,i)=>`<span class="design-file"><span>${V.esc(a.name)} · ${size(a.bytes.length)}</span><button data-remove-file="${i}" class="icon-btn" aria-label="${V.esc(a.name)} 제거">×</button></span>`).join('');
   for(const [i,chip] of [...$('design-files').children].entries())if(files[i].preview)chip.prepend(files[i].preview);
-  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending)return;files.splice(Number(button.dataset.removeFile),1);paintFiles();};
+  for(const button of $('design-files').querySelectorAll('[data-remove-file]'))button.onclick=()=>{if(data?.chat.pending_choice)return;if(sending)return;files.splice(Number(button.dataset.removeFile),1);editor.change++;saveCompose();paintFiles();};
   $('design-error').textContent=fileError;resizeText();
  });}
  function queueFiles(incoming) {
   if(data?.chat.pending_choice)return;
   if(sending||data?.chat.goal_id)return;
-  const chat=chatID,e=editor;
+  const chat=chatID,e=editor;e.change++;
   const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id&&!data?.chat.pending_choice;
   adding=adding.then(async()=>{
    if(!active())return;
@@ -606,7 +667,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
      if(!active())return;
      const next=[...files,a],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
      if(total>10*1048576||text>256*1024)throw Error('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다');
-     files.push(a);
+     files.push(a);e.change++;saveCompose();
     }catch(error){if(!active())return;fileError=error.message;}
     paintFiles();
    }
@@ -803,6 +864,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    request.uncertain=true;
    const result=request.edit?await post('/design/queue/edit',{...request.payload,mode:undefined,request_id:undefined,turn:request.edit.id,edit_version:request.edit.edit_version}):await post('/design/send',request.payload);
    request.uncertain=result.status>=500;
+   if(result.status===200)await acceptedCompose(chat,result,request,active);
    if(!active())return;
    if(result.status!==200){fileError=result.error;paintFiles();return;}
    accepted={chat:result.chat,turn:result.turn};

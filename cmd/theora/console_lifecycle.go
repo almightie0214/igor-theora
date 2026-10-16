@@ -17,7 +17,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 	if path == "/ui/stop" {
 		return consoleRow{}, 200, nil
 	}
-	state, err := consoleEngine(ctx, c.project)
+	state, err := c.engineState(ctx, c.project)
 	if err != nil {
 		return nil, 500, err
 	}
@@ -37,7 +37,7 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 		connectProjectWake(c.project, c.wake)
 		return consoleRow{}, 200, nil
 	case "/ui/restart":
-		if state["next_ready"] != true {
+		if !c.uiUpdate.ready(state, c.now()) {
 			return nil, 409, errors.New("새 UI 버전이 없다")
 		}
 		next, err := nextChildBinary(c.project, nil)

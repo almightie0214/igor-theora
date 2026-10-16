@@ -15,6 +15,12 @@ import (
 )
 
 func serveConsole(ctx context.Context, s *store.Store, project, address, wake string) error {
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	return serveConsoleControl(ctx, cancel, s, project, address, wake, newConsoleControl(ctx, project, wake, newConsoleSignals()))
+}
+
+func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *store.Store, project, address, wake string, control *consoleControl) error {
 	listener, err := listenConsole(ctx, address)
 	if err != nil {
 		return err
@@ -28,10 +34,7 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 		return err
 	}
 	defer removeUIPID(pidPath, os.Getpid())
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-	signals := newConsoleSignals()
-	control := newConsoleControl(ctx, project, wake, signals)
+	signals := control.signals
 	go signals.watch(ctx, wake)
 	telegramDone := make(chan struct{})
 	go func() { defer close(telegramDone); control.telegram.poll(ctx, s, (clock{}).Wait) }()
@@ -41,12 +44,13 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 	server := &http.Server{Handler: uiHandlerControl(s, project, listener.Addr().String(), wake, signals, control), ReadHeaderTimeout: 5 * time.Second, BaseContext: func(net.Listener) context.Context { return ctx }}
 	done := make(chan error, 1)
 	go func() { done <- server.Serve(listener) }()
-	next := ""
-	select {
-	case err := <-done:
-		return err
-	case <-ctx.Done():
-	case next = <-control.exit:
+	next, serveErr := consoleUIExit(ctx, control, done)
+	if serveErr != nil {
+		return serveErr
+	}
+	if next != "" {
+		signals.publish(4)
+		_ = (clock{}).Wait(ctx, time.Second)
 	}
 	// Cancel SSE/login/watch contexts before Shutdown waits for active handlers.
 	cancel()
@@ -70,6 +74,46 @@ func serveConsole(ctx context.Context, s *store.Store, project, address, wake st
 		go func() { _ = wait() }()
 	}
 	return err
+}
+
+type consoleUIUpdate struct {
+	pid   int
+	since time.Time
+}
+
+func (u *consoleUIUpdate) ready(state consoleRow, now time.Time) bool {
+	pid, _ := state["pid"].(int)
+	if state["next_ready"] != true {
+		*u = consoleUIUpdate{}
+		return false
+	}
+	if u.pid != pid || u.since.IsZero() {
+		u.pid, u.since = pid, now
+	}
+	return now.Sub(u.since) > 15*time.Second
+}
+
+func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error) (string, error) {
+	ticks := time.NewTicker(5 * time.Second)
+	defer ticks.Stop()
+	for {
+		select {
+		case err := <-done:
+			return "", err
+		case <-ctx.Done():
+			return "", nil
+		case next := <-c.exit:
+			return next, nil
+		case <-ticks.C:
+			row, _, err := c.lifecycle(ctx, "/ui/restart")
+			if err == nil {
+				select {
+				case c.exit <- row["next"].(string):
+				default:
+				}
+			}
+		}
+	}
 }
 
 func listenConsole(ctx context.Context, address string) (net.Listener, error) {

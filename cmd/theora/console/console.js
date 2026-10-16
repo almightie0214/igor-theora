@@ -3,7 +3,7 @@ import * as D from '/static/design.js';
 import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 const $ = id => document.getElementById(id);
-const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRestart:null,compareData:null,compareForm:null,compareModels:null};
+const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
 Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',goalFilter:'',doneView:'done',signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
@@ -251,7 +251,7 @@ function closeToast(key) {
  for(const node of [...$('toasts').children])if(node.dataset.toastKey===key)removeToast(node);
 }
 function removeToast(node) { clearTimeout(node.toastTimer);node.remove(); }
-function toast(message,kind='error',key='',content=null) {
+function toast(message,kind='error',key='',content=null,stay=false) {
  const old=[...$('toasts').children].find(node=>key?node.dataset.toastKey===key:kind==='error' && node.getAttribute('role')==='alert' && !node.dataset.toastKey && node.dataset.message===message);
  if(old)removeToast(old);
  const node=document.createElement('div'),body=document.createElement('div');
@@ -264,10 +264,24 @@ function toast(message,kind='error',key='',content=null) {
   button.onclick=()=>removeToast(node);node.append(button);
  }
  $('toasts').append(node);
- if(kind==='info')node.toastTimer=setTimeout(()=>removeToast(node),4000);
+ if(kind==='info'&&!stay)node.toastTimer=setTimeout(()=>removeToast(node),4000);
 }
-// The old UI drops requests while restarting; suppress errors until reload.
-function fail(error,key='') { if(state.uiRestart===null)toast(error.message,'error',key); }
+function fail(error,key='') { toast(error.message,'error',key); }
+function restartToasts(engine) {
+ const r=engine.rebuild, messages={building:'새 바이너리 빌드 중',ready:'빌드 완료. 3분 안에 재시작됩니다.'};
+ const message=messages[r?.stage] || (r?.stage==='failed'?`빌드 실패 · ${r.head.slice(0,8)} · ${r.error}`:'');
+ const old=$('toasts').querySelector('[data-toast-key="rebuild"]');
+ const mark=JSON.stringify(r??null), restarting=!!engine.restarting && engine.state!=='stopped';
+ if(state.rebuildMark!==mark) {
+  if(message)toast(message,r.stage==='failed'?'error':'info','rebuild',null,true);
+  if(!r && old?.getAttribute('role')!=='alert')closeToast('rebuild');
+  state.rebuildMark=mark;
+ }
+ if(state.engineRestarting!==restarting) {
+  if(restarting)toast('엔진 재시작 중','info','engine-restart',null,true);else closeToast('engine-restart');
+  state.engineRestarting=restarting;
+ }
+}
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=V.icons[el.dataset.icon]||'';}
 function boardColumns(){return V.columnCount('board');}
 function markSelected(){
@@ -325,6 +339,7 @@ function waitEngine(action, target, button) {
  header(state.snapshot);
 }
 function header(d) {
+ restartToasts(d.engine);
  $('engine-actions').setAttribute('aria-label','실행 제어 · '+d.project.name);$('quota-card').title='사용현황 · '+d.project.name;
  $('engine').title='운영 대상 · '+d.project.name;
  for (const key of ['blocked','running','ready','pending']) {
@@ -349,7 +364,7 @@ function header(d) {
  const attrs='class="btn run-toggle" '+ctrl+' disabled aria-busy="true"';
  const stopped=new Set(d.goals.filter(g=>g.stopped).map(g=>g.id)), scope=new Set(d.control.scope);
  const covered=mode==='until' && d.tasks.every(t=>V.taskEnded(t) || stopped.has(t.goal) || scope.has(V.taskKey(t)));
- let html=e.next_ready || state.uiRestart!==null?V.actionButton(state.uiRestart!==null?'UI 재시작 중…':'UI 재시작','ui-restart','class="btn" title="새 버전 있음"'+(state.uiRestart!==null?' disabled aria-busy="true"':'')):'';
+ let html='';
  if(d.execution?.contract!==1)html+=pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl,covered);
  if(!state.holding && state.engineHTML!==html){$('engine-actions').innerHTML=html;state.engineHTML=html;bindHalt();}
  paintInbox(d);
@@ -1011,12 +1026,15 @@ async function refreshOnce() {
  try {
   // Wait for both reads even on failure; a failed quota read must not leave a snapshot in flight.
   const reads=await Promise.all([get('/api/snapshot'),get('/api/quotas')].map(request=>request.then(value=>({value}),error=>({error}))));
+  if(serial===state.serial && reads[0].value) {
+   const revision=reads[0].value.engine.ui_revision;
+   if(state.uiRevision===undefined)state.uiRevision=revision;
+   if(revision!==state.uiRevision){if(!state.reloading){state.reloading=true;location.reload();}return;}
+  }
   for(const read of reads)if(read.error)throw read.error;
   const [{value:snapshot},{value:limits}]=reads;
   if (serial!==state.serial) return;
   if(snapshot.execution?.contract===1 && !acceptExecution(currentProject(),snapshot.execution))return;
-  // The restart button shows only for a newer revision, so a changed ui_revision is the new UI.
-  if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}
   state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
   if(serial===state.serial)closeToast('refresh');
  } catch(error) {if(serial===state.serial)fail(error,'refresh');}
@@ -1498,7 +1516,6 @@ async function writeAction(button) {
  // A second request must not erase observation of the first login's result.
  if(action==='provider-connect' && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
  if(state.writeBusy)return;
- if(state.uiRestart!==null)return;
  state.writeBusy=true;button.disabled=true;
  const goalAction=['goal-stop','goal-start'].includes(action);
  if(goalAction){state.goalPending={goal:button.dataset.goal,action};if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
@@ -1507,7 +1524,6 @@ async function writeAction(button) {
  if(popup)popup.opener=null;
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
-  if(action==='ui-restart'){state.uiRestart=state.snapshot.engine.ui_revision;header(state.snapshot);}
   if(engineAction){closeToast('engine');waitEngine(action,button.dataset.target||'',button);}
   const result=await sendAction(action,button);
   if(result?.url && popup)popup.location=result.url;
@@ -1520,9 +1536,8 @@ async function writeAction(button) {
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
- }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect'){state.loginPending=null;closeToast('login');}if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='provider-connect'){state.loginPending=null;closeToast('login');}if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;
-   if(action==='ui-restart'){button.disabled=state.uiRestart!==null;header(state.snapshot);}
   if(goalAction){state.goalPending=null;if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
  }
 }
@@ -1627,7 +1642,7 @@ $('project-filter').onchange=()=>{state.project=$('project-filter').value;state.
 let fallback, streamOpen=false;
 function syncPolling() {
  const external=screen==='projects' || ['tasks','done'].includes(screen) && (!state.project || state.project!==currentProject());
- const needed=!document.hidden && (!streamOpen || state.uiRestart!==null || external);
+ const needed=!document.hidden && (!streamOpen || external);
  if(!needed){clearInterval(fallback);fallback=null;}
  else if(!fallback)fallback=setInterval(refreshSignal,60000);
 }
@@ -1638,7 +1653,8 @@ function refreshSignal(change=false) {
  return refresh();
 }
 const events=new EventSource('/events');
-events.onopen=()=>{streamOpen=true;syncPolling();if(state.uiRestart!==null)refreshSignal();};
+events.onopen=()=>{streamOpen=true;syncPolling();refreshSignal(true);};
+events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true));
 events.addEventListener('changed',refreshSignal);events.addEventListener('engine',refreshSignal);
 events.onerror=()=>{streamOpen=false;syncPolling();};
 document.addEventListener('visibilitychange',()=>{syncPolling();if(!document.hidden)refreshSignal(true);});

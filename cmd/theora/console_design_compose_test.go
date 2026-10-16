@@ -44,7 +44,7 @@ const editor={input,change:0,composing:false},currentEditor=e=>e===editor;
 let adding=Promise.resolve(),requests=[],status=400;
 const post=async(path,payload)=>{requests.push({path,payload});return {status,error:'test rejection',chat:1,turn:9};};
 const paintFiles=()=>paintSend(),resizeText=()=>paintSend(),reload=async()=>{},navigate=async()=>{},fail=e=>{throw e;};
-`+state+send+`
+`+consoleTextSection(t, d, "let composeDB", "const progress=new Map()")+state+send+`
 for(const value of ['', '  \n\t', 'message']) {
  input.value=value;paintSend();assert.equal(button.hidden,!value.trim(),'conditional send '+JSON.stringify(value));
 }

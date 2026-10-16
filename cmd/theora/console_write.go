@@ -30,6 +30,8 @@ type consoleControl struct {
 	loginError        *consoleLoginError
 	now               func() time.Time
 	enginePID         int
+	uiUpdate          consoleUIUpdate
+	engineState       func(context.Context, string) (consoleRow, error)
 	exit              chan string
 	executable        func() (string, error)
 	start             func(string, []string, string, string) (int, func() error, error)
@@ -48,7 +50,7 @@ type consoleControl struct {
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
 	signals.project = project
-	return &consoleControl{wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{engineState: consoleEngine, wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }

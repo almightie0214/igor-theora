@@ -64,7 +64,7 @@ func TestConsoleGraphSearch(t *testing.T) {
 	header := consoleTextSection(t, js, "function header(", "function runButtons(")
 	requireConsoleText(t, header, `const attrs='class="btn run-toggle" '`, `disabled aria-busy="true"`)
 	requireConsoleSequence(t, header,
-		"let html=e.next_ready || state.uiRestart!==null?V.actionButton(state.uiRestart!==null?'UI 재시작 중…':'UI 재시작'",
+		"let html='';",
 		"html+=pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl,covered)",
 		"$('engine-actions').innerHTML=html")
 }

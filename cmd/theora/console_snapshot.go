@@ -519,7 +519,7 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 			pid, restarting = parent.PID, true
 		}
 	}
-	row := consoleRow{"state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
+	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if raw := state[key]; len(raw) > 0 && string(raw) != "null" {
 			row[key] = raw
@@ -530,10 +530,21 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 		return nil, fmt.Errorf("decode touch_waits: %w", err)
 	}
 	row["touch_waits"] = waits
-	if status == "running" && revision != "" && revision != engine.BinaryRevision() {
-		row["next_ready"] = consoleNextReady(ctx, project, revision)
-	}
+	consoleEngineUpdate(ctx, project, state, row)
 	return row, nil
+}
+
+func consoleEngineUpdate(ctx context.Context, project string, state map[string]json.RawMessage, row consoleRow) {
+	var writer int
+	_ = json.Unmarshal(state["writer_pid"], &writer)
+	if row["state"] != "running" || row["restarting"] == true || writer != row["pid"] {
+		return
+	}
+	if raw := state["rebuild"]; len(raw) > 0 {
+		row["rebuild"] = raw
+	}
+	revision, _ := row["revision"].(string)
+	row["next_ready"] = consoleNextReady(ctx, project, revision)
 }
 
 func consoleNextReady(ctx context.Context, project, revision string) bool {
@@ -544,7 +555,12 @@ func consoleNextReadyFrom(ctx context.Context, project, current, revision string
 	if current == "" || revision == "" || current == revision {
 		return false
 	}
-	if _, err := nextChildBinary(project, nil); err != nil {
+	next, err := nextChildBinary(project, nil)
+	if err != nil {
+		return false
+	}
+	head, ok := engine.BinaryRevisionOf(next)
+	if !ok || head != revision {
 		return false
 	}
 	return exec.CommandContext(ctx, "git", "-C", project, "merge-base", "--is-ancestor", current, revision).Run() == nil

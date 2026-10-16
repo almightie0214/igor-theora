@@ -166,6 +166,7 @@ func TestConsoleUIRestartOnlyMovesForward(t *testing.T) {
 	binary := runtimePath(dir, "new.exe")
 	writeTestFile(t, binary, "binary")
 	writeTestFile(t, runtimePath(dir, "next"), binary)
+	consoleRevisionFile(t, binary, next)
 	ctx := context.Background()
 	if !consoleNextReadyFrom(ctx, dir, old, next) {
 		t.Fatal("new UI not offered")

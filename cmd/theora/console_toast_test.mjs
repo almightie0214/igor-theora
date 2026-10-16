@@ -46,7 +46,7 @@ const button=(action,attrs={})=>{
 const act=async(action,attrs)=>{const b=button(action,attrs);b.click();await flush();b.remove();};
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 await move('/tasks?view=status');clear();
-assert.equal(run('state.writeBusy'),false);assert.equal(run('state.uiRestart'),null);assert.equal(run('state.dragged'),false);
+assert.equal(run('state.writeBusy'),false);assert.equal(run('state.dragged'),false);
 // Real delegated button handler and real account order POST/refresh.
 await act('retro-run');assert.equal(stack().length,0);assert.ok(calls.some(([p])=>p==='/retro/run'));
 await run(`accountDropped({entry:{dataset:{provider:'codex'}},list:{querySelectorAll:()=>[{dataset:{account:'codex-2'}},{dataset:{account:'codex'}}]}},true)`);
@@ -127,23 +127,13 @@ const hb=button('run-halt');await run(`writeAction(document.querySelector('butto
 await advance(60000);assert.match(keyed('engine').textContent,/긴급종료가 아직 끝나지 않았습니다 \(자식 pid 0\)/);hb.remove();clear();
 console.log('PASS 30s/60s engine timeout, next control closes engine only; halt click remains blocked');
 
-// Restart state survives finally, header cache and delayed holding redraw.
-data.snapshot.engine.next_ready=true;data.snapshot.engine.ui_revision='old-ui';await run('refreshOnce()');
-const restart=()=>$('engine-actions').querySelector('[data-action="ui-restart"]');
-const pending=()=>{const b=restart();assert.ok(b.disabled||b.hasAttribute('disabled'));assert.equal(b.getAttribute('aria-busy'),'true');assert.equal(b.textContent,'UI 재시작 중…');};
-const restartWait=deferred();faults.set('/ui/restart',()=>restartWait.promise);
-restart().click();await flush();pending();assert.equal(run('state.writeBusy'),true);
-restartWait.resolve(response({}));await flush();pending();assert.equal(run('state.writeBusy'),false);assert.equal(stack().length,0);
-run('header(state.snapshot);header(state.snapshot)');pending();
-run(`state.holding={button:document.createElement('button'),timer:null};state.engineHTML='different';header(state.snapshot);cancelHalt()`);pending();
-run(`fail(new Error('connection dropped'))`);assert.equal(stack().length,0);
-// The existing changed-revision reload is retained, with an injected reload observer.
-run(`let toastReloads=0;location.reload=()=>toastReloads++`);data.snapshot.engine.ui_revision='new-ui';await run('refreshOnce()');assert.equal(run('toastReloads'),1);
-run('state.uiRestart=null');data.snapshot.engine.ui_revision='old-ui';await run('refreshOnce()');
-faults.set('/ui/restart',()=>bad('restart refused'));restart().click();await flush();
-assert.equal(run('state.uiRestart'),null);assert.equal(restart().textContent,'UI 재시작');assert.notEqual(restart().getAttribute('aria-busy'),'true');assert.ok(!restart().disabled&&!restart().hasAttribute('disabled'));
-assert.equal(stack().length,1);assert.match(stack()[0].textContent,/restart refused/);clear();
-console.log('PASS UI restart pending during POST, success/finally/cache/hold release; suppress errors, reload new revision, failure restores button and shows error');
+// Restart is now observed from SSE and revision, never a header action.
+data.snapshot.engine.next_ready=true;await run('refreshOnce()');
+assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
+run(`events.handlers.ui();`);
+assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
+// Event execution and revision transition are covered by console_restart_test.mjs.
+console.log('PASS UI restart action removed; restart observation covered by TestConsoleRestartJS');
 
 const html=await readFile(new URL('console/index.html',import.meta.url),'utf8'),js=await readFile(new URL('console/console.js',import.meta.url),'utf8');
 assert.doesNotMatch(html,/id="notice"/);assert.doesNotMatch(js,/\$\('notice'\)/);

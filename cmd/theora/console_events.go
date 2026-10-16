@@ -69,6 +69,9 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request) {
 			if bits&2 != 0 {
 				text += "event: engine\ndata:\n\n"
 			}
+			if bits&4 != 0 {
+				text += "event: ui\ndata:\n\n"
+			}
 		}
 		control := http.NewResponseController(w)
 		_ = control.SetWriteDeadline(time.Now().Add(5 * time.Second))

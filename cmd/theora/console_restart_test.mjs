@@ -1,0 +1,146 @@
+// Shipped controllers with isolated HTTP/DOM, clock and IndexedDB boundaries.
+import assert from 'node:assert/strict';
+import {File} from 'node:buffer';
+import {webcrypto} from 'node:crypto';
+import {document as shell,run,flush,move} from './console_project_route_test.mjs';
+const $=id=>shell.getElementById(id),keyed=k=>$('toasts').children.find(n=>n.dataset.toastKey===k);
+await move('/tasks?view=status');
+run(`
+ const restartFetch=fetch,restartData=JSON.parse(JSON.stringify(state.snapshot));
+ let restartFault='',restartNow=0,restartID=0,restartReloads=0;
+ const restartTimers=new Map();
+ setTimeout=(fn,ms)=>{const id=++restartID;restartTimers.set(id,{fn,at:restartNow+ms});return id;};
+ clearTimeout=id=>restartTimers.delete(id);
+ fetch=async(path,opts)=>{
+  if(path===restartFault)return {ok:false,status:503,text:async()=>path+' unavailable'};
+  if(path==='/api/snapshot')return {ok:true,json:async()=>structuredCloneRestart()};
+  return restartFetch(path,opts);
+ };
+ function structuredCloneRestart(){return JSON.parse(JSON.stringify(restartData));}
+ location.reload=()=>restartReloads++;
+`);
+const data=run('restartData');
+const advance=async ms=>{run(`restartNow+=${ms}`);for(const [id,t] of [...run('restartTimers')])if(t.at<=run('restartNow')){run('restartTimers').delete(id);t.fn();}await flush();};
+const refresh=()=>run('refreshOnce()');
+for(const [stage,message] of [['building','새 바이너리 빌드 중'],['ready','빌드 완료. 3분 안에 재시작됩니다.']]){
+ data.engine.rebuild={stage,head:'1234567890'};await refresh();assert.equal(keyed('rebuild').dataset.message,message);assert.equal(keyed('rebuild').getAttribute('role'),'status');
+ await advance(5000);assert.ok(keyed('rebuild'),'status must stay past four seconds');
+}
+data.engine.rebuild=null;await refresh();assert.equal(keyed('rebuild'),undefined);
+data.engine.rebuild={stage:'failed',head:'1234567890',error:'compile failed'};await refresh();
+assert.equal(keyed('rebuild').dataset.message,'빌드 실패 · 12345678 · compile failed');assert.equal(keyed('rebuild').getAttribute('role'),'alert');
+await advance(5000);keyed('rebuild').children[1].onclick();await refresh();assert.equal(keyed('rebuild'),undefined,'dismissed failure must stay closed for same state');
+data.engine.rebuild={...data.engine.rebuild,error:'another compile failure'};await refresh();assert.ok(keyed('rebuild'));
+data.engine.rebuild=null;await refresh();await advance(5000);assert.ok(keyed('rebuild'),'failure stays until replaced or dismissed');
+data.engine.rebuild={stage:'building',head:'new'};await refresh();assert.equal(keyed('rebuild').getAttribute('role'),'status');
+data.engine.rebuild=null;data.engine.state='running';data.engine.restarting=true;await refresh();assert.equal(keyed('engine-restart').dataset.message,'엔진 재시작 중');
+await advance(5000);assert.ok(keyed('engine-restart'));data.engine.restarting=false;await refresh();assert.equal(keyed('engine-restart'),undefined);
+data.engine.restarting=true;data.engine.state='stopped';await refresh();assert.equal(keyed('engine-restart'),undefined);
+run(`toast('ordinary','info','ordinary')`);await advance(3999);assert.ok(keyed('ordinary'));await advance(1);assert.equal(keyed('ordinary'),undefined);
+run(`events.handlers.ui()`);assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
+await refresh();await advance(5000);assert.ok(keyed('ui'),'old revision must retain UI notice');
+for(const fault of ['/api/snapshot','/api/quotas']){
+ run(`restartFault=${JSON.stringify(fault)}`);await refresh();assert.match(keyed('refresh').textContent,/unavailable/);assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
+}
+run(`restartFault='';const restartView=view;view=async()=>{throw Error('render failed');}`);await refresh();assert.match(keyed('refresh').textContent,/render failed/);
+run(`view=restartView`);await refresh();assert.equal(keyed('refresh'),undefined);assert.ok(keyed('ui'));
+data.engine.next_ready=true;await refresh();assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
+// No failed HTTP request is needed to observe a new UI. Focus, dialog and an
+// in-flight send/write cannot postpone the page replacement.
+$('search').focus();const dialog=shell.createElement('dialog');dialog.open=true;shell.body.append(dialog);run('state.writeBusy=true');
+data.engine.ui_revision='new-ui';run(`restartFault='/api/quotas'`);await refresh();await refresh();assert.equal(run('restartReloads'),1);assert.ok(keyed('ui'),'notice was visible before reload');
+console.log('PASS rebuild stages/error retention, restart status, persistent vs 4s notices; ui SSE → old snapshot → new snapshot reloads once despite focus/dialog/write; snapshot/quota/render errors remain errors; no restart button');
+
+const {root,document:doc,Element}=await import('./restart_dom.mjs');
+const {create}=await import('./restart_design.mjs');
+globalThis.File=File;if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
+const createElement=doc.createElement;
+doc.createElement=tag=>{const n=createElement(tag);if(tag==='canvas'){Object.defineProperty(n,'height',{value:0,writable:true});n.getContext=()=>({drawImage(){}});n.toBlob=fn=>fn(new Blob(['image'],{type:'image/png'}));}return n;};
+globalThis.createImageBitmap=async()=>({width:20,height:10,close(){}});
+const records=new Map(),history=[],reads=[];
+let holdRead=false,writeFault=false,openFault=false;
+const database={createObjectStore(){},transaction(_store,mode){
+ const tx={objectStore(){return {get:key=>operation('get',key),put:(v,key)=>operation('put',key,v),delete:key=>operation('delete',key)};}};
+ const operation=(kind,key,value)=>{
+  const request={};const finish=()=>{
+   if(mode==='readwrite'&&writeFault){tx.error=Error('quota');tx.onabort?.();return;}
+   if(kind==='get')request.result=records.has(key)?structuredClone(records.get(key)):undefined;
+   if(kind==='put')records.set(key,structuredClone(value));if(kind==='delete')records.delete(key);
+   history.push([kind,key]);tx.oncomplete?.();
+  };
+  setImmediate(()=>{if(kind==='get'&&holdRead)reads.push(finish);else finish();});return request;
+ };return tx;
+}};
+globalThis.indexedDB={open(name,version){assert.equal(name,'theora-design');assert.equal(version,1);const req={result:database};setImmediate(()=>openFault?req.onerror?.():req.onsuccess?.());return req;}};
+const settle=async()=>{for(let i=0;i<35;i++)await new Promise(r=>setImmediate(r));};
+let nextResult=null,posts=[],errors=[],api;
+const details=new Map();
+const detail=id=>details.get(id)||{chat:{id,queue_paused:false},turns:[]};
+const config={roles:{designer:[{provider:'codex',model:'actual',effort:'high'}]},models:{codex:[],claude:[],xai:[]}};
+const init=()=>create(async path=>{
+ if(path==='/api/design')return {chats:[detail(7).chat,detail(8).chat]};
+ if(path==='/api/settings')return config;if(path==='/api/settings/models')return config.models;
+ return structuredClone(detail(Number(path.split('/').at(-1))));
+},async(path,payload)=>{posts.push({path,payload});const result=nextResult?await nextResult:{status:200,chat:payload.chat||9,turn:99};if(result.status===200){const d=detail(result.chat);d.turns.push({id:result.turn,text:payload.text,answer:'complete',delivery:'done'});details.set(result.chat,d);}return result;},async(path,first)=>{if(first?.current())first.adopt();location.pathname=path;await draw(Number(path.split('/').at(-1)));},e=>errors.push(e),async()=>draw(Number(location.pathname.split('/').at(-1))),()=>0);
+const draw=async id=>{location.pathname=id?'/design/'+id:'/design';await api.draw(root,id||0,'running',()=>true);await settle();};
+const node=id=>doc.getElementById(id),text=()=>node('design-text'),chips=()=>node('design-files').children;
+const input=value=>{text().value=value;text().fire('input');text().oninput();};
+const attach=async(name='picture.png')=>{node('design-file-input').onchange({target:{files:[new File(['image'],name,{type:'image/png'})],value:''}});await settle();};
+const send=()=>{node('design-send').onclick();};
+const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
+api=init();await draw(7);input('chat seven');await attach();
+assert.equal(records.get(7).text,'chat seven');assert.equal(records.get(7).files.length,1,node('design-error').textContent);assert.equal(records.get(7).files[0].blob.type,'image/png');
+await draw(8);input('chat eight');await draw(7);assert.equal(text().value,'chat seven');assert.equal(chips().length,1);assert.ok(chips()[0].querySelector('canvas'),'restored preview');
+// New module/controller lifetime, same IndexedDB, just like reopening the page.
+root.replaceChildren();api=init();await draw(7);assert.equal(text().value,'chat seven');assert.ok(chips()[0].querySelector('canvas'));
+chips()[0].querySelector('[data-remove-file]').onclick();await settle();assert.equal(records.get(7).files.length,0);send();await settle();assert.equal(posts.at(-1).payload.text,'chat seven');assert.equal(records.has(7),false);assert.equal(text().value,'');
+console.log('PASS per-chat immediate text/image save, navigation and fresh-controller restore including preview, remove restored file and send');
+
+// A pending load must not mutate another chat or newer input/files.
+input('saved old');await settle();holdRead=true;await draw(8);await draw(7);input('newer');
+holdRead=false;for(const finish of reads.splice(0))finish();await settle();assert.equal(text().value,'newer');
+holdRead=true;await draw(8);await draw(7);location.pathname='/design/8';await api.draw(root,8,'running',()=>true);
+holdRead=false;for(const finish of reads.splice(0))finish();await settle();assert.equal(text().value,'chat eight');
+console.log('PASS delayed IndexedDB reads cannot replace another chat or newer input');
+
+// First-send acceptance consumes only the captured message and attachments.
+await draw(0);input('first');await attach('first.png');let pending=deferred();nextResult=pending.promise;send();await settle();input('after first');pending.resolve({status:200,chat:9,turn:99});await settle();nextResult=null;
+assert.equal(records.has(0),false);assert.equal(records.get(9).text,'after first');assert.equal(records.get(9).files.length,0);assert.equal(text().value,'after first');
+await draw(7);input('existing');await attach();pending=deferred();nextResult=pending.promise;send();await settle();input('after existing');pending.resolve({status:200,chat:7,turn:100});await settle();nextResult=null;assert.equal(records.get(7).text,'after existing');assert.equal(records.get(7).files.length,0);
+console.log('PASS first send deletes key 0 and moves remaining text to actual id; existing acceptance keeps only remaining draft');
+
+for(const chat of [7,0]){
+ await draw(chat);input('sent while away');await attach();pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);pending.resolve({status:200,chat:chat||10,turn:101});await settle();nextResult=null;
+ assert.equal(text().value,'chat eight');assert.equal(records.has(chat),false);await draw(chat||10);assert.equal(text().value,'');assert.equal(chips().length,0);
+ // Change the origin draft after departing, using another editing session.
+ await draw(chat);input('send this');await attach();pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);input('different stored text');await attach('extra.png');await draw(8);
+ pending.resolve({status:200,chat:chat||11,turn:102});await settle();nextResult=null;
+ if(!chat)assert.equal(records.has(0),false);
+ await draw(chat||11);assert.equal(text().value,'different stored text');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/extra.png/);
+}
+console.log('PASS existing/new sends accepted off-screen consume original text/files, never navigate away; differing later stored text/files remain');
+
+// An identical attachment added after sending is still unsent. Stored blobs
+// have no identity across page loads, so acceptance consumes a multiset.
+await draw(8);input('duplicate image');await attach('same.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(7);await draw(8);await attach('same.png');await draw(7);
+pending.resolve({status:200,chat:8,turn:103});await settle();nextResult=null;await draw(8);assert.equal(chips().length,1);assert.match(chips()[0].textContent,/same.png/);
+console.log('PASS off-screen acceptance consumes only the sent count of identical image blobs');
+input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();
+
+// Queue-message editing is not an unsent draft; closing it is.
+await draw(7);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});
+await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await settle();assert.equal(text().value,'queued original');input('editing queued');await settle();assert.equal(records.has(7),false);
+node('design-edit-cancel').onclick();await settle();assert.equal(records.get(7).text,'editing queued');
+input('');await settle();assert.equal(records.has(7),false);
+console.log('PASS queue edit never persists; edit close persists remaining input; empty draft deletes key');
+
+// Storage is optional: absent/open/write/quota errors are silent and cannot
+// disable normal input, files or sending. No error callback/toast is produced.
+for(const fault of ['absent','open','write']){
+ root.replaceChildren();if(fault==='absent')delete globalThis.indexedDB;
+ else {globalThis.indexedDB={open(){const req={result:database};setImmediate(()=>openFault?req.onerror?.():req.onsuccess?.());return req;}};}
+ openFault=fault==='open';writeFault=fault==='write';api=init();await draw(8);input('storage '+fault);await attach();assert.equal(text().value,'storage '+fault);assert.equal(chips().length,1);send();await settle();assert.equal(posts.at(-1).payload.text,'storage '+fault);assert.equal(text().value,'');assert.equal(chips().length,0);
+}
+assert.deepEqual(errors,[]);
+console.log('PASS missing IndexedDB, open failure and transaction/quota failure preserve live composition/send without toast');
+console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; actual console.js/design.js, isolated DOM/API/IndexedDB, fake clock/bitmap; no operating state or browser layout exercised`);
