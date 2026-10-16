@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -259,9 +260,9 @@ func testExecutionSameID(t *testing.T, a, b *executionScene, local executionCall
 	return local
 }
 
-// Own the same startup lock as coldParentControl while invoking its real
-// support/backup/activation writer. Release stale commands only after the new
-// engine has entered a provider, so an unguarded halt targets an active job.
+// Prepare an active job before the old command's bounded wait. Own the same
+// startup lock as coldParentControl through its real support/backup/activation
+// writer, so an unguarded stale halt still targets an active job.
 func TestExecutionCommandTransition(t *testing.T) {
 	for _, source := range []string{"cli", "telegram"} {
 		t.Run(source, func(t *testing.T) {
@@ -277,6 +278,8 @@ func TestExecutionCommandTransition(t *testing.T) {
 			setEndpointContract(t, project, 0)
 			f := newExecutionScene(t, project, s)
 			seedExecutionScene(t, f, "g2", []string{"later"}, nil)
+			call, childCancel, stop := activeExecutionCommand(t, ctx, f)
+			defer stop()
 			lock, err := lockExecutionControl(ctx, project)
 			if err != nil {
 				t.Fatal(err)
@@ -303,9 +306,6 @@ func TestExecutionCommandTransition(t *testing.T) {
 			if code, err := writeParentControl(ctx, project, []string{"run", "--start"}, opts); code != 0 || err != nil {
 				t.Fatal(code, err)
 			}
-			childCancel, childDone := startComparisonChild(t, f.deps)
-			defer stopComparisonChild(t, childCancel, childDone)
-			call := f.call(t, "g2/later", "implementer")
 			runs, err := s.OpenRuns(ctx, graph.TaskRef{GoalID: "g2", ID: "later"})
 			if err != nil || len(runs) != 1 {
 				t.Fatal(runs, err)
@@ -332,6 +332,47 @@ func TestExecutionCommandTransition(t *testing.T) {
 			checkExecutionForeignRun(t, f, call, runs[0].ID, control.Generation)
 			log("active provider and durable run %d unchanged after child signal check", runs[0].ID)
 		})
+	}
+}
+
+// Hold ticks only after the real provider is active, so activation's reset and
+// subsequent selection cannot be sampled separately by this already-running
+// fixture child. A real cold parent starts its child after both writes.
+func activeExecutionCommand(t *testing.T, ctx context.Context, f *executionScene) (executionCall, context.CancelFunc, func()) {
+	if _, err := controlRun(ctx, f.store, f.deps.ProjectPath, "invalid-test-address", "start", ""); err != nil {
+		t.Fatal(err)
+	}
+	pause, paused, release := make(chan struct{}), make(chan struct{}, 1), make(chan struct{})
+	f.deps.AfterTick = func() {
+		select {
+		case <-pause:
+			select {
+			case paused <- struct{}{}:
+			default:
+			}
+			<-release
+		default:
+		}
+	}
+	cancel, done := startComparisonChild(t, f.deps)
+	released := false
+	letTick := func() {
+		if !released {
+			released = true
+			close(release)
+		}
+	}
+	t.Cleanup(letTick)
+	call := f.call(t, "g2/later", "implementer")
+	close(pause)
+	select {
+	case <-paused:
+	case <-ctx.Done():
+		t.Fatal("active child did not reach tick boundary", ctx.Err())
+	}
+	return call, cancel, func() {
+		letTick()
+		stopComparisonChild(t, cancel, done)
 	}
 }
 
@@ -371,7 +412,7 @@ func awaitStaleExecutionCommand(t *testing.T, ctx context.Context, done <-chan o
 	stack := make([]byte, 1<<20)
 	for {
 		for _, trace := range strings.Split(string(stack[:runtime.Stack(stack, true)]), "goroutine ") {
-			if strings.Contains(trace, ".controlRun(") && strings.Contains(trace, ".lockExecutionControl(") {
+			if strings.Contains(trace, ".controlRun(") && strings.Contains(trace, ".lockExecutionControl(") && strings.Contains(trace, ".clock.Wait(") {
 				return
 			}
 		}
@@ -383,6 +424,214 @@ func awaitStaleExecutionCommand(t *testing.T, ctx context.Context, done <-chan o
 		if err := (clock{}).Wait(ctx, time.Millisecond); err != nil {
 			t.Fatal("command never reached contract boundary after contract-0 read", err)
 		}
+	}
+}
+
+// The fixed file is independent of its contents and survives normal release.
+func TestExecutionControlLockFile(t *testing.T) {
+	project := t.TempDir()
+	path := filepath.Join(project, ".theora", "data", "execution-control.lock")
+	writeTestFile(t, path, "not a PID\n")
+	before, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := lockExecutionControl(context.Background(), project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := closeExecutionControl(lock); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.Stat(path)
+	if err != nil || !os.SameFile(before, after) {
+		t.Fatal("release replaced or removed the fixed file", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != "not a PID\n" {
+		t.Fatal("lock interpreted or rewrote file contents", string(data), err)
+	}
+	lock, err = lockExecutionControl(context.Background(), project)
+	if err != nil {
+		t.Fatal("released OS lock cannot be acquired", err)
+	}
+	if err := closeExecutionControl(lock); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecutionControlLockCanceled(t *testing.T) {
+	t.Run("waiting", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		project, s := executionTestProject(t)
+		setEndpointContract(t, project, 0)
+		owner, _ := holdExecutionControl(t, ctx, project)
+		before := projectDBImage(t, project)
+		f := &executionScene{store: s}
+		f.deps.ProjectPath = project
+		done := staleExecutionCommand(ctx, "cli", f)
+		t.Cleanup(func() {
+			cancel()
+			select {
+			case <-done:
+			case <-time.After(5 * time.Second):
+				t.Error("canceled contender did not finish")
+			}
+		})
+		awaitStaleExecutionCommand(t, ctx, done)
+		cancel()
+		select {
+		case result := <-done:
+			if result.code != 1 || !strings.Contains(result.text, context.Canceled.Error()) {
+				t.Fatal("cancellation was not propagated", result)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("contender ignored cancellation")
+		}
+		checkExecutionLockOwner(t, owner)
+		if before != projectDBImage(t, project) {
+			t.Fatal("canceled command changed the database")
+		}
+		if _, err := os.Stat(runtimePath(project, "halt")); !os.IsNotExist(err) {
+			t.Fatal("canceled command emitted halt", err)
+		}
+	})
+	t.Run("available", func(t *testing.T) {
+		project := t.TempDir()
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		lock, err := lockExecutionControl(ctx, project)
+		if lock != nil {
+			t.Error("canceled request acquired an available lock")
+			if failure := closeExecutionControl(lock); failure != nil {
+				t.Error(failure)
+			}
+		}
+		if !errors.Is(err, context.Canceled) {
+			t.Fatal("cancellation was not propagated", err)
+		}
+		path := filepath.Join(project, ".theora", "data", "execution-control.lock")
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatal("canceled request left a lock", err)
+		}
+	})
+}
+
+func TestExecutionControlLockBusy(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	project := t.TempDir()
+	owner, _ := holdExecutionControl(t, ctx, project)
+	started := time.Now()
+	lock, err := lockExecutionControl(ctx, project)
+	if lock != nil {
+		if failure := closeExecutionControl(lock); failure != nil {
+			t.Error(failure)
+		}
+		t.Fatal("busy lock was acquired")
+	}
+	if !errors.Is(err, context.DeadlineExceeded) || !strings.Contains(err.Error(), "execution contract control is busy; retry /execution") {
+		t.Fatal("busy deadline was not propagated", err)
+	}
+	if time.Since(started) < 5*time.Second || ctx.Err() != nil {
+		t.Fatal("lock did not use its own five-second bound", time.Since(started), ctx.Err())
+	}
+	checkExecutionLockOwner(t, owner)
+}
+
+func TestExecutionControlLockInvalidPath(t *testing.T) {
+	for _, part := range []string{"project", ".theora", "data"} {
+		t.Run(part, func(t *testing.T) {
+			project := filepath.Join(t.TempDir(), "project")
+			blocked := project
+			if part != "project" {
+				blocked = filepath.Join(project, ".theora")
+			}
+			if part == "data" {
+				blocked = filepath.Join(blocked, "data")
+			}
+			writeTestFile(t, blocked, "not a directory")
+			lock, err := lockExecutionControl(context.Background(), project)
+			if lock != nil {
+				if failure := closeExecutionControl(lock); failure != nil {
+					t.Error(failure)
+				}
+				t.Fatal("invalid path acquired a lock")
+			}
+			var pathErr *os.PathError
+			if !errors.As(err, &pathErr) || strings.Contains(err.Error(), "control is busy") {
+				t.Fatal("file error was hidden as contention", err)
+			}
+			data, readErr := os.ReadFile(blocked)
+			if readErr != nil || string(data) != "not a directory" {
+				t.Fatal("invalid path was altered", string(data), readErr)
+			}
+			t.Logf("file error propagated: %v", err)
+		})
+	}
+	t.Run("lock-directory", func(t *testing.T) {
+		project := t.TempDir()
+		path := filepath.Join(project, ".theora", "data", "execution-control.lock")
+		writeTestFile(t, filepath.Join(path, "marker"), "unchanged")
+		lock, err := lockExecutionControl(context.Background(), project)
+		if lock != nil {
+			if failure := closeExecutionControl(lock); failure != nil {
+				t.Error(failure)
+			}
+			t.Fatal("directory acquired a file lock")
+		}
+		var pathErr *os.PathError
+		if !errors.As(err, &pathErr) || strings.Contains(err.Error(), "control is busy") {
+			t.Fatal("open error was hidden as contention", err)
+		}
+		data, readErr := os.ReadFile(filepath.Join(path, "marker"))
+		if readErr != nil || string(data) != "unchanged" {
+			t.Fatal("open failure altered the path", string(data), readErr)
+		}
+		t.Logf("open error propagated: %v", err)
+	})
+}
+
+func holdExecutionControl(t *testing.T, ctx context.Context, project string) (*os.File, func()) {
+	lock, err := lockExecutionControl(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closed := false
+	release := func() {
+		if !closed {
+			closed = true
+			if err := closeExecutionControl(lock); err != nil {
+				t.Error(err)
+			}
+		}
+	}
+	t.Cleanup(release)
+	return lock, release
+}
+
+func checkExecutionLockOwner(t *testing.T, owner *os.File) {
+	file, err := owner.Stat()
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, err := os.Stat(owner.Name())
+	if err != nil || !os.SameFile(file, path) {
+		t.Fatal("live owner's lock was replaced", err)
+	}
+	contender, err := os.OpenFile(owner.Name(), os.O_RDWR, 0600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if err := contender.Close(); err != nil {
+			t.Error(err)
+		}
+	}()
+	acquired, err := tryExecutionControlLock(contender)
+	if err != nil || acquired {
+		t.Fatal("live owner's OS lock was lost", acquired, err)
 	}
 }
 

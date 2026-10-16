@@ -124,47 +124,46 @@ func checkExecutionBinary(ctx context.Context, binary string, contract int, opts
 // Serialize cold activation with old control writes, signals and process launch.
 // run.lock cannot serve this purpose: a running child owns it while receiving
 // control requests. The bounded wait also lets a console-launched parent wait
-// until its launching request has returned. Dead owners use acquireLock's PID check.
-func lockExecutionControl(ctx context.Context, project string) (*os.File, error) {
+// until its launching request has returned. The OS releases dead owners' locks.
+func lockExecutionControl(ctx context.Context, project string) (result *os.File, err error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("lock execution control: %w", err)
+	}
 	path := filepath.Join(project, ".theora", "data", "execution-control.lock")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		return nil, err
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
+	lock, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if result == nil {
+			err = errors.Join(err, lock.Close())
+		}
+	}()
 	for {
-		lock, err := acquireLock(path)
-		if err == nil {
-			if _, err := fmt.Fprint(lock, os.Getpid()); err != nil {
-				return nil, errors.Join(err, closeExecutionControl(lock))
-			}
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("lock execution control: %w", err)
+		}
+		acquired, err := tryExecutionControlLock(lock)
+		if err != nil {
+			return nil, fmt.Errorf("lock execution control: %w", err)
+		}
+		if acquired {
 			return lock, nil
 		}
-		if !errors.Is(err, os.ErrExist) {
-			return nil, err
-		}
-		if err := (clock{}).Wait(ctx, 10*time.Millisecond); err != nil {
+		if err := (clock{}).Wait(ctx, 100*time.Millisecond); err != nil {
 			return nil, fmt.Errorf("execution contract control is busy; retry /execution: %w", err)
 		}
 	}
 }
 
-// A waiter briefly opens the PID file while checking its owner. On Windows
-// that read can delay deletion even after the owner closes its own handle.
-// Keep ownership until removal succeeds; permanent failures remain errors.
+// Keep the fixed file: deleting it could split ownership between different files.
 func closeExecutionControl(lock *os.File) error {
-	closeErr := lock.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-	for {
-		err := os.Remove(lock.Name())
-		if err == nil {
-			return closeErr
-		}
-		if waitErr := (clock{}).Wait(ctx, 10*time.Millisecond); waitErr != nil {
-			return errors.Join(closeErr, err, waitErr)
-		}
-	}
+	return errors.Join(unlockExecutionControl(lock), lock.Close())
 }
 
 type executionControlChanged struct{}
