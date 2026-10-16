@@ -117,7 +117,7 @@ export function bindTips(doc) {
  const win=doc.defaultView;
  if(!win?.MutationObserver)return;
  const tip=doc.createElement('div');tip.id='control-tip';tip.className='control-tip';tip.setAttribute('role','tooltip');tip.setAttribute('popover','manual');doc.body.append(tip);
- let target=null,timer=null;
+ let target=null,timer=null,pending=null;
  const label=el=>el.getAttribute('aria-label')||el.dataset.tip||el.getAttribute('title')||'';
  function prepare(el,attribute='') {
   if(!el.matches('button,[data-tip]'))return;
@@ -133,7 +133,7 @@ export function bindTips(doc) {
   }
  }
  function hide() {
-  clearTimeout(timer);timer=null;
+  clearTimeout(timer);timer=null;pending=null;
   if(target){const ids=(target.getAttribute('aria-describedby')||'').split(' ').filter(id=>id&&id!==tip.id);if(ids.length)target.setAttribute('aria-describedby',ids.join(' '));else target.removeAttribute('aria-describedby');}
   target=null;if(tip.matches(':popover-open'))tip.hidePopover();
  }
@@ -159,14 +159,17 @@ export function bindTips(doc) {
   if(target&&(!target.isConnected||target.hidden))hide();
   else if(target&&tip.textContent!==label(target))show(target);
  }).observe(doc.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','title','data-tip','hidden']});
- doc.addEventListener('pointerover',event=>{const el=control(event);if(!el||el.contains(event.relatedTarget))return;hide();timer=win.setTimeout(()=>show(el),300);});
- doc.addEventListener('pointerout',event=>{const el=control(event);if(el&&!el.contains(event.relatedTarget))hide();});
- doc.addEventListener('focusin',event=>{const el=control(event);if(el)show(el);else hide();});
- for(const name of ['focusout','pointerdown'])doc.addEventListener(name,hide);
+ doc.addEventListener('pointerover',event=>{const el=control(event);if(!el||el.contains(event.relatedTarget))return;hide();pending=el;timer=win.setTimeout(()=>{pending=null;show(el);},300);});
+ doc.addEventListener('pointerout',event=>{const el=control(event);if(el&&(el===target||el===pending)&&!el.contains(event.relatedTarget))hide();});
+ doc.addEventListener('focusin',event=>{const el=control(event);if(el)show(el);else if(target)hide();});
+ doc.addEventListener('focusout',event=>{const el=event.target.closest?.('button.icon-btn,[data-tip]');if(el&&(el===target||el===pending))hide();});
+ doc.addEventListener('pointerdown',event=>{if(target||pending)hide();});
  // Reading a timestamp must not activate its surrounding row, link or button.
  doc.addEventListener('click',event=>{const el=event.target.closest('time[data-tip]');if(el){event.preventDefault();event.stopPropagation();el.focus();show(el);}},true);
- doc.addEventListener('keydown',event=>{if(event.key==='Escape')hide();});
- doc.addEventListener('scroll',hide,true);win.addEventListener('resize',hide);
+ doc.addEventListener('keydown',event=>{if(event.key==='Escape'&&(target||pending))hide();});
+ // A reflow while the pointer is still entering must not cancel the delay.
+ const hideShown=()=>{if(target)hide();};
+ doc.addEventListener('scroll',hideShown,true);win.addEventListener('resize',hideShown);
 }
 export const statusNames={pending:'대기',ready:'준비',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘',stopped:'정지',succeeded:'완료',failed:'실패',cancelled:'취소됨',completed:'완료',interrupted:'중단됨',open:'열림',draining:'정지 중',starting:'시작 중',idle:'대기'};
 export const roleNames={designer:'설계자',implementer:'구현자',reviewer:'검토자',maestro:'조율자',briefer:'보고자',curator:'정리자',retro:'회고자'};
@@ -477,7 +480,7 @@ export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
  const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>{
   const task=(d.goal_tasks||d.tasks||[]).find(t=>t.project===p.id && t.goal===g.id);
-  return `<tr id="project-goal-${esc(g.id)}"><td>${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}</td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${progress(g.total,g.done)}</td></tr>`;
+  return `<tr id="project-goal-${esc(g.id)}"><td><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></span></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${progress(g.total,g.done)}</td></tr>`;
  }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
  return `<h2 data-user>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${progress(total,done)}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }

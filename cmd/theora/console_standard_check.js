@@ -297,6 +297,7 @@ async function tipEvents(){
  try{
   await wait(()=>el.dataset.tip);equal(el.getAttribute('aria-label'),'단축 동작 (Ctrl+Enter)','title-only accessible name');check(!el.hasAttribute('title'),'title-only duplicate tooltip');
   el.dispatchEvent(new (w().PointerEvent)('pointerover',{bubbles:true,pointerType:'mouse'}));
+  d().dispatchEvent(new (w().Event)('scroll'));w().dispatchEvent(new (w().Event)('resize'));
   await new Promise(resolve=>setTimeout(resolve,150));check(!visible(tip()),'hover tooltip before delay');
   await wait(()=>visible(tip()));equal(tip().textContent,el.getAttribute('aria-label'),'hover tooltip');check(tip().querySelector('kbd'),'dim shortcut missing');
   check(Number(w().getComputedStyle(tip().querySelector('kbd')).opacity)<1,'shortcut not muted');

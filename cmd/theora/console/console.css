@@ -761,6 +761,9 @@ header{height:auto;min-height:40px;padding-top:5px;padding-bottom:5px}
 .goal-group-actions:has(.bulk-execution){flex-wrap:nowrap}
 .task-table .group .goal-group-actions{min-height:31px}
 .goal-table td>strong{display:block;overflow:hidden;text-overflow:ellipsis}
+.goal-line{display:flex;align-items:center;gap:6px;min-width:0}
+.goal-line>*{min-width:0;flex:0 1 auto}
+.goal-line>small{flex:1 1 0;color:var(--muted)}
 .run-table td>br{display:none}
 .run-table td>small{margin-left:6px}
 .run-table table{table-layout:fixed;min-width:760px}
