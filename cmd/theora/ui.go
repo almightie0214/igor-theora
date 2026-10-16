@@ -136,6 +136,8 @@ func uiRead(w http.ResponseWriter, r *http.Request, s *store.Store, project stri
 	parts := strings.Split(strings.TrimPrefix(r.URL.Path, "/"), "/")
 	switch {
 	case r.URL.Path == "/run":
+		// Advertise the server's old-control protection, not the project's DB phase.
+		w.Header().Set("Theora-Execution-Control", "1")
 		output.WriteString(uiRunState(project))
 	case (len(parts) == 1 || len(parts) == 2 && parts[1] != "") && (parts[0] == "status" || parts[0] == "usage"):
 		err = uiTableOutput(r.Context(), s, parts, &output, project)

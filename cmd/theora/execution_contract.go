@@ -212,6 +212,9 @@ func coldParentControl(ctx context.Context, project string, args []string, opts 
 	if err := checkParent(project); err != nil {
 		return 1, err
 	}
+	if err := checkParentUIExecution(ctx, project, opts); err != nil {
+		return 1, err
+	}
 	if code, err := writeParentControl(ctx, project, args, opts); err != nil {
 		return code, err
 	}

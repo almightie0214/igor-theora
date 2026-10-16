@@ -9,11 +9,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestExecutionParentSharesUI(t *testing.T) {
@@ -22,6 +24,7 @@ func TestExecutionParentSharesUI(t *testing.T) {
 		if r.URL.Path != "/run" {
 			t.Error(r.URL.Path)
 		}
+		w.Header().Set("Theora-Execution-Control", "1")
 		fmt.Fprint(w, "another project's console")
 	}))
 	defer server.Close()
@@ -41,6 +44,129 @@ func TestExecutionParentSharesUI(t *testing.T) {
 	log("two project parents reused one responding shared UI without local ui.pid; duplicate starts=0")
 }
 
+func TestExecutionParentUITransition(t *testing.T) {
+	for _, contract := range []int{0, 1} {
+		t.Run(fmt.Sprint(contract), func(t *testing.T) {
+			ctx := context.Background()
+			project, s := executionTestProject(t)
+			setEndpointContract(t, project, contract)
+			seedTask(t, s)
+			if _, err := s.SetRunControl(ctx, store.RunControl{Mode: store.ControlUntil, Target: "g"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			// A preparation UI stays alive after its engine exits. Its /run
+			// response predates the old-control protection capability marker.
+			old := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/run" {
+					t.Error("parent sent write to preparation console", r.Method, r.URL.Path)
+				}
+				fmt.Fprint(w, "stopped")
+			}))
+			defer old.Close()
+			opts := parentTestOptions("supported-binary", io.Discard, io.Discard)
+			starts, launches := 0, 0
+			opts.ui = &parentUIOptions{address: old.URL, start: func(string, string, string, string) (int, func() error, error) {
+				starts++
+				return 0, func() error { return nil }, nil
+			}}
+			opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) { launches++; return 0, nil }
+			before := projectDBImage(t, project)
+			code, err := runParent(ctx, config.Default(project, ""), []string{"run", "--start"}, opts)
+			backups, globErr := filepath.Glob(filepath.Join(project, ".theora", "backups", "*.sqlite3"))
+			if code != 1 || err == nil || !strings.Contains(err.Error(), "UI") || !strings.Contains(err.Error(), "restart") || starts != 0 || launches != 0 || before != projectDBImage(t, project) || globErr != nil || len(backups) != 0 {
+				t.Fatal("unsafe UI allowed cold start effects", code, err, starts, launches, backups, globErr)
+			}
+			if _, err := os.Stat(runtimePath(project, "halt")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatal("halt changed on refused transition", err)
+			}
+			t.Logf("contract %d with live preparation UI: exit 1, restart guidance; DB/mode/target unchanged, no backup/halt/UI start/child launch", contract)
+			old.Close() // Operator restarts only the shared UI with the new binary.
+			checkParentUIUpgrade(t, project, s, opts)
+			if starts != 0 || launches != 1 {
+				t.Fatal("supported UI not reused", starts, launches)
+			}
+		})
+	}
+}
+
+func TestExecutionParentUIRejectsUnknown(t *testing.T) {
+	for _, kind := range []string{"preparing", "error", "redirect", "unresponsive"} {
+		t.Run(kind, func(t *testing.T) {
+			project, s := executionTestProject(t)
+			setEndpointContract(t, project, 0)
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Theora-Execution-Control", "1")
+				switch kind {
+				case "preparing":
+					w.Header().Set("Theora-Execution-Control", "0")
+				case "error":
+					w.WriteHeader(500)
+				case "redirect":
+					w.Header().Set("Location", "/run")
+					w.WriteHeader(302)
+				case "unresponsive":
+					<-r.Context().Done()
+				}
+			}))
+			defer server.Close()
+			opts := parentTestOptions("supported-binary", io.Discard, io.Discard)
+			opts.ui.address = server.URL
+			opts.launch = func(string, []string, parentOptions, *childStderr) (int, error) {
+				t.Error("unverified UI allowed child launch")
+				return 0, nil
+			}
+			before := projectDBImage(t, project)
+			code, err := runParent(context.Background(), config.Default(project, ""), []string{"run"}, opts)
+			ctl, readErr := s.ExecutionControl(context.Background())
+			if code != 1 || err == nil || readErr != nil || ctl.Contract != 0 || before != projectDBImage(t, project) {
+				t.Fatal(kind, code, err, ctl, readErr)
+			}
+			t.Logf("%s shared UI: rejected before activation; contract 0 and DB unchanged", kind)
+		})
+	}
+}
+
+func checkParentUIUpgrade(t *testing.T, project string, s *store.Store, opts parentOptions) {
+	ctx := context.Background()
+	control := newConsoleControl(ctx, project, "127.0.0.1:1", newConsoleSignals())
+	control.start = func(string, []string, string, string) (int, func() error, error) {
+		t.Error("old endpoint launched engine")
+		return 0, func() error { return nil }, nil
+	}
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.Handler = uiHandlerControl(s, project, server.Listener.Addr().String(), control.wake, nil, control)
+	server.Start()
+	defer server.Close()
+	opts.ui.address = server.URL
+	code, err := runParent(ctx, config.Default(project, ""), []string{"run"}, opts)
+	ctl, readErr := s.ExecutionControl(ctx)
+	if code != 0 || err != nil || readErr != nil || ctl.Contract != 1 {
+		t.Fatal("supported shared UI prevented activation", code, err, ctl, readErr)
+	}
+	for _, action := range []string{"start", "stop", "until", "halt", "engine"} {
+		path, body := "/run/control", fmt.Sprintf(`{"action":%q}`, action)
+		if action == "until" {
+			body = `{"action":"until","target":"g"}`
+		} else if action == "engine" {
+			path, body = "/engine/start", `{}`
+		}
+		before := projectDBImage(t, project)
+		resp, err := http.Post(server.URL+path, "application/json", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != 409 || !strings.Contains(string(data), "/execution") || before != projectDBImage(t, project) {
+			t.Fatal(action, resp.StatusCode, string(data), err)
+		}
+		if _, err := os.Stat(runtimePath(project, "halt")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("old control wrote halt", err)
+		}
+	}
+	t.Log("after UI upgrade: cold start succeeded with contract 1; old start/stop/until/halt/engine endpoints HTTP 409, DB and halt unchanged")
+}
+
 func TestRunParentStartsUIWhenAbsent(t *testing.T) {
 	t.Parallel()
 	for _, kind := range []string{"absent", "alive", "stale", "no-http", "start-fails"} {
@@ -56,6 +182,7 @@ func checkParentUIStart(t *testing.T, kind string) {
 		if r.URL.Path != "/run" {
 			t.Error(r.URL.Path)
 		}
+		w.Header().Set("Theora-Execution-Control", "1")
 		fmt.Fprint(w, "stopped")
 	}))
 	defer server.Close()
