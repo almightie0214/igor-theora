@@ -685,7 +685,7 @@ func TestConsoleCompareRefreshWiring(t *testing.T) {
 	js := mustConsoleAsset(t, "console.js")
 	draw := consoleTextSection(t, js, "async function drawCompare(", "async function compareDialog(")
 	requireConsoleSequence(t, draw, "await get(report?'/api'+path:'/api/compare')", "serial!==state.serial || path!==route", "state.compareData=data;paintCompare()")
-	requireConsoleSequence(t, draw, "const wrap=$('content-wrap'), top=wrap.scrollTop", "$('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData)", "$('page-tools').replaceChildren(tools)", "wrap.scrollTop=top")
+	requireConsoleSequence(t, draw, "const wrap=$('content-wrap'), top=wrap.scrollTop", "$('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData)", "$('content').querySelector('[data-action=\"compare-new\"]').remove()", "$('page-tools').hidden=false", "$('page-tools').innerHTML=toolbarAction('비교 만들기','compare-new')", "wrap.scrollTop=top")
 	requireConsoleText(t, js, "await view(serial)", "events.addEventListener('changed',refreshSignal)", "events.addEventListener('engine',refreshSignal)", "state.goalPending={goal:button.dataset.goal,action};if(screen==='compare')paintCompare()", "state.goalPending=null;if(screen==='compare')paintCompare()")
 	requireConsoleText(t, js, "event.target.closest('tr[data-compare]')", "navigate('/compare/report/'+compare.dataset.compare)", "tr[data-project],[data-quota],tr[data-compare]")
 }
