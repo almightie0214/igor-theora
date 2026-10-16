@@ -8,6 +8,11 @@ import (
 )
 
 func (e *Engine) maestroTarget(ctx context.Context, task graph.Task, runs []store.Run) (*maestroCandidate, error) {
+	if e.consultOn {
+		if c, err := e.consultTarget(ctx, task, runs); c != nil || err != nil {
+			return c, err
+		}
+	}
 	messages, err := e.deps.Store.OperatorMessages(ctx, ref(task))
 	if err != nil {
 		return nil, err
