@@ -107,6 +107,16 @@ function transitions(){
  void d().body.offsetWidth;
 }
 async function controlsAndStates(){
+ const handle=all('.column-size').find(visible);
+ if(handle){
+  handle.focus({preventScroll:true});await transitions();
+  check(d().activeElement===handle&&handle.matches(':focus-visible'),'column separator did not receive visible focus');
+  const style=w().getComputedStyle(handle);
+  equal(style.outlineWidth,'2px','column separator focus width');equal(style.outlineStyle,'solid','column separator focus style');
+  colorEqual(style.outlineColor,probe('color','var(--accent)'),'column separator focus color');equal(style.outlineOffset,'2px','column separator focus offset');
+  appearance();handle.blur();await transitions();
+ }
+ bulkButtons();
  for(const el of all('tr.selected,.graph-node.selected,#sidebar a.active,.settings-nav a.active,.design-chat.active,#quota-list .quota-account.selected').filter(visible))selectedStyle(el);
  for(const el of all('.icon-btn').filter(visible)){
   const r=el.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(el)+' icon button: '+r.width+'×'+r.height);
@@ -120,6 +130,17 @@ async function controlsAndStates(){
   input.blur();await transitions();
  }
 }
+function bulkButtons(){
+ for(const button of all('.bulk-execution button:not(.execution-icon)').filter(visible))equal(button.getBoundingClientRect().height,28,selector(button)+' bulk button height');
+ const button=all('#goal-data .bulk-execution button:not(.execution-icon)').find(visible);
+ if(!button)return;
+ const text=button.textContent,width=button.style.width;
+ try{
+  button.textContent='긴 동작 문구가 여러 줄로 표시되어도 글자를 자르지 않습니다';button.style.width='80px';
+  check(button.getBoundingClientRect().height>28&&button.scrollHeight<=button.clientHeight+1&&button.scrollWidth<=button.clientWidth+1,'goal bulk button must grow for wrapped text');
+  appearance();
+ }finally{button.textContent=text;button.style.width=width;}
+}
 async function hoverStates(){
  // Preserve CSSOM source order and specificity; only replace the pseudo-class.
  // Remote debugging is deliberately not used to synthesize a pointer.
@@ -129,7 +150,8 @@ async function hoverStates(){
   changes.push({sheet,i,text});sheet.deleteRule(i);sheet.insertRule(text.replaceAll(':hover','.standard-hover'),i);
  }
  const targets=all('tr[data-task],.graph-node,#sidebar nav a,#project-list a,#quota-list .quota-account').filter(visible);
- for(const el of targets)el.classList.add('standard-hover');
+ const handles=all('.column-size').filter(visible);
+ for(const el of [...targets,...handles])el.classList.add('standard-hover');
  try{
   await transitions();
   for(const el of targets){
@@ -139,8 +161,9 @@ async function hoverStates(){
     for(const meta of [...el.querySelectorAll('small,.muted,.mono,.subtext,time')].filter(visible))colorEqual(w().getComputedStyle(meta).color,probe('color','var(--text-sub)'),selector(meta)+' hover meta');
    }
   }
+  appearance();
  }finally{
-  for(const el of targets)el.classList.remove('standard-hover');
+  for(const el of [...targets,...handles])el.classList.remove('standard-hover');
   for(const {sheet,i,text} of changes){sheet.deleteRule(i);sheet.insertRule(text,i);}
  }
  await transitions();
@@ -178,12 +201,16 @@ async function tab(button,ready){screen+=' '+button;$(button).click();await wait
 try{
  await visit('/tasks?view=status','#board tr[data-task]');
  const project=$('#project-filter').options[1].value;
+ const contractProject=[...$('#project-filter').options].find(option=>option.textContent.includes('🧪 프로젝트'))?.value;
+ check(contractProject,'contract 1 project fixture missing');
  await visit('/tasks?project='+encodeURIComponent(project),'#board tr[data-task]');
  await visit('/task/ui/running','#detail-log .run-heading');
  check(all('#detail-log .run-heading').length===2,'fixture must show both runs');
  check(all('#detail-log .event').length>=10,'fixture log events missing');
  await tab('[data-detail-tab=task]','#detail-overview .task-brief');
  await tab('[data-detail-tab=goal]','#goal-data');
+ await visit('/task/g/t?source='+encodeURIComponent(contractProject),'#detail-overview .task-brief');
+ await tab('[data-detail-tab=goal]','#goal-data .bulk-execution button[data-execution-scope=goal]:not(.execution-icon)');
  await visit('/tasks?view=goals','#goal-board');
  await visit('/tasks?view=graph','.graph-node');
  await visit('/done?view=goals','.done-table');

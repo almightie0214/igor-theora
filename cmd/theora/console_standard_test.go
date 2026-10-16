@@ -27,6 +27,7 @@ func TestConsoleStandard(t *testing.T) {
 	}
 	configProject(t, extra)
 	consoleSourceFixture(t, extra, "다른 프로젝트의 Goal")
+	projectionSQL(t, extra, "INSERT INTO run_control(id,mode,target,execution_contract,auto_start) VALUES(1,'stopped','',1,0) ON CONFLICT(id) DO UPDATE SET execution_contract=1,auto_start=0")
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: extra, Branch: "main"}})
 	script, err := os.ReadFile(filepath.Join(consoleModuleDir(t, "console_standard_check.js"), "console_standard_check.js"))
 	if err != nil {
@@ -149,7 +150,7 @@ func runStandardBrowser(t *testing.T, ctx context.Context, browser, origin strin
 		Height  int    `json:"height"`
 		Screens int    `json:"screens"`
 	}
-	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 38 {
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 42 {
 		t.Fatalf("standard check failed: %v %s", err, raw)
 	}
 }

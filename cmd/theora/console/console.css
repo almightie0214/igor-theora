@@ -192,7 +192,6 @@ header{container-type:inline-size;position:sticky;top:0;z-index:2;min-height:46p
 .task-table th:has(.column-size){padding-right:16px}
 .column-size{position:absolute;right:0;top:0;width:12px;height:100%;cursor:col-resize;touch-action:none;user-select:none}
 .column-size::after{content:"";position:absolute;right:3px;top:6px;bottom:6px;border-right:1px solid var(--line)}
-.column-size:is(:hover,:focus-visible)::after{border-color:var(--accent)}
 .column-size:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .task-table td{overflow:hidden;white-space:nowrap}
 .task-table small{display:block}
@@ -424,7 +423,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 #project-filter,#search,#filters .segments,#filters .btn,#filters button{height:28px;min-height:28px;border-color:var(--line);border-radius:6px}
 #filters .segments button{height:24px;min-height:0}
 .bulk-execution{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:100%}
-.bulk-execution button,tr.group .bulk-execution button{width:auto;flex:none;min-height:28px;height:auto;padding:4px 8px;border:1px solid var(--line);background:var(--bg);font-weight:400;touch-action:manipulation}
+.bulk-execution button,tr.group .bulk-execution button{width:auto;max-width:100%;flex:none;min-height:28px;height:auto;padding:3px 8px;border:1px solid var(--line);background:var(--bg);font-weight:400;white-space:normal;overflow-wrap:anywhere;touch-action:manipulation}
 .bulk-execution button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .bulk-execution small{white-space:normal;overflow-wrap:anywhere}
 .bulk-execution .error-text{flex-basis:100%}
