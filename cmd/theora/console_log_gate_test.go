@@ -324,7 +324,7 @@ func TestConsoleLogNestedSections(t *testing.T) {
 	requireConsoleText(t, row, "const next=section.querySelector(':scope>.event-waiting')||section.querySelector(':scope>.run-nested');section.insertBefore(line,next);")
 	model := consoleScriptRange(t, script, "function appendModelEvent(", "function appendLogEvent(")
 	requireConsoleText(t, model, "section.insertBefore(waiting,section.querySelector(':scope>.run-nested'))")
-	requireConsoleText(t, style, ".run-nested{margin-left:12px;border-left:1px solid var(--line)}", ".run-nested-heading{padding:6px 8px;color:var(--muted);border-left:3px solid var(--line);overflow-wrap:anywhere}")
+	requireConsoleText(t, style, ".run-nested{margin-left:12px;border-left:1px solid var(--line)}", ".run-nested-heading{padding:6px 8px;color:var(--muted);overflow-wrap:anywhere}")
 	nested := style[strings.Index(style, ".run-nested-heading{"):]
 	if strings.Contains(nested[:strings.Index(nested, "}")], "sticky") {
 		t.Fatal("nested heading must not stick")
