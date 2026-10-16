@@ -26,9 +26,8 @@ func compactionSpec(t *testing.T, window, size int, replies ...codex.Response) (
 	toolGit(t, s.Worktree, "commit", "-qm", "base")
 	s.BaseCommit = strings.TrimSpace(toolGit(t, s.Worktree, "rev-parse", "HEAD"))
 	s.ContextTokens = window
-	s.Limits.MaxInputChars = window * 12 / 5
 	s.ProviderName, s.Model, s.Effort = "codex", "test-model", "high"
-	s.Prior = &Conversation{Items: []codex.Item{
+	s.Prior = &Conversation{CharsPerToken: 2.4, Items: []codex.Item{
 		{Kind: "message", Role: "user", Text: "packet"},
 		{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","secret":"raw-only"}`)},
 		{Kind: "function_call", CallID: "old", Name: "run", Arguments: `{"argv":["go","test","./core/agent"]}`},
@@ -49,7 +48,7 @@ func TestCompactionTriggersAtHalfWindow(t *testing.T) {
 			t.Run(fmt.Sprintf("%d_chars_%t", window, chars), func(t *testing.T) {
 				first := response(call("list_dir", `{"path":"."}`))
 				first.Usage.Input, first.Usage.CachedInput = window/2, window/2
-				size := 10000
+				size := window*12/10 - 1000
 				replies := []codex.Response{first, deltaResponse(`{"notes":["decision"]}`), response(call("list_dir", `{"path":"."}`)), response(call("submit", `{"summary":"done","tests_run":[]}`))}
 				deltaIndex := 1
 				if chars {
@@ -213,7 +212,7 @@ func TestCompactionCostExcludedFromBudget(t *testing.T) {
 	last := response(call("submit", `{"summary":"done","tests_run":[]}`))
 	last.Usage = codex.Usage{Input: 40, CachedInput: 20, Output: 7}
 	for _, limit := range []int{47, 46} {
-		s, _ := compactionSpec(t, 500000, 10000, first, delta, after, last)
+		s, _ := compactionSpec(t, 500000, 599000, first, delta, after, last)
 		s.Limits.MaxTotalTokens = limit
 		r, err := Run(context.Background(), s)
 		if limit == 47 && (err != nil || r.Kind != "submit") {
@@ -256,12 +255,12 @@ func TestCompactionFailsWhenProtectedOrUnchanged(t *testing.T) {
 		{{Kind: "message", Role: "user", Text: "packet"}, {Kind: "message", Role: "assistant", Text: "latest"}},
 		{{Kind: "message", Role: "user", Text: strings.Repeat("x", 40000)}, {Kind: "message", Role: "assistant", Text: "latest"}},
 	} {
-		if _, err := planCompaction(items, 50000); err == nil {
+		if _, err := planCompaction(items, 50000, 2.4); err == nil {
 			t.Fatal("protected/no removable input accepted")
 		}
 	}
 	items := []codex.Item{{Kind: "message", Role: "user", Text: "packet"}, {Kind: "message", Role: "assistant", Text: "old"}, {Kind: "message", Role: "assistant", Text: "latest"}}
-	_, _, err := buildCompactedItems(items, compactionPlan{Removed: []int{1}, Suffix: items[2:]}, checkpoint{}, deltaResponse(`{}`), 500000)
+	_, _, err := buildCompactedItems(items, compactionPlan{Removed: []int{1}, Suffix: items[2:]}, checkpoint{}, deltaResponse(`{}`), 500000, 2.4)
 	var runErr *RunError
 	if !errors.As(err, &runErr) || runErr.Failure != "compaction_failed" || !strings.Contains(err.Error(), "did not reduce") {
 		t.Fatalf("error=%v", err)
@@ -277,5 +276,117 @@ func TestCompactionRejectsInvalidDeltaAndSize(t *testing.T) {
 		if !errors.As(err, &runErr) || runErr.Failure != "compaction_failed" {
 			t.Fatalf("error=%v", err)
 		}
+	}
+}
+
+type measuredProvider func(codex.Request) codex.Response
+
+func (p measuredProvider) Complete(_ context.Context, req codex.Request) (codex.Response, error) {
+	return p(req), nil
+}
+
+func TestCompactionUsesMeasuredInput(t *testing.T) {
+	t.Parallel()
+	for _, zero := range []bool{false, true} {
+		t.Run(fmt.Sprintf("zero_%t", zero), func(t *testing.T) {
+			s, _ := compactionSpec(t, 500000, 700000)
+			s.Prior.CharsPerToken = 0 // Even a large first request has no measure yet.
+			if err := os.WriteFile(filepath.Join(s.Worktree, "large"), []byte(strings.Repeat("x", 20000)), 0600); err != nil {
+				t.Fatal(err)
+			}
+			normal, deltas := 0, 0
+			s.Provider = measuredProvider(func(req codex.Request) codex.Response {
+				if req.Instructions == CheckpointInstructions {
+					deltas++
+					if normal != 2 {
+						t.Fatalf("compaction after %d normal requests", normal)
+					}
+					r := deltaResponse(`{"notes":["measured"]}`)
+					r.Usage.Input = 999999 // Must not become a conversation measure.
+					return r
+				}
+				normal++
+				var r codex.Response
+				switch normal {
+				case 1:
+					if float64(inputChars(req.Items))/2.4 < 250000 {
+						t.Fatal("fixture does not cross the old threshold")
+					}
+					r = response(codex.Item{Kind: "message", Role: "assistant", Text: strings.Repeat("a", 289000)}, call("list_dir", `{"path":"."}`))
+				case 2:
+					if deltas != 0 || inputChars(req.Items)/4 >= 250000 {
+						t.Fatal("compacted below measured high-water")
+					}
+					r = response(call("read_file", `{"path":"large"}`))
+				default:
+					if normal != 3 || deltas != 1 || !checkpointMessage(req.Items[1]) {
+						t.Fatalf("normal=%d delta=%d", normal, deltas)
+					}
+					r = response(call("submit", `{"summary":"done","tests_run":[]}`))
+				}
+				r.Usage.Input = inputChars(req.Items) / 4
+				r.Usage.CachedInput = r.Usage.Input
+				if zero && normal == 2 {
+					r.Usage.Input, r.Usage.CachedInput = 0, 0
+				}
+				return r
+			})
+			var ratio string
+			s.Sink = func(kind string, data json.RawMessage) error {
+				var value struct {
+					Compaction struct {
+						Ratio json.RawMessage `json:"chars_per_token"`
+					} `json:"compaction"`
+				}
+				if kind == Note {
+					_ = json.Unmarshal(data, &value)
+					if value.Compaction.Ratio != nil {
+						ratio = string(value.Compaction.Ratio)
+					}
+				}
+				return nil
+			}
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Kind != "submit" || normal != 3 || deltas != 1 || ratio != "4.00" {
+				t.Fatalf("kind=%s normal=%d deltas=%d ratio=%s err=%v", r.Kind, normal, deltas, ratio, err)
+			}
+		})
+	}
+	t.Run("unchanged high-water and zero input", func(t *testing.T) {
+		items := compactionPacket()
+		items[0].Text += strings.Repeat("x", 1000000-inputChars(items))
+		l := loop{spec: Spec{ContextTokens: 500000}}
+		l.result.Conversation.Items = items
+		if l.needsCompaction() {
+			t.Fatal("unmeasured first request triggered")
+		}
+		l.result.Conversation.MeasureInput(items, 250000)
+		l.result.Conversation.MeasureInput(items, 0)
+		l.result.Conversation.MeasureInput(nil, 1)
+		if l.result.Conversation.CharsPerToken != 4 || !l.needsCompaction() {
+			t.Fatal("high-water or last positive measure lost")
+		}
+	})
+}
+
+func TestContinuationUsesPriorMeasure(t *testing.T) {
+	t.Parallel()
+	for _, size := range []int{800000, 1000000} {
+		t.Run(fmt.Sprint(size), func(t *testing.T) {
+			replies := []codex.Response{response(call("submit", `{"summary":"done","tests_run":[]}`))}
+			if size == 1000000 {
+				replies = append([]codex.Response{deltaResponse(`{}`)}, replies...)
+			}
+			s, p := compactionSpec(t, 500000, size, replies...)
+			s.Prior.CharsPerToken = 4
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Kind != "submit" {
+				t.Fatalf("kind=%s err=%v", r.Kind, err)
+			}
+			compacted := p.requests[0].Instructions == CheckpointInstructions
+			if compacted != (size == 1000000) || r.Conversation.CharsPerToken != 4 {
+				t.Fatalf("compacted=%t ratio=%f", compacted, r.Conversation.CharsPerToken)
+			}
+		})
 	}
 }

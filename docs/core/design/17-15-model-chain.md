@@ -27,7 +27,7 @@
   ```
 - 설정 오류(exit 2): 빈 배열, 배열 항목의 `provider`·`model`·`effort` 중 빈 값(배열 항목은 상속하지 않는다), 한 목록에 같은 (provider, model)이 두 번. 항목마다 §11의 `service_tier`·`context_tokens` 규칙을 적용한다.
 - **상속 (§17.5·§17.13).** 키가 없는 역할은 물려줄 역할의 **목록 전체**를 물려받는다. object로 적은 역할은 지금처럼 물려줄 역할의 **첫 항목**에서 적지 않은 키만 받고, 결과는 길이 1이다 (fallback을 물려받지 않는다). 배열로 적은 역할은 아무것도 물려받지 않는다.
-- **context window (§17.1).** 항목마다 §17.1 순서(설정 → 카탈로그 → 표 → exit 2)로 정하고, 역할의 값은 그중 **가장 작은 값**이다. 그래서 대화가 목록의 어느 모델로 가도 그 모델의 윈도우에 들어간다. 문자 상한과 §17.4 compaction 수위도 이 값에서 나온다. `theora run` 시작 INFO("role context window")는 항목마다 남기고 채택한 최솟값을 함께 적는다.
+- **context window (§17.1).** 항목마다 §17.1 순서(설정 → 카탈로그 → 표 → exit 2)로 정하고, 역할의 값은 그중 **가장 작은 값**이다. §17.4 compaction 수위와 이어받기 `ContinuationFits`는 이 창과 마지막 실측 비율을 쓴다. provider 전환 뒤에도 다음 유효 응답까지 기존 비율을 쓰므로 실제 토큰 오차 상한은 보장하지 않는다. 창을 넘기면 provider의 context 초과 → `budget_exhausted`다. `theora run` 시작 INFO("role context window")는 항목마다 남기고 채택한 최솟값을 함께 적는다.
 - **`SaveRoles` (§17.11-6).** 길이 1이면 지금처럼 object로, 2 이상이면 배열로 쓴다. 원래 파일에 그 역할 키가 없고 새 목록이 물려받을 목록과 같으면 키를 쓰지 않는다. object로 쓸 때 `service_tier`·`context_tokens`를 명시하는 규칙은 물려줄 역할의 첫 항목과 비교한다. 배열 항목은 받은 값을 그대로 쓴다 (빈 `service_tier`·0 `context_tokens`는 쓰지 않는다).
 
 #### 17.15-2 전달

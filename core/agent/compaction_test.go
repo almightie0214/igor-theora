@@ -16,25 +16,25 @@ func TestContinuationFits(t *testing.T) {
 	items := compactionPacket()
 	items = append(items, compactionExchange("old", 100)...)
 	items = append(items, codex.Item{Kind: "message", Role: "user", Text: "# Turn\ncurrent"})
-	if !ContinuationFits(items, 2000) || ContinuationFits(nil, 2000) || ContinuationFits(items, 0) {
+	if !ContinuationFits(items, 2000, 2.4) || ContinuationFits(nil, 2000, 2.4) || ContinuationFits(items, 0, 2.4) {
 		t.Fatal("small valid continuation or invalid input")
 	}
 	// Below high-water but above protected low-water, even before a pending
 	// call grows into a large tool result.
 	items[len(items)-1].Text += strings.Repeat("x", 950)
 	items = append(items, codex.Item{Kind: "function_call", CallID: "large", Name: "read_file", Arguments: `{}`})
-	if float64(inputChars(items))/2.4 >= 1000 || ContinuationFits(items, 2000) {
+	if float64(inputChars(items))/2.4 >= 1000 || ContinuationFits(items, 2000, 2.4) {
 		t.Fatal("protected input must be checked below high-water")
 	}
 	items = append(items, codex.Item{Kind: "function_call_output", CallID: "large", Output: strings.Repeat("x", 2500)})
-	if _, err := planCompaction(items, 2000); err == nil || ContinuationFits(items, 2000) {
+	if _, err := planCompaction(items, 2000, 2.4); err == nil || ContinuationFits(items, 2000, 2.4) {
 		t.Fatal("high-water protected overflow must fail planning")
 	}
 	items = compactionPacket()
 	items = append(items, compactionExchange("old", 3000)...)
 	items = append(items, compactionExchange("latest", 10)...)
 	items = append(items, codex.Item{Kind: "message", Role: "user", Text: "# Turn\ncurrent"})
-	if _, err := planCompaction(items, 2000); err != nil || !ContinuationFits(items, 2000) {
+	if _, err := planCompaction(items, 2000, 2.4); err != nil || !ContinuationFits(items, 2000, 2.4) {
 		t.Fatal("compactable high-water input rejected", err)
 	}
 }
@@ -120,7 +120,7 @@ func TestCompactionKeepsCallPairs(t *testing.T) {
 				items = append(items[:len(items)-1], codex.Item{Kind: "function_call", CallID: "new-b", Name: "search", Arguments: `{}`}, lastOutput,
 					codex.Item{Kind: "function_call_output", CallID: "new-b", Output: "new result"})
 			}
-			plan, err := planCompaction(items, 1500)
+			plan, err := planCompaction(items, 1500, 2.4)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -168,11 +168,11 @@ func TestPlanCompactionIsPure(t *testing.T) {
 	items = append(items, compactionExchange("middle", 10)...)
 	items = append(items, compactionExchange("latest", 10)...)
 	before := copyCompactionItems(items)
-	first, err := planCompaction(items, 1500)
+	first, err := planCompaction(items, 1500, 2.4)
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := planCompaction(items, 1500)
+	second, err := planCompaction(items, 1500, 2.4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -189,7 +189,7 @@ func TestPlanCompactionIsPure(t *testing.T) {
 	if !reflect.DeepEqual(items, before) {
 		t.Fatal("plan aliases input reasoning bytes")
 	}
-	if _, err := planCompaction(items, 1); err == nil {
+	if _, err := planCompaction(items, 1, 2.4); err == nil {
 		t.Fatal("expected protected input error")
 	}
 	if !reflect.DeepEqual(items, before) {
@@ -221,7 +221,7 @@ func TestCompactionProtectsPacketAndLatestRound(t *testing.T) {
 				codex.Item{Kind: "function_call", CallID: "pending-b", Name: "search", Arguments: `{}`},
 				codex.Item{Kind: "function_call_output", CallID: "pending-a", Output: "partial"})
 			before := copyCompactionItems(items)
-			plan, err := planCompaction(items, 1500)
+			plan, err := planCompaction(items, 1500, 2.4)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -256,7 +256,7 @@ func TestCompactionGuidanceAndCheckpoint(t *testing.T) {
 	items = append(items, codex.Item{Kind: "message", Role: "user", Text: "# Checkpoint\n" + string(data)},
 		codex.Item{Kind: "message", Role: "user", Text: strings.Repeat("submit 또는 tool을 호출하라", 100)})
 	items = append(items, compactionExchange("latest", 10)...)
-	plan, err := planCompaction(items, 1000)
+	plan, err := planCompaction(items, 1000, 2.4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,7 +287,7 @@ func TestCompactionRejectsInvalidInput(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			before := copyCompactionItems(tc.items)
-			if _, err := planCompaction(tc.items, tc.window); err == nil {
+			if _, err := planCompaction(tc.items, tc.window, 2.4); err == nil {
 				t.Fatal("expected failure")
 			}
 			if !reflect.DeepEqual(tc.items, before) {
@@ -307,7 +307,7 @@ func TestCompactionLowWaterBoundary(t *testing.T) {
 		items := append(compactionPacket(), compactionExchange("old", 1000)...)
 		items = append(items, codex.Item{Kind: "message", Role: "user", Text: strings.Repeat("界", fillerSize+extra)})
 		items = append(items, latest...)
-		plan, err := planCompaction(items, 1000)
+		plan, err := planCompaction(items, 1000, 2.4)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -316,7 +316,7 @@ func TestCompactionLowWaterBoundary(t *testing.T) {
 			want = append(want, 5)
 		}
 		assertCheckpointValue(t, "minimal removal at boundary", plan.Removed, want)
-		if !compactionFits(inputChars(compactionPacket())+inputChars(plan.Suffix), 1000) {
+		if !compactionFits(inputChars(compactionPacket())+inputChars(plan.Suffix), 1000, 2.4) {
 			t.Fatal("retained input plus checkpoint reserve exceeds low-water")
 		}
 	}
@@ -331,7 +331,7 @@ func TestCompactionRejectsBrokenPairs(t *testing.T) {
 	missingID := append(compactionPacket(), codex.Item{Kind: "function_call", Name: "search"})
 	multipleCheckpoints := append(compactionPacket(), codex.Item{Kind: "message", Role: "user", Text: "# Checkpoint\n{}"}, codex.Item{Kind: "message", Role: "user", Text: "# Checkpoint\n{}"})
 	for _, items := range [][]codex.Item{duplicateCall, duplicateOutput, missingID, multipleCheckpoints} {
-		if _, err := planCompaction(items, 1000); err == nil {
+		if _, err := planCompaction(items, 1000, 2.4); err == nil {
 			t.Fatal("expected invalid conversation error")
 		}
 	}
@@ -445,13 +445,13 @@ func TestCheckpointHistoryBounds(t *testing.T) {
 		prev.RetiredOutputs = append(prev.RetiredOutputs, checkpointOutput{CallID: fmt.Sprint(index), Tool: "run"})
 	}
 	first := mergeCheckpoint(checkpoint{}, prev)
-	if _, err := trimCheckpoint(&first, 500000); err != nil {
+	if _, err := trimCheckpoint(&first, 500000, 2.4); err != nil {
 		t.Fatal(err)
 	}
 	assertCheckpointValue(t, "no arbitrary command count cap", len(first.Commands), 110)
 	assertCheckpointValue(t, "no arbitrary round count cap", len(first.Rounds), 110)
 	assertCheckpointValue(t, "no arbitrary output count cap", len(first.RetiredOutputs), 110)
-	if _, err := trimCheckpoint(&first, 5000); err != nil {
+	if _, err := trimCheckpoint(&first, 5000, 2.4); err != nil {
 		t.Fatal(err)
 	}
 	assertCheckpointHistoryCounts(t, first, 110, 110, 110)
@@ -459,7 +459,7 @@ func TestCheckpointHistoryBounds(t *testing.T) {
 		t.Fatal("old history was not folded into omitted counts")
 	}
 	second := mergeCheckpoint(first, checkpoint{Commands: []checkpointCommand{{CallID: "last", Exit: 0}}})
-	data, err := trimCheckpoint(&second, 10000)
+	data, err := trimCheckpoint(&second, 10000, 2.4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -485,11 +485,54 @@ func TestCompactionProtectsLatestDirectionCheck(t *testing.T) {
 	start := len(items)
 	items = append(items, latest)
 	items = append(items, compactionExchange("latest", 10)...)
-	plan, err := planCompaction(items, 1500)
+	plan, err := planCompaction(items, 1500, 2.4)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(plan.Suffix, items[start:]) || len(plan.Removed) != start-1 || plan.Removed[0] != 1 {
 		t.Fatalf("plan=%+v", plan)
+	}
+}
+
+func TestCompactionPlanUsesMeasuredRatio(t *testing.T) {
+	t.Parallel()
+	items := compactionPacket()
+	for _, id := range []string{"a", "b", "c", "d"} {
+		items = append(items, compactionExchange(id, 12000)...)
+	}
+	items = append(items, compactionExchange("latest", 10)...)
+	small, err := planCompaction(items, 50000, 2.4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	measured, err := planCompaction(items, 50000, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chars := inputChars(items[:1]) + inputChars(measured.Suffix)
+	if len(measured.Removed) >= len(small.Removed) || !compactionFits(chars, 50000, 4) {
+		t.Fatalf("removed: ratio4=%d ratio2.4=%d remaining=%d", len(measured.Removed), len(small.Removed), chars)
+	}
+	// A model field cannot be folded; probe the exact checkpoint character cap.
+	value := checkpoint{checkpointDelta: checkpointDelta{Notes: []string{""}}}
+	data, err := trimCheckpoint(&value, 50000, 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const cap = 10000 // window * 5% * 4
+	value.Notes[0] = strings.Repeat("x", cap-len("# Checkpoint\n")-len(data))
+	data, err = trimCheckpoint(&value, 50000, 4)
+	if err != nil || len(data)+len("# Checkpoint\n") != cap {
+		t.Fatalf("checkpoint cap=%d err=%v", len(data), err)
+	}
+	value.Notes[0] += "x"
+	if _, err := trimCheckpoint(&value, 50000, 4); err == nil {
+		t.Fatal("accepted checkpoint above measured cap")
+	}
+	if ContinuationFits(items, 50000, 0) {
+		t.Fatal("unmeasured continuation accepted")
+	}
+	if !ContinuationFits(items, 50000, 4) {
+		t.Fatal("measured continuation rejected")
 	}
 }

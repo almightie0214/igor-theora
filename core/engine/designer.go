@@ -114,7 +114,6 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 		}
 		spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
 		spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
-		spec.Limits.MaxInputChars = spec.ContextTokens * 12 / 5
 	}
 	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)
 	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)

@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -58,6 +57,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 	l.result.Conversation.Items = []codex.Item{{Kind: "message", Role: "user", Text: spec.Packet, Images: spec.Images}}
 	if spec.Prior != nil {
 		l.result.Conversation.Items = append([]codex.Item(nil), spec.Prior.Items...)
+		l.result.Conversation.CharsPerToken = spec.Prior.CharsPerToken
 	}
 	if spec.RoundMessage != "" {
 		l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: spec.RoundMessage, Images: spec.RoundImages})
@@ -82,11 +82,6 @@ func (l *loop) run(parent context.Context) (Result, error) {
 		if err := l.budget(ctx, parent); err != nil {
 			return l.result, err
 		}
-		items, err := elideInput(l.result.Conversation.Items, l.spec.Limits.MaxInputChars)
-		if err != nil {
-			return l.result, err
-		}
-		l.result.Conversation.Items = items
 		if done, err := l.chatBoundary(ctx); done || err != nil {
 			return l.result, err
 		}
@@ -172,9 +167,6 @@ func limitsWithDefaults(l Limits, continued bool) Limits {
 	if l.MaxRunDuration == 0 && !continued {
 		l.MaxRunDuration = 2 * time.Hour
 	}
-	if l.MaxInputChars == 0 {
-		l.MaxInputChars = 400000
-	}
 	if l.NoProgressWindow == 0 {
 		l.NoProgressWindow = 4
 	}
@@ -185,8 +177,8 @@ func limitsWithDefaults(l Limits, continued bool) Limits {
 }
 
 func validateLimits(l Limits, continued bool) error {
-	if (l.MaxTotalTokens < 1 && !continued) || l.MaxInputChars < 1 || l.NoProgressWindow < 1 {
-		return errors.New("token, input, and progress limits must be positive")
+	if (l.MaxTotalTokens < 1 && !continued) || l.NoProgressWindow < 1 {
+		return errors.New("token and progress limits must be positive")
 	}
 	if (l.MaxRunDuration < 0 && !continued) || l.RunTimeout < 0 {
 		return errors.New("run durations must be positive")
@@ -223,6 +215,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 		}
 		return resp, err
 	}
+	l.result.Conversation.MeasureInput(req.Items, resp.Usage.Input)
 	l.result.Conversation.Items = append(l.result.Conversation.Items, resp.Items...)
 	l.addUsage(resp.Usage)
 	l.budgetTokens += resp.Usage.Output
@@ -516,44 +509,6 @@ func (l *loop) progress(call codex.Item) error {
 }
 
 const toolInstructions = "Use the provided JSON tools. Put independent calls (several reads, searches or edits) in one response; they run in order. Paths are relative to your worktree; never access .git or .theora. Tool denials are returned as results. End with submit (implementer) or submit_review (reviewer); ask_user ends an implementer run when an operator decision is needed. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason."
-
-// elideInput copies the slice so the caller's prior conversation is not mutated.
-func elideInput(items []codex.Item, limit int) ([]codex.Item, error) {
-	items = append([]codex.Item(nil), items...)
-	count := inputChars(items)
-	for i, item := range items {
-		if count <= limit {
-			break
-		}
-		if item.Kind != "function_call_output" || strings.HasPrefix(item.Output, "[elided: ") {
-			continue
-		}
-		name, head := toolLocator(items, item.CallID)
-		if item.Name != "" {
-			name = item.Name
-		}
-		replacement := fmt.Sprintf("[elided: %d bytes of %s output; %s; read_output %q]", len(item.Output), name, head, item.CallID)
-		if len(replacement) >= len(item.Output) {
-			continue
-		}
-		items[i].Output = replacement
-		count += utf8.RuneCountInString(replacement) - utf8.RuneCountInString(item.Output)
-	}
-	if count > limit {
-		return items, &RunError{Failure: "budget_exhausted", Budget: "context", Cause: errors.New("input characters exceed limit after tool output elision")}
-	}
-	return items, nil
-}
-
-func toolLocator(items []codex.Item, id string) (string, string) {
-	for _, item := range items {
-		if item.Kind == "function_call" && item.CallID == id {
-			args := []rune(item.Arguments)
-			return item.Name, string(args[:min(80, len(args))])
-		}
-	}
-	return "unknown", ""
-}
 
 func inputChars(items []codex.Item) int {
 	total := 0
