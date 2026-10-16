@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 const $ = id => document.getElementById(id);
 const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
-Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',goalFilter:'',doneView:'done',signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
+Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'done',signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
 const localSource=source=>!source || source===currentProject();
@@ -12,7 +12,7 @@ const taskParts=key=>{const parts=key.split('/');return parts.length===3?parts:[
 const sourcePath=(path,source)=>path+(path.includes('?')?'&':'?')+'project='+encodeURIComponent(source);
 function taskReadPath(path,key) {const [source,goal,id]=taskParts(key);return sourcePath(path+goal+'/'+id,source);}
 function listPath(path=screen==='done'?'/done':'/tasks') {
- const q=new URLSearchParams({project:state.project,q:state.query,view:path==='/done'?state.doneView:state.boardView,page:String(state.page),goal:state.goalFilter});
+ const q=new URLSearchParams({project:state.project,q:state.query,view:path==='/done'?state.doneView:state.boardView,page:String(state.page)});
  return path+'?'+q;
 }
 function boardAddress(path) {
@@ -91,10 +91,6 @@ function browseHeader(data=state.browse) {
  if(['tasks','done'].includes(screen)) {
   for(const key of ['blocked','running','ready','pending'])document.querySelector(`#counts [data-count="${key}"] strong`).textContent=data?.counts[key]??'—';
   $('done-count').textContent=data?.counts.done??'—';document.querySelector('#counts a').href=listPath('/done');
-  if(screen==='tasks') {
-   $('goal-filter').innerHTML='<option value="">모든 Goal</option>'+(data?.goals||[]).filter(g=>!['closed','done'].includes(g.status)).map(g=>`<option value="${V.esc(V.goalKey(g))}">${V.esc(g.project_name+' · '+V.goalLabel(g,true))}</option>`).join('');
-   $('goal-filter').value=state.goalFilter;
-  }
  }
  if(data?.partial)toast('일부 프로젝트 조회 불가: '+[data.registry_error,...data.projects.filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean).join(' · '),'error','partial');
  else if(data)closeToast('partial');
@@ -127,7 +123,7 @@ function applyRoute(firstSend=null) {
  state.page=Math.max(1,Number(query.get('page'))||1);
  if(route==='/done' || routeTask && query.get('from')==='done')state.doneView=query.get('view')==='goals'?'goals':'done';
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
- state.goalFilter=query.get('goal')||'';$('search').value=state.query;
+ $('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
  screen=route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/ops':'ops','/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
@@ -146,7 +142,7 @@ function applyRoute(firstSend=null) {
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
  if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;
- $('goal-filter').hidden=screen!=='tasks';$('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
+ $('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a'))link.classList.toggle('active',link.textContent.includes(titles[screen]));
  syncPolling();
 }
@@ -450,8 +446,7 @@ function board() {
  if(state.boardView==='goals')return goalBoard();
  if(state.boardView==='graph')return graphBoard();
  if (!$('board')) $('content').innerHTML=V.boardTable();
- const goal=state.goalFilter;
- const rows=boardData().tasks.filter(t=>!goal||V.goalKey(t)===goal);
+ const rows=boardData().tasks;
  const body=$('board').querySelector('tbody'), existing=new Map([...body.querySelectorAll('tr[data-task]')].map(tr=>[tr.dataset.task,tr]));
  const focused=body.contains(document.activeElement)?document.activeElement:null;
  const focusedGroup=focused?.closest('[data-group]')?.dataset.group;
@@ -537,7 +532,7 @@ function focusBoard(root,focus,selectors) {
 function goalBoard() {
  if(!$('goal-board')){$('content').innerHTML=V.goalBoardTable();state.goalBoardHTML='';}
  const d=boardData(), all=[...d.tasks,...(d.graph_tasks||[])];
- const q=state.query.toLowerCase(), selected=state.goalFilter;
+ const q=state.query.toLowerCase();
  const matches=t=>V.taskMatches(t,q);
  const finished=d.goals.filter(g=>['done','closed'].includes(g.status));
  const expanded=state.goalFolds.get('@finished')===false;
@@ -547,7 +542,6 @@ function goalBoard() {
   if(!g){if(finished.length)html+=V.finishedGoals(finished.length,!expanded);continue;}
   g={...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)};
   const ended=['done','closed'].includes(g.status);
-  if(selected && V.goalKey(g)!==selected)continue;
   const folded=goalFold(g);
   const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null;
   if(ended && !folded && !current)readGoalTasks(id);
@@ -578,16 +572,16 @@ function toggleGoalGroup(id) {
 async function graphBoard() {
  if(!$('board-graph')){$('content').innerHTML='<div id="board-graph" class="board-graph"></div>';state.graphHTML='';}
  const root=$('board-graph'), generation=++state.graphSerial, serial=state.serial, snapshot=state.snapshot;
- const scope=JSON.stringify([state.project,state.goalFilter,state.query]);
- const current=()=>generation===state.graphSerial && serial===state.serial && snapshot===state.snapshot && root===$('board-graph') && screen==='tasks' && state.boardView==='graph' && scope===JSON.stringify([state.project,state.goalFilter,state.query]);
- const d=boardData(), goal=state.goalFilter.split('/').at(-1), q=state.query.toLowerCase(), active=new Set();
+ const scope=JSON.stringify([state.project,state.query]);
+ const current=()=>generation===state.graphSerial && serial===state.serial && snapshot===state.snapshot && root===$('board-graph') && screen==='tasks' && state.boardView==='graph' && scope===JSON.stringify([state.project,state.query]);
+ const d=boardData(), q=state.query.toLowerCase(), active=new Set();
  const sources=d.graph_sources||[{tasks:d.tasks,graph_tasks:d.graph_tasks||[]}];
  try {
-  const work=sources.filter(s=>!state.goalFilter||s.project===state.goalFilter.split('/')[0]).map(s=>{
-   const all=[...s.tasks,...s.graph_tasks], nodes=V.graphNodes(all,goal,q), goals=d.goals.filter(g=>g.project===s.project).map(g=>({...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)}));
-   for(const {g} of V.graphGroups(nodes,goals,q,goal))active.add(V.goalKey(g));
+  const work=sources.map(s=>{
+   const all=[...s.tasks,...s.graph_tasks], nodes=V.graphNodes(all,q), goals=d.goals.filter(g=>g.project===s.project).map(g=>({...g,execution_ui:bulkTarget('goal',g.project,g.id,g.execution)}));
+   for(const {g} of V.graphGroups(nodes,goals,q))active.add(V.goalKey(g));
    if(!nodes.length)return '';
-   return V.boardGraph(nodes,goals,q,goal,state.graphCache);
+   return V.boardGraph(nodes,goals,q,state.graphCache);
   });
   for(const key of state.graphCache.keys())if(!active.has(key))state.graphCache.delete(key);
   const parts=await Promise.all(work);
@@ -1641,8 +1635,7 @@ document.addEventListener('keydown',event=>{
  }
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();history.replaceState(null,'',state.selected?taskAddress(state.selected):home);view(serial).catch(fail);};
-$('goal-filter').onchange=()=>{state.goalFilter=$('goal-filter').value;navigate(listPath());};
-$('project-filter').onchange=()=>{state.project=$('project-filter').value;state.goalFilter='';state.page=1;navigate(listPath());};
+$('project-filter').onchange=()=>{state.project=$('project-filter').value;state.page=1;navigate(listPath());};
 let fallback, streamOpen=false;
 function syncPolling() {
  const external=screen==='projects' || ['tasks','done'].includes(screen) && (!state.project || state.project!==currentProject());

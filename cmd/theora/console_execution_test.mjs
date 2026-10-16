@@ -163,7 +163,7 @@ async function checkBulkDOM(source,width) {
  check($('#project-operations').textContent.includes(p.name),'operations project name missing');
  check(project('start').getAttribute('aria-label').includes(p.name),'operations target name missing');
  check(project('auto').textContent.includes('OFF') && $('#project-operations').textContent.includes('새 등록만'),'auto default/meaning missing');
- check($('#project-operations').getBoundingClientRect().top>=$('#search').getBoundingClientRect().bottom,'operations above search');
+ check($('#project-operations').closest('header') && $('#search').parentElement===$('#filters') && $('#filters').parentElement===$('#content-wrap') && $('#project-operations').getBoundingClientRect().bottom<=$('#search').getBoundingClientRect().top,'operations must stay in header above content filters');
  // Search hides rows, never narrows the command snapshot scope.
  $('#search').value='second';$('#search').dispatchEvent(new (w().Event)('input',{bubbles:true}));
  await wait(()=>row('g/b')&&!row('g/a'));

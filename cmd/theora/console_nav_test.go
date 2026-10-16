@@ -30,7 +30,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	pop := consoleTextSection(t, js, "window.addEventListener('popstate'", "function consolePath(")
 	requireConsoleSequence(t, pop, "applyRoute()", "await view(serial,true)")
 	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
-	requireConsoleSequence(t, apply, "route=location.pathname", "routeTask=", "home=", "screen=", "clearTaskDetail(false)", "$('title').textContent", "document.body.dataset.screen", "$('counts').hidden", "$('page-tools').hidden", "$('page-summary').hidden", "if(browsing)$('search').before(tools)", "else $('page-summary').before(tools)", "$('filters').hidden=!browsing", "$('goal-filter').hidden", "$('search').hidden", "link.classList.toggle('active'")
+	requireConsoleSequence(t, apply, "route=location.pathname", "routeTask=", "home=", "screen=", "clearTaskDetail(false)", "$('title').textContent", "document.body.dataset.screen", "$('counts').hidden", "$('page-tools').hidden", "$('page-summary').hidden", "if(browsing)$('search').before(tools)", "else $('page-summary').before(tools)", "$('filters').hidden=!browsing", "$('search').hidden", "link.classList.toggle('active'")
 	for _, fragment := range []string{nav, pop, apply} {
 		for _, forbidden := range []string{"/api/snapshot", "/api/quotas", "refresh(", "location.reload", "quota-card"} {
 			if strings.Contains(fragment, forbidden) {

@@ -242,16 +242,16 @@ export function taskMatches(t,q) {
  return `${t.project_name||''} ${t.goal} ${t.goal_title||''} ${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
 }
 const graphRef = (t,id) => (t.project?t.project+'/':'')+(id.includes('/')?id:t.goal+'/'+id);
-export function graphNodes(all,goal,q='') {
- if(!goal && !q)return all;
- const goals=new Set(all.filter(t=>(!goal||t.goal===goal) && taskMatches(t,q)).map(t=>t.goal));
+export function graphNodes(all,q='') {
+ if(!q)return all;
+ const goals=new Set(all.filter(t=>taskMatches(t,q)).map(t=>t.goal));
  const own=all.filter(t=>goals.has(t.goal));
  const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>graphRef(t,id))));
  return all.filter(t=>goals.has(t.goal) || refs.has(taskKey(t)));
 }
-export function graphGroups(nodes,goals,q='',goal='') {
+export function graphGroups(nodes,goals,q='') {
  const byID=new Map(nodes.map(t=>[taskKey(t),t]));
- return goals.filter(g=>!['done','closed'].includes(g.status) && (!goal || g.id===goal)).flatMap(g=>{
+ return goals.filter(g=>!['done','closed'].includes(g.status)).flatMap(g=>{
   const own=nodes.filter(t=>t.goal===g.id && t.project===g.project);
   if(!own.length || q && !own.some(t=>taskMatches(t,q)))return [];
   const refs=new Set(own.flatMap(t=>[...(t.links||[]),...(t.waits||[])].map(id=>graphRef(t,id))));
@@ -260,8 +260,8 @@ export function graphGroups(nodes,goals,q='',goal='') {
   return [{g,rows:[...own,...external.map(t=>({...t,links:[],waits:[]}))]}];
  });
 }
-export async function boardGraph(nodes,goals,q='',goal='',cache=new Map()) {
- const groups=graphGroups(nodes,goals,q,goal);
+export async function boardGraph(nodes,goals,q='',cache=new Map()) {
+ const groups=graphGroups(nodes,goals,q);
  if(!groups.length)return empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.');
  return (await Promise.all(groups.map(({g,rows},index)=>graphGoal(rows,g,goals,q,index,cache)))).join('');
 }

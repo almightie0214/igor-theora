@@ -45,7 +45,7 @@ function enters(a,b,p){
 }
 async function check(nodes,ownGoals=goals){
  const group=graphGroups(nodes,ownGoals)[0], cache=new Map();
- const layout=await graphLayout(group.rows,group.g,cache), routes=graphRoutes(layout), html=await boardGraph(nodes,ownGoals,'','',cache);
+ const layout=await graphLayout(group.rows,group.g,cache), routes=graphRoutes(layout), html=await boardGraph(nodes,ownGoals,'',cache);
  const cards=[...layout.positions.values()];
  const paths=[...html.matchAll(/<path class="(graph-edge[^"]*)" d="([^"]*)"([^>]*)>/g)];let path=0;
  const actualCount=group.rows.reduce((n,t)=>n+['links','waits'].reduce((n,k)=>n+(t[k]||[]).filter(id=>group.rows.some(s=>key(s)===(t.project?t.project+'/':'')+(id.includes('/')?id:t.goal+'/'+id))).length,0),0);
@@ -86,7 +86,7 @@ test('actual Promise geometry reused without stale state or HTML',async()=>{
  try {
   const nodes=scenarios.full,cache=new Map(),first=graphLayout(nodes,goals[0],cache),second=graphLayout([...nodes].reverse(),goals[0],cache);
   await Promise.all([first,second]);assert.equal(calls,2,'2x2 must take the one permitted split-port calculation');const before=calls;
-  const html=await boardGraph(nodes.map(t=>({...t,status:'done',title:'fresh'})),goals,'','',cache);
+  const html=await boardGraph(nodes.map(t=>({...t,status:'done',title:'fresh'})),goals,'',cache);
   assert.equal(calls,before);assert.ok(html.includes('graph-edge done'));assert.ok(html.includes('fresh'));assert.ok(!html.includes('data-status="pending"'));
   assert.deepEqual(Object.keys(cache.values().next().value).sort(),['promise','topology']);
  }finally{globalThis.ELK=ELK;}
@@ -106,7 +106,7 @@ test('same Goal/Task IDs and marker names isolated across projects, direct refer
   const gs=goals.map(g=>({...g,project,project_name:'Project '+project}));
   const nodes=[task('a',[],{project}),task('b',['a','h/x'],{project}),task('x',['missing/ancestor'],{project,goal:'h'}),task('z',[],{project,goal:'h'})];
   await check(nodes,gs);
-  const selected=graphNodes(nodes,'g','b'),html=await boardGraph(selected,gs,'b','g',cache);parts.push(html);
+  const selected=graphNodes(nodes,'b'),html=await boardGraph(selected,gs,'b',cache);parts.push(html);
   assert.ok(html.includes('Project '+project));assert.deepEqual(new Set([...html.matchAll(/data-task="([^"]+)"/g)].map(m=>m[1])),new Set([project+'/g/a',project+'/g/b',project+'/h/x']));
   assert.ok(!html.includes('missing/ancestor'));assert.ok(!html.includes(`data-graph-goal="${project}/h"`));
  }

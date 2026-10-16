@@ -32,7 +32,6 @@
 <div id="workspace">
 <header>
 <h1 id="title">Task 보드</h1>
-<div id="filters"><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"><select id="goal-filter" aria-label="Goal 선택"><option value="">모든 Goal</option></select></div>
 <div id="project-operations" hidden aria-label="선택 프로젝트 실행 제어"></div>
 <span id="page-summary" class="muted" hidden></span>
 <div id="counts">
@@ -51,7 +50,9 @@
 </div>
 </header>
 <div id="stage">
-<div id="content-wrap"><main id="content"></main></div>
+<div id="content-wrap">
+<div id="filters"><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"></div>
+<main id="content"></main></div>
 <aside id="page-detail" hidden aria-label="상세 분석"><div class="detail-toolbar"><button class="icon-btn" data-page-expand aria-label="확대"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="닫기"><span class="icon" data-icon="close"></span></button></div><div id="page-detail-body"></div></aside>
 <aside id="detail" hidden aria-label="Task 상세">
 <div class="detail-toolbar">

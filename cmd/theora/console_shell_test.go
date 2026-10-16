@@ -192,7 +192,7 @@ func TestConsoleShellMarkup(t *testing.T) {
 	assertShellChrome(t, html)
 	assertShellIcons(t, html+views+css+js, views)
 	assertShellMeasures(t, css, js)
-	if !strings.Contains(js, `n.goal+'/'+n.task`) || !strings.Contains(js, `V.goalLabel(g,true)`) {
+	if !strings.Contains(js, `n.goal+'/'+n.task`) || !strings.Contains(views, `goalLabel(g,true)`) {
 		t.Fatal("shell task address or goal label missing")
 	}
 }
@@ -285,10 +285,14 @@ func assertHeaderKeepsInputs(t *testing.T, css string) {
 		}
 	}
 	filters := cssDeclBlock(t, css, "#filters{")
-	requireConsoleText(t, filters, "flex-wrap:wrap", "min-width:0", "max-width:100%")
+	requireConsoleText(t, filters, "position:sticky", "top:0", "z-index:2", "background:var(--bg)", "padding:12px 16px", "flex-wrap:wrap", "min-width:0", "max-width:100%")
+	if strings.Contains(filters, "flex:1 1 900px") || strings.Contains(css, "#goal-filter") {
+		t.Fatal("obsolete header or Goal filter style")
+	}
+	requireConsoleText(t, css, "#content,#filters{padding:12px}")
 	search := cssDeclBlock(t, css, "#search{")
 	requireConsoleText(t, search, "width:320px", "flex:0 1 320px", "max-width:100%")
-	for _, id := range []string{"#filters", "#goal-filter", "#search", "#bell", "#theme", "#engine-actions"} {
+	for _, id := range []string{"#filters", "#search", "#bell", "#theme", "#engine-actions"} {
 		assertControlStaysShown(t, css, id)
 	}
 	if !strings.Contains(css, `#theme,#bell,#engine-actions,header a[href="/status"]{flex:0 0 auto}`) {
@@ -480,14 +484,21 @@ function sidebar(folded) {
 }
 function header(page,tabOrder) {
  const search=$('#search'),filters=$('#filters'),h=$('header');
- check(visible(search),'search hidden');
- const r=rect(search),f=rect(filters);
- check(r.left>=f.left-1&&r.right<=f.right+1,'search outside filter bounds');
- check(Math.round(r.width)===Math.min(320,Math.round(f.width)),'search not default 320px or viewport width');
+ check(visible(search)&&search.parentElement===filters,'search hidden or outside filters');
+ check(filters.parentElement===$('#content-wrap')&&filters.nextElementSibling===$('#content')&&!h.contains(filters),'filter parent or sibling');
+ const r=rect(search),f=rect(filters),style=w().getComputedStyle(filters);
+ const left=f.left+parseFloat(style.paddingLeft),right=f.right-parseFloat(style.paddingRight);
+ check(r.left>=left-1&&r.right<=right+1,'search outside filter inner bounds');
+ check(Math.round(r.width)===Math.min(320,Math.round(right-left)),'search not default 320px or filter inner width');
+ check(f.top>=rect(h).bottom-1&&f.bottom<=rect($('#content')).top+1,'filters not below header and above table');
  if(w().innerWidth===390)check(r.top>=rect($('#page-tools')).bottom-1,'narrow search did not wrap');
  reach(search);
- check(rect(search).bottom<=rect(h).bottom+1,'header clips search');
+ check(rect(search).bottom<=f.bottom+1,'filter bar clips search');
  for(const el of all('#top-right button,#top-right a'))reach(el);
+ if(w().innerWidth>=1440)check(rect($('#title')).top<rect($('#top-right')).bottom&&rect($('#top-right')).top<rect($('#title')).bottom,'wide header is not one row');
+ const wrap=$('#content-wrap'),spacer=d().createElement('div');spacer.style.height='2000px';$('#content').append(spacer);
+ wrap.scrollTop=100;check(Math.abs(rect(filters).top-rect(wrap).top)<=1,'filter bar not sticky while scrolling');
+ spacer.remove();wrap.scrollTop=0;
  metrics.push({page,tabOrder,searchWidth:r.width,headerHeight:rect(h).height,searchWrapped:r.top>=rect($('#page-tools')).bottom-1});
 }
 async function go(path,ready) {
@@ -508,10 +519,12 @@ try {
  const run=$('#engine-actions [data-action="run-start"]');reach(run);
  check($('#engine-actions').getAttribute('aria-label').includes('실행 제어'),'operating project label absent');
  await go('/done',()=>$('#content tr[data-task]')&&$('[data-done-view]'));
- check(!visible($('#goal-filter')),'Goal filter visible on done');header('done',order('[data-done-view]'));
+ check(!$('#goal-filter'),'Goal filter remains');header('done',order('[data-done-view]'));
  $('#content tr[data-task]').click();await wait(()=>visible($('#detail'))&&$('#detail-facts h2'));
- header('done detail',order('[data-done-view]'));reach($('#close-detail'));$('#close-detail').click();
- check(!visible($('#detail')),'closed detail visible');
+ if(width>=900)header('done detail',order('[data-done-view]'));
+ else check(d().elementFromPoint(rect($('#search')).left+1,rect($('#search')).top+1)?.closest('#detail'),'narrow detail does not cover filters');
+ reach($('#close-detail'));$('#close-detail').click();
+ check(!visible($('#detail')),'closed detail visible');header('done detail closed',order('[data-done-view]'));
  await go('/projects',()=>d().body.dataset.screen==='projects'&&$('#page-tools button'));
  check(!visible($('#filters'))&&!visible($('#project-filter'))&&!visible($('#search')),'board controls visible off board');
  check(visible($('#page-tools'))&&$('#page-tools').parentElement===$('header'),'project tools lost');

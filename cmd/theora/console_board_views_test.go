@@ -81,7 +81,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	requireConsoleText(t, fold, "item.done || item.snapshot===state.snapshot", "state.goalBusy.has(id)", "state.goalBusy.add(id)", "state.goalBusy.delete(id)")
 	requireConsoleSequence(t, fold, "const snapshot=state.snapshot", "await get(sourcePath('/api/goal/'+encodeURIComponent(goal),project))", "if(serial!==state.serial)return", "done:data.status==='done',snapshot,rows:data.tasks.map", "catch(error)", "fail(error)", "error:true", "finally")
 	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
-	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(selected && V.goalKey(g)!==selected)continue", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded,d.goals,state.goalPending)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
+	requireConsoleText(t, board, "state.goalBoardHTML=''", "d.graph_tasks||[]", "['done','closed'].includes(g.status)", "state.goalFolds.get('@finished')===false", "...(expanded?finished:[])", "if(q && !rows.length)continue", "sort((a,b)=>a.seq-b.seq)", "V.goalGroup(g,folded,d.goals,state.goalPending)", "V.finishedGoals(finished.length,!expanded)", "불러오는 중…", "불러오지 못함 — 다시 펼치세요")
 	requireConsoleSequence(t, board, "const folded=goalFold(g)", "const id=V.goalKey(g), current=state.browse?{rows:d.goal_tasks.filter(t=>V.goalKey(t)===id)}:ended?goalRows(id):null", "if(ended && !folded && !current)readGoalTasks(id)", "const item=ended?(current||state.goalTasks.get(id)):null")
 	requireConsoleSequence(t, board, "if(html!==state.goalBoardHTML)", "boardFocus(body,'[data-task],[data-goal-group]')", "body.innerHTML=html;state.goalBoardHTML=html", "focusBoard(body,focus,'[data-task],[data-goal-group]')", "markSelected()")
 	if strings.Contains(board+fold, "total") || strings.Contains(board, "innerHTML!==") {
@@ -179,14 +179,14 @@ func TestConsoleBoardGraph(t *testing.T) {
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
 	requireConsoleText(t, hint, "파일 대기: ", "refLabel(", "t.status==='ready' && t.waits?.length", "refs(t.deps||[])", "refs(t.waits)", "||id")
 	nodes := consoleTextSection(t, views, "export function graphNodes(", "export async function boardGraph(")
-	requireConsoleText(t, nodes, ".links", ".waits", "if(!goal && !q)return all", "return all.filter(", "refs.has(taskKey(t))")
+	requireConsoleText(t, nodes, ".links", ".waits", "if(!q)return all", "return all.filter(", "refs.has(taskKey(t))")
 	waitEdges := consoleTextSection(t, graph, "if(e.wait)", "const edgeClass=")
 	requireConsoleText(t, waitEdges, "${e.d}", "graph-edge wait", "<title>파일 겹침</title>", "continue;")
 	if strings.Contains(waitEdges, "marker-end") {
 		t.Fatal("touch edge has arrowhead")
 	}
 	board := consoleTextSection(t, js, "function graphBoard()", "async function view(")
-	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,goals,q,goal,state.graphCache)")
+	requireConsoleText(t, board, "state.graphHTML=''", "d.graph_tasks||[]", "V.boardGraph(nodes,goals,q,state.graphCache)")
 	requireConsoleSequence(t, board, "if(html!==state.graphHTML)", "boardFocus(root,'.graph-node[data-task]')", "root.innerHTML=html;state.graphHTML=html", "focusBoard(root,focus,'.graph-node[data-task]')", "markSelected()")
 	if strings.Contains(board, "innerHTML!==") || strings.Contains(board, "before") || strings.Contains(graph, "t.before") {
 		t.Fatal("graph uses unreduced dependencies or compares live DOM with selected classes")

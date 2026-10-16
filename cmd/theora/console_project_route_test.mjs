@@ -131,6 +131,13 @@ function dispatch(type,event){event.preventDefault??=()=>{};for(const fn of hand
 async function move(path){await run('navigate('+JSON.stringify(path)+')');}
 async function back(delta){position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
 const boardRows=()=>document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task);
+function filterBar(){
+ assert.equal($('goal-filter'),null);
+ const filters=$('filters'),wrap=$('content-wrap');
+ assert.equal(filters.hidden,false);assert.equal(filters.parent,wrap);assert.equal(wrap.children[0],filters);
+ assert.equal(wrap.children[1],$('content'));assert.equal(document.querySelector('header').contains(filters),false);
+ assert.deepEqual(filters.children.map(n=>n.id),['project-filter','page-tools','search']);
+}
 function check(project,ready,blocked){
  assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,'1');
  assert.equal(document.querySelector('[data-count="ready"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
@@ -153,12 +160,25 @@ $('project-filter').value='A';$('project-filter').onchange();await flush();check
 document.querySelectorAll('#project-list a')[1].click();await flush();check('B',0,1);
 await move('/tasks');check('',1,1);
 await back(-1);check('B',0,1);await back(1);check('',1,1);
-// Same Goal slug in two projects remains independently selectable.
-assert.match($('goal-filter').innerHTML,/value="A\/g"/);assert.match($('goal-filter').innerHTML,/value="B\/g"/);
-$('goal-filter').value='B/g';$('goal-filter').onchange();await flush();assert.deepEqual(boardRows(),['B/g/t']);assert.equal(location.searchParams.get('goal'),'B/g');
-boot(location.href);await flush();assert.equal($('goal-filter').value,'B/g');assert.deepEqual(boardRows(),['B/g/t']);
-$('project-filter').value='A';$('project-filter').onchange();await flush();assert.equal(run('state.goalFilter'),'');check('A',1,0);
-await move('/tasks');check('',1,1);
+// Old Goal queries do not constrain any board view or enter generated URLs.
+storage.delete('boardView');boot('http://fixture.invalid/tasks?goal=B/g');await flush();check('',1,1);filterBar();
+assert.deepEqual(boardRows(),['B/g/t','A/g/t']);
+document.querySelector('#board tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
+$('close-detail').onclick();await flush();assert.equal(location.searchParams.has('goal'),false);
+for(const view of ['goals','graph']) {
+ await move('/tasks?goal=B/g&view='+view);await flush();filterBar();
+ const selector=view==='goals'?'#goal-board tr[data-task]':'#board-graph .graph-node[data-task]';
+ assert.deepEqual(new Set(document.querySelectorAll(selector).map(n=>n.dataset.task)),new Set(['A/g/t','B/g/t']));
+}
+await move('/tasks?goal=B/g&view=status&page=3');
+$('project-filter').value='A';$('project-filter').onchange();await flush();check('A',1,0);
+assert.equal(location.searchParams.has('goal'),false);assert.equal(location.searchParams.get('page'),'1');
+await move('/done?goal=B/g');filterBar();
+assert.deepEqual(new Set(document.querySelectorAll('#content tr[data-task]').map(n=>n.dataset.task)),new Set(['A/g/t','B/g/t']));
+document.querySelector('#content tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
+await move('/projects');assert.equal($('filters').hidden,true);assert.equal($('page-tools').parent,document.querySelector('header'));
+await move('/tasks?view=status');check('',1,1);filterBar();
+console.log('PASS tasks/done filter parent, sibling and child order; projects header tools; old goal query ignored across all views and absent from generated list/detail URLs');
 // New read projection, not the earlier operational snapshot, owns durable row status.
 rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
 assert.equal($('group-blocked').hidden,false);assert.equal($('group-ready').hidden,true);
@@ -262,7 +282,7 @@ async function checkViews() {
  goals[1].status='open';rows[1].status='blocked';rows[1].title='Beta Task';
  await move('/tasks?view=status&goal=B/g');
  for(const view of ['status','goals','graph']) {
-  document.querySelector(`[data-board-view="${view}"]`).click();await flush();assert.deepEqual(visibleKeys(),['B/g/t']);assert.equal(location.searchParams.get('goal'),'B/g');
+  document.querySelector(`[data-board-view="${view}"]`).click();await flush();assert.deepEqual(visibleKeys().sort(),['A/g/t','B/g/t']);assert.equal(location.searchParams.has('goal'),false);
  }
  console.log('PASS project views: same A/B Goal+Task IDs, project/Goal origin, filters, Goal/project search, counts, done rows and scope across view switches');
 }
