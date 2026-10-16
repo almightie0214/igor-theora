@@ -77,6 +77,9 @@ func acceptLoggedInAccount(dir, provider, temp string, create func(string, strin
 		return err
 	}
 	if name, dup := duplicateAccount(dir, provider, auth); dup {
+		if auth.IsAPIKey() {
+			return removeLoginTemp(temp)
+		}
 		return fmt.Errorf("account_already_registered: %s", name)
 	}
 	doc, err := loadOrderDoc(dir)
@@ -129,6 +132,9 @@ func duplicateAccount(dir, provider string, incoming *codex.Auth) (string, bool)
 }
 
 func sameAccountIdentity(incoming, existing *codex.Auth) bool {
+	if incoming.IsAPIKey() && existing.IsAPIKey() && incoming.APIKey == existing.APIKey {
+		return true
+	}
 	if incoming.AccountID != "" && incoming.AccountID == existing.AccountID {
 		return true
 	}

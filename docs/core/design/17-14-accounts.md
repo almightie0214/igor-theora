@@ -19,6 +19,8 @@
 - **삭제.** `theora logout --provider <p> [--account <key>]`(기본 key는 `<provider>`)와 UI `연결 해제`(`POST /provider/disconnect`의 `account`)는 그 auth 파일을 지우고 목록에서 뺀다. 표시 파일은 남긴다.
 - **순서 바꾸기**는 UI만 한다 (17.14-4). CLI는 두지 않는다.
 
+- **Claude API 키 계정.** `api_key` 자격도 같은 목록·순서·삭제 규칙을 따른다. 콘솔의 Claude `API 키 추가`는 `/provider/key`로 검증 뒤 계정을 끝에 더하고 같은 키는 중복 추가하지 않는다. 이름은 이메일·account id가 없으면 `API 키 …<끝 4자>`다 (20자 미만은 계정 key). 키 값은 응답에 내보내지 않는다. 자세한 검증 계약은 [claude-api-key §2](../../design/claude-api-key.md)다.
+
 #### 17.14-2 전환 (엔진 자식의 `fileProvider`)
 
 - **계정 상태.** `fileProvider`는 계정마다 `Auth`·`Client` 하나(§17.11-3의 provider당 `Auth` 하나가 계정당 하나가 된다)와 메모리 상태 둘을 갖는다: `exhausted_until`(시각)과 `rejected`(참·거짓). 상태는 `fileProvider`의 mutex 안에서 바꾸고, 요청은 mutex 밖에서 보낸다. 시계는 주입한다. key는 다시 쓰이지 않으므로(17.14-1) 늦게 도착한 결과는 그 요청을 보낸 계정의 상태만 바꾼다.

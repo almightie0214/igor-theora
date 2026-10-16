@@ -48,7 +48,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 					q = saved
 				}
 			}
-			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "credit_state": q.CreditState, "windows": q.Windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
+			rows = append(rows, consoleRow{"provider": provider, "key": key, "name": account["name"], "kind": account["kind"], "reason": account["reason"], "rank": i + 1, "state": account["state"], "until": account["until"], "connected": account["connected"], "account": account["account_id"], "plan": q.Plan, "credits": q.Credits, "credit_state": q.CreditState, "windows": q.Windows, "observed_at": q.ObservedAt, "error": q.Error, "error_at": q.ErrorAt})
 		}
 	}
 	return rows, nil
@@ -153,8 +153,8 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 
 // savedToken is the provider's saved access token, or "" when unreadable.
 func (c *consoleControl) savedToken(provider string) string {
-	auth, err := codex.LoadAuth(filepath.Join(c.project, ".theora", "config", provider+"-auth.json"))
-	if err != nil {
+	auth, _, err := consoleModelAuth(c.project, provider)
+	if err != nil || auth.IsAPIKey() {
 		return ""
 	}
 	return auth.AccessToken
@@ -166,7 +166,10 @@ func (c *consoleControl) savedToken(provider string) string {
 // "계정 정보 새로고침" quota pass, which refreshes rejected and expired tokens,
 // and waits up to 10s. The UI itself still never refreshes (§17.11-3).
 func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before string) bool {
-	path := filepath.Join(c.project, ".theora", "config", provider+"-auth.json")
+	auth, path, err := consoleModelAuth(c.project, provider)
+	if err == nil && auth.IsAPIKey() {
+		return false
+	}
 	fresh := func() bool {
 		auth, err := codex.LoadAuth(path)
 		return err == nil && auth.AccessToken != before && time.Now().Add(time.Minute).Before(auth.ExpiresAt)
@@ -256,8 +259,30 @@ func consoleModelChoices(roles map[string][]config.Role, listed map[string]conso
 	return choices
 }
 
+// All model queries and token checks use the first readable account in priority order.
+func consoleModelAuth(project, provider string) (*codex.Auth, string, error) {
+	dir := filepath.Join(project, ".theora", "config")
+	keys := readAccountOrder(dir, provider, nil)
+	if len(keys) == 0 {
+		keys = []string{provider}
+	}
+	lastErr := codex.ErrNotLoggedIn
+	for _, key := range keys {
+		_, n, _ := accountNumberFromKey(provider, key)
+		path := filepath.Join(dir, accountFileName(provider, n, ".json"))
+		auth, err := codex.LoadAuth(path)
+		if err == nil && auth.Provider == provider {
+			return auth, path, nil
+		}
+		if err != nil {
+			lastErr = err
+		}
+	}
+	return nil, "", lastErr
+}
+
 func consoleModels(ctx context.Context, project, provider string) (consoleModelList, error) {
-	auth, err := codex.LoadAuth(filepath.Join(project, ".theora", "config", provider+"-auth.json"))
+	auth, _, err := consoleModelAuth(project, provider)
 	if err != nil {
 		var pathErr *os.PathError
 		if errors.As(err, &pathErr) {

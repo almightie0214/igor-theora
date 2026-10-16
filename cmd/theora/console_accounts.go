@@ -32,9 +32,15 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 		Email   string    `json:"email"`
 		IDToken string    `json:"id_token"`
 		Expires time.Time `json:"expires_at"`
+		APIKey  string    `json:"api_key"`
 	}
 	if json.Unmarshal(data, &fields) != nil {
 		row["error"] = "자격 파일 형식 오류"
+		return row
+	}
+	auth := &codex.Auth{Provider: provider, APIKey: fields.APIKey, Email: fields.Email, AccountID: fields.Account}
+	if auth.IsAPIKey() {
+		row["kind"], row["name"], row["plan"] = "api_key", auth.DisplayName(key), "API 크레딧"
 		return row
 	}
 	if fields.Email == "" && (provider == "codex" || provider == "xai") {

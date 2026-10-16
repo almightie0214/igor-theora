@@ -317,10 +317,11 @@ function quotaReset(at,now) {
  return `<small class="quota-reset-time" title="${esc(stamp(date))}"><span>${left} 후</span><span>${pad(date.getMonth()+1)}/${pad(date.getDate())} ${hourMinute(date)}</span></small>`;
 }
 export function quotaWindows(q,now=Date.now()) {
+ if(q.kind==='api_key')return '';
  return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span><strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress>${quotaReset(w.resets_at,now)}</div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
- const text=a.state==='active'?'사용 중':a.state==='exhausted'?`한도 소진${a.until?' · '+stamp(a.until)+'까지':''}`:a.state==='rejected'?`거부됨${a.reason?' · '+a.reason.split('\n')[0]:''}`:'대기';
+ const text=a.state==='active'?'사용 중':a.state==='exhausted'?`${a.reason?.startsWith('credit:')?'크레딧 소진':'한도 소진'}${a.until?' · '+stamp(a.until)+'까지':''}`:a.state==='rejected'?`거부됨${a.reason?' · '+a.reason.split('\n')[0]:''}`:'대기';
  return `<span class="badge ${a.state==='exhausted'||a.state==='rejected'?'warning':''}">${esc(text)}</span>`;
 }
 export function quotaChoice(rows,choice) {
@@ -338,6 +339,7 @@ export function quotaCredits(value) {
  return Number.isFinite(number)?Math.trunc(number).toLocaleString('en-US'):String(value);
 }
 export function quotaDetails(q,selected) {
+ if(q.kind==='api_key')return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong>${q.rank}. ${esc(q.name)}</strong>${accountBadge(q)}<small>API 크레딧</small></div>`;
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
  return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정 →</a></small>':''}<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>${quotaWindows(q)}<small class="quota-observed" title="${esc(stamp(q.observed_at))}">관측 ${relative(q.observed_at)}</small>${q.error?`<p class="warning" title="${esc(stamp(q.error_at))}">조회 오류 · ${esc(quotaName(q.error))}</p>`:''}</div>`;
 }
@@ -348,6 +350,7 @@ const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${
 // kept by credits when the provider allows them and credits are not known absent.
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.provider] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
 export function quotaCells(q,credits) {
+ if(q?.kind==='api_key')return ['<small>API 크레딧</small>','—'];
  const windows=q?.connected?q.windows||[]:[];
  return [windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span>${quotaSkipChip(q,w,credits)}<progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small title="${quotaValue(w)}">${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>',windows.map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'];
 }
@@ -488,13 +491,13 @@ export function accountRow(a) {
  const tokenAt=String(a.expires_at??'');
  const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now();
  const tokenText=tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${esc(stamp(a.expires_at))})`:`토큰 만료 ${esc(stamp(a.expires_at))}`;
- return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+↑↓"><td><strong>${a.rank}. ${esc(a.name||a.key)}</strong><small class="mono">${esc(a.key)}</small></td><td class="quota-use"></td><td class="quota-reset"></td><td>${accountBadge(a)}<small>${a.account_id?esc(a.account_id)+' · ':''}${a.connected?'● 연결됨':'○ 연결 안 됨'}</small>${a.plan?`<p>플랜 ${esc(a.plan)}${a.subscription_status?' · '+esc(a.subscription_status):''}</p>`:''}<p>${tokenText}</p>${a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}${a.provider==='codex'?'':' (시작일 기준 매월)'}</p>`:''}<p class="error-text">${esc(a.error)}</p></td><td class="account-actions">${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
+ return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+↑↓"><td><strong>${a.rank}. ${esc(a.name||a.key)}</strong><small class="mono">${esc(a.key)}</small></td><td class="quota-use"></td><td class="quota-reset"></td><td>${accountBadge(a)}<small>${a.account_id?esc(a.account_id)+' · ':''}${a.connected?'● 연결됨':'○ 연결 안 됨'}</small>${a.plan?`<p>플랜 ${esc(a.plan)}${a.subscription_status?' · '+esc(a.subscription_status):''}</p>`:''}${a.kind==='api_key'?'':`<p>${tokenText}</p>`}${a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}${a.provider==='codex'?'':' (시작일 기준 매월)'}</p>`:''}<p class="error-text">${esc(a.error)}</p></td><td class="account-actions">${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
 }
 export function accountGroups(data) {
  return actionButton('계정 정보 새로고침','accounts-refresh')+'<div class="provider-scroll"><table class="provider-table provider-head"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead></table>'+['codex','claude','xai'].map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
-  return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}</div>${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
+  return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}${provider==='claude'?actionButton('API 키 추가','provider-key-open'):''}</div>${provider==='claude'?`<div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label>${actionButton('저장','provider-key')}</div>`:''}${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
  }).join('')+'</div>';
 }
 // judgeKeyCard stores the Jev key like the Telegram bot token (§17.42) and holds

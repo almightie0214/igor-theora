@@ -234,16 +234,20 @@ func (p *fileProvider) nextAccount(provider, model string, tried map[string]bool
 	return nil, "", blocked
 }
 
-// accountOutcome classifies a result. Model denial is the only exhaustion
-// left (§17.39-3); usage stops are "quota" and never become account state.
+// accountOutcome keeps model denial and API credit exhaustion on a one-hour
+// cooldown; subscription usage stops never become account state.
 func accountOutcome(result codex.Response, err error, now time.Time) accountState {
 	state := accountState{At: now.UTC()}
 	var unsupported *codex.ErrModelUnsupported
+	var credit *codex.ErrCreditExhausted
 	var reached *codex.ErrQuotaReached
 	var rejected *codex.ErrProviderRejected
 	switch {
 	case errors.As(err, &unsupported):
 		state.State, state.Reason = "exhausted", "model_unsupported: "+unsupported.Body
+		state.Until = now.Add(time.Hour).UTC().Format(time.RFC3339)
+	case errors.As(err, &credit):
+		state.State, state.Reason = "exhausted", "credit: "+credit.Body
 		state.Until = now.Add(time.Hour).UTC().Format(time.RFC3339)
 	case errors.As(err, &reached):
 		state.State, state.Reason = "quota", reached.Body

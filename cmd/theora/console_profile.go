@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 // §17.40: Claude and xAI do not put the email or plan in their tokens, so the console asks each
@@ -70,6 +72,9 @@ func refreshProfiles(ctx context.Context, project string, urls profileURLs) {
 			}
 			if ctx.Err() != nil {
 				break
+			}
+			if auth, err := codex.LoadAuth(path); err == nil && auth.IsAPIKey() {
+				continue
 			}
 			profiles[key] = askProfile(ctx, provider, path, urls, old)
 			changed = true

@@ -194,6 +194,10 @@ func (s *childSignals) queryAccount(dir, name, key string) bool {
 	if !accountFileExists(dir, name, key) {
 		return false
 	}
+	_, number, _ := accountNumberFromKey(name, key)
+	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && auth.IsAPIKey() {
+		return false
+	}
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
 	q, err := s.query(ctx, key)
 	cancel()

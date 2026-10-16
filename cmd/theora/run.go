@@ -495,7 +495,7 @@ func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *p
 	}
 	now := p.now()
 	file.mu.Lock()
-	if !file.checked.IsZero() && now.Sub(file.checked) < 24*time.Hour {
+	if file.auth.IsAPIKey() || !file.checked.IsZero() && now.Sub(file.checked) < 24*time.Hour {
 		file.mu.Unlock()
 		return
 	}
