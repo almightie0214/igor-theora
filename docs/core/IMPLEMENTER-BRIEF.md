@@ -25,6 +25,7 @@
 8. **네트워크·실계정은 테스트에서 쓰지 않는다.** Codex는 `httptest`와 fixture로, git은 `core/gitops`에서는 임시 저장소로, `core/engine`에서는 가짜 Git으로 테스트한다.
 9. **Task 결과는 사실만.** submit summary에 무엇을 왜 바꿨는지 적는다. 후보 commit·병합·push는 엔진 몫이다.
 10. **모르면 묻는다.** 설계 모순과 사용자 판단은 `ask_user`로 묻는다. 추측으로 메우지 않는다.
+11. **콘솔 UI 기준.** `cmd/theora/console/`를 바꾸는 Task는 [UI 디자인 표준](ui-design-standard.md)(모양)과 [UI/UX 원칙](uiux-principles.md)(동작)을 읽고 따른다.
 
 ## 3. PR 본문 형식
 

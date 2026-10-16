@@ -73,6 +73,8 @@ Completion conditions must be observable; named tests must fail without the beha
 
 Label checks `리뷰 전 필수` (required before review) or `착륙 뒤 운영 관찰` (post-landing observation); state owner, environment, observable result and retained evidence. Group shared timing/owner/environment in text, not new fields/stores.
 
+When the target is Theora, a Goal that changes console screens must cite the [UI design standard](../../docs/core/ui-design-standard.md) for appearance and [UI/UX principles](../../docs/core/uiux-principles.md) for behavior, and include post-landing screen inspection ([REVIEW-PROTOCOL §8](../../docs/core/REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자)) in its verification methods.
+
 Section 0 holds outcome checks; Tasks hold implementers' pre-review duties, not post-landing observations. Before registration, agree with the person on owner, environment, timing and evidence delivery for required checks beyond agent tools/environment (actual IME, human browser input). Show unresolved choices and ask before registration. Do not substitute automated tests or gates for checks the agent cannot perform.
 
 After registration, implementers use ask_user for unavailable checks or contradictory timing. Do not move required checks to post-landing observation or lower completion conditions. Have implementers fix ordinary test failures in scope. Keep user-choice and draft-agreement gates; these principles apply to all projects, Theora-specific commands/budgets do not.

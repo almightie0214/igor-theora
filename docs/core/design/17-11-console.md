@@ -1,5 +1,7 @@
 ### 17.11 운영 콘솔, provider 한도, Telegram
 
+**콘솔 UI 정본.** 콘솔의 모양은 [UI 디자인 표준](../ui-design-standard.md), 동작은 [UI/UX 원칙](../uiux-principles.md)을 따른다. 기존 §17.x의 콘솔 화면 문장(색·크기·테두리·배치·문구·탭 순서·토스트 위치와 수명·저장 방식)이 두 문서와 다르면 두 문서를 따른다. 데이터·API·실행 계약 문장은 그대로 §17.x가 정본이다.
+
 **관측 (2026-10-07).**
 - **지금 UI.** §16.1의 `/`는 `status`의 텍스트 표 전체(closed Goal의 superseded Task까지 80여 줄)와 Task id 입력 폼이다. 실행 중인 Task가 끝난 Task 사이에 묻히고, log는 `/log` 원문이 `<pre>`에 그대로 나온다. 사용자 평가: "UI나 대시보드라고 부르기도 민망한 수준".
 - **`codex/console-ui` 브랜치** (70a290b0, base 07e8d044, 17파일 +1,886). 사용자가 따로 시킨 콘솔이다. 이 절의 재료로만 쓰며 병합하지 않는다. core/p2 위에서는 충돌 4파일과 `uiHandler` 인자 수 변경으로 빌드가 실패하고, cmd/theora가 2,114줄이 된다. 설정 저장은 `config.Load` 결과를 통째로 `config.Save`해서 기본값(특히 `runtime.Caller`로 정한 `project.role_contracts` 절대경로)을 파일에 박고 maestro의 implementer 상속을 끊는다. 실제 DB로 띄우면 closed Goal의 Task 8개가 Blocked 맨 위에 오고, log 패널은 implementer 지시문 원문으로 시작한다. 실행·Goal 추가·로그인 버튼은 CLI 명령을 알려 주는 대화상자이고, 계정 카드는 늘 "한도 정보 없음"이다. 쓸 만한 것: 레이아웃·CSS(다크 테마, 접히는 사이드바, 오른쪽 상세 패널), `esc()`·`textContent`로 일관된 이스케이프, 요청 순서 번호, 입력 중 폼 보존, store의 `LatestTaskRuns`·`StageUsage` SQL.
