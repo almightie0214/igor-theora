@@ -417,6 +417,13 @@ async function checkDoneViews() {
  for(const key of ['B/z','B/g']){const n=body.children.indexOf(goal(key));assert.equal(body.children[n+1].dataset.task.split('/').slice(0,2).join('/'),key);}
  assert.ok(document.querySelector('.done-table tr[data-task] td[data-col="goal"]').textContent==='');
  goal('B/z').click();assert.equal(keys().length,55);assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ const title=()=>goal('B/z').querySelector('.full-title');
+ assert.equal(title().getAttribute('tabindex'),'0');assert.ok(title().getAttribute('title'));
+ title().focus();assert.equal(keypress('Enter',title()),true);assert.equal(keys().length,60);assert.equal(document.activeElement,goal('B/z'));
+ title().focus();assert.equal(keypress(' ',title()),true);assert.equal(keys().length,55);assert.equal(document.activeElement,goal('B/z'));
+ title().focus();title().click();assert.equal(keys().length,60);assert.equal(document.activeElement,goal('B/z'));
+ keypress('Enter',document.activeElement);assert.equal(keys().length,55);assert.equal(document.activeElement,goal('B/z'));
+ keypress(' ',document.activeElement);assert.equal(keys().length,60);keypress('Enter',document.activeElement);assert.equal(keys().length,55);
  goal('B/z').focus();assert.equal(keypress('Enter',goal('B/z')),true);assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,60);
  keypress('Enter',goal('B/z'));assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,55);
  assert.equal(keypress(' ',goal('B/z')),true);assert.equal(keys().length,60);
@@ -438,7 +445,7 @@ async function checkDoneViews() {
  $('next').onclick();await flush();$('prev').onclick();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
  $('search').value='keep';$('search').oninput();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
  $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
- doneRows.find(t=>t.project==='B'&&t.id==='t00').title='Changed during refresh';goal('B/g').focus();await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,goal('B/g'));
+ doneRows.find(t=>t.project==='B'&&t.id==='t00').title='Changed during refresh';goal('B/g').querySelector('.full-title').focus();await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,goal('B/g'));
  // A slow earlier sort cannot repaint the newer header or rows.
  const old={sort:'task'};slow=old;sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
  // Size deferral consumes the latest view, open keys and order after the drop.
@@ -463,7 +470,7 @@ async function checkDoneViews() {
  await move('/tasks?view=graph');await move('/done');assert.equal(run('state.doneView'),'goals');assert.equal(keys().length,0);
  await move('/done?view=unknown');assert.equal(run('state.doneView'),'goals');
  doneRows=null;
- console.log('PASS done-views: collapsed Goal pages, multiple independent folds and child adjacency, Enter/Space and focus; all header directions/aria/numeric order; Task view; page/search/scope/poll persistence; stale sort and sizing deferral; direct/off-page detail, source and full list URL through reload/close/history; old view alias; board preference independence');
+ console.log('PASS done-views: collapsed Goal pages, multiple independent folds and child adjacency, row/title Enter/Space, title click then consecutive keys and changed-refresh Goal focus; all header directions/aria/numeric order; Task view; page/search/scope/poll persistence; stale sort and sizing deferral; direct/off-page detail, source and full list URL through reload/close/history; old view alias; board preference independence');
 }
 // Reuse only the isolated DOM/API setup for the graph contract scenarios.
 export {document,run,flush,dispatch,move,rows,goals,projects,requests,V};

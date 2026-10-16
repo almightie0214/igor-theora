@@ -520,7 +520,7 @@ function doneTools() {
 function paintDone() {
  const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir});
  if(!$('prev') || html!==state.doneHTML) {
-  const focused=document.activeElement, focus=state.doneFocus||(['doneGoal','doneSort','size','task'].map(key=>[key,focused?.dataset[key]]).find(([,value])=>value)), left=root.querySelector('.table-scroll')?.scrollLeft||0;
+  const focused=document.activeElement?.closest('[data-done-goal]')||document.activeElement, focus=state.doneFocus||(['doneGoal','doneSort','size','task'].map(key=>[key,focused?.dataset[key]]).find(([,value])=>value)), left=root.querySelector('.table-scroll')?.scrollLeft||0;
   root.innerHTML=html;state.doneHTML=html;state.doneFocus=null;
   if(focus){const [key,value]=focus;[...root.querySelectorAll('[data-done-goal],[data-done-sort],[data-size],[data-task]')].find(el=>el.dataset[key]===value)?.focus({preventScroll:true});}
   const wrap=root.querySelector('.table-scroll');if(wrap)wrap.scrollLeft=left;
@@ -1684,7 +1684,8 @@ document.addEventListener('keydown',event=>{
  if(['Enter',' '].includes(event.key) && event.target.matches('.graph-node[data-task]')) {
   event.preventDefault();selectGraphNode(event.target);if(event.key==='Enter')openTask(event.target.dataset.task);
  }
- if(['Enter',' '].includes(event.key) && event.target.matches('[data-done-goal]')){event.preventDefault();toggleDoneGoal(event.target.dataset.doneGoal);}
+ const doneGoal=event.target.closest('[data-done-goal]');
+ if(['Enter',' '].includes(event.key) && doneGoal){event.preventDefault();toggleDoneGoal(doneGoal.dataset.doneGoal);}
  if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota],tr[data-compare]')){event.preventDefault();event.target.click();}
  // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.

@@ -342,7 +342,28 @@ async function checkDoneDisplay(width) {
  check(w().getComputedStyle(label).position!=='absolute'&&label.getBoundingClientRect().top>=number.getBoundingClientRect().bottom,'Goal title overlaps fold marker/number');
  check(frame.contentDocument.querySelectorAll('[data-done-sort]').length===4&&!$('.done-table th[data-col="commit"] button'),'sortable headers');
  for(const button of frame.contentDocument.querySelectorAll('[data-done-sort]'))check(!button.querySelector('[data-size]'),'size handle inside sort button');
- $('[data-done-goal]').click();await wait(()=>$('.done-table tr[data-task]'));
+ const group=()=>$('[data-done-goal]'),title=()=>group().querySelector('.full-title');
+ const focused=()=>frame.contentDocument.activeElement===group();
+ function keypress(key,target) {
+  const event=new (w().KeyboardEvent)('keydown',{key,bubbles:true,cancelable:true});
+  target.dispatchEvent(event);check(event.defaultPrevented,'Goal title key not consumed: '+key);
+ }
+ check(title().tabIndex===0&&title().title===title().textContent,'Goal full title unavailable');
+ title().focus();keypress('Enter',title());check(group().getAttribute('aria-expanded')==='true'&&focused(),'title Enter lost Goal focus/fold');
+ title().focus();keypress(' ',title());check(group().getAttribute('aria-expanded')==='false'&&focused(),'title Space lost Goal focus/fold');
+ title().focus();title().click();check(group().getAttribute('aria-expanded')==='true'&&focused(),'title click lost Goal focus/fold');
+ keypress('Enter',frame.contentDocument.activeElement);check(group().getAttribute('aria-expanded')==='false'&&focused(),'title click then Enter failed');
+ keypress(' ',frame.contentDocument.activeElement);check(group().getAttribute('aria-expanded')==='true'&&focused(),'consecutive Space failed');
+ const original=w().fetch;
+ w().fetch=async(...args)=>{
+  const response=await original(...args);
+  if(!String(args[0]).includes('/api/project-done?'))return response;
+  const data=await response.json();data.groups[0].goal_title+=' changed on signal';
+  return new (w().Response)(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
+ };
+ title().focus();await fetch('/table-change');await wait(()=>title().textContent.endsWith(' changed on signal'));w().fetch=original;
+ check(focused()&&group().getAttribute('aria-expanded')==='true','changed signal lost title Goal focus/fold');
+ await wait(()=>$('.done-table tr[data-task]'));
  const row=$('.done-table tr[data-task]'),key=row.dataset.task,source=key.split('/')[0];
  const api=await (await w().fetch('/api/task/'+key.split('/').slice(1).join('/')+'?project='+source)).json();
  const date=new Date(api.updated_at),pad=n=>String(n).padStart(2,'0');
@@ -368,7 +389,7 @@ async function checkDoneDisplay(width) {
  check(closed.pathname==='/done','not done list');cells();
  const wrap=$('.table-scroll');wrap.scrollLeft=wrap.scrollWidth;
  if(width===390)check(wrap.scrollLeft>0,'narrow done table inaccessible');
- return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM selected/expanded/direct detail reload/closed; absolute completion and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft}];
+ return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM Goal title Enter/Space/click then consecutive keys, changed SSE retains Goal focus; selected/expanded/direct detail reload/closed; absolute completion and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft}];
 }
 async function checkProjectBoard(width) {
  const frame=document.querySelector('iframe'), w=()=>frame.contentWindow, doc=()=>frame.contentDocument, $=s=>doc().querySelector(s);
