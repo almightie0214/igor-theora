@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
-Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'done',signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
+Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
 const localSource=source=>!source || source===currentProject();
@@ -13,13 +13,17 @@ const sourcePath=(path,source)=>path+(path.includes('?')?'&':'?')+'project='+enc
 function taskReadPath(path,key) {const [source,goal,id]=taskParts(key);return sourcePath(path+goal+'/'+id,source);}
 function listPath(path=screen==='done'?'/done':'/tasks') {
  const q=new URLSearchParams({project:state.project,q:state.query,view:path==='/done'?state.doneView:state.boardView,page:String(state.page)});
+ if(path==='/done'){q.set('sort',state.doneSort);q.set('dir',state.doneDir);}
  return path+'?'+q;
 }
+const doneView=value=>['tasks','done'].includes(value)?'tasks':'goals';
+const doneDirection=column=>['goal','task'].includes(column)?'asc':'desc';
 function boardAddress(path) {
  const url=new URL(path,location.href);
  const done=url.pathname==='/done' || url.pathname.startsWith('/task/') && url.searchParams.get('from')==='done';
- const choices=done?['done','goals']:['status','goals','graph'];
- if((['/','/tasks','/done'].includes(url.pathname)||url.pathname.startsWith('/task/')) && !choices.includes(url.searchParams.get('view')))url.searchParams.set('view',done?'done':state.boardView);
+ if(done)url.searchParams.set('view',doneView(url.searchParams.get('view')));
+ const choices=done?['goals','tasks']:['status','goals','graph'];
+ if((['/','/tasks','/done'].includes(url.pathname)||url.pathname.startsWith('/task/')) && !choices.includes(url.searchParams.get('view')))url.searchParams.set('view',done?'goals':state.boardView);
  return url.pathname+url.search+url.hash;
 }
 function taskAddress(key) {
@@ -120,7 +124,12 @@ function applyRoute(firstSend=null) {
  const query=new URLSearchParams(location.search);
  state.project=query.get('project')||'';state.source=query.get('source')||'';state.query=query.get('q')||'';state.browse=null;
  state.page=Math.max(1,Number(query.get('page'))||1);
- if(route==='/done' || routeTask && query.get('from')==='done')state.doneView=query.get('view')==='goals'?'goals':'done';
+ if(route==='/done' || routeTask && query.get('from')==='done') {
+  state.doneView=doneView(query.get('view'));
+  state.doneSort=['goal','task','attempt','completed'].includes(query.get('sort'))?query.get('sort'):'completed';
+  state.doneDir=['asc','desc'].includes(query.get('dir'))?query.get('dir'):doneDirection(state.doneSort);
+  state.doneReveal=!!routeTask && state.doneView==='goals';
+ }
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
  $('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
@@ -502,11 +511,26 @@ function boardTools() {
  }
 }
 function doneTools() {
- if(!$('page-tools').querySelector('[data-done-view]'))$('page-tools').innerHTML='<nav class="segments" aria-label="완료 보기"><button data-done-view="done">완료순</button><button data-done-view="goals">Goal별</button></nav>';
+ if(!$('page-tools').querySelector('[data-done-view]'))$('page-tools').innerHTML='<nav class="segments" aria-label="완료 보기"><button data-done-view="goals">Goal별</button><button data-done-view="tasks">Task별</button></nav>';
  for(const button of $('page-tools').querySelectorAll('[data-done-view]')) {
   const active=button.dataset.doneView===state.doneView;
   button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
  }
+}
+function paintDone() {
+ const root=$('content'), html=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir});
+ if(!$('prev') || html!==state.doneHTML) {
+  const focused=document.activeElement, focus=state.doneFocus||(['doneGoal','doneSort','size','task'].map(key=>[key,focused?.dataset[key]]).find(([,value])=>value)), left=root.querySelector('.table-scroll')?.scrollLeft||0;
+  root.innerHTML=html;state.doneHTML=html;state.doneFocus=null;
+  if(focus){const [key,value]=focus;[...root.querySelectorAll('[data-done-goal],[data-done-sort],[data-size],[data-task]')].find(el=>el.dataset[key]===value)?.focus({preventScroll:true});}
+  const wrap=root.querySelector('.table-scroll');if(wrap)wrap.scrollLeft=left;
+ }
+ markSelected();tableSizing.layout();
+ $('prev').onclick=()=>{state.page--;navigate(listPath('/done'));};$('next').onclick=()=>{state.page++;navigate(listPath('/done'));};
+}
+function toggleDoneGoal(key) {
+ if(state.doneOpen.has(key))state.doneOpen.delete(key);else state.doneOpen.add(key);
+ paintDone();
 }
 function goalFold(g) {return state.goalFolds.get(V.goalKey(g)) ?? ['done','closed'].includes(g.status);}
 function goalRows(id) {
@@ -662,19 +686,12 @@ async function view(serial,redraw=false) {
   paintProjects();paintPagePanel();return;
  }
  if (screen==='done') {
-  const data=await get('/api/project-done?'+new URLSearchParams({project:state.project,q:state.query,sort:state.doneView==='goals'?'goal':'done',page:String(state.page)}));
+  const data=await get('/api/project-done?'+new URLSearchParams({project:state.project,q:state.query,view:state.doneView,sort:state.doneSort,dir:state.doneDir,page:String(state.page)}));
   if (serial!==state.serial) return;
   state.projects=data.projects;state.browse=data;browseHeader(data);syncPolling();doneTools();
   if(tableSizing.active){state.tablePending=true;return;}
-  const html=V.doneTable(data);
-  if(!$('prev') || html!==state.doneHTML) {
-   const col=document.activeElement?.dataset.size, left=$('content').querySelector('.table-scroll')?.scrollLeft||0;
-   $('content').innerHTML=html;state.doneHTML=html;
-   if(col)$('content').querySelector(`[data-size="${col}"]`)?.focus({preventScroll:true});
-   const wrap=$('content').querySelector('.table-scroll');if(wrap)wrap.scrollLeft=left;
-  }
-  markSelected();
-  $('prev').onclick=()=>{state.page--;navigate(listPath('/done'));};$('next').onclick=()=>{state.page++;navigate(listPath('/done'));};await routeDetail();return;
+  if(state.doneReveal){state.doneOpen.add((state.source||currentProject())+'/'+routeTask.split('/')[0]);state.doneReveal=false;}
+  paintDone();await routeDetail();return;
  }
  if (screen==='usage') {
   const data=await get('/api/usage?by='+state.usage);
@@ -1621,7 +1638,7 @@ async function sendAction(action,button) {
 const tableSizing=T.bindSizing(document,()=>{
  if(screen!=='done')return;
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
- else if(state.browse)state.doneHTML=V.doneTable(state.browse);
+ else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir});
 });
 document.addEventListener('click',event=>{
  if(state.dragged){state.dragged=false;event.preventDefault();return;}
@@ -1644,6 +1661,9 @@ document.addEventListener('click',event=>{
  const project=event.target.closest('[data-project]');if(project){clearTaskDetail(false);state.projectDetail=project.dataset.project;state.projectOpen=true;paintPagePanel();return;}
  const projectTab=event.target.closest('[data-project-tab]');if(projectTab){state.projectTab=projectTab.dataset.projectTab;paintPagePanel();return;}
  
+ const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}
+ const doneSort=event.target.closest('[data-done-sort]');
+ if(doneSort){const col=doneSort.dataset.doneSort;state.doneDir=state.doneSort===col?(state.doneDir==='asc'?'desc':'asc'):doneDirection(col);state.doneSort=col;state.page=1;state.doneFocus=['doneSort',col];home=listPath('/done');history.pushState(null,'',state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;}
  const doneView=event.target.closest('[data-done-view]');
  if(doneView){state.doneView=doneView.dataset.doneView;state.page=1;navigate(listPath('/done'));return;}
  const boardView=event.target.closest('[data-board-view]');
@@ -1664,6 +1684,7 @@ document.addEventListener('keydown',event=>{
  if(['Enter',' '].includes(event.key) && event.target.matches('.graph-node[data-task]')) {
   event.preventDefault();selectGraphNode(event.target);if(event.key==='Enter')openTask(event.target.dataset.task);
  }
+ if(['Enter',' '].includes(event.key) && event.target.matches('[data-done-goal]')){event.preventDefault();toggleDoneGoal(event.target.dataset.doneGoal);}
  if(event.key==='Enter'&&event.target.matches('tr[data-task]'))openTask(event.target.dataset.task);
  if(['Enter',' '].includes(event.key)&&event.target.matches('tr[data-project],[data-quota],tr[data-compare]')){event.preventDefault();event.target.click();}
  // Keyboard reorder for account rows: Alt+↑/↓ moves the focused row and saves like a drop.

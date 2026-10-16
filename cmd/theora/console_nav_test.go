@@ -70,7 +70,9 @@ func TestConsoleNavigateDropsLateView(t *testing.T) {
 	click := consoleTextSection(t, js, "const link=event.target.closest('a[href]')", "if(!event.target.closest('.model-pick")
 	requireConsoleSequence(t, click, "link && state.snapshot", "event.preventDefault();navigate(")
 	done := consoleTextSection(t, js, "if (screen==='done')", "if (screen==='usage')")
-	requireConsoleSequence(t, done, "await get('/api/project-done?'+new URLSearchParams(", "if (serial!==state.serial) return", "const html=V.doneTable(data)", "if(!$('prev') || html!==state.doneHTML)", "$('content').innerHTML=html")
+	requireConsoleSequence(t, done, "await get('/api/project-done?'+new URLSearchParams(", "if (serial!==state.serial) return", "paintDone()")
+	paint := consoleTextSection(t, js, "function paintDone()", "function toggleDoneGoal(")
+	requireConsoleSequence(t, paint, "html=V.doneTable(state.browse,state.doneOpen", "if(!$('prev') || html!==state.doneHTML)", "root.innerHTML=html")
 	usage := consoleTextSection(t, js, "if (screen==='usage')", "if (state.settings &&")
 	requireConsoleSequence(t, usage, "await get('/api/usage?by='", "if (serial!==state.serial) return", "$('page-tools').innerHTML", "$('page-summary').textContent", "$('content').innerHTML=V.usage(data")
 }

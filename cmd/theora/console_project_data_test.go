@@ -10,7 +10,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"sort"
 	"testing"
 	"time"
 
@@ -149,7 +148,7 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 		Total   int
 		Partial bool
 	}
-	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?q=closed"), &done)
+	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks&q=closed"), &done)
 	if done.Total != 2 || len(done.Rows) != 2 || done.Partial {
 		t.Fatal(done)
 	}
@@ -276,7 +275,7 @@ func checkProjectPartialDone(t *testing.T, a string, sa *store.Store) {
 		Total   int
 		Rows    []consoleRow
 	}
-	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done"), &done)
+	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks"), &done)
 	if !done.Partial || done.Total != 4 || len(done.Rows) != 4 {
 		t.Fatal(done)
 	}
@@ -316,156 +315,5 @@ func checkProjectQueryErrors(t *testing.T, a, b string, sa *store.Store) {
 		if out.Code != 400 {
 			t.Fatalf("%s: %d %s", path, out.Code, out.Body)
 		}
-	}
-}
-
-func TestConsoleProjectDonePage(t *testing.T) {
-	home := projectHome(t)
-	a, sa := projectStore(t)
-	b, sb := projectStore(t)
-	seedProjectDone(t, sa, 55, 0)
-	seedProjectDone(t, sb, 5, 100)
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}})
-	var sources struct{ Projects []consoleProjectSource }
-	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &sources)
-	aID, bID := sources.Projects[0].ID, sources.Projects[1].ID
-	read := func(query string) projectDoneResult {
-		var result projectDoneResult
-		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done"+query), &result)
-		return result
-	}
-	first, second := read(""), read("?page=2")
-	if !reflect.DeepEqual([]int{first.Total, len(first.Rows), second.Total, len(second.Rows), second.Page}, []int{62, 50, 62, 12, 2}) {
-		t.Fatal(first.Total, len(first.Rows), second.Total, len(second.Rows))
-	}
-	want := []string{bID + "/z/t00", bID + "/g/t04", bID + "/g/t02", bID + "/g/t03", bID + "/g/t00", bID + "/g/t01", aID + "/z/t00", aID + "/g/t54"}
-	if got := projectDoneKeys(first.Rows[:8]); !reflect.DeepEqual(got, want) {
-		t.Fatal(got, want)
-	}
-	filtered := read("?q=needle")
-	if filtered.Total != 55 || len(filtered.Rows) != 50 || filtered.Rows[0]["id"] != "t54" {
-		t.Fatal(filtered)
-	}
-	last := read("?q=needle&page=2")
-	if last.Total != 55 || len(last.Rows) != 5 {
-		t.Fatal(last)
-	}
-	if got := projectDoneKeys(read("?project=" + bID).Rows); len(got) != 6 {
-		t.Fatal(got)
-	}
-	if got := read("?page=9223372036854775807"); got.Total != 62 || len(got.Rows) != 0 {
-		t.Fatal(got)
-	}
-	checkProjectDoneGroups(t, aID, bID, read)
-	// Neither project registry order nor task insertion order is a tie-breaker.
-	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: a}, {Path: b}})
-	if got := read(""); !reflect.DeepEqual(projectDoneKeys(first.Rows), projectDoneKeys(got.Rows)) {
-		t.Fatal("unstable ties")
-	}
-	checkProjectDoneInstants(t)
-}
-
-type projectDoneResult struct {
-	Rows   []consoleRow
-	Groups []struct {
-		Project     string       `json:"project"`
-		ProjectName string       `json:"project_name"`
-		Goal        string       `json:"goal"`
-		GoalTitle   string       `json:"goal_title"`
-		Rows        []consoleRow `json:"rows"`
-	}
-	Total, Page int
-}
-
-func seedProjectDone(t *testing.T, s *store.Store, count, offset int) {
-	for _, goal := range []string{"g", "z"} {
-		n := count
-		if goal == "z" {
-			n = 1
-		}
-		tasks := []graph.Task{}
-		for i := n - 1; i >= 0; i-- {
-			spec := "spec"
-			if offset == 0 && goal == "g" {
-				spec = "needle"
-			}
-			tasks = append(tasks, graph.Task{GoalID: goal, ID: fmt.Sprintf("t%02d", i), Title: "Same Task", Spec: spec, Status: graph.ReadyStatus})
-		}
-		if err := s.AddGoal(context.Background(), graph.Goal{ID: goal, Title: "Same Goal"}, tasks, nil); err != nil {
-			t.Fatal(err)
-		}
-		for i := n - 1; i >= 0; i-- {
-			minutes := offset + i/2
-			if goal == "z" {
-				minutes = offset + 40
-			}
-			at := time.Date(2026, 1, 1, 0, minutes, 0, 0, time.UTC)
-			finishProjectTask(t, s, goal, fmt.Sprintf("t%02d", i), at)
-		}
-	}
-}
-
-func projectDoneKeys(rows []consoleRow) []string {
-	keys := []string{}
-	for _, r := range rows {
-		keys = append(keys, r["project"].(string)+"/"+r["goal"].(string)+"/"+r["id"].(string))
-	}
-	return keys
-}
-
-func checkProjectDoneGroups(t *testing.T, aID, bID string, read func(string) projectDoneResult) {
-	first, second := read("?sort=goal"), read("?sort=goal&page=2")
-	want := []string{}
-	ids := []string{aID, bID}
-	sort.Strings(ids)
-	for _, id := range ids {
-		n := 55
-		if id == bID {
-			n = 5
-		}
-		want = append(want, id+"/g/"+fmt.Sprintf("t%02d", n-1))
-		for i := n - 3; i >= 0; i -= 2 {
-			want = append(want, id+"/g/"+fmt.Sprintf("t%02d", i), id+"/g/"+fmt.Sprintf("t%02d", i+1))
-		}
-		want = append(want, id+"/z/t00")
-	}
-	got := projectDoneKeys(append(first.Rows, second.Rows...))
-	if !reflect.DeepEqual(got, want) {
-		t.Fatal(got, want)
-	}
-	if len(second.Groups) == 0 || second.Groups[0].Project != aID || second.Groups[0].Goal != "g" {
-		t.Fatal("group heading missing at page boundary", second.Groups)
-	}
-	for _, page := range []projectDoneResult{first, second} {
-		rows := []consoleRow{}
-		for _, group := range page.Groups {
-			if group.GoalTitle != "Same Goal" {
-				t.Fatal(group)
-			}
-			for _, row := range group.Rows {
-				if row["project"] != group.Project || row["goal"] != group.Goal {
-					t.Fatal(group)
-				}
-			}
-			rows = append(rows, group.Rows...)
-		}
-		if !reflect.DeepEqual(projectDoneKeys(rows), projectDoneKeys(page.Rows)) {
-			t.Fatal("groups lost rows")
-		}
-	}
-}
-
-func checkProjectDoneInstants(t *testing.T) {
-	row := func(id, at string) consoleRow {
-		return consoleRow{"project": "p", "goal": "g", "id": id, "updated_at": at}
-	}
-	a := row("a", "2026-01-01T10:00:00+09:00")
-	b := row("b", "2026-01-01T02:00:00Z")
-	if !consoleProjectDoneLess(b, a, false) {
-		t.Fatal("compared timestamp spelling instead of instant")
-	}
-	b["updated_at"] = "2026-01-01T01:00:00Z"
-	if !consoleProjectDoneLess(a, b, false) || consoleProjectDoneLess(b, a, false) {
-		t.Fatal("timestamp ties not keyed")
 	}
 }

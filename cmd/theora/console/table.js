@@ -44,9 +44,14 @@ function sizeHandle(id,value) {
  if(id==='task'||id==='actions')return '';
  return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 ← → (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
-export function tableFrame(screen, id, rows='') {
+function columnHead(key,screen,saved,order) {
+ const sortable=screen==='done' && key!=='commit', active=order.sort===key;
+ const label=sortable?`<button class="done-sort" data-done-sort="${key}">${columns[key].label}${active?(order.dir==='asc'?' ▲':' ▼'):''}</button>`:columns[key].label;
+ return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${sizeHandle(key,saved[key]??columns[key].width)}</th>`;
+}
+export function tableFrame(screen, id, rows='', order={sort:'completed',dir:'desc'}) {
  const ids=screens[screen], saved=readWidths(screen);
- return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'완료':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='task'?'':` width="${saved[key]??columns[key].width}"`}>`).join('')}</colgroup><thead><tr>${ids.map(key=>`<th scope="col" data-col="${key}">${columns[key].label}${sizeHandle(key,saved[key]??columns[key].width)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+ return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'완료':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='task'?'':` width="${saved[key]??columns[key].width}"`}>`).join('')}</colgroup><thead><tr>${ids.map(key=>columnHead(key,screen,saved,order)).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function applyWidths(table,values,area) {
  const screen=table.dataset.table;

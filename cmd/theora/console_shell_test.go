@@ -563,7 +563,8 @@ try {
  $('#bell').click();check(!visible($('#inbox'))&&$('#bell').getAttribute('aria-expanded')==='false','inbox close');
  const run=$('#engine-actions [data-action="run-start"]');reach(run);
  check($('#engine-actions').getAttribute('aria-label').includes('실행 제어'),'operating project label absent');
- await go('/done',()=>$('#content tr[data-task]')&&$('[data-done-view]'));
+ await go('/done',()=>$('[data-done-goal]')&&$('[data-done-view]'));
+ $('[data-done-goal]').click();await wait(()=>$('#content tr[data-task]'));
  check(!$('#goal-filter'),'Goal filter remains');header('done',order('[data-done-view]'));
  $('#content tr[data-task]').click();await wait(()=>visible($('#detail'))&&$('#detail-facts h2'));
  if(width>=900)header('done detail',order('[data-done-view]'));

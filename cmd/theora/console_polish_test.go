@@ -43,7 +43,7 @@ func TestConsoleNarrowTables(t *testing.T) {
 	row := consoleTextSection(t, a["views.js"], "export function taskRow", "export function detailFacts")
 	requireConsoleText(t, row, `data-col="goal"`, `data-col="task"`, `data-col="stage"`, `data-col="actions"`)
 	done := consoleTextSection(t, a["views.js"], "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, "tableFrame('done','',rows)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`)
+	requireConsoleText(t, done, "tableFrame('done','',rows,order)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`)
 	for _, old := range []string{"narrow-hide", "col-extra", "detail-only", ".task-table th:nth-child", ".task-table th:first-child"} {
 		if strings.Contains(a["console.css"]+row+done, old) {
 			t.Fatal("viewport-dependent column removal or positional width remains", old)

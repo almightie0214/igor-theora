@@ -16,7 +16,7 @@ const task={project:'A',goal:'g',id:'t',seq:4,goal_seq:3,title:'Full <title> & t
 const ids=markup=>[...markup.matchAll(/<td data-col="([^"]+)"/g)].map(m=>m[1]);
 for(const [screen,keys] of Object.entries(expected)) {
  assert.deepEqual(T.screens[screen],keys);assert.equal(T.columnCount(screen),keys.length);
- const frame=screen==='board'?V.boardTable():screen==='goals'?V.goalBoardTable():V.doneTable({rows:[task],page:1,total:1});
+ const frame=screen==='board'?V.boardTable():screen==='goals'?V.goalBoardTable():V.doneTable({view:'tasks',groups:[],rows:[task],page:1,total:1});
  assert.equal((frame.match(/<table[ >]/g)||[]).length,1);
  assert.deepEqual([...frame.matchAll(/<th scope="col" data-col="([^"]+)"/g)].map(m=>m[1]),keys);
  for(const key of keys)assert.ok(frame.includes(`<col data-col="${key}"${key==='task'?'':` width="${T.columns[key].width}"`}>`));
@@ -26,7 +26,7 @@ for(const [screen,keys] of Object.entries(expected)) {
 assert.equal(T.columns.goal.width,240);
 assert.deepEqual(ids(V.taskRow(task,[task])),expected.board);
 assert.deepEqual(ids(V.goalTaskRow(task,[task])),expected.goals);
-assert.deepEqual(ids(V.doneTable({rows:[task],page:1,total:1})),expected.done);
+assert.deepEqual(ids(V.doneTable({view:'tasks',groups:[],rows:[task],page:1,total:1})),expected.done);
 assert.match(V.taskRow(task,[task]),/Full &lt;title&gt; &amp; text/);
 for(const folded of [true,false]) {
  assert.match(V.groupRow('pending',2,folded,T.columnCount('board')),/colspan="4"/);
@@ -36,8 +36,8 @@ for(const folded of [true,false]) {
   assert.match(row,/colspan="3"/);assert.ok(row.includes(`aria-expanded="${!folded}"`));
  }
 }
-assert.doesNotMatch(V.doneTable({rows:[],page:1,total:0}),/<table/);
-assert.match(V.doneTable({rows:[],page:1,total:0}),/0–0 \/ 0/);
+assert.doesNotMatch(V.doneTable({view:'tasks',groups:[],rows:[],page:1,total:0}),/<table/);
+assert.match(V.doneTable({view:'tasks',groups:[],rows:[],page:1,total:0}),/0–0 \/ 0/);
 console.log('Column contracts: board 4 / Goal 3 / done 5; Goal 240px; row IDs, widths, colspan, folds, escaping, empty page OK');
 for(const screen of ['board','goals','done']) {
  const keys=screen==='done'?['goal','attempt','commit','completed']:['goal','stage','status'];
@@ -160,7 +160,7 @@ async function checkDOM(width) {
  check($('[data-goal-group$="/closed"]').getAttribute('aria-expanded')==='false','closed Goal not folded');
  $('[data-goal-group$="/closed"]').click();await wait(()=>[...document.querySelectorAll('#goal-board tr[data-task]')].some(el=>el.dataset.task.endsWith('/closed/c')));
  if(width===390)scroll(table,'goals');
- $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
+ $('#sidebar a[href="/done"]').click();await wait(()=>$('[data-done-goal]'));$('[data-done-view="tasks"]').click();await wait(()=>$('.done-table tr[data-task]'));
  table=$('.done-table');row=table.querySelector('tr[data-task]');
  const keys=['goal','task','attempt','commit','completed'];columns(table,keys);
  row.focus();await unchanged(row,'.done-table tr[data-task]');check(document.activeElement===row,'done refresh lost focus');
@@ -290,7 +290,7 @@ async function checkSizing(restore=false) {
  }
  metrics.push({scaledCancel:'Escape / pointercancel / lostpointercapture / unmoved pointerup',confirmed,storageUnchanged:true});
  frame.width=1440;await wait(()=>w().innerWidth===1440);localStorage.setItem(boardKey,before);await reload();
- $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
+ $('#sidebar a[href="/done"]').click();await wait(()=>$('[data-done-goal]'));$('[data-done-view="tasks"]').click();await wait(()=>$('.done-table tr[data-task]'));
  check(col('.done-table','goal')===240,'done shared board Goal');
  el=h('.done-table','goal');p=await start(el);await mouse('mouseMoved',p.x+50,p.y);
  await refresh(true);check(h('.done-table','goal')===el && el.closest('table').hasAttribute('data-sizing'),'changed done refresh removed active handle');
@@ -299,6 +299,23 @@ async function checkSizing(restore=false) {
  check(col('.done-table','goal')===290 && stored(doneKey).goal===290 && stored(boardKey).goal===330,'done independent save');
  check($('#detail').hidden,'resize generated task click');
  await press(h('.done-table','goal'),'ArrowRight');check(stored(doneKey).goal===300,'done keyboard');
+ $('[data-done-view="goals"]').click();await wait(()=>$('[data-done-goal]'));
+ const groupKey=$('[data-done-goal]').dataset.doneGoal;
+ const group=()=>frame.contentDocument.querySelector('[data-done-goal="'+groupKey+'"]');
+ const sort=()=>$('[data-done-sort="goal"]');
+ for(const target of [sort,group]) {
+  const address=w().location.href,expanded=group().getAttribute('aria-expanded');
+  p=await start(h('.done-table','goal'));await mouse('mouseMoved',p.x+1,p.y);
+  const end=target();end.dispatchEvent(new (w().PointerEvent)('pointerup',{bubbles:true,cancelable:true,pointerId:1001,button:0}));
+  end.dispatchEvent(new (w().MouseEvent)('click',{bubbles:true,cancelable:true,button:0}));
+  check(w().location.href===address&&group().getAttribute('aria-expanded')===expanded,'resize release sorted or folded');
+  end.dispatchEvent(new (w().PointerEvent)('pointerdown',{bubbles:true,button:0,pointerId:1002}));end.click();
+  if(target===sort)await wait(()=>new URL(w().location.href).searchParams.get('sort')==='goal');
+  else check(group().getAttribute('aria-expanded')!==expanded,'fresh Goal click suppressed');
+ }
+ check(sort().closest('th').getAttribute('aria-sort')==='ascending','sort missing after resizing');
+ // Restore the width for the existing independent-storage checks below.
+ localStorage.setItem(doneKey,JSON.stringify({...stored(doneKey),goal:300}));
  await reload();check(col('#board','goal')===330 && stored(boardKey).status===190,'board widths changed from done');
  const boardSaved=localStorage.getItem(boardKey),doneSaved=localStorage.getItem(doneKey);
  frame.width=390;await wait(()=>w().innerWidth===390);await refresh();check(col('#board','goal')===120,'narrow did not shrink to minimum');
@@ -310,7 +327,7 @@ async function checkSizing(restore=false) {
  localStorage.setItem(boardKey,boardSaved);await reload();check(col('#board','goal')===330 && stored(boardKey).status===190,'final reload restore');
  const row=$('#board tr[data-task]');row.dispatchEvent(new (w().PointerEvent)('pointerdown',{bubbles:true,button:0,pointerId:1001}));row.click();
  await wait(()=>!$('#detail').hidden && $('#detail-facts h2'));$('#close-detail').click();check($('#detail').hidden,'normal Task click broken after resize');
- metrics.push({drag:330,doneDrag:290,doneKeyboard:300,hiddenStatus:190,narrow:390,desktop:1440,checks:'PointerEvent/KeyboardEvent; area clamp; only Task absorbs; shared board union; observer deferred through cancel/confirm; Escape/pointercancel/lostpointercapture; changed SSE deferral; resize/normal Task clicks; reload; independent storage; write exception',captureWarnings:warnings,osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'});
+ metrics.push({drag:330,doneDrag:290,doneKeyboard:300,hiddenStatus:190,narrow:390,desktop:1440,checks:'PointerEvent/KeyboardEvent; area clamp; only Task absorbs; shared board union; observer deferred through cancel/confirm; Escape/pointercancel/lostpointercapture; changed SSE deferral; resize release over sort/Goal suppressed, next clicks work; Goal aria-sort retained; resize/normal Task clicks; reload; independent storage; write exception',captureWarnings:warnings,osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'});
  return metrics;
 }
 async function checkDoneDisplay(width) {
@@ -318,17 +335,23 @@ async function checkDoneDisplay(width) {
  const check=(value,message)=>{if(!value)throw new Error(message);};
  const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Done DOM wait timed out: '+predicate);};
  await wait(()=>$('#board tr[data-task]'));
- $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
- $('[data-done-view="goals"]').click();await wait(()=>$('.done-table tr.group'));
+ $('#sidebar a[href="/done"]').click();await wait(()=>$('[data-done-goal]'));$('[data-done-view="tasks"]').click();await wait(()=>$('.done-table tr[data-task]'));
+ $('[data-done-view="goals"]').click();await wait(()=>$('[data-done-goal]'));
+ check(!$('.done-table tr[data-task]')&&$('[data-done-goal]').getAttribute('aria-expanded')==='false','initial Goals not collapsed');
+ const label=$('[data-done-goal] .full-title'),number=$('[data-done-goal] .goal-number');
+ check(w().getComputedStyle(label).position!=='absolute'&&label.getBoundingClientRect().top>=number.getBoundingClientRect().bottom,'Goal title overlaps fold marker/number');
+ check(frame.contentDocument.querySelectorAll('[data-done-sort]').length===4&&!$('.done-table th[data-col="commit"] button'),'sortable headers');
+ for(const button of frame.contentDocument.querySelectorAll('[data-done-sort]'))check(!button.querySelector('[data-size]'),'size handle inside sort button');
+ $('[data-done-goal]').click();await wait(()=>$('.done-table tr[data-task]'));
  const row=$('.done-table tr[data-task]'),key=row.dataset.task,source=key.split('/')[0];
  const api=await (await w().fetch('/api/task/'+key.split('/').slice(1).join('/')+'?project='+source)).json();
  const date=new Date(api.updated_at),pad=n=>String(n).padStart(2,'0');
  const expected=(date.getFullYear()===new Date().getFullYear()?'':date.getFullYear()+'/')+pad(date.getMonth()+1)+'/'+pad(date.getDate())+' '+pad(date.getHours())+':'+pad(date.getMinutes());
  function cells() {
-  for(const id of ['attempt','commit','completed'])check($('.done-table td[data-col="'+id+'"]'),'missing column '+id);
-  check($('.done-table td[data-col="attempt"]').textContent===String(api.attempt),'attempt changed');
-  check($('.done-table td[data-col="commit"]').textContent===api.merged_commit.slice(0,12),'commit changed');
-  check($('.done-table td[data-col="completed"]').textContent===expected,'not local absolute completion');
+  for(const id of ['attempt','commit','completed'])check($('.done-table tr[data-task] td[data-col="'+id+'"]'),'missing column '+id);
+  check($('.done-table tr[data-task] td[data-col="attempt"]').textContent===String(api.attempt),'attempt changed');
+  check($('.done-table tr[data-task] td[data-col="commit"]').textContent===api.merged_commit.slice(0,12),'commit changed');
+  check($('.done-table tr[data-task] td[data-col="completed"]').textContent===expected,'not local absolute completion');
  }
  function facts() {
   const text=$('#detail-facts').textContent;
@@ -341,7 +364,7 @@ async function checkDoneDisplay(width) {
  frame.src=address;await wait(()=>w().location.href===address&&$('#detail-facts h2')&&!$('#detail').classList.contains('expanded'));facts();cells();
  $('#close-detail').click();check($('#detail').hidden,'not closed');
  const closed=new URL(w().location.href);
- for(const key of ['project','q','view','page'])check(closed.searchParams.get(key)===context.get(key),'close lost '+key);
+ for(const key of ['project','q','view','sort','dir','page'])check(closed.searchParams.get(key)===context.get(key),'close lost '+key);
  check(closed.pathname==='/done','not done list');cells();
  const wrap=$('.table-scroll');wrap.scrollLeft=wrap.scrollWidth;
  if(width===390)check(wrap.scrollLeft>0,'narrow done table inaccessible');

@@ -101,7 +101,7 @@ func TestConsoleDetailRelatedAndDone(t *testing.T) {
 		t.Fatalf("closed goal done identity: %+v", done.Rows)
 	}
 	view := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, view, "tableFrame('done','',rows)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`, "(t.merged_commit||'').slice(0,12)", "doneTime(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
+	requireConsoleText(t, view, "tableFrame('done','',rows,order)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`, "(t.merged_commit||'').slice(0,12)", "doneTime(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
 }
 
 func TestConsoleInboxLabelsCarrySeq(t *testing.T) {

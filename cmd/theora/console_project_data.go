@@ -1,11 +1,13 @@
 package main
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -52,8 +54,9 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 }
 
 func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
+	allowed := map[string]bool{"project": true, "q": true, "page": done, "sort": done, "view": done, "dir": done}
 	for key, values := range query {
-		if len(values) != 1 || !(key == "project" || key == "q" || done && (key == "page" || key == "sort")) {
+		if len(values) != 1 || !allowed[key] {
 			return nil, consoleInvalid("unknown or repeated project query argument")
 		}
 	}
@@ -62,9 +65,12 @@ func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
 			return nil, consoleInvalid("page must be a positive integer")
 		}
 	}
-	if order := query.Get("sort"); order != "" && order != "done" && order != "goal" {
-		return nil, consoleInvalid("sort must be done or goal")
+	for key, choices := range map[string][]string{"view": {"goals", "tasks"}, "sort": {"goal", "task", "attempt", "completed"}, "dir": {"asc", "desc"}} {
+		if values, ok := query[key]; ok && !slices.Contains(choices, values[0]) {
+			return nil, consoleInvalid("invalid done " + key)
+		}
 	}
+
 	return query, nil
 }
 
@@ -167,39 +173,121 @@ func consoleProjectBoard(d *consoleProjectData, source consoleProjectSource, goa
 }
 
 func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
+	view, order, dir := query.Get("view"), query.Get("sort"), query.Get("dir")
+	if view == "" {
+		view = "goals"
+	}
+	if order == "" {
+		order = "completed"
+	}
+	if dir == "" {
+		dir = "asc"
+		if order == "attempt" || order == "completed" {
+			dir = "desc"
+		}
+	}
 	rows := d.Done
-	sort.Slice(rows, func(i, j int) bool { return consoleProjectDoneLess(rows[i], rows[j], query.Get("sort") == "goal") })
+	sort.Slice(rows, func(i, j int) bool {
+		return consoleProjectDoneLess(rows[i], rows[j], order, dir, false, view == "tasks")
+	})
+	items := rows
+	if view == "goals" {
+		items = consoleProjectDoneGroups(rows)
+		sort.Slice(items, func(i, j int) bool { return consoleProjectDoneLess(items[i], items[j], order, dir, true, false) })
+	}
 	page := 1
 	if text := query.Get("page"); text != "" {
-		page, _ = strconv.Atoi(text) // validated at the request boundary
+		page, _ = strconv.Atoi(text)
 	}
-	total, start := len(rows), len(rows)
+	total, start := len(items), len(items)
 	if page <= total/50+1 {
 		start = min((page-1)*50, total)
 	}
-	rows = rows[start:min(start+50, total)]
-	groups := []consoleRow{}
-	if query.Get("sort") == "goal" {
-		for _, row := range rows {
-			if len(groups) == 0 || groups[len(groups)-1]["project"] != row["project"] || groups[len(groups)-1]["goal"] != row["goal"] {
-				groups = append(groups, consoleRow{"project": row["project"], "project_name": row["project_name"], "goal": row["goal"], "goal_title": row["goal_title"], "rows": []consoleRow{}})
-			}
-			g := groups[len(groups)-1]
-			g["rows"] = append(g["rows"].([]consoleRow), row)
-		}
+	items = items[start:min(start+50, total)]
+	rows, groups := []consoleRow{}, []consoleRow{}
+	if view == "goals" {
+		groups = items
+	} else {
+		rows = items
 	}
-	return consoleRow{"projects": d.Projects, "execution": d.Execution, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "rows": rows, "groups": groups, "total": total, "page": page}
+	return consoleRow{"projects": d.Projects, "execution": d.Execution, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "view": view, "rows": rows, "groups": groups, "total": total, "page": page}
 }
 
-func consoleProjectDoneLess(a, b consoleRow, grouped bool) bool {
-	key := func(row consoleRow) string { return row["project"].(string) + "/" + row["goal"].(string) }
-	if grouped && key(a) != key(b) {
-		return key(a) < key(b)
+func consoleProjectDoneGroups(rows []consoleRow) []consoleRow {
+	groups, byGoal := []consoleRow{}, map[string]consoleRow{}
+	for _, row := range rows {
+		key := row["project"].(string) + "/" + row["goal"].(string)
+		g := byGoal[key]
+		if g == nil {
+			g = consoleRow{"project": row["project"], "project_name": row["project_name"], "goal": row["goal"], "goal_seq": row["goal_seq"], "goal_title": row["goal_title"], "closed": row["closed"], "count": 0, "attempts": 0, "completed_at": row["updated_at"], "rows": []consoleRow{}}
+			byGoal[key] = g
+			groups = append(groups, g)
+		}
+		g["count"] = g["count"].(int) + 1
+		g["attempts"] = g["attempts"].(int) + row["attempt"].(int)
+		if consoleDoneTime(row["updated_at"]).After(consoleDoneTime(g["completed_at"])) {
+			g["completed_at"] = row["updated_at"]
+		}
+		g["rows"] = append(g["rows"].([]consoleRow), row)
 	}
-	at, _ := time.Parse(time.RFC3339Nano, a["updated_at"].(string))
-	bt, _ := time.Parse(time.RFC3339Nano, b["updated_at"].(string))
-	if !at.Equal(bt) {
-		return at.After(bt)
+	return groups
+}
+
+func consoleDoneTime(value any) time.Time {
+	at, _ := time.Parse(time.RFC3339Nano, value.(string))
+	return at
+}
+
+func consoleDoneCompare(a, b consoleRow, order string, grouped, flat bool) int {
+	result := 0
+	switch order {
+	case "goal":
+		key := "seq"
+		if grouped || flat {
+			key = "goal_seq"
+		}
+		result = cmp.Compare(a[key].(int), b[key].(int))
+		if flat && result == 0 {
+			result = strings.Compare(a["project"].(string), b["project"].(string))
+			if result == 0 {
+				result = cmp.Compare(a["seq"].(int), b["seq"].(int))
+			}
+		}
+	case "task":
+		key := "title"
+		if grouped {
+			key = "goal_title"
+		}
+		result = strings.Compare(strings.ToLower(a[key].(string)), strings.ToLower(b[key].(string)))
+	case "attempt":
+		key := "attempt"
+		if grouped {
+			key = "attempts"
+		}
+		result = cmp.Compare(a[key].(int), b[key].(int))
+	case "completed":
+		key := "updated_at"
+		if grouped {
+			key = "completed_at"
+		}
+		result = consoleDoneTime(a[key]).Compare(consoleDoneTime(b[key]))
 	}
-	return key(a)+"/"+a["id"].(string) < key(b)+"/"+b["id"].(string)
+	return result
+}
+
+func consoleProjectDoneLess(a, b consoleRow, order, dir string, grouped, flat bool) bool {
+	result := consoleDoneCompare(a, b, order, grouped, flat)
+	if result != 0 {
+		if dir == "desc" {
+			return result > 0
+		}
+		return result < 0
+	}
+	if a["project"] != b["project"] {
+		return a["project"].(string) < b["project"].(string)
+	}
+	if a["goal_seq"] != b["goal_seq"] {
+		return a["goal_seq"].(int) < b["goal_seq"].(int)
+	}
+	return !grouped && a["seq"].(int) < b["seq"].(int)
 }

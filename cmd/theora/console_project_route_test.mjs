@@ -83,13 +83,22 @@ const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,titl
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
 let requests=[],writes=[],slow=null,partial=false,doneRows=null;
 function donePage(url) {
- const q=url.searchParams.get('q')?.toLowerCase()||'',project=url.searchParams.get('project'),grouped=url.searchParams.get('sort')==='goal';
- const key=t=>t.project+'/'+t.goal+'/'+t.id;
- const matched=doneRows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
- matched.sort((a,b)=>(grouped&&(a.project+'/'+a.goal).localeCompare(b.project+'/'+b.goal))||Date.parse(b.updated_at)-Date.parse(a.updated_at)||key(a).localeCompare(key(b)));
- const page=Number(url.searchParams.get('page')||1),rows=matched.slice((page-1)*50,page*50),groups=[];
- if(grouped)for(const t of rows){if(groups.at(-1)?.project!==t.project||groups.at(-1)?.goal!==t.goal)groups.push({project:t.project,project_name:t.project_name,goal:t.goal,goal_title:t.goal_title,rows:[]});groups.at(-1).rows.push(t);}
- return {projects,counts:counts(),rows,groups,total:matched.length,page};
+ const q=url.searchParams.get('q')?.toLowerCase()||'',project=url.searchParams.get('project'),view=url.searchParams.get('view')||'goals',sort=url.searchParams.get('sort')||'completed',dir=url.searchParams.get('dir')||(['goal','task'].includes(sort)?'asc':'desc');
+ const stable=(a,b)=>a.project.localeCompare(b.project)||a.goal_seq-b.goal_seq||(a.seq||0)-(b.seq||0);
+ const compare=(a,b,grouped=false)=>{
+  let n=0;
+  if(sort==='goal')n=grouped?a.goal_seq-b.goal_seq:view==='tasks'?a.goal_seq-b.goal_seq||a.project.localeCompare(b.project)||a.seq-b.seq:a.seq-b.seq;
+  if(sort==='task')n=(grouped?a.goal_title:a.title).toLowerCase().localeCompare((grouped?b.goal_title:b.title).toLowerCase());
+  if(sort==='attempt')n=(grouped?a.attempts:a.attempt)-(grouped?b.attempts:b.attempt);
+  if(sort==='completed')n=Date.parse(grouped?a.completed_at:a.updated_at)-Date.parse(grouped?b.completed_at:b.updated_at);
+  return (dir==='asc'?n:-n)||stable(a,b);
+ };
+ const matched=doneRows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,t.id,t.title,t.spec].join(' ').toLowerCase().includes(q)).sort(compare);
+ const groups=[];
+ if(view==='goals')for(const t of matched){let g=groups.find(g=>g.project===t.project&&g.goal===t.goal);if(!g){g={project:t.project,project_name:t.project_name,goal:t.goal,goal_seq:t.goal_seq,goal_title:t.goal_title,closed:t.closed,count:0,attempts:0,completed_at:t.updated_at,rows:[]};groups.push(g);}g.rows.push(t);g.count++;g.attempts+=t.attempt;if(Date.parse(t.updated_at)>Date.parse(g.completed_at))g.completed_at=t.updated_at;}
+ groups.sort((a,b)=>compare(a,b,true));
+ const page=Number(url.searchParams.get('page')||1),items=view==='goals'?groups:matched;
+ return {projects,counts:counts(),view,rows:view==='tasks'?items.slice((page-1)*50,page*50):[],groups:view==='goals'?items.slice((page-1)*50,page*50):[],total:items.length,page};
 }
 const response=data=>({ok:true,status:200,json:async()=>structuredClone(data),text:async()=>typeof data==='string'?data:JSON.stringify(data)});
 async function fetch(path,options={}){
@@ -107,8 +116,8 @@ async function fetch(path,options={}){
   if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
   return response(captured);
  }
- if(url.pathname==='/api/project-done'&&doneRows)return response(donePage(url));
- if(url.pathname==='/api/project-done')return response({projects,partial,registry_error:partial?'fixture registry offline':'',counts:counts(1,1),rows:rows.map(t=>({...t,status:'done'})),total:120,page:Number(url.searchParams.get('page')||1)});
+ if(url.pathname==='/api/project-done'&&doneRows){const data=donePage(url);if(slow?.sort===url.searchParams.get('sort')){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}return response(data);}
+ if(url.pathname==='/api/project-done')return response({projects,partial,registry_error:partial?'fixture registry offline':'',counts:counts(1,1),view:'tasks',groups:[],rows:rows.map(t=>({...t,status:'done'})),total:120,page:Number(url.searchParams.get('page')||1)});
  if(url.pathname.startsWith('/api/task/'))return response((doneRows||rows).find(t=>t.project===url.searchParams.get('project')&&url.pathname.endsWith('/'+t.goal+'/'+t.id)));
  if(url.pathname.startsWith('/api/goal/'))return response(goals.find(g=>g.project===url.searchParams.get('project')));
  if(url.pathname.startsWith('/api/log/'))return response([]);
@@ -178,7 +187,7 @@ for(const view of ['goals','graph']) {
 await move('/tasks?goal=B/g&view=status&page=3');
 $('project-filter').value='A';$('project-filter').onchange();await flush();check('A',1,0);
 assert.equal(location.searchParams.has('goal'),false);assert.equal(location.searchParams.get('page'),'1');
-await move('/done?goal=B/g');filterBar();
+await move('/done?goal=B/g&view=tasks');filterBar();
 assert.deepEqual(new Set(document.querySelectorAll('#content tr[data-task]').map(n=>n.dataset.task)),new Set(['A/g/t','B/g/t']));
 document.querySelector('#content tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
 await move('/projects');assert.equal($('filters').hidden,false);assert.equal($('page-tools').parent,$('toolbar-right'));
@@ -199,7 +208,7 @@ await move('/tasks?project=B&view=status');
 const old={project:'A'};slow=old;const pending=move('/tasks?project=A');await flush();assert.equal(typeof old.release,'function');
 await move('/tasks?project=B');check('B',0,1);old.release();await pending;check('B',0,1);
 console.log('PASS URL refresh/direct entry restores query/view/page; slow A cannot overwrite B');
-await move('/done?project=A&q=keep&view=goals&page=2');
+await move('/done?project=A&q=keep&view=tasks&page=2');
 const foreign=document.querySelectorAll('tr[data-task]').find(n=>n.dataset.task==='B/g/t');foreign.click();await flush();
 assert.equal(run('state.selected'),'B/g/t');assert.equal(new URL(location).searchParams.get('project'),'A');assert.equal(new URL(location).searchParams.get('source'),'B');
 assert.equal($('task-compose'),null);assert.equal(document.querySelector('#detail [data-action]'),null);
@@ -209,7 +218,7 @@ const goalTask=document.querySelector('#detail-goal [data-task]');assert.equal(g
 // History and a fresh controller both retain the separate list and detail sources.
 await back(-1);assert.equal($('detail').hidden,true);await back(1);assert.equal(run('state.selected'),'B/g/t');assert.equal(location.searchParams.get('page'),'2');
 // Reload the detail URL, then close back to the independent done-list context.
-boot(location.href);await flush();assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.doneView'),'goals');assert.equal(run('state.project'),'A');assert.equal($('search').value,'keep');
+boot(location.href);await flush();assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.doneView'),'tasks');assert.equal(run('state.project'),'A');assert.equal($('search').value,'keep');
 $('close-detail').onclick();assert.equal(location.pathname,'/done');assert.equal(location.searchParams.get('page'),'2');assert.equal(location.searchParams.get('q'),'keep');assert.equal(location.searchParams.get('project'),'A');
 await run('view(++state.serial)');assert.equal($('detail').hidden,true);
 console.log('PASS done list scope/query/view/page is independent of foreign detail source; direct detail reload/close; foreign Task/Goal writes absent');
@@ -347,7 +356,7 @@ async function checkPolling() {
  document.hidden=true;dispatch('visibilitychange',{});assert.equal(timers.size,0);const hiddenCount=requests.length;
  rows[1].title='Changed while hidden';await tick();await eventStream.handlers.changed();assert.equal(requests.length,hiddenCount);
  document.hidden=false;dispatch('visibilitychange',{});await flush();assert.equal(timers.size,1);assert.match($('content').textContent,/Changed while hidden/);
- for(const path of ['/projects','/done?project=B']) {
+ for(const path of ['/projects','/done?project=B&view=tasks']) {
   await move(path);assert.equal(timers.size,1);
   const before=requests.length;projects[1].name='Beta minute update';rows[1].title='External page update '+path;
   await tick();assert.ok(requests.length>before);assert.ok($('content').textContent.includes(path.startsWith('/done')?'External page update':'Beta minute update'));
@@ -372,15 +381,15 @@ function checkDoneTime() {
  assert.equal(V.doneTime(new Date(2026,0,1,10).toISOString(),new Date(2026,0,1)),'01/01 10:00');
  for(const at of ['',null,undefined,'invalid','0001-01-01T00:00:00Z'])assert.equal(V.doneTime(at),'—');
  const base={...rows[0],status:'done',attempt:0,merged_commit:'',updated_at:'invalid'};
- const root=new Element();root.innerHTML=V.doneTable({rows:[base],page:1,total:1});
+ const root=new Element();root.innerHTML=V.doneTable({view:'tasks',groups:[],rows:[base],page:1,total:1});
  assert.equal(root.querySelector('td[data-col="attempt"]').textContent,'0');
  assert.equal(root.querySelector('td[data-col="commit"]').textContent,'—');
  assert.equal(root.querySelector('td[data-col="completed"]').textContent,'—');
  assert.match(V.detailFacts(base),/attempt 0/);assert.match(V.detailFacts(base),/Commit —/);assert.match(V.detailFacts(base),/완료 —/);
  assert.match(V.detailFacts({...base,attempt:null}),/attempt —/);
- root.innerHTML=V.doneTable({rows:[{...base,attempt:null}],page:1,total:1});assert.equal(root.querySelector('td[data-col="attempt"]').textContent,'—');
+ root.innerHTML=V.doneTable({view:'tasks',groups:[],rows:[{...base,attempt:null}],page:1,total:1});assert.equal(root.querySelector('td[data-col="attempt"]').textContent,'—');
  for(const at of [morning,evening]) {
-  const task={...base,updated_at:at.toISOString()};root.innerHTML=V.doneTable({rows:[task],page:1,total:1});
+  const task={...base,updated_at:at.toISOString()};root.innerHTML=V.doneTable({view:'tasks',groups:[],rows:[task],page:1,total:1});
   assert.equal(root.querySelector('td[data-col="completed"]').textContent,V.doneTime(task.updated_at));
   assert.ok(V.detailFacts(task).includes('완료 '+V.doneTime(task.updated_at)));
  }
@@ -389,31 +398,72 @@ function checkDoneTime() {
  console.log('PASS done-time: browser-local yesterday 10:00/18:00; Dec/Jan year boundary; invalid/empty/zero dates → —; empty Commit → —; attempt 0 retained, absent → —; done detail full commit title and completion');
 }
 async function checkDoneViews() {
- doneRows=projects.flatMap(p=>Array.from({length:60},(_,i)=>({...row(p),id:'t'+String(i).padStart(2,'0'),seq:i+1,goal:i<55?'g':'z',status:'done',title:p.name+' finished '+i,spec:'needle',merged_commit:'0123456789abcdef',updated_at:new Date(2026,0,1,0,i+(p.id==='B'?100:0)).toISOString()})));
+ doneRows=projects.flatMap(p=>[
+  ...Array.from({length:60},(_,i)=>({...row(p),id:'t'+String(i).padStart(2,'0'),seq:i+1,goal:i<55?'g':'z',goal_seq:i<55?2:10,status:'done',title:p.name+' finished '+i,spec:'needle keep',attempt:i%4,merged_commit:'0123456789abcdef',updated_at:new Date(2026,0,1,0,i+(p.id==='B'?100:0)).toISOString()})),
+  ...Array.from({length:53},(_,i)=>({...row(p),goal:'extra'+i,goal_seq:20+i,id:'x',seq:100+i,status:'done',title:'extra '+i,spec:'needle',updated_at:'2025-01-01T00:00:00Z'}))
+ ]);
  const keys=()=>document.querySelectorAll('.done-table tr[data-task]').map(t=>t.dataset.task);
- await move('/done');assert.equal(run('state.doneView'),'done');assert.equal($('page-tools').hidden,false);
- assert.equal(keys().length,50);assert.equal(keys()[0],'B/z/t59');assert.equal(document.querySelectorAll('.done-table tr.group').length,0);
- $('next').onclick();await flush();assert.equal(keys().length,50);assert.equal(location.searchParams.get('page'),'2');
- document.querySelector('[data-done-view="goals"]').click();await flush();assert.equal(location.searchParams.get('page'),'1');assert.equal(keys()[0],'A/g/t54');
- assert.equal(requests.at(-1).includes('sort=goal'),true);assert.match(document.querySelector('.done-table tr.group').textContent,/Alpha.*Goal/);
- $('next').onclick();await flush();assert.equal(keys().length,50);assert.match(document.querySelector('.done-table tr.group').textContent,/Alpha.*Goal/);
- document.querySelector('[data-done-view="done"]').click();await flush();assert.equal(location.searchParams.get('page'),'1');assert.equal(keys()[0],'B/z/t59');
- $('next').onclick();await flush();$('project-filter').value='A';$('project-filter').onchange();await flush();assert.equal(location.searchParams.get('page'),'1');assert.equal(keys().length,50);assert.ok(keys().every(k=>k.startsWith('A/')));
- $('next').onclick();await flush();assert.equal(keys().length,10);assert.match($('content').textContent,/51–60 \/ 60/);
- $('search').value='finished 59';$('search').oninput();await flush();assert.equal(location.searchParams.get('page'),'1');assert.deepEqual(keys(),['A/z/t59']);
- $('search').value='absent';$('search').oninput();await flush();assert.equal(keys().length,0);assert.match($('content').textContent,/0–0 \/ 0/);
- await move('/done?project=B&q=needle&view=goals&page=2');assert.equal(keys().length,10);
- const selected=document.querySelector('.done-table tr[data-task]').dataset.task;
- document.querySelector('.done-table tr[data-task]').click();await flush();
- const address=location.href;
- const facts=()=>{assert.match($('detail-heading').textContent,/Beta · 읽기 전용/);assert.match($('detail-facts').textContent,/done.*attempt 0.*Commit 0123456789ab.*완료/);};
- facts();$('expand').onclick();facts();assert.equal(document.querySelectorAll('.done-table td[data-col="completed"]').length,10);
- boot(address);await flush();facts();assert.equal(run('state.selected'),selected);assert.equal(run('state.doneView'),'goals');
- $('close-detail').onclick();assert.equal(location.pathname,'/done');assert.equal(location.searchParams.get('project'),'B');assert.equal(location.searchParams.get('q'),'needle');assert.equal(location.searchParams.get('view'),'goals');assert.equal(location.searchParams.get('page'),'2');assert.equal(keys().length,10);
- await move('/tasks?view=graph');await move('/done');assert.equal(run('state.doneView'),'done');assert.equal(document.querySelector('[data-done-view="done"]').getAttribute('aria-pressed'),'true');
- await move('/tasks?view=goals');document.querySelector('#counts a').click();await flush();assert.equal(run('state.doneView'),'done');assert.equal(keys()[0],'B/z/t59');
+ const groups=()=>document.querySelectorAll('[data-done-goal]');
+ const goal=key=>groups().find(g=>g.dataset.doneGoal===key);
+ const sort=col=>document.querySelector('[data-done-sort="'+col+'"]');
+ const keypress=(key,target)=>{let prevented=false;dispatch('keydown',{target,key,preventDefault(){prevented=true;}});return prevented;};
+ await move('/done');assert.equal(run('state.doneView'),'goals');assert.equal(keys().length,0);assert.equal(groups().length,50);
+ assert.ok(groups().every(g=>g.getAttribute('aria-expanded')==='false'));
+ assert.deepEqual(document.querySelectorAll('[data-done-view]').map(b=>b.textContent),['Goal별','Task별']);
+ assert.equal(document.querySelector('[data-done-view="goals"]').getAttribute('aria-pressed'),'true');
+ assert.ok($('content').textContent.includes('1–50 / 110 Goal'));
+ goal('B/z').click();goal('B/g').click();assert.equal(keys().length,60);assert.equal($('detail').hidden,true);
+ const body=goal('B/z').parent;
+ for(const key of ['B/z','B/g']){const n=body.children.indexOf(goal(key));assert.equal(body.children[n+1].dataset.task.split('/').slice(0,2).join('/'),key);}
+ assert.ok(document.querySelector('.done-table tr[data-task] td[data-col="goal"]').textContent==='');
+ goal('B/z').click();assert.equal(keys().length,55);assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ goal('B/z').focus();assert.equal(keypress('Enter',goal('B/z')),true);assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,60);
+ keypress('Enter',goal('B/z'));assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,55);
+ assert.equal(keypress(' ',goal('B/z')),true);assert.equal(keys().length,60);
+ sort('goal').focus();sort('goal').click();await flush();assert.equal(location.searchParams.get('sort'),'goal');assert.equal(location.searchParams.get('dir'),'asc');
+ assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'ascending');assert.equal(document.activeElement,sort('goal'));
+ assert.deepEqual(groups().slice(0,4).map(g=>g.dataset.doneGoal),['A/g','B/g','A/z','B/z']);
+ assert.deepEqual(keys().slice(0,3),['B/g/t00','B/g/t01','B/g/t02']);
+ sort('goal').click();await flush();assert.equal(location.searchParams.get('dir'),'desc');assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.activeElement,sort('goal'));
+ sort('attempt').click();await flush();assert.equal(location.searchParams.get('dir'),'desc');
+ sort('task').click();await flush();assert.equal(location.searchParams.get('dir'),'asc');
+ sort('completed').click();await flush();assert.equal(location.searchParams.get('dir'),'desc');
+ const before=location.href;const handle=document.querySelector('[data-size="goal"]');handle.getBoundingClientRect=()=>({width:240});
+ keypress('ArrowRight',handle);dispatch('keyup',{target:handle,key:'ArrowRight'});assert.equal(location.href,before);
+ document.querySelector('[data-done-view="tasks"]').click();await flush();assert.equal(groups().length,0);assert.equal(keys().length,50);assert.equal(keys()[0],'B/z/t59');
+ assert.equal(location.searchParams.get('view'),'tasks');assert.equal(location.searchParams.get('page'),'1');assert.equal(location.searchParams.get('sort'),'completed');
+ sort('goal').click();await flush();assert.equal(keys()[0],'A/g/t00');
+ document.querySelector('[data-done-view="goals"]').click();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ // Page, search, scope and signal reads retain the in-memory set, even off-page.
+ $('next').onclick();await flush();$('prev').onclick();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ $('search').value='keep';$('search').oninput();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ doneRows.find(t=>t.project==='B'&&t.id==='t00').title='Changed during refresh';goal('B/g').focus();await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,goal('B/g'));
+ // A slow earlier sort cannot repaint the newer header or rows.
+ const old={sort:'task'};slow=old;sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
+ // Size deferral consumes the latest view, open keys and order after the drop.
+ const el=document.querySelector('[data-size="goal"]');el.getBoundingClientRect=()=>({width:240});el.setPointerCapture=()=>{};el.hasPointerCapture=()=>false;
+ dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await run('refreshSignal()');assert.equal(run('state.tablePending'),true);
+ dispatch('pointerup',{target:el,pointerId:1,clientX:0});await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
+ // Direct detail URLs restore all list fields; selected off-page Goals are not injected.
+ for(const view of ['tasks','goals']) {
+  const path='/done?project=A&q=keep&view='+view+'&sort=attempt&dir=asc&page=2';
+  await move(path);const address=run('taskAddress("B/g/t00")');boot('http://fixture.invalid'+address);await flush();
+  assert.equal(run('state.selected'),'B/g/t00');assert.equal(location.searchParams.get('source'),'B');assert.equal(run('state.doneView'),view);
+  assert.match($('detail-facts').textContent,/done.*attempt 0.*Commit 0123456789ab.*완료/);
+  if(view==='goals'){assert.equal(goal('B/g'),undefined);assert.equal(run('state.doneOpen.has("B/g")'),true);}
+  $('expand').onclick();assert.match($('detail-facts').textContent,/Commit 0123456789ab/);
+  $('close-detail').onclick();for(const [key,value] of new URL('http://fixture.invalid'+path).searchParams)assert.equal(location.searchParams.get(key),value);
+ }
+ const direct='/task/g/t00?source=B&from=done&project=B&q=keep&view=goals&sort=goal&dir=asc&page=1';
+ boot('http://fixture.invalid'+direct);await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ goal('B/g').click();assert.equal($('detail').hidden,false);assert.equal(goal('B/g').getAttribute('aria-expanded'),'false');await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'false');
+ $('close-detail').onclick();await move('/done?view=tasks');await back(-1);assert.equal(run('state.doneView'),'goals');await back(1);assert.equal(run('state.doneView'),'tasks');
+ await move('/done?view=done');assert.equal(run('state.doneView'),'tasks');assert.equal(location.searchParams.get('view'),'tasks');
+ await move('/tasks?view=graph');await move('/done');assert.equal(run('state.doneView'),'goals');assert.equal(keys().length,0);
+ await move('/done?view=unknown');assert.equal(run('state.doneView'),'goals');
  doneRows=null;
- console.log('PASS done-views: actual controller project/search filters, default completion and Goal ordering, repeated group heading, 50/10 rows, all three page resets, empty results; detail selection/expand/direct URL reload/close preserve done/attempt/commit/time, source and list context; board preference independent');
+ console.log('PASS done-views: collapsed Goal pages, multiple independent folds and child adjacency, Enter/Space and focus; all header directions/aria/numeric order; Task view; page/search/scope/poll persistence; stale sort and sizing deferral; direct/off-page detail, source and full list URL through reload/close/history; old view alias; board preference independence');
 }
 // Reuse only the isolated DOM/API setup for the graph contract scenarios.
 export {document,run,flush,dispatch,move,rows,goals,projects,requests,V};

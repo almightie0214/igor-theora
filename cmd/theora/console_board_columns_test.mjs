@@ -17,7 +17,7 @@ run(`
 `);
 await move('/tasks?project=A&view=status');await flush();
 function headers(selector,labels) {
- assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>n._text),labels);
+ assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-done-sort]')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
 }
 headers('#board',['Goal','Task','진행','']);
 for(const t of rows.filter(t=>t.status!=='done')) {
@@ -66,7 +66,7 @@ assert.equal(detail.querySelector('[data-action="task-execution"]').textContent,
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
 assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
 await move('/projects');await flush();bulkIcons($('.project-table'));
-await move('/done?project=A');await flush();headers('.done-table',['Goal','Task','Attempt','Commit','완료']);
+await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','Task','Attempt','Commit','완료']);
 assert.equal($('.done-table td[data-col="task"]').children[0].textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
