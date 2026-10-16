@@ -655,7 +655,7 @@ func checkActivationEndpoints(t *testing.T, dir string, s *store.Store, log func
 		return 0, func() error { return nil }, nil
 	}
 	h := uiHandlerControl(s, dir, "127.0.0.1:1234", "127.0.0.1:1", nil, control)
-	for _, path := range []string{"/run/control", "/engine/start"} {
+	for _, path := range []string{"/run/control"} {
 		body := `{}`
 		if path == "/run/control" {
 			body = `{"action":"start"}`
@@ -673,6 +673,19 @@ func checkActivationEndpoints(t *testing.T, dir string, s *store.Store, log func
 		}
 		launches = 0
 		setEndpointContract(t, dir, 1)
+	}
+	// engine/start is now a cold-parent start, not an old run-control alias.
+	control.support = func(context.Context, string) (executionSupport, error) {
+		return executionSupport{Parent: 1, Child: 1}, nil
+	}
+	control.start = func(string, []string, string, string) (int, func() error, error) {
+		launches++
+		return 0, nil, errors.New("injected engine launch failure")
+	}
+	before := projectDBImage(t, dir)
+	out := consolePost(h, "/engine/start", `{}`)
+	if out.Code != 500 || launches != 1 || before != projectDBImage(t, dir) {
+		t.Fatal(out.Code, out.Body, launches)
 	}
 	checkActivationComparison(t, s, h)
 }

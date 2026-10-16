@@ -19,11 +19,10 @@ func TestConsoleTopBarQuiet(t *testing.T) {
 	js := servedConsoleText(t, h, "/static/console.js")
 	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
 	requireConsoleSequence(t, header,
-		"$('engine').hidden=e.state==='running' && !e.restarting;",
-		"$('engine').innerHTML=$('engine').hidden?'':",
+		"engineMenu(e,tip,d.execution?.contract===1);",
 		"const ctrl=`title=\"${tip} · UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다.\"`",
 		"V.actionButton(label,action,attrs)")
-	requireConsoleText(t, header, "revision ${V.esc(e.revision)}", "UI ${V.esc(e.ui_revision)}", "restarts ${e.restarts}", "last exit ${e.last_exit}", "pid ${e.pid||'—'}", "e.restarting?'재시작 중':e.state", "V.actionButton(label,action,attrs)")
+	requireConsoleText(t, header, "revision ${V.esc(e.revision)}", "UI ${V.esc(e.ui_revision)}", "restarts ${e.restarts}", "last exit ${e.last_exit}", "pid ${e.pid||'—'}", "e.restarting?'엔진 재시작 중':'엔진 실행 중'", "V.actionButton(label,action,attrs)")
 	if strings.Contains(header, "eng-label\" title=") {
 		t.Fatal("revision title remains on the status label")
 	}
@@ -55,7 +54,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 	requireConsoleText(t, header, "'시작 중…'", "'종료 중…'", "'긴급종료 중…'")
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
 	requireConsoleSequence(t, write,
-		"const engineAction=action.startsWith('run-')||action==='engine-stop'",
+		"const engineAction=action.startsWith('run-')||action==='engine-stop'||action==='engine-start'",
 		"if(engineAction && state.enginePending)return;", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)",
 		"if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}",
 		"await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'))",

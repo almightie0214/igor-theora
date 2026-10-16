@@ -81,6 +81,17 @@ func TestConsoleProjectBoardDOM(t *testing.T) {
 	}
 }
 
+func TestConsolePageToolbar(t *testing.T) {
+	dir := consoleModuleDir(t, "console_toolbar_test.mjs", "console_project_route_test.mjs")
+	cmd := exec.Command("node", "console_toolbar_test.mjs")
+	cmd.Dir = dir
+	out, err := cmd.CombinedOutput()
+	t.Log(string(out))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestConsoleTableColumns(t *testing.T) {
 	runTableConsole(t, "columns")
 }

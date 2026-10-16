@@ -46,8 +46,7 @@ function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[sourc
 }
 function projectOperations() {
  const box=$('project-operations'), p=state.projects.find(p=>p.id===state.project);
- const controls=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true):'';
- const html=controls?`<strong title="${V.esc(p.name)}">${V.esc(p.name)}</strong>${controls}`:'';
+ const html=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true):'';
  box.hidden=!html;
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
@@ -81,8 +80,8 @@ function boardData() {
  return {...state.snapshot,...state.browse,graph_tasks:state.browse.graph_sources?.flatMap(s=>s.graph_tasks)||[]};
 }
 function browseHeader(data=state.browse) {
- const projects=state.projects, selected=projects.find(p=>p.id===state.project);
- $('title').textContent=titles[screen]+(['tasks','done'].includes(screen)?' · '+(selected?.name||'전체 프로젝트'):['settings','usage','compare'].includes(screen)?' · '+state.snapshot.project.name:'');
+ const projects=state.projects;
+ $('title').textContent=titles[screen]+(['settings','usage','compare'].includes(screen)?' · '+state.snapshot.project.name:'');
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span class="avatar">${V.esc(p.name[0])}</span><span>${V.esc(p.name)}</span></a>`).join('');
  const options='<option value="">전체 프로젝트</option>'+projects.map(p=>`<option value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
  if($('project-filter').innerHTML!==options)$('project-filter').innerHTML=options;
@@ -134,11 +133,11 @@ function applyRoute(firstSend=null) {
  $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
- const browsing=['tasks','done'].includes(screen);
- const tools=$('page-tools');tools.remove();
- if(browsing)$('search').before(tools);
- else $('page-summary').before(tools);
- $('filters').hidden=!browsing;$('project-operations').hidden=true;
+ const tools=$('page-tools'), summary=$('page-summary');tools.remove();summary.remove();
+ if(['projects','compare'].includes(screen))$('toolbar-right').append(tools);
+ else $('search').before(tools);
+ $(screen==='usage'?'toolbar-right':'toolbar-left').append(summary);
+ $('filters').hidden=!['tasks','done','projects','usage','compare'].includes(screen) || route.startsWith('/compare/report/');$('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
  if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;
@@ -308,6 +307,7 @@ function engineReached(pending, d) {
  const engine=d.engine, control=d.control;
  if(!pending.sent)return false;
  if(pending.action==='engine-stop')return engine.state==='stopped';
+ if(pending.action==='engine-start')return engine.state==='running' && !engine.restarting;
  if(pending.action==='run-halt')return engine.pid!==pending.child && engine.state==='running' && !engine.restarting && control.mode==='stopped';
  if(pending.action==='run-stop')return ['draining','stopped'].includes(control.mode);
  return engine.state==='running' && !engine.restarting && control.mode===(pending.action==='run-until'?'until':'running') && (pending.action!=='run-until' || control.target===pending.target);
@@ -345,15 +345,18 @@ function header(d) {
  const e=d.engine;
  engineProgress(d);
  const tip=`revision ${V.esc(e.revision)} · UI ${V.esc(e.ui_revision)} · restarts ${e.restarts} · last exit ${e.last_exit} · pid ${e.pid||'—'}`;
- $('engine').hidden=e.state==='running' && !e.restarting;
- $('engine').innerHTML=$('engine').hidden?'':`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label">${e.restarting?'재시작 중':e.state}</span>`;
+ engineMenu(e,tip,d.execution?.contract===1);
  const ctrl=`title="${tip} · UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다."`;
  const pending=state.enginePending;
  const mode=e.state==='stopped'?'off':d.control.mode;
  const target=d.tasks.concat(d.graph_tasks||[]).find(t=>V.taskKey(t)===d.control.target) || d.goals.find(g=>g.id===d.control.target);
  const name=d.execution?.contract===1?'Task 실행 선택':mode==='off'?'엔진 꺼짐':mode==='until'?`여기까지 · ${d.control.target.includes('/')?'T-'+d.control.boundary:target?V.goalLabel(target):d.control.target}`:mode==='draining'?`종료 중 · 진행 ${d.counts.running}`:mode==='running'?'실행 중':'정지';
- let chip=$('run-mode');if(!chip){chip=document.createElement('span');chip.id='run-mode';chip.className='chip';$('engine-actions').before(chip);}
- chip.textContent=d.project.name+' · '+name;chip.title=target?.title||d.control.target||name;
+ let chip=$('run-mode');
+ if(d.execution?.contract===1)chip?.remove();
+ else {
+  if(!chip){chip=document.createElement('span');chip.id='run-mode';chip.className='chip';$('engine-actions').before(chip);}
+  chip.textContent=d.project.name+' · '+name;chip.title=target?.title||d.control.target||name;
+ }
  const action=pending?.action;
  const label=action==='run-halt'?'긴급종료 중…':action==='run-stop'||action==='engine-stop'?'종료 중…':'시작 중…';
  const attrs='class="btn run-toggle" '+ctrl+' disabled aria-busy="true"';
@@ -365,6 +368,22 @@ function header(d) {
  paintInbox(d);
  if(state.projects.length)browseHeader();
 }
+function engineMenu(e,tip,selective) {
+ const pending=state.enginePending?.action, stopped=e.state==='stopped';
+ const label=pending==='engine-start'?'켜는 중…':pending==='engine-stop'?'끄는 중…':stopped?'엔진 꺼짐':e.restarting?'엔진 재시작 중':'엔진 실행 중';
+ $('engine').hidden=false;$('engine').title=tip;
+ $('engine').innerHTML=`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label">${label}</span>`;
+ const html=V.actionButton(stopped?'엔진 켜기':'엔진 끄기',stopped?'engine-start':'engine-stop',`role="menuitem" class="btn" ${state.enginePending?'disabled':''} title="${stopped?(selective?'엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.':'엔진을 켜고 전체 Task를 시작합니다. UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다.'):'엔진 프로세스를 끕니다. 진행 중 run은 끊기고 다음 시작 때 이어 갑니다.'}"`)+V.actionButton('UI 재시작','ui-restart','role="menuitem" class="btn"');
+ if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;
+}
+$('engine').onclick=()=>{
+ const menu=$('engine-menu');
+ if(menu.matches(':popover-open')){menu.hidePopover();return;}
+ const rect=$('engine').getBoundingClientRect();
+ menu.style.top=rect.bottom+4+'px';menu.style.right=Math.max(8,document.documentElement.clientWidth-rect.right)+'px';
+ menu.showPopover();
+};
+$('engine-menu').addEventListener('toggle',event=>{$('engine').setAttribute('aria-expanded',String(event.newState==='open'));});
 function runButtons(mode,ctrl,covered) {
  const start=mode!=='running' && !covered?V.actionButton('전체 시작','run-start',`class="btn btn-accent run-toggle" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'전체 시작'}"`):'';
  let html=mode==='until'?start:'';
@@ -1016,7 +1035,7 @@ async function refreshOnce() {
   // Wait for both reads even on failure; a failed quota read must not leave a snapshot in flight.
   const reads=await Promise.all([get('/api/snapshot'),get('/api/quotas')].map(request=>request.then(value=>({value}),error=>({error}))));
   if(serial===state.serial && reads[0].value) {
-   const revision=reads[0].value.engine.ui_revision;
+   const revision=JSON.stringify([reads[0].value.engine.ui_revision,reads[0].value.engine.ui_pid]);
    if(state.uiRevision===undefined)state.uiRevision=revision;
    if(revision!==state.uiRevision){if(!state.reloading){state.reloading=true;location.reload();}return;}
   }
@@ -1491,10 +1510,11 @@ function goalDialog() {
 }
 async function writeAction(button) {
  const action=button.dataset.action;
+ if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
  if(action==='task-execution'){await taskCommand(button);return;}
  if(action==='bulk-execution'){await bulkCommand(button);return;}
  if(action.startsWith('compare-')){await compareAction(action,button);return;}
- const engineAction=action.startsWith('run-')||action==='engine-stop';
+ const engineAction=action.startsWith('run-')||action==='engine-stop'||action==='engine-start';
  if(engineAction && state.enginePending)return;
  if(action==='goal-add'){goalDialog();return;}
  if(action==='goal-cancel'){$('goal-dialog').close();return;}

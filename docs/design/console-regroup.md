@@ -13,10 +13,16 @@
 - 엔진 켜기/끄기·UI 재시작: 헤더 오른쪽의 엔진 상태 버튼을 누르면 열리는 메뉴에 둔다. 메뉴에는 상태에 맞는 `엔진 켜기` 또는 `엔진 끄기` 하나와 `UI 재시작`이 있다.
 - Provider 계정 표: "사용량 바 아래쪽으로 리셋정보 넣고, 상세는 플랜명과 구독만료시점, 크레딧이 있는 경우 크레딧 정보까지만. 계정 추가는 테이블 밖으로 빼서 버튼클릭 -> 프로바이더 선택 흐름으로 계정 추가할 수 있도록 변경. 크레딧 사용은 provider별이 아니라 계정별 설정으로."
 
+**추가 요청 (운영자, 같은 날, 등록 뒤 Task 보드 스크린샷 3장).** "goal id와 제목을 두줄로 표시할거면 id가 위로, 제목을 아래로. 그렇다면 태스크도 마찬가지로 ID 와 제목을 따로 두지 말고 ID가 위로, 제목을 아래로. 제목 아래에는 project를 넣지 않음. 전체 시작, 종료 같은건 글자로 넣지 말고 아이콘으로. 테이블은 항상 전체 width를 다 차지하고, 내부에서 컬럼만 움직였으면 좋겠네. 패널 열렸을때 위로 덮지 말고 왼쪽으로 밀어. 상태별 테이블에서도 attempt, touches, 갱신은 컬럼에서 빼자. 그리고 상태별 테이블인데 컬럼에 상태가 또 있어. 차라리 진행중인 단계를 표시하는게 나아. 그리고 '종료'버튼이 '상태'에 있는것도 이상하고."
+
+**추가 요청 2 (운영자, 같은 날, header-engine 착륙 뒤).** "UI 재시시작 버튼에 ai slop 마냥 한쪽 테두리만 색칠해놨어... 이거없애줘. 다른 세련된 버튼 많은데 왜 저러는거야."
+
 **관측 (main aec60371, 1440×900 headless Edge 캡처, 실제 DB).**
 - 위쪽 막대 `#top-right`(`index.html:44-50`)에 `CLI status` 링크(`/status` 새 탭)가 있다. 실행 계약 1에서는 `#run-mode` 칩이 `<프로젝트명> · Task 실행 선택`으로 뜨고(`console.js:355-356`), 정보도 조작도 없다.
 - Task 보드에서 프로젝트를 고르면 제목이 `Task 보드 · igor-theora`이고(`console.js:85`), 막대 안 `#project-operations`가 다시 `<strong>igor-theora</strong>`를 붙인다(`console.js:47-52`). 이 때문에 1440px에서 카운터가 `Pendi`에서 잘린다. 자동시작 설명 `기본 OFF · ON 이후 새 …`도 막대 안에서 잘린다.
 - 필터 줄 `#filters`(`console.css` `padding:12px 16px`)는 위쪽 막대 바로 아래에 붙는다. 표는 그 아래로 떨어져 있어서 필터가 표보다 막대에 가까워 보인다. 프로젝트 선택(30px), 보기 버튼(segments 32px), 검색(30px)의 높이와 테두리가 서로 다르다.
+- 표 열은 `table.js`의 `columns`·`screens`가 정한다. 상태별은 `goal,id,title,status,attempt,touches,updated`, Goal별은 `id,title,status`, 완료는 `goal,id,title,attempt,commit,completed`다. `goalCell`(`views.js:145`)은 첫 줄에 Goal 제목, 둘째 줄에 `G-<n>`을 둔다. 제목 칸 아래에 프로젝트명(`project-origin`)이 붙는다(`views.js:197`). 상태별 표인데도 상태 칸이 다시 상태 배지와 보조 문구를 보인다. 계약 1의 Task `시작`/`종료` 글자 버튼(`taskExecution`)과 계약 0의 `▶|` 버튼(`untilButton`)이 상태 칸 안에 있다. Goal 묶음 띠와 프로젝트 실행 제어의 `전체 시작`·`전체 종료`(`bulkExecution`), 계약 0의 Goal `시작`/`종료`(`goalGroup`)도 글자 버튼이다. 현행 설계는 상세가 열려도 열을 숨기지 않고 좁아진 래퍼에서 가로 스크롤한다고 정한다(`docs/core/design/17-24-console-layout.md:31,35`). 그래서 1440px에서 상세를 열면 표 오른쪽이 잘려 패널이 표를 덮은 것처럼 보인다. 콘솔 아이콘 집합(`views.js:69` `icons`)에는 시작·종료 아이콘이 없다.
+- header-engine 착륙(02ea8a6c) 뒤 엔진 메뉴 항목 `엔진 끄기`·`UI 재시작`은 테두리 있는 `.btn` 두 개를 세로로 쌓은 모양이다(`#engine-menu .btn{justify-content:flex-start}`). `UI 재시작`을 누르면 뜨는 `UI 재시작 중` 토스트를 포함해 모든 토스트가 왼쪽에만 3px 색 막대를 둔다(`.toast{…border-left:3px solid var(--accent)…}`, `.toast-error{border-left:3px solid var(--warn)…}`). 로그의 열린 run 머리(`.run-open .run-heading{border-left:3px solid var(--accent)}`)와 중첩 run 머리(`.run-nested-heading{…border-left:3px solid var(--line)…}`)도 같은 한쪽 색 막대다.
 - 빈 Task 표에도 가로 스크롤 막대가 생긴다. 보드 열 기본 폭 합은 320+64+320+210+80+140+100 = 1234px이다. `tableFrame`이 이 합을 표 `width`로 주는데(`table.js`), 1440px 화면의 표 영역은 약 1168px라서 넘친다.
 - 사용량의 보기 버튼(`Goal별·역할별·모델별`)과 요약, 프로젝트의 `Goal 추가`와 요약, 비교의 `비교 만들기`가 위쪽 막대 안 `#page-tools`·`#page-summary`에 들어간다(`console.js:135-142,646-647,668-669,1407`).
 - 사이드바 `운영`(`/ops`)은 retro 지표 표(`gate_failed@…`, `implement_runs@…`)를 보인다(`console.js:639-640`, `GET /api/retro/metrics`, `console_api.go:57,88,180`). retro 엔진은 `Store.RetroMetrics`를 직접 부르며(`core/engine/retro_packet.go:28`), CLI `theora retro metrics`도 있다(`main.go:251`).
@@ -39,7 +45,22 @@
    - 사용량: 왼쪽 보기 버튼(`Goal별·역할별·모델별`), 오른쪽 요약.
    - 비교 목록: 오른쪽 `비교 만들기`.
    - 모양: 선택 상자, 보기 버튼 묶음, 검색, 버튼의 높이를 32px로 맞추고 테두리 색·모서리 반경도 같게 한다. 도구 줄의 위 여백은 16px, 아래 여백은 8px이다. 표(`#content`의 첫 표)는 위 여백 없이 바로 이어져서 도구 줄이 막대보다 표에 가깝다. 900px 미만에서는 좌우 12px이고 줄바꿈한다.
-4. **표 폭.** 저장된 열 폭이 없으면 Task 보드·완료 표는 표 영역 폭을 채운다. 제목 열이 남는 폭을 가지며, 표 최소 폭은 제목 외 열 기본 폭 합 + 제목 최소 폭(160px)이다. 가로 스크롤 막대는 표 영역이 그 최소 폭보다 좁을 때만 생긴다. 1440×900 화면에서 빈 표·채운 표 모두 가로 스크롤이 없다. 열 폭을 저장한 뒤의 동작(합이 넘치면 스크롤)은 지금과 같다.
+4. **표 폭과 열 (Task 보드·완료).**
+   - 열(`table.js` `screens`):
+     - 상태별: `Goal` · `Task` · `진행` · 동작 칸이다. `Attempt`·`Touches`·`갱신`·`상태` 열은 없다.
+     - Goal별: `Task` · `상태` · 동작 칸이다.
+     - 완료: `Goal` · `Task` · `Attempt` · `Commit` · `완료`다.
+   - `Goal` 칸: 첫 줄 고정폭 흐린 `G-<n>`(closed면 배지), 둘째 줄 Goal 제목이다. `Task` 칸: 첫 줄 고정폭 흐린 `T-<n>`, 둘째 줄 굵은 Task 제목이다. 제목 아래에 프로젝트명을 붙이지 않는다. 검색은 지금처럼 프로젝트명도 찾는다.
+   - `진행` 칸(상태별): 상태 배지 없이 지금의 보조 문구만 보인다. running은 `implement · r2`처럼 단계와 round, 대기는 `실행 대기`·`시작 대기`·`선행 대기: T-530`·`파일 대기: …`, blocked는 붉은 `!`와 사유 첫 줄, paused는 `paused · …`다. 상태는 묶음 띠가 이미 보인다. Goal별의 `상태` 칸은 묶음이 Goal이므로 배지와 보조 문구를 그대로 둔다.
+   - 동작 칸: 머리 글자 없는 마지막 열(폭 고정 48px, 크기 조절 없음)이다. 계약 1의 Task 시작/종료와 계약 0의 `여기까지` 버튼을 상태·진행 칸에서 이 칸으로 옮긴다. 버튼은 32px 정사각 아이콘 버튼이다. 시작은 ▶ `play`, 종료는 ■ `stop` 아이콘이며 `views.js` `icons`에 같은 선 굵기의 SVG로 더한다. 접근성 이름(출처·Goal·Task·동작)과 `title` 설명은 지금 문구를 유지한다. 요청 중에는 비활성이며 `aria-busy="true"`다. 행 클릭과 버튼 조작은 지금처럼 분리한다.
+   - 글자 대신 아이콘: 표 행 동작 칸, 표의 Goal 묶음 띠, 도구 줄 프로젝트 실행 제어, 프로젝트 표 행의 `전체 시작`·`전체 종료`만 ▶·■ 아이콘 버튼이다. 접근성 이름과 `title`에 `전체 시작`·`전체 종료`와 지금 설명을 둔다. 계약 0의 표 Goal 묶음 `시작`/`종료`도 같다. `taskExecution`·`bulkExecution`은 Task 상세 상단, Goal 상세, 그래프 묶음 머리도 그린다. 그 화면들은 지금 글자 그대로다. 그래서 아이콘 모양은 호출하는 쪽이 고른다(예: 인자). 자동시작 토글과 Task 상세 상단의 `종료`·`재시도`도 글자 그대로다.
+   - 폭: 표는 늘 표 영역 폭을 다 쓴다(`width:100%`, `table-layout:fixed`). `Task` 열은 남는 폭을 갖는 유일한 가변 열이고 최소 200px이다. 나머지 열은 저장 폭 또는 기본 폭이다. 기본/최소는 Goal 240/120, 진행 240/140, 상태 220/140, Attempt 80/64, Commit 140/96, 완료 115/90, 동작 48/48이다. 그래서 최소 폭 합은 상태별 508, Goal별 388, 완료 570이다. 1440폭에서 사이드바를 펴고 상세를 연 표 영역(약 592px)에서 세로 스크롤 막대(약 15px)를 빼도 들어가므로 데스크톱에서는 가로 스크롤이 없다. 크기 조절 손잡이는 고정 열에만 있다(`Task`·동작 열에는 없음). 고정 열 경계를 끌거나 키보드로 조절하면 그 열만 바뀌고 `Task` 열이 차이를 흡수한다. 그래서 표 폭은 그대로다. 조절 범위는 화면에 그려진 폭 기준이다. 하한은 그 열 최소 폭, 상한은 `영역 폭 − 다른 고정 열의 그려진 폭 합 − Task 최소 200`과 1600 중 작은 값이다(최소 폭 합보다 좁은 영역에서는 상한이 하한과 같다). 확정하면 그 값을 저장한다.
+   - 영역이 좁아지면(상세 패널 열림, 창 축소) 고정 열이 저장값을 바꾸지 않고 같은 비율로 줄어 표에 맞는다. 각 열 최소 폭 아래로는 줄지 않는다. 가로 스크롤은 영역이 모든 열 최소 폭 합보다 좁을 때(휴대폰 폭)만 생긴다. 영역 크기 변화는 `ResizeObserver`로 다시 계산한다. 조절 동작 중에 온 크기 변화는 동작이 확정·취소로 끝난 뒤 한 번 다시 계산한다. 지금의 취소(Esc·pointercancel·캡처 상실)와 DOM 유지 갱신 규칙은 그대로다. 저장 키와 손상값 처리(§17.24)는 그대로다. 상태별과 Goal별은 지금처럼 키 `theora.table.board`를 함께 쓴다. 그래서 읽기·저장은 두 보기 열의 합집합(`goal`·`stage`·`status`)을 유효 열로 보고, 그리는 보기의 열에만 적용한다. 한 보기에서 저장해도 다른 보기의 값은 지우지 않는다. 없어진 열(`id`·`title`·`touches`·`updated`)의 예전 저장값은 무시한다.
+   - 상세 패널: 900px 이상에서 상세가 열리면 표 영역이 왼쪽으로 좁아지고(지금의 분할 배치), 위 규칙으로 표가 그 폭에 맞는다. 표 오른쪽이 패널 아래로 잘리지 않는다. 900px 미만의 전체 덮개는 지금과 같다.
+4-3. **한쪽 색 막대 없애기.** 콘솔에서 한쪽 테두리만 굵게 색칠해 상태를 표시하는 모양을 쓰지 않는다. Markdown 인용(`.markdown blockquote`)은 문서 관례라서 그대로 둔다.
+   - 토스트: 네 변이 같은 1px `var(--line)` 테두리와 둥근 8px 모서리, 약한 그림자다. 종류는 글 앞의 작은 점(8px, info `var(--accent)`, error `var(--warn)`)으로만 구분하며 error 본문 글자색도 `var(--warn)`이다. 닫기 버튼과 위치·수명 규칙은 지금과 같다.
+   - 엔진 메뉴 항목: 테두리 없는 메뉴 줄이다(높이 32px, 왼쪽 정렬, 안쪽 여백 좌우 10px, 모서리 6px). 마우스를 올리거나 키보드 포커스가 가면 `var(--bg-sub)` 배경이다. 비활성 항목은 흐린 글자다. 메뉴 상자 자체(1px 테두리·8px 모서리·그림자)는 그대로다.
+   - 로그 run 머리: 열린 run은 왼쪽 막대 대신 머리줄 배경 `var(--select)`와 굵은 글자로 표시한다. 중첩 run 머리는 막대 없이 흐린 글자와 들여쓰기만 둔다. 중첩 묶음의 왼쪽 1px 안내선(`.run-nested`)은 계층선이므로 그대로다.
 5. **패널 머리.** `#page-detail`(block 배치, `console.css` `#page-detail{…overflow:auto…}`)의 `.detail-toolbar`(확대·닫기)는 `float:right`다. 그래서 본문 첫 제목인 프로젝트 패널의 `<h2>`가 툴바와 같은 줄에 온다. 프로젝트 패널은 `.detail-context` 줄을 없애고 프로젝트명을 `<h2>` 한 번만 보인다. Task 상세 `#detail`(flex column, 문맥 줄 + 제목)은 이 Goal에서 바꾸지 않는다.
 6. **Goal 행.** 프로젝트 패널의 Goal 표에서 `Goal 설계` 버튼을 없앤다. 그 Goal의 Task가 있으면 Goal 제목 자체가 버튼(`data-goal-open`, 밑줄 없는 링크 모양, 키보드 포커스 가능)이 되어 지금 버튼과 같이 Goal 탭을 연다. Task가 없으면 글자만 보인다.
 7. **프로젝트 표.** 이름 칸의 `운영 대상`·`읽기 전용` 같은 보조 글자는 이름 아래 둘째 줄의 흐린 글자다.
@@ -57,7 +78,7 @@
 
 **확인 방법.**
 1. 테스트: 2절 각 Task의 완료 조건.
-2. 착륙 뒤 운영 확인(운영 세션, UI 교체 뒤): 헤드리스 Edge로 Task 보드(전체·프로젝트 선택)·완료·프로젝트(패널 열림)·사용량·비교·설정(계정·Role 스크롤)을 1440×900과 390×844에서 캡처한다. 막대 한 줄, 도구 줄 위치, 가로 스크롤 없음, 패널 머리 한 줄, 이름 한 번, 설정 메뉴 고정, 계정 표를 운영자에게 보낸다. 엔진 메뉴의 `UI 재시작`을 한 번 눌러 새 UI가 뜨는지 본다.
+2. 착륙 뒤 운영 확인(운영 세션, UI 교체 뒤): 헤드리스 Edge로 Task 보드(전체·프로젝트 선택)·완료·프로젝트(패널 열림)·사용량·비교·설정(계정·Role 스크롤)을 1440×900과 390×844에서 캡처한다. Task 상세를 연 1440×900 보드도 캡처한다. 막대 한 줄, 도구 줄 위치, 패널 머리 한 줄, 이름 한 번, 설정 메뉴 고정, 계정 표를 운영자에게 보낸다. 표는 1440폭에서 상세를 열었든 닫았든 가로 스크롤이 없어야 한다. 390폭에서는 페이지 전체의 가로 넘침이 없어야 하고, 표 안 가로 스크롤만 허용된다. 엔진 메뉴의 `UI 재시작`을 한 번 눌러 새 UI가 뜨는지 본다.
 
 ## 1. 부족한 것
 
@@ -65,6 +86,8 @@
 2. 계약 1의 `POST /engine/start`가 409이고, 수동 `POST /ui/restart`는 자동 교체 판정이 아니면 409다. 모든 설정 탭에 `.settings-exit` 카드가 있다.
 3. 화면 조작(`#page-tools`·`#page-summary`·`#project-operations`)이 위쪽 막대에 있다. 도구 줄의 간격·높이가 제각각이다. 선택 프로젝트명이 막대에 두 번 나온다.
 4. 표 기본 폭 합이 표 영역보다 커서 빈 표에도 가로 스크롤이 생긴다.
+4-4. 토스트·로그 run 머리가 한쪽 3px 색 막대를 쓰고, 엔진 메뉴 항목이 테두리 버튼 모양이다.
+4-2. 상태별 표에 상태 열이 중복되고 Attempt·Touches·갱신 열이 남는다. Goal·Task의 ID와 제목이 나뉘거나 순서가 반대이며 제목 아래 프로젝트명이 붙는다. 시작/종료가 상태 칸 안 글자 버튼이고 묶음 실행 제어도 글자 버튼이다. 상세를 열면 표가 잘리고 가로 스크롤한다.
 5. 패널 머리의 확대·닫기가 한 줄을 차지한다. 프로젝트 패널에 이름이 두 번 나온다. Goal 행의 `Goal 설계` 버튼이 따로 있다. 프로젝트 표의 보조 글자가 이름에 붙는다.
 6. 설정 메뉴가 스크롤로 사라진다.
 7. 운영 페이지와 그 API가 남아 있다.
@@ -73,7 +96,7 @@
 
 ## 2. Task
 
-네 Task 모두 새 dependency 없이 고친다. 콘솔 정적 파일(`cmd/theora/console/`), 지정한 Go 파일, 테스트, 문서만 바꾼다. 실제 화면 렌더 확인은 구현 Task의 완료 조건이 아니며, 착륙 뒤 운영 세션이 0절 확인 방법 2로 한다. 전체 검사는 gate가 한다. 같은 파일을 고치는 Task는 touches로 차례를 기다린다.
+여섯 Task 모두 새 dependency 없이 고친다. 콘솔 정적 파일(`cmd/theora/console/`), 지정한 Go 파일, 테스트, 문서만 바꾼다. 실제 화면 렌더 확인은 구현 Task의 완료 조건이 아니며, 착륙 뒤 운영 세션이 0절 확인 방법 2로 한다. 전체 검사는 gate가 한다. 같은 파일을 고치는 Task는 touches로 차례를 기다린다.
 
 ### header-engine — 위쪽 막대를 정리하고 엔진 메뉴를 둔다
 
@@ -136,7 +159,7 @@ brief — 왜: 막대에 쓰지 않는 링크·칩이 있고, 엔진을 켤 방�
 
 ### page-toolbar — 화면 조작을 표 위 도구 줄로 모은다
 
-읽을 것: 본 설계 §0(1·3·4)·§1(3·4·9), DESIGN §17.24-2(`docs/core/design/17-24-console-layout.md:22-23`), §17.11-2의 필터·비교·프로젝트 문단(`docs/core/design/17-11-console.md:65,75,79`), [board-filter-bar §0](../../design/board-filter-bar.md).
+읽을 것: 본 설계 §0(1·3)·§1(3·9), DESIGN §17.24-2(`docs/core/design/17-24-console-layout.md:22-23`), §17.11-2의 필터·비교·프로젝트 문단(`docs/core/design/17-11-console.md:65,75,79`), [board-filter-bar §0](../../design/board-filter-bar.md).
 
 생산 변경 예상 약 100~180줄.
 
@@ -145,7 +168,6 @@ brief — 왜: 막대에 쓰지 않는 링크·칩이 있고, 엔진을 켤 방�
 - `cmd/theora/console/console.js`
 - `cmd/theora/console/console.css`
 - `cmd/theora/console/views.js`
-- `cmd/theora/console/table.js`
 - `cmd/theora/console_shell_test.go`
 - `cmd/theora/console_nav_test.go`
 - `cmd/theora/console_board_test.go`
@@ -162,7 +184,7 @@ brief — 왜: 막대에 쓰지 않는 링크·칩이 있고, 엔진을 켤 방�
 - `docs/core/design/17-11-console.md`
 - `docs/core/design/17-24-console-layout.md`
 
-touches: `cmd/theora/console/index.html`, `cmd/theora/console/console.js`, `cmd/theora/console/console.css`, `cmd/theora/console/table.js`. deps: `header-engine`(막대에서 `#run-mode`가 빠진 뒤에야 이름 한 번 조건이 성립한다).
+touches: `cmd/theora/console/index.html`, `cmd/theora/console/console.js`, `cmd/theora/console/console.css`. deps: `header-engine`(막대에서 `#run-mode`가 빠진 뒤에야 이름 한 번 조건이 성립한다).
 
 완료 조건:
 - 실제 `console.js`를 실행하는 mjs 테스트(`console_toolbar_test.mjs`)에서:
@@ -173,11 +195,94 @@ touches: `cmd/theora/console/index.html`, `cmd/theora/console/console.js`, `cmd/
   - `#filters` 위 여백 16px, 아래 여백 8px.
   - `#project-filter`·`#search`·`.segments`·도구 줄 `.btn`의 높이 32px.
   - 오른쪽 묶음의 `margin-left:auto`.
-- 표 폭: `table.js` 단위 테스트(`console_table_test.mjs`)에서 저장 폭이 없을 때 보드 표의 최소 폭이 `제목 외 기본 폭 합 + 160`이다. 표가 영역 폭(`width:100%`)을 채우며 1168px 영역에서 넘치지 않는다. 열 폭 조절을 취소할 때(`table.js` `applyWidths`·sizing 취소 경로)도 같은 최소 폭 규칙을 쓴다. 저장 폭이 있을 때의 기존 동작은 유지한다.
+- 표 폭·열은 이 Task가 아니라 `board-columns`가 한다.
 - 기존 테스트를 새 배치에 맞춘다. 문자열 검사만으로 배치 검증을 대신하지 않는다.
-- §1-9의 17-24(위쪽 막대·필터 줄)와 17-11(필터·비교·프로젝트) 문장을 0절 1·3·4에 맞춘다.
+- §1-9의 17-24(위쪽 막대·필터 줄)와 17-11(필터·비교·프로젝트) 문장을 0절 1·3에 맞춘다.
 
-brief — 왜: 화면 조작이 위쪽 막대에 흩어져 막대가 넘치고 프로젝트명이 두 번 나오며, 필터 줄이 표보다 막대에 붙어 보이고 빈 표에도 가로 스크롤이 생긴다. 무엇을: 보기·요약·추가 버튼·실행 제어를 표 위 도구 줄로 모으고, 높이·간격을 맞추고, 표가 영역 폭을 채우게 한다. 어떻게: `#filters`를 화면 공통 도구 줄로 넓히고 `tableFrame`의 기본 폭 규칙을 바꾼 뒤 실제 JS 실행 테스트로 배치를 확인한다.
+brief — 왜: 화면 조작이 위쪽 막대에 흩어져 막대가 넘치고 프로젝트명이 두 번 나오며, 필터 줄이 표보다 막대에 붙어 보인다. 무엇을: 보기·요약·추가 버튼·실행 제어를 표 위 도구 줄로 모으고 높이·간격을 맞춘다. 어떻게: `#filters`를 화면 공통 도구 줄로 넓힌 뒤 실제 JS 실행 테스트로 배치를 확인한다.
+
+### board-columns — Task 표 열을 ID·제목 두 줄과 진행·동작 칸으로 바꾸고 표가 늘 영역 폭에 맞게 한다
+
+읽을 것: 본 설계 §0(4)·§1(4·4-2·9), DESIGN §17.24-2의 보드 표·상세·공통 표 문단(`docs/core/design/17-24-console-layout.md:30-35`), §17.11-2의 Task 실행 제어 문단(`docs/core/design/17-11-console.md:37`), §17.25의 640px 열 문장(`docs/core/design/17-25-console-defects.md:30`).
+
+생산 변경 예상 약 150~250줄.
+
+변경 허용 경로:
+- `cmd/theora/console/console.js`
+- `cmd/theora/console/console.css`
+- `cmd/theora/console/views.js`
+- `cmd/theora/console/table.js`
+- `cmd/theora/console_board_test.go`
+- `cmd/theora/console_board_views_test.go`
+- `cmd/theora/console_table_test.go`
+- `cmd/theora/console_table_test.mjs`
+- `cmd/theora/console_execution_test.mjs`
+- `cmd/theora/console_project_route_test.mjs`
+- `cmd/theora/console_polish_test.go`
+- `cmd/theora/console_shell_test.go`
+- `cmd/theora/console_toggle_place_test.go`
+- `cmd/theora/console_until_icon_test.go`
+- `cmd/theora/console_view_test.go`
+- `cmd/theora/console_nav_test.go`
+- `cmd/theora/console_board_columns_test.mjs`
+- `docs/core/design/17-11-console.md`
+- `docs/core/design/17-24-console-layout.md`
+- `docs/core/design/17-25-console-defects.md`
+
+touches: `cmd/theora/console/console.js`, `cmd/theora/console/console.css`, `cmd/theora/console/views.js`, `cmd/theora/console/table.js`, `docs/core/design/17-24-console-layout.md`. deps: `page-toolbar`(도구 줄의 프로젝트 실행 제어를 아이콘으로 바꾸므로 그 자리가 먼저 옮겨져야 한다).
+
+완료 조건:
+- 실제 `console.js`를 실행하는 mjs 테스트(`console_board_columns_test.mjs`, 계약 1 프로젝트, running·ready·pending·blocked Task와 끝난 Task)에서:
+  - 상태별 `thead`의 열이 `Goal`·`Task`·`진행`과 머리 글자 없는 동작 열이다. Goal별은 `Task`·`상태`·동작 열, 완료는 `Goal`·`Task`·`Attempt`·`Commit`·`완료` 열이다.
+  - `Goal` 칸의 첫 자식 글자가 `G-<n>`이고 그다음이 Goal 제목이다. `Task` 칸의 첫 자식 글자가 `T-<n>`이고 그다음이 Task 제목이다. 행 안에 `project-origin`이나 프로젝트명 글자가 없다.
+  - 상태별 `진행` 칸에 상태 배지가 없다. running 행은 `implement · r2`, pending 행은 `선행 대기:`를 보인다.
+  - 시작/종료 버튼은 동작 칸에만 있다. 글자 없이 `play`/`stop` 아이콘과 접근성 이름을 갖는다. 누르면 지금처럼 `/execution`을 보낸다.
+  - Goal 묶음 띠, 도구 줄 프로젝트 실행 제어, 프로젝트 표의 전체 시작/종료가 글자 없는 아이콘 버튼이고 `title`에 `전체 시작`·`전체 종료`가 있다.
+  - Task 상세 상단의 시작/종료, Goal 상세와 그래프 묶음 머리의 전체 시작/종료는 지금처럼 글자 버튼이다.
+- `table.js` 단위 테스트(`console_table_test.mjs`):
+  - 영역 1168px·저장값 없음이면 열 폭 합이 1168이다. 영역 620px(상세 열림)이면 고정 열이 비율대로 줄어 합이 620이고, 어느 열도 최소 폭 아래가 아니며, 저장값은 바뀌지 않는다.
+  - 열 하나를 키우면 그 열과 `Task` 열만 바뀌고 합은 그대로다. 상한을 넘는 입력은 상한으로 잘린다.
+  - 영역이 최소 폭 합보다 좁을 때만 표 폭이 영역보다 크다. 영역 577px(592px에서 세로 스크롤 막대를 뺀 폭)에서는 세 보기 모두 표 폭이 영역과 같다.
+  - 예전 저장값의 없어진 열(`id`·`title`·`touches`·`updated`)은 무시된다. 상태별에서 `stage`를 저장해도 Goal별의 `status` 저장값이 남고, 반대도 같다.
+  - `Task`·동작 열에는 크기 조절 손잡이가 없다. 조절 중 영역 크기가 바뀌면 확정·취소 뒤 한 번 다시 계산하고, 취소하면 저장값이 그대로다.
+- CSS 검사: `.task-table`이 `width:100%`·`table-layout:fixed`이고, 표 래퍼의 가로 스크롤 규칙은 `overflow-x:auto`(넘칠 때만 막대)다.
+- 기존 테스트를 새 열과 아이콘에 맞춘다(계약 0 `여기까지` 아이콘 테스트는 동작 칸 위치로). 문자열 검사만으로 DOM 배치 검증을 대신하지 않는다.
+- §1-9 범위에서 17-24:28-36(보드 표 열, 상세의 가로 스크롤, 공통 표의 폭·스크롤 규칙, 완료 표), 17-11:37(상태 옆 시작/종료)·:67(보드 일곱 열·제목 아래 프로젝트명), 17-25:30(640px 열)을 0절 4에 맞춘다.
+
+brief — 왜: 상태별 표에 상태가 두 번 나오고 쓰지 않는 열이 남으며, ID·제목 순서가 어긋나고, 시작/종료가 상태 칸 안 글자 버튼이며, 상세를 열면 표가 잘린다. 무엇을: Goal·Task 칸을 ID 위·제목 아래 두 줄로 하고 상태별은 진행 단계를 보이며, 실행 버튼을 마지막 동작 열의 아이콘으로 옮기고, 표가 늘 영역 폭을 쓰며 열 조절은 Task 열이 흡수하게 한다. 어떻게: `table.js`의 열 정의와 폭 계산(ResizeObserver)을 바꾸고 `views.js` 행·묶음 렌더러를 고친 뒤 실제 JS 실행 테스트와 폭 계산 단위 테스트로 확인한다.
+
+### flat-edges — 한쪽 색 막대를 없애고 엔진 메뉴 항목을 메뉴 줄 모양으로 한다
+
+읽을 것: 본 설계 §0(4-3)·§1(4-4), DESIGN §17.24-2의 로그 문단(`docs/core/design/17-24-console-layout.md:32`), §17.11-2의 로그 문단(`docs/core/design/17-11-console.md:69`).
+
+생산 변경 예상 약 10~30줄(CSS 중심).
+
+변경 허용 경로:
+- `cmd/theora/console/console.css`
+- `cmd/theora/console/console.js`
+- `cmd/theora/console_board_test.go`
+- `cmd/theora/console_log_gate_test.go`
+- `cmd/theora/console_log_test.go`
+- `cmd/theora/console_toast_test.mjs`
+- `cmd/theora/console_toast_test.go`
+- `cmd/theora/console_engine_menu_test.mjs`
+- `cmd/theora/console_flat_edges_test.go`
+- `docs/core/design/17-11-console.md`
+- `docs/core/design/17-24-console-layout.md`
+
+touches: `cmd/theora/console/console.css`. deps: 없음.
+
+완료 조건:
+- `console_flat_edges_test.go`(실제 `console.css` 읽기):
+  - `.markdown blockquote`와 `.run-nested` 밖의 어떤 규칙에도 `border-left`·`border-inline-start`·`border-right`·`border-top`·`border-bottom` 중 2px 이상 두께가 없다. 표 머리·구분선 같은 1px 한쪽 선은 허용한다.
+  - `.toast`는 `border:1px solid var(--line)`이고 `border-left`가 없다.
+  - `#engine-menu`의 항목 규칙은 `border:0`(또는 `none`)과 hover·`:focus-visible` 배경 `var(--bg-sub)`를 갖는다.
+  - `.run-open .run-heading`은 `background:var(--select)`이고 `border-left`가 없다.
+- 실제 `console.js`를 실행하는 테스트에서 토스트 종류 점(info·error)이 각 토스트의 첫 자식이다.
+- 기존 테스트의 한쪽 막대 기대(`console_board_test.go:153`, `console_log_gate_test.go:327`, `console_log_test.go:249`)를 새 규칙에 맞춘다.
+- 17-24:32와 17-11:69의 "accent 왼쪽 막대" 문장을 0절 4-3에 맞춘다.
+
+brief — 왜: 토스트와 로그 머리가 한쪽만 색칠한 막대로 상태를 표시해 조잡해 보이고, 엔진 메뉴 항목이 테두리 버튼처럼 보인다. 무엇을: 한쪽 색 막대를 없애고 토스트는 고른 테두리와 종류 점, 로그 열린 run은 배경색, 메뉴 항목은 테두리 없는 메뉴 줄로 바꾼다. 어떻게: `console.css` 규칙을 고치고 토스트 앞에 점을 그린 뒤 CSS 규칙 검사와 실제 JS 실행 테스트로 확인한다.
 
 ### panel-nav — 패널 머리·Goal 행·설정 메뉴를 정리하고 운영 페이지를 지운다
 
@@ -270,7 +375,8 @@ brief — 왜: provider 띠에 추가·크레딧 조작이 몰려 Claude 행이 
 
 ## 3. 이 Goal 밖
 
-- Task 상세 패널의 머리 내용(문맥 줄·제목) 변경.
+- Task 상세 패널의 머리 내용(문맥 줄·제목)과 상단 `종료`·`재시도` 글자 버튼 변경.
+- 휴대폰 폭에서 열을 숨기는 배치(최소 폭 합보다 좁으면 가로 스크롤).
 - 계약 0 실행 제어의 막대 배치.
 - 사이드바 한도 카드 모양.
 - 운영 지표의 다른 화면 이전(운영자 결정으로 없앰).

@@ -252,8 +252,8 @@ func assertShellChrome(t *testing.T, html string) {
 			t.Fatal("counter", name)
 		}
 	}
-	if !strings.Contains(html, `href="/status"`) || !strings.Contains(html, "CLI status") || !strings.Contains(html, `target="_blank"`) {
-		t.Fatal("CLI status")
+	if strings.Contains(html, `href="/status"`) || strings.Contains(html, "CLI status") {
+		t.Fatal("CLI status remains")
 	}
 	if !strings.Contains(html, `id="bell"`) || !strings.Contains(html, "받은편지함") {
 		t.Fatal("bell")
@@ -313,17 +313,19 @@ func assertHeaderKeepsInputs(t *testing.T, css string) {
 		}
 	}
 	filters := cssDeclBlock(t, css, "#filters{")
-	requireConsoleText(t, filters, "position:sticky", "top:0", "z-index:2", "background:var(--bg)", "padding:12px 16px", "flex-wrap:wrap", "min-width:0", "max-width:100%")
+	requireConsoleText(t, filters, "position:sticky", "top:0", "z-index:2", "background:var(--bg)", "padding:16px 16px 8px", "flex-wrap:wrap", "min-width:0", "max-width:100%")
 	if strings.Contains(filters, "flex:1 1 900px") || strings.Contains(css, "#goal-filter") {
 		t.Fatal("obsolete header or Goal filter style")
 	}
-	requireConsoleText(t, css, "#content,#filters{padding:12px}")
+	requireConsoleText(t, css, "#filters{padding-left:12px;padding-right:12px}", "#filters:not([hidden])+#content{padding-top:0}")
+	requireConsoleText(t, cssDeclBlock(t, css, "}#toolbar-right{"), "margin-left:auto")
+	requireConsoleText(t, cssDeclBlock(t, css, "#project-filter,#search,#filters .segments,#filters .btn,#filters button{"), "height:32px", "border-color:var(--line)", "border-radius:6px")
 	search := cssDeclBlock(t, css, "#search{")
 	requireConsoleText(t, search, "width:320px", "flex:0 1 320px", "max-width:100%")
 	for _, id := range []string{"#filters", "#search", "#bell", "#theme", "#engine-actions"} {
 		assertControlStaysShown(t, css, id)
 	}
-	if !strings.Contains(css, `#theme,#bell,#engine-actions,header a[href="/status"]{flex:0 0 auto}`) {
+	if !strings.Contains(css, `#theme,#bell,#engine-actions{flex:0 0 auto}`) {
 		t.Fatal("theme, bell, engine actions, or CLI status can shrink away")
 	}
 }
@@ -512,7 +514,8 @@ function sidebar(folded) {
 }
 function header(page,tabOrder) {
  const search=$('#search'),filters=$('#filters'),h=$('header');
- check(visible(search)&&search.parentElement===filters,'search hidden or outside filters');
+ check(visible(search)&&search.parentElement===$('#toolbar-left')&&filters.contains(search),'search hidden or outside filters');
+ check(rect(search).height===32 && rect($('#project-filter')).height===32 && rect($('#page-tools .segments')).height===32,'toolbar controls must share 32px height');
  check(filters.parentElement===$('#content-wrap')&&filters.nextElementSibling===$('#content')&&!h.contains(filters),'filter parent or sibling');
  const r=rect(search),f=rect(filters),style=w().getComputedStyle(filters);
  const left=f.left+parseFloat(style.paddingLeft),right=f.right-parseFloat(style.paddingRight);
@@ -539,6 +542,20 @@ try {
  sidebar(width<1100);$('#collapse').click();sidebar(width>=1100);$('#collapse').click();sidebar(width<1100);
  check(!visible($('#detail'))&&!visible($('#page-detail'))&&!visible($('#inbox')),'closed panels are visible');
  header('tasks',order('[data-board-view]'));
+ const engine=$('#engine'),menu=$('#engine-menu');reach(engine);
+ check(engine.getAttribute('aria-haspopup')==='menu'&&!$('header').contains(menu),'engine menu boundary');
+ check(!$('#top-right a[href="/status"]')&&visible(engine),'engine button or removed CLI link');
+ engine.click();await wait(()=>menu.matches(':popover-open')&&engine.getAttribute('aria-expanded')==='true');
+ const m=rect(menu),e=rect(engine);
+ check(w().getComputedStyle(menu).position==='fixed'&&Math.abs(m.top-e.bottom-4)<=1,'engine menu position');
+ check(Math.abs(m.right-e.right)<=1&&m.left>=0&&m.right<=width+1&&m.bottom<=900,'engine menu outside viewport');
+ check(d().elementFromPoint(m.left+8,m.top+8)?.closest('#engine-menu'),'engine menu clipped by header');
+ check(all('#engine-menu [role="menuitem"]').length===2,'engine menu items');
+ for(const item of all('#engine-menu button'))reach(item);
+ engine.click();await wait(()=>!menu.matches(':popover-open')&&engine.getAttribute('aria-expanded')==='false');
+ engine.click();await wait(()=>menu.matches(':popover-open'));
+ menu.hidePopover();await wait(()=>engine.getAttribute('aria-expanded')==='false');
+ metrics.push({engineMenu:{position:'fixed',top:m.top,right:m.right,headerBottom:rect($('header')).bottom}});
  const summary=$('#quota-card summary');reach(summary);summary.click();await wait(()=>$('#quota-card details').open&&visible($('#quota-list')));
  const q=rect($('#quota-list'));check(q.left>=0&&q.right<=width+1&&q.top>=0&&q.bottom<=900,'quota popover clipped');
  summary.click();await wait(()=>!$('#quota-card details').open&&!visible($('#quota-list')));
@@ -554,11 +571,23 @@ try {
  reach($('#close-detail'));$('#close-detail').click();
  check(!visible($('#detail')),'closed detail visible');header('done detail closed',order('[data-done-view]'));
  await go('/projects',()=>d().body.dataset.screen==='projects'&&$('#page-tools button'));
- check(!visible($('#filters'))&&!visible($('#project-filter'))&&!visible($('#search')),'board controls visible off board');
- check(visible($('#page-tools'))&&$('#page-tools').parentElement===$('header'),'project tools lost');
+ check(visible($('#filters'))&&!visible($('#project-filter'))&&!visible($('#search')),'project toolbar or board control visibility');
+ check(visible($('#page-tools'))&&$('#page-tools').parentElement===$('#toolbar-right'),'project tools lost');
+ function toolbarSides(page,left,right) {
+  const f=rect($('#filters')),style=w().getComputedStyle($('#filters'));
+  check(left.parentElement===$('#toolbar-left')&&right.parentElement===$('#toolbar-right'),page+' toolbar parents');
+  check(Math.abs(rect(left).left-f.left-parseFloat(style.paddingLeft))<=1,page+' left alignment');
+  check(Math.abs(f.right-parseFloat(style.paddingRight)-rect(right).right)<=1,page+' right alignment');
+  metrics.push({page,toolbarLeft:rect(left).left,toolbarRight:rect(right).right});
+ }
+ toolbarSides('projects',$('#page-summary'),$('#page-tools'));check(rect($('#page-tools button')).height===32,'Goal add height');
+ await go('/usage',()=>d().body.dataset.screen==='usage'&&$('#page-tools .segments'));
+ toolbarSides('usage',$('#page-tools'),$('#page-summary'));check(rect($('#page-tools .segments')).height===32,'usage view height');
+ await go('/compare',()=>d().body.dataset.screen==='compare'&&$('#page-tools button'));
+ check(visible($('#filters'))&&$('#page-tools').parentElement===$('#toolbar-right')&&rect($('#page-tools button')).height===32,'compare toolbar action');
  await go('/tasks',()=>$('#board tr[data-task]')&&$('[data-board-view]'));
  header('tasks return',order('[data-board-view]'));
- result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; inbox; operating controls; done detail; project route round-trip'};
+ result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; native engine menu fixed coordinates/top layer/ARIA; inbox; operating controls; done detail; project route round-trip'};
 } catch(error) {result={status:'fail',viewport:w().innerWidth,error:error.stack};}
 await fetch('/layout-result',{method:'POST',body:JSON.stringify(result)});
 `

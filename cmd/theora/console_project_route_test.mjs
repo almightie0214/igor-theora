@@ -10,6 +10,7 @@ const dataURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString('b
 const graph=dataURL(await read('console/graph.js'));
 const table=dataURL(await read('console/table.js')),T=await import(table);
 const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
+const E=await import(dataURL(await read('console/execution.js')));
 const shipped=await import(views), graphWork=new Set();
 const V={...shipped,boardGraph:(...args)=>{
  const promise=shipped.boardGraph(...args);graphWork.add(promise);
@@ -40,7 +41,9 @@ class Element {
  getBoundingClientRect(){return this.bounds||{bottom:60};}
  get firstChild(){return this.children[0];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
- matches(selector){return selector.split(',').some(s=>match(this,s.trim()));}
+ matches(selector){if(selector===':popover-open')return !!this.popoverOpen;return selector.split(',').some(s=>match(this,s.trim()));}
+ showPopover(){this.popoverOpen=true;for(const fn of this.handlers.toggle||[])fn({newState:'open'});}
+ hidePopover(){this.popoverOpen=false;for(const fn of this.handlers.toggle||[])fn({newState:'closed'});}
  closest(selector){return this.matches(selector)?this:this.parent?.closest(selector)||null;}
  querySelectorAll(selector){const all=[];const walk=n=>{for(const c of n.children){if(c.matches(selector))all.push(c);walk(c);}};walk(this);return all;}
  querySelector(selector){return this.querySelectorAll(selector)[0]||null;}
@@ -121,7 +124,7 @@ function boot(path) {
  body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,E,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
@@ -136,13 +139,14 @@ function filterBar(){
  const filters=$('filters'),wrap=$('content-wrap');
  assert.equal(filters.hidden,false);assert.equal(filters.parent,wrap);assert.equal(wrap.children[0],filters);
  assert.equal(wrap.children[1],$('content'));assert.equal(document.querySelector('header').contains(filters),false);
- assert.deepEqual(filters.children.map(n=>n.id),['project-filter','page-tools','search']);
+ assert.deepEqual(filters.children.map(n=>n.id),['toolbar-left','toolbar-right']);
+ assert.deepEqual($('toolbar-left').children.map(n=>n.id),['project-filter','page-tools','search','page-summary']);
 }
 function check(project,ready,blocked){
  assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,'1');
  assert.equal(document.querySelector('[data-count="ready"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
  assert.deepEqual(document.querySelectorAll('#project-list a.active').map(a=>new URL(a.href).searchParams.get('project')),project?[project]:[]);
- assert.ok($('title').textContent.includes(project?projects.find(p=>p.id===project).name:'전체 프로젝트'));
+ assert.equal($('title').textContent,'Task 보드');
  const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
 }
 await flush();check('',1,1);
@@ -176,9 +180,9 @@ assert.equal(location.searchParams.has('goal'),false);assert.equal(location.sear
 await move('/done?goal=B/g');filterBar();
 assert.deepEqual(new Set(document.querySelectorAll('#content tr[data-task]').map(n=>n.dataset.task)),new Set(['A/g/t','B/g/t']));
 document.querySelector('#content tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
-await move('/projects');assert.equal($('filters').hidden,true);assert.equal($('page-tools').parent,document.querySelector('header'));
+await move('/projects');assert.equal($('filters').hidden,false);assert.equal($('page-tools').parent,$('toolbar-right'));
 await move('/tasks?view=status');check('',1,1);filterBar();
-console.log('PASS tasks/done filter parent, sibling and child order; projects header tools; old goal query ignored across all views and absent from generated list/detail URLs');
+console.log('PASS tasks/done filter parent, sibling and child order; projects toolbar tools; old goal query ignored across all views and absent from generated list/detail URLs');
 // New read projection, not the earlier operational snapshot, owns durable row status.
 rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
 assert.equal($('group-blocked').hidden,false);assert.equal($('group-ready').hidden,true);

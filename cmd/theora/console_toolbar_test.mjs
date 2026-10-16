@@ -1,0 +1,71 @@
+// Execute shipped controller and views in the shared isolated DOM/API fixture.
+import assert from 'node:assert/strict';
+import {document,run,flush,move} from './console_project_route_test.mjs';
+const $=id=>document.getElementById(id);
+run(`
+ const toolbarFetch=fetch;
+ fetch=async(path,options)=>{
+  const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});
+  if(url.pathname==='/api/usage')return reply({rows:[],total:{uncached:10,input:20,output:30,runs:2}});
+  if(url.pathname==='/api/compare')return reply({compares:[]});
+  if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[],summary:[],pairs:[],tasks:{done:0,total:0},pairs_total:0});
+  if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{},telegram:{}});
+  const response=await toolbarFetch(path,options);
+  if(url.pathname==='/api/project-board'){
+   const data=await response.json();data.execution={A:{contract:1,generation:1,available:true,auto_start:false}};
+   return reply(data);
+  }
+  return response;
+ };
+ state.snapshot.execution={contract:1,generation:1};header(state.snapshot);
+`);
+function toolbar(visible=true) {
+ const header=document.querySelector('header'),filters=$('filters');
+ assert.equal(filters.hidden,!visible);
+ assert.equal(filters.parent,$('content-wrap'));
+ assert.equal($('content-wrap').children[0],filters);
+ assert.equal($('content-wrap').children[1],$('content'));
+ for(const id of ['page-tools','page-summary','project-operations','project-filter','search']){
+  assert.equal(header.contains($(id)),false,id+' leaked into header');
+  assert.equal(filters.contains($(id)),true,id+' missing from toolbar');
+ }
+}
+for(const path of ['/tasks','/done']){
+ await move(path);toolbar();
+ assert.equal($('page-tools').parent,$('toolbar-left'));
+ assert.deepEqual($('toolbar-left').children.slice(0,3).map(n=>n.id),['project-filter','page-tools','search']);
+ assert.ok($('page-tools').querySelector(path==='/tasks'?'[data-board-view]':'[data-done-view]'));
+ assert.equal($('project-filter').hidden,false);assert.equal($('search').hidden,false);
+ assert.equal($('project-operations').hidden,true);
+ assert.equal($('title').textContent,path==='/tasks'?'Task 보드':'완료');
+}
+await move('/tasks?project=A&q=Alpha');toolbar();
+assert.equal($('title').textContent,'Task 보드');
+assert.equal($('project-filter').value,'A');assert.equal($('search').value,'Alpha');
+assert.equal($('project-operations').parent,$('toolbar-right'));
+assert.equal($('project-operations').hidden,false);
+assert.deepEqual($('project-operations').querySelectorAll('button').map(n=>n.textContent),['전체 시작','전체 종료','자동시작 OFF']);
+const auto=$('project-operations').querySelector('[data-execution-action="auto"]');
+assert.match(auto.getAttribute('title'),/기본 OFF.*ON 이후 새 등록만.*기존 작업 소급 시작 안 함/);
+assert.equal(auto.getAttribute('aria-pressed'),'false');
+// Text nodes only: target names in accessibility/title attributes remain intact.
+const visibleText=node=>node.hidden?'':node.tag==='option'?'':node._text+node.children.map(visibleText).join('');
+assert.doesNotMatch(visibleText(document.querySelector('header'))+visibleText($('filters')),/Alpha/);
+assert.ok($('project-filter').querySelectorAll('option').some(n=>n.textContent==='Alpha'));
+assert.match(auto.getAttribute('aria-label'),/Alpha/);
+await run('refresh()');toolbar();assert.equal($('search').value,'Alpha');
+await move('/done?project=A');toolbar();assert.equal($('project-operations').hidden,true);
+await move('/projects');toolbar();
+assert.equal($('page-summary').parent,$('toolbar-left'));
+assert.match($('page-summary').textContent,/프로젝트 2 · Goal \d+ · 실행 \d+ · 대기 \d+/);
+assert.equal($('page-tools').parent,$('toolbar-right'));assert.match($('page-tools').textContent,/Goal 추가/);
+await move('/usage');toolbar();
+assert.equal($('page-tools').parent,$('toolbar-left'));
+assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);
+assert.equal($('page-summary').parent,$('toolbar-right'));assert.match($('page-summary').textContent,/uncached 입력 10.*출력 30.*run 2/);
+for(const id of ['project-filter','search'])assert.equal($(id).hidden,true);
+await move('/compare');toolbar();assert.equal($('page-tools').parent,$('toolbar-right'));
+assert.ok($('page-tools').querySelector('[data-action="compare-new"]'));assert.equal($('content').querySelector('[data-action="compare-new"]'),null);
+for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
+await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
+console.log('PASS page toolbar: actual route rendering, left/right controls on five screens, hidden design/settings/report, plain board/done titles, selected-project name only in option text, auto-start title, refresh and route round-trip');

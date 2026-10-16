@@ -52,7 +52,7 @@ func TestConsoleRestartWriter(t *testing.T) {
 				t.Fatal(row)
 			}
 			r := consolePost(h, "/ui/restart", `{}`)
-			if r.Code != 409 {
+			if r.Code != 200 {
 				t.Fatal(r.Code, r.Body)
 			}
 			var u consoleUIUpdate
@@ -112,7 +112,7 @@ func TestConsoleRestartLifecycle(t *testing.T) {
 }
 
 func consoleRestartLifecycle(t *testing.T, automatic bool) {
-	dir, s, c, h := writeConsole(t)
+	dir, s, c, _ := writeConsole(t)
 	writeTestFile(t, filepath.Join(dir, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))
 	binary := runtimePath(dir, "new.exe")
 	writeTestFile(t, binary, "binary")
@@ -122,12 +122,12 @@ func consoleRestartLifecycle(t *testing.T, automatic bool) {
 	}
 	now := time.Unix(100, 0)
 	c.now = func() time.Time { return now }
-	if r := consolePost(h, "/ui/restart", `{}`); r.Code != 409 {
-		t.Fatal("too early", r.Code)
+	if _, code, _ := c.lifecycle(context.Background(), "/ui/update"); code != 409 {
+		t.Fatal("too early", code)
 	}
 	now = now.Add(15 * time.Second)
-	if r := consolePost(h, "/ui/restart", `{}`); r.Code != 409 {
-		t.Fatal("exactly fifteen", r.Code)
+	if _, code, _ := c.lifecycle(context.Background(), "/ui/update"); code != 409 {
+		t.Fatal("exactly fifteen", code)
 	}
 	now = now.Add(time.Second)
 	ctx, cancel := context.WithCancel(context.Background())

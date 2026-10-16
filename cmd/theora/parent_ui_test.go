@@ -165,8 +165,10 @@ func checkParentUIUpgrade(t *testing.T, project string, s *store.Store, opts par
 	ctx := context.Background()
 	control := newConsoleControl(ctx, project, "127.0.0.1:1", newConsoleSignals())
 	control.start = func(string, []string, string, string) (int, func() error, error) {
-		t.Error("old endpoint launched engine")
-		return 0, func() error { return nil }, nil
+		return 0, nil, errors.New("injected engine launch failure")
+	}
+	control.support = func(context.Context, string) (executionSupport, error) {
+		return executionSupport{Parent: 1, Child: 1}, nil
 	}
 	server := httptest.NewUnstartedServer(nil)
 	server.Config.Handler = uiHandlerControl(s, project, server.Listener.Addr().String(), control.wake, nil, control)
@@ -192,14 +194,18 @@ func checkParentUIUpgrade(t *testing.T, project string, s *store.Store, opts par
 		}
 		data, err := io.ReadAll(resp.Body)
 		resp.Body.Close()
-		if err != nil || resp.StatusCode != 409 || !strings.Contains(string(data), "/execution") || before != projectDBImage(t, project) {
+		want, message := 409, "/execution"
+		if action == "engine" {
+			want, message = 500, "injected engine launch failure"
+		}
+		if err != nil || resp.StatusCode != want || !strings.Contains(string(data), message) || before != projectDBImage(t, project) {
 			t.Fatal(action, resp.StatusCode, string(data), err)
 		}
 		if _, err := os.Stat(runtimePath(project, "halt")); !errors.Is(err, os.ErrNotExist) {
 			t.Fatal("old control wrote halt", err)
 		}
 	}
-	t.Log("after UI upgrade: cold start succeeded with contract 1; old start/stop/until/halt/engine endpoints HTTP 409, DB and halt unchanged")
+	t.Log("after UI upgrade: cold start succeeded with contract 1; old start/stop/until/halt endpoints HTTP 409; engine/start reaches cold launch (injected failure HTTP 500), DB and halt unchanged")
 }
 
 func TestRunParentStartsUIWhenAbsent(t *testing.T) {
