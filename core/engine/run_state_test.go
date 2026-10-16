@@ -107,10 +107,44 @@ func TestRunStateRestartNullUntilFirstRestart(t *testing.T) {
 	if err != nil || json.Unmarshal(data, &fields) != nil || string(fields["last_restart"]) != "null" {
 		t.Fatalf("initial state: %s %v", data, err)
 	}
+	if state := readState(t, f); state.WriterPID != os.Getpid() {
+		t.Fatalf("full write pid: %d; want %d", state.WriterPID, os.Getpid())
+	}
 	f.e.stateRestart("test restart")
 	state := readState(t, f)
+	if state.WriterPID != os.Getpid() {
+		t.Fatalf("writer pid: %d; want %d", state.WriterPID, os.Getpid())
+	}
 	if state.LastRestart == nil || state.LastRestart.Reason != "test restart" || !state.LastRestart.At.Equal(f.clock.Now()) {
 		t.Fatalf("restart state: %+v", state)
+	}
+}
+
+func TestRunStateJudgeResetKeepsWriter(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	stamp := f.clock.Now()
+	deadline := stamp.Add(3 * time.Minute)
+	initial := runState{WriterPID: -1, BinaryRevision: "old-child", JudgeUnauthorized: &stamp,
+		Rebuild: &rebuildState{Stage: "ready", Head: "old-head", At: stamp, Deadline: &deadline}}
+	if err := writeRunState(f.dir, initial); err != nil {
+		t.Fatal(err)
+	}
+	f.e.stateJudgeReset()
+	state := readState(t, f)
+	if state.JudgeUnauthorized != nil || state.WriterPID != initial.WriterPID || state.BinaryRevision != initial.BinaryRevision {
+		t.Fatalf("reset changed child observations: %+v", state)
+	}
+	if state.Rebuild == nil || state.Rebuild.Stage != "ready" || state.Rebuild.Head != "old-head" || !state.Rebuild.At.Equal(stamp) || state.Rebuild.Deadline == nil || !state.Rebuild.Deadline.Equal(deadline) {
+		t.Fatalf("reset changed build observation: %+v", state.Rebuild)
+	}
+	// The first full write by a new child replaces the old observation entirely.
+	if err := f.e.initRebuild(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	state = readState(t, f)
+	if state.WriterPID != os.Getpid() || state.Rebuild != nil || state.BinaryRevision == "old-child" {
+		t.Fatalf("new child state: %+v", state)
 	}
 }
 

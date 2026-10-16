@@ -28,7 +28,7 @@ func TestStatusRunStateAndParentRevision(t *testing.T) {
 	defer s.Close()
 	seedTask(t, s)
 	path := filepath.Join(dir, ".theora", "data", "run.state")
-	writeTestFile(t, path, `{"binary_revision":"child","auth_paused":null,"touch_waits": { },"empty_list": [ ],"push_failed":{"count":2},"last_restart":{"reason":"switched"},"parent":{"restarts":3,"last_exit":1}}`)
+	writeTestFile(t, path, `{"binary_revision":"child","writer_pid":1234,"rebuild":{"stage":"building","head":"next"},"auth_paused":null,"touch_waits": { },"empty_list": [ ],"push_failed":{"count":2},"last_restart":{"reason":"switched"},"parent":{"restarts":3,"last_exit":1}}`)
 	var out bytes.Buffer
 	if err := statusOutput(context.Background(), s, nil, &out, dir); err != nil {
 		t.Fatal(err)
@@ -39,7 +39,7 @@ func TestStatusRunStateAndParentRevision(t *testing.T) {
 			t.Errorf("missing %s in %s", part, text)
 		}
 	}
-	for _, hidden := range []string{"auth_paused:", "binary_revision:", "parent:", "touch_waits:", "empty_list:", "부모 바이너리 revision ≠ head"} {
+	for _, hidden := range []string{"auth_paused:", "binary_revision:", "parent:", "rebuild:", "writer_pid:", "touch_waits:", "empty_list:", "부모 바이너리 revision ≠ head"} {
 		if strings.Contains(text, hidden) {
 			t.Fatal(text)
 		}
@@ -47,7 +47,7 @@ func TestStatusRunStateAndParentRevision(t *testing.T) {
 	server := httptest.NewServer(uiHandler(s, dir, "127.0.0.1:7470", testWakeAddress(t)))
 	defer server.Close()
 	checkUIResponse(t, server, "GET", "/status", 200, "엔진: 꺼짐 · 마지막 바이너리 child")
-	writeTestFile(t, path, `{"auth_paused":null}`)
+	writeTestFile(t, path, `{"auth_paused":null,"writer_pid":1234,"rebuild":{"stage":"ready"}}`)
 	out.Reset()
 	if err := statusOutput(context.Background(), s, nil, &out, dir); err != nil || strings.Contains(out.String(), "MAESTRO") {
 		t.Fatalf("empty: %s %v", &out, err)
@@ -55,6 +55,29 @@ func TestStatusRunStateAndParentRevision(t *testing.T) {
 	writeTestFile(t, path, `bad json`)
 	if err := statusOutput(context.Background(), s, nil, io.Discard, dir); err == nil {
 		t.Fatal("bad state accepted")
+	}
+}
+
+func TestParentStateKeepsWriter(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := filepath.Join(dir, ".theora", "data", "run.state")
+	writeTestFile(t, path, `{"writer_pid":1234,"binary_revision":"child","rebuild":{"stage":"ready","head":"next"}}`)
+	before, err := readRunState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writeParentState(dir, parentState{Restarts: 2, LastExit: 3}); err != nil {
+		t.Fatal(err)
+	}
+	after, err := readRunState(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"writer_pid", "binary_revision", "rebuild"} {
+		if !bytes.Equal(after[key], before[key]) {
+			t.Fatalf("parent changed %s: %s", key, after[key])
+		}
 	}
 }
 

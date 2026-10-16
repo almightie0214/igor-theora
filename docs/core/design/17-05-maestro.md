@@ -36,7 +36,7 @@
 | `retry` | `reason` (선택; 예산 승인 거부 시에는 다음 attempt가 바꿀 접근을 쓴다) | `store.Retry`. 같은 Task에 Maestro가 이미 2회 retry했으면 거부하고 이유를 돌려준다 (브리프 4절 "최대 2회"). **종료** |
 | `close_goal` | `reason` | 자기 Goal을 `store.CloseGoal`. **종료** |
 | `reply` | `text` | 사람에게 보내는 답. 아무것도 바꾸지 않는다. result에 기록. **종료** |
-| `escalate` | `reason` | 사람이 해야 할 일. 아무것도 바꾸지 않는다. result에 기록. **종료** |
+| `escalate` | `reason` | 사람이 해야 할 일. 사람이 읽는 유일한 글이므로 무엇이·어느 Task에서·왜 Maestro가 못 정하는지·무엇을 골라야 하는지를 선택지별 결과와 함께 짧게 요약한다 (implementer 질문·파일 목록·이력을 옮기지 않는다. needs_input이면 Telegram이 이 사유를 ❓ 질문으로 보낸다, [escalate-question](../../design/escalate-question.md)). 아무것도 바꾸지 않는다. result에 기록. **종료** |
 | `add_goal` | `goal`(Goal JSON object, §10 형식) | `goal add`와 같은 검증·등록. 오류는 tool 결과로 돌려준다. 비종료 |
 | `update_goal` | `goal` | 자기 Goal에 대해 §16.7-3과 같다. 비종료 |
 
