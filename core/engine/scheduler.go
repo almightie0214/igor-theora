@@ -59,7 +59,10 @@ func (e *Engine) Tick(ctx context.Context) error {
 		// Design turns are user-facing; the switch waits for them via readWorkersActive.
 		return e.startDesigner(ctx)
 	}
-	return e.admit(ctx)
+	if err := e.admit(ctx); err != nil {
+		return err
+	}
+	return e.startApprovedRun(ctx)
 }
 
 func (e *Engine) admit(ctx context.Context) error {
@@ -291,7 +294,7 @@ func (e *Engine) collectCompleted(ctx context.Context) error {
 	if err := e.collect(ctx); err != nil {
 		return err
 	}
-	for _, slot := range []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.maestro, &e.goalReview, &e.curator} {
+	for _, slot := range []**backgroundJob{&e.brief, &e.cardSync, &e.retro, &e.maestro, &e.approved, &e.goalReview, &e.curator} {
 		if err := collectBackground(slot); err != nil {
 			return err
 		}
@@ -378,7 +381,7 @@ func (e *Engine) stop(parent context.Context) error {
 	e.stopping = true
 	ctx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(parent), 30*time.Second)
 	defer cancel()
-	reads := []*backgroundJob{e.maestro, e.brief, e.curator, e.goalReview, e.retro, e.cardSync}
+	reads := []*backgroundJob{e.maestro, e.approved, e.brief, e.curator, e.goalReview, e.retro, e.cardSync}
 	for _, j := range e.designers {
 		reads = append(reads, j)
 	}

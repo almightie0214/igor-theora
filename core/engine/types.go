@@ -218,6 +218,7 @@ type Engine struct {
 	settingsMu              sync.Mutex // guards roles, limits and run_allow after New
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *backgroundJob
+	approved                *backgroundJob
 	consultOn               bool
 	brief                   *backgroundJob
 	designers               map[int64]*backgroundJob
