@@ -31,6 +31,13 @@ func (a *recordedActions) GrantBudget(reason string) error { return a.record("gr
 func (a *recordedActions) CloseGoal(reason string) error   { return a.record("close_goal", reason) }
 func (a *recordedActions) AddGoal(data []byte) error       { return a.record("add_goal", string(data)) }
 func (a *recordedActions) UpdateGoal(data []byte) error    { return a.record("update_goal", string(data)) }
+func (a *recordedActions) RequestRun(argv []string, reason string) error {
+	data, err := json.Marshal(argv)
+	if err != nil {
+		return err
+	}
+	return a.record("request_run", string(data)+"\n"+reason)
+}
 
 func TestMaestroToolsCallActions(t *testing.T) {
 	t.Parallel()
@@ -132,7 +139,7 @@ func testMaestroRestartMode(t *testing.T) {
 		for _, tool := range p.requests[0].Tools {
 			names = append(names, tool.Name)
 		}
-		want := []string{"read_file", "list_dir", "search", "answer", "retry", "grant_budget", "close_goal", "reply", "escalate", "add_goal", "update_goal"}
+		want := []string{"read_file", "list_dir", "search", "answer", "retry", "grant_budget", "close_goal", "reply", "escalate", "request_run", "add_goal", "update_goal"}
 		if once {
 			want = append(want, "restart")
 		}
@@ -152,6 +159,8 @@ func TestMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 		{"escalate", `{"reason":"ok","extra":true}`}, {"retry", `{"text":"bad"}`},
 		{"add_goal", `{"goal":[]}`}, {"add_goal", `{"goal":null}`}, {"update_goal", `{"goal":"bad"}`},
 		{"retry", `null`}, {"retry", `[]`}, {"retry", `{} {}`},
+		{"request_run", `{"argv":[42],"reason":"check"}`}, {"request_run", `{"argv":["go"],"reason":"check","extra":true}`},
+		{"request_run", `null`}, {"request_run", `{"argv":["go"],"reason":null}`},
 		{"run", `{"argv":["go","version"]}`}, {"write_file", `{"path":"bad","content":"bad"}`},
 		{"edit_file", `{}`}, {"delete_file", `{}`}, {"read_output", `{"call_id":"old"}`}, {"diff", `{}`},
 		{"submit", `{"summary":"bad","tests_run":[]}`}, {"ask_user", `{"question":"bad"}`},
@@ -245,7 +254,7 @@ func checkEscalateSchema(t *testing.T, tools []codex.ToolSpec, enabled bool) {
 
 func TestConsultToolSet(t *testing.T) {
 	t.Parallel()
-	denied := []string{"answer", "retry", "grant_budget", "close_goal", "add_goal", "restart", "skill", "save_draft", "update_card", "read_output", "run", "write_file"}
+	denied := []string{"answer", "retry", "grant_budget", "close_goal", "add_goal", "restart", "skill", "save_draft", "update_card", "read_output", "run", "write_file", "request_run"}
 	var replies []codex.Response
 	for _, name := range denied {
 		replies = append(replies, response(call(name, `{}`)))
@@ -282,6 +291,111 @@ func checkConsultGuidance(t *testing.T, guidance, contracts string) {
 	contract, err := os.ReadFile(filepath.Join(contracts, "designer", "agent.md"))
 	if err != nil || !strings.Contains(guidance, string(contract)) {
 		t.Fatalf("designer contract absent: %v", err)
+	}
+}
+
+func TestRequestRunValidation(t *testing.T) {
+	t.Parallel()
+	many := make([]string, 33)
+	for i := range many {
+		many[i] = "x"
+	}
+	for _, tc := range []struct {
+		name   string
+		argv   []string
+		reason string
+	}{
+		{"empty", []string{}, "fetch asset"}, {"null", nil, "fetch asset"}, {"empty argument", []string{"go", ""}, "check"},
+		{"33 arguments", many, "check"}, {"over 4 KiB", []string{strings.Repeat("가", 1366)}, "check"},
+		{"empty reason", []string{"go"}, " "},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			args, err := json.Marshal(map[string]any{"argv": tc.argv, "reason": tc.reason})
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, p := testSpec(t, response(call("request_run", string(args))), response(call("reply", `{"text":"continued"}`)))
+			a := &recordedActions{}
+			s.Role, s.Actions = "maestro", a
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Kind != "reply" || len(a.calls) != 0 || len(p.requests) != 2 {
+				t.Fatalf("result=%+v actions=%+v err=%v", r, a, err)
+			}
+			items := p.requests[1].Items
+			if !strings.HasPrefix(items[len(items)-1].Output, "tool_error:") {
+				t.Fatalf("invalid request accepted: %+v", items)
+			}
+		})
+	}
+	t.Run("one request and explicit human", testRequestRunDestination)
+	t.Run("boundary and store error", testRequestRunAction)
+}
+
+func testRequestRunDestination(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		request := call("request_run", `{"argv":["go","env","GOOS"],"reason":"one check"}`)
+		replies := []codex.Response{response(request), response(request),
+			response(call("escalate", `{"reason":"approve","to":"designer"}`)),
+			response(call("escalate", `{"reason":"approve"}`)),
+			response(call("reply", `{"text":"not a handoff"}`)),
+			response(call("escalate", `{"reason":"approve","to":"human"}`))}
+		s, p := testSpec(t, replies...)
+		a := &recordedActions{}
+		s.Role, s.Actions, s.ConsultEnabled = "maestro", a, enabled
+		r, err := Run(context.Background(), s)
+		if err != nil || r.Kind != "escalate" || r.Maestro.To != "human" || len(p.requests) != len(replies) || !reflect.DeepEqual(a.calls, []string{"request_run"}) || a.values[0] != "[\"go\",\"env\",\"GOOS\"]\none check" {
+			t.Fatalf("result=%+v actions=%+v requests=%d err=%v", r, a, len(p.requests), err)
+		}
+		for i := 2; i < len(p.requests); i++ {
+			items := p.requests[i].Items
+			want := "escalate must be to human after request_run"
+			if i == 2 {
+				want = "one request per run"
+			}
+			if items[len(items)-1].Output != "tool_error: "+want {
+				t.Fatalf("rejected call %d: %+v", i, items[len(items)-1])
+			}
+		}
+	}
+}
+
+func testRequestRunAction(t *testing.T) {
+	argv := make([]string, 32)
+	for i := range argv {
+		argv[i] = strings.Repeat("x", 128)
+	}
+	args, err := json.Marshal(map[string]any{"argv": argv, "reason": "boundary"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, actionErr := range []error{nil, errors.New("store refused")} {
+		s, p := testSpec(t, response(call("request_run", string(args))), response(call("escalate", `{"reason":"approve","to":"human"}`)))
+		a := &recordedActions{err: actionErr}
+		s.Role, s.Actions = "maestro", a
+		r, err := Run(context.Background(), s)
+		if err != nil || r.Kind != "escalate" || len(a.calls) != 1 {
+			t.Fatalf("result=%+v calls=%+v err=%v", r, a, err)
+		}
+		want := "ok"
+		if actionErr != nil {
+			want = "tool_error: store refused"
+		}
+		items := p.requests[1].Items
+		if items[len(items)-1].Output != want {
+			t.Fatalf("output=%+v", items[len(items)-1])
+		}
+		found := false
+		for _, tool := range p.requests[0].Tools {
+			if tool.Name == "request_run" {
+				found = true
+				if !strings.Contains(string(tool.Parameters), `"required":["argv","reason"]`) || !strings.Contains(string(tool.Parameters), `"maxItems":32`) {
+					t.Fatalf("schema=%s", tool.Parameters)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("request_run schema missing")
+		}
 	}
 }
 
