@@ -65,7 +65,7 @@ func TestBoardTableMarkup(t *testing.T) {
 	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state)")
 	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "chevron(collapsed)", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)
 	requireConsoleText(t, js, "event.target.closest('[data-group]')", "row.dataset.collapsed", "if (row.innerHTML!==html) row.innerHTML=html")
-	requireConsoleText(t, css, "tr.group td", ".table-scroll{", "overflow-x:auto", ".full-title:is(:hover,:focus)", "#detail{flex:0 0 48%", "min-width:520px", "@media (width < 900px)")
+	requireConsoleText(t, css, "tr.group td", ".table-scroll{", "overflow-x:auto", ".full-title:is(:hover,:focus)", "#detail{flex:0 0 var(--panel-width,50%)", "min-width:420px", "@container (width < 900px){#detail,#page-detail{position:absolute;inset:0;width:100%")
 	for _, old := range []string{".group>summary", "group[open]", "group-blocked>summary", "class=\"task-card\"", "class=\"status-card\"", "group=document.createElement('details')"} {
 		if strings.Contains(views+js+css, old) {
 			t.Fatalf("status card markup remains: %s", old)
