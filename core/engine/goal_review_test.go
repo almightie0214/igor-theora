@@ -237,6 +237,16 @@ func setGoalFindings(f *fixture) {
 	})
 }
 
+func currentRoundHasFindings(req codex.Request) bool {
+	for i := len(req.Items) - 1; i >= 0; i-- {
+		item := req.Items[i]
+		if item.Kind == "message" && item.Role == "user" {
+			return strings.Contains("\n"+item.Text, "\n# Findings\n")
+		}
+	}
+	return false
+}
+
 func goalFixedSubmit(body string, roundOne bool) codex.Response {
 	dispositions := []agent.Disposition{}
 	if roundOne {
@@ -261,7 +271,8 @@ func TestE2EGoalReviewFindingsFixedInRounds(t *testing.T) {
 			setGoalFindings(f)
 			f.provider.set("goal-review/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 				text := requestText(req)
-				first := strings.Contains(text, "\n# Findings\n")
+				// Retained history still contains earlier findings. Only the current round message creates a disposition obligation.
+				first := currentRoundHasFindings(req)
 				if n == 0 || (retry && n == 2) {
 					requireText(t, text, "# Findings", "Check behavior")
 				}

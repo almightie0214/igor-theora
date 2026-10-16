@@ -94,9 +94,15 @@ func TestTellCompactionFailureLimit(t *testing.T) {
 	if err := f.db.Tell(f.ctx, r, "Please explain", "human"); err != nil {
 		t.Fatal(err)
 	}
-	// The protected initial packet exceeds low-water before any request.
+	// A measured response makes the protected packet exceed the 100-token low-water.
 	f.deps.Roles.Maestro.ContextTokens = 100
 	f.e = New(f.deps)
+	f.provider.set("t1/maestro", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		resp := response(toolCall("list_dir", map[string]any{"path": "."}))
+		resp.Usage.Input = 80
+		resp.Usage.CachedInput = 80
+		return resp, nil
+	})
 	f.until(func() bool {
 		seq, err := f.db.MaestroLimitSeq(f.ctx, r)
 		if err != nil {
