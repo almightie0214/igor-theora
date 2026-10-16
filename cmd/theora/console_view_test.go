@@ -105,7 +105,7 @@ func checkAccountRowAssets(t *testing.T, h http.Handler) {
 	requireConsoleText(t, views,
 		"if (tab==='accounts') body=accountGroups(data)", "data.accounts.filter(a=>a.provider===provider)",
 		"accounts.map(a=>accountRow(a,data.credits))", "${a.rank}.", "${accountBadge(a)}",
-		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "[a.account_id,tokenText]", "플랜 ${esc(a.plan)}", "토큰 만료 ${stamp(a.expires_at)}", "다음 사용 때 갱신", "!tokenAt.startsWith('0001')", "aria-roledescription=\"드래그로 순서 변경 · Alt+↑↓\"",
+		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "[a.account_id,tokenText]", "플랜 ${esc(a.plan)}", "토큰 만료 ${stamp(a.expires_at)}", "다음 사용 때 갱신", "!tokenAt.startsWith('0001')", "aria-roledescription=\"드래그로 순서 변경 · Alt+위/아래\"",
 		"a.subscription_until?", "Date.parse(a.subscription_until)<=Date.now()", "${expired?'warning':''}", "구독 만료 ${esc(stamp(a.subscription_until))}",
 		"a.state==='active'?'사용 중'", "한도 소진", "stamp(a.until)", "a.state==='rejected'", "a.reason.split('\\n')[0]", "'대기'",
 		"actionButton('연결 해제','provider-disconnect',attrs+' class=\"btn-danger\"')", "actionButton('계정 추가','account-add'",

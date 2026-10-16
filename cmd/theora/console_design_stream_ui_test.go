@@ -13,7 +13,7 @@ func designStreamScript(t *testing.T) string {
 	views := mustConsoleAsset(t, "views.js")
 	views = views[strings.Index(views, "export const esc"):]
 	views = strings.ReplaceAll(views, "export ", "")
-	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V=(()=>{"+views+";return {esc,md,empty,relative,stamp};})();", 1)
+	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V=(()=>{"+views+";return {esc,md,empty,relative,stamp,icons};})();", 1)
 	return designStreamDOM + d + designStreamSetup + "\n{"
 }
 

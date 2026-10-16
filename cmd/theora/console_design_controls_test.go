@@ -17,7 +17,7 @@ func TestConsoleDesignControls(t *testing.T) {
 	}
 	state := consoleTextSection(t, d, "const pendingTurn=", "async function send()")
 	requireConsoleSequence(t, state, "filter(t=>!t.answer&&!t.error)", "if(run)return turns.find(t=>t.run_id===run)", "turns.find(t=>t.delivery==='running')", "turns.find(t=>t.delivery==='ready'||!t.delivery)")
-	requireConsoleText(t, state, "data?.chat.stopping", "stopTarget.chat===data?.chat.id", "button.disabled=sending||!!accepted||stopWaiting()", "busy?'생성 정지':'보내기 (Ctrl+Enter)'", "'생성 정리 중'", "button.setAttribute('aria-label',button.title)", "busy?'M6 6h12v12H6z'")
+	requireConsoleText(t, state, "data?.chat.stopping", "stopTarget.chat===data?.chat.id", "button.disabled=sending||!!accepted||stopWaiting()", "busy?'생성 정지':'보내기 (Ctrl+Enter)'", "'생성 정리 중'", "button.setAttribute('aria-label',stopWaiting()?", "V.icons[busy?'square':'send']")
 	stop := consoleTextSection(t, d, "async function stop()", "async function send()")
 	requireConsoleSequence(t, stop, "const turn=pendingTurn(),chat=data?.chat.id", "if(!turn||!chat||sending||stopWaiting()||data.chat.goal_id)return", "const target={chat,turn:turn.id}", "stopping=true;paintSend()", "await post('/design/stop',target)", "if(result.status===200)stopTarget=target", "await reload()", "finally{stopping=false;paintSend();}")
 	requireConsoleText(t, draw, "stopTarget&&stopTarget.chat===data?.chat.id", "t.id===stopTarget.turn&&!t.answer&&!t.error", "stopTarget=null")

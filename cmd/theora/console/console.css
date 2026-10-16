@@ -184,8 +184,8 @@ header{container-type:inline-size;position:sticky;top:0;z-index:2;min-height:46p
 .table-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto;touch-action:pan-x pan-y}
 .table-scroll:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .task-table{width:100%;table-layout:fixed}
-.task-table[data-table="board"]{min-width:508px}
-.task-table[data-table="goals"]{min-width:388px}
+.task-table[data-table="board"]{min-width:588px}
+.task-table[data-table="goals"]{min-width:468px}
 .task-table[data-table="done"]{min-width:570px}
 .task-table th{height:32px}
 .task-table th[data-col]{position:relative}
@@ -303,7 +303,7 @@ tr.group .dot.pending{background:var(--pending)}
 .model-name{height:auto;width:100%;align-items:flex-start;flex-direction:column;border:0;padding:0;white-space:normal;text-align:left;background:transparent}
 .model-name strong{font-size:16px;overflow-wrap:anywhere}
 .model-name small{font-size:12px}
-.fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent;opacity:.35}
+.fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
 .model-menu,.shown-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-height:360px;overflow:auto;margin-top:4px;padding:6px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
@@ -581,8 +581,6 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-model-list{max-height:240px;overflow-y:auto;overscroll-behavior:contain}
 #design-model-list button{display:block;width:100%;text-align:left;font-size:12px;white-space:normal;overflow-wrap:anywhere}
 #design-model-list .active{outline:1px solid var(--accent);outline-offset:-1px}
-#design-fast{padding:0 5px;font-size:20px}
-#design-fast[aria-pressed=true]{color:var(--accent)}
 #design-fast:disabled{opacity:.4}
 .design-reasoning{width:160px;max-width:100%;min-width:0}
 #design-reasoning{display:block;width:100%;margin:0;accent-color:var(--accent)}
@@ -591,7 +589,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 #design-effort-note{display:block;font-size:11px;color:var(--muted)}
 #design-fast-note,#design-model-note{flex-basis:100%;font-size:11px;text-align:right;color:var(--muted)}
 #design-model-note:empty{display:none}
-#design-attach{flex:none;width:28px;height:28px;padding:0;align-self:flex-end;color:var(--muted)}
+#design-attach{flex:none;width:28px;height:28px;padding:0;align-self:flex-end}
 #design-send{border-radius:50%;width:28px;height:28px;padding:0;flex:none;align-self:flex-end;margin-bottom:0}
 #design-send[hidden]{display:none}
 #design-error{margin:6px 0 0}
@@ -661,3 +659,32 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,select:focu
 .badge:is(.paused,.closed,.stopped)::before{background:var(--pending)}
 :is(tr,.graph-node,.quota-account,#sidebar a,.settings-nav a,.design-chat,.goal-checklist li):is(:hover,.selected,.active,.scope-preview) :is(small,.muted,.mono,.subtext,time,.quota-meta,.quota-observed,.quota-reset-time){color:var(--text-sub)}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition-duration:0s!important;animation:none!important}}
+/* Shared controls: Lucide buttons, named actions and top-layer tooltips. */
+.icon-btn.icon-btn{width:28px;height:28px;min-width:28px;min-height:28px;padding:0;flex:none;border:0;border-radius:var(--r-md);background:transparent;color:var(--text-sub);gap:0}
+.icon-btn.icon-btn:hover{background:var(--bg-hover);color:var(--text)}
+.icon-btn.btn-accent,.icon-btn.btn-accent:hover{background:var(--accent-fill);color:var(--on-accent)}
+.icon-btn.icon-danger:hover{color:var(--danger-icon)}
+:root[data-theme=dark] .icon-btn.icon-danger:hover{color:var(--danger)}
+tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{width:24px;height:24px;min-width:24px;min-height:24px}
+#design-send.icon-btn,#design-attach.icon-btn,#design-fast.icon-btn{border-radius:var(--r-md);padding:0}
+#design-send.btn-accent{background:var(--accent-fill);color:var(--on-accent)}
+.icon-btn[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text)}
+.small-label.small-label,#filters .small-label{height:24px;min-height:24px;padding:0 8px;font-size:12px;line-height:20px;font-weight:500;border:1px solid var(--line);border-radius:var(--r-sm);color:var(--text-sub);background:transparent;gap:6px}
+.small-label.small-label:hover,#filters .small-label:hover{background:var(--bg-hover);color:var(--text)}
+.small-label[aria-pressed=true]{background:var(--accent-soft);color:var(--accent-text)}
+.small-label.btn-danger{color:var(--danger-text);border-color:var(--danger)}
+.small-label.btn-accent,.small-label.btn-accent:hover,#filters .small-label.btn-accent:hover{background:var(--accent-fill);color:var(--on-accent)}
+.bulk-execution .small-label{height:auto;white-space:normal;overflow-wrap:anywhere;padding:1px 8px}
+.until.small-label{width:100%;height:24px;min-height:24px;white-space:nowrap;padding:0 8px}
+.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,.design-compose-entry,#top-right,.design-model-tools,.model-line,.design-queue,#account-choices{gap:4px}
+.chevron{display:inline-flex;flex:none;align-items:center;vertical-align:middle}
+.chevron.folded{transform:rotate(-90deg)}
+.chevron.up{transform:rotate(180deg)}
+.segments.segments{height:28px;padding:2px;border:0;background:var(--bg-sub);gap:4px}
+.segments button{height:24px;font-weight:500}
+.segments .active{background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.control-tip{position:fixed;inset:auto;margin:0;width:max-content;max-width:calc(100vw - 8px);padding:4px 8px;border:0;border-radius:var(--r-sm);background:var(--text);color:var(--bg);font-size:11px;font-weight:500;line-height:16px;pointer-events:none;overflow-wrap:anywhere}
+.control-tip kbd{font:inherit;color:inherit;opacity:.65}
+tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn{width:24px;height:24px;min-height:24px;padding:0;border:0;background:transparent}
+tr.group .icon-btn.icon-btn:hover{background:var(--bg-hover)}
+tr.group .icon-btn.btn-accent,tr.group .icon-btn.btn-accent:hover{background:var(--accent-fill);color:var(--on-accent)}

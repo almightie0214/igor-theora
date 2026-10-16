@@ -269,12 +269,12 @@ func assertShellIcons(t *testing.T, assets, views string) {
 			t.Fatal("character icon", icon)
 		}
 	}
-	for _, name := range []string{"folder", "board", "check", "chart", "gear", "collapse", "moon", "bell", "expand", "close", "refresh"} {
+	for _, name := range []string{"folder", "board", "check", "chart", "settings", "panel", "collapse", "moon", "bell", "expand", "x", "refresh"} {
 		if !strings.Contains(views, name+":") {
 			t.Fatal("missing icon", name)
 		}
 	}
-	if !strings.Contains(views, `stroke="currentColor"`) || !strings.Contains(views, `width="16"`) || !strings.Contains(views, `stroke-width="1.5"`) {
+	if !strings.Contains(views, `stroke="currentColor"`) || !strings.Contains(views, `width="16"`) || !strings.Contains(views, `stroke-width="2.25"`) {
 		t.Fatal("icon stroke")
 	}
 }
@@ -581,11 +581,11 @@ try {
   check(Math.abs(f.right-parseFloat(style.paddingRight)-rect(right).right)<=1,page+' right alignment');
   metrics.push({page,toolbarLeft:rect(left).left,toolbarRight:rect(right).right});
  }
- toolbarSides('projects',$('#page-summary'),$('#page-tools'));check(rect($('#page-tools button')).height===28,'Goal add height');
+ toolbarSides('projects',$('#page-summary'),$('#page-tools'));check(rect($('#page-tools button')).height===24,'Goal add height');
  await go('/usage',()=>d().body.dataset.screen==='usage'&&$('#page-tools .segments'));
  toolbarSides('usage',$('#page-tools'),$('#page-summary'));check(rect($('#page-tools .segments')).height===28,'usage view height');
  await go('/compare',()=>d().body.dataset.screen==='compare'&&$('#page-tools button'));
- check(visible($('#filters'))&&$('#page-tools').parentElement===$('#toolbar-right')&&rect($('#page-tools button')).height===28,'compare toolbar action');
+ check(visible($('#filters'))&&$('#page-tools').parentElement===$('#toolbar-right')&&rect($('#page-tools button')).height===24,'compare toolbar action');
  await go('/tasks',()=>$('#board tr[data-task]')&&$('[data-board-view]'));
  header('tasks return',order('[data-board-view]'));
  result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; native engine menu fixed coordinates/top layer/ARIA; inbox; operating controls; done detail; project route round-trip'};

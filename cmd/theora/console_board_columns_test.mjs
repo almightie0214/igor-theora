@@ -31,15 +31,17 @@ for(const t of rows.filter(t=>t.status!=='done')) {
  if(t.status==='blocked'){assert.ok(stage.querySelector('.blocked-mark'));assert.match(stage.textContent,/choose branch/);assert.doesNotMatch(stage.textContent,/second line/);}
  const button=row.querySelector('[data-action="task-execution"]');
  assert.equal(button.closest('td').dataset.col,'actions');assert.equal(button.textContent,'');
- assert.equal(button.dataset.icon,t.status==='running'?'stop':'play');assert.ok(button.querySelector('svg'));
+ assert.equal(button.dataset.icon,t.status==='running'?'pause':'play');assert.ok(button.querySelector('svg'));
  assert.match(button.getAttribute('aria-label'),new RegExp('Alpha.*Column Goal.*T-'+t.seq));
- assert.ok(button.getAttribute('title'));
+ assert.equal(button.getAttribute('title'),null);
 }
 function bulkIcons(root) {
  for(const action of ['start','stop']) {
   const b=root.querySelector(`[data-action="bulk-execution"][data-execution-action="${action}"]`);
   assert.ok(b);assert.equal(b.textContent,'');assert.ok(b.querySelector('svg'));
-  assert.match(b.getAttribute('title'),action==='start'?/전체 시작/:/전체 종료/);
+  assert.equal(b.dataset.icon,action==='start'?'playall':'pause');
+  assert.match(b.getAttribute('aria-label'),action==='start'?/전체 시작/:/전체 일시정지/);
+  assert.equal(b.getAttribute('title'),null);
  }
 }
 bulkIcons($('#project-operations'));
@@ -62,7 +64,7 @@ assert.ok($('#goal-board td[data-col="status"] .badge'));assert.equal($('#goal-b
 await move('/tasks?project=A&view=graph');await flush();
 for(const b of all('.graph-label [data-action="bulk-execution"]'))assert.ok(b.textContent.includes('전체'));
 const detail=document.createElement('div');detail.innerHTML=V.detailFacts(rows[0]);
-assert.equal(detail.querySelector('[data-action="task-execution"]').textContent,'종료');
+assert.equal(detail.querySelector('[data-action="task-execution"]').textContent,'일시정지');
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
 assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
 await move('/projects');await flush();bulkIcons($('.project-table'));

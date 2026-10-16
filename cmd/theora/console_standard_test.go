@@ -50,7 +50,7 @@ func TestConsoleStandard(t *testing.T) {
 
 func standardFixture(t *testing.T) (string, *store.Store, int64) {
 	dir, s, db := consoleCompareFixture(t, "standard")
-	addSeqGoal(t, s, `{"id":"ui","title":"🧪 표준 Goal","spec":"# 설명\n\n> 중립 인용\n\n**굵은 글자**와 본문","tasks":[{"id":"pending","title":"대기","spec":"s","touches":["a"]},{"id":"ready","title":"준비","spec":"s","touches":["b"]},{"id":"running","title":"실행 중","spec":"s","touches":["c"]},{"id":"blocked","title":"막힘","spec":"s","touches":["d"]},{"id":"done","title":"완료","spec":"s","touches":["e"]},{"id":"paused","title":"일시정지","spec":"s","touches":["f"]}]}`)
+	addSeqGoal(t, s, `{"id":"ui","title":"🧪 표준 Goal","spec":"# 설명\n\n> 중립 인용\n\n**굵은 글자**와 본문","tasks":[{"id":"pending","title":"🧪 Task 대기","spec":"s","touches":["a"]},{"id":"ready","title":"준비","spec":"s","touches":["b"]},{"id":"running","title":"실행 중","spec":"s","touches":["c"]},{"id":"blocked","title":"막힘","spec":"s","touches":["d"]},{"id":"done","title":"완료","spec":"s","touches":["e"]},{"id":"paused","title":"일시정지","spec":"s","touches":["f"]}]}`)
 	for _, status := range []string{"pending", "ready", "running", "blocked", "done", "paused"} {
 		compareSQL(t, db, "UPDATE tasks SET status=?,attempt=1 WHERE goal_id='ui' AND id=?", status, status)
 	}
@@ -150,7 +150,7 @@ func runStandardBrowser(t *testing.T, ctx context.Context, browser, origin strin
 		Height  int    `json:"height"`
 		Screens int    `json:"screens"`
 	}
-	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 42 {
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 46 {
 		t.Fatalf("standard check failed: %v %s", err, raw)
 	}
 }

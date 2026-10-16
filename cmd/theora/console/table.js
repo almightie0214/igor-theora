@@ -2,7 +2,7 @@
 export const columns = {
  goal:{label:'Goal',width:240,min:120}, task:{label:'Task',min:200}, stage:{label:'진행',width:240,min:140},
  status:{label:'상태',width:220,min:140}, attempt:{label:'Attempt',width:80,min:64},
- commit:{label:'Commit',width:140,min:96}, completed:{label:'완료',width:115,min:90}, actions:{label:'',width:48,min:48}
+ commit:{label:'Commit',width:140,min:96}, completed:{label:'완료',width:115,min:90}, actions:{label:'',width:128,min:128}
 };
 export const maxWidth=1600;
 export const screens = {
@@ -42,11 +42,11 @@ export function resizeLimit(screen,area,values,id) {
 }
 function sizeHandle(id,value) {
  if(id==='task'||id==='actions')return '';
- return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 ← → (Shift: 50px), Home/End. Esc: 취소"></span>`;
+ return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
 function columnHead(key,screen,saved,order) {
  const sortable=screen==='done' && key!=='commit', active=order.sort===key;
- const label=sortable?`<button class="done-sort" data-done-sort="${key}">${columns[key].label}${active?(order.dir==='asc'?' ▲':' ▼'):''}</button>`:columns[key].label;
+ const label=sortable?`<button class="done-sort" data-done-sort="${key}">${columns[key].label}${active?`<span class="chevron ${order.dir==='asc'?'up':''}">${order.arrow}</span>`:''}</button>`:columns[key].label;
  return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${sizeHandle(key,saved[key]??columns[key].width)}</th>`;
 }
 export function tableFrame(screen, id, rows='', order={sort:'completed',dir:'desc'}) {

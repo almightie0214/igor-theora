@@ -324,7 +324,7 @@ func testConsoleModelRows(t *testing.T, script string) {
 	if strings.Contains(request, "drawLogRow") || strings.Contains(request, "modelRow") {
 		t.Fatal("request must only remember metadata and show waiting")
 	}
-	requireConsoleText(t, model, "data.responseModel&&data.responseModel!==e.model", "label:'모델 전환'", "data.responseModel+' → '+e.model", "data.responseModel=e.model;data.model=e.model;paintRunHeading(section)", "Date.parse(e.at)-Date.parse(data.request.at)", "seconds+'초'", "requestSeq:data.request?.seq,seq:e.seq,at:e.at,calls:e.calls,usage:", "usage_title:e.usage_title", "data.request=null", "if(e.message||e.calls===0)modelRow(section,pending,key,e.message||'(빈 응답)')", "else data.pending=pending")
+	requireConsoleText(t, model, "data.responseModel&&data.responseModel!==e.model", "label:'모델 전환'", "data.responseModel+' · '+e.model", "data.responseModel=e.model;data.model=e.model;paintRunHeading(section)", "Date.parse(e.at)-Date.parse(data.request.at)", "seconds+'초'", "requestSeq:data.request?.seq,seq:e.seq,at:e.at,calls:e.calls,usage:", "usage_title:e.usage_title", "data.request=null", "if(e.message||e.calls===0)modelRow(section,pending,key,e.message||'(빈 응답)')", "else data.pending=pending")
 	if strings.Index(model, "flushModel(section,key)") > strings.Index(model, "const pending=") {
 		t.Fatal("previous pending response must be drawn before new response")
 	}

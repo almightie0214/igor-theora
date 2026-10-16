@@ -25,7 +25,7 @@ func TestConsoleDesignComposerLayout(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	compose := consoleTextSection(t, d, "function composer()", "function chatBadge(")
 	consoleComposeRoots(t, compose)
-	requireConsoleSequence(t, compose, `id="design-attach"`, `id="design-text"`, `id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)" hidden`, `class="design-compose-tools"`, `class="design-model-tools"`)
+	requireConsoleSequence(t, compose, `id="design-attach"`, `id="design-text"`, `id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden`, `class="design-compose-tools"`, `class="design-model-tools"`)
 	css := mustConsoleAsset(t, "console.css")
 	requireConsoleText(t, css, ".design-compose-entry{display:flex;align-items:flex-end", "min-height:28px;line-height:26px;padding:1px 0;margin:0", "#design-attach{flex:none;width:28px;height:28px;padding:0;align-self:flex-end", "height:28px;padding:0;flex:none;align-self:flex-end;margin-bottom:0", "#design-send[hidden]{display:none}", "max-width:772px", ".design-input{flex:none;padding:0 32px 17px}", ".design-input{padding:0 18px 13px}")
 	bind := consoleTextSection(t, d, "function bindEditor()", "function updateContents(")
@@ -35,7 +35,7 @@ func TestConsoleDesignComposerLayout(t *testing.T) {
 	state := consoleTextSection(t, d, "const pendingTurn=", "async function stop()")
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
 	runDesignJS(t, `import assert from 'node:assert/strict';
-const button={setAttribute(k,v){this[k]=v;}},input={value:'',isConnected:true};
+const V={icons:{square:'square',send:'send'}},button={classList:{toggle(){}},setAttribute(k,v){this[k]=v;}},input={value:'',isConnected:true};
 const nodes={'design-send':button,'design-text':input,'design-model':{value:''},'design-effort':{value:'high'}};
 const $=id=>nodes[id],icon=s=>s,put=(n,s)=>{n.html=s;};
 let data={chat:{id:1},turns:[]},sending=false,accepted=null,stopping=false,stopTarget=null,files=[],fileError='',chatID=1;

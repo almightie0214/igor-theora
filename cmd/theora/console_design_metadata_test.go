@@ -40,7 +40,7 @@ func TestConsoleDesignMetadata(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	top := consoleTextSection(t, d, "const goalLink=", "// One console")
 	runDesignJS(t, `import assert from 'node:assert/strict';
-const V={esc:s=>String(s??''),md:s=>'<p>'+s+'</p>',stamp:s=>s};
+const V={icons:{panel:'panel',clip:'clip',send:'send',square:'square',zap:'zap',x:'x',down:'down'},esc:s=>String(s??''),md:s=>'<p>'+s+'</p>',stamp:s=>s};
 `+top+`
 const t=`+string(body)+`;
 // Requested model must never replace the actual answered model.

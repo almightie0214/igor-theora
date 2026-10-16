@@ -12,7 +12,7 @@
 <aside id="sidebar">
 <div class="side-head">
 <a class="brand" href="/tasks"><span class="logo">T</span><span class="brand-text"><strong>Theora</strong><small>로컬 콘솔</small></span></a>
-<button id="collapse" class="icon-btn" type="button" aria-label="사이드바 접기" aria-expanded="true" aria-controls="sidebar"><span class="icon" data-icon="collapse"></span></button>
+<button id="collapse" class="icon-btn" type="button" aria-label="사이드바 접기" aria-expanded="true" aria-controls="sidebar"><span class="icon" data-icon="panel"></span></button>
 </div>
 <p class="nav-label">탐색</p>
 <nav aria-label="탐색">
@@ -22,7 +22,7 @@
 <a title="설계" href="/design"><span class="icon" data-icon="chat"></span><span>설계</span></a>
 <a title="사용량" href="/usage"><span class="icon" data-icon="chart"></span><span>사용량</span></a>
 <a title="비교" href="/compare"><span class="icon" data-icon="compare"></span><span>비교</span></a>
-<a title="설정" href="/settings"><span class="icon" data-icon="gear"></span><span>설정</span></a>
+<a title="설정" href="/settings"><span class="icon" data-icon="settings"></span><span>설정</span></a>
 </nav>
 <p class="nav-label">프로젝트</p>
 <section id="project-list"></section>
@@ -36,11 +36,11 @@
 <span class="count running" data-count="running"><i class="dot"></i><span class="name">Running</span> <strong>0</strong></span>
 <span class="count ready" data-count="ready"><i class="dot"></i><span class="name">Ready</span> <strong>0</strong></span>
 <span class="count pending" data-count="pending"><i class="dot"></i><span class="name">Pending</span> <strong>0</strong></span>
-<a href="/done">완료 <strong id="done-count">0</strong> →</a>
+<a href="/done">완료 <strong id="done-count">0</strong></a>
 </div>
 <div id="top-right">
 <button id="engine" class="btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="engine-menu"></button>
-<button id="theme" class="icon-btn" type="button" aria-label="테마 전환"><span class="icon" data-icon="moon"></span></button>
+<button id="theme" class="icon-btn" type="button" aria-label="테마 전환" aria-pressed="false"><span class="icon" data-icon="moon"></span></button>
 <button id="bell" class="icon-btn" type="button" aria-label="받은편지함" aria-expanded="false"><span class="icon" data-icon="bell"></span><span id="inbox-count">0</span></button>
 <span id="engine-actions"></span>
 </div>
@@ -52,11 +52,11 @@
 <div id="toolbar-right"><div id="project-operations" hidden aria-label="선택 프로젝트 실행 제어"></div></div>
 </div>
 <main id="content"></main></div>
-<aside id="page-detail" hidden aria-label="상세 분석"><div class="detail-toolbar"><button class="icon-btn" data-page-expand aria-label="확대"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="닫기"><span class="icon" data-icon="close"></span></button></div><div id="page-detail-body"></div></aside>
+<aside id="page-detail" hidden aria-label="상세 분석"><div class="detail-toolbar"><button class="icon-btn" data-page-expand aria-label="확대"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="닫기"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-body"></div></aside>
 <aside id="detail" hidden aria-label="Task 상세">
 <div class="detail-toolbar">
 <button id="expand" class="icon-btn" type="button" aria-label="확대"><span class="icon" data-icon="expand"></span></button>
-<button id="close-detail" class="icon-btn" type="button" aria-label="닫기"><span class="icon" data-icon="close"></span></button>
+<button id="close-detail" class="icon-btn" type="button" aria-label="닫기"><span class="icon" data-icon="x"></span></button>
 </div>
 <div id="detail-heading"></div>
 <nav><button type="button" data-detail-tab="log" class="active">로그</button><button type="button" data-detail-tab="goal">Goal</button><button type="button" data-detail-tab="task">Task</button><button id="raw" type="button" aria-pressed="false">원본</button></nav>

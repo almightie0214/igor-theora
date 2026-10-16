@@ -50,7 +50,7 @@ async function checkDOM(source,width) {
  const blockedMark=row('matrix/blocked').querySelector('[data-col="stage"] .blocked-mark'),blockedBox=blockedMark.getBoundingClientRect();
  check(blockedBox.width===16 && blockedBox.height===16,'blocked mark must stay 16px: '+JSON.stringify({width:blockedBox.width,height:blockedBox.height}));
  check(row('matrix/pauseoff').closest('tbody') && !row('matrix/pauseoff').hidden,'paused task omitted');
- check(button('matrix/stopping').getAttribute('aria-label').includes('종료 중'),'stopping labeled completed');
+ check(button('matrix/stopping').getAttribute('aria-label').includes('일시정지 중'),'stopping labeled completed');
  check(!all('[data-action="run-until"]').length,'until remains in contract 1');
  check(!all('#engine-actions [data-action^="run-"]').length,'old global run control remains');
  const table=$('#board'),wrap=table.closest('.table-scroll');
@@ -74,7 +74,7 @@ async function checkDOM(source,width) {
  // Native button semantics with synthetic keyboard/click and touch/click events.
  const start=button('g/b');start.scrollIntoView({block:'center',inline:'center'});start.focus();
  check(d().activeElement===start && w().getComputedStyle(start).outlineStyle!=='none','button focus invisible');
- const box=start.getBoundingClientRect();check(box.width===28 && box.height===28 && box.left>=0 && box.right<=w().innerWidth,'start button is clipped or unreachable');
+ const box=start.getBoundingClientRect();check(box.width===24 && box.height===24 && box.left>=0 && box.right<=w().innerWidth,'start button is clipped or unreachable');
  start.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));start.click();
  await wait(()=>button('g/b')?.dataset.executionAction==='stop'&&!button('g/b').disabled);
  check($('#detail').hidden,'Task command also opened row');
@@ -92,7 +92,7 @@ async function checkDOM(source,width) {
  // A real stopping response is not completion; poll the addressed source.
  button('matrix/active').click();
  await wait(()=>button('matrix/active')?.disabled && reads.some(p=>p.startsWith('/api/task/matrix/active?project='+source)));
- check(button('matrix/active').getAttribute('aria-label').includes('종료'),'missing stop progress');
+ check(button('matrix/active').getAttribute('aria-label').includes('일시정지'),'missing stop progress');
  await original('/fixture/finish');
  await wait(()=>!button('matrix/active')?.disabled && button('matrix/active')?.dataset.executionAction==='start');
  check(row('matrix/active').textContent.includes('paused'),'actual stop did not display paused');
@@ -154,7 +154,7 @@ async function checkBulkDOM(source,width) {
   check(button && !button.disabled,'bulk button unavailable');
   button.scrollIntoView({block:'center',inline:'center'});button.focus();
   check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
-  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=28,'bulk button clipped');
+  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=24,'bulk button clipped');
   const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
   button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
   button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();

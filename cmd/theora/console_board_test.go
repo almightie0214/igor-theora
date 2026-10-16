@@ -24,7 +24,7 @@ func TestConsoleLabelsUseSeq(t *testing.T) {
 	done := consoleTextSection(t, views, "export function doneTable", "export function usageSummary")
 	requireConsoleText(t, done, "goalCell(t)", "taskCell(t)")
 	requireConsoleText(t, views, "goalLabel(g,true)")
-	requireConsoleText(t, js, "V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})", "d.tasks.find(t=>t.goal===n.goal && t.id===n.task)", "V.detailFacts(task)")
+	requireConsoleText(t, js, "V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})", "d.tasks.find(t=>t.goal===n.goal && t.id===n.task)", "V.detailFacts(task)")
 	for _, old := range []string{"${V.esc(n.goal+'/'+n.task)}</span>", "${V.esc(V.taskKey(task))}</small>", "${esc(t.goal)}</small>", "${esc(t.id)}</td>"} {
 		if strings.Contains(views+js, old) {
 			t.Fatalf("slug display outside overview: %s", old)
@@ -63,7 +63,7 @@ func TestBoardTableMarkup(t *testing.T) {
 	requireConsoleText(t, frame, "board:['goal','task','stage','actions']", "<tbody>${rows}</tbody>")
 	board := consoleTextSection(t, js, "function board()", "async function view")
 	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state)")
-	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "'▸':'▾'", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)
+	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "chevron(collapsed)", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)
 	requireConsoleText(t, js, "event.target.closest('[data-group]')", "row.dataset.collapsed", "if (row.innerHTML!==html) row.innerHTML=html")
 	requireConsoleText(t, css, "tr.group td", ".table-scroll{", "overflow-x:auto", ".full-title:is(:hover,:focus)", "#detail{flex:0 0 48%", "min-width:520px", "@media (width < 900px)")
 	for _, old := range []string{".group>summary", "group[open]", "group-blocked>summary", "class=\"task-card\"", "class=\"status-card\"", "group=document.createElement('details')"} {
@@ -101,7 +101,7 @@ func TestConsoleDetailRelatedAndDone(t *testing.T) {
 		t.Fatalf("closed goal done identity: %+v", done.Rows)
 	}
 	view := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, view, "tableFrame('done','',rows,order)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`, "(t.merged_commit||'').slice(0,12)", "doneTime(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
+	requireConsoleText(t, view, "tableFrame('done','',rows,{...order,arrow:icons.down})", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`, "(t.merged_commit||'').slice(0,12)", "doneTime(t.updated_at)", "stamp(t.updated_at)", "${start}–${end} / ${data.total}", "(data.page-1)*50+1", `id="prev"`, `id="next"`, `data-task=`, `tabindex="0"`, `role="button"`)
 }
 
 func TestConsoleInboxLabelsCarrySeq(t *testing.T) {

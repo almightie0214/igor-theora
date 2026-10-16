@@ -78,8 +78,9 @@ function appearance(){
   corners(el,s,label);borders(el,s,label,line);
   if(s.boxShadow!=='none'){
    const floating=el.matches('[popover],dialog,[role=menu],[role=listbox],[role=tooltip],.toast,#quota-list,.log-new');
+   const segment=el.matches('.segments .active')&&s.boxShadow===probe('boxShadow','inset 0 0 0 1px var(--line)');
    const input=el.matches('input,select,textarea')&&el.matches(':focus');
-   check((floating&&s.boxShadow===pop)||s.boxShadow===ring||(input&&s.boxShadow===focus),label+' box-shadow: '+s.boxShadow);
+   check((floating&&s.boxShadow===pop)||segment||s.boxShadow===ring||(input&&s.boxShadow===focus),label+' box-shadow: '+s.boxShadow);
   }
   for(const pseudo of ['::before','::after']){
    const ps=w().getComputedStyle(el,pseudo);
@@ -106,7 +107,48 @@ function transitions(){
  for(const animation of d().getAnimations())if(animation instanceof w().CSSTransition)animation.finish();
  void d().body.offsetWidth;
 }
+const forbidden=/[▸▾▲▼⚡ϟ×✓↓→❚▶]|\p{Extended_Pictographic}/u;
+function appText(el){
+ const walk=d().createTreeWalker(el,w().NodeFilter.SHOW_TEXT);let text='',node;
+ while((node=walk.nextNode()))if(!node.parentElement.closest('[data-user],svg'))text+=node.textContent;
+ return text;
+}
+function iconRules(){
+ for(const svg of all('svg[data-icon],button svg')){
+  const label=selector(svg);equal(svg.getAttribute('viewBox'),'0 0 24 24',label+' viewBox');equal(svg.getAttribute('stroke'),'currentColor',label+' stroke');
+  equal(svg.getAttribute('stroke-width'),'2.25',label+' stroke width');
+  for(const el of [svg,...svg.querySelectorAll('*')])for(const attr of ['fill','stroke','color','style']){
+   const value=el.getAttribute(attr);check(!value||['none','currentColor'].includes(value),label+' hardcoded '+attr+': '+value);
+  }
+ }
+ for(const button of all('button').filter(visible)){
+  const copy=button.cloneNode(true);copy.querySelectorAll('svg,#inbox-count').forEach(el=>el.remove());
+  if(copy.textContent.trim()&&!button.matches('.icon-btn'))continue;
+  const label=button.getAttribute('aria-label');check(label&&label.trim(),selector(button)+' missing aria-label');
+  equal(button.dataset.tip,label,selector(button)+' tooltip name');check(!button.hasAttribute('title'),selector(button)+' duplicate title');
+  if(!w().matchMedia('(hover: none)').matches){const r=button.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(button)+' icon size '+r.width+'×'+r.height);}
+ }
+ for(const block of all('.detail-toolbar,.detail-actions,.design-compose-entry,.model-line,#top-right,.bulk-execution'))check([...block.querySelectorAll(':scope >button.icon-btn')].filter(visible).length<=3,selector(block)+' needs more menu');
+ for(const el of all('[data-tip]'))equal(el.dataset.tip,el.getAttribute('aria-label'),selector(el)+' data-tip name');
+ const labels='button,thead th,.badge,.chip,nav a,.segments,[role=menuitem],[role=tab],.nav-label,#filters,#counts,.inbox-kind';
+ for(const el of all(labels).filter(visible)){
+  if(!el.closest('[data-user]'))check(!forbidden.test(appText(el)),selector(el)+' symbol label: '+appText(el));
+  if(el.matches('.icon-btn,[data-tip]')){const label=el.closest('[data-user]')?el.dataset.appLabel:el.getAttribute('aria-label');if(label)check(!forbidden.test(label),selector(el)+' symbol name');}
+ }
+}
+async function focusTips(){
+ for(const button of all('button.icon-btn,[data-tip]').filter(el=>visible(el)&&!el.disabled)){
+  button.focus({preventScroll:true});
+  check(d().activeElement===button,selector(button)+' could not focus');
+  const tip=$('#control-tip');check(tip&&visible(tip),selector(button)+' focus tooltip hidden');
+  equal(tip.textContent,button.getAttribute('aria-label'),selector(button)+' focus tooltip text');
+  const ids=(button.getAttribute('aria-describedby')||'').split(' ');check(ids.includes(tip.id),selector(button)+' tooltip description missing');
+  const r=tip.getBoundingClientRect();check(r.left>=0&&r.right<=w().innerWidth+1&&r.top>=0&&r.bottom<=w().innerHeight+1,selector(button)+' tooltip outside viewport '+JSON.stringify(r.toJSON()));
+  button.blur();
+ }
+}
 async function controlsAndStates(){
+ iconRules();await focusTips();
  const handle=all('.column-size').find(visible);
  if(handle){
   handle.focus({preventScroll:true});await transitions();
@@ -131,13 +173,14 @@ async function controlsAndStates(){
  }
 }
 function bulkButtons(){
- for(const button of all('.bulk-execution button:not(.execution-icon)').filter(visible))equal(button.getBoundingClientRect().height,28,selector(button)+' bulk button height');
+ for(const button of all('.bulk-execution button:not(.execution-icon)').filter(visible))equal(button.getBoundingClientRect().height,24,selector(button)+' bulk button height');
+ for(const el of all('.until.small-label').filter(visible)){const style=w().getComputedStyle(el);equal(style.paddingLeft,'8px','until padding');equal(el.getBoundingClientRect().height,24,'until height');check(el.scrollWidth<=el.clientWidth,'until label clipped');}
  const button=all('#goal-data .bulk-execution button:not(.execution-icon)').find(visible);
  if(!button)return;
  const text=button.textContent,width=button.style.width;
  try{
   button.textContent='긴 동작 문구가 여러 줄로 표시되어도 글자를 자르지 않습니다';button.style.width='80px';
-  check(button.getBoundingClientRect().height>28&&button.scrollHeight<=button.clientHeight+1&&button.scrollWidth<=button.clientWidth+1,'goal bulk button must grow for wrapped text');
+  check(button.getBoundingClientRect().height>24&&button.scrollHeight<=button.clientHeight+1&&button.scrollWidth<=button.clientWidth+1,'goal bulk button must grow for wrapped text');
   appearance();
  }finally{button.textContent=text;button.style.width=width;}
 }
@@ -151,7 +194,8 @@ async function hoverStates(){
  }
  const targets=all('tr[data-task],.graph-node,#sidebar nav a,#project-list a,#quota-list .quota-account').filter(visible);
  const handles=all('.column-size').filter(visible);
- for(const el of [...targets,...handles])el.classList.add('standard-hover');
+ const controls=all('button.icon-btn:not(:disabled),button.small-label:not(:disabled)').filter(visible);
+ for(const el of [...targets,...handles,...controls])el.classList.add('standard-hover');
  try{
   await transitions();
   for(const el of targets){
@@ -161,9 +205,14 @@ async function hoverStates(){
     for(const meta of [...el.querySelectorAll('small,.muted,.mono,.subtext,time')].filter(visible))colorEqual(w().getComputedStyle(meta).color,probe('color','var(--text-sub)'),selector(meta)+' hover meta');
    }
   }
+  for(const el of controls){
+   const style=w().getComputedStyle(el),primary=el.matches('.btn-accent'),danger=el.matches('.icon-btn.icon-danger');
+   colorEqual(style.backgroundColor,probe('color',primary?'var(--accent-fill)':'var(--bg-hover)'),selector(el)+' control hover background');
+   colorEqual(style.color,probe('color',primary?'var(--on-accent)':danger?(theme==='dark'?'var(--danger)':'var(--danger-icon)'):'var(--text)'),selector(el)+' control hover color');
+  }
   appearance();
  }finally{
-  for(const el of [...targets,...handles])el.classList.remove('standard-hover');
+  for(const el of [...targets,...handles,...controls])el.classList.remove('standard-hover');
   for(const {sheet,i,text} of changes){sheet.deleteRule(i);sheet.insertRule(text,i);}
  }
  await transitions();
@@ -183,12 +232,56 @@ function checkDetectors(){
  root.style.minWidth=(w().innerWidth+10)+'px';
  try{rejects(appearance,'page overflow','page scrollWidth');}finally{root.style.minWidth='';}
 }
+function iconDetectors(){
+ const el=d().createElement('button');el.className='icon-btn standard-icon';el.style.cssText='position:fixed;top:4px;left:4px';el.innerHTML=$('svg[data-icon]').outerHTML;d().body.append(el);
+ try{
+  rejects(iconRules,'missing icon name','missing aria-label');
+  el.setAttribute('aria-label','검사');el.dataset.tip='다름';rejects(iconRules,'tooltip mismatch','tooltip name');el.dataset.tip='검사';
+  el.title='검사';rejects(iconRules,'native tooltip','duplicate title');el.removeAttribute('title');
+  const svg=el.querySelector('svg');svg.setAttribute('viewBox','0 0 16 16');rejects(iconRules,'old icon grid','viewBox');svg.setAttribute('viewBox','0 0 24 24');
+  svg.setAttribute('stroke','red');rejects(iconRules,'icon color','stroke');svg.setAttribute('stroke','currentColor');
+  svg.firstElementChild.setAttribute('fill','#000');rejects(iconRules,'path color','hardcoded fill');svg.firstElementChild.removeAttribute('fill');
+  if(!w().matchMedia('(hover: none)').matches){el.style.width='30px';rejects(iconRules,'icon dimensions','icon size');el.style.width='';}
+  el.className='standard-icon';el.removeAttribute('data-tip');el.textContent='표시 ⚡';rejects(iconRules,'emoji label','symbol label');
+  el.textContent='표시 ▲';rejects(iconRules,'symbol label','symbol label');
+  el.setAttribute('data-user','');iconRules();metrics.push('emoji user data excluded, app symbols rejected');
+ }finally{el.remove();}
+}
+async function tipEvents(){
+ const el=d().createElement('button');el.className='icon-btn';el.title='단축 동작 (Ctrl+Enter)';el.innerHTML=$('svg[data-icon]').outerHTML;d().body.append(el);
+ const tip=()=>$('#control-tip');
+ try{
+  await wait(()=>el.dataset.tip);equal(el.getAttribute('aria-label'),'단축 동작 (Ctrl+Enter)','title-only accessible name');check(!el.hasAttribute('title'),'title-only duplicate tooltip');
+  el.dispatchEvent(new (w().PointerEvent)('pointerover',{bubbles:true,pointerType:'mouse'}));
+  await new Promise(resolve=>setTimeout(resolve,150));check(!visible(tip()),'hover tooltip before delay');
+  await wait(()=>visible(tip()));equal(tip().textContent,el.getAttribute('aria-label'),'hover tooltip');check(tip().querySelector('kbd'),'dim shortcut missing');
+  check(Number(w().getComputedStyle(tip().querySelector('kbd')).opacity)<1,'shortcut not muted');
+  el.dispatchEvent(new (w().PointerEvent)('pointerout',{bubbles:true,pointerType:'mouse'}));check(!visible(tip()),'hover tooltip not dismissed');
+  el.focus();check(visible(tip()),'immediate focus tooltip');el.setAttribute('aria-label','바뀐 동작');await wait(()=>tip().textContent==='바뀐 동작');equal(el.dataset.tip,'바뀐 동작','dynamic tooltip label');
+  el.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));check(!visible(tip()),'Escape tooltip');check(d().activeElement===el,'tooltip stole focus');
+  el.blur();el.remove();
+  const span=d().createElement('span');span.dataset.tip='상태 설명';span.textContent='설명';d().body.append(span);
+  try{
+   await wait(()=>span.getAttribute('tabindex')==='0');span.focus();check(visible(tip()),'data-tip focus');equal(tip().textContent,'상태 설명','data-tip name');
+   span.dataset.tip='바뀐 상태 설명';await wait(()=>tip().textContent==='바뀐 상태 설명');equal(span.getAttribute('aria-label'),'바뀐 상태 설명','updated data-tip name');span.blur();
+  }finally{span.remove();}
+  el.style.cssText='position:fixed;top:4px;left:4px';d().body.append(el);
+  const before=theme;
+  try{
+   for(theme of ['light','dark']){
+    d().documentElement.dataset.theme=theme;
+    for(const kind of ['icon-danger','btn-accent']){el.classList.add(kind);await hoverStates();el.classList.remove(kind);}
+   }
+  }finally{theme=before;d().documentElement.dataset.theme=before;}
+  metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; primary/danger hover in both themes');
+ }finally{el.remove();}
+}
 async function scan(){
  for(theme of ['light','dark']){
   d().documentElement.dataset.theme=theme;
   // Let color transitions finish; scans must observe stable computed values.
   await transitions();
-  tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0)checkDetectors();screens++;
+  tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();await tipEvents();}screens++;
  }
 }
 async function visit(path,ready){
@@ -200,6 +293,11 @@ async function visit(path,ready){
 async function tab(button,ready){screen+=' '+button;$(button).click();await wait(()=>$(ready)&&visible($(ready)));await scan();}
 try{
  await visit('/tasks?view=status','#board tr[data-task]');
+  check(all('[data-user]').some(el=>el.textContent.includes('🧪 표준 Goal')),'emoji Goal must remain in user data');
+  check(all('[data-user]').some(el=>el.textContent.includes('🧪 Task 대기')),'emoji Task must remain in user data');
+  check(all('[data-user]').some(el=>el.textContent.includes('🧪 프로젝트')),'emoji project must remain in user data');
+  await tab('#bell','#inbox');$('#bell').click();
+  await tab('#engine','#engine-menu');$('#engine').click();
  const project=$('#project-filter').options[1].value;
  const contractProject=[...$('#project-filter').options].find(option=>option.textContent.includes('🧪 프로젝트'))?.value;
  check(contractProject,'contract 1 project fixture missing');

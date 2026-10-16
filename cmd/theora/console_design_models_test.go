@@ -15,7 +15,7 @@ import (
 // The added exports only expose this instance's state to the fixture.
 func designModelScript(t *testing.T) string {
 	d := mustConsoleAsset(t, "design.js")
-	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V={esc:s=>String(s??'')};", 1)
+	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V={icons:{panel:'panel',clip:'clip',send:'send',square:'square',zap:'zap',x:'x',down:'down'},esc:s=>String(s??'')};", 1)
 	d = strings.Replace(d, "return {draw};", `return {draw,chooseModel,paintModels,loadModels,send,
  init(config,detail,last) {
   settings=config;data=detail;chatID=detail.chat.id;accepted=null;sending=false;modelsRequested=false;

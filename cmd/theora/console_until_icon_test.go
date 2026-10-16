@@ -5,7 +5,27 @@ import (
 	"testing"
 )
 
-// The console tests inspect embedded assets, not a browser runtime.
+// Exercise the served inbox renderer; until-button checks inspect markup.
+func TestConsoleInboxLabels(t *testing.T) {
+	js := mustConsoleAsset(t, "console.js")
+	runDesignJS(t, `import assert from 'node:assert/strict';
+ `+consoleTextSection(t, js, "const inboxTitle=", "function quotas(")+`
+ const nodes={inbox:{},'inbox-count':{}},$=id=>nodes[id];
+ const V={esc:s=>String(s||''),taskLabel:t=>t.title,relative:()=>'',stamp:()=>'',icons:{x:'x'},actionButton:text=>text};
+ for(const [kind,title,want] of [
+  ['structure','📐 구조 검토','구조 검토'],['decision','🧭 설계자 결정','설계자 결정'],
+  ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],
+  ['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
+  ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],
+  ['retro','📐 사용자 제안','📐 사용자 제안']]){
+  const row={kind,title,text:'내용',key:'k'};assert.equal(inboxTitle(row),want);
+  paintInbox({inbox:[row],tasks:[]});assert.ok(nodes.inbox.innerHTML.includes(want),nodes.inbox.innerHTML);
+  if(title!==want)assert.ok(!nodes.inbox.innerHTML.includes(title),nodes.inbox.innerHTML);
+ }
+ console.log('Inbox: generated prefix removed, user emoji titles retained',process.version,process.platform);
+ `)
+}
+
 func TestConsoleUntilIcon(t *testing.T) {
 	t.Parallel()
 	views := mustConsoleAsset(t, "views.js")
@@ -25,8 +45,8 @@ func TestConsoleUntilIcon(t *testing.T) {
 		requireConsoleText(t, button,
 			"const label=engine==='stopped' || ['stopped','draining'].includes(control.mode)?'여기까지 실행':control.mode==='until' && !(control.scope||[]).includes(key)?'여기까지로 변경':'여기까지만 실행';",
 			"const title=pressed?'여기까지 실행 중':label==='여기까지 실행'?`${name}까지 실행`:label==='여기까지로 변경'?`실행 범위를 ${name}까지로 변경`:`${name}까지만 실행하고 멈춤`;",
-			"const icon=t.status==='running' && !heldRun(t,control,engine)?'❚❚':'▶|';",
-			`aria-label="${label}"`, `">${icon}</button>`)
+			`class="small-label until"`,
+			`aria-label="${label}"`, `">${label}</button>`)
 		for _, fixed := range []string{`aria-label="여기까지 실행"`, `>▶|</button>`} {
 			if strings.Contains(button, fixed) {
 				t.Fatalf("fixed button state remains: %q", fixed)

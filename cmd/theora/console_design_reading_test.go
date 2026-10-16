@@ -45,7 +45,7 @@ func TestConsoleDesignReadingTimes(t *testing.T) {
 		}
 	}
 	d := mustConsoleAsset(t, "design.js")
-	local := consoleTextSection(t, d, "function localTime(", "const icon=")
+	local := consoleTextSection(t, d, "function localTime(", "const panelIcon=")
 	requireConsoleSequence(t, local, "if(!at||String(at).startsWith('0001'))return null", "new Date(at)", "getFullYear()")
 	thread := consoleTextSection(t, d, "function thread(", "function draftPanel(")
 	requireConsoleSequence(t, thread, "const local=localTime(at);if(!local)return {divider:'',clock:''}", "day===local.day", "day=local.day", "<time datetime=")

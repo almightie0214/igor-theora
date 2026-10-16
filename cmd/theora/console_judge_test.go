@@ -129,6 +129,6 @@ func checkJudgeKeyRejected(t *testing.T, h http.Handler, hits *atomic.Int32, pat
 func checkJudgeKeyAssets(t *testing.T, h http.Handler) {
 	views, js := servedConsoleText(t, h, "/static/views.js"), servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, views, "body=accountGroups(data)+judgeKeyCard(data.judge)", `<input id="judge-key-input" type="password" autocomplete="off"`, "${actionButton('확인','judge-key')}", "j?.key?'저장됨':'없음'", `<input type="checkbox" data-judge-enabled ${j?.enabled?'checked':''}> 사용`,
-		"${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}", `<a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a>`)
+		"${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}", `<a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>`)
 	requireConsoleText(t, js, "$('judge-key-input').value='';return post('/judge/key',{key});", "action.startsWith('judge-'));", "input.matches('[data-judge-enabled]')", "await post('/judge/enabled',{enabled})", "input.checked=!enabled")
 }

@@ -97,7 +97,7 @@ func TestConsoleDetailTabs(t *testing.T) {
 	requireConsoleText(t, js, "localStorage.getItem('detailTab')", "remember('detailTab',button.dataset.detailTab)", "$('raw').hidden=state.detailTab!=='log'", "if(state.detailTab==='goal')loadGoal()", "get(sourcePath('/api/goal/'+encodeURIComponent(goal),state.source))", "if(!state.task || state.goalRequest)return", "if(state.goal){paintGoal();return;}", "if(serial!==state.detailSerial)return", "state.goal=null;state.goalRequest=null")
 	views := mustConsoleAsset(t, "views.js")
 	goal := consoleTextSection(t, views, "export function goalOverview", "export function taskOverview")
-	requireConsoleText(t, goal, "goalLabel(g,true)", "md(g.summary)", "g.tasks.filter(t=>t.status==='done')", "${done}/${g.tasks.length}", "'[x]':'[ ]'", "<li data-task=", "<button data-task=", "badge(t.status)", "selected===taskKey({...t,goal:g.id,project:g.project})", "md(g.design || g.spec)", `href="${esc(issueURL)}"`)
+	requireConsoleText(t, goal, "goalLabel(g,true)", "md(g.summary)", "g.tasks.filter(t=>t.status==='done')", "${done}/${g.tasks.length}", "'[x]':'[ ]'", "<li data-task=", "<button data-user data-task=", "badge(t.status)", "selected===taskKey({...t,goal:g.id,project:g.project})", "md(g.design || g.spec)", `href="${esc(issueURL)}"`)
 	task := consoleTextSection(t, views, "export function taskOverviewData", "export function roleEntryBadge")
 	labels := []string{"['왜'", "['무엇을'", "['어떻게'", "['누가'", "['언제'", "['어디서'"}
 	positions := []int{}

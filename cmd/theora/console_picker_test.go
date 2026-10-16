@@ -18,7 +18,7 @@ func TestConsoleRoleModelMenu(t *testing.T) {
 	}
 	requireConsoleSequence(t, entry, `class="model-line"`, `class="model-name"`, `<div class="model-menu" role="listbox"`, "modelMenu(name,value,models,shown,configured,index,count)")
 	menu := consoleTextSection(t, views, "export function modelMenu(", "export function shownModelsCard(")
-	requireConsoleText(t, menu, `role="option" data-pick="${esc(key)}"`, `aria-selected="${value===key}"`, "value===key?'✓ ':''", "['codex','claude','xai']", `<div class="menu-head">${providerName(provider)}</div>`, "m.listed?'':' (목록에 없음)'", "!shown.length || shown.includes(provider+':'+m.id) || configured.has(provider+':'+m.id)")
+	requireConsoleText(t, menu, `role="option" data-pick="${esc(key)}"`, `aria-selected="${value===key}"`, "value===key?icons.check:''", "['codex','claude','xai']", `<div class="menu-head">${providerName(provider)}</div>`, "m.listed?'':' (목록에 없음)'", "!shown.length || shown.includes(provider+':'+m.id) || configured.has(provider+':'+m.id)")
 	requireConsoleSequence(t, menu, "offRoles.includes(name)?option('','끄기'):''", "+groups+", `class="menu-actions"`, "move('위로','up',index===0)", "move('아래로','down',index===count-1)", "count>1?move('삭제','delete',false):''")
 	click := consoleTextSection(t, js, "document.addEventListener('click'", "document.addEventListener('keydown'")
 	requireConsoleSequence(t, click, "if(state.dragged)", "if(!event.target.closest('.model-pick,.shown-pick'))closeMenus()", "closest('[data-pick]');if(pick){pickModel(pick);return;}", "editRole('role-'+move.dataset.move,move)", "closest('.model-name,.shown-toggle');if(menuButton){toggleMenu(menuButton);return;}")
@@ -45,7 +45,7 @@ func TestConsoleFastToggle(t *testing.T) {
 		}
 	}
 	entry := consoleTextSection(t, views, "export function roleEntry(", "export function roleCards(")
-	requireConsoleSequence(t, entry, `class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}"`, `aria-label="fast mode"`, "title=\"${codex?'fast mode':'fast는 Codex만'}\"", "${codex?'':'disabled'}>⚡</button>", `class="model-name"`)
+	requireConsoleSequence(t, entry, `class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}"`, `aria-label="빠른 모드"`, "title=\"${codex?'fast mode':'fast는 Codex만'}\"", "${codex?'':'disabled'}>${icons.zap}</button>", `class="model-name"`)
 	requireConsoleText(t, entry, "codex=r.provider==='codex'")
 	toggle := consoleTextSection(t, js, "function toggleFast(", "function closeMenus(")
 	requireConsoleSequence(t, toggle, "button.disabled", "button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'))", "roleChanged(button.closest('.role'))")
@@ -91,7 +91,7 @@ func TestConsoleShownModelsMenu(t *testing.T) {
 	views, js, _ := selectAssets(t)
 	card := consoleTextSection(t, views, "export function shownModelsCard(", "export function roleEntry(")
 	requireConsoleText(t, card, "!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음'", `type="checkbox" data-shown="${esc(key)}"`, "used?'disabled':''", "used?'역할에 설정됨':''", "newModels.has(key)?'<span class=\"badge\">새 모델</span>'")
-	requireConsoleSequence(t, card, `class="shown-toggle"`, "사용 모델 · ${shown.length?shown.length+'개':'전부'} ▾", `<div class="shown-menu"`, "${groups}", "새 모델 갱신", "</div></div></div>")
+	requireConsoleSequence(t, card, `class="shown-toggle"`, "사용 모델 · ${shown.length?shown.length+'개':'전부'} ${icons.down}", `<div class="shown-menu"`, "${groups}", "새 모델 갱신", "</div></div></div>")
 	paint := consoleTextSection(t, js, "function paintShownModels(", "function fillModelChoices(")
 	requireConsoleSequence(t, paint, "const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement", "focus.dataset.shown?`[data-shown=\"${CSS.escape(focus.dataset.shown)}\"]`", "focus.dataset.action?`[data-action=", "card.outerHTML=V.shownModelsCard(", "if(open)openMenu(next.querySelector('.shown-toggle'),false)", "next.querySelector(selector)", "target.focus()")
 	change := consoleTextSection(t, js, "document.addEventListener('change'", "async function post(")

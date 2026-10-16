@@ -770,7 +770,7 @@ func TestConsoleDesignProgressLog(t *testing.T) {
 func TestConsoleDesignInlineClock(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	request := consoleTextSection(t, d, "function turnRequest(", "function thread(")
-	requireConsoleText(t, request, `<div class="design-user-row">${clock}<p class="design-message">${V.esc(t.text)}</p></div>`, `<p>${V.esc(label)} ${clock}</p>${details}`, `data-message="${t.id}:user"`, `data-message="${t.id}:system"`)
+	requireConsoleText(t, request, `<div class="design-user-row">${clock}<p data-user class="design-message">${V.esc(t.text)}</p></div>`, `<p>${V.esc(label)} ${clock}</p>${details}`, `data-message="${t.id}:user"`, `data-message="${t.id}:system"`)
 	thread := consoleTextSection(t, d, "function thread(", "function inputPanel(")
 	requireConsoleText(t, thread, `<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}`, ":answer.clock?`<small>${answer.clock}</small>`", `data-message="${t.id}:answer"`, `${user.divider}`, `${answer.divider}`, `<time datetime="${V.esc(at)}" title="${V.esc(V.stamp(at))}">${local.clock}</time>`)
 	for _, removed := range []string{"${answer.clock}<small>", "설계자 차례를 기다리는 중"} {
@@ -816,7 +816,7 @@ func TestConsoleDesignScreen(t *testing.T) {
 	badge := consoleTextSection(t, js, "function chatBadge(", "function chatList(")
 	requireConsoleText(t, badge, "등록됨 G-${c.goal_seq}", "답하는 중", "오류", "${V.esc(label)}")
 	requireConsoleText(t, js, "시작하는 중", "엔진이 꺼져 있습니다", "초안 r${c?.revision||0}")
-	requireConsoleText(t, js, `id="design-draft-toggle"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-send" aria-label="보내기 (Ctrl+Enter)"`, "theora.design.draft", "aria-expanded", "초안 열기", "초안 닫기")
+	requireConsoleText(t, js, `id="design-draft-toggle"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)"`, "theora.design.draft", "aria-expanded", "초안 열기", "초안 닫기")
 	for _, removed := range []string{"비캐시 입력", "사용자 ·", "설계자 ·", ">보내기 (Ctrl+Enter)</button>"} {
 		if strings.Contains(js, removed) {
 			t.Fatal("obsolete screen text", removed)

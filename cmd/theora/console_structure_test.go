@@ -61,7 +61,7 @@ func TestConsoleStructureKindLabel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "structure:'📐 구조 검토'") {
+	if !strings.Contains(string(data), "structure:'구조 검토'") {
 		t.Fatal("missing structure kind label")
 	}
 }

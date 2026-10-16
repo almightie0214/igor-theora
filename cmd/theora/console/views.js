@@ -65,28 +65,112 @@ function mdBlocks(lines) {
  }
  return html;
 }
-const icon = (body) => `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+const icon = (name,body) => `<svg data-icon="${name}" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
 export const icons = {
- folder: icon('<path d="M2.2 4.2h3.6l1.3 1.4h6.7v7.2H2.2z"/>'),
- board: icon('<rect x="1.8" y="2.2" width="3.2" height="11.6" rx=".6"/><rect x="6.4" y="2.2" width="3.2" height="11.6" rx=".6"/><rect x="11" y="2.2" width="3.2" height="11.6" rx=".6"/>'),
- check: icon('<path d="M3.2 8.3 6.4 11.4 12.8 4.6"/>'),
- chat: icon('<path d="M2 2.5h12v8H7l-4 3v-3H2z"/>'),
- compare: icon('<path d="M8 2v12M3 4h10M5 14h6M3 4 1 9h4L3 4ZM13 4l-2 5h4l-2-5Z"/>'),
- chart: icon('<path d="M2.2 12.6 5.8 8.2 8.5 10.6 13.8 4.4"/>'),
- gear: icon('<circle cx="8" cy="8" r="2.2"/><path d="M8 1.8v2M8 12.2v2M1.8 8h2M12.2 8h2M3.5 3.5l1.4 1.4M11.1 11.1l1.4 1.4M12.5 3.5l-1.4 1.4M4.9 11.1 3.5 12.5"/>'),
- collapse: icon('<rect x="2" y="2.5" width="12" height="11" rx="1.2"/><path d="M6 2.5v11M10.2 6.2 8.2 8l2 1.8"/>'),
- moon: icon('<path d="M9.6 2.2a5.2 5.2 0 1 0 4.2 7.6A4.2 4.2 0 0 1 9.6 2.2z"/>'),
- bell: icon('<path d="M8 2.3a3.6 3.6 0 0 1 3.6 3.6v2.1l1.1 1.7H3.3l1.1-1.7V5.9A3.6 3.6 0 0 1 8 2.3z"/><path d="M6.6 12.2a1.4 1.4 0 0 0 2.8 0"/>'),
- expand: icon('<path d="M9.2 2.4h4.4V6.8M6.8 13.6H2.4V9.2M13.6 2.4 9.4 6.6M2.4 13.6l4.2-4.2"/>'),
- close: icon('<path d="M4 4l8 8M12 4 4 12"/>'),
- play: icon('<path d="m5 2.5 8 5.5-8 5.5z"/>'),
- stop: icon('<rect x="3" y="3" width="10" height="10"/>'),
- refresh: icon('<path d="M13 8.2A5 5 0 1 1 11.4 4"/><path d="M13 2.4V5.6H9.8"/>'),
+ play: icon('play','<path d="M6 3l14 9-14 9z"/>'),
+ square: icon('square','<rect x="4" y="4" width="16" height="16" rx="2"/>'),
+ pause: icon('pause','<rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/>'),
+ playall: icon('playall','<path d="M3 6h11M3 12h7M3 18h7"/><path d="M15 10l6 4-6 4z"/>'),
+ retry: icon('retry','<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/>'),
+ plus: icon('plus','<path d="M5 12h14M12 5v14"/>'),
+ refresh: icon('refresh','<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>'),
+ send: icon('send','<path d="M14.54 21.69a.5.5 0 0 0 .94-.03l6.5-19a.5.5 0 0 0-.64-.64l-19 6.5a.5.5 0 0 0-.03.94l7.93 3.18a2 2 0 0 1 1.11 1.11z"/><path d="M21.85 2.15 10.91 13.09"/>'),
+ clip: icon('clip','<path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"/>'),
+ copy: icon('copy','<rect x="8" y="8" width="14" height="14" rx="2"/><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>'),
+ pencil: icon('pencil','<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>'),
+ trash: icon('trash','<path d="M3 6h18M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>'),
+ x: icon('x','<path d="M18 6 6 18M6 6l12 12"/>'),
+ code: icon('code','<path d="m16 18 6-6-6-6M8 6l-6 6 6 6"/>'),
+ zap: icon('zap','<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>'),
+ link: icon('link','<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"/>'),
+ key: icon('key','<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6M15.5 7.5l3 3L22 7l-3-3"/>'),
+ power: icon('power','<path d="M12 2v10M18.4 6.6a9 9 0 1 1-12.77.04"/>'),
+ filter: icon('filter','<path d="M22 3H2l8 9.46V19l4 2v-8.54z"/>'),
+ checkcheck: icon('checkcheck','<path d="M18 6 7 17l-5-5M22 10l-7.5 7.5L13 16"/>'),
+ reply: icon('reply','<path d="M9 17l-5-5 5-5M20 18v-2a4 4 0 0 0-4-4H4"/>'),
+ expand: icon('expand','<path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/>'),
+ collapse: icon('collapse','<path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/>'),
+ panel: icon('panel','<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18"/>'),
+ down: icon('down','<path d="m6 9 6 6 6-6"/>'),
+ newchat: icon('newchat','<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>'),
+ bell: icon('bell','<path d="M10.268 21a2 2 0 0 0 3.464 0M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326"/>'),
+ alert: icon('alert','<circle cx="12" cy="12" r="10"/><path d="M12 8v4M12 16h.01"/>'),
+ check: icon('check','<path d="M20 6 9 17l-5-5"/>'),
+ list: icon('list','<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
+ layers: icon('layers','<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>'),
+ graph: icon('graph','<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"/>'),
+ more: icon('more','<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
+ folder: icon('folder','<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),
+ board: icon('board','<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18M15 3v18"/>'),
+ chat: icon('chat','<path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/>'),
+ chart: icon('chart','<path d="M3 3v16a2 2 0 0 0 2 2h16"/><path d="m19 9-5 5-4-4-3 3"/>'),
+ compare: icon('compare','<path d="M12 3v18M7 21h10M3 7h18M6 7l-3 7a3 3 0 0 0 6 0zM18 7l-3 7a3 3 0 0 0 6 0z"/>'),
+ settings: icon('settings','<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'),
+ search: icon('search','<circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/>'),
+ spinner: icon('spinner','<path d="M21 12a9 9 0 1 1-6.22-8.56"/>'),
+ moon: icon('moon','<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>'),
 };
+export const chevron = folded => `<span class="chevron ${folded?'folded':''}">${icons.down}</span>`;
+export const smallButton = (text,attrs='') => `<button ${attrs.includes('class="')?attrs.replace('class="','class="small-label '):'class="small-label" '+attrs}>${esc(text)}</button>`;
+// One tooltip in the top layer serves dynamically rendered controls as well.
+export function bindTips(doc) {
+ const win=doc.defaultView;
+ if(!win?.MutationObserver)return;
+ const tip=doc.createElement('div');tip.id='control-tip';tip.className='control-tip';tip.setAttribute('role','tooltip');tip.setAttribute('popover','manual');doc.body.append(tip);
+ let target=null,timer=null;
+ const label=el=>el.getAttribute('aria-label')||el.dataset.tip||el.getAttribute('title')||'';
+ function prepare(el,attribute='') {
+  if(!el.matches('button,[data-tip]'))return;
+  const iconOnly=el.matches('button')&&(el.classList.contains('icon-btn')||el.querySelector('svg')&&!el.textContent.trim()),name=attribute==='data-tip'&&el.dataset.tip?el.dataset.tip:label(el),description=el.getAttribute('title');
+  if(iconOnly){
+   el.classList.add('icon-btn');el.removeAttribute('title');
+   if(description&&description!==name)el.setAttribute('aria-description',description);
+  }
+  if(iconOnly||el.hasAttribute('data-tip')){
+   if(name&&el.getAttribute('aria-label')!==name)el.setAttribute('aria-label',name);
+   if(el.dataset.tip!==name)el.dataset.tip=name;
+   if(!el.matches('button,a[href],input,select,textarea,[tabindex]'))el.setAttribute('tabindex','0');
+  }
+ }
+ function hide() {
+  clearTimeout(timer);timer=null;
+  if(target){const ids=(target.getAttribute('aria-describedby')||'').split(' ').filter(id=>id&&id!==tip.id);if(ids.length)target.setAttribute('aria-describedby',ids.join(' '));else target.removeAttribute('aria-describedby');}
+  target=null;if(tip.matches(':popover-open'))tip.hidePopover();
+ }
+ function show(el) {
+  hide();if(!el.isConnected||!label(el))return;target=el;
+  const text=label(el),shortcut=/\s*(\([^()]+\))$/.exec(text);
+  tip.replaceChildren(doc.createTextNode(shortcut?text.slice(0,shortcut.index):text));
+  if(shortcut){const key=doc.createElement('kbd');key.textContent=' '+shortcut[1];tip.append(key);}
+  el.setAttribute('aria-describedby',[(el.getAttribute('aria-describedby')||''),tip.id].filter(Boolean).join(' '));
+  tip.showPopover();const r=el.getBoundingClientRect(),box=tip.getBoundingClientRect();
+  tip.style.left=Math.max(4,Math.min(win.innerWidth-box.width-4,r.left+(r.width-box.width)/2))+'px';
+  tip.style.top=Math.max(4,Math.min(win.innerHeight-box.height-4,r.top>=box.height+10?r.top-box.height-6:r.bottom+6))+'px';
+ }
+ const control=event=>event.target.closest('button.icon-btn,[data-tip]');
+ doc.querySelectorAll('button,[data-tip]').forEach(prepare);
+ new win.MutationObserver(records=>{
+  for(const record of records){
+   if(record.type==='attributes')prepare(record.target,record.attributeName);
+   for(const node of record.addedNodes||[])if(node.nodeType===1){prepare(node);node.querySelectorAll('button,[data-tip]').forEach(prepare);}
+  }
+  if(target&&(!target.isConnected||target.hidden))hide();
+  else if(target&&tip.textContent!==label(target))show(target);
+ }).observe(doc.body,{childList:true,subtree:true,attributes:true,attributeFilter:['aria-label','title','data-tip','hidden']});
+ doc.addEventListener('pointerover',event=>{const el=control(event);if(!el||el.contains(event.relatedTarget))return;hide();timer=win.setTimeout(()=>show(el),300);});
+ doc.addEventListener('pointerout',event=>{const el=control(event);if(el&&!el.contains(event.relatedTarget))hide();});
+ doc.addEventListener('focusin',event=>{const el=control(event);if(el)show(el);else hide();});
+ for(const name of ['focusout','pointerdown'])doc.addEventListener(name,hide);
+ doc.addEventListener('keydown',event=>{if(event.key==='Escape')hide();});
+ doc.addEventListener('scroll',hide,true);win.addEventListener('resize',hide);
+}
 export const empty = text => `<div class="empty">${esc(text)}</div>`;
 export const badge = status => `<span class="badge ${esc(status)}">${esc(status)}</span>`;
 export const pendingButton = (text, title='다음 단계에서 연결할 쓰기 동작') => `<button disabled title="${esc(title)}">${esc(text)}</button>`;
-export const actionButton = (text, action, attrs='') => `<button data-action="${esc(action)}" ${attrs}>${esc(text)}</button>`;
+export const actionButton = (text, action, attrs='') => {
+ const all=`data-action="${esc(action)}" ${attrs}`;
+ return attrs.includes('role="menuitem"')||['account-cancel','approve-command','goal-close','judge-delete','provider-disconnect','telegram-unbind','provider-key','judge-key','telegram-token'].includes(action)?`<button ${all}>${esc(text)}</button>`:smallButton(text,all);
+};
 export const relative = value => {
  const seconds = Math.floor((Date.now()-Date.parse(value))/1000);
  if (!Number.isFinite(seconds) || String(value).startsWith('0001')) return '관측 없음';
@@ -142,8 +226,8 @@ export function goalLabel(goal, withTitle=false) {
  const number = goal.seq ? `G-${goal.seq}` : goal.id;
  return withTitle ? `${number} | ${goal.title}` : number;
 }
-export const taskLink = (task, withTitle=true) => `<button data-task="${esc(taskKey(task))}" title="${esc(taskLabel(task))}">${esc(taskLabel(task,withTitle))}</button>`;
-const clipped = (text, cls='') => `<span class="clip ${cls}" title="${esc(text)}"${cls==='full-title'?' tabindex="0"':''}>${esc(text)}</span>`;
+export const taskLink = (task, withTitle=true) => `<button data-user data-task="${esc(taskKey(task))}" title="${esc(taskLabel(task))}">${esc(taskLabel(task,withTitle))}</button>`;
+const clipped = (text, cls='') => `<span data-user class="clip ${cls}" title="${esc(text)}"${cls==='full-title'?' tabindex="0"':''}>${esc(text)}</span>`;
 function goalCell(t) {
  return `<small class="goal-number"><span class="mono clip" title="${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}">${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}</span>${t.closed?badge('closed'):''}</small>${clipped(t.goal_title,'full-title')}`;
 }
@@ -154,7 +238,7 @@ export function boardTable() {
  return tableFrame('board','board')+'<div id="board-empty" class="empty" hidden>Task가 없습니다.</div>';
 }
 export function groupRow(status,count,collapsed,columns) {
- return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}"><span>${collapsed?'▸':'▾'}</span><i class="dot ${status}"></i><strong>${status[0].toUpperCase()+status.slice(1)}</strong><span class="count">${count}</span></button></td>`;
+ return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${status[0].toUpperCase()+status.slice(1)}</strong><span class="count">${count}</span></button></td>`;
 }
 export const taskEnded = t => t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '));
 function heldRun(t,control,engine) {
@@ -170,23 +254,22 @@ function untilButton(t,control,engine) {
  const key=taskKey(t), pressed=control.target===key, name=taskLabel(t,false);
  const label=engine==='stopped' || ['stopped','draining'].includes(control.mode)?'여기까지 실행':control.mode==='until' && !(control.scope||[]).includes(key)?'여기까지로 변경':'여기까지만 실행';
  const title=pressed?'여기까지 실행 중':label==='여기까지 실행'?`${name}까지 실행`:label==='여기까지로 변경'?`실행 범위를 ${name}까지로 변경`:`${name}까지만 실행하고 멈춤`;
- const icon=t.status==='running' && !heldRun(t,control,engine)?'❚❚':'▶|';
- return `<button class="icon-btn until" data-action="run-until" data-target="${esc(key)}" data-seq="${t.seq}" aria-label="${label}" aria-pressed="${pressed}" title="${esc(title)}">${icon}</button>`;
+ return `<button class="small-label until" data-action="run-until" data-target="${esc(key)}" data-seq="${t.seq}" aria-label="${label}" aria-pressed="${pressed}" title="${esc(title)}">${label}</button>`;
 }
 export function taskExecution(t,compact=false) {
  if(!t.execution || taskEnded(t) || t.closed || t.goal.startsWith('theora-'))return '';
  const x=t.execution, action=x.selected?'stop':'start';
- const label=x.stopping?'종료 중…':t.execution_pending?(t.execution_pending==='start'?'시작 요청 중…':'종료 확인 중…'):action==='stop'?'종료':'시작';
- const disabled=x.stopping || t.execution_busy || !t.execution_control?.available || t.status==='blocked' && !x.selected;
+ const label=x.stopping?'일시정지 중…':t.execution_pending?(t.execution_pending==='start'?'시작 요청 중…':'일시정지 확인 중…'):action==='stop'?'일시정지':'시작';
  const name=[t.project_name||t.project,t.goal_title||t.goal,taskLabel(t),label].filter(Boolean).join(' · ');
- return `<span class="task-execution"><button type="button" class="${compact?'execution-icon':''}" ${compact?`data-icon="${action==='start'?'play':'stop'}"`:''} data-action="task-execution" data-execution-key="${esc(taskKey(t))}" data-execution-action="${action}" aria-label="${esc(name)}" title="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 종료합니다. 함께 시작한 선행 Task는 계속합니다.'}" ${disabled?'disabled':''} ${x.stopping||t.execution_pending?'aria-busy="true"':''}>${compact?icons[action==='start'?'play':'stop']:label}</button>${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
+ const disabled=x.stopping || t.execution_busy || !t.execution_control?.available || t.status==='blocked' && !x.selected;
+ return `<span class="task-execution"><button type="button" data-user data-app-label="${esc(label)}" class="${compact?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact?`data-icon="${action==='start'?'play':'pause'}"`:''} data-action="task-execution" data-execution-key="${esc(taskKey(t))}" data-execution-action="${action}" aria-label="${esc(name)}" aria-description="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 일시정지합니다. 함께 시작한 선행 Task는 계속합니다.'}" ${compact?'':`title="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 일시정지합니다. 함께 시작한 선행 Task는 계속합니다.'}"`} ${disabled?'disabled':''} ${x.stopping||t.execution_pending?'aria-busy="true"':''}>${compact?icons[action==='start'?'play':'pause']:label}</button>${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
 }
 export function bulkExecution(t,auto=false,compact=false) {
  if(t?.execution_control?.contract!==1)return '';
  const scope=t.execution_scope, label=scope==='goal'?'Goal':'프로젝트';
  const attrs=`data-action="bulk-execution" data-execution-scope="${scope}" data-execution-source="${esc(t.project)}" data-target="${esc(t.goal||'')}"`;
- const button=(action,text,extra='')=>`<button type="button" class="${compact&&action!=='auto'?'execution-icon':''}" ${compact&&action!=='auto'?`data-icon="${action==='start'?'play':'stop'}"`:''} ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text)}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${t.execution_pending===action?'aria-busy="true"':''} ${extra}>${compact&&action!=='auto'?icons[action==='start'?'play':'stop']:t.execution_pending===action?(action==='stop'?'종료 확인 중…':'요청 중…'):text}</button>`;
- return `<span class="bulk-execution" aria-label="${esc(t.execution_name)}">${button('start','전체 시작',`title="전체 시작 · 검색과 무관하게 요청 시점의 ${label} Task 전체와 필요한 미완료 선행을 시작합니다."`)}${button('stop','전체 종료',`title="전체 종료 · 이 ${label}의 Task 전체를 종료합니다.${scope==='project'?' 자동시작도 OFF로 바꿉니다.':''}"`)}${auto?button('auto','자동시작 '+(t.execution_control.auto_start?'ON':'OFF'),`aria-pressed="${!!t.execution_control.auto_start}" title="기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)"`):''}${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
+ const button=(action,text,extra='')=>`<button type="button" data-user data-app-label="${esc(text)}" class="${compact&&action!=='auto'?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact&&action!=='auto'?`data-icon="${action==='start'?'playall':'pause'}"`:''} ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text)}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${t.execution_pending===action?'aria-busy="true"':''} ${compact&&action!=='auto'?extra.replace('title=','aria-description='):extra}>${compact&&action!=='auto'?icons[action==='start'?'playall':'pause']:t.execution_pending===action?(action==='stop'?'일시정지 확인 중…':'요청 중…'):text}</button>`;
+ return `<span class="bulk-execution" aria-label="${esc(t.execution_name)}">${button('start','전체 시작',`title="전체 시작 · 검색과 무관하게 요청 시점의 ${label} Task 전체와 필요한 미완료 선행을 시작합니다."`)}${button('stop','전체 일시정지',`title="전체 일시정지 · 이 ${label}의 Task 전체를 일시정지합니다.${scope==='project'?' 자동시작도 OFF로 바꿉니다.':''}"`)}${auto?button('auto','자동시작 '+(t.execution_control.auto_start?'ON':'OFF'),`aria-pressed="${!!t.execution_control.auto_start}" title="기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)"`):''}${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
 }
 function executionHint(t,tasks=[]) {
  const x=t.execution;
@@ -223,7 +306,7 @@ export function detailFacts(task) {
  const actions=taskExecution(task)+(!task.readonly && task.status==='blocked'?actionButton('재시도','retry'):'');
  const stage=task.status==='running' && task.stage?`<span class="chip mono">${esc(task.stage)} · r${esc(task.round)}</span>`:'';
  const done=task.status==='done'?`<span class="chip mono" title="${esc(task.merged_commit||'—')}">Commit ${esc((task.merged_commit||'').slice(0,12)||'—')}</span><span class="chip" title="${esc(stamp(task.updated_at))}">완료 ${esc(doneTime(task.updated_at))}</span>`:'';
- return `<div class="detail-context"><i class="dot ${esc(task.status)}"></i>${task.project_name?esc(task.project_name)+(task.readonly?(task.execution_control?.available?' · Task 실행 제어 · 기타 읽기 전용':' · 읽기 전용'):'')+' · ':''}<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt??'—'}</span>${done}${task.execution?`<span class="chip">${esc(executionHint(task))}</span>`:''}<span class="detail-actions">${actions}</span></div>`;
+ return `<div data-user class="detail-context"><i class="dot ${esc(task.status)}"></i>${task.project_name?esc(task.project_name)+(task.readonly?(task.execution_control?.available?' · Task 실행 제어 · 기타 읽기 전용':' · 읽기 전용'):'')+' · ':''}<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2 data-user>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">attempt ${task.attempt??'—'}</span>${done}${task.execution?`<span class="chip">${esc(executionHint(task))}</span>`:''}<span class="detail-actions">${actions}</span></div>`;
 }
 export function goalBoardTable() {
  return tableFrame('goals','goal-board');
@@ -235,11 +318,11 @@ export function goalGroup(g,folded,goals=[],goalPending=null) {
  const chip=g.stopped?'<span class="chip">종료됨</span>':'';
  const pending=goalPending?.goal===g.id?goalPending.action:'', start=pending?pending==='goal-start':g.stopped;
  const label=pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료');
- const action=g.execution?.contract===1?(['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui,false,true)):g.readonly || ['done','closed'].includes(g.status)?'':`<button class="goal-stop execution-icon ${start?'btn-accent':''}" aria-label="${esc([g.project_name,goalLabel(g,true),label].filter(Boolean).join(' · '))}" data-icon="${start?'play':'stop'}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${icons[start?'play':'stop']}</button>`;
- return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc([g.project_name,goalLabel(g,true)].filter(Boolean).join(' · '))}</strong>${goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project),'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
+ const action=g.execution?.contract===1?(['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui,false,true)):g.readonly || ['done','closed'].includes(g.status)?'':`<button data-user data-app-label="${esc(label)}" class="goal-stop icon-btn execution-icon ${start?'btn-accent':''}" aria-label="${esc([g.project_name,goalLabel(g,true),label].filter(Boolean).join(' · '))}" aria-description="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}" data-icon="${start?'play':'square'}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} >${icons[start?'play':'square']}</button>`;
+ return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}">${chevron(folded)}<strong data-user class="clip">${esc([g.project_name,goalLabel(g,true)].filter(Boolean).join(' · '))}</strong>${goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project),'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {
- return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
+ return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="@finished" aria-expanded="${!folded}">${chevron(folded)} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
 }
 export function goalTaskRow(t,tasks,control={},engine='running') {
  return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="status"><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span></span></td><td data-col="actions">${untilButton(t,control,engine)}</td></tr>`;
@@ -347,7 +430,7 @@ export function quotaCredits(value) {
 export function quotaDetails(q,selected) {
  if(q.kind==='api_key')return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong>${q.rank}. ${esc(q.name)}</strong>${accountBadge(q)}<small>API 크레딧</small></div>`;
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
- return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정 →</a></small>':''}<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>${quotaWindows(q)}<small class="quota-observed" title="${esc(stamp(q.observed_at))}">관측 ${relative(q.observed_at)}</small>${q.error?`<p class="warning" title="${esc(stamp(q.error_at))}">조회 오류 · ${esc(quotaName(q.error))}</p>`:''}</div>`;
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정</a></small>':''}<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>${quotaWindows(q)}<small class="quota-observed" title="${esc(stamp(q.observed_at))}">관측 ${relative(q.observed_at)}</small>${q.error?`<p class="warning" title="${esc(stamp(q.error_at))}">조회 오류 · ${esc(quotaName(q.error))}</p>`:''}</div>`;
 }
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
@@ -364,7 +447,7 @@ const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.g
 export function projects(d) {
  const rows=d.projects.map(p=>{
   const {done,total}=projectProgress({goals:d.goals.filter(g=>g.project===p.id)});
-  return `<tr><td><a href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td><td>${p.error?'—':`${done}/${total} <small>${total?Math.round(done/total*100):0}%</small>`}</td><td>${p.counts?.running??'—'}</td><td>${p.counts?p.counts.pending+p.counts.ready:'—'}</td><td><button data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</td></tr>`;
+  return `<tr><td><a data-user href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td><td>${p.error?'—':`${done}/${total} <small>${total?Math.round(done/total*100):0}%</small>`}</td><td>${p.counts?.running??'—'}</td><td>${p.counts?p.counts.pending+p.counts.ready:'—'}</td><td><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</td></tr>`;
  }).join('');
  const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.contract===1);
  return `${bulk?'<div class="table-scroll" tabindex="0" aria-label="프로젝트 표 가로 스크롤">':''}<table class="project-table${bulk?' bulk-project-table':''}"><thead><tr><th>프로젝트</th><th>경로</th><th>진행</th><th>실행</th><th>대기</th><th>상세</th></tr></thead><tbody>${rows}</tbody></table>${bulk?'</div>':''}`;
@@ -375,7 +458,7 @@ export function projectPanel(d,tab='goals') {
   const task=(d.goal_tasks||d.tasks||[]).find(t=>t.project===p.id && t.goal===g.id);
   return `<tr id="project-goal-${esc(g.id)}"><td>${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`;
  }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
- return `<h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
+ return `<h2 data-user>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
 export function goalIssueCard(g) {
  const link=g.issue_url, issue=g.issue ? (link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
@@ -388,9 +471,9 @@ export function doneTable(data,open=new Set(),order={sort:'completed',dir:'desc'
  const row=t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="goal">${grouped?'':goalCell(t)}</td><td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="attempt" class="mono">${t.attempt??'—'}</td><td data-col="commit" class="mono" title="${esc(t.merged_commit||'—')}">${esc((t.merged_commit||'').slice(0,12)||'—')}</td><td data-col="completed" class="muted" title="${esc(stamp(t.updated_at))}">${esc(doneTime(t.updated_at))}</td></tr>`;
  const rows=grouped?data.groups.map(g=>{
   const key=g.project+'/'+g.goal, expanded=open.has(key);
-  return `<tr class="group done-goal" data-done-goal="${esc(key)}" tabindex="0" role="button" aria-expanded="${expanded}"><td data-col="goal"><span aria-hidden="true">${expanded?'▾':'▸'}</span>${goalCell(g)}</td><td data-col="task">완료 ${g.count}개</td><td data-col="attempt" class="mono">${g.attempts}</td><td data-col="commit">—</td><td data-col="completed" title="${esc(stamp(g.completed_at))}">${esc(doneTime(g.completed_at))}</td></tr>`+(expanded?g.rows.map(row).join(''):'');
+  return `<tr class="group done-goal" data-done-goal="${esc(key)}" tabindex="0" role="button" aria-expanded="${expanded}"><td data-col="goal">${chevron(!expanded)}${goalCell(g)}</td><td data-col="task">완료 ${g.count}개</td><td data-col="attempt" class="mono">${g.attempts}</td><td data-col="commit">—</td><td data-col="completed" title="${esc(stamp(g.completed_at))}">${esc(doneTime(g.completed_at))}</td></tr>`+(expanded?g.rows.map(row).join(''):'');
  }).join(''):data.rows.map(row).join('');
- return `${count?tableFrame('done','',rows,order):empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total} ${grouped?'Goal':'Task'}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
+ return `${count?tableFrame('done','',rows,{...order,arrow:icons.down}):empty('완료한 Task가 없습니다.')}<div class="pager"><button class="small-label" id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total} ${grouped?'Goal':'Task'}</span><button class="small-label" id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
@@ -414,13 +497,13 @@ export function judgeUsage(j) {
 export function judgeLine(j) {
  if(!j)return '';
  const cap=j.cap?` / ${esc(j.cap)} · ${j.percent}%`:'';
- return `<div class="card" id="judge-line"><div class="row"><strong>Jev</strong><span class="badge ${j.status==='정상'?'':'warning'}">${esc(j.status)}</span></div><small>이번 달 ${esc(j.month.cost)} (추정)${cap}</small><a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></div>`;
+ return `<div class="card" id="judge-line"><div class="row"><strong>Jev</strong><span class="badge ${j.status==='정상'?'':'warning'}">${esc(j.status)}</span></div><small>이번 달 ${esc(j.month.cost)} (추정)${cap}</small><a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a></div>`;
 }
 export function goalOverview(g, selected, issueURL='') {
  const done=g.tasks.filter(t=>t.status==='done').length;
  const until=g.execution?.contract!==1 && !g.readonly && g.tasks.some(t=>!taskEnded(t)) && !['done','closed'].includes(g.status)?actionButton('이 Goal까지 실행','run-until',`data-target="${esc(g.id)}"`):'';
  const issue=g.issue?(/^https?:\/\//.test(issueURL)?`<a href="${esc(issueURL)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
- return `<h2>${esc(goalLabel(g,true))}</h2><div class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${done}/${g.tasks.length}</span>${until}${!['done','closed'].includes(g.status)?bulkExecution(g.execution_ui):''}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}" class="${selected===taskKey({...t,goal:g.id,project:g.project})?'selected':''}"><button data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section class="markdown">${md(g.design || g.spec)}</section>`;
+ return `<h2 data-user>${esc(goalLabel(g,true))}</h2><div data-user class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${done}/${g.tasks.length}</span>${until}${!['done','closed'].includes(g.status)?bulkExecution(g.execution_ui):''}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}" class="${selected===taskKey({...t,goal:g.id,project:g.project})?'selected':''}"><button data-user data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section data-user class="markdown">${md(g.design || g.spec)}</section>`;
 }
 export function taskOverview(t, goal) {
  return `<div id="overview-data">${taskOverviewData(t,goal)}</div>`;
@@ -430,10 +513,10 @@ export function taskOverviewData(t, goal={}) {
  const brief=t.brief || {why:goal.summary || goal.title || t.goal_title,what:t.title,how:'spec 원문 참고'}, run=t.runs.at(-1);
  const who='implementer가 구현하고 reviewer가 검토한다'+(run?` · ${run.stage} · round ${run.round} · ${run.status}`:' · run 없음');
  const when=`선행 ${links(t.before)} 다음 · 후행 ${links(t.after)} 전 · ${badge(t.status)} · attempt ${esc(t.attempt)}`;
- const where=`<code>theora/${esc(t.goal+'/'+t.id)}/a${esc(t.attempt)}</code> → <code>goal/${esc(t.goal)}</code><br>touches: ${esc((t.touches||[]).join(', '))}<br>merged_commit: <code>${esc(t.merged_commit)||'—'}</code>`;
+ const where=`<code>theora/${esc(t.goal+'/'+t.id)}/a${esc(t.attempt)}</code> <code>goal/${esc(t.goal)}</code><br>touches: ${esc((t.touches||[]).join(', '))}<br>merged_commit: <code>${esc(t.merged_commit)||'—'}</code>`;
  const rows=[['왜',mdInline(esc(brief.why))],['무엇을',mdInline(esc(brief.what))],['어떻게',mdInline(esc(brief.how))],['누가',esc(who)],['언제',when],['어디서',where]];
  const range=t.execution?`<section class="execution-range"><h3>시작 범위</h3><p>이 Task와 필요한 미완료 선행 Task 전체를 시작합니다. 종료는 이 Task만 대상으로 합니다.</p>${(t.execution_before||[]).map(dep=>taskLink({...dep,project:t.project})+badge(dep.status)).join(' ')||'미완료 선행 없음'}</section>`:'';
- return range+`<table class="task-brief"><tbody>${rows.map(([label,text])=>`<tr><th scope="row">${label}</th><td class="markdown">${text}</td></tr>`).join('')}</tbody></table><details><summary>완료 조건 · 변경 허용 경로 · spec 원문</summary><div class="markdown">${md(t.spec)}</div></details><div class="run-table"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
+ return range+`<table class="task-brief"><tbody>${rows.map(([label,text])=>`<tr><th scope="row">${label}</th><td data-user class="markdown">${text}</td></tr>`).join('')}</tbody></table><details><summary>완료 조건 · 변경 허용 경로 · spec 원문</summary><div data-user class="markdown">${md(t.spec)}</div></details><div class="run-table"><table><thead><tr>${['id','attempt','round','stage','status','failure','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[r.id,r.attempt,r.round,r.stage,r.status,r.failure,stamp(r.started_at),stamp(r.finished_at),r.uncached,r.output].map(x=>`<td>${esc(x)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 export function roleEntryBadge(accounts,provider,now=Date.now()) {
  const rows=accounts.filter(a=>a.provider===provider && a.connected);
@@ -455,7 +538,7 @@ export function modelWindow(models,value) {
  return value?Number((models[provider]||[]).find(m=>m.id===id)?.context_tokens||0):0;
 }
 export function modelMenu(name,value,models,shown=[],configured=new Set(),index=0,count=1) {
- const option=(key,label)=>`<button type="button" role="option" data-pick="${esc(key)}" aria-selected="${value===key}">${value===key?'✓ ':''}${label}</button>`;
+ const option=(key,label)=>`<button type="button" role="option" data-pick="${esc(key)}" aria-selected="${value===key}">${value===key?icons.check:''}${label}</button>`;
  const groups=['codex','claude','xai'].map(provider=>{
   const items=new Map((models[provider]||[]).map(m=>[m.id,m]));
   for(const key of [...configured,value])if(key.startsWith(provider+':') && !items.has(key.slice(provider.length+1)))items.set(key.slice(provider.length+1),{id:key.slice(provider.length+1),listed:false,context_tokens:0});
@@ -475,12 +558,12 @@ export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=fals
    return `<label title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${!shown.length||shown.includes(key)||used?'checked':''} ${used?'disabled':''}>${esc(m.id)}${newModels.has(key)?'<span class="badge">새 모델</span>':''}</label>`;
   }).join('')}</div></div>`;
  }).join('');
- return `<section class="shown-models" id="shown-models"><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length?shown.length+'개':'전부'} ▾</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden>${groups}<div class="menu-actions">${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div></div></div><small class="save-status"></small></div><p class="model-error"></p></section>`;
+ return `<section class="shown-models" id="shown-models"><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length?shown.length+'개':'전부'} ${icons.down}</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden>${groups}<div class="menu-actions">${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div></div></div><small class="save-status"></small></div><p class="model-error"></p></section>`;
 }
 export function roleEntry(name,r,index,count,models,accounts,shown=[],configured=new Set()) {
  const value=r.provider?r.provider+':'+r.model:'', codex=r.provider==='codex', tokens=Number(r.context_tokens||0);
  const field=!!value && (modelWindow(models,value)===0 || tokens>0);
- return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}" aria-label="fast mode" title="${codex?'fast mode':'fast는 Codex만'}" ${codex?'':'disabled'}>⚡</button><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ▾</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
+ return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}" aria-label="빠른 모드" title="${codex?'fast mode':'fast는 Codex만'}" ${codex?'':'disabled'}>${icons.zap}</button><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'} ${icons.down}</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><output>${esc(r.effort)}</output><input name="effort" aria-label="effort" type="range" min="0" max="0" value="0" data-current="${esc(r.effort)}"></label><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
 }
 export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
  const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',designer:'설계 채팅에서 초안 작성',briefer:'Telegram 브리핑',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기',retro:'운영 회고 · 모델의 끄기를 선택하면 끄기'};
@@ -500,7 +583,7 @@ export function accountRow(a,credits={}) {
  const tokenAt=String(a.expires_at??'');
  const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now();
  const tokenText=a.kind==='api_key'?'':tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${stamp(a.expires_at)})`:`토큰 만료 ${stamp(a.expires_at)}`;
- return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+↑↓"><td title="${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}"><strong>${a.rank}. ${esc(a.name||'계정 '+a.rank)}</strong>${accountBadge(a)}${a.kind==='api_key'?'<span class="chip">API 키</span>':''}${!a.connected?'<small>연결 안 됨</small>':''}<p class="error-text">${esc(a.error)}</p></td><td class="quota-use"></td><td class="account-detail">${accountDetail(a)}</td><td class="account-actions">${a.kind==='api_key'?'':`<label class="credit-toggle"><input type="checkbox" data-credits="${esc(a.key)}" ${credits[a.key]?'checked':''}> 한도 뒤 크레딧</label>`}${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
+ return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+위/아래"><td title="${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}"><strong>${a.rank}. ${esc(a.name||'계정 '+a.rank)}</strong>${accountBadge(a)}${a.kind==='api_key'?'<span class="chip">API 키</span>':''}${!a.connected?'<small>연결 안 됨</small>':''}<p class="error-text">${esc(a.error)}</p></td><td class="quota-use"></td><td class="account-detail">${accountDetail(a)}</td><td class="account-actions">${a.kind==='api_key'?'':`<label class="credit-toggle"><input type="checkbox" data-credits="${esc(a.key)}" ${credits[a.key]?'checked':''}> 한도 뒤 크레딧</label>`}${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
 }
 export function accountDetail(a) {
  const expired=Date.parse(a.subscription_until)<=Date.now();
@@ -521,7 +604,7 @@ export function accountGroups(data) {
 // judgeKeyCard stores the Jev key like the Telegram bot token (§17.42) and holds
 // the on/off toggle and key delete (§17.44); only key presence is shown.
 export function judgeKeyCard(j) {
- return `<div class="card" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><label class="credit-toggle"><input type="checkbox" data-judge-enabled ${j?.enabled?'checked':''}> 사용</label></div><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'저장됨':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔 →</a></p></div>`;
+ return `<div class="card" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><label class="credit-toggle"><input type="checkbox" data-judge-enabled ${j?.enabled?'checked':''}> 사용</label></div><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label>${actionButton('확인','judge-key')}${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'저장됨':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a></p></div>`;
 }
 export function budgetCard(budget) {
  if (!budget || budget.error) return `<div class="card budget-card"><h2>코드 예산</h2><p class="error-text">${esc(budget?.error||'예산 정보를 읽지 못했습니다.')}</p></div>`;
@@ -563,13 +646,13 @@ function compareCell(goal,c) {
  if(!c)return '–';
  const result=c.finished?`${badge(c.outcome)} r${c.rounds} · ${compareNumber(c.implement_uncached/1000)}k/${compareNumber(c.implement_output/1000)}k · ${compareNumber(c.wall_min)}m`:badge(c.status);
  const execution=c.attempt>1||c.execution>1||!c.finished?` · attempt ${c.attempt} · 실행 ${c.execution}`:'';
- return `<button data-task="${esc(goal+'/'+c.task)}">${result}${execution}${c.questions>0?' · ❓'+c.questions:''}</button>`;
+ return `<button data-task="${esc(goal+'/'+c.task)}">${result}${execution}${c.questions>0?' · 질문 '+c.questions:''}</button>`;
 }
 export function compareDialog(id) {
- return `<h2>비교 만들기</h2><form id="compare-form"><fieldset><label>id <input name="id" value="${esc(id)}" pattern="[a-z0-9-]{1,24}" maxlength="24" required></label><h3>arm</h3><div id="compare-arms"></div><button type="button" data-action="compare-arm-add">+ arm</button><h3>Task 선택 · <output id="compare-count">선택 0개</output></h3><input id="compare-search" aria-label="완료 Task 검색" placeholder="id · 제목 · spec 검색"><div id="compare-candidates"></div><button type="button" id="compare-more" data-action="compare-more" hidden>더 보기</button></fieldset><p id="compare-error" class="error-text" role="alert"></p><button type="submit" class="btn-accent">등록</button><button type="button" data-action="compare-cancel">취소</button></form>`;
+ return `<h2>비교 만들기</h2><form id="compare-form"><fieldset><label>id <input name="id" value="${esc(id)}" pattern="[a-z0-9-]{1,24}" maxlength="24" required></label><h3>arm</h3><div id="compare-arms"></div><button type="button" class="small-label" data-action="compare-arm-add">+ arm</button><h3>Task 선택 · <output id="compare-count">선택 0개</output></h3><input id="compare-search" aria-label="완료 Task 검색" placeholder="id · 제목 · spec 검색"><div id="compare-candidates"></div><button type="button" class="small-label" id="compare-more" data-action="compare-more" hidden>더 보기</button></fieldset><p id="compare-error" class="error-text" role="alert"></p><button type="submit" class="btn-accent">등록</button><button type="button" data-action="compare-cancel">취소</button></form>`;
 }
 export function compareArm(name,models={}) {
- return `<section class="card compare-arm" data-model=""><div class="row"><label>이름 <input name="arm" value="${esc(name)}" pattern="[a-z0-9]{1,12}" maxlength="12" required></label><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false">모델 선택 ▾</button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu('compare','',models)}</div></div><label>effort <select name="effort">${['low','medium','high'].map(e=>`<option ${e==='high'?'selected':''}>${e}</option>`).join('')}</select></label><button type="button" class="fast-toggle" aria-pressed="false" aria-label="fast mode" disabled>⚡</button><button type="button" data-action="compare-arm-delete">삭제</button></div></section>`;
+ return `<section class="card compare-arm" data-model=""><div class="row"><label>이름 <input name="arm" value="${esc(name)}" pattern="[a-z0-9]{1,12}" maxlength="12" required></label><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false">모델 선택 ${icons.down}</button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu('compare','',models)}</div></div><label>effort <select name="effort">${['low','medium','high'].map(e=>`<option ${e==='high'?'selected':''}>${e}</option>`).join('')}</select></label><button type="button" class="fast-toggle" aria-pressed="false" aria-label="빠른 모드" disabled>${icons.zap}</button><button type="button" data-action="compare-arm-delete">삭제</button></div></section>`;
 }
 export function compareCandidates(rows,selected) {
  return rows.map(t=>`<label class="row"><input type="checkbox" data-compare-source="${esc(taskKey(t))}" ${selected.has(taskKey(t))?'checked':''}><span>${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}/${esc(taskLabel(t))} · touches ${t.touches}</span></label>`).join('')||empty('비교 가능한 완료 Task가 없습니다');

@@ -99,7 +99,7 @@ func TestSettingsSecondNav(t *testing.T) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	settings := consoleTextSection(t, views, "export function settings", "\n}")
 	requireConsoleText(t, settings, "['accounts','Provider 계정']", "['roles','Role·모델']", "['notify','알림']", "class=\"settings-nav\"", "href=\"/settings/${key}\"", "settings-heading", ".theora/config/theora.json", "shownModelsCard(data.models", "roleCards(data.roles")
-	requireConsoleText(t, views, "provider-band", "data.login_error?.provider===provider", "error-text\" role=\"alert\"", "class=\"btn-accent\"", "btn-danger", "class=\"model-name\"", "class=\"model-menu\" role=\"listbox\"", "⚡", "${esc(r.model)||'모델 선택'} ▾", "effort-control", "+ 모델 추가", "role-inherited", "설정을 따름", "telegram-token")
+	requireConsoleText(t, views, "provider-band", "data.login_error?.provider===provider", "error-text\" role=\"alert\"", "class=\"btn-accent\"", "btn-danger", "class=\"model-name\"", "class=\"model-menu\" role=\"listbox\"", "icons.zap", "${esc(r.model)||'모델 선택'} ${icons.down}", "effort-control", "+ 모델 추가", "role-inherited", "설정을 따름", "telegram-token")
 	css := servedConsoleText(t, h, "/static/console.css")
 	requireConsoleText(t, css, "grid-template-columns:200px minmax(0,1fr)", ".role-grid{display:grid;grid-template-columns:1fr;max-width:560px;gap:16px}", "@container (width >= 900px){.role-grid{display:flex;flex-direction:row;max-width:1136px;gap:16px;align-items:flex-start}", ".role-grid .role{margin:0;border-radius:8px}", ".error-text", "text-transform:capitalize")
 	js := servedConsoleText(t, h, "/static/console.js")
