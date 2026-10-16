@@ -17,9 +17,8 @@ for(const at of [new Date(now-1).toISOString(),new Date(now).toISOString(),'',nu
  assert.match(html,/갱신 대기/);assert.match(html,/<span>—<\/span>/);assert.doesNotMatch(html,/리셋 지남|10\/15/);
 }
 const fresh=V.quotaWindows({windows:[{label:'5h',used_percent:12.8,resets_at:future}]},now);
-const date=new Date(future), pad=n=>String(n).padStart(2,'0');
-assert.ok(fresh.includes(`${pad(date.getMonth()+1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`));
-assert.match(fresh,/3시간 12분 후/);assert.match(fresh,/>13%/);assert.ok(fresh.includes(`title="${V.stamp(future)}"`));
+assert.ok(fresh.includes('data-tip="2026-10-16 00:12 KST"'));assert.ok(fresh.includes('tabindex="0"'));assert.ok(fresh.includes('datetime="'+future+'"'));
+assert.match(fresh,/3시간 12분 후/);assert.match(fresh,/>13%/);assert.ok(fresh.includes(`data-tip="${V.stamp(future)}"`));
 assert.match(V.quotaWindows({windows:[{label:'1주',used_percent:0,resets_at:new Date(now+1).toISOString()}]},now),/1분 이내 후/);
 // The settings table nests the shared reset representation under each window.
 assert.match(V.quotaCells({connected:true,windows:[{label:'5h',used_percent:1,resets_at:'2020-01-01T00:00:00Z'}]}),/리셋 지남/);

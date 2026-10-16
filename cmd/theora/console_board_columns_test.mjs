@@ -26,7 +26,7 @@ for(const t of rows.filter(t=>t.status!=='done')) {
  assert.equal(task.children[0].textContent,'T-'+t.seq);assert.equal(task.children[1].textContent,t.title);
  assert.equal(row.querySelector('.project-origin'),null);assert.ok(!row.textContent.includes('Alpha'));
  const stage=row.querySelector('[data-col="stage"]');assert.equal(stage.querySelector('.badge'),null);
- if(t.status==='running')assert.equal(stage.textContent,'implement · r2');
+ if(t.status==='running')assert.equal(stage.textContent,'구현 · 시도 0 · 검토 2회차');
  if(t.status==='pending')assert.match(stage.textContent,/선행 대기: T-531/);
  if(t.status==='blocked'){assert.ok(stage.querySelector('.blocked-mark'));assert.match(stage.textContent,/choose branch/);assert.doesNotMatch(stage.textContent,/second line/);}
  const button=row.querySelector('[data-action="task-execution"]');
@@ -68,7 +68,7 @@ assert.equal(detail.querySelector('[data-action="task-execution"]').textContent,
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
 assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
 await move('/projects');await flush();bulkIcons($('.project-table'));
-await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','Task','Attempt','Commit','완료']);
+await move('/done?project=A&view=tasks');await flush();headers('.done-table',['Goal','Task','시도','Commit','완료']);
 assert.equal($('.done-table td[data-col="task"]').children[0].textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');

@@ -106,10 +106,10 @@ func checkAccountRowAssets(t *testing.T, h http.Handler) {
 		"if (tab==='accounts') body=accountGroups(data)", "data.accounts.filter(a=>a.provider===provider)",
 		"accounts.map(a=>accountRow(a,data.credits))", "${a.rank}.", "${accountBadge(a)}",
 		"const attrs=`data-provider=\"${esc(a.provider)}\" data-account=\"${esc(a.key)}\"`", "[a.account_id,tokenText]", "플랜 ${esc(a.plan)}", "토큰 만료 ${stamp(a.expires_at)}", "다음 사용 때 갱신", "!tokenAt.startsWith('0001')", "aria-roledescription=\"드래그로 순서 변경 · Alt+위/아래\"",
-		"a.subscription_until?", "Date.parse(a.subscription_until)<=Date.now()", "${expired?'warning':''}", "구독 만료 ${esc(stamp(a.subscription_until))}",
-		"a.state==='active'?'사용 중'", "한도 소진", "stamp(a.until)", "a.state==='rejected'", "a.reason.split('\\n')[0]", "'대기'",
+		"a.subscription_until?", "Date.parse(a.subscription_until)<=Date.now()", "${expired?'warning':''}", "구독 만료 ${timeTag(a.subscription_until)}",
+		"a.state==='active'?'사용 중'", "한도 소진", "timeTag(a.until)", "a.state==='rejected'", "a.reason.split('\\n')[0]", "'대기'",
 		"actionButton('연결 해제','provider-disconnect',attrs+' class=\"btn-danger\"')", "actionButton('계정 추가','account-add'",
-		"data.login_error?.provider===provider", "role=\"alert\"", "esc(error.message)", "stamp(error.at)", "esc(a.error)")
+		"data.login_error?.provider===provider", "role=\"alert\"", "esc(error.message)", "timeTag(error.at)", "esc(a.error)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "JSON.stringify(data)", "{handle:'.provider-table tr[data-account]',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped}",
 		"[...d.list.querySelectorAll('tr[data-account]')].map(row=>row.dataset.account)", "post('/provider/order',{provider,accounts})", "await refresh(true)",
@@ -272,7 +272,7 @@ func quotaRowChoice(rows []consoleRow, provider string) string {
 func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "rows.filter(q=>q.provider===choice)", "exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]",
-		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}", "accountBadge({...q,reason:quotaName(q.reason)})", "quotaWindows(q)", "quotaName(q.plan)", "quotaCredits(q.credits)", "relative(q.observed_at)", "quotaName(q.error)", "quotaCells(q,credits)")
+		"data-quota=\"${esc(q.key)}\"", "${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}", "accountBadge({...q,reason:quotaName(q.reason)})", "quotaWindows(q)", "quotaName(q.plan)", "quotaCredits(q.credits)", "timeTag(q.observed_at)", "quotaName(q.error)", "quotaCells(q,credits)")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.quotaName(q.name,q.key)", "V.providerName(q.provider)",
 		"sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "accountQuotas()",

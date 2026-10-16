@@ -31,7 +31,7 @@ function chatBadge(c) {
  return `<span class="badge ${tone}">${V.esc(label)}</span>`;
 }
 function chatList(chats,id) {
- return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.relative(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
 function turnRequest(t,clock) {
  if(t.kind==='review'||t.kind==='revise') {

@@ -26,7 +26,7 @@ func designQueuePage(t *testing.T, h http.Handler) string {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
 	t.Cleanup(server.Close)
 	d := mustConsoleAsset(t, "design.js")
-	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V={icons:{panel:'panel',clip:'clip',send:'send',square:'square',zap:'zap',x:'x',down:'down'},esc:s=>String(s??''),md:s=>String(s),empty:s=>s,relative:()=>'',stamp:s=>s};", 1)
+	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V={icons:{panel:'panel',clip:'clip',send:'send',square:'square',zap:'zap',x:'x',down:'down'},esc:s=>String(s??''),md:s=>String(s),empty:s=>s,relative:()=>'',timeTag:()=>'',stamp:s=>s};", 1)
 	return designStreamDOM + d + `
  const base=` + strconv.Quote(server.URL) + `;
  const network=globalThis.fetch;

@@ -247,7 +247,7 @@ func assertShellChrome(t *testing.T, html string) {
 	if !strings.Contains(html, `id="quota-card"`) || !strings.Contains(html, "한도") {
 		t.Fatal("quota card")
 	}
-	for _, name := range []string{"Blocked", "Running", "Ready", "Pending"} {
+	for _, name := range []string{"막힘", "실행 중", "준비", "대기"} {
 		if !strings.Contains(html, name) {
 			t.Fatal("counter", name)
 		}

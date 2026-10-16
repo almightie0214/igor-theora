@@ -1,7 +1,7 @@
 // Screen-specific rows and groups stay in views.js; only the frame is shared.
 export const columns = {
  goal:{label:'Goal',width:240,min:120}, task:{label:'Task',min:200}, stage:{label:'진행',width:240,min:140},
- status:{label:'상태',width:220,min:140}, attempt:{label:'Attempt',width:80,min:64},
+ status:{label:'상태',width:220,min:140}, attempt:{label:'시도',width:80,min:64},
  commit:{label:'Commit',width:140,min:96}, completed:{label:'완료',width:115,min:90}, actions:{label:'',width:128,min:128}
 };
 export const maxWidth=1600;

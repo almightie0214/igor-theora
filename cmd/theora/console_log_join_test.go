@@ -331,8 +331,8 @@ func testConsoleModelRows(t *testing.T, script string) {
 	rows := consoleScriptRange(t, script, "function modelRow(", "function appendModelEvent(")
 	requireConsoleText(t, rows, "[pending.requestSeq,pending.seq]", "at:pending.at", "addEventUsage(line,pending)", "'(호출 '+pending.calls+'개)'", "section.modelData.pending=null", "usage.className='event-usage'", "usage.textContent=pending.usage", "usage.title=pending.usage_title")
 	heading := consoleScriptRange(t, script, "function paintRunHeading(", "function modelRow(")
-	requireConsoleText(t, heading, "header=section.modelData.header", "section.firstChild.textContent=header", "model.className='run-model'", "data.model+(data.effort?' · '+data.effort:'')", "section.firstChild.append(model)")
-	if strings.Index(heading, "section.firstChild.append(model)") < strings.Index(heading, "section.firstChild.textContent=header") {
+	requireConsoleText(t, heading, "header=section.modelData.header", "section.firstChild.innerHTML=V.esc(V.runHeading(header))", "model.className='run-model'", "data.model+(data.effort?' · '+data.effort:'')", "section.firstChild.append(model)")
+	if strings.Index(heading, "section.firstChild.append(model)") < strings.Index(heading, "section.firstChild.innerHTML=V.esc(V.runHeading(header))") {
 		t.Fatal("heading rewrite must keep model span")
 	}
 }

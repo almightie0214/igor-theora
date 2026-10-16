@@ -74,7 +74,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
 	table := consoleTextSection(t, views, "export function goalBoardTable()", "export async function boardGraph(")
-	requireConsoleText(t, table, "tableFrame('goals','goal-board')", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskCell(t)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`, "columnCount('goals')")
+	requireConsoleText(t, table, "tableFrame('goals','goal-board')", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${progress(g.total,g.done)}", `data-goal-group="@finished"`, "끝난 Goal", "taskCell(t)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`, "columnCount('goals')")
 	requireConsoleText(t, mustConsoleAsset(t, "table.js"), "goals:['task','status','actions']")
 	fold := consoleTextSection(t, js, "function goalFold(", "function boardFocus(")
 	requireConsoleText(t, fold, "state.goalFolds.get(V.goalKey(g)) ?? ['done','closed'].includes(g.status)")

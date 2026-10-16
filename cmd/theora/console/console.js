@@ -350,7 +350,7 @@ function header(d) {
  $('engine').title='운영 대상 · '+d.project.name;
  for (const key of ['blocked','running','ready','pending']) {
   const node=document.querySelector(`#counts [data-count="${key}"] strong`);
-  if (node) node.textContent=d.counts[key];
+  if (node) {node.textContent=d.counts[key];document.querySelector(`#counts [data-count="${key}"] .name`).textContent=V.statusName(key);}
  }
  $('done-count').textContent=d.counts.done;
  const e=d.engine;
@@ -423,16 +423,18 @@ function bindHalt() {
 }
 const inboxTitle=n=>{
  const text=String(n.title||''),prefix={structure:'📐 ',run_request:'🔧 ',decision:'🧭 ',engine_stopped:'🛑 '}[n.kind];
- return prefix&&text.startsWith(prefix)?text.slice(prefix.length):text;
+ const title=prefix&&text.startsWith(prefix)?text.slice(prefix.length):text;
+ if(n.kind==='maestro'&&title==='Maestro')return V.roleName('maestro');
+ return n.kind==='decision'?title.replace(/^(Maestro|Designer|Implementer|Reviewer|Briefer|Curator|Retro)(?= 결정| 판단)/i,name=>V.roleName(name.toLowerCase())):title;
 };
 function paintInbox(d) {
- const kinds={needs_input:'질문',blocked:'blocked',maestro:'Maestro 결정',decision:'Maestro 결정',structure:'구조 검토',retro:'자가개선',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
+ const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',structure:'구조 검토',retro:'자가개선',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
  $('inbox-count').textContent=d.inbox.length;
  const items=d.inbox.map(n=>{
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
   const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||inboxTitle(n)})):V.esc(inboxTitle(n));
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
-  const text=`<span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span data-user class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
+  const text=`<span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span data-user class="inbox-body">${body}</span><small class="inbox-time">${V.timeTag(n.at)}</small>`;
   if (n.kind==='run_request') return `<div class="inbox-item"><strong data-user>${V.esc(inboxTitle(n))}</strong><pre data-user><code>${V.esc(n.argv)}</code></pre><pre data-user>${V.esc(n.text)}</pre>${[true,false].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}"`)).join('')}</div>`;
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.kind==='structure') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
@@ -913,7 +915,7 @@ function syncRoleCards() {
  for(const card of document.querySelectorAll('.role')) {
   const name=card.dataset.role, parent=state.settings.roles_inherited?.[name];
   const follows=parent && card.dataset.edited!=='true';
-  card.querySelector('.role-inherited').textContent=follows?parent+' 설정을 따름':'';
+  card.querySelector('.role-inherited').textContent=follows?V.roleName(parent)+' 설정을 따름':'';
   if(follows){card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');bindRoleEntries(card);}
   for(const entry of card.querySelectorAll('.role-entry')) {
    const r=selectedModel(entry);
@@ -1210,8 +1212,8 @@ function logPair(section,e) {
 }
 function paintRunHeading(section,header=section.modelData.header) {
  const data=section.modelData;data.header=header;
- section.firstChild.textContent=header;
- if(data.model){const model=document.createElement('span');model.className='run-model';model.textContent=' · '+data.model+(data.effort?' · '+data.effort:'');section.firstChild.append(model);}
+ section.firstChild.innerHTML=V.esc(V.runHeading(header)).replace(/^(run \d+ )([^ ]+)( · )/,'$1<span data-user>$2</span>$3');
+ if(data.model){const model=document.createElement('span');model.className='run-model';model.setAttribute('data-user','');model.textContent=' · '+data.model+(data.effort?' · '+data.effort:'');section.firstChild.append(model);}
 }
 function modelRow(section,pending,key,text) {
  const line=drawLogRow(section,{kind:'model_response',label:'모델',at:pending.at,text,more:true,seq:pending.seq},false,key);

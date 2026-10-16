@@ -648,7 +648,7 @@ func TestConsoleCompareViews(t *testing.T) {
 	list := consoleTextSection(t, views, "export function compareList(", "export function compareReport(")
 	requireConsoleText(t, list, "actionButton('비교 만들기','compare-new'", `class="btn-accent"`, "비교가 없습니다", "c.pairs", "compareProgress(c.tasks)", "s.passed", "s.n", `data-compare="${esc(c.id)}"`)
 	report := consoleTextSection(t, views, "export function compareReport(", "function compareCell(")
-	for _, header := range []string{"arm", "attempt", "passed", "r1 PASS", "라운드 평균", "impl uncached", "impl output", "wall 평균", "findings"} {
+	for _, header := range []string{"arm", "시도", "passed", "r1 PASS", "라운드 평균", "impl uncached", "impl output", "wall 평균", "findings"} {
 		requireConsoleText(t, report, "'"+header+"'")
 	}
 	requireConsoleText(t, report, "data.summary.map", "s.n?", "s.r1_pass_rate*100", "s.rounds_mean", "s.implement_uncached", "s.implement_output", "s.wall_mean_min==null", "s.findings")

@@ -407,17 +407,21 @@ async function checkDoneDisplay(width) {
  try {api=await (await w().fetch(path)).json();}finally {w().fetch=original;}
  check(refreshed&&!row.isConnected,'checkDoneClickAfterRefresh did not cross a list replacement');
  check(api.goal===key.split('/')[1]&&api.id===key.split('/')[2],'task API returned another target');
- const date=new Date(api.updated_at),pad=n=>String(n).padStart(2,'0');
- const expected=(date.getFullYear()===new Date().getFullYear()?'':date.getFullYear()+'/')+pad(date.getMonth()+1)+'/'+pad(date.getDate())+' '+pad(date.getHours())+':'+pad(date.getMinutes());
+ const date=new Date(api.updated_at);
+ const expected=$('.done-table tr[data-task] td[data-col="completed"]').textContent;
+ check(/^(방금|\d+분 전|\d+시간(?: \d+분)? 전|\d+일 전)$/.test(expected),'not Korean relative completion');
+ const absolute=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(date)+' KST';
  function cells() {
   for(const id of ['attempt','commit','completed'])check($('.done-table tr[data-task] td[data-col="'+id+'"]'),'missing column '+id);
   check($('.done-table tr[data-task] td[data-col="attempt"]').textContent===String(api.attempt),'attempt changed');
   check($('.done-table tr[data-task] td[data-col="commit"]').textContent===api.merged_commit.slice(0,12),'commit changed');
-  check($('.done-table tr[data-task] td[data-col="completed"]').textContent===expected,'not local absolute completion');
+  const cell=$('.done-table tr[data-task] td[data-col="completed"]'),time=cell.querySelector('time');
+  check(cell.textContent===expected,'relative completion changed');check(time&&Date.parse(time.dateTime)===date.getTime()&&time.tabIndex===0&&time.dataset.tip===absolute,'completion time semantics/KST');
+  time.focus({preventScroll:true});check($('#control-tip').textContent===absolute&&!$('#control-tip').hidden,'completion focus absolute tooltip');time.blur();
  }
  function facts() {
   const text=$('#detail-facts').textContent;
-  for(const value of ['done','attempt '+api.attempt,'Commit '+api.merged_commit.slice(0,12),'완료 '+expected])check(text.includes(value),'detail missing '+value);
+  for(const value of ['완료','시도 '+api.attempt,'Commit '+api.merged_commit.slice(0,12),'완료 '+expected])check(text.includes(value),'detail missing '+value);
  }
  cells();const clicked=clickDoneTarget(key);await wait(()=>$('#detail-facts h2'));facts();cells();
  check(clicked.isConnected&&clicked.dataset.task===key&&clicked.classList.contains('selected'),'refreshed click selected another task');
@@ -433,7 +437,7 @@ async function checkDoneDisplay(width) {
  check(closed.pathname==='/done','not done list');cells();
  const wrap=$('.table-scroll');wrap.scrollLeft=wrap.scrollWidth;
  if(width===390)check(wrap.scrollLeft>0,'narrow done table inaccessible');
- return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM Goal title Enter/Space/click then consecutive keys, changed SSE retains Goal focus; selected/expanded/direct detail reload/closed; absolute completion and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft,checkDoneClickAfterRefresh:{detached:!row.isConnected,sameKey:clicked.dataset.task===key,detail:api.id},checkDoneClickRejectsWrongTarget:rejected}];
+ return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM Goal title Enter/Space/click then consecutive keys, changed SSE retains Goal focus; selected/expanded/direct detail reload/closed; relative completion, focusable KST tooltip and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft,checkDoneClickAfterRefresh:{detached:!row.isConnected,sameKey:clicked.dataset.task===key,detail:api.id},checkDoneClickRejectsWrongTarget:rejected}];
  }
 }
 async function checkProjectBoard(width) {

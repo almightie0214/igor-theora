@@ -27,7 +27,7 @@ func TestConsoleClockFormat(t *testing.T) {
 		}
 	}
 	formats := consoleTextSection(t, a["views.js"], "const pad", "export const taskKey")
-	requireConsoleText(t, formats, "padStart(2,'0')", "getHours()", "getMinutes()", "getSeconds()", "getFullYear()", "getMonth()+1", "getDate()", "padStart(4,'0')", "startsWith('0001')", "Number.isFinite(date.getTime())", "export function clock(at)", "export function stamp(at)", "hourMinute(date)", "'—'")
+	requireConsoleText(t, formats, "padStart(2,'0')", "getHours()", "getMinutes()", "getSeconds()", "getUTCFullYear()", "getUTCMonth()+1", "getUTCDate()", "padStart(4,'0')", "startsWith('0001')", "Number.isFinite(date.getTime())", "export function clock(at)", "export function stamp(at)", "hourMinute(date)", "'—'")
 	requireConsoleText(t, a["console.js"], `<time title="${V.esc(V.stamp(e.at))}">`+"${e.more?`<span class=\"event-arrow chevron folded\">${V.icons.down}</span>`:''}"+`${V.clock(e.at)}</time>`)
 	timeRule := consoleTextSection(t, a["console.css"], ".event time{", "}")
 	requireConsoleText(t, timeRule, "white-space:nowrap", "monospace", "tabular-nums")
@@ -110,14 +110,14 @@ func TestQuotaResetText(t *testing.T) {
 	t.Parallel()
 	a := polishAssets(t)
 	views := a["views.js"]
-	reset := consoleTextSection(t, views, "export function resetText", "export const taskKey")
-	requireConsoleText(t, reset, "if (!date) return '—'", "seconds<=0", "리셋 지남 · ${absolute}", "seconds/86400", "seconds%86400/3600", "seconds%3600/60", "1분 이내", "${days}일", "${hours}시간", "${minutes}분", "`${left} 후 · ${absolute}`", "getMonth()+1", "getDate()", "hourMinute(date)")
-	requireConsoleText(t, consoleTextSection(t, views, "export function quotaCells", "const projectProgress"), "resetText(w.resets_at)")
+	reset := consoleTextSection(t, views, "export const resetText", "export const taskKey")
+	requireConsoleText(t, reset, "리셋 지남", "relative(at,now)")
+	requireConsoleText(t, consoleTextSection(t, views, "export function quotaCells", "const projectProgress"), "timeTag(w.resets_at,Date.now(),resetText(w.resets_at))")
 	requireConsoleText(t, consoleTextSection(t, views, "export function quotaWindows", "export function accountBadge"), "quotaReset(w.resets_at,now)")
 	details := consoleTextSection(t, views, "export function quotaDetails", "export const providerName")
 	requireConsoleText(t, details, "quotaWindows(q)")
 	if strings.Contains(details, "w.resets_at") || strings.Contains(views, "리셋 ${relative(") {
-		t.Fatal("duplicate or relative-only reset text")
+		t.Fatal("duplicate reset text")
 	}
 }
 

@@ -42,7 +42,7 @@ func TestProjectsGoalRowsShowSummary(t *testing.T) {
 	}
 	views := servedConsoleText(t, h, "/static/views.js")
 	panel := consoleTextSection(t, views, "export function projectPanel", "export function goalIssueCard")
-	requireConsoleText(t, panel, "goalLabel(g,true)", "g.summary || g.id", "badge(g.status)", "${g.done}/${g.total}", "data-project-tab=\"goals\"", "목표", "개요", "goalIssueCard(g)", "p.path", "p.branch", "/.theora/config/theora.json")
+	requireConsoleText(t, panel, "goalLabel(g,true)", "g.summary || g.id", "badge(g.status)", "${progress(g.total,g.done)}", "data-project-tab=\"goals\"", "목표", "개요", "goalIssueCard(g)", "p.path", "p.branch", "/.theora/config/theora.json")
 	js := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, js, "projectOpen:true", "Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기", "V.actionButton('Goal 추가','goal-add')", "V.projectPanel(data,state.projectTab)", "state.projectTab=projectTab.dataset.projectTab")
 }

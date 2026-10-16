@@ -274,9 +274,9 @@ func TestConsoleRunControlOutsideScopeStage(t *testing.T) {
 	held := consoleTextSection(t, views, "function heldRun(", "\nfunction ")
 	requireConsoleText(t, held, "engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))")
 	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
-	requireConsoleSequence(t, hint, "if(heldRun(t,control,engine))return '멈춤 · 시작하면 이어 감'", "if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`")
+	requireConsoleSequence(t, hint, "if(heldRun(t,control,engine))return '멈춤 · 시작하면 이어 감'", "if (t.status==='running') hint = `${stageName(t.stage) || '단계 대기'} · ${processText(t.attempt,t.round)}`")
 	// Both the Task board and Goal table must consume this shared hint.
-	requireConsoleText(t, views, "const hint=taskHint(t,tasks,control,engine)", "${clipped(taskHint(t,tasks,control,engine),'subtext')}")
+	requireConsoleText(t, views, "const hint=taskHint(t,tasks,control,engine)", "${clipped(taskHint(t,tasks,control,engine),'subtext',t.status==='blocked')}")
 }
 
 func TestConsoleRunControlScript(t *testing.T) {

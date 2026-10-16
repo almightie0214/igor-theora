@@ -147,8 +147,46 @@ async function focusTips(){
   button.blur();
  }
 }
+const englishWords=/\b(Blocked|Running|Ready|Pending|Done|paused|waiting|active|stopping|unselected|Implementer|Reviewer|Maestro|Briefer|Designer|Curator|Retro)\b/i;
+function wordRules(){
+ const labels='table,#counts,.badge,.chip,.detail-state,.run-heading,.run-nested-heading,.role h2,.role-inherited,.inbox-kind';
+ for(const el of all(labels).filter(visible)){
+  const copy=el.cloneNode(true);copy.querySelectorAll('[data-user],code,pre,.error-text').forEach(node=>node.remove());
+  const walker=d().createTreeWalker(copy,w().NodeFilter.SHOW_TEXT),texts=[];
+  while(walker.nextNode())texts.push(walker.currentNode.textContent);
+  if(!el.closest('[data-user]'))check(!englishWords.test(texts.join(' ')),selector(el)+' English state/role: '+texts.join(' '));
+ }
+ const relativeText=/^(?:관측 |완료 )?(?:방금|\d+분(?: 이내)? (?:전|후)|\d+시간(?: \d+분)? (?:전|후)|\d+일 (?:전|후))$/;
+ for(const el of all('body *').filter(el=>visible(el)&&!el.children.length&&!el.closest('[data-user],#control-tip'))){
+  if(relativeText.test(el.textContent.trim()))check(el.matches('time[datetime][data-tip][tabindex="0"]'),selector(el)+' relative time semantics');
+ }
+ for(const el of all('time[data-tip]').filter(visible)){
+  check(el.hasAttribute('datetime')&&Number.isFinite(Date.parse(el.dateTime)),selector(el)+' invalid datetime');
+  equal(el.getAttribute('tabindex'),'0',selector(el)+' time focus');
+  const parts=new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(new Date(el.dateTime));
+  equal(el.dataset.tip,parts+' KST',selector(el)+' absolute KST');
+  el.focus({preventScroll:true});check(d().activeElement===el,selector(el)+' time focus failed');
+  const tip=$('#control-tip');check(tip&&visible(tip),selector(el)+' absolute tooltip hidden');equal(tip.textContent,parts+' KST',selector(el)+' absolute tooltip');el.blur();
+  const address=w().location.href;
+  el.dispatchEvent(new (w().PointerEvent)('pointerdown',{bubbles:true,pointerType:'touch'}));el.click();
+  check(d().activeElement===el&&el.isConnected&&w().location.href===address,selector(el)+' timestamp tap activated container');
+  check(visible(tip),selector(el)+' tap tooltip hidden');equal(tip.textContent,parts+' KST',selector(el)+' tap absolute tooltip');el.blur();
+ }
+ const roles={designer:'설계자',implementer:'구현자',reviewer:'검토자',maestro:'조율자',briefer:'보고자',curator:'정리자',retro:'회고자'};
+ for(const el of all('.role[data-role]').filter(visible))equal(el.querySelector('h2').textContent,roles[el.dataset.role],selector(el)+' Korean role');
+ for(const el of all('td,.count').filter(visible))equal(w().getComputedStyle(el).fontVariantNumeric,'tabular-nums',selector(el)+' numeric alignment');
+}
+function wordDetectors(){
+ const el=d().createElement('span');el.className='badge';el.textContent='Blocked';d().body.append(el);
+ try{rejects(wordRules,'English state detector','English state/role');el.setAttribute('data-user','');wordRules();}finally{el.remove();}
+ const stage=all('td[data-col=stage] .subtext:not([data-user])').find(visible);check(stage,'generated stage fixture missing');const text=stage.textContent;
+ try{stage.textContent='Running';rejects(wordRules,'generated stage detector','English state/role');}finally{stage.textContent=text;}
+ const time=d().createElement('span');time.textContent='3분 전';d().body.append(time);
+ try{rejects(wordRules,'relative element detector','relative time semantics');}finally{time.remove();}
+ metrics.push('English generated state rejected; user original retained; relative time KST focus checked on each screen');
+}
 async function controlsAndStates(){
- iconRules();await focusTips();
+ iconRules();wordRules();await focusTips();
  for(const button of all('.compose-row button,[data-action="inbox-dismiss-all"]').filter(visible)){
   check(button.matches('.small-label'),selector(button)+' missing small-label');
   const style=w().getComputedStyle(button);equal(button.getBoundingClientRect().height,24,selector(button)+' small-label height');
@@ -301,7 +339,7 @@ async function scan(){
   d().documentElement.dataset.theme=theme;
   // Let color transitions finish; scans must observe stable computed values.
   await transitions();
-  tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();await tipEvents();}screens++;
+  tokens();await controlsAndStates();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
  }
 }
 async function visit(path,ready,prepare=()=>{}){
@@ -339,6 +377,7 @@ try{
  await visit('/projects','#page-detail-body [data-project-tab]');
  await tab('[data-project-tab=overview]','#page-detail-body .overview-values');
  await visit('/usage','.usage-table');
+ $('[data-usage=stage]').click();await wait(()=>$('.usage-table th')?.textContent==='역할');await scan();
  await visit('/compare','tr[data-compare]');
  await visit('/compare/report/standard','.compare-arm-chip');
  const source=$('button[data-task="source/one"] [data-user]');check(source&&source.textContent.includes('🧪 비교 원본'),'compare source emoji must remain user data');

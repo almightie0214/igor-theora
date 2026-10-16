@@ -95,13 +95,13 @@ async function checkDOM(source,width) {
  check(button('matrix/active').getAttribute('aria-label').includes('일시정지'),'missing stop progress');
  await original('/fixture/finish');
  await wait(()=>!button('matrix/active')?.disabled && button('matrix/active')?.dataset.executionAction==='start');
- check(row('matrix/active').textContent.includes('paused'),'actual stop did not display paused');
+ check(row('matrix/active').textContent.includes('일시정지'),'actual stop did not display paused');
  // Failure stays beside the target through fresh snapshots, not a global success.
  fail=true;button('matrix/pauseoff').click();
  await wait(()=>row('matrix/pauseoff')?.querySelector('.error-text')&&!button('matrix/pauseoff').disabled);
  check(button('matrix/pauseoff').dataset.executionAction==='start','failed generation request changed selection');
  button('matrix/pauseoff').click();await wait(()=>button('matrix/pauseoff')?.dataset.executionAction==='stop'&&!button('matrix/pauseoff').disabled);
- check(row('matrix/pauseoff').textContent.includes('paused'),'selected paused task shown as running');
+ check(row('matrix/pauseoff').textContent.includes('일시정지'),'selected paused task shown as running');
  button('matrix/pauseoff').click();await wait(()=>button('matrix/pauseoff')?.dataset.executionAction==='start'&&!button('matrix/pauseoff').disabled);
  // Delay an already-consumed command reply, navigate away to another source,
  // and ensure it cannot render its reply snapshot or error into that source.
@@ -188,7 +188,7 @@ async function checkBulkDOM(source,width) {
  // while other tasks are still selected/running. The two bulk buttons remain.
  await click(task('matrix/pauseoff'));await wait(()=>task('matrix/pauseoff')?.dataset.executionAction==='start'&&!task('matrix/pauseoff').disabled);
  await click(project('start'));await wait(()=>idle() && task('matrix/pauseoff')?.dataset.executionAction==='stop');
- check(row('matrix/pauseoff').textContent.includes('paused'),'selected paused inflated to running');
+ check(row('matrix/pauseoff').textContent.includes('일시정지'),'selected paused inflated to running');
  await click(project('auto'));await wait(()=>idle() && project('auto').textContent.includes('ON'));
  check(writes.at(-1).body.enabled===true,'auto request lost enabled');
  await click(project('stop'));await wait(()=>project('stop')?.disabled && reads.some(p=>p==='/api/project-board?project='+source));

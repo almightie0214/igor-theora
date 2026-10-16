@@ -54,7 +54,7 @@ func TestSettingsDesignerRoleCard(t *testing.T) {
 	}
 	views := servedConsoleText(t, h, "/static/views.js")
 	cards := consoleTextSection(t, views, "export function roleCards(", "export function telegramState(")
-	requireConsoleText(t, cards, "Designer — 설계 채팅", "designer:'설계 채팅에서 초안 작성'", "const left=['implementer','maestro','designer'], right=['reviewer','briefer']")
+	requireConsoleText(t, cards, "${roleName(name)}", "designer:'설계 채팅에서 초안 작성'", "const left=['implementer','maestro','designer'], right=['reviewer','briefer']")
 	if strings.Contains(consoleTextSection(t, views, "export const offRoles", "export function"), "designer") {
 		t.Fatal("designer may not be turned off")
 	}

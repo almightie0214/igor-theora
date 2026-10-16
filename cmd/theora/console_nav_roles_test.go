@@ -32,7 +32,7 @@ func TestConsoleNavigateRoleInheritance(t *testing.T) {
 	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadBudget(")
 	requireConsoleSequence(t, view, "else if(redraw)paintSettings(state.settings)", "$('content').innerHTML=V.settings(data,")
 	views := mustConsoleAsset(t, "views.js")
-	requireConsoleText(t, views, "roleCards(data.roles,data.models,data.roles_inherited", "${inherited[name]?esc(inherited[name])+' 설정을 따름':''}")
+	requireConsoleText(t, views, "roleCards(data.roles,data.models,data.roles_inherited", "${inherited[name]?esc(roleName(inherited[name]))+' 설정을 따름':''}")
 }
 
 func TestConsoleRoleInheritanceAfterSave(t *testing.T) {
