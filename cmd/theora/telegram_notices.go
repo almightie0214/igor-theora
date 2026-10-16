@@ -141,6 +141,13 @@ func telegramCurrentMaestro(ctx context.Context, s *store.Store, n store.Maestro
 		if err != nil || !current {
 			return nil, err
 		}
+		sent, err := s.HasTelegramMessage(ctx, fmt.Sprintf("input:%s/%s:%d", n.Task.GoalID, n.Task.ID, n.RunID))
+		if err != nil {
+			return nil, err
+		}
+		if sent {
+			n.Action = "" // Omit only the escalate; keep any limit notice.
+		}
 	}
 	return telegramMaestroNotices(n, task), nil
 }
@@ -199,8 +206,14 @@ func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, r
 			return nil, err
 		}
 	}
+	var last int64
+	for _, r := range runs {
+		if r.ID > last {
+			last = r.ID
+		}
+	}
 	var escalated string
-	if maestro.Action == "escalate" {
+	if maestro.Action == "escalate" && maestro.RunID == last {
 		escalated = maestro.Text
 	}
 	return []telegramNotice{telegramTaskNotice(task, runs, escalated)}, nil

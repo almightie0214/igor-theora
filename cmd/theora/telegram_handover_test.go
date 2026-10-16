@@ -69,6 +69,8 @@ func TestTelegramWaitsForMaestroHandover(t *testing.T) {
 	t.Run("needs_input without maestro", telegramWaitsNeedsInput)
 	t.Run("needs_input answer", telegramWaitsAnswer)
 	t.Run("needs_input escalate", telegramWaitsEscalate)
+	t.Run("needs_input escalate answered outside Telegram", telegramWaitsOutsideAnswer)
+	t.Run("needs_input limit after older escalate", telegramWaitsOlderEscalate)
 	t.Run("blocked without maestro", telegramWaitsBlocked)
 	t.Run("blocked retry", telegramWaitsRetry)
 	t.Run("blocked escalate", telegramWaitsBlockedEscalate)
@@ -116,7 +118,7 @@ func telegramWaitsEscalate(t *testing.T) {
 	if err := b.notify(ctx, s); err != nil || len(api.sends) != 0 {
 		t.Fatal(err, api.sends)
 	}
-	telegramEscalate(t, s)
+	maestro := telegramEscalate(t, s)
 	if err := b.notify(ctx, s); err != nil {
 		t.Fatal(err)
 	}
@@ -126,6 +128,22 @@ func telegramWaitsEscalate(t *testing.T) {
 	}
 	m := &telegramMessage{Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &telegramMessage{ID: question}}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+	telegramCheckHumanAnswer(t, s, ref, id)
+	for range 2 {
+		if err := b.notify(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if telegramSent(api, "🧭 g/t") {
+		t.Fatal(api.sends)
+	}
+	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", maestro)); err != nil || yes {
+		t.Fatal(yes, err)
+	}
+}
+
+func telegramCheckHumanAnswer(t *testing.T, s *store.Store, ref graph.TaskRef, id int64) {
+	ctx := context.Background()
 	task, err := s.Task(ctx, ref)
 	if err != nil || task.Status != graph.ReadyStatus {
 		t.Fatal(task, err)
@@ -133,6 +151,89 @@ func telegramWaitsEscalate(t *testing.T) {
 	events, err := s.Events(ctx, id)
 	if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) || !strings.Contains(events[0].Payload, "A로 진행") {
 		t.Fatal(events, err)
+	}
+}
+
+func telegramWaitsOutsideAnswer(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ref, _ := telegramAsked(t, s)
+	maestro := telegramEscalate(t, s)
+	ctx := context.Background()
+	if err := b.notify(ctx, s); err != nil || len(api.sends) != 1 {
+		t.Fatal(err, api.sends)
+	}
+	telegramCheckQuestion(t, s, api, "사람 선택", maestro)
+	if err := s.Answer(ctx, ref, "A로 진행", "human"); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := b.notify(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(api.sends) != 1 || telegramSent(api, "🧭 g/t") {
+		t.Fatal(api.sends)
+	}
+	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", maestro)); err != nil || yes {
+		t.Fatal(yes, err)
+	}
+}
+
+func telegramWaitsOlderEscalate(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ref, _ := telegramAsked(t, s)
+	telegramEscalate(t, s)
+	ctx := context.Background()
+	if err := s.Answer(ctx, ref, "A로 진행", "human"); err != nil {
+		t.Fatal(err)
+	}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	id := seedRun(t, s, "implement", 1)
+	if err := s.FinishRun(ctx, id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "B 질문", MaxAttempts: 1})
+	if err := s.AppendEvent(ctx, id, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.notify(ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	telegramCheckQuestion(t, s, api, "B 질문", id)
+	if strings.Contains(api.sends[0]["text"].(string), "사람 선택") {
+		t.Fatal(api.sends)
+	}
+}
+
+func TestTelegramAskedEscalateKeepsLimit(t *testing.T) {
+	t.Parallel()
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ref, blocking := telegramAsked(t, s)
+	maestro := telegramEscalate(t, s)
+	ctx := context.Background()
+	if err := b.notify(ctx, s); err != nil || len(api.sends) != 1 {
+		t.Fatal(err, api.sends)
+	}
+	telegramCheckQuestion(t, s, api, "사람 선택", maestro)
+	if err := s.Answer(ctx, ref, "A로 진행", "human"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, blocking, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := b.notify(ctx, s); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(api.sends) != 2 || !telegramSent(api, "🧭 g/t Maestro 한도 도달") || telegramSent(api, "🧭 g/t\n") {
+		t.Fatal(api.sends)
+	}
+	if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", maestro)); err != nil || yes {
+		t.Fatal(yes, err)
 	}
 }
 
