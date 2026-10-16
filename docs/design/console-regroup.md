@@ -267,10 +267,13 @@ brief — 왜: 상태별 표에 상태가 두 번 나오고 쓰지 않는 열이
 - `cmd/theora/console_toast_test.go`
 - `cmd/theora/console_engine_menu_test.mjs`
 - `cmd/theora/console_flat_edges_test.go`
+- `cmd/theora/console_restart_test.mjs`
 - `docs/core/design/17-11-console.md`
 - `docs/core/design/17-24-console-layout.md`
 
 touches: `cmd/theora/console/console.css`. deps: 없음.
+
+상담 결정 (2026-10-16): `console-regroup/flat-edges`의 토스트 첫 자식 종류 점 추가 뒤 기존 재시작 테스트가 닫기 버튼을 `children[1]`로 찾다가 TypeError로 실패했다. §0(4-3)의 닫기·수명 유지 계약을 계속 검사하도록 `cmd/theora/console_restart_test.mjs`의 기존 32행 `keyed('rebuild').children[1].onclick()`만 `keyed('rebuild').querySelector('.toast-close').onclick()`으로 바꾼다. 이 파일의 추가 허용은 이 선택자 한 곳에 한정한다. 단언·기대값·5000ms 검사·timeout과 첫 자식 종류 점 계약은 유지하며 테스트 삭제·건너뛰기·오류 무시는 금지한다. 테스트 파일이므로 production 파일 목록인 touches에는 추가하지 않는다. endpoint의 일시적 실패는 이번 승인 범위가 아니며 재발 시 실제 실패 증거로 별도 판단한다. 다른 Task와 §0의 결과 및 착륙 뒤 운영 관찰은 바꾸지 않는다.
 
 완료 조건:
 - `console_flat_edges_test.go`(실제 `console.css` 읽기):
@@ -279,6 +282,7 @@ touches: `cmd/theora/console/console.css`. deps: 없음.
   - `#engine-menu`의 항목 규칙은 `border:0`(또는 `none`)과 hover·`:focus-visible` 배경 `var(--bg-sub)`를 갖는다.
   - `.run-open .run-heading`은 `background:var(--select)`이고 `border-left`가 없다.
 - 실제 `console.js`를 실행하는 테스트에서 토스트 종류 점(info·error)이 각 토스트의 첫 자식이다.
+- 리뷰 전 필수: 구현자는 기존 격리 테스트 환경에서 `TestConsoleRestartJS`와 `TestConsoleToastJS`를 실행하고 명령·출력·종료 코드를 제출한다. 실패 알림의 명시적 닫기 뒤 같은 상태에서 다시 나타나지 않음, 일반 토스트의 4초 수명, 지속 알림 유지, 첫 자식 종류 점 검사를 확인한다. 이후 기존 gate와 독립 리뷰를 거친다.
 - 기존 테스트의 한쪽 막대 기대(`console_board_test.go:153`, `console_log_gate_test.go:327`, `console_log_test.go:249`)를 새 규칙에 맞춘다.
 - 17-24:32와 17-11:69의 "accent 왼쪽 막대" 문장을 0절 4-3에 맞춘다.
 
