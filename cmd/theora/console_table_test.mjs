@@ -145,7 +145,7 @@ async function checkDOM(width) {
  await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  columns(table,['goal','task','stage','actions']);
  check(row.classList.contains('selected'),'status selection absent');
- if(width>=1400)check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'desktop detail overflow');else if(width>=900)scroll(table,'status detail open');
+ if($('#stage').clientWidth>=900)scroll(table,'status split detail');else check($('#detail').clientWidth===$('#stage').clientWidth,'status overlay width');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'status detail did not expand');
  $('#expand').click();$('#close-detail').click();
  check($('#detail').hidden&&$('#board')===table,'status close lost table');
@@ -167,7 +167,7 @@ async function checkDOM(width) {
  const wrap=table.closest('.table-scroll');if(width<570)scroll(table,'done closed');
  const left=wrap.scrollLeft;row.click();await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  check(row.classList.contains('selected'),'selection lost');columns(table,keys);
- if(width>=1400)check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'done desktop detail overflow');else if(width>=900)scroll(table,'done detail open');
+ if($('#content-wrap').clientWidth<570)scroll(table,'done split detail');else check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'done table overflow');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'detail did not expand');
  // Expanded/phone detail intentionally occupies the viewport; columns remain
  // in the same DOM and become reachable again on restore/close.
@@ -330,6 +330,18 @@ async function checkSizing(restore=false) {
  metrics.push({drag:330,doneDrag:290,doneKeyboard:300,hiddenStatus:190,narrow:390,desktop:1440,checks:'PointerEvent/KeyboardEvent; area clamp; only Task absorbs; shared board union; observer deferred through cancel/confirm; Escape/pointercancel/lostpointercapture; changed SSE deferral; resize release over sort/Goal suppressed, next clicks work; Goal aria-sort retained; resize/normal Task clicks; reload; independent storage; write exception',captureWarnings:warnings,osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'});
  return metrics;
 }
+// Observe the real listener's completion, including refreshRounds' trailing read.
+// Installed before the shipped controller registers its SSE listeners.
+function observeDoneSignals() {
+ const signals=window.tableDoneSignals=[];
+ const add=EventSource.prototype.addEventListener;
+ EventSource.prototype.addEventListener=function(type,listener,options) {
+  if(type!=='changed')return add.call(this,type,listener,options);
+  return add.call(this,type,function(event) {
+   signals.push(Promise.resolve(listener.call(this,event)));
+  },options);
+ };
+}
 async function checkDoneDisplay(width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,$=s=>frame.contentDocument.querySelector(s);
  const check=(value,message)=>{if(!value)throw new Error(message);};
@@ -354,14 +366,23 @@ async function checkDoneDisplay(width) {
  title().focus();title().click();check(group().getAttribute('aria-expanded')==='true'&&focused(),'title click lost Goal focus/fold');
  keypress('Enter',frame.contentDocument.activeElement);check(group().getAttribute('aria-expanded')==='false'&&focused(),'title click then Enter failed');
  keypress(' ',frame.contentDocument.activeElement);check(group().getAttribute('aria-expanded')==='true'&&focused(),'consecutive Space failed');
- const original=w().fetch;
+ const original=w().fetch,signals=w().tableDoneSignals,signalStart=signals.length;
+ let listReads=0,previousHeld=false,releasePrevious;
+ const previousGate=new Promise(resolve=>releasePrevious=resolve);
  w().fetch=async(...args)=>{
   const response=await original(...args);
   if(!String(args[0]).includes('/api/project-done?'))return response;
-  const data=await response.json();data.groups[0].goal_title+=' changed on signal';
+  const read=++listReads,data=await response.json();
+  data.groups[0].goal_title+=read===1?' changed on signal':' changed on signal trailing';
+  if(read===1) {
+   // A second real SSE during this read queues a trailing refresh round.
+   await fetch('/table-change');await wait(()=>signals.length===signalStart+2);
+  }
+  if(read===2){previousHeld=true;await previousGate;}
   return new (w().Response)(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
  };
- title().focus();await fetch('/table-change');await wait(()=>title().textContent.endsWith(' changed on signal'));w().fetch=original;
+ title().focus();await fetch('/table-change');
+ await wait(()=>title().textContent.endsWith(' changed on signal')&&previousHeld);
  check(focused()&&group().getAttribute('aria-expanded')==='true','changed signal lost title Goal focus/fold');
  await wait(()=>$('.done-table tr[data-task]'));
  function clickDoneTarget(key) {
@@ -385,18 +406,28 @@ async function checkDoneDisplay(width) {
   return {missing:'rejected',wrongKey:'rejected',clicks};
  }
  const rejected=checkDoneClickRejectsWrongTarget();
- return await checkDoneClickAfterRefresh();
+ let captured=false;
+ const afterRefresh=checkDoneClickAfterRefresh();
+ try {
+  check(previousHeld&&!captured,'row captured before previous SSE/list update completed');
+ } finally {releasePrevious();}
+ return await afterRefresh;
  async function checkDoneClickAfterRefresh() {
- const row=$('.done-table tr[data-task]'),key=row.dataset.task,source=key.split('/')[0];
+ // A rendered title is not completion: the real listener may have a trailing round.
+ await Promise.all(signals.slice(signalStart));
+ check(listReads===2&&title().textContent.endsWith(' changed on signal trailing'),'previous trailing list did not render');
+ const row=$('.done-table tr[data-task]'),key=row.dataset.task,source=key.split('/')[0];captured=true;
  const path='/api/task/'+key.split('/').slice(1).join('/')+'?project='+source;
- let refreshed=false;
+ let refreshed=false,changeRequested=false;const signalled=w().fetch;
+ // Keep the signalled fixture for any preceding trailing reads until this
+ // test requests the unmodified list, rather than racing its own fixture.
  // Hold the real task API response until the real SSE-driven list read has
  // removed the signalled title above. No direct renderer or detail calls.
  w().fetch=async(...args)=>{
-  const response=await original(...args);
+  const response=await (changeRequested?original:signalled)(...args);
   if(String(args[0])===path) {
    check(row.isConnected,'row detached before task API response');
-   await fetch('/table-change');
+   changeRequested=true;await fetch('/table-change');
    await wait(()=>!row.isConnected&&title().textContent===label.textContent);
    const current=[...frame.contentDocument.querySelectorAll('.done-table tr[data-task]')].find(row=>row.dataset.task===key);
    check(current?.isConnected&&current!==row,'SSE did not replace the same task row');refreshed=true;
@@ -417,7 +448,10 @@ async function checkDoneDisplay(width) {
   check($('.done-table tr[data-task] td[data-col="commit"]').textContent===api.merged_commit.slice(0,12),'commit changed');
   const cell=$('.done-table tr[data-task] td[data-col="completed"]'),time=cell.querySelector('time');
   check(cell.textContent===expected,'relative completion changed');check(time&&Date.parse(time.dateTime)===date.getTime()&&time.tabIndex===0&&time.dataset.tip===absolute,'completion time semantics/KST');
-  time.focus({preventScroll:true});check($('#control-tip').textContent===absolute&&!$('#control-tip').hidden,'completion focus absolute tooltip');time.blur();
+  // Full-width/expanded detail makes the underlying list inert. Check the
+   // same completion tooltip in the usable foreground, not behind the panel.
+   const target=$('#content-wrap').inert?[...frame.contentDocument.querySelectorAll('#detail-facts time')].find(el=>el.dateTime===time.dateTime):time;
+   check(target,'foreground completion time absent');target.focus({preventScroll:true});check($('#control-tip').textContent===absolute&&!$('#control-tip').hidden,'completion focus absolute tooltip');target.blur();
  }
  function facts() {
   const text=$('#detail-facts').textContent;
@@ -437,7 +471,7 @@ async function checkDoneDisplay(width) {
  check(closed.pathname==='/done','not done list');cells();
  const wrap=$('.table-scroll');wrap.scrollLeft=wrap.scrollWidth;
  if(width===390)check(wrap.scrollLeft>0,'narrow done table inaccessible');
- return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM Goal title Enter/Space/click then consecutive keys, changed SSE retains Goal focus; selected/expanded/direct detail reload/closed; relative completion, focusable KST tooltip and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft,checkDoneClickAfterRefresh:{detached:!row.isConnected,sameKey:clicked.dataset.task===key,detail:api.id},checkDoneClickRejectsWrongTarget:rejected}];
+ return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM Goal title Enter/Space/click then consecutive keys, changed SSE retains Goal focus; selected/expanded/direct detail reload/closed; relative completion, focusable KST tooltip and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft,checkDoneClickAfterRefresh:{previousListReads:listReads,previousDelayed:previousHeld,detached:!row.isConnected,sameKey:clicked.dataset.task===key,detail:api.id},checkDoneClickRejectsWrongTarget:rejected}];
  }
 }
 async function checkProjectBoard(width) {
@@ -507,14 +541,20 @@ if(process.argv[2]) {
   if(req.url==='/table-result') {
    let body='';req.on('data',data=>body+=data);req.on('end',()=>{res.end('OK');receiveDOM(JSON.parse(body));});return;
   }
+  if(done&&req.url==='/table-signals.js') {
+   res.setHeader('Content-Type','text/javascript');
+   res.end(`(${observeDoneSignals})();`);return;
+  }
   if(req.url==='/table-check.js') {
    res.setHeader('Content-Type','text/javascript');
    res.end(`let result;try{const metrics=await (${projects?checkProjectBoard:done?checkDoneDisplay:sizing?checkSizing:checkDOM})(${sizing&&!done&&!projects?restore:width});result={status:'pass',browser:navigator.userAgent,viewport:${sizing?'document.querySelector("iframe").contentWindow.innerWidth':'innerWidth'},metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/table-result',{method:'POST',body:JSON.stringify(result)});`);return;
   }
   const upstream=request(new URL(req.url,origin),{method:req.method,headers:{...req.headers,host:origin.host}},response=>{
    res.writeHead(response.statusCode,response.headers);
-   if(!sizing && response.headers['content-type']?.startsWith('text/html')) {
-    let html='';response.on('data',data=>html+=data);response.on('end',()=>res.end(html.replace('</body>','<script type="module" src="/table-check.js"></script></body>')));
+   if((done||!sizing) && response.headers['content-type']?.startsWith('text/html')) {
+    let html='';response.on('data',data=>html+=data);response.on('end',()=>res.end(done
+     ?html.replace('<head>','<head><script src="/table-signals.js"></script>')
+     :html.replace('</body>','<script type="module" src="/table-check.js"></script></body>')));
    } else response.pipe(res);
   });
   upstream.on('error',error=>{res.destroy(error);});res.on('close',()=>upstream.destroy());req.pipe(upstream);

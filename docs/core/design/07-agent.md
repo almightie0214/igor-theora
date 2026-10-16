@@ -48,21 +48,23 @@ loop:
 
 ### 7.3 Tool
 
-모든 경로 인자는 worktree 상대 경로다. 절대 경로, `..` 포함, symlink를 거쳐 worktree 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.
+경로 인자는 기본적으로 worktree 상대 경로다. implementer의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`은 정확히 `{tmp}`이거나 `{tmp}/`로 시작하면 그 run의 `TempDir` 기준으로 푼다. 뒤의 상대 경로는 같은 문법 검사와 `os.Root(TempDir)` 경계를 적용하여 링크로 밖에 나갈 수 없다. `TempDir`이 없거나 다른 역할이 `{tmp}` 경로를 쓰면 tool 오류다. `{tmp}x`·`{TMP}/a`는 기존 worktree 경로로 처리하고 `search`는 바꾸지 않는다. `{tmp}` 쓰기는 worktree 범위 감시(`allowed`·`test_deleted`) 대상이 아니다. 임시 디렉터리는 run마다 새로 만들고 run 종료 때 지우므로 후보·gate·변경 목록에 섞이지 않는다.
+
+절대 경로, `..` 포함, symlink를 거쳐 기준 디렉터리 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.
 
 경로 경계 테스트는 실제 디렉터리 링크를 만든다. `os.Symlink`가 권한 부족으로 실패하는 Windows 환경에서는 junction 생성으로 같은 탈출 경계를 검사한다. 이 fixture 생성의 capability fallback만 §3.2의 플랫폼 분기 금지 예외이며, 런타임 경로 검증에는 플랫폼 분기를 추가하지 않는다.
 
 | tool | 역할 | 인자 | 동작 |
 | --- | --- | --- | --- |
 | `skill` | skill이 있는 역할 | `name` (필수 string, 이번 run 목록의 enum) | run 시작에 읽은 본문 그대로 반환, 모르는 이름은 `tool_error: unknown skill` (가능한 이름 포함). 다른 인자는 tool 오류. run은 계속되며 tool·권한을 더하지 않음 |
-| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
+| `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | implementer는 `{tmp}` 경로 가능. 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
 | `read_output` | 둘 다 | `call_id`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 같은 Task의 모든 run에서 `tool_result` 원문을 찾아 `read_file`처럼 머리줄과 줄 번호를 붙여 반환 (§17.4). 모르는 `call_id`는 tool 오류 |
-| `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
+| `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미. implementer는 `{tmp}` 경로 가능 |
 | `search` | 둘 다 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200) | 파일:줄:내용. `.gitignore`·`.git` 제외 |
-| `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
-| `edit_file` | implementer | `path`, `old`, `new` | `old`가 정확히 1회 등장할 때만 치환. 0회·2회 이상이면 거부 |
-| `delete_file` | implementer | `path` | 파일만 삭제 |
-| `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB, 마지막 `[exit N]` 줄은 잘림과 무관하게 보존 |
+| `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성. `{tmp}` 경로 가능 |
+| `edit_file` | implementer | `path`, `old`, `new` | `old`가 정확히 1회 등장할 때만 치환. 0회·2회 이상이면 거부. `{tmp}` 경로 가능 |
+| `delete_file` | implementer | `path` | 파일만 삭제. `{tmp}` 경로 가능 |
+| `run` | implementer | `argv` | `config.tools.run_allow`의 접두 argv와 일치할 때만 실행 (기본 `["go"]`, `["git","status"]`, `["git","diff"]`, `["git","log"]`). 허용 검사 뒤 정확히 `{tmp}` 또는 `{tmp}/`로 시작하는 argv 인자의 접두를 `TempDir` 절대 경로로 치환하며 tool_call event에는 원래 argv를 남긴다. cwd=worktree, timeout 15m, stdout+stderr 합쳐 64 KiB, 마지막 `[exit N]` 줄은 잘림과 무관하게 보존 |
 | `diff` | reviewer | `from?`, `path?` (문자열) | `git diff <from>..<candidate>` (기본 `base`), 경로가 있으면 `--literal-pathspecs`로 한 경로만. `from`은 `BaseCommit`과 `DiffBases`만 허용. 512 KiB 초과분은 글자 경계에서 잘라내고 표시 |
 | `read_file`·`list_dir`·`search` | designer | 위 읽기 tool과 같은 인자 | main head worktree 읽기 전용; 쓰기·`run`·`read_output` 없음 |
 | `read_file`·`list_dir`·`search` | retro | 위 읽기 tool과 같은 인자 | main head detached worktree 읽기 전용; 쓰기·명령 없음 |
@@ -114,8 +116,8 @@ implement의 토큰·시간 한도(`Budget: "limit"`) 도달은 attempt를 소�
 
      <AGENTS.md 전문>
      ```
-  2. `roles/<role>/agent.md` 전문. `Spec.ProjectContracts/roles/<role>/`이 있으면 그 디렉터리, 없으면 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 프로젝트 역할 디렉터리는 계약·skill을 통째 대체하며 섞지 않는다. 디렉터리만 있고 agent.md가 없거나 읽기 불가·디렉터리·링크이면 `role contract unreadable` 오류이며 Theora 계약으로 물러나지 않는다. 출처와 무관하게 4,000자 하한·64 KiB 상한 검사는 이 파일에만 적용한다.
-  3. 고정 tool 사용 안내(코드에 상수).
+  2. `roles/<role>/agent.md` 전문. `Spec.ProjectContracts/roles/<role>/`이 있으면 그 디렉터리, 없으면 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 프로젝트 역할 디렉터리는 계약·skill을 통째 대체하며 섞지 않는다. 디렉터리만 있고 agent.md가 없거나 읽기 불가·디렉터리·링크이면 `role contract unreadable` 오류이며 Theora 계약으로 물러나지 않는다. 출처와 무관하게 4,000자 하한·64 KiB 상한 검사는 이 파일의 원문에만 적용한다. 검사를 통과한 뒤, 계약 출처가 `theora`이고 `Spec.TheoraRules`가 참이면 같은 역할 디렉터리의 `theora.md`를 `\n\n# Theora repository rules\n\n` + 본문으로 덧붙인다. 파일이 없으면 절을 붙이지 않으며, 그 밖의 읽기 오류(디렉터리·권한·링크)는 `role contract unreadable`로 run을 시작하지 않는다. 프로젝트 역할 디렉터리를 쓰면 붙이지 않는다. `Spec.TheoraRules`는 설정된 branch head tree에 `docs/core/REVIEW-PROTOCOL.md`가 있는지 판정하는 `attachLineBudget`이 `MeasureLines`와 함께 켠 `Deps.TheoraRules`를 `agentSpec`이 전달한다 (§12).
+  3. 저장소 역할(implementer·reviewer·designer, designer 대화·상담 모두)은 계약 출처와 무관하게 설정 `project.role_contracts`의 Theora `roles/tools.md`와 `roles/<role>/tools.md` 전문을 `\n\n# Tools\n\n` 머리 아래 빈 줄 하나로 이어 붙인다. 프로젝트 역할 디렉터리의 `tools.md`는 읽지 않는다. 두 파일 중 하나라도 없거나 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. maestro·briefer·retro·curator에는 붙이지 않는다. 이어서 기존 고정 tool 사용 안내(코드 상수)를 붙인다. [role-contracts-trim §0-9](../../design/role-contracts-trim.md#0-9-바꾸는-순서-더하기-먼저-지우기는-새-바이너리가-돈-뒤)의 더하기 단계이므로 기존 계약·상수 문장은 그대로 두며, 상수 제거는 Task 5에서 한다. 순서는 하네스 → agent.md → Theora 절(해당할 때) → `# Tools` → 기존 코드 상수 → skill 목록이며 교훈은 마지막이다.
   4. skill이 하나 이상이면 다음 블록. 위에서 선택한 역할 디렉터리의 `skills/*.md`를 이름순으로 앞 20개만 읽어 `Spec.Skills`에 둔다 (§12). 프로젝트 역할 디렉터리도 없고 `role_contracts`도 비어 있으면 읽지 않는다. 선택한 skill 디렉터리가 없으면 instructions와 tools는 기존과 같으며 Theora skill로 물러나지 않는다. 형식·이름·길이가 틀린 파일과 21번째 이후 파일은 각 파일마다 `role skill skipped` WARN 한 줄(`role`, `file`, `reason`) 뒤 생략하며 run은 실패하지 않는다. skill tool은 목록이 있을 때만 tools 맨 끝에 더한다.
      ```text
      # Skills

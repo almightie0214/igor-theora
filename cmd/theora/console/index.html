@@ -52,9 +52,11 @@
 </header>
 <div id="stage">
 <div id="content-wrap"><main id="content"></main></div>
-<aside id="page-detail" hidden aria-label="상세 분석"><div class="detail-toolbar"><button class="icon-btn" data-page-expand aria-label="확대"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="닫기"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-body"></div></aside>
+<aside id="page-detail" hidden aria-label="상세 분석"><div class="panel-size" role="separator" tabindex="0" aria-label="프로젝트 상세 폭" aria-orientation="vertical" aria-controls="page-detail" aria-valuenow="50"></div><div class="detail-toolbar"><button class="small-label panel-back" data-page-back>뒤로</button><button class="icon-btn" data-page-expand aria-label="확대"><span class="icon" data-icon="expand"></span></button><button class="icon-btn" data-page-close aria-label="닫기"><span class="icon" data-icon="x"></span></button></div><div id="page-detail-body"></div></aside>
 <aside id="detail" hidden aria-label="Task 상세">
+<div class="panel-size" role="separator" tabindex="0" aria-label="Task 상세 폭" aria-orientation="vertical" aria-controls="detail" aria-valuenow="50"></div>
 <div class="detail-toolbar">
+<button id="detail-back" class="small-label panel-back" type="button">뒤로</button>
 <button id="expand" class="icon-btn" type="button" aria-label="확대"><span class="icon" data-icon="expand"></span></button>
 <button id="close-detail" class="icon-btn" type="button" aria-label="닫기"><span class="icon" data-icon="x"></span></button>
 </div>
@@ -64,6 +66,10 @@
 </aside>
 </div>
 </div>
+<nav id="bottom-tabs" aria-label="탐색">
+<a href="/tasks"><span class="icon" data-icon="board"></span>Task 보드</a><a href="/done"><span class="icon" data-icon="check"></span>완료</a><a href="/design"><span class="icon" data-icon="chat"></span>설계</a><a href="/projects"><span class="icon" data-icon="folder"></span>프로젝트</a><button id="bottom-more" class="icon-btn" aria-label="탐색 더 보기" aria-expanded="false" popovertarget="bottom-menu"><span class="icon" data-icon="more"></span></button>
+</nav>
+<div id="bottom-menu" popover aria-label="탐색 더 보기"><a href="/usage">사용량</a><a href="/compare">비교</a><a href="/settings">설정</a><button id="bottom-quota" class="small-label">사용현황</button><div id="phone-quota"></div></div>
 <div id="toolbar-menu" popover role="menu" aria-label="도구 더 보기"></div>
 <div id="engine-menu" popover role="menu" aria-label="엔진 메뉴"></div>
 <div id="toasts" aria-label="알림"></div>

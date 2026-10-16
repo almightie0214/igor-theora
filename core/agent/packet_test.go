@@ -150,8 +150,8 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if n := utf8.RuneCount(data); n < 4000 || n > 18000 {
-			t.Errorf("%s contract has %d characters; want 4000–18000", role, n)
+		if n := utf8.RuneCount(data); n < 4000 || n > 20000 {
+			t.Errorf("%s contract has %d characters; want 4000–20000", role, n)
 		}
 		if role == "briefer" && strings.Contains(string(data), "running → user action needed") {
 			t.Error("briefer contract still orders Tasks by stage")

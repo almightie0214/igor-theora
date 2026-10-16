@@ -573,6 +573,8 @@ func designEngineOffer(t *testing.T, dir string, s *store.Store, c *consoleContr
 	roles := filepath.Join(dir, ".theora", "roles")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Discuss and propose draft actions. ", 150))
 	writeTestFile(t, filepath.Join(roles, "reviewer", "agent.md"), strings.Repeat("Review saved design independently. ", 150))
+	writeDesignTools(t, roles)
+	writeTestFile(t, filepath.Join(roles, "reviewer", "tools.md"), "Reviewer tool instructions.")
 	provider := tellScript(func(ctx context.Context, req codex.Request) (codex.Response, error) {
 		if req.Model == "reviewer" {
 			_, turns, err := s.DesignChat(ctx, chat)

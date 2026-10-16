@@ -66,7 +66,8 @@ func response(items ...codex.Item) codex.Response {
 
 func testSpec(t *testing.T, replies ...codex.Response) (Spec, *queuedProvider) {
 	p := &queuedProvider{responses: replies}
-	return Spec{Role: "implementer", Worktree: t.TempDir(), Instructions: strings.Repeat("contract ", 500), Packet: "task", Clock: &fixedClock{}, Provider: p}, p
+	text := strings.Repeat("contract ", 500)
+	return Spec{Role: "implementer", RoleContracts: newRoleFiles(t, text), Worktree: t.TempDir(), Instructions: text, Packet: "task", Clock: &fixedClock{}, Provider: p}, p
 }
 
 func TestLoopEndsOnSubmitAndIgnoresLaterCalls(t *testing.T) {

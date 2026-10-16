@@ -377,6 +377,11 @@ func (w *streamTestWriter) Write(data []byte) (int, error) {
 }
 func (w *streamTestWriter) FlushError() error { w.ResponseRecorder.Flush(); return w.flushErr }
 
+func writeDesignTools(t *testing.T, roles string) {
+	writeTestFile(t, filepath.Join(roles, "tools.md"), "Shared tool instructions.")
+	writeTestFile(t, filepath.Join(roles, "designer", "tools.md"), "Designer tool instructions.")
+}
+
 // This representative end-to-end boundary uses only local Git and temporary
 // stores; the designer observer and final engine publication are not replaced.
 func newStreamEngine(t *testing.T, provider tellScript) (*engine.Engine, *streamFixture) {
@@ -399,6 +404,7 @@ func newStreamEngine(t *testing.T, provider tellScript) (*engine.Engine, *stream
 	}
 	roles := filepath.Join(dir, ".theora", "roles")
 	writeTestFile(t, filepath.Join(roles, "designer", "agent.md"), strings.Repeat("Discuss and reply. ", 300))
+	writeDesignTools(t, roles)
 	chat, turn, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "private raw request"}, time.Now())
 	if err != nil {
 		t.Fatal(err)

@@ -101,6 +101,12 @@ func TestEngineProjectContractSources(t *testing.T) {
 		if err := os.WriteFile(file, []byte(strings.Repeat("Theora role marker. ", 250)), 0600); err != nil {
 			t.Fatal(err)
 		}
+		if err := os.WriteFile(filepath.Join(roles, role, "tools.md"), []byte(role+" tool instructions."), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(roles, "tools.md"), []byte("Shared tool instructions."), 0600); err != nil {
+		t.Fatal(err)
 	}
 	if err := os.RemoveAll(filepath.Join(f.dir, ".theora", "roles", "implementer")); err != nil {
 		t.Fatal(err)

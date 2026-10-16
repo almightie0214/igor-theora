@@ -321,6 +321,10 @@ func newConfiguredFixture(t *testing.T, tasks []graph.Task, edges []graph.Edge, 
 	for _, role := range []string{"implementer", "reviewer", "maestro"} {
 		f.write(filepath.Join(".theora", "roles", role, "agent.md"), strings.Repeat("Follow the task contract. ", 180))
 	}
+	f.write(filepath.Join(".theora", "roles", "tools.md"), "Shared tool instructions.")
+	for _, role := range []string{"implementer", "reviewer", "designer"} {
+		f.write(filepath.Join(".theora", "roles", role, "tools.md"), role+" tool instructions.")
+	}
 	f.deps = Deps{Store: f.db, Git: f.git, Clock: f.clock, Provider: f.provider, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Roles: Roles{Implementer: Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: Role{Provider: "codex", Model: "reviewer", ContextTokens: 166667}, Maestro: Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}}, Logger: slog.New(slog.NewJSONHandler(f.log, nil))}
 	f.deps.AfterWake = func() {
 		select {
