@@ -5,12 +5,14 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,15 +21,106 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func openProjectionSQL(project string) (*sql.DB, error) {
+	u := url.URL{Scheme: "file", Path: filepath.ToSlash(filepath.Join(project, ".theora", "data", "core.sqlite3")), OmitHost: true}
+	// Every physical connection needs the same writer wait as store.Open.
+	u.RawQuery = url.Values{"_pragma": {"busy_timeout(5000)"}}.Encode()
+	return sql.Open("sqlite", u.String())
+}
+
+func projectionWrite(project, text string) error {
+	db, err := openProjectionSQL(project)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(text)
+	return errors.Join(err, db.Close())
+}
+
 func projectionSQL(t *testing.T, project, text string) {
-	db, err := sql.Open("sqlite", filepath.Join(project, ".theora", "data", "core.sqlite3"))
+	if err := projectionWrite(project, text); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecutionProjectionConnections(t *testing.T) {
+	project, _ := executionTestProject(t)
+	db, err := openProjectionSQL(project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = db.Exec(text)
-	closeErr := db.Close()
-	if err != nil || closeErr != nil {
-		t.Fatal(err, closeErr)
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	// Keep the first connection checked out so Conn must open another one.
+	for i := 0; i < 2; i++ {
+		conn, err := db.Conn(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer conn.Close()
+		var wait int
+		if err := conn.QueryRowContext(ctx, "PRAGMA busy_timeout").Scan(&wait); err != nil || wait != 5000 {
+			t.Fatal("fixture connection writer wait", i, wait, err)
+		}
+	}
+	if err := projectionWrite(project, "UPDATE absent_projection_table SET id=1"); err == nil || !strings.Contains(err.Error(), "absent_projection_table") {
+		t.Fatal("invalid fixture SQL error lost", err)
+	}
+}
+
+func TestExecutionProjectionWriter(t *testing.T) {
+	project, s := executionTestProject(t)
+	db, err := openProjectionSQL(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET auto_start=1"); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() { done <- projectionWrite(project, "UPDATE run_control SET auto_start=0") }()
+	awaitProjectionWriter(t, ctx, done)
+	if err := tx.Commit(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal("fixture write after concurrent writer committed", err)
+		}
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if control, err := s.ExecutionControl(ctx); err != nil || control.AutoStart {
+		t.Fatal("fixture update not applied", control, err)
+	}
+}
+
+func awaitProjectionWriter(t *testing.T, ctx context.Context, done <-chan error) {
+	stack := make([]byte, 1<<20)
+	for {
+		for _, trace := range strings.Split(string(stack[:runtime.Stack(stack, true)]), "goroutine ") {
+			if strings.Contains(trace, ".projectionWrite(") && strings.Contains(trace, "modernc.org/sqlite") && strings.Contains(trace, "time.Sleep(") {
+				return
+			}
+		}
+		select {
+		case err := <-done:
+			t.Fatal("fixture write did not wait for concurrent writer", err)
+		default:
+		}
+		if err := (clock{}).Wait(ctx, time.Millisecond); err != nil {
+			t.Fatal("fixture write never entered SQLite busy wait", err, string(stack[:runtime.Stack(stack, true)]))
+		}
 	}
 }
 
