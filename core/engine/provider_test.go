@@ -12,6 +12,64 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestConsultAuthUsesDesignerRole(t *testing.T) {
+	t.Parallel()
+	for _, status := range []string{"error", "failed", "incomplete"} {
+		for _, changed := range []string{"claude", "xai"} {
+			t.Run(status+"/"+changed, func(t *testing.T) {
+				t.Parallel()
+				f := newConsultFixture(t)
+				blockForMaestro(f, "t1")
+				m := consultStep(t, f, "automatic")
+				stamp := f.clock.Now()
+				for _, provider := range []string{"codex", "claude", "xai"} {
+					setAuthFileTime(t, f.dir, provider, stamp)
+				}
+				f.provider.set("t1/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+					if req.Provider != "claude" || len(req.Fallback) != 1 || req.Fallback[0].Provider != "xai" {
+						t.Error("consult lost designer provider list", req.Provider, req.Fallback)
+					}
+					if status == "error" {
+						return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "designer rejected"}
+					}
+					return codex.Response{Status: status, Error: "designer rejected"}, nil
+				})
+				c := consultStep(t, f, "consult")
+				if c.Failure != graph.ProviderRejected || f.e.canStart() {
+					t.Fatal("consult rejection did not pause admission", c)
+				}
+				if paused := readState(t, f).AuthPaused; paused == nil || paused.Provider != "claude" {
+					t.Fatal("pause did not identify designer provider", paused)
+				}
+				setAuthFileTime(t, f.dir, "codex", stamp.Add(time.Hour))
+				if f.e.canStart() {
+					t.Fatal("Maestro credentials lifted consult pause")
+				}
+				setAuthFileTime(t, f.dir, changed, stamp.Add(2*time.Hour))
+				if !f.e.canStart() {
+					t.Fatal("designer credentials did not lift consult pause")
+				}
+				f.provider.set("t1/designer", consultReply)
+				next := consultStep(t, f, "consult")
+				checkConsultTrigger(t, f, next, "consult", m.ID)
+				// A subsequent ordinary Maestro pause must not inherit the consult list.
+				f.provider.set("t1/maestro", func(context.Context, codex.Request, int) (codex.Response, error) {
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "Maestro rejected"}
+				})
+				consultStep(t, f, "message")
+				setAuthFileTime(t, f.dir, changed, stamp.Add(3*time.Hour))
+				if f.e.canStart() {
+					t.Fatal("designer auth list leaked into Maestro pause")
+				}
+				setAuthFileTime(t, f.dir, "codex", stamp.Add(4*time.Hour))
+				if !f.e.canStart() {
+					t.Fatal("Maestro credentials did not lift its own pause")
+				}
+			})
+		}
+	}
+}
+
 func TestE2EProviderUnavailableBacksOffWithoutConsumingAttempt(t *testing.T) {
 	// Sequential: Outages share a backoff counter; later delays depend on earlier failures.
 	t.Parallel()

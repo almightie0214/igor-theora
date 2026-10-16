@@ -35,7 +35,7 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 	if err != nil {
 		return in, err
 	}
-	in.GoalTitle, in.GoalSpec, in.GoalJSON = goal.Title, goal.Spec, goal.JSON
+	in.GoalTitle, in.GoalSpec, in.GoalJSON, in.Design = goal.Title, goal.Spec, goal.JSON, goal.Design
 	in.History, in.MaestroSoFar = maestroHistory(runs)
 	for _, run := range runs {
 		if run.Stage != "land" {
@@ -81,7 +81,7 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 	return in, err
 }
 
-type registeredGoal struct{ Title, Spec, JSON string }
+type registeredGoal struct{ Title, Spec, JSON, Design string }
 
 func (e *Engine) maestroGoal(ctx context.Context, id string) (registeredGoal, error) {
 	goals, err := e.deps.Store.Goals(ctx)
@@ -123,7 +123,7 @@ func (e *Engine) maestroGoal(ctx context.Context, id string) (registeredGoal, er
 		definitions = append(definitions, def)
 	}
 	data, err := json.MarshalIndent(map[string]any{"id": goal.ID, "title": goal.Title, "spec": goal.Spec, "tasks": definitions}, "", "  ")
-	return registeredGoal{goal.Title, goal.Spec, string(data)}, err
+	return registeredGoal{goal.Title, goal.Spec, string(data), goal.Design}, err
 }
 
 func maestroHistory(runs []store.Run) (string, string) {

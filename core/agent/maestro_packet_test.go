@@ -6,6 +6,24 @@ import (
 	"unicode/utf8"
 )
 
+func TestConsultPacketDesignBound(t *testing.T) {
+	t.Parallel()
+	packet := BuildMaestroPacket(MaestroPacketInput{Design: strings.Repeat("설계", 60000), Escalation: "run 17: original reason"})
+	_, section, ok := strings.Cut(packet, "# Design\n\n")
+	if !ok {
+		t.Fatal("missing design")
+	}
+	body, tail, ok := strings.Cut(section, "\n\n# Escalation\n\n")
+	if !ok || len(body) > 200*1024 || !utf8.ValidString(body) || !strings.HasSuffix(body, "[truncated]") {
+		t.Fatalf("design bound: %d bytes, split=%v", len(body), ok)
+	}
+	for _, text := range []string{"run 17: original reason", "# Finish", "update_goal", "reply", "escalate"} {
+		if !strings.Contains(tail, text) {
+			t.Errorf("missing consult instruction %s", text)
+		}
+	}
+}
+
 func TestMaestroPacketOrderAndBounds(t *testing.T) {
 	t.Parallel()
 	packet := BuildMaestroPacket(MaestroPacketInput{GoalTitle: "Goal title", GoalSpec: "Goal spec", GoalJSON: `{"id":"g","tasks":[]}`,
