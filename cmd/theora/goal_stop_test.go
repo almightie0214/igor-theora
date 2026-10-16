@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -85,6 +87,50 @@ func TestConsoleGoalStop(t *testing.T) {
 		t.Fatal(r.Code, r.Body)
 	}
 	t.Run("scope", testConsoleStoppedScope)
+}
+
+func TestExecutionGoalEndpoint(t *testing.T) {
+	ctx := context.Background()
+	dir, s := executionTestProject(t)
+	ref := seedTask(t, s)
+	control := newConsoleControl(ctx, dir, "127.0.0.1:1", newConsoleSignals())
+	control.start = func(string, []string, string, string) (int, func() error, error) {
+		t.Error("old Goal endpoint launched engine")
+		return 0, func() error { return nil }, nil
+	}
+	h := uiHandlerControl(s, dir, "127.0.0.1:1234", control.wake, nil, control)
+	for _, state := range []string{"unselected", "running"} {
+		if state == "running" {
+			ctl, err := s.ExecutionControl(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.SelectExecution(ctx, store.ExecutionRequest{Scope: "goal", Target: ref.GoalID, Action: "start", ExpectedGeneration: ctl.Generation}); err != nil {
+				t.Fatal(err)
+			}
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			if _, err := s.StartRun(ctx, store.Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: time.Now()}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, action := range []string{"stop", "start"} {
+			before := projectDBImage(t, dir)
+			selection, err := s.TaskExecution(ctx, ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			out := projectRequest(h, "POST", "/run/goal", "application/json", fmt.Sprintf(`{"goal":%q,"action":%q}`, ref.GoalID, action))
+			after, err := s.TaskExecution(ctx, ref)
+			if out.Code != 409 || !strings.Contains(out.Body.String(), "/execution") || err != nil || !reflect.DeepEqual(selection, after) || before != projectDBImage(t, dir) {
+				t.Fatal(state, action, out.Code, out.Body, selection, after, err)
+			}
+			if _, err := os.Stat(runtimePath(dir, "halt")); !os.IsNotExist(err) {
+				t.Fatal("old Goal endpoint produced halt", err)
+			}
+			t.Logf("%s Goal %s: HTTP %d, /execution guidance, DB including run and selection unchanged; no halt", state, action, out.Code)
+		}
+	}
+	checkActivationComparison(t, s, h)
 }
 
 func checkConsoleGoalStopSite(t *testing.T, s *store.Store, h http.Handler) {
