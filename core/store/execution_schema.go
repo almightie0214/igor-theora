@@ -58,7 +58,28 @@ func (s *Store) ExecutionControl(ctx context.Context) (ExecutionControl, error) 
 // clears intent and pauses running comparisons, retaining request order, existing
 // paused state, attempts and runs. Writer authority invalidates stale UI commands.
 // It deliberately cannot activate contract 0.
-func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error) {
+func (s *Store) ResetExecution(ctx context.Context) (int64, error) {
+	return s.resetExecution(ctx, false)
+}
+
+// ActivateExecution is only called by a supported cold parent holding the child
+// lock. VACUUM INTO includes committed WAL data; a failed transition keeps this
+// independent backup and rolls back every activation/reset write.
+func (s *Store) ActivateExecution(ctx context.Context, backup string) (int64, error) {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return 0, err
+	}
+	if !control.Supported || control.Contract != 0 {
+		return 0, ErrExecutionSchemaUnsupported
+	}
+	if _, err := s.db.ExecContext(ctx, "VACUUM INTO ?", backup); err != nil {
+		return 0, fmt.Errorf("backup execution database: %w", err)
+	}
+	return s.resetExecution(ctx, true)
+}
+
+func (s *Store) resetExecution(ctx context.Context, activate bool) (generation int64, err error) {
 	control, err := s.ExecutionControl(ctx)
 	if err != nil {
 		return 0, err
@@ -71,6 +92,18 @@ func (s *Store) ResetExecution(ctx context.Context) (generation int64, err error
 		return 0, fmt.Errorf("begin execution reset: %w", err)
 	}
 	defer rollback(tx, &err)
+	if activate {
+		// First write owns the decision; only a prepared contract may advance.
+		result, failure := tx.ExecContext(ctx, `INSERT INTO run_control(id,mode,target,execution_contract) VALUES(1,'stopped','',1)
+			ON CONFLICT(id) DO UPDATE SET execution_contract=1,mode='stopped',target='' WHERE execution_contract=0`)
+		if failure != nil {
+			return 0, fmt.Errorf("activate execution contract: %w", failure)
+		}
+		count, failure := result.RowsAffected()
+		if failure != nil || count != 1 {
+			return 0, errors.Join(ErrExecutionSchemaUnsupported, failure)
+		}
+	}
 	generation, err = lockExecutionRequest(ctx, tx, control.Generation)
 	if err != nil {
 		return generation, err

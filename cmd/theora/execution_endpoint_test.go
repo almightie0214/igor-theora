@@ -323,6 +323,9 @@ func projectWakeRetarget(t *testing.T) {
 	la, lb := endpointListener(t, a), endpointListener(t, b)
 	ctx := context.Background()
 	c := newConsoleControl(ctx, a, "", newConsoleSignals())
+	seedTask(t, sa)
+	target := ""
+	input := consoleExecutionInput{Project: consoleProjectSources(a).Sources[0].ID, Scope: "project", Action: "start", Target: &target}
 	bot := newTelegram(ctx, a, "", "http://127.0.0.1:1", newConsoleSignals())
 	for _, listener := range []*net.TCPListener{la, nil} {
 		if listener == nil {
@@ -336,7 +339,12 @@ func projectWakeRetarget(t *testing.T) {
 			}
 			listener = port.listener.(*net.TCPListener)
 		}
-		if _, code, err := c.runControl(ctx, []byte(`{"action":"start"}`), sa); code != 200 || err != nil {
+		control, err := sa.ExecutionControl(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		input.Expected = &control.Generation
+		if _, code, err := c.execute(ctx, input); code != 200 || err != nil {
 			t.Fatal(code, err)
 		}
 		conn := acceptEndpoint(t, listener)
@@ -357,14 +365,24 @@ func projectWakeRetarget(t *testing.T) {
 	}
 	data, _ := json.Marshal(foreign)
 	writeTestFile(t, runtimePath(a, "execution.json"), string(data))
-	if _, code, err := c.runControl(ctx, []byte(`{"action":"start"}`), sa); code != 200 || err != nil {
+	checkForeignExecution(t, c, sa, input, la, lb)
+}
+
+func checkForeignExecution(t *testing.T, c *consoleControl, sa *store.Store, input consoleExecutionInput, la, lb *net.TCPListener) {
+	ctx := context.Background()
+	before, err := sa.ExecutionControl(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	input.Expected = &before.Generation
+	if _, code, err := c.execute(ctx, input); code != 500 || err == nil {
 		t.Fatal(code, err)
 	}
 	quietEndpoint(t, la)
 	quietEndpoint(t, lb)
-	// The committed control change is not rolled back by an unavailable wake.
-	control, err := sa.RunControl(ctx)
-	if err != nil || control.Mode != store.ControlRunning {
+	// Contract 1 validates the target endpoint before accepting new intent.
+	control, err := sa.ExecutionControl(ctx)
+	if err != nil || control != before {
 		t.Fatal(control, err)
 	}
 }

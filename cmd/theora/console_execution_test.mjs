@@ -210,7 +210,7 @@ async function checkBulkDOM(source,width) {
  const otherData=await (await original('/api/project-board?project='+other)).json();check(!selected(otherData,'g/a'),'bulk changed other project');
  // All-projects query and comparison have no anonymous project-wide buttons.
  $('#project-filter').value='';$('#project-filter').dispatchEvent(new (w().Event)('change',{bubbles:true}));
- await wait(()=>$('#project-filter').value==='' && $('#project-operations').hidden);
+ await wait(()=>$('#project-filter').value==='' && $('#project-operations').hidden && !all('#project-operations [data-action="bulk-execution"]').length);
  check(!all('#engine-actions [data-action="bulk-execution"]').length,'anonymous global action');
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/compare').click();await wait(()=>d().body.dataset.screen==='compare');
  check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'comparison gained project controls');

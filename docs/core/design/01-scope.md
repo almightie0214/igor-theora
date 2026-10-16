@@ -25,7 +25,7 @@ Phase 1은 "중단되면 처음부터 다시"를 채택했다. 재작업 비용�
 
 ### 1.3 Phase 2 이후로 미루는 것 (§16·§17의 해당 Task 밖에 들어오면 blocking)
 
-§17.5의 Maestro는 세 번째 역할 `maestro`, §17.13의 `briefer`와 §17.35의 `curator`도 예외로 허용한다. (옛 방향 감독은 §17.28, 철회.) provider당 여러 계정과 자동 전환은 §17.14에서 설계했다. conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor), 다중 프로젝트 동시 운영은 여전히 뒤로 미룬다. 다중 프로젝트는 하기로 했지만 급하지 않아 나중에 설계한다 (2026-10-07 사용자 결정. §17.11의 화면은 목록 구조로 미리 만든다). (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
+§17.5의 Maestro는 세 번째 역할 `maestro`, §17.13의 `briefer`와 §17.35의 `curator`도 예외로 허용한다. (옛 방향 감독은 §17.28, 철회.) provider당 여러 계정과 자동 전환은 §17.14에서 설계했다. conflict 자동 복구, Design Room, 자가개선 Analyst, Plugin, 그 밖의 역할 추가(fixer·conductor)는 여전히 뒤로 미룬다. 등록 프로젝트별 Task 실행 제어는 [task-execution-parallel](../../design/task-execution-parallel.md)의 승인 범위로 포함한다. 각 프로젝트의 시작·종료·자동시작과 출처별 엔진 endpoint를 독립적으로 다루며, 프로젝트 사이 의존·숫자 우선순위·통합 실행 큐는 추가하지 않는다. (통합 브랜치의 upstream push는 §16.7에서 설계했다.)
 
 읽기 전용 운영 UI·사용량 집계·두 번째 provider(Claude·xAI)는 Phase 2 1차로 §16에서 설계했다. 재시작 뒤 이어 가기는 §17.2의 계약을 따른다. compaction·Maestro 감시와 자동 재빌드·재시작은 §17.4·§17.5에서 순서대로 구현한다. 앞 절의 병합 전에는 뒤 절이나 그 확장점을 구현하지 않는다 (§17).
 

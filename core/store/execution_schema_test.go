@@ -34,6 +34,86 @@ func executionProject(t *testing.T) string {
 	return filepath.Join(dir, "core.sqlite3")
 }
 
+func TestExecutionActivation(t *testing.T) {
+	s, path := newExecutionStore(t)
+	ctx := context.Background()
+	addExecutionGoal(t, s, "g", "a", "b")
+	ref := runningResetComparison(t, s, "theora-compare-activation")
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: time.Now()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AppendEvent(ctx, id, "note", `{"activation":"keep"}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`UPDATE run_control SET execution_contract=0,auto_start=1;
+		CREATE TRIGGER fail_activation BEFORE UPDATE OF auto_start ON run_control BEGIN SELECT RAISE(ABORT,'activation failed'); END`); err != nil {
+		t.Fatal(err)
+	}
+	before, err := s.Tasks(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	backup := filepath.Join(filepath.Dir(path), "activation.sqlite3")
+	if _, err := s.ActivateExecution(ctx, backup); err == nil {
+		t.Fatal("activation ignored storage failure")
+	}
+	control, err := s.ExecutionControl(ctx)
+	after, readErr := s.Tasks(ctx, "")
+	if err != nil || readErr != nil || control.Contract != 0 || !control.AutoStart || !reflect.DeepEqual(before, after) {
+		t.Fatal("failed activation did not roll back", control, before, after, err, readErr)
+	}
+	checkExecutionBackup(t, backup, id)
+	finishExecutionActivation(t, s, ref, backup)
+}
+
+func checkExecutionBackup(t *testing.T, backup string, id int64) {
+	ctx := context.Background()
+	copy, err := OpenReadOnly(backup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copy.Close()
+	copied, err := copy.ExecutionControl(ctx)
+	events, eventErr := copy.Events(ctx, id)
+	if err != nil || eventErr != nil || copied.Contract != 0 || len(events) != 1 || !strings.Contains(events[0].Payload, "keep") {
+		t.Fatal("backup omitted committed WAL", copied, events, err, eventErr)
+	}
+}
+
+func finishExecutionActivation(t *testing.T, s *Store, ref graph.TaskRef, backup string) {
+	ctx := context.Background()
+	if _, err := s.db.Exec("DROP TRIGGER fail_activation"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ActivateExecution(ctx, backup); err == nil {
+		t.Fatal("overwrote nonempty backup")
+	}
+	if _, err := s.ActivateExecution(ctx, backup+".next"); err != nil {
+		t.Fatal(err)
+	}
+	checkActivatedTasks(t, s, ref)
+}
+
+func checkActivatedTasks(t *testing.T, s *Store, ref graph.TaskRef) {
+	ctx := context.Background()
+	control, err := s.ExecutionControl(ctx)
+	task, taskErr := s.Task(ctx, ref)
+	runs, runErr := s.Runs(ctx, ref, nil)
+	if err != nil || taskErr != nil || runErr != nil || control.Contract != 1 || control.AutoStart || task.Status != graph.Paused || task.Attempt != 1 || len(runs) != 1 || runs[0].Status != "running" {
+		t.Fatal("activation lost lifecycle data", control, task, runs, err, taskErr, runErr)
+	}
+	tasks, err := s.Tasks(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		if state := executionState(t, s, task.GoalID, task.ID); state.Selected {
+			t.Fatal("activation selected existing work", task, state)
+		}
+	}
+}
+
 func TestExecutionParentReset(t *testing.T) {
 	s, _ := newExecutionStore(t)
 	ctx := context.Background()

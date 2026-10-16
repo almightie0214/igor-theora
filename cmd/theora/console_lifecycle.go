@@ -65,17 +65,49 @@ func consoleControlInput(data []byte) (consoleRunInput, error) {
 	return input, nil
 }
 
-func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.Store) (row consoleRow, code int, err error) {
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return nil, 500, err
+	}
+	if control.Contract == 1 {
+		return nil, 409, errors.New("execution contract 1 requires /execution; old run control is disabled")
+	}
 	input, err := consoleControlInput(data)
 	if err != nil {
 		return nil, 400, err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	lock, err := lockExecutionControl(ctx, c.project)
+	if err != nil {
+		code = 500
+		if errors.Is(err, context.DeadlineExceeded) {
+			code = 409
+		}
+		return nil, code, err
+	}
+	defer func() {
+		if failure := errors.Join(lock.Close(), os.Remove(lock.Name())); failure != nil {
+			code, err = 500, errors.Join(err, failure)
+		}
+	}()
+	control, err = s.ExecutionControl(ctx)
+	if err != nil {
+		return nil, 500, err
+	}
+	if control.Contract == 1 {
+		return nil, 409, errors.New("execution contract 1 requires /execution; old run control is disabled")
+	}
 	if uiRunState(c.project) != "stopped" {
-		result, err := controlRun(ctx, s, c.project, c.wake, input.Action, input.Target)
+		result, err := applyRunControl(ctx, s, c.project, c.wake, input.Action, input.Target)
 		return consoleRow{"control": result.Control, "child": result.Child}, consoleControlCode(err), err
 	}
+	return c.startRunControl(ctx, input, s)
+}
+
+// The caller owns both the console mutex and the contract lock through launch.
+func (c *consoleControl) startRunControl(ctx context.Context, input consoleRunInput, s *store.Store) (consoleRow, int, error) {
 	state, err := consoleEngine(ctx, c.project)
 	if err != nil {
 		return nil, 500, err

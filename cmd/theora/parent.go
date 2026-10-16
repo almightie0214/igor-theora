@@ -66,7 +66,7 @@ func runParent(ctx context.Context, cfg config.Config, args []string, opts paren
 	if err := clearOldStop(cfg.Project.Path, started); err != nil {
 		return 1, err
 	}
-	if code, err := writeParentControl(ctx, cfg.Project.Path, args, opts); err != nil {
+	if code, err := coldParentControl(ctx, cfg.Project.Path, args, opts); err != nil {
 		return code, err
 	}
 	if opts.launch == nil {
@@ -81,12 +81,6 @@ func writeParentControl(ctx context.Context, project string, args []string, opts
 	a, err := parseArguments(args, project)
 	if err != nil {
 		return 2, err
-	}
-	ctl := store.RunControl{Mode: store.ControlStopped}
-	if a.start {
-		ctl.Mode = store.ControlRunning
-	} else if a.until != "" {
-		ctl.Mode, ctl.Target = store.ControlUntil, a.until
 	}
 	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -104,13 +98,20 @@ func writeParentControl(ctx context.Context, project string, args []string, opts
 	if control.Contract > executionParentContract {
 		return 1, fmt.Errorf("parent does not support execution contract %d", control.Contract)
 	}
-	if err := checkExecutionBinary(ctx, opts.binary, control.Contract, opts); err != nil {
+	if err := checkExecutionBinary(ctx, opts.binary, executionParentContract, opts); err != nil {
 		return 1, err
 	}
-	if control.Contract == 1 {
-		err = writeExecutionColdStart(ctx, s, a)
+	if a.until != "" {
+		return 2, fmt.Errorf("--until was removed; use start [goal[/task]]")
+	}
+	if control.Contract == 0 && executionActivationReady {
+		generation, failure := activateParentExecution(ctx, project, s)
+		if failure != nil {
+			return 1, failure
+		}
+		err = selectExecutionColdStart(ctx, s, a, generation)
 	} else {
-		_, err = s.SetRunControl(ctx, ctl, nil)
+		err = writeExecutionColdStart(ctx, s, a)
 	}
 	if err != nil {
 		if errors.Is(err, store.ErrControlTargetUnknown) || errors.Is(err, store.ErrControlTargetDone) {
@@ -157,7 +158,10 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 			reason = stopReason
 			return exit, cause
 		}
-		if code != 3 && previous != "" && opts.clock.Now().Sub(start) <= 10*time.Second {
+		if replacementFailed(code, previous, opts.clock.Now().Sub(start)) {
+			if failure := checkReplacementFailure(ctx, cfg.Project.Path, binary, code, err); failure != nil {
+				return 1, failure
+			}
 			opts.logger.Warn("new child binary failed; returning to previous binary", "binary", binary, "exit", code, "error", err)
 			failed[binary] = true
 			binary, previous = previous, ""
@@ -178,6 +182,21 @@ func superviseChildren(ctx context.Context, cfg config.Config, args []string, op
 		}
 		state.Restarts++
 	}
+}
+
+func replacementFailed(code int, previous string, elapsed time.Duration) bool {
+	return code != 3 && previous != "" && elapsed <= 10*time.Second
+}
+
+func checkReplacementFailure(ctx context.Context, project, binary string, code int, cause error) error {
+	contract, err := projectExecutionContract(ctx, project)
+	if err != nil {
+		return err
+	}
+	if contract == 1 {
+		return fmt.Errorf("new execution child %s failed (exit %d); data retained: %v", binary, code, cause)
+	}
+	return nil
 }
 
 // A busy wake port requires operator action, not a child restart or Maestro.
