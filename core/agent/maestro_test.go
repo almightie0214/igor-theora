@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 type recordedActions struct {
@@ -80,7 +82,7 @@ func TestMaestroToolsCallActions(t *testing.T) {
 		want       MaestroResult
 	}{
 		{"reply", `{"text":"Proceed as instructed"}`, MaestroResult{Action: "reply", Text: "Proceed as instructed"}},
-		{"escalate", `{"reason":"Log in to the provider"}`, MaestroResult{Action: "escalate", Reason: "Log in to the provider"}},
+		{"escalate", `{"reason":"Log in to the provider"}`, MaestroResult{Action: "escalate", Reason: "Log in to the provider", To: "human"}},
 		{"retry", `{}`, MaestroResult{Action: "retry"}},
 		{"close_goal", `{"reason":"Replaced by smaller Goals"}`, MaestroResult{Action: "close_goal", Reason: "Replaced by smaller Goals"}},
 	} {
@@ -167,6 +169,119 @@ func TestMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 				t.Fatalf("not rejected: %s", out)
 			}
 		})
+	}
+}
+
+func TestEscalateToStored(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name             string
+		enabled, consult bool
+		arg, want        string
+	}{
+		{"off_default", false, false, ``, "human"},
+		{"off_human", false, false, `,"to":"human"`, "human"},
+		{"off_designer", false, false, `,"to":"designer"`, ""},
+		{"on_default", true, false, ``, "designer"},
+		{"on_human", true, false, `,"to":"human"`, "human"},
+		{"on_designer", true, false, `,"to":"designer"`, "designer"},
+		{"on_invalid", true, false, `,"to":"other"`, ""},
+		{"on_empty", true, false, `,"to":""`, ""},
+		{"on_number", true, false, `,"to":7`, ""},
+		{"on_null", true, false, `,"to":null`, ""},
+		{"consult_default", true, true, ``, "human"},
+		{"consult_human", true, true, `,"to":"human"`, "human"},
+		{"consult_designer", true, true, `,"to":"designer"`, ""},
+		{"consult_off_default", false, true, ``, "human"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t, response(call("escalate", `{"reason":"Decide"`+tc.arg+`}`)), response(call("reply", `{"text":"continued"}`)))
+			s.Role, s.ConsultEnabled, s.Consult = "maestro", tc.enabled, tc.consult
+			if tc.consult {
+				s.Role = "designer"
+			}
+			r, err := Run(context.Background(), s)
+			if err != nil || r.Maestro == nil {
+				t.Fatalf("result=%+v err=%v", r, err)
+			}
+			if tc.want == "" {
+				if r.Kind != "reply" || len(p.requests) != 2 || !strings.HasPrefix(p.requests[1].Items[len(p.requests[1].Items)-1].Output, "tool_error:") {
+					t.Fatalf("invalid destination did not continue: %+v requests=%+v", r, p.requests)
+				}
+			} else {
+				data, err := json.Marshal(r.Maestro)
+				if err != nil || string(data) != `{"action":"escalate","reason":"Decide","to":"`+tc.want+`"}` || len(p.requests) != 1 {
+					t.Fatalf("stored=%s err=%v calls=%d", data, err, len(p.requests))
+				}
+			}
+			checkEscalateSchema(t, p.requests[0].Tools, tc.enabled && !tc.consult)
+		})
+	}
+}
+
+func checkEscalateSchema(t *testing.T, tools []codex.ToolSpec, enabled bool) {
+	for _, tool := range tools {
+		if tool.Name != "escalate" {
+			continue
+		}
+		var schema struct {
+			Properties map[string]struct{ Enum []string }
+			Required   []string
+		}
+		if err := json.Unmarshal(tool.Parameters, &schema); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{"human"}
+		if enabled {
+			want = append(want, "designer")
+		}
+		if !reflect.DeepEqual(schema.Properties["to"].Enum, want) || !reflect.DeepEqual(schema.Required, []string{"reason"}) {
+			t.Fatalf("schema=%s", tool.Parameters)
+		}
+		return
+	}
+	t.Fatal("escalate schema missing")
+}
+
+func TestConsultToolSet(t *testing.T) {
+	t.Parallel()
+	denied := []string{"answer", "retry", "grant_budget", "close_goal", "add_goal", "restart", "skill", "save_draft", "update_card", "read_output", "run", "write_file"}
+	var replies []codex.Response
+	for _, name := range denied {
+		replies = append(replies, response(call(name, `{}`)))
+	}
+	replies = append(replies, response(call("update_goal", `{"goal":{"id":"old"}}`)), response(call("reply", `{"text":"Use section 2"}`), call("add_goal", `{}`)))
+	s, p := testSpec(t, replies...)
+	a := &recordedActions{}
+	s.Role, s.RoleContracts = "designer", filepath.Join("..", "..", "roles")
+	s.Consult, s.MaestroOnce, s.ConsultEnabled, s.Actions = true, true, true, a
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "reply" || r.Maestro.Text != "Use section 2" || len(p.requests) != len(denied)+2 || !reflect.DeepEqual(a.calls, []string{"update_goal"}) {
+		t.Fatalf("result=%+v actions=%+v requests=%d err=%v", r, a, len(p.requests), err)
+	}
+	for i, name := range denied {
+		items := p.requests[i+1].Items
+		if out := items[len(items)-1].Output; out != "tool_error: not available in consult" {
+			t.Fatalf("%s output=%q", name, out)
+		}
+	}
+	var names []string
+	for _, tool := range p.requests[0].Tools {
+		names = append(names, tool.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"read_file", "list_dir", "search", "reply", "escalate", "update_goal"}) {
+		t.Fatalf("tools=%v", names)
+	}
+	checkConsultGuidance(t, p.requests[0].Instructions, s.RoleContracts)
+}
+
+func checkConsultGuidance(t *testing.T, guidance, contracts string) {
+	if !strings.Contains(guidance, consultToolInstructions) || strings.Contains(guidance, designerToolInstructions) || strings.Contains(guidance, skillInstructions) {
+		t.Fatalf("wrong consult guidance: %s", guidance)
+	}
+	contract, err := os.ReadFile(filepath.Join(contracts, "designer", "agent.md"))
+	if err != nil || !strings.Contains(guidance, string(contract)) {
+		t.Fatalf("designer contract absent: %v", err)
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"time"
 )
 
@@ -26,7 +27,17 @@ type localMainState struct {
 	Theora string `json:"theora"`
 }
 
+type rebuildState struct {
+	Stage    string     `json:"stage"`
+	Head     string     `json:"head"`
+	At       time.Time  `json:"at"`
+	Deadline *time.Time `json:"deadline,omitempty"`
+	Error    string     `json:"error,omitempty"`
+}
+
 type runState struct {
+	WriterPID         int                 `json:"writer_pid"`
+	Rebuild           *rebuildState       `json:"rebuild,omitempty"`
 	LocalMainDiverged *localMainState     `json:"local_main_diverged,omitempty"`
 	Parent            json.RawMessage     `json:"parent,omitempty"`
 	BinaryRevision    string              `json:"binary_revision"`
@@ -41,6 +52,7 @@ type runState struct {
 // stateMu serializes snapshots from admission, merge workers and rebuilds.
 // This is write-only observation: no engine decision reads run.state.
 func (e *Engine) writeStateLocked() {
+	e.state.WriterPID = os.Getpid()
 	if err := writeRunState(e.deps.ProjectPath, e.state); err != nil {
 		e.deps.Logger.Warn("run.state write failed", "error", err)
 	}
@@ -145,6 +157,26 @@ func (e *Engine) stateUncheckedBranch(head string) {
 		e.uncheckedHead = head
 		e.deps.Logger.Warn("local "+e.deps.Branch+" not checked out; not advanced", "stage", "main")
 	}
+}
+
+// Called under mu at build job creation or collection; never for lookup warnings.
+func (e *Engine) stateRebuild(stage, head string, err error) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	next := &rebuildState{Stage: stage, Head: head, At: e.deps.Clock.Now().UTC()}
+	if stage != "building" && e.switching != nil {
+		next.Stage, next.Head = "ready", e.switching.head
+		deadline := e.switching.since.Add(rebuildWaitCap).UTC()
+		next.Deadline = &deadline
+	} else if err != nil {
+		text := []rune(strings.Join(strings.Fields(err.Error()), " "))
+		if len(text) > 200 {
+			text = text[:200]
+		}
+		next.Error = string(text)
+	}
+	e.state.Rebuild = next
+	e.writeStateLocked()
 }
 
 func (e *Engine) stateRestart(reason string) {

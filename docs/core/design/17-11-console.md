@@ -150,9 +150,9 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) // Options.QuotaURL�
 
 | 대상 | 키 | 메시지 |
 | --- | --- | --- |
-| needs_input Task (Maestro가 넘긴 뒤, §17.18) | `input:<goal>/<task>:<마지막 run id>` | `❓ T-<n> | <제목>` + 질문 원문(3,500자까지) + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
+| needs_input Task (Maestro가 넘긴 뒤, §17.18) | `input:<goal>/<task>:<마지막 run id>` | `❓ T-<n> | <제목>` + 가장 최근 Maestro 결과가 escalate면 그 사유, 아니면(한도로 넘어온 경우, escalate 뒤 reply가 있는 경우) 질문 원문 3,500자까지 + "이 메시지에 답장하면 답변으로 기록됩니다". `reply_markup`은 `force_reply` |
 | 그 밖의 blocked Task (Maestro가 넘긴 뒤, §17.18) | `blocked:<goal>/<task>:<attempt>:<blocked_reason의 sha256 앞 12자>` | `⛔ T-<n> | <제목>` + 사유 |
-| Maestro escalate | `maestro:<goal>/<task>:<maestro run id>` | `🧭 <goal>/<task>` + escalate 사유 |
+| Maestro escalate | `maestro:<goal>/<task>:<maestro run id>` | `🧭 <goal>/<task>` + escalate 사유 (needs_input Task에는 보내지 않는다. ❓가 그 사유를 싣는다) |
 | Maestro 한도 도달 | `limit:<goal>/<task>:<limit note의 event seq>` | `🧭 <goal>/<task> Maestro 한도 도달` |
 | Maestro 결정 (needs_input에 대한 `answer`, §17.5 Maestro 재량) | `decision:<goal>/<task>:<maestro run id>` | `🧭 Maestro 결정 T-<n> | <제목>` + 답 원문(1,500자까지) + "이의가 있으면 UI의 지시(tell)로 알려 주세요" |
 | Goal 완료 | `goal:<goal>` (`graph.GoalStatus`가 done이고 closed 아님) | `✅ G-<n> | <제목> 완료 (<n> Tasks)` |

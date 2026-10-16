@@ -251,7 +251,7 @@ func TestRoleCodeBudgetAuthority(t *testing.T) {
 		"reviewer/agent.md":                {"the engine automatically approves and records line counts", "Maestro judges `sqlite_tables`/`core_packages` overruns"},
 		"designer/agent.md":                {lineRule, countRule},
 		"designer/skills/sketch-review.md": {lineRule, countRule},
-		"maestro/agent.md":                 {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run"},
+		"maestro/agent.md":                 {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run", "The escalate reason is the only text the human reads"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", file))
 		if err != nil {

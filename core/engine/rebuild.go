@@ -21,7 +21,7 @@ type buildOutcome struct {
 	err    error
 }
 
-const rebuildWaitCap = 30 * time.Minute
+const rebuildWaitCap = 3 * time.Minute
 
 type buildReady struct {
 	binary, head string
@@ -64,6 +64,12 @@ func revisionBesideExecutable() (string, bool) {
 	if err != nil {
 		return "", false
 	}
+	return BinaryRevisionOf(path)
+}
+
+// BinaryRevisionOf reads a sibling .revision only when its size and mtime
+// match the binary at path. It does not use the running binary's VCS revision.
+func BinaryRevisionOf(path string) (string, bool) {
 	info, err := os.Stat(path)
 	if err != nil {
 		return "", false
@@ -145,6 +151,7 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 		e.building = nil
 		j.cancel()
 		if out.err != nil {
+			e.stateRebuild("failed", j.head, out.err)
 			return e.buildWarning(ctx, j.head, out.err)
 		}
 		if e.switching == nil {
@@ -152,6 +159,7 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 			e.deps.Logger.Info("rebuild ready; waiting", "head", j.head, "runs", e.waitingRuns())
 		}
 		e.switching.binary, e.switching.head = out.binary, j.head
+		e.stateRebuild("ready", j.head, nil)
 	default:
 	}
 	return nil
@@ -264,6 +272,7 @@ func (e *Engine) startBuild(ctx context.Context, head string) (bool, error) {
 	workCtx, cancel := context.WithCancel(ctx)
 	j := &buildJob{head: head, cancel: cancel, done: make(chan buildOutcome, 1)}
 	e.building = j
+	e.stateRebuild("building", head, nil)
 	go func() {
 		defer cancel()
 		binary, err := e.buildBinary(workCtx, head)
