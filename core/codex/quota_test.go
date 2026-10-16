@@ -89,14 +89,17 @@ func TestXAIQuotaDecodesBilling(t *testing.T) {
 	if w.Label != "1주" || w.UsedPercent != 1 || w.ResetsAt.Format(time.RFC3339) != "2026-10-08T12:00:00Z" || q.Plan != "" || q.Credits != "" || q.CreditState != "none" {
 		t.Fatal(q)
 	}
-	// A fresh period omits the percent: 0%, not a format error.
-	if q, err := xaiQuota([]byte(`{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-10-22T15:32:35.594638+00:00"}}}`)); err != nil || len(q.Windows) != 1 || q.Windows[0].UsedPercent != 0 {
-		t.Fatalf("%+v %v", q, err)
-	}
 	for _, bad := range []string{`{}`, `null`, `{"config":{}}`, `{"config":{"creditUsagePercent":"1"}}`, `[]`} {
 		if _, err := xaiQuota([]byte(bad)); !errors.Is(err, ErrQuotaFormat) {
 			t.Fatalf("%s: %v", bad, err)
 		}
+	}
+}
+
+// A fresh period omits the percent: 0%, not a format error.
+func TestXAIQuotaFreshPeriod(t *testing.T) {
+	if q, err := xaiQuota([]byte(`{"config":{"currentPeriod":{"type":"USAGE_PERIOD_TYPE_WEEKLY","end":"2026-10-22T15:32:35.594638+00:00"}}}`)); err != nil || len(q.Windows) != 1 || q.Windows[0].UsedPercent != 0 {
+		t.Fatalf("%+v %v", q, err)
 	}
 }
 
