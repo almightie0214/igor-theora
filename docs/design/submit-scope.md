@@ -72,6 +72,8 @@ loop의 해당 응답 중단 표식은 메모리상 제어용일 뿐 반복 억�
 
 엔진이 만든 안내의 첫 줄은 `submit scope notice: <key>`로 고정한다. 뒤에 아직 미제출임, 누락 파일 목록, 필요한 변경은 adjacent 보완·자신의 불필요한 변경은 되돌림·spec 예외는 summary에 근거 기록, 재제출 후 최종 판단은 reviewer라는 뜻을 담는다. 파일명은 JSON 문자열 인코딩으로 표시하여 줄바꿈 파일명이 안내 구조를 흉내 내지 못하게 한다. 근거 문장을 자동 생성하지 않는다.
 
+알림 본문은 영어를 유지하며 같은 응답의 나머지 호출이 버려졌음을 말한다. finding이 아니므로 dispositions에 넣지 않고 쓰기 때의 Direction check를 대신하지 않으며, 범위 문제를 숨기려 설명을 지우지 말라고 안내한다. 근거가 비어도 재제출이 리뷰로 갈 수 있지만 설명이나 앞선 알림이 승인이나 근거 제출 의무 면제가 아님을 명시한다 ([role-contracts-trim §0-2](role-contracts-trim.md#0-2-엔진-알림-b)).
+
 기존 §7.4의 64 KiB 출력 잘림을 그대로 적용한다. 키와 미제출 설명은 앞부분에 둔다. 큰 목록은 잘림 표시를 남기며 전부 확인됐다고 쓰지 않는다. 기존 diff·status 조회로 추가 확인하고 재제출할 수 있으며 새 출력 도구나 상한을 만들지 않는다.
 
 다음 submit에서는 같은 Task·attempt의 implement run Events에서 `tool_result`를 읽어 codex.Item의 Name이 submit이고 Output 첫 줄이 같은 키인 경우에만 이미 안내한 것으로 본다. 사용자 summary·notes·일반 tool 출력·model_response 문자열은 증거가 아니다. Runs·Events 읽기나 관련 event 해석 실패는 오류로 돌려주고 조용히 통과시키지 않는다. 별도 캐시·표·파일·승인 토큰은 없다.

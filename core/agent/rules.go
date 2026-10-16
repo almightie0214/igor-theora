@@ -113,7 +113,7 @@ func (l *loop) ruleNotes() error {
 
 func (l *loop) ruleMessage() {
 	if len(l.rules.texts) > 0 {
-		l.message("# Direction check\n\n" + strings.Join(l.rules.texts, "\n"))
+		l.message("# Direction check\n\n이 알림은 finding이 아니며 dispositions에 넣지 않는다. notes는 reviewer에게 가지 않는다. 명세의 실제 모순이 아니면 멈추거나 ask_user를 부르지 않고 계속한다.\n\n" + strings.Join(l.rules.texts, "\n"))
 		l.rules.texts = nil
 	}
 }

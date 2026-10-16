@@ -15,6 +15,39 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestSubmitNoticeCarriesHandling(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, []graph.Task{{ID: "t1", Allowed: []string{"src/"}}}, nil)
+	_, a := seedTaskImplementRun(t, f, "t1")
+	writeScopeFile(t, a, "outside.txt", "change\n")
+	submit := agent.Submit{Summary: "Spec exception for outside.txt", TestsRun: []string{}}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 1 {
+			out := ""
+			for _, item := range req.Items {
+				if item.Kind == "function_call_output" && strings.HasPrefix(item.Output, "submit scope notice: ") {
+					out = item.Output
+				}
+			}
+			requireText(t, out, "Not submitted yet", "outside.txt",
+				"The remaining calls in this response were discarded",
+				"This notice is not a finding and does not belong in dispositions",
+				"does not replace the write-time Direction check",
+				"Do not delete explanations to hide a scope problem",
+				"A resubmission can reach review while grounds are still missing",
+				"neither an explanation nor a previously stored notice automatically approves the change or waives the grounds obligation")
+		}
+		if n > 1 {
+			return codex.Response{}, errors.New("same scope was notified again")
+		}
+		return response(toolCall("submit", submit)), nil
+	})
+	result, err := f.e.agent(f.ctx, a, "implementer")
+	if err != nil || result.Submit == nil || f.provider.count("t1/implementer") != 2 || scopeEventNotices(t, f) != 1 {
+		t.Fatalf("submit boundary: result=%+v err=%v calls=%d", result, err, f.provider.count("t1/implementer"))
+	}
+}
+
 func TestSubmitScopeMissingFiles(t *testing.T) {
 	t.Parallel()
 	for _, mode := range []string{"missing", "stated", "allowed"} {
