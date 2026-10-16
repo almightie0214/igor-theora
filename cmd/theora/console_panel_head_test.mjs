@@ -1,0 +1,44 @@
+// Exercise shipped project panels and Goal navigation; CSS/layout is checked by Go.
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {document,run,flush,move,goals,projects,requests} from './console_project_route_test.mjs';
+const $=id=>document.getElementById(id);
+for(const p of projects) {
+ p.name='Panel-name-'+p.id;
+ goals.push({project:p.id,id:'empty',seq:9,title:'No Tasks Goal',status:'open',done:0,total:0,summary:'No task yet'});
+}
+await move('/projects');
+for(const p of projects) {
+ document.querySelector(`[data-project="${p.id}"]`).click();await flush();
+ const panel=$('page-detail-body');
+ assert.equal($('page-detail').hidden,false);
+ assert.equal(panel.querySelector('.detail-context'),null);
+ assert.equal(panel.querySelectorAll('h2').length,1);
+ assert.equal(panel.querySelector('h2').textContent,p.name);
+ assert.equal(panel.textContent.split(p.name).length-1,1,'project name occurs only in h2');
+ assert.doesNotMatch(panel.textContent,/Goal 설계/);
+ const title=panel.querySelector('#project-goal-g [data-goal-open]');
+ assert.equal(title.tag,'button');assert.equal(title.dataset.goalOpen,p.id+'/g/t');
+ assert.match(title.textContent,/Goal/);assert.equal(title.hasAttribute('disabled'),false);
+ title.focus();assert.equal(document.activeElement,title,'native button remains focusable');
+ const empty=panel.querySelector('#project-goal-empty');
+ assert.match(empty.textContent,/No Tasks Goal/);assert.equal(empty.querySelector('button'),null);
+ title.click();await flush();
+ assert.equal(run('state.selected'),p.id+'/g/t');assert.equal(run('state.detailTab'),'goal');
+ assert.equal($('detail').hidden,false);assert.equal($('detail-goal').hidden,false);
+ assert.ok(requests.some(path=>path.startsWith('/api/goal/g?project='+p.id)));
+ assert.ok($('detail-goal').querySelector(`[data-task="${p.id}/g/t"]`),'Goal tab contains the correct source Task');
+ $('close-detail').onclick();await move('/projects');
+ document.querySelector(`[data-project="${p.id}"]`).click();
+ document.querySelector('[data-project-tab="overview"]').click();
+ assert.equal(panel.querySelector('.detail-context'),null);
+ assert.equal(panel.textContent.split(p.name).length-1,1,'overview also has a single project heading');
+ document.querySelector('[data-project-tab="goals"]').click();
+}
+assert.equal(document.querySelector('#sidebar a[href="/ops"]'),null);
+assert.equal(run("consolePath('/ops')"),false);
+const js=await readFile(new URL('console/console.js',import.meta.url),'utf8');
+assert.doesNotMatch(js,/['"]\/?ops['"]|opsSince|ops-since|retroMetrics|\/api\/retro\/metrics/);
+const views=await readFile(new URL('console/views.js',import.meta.url),'utf8');
+assert.doesNotMatch(views,/export function retroMetrics|ops-since/);
+console.log('PASS panel heads: one project h2 on both tabs, no context row; Goal title is a focusable native button and opens the correct source Goal tab; taskless Goal is text; ops navigation/render/API client removed');

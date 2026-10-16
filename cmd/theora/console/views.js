@@ -367,9 +367,9 @@ export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
  const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>{
   const task=(d.goal_tasks||d.tasks||[]).find(t=>t.project===p.id && t.goal===g.id);
-  return `<tr id="project-goal-${esc(g.id)}"><td><strong>${clipped(goalLabel(g,true))}</strong><small>${clipped(g.summary || g.id)}</small>${task?`<button data-goal-open="${esc(taskKey(task))}">Goal 설계</button>`:''}</td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`;
+  return `<tr id="project-goal-${esc(g.id)}"><td>${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${g.done}/${g.total}</td></tr>`;
  }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
- return `<div class="detail-context"><i class="dot on"></i>${esc(p.name)}</div><h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
+ return `<h2>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${done}/${total}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
 export function goalIssueCard(g) {
  const link=g.issue_url, issue=g.issue ? (link && /^https:\/\//.test(link)?`<a href="${esc(link)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
@@ -519,16 +519,6 @@ export function retroStatus(retro) {
 export function retroCard(retro) {
  if(!retro)return '';
  return `<div class="card" id="retro-card"><h2>자가개선</h2><p>빈도와 시각은 다음 tick부터 적용됩니다. 역할 미설정이면 빈도는 저장만 됩니다.</p><label>빈도<select data-retro="every">${['off','12h','1d','3d','7d'].map(value=>`<option value="${value}" ${retro.every===value?'selected':''}>${value}</option>`).join('')}</select></label><label>시각<input type="time" data-retro="at" value="${esc(retro.at)}" required></label><p class="save-status" role="status"></p><p class="model-error" role="alert"></p><div id="retro-status">${retroStatus(retro)}</div>${actionButton('지금 한 번 실행','retro-run')}</div>`;
-}
-export function retroMetrics(data,since) {
- const values=Object.entries(data.values||{}).sort(([a],[b])=>a.localeCompare(b));
- const groups=[['Task (상위 10)',/^(tasks_done|task_wall_h|implement_runs|review_rejected|gate_failed)/],['ready 대기',/^ready_wait/],['대기 구간',/^(human_wait|maestro_wait)/],['리뷰 반복',/^(review_rounds|reraises)/],['flake 후보',/^(gate_flaky|test_failed_goals)/],['병합',/^merge_/],['보조 run',/^(aux_failed|interrupted|tokens_m|cached_pct)/]];
- const tables=groups.map(([title,pattern])=>{
-  const rows=values.filter(([key])=>pattern.test(key));
-  const recorded=rows.some(([key,m])=>key.includes('@') || m.value!==0 || m.runs?.length);
-  return `<section class="card"><h2>${title}</h2>${recorded?`<table><thead><tr><th>지표</th><th>값</th><th>Runs</th></tr></thead><tbody>${rows.map(([key,m])=>`<tr><td>${esc(key)}</td><td>${esc(m.value)}</td><td>${(m.runs||[]).map(id=>data.run_links?.[id]?`<a href="${esc(data.run_links[id])}">${esc(id)}</a>`:esc(id)).join(' · ')}</td></tr>`).join('')}</tbody></table>`:empty('기간 안 기록 없음')}</section>`;
- }).join('');
- return `<label>기간<select id="ops-since">${['1d','7d','30d'].map(value=>`<option value="${value}" ${since===value?'selected':''}>${value}</option>`).join('')}</select></label><p>${esc(stamp(data.since))} ~ ${esc(stamp(data.until))}</p>${tables}`;
 }
 const compareNumber = (value,digits=1) => value==null?'–':Number(value).toFixed(digits);
 const compareArms = arms => arms.map(a=>`<span class="chip compare-arm-chip">${esc(a.name)} ${esc(a.provider)}/${esc(a.model)}</span>`).join(' ');

@@ -54,7 +54,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/api/retro/metrics", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -85,7 +85,7 @@ func consoleResourcePath(path string) bool {
 
 func consolePage(path string) bool {
 	switch path {
-	case "/compare", "/ops", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/budget":
+	case "/compare", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/roles", "/settings/notify", "/settings/budget":
 		return true
 	}
 	_, design := designAddress(path, "/design/")
@@ -177,8 +177,6 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 		value, err = consoleSnapshot(r.Context(), s, project)
 	case "/api/quotas":
 		value, err = consoleQuotas(r.Context(), s, project)
-	case "/api/retro/metrics":
-		value, err = consoleRetroMetrics(r, s, project, time.Now())
 	case "/api/settings":
 		value, err = consoleSettingsView(r.Context(), s, project, time.Now())
 	case "/api/settings/budget":

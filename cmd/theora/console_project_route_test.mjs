@@ -50,7 +50,7 @@ class Element {
 }
 function match(node,s){
  const parts=s.split(/\s+/);if(parts.length>1){const last=parts.pop();return match(node,last)&&!!node.parent?.closest(parts.join(' '));}
- const tag=s.match(/^[a-z]+/);if(tag&&node.tag!==tag[0])return false;
+ const tag=s.match(/^[a-z][a-z0-9-]*/);if(tag&&node.tag!==tag[0])return false;
  for(const [,id] of s.matchAll(/#([\w-]+)/g))if(node.id!==id)return false;
  for(const [,cls] of s.matchAll(/\.([\w-]+)/g))if(!node.classList.contains(cls))return false;
  for(const [,key,value] of s.matchAll(/\[([\w-]+)(?:="([^"]*)")?\]/g))if(!node.hasAttribute(key)||(value!==undefined&&node.getAttribute(key)!==value))return false;

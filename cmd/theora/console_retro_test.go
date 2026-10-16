@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -80,47 +79,13 @@ func checkRetroChatAttachment(t *testing.T, dir string, s *store.Store, n consol
 
 func TestConsoleRetroMetricsAPI(t *testing.T) {
 	t.Parallel()
-	_, s, _, h := writeConsole(t)
-	ref := seedTask(t, s)
-	now := time.Now()
-	var ids []int64
-	for i, age := range []time.Duration{12 * time.Hour, 2 * 24 * time.Hour, 10 * 24 * time.Hour} {
-		id := consoleRetroRunRow(t, s, ref, "implement", now.Add(-age), "succeeded", "", "{}", (i+1)*1000000)
-		ids = append(ids, id)
-	}
-	reserved := consoleRetroRunRow(t, s, graph.TaskRef{GoalID: store.RetroGoal, ID: store.RetroTask}, "retro", now.Add(-time.Hour), "failed", graph.InternalError, "{}", 4000000)
-	for i, since := range []string{"1d", "7d", "30d"} {
-		r := consoleStatus(t, h, "GET", "/api/retro/metrics?since="+since, "")
-		var got struct {
-			store.Metrics
-			Links map[int64]string `json:"run_links"`
-		}
-		if err := json.Unmarshal(r.Body.Bytes(), &got); err != nil || r.Code != 200 {
-			t.Fatal(r.Code, r.Body, err)
-		}
-		want, err := s.RetroMetrics(context.Background(), got.Since, got.Until, []string{"docs/"})
-		if err != nil || !reflect.DeepEqual(got.Metrics, want) {
-			t.Fatal("metrics differ", got, want, err)
-		}
-		if got.Until.Sub(got.Since) != time.Duration([]int{1, 7, 30}[i])*24*time.Hour || got.Values["tokens_m@implement"].Value != []float64{1, 3, 6}[i] {
-			t.Fatal(since, got)
-		}
-		if got.Links[ids[0]] != fmt.Sprintf("/task/g/t?run=%d", ids[0]) || got.Links[reserved] != "" {
-			t.Fatal(got.Links)
+	_, _, _, h := writeConsole(t)
+	for _, path := range []string{"/ops", "/api/retro/metrics", "/api/retro/metrics?since=1d", "/api/retro/metrics?since=7d", "/api/retro/metrics?since=30d", "/api/retro/metrics?since=bad"} {
+		r := consoleStatus(t, h, "GET", path, "")
+		if r.Code != http.StatusNotFound {
+			t.Fatal(path, r.Code, r.Body)
 		}
 	}
-	for _, since := range []string{"", "3d", "36h", "0", "7D"} {
-		r := consoleStatus(t, h, "GET", "/api/retro/metrics?since="+since, "")
-		if r.Code != 400 {
-			t.Fatal(since, r.Code, r.Body)
-		}
-	}
-	r := consoleStatus(t, h, "GET", "/ops", "")
-	if r.Code != 200 || !strings.Contains(r.Body.String(), `title="운영" href="/ops"`) {
-		t.Fatal(r.Code, r.Body)
-	}
-	views := mustConsoleAsset(t, "views.js")
-	requireConsoleText(t, views, "Task (상위 10)", "ready 대기", "대기 구간", "리뷰 반복", "flake 후보", "병합", "보조 run", "기간 안 기록 없음", "data.run_links?.[id]")
 }
 
 func consoleRetroRunRow(t *testing.T, s *store.Store, ref graph.TaskRef, stage string, at time.Time, status string, failure graph.Failure, result string, input int) int64 {

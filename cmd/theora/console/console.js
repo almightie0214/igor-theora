@@ -3,7 +3,7 @@ import * as D from '/static/design.js';
 import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 const $ = id => document.getElementById(id);
-const state = {opsSince:'7d',runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
 Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'done',signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
@@ -82,7 +82,7 @@ function boardData() {
 }
 function browseHeader(data=state.browse) {
  const projects=state.projects, selected=projects.find(p=>p.id===state.project);
- $('title').textContent=titles[screen]+(['tasks','done'].includes(screen)?' · '+(selected?.name||'전체 프로젝트'):['settings','ops','usage','compare'].includes(screen)?' · '+state.snapshot.project.name:'');
+ $('title').textContent=titles[screen]+(['tasks','done'].includes(screen)?' · '+(selected?.name||'전체 프로젝트'):['settings','usage','compare'].includes(screen)?' · '+state.snapshot.project.name:'');
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span class="avatar">${V.esc(p.name[0])}</span><span>${V.esc(p.name)}</span></a>`).join('');
  const options='<option value="">전체 프로젝트</option>'+projects.map(p=>`<option value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
  if($('project-filter').innerHTML!==options)$('project-filter').innerHTML=options;
@@ -108,7 +108,7 @@ async function readBoard(serial) {
  state.browse=data;browseHeader(data);projectOperations();syncPolling();
  return true;
 }
-const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',ops:'운영',design:'설계',compare:'비교'};
+const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',design:'설계',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
 function applyRoute(firstSend=null) {
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
@@ -125,13 +125,13 @@ function applyRoute(firstSend=null) {
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
  $('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
- screen=route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/ops':'ops','/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ screen=route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
- $('counts').hidden=screen==='design' || ['projects','usage','settings','ops','compare'].includes(screen);
+ $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  const browsing=['tasks','done'].includes(screen);
@@ -172,7 +172,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/compare', '/ops', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 function taskRunLink(url) {
  return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
@@ -193,7 +193,6 @@ function updateRetroStatus(retro) {
  const box=$('retro-status');if(box)box.innerHTML=V.retroStatus(state.settings.retro);
 }
 document.addEventListener('change',event=>{
- if(event.target.id==='ops-since'){state.opsSince=event.target.value;refresh();}
  if(!event.target.matches('[data-retro]'))return;
  state.settings.retro[event.target.dataset.retro]=event.target.value;autosave('retro');
 });
@@ -636,11 +635,6 @@ async function view(serial,redraw=false) {
  if(['tasks','projects'].includes(screen) && !await readBoard(serial))return;
  if (screen==='tasks') {await board();await routeDetail();return;}
  if(screen==='compare'){await drawCompare(serial);return;}
- if(screen==='ops') {
-  const data=await get('/api/retro/metrics?since='+state.opsSince);
-  if(serial!==state.serial)return;
-  $('content').innerHTML=V.retroMetrics(data,state.opsSince);return;
- }
  if (screen==='projects') {
   const d=boardData();
   $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;

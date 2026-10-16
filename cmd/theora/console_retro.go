@@ -6,8 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -42,63 +40,6 @@ func consoleRetroInbox(d *consoleData, project, repo string) error {
 		d.Inbox = append(d.Inbox, consoleRow{"kind": "retro", "id": c.ID, "title": c.Title, "text": problem, "url": url, "source": c.Source})
 	}
 	return nil
-}
-
-func consoleRetroMetrics(r *http.Request, s *store.Store, project string, now time.Time) (any, error) {
-	days := map[string]int{"1d": 1, "7d": 7, "30d": 30}[r.URL.Query().Get("since")]
-	if days == 0 {
-		return nil, consoleInvalid("since must be 1d, 7d or 30d")
-	}
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
-	if err != nil {
-		return nil, err
-	}
-	metrics, err := s.RetroMetrics(r.Context(), now.Add(-time.Duration(days)*24*time.Hour), now, cfg.Limits.SharedPaths)
-	if err != nil {
-		return nil, err
-	}
-	links, err := consoleRetroLinks(r.Context(), s, metrics)
-	return struct {
-		store.Metrics
-		Links map[int64]string `json:"run_links"`
-	}{metrics, links}, err
-}
-
-func consoleRetroLinks(ctx context.Context, s *store.Store, metrics store.Metrics) (map[int64]string, error) {
-	links := map[int64]string{}
-	for _, metric := range metrics.Values {
-		for _, id := range metric.Runs {
-			links[id] = ""
-		}
-	}
-	if len(links) == 0 {
-		return links, nil
-	}
-	goals, err := s.Goals(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, goal := range goals {
-		if strings.HasPrefix(goal.ID, "theora-") {
-			continue
-		}
-		tasks, err := s.Tasks(ctx, goal.ID)
-		if err != nil {
-			return nil, err
-		}
-		for _, task := range tasks {
-			runs, err := s.Runs(ctx, graph.TaskRef{GoalID: goal.ID, ID: task.ID}, nil)
-			if err != nil {
-				return nil, err
-			}
-			for _, run := range runs {
-				if _, ok := links[run.ID]; ok {
-					links[run.ID] = fmt.Sprintf("/task/%s/%s?run=%d", url.PathEscape(goal.ID), url.PathEscape(task.ID), run.ID)
-				}
-			}
-		}
-	}
-	return links, nil
 }
 
 func consoleRetroHistory(ctx context.Context, s *store.Store) ([]engine.RetroRun, []store.Run, error) {

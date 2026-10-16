@@ -198,16 +198,44 @@ func TestConsoleShellMarkup(t *testing.T) {
 }
 
 func assertShellNav(t *testing.T, html string) {
-	for _, menu := range []string{"프로젝트", "Task 보드", "완료", "사용량", "비교", "운영", "설정"} {
+	for _, menu := range []string{"프로젝트", "Task 보드", "완료", "사용량", "비교", "설정"} {
 		if !strings.Contains(html, menu) {
 			t.Fatal("missing menu", menu)
 		}
 	}
-	for _, href := range []string{`href="/projects"`, `href="/tasks"`, `href="/done"`, `href="/usage">`, `href="/compare"`, `href="/ops"`, `href="/settings"`} {
+	for _, href := range []string{`href="/projects"`, `href="/tasks"`, `href="/done"`, `href="/usage">`, `href="/compare"`, `href="/settings"`} {
 		if !strings.Contains(html, href) {
 			t.Fatal("missing", href)
 		}
 	}
+}
+
+func TestConsolePanelHead(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal("panel navigation JS requires node:", err)
+	}
+	cmd := exec.Command(node, "console_panel_head_test.mjs")
+	cmd.Dir = consoleModuleDir(t, "console_panel_head_test.mjs", "console_project_route_test.mjs")
+	output, err := cmd.CombinedOutput()
+	t.Log(string(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestConsolePanelNavStyles(t *testing.T) {
+	t.Parallel()
+	css := mustConsoleAsset(t, "console.css")
+	requireConsoleText(t, cssDeclBlock(t, css, "#page-detail>.detail-toolbar{"), "float:right")
+	requireConsoleText(t, cssDeclBlock(t, css, ".detail-toolbar{"), "display:flex", "justify-content:flex-end", "gap:6px")
+	requireConsoleText(t, cssDeclBlock(t, css, "#detail{"), "display:flex", "flex-direction:column")
+	wide := consoleTextSection(t, css, "@media (width >= 900px){", "}}")
+	requireConsoleText(t, wide, ".settings-nav{position:sticky;top:0;align-self:start")
+	narrow := consoleTextSection(t, css, "@media (width < 900px){", ".settings-body{")
+	requireConsoleText(t, narrow, ".settings-nav{flex-direction:row", "flex-wrap:wrap")
+	requireConsoleText(t, cssDeclBlock(t, css, ".project-table td:first-child>small{"), "display:block", "color:var(--muted)")
+	requireConsoleText(t, cssDeclBlock(t, css, ".goal-title{"), "border:0", "background:transparent", "text-decoration:none")
 }
 
 func assertShellChrome(t *testing.T, html string) {
