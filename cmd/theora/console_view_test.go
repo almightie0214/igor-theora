@@ -313,7 +313,7 @@ func TestConsoleAccountRefreshState(t *testing.T) {
 	}
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
 	requireConsoleSequence(t, write,
-		"if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}",
+		"if(action==='provider-connect' && state.loginPending){if(!$('toasts').querySelector('[data-toast-key=\"login\"]'))toast('로그인이 진행 중이다','info');return;}",
 		"if(state.writeBusy)return;", "window.open('about:blank'", "state.loginPending=loginMark(state.settings,button.dataset.provider)",
 		"await sendAction(action,button)", "await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'))")
 	// Reordering/deleting a key while the login is pending is not completion.

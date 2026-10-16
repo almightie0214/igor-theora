@@ -153,5 +153,5 @@ func TestDetailPanelLayout(t *testing.T) {
 func TestUIRestartKeepsNoticeAndReloads(t *testing.T) {
 	t.Parallel()
 	js := polishAssets(t)["console.js"]
-	requireConsoleText(t, js, "function fail(error) { if(state.uiRestart===null)", "if(state.uiRestart!==null)return;", "if(action==='ui-restart')state.uiRestart=state.snapshot.engine.ui_revision;", "if(action==='ui-restart')state.uiRestart=null;", "if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}", "events.onopen=()=>{streamOpen=true;syncPolling();if(state.uiRestart!==null)refreshSignal();}")
+	requireConsoleText(t, js, "function fail(error,key='') { if(state.uiRestart===null)", "if(state.uiRestart!==null)return;", "if(action==='ui-restart'){state.uiRestart=state.snapshot.engine.ui_revision;header(state.snapshot);}", "if(action==='ui-restart')state.uiRestart=null;", "if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}", "events.onopen=()=>{streamOpen=true;syncPolling();if(state.uiRestart!==null)refreshSignal();}")
 }

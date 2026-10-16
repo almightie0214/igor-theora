@@ -312,7 +312,7 @@ func TestConsoleRunControlButtonWait(t *testing.T) {
 	progress := consoleTextSection(t, js, "function engineProgress(", "function waitEngine(")
 	// Both target arrival and timeout must release the exact original button,
 	// not just remove the header's pending markup or stop its polling timer.
-	requireConsoleSequence(t, progress, "const reached=engineReached(pending,d)", "if(!reached && Date.now()<pending.until)return;", "clearEngineWait();", "if(!reached)$('notice').textContent=")
+	requireConsoleSequence(t, progress, "const reached=engineReached(pending,d)", "if(!reached && Date.now()<pending.until)return;", "clearEngineWait();", "if(!reached)toast(")
 	cleanup := consoleTextSection(t, js, "function clearEngineWait(", "function engineReached(")
 	requireConsoleSequence(t, cleanup, "const pending=state.enginePending", "clearInterval(state.engineTimer);state.engineTimer=null;state.enginePending=null;", "if(pending?.button)pending.button.disabled=false;")
 	header := consoleTextSection(t, js, "function header(", "function paintInbox(")

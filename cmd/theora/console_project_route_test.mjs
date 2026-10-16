@@ -20,7 +20,7 @@ const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
 const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
 class Element {
- constructor(tag='div'){this.tag=tag;this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this._text='';this._html='';this.handlers={};}
+ constructor(tag='div'){this.tag=tag;this.style={};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
@@ -37,6 +37,7 @@ class Element {
  set textContent(text){this.replaceChildren();this._text=String(text);}
  get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
  get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
+ getBoundingClientRect(){return this.bounds||{bottom:60};}
  get firstChild(){return this.children[0];}
  contains(el){return el===this||this.children.some(n=>n.contains(el));}
  matches(selector){return selector.split(',').some(s=>match(this,s.trim()));}
@@ -120,7 +121,7 @@ function boot(path) {
  body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({V,T,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
@@ -221,8 +222,8 @@ assert.equal(location.pathname,'/projects');assert.equal(run('state.projectDetai
 assert.match($('page-detail-body').textContent,/Alpha Goal/);assert.doesNotMatch($('page-detail-body').textContent,/Beta Goal/);
 const linkedGoal=$('project-goal-g');assert.ok($('page-detail-body').contains(linkedGoal));assert.equal(linkedGoal.scrollOptions?.block,'center');
 console.log('PASS foreign secondary detail → design chat Goal link opens and scrolls the startup project Goal, not the same-id foreign Goal');
-partial=true;await move('/done');assert.match($('notice').textContent,/fixture registry offline/);await move('/tasks');assert.match($('notice').textContent,/일부 프로젝트 조회 불가/);
-partial=false;await move('/tasks');assert.equal($('notice').textContent,'');
+partial=true;await move('/done');assert.match($('toasts').textContent,/fixture registry offline/);await move('/tasks');assert.match($('toasts').textContent,/일부 프로젝트 조회 불가/);
+partial=false;await move('/tasks');assert.equal($('toasts').textContent,'');
 console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);

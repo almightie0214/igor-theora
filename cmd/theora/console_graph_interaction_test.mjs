@@ -72,13 +72,13 @@ try {
  rows.find(t=>t.project==='B'&&t.id==='a').title='Latest generation';
  const fourth=run('view(++state.serial)');await waitJobs(4);assert.equal(jobs.length,4);
  jobs[3].resolve();await fourth;assert.ok(group('B/g').textContent.includes('Latest generation'));
- jobs[2].reject(new Error('late calculation failure'));await third;assert.ok(!document.getElementById('notice').textContent.includes('late calculation failure'));
+ jobs[2].reject(new Error('late calculation failure'));await third;assert.ok(!document.getElementById('toasts').textContent.includes('late calculation failure'));
  assert.ok(group('B/g').textContent.includes('Latest generation'),'late failure cannot clear latest graph');
  const fifth=run('view(++state.serial)');await waitJobs(5);assert.equal(jobs.length,5);
  await move('/tasks?view=status&project=A');jobs[4].resolve();await fifth;assert.equal(document.getElementById('board-graph'),null);
  assert.equal(run('state.graphCache.size'),0,'leaving graph releases geometry');
  const failed=move('/tasks?view=graph&project=A');await waitJobs(6);assert.equal(jobs.length,6);jobs[5].reject(new Error('current ELK failure'));await failed;
- assert.equal(document.getElementById('notice').textContent,'current ELK failure');
+ assert.ok(document.getElementById('toasts').querySelectorAll('[role="alert"]').some(n=>n.textContent.includes('current ELK failure')));
 }finally{V.boardGraph=real;}
 console.log(`PASS async reversal, same-root generation race, late failure, view/root guard, visible failure, bounded cache; ${process.version} ${process.platform}/${process.arch}; no operational resources`);
 

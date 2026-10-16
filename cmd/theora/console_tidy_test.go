@@ -43,7 +43,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"const reached=engineReached(pending,d)",
 		"if(!reached && Date.now()<pending.until)return;",
 		"clearEngineWait();",
-		"if(!reached)$('notice').textContent=", "'엔진 상태가 아직 바뀌지 않았습니다'")
+		"if(!reached)toast(", "'엔진 상태가 아직 바뀌지 않았습니다'")
 	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
 	requireConsoleSequence(t, wait,
 		"state.enginePending={action,target,button,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)}",
@@ -58,9 +58,11 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"const engineAction=action.startsWith('run-')||action==='engine-stop'",
 		"if(engineAction && state.enginePending)return;", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)",
 		"if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}",
-		"else if(!result?.url && !action.startsWith('inbox-'))$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';",
 		"await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'))",
 		"catch(error)", "fail(error)", "button.disabled=engineAction && !!state.enginePending")
+	if strings.Contains(write, "저장되었습니다.") {
+		t.Fatal("success notification remains")
+	}
 	refresh := consoleTextSection(t, js, "async function refresh(", "function revealDetail(")
 	requireConsoleSequence(t, refresh, "get('/api/snapshot')", "if (serial!==state.serial) return;", "state.snapshot=snapshot", "header(snapshot)")
 	requireConsoleText(t, js, "events.addEventListener('engine',refreshSignal)", "events.addEventListener('changed',refreshSignal)")

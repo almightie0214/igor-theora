@@ -96,8 +96,8 @@ function browseHeader(data=state.browse) {
    $('goal-filter').value=state.goalFilter;
   }
  }
- if(data?.partial)$('notice').textContent='일부 프로젝트 조회 불가: '+[data.registry_error,...data.projects.filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean).join(' · ');
- else if(data && $('notice').textContent.startsWith('일부 프로젝트 조회 불가: '))$('notice').textContent='';
+ if(data?.partial)toast('일부 프로젝트 조회 불가: '+[data.registry_error,...data.projects.filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean).join(' · '),'error','partial');
+ else if(data)closeToast('partial');
 }
 async function readBoard(serial) {
  const data=await get('/api/project-board?'+new URLSearchParams({project:state.project,q:state.query}));
@@ -242,8 +242,32 @@ async function get(path) {
  if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
  return response.json();
 }
-// The old UI drops requests while restarting; keep the restart notice until reload.
-function fail(error) { if(state.uiRestart===null)$('notice').textContent=error.message; }
+// Follow the wrapping header without reserving any space in the content.
+new ResizeObserver(()=>{
+ const top=document.querySelector('header').getBoundingClientRect().bottom+8;
+ $('toasts').style.top=top+'px';$('toasts').style.maxHeight=`calc(100dvh - ${top+16}px)`;
+}).observe(document.querySelector('header'));
+function closeToast(key) {
+ for(const node of [...$('toasts').children])if(node.dataset.toastKey===key)removeToast(node);
+}
+function removeToast(node) { clearTimeout(node.toastTimer);node.remove(); }
+function toast(message,kind='error',key='',content=null) {
+ const old=[...$('toasts').children].find(node=>key?node.dataset.toastKey===key:kind==='error' && node.getAttribute('role')==='alert' && !node.dataset.toastKey && node.dataset.message===message);
+ if(old)removeToast(old);
+ const node=document.createElement('div'),body=document.createElement('div');
+ node.className='toast toast-'+kind;node.setAttribute('role',kind==='error'?'alert':'status');
+ node.dataset.toastKey=key;node.dataset.message=message;body.className='toast-body';
+ if(content)body.append(content);else body.textContent=message;
+ node.append(body);
+ if(key!=='partial') {
+  const button=document.createElement('button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('aria-label','알림 닫기');button.textContent='×';
+  button.onclick=()=>removeToast(node);node.append(button);
+ }
+ $('toasts').append(node);
+ if(kind==='info')node.toastTimer=setTimeout(()=>removeToast(node),4000);
+}
+// The old UI drops requests while restarting; suppress errors until reload.
+function fail(error,key='') { if(state.uiRestart===null)toast(error.message,'error',key); }
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=V.icons[el.dataset.icon]||'';}
 function boardColumns(){return V.columnCount('board');}
 function markSelected(){
@@ -285,7 +309,7 @@ function engineProgress(d) {
  const reached=engineReached(pending,d);
  if(!reached && Date.now()<pending.until)return;
  clearEngineWait();
- if(!reached)$('notice').textContent=pending.action==='run-halt'?`긴급종료가 아직 끝나지 않았습니다 (자식 pid ${pending.child})`:'엔진 상태가 아직 바뀌지 않았습니다';
+ if(!reached)toast(pending.action==='run-halt'?`긴급종료가 아직 끝나지 않았습니다 (자식 pid ${pending.child})`:'엔진 상태가 아직 바뀌지 않았습니다','error','engine');
 }
 function waitEngine(action, target, button) {
  state.enginePending={action,target,button,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)};
@@ -325,7 +349,7 @@ function header(d) {
  const attrs='class="btn run-toggle" '+ctrl+' disabled aria-busy="true"';
  const stopped=new Set(d.goals.filter(g=>g.stopped).map(g=>g.id)), scope=new Set(d.control.scope);
  const covered=mode==='until' && d.tasks.every(t=>V.taskEnded(t) || stopped.has(t.goal) || scope.has(V.taskKey(t)));
- let html=e.next_ready?V.actionButton('UI 재시작','ui-restart','class="btn" title="새 버전 있음"'):'';
+ let html=e.next_ready || state.uiRestart!==null?V.actionButton(state.uiRestart!==null?'UI 재시작 중…':'UI 재시작','ui-restart','class="btn" title="새 버전 있음"'+(state.uiRestart!==null?' disabled aria-busy="true"':'')):'';
  if(d.execution?.contract!==1)html+=pending?V.actionButton(label,action,attrs):runButtons(mode,ctrl,covered);
  if(!state.holding && state.engineHTML!==html){$('engine-actions').innerHTML=html;state.engineHTML=html;bindHalt();}
  paintInbox(d);
@@ -655,7 +679,7 @@ async function view(serial,redraw=false) {
    if(settingsSerial!==state.settingsSerial)return;
    // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
    if(state.dragging){state.settingsDirty=true;return;}
-   if(state.loginPending && loginDone(data))state.loginPending=null;
+   if(state.loginPending && loginDone(data)){state.loginPending=null;closeToast('login');}
    state.settings=data;
    if(state.models)state.settings.models=state.models;
    if(screen==='settings')paintSettings(data);
@@ -953,7 +977,6 @@ async function accountDropped(d,changed) {
    accountOrders.delete(provider);
    await post('/provider/order',{provider,accounts});
   }
-  $('notice').textContent='저장되었습니다.';
  } catch(error){accountOrders.clear();fail(error);}
  finally{accountOrderBusy=false;}
  await refresh(true);
@@ -995,7 +1018,8 @@ async function refreshOnce() {
   // The restart button shows only for a newer revision, so a changed ui_revision is the new UI.
   if(state.uiRestart!==null&&snapshot.engine.ui_revision!==state.uiRestart){location.reload();return;}
   state.snapshot=snapshot;state.quotas=limits;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
- } catch(error) {if(serial===state.serial)fail(error);}
+  if(serial===state.serial)closeToast('refresh');
+ } catch(error) {if(serial===state.serial)fail(error,'refresh');}
 }
 function revealDetail() {
  const panel=$('detail');
@@ -1318,7 +1342,7 @@ async function sendSettings() {
    state.settings=data;
    if(state.models)data.models={...data.models,status:state.models.status};
    if(screen==='settings')paintSettings(data);
-   $('notice').textContent='설정 파일이 다른 곳에서 바뀌어 다시 불러왔다';
+   toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
  } catch(error) {fail(error);}
@@ -1338,14 +1362,14 @@ document.addEventListener('change',async event=>{
  if(!input.matches('[data-credits]'))return;
  const provider=input.dataset.credits, allow=input.checked;
  try{await post('/provider/credits',{provider,allow});state.settings.credits={...state.settings.credits,[provider]:allow};accountQuotas();}
- catch(error){input.checked=!allow;$('notice').textContent=error.message;}
+ catch(error){input.checked=!allow;fail(error);}
 });
 document.addEventListener('change',async event=>{
  const input=event.target;
  if(!input.matches('[data-judge-enabled]'))return;
  const enabled=input.checked;
  try{await post('/judge/enabled',{enabled});state.settings.judge={...state.settings.judge,enabled};}
- catch(error){input.checked=!enabled;$('notice').textContent=error.message;}
+ catch(error){input.checked=!enabled;fail(error);}
 });
 async function post(path,data,form=false) {
  const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
@@ -1472,7 +1496,7 @@ async function writeAction(button) {
  if(action==='models-refresh'){await loadSettingsModels(true);return;}
  if(action==='accounts-refresh'){await refresh(true);return;}
  // A second request must not erase observation of the first login's result.
- if(action==='provider-connect' && state.loginPending){$('notice').textContent='로그인이 진행 중이다';return;}
+ if(action==='provider-connect' && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
  if(state.writeBusy)return;
  if(state.uiRestart!==null)return;
  state.writeBusy=true;button.disabled=true;
@@ -1483,17 +1507,22 @@ async function writeAction(button) {
  if(popup)popup.opener=null;
  try {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
-  if(action==='ui-restart')state.uiRestart=state.snapshot.engine.ui_revision;
-  if(engineAction){$('notice').textContent='';waitEngine(action,button.dataset.target||'',button);}
+  if(action==='ui-restart'){state.uiRestart=state.snapshot.engine.ui_revision;header(state.snapshot);}
+  if(engineAction){closeToast('engine');waitEngine(action,button.dataset.target||'',button);}
   const result=await sendAction(action,button);
-  if(result?.url){$('notice').replaceChildren();if(popup)popup.location=result.url;else{const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';$('notice').append(link);}}
-  if(result?.code)$('notice').append(document.createTextNode(` 인증 코드: ${result.code}`));
+  if(result?.url && popup)popup.location=result.url;
+  if((result?.url && !popup) || result?.code) {
+   const content=document.createElement('span');
+   if(result.url && !popup){const link=document.createElement('a');link.href=result.url;link.target='_blank';link.rel='noopener noreferrer';link.textContent='로그인 페이지 열기';content.append(link);}
+   if(result.code)content.append(document.createTextNode(` 인증 코드: ${result.code}`));
+   toast('로그인','error','login',content);
+  }
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
-  else if(!result?.url && !action.startsWith('inbox-'))$('notice').textContent=action==='ui-restart'?'UI 재시작 중…':'저장되었습니다.';
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
- }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect')state.loginPending=null;if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
+ }catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}if(action==='ui-restart')state.uiRestart=null;if(action==='provider-connect'){state.loginPending=null;closeToast('login');}if(popup)popup.close();fail(error);if(action==='goal-submit')$('goal-error').textContent=error.message;}
  finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;
+   if(action==='ui-restart'){button.disabled=state.uiRestart!==null;header(state.snapshot);}
   if(goalAction){state.goalPending=null;if(screen==='compare')paintCompare();if(screen==='tasks' && state.boardView==='goals')goalBoard();}
  }
 }

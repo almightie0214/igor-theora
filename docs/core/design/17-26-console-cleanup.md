@@ -13,8 +13,8 @@
 아래 실행 제어는 [run-control 6절](../../design/run-control.md#6-콘솔)로 대체한다. 프로세스 끄기는 설정의 `엔진 끄기`이며, 위쪽 막대는 실행 상태와 시작·종료·600 ms 긴급종료를 보인다.
 
 - 위쪽 막대 `#engine`은 엔진이 `running`이고 `restarting`이 아니면 비우고 숨긴다. `stopped`·`재시작 중`은 지금처럼 점과 글자로 보인다. 지금 상태 글자에 있던 `title`(revision·UI·restarts·last exit·pid)은 엔진 동작 버튼(`엔진 정지`/`엔진 시작`)의 `title` 앞쪽으로 옮긴다 (Ctrl+C 안내 문장은 그 뒤에 그대로).
-- `engine-start`·`engine-stop`은 성공해도 `#notice`에 아무것도 쓰지 않는다 (실패는 지금처럼 오류 문구). 다른 동작의 `저장되었습니다.`는 그대로다.
-- 요청이 성공하면 버튼을 `disabled`로 두고 글자를 `시작 중…`/`정지 중…`로 바꾼 뒤, 1초마다 `refresh()`로 snapshot을 다시 받아 엔진 상태가 목표(`engine-start`면 `state` `running`이고 `restarting` 아님, `engine-stop`이면 `stopped`)가 되면 멈추고 그 snapshot으로 버튼·상태를 그린다. 30초 안에 되지 않으면 멈추고 그때 snapshot대로 그린다 (`#notice`에 `엔진 상태가 아직 바뀌지 않았습니다`). 기다리는 중 SSE 갱신이 버튼을 다시 그려도 `시작 중…`/`정지 중…` 표시를 유지한다 (`state.enginePending`).
+- 성공 확인 알림은 띄우지 않는다 (일반 버튼 동작·provider 계정 순서 저장도 같다). 실패는 오류 토스트다. 본문 위 알림 줄 대신 헤더 아래 오른쪽에 겹치는 `#toasts` 스택을 쓴다 ([console-toast §0](../../design/console-toast.md)).
+- 요청이 성공하면 버튼을 `disabled`로 두고 글자를 `시작 중…`/`정지 중…`로 바꾼 뒤, 1초마다 `refresh()`로 snapshot을 다시 받아 엔진 상태가 목표(`engine-start`면 `state` `running`이고 `restarting` 아님, `engine-stop`이면 `stopped`)가 되면 멈추고 그 snapshot으로 버튼·상태를 그린다. 30초 안에 되지 않으면 멈추고 그때 snapshot대로 그린다 (key `engine` 오류 토스트에 `엔진 상태가 아직 바뀌지 않았습니다`; 실행 제어를 다시 누르면 그 key만 닫는다). 기다리는 중 SSE 갱신이 버튼을 다시 그려도 `시작 중…`/`정지 중…` 표시를 유지한다 (`state.enginePending`).
 
 #### 17.26-3 사용량 기본 탭
 

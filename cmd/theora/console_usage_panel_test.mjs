@@ -75,7 +75,7 @@ const context=vm.createContext({V,state,document,$:id=>nodes.get(id),Date:PanelD
  setTimeout(fn){timers.set(++timerID,fn);return timerID;},clearTimeout(id){timers.delete(id);},
  post(path,body){posts.push({path,body});return nextPost();},
  get:async path=>{reads.push(path);assert.ok(['/api/snapshot','/api/quotas'].includes(path));return structuredClone(path==='/api/quotas'?apiRows:apiSnapshot);},
- header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
+ header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},closeToast(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
 vm.runInContext(section('function quotas()','function board()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click'","$('search').oninput"),context);
 const draw=()=>vm.runInContext('quotas()',context), receive=()=>vm.runInContext('refresh()',context);
 const flush=()=>new Promise(resolve=>setImmediate(resolve));

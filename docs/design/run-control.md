@@ -161,7 +161,7 @@ auto-relay M112처럼 "정지 저장 → 진행 중 세션 끊기 → 기존 경
      - `engine.state`가 `running`이고 `restarting`이 아니다.
      - `control.mode`가 `stopped`이다.
    - 옛 자식이 살아 있는 동안은 pid가 같으므로 끝나지 않는다. 행을 먼저 `stopped`로 써도 대기 표시가 일찍 풀리지 않는다.
-   - 60 s 안에 되지 않으면 대기를 풀고 `#notice`에 `긴급종료가 아직 끝나지 않았습니다 (자식 pid <n>)`를 쓴다.
+   - 60 s 안에 되지 않으면 대기를 풀고 key `engine` 오류 토스트(`role="alert"`, ×로 닫힘)에 `긴급종료가 아직 끝나지 않았습니다 (자식 pid <n>)`를 쓴다. 실행 제어를 다시 누르면 이 key만 닫는다 ([console-toast §0](console-toast.md)).
    - CLI `theora stop --now`도 같은 조건을 최대 60 s 기다린다. 끝나면 `실행 상태: 정지`와 exit 0이다. 시간을 넘기면 같은 문구와 exit 1이다.
 
 ## 4. 기본 정지 (새 `theora run`)
