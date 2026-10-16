@@ -110,6 +110,27 @@ func standardHandler(app http.Handler, script []byte, chat int64, reports chan<-
 		case "/standard-host":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintf(w, `<iframe title="Console standard viewport" width="%s" height="%s" data-chat="%d"></iframe><script type="module" src="/standard-check.js"></script>`, r.URL.Query().Get("width"), r.URL.Query().Get("height"), chat)
+		case "/touch-tasks":
+			// Exercise the shipped DOM/controller with deterministic coarse media.
+			// This is not the operator's physical-touch overlap observation.
+			body, err := consoleFiles.ReadFile("console/index.html")
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			body = bytes.ReplaceAll(body, []byte("/static/console.css"), []byte("/touch-console.css"))
+			patch := `<script>const media=window.matchMedia.bind(window);window.matchMedia=q=>q.includes('hover: none')||q.includes('pointer: coarse')?{matches:true,addEventListener(){}}:media(q);</script>`
+			body = bytes.Replace(body, []byte(`<script type="module"`), []byte(patch+`<script type="module"`), 1)
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.Write(body)
+		case "/touch-console.css":
+			body, err := consoleFiles.ReadFile("console/console.css")
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			w.Header().Set("Content-Type", "text/css; charset=utf-8")
+			w.Write(bytes.ReplaceAll(body, []byte("@media (hover: none),(pointer: coarse)"), []byte("@media all")))
 		case "/standard-check.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Write(script)

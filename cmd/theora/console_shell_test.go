@@ -280,7 +280,7 @@ func assertShellIcons(t *testing.T, assets, views string) {
 }
 
 func assertShellMeasures(t *testing.T, css, js string) {
-	for _, part := range []string{"220px", "48px", "40px", "48%", "520px", "380px", "60vh", "900px"} {
+	for _, part := range []string{"220px", "48px", "40px", "50%", "420px", "380px", "60vh", "900px"} {
 		if !strings.Contains(css, part) {
 			t.Fatal("missing measure", part)
 		}
@@ -303,7 +303,7 @@ func TestConsoleShellFitsViewport(t *testing.T) {
 }
 
 func assertHeaderKeepsInputs(t *testing.T, css string) {
-	requireConsoleText(t, cssDeclBlock(t, css, "header{"), "height:40px", "flex-wrap:nowrap", "padding:0 12px", "flex:none")
+	requireConsoleText(t, cssDeclBlock(t, css, "header{"), "min-height:40px", "flex-wrap:nowrap", "padding:0 12px", "flex:none")
 	requireConsoleText(t, cssDeclBlock(t, css, "#toolbar-left,#toolbar-right{"), "display:flex", "flex:none")
 	requireConsoleText(t, css, "#filters.search-folded #search{display:none}", "#filters.search-open #search{display:block;position:fixed", "#toolbar-menu:popover-open{display:flex")
 	for _, id := range []string{"#bell", "#theme", "#engine-actions"} {
@@ -354,10 +354,10 @@ func assertDetailStaysInView(t *testing.T, css, js string) {
 		}
 	}
 	detail := cssDeclBlock(t, css, "#detail{")
-	if strings.Contains(detail, "position:fixed") || strings.Contains(detail, "position:absolute") || !strings.Contains(detail, "width:48%") || !strings.Contains(detail, "min-width:520px") {
+	if strings.Contains(detail, "position:fixed") || strings.Contains(detail, "position:absolute") || !strings.Contains(detail, "width:var(--panel-width,50%)") || !strings.Contains(detail, "min-width:420px") {
 		t.Fatal("desktop detail is not a split panel")
 	}
-	narrow := cssDeclBlock(t, css, "@media (width < 900px){#detail,#page-detail{")
+	narrow := cssDeclBlock(t, css, "@container (width < 900px){#detail,#page-detail{")
 	if !strings.Contains(narrow, "position:absolute") || !strings.Contains(narrow, "min-width:0") {
 		t.Fatal("narrow detail does not cover the body")
 	}
@@ -514,7 +514,8 @@ let result;
 try {
  await wait(()=>$('#board tr[data-task]')&&$('#quota-card summary'));
  const width=w().innerWidth;
- sidebar(width<1024);$('#collapse').click();sidebar(width>=1024);$('#collapse').click();sidebar(width<1024);
+ if(width>=1024){sidebar(false);$('#collapse').click();sidebar(true);$('#collapse').click();sidebar(false);}
+  else {check(!visible($('#sidebar'))&&rect($('#bottom-tabs')).height===56,'phone navigation');check($('#collapse').disabled,'phone expansion enabled');}
   await new Promise(r=>setTimeout(r,50));
  check(!visible($('#detail'))&&!visible($('#page-detail'))&&!visible($('#inbox')),'closed panels are visible');
  header('tasks',order('[data-board-view]'));
@@ -532,9 +533,11 @@ try {
  engine.click();await wait(()=>menu.matches(':popover-open'));
  menu.hidePopover();await wait(()=>engine.getAttribute('aria-expanded')==='false');
  metrics.push({engineMenu:{position:'fixed',top:m.top,right:m.right,headerBottom:rect($('header')).bottom}});
- const summary=$('#quota-card summary');reach(summary);summary.click();await wait(()=>$('#quota-card details').open&&visible($('#quota-list')));
+ if(width<689){$('#bottom-more').click();await wait(()=>$('#bottom-menu').matches(':popover-open'));}
+  const summary=$('#quota-card summary');reach(summary);summary.click();await wait(()=>$('#quota-card details').open&&visible($('#quota-list')));
  const q=rect($('#quota-list'));check(q.left>=0&&q.right<=width+1&&q.top>=0&&q.bottom<=900,'quota popover clipped');
  summary.click();await wait(()=>!$('#quota-card details').open&&!visible($('#quota-list')));
+  if(width<689)$('#bottom-menu').hidePopover();
  $('#bell').click();check(visible($('#inbox'))&&$('#bell').getAttribute('aria-expanded')==='true','inbox open');
  $('#bell').click();check(!visible($('#inbox'))&&$('#bell').getAttribute('aria-expanded')==='false','inbox close');
  showTools();const run=$('#engine-actions [data-action="run-start"]');reach(run);

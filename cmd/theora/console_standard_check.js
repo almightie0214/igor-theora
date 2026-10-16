@@ -126,7 +126,7 @@ function iconRules(){
   if(copy.textContent.trim()&&!button.matches('.icon-btn'))continue;
   const label=button.getAttribute('aria-label');check(label&&label.trim(),selector(button)+' missing aria-label');
   equal(button.dataset.tip,label,selector(button)+' tooltip name');check(!button.hasAttribute('title'),selector(button)+' duplicate title');
-  if(!w().matchMedia('(hover: none)').matches&&!button.closest('#toolbar-menu')){const r=button.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(button)+' icon size '+r.width+'×'+r.height);}
+  if(!w().matchMedia('(hover: none)').matches&&!button.closest('#toolbar-menu,#bottom-tabs')){const r=button.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(button)+' icon size '+r.width+'×'+r.height);}
  }
  for(const block of all('.detail-toolbar,.detail-actions,.design-compose-entry,.model-line,#top-right,.bulk-execution'))check([...block.querySelectorAll(':scope >button.icon-btn')].filter(visible).length<=3,selector(block)+' needs more menu');
  for(const el of all('[data-tip]'))equal(el.dataset.tip,el.getAttribute('aria-label'),selector(el)+' data-tip name');
@@ -137,7 +137,7 @@ function iconRules(){
  }
 }
 async function focusTips(){
- for(const button of all('button.icon-btn,[data-tip]').filter(el=>visible(el)&&!el.disabled)){
+ for(const button of all('button.icon-btn,[data-tip]').filter(el=>visible(el)&&!el.disabled&&!el.closest('[inert]'))){
   button.focus({preventScroll:true});
   check(d().activeElement===button,selector(button)+' could not focus');
   const tip=$('#control-tip');check(tip&&visible(tip),selector(button)+' focus tooltip hidden');
@@ -192,7 +192,7 @@ async function controlsAndStates(){
   const style=w().getComputedStyle(button);equal(button.getBoundingClientRect().height,24,selector(button)+' small-label height');
   equal(style.fontSize,'12px',selector(button)+' small-label font');equal(style.paddingLeft,'8px',selector(button)+' small-label padding');
  }
- const handle=all('.column-size').find(visible);
+ const handle=all('.column-size').find(el=>visible(el)&&!el.closest('[inert]'));
  if(handle){
   handle.focus({preventScroll:true});await transitions();
   check(d().activeElement===handle&&handle.matches(':focus-visible'),'column separator did not receive visible focus');
@@ -203,11 +203,11 @@ async function controlsAndStates(){
  }
  bulkButtons();
  for(const el of all('tr.selected,.graph-node.selected,#sidebar a.active,.settings-nav a.active,.design-chat.active,#quota-list .quota-account.selected').filter(visible))selectedStyle(el);
- for(const el of all('.icon-btn').filter(el=>visible(el)&&!el.closest('#toolbar-menu'))){
+ for(const el of all('.icon-btn').filter(el=>visible(el)&&!el.closest('#toolbar-menu,#bottom-tabs'))){
 
   const r=el.getBoundingClientRect();check(r.width===r.height&&[24,28].includes(r.width),selector(el)+' icon button: '+r.width+'×'+r.height);
  }
- const input=all('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,textarea').find(visible);
+ const input=all('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=file]):not([type=hidden]),select,textarea').find(el=>visible(el)&&!el.closest('[inert]'));
  if(input){
   const label=selector(input);colorEqual(w().getComputedStyle(input).borderTopColor,probe('color','var(--line-strong)'),label+' input border');
   input.focus({preventScroll:true});await transitions();
@@ -343,7 +343,7 @@ function shellGeometry(){
  for(const box of boxes)check(box.left>=r.left&&box.right<=r.right+1,'(q) toolbar child outside horizontal bounds');
  equal(w().getComputedStyle(bar).paddingLeft,'12px','toolbar left padding');equal(w().getComputedStyle(bar).paddingRight,'12px','toolbar right padding');
  const width=$('#sidebar').getBoundingClientRect().width;
- check([48,220].includes(width),'(o) sidebar width '+width);
+ check((w().innerWidth<689?[0]:w().innerWidth<1024?[48]:[48,220]).includes(width),'(o) sidebar width '+width);
  for(const el of all('#filters input,#filters select,#filters button,#filters .segments,#toolbar-menu input,#toolbar-menu select,#toolbar-menu button,#toolbar-menu .segments').filter(visible)){
   const small=el.matches('.small-label,.segments button');
   equal(el.getBoundingClientRect().height,small?24:28,'(p) '+selector(el)+' height');
@@ -354,7 +354,9 @@ function shellGeometry(){
  for(const el of all('#sidebar nav a.active .icon').filter(visible))colorEqual(w().getComputedStyle(el).color,probe('color','var(--accent)'),'selected nav icon');
 }
 async function shellInteraction(){
- const original=frame.width,folded=d().body.classList.contains('collapsed');
+ const original=frame.width;
+ frame.width='1440';await wait(()=>w().innerWidth===1440);await new Promise(r=>setTimeout(r,30));
+ const folded=d().body.classList.contains('collapsed');
  $('#collapse').click();await wait(()=>$('#sidebar').getBoundingClientRect().width===(folded?220:48));
  const path=w().location.pathname+w().location.search;
  await new Promise(resolve=>{frame.onload=resolve;frame.src=path;});await wait(()=>$('#board tr[data-task]'));
@@ -386,6 +388,89 @@ async function shellInteraction(){
  frame.width=original;await new Promise(r=>setTimeout(r,30));shellGeometry();
  metrics.push({shell:{toolbarHeight:$('#filters').getBoundingClientRect().height,sidebarWidth:$('#sidebar').getBoundingClientRect().width,controls:[28,24],overflowViewport:600,checks:'(n–q) one row/horizontal bounds; 48/220 toggle + HTTP reload; more summary; search icon/slash; connected input and selection across resize'}});
 }
+async function splitLayout(){
+ const original=frame.width;
+ frame.width='1440';await wait(()=>w().innerWidth===1440);await new Promise(r=>setTimeout(r,30));
+ if(d().body.classList.contains('collapsed'))$('#collapse').click();
+ const row=$('#board tr[data-task]'),key=row.dataset.task;
+ row.click();await wait(()=>$('#detail-facts h2'));await new Promise(r=>setTimeout(r,20));
+ let panel=$('#detail'),handle=panel.querySelector('.panel-size');
+ const rect=el=>el.getBoundingClientRect(),area=()=>rect($('#stage')).width;
+ check(rect($('#content-wrap')).width>=480&&rect(panel).width>=420,'(r) split minimum widths');
+ check(Math.abs(rect(panel).width-area()/2)<=1,'(r) default split not 50%');
+ equal(rect(handle).width,4,'separator width');equal(w().getComputedStyle(handle).cursor,'col-resize','separator cursor');
+ check(d().elementFromPoint(rect(handle).left+2,rect(handle).top+60)===handle,'split separator cannot receive pointer input');
+ equal(handle.getAttribute('role'),'separator','separator role');equal(handle.getAttribute('aria-orientation'),'vertical','separator orientation');
+ const start=rect(panel).width;
+ const arrow=key=>handle.dispatchEvent(new (w().KeyboardEvent)('keydown',{key,bubbles:true,cancelable:true}));
+ handle.focus();arrow('ArrowRight');check(rect(panel).width<start,'(r) ArrowRight did not resize');
+ const resized=rect(panel).width,path=w().location.pathname+w().location.search;
+ await new Promise(resolve=>{frame.onload=resolve;frame.src=path;});await wait(()=>$('#detail-facts h2'));
+ panel=$('#detail');handle=panel.querySelector('.panel-size');await new Promise(r=>setTimeout(r,30));
+ check(Math.abs(rect(panel).width-resized)<=1,'(r) panel width not retained across HTTP reload');
+ for(let n=0;n<100;n++)arrow('ArrowLeft');
+ check(rect($('#content-wrap')).width>=479.9&&rect(panel).width<=area()*.75+1,'resize maximum exceeded list minimum');
+ for(let n=0;n<100;n++)arrow('ArrowRight');
+ check(rect(panel).width>=420&&rect(panel).width>=area()*.35-1,'resize minimum exceeded');
+ check(Number(handle.getAttribute('aria-valuenow'))>=35,'separator value stale');
+ metrics.push({split:{area:area(),initial:start,keyboard:resized,reloaded:resized,checks:'(r) 480/420 minima, 50% default, 4px accessible separator, arrows clamp, HTTP reload persistence'}});
+ frame.width='390';await wait(()=>w().innerWidth===390);await new Promise(r=>setTimeout(r,30));
+ const list=$('#content-wrap'),spacer=d().createElement('div');spacer.style.height='2000px';$('#content').append(spacer);list.scrollTop=120;const top=list.scrollTop;
+ for(const mode of ['light','dark']){
+  d().documentElement.dataset.theme=mode;
+  check(!visible($('#sidebar')),'(s) phone sidebar visible');equal(rect($('#bottom-tabs')).height,56,'(s) bottom tabs height');
+  check(rect(panel).width===area()&&visible($('#detail-back')),'(s) detail not full width with back');
+  check(rect(panel).bottom<=rect($('#bottom-tabs')).top,'detail overlaps bottom navigation');
+  $('#detail-back').click();check(panel.hidden&&!list.inert,'(s) back did not return to list');
+  const selected=all('#board tr.selected').find(row=>row.dataset.task===key);check(selected,'(s) back lost selection');
+  equal(list.scrollTop,top,'(s) back changed list scroll');equal(d().activeElement,selected,'back lost row focus');
+  check(visible($('#bottom-tabs a.active')),'phone active navigation missing');
+  selected.click();await wait(()=>!panel.hidden&&$('#detail-facts h2'));
+ }
+ spacer.remove();$('#close-detail').click();
+ $('#bottom-more').click();await wait(()=>$('#bottom-menu').matches(':popover-open'));
+ $('#bottom-quota').click();await wait(()=>$('#quota-card details').open);
+ check(visible($('#quota-list'))&&$('#quota-list').getBoundingClientRect().bottom<=w().innerHeight-56,'phone usage status unreachable');
+ $('#bottom-quota').click();check(!$('#quota-card details').open,'phone usage status did not toggle');
+ $('#bottom-menu').hidePopover();
+ frame.width='1024';await wait(()=>w().innerWidth===1024);await new Promise(r=>setTimeout(r,30));
+ if(d().body.classList.contains('collapsed'))$('#collapse').click();
+ for(const saved of [false,true]){
+  if(d().body.classList.contains('collapsed')!==saved)$('#collapse').click();
+  frame.width='1000';await wait(()=>$('#sidebar').getBoundingClientRect().width===48);
+  check($('#collapse').disabled||!visible($('#collapse')),'(t) tablet expansion enabled');
+  frame.width='1024';await wait(()=>$('#sidebar').getBoundingClientRect().width===(saved?48:220));
+ }
+ metrics.push('(s/t) 390px full-width back preserves actual selected row, scroll and focus in both themes, 56px active bottom tabs; 1000px locks 48; 1024px restores expanded and folded preference');
+ // Project panels use exactly the same stage sizing and back behavior.
+ await new Promise(resolve=>{frame.onload=resolve;frame.src='/projects';});await wait(()=>$('#page-detail-body [data-project-tab]'));
+ await projectPanelWidth();
+ frame.width='390';await wait(()=>w().innerWidth===390);await new Promise(r=>setTimeout(r,30));
+ check(rect($('#page-detail')).width===area()&&visible($('[data-page-back]')),'project overlay/back missing');
+ $('[data-page-back]').click();check($('#page-detail').hidden,'project back did not close');
+ check($('.project-table tr.selected'),'project back lost selection');
+ frame.width=original;
+ await new Promise(resolve=>{frame.onload=resolve;frame.src='/tasks?view=status';});await wait(()=>$('#board tr[data-task]'));await new Promise(r=>setTimeout(r,30));
+}
+async function projectPanelWidth(){
+ frame.width='1440';await wait(()=>w().innerWidth===1440);
+ if(d().body.classList.contains('collapsed'))$('#collapse').click();
+ await new Promise(r=>setTimeout(r,30));
+ const rect=el=>el.getBoundingClientRect(),panel=()=>$('#page-detail'),width=()=>rect(panel()).width;
+ const source=$('.project-table tr.selected [data-project]').dataset.project;
+ const arrow=()=>panel().querySelector('.panel-size').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
+ const initial=width();arrow();const automatic=width();check(automatic>initial,'automatic project panel did not resize');
+ $('[data-page-close]').click();check(panel().hidden,'project panel did not close');
+ all('.project-table button[data-project]').find(button=>button.dataset.project===source).click();
+ await wait(()=>!panel().hidden&&$('#page-detail-body [data-project-tab]'));
+ const reopened=width();check(Math.abs(reopened-automatic)<=1,'automatic project panel width lost on same-project reopen');
+ arrow();const explicit=width();check(explicit>reopened,'explicit project panel did not resize');
+ await new Promise(resolve=>{frame.onload=resolve;frame.src='/projects';});await wait(()=>$('#page-detail-body [data-project-tab]'));
+ await new Promise(r=>setTimeout(r,30));const reloaded=width();
+ equal($('.project-table tr.selected [data-project]').dataset.project,source,'reloaded project target');
+ check(Math.abs(reloaded-explicit)<=1,'explicit project panel width lost on automatic HTTP reload');
+ metrics.push({projectSplit:{initial,automatic,reopened,explicit,reloaded,checks:'same displayed project retains width through automatic open, explicit reopen and HTTP reload'}});
+}
 async function shellDetailSearch(){
  const original=frame.width,folded=d().body.classList.contains('collapsed');
  if(!folded)$('#collapse').click();
@@ -416,9 +501,55 @@ async function shellDetailSearch(){
   $('#toolbar-menu').hidePopover();
  }
  input.value=value;input.blur();
- frame.width=original;if(!folded)$('#collapse').click();
+ frame.width=original;await new Promise(r=>setTimeout(r,30));if(!folded)$('#collapse').click();
  await new Promise(r=>setTimeout(r,30));
  metrics.push('390px open Task detail: icon/slash search hit-test at left/center/right, focus and selection, both themes; visible engine dot + state label and accessible name');
+}
+async function touchTargets(){
+ if(w().innerWidth!==390)return;
+ screen='deterministic coarse media fixture';
+ await new Promise(resolve=>{frame.onload=resolve;frame.src='/touch-tasks';});await wait(()=>$('#board tr[data-task]'));
+ for(const width of [1000,390]){
+ frame.width=String(width);await wait(()=>w().innerWidth===width);
+ for(const mode of ['light','dark']){
+  d().documentElement.dataset.theme=mode;await new Promise(r=>setTimeout(r,30));
+  if(width===1000){
+   check(visible($('#sidebar'))&&d().body.classList.contains('collapsed'),'touch tablet requires visible folded sidebar');
+   equal($('#sidebar').getBoundingClientRect().width,48,'touch tablet sidebar width');
+   const targets=[];
+   for(const target of all('#sidebar nav a,#quota-card summary')){
+    check(visible(target),'touch sidebar target hidden');const box=target.getBoundingClientRect();
+    check(box.width>=44&&box.height>=44,'touch sidebar target '+selector(target)+' '+box.width+'×'+box.height);
+    const side=$('#sidebar').getBoundingClientRect();check(box.left>=side.left&&box.right<=side.right,'touch sidebar target outside sidebar');
+    targets.push({target:target.tagName==='A'?new URL(target.href).pathname:'usage summary',width:box.width,height:box.height});
+   }
+   metrics.push({touchSidebar:{width,theme:mode,targets}});
+  }
+  for(const icon of all('.icon-btn').filter(el=>visible(el)&&!el.closest('#bottom-tabs,#toolbar-menu,.row-menu'))){
+   const box=icon.getBoundingClientRect();check(box.width===44&&box.height>=44,'touch icon target '+selector(icon)+' '+box.width+'×'+box.height);
+  }
+  for(const cell of all('#board td,#board tr.group td'))check(cell.getBoundingClientRect().height>=44,'touch row below 44');
+  check($('#filters').getBoundingClientRect().height>=44,'touch toolbar too short');
+ }
+ }
+ metrics.push('1000px coarse-media sidebar: visible 48px folded sidebar, all navigation links and quota summary at least 44×44 within sidebar bounds, both themes');
+ $('#bottom-tabs a[href="/projects"]').click();await wait(()=>$('.project-table tr button[data-project]'));
+ $('[data-page-back]').click();await wait(()=>$('.project-table .row-more'));
+ const more=$('.project-table .row-more'),trigger=more.querySelector('button'),menu=more.querySelector('[popover]'),cell=more.closest('td');
+ equal([...cell.querySelectorAll('button')].filter(visible).length,2,'touch row must have one action plus more');
+ trigger.click();await wait(()=>menu.matches(':popover-open'));
+ check([...menu.querySelectorAll('button')].filter(visible).length===2,'touch secondary actions lost');
+ menu.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+ check(!menu.matches(':popover-open')&&d().activeElement===trigger,'touch menu Escape/focus');
+ let command;const original=w().fetch;
+ w().fetch=async(path,options)=>{
+  if(String(path).startsWith('/execution')){command=JSON.parse(options.body);return new (w().Response)(JSON.stringify({error:'touch fixture rejects writes'}),{status:409,headers:{'Content-Type':'application/json'}});}
+  return original(path,options);
+ };
+ const stop=menu.querySelector('[data-execution-action=stop]');check(stop&&!stop.disabled,'touch stop action missing');
+ const source=stop.dataset.executionSource;trigger.click();stop.click();await wait(()=>command);
+ equal(command.action,'stop','touch secondary action');equal(command.scope,'project','touch command scope');equal(command.project,source,'touch command source');
+ metrics.push('Deterministic coarse-media fixture (not physical touch): actual shipped CSS/controller, 44px icons/rows/toolbar in both themes; project row one action + more, Escape focus, secondary stop reaches /execution with original project; writes rejected by fixture');
 }
 async function scan(){
  for(theme of ['light','dark']){
@@ -431,13 +562,14 @@ async function scan(){
 async function visit(path,ready,prepare=()=>{}){
  screen=path;
  await new Promise(resolve=>{frame.onload=resolve;frame.src=path;});
- await wait(()=>$(ready));prepare();
+ try{await wait(()=>$(ready));}catch(error){throw Error(error.message+'; '+d().body.innerText.slice(-3000));}prepare();
  await scan();
 }
 async function tab(button,ready){screen+=' '+button;$(button).click();await wait(()=>$(ready)&&visible($(ready)));await scan();}
 try{
  await visit('/tasks?view=status','#board tr[data-task]');
  await shellInteraction();
+  await splitLayout();
   check(all('[data-user]').some(el=>el.textContent.includes('🧪 표준 Goal')),'emoji Goal must remain in user data');
   check(all('[data-user]').some(el=>el.textContent.includes('🧪 Task 대기')),'emoji Task must remain in user data');
   check(all('[data-user]').some(el=>el.textContent.includes('🧪 프로젝트')),'emoji project must remain in user data');
@@ -481,6 +613,7 @@ try{
  metrics.push('compare source emoji retained; app result symbol rejected');
  await visit('/design/'+frame.dataset.chat,'.design-answer');
  for(const page of ['accounts','roles','notify','budget'])await visit('/settings/'+page,'.settings-body > *');
+ await touchTargets();
  await fetch('/standard-result',{method:'POST',body:JSON.stringify({status:'pass',width:w().innerWidth,height:w().innerHeight,screens,elements,font:fonts(),browser:navigator.userAgent,metrics})});
 }catch(error){
  await fetch('/standard-result',{method:'POST',body:JSON.stringify({status:'fail',width:w()?.innerWidth,height:w()?.innerHeight,screen,theme,screens,error:error.stack})});

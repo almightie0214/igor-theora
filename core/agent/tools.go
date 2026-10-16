@@ -146,7 +146,21 @@ func toolAvailable(role, name string) bool {
 }
 
 func fileTool(spec Spec, args toolArguments, name string, rules *ruleState) (string, error) {
-	root, path, err := checkedPath(spec.Worktree, args.Path)
+	base := spec.Worktree
+	if isTempPath(args.Path) {
+		var err error
+		base, err = runTempBase(spec)
+		if err != nil {
+			return "", err
+		}
+		args.Path = strings.TrimPrefix(strings.TrimPrefix(args.Path, "{tmp}"), "/")
+		if args.Path == "" {
+			args.Path = "."
+		}
+		// Temp writes do not observe or consume worktree direction checks.
+		rules = nil
+	}
+	root, path, err := checkedPath(base, args.Path)
 	if err != nil {
 		return "", err
 	}
@@ -354,6 +368,10 @@ func editTool(root *os.Root, path, old, replacement string) (string, error) {
 func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {
 	if !argvAllowed(argv, spec.RunAllow) {
 		return "tool_denied: argv does not match run_allow", true
+	}
+	argv, err := expandTempArgs(spec, argv)
+	if err != nil {
+		return toolFailure("run", err)
 	}
 	timeout := spec.Limits.RunTimeout
 	if timeout == 0 {

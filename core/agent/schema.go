@@ -32,7 +32,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	if role == "reviewer" {
 		return append(tools, toolSchema("diff", "Read from..to diff, optionally one path (512 KiB cap). Without to, compare to candidate; from defaults to base. Explicit from/to must be an authorized packet pair.", "", map[string]any{"from": field("string"), "to": field("string"), "path": field("string")}), reviewSchema())
 	}
-	return append(tools,
+	tools = append(tools,
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
 		toolSchema("edit_file", "Replace old text only when it occurs exactly once.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")}),
 		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
@@ -40,6 +40,17 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		submitSchema(),
 		toolSchema("ask_user", "Stop when an operator decision is required; question has at most 2000 characters.", "question", map[string]any{"question": field("string"), "context": field("string")}),
 	)
+	if role == "implementer" {
+		for i := range tools {
+			switch tools[i].Name {
+			case "read_file", "list_dir", "write_file", "edit_file", "delete_file":
+				tools[i].Description += " Paths {tmp} and {tmp}/... use this run's temp directory."
+			case "run":
+				tools[i].Description += " After run_allow checking, argv {tmp} and {tmp}/... expand to this run's temp directory."
+			}
+		}
+	}
+	return tools
 }
 
 func submitSchema() codex.ToolSpec {
