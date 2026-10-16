@@ -19,7 +19,7 @@
 - **삭제.** `theora logout --provider <p> [--account <key>]`(기본 key는 `<provider>`)와 UI `연결 해제`(`POST /provider/disconnect`의 `account`)는 그 auth 파일을 지우고 목록에서 뺀다. 표시 파일은 남긴다.
 - **순서 바꾸기**는 UI만 한다 (17.14-4). CLI는 두지 않는다.
 
-- **Claude API 키 계정.** `api_key` 자격도 같은 목록·순서·삭제 규칙을 따른다. 콘솔의 Claude `API 키 추가`는 `/provider/key`로 검증 뒤 계정을 끝에 더하고 같은 키는 중복 추가하지 않는다. 이름은 이메일·account id가 없으면 `API 키 …<끝 4자>`다 (20자 미만은 계정 key). 키 값은 응답에 내보내지 않는다. 자세한 검증 계약은 [claude-api-key §2](../../design/claude-api-key.md)다.
+- **Claude API 키 계정.** `api_key` 자격도 같은 목록·순서·삭제 규칙을 따른다. 콘솔의 `계정 추가` 대화상자에서 `Claude API 키`는 `/provider/key`로 검증 뒤 계정을 끝에 더하고 같은 키는 중복 추가하지 않는다. 이름은 이메일·account id가 없으면 `API 키 …<끝 4자>`다 (20자 미만은 계정 key). 키 값은 응답에 내보내지 않는다. 자세한 검증 계약은 [claude-api-key §2](../../design/claude-api-key.md)다.
 
 #### 17.14-2 전환 (엔진 자식의 `fileProvider`)
 
@@ -58,7 +58,7 @@
 - **`POST /provider/connect`** `{provider}`: 연결돼 있어도 새 계정을 더한다 (17.14-1). 진행 중인 로그인이 있으면 409는 그대로다. 로그인 goroutine의 실패는 `login_error`에 남기고 "바뀜"을 알린다.
 - **`POST /provider/disconnect`** `{provider, account}`: `account`는 필수다.
 - **`POST /provider/order`** `{provider, accounts:[key…]}`: 그 provider의 지금 key 집합과 같은 원소의 순열이어야 한다 (아니면 400). `accounts.json`을 쓰고 wake한다. 엔진은 다음 요청부터 따른다.
-- **설정 → Provider 계정**: provider 그룹마다 우선순위 순서의 계정 행. 순번, 표시 이름, 상태 배지(`사용 중`, `한도 소진 · <리셋 시각>까지`, `거부됨 · <사유 첫 줄>`, 그 밖은 `대기`), token 만료 시각, codex의 `구독 만료 <시각>`(지났으면 경고색), `↑`·`↓`(order), `연결 해제`. 그룹 아래 `계정 추가`(connect). `login_error`가 있으면 그룹 아래 한 줄.
+- **설정 → Provider 계정**: 제목 아래 표 밖의 `계정 정보 새로고침`·accent `계정 추가`를 둔다. 추가 대화상자는 `Codex 로그인`·`Claude 로그인`·`Claude API 키`·`xAI 로그인`과 취소이며 API 키 선택 시 키 입력·저장(`/provider/key`)으로 바뀐다. 표 하나와 머리 한 줄의 열은 `계정 / 사용량 / 상세 / 동작`이고 provider마다 `tbody[data-provider]` 하나를 둔다. 첫 행은 점·provider 이름·계정 수 띠, `login_error`는 바로 다음 오류 행이며 둘 다 조작을 넣지 않는다. 계정 칸은 순번·표시 이름·상태 배지·API 키 칩·연결 안 됨·오류이고 account id와 토큰 만료는 칸 `title`이다. 사용량은 창마다 라벨·막대·%·건너뜀/크레딧 칩 아래 바로 리셋 줄(`남은 시간 · MM/DD HH:mm`)이다. 상세는 플랜·구독 만료(지났으면 경고색)·크레딧만 둔다. 잔액이 비어 있지 않으면 `크레딧 <잔액>`, 잔액 없이 usable이면 `크레딧 있음`이다. 동작은 구독 계정만 `한도 뒤 크레딧` 체크박스와 모든 계정의 `연결 해제`다. 순서는 같은 provider의 계정 행만 드래그·Alt+↑↓로 바꾼다. 띠·오류·다른 provider·제자리 drop과 취소는 요청하지 않고 입력·라벨·버튼에서는 드래그를 시작하지 않는다 ([console-regroup §0(10)](../../design/console-regroup.md)).
 - **한도 카드**(사이드바): 카드가 계정마다 하나다. 접힌 상태는 고른 provider의 `사용 중` 계정(없으면 첫 계정)이다. 사용량 화면의 계정별 탭도 계정마다 한 행이다.
 - **바뀌지 않는 것**: 받은편지함의 auth_paused 문구, Telegram 알림, 사용량 집계(runs에는 계정이 없다), refresh 규칙(계정마다 `Auth` 하나, §17.11-3), 역할별 provider 선택.
 

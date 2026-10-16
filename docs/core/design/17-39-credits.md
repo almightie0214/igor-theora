@@ -9,7 +9,7 @@
 **사용자 결정 (2026-10-10).**
 1. 시각으로 잠그지 않는다. 사용량을 알고 있으므로 **해당 창이 100%면 그 대상을 건너뛰고** 목록의 다음으로 간다.
 2. 429를 받으면 그 응답 헤더의 사용률로 사용량을 갱신한다 (거절 응답에 값이 있다. 값을 지어내는 대비책은 두지 않는다).
-3. 크레딧(한도 뒤 과금) 사용 여부는 provider마다 설정에서 정한다.
+3. 크레딧(한도 뒤 과금) 사용 여부는 구독 계정마다 설정에서 정한다 (console-regroup §0(10)의 변경).
 4. Codex·xAI에도 같은 규칙을 쓴다.
 5. 건너뛰는 대상이 있는 동안 그 계정의 사용량을 10분마다 조회한다.
 
@@ -23,8 +23,8 @@
 
 #### 17.39-2 크레딧
 
-- **적용 범위.** `credits.json`은 구독 계정의 한도 뒤 추가 사용량에만 해당하며 Claude API 키의 조직 API 크레딧에는 영향을 주지 않는다.
-- **설정.** `.theora/config/credits.json` (0600, temp+rename): `{"claude":true,"codex":false}`. provider 키가 없거나 파일이 없으면 `false`(크레딧을 쓰지 않는다). `accounts.json`과 같은 이유로 `theora.json`에 넣지 않으며 같은 규칙으로 읽는다: `fileProvider`가 mtime이 바뀌었을 때만 다시 읽고, 형식이 틀리면 WARN 한 줄과 함께 파일이 없는 것처럼 읽는다 (§17.14-1).
+- **적용 범위.** `credits.json`은 구독 계정의 한도 뒤 추가 사용량에만 해당하며 Claude API 키의 조직 API 크레딧에는 영향을 주지 않는다. 키는 provider 이름이 아니라 계정 key다. 첫 계정의 key가 provider 이름과 같으면 그 값만 적용하며 예전 provider 단위 값을 다른 계정으로 옮기지 않는다.
+- **설정.** `.theora/config/credits.json` (0600, temp+rename): `{"claude":true,"codex-2":false}`. 계정 key가 없거나 파일이 없으면 `false`(크레딧을 쓰지 않는다). `accounts.json`과 같은 이유로 `theora.json`에 넣지 않으며 같은 규칙으로 읽는다: `fileProvider`가 mtime이 바뀌었을 때만 다시 읽고, 형식이 틀리면 WARN 한 줄과 함께 파일이 없는 것처럼 읽는다 (§17.14-1).
 - **쓸 수 있는 크레딧 (계정마다, `Quota.CreditState` `"usable"`·`"none"`·`""`(모름)).** 응답 헤더와 조회가 모두 갱신한다. 규칙은 하나다: 출처가 아래 필드를 주면 그 값으로 바꾸고, 그 필드가 없으면(헤더가 빠진 응답, 형식에 필드가 없는 조회) 이전 값을 남긴다. `""`는 아직 어느 출처도 값을 주지 않은 계정뿐이다. 아래 필드는 모두 `usable`·`none` 중 하나를 정하므로, 충전·활성화 뒤의 조회(17.39-4)는 `none`을 `usable`로 바꾼다.
   - Claude: 헤더 `anthropic-ratelimit-unified-overage-status`가 `allowed`·`allowed_warning`이면 `usable`, `rejected`면 `none`. 조회는 `extra_usage.is_enabled`가 참이면 `usable`, 거짓이면 `none`.
   - Codex: 헤더 `x-codex-credits-unlimited`가 `True`이거나 `x-codex-credits-has-credits`가 `True`면 `usable`, `has-credits`가 `False`면 `none`. 조회는 `credits.unlimited`·`credits.has_credits`로 같게 정한다.
@@ -33,7 +33,7 @@
 
 #### 17.39-3 고르기 (`fileProvider`)
 
-- **건너뛰기.** §17.15-3에서 항목의 계정이 "쓸 수 있다"의 조건에 하나를 더한다: 그 계정의 창 중 그 항목 모델에 적용되고(17.39-1) 판단에 쓰는 창이 `UsedPercent` ≥ 100이면 쓸 수 없다. 단 `credits.json`의 그 provider가 `true`이고 그 계정의 `CreditState`가 `usable` 또는 `""`이면 쓸 수 있다 (모르면 보내고 provider가 판단하게 한다. 거절되면 그 응답 헤더가 `none`을 준다). 판단은 요청마다 메모리 사본으로 한다: 엔진 자식이 시작할 때 `quotas` 표를 읽고, `MergeQuota`·`SaveQuota`를 부를 때 같은 값으로 바꾼다. 재시작을 넘는 기억은 `quotas` 표이며 따로 두지 않는다.
+- **건너뛰기.** §17.15-3에서 항목의 계정이 "쓸 수 있다"의 조건에 하나를 더한다: 그 계정의 창 중 그 항목 모델에 적용되고(17.39-1) 판단에 쓰는 창이 `UsedPercent` ≥ 100이면 쓸 수 없다. 단 `credits.json`의 그 계정 key가 `true`이고 그 계정의 `CreditState`가 `usable` 또는 `""`이면 쓸 수 있다 (모르면 보내고 provider가 판단하게 한다. 거절되면 그 응답 헤더가 `none`을 준다). 판단은 요청마다 메모리 사본으로 한다: 엔진 자식이 시작할 때 `quotas` 표를 읽고, `MergeQuota`·`SaveQuota`를 부를 때 같은 값으로 바꾼다. 재시작을 넘는 기억은 `quotas` 표이며 따로 두지 않는다.
 - **시도 단위.** 한 `Complete`에서 같은 (계정, 모델)을 두 번 쓰지 않는다. 사용량 때문에 끝난 시도(`ErrQuotaReached`, 아래 SSE failed)는 그 (계정, 모델)만 시도한 것으로 두고, 같은 계정은 목록의 다른 모델에 다시 쓸 수 있다 (예: Fable 429 → 같은 claude 계정의 Opus). 거부·모델 미지원은 §17.14-2·§17.15-3대로 계정 단위다.
 - **API 크레딧 소진 예외.** `ErrCreditExhausted`(잔액 부족·지출 한도)는 `exhausted`, `until` 지금 + 1시간, `reason` `credit: <본문>`으로 계정 전체를 건너뛰고 같은 요청을 다음 계정·대상으로 보낸다. 전부 막히면 `ErrAccountExhausted`다. 1시간 뒤 다시 시도하고 소진이면 다시 1시간이며, 재시작 때는 이 소진을 되살리지 않는다 (모델 미지원만 남기는 규칙 유지). 지출 한도 429 `enforced_spend_limit_reached`는 백오프 재시도가 아니라 이 예외다.
 - **429 (`Client`).** 429 응답에도 `QuotaFromHeaders`를 부른다. 돌려받은 창 중 `UsedPercent` ≥ 100인 것이 있거나, Codex 본문 `error.type`이 `usage_limit_reached`면 재시도 없이 `ErrQuotaReached{Quota, Body}`로 끝낸다 (`Quota`는 헤더에서 읽은 창. 없으면 빈 값. `Unwrap`은 `ErrProviderUnavailable`. Body는 scrub한 본문). Codex `usage_not_included`는 지금처럼 거부다. 그 밖의 429는 지금처럼 백오프 재시도(§8.2)이며, 재시도 한도에 닿으면 `ErrProviderUnavailable`이다. 백오프한 429의 헤더도 버리지 않는다: `Client`는 이번 호출에서 읽은 헤더(429들과 최종 응답)를 창 라벨·필드별로 누적한다. 같은 라벨의 창과 같은 필드(plan·credits·`CreditState`)는 나중 관측이 이기고, 다른 라벨의 창은 남는다 (§17.11-3 `MergeQuota`와 같은 규칙). 최종 결과(성공 응답 또는 재시도 한도 오류와 함께 돌려주는 `Response`)의 `Quota`는 이 누적값이다. `fileProvider`는 지금처럼 오류와 관계없이 `Response.Quota`가 있으면 병합한다.
@@ -41,7 +41,7 @@
 - **SSE failed 응답.** `ErrorCode`가 `usage_limit_reached`·`rate_limit_exceeded`·`insufficient_quota`인 응답(§17.14-2)은 빈 `Quota`의 `ErrQuotaReached`와 같이 처리한다 (조회 후 판단). 이 응답은 `Status` `failed`인 채로 돌려주지 않는다 (engine `observedProvider`가 auth pause로 보지 않게). `context_length_exceeded`는 지금처럼 전환 없이 그대로 돌려주고, `server_is_overloaded`·`server_error`는 지금처럼 `Client`가 재시도한다 (§17.19-1). 그 밖의 code는 지금처럼 거부다.
 - **쓸 수 있는 것이 없으면.** 목록의 대상 중 하나라도 사용량(건너뛰기·`ErrQuotaReached`·위 SSE failed) 또는 모델 미지원(§17.19-1)으로 막혔으면 `Response{Tried}`(failed 응답은 담지 않는다)와 `ErrAccountExhausted`를 돌려준다. `Until`은 건너뛰게 한 창의 `ResetsAt`과 모델 미지원 `exhausted_until` 중 가장 이른 값이고, 일시적 거절만 있어 아는 시각이 없으면 zero다. agent loop는 지금처럼 `provider_unavailable`·§4.4 백오프다. 막힌 이유가 거부뿐이면 지금처럼 이번 `Complete`의 마지막 결과(거부 또는 failed 응답 → auth pause)다. 아무것도 시도하지 못했으면 지금처럼 `not logged in`이다.
 - **없애는 것.** 사용량 때문에 `accounts.state`에 `exhausted`를 쓰는 것, 그 `until`의 1시간 상한과 zero면 10분 규칙(§17.14-2·§17.15-3), Codex·Claude `Limit` hook의 `ErrAccountExhausted`(§17.14-3. 위 `Client` 규칙이 대신한다), 429 재시도 한도 뒤의 `ErrAccountExhausted{Until: zero}` fallback(§17.14-3). `exhausted`는 모델 미지원(§17.19-1)과 위 API 크레딧 소진 예외에 남는다. §17.15-3의 `exhausted_until` 규칙은 모델 미지원에만 남는다. 엔진 자식이 시작할 때 `accounts.state`의 `exhausted` 중 `reason`이 `model_unsupported: `로 시작하지 않는 것은 되살리지 않는다.
-- **기록.** 대상을 건너뛸 때마다 INFO를 남기지 않는다 (요청마다 나온다). 계정·모델별 건너뛰기 판단이 바뀔 때(시작·끝) INFO `provider quota skip`(account, model, 창 라벨, used_percent, resets_at, credits 설정·상태) 한 줄을 남기고 wake 주소에 접속한다. 전환 로그 `provider model switch`·`provider account switch`의 reason은 `quota`다.
+- **기록.** 대상을 건너뛸 때마다 INFO를 남기지 않는다 (요청마다 나온다). 계정·모델별 건너뛰기 판단이 바뀔 때(시작·끝) INFO `provider quota skip`(account, model, 창 라벨, used_percent, resets_at, credits 설정(계정 key로 읽음)·상태) 한 줄을 남기고 wake 주소에 접속한다. 전환 로그 `provider model switch`·`provider account switch`의 reason은 `quota`다.
 
 #### 17.39-4 10분 조회 (엔진 자식)
 
@@ -50,8 +50,8 @@
 
 #### 17.39-5 화면
 
-- **설정 → Provider 계정.** provider 묶음 머리마다 체크박스 `한도 뒤 크레딧 사용`(처음 값은 `credits.json`). 바꾸면 `POST /provider/credits` `{provider, allow}`(provider는 `codex`·`claude`·`xai`, allow는 bool. 아니면 400)가 `credits.json`을 쓰고 wake한다. 엔진이 꺼져 있어도 쓴다. `GET /api/settings`에 `credits:{"codex":bool,"claude":bool,"xai":bool}`.
-- **사용량 칸.** `quotaCells`(§17.37)의 창 줄에서, 판단에 쓰는 창이 100% 이상이면 `건너뜀` 칩을 붙인다 (그 provider가 크레딧 허용이고 `credit_state`가 `none`이 아니면 대신 `크레딧` 칩). 계정 배지 `한도 소진 · <until>까지`는 모델 미지원에만 남고, API 크레딧 소진 예외는 `크레딧 소진 · <until>까지`다.
+- **설정 → Provider 계정.** 구독 계정 행의 동작 칸에 체크박스 `한도 뒤 크레딧`(처음 값은 `credits.json`)을 둔다. 바꾸면 `POST /provider/credits` `{account, allow}`가 0600 temp+rename으로 쓰고 wake한다. account는 세 provider의 `readAccountOrder`가 자격 파일로 찾은 key이며 API 키 계정이 아니어야 하고 allow는 bool이어야 한다(아니면 400). accounts.json에 없어도 자격 파일이 있으면 찾는다. 쓸 때 찾은 구독 계정에 없는 키를 지운다. 엔진이 꺼져 있어도 쓰며 `GET /api/settings`의 `credits`는 찾은 구독 계정 key → bool 사전이다.
+- **사용량 칸.** `quotaCells`(§17.37)의 창 줄에서, 판단에 쓰는 창이 100% 이상이면 `건너뜀` 칩을 붙인다 (그 계정 key가 크레딧 허용이고 `credit_state`가 `none`이 아니면 대신 `크레딧` 칩). 계정 배지 `한도 소진 · <until>까지`는 모델 미지원에만 남고, API 크레딧 소진 예외는 `크레딧 소진 · <until>까지`다.
 
 #### 17.39-6 구현 순서와 범위
 

@@ -331,6 +331,19 @@ func TestCreditsSettingKeepsTarget(t *testing.T) {
 	completeTo(t, p, quotaRequest("codex", "first"), "codex-2", "first")
 	writeCredits(t, p, `{"codex":true}`, stamp.Add(time.Minute))
 	completeTo(t, p, quotaRequest("codex", "first"), "codex", "first")
+	// Both accounts are full. A provider-name key applies only to that account.
+	seedQuota(p, "codex-2", "usable", codex.QuotaWindow{Label: "5h", UsedPercent: 100, ResetsAt: p.now().Add(time.Hour)})
+	writeCredits(t, p, `{"codex":true}`, stamp.Add(2*time.Minute))
+	completeTo(t, p, quotaRequest("codex", "first"), "codex", "first")
+	writeCredits(t, p, `{"codex-2":true}`, stamp.Add(3*time.Minute))
+	completeTo(t, p, quotaRequest("codex", "first"), "codex-2", "first")
+	p.mu.Lock()
+	_, firstSkip := p.quotaSkip("codex", "codex", "first", p.now())
+	_, secondSkip := p.quotaSkip("codex", "codex-2", "first", p.now())
+	p.mu.Unlock()
+	if !firstSkip || secondSkip {
+		t.Fatal("credits leaked between accounts", firstSkip, secondSkip)
+	}
 }
 
 func TestTransientQuotaTriesNextTarget(t *testing.T) {

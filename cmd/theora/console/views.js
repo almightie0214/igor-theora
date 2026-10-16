@@ -347,12 +347,12 @@ export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
 const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${esc(w.limit)}` : '';
 // quotaSkipChip marks a judged window at 100% or more (§17.39-5): skipped, or
-// kept by credits when the provider allows them and credits are not known absent.
-const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.provider] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
+// kept by credits when the account allows them and credits are not known absent.
+const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
 export function quotaCells(q,credits) {
- if(q?.kind==='api_key')return ['<small>API 크레딧</small>','—'];
+ if(q?.kind==='api_key')return '<small>API 크레딧</small>';
  const windows=q?.connected?q.windows||[]:[];
- return [windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span>${quotaSkipChip(q,w,credits)}<progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small title="${quotaValue(w)}">${quotaValue(w)}</small></div>`).join('')||'<small>한도 정보 없음</small>',windows.map(w=>`<div class="reset-line" title="${esc(stamp(w.resets_at))}"><span class="chip">${esc(w.label)}</span> ${esc(resetText(w.resets_at))}</div>`).join('')||'—'];
+ return windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong>${quotaSkipChip(q,w,credits)}<small title="${quotaValue(w)}">${quotaValue(w)}</small></div><div class="reset-line" title="${esc(stamp(w.resets_at))}">${esc(resetText(w.resets_at))}</div>`).join('')||'<small>한도 정보 없음</small>';
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
@@ -485,20 +485,28 @@ export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
 export function telegramState(t) {
  return `<p>연결된 chat: ${esc(t.chat_title||'없음')}</p><p>연결 대기: ${esc(t.pending?.chat_title||'없음')}</p>${actionButton('이 chat 연결','telegram-bind',t.pending?'':'disabled')}${actionButton('테스트 메시지','telegram-test',t.chat_title?'':'disabled')}${actionButton('연결 해제','telegram-unbind',t.configured?'':'disabled')}<p class="warning">${esc(t.error)}</p>`;
 }
-export function accountRow(a) {
+export function accountRow(a,credits={}) {
  const attrs=`data-provider="${esc(a.provider)}" data-account="${esc(a.key)}"`;
- const expired=Date.parse(a.subscription_until)<=Date.now();
  const tokenAt=String(a.expires_at??'');
  const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now();
- const tokenText=tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${esc(stamp(a.expires_at))})`:`토큰 만료 ${esc(stamp(a.expires_at))}`;
- return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+↑↓"><td><strong>${a.rank}. ${esc(a.name||a.key)}</strong><small class="mono">${esc(a.key)}</small></td><td class="quota-use"></td><td class="quota-reset"></td><td>${accountBadge(a)}<small>${a.account_id?esc(a.account_id)+' · ':''}${a.connected?'● 연결됨':'○ 연결 안 됨'}</small>${a.plan?`<p>플랜 ${esc(a.plan)}${a.subscription_status?' · '+esc(a.subscription_status):''}</p>`:''}${a.kind==='api_key'?'':`<p>${tokenText}</p>`}${a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}${a.provider==='codex'?'':' (시작일 기준 매월)'}</p>`:''}<p class="error-text">${esc(a.error)}</p></td><td class="account-actions">${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
+ const tokenText=a.kind==='api_key'?'':tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${stamp(a.expires_at)})`:`토큰 만료 ${stamp(a.expires_at)}`;
+ return `<tr ${attrs} tabindex="0" aria-roledescription="드래그로 순서 변경 · Alt+↑↓"><td title="${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}"><strong>${a.rank}. ${esc(a.name||'계정 '+a.rank)}</strong>${accountBadge(a)}${a.kind==='api_key'?'<span class="chip">API 키</span>':''}${!a.connected?'<small>연결 안 됨</small>':''}<p class="error-text">${esc(a.error)}</p></td><td class="quota-use"></td><td class="account-detail">${accountDetail(a)}</td><td class="account-actions">${a.kind==='api_key'?'':`<label class="credit-toggle"><input type="checkbox" data-credits="${esc(a.key)}" ${credits[a.key]?'checked':''}> 한도 뒤 크레딧</label>`}${actionButton('연결 해제','provider-disconnect',attrs+' class="btn-danger"')}</td></tr>`;
+}
+export function accountDetail(a) {
+ const expired=Date.parse(a.subscription_until)<=Date.now();
+ const credit=a.credits!=null && String(a.credits).trim()!==''?`크레딧 ${a.credits}`:a.credit_state==='usable'?'크레딧 있음':'';
+ return (a.plan?`<p>플랜 ${esc(a.plan)}</p>`:'')+(a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${esc(stamp(a.subscription_until))}</p>`:'')+(credit?`<p>${esc(credit)}</p>`:'');
+}
+export function accountDialog() {
+ return '<h2>계정 추가</h2><div id="account-choices">'+['codex','claude','xai'].map(provider=>actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`)+(provider==='claude'?actionButton('Claude API 키','provider-key-open'):'')).join('')+'</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label>'+actionButton('저장','provider-key')+'</div>'+actionButton('취소','account-cancel');
 }
 export function accountGroups(data) {
- return actionButton('계정 정보 새로고침','accounts-refresh')+'<div class="provider-scroll"><table class="provider-table provider-head"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead></table>'+['codex','claude','xai'].map(provider=>{
+ const groups=['codex','claude','xai'].map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
-  return `<section data-provider="${provider}"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span><label class="credit-toggle"><input type="checkbox" data-credits="${provider}" ${data.credits?.[provider]?'checked':''}> 한도 뒤 크레딧 사용</label>${actionButton('계정 추가','provider-connect',`data-provider="${provider}" class="btn-accent"`)}${provider==='claude'?actionButton('API 키 추가','provider-key-open'):''}</div>${provider==='claude'?`<div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label>${actionButton('저장','provider-key')}</div>`:''}${error?`<p class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</p>`:''}<table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>리셋</th><th>상세</th><th>동작</th></tr></thead><tbody>${accounts.map(accountRow).join('')||'<tr><td colspan="5" class="muted">연결 안 됨</td></tr>'}</tbody></table></section>`;
- }).join('')+'</div>';
+  return `<tbody data-provider="${provider}"><tr class="provider-group"><td colspan="4"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></div></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${esc(stamp(error.at))}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')||'<tr><td colspan="4" class="muted">연결 안 됨</td></tr>'}</tbody>`;
+ }).join('');
+ return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div><div class="provider-scroll"><table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>상세</th><th>동작</th></tr></thead>'+groups+'</table></div>';
 }
 // judgeKeyCard stores the Jev key like the Telegram bot token (§17.42) and holds
 // the on/off toggle and key delete (§17.44); only key presence is shown.

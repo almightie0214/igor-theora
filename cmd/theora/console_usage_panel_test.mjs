@@ -21,8 +21,8 @@ const date=new Date(future), pad=n=>String(n).padStart(2,'0');
 assert.ok(fresh.includes(`${pad(date.getMonth()+1)}/${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`));
 assert.match(fresh,/3시간 12분 후/);assert.match(fresh,/>13%/);assert.ok(fresh.includes(`title="${V.stamp(future)}"`));
 assert.match(V.quotaWindows({windows:[{label:'1주',used_percent:0,resets_at:new Date(now+1).toISOString()}]},now),/1분 이내 후/);
-// The settings table retains the shared, pre-existing reset representation.
-assert.match(V.quotaCells({connected:true,windows:[{label:'5h',used_percent:1,resets_at:'2020-01-01T00:00:00Z'}]})[1],/리셋 지남/);
+// The settings table nests the shared reset representation under each window.
+assert.match(V.quotaCells({connected:true,windows:[{label:'5h',used_percent:1,resets_at:'2020-01-01T00:00:00Z'}]}),/리셋 지남/);
 console.log('PASS display: short emails, alias, credits, integer %, future/boundary/past/missing reset, settings unchanged');
 
 const nextReset=new Date(Date.now()+86400000).toISOString();

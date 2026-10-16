@@ -773,7 +773,12 @@ function paintPagePanel() {
 }
 // Quota cells follow every /api/quotas read; the account rows only re-render on settings reads.
 function accountQuotas() {
- for(const row of document.querySelectorAll('.provider-table tr[data-account]')){const [use,reset]=V.quotaCells(state.quotas.find(q=>q.key===row.dataset.account),state.settings?.credits);row.querySelector('.quota-use').innerHTML=use;row.querySelector('.quota-reset').innerHTML=reset;}
+ for(const row of document.querySelectorAll('.provider-table tr[data-account]')) {
+  const q=state.quotas.find(q=>q.key===row.dataset.account);
+  const a=state.settings?.accounts.find(a=>a.key===row.dataset.account)||{};
+  row.querySelector('.quota-use').innerHTML=V.quotaCells(q,state.settings?.credits);
+  row.querySelector('.account-detail').innerHTML=V.accountDetail({...a,...q,plan:q?.plan||a.plan});
+ }
 }
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
@@ -899,7 +904,7 @@ function syncRoleCards() {
 // handle starts it (skip excepted), item is what moves, list holds the items, drop gets (d,changed,discard).
 const dragKinds=[
  {handle:'.model-line',skip:'.model-menu,.effort-control,[name=effort]',item:'.role-entry',list:'.role-entries',drop:roleDropped},
- {handle:'.provider-table tr[data-account]',skip:'button,a',item:'tr[data-account]',list:'tbody',drop:accountDropped},
+ {handle:'.provider-table tr[data-account]',skip:'button,a,input,label',item:'tr[data-account]',list:'tbody',drop:accountDropped},
 ];
 let dragPointer=null;
 document.addEventListener('pointerdown',event=>{
@@ -937,8 +942,13 @@ function dragGhost(entry) {
 }
 function moveDragPlaceholder(d,x,y) {
  const list=d.list, rect=list.getBoundingClientRect();
+ if(d.entry.matches('tr[data-account]'))d.valid=false;
  if(x<rect.left || x>rect.right || y<rect.top || y>rect.bottom)return;
- const items=[...list.children], others=items.filter(item=>item!==d.entry);
+ const items=[...list.querySelectorAll(d.kind.item)], others=items.filter(item=>item!==d.entry);
+ if(d.entry.matches('tr[data-account]')) {
+  d.valid=items.some(item=>{const r=item.getBoundingClientRect();return x>=r.left && x<=r.right && y>=r.top && y<=r.bottom;});
+  if(!d.valid)return;
+ }
  const next=others.find(item=>{const r=item.getBoundingClientRect();return y<r.top+r.height/2;})||null;
  if(d.entry.nextElementSibling===next)return;
  const before=new Map(items.map(item=>[item,item.getBoundingClientRect().top]));
@@ -962,6 +972,7 @@ function numberRoleEntries(card) {
 function finishDrag(cancel=false,discard=false) {
  const d=dragPointer;dragPointer=null;
  if(!d || !state.dragging)return;
+ cancel=cancel || d.valid===false;
  state.dragged=!cancel;
  const list=d.list;
  if(cancel)for(const entry of d.order)list.append(entry);
@@ -969,7 +980,7 @@ function finishDrag(cancel=false,discard=false) {
  for(const entry of d.order){entry.style.transform='';entry.style.transition='';}
  if(d.line.hasPointerCapture(d.id))d.line.releasePointerCapture(d.id);
  state.dragging=null;
- const changed=!cancel && d.order.some((entry,index)=>list.children[index]!==entry);
+ const changed=!cancel && d.order.some((entry,index)=>list.querySelectorAll(d.kind.item)[index]!==entry);
  d.kind.drop(d,changed,discard);
  // A settings read that arrived mid-drag was deferred (view keeps settingsDirty); apply it now.
  if(!changed && !discard && state.settingsDirty)refresh();
@@ -1004,7 +1015,11 @@ async function accountDropped(d,changed) {
  finally{accountOrderBusy=false;}
  await refresh(true);
 }
-document.addEventListener('pointerup',event=>{if(dragPointer?.id===event.pointerId)finishDrag();});
+document.addEventListener('pointerup',event=>{
+ if(dragPointer?.id!==event.pointerId)return;
+ if(state.dragging && dragPointer.entry.matches('tr[data-account]'))moveDragPlaceholder(dragPointer,event.clientX,event.clientY);
+ finishDrag();
+});
 document.addEventListener('pointercancel',event=>{if(dragPointer?.id===event.pointerId)finishDrag(true);});
 document.addEventListener('pointerout',event=>{if(!event.relatedTarget)finishDrag(true);});
 window.addEventListener('blur',()=>finishDrag(true));
@@ -1386,8 +1401,8 @@ document.addEventListener('change',event=>{
 document.addEventListener('change',async event=>{
  const input=event.target;
  if(!input.matches('[data-credits]'))return;
- const provider=input.dataset.credits, allow=input.checked;
- try{await post('/provider/credits',{provider,allow});state.settings.credits={...state.settings.credits,[provider]:allow};accountQuotas();}
+ const account=input.dataset.credits, allow=input.checked;
+ try{await post('/provider/credits',{account,allow});state.settings.credits={...state.settings.credits,[account]:allow};accountQuotas();}
  catch(error){input.checked=!allow;fail(error);}
 });
 document.addEventListener('change',async event=>{
@@ -1503,6 +1518,12 @@ async function submitCompare(form) {
  }catch(error){if(form.dialog.open)$('compare-error').textContent=error.message;else fail(error);}
  finally{if(form.busy)state.writeBusy=false;form.busy=false;fields.disabled=false;button.disabled=false;}
 }
+function accountDialog() {
+ if($('account-dialog'))return;
+ const dialog=document.createElement('dialog');dialog.id='account-dialog';dialog.innerHTML=V.accountDialog();
+ dialog.setAttribute('aria-label','계정 추가');dialog.onclose=()=>dialog.remove();
+ document.body.append(dialog);dialog.showModal();
+}
 function goalDialog() {
  let dialog=$('goal-dialog');
  if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<h2>Goal 추가</h2><label>Goal JSON (선택 design: Markdown, 최대 256 KiB)<textarea id="goal-json" rows="16" cols="70"></textarea></label><p id="goal-error"></p><button data-action="goal-submit">추가</button><button data-action="goal-cancel">취소</button>';document.body.append(dialog);}
@@ -1520,7 +1541,9 @@ async function writeAction(button) {
  if(action==='goal-cancel'){$('goal-dialog').close();return;}
  if(action==='quota'){await refreshQuota();return;}
   if(action.startsWith('role-')){editRole(action,button);return;}
- if(action==='provider-key-open'){$('claude-key-form').hidden=false;$('claude-key-input').focus();return;}
+ if(action==='account-add'){accountDialog();return;}
+ if(action==='account-cancel'){$('account-dialog').close();return;}
+ if(action==='provider-key-open'){$('account-choices').hidden=true;$('claude-key-form').hidden=false;$('claude-key-input').focus();return;}
  if(action==='models-refresh'){await loadSettingsModels(true);return;}
  if(action==='accounts-refresh'){refreshQuota();await refresh(true);return;}
  // A second request must not erase observation of the first login's result.
@@ -1543,6 +1566,7 @@ async function writeAction(button) {
    if(result.code)content.append(document.createTextNode(` 인증 코드: ${result.code}`));
    toast('로그인','error','login',content);
   }
+  if(action==='provider-key' || action==='provider-connect')$('account-dialog')?.close();
   if(action==='goal-submit'){$('goal-dialog').close();$('goal-json').value='';}
   if(engineAction){if(state.enginePending){state.enginePending.sent=true;state.enginePending.child=result.child||0;}}
   if(action!=='ui-stop'&&action!=='ui-restart')await refresh(action.startsWith('provider-')||action.startsWith('telegram-')||action.startsWith('judge-'));
@@ -1634,6 +1658,7 @@ document.addEventListener('click',event=>{
 });
 document.addEventListener('keydown',event=>{
  menuKey(event);
+ if(event.key==='Escape' && dragPointer){finishDrag(true);return;}
  if(event.key==='Escape' && state.graphPick){state.graphPick=null;paintGraphSelection();}
  if(['Enter',' '].includes(event.key) && event.target.matches('.graph-node[data-task]')) {
   event.preventDefault();selectGraphNode(event.target);if(event.key==='Enter')openTask(event.target.dataset.task);
@@ -1645,7 +1670,7 @@ document.addEventListener('keydown',event=>{
  if(row && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
   event.preventDefault();
   const up=event.key==='ArrowUp', other=up?row.previousElementSibling:row.nextElementSibling;
-  if(other){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
+  if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
  }
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();history.replaceState(null,'',state.selected?taskAddress(state.selected):home);view(serial).catch(fail);};

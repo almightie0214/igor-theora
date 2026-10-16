@@ -201,11 +201,10 @@ func TestConsoleClaudeKeyAssets(t *testing.T) {
  const V=await import('data:text/javascript;base64,'+Buffer.from(source.replace(/^import .*;$/gm,'').replace('export {columnCount};','')).toString('base64'));
  const a={provider:'claude',key:'claude-2',rank:1,name:'API 키 …abcd',kind:'api_key',plan:'API 크레딧',connected:true,state:'exhausted',reason:'credit: low',until:'2030-01-01T01:00:00Z',windows:[{label:'5h',used_percent:100}]};
  const groups=V.accountGroups({accounts:[a]});
- const sections=[...groups.matchAll(/<section data-provider="([^"]+)">([\s\S]*?)<\/section>/g)];
- assert.equal(sections.length,3);
- for(const [,provider,html] of sections){assert.equal(html.includes('API 키 추가'),provider==='claude');assert.equal(html.includes('type="password"'),provider==='claude');}
+ assert.equal((groups.match(/<tbody data-provider=/g)||[]).length,3);
+ const dialog=V.accountDialog();assert.ok(dialog.includes('Claude API 키'));assert.ok(dialog.includes('type="password"'));
  const row=V.accountRow(a);assert.ok(row.includes('API 크레딧'));assert.ok(row.includes('크레딧 소진'));assert.ok(!row.includes('토큰 만료'));assert.ok(!row.includes('5h'));
- assert.deepEqual(V.quotaCells(a,{claude:true}),V.quotaCells(a,{claude:false}));assert.ok(!V.quotaCells(a).join('').includes('quota-line'));
+ assert.deepEqual(V.quotaCells(a,{claude:true}),V.quotaCells(a,{claude:false}));assert.ok(!V.quotaCells(a).includes('quota-line'));
  assert.ok(!V.quotaDetails(a,a.key).includes('quota-window'));
  const input={value:'secret'}, form={hidden:true};input.focus=()=>input.focused=true;
  const $=id=>id==='claude-key-input'?input:form;let sent;

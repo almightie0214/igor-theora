@@ -8,38 +8,44 @@ import (
 )
 
 // consoleCredits reads credits.json under the fileProvider rule (§17.39-2):
-// a missing file, provider, or invalid file is false.
-func consoleCredits(dir string) map[string]bool {
+// a missing file, account, or invalid file is false.
+func consoleCredits(dir string, accounts []consoleRow) map[string]bool {
 	saved := map[string]bool{}
 	data, err := os.ReadFile(filepath.Join(dir, "credits.json"))
 	if err != nil || json.Unmarshal(data, &saved) != nil {
 		saved = map[string]bool{}
 	}
 	allow := map[string]bool{}
-	for _, provider := range []string{"codex", "claude", "xai"} {
-		allow[provider] = saved[provider]
+	for _, account := range accounts {
+		if account["kind"] != "api_key" {
+			key := account["key"].(string)
+			allow[key] = saved[key]
+		}
 	}
 	return allow
 }
 
-// credits is POST /provider/credits {provider, allow}. It writes credits.json
+// credits is POST /provider/credits {account, allow}. It writes credits.json
 // whether or not the engine runs, then wakes it (§17.39-5).
 func (c *consoleControl) credits(data []byte) (consoleRow, int, error) {
 	var input struct {
-		Provider string `json:"provider"`
-		Allow    *bool  `json:"allow"`
+		Account string `json:"account"`
+		Allow   *bool  `json:"allow"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if !loginProviderName(input.Provider) || input.Allow == nil {
-		return nil, 400, errors.New("provider must be codex, claude, or xai and allow a bool")
+	if input.Account == "" || input.Allow == nil {
+		return nil, 400, errors.New("account and allow bool are required")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	dir := filepath.Join(c.project, ".theora", "config")
-	allow := consoleCredits(dir)
-	allow[input.Provider] = *input.Allow
+	allow := consoleCredits(dir, consoleAccounts(c.project))
+	if _, found := allow[input.Account]; !found {
+		return nil, 400, errors.New("account must be a current subscription account")
+	}
+	allow[input.Account] = *input.Allow
 	if err := writeConfigJSON(dir, "credits.json", allow); err != nil {
 		return nil, 500, err
 	}

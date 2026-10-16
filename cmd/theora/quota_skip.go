@@ -35,7 +35,7 @@ func (b *blockedTargets) add(until time.Time) {
 	}
 }
 
-// readCreditsIfChanged follows the accounts.json rules: a missing provider or
+// readCreditsIfChanged follows the accounts.json rules: a missing account or
 // file is false, and an invalid file is one WARN and read as missing.
 // Caller holds the provider mutex.
 func (p *fileProvider) readCreditsIfChanged() map[string]bool {
@@ -93,7 +93,7 @@ func (p *fileProvider) skipWindow(provider, key string, now time.Time, applies f
 			full, found = w, true
 		}
 	}
-	if !found || (p.readCreditsIfChanged()[provider] && q.CreditState != "none") {
+	if !found || (p.readCreditsIfChanged()[key] && q.CreditState != "none") {
 		return codex.QuotaWindow{}, false
 	}
 	return full, true
@@ -144,7 +144,7 @@ func (p *fileProvider) noteSkip(provider, key, model string, w codex.QuotaWindow
 		}
 	}
 	p.logger.Info("provider quota skip", "skip", skip, "provider", provider, "account", key, "model", model, "window", w.Label,
-		"used_percent", w.UsedPercent, "resets_at", w.ResetsAt, "credits", p.credits.allow[provider], "credit_state", p.quotas[key].CreditState)
+		"used_percent", w.UsedPercent, "resets_at", w.ResetsAt, "credits", p.credits.allow[key], "credit_state", p.quotas[key].CreditState)
 	return true
 }
 

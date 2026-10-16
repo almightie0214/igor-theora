@@ -107,8 +107,8 @@ func TestConsoleAccountTokenExpiry(t *testing.T) {
 	requireConsoleSequence(t, row,
 		"const tokenAt=String(a.expires_at??'')",
 		"const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now()",
-		"const tokenText=tokenPast?`토큰 만료됨 · 다음 사용 때 갱신 (${esc(stamp(a.expires_at))})`:`토큰 만료 ${esc(stamp(a.expires_at))}`",
-		"<p>${tokenText}</p>",
+		"const tokenText=a.kind==='api_key'?'':tokenPast?",
+		"<td title=\"${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}\">",
 	)
 	if strings.Contains(row, "warning\">${tokenText}") || strings.Contains(row, "${tokenPast?'warning'") || strings.Contains(row, "tokenPast?'warning'") {
 		t.Fatal("expired token uses warning")

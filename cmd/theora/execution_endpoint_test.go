@@ -275,13 +275,14 @@ func projectWakeSettings(t *testing.T) {
 		project       string
 		target, other *net.TCPListener
 	}{{a, la, lb}, {b, lb, la}} {
+		writeProviderLogin(t, authPath(item.project, "codex"), "codex", "fixture", time.Now().Add(time.Hour), time.Now())
 		c := newConsoleControl(context.Background(), item.project, "", newConsoleSignals())
 		c.loginRun = func(_ context.Context, provider, project string, _ io.Writer) error {
 			writeProviderLogin(t, authPath(project, provider), provider, "fixture", time.Now().Add(time.Hour), time.Now())
 			return nil
 		}
 		for name, action := range map[string]func() (consoleRow, int, error){
-			"credits": func() (consoleRow, int, error) { return c.credits([]byte(`{"provider":"codex","allow":true}`)) },
+			"credits": func() (consoleRow, int, error) { return c.credits([]byte(`{"account":"codex","allow":true}`)) },
 			"limits":  func() (consoleRow, int, error) { return c.limits([]byte(`{"max_parallel_tasks":2}`)) },
 			"login": func() (consoleRow, int, error) {
 				return c.provider(context.Background(), "/provider/login", []byte(`{"provider":"codex"}`))
