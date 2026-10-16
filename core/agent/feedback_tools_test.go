@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -140,6 +141,91 @@ func TestTruncatedOutputRetainsUTF8AndByteCount(t *testing.T) {
 			}
 			assertTruncatedText(t, capture.result(), text, limit, false)
 		}
+	}
+}
+
+func TestReadOutputGatePages(t *testing.T) {
+	t.Parallel()
+	text := strings.Repeat("界🙂abcd", 19000) + "--- FAIL: TestAtEnd"
+	for _, role := range []string{"implementer", "reviewer"} {
+		t.Run(role, func(t *testing.T) {
+			s := Spec{Role: role, OutputDir: t.TempDir(), ReadOutput: func(id string) (string, error) {
+				if id != "gate-12-3" {
+					return "", fmt.Errorf("unknown call_id %q", id)
+				}
+				return text, nil
+			}}
+			if err := os.WriteFile(filepath.Join(s.OutputDir, "gate-12-3.txt"), []byte("wrong file"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			readAllOutputPages(t, s, "gate-12-3", text)
+			// Real call IDs still use the output file, not the gate callback.
+			if err := os.WriteFile(filepath.Join(s.OutputDir, "call_gate-12-3.txt"), []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			readAllOutputPages(t, s, "call_gate-12-3", text)
+			for _, id := range []string{"gate-12-4", "gate-12-3x", "gate--12-3", "gate-12-3\n"} {
+				out, denied := invokeTool(t, s, "read_output", map[string]any{"call_id": id})
+				if denied || !strings.HasPrefix(out, "tool_error:") {
+					t.Fatalf("bad id %q: %q", id, out)
+				}
+			}
+			s.ReadOutput = nil
+			out, _ := invokeTool(t, s, "read_output", map[string]any{"call_id": "gate-12-3"})
+			if !strings.Contains(out, "unavailable") {
+				t.Fatalf("gate id used a file without a callback: %q", out)
+			}
+		})
+	}
+}
+
+func readAllOutputPages(t *testing.T, s Spec, id, want string) {
+	var all strings.Builder
+	offset := 1
+	for page := 0; page < 30; page++ {
+		out, denied := invokeTool(t, s, "read_output", map[string]any{"call_id": id, "offset": offset, "limit": 2000})
+		if denied || len(out) > toolOutputLimit || !utf8.ValidString(out) || strings.Contains(out, "[truncated") {
+			t.Fatalf("invalid page: bytes=%d denied=%v", len(out), denied)
+		}
+		_, body, found := strings.Cut(out, "\n")
+		if !found || body == "" {
+			if all.String() != want {
+				t.Fatalf("paged bytes=%d want=%d", all.Len(), len(want))
+			}
+			return
+		}
+		for _, line := range strings.Split(strings.TrimSuffix(body, "\n"), "\n") {
+			number, content, ok := strings.Cut(line, ": ")
+			n, err := strconv.Atoi(number)
+			if !ok || err != nil || n != offset {
+				t.Fatalf("page has incorrect numbering: %q", number)
+			}
+			all.WriteString(content)
+			offset++
+		}
+	}
+	t.Fatal("paging did not terminate")
+}
+
+func TestReadOutputInvalidUTF8(t *testing.T) {
+	t.Parallel()
+	s := Spec{Role: "implementer", ReadOutput: func(string) (string, error) { return strings.Repeat("\x80", 200<<10), nil }}
+	out, denied := invokeTool(t, s, "read_output", map[string]any{"call_id": "gate-1-1"})
+	if denied || len(out) > toolOutputLimit || !strings.HasPrefix(out, "gate-1-1: ") {
+		t.Fatalf("invalid byte output: bytes=%d denied=%v", len(out), denied)
+	}
+}
+
+func TestReadOutputGateOffsets(t *testing.T) {
+	t.Parallel()
+	s := Spec{Role: "reviewer", ReadOutput: func(string) (string, error) { return "first\nsecond\n--- FAIL: last\n", nil }}
+	out, denied := invokeTool(t, s, "read_output", map[string]any{"call_id": "gate-1-1", "offset": 2, "limit": 1})
+	if denied || out != "gate-1-1: 3 lines, showing 2-2\n2: second\n" {
+		t.Fatalf("offset/limit output=%q denied=%v", out, denied)
+	}
+	out, _ = invokeTool(t, s, "read_output", map[string]any{"call_id": "gate-1-1", "offset": 99})
+	if out != "gate-1-1: 3 lines, showing 0-0\n" {
+		t.Fatalf("out of range page=%q", out)
 	}
 }
 

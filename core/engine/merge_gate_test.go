@@ -208,7 +208,7 @@ func TestMergedGateRerunFailureEndsMerge(t *testing.T) {
 	t.Parallel()
 	first := goPackageFailure("FAIL\texample.org/project/other\t0.100s\n", "")
 	f, g := newMergedCheck(t, first, "changed/file.go")
-	g.failures[2] = goPackageFailure("FAIL\texample.org/project/second\t0.200s\n", "second failure")
+	g.failures[2] = goPackageFailure("--- FAIL: TestSecond (0.00s)\n    second_test.go:1: second failure\nFAIL\texample.org/project/second\t0.200s\n", "")
 	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
 	gates := runsAt(f.runs("t1"), "gate")
 	merges := runsAt(f.runs("t1"), "merge")

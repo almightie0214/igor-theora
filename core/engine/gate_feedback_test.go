@@ -37,23 +37,34 @@ func TestE2ELargeGateOutputBoundedFeedback(t *testing.T) {
 		if n == 0 {
 			return writeSubmit("t1.txt", "broken\n"), nil
 		}
-		feedback := req.Items[len(req.Items)-1].Text
-		if len(feedback) > gate.TextLimit+200 || !utf8.ValidString(feedback) {
-			t.Errorf("unbounded or invalid round message: %d bytes", len(feedback))
+		if n == 1 {
+			feedback := req.Items[len(req.Items)-1].Text
+			if len(feedback) > (16<<10)+500 || !utf8.ValidString(feedback) {
+				t.Errorf("unbounded or invalid round message: %d bytes", len(feedback))
+			}
+			requireText(t, feedback, "# Gate output", "[first ", "large gate requires corrected content", "stdout 530000 bytes", "read_output \"gate-")
+			return response(toolCall("read_output", map[string]any{"call_id": summaryOutputID(t, feedback), "offset": 9, "limit": 2000})), nil
 		}
-		requireText(t, feedback, "# Gate output", "[truncated ")
+		requireText(t, req.Items[len(req.Items)-1].Output, "showing 9-", "large gate stderr", "large gate requires corrected content")
 		return writeSubmit("t1.txt", "fixed\n"), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		packet := req.Items[0].Text
-		if len(packet) > gate.TextLimit+5000 || !utf8.ValidString(packet) {
-			t.Errorf("unbounded or invalid reviewer packet: %d bytes", len(packet))
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			packet := req.Items[0].Text
+			if len(packet) > 10000 || !utf8.ValidString(packet) {
+				t.Errorf("unbounded or invalid reviewer packet: %d bytes", len(packet))
+			}
+			requireText(t, packet, "Gate results:", "stdout 530000 bytes", "read_output \"gate-")
+			if strings.Contains(packet, "large gate stderr") {
+				t.Error("passed command output included in reviewer summary")
+			}
+			return response(toolCall("read_output", map[string]any{"call_id": summaryOutputID(t, packet), "offset": 9, "limit": 2000})), nil
 		}
-		requireText(t, packet, "Gate results:", "[truncated ")
+		requireText(t, req.Items[len(req.Items)-1].Output, "large gate stderr")
 		return passReview(), nil
 	})
 	f.done()
-	if f.provider.count("t1/reviewer") != 1 {
+	if f.provider.count("t1/reviewer") != 2 {
 		t.Fatal("passing gate did not reach review")
 	}
 	gates := runsAt(f.runs("t1"), "gate")
@@ -65,6 +76,15 @@ func TestE2ELargeGateOutputBoundedFeedback(t *testing.T) {
 	}
 }
 
+func summaryOutputID(t *testing.T, text string) string {
+	_, rest, ok := strings.Cut(text, `read_output "`)
+	id, _, ended := strings.Cut(rest, `"`)
+	if !ok || !ended {
+		t.Fatalf("missing gate output id in summary")
+	}
+	return id
+}
+
 func assertGateOutputStored(t *testing.T, f *fixture, run store.Run) {
 	var result struct {
 		Output   string            `json:"output"`
@@ -73,7 +93,7 @@ func assertGateOutputStored(t *testing.T, f *fixture, run store.Run) {
 	if err := json.Unmarshal([]byte(run.Result), &result); err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Output) > gate.TextLimit || !utf8.ValidString(result.Output) || len(result.Commands) != 1 {
+	if len(result.Output) > (16<<10)+500 || !utf8.ValidString(result.Output) || len(result.Commands) != 1 {
 		t.Fatalf("unbounded run result: %d bytes", len(result.Output))
 	}
 	var metadata map[string]any
