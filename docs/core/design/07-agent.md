@@ -56,7 +56,7 @@ loop:
 | --- | --- | --- | --- |
 | `skill` | skill이 있는 역할 | `name` (필수 string, 이번 run 목록의 enum) | run 시작에 읽은 본문 그대로 반환, 모르는 이름은 `tool_error: unknown skill` (가능한 이름 포함). 다른 인자는 tool 오류. run은 계속되며 tool·권한을 더하지 않음 |
 | `read_file` | 둘 다 | `path`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 첫 줄에 `<path>: <전체 줄 수> lines, showing <a>-<b>`, 이어 줄 번호 붙여 반환. 표시할 줄이 없으면 범위 `0-0`. 바이너리(NUL 포함)면 거부 |
-| `read_output` | 둘 다 | `call_id`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 같은 Task의 모든 run에서 `tool_result` 원문을 찾아 `read_file`처럼 머리줄과 줄 번호를 붙여 반환 (§17.4). 모르는 `call_id`는 tool 오류 |
+| `read_output` | 둘 다 | `call_id`, `offset?`, `limit?` (줄 단위, limit 기본 200, 최대 2000) | 같은 Task의 모든 run에서 `tool_result` 원문을 찾아 `read_file`처럼 머리줄과 줄 번호를 붙여 반환 (§17.4). 정확한 `gate-<숫자>-<숫자>` id는 출력 파일보다 먼저 events에서 해당 run의 n번째 `tool_result`(Argv가 있는 gate 결과)를 읽어 stdout·줄바꿈·stderr를 디코드한다. 캡처 잘림은 첫 내용 줄에 표시한다. 다른 Task·gate 결과 아닌 event·범위 밖 n은 모르는 id와 같은 tool 오류다. 원문의 긴 줄은 머리와 함께 64 KiB 안에 드는 UTF-8 조각으로 나눠 조각마다 한 줄로 세므로 offset으로 끝까지 읽을 수 있다(일반 run 출력 파일에도 적용). 모르는 `call_id`는 tool 오류 |
 | `list_dir` | 둘 다 | `path` | 1단계 항목, 디렉터리는 `/` 접미 |
 | `search` | 둘 다 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200) | 파일:줄:내용. `.gitignore`·`.git` 제외 |
 | `write_file` | implementer | `path`, `content` | 생성·덮어쓰기. 상위 디렉터리 생성 |
@@ -85,7 +85,7 @@ reviewer는 `run`이 없다. 테스트 실행은 gate의 책임이다 (`AGENTS.m
 
 tool 결과는 64 KiB(`run`·`search`·`read_file` 공통). `diff`는 512 KiB. `run`·`search`는 초과 시 표시문을 제외한 보존 바이트를 머리 1/4 + 꼬리 3/4로 나누고 잘린 자리에 `[truncated N bytes]`를 넣는다. UTF-8 문자 경계를 지키므로 보존량은 소폭 줄 수 있다. `read_file`·`diff`는 지금처럼 끝을 잘라내고 `[truncated N bytes]`를 붙인다. events에는 잘린 결과를 저장한다.
 
-`run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다. `run`은 `[exit N]` 줄(과 오류 줄)을 먼저 확보하고 그 앞의 출력만 자른다. attempt worktree가 있으면 잘림과 별개로 실행기가 준 stdout·stderr를 합친 전체 출력(stream당 1 MiB 상한까지)을 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다 (§17.6-3). 파일을 쓴 잘린 결과는 표시문 안에 `; full output: read_output "<call_id>"`를 덧붙이며 이 안내도 64 KiB에 포함한다. `read_output`은 파일이 있으면 그 전체 출력에서 줄 단위 offset·limit으로 읽고, 없으면 events의 잘린 결과를 읽는다. 파일 쓰기가 실패하면 결과는 그대로 두고 WARN 한 번만 남긴다.
+`run`은 §6의 gate 프로세스 실행기를 사용한다. gate가 stdout·stderr 각 1 MiB에서 이미 잘랐다면 버린 전체 바이트 수는 알 수 없으므로 `[truncated at least N bytes]`로 확인 가능한 하한을 표시한다. 최종 tool 결과는 표시문을 포함해 64 KiB 이하다. 그 외 출력은 정확한 잘린 바이트 수를 표시한다. `run`은 `[exit N]` 줄(과 오류 줄)을 먼저 확보하고 그 앞의 출력만 자른다. attempt worktree가 있으면 잘림과 별개로 실행기가 준 stdout·stderr를 합친 전체 출력(stream당 1 MiB 상한까지)을 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 쓴다 (§17.6-3). 파일을 쓴 잘린 결과는 표시문 안에 `; full output: read_output "<call_id>"`를 덧붙이며 이 안내도 64 KiB에 포함한다. `read_output`의 일반 call id는 파일이 있으면 그 전체 출력에서 줄 단위 offset·limit으로 읽고, 없으면 events의 잘린 결과를 읽는다(gate id는 §7.3대로 events를 먼저 읽는다). 파일 쓰기가 실패하면 결과는 그대로 두고 WARN 한 번만 남긴다.
 
 ### 7.5 입력 상한과 축약
 

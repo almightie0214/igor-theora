@@ -346,12 +346,9 @@ func (e *Engine) checkedGate(ctx context.Context, a *attemptState, path, commit 
 	if events.err != nil {
 		return events.err
 	}
-	var output gate.Text
+	skippedText := ""
 	if skipped != nil {
-		output.Add(fmt.Sprintf("skipped %d packages passed in gate run %d: %s\n", len(skipped.Packages), skipped.GateRun, strings.Join(skipped.Packages, ", ")))
-	}
-	if runErr != nil {
-		output.Add(runErr.Error() + "\n")
+		skippedText = fmt.Sprintf("skipped %d packages passed in gate run %d: %s\n", len(skipped.Packages), skipped.GateRun, strings.Join(skipped.Packages, ", "))
 	}
 	type commandRecord struct {
 		Argv            []string `json:"argv"`
@@ -363,21 +360,10 @@ func (e *Engine) checkedGate(ctx context.Context, a *attemptState, path, commit 
 	}
 	commands := make([]commandRecord, 0, len(report.Commands))
 	for index, command := range report.Commands {
-		output.Add(fmt.Sprintf("%q: exit %d\n", command.Argv, command.ExitCode))
-		if command.Skipped != "" {
-			output.Add(command.Skipped + "\n")
-		}
-		output.Add(string(command.Stdout))
-		output.Add("\n")
-		output.Add(string(command.Stderr))
-		output.Add("\n")
-		if command.StdoutTruncated || command.StderrTruncated {
-			output.Add("[truncated]\n")
-		}
 		commands = append(commands, commandRecord{Argv: command.Argv, ExitCode: command.ExitCode,
 			StdoutTruncated: command.StdoutTruncated, StderrTruncated: command.StderrTruncated, OutputEvent: index + 1, Skipped: command.Skipped})
 	}
-	a.gateOutput = output.String()
+	a.gateOutput = gate.Summary(report, a.runID, skippedText, runErr)
 	a.gateReport = report
 	a.result = struct {
 		Commands []commandRecord `json:"commands"`

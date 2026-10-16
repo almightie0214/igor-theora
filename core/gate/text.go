@@ -2,52 +2,98 @@ package gate
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 	"unicode/utf8"
 )
 
-const TextLimit = 64 << 10
+const excerptLimit = 16 << 10
 
-type Text struct {
-	buf   strings.Builder
-	total int
+// Summary describes each executed command and includes only failed output.
+// The numbered references address tool_result events in this gate run.
+func Summary(report Report, runID int64, skipped string, runErr error) string {
+	var out strings.Builder
+	out.WriteString(skipped)
+	if runErr != nil {
+		out.WriteString(runErr.Error() + "\n")
+	}
+	for i, command := range report.Commands {
+		id := fmt.Sprintf("gate-%d-%d", runID, i+1)
+		fmt.Fprintf(&out, "%q: exit %d; stdout %d bytes; stderr %d bytes; read_output %q\n", command.Argv, command.ExitCode, len(command.Stdout), len(command.Stderr), id)
+		if command.Skipped != "" {
+			out.WriteString(command.Skipped + "\n")
+		} else if command.ExitCode != 0 {
+			text := string(command.Stdout) + "\n" + string(command.Stderr)
+			var lines []string
+			if len(command.Argv) >= 2 && command.Argv[0] == "go" && command.Argv[1] == "test" {
+				lines = testFailureLines(text)
+			}
+			if len(lines) > 0 {
+				out.WriteString(lineExcerpt(lines, id))
+			} else {
+				out.WriteString(tailExcerpt(text, id))
+			}
+		}
+	}
+	return out.String()
 }
 
-func (g *Text) Add(part string) {
-	g.total += len(part)
-	if room := TextLimit - g.buf.Len(); room > 0 {
-		g.buf.WriteString(part[:min(room, len(part))])
+func testFailureLines(text string) []string {
+	compileLine := regexp.MustCompile(`^.+\.go:[0-9]+:(?:[0-9]+:)?`)
+	var selected []string
+	assertion, panicBlock, blanks := false, false, 0
+	for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if strings.HasPrefix(line, "panic:") {
+			panicBlock, blanks = true, 0
+		}
+		if panicBlock && strings.TrimSpace(line) == "" {
+			blanks++
+			panicBlock = blanks < 2
+		}
+		fail := strings.HasPrefix(strings.TrimLeft(line, " \t"), "--- FAIL:")
+		indented := assertion && strings.HasPrefix(line, "    ")
+		assertion = fail || indented
+		if panicBlock || assertion || line == "FAIL" || strings.HasPrefix(line, "FAIL ") || strings.HasPrefix(line, "FAIL\t") || strings.HasPrefix(line, "# ") || compileLine.MatchString(line) || strings.Contains(line, "[build failed]") {
+			selected = append(selected, line)
+		}
 	}
+	return selected
 }
 
-func (g *Text) String() string {
-	raw := g.buf.String()
-	if g.total == len(raw) && utf8.ValidString(raw) {
-		return raw
+func lineExcerpt(lines []string, id string) string {
+	full := strings.Join(lines, "\n") + "\n"
+	if len(full) <= excerptLimit {
+		return full
 	}
-	kept, size := 0, 0
-	for at := 0; at < len(raw); {
-		if !utf8.FullRuneInString(raw[at:]) && g.total > len(raw) {
-			break // The bounded prefix ended inside a rune.
-		}
-		r, width := utf8.DecodeRuneInString(raw[at:])
-		encoded := width
-		if r == utf8.RuneError && width == 1 {
-			encoded = utf8.RuneLen(utf8.RuneError)
-		}
-		next := at + width
-		marker := ""
-		if next < g.total && size+encoded+40 > TextLimit {
-			marker = fmt.Sprintf("\n[truncated %d bytes]", g.total-next)
-		}
-		if size+encoded+len(marker) > TextLimit {
+	var out strings.Builder
+	for i, line := range lines {
+		marker := fmt.Sprintf("[%d more lines; read_output %q]\n", len(lines)-i-1, id)
+		if out.Len()+len(line)+1+len(marker) > excerptLimit {
+			fmt.Fprintf(&out, "[%d more lines; read_output %q]\n", len(lines)-i, id)
 			break
 		}
-		kept, size, at = next, size+encoded, next
+		out.WriteString(line + "\n")
 	}
-	text := string([]rune(raw[:kept]))
-	if kept < g.total {
-		text += fmt.Sprintf("\n[truncated %d bytes]", g.total-kept)
+	return out.String()
+}
+
+func tailExcerpt(text, id string) string {
+	if len(text)+1 <= excerptLimit {
+		return text + "\n"
 	}
-	return text
+	// Start with the largest marker; a shorter byte count may free more room.
+	start := len(text)
+	for {
+		marker := fmt.Sprintf("[first %d bytes omitted; read_output %q]\n", start, id)
+		next := len(text) - (excerptLimit - len(marker) - 1)
+		for next < len(text) && !utf8.RuneStart(text[next]) {
+			next++
+		}
+		if next == start {
+			break
+		}
+		start = next
+	}
+	return fmt.Sprintf("[first %d bytes omitted; read_output %q]\n%s\n", start, id, text[start:])
 }

@@ -11,7 +11,6 @@ import (
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -202,9 +201,7 @@ func (e *Engine) readHistoryRun(ctx context.Context, a *attemptState, run store.
 	case "review":
 		previous.Findings = value.Findings
 	case "gate":
-		var output gate.Text
-		output.Add(value.Output)
-		previous.GateOutput = output.String()
+		previous.GateOutput = value.Output
 	}
 	if run.Failure != "" {
 		previous.Failure = string(run.Failure)

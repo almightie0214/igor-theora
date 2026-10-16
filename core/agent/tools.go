@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"syscall"
@@ -191,14 +192,15 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if args.CallID == "" {
 		return "", fmt.Errorf("call_id must not be empty")
 	}
-	if spec.OutputDir != "" {
+	gateID := regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(args.CallID)
+	if spec.OutputDir != "" && !gateID {
 		name, err := outputFilename(args.CallID)
 		if err != nil {
 			return "", err
 		}
 		output, err := readFullOutput(spec.OutputDir, name)
 		if err == nil {
-			return numberedText(args.CallID, output, args.Offset, args.Limit)
+			return numberedOutput(args.CallID, output, args.Offset, args.Limit)
 		}
 		if !os.IsNotExist(err) {
 			return "", err
@@ -211,7 +213,57 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return numberedText(args.CallID, output, args.Offset, args.Limit)
+	return numberedOutput(args.CallID, output, args.Offset, args.Limit)
+}
+
+// Output pages never cut a numbered line at the final tool output cap. A long
+// source line becomes multiple numbered chunks so every byte remains reachable.
+func numberedOutput(source, text string, offset, limit int) (string, error) {
+	if _, err := numberedText(source, "", offset, limit); err != nil {
+		return "", err
+	}
+	room := toolOutputLimit - len(source) - 128
+	if room < utf8.UTFMax {
+		return "", fmt.Errorf("output id is too long")
+	}
+	var lines []string
+	if text != "" {
+		for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+			for len(line) > room {
+				end := room
+				for end > 0 && !utf8.RuneStart(line[end]) {
+					end--
+				}
+				if end == 0 {
+					end = room // Invalid UTF-8 has no character boundary to retain.
+				}
+				lines = append(lines, line[:end])
+				line = line[end:]
+			}
+			lines = append(lines, line)
+		}
+	}
+	if limit == 0 {
+		limit = 200
+	}
+	start := min(max(offset, 1)-1, len(lines))
+	end := start
+	// Reserve a header using the largest possible line numbers for this output.
+	header := fmt.Sprintf("%s: %d lines, showing %d-%d\n", source, len(lines), len(lines), len(lines))
+	var body strings.Builder
+	for end < len(lines) && end-start < limit {
+		line := fmt.Sprintf("%d: %s\n", end+1, lines[end])
+		if len(header)+body.Len()+len(line) > toolOutputLimit {
+			break
+		}
+		body.WriteString(line)
+		end++
+	}
+	first, last := start+1, end
+	if start == end {
+		first, last = 0, 0
+	}
+	return fmt.Sprintf("%s: %d lines, showing %d-%d\n", source, len(lines), first, last) + body.String(), nil
 }
 
 func numberedText(source, text string, offset, limit int) (string, error) {

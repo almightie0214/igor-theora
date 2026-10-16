@@ -7,10 +7,8 @@ import (
 	"fmt"
 	"os"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -515,11 +513,7 @@ func attemptNotice(n int, failure, head, base, oldBase string, merged bool, gate
 		b.WriteString(" " + headSyncText(headSyncNote{From: oldBase, To: base, Candidate: head}))
 	}
 	if gateOutput != "" {
-		section := "\n\n# Gate output\n\n" + gateOutput
-		if len(section) > gate.TextLimit {
-			section = clipRunes(section, gate.TextLimit)
-		}
-		b.WriteString(section)
+		b.WriteString("\n\n# Gate output\n\n" + gateOutput)
 	}
 	if len(findings) > 0 {
 		b.WriteString("\n\n# Previous findings\n\n")
@@ -536,17 +530,6 @@ func shortID(id string) string {
 		return id[:12]
 	}
 	return id
-}
-
-func clipRunes(text string, limit int) string {
-	if len(text) <= limit {
-		return text
-	}
-	end := limit
-	for end > 0 && !utf8.RuneStart(text[end]) {
-		end--
-	}
-	return text[:end] + "\n[truncated]"
 }
 
 func (e *Engine) treeHead(ctx context.Context, worktree string) (string, error) {
