@@ -127,6 +127,56 @@ pending.resolve({status:200,chat:8,turn:103});await settle();nextResult=null;awa
 console.log('PASS off-screen acceptance consumes only the sent count of identical image blobs');
 input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();
 
+// Acceptance after returning consumes the visible draft, without giving the old
+// editor navigation rights. Restored files have new identities, including twins.
+for(const chat of [7,0]) {
+ await draw(chat);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();input('return before acceptance');await attach('return.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);
+ assert.equal(text().value,'return before acceptance');assert.equal(chips().length,1);
+ pending.resolve({status:200,chat:chat||12,turn:104});await settle();nextResult=null;
+ assert.equal(location.pathname,chat?'/design/'+chat:'/design');assert.equal(text().value,'');assert.equal(chips().length,0);assert.equal(records.has(chat),false);
+ input('next draft');await settle();assert.equal(records.get(chat||12).files.length,0,'sent files must not be saved again');
+ input('');await settle();
+}
+// A newer draft on the returned editor must retain its text and only the
+// unsent count of equal images, even if its initial IndexedDB load is delayed.
+await draw(7);input('sent text');await attach('twins.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);holdRead=true;await draw(7);
+pending.resolve({status:200,chat:7,turn:105});await settle();holdRead=false;for(const finish of reads.splice(0))finish();await settle();nextResult=null;
+assert.equal(text().value,'');assert.equal(chips().length,0);assert.equal(records.has(7),false);
+input('sent text');await attach('twins.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(7);input('new unsent text');await attach('twins.png');
+pending.resolve({status:200,chat:7,turn:106});await settle();nextResult=null;
+assert.equal(text().value,'new unsent text');assert.equal(chips().length,1);assert.equal(records.get(7).files.length,1);assert.equal(records.get(7).text,'new unsent text');
+input('');chips()[0].querySelector('[data-remove-file]').onclick();await settle();
+console.log('PASS return before acceptance consumes visible restored text/files, waits for a pending load, retains newer text/image count, leaves navigation alone, and cannot save sent files again');
+
+// Selection belongs to its origin even before the work queue starts or while
+// bitmap decoding is pending. Completing it must not paint another chat.
+await draw(8);input('chat eight');await settle();
+for(const chat of [7,0])for(const returnEarly of [false,true]) {
+ await draw(chat);input('pending attachment');await settle();const bitmap=deferred(),decode=globalThis.createImageBitmap;let started=false;
+ globalThis.createImageBitmap=async blob=>{if(!started){started=true;await bitmap.promise;}return decode(blob);};
+ const select=name=>node('design-file-input').onchange({target:{files:[new File(['image'],name,{type:'image/png'})],value:''}});
+ select('delayed.png');select('queued.png');
+ // The second queueFiles cannot start until the first decode has completed.
+ await draw(8);assert.equal(chips().length,0);assert.equal(text().value,'chat eight');
+ if(returnEarly){await draw(chat);input('newer attachment draft');}
+ bitmap.resolve();await settle();globalThis.createImageBitmap=decode;
+ if(!returnEarly){assert.equal(chips().length,0);assert.equal(text().value,'chat eight');await draw(chat);}
+ assert.equal(text().value,returnEarly?'newer attachment draft':'pending attachment');assert.equal(chips().length,2,JSON.stringify({chat,returnEarly,files:records.get(chat)?.files.map(f=>f.name)}));for(const chip of chips())assert.ok(chip.querySelector('canvas'));assert.equal(records.get(chat).files.length,2);
+ while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();input('');await settle();
+}
+// Acceptance may also arrive while a later selection is still decoding in
+// the departed draft; first-send migration must move that selection's key.
+for(const chat of [7,0]) {
+ await draw(chat);input('accepted before decode');await attach('sent.png');pending=deferred();nextResult=pending.promise;send();await settle();await draw(8);await draw(chat);
+ const bitmap=deferred(),decode=globalThis.createImageBitmap;let started=false;
+ globalThis.createImageBitmap=async blob=>{if(!started){started=true;await bitmap.promise;}return decode(blob);};
+ node('design-file-input').onchange({target:{files:[new File(['image'],'later.png',{type:'image/png'})],value:''}});await draw(8);
+ pending.resolve({status:200,chat:chat||13,turn:107});await settle();nextResult=null;bitmap.resolve();await settle();globalThis.createImageBitmap=decode;
+ if(!chat)assert.equal(records.has(0),false);await draw(chat||13);assert.equal(text().value,'');assert.equal(chips().length,1);assert.match(chips()[0].textContent,/later.png/);assert.equal(records.get(chat||13).files.length,1);
+ chips()[0].querySelector('[data-remove-file]').onclick();await settle();
+}
+console.log('PASS immediate navigation during queued/blocked image decoding saves origin attachment and preview without changing another chat; pending selections follow accepted first-send migration');
+
 // Queue-message editing is not an unsent draft; closing it is.
 await draw(7);input('');for(const chip of [...chips()])chip.querySelector('[data-remove-file]').onclick();await settle();details.set(7,{chat:{id:7,queue_paused:true},turns:[{id:70,text:'queued original',delivery:'queued',edit_version:1,attachments:[]}]});
 await draw(7);root.querySelector('[data-queue-action="edit"]').onclick();await settle();assert.equal(text().value,'queued original');input('editing queued');await settle();assert.equal(records.has(7),false);

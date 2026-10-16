@@ -99,6 +99,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  // Serialize reads, writes and accepted-send edits so a late response cannot
  // overwrite a newer draft. Storage failures never change the live composer.
+ const pendingFiles=new Map();
  let composeDB,composeQueue=Promise.resolve();
  function composeTask(action) {
   const result=composeQueue.then(async()=>{
@@ -122,10 +123,12 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function saveCompose() {
   if(!currentEditor(editor)||editor.editing)return;
   const key=editor.composeKey??(chatID||0),value=composeValue(editor.input.value,files);
+  const pending=pendingFiles.get(key);if(pending){pending.text=editor.input.value;pending.files=files;}
   composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
  }
  async function loadCompose(e,key) {
-  const change=e?.change,oldFiles=files;
+  const change=e?.change,oldFiles=files,pending=pendingFiles.get(key);
+  if(pending){e.input.value=pending.text;files=pending.files;paintFiles();resizeText();return;}
   try {
    const value=await composeTask(db=>composeIO(db,'readonly',key));
    if(!value)return;
@@ -134,15 +137,33 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    e.input.value=value.text;files=loaded;paintFiles();resizeText();
   }catch{}
  }
+ const sameFile=(a,b)=>a.name===b.name&&a.mime===b.mime&&a.bytes.length===b.bytes.length&&a.bytes.every((byte,i)=>byte===b.bytes[i]);
+ function unsentFiles(items,sent) {
+  const remaining=sent.slice();
+  return items.filter(f=>{const index=remaining.findIndex(item=>sameFile(item,f));if(index<0)return true;remaining.splice(index,1);return false;});
+ }
  async function acceptedCompose(chat,result,request,active) {
   if(request.edit)return;
-  if(active()) {
+  if((chatID||0)===chat&&!editor?.editing)await editor?.composeLoad;
+  if(active()||((chatID||0)===chat&&currentEditor(editor)&&!editor.editing)) {
+   editor.change++;
    if(editor.input.value===request.payload.text&&!editor.composing){editor.input.value='';resizeText();}
-   files=files.filter(f=>!request.files.includes(f));
+   files=unsentFiles(files,request.files);paintFiles();
    const value=composeValue(editor.input.value,files);
    editor.composeKey=result.chat;
+   const pending=pendingFiles.get(chat);
+   if(pending){pending.text=editor.input.value;pending.files=files;if(!chat){pending.key=result.chat;pendingFiles.delete(0);pendingFiles.set(result.chat,pending);}}
    composeTask(async db=>{await composeIO(db,'readwrite',result.chat,value);if(!chat)await composeIO(db,'readwrite',0,null);}).catch(()=>{});
   }else {
+   const pending=pendingFiles.get(chat);
+   if(pending) {
+    if(pending.text===request.payload.text)pending.text='';
+    pending.files=unsentFiles(pending.files,request.files);
+    if(!chat){pending.key=result.chat;pendingFiles.delete(0);pendingFiles.set(result.chat,pending);}
+    const value=composeValue(pending.text,pending.files);
+    composeTask(async db=>{await composeIO(db,'readwrite',result.chat,value);if(!chat)await composeIO(db,'readwrite',0,null);}).catch(()=>{});
+    return;
+   }
    await composeTask(async db=>{
     const value=await composeIO(db,'readonly',chat)||{text:'',files:[]};
     if(value.text===request.payload.text)value.text='';
@@ -255,7 +276,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!sameChat) {
    readingClose();editor=null;
    root.innerHTML=`<div class="design-layout"><button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside><section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel(data?.chat)}</div></section><section class="design-draft"></section></div>`;
-   bindEditor();loadCompose(editor,id||0);
+   bindEditor();editor.composeLoad=loadCompose(editor,id||0);
    $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
   }else if(data?.chat.goal_id&&editor) {
    // Registration deliberately ends this editing instance.
@@ -654,24 +675,29 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function queueFiles(incoming) {
   if(data?.chat.pending_choice)return;
   if(sending||data?.chat.goal_id)return;
-  const chat=chatID,e=editor;e.change++;
-  const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id&&!data?.chat.pending_choice;
+  const e=editor,key=e.composeKey??(chatID||0),editing=e.editing;e.change++;
+  // Keep only in-flight attachment drafts here. Navigation may replace the
+  // editor, but not the draft to which this selection belongs.
+  let draft=pendingFiles.get(key);
+  if(!draft){draft={key,text:e.input.value,files,jobs:0};if(!editing)pendingFiles.set(key,draft);}
+  draft.jobs++;
+  const visible=()=>currentEditor(editor)&&(editor.composeKey??(chatID||0))===draft.key&&editor.editing===editing&&!data?.chat.goal_id&&!data?.chat.pending_choice;
   adding=adding.then(async()=>{
-   if(!active())return;
-   fileError='';
+   if(visible())fileError='';
    for(const file of incoming) {
-    if(!active())return;
     try {
-     if(files.length>=5)throw Error('첨부는 한 턴에 5개까지입니다');
      const a=await readFile(file);
-     if(!active())return;
-     const next=[...files,a],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
+     if(editing&&!currentEditor(e))continue;
+     if(visible()){draft.text=editor.input.value;draft.files=files;}
+     if(draft.files.length>=5)throw Error('첨부는 한 턴에 5개까지입니다');
+     const next=[...draft.files,a],total=next.reduce((n,f)=>n+f.bytes.length,0),text=next.filter(f=>f.mime==='text/plain').reduce((n,f)=>n+f.bytes.length,0);
      if(total>10*1048576||text>256*1024)throw Error('첨부 합계는 10 MiB, text 합계는 256 KiB까지입니다');
-     files.push(a);e.change++;saveCompose();
-    }catch(error){if(!active())return;fileError=error.message;}
-    paintFiles();
+     draft.files=next;
+     if(visible()){files=next;editor.change++;paintFiles();saveCompose();}
+     else if(!editing){const value=composeValue(draft.text,next);composeTask(db=>composeIO(db,'readwrite',draft.key,value)).catch(()=>{});}
+    }catch(error){if(visible()){fileError=error.message;paintFiles();}}
    }
-  });
+  }).finally(()=>{if(--draft.jobs===0&&pendingFiles.get(draft.key)===draft)pendingFiles.delete(draft.key);});
  }
  async function readFile(file) {
   if(!file.name||new TextEncoder().encode(file.name).length>200||/[\/\\\x00]/.test(file.name))throw Error('첨부 이름은 경로 구분자 없이 1–200 byte여야 합니다');

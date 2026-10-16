@@ -46,8 +46,8 @@ func TestConsoleDesignComposition(t *testing.T) {
 	state := consoleTextSection(t, d, "const currentEditor=", "function put(")
 	requireConsoleText(t, state, "editor===e", "e.input.isConnected", "$('design-text')===e.input")
 	queue := consoleTextSection(t, d, "function queueFiles(", "async function readFile(")
-	requireConsoleSequence(t, queue, "const chat=chatID,e=editor", "const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id", "adding=adding.then", "if(!active())return", "fileError=''", "for(const file of incoming)", "if(!active())return", "const a=await readFile(file)", "if(!active())return", "files.push(a)", "catch(error){if(!active())return;fileError=error.message;}", "paintFiles()")
-	if strings.Count(queue, "if(!active())return") != 4 {
-		t.Fatal("file preparation must check lifetime at queue entry, each file, success and error")
+	requireConsoleSequence(t, queue, "const e=editor,key=e.composeKey??(chatID||0)", "pendingFiles.get(key)", "const visible=()=>currentEditor(editor)", "adding=adding.then", "if(visible())fileError=''", "for(const file of incoming)", "const a=await readFile(file)", "if(editing&&!currentEditor(e))continue", "if(visible()){draft.text=editor.input.value", "draft.files=next", "if(visible()){files=next", "else if(!editing)", "composeTask", "catch(error){if(visible()){fileError=error.message;paintFiles();}}")
+	if strings.Count(queue, "if(visible())") != 4 || strings.Contains(queue, "if(!active())return") {
+		t.Fatal("file preparation must guard visible updates without dropping the departed chat's draft")
 	}
 }

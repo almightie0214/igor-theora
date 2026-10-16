@@ -44,7 +44,7 @@ const editor={input,change:0,composing:false},currentEditor=e=>e===editor;
 let adding=Promise.resolve(),requests=[],status=400;
 const post=async(path,payload)=>{requests.push({path,payload});return {status,error:'test rejection',chat:1,turn:9};};
 const paintFiles=()=>paintSend(),resizeText=()=>paintSend(),reload=async()=>{},navigate=async()=>{},fail=e=>{throw e;};
-`+consoleTextSection(t, d, "let composeDB", "const progress=new Map()")+state+send+`
+`+consoleTextSection(t, d, "const pendingFiles", "const progress=new Map()")+state+send+`
 for(const value of ['', '  \n\t', 'message']) {
  input.value=value;paintSend();assert.equal(button.hidden,!value.trim(),'conditional send '+JSON.stringify(value));
 }
@@ -109,7 +109,7 @@ func TestConsoleDesignPreview(t *testing.T) {
 		t.Fatal("paint asynchronously decodes images")
 	}
 	queue := consoleTextSection(t, d, "function queueFiles(", "async function readFile(")
-	requireConsoleSequence(t, queue, "if(sending||data?.chat.goal_id)return", "const chat=chatID,e=editor", "const active=()=>chat===chatID&&currentEditor(e)&&!data?.chat.goal_id", "adding=adding.then(async()=>", "if(!active())return", "files.length>=5", "const a=await readFile(file)", "if(!active())return", "total>10*1048576||text>256*1024", "files.push(a)", "catch(error){if(!active())return;fileError=error.message;}", "paintFiles()")
+	requireConsoleSequence(t, queue, "if(sending||data?.chat.goal_id)return", "const e=editor,key=e.composeKey??(chatID||0)", "pendingFiles.get(key)", "const visible=()=>currentEditor(editor)", "adding=adding.then(async()=>", "const a=await readFile(file)", "draft.files.length>=5", "total>10*1048576||text>256*1024", "draft.files=next", "if(visible()){files=next", "saveCompose()", "else if(!editing)", "composeTask", "catch(error){if(visible()){fileError=error.message;paintFiles();}}")
 	send := consoleTextSection(t, d, "async function send()", "return {draw}")
 	requireConsoleSequence(t, send, "await adding", "files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',request.payload)", "if(result.status!==200)", "paintFiles();return;}", "files=files.filter(f=>!request.files.includes(f));fileError='';paintFiles()")
 	requireConsoleText(t, send, "catch(error){if(currentEditor(e)){fileError=accepted?'메시지는 수용됨 · 저장 상태를 다시 불러오세요':'전송 결과 미확인 · 같은 요청을 재전송하세요';paintFiles();fail(error);}}")
