@@ -324,7 +324,7 @@ $('close-detail').onclick=()=>{clearTaskDetail();paintPagePanel();};
 $('expand').onclick=()=>{$('detail').classList.toggle('expanded');sizePanels();};
 const panelWidths=new Map();
 function panelKey(panel) {
- return ['panelWidth',panel.id,screen,state.project||state.source||currentProject(),panel.id==='detail'?state.taskRef:state.projectDetail].join(':');
+ return ['panelWidth',panel.id,screen,state.project||state.source||currentProject(),panel.id==='detail'?state.taskRef:(state.projectDetail||currentProject())].join(':');
 }
 function panelRange() {
  const width=$('stage').getBoundingClientRect().width;

@@ -444,12 +444,32 @@ async function splitLayout(){
  metrics.push('(s/t) 390px full-width back preserves actual selected row, scroll and focus in both themes, 56px active bottom tabs; 1000px locks 48; 1024px restores expanded and folded preference');
  // Project panels use exactly the same stage sizing and back behavior.
  await new Promise(resolve=>{frame.onload=resolve;frame.src='/projects';});await wait(()=>$('#page-detail-body [data-project-tab]'));
+ await projectPanelWidth();
  frame.width='390';await wait(()=>w().innerWidth===390);await new Promise(r=>setTimeout(r,30));
  check(rect($('#page-detail')).width===area()&&visible($('[data-page-back]')),'project overlay/back missing');
  $('[data-page-back]').click();check($('#page-detail').hidden,'project back did not close');
  check($('.project-table tr.selected'),'project back lost selection');
  frame.width=original;
  await new Promise(resolve=>{frame.onload=resolve;frame.src='/tasks?view=status';});await wait(()=>$('#board tr[data-task]'));await new Promise(r=>setTimeout(r,30));
+}
+async function projectPanelWidth(){
+ frame.width='1440';await wait(()=>w().innerWidth===1440);
+ if(d().body.classList.contains('collapsed'))$('#collapse').click();
+ await new Promise(r=>setTimeout(r,30));
+ const rect=el=>el.getBoundingClientRect(),panel=()=>$('#page-detail'),width=()=>rect(panel()).width;
+ const source=$('.project-table tr.selected [data-project]').dataset.project;
+ const arrow=()=>panel().querySelector('.panel-size').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'ArrowLeft',bubbles:true,cancelable:true}));
+ const initial=width();arrow();const automatic=width();check(automatic>initial,'automatic project panel did not resize');
+ $('[data-page-close]').click();check(panel().hidden,'project panel did not close');
+ all('.project-table button[data-project]').find(button=>button.dataset.project===source).click();
+ await wait(()=>!panel().hidden&&$('#page-detail-body [data-project-tab]'));
+ const reopened=width();check(Math.abs(reopened-automatic)<=1,'automatic project panel width lost on same-project reopen');
+ arrow();const explicit=width();check(explicit>reopened,'explicit project panel did not resize');
+ await new Promise(resolve=>{frame.onload=resolve;frame.src='/projects';});await wait(()=>$('#page-detail-body [data-project-tab]'));
+ await new Promise(r=>setTimeout(r,30));const reloaded=width();
+ equal($('.project-table tr.selected [data-project]').dataset.project,source,'reloaded project target');
+ check(Math.abs(reloaded-explicit)<=1,'explicit project panel width lost on automatic HTTP reload');
+ metrics.push({projectSplit:{initial,automatic,reopened,explicit,reloaded,checks:'same displayed project retains width through automatic open, explicit reopen and HTTP reload'}});
 }
 async function shellDetailSearch(){
  const original=frame.width,folded=d().body.classList.contains('collapsed');
@@ -489,14 +509,30 @@ async function touchTargets(){
  if(w().innerWidth!==390)return;
  screen='deterministic coarse media fixture';
  await new Promise(resolve=>{frame.onload=resolve;frame.src='/touch-tasks';});await wait(()=>$('#board tr[data-task]'));
+ for(const width of [1000,390]){
+ frame.width=String(width);await wait(()=>w().innerWidth===width);
  for(const mode of ['light','dark']){
   d().documentElement.dataset.theme=mode;await new Promise(r=>setTimeout(r,30));
+  if(width===1000){
+   check(visible($('#sidebar'))&&d().body.classList.contains('collapsed'),'touch tablet requires visible folded sidebar');
+   equal($('#sidebar').getBoundingClientRect().width,48,'touch tablet sidebar width');
+   const targets=[];
+   for(const target of all('#sidebar nav a,#quota-card summary')){
+    check(visible(target),'touch sidebar target hidden');const box=target.getBoundingClientRect();
+    check(box.width>=44&&box.height>=44,'touch sidebar target '+selector(target)+' '+box.width+'×'+box.height);
+    const side=$('#sidebar').getBoundingClientRect();check(box.left>=side.left&&box.right<=side.right,'touch sidebar target outside sidebar');
+    targets.push({target:target.tagName==='A'?new URL(target.href).pathname:'usage summary',width:box.width,height:box.height});
+   }
+   metrics.push({touchSidebar:{width,theme:mode,targets}});
+  }
   for(const icon of all('.icon-btn').filter(el=>visible(el)&&!el.closest('#bottom-tabs,#toolbar-menu,.row-menu'))){
    const box=icon.getBoundingClientRect();check(box.width===44&&box.height>=44,'touch icon target '+selector(icon)+' '+box.width+'×'+box.height);
   }
   for(const cell of all('#board td,#board tr.group td'))check(cell.getBoundingClientRect().height>=44,'touch row below 44');
   check($('#filters').getBoundingClientRect().height>=44,'touch toolbar too short');
  }
+ }
+ metrics.push('1000px coarse-media sidebar: visible 48px folded sidebar, all navigation links and quota summary at least 44×44 within sidebar bounds, both themes');
  $('#bottom-tabs a[href="/projects"]').click();await wait(()=>$('.project-table tr button[data-project]'));
  $('[data-page-back]').click();await wait(()=>$('.project-table .row-more'));
  const more=$('.project-table .row-more'),trigger=more.querySelector('button'),menu=more.querySelector('[popover]'),cell=more.closest('td');
