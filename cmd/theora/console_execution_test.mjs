@@ -47,6 +47,8 @@ async function checkDOM(source,width) {
   check(b.getAttribute('aria-label').includes(row(id).querySelector('td[data-col="task"] small').textContent.trim()),'missing target name '+id);
  }
  for(const [id,want,disabled] of [['matrix/pauseoff','start'],['matrix/pauseon','stop'],['g/a','start'],['matrix/readyon','stop'],['g/b','start'],['matrix/pendingon','stop'],['matrix/stopping','start',true],['matrix/blocked','start',true]])action(id,want,!!disabled);
+ const blockedMark=row('matrix/blocked').querySelector('[data-col="stage"] .blocked-mark'),blockedBox=blockedMark.getBoundingClientRect();
+ check(blockedBox.width===16 && blockedBox.height===16,'blocked mark must stay 16px: '+JSON.stringify({width:blockedBox.width,height:blockedBox.height}));
  check(row('matrix/pauseoff').closest('tbody') && !row('matrix/pauseoff').hidden,'paused task omitted');
  check(button('matrix/stopping').getAttribute('aria-label').includes('종료 중'),'stopping labeled completed');
  check(!all('[data-action="run-until"]').length,'until remains in contract 1');

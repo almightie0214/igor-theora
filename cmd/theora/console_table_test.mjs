@@ -274,6 +274,21 @@ async function checkSizing(restore=false) {
  el=h('#board','goal');p=await start(el);await mouse('mouseMoved',p.x-30,p.y);await mouse('mouseReleased',p.x-30,p.y);
  check(Math.abs(drawn('stage')-scaledStage)<1 && Math.abs(drawn('task')-(scaledTask+30))<1,'scaled confirmation moved another fixed column');
  await refresh();check(Math.abs(drawn('stage')-scaledStage)<1,'refresh moved confirmed fixed column');
+ const confirmed=Object.fromEntries(['goal','stage','task','actions'].map(id=>[id,drawn(id)])),confirmedSaved=localStorage.getItem(boardKey);
+ const confirmedAria=el.getAttribute('aria-valuenow');
+ for(const ending of ['Escape','pointercancel','lostpointercapture','unmoved']) {
+  p=await start(el);
+  if(ending!=='unmoved')await mouse('mouseMoved',p.x-10,p.y);
+  if(ending==='Escape'){await key('keyDown','Escape');await key('keyUp','Escape');}
+  else if(ending!=='unmoved')el.dispatchEvent(new (w().PointerEvent)(ending,{bubbles:true,pointerId:1001}));
+  await mouse('mouseReleased',p.x,p.y);
+  for(const [id,value] of Object.entries(confirmed))check(Math.abs(drawn(id)-value)<0.1,'scaled '+ending+' changed '+id+': '+value+' -> '+drawn(id));
+  check(localStorage.getItem(boardKey)===confirmedSaved && el.getAttribute('aria-valuenow')===confirmedAria,'scaled '+ending+' changed storage/aria');
+  check(!el.closest('table').hasAttribute('data-sizing') && $('#detail').hidden,'scaled '+ending+' kept gesture/opened Task');
+  await refresh();
+  for(const [id,value] of Object.entries(confirmed))check(Math.abs(drawn(id)-value)<0.1,'refresh after scaled '+ending+' changed '+id);
+ }
+ metrics.push({scaledCancel:'Escape / pointercancel / lostpointercapture / unmoved pointerup',confirmed,storageUnchanged:true});
  frame.width=1440;await wait(()=>w().innerWidth===1440);localStorage.setItem(boardKey,before);await reload();
  $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
  check(col('.done-table','goal')===240,'done shared board Goal');

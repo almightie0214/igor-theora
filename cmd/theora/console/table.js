@@ -96,9 +96,10 @@ export function bindSizing(root,onEnd) {
     drawn.set(a.table,{area:a.area,values});
    }catch{drawn.delete(a.table);/* Storage may be disabled; re-read defaults below. */}
   }
-  if(!save || !a.changed)drawn.delete(a.table);
-  // A same-area confirmation keeps the preview; cancellation or a new area fits preferences.
-  if(save && a.changed && drawn.get(a.table)?.area===area(a.table))applyWidths(a.table,drawn.get(a.table).values,a.area);
+  if(!save || !a.changed)drawn.set(a.table,{area:a.area,values:a.values});
+  // At the same area, keep confirmed widths or restore the gesture's starting widths.
+  // Only an area change (or a failed storage write) fits the stored preferences again.
+  if(drawn.get(a.table)?.area===area(a.table))applyWidths(a.table,drawn.get(a.table).values,a.area);
   layout();
   a.table.removeAttribute('data-sizing');
   if(a.pointer!==null && a.el.hasPointerCapture(a.pointer))a.el.releasePointerCapture(a.pointer);
