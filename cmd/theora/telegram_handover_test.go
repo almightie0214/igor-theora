@@ -169,7 +169,9 @@ func TestTelegramSendsOnMaestroLimit(t *testing.T) {
 		b, s, api := newTelegramTest(t)
 		telegramBind(t, b, s)
 		telegramMergedGate(t, s, "gate")
-		if err := b.notify(context.Background(), s); err != nil || telegramSent(api, "⛔") || telegramSent(api, "❓") {
+		// A limit on any Task run at or after the blocking run hands over,
+		// including the nested gate after its outer merge.
+		if err := b.notify(context.Background(), s); err != nil || !telegramSent(api, "⛔ T-4 | task") || telegramSent(api, "❓") {
 			t.Fatal(err, api.sends)
 		}
 	})
