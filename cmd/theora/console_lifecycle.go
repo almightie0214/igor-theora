@@ -100,7 +100,7 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 		return nil, 409, errors.New("execution contract 1 requires /execution; old run control is disabled")
 	}
 	if uiRunState(c.project) != "stopped" {
-		result, err := controlRun(ctx, s, c.project, c.wake, input.Action, input.Target)
+		result, err := applyRunControl(ctx, s, c.project, c.wake, input.Action, input.Target)
 		return consoleRow{"control": result.Control, "child": result.Child}, consoleControlCode(err), err
 	}
 	return c.startRunControl(ctx, input, s)

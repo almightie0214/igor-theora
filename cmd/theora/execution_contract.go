@@ -149,6 +149,38 @@ func lockExecutionControl(ctx context.Context, project string) (*os.File, error)
 	}
 }
 
+type executionControlChanged struct{}
+
+func (executionControlChanged) Error() string {
+	return "execution contract 1 requires /execution; stop --now와 /halt는 제거되었습니다. start/stop [goal[/task]] 또는 /run, /stop을 사용하세요"
+}
+
+func oldControlCode(err error) int {
+	var changed executionControlChanged
+	if errors.As(err, &changed) {
+		return 2
+	}
+	return 1
+}
+
+// CLI and Telegram may have read contract 0 before a cold parent activated.
+// Keep their final check and all old control effects under the parent's lock.
+func controlRun(ctx context.Context, s *store.Store, project, wake, action, target string) (result controlResult, err error) {
+	lock, err := lockExecutionControl(ctx, project)
+	if err != nil {
+		return result, err
+	}
+	defer func() { err = errors.Join(err, lock.Close(), os.Remove(lock.Name())) }()
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return result, err
+	}
+	if control.Contract == 1 {
+		return result, executionControlChanged{}
+	}
+	return applyRunControl(ctx, s, project, wake, action, target)
+}
+
 // Hold the same exclusive lock a child needs through backup and activation,
 // then publish the parent identity before allowing any child to take it.
 func coldParentControl(ctx context.Context, project string, args []string, opts parentOptions) (code int, err error) {

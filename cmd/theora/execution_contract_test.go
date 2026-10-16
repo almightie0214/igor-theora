@@ -34,7 +34,7 @@ func parentContractEvidence(t *testing.T) func(string, ...any) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	file, err := os.Create(path)
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -616,6 +616,7 @@ func TestExecutionActivation(t *testing.T) {
 	t.Run("rollback-and-endpoints", testActivationRollback)
 	t.Run("old-control-transition", TestExecutionControlTransition)
 	t.Run("old-control-serial", TestExecutionControlSerial)
+	t.Run("old-command-transition", TestExecutionCommandTransition)
 }
 
 func testActivationRollback(t *testing.T) {

@@ -18,7 +18,8 @@ type controlResult struct {
 	Child   int              `json:"child"`
 }
 
-func controlRun(ctx context.Context, s *store.Store, project, wake, action, target string) (controlResult, error) {
+// The caller owns the execution contract lock through all old control effects.
+func applyRunControl(ctx context.Context, s *store.Store, project, wake, action, target string) (controlResult, error) {
 	var result controlResult
 	if _, err := fmt.Sscanf(uiRunState(project), "running %d", &result.Child); err != nil {
 		return result, errors.New("엔진이 꺼져 있다")
@@ -129,7 +130,7 @@ func runControlCommand(ctx context.Context, a arguments, project string, out io.
 	}
 	result, err := controlRun(ctx, s, project, a.wakeAt, action, target)
 	if err != nil {
-		return 1, err
+		return oldControlCode(err), err
 	}
 	if a.now {
 		if err := waitControlHalt(ctx, s, project, result.Child, limit); err != nil {

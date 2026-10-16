@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -257,6 +258,133 @@ func testExecutionSameID(t *testing.T, a, b *executionScene, local executionCall
 	checkExecutionForeignRun(t, b, foreign, before[0].ID, control.Generation)
 	b.finishTask(t, foreign)
 	return local
+}
+
+// Own the same startup lock as coldParentControl while invoking its real
+// support/backup/activation writer. Release stale commands only after the new
+// engine has entered a provider, so an unguarded halt targets an active job.
+func TestExecutionCommandTransition(t *testing.T) {
+	for _, source := range []string{"cli", "telegram"} {
+		t.Run(source, func(t *testing.T) {
+			log := parentContractEvidence(t)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			t.Setenv("HOME", t.TempDir())
+			t.Setenv("USERPROFILE", t.TempDir())
+			t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+			t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+			project, s := executionTestProject(t)
+			readyConsoleExecution(t, project)
+			setEndpointContract(t, project, 0)
+			f := newExecutionScene(t, project, s)
+			seedExecutionScene(t, f, "g2", []string{"later"}, nil)
+			lock, err := lockExecutionControl(ctx, project)
+			if err != nil {
+				t.Fatal(err)
+			}
+			locked := true
+			defer func() {
+				if locked {
+					if err := errors.Join(lock.Close(), os.Remove(lock.Name())); err != nil {
+						t.Error(err)
+					}
+				}
+			}()
+			done := staleExecutionCommand(ctx, source, f)
+			t.Cleanup(func() {
+				cancel()
+				select {
+				case <-done:
+				case <-time.After(5 * time.Second):
+					t.Error("stale command did not finish")
+				}
+			})
+			awaitStaleExecutionCommand(t, ctx, done)
+			opts := parentTestOptions("fixture", io.Discard, io.Discard)
+			if code, err := writeParentControl(ctx, project, []string{"run", "--start"}, opts); code != 0 || err != nil {
+				t.Fatal(code, err)
+			}
+			childCancel, childDone := startComparisonChild(t, f.deps)
+			defer stopComparisonChild(t, childCancel, childDone)
+			call := f.call(t, "g2/later", "implementer")
+			runs, err := s.OpenRuns(ctx, graph.TaskRef{GoalID: "g2", ID: "later"})
+			if err != nil || len(runs) != 1 {
+				t.Fatal(runs, err)
+			}
+			control, err := s.ExecutionControl(ctx)
+			if err != nil || control.Contract != 1 {
+				t.Fatal(control, err)
+			}
+			before := projectDBImage(t, project)
+			err = errors.Join(lock.Close(), os.Remove(lock.Name()))
+			locked = false
+			if err != nil {
+				t.Fatal(err)
+			}
+			var result oldCommandResult
+			select {
+			case result = <-done:
+			case <-ctx.Done():
+				t.Fatal(ctx.Err())
+			}
+			checkStaleCommand(t, source, result, project, before, log)
+			signals := &childSignals{project: project, ctx: ctx, cancel: childCancel}
+			signals.check()
+			checkExecutionForeignRun(t, f, call, runs[0].ID, control.Generation)
+			log("active provider and durable run %d unchanged after child signal check", runs[0].ID)
+		})
+	}
+}
+
+func checkStaleCommand(t *testing.T, source string, result oldCommandResult, project, before string, log func(string, ...any)) {
+	_, haltErr := os.Stat(runtimePath(project, "halt"))
+	unchanged := projectDBImage(t, project) == before
+	log("%s stale contract-0 request after cold activation: code=%d text=%s DB_unchanged=%t halt_absent=%t", source, result.code, result.text, unchanged, os.IsNotExist(haltErr))
+	if !unchanged || !os.IsNotExist(haltErr) {
+		t.Fatal("stale command changed activated project", haltErr)
+	}
+	if !strings.Contains(result.text, "제거") || source == "cli" && result.code != 2 {
+		t.Fatal("missing removed-command guidance", result)
+	}
+}
+
+type oldCommandResult struct {
+	code int
+	text string
+}
+
+func staleExecutionCommand(ctx context.Context, source string, f *executionScene) <-chan oldCommandResult {
+	done := make(chan oldCommandResult, 1)
+	go func() {
+		defer close(done)
+		if source == "cli" {
+			code, err := runControlCommand(ctx, arguments{command: "stop", now: true, nowSet: true, wakeAt: "invalid-test-address"}, f.deps.ProjectPath, io.Discard, 100*time.Millisecond)
+			done <- oldCommandResult{code, fmt.Sprint(err)}
+			return
+		}
+		b := newTelegram(ctx, f.deps.ProjectPath, "", "invalid-test-address", newConsoleSignals())
+		done <- oldCommandResult{text: b.control(ctx, f.store, "/halt")}
+	}()
+	return done
+}
+
+func awaitStaleExecutionCommand(t *testing.T, ctx context.Context, done <-chan oldCommandResult) {
+	stack := make([]byte, 1<<20)
+	for {
+		for _, trace := range strings.Split(string(stack[:runtime.Stack(stack, true)]), "goroutine ") {
+			if strings.Contains(trace, ".controlRun(") && strings.Contains(trace, ".lockExecutionControl(") {
+				return
+			}
+		}
+		select {
+		case result := <-done:
+			t.Fatal("old command did not wait for cold startup", result)
+		default:
+		}
+		if err := (clock{}).Wait(ctx, time.Millisecond); err != nil {
+			t.Fatal("command never reached contract boundary after contract-0 read", err)
+		}
+	}
 }
 
 func checkExecutionForeignRun(t *testing.T, f *executionScene, call executionCall, id, generation int64) {
