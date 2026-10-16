@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/store"
@@ -43,7 +44,7 @@ func goalStopCommand(ctx context.Context, s *store.Store, a arguments, out io.Wr
 	return resultCode(err), err
 }
 
-func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Store) (row consoleRow, code int, err error) {
 	var input struct {
 		Goal   string `json:"goal"`
 		Action string `json:"action"`
@@ -53,6 +54,23 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Sto
 	}
 	if input.Goal == "" || (input.Action != "stop" && input.Action != "start") {
 		return nil, 400, errors.New("expected goal and action stop|start")
+	}
+	// Serialize the contract check and old adapter effects with cold activation.
+	lock, err := lockExecutionControl(ctx, c.project)
+	if err != nil {
+		return nil, 500, err
+	}
+	defer func() {
+		if failure := errors.Join(lock.Close(), os.Remove(lock.Name())); failure != nil {
+			code, err = 500, errors.Join(err, failure)
+		}
+	}()
+	control, err := s.ExecutionControl(ctx)
+	if err != nil {
+		return nil, 500, err
+	}
+	if control.Contract == 1 && !strings.HasPrefix(input.Goal, "theora-compare-") {
+		return nil, 409, errors.New("execution contract 1 requires /execution; old Goal control is comparison-only")
 	}
 	stopped := input.Action == "stop"
 	if _, err := s.SetGoalStopped(ctx, input.Goal, stopped); err != nil {
