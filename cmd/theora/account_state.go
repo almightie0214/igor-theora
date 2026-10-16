@@ -205,7 +205,14 @@ func providerReasoning(input []codex.Item, provider string, switched bool) []cod
 func (p *fileProvider) markAccountActive(provider, key string) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if p.state.Accounts[key].State == "active" || p.state.Accounts[key].State == "rejected" {
+	state := p.state.Accounts[key]
+	if state.State == "active" || state.State == "rejected" {
+		return
+	}
+	// An earlier request may finish after another request exhausts API credit.
+	// Only expiry, not an overlapping success, makes the account usable again.
+	until, _ := time.Parse(time.RFC3339, state.Until)
+	if state.State == "exhausted" && strings.HasPrefix(state.Reason, "credit: ") && until.After(p.now()) {
 		return
 	}
 	for other, state := range p.state.Accounts {

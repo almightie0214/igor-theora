@@ -163,3 +163,76 @@ func TestClaudeKeyAccountSkipsSubscriptionCalls(t *testing.T) {
 		t.Fatal("key created profile errors", profiles)
 	}
 }
+
+func TestCreditExhaustedLateSuccess(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	started, release := make(chan struct{}), make(chan struct{})
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch calls.Add(1) {
+		case 1:
+			w.WriteHeader(200)
+			w.(http.Flusher).Flush()
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return
+			}
+		case 2:
+			w.WriteHeader(400)
+			fmt.Fprint(w, `{"error":{"message":"credit balance is too low"}}`)
+			return
+		}
+		fmt.Fprint(w, "ok")
+	}))
+	defer srv.Close()
+	defer cancel()
+	project := t.TempDir()
+	writeClaudeKey(t, project, 1)
+	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	now := start
+	p := keyProvider(t, project, srv.URL, func() time.Time { return now })
+	req := switchRequest()
+	req.Provider = "claude"
+	done := make(chan error, 1)
+	go func() {
+		result, err := p.Complete(ctx, req)
+		if err == nil && (result.Status != "completed" || result.Account != "claude") {
+			err = fmt.Errorf("late request result: %+v", result)
+		}
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	_, err := p.Complete(ctx, req)
+	var exhausted *codex.ErrAccountExhausted
+	if !errors.As(err, &exhausted) || !exhausted.Until.Equal(start.Add(time.Hour)) {
+		t.Fatal("concurrent request did not record credit exhaustion", err)
+	}
+	before := readStateFile(t, p.statePath).Accounts["claude"]
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal("delayed successful request", err)
+	}
+	if after := readStateFile(t, p.statePath).Accounts["claude"]; after != before {
+		t.Fatal("late success cleared credit cooldown", before, after)
+	}
+	now = start.Add(time.Hour - time.Second)
+	_, err = p.Complete(ctx, req)
+	if !errors.As(err, &exhausted) || !exhausted.Until.Equal(start.Add(time.Hour)) || calls.Load() != 2 {
+		t.Fatal("key used during credit cooldown", calls.Load(), err)
+	}
+	now = start.Add(time.Hour)
+	result, err := p.Complete(ctx, req)
+	if err != nil || result.Account != "claude" || calls.Load() != 3 {
+		t.Fatal("key not usable at cooldown expiry", result, calls.Load(), err)
+	}
+	if state := readStateFile(t, p.statePath).Accounts["claude"]; state.State != "active" {
+		t.Fatal("expired credit cooldown not cleared by success", state)
+	}
+}
