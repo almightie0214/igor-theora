@@ -320,7 +320,9 @@ touches: cmd/theora/console/execution.js, cmd/theora/console/index.html. deps: t
 
 운영 승인(2026-10-16, execution-activate 2차 needs_input): cmd/theora/console_execution_test.mjs를 allowed·touches에 더한다. 범위는 TestConsoleBulkExecution의 전체 프로젝트 전환 대기(:213)에 #project-operations 안의 이전 bulk-execution 버튼 제거를 함께 기다리게 하는 것뿐이다. 원인은 applyRoute가 조회 전에 hidden만 세우고 버튼 DOM은 readBoard 완료 뒤 projectOperations가 비우는 경합이다(gate run 5799: comparison gained project controls). 기존 단언·기대값·timeout·실제 브라우저/DOM 검사와 console.js는 바꾸지 않는다. 수정 뒤 해당 테스트를 반복 실행해 원문을 남긴다.
 
-touches: cmd/theora/execution_contract.go, core/store/execution_schema.go, cmd/theora/console_lifecycle.go, cmd/theora/console_execution_test.mjs. deps: execution-admission, execution-api, execution-cli, execution-schema, execution-selection, execution-view, goal-review-stop, parent-contract, project-controls, project-wake, registration-start, task-controls, task-stop, console-project-board/goal-review.
+운영 승인(2026-10-16, execution-activate 3차 needs_input, review run 5807 finding 2건): 새 파일 cmd/theora/execution_boundary_test.go를 allowed·touches에 더한다. 범위는 두 finding의 회귀 검사와 TestExecutionTwoProjects가 부르는 검증 단계·fixture 분리뿐이다: (1) 냉기동 지원 검사 도중 옛 /run/control·/engine/start 요청을 경합시켜 전환 뒤 409 + /execution 안내, DB mode/target·halt·launcher 무변경 확인, (2) runnable G5/G2를 함께 대기시킨 실제 dispatch 순서와 종료·재시작 뒤 최초 요청 순서 보존, 두 프로젝트의 같은 ID 작업을 동시에 실행한 채 한쪽 종료가 다른 쪽 provider/run을 유지하는지 확인. 기존 진입점과 단언은 유지하고 파일 상한(900)을 피하려고 삭제·압축하지 않는다. production 수정은 이미 허용된 파일 안에서 하고 새 dependency·공개 API·DB 표·플랫폼 분기를 더하지 않는다.
+
+touches: cmd/theora/execution_contract.go, core/store/execution_schema.go, cmd/theora/console_lifecycle.go, cmd/theora/console_execution_test.mjs, cmd/theora/execution_boundary_test.go. deps: execution-admission, execution-api, execution-cli, execution-schema, execution-selection, execution-view, goal-review-stop, parent-contract, project-controls, project-wake, registration-start, task-controls, task-stop, console-project-board/goal-review.
 
 등록과 실행 범위의 교체는 §9를 따른다. 기존 G-176에 허용된 작업 범위만 대체하고 부모를 재시작하지 않는다.
 
