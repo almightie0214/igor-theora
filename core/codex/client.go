@@ -100,16 +100,22 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 			}
 			return Response{}, ctx.Err()
 		}
-		if err == nil && resp.StatusCode == http.StatusUnauthorized && !refreshed {
-			resp.Body.Close()
-			if c.opts.NoRefresh {
-				return Response{}, ErrTokenExpired
+		if err == nil && resp.StatusCode == http.StatusUnauthorized {
+			if sent.apiKey != "" {
+				closeResponse(resp)
+				return Response{}, &ErrProviderRejected{Status: 401, Body: "claude API key rejected"}
 			}
-			refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
-			if err != nil {
-				return Response{}, err
+			if !refreshed {
+				resp.Body.Close()
+				if c.opts.NoRefresh {
+					return Response{}, ErrTokenExpired
+				}
+				refreshed, err = c.auth.refreshIfCurrent(ctx, c, sent)
+				if err != nil {
+					return Response{}, err
+				}
+				continue
 			}
-			continue
 		}
 		q := c.headerQuota(resp, err, req.Model)
 		if q != nil {
@@ -238,7 +244,7 @@ func (c *Client) send(ctx context.Context, run string, body []byte) (*http.Respo
 		req.Header.Set(key, value)
 	}
 	// These transport headers are required regardless of the protocol hook.
-	req.Header.Set("Authorization", "Bearer "+sent.access)
+	sent.setHeaders(req.Header)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 	response, err := c.http.Do(req)
@@ -256,14 +262,7 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		if err != nil {
 			return Response{}, fmt.Errorf("read provider rejection: %w", ErrProviderUnavailable)
 		}
-		message := safeBody(body, secrets...)
-		if c.auth.Provider == "claude" && resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "prompt is too long") {
-			return Response{}, fmt.Errorf("%w (HTTP 400): %s", ErrContextOverflow, message)
-		}
-		if resp.StatusCode == http.StatusBadRequest && strings.Contains(string(body), "model is not supported") {
-			return Response{}, &ErrModelUnsupported{Status: resp.StatusCode, Body: message}
-		}
-		return Response{}, &ErrProviderRejected{Status: resp.StatusCode, Body: message}
+		return Response{}, c.rejection(resp.StatusCode, body, secrets)
 	}
 	result, err := c.opts.Decode(resp.Body, observer)
 	if observerFailed(err) {
@@ -277,6 +276,24 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 		err = fmt.Errorf("%s: %w", scrub(err.Error(), secrets...), ErrStreamBroken)
 	}
 	return result, err
+}
+
+func (c *Client) rejection(status int, body []byte, secrets []string) error {
+	message := safeBody(body, secrets...)
+	if status == http.StatusBadRequest {
+		if c.auth.Provider == "claude" {
+			if creditExhausted(body) {
+				return &ErrCreditExhausted{Status: status, Body: message}
+			}
+			if strings.Contains(string(body), "prompt is too long") {
+				return fmt.Errorf("%w (HTTP 400): %s", ErrContextOverflow, message)
+			}
+		}
+		if strings.Contains(string(body), "model is not supported") {
+			return &ErrModelUnsupported{Status: status, Body: message}
+		}
+	}
+	return &ErrProviderRejected{Status: status, Body: message}
 }
 
 func (c *Client) retryDelay(resp *http.Response, run string, fallback time.Duration, secrets []string) time.Duration {

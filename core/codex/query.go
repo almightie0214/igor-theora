@@ -20,7 +20,7 @@ func (c *Client) prepareAuth(ctx context.Context) (bool, error) {
 		return false, ErrNotLoggedIn
 	}
 	sent := c.auth.credentials()
-	if c.opts.Now().Add(60 * time.Second).Before(sent.expires) {
+	if sent.apiKey != "" || c.opts.Now().Add(60*time.Second).Before(sent.expires) {
 		return false, nil
 	}
 	if c.opts.NoRefresh {
@@ -41,6 +41,10 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 		known = append(known, sent.secrets...)
 		if err != nil {
 			return nil, err
+		}
+		if resp.StatusCode == http.StatusUnauthorized && sent.apiKey != "" {
+			resp.Body.Close()
+			return nil, &ErrProviderRejected{Status: 401, Body: "claude API key rejected"}
 		}
 		if resp.StatusCode == http.StatusUnauthorized && c.opts.NoRefresh {
 			resp.Body.Close()
@@ -67,7 +71,7 @@ func (c *Client) get(ctx context.Context, endpoint string) (*http.Response, auth
 	for key, value := range c.opts.Headers("") {
 		req.Header.Set(key, value)
 	}
-	req.Header.Set("Authorization", "Bearer "+sent.access)
+	sent.setHeaders(req.Header)
 	req.Header.Set("Accept", "application/json")
 	resp, err := c.http.Do(req)
 	if err != nil {

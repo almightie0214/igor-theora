@@ -29,7 +29,7 @@
 
 **원칙.** 외부 CLI나 그 설정 파일에 의존하지 않는다. Codex·Claude는 PKCE, xAI는 device flow로 직접 로그인한다 (§8.1·§17.12). Theora 자체 자격 파일에 저장하고 이후 refresh도 Theora가 직접 한다. provider가 거부하면 §8.1-7처럼 설계를 고치고 응답 원문(토큰 제외)을 PR에 적는다.
 
-**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`와 선택적 `account_id`를, xai는 `id_token`·`account_id`를 더 갖는다 (§17.12). `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만, `user_agent`는 claude에만 필수다. 기존 자체 자격 파일은 그대로 쓴다.
+**자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`와 선택적 `account_id`를, xai는 `id_token`·`account_id`를 더 갖는다 (§17.12). `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만, `user_agent`는 claude에만 필수다. 기존 자체 자격 파일은 그대로 쓴다. claude는 `{"provider":"claude","api_key":"…"}` 키 계정도 허용하며 이때 OAuth 토큰·만료·`user_agent`는 필요 없고 다른 provider의 키나 `api_key`와 `access_token`의 동시는 거부한다.
 
 **로그인 `theora login --provider claude`.** §17.12의 PKCE로 브라우저 승인·JSON token 교환을 한다. `account_id`는 응답의 `account.uuid`(없으면 빈 값), `user_agent`는 GitHub 최신 CLI 버전과 바닥 버전 중 큰 값이다. GitHub 실패는 로그인을 막지 않는다.
 
@@ -70,7 +70,7 @@ func XAIOptions() Options               // 아래
 
 `core/claude`는 `codex.Options`를 돌려주는 preset 하나와 그 hook들이다. `core/codex`의 `Request`·`Response`·`Item`·`Usage`·`ToolSpec`·`Options`·오류·`Frames`만 쓴다.
 
-**요청.** `POST https://api.anthropic.com/v1/messages`. 헤더: `anthropic-version: 2023-06-01`, `anthropic-beta: oauth-2025-04-20,claude-code-20250219`, `User-Agent: <자격 파일의 user_agent>`, `x-app: cli`. 본문:
+**요청.** `POST https://api.anthropic.com/v1/messages`. 헤더: `anthropic-version: 2023-06-01`, `anthropic-beta: oauth-2025-04-20,claude-code-20250219`, `User-Agent: <자격 파일의 user_agent>`, `x-app: cli`. 키 계정은 Bearer 대신 `x-api-key`로 인증하고 추가 헤더는 `anthropic-version`만 보내며 OAuth 갱신·구독 사용량 조회를 하지 않는다. 본문:
 
 ```json
 {"model": "<model>", "max_tokens": 64000, "stream": true,

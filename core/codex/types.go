@@ -125,6 +125,18 @@ func (e *ErrModelUnsupported) Error() string {
 	return fmt.Sprintf("model_unsupported (HTTP %d): %s", e.Status, e.Body)
 }
 
+// ErrCreditExhausted indicates an exhausted credit balance or spend limit.
+type ErrCreditExhausted struct {
+	Status int
+	Body   string
+}
+
+func (e *ErrCreditExhausted) Unwrap() error { return ErrProviderUnavailable }
+
+func (e *ErrCreditExhausted) Error() string {
+	return fmt.Sprintf("credit_exhausted (HTTP %d): %s", e.Status, e.Body)
+}
+
 // ErrAccountExhausted is a 429 that will not succeed until Until.
 // A zero Until means the reset time was absent or invalid.
 // Unwrap is ErrProviderUnavailable so a caller with no other account

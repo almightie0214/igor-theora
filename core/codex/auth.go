@@ -32,6 +32,7 @@ var (
 type Auth struct {
 	Provider     string    `json:"provider"`
 	UserAgent    string    `json:"user_agent,omitempty"`
+	APIKey       string    `json:"api_key,omitempty"`
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token"`
 	IDToken      string    `json:"id_token,omitempty"`
@@ -45,13 +46,31 @@ type Auth struct {
 
 // DisplayName selects the first available email, account ID, or account key.
 func (a *Auth) DisplayName(key string) string {
-	if a != nil && a.Email != "" {
+	if a == nil {
+		return key
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.Email != "" {
 		return a.Email
 	}
-	if a != nil && a.AccountID != "" {
+	if a.AccountID != "" {
 		return a.AccountID
 	}
+	if a.Provider == "claude" && len(a.APIKey) >= 20 {
+		return "API 키 …" + a.APIKey[len(a.APIKey)-4:]
+	}
 	return key
+}
+
+// IsAPIKey distinguishes Claude Console credentials from OAuth tokens.
+func (a *Auth) IsAPIKey() bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.Provider == "claude" && a.APIKey != ""
 }
 
 func LoadAuth(path string) (*Auth, error) {
@@ -72,12 +91,25 @@ func LoadAuth(path string) (*Auth, error) {
 	if auth.Email == "" && (auth.Provider == "codex" || auth.Provider == "xai") {
 		auth.Email, _ = EmailFromJWT(auth.IDToken)
 	}
-	if auth.AccessToken == "" || auth.RefreshToken == "" || auth.ExpiresAt.IsZero() ||
-		(auth.Provider == "codex" && auth.AccountID == "") ||
-		(auth.Provider == "claude" && auth.UserAgent == "") {
-		return nil, ErrAuthFileInvalid
+	if err := auth.validate(); err != nil {
+		return nil, err
 	}
 	return auth, nil
+}
+
+func (a *Auth) validate() error {
+	if a.APIKey != "" {
+		if a.Provider != "claude" || a.AccessToken != "" {
+			return ErrAuthFileInvalid
+		}
+		return nil
+	}
+	if a.AccessToken == "" || a.RefreshToken == "" || a.ExpiresAt.IsZero() ||
+		(a.Provider == "codex" && a.AccountID == "") ||
+		(a.Provider == "claude" && a.UserAgent == "") {
+		return ErrAuthFileInvalid
+	}
+	return nil
 }
 
 // AccountIDFromJWT extracts an account claim; it does not verify JWT signatures.
@@ -124,6 +156,7 @@ func AccountIDFromJWT(token string) (string, error) {
 
 type authValues struct {
 	access, account string
+	apiKey          string
 	expires         time.Time
 	secrets         []string
 	exchanges       uint64
@@ -132,14 +165,26 @@ type authValues struct {
 func (a *Auth) credentials() authValues {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return authValues{access: a.AccessToken, account: a.AccountID, expires: a.ExpiresAt,
-		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken}, exchanges: a.exchanges}
+	return authValues{access: a.AccessToken, account: a.AccountID, apiKey: a.APIKey, expires: a.ExpiresAt,
+		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}, exchanges: a.exchanges}
+}
+
+// setHeaders applies the credentials captured for this request.
+func (v authValues) setHeaders(h http.Header) {
+	if v.apiKey != "" {
+		h.Del("Authorization")
+		h.Set("x-api-key", v.apiKey)
+		h.Set("User-Agent", "") // Suppress net/http's default CLI-independent UA.
+		return
+	}
+	h.Del("x-api-key")
+	h.Set("Authorization", "Bearer "+v.access)
 }
 
 func (a *Auth) secretValues() []string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return []string{a.AccessToken, a.RefreshToken, a.IDToken}
+	return []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}
 }
 
 // Refresh rotates and persists credentials before exposing them to callers.
@@ -166,6 +211,9 @@ func (a *Auth) refreshIfCurrent(ctx context.Context, client *Client, sent authVa
 func (a *Auth) refresh(ctx context.Context, client *Client) error {
 	if err := ctx.Err(); err != nil {
 		return err
+	}
+	if a.APIKey != "" {
+		return nil
 	}
 	next := &Auth{Provider: a.Provider, UserAgent: a.UserAgent, AccessToken: a.AccessToken, RefreshToken: a.RefreshToken, IDToken: a.IDToken, AccountID: a.AccountID, Email: a.Email, path: a.path}
 	endpoint, contentType, body, headers, err := next.refreshRequest(client.opts.TokenURL)
@@ -249,7 +297,7 @@ func (a *Auth) adopt(next *Auth) error {
 	}
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
 	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
-	a.Email = next.Email
+	a.Email, a.APIKey = next.Email, next.APIKey
 	return nil
 }
 
