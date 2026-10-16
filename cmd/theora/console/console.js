@@ -1494,7 +1494,7 @@ async function writeAction(button) {
  if(action==='quota'){await refreshQuota();return;}
   if(action.startsWith('role-')){editRole(action,button);return;}
  if(action==='models-refresh'){await loadSettingsModels(true);return;}
- if(action==='accounts-refresh'){await refresh(true);return;}
+ if(action==='accounts-refresh'){refreshQuota();await refresh(true);return;}
  // A second request must not erase observation of the first login's result.
  if(action==='provider-connect' && state.loginPending){if(!$('toasts').querySelector('[data-toast-key="login"]'))toast('로그인이 진행 중이다','info');return;}
  if(state.writeBusy)return;
