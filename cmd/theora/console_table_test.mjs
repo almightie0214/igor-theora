@@ -364,8 +364,49 @@ async function checkDoneDisplay(width) {
  title().focus();await fetch('/table-change');await wait(()=>title().textContent.endsWith(' changed on signal'));w().fetch=original;
  check(focused()&&group().getAttribute('aria-expanded')==='true','changed signal lost title Goal focus/fold');
  await wait(()=>$('.done-table tr[data-task]'));
+ function clickDoneTarget(key) {
+  const row=[...frame.contentDocument.querySelectorAll('.done-table tr[data-task]')].find(row=>row.dataset.task===key);
+  check(row?.isConnected&&row.dataset.task===key,'Done click target unavailable: '+key);
+  row.click();return row;
+ }
+ function checkDoneClickRejectsWrongTarget() {
+  const row=$('.done-table tr[data-task]'),key=row.dataset.task,address=w().location.href;
+  let clicks=0;const count=()=>clicks++;
+  frame.contentDocument.addEventListener('click',count,true);
+  try {
+   for(const target of [null,key+'/wrong']) {
+    if(target===null)row.removeAttribute('data-task');else row.dataset.task=target;
+    let rejected=false;
+    try {clickDoneTarget(key);}catch(error){check(error.message==='Done click target unavailable: '+key,'unexpected click error: '+error);rejected=true;}
+    check(rejected,'checkDoneClickRejectsWrongTarget accepted '+target);
+    check(clicks===0&&w().location.href===address&&$('#detail').hidden,'rejected target had click/navigation effects');
+   }
+  } finally {row.dataset.task=key;frame.contentDocument.removeEventListener('click',count,true);}
+  return {missing:'rejected',wrongKey:'rejected',clicks};
+ }
+ const rejected=checkDoneClickRejectsWrongTarget();
+ return await checkDoneClickAfterRefresh();
+ async function checkDoneClickAfterRefresh() {
  const row=$('.done-table tr[data-task]'),key=row.dataset.task,source=key.split('/')[0];
- const api=await (await w().fetch('/api/task/'+key.split('/').slice(1).join('/')+'?project='+source)).json();
+ const path='/api/task/'+key.split('/').slice(1).join('/')+'?project='+source;
+ let refreshed=false;
+ // Hold the real task API response until the real SSE-driven list read has
+ // removed the signalled title above. No direct renderer or detail calls.
+ w().fetch=async(...args)=>{
+  const response=await original(...args);
+  if(String(args[0])===path) {
+   check(row.isConnected,'row detached before task API response');
+   await fetch('/table-change');
+   await wait(()=>!row.isConnected&&title().textContent===label.textContent);
+   const current=[...frame.contentDocument.querySelectorAll('.done-table tr[data-task]')].find(row=>row.dataset.task===key);
+   check(current?.isConnected&&current!==row,'SSE did not replace the same task row');refreshed=true;
+  }
+  return response;
+ };
+ let api;
+ try {api=await (await w().fetch(path)).json();}finally {w().fetch=original;}
+ check(refreshed&&!row.isConnected,'checkDoneClickAfterRefresh did not cross a list replacement');
+ check(api.goal===key.split('/')[1]&&api.id===key.split('/')[2],'task API returned another target');
  const date=new Date(api.updated_at),pad=n=>String(n).padStart(2,'0');
  const expected=(date.getFullYear()===new Date().getFullYear()?'':date.getFullYear()+'/')+pad(date.getMonth()+1)+'/'+pad(date.getDate())+' '+pad(date.getHours())+':'+pad(date.getMinutes());
  function cells() {
@@ -378,7 +419,10 @@ async function checkDoneDisplay(width) {
   const text=$('#detail-facts').textContent;
   for(const value of ['done','attempt '+api.attempt,'Commit '+api.merged_commit.slice(0,12),'완료 '+expected])check(text.includes(value),'detail missing '+value);
  }
- cells();row.click();await wait(()=>$('#detail-facts h2'));facts();cells();
+ cells();const clicked=clickDoneTarget(key);await wait(()=>$('#detail-facts h2'));facts();cells();
+ check(clicked.isConnected&&clicked.dataset.task===key&&clicked.classList.contains('selected'),'refreshed click selected another task');
+ check(new URL(w().location.href).pathname==='/task/'+key.split('/').slice(1).join('/'),'refreshed click opened another detail');
+ check($('#detail-facts h2').textContent==='T-'+api.seq+' | '+api.title,'refreshed click showed another title');
  const address=w().location.href,context=new URL(address).searchParams;
  check(context.get('from')==='done'&&context.get('view')==='goals'&&context.get('source')===source,'detail URL lost context');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'not expanded');facts();cells();
@@ -389,7 +433,8 @@ async function checkDoneDisplay(width) {
  check(closed.pathname==='/done','not done list');cells();
  const wrap=$('.table-scroll');wrap.scrollLeft=wrap.scrollWidth;
  if(width===390)check(wrap.scrollLeft>0,'narrow done table inaccessible');
- return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM Goal title Enter/Space/click then consecutive keys, changed SSE retains Goal focus; selected/expanded/direct detail reload/closed; absolute completion and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft}];
+ return [{source,completion:expected,attempt:api.attempt,commit:api.merged_commit,viewport:width,checks:'real DOM Goal title Enter/Space/click then consecutive keys, changed SSE retains Goal focus; selected/expanded/direct detail reload/closed; absolute completion and columns retained; URL source/list context retained',scrollLeft:wrap.scrollLeft,checkDoneClickAfterRefresh:{detached:!row.isConnected,sameKey:clicked.dataset.task===key,detail:api.id},checkDoneClickRejectsWrongTarget:rejected}];
+ }
 }
 async function checkProjectBoard(width) {
  const frame=document.querySelector('iframe'), w=()=>frame.contentWindow, doc=()=>frame.contentDocument, $=s=>doc().querySelector(s);
