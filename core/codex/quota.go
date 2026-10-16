@@ -196,8 +196,12 @@ func xaiQuota(data []byte) (Quota, error) {
 		return Quota{}, ErrQuotaFormat
 	}
 	cfg := body.Config
-	if cfg.Percent == nil || cfg.Period.Type == "" || cfg.Period.End.IsZero() {
+	if cfg.Period.Type == "" || cfg.Period.End.IsZero() {
 		return Quota{}, ErrQuotaFormat
+	}
+	// xAI omits creditUsagePercent while it is 0, e.g. right after the weekly reset.
+	if cfg.Percent == nil {
+		cfg.Percent = new(float64)
 	}
 	q := Quota{Windows: []QuotaWindow{}}
 	if cfg.Prepaid != nil || cfg.Cap != nil || cfg.Used != nil {
