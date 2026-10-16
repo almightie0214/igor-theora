@@ -259,7 +259,7 @@ func TestConsoleInboxDismissAssets(t *testing.T) {
 	requireConsoleText(t, css,
 		".inbox-item{display:grid;justify-content:stretch;gap:2px;width:100%;text-align:left;margin:0;padding:8px 36px 8px 10px;",
 		".inbox-row{position:relative}",
-		".inbox-dismiss{position:absolute;top:6px;right:6px;width:26px;height:26px;")
+		".inbox-dismiss{position:absolute;top:6px;right:6px;width:24px;height:24px;")
 	if strings.Contains(css, ".inbox-item{display:grid;gap:2px;") {
 		t.Fatal("inbox cards still center their content")
 	}

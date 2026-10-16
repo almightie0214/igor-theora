@@ -35,34 +35,24 @@ func TestConsoleUntilIcon(t *testing.T) {
 	})
 	t.Run("colors", func(t *testing.T) {
 		for _, token := range []string{"--preview:", "--preview-line:"} {
-			if count := strings.Count(css, token); count != 2 {
-				t.Fatalf("%s definitions = %d, want light and dark", token, count)
+			if strings.Contains(css, token) {
+				t.Fatal("retired preview token", token)
 			}
 		}
-		for _, theme := range []struct{ selector, preview, line string }{
-			{":root{", "#e2f5f7", "#0e9bb0"},
-			{":root[data-theme=dark]{", "rgba(14,155,176,.22)", "#2bb8cc"},
-		} {
-			block := consoleTextSection(t, css, theme.selector, "}")
-			value := func(name string) string {
-				return strings.TrimPrefix(consoleTextSection(t, block, name+":", ";"), name+":")
-			}
-			preview := value("--preview")
-			if preview != theme.preview || value("--preview-line") != theme.line {
-				t.Fatalf("%s preview colors do not match design", theme.selector)
-			}
-			if preview == value("--select") || preview == value("--selected") {
-				t.Fatalf("%s preview must differ from scope and selection", theme.selector)
+		for _, selector := range []string{":root{", ":root[data-theme=dark]{"} {
+			values := cssVars(cssDeclBlock(t, css, selector))
+			if values["--bg-sub"] == values["--bg-hover"] || values["--bg-hover"] == values["--accent-soft"] {
+				t.Fatal("scope, preview and selection must remain distinct", selector)
 			}
 		}
 	})
 	t.Run("cascade", func(t *testing.T) {
 		requireConsoleSequence(t, css,
-			"tr.in-scope{background:var(--select)}",
-			"tr.scope-preview{box-shadow:inset 4px 0 var(--preview-line);background:var(--preview)}")
+			"tr.in-scope{background:var(--bg-sub)}",
+			"tr.scope-preview{background:var(--bg-hover)}")
 		requireConsoleSequence(t, css,
 			"tr[data-task]:hover{",
-			"tr[data-task].scope-preview{background:var(--preview)}",
+			"tr[data-task].scope-preview{background:var(--bg-hover)}",
 			"tr.selected,tr[data-task].selected{")
 	})
 }

@@ -450,6 +450,7 @@ async function checkProjectBoard(width) {
   for(const selected of [projects[0].id,projects[1].id,'']) {
    const filter=$('#project-filter');filter.value=selected;filter.dispatchEvent(new (w().Event)('change',{bubbles:true}));
    await wait(()=>new URL(w().location.href).searchParams.get('project')===selected && $('#project-filter').value===selected && [...doc().querySelectorAll('#board tr[data-task]')].length===(selected?4:8));
+   await new Promise(r=>setTimeout(r,140));
    const links=[...doc().querySelectorAll('#project-list a')];
    check(links.length===2,'missing sidebar projects');
    for(const link of links) {
@@ -459,7 +460,11 @@ async function checkProjectBoard(width) {
     if(active) {
      const peer=links.find(x=>x!==link), plain=w().getComputedStyle(peer);
      check(style.backgroundColor!==plain.backgroundColor && style.color!==plain.color,'selected project has no visible style: '+theme);
-     check(style.backgroundColor!=='rgba(0, 0, 0, 0)','selected project background is transparent');
+     const probe=doc().createElement('span');
+     probe.style.cssText='background:var(--accent-soft);color:var(--accent-text);box-shadow:inset 0 0 0 1px var(--accent-ring)';
+     doc().body.append(probe);const expected=w().getComputedStyle(probe);
+     check(style.backgroundColor===expected.backgroundColor && style.color===expected.color && style.boxShadow===expected.boxShadow,'selected project does not use standard tint/text/inset ring');
+     probe.remove();
     } else check(style.backgroundColor==='rgba(0, 0, 0, 0)','cleared project retains selection background');
    }
    check(doc().querySelectorAll('#project-list a.active').length===(selected?1:0),'whole scope did not clear project selection');

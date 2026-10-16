@@ -100,7 +100,7 @@ func TestQuotaListControls(t *testing.T) {
 	choice := consoleTextSection(t, views, "export function quotaChoice", "export const providerName")
 	requireConsoleText(t, choice, "rows.find(q=>q.key===choice)", "rows.filter(q=>q.provider===choice)", "exact || accounts.find(q=>q.connected && q.state==='active') || accounts[0] || rows[0]", `data-quota="${esc(q.key)}" tabindex="0" role="button"`, "q.key===selected?'selected'", `href="/settings/accounts"`)
 	requireConsoleText(t, js, "quota&&!event.target.closest('a')", "state.quota=quota.dataset.quota", "remember('quota',state.quota)", "['Enter',' '].includes(event.key)", "tr[data-project],[data-quota]", "event.preventDefault();event.target.click()")
-	requireConsoleText(t, a["console.css"], ".icon-btn{width:30px;height:30px", "justify-content:space-between", ".quota-account.selected{background:var(--select)}", ".quota-account:focus-visible{outline:2px solid var(--accent)")
+	requireConsoleText(t, a["console.css"], ".icon-btn{width:28px;height:28px", "justify-content:space-between", ".quota-account.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)", ".quota-account:focus-visible{outline:2px solid var(--accent)")
 	if strings.Contains(views+js, " 선택</button>") {
 		t.Fatal("provider select buttons remain")
 	}

@@ -74,7 +74,7 @@ async function checkDOM(source,width) {
  // Native button semantics with synthetic keyboard/click and touch/click events.
  const start=button('g/b');start.scrollIntoView({block:'center',inline:'center'});start.focus();
  check(d().activeElement===start && w().getComputedStyle(start).outlineStyle!=='none','button focus invisible');
- const box=start.getBoundingClientRect();check(box.width===32 && box.height===32 && box.left>=0 && box.right<=w().innerWidth,'start button is clipped or unreachable');
+ const box=start.getBoundingClientRect();check(box.width===28 && box.height===28 && box.left>=0 && box.right<=w().innerWidth,'start button is clipped or unreachable');
  start.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));start.click();
  await wait(()=>button('g/b')?.dataset.executionAction==='stop'&&!button('g/b').disabled);
  check($('#detail').hidden,'Task command also opened row');
@@ -154,7 +154,7 @@ async function checkBulkDOM(source,width) {
   check(button && !button.disabled,'bulk button unavailable');
   button.scrollIntoView({block:'center',inline:'center'});button.focus();
   check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
-  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=(button.classList.contains('execution-icon')||button.closest('#filters')?32:36),'bulk button clipped');
+  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=28,'bulk button clipped');
   const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
   button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
   button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();

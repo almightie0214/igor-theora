@@ -827,7 +827,7 @@ func TestConsoleDesignScreen(t *testing.T) {
 	if strings.Contains(regions, "border-radius") || strings.Contains(regions, "padding:") || strings.Contains(regions, "border:") {
 		t.Fatal(regions)
 	}
-	requireConsoleText(t, css, "grid-template-columns:240px minmax(0,1fr) 305px", ".design-layout.draft-closed", "@media (width < 1000px)", ".design-message{", "max-width:88%", "border-radius:16px", "max-height:140px")
+	requireConsoleText(t, css, "grid-template-columns:240px minmax(0,1fr) 305px", ".design-layout.draft-closed", "@media (width < 1000px)", ".design-message{", "max-width:88%", "border-radius:8px", "max-height:140px")
 	for _, path := range []string{"/design/1", "/api/design/1", "/api/design/attachment/1", "/static/design.js", "/design/send", "/design/register"} {
 		if !uiKnownPath(path) {
 			t.Fatal(path)

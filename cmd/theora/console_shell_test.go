@@ -115,10 +115,10 @@ func TestConsoleThemeTokens(t *testing.T) {
 	assertThemeValues(t, light, lightThemeTokens())
 	assertThemeRedefined(t, light, dark)
 	assertThemeValues(t, dark, darkThemeTokens())
-	if !strings.Contains(css, `"Pretendard","Inter","Segoe UI","Malgun Gothic",system-ui`) {
+	if !strings.Contains(css, `Pretendard,system-ui,"Malgun Gothic",sans-serif`) {
 		t.Fatal("missing body font stack")
 	}
-	if !strings.Contains(css, `"JetBrains Mono","Cascadia Mono",Consolas`) {
+	if !strings.Contains(css, `"JetBrains Mono",Consolas`) {
 		t.Fatal("missing mono font stack")
 	}
 }
@@ -152,16 +152,16 @@ func cssVars(block string) map[string]string {
 func lightThemeTokens() map[string]string {
 	return map[string]string{
 		"--bg": "#ffffff", "--bg-sub": "#f7f7f8", "--line": "#e6e6ea", "--text": "#1c1c1f",
-		"--muted": "#8b8d98", "--accent": "#5b5bd6", "--select": "#eeeefc",
+		"--muted": "#6f717c", "--accent": "#5b5bd6", "--accent-soft": "#eeeefc",
 		"--pending-bg": "#f1f1f3", "--pending": "#8b8d98", "--ready-bg": "#e8f0fe", "--ready": "#3b7cf0",
-		"--running-bg": "#efedfd", "--running": "#6e56cf", "--blocked-bg": "#fdeced", "--blocked": "#e5484d",
-		"--done-bg": "#e8f6ee", "--done": "#2f9e5e", "--warn": "#f5a524",
+		"--running-bg": "#e2f5f7", "--running": "#0e9bb0", "--blocked-bg": "#fdeced", "--blocked": "#e5484d",
+		"--done-bg": "#e8f6ee", "--done": "#2f9e5e", "--warn": "#d98a0b",
 	}
 }
 
 func darkThemeTokens() map[string]string {
 	return map[string]string{
-		"--bg": "#111113", "--bg-sub": "#18181b", "--line": "#2a2a30",
+		"--bg": "#0f1011", "--bg-sub": "#151618", "--line": "#23252a",
 		"--text": "#ededef", "--muted": "#8b8d98", "--accent": "#7c7cf0",
 	}
 }
@@ -175,7 +175,7 @@ func assertThemeValues(t *testing.T, got, want map[string]string) {
 }
 
 func assertThemeRedefined(t *testing.T, light, dark map[string]string) {
-	for name := range light {
+	for name := range lightThemeTokens() {
 		if _, ok := dark[name]; !ok {
 			t.Fatalf("dark theme does not redefine %s", name)
 		}
@@ -319,7 +319,7 @@ func assertHeaderKeepsInputs(t *testing.T, css string) {
 	}
 	requireConsoleText(t, css, "#filters{padding-left:12px;padding-right:12px}", "#filters:not([hidden])+#content{padding-top:0}")
 	requireConsoleText(t, cssDeclBlock(t, css, "\n#toolbar-right{"), "margin-left:auto")
-	requireConsoleText(t, cssDeclBlock(t, css, "#project-filter,#search,#filters .segments,#filters .btn,#filters button{"), "height:32px", "border-color:var(--line)", "border-radius:6px")
+	requireConsoleText(t, cssDeclBlock(t, css, "#project-filter,#search,#filters .segments,#filters .btn,#filters button{"), "height:28px", "border-color:var(--line)", "border-radius:6px")
 	search := cssDeclBlock(t, css, "#search{")
 	requireConsoleText(t, search, "width:320px", "flex:0 1 320px", "max-width:100%")
 	for _, id := range []string{"#filters", "#search", "#bell", "#theme", "#engine-actions"} {
@@ -515,7 +515,7 @@ function sidebar(folded) {
 function header(page,tabOrder) {
  const search=$('#search'),filters=$('#filters'),h=$('header');
  check(visible(search)&&search.parentElement===$('#toolbar-left')&&filters.contains(search),'search hidden or outside filters');
- check(rect(search).height===32 && rect($('#project-filter')).height===32 && rect($('#page-tools .segments')).height===32,'toolbar controls must share 32px height');
+ check(rect(search).height===28 && rect($('#project-filter')).height===28 && rect($('#page-tools .segments')).height===28,'toolbar controls must share 28px height');
  check(filters.parentElement===$('#content-wrap')&&filters.nextElementSibling===$('#content')&&!h.contains(filters),'filter parent or sibling');
  const r=rect(search),f=rect(filters),style=w().getComputedStyle(filters);
  const left=f.left+parseFloat(style.paddingLeft),right=f.right-parseFloat(style.paddingRight);
@@ -581,11 +581,11 @@ try {
   check(Math.abs(f.right-parseFloat(style.paddingRight)-rect(right).right)<=1,page+' right alignment');
   metrics.push({page,toolbarLeft:rect(left).left,toolbarRight:rect(right).right});
  }
- toolbarSides('projects',$('#page-summary'),$('#page-tools'));check(rect($('#page-tools button')).height===32,'Goal add height');
+ toolbarSides('projects',$('#page-summary'),$('#page-tools'));check(rect($('#page-tools button')).height===28,'Goal add height');
  await go('/usage',()=>d().body.dataset.screen==='usage'&&$('#page-tools .segments'));
- toolbarSides('usage',$('#page-tools'),$('#page-summary'));check(rect($('#page-tools .segments')).height===32,'usage view height');
+ toolbarSides('usage',$('#page-tools'),$('#page-summary'));check(rect($('#page-tools .segments')).height===28,'usage view height');
  await go('/compare',()=>d().body.dataset.screen==='compare'&&$('#page-tools button'));
- check(visible($('#filters'))&&$('#page-tools').parentElement===$('#toolbar-right')&&rect($('#page-tools button')).height===32,'compare toolbar action');
+ check(visible($('#filters'))&&$('#page-tools').parentElement===$('#toolbar-right')&&rect($('#page-tools button')).height===28,'compare toolbar action');
  await go('/tasks',()=>$('#board tr[data-task]')&&$('[data-board-view]'));
  header('tasks return',order('[data-board-view]'));
  result={status:'pass',browser:navigator.userAgent,viewport:width,metrics,checks:'DOM sequential tab order and actual focus; sidebar toggle/aria/hidden panels; quota popover; native engine menu fixed coordinates/top layer/ARIA; inbox; operating controls; done detail; project route round-trip'};

@@ -1,7 +1,6 @@
 package main
 
 import (
-	"regexp"
 	"strings"
 	"testing"
 )
@@ -9,32 +8,28 @@ import (
 func TestConsoleSelectedDistinct(t *testing.T) {
 	t.Parallel()
 	css := mustConsoleAsset(t, "console.css")
-	if count := strings.Count(css, "--selected:"); count != 2 {
-		t.Fatalf("selected token declarations = %d, want 2", count)
+	for _, token := range []string{"--select:", "--selected:", "--preview:", "--preview-line:"} {
+		if strings.Contains(css, token) {
+			t.Fatal("retired token remains", token)
+		}
 	}
-	for _, theme := range []struct {
-		selector, selected, scope string
-	}{
-		{":root{", "#d9d9fb", "#eeeefc"},
-		{":root[data-theme=dark]{", "rgba(124,124,240,.34)", "rgba(124,124,240,.16)"},
+	for _, theme := range []struct{ selector, selected, running string }{
+		{":root{", "#eeeefc", "#e2f5f7"},
+		{":root[data-theme=dark]{", "rgba(124,124,240,.16)", "rgba(14,155,176,.20)"},
 	} {
-		t.Run(theme.selector, func(t *testing.T) {
-			block := consoleTextSection(t, css, theme.selector, "}")
-			selected := regexp.MustCompile(`--selected:([^;}]+)`).FindStringSubmatch(block)
-			scope := regexp.MustCompile(`--select:([^;}]+)`).FindStringSubmatch(block)
-			if len(selected) != 2 || len(scope) != 2 {
-				t.Fatal("theme must declare both selected and scope colors")
-			}
-			if selected[1] == scope[1] || selected[1] != theme.selected || scope[1] != theme.scope {
-				t.Fatalf("theme colors: selected=%q scope=%q", selected[1], scope[1])
-			}
-		})
+		block := cssVars(cssDeclBlock(t, css, theme.selector))
+		if block["--accent-soft"] != theme.selected || block["--running-bg"] != theme.running || theme.selected == theme.running {
+			t.Fatal("selection and running must be distinct indigo and teal", block)
+		}
 	}
 	row := consoleTextSection(t, css, "tr.selected,tr[data-task].selected{", "}")
-	requireConsoleText(t, row, "background:var(--selected)", "outline:2px solid var(--accent)", "outline-offset:-2px")
-	requireConsoleSequence(t, css, "tr.in-scope{background:var(--select)}", "tr[data-task].selected{")
+	requireConsoleText(t, row, "background:var(--accent-soft)", "box-shadow:inset 0 0 0 1px var(--accent-ring)")
+	if strings.Contains(row, "outline") {
+		t.Fatal("selection must not replace the focus outline")
+	}
+	requireConsoleSequence(t, css, "tr.in-scope{background:var(--bg-sub)}", "tr[data-task].selected{")
 	node := consoleTextSection(t, css, ".graph-node.selected{", "}")
-	requireConsoleText(t, node, "background:var(--selected)", "box-shadow:inset 0 0 0 2px var(--accent)")
+	requireConsoleText(t, node, "background:var(--accent-soft)", "box-shadow:inset 0 0 0 1px var(--accent-ring)")
 	if strings.Contains(node, "outline") {
 		t.Fatal("selected graph node must not use outline")
 	}
@@ -43,5 +38,5 @@ func TestConsoleSelectedDistinct(t *testing.T) {
 	if strings.Contains(base, "border-left") || strings.Contains(css, ".graph-node[data-status=") {
 		t.Fatal("graph cards must have neutral borders on all four sides")
 	}
-	requireConsoleText(t, css, ".graph-node:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}")
+	requireConsoleText(t, css, ".graph-node:focus-visible{outline:2px solid var(--accent);outline-offset:2px}")
 }

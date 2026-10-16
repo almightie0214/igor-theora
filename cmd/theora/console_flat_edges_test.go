@@ -17,15 +17,15 @@ func TestConsoleFlatEdges(t *testing.T) {
 		{".toast", []string{"border:1px solid var(--line)", "border-radius:8px", "box-shadow:"}},
 		{".toast-dot", []string{"width:8px", "height:8px", "border-radius:50%", "background:var(--accent)", "flex:none"}},
 		{".toast-error .toast-dot", []string{"background:var(--warn)"}},
-		{".toast-error", []string{"color:var(--warn)"}},
-		{"#engine-menu .btn", []string{"border:0", "height:32px", "justify-content:flex-start", "padding:0 10px", "border-radius:6px"}},
-		{"#engine-menu .btn:hover,#engine-menu .btn:focus-visible", []string{"background:var(--bg-sub)"}},
+		{".toast-error", []string{"color:var(--danger-text)"}},
+		{"#engine-menu .btn", []string{"border:0", "height:28px", "justify-content:flex-start", "padding:0 10px", "border-radius:6px"}},
+		{"#engine-menu .btn:hover,#engine-menu .btn:focus-visible", []string{"background:var(--bg-hover)"}},
 		{"#engine-menu .btn:disabled", []string{"color:var(--muted)"}},
 		{"#engine-menu", []string{"border:1px solid var(--line)", "border-radius:8px", "box-shadow:"}},
-		{".run-open .run-heading", []string{"background:var(--select)", "font-weight:700"}},
+		{".run-open .run-heading", []string{"background:var(--accent-soft)", "font-weight:600"}},
 		{".run-nested-heading", []string{"color:var(--muted)"}},
 		{".run-nested", []string{"margin-left:12px", "border-left:1px solid var(--line)"}},
-		{".markdown blockquote", []string{"border-left:3px solid var(--line)"}},
+		{".markdown blockquote", []string{"border-left:2px solid var(--line)"}},
 	} {
 		t.Run(tc.selector, func(t *testing.T) {
 			match := regexp.MustCompile(`(?:^|[{}])\s*` + regexp.QuoteMeta(tc.selector) + `\{([^{}]*)\}`).FindStringSubmatch(css)

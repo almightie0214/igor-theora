@@ -66,7 +66,7 @@ func TestConsoleUnknownWindowMarksRequired(t *testing.T) {
 	mark := consoleTextSection(t, js, "function markWindow(", "function roleChanged(")
 	requireConsoleSequence(t, mark, "V.modelWindow(state.settings.models,value)>0", "tokens=Number(input.value)", "unknown=!!value && !known && tokens===0", "input.classList.toggle('required',unknown)", "input.required=unknown", "entry.querySelector('.window-note').hidden=!unknown", "return !unknown")
 	requireConsoleText(t, views, "이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다", "modelWindow(models,value)===0")
-	requireConsoleText(t, css, ".required{border:1px solid #c33!important}")
+	requireConsoleText(t, css, ".required{border:1px solid var(--danger-text)!important}")
 }
 
 func TestConsoleRoleColumnsIndependent(t *testing.T) {

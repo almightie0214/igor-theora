@@ -15,7 +15,7 @@ func TestConsoleDesignComposer(t *testing.T) {
 		t.Fatal("tools must be the next root sibling", roots)
 	}
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-compose{border:1px solid var(--line);border-radius:16px", "#design-text:focus,#design-text:focus-visible{outline:none;box-shadow:none}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-compose-tools{display:flex;align-items:center;flex-wrap:wrap", "appearance:none;-webkit-appearance:none;background-image:none;padding:0 4px", "#design-model{width:clamp(80px,24vw,240px)}", "#design-effort{width:auto}")
+	requireConsoleText(t, css, ".design-compose{border:1px solid var(--line);border-radius:8px", "#design-text:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-compose-tools{display:flex;align-items:center;flex-wrap:wrap", "appearance:none;-webkit-appearance:none;background-image:none;padding:0 4px", "#design-model{width:clamp(80px,24vw,240px)}", "#design-effort{width:auto}")
 	if strings.Contains(css, ".design-compose:focus-within") {
 		t.Fatal("composer adds a focus highlight")
 	}
@@ -27,7 +27,7 @@ func TestConsoleDesignComposerLayout(t *testing.T) {
 	consoleComposeRoots(t, compose)
 	requireConsoleSequence(t, compose, `id="design-attach"`, `id="design-text"`, `id="design-send" aria-label="보내기 (Ctrl+Enter)" title="보내기 (Ctrl+Enter)" hidden`, `class="design-compose-tools"`, `class="design-model-tools"`)
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-compose-entry{display:flex;align-items:flex-end", "min-height:28px;line-height:26px;padding:1px 0;margin:0", "#design-attach{flex:none;width:28px;height:28px;padding:0;align-self:flex-end", "height:29px;padding:0;flex:none;align-self:flex-end;margin-bottom:0", "#design-send[hidden]{display:none}", "max-width:772px", ".design-input{flex:none;padding:0 32px 17px}", ".design-input{padding:0 18px 13px}")
+	requireConsoleText(t, css, ".design-compose-entry{display:flex;align-items:flex-end", "min-height:28px;line-height:26px;padding:1px 0;margin:0", "#design-attach{flex:none;width:28px;height:28px;padding:0;align-self:flex-end", "height:28px;padding:0;flex:none;align-self:flex-end;margin-bottom:0", "#design-send[hidden]{display:none}", "max-width:772px", ".design-input{flex:none;padding:0 32px 17px}", ".design-input{padding:0 18px 13px}")
 	bind := consoleTextSection(t, d, "function bindEditor()", "function updateContents(")
 	requireConsoleText(t, bind, "input.oninput=resizeText", "compositionend',()=>{e.composing=false;resizeText();}", "paintFiles();resizeText()")
 	requireConsoleText(t, consoleTextSection(t, d, "function resizeText()", "function paintModels("), "paintSend()")
