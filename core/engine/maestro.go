@@ -83,37 +83,40 @@ func TaskHandedOver(ctx context.Context, s *store.Store, task graph.Task) (bool,
 	return s.MaestroHandedOver(ctx, MaestroBlockingRun(runs))
 }
 
-func (e *Engine) startMaestro(ctx context.Context) error {
-	if e.maestro != nil || !e.canStart() {
-		return nil
-	}
+func (e *Engine) selectMaestro(ctx context.Context) (*maestroCandidate, error) {
 	tasks, _, err := e.graph(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var candidates []*maestroCandidate
 	for _, task := range tasks {
 		runs, err := e.deps.Store.Runs(ctx, ref(task), nil)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		c, err := e.maestroTarget(ctx, task, runs)
 		if err != nil {
-			return err
+			return nil, err
 		}
-		if c == nil {
-			continue
+		if c != nil {
+			candidates = append(candidates, c)
 		}
-		candidates = append(candidates, c)
 	}
 	sort.Slice(candidates, func(i, j int) bool { return maestroBefore(candidates[i], candidates[j]) })
 	if len(candidates) == 0 {
-		return nil
+		return nil, nil
 	}
-	return e.launchMaestro(ctx, candidates[0])
+	return candidates[0], nil
 }
 
-func (e *Engine) launchMaestro(ctx context.Context, c *maestroCandidate) error {
+func (e *Engine) startMaestro(ctx context.Context) error {
+	if e.maestro != nil || !e.canStart() {
+		return nil
+	}
+	c, err := e.selectMaestro(ctx)
+	if err != nil || c == nil {
+		return err
+	}
 	base, err := e.goalHead(ctx, c.task.GoalID)
 	if err != nil {
 		return err
