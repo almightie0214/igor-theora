@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -98,6 +99,8 @@ func checkStatusAllDone(t *testing.T, s *store.Store) {
 
 func TestStatusShowsConsult(t *testing.T) {
 	t.Parallel()
+	t.Run("destinations", statusConsultDestinations)
+	t.Run("consult limit", statusConsultLimit)
 	_, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which?", 1)
@@ -124,6 +127,59 @@ func TestStatusShowsConsult(t *testing.T) {
 		}
 		if phase == "escalate" && (!strings.Contains(text, "g/t  consult: 환경 선택\n") || strings.Contains(text, "g/t  escalate:")) {
 			t.Fatal(text)
+		}
+	}
+}
+
+func statusConsultDestinations(t *testing.T) {
+	for _, to := range []string{"designer", "human", ""} {
+		t.Run("to="+to, func(t *testing.T) {
+			_, s := projectStore(t)
+			ref := seedTask(t, s)
+			consoleNeedsInput(t, s, ref, "Which?", 1)
+			result := `{"action":"escalate","reason":"Choose"}`
+			if to != "" {
+				result = `{"action":"escalate","reason":"Choose","to":"` + to + `"}`
+			}
+			finishConsoleMaestro(t, s, ref.ID, result)
+			checkStatusConsultHandover(t, s, to != "designer", "Choose")
+		})
+	}
+}
+
+func statusConsultLimit(t *testing.T) {
+	_, s := projectStore(t)
+	ref := seedTask(t, s)
+	consoleNeedsInput(t, s, ref, "Which?", 1)
+	for i := 0; i < 2; i++ {
+		origin := noticeDesignerEscalate(t, s)
+		checkStatusConsultHandover(t, s, false, "Design choice")
+		id := startNoticeConsult(t, s, origin)
+		finishNoticeConsult(t, s, id)
+		checkStatusConsultHandover(t, s, false, "Design choice")
+	}
+	noticeDesignerEscalate(t, s)
+	checkStatusConsultHandover(t, s, true, "Design choice")
+}
+
+func checkStatusConsultHandover(t *testing.T, s *store.Store, want bool, reason string) {
+	ctx := context.Background()
+	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handed, err := engine.TaskHandedOver(ctx, s, task)
+	if err != nil || handed != want {
+		t.Fatalf("handover=%v want=%v err=%v", handed, want, err)
+	}
+	for _, all := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := statusOutputAll(ctx, s, nil, all, &out); err != nil {
+			t.Fatal(err)
+		}
+		count := strings.Count(out.String(), "g/t  escalate: "+reason+"\n")
+		if count != 0 && !want || count != 1 && want {
+			t.Fatalf("all=%v want handover=%v output=%s", all, want, &out)
 		}
 	}
 }
@@ -173,6 +229,13 @@ func statusEscalations(t *testing.T) {
 		if id == "finished" {
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "head"})
 		} else {
+			blocking, err := s.StartRun(ctx, store.Run{GoalID: id, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: time.Now()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.FinishRun(ctx, blocking, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
 			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
 		}
 		if id == "closed" {

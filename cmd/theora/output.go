@@ -209,13 +209,23 @@ func statusNotices(ctx context.Context, s *store.Store, notices []store.MaestroN
 	// Maestro answers belong to the inbox and Telegram; consultation decisions also appear here.
 	visible := notices[:0]
 	for _, notice := range notices {
-		if !all {
-			task, err := s.Task(ctx, notice.Task)
+		task, err := s.Task(ctx, notice.Task)
+		if err != nil {
+			return nil, err
+		}
+		closed := task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ")
+		if !all && (task.Status == graph.Done || closed) {
+			continue
+		}
+		// Keep archived --all entries and active-message replies; current blocked
+		// escalations use the same human handover boundary as the inbox.
+		if notice.Action == "escalate" && task.Status == graph.Blocked && !closed {
+			handed, err := engine.TaskHandedOver(ctx, s, task)
 			if err != nil {
 				return nil, err
 			}
-			if task.Status == graph.Done || task.Status == graph.Blocked && strings.HasPrefix(task.BlockedReason, "closed: ") {
-				continue
+			if !handed {
+				notice.Action = ""
 			}
 		}
 		if notice.Action == "answer" {
