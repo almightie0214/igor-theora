@@ -697,6 +697,7 @@ body.collapsed #quota-card summary{width:28px;height:28px;padding:0;border:0;bac
 #toolbar-right .error-text{max-width:240px;white-space:normal}
 #toolbar-right:has(.error-text) #project-operations{max-height:28px;overflow:auto}
 #filters.search-folded #search{display:none}
+#filters.search-open{z-index:7}
 #filters.search-open #search{display:block;position:fixed;left:max(60px,calc(100vw - 420px));top:44px;width:min(360px,calc(100vw - 76px));z-index:9}
 #toolbar-menu{position:fixed;inset:auto;margin:0;padding:8px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 56px);overflow:auto;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
 #toolbar-menu:popover-open{display:flex;flex-direction:column;gap:8px}
@@ -705,4 +706,3 @@ body.collapsed #quota-card summary{width:28px;height:28px;padding:0;border:0;bac
 #toolbar-menu .icon-btn{width:auto;min-width:28px;padding:0 8px;justify-content:flex-start}
 #toolbar-menu .icon-btn::after{content:attr(aria-label);font-size:12px}
 #toolbar-menu .error-text{white-space:normal}
-@media (width < 700px){#engine{width:28px;padding:0}#engine .eng-label{display:none}}

@@ -280,7 +280,9 @@ $('toolbar-more').onclick=()=>{
  const menu=$('toolbar-menu');
  if(menu.matches(':popover-open')){menu.hidePopover();return;}
  const r=$('toolbar-more').getBoundingClientRect();
- menu.style.top=r.bottom+4+'px';menu.style.right=Math.max(8,window.innerWidth-r.right)+'px';menu.showPopover();
+ menu.style.top=r.bottom+4+'px';menu.style.right='8px';menu.showPopover();
+ const width=document.documentElement.clientWidth;
+ menu.style.right=Math.max(8,Math.min(width-r.right,width-menu.getBoundingClientRect().width-8))+'px';
  menu.querySelector('button:not(:disabled),select,input,a')?.focus();
 };
 $('toolbar-menu').addEventListener('toggle',event=>{$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));scheduleToolbar();});
@@ -460,7 +462,7 @@ function header(d) {
 function engineMenu(e,tip,selective) {
  const pending=state.enginePending?.action, stopped=e.state==='stopped';
  const label=pending==='engine-start'?'켜는 중…':pending==='engine-stop'?'끄는 중…':stopped?'엔진 꺼짐':e.restarting?'엔진 재시작 중':'엔진 실행 중';
- $('engine').hidden=false;$('engine').title=tip;
+ $('engine').hidden=false;$('engine').title=tip;$('engine').setAttribute('aria-label','엔진 상태 · '+label);
  $('engine').innerHTML=`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label">${label}</span>`;
  const html=V.actionButton(stopped?'엔진 켜기':'엔진 끄기',stopped?'engine-start':'engine-stop',`role="menuitem" class="btn" ${state.enginePending?'disabled':''} title="${stopped?(selective?'엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.':'엔진을 켜고 전체 Task를 시작합니다. UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다.'):'엔진 프로세스를 끕니다. 진행 중 run은 끊기고 다음 시작 때 이어 갑니다.'}"`)+V.actionButton('UI 재시작','ui-restart','role="menuitem" class="btn"');
  if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;

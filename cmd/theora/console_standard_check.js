@@ -386,6 +386,40 @@ async function shellInteraction(){
  frame.width=original;await new Promise(r=>setTimeout(r,30));shellGeometry();
  metrics.push({shell:{toolbarHeight:$('#filters').getBoundingClientRect().height,sidebarWidth:$('#sidebar').getBoundingClientRect().width,controls:[28,24],overflowViewport:600,checks:'(n–q) one row/horizontal bounds; 48/220 toggle + HTTP reload; more summary; search icon/slash; connected input and selection across resize'}});
 }
+async function shellDetailSearch(){
+ const original=frame.width,folded=d().body.classList.contains('collapsed');
+ if(!folded)$('#collapse').click();
+ frame.width='390';await wait(()=>visible($('#search-toggle')));await new Promise(r=>setTimeout(r,30));
+ const input=$('#search'),value=input.value;
+ for(const mode of ['light','dark']){
+  d().documentElement.dataset.theme=mode;
+  for(const method of ['icon','slash']){
+   check(visible($('#detail')),'search test requires open detail');
+   if(method==='icon')$('#search-toggle').click();
+   else d().body.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'/',bubbles:true,cancelable:true}));
+   check(visible(input)&&d().activeElement===input,'detail search did not open: '+method);
+   const r=input.getBoundingClientRect();
+   for(const x of [r.left+4,r.left+r.width/2,r.right-4])equal(d().elementFromPoint(x,r.top+r.height/2),input,'detail covers search '+method+' '+mode);
+   input.value='visible cursor';input.setSelectionRange(2,6);
+   equal(input.selectionStart,2,'detail search selection start');equal(input.selectionEnd,6,'detail search selection end');
+   input.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));
+   check(!visible(input)&&visible($('#detail')),'closing search lost detail');
+  }
+  const engine=$('#engine'),label=$('#engine .eng-label');
+  check(visible(label)&&label.getBoundingClientRect().width>0,'narrow engine label hidden');
+  const text=label.innerText.trim();check(text.includes('엔진'),'narrow engine state text missing');
+  equal(engine.getAttribute('aria-label'),'엔진 상태 · '+text,'narrow engine accessible name');
+  check(visible($('#engine .eng-dot')),'narrow engine status dot missing');shellGeometry();
+  $('#toolbar-more').click();await wait(()=>$('#toolbar-menu').matches(':popover-open'));
+  const bounds=$('#toolbar-menu').getBoundingClientRect();
+  check(bounds.left>=8&&bounds.right<=w().innerWidth-8,'narrow toolbar menu outside viewport');
+  $('#toolbar-menu').hidePopover();
+ }
+ input.value=value;input.blur();
+ frame.width=original;if(!folded)$('#collapse').click();
+ await new Promise(r=>setTimeout(r,30));
+ metrics.push('390px open Task detail: icon/slash search hit-test at left/center/right, focus and selection, both themes; visible engine dot + state label and accessible name');
+}
 async function scan(){
  for(theme of ['light','dark']){
   d().documentElement.dataset.theme=theme;
@@ -420,6 +454,7 @@ try{
  if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
  await visit('/tasks?project='+encodeURIComponent(project),'#board tr[data-task]');
  await visit('/task/ui/running','#detail-log .run-heading',()=>{$('#task-compose').open=true;});
+ await shellDetailSearch();
  check(visible($('#task-compose [data-action=tell]')),'instruction action not rendered');
  check(all('#detail-log .run-heading').length===2,'fixture must show both runs');
  check(all('#detail-log .event').length>=10,'fixture log events missing');
