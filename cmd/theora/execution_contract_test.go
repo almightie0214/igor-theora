@@ -200,7 +200,8 @@ func coldComparison(t *testing.T) (config.Config, engine.Deps, graph.TaskRef, <-
 }
 
 func startComparisonChild(t *testing.T, deps engine.Deps) (context.CancelFunc, <-chan error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	// Waits carry their own limits; a whole-life deadline cut long scenarios under gate load (T-519).
+	ctx, cancel := context.WithCancel(context.Background())
 	done, finished := make(chan error, 1), make(chan struct{})
 	go func() { defer close(finished); done <- engine.New(deps).Run(ctx) }()
 	t.Cleanup(func() {
