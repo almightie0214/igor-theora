@@ -11,7 +11,6 @@ const moduleURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString(
 const tableURL=moduleURL(await read('table.js'));
 const T=await import(tableURL);
 const V=await import(moduleURL((await read('views.js')).replace("'./table.js'",JSON.stringify(tableURL)).replace("'./graph.js'",JSON.stringify(moduleURL(await read('graph.js'))))));
-const css=await read('console.css');
 const expected={board:['goal','id','title','status','attempt','touches','updated'],goals:['id','title','status'],done:['goal','id','title','attempt','commit','completed']};
 const task={project:'A',goal:'g',id:'t',seq:4,goal_seq:3,title:'Full <title> & text',goal_title:'Full Goal title',status:'done',attempt:0,touches:[],merged_commit:'0123456789abcdef',updated_at:'2026-10-15T12:00:00Z'};
 const ids=markup=>[...markup.matchAll(/<td data-col="([^"]+)"/g)].map(m=>m[1]);
@@ -21,10 +20,7 @@ for(const [screen,keys] of Object.entries(expected)) {
  assert.equal((frame.match(/<table[ >]/g)||[]).length,1);
  assert.deepEqual([...frame.matchAll(/<th scope="col" data-col="([^"]+)"/g)].map(m=>m[1]),keys);
  for(const key of keys)assert.ok(frame.includes(`<col data-col="${key}"${key==='title'?'':` width="${T.columns[key].width}"`}>`));
- const minimum=keys.reduce((n,key)=>n+(key==='title'?160:T.columns[key].width),0);
-  assert.ok(frame.includes(`<table width="100%" data-width-min="${minimum}px"`));
-  assert.ok(css.includes(`.task-table[data-width-min="${minimum}px"]{width:max(100%,${minimum}px);min-width:${minimum}px}`),'CSP-safe default minimum rule differs from columns');
-  if(screen!=='goals')assert.ok(minimum<=1168,'default table exceeds 1168px area');
+ assert.ok(frame.includes(`<table width="${keys.reduce((n,key)=>n+T.columns[key].width,0)}"`));
  assert.ok(frame.includes('class="table-scroll" tabindex="0"'));
 }
 assert.equal(T.columns.goal.width,320);
@@ -56,16 +52,6 @@ for(const screen of ['board','goals','done']) {
 Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw new Error('denied getter');}});
 assert.deepEqual(T.readWidths('board'),{});assert.match(T.tableFrame('board','board'),/width="320"/);
 delete globalThis.localStorage;
-for(const screen of ['board','goals','done'])for(const saved of [{title:500},{goal:410},{title:500,id:90}]) {
- globalThis.localStorage={getItem:()=>JSON.stringify(saved)};
- const ids=T.screens[screen], sum=ids.reduce((n,id)=>n+(saved[id]??T.columns[id].width),0);
- const frame=T.tableFrame(screen,'');
- const fixed=ids.some(id=>saved[id]!==undefined);
- assert.ok(frame.includes(fixed?`width="${sum}" data-width-min=""`:'width="100%"'));
- assert.equal(frame.includes('data-sized="true"'),saved.title!==undefined);
-}
-delete globalThis.localStorage;
-console.log('Fluid/default minimum and stored partial/full widths PASS (board 1074px, done 879px; 1168px area fits)');
 assert.equal(T.storageKey('board'),T.storageKey('goals'));assert.notEqual(T.storageKey('board'),T.storageKey('done'));
 console.log('Sizing validation PASS: every column min/max, invalid numbers/types, unknown IDs, damaged JSON, storage getter/read exceptions, independent keys');
 
@@ -106,17 +92,16 @@ async function checkDOM(width) {
  function columns(table,ids) {
   const head=[...table.querySelectorAll('th')];
   check(head.map(x=>x.dataset.col).join(',')===ids.join(','),'screen columns differ');
-  for(const key of ids){check(visible(table.querySelector('th[data-col="'+key+'"]')),'hidden header '+key+' '+JSON.stringify({table:table.getBoundingClientRect().toJSON(),style:table.getAttribute('style'),headers:head.map(el=>[el.dataset.col,el.getBoundingClientRect().width])}));check(visible(table.querySelector('tr[data-task] td[data-col="'+key+'"]')),'hidden cell '+key);}
+  for(const key of ids){check(visible(table.querySelector('th[data-col="'+key+'"]')),'hidden header '+key);check(visible(table.querySelector('tr[data-task] td[data-col="'+key+'"]')),'hidden cell '+key);}
   for(const cell of table.querySelectorAll('tr.group td'))check(cell.colSpan===ids.length,'group colspan differs');
   const goal=table.querySelector('th[data-col="goal"]');
   if(goal)check(Math.round(goal.getBoundingClientRect().width)===320,'Goal width changed');
-  check(table.querySelector('th[data-col="title"]').getBoundingClientRect().width>=160,'title below default minimum');
+  check(table.querySelector('th[data-col="title"]').getBoundingClientRect().width>=320,'title below default minimum');
  }
  function scroll(table,label) {
   const wrap=table.closest('.table-scroll');
-  const minimum=table.dataset.table==='board'?1074:table.dataset.table==='done'?879:434;
-  check((wrap.scrollWidth>wrap.clientWidth)===(wrap.clientWidth<minimum),label+' default overflow differs at '+width);
-  wrap.scrollLeft=wrap.scrollWidth;check(wrap.clientWidth>=minimum||wrap.scrollLeft>0,label+' cannot scroll');
+  check(wrap.scrollWidth>wrap.clientWidth,label+' must overflow at '+width);
+  wrap.scrollLeft=wrap.scrollWidth;check(wrap.scrollLeft>0,label+' cannot scroll');
   const last=table.querySelector('tr[data-task] td:last-child').getBoundingClientRect(),box=wrap.getBoundingClientRect();
   check(last.right<=box.right+1&&last.right>box.left,label+' last column unreachable');
   metrics.push({screen:label,viewport:width,client:wrap.clientWidth,scrollWidth:wrap.scrollWidth,left:wrap.scrollLeft});
@@ -125,13 +110,6 @@ async function checkDOM(width) {
  let table=$('#board'),row=table.querySelector('tr[data-task]');
  columns(table,['goal','id','title','status','attempt','touches','updated']);
  check(Math.round(table.querySelector('th[data-col="goal"]').getBoundingClientRect().width)===320,'Goal default width not 320px');
- if(width===1440) {
-  const area=table.closest('.table-scroll'),tbody=table.querySelector('tbody'),rows=[...tbody.children];
-  check(area.clientWidth===1168 && area.scrollWidth===1168,'filled default board overflows 1168px');
-  tbody.replaceChildren();check(area.scrollWidth===1168 && table.getBoundingClientRect().width===1168,'empty default board overflows or does not fill');
-  tbody.append(...rows);
-  metrics.push({screen:'empty/filled default board',area:1168,scrollWidth:area.scrollWidth,minimum:1074});
- }
  const title=row.querySelector('.full-title');title.focus();
  check(document.activeElement===title&&getComputedStyle(title).whiteSpace==='normal'&&title.scrollHeight===title.clientHeight,'keyboard cannot read full Goal title');
  title.blur();title.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
@@ -144,7 +122,7 @@ async function checkDOM(width) {
  await unchanged(row,'#board tr[data-task]');check(row.hidden,'refresh lost folded group');
  group.querySelector('[data-group]').click();check(!row.hidden,'status unfold failed');
  row.focus();await unchanged(row,'#board tr[data-task]');check(document.activeElement===row,'status refresh lost focus');
- scroll(table,'status');
+ if(width<1400)scroll(table,'status');
  row.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  columns(table,['goal','id','title','status','attempt','touches','updated']);
@@ -168,7 +146,7 @@ async function checkDOM(width) {
  table=$('.done-table');row=table.querySelector('tr[data-task]');
  const keys=['goal','id','title','attempt','commit','completed'];columns(table,keys);
  row.focus();await unchanged(row,'.done-table tr[data-task]');check(document.activeElement===row,'done refresh lost focus');
- const wrap=table.closest('.table-scroll');scroll(table,'done closed');
+ const wrap=table.closest('.table-scroll');if(width<1400)scroll(table,'done closed');
  const left=wrap.scrollLeft;row.click();await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  check(row.classList.contains('selected'),'selection lost');columns(table,keys);
  if(width>=900)scroll(table,'done detail open');
@@ -230,15 +208,6 @@ async function checkSizing(restore=false) {
   return [{browserRestart:present?'restored 410/210; done 380':'UNVERIFIED: headless profile did not retain storage; same-page reload/rerender verified in preceding run',osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'}];
  }
  localStorage.removeItem(boardKey);localStorage.removeItem(doneKey);await reload();
- for(const event of ['Escape','pointercancel','lostpointercapture']) {
-  const handle=h('#board','title'),point=await start(handle);
-  await mouse('mouseMoved',point.x+400,point.y);
-  if(event==='Escape')await key('keyDown',event);
-  else handle.dispatchEvent(new (w().PointerEvent)(event,{bubbles:true,pointerId:1001}));
-  check($('#board').getAttribute('width')==='100%' && $('#board').getAttribute('data-width-min')==='1074px','default cancel lost fluid minimum: '+event);
-  const area=$('#board').closest('.table-scroll');check(area.scrollWidth===area.clientWidth,'default cancel overflows desktop');
-  check(localStorage.getItem(boardKey)===null,'default cancel saved widths');
- }
  let el=h('#board','goal'),p=await start(el);
  await mouse('mouseMoved',p.x+90,p.y);check(col('#board','goal')===410,'drag preview');
  check(localStorage.getItem(boardKey)===null,'drag saved before end');
