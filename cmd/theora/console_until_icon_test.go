@@ -10,6 +10,12 @@ func TestConsoleUntilIcon(t *testing.T) {
 	t.Parallel()
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
+	t.Run("placement", func(t *testing.T) {
+		for _, section := range [][2]string{{"export function taskRow(", "function refLabel("}, {"export function goalTaskRow(", "export function taskMatches("}} {
+			row := consoleTextSection(t, views, section[0], section[1])
+			requireConsoleText(t, row, `<td data-col="actions">${untilButton(t,control,engine)}</td>`)
+		}
+	})
 	t.Run("held", func(t *testing.T) {
 		held := consoleTextSection(t, views, "function heldRun(", "\nfunction ")
 		requireConsoleText(t, held, "return t.status==='running' && (engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t))));")

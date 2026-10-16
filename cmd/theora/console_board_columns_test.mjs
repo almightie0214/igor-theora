@@ -1,0 +1,74 @@
+// Shipped controller and views in the isolated DOM/API fixture; not a layout check.
+import assert from 'node:assert/strict';
+import {document,run,flush,move,rows,goals,V} from './console_project_route_test.mjs';
+const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
+const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{contract:1,generation:1000,available:true}};
+rows.splice(0,rows.length,...['running','ready','pending','blocked','done'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status,stage:status==='running'?'implement':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
+goals.splice(0,goals.length,{project:'A',id:'g',seq:7,title:'Column Goal',status:'open',done:1,total:5,tasks:rows.map(t=>({...t}))});
+run(`
+ doneRows=null;
+ const columnFetch=fetch;
+ fetch=async(path,options)=>{
+  const response=await columnFetch(path,options),data=await response.json();
+  if(new URL(path,location).pathname==='/api/project-board')data.execution={A:{contract:1,generation:1000,available:true,auto_start:false}};
+  return {ok:true,status:200,json:async()=>data};
+ };
+ state.snapshot.execution={contract:1,generation:1000};header(state.snapshot);
+`);
+await move('/tasks?project=A&view=status');await flush();
+function headers(selector,labels) {
+ assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>n._text),labels);
+}
+headers('#board',['Goal','Task','진행','']);
+for(const t of rows.filter(t=>t.status!=='done')) {
+ const row=$(`#board tr[data-task="A/g/${t.id}"]`),goal=row.querySelector('[data-col="goal"]'),task=row.querySelector('[data-col="task"]');
+ assert.equal(goal.children[0].textContent,'G-7');assert.equal(goal.children[1].textContent,'Column Goal');
+ assert.equal(task.children[0].textContent,'T-'+t.seq);assert.equal(task.children[1].textContent,t.title);
+ assert.equal(row.querySelector('.project-origin'),null);assert.ok(!row.textContent.includes('Alpha'));
+ const stage=row.querySelector('[data-col="stage"]');assert.equal(stage.querySelector('.badge'),null);
+ if(t.status==='running')assert.equal(stage.textContent,'implement · r2');
+ if(t.status==='pending')assert.match(stage.textContent,/선행 대기: T-531/);
+ if(t.status==='blocked'){assert.ok(stage.querySelector('.blocked-mark'));assert.match(stage.textContent,/choose branch/);assert.doesNotMatch(stage.textContent,/second line/);}
+ const button=row.querySelector('[data-action="task-execution"]');
+ assert.equal(button.closest('td').dataset.col,'actions');assert.equal(button.textContent,'');
+ assert.equal(button.dataset.icon,t.status==='running'?'stop':'play');assert.ok(button.querySelector('svg'));
+ assert.match(button.getAttribute('aria-label'),new RegExp('Alpha.*Column Goal.*T-'+t.seq));
+ assert.ok(button.getAttribute('title'));
+}
+function bulkIcons(root) {
+ for(const action of ['start','stop']) {
+  const b=root.querySelector(`[data-action="bulk-execution"][data-execution-action="${action}"]`);
+  assert.ok(b);assert.equal(b.textContent,'');assert.ok(b.querySelector('svg'));
+  assert.match(b.getAttribute('title'),action==='start'?/전체 시작/:/전체 종료/);
+ }
+}
+bulkIcons($('#project-operations'));
+// Exercise the real delegated handlers and execution request ownership, including busy UI.
+const posts=[];let release;
+globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,json:async()=>({project:'A',generation:1000})};};
+for(const id of ['ready','running']) {
+ const button=$(`#board tr[data-task="A/g/${id}"] [data-action="task-execution"]`);button.click();await flush();
+ const pending=$(`#board tr[data-task="A/g/${id}"] [data-action="task-execution"]`);
+ assert.ok(pending.hasAttribute('disabled'));assert.equal(pending.getAttribute('aria-busy'),'true');assert.equal(pending.textContent,'');
+ assert.equal(posts.at(-1).path,'/execution?project=A');assert.equal(posts.at(-1).body.target,'g/'+id);
+ assert.equal(posts.at(-1).body.action,id==='ready'?'start':'stop');assert.equal(posts.at(-1).body.scope,'task');
+ assert.equal(posts.at(-1).body.expected_generation,1000);release();await flush();
+ assert.ok(run('state.selected')==='','command opened row');
+}
+assert.equal(posts.length,2);
+await move('/tasks?project=A&view=goals');await flush();headers('#goal-board',['Task','상태','']);
+bulkIcons($('#goal-board tr.group'));
+assert.ok($('#goal-board td[data-col="status"] .badge'));assert.equal($('#goal-board td[data-col="status"] [data-action]'),null);
+await move('/tasks?project=A&view=graph');await flush();
+for(const b of all('.graph-label [data-action="bulk-execution"]'))assert.ok(b.textContent.includes('전체'));
+const detail=document.createElement('div');detail.innerHTML=V.detailFacts(rows[0]);
+assert.equal(detail.querySelector('[data-action="task-execution"]').textContent,'종료');
+const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
+assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
+await move('/projects');await flush();bulkIcons($('.project-table'));
+await move('/done?project=A');await flush();headers('.done-table',['Goal','Task','Attempt','Commit','완료']);
+assert.equal($('.done-table td[data-col="task"]').children[0].textContent,'T-530');assert.equal($('.done-table .project-origin'),null);
+const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
+assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
+assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
+console.log('PASS board columns: real console.js status/Goal/done headers; ID before title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons only in tables/toolbar, text in detail/graph; contract 0 until action cell; project search');

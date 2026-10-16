@@ -79,6 +79,8 @@ export const icons = {
  bell: icon('<path d="M8 2.3a3.6 3.6 0 0 1 3.6 3.6v2.1l1.1 1.7H3.3l1.1-1.7V5.9A3.6 3.6 0 0 1 8 2.3z"/><path d="M6.6 12.2a1.4 1.4 0 0 0 2.8 0"/>'),
  expand: icon('<path d="M9.2 2.4h4.4V6.8M6.8 13.6H2.4V9.2M13.6 2.4 9.4 6.6M2.4 13.6l4.2-4.2"/>'),
  close: icon('<path d="M4 4l8 8M12 4 4 12"/>'),
+ play: icon('<path d="m5 2.5 8 5.5-8 5.5z"/>'),
+ stop: icon('<rect x="3" y="3" width="10" height="10"/>'),
  refresh: icon('<path d="M13 8.2A5 5 0 1 1 11.4 4"/><path d="M13 2.4V5.6H9.8"/>'),
 };
 export const empty = text => `<div class="empty">${esc(text)}</div>`;
@@ -143,7 +145,10 @@ export function goalLabel(goal, withTitle=false) {
 export const taskLink = (task, withTitle=true) => `<button data-task="${esc(taskKey(task))}" title="${esc(taskLabel(task))}">${esc(taskLabel(task,withTitle))}</button>`;
 const clipped = (text, cls='') => `<span class="clip ${cls}" title="${esc(text)}"${cls==='full-title'?' tabindex="0"':''}>${esc(text)}</span>`;
 function goalCell(t) {
- return `${clipped(t.goal_title,'full-title')}<small class="goal-number"><span class="mono clip" title="${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}">${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}</span>${t.closed?badge('closed'):''}</small>`;
+ return `<small class="goal-number"><span class="mono clip" title="${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}">${esc(goalLabel({seq:t.goal_seq,id:t.goal}))}</span>${t.closed?badge('closed'):''}</small>${clipped(t.goal_title,'full-title')}`;
+}
+function taskCell(t) {
+ return `<small class="mono muted">${esc(taskLabel(t,false))}</small>${clipped(t.title,'full-title')}`;
 }
 export function boardTable() {
  return tableFrame('board','board')+'<div id="board-empty" class="empty" hidden>Task가 없습니다.</div>';
@@ -158,7 +163,7 @@ function heldRun(t,control,engine) {
  return t.status==='running' && (engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t))));
 }
 function untilButton(t,control,engine) {
- if(t.execution)return taskExecution(t);
+ if(t.execution)return taskExecution(t,true);
  if(taskEnded(t))return '';
  if(t.readonly)return '';
  t={...t,project:''};
@@ -168,33 +173,34 @@ function untilButton(t,control,engine) {
  const icon=t.status==='running' && !heldRun(t,control,engine)?'❚❚':'▶|';
  return `<button class="icon-btn until" data-action="run-until" data-target="${esc(key)}" data-seq="${t.seq}" aria-label="${label}" aria-pressed="${pressed}" title="${esc(title)}">${icon}</button>`;
 }
-export function taskExecution(t) {
+export function taskExecution(t,compact=false) {
  if(!t.execution || taskEnded(t) || t.closed || t.goal.startsWith('theora-'))return '';
  const x=t.execution, action=x.selected?'stop':'start';
  const label=x.stopping?'종료 중…':t.execution_pending?(t.execution_pending==='start'?'시작 요청 중…':'종료 확인 중…'):action==='stop'?'종료':'시작';
  const disabled=x.stopping || t.execution_busy || !t.execution_control?.available || t.status==='blocked' && !x.selected;
  const name=[t.project_name||t.project,t.goal_title||t.goal,taskLabel(t),label].filter(Boolean).join(' · ');
- return `<span class="task-execution"><button type="button" data-action="task-execution" data-execution-key="${esc(taskKey(t))}" data-execution-action="${action}" aria-label="${esc(name)}" title="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 종료합니다. 함께 시작한 선행 Task는 계속합니다.'}" ${disabled?'disabled':''} ${x.stopping||t.execution_pending?'aria-busy="true"':''}>${label}</button>${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
+ return `<span class="task-execution"><button type="button" class="${compact?'execution-icon':''}" ${compact?`data-icon="${action==='start'?'play':'stop'}"`:''} data-action="task-execution" data-execution-key="${esc(taskKey(t))}" data-execution-action="${action}" aria-label="${esc(name)}" title="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 종료합니다. 함께 시작한 선행 Task는 계속합니다.'}" ${disabled?'disabled':''} ${x.stopping||t.execution_pending?'aria-busy="true"':''}>${compact?icons[action==='start'?'play':'stop']:label}</button>${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
 }
-export function bulkExecution(t,auto=false) {
+export function bulkExecution(t,auto=false,compact=false) {
  if(t?.execution_control?.contract!==1)return '';
  const scope=t.execution_scope, label=scope==='goal'?'Goal':'프로젝트';
  const attrs=`data-action="bulk-execution" data-execution-scope="${scope}" data-execution-source="${esc(t.project)}" data-target="${esc(t.goal||'')}"`;
- const button=(action,text,extra='')=>`<button type="button" ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text)}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${t.execution_pending===action?'aria-busy="true"':''} ${extra}>${t.execution_pending===action?(action==='stop'?'종료 확인 중…':'요청 중…'):text}</button>`;
- return `<span class="bulk-execution" aria-label="${esc(t.execution_name)}">${button('start','전체 시작',`title="검색과 무관하게 요청 시점의 ${label} Task 전체와 필요한 미완료 선행을 시작합니다."`)}${button('stop','전체 종료',`title="이 ${label}의 Task 전체를 종료합니다.${scope==='project'?' 자동시작도 OFF로 바꿉니다.':''}"`)}${auto?button('auto','자동시작 '+(t.execution_control.auto_start?'ON':'OFF'),`aria-pressed="${!!t.execution_control.auto_start}" title="기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)"`):''}${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
+ const button=(action,text,extra='')=>`<button type="button" class="${compact&&action!=='auto'?'execution-icon':''}" ${compact&&action!=='auto'?`data-icon="${action==='start'?'play':'stop'}"`:''} ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text)}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${t.execution_pending===action?'aria-busy="true"':''} ${extra}>${compact&&action!=='auto'?icons[action==='start'?'play':'stop']:t.execution_pending===action?(action==='stop'?'종료 확인 중…':'요청 중…'):text}</button>`;
+ return `<span class="bulk-execution" aria-label="${esc(t.execution_name)}">${button('start','전체 시작',`title="전체 시작 · 검색과 무관하게 요청 시점의 ${label} Task 전체와 필요한 미완료 선행을 시작합니다."`)}${button('stop','전체 종료',`title="전체 종료 · 이 ${label}의 Task 전체를 종료합니다.${scope==='project'?' 자동시작도 OFF로 바꿉니다.':''}"`)}${auto?button('auto','자동시작 '+(t.execution_control.auto_start?'ON':'OFF'),`aria-pressed="${!!t.execution_control.auto_start}" title="기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)"`):''}${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
 }
 function executionHint(t,tasks=[]) {
  const x=t.execution;
  if(x.stopping)return '종료 중 · 중단·정리 확인 대기';
  if(x.active)return `${t.stage||'실행 중'} · r${t.round}`;
  if(t.status==='blocked')return (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
+ if(t.waits?.length)return '파일 대기: '+t.waits.join(', ');
  const waiting=x.selected?'실행 대기':'시작 대기';
  const deps=(t.deps||[]).map(id=>refLabel(tasks.find(dep=>dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)),t)||id).join(', ');
  return t.status==='paused'?'paused · '+waiting:waiting+(t.status==='pending'?' · 선행 대기: '+deps:'');
 }
 export function taskRow(t, tasks, control={}, engine='running') {
  const hint=taskHint(t,tasks,control,engine);
- return `<td data-col="goal">${goalCell(t)}</td><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}${t.project_name?clipped(t.project_name,'subtext project-origin'):''}</td><td data-col="status"><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(hint,'subtext')}</span>${untilButton(t,control,engine)}</span></td><td data-col="attempt" class="mono">${t.attempt}</td><td data-col="touches" class="mono muted">${clipped((t.touches||[]).join(', '))}</td><td data-col="updated" class="muted" title="${esc(stamp(t.updated_at))}">${relative(t.updated_at)}</td>`;
+ return `<td data-col="goal">${goalCell(t)}</td><td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="stage"><span class="run-task-status">${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${clipped(hint,'subtext')}</span></td><td data-col="actions">${untilButton(t,control,engine)}</td>`;
 }
 function refLabel(dep, t) {
  if(!dep)return '';
@@ -209,7 +215,7 @@ function taskHint(t, tasks, control={}, engine='running') {
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${t.stage || 'stage 대기'} · r${t.round}`;
  const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)),t)||id).join(', ');
- if (t.status==='pending') hint = '대기: '+refs(t.deps||[]);
+ if (t.status==='pending') hint = '선행 대기: '+refs(t.deps||[]);
  if (t.status==='ready' && t.waits?.length) hint = '파일 대기: '+refs(t.waits);
  return hint;
 }
@@ -229,14 +235,14 @@ export function goalGroup(g,folded,goals=[],goalPending=null) {
  const chip=g.stopped?'<span class="chip">종료됨</span>':'';
  const pending=goalPending?.goal===g.id?goalPending.action:'', start=pending?pending==='goal-start':g.stopped;
  const label=pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료');
- const action=g.execution?.contract===1?(['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui)):g.readonly || ['done','closed'].includes(g.status)?'':`<button class="goal-stop ${start?'btn-accent':''}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${label}</button>`;
+ const action=g.execution?.contract===1?(['done','closed'].includes(g.status)?'':bulkExecution(g.execution_ui,false,true)):g.readonly || ['done','closed'].includes(g.status)?'':`<button class="goal-stop execution-icon ${start?'btn-accent':''}" aria-label="${esc([g.project_name,goalLabel(g,true),label].filter(Boolean).join(' · '))}" data-icon="${start?'play':'stop'}" data-action="goal-${start?'start':'stop'}" data-goal="${esc(g.id)}" ${pending?'disabled aria-busy="true"':''} title="${start?'이 Goal의 새 Task를 시작합니다.':'이 Goal의 새 Task를 시작하지 않습니다. 진행 중인 attempt는 끝까지 갑니다.'}">${icons[start?'play':'stop']}</button>`;
  return `<tr class="group"><td colspan="${columnCount('goals')}"><div class="goal-group-actions"><button data-goal-group="${esc(goalKey(g))}" aria-expanded="${!folded}"><span>${folded?'▸':'▾'}</span><strong class="clip">${esc([g.project_name,goalLabel(g,true)].filter(Boolean).join(' · '))}</strong>${goalWaitChips(g.waits_for,goals.filter(peer=>peer.project===g.project),'선행 G-','파일 대기 G-')}${badge(g.status)}${chip}<span class="count">${g.done}/${g.total}</span></button>${action}</div></td></tr>`;
 }
 export function finishedGoals(count,folded) {
  return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="@finished" aria-expanded="${!folded}">${folded?'▸':'▾'} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
 }
 export function goalTaskRow(t,tasks,control={},engine='running') {
- return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}</td><td data-col="status"><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span>${untilButton(t,control,engine)}</span></td></tr>`;
+ return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="status"><span class="run-task-status"><span>${t.status==='blocked'?'<span class="blocked-mark">!</span>':''}${badge(t.status)}${clipped(taskHint(t,tasks,control,engine),'subtext')}</span></span></td><td data-col="actions">${untilButton(t,control,engine)}</td></tr>`;
 }
 export function taskMatches(t,q) {
  return `${t.project_name||''} ${t.goal} ${t.goal_title||''} ${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
@@ -358,7 +364,7 @@ const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.g
 export function projects(d) {
  const rows=d.projects.map(p=>{
   const {done,total}=projectProgress({goals:d.goals.filter(g=>g.project===p.id)});
-  return `<tr><td><a href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td><td>${p.error?'—':`${done}/${total} <small>${total?Math.round(done/total*100):0}%</small>`}</td><td>${p.counts?.running??'—'}</td><td>${p.counts?p.counts.pending+p.counts.ready:'—'}</td><td><button data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui)}</td></tr>`;
+  return `<tr><td><a href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td><td>${p.error?'—':`${done}/${total} <small>${total?Math.round(done/total*100):0}%</small>`}</td><td>${p.counts?.running??'—'}</td><td>${p.counts?p.counts.pending+p.counts.ready:'—'}</td><td><button data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</td></tr>`;
  }).join('');
  const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.contract===1);
  return `${bulk?'<div class="table-scroll" tabindex="0" aria-label="프로젝트 표 가로 스크롤">':''}<table class="project-table${bulk?' bulk-project-table':''}"><thead><tr><th>프로젝트</th><th>경로</th><th>진행</th><th>실행</th><th>대기</th><th>상세</th></tr></thead><tbody>${rows}</tbody></table>${bulk?'</div>':''}`;
@@ -378,7 +384,7 @@ export function goalIssueCard(g) {
 }
 export function doneTable(data) {
  const start=data.rows.length?(data.page-1)*50+1:0, end=data.rows.length?start+data.rows.length-1:0;
- const row=t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="goal">${goalCell(t)}</td><td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}</td><td data-col="title" class="task-title">${clipped(t.title,'full-title')}${badge('done')}${t.project_name?clipped(t.project_name,'subtext project-origin'):''}</td><td data-col="attempt" class="mono">${t.attempt??'—'}</td><td data-col="commit" class="mono" title="${esc(t.merged_commit||'—')}">${esc((t.merged_commit||'').slice(0,12)||'—')}</td><td data-col="completed" class="muted" title="${esc(stamp(t.updated_at))}">${esc(doneTime(t.updated_at))}</td></tr>`;
+ const row=t=>`<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button"><td data-col="goal">${goalCell(t)}</td><td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="attempt" class="mono">${t.attempt??'—'}</td><td data-col="commit" class="mono" title="${esc(t.merged_commit||'—')}">${esc((t.merged_commit||'').slice(0,12)||'—')}</td><td data-col="completed" class="muted" title="${esc(stamp(t.updated_at))}">${esc(doneTime(t.updated_at))}</td></tr>`;
  const rows=data.groups?.length?data.groups.map(g=>`<tr class="group"><td colspan="${columnCount('done')}">${esc(g.project_name)} · ${esc(goalLabel({id:g.goal,seq:g.rows[0]?.goal_seq}))} · ${esc(g.goal_title)}</td></tr>`+g.rows.map(row).join('')).join(''):data.rows.map(row).join('');
  return `${data.rows.length?tableFrame('done','',rows):empty('완료한 Task가 없습니다.')}<div class="pager"><button id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total}</span><button id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }

@@ -44,20 +44,20 @@ async function checkDOM(source,width) {
  };
  function action(id,want,disabled=false) {
   const b=button(id);check(b,'missing button '+id);check(b.dataset.executionAction===want,'wrong action '+id);check(b.disabled===disabled,'disabled '+id);
-  check(b.getAttribute('aria-label').includes(row(id).querySelector('td[data-col="id"]').textContent.trim()),'missing target name '+id);
+  check(b.getAttribute('aria-label').includes(row(id).querySelector('td[data-col="task"] small').textContent.trim()),'missing target name '+id);
  }
  for(const [id,want,disabled] of [['matrix/pauseoff','start'],['matrix/pauseon','stop'],['g/a','start'],['matrix/readyon','stop'],['g/b','start'],['matrix/pendingon','stop'],['matrix/stopping','start',true],['matrix/blocked','start',true]])action(id,want,!!disabled);
  check(row('matrix/pauseoff').closest('tbody') && !row('matrix/pauseoff').hidden,'paused task omitted');
- check(button('matrix/stopping').textContent.includes('종료 중'),'stopping labeled completed');
+ check(button('matrix/stopping').getAttribute('aria-label').includes('종료 중'),'stopping labeled completed');
  check(!all('[data-action="run-until"]').length,'until remains in contract 1');
  check(!all('#engine-actions [data-action^="run-"]').length,'old global run control remains');
  const table=$('#board'),wrap=table.closest('.table-scroll');
- const handle=table.querySelector('[data-size="status"]');handle.focus();
+ const handle=table.querySelector('[data-size="stage"]');handle.focus();
  handle.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'ArrowRight',bubbles:true}));
  handle.dispatchEvent(new (w().KeyboardEvent)('keyup',{key:'ArrowRight',bubbles:true}));
- const saved=w().localStorage.getItem('theora.table.board'),column=table.querySelector('col[data-col="status"]').getAttribute('width');
+ const saved=w().localStorage.getItem('theora.table.board'),column=table.querySelector('col[data-col="stage"]').getAttribute('width');
  const scrollWidth=wrap.scrollWidth,clientWidth=wrap.clientWidth;
- if(width<1400){check(scrollWidth>clientWidth,'narrow table does not preserve columns');wrap.scrollLeft=scrollWidth;check(wrap.scrollLeft>0,'narrow table cannot scroll');}
+ if(width<570){check(scrollWidth>clientWidth,'narrow table does not preserve columns');wrap.scrollLeft=scrollWidth;check(wrap.scrollLeft>0,'narrow table cannot scroll');}
  check(saved,'column width not saved');
  const target=row('g/b');target.focus();target.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));
  await wait(()=>$('#detail-facts h2'));
@@ -72,14 +72,14 @@ async function checkDOM(source,width) {
  // Native button semantics with synthetic keyboard/click and touch/click events.
  const start=button('g/b');start.scrollIntoView({block:'center',inline:'center'});start.focus();
  check(d().activeElement===start && w().getComputedStyle(start).outlineStyle!=='none','button focus invisible');
- const box=start.getBoundingClientRect();check(box.width>0 && box.height>=36 && box.left>=0 && box.right<=w().innerWidth,'start button is clipped or unreachable');
+ const box=start.getBoundingClientRect();check(box.width===32 && box.height===32 && box.left>=0 && box.right<=w().innerWidth,'start button is clipped or unreachable');
  start.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));start.click();
  await wait(()=>button('g/b')?.dataset.executionAction==='stop'&&!button('g/b').disabled);
  check($('#detail').hidden,'Task command also opened row');
  check(writes.length===1 && writes[0].body.project===source && new URL(writes[0].path,w().location).searchParams.get('project')===source,'command source mismatch');
  check(writes[0].body.scope==='task' && writes[0].body.target==='g/b' && Number.isInteger(writes[0].body.expected_generation),'command target/generation mismatch');
  check(button('g/a').dataset.executionAction==='stop','start did not select prerequisite');
- check($('#board')===table && table.querySelector('col[data-col="status"]').getAttribute('width')===column && w().localStorage.getItem('theora.table.board')===saved,'command reset table widths');
+ check($('#board')===table && table.querySelector('col[data-col="stage"]').getAttribute('width')===column && w().localStorage.getItem('theora.table.board')===saved,'command reset table widths');
  const stop=button('g/b');stop.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));stop.click();
  await wait(()=>button('g/b')?.dataset.executionAction==='start'&&!button('g/b').disabled);
  check(button('g/a').dataset.executionAction==='stop','Task stop deselected prerequisite');
@@ -90,7 +90,7 @@ async function checkDOM(source,width) {
  // A real stopping response is not completion; poll the addressed source.
  button('matrix/active').click();
  await wait(()=>button('matrix/active')?.disabled && reads.some(p=>p.startsWith('/api/task/matrix/active?project='+source)));
- check(button('matrix/active').textContent.includes('종료'),'missing stop progress');
+ check(button('matrix/active').getAttribute('aria-label').includes('종료'),'missing stop progress');
  await original('/fixture/finish');
  await wait(()=>!button('matrix/active')?.disabled && button('matrix/active')?.dataset.executionAction==='start');
  check(row('matrix/active').textContent.includes('paused'),'actual stop did not display paused');
@@ -152,7 +152,7 @@ async function checkBulkDOM(source,width) {
   check(button && !button.disabled,'bulk button unavailable');
   button.scrollIntoView({block:'center',inline:'center'});button.focus();
   check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
-  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=(button.closest('#filters')?32:36),'bulk button clipped');
+  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=(button.classList.contains('execution-icon')||button.closest('#filters')?32:36),'bulk button clipped');
   const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
   button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
   button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();
@@ -190,7 +190,7 @@ async function checkBulkDOM(source,width) {
  await click(project('auto'));await wait(()=>idle() && project('auto').textContent.includes('ON'));
  check(writes.at(-1).body.enabled===true,'auto request lost enabled');
  await click(project('stop'));await wait(()=>project('stop')?.disabled && reads.some(p=>p==='/api/project-board?project='+source));
- check(project('stop').textContent.includes('종료 확인'),'bulk stop declared completed early');
+ check(project('stop').getAttribute('aria-busy')==='true','bulk stop declared completed early');
  await original('/fixture/finish');await wait(()=>idle() && project('auto').textContent.includes('OFF'));
  snapshot=await data();check(snapshot.execution[source].auto_start===false && snapshot.goal_tasks.filter(t=>!t.goal.startsWith('theora-')).every(t=>!t.execution.selected),'project stop did not clear auto/selection');
  // Existing Goal headings and Goal detail each expose separate start/stop.

@@ -21,7 +21,7 @@ const code=(await read('console/console.js')).replace(/^import .*;\r?\n/gm,'');
 const html=await read('console/index.html');
 const attrName=name=>name.replace(/-([a-z])/g,(_,c)=>c.toUpperCase());
 class Element {
- constructor(tag='div'){this.tag=tag;this.style={};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this._text='';this._html='';this.handlers={};}
+ constructor(tag='div'){this.tag=tag;this.style={};this.attrs={};this.dataset={};this.children=[];this.hidden=false;this.value='';this.scrollTop=0;this.scrollHeight=0;this.clientHeight=100;this.clientWidth=1168;this._text='';this._html='';this.handlers={};}
  get id(){return this.attrs.id||'';} set id(x){this.attrs.id=x;}
  get className(){return this.attrs.class||'';} set className(x){this.attrs.class=x;}
  get classList(){return {contains:c=>this.className.split(' ').includes(c),add:c=>this.classList.toggle(c,true),remove:c=>this.classList.toggle(c,false),toggle:(c,on)=>{const set=new Set(this.className.split(' ').filter(Boolean));on??=!set.has(c);on?set.add(c):set.delete(c);this.className=[...set].join(' ');return on;}};}
@@ -70,6 +70,7 @@ function parse(text,root){
 const body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},windowHandlers={};
 const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s),createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
+document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}}};
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
 const entries=[location.href];let position=0;
@@ -266,7 +267,7 @@ async function checkViews() {
    assert.equal($('project-filter').value,scope);assert.equal($('search').value,q);
    assert.equal(run('state.snapshot.engine.state'),'stopped');assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.counts.ready'),1);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);
    for(const status of ['ready','blocked'])assert.equal(document.querySelector(`[data-count="${status}"] strong`).textContent,String(expected.filter(k=>rows.find(t=>V.taskKey(t)===k).status===status).length));
-   for(const key of expected)assert.ok($('content').textContent.includes(projects.find(p=>p.id===key.split('/')[0]).name),'project origin visible');
+   for(const key of expected)assert.equal($('content').textContent.includes(projects.find(p=>p.id===key.split('/')[0]).name),view!=='status','project names appear in group headings, not Task table cells');
   }
  }
  for(const [i,t] of rows.entries())[t.title,t.goal_title,goals[i].title]=labels[i];

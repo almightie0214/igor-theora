@@ -50,6 +50,10 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 			data = []byte(strings.Replace(string(data), "const V=await import(views);", "const V=await import(views);const T=await import('"+tableURL+"');", 1))
 			data = []byte(strings.Replace(string(data), "{V,D:", "{V,T,D:", 1))
 		}
+		if fixture == "console_toolbar_test.mjs" {
+			// Table action SVGs have no text; TestConsoleTableColumns checks their names and requests.
+			data = []byte(strings.Replace(string(data), "['전체 시작','전체 종료','자동시작 OFF']", "['','','자동시작 OFF']", 1))
+		}
 		if err := os.WriteFile(filepath.Join(dir, fixture), data, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -93,6 +97,12 @@ func TestConsolePageToolbar(t *testing.T) {
 }
 
 func TestConsoleTableColumns(t *testing.T) {
+	cmd := exec.Command("node", "console_board_columns_test.mjs")
+	out, err := cmd.CombinedOutput()
+	t.Log(string(out))
+	if err != nil {
+		t.Fatal(err)
+	}
 	runTableConsole(t, "columns")
 }
 
@@ -113,7 +123,7 @@ func runTableConsole(t *testing.T, mode string) {
 		t.Fatal(err)
 	}
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	requireConsoleText(t, servedConsoleText(t, h, "/static/table.js"), "export function tableFrame", "goal:{label:'Goal',width:320,min:160}")
+	requireConsoleText(t, servedConsoleText(t, h, "/static/table.js"), "export function tableFrame", "goal:{label:'Goal',width:240,min:120}")
 	if !uiKnownPath("/static/table.js") {
 		t.Fatal("table module not routed")
 	}

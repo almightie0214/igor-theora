@@ -46,7 +46,7 @@ function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[sourc
 }
 function projectOperations() {
  const box=$('project-operations'), p=state.projects.find(p=>p.id===state.project);
- const html=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true):'';
+ const html=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true,true):'';
  box.hidden=!html;
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
@@ -279,7 +279,7 @@ function restartToasts(engine) {
 function paintIcons(){for(const el of document.querySelectorAll('[data-icon]'))el.innerHTML=V.icons[el.dataset.icon]||'';}
 function boardColumns(){return V.columnCount('board');}
 function markSelected(){
- paintScope();
+ tableSizing.layout();paintScope();
  for(const tr of document.querySelectorAll('tr[data-task],.graph-node[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
  for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
 }

@@ -41,7 +41,7 @@ func TestConsoleNarrowTables(t *testing.T) {
 	requireConsoleText(t, a["console.css"], ".table-scroll{width:100%;max-width:100%;min-width:0;overflow-x:auto", "touch-action:pan-x pan-y")
 	requireConsoleText(t, a["console.js"], "return V.columnCount('board')", "cell.colSpan=boardColumns()", "V.groupRow(status,tasks.length,collapsed,boardColumns())")
 	row := consoleTextSection(t, a["views.js"], "export function taskRow", "export function detailFacts")
-	requireConsoleText(t, row, `data-col="goal"`, `data-col="attempt"`, `data-col="touches"`, `data-col="updated"`)
+	requireConsoleText(t, row, `data-col="goal"`, `data-col="task"`, `data-col="stage"`, `data-col="actions"`)
 	done := consoleTextSection(t, a["views.js"], "export function doneTable", "export function usageSummary")
 	requireConsoleText(t, done, "tableFrame('done','',rows)", `data-col="attempt"`, `data-col="commit"`, `data-col="completed"`)
 	for _, old := range []string{"narrow-hide", "col-extra", "detail-only", ".task-table th:nth-child", ".task-table th:first-child"} {
@@ -55,7 +55,7 @@ func TestConsoleSmallFixes(t *testing.T) {
 	t.Parallel()
 	a := polishAssets(t)
 	done := consoleTextSection(t, a["views.js"], "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, `<td data-col="id" class="mono muted">${clipped(taskLabel(t,false))}`)
+	requireConsoleText(t, done, `<td data-col="task" class="task-title">${taskCell(t)}`)
 	if strings.Contains(done, "taskLink(") {
 		t.Fatal("done ID must not be a button")
 	}

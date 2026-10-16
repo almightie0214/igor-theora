@@ -18,11 +18,11 @@ func TestConsoleLabelsUseSeq(t *testing.T) {
 	labels := consoleTextSection(t, views, "export function taskLabel", "export const taskLink")
 	requireConsoleText(t, labels, "`T-${task.seq}`", "`G-${goal.seq}`", "`${number} | ${task.title}`", "`${number} | ${goal.title}`")
 	row := consoleTextSection(t, views, "export function taskRow", "export function detailFacts")
-	requireConsoleText(t, row, "goalCell(t)", "taskLabel(t,false)", "taskLabel(dep,false)", "dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)", "refLabel(", "'대기: '")
+	requireConsoleText(t, row, "goalCell(t)", "taskCell(t)", "taskLabel(dep,false)", "dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)", "refLabel(", "'선행 대기: '")
 	facts := consoleTextSection(t, views, "export function detailFacts", "export function eventChip")
 	requireConsoleText(t, facts, "goalLabel({seq:task.goal_seq,id:task.goal})", "taskLabel(task)", "attempt ${task.attempt??'—'}", "'재시도'")
 	done := consoleTextSection(t, views, "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, "goalCell(t)", "clipped(taskLabel(t,false))")
+	requireConsoleText(t, done, "goalCell(t)", "taskCell(t)")
 	requireConsoleText(t, views, "goalLabel(g,true)")
 	requireConsoleText(t, js, "V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})", "d.tasks.find(t=>t.goal===n.goal && t.id===n.task)", "V.detailFacts(task)")
 	for _, old := range []string{"${V.esc(n.goal+'/'+n.task)}</span>", "${V.esc(V.taskKey(task))}</small>", "${esc(t.goal)}</small>", "${esc(t.id)}</td>"} {
@@ -60,7 +60,7 @@ func TestBoardTableMarkup(t *testing.T) {
 	if strings.Count(frame, "<table") != 1 {
 		t.Fatal("shared frame must have exactly one table")
 	}
-	requireConsoleText(t, frame, "board:['goal','id','title','status','attempt','touches','updated']", "<tbody>${rows}</tbody>")
+	requireConsoleText(t, frame, "board:['goal','task','stage','actions']", "<tbody>${rows}</tbody>")
 	board := consoleTextSection(t, js, "function board()", "async function view")
 	requireConsoleText(t, board, "V.boardTable()", "['blocked','running','ready','pending']", "document.createElement('tr')", "group.className='group'", "group.hidden=!tasks.length", "row.hidden=collapsed", "V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state)")
 	requireConsoleText(t, views, `data-group="${status}"`, "aria-expanded", "'▸':'▾'", "blocked-mark", "clip ${cls}", `title="${esc(text)}"`)

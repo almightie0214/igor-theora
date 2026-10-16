@@ -11,7 +11,7 @@ const moduleURL=text=>'data:text/javascript;base64,'+Buffer.from(text).toString(
 const tableURL=moduleURL(await read('table.js'));
 const T=await import(tableURL);
 const V=await import(moduleURL((await read('views.js')).replace("'./table.js'",JSON.stringify(tableURL)).replace("'./graph.js'",JSON.stringify(moduleURL(await read('graph.js'))))));
-const expected={board:['goal','id','title','status','attempt','touches','updated'],goals:['id','title','status'],done:['goal','id','title','attempt','commit','completed']};
+const expected={board:['goal','task','stage','actions'],goals:['task','status','actions'],done:['goal','task','attempt','commit','completed']};
 const task={project:'A',goal:'g',id:'t',seq:4,goal_seq:3,title:'Full <title> & text',goal_title:'Full Goal title',status:'done',attempt:0,touches:[],merged_commit:'0123456789abcdef',updated_at:'2026-10-15T12:00:00Z'};
 const ids=markup=>[...markup.matchAll(/<td data-col="([^"]+)"/g)].map(m=>m[1]);
 for(const [screen,keys] of Object.entries(expected)) {
@@ -19,17 +19,17 @@ for(const [screen,keys] of Object.entries(expected)) {
  const frame=screen==='board'?V.boardTable():screen==='goals'?V.goalBoardTable():V.doneTable({rows:[task],page:1,total:1});
  assert.equal((frame.match(/<table[ >]/g)||[]).length,1);
  assert.deepEqual([...frame.matchAll(/<th scope="col" data-col="([^"]+)"/g)].map(m=>m[1]),keys);
- for(const key of keys)assert.ok(frame.includes(`<col data-col="${key}"${key==='title'?'':` width="${T.columns[key].width}"`}>`));
- assert.ok(frame.includes(`<table width="${keys.reduce((n,key)=>n+T.columns[key].width,0)}"`));
+ for(const key of keys)assert.ok(frame.includes(`<col data-col="${key}"${key==='task'?'':` width="${T.columns[key].width}"`}>`));
+ assert.ok(frame.includes(`data-table="${screen}"`));assert.ok(!frame.includes('style='),'CSP blocks inline style attributes');
  assert.ok(frame.includes('class="table-scroll" tabindex="0"'));
 }
-assert.equal(T.columns.goal.width,320);
+assert.equal(T.columns.goal.width,240);
 assert.deepEqual(ids(V.taskRow(task,[task])),expected.board);
 assert.deepEqual(ids(V.goalTaskRow(task,[task])),expected.goals);
 assert.deepEqual(ids(V.doneTable({rows:[task],page:1,total:1})),expected.done);
 assert.match(V.taskRow(task,[task]),/Full &lt;title&gt; &amp; text/);
 for(const folded of [true,false]) {
- assert.match(V.groupRow('pending',2,folded,T.columnCount('board')),/colspan="7"/);
+ assert.match(V.groupRow('pending',2,folded,T.columnCount('board')),/colspan="4"/);
  assert.ok(V.groupRow('pending',2,folded,7).includes(`aria-expanded="${!folded}"`));
  const g={project:'A',id:'g',seq:3,title:'Goal',done:0,total:2,status:'open'};
  for(const row of [V.goalGroup(g,folded),V.finishedGoals(1,folded)]) {
@@ -38,9 +38,9 @@ for(const folded of [true,false]) {
 }
 assert.doesNotMatch(V.doneTable({rows:[],page:1,total:0}),/<table/);
 assert.match(V.doneTable({rows:[],page:1,total:0}),/0–0 \/ 0/);
-console.log('Column contracts: board 7 / Goal 3 / done 6; Goal 320px; row IDs, widths, colspan, folds, escaping, empty page OK');
+console.log('Column contracts: board 4 / Goal 3 / done 5; Goal 240px; row IDs, widths, colspan, folds, escaping, empty page OK');
 for(const screen of ['board','goals','done']) {
- const keys=T.screens[screen==='done'?'done':'board'];
+ const keys=screen==='done'?['goal','attempt','commit','completed']:['goal','stage','status'];
  for(const id of keys) {
   const load=value=>T.readWidths(screen,{getItem:()=>JSON.stringify({[id]:value,unknown:400})});
   for(const value of [T.columns[id].min,T.maxWidth])assert.equal(load(value)[id],value);
@@ -50,11 +50,29 @@ for(const screen of ['board','goals','done']) {
  assert.deepEqual(T.readWidths(screen,{getItem(){throw new Error('disabled');}}),{});
 }
 Object.defineProperty(globalThis,'localStorage',{configurable:true,get(){throw new Error('denied getter');}});
-assert.deepEqual(T.readWidths('board'),{});assert.match(T.tableFrame('board','board'),/width="320"/);
+assert.deepEqual(T.readWidths('board'),{});assert.match(T.tableFrame('board','board'),/width="240"/);
 delete globalThis.localStorage;
 assert.equal(T.storageKey('board'),T.storageKey('goals'));assert.notEqual(T.storageKey('board'),T.storageKey('done'));
 console.log('Sizing validation PASS: every column min/max, invalid numbers/types, unknown IDs, damaged JSON, storage getter/read exceptions, independent keys');
 
+const sum=values=>Object.values(values).reduce((n,v)=>n+v,0);
+for(const screen of ['board','goals','done']) {
+ const saved={goal:300,stage:320,status:240,attempt:90,commit:150,completed:120}, original=JSON.stringify(saved);
+ for(const area of [1168,620,577,390]) {
+  const values=T.fitWidths(screen,area,saved),minimum=T.screens[screen].reduce((n,id)=>n+T.columns[id].min,0);
+  assert.ok(Math.abs(sum(values)-Math.max(area,minimum))<0.001);
+  for(const id of T.screens[screen])assert.ok(values[id]>=T.columns[id].min);
+  assert.equal(JSON.stringify(saved),original,'layout changed preferences');
+ }
+ assert.equal(sum(T.fitWidths(screen,1168)),1168);
+ const values=T.fitWidths(screen,1168), id=screen==='goals'?'status':'goal';
+ const limit=T.resizeLimit(screen,1168,values,id);
+ assert.equal(limit,Math.min(1600,1168-200-Object.entries(values).filter(([key])=>key!==id&&key!=='task').reduce((n,[,v])=>n+v,0)));
+ assert.equal(T.resizeLimit(screen,300,T.fitWidths(screen,300),id),T.columns[id].min);
+}
+const scaled=T.fitWidths('board',620);assert.ok(Math.abs(scaled.goal/scaled.stage-1)<0.001);
+assert.deepEqual(T.readWidths('board',{getItem:()=>JSON.stringify({id:70,title:500,touches:100,updated:100,stage:300,status:240})}),{stage:300,status:240});
+console.log('PASS fitWidths: 1168/620/577/minimum-only overflow; proportional shrink; minimums, area limits, immutable preferences, obsolete keys ignored');
 let receiveDOM;
 async function browserDOM(profile,width,url) {
  const args=['--headless','--disable-gpu','--no-sandbox','--no-first-run','--no-default-browser-check','--disable-background-networking','--disable-sync','--force-device-scale-factor=1','--window-size=1600,1100','--user-data-dir='+join(profile,String(width)),url];
@@ -95,8 +113,8 @@ async function checkDOM(width) {
   for(const key of ids){check(visible(table.querySelector('th[data-col="'+key+'"]')),'hidden header '+key);check(visible(table.querySelector('tr[data-task] td[data-col="'+key+'"]')),'hidden cell '+key);}
   for(const cell of table.querySelectorAll('tr.group td'))check(cell.colSpan===ids.length,'group colspan differs');
   const goal=table.querySelector('th[data-col="goal"]');
-  if(goal)check(Math.round(goal.getBoundingClientRect().width)===320,'Goal width changed');
-  check(table.querySelector('th[data-col="title"]').getBoundingClientRect().width>=320,'title below default minimum');
+  if(goal)check(goal.getBoundingClientRect().width>=119,'Goal below minimum');
+  check(table.querySelector('th[data-col="task"]').getBoundingClientRect().width>=199,'Task below minimum');
  }
  function scroll(table,label) {
   const wrap=table.closest('.table-scroll');
@@ -108,8 +126,8 @@ async function checkDOM(width) {
  }
  await wait(()=>$('#board tr[data-task]'));
  let table=$('#board'),row=table.querySelector('tr[data-task]');
- columns(table,['goal','id','title','status','attempt','touches','updated']);
- check(Math.round(table.querySelector('th[data-col="goal"]').getBoundingClientRect().width)===320,'Goal default width not 320px');
+ columns(table,['goal','task','stage','actions']);
+ check(table.querySelector('th[data-col="goal"]').getBoundingClientRect().width>=120,'Goal below minimum');
  const title=row.querySelector('.full-title');title.focus();
  check(document.activeElement===title&&getComputedStyle(title).whiteSpace==='normal'&&title.scrollHeight===title.clientHeight,'keyboard cannot read full Goal title');
  title.blur();title.dispatchEvent(new MouseEvent('mouseover',{bubbles:true}));
@@ -122,17 +140,17 @@ async function checkDOM(width) {
  await unchanged(row,'#board tr[data-task]');check(row.hidden,'refresh lost folded group');
  group.querySelector('[data-group]').click();check(!row.hidden,'status unfold failed');
  row.focus();await unchanged(row,'#board tr[data-task]');check(document.activeElement===row,'status refresh lost focus');
- if(width<1400)scroll(table,'status');
+ if(width<508)scroll(table,'status');
  row.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true}));
  await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
- columns(table,['goal','id','title','status','attempt','touches','updated']);
+ columns(table,['goal','task','stage','actions']);
  check(row.classList.contains('selected'),'status selection absent');
- if(width>=900)scroll(table,'status detail open');
+ if(width>=1400)check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'desktop detail overflow');else if(width>=900)scroll(table,'status detail open');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'status detail did not expand');
  $('#expand').click();$('#close-detail').click();
  check($('#detail').hidden&&$('#board')===table,'status close lost table');
  $('[data-board-view="goals"]').click();await wait(()=>$('#goal-board tr[data-task]'));
- table=$('#goal-board');columns(table,['id','title','status']);
+ table=$('#goal-board');columns(table,['task','status','actions']);
  const goalButton=table.querySelector('[data-goal-group]');goalButton.focus();
  await unchanged(table.querySelector('tbody'),'#goal-board tbody');check(document.activeElement===goalButton,'Goal refresh lost focus');
  goalButton.click();check(!$('#goal-board tr[data-task]'),'Goal fold failed');
@@ -144,12 +162,12 @@ async function checkDOM(width) {
  if(width===390)scroll(table,'goals');
  $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
  table=$('.done-table');row=table.querySelector('tr[data-task]');
- const keys=['goal','id','title','attempt','commit','completed'];columns(table,keys);
+ const keys=['goal','task','attempt','commit','completed'];columns(table,keys);
  row.focus();await unchanged(row,'.done-table tr[data-task]');check(document.activeElement===row,'done refresh lost focus');
- const wrap=table.closest('.table-scroll');if(width<1400)scroll(table,'done closed');
+ const wrap=table.closest('.table-scroll');if(width<570)scroll(table,'done closed');
  const left=wrap.scrollLeft;row.click();await wait(()=>!$('#detail').hidden&&$('#detail-facts h2'));
  check(row.classList.contains('selected'),'selection lost');columns(table,keys);
- if(width>=900)scroll(table,'done detail open');
+ if(width>=1400)check(table.closest('.table-scroll').scrollWidth===table.closest('.table-scroll').clientWidth,'done desktop detail overflow');else if(width>=900)scroll(table,'done detail open');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'detail did not expand');
  // Expanded/phone detail intentionally occupies the viewport; columns remain
  // in the same DOM and become reachable again on restore/close.
@@ -157,7 +175,7 @@ async function checkDOM(width) {
  $('#expand').click();check(!$('#detail').classList.contains('expanded'),'detail did not restore');
  $('#close-detail').click();check($('#detail').hidden,'detail did not close');
  check($('.done-table')===table&&table.querySelector('tr[data-task]')===row,'detail replaced table');
- columns(table,keys);if(width<1400)scroll(table,'done after close');
+ columns(table,keys);if(width<570)scroll(table,'done after close');
  check(wrap.scrollLeft>=left,'detail lost horizontal scroll');
  return metrics;
 }
@@ -204,58 +222,80 @@ async function checkSizing(restore=false) {
  await wait(()=>$('#board tr[data-task]'));listenWarnings();
  if(restore) {
   const present=localStorage.getItem(boardKey)!==null;
-  if(present)check(col('#board','goal')===410 && col('#board','title')===210 && stored(doneKey).goal===380,'reopened profile restored wrong widths');
-  return [{browserRestart:present?'restored 410/210; done 380':'UNVERIFIED: headless profile did not retain storage; same-page reload/rerender verified in preceding run',osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'}];
+  if(present)check(col('#board','goal')===330 && stored(boardKey).status===190 && stored(doneKey).goal===300,'reopened profile restored wrong widths');
+  return [{browserRestart:present?'restored board Goal 330 / status 190; done Goal 300':'UNVERIFIED: headless profile did not retain storage; same-page reload/rerender verified in preceding run',osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'}];
  }
  localStorage.removeItem(boardKey);localStorage.removeItem(doneKey);await reload();
+ check(!h('#board','task')&&!h('#board','actions'),'flexible/action column has a handle');
+ const drawn=id=>$('#board th[data-col="'+id+'"]').getBoundingClientRect().width;
+ const initial={goal:drawn('goal'),task:drawn('task'),stage:drawn('stage'),total:$('#board').getBoundingClientRect().width};
  let el=h('#board','goal'),p=await start(el);
- await mouse('mouseMoved',p.x+90,p.y);check(col('#board','goal')===410,'drag preview');
+ await mouse('mouseMoved',p.x+90,p.y);check(col('#board','goal')===330,'drag preview');
+ check(Math.abs(drawn('task')-(initial.task-90))<1 && drawn('stage')===initial.stage && $('#board').getBoundingClientRect().width===initial.total,'resize changed other fixed columns or table');
  check(localStorage.getItem(boardKey)===null,'drag saved before end');
  await refresh();check(h('#board','goal')===el && el.closest('table').hasAttribute('data-sizing'),'refresh removed active board handle');
  await mouse('mouseReleased',p.x+90,p.y+70);
- check(stored(boardKey).goal===410 && $('#detail').hidden,'drag not saved or opened Task');
- await reload();check(col('#board','goal')===410,'drag reload lost width');
- el=h('#board','title');await press(el,'ArrowRight');check(stored(boardKey).title>=330,'keyboard not saved');const title=stored(boardKey).title;
- check(el.getAttribute('role')==='separator'&&el.getAttribute('aria-orientation')==='vertical'&&Number(el.getAttribute('aria-valuenow'))===title,'separator aria');
- await reload();check(col('#board','title')===title,'keyboard reload lost width');
+ check(stored(boardKey).goal===330 && $('#detail').hidden,'drag not saved or opened Task');
+ await reload();check(col('#board','goal')===330,'drag reload lost width');
+ el=h('#board','stage');await press(el,'ArrowRight');const stage=stored(boardKey).stage;
+ check(stage===250 && Number(el.getAttribute('aria-valuenow'))===stage && el.getAttribute('role')==='separator','keyboard save/aria');
+ await reload();check(col('#board','stage')===stage,'keyboard reload lost width');
  $('[data-board-view="goals"]').click();await wait(()=>$('#goal-board tr[data-task]'));
- check(col('#goal-board','title')===title,'Goal board did not share width');
- await press(h('#goal-board','title'),'Home');check(stored(boardKey).title===160,'minimum key boundary');
- await press(h('#goal-board','title'),'ArrowLeft');check(stored(boardKey).title===160,'minimum clamp');
- await press(h('#goal-board','title'),'End');check(stored(boardKey).title===1600,'maximum key boundary');
- await press(h('#goal-board','title'),'ArrowRight');check(stored(boardKey).title===1600,'maximum clamp');
- await press(h('#goal-board','title'),'Home');await press(h('#goal-board','title'),'ArrowRight',8);
- check(stored(boardKey).title===210,'Shift keyboard step');
- await reload();el=h('#board','goal');const before=localStorage.getItem(boardKey);p=await start(el);
+ await press(h('#goal-board','status'),'Home');check(stored(boardKey).status===140,'minimum key boundary');
+ await press(h('#goal-board','status'),'ArrowLeft');check(stored(boardKey).status===140,'minimum clamp');
+ await press(h('#goal-board','status'),'End');const limit=Number(h('#goal-board','status').getAttribute('aria-valuemax'));
+ check(Math.abs(stored(boardKey).status-limit)<1 && limit<1600,'area maximum key boundary');
+ await press(h('#goal-board','status'),'ArrowRight');check(Math.abs(stored(boardKey).status-limit)<1,'maximum clamp');
+ await press(h('#goal-board','status'),'Home');await press(h('#goal-board','status'),'ArrowRight',8);
+ check(stored(boardKey).status===190 && stored(boardKey).stage===250,'Shift step or hidden stage lost');
+ await reload();check(stored(boardKey).status===190,'board erased hidden status');
+ el=h('#board','goal');const before=localStorage.getItem(boardKey);p=await start(el);
  await mouse('mouseMoved',p.x+40,p.y);await key('keyDown','Escape');await key('keyUp','Escape');await mouse('mouseReleased',p.x+40,p.y+70);
- check(col('#board','goal')===410 && localStorage.getItem(boardKey)===before && $('#detail').hidden,'Escape committed or clicked Task');
- p=await start(el);await mouse('mouseMoved',p.x+60,p.y);
- el.dispatchEvent(new (w().PointerEvent)('pointercancel',{bubbles:true,pointerId:1001}));await mouse('mouseReleased',p.x+60,p.y);
- check(!el.closest('table').hasAttribute('data-sizing') && col('#board','goal')===410 && localStorage.getItem(boardKey)===before,'pointer cancel committed');
- p=await start(el);await mouse('mouseMoved',p.x+30,p.y);el.dispatchEvent(new (w().PointerEvent)('lostpointercapture',{bubbles:true,pointerId:1001}));await mouse('mouseMoved',p.x+31,p.y);await mouse('mouseReleased',p.x+31,p.y);
- check(col('#board','goal')===410 && localStorage.getItem(boardKey)===before,'capture loss committed');
+ check(col('#board','goal')===330 && localStorage.getItem(boardKey)===before && $('#detail').hidden,'Escape committed or clicked Task');
+ for(const event of ['pointercancel','lostpointercapture']) {
+  p=await start(el);await mouse('mouseMoved',p.x+60,p.y);
+  el.dispatchEvent(new (w().PointerEvent)(event,{bubbles:true,pointerId:1001}));await mouse('mouseReleased',p.x+60,p.y);
+  check(!el.closest('table').hasAttribute('data-sizing') && col('#board','goal')===330 && localStorage.getItem(boardKey)===before,event+' committed');
+ }
+ // ResizeObserver defers size changes until either cancellation or confirmation.
+ for(const save of [false,true]) {
+  el=h('#board','goal');p=await start(el);await mouse('mouseMoved',p.x+20,p.y);
+  const preview=el.closest('table').querySelector('col[data-col="goal"]').getAttribute('width');
+  frame.width=900;await wait(()=>w().innerWidth===900);await new Promise(r=>setTimeout(r,100));
+  check(el.closest('table').querySelector('col[data-col="goal"]').getAttribute('width')===preview,'observer changed active gesture');
+  if(save)await mouse('mouseReleased',p.x+20,p.y);else await key('keyDown','Escape');
+  await wait(()=>drawn('goal')<330);check(!save?localStorage.getItem(boardKey)===before:stored(boardKey).goal===350,'resize save/cancel preference');
+  frame.width=1440;await wait(()=>w().innerWidth===1440);await reload();
+ }
+ localStorage.setItem(boardKey,before);await reload();
+ frame.width=900;await wait(()=>w().innerWidth===900);await new Promise(r=>setTimeout(r,100));
+ const scaledGoal=drawn('goal'),scaledStage=drawn('stage'),scaledTask=drawn('task');
+ check(scaledGoal<330,'regression needs scaled preference');
+ el=h('#board','goal');p=await start(el);await mouse('mouseMoved',p.x-30,p.y);await mouse('mouseReleased',p.x-30,p.y);
+ check(Math.abs(drawn('stage')-scaledStage)<1 && Math.abs(drawn('task')-(scaledTask+30))<1,'scaled confirmation moved another fixed column');
+ await refresh();check(Math.abs(drawn('stage')-scaledStage)<1,'refresh moved confirmed fixed column');
+ frame.width=1440;await wait(()=>w().innerWidth===1440);localStorage.setItem(boardKey,before);await reload();
  $('#sidebar a[href="/done"]').click();await wait(()=>$('.done-table tr[data-task]'));
- check(col('.done-table','goal')===320,'done shared board Goal');
+ check(col('.done-table','goal')===240,'done shared board Goal');
  el=h('.done-table','goal');p=await start(el);await mouse('mouseMoved',p.x+50,p.y);
  await refresh(true);check(h('.done-table','goal')===el && el.closest('table').hasAttribute('data-sizing'),'changed done refresh removed active handle');
  check($('.done-table').querySelectorAll('tr[data-task]').length===1,'done redraw not deferred');
  await mouse('mouseReleased',p.x+50,p.y);await wait(()=>$('.done-table').querySelectorAll('tr[data-task]').length===2);
- check(col('.done-table','goal')===370 && stored(doneKey).goal===370 && stored(boardKey).goal===410,'done independent save');
+ check(col('.done-table','goal')===290 && stored(doneKey).goal===290 && stored(boardKey).goal===330,'done independent save');
  check($('#detail').hidden,'resize generated task click');
- await press(h('.done-table','goal'),'ArrowRight');check(stored(doneKey).goal===380,'done keyboard');
- await reload();check(col('#board','goal')===410 && col('#board','title')===210,'board widths changed from done');
+ await press(h('.done-table','goal'),'ArrowRight');check(stored(doneKey).goal===300,'done keyboard');
+ await reload();check(col('#board','goal')===330 && stored(boardKey).status===190,'board widths changed from done');
  const boardSaved=localStorage.getItem(boardKey),doneSaved=localStorage.getItem(doneKey);
- frame.width=390;await wait(()=>w().innerWidth===390);await refresh();check(col('#board','goal')===410,'narrow clamped saved width');
+ frame.width=390;await wait(()=>w().innerWidth===390);await refresh();check(col('#board','goal')===120,'narrow did not shrink to minimum');
  frame.width=1440;await wait(()=>w().innerWidth===1440);await reload();
- check(col('#board','goal')===410 && localStorage.getItem(boardKey)===boardSaved && localStorage.getItem(doneKey)===doneSaved,'narrow layout overwrote storage');
- // A failing write uses the default read path rather than keeping an unsaved width.
+ check(col('#board','goal')===330 && localStorage.getItem(boardKey)===boardSaved && localStorage.getItem(doneKey)===doneSaved,'narrow layout overwrote storage');
  localStorage.removeItem(boardKey);await reload();
  const proto=w().Storage.prototype,set=proto.setItem;proto.setItem=function(){throw new Error('fixture storage denied');};
- await press(h('#board','goal'),'ArrowRight');check(col('#board','goal')===320 && localStorage.getItem(boardKey)===null,'storage write exception did not use default');proto.setItem=set;
- localStorage.setItem(boardKey,boardSaved);await reload();check(col('#board','goal')===410 && col('#board','title')===210,'final reload restore');
+ await press(h('#board','goal'),'ArrowRight');check(col('#board','goal')===240 && localStorage.getItem(boardKey)===null,'storage write exception did not use default');proto.setItem=set;
+ localStorage.setItem(boardKey,boardSaved);await reload();check(col('#board','goal')===330 && stored(boardKey).status===190,'final reload restore');
  const row=$('#board tr[data-task]');row.dispatchEvent(new (w().PointerEvent)('pointerdown',{bubbles:true,button:0,pointerId:1001}));row.click();
  await wait(()=>!$('#detail').hidden && $('#detail-facts h2'));$('#close-detail').click();check($('#detail').hidden,'normal Task click broken after resize');
- metrics.push({drag:410,doneDrag:370,doneKeyboard:380,sharedTitle:210,narrow:390,desktop:1440,checks:'dispatched PointerEvent/KeyboardEvent; Escape/pointercancel/lostpointercapture event, changed SSE deferral, no resize Task click, normal Task click, reload/rerender, independent storage, storage write exception',captureWarnings:warnings,osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'});
+ metrics.push({drag:330,doneDrag:290,doneKeyboard:300,hiddenStatus:190,narrow:390,desktop:1440,checks:'PointerEvent/KeyboardEvent; area clamp; only Task absorbs; shared board union; observer deferred through cancel/confirm; Escape/pointercancel/lostpointercapture; changed SSE deferral; resize/normal Task clicks; reload; independent storage; write exception',captureWarnings:warnings,osPointerInput:'UNVERIFIED: post-landing operator',osPointerCapture:'UNVERIFIED: post-landing operator'});
  return metrics;
 }
 async function checkDoneDisplay(width) {

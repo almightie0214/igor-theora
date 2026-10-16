@@ -39,7 +39,7 @@ func TestConsoleGoalStopPending(t *testing.T) {
 	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
 	requireConsoleSequence(t, write, "if(state.writeBusy)return", "state.writeBusy=true", "state.goalPending={goal:button.dataset.goal,action}", "if(screen==='tasks' && state.boardView==='goals')goalBoard()", "await sendAction(action,button)", "await refresh(", "catch(error)", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;", "state.goalPending=null", "if(screen==='tasks' && state.boardView==='goals')goalBoard()")
 	group := consoleTextSection(t, views, "export function goalGroup(", "export function finishedGoals(")
-	requireConsoleText(t, group, "goalPending=null", "goalPending?.goal===g.id?goalPending.action:''", "pending?pending==='goal-start':g.stopped", "pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료')", "${pending?'disabled aria-busy=\"true\"':''}", "${label}")
+	requireConsoleText(t, group, "goalPending=null", "goalPending?.goal===g.id?goalPending.action:''", "pending?pending==='goal-start':g.stopped", "pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료')", "${pending?'disabled aria-busy=\"true\"':''}", "${icons[start?'play':'stop']}")
 	board := consoleTextSection(t, js, "function goalBoard()", "function toggleGoalGroup(")
 	requireConsoleSequence(t, board, "V.goalGroup(g,folded,d.goals,state.goalPending)", "if(folded)continue", "if(html!==state.goalBoardHTML)", "body.innerHTML=html;state.goalBoardHTML=html")
 	toggle := consoleTextSection(t, js, "function toggleGoalGroup(", "function graphBoard()")
@@ -74,8 +74,8 @@ func TestConsoleGoalBoard(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
 	table := consoleTextSection(t, views, "export function goalBoardTable()", "export async function boardGraph(")
-	requireConsoleText(t, table, "tableFrame('goals','goal-board')", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskLabel(t,false)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`, "columnCount('goals')")
-	requireConsoleText(t, mustConsoleAsset(t, "table.js"), "goals:['id','title','status']")
+	requireConsoleText(t, table, "tableFrame('goals','goal-board')", "data-goal-group=", "aria-expanded", "goalLabel(g,true)", "${g.done}/${g.total}", `data-goal-group="@finished"`, "끝난 Goal", "taskCell(t)", "taskHint(t,tasks,control,engine)", `tabindex="0" role="button"`, "columnCount('goals')")
+	requireConsoleText(t, mustConsoleAsset(t, "table.js"), "goals:['task','status','actions']")
 	fold := consoleTextSection(t, js, "function goalFold(", "function boardFocus(")
 	requireConsoleText(t, fold, "state.goalFolds.get(V.goalKey(g)) ?? ['done','closed'].includes(g.status)")
 	requireConsoleText(t, fold, "item.done || item.snapshot===state.snapshot", "state.goalBusy.has(id)", "state.goalBusy.add(id)", "state.goalBusy.delete(id)")
@@ -91,7 +91,7 @@ func TestConsoleGoalBoard(t *testing.T) {
 	requireConsoleSequence(t, toggle, "state.goalFolds.set(id,!folded)", "if(!folded && !state.goalTasks.get(id)?.done)state.goalTasks.delete(id)", "goalBoard()")
 	focus := consoleTextSection(t, js, "function boardFocus(", "function goalBoard()")
 	requireConsoleText(t, focus, "root.contains(focused)", "focused.matches(selectors)", "focused.dataset.task", "focused.dataset.goalGroup", "el.dataset.task===focus.task", "el.dataset.goalGroup===focus.group", "target?.focus({preventScroll:true})")
-	requireConsoleText(t, css, ".task-table{table-layout:fixed;min-width:100%}", ".task-table th{height:32px}", ".table-scroll{", "overflow-x:auto", ".goal-board .group .clip{min-width:0}")
+	requireConsoleText(t, css, ".task-table{width:100%;table-layout:fixed}", ".task-table th{height:32px}", ".table-scroll{", "overflow-x:auto", ".goal-board .group .clip{min-width:0}")
 	if strings.Contains(css, ".goal-board th:nth-child") {
 		t.Fatal("Goal widths must use shared column IDs")
 	}
