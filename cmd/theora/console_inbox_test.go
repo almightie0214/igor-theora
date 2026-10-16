@@ -248,7 +248,7 @@ assert.ok(request.text.length>1000);
 // Bind the rendered content to the actual whitespace-preserving, unclamped CSS.
 const blocks=[...nodes.inbox.innerHTML.matchAll(/<pre>([\s\S]*?)<\/pre>/g)].map(m=>m[1]);
 assert.deepEqual(blocks,['<code>'+V.esc(request.argv)+'</code>',V.esc(request.text)]);
-const preRule=css.match(/(?:^|})pre\{([^}]*)\}/)[1];
+const preRule=css.match(/^pre\{([^}]*)\}/m)[1];
 assert.match(preRule, /white-space:pre-wrap(?:;|$)/);
 assert.match(preRule, /overflow-wrap:anywhere(?:;|$)/);
 assert.doesNotMatch(preRule, /line-clamp|height:|overflow:(?:hidden|clip)/);
