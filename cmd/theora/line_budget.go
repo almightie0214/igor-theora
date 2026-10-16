@@ -21,6 +21,7 @@ func attachLineBudget(ctx context.Context, deps *engine.Deps) error {
 	for _, file := range files {
 		if file == "docs/core/REVIEW-PROTOCOL.md" {
 			deps.MeasureLines, deps.ReadLineBudget = measureLines, readLineBudget
+			deps.TheoraRules = true
 			break
 		}
 	}

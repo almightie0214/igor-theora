@@ -114,7 +114,7 @@ implement의 토큰·시간 한도(`Budget: "limit"`) 도달은 attempt를 소�
 
      <AGENTS.md 전문>
      ```
-  2. `roles/<role>/agent.md` 전문. `Spec.ProjectContracts/roles/<role>/`이 있으면 그 디렉터리, 없으면 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 프로젝트 역할 디렉터리는 계약·skill을 통째 대체하며 섞지 않는다. 디렉터리만 있고 agent.md가 없거나 읽기 불가·디렉터리·링크이면 `role contract unreadable` 오류이며 Theora 계약으로 물러나지 않는다. 출처와 무관하게 4,000자 하한·64 KiB 상한 검사는 이 파일에만 적용한다.
+  2. `roles/<role>/agent.md` 전문. `Spec.ProjectContracts/roles/<role>/`이 있으면 그 디렉터리, 없으면 `config.project.role_contracts`(기본: Theora checkout의 `roles/`)에서 매 run마다 읽는다. 프로젝트 역할 디렉터리는 계약·skill을 통째 대체하며 섞지 않는다. 디렉터리만 있고 agent.md가 없거나 읽기 불가·디렉터리·링크이면 `role contract unreadable` 오류이며 Theora 계약으로 물러나지 않는다. 출처와 무관하게 4,000자 하한·64 KiB 상한 검사는 이 파일의 원문에만 적용한다. 검사를 통과한 뒤, 계약 출처가 `theora`이고 `Spec.TheoraRules`가 참이면 같은 역할 디렉터리의 `theora.md`를 `\n\n# Theora repository rules\n\n` + 본문으로 덧붙인다. 파일이 없으면 절을 붙이지 않으며, 그 밖의 읽기 오류(디렉터리·권한·링크)는 `role contract unreadable`로 run을 시작하지 않는다. 프로젝트 역할 디렉터리를 쓰면 붙이지 않는다. `Spec.TheoraRules`는 설정된 branch head tree에 `docs/core/REVIEW-PROTOCOL.md`가 있는지 판정하는 `attachLineBudget`이 `MeasureLines`와 함께 켠 `Deps.TheoraRules`를 `agentSpec`이 전달한다 (§12).
   3. 고정 tool 사용 안내(코드에 상수).
   4. skill이 하나 이상이면 다음 블록. 위에서 선택한 역할 디렉터리의 `skills/*.md`를 이름순으로 앞 20개만 읽어 `Spec.Skills`에 둔다 (§12). 프로젝트 역할 디렉터리도 없고 `role_contracts`도 비어 있으면 읽지 않는다. 선택한 skill 디렉터리가 없으면 instructions와 tools는 기존과 같으며 Theora skill로 물러나지 않는다. 형식·이름·길이가 틀린 파일과 21번째 이후 파일은 각 파일마다 `role skill skipped` WARN 한 줄(`role`, `file`, `reason`) 뒤 생략하며 run은 실패하지 않는다. skill tool은 목록이 있을 때만 tools 맨 끝에 더한다.
      ```text

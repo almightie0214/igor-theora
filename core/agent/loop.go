@@ -127,6 +127,9 @@ func prepareSpec(s Spec) (Spec, error) {
 	if utf8.RuneCountInString(s.Instructions) < 4000 || len(s.Instructions) > 64<<10 {
 		return s, errors.New("role contract must contain at least 4000 characters and at most 64 KiB")
 	}
+	if err := addTheoraRules(&s, roleSource); err != nil {
+		return s, err
+	}
 	s.Limits = limitsWithDefaults(s.Limits, s.Continued)
 	if err := validateLimits(s.Limits, s.Continued); err != nil {
 		return s, err

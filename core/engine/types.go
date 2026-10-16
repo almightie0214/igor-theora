@@ -148,6 +148,7 @@ type Deps struct {
 	RegisterGoal   func(context.Context, []byte) (warning string, err error)
 	MeasureLines   func(string) (LineBudget, error)
 	ReadLineBudget func([]byte) (LineBudget, error)
+	TheoraRules    bool
 	Store          *store.Store
 	Git            Git
 	Gate           Gate

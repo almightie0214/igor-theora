@@ -92,6 +92,29 @@ func readRoleContract(s *Spec) (string, error) {
 	return source, nil
 }
 
+func addTheoraRules(s *Spec, source string) error {
+	if !s.TheoraRules || source != "theora" || s.RoleContracts == "" {
+		return nil
+	}
+	file := filepath.Join(s.RoleContracts, s.Role, "theora.md")
+	info, err := os.Lstat(file)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err == nil && !info.Mode().IsRegular() {
+		err = fmt.Errorf("%s is not a regular contract file", file)
+	}
+	if err != nil {
+		return fmt.Errorf("role contract unreadable: %w", err)
+	}
+	data, err := readRepositoryFile(file)
+	if err != nil {
+		return fmt.Errorf("role contract unreadable: %w", err)
+	}
+	s.Instructions += "\n\n# Theora repository rules\n\n" + string(data)
+	return nil
+}
+
 // Skill is guidance read once at the start of a run.
 type Skill struct {
 	Name, Description, Body string
