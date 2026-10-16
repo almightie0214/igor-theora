@@ -29,7 +29,7 @@ for(const [stage,message] of [['building','새 바이너리 빌드 중'],['ready
 data.engine.rebuild=null;await refresh();assert.equal(keyed('rebuild'),undefined);
 data.engine.rebuild={stage:'failed',head:'1234567890',error:'compile failed'};await refresh();
 assert.equal(keyed('rebuild').dataset.message,'빌드 실패 · 12345678 · compile failed');assert.equal(keyed('rebuild').getAttribute('role'),'alert');
-await advance(5000);keyed('rebuild').children[1].onclick();await refresh();assert.equal(keyed('rebuild'),undefined,'dismissed failure must stay closed for same state');
+await advance(5000);keyed('rebuild').querySelector('.toast-close').onclick();await refresh();assert.equal(keyed('rebuild'),undefined,'dismissed failure must stay closed for same state');
 data.engine.rebuild={...data.engine.rebuild,error:'another compile failure'};await refresh();assert.ok(keyed('rebuild'));
 data.engine.rebuild=null;await refresh();await advance(5000);assert.ok(keyed('rebuild'),'failure stays until replaced or dismissed');
 data.engine.rebuild={stage:'building',head:'new'};await refresh();assert.equal(keyed('rebuild').getAttribute('role'),'status');
