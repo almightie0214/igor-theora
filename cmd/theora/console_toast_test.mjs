@@ -62,7 +62,15 @@ run(`toast('first','error','engine');toast('second','error','engine');closeToast
 assert.deepEqual(messages(),['other','same']);clear();
 run(`toast('info','info')`);assert.equal(stack()[0].getAttribute('role'),'status');
 await advance(3999);assert.equal(stack().length,1);await advance(1);assert.equal(stack().length,0);
-run(`toast('same','info');fail(new Error('same'));fail(new Error('same'))`);assert.equal(stack().length,2);clear();
+run(`toast('same','info');fail(new Error('same'));fail(new Error('same'))`);assert.equal(stack().length,2);
+for(const [i,kind] of ['info','error'].entries()){
+ const node=stack()[i],dot=node.children[0];
+ assert.equal(node.className,'toast toast-'+kind);
+ assert.equal(dot.className,'toast-dot');assert.equal(dot.getAttribute('aria-hidden'),'true');
+ assert.equal(dot.textContent,'');assert.equal(node.children[1].className,'toast-body');
+ assert.equal(node.children[1].textContent,'same');assert.ok(node.children[2].matches('button.toast-close'));
+}
+clear();console.log('PASS info/error toast dot is first child, decorative, before body and close button');
 console.log('PASS dedup moves newest down, keys are independent, replacement/close, alert/status, exact 4s timer');
 
 faults.set('/api/snapshot',()=>bad('snapshot unavailable'));await run('refreshOnce()');

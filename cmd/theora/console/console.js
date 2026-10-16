@@ -252,7 +252,8 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  node.className='toast toast-'+kind;node.setAttribute('role',kind==='error'?'alert':'status');
  node.dataset.toastKey=key;node.dataset.message=message;body.className='toast-body';
  if(content)body.append(content);else body.textContent=message;
- node.append(body);
+ const dot=document.createElement('span');dot.className='toast-dot';dot.setAttribute('aria-hidden','true');
+ node.append(dot,body);
  if(key!=='partial') {
   const button=document.createElement('button');button.type='button';button.className='icon-btn toast-close';button.setAttribute('aria-label','알림 닫기');button.textContent='×';
   button.onclick=()=>removeToast(node);node.append(button);

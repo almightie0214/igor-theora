@@ -150,7 +150,7 @@ func TestConsoleDetailLogAndDraftMarkup(t *testing.T) {
 	if strings.Contains(js, "$('raw').checked") {
 		t.Fatal("raw button still uses checkbox state")
 	}
-	requireConsoleText(t, css, "#detail-log{", "border-radius:8px;background:var(--bg-sub)", ".run-heading{", "font-weight:700", ".run-open .run-heading{border-left:3px solid var(--accent)", ".kind-start", ".kind-model", ".kind-note", ".kind-error")
+	requireConsoleText(t, css, "#detail-log{", "border-radius:8px;background:var(--bg-sub)", ".run-heading{", "font-weight:700", ".run-open .run-heading{background:var(--select)", ".kind-start", ".kind-model", ".kind-note", ".kind-error")
 	requireConsoleText(t, views, "e.kind==='stage_start'", "['model_request','model_response']", "e.kind==='note'", "e.kind==='needs_input'")
 	updates := consoleTextSection(t, js, "function taskFacts", "async function loadLog")
 	requireConsoleText(t, updates, "if(facts.innerHTML!==html)", "$('task-message').value", "$('overview-data')", "data.innerHTML!==html", "data.querySelector('details').open=open")

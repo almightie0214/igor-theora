@@ -246,7 +246,7 @@ func TestConsoleLogOpenRunAssets(t *testing.T) {
 	if end := strings.Index(rule, "}"); end >= 0 {
 		rule = rule[:end]
 	}
-	if !strings.Contains(rule, "var(--accent)") || !strings.Contains(rule, "font-weight:700") || !strings.Contains(rule, "border-left") {
+	if !strings.Contains(rule, "background:var(--select)") || !strings.Contains(rule, "font-weight:700") || strings.Contains(rule, "border-left") {
 		t.Fatalf("open run heading: %s", rule)
 	}
 }
