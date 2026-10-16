@@ -115,6 +115,33 @@ func addTheoraRules(s *Spec, source string) error {
 	return nil
 }
 
+func addSharedTools(s *Spec) error {
+	if !strings.Contains(" "+repositoryRoles+" ", " "+s.Role+" ") {
+		return nil
+	}
+	if s.RoleContracts == "" {
+		return errors.New("role contract unreadable: tool directory is not configured")
+	}
+	text := "\n\n# Tools"
+	for _, relative := range []string{"tools.md", filepath.Join(s.Role, "tools.md")} {
+		file := filepath.Join(s.RoleContracts, relative)
+		info, err := os.Lstat(file)
+		if err == nil && !info.Mode().IsRegular() {
+			err = fmt.Errorf("%s is not a regular contract file", file)
+		}
+		if err != nil {
+			return fmt.Errorf("role contract unreadable: %w", err)
+		}
+		data, err := readRepositoryFile(file)
+		if err != nil {
+			return fmt.Errorf("role contract unreadable: %w", err)
+		}
+		text += "\n\n" + string(data)
+	}
+	s.Instructions += text
+	return nil
+}
+
 // Skill is guidance read once at the start of a run.
 type Skill struct {
 	Name, Description, Body string

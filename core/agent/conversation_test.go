@@ -261,6 +261,7 @@ func TestRoleContractReadForEachRun(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(s.RoleContracts, "implementer"), 0700); err != nil {
 		t.Fatal(err)
 	}
+	putToolFiles(t, s.RoleContracts)
 	path := filepath.Join(s.RoleContracts, "implementer", "agent.md")
 	for _, prefix := range []string{"first contract", "second contract"} {
 		if err := os.WriteFile(path, []byte(prefix+strings.Repeat("x", 4000)), 0600); err != nil {

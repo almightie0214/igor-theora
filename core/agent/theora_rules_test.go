@@ -73,7 +73,7 @@ func theoraRuleRun(t *testing.T, role, mode string) {
 	if mode == "enabled" {
 		want += "\n\n# Theora repository rules\n\n" + theoraRuleText
 	}
-	want += "\n\n" + toolGuidance(role)
+	want += "\n\n" + roleToolText(role)
 	if got := p.requests[0].Instructions; got != want {
 		t.Fatalf("instructions=%q want=%q", got, want)
 	}
@@ -89,7 +89,7 @@ func TestTheoraRulesInstructionOrder(t *testing.T) {
 	}
 	want := repositoryInstructions + "\n\nHarness marker\n\n" + contract +
 		"\n\n# Theora repository rules\n\n" + theoraRuleText +
-		"\n\n" + toolInstructions + "\n\n" + skillInstructions + "\n\n- check: Check the change\n\n" + s.Lessons
+		"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change\n\n" + s.Lessons
 	if len(p.requests) != 1 || p.requests[0].Instructions != want {
 		t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
 	}
@@ -115,7 +115,7 @@ func TestContractLengthBeforeAppend(t *testing.T) {
 			if err != nil || len(p.requests) != 1 {
 				t.Fatalf("size=%d error=%v requests=%d", size, err, len(p.requests))
 			}
-			want := contract + "\n\n# Theora repository rules\n\n" + rules + "\n\n" + toolInstructions
+			want := contract + "\n\n# Theora repository rules\n\n" + rules + "\n\n" + roleToolText(s.Role)
 			if p.requests[0].Instructions != want {
 				t.Fatal("large valid contract or appended rules changed")
 			}

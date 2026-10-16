@@ -273,7 +273,7 @@ func TestDesignerInstructionsBlocks(t *testing.T) {
 	if err != nil || r.Kind != "reply" || len(p.requests) != 2 {
 		t.Fatal(r, err)
 	}
-	want := repositoryInstructions + "\n\n" + repository + "\n\n" + contract + "\n\n" + designerToolInstructions + "\n\n" + skillInstructions + "\n\n- brainstorm: Explore the request"
+	want := repositoryInstructions + "\n\n" + repository + "\n\n" + contract + "\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- brainstorm: Explore the request"
 	for _, req := range p.requests {
 		if req.Instructions != want {
 			t.Fatalf("instructions=%q want=%q", req.Instructions, want)

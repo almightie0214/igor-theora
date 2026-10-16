@@ -134,6 +134,9 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err := validateLimits(s.Limits, s.Continued); err != nil {
 		return s, err
 	}
+	if err := addSharedTools(&s); err != nil {
+		return s, err
+	}
 	guidance := toolGuidance(s.Role)
 	if s.Consult {
 		guidance = consultToolInstructions

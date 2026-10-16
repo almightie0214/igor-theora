@@ -9,7 +9,7 @@ import (
 func TestLessonsAppendedToImplementerInstructions(t *testing.T) {
 	t.Parallel()
 	const lessons = "# Lessons\n\nChecklist.\n\n## sample_type (1)\n- When: a\n- Don't: b\n- Fix: c"
-	guides := map[string]string{"implementer": toolInstructions, "reviewer": toolInstructions,
+	guides := map[string]string{"implementer": roleToolText("implementer"), "reviewer": roleToolText("reviewer"),
 		"maestro": maestroToolInstructions, "briefer": briefToolInstructions}
 	for role, guide := range guides {
 		s, _ := testSpec(t)
