@@ -186,6 +186,85 @@ func TestTelegramQuestionCarriesEscalateReason(t *testing.T) {
 	}
 }
 
+func TestTelegramQuestionWaitsForConsistentMaestro(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name              string
+		limit, readBefore bool
+		count             int
+	}{
+		{"completion before runs", false, false, 1},
+		{"completion after runs", false, true, 1},
+		{"limit while running", true, false, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			last := telegramChangedQuestion(t, s, tc.limit, tc.readBefore)
+			ctx := context.Background()
+			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("input:g/t:%d", last)); err != nil || yes {
+				t.Fatal(yes, err)
+			}
+			for range 2 {
+				if err := b.notify(ctx, s); err != nil || len(api.sends) != tc.count {
+					t.Fatal(err, api.sends)
+				}
+			}
+			telegramCheckQuestion(t, s, api, "사람 선택", last)
+			if yes, err := s.HasTelegramMessage(ctx, fmt.Sprintf("maestro:g/t:%d", last)); err != nil || yes {
+				t.Fatal(yes, err)
+			}
+		})
+	}
+}
+
+// Finish the Maestro run after the notice snapshot, on either side of the run
+// read. This is the boundary between telegramCandidates and telegramTaskNotices.
+func telegramChangedQuestion(t *testing.T, s *store.Store, limit, readBefore bool) int64 {
+	ctx := context.Background()
+	ref, blocking := telegramAsked(t, s)
+	id := seedRun(t, s, "maestro", 1)
+	if limit {
+		if err := s.AppendEvent(ctx, blocking, "note", `{"maestro":"limit reached"}`, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	notices, err := s.MaestroNotices(ctx, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var snapshot store.MaestroNotice
+	if len(notices) != 0 {
+		snapshot = notices[0]
+	}
+	task, err := s.Task(ctx, ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs, err := s.Runs(ctx, ref, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := telegramTaskNotices(ctx, s, task, runs, false, snapshot)
+	if err != nil || len(pending) != 0 {
+		t.Fatal("running Maestro must not fix a question key", pending, err)
+	}
+	if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"escalate","reason":"사람 선택"}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	if !readBefore {
+		runs, err = s.Runs(ctx, ref, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	pending, err = telegramTaskNotices(ctx, s, task, runs, false, snapshot)
+	if err != nil || len(pending) != 0 {
+		t.Fatal("stale question must not become a sent key", pending, err)
+	}
+	return id
+}
+
 func telegramCheckQuestion(t *testing.T, s *store.Store, api *telegramFixture, question string, last int64) {
 	want := "❓ T-4 | task\n" + question + "\n이 메시지에 답장하면 답변으로 기록됩니다"
 	if api.sends[0]["text"] != want || !telegramQuestion(api, "❓ T-4 | task") {

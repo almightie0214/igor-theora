@@ -33,11 +33,9 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 	if err != nil {
 		return nil, err
 	}
-	escalated := map[string]string{}
+	maestro := map[string]store.MaestroNotice{}
 	for _, n := range notices {
-		if n.Action == "escalate" {
-			escalated[n.Task.GoalID+"/"+n.Task.ID] = n.Text
-		}
+		maestro[n.Task.GoalID+"/"+n.Task.ID] = n
 	}
 	result := []telegramNotice{}
 	tasksByRef := map[string]graph.Task{}
@@ -62,7 +60,7 @@ func telegramCandidates(ctx context.Context, s *store.Store, project string) ([]
 				return nil, err
 			}
 			result = append(result, issueNotices...)
-			taskNotices, err := telegramTaskNotices(ctx, s, t, runs, closed[g.ID], escalated[g.ID+"/"+t.ID])
+			taskNotices, err := telegramTaskNotices(ctx, s, t, runs, closed[g.ID], maestro[g.ID+"/"+t.ID])
 			if err != nil {
 				return nil, err
 			}
@@ -105,7 +103,7 @@ func telegramSystemNotices(ctx context.Context, s *store.Store, project string) 
 	return result, nil
 }
 
-func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run, closed bool, escalated string) ([]telegramNotice, error) {
+func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run, closed bool, maestro store.MaestroNotice) ([]telegramNotice, error) {
 	if closed {
 		return nil, nil
 	}
@@ -113,7 +111,41 @@ func telegramTaskNotices(ctx context.Context, s *store.Store, task graph.Task, r
 	if err != nil || !handed {
 		return nil, err
 	}
+	if strings.HasPrefix(task.BlockedReason, "needs_input: ") {
+		current, err := telegramQuestionCurrent(ctx, s, task, runs, maestro)
+		if err != nil || !current {
+			return nil, err
+		}
+	}
+	var escalated string
+	if maestro.Action == "escalate" {
+		escalated = maestro.Text
+	}
 	return []telegramNotice{telegramTaskNotice(task, runs, escalated)}, nil
+}
+
+// A question key must not be sent with text from an earlier Maestro observation.
+// In particular, an unfinished run can finish with escalate under the same key.
+func telegramQuestionCurrent(ctx context.Context, s *store.Store, task graph.Task, runs []store.Run, maestro store.MaestroNotice) (bool, error) {
+	var latest store.Run
+	for _, r := range runs {
+		if r.Stage == "maestro" && r.ID > latest.ID {
+			latest = r
+		}
+	}
+	if latest.Status == "running" {
+		return false, nil
+	}
+	notices, err := s.MaestroNotices(ctx, task.GoalID)
+	if err != nil {
+		return false, err
+	}
+	for _, n := range notices {
+		if n.Task.ID == task.ID {
+			return n.RunID == maestro.RunID && n.Action == maestro.Action && n.Text == maestro.Text && n.Limit == maestro.Limit && n.LimitSeq == maestro.LimitSeq, nil
+		}
+	}
+	return maestro.RunID == 0 && !maestro.Limit, nil
 }
 
 func telegramTaskNotice(t graph.Task, runs []store.Run, escalated string) telegramNotice {
