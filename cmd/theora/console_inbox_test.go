@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -13,7 +14,7 @@ import (
 func TestInboxShowsRunRequest(t *testing.T) {
 	dir, s := projectStore(t)
 	ref, _ := telegramAsked(t, s)
-	request := newRunRequest(t, s, ref, []string{"curl", "a\nb", "<asset>"}, "download asset\nthen check")
+	request := newRunRequest(t, s, ref, []string{"curl", "a  b", "a\nb", "<asset>"}, "download asset\n"+strings.Repeat("a long reason that wraps across lines  ", 30)+"\nthird line\nfourth line: check before approval")
 	inbox := consoleInboxOf(t, s, dir)
 	found := 0
 	for _, row := range inbox {
@@ -226,19 +227,32 @@ func checkRunRequestRender(t *testing.T, inbox []consoleRow) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	css, err := json.Marshal(mustConsoleAsset(t, "console.css"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	script := mustConsoleAsset(t, "console.js")
 	paint := consoleScriptRange(t, script, "function paintInbox(d)", "function quotas()")
 	send := consoleScriptRange(t, script, "async function sendAction(action,button)", "const tableSizing")
 	runDesignJS(t, `import assert from 'node:assert/strict';
 import * as V from './console/views.js';
 const nodes={'inbox':{},'inbox-count':{}}, $=id=>nodes[id];
-const data=`+string(data)+`;
+const data=`+string(data)+`, css=`+string(css)+`;
 const sent=[];const post=async(path,body)=>{sent.push({path,body});return {status:200};};
 `+paint+send+`
 paintInbox(data);
 const request=data.inbox.find(n=>n.kind==='run_request');
-assert.ok(nodes.inbox.innerHTML.includes('<code>'+V.esc(request.argv)+'</code>'));
-assert.ok(nodes.inbox.innerHTML.includes(V.esc(request.text)));
+assert.ok(JSON.parse(request.argv).includes('a  b'));
+assert.equal(request.text.split('\n').length,4);
+assert.ok(request.text.length>1000);
+// Bind the rendered content to the actual whitespace-preserving, unclamped CSS.
+const blocks=[...nodes.inbox.innerHTML.matchAll(/<pre>([\s\S]*?)<\/pre>/g)].map(m=>m[1]);
+assert.deepEqual(blocks,['<code>'+V.esc(request.argv)+'</code>',V.esc(request.text)]);
+const preRule=css.match(/(?:^|})pre\{([^}]*)\}/)[1];
+assert.match(preRule, /white-space:pre-wrap(?:;|$)/);
+assert.match(preRule, /overflow-wrap:anywhere(?:;|$)/);
+assert.doesNotMatch(preRule, /line-clamp|height:|overflow:(?:hidden|clip)/);
+assert.match(css, /#inbox\{[^}]*overflow:auto/);
 assert.ok(nodes.inbox.innerHTML.includes('🔧 명령 승인 T-4 | task'));
 const buttons=[...nodes.inbox.innerHTML.matchAll(/<button[^>]*data-action="approve-command"[^>]*>/g)].map(m=>m[0]);
 assert.equal(buttons.length,2);

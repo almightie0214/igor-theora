@@ -404,7 +404,7 @@ function paintInbox(d) {
   const title=n.task?V.esc(V.taskLabel(task||{...n,id:n.task,title:n.task_title||n.title})):V.esc(n.title);
   const body=V.esc(String(n.text||'').split('\n').slice(0,2).join('\n'));
   const text=`<span class="inbox-kind">${n.kind==='decision'?V.esc(n.title):kinds[n.kind]||V.esc(n.kind)}</span><strong class="inbox-title">${title}</strong><span class="inbox-body">${body}</span><small class="inbox-time" title="${V.esc(V.stamp(n.at))}">${V.relative(n.at)}</small>`;
-  if (n.kind==='run_request') return `<div class="inbox-item"><strong>${V.esc(n.title)}</strong><code>${V.esc(n.argv)}</code><span class="inbox-body">${V.esc(n.text)}</span>${[true,false].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}"`)).join('')}</div>`;
+  if (n.kind==='run_request') return `<div class="inbox-item"><strong>${V.esc(n.title)}</strong><pre><code>${V.esc(n.argv)}</code></pre><pre>${V.esc(n.text)}</pre>${[true,false].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}"`)).join('')}</div>`;
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.kind==='structure') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.task) {
