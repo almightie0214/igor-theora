@@ -59,6 +59,9 @@ type Spec struct {
 	Design         DesignActions
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
+	// Consult uses the restricted designer consultation tools; ConsultEnabled
+	// permits ordinary Maestro runs to direct escalations to the designer.
+	Consult, ConsultEnabled bool
 	// Instructions is the role contract text. RoleContracts, when set, is the
 	// roles directory; the role file is read anew for every Run.
 	Instructions, RoleContracts, Packet, RoundMessage string

@@ -98,7 +98,10 @@ type Skill struct {
 }
 
 func addGuidance(s Spec, roleSource string) (Spec, error) {
-	s.Skills = readSkills(s)
+	s.Skills = nil
+	if !s.Consult {
+		s.Skills = readSkills(s)
+	}
 	if len(s.Skills) > 0 {
 		s.Instructions += "\n\n" + skillInstructions + "\n"
 		for _, skill := range s.Skills {
