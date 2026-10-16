@@ -46,8 +46,7 @@ function bulkTarget(scope,source,goal='',control=state.browse?.execution?.[sourc
 }
 function projectOperations() {
  const box=$('project-operations'), p=state.projects.find(p=>p.id===state.project);
- const controls=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true):'';
- const html=controls?`<strong title="${V.esc(p.name)}">${V.esc(p.name)}</strong>${controls}`:'';
+ const html=screen==='tasks' && p?V.bulkExecution(bulkTarget('project',p.id),true):'';
  box.hidden=!html;
  if(box.innerHTML!==html){const focus=document.activeElement?.dataset.executionKey;box.innerHTML=html;if(focus)focusExecution(box,focus);}
 }
@@ -81,8 +80,8 @@ function boardData() {
  return {...state.snapshot,...state.browse,graph_tasks:state.browse.graph_sources?.flatMap(s=>s.graph_tasks)||[]};
 }
 function browseHeader(data=state.browse) {
- const projects=state.projects, selected=projects.find(p=>p.id===state.project);
- $('title').textContent=titles[screen]+(['tasks','done'].includes(screen)?' · '+(selected?.name||'전체 프로젝트'):['settings','ops','usage','compare'].includes(screen)?' · '+state.snapshot.project.name:'');
+ const projects=state.projects;
+ $('title').textContent=titles[screen]+(['settings','ops','usage','compare'].includes(screen)?' · '+state.snapshot.project.name:'');
  $('project-list').innerHTML=projects.map(p=>`<a href="/tasks?project=${V.esc(p.id)}" class="${state.project===p.id?'active':''}" title="${V.esc(p.path)}"><span class="avatar">${V.esc(p.name[0])}</span><span>${V.esc(p.name)}</span></a>`).join('');
  const options='<option value="">전체 프로젝트</option>'+projects.map(p=>`<option value="${V.esc(p.id)}">${V.esc(p.name)}</option>`).join('');
  if($('project-filter').innerHTML!==options)$('project-filter').innerHTML=options;
@@ -134,11 +133,11 @@ function applyRoute(firstSend=null) {
  $('counts').hidden=screen==='design' || ['projects','usage','settings','ops','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
- const browsing=['tasks','done'].includes(screen);
- const tools=$('page-tools');tools.remove();
- if(browsing)$('search').before(tools);
- else $('page-summary').before(tools);
- $('filters').hidden=!browsing;$('project-operations').hidden=true;
+ const tools=$('page-tools'), summary=$('page-summary');tools.remove();summary.remove();
+ if(['projects','compare'].includes(screen))$('toolbar-right').append(tools);
+ else $('search').before(tools);
+ $(screen==='usage'?'toolbar-right':'toolbar-left').append(summary);
+ $('filters').hidden=!['tasks','done','projects','usage','compare'].includes(screen) || route.startsWith('/compare/report/');$('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
  if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;

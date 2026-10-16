@@ -139,13 +139,14 @@ function filterBar(){
  const filters=$('filters'),wrap=$('content-wrap');
  assert.equal(filters.hidden,false);assert.equal(filters.parent,wrap);assert.equal(wrap.children[0],filters);
  assert.equal(wrap.children[1],$('content'));assert.equal(document.querySelector('header').contains(filters),false);
- assert.deepEqual(filters.children.map(n=>n.id),['project-filter','page-tools','search']);
+ assert.deepEqual(filters.children.map(n=>n.id),['toolbar-left','toolbar-right']);
+ assert.deepEqual($('toolbar-left').children.map(n=>n.id),['project-filter','page-tools','search','page-summary']);
 }
 function check(project,ready,blocked){
  assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,'1');
  assert.equal(document.querySelector('[data-count="ready"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
  assert.deepEqual(document.querySelectorAll('#project-list a.active').map(a=>new URL(a.href).searchParams.get('project')),project?[project]:[]);
- assert.ok($('title').textContent.includes(project?projects.find(p=>p.id===project).name:'전체 프로젝트'));
+ assert.equal($('title').textContent,'Task 보드');
  const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
 }
 await flush();check('',1,1);
@@ -179,9 +180,9 @@ assert.equal(location.searchParams.has('goal'),false);assert.equal(location.sear
 await move('/done?goal=B/g');filterBar();
 assert.deepEqual(new Set(document.querySelectorAll('#content tr[data-task]').map(n=>n.dataset.task)),new Set(['A/g/t','B/g/t']));
 document.querySelector('#content tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
-await move('/projects');assert.equal($('filters').hidden,true);assert.equal($('page-tools').parent,document.querySelector('header'));
+await move('/projects');assert.equal($('filters').hidden,false);assert.equal($('page-tools').parent,$('toolbar-right'));
 await move('/tasks?view=status');check('',1,1);filterBar();
-console.log('PASS tasks/done filter parent, sibling and child order; projects header tools; old goal query ignored across all views and absent from generated list/detail URLs');
+console.log('PASS tasks/done filter parent, sibling and child order; projects toolbar tools; old goal query ignored across all views and absent from generated list/detail URLs');
 // New read projection, not the earlier operational snapshot, owns durable row status.
 rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
 assert.equal($('group-blocked').hidden,false);assert.equal($('group-ready').hidden,true);

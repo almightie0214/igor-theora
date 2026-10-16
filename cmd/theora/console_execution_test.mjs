@@ -152,7 +152,7 @@ async function checkBulkDOM(source,width) {
   check(button && !button.disabled,'bulk button unavailable');
   button.scrollIntoView({block:'center',inline:'center'});button.focus();
   check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
-  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=36,'bulk button clipped');
+  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=(button.closest('#filters')?32:36),'bulk button clipped');
   const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
   button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
   button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();
@@ -160,15 +160,15 @@ async function checkBulkDOM(source,width) {
  const idle=()=>project('start')&&!project('start').disabled;
  const row=id=>$('tr[data-task="'+source+'/'+id+'"]');
  const projects=await (await original('/api/projects')).json(),p=projects.projects.find(p=>p.id===source),other=projects.projects.find(p=>p.id!==source).id;
- check($('#project-operations').textContent.includes(p.name),'operations project name missing');
+ check(!$('#project-operations').textContent.includes(p.name) && $('#title').textContent==='Task 보드','project name repeated outside selector');
  check(project('start').getAttribute('aria-label').includes(p.name),'operations target name missing');
- check(project('auto').textContent.includes('OFF') && $('#project-operations').textContent.includes('새 등록만'),'auto default/meaning missing');
- check($('#project-operations').closest('header') && $('#search').parentElement===$('#filters') && $('#filters').parentElement===$('#content-wrap') && $('#project-operations').getBoundingClientRect().bottom<=$('#search').getBoundingClientRect().top,'operations must stay in header above content filters');
+ check(project('auto').textContent.includes('OFF') && project('auto').title.includes('새 등록만'),'auto default/meaning missing');
+ check($('#project-operations').closest('#toolbar-right') && $('#search').parentElement===$('#toolbar-left') && $('#filters').parentElement===$('#content-wrap') && !$('header').contains($('#project-operations')),'operations must stay in content toolbar');
  function wideHeader() {
   if(width<1440)return;
-  const header=$('header').getBoundingClientRect(),name=$('#project-operations>strong'),note=$('#project-operations small:not(.error-text)');
-  check(name.title===name.textContent && note.title===note.textContent,'abbreviated project name or auto-start explanation lost full text');
-  const boxes=all('#title,#counts,#project-operations>strong,#project-operations .bulk-execution>*,#top-right>*').map(el=>el.getBoundingClientRect()).filter(r=>r.width>0);
+  const header=$('header').getBoundingClientRect();
+  check(!$('#project-operations>strong') && project('auto').title.includes('기존 작업 소급 시작 안 함'),'project name or auto-start explanation');
+  const boxes=all('#title,#counts,#top-right>*').map(el=>el.getBoundingClientRect()).filter(r=>r.width>0);
   check(header.height<=54 && Math.max(...boxes.map(r=>r.top))<Math.min(...boxes.map(r=>r.bottom)),'selected contract 1 project header must be one row: '+header.height);
   for(const box of boxes)check(box.left>=header.left && box.right<=header.right,'wide header control clipped');
  }

@@ -28,16 +28,22 @@ function widths(screen) {
  const saved=readWidths(screen);
  return {saved,values:Object.fromEntries(screens[screen].map(id=>[id,saved[id]??columns[id].width]))};
 }
+// data-width-min selects the static CSS minima: CSP disallows inline styles.
+function tableSize(screen,values,fixed) {
+ const ids=screens[screen];
+ const minimum=ids.reduce((total,id)=>total+(id==='title'?columns.title.min:values[id]),0)+'px';
+ return fixed?{width:ids.reduce((total,id)=>total+values[id],0),minimum:''}:{width:'100%',minimum};
+}
 function sizeHandle(id,value) {
  return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 ← → (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
 export function tableFrame(screen, id, rows='') {
- const ids=screens[screen], {saved,values}=widths(screen), width=ids.reduce((total,key)=>total+values[key],0);
- return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'완료':'Task'} 표 가로 스크롤"><table width="${width}"${saved.title!==undefined?' data-sized="true"':''}${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='title'&&saved.title===undefined?'':` width="${values[key]}"`}>`).join('')}</colgroup><thead><tr>${ids.map(key=>`<th scope="col" data-col="${key}">${columns[key].label}${sizeHandle(key,values[key])}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+ const ids=screens[screen], {saved,values}=widths(screen), size=tableSize(screen,values,ids.some(id=>saved[id]!==undefined));
+ return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'완료':'Task'} 표 가로 스크롤"><table width="${size.width}" data-width-min="${size.minimum}"${saved.title!==undefined?' data-sized="true"':''}${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='title'&&saved.title===undefined?'':` width="${values[key]}"`}>`).join('')}</colgroup><thead><tr>${ids.map(key=>`<th scope="col" data-col="${key}">${columns[key].label}${sizeHandle(key,values[key])}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
-function applyWidths(table,values,titleFixed) {
- const ids=screens[table.dataset.table];
- table.setAttribute('width',ids.reduce((total,id)=>total+values[id],0));
+function applyWidths(table,values,titleFixed,fixed) {
+ const ids=screens[table.dataset.table], size=tableSize(table.dataset.table,values,fixed);
+ table.setAttribute('width',size.width);table.setAttribute('data-width-min',size.minimum);
  table.toggleAttribute('data-sized',titleFixed);
  for(const id of ids) {
   const col=table.querySelector(`col[data-col="${id}"]`);
@@ -59,7 +65,7 @@ export function bindSizing(root,onEnd) {
  function change(value) {
   active.value=Math.max(columns[active.id].min,Math.min(maxWidth,Math.round(value)));
   active.changed=true;
-  applyWidths(active.table,{...active.values,[active.id]:active.value},active.id==='title'||active.saved.title!==undefined);
+  applyWidths(active.table,{...active.values,[active.id]:active.value},active.id==='title'||active.saved.title!==undefined,true);
  }
  function finish(save) {
   if(!active)return;
@@ -68,7 +74,7 @@ export function bindSizing(root,onEnd) {
    try{globalThis.localStorage.setItem(storageKey(a.screen),JSON.stringify({...a.saved,[a.id]:a.value}));}catch{/* Storage may be disabled; re-read defaults below. */}
   }
   const next=widths(a.screen);
-  applyWidths(a.table,next.values,next.saved.title!==undefined);
+  applyWidths(a.table,next.values,next.saved.title!==undefined,screens[a.screen].some(id=>next.saved[id]!==undefined));
   a.table.removeAttribute('data-sizing');
   if(a.pointer!==null && a.el.hasPointerCapture(a.pointer))a.el.releasePointerCapture(a.pointer);
   onEnd();
