@@ -686,7 +686,6 @@ tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn{width:24
 tr.group .icon-btn.icon-btn:hover{background:var(--bg-hover)}
 tr.group .icon-btn.btn-accent,tr.group .icon-btn.btn-accent:hover{background:var(--accent-fill);color:var(--on-accent)}
 table,#counts,.count,.pager,time{font-variant-numeric:tabular-nums}
-
 /* Shell: one fixed toolbar; overflow remains operable in the top layer. */
 .side-bottom{margin-top:auto;display:flex;align-items:center;gap:4px;padding-top:12px}
 body.collapsed .side-bottom{flex-direction:column}
