@@ -132,8 +132,21 @@ func lockExecutionControl(ctx context.Context, project string) (*os.File, error)
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
+	first := true
 	for {
-		lock, err := acquireLock(path)
+		if err := ctx.Err(); err != nil {
+			return nil, fmt.Errorf("lock execution control: %w", err)
+		}
+		var lock *os.File
+		var err error
+		if first {
+			lock, err = acquireLock(path)
+			first = false
+		} else {
+			// Poll without PID reads: an open reader can block the owner's
+			// removal. An owner that dies during this wait is checked next call.
+			lock, err = os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+		}
 		if err == nil {
 			if _, err := fmt.Fprint(lock, os.Getpid()); err != nil {
 				return nil, errors.Join(err, lock.Close(), os.Remove(path))
