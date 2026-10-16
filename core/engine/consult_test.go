@@ -185,6 +185,96 @@ func TestConsultOffKeepsHandover(t *testing.T) {
 	}
 }
 
+func TestConsultBudgetHandsToHuman(t *testing.T) {
+	t.Parallel()
+	for _, to := range []string{"", "human"} {
+		t.Run("to="+to, func(t *testing.T) {
+			t.Parallel()
+			f := newConsultBudgetFixture(t)
+			f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				for _, tool := range req.Tools {
+					if tool.Name == "escalate" && strings.Contains(string(tool.Parameters), "designer") {
+						t.Error("budget decision schema includes designer")
+					}
+				}
+				if n == 0 {
+					return response(toolCall("escalate", map[string]any{"reason": "Ask designer about budget", "to": "designer"})), nil
+				}
+				requireText(t, itemsText(req.Items), "tool_error: invalid escalation destination")
+				args := map[string]any{"reason": "A person must decide the budget"}
+				if to != "" {
+					args["to"] = to
+				}
+				return response(toolCall("escalate", args)), nil
+			})
+			f.until(func() bool { return len(runsAt(f.runs("t1"), "maestro")) > 0 })
+			f.waitJobs()
+			runs := f.runs("t1")
+			b := MaestroBlockingRun(runs)
+			m := runsAt(runs, "maestro")[0]
+			if b.Failure != graph.BudgetExhausted || m.Status != "succeeded" || !strings.Contains(m.Result, `"to":"human"`) || f.provider.count("t1/maestro") != 2 {
+				t.Fatalf("budget decision: blocking=%+v maestro=%+v", b, m)
+			}
+			checkConsultHandover(t, f, true)
+			// Candidate selection also excludes an otherwise eligible designer
+			// destination when the original blocked Task exhausted its budget.
+			m.Result = `{"action":"escalate","reason":"budget decision","to":"designer"}`
+			c, err := f.e.consultTarget(f.ctx, f.task("t1"), []store.Run{b, m})
+			if err != nil || c != nil {
+				t.Fatalf("budget consult candidate: %+v %v", c, err)
+			}
+			for range 3 {
+				f.tick()
+			}
+			f.waitJobs()
+			if len(runsAt(f.runs("t1"), "maestro")) != 1 || f.provider.count("t1/designer") != 0 {
+				t.Fatal("budget escalation started a consultation")
+			}
+		})
+	}
+}
+
+func newConsultBudgetFixture(t *testing.T) *fixture {
+	f := newConsultFixture(t)
+	f.e.deps.Limits.MaxTotalTokens = 100
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			r := response(codex.Item{Kind: "message", Role: "assistant", Text: "unfinished concrete work"})
+			r.Usage = codex.Usage{Output: 101}
+			return r, nil
+		}
+		requireText(t, requestText(req), "Operator: budget granted")
+		return writeSubmit("t1.txt", "done"), nil
+	})
+	return f
+}
+
+func TestConsultBudgetKeepsMaestroGrant(t *testing.T) {
+	t.Parallel()
+	f := newConsultBudgetFixture(t)
+	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		for _, tool := range req.Tools {
+			if tool.Name == "escalate" && strings.Contains(string(tool.Parameters), "designer") {
+				t.Error("budget grant schema includes designer")
+			}
+		}
+		return response(toolCall("grant_budget", map[string]any{"reason": "finish the concrete work"})), nil
+	})
+	f.done()
+	f.waitJobs()
+	runs := f.runs("t1")
+	impl := runsAt(runs, "implement")
+	if impl[0].Failure != graph.BudgetExhausted {
+		t.Fatal("fixture did not exhaust implement budget", impl)
+	}
+	checkConsultContinuation(t, impl)
+	maestro := runsAt(runs, "maestro")
+	if len(maestro) != 1 || !strings.Contains(maestro[0].Result, `"action":"grant_budget"`) || f.provider.count("t1/designer") != 0 {
+		t.Fatalf("budget grant left Maestro: %+v", maestro)
+	}
+	checkConsultHandover(t, f, false)
+}
+
 func TestConsultOnePerEscalate(t *testing.T) {
 	t.Parallel()
 	for _, restart := range []bool{false, true} {

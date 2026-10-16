@@ -14,8 +14,13 @@ import (
 // Enabled only after the contracts and human-facing notices land together.
 const consultOn = false
 
+// Budget exhaustion stays with Maestro's budget decision and human handover.
+func consultAllowed(task graph.Task) bool {
+	return !strings.HasPrefix(task.BlockedReason, "budget_exhausted: ")
+}
+
 func consultCandidate(task graph.Task, runs []store.Run) *maestroCandidate {
-	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") {
+	if task.Status != graph.Blocked || strings.HasPrefix(task.BlockedReason, "closed: ") || !consultAllowed(task) {
 		return nil
 	}
 	b := MaestroBlockingRun(runs)
@@ -100,7 +105,7 @@ func (e *Engine) maestroSpec(ctx context.Context, a *attemptState) agent.Spec {
 		role = a.role
 	}
 	spec := e.agentSpec(ctx, a, role)
-	spec.ConsultEnabled = e.consultOn
+	spec.ConsultEnabled = e.consultOn && consultAllowed(a.task)
 	if a.role == "designer" {
 		spec.Consult = true
 		spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
