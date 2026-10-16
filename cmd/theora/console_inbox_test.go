@@ -10,6 +10,36 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestInboxShowsRunRequest(t *testing.T) {
+	dir, s := projectStore(t)
+	ref, _ := telegramAsked(t, s)
+	request := newRunRequest(t, s, ref, []string{"curl", "a\nb", "<asset>"}, "download asset\nthen check")
+	inbox := consoleInboxOf(t, s, dir)
+	found := 0
+	for _, row := range inbox {
+		if row["kind"] != "run_request" {
+			continue
+		}
+		found++
+		argv, _ := json.Marshal(request.Argv)
+		if row["argv"] != string(argv) || row["text"] != request.Reason || row["seq"] != float64(request.Seq) || row["title"] != "🔧 명령 승인 T-4 | task" {
+			t.Fatal(row)
+		}
+	}
+	if found != 1 {
+		t.Fatal(inbox)
+	}
+	checkRunRequestRender(t, inbox)
+	if err := s.ApproveRun(context.Background(), ref, request.Seq, true, "human"); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range consoleInboxOf(t, s, dir) {
+		if row["kind"] == "run_request" {
+			t.Fatal("decided request remains", row)
+		}
+	}
+}
+
 func TestConsoleInboxDropsResolvedMaestro(t *testing.T) {
 	t.Parallel()
 	t.Run("escalate", consoleInboxEscalateResolves)
@@ -189,6 +219,35 @@ func TestInboxShowsConsultDecision(t *testing.T) {
 	if inbox := consoleInboxOf(t, s, dir); len(inbox) != 0 {
 		t.Fatal(inbox)
 	}
+}
+
+func checkRunRequestRender(t *testing.T, inbox []consoleRow) {
+	data, err := json.Marshal(consoleRow{"inbox": inbox, "tasks": []consoleRow{}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	script := mustConsoleAsset(t, "console.js")
+	paint := consoleScriptRange(t, script, "function paintInbox(d)", "function quotas()")
+	send := consoleScriptRange(t, script, "async function sendAction(action,button)", "const tableSizing")
+	runDesignJS(t, `import assert from 'node:assert/strict';
+import * as V from './console/views.js';
+const nodes={'inbox':{},'inbox-count':{}}, $=id=>nodes[id];
+const data=`+string(data)+`;
+const sent=[];const post=async(path,body)=>{sent.push({path,body});return {status:200};};
+`+paint+send+`
+paintInbox(data);
+const request=data.inbox.find(n=>n.kind==='run_request');
+assert.ok(nodes.inbox.innerHTML.includes('<code>'+V.esc(request.argv)+'</code>'));
+assert.ok(nodes.inbox.innerHTML.includes(V.esc(request.text)));
+assert.ok(nodes.inbox.innerHTML.includes('🔧 명령 승인 T-4 | task'));
+const buttons=[...nodes.inbox.innerHTML.matchAll(/<button[^>]*data-action="approve-command"[^>]*>/g)].map(m=>m[0]);
+assert.equal(buttons.length,2);
+for(const html of buttons){
+ const attrs=Object.fromEntries([...html.matchAll(/data-([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]));
+ await sendAction(attrs.action,{dataset:{goal:attrs.goal,taskId:attrs['task-id'],seq:attrs.seq,approve:attrs.approve}});
+}
+assert.deepEqual(sent,[true,false].map(approve=>({path:'/task/approve_run',body:{goal:'g',task:'t',seq:request.seq,approve}})));
+`)
 }
 
 func checkInboxDecisionRender(t *testing.T, inbox []consoleRow) {

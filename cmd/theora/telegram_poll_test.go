@@ -25,6 +25,98 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
+func TestTelegramApprovesRun(t *testing.T) {
+	for _, scenario := range []string{"승인", "거부", "other", "space", "long", "missing", "expired"} {
+		t.Run(scenario, func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ref, _ := telegramAsked(t, s)
+			reason := "check host"
+			if scenario == "long" {
+				reason = strings.Repeat("x", 4001)
+			}
+			request := newRunRequest(t, s, ref, []string{"go", "env", "GOOS"}, reason)
+			original := sentRunRequest(t, b, s, api)
+			text, want := scenario, "명령 "+scenario+"을 기록했습니다"
+			switch scenario {
+			case "other":
+				text, want = "/status", "승인 또는 거부로 답장하세요"
+			case "space":
+				text, want = "승인 ", "승인 또는 거부로 답장하세요"
+			case "long", "missing":
+				text, want = "승인", "argv가 길어 콘솔에서 승인하세요"
+				if scenario == "missing" {
+					original.Text = ""
+				}
+			case "expired":
+				text, want = "승인", "만료됨"
+				if err := s.Retry(b.ctx, ref, "human"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			u := telegramUpdate{Message: &telegramMessage{ID: 100, Chat: telegramChat{ID: 42, Type: "private"}, Text: text, Reply: original}}
+			b.accept(b.ctx, s, b.session, u)
+			if got := api.sends[len(api.sends)-1]["text"]; got != want {
+				t.Fatal(got, want)
+			}
+			checkTelegramRunDecision(t, s, request, scenario)
+			if scenario == "승인" || scenario == "거부" {
+				b.accept(b.ctx, s, b.session, u)
+				if got := api.sends[len(api.sends)-1]["text"]; got != "이미 처리됨" {
+					t.Fatal(got)
+				}
+			}
+		})
+	}
+}
+
+func sentRunRequest(t *testing.T, b *telegramBot, s *store.Store, api *telegramFixture) *telegramMessage {
+	if err := b.notify(b.ctx, s); err != nil {
+		t.Fatal(err)
+	}
+	for i, sent := range api.sends {
+		if text := sent["text"].(string); strings.HasPrefix(text, "🔧") {
+			return &telegramMessage{ID: int64(i + 1), Text: text}
+		}
+	}
+	t.Fatal("no command request", api.sends)
+	return nil
+}
+
+func checkTelegramRunDecision(t *testing.T, s *store.Store, request store.RunRequest, scenario string) {
+	requests, err := s.RunRequests(context.Background(), request.Task)
+	if err != nil || len(requests) != 1 {
+		t.Fatal(requests, err)
+	}
+	decided := scenario == "승인" || scenario == "거부"
+	if (requests[0].Approval != nil) != decided {
+		t.Fatal(requests)
+	}
+	if decided {
+		if *requests[0].Approval != (scenario == "승인") {
+			t.Fatal(requests)
+		}
+	}
+	runs, err := s.Runs(context.Background(), request.Task, nil)
+	if err != nil || len(runs) != 2 {
+		t.Fatal(runs, err)
+	}
+	for _, run := range runs {
+		events, err := s.Events(context.Background(), run.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, event := range events {
+			if strings.Contains(event.Payload, "operator_answer") {
+				t.Fatal("command reply became an answer", event)
+			}
+		}
+	}
+	if yes, err := s.HasBriefing(context.Background(), 42, 100); err != nil || yes {
+		t.Fatal("command reply became a briefing", yes, err)
+	}
+}
+
 func TestExecutionTelegram(t *testing.T) {
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, _, _, _ := consoleExecutionFixture(t)

@@ -77,14 +77,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	}
 	d.GraphTasks = consoleGraphSources(d.Tasks, d.GraphTasks, tasks)
 	consoleDepths(d.Tasks, d.GraphTasks)
-	notices, err := s.MaestroNotices(ctx, "")
-	if err != nil {
-		return d, err
-	}
-	if err := consoleMaestroInbox(ctx, s, &d, notices, closed); err != nil {
-		return d, err
-	}
-	if err := consoleStructureInbox(ctx, s, &d); err != nil {
+	if err := consoleActionInbox(ctx, s, &d, stored, closed); err != nil {
 		return d, err
 	}
 	if d.Judge, err = judgeView(ctx, s, cfg.Judge, project, time.Now()); err != nil {

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +16,51 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func TestTelegramSendsRunRequest(t *testing.T) {
+	for _, long := range []bool{false, true} {
+		t.Run(fmt.Sprint(long), func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			ref, _ := telegramAsked(t, s)
+			argv := []string{"curl", "-o", "file\nname", "https://host/" + strings.Repeat("x", 3600)}
+			reason := "download asset"
+			if long {
+				reason = strings.Repeat("사", 1000)
+			}
+			request := newRunRequest(t, s, ref, argv, reason)
+			// Binding must not seed requests as already sent.
+			telegramBind(t, b, s)
+			for range 2 {
+				if err := b.notify(b.ctx, s); err != nil {
+					t.Fatal(err)
+				}
+			}
+			key := fmt.Sprintf("request:g/t:%d", request.Seq)
+			if yes, err := s.HasTelegramMessage(b.ctx, key); err != nil || !yes {
+				t.Fatal(yes, err)
+			}
+			var text string
+			count := 0
+			for _, sent := range api.sends {
+				if strings.HasPrefix(sent["text"].(string), "🔧") {
+					text = sent["text"].(string)
+					count++
+				}
+			}
+			if count != 1 {
+				t.Fatal(api.sends)
+			}
+			raw, _ := json.Marshal(argv)
+			if long {
+				if text != telegramRunConsole || strings.Contains(text, string(raw)) {
+					t.Fatal(text)
+				}
+			} else if text != fmt.Sprintf("🔧 T-4 | task\n%s\n%s\n%s", raw, reason, telegramRunInstructions) {
+				t.Fatal("request was altered or clipped", text)
+			}
+		})
+	}
+}
 
 func TestTelegramNotificationKeysAndText(t *testing.T) {
 	t.Parallel()

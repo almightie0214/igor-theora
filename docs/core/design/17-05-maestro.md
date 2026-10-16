@@ -35,7 +35,7 @@
 
 **읽기 대상.** 통합 브랜치 head의 detached worktree `<project>/.theora/worktrees/maestro` (run마다 만들고 끝나면 지운다. integration worktree와 같은 gitops 코드). tool은 `read_file`·`list_dir`·`search`(§7.3의 "둘 다" 열)와 아래 Maestro 전용 tool이다. `run`·쓰기 tool은 없다. 실패한 attempt의 상태는 worktree가 아니라 packet의 salvage patch로 본다.
 
-**Maestro tool.** `agent`가 정의하는 `Actions` 인터페이스를 engine이 만족시키며 본체는 §17.3의 store 메서드다. 메서드는 `Answer(text string) error`, `GrantBudget(reason string) error`, `Retry(reason string) error`, `CloseGoal(reason string) error`, `AddGoal(data []byte) error`, `UpdateGoal(data []byte) error`다. `data`는 tool 인자 전체가 아니라 `goal` JSON object이며 engine이 Task·Goal 범위와 실행 context를 가진다. `agent.Spec.Actions`로 전달하고 `Spec.MaestroOnce`가 참인 Maestro run만 `restart` 종료 tool을 더한다. `restart`·`reply`·`escalate`는 Actions를 호출하지 않는다. 성공한 종료 결과는 `Result.Maestro`의 `action`과 `text` 또는 `reason`이며 `Result.Kind`는 tool 이름이다.
+**Maestro tool.** `agent`가 정의하는 `Actions` 인터페이스를 engine이 만족시키며 본체는 §17.3의 store 메서드다. 메서드는 `Answer(text string) error`, `GrantBudget(reason string) error`, `Retry(reason string) error`, `CloseGoal(reason string) error`, `AddGoal(data []byte) error`, `UpdateGoal(data []byte) error`, `RequestRun(argv []string, reason string) error`다. `data`는 tool 인자 전체가 아니라 `goal` JSON object이며 engine이 Task·Goal 범위와 실행 context를 가진다. `agent.Spec.Actions`로 전달하고 `Spec.MaestroOnce`가 참인 Maestro run만 `restart` 종료 tool을 더한다. `restart`·`reply`·`escalate`는 Actions를 호출하지 않는다. 성공한 종료 결과는 `Result.Maestro`의 `action`과 `text` 또는 `reason`이며 `Result.Kind`는 tool 이름이다.
 
 | tool | 인자 | 동작 |
 | --- | --- | --- |
@@ -45,10 +45,13 @@
 | `close_goal` | `reason` | 자기 Goal을 `store.CloseGoal`. **종료** |
 | `reply` | `text` | 사람에게 보내는 답. 아무것도 바꾸지 않는다. result에 기록. **종료** |
 | `escalate` | `reason`, `to?` (`designer`·`human`) | 새 호출의 기본은 designer. 환경·자격·보안·비용·사용자 화면 선택·이미 설계자가 답한 질문·request_run 뒤는 human. 상담 불가(`Spec.ConsultEnabled=false`, budget_exhausted blocked 포함)와 상담 자체(`Spec.Consult=true`)에서는 enum·기본 모두 human뿐이다. 잘못된 값은 tool_error 후 계속하며 결과에는 항상 to를 저장한다. 이미 저장된 to 없는 결과는 human 그대로다. 사람이 읽는 유일한 글이므로 무엇이·어느 Task에서·왜 Maestro가 못 정하는지·무엇을 골라야 하는지를 선택지별 결과와 함께 짧게 요약한다 (implementer 질문·파일 목록·이력을 옮기지 않는다. needs_input이면 Telegram이 이 사유를 ❓ 질문으로 보낸다, [escalate-question](../../design/escalate-question.md)). 아무것도 바꾸지 않는다. result에 기록. **종료** |
+| `request_run` | `argv`(비어 있지 않은 문자열 1–32개, 전체 4 KiB 이하), `reason`(필수) | `Actions.RequestRun` → blocking run에 `run_request{argv,reason,by: maestro,maestro_run}` note. 식별자는 note의 events.seq다. blocking run 없음·결정 없는 요청 있음·같은 Maestro run의 두 번째 요청은 tool_error. 비종료이며 뒤의 종료는 반드시 `escalate{to: human}` (생략·designer는 tool_error) |
 | `add_goal` | `goal`(Goal JSON object, §10 형식) | `goal add`와 같은 검증·등록. 오류는 tool 결과로 돌려준다. 비종료 |
 | `update_goal` | `goal` | 자기 Goal에 대해 §16.7-3과 같다. 비종료 |
 
 종료 tool 뒤의 호출은 §7.2대로 무시한다. result는 종료 tool의 인자(`{"action":"answer","text":..}` 등)다. 예산·무진전·축약은 다른 역할과 같다 (§7.5·§7.6). 상태를 바꾸는 여섯 동작은 CLI가 하는 것과 같은 store 호출이며 engine은 다음 tick에 그 결과를 읽는다. store가 거부하면(예: `running` Task에 `retry`) 거부 이유가 tool 결과로 돌아가고 run은 계속된다.
+
+**사람이 승인하는 명령** ([approved-run §2](../../design/approved-run.md#2-설계)). Maestro는 worktree 자산 다운로드·implementer가 실행할 수 없는 검사 한 번·새는 프로세스 종료만 `request_run`으로 요청한다. main·설정·자격 변경, worktree 밖 삭제·네트워크 전송은 요청하지 않고 토큰 값은 argv에 넣지 않는다. 받은편지함·Telegram·CLI에서 argv JSON 원문과 사유를 보고 같은 seq에 승인·거부 하나를 `ApproveRun(by: human)`으로 기록한다. 요청 run이 여전히 blocking run·Task blocked·Goal open이어야 하며 결정됨은 409, 만료는 410이다. 거부는 같은 transaction의 최신 run `operator_message{by: human}`로 Maestro를 깨운다. 승인 뒤 엔진은 실행 직전에 같은 유효성을 다시 검사하고 그 blocking run의 worktree에서 셸·run_allow 없이 한 번 실행한다 (timeout tools.run_timeout, 출력 64 KiB와 [exit N]). `run_result`와 최신 run의 `operator_message{by: engine}`를 한 transaction으로 기록하고 message trigger로 Maestro가 출력을 판단한다. 결과 또는 거부가 생기면 요청한 human escalate만 소진되며 승인 후 실행 대기는 아직 소진 전이다. 요청 없는 escalate·상담 escalate·상담 2회 소진·limit reached 판정은 그대로다. 재시작으로 결과 기록 전에 끊기면 다시 실행될 수 있다 (멱등 보장 없음).
 
 **실행 선택과의 경계.** 계약 1에서도 Maestro 역할·사람의 tell·판단은 유지한다. `answer`·`retry`·`grant_budget`은 기존 lifecycle 처리만 하며 실행 선택을 추가하지 않는다. 사용자 종료 후 ready가 되어도 선택되지 않은 일반 Task와 continued는 admission하지 않는다. 설계·조회·사용자 브리핑·비교를 프로젝트 전체 종료의 Task 선택에 묶지 않는다. 계약 0의 ancillary·admission 규칙은 그대로다 ([task-execution-parallel §5.3](../../design/task-execution-parallel.md#53-비교와-비-task-역할-보존)).
 

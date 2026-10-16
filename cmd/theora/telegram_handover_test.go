@@ -71,9 +71,7 @@ func telegramWaitsEscalate(t *testing.T) {
 	if question == 0 || len(api.sends) != 1 || telegramSent(api, "🧭") || !strings.Contains(api.sends[question-1]["text"].(string), "사람 선택") || api.sends[question-1]["reply_markup"] == nil {
 		t.Fatal(api.sends)
 	}
-	m := &telegramMessage{Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &struct {
-		ID int64 `json:"message_id"`
-	}{question}}
+	m := &telegramMessage{Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &telegramMessage{ID: question}}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
 	task, err := s.Task(ctx, ref)
 	if err != nil || task.Status != graph.ReadyStatus {

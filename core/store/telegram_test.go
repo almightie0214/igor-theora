@@ -8,6 +8,38 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 )
 
+func TestTelegramRunRequestLookup(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	ref := graph.TaskRef{GoalID: "g", ID: "t"}
+	for _, m := range []TelegramMessage{
+		{Key: "request:g/t:123", ChatID: 42, MessageID: 7, Task: ref},
+		{Key: "input:g/t:123", ChatID: 42, MessageID: 8, Task: ref},
+		{Key: "request:g/t:124", ChatID: 42, Task: ref},
+		{Key: "request:g/t:bad", ChatID: 42, MessageID: 9, Task: ref},
+		{Key: "blocked:g/t:123:abc", ChatID: 42, MessageID: 10, Task: ref},
+	} {
+		if err := s.SaveTelegramMessage(ctx, m); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		chat, message     int64
+		request, question bool
+	}{
+		{42, 7, true, false}, {42, 8, false, true}, {99, 7, false, false}, {42, 0, false, false}, {42, 9, false, false}, {42, 10, false, false},
+	} {
+		got, seq, found, err := s.TelegramRunRequest(ctx, tc.chat, tc.message)
+		if err != nil || found != tc.request || (found && (got.GoalID != ref.GoalID || got.ID != ref.ID || seq != 123)) {
+			t.Fatal(tc, got, seq, found, err)
+		}
+		got, found, err = s.TelegramQuestion(ctx, tc.chat, tc.message)
+		if err != nil || found != tc.question || (found && (got.GoalID != ref.GoalID || got.ID != ref.ID)) {
+			t.Fatal(tc, got, found, err)
+		}
+	}
+}
+
 func TestTelegramMessageKeysAndChatLookup(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()

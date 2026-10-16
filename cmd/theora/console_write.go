@@ -57,7 +57,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -96,7 +96,7 @@ func decodeConsole(data []byte, value any) error {
 
 func consoleWriteFetch(path string) bool {
 	switch path {
-	case "/compare/add", "/run/goal", "/retro/run":
+	case "/task/approve_run", "/compare/add", "/run/goal", "/retro/run":
 		return true
 	}
 	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
@@ -142,6 +142,8 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 
 func (c *consoleControl) action(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
 	switch path {
+	case "/task/approve_run":
+		return c.approveRun(ctx, data, s)
 	case "/inbox/dismiss":
 		return c.inboxDismiss(ctx, data, s)
 	case "/retro/run":

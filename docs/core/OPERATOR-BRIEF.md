@@ -63,6 +63,8 @@ Maestro가 한다. 사람은 `theora status`의 `MAESTRO` 절과 UI `/run`을 �
 
 Maestro가 질문 답변·retry·Goal 갱신·후속 Goal 등록과 닫기를 한다. engine은 재빌드하고 감독 부모는 자식의 실패·교체를 처리한다. Maestro는 범위 안 경로 확장을 직접 승인하고 나머지 설계 판단은 설계자와 상담한다 (§17.5). 사람에게 오는 것은 `to: human`·설계자의 escalate·상담 2회 소진 뒤 미처리 designer escalate·기존 Maestro 한도뿐이다. 설계자의 답은 받은편지함·Telegram의 "🧭 설계자 결정"과 `MAESTRO` 절의 `consult:`로 사후에 본다. 사람은 `MAESTRO` 절의 사람 넘김·`limit reached`와 `/run`을 보고 `theora task tell <goal>/<task> "<지시>"`로 말한다. 브라우저 로그인·설정 변경·사용자 checkout 정리는 사람이 한다. `status` 엔진 줄에 "부모 … 코드 바뀜 → run 재시작 필요"가 보이면 사람이 `run` 부모를 재시작한다.
 
+🔧 명령 승인 카드가 오면 argv JSON 배열 원문(인자 경계·개행)과 사유를 보고 받은편지함의 승인·거부, Telegram의 해당 🔧 메시지에 정확히 `승인`·`거부` 답장, 또는 `theora task approve <goal>/<task> --seq <n> [--deny]`로 결정한다. CLI에 --seq를 빼면 seq·argv·사유를 보여 주고 결정 없이 exit 1이다. Telegram 본문이 4,000자를 넘으면 argv 없이 콘솔 안내만 오며 그 답장으로는 승인할 수 없다. 요청 하나에 결정 하나이며 결정됨·만료 안내가 오면 새 요청을 확인한다. 사람은 명령을 직접 치지 않는다: 승인하면 엔진이 blocking run의 attempt worktree에서 그 argv를 셸·run_allow 없이 실행해 출력·거부를 Maestro에게 돌려준다. 토큰 값·main·설정·자격 변경·worktree 밖 삭제·네트워크 전송 명령은 거부한다. 결과 기록 전 엔진이 재시작되면 다시 실행될 수 있다 ([approved-run §2](../design/approved-run.md#2-설계)).
+
 ## 5. 후속 Goal
 
 Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 지시한다. 모든 Task가 `done`이면 사람은 6절의 사용 확인과 마무리를 한다.

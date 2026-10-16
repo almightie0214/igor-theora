@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -44,6 +45,8 @@ func databaseCommand(ctx context.Context, a arguments, project, cwd string, out 
 		return goalIssueCommand(ctx, s, a, project, out, a.stderr)
 	case "goal close":
 		return closeGoalCommand(ctx, s, a, out)
+	case "task approve":
+		return taskApproveCommand(ctx, s, a, out)
 	case "task retry", "task answer", "task tell", "task grant":
 		return taskCommand(ctx, s, a)
 	case "status":
@@ -133,6 +136,36 @@ func updateGoal(ctx context.Context, s *store.Store, path, project string, out i
 	}
 	connectProjectWake(project, injected)
 	_, err = fmt.Fprintf(out, "Updated %d items\n", count)
+	return resultCode(err), err
+}
+
+func taskApproveCommand(ctx context.Context, s *store.Store, a arguments, out io.Writer) (int, error) {
+	ref, err := resolveTaskArg(ctx, s, a.values[0])
+	if err != nil {
+		return 2, err
+	}
+	if a.seq < 0 {
+		return 2, errors.New("seq must be positive")
+	}
+	if a.seq == 0 {
+		requests, err := s.RunRequests(ctx, ref)
+		if err != nil {
+			return 1, err
+		}
+		for _, request := range requests {
+			if request.Approval == nil && request.Result == nil {
+				argv, _ := json.Marshal(request.Argv)
+				if _, err := fmt.Fprintf(out, "seq: %d\nargv: %s\n%s\n", request.Seq, argv, request.Reason); err != nil {
+					return 1, err
+				}
+			}
+		}
+		return 1, nil // Display is not consent; require the displayed seq explicitly.
+	}
+	err = s.ApproveRun(ctx, ref, a.seq, !a.deny, "human")
+	if err == nil {
+		connectProjectWake(a.project, a.wakeAt)
+	}
 	return resultCode(err), err
 }
 

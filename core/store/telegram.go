@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -29,6 +31,28 @@ func (s *Store) HasTelegramMessage(ctx context.Context, key string) (bool, error
 		return false, nil
 	}
 	return found == 1, err
+}
+
+// TelegramRunRequest only accepts sent request keys in the same chat, never seeds.
+func (s *Store) TelegramRunRequest(ctx context.Context, chat, message int64) (graph.TaskRef, int64, bool, error) {
+	var ref graph.TaskRef
+	var key string
+	err := s.db.QueryRowContext(ctx, `SELECT goal_id,task_id,key FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0 AND key LIKE 'request:%'`, chat, message).Scan(&ref.GoalID, &ref.ID, &key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ref, 0, false, nil
+	}
+	if err != nil {
+		return ref, 0, false, err
+	}
+	prefix := "request:" + ref.GoalID + "/" + ref.ID + ":"
+	if !strings.HasPrefix(key, prefix) {
+		return ref, 0, false, nil
+	}
+	seq, err := strconv.ParseInt(strings.TrimPrefix(key, prefix), 10, 64)
+	if err != nil || seq <= 0 {
+		return ref, 0, false, nil
+	}
+	return ref, seq, true, nil
 }
 
 // TelegramQuestion only accepts a sent question in the same chat, never a seed.

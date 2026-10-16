@@ -11,12 +11,10 @@ import (
 )
 
 type telegramMessage struct {
-	ID    int64        `json:"message_id"`
-	Chat  telegramChat `json:"chat"`
-	Text  string       `json:"text"`
-	Reply *struct {
-		ID int64 `json:"message_id"`
-	} `json:"reply_to_message"`
+	ID    int64            `json:"message_id"`
+	Chat  telegramChat     `json:"chat"`
+	Text  string           `json:"text"`
+	Reply *telegramMessage `json:"reply_to_message"`
 }
 
 type telegramUpdate struct {
@@ -116,8 +114,10 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 	if m.Chat.ID != b.cfg.ChatID {
 		return
 	}
-	var text string
+	text, handled := b.runReply(ctx, s, m)
 	switch {
+	case handled:
+		// A command reply is never a briefing, question answer or control command.
 	case m.Text == "/status":
 		var err error
 		text, err = telegramStatus(ctx, s, b.project, time.Now())
@@ -137,6 +137,40 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 	if _, err := b.send(ctx, text, false); err != nil {
 		b.apiFailure(err)
 	}
+}
+
+func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
+	if m.Reply == nil {
+		return "", false
+	}
+	ref, seq, found, err := s.TelegramRunRequest(ctx, m.Chat.ID, m.Reply.ID)
+	if err != nil {
+		return "명령 요청 조회 실패", true
+	}
+	if !found {
+		return "", false
+	}
+	// Telegram supplies the original bot message with the reply. Fail closed
+	// if it was the console-only notice (or its text is unavailable), including
+	// after a restart or a later edit to the Task title.
+	if !strings.HasPrefix(m.Reply.Text, "🔧 T-") || !strings.HasSuffix(m.Reply.Text, "\n"+telegramRunInstructions) {
+		return "argv가 길어 콘솔에서 승인하세요", true
+	}
+	if m.Text != "승인" && m.Text != "거부" {
+		return "승인 또는 거부로 답장하세요", true
+	}
+	err = s.ApproveRun(ctx, ref, seq, m.Text == "승인", "human")
+	switch {
+	case errors.Is(err, store.ErrRunRequestDecided):
+		return "이미 처리됨", true
+	case errors.Is(err, store.ErrRunRequestExpired):
+		return "만료됨", true
+	case err != nil:
+		return "명령 결정 저장 실패", true
+	}
+	connectProjectWake(b.project, b.wake)
+	b.signals.publish(1)
+	return "명령 " + m.Text + "을 기록했습니다", true
 }
 
 func (b *telegramBot) control(ctx context.Context, s *store.Store, command string) string {

@@ -22,6 +22,7 @@ theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]   events를 시간�
 theora events compact [--project <path>]         기존 model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§17.6-2)
 theora task retry <goal>/<task>                 blocked → ready, 의존이 남았으면 pending (attempt 0부터)
 theora task answer <goal>/<task> <text>         needs_input blocked → ready (attempt 유지). 답은 다음 attempt packet에 들어간다
+theora task approve <goal>/<task> --seq <n> [--deny]  표시한 요청 note seq 하나를 승인·거부 (아래)
 theora task tell <goal>/<task> <text>           최신 run에 사람의 operator_message note. 상태 전이 없이 Maestro에게 지시 (§17.5)
 theora goal update <goal.json>                  등록된 Goal과 그 Task의 title·spec·allowed·touches를 고치고 Task를 더한다 (§16.7)
 theora goal close <goal> <reason>               done이 아닌 Task를 `closed: <reason>`으로 닫는다 (§16.7)
@@ -45,6 +46,7 @@ theora version
 - 새 지원 `run` 부모는 첫 자식 전에 §17.10의 냉기동 제어를 한 번 적용한다. --until은 전환·선택 변경 전에 exit 2와 `start [goal[/task]]` 안내로 거부한다. --start는 초기화 뒤 별도 프로젝트 시작 명령이며 자식은 초기화하거나 범위를 추가하지 않는다. 남은 runtime/halt는 지운다. store·백업·전환 실패는 exit 1로 자식을 띄우지 않고 자료를 유지한다. 자동 자식 교체(exit 3)·실패 재시도는 선택·자동시작·세대를 유지한다.
 - 종료 코드: 0 성공, 1 실행 실패, 2 인자·설정 오류, 3 재빌드 뒤 교체 요청 (자식이 부모에게만 쓴다, §17.5).
 - `task answer`·`task retry`·`task tell`·`goal close`·`goal update`는 인자 처리 뒤 각각 `store.Answer`·`Retry`·`Tell`·`CloseGoal`·`UpdateGoal`을 `by="human"`으로 부른다. 의존 조회·전이·operator note 기록은 store의 SQLite 트랜잭션 하나이며 (§17.3), 별도의 `.theora/data/task.lock`은 쓰지 않는다 (삭제). `run.lock`은 그대로다.
+- `task approve`는 `store.ApproveRun(ref, seq, !deny, "human")`으로 결정하고 성공 뒤 wake한다. `--seq` 없이 부르면 결정 없는 요청의 seq·argv JSON 배열 원문·사유만 출력하고 결정 없이 exit 1이다. 사람은 출력한 seq를 명시해서 승인하며, 그 사이 새 요청이 생겨도 그 seq 이외의 요청을 승인하지 않는다. `--deny`는 거부다. 결정됨·만료 등 store 오류는 exit 1이며, 승인 자체는 실행 완료를 뜻하지 않는다 ([approved-run §2.2](../../design/approved-run.md#22-승인)).
 - `task tell`은 공백뿐인 text·run이 없는 Task를 거부한다. `running`을 포함한 모든 Task 상태에서 지시를 기록하며 진행 중 attempt를 끊지 않는다. UI `POST /task/tell`은 `task`, `text` form으로 같은 동작을 하고 answer 폼의 Tell 버튼에서 보낸다 (§17.3의 Origin·형식 검사·오류 코드).
 - `status`와 UI `/status`의 둘째 줄은 콘솔과 같은 판정으로 엔진 켜짐/꺼짐과 바이너리 revision(12자)을 표시한다. 켜져 있으면 로컬 main과 같음·몇 commit 뒤인지·빌드 대상 변경 유무·main의 조상이 아닌지를 보인다. revision이 없으면 `바이너리 기록 없음`, git 비교 실패는 한 줄 오류로 보이고 status는 실패하지 않는다. 부모 revision 이후 main에서 부모 코드(`cmd/theora/parent*.go`, 테스트 제외)가 바뀌었을 때만 `부모 … 코드 바뀜 → run 재시작 필요` 꼬리를 붙인다. `MAESTRO` 절은 `run.state`에서 `binary_revision`·`parent`·null·빈 객체/배열을 뺀 항목을 한 줄씩 표시한다. 이어서 최신 Maestro run의 `reply`·`escalate` 답 첫 줄과, 그 run의 마지막 event보다 뒤에 기록된 `limit reached`를 표시한다 (§17.5). 기본은 done·closed Task의 notice를 빼고 `--all`은 전체 기록이다 (running Task의 tell 답은 기본에도 남는다, [status-view](../../design/status-view.md)). 표시할 항목이 없으면 절을 생략한다. 그 앞의 `RELEASE` 절(§17.9)은 가장 최근 release run 한 줄과 아직 `done`이 아닌 fix Goal을 보이며 release run이 없으면 생략한다.
 

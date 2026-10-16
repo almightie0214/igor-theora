@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -23,6 +24,49 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func TestConsoleApproveRun(t *testing.T) {
+	for _, scenario := range []string{"approve", "deny", "expired"} {
+		t.Run(scenario, func(t *testing.T) {
+			_, s, _, h := writeConsole(t)
+			ref, _ := telegramAsked(t, s)
+			request := newRunRequest(t, s, ref, []string{"go", "env", "GOOS"}, "host check")
+			for _, body := range []string{`{}`, `{"goal":"g","task":"t","seq":1}`, `{"goal":"g","task":"t","seq":1,"approve":null}`, `{"goal":"g","task":"t","seq":-1,"approve":true}`, `{"goal":"g","task":"t","seq":1,"approve":true,"extra":1}`} {
+				if out := consolePost(h, "/task/approve_run", body); out.Code != 400 {
+					t.Fatal(out.Code, out.Body.String())
+				}
+			}
+			want := 200
+			if scenario == "expired" {
+				if err := s.Retry(context.Background(), ref, "human"); err != nil {
+					t.Fatal(err)
+				}
+				want = 410
+			}
+			body := fmt.Sprintf(`{"goal":"g","task":"t","seq":%d,"approve":%t}`, request.Seq, scenario != "deny")
+			out := consolePost(h, "/task/approve_run", body)
+			if out.Code != want {
+				t.Fatal(out.Code, out.Body.String())
+			}
+			requests, err := s.RunRequests(context.Background(), ref)
+			if err != nil || len(requests) != 1 {
+				t.Fatal(requests, err)
+			}
+			if want == 410 {
+				if requests[0].Approval != nil {
+					t.Fatal("expired request decided")
+				}
+				return
+			}
+			if requests[0].Approval == nil || *requests[0].Approval != (scenario != "deny") {
+				t.Fatal(requests)
+			}
+			if out := consolePost(h, "/task/approve_run", body); out.Code != 409 {
+				t.Fatal(out.Code, out.Body.String())
+			}
+		})
+	}
+}
 
 func consolePost(h http.Handler, path, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(body))

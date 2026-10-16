@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -92,7 +93,38 @@ func telegramTaskCandidates(ctx context.Context, s *store.Store, task graph.Task
 		return nil, err
 	}
 	notices, err := telegramTaskNotices(ctx, s, task, runs, closed, maestro)
-	return append(issues, notices...), err
+	if err != nil {
+		return nil, err
+	}
+	requests, err := telegramRunRequests(ctx, s, task, closed)
+	return append(append(issues, notices...), requests...), err
+}
+
+const telegramRunInstructions = "이 메시지에 '승인' 또는 '거부'로 답장하세요"
+const telegramRunConsole = "🔧 argv가 길어 콘솔에서 승인하세요"
+
+func telegramRunRequests(ctx context.Context, s *store.Store, task graph.Task, closed bool) ([]telegramNotice, error) {
+	if closed {
+		return nil, nil
+	}
+	ref := graph.TaskRef{GoalID: task.GoalID, ID: task.ID}
+	requests, err := s.RunRequests(ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	var result []telegramNotice
+	for _, request := range requests {
+		if request.Approval != nil || request.Result != nil {
+			continue
+		}
+		argv, _ := json.Marshal(request.Argv)
+		text := fmt.Sprintf("🔧 T-%d | %s\n%s\n%s\n%s", task.Seq, task.Title, argv, request.Reason, telegramRunInstructions)
+		if len([]rune(text)) > 4000 {
+			text = telegramRunConsole
+		}
+		result = append(result, telegramNotice{task: ref, key: fmt.Sprintf("request:%s/%s:%d", ref.GoalID, ref.ID, request.Seq), text: text})
+	}
+	return result, nil
 }
 
 func telegramCurrentMaestro(ctx context.Context, s *store.Store, n store.MaestroNotice, task graph.Task) ([]telegramNotice, error) {
@@ -237,7 +269,7 @@ func (b *telegramBot) seed(ctx context.Context, s *store.Store, chat int64) erro
 		return err
 	}
 	for _, n := range notices {
-		if strings.HasPrefix(n.key, "input:") {
+		if strings.HasPrefix(n.key, "input:") || strings.HasPrefix(n.key, "request:") {
 			continue
 		}
 		if err := s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: chat, Task: n.task, SentAt: time.Now()}); err != nil {
@@ -267,7 +299,12 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 			}
 			continue
 		}
-		id, err := b.send(ctx, telegramClip(n.text, 4000), strings.HasPrefix(n.key, "input:"))
+		text := n.text
+		request := strings.HasPrefix(n.key, "request:")
+		if !request {
+			text = telegramClip(text, 4000)
+		}
+		id, err := b.send(ctx, text, strings.HasPrefix(n.key, "input:") || request)
 		if err != nil {
 			b.apiFailure(err)
 			return err

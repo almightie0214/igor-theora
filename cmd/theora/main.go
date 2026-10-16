@@ -22,7 +22,8 @@ type arguments struct {
 	command, project, branch, provider, account string
 	values                                      []string
 	attempt                                     int
-	run                                         int64
+	run, seq                                    int64
+	deny                                        bool
 	raw, child, all, now, start, jsonOutput     bool
 	untilSet, nowSet                            bool
 	until, since                                string
@@ -80,6 +81,8 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.account, "account", "", "account key for logout")
 	fs.IntVar(&a.attempt, "attempt", 0, "attempt number")
 	fs.Int64Var(&a.run, "run", 0, "run id")
+	fs.Int64Var(&a.seq, "seq", 0, "run request note seq")
+	fs.BoolVar(&a.deny, "deny", false, "deny the run request")
 	fs.BoolVar(&a.start, "start", false, "start work with the engine")
 	fs.StringVar(&a.until, "until", "", "run up to <goal>[/<task>]")
 	fs.BoolVar(&a.now, "now", false, "halt current work and wait for a new child")
@@ -104,7 +107,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -117,7 +120,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		a.nowSet = a.nowSet || f.Name == "now"
 	})
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <project add|project list|login|logout|goal add|compare add|goal update|goal close|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|usage|retro metrics|retro attempts|ui|gate|version>")
+		return a, errors.New("usage: theora <project add|project list|login|logout|goal add|compare add|goal update|goal close|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|task approve|usage|retro metrics|retro attempts|ui|gate|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
@@ -141,7 +144,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task approve": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -161,7 +164,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 		if !allowed {
 			err = fmt.Errorf("--%s is not valid for %s", f.Name, a.command)
 		}
-		if f.Name == "attempt" && a.attempt < 1 || f.Name == "run" && a.run < 1 {
+		if map[string]bool{"attempt": a.attempt < 1, "run": a.run < 1, "seq": a.seq < 1}[f.Name] {
 			err = fmt.Errorf("--%s must be positive", f.Name)
 		}
 	})
@@ -189,6 +192,8 @@ func validateRunFlags(a arguments, fs *flag.FlagSet) error {
 
 func flagAllowed(command, name string) bool {
 	switch command {
+	case "task approve":
+		return map[string]bool{"project": true, "seq": true, "deny": true}[name]
 	case "run":
 		return map[string]bool{"project": true, "child": true, "start": true, "until": true}[name]
 	case "stop":
@@ -200,7 +205,7 @@ func flagAllowed(command, name string) bool {
 	case "project add", "project list":
 		return map[string]string{"project add": "branch", "project list": ""}[command] == name
 	case "log":
-		return name == "project" || name == "attempt" || name == "run" || name == "raw"
+		return map[string]bool{"project": true, "attempt": true, "run": true, "raw": true}[name]
 	case "login":
 		return name == "project" || name == "provider"
 	case "logout":

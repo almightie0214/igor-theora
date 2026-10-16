@@ -92,9 +92,7 @@ func checkBriefAdmission(t *testing.T, b *telegramBot, s *store.Store, api *tele
 	// No wake listener: the row must survive a failed wake and time out later.
 	b.wake = testWakeAddress(t)
 	for id := int64(2); id <= 4; id++ {
-		m := &telegramMessage{ID: id, Chat: telegramChat{ID: 42}, Text: "question", Reply: &struct {
-			ID int64 `json:"message_id"`
-		}{999}}
+		m := &telegramMessage{ID: id, Chat: telegramChat{ID: 42}, Text: "question", Reply: &telegramMessage{ID: 999}}
 		b.accept(ctx, s, b.session, telegramUpdate{ID: id, Message: m})
 	}
 	if got := api.sends[len(api.sends)-1]["text"]; got != "앞의 질문을 처리 중입니다" {

@@ -175,3 +175,65 @@ func (c *consoleControl) inboxDismiss(ctx context.Context, data []byte, s *store
 	}
 	return consoleRow{"dismissed": len(keys)}, 200, nil
 }
+
+func consoleActionInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
+	notices, err := s.MaestroNotices(ctx, "")
+	if err != nil {
+		return err
+	}
+	if err := consoleMaestroInbox(ctx, s, d, notices, closed); err != nil {
+		return err
+	}
+	if err := consoleRunRequestInbox(ctx, s, d, tasks, closed); err != nil {
+		return err
+	}
+	return consoleStructureInbox(ctx, s, d)
+}
+
+func consoleRunRequestInbox(ctx context.Context, s *store.Store, d *consoleData, tasks []graph.Task, closed map[string]bool) error {
+	for _, task := range tasks {
+		if closed[task.GoalID] {
+			continue
+		}
+		requests, err := s.RunRequests(ctx, graph.TaskRef{GoalID: task.GoalID, ID: task.ID})
+		if err != nil {
+			return err
+		}
+		for _, request := range requests {
+			if request.Approval != nil || request.Result != nil {
+				continue
+			}
+			argv, _ := json.Marshal(request.Argv)
+			d.Inbox = append(d.Inbox, consoleRow{"kind": "run_request", "goal": task.GoalID, "task": task.ID,
+				"seq": request.Seq, "key": fmt.Sprintf("request:%s/%s:%d", task.GoalID, task.ID, request.Seq),
+				"title": fmt.Sprintf("🔧 명령 승인 T-%d | %s", task.Seq, task.Title), "argv": string(argv), "text": request.Reason})
+		}
+	}
+	return nil
+}
+
+func (c *consoleControl) approveRun(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+	var input struct {
+		Goal    string `json:"goal"`
+		Task    string `json:"task"`
+		Seq     int64  `json:"seq"`
+		Approve *bool  `json:"approve"`
+	}
+	if err := decodeConsole(data, &input); err != nil {
+		return nil, 400, err
+	}
+	if input.Goal == "" || input.Task == "" || input.Seq <= 0 || input.Approve == nil {
+		return nil, 400, errors.New("goal, task, positive seq and approve required")
+	}
+	err := s.ApproveRun(ctx, graph.TaskRef{GoalID: input.Goal, ID: input.Task}, input.Seq, *input.Approve, "human")
+	switch {
+	case errors.Is(err, store.ErrRunRequestDecided):
+		return nil, 409, err
+	case errors.Is(err, store.ErrRunRequestExpired):
+		return nil, 410, err
+	case err != nil:
+		return nil, 500, err
+	}
+	connectProjectWake(c.project, c.wake)
+	return consoleRow{"seq": input.Seq, "approve": *input.Approve}, 200, nil
+}

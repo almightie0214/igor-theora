@@ -165,9 +165,7 @@ func TestTelegramIgnoresOtherChats(t *testing.T) {
 	telegramBind(t, b, s)
 	for _, kind := range []string{"private", "group", "supergroup", "channel"} {
 		for _, text := range []string{"/status", "/help", "answer"} {
-			b.accept(context.Background(), s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 99, Type: kind}, Text: text, Reply: &struct {
-				ID int64 `json:"message_id"`
-			}{1}}})
+			b.accept(context.Background(), s, b.session, telegramUpdate{Message: &telegramMessage{Chat: telegramChat{ID: 99, Type: kind}, Text: text, Reply: &telegramMessage{ID: 1}}})
 		}
 	}
 	if len(api.sends) != 0 || b.public()["pending"] != nil {
@@ -290,9 +288,7 @@ func TestTelegramReplyAnswersTask(t *testing.T) {
 	}
 	defer listener.Close()
 	b.wake = listener.Addr().String()
-	m := &telegramMessage{Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &struct {
-		ID int64 `json:"message_id"`
-	}{1}}
+	m := &telegramMessage{Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &telegramMessage{ID: 1}}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
 	_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
 	conn, err := listener.Accept()
