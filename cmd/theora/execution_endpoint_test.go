@@ -193,7 +193,7 @@ func TestProjectExecutionEndpoint(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		readTickByte(t, conn)
+		readNoTickByte(t, conn)
 		conn.Close()
 	}
 	record("independent real children: A=%+v B=%+v; both tick through published endpoints", first, second)

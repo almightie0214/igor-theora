@@ -365,6 +365,11 @@ func activeExecutionCommand(t *testing.T, ctx context.Context, f *executionScene
 	t.Cleanup(letTick)
 	call := f.call(t, "g2/later", "implementer")
 	close(pause)
+	endpoint, err := readExecutionEndpoint(f.deps.ProjectPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	connectWake(endpoint.Address)
 	select {
 	case <-paused:
 	case <-ctx.Done():

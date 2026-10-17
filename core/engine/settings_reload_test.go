@@ -157,7 +157,7 @@ func TestSettingsReloadRejected(t *testing.T) {
 	f.e.deps.Reload = func(context.Context) (*Settings, error) { return nil, errors.New("bad file") }
 	f.tick()
 	bad := original
-	bad.Limits.TickInterval = 0
+	bad.Limits.MaxRunDuration = 0
 	useSettings(f, bad)
 	f.tick()
 	bad = original

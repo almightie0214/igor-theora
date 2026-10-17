@@ -85,7 +85,6 @@ func runLineBudgetProject(t *testing.T, dir, mode string, applies bool) {
 		return codex.Response{Status: "completed", Items: []codex.Item{{Kind: "function_call", CallID: "ask", Name: "ask_user", Arguments: `{"question":"prepare reached implementer"}`}}}, nil
 	})
 	deps.Reload = nil // Keep this test's role model and attempt limit.
-	deps.Limits.TickInterval = 5 * time.Millisecond
 	deps.Revision = func() string { return "" }
 	deps.AfterTick = func() {
 		task, err := deps.Store.Task(ctx, ref)

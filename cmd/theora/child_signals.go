@@ -35,7 +35,6 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 	after := deps.AfterTick
 	deps.AfterTick = func() {
 		signals.check()
-		port.tick()
 		if after != nil {
 			after()
 		}

@@ -29,18 +29,17 @@ import (
 type wakeClock struct{ clock }
 
 func (wakeClock) Wait(ctx context.Context, _ time.Duration) error {
-	<-ctx.Done() // fallback timer never expires in this test
+	<-ctx.Done() // only explicit wakeups drive these tests
 	return ctx.Err()
 }
 
-func TestWakePortTriggersTick(t *testing.T) {
-	t.Parallel()
+func wakePortEngine(t *testing.T) (*wakePort, <-chan struct{}) {
 	dir := gitProject(t)
 	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer s.Close()
+	t.Cleanup(func() { _ = s.Close() })
 	repo, err := gitops.Open(context.Background(), dir, "main")
 	if err != nil {
 		t.Fatal(err)
@@ -49,50 +48,108 @@ func TestWakePortTriggersTick(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	address := port.listener.Addr().String()
 	role := engine.Role{ContextTokens: 1000}
 	cfg := config.Default(dir, config.DefaultRoles(dir))
 	ticks := make(chan struct{}, 16)
-	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{},
+	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{},
 		Limits: engineLimits(cfg), ProjectPath: dir, Branch: "main",
 		Roles:     engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
-		AfterTick: func() { port.tick(); ticks <- struct{}{} }})
-	go port.serve(e.Wake)
+		AfterTick: func() { ticks <- struct{}{} }}
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	go func() { done <- e.Run(ctx) }()
+	go func() { done <- serveChild(ctx, dir, deps, port, nil) }()
 	t.Cleanup(func() {
 		cancel()
 		select {
 		case err := <-done:
-			if !errors.Is(err, context.Canceled) {
-				t.Errorf("Run: %v", err)
+			if err != nil {
+				t.Errorf("child: %v", err)
 			}
 		case <-time.After(10 * time.Second):
 			t.Error("Run did not stop")
 		}
-		port.close()
 	})
 	select {
 	case <-ticks:
 	case <-time.After(10 * time.Second):
 		t.Fatal("initial tick missing")
 	}
+	return port, ticks
+}
+
+func TestWakePortTriggersTick(t *testing.T) {
+	t.Parallel()
+	port, ticks := wakePortEngine(t)
+	address := port.listener.Addr().String()
 	conn, err := net.Dial("tcp", address)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	readTickByte(t, conn)
+	awaitSignal(t, ticks)
 	connectWake(address)
-	readTickByte(t, conn) // retained clients see subsequent ticks too
+	awaitSignal(t, ticks)
 }
 
-func readTickByte(t *testing.T, conn net.Conn) {
-	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+func TestWakePortSendsNoTickByte(t *testing.T) {
+	t.Parallel()
+	port, ticks := wakePortEngine(t)
+	conn, err := net.Dial("tcp", port.listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	awaitSignal(t, ticks)
+	connectWake(port.listener.Addr().String())
+	awaitSignal(t, ticks)
+	readNoTickByte(t, conn)
+}
+
+func readNoTickByte(t *testing.T, conn net.Conn) {
+	if err := conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond)); err != nil {
+		t.Fatal(err)
+	}
 	var data [1]byte
-	if _, err := io.ReadFull(conn, data[:]); err != nil || data[0] != '\n' {
-		t.Fatalf("tick notification: %q %v", data, err)
+	n, err := conn.Read(data[:])
+	var timeout net.Error
+	if n != 0 || !errors.As(err, &timeout) || !timeout.Timeout() {
+		t.Fatalf("tick sent bytes or closed connection: %q %v", data[:n], err)
+	}
+}
+
+// Real command fixtures need a live wake endpoint rather than a periodic tick.
+// Restore their original process markers when the in-process child stops; the
+// listening stub stays available for commands between fixture children.
+func comparisonWakePort(t *testing.T, project string, wake func()) func() {
+	paths := []string{filepath.Join(project, ".theora", "data", "run.lock"), runtimePath(project, "execution.json")}
+	prior := make([][]byte, len(paths))
+	for i, path := range paths {
+		data, err := os.ReadFile(path)
+		if err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		prior[i] = data
+	}
+	port, err := openWakePort("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go port.serve(wake)
+	t.Cleanup(port.close)
+	writeTestFile(t, paths[0], fmt.Sprint(os.Getpid()))
+	if _, err := publishExecutionEndpoint(project, port); err != nil {
+		t.Fatal(err)
+	}
+	return func() {
+		for i, path := range paths {
+			if prior[i] == nil {
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					t.Error(err)
+				}
+			} else if err := os.WriteFile(path, prior[i], 0600); err != nil {
+				t.Error(err)
+			}
+		}
 	}
 }
 
@@ -300,17 +357,70 @@ func TestWakePortDropsFailedClients(t *testing.T) {
 	t.Parallel()
 	conn, peer := net.Pipe()
 	defer peer.Close()
-	port := &wakePort{clients: map[net.Conn]bool{conn: true}}
-	// The peer does not read. Its write deadline must prevent a stalled client
-	// from holding the tick indefinitely, and remove the failed connection.
-	port.tick()
-	if len(port.clients) != 0 {
-		t.Fatal("failed connection remained subscribed")
-	}
+	done := make(chan struct{})
+	port := &wakePort{clients: map[net.Conn]chan struct{}{conn: done}}
+	go port.read(conn, done)
+	// Closing the read end yields a read error rather than the peer's EOF.
+	_ = conn.Close()
+	awaitSignal(t, done)
+	awaitPortClients(t, port, 0)
 	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
 	var data [1]byte
 	if _, err := peer.Read(data[:]); !errors.Is(err, io.EOF) {
 		t.Fatalf("failed connection was not closed: %v", err)
+	}
+}
+
+func TestWakePortDropsClosedConns(t *testing.T) {
+	t.Parallel()
+	port, err := openWakePort("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan struct{}, 101)
+	go port.serve(func() { accepted <- struct{}{} })
+	t.Cleanup(port.close)
+	address := port.listener.Addr().String()
+	for range 100 {
+		connectWake(address)
+		awaitSignal(t, accepted)
+	}
+	awaitPortClients(t, port, 0)
+	conn, err := net.Dial("tcp", address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	awaitSignal(t, accepted)
+	awaitPortClients(t, port, 1)
+	port.close()
+	awaitPortClients(t, port, 0)
+	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	var data [1]byte
+	n, err := conn.Read(data[:])
+	var timeout net.Error
+	if n != 0 || err == nil || errors.As(err, &timeout) && timeout.Timeout() {
+		t.Fatalf("engine shutdown not visible to persistent client: %q %v", data[:n], err)
+	}
+}
+
+func awaitPortClients(t *testing.T, port *wakePort, want int) {
+	deadline := time.NewTimer(5 * time.Second)
+	defer deadline.Stop()
+	tick := time.NewTicker(time.Millisecond)
+	defer tick.Stop()
+	for {
+		port.mu.Lock()
+		n := len(port.clients)
+		port.mu.Unlock()
+		if n == want {
+			return
+		}
+		select {
+		case <-tick.C:
+		case <-deadline.C:
+			t.Fatalf("wake clients=%d, want %d", n, want)
+		}
 	}
 }
 
@@ -641,4 +751,27 @@ func projectEventStream(t *testing.T, ctx context.Context, project string, s *st
 		}
 	}()
 	return events
+}
+
+func startComparisonChild(t *testing.T, deps engine.Deps) (context.CancelFunc, <-chan error) {
+	// Waits carry their own limits; a whole-life deadline cut long scenarios under gate load (T-519).
+	ctx, cancel := context.WithCancel(context.Background())
+	done, finished := make(chan error, 1), make(chan struct{})
+	e := engine.New(deps)
+	resetEndpoint := comparisonWakePort(t, deps.ProjectPath, e.Wake)
+	go func() {
+		defer close(finished)
+		err := e.Run(ctx)
+		resetEndpoint()
+		done <- err
+	}()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case <-finished:
+		case <-time.After(10 * time.Second):
+			t.Error("comparison engine did not finish cleanup")
+		}
+	})
+	return cancel, done
 }

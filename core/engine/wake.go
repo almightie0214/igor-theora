@@ -69,21 +69,10 @@ func (e *Engine) unlockMerge() {
 }
 
 func (e *Engine) waitTick(ctx context.Context) error {
-	timerCtx, cancel := context.WithCancel(ctx)
-	done := make(chan error, 1)
-	interval := e.settings().Limits.TickInterval
-	go func() { done <- e.deps.Clock.Wait(timerCtx, interval) }()
-	defer cancel()
 	select {
 	case <-ctx.Done():
-		cancel()
-		<-done
 		return ctx.Err()
 	case <-e.wake:
-		cancel()
-		<-done
 		return ctx.Err()
-	case err := <-done:
-		return err
 	}
 }

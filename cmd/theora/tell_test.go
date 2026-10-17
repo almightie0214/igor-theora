@@ -69,7 +69,6 @@ func TestE2EMaestroRepliesToTell(t *testing.T) {
 		t.Fatal(err)
 	}
 	limits := engineLimits(cfg)
-	limits.TickInterval = 5 * time.Millisecond
 	role := engine.Role{Provider: "codex", Model: "maestro", ContextTokens: 166667}
 	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Limits: limits,
 		Roles:       engine.Roles{Implementer: engine.Role{Provider: "codex", Model: "implementer", ContextTokens: 166667}, Reviewer: role, Maestro: role},
@@ -96,6 +95,7 @@ func TestE2EMaestroRepliesToTell(t *testing.T) {
 		if code != 0 || !strings.Contains(log, `"operator_message":{"by":"human","text":"Please explain"}`) {
 			t.Fatalf("log: %d %s %s", code, log, stderr)
 		}
+		e.Wake()
 		waitTellReply(t, ctx, s, ref, round)
 	}
 	code, status, stderr := invoke(t, dir, "status")

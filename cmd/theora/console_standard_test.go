@@ -42,10 +42,8 @@ func TestConsoleStandard(t *testing.T) {
 	defer server.Close()
 	browser := shellBrowser(t)
 	t.Logf("Browser: %s; temporary HOME/store/profile; ephemeral HTTP %s; shipped console assets", browser, server.URL)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
 	for _, size := range [][2]int{{1440, 900}, {1024, 768}, {390, 844}} {
-		runStandardBrowser(t, ctx, browser, server.URL, size, reports)
+		runStandardBrowser(t, t.Context(), browser, server.URL, size, reports)
 	}
 }
 
@@ -255,7 +253,7 @@ func standardLogEvent(s *store.Store) error {
 }
 
 func runStandardBrowser(t *testing.T, ctx context.Context, browser, origin string, size [2]int, reports <-chan string) {
-	ctx, cancel := context.WithCancel(ctx)
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, browser, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--force-device-scale-factor=1", "--window-size=1600,1100", "--user-data-dir="+t.TempDir(), fmt.Sprintf("%s/standard-host?width=%d&height=%d", origin, size[0], size[1]))
 	var output bytes.Buffer

@@ -378,7 +378,7 @@ func (e *Engine) applyCompleted(ctx context.Context, task graph.Task, result out
 	return result.err
 }
 
-// Run selects startup entries once and ticks until cancelled. It waits at most
+// Run selects startup entries once, then ticks only on wake until cancelled. It waits at most
 // 30 seconds for model requests and child processes to stop. Startup can continue
 // interrupted implement work using its existing runs, events and worktree.
 func (e *Engine) Run(ctx context.Context) error {

@@ -27,7 +27,7 @@ func connectWake(address string) {
 type wakePort struct {
 	listener net.Listener
 	mu       sync.Mutex
-	clients  map[net.Conn]bool
+	clients  map[net.Conn]chan struct{}
 	done     chan struct{}
 }
 
@@ -37,7 +37,7 @@ func openWakePort(address string) (*wakePort, error) {
 		_, port, _ := net.SplitHostPort(address)
 		return nil, fmt.Errorf("%s 포트를 쓰는 프로세스를 종료하라: %w", port, err)
 	}
-	return &wakePort{listener: listener, clients: make(map[net.Conn]bool), done: make(chan struct{})}, nil
+	return &wakePort{listener: listener, clients: make(map[net.Conn]chan struct{}), done: make(chan struct{})}, nil
 }
 
 func (p *wakePort) serve(wake func()) {
@@ -47,21 +47,27 @@ func (p *wakePort) serve(wake func()) {
 		if err != nil {
 			return
 		}
+		done := make(chan struct{})
 		p.mu.Lock()
-		p.clients[conn] = true
+		p.clients[conn] = done
 		p.mu.Unlock()
+		go p.read(conn, done)
 		wake()
 	}
 }
 
-func (p *wakePort) tick() {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for conn := range p.clients {
-		_ = conn.SetWriteDeadline(time.Now().Add(100 * time.Millisecond))
-		if _, err := conn.Write([]byte{'\n'}); err != nil {
-			_ = conn.Close()
-			delete(p.clients, conn)
+func (p *wakePort) read(conn net.Conn, done chan struct{}) {
+	defer close(done)
+	defer func() {
+		_ = conn.Close()
+		p.mu.Lock()
+		delete(p.clients, conn)
+		p.mu.Unlock()
+	}()
+	var data [1]byte
+	for {
+		if _, err := conn.Read(data[:]); err != nil {
+			return
 		}
 	}
 }
@@ -70,8 +76,13 @@ func (p *wakePort) close() {
 	_ = p.listener.Close()
 	<-p.done
 	p.mu.Lock()
-	defer p.mu.Unlock()
-	for conn := range p.clients {
+	var readers []chan struct{}
+	for conn, done := range p.clients {
 		_ = conn.Close()
+		readers = append(readers, done)
+	}
+	p.mu.Unlock()
+	for _, done := range readers {
+		<-done
 	}
 }
