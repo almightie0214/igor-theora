@@ -847,3 +847,4 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 @media (hover: none),(pointer: coarse){.toast-close.icon-btn.icon-btn,.source-copy.icon-btn.icon-btn,.inbox-dismiss.icon-btn.icon-btn{width:44px;min-width:44px;height:44px;min-height:44px}}
 /* Generic hover yields to selected, pressed and primary component states. */
 button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [data-detail-tab]:not(.active):hover,.panel-tabs button:not(.active):hover,.tabs button:not(.active):hover{background:var(--bg-hover);color:var(--text)}
+.btn-danger:not(.icon-btn):hover,.menu-danger:not(.icon-btn):hover,#filters .small-label.btn-danger:hover{color:var(--danger-text)}

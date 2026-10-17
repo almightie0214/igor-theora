@@ -103,6 +103,7 @@ function appearance(){
   for(const pseudo of ['::before','::after']){
    const ps=w().getComputedStyle(el,pseudo);
    if(ps.content==='none'||ps.content==='normal'||ps.display==='none')continue;
+   check(!ps.backgroundImage.includes('gradient'),'(as) decorative gradient '+label+pseudo);
    check(parseFloat(ps.fontWeight)<=600 && parseFloat(ps.fontSize)>=11,label+pseudo+' font: '+ps.font);
    borders(el,ps,label+pseudo,line);
    corners(el,ps,label+pseudo,{width:parseFloat(ps.width),height:parseFloat(ps.height)});
@@ -175,11 +176,10 @@ function smallStateText(){
 function banRules(){
  smallStateText();
  for(const el of all('body *').filter(visible)){
-  const s=w().getComputedStyle(el),label=selector(el),r=el.getBoundingClientRect();
+  const s=w().getComputedStyle(el),label=selector(el);
   // The stepped effort track is functional, not a decorative surface.
   check(!s.backgroundImage.includes('gradient')||el.matches('.effort-control input[type=range]'),'(as) decorative gradient '+label);
-  for(const pseudo of ['::before','::after']){const ps=w().getComputedStyle(el,pseudo);if(!['none','normal'].includes(ps.content)&&ps.display!=='none')check(!ps.backgroundImage.includes('gradient'),'(as) decorative gradient '+label+pseudo);}
-  if(el.matches('.badge,.chip'))check(Math.abs(r.width-r.height)<.1||!['borderTopLeftRadius','borderTopRightRadius','borderBottomLeftRadius','borderBottomRightRadius'].some(k=>parseFloat(s[k])>=999),'(as) pill badge '+label);
+  if(el.matches('.badge,.chip')){const r=el.getBoundingClientRect();check(Math.abs(r.width-r.height)<.1||!['borderTopLeftRadius','borderTopRightRadius','borderBottomLeftRadius','borderBottomRightRadius'].some(k=>parseFloat(s[k])>=999),'(as) pill badge '+label);}
   if(el.matches('[role=tab],[data-detail-tab],[data-project-tab],.tabs button,.settings-nav a')){
    check(!s.textDecorationLine.includes('underline')&&parseFloat(s.borderBottomWidth)<=parseFloat(s.borderTopWidth),'(as) tab underline '+label);
    for(const pseudo of ['::before','::after']){const ps=w().getComputedStyle(el,pseudo);check(ps.content==='none'||ps.content==='normal'||ps.display==='none'||parseFloat(ps.height)>2,'(as) tab underline pseudo '+label);}
@@ -237,10 +237,10 @@ function surfaceChecks(){
  }}finally{canvas.remove();}
 }
 function selectedStyle(el){
- const s=w().getComputedStyle(el),label=selector(el);
+ const s=w().getComputedStyle(el),label=selector(el),sub=probe('color','var(--text-sub)');
  colorEqual(s.backgroundColor,probe('color','var(--accent-soft)'),label+' selected tint');
  equal(s.boxShadow,probe('boxShadow','inset 0 0 0 1px var(--accent-ring)'),label+' selected ring');
- for(const meta of [...el.querySelectorAll('small,.muted,.mono,.subtext,time')].filter(visible))colorEqual(w().getComputedStyle(meta).color,probe('color','var(--text-sub)'),selector(meta)+' selected meta');
+ for(const meta of [...el.querySelectorAll('small,.muted,.mono,.subtext,time')].filter(visible))colorEqual(w().getComputedStyle(meta).color,sub,selector(meta)+' selected meta');
 }
 function transitions(){
  void d().body.offsetWidth;
@@ -370,6 +370,8 @@ function bulkButtons(){
 }
 async function hoverStates(){
  transitions(); // Snapshot the stable unhovered state, including after a theme change.
+ // Resolve each fixed theme color once, not through a DOM insertion per assertion.
+ const colors=Object.fromEntries(['bg-hover','text','text-sub','accent-fill','on-accent','danger-text','danger-icon','danger'].map(name=>[name,probe('color','var(--'+name+')')]));
  // Preserve CSSOM source order and specificity; only replace the pseudo-class.
  // Remote debugging is deliberately not used to synthesize a pointer.
  const changes=[];
@@ -388,11 +390,12 @@ async function hoverStates(){
  for(const el of [...targets,...handles,...controls])el.classList.add('standard-hover');
  try{
   await transitions();
+  for(const el of [...targets,...controls].filter(el=>el.matches('.btn-danger,.menu-danger')))colorEqual(w().getComputedStyle(el).color,colors['danger-text'],selector(el)+' danger text hover color');
   for(const el of targets){
    if(el.matches('.selected,.active'))selectedStyle(el);
    else {
-    colorEqual(w().getComputedStyle(el).backgroundColor,probe('color','var(--bg-hover)'),selector(el)+' hover');
-    for(const meta of [...el.querySelectorAll('small,.muted,.mono,.subtext,time')].filter(visible))colorEqual(w().getComputedStyle(meta).color,probe('color','var(--text-sub)'),selector(meta)+' hover meta');
+    colorEqual(w().getComputedStyle(el).backgroundColor,colors['bg-hover'],selector(el)+' hover');
+    for(const meta of [...el.querySelectorAll('small,.muted,.mono,.subtext,time')].filter(visible))colorEqual(w().getComputedStyle(meta).color,colors['text-sub'],selector(meta)+' hover meta');
    }
   }
   for(const el of controls){
@@ -401,14 +404,14 @@ async function hoverStates(){
     for(const [property,value] of Object.entries(chosen.get(el)))equal(style[property],value,label+' selected control hover '+property);
    }else{
     const primary=el.matches('.btn-accent');
-    colorEqual(style.backgroundColor,probe('color',primary?'var(--accent-fill)':'var(--bg-hover)'),label+' control hover background');
-    if(primary)colorEqual(style.color,probe('color','var(--on-accent)'),label+' primary hover color');
-    if(el.matches('.icon-btn.icon-danger'))colorEqual(style.color,probe('color',theme==='dark'?'var(--danger)':'var(--danger-icon)'),label+' danger hover color');
+    colorEqual(style.backgroundColor,colors[primary?'accent-fill':'bg-hover'],label+' control hover background');
+    if(primary)colorEqual(style.color,colors['on-accent'],label+' primary hover color');
+    if(el.matches('.icon-btn.icon-danger'))colorEqual(style.color,colors[theme==='dark'?'danger':'danger-icon'],label+' danger hover color');
    }
   }
   for(const el of textNodes){
    const color=w().getComputedStyle(el).color;
-   if(color!==original.get(el))check(['text','text-sub'].some(name=>color===probe('color','var(--'+name+')')),'(ar) hover text color '+selector(el)+': '+color);
+   if(color!==original.get(el))check(['text','text-sub'].some(name=>color===colors[name]),'(ar) hover text color '+selector(el)+': '+color);
   }
   appearance();
   const rows=targets.filter(el=>el.matches('tr[data-task]:not(.selected)'));
@@ -485,6 +488,8 @@ async function tipEvents(){
    }finally{observer.disconnect();}
   }finally{span.remove();}
   el.style.cssText='position:fixed;top:4px;left:4px';d().body.append(el);
+  const danger=d().createElement('button'),menu=d().createElement('div');danger.className='btn-danger';danger.textContent='Goal 닫기';danger.style.cssText=el.style.cssText;
+  menu.className='model-menu';menu.setAttribute('role','listbox');menu.style.cssText='position:fixed;top:40px;left:4px';menu.innerHTML='<button role="option" class="menu-danger">삭제</button>';d().body.append(danger,menu);
   const before=theme;
   try{
    for(theme of ['light','dark']){
@@ -492,8 +497,8 @@ async function tipEvents(){
     for(const kind of ['icon-danger','btn-accent']){el.classList.add(kind);await hoverStates();el.classList.remove(kind);}
     el.setAttribute('aria-pressed','true');try{await hoverStates();}finally{el.removeAttribute('aria-pressed');}
    }
-  }finally{theme=before;d().documentElement.dataset.theme=before;}
-  metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; parentheses spacing and stable observer; primary/danger hover and pressed-state retention in both themes');
+  }finally{theme=before;d().documentElement.dataset.theme=before;danger.remove();menu.remove();}
+  metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; parentheses spacing and stable observer; primary/danger icon hover, danger text controls/menu targets and pressed-state retention in both themes');
  }finally{el.remove();}
 }
 function shellGeometry(){
