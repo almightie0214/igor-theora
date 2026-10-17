@@ -40,8 +40,8 @@ function overlap(a,b,c,d){
 }
 const shares=(e,f)=>segments(e).some(([a,b])=>segments(f).some(([c,d])=>overlap(a,b,c,d)));
 function enters(a,b,p){
- if(a[1]===b[1])return a[1]>p.y && a[1]<p.y+52 && Math.max(a[0],b[0])>p.x && Math.min(a[0],b[0])<p.x+180;
- assert.equal(a[0],b[0]);return a[0]>p.x && a[0]<p.x+180 && Math.max(a[1],b[1])>p.y && Math.min(a[1],b[1])<p.y+52;
+ if(a[1]===b[1])return a[1]>p.y && a[1]<p.y+96 && Math.max(a[0],b[0])>p.x && Math.min(a[0],b[0])<p.x+200;
+ assert.equal(a[0],b[0]);return a[0]>p.x && a[0]<p.x+200 && Math.max(a[1],b[1])>p.y && Math.min(a[1],b[1])<p.y+96;
 }
 async function check(nodes,ownGoals=goals){
  const group=graphGroups(nodes,ownGoals)[0], cache=new Map();
@@ -51,13 +51,13 @@ async function check(nodes,ownGoals=goals){
  const actualCount=group.rows.reduce((n,t)=>n+['links','waits'].reduce((n,k)=>n+(t[k]||[]).filter(id=>group.rows.some(s=>key(s)===(t.project?t.project+'/':'')+(id.includes('/')?id:t.goal+'/'+id))).length,0),0);
  assert.equal(routes.length,actualCount,'no invented or dropped relationship');
  const edgeY=layout.routes.flatMap(e=>e.points.map(p=>p[1]));
- assert.equal(Math.min(...cards.map(p=>p.y),...edgeY),16);assert.equal(Math.max(...cards.map(p=>p.y+52),...edgeY),layout.height-16);
+ assert.equal(Math.min(...cards.map(p=>p.y),...edgeY),16);assert.equal(Math.max(...cards.map(p=>p.y+96),...edgeY),layout.height-16);
  for(let i=0;i<cards.length;i++)for(let j=i+1;j<cards.length;j++){
-  const a=cards[i],b=cards[j];assert.ok(a.x+180<=b.x || b.x+180<=a.x || a.y+52<=b.y || b.y+52<=a.y,'cards overlap');
+  const a=cards[i],b=cards[j];assert.ok(a.x+200<=b.x || b.x+200<=a.x || a.y+96<=b.y || b.y+96<=a.y,'cards overlap');
  }
  for(const e of routes){
-  const body=paths[path++];assert.equal(body[2],e.d,'renderer consumes computed path');assert.ok(body[3].includes(`data-edge-source="${key(e.source.t)}"`));
-  assert.deepEqual(e.points[0],[e.source.x+180,e.source.y+26]);assert.deepEqual(e.points.at(-1),[e.target.x-3,e.target.y+26]);
+  const body=paths[path++];assert.equal(body[2],e.d,'renderer consumes computed path');assert.ok(body[3].includes(`data-edge-source="${key(e.source.t)}"`));assert.ok(body[3].includes(`data-edge-target="${key(e.target.t)}"`));
+  assert.deepEqual(e.points[0],[e.source.x+200,e.source.y+48]);assert.deepEqual(e.points.at(-1),[e.target.x-3,e.target.y+48]);
   const end=e.points.at(-1),prev=e.points.at(-2);assert.equal(prev[1],end[1]);assert.ok(end[0]>prev[0]);
   for(const [a,b] of segments(e))for(const p of cards)assert.ok(!enters(a,b,p),`${key(e.source.t)} -> ${key(e.target.t)} enters ${key(p.t)}`);
   for(const [x,y] of e.points)assert.ok(x>=0 && y>=0 && x+8<=layout.width && y+8<=layout.height,'bounds');
@@ -68,7 +68,7 @@ async function check(nodes,ownGoals=goals){
  for(let i=0;i<routes.length;i++)for(const f of routes.slice(i+1)){
   const e=routes[i];if(key(e.source.t)!==key(f.source.t) && key(e.target.t)!==key(f.target.t))assert.ok(!shares(e,f),'unrelated positive-length overlap');
  }
- for(const p of cards)assert.ok(html.includes(`x="${p.x}" y="${p.y}" width="180" height="52"`));
+ for(const p of cards)assert.ok(html.includes(`x="${p.x}" y="${p.y}" width="200" height="96"`));
  const changed=group.rows.map(t=>({...t,status:'done',title:'Updated '+t.id,links:[...(t.links||[])].reverse()})).reverse();
  const again=await graphLayout(changed,group.g,cache);
  assert.deepEqual(coords(again),coords(layout));assert.deepEqual(graphRoutes(again).map(e=>e.points),routes.map(e=>e.points));
@@ -125,6 +125,6 @@ test('Goal-local widths, escaping, search and status tones',async()=>{
   const nodes=[task('a',[],{goal:'h',status:a}),task('b',['h/a'],{status:b,waits:['h/a']})];
   const {routes,html}=await check(nodes),e=routes.find(e=>!e.wait);assert.equal(e.tone,a==='done'&&b==='done'?'done':'cross');assert.ok(html.includes(`-${e.tone})`));
  }
- const css=await asset('console.css');for(const text of ['.graph-edge.done{stroke:var(--done)}','.graph-arrow.done{fill:var(--done)}','.graph-edge.tip{stroke-dasharray:none}','.graph-node:focus-visible{','.graph-node.selected{','.graph-node.match{'])assert.ok(css.includes(text));
+ const css=await asset('console.css');for(const text of ['.graph-edge{fill:none;stroke:var(--line-strong);stroke-width:1}','.graph-arrow{fill:var(--line-strong)}','.graph-edge.tip{stroke-dasharray:none}','.graph-node:focus-visible{','.graph-node.selected{','.graph-node.match{'])assert.ok(css.includes(text));
 });
 console.log(`Actual elkjs 0.12.0 SHA256 verified; ${process.version} ${process.platform}/${process.arch}; offline shipped assets, no DB/config/accounts/ports`);

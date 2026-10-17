@@ -578,7 +578,8 @@ new MutationObserver(touchRows).observe($('content'),{subtree:true,childList:tru
 function boardColumns(){return V.columnCount('board');}
 function markSelected(){
  tableSizing.layout();paintScope();
- for(const tr of document.querySelectorAll('tr[data-task],.graph-node[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
+ for(const tr of document.querySelectorAll('tr[data-task]'))tr.classList.toggle('selected',tr.dataset.task===state.selected);
+ paintGraphSelection();
  for(const cell of document.querySelectorAll('#board tr.group td'))cell.colSpan=boardColumns();
 }
 function paintScope() {
@@ -949,13 +950,13 @@ function paintGraphSelection() {
  const nodes=[...root.querySelectorAll('.graph-node[data-task]')], pick=state.graphPick;
  const chosen=nodes.find(n=>n.dataset.task===pick?.task && n.closest('[data-graph-goal]').dataset.graphGoal===pick.goal);
  if(!chosen)state.graphPick=null;
- for(const n of nodes)n.setAttribute('aria-pressed',String(n===chosen));
+ for(const n of nodes){n.setAttribute('aria-pressed',String(n===chosen));n.classList.toggle('selected',n===chosen);}
  for(const group of root.querySelectorAll('[data-graph-goal]')) {
   const layer=group.querySelector('.graph-overlay');layer.replaceChildren();
   if(group.dataset.graphGoal!==state.graphPick?.goal)continue;
   for(const edge of group.querySelectorAll('[data-edge-source]')) {
-   if(edge.dataset.edgeSource!==state.graphPick.task)continue;
-   const copy=edge.cloneNode(true);copy.removeAttribute('data-edge-source');
+   if(edge.dataset.edgeSource!==state.graphPick.task && edge.dataset.edgeTarget!==state.graphPick.task)continue;
+   const copy=edge.cloneNode(true);copy.removeAttribute('data-edge-source');copy.removeAttribute('data-edge-target');
    copy.setAttribute('class','graph-highlight'+(edge.classList.contains('wait')?' wait':edge.classList.contains('cross') && !edge.classList.contains('tip')?' cross':''));
    if(copy.hasAttribute('marker-end'))copy.setAttribute('marker-end',`url(#${layer.dataset.marker})`);
    layer.append(copy);

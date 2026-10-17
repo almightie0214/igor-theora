@@ -76,7 +76,8 @@ await move('/tasks?project=A&view=goals');await flush();headers('#goal-board',['
 bulkIcons($('#goal-board tr.group'));
 assert.ok($('#goal-board td[data-col="status"] .badge'));assert.equal($('#goal-board td[data-col="status"] [data-action]'),null);
 await move('/tasks?project=A&view=graph');await flush();
-for(const b of all('.graph-label [data-action="bulk-execution"]'))assert.ok(b.textContent.includes('전체'));
+const graphHeads=all('.graph-label');assert.ok(graphHeads.length);
+for(const head of graphHeads)bulkIcons(head);
 const detail=document.createElement('div');detail.innerHTML=V.detailActions(rows[0]);
 assert.equal(detail.querySelector('[data-action="task-execution"]').getAttribute('data-app-label'),'일시정지');
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
@@ -87,4 +88,4 @@ assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equa
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
-console.log('PASS board columns: real console.js status/Goal/done headers; separate ID/title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons only in tables/toolbar, text in detail/graph; contract 0 until action cell; project search');
+console.log('PASS board columns: real console.js status/Goal/done headers; separate ID/title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons in tables/toolbar/graph, text in detail; contract 0 until action cell; project search');

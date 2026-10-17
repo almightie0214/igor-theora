@@ -1,4 +1,4 @@
-import {graphLayout,graphRoutes} from './graph.js';
+import {card,graphLayout,graphRoutes} from './graph.js';
 import {tableFrame,columnCount} from './table.js';
 export {columnCount};
 
@@ -420,12 +420,12 @@ async function graphGoal(nodes,g,goals,q,index,cache) {
  let edges='', cards='';
  for(const e of routes) {
   if(e.wait) {
-   edges+=`<path class="graph-edge wait" d="${e.d}" data-edge-source="${esc(taskKey(e.source.t))}"><title>파일 겹침</title></path>`;
+   edges+=`<path class="graph-edge wait" d="${e.d}" data-edge-source="${esc(taskKey(e.source.t))}" data-edge-target="${esc(taskKey(e.target.t))}"><title>파일 겹침</title></path>`;
    continue;
   }
   const edgeClass=`graph-edge${e.cross?' cross':''}${e.done?' done':''}`;
   // A solid final segment connects even a dashed cross-Goal line to its head.
-  edges+=`<path class="${edgeClass}" d="${e.d}" data-edge-source="${esc(taskKey(e.source.t))}"/><path class="${edgeClass} tip" d="${e.tail}" data-edge-source="${esc(taskKey(e.source.t))}" marker-end="url(#${marker}-${e.tone})"/>`;
+  edges+=`<path class="${edgeClass}" d="${e.d}" data-edge-source="${esc(taskKey(e.source.t))}" data-edge-target="${esc(taskKey(e.target.t))}"/><path class="${edgeClass} tip" d="${e.tail}" data-edge-source="${esc(taskKey(e.source.t))}" data-edge-target="${esc(taskKey(e.target.t))}" marker-end="url(#${marker}-${e.tone})"/>`;
  }
  for(const p of positions.values()) {
   const t=p.t;
@@ -433,11 +433,11 @@ async function graphGoal(nodes,g,goals,q,index,cache) {
   const origin=goals.find(origin=>origin.id===t.goal);
   const label=p.outside?`G-${origin?.seq ?? t.goal_seq} · ${taskLabel(t,false)}`:taskLabel(t,false);
   const title=p.outside?`${origin?.title || t.goal_title || t.goal} · ${t.title}`:t.title;
-  cards+=`<foreignObject x="${p.x}" y="${p.y}" width="180" height="52"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" aria-pressed="false" title="${esc(p.outside?label+' | '+title:taskLabel(t))}"><div class="graph-node-head"><span class="mono">${esc(label)}</span>${badge(t.status)}</div>${clipped(title)}</div></foreignObject>`;
+  cards+=`<foreignObject x="${p.x}" y="${p.y}" width="${card.width}" height="${card.height}"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" aria-pressed="false" title="${esc(p.outside?label+' | '+title:taskLabel(t))}"><div class="graph-node-status"><i class="dot ${esc(t.status)}" aria-hidden="true"></i><span>${esc(statusName(t.status))}</span></div><div data-user class="mono muted clip">${esc(label)}</div>${clipped(title,'graph-node-title')}</div></foreignObject>`;
  }
  const markers=['normal','cross','done','highlight'].map(tone=>`<marker id="${marker}-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
  const label=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
- const heading=`<div class="graph-label"><span class="clip" title="${esc(label)}">${esc(label)}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}${bulkExecution(g.execution_ui)}</div>`;
+ const heading=`<div class="graph-label"><span class="clip" title="${esc(label)}">${esc(label)}</span>${g.stopped?'<span class="chip">종료됨</span>':''}${goalWaitChips(g.waits_for,goals)}${bulkExecution(g.execution_ui,false,true)}</div>`;
  return `<section class="graph-goal" data-graph-goal="${esc(goalKey(g))}">${heading}<div class="graph-scroll" data-graph-scroll="${esc(goalKey(g))}"><svg width="${width}" height="${height}" aria-label="${esc(label)} Task 의존 그래프"><defs>${markers}</defs>${edges}<g class="graph-overlay" data-marker="${marker}-highlight" aria-hidden="true"></g>${cards}</svg></div></section>`;
 }
 export function eventChip(e) {

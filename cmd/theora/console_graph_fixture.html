@@ -17,9 +17,9 @@ try{
  const click=n=>n.dispatchEvent(new w.MouseEvent('click',{bubbles:true,button:0}));
  const key=(n,key)=>n.dispatchEvent(new w.KeyboardEvent('keydown',{bubbles:true,key,cancelable:true}));
  const check=(g,id)=>{
-  const originals=edges(g).filter(e=>e.dataset.edgeSource===id),copies=paths(g);
+  const originals=edges(g).filter(e=>(e.dataset.edgeSource===id || e.dataset.edgeTarget===id)),copies=paths(g);
   assert(node(g,id).getAttribute('aria-pressed')==='true','aria pressed '+g+' '+id);
-  assert(copies.length===originals.length && copies.every((e,i)=>e.getAttribute('d')===originals[i].getAttribute('d')),'only direct bodies/tips copied '+g);
+  assert(copies.length===originals.length && copies.every((e,i)=>e.getAttribute('d')===originals[i].getAttribute('d')),'only incident bodies/tips copied '+g);
   const accent=w.getComputedStyle(d.documentElement).getPropertyValue('--accent').trim();
   const marker=group(g).querySelector('[id="'+layer(g).dataset.marker+'"] path');
   const probe=d.createElement('span');probe.style.color=accent;d.body.append(probe);const color=w.getComputedStyle(probe).color;probe.remove();
@@ -29,6 +29,10 @@ try{
   assert(copies.every(e=>!e.hasAttribute('marker-end') || e.getAttribute('marker-end')===`url(#${layer(g).dataset.marker})`),'independent highlight marker, waits have no invented head');
   assert(edges(g).every(e=>e.compareDocumentPosition(layer(g))&w.Node.DOCUMENT_POSITION_FOLLOWING),'highlight above every shared original');
  };
+ for(const n of d.querySelectorAll('.graph-node')){
+  const s=w.getComputedStyle(n);assert(s.width==='200px' && s.height==='96px' && s.padding==='8px 12px' && s.borderRadius==='8px','standard card dimensions');
+  assert(n.querySelector('.graph-node-status .dot') && n.querySelector('.graph-node-status span').textContent.trim(),'dot and status label present');
+ }
  const original=edges('A/g').map(e=>e.outerHTML).join('');
  click(node('A/g','A/g/a'));check('A/g','A/g/a');
  await until(()=>d.querySelector('#detail-facts')?.textContent.includes('a'));
@@ -41,7 +45,7 @@ try{
  key(node('A/g','A/g/a'),' ');check('A/g','A/g/a');
  key(node('A/g','A/g/a'),'Escape');assert(paths('A/g').length===0,'Esc clears');
  click(node('A/g','A/g/a'));click(group('A/g').querySelector('svg'));assert(paths('A/g').length===0,'blank SVG clears');
- click(node('A/g','A/g/c'));assert(node('A/g','A/g/c').getAttribute('aria-pressed')==='true' && edges('A/g').every(e=>e.dataset.edgeSource!=='A/g/c') && paths('A/g').length===0,'leaf selects without invented output');
+ click(node('A/g','A/g/c'));assert(node('A/g','A/g/c').getAttribute('aria-pressed')==='true' && edges('A/g').every(e=>e.dataset.edgeSource!=='A/g/c') && paths('A/g').length===3,'leaf highlights incoming link and wait without invented output');
  click(node('A/h','A/g/a'));check('A/h','A/g/a');assert(paths('A/g').length===0,'reference highlights only its display Goal');
  click(node('B/g','B/g/a'));check('B/g','B/g/a');
  assert(edges('A/g').map(e=>e.outerHTML).join('')===original,'original paths/colors/markers unchanged after clear');

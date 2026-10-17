@@ -34,7 +34,7 @@ func TestConsoleSelectedDistinct(t *testing.T) {
 		t.Fatal("selected graph node must not use outline")
 	}
 	base := consoleTextSection(t, css, ".graph-node{", "}")
-	requireConsoleText(t, base, "border:1px solid var(--line)")
+	requireConsoleText(t, base, "border:1px solid var(--line)", "border-radius:var(--r-lg)", "padding:8px 12px", "width:200px;height:96px")
 	if strings.Contains(base, "border-left") || strings.Contains(css, ".graph-node[data-status=") {
 		t.Fatal("graph cards must have neutral borders on all four sides")
 	}
