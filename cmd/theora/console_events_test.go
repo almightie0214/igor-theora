@@ -43,8 +43,8 @@ func TestConsoleEventsProject(t *testing.T) {
 	go func() {
 		scanner := bufio.NewScanner(response.Body)
 		for scanner.Scan() {
-			if strings.HasPrefix(scanner.Text(), "event: ") {
-				events <- strings.TrimPrefix(scanner.Text(), "event: ")
+			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "changed" || event == "engine" || event == "ui" {
+				events <- event
 			}
 		}
 		close(events)
@@ -173,8 +173,8 @@ func TestConsoleEventsStreamOnWake(t *testing.T) {
 		defer close(events)
 		scanner := bufio.NewScanner(resp.Body)
 		for scanner.Scan() {
-			if strings.HasPrefix(scanner.Text(), "event: ") {
-				events <- strings.TrimPrefix(scanner.Text(), "event: ")
+			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "changed" || event == "engine" || event == "ui" {
+				events <- event
 			}
 		}
 	}()

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -35,6 +36,32 @@ func (s *Store) TaskLog(ctx context.Context, ref graph.TaskRef, attempt int, run
 	}
 	defer rows.Close()
 	return readTaskLog(rows)
+}
+
+// ScreenRuns reads log header fields only. Nil IDs selects all headers so the
+// UI can discover runs created or finished without an accompanying event.
+func (s *Store) ScreenRuns(ctx context.Context, ids []int64) ([]Run, error) {
+	data, err := json.Marshal(ids)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT id,goal_id,task_id,attempt,round,stage,status,
+ COALESCE(worktree,''),COALESCE(progress,''),
+ CASE WHEN stage='gate' AND json_valid(result) THEN json_object('affected',json_extract(result,'$.affected')) ELSE '' END
+ FROM runs WHERE ?='null' OR id IN (SELECT value FROM json_each(?)) ORDER BY id`, string(data), string(data))
+	if err != nil {
+		return nil, fmt.Errorf("query screen runs: %w", err)
+	}
+	defer rows.Close()
+	runs := []Run{}
+	for rows.Next() {
+		var run Run
+		if err := rows.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &run.Progress, &run.Result); err != nil {
+			return nil, fmt.Errorf("read screen run: %w", err)
+		}
+		runs = append(runs, run)
+	}
+	return runs, rows.Err()
 }
 
 // LatestTaskLog selects the latest execution by run ID, not the largest attempt

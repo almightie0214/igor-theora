@@ -1,0 +1,410 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+type screenMessage struct {
+	event string
+	data  any
+}
+
+// Each HTTP stream owns an unbounded ordered outbox. A slow writer cannot hold
+// the source reader or another browser hostage.
+type screenFeed struct {
+	mu       sync.Mutex
+	wake     chan struct{}
+	messages []screenMessage
+	failed   bool
+}
+
+func newScreenFeed() *screenFeed { return &screenFeed{wake: make(chan struct{}, 1)} }
+func (f *screenFeed) push(messages []screenMessage, failed bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.messages = append(f.messages, messages...)
+	f.failed = f.failed || failed
+	select {
+	case f.wake <- struct{}{}:
+	default:
+	}
+}
+func (f *screenFeed) take() ([]screenMessage, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	messages := f.messages
+	f.messages = nil
+	return messages, f.failed
+}
+
+type screenView struct {
+	data   consoleRow
+	seq    int64
+	runs   []store.Run
+	events []store.Event
+}
+
+type screenSource struct {
+	mu       sync.Mutex
+	read     sync.Mutex
+	source   consoleProjectSource
+	registry consoleProjects
+	ctx      context.Context
+	cancel   context.CancelFunc
+	refs     int // owned by consoleSignals.mu
+	feeds    map[*screenFeed]bool
+	pending  []string
+	busy     bool
+	failed   bool
+	last     screenView // owned by read
+	load     func(context.Context, screenView, []string) (screenView, error)
+}
+
+func (s *consoleSignals) screenSource(registry consoleProjects, source consoleProjectSource) *screenSource {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.screens == nil {
+		s.screens = map[string]*screenSource{}
+	}
+	src := s.screens[source.ID]
+	if src == nil {
+		ctx, cancel := context.WithCancel(context.Background())
+		src = &screenSource{source: source, registry: registry, ctx: ctx, cancel: cancel, feeds: map[*screenFeed]bool{}}
+		src.load = src.snapshot
+		s.screens[source.ID] = src
+	}
+	src.refs++
+	return src
+}
+
+func (s *consoleSignals) screenRemove(src *screenSource, feed *screenFeed) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	src.mu.Lock()
+	delete(src.feeds, feed)
+	src.mu.Unlock()
+	src.refs--
+	if src.refs == 0 {
+		delete(s.screens, src.source.ID)
+		src.cancel()
+	}
+}
+
+func (s *consoleSignals) screenChange(id string, tables []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	seen := map[*screenFeed]bool{}
+	if src := s.screens[id]; src != nil {
+		src.notice(tables)
+		src.mu.Lock()
+		for feed := range src.feeds {
+			seen[feed] = true
+		}
+		src.mu.Unlock()
+	}
+	// Registry changes name the added source, which existing streams cannot
+	// yet subscribe to. Those streams still need its table notice.
+	if slices.Contains(tables, "projects") {
+		for _, src := range s.screens {
+			src.mu.Lock()
+			for feed := range src.feeds {
+				if !seen[feed] {
+					feed.push([]screenMessage{{"tables", consoleRow{"project": id, "tables": tables}}}, false)
+					seen[feed] = true
+				}
+			}
+			src.mu.Unlock()
+		}
+	}
+}
+
+// A busy read retains only the union of incoming table names. It runs once
+// more after that read, rather than launching concurrent reads or losing a wake.
+func (src *screenSource) notice(tables []string) {
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	if src.failed {
+		return
+	}
+	src.pending = append(src.pending, tables...)
+	if src.busy {
+		return
+	}
+	src.busy = true
+	go src.work()
+}
+
+func (src *screenSource) work() {
+	for {
+		src.mu.Lock()
+		tables := src.pending
+		src.pending = nil
+		if len(tables) == 0 || src.failed {
+			src.busy = false
+			src.mu.Unlock()
+			return
+		}
+		src.mu.Unlock()
+		slices.Sort(tables)
+		tables = slices.Compact(tables)
+		src.read.Lock()
+		_ = src.rebuild(tables)
+		src.read.Unlock()
+	}
+}
+
+func (src *screenSource) base(feed *screenFeed) (consoleRow, error) {
+	src.read.Lock()
+	defer src.read.Unlock()
+	// Refresh for every new connection, including after a disconnected interval.
+	if err := src.rebuild(nil); err != nil {
+		return nil, err
+	}
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	src.feeds[feed] = true
+	return consoleRow{"project": src.source.ID, "snapshot": src.last.data, "after": src.last.seq}, nil
+}
+
+func (src *screenSource) rebuild(tables []string) error {
+	if src.failed {
+		return errors.New("screen source read failed")
+	}
+	next, err := src.load(src.ctx, src.last, tables)
+	src.mu.Lock()
+	defer src.mu.Unlock()
+	if err != nil {
+		src.failed = true
+		for feed := range src.feeds {
+			feed.push(nil, true)
+		}
+		return err
+	}
+	messages := []screenMessage{}
+	if src.last.data != nil {
+		if delta := screenRows(src.last.data, next.data); len(delta) > 0 {
+			delta["project"] = src.source.ID
+			messages = append(messages, screenMessage{"rows", delta})
+		}
+		messages = append(messages, screenLogs(src.source.ID, src.last, next)...)
+	}
+	if len(tables) > 0 {
+		messages = append(messages, screenMessage{"tables", consoleRow{"project": src.source.ID, "tables": tables}})
+	}
+	for feed := range src.feeds {
+		feed.push(messages, false)
+	}
+	next.events = nil // Only headers, the board, and the cursor survive a send.
+	src.last = next
+	return nil
+}
+
+func (src *screenSource) snapshot(ctx context.Context, last screenView, tables []string) (view screenView, err error) {
+	s, err := src.registry.open(src.source.ID)
+	if err != nil {
+		return view, err
+	}
+	defer func() { err = errors.Join(err, s.Close()) }()
+	// Observe the cursor before the board: a concurrent write may be repeated,
+	// but must never be skipped by advancing past an event we did not read.
+	view.seq = last.seq
+	if last.data == nil {
+		view.seq, err = s.ScreenLastSeq(ctx)
+	} else {
+		view.events, err = s.ScreenEvents(ctx, last.seq)
+		for _, event := range view.events {
+			view.seq = event.Seq
+		}
+	}
+	if err != nil {
+		return view, err
+	}
+	view.runs = last.runs
+	if last.data == nil || tables == nil || slices.Contains(tables, "runs") {
+		view.runs, err = s.ScreenRuns(ctx, nil)
+	} else if len(view.events) > 0 {
+		ids := []int64{}
+		for _, event := range view.events {
+			ids = append(ids, event.RunID)
+		}
+		var runs []store.Run
+		runs, err = s.ScreenRuns(ctx, ids)
+		view.runs = screenMergeRuns(last.runs, runs)
+	}
+	if err != nil {
+		return view, err
+	}
+	if src.source.Current {
+		var data consoleData
+		for attempt := 0; attempt < 3; attempt++ {
+			data, err = consoleSnapshot(ctx, s, src.source.Path)
+			if !errors.Is(err, store.ErrExecutionGeneration) {
+				break
+			}
+		}
+		view.data = consoleRow{"project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}
+	} else {
+		var goals, tasks []consoleRow
+		var execution consoleRow
+		goals, tasks, execution, err = consoleProjectRows(ctx, src.registry, src.source)
+		data := consoleProjectData{Counts: consoleProjectCounts(), Goals: []consoleRow{}, Tasks: []consoleRow{}, GoalTasks: []consoleRow{}, GraphSources: []consoleRow{}}
+		consoleProjectBoard(&data, src.source, goals, tasks, "")
+		view.data = consoleRow{"goals": goals, "tasks": tasks, "counts": data.Counts, "execution": execution}
+	}
+	return view, err
+}
+
+func screenMergeRuns(old, next []store.Run) []store.Run {
+	byID := map[int64]store.Run{}
+	for _, run := range old {
+		byID[run.ID] = run
+	}
+	for _, run := range next {
+		byID[run.ID] = run
+	}
+	runs := make([]store.Run, 0, len(byID))
+	for _, run := range byID {
+		runs = append(runs, run)
+	}
+	slices.SortFunc(runs, func(a, b store.Run) int {
+		if a.ID < b.ID {
+			return -1
+		}
+		if a.ID > b.ID {
+			return 1
+		}
+		return 0
+	})
+	return runs
+}
+
+func screenRows(old, next consoleRow) consoleRow {
+	delta, removed := consoleRow{}, consoleRow{}
+	for key, value := range next {
+		if reflect.DeepEqual(old[key], value) {
+			continue
+		}
+		if slices.Contains([]string{"goals", "tasks", "graph_tasks"}, key) {
+			changed, gone := screenRowDiff(old[key], value)
+			if len(changed) > 0 {
+				delta[key] = changed
+			}
+			if len(gone) > 0 {
+				removed[key] = gone
+			}
+		} else {
+			delta[key] = value
+		}
+	}
+	if len(removed) > 0 {
+		delta["removed"] = removed
+	}
+	return delta
+}
+
+func screenRowDiff(old, next any) ([]consoleRow, []consoleRow) {
+	before := map[string]consoleRow{}
+	if rows, ok := old.([]consoleRow); ok {
+		for _, row := range rows {
+			before[screenRowKey(row)] = row
+		}
+	}
+	changed, gone := []consoleRow{}, []consoleRow{}
+	for _, row := range next.([]consoleRow) {
+		key := screenRowKey(row)
+		if !reflect.DeepEqual(before[key], row) {
+			changed = append(changed, row)
+		}
+		delete(before, key)
+	}
+	for _, row := range before {
+		gone = append(gone, consoleRow{"goal": row["goal"], "id": row["id"]})
+	}
+	slices.SortFunc(gone, func(a, b consoleRow) int { return strings.Compare(screenRowKey(a), screenRowKey(b)) })
+	return changed, gone
+}
+func screenRowKey(row consoleRow) string {
+	goal, _ := row["goal"].(string)
+	return goal + "/" + row["id"].(string)
+}
+
+func screenLogs(project string, old, next screenView) []screenMessage {
+	changed := map[int64]bool{}
+	before := map[int64]store.Run{}
+	for _, run := range old.runs {
+		before[run.ID] = run
+	}
+	for _, run := range next.runs {
+		if !reflect.DeepEqual(before[run.ID], run) {
+			changed[run.ID] = true
+		}
+	}
+	events := map[int64][]store.Event{}
+	for _, event := range next.events {
+		events[event.RunID] = append(events[event.RunID], event)
+		changed[event.RunID] = true
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	tasks := map[string][]store.TaskLogRun{}
+	wanted := map[string]bool{}
+	keys := []string{}
+	for _, run := range next.runs {
+		key := run.GoalID + "/" + run.TaskID
+		if _, ok := tasks[key]; !ok {
+			keys = append(keys, key)
+		}
+		tasks[key] = append(tasks[key], store.TaskLogRun{Run: run, Events: events[run.ID]})
+		wanted[key] = wanted[key] || changed[run.ID]
+	}
+	messages := []screenMessage{}
+	for _, key := range keys {
+		if !wanted[key] {
+			continue
+		}
+		entries := tasks[key]
+		rows := []consoleRow{}
+		for _, row := range consoleOrderedLogRows(entries, time.Now()) {
+			if screenLogChanged(row, changed) {
+				rows = append(rows, row)
+			}
+		}
+		if len(rows) > 0 {
+			messages = append(messages, screenMessage{"log", consoleRow{"project": project, "goal": entries[0].Run.GoalID, "task": entries[0].Run.TaskID, "runs": rows, "after": next.seq}})
+		}
+	}
+	return messages
+}
+func screenLogChanged(row consoleRow, changed map[int64]bool) bool {
+	if changed[row["run"].(int64)] {
+		return true
+	}
+	for _, gate := range row["gates"].([]consoleRow) {
+		if screenLogChanged(gate, changed) {
+			return true
+		}
+	}
+	return false
+}
+
+func screenText(messages []screenMessage) (string, error) {
+	text := ""
+	for _, message := range messages {
+		data, err := json.Marshal(message.data)
+		if err != nil {
+			return "", err
+		}
+		text += "event: " + message.event + "\ndata: " + string(data) + "\n\n"
+	}
+	return text, nil
+}

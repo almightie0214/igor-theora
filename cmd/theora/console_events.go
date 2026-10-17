@@ -14,7 +14,9 @@ type consoleSignals struct {
 	mu        sync.Mutex
 	listeners map[chan struct{}]uint8
 	hub       *changeHub
+	parent    *consoleSignals
 	streams   map[*consoleSignals]map[string]bool
+	screens   map[string]*screenSource
 }
 
 func newConsoleSignals() *consoleSignals {
@@ -61,8 +63,12 @@ func (s *consoleSignals) subscribe() (chan struct{}, func() uint8, func()) {
 	return ch, take, remove
 }
 
-func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request) {
+func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow) {
 	w.Header().Set("Content-Type", "text/event-stream")
+	text, err := screenText([]screenMessage{{"base", consoleRow{"sources": bases}}})
+	if err != nil || !consoleStreamWrite(w, text) {
+		return
+	}
 	ch, take, remove := s.subscribe()
 	defer remove()
 	ticker := time.NewTicker(30 * time.Second)
@@ -74,6 +80,16 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request) {
 			return
 		case <-ticker.C:
 			text = ": keepalive\n\n"
+		case <-feed.wake:
+			messages, failed := feed.take()
+			if failed {
+				return
+			}
+			var err error
+			text, err = screenText(messages)
+			if err != nil {
+				return
+			}
 		case <-ch:
 			bits := take()
 			if bits&1 != 0 {
@@ -86,15 +102,19 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request) {
 				text += "event: ui\ndata:\n\n"
 			}
 		}
-		control := http.NewResponseController(w)
-		_ = control.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		if _, err := fmt.Fprint(w, text); err != nil {
-			return
-		}
-		if err := control.Flush(); err != nil {
+		if !consoleStreamWrite(w, text) {
 			return
 		}
 	}
+}
+
+func consoleStreamWrite(w http.ResponseWriter, text string) bool {
+	control := http.NewResponseController(w)
+	_ = control.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if _, err := fmt.Fprint(w, text); err != nil {
+		return false
+	}
+	return control.Flush() == nil
 }
 
 func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, project string) {
@@ -103,11 +123,10 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 		consoleJSON(w, nil, consoleInvalid("invalid event project query"), http.StatusBadRequest)
 		return
 	}
-	if !explicit {
-		s.stream(w, r)
-		return
-	}
 	registry := consoleProjectSources(project)
+	if !explicit {
+		id = registry.Sources[0].ID
+	}
 	var sources []consoleProjectSource
 	seen := make(map[string]bool)
 	for id := range strings.SplitSeq(id, ",") {
@@ -121,10 +140,26 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 			seen[source.ID] = true
 		}
 	}
+	feed := newScreenFeed()
+	bases := []consoleRow{}
+	for _, source := range sources {
+		src := s.screenSource(registry, source)
+		defer s.screenRemove(src, feed)
+		base, err := src.base(feed)
+		if err != nil {
+			consoleJSON(w, nil, err, http.StatusInternalServerError)
+			return
+		}
+		bases = append(bases, base)
+	}
 	if len(sources) == 1 && sources[0].Current {
-		s.stream(w, r)
+		s.stream(w, r, feed, bases)
 		return
 	}
+	s.projectWatchStream(w, r, feed, bases, sources, seen)
+}
+
+func (s *consoleSignals) projectWatchStream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow, sources []consoleProjectSource, seen map[string]bool) {
 	for _, source := range sources {
 		contract, err := projectExecutionContract(r.Context(), source.Path)
 		if err != nil || contract != 1 {
@@ -135,7 +170,7 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	signals := newConsoleSignals()
-	signals.hub = s.hub
+	signals.hub, signals.parent = s.hub, s
 	s.mu.Lock()
 	s.streams[signals] = seen
 	s.mu.Unlock()
@@ -144,7 +179,7 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 	for _, source := range sources {
 		watchers.Go(func() { signals.watch(ctx, source.Path, "") })
 	}
-	signals.stream(w, r)
+	signals.stream(w, r, feed, bases)
 	cancel()
 	watchers.Wait()
 }
