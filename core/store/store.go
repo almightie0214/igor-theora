@@ -12,14 +12,15 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-
-	_ "modernc.org/sqlite"
 )
 
 //go:embed schema.sql
 var schema string
 
-type Store struct{ db *sql.DB }
+type Store struct {
+	db      *sql.DB
+	changes *changes
+}
 
 var (
 	ErrTaskNotFound       = errors.New("task not found")
@@ -40,14 +41,13 @@ func Open(path string) (*Store, error) {
 	u := url.URL{Scheme: "file", Path: filepath.ToSlash(abs), OmitHost: true}
 	q := url.Values{"_pragma": {"journal_mode(WAL)", "foreign_keys(ON)", "busy_timeout(5000)"}}
 	u.RawQuery = q.Encode()
-	db, err := sql.Open("sqlite", u.String())
+	s, err := openChanges(u.String(), abs)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	db.SetMaxOpenConns(1)
-	db.SetMaxIdleConns(1)
+	db := s.db
 	if err := retryLocked(func() error { _, err := db.Exec(schema); return err }); err != nil {
-		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), db.Close())
+		return nil, errors.Join(fmt.Errorf("apply schema: %w", err), s.Close())
 	}
 	for _, change := range []func(*sql.DB) error{
 		addCachedColumn,
@@ -57,10 +57,10 @@ func Open(path string) (*Store, error) {
 		addDesignTask, addRetroTask, fillNullSeq, ensureModelUsage,
 	} {
 		if err := change(db); err != nil {
-			return nil, errors.Join(err, db.Close())
+			return nil, errors.Join(err, s.Close())
 		}
 	}
-	return &Store{db: db}, nil
+	return s, nil
 }
 
 func addCachedColumn(db *sql.DB) error {
@@ -178,7 +178,12 @@ func addTaskCompareColumn(db *sql.DB) error {
 	return nil
 }
 
-func (s *Store) Close() error { return s.db.Close() }
+func (s *Store) Close() error {
+	if s.changes != nil {
+		return s.changes.close(s.db)
+	}
+	return s.db.Close()
+}
 
 func timestamp(at time.Time) string { return at.UTC().Format(time.RFC3339) }
 
