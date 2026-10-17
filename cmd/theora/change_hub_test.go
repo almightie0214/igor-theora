@@ -72,6 +72,7 @@ func hubCommand(t *testing.T, args ...string) {
 }
 
 func hubEngineProcess(t *testing.T, project string) {
+	notices := hubPort(t)
 	store.SetCommitNotifier((&changeHub{}).commit)
 	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -90,9 +91,43 @@ func hubEngineProcess(t *testing.T, project string) {
 	defer cancel()
 	cfg := config.Default(project, config.DefaultRoles(project))
 	role := engine.Role{ContextTokens: 1000}
-	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{}, Limits: engineLimits(cfg), ProjectPath: project, Branch: "main", Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, AfterTick: cancel, StateChanged: func() { sendChange(project, []string{"run.state"}) }}
-	if err := serveChild(ctx, project, deps, port, nil, nil); err != nil {
-		t.Fatal(err)
+	ticks := make(chan struct{}, 1)
+	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{}, Limits: engineLimits(cfg), ProjectPath: project, Branch: "main", Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, AfterTick: func() { ticks <- struct{}{} }, StateChanged: func() { sendChange(project, []string{"run.state"}) }}
+	done := make(chan error, 1)
+	go func() { done <- serveChild(ctx, project, deps, port, nil, nil) }()
+	defer func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Error(err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("child did not stop")
+		}
+	}()
+	awaitSignal(t, ticks)
+	awaitHub(t, notices, project, "tasks", "run.state")
+	drainHub(notices)
+	connectWake(port.listener.Addr().String())
+	awaitSignal(t, ticks) // The same engine has now completed an unchanged tick.
+	select {
+	case notice := <-notices:
+		t.Fatal("idle tick notified the hub", notice)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func drainHub(notices <-chan changeNotice) {
+	quiet := time.NewTimer(100 * time.Millisecond)
+	defer quiet.Stop()
+	for {
+		select {
+		case <-notices:
+			quiet.Reset(100 * time.Millisecond)
+		case <-quiet.C:
+			return
+		}
 	}
 }
 
@@ -167,7 +202,7 @@ func awaitHub(t *testing.T, notices <-chan changeNotice, project string, tables 
 }
 
 func TestHubReceivesEngineCommit(t *testing.T) {
-	notices := hubPort(t)
+	projectHome(t)
 	project := readyRunProject(t)
 	s, err := store.Open(filepath.Join(project, ".theora", "data", "core.sqlite3"))
 	if err != nil {
@@ -175,11 +210,13 @@ func TestHubReceivesEngineCommit(t *testing.T) {
 	}
 	ref := seedTask(t, s)
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	if _, err := s.SetRunControl(t.Context(), store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
+		t.Fatal(err)
+	}
 	if err := s.Close(); err != nil {
 		t.Fatal(err)
 	}
 	hubCommand(t, "engine", project)
-	awaitHub(t, notices, project, "tasks", "run.state")
 }
 
 func TestHubReceivesCLIWithoutEngine(t *testing.T) {
