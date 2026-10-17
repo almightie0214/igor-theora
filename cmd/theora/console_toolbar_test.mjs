@@ -72,4 +72,39 @@ assert.equal($('page-tools').querySelector('[data-action="compare-new"]')===comp
 assert.equal($('page-tools').contains(compareOpener),true);
 for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
 await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
+// Keep a delayed Goal response paired with its original classification when
+// a role-tab click queues a refresh during the in-flight read.
+{
+ await move('/usage');
+ run(`
+  const usageRaceFetch=fetch;
+  let releaseGoalUsage,releaseStageUsage;
+  fetch=async(path,options)=>{
+   const url=new URL(path,location);
+   if(url.pathname!=='/api/usage')return usageRaceFetch(path,options);
+   const by=url.searchParams.get('by');
+   await new Promise(resolve=>{if(by==='goal')releaseGoalUsage=resolve;else releaseStageUsage=resolve;});
+   return {ok:true,status:200,json:async()=>({rows:[{id:by==='goal'?'goal-only':'implement',uncached:1,input:2,output:3,runs:1,failed:0}],total:{uncached:1,input:2,output:3,runs:1}})};
+  };
+ `);
+ const content=$('content'),paint=Object.getOwnPropertyDescriptor(Object.getPrototypeOf(content),'innerHTML'),painted=[];
+ Object.defineProperty(content,'innerHTML',{configurable:true,get(){return paint.get.call(this);},set(text){paint.set.call(this,text);painted.push({heading:this.querySelector('th')?.textContent,text:this.textContent});}});
+ const reading=run('refresh()');
+ await flush();
+ assert.equal(run('typeof releaseGoalUsage'),'function','Goal usage request was not held');
+ $('page-tools').querySelector('[data-usage="stage"]').click();
+ await flush();
+ run('releaseGoalUsage()');
+ await flush();
+ assert.equal(run('typeof releaseStageUsage'),'function','role click did not queue its own request');
+ assert.ok(painted.every(p=>p.heading!=='역할'||!p.text.includes('goal-only')),'Goal response appeared under a role heading');
+ run('releaseStageUsage()');
+ await reading;await flush();
+ assert.equal(content.querySelector('th').textContent,'역할');
+ assert.match(content.textContent,/구현/);
+ assert.doesNotMatch(content.textContent,/goal-only/);
+ assert.ok(painted.every(p=>p.heading!=='역할'||!p.text.includes('goal-only')),'mixed usage classification was painted');
+ delete content.innerHTML;
+ run('fetch=usageRaceFetch');
+}
 console.log('PASS page toolbar: actual route rendering, left/right controls on five screens, hidden design/settings/report, plain board/done titles, selected-project name only in option text, auto-start title, refresh and route round-trip');
