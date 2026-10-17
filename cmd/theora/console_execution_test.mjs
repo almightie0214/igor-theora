@@ -190,6 +190,7 @@ async function checkBulkDOM(source,width) {
   const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
   button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
   button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();
+   if(button.dataset.action==='bulk-execution' && button.dataset.executionAction!=='auto'){await wait(()=>$('dialog[open]'));$('dialog[open] [data-action="confirm-ok"]').click();}
  }
  const idle=()=>project('start')&&!project('start').disabled;
  const row=id=>$('tr[data-task="'+source+'/'+id+'"]');

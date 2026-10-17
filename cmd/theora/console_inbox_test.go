@@ -246,8 +246,10 @@ assert.ok(JSON.parse(request.argv).includes('a  b'));
 assert.equal(request.text.split('\n').length,4);
 assert.ok(request.text.length>1000);
 // Bind the rendered content to the actual whitespace-preserving, unclamped CSS.
-const blocks=[...nodes.inbox.innerHTML.matchAll(/<pre data-user>([\s\S]*?)<\/pre>/g)].map(m=>m[1]);
-assert.deepEqual(blocks,['<code>'+V.esc(request.argv)+'</code>',V.esc(request.text)]);
+const blocks=[...nodes.inbox.innerHTML.matchAll(/<pre data-user class="source-text">([\s\S]*?)<\/pre>/g)].map(m=>m[1]);
+assert.equal(blocks[0],V.esc(request.argv));
+assert.equal(blocks[1],V.esc(request.text));
+assert.ok(nodes.inbox.innerHTML.includes('data-source="argv"'));
 const preRule=css.match(/^pre\{([^}]*)\}/m)[1];
 assert.match(preRule, /white-space:pre-wrap(?:;|$)/);
 assert.match(preRule, /overflow-wrap:anywhere(?:;|$)/);
@@ -260,7 +262,7 @@ for(const html of buttons){
  const attrs=Object.fromEntries([...html.matchAll(/data-([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]));
  await sendAction(attrs.action,{dataset:{goal:attrs.goal,taskId:attrs['task-id'],seq:attrs.seq,approve:attrs.approve}});
 }
-assert.deepEqual(sent,[true,false].map(approve=>({path:'/task/approve_run',body:{goal:'g',task:'t',seq:request.seq,approve}})));
+assert.deepEqual(sent,[false,true].map(approve=>({path:'/task/approve_run',body:{goal:'g',task:'t',seq:request.seq,approve}})));
 `)
 }
 

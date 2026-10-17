@@ -36,7 +36,7 @@ data.engine.rebuild={stage:'building',head:'new'};await refresh();assert.equal(k
 data.engine.rebuild=null;data.engine.state='running';data.engine.restarting=true;await refresh();assert.equal(keyed('engine-restart').dataset.message,'엔진 재시작 중');
 await advance(5000);assert.ok(keyed('engine-restart'));data.engine.restarting=false;await refresh();assert.equal(keyed('engine-restart'),undefined);
 data.engine.restarting=true;data.engine.state='stopped';await refresh();assert.equal(keyed('engine-restart'),undefined);
-run(`toast('ordinary','info','ordinary')`);await advance(3999);assert.ok(keyed('ordinary'));await advance(1);assert.equal(keyed('ordinary'),undefined);
+run(`toast('ordinary','info','ordinary')`);await advance(4999);assert.ok(keyed('ordinary'));await advance(1);assert.equal(keyed('ordinary'),undefined);
 run(`events.handlers.ui()`);assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
 await refresh();await advance(5000);assert.ok(keyed('ui'),'old revision must retain UI notice');
 for(const fault of ['/api/snapshot','/api/quotas']){

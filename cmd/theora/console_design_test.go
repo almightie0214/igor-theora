@@ -882,14 +882,14 @@ func TestConsoleDesignReviewTurns(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	request := consoleTextSection(t, d, "function turnRequest(", "function thread(")
 	system := consoleTextSection(t, request, "if(t.kind==='review'||t.kind==='revise')", "return `<div class=\"design-user\"")
-	requireConsoleText(t, system, `t.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]`, "t.kind==='review'?t.text:", "리뷰 지적 반영 · ${revision}", "t.kind==='revise'?", `<details class="design-findings"><summary>리뷰 지적 보기</summary><pre>${V.esc(t.text)}</pre></details>`, `class="design-system"`, `${V.esc(label)}`, `data-message="${t.id}:system"`)
+	requireConsoleText(t, system, `t.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]`, "t.kind==='review'?t.text:", "리뷰 지적 반영 · ${revision}", "t.kind==='revise'?", `<details class="design-findings"><summary>리뷰 지적 보기</summary>${V.sourceBox(t.text,true,'text')}</details>`, `class="design-system"`, `${V.esc(label)}`, `data-message="${t.id}:system"`)
 	if strings.Contains(system, "design-user") || strings.Contains(system, "design-message") || strings.Contains(system, "<details open") {
 		t.Fatal("system turn shown as user or unfolded", system)
 	}
 	requireConsoleSequence(t, request, "if(t.kind==='review'||t.kind==='revise')", "return `<div class=\"design-system\"", "return `<div class=\"design-user\"")
 	thread := consoleTextSection(t, d, "function thread(", "function draftPanel(")
 	requireConsoleText(t, thread, "${turnRequest(t,user.clock)}", `class="design-answer"`, `data-progress="${t.id}"`)
-	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-system{", ".design-findings pre{white-space:pre-wrap;overflow-wrap:anywhere}")
+	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-system{", ".design-findings .source-box{margin-top:6px}")
 }
 
 func TestConsoleDesignWiring(t *testing.T) {
