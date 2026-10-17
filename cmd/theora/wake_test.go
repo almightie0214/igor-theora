@@ -92,7 +92,7 @@ func TestWakePortTriggersTick(t *testing.T) {
 }
 
 func TestWakePortSendsNoTickByte(t *testing.T) {
-	t.Parallel()
+	// Real-Git startup must finish before the package's parallel test burst.
 	port, ticks := wakePortEngine(t)
 	conn, err := net.Dial("tcp", port.listener.Addr().String())
 	if err != nil {
