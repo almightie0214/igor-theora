@@ -20,12 +20,12 @@
 2. §4의 `옮김` 동작은 각각 적힌 fixture(Node `.mjs`, design harness, `console_standard_check.js`)가 실제 화면 모듈을 실행해 확인한다. 지금 코드의 동작을 고정한다(§4에 "DESIGN 불일치"로 적은 곳도 지금 코드 기준).
 3. 소스 글자를 읽는 Go 검사는 §4의 `남김(c)` 금지·보안 검사(약 15건)와, 소스를 그대로 실행하려고 읽는 harness뿐이다. `requireConsoleText`·`requireConsoleSequence`는 없다. `consoleTextSection`·`consoleScriptRange`는 남은 harness가 쓰지 않으면 없다.
 4. `consoleModuleDir`의 이미 아무것도 바꾸지 않는 fixture 치환 두 곳(project_route `const V=await import(views);`·`{V,D:`, toolbar 라벨 배열)이 없다.
-5. DESIGN §17.11 끝 확인 문단이 콘솔 동작은 Node fixture·헤드리스 Edge로 검사하고 소스 글자 검사는 금지·보안 확인에만 쓴다고 적는다. §17.21·§17.25·§17.26·§17.29·§17.31·§17.33·§17.34·§17.38의 "Node 기반 브라우저 테스트는 쓰지 않는다 / 정적 자원 문자열로 단언한다" 문장은 당시 결정이었다고 고친다.
+5. 콘솔 검사 방식을 적은 DESIGN 문장은 이 Goal이 고치지 않는다. 문서 정리 Goal(`docs-current`)이 DESIGN을 현행·근거로 다시 쓰면서 콘솔 검사 규칙(Node fixture·헤드리스 Edge, 글자 검사는 금지·보안 확인에만)을 적고 옛 "Node 테스트를 쓰지 않는다" 문장을 지운다.
 
 **범위 밖.**
 - 소스를 잘라 붙이거나 import·`return {draw};`를 바꿔 실행하는 harness(`designModelScript`, `designQueuePage`, `designStreamScript`, `console_usage_panel_test.mjs`의 `section()`, `console_project_route_test.mjs`의 import 치환, `TestConsoleStandard`의 index/css 치환). 고치려면 화면 모듈의 export·import 경로를 바꿔야 한다. 이 Goal에서 옮김 대상이 된 곳(compose 구역 실행, `consoleScriptRange` 실행)만 사라진다.
 - `.mjs` 안의 소스 글자 단언(`console_graph_test.mjs:128`, `console_panel_head_test.mjs:40-43`, `console_toast_test.mjs:152-158`).
-- §4 "DESIGN 불일치" 문장(17-19-3.2 로그 section 순서, 17-11/17-31 debounce 300 ms vs 코드 500 ms, 17-26 release 칩, 17-25 compose 줄, toggle-in-place §2, until-icon 문자, design-chat-ui:77 입력 배치)의 문서 정리. 테스트는 지금 코드를 고정하고, 문서 정리는 운영 세션이 따로 판단한다.
+- §4 "DESIGN 불일치" 문장(17-19-3.2 로그 section 순서, 17-11/17-31 debounce 300 ms vs 코드 500 ms, 17-26 release 칩, 17-25 compose 줄, toggle-in-place §2, until-icon 문자, design-chat-ui:77 입력 배치)과 모든 DESIGN 문장 수정. 테스트는 지금 코드를 고정하고, 문서는 `docs-current` Goal이 고친다.
 - `console.js`의 도달하지 않는 `readGoalTasks`/`goalRows` 경로 삭제(G-200 screen-push가 console.js를 바꾸는 중이라 뒤로 미룬다).
 - 짝 Goal `test-prune`의 테스트(콘솔 파일 가운데 `console_done_test.go`·`console_project_route_test.go`는 그쪽이 고친다).
 
@@ -36,7 +36,6 @@
 1. 소스 글자 단언이 동작이 아니라 구현 모양(지역 변수 이름, 함수 경계 문자열, 마크업·CSS 값)을 고정해, 동작이 같은 리팩터도 깨뜨린다.
 2. 같은 동작을 Node·Edge fixture가 이미 보는데 글자 단언이 따로 또 있다(a).
 3. 일부 동작(b)은 글자 단언만 지키고 있어, 그냥 지우면 보호가 사라진다.
-4. DESIGN의 옛 Task 문단이 "정적 자원 문자열로 단언한다"를 규칙처럼 남겨, 새 설계가 다시 복사한다.
 
 ## 2. Task
 
@@ -96,28 +95,26 @@ brief — 왜: 로그·상세·보드 테스트가 console.js를 글자 구간�
 touches: `cmd/theora/console_nav_test.go`, `cmd/theora/console_polish_test.go`, `cmd/theora/console_run_control_test.go`, `cmd/theora/console_table_test.go`, `cmd/theora/console_standard_check.js`. deps: `screen-push/goal-review`, `console-standard/goal-review`, `tick-free-engine/goal-review`(G-201이 manual_reload_test.go를 고친다).
 brief — 왜: 화면 이동·틀·실행 제어 테스트가 console.js 구간과 CSS 값을 고정하고, `consoleModuleDir`에는 이미 효과 없는 치환이 남아 있다. 무엇을: 덮인 단언과 죽은 치환을 지우고 수정키 링크·설정 재조회·길게 누르기 같은 동작은 toolbar·toast·route fixture와 Edge 검사로 옮긴다. 어떻게: §4.4 목록을 따르고 받는 fixture마다 실패를 한 번 확인한다.
 
-### source-text-cleanup — 남은 소스 글자 helper를 지우고 DESIGN의 검사 규칙을 바로잡는다
+### source-text-cleanup — 남은 소스 글자 단언 함수를 지운다
 
-읽을 것: 본 설계 §0·§2 공통, `cmd/theora/console_view_test.go`(`servedConsoleText`·`requireConsoleText`·`consoleTextSection`·`requireConsoleSequence`), `console_shell_test.go`(`readConsoleAsset`·`mustConsoleAsset`), `console_log_join_test.go`(`consoleScriptRange`), `docs/core/design/17-11-console.md:269`, §0 결과 5의 각 문장.
+읽을 것: 본 설계 §0·§2 공통, `cmd/theora/console_view_test.go`(`servedConsoleText`·`requireConsoleText`·`consoleTextSection`·`requireConsoleSequence`), `console_shell_test.go`(`readConsoleAsset`·`mustConsoleAsset`), `console_log_join_test.go`(`consoleScriptRange`).
 구현:
 - 앞 네 Task 뒤 `requireConsoleText`·`requireConsoleSequence` 호출이 없으면 정의를 지운다. 남은 호출이 있으면 그것이 §4 `남김(c)`인지 보고, 금지 검사면 `strings.Contains` 부정으로 바꾸고, 아니면 그 줄을 지운 Task의 몫이 남은 것이므로 §4대로 처리한다.
 - `consoleTextSection`·`consoleScriptRange`는 호출이 없으면 지운다(harness가 쓰면 둔다).
 - `servedConsoleText`의 주석("They do not execute JavaScript; browser rendering is an operational check")을 지금 쓰임(라우트 응답 읽기)에 맞게 한 줄로 고친다.
-- DESIGN §17.11 끝 확인 문단(17-11-console.md:269)의 "브라우저 동작은 Go 테스트가 보지 못한다"를 다음 뜻으로 바꾼다: 콘솔 화면 동작은 `cmd/theora/*_test.mjs`(Node, 작은 DOM)와 헤드리스 Edge(`TestConsoleStandard`·`TestConsoleShellDOM`·`console_table_test.mjs`)가 검사한다. 제공 정적 파일의 글자를 단언하는 Go 검사는 금지·보안 확인(외부 주소, 금지 API, CSP)에만 쓴다. 운영 세션의 실제 화면 확인 문장은 둔다.
-- §17.21·§17.25·§17.26·§17.29·§17.31·§17.33·§17.34·§17.38의 "Node 기반 브라우저 테스트는 쓰지 않는다 (2026-10-08 사용자 결정)"·"JS 실행 테스트(Node·브라우저)는 쓰지 않는다"·"…정적 자원 문자열(내용)로 단언한다"·"JS·CSS는 Go 테스트가 제공 파일의 문자열을 단언한다" 문장을 "당시에는 …했다 (2026-10-08 결정, 지금 검사 방식은 §17.11 끝 문단)" 꼴로 고친다(§17.24는 이미 "당시"라서 뒤 괄호만 더한다). 다른 문장은 바꾸지 않는다.
+- DESIGN 문서는 고치지 않는다(§0 결과 5).
 완료 조건:
 - `git grep -nE 'requireConsoleText|requireConsoleSequence' -- cmd/theora`가 0줄이다.
 - `git grep -nE 'consoleTextSection|consoleScriptRange' -- cmd/theora`의 남은 줄이 정의와 harness 호출뿐이다(summary에 목록).
-- `git grep -n 'Node 기반 브라우저 테스트는 쓰지 않는다' -- docs/core/design`이 0줄이다.
 - implementer는 `go vet ./cmd/theora`와 바꾼 파일의 테스트만 돌린다.
-변경 허용 경로: `cmd/theora/console_view_test.go`, `cmd/theora/console_shell_test.go`, `cmd/theora/console_log_join_test.go`, `cmd/theora/console_`(남은 호출이 있는 콘솔 테스트 파일, G-193과 같은 접두 표기), `docs/core/design/17-11-console.md`, `docs/core/design/17-21-release-progress.md`, `docs/core/design/17-24-console-layout.md`, `docs/core/design/17-25-console-defects.md`, `docs/core/design/17-26-console-cleanup.md`, `docs/core/design/17-29-tool-log.md`, `docs/core/design/17-31-settings-select.md`, `docs/core/design/17-33-log-model.md`, `docs/core/design/17-34-role-picker.md`, `docs/core/design/17-38-merge-log.md`.
-touches: `cmd/theora/console_view_test.go`, `docs/core/design/17-11-console.md`. deps: `design-chat-tests`, `settings-tests`, `board-detail-tests`, `shell-nav-tests`.
-brief — 왜: 문자열 단언 helper와 "Node 테스트를 쓰지 않는다"는 옛 문장이 남으면 다음 설계·구현이 같은 방식을 다시 쓴다. 무엇을: 쓰이지 않게 된 helper를 지우고 DESIGN에 지금 검사 방식을 한 문단으로 적으며 옛 문장을 당시 결정으로 고친다. 어떻게: grep으로 호출 0을 확인하고 문장 단위로 고친다.
+변경 허용 경로: `cmd/theora/console_view_test.go`, `cmd/theora/console_shell_test.go`, `cmd/theora/console_log_join_test.go`, `cmd/theora/console_`(남은 호출이 있는 콘솔 테스트 파일, G-193과 같은 접두 표기).
+touches: `cmd/theora/console_view_test.go`. deps: `design-chat-tests`, `settings-tests`, `board-detail-tests`, `shell-nav-tests`.
+brief — 왜: 문자열 단언 함수가 남으면 다음 구현이 같은 방식을 다시 쓴다. 무엇을: 쓰이지 않게 된 단언 함수를 지운다. 어떻게: grep으로 호출 0을 확인하고 정의를 지운다.
 
 ## 3. 설계 리뷰 네 질문
 
-1. 엔진 밖 행위자: 사람이 보는 화면과 API는 바뀌지 않는다(테스트·DESIGN 문장만). 운영 세션의 착륙 뒤 화면 확인 절차는 그대로다.
-2. 엔진 자기 수정: `cmd/theora`의 테스트 파일과 docs만 바뀐다. production 코드가 바뀌지 않으므로 재빌드돼도 동작이 같다.
+1. 엔진 밖 행위자: 사람이 보는 화면과 API는 바뀌지 않는다(테스트만). 운영 세션의 착륙 뒤 화면 확인 절차는 그대로다.
+2. 엔진 자기 수정: `cmd/theora`의 테스트 파일만 바뀐다. production 코드가 바뀌지 않으므로 재빌드돼도 동작이 같다.
 3. 전환: 저장 형식·설정·DB가 바뀌지 않는다.
 4. 다른 Goal: G-200 screen-push(콘솔 console.js·design.js·execution.js와 콘솔 테스트, `console_project_route_test.mjs`·`console_execution_test.mjs`)가 진행 중이므로 콘솔 Task 넷은 `screen-push/goal-review` 뒤다. G-193 console-standard의 남은 Task(`standard-sweep`, `goal-review`)가 `console_standard_check.js`·`console_standard_test.go`를 고치므로 `console-standard/goal-review` 뒤다. `shell-nav-tests`는 G-201 tick-free-engine이 `manual_reload_test.go`를 고치므로 `tick-free-engine/goal-review` 뒤다. 짝 Goal `test-prune`과는 파일을 나눴다. 콘솔 Task 넷은 `console_standard_check.js`를 함께 고치므로 엔진의 파일 대기가 차례로 돌린다.
 
