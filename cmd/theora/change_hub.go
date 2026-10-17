@@ -54,6 +54,7 @@ func (h *changeHub) receive(project string, tables []string) {
 	}
 	for _, source := range h.sources.Sources {
 		if source.Path == path {
+			h.signals.screenChange(source.ID, tables)
 			h.signals.publishSource(source.ID)
 			return
 		}
@@ -61,10 +62,23 @@ func (h *changeHub) receive(project string, tables []string) {
 }
 
 func (s *consoleSignals) change(project string, tables []string) {
+	if s.parent != nil {
+		s.parent.change(project, tables)
+		return
+	}
 	if s.hub != nil {
 		s.hub.receive(project, tables)
 	} else {
-		s.publish(1)
+		s.mu.Lock()
+		id := ""
+		for key, src := range s.screens {
+			if src.source.Path == project {
+				src.notice(tables)
+				id = key
+			}
+		}
+		s.mu.Unlock()
+		s.publishSource(id)
 	}
 }
 
