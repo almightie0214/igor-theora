@@ -154,11 +154,18 @@ func consoleJSON(w http.ResponseWriter, value any, err error, code int) {
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-func consoleAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
-	if consoleDetailPath(r.URL.Path) {
-		return consoleProjectDetailAPI(r, s, project)
+func consoleAPI(r *http.Request, s *store.Store, project string) (value any, err error, code int) {
+	for attempt := 0; attempt < 3; attempt++ {
+		if consoleDetailPath(r.URL.Path) {
+			value, err, code = consoleProjectDetailAPI(r, s, project)
+		} else {
+			value, err, code = consoleCurrentAPI(r, s, project)
+		}
+		if !errors.Is(err, store.ErrExecutionGeneration) {
+			break
+		}
 	}
-	return consoleCurrentAPI(r, s, project)
+	return value, err, code
 }
 
 func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
