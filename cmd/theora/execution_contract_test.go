@@ -195,24 +195,7 @@ func coldComparison(t *testing.T) (config.Config, engine.Deps, graph.TaskRef, <-
 		Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
 		ProjectPath: dir, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }}
-	deps.Limits.TickInterval = 5 * time.Millisecond
 	return cfg, deps, ref, requests
-}
-
-func startComparisonChild(t *testing.T, deps engine.Deps) (context.CancelFunc, <-chan error) {
-	// Waits carry their own limits; a whole-life deadline cut long scenarios under gate load (T-519).
-	ctx, cancel := context.WithCancel(context.Background())
-	done, finished := make(chan error, 1), make(chan struct{})
-	go func() { defer close(finished); done <- engine.New(deps).Run(ctx) }()
-	t.Cleanup(func() {
-		cancel()
-		select {
-		case <-finished:
-		case <-time.After(10 * time.Second):
-			t.Error("comparison engine did not finish cleanup")
-		}
-	})
-	return cancel, done
 }
 
 func stopComparisonChild(t *testing.T, cancel context.CancelFunc, done <-chan error) {
@@ -250,6 +233,7 @@ func checkColdComparisonWaiting(t *testing.T, deps engine.Deps, ref graph.TaskRe
 	}
 	cancel, done := startComparisonChild(t, deps)
 	for n := 0; n < 3; n++ {
+		connectProjectWake(deps.ProjectPath, "")
 		awaitSignal(t, ticks)
 	}
 	before = checkColdComparisonRuns(t, deps.Store, ref, before)
@@ -267,6 +251,7 @@ func checkColdComparisonWaiting(t *testing.T, deps engine.Deps, ref graph.TaskRe
 	ticks = make(chan struct{}, 4)
 	cancel, done = startComparisonChild(t, deps)
 	for n := 0; n < 3; n++ {
+		connectProjectWake(deps.ProjectPath, "")
 		awaitSignal(t, ticks)
 	}
 	stopComparisonChild(t, cancel, done)
@@ -777,7 +762,7 @@ func newExecutionScene(t *testing.T, project string, s *store.Store) *executionS
 		t.Fatal(err)
 	}
 	f.deps.ParentState = state["parent"]
-	f.deps.Limits.MaxParallelTasks, f.deps.Limits.TickInterval = 2, 5*time.Millisecond
+	f.deps.Limits.MaxParallelTasks = 2
 	return f
 }
 

@@ -605,7 +605,6 @@ func runConsoleExecutionProvider(t *testing.T, project string, s *store.Store, l
 		Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role},
 		ProjectPath: project, Branch: "main", RoleContractsDir: cfg.Project.RoleContracts,
 		Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }}
-	deps.Limits.TickInterval = 5 * time.Millisecond
 	cancel, done := startComparisonChild(t, deps)
 	awaitComparisonRequest(t, requests, done)
 	for _, key := range []string{"g/b", "other/a", "theora-compare-test/arm"} {

@@ -60,7 +60,6 @@ func startOwnRun(t *testing.T, f *fixture, before ...func()) *ownLoop {
 	r := &ownLoop{clock: c, ticks: make(chan struct{}, 64), done: make(chan error, 1)}
 	f.deps = f.e.deps
 	f.deps.Clock = c
-	f.deps.Limits.TickInterval = 365 * 24 * time.Hour
 	f.deps.AfterTick = func() {
 		select {
 		case r.ticks <- struct{}{}:

@@ -105,7 +105,7 @@ func TestRunStartsWithoutUpstream(t *testing.T) {
 	defer cancel()
 	build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 		deps, closeDeps, err := localRunDeps(t, ctx, cfg, logger, func(context.Context, string) error { t.Fatal("gh without upstream"); return nil })
-		deps.Clock = gateStartClock{cancel: cancel}
+		deps.AfterTick = cancel
 		return deps, closeDeps, err
 	}
 	if err := runEngine(ctx, cfg, logger, build, "127.0.0.1:0"); err != nil || ctx.Err() == nil {

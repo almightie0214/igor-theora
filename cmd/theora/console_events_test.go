@@ -126,7 +126,6 @@ closed:
 	for _, port := range ports {
 		deadline := time.Now().Add(time.Second)
 		for {
-			port.tick()
 			port.mu.Lock()
 			clients := len(port.clients)
 			port.mu.Unlock()
