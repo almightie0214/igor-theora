@@ -164,11 +164,37 @@ func roleContractContent(t *testing.T, role, base string) string {
 	return s.Instructions
 }
 
+func TestReviewerCodeBudgetInstructions(t *testing.T) {
+	t.Parallel()
+	for _, enabled := range []bool{true, false} {
+		s, p := testSpec(t, response(roleEnd("reviewer")))
+		s.Role, s.RoleContracts, s.TheoraRules = "reviewer", filepath.Join("..", "..", "roles"), enabled
+		if _, err := Run(context.Background(), s); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.requests) != 1 {
+			t.Fatalf("requests=%d", len(p.requests))
+		}
+		count := 0
+		if enabled {
+			count = 1
+		}
+		for _, text := range []string{
+			"Read the packet's `# Code size budget` and flag excessive growth.",
+			"Review code quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns.",
+		} {
+			if got := strings.Count(p.requests[0].Instructions, text); got != count {
+				t.Errorf("TheoraRules=%t instruction %q count=%d want=%d", enabled, text, got, count)
+			}
+		}
+	}
+}
+
 func TestRoleContractsTheoraContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
 		"implementer": {"DESIGN is the Phase 1 authority", "Rules the Theora gate checks mechanically", "t.Helper()", "600", "900", "structurecheck", "core/policy", "Do not import the retired core"},
-		"reviewer":    {"Read docs/core/REVIEW-PROTOCOL.md and follow it", "revision: <reviewed 40-character HEAD> clean", "REVIEW-PROTOCOL §0", "OPERATOR-BRIEF §2", "7470", "external races", "self-changing engine activation", "operational transition", "other Goals' spec/allowed/touches conflicts", "Check the design's import directions"},
+		"reviewer":    {"Read the packet's `# Code size budget` and flag excessive growth.", "Review code quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns.", "Read docs/core/REVIEW-PROTOCOL.md and follow it", "revision: <reviewed 40-character HEAD> clean", "REVIEW-PROTOCOL §0", "OPERATOR-BRIEF §2", "7470", "external races", "self-changing engine activation", "operational transition", "other Goals' spec/allowed/touches conflicts", "Check the design's import directions"},
 		"designer":    {"Then read the sections relevant to this request and section 3 for budgets and rules; do not read DESIGN from beginning to end.", "DESIGN is the Phase 1 authority", "UI design standard", "UI/UX principles", "REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자", "Never list `theora.budget.json`", "Maestro judges table", "including section 3", "t.Helper()"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", role, "theora.md"))

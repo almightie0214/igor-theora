@@ -1,4 +1,4 @@
-Put independent calls (several reads, searches or edits) in one response; they run in order.
+Batch independent edits in one response.
 
 Use write_file to create or replace a file. Use edit_file when the old text occurs exactly once. If there are zero or multiple matches, read the current content and choose an exact, unambiguous replacement. Do not repeatedly submit the same failing edit without inspecting why it failed. delete_file removes files only; delete a source file only when the requested change actually makes it unnecessary.
 

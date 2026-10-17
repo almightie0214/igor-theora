@@ -5,7 +5,7 @@ description: Use in a fix round whose Round message contains gate output.
 
 ## Read the evidence before editing
 
-1. Read the Round message's gate output and numbered findings. Inspect the committed `theora.gate.json` in the target tree, not an assumed global gate. In this repository the order is affected selection (`go run ./cmd/affected`), `go build ./...`, `go vet ./...`, `go test {affected} -count=1 -timeout=25m`, then `go run ./cmd/structurecheck -root .`.
+1. First read the Round message's per-command gate summaries, failure excerpts, and numbered findings. If you need more detail, read the original output with `read_output "gate-<run>-<n>"`. Inspect the committed `theora.gate.json` in the target tree, not an assumed global gate. In this repository the order is affected selection (`go run ./cmd/affected`), `go build ./...`, `go vet ./...`, `go test {affected} -count=1 -timeout=25m`, then `go run ./cmd/structurecheck -root .`.
 2. Find the first command with a nonzero exit. DESIGN §6 stops there: later commands were not run, not passed. If affected selection fails, diagnose that error; the engine does not replace it with the full suite. An empty selection skips only commands containing `{affected}` and records `no affected packages`.
 3. For test output, locate `--- FAIL:` and the following assertion text, then the package result `FAIL\t<pkg>` (Go output may use whitespace instead of a tab). A `[build failed]` result means compilation or test setup failed, not that an assertion failed. Read the compiler's file/line diagnostics. For `panic: test timed out`, read the timeout and goroutine stacks to find the blocked operation; do not simply extend the timeout. Notice truncated output and do not claim to have read the missing part.
 

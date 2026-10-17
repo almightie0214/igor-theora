@@ -188,9 +188,15 @@
     },
     {
       "file": "roles/implementer/agent.md",
-      "old": "A `# Direction check` message is an engine rule notice: `allowed` reports a write outside the Task's allowed paths; `test_deleted` reports an existing Test, Benchmark, or Fuzz declaration removed or renamed.",
+      "old": "A `# Direction check` message is an engine rule notice: `allowed` reports a write outside the Task's allowed paths;",
       "where": "core/agent/rules.go",
-      "new": "ruleNotice{Rule: \"allowed\", Detail: rel}"
+      "new": "%s은 이 Task의 변경 허용 경로 밖이다 (허용: %s)."
+    },
+    {
+      "file": "roles/implementer/agent.md",
+      "old": "`test_deleted` reports an existing Test, Benchmark, or Fuzz declaration removed or renamed.",
+      "where": "core/agent/rules.go",
+      "new": "%s에서 %s이 사라졌다 (이름 변경 포함)."
     },
     {
       "file": "roles/implementer/agent.md",
@@ -1697,14 +1703,14 @@
     {
       "file": "roles/reviewer/agent.md",
       "old": "For Theora, read `# Code size budget` and flag excessive growth.",
-      "where": "core/engine/line_packet.go",
-      "new": "이 상한은 전역 규칙이다."
+      "where": "roles/reviewer/theora.md",
+      "new": "Read the packet's `# Code size budget` and flag excessive growth."
     },
     {
       "file": "roles/reviewer/agent.md",
       "old": "Review quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns.",
-      "where": "core/engine/line_packet.go",
-      "new": "엔진이 재서 기록하고 병합 때 상한에 더한다. 표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다."
+      "where": "roles/reviewer/theora.md",
+      "new": "Review code quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns."
     },
     {
       "file": "roles/reviewer/agent.md",
@@ -3169,7 +3175,8 @@
     {
       "file": "roles/implementer/skills/gate-failure.md",
       "old": "1. Read the Round message's gate output and numbered findings.",
-      "where": "roles/implementer/skills/gate-failure.md"
+      "where": "roles/implementer/skills/gate-failure.md",
+      "new": "1. First read the Round message's per-command gate summaries, failure excerpts, and numbered findings. If you need more detail, read the original output with `read_output \"gate-<run>-<n>\"`."
     },
     {
       "file": "roles/implementer/skills/gate-failure.md",
@@ -4680,7 +4687,8 @@
     {
       "file": "const:toolInstructions",
       "old": "Put independent calls (several reads, searches or edits) in one response; they run in order.",
-      "where": "roles/implementer/tools.md"
+      "where": "roles/implementer/tools.md",
+      "new": "Batch independent edits in one response."
     },
     {
       "file": "const:toolInstructions",
