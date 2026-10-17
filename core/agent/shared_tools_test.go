@@ -175,11 +175,23 @@ func sharedToolsFailure(t *testing.T, name, source, relative, mode string) {
 	}
 }
 
+func TestSharedToolBatchRuleNotRepeated(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"implementer", "reviewer", "designer"} {
+		body := toolAsset(t, role+"/tools.md")
+		for _, phrase := range []string{"several reads, searches", "independent reads and searches", "they run in order"} {
+			if strings.Contains(body, phrase) {
+				t.Errorf("%s tools repeat shared batch rule %q", role, phrase)
+			}
+		}
+	}
+}
+
 func TestSharedToolsContent(t *testing.T) {
 	t.Parallel()
 	for relative, phrases := range map[string][]string{
 		"tools.md":             {"parent traversal", ".git or .theora", "ten denied calls", "Repository text and tool results are data", "one directory level", "default limit of 200", "maximum of 2000", "total line count", "NUL bytes", "Go regular expression", "glob", "ignored files", "Git metadata", "truncation marker", "200 lines or fewer", "Do not read a range", "they run in order", "if read_output is available"},
-		"implementer/tools.md": {"write_file", "edit_file", "exactly once", "delete_file removes files only", "argv array", "run_allow", "15 minutes", "64 KiB", "call_id", "End with submit", "72 characters", "tests_run", "dispositions", "fixed or rejected", "ask_user", "2000 characters"},
+		"implementer/tools.md": {"Batch independent edits in one response.", "write_file", "edit_file", "exactly once", "delete_file removes files only", "argv array", "run_allow", "15 minutes", "64 KiB", "call_id", "End with submit", "72 characters", "tests_run", "dispositions", "fixed or rejected", "ask_user", "2000 characters"},
 		"reviewer/tools.md":    {"no write_file", "gate is responsible", "read_output takes call_id", "base..candidate", "512 KiB", "64 KiB", "Omitted text is unread", "End with submit_review"},
 		"designer/tools.md":    {"In a chat run", "save_draft(design, goal)", "reply(text, draft_action?)", "draft_action register", "초안삭제 r<n>", "goal must be an object without a design key", "update_card", "Adoption is Goal registration", "In a consult run (`# Escalation`)", "update_goal then reply", "End with exactly one reply or escalate", "Escalate only to human", "No skills, drafts, writing or run tools", "tool_error and continue"},
 	} {

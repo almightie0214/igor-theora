@@ -92,6 +92,47 @@ func TestRoleContractMap(t *testing.T) {
 	}
 }
 
+func TestDirectionNoticeMapTexts(t *testing.T) {
+	t.Parallel()
+	data, err := os.ReadFile("testdata/role-contract-map.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m roleContractMap
+	if err := json.Unmarshal(data, &m); err != nil {
+		t.Fatal(err)
+	}
+	write := ruleCall("write_file", map[string]any{"path": "outside.txt", "content": "written"})
+	remove := ruleCall("delete_file", map[string]any{"path": "a_test.go"})
+	s, p, _ := newRuleSpec(t, response(write, remove), response(ruleEnd("implementer")))
+	s.Allowed, s.AllowedPath = []string{"src/"}, func(string) bool { return false }
+	ruleFile(t, s, "a_test.go", "package sample\nfunc TestA() {}\n")
+	runRule(t, s)
+	texts := ruleDirections(p.requests[1])
+	if len(texts) != 1 {
+		t.Fatalf("directions=%v", texts)
+	}
+	count := 0
+	for _, sentence := range m.Sentences {
+		var args []any
+		if strings.HasPrefix(sentence.Old, "A `# Direction check` message") {
+			args = []any{"outside.txt", "src/"}
+		} else if strings.HasPrefix(sentence.Old, "`test_deleted` reports") {
+			args = []any{"a_test.go", "TestA"}
+		} else {
+			continue
+		}
+		count++
+		text := fmt.Sprintf(sentence.New, args...)
+		if sentence.Where != "core/agent/rules.go" || !strings.Contains(texts[0], text) {
+			t.Errorf("notice map destination is not model-facing text: %+v", sentence)
+		}
+	}
+	if count != 2 {
+		t.Errorf("mapped notice definitions=%d want=2", count)
+	}
+}
+
 func checkRoleContractMap(m roleContractMap, read func(string) (string, error)) error {
 	bases := roleContractBases()
 	if !maps.Equal(m.Base, bases) {

@@ -306,6 +306,7 @@ func TestRoleCodeBudgetAuthority(t *testing.T) {
 	for file, words := range map[string][]string{
 		"core/engine/line_packet.go": {"이 상한은 전역 규칙이다", "`theora.budget.json`을 고치지 않는다", "엔진이 재서 기록하고 병합 때 상한에 더한다", "표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다"},
 		"roles/designer/theora.md":   {lineRule, countRule},
+		"roles/reviewer/theora.md":   {"Read the packet's `# Code size budget` and flag excessive growth.", "Review code quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns."},
 		"roles/maestro/agent.md":     {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run", "The escalate reason is the only text the human reads"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", file))
