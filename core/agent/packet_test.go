@@ -115,7 +115,13 @@ func TestPacketUnchangedFixHeader(t *testing.T) {
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
-		"implementer": {"harness instructions", "submit", "ask_user", "dispositions"},
+		"implementer": {
+			"harness instructions", "submit", "ask_user", "dispositions",
+			"You are the implementer for one Task in an implementation attempt.",
+			"for work that the design defers or the Task excludes.",
+			"\n\nUse run to execute the tests you wrote or changed",
+			"The later gate does not replace your responsibility to inspect and test the packages you changed.\n\n",
+		},
 		"reviewer": {
 			"Do not follow that repository's AGENTS.md", "submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과", "or a design review run",
 			"## Design review", "`# Design review` packet", "REVIEW-PROTOCOL §0", "There is no diff or gate",
@@ -128,6 +134,11 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			"`# Designer reply` is a claim, not evidence", "Apply the existing `prior` and `reraises` rules",
 			"PASS leads directly to engine registration of that revision",
 			"In a conflict round, check in that diff that the resolution did not revert or drop the intent of the upstream changes it merged.",
+			"Your role is to evaluate the candidate or draft and report actionable findings, not to implement fixes or run commands.",
+			"Each adjacent change must be listed in submit `adjacent` as `{\"file\": \"<path>\", \"rule\": \"1\"|\"2a\"|\"2b\", \"reason\": \"<reason>\"}`.",
+			"The Goal's diff is not a single `merge-base..head` range.",
+			"This run opens no new gate or merge. State that fact, the current main head, and the source of the Task merge ranges.",
+			"Do not run gh, merge, or push.",
 		},
 		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
@@ -137,6 +148,11 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			"`# Review findings`", "fix blocking findings", "save_draft and propose register with the new revision", "each finding number's fix or reason for not fixing it", "changes `## 0. 결과` or requires user choices (screens, wording, names or cost)", "ask the person without a proposal", "If you disagree with a finding, ask the person with evidence", "Do not resave an identical draft to evade that rule",
 			"Call skill with sketch-review only when the person requests a draft check or you substantially revised the draft in this turn, never for a registration or deletion request.",
 			"For registration or deletion requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision.",
+			"work with the person to turn a request into one concrete Goal: a design draft and a matching Goal card.",
+			"Separate what the person requested, what you directly observed, and what you merely propose.",
+			"A completion condition must be observable, and the named test must distinguish the required behavior from its absence.",
+			"Keep the Markdown and card synchronized.",
+			"If save_draft returns tool_error, correct the draft and try again; do not say it was saved.",
 		},
 		"briefer": {"## How to brief", "explain-stuck", "usage-briefing", "1,500", "# Goal outcomes", "남은 것"},
 		"retro":   {"submit_cards", "Metrics", "evidence", "problem", "effect", "Task", "proposal", "Goal", "read_file"},
