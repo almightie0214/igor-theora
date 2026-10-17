@@ -196,7 +196,7 @@ func (c *consoleControl) startEngine(input consoleRunInput) (consoleRow, int, er
 			c.enginePID = 0
 		}
 		c.mu.Unlock()
-		c.signals.publish(1)
+		c.signals.change(c.project, []string{"run.state"})
 	}()
 	return consoleRow{}, 200, nil
 }

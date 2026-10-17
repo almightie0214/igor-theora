@@ -959,12 +959,54 @@ async function graphStandard(){
  $('#close-detail').click();await wait(()=>$('#detail').hidden);node.blur();
  metrics.push('(ap)/(aq) graph geometry, status, two-line title, match, selection/focus; neutral completed/cross edges and incident-only accent in '+theme);
 }
+function designShape(){
+ if(!$('.design-layout'))return;
+ check(!$('select#design-mode'),'(ao) delivery select must be absent');
+ const input=$('#design-text');check(input,'(am) composer missing');
+ check(input.getBoundingClientRect().height>=72,'(am) composer below 72px');
+ equal(w().getComputedStyle(input).overflowY,'auto','(am) composer internal scroll');
+ for(const el of all('.design-message,.design-answer')){
+  const style=w().getComputedStyle(el);
+  check(el.getBoundingClientRect().width<=760,'(am) reading width '+el.getBoundingClientRect().width);
+  equal(style.fontSize,'14px','(am) reading font');equal(style.lineHeight,'23px','(am) reading line height');
+ }
+ const timing=$('#design-timing'),buttons=all('#design-timing button').filter(visible);
+ if(timing.hidden)equal(buttons.length,0,'(an) idle delivery controls');
+ else {equal(buttons.length,2,'(an) answering delivery controls');equal(buttons.filter(b=>b.getAttribute('aria-pressed')==='true').length,1,'(an) exclusive delivery choice');}
+}
+async function designChecks(){
+ check($('#design-timing').hidden,'(an) completed chat must hide delivery timing');
+ const input=$('#design-text');input.value='표준 검사에서 답을 기다리는 메시지';input.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ input.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true}));
+ await wait(()=>!input.value&&!$('#design-timing').hidden);
+ equal($('#design-queue-mode').getAttribute('aria-pressed'),'true','(an) default queue');
+ $('#design-steer-mode').click();equal($('#design-steer-mode').getAttribute('aria-pressed'),'true','(an) steer selected');equal($('#design-queue-mode').getAttribute('aria-pressed'),'false','(an) queue deselected');
+ $('#design-queue-mode').click();
+ screen+=' answering';await scan();
+ for(theme of ['light','dark']){
+  d().documentElement.dataset.theme=theme;await transitions();
+  input.value='긴 작성 내용\n'.repeat(150);input.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+  const height=input.getBoundingClientRect().height,area=$('.design-conversation').getBoundingClientRect().height;
+  check(height>=72&&height<=Math.max(72,area*.4)+1,'(am) composer limit '+height+'/'+area);
+  check(input.scrollHeight>input.clientHeight,'(am) long composer must scroll');
+  const send=$('#design-send');equal(send.getAttribute('aria-label'),'보내기 (Ctrl+Enter)','draft keeps Send while answering');
+  const tools=$('.design-model-tools');
+  for(const control of ['#design-attach','#design-model','#design-reasoning','#design-fast']){
+   const el=$(control);el.scrollIntoView({block:'nearest',inline:'nearest'});if(!el.disabled)el.focus({preventScroll:true});
+   const r=el.getBoundingClientRect(),box=tools.getBoundingClientRect();
+   check(r.left>=box.left+3&&r.right<=box.right-3&&r.top>=box.top+3&&r.bottom<=box.bottom-3,'composer control/focus outline clipped '+control);el.blur();
+  }
+  tools.scrollLeft=0;input.value='';input.dispatchEvent(new (w().Event)('input',{bubbles:true}));appearance();
+ }
+ $('#design-stop').click();await wait(()=>$('#design-timing').hidden);
+ metrics.push('(am)/(an)/(ao) idle and answering in both themes: 72px composer, 40% internal scroll, 14/23 reading <=760, exclusive queue/steer label buttons, no select; toolbar controls reachable');
+}
 async function scan(){
  for(theme of ['light','dark']){
   d().documentElement.dataset.theme=theme;
   // Let color transitions finish; scans must observe stable computed values.
   await transitions();
-  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();await controlsAndStates();tableRows();await graphStandard();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
+  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();designShape();await controlsAndStates();tableRows();await graphStandard();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
  }
 }
 async function visit(path,ready,prepare=()=>{}){
@@ -1275,7 +1317,7 @@ try{
  const symbol=d().createTextNode(' ⚡');result.append(symbol);
  try{rejects(iconRules,'compare app result symbol','symbol label');}finally{symbol.remove();}
  metrics.push('compare source emoji retained; app result symbol rejected');
- await visit('/design/'+frame.dataset.chat,'.design-answer');
+ await visit('/design/'+frame.dataset.chat,'.design-answer');await designChecks();
  for(const page of ['accounts','roles','notify','budget']){
   await visit('/settings/'+page,'.settings-body > *');
   if(page==='accounts'){await settingsBinaryChecks();await settingsDisconnectChecks();}

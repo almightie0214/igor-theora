@@ -11,11 +11,11 @@ func TestConsoleDesignComposer(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	compose := consoleTextSection(t, d, "function composer()", "function chatBadge(")
 	roots := consoleComposeRoots(t, compose)
-	if len(roots) != 2 || !strings.Contains(roots[0], `class="design-compose"`) || !strings.Contains(roots[1], `class="design-compose-tools"`) {
-		t.Fatal("tools must be the next root sibling", roots)
+	if len(roots) != 3 || !strings.Contains(roots[0], `class="design-compose"`) || !strings.Contains(roots[1], `class="design-compose-tools"`) {
+		t.Fatal("tools and timing must follow the composer", roots)
 	}
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-compose{border:1px solid var(--line);border-radius:8px", "#design-text:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-compose-tools{display:flex;align-items:center;flex-wrap:wrap", "appearance:none;-webkit-appearance:none;background-image:none;padding:0 4px", "#design-model{width:clamp(80px,24vw,240px)}", "#design-effort{width:auto}")
+	requireConsoleText(t, css, "#design-text{display:block;width:100%;min-width:0;border:1px solid var(--line-strong);border-radius:var(--r-md)", "#design-text:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-compose-tools{display:flex;align-items:center;gap:4px", ".design-model-tools{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto;padding:4px}")
 	if strings.Contains(css, ".design-compose:focus-within") {
 		t.Fatal("composer adds a focus highlight")
 	}
@@ -25,9 +25,9 @@ func TestConsoleDesignComposerLayout(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	compose := consoleTextSection(t, d, "function composer()", "function chatBadge(")
 	consoleComposeRoots(t, compose)
-	requireConsoleSequence(t, compose, `id="design-attach"`, `id="design-text"`, `id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden`, `class="design-compose-tools"`, `class="design-model-tools"`)
+	requireConsoleSequence(t, compose, `id="design-text" rows="3"`, `class="design-compose-tools"`, `class="design-model-tools"`, `id="design-attach"`, `id="design-model"`, `id="design-reasoning"`, `id="design-fast"`, `id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden`)
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-compose-entry{display:flex;align-items:flex-end", "min-height:28px;line-height:26px;padding:1px 0;margin:0", "#design-attach{flex:none;width:28px;height:28px;padding:0;align-self:flex-end", "height:28px;padding:0;flex:none;align-self:flex-end;margin-bottom:0", "#design-send[hidden]{display:none}", "max-width:772px", ".design-input{flex:none;padding:0 32px 17px}", ".design-input{padding:0 18px 13px}")
+	requireConsoleText(t, css, "min-height:72px;line-height:20px;padding:8px 12px;margin:0", "max-height:max(72px,40cqh)", "#design-send{flex:none;margin-left:auto}", "#design-send[hidden]{display:none}", "max-width:824px", ".design-input{flex:none;padding:0 32px 17px}", ".design-input{padding:0 18px 13px}")
 	bind := consoleTextSection(t, d, "function bindEditor()", "function updateContents(")
 	requireConsoleText(t, bind, "input.oninput=resizeText", "compositionend',()=>{e.composing=false;resizeText();}", "paintFiles();resizeText()")
 	requireConsoleText(t, consoleTextSection(t, d, "function resizeText()", "function paintModels("), "paintSend()")
@@ -85,8 +85,8 @@ func consoleComposeRoots(t *testing.T, compose string) []string {
 			t.Fatal("tools are inside a bordered ancestor", stack)
 		}
 		if strings.Contains(tag, `id="design-send"`) || strings.Contains(tag, `id="design-attach"`) {
-			if len(stack) != 2 || !strings.Contains(stack[0], `class="design-compose"`) || !strings.Contains(stack[1], `class="design-compose-entry"`) {
-				t.Fatal("send is outside entry/compose", stack)
+			if len(stack) == 0 || !strings.Contains(stack[0], `class="design-compose-tools"`) {
+				t.Fatal("action is outside the tools row", stack)
 			}
 		}
 		stack = append(stack, tag)

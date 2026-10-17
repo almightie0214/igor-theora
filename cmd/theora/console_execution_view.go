@@ -27,6 +27,14 @@ func consoleExecutionTask(ctx context.Context, s *store.Store, c store.Execution
 	if err != nil {
 		return err
 	}
+	consoleExecutionRow(c, row, task, state, run, open)
+	return nil
+}
+
+func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Task, state store.TaskExecution, run store.Run, open bool) {
+	if c.Contract != 1 {
+		return
+	}
 	active := open && task.Status == graph.Running
 	background := state.GoalReviewRunID != 0 && (task.Status == graph.ReadyStatus || task.Status == graph.Running)
 	active = active || background
@@ -46,7 +54,6 @@ func consoleExecutionTask(ctx context.Context, s *store.Store, c store.Execution
 	row["execution"] = consoleRow{"active_run_id": runID, "selected": state.Selected, "active": active, "paused": task.Status == graph.Paused,
 		"stopping": phase == "stopping", "state": phase, "generation": c.Generation, "command_generation": state.Generation,
 		"first_request_order": state.FirstRequestOrder, "goal_review_run_id": state.GoalReviewRunID}
-	return nil
 }
 
 func consoleExecutionPhase(status graph.Status, selected, active, stopping bool) string {

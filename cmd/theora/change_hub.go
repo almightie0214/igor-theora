@@ -1,0 +1,172 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+)
+
+type changeHubKey struct{}
+
+type changeNotice struct {
+	Project string   `json:"project"`
+	Tables  []string `json:"tables"`
+}
+
+// The startup callback stays fixed; the UI attaches its local destination before
+// serving requests. Other commands use the shared address file.
+type changeHub struct {
+	mu      sync.Mutex
+	project string
+	signals *consoleSignals
+	sources consoleProjects
+}
+
+func (h *changeHub) commit(path string, tables []string) {
+	project := filepath.Dir(filepath.Dir(filepath.Dir(path)))
+	h.mu.Lock()
+	local := h.signals != nil
+	h.mu.Unlock()
+	if local {
+		h.receive(project, tables)
+	} else {
+		sendChange(project, tables)
+	}
+}
+
+func (h *changeHub) receive(project string, tables []string) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if slices.Contains(tables, "projects") {
+		h.sources = consoleProjectSources(h.project)
+	}
+	path, err := consoleProjectPath(project)
+	if err != nil {
+		return
+	}
+	for _, source := range h.sources.Sources {
+		if source.Path == path {
+			h.signals.publishSource(source.ID)
+			return
+		}
+	}
+}
+
+func (s *consoleSignals) change(project string, tables []string) {
+	if s.hub != nil {
+		s.hub.receive(project, tables)
+	} else {
+		s.publish(1)
+	}
+}
+
+func changeAddressPath() (string, error) {
+	home, err := os.UserHomeDir()
+	return filepath.Join(home, ".theora", "ui-changes.addr"), err
+}
+
+func sendChange(project string, tables []string) {
+	path, err := changeAddressPath()
+	if err != nil {
+		return
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return
+	}
+	conn, err := net.DialTimeout("tcp", strings.TrimSpace(string(data)), 200*time.Millisecond)
+	if err != nil {
+		return
+	}
+	defer conn.Close()
+	_ = conn.SetWriteDeadline(time.Now().Add(200 * time.Millisecond))
+	_ = json.NewEncoder(conn).Encode(changeNotice{project, tables})
+}
+
+func openChangeHub(handle func(string, []string)) (func(), error) {
+	path, err := changeAddressPath()
+	if err != nil {
+		return nil, err
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		return nil, err
+	}
+	address := listener.Addr().String()
+	if err := writeChangeAddress(path, address); err != nil {
+		listener.Close()
+		return nil, err
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			readChanges(conn, handle)
+		}
+	}()
+	return func() {
+		_ = listener.Close()
+		<-done
+		data, err := os.ReadFile(path)
+		if err == nil && string(data) == address {
+			_ = os.Remove(path)
+		}
+	}, nil
+}
+
+func writeChangeAddress(path, address string) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), "ui-changes-")
+	if err != nil {
+		return err
+	}
+	defer os.Remove(file.Name())
+	_, err = file.WriteString(address)
+	if err := errors.Join(err, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), path)
+}
+
+func readChanges(conn net.Conn, handle func(string, []string)) {
+	defer conn.Close()
+	_ = conn.SetReadDeadline(time.Now().Add(200 * time.Millisecond))
+	reader := bufio.NewReaderSize(conn, 65537)
+	for {
+		line, err := reader.ReadSlice('\n')
+		if err != nil {
+			return
+		}
+		var notice changeNotice
+		if len(line) > 65536 || decodeConsole(line, &notice) != nil || !filepath.IsAbs(notice.Project) || len(notice.Tables) == 0 || slices.Contains(notice.Tables, "") {
+			continue
+		}
+		handle(notice.Project, notice.Tables)
+	}
+}
+
+func startChangeHub(ctx context.Context, project string, signals *consoleSignals) (func(), error) {
+	hub, _ := ctx.Value(changeHubKey{}).(*changeHub)
+	if hub == nil {
+		hub = &changeHub{}
+	}
+	hub.mu.Lock()
+	hub.project, hub.signals, hub.sources = project, signals, consoleProjectSources(project)
+	signals.hub = hub
+	hub.mu.Unlock()
+	return openChangeHub(hub.receive)
+}

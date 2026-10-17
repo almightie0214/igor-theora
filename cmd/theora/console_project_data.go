@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 // Project reads observe execution support and intent without changing control,
@@ -113,7 +114,13 @@ func consoleProjectRows(ctx context.Context, sources consoleProjects, source con
 	if err != nil {
 		return nil, nil, nil, err
 	}
-	view, err := consoleExecutionSnapshot(ctx, s, source.ID)
+	var view consoleRow
+	for attempt := 0; attempt < 3; attempt++ {
+		view, err = consoleExecutionSnapshot(ctx, s, source.ID)
+		if !errors.Is(err, store.ErrExecutionGeneration) {
+			break
+		}
+	}
 	err = errors.Join(err, s.Close())
 	if err != nil {
 		return nil, nil, nil, err

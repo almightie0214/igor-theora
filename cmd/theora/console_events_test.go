@@ -51,7 +51,7 @@ func TestConsoleEventsProject(t *testing.T) {
 	}()
 	awaitConsoleEvent(t, events, "changed")
 	for _, source := range []*wakePort{port, own} {
-		source.tick()
+		source.close()
 		awaitConsoleProjectChange(t, events)
 	}
 	checkConsoleProjectStreamClosed(t, cancel, events, port, own)
@@ -192,12 +192,14 @@ func TestConsoleEventsStreamOnWake(t *testing.T) {
 	if _, err := conn.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
+	signals.change(dir, []string{"tasks"})
 	awaitConsoleEvent(t, events, "changed")
 	// A tick while connected must not create a fallback change.
 	fallback <- time.Unix(60, 0)
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
+	awaitConsoleEvent(t, events, "changed")
 	awaitConsoleEvent(t, events, "engine")
 	for _, seconds := range []int64{120, 180} {
 		fallback <- time.Unix(seconds, 0)

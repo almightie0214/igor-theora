@@ -26,6 +26,11 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 		return err
 	}
 	defer listener.Close()
+	closeHub, err := startChangeHub(ctx, project, control.signals)
+	if err != nil {
+		return err
+	}
+	defer closeHub()
 	pidPath := runtimePath(project, "ui.pid")
 	if err := writeRuntimeSignal(project, "ui.pid"); err != nil {
 		return err

@@ -85,7 +85,7 @@ func TestUsageAccountPanelFields(t *testing.T) {
 	usage := consoleTextSection(t, views, "export function usage(data,", "export function taskOverview")
 	requireConsoleText(t, usage, "goalLabel(goals.find(g=>g.id===r.id)", "by==='goal'", "r.uncached", "<progress")
 	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "$('page-summary').textContent=V.usageSummary(data.total)", "class=\"segments\"", "V.usage(data,state.snapshot.goals,state.usage)")
+	requireConsoleText(t, js, "$('page-summary').textContent=V.usageSummary(data.total)", "class=\"segments\"", "V.usage(data,state.snapshot.goals,by)")
 	for _, file := range []string{"index.html", "views.js", "console.js", "console.css"} {
 		if strings.Contains(mustConsoleAsset(t, file), "청구일") {
 			t.Fatal("unexpected field in", file)

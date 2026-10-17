@@ -241,7 +241,8 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return engine.Deps{}, err
 	}
 	deps := engine.Deps{
-		Judge: judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
+		StateChanged: func() { sendChange(cfg.Project.Path, []string{"run.state"}) },
+		Judge:        judge, JudgeSettings: judgeSettings(cfg.Judge), Hosting: hosting,
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, Retro: cfg.Retro, ParentState: state["parent"],

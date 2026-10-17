@@ -129,7 +129,6 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 	if err != nil {
 		return
 	}
-	c.signals.publish(1)
 	if r.URL.Path == "/ui/stop" || r.URL.Path == "/ui/restart" {
 		_ = http.NewResponseController(w).Flush()
 		next, _ := value["next"].(string)

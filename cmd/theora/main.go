@@ -34,6 +34,8 @@ type arguments struct {
 }
 
 func main() {
+	hub := &changeHub{}
+	store.SetCommitNotifier(hub.commit)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	dir, err := os.Getwd()
@@ -41,6 +43,7 @@ func main() {
 		slog.New(slog.NewJSONHandler(os.Stderr, nil)).Error("working directory", "error", err)
 		os.Exit(1)
 	}
+	ctx = context.WithValue(ctx, changeHubKey{}, hub)
 	os.Exit(execute(ctx, os.Args[1:], dir, os.Stdout, os.Stderr, wakeAddress))
 }
 

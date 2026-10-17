@@ -999,11 +999,13 @@ async function view(serial,redraw=false) {
   paintDone();await routeDetail();return;
  }
  if (screen==='usage') {
-  const data=await get('/api/usage?by='+state.usage);
+  const by=state.usage;
+  const data=await get('/api/usage?by='+by);
   if (serial!==state.serial) return;
-  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${state.usage===k?'active':''}">${v}</button>`).join('')}</nav>`;
+  if (by!==state.usage) return;
+  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${by===k?'active':''}">${v}</button>`).join('')}</nav>`;
    $('page-summary').textContent=V.usageSummary(data.total);
-   $('content').innerHTML=V.usage(data,state.snapshot.goals,state.usage)+V.judgeUsage(data.judge);paintPagePanel();return;
+   $('content').innerHTML=V.usage(data,state.snapshot.goals,by)+V.judgeUsage(data.judge);paintPagePanel();return;
  }
  if (state.settings && !state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');

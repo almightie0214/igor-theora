@@ -251,7 +251,7 @@ console.log(JSON.stringify(posted.at(-1).payload));
 
 const designModelDOM = `import assert from 'node:assert/strict';
 class Element {
- constructor(id=''){this.id=id;this.value='';this.hidden=false;this.disabled=false;this.isConnected=true;this.children=[];this.attrs={};this.style={};this.scrollHeight=28;this.dataset={};this.listeners={};this._html='';this.classList={toggle(){}};}
+ constructor(id=''){this.id=id;this.value='';this.hidden=false;this.disabled=false;this.isConnected=true;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.scrollHeight=28;this.dataset={};this.listeners={};this._html='';this.classList={toggle(){}};}
  set innerHTML(value){
   this._html=value;this.children=[];
   for(const match of value.matchAll(/<button ([^>]*role="option"[^>]*)>/g)) {
@@ -268,7 +268,7 @@ class Element {
  contains(node){return node===this||node?.parentElement===this;}
 }
 const nodes={};
-for(const id of ['mode','stop','delivery-note','edit-cancel','text','send','attach','file-input','files','error','model','model-menu','model-search','model-list','effort','reasoning','effort-ticks','effort-labels','effort-note','fast','fast-note','model-note'])nodes['design-'+id]=new Element('design-'+id);
+for(const id of ['tools','timing','queue-mode','steer-mode','fast-state','stop','delivery-note','edit-cancel','text','send','attach','file-input','files','error','model','model-menu','model-search','model-list','effort','reasoning','effort-ticks','effort-note','fast','fast-note','model-note'])nodes['design-'+id]=new Element('design-'+id);
 nodes['design-model-menu'].hidden=true;nodes['design-model'].parentElement=new Element('picker');
 globalThis.document={getElementById:id=>nodes[id]||null,querySelector:()=>null,querySelectorAll:()=>[],activeElement:null};
 globalThis.localStorage={getItem(){return null;}};

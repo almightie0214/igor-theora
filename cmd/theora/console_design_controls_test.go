@@ -8,10 +8,10 @@ import (
 func TestConsoleDesignControls(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	compose := consoleTextSection(t, d, "function composer()", "function chatBadge(")
-	requireConsoleSequence(t, compose, `class="design-compose-entry"`, `id="design-attach"`, `id="design-text"`, `id="design-send"`, `class="design-compose-tools"`, `class="design-model-tools"`, `id="design-fast"`, `id="design-model"`, `id="design-model-search"`, `id="design-model-list"`, `id="design-effort"`, `id="design-reasoning"`)
+	requireConsoleSequence(t, compose, `id="design-text"`, `class="design-compose-tools"`, `class="design-model-tools"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-reasoning"`, `id="design-fast"`, `id="design-send"`, `id="design-model-search"`, `id="design-model-list"`)
 	requireConsoleText(t, compose, `aria-haspopup="listbox"`, `role="combobox"`, `role="listbox"`, `type="range" min="0" step="1"`, `aria-describedby="design-fast-note"`)
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
-	requireConsoleText(t, draw, "paintSend()", "onclick=()=>pendingTurn()&&!hasDraft()&&!editor?.retry&&!editor?.editing?stop():send()", "event.key==='Enter'&&(event.ctrlKey||!event.shiftKey)", "event.preventDefault();send()", "mountProgress(root,engine,valid)")
+	requireConsoleText(t, draw, "paintSend()", "onclick=()=>pendingTurn()&&!hasDraft()&&!editor?.retry&&!editor?.editing?stop():send()", "event.key==='Enter'&&event.ctrlKey", "event.preventDefault();send()", "mountProgress(root,engine,valid)")
 	if strings.Contains(draw, "event.preventDefault();stop()") || strings.Contains(d, "design-draft-close") {
 		t.Fatal("keyboard stop or removed panel close is wired")
 	}
@@ -36,7 +36,7 @@ func TestConsoleDesignControls(t *testing.T) {
 	}
 	requireConsoleText(t, d, "post('/design/send',request.payload)", "slot.replaceWith(p.node)", "p.open=!p.open", "if(pending||p.final||(!p.loaded&&p.runID))loadProgress(t.id,p)", "p.pending||p.final||(p.open&&!p.loaded)")
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-compose-entry{display:flex;align-items:flex-end", "#design-text{display:block;flex:1;min-width:0", "max-height:140px", ".design-compose-tools{display:flex;align-items:center;flex-wrap:wrap", ".design-model-tools{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap", "margin-left:auto;min-width:0;max-width:100%", "#design-model{width:clamp(80px,24vw,240px)}", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px", ".design-file span{min-width:0}", ".design-file button{flex:none}", ".design-layout button,.design-layout select{border:0;background:transparent}", ".design-layout button:not(:disabled):hover", "#design-text:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent)")
+	requireConsoleText(t, css, "#design-text{display:block;width:100%;min-width:0", "max-height:max(72px,40cqh)", ".design-compose-tools{display:flex;align-items:center;gap:4px", ".design-model-tools{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto;padding:4px}", "#design-model{display:inline-flex;min-width:80px;max-width:180px", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap", ".design-file span{min-width:0}", ".design-file button{flex:none}", ".design-draft .panel-tabs button{font-size:12px;font-weight:500;min-height:24px;border-radius:var(--r-sm)", "#design-text:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent)")
 	if strings.Contains(css, "#design-model{flex:1}") {
 		t.Fatal("model select still fills composer width")
 	}
@@ -54,7 +54,7 @@ func TestConsoleDesignPanel(t *testing.T) {
 	toggle := consoleTextSection(t, d, "function toggleDraft(", "async function draw(")
 	requireConsoleText(t, toggle, "classList.toggle('draft-closed',!open)", "toggleAttribute('hidden',!open)", "setAttribute('aria-expanded',String(open))", "setAttribute('aria-label',button.title)")
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".design-layout{", "position:relative", "#design-draft-toggle{position:absolute;top:12px;right:12px;z-index:4}", ".design-draft-heading{flex:none;padding:23px 54px 0 23px}", "padding:12px 54px 12px 12px", "padding-right:54px", ".design-draft{position:absolute;inset:0 0 0 auto;width:100%;z-index:3}")
+	requireConsoleText(t, css, ".design-layout{", "position:relative", "#design-draft-toggle{position:absolute;top:12px;right:12px;z-index:4}", ".design-draft-heading{display:flex;align-items:center;flex-wrap:wrap;gap:8px;flex:none;padding:12px 54px 12px 16px}", "padding:12px 54px 12px 12px", "padding-right:54px", ".design-draft{position:absolute;inset:0 0 0 auto;width:100%;z-index:3}")
 	if strings.Count(d, `id="design-draft-toggle"`) != 1 || strings.Contains(css, "#design-draft-toggle{margin-left") {
 		t.Fatal("panel toggle is duplicated or tied to conversation width")
 	}

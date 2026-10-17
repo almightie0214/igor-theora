@@ -170,7 +170,7 @@ const tick=()=>new Promise(resolve=>setImmediate(resolve));
 const designStreamDOM = `import assert from 'node:assert/strict';
 const decode=s=>s.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[c]));
 class Element {
- constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this.hidden=false;this.disabled=false;this._html='';}
+ constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this.hidden=false;this.disabled=false;this._html='';}
  get id(){return this.attrs.id;}get parentElement(){return this.parent;}
  get isConnected(){return this===root||!!this.parent?.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}

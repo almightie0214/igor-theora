@@ -369,41 +369,43 @@ func consoleTasks(ctx context.Context, s *store.Store) ([]consoleRow, []consoleR
 	for _, run := range runs {
 		active[run.GoalID+"/"+run.TaskID] = run
 	}
-	gs, ts := []consoleRow{}, []consoleRow{}
+	all, err := s.ConsoleTasks(ctx, control.Contract == 1)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	relations, err := s.ConsoleEdges(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	notes, err := s.IssueCloseNotes(ctx)
+	if err != nil {
+		return nil, nil, nil, err
+	}
 	var stored []graph.Task
+	byGoal := map[string][]graph.Task{}
+	states := map[string]store.TaskExecution{}
+	for _, task := range all {
+		stored = append(stored, task.Task)
+		byGoal[task.GoalID] = append(byGoal[task.GoalID], task.Task)
+		states[task.GoalID+"/"+task.ID] = task.Execution
+	}
+	gs, ts := []consoleRow{}, []consoleRow{}
 	for _, g := range goals {
-		tasks, err := s.Tasks(ctx, g.ID)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		stored = append(stored, tasks...)
-		edges, err := s.Edges(ctx, g.ID)
-		if err != nil {
-			return nil, nil, nil, err
-		}
-		sources, err := consoleEdgeSources(ctx, s, g.ID, edges)
-		if err != nil {
-			return nil, nil, nil, err
-		}
+		tasks := byGoal[g.ID]
 		status := graph.GoalStatus(tasks)
-		issueFailure, err := goalIssueCloseFailure(ctx, s, tasks)
-		if err != nil {
-			return nil, nil, nil, err
-		}
+		issueFailure := goalIssueCloseFailure(g, tasks, notes)
 		done := 0
 		for _, t := range tasks {
 			if t.Status == graph.Done {
 				done++
 			}
-			row := consoleTaskRow(t, edges, append(sources, tasks...))
+			row := consoleTaskRow(t, relations, stored)
 			row["goal_title"], row["goal_seq"], row["closed"] = g.Title, g.Seq, status == "closed"
 			row["goal_stopped"] = g.Stopped
 			row["updated_at"] = times[g.ID+"/"+t.ID]
 			run, ok := active[g.ID+"/"+t.ID]
 			consoleRunStage(row, t, run, ok)
-			if err := consoleExecutionTask(ctx, s, control, row, t, run, ok); err != nil {
-				return nil, nil, nil, err
-			}
+			consoleExecutionRow(control, row, t, states[g.ID+"/"+t.ID], run, ok)
 			ts = append(ts, row)
 		}
 		gs = append(gs, consoleRow{"id": g.ID, "title": g.Title, "seq": g.Seq, "summary": g.Summary, "status": status, "closed": status == "closed", "stopped": g.Stopped, "done": done, "total": len(tasks), "issue": g.Issue, "issue_wait": goalIssueWait(g), "issue_close_failed": issueFailure})
@@ -424,24 +426,6 @@ func consoleRunStage(row consoleRow, t graph.Task, run store.Run, ok bool) {
 }
 
 func goalIssueWait(graph.Goal) bool { return false }
-
-func consoleEdgeSources(ctx context.Context, s *store.Store, goal string, edges []graph.Edge) ([]graph.Task, error) {
-	var tasks []graph.Task
-	seen := map[string]bool{}
-	for _, edge := range edges {
-		key := edge.SourceGoal() + "/" + edge.From
-		if edge.GoalID != goal || edge.SourceGoal() == goal || seen[key] {
-			continue
-		}
-		task, err := s.Task(ctx, graph.TaskRef{GoalID: edge.SourceGoal(), ID: edge.From})
-		if err != nil {
-			return nil, err
-		}
-		seen[key] = true
-		tasks = append(tasks, task)
-	}
-	return tasks, nil
-}
 
 func consoleGoalLess(a, b consoleRow) bool {
 	open := func(g consoleRow) bool {

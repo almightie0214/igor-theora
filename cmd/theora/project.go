@@ -164,6 +164,7 @@ func projectCreate(a arguments, cwd string, out io.Writer, run projectGit) (int,
 		fmt.Fprintf(out, "목록: WARN %s\n", err)
 	} else {
 		fmt.Fprintln(out, "목록: 기록됨")
+		sendChange(a.project, []string{"projects"})
 	}
 	fmt.Fprintln(out, "계약을 이 프로젝트에 맞게 바꾸려면 .theora/AGENTS.md 또는 .theora/roles/<role>/agent.md를 둔다 (없으면 Theora 것을 쓴다)")
 	return 0, nil
