@@ -15,13 +15,14 @@ import (
 )
 
 type Config struct {
-	Project Project `json:"project"`
-	Roles   Roles   `json:"roles"`
-	Limits  Limits  `json:"limits"`
-	Tools   Tools   `json:"tools"`
-	Models  Models  `json:"models"`
-	Judge   *Judge  `json:"judge,omitempty"`
-	Retro   Retro   `json:"retro"`
+	Project   Project    `json:"project"`
+	Roles     Roles      `json:"roles"`
+	Limits    Limits     `json:"limits"`
+	Tools     Tools      `json:"tools"`
+	Models    Models     `json:"models"`
+	Judge     *Judge     `json:"judge,omitempty"`
+	Retro     Retro      `json:"retro"`
+	Assistant *Assistant `json:"assistant,omitempty"`
 }
 
 type Project struct {
@@ -380,6 +381,9 @@ func (c Config) validate() error {
 		return err
 	}
 	if err := c.Retro.Validate(); err != nil {
+		return err
+	}
+	if err := validateAssistant(c.Assistant); err != nil {
 		return err
 	}
 	return validateCommands("tools.run_allow", c.Tools.RunAllow)

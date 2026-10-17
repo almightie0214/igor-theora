@@ -1,0 +1,167 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+type Assistant struct {
+	Mode            string          `json:"mode"`
+	Folders         []string        `json:"folders"`
+	Rules           []AssistantRule `json:"rules"`
+	DetectThreshold float64         `json:"detect_threshold"`
+}
+
+type AssistantRule struct {
+	Kind    string   `json:"kind"`
+	Target  []string `json:"target"`
+	Outside bool     `json:"outside"`
+	Action  string   `json:"action"`
+}
+
+func DefaultAssistant() *Assistant {
+	return &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.8,
+		Rules: []AssistantRule{
+			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
+			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},
+		}}
+}
+
+func validateAssistant(a *Assistant) error {
+	if a == nil {
+		return nil
+	}
+	if a.Mode != "sandbox" && a.Mode != "unrestricted" {
+		return fmt.Errorf("assistant.mode must be sandbox or unrestricted")
+	}
+	if !(a.DetectThreshold > 0 && a.DetectThreshold <= 1) {
+		return fmt.Errorf("assistant.detect_threshold must be greater than 0 and at most 1")
+	}
+	seen := map[string]bool{}
+	for _, folder := range a.Folders {
+		key := strings.ToLower(filepath.Clean(folder))
+		if !filepath.IsAbs(folder) || strings.ContainsRune(folder, 0) || seen[key] {
+			return fmt.Errorf("assistant.folders must contain distinct absolute paths: %q", folder)
+		}
+		seen[key] = true
+	}
+	for _, rule := range a.Rules {
+		if err := validateAssistantRule(rule); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateAssistantRule(rule AssistantRule) error {
+	switch rule.Kind {
+	case "run":
+		if err := validateCommands("assistant.rules.target", [][]string{rule.Target}); err != nil {
+			return err
+		}
+	case "send":
+		if len(rule.Target) != 1 || strings.TrimSpace(rule.Target[0]) == "" || strings.ContainsRune(rule.Target[0], 0) || rule.Outside {
+			return fmt.Errorf("assistant send rule needs one tool name and no outside flag")
+		}
+	default:
+		return fmt.Errorf("assistant rule kind must be run or send")
+	}
+	if rule.Action != "allow" && rule.Action != "ask" && rule.Action != "deny" {
+		return fmt.Errorf("assistant rule action must be allow, ask or deny")
+	}
+	return nil
+}
+
+// SaveAssistantSettings preserves the latest rules. after runs after publication,
+// under the config write lock; an after error does not roll back the saved settings.
+func SaveAssistantSettings(path string, enabled bool, mode string, folders []string, threshold float64, after func(old, next *Assistant) error) error {
+	return changeAssistant(path, func(old *Assistant) (*Assistant, error) {
+		if !enabled {
+			return nil, nil
+		}
+		if old == nil {
+			old = DefaultAssistant()
+		}
+		next := *old
+		next.Mode, next.Folders, next.DetectThreshold = mode, slices.Clone(folders), threshold
+		return &next, nil
+	}, after)
+}
+
+func AddAssistantRule(path string, rule AssistantRule) error {
+	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
+		if a == nil {
+			return nil, fmt.Errorf("assistant is disabled")
+		}
+		if err := validateAssistantRule(rule); err != nil {
+			return nil, err
+		}
+		if slices.IndexFunc(a.Rules, func(r AssistantRule) bool { return assistantRuleEqual(r, rule) }) < 0 {
+			a.Rules = append(a.Rules, rule)
+		}
+		return a, nil
+	}, nil)
+}
+
+func DeleteAssistantRule(path string, rule AssistantRule) error {
+	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
+		if a == nil {
+			return nil, fmt.Errorf("assistant is disabled")
+		}
+		i := slices.IndexFunc(a.Rules, func(r AssistantRule) bool { return assistantRuleEqual(r, rule) })
+		if i < 0 {
+			return nil, fmt.Errorf("assistant rule not found")
+		}
+		a.Rules = slices.Delete(a.Rules, i, i+1)
+		return a, nil
+	}, nil)
+}
+
+func assistantRuleEqual(a, b AssistantRule) bool {
+	return a.Kind == b.Kind && a.Outside == b.Outside && a.Action == b.Action && slices.Equal(a.Target, b.Target)
+}
+
+func changeAssistant(path string, change func(*Assistant) (*Assistant, error), after func(*Assistant, *Assistant) error) error {
+	rolesMu.Lock()
+	defer rolesMu.Unlock()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	cfg, err := Parse(path, data)
+	if err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	next, err := change(cfg.Assistant)
+	if err != nil {
+		return err
+	}
+	delete(fields, "assistant")
+	if next != nil {
+		if next.Folders == nil {
+			next.Folders = []string{}
+		}
+		if next.Rules == nil {
+			next.Rules = []AssistantRule{}
+		}
+		fields["assistant"], err = json.Marshal(next)
+		if err != nil {
+			return err
+		}
+	}
+	if _, err := writeConfig(path, rawConfig(fields)); err != nil {
+		return err
+	}
+	if after != nil {
+		return after(cfg.Assistant, next)
+	}
+	return nil
+}

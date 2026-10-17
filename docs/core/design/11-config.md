@@ -15,6 +15,28 @@
 }
 ```
 
+### 비서를 켠 예
+
+```json
+{
+  "assistant": {
+    "mode": "sandbox",
+    "folders": [],
+    "detect_threshold": 0.8,
+    "rules": [
+      {"kind":"run", "target":["theora","status"], "outside":true, "action":"allow"},
+      {"kind":"run", "target":["theora","usage"], "outside":true, "action":"allow"}
+    ]
+  }
+}
+```
+
+최상위 `assistant`가 없으면 비서는 꺼져 있으며 `Default()`·`init`은 이 키를 쓰지 않는다. 켜기는 `DefaultAssistant()`의 위 값에서 시작한다. `mode`는 `sandbox` 또는 `unrestricted`, `folders`는 쓰기를 허용할 절대 경로 목록(대소문자를 무시한 중복 금지), `detect_threshold`는 0보다 크고 1 이하인 주입 감지 임계값이다. 설정은 다음 비서 턴부터 적용된다.
+
+`rules` 항목의 `kind`는 `run`(명령) 또는 `send`(MCP 쓰기 도구), `target`은 비어 있지 않은 argv 앞부분 또는 MCP 도구 이름 하나, `action`은 `allow`·`ask`·`deny`다. `outside`는 run에만 쓰며 샌드박스 밖 실행 여부까지 일치해야 한다. 기본 명령 둘은 `.theora/data`의 DB를 열어야 하므로 `outside: true`다. 맞는 규칙은 거부 > 묻기 > 허용 순으로 이기며 없으면 묻는다. 파일 쓰기에는 항상 허용 규칙이 없다.
+
+`SaveAssistantSettings`는 최신 규칙을 유지한 채 모드·폴더·임계값만 바꾸고, 끄면 `assistant` 키를 지운다(규칙도 삭제). `AddAssistantRule`은 정확히 같은 규칙의 중복 추가를 막고, `DeleteAssistantRule`은 정확히 같은 규칙 하나만 지운다(없으면 오류). 모두 설정 쓰기 잠금 안에서 `assistant` 밖의 원문 필드 값을 보존한다. 설정 저장의 `after(old, new)`는 파일을 쓴 뒤 같은 잠금 안에서 한 번 호출된다. 콜백 오류는 호출자에게 돌려주되 저장은 유지한다(콘솔의 Low 레이블 변경 자리).
+
 옛 `roles.babysitter` 키는 값을 해석하지 않고 무시하며 WARN 한 줄 "roles.babysitter는 더 이상 쓰이지 않는다"를 남긴다. `SaveRoles` 뒤에는 키가 사라진다 (§17.28, 철회). 기본 설정 JSON은 바뀌지 않는다.
 
 opt-in 예: 최상위 `"judge": {"provider": "typesafe", "model": "jev-latest"}`. `judge` 키가 없으면 이 기본값으로 켜져 있으며(§17.44) `Default()`·`init`은 쓰지 않는다. 끄기는 설정 화면 토글(`judge.json`)이다. 선택 `url`은 같은 System One 프로토콜의 다른 절대 http·https URL이다. 자격 파일과 시작 검사는 §17.35-3을 따른다.
@@ -27,7 +49,7 @@ opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": 
 
 `roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다 (§17.15-1). 배열 순서는 우선순위이고 항목의 provider·model·effort는 필수이며 상속하지 않는다. 같은 (provider, model) 중복, 빈 배열, 배열 항목의 빈 필수 값은 exit 2다. Maestro ← Implementer, Briefer ← Maestro에서 키 없음은 목록 전체 상속, object는 부모 첫 항목의 키별 상속(길이 1), 배열은 상속 없음이다. service_tier·context_tokens 검증은 항목마다 적용하고 실행 시 윈도우는 항목별 해석의 최솟값이다.
 
-엔진은 wake로만 깨어나며 주기 tick 설정은 없다. `limits.tick_interval`을 포함한 모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. `roles.curator`·`roles.retro`·`judge`를 제외한 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
+엔진은 wake로만 깨어나며 주기 tick 설정은 없다. `limits.tick_interval`을 포함한 모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. `roles.curator`·`roles.retro`·`judge`·`assistant`를 제외한 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
 
 `roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값이다. `"default"`는 fast 끔이며 빈 값과 마찬가지로 요청 본문 키를 보내지 않는다. claude·xai 역할에도 빈 값·`"default"`는 허용한다. 그 밖의 값은 Codex 역할에만 설정할 수 있고 claude·xai 역할에 있으면 "roles.<role>.service_tier는 codex provider에만 쓴다"는 설정 오류다. 그 밖의 값 자체는 검증하지 않고 전달한다 (§8.3). 예: `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}`. Maestro ← Implementer(§17.5), 이후 Briefer ← Maestro(§17.13)의 키별 상속에서 `"default"`와 기존 파일의 명시적 빈 문자열 `""`는 모두 상속 해제다. 키가 없을 때만 물려받으며 로드는 빈 문자열을 `"default"`로 바꾸지 않는다. 역할마다 다른 값을 쓸 수 있으며 `theora run` 시작 INFO("role context window")에 함께 남긴다.
 
