@@ -52,12 +52,12 @@ func TestConsoleNavigateSettingsSave(t *testing.T) {
 	nav := consoleTextSection(t, js, "async function navigate(", "function consolePath(")
 	requireConsoleSequence(t, nav, "await leaveSettings()", "history.pushState", "applyRoute(firstSend)", "await leaveSettings()", "applyRoute()")
 	queue := consoleTextSection(t, js, "async function flushSettings(", "function settingsError(")
-	requireConsoleSequence(t, queue, "if(state.saveBusy)return state.saveRequest", "state.saveBusy=true", "state.saveRequest=saveSettingsQueue()", "while(state.saveQueue.size && !state.saveTimer && !state.dragging)await sendSettings()", "finally{state.saveBusy=false;}", "state.saveQueue.delete(kind)", "roles:readRoles()", "await post('/settings/'+kind", "result.status===409", "await get('/api/settings')", "state.settings=data", "if(screen==='settings')paintSettings(data)")
+	requireConsoleSequence(t, queue, "if(state.saveBusy)return state.saveRequest", "state.saveBusy=true", "state.saveRequest=saveSettingsQueue()", "while(state.saveQueue.size && !state.saveTimer && !state.dragging)await sendSettings()", "finally{state.saveBusy=false;}", "state.saveQueue.delete(kind)", "state.saveDrafts.get(kind)", "await post(path,", "result.status===409", "await get('/api/settings')", "state.settings=data", "if(screen==='settings')paintSettings(data)")
 	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadSettingsModels(")
 	requireConsoleSequence(t, view, "if(state.settingsBusy || state.dragging)return", "if(state.saveBusy || state.saveQueue.size)return", "await get('/api/settings')", "state.settings=data", "if(screen==='settings')paintSettings(data)", "else if(redraw)paintSettings(state.settings)", "function paintSettings(data)", "$('content').innerHTML=V.settings(data,", "bindRoleEntries(card)", "loadSettingsModels()", "loadBudget()")
 	// Submenu navigation uses the loaded settings; notify polling is not an
 	// extra settings read on navigation. Entry from another screen is fresh.
-	requireConsoleText(t, js, "if(screen==='settings' && previous!=='settings')state.settingsDirty=true", "!state.settingsDirty && route==='/settings/notify' && !redraw")
+	requireConsoleText(t, js, "if(screen==='settings' && previous!=='settings')state.settingsDirty=true", "!state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw")
 }
 
 func TestConsoleNavigateDropsLateView(t *testing.T) {

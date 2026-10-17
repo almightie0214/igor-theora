@@ -37,7 +37,7 @@ func TestConsoleStandard(t *testing.T) {
 	reports := make(chan string, 1)
 	server := httptest.NewUnstartedServer(nil)
 	app := uiHandler(s, dir, server.Listener.Addr().String(), "127.0.0.1:1")
-	server.Config.Handler = standardHandler(app, script, chat, reports, s)
+	server.Config.Handler = standardHandler(app, script, chat, reports, s, dir)
 	server.Start()
 	defer server.Close()
 	browser := shellBrowser(t)
@@ -51,6 +51,7 @@ func TestConsoleStandard(t *testing.T) {
 
 func standardFixture(t *testing.T) (string, *store.Store, int64) {
 	dir, s, db := consoleCompareFixture(t, "standard")
+	standardRoleConfig(t, dir)
 	compareSQL(t, db, "UPDATE tasks SET title='🧪 비교 원본' WHERE goal_id='source' AND id='one'")
 	addSeqGoal(t, s, `{"id":"ui","title":"🧪 표준 Goal","spec":"# 설명\n\n> 중립 인용\n\n**굵은 글자**와 본문","tasks":[{"id":"pending","title":"🧪 Task 대기","spec":"s","touches":["a"]},{"id":"ready","title":"준비","spec":"s","touches":["b"]},{"id":"running","title":"실행 중","spec":"s","touches":["c"]},{"id":"blocked","title":"막힘","spec":"s","touches":["d"]},{"id":"done","title":"완료","spec":"s","touches":["e"]},{"id":"paused","title":"일시정지","spec":"s","touches":["f"]},{"id":"budget","title":"예산 대기","spec":"s","touches":["h"]}]}`)
 	for _, status := range []string{"pending", "ready", "running", "blocked", "done", "paused"} {
@@ -80,6 +81,34 @@ func standardFixture(t *testing.T) (string, *store.Store, int64) {
 	}
 	designAnswered(t, s, turn, false)
 	return dir, s, chat
+}
+
+func standardRoleConfig(t *testing.T, dir string) {
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg map[string]json.RawMessage
+	var roles map[string]json.RawMessage
+	if err := json.Unmarshal(body, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(cfg["roles"], &roles); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"maestro", "briefer", "designer"} {
+		delete(roles, name)
+	}
+	cfg["roles"], err = json.Marshal(roles)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body, err = json.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeTestFile(t, path, string(body))
 }
 
 func standardRuns(t *testing.T, s *store.Store, at time.Time) {
@@ -118,7 +147,7 @@ func standardRuns(t *testing.T, s *store.Store, at time.Time) {
 	}
 }
 
-func standardHandler(app http.Handler, script []byte, chat int64, reports chan<- string, s *store.Store) http.Handler {
+func standardHandler(app http.Handler, script []byte, chat int64, reports chan<- string, s *store.Store, dir string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/snapshot", "/api/quotas":
@@ -129,18 +158,7 @@ func standardHandler(app http.Handler, script []byte, chat int64, reports chan<-
 			}
 			app.ServeHTTP(w, r)
 		case "/tasks":
-			if r.URL.Query().Get("standard-load") != "1" {
-				app.ServeHTTP(w, r)
-				return
-			}
-			body, err := consoleFiles.ReadFile("console/index.html")
-			if err != nil {
-				http.Error(w, err.Error(), 500)
-				return
-			}
-			patch := `<script>const initialFetch=window.fetch.bind(window);window.fetch=async(...args)=>{if(args[0]==='/api/snapshot'&&!window.releaseSnapshot)await new Promise(resolve=>window.releaseSnapshot=resolve);return initialFetch(...args);};</script>`
-			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(bytes.Replace(body, []byte(`<script type="module"`), []byte(patch+`<script type="module"`), 1))
+			standardTasks(w, r, app)
 		case "/standard-host":
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
 			fmt.Fprintf(w, `<iframe title="Console standard viewport" width="%s" height="%s" data-chat="%d"></iframe><script type="module" src="/standard-check.js"></script>`, r.URL.Query().Get("width"), r.URL.Query().Get("height"), chat)
@@ -165,6 +183,14 @@ func standardHandler(app http.Handler, script []byte, chat int64, reports chan<-
 			}
 			w.Header().Set("Content-Type", "text/css; charset=utf-8")
 			w.Write(bytes.ReplaceAll(body, []byte("@media (hover: none),(pointer: coarse)"), []byte("@media all")))
+		case "/standard-settings-file":
+			body, err := os.ReadFile(filepath.Join(dir, ".theora", "config", "theora.json"))
+			if err != nil {
+				http.Error(w, err.Error(), 500)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(body)
 		case "/standard-check.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Write(script)
@@ -182,6 +208,21 @@ func standardHandler(app http.Handler, script []byte, chat int64, reports chan<-
 			app.ServeHTTP(w, r)
 		}
 	})
+}
+
+func standardTasks(w http.ResponseWriter, r *http.Request, app http.Handler) {
+	if r.URL.Query().Get("standard-load") != "1" {
+		app.ServeHTTP(w, r)
+		return
+	}
+	body, err := consoleFiles.ReadFile("console/index.html")
+	if err != nil {
+		http.Error(w, err.Error(), 500)
+		return
+	}
+	patch := `<script>const initialFetch=window.fetch.bind(window);window.fetch=async(...args)=>{if(args[0]==='/api/snapshot'&&!window.releaseSnapshot)await new Promise(resolve=>window.releaseSnapshot=resolve);return initialFetch(...args);};</script>`
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write(bytes.Replace(body, []byte(`<script type="module"`), []byte(patch+`<script type="module"`), 1))
 }
 
 func standardWriteLog(w http.ResponseWriter, r *http.Request, s *store.Store) {

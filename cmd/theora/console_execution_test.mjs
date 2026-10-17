@@ -268,7 +268,7 @@ async function checkBulkDOM(source,width) {
  check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'comparison gained project controls');
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/projects').click();await wait(()=>$('.bulk-project-table'));
  if($('#content-wrap').inert){$('[data-page-back]').click();await wait(()=>!$('#content-wrap').inert);}
- check(!$('#area-error') && $('#content-wrap').getBoundingClientRect().width>0,'previous screen error must not follow navigation');
+ check(!$('#area-error') && $('#content-wrap').getBoundingClientRect().width>0,'previous screen error must not follow navigation: area='+$('#area-error')?.textContent+' width='+$('#content-wrap').getBoundingClientRect().width);
  const listButton=action=>$('.project-table [data-execution-source="'+source+'"][data-execution-action="'+action+'"]');
  check(all('.project-table [data-execution-action="start"]').length===2,'project row controls missing');
  await click(listButton('start'));await wait(()=>listButton('start') && !listButton('start').disabled);
