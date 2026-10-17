@@ -269,9 +269,9 @@ async function checkBulkDOM(source,width) {
  if($('#content-wrap').inert){$('[data-page-back]').click();await wait(()=>!$('#content-wrap').inert);}
  const listButton=action=>$('.project-table [data-execution-source="'+source+'"][data-execution-action="'+action+'"]');
  check(all('.project-table [data-execution-action="start"]').length===2,'project row controls missing');
- await click(listButton('start'));await wait(()=>!listButton('start').disabled);
+ await click(listButton('start'));await wait(()=>listButton('start') && !listButton('start').disabled);
  check(writes.at(-1).body.project===source && writes.at(-1).body.scope==='project','project row source lost');
- await click(listButton('stop'));await wait(()=>!listButton('stop').disabled);
+ await click(listButton('stop'));await wait(()=>listButton('stop') && !listButton('stop').disabled);
  check((await data()).execution[source].auto_start===false,'list stop left auto on');
  // Contract 0 source still renders the old Goal UI without new controls.
  await original('/fixture/zero');all('#project-list a').find(a=>new URL(a.href).searchParams.get('project')===source).click();
