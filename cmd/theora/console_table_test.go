@@ -47,6 +47,8 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 			t.Fatal(err)
 		}
 		if fixture == "console_project_route_test.mjs" {
+			// The isolated VM needs the browser primitive now used by screen reads.
+			data = []byte(strings.Replace(string(data), "vm.createContext({", "vm.createContext({AbortController,", 1))
 			data = []byte(strings.Replace(string(data), "const V=await import(views);", "const V=await import(views);const T=await import('"+tableURL+"');", 1))
 			data = []byte(strings.Replace(string(data), "{V,D:", "{V,T,D:", 1))
 		}

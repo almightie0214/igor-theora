@@ -27,7 +27,7 @@ export function create({apply,paint}) {
   // Share the latest acknowledged generation without locking other controls.
   const request=(commands.get(source)||Promise.resolve()).then(()=>send(t,action));
   commands.set(source,request);
-  try {await request;} finally {if(commands.get(source)===request)commands.delete(source);}
+  try {return await request;} finally {if(commands.get(source)===request)commands.delete(source);}
  }
  async function send(t,action) {
   const source=t.project, control=t.execution_control;
@@ -53,7 +53,7 @@ export function create({apply,paint}) {
    if(result.project!==source)throw new Error('명령 출처가 일치하지 않습니다.');
    if(!result.snapshot)throw new Error('명령 출처의 실행 상태를 확인할 수 없습니다.');
   } catch(error) {
-   errors.set(key(t),error.message);
+   errors.set(key(t),error.message);return error;
   } finally {pending.delete(key(t));paint();}
  }
  return {accept,observe,decorate,command};
