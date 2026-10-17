@@ -25,7 +25,7 @@ func TestConsoleDesignControls(t *testing.T) {
 	if strings.Contains(stop, "files=[]") || strings.Contains(stop, "input.value=") || strings.Contains(stop, "/run/control") || strings.Contains(stop, "/engine/stop") {
 		t.Fatal("turn stop clears composer or stops global execution")
 	}
-	send := consoleTextSection(t, d, "async function send()", "return {draw}")
+	send := consoleTextSection(t, d, "async function send()", "return {draw,")
 	requireConsoleSequence(t, send, "if(sending || stopWaiting() || data?.chat.pending_choice || data?.chat.goal_id)return", "const choice=", "sending=true;paintSend()", "await adding", "post('/design/send',request.payload)", "if(result.status!==200)", "fileError=result.error;paintFiles();return;}", "files=files.filter(f=>!request.files.includes(f))", "input.value=''", "finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}")
 	requireConsoleText(t, send, "!text.trim()", "new TextEncoder().encode(text).length>32768", "catch(error){if(currentEditor(e)){fileError=accepted?'메시지는 수용됨 · 저장 상태를 다시 불러오세요':'전송 결과 미확인 · 같은 요청을 재전송하세요';paintFiles();fail(error);}}")
 	// Registration now uses the next chat message, never a button or dialog.
@@ -34,7 +34,7 @@ func TestConsoleDesignControls(t *testing.T) {
 			t.Fatalf("registration wiring remains: %s", removed)
 		}
 	}
-	requireConsoleText(t, d, "post('/design/send',request.payload)", "slot.replaceWith(p.node)", "p.open=!p.open", "if(pending||p.final||(!p.loaded&&p.runID))loadProgress(t.id,p)", "p.pending||p.final||(p.open&&!p.loaded)")
+	requireConsoleText(t, d, "post('/design/send',request.payload)", "slot.replaceWith(p.node)", "p.open=!p.open", "if(!p.loaded&&p.runID)loadProgress(t.id,p)", "function refreshLogs()")
 	css := mustConsoleAsset(t, "console.css")
 	requireConsoleText(t, css, "#design-text{display:block;width:100%;min-width:0", "max-height:max(72px,40cqh)", ".design-compose-tools{display:flex;align-items:center;gap:4px", ".design-model-tools{display:flex;align-items:center;gap:4px;flex:1;min-width:0;overflow-x:auto;padding:4px}", "#design-model{display:inline-flex;min-width:80px;max-width:180px", "overflow:hidden;text-overflow:ellipsis;white-space:nowrap", ".design-file span{min-width:0}", ".design-file button{flex:none}", ".design-draft .panel-tabs button{font-size:12px;font-weight:500;min-height:24px;border-radius:var(--r-sm)", "#design-text:focus-visible{outline:2px solid var(--accent);outline-offset:2px}", ".design-layout button:focus-visible,.design-layout select:focus-visible{outline:2px solid var(--accent)")
 	if strings.Contains(css, "#design-model{flex:1}") {

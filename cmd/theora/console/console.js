@@ -2289,7 +2289,8 @@ async function readPanelsOnce(message,base) {
  }
  const visibleSource=own || !state.project || state.project===source;
  if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
- if(own && ['usage','design','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
+ if(own && ['usage','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
+ if(own && screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
  if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
  if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}
  else if(own && state.loginPending && tables.includes('login'))work.push(get('/api/settings').then(data=>{if(loginDone(data)){state.loginPending=null;closeToast('login');}}));
@@ -2355,6 +2356,7 @@ function screenRows(message) {
  paintPush();
 }
 function screenLog(message) {
+ if(screen==='design' && message.project===currentProject())return design.log(message);
  if(!state.selected || $('raw').getAttribute('aria-pressed')==='true')return;
  if([message.project,message.goal,message.task].join('/')!==state.selected)return;
  const box=$('detail-log'),top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40,before=box.querySelectorAll('.event').length;

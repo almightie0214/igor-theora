@@ -78,3 +78,66 @@ await frame('rows',{project:'A',engine:{...engine,ui_pid:10002}});
 assert.equal(run('rowReloads'),1,'a changed UI pid in rows reloads exactly once');
 console.log('PASS UI revision: rows reload once without polling');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console assets, isolated VM DOM/API frames; layout not tested`);
+
+// Exercise the shipped design controller, through the shipped /events dispatcher.
+// It owns a separate deterministic DOM so the board fixture remains unchanged.
+const {readFile}=await import('node:fs/promises');
+const {root:designRoot,timers:designTimers}=await import('./rows_dom.mjs');
+globalThis.rowsViews=F.V;
+const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
+const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
+const detail={chat:{id:7,pending:true},turns:[{id:70,text:'question',delivery:'running',run_id:700,created_at:'2026-10-17T00:00:00Z'}]};
+const config={roles:{designer:[{provider:'codex',model:'fixture',effort:'high'}]},models:{codex:[],claude:[],xai:[]}};
+const designReads=[];let fetchedRuns=[],delayRead=null,designValid=true;
+const api=D.create(async path=>{
+ designReads.push(path);
+ if(path==='/api/design')return {chats:[detail.chat]};
+ if(path==='/api/design/7')return structuredClone(detail);
+ if(path==='/api/settings')return config;
+ if(path==='/api/settings/models')return config.models;
+ if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
+ throw Error('unexpected design read '+path);
+},()=>assert.fail('unexpected write'),()=>{},error=>assert.fail(error.message),()=>{},run('drawLogRun'));
+await move('/design/7');
+await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
+Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
+const designLine=(seq,text,open=true)=>({run:700,header:`run 700 theora-designer/designer/a1/design-r1 [${open?'running':'succeeded'}]`,open,events:text?[{seq,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text}]:[]});
+const designFrame=runs=>({project:'A',goal:'theora-designer',task:'designer',runs,after:999});
+let dn=designReads.length;n=requests.length;
+await frame('log',designFrame([designLine(1,'design push one')]));await flush();
+assert.match(designRoot.querySelector('.design-progress-log').textContent,/design push one/);
+assert.equal(designReads.length,dn);assert.equal(requests.length,n,'push re-read the board or panel');
+await frame('log',designFrame([designLine(1,'design push one'),designLine(2,'design push two')]));await flush();
+assert.match(designRoot.querySelector('.design-progress-log').textContent,/design push two/);
+assert.equal(designRoot.querySelectorAll('.event').length,2,'duplicate design seq appended');
+for(const foreign of [{project:'B'},{goal:'g',task:'t'},{runs:[{...designLine(3,'wrong run'),run:701}]}])await frame('log',{...designFrame([designLine(3,'wrong identity')]),...foreign});
+await flush();assert.doesNotMatch(designRoot.textContent,/wrong/);assert.equal(designReads.length,dn);
+assert.ok(![...designTimers.values()].some(timer=>timer.ms===2000),'2s progress polling still exists');
+for(const timer of designTimers.values())timer.fn();await flush();assert.equal(designReads.length,dn,'elapsed clock performed a read');
+// Same-chat table redraw does not read logs. A new base fills only its cursor gap.
+await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
+assert.equal(designReads.filter(p=>p.includes('?run=')).length,1,'ordinary panel redraw re-read a loaded log');
+fetchedRuns=[designLine(3,'gap after reconnect')];dn=designReads.length;
+await frame('base',{sources:[baseFor('A')]});await flush();
+assert.deepEqual(designReads.slice(dn),['/api/log/theora-designer/designer?run=700&after=2']);
+assert.match(designRoot.textContent,/gap after reconnect/);
+// Push arriving during a gap GET is serialized after that GET, never overwritten.
+let finishGap;delayRead=new Promise(resolve=>finishGap=resolve);
+const gap=api.refreshLogs();await flush();
+const pendingPush=frame('log',designFrame([designLine(5,'push during read')]));await flush();
+finishGap([designLine(4,'delayed gap')]);await Promise.all([gap,pendingPush]);await flush();delayRead=null;
+assert.match(designRoot.textContent,/delayed gap/);assert.match(designRoot.textContent,/push during read/);
+await frame('log',designFrame([designLine(5,'',false)]));await flush();
+assert.equal(designRoot.querySelector('section').className.includes('run-open'),false,'run close header was lost');
+await api.refreshLogs();assert.ok(designReads.at(-1).endsWith('&after=5'));
+// A terminal-triggered detail GET invalidates the old draw serial, not the live run.
+designValid=false;dn=designReads.length;
+await frame('log',designFrame([designLine(6,'push during detail refresh')]));await flush();
+assert.match(designRoot.textContent,/push during detail refresh/);assert.equal(designReads.length,dn);
+designValid=true;
+await api.refreshLogs();assert.ok(designReads.at(-1).endsWith('&after=6'));
+await move('/tasks');dn=designReads.length;await frame('log',designFrame([designLine(7,'hidden design')]));await flush();
+assert.doesNotMatch(designRoot.textContent,/hidden design/);assert.equal(designReads.length,dn);
+globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
+assert.equal(designTimers.size,0);
+console.log('PASS design log push: append/dedup, source/run/visibility isolation, run close, base cursor gap and in-flight ordering; zero 2s polling timers');

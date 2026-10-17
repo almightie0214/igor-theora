@@ -31,10 +31,24 @@ type streamFixture struct {
 	chat, turn, run int64
 	ends            chan struct{}
 	file            string
+	signals         *consoleSignals
+}
+
+func streamNotices(t *testing.T) *consoleSignals {
+	signals := newConsoleSignals()
+	store.SetCommitNotifier(func(path string, tables []string) {
+		signals.change(filepath.Dir(filepath.Dir(filepath.Dir(path))), tables)
+	})
+	// Registered before opening fixture stores: close/drain them before reset.
+	t.Cleanup(func() { store.SetCommitNotifier(nil) })
+	return signals
 }
 
 func newStreamFixture(t *testing.T) *streamFixture {
-	path := filepath.Join(t.TempDir(), "stream.sqlite3")
+	project := t.TempDir()
+	signals := streamNotices(t)
+	signals.hub = &changeHub{project: project, signals: signals, sources: consoleProjects{Sources: []consoleProjectSource{{ID: "stream", Path: project}}}}
+	path := filepath.Join(project, ".theora", "data", "core.sqlite3")
 	writer, err := store.Open(path)
 	if err != nil {
 		t.Fatal(err)
@@ -65,16 +79,25 @@ func newStreamFixture(t *testing.T) *streamFixture {
 	if _, err = writer.ClaimDesignQueue(ctx, chat, turn, 0, run, at); err != nil {
 		t.Fatal(err)
 	}
+	// Drain setup commit notices before opening streams that count idle reads.
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	nextWriter, err := store.Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	writer = nextWriter
 	server := httptest.NewUnstartedServer(nil)
 	ends := make(chan struct{}, 32)
-	h := uiHandlerControl(reader, t.TempDir(), server.Listener.Addr().String(), "", newConsoleSignals(), &consoleControl{})
+	h := uiHandlerControl(reader, project, server.Listener.Addr().String(), "", signals, &consoleControl{})
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h.ServeHTTP(w, r)
 		ends <- struct{}{}
 	})
 	server.Start()
 	t.Cleanup(server.Close)
-	return &streamFixture{writer, reader, server, chat, turn, run, ends, path}
+	return &streamFixture{writer: writer, reader: reader, server: server, chat: chat, turn: turn, run: run, ends: ends, file: path, signals: signals}
 }
 
 func (f *streamFixture) path() string {
@@ -385,6 +408,7 @@ func writeDesignTools(t *testing.T, roles string) {
 // This representative end-to-end boundary uses only local Git and temporary
 // stores; the designer observer and final engine publication are not replaced.
 func newStreamEngine(t *testing.T, provider tellScript) (*engine.Engine, *streamFixture) {
+	signals := streamNotices(t)
 	dir, s := projectStore(t)
 	gitTest(t, dir, "init", "-b", "main")
 	writeTestFile(t, filepath.Join(dir, ".gitignore"), ".theora/\n")
@@ -420,7 +444,7 @@ func newStreamEngine(t *testing.T, provider tellScript) (*engine.Engine, *stream
 		}
 	})
 	server := httptest.NewUnstartedServer(nil)
-	server.Config.Handler = uiHandlerControl(reader, dir, server.Listener.Addr().String(), "", newConsoleSignals(), &consoleControl{})
+	server.Config.Handler = uiHandlerControl(reader, dir, server.Listener.Addr().String(), "", signals, &consoleControl{})
 	server.Start()
 	t.Cleanup(server.Close)
 	role := engine.Role{Provider: "codex", Model: "fixture", ContextTokens: 166667}
@@ -562,4 +586,84 @@ func TestConsoleDesignStreamWrite(t *testing.T) {
 			t.Fatal(w.Body)
 		}
 	}
+}
+
+type streamNoticeWriter struct {
+	*httptest.ResponseRecorder
+	frames chan string
+}
+
+func (w *streamNoticeWriter) Flush() {
+	w.frames <- w.Body.String()
+	w.Body.Reset()
+}
+
+func TestDesignStreamWaitsForChange(t *testing.T) {
+	f := newStreamFixture(t)
+	project := filepath.Dir(filepath.Dir(filepath.Dir(f.file)))
+	changes, remove := f.signals.subscribeChanges(project, []string{"design_chats", "design_turns", "runs", "events"})
+	defer remove()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	keep, reads := make(chan time.Time), make(chan int64, 16)
+	w := &streamNoticeWriter{httptest.NewRecorder(), make(chan string, 16)}
+	feed := designStreamFeed{changes: changes, keep: keep,
+		read: func(after int64) (store.DesignStreamBatch, error) {
+			reads <- after
+			return f.reader.ReadDesignStream(ctx, f.chat, f.turn, f.run, after)
+		}, terminal: func(after int64) {
+			designStreamTerminal(w, httptest.NewRequest("GET", "/", nil).WithContext(ctx), f.reader, designStreamAddress{chat: f.chat, turn: f.turn, run: f.run}, after)
+		},
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		designStreamUpdates(w, httptest.NewRequest("GET", "/", nil).WithContext(ctx), feed, designStreamAddress{chat: f.chat, turn: f.turn, run: f.run}, 0)
+	}()
+	defer func() { cancel(); awaitSignal(t, done) }()
+	select {
+	case <-reads:
+	case <-time.After(5 * time.Second):
+		t.Fatal("initial stream read missing")
+	}
+	for i := 1; i <= 3; i++ {
+		select {
+		case keep <- time.Unix(int64(i*30), 0):
+		case <-time.After(5 * time.Second):
+			t.Fatal("stream did not wait")
+		}
+		select {
+		case frame := <-w.frames:
+			if frame != ": keepalive\n\n" {
+				t.Fatal(frame)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("keepalive missing")
+		}
+	}
+	f.signals.change(project, []string{"tasks"})
+	f.signals.change(project+"-other", []string{"events"})
+	// A fourth keepalive synchronizes after unrelated notices; neither may read.
+	keep <- time.Unix(120, 0)
+	<-w.frames
+	select {
+	case after := <-reads:
+		t.Fatal("DB read without a design notice", after)
+	default:
+	}
+	f.note(t, 1, "append", "committed fragment")
+	select {
+	case frame := <-w.frames:
+		if !strings.Contains(frame, "event: update") || !strings.Contains(frame, "committed fragment") {
+			t.Fatal(frame)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("commit notice did not deliver the fragment")
+	}
+	select {
+	case <-reads:
+	default:
+		t.Fatal("no DB read after commit notice")
+	}
+	t.Log("fake keepalives at 30/60/90/120s: no DB reads; unrelated source/tables ignored; Store commit delivered update")
 }

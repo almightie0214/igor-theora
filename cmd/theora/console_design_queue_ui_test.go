@@ -267,11 +267,11 @@ func TestConsoleDesignSteerView(t *testing.T) {
  const active=detail.turns[0],q=detail.turns[1];active.delivery='running';
  const view=()=>api.draw(root,detail.chat.id,'running',()=>true);
  const label=id=>root.querySelector('[data-delivery="'+id+'"]').textContent;
- await view();await tick();assert.match(label(active.id),/반영 중/);assert.doesNotMatch(label(active.id),/반영됨/);
+ await view();await api.refreshLogs();await tick();assert.match(label(active.id),/반영 중/);assert.doesNotMatch(label(active.id),/반영됨/);
  // Checkpoint/compaction and tools cannot establish application.
- logs=[{id:active.run_id,open:true,events:[{seq:1,kind:'model_request'}]}];await view();await tick();assert.doesNotMatch(label(active.id),/반영됨/,'failed checkpoint without note is not main');
- logs=[{id:active.run_id,open:true,events:[{seq:2,kind:'model_request'}]}];await view();await tick();assert.doesNotMatch(label(active.id),/반영됨/);
- logs=[{id:active.run_id,open:true,events:[{seq:3,kind:'model_request'}]}];await view();await tick();assert.match(label(active.id),/반영됨/);
+ logs=[{id:active.run_id,open:true,events:[{seq:1,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(active.id),/반영됨/,'failed checkpoint without note is not main');
+ logs=[{id:active.run_id,open:true,events:[{seq:2,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(active.id),/반영됨/);
+ logs=[{id:active.run_id,open:true,events:[{seq:3,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.match(label(active.id),/반영됨/);
  const input=document.getElementById('design-text');input.value='unsent draft';input.fire('input');input.oninput();input.focus();input.selectionStart=2;input.selectionEnd=4;
  await root.querySelectorAll('[data-queue-action]').find(b=>b.dataset.queueAction==='edit').onclick();
  assert.equal(input.value,'unsent draft');assert.equal(document.activeElement,input);assert.equal(input.selectionStart,2);assert.match(document.getElementById('design-error').textContent,/먼저/);
@@ -281,9 +281,9 @@ func TestConsoleDesignSteerView(t *testing.T) {
  // A steer claim is not application until the new run's first main request.
  active.delivery='steered';active.error='';active.answer='추가 지시를 반영해 이어서 진행합니다.';
  q.delivery='steer';await view();assert.match(label(q.id),/반영 대기/);
- q.delivery='running';q.run_id=999;logs=[];await view();await tick();assert.doesNotMatch(label(q.id),/반영됨/);
- logs=[{id:999,open:true,events:[{seq:4,kind:'model_request'}]}];await view();await tick();assert.match(label(q.id),/반영됨/);
- q.run_id=1000;logs=[];await view();await tick();assert.doesNotMatch(label(q.id),/반영됨/,'new run cannot inherit old application');
+ q.delivery='running';q.run_id=999;logs=[];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(q.id),/반영됨/);
+ logs=[{id:999,open:true,events:[{seq:4,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.match(label(q.id),/반영됨/);
+ q.run_id=1000;logs=[];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(q.id),/반영됨/,'new run cannot inherit old application');
  console.log('steer view: claim vs actual main request, compaction exclusion, per-run reset, Stop queue pause/preservation, draft/focus/selection edit guard OK',process.version,process.platform,process.arch);
  `)
 	if queued.Turn <= first.Turn {

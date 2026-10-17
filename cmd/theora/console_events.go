@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,40 @@ type consoleSignals struct {
 	parent    *consoleSignals
 	streams   map[*consoleSignals]map[string]bool
 	screens   map[string]*screenSource
+	notices   map[*consoleNotice]bool
+}
+
+// Notice subscribers consume committed table changes without building a screen.
+// A buffered wake retains a change arriving while the subscriber is reading.
+type consoleNotice struct {
+	project string
+	tables  []string
+	wake    chan struct{}
+}
+
+func (s *consoleSignals) subscribeChanges(project string, tables []string) (<-chan struct{}, func()) {
+	n := &consoleNotice{project, tables, make(chan struct{}, 1)}
+	s.mu.Lock()
+	if s.notices == nil {
+		s.notices = map[*consoleNotice]bool{}
+	}
+	s.notices[n] = true
+	s.mu.Unlock()
+	return n.wake, func() { s.mu.Lock(); defer s.mu.Unlock(); delete(s.notices, n) }
+}
+
+func (s *consoleSignals) notice(project string, tables []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for n := range s.notices {
+		if n.project != project || !slices.ContainsFunc(tables, func(table string) bool { return slices.Contains(n.tables, table) }) {
+			continue
+		}
+		select {
+		case n.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func newConsoleSignals() *consoleSignals {

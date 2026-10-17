@@ -2,7 +2,10 @@ package main
 
 import (
 	"encoding/json"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -15,6 +18,12 @@ func TestConsoleRows(t *testing.T) {
 	}
 	cmd := exec.Command(node, "console_rows_test.mjs")
 	cmd.Dir = consoleModuleDir(t, "console_rows_test.mjs", "console_project_route_test.mjs")
+	dom := strings.Replace(designStreamDOM, "globalThis.setInterval=fn=>{timers.set(++timerID,fn);return timerID;}", "globalThis.setInterval=(fn,ms)=>{timers.set(++timerID,{fn,ms});return timerID;}", 1)
+	dom = strings.Replace(dom, "get id(){return this.attrs.id;}", "insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}get firstChild(){return this.children[0];}get id(){return this.attrs.id;}", 1)
+	dom += "\nexport {root,timers};\n"
+	if err := os.WriteFile(filepath.Join(cmd.Dir, "rows_dom.mjs"), []byte(dom), 0600); err != nil {
+		t.Fatal(err)
+	}
 	output, err := cmd.CombinedOutput()
 	t.Log(string(output))
 	if err != nil {

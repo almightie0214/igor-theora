@@ -30,7 +30,7 @@ func TestConsoleDesignInputDOM(t *testing.T) {
 	models := consoleTextSection(t, d, "function paintModels()", "async function loadModels()")
 	requireConsoleText(t, models, "select.value=selected;put(select,", "paintEffort();paintContext()", "range.disabled=!levels.length||index<0", "put($('design-effort-ticks'),levels.map")
 	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
-	requireConsoleSequence(t, mount, "let slot=root.querySelector", "let p=progress.get(t.id)", "if(!slot&&!p?.node.isConnected)", "if(!slot&&p.runID!==t.run_id)slot=p.node", "if(!p||p.runID!==t.run_id)", "p.turn=t;if(slot)slot.replaceWith(p.node)", "if(pending||p.final||(!p.loaded&&p.runID))loadProgress(t.id,p)")
+	requireConsoleSequence(t, mount, "let slot=root.querySelector", "let p=progress.get(t.id)", "if(!slot&&!p?.node.isConnected)", "if(!slot&&p.runID!==t.run_id)slot=p.node", "if(!p||p.runID!==t.run_id)", "p.turn=t;if(slot)slot.replaceWith(p.node)", "if(!p.loaded&&p.runID)loadProgress(t.id,p)")
 }
 
 func TestConsoleDesignComposition(t *testing.T) {
@@ -41,7 +41,7 @@ func TestConsoleDesignComposition(t *testing.T) {
 	if strings.Count(d, "input.addEventListener('compositionstart'") != 1 || strings.Count(d, "input.addEventListener('compositionend'") != 1 || strings.Contains(bind, "setTimeout") {
 		t.Fatal("composition events are duplicated or queue a later send")
 	}
-	send := consoleTextSection(t, d, "async function send()", "return {draw}")
+	send := consoleTextSection(t, d, "async function send()", "return {draw,")
 	requireConsoleSequence(t, send, "if(editor?.composing)return", "if(sending || stopWaiting()", "const input=", "const payload=", "post('/design/send',request.payload)")
 	state := consoleTextSection(t, d, "const currentEditor=", "function put(")
 	requireConsoleText(t, state, "editor===e", "e.input.isConnected", "$('design-text')===e.input")

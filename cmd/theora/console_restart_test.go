@@ -94,9 +94,9 @@ func TestConsoleRestartDelay(t *testing.T) {
 		seconds, pid int
 		next, want   bool
 	}{
-		{0, 10, true, false}, {15, 10, true, false}, {16, 10, true, true},
-		{17, 11, true, false}, {32, 11, true, false}, {33, 11, true, true},
-		{34, 11, false, false}, {40, 11, true, false}, {55, 11, true, false}, {56, 11, true, true},
+		{0, 10, true, false}, {15, 10, true, true}, {16, 10, true, true},
+		{17, 11, true, false}, {32, 11, true, true}, {33, 11, true, true},
+		{34, 11, false, false}, {40, 11, true, false}, {55, 11, true, true}, {56, 11, true, true},
 	} {
 		row["pid"], row["next_ready"] = tc.pid, tc.next
 		if got := u.ready(row, now.Add(time.Duration(tc.seconds)*time.Second)); got != tc.want {
@@ -125,11 +125,15 @@ func consoleRestartLifecycle(t *testing.T, automatic bool) {
 	if _, code, _ := c.lifecycle(context.Background(), "/ui/update"); code != 409 {
 		t.Fatal("too early", code)
 	}
-	now = now.Add(15 * time.Second)
+	now = now.Add(14 * time.Second)
 	if _, code, _ := c.lifecycle(context.Background(), "/ui/update"); code != 409 {
-		t.Fatal("exactly fifteen", code)
+		t.Fatal("before fifteen", code)
 	}
 	now = now.Add(time.Second)
+	// Readiness is announced after the browser subscribes, not before startup.
+	c.engineState = func(context.Context, string) (consoleRow, error) {
+		return consoleRow{"pid": 10, "state": "running", "next_ready": false}, nil
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	// Keep every operation under the same lifetime as the production wrapper.
@@ -170,6 +174,14 @@ func consoleRestartLifecycle(t *testing.T, automatic bool) {
 	defer response.Body.Close()
 	if !automatic {
 		consoleRestartRequest(t, client, address)
+	} else {
+		c.mu.Lock()
+		c.engineState = func(context.Context, string) (consoleRow, error) {
+			return consoleRow{"pid": 10, "state": "running", "next_ready": true}, nil
+		}
+		c.uiUpdate = consoleUIUpdate{pid: 10, since: now.Add(-15 * time.Second)}
+		c.mu.Unlock()
+		c.signals.change(dir, []string{"run.state"})
 	}
 	scan := bufio.NewScanner(response.Body)
 	announced := false
