@@ -53,7 +53,7 @@ type runState struct {
 // This is write-only observation: no engine decision reads run.state.
 func (e *Engine) writeStateLocked() {
 	e.state.WriterPID = os.Getpid()
-	if err := writeRunState(e.deps.ProjectPath, e.state); err != nil {
+	if err := e.writeRunState(e.state); err != nil {
 		e.deps.Logger.Warn("run.state write failed", "error", err)
 	}
 }
@@ -69,9 +69,19 @@ func (e *Engine) stateJudgeReset() {
 		return
 	}
 	delete(state, "judge_unauthorized")
-	if err := writeRunState(e.deps.ProjectPath, state); err != nil {
+	if err := e.writeRunState(state); err != nil {
 		e.deps.Logger.Warn("run.state write failed", "error", err)
 	}
+}
+
+func (e *Engine) writeRunState(state any) error {
+	if err := writeRunState(e.deps.ProjectPath, state); err != nil {
+		return err
+	}
+	if e.deps.StateChanged != nil {
+		e.deps.StateChanged()
+	}
+	return nil
 }
 
 func writeRunState(project string, state any) error {

@@ -61,7 +61,7 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 		if err == nil {
 			connectProjectWake(c.project, c.wake)
 		}
-		c.signals.publish(1)
+		c.signals.change(c.project, []string{"login"})
 		done <- err
 	}()
 	// Release the mutex while awaiting the initial URL or startup failure.

@@ -51,7 +51,11 @@ func writeParentState(project string, parent parentState) error {
 	if err := errors.Join(writeErr, file.Close()); err != nil {
 		return err
 	}
-	return os.Rename(file.Name(), filepath.Join(dir, "run.state"))
+	if err := os.Rename(file.Name(), filepath.Join(dir, "run.state")); err != nil {
+		return err
+	}
+	sendChange(project, []string{"run.state"})
+	return nil
 }
 
 func stateLines(ctx context.Context, project string) (string, error) {

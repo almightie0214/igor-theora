@@ -13,10 +13,12 @@ import (
 type consoleSignals struct {
 	mu        sync.Mutex
 	listeners map[chan struct{}]uint8
+	hub       *changeHub
+	streams   map[*consoleSignals]map[string]bool
 }
 
 func newConsoleSignals() *consoleSignals {
-	return &consoleSignals{listeners: map[chan struct{}]uint8{}}
+	return &consoleSignals{listeners: map[chan struct{}]uint8{}, streams: make(map[*consoleSignals]map[string]bool)}
 }
 
 func (s *consoleSignals) publish(bits uint8) {
@@ -27,6 +29,17 @@ func (s *consoleSignals) publish(bits uint8) {
 		select {
 		case ch <- struct{}{}:
 		default:
+		}
+	}
+}
+
+func (s *consoleSignals) publishSource(id string) {
+	s.publish(1)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for stream, sources := range s.streams {
+		if sources[id] {
+			stream.publish(1)
 		}
 	}
 }
@@ -122,6 +135,11 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	signals := newConsoleSignals()
+	signals.hub = s.hub
+	s.mu.Lock()
+	s.streams[signals] = seen
+	s.mu.Unlock()
+	defer func() { s.mu.Lock(); delete(s.streams, signals); s.mu.Unlock() }()
 	var watchers sync.WaitGroup
 	for _, source := range sources {
 		watchers.Go(func() { signals.watch(ctx, source.Path, "") })
@@ -139,7 +157,7 @@ func (s *consoleSignals) watch(ctx context.Context, project, address string) {
 }
 
 func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry, fallback <-chan time.Time) {
-	input := make(chan bool)
+	input := make(chan struct{})
 	var conn net.Conn
 	dial := func() {
 		var err error
@@ -148,7 +166,8 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project, address string
 			conn = nil
 			return
 		}
-		s.publish(3)
+		s.change(project, []string{"run.state"})
+		s.publish(2)
 		go consoleWakeRead(ctx, conn, input)
 	}
 	dial()
@@ -161,14 +180,11 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project, address string
 		select {
 		case <-ctx.Done():
 			return
-		case live := <-input:
-			if live {
-				s.publish(1)
-			} else {
-				_ = conn.Close()
-				conn = nil
-				s.publish(2)
-			}
+		case <-input:
+			_ = conn.Close()
+			conn = nil
+			s.change(project, []string{"run.state"})
+			s.publish(2)
 		case <-retry:
 			if conn == nil {
 				dial()
@@ -181,16 +197,14 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project, address string
 	}
 }
 
-func consoleWakeRead(ctx context.Context, conn net.Conn, input chan<- bool) {
-	var b [1]byte
+func consoleWakeRead(ctx context.Context, conn net.Conn, input chan<- struct{}) {
+	var b [4096]byte
 	for {
-		_, err := conn.Read(b[:])
-		select {
-		case input <- err == nil:
-		case <-ctx.Done():
-			return
-		}
-		if err != nil {
+		if _, err := conn.Read(b[:]); err != nil {
+			select {
+			case input <- struct{}{}:
+			case <-ctx.Done():
+			}
 			return
 		}
 	}

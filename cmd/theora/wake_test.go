@@ -565,6 +565,7 @@ func projectWakeStream(t *testing.T) {
 	if _, err := ac.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
+	as.change(a, []string{"tasks"})
 	awaitConsoleEvent(t, ae, "changed")
 	select {
 	case event := <-be:
@@ -574,6 +575,7 @@ func projectWakeStream(t *testing.T) {
 	if err := ac.Close(); err != nil {
 		t.Fatal(err)
 	}
+	awaitConsoleEvent(t, ae, "changed")
 	awaitConsoleEvent(t, ae, "engine")
 	// A new listener and atomic publication replace only A's destination.
 	port, err := openWakePort("127.0.0.1:0")
@@ -594,6 +596,7 @@ func projectWakeStream(t *testing.T) {
 	if _, err := bc.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
+	bs.change(b, []string{"tasks"})
 	awaitConsoleEvent(t, be, "changed")
 	select {
 	case event := <-ae:
