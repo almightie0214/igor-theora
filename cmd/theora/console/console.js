@@ -118,10 +118,9 @@ function bulkSentence(button) {
  const project=state.projects.find(p=>p.id===source);
  const goalRow=boardData()?.goals?.find(g=>(g.project||source)===source && g.id===goal);
  const name=scope==='goal'?(goalRow?.title||goal):(project?.name||source);
- const tasks=(boardData()?.goal_tasks||[]).filter(t=>(t.project||currentProject())===source && !String(t.goal||'').startsWith('theora-') && (scope!=='goal' || t.goal===goal) && t.status!=='done');
  const verb=action==='stop'?'일시정지':'시작';
  const extra=action==='start'?' 필요한 미완료 선행 Task도 함께 시작합니다.':scope==='project'?' 자동시작도 꺼집니다.':'';
- return `${name} 의 Task ${tasks.length}개를 ${verb}할까요?${extra}`;
+ return `${name} 의 미완료 Task 전체를 ${verb}할까요?${extra}`;
 }
 function askBulk(button) {
  if($('confirm-dialog'))return;
@@ -182,6 +181,7 @@ async function readBoard(serial) {
 const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',design:'설계',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
 function applyRoute(firstSend=null) {
+ clearAreaError();
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
  if(continued)firstSend.adopt();
  const previous=screen;
@@ -1147,7 +1147,7 @@ function moveMenuFocus(menu,step) {
 }
 function menuKey(event) {
  const open=document.querySelector('.model-menu:not([hidden]),.shown-menu:not([hidden])');
- if(event.key==='Escape' && open){closeMenus();open.previousElementSibling.focus();return;}
+ if(event.key==='Escape' && open){event.preventDefault();closeMenus();open.previousElementSibling.focus();return;}
  if(event.key==='ArrowDown' && event.target.matches('.model-name,.shown-toggle')){event.preventDefault();openMenu(event.target);return;}
  const menu=event.target.closest('.model-menu,.shown-menu');
  if(!menu)return;
@@ -2141,9 +2141,14 @@ document.addEventListener('click',event=>{
  const tab=event.target.closest('[data-usage]');if(tab){state.usage=tab.dataset.usage;$('page-detail').classList.remove('expanded');refresh();}
 });
 document.addEventListener('keydown',event=>{
- const dialog=document.querySelector('dialog[open]');
- if(event.key==='Escape' && dialog && !event.defaultPrevented){event.preventDefault();const opener=dialog.returnFocus;setTimeout(()=>{dialog.close();returnFocus(opener);},0);return;}
  menuKey(event);
+ const dialog=document.querySelector('dialog[open]');
+ if(event.key==='Escape' && dialog && !event.defaultPrevented){
+  event.preventDefault();
+  const cancel=new Event('cancel',{cancelable:true});
+  if(dialog.dispatchEvent(cancel)){const opener=dialog.returnFocus;setTimeout(()=>{dialog.close();returnFocus(opener);},0);}
+  return;
+ }
  if(event.key==='Escape' && dragPointer){finishDrag(true);return;}
  if(event.key==='Escape' && state.graphPick){state.graphPick=null;paintGraphSelection();}
  if(['Enter',' '].includes(event.key) && event.target.matches('.graph-node[data-task]')) {

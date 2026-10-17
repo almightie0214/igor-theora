@@ -196,7 +196,7 @@ async function checkBulkDOM(source,width) {
   const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
   button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
   button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();
-   if(button.dataset.action==='bulk-execution' && button.dataset.executionAction!=='auto'){await wait(()=>$('dialog[open]'));$('dialog[open] [data-action="confirm-ok"]').click();}
+   if(button.dataset.action==='bulk-execution' && button.dataset.executionAction!=='auto'){await wait(()=>$('dialog[open]'));check($('dialog[open]').textContent.includes('미완료 Task 전체를')&&!/Task \d+개/.test($('dialog[open]').textContent),'bulk sentence must describe unfiltered scope');$('dialog[open] [data-action="confirm-ok"]').click();}
  }
  const idle=()=>project('start')&&!project('start').disabled;
  const row=id=>$('tr[data-task="'+source+'/'+id+'"]');
@@ -268,7 +268,7 @@ async function checkBulkDOM(source,width) {
  check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'comparison gained project controls');
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/projects').click();await wait(()=>$('.bulk-project-table'));
  if($('#content-wrap').inert){$('[data-page-back]').click();await wait(()=>!$('#content-wrap').inert);}
- check($('#area-error')?.parentElement===$('#content-wrap') && $('#content-wrap').getBoundingClientRect().width>0,'retained error must not consume the list flex width');
+ check(!$('#area-error') && $('#content-wrap').getBoundingClientRect().width>0,'previous screen error must not follow navigation');
  const listButton=action=>$('.project-table [data-execution-source="'+source+'"][data-execution-action="'+action+'"]');
  check(all('.project-table [data-execution-action="start"]').length===2,'project row controls missing');
  await click(listButton('start'));await wait(()=>listButton('start') && !listButton('start').disabled);
