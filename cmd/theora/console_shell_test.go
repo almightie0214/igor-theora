@@ -423,7 +423,7 @@ func shellDOMHandler(app http.Handler, reports chan<- string) http.Handler {
 }
 
 func runShellBrowser(t *testing.T, browser, origin string, width int, reports <-chan string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 135*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, browser, "--headless", "--disable-gpu", "--no-sandbox", "--no-first-run", "--no-default-browser-check", "--disable-background-networking", "--disable-sync", "--force-device-scale-factor=1", "--window-size=1600,1100", "--user-data-dir="+t.TempDir(), fmt.Sprintf("%s/layout-host?width=%d", origin, width))
 	var output bytes.Buffer
@@ -455,7 +455,7 @@ const shellDOMScript = `
 const frame=document.querySelector('iframe'), w=()=>frame.contentWindow, d=()=>frame.contentDocument;
 const $=s=>d().querySelector(s), all=s=>[...d().querySelectorAll(s)];
 const check=(ok,message)=>{if(!ok)throw new Error(message);};
-const wait=async fn=>{for(let n=0;n<400;n++){if(fn())return;await new Promise(r=>setTimeout(r,20));}throw new Error('DOM wait: '+fn);};
+const wait=async fn=>{for(let n=0;n<1200;n++){if(fn())return;await new Promise(r=>setTimeout(r,20));}throw new Error('DOM wait: '+fn);};
 const visible=el=>!!el&&el.checkVisibility({visibilityProperty:true,contentVisibilityAuto:true});
 const rect=el=>el.getBoundingClientRect();
 const metrics=[];

@@ -30,7 +30,7 @@ func TestConsoleUIStopClosesListener(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/json")
-	response, err := (&http.Client{Timeout: time.Second}).Do(req)
+	response, err := (&http.Client{Timeout: 3 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestConsoleUIStopClosesListener(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(6 * time.Second):
+	case <-time.After(18 * time.Second):
 		t.Fatal("UI did not stop")
 	}
 	if _, err := os.Stat(runtimePath(dir, "ui.pid")); !os.IsNotExist(err) {

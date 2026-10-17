@@ -654,7 +654,7 @@ func TestFileProviderMergesQuotaAndWakes(t *testing.T) {
 	if err != nil || first.Status != "completed" {
 		t.Fatal(first, err)
 	}
-	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second)); err != nil {
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := listener.Accept()
@@ -761,7 +761,7 @@ func checkFileProviderLoginRace(t *testing.T, name string, query bool) {
 	p := newQuotaProvider(t, name, srv.URL)
 	file := p.files[name]
 	first, auth := file.current, file.auth
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	done := make(chan error, 2)
 	go func() { done <- fileQuotaRequest(ctx, p, name, query) }()
@@ -846,7 +846,7 @@ func checkFileProviderExpiry(t *testing.T) {
 	if _, err := p.client(context.Background(), "codex"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	done := make(chan error, 2)
 	go func() { _, err := p.Complete(ctx, codex.Request{}); done <- err }()

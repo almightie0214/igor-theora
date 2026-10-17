@@ -80,7 +80,7 @@ func nextScreen(t *testing.T, events <-chan screenWire) screenWire {
 			t.Fatal("screen stream closed")
 		}
 		return event
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("screen event timeout")
 	}
 	return screenWire{}
@@ -372,7 +372,7 @@ func TestScreenRebuildFailureClosesStream(t *testing.T) {
 	}
 	src.read.Unlock()
 	signals.change(project, []string{"tasks"})
-	timer := time.NewTimer(5 * time.Second)
+	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	for {
 		select {

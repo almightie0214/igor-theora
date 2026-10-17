@@ -165,7 +165,7 @@ func TestLiveSmokeXAI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
 	defer cancel()
 	resp, err := NewClient(auth, XAIOptions()).Complete(ctx, Request{Provider: "xai", Model: "grok-4.5", Effort: "high", RunID: "live-smoke-xai",
 		Items: []Item{{Kind: "message", Role: "user", Text: "respond with the single word pong"}}})

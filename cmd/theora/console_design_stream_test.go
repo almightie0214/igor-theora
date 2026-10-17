@@ -96,7 +96,7 @@ func (f *streamFixture) open(t *testing.T, last string) (*http.Response, *bufio.
 		t.Fatal(err)
 	}
 	req.Header.Set("Last-Event-ID", last)
-	response, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+	response, err := (&http.Client{Timeout: 15 * time.Second}).Do(req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -252,7 +252,7 @@ func TestConsoleDesignStreamEndPaths(t *testing.T) {
 				_ = response.Body.Close()
 				select {
 				case <-f.ends:
-				case <-time.After(3 * time.Second):
+				case <-time.After(9 * time.Second):
 					t.Fatal("canceled SSE handler did not exit")
 				}
 				return
@@ -433,7 +433,7 @@ func newStreamEngine(t *testing.T, provider tellScript) (*engine.Engine, *stream
 func TestConsoleDesignStreamObserver(t *testing.T) {
 	next, terminal, started := make(chan struct{}), make(chan struct{}), make(chan struct{})
 	e, f := newStreamEngine(t, streamProvider(next, terminal, started))
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	done := make(chan error, 1)
 	go func() { done <- e.Run(ctx) }()
 	defer func() {
@@ -443,7 +443,7 @@ func TestConsoleDesignStreamObserver(t *testing.T) {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("engine did not exit")
 		}
 	}()

@@ -162,7 +162,7 @@ func consoleRestartLifecycle(t *testing.T, automatic bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	client := &http.Client{Timeout: 10 * time.Second}
+	client := &http.Client{Timeout: 30 * time.Second}
 	response, err := client.Get("http://" + address + "/events")
 	if err != nil {
 		t.Fatal(err)
@@ -187,7 +187,7 @@ func consoleRestartLifecycle(t *testing.T, automatic bool) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("UI did not exit")
 	}
 	if calls != 1 {

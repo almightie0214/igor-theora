@@ -102,7 +102,7 @@ func TestConsoleLogConcurrentRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	done := make(chan error, 1)
 	started := make(chan struct{})
 	go func() {

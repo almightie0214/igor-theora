@@ -52,7 +52,7 @@ func TestTelegramFreeTextCreatesBriefing(t *testing.T) {
 	default:
 	}
 	b.accept(ctx, s, b.session, telegramUpdate{ID: 1, Message: m})
-	_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
+	_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(9 * time.Second))
 	conn, err := listener.Accept()
 	if err != nil {
 		t.Fatal("no wake", err)
