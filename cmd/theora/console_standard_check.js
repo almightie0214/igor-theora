@@ -1025,30 +1025,53 @@ async function settingsLimitsChecks(){
  metrics.push('(aj) 500ms pending → spinner saving → check saved; fixture file changed; invalid rejected; failed draft/error survive navigation, retry saved; navigation flushes pending value');
 }
 async function settingsInvalidDraftChecks(){
- const saved=w().fetch,data=await (await saved('/api/settings')).json();let posts=0;
- w().fetch=(path,options)=>{if(options?.method==='POST'&&String(path).startsWith('/settings/'))posts++;return saved(path,options);};
+ const saved=w().fetch,data=await (await saved('/api/settings')).json();let posts=0,reads=0,active=0;
+ w().fetch=async(path,options)=>{
+  if(options?.method==='POST'&&String(path).startsWith('/settings/'))posts++;
+  active++;
+  try{const response=await saved(path,options);await response.clone().text();if(['/api/snapshot','/api/quotas'].includes(String(path).split('?')[0]))reads++;return response;}
+  finally{active--;}
+ };
  const change=input=>input.dispatchEvent(new (w().Event)('change',{bubbles:true}));
  const input=field=>field.dispatchEvent(new (w().Event)('input',{bubbles:true}));
  const go=async(page,ready)=>{all('.settings-nav a').find(a=>a.pathname==='/settings/'+page).click();await wait(()=>$(ready));};
+ const background=async(field,error)=>{
+  const value=field.value,before=reads;field.focus();
+  d().dispatchEvent(new (w().Event)('visibilitychange'));await wait(()=>reads>=before+2);
+  await new Promise(r=>w().requestAnimationFrame(()=>w().requestAnimationFrame(r)));await wait(()=>active===0);
+  await new Promise(r=>w().requestAnimationFrame(()=>w().requestAnimationFrame(r)));
+  check(field.isConnected&&d().activeElement===field,'background refresh detached or blurred invalid field');
+  equal(field.value,value,'background refresh replaced invalid input');
+  if(error)check($('#limits-section .model-error').textContent.includes(error),'background refresh lost validation error');
+  equal(posts,0,'superseded or invalid draft posted on background refresh');
+ };
  try{
   await go('budget','#max-parallel-tasks');
   const limits=$('#max-parallel-tasks');limits.value=data.limits.max_parallel_tasks===3?4:3;input(limits);limits.value=0;input(limits);
+  await background(limits,'병렬 수는 1~16 정수입니다.');limits.value='';input(limits);await background(limits,'병렬 수는 1~16 정수입니다.');
   await go('accounts','[data-judge-enabled]');await go('budget','#max-parallel-tasks');
-  equal(Number($('#max-parallel-tasks').value),data.limits.max_parallel_tasks,'invalid limits must discard previous valid draft');
+  equal($('#max-parallel-tasks').value,'','navigation must retain unsendable empty limit, not previous valid draft');
+  $('#max-parallel-tasks').value=data.limits.max_parallel_tasks;input($('#max-parallel-tasks'));await wait(()=>$('[data-save=limits]').textContent==='저장됨');posts=0;
   await go('notify','[data-retro=at]');
-  const every=$('[data-retro=every]'),at=$('[data-retro=at]');every.value=data.retro.every==='1d'?'3d':'1d';change(every);at.value='';change(at);
+  const every=$('[data-retro=every]'),at=$('[data-retro=at]'),next=data.retro.every==='1d'?'3d':'1d';every.value=next;change(every);at.value='';change(at);
+  await background(at);
   await go('accounts','[data-judge-enabled]');await go('notify','[data-retro=every]');
-  equal($('[data-retro=every]').value,data.retro.every,'invalid retro must discard previous valid draft');
+  equal($('[data-retro=every]').value,next,'invalid retro must retain current selection');equal($('[data-retro=at]').value,'','invalid retro must retain empty time');
+  $('[data-retro=every]').value=data.retro.every;change($('[data-retro=every]'));$('[data-retro=at]').value=data.retro.at;change($('[data-retro=at]'));await wait(()=>$('[data-save=retro]').textContent==='저장됨');posts=0;
   await go('roles','.role');
-  const range=$('.role [name=effort]');range.value=(Number(range.value)+1)%(Number(range.max)+1);input(range);change(range);
+  const range=$('.role [name=effort]'),index=range.value,count=$('.role').querySelectorAll('.role-entry').length;
+  range.value=(Number(range.value)+1)%(Number(range.max)+1);input(range);change(range);const effort=range.dataset.current;
   $('.role [data-action=role-add]').click();
-  // Adding an unconfigured model invalidates the list before its scheduled save.
+  // The incomplete row supersedes the queued valid effort but cannot be sent.
   await new Promise(r=>setTimeout(r,520));
+  await background($('.role .role-entry:last-child .model-name'));
   await go('accounts','[data-judge-enabled]');await go('roles','.role');
-  equal($('.role [name=effort]').dataset.current,data.roles.implementer[0].effort,'invalid roles must discard previous valid draft');
-  equal(posts,0,'superseded invalid drafts must never be posted');
+  equal($('.role [name=effort]').dataset.current,effort,'navigation lost unsendable role draft');
+  equal($('.role').querySelectorAll('.role-entry').length,count+1,'navigation lost incomplete model row');equal(posts,0,'invalid role list posted');
+  const last=$('.role .role-entry:last-child');last.querySelector('.model-name').click();last.querySelector('[data-move=delete]').click();
+  const restored=$('.role [name=effort]');restored.value=index;input(restored);change(restored);await wait(()=>$('[data-save=roles]').textContent==='저장됨');
  }finally{w().fetch=saved;}
- metrics.push('valid → invalid limits, retro and role list discard stale drafts; navigation re-reads authoritative values without posting superseded input');
+ metrics.push('invalid limits (zero/empty), retro time and incomplete model list remain unsendable; background visibility refresh preserves connected focused field, value and validation error; navigation retains invalid draft instead of stale valid payload');
 }
 async function settingsRoleChecks(){
  const range=$('.role [name=effort]'),choice=range.closest('.model-choice'),model=choice.querySelector('.model-pick');

@@ -1839,15 +1839,19 @@ function settingsPayload(kind) {
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
  return {shown:[...(state.settings.models_shown||[])]};
 }
-function discardSettingsDraft(kind) {
- state.saveQueue.delete(kind);state.saveDrafts.delete(kind);
- state.settingsDirty=true;state.settingsSerial++;
+function keepInvalidSettings(kind) {
+ state.saveQueue.delete(kind);
+ const payload=settingsPayload(kind);
+ if(kind==='limits')payload.max_parallel_tasks=$('max-parallel-tasks').value;
+ if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
+ state.saveDrafts.set(kind,payload);applySettingsDrafts(state.settings);
+ state.settingsSerial++;
  if(!state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=null;}
 }
 function autosave(kind) {
- if(kind==='roles'&&!validRoles()){discardSettingsDraft(kind);saveMark(kind,'invalid');return;}
- if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){discardSettingsDraft(kind);settingsError(kind,'병렬 수는 1~16 정수입니다.');return;}
- if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){discardSettingsDraft(kind);settingsError(kind,'빈도와 시각을 확인하세요.');return;}
+ if(kind==='roles'&&!validRoles()){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
+ if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){keepInvalidSettings(kind);settingsError(kind,'병렬 수는 1~16 정수입니다.');return;}
+ if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){keepInvalidSettings(kind);settingsError(kind,'빈도와 시각을 확인하세요.');return;}
  clearTimeout(state.saveTimer);state.saveTimer=null;
  const payload=settingsPayload(kind);state.settingsSerial++;
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
@@ -1885,7 +1889,7 @@ async function saveSettingsQueue() {
 async function sendSettings() {
  const kind=state.saveQueue.values().next().value;
  state.saveQueue.delete(kind);
- if(kind==='roles'&&!validRoles()){discardSettingsDraft(kind);return;}
+ if(kind==='roles'&&!validRoles()){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  const payload=state.saveDrafts.get(kind);
  if(['roles','retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
  saveMark(kind,'saving');
@@ -1894,6 +1898,7 @@ async function sendSettings() {
   const result=await post(path,['roles','retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    if(result.revision)state.settings.revision=result.revision;
+   if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
    if(result.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
    if(kind==='roles') {
