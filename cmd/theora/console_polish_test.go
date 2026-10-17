@@ -161,5 +161,5 @@ func TestDetailPanelLayout(t *testing.T) {
 func TestUIRestartKeepsNoticeAndReloads(t *testing.T) {
 	t.Parallel()
 	js := polishAssets(t)["console.js"]
-	requireConsoleText(t, js, "function fail(error,key='') { if(error.cancelled)return;toast(error.message,'error',key);leaveError(error.message,key,error.address??addressKey); }", "if(state.uiRevision===undefined)state.uiRevision=revision", "if(revision!==state.uiRevision)", "state.reloading=true;location.reload()", "events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true))")
+	requireConsoleText(t, js, "function fail(error,key='') { if(error.cancelled)return;toast(error.message,'error',key);leaveError(error.message,key,error.address??addressKey); }", "state.uiRevision=revision", "if(state.uiRevision!==undefined && state.uiRevision!==revision)", "state.reloading=true;location.reload()", "events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true))")
 }
