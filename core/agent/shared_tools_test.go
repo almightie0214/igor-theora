@@ -87,11 +87,6 @@ func sharedToolsRun(t *testing.T, name, mode string) {
 		want += "\n\n# Theora repository rules\n\nTheora rule marker"
 	}
 	want += "\n\n# Tools\n\n" + bodies["tools.md"] + "\n\n" + bodies[filepath.Join(role, "tools.md")]
-	guide := toolGuidance(role)
-	if s.Consult {
-		guide = consultToolInstructions
-	}
-	want += "\n\n" + guide
 	if !s.Consult {
 		want += "\n\n" + skillInstructions + "\n\n- check: Check marker"
 	}

@@ -285,7 +285,7 @@ func TestConsultToolSet(t *testing.T) {
 }
 
 func checkConsultGuidance(t *testing.T, guidance, contracts string) {
-	if !strings.Contains(guidance, consultToolInstructions) || strings.Contains(guidance, designerToolInstructions) || strings.Contains(guidance, skillInstructions) {
+	if strings.Contains(guidance, skillInstructions) {
 		t.Fatalf("wrong consult guidance: %s", guidance)
 	}
 	contract, err := os.ReadFile(filepath.Join(contracts, "designer", "agent.md"))
@@ -300,9 +300,9 @@ func checkConsultGuidance(t *testing.T, guidance, contracts string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := string(contract) + "\n\n# Tools\n\n" + string(shared) + "\n\n" + string(role) + "\n\n" + consultToolInstructions
+	want := string(contract) + "\n\n# Tools\n\n" + string(shared) + "\n\n" + string(role)
 	if !strings.HasSuffix(guidance, want) {
-		t.Fatal("consult must retain its contract, both tool files, and only the consult constant in order")
+		t.Fatal("consult must retain its contract, both tool files in order")
 	}
 }
 

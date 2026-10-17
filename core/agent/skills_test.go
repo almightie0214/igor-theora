@@ -218,18 +218,16 @@ func roleEnd(role string) codex.Item {
 
 func roleToolText(role string) string {
 	switch role {
-	case "implementer", "reviewer":
-		return sharedToolBlock(role) + "\n\n" + toolInstructions
+	case "implementer", "reviewer", "designer":
+		return sharedToolBlock(role)
 	case "maestro":
 		return maestroToolInstructions
 	case "briefer":
 		return briefToolInstructions
-	case "designer":
-		return sharedToolBlock(role) + "\n\n" + designerToolInstructions
 	case "curator":
 		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
-		return toolInstructions
+		return ""
 	}
 }
 

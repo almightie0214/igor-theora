@@ -40,7 +40,7 @@ func TestLessonsAppendedToImplementerInstructions(t *testing.T) {
 	if _, err := Run(context.Background(), s); err != nil {
 		t.Fatal(err)
 	}
-	if len(p.requests) != 1 || !strings.HasSuffix(p.requests[0].Instructions, toolInstructions+"\n\n"+lessons) {
+	if len(p.requests) != 1 || !strings.HasSuffix(p.requests[0].Instructions, roleToolText("implementer")+"\n\n"+lessons) {
 		t.Fatalf("request instructions do not end with lessons: %+v", p.requests)
 	}
 }

@@ -50,8 +50,6 @@ type DesignActions interface {
 	UpdateCard(id, status, reason string, body *string) (string, error)
 }
 
-const designerToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there are no writing, run or read_output tools. Save changed drafts with save_draft(design, goal) before reply(text, draft_action?). draft_action register requests an independent review of the current draft; after PASS the engine registers that revision without a registration confirmation phrase. Only draft_action delete requires the user to type the exact confirmation `초안삭제 r<n>`; neither proposal is execution, so never claim execution before a successful result. goal must be an object without a design key. save_draft continues the run on success or tool error. Use update_card(id, status?, reason?, body?) for retro card edits; status can only be dropped and requires the user's decision and a reason. Adoption is Goal registration, never an update_card status. End with exactly one reply."
-
 func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 	properties := map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"register", "delete"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}
 	description := "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation."

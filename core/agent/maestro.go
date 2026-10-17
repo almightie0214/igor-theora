@@ -21,8 +21,6 @@ type MaestroResult struct {
 
 const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal, update_goal and request_run continue the run. After request_run, end with escalate explicitly to human. End with answer, grant_budget, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
 
-const consultToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files. Decide from the Goal design's intent. If the registered Goal needs changes, use update_goal then reply with the decision, design section and Maestro's next actions. End with exactly one reply or escalate. Escalate only to human for a user's decision or environment issue. No skills, drafts, writing or run tools are available. Rejected tools return tool_error and continue the run."
-
 func escalateSchema(enabled bool) codex.ToolSpec {
 	destinations := []string{"human"}
 	if enabled {

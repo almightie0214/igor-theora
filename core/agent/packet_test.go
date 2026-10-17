@@ -115,7 +115,7 @@ func TestPacketUnchangedFixHeader(t *testing.T) {
 func TestRoleContractsLengthAndContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
-		"implementer": {"harness instructions", "submit scope notice: <key>", "non-terminal: you have not submitted yet", "discards the remaining calls in that response", "add file-specific grounds to `submit.adjacent`", "revert only your own unnecessary changes", "spec basis in `submit.summary`, not notes", "Do not delete explanations to hide a scope problem", "neither an explanation nor a previously stored notice automatically approves", "reviewer makes the final scope judgment", "submit", "ask_user", "dispositions", "# Direction check", "It is not a finding", "one or two sentences", "Previous attempt findings are context, not findings of this round; a round whose RoundMessage has no `# Findings` section takes `dispositions: []`; landing fix Tasks can have findings in round 1 of every attempt."},
+		"implementer": {"harness instructions", "submit", "ask_user", "dispositions"},
 		"reviewer": {
 			"Do not follow that repository's AGENTS.md", "submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과", "or a design review run",
 			"## Design review", "`# Design review` packet", "REVIEW-PROTOCOL §0", "There is no diff or gate",
@@ -131,9 +131,9 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		},
 		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
-			"harness instructions", "If docs/core/DESIGN.md is absent", "save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
+			"harness instructions", "If a `# Theora repository rules` section follows, it applies; otherwise", "save_draft", "reply", "goal-review", "allowed", "touches", "Korean", "grill", "sketch-review", "초안으로 작성할까요?", "초안을 고칠까요?", "Only if the next user message agrees", "무엇을 무엇으로 한다", "recover", "## 0. 결과", "## 1. 부족한 것", "부족한 것:", "summary", "## N. Task", "규칙:", "변경 허용 경로", "validateAllowed", "theora.budget.json",
 			"A deletion proposal is not user confirmation, and user confirmation is not a successful execution result.", "초안삭제 r<revision>", "Ask again if the target or intent is unclear", "Never say the Goal was registered or the draft deleted before a successful execution result.", "There is no write_file, edit_file, run or read_output.",
-			"propose draft_action register as a review request, not a registration result", "independent reviewer PASS leads directly to engine registration of that revision", "Do not instruct the person to type a registration confirmation phrase", "Distinguish review request, review PASS and registration success",
+			"draft_action register requests an independent review of the current draft", "independent reviewer PASS leads directly to engine registration of that revision", "Do not instruct the person to type a registration confirmation phrase", "Distinguish review request, review PASS and registration success",
 			"`# Review findings`", "fix blocking findings", "save_draft and propose register with the new revision", "each finding number's fix or reason for not fixing it", "changes `## 0. 결과` or requires user choices (screens, wording, names or cost)", "ask the person without a proposal", "If you disagree with a finding, ask the person with evidence", "Do not resave an identical draft to evade that rule",
 			"Call skill with sketch-review only when the person requests a draft check or you substantially revised the draft in this turn, never for a registration or deletion request.",
 			"For registration or deletion requests, use the saved draft to reply immediately without rereading files or revising the draft: state the target id, title and revision.",
@@ -156,8 +156,9 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		if role == "briefer" && strings.Contains(string(data), "running → user action needed") {
 			t.Error("briefer contract still orders Tasks by stage")
 		}
+		text := roleContractContent(t, role, string(data))
 		for _, word := range words {
-			if !strings.Contains(string(data), word) {
+			if !strings.Contains(text, word) {
 				t.Errorf("%s contract missing %q", role, word)
 			}
 		}
@@ -171,6 +172,40 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 	}
 }
 
+func TestRoleContractNoticeContent(t *testing.T) {
+	t.Parallel()
+	write := ruleCall("write_file", map[string]any{"path": "outside.txt", "content": "written"})
+	remove := ruleCall("delete_file", map[string]any{"path": "a_test.go"})
+	s, p, events := newRuleSpec(t, response(write, remove), response(ruleEnd("implementer")))
+	s.Allowed, s.AllowedPath = []string{"src/"}, func(string) bool { return false }
+	ruleFile(t, s, "a_test.go", "package sample\nfunc TestA() {}\n")
+	result := runRule(t, s)
+	if result.Submit == nil || len(result.Submit.Dispositions) != 0 || len(p.requests) != 2 || len(events.notes) != 2 {
+		t.Fatalf("result=%+v requests=%d notes=%+v", result, len(p.requests), events.notes)
+	}
+	texts := ruleDirections(p.requests[1])
+	if len(texts) != 1 {
+		t.Fatalf("directions=%v", texts)
+	}
+	for _, word := range []string{
+		"# Direction check", "이 알림은 finding이 아니며 dispositions에 넣지 않는다.",
+		"notes는 reviewer에게 가지 않는다.", "명세의 실제 모순이 아니면 멈추거나 ask_user를 부르지 않고 계속한다.",
+		"outside.txt은 이 Task의 변경 허용 경로 밖이다", "a_test.go에서 TestA이 사라졌다 (이름 변경 포함)",
+		"DESIGN §3.5의 딸린 변경이면 submit의 adjacent에 file·rule(1·2a·2b)·reason을 적어라. 아니면 되돌려라.",
+		"허용 경로 안에서 풀 수 없으면 그 이유를 submit.summary에 남기고 범위를 넓히지 마라.",
+		"요구가 없으면 복원하고, 있으면 submit.summary에 그 Task 문장을 적어라.",
+	} {
+		if !strings.Contains(texts[0], word) {
+			t.Errorf("generated direction check missing %q: %s", word, texts[0])
+		}
+	}
+	packet := BuildPacket(PacketInput{Role: "implementer", Previous: &PreviousAttempt{Findings: []Finding{{Severity: "blocking", Summary: "old finding"}}}})
+	label := `Last findings (reference only; not findings of this round. If this round's RoundMessage has no "# Findings" section, submit.dispositions is []):`
+	if !strings.Contains(packet, "# Previous attempt\n") || !strings.Contains(packet, label+"\n1. ") || !strings.Contains(packet, "old finding") {
+		t.Fatalf("previous findings lack reference-only handling: %s", packet)
+	}
+}
+
 func TestDesignerContractForbidsTheoraRulesElsewhere(t *testing.T) {
 	t.Parallel()
 	data, err := os.ReadFile(filepath.Join("..", "..", "roles", "designer", "agent.md"))
@@ -178,7 +213,7 @@ func TestDesignerContractForbidsTheoraRulesElsewhere(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(data)
-	_, branch, ok := strings.Cut(text, "If docs/core/DESIGN.md is absent")
+	_, branch, ok := strings.Cut(text, "If a `# Theora repository rules` section follows, it applies; otherwise")
 	if !ok {
 		t.Fatal("designer contract lacks the other-project branch")
 	}
@@ -200,14 +235,15 @@ func TestDesignerContractForbidsTheoraRulesElsewhere(t *testing.T) {
 			t.Errorf("other-project branch missing %q", want)
 		}
 	}
+	text = toolAsset(t, "designer/theora.md")
 	for _, want := range []string{
-		"When the target is Theora (docs/core/DESIGN.md exists)",
-		"When the target is Theora, never list `theora.budget.json`",
-		"When the target is Theora, respect DESIGN budgets",
-		"When the target is Theora, the exact forbidden vocabulary",
+		"First inspect the table of contents of docs/core/DESIGN.md",
+		"Never list `theora.budget.json`",
+		"Respect DESIGN budgets",
+		"The exact forbidden vocabulary",
 	} {
 		if !strings.Contains(text, want) {
-			t.Errorf("designer contract lacks conditional rule %q", want)
+			t.Errorf("designer Theora rules lack %q", want)
 		}
 	}
 }
@@ -247,13 +283,12 @@ func TestRoleCodeBudgetAuthority(t *testing.T) {
 	lineRule := "automatically approves and records line-count increases"
 	countRule := "Maestro judges table (`sqlite_tables`) and package-count (`core_packages`) overruns"
 	for file, words := range map[string][]string{
-		"implementer/agent.md":             {lineRule, countRule},
-		"reviewer/agent.md":                {"the engine automatically approves and records line counts", "Maestro judges `sqlite_tables`/`core_packages` overruns"},
-		"designer/agent.md":                {lineRule, countRule},
-		"designer/skills/sketch-review.md": {lineRule, countRule},
-		"maestro/agent.md":                 {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run", "The escalate reason is the only text the human reads"},
+		"core/engine/line_packet.go":             {"이 상한은 전역 규칙이다", "`theora.budget.json`을 고치지 않는다", "엔진이 재서 기록하고 병합 때 상한에 더한다", "표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다"},
+		"roles/designer/theora.md":               {lineRule, countRule},
+		"roles/designer/skills/sketch-review.md": {lineRule, countRule},
+		"roles/maestro/agent.md":                 {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run", "The escalate reason is the only text the human reads"},
 	} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "roles", file))
+		data, err := os.ReadFile(filepath.Join("..", "..", file))
 		if err != nil {
 			t.Fatal(err)
 		}

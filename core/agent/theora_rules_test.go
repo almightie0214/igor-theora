@@ -123,11 +123,52 @@ func TestContractLengthBeforeAppend(t *testing.T) {
 	}
 }
 
+func TestBaseContractsLackTheoraRules(t *testing.T) {
+	t.Parallel()
+	for _, role := range []string{"implementer", "reviewer", "designer"} {
+		text := toolAsset(t, role+"/agent.md")
+		for _, word := range []string{"structurecheck", "core/policy", "t.Helper", "REVIEW-PROTOCOL", "OPERATOR-BRIEF", "7470", "recover, recovery", "## Direction check", "submit scope notice:", "Previous attempt findings are context", "read_file uses", "read_file starts", "Use search to locate", "Use write_file", "The run tool accepts", "Your tools are read_file", "The available tools are read_file", "Use reply(text, draft_action)", "When reply schema offers decision"} {
+			if strings.Contains(text, word) {
+				t.Errorf("%s base contract retains moved rule %q", role, word)
+			}
+		}
+		if toolGuidance(role) != "" {
+			t.Errorf("%s retains code tool guidance", role)
+		}
+	}
+	for file, name := range map[string]string{"loop.go": "toolInstructions", "designer.go": "designerToolInstructions", "maestro.go": "consultToolInstructions"} {
+		data, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(data), name) {
+			t.Errorf("%s retains %s", file, name)
+		}
+	}
+}
+
+func roleContractContent(t *testing.T, role, base string) string {
+	if !strings.Contains(" "+repositoryRoles+" ", " "+role+" ") {
+		return base
+	}
+	rules := toolAsset(t, role+"/theora.md")
+	if n := len([]rune(base + rules)); n > 20000 {
+		t.Errorf("%s agent.md + theora.md has %d characters; want at most 20000", role, n)
+	}
+	spec, _ := testSpec(t)
+	spec.Role, spec.RoleContracts, spec.TheoraRules = role, filepath.Join("..", "..", "roles"), true
+	s, err := prepareSpec(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.Instructions
+}
+
 func TestRoleContractsTheoraContent(t *testing.T) {
 	t.Parallel()
 	for role, words := range map[string][]string{
 		"implementer": {"DESIGN is the Phase 1 authority", "Rules the Theora gate checks mechanically", "t.Helper()", "600", "900", "structurecheck", "core/policy", "Do not import the retired core"},
-		"reviewer":    {"Read docs/core/REVIEW-PROTOCOL.md and follow it", "revision: <reviewed 40-character HEAD> clean", "REVIEW-PROTOCOL §0", "OPERATOR-BRIEF §2", "7470", "external races", "self-changing engine activation", "operational transition", "other Goals' spec/allowed/touches conflicts", "# Code size budget"},
+		"reviewer":    {"Read docs/core/REVIEW-PROTOCOL.md and follow it", "revision: <reviewed 40-character HEAD> clean", "REVIEW-PROTOCOL §0", "OPERATOR-BRIEF §2", "7470", "external races", "self-changing engine activation", "operational transition", "other Goals' spec/allowed/touches conflicts", "Check the design's import directions"},
 		"designer":    {"Then read the sections relevant to this request and section 3 for budgets and rules; do not read DESIGN from beginning to end.", "DESIGN is the Phase 1 authority", "UI design standard", "UI/UX principles", "REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자", "Never list `theora.budget.json`", "Maestro judges table", "including section 3", "t.Helper()"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", role, "theora.md"))

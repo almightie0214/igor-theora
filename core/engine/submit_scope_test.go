@@ -30,12 +30,22 @@ func TestSubmitNoticeCarriesHandling(t *testing.T) {
 				}
 			}
 			requireText(t, out, "Not submitted yet", "outside.txt",
+				"submit scope notice: ",
+				"For necessary changes, add adjacent grounds",
+				"revert only your own unnecessary changes",
+				"For an explicit spec exception, identify the file and spec basis in summary (not notes)",
+				"Resubmit after checking; the reviewer makes the final scope judgment, not this check",
 				"The remaining calls in this response were discarded",
 				"This notice is not a finding and does not belong in dispositions",
 				"does not replace the write-time Direction check",
 				"Do not delete explanations to hide a scope problem",
 				"A resubmission can reach review while grounds are still missing",
 				"neither an explanation nor a previously stored notice automatically approves the change or waives the grounds obligation")
+			header := strings.SplitN(out, "\n", 2)[0]
+			key := strings.TrimPrefix(header, "submit scope notice: ")
+			if len(key) != 64 || strings.Trim(key, "0123456789abcdef") != "" {
+				t.Fatalf("notice lacks a SHA-256 key: %q", header)
+			}
 		}
 		if n > 1 {
 			return codex.Response{}, errors.New("same scope was notified again")

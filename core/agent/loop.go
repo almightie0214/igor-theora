@@ -132,11 +132,9 @@ func prepareSpec(s Spec) (Spec, error) {
 	if err := addSharedTools(&s); err != nil {
 		return s, err
 	}
-	guidance := toolGuidance(s.Role)
-	if s.Consult {
-		guidance = consultToolInstructions
+	if guidance := toolGuidance(s.Role); guidance != "" {
+		s.Instructions += "\n\n" + guidance
 	}
-	s.Instructions += "\n\n" + guidance
 	s, err = addGuidance(s, roleSource)
 	if err != nil {
 		return s, err
@@ -155,12 +153,12 @@ func toolGuidance(role string) string {
 		return briefToolInstructions
 	case "retro":
 		return retroToolInstructions
-	case "designer":
-		return designerToolInstructions
+	case "implementer", "reviewer", "designer":
+		return ""
 	case "curator":
 		return "Return the complete digest using submit_digest with content. All inputs are in the packet; no filesystem, command, submit, or ask_user tools are available."
 	default:
-		return toolInstructions
+		return ""
 	}
 }
 
@@ -513,8 +511,6 @@ func (l *loop) progress(call codex.Item) error {
 	l.message("같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라")
 	return l.emit(Note, map[string]string{"message": "repeated identical tool calls"})
 }
-
-const toolInstructions = "Use the provided JSON tools. Put independent calls (several reads, searches or edits) in one response; they run in order. Paths are relative to your worktree; never access .git or .theora. Tool denials are returned as results. End with submit (implementer) or submit_review (reviewer); ask_user ends an implementer run when an operator decision is needed. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason."
 
 func inputChars(items []codex.Item) int {
 	total := 0
