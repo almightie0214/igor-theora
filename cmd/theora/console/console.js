@@ -1342,6 +1342,7 @@ function restoreDraft(input) {
  let saved=null;try{saved=JSON.parse(localStorage.getItem(draftStoreKey())||'');}catch{}
  if(!saved||typeof saved.text!=='string')return;
  input.value=saved.text;
+ if(typeof input.setSelectionRange!=='function')return;
  const start=saved.start||0,end=saved.end??start;
  if(saved.focused)input.focus({preventScroll:true});
  input.setSelectionRange(start,end);

@@ -340,7 +340,9 @@ function taskHint(t, tasks, control={}, engine='running') {
 }
 export function detailFacts(task) {
   const context=[task.project_name?esc(task.project_name)+(task.readonly?(task.execution_control?.available?' · Task 실행 제어 · 기타 읽기 전용':' · 읽기 전용'):''):'',`<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span>`,esc(task.goal_title)].filter(Boolean).join(' · ');
-  return `<div data-user class="detail-context">${context}</div><div class="detail-title-line"><h2 data-user class="detail-title">${esc(task.title||taskLabel(task))}</h2><span class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-state"><span class="status-tag ${esc(task.status)}">${esc(statusName(task.status))}</span><span>${processText(task.attempt,task.round)}</span></div>`;
+  const hash=task.merged_commit||'';
+  const done=task.status==='done'?`<p class="detail-done muted"><span class="mono" title="${esc(hash)}">Commit ${esc(hash.slice(0,12)||'—')}</span><span> 완료 ${timeTag(task.updated_at)}</span></p>`:'';
+  return `<div data-user class="detail-context">${context}</div><div class="detail-title-line"><h2 data-user class="detail-title">${esc(task.title||taskLabel(task))}</h2><span class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-state"><span class="status-tag ${esc(task.status)}">${esc(statusName(task.status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}`;
 }
 export function detailActions(task) {
   const run=(task.status!=='blocked'||task.execution?.selected)?taskExecution(task,true):'';

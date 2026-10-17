@@ -68,17 +68,17 @@ assert.equal(retry.textContent,'재시도');assert.ok(retry.classList.contains('
 retry.click();await flush();const sent=run('rowRetryRequest');assert.equal(new URL(sent.path,'http://fixture.invalid').pathname,'/task/retry');assert.equal(sent.task,'g/blocked');assert.equal(new URL(sent.path,'http://fixture.invalid').searchParams.get('project'),'A');
 assert.equal(run('state.taskRef'),'g/running');
 assert.doesNotMatch(V.goalTaskRow({...rows[3],readonly:true},rows),/data-action="retry"/);
-assert.match(V.detailFacts(rows[3]),/class="small-label" data-action="retry"/);
+assert.match(V.detailActions(rows[3]),/class="small-label" data-action="retry"/);
 const selectedBlocked={...rows[3],execution:{selected:true,active:false}};
-for(const markup of [V.detailFacts(selectedBlocked),V.goalTaskRow(selectedBlocked,rows)]){assert.match(markup,/data-action="retry"/);assert.match(markup,/data-execution-action="stop"/);}
+for(const markup of [V.detailActions(selectedBlocked),V.goalTaskRow(selectedBlocked,rows)]){assert.match(markup,/data-action="retry"/);assert.match(markup,/data-execution-action="stop"/);}
 run("state.source=''");
 await move('/tasks?project=A&view=goals');await flush();headers('#goal-board',['ID','제목','상태','동작']);
 bulkIcons($('#goal-board tr.group'));
 assert.ok($('#goal-board td[data-col="status"] .badge'));assert.equal($('#goal-board td[data-col="status"] [data-action]'),null);
 await move('/tasks?project=A&view=graph');await flush();
 for(const b of all('.graph-label [data-action="bulk-execution"]'))assert.ok(b.textContent.includes('전체'));
-const detail=document.createElement('div');detail.innerHTML=V.detailFacts(rows[0]);
-assert.equal(detail.querySelector('[data-action="task-execution"]').textContent,'일시정지');
+const detail=document.createElement('div');detail.innerHTML=V.detailActions(rows[0]);
+assert.equal(detail.querySelector('[data-action="task-execution"]').getAttribute('data-app-label'),'일시정지');
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
 assert.ok(goalDetail.querySelector('[data-action="bulk-execution"]').textContent.includes('전체'));
 await move('/projects');await flush();bulkIcons($('.project-table'));

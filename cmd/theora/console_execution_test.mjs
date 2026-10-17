@@ -129,13 +129,13 @@ async function checkDOM(source,width) {
  $('[data-board-view="goals"]').click();await wait(()=>$('#goal-board tr[data-task]'));
  const done=row('g/done');check(done && !done.querySelector('[data-action="task-execution"]'),'done has a command');
  done.click();await wait(()=>$('#detail-facts h2'));
- check(!$('#detail-facts [data-action="task-execution"]'),'done detail has a command');
+ check(!$('#detail-actions [data-action="task-execution"]')&&!$('#detail-facts [data-action="task-execution"]'),'done detail has a command');
  $('#close-detail').click();
  // Graph nodes keep their original detail route; action stays in that detail.
  $('[data-board-view="graph"]').click();await wait(()=>$('.graph-node[data-task="'+source+'/g/b"]'));
  $('.graph-node[data-task="'+source+'/g/b"]').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));
- await wait(()=>$('#detail-facts [data-action="task-execution"]'));
- check($('#detail-facts [data-action="task-execution"]').dataset.executionKey===source+'/g/b','graph detail lost command source');
+ await wait(()=>$('#detail-actions [data-action="task-execution"]'));
+ check($('#detail-actions [data-action="task-execution"]').dataset.executionKey===source+'/g/b','graph detail lost command source');
  check(!all('[data-action="run-until"]').length,'until reappeared in detail');
  return {width,source,commands:writes,prerequisite:'g/a',pausedVisible:true,keyboardAndTouch:'synthetic DOM events; native buttons',columnWidth:column,scrollWidth,clientWidth};
 }
