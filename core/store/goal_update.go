@@ -12,7 +12,7 @@ import (
 )
 
 // UpdateGoal validates the same JSON as goal add, then atomically adds Tasks or
-// changes titles, summary, design, specs, briefs, allowed paths and touches. Missing keys keep
+// prerequisites, or changes titles, summary, design, specs, briefs, allowed paths and touches. Missing keys keep
 // stored design/brief/allowed values; empty design, null brief or empty allowed
 // clears that field. A completed goal is rejected. The count is changed records
 // (one Goal and/or its Tasks), not changed fields. Existing
@@ -85,6 +85,9 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 			return 0, err
 		}
 	}
+	if err := checkAdditionCycles(ctx, tx, edges); err != nil {
+		return 0, err
+	}
 	card := goalUpdateFields(old, goal)
 	if card != nil {
 		if _, err := tx.ExecContext(ctx, "UPDATE goals SET title=?,spec=?,summary=?,design=? WHERE id=?", goal.Title, goal.Spec, goal.Summary, goal.Design, goal.ID); err != nil {
@@ -92,7 +95,7 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 		}
 		count++
 	}
-	taskChanges := make(map[string]any, len(update.changed))
+	taskChanges := make(map[string]map[string]any, len(update.changed))
 	for _, task := range update.changed {
 		allowed, err := encodeTaskPaths(task.Allowed)
 		if err != nil {
@@ -107,13 +110,34 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 		}
 		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches}
 	}
+	count += goalDependencyChanges(edges, update.added, taskChanges)
 	if err := recordGoalUpdate(ctx, tx, goal.ID, update.tasks, card, taskChanges, by, now); err != nil {
 		return 0, err
 	}
 	return count, nil
 }
 
-func recordGoalUpdate(ctx context.Context, tx *sql.Tx, goal string, tasks []graph.Task, card map[string]string, taskChanges map[string]any, by string, now time.Time) error {
+func goalDependencyChanges(edges []graph.Edge, added []graph.Task, changes map[string]map[string]any) int {
+	count := 0
+	for _, edge := range edges {
+		if slices.ContainsFunc(added, func(task graph.Task) bool { return task.ID == edge.To }) {
+			continue
+		}
+		if changes[edge.To] == nil {
+			changes[edge.To] = make(map[string]any)
+			count++
+		}
+		deps, _ := changes[edge.To]["deps"].([]string)
+		dep := edge.From
+		if edge.SourceGoal() != edge.GoalID {
+			dep = edge.SourceGoal() + "/" + dep
+		}
+		changes[edge.To]["deps"] = append(deps, dep)
+	}
+	return count
+}
+
+func recordGoalUpdate(ctx context.Context, tx *sql.Tx, goal string, tasks []graph.Task, card map[string]string, taskChanges map[string]map[string]any, by string, now time.Time) error {
 	for _, task := range tasks {
 		fields := make(map[string]any)
 		if card != nil {
@@ -284,9 +308,6 @@ func checkGoalUpdateGraph(ctx context.Context, tx *sql.Tx, goal string, edges []
 	if err := checkGoalDependencies(ctx, tx, update.tasks, edges); err != nil {
 		return nil, err
 	}
-	if err := checkAdditionCycles(ctx, tx, goal, edges); err != nil {
-		return nil, err
-	}
 	return edges, nil
 }
 
@@ -326,10 +347,14 @@ func goalUpdateEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph
 	for _, task := range update.added {
 		added[task.ID] = true
 	}
+	targets := make(map[string]graph.Task, len(update.tasks))
+	for _, task := range update.tasks {
+		targets[task.ID] = task
+	}
 	var insertions []graph.Edge
 	for edge := range wanted {
-		if !added[edge.To] && !automatic[edge] {
-			return nil, &graph.SpecError{Rule: "deps_changed", Path: "$.tasks", Detail: "new dependencies must target new tasks"}
+		if err := checkPrerequisiteTarget(targets[edge.To], added[edge.To], automatic[edge]); err != nil {
+			return nil, err
 		}
 		insertions = append(insertions, edge)
 		final = append(final, edge)
@@ -340,21 +365,28 @@ func goalUpdateEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph
 	return insertions, nil
 }
 
-func checkAdditionCycles(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge) error {
+func checkPrerequisiteTarget(task graph.Task, added, automatic bool) error {
+	if added || automatic {
+		return nil
+	}
+	if task.ID == "goal-review" || (task.Status != graph.Pending && task.Status != graph.Blocked) {
+		return &graph.SpecError{Rule: "deps_changed", Path: "$.tasks", Detail: fmt.Sprintf("cannot add dependencies to %s (%s)", task.ID, task.Status)}
+	}
+	return nil
+}
+
+func checkAdditionCycles(ctx context.Context, tx *sql.Tx, edges []graph.Edge) error {
 	for _, edge := range edges {
-		if edge.SourceGoal() == goal {
-			continue
-		}
 		var cycle bool
 		err := tx.QueryRowContext(ctx, `WITH RECURSIVE deps(goal,id) AS (
 			VALUES(?,?) UNION
 			SELECT e.from_goal,e.from_task FROM task_edges e JOIN deps d ON e.goal_id=d.goal AND e.to_task=d.id
-		) SELECT EXISTS(SELECT 1 FROM deps WHERE goal=? AND id='goal-review')`, edge.SourceGoal(), edge.From, goal).Scan(&cycle)
+		) SELECT EXISTS(SELECT 1 FROM deps WHERE goal=? AND id=?)`, edge.SourceGoal(), edge.From, edge.GoalID, edge.To).Scan(&cycle)
 		if err != nil {
 			return fmt.Errorf("check addition cycle: %w", err)
 		}
 		if cycle {
-			return &graph.SpecError{Rule: "cycle", Path: "$.tasks", Detail: edge.SourceGoal() + "/" + edge.From + " depends on this Goal's goal-review"}
+			return &graph.SpecError{Rule: "cycle", Path: "$.tasks", Detail: edge.SourceGoal() + "/" + edge.From + " depends on " + edge.GoalID + "/" + edge.To}
 		}
 	}
 	return nil
