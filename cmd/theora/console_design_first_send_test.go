@@ -9,7 +9,7 @@ import (
 func TestConsoleDesignFirstSend(t *testing.T) {
 	js, d := navScript(t), mustConsoleAsset(t, "design.js")
 	nav := consoleTextSection(t, js, "async function navigate(", "window.addEventListener('popstate'")
-	requireConsoleSequence(t, nav, "const move=++state.navigation", "await leaveSettings()", "move!==state.navigation", "if(firstSend && (route!=='/design'", "Number.isSafeInteger(firstSend.chat)", "firstSend.chat<=0", "path!=='/design/'+firstSend.chat", "!firstSend.current()", "const serial=++state.serial", "history.pushState(null,'',path);applyRoute(firstSend);await view(serial,true)")
+	requireConsoleSequence(t, nav, "const move=++state.navigation", "await leaveSettings()", "move!==state.navigation", "if(firstSend && (route!=='/design'", "Number.isSafeInteger(firstSend.chat)", "firstSend.chat<=0", "path!=='/design/'+firstSend.chat", "!firstSend.current()", "const serial=++state.serial", "address(path);applyRoute(firstSend);await view(serial,true)")
 	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
 	requireConsoleSequence(t, apply, "const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current()", "if(continued)firstSend.adopt()", "route=location.pathname", "home=", "screen=", "if(!continued)$('content').replaceChildren()")
 	pop := consoleTextSection(t, js, "window.addEventListener('popstate'", "function consolePath(")

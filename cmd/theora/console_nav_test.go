@@ -26,7 +26,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	paths := consoleTextSection(t, js, "function consolePath(", "try { document.documentElement")
 	requireConsoleText(t, paths, "'/'", "'/tasks'", "'/done'", "'/projects'", "'/usage'", "'/usage-view'", "'/settings'", "'/settings/accounts'", "'/settings/roles'", "'/settings/notify'", "'/settings/budget'", `^\/task\/[^/]+\/[^/]+$`)
 	nav := consoleTextSection(t, js, "async function navigate(", "window.addEventListener('popstate'")
-	requireConsoleSequence(t, nav, "history.pushState", "applyRoute(firstSend)", "await view(serial,true)")
+	requireConsoleSequence(t, nav, "address(path)", "applyRoute(firstSend)", "await view(serial,true)")
 	pop := consoleTextSection(t, js, "window.addEventListener('popstate'", "function consolePath(")
 	requireConsoleSequence(t, pop, "applyRoute()", "await view(serial,true)")
 	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
@@ -41,7 +41,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	if strings.Contains(pop+apply, "history.") || strings.Contains(js, "const routeTask") || strings.Contains(js, "openedRoute") {
 		t.Fatal("fixed route or history mutation on back navigation")
 	}
-	requireConsoleText(t, js, "paintIcons();\napplyRoute();\nrefresh();", "board();await routeDetail()", "const key=(state.source||currentProject())+'/'+routeTask", "state.selected!==key || state.runFocus", "await openTask(key,false)", "if(changeURL)history.replaceState(null,'',home)", "if(changeURL){state.runFocus='';history.replaceState(null,'',taskAddress(key));}")
+	requireConsoleText(t, js, "paintIcons();\napplyRoute();\nrefresh();", "board();await routeDetail()", "const key=(state.source||currentProject())+'/'+routeTask", "state.selected!==key || state.runFocus", "await openTask(key,false)", "if(changeURL)address(home,'replace')", "if(changeURL){state.runFocus='';address(taskAddress(key),'replace');}")
 }
 
 func TestConsoleNavigateSettingsSave(t *testing.T) {
@@ -50,7 +50,7 @@ func TestConsoleNavigateSettingsSave(t *testing.T) {
 	leave := consoleTextSection(t, js, "async function leaveSettings(", "async function navigate(")
 	requireConsoleSequence(t, leave, "if(state.dragging)return false", "clearTimeout(state.saveTimer);state.saveTimer=null", "while(state.saveBusy || state.saveQueue.size)", "await flushSettings()", "return !state.dragging")
 	nav := consoleTextSection(t, js, "async function navigate(", "function consolePath(")
-	requireConsoleSequence(t, nav, "await leaveSettings()", "history.pushState", "applyRoute(firstSend)", "await leaveSettings()", "applyRoute()")
+	requireConsoleSequence(t, nav, "await leaveSettings()", "address(path)", "applyRoute(firstSend)", "await leaveSettings()", "applyRoute()")
 	queue := consoleTextSection(t, js, "async function flushSettings(", "function settingsError(")
 	requireConsoleSequence(t, queue, "if(state.saveBusy)return state.saveRequest", "state.saveBusy=true", "state.saveRequest=saveSettingsQueue()", "while(state.saveQueue.size && !state.saveTimer && !state.dragging)await sendSettings()", "finally{state.saveBusy=false;}", "state.saveQueue.delete(kind)", "state.saveDrafts.get(kind)", "await post(path,", "result.status===409", "await get('/api/settings')", "state.settings=data", "if(screen==='settings')paintSettings(data)")
 	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadSettingsModels(")
@@ -64,7 +64,7 @@ func TestConsoleNavigateDropsLateView(t *testing.T) {
 	t.Parallel()
 	js := navScript(t)
 	nav := consoleTextSection(t, js, "async function navigate(", "window.addEventListener('popstate'")
-	requireConsoleSequence(t, nav, "const serial=++state.serial", "history.pushState", "applyRoute(firstSend)", "await view(serial,true)")
+	requireConsoleSequence(t, nav, "const serial=++state.serial", "address(path)", "applyRoute(firstSend)", "await view(serial,true)")
 	pop := consoleTextSection(t, js, "window.addEventListener('popstate'", "function consolePath(")
 	requireConsoleSequence(t, pop, "if(!state.snapshot){applyRoute();return;}", "const serial=++state.serial", "applyRoute()", "await view(serial,true)")
 	click := consoleTextSection(t, js, "const link=event.target.closest('a[href]')", "if(!event.target.closest('.model-pick")

@@ -415,7 +415,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    paintProgress(p);paintQueue(document);
    });
   }catch(error){
-   if(progressValid()&&progress.get(id)===p)changeReading(()=>{const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;});
+   if(!error.cancelled && progressValid()&&progress.get(id)===p)changeReading(()=>{const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;});
   }finally{p.busy=false;progressClocks();}
  }
  function progressClocks() {
@@ -490,6 +490,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    changeReading(()=>{s.node.querySelector('.design-stream-items').replaceChildren();s.jump.remove();});
    streamStatus(s,'응답 종료 · 저장 상태 확인 중');
    Promise.resolve(reload()).catch(error=>{
+     if(error.cancelled)return;
     streamStatus(s,'저장 상태 확인 실패 · 화면을 새로고침하세요 (이전 상태 유지)');
     fail(error);
    });return;
@@ -668,6 +669,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const round=modelRound;
   try {const fresh=await get('/api/settings/models');if(round!==modelRound)return;models=fresh;paintModels();}catch(error){
    if(round!==modelRound)return;
+   if(error.cancelled){modelsRequested=false;return;}
    models={...(models||settings.models),status:Object.fromEntries(['codex','claude','xai'].map(p=>[p,{ok:false}]))};
    paintModels();fail(error);
   }
@@ -769,9 +771,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    await adding;
    const loaded=[];
    for(const a of t.attachments||[]) {
-    const response=await fetch('/api/design/attachment/'+a.id);
-    if(!response.ok)throw Error('대기 메시지 첨부를 불러오지 못했습니다');
-    const bytes=new Uint8Array(await response.arrayBuffer());let binary='';for(const b of bytes)binary+=String.fromCharCode(b);
+    const bytes=new Uint8Array(await get('/api/design/attachment/'+a.id,'arrayBuffer'));let binary='';for(const b of bytes)binary+=String.fromCharCode(b);
     const preview=a.mime.startsWith('image/')?await imagePreview(bytes,a.mime,a.name):null;
     loaded.push({name:a.name,mime:a.mime,bytes,data:btoa(binary),preview});
    }
@@ -780,7 +780,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    files=loaded;const m=t.model;
    selected=m?m.provider+':'+m.model:'';effort=m?.effort||'high';tier=m?.service_tier||'';contextTokens=m?.context_tokens||0;
    fileError='';paintFiles();paintModels();e.input.focus();
-  }catch(error){if(currentEditor(e)){fileError=error.message;paintFiles();}}
+  }catch(error){if(!error.cancelled && currentEditor(e)){fileError=error.message;paintFiles();}}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
  }
  async function queueAction(action,id) {
@@ -830,7 +830,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    const result=await post('/design/choice/answer',state.retry);
    if(result.status!==200){state.error=result.error;if(result.status<500)state.retry=null;}
    if(choiceState===state)await reload();
-  }catch(error){state.error='답 전송 결과 미확인 · 같은 답을 재확인하세요';fail(error);}
+  }catch(error){if(error.cancelled)return;state.error='답 전송 결과 미확인 · 같은 답을 재확인하세요';fail(error);}
   finally{state.busy=false;if(choiceState===state)mountChoice(document);}
  }
  const pendingTurn=()=>{
@@ -909,7 +909,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(e.change===request.change&&!e.composing){input.value='';resizeText();}
    if(request.edit)saveCompose();
    paintSend();
-   if(chat)await reload();
+   if(chat)await reload().catch(error=>{if(!error.cancelled)throw error;});
    else await navigate('/design/'+result.chat,{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}});
   } catch(error){if(currentEditor(e)){fileError=accepted?'메시지는 수용됨 · 저장 상태를 다시 불러오세요':'전송 결과 미확인 · 같은 요청을 재전송하세요';paintFiles();fail(error);}}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
