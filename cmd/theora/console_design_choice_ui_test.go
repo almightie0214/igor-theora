@@ -90,7 +90,7 @@ func TestConsoleDesignChoiceView(t *testing.T) {
  setText('unsent original draft');await attach('original.txt');const originalInput=input();input().selectionStart=3;input().selectionEnd=8;input().focus();
  await question(source);snapshot=await get('/api/design/'+id);checkDraft();assert.equal(document.activeElement,input());assert.equal(input().selectionStart,3);assert.equal(input().selectionEnd,8);
  assert.match(card().textContent,/추천/);assert.equal(card().querySelectorAll('[data-choice-option]').filter(n=>n.checked).length,0,'recommendation is not selected');assert.equal(choiceButton().disabled,true);assert.ok(card().querySelector('[data-choice-text]'),'free text is always available');
- for(const name of ['design-text','design-send','design-attach','design-file-input','design-mode'])assert.equal(document.getElementById(name).disabled,true,name);
+ for(const name of ['design-text','design-send','design-attach','design-file-input','design-queue-mode','design-steer-mode'])assert.equal(document.getElementById(name).disabled,true,name);
  for(const kind of ['edit','now'])assert.equal(root.querySelectorAll('[data-queue-action]').find(n=>Number(n.dataset.turn)===q.turn&&n.dataset.queueAction===kind).disabled,true);
  assert.equal(document.getElementById('design-model').disabled,false,'future model settings allowed');
  const postsBeforeLock=posts.length;await send();await action(q.turn,'edit');await action(q.turn,'now');await attach('blocked.txt');assert.equal(posts.length,postsBeforeLock);checkDraft();

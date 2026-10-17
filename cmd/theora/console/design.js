@@ -23,12 +23,18 @@ function attachments(items) {
  return (items||[]).map(a=>`<a class="design-file" href="/api/design/attachment/${a.id}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="/api/design/attachment/${a.id}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
 }
 function composer() {
- return `<div class="design-compose"><div id="design-files" class="design-files"></div><div class="design-compose-entry"><button id="design-attach" class="icon-btn" aria-label="파일 첨부">${V.icons.clip}</button><textarea id="design-text" rows="1" aria-label="메시지 (32 KiB)"></textarea><button id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden>${V.icons.send}</button></div></div><div class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden><div class="design-delivery-tools"><select id="design-mode" aria-label="메시지 전달 시점"><option value="queue">대기열에 보내기</option><option value="steer">지금 끼어들기</option></select><button id="design-stop" class="small-label" hidden>생성 정지</button><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>수정 닫기</button></div><div class="design-model-tools"><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}</button><div class="design-model-pick"><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><div id="design-model-menu" hidden><input id="design-model-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><input id="design-effort" type="hidden"><div class="design-reasoning"><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><div id="design-effort-labels" aria-hidden="true"></div><small id="design-effort-note"></small></div><small id="design-fast-note"></small><small id="design-model-note" role="status"></small></div></div>`;
+ return `<div class="design-compose"><div id="design-files" class="design-files"></div><textarea id="design-text" rows="3" aria-label="메시지 (32 KiB)"></textarea></div>
+<div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
+<div class="design-model-tools"><button id="design-attach" class="icon-btn" aria-label="파일 첨부">${V.icons.clip}</button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}</button><small id="design-fast-state"></small></div>
+<button id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden>${V.icons.send}</button>
+<div id="design-model-menu" hidden><input id="design-model-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div>
+<div class="design-delivery-tools"><div id="design-timing" role="group" aria-label="메시지 전달 시점" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">끝나면 보내기</button><button id="design-steer-mode" class="small-label" aria-pressed="false">지금 끼어들기</button></div><button id="design-stop" class="small-label" hidden>생성 정지</button><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>수정 닫기</button></div><small id="design-fast-note"></small><small id="design-model-note" role="status"></small>`;
 }
+
 function chatBadge(c) {
  const tone=c.goal_id?'done':c.pending?'running':c.error?'blocked':'pending';
- const label=c.goal_id?`등록됨 G-${c.goal_seq}`:c.pending?'답하는 중':c.error?'오류':'대화 중';
- return `<span class="badge ${tone}">${V.esc(label)}</span>`;
+ const label=c.goal_id?'등록됨':c.pending?'답하는 중':c.error?'오류':'';
+ return label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'';
 }
 function chatList(chats,id) {
  return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
@@ -40,7 +46,7 @@ function turnRequest(t,clock) {
   const details=t.kind==='revise'?`<details class="design-findings"><summary>리뷰 지적 보기</summary>${V.sourceBox(t.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${t.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
- return `<div class="design-user" data-message="${t.id}:user"><div class="design-user-row">${clock}<p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}"><small data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
+ return `<div class="design-user" data-message="${t.id}:user"><div class="design-user-row">${clock}<p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}"><small class="small-label" data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
 }
 function decisionCard(t,pending) {
  const d=t.decision;if(!d)return '';
@@ -75,9 +81,9 @@ function draftPanel(data,tab) {
  if(d) {
   if(tab==='design')body=`<div data-user>${V.md(d.design||'')}</div>`;
   if(tab==='tasks')body='<div class="md-table"><table><thead><tr><th>id</th><th>제목</th><th>deps</th><th>touches</th></tr></thead><tbody>'+d.tasks.map(t=>`<tr><td data-user>${V.esc(t.id)}</td><td data-user>${V.esc(t.title)}</td><td data-user>${V.esc((t.deps||[]).join(', '))}</td><td data-user>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join('')+'</tbody></table></div>';
-  if(tab==='json')body=`<button id="design-copy" class="small-label">복사</button><pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
+  if(tab==='json')body=`<pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }
- return `<div class="design-draft-heading"><h2>초안 r${c?.revision||0}</h2><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav></div><div class="design-draft-body">${body}</div>`;
+ return `<div class="design-draft-heading"><h2>초안 r${c?.revision||0}</h2><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}</div><div class="design-draft-body">${body}</div>`;
 }
 
 function captureReading(thread) {
@@ -285,20 +291,20 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function bindEditor() {
   const input=$('design-text');if(!input)return;
-  const e={input,composing:false,retry:null,editing:null};editor=e;e.change=0;
+  const e={input,composing:false,retry:null,editing:null,mode:'queue'};editor=e;e.change=0;
   for(const type of ['input','compositionstart','compositionend'])input.addEventListener(type,()=>{e.change++;});
   input.addEventListener('compositionstart',()=>{e.composing=true;});
   input.addEventListener('compositionend',()=>{e.composing=false;resizeText();});
   input.onkeydown=event=>{
    if(event.isComposing||e.composing)return;
-   if(event.key==='Enter'&&(event.ctrlKey||!event.shiftKey)){event.preventDefault();send();}
+   if(event.key==='Enter'&&event.ctrlKey){event.preventDefault();send();}
   };
   input.oninput=resizeText;
   input.addEventListener('input',saveCompose);
   input.onpaste=event=>{const images=[...event.clipboardData.items].filter(i=>i.kind==='file'&&i.type.startsWith('image/')).map(i=>i.getAsFile()).filter(Boolean);if(images.length){event.preventDefault();queueFiles(images);}};
   $('design-send').onclick=()=>pendingTurn()&&!hasDraft()&&!editor?.retry&&!editor?.editing?stop():send();
   $('design-stop').onclick=stop;
-  $('design-mode').onchange=paintSend;
+  for(const mode of ['queue','steer'])$('design-'+mode+'-mode').onclick=()=>{e.mode=mode;paintSend();};
   $('design-edit-cancel').onclick=()=>{if(!sending&&!e.retry?.uncertain){e.editing=null;e.retry=null;fileError='';saveCompose();paintFiles();}};
   $('design-attach').onclick=()=>$('design-file-input').click();
   $('design-file-input').onchange=event=>{queueFiles([...event.target.files]);event.target.value='';};
@@ -533,7 +539,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function resizeText() {changeReading(()=>{
   const input=$('design-text');if(!input)return;
-  paintSend();input.style.height='auto';input.style.height=Math.min(input.scrollHeight,140)+'px';
+  paintSend();input.style.height='auto';input.style.height=input.scrollHeight+'px';
  });}
  function currentModel() {
   const first=settings?.roles.designer?.[0];
@@ -575,7 +581,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(open){$('design-model-search').value='';paintModelList();$('design-model-search').focus();}
  }
  function bindModels() {
-  const button=$('design-model'),search=$('design-model-search'),picker=button.parentElement;
+  const button=$('design-model'),search=$('design-model-search'),picker=$('design-tools');
   button.onclick=()=>modelMenu($('design-model-menu').hidden);
   button.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();modelMenu(true);}};
   picker.addEventListener('focusout',event=>{if(!picker.contains(event.relatedTarget))modelMenu(false);});
@@ -633,7 +639,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     modelOptions.push({value:key,label:provider+' / '+model});
    }
   }
-  select.value=selected;select.textContent=modelOptions.find(o=>o.value===selected)?.label||selected;
+  select.value=selected;put(select,`<span>${V.esc(modelOptions.find(o=>o.value===selected)?.label||selected)}</span>${V.icons.down}`);
   if(!$('design-model-menu').hidden)paintModelList();
   paintEffort();paintContext();
  }
@@ -645,14 +651,16 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   select.value=m.effort||'';select.disabled=!selected;
   range.max=String(Math.max(0,levels.length-1));range.value=String(Math.max(0,index));
   range.disabled=!levels.length||index<0;
+  range.style.setProperty('--fill',((Math.max(0,index)/Math.max(1,levels.length-1))*100)+'%');
+  range.style.setProperty('--tick',(100/Math.max(1,levels.length-1))+'%');
   range.setAttribute('aria-valuetext',`${m.effort||'선택 없음'}${!known?' · 지원 미확인':index<0?' · 지원 목록에 없음':''}`);
   put($('design-effort-ticks'),levels.map((e,i)=>`<option value="${i}" label="${e}"></option>`).join(''));
-  put($('design-effort-labels'),levels.map(e=>`<span>${e}</span>`).join(''));
   $('design-effort-note').textContent=range.getAttribute('aria-valuetext');
   const button=$('design-fast'),on=!!fast&&m.service_tier===fast.id;
   button.disabled=!fast;button.setAttribute('aria-pressed',String(on));
   const reason=fast?'Fast: 추가 사용량이 생길 수 있습니다.':Array.isArray(c.service_tiers)?'Fast 미지원':'Fast 지원 미확인';
-  button.title=reason;$('design-fast-note').textContent=reason+(m.service_tier&&m.service_tier!=='default'&&!on?` · 저장 선택 ${m.service_tier}${fast?' (Fast 아님)':''}`:'');
+  button.title=reason;$('design-fast-state').textContent=on?'켜짐':'꺼짐';
+  $('design-fast-note').textContent=reason+(m.service_tier&&m.service_tier!=='default'&&!on?` · 저장 선택 ${m.service_tier}${fast?' (Fast 아님)':''}`:'');
   $('design-model').designModel={...m,context_tokens:m.context_tokens||0};
  }
  async function loadModels() {
@@ -839,12 +847,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(editor?.retry&&!editor.retry.uncertain&&!editor.editing&&!editor.input.value&&!files.length)editor.retry=null;
   const busy=(!!pendingTurn()&&!hasDraft()&&!editor?.retry?.uncertain&&!editor?.editing)||stopWaiting();
   const stop=$('design-stop');if(stop){stop.hidden=!pendingTurn()&&!stopWaiting();stop.disabled=sending||stopWaiting();}
-  const note=$('design-delivery-note');if(note)note.textContent=editor?.editing?'대기 메시지 수정 중 · 닫아도 작성값은 남습니다':editor?.retry?'전송 재시도 · 같은 요청으로 결과를 확인합니다':data?.chat.queue_paused?'대기열 자동 전송 정지 · 보내기/지금 보내기로 재개':$('design-mode')?.value==='steer'?'현재 단계가 끝나면 반영 (호출을 강제 중단하지 않음)':'';
+  const timing=$('design-timing');if(timing)timing.hidden=!pendingTurn();
+  for(const mode of ['queue','steer']){const node=$('design-'+mode+'-mode');if(node){node.setAttribute('aria-pressed',String((editor?.mode||'queue')===mode));node.disabled=!!data?.chat.pending_choice;}}
+  const note=$('design-delivery-note');if(note)note.textContent=editor?.editing?'대기 메시지 수정 중 · 닫아도 작성값은 남습니다':editor?.retry?'전송 재시도 · 같은 요청으로 결과를 확인합니다':data?.chat.queue_paused?'대기열 자동 전송 정지 · 보내기/지금 보내기로 재개':!!pendingTurn()&&editor?.mode==='steer'?'현재 단계가 끝나면 반영 (호출을 강제 중단하지 않음)':'';
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
   button.hidden=!busy&&!sending&&!accepted&&!editor?.retry?.uncertain&&!$('design-text')?.value.trim()&&!files.length;
   button.disabled=sending||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
    const locked=!!data?.chat.pending_choice;
-   for(const id of ['design-text','design-attach','design-file-input','design-mode'])if($(id))$(id).disabled=locked;
+   for(const id of ['design-text','design-attach','design-file-input'])if($(id))$(id).disabled=locked;
    for(const node of $('design-files')?.querySelectorAll('[data-remove-file]')||[])node.disabled=locked;
    if(locked&&note)note.textContent='결정 카드에 먼저 답하세요 · 작성 중인 메시지와 첨부는 유지됩니다';
   button.setAttribute('aria-label',stopWaiting()?'생성 정리 중':busy?'생성 정지':'보내기 (Ctrl+Enter)');
@@ -874,7 +884,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const active=()=>currentEditor(e)&&chatID===chat;
   if(!e.retry?.uncertain&&new TextEncoder().encode(text).length>32768){fileError='메시지는 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
-  const mode=data?.chat.queue_paused?'steer':($('design-mode')?.value||'queue');
+  const mode=data?.chat.queue_paused?'steer':(editor?.mode||'queue');
   const payload={chat,text,mode:pendingTurn()?mode:'send',accepts_choices:true};
   if(choice){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
   sending=true;paintSend();

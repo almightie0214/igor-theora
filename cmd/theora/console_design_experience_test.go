@@ -80,7 +80,7 @@ func chatExperiencePage(t *testing.T, e *engine.Engine, f *streamFixture, contro
  const input=()=>document.getElementById('design-text');
  const setText=text=>{input().value=text;input().fire('input');input().oninput();};
  const send=()=>document.getElementById('design-send').onclick();
- const mode=value=>{const n=document.getElementById('design-mode');n.value=value;n.onchange();};
+ const mode=value=>document.getElementById('design-'+value+'-mode').onclick();
  const preview=()=>root.querySelectorAll('.design-stream-text').map(n=>n.textContent).join('');
  open();await draw();
  `

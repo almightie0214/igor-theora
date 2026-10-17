@@ -75,7 +75,7 @@ func standardFixture(t *testing.T) (string, *store.Store, int64) {
 	}
 	ref, _ := telegramAsked(t, s)
 	newRunRequest(t, s, ref, []string{"curl", strings.Repeat("long-argument-", 40)}, "명령 승인을 확인하세요")
-	chat, turn, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "사용자 메시지와 긴 설명"}, at)
+	chat, turn, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: strings.Repeat("사용자 메시지와 긴 설명을 끝까지 줄바꿈하여 읽습니다. ", 40)}, at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func runStandardBrowser(t *testing.T, ctx context.Context, browser, origin strin
 		Height  int    `json:"height"`
 		Screens int    `json:"screens"`
 	}
-	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 82 {
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 84 {
 		t.Fatalf("standard check failed: %v %s", err, raw)
 	}
 }
