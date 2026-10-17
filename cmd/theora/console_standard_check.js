@@ -657,9 +657,9 @@ async function dialogFocus(openerSel,dialogSel,label){
   opener.focus();opener.click();
   await wait(()=>$(dialogSel)?.open);
   const dialog=$(dialogSel),box=dialog.getBoundingClientRect();
-  if(label==='goal'){
+  if(label==='goal'||label==='compare'){
    const saved=w().fetch;let refreshed=false;
-   w().fetch=async(path,options)=>{const response=await saved(path,options);if(String(path).startsWith('/api/project-board'))refreshed=true;return response;};
+   w().fetch=async(path,options)=>{const response=await saved(path,options);if(label==='goal'?String(path).startsWith('/api/project-board'):String(path).split('?')[0]==='/api/compare')refreshed=true;return response;};
    try{d().dispatchEvent(new (w().Event)('visibilitychange'));await wait(()=>refreshed);await new Promise(r=>w().requestAnimationFrame(()=>w().requestAnimationFrame(r)));check(opener.isConnected,'(ag) refresh detached dialog opener');}
    finally{w().fetch=saved;}
   }

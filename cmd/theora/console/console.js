@@ -1980,7 +1980,7 @@ function paintCompare() {
  if(report && state.compareData.id!==route.split('/')[3])return;
  if(!report && !state.compareData.compares)return;
  $('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData);
- if(!report){$('content').querySelector('[data-action="compare-new"]').remove();$('page-tools').hidden=false;$('page-tools').innerHTML=toolbarAction('비교 만들기','compare-new');}
+ if(!report){$('content').querySelector('[data-action="compare-new"]').remove();$('page-tools').hidden=false;if(!$('page-tools').querySelector('[data-action="compare-new"]'))$('page-tools').innerHTML=toolbarAction('비교 만들기','compare-new');}
  wrap.scrollTop=top;
 }
 async function compareDialog(opener) {
