@@ -35,7 +35,7 @@ func serveConsoleControl(ctx context.Context, cancel context.CancelFunc, s *stor
 	}
 	defer removeUIPID(pidPath, os.Getpid())
 	signals := control.signals
-	go signals.watch(ctx, wake)
+	go signals.watch(ctx, project, wake)
 	telegramDone := make(chan struct{})
 	go func() { defer close(telegramDone); control.telegram.poll(ctx, s, (clock{}).Wait) }()
 	noticesDone := make(chan struct{})

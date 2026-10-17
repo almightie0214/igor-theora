@@ -50,7 +50,6 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	signals.project = project
 	return &consoleControl{engineState: consoleEngine, wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, claudeModels: "https://api.anthropic.com/v1/models?limit=1", ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}

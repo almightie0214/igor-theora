@@ -293,7 +293,7 @@ function untilButton(t,control,engine) {
 export function taskExecution(t,compact=false) {
  if(!t.execution || taskEnded(t) || t.closed || t.goal.startsWith('theora-'))return '';
  const x=t.execution, action=x.selected?'stop':'start';
- const label=x.stopping?'일시정지 중…':t.execution_pending?(t.execution_pending==='start'?'시작 요청 중…':'일시정지 확인 중…'):action==='stop'?'일시정지':'시작';
+ const label=x.stopping?'일시정지 중…':t.execution_pending?(t.execution_pending==='start'?'시작 요청 중…':'일시정지 요청 중…'):action==='stop'?'일시정지':'시작';
  const name=[t.project_name||t.project,t.goal_title||t.goal,taskLabel(t),label].filter(Boolean).join(' · ');
  const disabled=x.stopping || t.execution_busy || !t.execution_control?.available || t.status==='blocked' && !x.selected;
  const note=disabled?(x.stopping?'일시정지 확인 대기':t.execution_busy?'요청 처리 중':'실행 제어 불가'):'';

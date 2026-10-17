@@ -80,7 +80,7 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 			return
 		}
 		if r.URL.Path == "/events" {
-			signals.stream(w, r)
+			signals.projectStream(w, r, project)
 			return
 		}
 		if r.URL.Path == "/api/settings" || r.URL.Path == "/api/settings/models" {

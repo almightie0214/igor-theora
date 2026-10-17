@@ -3,13 +3,143 @@ package main
 import (
 	"bufio"
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestConsoleEventsProject(t *testing.T) {
+	a, sa, b, _, id, control, _ := consoleExecutionFixture(t)
+	port, accepted := consoleEventsProjectPort(t, b)
+	own, ownAccepted := consoleEventsProjectPort(t, a)
+	ownID := consoleProjectSources(a).Sources[0].ID
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.Handler = uiHandlerControl(sa, a, server.Listener.Addr().String(), control.wake, control.signals, control)
+	server.Start()
+	defer server.Close()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, "GET", server.URL+"/events?project="+id+","+ownID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := server.Client().Do(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		t.Fatal(response.Status)
+	}
+	awaitSignal(t, accepted)
+	awaitSignal(t, ownAccepted)
+	events := make(chan string, 20)
+	go func() {
+		scanner := bufio.NewScanner(response.Body)
+		for scanner.Scan() {
+			if strings.HasPrefix(scanner.Text(), "event: ") {
+				events <- strings.TrimPrefix(scanner.Text(), "event: ")
+			}
+		}
+		close(events)
+	}()
+	awaitConsoleEvent(t, events, "changed")
+	for _, source := range []*wakePort{port, own} {
+		source.tick()
+		awaitConsoleProjectChange(t, events)
+	}
+	checkConsoleProjectStreamClosed(t, cancel, events, port, own)
+	for _, query := range []string{"project=missing", "project=" + id + "&project=" + id, "project=" + id + "&extra=1"} {
+		r, err := server.Client().Get(server.URL + "/events?" + query)
+		if err != nil {
+			t.Fatal(err)
+		}
+		r.Body.Close()
+		if r.StatusCode != 400 {
+			t.Fatal(query, r.Status)
+		}
+	}
+}
+
+func consoleEventsProjectPort(t *testing.T, project string) (*wakePort, <-chan struct{}) {
+	port, err := openWakePort("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	accepted := make(chan struct{}, 1)
+	go port.serve(func() {
+		select {
+		case accepted <- struct{}{}:
+		default:
+		}
+	})
+	t.Cleanup(port.close)
+	writeTestFile(t, filepath.Join(project, ".theora", "data", "run.lock"), fmt.Sprint(os.Getpid()))
+	remove, err := publishExecutionEndpoint(project, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := remove(); err != nil {
+			t.Error(err)
+		}
+	})
+	return port, accepted
+}
+
+func awaitConsoleProjectChange(t *testing.T, events <-chan string) {
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+	for {
+		select {
+		case event := <-events:
+			if event == "changed" {
+				return
+			}
+		case <-timer.C:
+			t.Fatal("external engine tick did not reach the project stream")
+		}
+	}
+}
+
+func checkConsoleProjectStreamClosed(t *testing.T, cancel context.CancelFunc, events <-chan string, ports ...*wakePort) {
+	cancel()
+	timer := time.NewTimer(time.Second)
+	defer timer.Stop()
+closed:
+	for {
+		select {
+		case _, open := <-events:
+			if !open {
+				break closed
+			}
+		case <-timer.C:
+			t.Fatal("project stream did not close")
+		}
+	}
+	for _, port := range ports {
+		deadline := time.Now().Add(time.Second)
+		for {
+			port.tick()
+			port.mu.Lock()
+			clients := len(port.clients)
+			port.mu.Unlock()
+			if clients == 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("project stream retained its engine connection")
+			}
+			time.Sleep(time.Millisecond)
+		}
+	}
+}
 
 func TestConsoleEventsStreamOnWake(t *testing.T) {
 	t.Parallel()
@@ -51,7 +181,7 @@ func TestConsoleEventsStreamOnWake(t *testing.T) {
 	awaitConsoleEvent(t, events, "changed")
 	retry, fallback := make(chan time.Time), make(chan time.Time)
 	stopped := make(chan struct{})
-	go func() { defer close(stopped); signals.watchTicks(ctx, wake.Addr().String(), retry, fallback) }()
+	go func() { defer close(stopped); signals.watchTicks(ctx, dir, wake.Addr().String(), retry, fallback) }()
 	conn, err := wake.Accept()
 	if err != nil {
 		t.Fatal(err)
