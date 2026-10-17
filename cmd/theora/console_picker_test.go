@@ -45,7 +45,7 @@ func TestConsoleFastToggle(t *testing.T) {
 		}
 	}
 	entry := consoleTextSection(t, views, "export function roleEntry(", "export function roleCards(")
-	requireConsoleSequence(t, entry, `class="fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}"`, `aria-label="빠른 모드"`, "title=\"${codex?'fast mode':'fast는 Codex만'}\"", "${codex?'':'disabled'}>${icons.zap}</button>", `class="model-name"`)
+	requireConsoleSequence(t, entry, `class="icon-btn fast-toggle" aria-pressed="${codex&&r.service_tier==='priority'}"`, `aria-label="빠른 모드"`, "title=\"${codex?'fast mode':'fast는 Codex만'}\"", "${codex?'':'disabled'}>${icons.zap}</button>", `class="model-name"`)
 	requireConsoleText(t, entry, "codex=r.provider==='codex'")
 	toggle := consoleTextSection(t, js, "function toggleFast(", "function closeMenus(")
 	requireConsoleSequence(t, toggle, "button.disabled", "button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'))", "roleChanged(button.closest('.role'))")
@@ -82,16 +82,16 @@ func TestConsoleRoleCardText(t *testing.T) {
 			t.Fatal("obsolete text:", banned)
 		}
 	}
-	requireConsoleText(t, views, "사용 모델", `actionButton('+ 모델 추가','role-add','class="text-btn role-add"')`)
-	add := consoleTextSection(t, css, ".text-btn.role-add{", "}")
-	requireConsoleText(t, add, "border-top:1px solid var(--line)")
+	requireConsoleText(t, views, "사용 모델", `actionButton('모델 추가','role-add')`, "action==='role-add'?'plus'")
+	add := consoleTextSection(t, css, ".settings-section h2{", "}")
+	requireConsoleText(t, add, "font-size:15px", "font-weight:600")
 }
 
 func TestConsoleShownModelsMenu(t *testing.T) {
 	views, js, _ := selectAssets(t)
 	card := consoleTextSection(t, views, "export function shownModelsCard(", "export function roleEntry(")
 	requireConsoleText(t, card, "!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음'", `type="checkbox" data-shown="${esc(key)}"`, "used?'disabled':''", "used?'역할에 설정됨':''", "newModels.has(key)?'<span class=\"badge\">새 모델</span>'")
-	requireConsoleSequence(t, card, `class="shown-toggle"`, "사용 모델 · ${shown.length?shown.length+'개':'전부'} ${icons.down}", `<div class="shown-menu"`, "${groups}", "새 모델 갱신", "</div></div></div>")
+	requireConsoleSequence(t, card, "새 모델 갱신", `class="shown-toggle"`, "사용 모델 · ${shown.length?shown.length+'개':'전부'} ${icons.down}", `<div class="shown-menu"`, "${groups}", "</div></div>")
 	paint := consoleTextSection(t, js, "function paintShownModels(", "function fillModelChoices(")
 	requireConsoleSequence(t, paint, "const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement", "focus.dataset.shown?`[data-shown=\"${CSS.escape(focus.dataset.shown)}\"]`", "focus.dataset.action?`[data-action=", "card.outerHTML=V.shownModelsCard(", "if(open)openMenu(next.querySelector('.shown-toggle'),false)", "next.querySelector(selector)", "target.focus()")
 	change := consoleTextSection(t, js, "document.addEventListener('change'", "async function post(")

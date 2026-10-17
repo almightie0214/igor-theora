@@ -20,7 +20,7 @@ proto.getBoundingClientRect=function(){
  return {left:0,right:900,top:y,bottom:y+(this===body?body.children.length*50:50),width:900,height:this===body?body.children.length*50:50};
 };
 run(`
- globalThis.requestAnimationFrame=fn=>fn();window.innerWidth=1440;window.innerHeight=900;
+ globalThis.CSS={escape:value=>value};globalThis.requestAnimationFrame=fn=>fn();window.innerWidth=1440;window.innerHeight=900;
  window.open=()=>({close(){}});
  const accountPosts=[];let accountPostError=false;
  const accountRows=[
@@ -78,6 +78,13 @@ document.querySelector('[data-action="account-add"]').click();$('account-dialog'
 assert.equal($('account-choices').hidden,true);assert.equal($('claude-key-form').hidden,false);assert.equal(document.activeElement,$('claude-key-input'));
 $('claude-key-input').value='test-key';$('claude-workspace-input').value=' wrkspc_test ';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'test-key',workspace_id:'wrkspc_test'}}]);assert.ok(!$('account-dialog'));
+// Rejected registration keeps both fields in the still-open confirmation form.
+document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
+$('claude-key-input').value='rejected-key';$('claude-workspace-input').value='wrkspc_keep';
+run('accountPostError=true');clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
+assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'rejected-key',workspace_id:'wrkspc_keep'}}]);
+assert.equal($('account-dialog').open,true);assert.equal($('claude-key-input').value,'rejected-key');assert.equal($('claude-workspace-input').value,'wrkspc_keep');
+run('accountPostError=false');$('account-dialog').querySelector('[data-action="account-cancel"]').click();await flush();
 // Keyboard boundaries cannot include the group/error rows or another provider.
 clear();dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowUp'});await flush();assert.deepEqual(posts(),[]);
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();
@@ -97,21 +104,26 @@ await dragTo(row('claude-2'),true);assert.deepEqual(posts(),[]);
 await dragTo(row('claude-2'));assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}]);
 // A previously valid move followed by an invalid final drop also cancels.
 clear();let source=row('claude');point('pointerdown',source,20,410);point('pointermove',source,20,485);point('pointerup',source,20,320);await flush();assert.deepEqual(posts(),[]);
-// Inputs, labels and buttons cannot initiate dragging; credit changes use the account key.
-for(const target of [row('claude').querySelector('[data-credits]'),row('claude').querySelector('label'),row('claude').querySelector('button')]){
+// Credit and disconnect buttons cannot initiate dragging; credit changes use the account key.
+for(const target of [row('claude').querySelector('[data-credits]'),row('claude').querySelector('[data-action="provider-disconnect"]')]){
  point('pointerdown',target,20,410);assert.equal(run('dragPointer'),null);
 }
-clear();const input=row('claude-2').querySelector('[data-credits]');input.checked=true;
-dispatch('change',{target:input});await flush();
+clear();const input=row('claude-2').querySelector('[data-credits]');
+dispatch('click',{target:input});assert.equal(input.getAttribute('aria-pressed'),'true');assert.deepEqual(posts(),[]);
+await run('leaveSettings()');await flush();
 assert.deepEqual(posts(),[{path:'/provider/credits',body:{account:'claude-2',allow:true}}]);
 assert.match(row('claude-2').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
-// Failed writes restore the checkbox and do not change another account's chip.
-run('accountPostError=true');input.checked=false;dispatch('change',{target:input});await flush();
-assert.equal(input.checked,true);assert.equal(run('state.settings.credits["claude-2"]'),true);
+// Failed writes keep the selected value and do not change another account's chip.
+run('accountPostError=true');dispatch('click',{target:input});await run('leaveSettings()');await flush();
+assert.equal(input.getAttribute('aria-pressed'),'false');assert.equal(run('state.settings.credits["claude-2"]'),false);
+assert.match(row('claude-2').querySelector('.model-error').textContent,/test failure/);
 assert.match(row('claude-2').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
 run('accountPostError=false');
+row('claude-2').querySelector('[data-action="settings-retry"]').click();await flush();
+assert.deepEqual(posts().at(-1),{path:'/provider/credits',body:{account:'claude-2',allow:false}});
+assert.equal(run('state.saveDrafts.size'),0);
 assert.equal(V.accountDetail({credits:'0'}),'<p>크레딧 0</p>');
 assert.equal(V.accountDetail({credits:'  ',credit_state:'usable'}),'<p>크레딧 있음</p>');
 assert.equal(V.accountDetail({credits:'',credit_state:'none'}),'');

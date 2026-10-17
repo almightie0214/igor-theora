@@ -70,6 +70,7 @@ function corners(el,s,label,r=el.getBoundingClientRect()){
  }
 }
 function appearance(){
+ settingsShape();
  const line=probe('color','var(--line)'),pop=probe('boxShadow','var(--shadow-pop)'),ring=probe('boxShadow','inset 0 0 0 1px var(--accent-ring)'),focus=probe('boxShadow','0 0 0 2px var(--accent-soft)');
  for(const el of all('*').filter(visible)){
   const label=selector(el),s=w().getComputedStyle(el);
@@ -968,6 +969,129 @@ async function visit(path,ready,prepare=()=>{}){
  try{await wait(()=>$(ready));}catch(error){throw Error(error.message+'; '+d().body.innerText.slice(-3000));}prepare();
  await scan();
 }
+function settingsShape(){
+ if(!$('.settings-body'))return;
+ check(!$('.settings-body .card'),'(ah) bordered settings card remains');
+ for(const el of all('.settings-section')){
+  const s=w().getComputedStyle(el);
+  check(['Top','Right','Bottom','Left'].every(side=>parseFloat(s['border'+side+'Width'])===0),'(ah) section borders '+selector(el));
+ }
+ check(!all('.settings-body input[type=checkbox],.settings-body [role=switch]').some(el=>!el.closest('#shown-models')),'(ai) binary setting uses checkbox/switch');
+}
+async function settingsLimitsChecks(){
+ const input=$('#max-parallel-tasks'),status=$('[data-save=limits]'),original=Number(input.value),value=original===3?4:3;
+ const saved=w().fetch;let release,started=0;
+ w().fetch=async(path,options)=>{
+  if(options?.method==='POST'&&String(path).startsWith('/settings/limits')){started=w().performance.now();await new Promise(resolve=>release=resolve);}
+  return saved(path,options);
+ };
+ try{
+  const at=w().performance.now();input.value=value;input.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+  equal(status.textContent,'저장 대기','(aj) pending beside field');
+  check(status.parentElement===input.parentElement,'(aj) status must be beside field');
+  await wait(()=>release);check(started-at>=480,'(aj) save before 0.5 seconds');
+  equal(status.textContent,'저장 중','(aj) saving');check(status.querySelector('svg'),'(aj) spinner missing');
+  equal(w().getComputedStyle(status.querySelector('svg')).animationName,'log-spin','saving spinner rotates');
+  release();await wait(()=>status.textContent==='저장됨');check(status.querySelector('svg'),'(aj) check missing');
+  const file=await (await saved('/standard-settings-file')).json();
+  equal(file.limits.max_parallel_tasks,value,'(aj) fixture settings file');
+ }finally{w().fetch=saved;}
+ // A rejected value stays editable, survives leaving, and is retried explicitly.
+ let calls=0;
+ w().fetch=(path,options)=>{
+  if(options?.method==='POST'&&String(path).startsWith('/settings/limits')){calls++;return Promise.resolve(new (w().Response)(JSON.stringify({error:'설정 저장 실패 · 다시 시도하세요'}),{status:500}));}
+  return saved(path,options);
+ };
+ try{
+  input.value='0';input.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+  check(!input.validity.valid,'limits invalid input accepted');
+  input.value=original;input.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+  await wait(()=>$('#limits-section.save-failed'));
+  equal(calls,1,'invalid limits must not be sent');equal(Number(input.value),original,'failed save lost input');
+  for(theme of ['light','dark']){d().documentElement.dataset.theme=theme;await transitions();
+   colorEqual(w().getComputedStyle(input).borderTopColor,probe('color','var(--danger)'),'failed field border');
+   colorEqual(w().getComputedStyle($('#limits-section .model-error')).color,probe('color','var(--danger-text)'),'failed field message');}
+  all('.settings-nav a').find(a=>a.pathname==='/settings/notify').click();await wait(()=>$('#retro-card'));
+  all('.settings-nav a').find(a=>a.pathname==='/settings/budget').click();await wait(()=>$('#max-parallel-tasks'));
+  equal(Number($('#max-parallel-tasks').value),original,'navigation lost failed draft');
+  check($('#limits-section .model-error').textContent.includes('설정 저장 실패'),'navigation lost error');
+ }finally{w().fetch=saved;}
+ $('#limits-section [data-action=settings-retry]').click();await wait(()=>$('[data-save=limits]').textContent==='저장됨');
+ equal((await (await saved('/standard-settings-file')).json()).limits.max_parallel_tasks,original,'retry durable value');
+ // Navigation flushes a pending valid change, before the debounce expires.
+ $('#max-parallel-tasks').value=value;$('#max-parallel-tasks').dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ all('.settings-nav a').find(a=>a.pathname==='/settings/notify').click();await wait(()=>$('#retro-card'));
+ equal((await (await saved('/standard-settings-file')).json()).limits.max_parallel_tasks,value,'pending navigation durable value');
+ metrics.push('(aj) 500ms pending → spinner saving → check saved; fixture file changed; invalid rejected; failed draft/error survive navigation, retry saved; navigation flushes pending value');
+}
+async function settingsRoleChecks(){
+ const range=$('.role [name=effort]'),choice=range.closest('.model-choice'),model=choice.querySelector('.model-pick');
+ const rr=range.getBoundingClientRect(),mr=model.getBoundingClientRect();
+ equal(rr.width,120,'slider track width');equal(rr.height,4,'slider track height');
+ check(rr.left>=mr.right&&Math.abs(rr.top+rr.height/2-(mr.top+mr.height/2))<2,'slider must be directly right of model trigger');
+ range.value=0;range.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ range.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+ equal(Number(range.value),1,'(ak) ArrowRight one step');equal(range.getAttribute('aria-valuetext'),range.dataset.current,'slider current accessible value');
+ await wait(()=>$('[data-save=roles]').textContent==='저장됨');
+ const roles=(await (await w().fetch('/standard-settings-file')).json()).roles;
+ const saved=roles[range.closest('.role').dataset.role];equal((Array.isArray(saved)?saved[0]:saved).effort,range.dataset.current,'slider saved effort');
+ metrics.push('(ak) real model effort slider ArrowRight moved one step and saved');
+}
+async function settingsRoleDraftChecks(){
+ const saved=w().fetch,data=await (await saved('/api/settings')).json(),name=Object.keys(data.roles_inherited)[0];
+ check(name,'inherited role fixture missing');
+ const card=$(`[data-role="${name}"]`),range=card.querySelector('[name=effort]');
+ range.value=(Number(range.value)+1)%(Number(range.max)+1);
+ range.dispatchEvent(new (w().Event)('input',{bubbles:true}));const effort=range.dataset.current;
+ w().fetch=(path,options)=>options?.method==='POST'&&String(path).startsWith('/settings/roles')?Promise.resolve(new (w().Response)(JSON.stringify({error:'역할 저장 실패'}),{status:500})):saved(path,options);
+ try{
+  range.dispatchEvent(new (w().Event)('change',{bubbles:true}));await wait(()=>card.classList.contains('save-failed'));
+  all('.settings-nav a').find(a=>a.pathname==='/settings/budget').click();await wait(()=>$('#max-parallel-tasks'));
+  all('.settings-nav a').find(a=>a.pathname==='/settings/roles').click();await wait(()=>$('.role'));
+  const restored=$(`[data-role="${name}"]`);
+  equal(restored.querySelector('[name=effort]').dataset.current,effort,'failed inherited role draft after navigation');
+  equal(restored.querySelector('.role-inherited').textContent,'','failed edited role must not follow parent again');
+ }finally{w().fetch=saved;}
+ $(`[data-role="${name}"] [data-action=settings-retry]`).click();await wait(()=>$('[data-save=roles]').textContent==='저장됨');
+ const accepted=await (await saved('/api/settings')).json();
+ equal(accepted.roles[name][0].effort,effort,'inherited role retry payload');check(!accepted.roles_inherited[name],'changed role still inherited after retry');
+ metrics.push('failed inherited-role effort survives navigation without following parent again; retry makes exactly that draft explicit');
+}
+async function settingsBinaryChecks(){
+ const button=$('[data-judge-enabled]'),status=$('[data-save=judge]'),enabled=button.getAttribute('aria-pressed')==='true',saved=w().fetch;
+ let release;
+ w().fetch=async(path,options)=>{
+  if(options?.method==='POST'&&String(path).startsWith('/judge/enabled'))await new Promise(resolve=>release=resolve);
+  return saved(path,options);
+ };
+ try{
+  button.click();equal(button.getAttribute('aria-pressed'),String(!enabled),'Jev icon toggle');
+  equal(button.nextElementSibling.textContent,!enabled?'켜짐':'꺼짐','Jev current state text');
+  equal(status.textContent,'저장 대기','Jev pending beside toggle');check(!release,'Jev saved without debounce');
+  await wait(()=>release);equal(status.textContent,'저장 중','Jev saving');release();
+  await wait(()=>status.textContent==='저장됨');
+  equal((await (await saved('/api/settings')).json()).judge.enabled,!enabled,'Jev API persisted value');
+ }finally{w().fetch=saved;}
+ const input=$('#judge-key-input');input.value='not-a-real-key';
+ let posts=0;
+ w().fetch=(path,options)=>{if(options?.method==='POST'&&String(path).startsWith('/judge/key'))posts++;return saved(path,options);};
+ try{input.dispatchEvent(new (w().Event)('input',{bubbles:true}));await new Promise(r=>setTimeout(r,510));equal(posts,0,'API key must not autosave');$('[data-action=key-cancel]').click();equal(input.value,'','API key cancel');}
+ finally{w().fetch=saved;}
+ metrics.push('Jev power toggle debounce, pending/saving/saved and API persistence; API key typing makes no request, cancel clears only draft');
+}
+async function settingsDisconnectChecks(){
+ const button=$('[data-action=provider-disconnect]'),saved=w().fetch;let calls=0;
+ w().fetch=(path,options)=>{if(options?.method==='POST'&&String(path).startsWith('/provider/disconnect')){calls++;return Promise.resolve(new (w().Response)('{}',{status:200}));}return saved(path,options);};
+ try{
+  button.click();await wait(()=>$('#settings-confirm')?.open);equal(calls,0,'(al) disconnected before confirmation');
+  check($('#settings-confirm').textContent.includes(button.dataset.name+' 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.'),'(al) confirmation target/result');
+  for(theme of ['light','dark']){d().documentElement.dataset.theme=theme;await transitions();appearance();}
+  $('#settings-confirm [data-action=settings-confirm-cancel]').click();await wait(()=>!$('#settings-confirm'));equal(calls,0,'cancel disconnected account');
+  button.click();await wait(()=>$('#settings-confirm')?.open);$('#settings-confirm [data-action=settings-confirm-ok]').click();await wait(()=>calls===1);
+  await wait(()=>!$('#settings-confirm'));
+ }finally{w().fetch=saved;}
+ metrics.push('(al) disconnect opens target/result dialog in both themes; cancel has no effects; confirm sends one request');
+}
 async function tab(button,ready){screen+=' '+button;$(button).click();await wait(()=>$(ready)&&visible($(ready)));await scan();}
 try{
  await initialList();
@@ -1026,7 +1150,12 @@ try{
  try{rejects(iconRules,'compare app result symbol','symbol label');}finally{symbol.remove();}
  metrics.push('compare source emoji retained; app result symbol rejected');
  await visit('/design/'+frame.dataset.chat,'.design-answer');
- for(const page of ['accounts','roles','notify','budget'])await visit('/settings/'+page,'.settings-body > *');
+ for(const page of ['accounts','roles','notify','budget']){
+  await visit('/settings/'+page,'.settings-body > *');
+  if(page==='accounts'){await settingsBinaryChecks();await settingsDisconnectChecks();}
+  if(page==='roles'){await settingsRoleChecks();await settingsRoleDraftChecks();}
+  if(page==='budget')await settingsLimitsChecks();
+ }
  await overlayChecks(contractProject);
   await touchTargets();
  await fetch('/standard-result',{method:'POST',body:JSON.stringify({status:'pass',width:w().innerWidth,height:w().innerHeight,screens,elements,font:fonts(),browser:navigator.userAgent,metrics})});

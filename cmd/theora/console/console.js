@@ -3,7 +3,7 @@ import * as D from '/static/design.js';
 import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
 Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
@@ -1012,6 +1012,7 @@ async function view(serial,redraw=false) {
   state.settingsDirty=false;
   return;
  }
+ if(state.settings && state.saveDrafts.size && !state.saveBusy && !state.saveQueue.size){if(redraw)paintSettings(state.settings);return;}
  if (!state.settings || state.settingsDirty || state.loginPending) {
   // Snapshot wakes neither cancel this read nor start another model query.
   // Never replace the rows under a drag; settingsDirty stays set and finishDrag re-reads.
@@ -1038,8 +1039,15 @@ async function view(serial,redraw=false) {
 }
 function paintSettings(data) {
  $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
+ paintSaveMarks();
  accountQuotas();
- for(const card of document.querySelectorAll('.role'))bindRoleEntries(card);
+ const draft=state.saveDrafts.get('roles')?.roles;
+ for(const card of document.querySelectorAll('.role')){
+  const name=card.dataset.role,parent=data.roles_inherited?.[name];
+  if(draft&&parent&&JSON.stringify(draft[name])!==JSON.stringify(draft[parent]))card.dataset.edited='true';
+  bindRoleEntries(card);
+ }
+ if(draft)syncRoleCards();
  loadSettingsModels();
  loadBudget();
 }
@@ -1074,6 +1082,7 @@ function paintShownModels() {
  const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
  const selector=card.contains(focus)?(focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
  card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),state.newModels,state.modelsBusy);
+ paintSaveMarks();
  const next=$('shown-models');
  if(open)openMenu(next.querySelector('.shown-toggle'),false);
  const target=selector?next.querySelector(selector):null;
@@ -1127,6 +1136,7 @@ function pickModel(option) {
 function toggleFast(button) {
  if(state.dragging || button.disabled)return;
  button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+ if(button.nextElementSibling?.classList.contains('toggle-state'))button.nextElementSibling.textContent=button.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
  if(!button.closest('.compare-arm'))roleChanged(button.closest('.role'));
 }
 function closeMenus(except=null) {
@@ -1199,11 +1209,15 @@ function roleEffort(entry) {
  const provider=selectedModel(entry).provider, range=entry.querySelector('[name=effort]');
  const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider]||['low','medium','high'];
  if (!levels.includes(range.dataset.current)) levels.push(range.dataset.current);
- range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);
- range.oninput=()=>{range.dataset.current=levels[range.value];entry.querySelector('output').textContent=range.dataset.current;};
+ range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);range.style.setProperty('--tick',100/(levels.length-1)+'%');
+ const paint=()=>{entry.querySelector('output').textContent=range.dataset.current;range.setAttribute('aria-valuetext',range.dataset.current);range.style.setProperty('--fill',100*Number(range.value)/Number(range.max)+'%');};
+ range.oninput=()=>{range.dataset.current=levels[range.value];paint();};
+ range.onkeydown=event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();range.value=Math.max(0,Math.min(levels.length-1,Number(range.value)+(event.key==='ArrowRight'?1:-1)));range.oninput();range.onchange();};
+ paint();
  range.onchange=()=>roleChanged(entry.closest('.role'));
  const fast=entry.querySelector('.fast-toggle');fast.disabled=provider!=='codex';
  if(fast.disabled)fast.setAttribute('aria-pressed','false');
+ if(fast.nextElementSibling?.classList.contains('toggle-state'))fast.nextElementSibling.textContent=fast.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
  fast.title=fast.disabled?'fast는 Codex만':'fast mode';
 }
 function roleModelChoices(entry) {
@@ -1335,7 +1349,7 @@ function roleDropped(d,changed,discard) {
  }
  if(discard)return;
  if(state.modelsPaint){state.modelsPaint=false;fillModelChoices();}
- if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=null;syncRoleCards();flushSettings();}
+ if(state.saveQueue.size){syncRoleCards();autosave('roles');}
 }
 // The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
 // Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
@@ -1803,11 +1817,29 @@ function readRoles() {
  }
  return roles;
 }
+function settingsPayload(kind) {
+ if(kind==='roles')return {roles:readRoles()};
+ if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
+ if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)};
+ if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
+ if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
+ return {shown:[...(state.settings.models_shown||[])]};
+}
 function autosave(kind) {
- state.saveQueue.add(kind);
+ if(kind==='roles'&&!validRoles()){state.saveQueue.delete(kind);saveMark(kind,'invalid');return;}
+ if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){state.saveQueue.delete(kind);settingsError(kind,'병렬 수는 1~16 정수입니다.');return;}
+ if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){state.saveQueue.delete(kind);settingsError(kind,'빈도와 시각을 확인하세요.');return;}
  clearTimeout(state.saveTimer);state.saveTimer=null;
+ const payload=settingsPayload(kind);state.settingsSerial++;
+ state.saveDrafts.set(kind,payload);
+ if(kind==='roles')state.settings.roles=payload.roles;
+ if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
+ if(kind==='limits')state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks};
+ if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
+ if(kind.startsWith('credits:'))state.settings.credits={...state.settings.credits,[payload.account]:payload.allow};
+ state.saveQueue.add(kind);saveMark(kind,'pending');
  if(state.dragging)return;
- state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},300);
+ state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);
 }
 function validRoles() {
  let valid=true;
@@ -1834,22 +1866,24 @@ async function sendSettings() {
  const kind=state.saveQueue.values().next().value;
  state.saveQueue.delete(kind);
  if(kind==='roles'&&!validRoles())return;
- const payload=kind==='roles'?{roles:readRoles()}:kind==='retro'?{retro:{every:state.settings.retro.every,at:state.settings.retro.at}}:{shown:[...(state.settings.models_shown||[])]};
+ const payload=state.saveDrafts.get(kind);
+ saveMark(kind,'saving');
  try {
-  const result=await post('/settings/'+kind,{revision:state.settings.revision,...payload});
+  const path=kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
+  const result=await post(path,['roles','retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
-   state.settings.revision=result.revision;
+   if(result.revision)state.settings.revision=result.revision;
    if(kind==='roles') {
-    state.settings.roles=payload.roles;
     // readRoles produces equally shaped records. SaveRoles makes a formerly
     // omitted role explicit only when its accepted list differs from its parent.
     for(const [name,parent] of Object.entries(state.settings.roles_inherited||{}))
      if(JSON.stringify(payload.roles[name])!==JSON.stringify(payload.roles[parent]))delete state.settings.roles_inherited[name];
    }
-   for(const node of document.querySelectorAll(kind==='retro'?'#retro-card .save-status':kind==='roles'?'.role .save-status':'#shown-models .save-status'))node.textContent='저장됨 '+V.clock(new Date().toISOString());
+   if(state.saveDrafts.get(kind)===payload){state.saveDrafts.delete(kind);saveMark(kind,'saved');}
+   if(kind.startsWith('credits:'))accountQuotas();
    if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
-   for(const node of document.querySelectorAll(kind==='retro'?'#retro-card .model-error':kind==='roles'?'.role .model-error':'#shown-models .model-error'))node.textContent='';
   } else if(result.status===409) {
+   state.saveDrafts.clear();state.saveMarks.clear();
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    finishDrag(true,true);
    state.settingsSerial++;
@@ -1862,31 +1896,41 @@ async function sendSettings() {
    toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
- } catch(error) {fail(error);}
+ } catch(error) {settingsError(kind,error.message);}
+}
+function saveMark(kind,phase,error='') {
+ state.saveMarks.set(kind,{phase,error});paintSaveMarks();
+}
+function paintSaveMarks() {
+ for(const node of document.querySelectorAll('[data-save]')) {
+  const kind=node.dataset.save, mark=state.saveMarks.get(kind);if(!mark)continue;
+  const {phase,error}=mark, box=node.closest('.settings-section,.account-actions');
+  node.innerHTML=phase==='pending'?'저장 대기':phase==='saving'?V.icons.spinner+'저장 중':phase==='saved'?V.icons.check+'저장됨':'';
+  box?.classList.toggle('save-failed',phase==='error');
+  const message=box?.querySelector('.model-error');
+  if(message)message.innerHTML=V.esc(error)+(error?V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`):'');
+ }
 }
 function settingsError(kind,message) {
+ saveMark(kind,'error',message||'저장하지 못했습니다. 다시 시도하세요.');
  const match=String(message).match(/roles\.(\w+)\[(\d+)\]/);
  const node=kind==='retro'?document.querySelector('#retro-card .model-error'):match?document.querySelector(`[data-role=${match[1]}] .role-entry[data-index="${match[2]}"] .model-error`):document.querySelector(kind==='models'?'#shown-models .model-error':'.role-entry .model-error');
- if(node)node.textContent=message;
+ if(match&&node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
 }
 document.addEventListener('change',event=>{
  if(!event.target.matches('[data-shown]'))return;
  state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
  fillModelChoices();autosave('models');
 });
-document.addEventListener('change',async event=>{
- const input=event.target;
- if(!input.matches('[data-credits]'))return;
- const account=input.dataset.credits, allow=input.checked;
- try{await post('/provider/credits',{account,allow});state.settings.credits={...state.settings.credits,[account]:allow};accountQuotas();}
- catch(error){input.checked=!allow;fail(error);}
+document.addEventListener('input',event=>{
+ if(event.target.id==='max-parallel-tasks')autosave('limits');
 });
-document.addEventListener('change',async event=>{
- const input=event.target;
- if(!input.matches('[data-judge-enabled]'))return;
- const enabled=input.checked;
- try{await post('/judge/enabled',{enabled});state.settings.judge={...state.settings.judge,enabled};}
- catch(error){input.checked=!enabled;fail(error);}
+document.addEventListener('click',event=>{
+ const input=event.target.closest('[data-credits],[data-judge-enabled]');if(!input)return;
+ input.setAttribute('aria-pressed',String(input.getAttribute('aria-pressed')!=='true'));
+ const label=input.nextElementSibling;
+ if(label?.classList.contains('toggle-state'))label.textContent=input.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
+ autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
 });
 async function post(path,data,form=false) {
  const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
@@ -2005,8 +2049,25 @@ function goalDialog(opener) {
  if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<form class="dialog-form"><h2>Goal 추가</h2><p class="dialog-note">Goal JSON을 붙여 넣습니다. design은 Markdown이고 최대 256 KiB입니다.</p><div class="dialog-body"><label>Goal JSON<textarea id="goal-json" rows="16" cols="70" aria-label="Goal JSON"></textarea></label><p id="goal-error" class="error-text" role="alert"></p></div><div class="dialog-actions"><button type="button" data-action="goal-cancel">취소</button><button type="button" class="btn-accent" data-action="goal-submit">추가</button></div></form>';document.body.append(dialog);dialog.addEventListener('close',()=>{const opener=dialog.returnFocus;queueMicrotask(()=>returnFocus(opener));});}
  dialog.returnFocus=opener||document.activeElement;dialog.showModal();
 }
+function askSetting(button) {
+ if($('settings-confirm'))return Promise.resolve(false);
+ const remove=button.dataset.action==='judge-delete'||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
+ const name=button.dataset.name||'Jev 키';
+ const note=remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
+ const dialog=document.createElement('dialog');dialog.id='settings-confirm';
+ dialog.innerHTML=V.dialogShell({title:verb,note,confirm:verb,cancelAction:'settings-confirm-cancel',confirmAction:'settings-confirm-ok'});
+ dialog.returnFocus=button;
+ return new Promise(resolve=>{
+  dialog.addEventListener('close',()=>{const accepted=dialog.returnValue==='ok';dialog.remove();returnFocus(button);resolve(accepted);});
+  document.body.append(dialog);dialog.showModal();
+ });
+}
 async function writeAction(button) {
  const action=button.dataset.action;
+ if(action==='settings-confirm-cancel'||action==='settings-confirm-ok'){$('settings-confirm')?.close(action==='settings-confirm-ok'?'ok':'');return;}
+ if(action==='settings-retry'){autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();return;}
+ if(action==='key-cancel'){$(button.dataset.input).value='';return;}
+ if(['provider-disconnect','judge-delete'].includes(action)&&!await askSetting(button))return;
  if(button.closest('#engine-menu')){$('engine-menu').hidePopover();$('engine').setAttribute('aria-expanded','false');}
  if(action==='task-execution'){await taskCommand(button);return;}
  if(action==='bulk-execution'){if(button.dataset.executionAction==='auto'){await bulkCommand(button);return;}askBulk(button);return;}
@@ -2068,15 +2129,6 @@ async function sendAction(action,button) {
   $('inbox').hidden=true;navigate('/design/'+result.chat);return result;
  }
  if(action.startsWith('run-'))return post('/run/control',{action:action.slice(4),target:button.dataset.target||''});
- if(action==='settings-limits'){
-  const input=$('max-parallel-tasks');
-  if(!input.reportValidity())throw new Error('병렬 수는 1~16 정수입니다.');
-  const result=await post('/settings/limits',{max_parallel_tasks:Number(input.value)});
-  if(result.status!==200)throw new Error(result.error||'병렬 수 저장 실패');
-  state.settings.limits={max_parallel_tasks:result.max_parallel_tasks};
-  state.settingsDirty=true;state.settingsSerial++;
-  return result;
- }
  if(['grant','answer','retry','tell','goal-close'].includes(action) && !button.dataset.grantRef && !button.dataset.retryRef && !localSource(state.source))throw new Error('외부 프로젝트는 읽기 전용입니다.');
  if(action==='grant'){
   const reason=button.dataset.grantRef?prompt('예산 승인 이유'):$('task-message').value;
@@ -2087,11 +2139,11 @@ async function sendAction(action,button) {
  if(['goal-stop','goal-start'].includes(action))return post('/run/goal',{goal:button.dataset.goal,action:action.slice(5)});
  if(action==='goal-close')return post('/goal/close',{goal:state.taskRef.split('/')[0],reason:$('close-reason').value},true);
  if(action==='goal-submit')return post('/goal/add',JSON.parse($('goal-json').value));
- if(action==='telegram-token'){const token=$('telegram-token').value;$('telegram-token').value='';return post('/telegram/token',{token});}
- if(action==='judge-key'){const key=$('judge-key-input').value;$('judge-key-input').value='';return post('/judge/key',{key});}
+ if(action==='telegram-token'){const input=$('telegram-token'),token=input.value;const result=await post('/telegram/token',{token});if(input.value===token)input.value='';return result;}
+ if(action==='judge-key'){const input=$('judge-key-input'),key=input.value;const result=await post('/judge/key',{key});if(input.value===key)input.value='';return result;}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
  if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
- if(action==='provider-key'){const key=$('claude-key-input').value,workspace_id=$('claude-workspace-input').value.trim();$('claude-key-input').value='';return post('/provider/key',{provider:'claude',key,workspace_id});}
+ if(action==='provider-key'){const input=$('claude-key-input'),key=input.value,workspace_id=$('claude-workspace-input').value.trim();const result=await post('/provider/key',{provider:'claude',key,workspace_id});if(input.value===key)input.value='';return result;}
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }

@@ -219,8 +219,9 @@ func TestSettingsLimitsRejectsOutOfRange(t *testing.T) {
 		t.Fatal("invalid request changed config", err)
 	}
 	asset := servedConsoleText(t, h, "/static/console.js")
-	section := consoleTextSection(t, asset, "if(action==='settings-limits'){", "if(['answer','retry','tell']")
-	requireConsoleSequence(t, section, "input.reportValidity()", "post('/settings/limits',{max_parallel_tasks:Number(input.value)})", "if(result.status!==200)throw", "state.settings.limits=", "state.settingsDirty=true;state.settingsSerial++;")
+	section := consoleTextSection(t, asset, "function settingsPayload(", "function validRoles(")
+	requireConsoleSequence(t, section, "if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)}", "if(kind==='limits'&&!$('max-parallel-tasks').validity.valid)", "settingsError(kind,'병렬 수는 1~16 정수입니다.')", "return;}", "state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks}")
+	requireConsoleText(t, asset, "event.target.id==='max-parallel-tasks'", "autosave('limits')", "'/settings/'+kind")
 }
 
 func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {

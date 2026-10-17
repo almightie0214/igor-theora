@@ -32,7 +32,7 @@ func TestConsoleClockFormat(t *testing.T) {
 	timeRule := consoleTextSection(t, a["console.css"], ".event time{", "}")
 	requireConsoleText(t, timeRule, "white-space:nowrap", "monospace", "tabular-nums")
 	requireConsoleText(t, a["views.js"], "totals[key].toLocaleString()")
-	requireConsoleText(t, a["console.js"], "node.textContent='저장됨 '+V.clock(new Date().toISOString())")
+	requireConsoleText(t, a["console.js"], "phase==='saved'?V.icons.check+'저장됨'")
 }
 
 func TestConsoleNarrowTables(t *testing.T) {
