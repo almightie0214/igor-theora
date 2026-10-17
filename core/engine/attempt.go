@@ -61,7 +61,6 @@ type attemptState struct {
 	captureSync                               *captureSyncNote
 	packetBase                                string
 	budgetFile                                string
-	budgetBase                                *LineBudget
 	lineMeasure                               *LineBudget
 	budgetCodeCommit                          string
 	judgeInput                                *judgeInput

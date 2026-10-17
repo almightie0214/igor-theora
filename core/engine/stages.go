@@ -563,9 +563,6 @@ func (e *Engine) review(ctx context.Context, a *attemptState) error {
 			a.packet.OutsideTouches = append(a.packet.OutsideTouches, file)
 		}
 	}
-	if err := e.codeBudgetPacket(ctx, a, true); err != nil {
-		return err
-	}
 	if err := e.goalFixReview(ctx, a); err != nil {
 		return err
 	}

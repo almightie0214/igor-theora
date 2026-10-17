@@ -124,12 +124,24 @@ func assertLineDone(t *testing.T, f *fixture, g *lineGate, want int) {
 func TestPacketShowsCodeBudget(t *testing.T) {
 	t.Parallel()
 	f, _ := newLineFixture(t, []graph.Task{{ID: "t1", Touches: []string{"core/engine/stages.go"}}})
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, req.Items[0].Text, "# Code size budget", "core_lines 90 / 100 (여유 10)", "core_package_lines 80 / 100 (여유 20)", "cmd_theora_lines 100 / 100 (여유 0)", "core_packages 12 / 12 (여유 0)", "sqlite_tables 5 / 5 (여유 0)", "core/engine 80 / 100 (여유 20)", "이 상한은 전역 규칙이다.", "엔진이 재서 기록하고 병합 때 상한에 더한다.", "표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다.")
+	checkPacket := func(text string) {
+		requireText(t, text, "# Code size budget", "이 상한은 전역 규칙이다.", "`theora.budget.json`을 고치지 않는다", "엔진이 재서 기록하고 병합 때 상한에 더한다.", "표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다.")
+		for _, absent := range []string{"여유", "core_lines ", "Task 증가분"} {
+			if strings.Contains(text, absent) {
+				t.Errorf("packet contains %q", absent)
+			}
+		}
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			checkPacket(req.Items[0].Text)
+		}
 		return writeSubmit("t1.txt", "complete"), nil
 	})
-	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, req.Items[0].Text, "# Code size budget", "Task 증가분:", "sqlite_tables +1")
+	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			checkPacket(req.Items[0].Text)
+		}
 		return passReview(), nil
 	})
 	waitLineBlocked(t, f)
@@ -137,24 +149,38 @@ func TestPacketShowsCodeBudget(t *testing.T) {
 	f.done()
 }
 
-func TestPacketBudgetUsesBaseInsteadOfWorkingEdits(t *testing.T) {
+func TestPrepareDoesNotMeasureLines(t *testing.T) {
 	t.Parallel()
-	f, _ := newLineFixture(t, []graph.Task{{ID: "t1", Touches: []string{"core/"}}})
-	_, a := seedTaskImplementRun(t, f, "t1")
-	if err := os.WriteFile(filepath.Join(a.worktree, "t1.txt"), []byte("inherited edit"), 0600); err != nil {
-		t.Fatal(err)
+	f, g := newLineFixture(t, oneTask())
+	measure := f.e.deps.MeasureLines
+	var mu sync.Mutex
+	calls := 0
+	f.e.deps.MeasureLines = func(root string) (LineBudget, error) {
+		mu.Lock()
+		calls++
+		mu.Unlock()
+		return measure(root)
 	}
-	a.budgetBase = nil
-	if err := f.e.taskPacket(f.ctx, a); err != nil {
-		t.Fatal(err)
-	}
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
-		requireText(t, req.Items[0].Text, "core_lines 90 / 100 (여유 10)", "core/engine 80 / 100", "core/store 10 / 100")
-		return response(toolCall("submit", map[string]any{"summary": "keep edits", "tests_run": []string{}})), nil
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			mu.Lock()
+			count := calls
+			mu.Unlock()
+			if count != 0 {
+				t.Errorf("MeasureLines called %d times before first implementer request", count)
+			}
+		}
+		return writeSubmit("t1.txt", "complete"), nil
 	})
-	if result, err := f.e.agent(f.ctx, a, "implementer"); err != nil || result.Kind != "submit" {
-		t.Fatal(result, err)
+	waitLineBlocked(t, f)
+	mu.Lock()
+	count := calls
+	mu.Unlock()
+	if count == 0 {
+		t.Fatal("gate did not measure lines")
 	}
+	approveLines(t, f, "t1", "human")
+	assertLineDone(t, f, g, 6)
 }
 
 func TestLineBudgetBlocksBeforeGate(t *testing.T) {

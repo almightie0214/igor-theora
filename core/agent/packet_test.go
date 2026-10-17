@@ -118,6 +118,10 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 		"implementer": {
 			"harness instructions", "submit", "ask_user", "dispositions",
 			"You are the implementer for one Task in an implementation attempt.",
+			"Always write less code, whatever the code size budget shows: prefer the smallest complete change that satisfies the Task and follows the existing package boundaries, and when a simpler change or a deletion gives the same result, choose it.",
+			"Before adding a function, type or branch, search the repository for one that already does the job and reuse or extend it instead of writing a second one.",
+			"Add only what the Task specification needs: no unused branches, fields or functions.",
+			"Stay within the direction of the Goal design; if that direction looks wrong for the Task, call ask_user instead of departing from it.",
 			"for work that the design defers or the Task excludes.",
 			"\n\nUse run to execute the tests you wrote or changed",
 			"The later gate does not replace your responsibility to inspect and test the packages you changed.\n\n",
@@ -144,6 +148,7 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			"The Goal's diff is not a single `merge-base..head` range.",
 			"This run opens no new gate or merge. State that fact, the current main head, and the source of the Task merge ranges.",
 			"Do not run gh, merge, or push.",
+			"Whatever the code size budget shows, also block logic that duplicates an existing function or type, added code the Task specification does not need (unused branches, fields or functions, or code kept for a possible later need), and departures from the direction of the Goal design, when you can cite the existing function or type, the unneeded addition, or the design sentence it departs from.",
 		},
 		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "change existing Tasks' deps, or change a done Task", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
