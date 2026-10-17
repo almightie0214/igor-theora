@@ -36,6 +36,10 @@ func TestHubProcess(t *testing.T) {
 		}
 	}
 	args := os.Args[index+2:]
+	if args[0] == "projection" {
+		checkProjectionAfterCommand(t, args[1])
+		return
+	}
 	if args[0] == "engine" {
 		hubEngineProcess(t, args[1])
 		return
