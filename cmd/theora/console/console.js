@@ -1584,7 +1584,7 @@ function drawLogRow(section,e,open,key) {
  if(e.kind==='tool_call')line.setAttribute('data-call',e.call||'');
  line.logData={key,seqs:[e.seq],bodies:new Map(),pending:new Map()};
  const waiting=e.kind==='tool_call'?(open?'실행 중…':'—'):'';
- line.innerHTML='<time title="'+V.esc(V.stamp(e.at))+'">'+(e.more?'<span class="event-arrow chevron folded">'+V.icons.down+'</span>':'')+V.clock(e.at)+'</time>'+V.eventChip(e)+'<span class="event-text">'+logEventText(e)+'</span><span class="event-end"><span class="event-result" data-tone="'+V.esc(e.tone||'')+'">'+V.esc(waiting)+'</span></span>';
+ line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${e.more?`<span class="event-arrow chevron folded">${V.icons.down}</span>`:''}${V.clock(e.at)}</time>`+V.eventChip(e)+'<span class="event-text">'+logEventText(e)+'</span><span class="event-end"><span class="event-result" data-tone="'+V.esc(e.tone||'')+'">'+V.esc(waiting)+'</span></span>';
  if(e.more) {
   line.setAttribute('role','button');line.tabIndex=0;line.setAttribute('aria-expanded','false');
   line.onclick=event=>{if(!event.target.closest('.event-detail'))toggleEventDetail(line);};
