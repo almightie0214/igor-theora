@@ -40,7 +40,7 @@
 5. 화면 엔진 메뉴에 "다시 확인"이 있다. 누르면 `POST /engine/reload`가 `reload` 실행 신호 파일을 쓰고 wake한다. 자식은 그 파일을 보면 엔진에 다시 확인을 요청하고, 엔진은 다음 `Tick` 처음에 upstream을 한 번 fetch(로컬 모드는 지금의 따라잡기)한 뒤 평소대로 설정 재로드·main 전진·재빌드·인증 확인을 한다. 엔진이 꺼져 있으면 409.
 6. CLI `theora login`은 성공한 뒤 wake를 보낸다.
 7. 건너뛰는 계정의 10분 **주기** 조회만 없다. 응답 헤더 갱신, 사용량 거절 시 즉시 조회(§17.39-3), 사용량 새로고침 버튼은 그대로다. 엔진 "다시 확인"은 사용량을 조회하지 않는다 (사용량은 새로고침 버튼).
-8. 설정의 `limits.tick_interval`은 없다. 파일에 남아 있으면 엔진이 읽을 때 WARN 한 번을 남기고 그 키만 무시한다 (운영 파일에 5s가 남아 있어 키를 오류로 만들면 재빌드로 교체된 자식이 시작하지 못한다). 다른 모르는 키는 지금처럼 오류다.
+8. 설정의 `limits.tick_interval`은 없다. 다른 모르는 키처럼 파일에 있으면 설정 오류다. 운영 설정 파일에 남은 `"tick_interval": "5s"`는 `no-tick` 시작 전에 운영 세션이 지운다 (지운 뒤 착륙 전까지는 기본 60s로 돈다).
 
 **범위 밖.** 화면 push(Goal screen-push — 이 Goal은 그 Goal의 `change-hub`가 착륙해 화면이 tick과 무관해진 뒤 tick과 tick 끝 개행을 지운다). git ref·설정 파일 감시. gate 실행 중 출력. provider 백오프(이미 자기 타이머).
 
@@ -122,9 +122,8 @@ brief — 왜: tick이 없어지면 사람이 밖에서 바꾼 것을 반영할 
 - `waitTick`은 wake·ctx만 기다린다. `Limits.TickInterval`과 config `limits.tick_interval`, `run.go`의 대응, 설정 출력 목록(`config.go:367`)을 지운다.
 - 자식 `AfterTick`의 `port.tick()`(tick 끝 개행)과 `wakePort.tick`을 지운다. screen-push `change-hub` 이후 화면은 이 개행을 쓰지 않는다. 엔진 연결은 UI의 켜짐·꺼짐 표시용으로 남는다.
 - 지금 실행 중 닫힌 wake 연결을 정리하는 유일한 경로가 `wakePort.tick`의 쓰기 실패다. 그래서 `wakePort.serve`가 접속마다 읽기 goroutine을 두고, EOF·읽기 오류면 그 연결을 닫고 `clients`에서 뺀다 (CLI·UI의 단발 wake가 쌓이지 않게). UI의 지속 연결은 그대로 남는다.
-- UI의 옛 판본 보조(screen-push `change-hub`가 둔, tick 개행마다 그 출처를 다시 만드는 분기)를 지운다. 엔진 연결이 붙거나 끊길 때 다시 만드는 것은 남긴다.
-- spec 전제: 이 Task 착륙 전에 운영 세션이 모든 프로젝트의 `theora run` 부모·자식이 screen-push `change-hub` 이후 판본인지 `theora status`로 확인한다 (옛 판본 쓰기는 보조가 사라지면 알림이 없다). implementer는 이 확인을 대신하지 않는다.
-- config는 파일에 `limits.tick_interval`이 있으면 읽을 때 WARN 한 번("tick_interval은 쓰이지 않는다: limits에서 지운다")을 남기고 그 키만 무시한다. 다른 모르는 키는 지금처럼 오류다.
+- spec 전제: 이 Task는 운영 세션이 운영 설정 파일(`.theora/config/theora.json`)에서 `limits.tick_interval`을 지운 뒤에만 시작한다 (키가 남아 있으면 재빌드로 교체된 자식이 설정 오류로 시작하지 못한다). implementer는 운영 설정을 고치지 않는다.
+- config에는 `limits.tick_interval` 필드가 없으므로 파일에 있으면 다른 모르는 키와 같은 오류다. 예외 처리를 두지 않는다.
 - 테스트가 tick 간격에 기대던 곳은 명시적 `Wake`나 가짜 시계 진행으로 바꾼다 (준비 부분만).
 - DESIGN §4·§11·§17.8에서 tick 간격을 지우고 "wake로만 깨어난다"로 고친다. §11의 config 예시 JSON에서 키를 지운다 (`TestConfigDefaultsMatchDesign`가 파싱한다).
 - production 약 30줄(대부분 삭제). 전체 검사는 gate가 한다. implementer는 `go test ./core/config -count=1`, `go test ./core/engine -run 'Wake|Tick|Run' -count=1`만 돌린다.
@@ -133,17 +132,17 @@ brief — 왜: tick이 없어지면 사람이 밖에서 바꾼 것을 반영할 
 - `TestEngineIdleWithoutWake` (`core/engine`): 할 일 없는 엔진이 가짜 시계 10분 동안 `Tick`을 다시 돌지 않는다. `Wake` 한 번에 `Tick` 한 번.
 - `TestWakePortSendsNoTickByte` (`cmd/theora`): 자식이 `Tick`을 돌아도 wake 포트 클라이언트는 바이트를 받지 않는다.
 - `TestWakePortDropsClosedConns` (`cmd/theora`): 단발 접속·닫기를 100번 해도 `clients`에 남는 연결이 없고, 지속 연결 하나는 남아 끊김을 알 수 있다.
-- `TestConfigIgnoresTickInterval` (`core/config`): `limits.tick_interval`이 있는 파일은 로드에 성공하고 WARN 한 번을 남기며, 다른 모르는 키는 오류다.
+- `TestConfigRejectsTickInterval` (`core/config`): `limits.tick_interval`이 있는 파일은 다른 모르는 키와 같은 오류로 로드에 실패한다.
 - `TestConfigDefaultsMatchDesign`이 키 없이 통과한다.
 
-변경 허용 경로: `core/engine/wake.go`, `core/engine/scheduler.go`, `core/engine/types.go`, `core/config/config.go`, `core/config/config_test.go`, `cmd/theora/run.go`, `cmd/theora/child_signals.go`, `cmd/theora/wake.go`, `cmd/theora/wake_test.go`, `cmd/theora/console_events.go`, `cmd/theora/change_hub_test.go`, `core/engine/no_tick_test.go`(새), `docs/core/design/04-execution.md`, `docs/core/design/11-config.md`, `docs/core/design/17-08-wake.md`.
-touches: `core/engine/wake.go`, `core/engine/types.go`, `core/config/config.go`, `cmd/theora/run.go`, `cmd/theora/wake.go`, `cmd/theora/console_events.go`, `docs/core/design/11-config.md`. deps: `own-wakeups`, `manual-reload`, `screen-push/change-hub`.
+변경 허용 경로: `core/engine/wake.go`, `core/engine/scheduler.go`, `core/engine/types.go`, `core/config/config.go`, `core/config/config_test.go`, `cmd/theora/run.go`, `cmd/theora/child_signals.go`, `cmd/theora/wake.go`, `cmd/theora/wake_test.go`, `core/engine/no_tick_test.go`(새), `docs/core/design/04-execution.md`, `docs/core/design/11-config.md`, `docs/core/design/17-08-wake.md`.
+touches: `core/engine/wake.go`, `core/engine/types.go`, `core/config/config.go`, `cmd/theora/run.go`, `cmd/theora/wake.go`, `docs/core/design/11-config.md`. deps: `own-wakeups`, `manual-reload`, `screen-push/change-hub`.
 
-brief — 왜: 화면 신호가 커밋으로 옮겨 가고 재시도·일정이 스스로 깨우게 되면 주기 tick은 아무 일도 하지 않으면서 엔진 전체를 돈다. 무엇을: 엔진은 wake로만 깨어나고 `tick_interval` 설정이 없어진다. 어떻게: `waitTick`의 타이머와 설정 키를 지우고, 파일에 남은 키는 WARN 뒤 무시한다.
+brief — 왜: 화면 신호가 커밋으로 옮겨 가고 재시도·일정이 스스로 깨우게 되면 주기 tick은 아무 일도 하지 않으면서 엔진 전체를 돈다. 무엇을: 엔진은 wake로만 깨어나고 `tick_interval` 설정이 없어진다. 어떻게: `waitTick`의 타이머와 설정 키, tick 끝 개행을 지우고, wake 포트는 끊긴 연결을 스스로 정리한다.
 
 ## 3. 설계 리뷰 네 질문
 
 1. 엔진 밖 행위자: 사람이 설정 파일을 직접 고치거나 다른 곳에서 main에 push하면 다음 내부 사건이나 "다시 확인"까지 반영되지 않는다 (사용자 결정). "다시 확인"은 upstream을 fetch하므로 다른 checkout·컴퓨터의 push도 반영한다. 인증 정지는 화면 로그인·CLI 로그인·"다시 확인"으로 풀린다.
-2. 엔진 자기 수정: 세 Task 모두 `core`·`cmd/theora` 변경이라 착륙마다 재빌드된다. `no-tick`은 마지막에 착륙하며 그 전까지 tick은 그대로 돈다. `no-tick` 착륙 뒤 교체된 자식은 운영 설정의 `tick_interval`을 WARN 뒤 무시하므로 시작이 막히지 않는다.
-3. 전환: DB는 그대로다. 운영 설정 파일의 `tick_interval`은 착륙 뒤 운영 세션이 지운다 (WARN을 없애는 정리, 없어도 동작한다).
+2. 엔진 자기 수정: 세 Task 모두 `core`·`cmd/theora` 변경이라 착륙마다 재빌드된다. `no-tick`은 마지막에 착륙하며 그 전까지 tick은 그대로 돈다. 운영 설정의 `tick_interval`은 `no-tick` 시작 전에 운영 세션이 지우므로 교체된 자식의 시작이 막히지 않는다.
+3. 전환: DB는 그대로다. 운영 설정 파일에서 `tick_interval`을 지우는 것이 `no-tick`의 선행 운영 단계다.
 4. 다른 Goal: screen-push의 `change-hub`가 화면을 커밋 알림으로 옮긴다 (tick 끝 개행은 옛 UI를 위해 남겨 둔다). 그 전에 tick을 없애면 화면이 멈추므로 `no-tick`이 그 Task에 cross-goal로 의존하고, tick과 함께 tick 끝 개행도 지운다 (screen-push를 먼저 등록한다). G-193 console-standard의 남은 Task가 `console.js`를 touches로 가지므로 `manual-reload`도 `console.js`를 touches에 넣어 파일 대기가 순서를 정한다.
