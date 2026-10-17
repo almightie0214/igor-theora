@@ -82,6 +82,42 @@ func runRule(t *testing.T, s Spec) Result {
 	return r
 }
 
+func TestDirectionCheckCarriesHandling(t *testing.T) {
+	t.Parallel()
+	for _, rule := range []string{"allowed", "test_deleted"} {
+		t.Run(rule, func(t *testing.T) {
+			t.Parallel()
+			write := ruleCall("write_file", map[string]any{"path": "outside.txt", "content": "written"})
+			if rule == "test_deleted" {
+				write = ruleCall("delete_file", map[string]any{"path": "a_test.go"})
+			}
+			s, p, events := newRuleSpec(t, response(write), response(ruleEnd("implementer")))
+			if rule == "allowed" {
+				s.Allowed, s.AllowedPath = []string{"allowed/"}, func(string) bool { return false }
+			} else {
+				ruleFile(t, s, "a_test.go", "package sample\nfunc TestA() {}\n")
+			}
+			result := runRule(t, s)
+			if result.Submit == nil || len(events.notes) != 1 || events.notes[0].Rule != rule {
+				t.Fatalf("result=%+v notes=%+v", result, events.notes)
+			}
+			texts := ruleDirections(p.requests[1])
+			if len(texts) != 1 {
+				t.Fatalf("directions=%v", texts)
+			}
+			for _, text := range []string{
+				"finding이 아니며 dispositions에 넣지 않는다",
+				"notes는 reviewer에게 가지 않는다",
+				"명세의 실제 모순이 아니면 멈추거나 ask_user를 부르지 않고 계속한다",
+			} {
+				if !strings.Contains(texts[0], text) {
+					t.Errorf("direction check lacks %q: %s", text, texts[0])
+				}
+			}
+		})
+	}
+}
+
 func TestRuleAllowedOutsidePath(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
