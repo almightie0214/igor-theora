@@ -578,6 +578,29 @@ function tableRows(){
   const retry=actions.querySelector('[data-action=retry]');if(retry){equal(retry.textContent,'재시도','(w) retry label');check(retry.matches('.small-label'),'(w) retry component');equal(retry.getBoundingClientRect().height,24,'(w) retry height');}
  }
 }
+async function projectMenuRefresh(){
+ const coarse=w().matchMedia('(hover: none), (pointer: coarse)').matches;
+ if(coarse||$('#content-wrap').inert)return;
+ const trigger=$('.project-table .row-more>button');
+ if(!trigger){check(coarse,'desktop project more missing');return;}
+ const original=w().fetch;let reads=0;
+ w().fetch=async(...args)=>{const result=await original(...args);if(String(args[0]).startsWith('/api/snapshot'))reads++;return result;};
+ const signal=()=>d().dispatchEvent(new (w().Event)('visibilitychange'));
+ const settled=()=>!$('#snapshot-status .refreshing');
+ try{
+  trigger.focus();
+  signal();await wait(()=>reads>=1&&settled());
+  check(trigger.isConnected&&d().activeElement===trigger,'more trigger focus lost on unchanged refresh');
+  trigger.click();await wait(()=>trigger.getAttribute('aria-expanded')==='true');
+  const menu=trigger.parentElement.querySelector('.row-menu'), item=d().activeElement;
+  check(menu.matches(':popover-open')&&menu.contains(item),'open more menu focus missing');
+  const before=reads;
+  signal();await wait(()=>reads>before&&settled());
+  check(menu.isConnected&&menu.matches(':popover-open'),'open more menu lost on unchanged refresh');
+  check(item.isConnected&&d().activeElement===item,'open menu focus lost');
+  menu.hidePopover();
+ }finally{w().fetch=original;}
+}
 async function staleSnapshot(){
  const original=w().fetch,rows=all('#board tr[data-task]'),html=rows.map(row=>row.innerHTML),summary=$('#counts').textContent;
  let failing=true,reads=0,release;
@@ -677,6 +700,13 @@ try{
  check(all('#detail-log .run-heading').length===2,'fixture must show both runs');
  check(all('#detail-log .event').length>=10,'fixture log events missing');
  await tab('[data-detail-tab=task]','#detail-overview .task-brief');
+  const briefCell=$('#detail-overview .task-brief td.markdown');
+  check(briefCell.textContent.includes('줄바꿈이 없으면'),'long brief missing');
+  const briefStyle=w().getComputedStyle(briefCell);
+  check(!['nowrap','pre'].includes(briefStyle.whiteSpace),'detail brief white-space '+briefStyle.whiteSpace);
+  check(briefCell.scrollWidth<=briefCell.clientWidth+1,'detail brief clipped');
+  check($('#detail-overview .task-brief').getBoundingClientRect().width<=$('#detail').clientWidth+1,'detail brief widened table');
+  check(briefCell.getBoundingClientRect().height>36,'detail brief did not wrap');
  await tab('[data-detail-tab=goal]','#goal-data');
  await visit('/task/g/t?source='+encodeURIComponent(contractProject),'#detail-overview .task-brief');
  await tab('[data-detail-tab=goal]','#goal-data .bulk-execution button[data-execution-scope=goal]:not(.execution-icon)');
@@ -687,6 +717,7 @@ try{
  await visit('/done?view=goals','.done-table');
  await visit('/done?view=tasks','.done-table tr[data-task]');
  await visit('/projects','#page-detail-body [data-project-tab]');
+  await projectMenuRefresh();
  await tab('[data-project-tab=overview]','#page-detail-body .overview-values');
  await visit('/usage','.usage-table');
  $('[data-usage=stage]').click();await wait(()=>$('.usage-table th')?.textContent==='역할');await scan();

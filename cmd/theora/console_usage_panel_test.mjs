@@ -118,6 +118,13 @@ apiSnapshot.engine.state='stopped';await receive();await toggle(false);await tog
 state.quotas[0].connected=false;state.quotas[0].state='rejected';state.quotas[0].reason='denied';state.quotas[0].error='failed';draw();
 assert.match(list().innerHTML,/연결 안 됨/);assert.match(list().innerHTML,/계정 연결 설정/);assert.match(list().innerHTML,/거부됨/);assert.match(list().innerHTML,/마지막 확인/);assert.match(list().innerHTML,/data-tip="failed"/);
 state.quotas[0].state='exhausted';draw();assert.match(list().innerHTML,/한도 소진/);
+const selected=state.quotas.find(q=>q.key===state.quota), never=selected.observed_at;
+selected.observed_at='0001-01-01T00:00:00Z';selected.error='first read failed';draw();
+const account=list().innerHTML.split('data-quota="'+selected.key+'"')[1];
+assert.match(account,/관측 없음/);assert.doesNotMatch(account,/마지막 확인/);
+assert.match(menu().querySelector('summary').innerHTML,/관측 없음/);assert.doesNotMatch(menu().querySelector('summary').innerHTML,/마지막 확인/);
+assert.match(V.quotaCells(selected),/관측 없음/);assert.doesNotMatch(V.quotaCells(selected),/마지막 확인/);
+selected.observed_at=never;selected.error='';
 const link=list().children.find(n=>n.dataset.quota==='codex-2').querySelector('a');document.activeElement=link;state.quotas[0].plan='Other';draw();assert.equal(document.activeElement.tag,'a');assert.equal(list().scrollTop,47);
 assert.equal(JSON.stringify(rows),originalRows);
 console.log('PASS errors: failure/timeout retry, stopped POST=0, disconnected settings link/focus, rejected/exhausted/error, server fixture unmodified');

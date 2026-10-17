@@ -653,7 +653,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .goal-checklist button{flex:1;min-width:0;justify-content:flex-start;text-align:left;white-space:normal;height:auto;border:0;background:transparent}
 .task-brief{margin-bottom:16px}
 .task-brief th{width:72px;vertical-align:top;padding:10px}
-.task-brief td{padding:8px;height:auto}
+.task-brief td{padding:8px;height:auto;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .task-brief button{white-space:normal;height:auto}
 @media (width >= 900px){.settings-nav{position:sticky;top:0;align-self:start}}
 .done-sort{border:0;background:transparent;padding:0;height:28px;font-weight:inherit;max-width:100%}

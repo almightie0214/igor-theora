@@ -188,8 +188,9 @@ export function runHeading(header) {
 export const empty = (text,filtered=false) => `<div class="empty">${esc(text)} ${filtered?'<a href="/tasks" data-clear-filter>필터 지우기</a>':'<a href="/projects">프로젝트 보기</a>'}</div>`;
 export const skeleton = () => '<div class="skeleton" aria-label="불러오는 중">'+ '<div></div>'.repeat(3)+'</div>';
 export function stale(at,error) {
- const minutes=Math.max(0,Math.floor((Date.now()-Date.parse(at))/60000));
- return `<span class="stale" tabindex="0" data-tip="${esc(String(error).split('\n')[0])}">${icons.alert}마지막 확인 ${Number.isFinite(minutes)?minutes+'분 전':'미확인'}</span>`;
+ const known=!!at && !String(at).startsWith('0001') && Number.isFinite(Date.parse(at));
+ const minutes=known?Math.max(0,Math.floor((Date.now()-Date.parse(at))/60000)):NaN;
+ return `<span class="stale" tabindex="0" data-tip="${esc(String(error).split('\n')[0])}">${icons.alert}${known?`마지막 확인 ${minutes}분 전`:'관측 없음'}</span>`;
 }
 export const badge = status => `<span class="badge ${esc(status)}">${esc(statusName(status))}</span>`;
 export const pendingButton = (text, title='다음 단계에서 연결할 쓰기 동작') => `<button disabled title="${esc(title)}">${esc(text)}</button>`;

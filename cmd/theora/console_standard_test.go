@@ -55,6 +55,7 @@ func standardFixture(t *testing.T) (string, *store.Store, int64) {
 	for _, status := range []string{"pending", "ready", "running", "blocked", "done", "paused"} {
 		compareSQL(t, db, "UPDATE tasks SET status=?,attempt=1 WHERE goal_id='ui' AND id=?", status, status)
 	}
+	compareSQL(t, db, "UPDATE tasks SET brief=? WHERE goal_id='ui' AND id='running'", `{"why":"이 설명은 상세 패널 폭보다 긴 문장입니다. 줄바꿈이 없으면 한 줄로 표를 가로로 늘립니다. 같은 문장을 이어 상세에서 여러 줄로 읽혀야 합니다. 이 설명은 상세 패널 폭보다 긴 문장입니다. 줄바꿈이 없으면 한 줄로 표를 가로로 늘립니다.","what":"실행 중 작업의 전체 설명","how":"상세 개요에서 문장 줄바꿈을 유지합니다"}`)
 	compareSQL(t, db, "UPDATE tasks SET blocked_reason='needs_input: 질문' WHERE goal_id='ui' AND id='blocked'")
 	compareSQL(t, db, "UPDATE tasks SET status='blocked',blocked_reason='budget_exhausted: 승인 필요' WHERE goal_id='ui' AND id='budget'")
 	addSeqGoal(t, s, `{"id":"closed","title":"닫힌 Goal","spec":"s","tasks":[{"id":"done","title":"닫힌 작업","spec":"s","touches":["g"]}]}`)
