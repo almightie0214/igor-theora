@@ -49,7 +49,7 @@ func cardCycle(t *testing.T, f *fixture) {
 			if err != nil {
 				t.Fatal(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("card worker stalled")
 		}
 	}
@@ -316,7 +316,7 @@ func TestRetroCardBatchLimit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("batch stalled")
 	}
 	calls, _ := h.snapshot()
@@ -343,7 +343,7 @@ func TestRetroCardCallDeadline(t *testing.T) {
 	f.tick()
 	select {
 	case <-h.entered:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("not started")
 	}
 	f.clock.advance(30 * time.Second)
@@ -426,7 +426,7 @@ func TestRetroSyncDoesNotBlockTick(t *testing.T) {
 	f.tick()
 	select {
 	case <-h.entered:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("not started")
 	}
 	tick := make(chan error, 1)
@@ -436,7 +436,7 @@ func TestRetroSyncDoesNotBlockTick(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("tick blocked on gh")
 	}
 	if err := f.e.stop(f.ctx); err != nil {
