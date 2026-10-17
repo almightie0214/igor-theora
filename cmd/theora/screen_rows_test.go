@@ -386,6 +386,30 @@ func TestScreenRebuildFailureClosesStream(t *testing.T) {
 	}
 }
 
+func TestScreenBaseFailureAllowsReconnect(t *testing.T) {
+	project, _ := projectStore(t)
+	signals := screenSignals(project)
+	registry := consoleProjectSources(project)
+	src := signals.screenSource(registry, registry.Sources[0])
+	src.load = func(context.Context, screenView, []string) (screenView, error) {
+		return screenView{}, fmt.Errorf("read board: %w", store.ErrExecutionGeneration)
+	}
+	response := httptest.NewRecorder()
+	signals.projectStream(response, httptest.NewRequest("GET", "/events", nil), project)
+	// EventSource retries a closed 200 event stream, but stops on HTTP 500.
+	if response.Code != http.StatusOK || response.Header().Get("Content-Type") != "text/event-stream" {
+		t.Fatalf("base failure stopped reconnect: status=%d headers=%v", response.Code, response.Header())
+	}
+	if strings.Contains(response.Body.String(), "event:") {
+		t.Fatal("failed base sent an event", response.Body.String())
+	}
+	signals.screenRemove(src, nil) // The old subscriber has now finished closing.
+	events := openScreen(t, signals, project, "")
+	if base := nextScreen(t, events); base.event != "base" {
+		t.Fatal(base)
+	}
+}
+
 func TestScreenRowsRebuildOnceAfterBusy(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
