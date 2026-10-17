@@ -59,9 +59,12 @@ for(const success of [true,false]) {
 console.log('PASS login: account panel and pending login finish on both success and failure');
 
 await move('/tasks');const third={id:'C',name:'Third',path:'/isolated/C',current:false};projects.push(third);rows.push({...rows[1],project:'C',project_name:'Third',title:'New source'});
-n=requests.length;await tables(['projects']);await flush();assert.equal(requests.slice(n).filter(p=>p==='/api/projects').length,1);
+n=requests.length;await tables(['projects'],'C');await flush();assert.equal(requests.slice(n).filter(p=>p==='/api/projects').length,1);
 assert.match(run('projectStreams.get("C").path'),/B%2CC/);assert.match($('content').textContent,/New source/);
 await move('/done?project=B&view=tasks');await flush();assert.ok(run('projectStreams.has("B")'));
+n=requests.length;await tables(['projects'],'C');await flush();
+assert.equal(requests.slice(n).filter(p=>p==='/api/projects').length,1);
+assert.equal(requests.slice(n).filter(p=>p.startsWith('/api/project-done?project=B&')).length,1,'registry changes must refresh the visible done page even when tagged with another source');
 const completed={...rows[1],title:'Completed by external push',status:'done'};rows[1]=completed;
 n=requests.length;await delta('B',[completed]);await tables(['tasks'],'B');await flush();
 assert.match($('content').textContent,/Completed by external push/);

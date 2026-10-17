@@ -2280,7 +2280,7 @@ async function readPanelsOnce(message,base) {
  const source=message?.project||currentProject(), tables=message?.tables||[];
  const own=source===currentProject(), hit=panel=>base || panelTables[panel].some(t=>tables.includes(t));
  const work=[],serial=state.serial;
- if(own && (base || tables.includes('projects')))work.push(get('/api/projects').then(data=>{if(serial!==state.serial)return;projectData(data);paintPush();syncPolling();}));
+ if(own && base || tables.includes('projects'))work.push(get('/api/projects').then(data=>{if(serial!==state.serial)return;projectData(data);paintPush();syncPolling();}));
  if(own && hit('quotas'))work.push(get('/api/quotas').then(data=>{state.quotaReadError='';state.quotas=data;quotas();accountQuotas();quotaProgress();roleBadges();},error=>{if(!error.cancelled){state.quotaReadError=error.message;quotas();accountQuotas();}throw error;}));
  if(state.selected && source===state.source) {
   if(hit('task')){if(state.detailTab==='task')work.push(refreshTask(state.serial));else state.taskDirty=true;}
@@ -2288,7 +2288,7 @@ async function readPanelsOnce(message,base) {
   if(base || $('raw').getAttribute('aria-pressed')==='true' && tables.some(t=>['events','runs'].includes(t)))work.push(loadLog());
  }
  const visibleSource=own || !state.project || state.project===source;
- if(visibleSource && screen==='done' && (hit('done') || own && tables.includes('projects')))work.push(view(state.serial));
+ if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
  if(own && ['usage','design','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
  if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
  if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}

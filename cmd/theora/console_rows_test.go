@@ -37,10 +37,14 @@ func TestExecutionResponseWithoutSnapshot(t *testing.T) {
 
 func TestConsoleRowsGoalTasks(t *testing.T) {
 	project, s := projectStore(t)
-	for _, id := range []string{"open", "ended"} {
-		if err := s.AddGoal(t.Context(), graph.Goal{ID: id}, []graph.Task{{GoalID: id, ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+	for _, id := range []string{"open", "ended", "closed"} {
+		task := graph.Task{GoalID: id, ID: "a", Status: graph.ReadyStatus}
+		if err := s.AddGoal(t.Context(), graph.Goal{ID: id}, []graph.Task{task}, nil); err != nil {
 			t.Fatal(err)
 		}
+	}
+	if _, err := s.CloseGoal(t.Context(), "closed", "fixture", "human"); err != nil {
+		t.Fatal(err)
 	}
 	ref := graph.TaskRef{GoalID: "ended", ID: "a"}
 	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
@@ -49,8 +53,16 @@ func TestConsoleRowsGoalTasks(t *testing.T) {
 	events := openScreen(t, signals, project, "")
 	base := nextScreen(t, events)
 	snapshot := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
-	if len(snapshot["tasks"].([]any)) != 1 || len(snapshot["goal_tasks"].([]any)) != 2 {
+	if len(snapshot["tasks"].([]any)) != 1 || len(snapshot["goal_tasks"].([]any)) != 3 {
 		t.Fatal(snapshot)
+	}
+	if snapshot["tasks"].([]any)[0].(map[string]any)["project"] != nil {
+		t.Fatal("goal task source stamping changed the snapshot board row", snapshot)
+	}
+	for _, item := range snapshot["goal_tasks"].([]any) {
+		if item.(map[string]any)["project"] != snapshot["project"].(map[string]any)["id"] {
+			t.Fatal("goal task lost its source", item)
+		}
 	}
 	transitionTask(t, s, graph.TaskRef{GoalID: "open", ID: "a"}, graph.Event{Kind: graph.AttemptStarted})
 	signals.change(project, []string{"tasks"})

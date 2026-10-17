@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -265,17 +266,13 @@ func (src *screenSource) currentSnapshot(ctx context.Context, s *store.Store) (c
 		if err != nil {
 			return nil, err
 		}
-		all, err := consoleExecutionSnapshot(ctx, s, src.source.ID)
-		if errors.Is(err, store.ErrExecutionGeneration) {
-			continue
+		tasks := make([]consoleRow, 0, len(data.allTasks))
+		for _, task := range data.allTasks {
+			row := maps.Clone(task)
+			row["project"] = src.source.ID
+			tasks = append(tasks, row)
 		}
-		if err != nil {
-			return nil, err
-		}
-		if !reflect.DeepEqual(all["execution"], data.Execution) {
-			continue
-		}
-		return consoleRow{"goal_tasks": all["tasks"], "project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
+		return consoleRow{"goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
 	}
 	return nil, store.ErrExecutionGeneration
 }
