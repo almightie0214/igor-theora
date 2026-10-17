@@ -781,7 +781,7 @@ func TestConsoleDesignInlineClock(t *testing.T) {
 		}
 	}
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, "#design-thread time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}", ".design-user-row{display:flex;align-items:flex-end;justify-content:flex-end;gap:6px;max-width:100%}")
+	requireConsoleText(t, css, "#design-thread time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}", ".design-user-row{display:flex;align-items:flex-end;justify-content:flex-end;gap:6px;max-width:min(100%,760px)}")
 	if strings.Contains(css, "#design-thread time{display:block") {
 		t.Fatal("clock occupies a separate row")
 	}
@@ -816,7 +816,7 @@ func TestConsoleDesignScreen(t *testing.T) {
 	}
 	js := servedConsoleText(t, h, "/static/design.js")
 	badge := consoleTextSection(t, js, "function chatBadge(", "function chatList(")
-	requireConsoleText(t, badge, "등록됨 G-${c.goal_seq}", "답하는 중", "오류", "${V.esc(label)}")
+	requireConsoleText(t, badge, "등록됨", "답하는 중", "오류", "${V.esc(label)}")
 	requireConsoleText(t, js, "시작하는 중", "엔진이 꺼져 있습니다", "초안 r${c?.revision||0}")
 	requireConsoleText(t, js, `id="design-draft-toggle"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)"`, "theora.design.draft", "aria-expanded", "초안 열기", "초안 닫기")
 	for _, removed := range []string{"비캐시 입력", "사용자 ·", "설계자 ·", ">보내기 (Ctrl+Enter)</button>"} {
@@ -829,7 +829,7 @@ func TestConsoleDesignScreen(t *testing.T) {
 	if strings.Contains(regions, "border-radius") || strings.Contains(regions, "padding:") || strings.Contains(regions, "border:") {
 		t.Fatal(regions)
 	}
-	requireConsoleText(t, css, "grid-template-columns:240px minmax(0,1fr) 305px", ".design-layout.draft-closed", "@media (width < 1000px)", ".design-message{", "max-width:88%", "border-radius:8px", "max-height:140px")
+	requireConsoleText(t, css, "grid-template-columns:240px minmax(0,1fr) 305px", ".design-layout.draft-closed", "@media (width < 1000px)", ".design-message{", "max-width:760px", "border-radius:var(--r-lg)", "max-height:max(72px,40cqh)")
 	for _, path := range []string{"/design/1", "/api/design/1", "/api/design/attachment/1", "/static/design.js", "/design/send", "/design/register"} {
 		if !uiKnownPath(path) {
 			t.Fatal(path)
@@ -912,7 +912,7 @@ func TestConsoleDesignWiring(t *testing.T) {
 	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
 	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
 	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "bindEditor()", "updateContents(root,list,id,engine,valid,position,sameChat)", "watchReading(root,position)")
-	requireConsoleText(t, draw, "event.key==='Enter'&&(event.ctrlKey||!event.shiftKey)", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintFiles();resizeText()", "paintModels();loadModels()")
+	requireConsoleText(t, draw, "event.key==='Enter'&&event.ctrlKey", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintFiles();resizeText()", "paintModels();loadModels()")
 	requireConsoleText(t, d, "get('/api/settings/models')", "get('/api/settings')", "settings.models_shown", "models||settings.models", "data?.turns?.at(-1)?.model", "select.disabled=!selected", "localStorage.getItem('theora.design.draft')", "localStorage.setItem('theora.design.draft'", "Math.max(image.width,image.height)", "longest>2000", "canvas.toBlob", "mime,0.9", "new TextDecoder('utf-8',{fatal:true})", "files.length>=5", "total>10*1048576||text>256*1024", "blob.size>5*1048576")
 	requireConsoleSequence(t, send, "const choice=$('design-model').value,chosenEffort=$('design-effort').value", "const payload={chat,text,mode:", "payload.model=", "effort:chosenEffort", "await adding", "payload.attachments=files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',request.payload)")
 	waiting := consoleTextSection(t, send, "await adding", "post('/design/send',request.payload)")

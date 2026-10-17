@@ -31,12 +31,13 @@ func designQueuePage(t *testing.T, h http.Handler) string {
  const base=` + strconv.Quote(server.URL) + `;
  const network=globalThis.fetch;
  globalThis.fetch=(path,options)=>network(new URL(path,base),options);
- let posts=[],statuses=[],drop=false,reject=false,reloads=0,api,id=0,beforeReload=null;
+ let posts=[],statuses=[],drop=false,reject=false,rejectText=false,reloads=0,api,id=0,beforeReload=null;
  const tick=()=>new Promise(resolve=>setImmediate(resolve));
  const get=async path=>{const r=await fetch(path);assert.equal(r.status,200,path);return r.json();};
  const post=async(path,payload)=>{
   posts.push({path,payload:structuredClone(payload)});
   if(reject){const status=reject===true?409:reject;reject=false;return {status,error:'version conflict'};}
+  if(rejectText){payload={...payload,text:'x'.repeat(32769)};rejectText=false;}
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Origin':'http://localhost:1234'},body:JSON.stringify(payload)});
   const body=await r.json();statuses.push(r.status);
   if(drop){drop=false;assert.equal(r.status,200);throw Error('response lost');}
@@ -125,8 +126,8 @@ func TestConsoleDesignStopRunningView(t *testing.T) {
 			runDesignJS(t, designQueuePage(t, h)+`
   id=`+strconv.FormatInt(first.Chat, 10)+`;location.pathname='/design/'+id;await draw();
   const before=await get('/api/design/'+id);assert.equal(before.chat.current_run,0);assert.equal(before.chat.queue_paused,true);assert.equal(before.turns[0].delivery,'ready');assert.equal(before.turns[2].delivery,'queued');
-  // The DOM fixture does not select the first option natively; reproduce the browser default.
-  document.getElementById('design-mode').value='queue';
+  // The initial timing button keeps queue as its default.
+  document.getElementById('design-queue-mode').onclick();
   setText('explicit restart');await send();assert.equal(statuses.at(-1),200);assert.equal(posts.at(-1).payload.mode,'steer','paused explicit send must outrank the older ready input');
   const after=await get('/api/design/'+id);assert.equal(after.chat.queue_paused,false);assert.equal(after.turns.length,before.turns.length+1);assert.equal(after.turns.at(-1).text,'explicit restart');assert.equal(after.turns.at(-1).delivery,'steer');
   assert.deepEqual(after.turns.slice(0,-1),before.turns,'restart must preserve every existing ready/stopped/queued input');assert.equal(input().value,'');
@@ -162,7 +163,7 @@ func TestConsoleDesignQueueAfterRejectedView(t *testing.T) {
   setText('first');await send();const usedID=posts[0].payload.request_id;
   setText('queue target');await send();const snapshot=await get('/api/design/'+id),q=snapshot.turns.at(-1).id;
   setText('rejected new input');await attach('draft.txt');
-  const uuid=crypto.randomUUID;if(expected===409)crypto.randomUUID=()=>usedID;else document.getElementById('design-mode').value='invalid';
+  const uuid=crypto.randomUUID;if(expected===409)crypto.randomUUID=()=>usedID;else rejectText=true;
   await send();crypto.randomUUID=uuid;assert.equal(posts.at(-1).path,'/design/send');assert.equal(statuses.at(-1),expected,'must receive a real HTTP rejection');
   assert.equal(input().value,'rejected new input');assert.equal(document.getElementById('design-files').children.length,1);
   await action(q,'edit');assert.equal(input().value,'rejected new input','nonempty draft still blocks queue edit');
@@ -172,7 +173,7 @@ func TestConsoleDesignQueueAfterRejectedView(t *testing.T) {
   setText('edited after rejection');await send();assert.equal(posts.at(-1).path,'/design/queue/edit');assert.equal(statuses.at(-1),200);
   assert.equal((await get('/api/design/'+id)).turns.find(t=>t.id===q).text,'edited after rejection');
   // Unlike confirmed rejection, a lost response remains protected even when emptied.
-  document.getElementById('design-mode').value='queue';setText('uncertain input');await attach('unknown.txt');drop=true;await send();const original=structuredClone(posts.at(-1));
+  document.getElementById('design-queue-mode').onclick();setText('uncertain input');await attach('unknown.txt');drop=true;await send();const original=structuredClone(posts.at(-1));
   setText('');document.getElementById('design-files').querySelector('[data-remove-file]').onclick();await action(q,'edit');assert.equal(input().value,'');assert.match(document.getElementById('design-error').textContent,/먼저/);assert.equal(document.getElementById('design-edit-cancel').hidden,true);
   await send();assert.deepEqual(posts.at(-1),original,'unconfirmed input must retain the original retry');
   console.log('queue edit after actual '+expected+': nonempty draft/attachments protected, cleared rejection abandoned, queue edit succeeds, unknown response still protected',process.version,process.platform,process.arch);
@@ -186,16 +187,20 @@ func TestConsoleDesignSteerSendView(t *testing.T) {
 	script = strings.Replace(script, "return {status:200};", `if(path==='/design/send'){
  const input={id:71,text:payload.text,delivery:'steer',edit_version:0,model:payload.model};detail.turns.push(input);return {status:200,chat:7,turn:71,input};}return {status:200};`, 1)
 	runDesignJS(t, script+`
- await draw();const input=document.getElementById('design-text'),mode=document.getElementById('design-mode');
- mode.value='steer';mode.onchange();assert.match(document.getElementById('design-delivery-note').textContent,/현재 단계가 끝나면 반영/);
+ await draw();const input=document.getElementById('design-text');
+  const timing=document.getElementById('design-timing'),queue=document.getElementById('design-queue-mode'),steer=document.getElementById('design-steer-mode');
+  assert.equal(timing.hidden,false);assert.equal(queue.getAttribute('aria-pressed'),'true');assert.equal(steer.getAttribute('aria-pressed'),'false');
+ steer.onclick();assert.equal(steer.getAttribute('aria-pressed'),'true');assert.equal(queue.getAttribute('aria-pressed'),'false');assert.match(document.getElementById('design-delivery-note').textContent,/현재 단계가 끝나면 반영/);
  input.value='새 방향';input.fire('input');input.oninput();
  input.fire('compositionstart');await document.getElementById('design-send').onclick();assert.equal(posts.length,0,'IME click must not send');input.fire('compositionend');
  input.onkeydown({key:'Enter',shiftKey:true,preventDefault(){throw Error('newline submitted');}});assert.equal(posts.length,0);
- input.onkeydown({key:'Enter',shiftKey:false,preventDefault(){}});await tick();
+ input.onkeydown({key:'Enter',preventDefault(){throw Error('Enter must insert newline');}});assert.equal(posts.length,0);
+  input.fire('compositionstart');input.onkeydown({key:'Enter',ctrlKey:true,preventDefault(){throw Error('IME submitted');}});assert.equal(posts.length,0);input.fire('compositionend');
+  input.onkeydown({key:'Enter',ctrlKey:true,preventDefault(){}});await tick();
  assert.equal(posts.length,1);assert.equal(posts[0].path,'/design/send');assert.equal(posts[0].payload.mode,'steer');assert.ok(posts[0].payload.request_id);
  assert.equal(input.value,'');assert.match(root.querySelector('[data-delivery="71"]').textContent,/반영 대기/);assert.doesNotMatch(root.querySelector('[data-delivery="71"]').textContent,/반영됨/);
- mode.value='queue';mode.onchange();assert.equal(posts[0].payload.mode,'steer','next timing never changes the accepted input');
- console.log('steer controls: connected selector, honest safe-boundary description, IME/Shift+Enter guard, Enter send, request id and accepted-not-applied state OK',process.version,process.platform,process.arch);
+ queue.onclick();assert.equal(posts[0].payload.mode,'steer','next timing never changes the accepted input');
+ console.log('steer controls: connected exclusive buttons, honest safe-boundary description, IME/Enter newline guard, Ctrl+Enter send, request id and accepted-not-applied state OK',process.version,process.platform,process.arch);
  `)
 }
 
