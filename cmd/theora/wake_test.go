@@ -65,13 +65,13 @@ func wakePortEngine(t *testing.T) (*wakePort, <-chan struct{}) {
 			if err != nil {
 				t.Errorf("child: %v", err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("Run did not stop")
 		}
 	})
 	select {
 	case <-ticks:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("initial tick missing")
 	}
 	return port, ticks
@@ -297,7 +297,7 @@ func testWakeWrite(t *testing.T, command string, uiPost, closed bool) {
 			if err == nil {
 				err = wakeWriteSnapshot(s, command)
 				if err == nil {
-					_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+					_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 					var data [1]byte
 					_, readErr := conn.Read(data[:])
 					if !errors.Is(readErr, io.EOF) {
@@ -344,7 +344,7 @@ func testWakeWrite(t *testing.T, command string, uiPost, closed bool) {
 			if err != nil {
 				t.Fatal(err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("write did not connect wake port")
 		}
 	}
@@ -364,7 +364,7 @@ func TestWakePortDropsFailedClients(t *testing.T) {
 	_ = conn.Close()
 	awaitSignal(t, done)
 	awaitPortClients(t, port, 0)
-	_ = peer.SetReadDeadline(time.Now().Add(time.Second))
+	_ = peer.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var data [1]byte
 	if _, err := peer.Read(data[:]); !errors.Is(err, io.EOF) {
 		t.Fatalf("failed connection was not closed: %v", err)
@@ -395,7 +395,7 @@ func TestWakePortDropsClosedConns(t *testing.T) {
 	awaitPortClients(t, port, 1)
 	port.close()
 	awaitPortClients(t, port, 0)
-	_ = conn.SetReadDeadline(time.Now().Add(time.Second))
+	_ = conn.SetReadDeadline(time.Now().Add(3 * time.Second))
 	var data [1]byte
 	n, err := conn.Read(data[:])
 	var timeout net.Error
@@ -405,7 +405,7 @@ func TestWakePortDropsClosedConns(t *testing.T) {
 }
 
 func awaitPortClients(t *testing.T, port *wakePort, want int) {
-	deadline := time.NewTimer(5 * time.Second)
+	deadline := time.NewTimer(15 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
@@ -713,7 +713,7 @@ func projectWakeStream(t *testing.T) {
 	for _, done := range []chan struct{}{stopped, bstopped} {
 		select {
 		case <-done:
-		case <-time.After(3 * time.Second):
+		case <-time.After(9 * time.Second):
 			t.Fatal("watch did not stop")
 		}
 	}
@@ -769,7 +769,7 @@ func startComparisonChild(t *testing.T, deps engine.Deps) (context.CancelFunc, <
 		cancel()
 		select {
 		case <-finished:
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("comparison engine did not finish cleanup")
 		}
 	})

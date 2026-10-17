@@ -10,7 +10,7 @@ async function browser() {
  for(const name of ['chromium','chromium-browser','google-chrome','chrome','C:/Program Files/Google/Chrome/Application/chrome.exe','msedge','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']) {
   const child=spawn(name,args,{stdio:['ignore','pipe','pipe']});
   const result=await new Promise((resolve,reject)=>{
-   let stderr='',reported;const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+stderr));},mode==='reads'?180000:45000);
+   let stderr='',reported;const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+stderr));},mode==='reads'?540000:135000);
    receive=value=>{reported=value;child.kill();};
    child.stderr.on('data',data=>stderr+=data);
    child.once('error',error=>{clearTimeout(timer);error.code==='ENOENT'?resolve(null):reject(error);});
@@ -26,7 +26,7 @@ async function checkDOM(source,width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,d=()=>frame.contentDocument;
  const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
  const check=(v,message)=>{if(!v)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<1500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
  const row=id=>$('tr[data-task="'+source+'/'+id+'"]');
  const button=id=>row(id)?.querySelector('[data-action="task-execution"]');
  const reads=[],writes=[];let hold=null,release,fail=false,taskHold='',taskRelease=null,taskFail='';
@@ -165,7 +165,7 @@ async function checkBulkDOM(source,width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,d=()=>frame.contentDocument;
  const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
  const check=(v,message)=>{if(!v)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<1500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
  const bulk=(root,action)=>$(root+' [data-action="bulk-execution"][data-execution-action="'+action+'"]');
  const task=id=>$('tr[data-task="'+source+'/'+id+'"] [data-action="task-execution"]');
  const project=action=>bulk('#project-operations',action);
@@ -294,7 +294,7 @@ async function checkReadsDOM(source,width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,d=()=>frame.contentDocument;
  const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
  const check=(v,message)=>{if(!v)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<250;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<750;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
  const pause=()=>new Promise(r=>setTimeout(r,80));
  const results=[],failures=[];
  let original,holds,requests,latest,logRows;

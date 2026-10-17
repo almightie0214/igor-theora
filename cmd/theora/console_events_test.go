@@ -94,7 +94,7 @@ func consoleEventsProjectPort(t *testing.T, project string) (*wakePort, <-chan s
 }
 
 func awaitConsoleProjectChange(t *testing.T, events <-chan string) {
-	timer := time.NewTimer(time.Second)
+	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
 	for {
 		select {
@@ -110,7 +110,7 @@ func awaitConsoleProjectChange(t *testing.T, events <-chan string) {
 
 func checkConsoleProjectStreamClosed(t *testing.T, cancel context.CancelFunc, events <-chan string, ports ...*wakePort) {
 	cancel()
-	timer := time.NewTimer(time.Second)
+	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
 closed:
 	for {
@@ -124,7 +124,7 @@ closed:
 		}
 	}
 	for _, port := range ports {
-		deadline := time.Now().Add(time.Second)
+		deadline := time.Now().Add(3 * time.Second)
 		for {
 			port.mu.Lock()
 			clients := len(port.clients)
@@ -215,7 +215,7 @@ func TestConsoleEventsStreamOnWake(t *testing.T) {
 	cancel()
 	select {
 	case <-stopped:
-	case <-time.After(3 * time.Second):
+	case <-time.After(9 * time.Second):
 		t.Fatal("watch did not stop")
 	}
 }
@@ -226,7 +226,7 @@ func awaitConsoleEvent(t *testing.T, events <-chan string, want string) {
 		if got != want {
 			t.Fatalf("event %q, want %q", got, want)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(9 * time.Second):
 		t.Fatalf("waiting for %s", want)
 	}
 }

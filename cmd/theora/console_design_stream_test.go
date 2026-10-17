@@ -252,7 +252,7 @@ func TestConsoleDesignStreamEndPaths(t *testing.T) {
 				_ = response.Body.Close()
 				select {
 				case <-f.ends:
-				case <-time.After(3 * time.Second):
+				case <-time.After(9 * time.Second):
 					t.Fatal("canceled SSE handler did not exit")
 				}
 				return

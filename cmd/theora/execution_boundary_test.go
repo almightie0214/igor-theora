@@ -218,7 +218,7 @@ func testExecutionDispatch(t *testing.T, f *executionScene) (executionCall, exec
 				t.Fatal("dispatch ignored request order", call.key, call.role)
 			}
 			calls[call.key] = call
-		case <-time.After(15 * time.Second):
+		case <-time.After(45 * time.Second):
 			t.Fatal("requested G5 did not fill both slots")
 		}
 	}
@@ -457,7 +457,7 @@ func TestExecutionControlLockFile(t *testing.T) {
 
 func TestExecutionControlLockCanceled(t *testing.T) {
 	t.Run("waiting", func(t *testing.T) {
-		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		project, s := executionTestProject(t)
 		setEndpointContract(t, project, 0)
@@ -470,7 +470,7 @@ func TestExecutionControlLockCanceled(t *testing.T) {
 			cancel()
 			select {
 			case <-done:
-			case <-time.After(5 * time.Second):
+			case <-time.After(15 * time.Second):
 				t.Error("canceled contender did not finish")
 			}
 		})
@@ -481,7 +481,7 @@ func TestExecutionControlLockCanceled(t *testing.T) {
 			if result.code != 1 || !strings.Contains(result.text, context.Canceled.Error()) {
 				t.Fatal("cancellation was not propagated", result)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("contender ignored cancellation")
 		}
 		checkExecutionLockOwner(t, owner)

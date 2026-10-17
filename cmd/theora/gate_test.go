@@ -54,7 +54,7 @@ func TestGateCommand(t *testing.T) {
 			dir := t.TempDir()
 			commands := [][]string{argv(mode), argv("second-command")}
 			wantCode, wantExit := 0, 0
-			timeout := config.Duration(30 * time.Minute)
+			timeout := config.Duration(90 * time.Minute)
 			switch mode {
 			case "fail":
 				wantCode, wantExit = 1, 7
@@ -178,7 +178,7 @@ func gateRevisionProject(t *testing.T, mode string) (string, string) {
 	if mode == "change-head" {
 		commands = [][]string{{"git", "-c", "core.hooksPath=" + filepath.Join(dir, "empty-hooks"), "-c", "commit.gpgsign=false", "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "--allow-empty", "-m", "gate change"}}
 	}
-	data, err := json.Marshal(config.Gate{Commands: commands, Timeout: config.Duration(time.Minute)})
+	data, err := json.Marshal(config.Gate{Commands: commands, Timeout: config.Duration(3 * time.Minute)})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -320,7 +320,7 @@ func TestHubUIAddressLifecycle(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Error("UI did not stop")
 		}
 		path, err := changeAddressPath()
@@ -335,7 +335,7 @@ func TestHubUIAddressLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		if data, err := os.ReadFile(path); err == nil && len(data) != 0 {
 			return

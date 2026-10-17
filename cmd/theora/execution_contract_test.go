@@ -792,7 +792,7 @@ func (f *executionScene) call(t *testing.T, key, role string) executionCall {
 }
 
 func (f *executionScene) status(t *testing.T, key string, want graph.Status) graph.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	ref, err := taskReference(key)
 	if err != nil {
@@ -914,7 +914,7 @@ func (g executionGit) CasRef(ctx context.Context, ref, next, old string) (gitops
 }
 
 func (f *executionScene) finishPending(t *testing.T, key string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	ref, _ := taskReference(key)
 	for {

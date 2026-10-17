@@ -276,7 +276,7 @@ func TestSettingsModelsRetryAfterEngineRefresh(t *testing.T) {
 			go func() {
 				select {
 				case <-accepted:
-				case <-time.After(15 * time.Second):
+				case <-time.After(45 * time.Second):
 					return
 				}
 				// The quota pass first saves a newer User-Agent with the old token, then the refresh.

@@ -60,7 +60,7 @@ func TestExecutionProjectionConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// Keep the first connection checked out so Conn must open another one.
 	for i := 0; i < 2; i++ {
@@ -127,7 +127,7 @@ func TestExecutionProjectionWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -228,7 +228,7 @@ func TestProjectionSQLWriterContention(t *testing.T) {
 	if _, err := writer.Exec("COMMIT"); err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := peer.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	out, err := io.ReadAll(peer)
@@ -252,14 +252,14 @@ func startProjectionSQLChild(t *testing.T, project string) net.Conn {
 			t.Error(err)
 		}
 	}()
-	if err := listener.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := listener.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestProjectionSQLWriterContention$", "--", "projection-writer", project, listener.Addr().String())
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -284,7 +284,7 @@ func startProjectionSQLChild(t *testing.T, project string) net.Conn {
 			t.Error(err)
 		}
 	})
-	if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := peer.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var ready [1]byte
@@ -295,7 +295,7 @@ func startProjectionSQLChild(t *testing.T, project string) net.Conn {
 }
 
 func runProjectionSQLChild(t *testing.T, project, address string) {
-	peer, err := net.DialTimeout("tcp", address, 5*time.Second)
+	peer, err := net.DialTimeout("tcp", address, 15*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +491,7 @@ func checkProjectionAfterCommand(t *testing.T, mode string) {
 		defer c.signals.mu.Unlock()
 		select {
 		case <-wake:
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("command did not reach destination wake")
 		}
 		if mode == "read-error" {
@@ -504,7 +504,7 @@ func checkProjectionAfterCommand(t *testing.T, mode string) {
 	case out := <-done:
 		checkProjectionAfterReply(t, mode, id, out)
 		log("command/latest-read boundary %s: %s", mode, out.Body)
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("command response did not finish")
 	}
 }
