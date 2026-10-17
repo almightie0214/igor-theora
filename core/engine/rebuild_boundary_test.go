@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -236,6 +237,7 @@ func TestRebuildPendingUnknownDiffWaits(t *testing.T) {
 		t.Fatal("unknown diff lost pending binary or launched build")
 	}
 	f.e.deps.Git = f.git
+	f.clock.advance(time.Minute)
 	switchBuild(t, f)
 }
 

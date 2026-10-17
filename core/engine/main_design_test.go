@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -291,6 +292,7 @@ func TestDesignAckLostAfterFileEdit(t *testing.T) {
 	f.moveMain("HEAD")
 	head := f.remoteHead()
 	f.e.deps.Git = f.git
+	f.clock.advance(time.Minute)
 	if _, err := f.e.syncGoalDesigns(f.ctx); err != nil {
 		t.Fatal(err)
 	}

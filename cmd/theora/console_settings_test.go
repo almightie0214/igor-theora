@@ -70,7 +70,7 @@ func settingsBudgetView(t *testing.T, h http.Handler, limits map[string]int) {
 		t.Fatal("budget and limits cards not wired to settings")
 	}
 	input := consoleTextSection(t, asset, "export function limitsCard(", "export function settings(")
-	requireConsoleSequence(t, input, "max_parallel_tasks", `type="number" min="1" max="16" step="1" required`, "limits?.max_parallel_tasks", "actionButton('저장','settings-limits')")
+	requireConsoleSequence(t, input, "max_parallel_tasks", `type="number" min="1" max="16" step="1" required`, "limits?.max_parallel_tasks", `data-save="limits" role="status"`)
 	card := consoleTextSection(t, asset, "export function budgetCard(", "export function limitsCard(")
 	requireConsoleSequence(t, card, "if (!budget || budget.error)", "esc(budget?.error", "const items=", "const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit", "rate>=90?'warning':''", "esc(limit)", "esc(measured)", "rate.toFixed(1)", "esc(budget.root)")
 	for key := range limits {

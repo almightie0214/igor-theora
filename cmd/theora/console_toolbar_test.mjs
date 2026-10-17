@@ -66,6 +66,10 @@ assert.equal($('page-summary').parent,$('toolbar-right'));assert.match($('page-s
 for(const id of ['project-filter','search'])assert.equal($(id).hidden,true);
 await move('/compare');toolbar();assert.equal($('page-tools').parent,$('toolbar-right'));
 assert.ok($('page-tools').querySelector('[data-action="compare-new"]'));assert.equal($('content').querySelector('[data-action="compare-new"]'),null);
+const compareOpener=$('page-tools').querySelector('[data-action="compare-new"]');
+await run('refresh()');await flush();
+assert.equal($('page-tools').querySelector('[data-action="compare-new"]')===compareOpener,true,'background compare refresh must retain dialog opener');
+assert.equal($('page-tools').contains(compareOpener),true);
 for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
 await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
 console.log('PASS page toolbar: actual route rendering, left/right controls on five screens, hidden design/settings/report, plain board/done titles, selected-project name only in option text, auto-start title, refresh and route round-trip');

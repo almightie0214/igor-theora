@@ -143,12 +143,12 @@ func TestConsoleProviderCreditsWriteError(t *testing.T) {
 
 func checkCreditsAssets(t *testing.T, views, js string) {
 	row := consoleTextSection(t, views, "export function accountRow", "export function accountDetail")
-	requireConsoleText(t, row, `<input type="checkbox" data-credits="${esc(a.key)}" ${credits[a.key]?'checked':''}>`, "한도 뒤 크레딧")
+	requireConsoleText(t, row, `data-credits="${esc(a.key)}" aria-pressed="${!!credits[a.key]}"`, "한도 뒤 크레딧")
 	cells := consoleTextSection(t, views, "const quotaSkipChip", "const projectProgress")
 	requireConsoleText(t, cells, "w.used_percent>=100", "Date.parse(w.resets_at)>Date.now()", "credits?.[q.key] && q.credit_state!=='none'",
 		">크레딧</span>", ">건너뜀</span>", "export function quotaCells(q,credits)", "${quotaSkipChip(q,w,credits)}")
 	requireConsoleText(t, js, "V.quotaCells(q,state.settings?.credits)",
-		"input.matches('[data-credits]')", "post('/provider/credits',{account,allow})", "input.checked=!allow")
+		"input.matches('[data-credits]')", "'/provider/credits'", "autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge')", "settingsError(kind,error.message)")
 }
 
 func TestConsoleAccountTable(t *testing.T) {

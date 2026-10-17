@@ -65,7 +65,7 @@ func (e *Engine) writeDigest(ctx context.Context, batch curatorBatch, text strin
 		return err
 	}
 	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
+	defer e.unlockMerge()
 	if err := ctx.Err(); err != nil {
 		return err
 	}

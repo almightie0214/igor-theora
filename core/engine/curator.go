@@ -51,7 +51,7 @@ func (e *Engine) checkCurator(ctx context.Context) error {
 		return nil
 	}
 	batch, err := e.curatorInput(ctx)
-	e.mergeMu.Unlock()
+	e.unlockMerge()
 	if err != nil {
 		e.deps.Logger.Warn("curator input unavailable", "stage", "curate", "reason", err.Error())
 		return nil

@@ -18,9 +18,10 @@ func TestConsoleNavigateRoleInheritance(t *testing.T) {
 	t.Parallel()
 	js := navScript(t)
 	send := consoleTextSection(t, js, "async function sendSettings(", "function settingsError(")
-	requireConsoleSequence(t, send, "const payload=kind==='roles'?{roles:readRoles()}", "await post('/settings/'+kind,{revision:state.settings.revision,...payload})", "if(result.status===200)")
+	requireConsoleSequence(t, js, "function settingsPayload(kind)", "if(kind==='roles')return {roles:readRoles()}", "state.settings.roles=payload.roles")
+	requireConsoleSequence(t, send, "const payload=state.saveDrafts.get(kind)", "await post(path,['roles','retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload)", "if(result.status===200)")
 	success := consoleTextSection(t, send, "if(result.status===200)", "else if(result.status===409)")
-	requireConsoleSequence(t, success, "if(kind==='roles') {", "state.settings.roles=payload.roles", "for(const [name,parent] of Object.entries(state.settings.roles_inherited||{}))", "if(JSON.stringify(payload.roles[name])!==JSON.stringify(payload.roles[parent]))delete state.settings.roles_inherited[name]", "node.textContent='저장됨 '")
+	requireConsoleSequence(t, success, "if(kind==='roles') {", "for(const [name,parent] of Object.entries(state.settings.roles_inherited||{}))", "if(JSON.stringify(payload.roles[name])!==JSON.stringify(payload.roles[parent]))delete state.settings.roles_inherited[name]", "saveMark(kind,'saved')")
 	if strings.Contains(success, "dataset.edited") || strings.Count(js, "delete state.settings.roles_inherited[name]") != 1 {
 		t.Fatal("saved inheritance must follow the accepted payload, not later DOM edits")
 	}
