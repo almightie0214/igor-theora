@@ -138,15 +138,23 @@ func (e *Engine) syncGoalDesigns(ctx context.Context) (bool, error) {
 			if err := e.deps.Store.SetGoalDesignPublished(ctx, card.ID, card.Design, ""); err != nil {
 				return false, err
 			}
+			e.retryMu.Lock()
+			delete(e.retryAt, "design/"+card.ID)
+			e.retryMu.Unlock()
 			continue
 		}
-		if !e.mergeMu.TryLock() {
+		if !e.retryReady("design/"+card.ID) || !e.mergeMu.TryLock() {
 			continue
 		}
 		err := e.publishGoalDesign(ctx, card, hash)
-		e.mergeMu.Unlock()
+		e.unlockMerge()
 		if err != nil {
+			e.retryLater("design/" + card.ID)
 			e.deps.Logger.Warn("design publication failed", "goal", card.ID, "stage", "design", "exit_code", pushExitCode(err))
+		} else {
+			e.retryMu.Lock()
+			delete(e.retryAt, "design/"+card.ID)
+			e.retryMu.Unlock()
 		}
 		if ctx.Err() != nil {
 			return false, ctx.Err()

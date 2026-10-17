@@ -179,6 +179,7 @@ func (e *Engine) syncCards(ctx context.Context, ids []string) error {
 			}
 			e.cardRetry[id] = e.deps.Clock.Now().Add(5 * time.Minute)
 			e.cardMu.Unlock()
+			e.wakeInRun(5 * time.Minute)
 		}
 	}
 	return nil

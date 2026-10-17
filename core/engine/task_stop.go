@@ -161,7 +161,7 @@ func (e *Engine) closeStoppedMerge(ctx context.Context, run store.Run) error {
 
 func (e *Engine) checkStoppedPublication(ctx context.Context, task graph.Task, run store.Run, validated []mergeValidated) (string, error) {
 	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
+	defer e.unlockMerge()
 	remote, err := e.mainRemote(ctx)
 	if err == nil {
 		_, err = e.refreshMergeMain(ctx, remote)

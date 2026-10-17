@@ -51,6 +51,36 @@ func (e *Engine) retroHistory(ctx context.Context) ([]RetroRun, []store.Run, err
 	return history, runs, nil
 }
 
+func (e *Engine) planRetroWake(ctx context.Context) error {
+	s := e.settings()
+	var next time.Time
+	if s.Roles.Retro.Provider != "" && s.Retro.Every != "off" {
+		history, _, err := e.retroHistory(ctx)
+		if err != nil {
+			return err
+		}
+		every, at := s.Retro.Every, s.Retro.At
+		if every == "" {
+			every, at = "1d", "09:00"
+		}
+		_, next, _ = retroPlan(e.deps.Clock.Now(), history, every, at, time.Local)
+		// A due or running slot needs no timer: admission or completion owns it.
+		if !next.After(e.deps.Clock.Now()) {
+			next = time.Time{}
+		}
+	}
+	if !next.Equal(e.retroWake) {
+		if e.retroCancel != nil {
+			e.retroCancel()
+		}
+		e.retroWake, e.retroCancel = next, nil
+		if !next.IsZero() {
+			e.retroCancel = e.wakeInRun(next.Sub(e.deps.Clock.Now()))
+		}
+	}
+	return nil
+}
+
 func (e *Engine) startRetro(ctx context.Context) error {
 	s := e.settings()
 	if e.retro != nil || s.Roles.Retro.Provider == "" || !e.canStart() || !e.ctl.ancillary() {
