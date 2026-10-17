@@ -31,7 +31,7 @@
 4. SSE 스트림이 열리면 첫 이벤트로 그 스트림이 구독한 출처들의 기준 데이터(`base`: 스냅샷·보드 행)를 보내고, 그 뒤 3의 이벤트를 순서대로 보낸다. 브라우저는 `base`로 상태를 바꾸고 `rows`·`log`를 그 자리에 반영하며, 이 때문에 보드·머리·로그를 다시 읽지 않는다. `base`를 받으면(처음 열 때와 다시 붙을 때) 열린 Task 로그(`after` 이후)와 보이는 비-push 패널을 한 번 다시 읽어 끊긴 동안의 변경을 메운다. `tables`는 보이는 패널의 표 목록(§2 `browser-board`의 표)과 겹칠 때만 그 패널 하나를 다시 읽는다.
 5. `consoleTasks`는 Goal·Task 수와 상관없이 정해진 횟수의 쿼리로 지금과 같은 행을 만든다. 읽기 도중 실행 세대가 바뀌면 읽기 쪽이 다시 읽는다(최대 3회) — 출처별 보드 읽기는 `partial`로 바꾸기 전에 다시 읽는다.
 6. `POST /execution` 응답은 접수 여부·세대·control만 담고 스냅샷을 계산하지 않는다. 바뀐 행은 3·4로 온다.
-7. 주기 폴링이 없다: UI 감시 60초 강제 갱신, 브라우저 60초 갱신, 설계 스트림 150ms 폴링, 설계 진행 로그 2초 폴링, UI 자기 교체 5초 확인. 엔진 연결의 10초 재접속(엔진 켜짐·꺼짐 표시용)만 남는다. 엔진 tick 끝 개행은 이 Goal에서 그대로 둔다 (옛 UI가 착륙 사이에 쓰므로). UI는 그 개행이 올 때마다 그 출처를 다시 만들어 비교한다 (옛 판본 보조: 옛 판본 엔진·부모의 알림 없는 쓰기를 메운다. 바뀐 것이 없으면 아무것도 보내지 않으므로 브라우저는 다시 읽지 않는다). 엔진 연결이 붙거나 끊길 때도 그 출처를 한 번 다시 만든다. tick·개행·옛 판본 보조는 후속 Goal tick-free-engine이 함께 지운다.
+7. 주기 폴링이 없다: UI 감시 60초 강제 갱신, 브라우저 60초 갱신, 설계 스트림 150ms 폴링, 설계 진행 로그 2초 폴링, UI 자기 교체 5초 확인. 엔진 연결의 10초 재접속(엔진 켜짐·꺼짐 표시용)만 남는다. 엔진 tick 끝 개행은 이 Goal에서 그대로 두지만(교체 전 옛 UI가 쓴다) 새 UI는 쓰지 않는다. 엔진 연결이 붙거나 끊길 때는 엔진 켜짐·꺼짐이 바뀐 것이므로 그 출처를 한 번 다시 만든다. tick과 개행은 후속 Goal tick-free-engine이 지운다.
 
 **범위 밖.** 엔진 tick 자체와 `tick_interval`, `port.tick` (후속 Goal tick-free-engine). gate 명령 실행 중 출력. Telegram 알림 주기.
 
@@ -103,8 +103,8 @@ brief — 왜: 보드 한 번 읽기에 Goal·Task마다 쿼리 1,700회 가까�
 - DB 밖 상태 변경도 같은 허브 처리 함수로 넣는다: 받은편지함 숨김 파일 쓰기(`console_inbox.go`)는 `inbox.hidden`, 비동기 로그인 완료·실패(`console_provider.go`)는 `login`.
 - `run.state` 쓰기: 엔진 `writeRunState`와 부모 `writeParentState`가 성공한 뒤 같은 알림을 표 이름 `"run.state"`로 보낸다 (엔진은 `Deps`에 넘긴 함수로).
 - 허브 처리 함수는 이 Task에서는 `publish(1)`이다 (브라우저 동작은 지금과 같고 tick 대신 실제 변경에 반응한다). 다섯 곳의 `c.signals.publish(1)`은 허브 처리 함수로 대신한다 (Store 커밋으로 이미 알려지는 곳은 지우고, DB 밖 변경은 위 이름으로).
-- 엔진 연결(`watchTicks`): 연결이 붙거나 끊길 때 그 출처를 허브 처리 함수에 넣는다 (부모의 종료 이유는 자식 연결 끊김과 함께 온다). 받은 바이트(tick 끝 개행)마다 그 출처를 허브 처리 함수에 넣는다 (옛 판본 보조: 옛 판본 엔진·부모가 알림 없이 쓴 것을 메운다. 이 Task에서는 `changed`가 되고, `screen-rows`부터는 비교해 바뀐 것만 보낸다). 엔진 tick 끝 개행은 그대로 둔다 (옛 UI용). tick-free-engine `no-tick`이 개행과 보조를 지운다.
-- DESIGN §17.8·§17.11에 변경 줄 형식, 주소 파일, 옛 판본 보조와 그 제거 시점을 적는다.
+- 엔진 연결(`watchTicks`): 연결이 붙거나 끊길 때 그 출처를 허브 처리 함수에 넣는다 (엔진 켜짐·꺼짐 변화). 받은 바이트는 읽고 버린다. 엔진 tick 끝 개행은 그대로 둔다 (교체 전 옛 UI용, tick-free-engine `no-tick`이 지운다).
+- DESIGN §17.8·§17.11에 변경 줄 형식과 주소 파일을 적는다.
 - production 약 180줄. 전체 검사는 gate가 한다. implementer는 `go test ./cmd/theora -run 'Hub|UIEvents|Events|Signals|Wake|Child' -count=1`만 돌린다.
 
 완료 조건 테스트 (`cmd/theora/change_hub_test.go`, 새):
@@ -114,12 +114,12 @@ brief — 왜: 보드 한 번 읽기에 Goal·Task마다 쿼리 1,700회 가까�
 - `TestHubAddressFileLifecycle`: UI가 시작하면 주소 파일을 쓰고, 종료하면 지운다. 다른 UI가 쓴 주소는 지우지 않는다.
 - `TestHubProjectAdd`: UI가 떠 있을 때 `theora project add`로 새 프로젝트를 등록하면 UI가 출처 목록을 다시 읽고, 그 프로젝트의 CLI 쓰기를 받는다.
 - `TestHubNonDBSignals`: 받은편지함 숨김과 로그인 완료가 허브 처리 함수를 부른다.
-- `TestUIEventsOnEngineConnection`: tick 개행 하나에 그 출처의 허브 처리 한 번(옛 판본 보조), 엔진 연결 끊김에 한 번. 개행이 바이트마다 여러 번 처리되지 않는다 (지금 `consoleWakeRead`는 바이트마다 처리한다).
+- `TestUIEventsOnEngineConnection`: tick 개행으로는 허브 처리가 없고(지금 `consoleWakeRead`는 바이트마다 `changed`를 낸다), 엔진 연결이 붙을 때와 끊길 때 그 출처의 허브 처리가 한 번씩 있다.
 
 변경 허용 경로: `cmd/theora/main.go`, `cmd/theora/ui_lifecycle.go`, `cmd/theora/console_events.go`, `cmd/theora/console_projects.go`, `cmd/theora/change_hub.go`(새), `cmd/theora/change_hub_test.go`(새), `cmd/theora/state.go`, `cmd/theora/run.go`, `cmd/theora/child_signals.go`, `cmd/theora/project.go`, `cmd/theora/console_write.go`, `cmd/theora/console_execution.go`, `cmd/theora/console_lifecycle.go`, `cmd/theora/console_provider.go`, `cmd/theora/console_inbox.go`, `core/engine/run_state.go`, `core/engine/types.go`, `docs/core/design/17-08-wake.md`, `docs/core/design/17-11-console.md`.
 touches: `cmd/theora/main.go`, `cmd/theora/ui_lifecycle.go`, `cmd/theora/console_events.go`, `cmd/theora/change_hub.go`, `cmd/theora/state.go`, `core/engine/run_state.go`. deps: `commit-notice`.
 
-brief — 왜: 화면 신호가 엔진 tick 끝 개행이라 바뀐 것이 없어도 오고, 엔진을 거치지 않는 쓰기(엔진이 꺼진 동안의 CLI, 부모)는 화면에 닿지 않는다. 무엇을: 어느 프로세스든 커밋·`run.state` 쓰기를 UI 서버에 바로 알린다. 어떻게: UI가 변경 포트를 열고 `~/.theora/ui-changes.addr`에 주소를 쓰며, 모든 프로세스가 Store 커밋 알림으로 그 주소에 한 줄을 보낸다. 옛 판본 엔진은 tick 개행으로 보조한다.
+brief — 왜: 화면 신호가 엔진 tick 끝 개행이라 바뀐 것이 없어도 오고, 엔진을 거치지 않는 쓰기(엔진이 꺼진 동안의 CLI, 부모)는 화면에 닿지 않는다. 무엇을: 어느 프로세스든 커밋·`run.state` 쓰기를 UI 서버에 바로 알린다. 어떻게: UI가 변경 포트를 열고 `~/.theora/ui-changes.addr`에 주소를 쓰며, 모든 프로세스가 Store 커밋 알림으로 그 주소에 한 줄을 보낸다.
 
 ### screen-rows — UI 서버가 기준 데이터·바뀐 행·로그 줄·표 이름을 SSE로 보낸다
 
@@ -157,7 +157,7 @@ brief — 왜: 브라우저가 알림마다 전체를 다시 읽지 않으려면
 - 외부 출처 구독(`syncPolling`)은 보드·프로젝트 화면뿐 아니라 완료 화면이 외부 출처를 보일 때도 그 출처를 구독한다.
 - `base`를 받으면(처음·다시 붙을 때) 열린 Task 로그를 `state.after` 이후로 한 번 읽고 보이는 비-push 패널을 한 번 다시 읽는다.
 - `tables`: 보이는 패널마다 표 목록을 하나의 고정 표로 둔다 — Task 상세 brief·run 목록·관련 파일(`tasks`·`runs`·`events`), Goal 설계·spec(`goals`·`tasks`), 사용량 쿼터(`quotas`·`login`), 설계 채팅 목록·턴·큐(`design_chats`·`design_turns`·`design_attachments`·`runs`), 완료 페이지(`tasks`·`goals`·`runs`), 사용량 페이지(`runs`·`model_usage`·`judge_usage`), 받은편지함(`inbox.hidden`), 비교 목록·보고서(`goals`·`tasks`·`runs`·`task_edges`·`events`). 겹치는 패널 하나만 지금의 읽기 함수로 다시 읽는다.
-- spec 전제: 이 Task는 운영 세션이 모든 프로젝트의 `theora run` 부모·자식이 `change-hub` 이후 판본임을 확인한 뒤에만 시작한다. 확인은 각 프로젝트 `.theora/data/run.state`의 `parent.binary_revision`(부모)과 최상위 `binary_revision`(자식)이 `change-hub`의 병합 commit을 포함하는지 `git merge-base --is-ancestor <change-hub merged_commit> <revision>`(exit 0)으로 보고, 그 원문을 `docs/core/acceptance/screen-push-evidence.md`에 적는다 (`theora status`는 부모 코드가 바뀐 경우에만 부모 판본을 보이므로 쓰지 않는다) (옛 판본 부모의 종료 기록과 옛 판본 자식의 비-push 표 변경은 알림이 없어, 브라우저의 전체 다시 읽기를 지우기 전에 옛 판본이 없어야 한다). Goal 시작은 `screen-rows`까지만 선택하고, 이 Task와 `browser-log`는 확인 뒤 운영 세션이 시작한다. implementer는 이 확인을 대신하지 않는다.
+- spec 전제: `change-hub`가 착륙하면 운영 세션이 UI와 각 프로젝트의 `theora run` 부모를 한 번 다시 띄워 새 판본으로 맞춘다 (옛 판본 프로세스는 알림을 보내지 않는다). 이 Task는 운영 세션이 모든 프로젝트의 `theora run` 부모·자식이 `change-hub` 이후 판본임을 확인한 뒤에만 시작한다. 확인은 각 프로젝트 `.theora/data/run.state`의 `parent.binary_revision`(부모)과 최상위 `binary_revision`(자식)이 `change-hub`의 병합 commit을 포함하는지 `git merge-base --is-ancestor <change-hub merged_commit> <revision>`(exit 0)으로 보고, 그 원문을 `docs/core/acceptance/screen-push-evidence.md`에 적는다 (`theora status`는 부모 코드가 바뀐 경우에만 부모 판본을 보이므로 쓰지 않는다) (옛 판본 부모의 종료 기록과 옛 판본 자식의 비-push 표 변경은 알림이 없어, 브라우저의 전체 다시 읽기를 지우기 전에 옛 판본이 없어야 한다). Goal 시작은 `screen-rows`까지만 선택하고, 이 Task와 `browser-log`는 확인 뒤 운영 세션이 시작한다. implementer는 이 확인을 대신하지 않는다.
 - `changed`에 따른 전체 다시 읽기, 브라우저 60초 갱신(`syncPolling`의 `setInterval(refreshSignal,60000)`), UI 감시 60초 강제 갱신을 지운다. 서버는 `changed`를 더는 보내지 않는다 (`screen-rows`가 함께 보내던 것). 처음 열 때와 다시 붙을 때는 `base`를 쓰고 따로 전체를 읽지 않는다.
 - `/execution` 응답은 `project`·`scope`·`action`·`target`·`accepted`·`generation`·`control`·오류만 담고 스냅샷을 계산하지 않는다. `execution.js`는 세대만 반영하고 행은 `rows`로 받는다.
 - production 약 220줄(JS 대부분). 전체 검사는 gate가 한다. implementer는 `go test ./cmd/theora -run 'Console|Execution|Done|Engine|Rows' -count=1`만 돌린다 (`.mjs`는 이 Go 테스트들이 띄운다).
@@ -195,6 +195,6 @@ brief — 왜: 설계 진행 로그는 2초, 설계 스트림은 150ms, UI 교�
 ## 3. 설계 리뷰 네 질문
 
 1. 엔진 밖 행위자: 사람이 DB를 직접 고치거나 theora 밖 도구가 쓰면 알림이 없다. 브라우저를 다시 열면(`base`) 보인다. UI가 꺼져 있으면 알림은 버려지고, UI가 켜지면 브라우저가 `base`를 받는다.
-2. 엔진 자기 수정: 착륙마다 재빌드된다. 엔진 tick 끝 개행을 이 Goal에서 남겨 두므로, 옛 UI(교체 전)는 지금처럼 tick으로 갱신된다. 새 UI는 허브 알림을 받는다. 옛 판본 엔진·부모(다른 프로젝트 포함)의 알림 없는 쓰기는 tick 개행마다 그 출처를 다시 만들어 비교하는 옛 판본 보조가 메운다 (변경마다 출처 스냅샷 전체를 비교하므로 놓친 알림은 다음 비교가 메운다). 후속 Goal tick-free-engine의 `no-tick`이 tick과 보조를 함께 지우기 전에 운영 세션이 각 프로젝트의 `theora run` 부모·자식 판본을 `theora status`로 확인하고, 옛 판본이면 사람이 부모를 다시 띄운다. 각 Task는 화면이 계속 갱신되는 상태로 끝난다: `change-hub`까지는 `changed` → 전체 읽기, `screen-rows`는 `changed`를 함께 보내고, `browser-board`에서 바꾼다.
+2. 엔진 자기 수정: 착륙마다 재빌드된다. 엔진 tick 끝 개행을 이 Goal에서 남겨 두므로, 옛 UI(교체 전)는 지금처럼 tick으로 갱신된다. 새 UI는 허브 알림만 쓴다. 옛 판본 프로세스(아직 다시 띄우지 않은 부모, 다른 프로젝트 엔진)는 알림을 보내지 않으므로, `change-hub` 착륙 직후 운영 세션이 UI와 부모들을 한 번 다시 띄우고 판본을 확인한 뒤에 `browser-board`를 시작한다 (그 사이 놓친 변경은 변경마다 출처 스냅샷 전체를 비교하므로 다음 알림이 메운다). 각 Task는 화면이 계속 갱신되는 상태로 끝난다: `change-hub`까지는 `changed` → 전체 읽기, `screen-rows`는 `changed`를 함께 보내고, `browser-board`에서 바꾼다.
 3. 전환: DB·설정은 그대로다. 새 파일 `~/.theora/ui-changes.addr`만 생긴다.
 4. 다른 Goal: G-193 console-standard의 남은 Task(`settings-controls`·`design-chat`·`standard-sweep`·goal-review)가 `console.js`·`views.js`·`design.js`·`console.css`를 touches로 가진다. `browser-board`·`browser-log`가 `console.js`·`design.js`를 touches에 넣어 파일 대기가 순서를 정한다. G-196/G-197 goal-review와 겹치는 파일은 없다. 후속 tick-free-engine의 `no-tick`은 tick과 `port.tick`을 함께 지우며 이 Goal의 `change-hub`에 의존한다.
