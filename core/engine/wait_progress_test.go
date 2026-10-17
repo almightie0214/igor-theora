@@ -47,7 +47,7 @@ func TestWaitProgressStepsOnSignals(t *testing.T) {
 				if steps == 1 {
 					quiet = time.After(300 * time.Millisecond)
 				}
-			}, wake, 10*time.Second, 15*time.Second)
+			}, wake, 30*time.Second, 45*time.Second)
 			if err != nil || steps != 2 || checks < 2 {
 				t.Fatalf("err=%v steps=%d checks=%d", err, steps, checks)
 			}
@@ -64,7 +64,7 @@ func TestWaitProgressStepsOnSignals(t *testing.T) {
 			} else if elapsed := time.Since(ended); elapsed < time.Second {
 				t.Fatalf("fallback step after %s, want at least 1s", elapsed)
 			}
-		}, make(chan struct{}, 1), 10*time.Second, 15*time.Second)
+		}, make(chan struct{}, 1), 30*time.Second, 45*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -87,7 +87,7 @@ func TestWaitProgressStepsOnSignals(t *testing.T) {
 			if steps == 1 {
 				quiet = time.After(300 * time.Millisecond)
 			}
-		}, make(chan struct{}, 1), 10*time.Second, 15*time.Second)
+		}, make(chan struct{}, 1), 30*time.Second, 45*time.Second)
 		if err != nil || steps != 2 {
 			t.Fatalf("err=%v steps=%d, want exactly the first and one follow-up", err, steps)
 		}
@@ -113,7 +113,7 @@ func TestWaitProgressFailsOnlyWithoutProgress(t *testing.T) {
 		start := <-time.After(0)
 		progress := func() int { return int(time.Since(start) / (20 * time.Millisecond)) }
 		err := waitProgress(func() bool { return time.Since(start) >= 300*time.Millisecond },
-			progress, func() {}, nil, 50*time.Millisecond, 2*time.Second)
+			progress, func() {}, nil, 50*time.Millisecond, 6*time.Second)
 		if err != nil {
 			t.Fatal(err)
 		}

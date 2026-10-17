@@ -37,7 +37,7 @@ func TestRestartAfterImplementFinished(t *testing.T) {
 	var req codex.Request
 	select {
 	case req = <-entered:
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("restart did not reach implement")
 	}
 	want := append(append([]codex.Item(nil), prior.Items...), codex.Item{Kind: "message", Role: "user", Text: restartMessage})

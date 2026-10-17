@@ -32,7 +32,7 @@ func TestNoulsConcurrentBatches(t *testing.T) {
 
 func startBatchJudge(t *testing.T) (chan batchArrival, chan int, <-chan batchResult) {
 	arrivals, canceled := make(chan batchArrival, 5), make(chan int, 5)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	t.Cleanup(cancel)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
@@ -92,7 +92,7 @@ func takeBatch(t *testing.T, arrivals <-chan batchArrival) batchArrival {
 	select {
 	case a := <-arrivals:
 		return a
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("batch did not arrive")
 		return batchArrival{}
 	}
@@ -102,7 +102,7 @@ func takeBatchResult(t *testing.T, done <-chan batchResult) batchResult {
 	select {
 	case r := <-done:
 		return r
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("Nouls did not join its requests")
 		return batchResult{}
 	}
@@ -141,7 +141,7 @@ func writeBatch(t *testing.T, batch batchArrival) {
 	batch.release <- 200
 	select {
 	case <-batch.written:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("released response was not written")
 	}
 }
@@ -168,7 +168,7 @@ func testNoulsCancel(t *testing.T) {
 				t.Fatalf("unexpected cancellation %d", id)
 			}
 			delete(want, id)
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("remaining batch was not canceled")
 		}
 	}

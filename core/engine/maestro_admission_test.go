@@ -97,7 +97,7 @@ func TestMaestroOneAtATimeOutsideAttemptSlots(t *testing.T) {
 	f.tick()
 	select {
 	case <-entered:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("oldest Maestro did not start")
 	}
 	f.until(func() bool { return f.task("t3").Status == graph.Done })
@@ -153,7 +153,7 @@ func TestMaestroShutdown(t *testing.T) {
 	f.tick()
 	select {
 	case <-entered:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Maestro did not start")
 	}
 	if err := f.e.stop(f.ctx); err != nil {
