@@ -633,11 +633,15 @@ async function compareEscapeChecks(dialog){
   check([...arms.querySelectorAll('.compare-arm')].every((a,i)=>a.dataset.model===values[i]),'failed compare discarded arms');
  }finally{w().fetch=saved;}
 }
-async function toastStackChecks(copy){
+async function toastStackChecks(){
  const descriptor=Object.getOwnPropertyDescriptor(w().navigator,'clipboard');let cause='';
+ const copy=()=>$('#inbox .source-box[data-source=argv] .source-copy');
+ const previous=copy();
+ d().dispatchEvent(new (w().Event)('visibilitychange'));
+ await wait(()=>!previous.isConnected&&copy()?.isConnected);
  Object.defineProperty(w().navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error(cause);}}});
  try{
-  for(let i=0;i<20;i++){cause='overlay clipboard '+i;copy.click();await wait(()=>all('.toast-title').some(t=>t.textContent===cause));}
+  for(let i=0;i<20;i++){cause='overlay clipboard '+i;const button=copy();check(button?.isConnected,'clipboard fixture needs current inbox button');button.click();await wait(()=>all('.toast-title').some(t=>t.textContent===cause));}
   const stack=$('#toasts');inside(stack,'toast stack');
   check(stack.scrollHeight>stack.clientHeight,'toast fixture must overflow');equal(w().getComputedStyle(stack).overflowY,'auto','toast stack scroll');
   for(const node of [stack.firstElementChild,stack.lastElementChild]){
@@ -704,7 +708,7 @@ async function overlayChecks(project){
   equal(style.overflowY,'auto','(af) source overflow');
   equal(w().getComputedStyle(box.querySelector('.source-text')).whiteSpace,'pre-wrap','(af) argv wrap');
   inside($('#inbox'),'(ad) inbox');await overlayAppearance();
-  await toastStackChecks(box.querySelector('.source-copy'));
+  await toastStackChecks();
   if($('#inbox').matches(':popover-open'))$('#bell').click();
   await visit('/projects','[data-action=goal-add]');
   screen='goal dialog';await dialogFocus('[data-action=goal-add]','#goal-dialog','goal');
