@@ -114,7 +114,7 @@ func TestConsoleRolesListInvalid(t *testing.T) {
 
 func checkRoleListAssets(t *testing.T, h http.Handler) {
 	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "roleEntry(name,r,i,roles[name].length", "모델 추가", "move('위로','up'", "move('아래로','down'", "count>1?move('삭제'", "roles_inherited", "설정을 따름", `data-model="${esc(value)}"`, "modelMenu(name,value,models,shown,configured,index,count)")
+	requireConsoleText(t, views, "roleEntry(name,r,i,roles[name].length", "모델 추가", "move('위로','up'", "move('아래로','down'", "count>1?", `class="menu-danger" data-move="delete">삭제</button>`, "roles_inherited", "설정을 따름", `data-model="${esc(value)}"`, "modelMenu(name,value,models,shown,configured,index,count)")
 	script := servedConsoleText(t, h, "/static/console.js")
 	requireConsoleText(t, script, "roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map", "entries.push({provider:'',model:'',effort:'high'})", "entries.splice(index,1)", "[entries[index],entries[next]]=[entries[next],entries[index]]", "kind==='roles'?{roles:readRoles()}", "post('/settings/'+kind", "roleBadges()", "autosave('roles')", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map")
 }

@@ -985,7 +985,7 @@ async function view(serial,redraw=false) {
  if (screen==='projects') {
   const d=boardData();
   $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
-  $('page-tools').innerHTML=toolbarAction('Goal 추가','goal-add');
+  if(!$('page-tools').querySelector('[data-action="goal-add"]'))$('page-tools').innerHTML=toolbarAction('Goal 추가','goal-add');
   paintProjects();paintPagePanel();return;
  }
  if (screen==='done') {

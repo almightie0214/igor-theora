@@ -606,6 +606,12 @@ async function dialogFocus(openerSel,dialogSel,label){
   opener.focus();opener.click();
   await wait(()=>$(dialogSel)?.open);
   const dialog=$(dialogSel),box=dialog.getBoundingClientRect();
+  if(label==='goal'){
+   const saved=w().fetch;let refreshed=false;
+   w().fetch=async(path,options)=>{const response=await saved(path,options);if(String(path).startsWith('/api/project-board'))refreshed=true;return response;};
+   try{d().dispatchEvent(new (w().Event)('visibilitychange'));await wait(()=>refreshed);await new Promise(r=>w().requestAnimationFrame(()=>w().requestAnimationFrame(r)));check(opener.isConnected,'(ag) refresh detached dialog opener');}
+   finally{w().fetch=saved;}
+  }
   inside(dialog,'(ad) '+label);
   check(box.width<=w().innerWidth-32+1,'(ad) dialog width '+Math.round(box.width));
   const confirm=[...dialog.querySelectorAll('button')].filter(b=>visible(b)&&b.textContent.trim()!=='취소').at(-1);
@@ -615,7 +621,7 @@ async function dialogFocus(openerSel,dialogSel,label){
   dialog.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
   await wait(()=>!$(dialogSel)?.open);
   await new Promise(r=>setTimeout(r,30));
-  check(d().activeElement===opener,'(ag) '+label+' focus');
+  check(d().activeElement===opener,'(ag) '+label+' focus: active='+d().activeElement?.tagName+'#'+d().activeElement?.id+' opener connected='+opener.isConnected+' visible='+visible(opener)+' saved='+(dialog.returnFocus===opener));
 }
 async function overlayChecks(project){
   screen='error toast';
