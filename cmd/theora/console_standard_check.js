@@ -215,15 +215,19 @@ function sweepDetectors(){
 }
 async function sweepHoverDetectors(){
  const button=d().createElement('button'),style=d().createElement('style');button.className='standard-bad-hover';button.style.cssText='position:fixed;top:0;left:0';button.textContent='검사';d().body.append(button);d().head.append(style);
+ const segment=d().createElement('div');segment.className='segments';segment.style.cssText='position:fixed;top:40px;left:0';segment.innerHTML='<button class="active">선택</button>';d().body.append(segment);
  try{for(const [rule,expected] of [
   ['button.standard-bad-hover:hover{background:#123456}','control hover background'],
   ['button.standard-bad-hover:hover{background:var(--bg-hover);color:#123456}','hover text color'],
-  ['tr[data-task].selected:hover{background:var(--bg-hover)}','selected tint']
+  ['tr[data-task].selected:hover{background:var(--bg-hover)}','selected tint'],
+  ['.segments .active:hover{background:var(--bg-hover)}','selected control hover']
  ]){
   style.textContent=rule;let error;try{await hoverStates();}catch(e){error=e;}
   check(error?.message.includes(expected),'hover detector missed '+rule+': '+error);metrics.push('CSSOM rejects '+expected);
- }}finally{button.remove();style.remove();}
+ }}finally{button.remove();style.remove();segment.remove();}
 }
+// Supplement the per-screen DOM sweep with the fixed token matrix once per theme.
+// tokens() still validates those same token values on every screen.
 function surfaceChecks(){
  const canvas=d().createElement('div');canvas.style.cssText='position:fixed;left:0;top:0';d().body.append(canvas);
  try{for(const base of ['bg','bg-sub'])for(const face of ['bg','bg-sub','bg-hover','bg-active','accent-soft','accent-strong']){
@@ -365,6 +369,7 @@ function bulkButtons(){
  }finally{button.textContent=text;button.style.width=width;}
 }
 async function hoverStates(){
+ transitions(); // Snapshot the stable unhovered state, including after a theme change.
  // Preserve CSSOM source order and specificity; only replace the pseudo-class.
  // Remote debugging is deliberately not used to synthesize a pointer.
  const changes=[];
@@ -377,6 +382,9 @@ async function hoverStates(){
  const controls=all('button:not(:disabled),.btn').filter(el=>visible(el)&&!targets.includes(el));
  const textNodes=all('body *').filter(el=>visible(el)&&hasText(el)&&!el.closest('svg'));
  const original=new Map(textNodes.map(el=>[el,w().getComputedStyle(el).color]));
+ const chosen=new Map(controls.filter(el=>el.matches('.active,[aria-pressed=true]')).map(el=>{
+  const s=w().getComputedStyle(el);return [el,{backgroundColor:s.backgroundColor,color:s.color,boxShadow:s.boxShadow}];
+ }));
  for(const el of [...targets,...handles,...controls])el.classList.add('standard-hover');
  try{
   await transitions();
@@ -388,8 +396,15 @@ async function hoverStates(){
    }
   }
   for(const el of controls){
-   const style=w().getComputedStyle(el);
-   colorEqual(style.backgroundColor,probe('color','var(--bg-hover)'),selector(el)+' '+el.textContent.trim().slice(0,40)+' in '+selector(el.parentElement)+' control hover background');
+   const style=w().getComputedStyle(el),label=selector(el);
+   if(chosen.has(el)){
+    for(const [property,value] of Object.entries(chosen.get(el)))equal(style[property],value,label+' selected control hover '+property);
+   }else{
+    const primary=el.matches('.btn-accent');
+    colorEqual(style.backgroundColor,probe('color',primary?'var(--accent-fill)':'var(--bg-hover)'),label+' control hover background');
+    if(primary)colorEqual(style.color,probe('color','var(--on-accent)'),label+' primary hover color');
+    if(el.matches('.icon-btn.icon-danger'))colorEqual(style.color,probe('color',theme==='dark'?'var(--danger)':'var(--danger-icon)'),label+' danger hover color');
+   }
   }
   for(const el of textNodes){
    const color=w().getComputedStyle(el).color;
@@ -475,9 +490,10 @@ async function tipEvents(){
    for(theme of ['light','dark']){
     d().documentElement.dataset.theme=theme;
     for(const kind of ['icon-danger','btn-accent']){el.classList.add(kind);await hoverStates();el.classList.remove(kind);}
+    el.setAttribute('aria-pressed','true');try{await hoverStates();}finally{el.removeAttribute('aria-pressed');}
    }
   }finally{theme=before;d().documentElement.dataset.theme=before;}
-  metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; parentheses spacing and stable observer; primary/danger hover in both themes');
+  metrics.push('synthetic pointer hover: delayed; focus: immediate; dynamic name, shortcut, Escape, data-tip; parentheses spacing and stable observer; primary/danger hover and pressed-state retention in both themes');
  }finally{el.remove();}
 }
 function shellGeometry(){
@@ -1149,7 +1165,7 @@ async function scan(){
   d().documentElement.dataset.theme=theme;
   // Let color transitions finish; scans must observe stable computed values.
   await transitions();
-  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();surfaceChecks();designShape();await controlsAndStates();tableRows();await graphStandard();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();sweepDetectors();await sweepHoverDetectors();await tipEvents();}screens++;
+  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();if(screens<2)surfaceChecks();designShape();await controlsAndStates();tableRows();await graphStandard();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();sweepDetectors();await sweepHoverDetectors();await tipEvents();}screens++;
  }
 }
 async function visit(path,ready,prepare=()=>{}){
