@@ -156,7 +156,7 @@ brief — 왜: 브라우저가 알림마다 전체를 다시 읽지 않으려면
 - `tables`에 `projects`가 있으면 프로젝트 목록(`/api/projects`)을 다시 읽고 외부 출처 구독을 다시 짠다 (새 출처의 `base`가 그 스트림으로 온다). `login`이 있으면 설정의 계정 패널과 진행 중 로그인 상태(`/api/settings`, `loginDone`)를 다시 읽는다.
 - 외부 출처 구독(`syncPolling`)은 보드·프로젝트 화면뿐 아니라 완료 화면이 외부 출처를 보일 때도 그 출처를 구독한다.
 - `base`를 받으면(처음·다시 붙을 때) 열린 Task 로그를 `state.after` 이후로 한 번 읽고 보이는 비-push 패널을 한 번 다시 읽는다.
-- `tables`: 보이는 패널마다 표 목록을 하나의 고정 표로 둔다 — Task 상세 brief·run 목록·관련 파일(`tasks`·`runs`·`events`), Goal 설계·spec(`goals`·`tasks`), 사용량 쿼터(`quotas`·`login`), 설계 채팅 목록·턴·큐(`design_chats`·`design_turns`·`design_attachments`·`runs`), 완료 페이지(`tasks`·`goals`·`runs`), 사용량 페이지(`runs`·`model_usage`·`judge_usage`), 받은편지함(`inbox.hidden`), 비교 목록·보고서(`goals`·`tasks`·`runs`·`task_edges`·`events`). 겹치는 패널 하나만 지금의 읽기 함수로 다시 읽는다.
+- `tables`: 보이는 패널마다 표 목록을 하나의 고정 표로 둔다 — Task 상세 brief·run 목록·관련 파일(`tasks`·`runs`·`events`), Goal 설계·spec(`goals`·`tasks`), 사용량 쿼터(`quotas`·`login`), 설계 채팅 목록·턴·큐(`design_chats`·`design_turns`·`design_attachments`·`runs`), 완료 페이지(`tasks`·`goals`·`runs`), 사용량 페이지(`runs`·`model_usage`·`judge_usage`), 받은편지함(`inbox.hidden`), 비교 목록·보고서(`goals`·`tasks`·`runs`·`task_edges`·`events`). 겹치는 패널 하나만 다시 읽는다. 패널 다시 읽기와 새 읽기는 console-read-scope의 읽기 함수(주소에 묶인 GET)로 보낸다.
 - spec 전제: `change-hub`가 착륙하면 운영 세션이 UI와 각 프로젝트의 `theora run` 부모를 한 번 다시 띄워 새 판본으로 맞춘다 (옛 판본 프로세스는 알림을 보내지 않는다). 이 Task는 운영 세션이 모든 프로젝트의 `theora run` 부모·자식이 `change-hub` 이후 판본임을 확인한 뒤에만 시작한다. 확인은 각 프로젝트 `.theora/data/run.state`의 `parent.binary_revision`(부모)과 최상위 `binary_revision`(자식)이 `change-hub`의 병합 commit을 포함하는지 `git merge-base --is-ancestor <change-hub merged_commit> <revision>`(exit 0)으로 보고, 그 원문을 `docs/core/acceptance/screen-push-evidence.md`에 적는다 (`theora status`는 부모 코드가 바뀐 경우에만 부모 판본을 보이므로 쓰지 않는다) (옛 판본 부모의 종료 기록과 옛 판본 자식의 비-push 표 변경은 알림이 없어, 브라우저의 전체 다시 읽기를 지우기 전에 옛 판본이 없어야 한다). Goal 시작은 `screen-rows`까지만 선택하고, 이 Task와 `browser-log`는 확인 뒤 운영 세션이 시작한다. implementer는 이 확인을 대신하지 않는다.
 - `changed`에 따른 전체 다시 읽기, 브라우저 60초 갱신(`syncPolling`의 `setInterval(refreshSignal,60000)`), UI 감시 60초 강제 갱신을 지운다. 서버는 `changed`를 더는 보내지 않는다 (`screen-rows`가 함께 보내던 것). 처음 열 때와 다시 붙을 때는 `base`를 쓰고 따로 전체를 읽지 않는다.
 - `/execution` 응답은 `project`·`scope`·`action`·`target`·`accepted`·`generation`·`control`·오류만 담고 스냅샷을 계산하지 않는다. `execution.js`는 세대만 반영하고 행은 `rows`로 받는다.
@@ -177,7 +177,7 @@ brief — 왜: 지금 브라우저는 알림마다 전체를 다시 읽고, 시�
 읽을 것: 본 설계 §0·§1, DESIGN §17.11, DESIGN §17.29, DESIGN §3, `cmd/theora/console/console.js`(`loadLog`·`drawLogRun`·`state.after`), `cmd/theora/console/design.js`(진행 로그 2초 폴링, terminal 처리), `cmd/theora/console_design_stream.go`(`designStreamUpdates`), `cmd/theora/ui_lifecycle.go`(`consoleUIExit`·15초 조건), `cmd/theora/console_events.go`.
 
 구현:
-- 브라우저: 설계 진행 로그(설계 run)를 `log` 이벤트로 반영하고 2초 폴링을 지운다.
+- 브라우저: 설계 진행 로그(설계 run)를 `log` 이벤트로 반영하고 2초 폴링을 지운다. 패널 다시 읽기와 새 읽기는 console-read-scope의 읽기 함수(주소에 묶인 GET)로 보낸다.
 - `designStreamUpdates`는 150ms 주기 대신 허브 알림에서 설계 관련 표(`design_chats`·`design_turns`·`runs`·`events`)가 바뀔 때 읽는다. keepalive는 30초 그대로이고 keepalive 뒤에 DB를 읽지 않는다.
 - `consoleUIExit`의 5초 주기 대신 `run.state` 알림에 `/ui/update` 조건을 보고, 처음 준비를 본 때부터 15초 뒤 확인 한 번을 예약한다 (그 사이 알림이 없어도 교체된다).
 - production 약 100줄. 전체 검사는 gate가 한다. implementer는 `go test ./cmd/theora -run 'Console|Rows|DesignStream|UIExit|Lifecycle' -count=1`만 돌린다.
