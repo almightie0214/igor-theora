@@ -517,32 +517,15 @@ func checkProjectionAfterReply(t *testing.T, mode, id string, out *httptest.Resp
 	if out.Code != 200 || value["accepted"] != true || value["generation"] != float64(1) {
 		t.Fatal("lost accepted command", out.Code, value)
 	}
-	if mode == "read-error" {
-		if value["state_error"] == nil || value["snapshot"] != nil {
-			t.Fatal("read failure replaced acceptance or invented state", value)
-		}
-		return
-	}
-	view := value["snapshot"].(map[string]any)
-	control := view["execution"].(map[string]any)
-	if view["project"] != id || control["generation"] != float64(2) || control["auto_start"] != true {
-		t.Fatal("reused pre-command state", value)
+	if value["snapshot"] != nil || value["state_error"] != nil || value["project"] != id || value["control"].(map[string]any)["generation"] != float64(1) {
+		t.Fatal("command must not read later destination state", value)
 	}
 }
 
 func checkProjectionReply(t *testing.T, latest map[string]any, id string) map[string]any {
-	view := latest["snapshot"].(map[string]any)
-	if latest["accepted"] != true || view["project"] != id || view["execution"].(map[string]any)["generation"] != float64(2) {
-		t.Fatal("no latest destination snapshot", latest)
-	}
-	for _, item := range view["tasks"].([]any) {
-		row := item.(map[string]any)
-		if row["project"] != id {
-			t.Fatal("wrong source", row)
-		}
-		if row["goal"] == "g" && row["id"] == "b" && row["execution"].(map[string]any)["selected"] != false {
-			t.Fatal("returned pre-command selection", row)
-		}
+	view := latest
+	if latest["accepted"] != true || latest["project"] != id || latest["control"].(map[string]any)["generation"] != float64(2) || latest["snapshot"] != nil {
+		t.Fatal("no destination command acknowledgment", latest)
 	}
 	return view
 }
@@ -560,8 +543,8 @@ func checkProjectionSources(t *testing.T, a string, sa *store.Store, b string, s
 	}
 	// Responses remain source- and command-stamped, even when delivered after a
 	// later command or while another source with the same Task IDs is displayed.
-	oldView := delayed["snapshot"].(map[string]any)
-	if oldView["project"] == own || oldView["execution"].(map[string]any)["generation"] == view["execution"].(map[string]any)["generation"] {
+	oldView := delayed
+	if oldView["project"] == own || oldView["generation"] == view["generation"] {
 		t.Fatal("late response indistinguishable from current state", delayed)
 	}
 	detail := projectRequest(h, "GET", "/api/task/g/a?project="+id, "", "")

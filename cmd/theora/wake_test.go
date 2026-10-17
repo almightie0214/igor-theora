@@ -655,24 +655,22 @@ func projectWakeStream(t *testing.T) {
 	defer cancel()
 	as, bs := newConsoleSignals(), newConsoleSignals()
 	ae, be := projectEventStream(t, ctx, a, sa, as), projectEventStream(t, ctx, b, sb, bs)
-	awaitConsoleEvent(t, ae, "changed")
-	awaitConsoleEvent(t, be, "changed")
+	awaitConsoleEvent(t, ae, "base")
+	awaitConsoleEvent(t, be, "base")
 	retry := make(chan time.Time)
 	stopped := make(chan struct{})
 	bstopped := make(chan struct{})
-	go func() { defer close(stopped); as.watchTicks(ctx, a, wakeAddress, retry, nil) }()
-	go func() { defer close(bstopped); bs.watchTicks(ctx, b, wakeAddress, nil, nil) }()
+	go func() { defer close(stopped); as.watchTicks(ctx, a, wakeAddress, retry) }()
+	go func() { defer close(bstopped); bs.watchTicks(ctx, b, wakeAddress, nil) }()
 	ac, bc := acceptEndpoint(t, la), acceptEndpoint(t, lb)
 	defer bc.Close()
-	awaitConsoleEvent(t, ae, "changed")
-	awaitConsoleEvent(t, ae, "engine")
-	awaitConsoleEvent(t, be, "changed")
-	awaitConsoleEvent(t, be, "engine")
+	awaitConsoleStatus(t, ae)
+	awaitConsoleStatus(t, be)
 	if _, err := ac.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
 	as.change(a, []string{"tasks"})
-	awaitConsoleEvent(t, ae, "changed")
+	awaitConsoleProjectChange(t, ae)
 	select {
 	case event := <-be:
 		t.Fatal("A notified B", event)
@@ -681,8 +679,7 @@ func projectWakeStream(t *testing.T) {
 	if err := ac.Close(); err != nil {
 		t.Fatal(err)
 	}
-	awaitConsoleEvent(t, ae, "changed")
-	awaitConsoleEvent(t, ae, "engine")
+	awaitConsoleStatus(t, ae)
 	// A new listener and atomic publication replace only A's destination.
 	port, err := openWakePort("127.0.0.1:0")
 	if err != nil {
@@ -695,15 +692,14 @@ func projectWakeStream(t *testing.T) {
 	retry <- time.Now()
 	next := acceptEndpoint(t, port.listener.(*net.TCPListener))
 	defer next.Close()
-	awaitConsoleEvent(t, ae, "changed")
-	awaitConsoleEvent(t, ae, "engine")
+	awaitConsoleStatus(t, ae)
 	quietEndpoint(t, la)
 	quietEndpoint(t, lb)
 	if _, err := bc.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
 	bs.change(b, []string{"tasks"})
-	awaitConsoleEvent(t, be, "changed")
+	awaitConsoleProjectChange(t, be)
 	select {
 	case event := <-ae:
 		t.Fatal("B notified A", event)
@@ -741,7 +737,7 @@ func projectEventStream(t *testing.T, ctx context.Context, project string, s *st
 		defer close(events)
 		scanner := bufio.NewScanner(resp.Body)
 		for scanner.Scan() {
-			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "changed" || event == "engine" || event == "ui" {
+			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "base" || event == "engine" || event == "ui" || event == "tables" {
 				select {
 				case events <- event:
 				case <-ctx.Done():

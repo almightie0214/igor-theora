@@ -92,9 +92,6 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *sc
 			}
 		case <-ch:
 			bits := take()
-			if bits&1 != 0 {
-				text += "event: changed\ndata:\n\n"
-			}
 			if bits&2 != 0 {
 				text += "event: engine\ndata:\n\n"
 			}
@@ -163,13 +160,6 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 }
 
 func (s *consoleSignals) projectWatchStream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow, sources []consoleProjectSource, seen map[string]bool) {
-	for _, source := range sources {
-		contract, err := projectExecutionContract(r.Context(), source.Path)
-		if err != nil || contract != 1 {
-			consoleJSON(w, nil, consoleInvalid("project does not support execution events"), http.StatusBadRequest)
-			return
-		}
-	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	signals := newConsoleSignals()
@@ -188,13 +178,12 @@ func (s *consoleSignals) projectWatchStream(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *consoleSignals) watch(ctx context.Context, project, address string) {
-	retry, fallback := time.NewTicker(10*time.Second), time.NewTicker(60*time.Second)
+	retry := time.NewTicker(10 * time.Second)
 	defer retry.Stop()
-	defer fallback.Stop()
-	s.watchTicks(ctx, project, address, retry.C, fallback.C)
+	s.watchTicks(ctx, project, address, retry.C)
 }
 
-func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry, fallback <-chan time.Time) {
+func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry <-chan time.Time) {
 	input := make(chan struct{})
 	var conn net.Conn
 	dial := func() {
@@ -226,10 +215,6 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project, address string
 		case <-retry:
 			if conn == nil {
 				dial()
-			}
-		case <-fallback:
-			if conn == nil {
-				s.publish(1)
 			}
 		}
 	}

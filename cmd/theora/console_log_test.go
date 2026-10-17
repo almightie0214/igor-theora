@@ -50,7 +50,7 @@ func TestConsoleLogDesignStream(t *testing.T) {
 		t.Fatal("presentation guard must run before row rendering")
 	}
 	requireConsoleText(t, appendRow, "const line=drawLogRow(section,e,open,key)", "const pair=logPair(section,e)")
-	requireConsoleText(t, script, "for(const e of run.events){appendLogEvent(section,e,run.open,key);after=Math.max(after,e.seq);}", "state.after=Math.max(state.after,drawLogRun(section,run,key))")
+	requireConsoleText(t, script, "for(const e of run.events){if(!section.eventSeqs.has(e.seq)){appendLogEvent(section,e,run.open,key);section.eventSeqs.add(e.seq);}after=Math.max(after,e.seq);}", "state.after=Math.max(state.after,drawLogRun(section,run,key))")
 }
 
 func TestConsoleLogStoredAnswer(t *testing.T) {

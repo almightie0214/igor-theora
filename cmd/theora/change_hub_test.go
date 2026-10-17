@@ -440,7 +440,7 @@ func TestUIEventsOnEngineConnection(t *testing.T) {
 	defer listener.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); signals.watchTicks(ctx, project, listener.Addr().String(), nil, nil) }()
+	go func() { defer close(done); signals.watchTicks(ctx, project, listener.Addr().String(), nil) }()
 	defer func() { cancel(); <-done }()
 	conn, err := listener.Accept()
 	if err != nil {

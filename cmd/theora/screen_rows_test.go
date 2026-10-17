@@ -132,7 +132,7 @@ func TestScreenRowsOnlyChanged(t *testing.T) {
 	if counts["running"] != float64(1) || counts["ready"] != float64(1) {
 		t.Fatal(rows)
 	}
-	if len(rows) != 3 { // project, one Task, and counts only
+	if len(rows) != 4 || len(rows["goal_tasks"].([]any)) != 1 { // project, Task delta in both views, and counts only
 		t.Fatal("unchanged data sent", rows)
 	}
 	signals.change(project, []string{"tasks"})

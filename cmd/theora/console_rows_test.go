@@ -1,0 +1,61 @@
+package main
+
+import (
+	"encoding/json"
+	"os/exec"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/graph"
+)
+
+func TestConsoleRows(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(node, "console_rows_test.mjs")
+	cmd.Dir = consoleModuleDir(t, "console_rows_test.mjs", "console_project_route_test.mjs")
+	output, err := cmd.CombinedOutput()
+	t.Log(string(output))
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestExecutionResponseWithoutSnapshot(t *testing.T) {
+	_, _, b, _, id, _, h := consoleExecutionFixture(t)
+	readyConsoleExecution(t, b)
+	out := projectRequest(h, "POST", "/execution", "application/json", executionBody(id, "task", "start", "g/a", 0))
+	var value consoleRow
+	if err := json.Unmarshal(out.Body.Bytes(), &value); err != nil {
+		t.Fatal(err)
+	}
+	if out.Code != 200 || value["snapshot"] != nil || value["generation"] == nil || value["control"] == nil {
+		t.Fatal(out.Code, value)
+	}
+}
+
+func TestConsoleRowsGoalTasks(t *testing.T) {
+	project, s := projectStore(t)
+	for _, id := range []string{"open", "ended"} {
+		if err := s.AddGoal(t.Context(), graph.Goal{ID: id}, []graph.Task{{GoalID: id, ID: "a", Status: graph.ReadyStatus}}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ref := graph.TaskRef{GoalID: "ended", ID: "a"}
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "abcdef0"})
+	signals := screenSignals(project)
+	events := openScreen(t, signals, project, "")
+	base := nextScreen(t, events)
+	snapshot := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	if len(snapshot["tasks"].([]any)) != 1 || len(snapshot["goal_tasks"].([]any)) != 2 {
+		t.Fatal(snapshot)
+	}
+	transitionTask(t, s, graph.TaskRef{GoalID: "open", ID: "a"}, graph.Event{Kind: graph.AttemptStarted})
+	signals.change(project, []string{"tasks"})
+	rows := screenFind(t, screenBatch(t, events), "rows").data["goal_tasks"].([]any)
+	if len(rows) != 1 || rows[0].(map[string]any)["goal"] != "open" {
+		t.Fatal(rows)
+	}
+}

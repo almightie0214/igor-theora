@@ -277,8 +277,8 @@ func checkQuotaCardAssets(t *testing.T, h http.Handler) {
 	requireConsoleText(t, js, "V.quotaChoice(state.quotas,state.quota)", "V.quotaName(q.name,q.key)", "V.providerName(q.provider)",
 		"sort((a,b)=>a.rank-b.rank).map(row=>V.quotaDetails(row,q.key))", "$('page-summary').textContent=V.usageSummary(data.total)", "accountQuotas()",
 		"'/api/usage?by='+by", "quota.dataset.quota", "remember('quota',state.quota)",
-		"new EventSource('/events')", "events.addEventListener('changed',refreshSignal)", "events.addEventListener('engine',refreshSignal)",
-		"get('/api/snapshot'),get('/api/quotas')", "await view(serial)", "async function refresh(reloadSettings=false)",
+		"new EventSource('/events')", "base:screenBase,rows:screenRows,log:screenLog,tables:readPanels",
+		"get('/api/projects'),get('/api/quotas')", "await view(state.serial,true)", "async function refresh(reloadSettings=false)",
 		"if (!state.settings || state.settingsDirty || state.loginPending)")
 	if strings.Contains(js, "if (!state.settings || route==='/settings'") {
 		t.Fatal("routine change fetches model settings")
@@ -294,8 +294,8 @@ func TestConsoleAccountRefreshState(t *testing.T) {
 	js := servedConsoleText(t, h, "/static/console.js")
 	refresh := consoleTextSection(t, js, "async function refresh(", "async function openTask(")
 	requireConsoleSequence(t, refresh,
-		"if(reloadSettings){state.settingsDirty=true;state.settingsSerial++;}", "const serial=++state.serial;",
-		"await Promise.all", "if (serial!==state.serial) return;", "await view(serial)")
+		"if(reloadSettings){state.settingsDirty=true;state.settingsSerial++;}", "const serial=state.serial;",
+		"await readPanels(null,true)", "catch(error)")
 	if strings.Contains(refresh, "state.settingsDirty=false") {
 		t.Fatal("snapshot or discarded request cleared the settings obligation")
 	}
@@ -356,7 +356,7 @@ type consoleStreamEnd struct {
 
 func (w consoleStreamEnd) Flush() {
 	w.ResponseRecorder.Flush()
-	if strings.Contains(w.Body.String(), "event: changed\ndata:\n\n") {
+	if strings.Contains(w.Body.String(), "event: base\ndata:") {
 		w.cancel()
 	}
 }
@@ -366,7 +366,7 @@ func checkQuotaChangedPath(t *testing.T, h http.Handler, c *consoleControl) {
 	defer cancel()
 	out := consoleStreamEnd{httptest.NewRecorder(), cancel}
 	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/events", nil).WithContext(ctx))
-	if out.Code != 200 || out.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(out.Body.String(), "event: changed\ndata:\n\n") {
+	if out.Code != 200 || out.Header().Get("Content-Type") != "text/event-stream" || !strings.Contains(out.Body.String(), "event: base\ndata:") {
 		t.Fatal("changed stream", out.Code, out.Body)
 	}
 	modelCalls := 0
