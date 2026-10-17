@@ -92,7 +92,7 @@ func TestConsoleGoalAPIUnknown(t *testing.T) {
 func TestConsoleDetailTabs(t *testing.T) {
 	t.Parallel()
 	html := mustConsoleAsset(t, "index.html")
-	requireConsoleText(t, html, `data-detail-tab="log" class="active">로그`, `data-detail-tab="goal">Goal`, `data-detail-tab="task">Task`, `id="raw" type="button" aria-pressed="false">원본`, `id="detail-goal" hidden`)
+	requireConsoleText(t, html, `data-detail-tab="log" class="active" aria-selected="true">로그`, `data-detail-tab="task" aria-selected="false" tabindex="-1">개요`, `data-detail-tab="goal" aria-selected="false" tabindex="-1">Goal`, `id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="원본 보기"`, `id="log-copy"`, `id="detail-goal" hidden`)
 	js := mustConsoleAsset(t, "console.js")
 	requireConsoleText(t, js, "localStorage.getItem('detailTab')", "remember('detailTab',button.dataset.detailTab)", "$('raw').hidden=state.detailTab!=='log'", "if(state.detailTab==='goal')loadGoal()", "get(sourcePath('/api/goal/'+encodeURIComponent(goal),state.source))", "if(!state.task || state.goalRequest)return", "if(state.goal){paintGoal();return;}", "if(serial!==state.detailSerial)return", "state.goal=null;state.goalRequest=null")
 	views := mustConsoleAsset(t, "views.js")

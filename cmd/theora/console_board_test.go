@@ -144,13 +144,13 @@ func TestConsoleDetailLogAndDraftMarkup(t *testing.T) {
 	views := mustConsoleAsset(t, "views.js")
 	css := mustConsoleAsset(t, "console.css")
 	html := mustConsoleAsset(t, "index.html")
-	requireConsoleText(t, html, `<button id="raw" type="button" aria-pressed="false">원본</button></nav>`)
-	requireConsoleText(t, js, `<details id="task-compose">`, `class="compose-row"`, `<textarea id="task-message" rows="2"`, `data-action="answer"`, `data-action="tell"`)
-	requireConsoleText(t, js, "raw.getAttribute('aria-pressed')", "raw.classList.toggle('btn-accent'", "V.eventChip(e)", "box.append(section)", "state.after=Math.max(state.after,drawLogRun(section,run,key))", "box.scrollTop=bottom?box.scrollHeight:top")
+	requireConsoleText(t, html, `<button id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="원본 보기">`)
+	requireConsoleText(t, js, `<details id="task-compose">`, `class="compose-row"`, `<textarea id="task-message" rows="3"`, `data-action="answer"`, `data-action="tell"`)
+	requireConsoleText(t, js, "raw.getAttribute('aria-pressed')", "raw.setAttribute('aria-pressed'", "V.eventChip(e)", "box.append(section)", "state.after=Math.max(state.after,drawLogRun(section,run,key))", "box.scrollTop=bottom?box.scrollHeight:top")
 	if strings.Contains(js, "$('raw').checked") {
 		t.Fatal("raw button still uses checkbox state")
 	}
-	requireConsoleText(t, css, "#detail-log{", "border-radius:8px;background:var(--bg-sub)", ".run-heading{", "font-weight:600", ".run-open .run-heading{background:var(--accent-soft)", ".kind-start", ".kind-model", ".kind-note", ".kind-error")
+	requireConsoleText(t, css, "#detail-log{", "border-radius:8px;background:var(--bg)", ".run-heading{", "height:32px", "background:var(--bg-sub)", "font-weight:500", ".run-open .run-heading{background:var(--bg-sub)", ".kind-start", ".kind-model", ".kind-note", ".kind-error")
 	requireConsoleText(t, views, "e.kind==='stage_start'", "['model_request','model_response']", "e.kind==='note'", "e.kind==='needs_input'")
 	updates := consoleTextSection(t, js, "function taskFacts", "async function loadLog")
 	requireConsoleText(t, updates, "if(facts.innerHTML!==html)", "$('task-message').value", "$('overview-data')", "data.innerHTML!==html", "data.querySelector('details').open=open")

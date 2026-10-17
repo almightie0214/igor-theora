@@ -472,6 +472,87 @@ async function projectPanelWidth(){
  check(Math.abs(reloaded-explicit)<=1,'explicit project panel width lost on automatic HTTP reload');
  metrics.push({projectSplit:{initial,automatic,reopened,explicit,reloaded,checks:'same displayed project retains width through automatic open, explicit reopen and HTTP reload'}});
 }
+async function detailStandard(){
+ const tabs=all('#detail nav [data-detail-tab]');
+ equal(tabs.map(el=>el.textContent.trim()).join(' · '),'로그 · 개요 · Goal','(z) tab order');
+ const navStyle=w().getComputedStyle($('#detail nav'));
+ equal(navStyle.borderBottomWidth,'0px','(z) nav underline');
+ for(const tab of tabs){
+  const style=w().getComputedStyle(tab);
+  equal(tab.getBoundingClientRect().height,24,'(z) tab height '+tab.textContent.trim());
+  check(!style.textDecorationLine.includes('underline')&&style.borderBottomWidth==='0px','(z) tab underline '+tab.textContent.trim());
+ }
+ const active=tabs.find(el=>el.classList.contains('active'));
+ colorEqual(w().getComputedStyle(active).backgroundColor,probe('color','var(--bg-active)'),'(z) selected tab');
+ tabs[0].focus();
+ tabs[0].dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'ArrowRight',bubbles:true,cancelable:true}));
+ equal(d().activeElement,tabs[1],'(z) ArrowRight');
+ equal(tabs[1].getAttribute('aria-selected'),'true','(z) ArrowRight selects');
+ tabs[1].dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'End',bubbles:true,cancelable:true}));
+ equal(d().activeElement,tabs.at(-1),'(z) End');
+ tabs.at(-1).dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Home',bubbles:true,cancelable:true}));
+ equal(d().activeElement,tabs[0],'(z) Home');
+ tabs[0].click();
+ await wait(()=>visible($('#detail-log .event')));
+ const tag=$('.status-tag');
+ equal(tag.getBoundingClientRect().height,20,'(z) status tag height');
+ colorEqual(w().getComputedStyle(tag).backgroundColor,probe('color','var(--bg-active)'),'(z) status tag');
+ equal(w().getComputedStyle($('#detail-facts .detail-title')).fontSize,'15px','(z) title size');
+ equal(w().getComputedStyle($('#detail-facts .detail-title')).fontWeight,'600','(z) title weight');
+ equal(w().getComputedStyle($('#detail-facts .detail-context')).fontSize,'12px','(z) context size');
+ const row=all('#detail-log .event').find(visible);
+ equal(row.getBoundingClientRect().height,32,'(aa) log row');
+ const head=all('#detail-log .run-heading').find(visible);
+ equal(head.getBoundingClientRect().height,32,'(aa) run head');
+ const roles=/\b(implementer|reviewer|maestro|briefer|designer|curator|implement|review|brief|curate|retro|design|merge|watch|goal_review|design_review)\b/i;
+ const roleText=all('#detail-log .run-role').map(el=>el.textContent).join(' ');
+ check(roleText&&!roles.test(roleText),'(aa) English role: '+roleText);
+ const waiting=all('.event-waiting').find(visible);
+ check(waiting&&waiting.textContent.includes('다음 이벤트 대기 중'),'(aa) waiting line');
+ check(waiting.querySelector('svg[data-icon=spinner]'),'(aa) spinner');
+ $('#task-compose').open=true;
+ const area=$('#task-message');
+ check(area.getBoundingClientRect().height>=72,'(ac) compose height '+area.getBoundingClientRect().height);
+ area.focus();area.value='남길 글';area.setSelectionRange(1,3);
+ area.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ const saved=[...Object.keys(w().localStorage)].map(key=>[key,w().localStorage.getItem(key)]).find(([,value])=>String(value).includes('남길 글'));
+ check(saved,'(ac) draft stored');
+ const parsed=JSON.parse(saved[1]);
+ equal(parsed.start,1,'(ac) cursor start');equal(parsed.end,3,'(ac) cursor end');
+ area.dispatchEvent(new (w().CompositionEvent)('compositionstart',{bubbles:true}));
+ const ime=new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true,cancelable:true});
+ area.dispatchEvent(ime);
+ check(!ime.defaultPrevented,'(ac) composing Enter does not send');
+ area.dispatchEvent(new (w().CompositionEvent)('compositionend',{bubbles:true}));
+ const plain=new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true,cancelable:true});
+ area.dispatchEvent(plain);
+ check(!plain.defaultPrevented,'(ac) Enter is a newline');
+ const tell=$('#task-compose [data-action=tell]');
+ tell.disabled=true;
+ const send=new (w().KeyboardEvent)('keydown',{key:'Enter',ctrlKey:true,bubbles:true,cancelable:true});
+ area.dispatchEvent(send);
+ check(send.defaultPrevented,'(ac) Ctrl+Enter submits');
+ tell.disabled=false;
+ area.value='';
+ const box=$('#detail-log'),previous=box.style.maxHeight;
+ try{
+  box.style.maxHeight='80px';box.scrollTop=0;
+  await new Promise(r=>setTimeout(r,30));
+  const top=box.scrollTop;
+  check(box.scrollHeight-top-box.clientHeight>=40,'(ab) log must overflow past 40px');
+  const before=all('#detail-log .event').length;
+  const response=await fetch('/standard-log-event',{method:'POST'});
+  check(response.ok,'(ab) fixture event '+response.status);
+  d().dispatchEvent(new (w().Event)('visibilitychange'));
+  await wait(()=>all('#detail-log .event').length>before);
+  check(Math.abs(box.scrollTop-top)<1,'(ab) scroll moved '+box.scrollTop);
+  const notice=$('.log-new');
+  check(notice&&visible(notice)&&notice.textContent.includes('새 로그 1개'),'(ab) notice: '+(notice?notice.textContent:''));
+  notice.click();
+  await wait(()=>!$('.log-new')&&box.scrollHeight-box.scrollTop-box.clientHeight<40);
+ }finally{box.style.maxHeight=previous;}
+ metrics.push('(z) tabs 24 without underline; (aa) log row and run head 32 without English roles; (ab) held scroll shows 새 로그 1개; (ac) compose at least 72');
+}
 async function shellDetailSearch(){
  const original=frame.width,folded=d().body.classList.contains('collapsed');
  if(!folded)$('#collapse').click();
@@ -695,6 +776,7 @@ try{
  if($('#toolbar-menu').matches(':popover-open'))$('#toolbar-menu').hidePopover();
  await visit('/tasks?project='+encodeURIComponent(project),'#board tr[data-task]');
  await visit('/task/ui/running','#detail-log .run-heading',()=>{$('#task-compose').open=true;});
+ await detailStandard();
  await shellDetailSearch();
  check(visible($('#task-compose [data-action=tell]')),'instruction action not rendered');
  check(all('#detail-log .run-heading').length===2,'fixture must show both runs');

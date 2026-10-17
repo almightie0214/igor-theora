@@ -320,7 +320,9 @@ func TestConsoleLogRowsJoin(t *testing.T) {
 func testConsoleModelRows(t *testing.T, script string) {
 	model := consoleScriptRange(t, script, "function appendModelEvent(", "function appendLogEvent(")
 	request := consoleScriptRange(t, model, "if(e.kind==='model_request')", " flushModel(section,key)")
-	requireConsoleText(t, request, "data.request={seq:e.seq,at:e.at}", "data.effort=e.effort||''", "if(!data.responseModel)data.model=e.model||''", "paintRunHeading(section)", "if(open)", "waiting.className='event-waiting'", "모델 응답 대기…", "return;")
+	requireConsoleText(t, request, "data.request={seq:e.seq,at:e.at}", "data.effort=e.effort||''", "if(!data.responseModel)data.model=e.model||''", "paintRunHeading(section)", "if(open)ensureWaiting(section)", "return;")
+	waiting := consoleScriptRange(t, script, "function ensureWaiting(", "async function openTask(")
+	requireConsoleText(t, waiting, "waiting.className='event-waiting'", "다음 이벤트 대기 중", "section.insertBefore(waiting,section.querySelector(':scope>.run-nested'))")
 	if strings.Contains(request, "drawLogRow") || strings.Contains(request, "modelRow") {
 		t.Fatal("request must only remember metadata and show waiting")
 	}
@@ -331,8 +333,8 @@ func testConsoleModelRows(t *testing.T, script string) {
 	rows := consoleScriptRange(t, script, "function modelRow(", "function appendModelEvent(")
 	requireConsoleText(t, rows, "[pending.requestSeq,pending.seq]", "at:pending.at", "addEventUsage(line,pending)", "'(호출 '+pending.calls+'개)'", "section.modelData.pending=null", "usage.className='event-usage'", "usage.textContent=pending.usage", "usage.title=pending.usage_title")
 	heading := consoleScriptRange(t, script, "function paintRunHeading(", "function modelRow(")
-	requireConsoleText(t, heading, "header=section.modelData.header", "section.firstChild.innerHTML=V.esc(V.runHeading(header))", "model.className='run-model'", "data.model+(data.effort?' · '+data.effort:'')", "section.firstChild.append(model)")
-	if strings.Index(heading, "section.firstChild.append(model)") < strings.Index(heading, "section.firstChild.innerHTML=V.esc(V.runHeading(header))") {
+	requireConsoleText(t, heading, "header=section.modelData.header", "section.firstChild.innerHTML='<span class=\"run-role\">'+V.esc(meta.role)+'</span>'", "model.className='run-model'", "data.model+(data.effort?' · '+data.effort:'')", "section.firstChild.append(model)")
+	if strings.Index(heading, "section.firstChild.append(model)") < strings.Index(heading, "section.firstChild.innerHTML=") {
 		t.Fatal("heading rewrite must keep model span")
 	}
 }
@@ -342,7 +344,7 @@ func testConsoleLogColors(t *testing.T, views, style string) {
 	if strings.Index(views, "if(e.tone==='error')") < strings.Index(views, "tone='submit'") {
 		t.Fatal("error must override tool kind color")
 	}
-	requireConsoleText(t, style, ".event-detail{grid-column:1 / -1", "white-space:pre-wrap", "max-height:480px", "overflow-y:auto", ".kind-read{background:var(--log-read);color:var(--text-sub)}", ".kind-write{background:var(--log-edit);color:var(--text-sub)}", ".kind-run{background:var(--log-cmd);color:var(--text-sub)}", ".kind-submit{background:var(--log-submit);color:var(--text-sub)}", "--warn-bg:#fef4e2", "--warn-bg:rgba(245,165,36,.18)", ".event-content{display:flex;flex-wrap:wrap;gap:", ".event-usage{color:var(--muted);font-size:11px;white-space:nowrap;margin-left:auto}", ".event-waiting", ".run-model{color:var(--accent)}", ".diff-del{color:var(--del-text);font-weight:600}", ".diff-add{color:var(--add-text);font-weight:600}", ".diff-del-line{display:block;color:var(--del-text);background:var(--bg-sub)}", ".diff-add-line{display:block;color:var(--add-text);background:var(--bg-sub)}", ".event-result[data-tone=ok]{color:var(--add-text)}", ".event-result[data-tone=error]{color:var(--danger-text)}")
+	requireConsoleText(t, style, ".event-detail{grid-column:1 / -1", "white-space:pre-wrap", "max-height:480px", "overflow-y:auto", ".kind-read{background:var(--log-read);color:var(--text-sub)}", ".kind-write{background:var(--log-edit);color:var(--text-sub)}", ".kind-run{background:var(--log-cmd);color:var(--text-sub)}", ".kind-submit{background:var(--log-submit);color:var(--text-sub)}", "--warn-bg:#fef4e2", "--warn-bg:rgba(245,165,36,.18)", ".event-end{display:flex;align-items:center;justify-content:flex-end;gap:8px", ".event-usage{color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}", ".event-waiting", ".run-model{color:inherit", ".diff-del{color:var(--del-text)}", ".diff-add{color:var(--add-text)}", ".diff-del-line{display:block;color:var(--del-text);background:var(--bg-sub)}", ".diff-add-line{display:block;color:var(--add-text);background:var(--bg-sub)}", ".event-result[data-tone=ok]{color:var(--add-text)}", ".event-result[data-tone=error]{color:var(--danger-text)}")
 }
 
 func consoleScriptRange(t *testing.T, script, start, end string) string {

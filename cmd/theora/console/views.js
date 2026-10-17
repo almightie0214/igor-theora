@@ -185,6 +185,15 @@ export const processText=(attempt,round)=>`시도 ${attempt??'—'} · 검토 ${
 export function runHeading(header) {
  return String(header||'').replace(/^(run \d+ )(.+)\/a(\d+)\/(\w+)(?:-r(\d+))? \[(\w+)\]/,(_,prefix,path,attempt,stage,round,status)=>prefix+path+' · '+stageName(stage)+' · '+processText(attempt,round)+' ['+statusName(status)+']').replace(/^(병합 tree gate · run \d+ )\[(\w+)\]/,(_,prefix,status)=>prefix+'['+statusName(status)+']');
 }
+const stageRoles={implement:'구현자',review:'검토자',design:'설계자',design_review:'검토자',brief:'보고자',curate:'정리자',retro:'회고자',maestro:'조율자',goal_review:'검토자',gate:'Gate',merge:'조율자',watch:'감시'};
+export const runRole=stage=>stageRoles[stage]||stageName(stage);
+export function runMeta(header) {
+ const text=String(header||''), main=text.match(/^run \d+ .+\/a\d+\/(\w+)(?:-r(\d+))? \[\w+\](.*)$/);
+ if(main)return {role:runRole(main[1]),round:main[2]?`${main[2]}회차`:'',extra:main[3]||''};
+ const gate=text.match(/^병합 tree gate · run \d+ \[\w+\](.*)$/);
+ if(gate)return {role:'Gate',round:'',extra:gate[1]||''};
+ return {role:runHeading(text),round:'',extra:''};
+}
 export const empty = (text,filtered=false) => `<div class="empty">${esc(text)} ${filtered?'<a href="/tasks" data-clear-filter>필터 지우기</a>':'<a href="/projects">프로젝트 보기</a>'}</div>`;
 export const skeleton = () => '<div class="skeleton" aria-label="불러오는 중">'+ '<div></div>'.repeat(3)+'</div>';
 export function stale(at,error) {
@@ -330,10 +339,12 @@ function taskHint(t, tasks, control={}, engine='running') {
  return hint;
 }
 export function detailFacts(task) {
- const actions=(task.status!=='blocked'||task.execution?.selected?taskExecution(task):'')+(!task.readonly&&task.status==='blocked'?actionButton('재시도','retry'):'');
- const stage=task.status==='running' && task.stage?`<span class="chip mono">${esc(stageName(task.stage))}</span>`:'';
- const done=task.status==='done'?`<span class="chip mono" title="${esc(task.merged_commit||'—')}">Commit ${esc((task.merged_commit||'').slice(0,12)||'—')}</span><span class="chip" title="${esc(stamp(task.updated_at))}">완료 ${timeTag(task.updated_at)}</span>`:'';
- return `<div data-user class="detail-context"><i class="dot ${esc(task.status)}"></i>${task.project_name?esc(task.project_name)+(task.readonly?(task.execution_control?.available?' · Task 실행 제어 · 기타 읽기 전용':' · 읽기 전용'):'')+' · ':''}<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span> · ${esc(task.goal_title)}</div><h2 data-user>${esc(taskLabel(task))}</h2><div class="row detail-state">${badge(task.status)}${stage}<span class="chip mono">${processText(task.attempt,task.round)}</span>${done}${task.execution?`<span class="chip">${esc(executionHint(task))}</span>`:''}<span class="detail-actions">${actions}</span></div>`;
+  const context=[task.project_name?esc(task.project_name)+(task.readonly?(task.execution_control?.available?' · Task 실행 제어 · 기타 읽기 전용':' · 읽기 전용'):''):'',`<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span>`,esc(task.goal_title)].filter(Boolean).join(' · ');
+  return `<div data-user class="detail-context">${context}</div><div class="detail-title-line"><h2 data-user class="detail-title">${esc(task.title||taskLabel(task))}</h2><span class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-state"><span class="status-tag ${esc(task.status)}">${esc(statusName(task.status))}</span><span>${processText(task.attempt,task.round)}</span></div>`;
+}
+export function detailActions(task) {
+  const run=(task.status!=='blocked'||task.execution?.selected)?taskExecution(task,true):'';
+  return run+(!task.readonly&&task.status==='blocked'?actionButton('재시도','retry'):'');
 }
 export function goalBoardTable() {
  return tableFrame('goals','goal-board')+'<div id="goal-empty" hidden></div>';
@@ -424,7 +435,9 @@ export function eventChip(e) {
   if(e.tone==='error')tone='error';
  }
  else if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
- return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(e.kind==='stage_start'?stageName(e.label):e.label)}</span>`;
+   const kindNames={read_file:'읽기',list_dir:'목록',search:'검색',edit_file:'수정',write_file:'쓰기',delete_file:'삭제',run:'명령',submit:'제출',ask_user:'질문',tool_call:'도구',note:'기록',모델:'모델','모델 전환':'전환',결과:'결과',실패:'실패',needs_input:'입력 필요',operator_answer:'답변',operator_action:'동작'};
+  const shown=e.kind==='stage_start'?stageName(e.label):(kindNames[e.label]||e.label);
+  return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(shown)}</span>`;
 }
 function quotaReset(at,now) {
  if(!dateAt(at)||Date.parse(at)<=now)return '<small class="quota-reset-time"><span>갱신 대기</span><span>—</span></small>';

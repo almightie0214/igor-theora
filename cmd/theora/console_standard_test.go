@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -36,7 +37,7 @@ func TestConsoleStandard(t *testing.T) {
 	reports := make(chan string, 1)
 	server := httptest.NewUnstartedServer(nil)
 	app := uiHandler(s, dir, server.Listener.Addr().String(), "127.0.0.1:1")
-	server.Config.Handler = standardHandler(app, script, chat, reports)
+	server.Config.Handler = standardHandler(app, script, chat, reports, s)
 	server.Start()
 	defer server.Close()
 	browser := shellBrowser(t)
@@ -105,7 +106,7 @@ func standardRuns(t *testing.T, s *store.Store, at time.Time) {
 	}
 }
 
-func standardHandler(app http.Handler, script []byte, chat int64, reports chan<- string) http.Handler {
+func standardHandler(app http.Handler, script []byte, chat int64, reports chan<- string, s *store.Store) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/snapshot", "/api/quotas":
@@ -155,6 +156,8 @@ func standardHandler(app http.Handler, script []byte, chat int64, reports chan<-
 		case "/standard-check.js":
 			w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 			w.Write(script)
+		case "/standard-log-event":
+			standardWriteLog(w, r, s)
 		case "/standard-result":
 			body, err := io.ReadAll(r.Body)
 			if err != nil {
@@ -167,6 +170,35 @@ func standardHandler(app http.Handler, script []byte, chat int64, reports chan<-
 			app.ServeHTTP(w, r)
 		}
 	})
+}
+
+func standardWriteLog(w http.ResponseWriter, r *http.Request, s *store.Store) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "method", http.StatusMethodNotAllowed)
+		return
+	}
+	if err := standardLogEvent(s); err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+func standardLogEvent(s *store.Store) error {
+	runs, err := s.Runs(context.Background(), graph.TaskRef{GoalID: "ui", ID: "running"}, nil)
+	if err != nil {
+		return err
+	}
+	var id int64
+	for _, run := range runs {
+		if run.Status == "running" {
+			id = run.ID
+		}
+	}
+	if id == 0 {
+		return fmt.Errorf("open run missing")
+	}
+	return s.AppendEvent(context.Background(), id, "note", `{"text":"standard new log"}`, time.Now())
 }
 
 func runStandardBrowser(t *testing.T, ctx context.Context, browser, origin string, size [2]int, reports <-chan string) {
