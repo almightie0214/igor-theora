@@ -130,6 +130,44 @@ func (s *Store) Events(ctx context.Context, runID int64) ([]Event, error) {
 	return events, rows.Err()
 }
 
+// ScreenEvents reads a global cursor in sequence order. Request conversation
+// bodies are replaced by their count; the console summary needs no item text.
+func (s *Store) ScreenEvents(ctx context.Context, after int64) ([]Event, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT seq,run_id,at,kind,
+ CASE WHEN kind='model_request' AND json_valid(payload) THEN json_object(
+ 'Model',json_extract(payload,'$.Model'),'Effort',json_extract(payload,'$.Effort'),
+ 'Keep',COALESCE(json_extract(payload,'$.Keep'),0)+COALESCE(json_array_length(payload,'$.Items'),0)+COALESCE(json_array_length(payload,'$.Append'),0))
+ WHEN kind='model_response' AND json_valid(payload) THEN json_object(
+ 'Provider',json_extract(payload,'$.Provider'),'Model',json_extract(payload,'$.Model'),'Account',json_extract(payload,'$.Account'),
+ 'Usage',json_extract(payload,'$.Usage'),'Items',json((SELECT json_group_array(json_object(
+ 'type',json_extract(i.value,'$.type'),'content',json_array(json_object('text',substr((SELECT group_concat(json_extract(c.value,'$.text'),'') FROM json_each(i.value,'$.content') c),1,161)))))
+ FROM json_each(payload,'$.Items') i WHERE json_extract(i.value,'$.type') IN ('message','function_call'))))
+ ELSE payload END FROM events WHERE seq>? ORDER BY seq`, after)
+	if err != nil {
+		return nil, fmt.Errorf("query screen events: %w", err)
+	}
+	defer rows.Close()
+	events := []Event{}
+	for rows.Next() {
+		var event Event
+		var at string
+		if err := rows.Scan(&event.Seq, &event.RunID, &at, &event.Kind, &event.Payload); err != nil {
+			return nil, fmt.Errorf("read screen event: %w", err)
+		}
+		if event.At, err = time.Parse(time.RFC3339, at); err != nil {
+			return nil, fmt.Errorf("read screen event time: %w", err)
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
+}
+
+func (s *Store) ScreenLastSeq(ctx context.Context) (int64, error) {
+	var seq int64
+	err := s.db.QueryRowContext(ctx, "SELECT COALESCE(MAX(seq),0) FROM events").Scan(&seq)
+	return seq, err
+}
+
 // ReplaceRequestPayloads is the sole exception to append-only events: it replaces
 // all model_request payloads in sequence order in one run-level transaction.
 // Sequence numbers, timestamps, kinds, and all other events remain untouched.

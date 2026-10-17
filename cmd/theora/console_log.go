@@ -53,15 +53,19 @@ func consoleLog(r *http.Request, s *store.Store) ([]consoleRow, error) {
 	if a.run != 0 && len(runs) == 0 {
 		return nil, consoleInvalid("run not found for selected task and attempt")
 	}
+	return consoleOrderedLogRows(runs, time.Now()), nil
+}
+
+func consoleOrderedLogRows(runs []store.TaskLogRun, now time.Time) []consoleRow {
 	closed, open := []consoleRow{}, []consoleRow{}
-	for _, row := range consoleLogRows(runs, time.Now()) {
+	for _, row := range consoleLogRows(runs, now) {
 		if row["open"] == true {
 			open = append(open, row)
 			continue
 		}
 		closed = append(closed, row)
 	}
-	return append(closed, open...), nil
+	return append(closed, open...)
 }
 
 // mergedTreeGate reports the merged tree gate (§4.3-6-2) the engine opens

@@ -631,9 +631,9 @@ func projectEventStream(t *testing.T, ctx context.Context, project string, s *st
 		defer close(events)
 		scanner := bufio.NewScanner(resp.Body)
 		for scanner.Scan() {
-			if strings.HasPrefix(scanner.Text(), "event: ") {
+			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "changed" || event == "engine" || event == "ui" {
 				select {
-				case events <- strings.TrimPrefix(scanner.Text(), "event: "):
+				case events <- event:
 				case <-ctx.Done():
 					return
 				}
