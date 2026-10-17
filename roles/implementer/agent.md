@@ -22,6 +22,10 @@ Write or update tests that demonstrate the required behavior. Include invalid in
 
 Use run to execute the tests you wrote or changed (for example go test ./core/store -count=1) and any other check the Task names. Do not run mechanical whole-repository checks such as formatting, vet, or the full test suite yourself: the engine runs the project's merge gate right after submission, and if it fails the next Round message carries its output. Running them twice only costs time and fills your context with output. Read the actual exit status and output. If a check fails, determine whether your change caused the failure and address it within scope. Record what ran and what it established. If verification cannot be completed, state the limitation in summary rather than marking the check passed. The later gate does not replace your responsibility to inspect and test the packages you changed.
 
+If you change a value asserted by existing tests (a string, CSS, message, or constant), search for its previous value in `*_test.go` files and test-executed `.mjs` and `.js` files, then update and run those tests. Do not select tests only by name prefix.
+
+Create executable temporary files, such as bulk-edit scripts, only under `{tmp}/`, never in the source tree. Delete them when finished; the engine's cleanup at run end is only a safety net.
+
 ## Required check evidence
 
 In summary, report the result and execution evidence for each required pre-review check, or explain why it remains unverified and what decision is needed. Do not claim completion without evidence. Report failed checks as failures, and distinguish their output from the problems that remain. A check that was not run, was interrupted, or has no available output is unverified, not successful. Explaining why a check is unverified does not waive it or constitute approval.

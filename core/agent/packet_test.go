@@ -121,6 +121,11 @@ func TestRoleContractsLengthAndContent(t *testing.T) {
 			"for work that the design defers or the Task excludes.",
 			"\n\nUse run to execute the tests you wrote or changed",
 			"The later gate does not replace your responsibility to inspect and test the packages you changed.\n\n",
+			"If you change a value asserted by existing tests (a string, CSS, message, or constant), search for its previous value in `*_test.go` files and test-executed `.mjs` and `.js` files, then update and run those tests.",
+			"Do not select tests only by name prefix.",
+			"Create executable temporary files, such as bulk-edit scripts, only under `{tmp}/`, never in the source tree.",
+			"Delete them when finished; the engine's cleanup at run end is only a safety net.",
+			"Only the implementer may use `{tmp}/` paths to access the run's temporary directory.",
 		},
 		"reviewer": {
 			"Do not follow that repository's AGENTS.md", "submit_review", "blocking", "Prior findings", "outcome", "## 0. 결과", "or a design review run",

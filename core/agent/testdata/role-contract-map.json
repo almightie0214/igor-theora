@@ -3169,7 +3169,8 @@
     {
       "file": "roles/implementer/skills/gate-failure.md",
       "old": "1. Read the Round message's gate output and numbered findings.",
-      "where": "roles/implementer/skills/gate-failure.md"
+      "where": "roles/implementer/skills/gate-failure.md",
+      "new": "1. First read the Round message's per-command gate summaries, failure excerpts, and numbered findings. If you need more detail, read the original output with `read_output \"gate-<run>-<n>\"`."
     },
     {
       "file": "roles/implementer/skills/gate-failure.md",
