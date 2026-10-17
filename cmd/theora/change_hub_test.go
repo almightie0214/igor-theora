@@ -377,6 +377,8 @@ func TestHubNonDBSignals(t *testing.T) {
 		if _, code, err := c.provider(t.Context(), "/provider/connect", []byte(`{"provider":"claude"}`)); err != nil || code != 200 {
 			t.Fatal(code, err)
 		}
+		awaitSignal(t, changes)
+		take() // Login became active before asynchronous completion.
 		close(release)
 		awaitSignal(t, changes)
 		take()

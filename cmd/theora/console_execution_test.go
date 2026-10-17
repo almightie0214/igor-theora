@@ -521,6 +521,11 @@ func runConsoleControls(t *testing.T, mode string) {
     UPDATE tasks SET execution_selected=1 WHERE id IN ('pauseon','readyon','pendingon','active')`)
 		}
 	}
+	closeHub, err := startChangeHub(t.Context(), a, control.signals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeHub()
 	server := httptest.NewUnstartedServer(nil)
 	handler := uiHandlerControl(sa, a, server.Listener.Addr().String(), control.wake, control.signals, control)
 	server.Config.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -537,7 +542,7 @@ func runConsoleControls(t *testing.T, mode string) {
 				query = `UPDATE tasks SET status='paused' WHERE status='running'`
 			}
 			projectionSQL(t, b, query)
-			port.tick()
+			control.signals.change(b, []string{"tasks"})
 			w.WriteHeader(204)
 		default:
 			handler.ServeHTTP(w, r)

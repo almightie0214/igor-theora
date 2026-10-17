@@ -48,6 +48,7 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 		return nil, 409, errors.New("로그인이 진행 중이다")
 	}
 	c.login = true
+	c.signals.change(c.project, []string{"login"})
 	urls, done := make(chan string, 1), make(chan error, 1)
 	go func() {
 		err := c.loginRun(c.ctx, name, c.project, loginURLWriter{urls})
