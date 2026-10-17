@@ -3,8 +3,6 @@ description: Use when the Task adds or changes a SQLite table, column, trigger, 
 ---
 # Change storage and configuration together with their design
 
-This guidance adds no tools, permissions, or editable paths. Read the Task's allowed paths and DESIGN §3.5 before editing. In particular, that adjacent-change rule does not authorize a design-contract change: if the corresponding design edit is required but not authorized, ask_user for the specific scope decision rather than silently changing the contract or leaving it inconsistent.
-
 ## SQLite changes
 
 1. Read DESIGN §5 (`docs/core/design/05-storage.md`), especially the opening paragraphs and SQL block, and the relevant core/store code. The schema lives in `core/store/schema.sql` and is applied idempotently on open with `CREATE TABLE IF NOT EXISTS`. The store uses WAL, foreign keys, a 5000 ms busy timeout, and one connection.
@@ -19,10 +17,10 @@ This guidance adds no tools, permissions, or editable paths. Read the Task's all
    - Add `runs.progress` if absent and include it in `runsNextSQL` too.
    - The task-to-main addition is `goals.design_published`: add it if absent, fill the current design hash for old Goals whose Tasks are all done/closed, and leave open Goals for publication on a later tick.
    These exceptions are not permission to add another migration. For other schema changes, §5 assigns DB-file deletion to the user, not to the implementer. Idempotent `CREATE INDEX IF NOT EXISTS` is normal schema application, not another migration exception.
-4. Check the `sqlite_tables` ceiling in `theora.budget.json`. DESIGN §3.4 counts `CREATE TABLE` in `schema.sql`, not the temporary-table rebuild constants. If the intended change exceeds the ceiling, §3.1 requires raising the budget to the measured value in the same Task; do not bypass the table count.
+4. Count `CREATE TABLE` in `schema.sql` for `sqlite_tables`, not the temporary-table rebuild constants. Follow the packet's `# Code size budget` instructions for the proposed schema.
 5. Test with a fresh temporary DB and, for a documented open-time exception, an appropriate old-schema fixture in a temporary directory. Check the durable rows and constraints after open, including the failure path relevant to the Task. Never open, modify, or delete the operational `.theora/data/core.sqlite3` for a test.
 
-Run the relevant changed tests narrowly and this design check using allowed argv:
+Run the relevant changed tests narrowly and this design check:
 
 ```text
 go test ./core/store -run '^TestSchemaMatchesDesign$' -count=1
@@ -45,9 +43,9 @@ The running child checks changed config bytes each tick and adopts validated set
 
 - `roles.*` normally applies to the next run. Open runs keep their starting snapshot.
 - Parallelism and shared paths apply at the next admission without stopping running Tasks. Attempt/fix-round limits apply at their next decision. Tick/backoff values apply at the next wait/calculation.
-- `tools.run_allow` applies to the next run's spec; a continued conversation may contain an old packet, but the actual new allowance governs execution. This skill cannot expand it.
+- The run allowance applies to the next run's spec; a continued conversation may contain an old packet, but the actual new allowance governs execution.
 - `models.shown` affects only the console. `project.*` and `judge` are not hot-loaded; changed values require restart and produce a warning. Role changes do not clear authentication pauses.
 
-Test the actual consuming snapshot when the Task changes reload behavior; do not claim that saving a file instantly changes an already-open run. Use only commands in the run's allowlist, and leave full vet/tests and the merge gate to the engine. Report executed checks and any necessary adjacent changes precisely.
+Test the actual consuming snapshot when the Task changes reload behavior; do not claim that saving a file instantly changes an already-open run.
 
 Sources: DESIGN §3, §5, §11, §17.46; `docs/core/OPERATOR-BRIEF.md` §2; `core/store/store_test.go` (`TestSchemaMatchesDesign`); `core/config/config_test.go` (`TestConfigDefaultsMatchDesign`), `config.go`, `roles.go`, and `context.go`.

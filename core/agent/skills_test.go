@@ -335,11 +335,11 @@ func TestDesignerSkillsContent(t *testing.T) {
 	}{
 		"grill": {
 			description: "Use until the person agrees to drafting; keep asking what must happen, for whom, and how it will be checked.",
-			words:       []string{"one question", "초안으로 작성할까요?", "확인", "2–3", "already answered", "repository", "failure", "boundaries", "recommendation", "next user message agrees"},
+			words:       []string{"one question", "확인", "2–3", "already answered", "repository", "failure", "boundaries", "recommendation", "concrete scene"},
 		},
 		"sketch-review": {
-			description: "Use when a draft exists and the user mentions review or registration, or after a large change; attack the draft and fix what you find.",
-			words:       []string{"requirements", "tests", "file:line", "touches", "allowed", "deps", "300", "failure", "restart", "concurrent", "measured", "forbidden", "DESIGN", "overdesign", "save_draft", "reply", "1. 부족한 것", "assigned gaps", "never `theora.budget.json`"},
+			description: "Use when a draft exists and the person asks for a draft check, or after a large revision; attack the draft and fix what you find.",
+			words:       []string{"requirements", "tests", "file:line", "touches", "allowed", "deps", "300", "failure", "restart", "concurrent", "measured", "naming rules", "DESIGN", "overdesign", "reply", "1. 부족한 것", "assigned gaps", "contract's registration flow"},
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

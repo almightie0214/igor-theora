@@ -283,10 +283,9 @@ func TestRoleCodeBudgetAuthority(t *testing.T) {
 	lineRule := "automatically approves and records line-count increases"
 	countRule := "Maestro judges table (`sqlite_tables`) and package-count (`core_packages`) overruns"
 	for file, words := range map[string][]string{
-		"core/engine/line_packet.go":             {"이 상한은 전역 규칙이다", "`theora.budget.json`을 고치지 않는다", "엔진이 재서 기록하고 병합 때 상한에 더한다", "표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다"},
-		"roles/designer/theora.md":               {lineRule, countRule},
-		"roles/designer/skills/sketch-review.md": {lineRule, countRule},
-		"roles/maestro/agent.md":                 {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run", "The escalate reason is the only text the human reads"},
+		"core/engine/line_packet.go": {"이 상한은 전역 규칙이다", "`theora.budget.json`을 고치지 않는다", "엔진이 재서 기록하고 병합 때 상한에 더한다", "표(`sqlite_tables`)·패키지 수(`core_packages`)를 늘리면 Maestro가 판단한다"},
+		"roles/designer/theora.md":   {lineRule, countRule},
+		"roles/maestro/agent.md":     {"judge only `sqlite_tables` and `core_packages` overruns", "without a Maestro run", "The escalate reason is the only text the human reads"},
 	} {
 		data, err := os.ReadFile(filepath.Join("..", "..", file))
 		if err != nil {

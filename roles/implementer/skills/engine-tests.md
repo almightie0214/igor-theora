@@ -3,7 +3,7 @@ description: Use when writing or fixing tests in core/engine.
 ---
 # Write engine tests at the Git boundary
 
-This guidance adds no tools, permissions, or editable paths. Follow the Task and role contract. Read DESIGN §3.3 (`docs/core/design/03-budgets.md`), `docs/design/fake-git-tests.md`, and the current fixture and fake implementation before changing a test. Historical conversion lists are not evidence that a particular test still needs real Git.
+Read DESIGN §3.3 (`docs/core/design/03-budgets.md`), `docs/design/fake-git-tests.md`, and the current fixture and fake implementation before changing a test. Historical conversion lists are not evidence that a particular test still needs real Git.
 
 ## Choose the fixture from the assertion
 
@@ -28,13 +28,13 @@ The defaults implement by writing and submitting a file, pass reviewer packets, 
 
 ## Wait for conditions, not elapsed guesses
 
-- Use `f.until(func() bool { ... })` for the required state, or `f.done()` for goal completion. `until` drives `f.tick()` while testing the condition. Do not synchronize with `time.Sleep`; direct `time.Now` and `time.Sleep` calls are forbidden in core/engine, including tests.
+- Use `f.until(func() bool { ... })` for the required state, or `f.done()` for goal completion. `until` drives `f.tick()` while testing the condition.
 - Engine time is injected through `testClock`. Advance `f.clock` with `f.clock.advance(duration)` when the scenario requires a backoff, tick interval, or injected deadline to expire. `until` does not advance the fake clock for you. Use explicit signals and conditions for concurrency, not arbitrary sleeps or polling counts.
 - In this base, `until` delegates to `waitProgress`: a 5 ms real ticker paces checks, the no-progress window is 60 seconds, and the total wait limit is 10 minutes. Progress is a change in log byte length plus provider request count, not the number of polls. A progress change restarts the idle window but never extends the total limit. `f.waitJobs()` uses the same bounds during cleanup without ticking the engine.
 - Read `engine condition timed out (...)` before changing anything. `no progress for ...; last progress ... ago` means the progress signal stalled; `wait limit ... exceeded; last progress ... ago` means the total bound expired even if work continued. The `tasks=` field is the current `t1` task snapshot, not a dump of all tasks; inspect its status/attempt/round alongside the `logs=` stage/run evidence. Then inspect the awaited condition, scripts, clock advances, and blocked operation. Do not mask a deadlock by increasing a timeout. Cleanup failures instead start with `attempts did not stop` and include logs.
 
-Use `t.Parallel()` for independent tests and independent table subtests, each with its own fixture and captured inputs. Keep shared state instance-owned and locked; do not introduce package-global mutable state, platform-specific test files, `t.Helper()` calls, or skips. All tests must work on Linux and Windows, offline, using temporary directories rather than the operational .theora directory.
+Use `t.Parallel()` for independent tests and independent table subtests, each with its own fixture and captured inputs. Keep shared state instance-owned and locked.
 
 ## Verify only the work you changed
 
-Run the changed tests narrowly with `go test ./core/engine -run '<anchored-test-pattern>' -count=1`; preserve relevant failing subtests and fixture inputs. If a Task changes the fake's semantics, also run `go test ./core/engine -run '^TestFakeGitContract$' -count=1`. For real-fixture changes, run `go test ./core/engine -run '^TestRealGitFixtureCount$' -count=1`. Format changed Go files and run `go run ./cmd/structurecheck -root core/engine` (or the root explicitly required by the Task). The engine runs whole-repository build, vet, and merge-gate tests. Report only commands actually executed and their outcomes.
+Run the changed tests narrowly with `go test ./core/engine -run '<anchored-test-pattern>' -count=1`; preserve relevant failing subtests and fixture inputs. If a Task changes the fake's semantics, also run `go test ./core/engine -run '^TestFakeGitContract$' -count=1`. For real-fixture changes, run `go test ./core/engine -run '^TestRealGitFixtureCount$' -count=1`.

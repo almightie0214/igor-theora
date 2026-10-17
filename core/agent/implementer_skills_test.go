@@ -18,14 +18,15 @@ func TestImplementerSkillsContent(t *testing.T) {
 			description: "Use in a fix round whose Round message contains gate output.",
 			terms: []string{
 				"theora.gate.json", "--- FAIL", "-count=1",
-				"TestPolicyForbiddenIdentifiers", "structurecheck", "theora.budget.json",
+				"first command with a nonzero exit", "-run '^TestX$'", "cmd/affected", "in summary", "# Code size budget",
+				"TestPolicyForbiddenIdentifiers", "structurecheck",
 			},
 		},
 		{
 			name:        "engine-tests",
 			description: "Use when writing or fixing tests in core/engine.",
 			terms: []string{
-				"newFixture", "newGitFixture", "fake_git_contract_test.go", "until", "time.Sleep",
+				"newFixture", "newGitFixture", "fake_git_contract_test.go", "until",
 				"TestRealGitFixtureCount", "testClock", "t.Parallel", "waitProgress",
 				"engine condition timed out", "tasks=", "logs=",
 				"no progress for", "wait limit", "last progress",
@@ -36,7 +37,7 @@ func TestImplementerSkillsContent(t *testing.T) {
 			description: "Use when the Task adds or changes a SQLite table, column, trigger, or a config key.",
 			terms: []string{
 				"schema.sql", "TestSchemaMatchesDesign", "TestConfigDefaultsMatchDesign",
-				"sqlite_tables", "§17.46", "SaveRoles", "dirty_poll_interval", "dirty_wait_limit",
+				"sqlite_tables", "§17.46", "SaveRoles", "dirty_poll_interval", "dirty_wait_limit", "# Code size budget",
 			},
 		},
 	} {
