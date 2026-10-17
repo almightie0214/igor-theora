@@ -335,24 +335,20 @@ func TestExecutionCommandTransition(t *testing.T) {
 	}
 }
 
-// Hold ticks only after the real provider is active, so activation's reset and
-// subsequent selection cannot be sampled separately by this already-running
-// fixture child. A real cold parent starts its child after both writes.
+// Park the admission tick while its worker reaches the real provider. Once the
+// provider is active, activation's reset and selection cannot be sampled apart
+// by this fixture child. No second tick or periodic wake is needed.
 func activeExecutionCommand(t *testing.T, ctx context.Context, f *executionScene) (executionCall, context.CancelFunc, func()) {
 	if _, err := controlRun(ctx, f.store, f.deps.ProjectPath, "invalid-test-address", "start", ""); err != nil {
 		t.Fatal(err)
 	}
-	pause, paused, release := make(chan struct{}), make(chan struct{}, 1), make(chan struct{})
+	paused, release := make(chan struct{}, 1), make(chan struct{})
 	f.deps.AfterTick = func() {
 		select {
-		case <-pause:
-			select {
-			case paused <- struct{}{}:
-			default:
-			}
-			<-release
+		case paused <- struct{}{}:
 		default:
 		}
+		<-release
 	}
 	cancel, done := startComparisonChild(t, f.deps)
 	released := false
@@ -364,12 +360,6 @@ func activeExecutionCommand(t *testing.T, ctx context.Context, f *executionScene
 	}
 	t.Cleanup(letTick)
 	call := f.call(t, "g2/later", "implementer")
-	close(pause)
-	endpoint, err := readExecutionEndpoint(f.deps.ProjectPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	connectWake(endpoint.Address)
 	select {
 	case <-paused:
 	case <-ctx.Done():
