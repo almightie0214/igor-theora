@@ -9,7 +9,7 @@
   "limits": {"shared_paths": ["docs/"],
              "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
-             "no_progress_window": 4, "tick_interval": "60s",
+             "no_progress_window": 4,
              "provider_backoff_initial": "1m", "provider_backoff_max": "30m"},
   "tools": {"run_allow": [["go"],["git","status"],["git","diff"],["git","log"]], "run_timeout": "15m"}
 }
@@ -27,7 +27,7 @@ opt-in 예: `"curator": {"provider": "codex", "model": "gpt-6.1-sol", "effort": 
 
 `roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다 (§17.15-1). 배열 순서는 우선순위이고 항목의 provider·model·effort는 필수이며 상속하지 않는다. 같은 (provider, model) 중복, 빈 배열, 배열 항목의 빈 필수 값은 exit 2다. Maestro ← Implementer, Briefer ← Maestro에서 키 없음은 목록 전체 상속, object는 부모 첫 항목의 키별 상속(길이 1), 배열은 상속 없음이다. service_tier·context_tokens 검증은 항목마다 적용하고 실행 시 윈도우는 항목별 해석의 최솟값이다.
 
-모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. `roles.curator`·`roles.retro`·`judge`를 제외한 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
+엔진은 wake로만 깨어나며 주기 tick 설정은 없다. `limits.tick_interval`을 포함한 모르는 키는 오류다 (`DisallowUnknownFields`). gate는 §16.6에 따라 프로젝트에 커밋된 `theora.gate.json`이며, 설정 파일에 `gate` 키가 있으면 "gate는 theora.gate.json으로 옮겨졌다"는 설정 오류다. `roles.curator`·`roles.retro`·`judge`를 제외한 모든 키는 기본값이 있어 `init`이 전부 써 넣는다. `roles.<role>.provider`는 `codex`·`claude`·`xai` 중 하나이며 다른 값은 설정 오류(exit 2)다 (§16.3).
 
 `roles.<role>.service_tier`는 선택 문자열이며 기본값은 빈 값이다. `"default"`는 fast 끔이며 빈 값과 마찬가지로 요청 본문 키를 보내지 않는다. claude·xai 역할에도 빈 값·`"default"`는 허용한다. 그 밖의 값은 Codex 역할에만 설정할 수 있고 claude·xai 역할에 있으면 "roles.<role>.service_tier는 codex provider에만 쓴다"는 설정 오류다. 그 밖의 값 자체는 검증하지 않고 전달한다 (§8.3). 예: `{"provider":"codex","model":"gpt-6.1-sol","effort":"high","service_tier":"priority"}`. Maestro ← Implementer(§17.5), 이후 Briefer ← Maestro(§17.13)의 키별 상속에서 `"default"`와 기존 파일의 명시적 빈 문자열 `""`는 모두 상속 해제다. 키가 없을 때만 물려받으며 로드는 빈 문자열을 `"default"`로 바꾸지 않는다. 역할마다 다른 값을 쓸 수 있으며 `theora run` 시작 INFO("role context window")에 함께 남긴다.
 

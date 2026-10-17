@@ -250,9 +250,8 @@ func TestRebuildStopsActiveRun(t *testing.T) {
 	stopped := make(chan error, 1)
 	go func() { stopped <- f.e.Run(f.ctx) }()
 	awaitSignal(t, entered)
-	awaitClockWait(t, f.clock, 1)
 	commitBuildFile(f, "core/change.go", "change\n")
-	f.clock.advance(f.deps.Limits.TickInterval)
+	f.e.Wake()
 	awaitSignal(t, validated)
 	// Run alone consumes the build result. Its completion wake must trigger
 	// restart without another clock advance, even if cleanup is still running.

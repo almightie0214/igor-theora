@@ -193,6 +193,27 @@ func TestConfigMissingKeysAndInvalidValues(t *testing.T) {
 	}
 }
 
+func TestConfigRejectsTickInterval(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, key := range []string{"tick_interval", "unknown"} {
+		for _, value := range []string{`"60s"`, `"0s"`, `null`, `0`} {
+			data := `{"limits":{"` + key + `":` + value + `}}`
+			if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Load(path)
+			want := `decode config: json: unknown field "` + key + `"`
+			if value == `null` {
+				want = "config values must not be null"
+			}
+			if err == nil || err.Error() != want {
+				t.Fatalf("Load(%s): %v", data, err)
+			}
+		}
+	}
+}
+
 func TestConfigErrorsFollowFixedOrder(t *testing.T) {
 	for _, test := range []struct {
 		name, data, want string
@@ -204,8 +225,7 @@ func TestConfigErrorsFollowFixedOrder(t *testing.T) {
 		{"attempts before rounds", `{"limits":{"max_fix_rounds":0,"max_attempts":-1}}`, "limits.max_attempts must be positive"},
 		{"rounds before tokens", `{"limits":{"max_total_tokens":0,"max_fix_rounds":-1}}`, "limits.max_fix_rounds must be positive"},
 		{"tokens before progress", `{"limits":{"no_progress_window":0,"max_total_tokens":-1}}`, "limits.max_total_tokens must be positive"},
-		{"duration before tick", `{"limits":{"tick_interval":"0s","max_run_duration":"-1s"}}`, "limits.max_run_duration must be positive"},
-		{"tick before backoff", `{"limits":{"provider_backoff_initial":"0s","tick_interval":"-1s"}}`, "limits.tick_interval must be positive"},
+		{"duration before backoff", `{"limits":{"provider_backoff_initial":"0s","max_run_duration":"-1s"}}`, "limits.max_run_duration must be positive"},
 		{"initial before max", `{"limits":{"provider_backoff_max":"0s","provider_backoff_initial":"-1s"}}`, "limits.provider_backoff_initial must be positive"},
 		{"limits before tools", `{"tools":{"run_timeout":"0s"},"limits":{"provider_backoff_max":"-1s"}}`, "limits.provider_backoff_max must be positive"},
 	} {

@@ -12,7 +12,7 @@ func TestSaveLimitsKeepsOtherKeys(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "theora.json")
 	original := []byte(`{
  "roles": { "implementer": {"model":"custom", "context_tokens":450000} },
- "limits": { "max_parallel_tasks":2, "max_attempts": 7, "tick_interval": "37s" },
+ "limits": { "max_parallel_tasks":2, "max_attempts": 7, "max_run_duration": "37s" },
  "tools": { "run_allow": [["go", "test"]] },
  "models": { "shown": ["codex:custom"] }
 }`)
@@ -76,7 +76,7 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	if len(before) != len(after) || len(a) != len(b) || string(b["max_parallel_tasks"]) != "16" {
 		t.Fatal(after)
 	}
-	for _, key := range []string{"max_attempts", "tick_interval"} {
+	for _, key := range []string{"max_attempts", "max_run_duration"} {
 		if string(a[key]) != string(b[key]) {
 			t.Fatalf("limits.%s changed", key)
 		}

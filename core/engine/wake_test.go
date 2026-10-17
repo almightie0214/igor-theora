@@ -43,7 +43,6 @@ func runForWake(t *testing.T, f *fixture) <-chan graph.Status {
 }
 
 func watchWakeRun(t *testing.T, f *fixture) {
-	f.deps.Limits.TickInterval = time.Hour
 	f.e = New(f.deps)
 	done := make(chan error, 1)
 	go func() { done <- f.e.Run(f.ctx) }()
@@ -70,7 +69,7 @@ func awaitWakeState(t *testing.T, states <-chan graph.Status, want graph.Status)
 				return
 			}
 		case <-deadline.C:
-			t.Fatalf("no tick applied %s before tick_interval", want)
+			t.Fatalf("no wake applied %s", want)
 		}
 	}
 }
@@ -91,7 +90,6 @@ func TestEngineWakesOnStageCompletion(t *testing.T) {
 	states := runForWake(t, f)
 	awaitSignal(t, entered)
 	awaitWakeState(t, states, graph.Running)
-	awaitClockWait(t, f.clock, 1)
 	close(release)
 	awaitWakeState(t, states, graph.Blocked)
 	// No clock advance: only the stage's completion can have caused collection.
@@ -111,7 +109,7 @@ func TestEngineWakesOnBackoffExpiry(t *testing.T) {
 	})
 	states := runForWake(t, f)
 	awaitWakeState(t, states, graph.ReadyStatus)
-	awaitClockWait(t, f.clock, 3) // initial wait, backoff timer, post-completion wait
+	awaitClockWait(t, f.clock, 1) // the provider backoff owns the only wait
 	f.clock.advance(time.Minute)
 	awaitSignal(t, entered)
 	if f.provider.count("t1/implementer") != 2 {

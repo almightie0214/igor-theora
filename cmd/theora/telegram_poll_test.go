@@ -238,7 +238,6 @@ func startTelegramExecution(t *testing.T, project string, s *store.Store) (<-cha
 	}
 	deps.ParentState = state["parent"]
 	deps.Limits.MaxParallelTasks = 1
-	deps.Limits.TickInterval = 5 * time.Millisecond
 	cancel, done := startComparisonChild(t, deps)
 	return requests, interrupted, cancel, done
 }
