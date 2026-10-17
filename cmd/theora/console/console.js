@@ -1338,8 +1338,11 @@ async function refreshOnce() {
   if(limits)state.quotas=limits;
   state.snapshotError=snapshotError?.message||'';
   if(snapshotError){if(state.snapshot){quotas();accountQuotas();}throw snapshotError;}
-  if(snapshot.execution?.contract===1 && !acceptExecution(currentProject(),snapshot.execution))return;
-  state.snapshotAt=new Date().toISOString();state.snapshot=snapshot;executionUI().observe({project:currentProject(),execution:snapshot.execution,tasks:snapshot.tasks.concat(snapshot.graph_tasks||[]),goals:snapshot.goals});quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
+  if(snapshot.execution?.contract===1) {
+   if(!acceptExecution(currentProject(),snapshot.execution))return;
+   executionUI().observe({project:currentProject(),execution:snapshot.execution,tasks:snapshot.tasks.concat(snapshot.graph_tasks||[]),goals:snapshot.goals});
+  }
+  state.snapshotAt=new Date().toISOString();state.snapshot=snapshot;quotaProgress();header(snapshot);quotas();await view(serial);if(serial!==state.serial)return;accountQuotas();roleBadges();markSelected();if(state.selected){await refreshTask(serial);await loadLog();}
   if(quotaError)throw quotaError;
   if(serial===state.serial)closeToast('refresh');
  } catch(error) {if(serial===state.serial){if(!state.snapshot)$('content').innerHTML=V.empty('목록을 불러오지 못했습니다.');fail(error,'refresh');}}
