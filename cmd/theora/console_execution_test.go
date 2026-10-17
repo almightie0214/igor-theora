@@ -485,6 +485,8 @@ func TestConsoleTaskExecution(t *testing.T) { runConsoleControls(t, "task") }
 
 func TestConsoleBulkExecution(t *testing.T) { runConsoleControls(t, "bulk") }
 
+func TestConsoleExecutionReads(t *testing.T) { runConsoleControls(t, "reads") }
+
 func runConsoleControls(t *testing.T, mode string) {
 	log := consoleExecutionEvidence(t)
 	a, sa, b, sb, id, control, _ := consoleExecutionFixture(t)
@@ -559,6 +561,9 @@ func runConsoleControls(t *testing.T, mode string) {
 	log("command=%v\n%s", cmd.Args, output)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if mode == "reads" {
+		return
 	}
 	// The browser selected g/a in B, never A. Bulk mode leaves the whole
 	// Goal selected so the provider check also exercises its dependent wait.

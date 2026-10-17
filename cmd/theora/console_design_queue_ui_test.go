@@ -33,7 +33,7 @@ func designQueuePage(t *testing.T, h http.Handler) string {
  globalThis.fetch=(path,options)=>network(new URL(path,base),options);
  let posts=[],statuses=[],drop=false,reject=false,rejectText=false,reloads=0,api,id=0,beforeReload=null;
  const tick=()=>new Promise(resolve=>setImmediate(resolve));
- const get=async path=>{const r=await fetch(path);assert.equal(r.status,200,path);return r.json();};
+ const get=async(path,format='json')=>{const r=await fetch(path);assert.equal(r.status,200,path);return r[format]();};
  const post=async(path,payload)=>{
   posts.push({path,payload:structuredClone(payload)});
   if(reject){const status=reject===true?409:reject;reject=false;return {status,error:'version conflict'};}

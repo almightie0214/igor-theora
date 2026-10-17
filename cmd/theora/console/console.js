@@ -6,6 +6,19 @@ const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
 Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
+let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
+const liveReads=new Map();
+// History and popstate share the same boundary, including row-opened details.
+function address(path,mode='push') {
+ if(path!==undefined)history[mode==='push'?'pushState':'replaceState'](null,'',path);
+ if(addressKey===location.href)return;
+ const previous=addressKey;addressKey=location.href;
+ const cancelled=[...liveReads.values()].filter(read=>read.address===previous);
+ retiredReads=cancelled.map(read=>{read.controller.abort();return read.promise;});
+ if(state.refreshRequest && cancelled.length)state.refreshAgain=true;
+ routeTask=location.pathname.startsWith('/task/')?location.pathname.slice('/task/'.length):'';
+ clearAreaError();
+}
 const currentProject=()=>state.projects.find(p=>p.current)?.id||'';
 const localSource=source=>!source || source===currentProject();
 const taskParts=key=>{const parts=key.split('/');return parts.length===3?parts:[currentProject(),...parts];};
@@ -107,11 +120,15 @@ function applyExecution(view) {
  for(const [id,item] of state.goalTasks)if(id.startsWith(source+'/'))item.rows=item.rows.map(task);
  syncPolling();
 }
+async function commandExecution(target,action) {
+ const origin=addressKey, error=await executionUI().command(target,action);
+ if(error)fail(Object.assign(error,{address:origin}));
+}
 async function bulkCommand(button) {
  const {executionScope:scope,executionSource:source,target:goal}=button.dataset;
  const control=button.closest('#goal-data')?state.task?.execution_control:state.browse?.execution?.[source];
  const target=bulkTarget(scope,source,goal,control);
- if(target)await executionUI().command(target,button.dataset.executionAction);
+ if(target)await commandExecution(target,button.dataset.executionAction);
 }
 function bulkSentence(button) {
  const scope=button.dataset.executionScope, source=button.dataset.executionSource, goal=button.dataset.target||'', action=button.dataset.executionAction;
@@ -143,7 +160,7 @@ async function taskCommand(button) {
  const task=row || boardData()?.tasks.concat(boardData()?.goal_tasks||[]).find(t=>V.taskKey(t)===key);
  if(!task)return;
  const control=task.execution_control || state.browse?.execution?.[task.project];
- await executionUI().command({...task,execution_control:control},button.dataset.executionAction);
+ await commandExecution({...task,execution_control:control},button.dataset.executionAction);
 }
 function boardData() {
  if(!state.browse)return state.snapshot;
@@ -238,9 +255,11 @@ async function navigate(path,firstSend=null) {
  if(firstSend && (route!=='/design' || !Number.isSafeInteger(firstSend.chat) || firstSend.chat<=0 || path!=='/design/'+firstSend.chat || !firstSend.current()))return;
  const serial=++state.serial;
  path=boardAddress(path);
- history.pushState(null,'',path);applyRoute(firstSend);await view(serial,true);
+ try {address(path);applyRoute(firstSend);await view(serial,true);}
+ catch(error){if(!error.cancelled)throw error;}
 }
 window.addEventListener('popstate',async()=>{
+ address();
  if(!state.snapshot){applyRoute();return;}
  const move=++state.navigation;
  if(!await leaveSettings() || move!==state.navigation)return;
@@ -389,7 +408,7 @@ function clearTaskDetail(changeURL=true) {
  saveDraft();
  state.selected='';state.detailSerial++;state.logSerial++;clearDetailActions();
  $('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
- if(changeURL)history.replaceState(null,'',home);
+ if(changeURL)address(home,'replace');
  if(changeURL)routeTask='';
  syncPolling();
 }
@@ -449,7 +468,7 @@ for(const panel of [$('detail'),$('page-detail')]) {
 new ResizeObserver(sizePanels).observe($('stage'));
 new MutationObserver(sizePanels).observe($('stage'),{subtree:true,attributes:true,attributeFilter:['hidden','class']});
 $('detail-back').onclick=()=>{
- $('detail').hidden=true;$('detail').classList.remove('expanded');history.replaceState(null,'',home);routeTask='';sizePanels();
+ $('detail').hidden=true;$('detail').classList.remove('expanded');address(home,'replace');routeTask='';sizePanels();
  document.querySelector('tr.selected,.graph-node.selected')?.focus({preventScroll:true});
 };
 $('raw').onclick=()=>{const raw=$('raw');raw.setAttribute('aria-pressed',String(raw.getAttribute('aria-pressed')!=='true'));state.logSerial++;state.logBusy=false;state.after=0;$('detail-log').replaceChildren();loadLog();};
@@ -479,10 +498,18 @@ $('log-copy').onclick=async()=>{
 };
 try {state.detailTab=localStorage.getItem('detailTab')||'log';}catch{}
 detailTab(state.detailTab);
-async function get(path) {
- const response=await fetch(path,{cache:'no-store'});
- if (!response.ok) throw new Error(`${response.status}: ${await response.text()}`);
- return response.json();
+function get(path,format='json') {
+ const id=++readID, controller=new AbortController(), origin=addressKey;
+ const cancelled=()=>Object.assign(new Error('읽기 취소'),{cancelled:true,address:origin});
+ // Finish locally even if a transport delivers its body after abort.
+ const stopped=new Promise((_,reject)=>controller.signal.addEventListener('abort',()=>reject(cancelled()),{once:true}));
+ const result=(async()=>{
+  const response=await fetch(path,{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw new Error(`${response.status}: ${await response.text()}`);
+  return response[format]();
+ })();
+ const promise=Promise.race([result,stopped]).catch(error=>{throw controller.signal.aborted?cancelled():Object.assign(error,{address:origin});}).finally(()=>liveReads.delete(id));
+ liveReads.set(id,{address:origin,controller,promise});return promise;
 }
 function closeToast(key) {
  for(const node of [...$('toasts').children])if(node.dataset.toastKey===key)removeToast(node);
@@ -523,8 +550,9 @@ function toast(message,kind='error',key='',content=null,stay=false) {
  node.addEventListener('focusin',()=>pauseToast(node));
  node.addEventListener('focusout',event=>{if(!node.contains(event.relatedTarget))resumeToast(node);});
 }
-function fail(error,key='') { toast(error.message,'error',key); leaveError(error.message,key); }
-function leaveError(message,key='') {
+function fail(error,key='') { if(error.cancelled)return;toast(error.message,'error',key);leaveError(error.message,key,error.address??addressKey); }
+function leaveError(message,key='',origin=addressKey) {
+ if(origin!==addressKey)return;
  if(['refresh','partial','quota','login'].includes(key))return;
  if([...document.querySelectorAll('.error-text,.stale')].some(el=>el.textContent.includes(message)))return;
  let node=$('area-error');
@@ -850,7 +878,7 @@ async function readGoalTasks(id) {
   if(serial!==state.serial)return;
   if(!state.goalFolds.get(id) || data.status==='done')state.goalTasks.set(id,{done:data.status==='done',snapshot,rows:data.tasks.map(t=>({...t,goal,project,readonly:!localSource(project)}))});
  }catch(error){
-  if(serial!==state.serial)return;
+  if(error.cancelled || serial!==state.serial)return;
   fail(error);
   if(!state.goalFolds.get(id))state.goalTasks.set(id,{done:false,snapshot,rows:[],error:true});
  }finally{
@@ -973,8 +1001,16 @@ async function routeDetail() {
  if(!routeTask || location.pathname!=='/task/'+routeTask)return;
  const key=(state.source||currentProject())+'/'+routeTask;
  if(state.selected!==key || state.runFocus)await openTask(key,false);
+ else if(detailAddress!==addressKey) {
+  detailAddress=addressKey;
+  if(!state.task){await openTask(key,false);return;}
+  await refreshTask(state.serial);if(state.detailTab==='goal')await loadGoal();await loadLog();
+  for(const line of $('detail-log').querySelectorAll('.event[aria-expanded="true"]'))for(const seq of line.logData.seqs)appendEventDetail(line,seq);
+ }
 }
 async function view(serial,redraw=false) {
+ // Let cancelled owners release busy flags before the new screen reads.
+ await Promise.allSettled(retiredReads);if(serial!==state.serial)return;
  if(!state.projects.length){const data=await get('/api/projects');if(serial!==state.serial)return;state.projects=data.projects;}
  browseHeader();
  if(screen==='design') {
@@ -1079,6 +1115,7 @@ async function loadBudget() {
 }
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
+ const saved=state.models, requested=state.modelsRequested;
  const previous=new Set(['codex','claude','xai'].flatMap(p=>(state.models?.[p]||[]).map(m=>p+':'+m.id)));
  state.modelsRequested=true;state.modelsBusy=true;
  if(force)state.models=null;
@@ -1088,7 +1125,7 @@ async function loadSettingsModels(force=false) {
   state.newModels=force?new Set(['codex','claude','xai'].flatMap(p=>(models[p]||[]).map(m=>p+':'+m.id)).filter(key=>!previous.has(key))):new Set();
   state.models=models;state.settings.models=models;
   fillModelChoices();
- } catch(error) {fail(error);}
+ } catch(error) {if(error.cancelled){state.models=saved;state.modelsRequested=requested;}else fail(error);}
  finally {state.modelsBusy=false;paintShownModels();}
 }
 function paintShownModels() {
@@ -1428,6 +1465,7 @@ async function refreshOnce() {
  try {
   // Wait for both reads even on failure; a failed quota read must not leave a snapshot in flight.
   const reads=await Promise.all([get('/api/snapshot'),get('/api/quotas')].map(request=>request.then(value=>({value}),error=>({error}))));
+   if(reads.some(read=>read.error?.cancelled))return;
   if(serial===state.serial && reads[0].value) {
    const revision=JSON.stringify([reads[0].value.engine.ui_revision,reads[0].value.engine.ui_pid]);
    if(state.uiRevision===undefined)state.uiRevision=revision;
@@ -1478,7 +1516,7 @@ async function loadGoal() {
   state.goal={...data,project:state.source,readonly:!localSource(state.source)};
   executionUI().observe({project:state.source,execution:data.execution,tasks:data.tasks,goals:[data]});
   $('detail-goal').innerHTML='<div id="goal-data"></div><div class="goal-close"><label>Goal 닫기 사유<textarea id="close-reason" placeholder="사유"></textarea></label>'+V.actionButton('Goal 닫기','goal-close','class="btn-danger"');if(state.goal.readonly)$('detail-goal').querySelector('.goal-close').remove();paintGoal();
- }catch(error){if(serial===state.detailSerial){$('detail-goal').innerHTML=V.empty('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.');fail(error);}}
+ }catch(error){if(!error.cancelled && serial===state.detailSerial){$('detail-goal').innerHTML=V.empty('Goal을 불러오지 못했습니다. 탭을 다시 선택하세요.');fail(error);}}
  finally{if(serial===state.detailSerial)state.goalRequest=null;}
 }
 function draftStoreKey(){return 'composeDraft:'+(state.selected||'');}
@@ -1551,7 +1589,8 @@ function ensureWaiting(section) {
 }
 async function openTask(key,changeURL=true) {
  saveDraft();
- if(changeURL){state.runFocus='';history.replaceState(null,'',taskAddress(key));}
+ if(changeURL){state.runFocus='';address(taskAddress(key),'replace');}
+ detailAddress=addressKey;
  const parts=taskParts(key);key=parts.join('/');state.source=parts[0];state.taskRef=parts.slice(1).join('/');
  const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
  try {
@@ -1603,7 +1642,7 @@ async function loadLog() {
  const box=$('detail-log');
  try {
   if(raw) {
-   const response=await fetch(taskReadPath('/log/',key),{cache:'no-store'});if(!response.ok)throw new Error(await response.text());
+   const response={text:()=>get(taskReadPath('/log/',key),'text')};
    const text=await response.text();if(serial!==state.logSerial||$('raw').getAttribute('aria-pressed')!=='true')return;
    const top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40;
    const lines=text.split('\n').length, previous=Number(box.dataset.lines||0), added=previous?Math.max(0,lines-previous):0;
@@ -1772,7 +1811,7 @@ async function appendEventDetail(line,seq) {
  try {
   const body=await request;data.bodies.set(seq,body);
   const scrollTop=detail.scrollTop;paintEventBody(part,body,seq!==data.seqs[0]);detail.scrollTop=scrollTop;
- } catch(error) {(part.querySelector('.source-text')||part).textContent='오류: '+error.message;part.dataset.failed='true';}
+ } catch(error) {if(error.cancelled){part.remove();return;}(part.querySelector('.source-text')||part).textContent='오류: '+error.message;part.dataset.failed='true';}
  finally {data.pending.delete(seq);}
 }
 function eventWrap(body) {
@@ -1927,7 +1966,7 @@ async function sendSettings() {
    toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
- } catch(error) {settingsError(kind,error.message);}
+ } catch(error) {if(!error.cancelled)settingsError(kind,error.message);}
 }
 function saveMark(kind,phase,error='') {
  state.saveMarks.set(kind,{phase,error});paintSaveMarks();
@@ -1964,11 +2003,14 @@ document.addEventListener('click',event=>{
  autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
 });
 async function post(path,data,form=false) {
+ const origin=addressKey;
+ try {
  const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
  if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
+ }catch(error){throw Object.assign(error,{address:origin});}
 }
 async function drawCompare(serial) {
  const path=route, report=path.startsWith('/compare/report/');
@@ -2010,7 +2052,7 @@ async function compareDialog(opener) {
   form.models=await state.compareModels;
   if(state.compareForm!==form)return;
   for(const arm of dialog.querySelectorAll('.compare-arm'))arm.querySelector('.model-menu').innerHTML=V.modelMenu('compare',arm.dataset.model,form.models);
- }catch(error){if(state.compareForm===form)$('compare-error').textContent=error.message;}
+ }catch(error){state.compareModels=null;if(!error.cancelled && state.compareForm===form)$('compare-error').textContent=error.message;}
 }
 async function loadCompareCandidates(form) {
  const serial=++form.serial, page=form.page, query=$('compare-search').value;
@@ -2022,7 +2064,7 @@ async function loadCompareCandidates(form) {
   form.rows=page===1?data.rows:form.rows.concat(data.rows);
   $('compare-candidates').innerHTML=V.compareCandidates(form.rows,form.selected);
   $('compare-more').hidden=page*50>=data.total;
- }catch(error){if(state.compareForm===form && serial===form.serial){form.page=Math.max(1,page-1);$('compare-error').textContent=error.message;}}
+ }catch(error){if(!error.cancelled && state.compareForm===form && serial===form.serial){form.page=Math.max(1,page-1);$('compare-error').textContent=error.message;}}
  finally{if(state.compareForm===form && serial===form.serial)$('compare-more').disabled=false;}
 }
 function pickCompareModel(option) {
@@ -2211,7 +2253,7 @@ document.addEventListener('click',event=>{
  
  const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}
  const doneSort=event.target.closest('[data-done-sort]');
- if(doneSort){const col=doneSort.dataset.doneSort;state.doneDir=state.doneSort===col?(state.doneDir==='asc'?'desc':'asc'):doneDirection(col);state.doneSort=col;state.page=1;state.doneFocus=['doneSort',col];home=listPath('/done');history.pushState(null,'',state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;}
+ if(doneSort){const col=doneSort.dataset.doneSort;state.doneDir=state.doneSort===col?(state.doneDir==='asc'?'desc':'asc'):doneDirection(col);state.doneSort=col;state.page=1;state.doneFocus=['doneSort',col];home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;}
  const doneView=event.target.closest('[data-done-view]');
  if(doneView){state.doneView=doneView.dataset.doneView;state.page=1;navigate(listPath('/done'));return;}
  const boardView=event.target.closest('[data-board-view]');
@@ -2252,7 +2294,7 @@ document.addEventListener('keydown',event=>{
   if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
  }
 });
-$('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();history.replaceState(null,'',state.selected?taskAddress(state.selected):home);view(serial).catch(fail);};
+$('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};
 $('project-filter').onchange=()=>{state.project=$('project-filter').value;state.page=1;navigate(listPath());};
 let fallback, streamOpen=false;
 const projectStreams=new Map();
@@ -2288,7 +2330,7 @@ events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true)
 events.addEventListener('changed',refreshSignal);events.addEventListener('engine',refreshSignal);
 events.onerror=()=>{streamOpen=false;syncPolling();};
 document.addEventListener('visibilitychange',()=>{syncPolling();if(!document.hidden)refreshSignal(true);});
-history.replaceState(null,'',boardAddress(location.href));
+address(boardAddress(location.href),'replace');
 paintIcons();
 applyRoute();
 refresh();
