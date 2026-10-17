@@ -507,6 +507,14 @@ async function detailStandard(){
  const roles=/\b(implementer|reviewer|maestro|briefer|designer|curator|implement|review|brief|curate|retro|design|merge|watch|goal_review|design_review)\b/i;
  const roleText=all('#detail-log .run-role').map(el=>el.textContent).join(' ');
  check(roleText&&!roles.test(roleText),'(aa) English role: '+roleText);
+ const gateOk=all('#detail-log .event').find(el=>el.querySelector('.event-text')?.textContent.includes('명령')&&el.querySelector('.event-result')?.textContent.trim()==='exit 0');
+ const gateBad=all('#detail-log .event').find(el=>el.querySelector('.event-result')?.textContent.trim()==='exit 1 · 12s');
+ check(gateOk&&gateOk.querySelector('.event-text .mono')?.textContent.includes('go test'),'(aa) gate success command');
+ check(gateBad&&gateBad.querySelector('.event-text .mono')?.textContent.includes('go test'),'(aa) gate failure command');
+ equal(w().getComputedStyle(gateOk.querySelector('.event-text .mono')).fontSize,'12px','(aa) gate command size');
+ equal(w().getComputedStyle(gateOk.querySelector('.event-result')).fontSize,'12px','(aa) gate result size');
+ equal(gateOk.querySelector('.event-result').dataset.tone,'ok','(aa) gate success tone');
+ equal(gateBad.querySelector('.event-result').dataset.tone,'error','(aa) gate failure tone');
  const waiting=all('.event-waiting').find(visible);
  check(waiting&&waiting.textContent.includes('다음 이벤트 대기 중'),'(aa) waiting line');
  check(waiting.querySelector('svg[data-icon=spinner]'),'(aa) spinner');
@@ -593,9 +601,10 @@ async function touchTargets(){
  await new Promise(resolve=>{frame.onload=resolve;frame.src='/touch-tasks';});await wait(()=>$('#board tr[data-task]'));
  for(const width of [1000,390]){
  frame.width=String(width);await wait(()=>w().innerWidth===width);
+ $('#board tr[data-task]').click();await wait(()=>visible($('#detail nav [data-detail-tab]')));
  for(const mode of ['light','dark']){
   d().documentElement.dataset.theme=mode;await new Promise(r=>setTimeout(r,30));
-  if(width===1000){
+   if(width===1000){
    check(visible($('#sidebar'))&&d().body.classList.contains('collapsed'),'touch tablet requires visible folded sidebar');
    equal($('#sidebar').getBoundingClientRect().width,48,'touch tablet sidebar width');
    const targets=[];
@@ -607,12 +616,15 @@ async function touchTargets(){
    }
    metrics.push({touchSidebar:{width,theme:mode,targets}});
   }
-  for(const icon of all('.icon-btn').filter(el=>visible(el)&&!el.closest('#bottom-tabs,#toolbar-menu,.row-menu'))){
+  for(const tab of all('#detail nav [data-detail-tab]').filter(visible)){const box=tab.getBoundingClientRect();check(box.width>=44&&box.height>=44,'touch detail tab '+tab.textContent.trim()+' '+box.width+'×'+box.height);}
+   for(const tool of all('#detail nav .icon-btn').filter(visible)){const box=tool.getBoundingClientRect();check(box.width>=44&&box.height>=44,'touch detail tool '+(tool.getAttribute('aria-label')||'')+' '+box.width+'×'+box.height);}
+   for(const icon of all('.icon-btn').filter(el=>visible(el)&&!el.closest('#bottom-tabs,#toolbar-menu,.row-menu'))){
    const box=icon.getBoundingClientRect();check(box.width===44&&box.height>=44,'touch icon target '+selector(icon)+' '+box.width+'×'+box.height);
   }
   for(const cell of all('#board td,#board tr.group td'))check(cell.getBoundingClientRect().height>=44,'touch row below 44');
   check($('#filters').getBoundingClientRect().height>=44,'touch toolbar too short');
  }
+ $('#close-detail').click();await wait(()=>$('#detail').hidden);
  }
  metrics.push('1000px coarse-media sidebar: visible 48px folded sidebar, all navigation links and quota summary at least 44×44 within sidebar bounds, both themes');
  $('#bottom-tabs a[href="/projects"]').click();await wait(()=>$('.project-table tr button[data-project]'));

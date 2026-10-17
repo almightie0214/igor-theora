@@ -29,11 +29,13 @@ async function checkDOM(source,width) {
  const wait=async predicate=>{for(let n=0;n<500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
  const row=id=>$('tr[data-task="'+source+'/'+id+'"]');
  const button=id=>row(id)?.querySelector('[data-action="task-execution"]');
- const reads=[],writes=[];let hold=null,release,fail=false;
+ const reads=[],writes=[];let hold=null,release,fail=false,taskHold='',taskRelease=null,taskFail='';
  await wait(()=>button('g/b'));
  const original=w().fetch;
  w().fetch=async(path,options={})=>{
   reads.push(path);
+  if(taskFail && String(path).includes('/api/task/'+taskFail+'?')){taskFail='';return new (w().Response)('task unavailable',{status:503});}
+  if(taskHold && String(path).includes('/api/task/'+taskHold+'?')){taskHold='';await new Promise(resolve=>{taskRelease=resolve;});}
   if(fail && options.method==='POST' && path.startsWith('/execution')){fail=false;const body=JSON.parse(options.body);body.expected_generation--;options={...options,body:JSON.stringify(body)};}
   const response=await original(path,options);
   if(options.method==='POST' && path.startsWith('/execution')) {
@@ -130,6 +132,22 @@ async function checkDOM(source,width) {
  const done=row('g/done');check(done && !done.querySelector('[data-action="task-execution"]'),'done has a command');
  done.click();await wait(()=>$('#detail-facts h2'));
  check(!$('#detail-actions [data-action="task-execution"]')&&!$('#detail-facts [data-action="task-execution"]'),'done detail has a command');
+ $('#close-detail').click();
+ row('g/b').click();
+ await wait(()=>$('#detail-actions [data-action="task-execution"]')?.dataset.executionKey===source+'/g/b');
+ const writesBefore=writes.length;
+ taskHold='g/a';
+ row('g/a').click();
+ await wait(()=>typeof taskRelease==='function');
+ check(!$('#detail-actions [data-action="task-execution"]'),'previous command stayed during delayed read');
+ taskRelease();
+ await wait(()=>$('#detail-actions [data-action="task-execution"]')?.dataset.executionKey===source+'/g/a');
+ const readsBefore=reads.length;
+ taskFail='g/b';
+ row('g/b').click();
+ await wait(()=>reads.length>readsBefore && $('#toasts')?.textContent.includes('503'));
+ check(!$('#detail-actions [data-action="task-execution"]'),'failed read restored a command');
+ check(writes.length===writesBefore,'stale detail command was sent');
  $('#close-detail').click();
  // Graph nodes keep their original detail route; action stays in that detail.
  $('[data-board-view="graph"]').click();await wait(()=>$('.graph-node[data-task="'+source+'/g/b"]'));

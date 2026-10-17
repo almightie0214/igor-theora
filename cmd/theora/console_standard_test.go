@@ -98,6 +98,16 @@ func standardRuns(t *testing.T, s *store.Store, at time.Time) {
 				t.Fatal(err)
 			}
 		}
+		if round == 2 {
+			for _, event := range [][2]string{
+				{"tool_result", `{"Argv":["go","test"],"ExitCode":0}`},
+				{"tool_result", `{"Argv":["go","test","./cmd/theora"],"ExitCode":1,"Duration":12000000000}`},
+			} {
+				if err := s.AppendEvent(context.Background(), id, event[0], event[1], at); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
 		if round == 1 {
 			if err := s.FinishRun(context.Background(), id, "succeeded", "", "", store.Usage{}, at); err != nil {
 				t.Fatal(err)

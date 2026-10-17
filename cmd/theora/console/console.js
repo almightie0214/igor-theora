@@ -317,9 +317,12 @@ document.addEventListener('keydown',event=>{
  if(event.key==='/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.target.closest('input,textarea,select,[contenteditable]') && !$('search').hidden){event.preventDefault();openSearch();}
  if(event.key==='Escape' && $('filters').classList.contains('search-open')){closeSearch();$('search-toggle').focus();}
 });
+function clearDetailActions() {
+ const actions=$('detail-actions');if(actions)actions.replaceChildren();
+}
 function clearTaskDetail(changeURL=true) {
  saveDraft();
- state.selected='';state.detailSerial++;state.logSerial++;
+ state.selected='';state.detailSerial++;state.logSerial++;clearDetailActions();
  $('detail').hidden=true;$('detail').classList.remove('expanded');markSelected();
  if(changeURL)history.replaceState(null,'',home);
  if(changeURL)routeTask='';
@@ -1404,7 +1407,7 @@ async function openTask(key,changeURL=true) {
  saveDraft();
  if(changeURL){state.runFocus='';history.replaceState(null,'',taskAddress(key));}
  const parts=taskParts(key);key=parts.join('/');state.source=parts[0];state.taskRef=parts.slice(1).join('/');
- const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();paintLogNotice(0);$('detail-heading').replaceChildren();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
+ const serial=++state.detailSerial;state.logSerial++;state.selected=key;state.after=0;state.logNew=0;state.logBusy=false;revealDetail();markSelected();$('detail-log').replaceChildren();paintLogNotice(0);$('detail-heading').replaceChildren();clearDetailActions();$('detail-overview').replaceChildren();$('detail-goal').replaceChildren();state.task=null;state.goal=null;state.goalRequest=null;
  try {
   if(state.runFocus){detailTab('log');$('raw').setAttribute('aria-pressed','false');$('raw').classList.remove('btn-accent');}
   const task=await get(taskReadPath('/api/task/',key));
@@ -1572,7 +1575,15 @@ function logEventText(e) {
  }
  return logSentence(e);
 }
+function commandResult(e) {
+ if(e.kind!=='tool_result')return null;
+ const match=String(e.text||'').match(/^(.*) · (exit -?\d+(?: · .*)?)$/);
+ if(!match||!match[1])return null;
+ return {command:match[1],result:match[2]};
+}
 function logSentence(e) {
+ const command=commandResult(e);
+ if(command)return '명령 · <span class="mono">'+V.esc(command.command)+'</span>';
  const names={read_file:'읽기',list_dir:'목록',search:'검색',delete_file:'삭제',run:'명령',submit:'제출',ask_user:'질문'};
  const action=names[e.label]||'';
  const mono=['read_file','list_dir','search','delete_file','run'].includes(e.label);
@@ -1583,7 +1594,7 @@ function drawLogRow(section,e,open,key) {
  const line=document.createElement('div');line.className='event';line.dataset.kind=e.kind;line.dataset.at=e.at;
  if(e.kind==='tool_call')line.setAttribute('data-call',e.call||'');
  line.logData={key,seqs:[e.seq],bodies:new Map(),pending:new Map()};
- const waiting=e.kind==='tool_call'?(open?'실행 중…':'—'):'';
+ const command=commandResult(e),waiting=command?command.result:(e.kind==='tool_call'?(open?'실행 중…':'—'):'');
  line.innerHTML=`<time title="${V.esc(V.stamp(e.at))}">${e.more?`<span class="event-arrow chevron folded">${V.icons.down}</span>`:''}${V.clock(e.at)}</time>`+V.eventChip(e)+'<span class="event-text">'+logEventText(e)+'</span><span class="event-end"><span class="event-result" data-tone="'+V.esc(e.tone||'')+'">'+V.esc(waiting)+'</span></span>';
  if(e.more) {
   line.setAttribute('role','button');line.tabIndex=0;line.setAttribute('aria-expanded','false');
