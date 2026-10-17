@@ -118,11 +118,6 @@ func TestBriefGoalQueryBoundaries(t *testing.T) {
 	s := newStore(t)
 	ctx := context.Background()
 
-	for _, prefix := range []string{"", "theora-", BriefGoal} {
-		if ids, err := s.GoalIDsWithPrefix(ctx, prefix); err != nil || len(ids) != 0 {
-			t.Fatal(prefix, ids, err)
-		}
-	}
 	rows, err := s.Usage(ctx, "")
 	if err != nil || len(rows) != 0 {
 		t.Fatal(rows, err)

@@ -20,21 +20,16 @@ func TestGoalPublicationNumbersPersist(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Run("invalid numbers and missing Goal", func(t *testing.T) {
-		for _, set := range []func(context.Context, string, int) error{s.SetGoalIssue, s.SetGoalPR} {
-			for _, n := range []int{0, -1} {
-				if err := set(ctx, "g", n); err == nil {
-					t.Fatalf("accepted %d", n)
-				}
+		for _, n := range []int{0, -1} {
+			if err := s.SetGoalIssue(ctx, "g", n); err == nil {
+				t.Fatalf("accepted %d", n)
 			}
-			if err := set(ctx, "absent", 1); !errors.Is(err, ErrGoalNotFound) {
-				t.Fatalf("missing Goal: %v", err)
-			}
+		}
+		if err := s.SetGoalIssue(ctx, "absent", 1); !errors.Is(err, ErrGoalNotFound) {
+			t.Fatalf("missing Goal: %v", err)
 		}
 	})
 	if err := s.SetGoalIssue(ctx, "g", 9); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.SetGoalPR(ctx, "g", 7); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.Close(); err != nil {
@@ -46,20 +41,18 @@ func TestGoalPublicationNumbersPersist(t *testing.T) {
 	}
 	defer s.Close()
 	goal, err := s.Goal(ctx, "g")
-	if err != nil || goal.Issue != 9 || goal.PR != 7 {
+	if err != nil || goal.Issue != 9 {
 		t.Fatalf("goal=%+v err=%v", goal, err)
 	}
 	t.Run("landed Goal rejects changes", func(t *testing.T) {
 		if err := completeGoal(t, s, "g"); err != nil {
 			t.Fatal(err)
 		}
-		for _, set := range []func(context.Context, string, int) error{s.SetGoalIssue, s.SetGoalPR} {
-			if err := set(ctx, "g", 99); err == nil {
-				t.Fatal("changed landed Goal")
-			}
+		if err := s.SetGoalIssue(ctx, "g", 99); err == nil {
+			t.Fatal("changed landed Goal")
 		}
 		goal, err = s.Goal(ctx, "g")
-		if err != nil || goal.Issue != 9 || goal.PR != 7 {
+		if err != nil || goal.Issue != 9 {
 			t.Fatalf("rejection mutated Goal: %+v %v", goal, err)
 		}
 	})

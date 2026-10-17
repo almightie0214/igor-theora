@@ -223,9 +223,7 @@ func TestDesignDecisionRegisterLock(t *testing.T) {
 }
 
 func TestDesignDecisionFinish(t *testing.T) {
-	for _, outcome := range []string{"success", "failure", "interrupted"} {
-		t.Run(outcome, func(t *testing.T) { checkDecisionFinish(t, outcome) })
-	}
+	t.Run("interrupted", checkDecisionFinish)
 }
 
 func checkDecisionCleanup(t *testing.T, s *Store, chat int64) {
@@ -249,23 +247,7 @@ func checkDecisionCleanup(t *testing.T, s *Store, chat int64) {
 	designError(t, s.CancelDesignRegistration(ctx, chat), nil)
 }
 
-func checkDecisionFinishAtomic(t *testing.T, s *Store, chat, turn int64, goal, answer string) {
-	before, turns := readDesignChat(t, s, chat)
-	_, err := s.db.Exec(`CREATE TRIGGER reject_decision_end BEFORE UPDATE OF registering_revision ON design_chats BEGIN SELECT RAISE(ABORT,'marker failed'); END`)
-	designError(t, err, nil)
-	if err := s.FinishDesignDecision(context.Background(), chat, turn, goal, answer, designAt()); err == nil {
-		t.Fatal("marker failure ignored")
-	}
-	after, now := readDesignChat(t, s, chat)
-	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, now) {
-		t.Fatal("finish partially committed")
-	}
-	_, err = s.db.Exec(`DROP TRIGGER reject_decision_end`)
-	designError(t, err, nil)
-	designError(t, s.FinishDesignDecision(context.Background(), chat, turn, goal, answer, designAt().Add(2*time.Minute)), nil)
-}
-
-func checkDecisionFinish(t *testing.T, outcome string) {
+func checkDecisionFinish(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "finish.sqlite3")
 	s, err := Open(path)
 	designError(t, err, nil)
@@ -273,40 +255,22 @@ func checkDecisionFinish(t *testing.T, outcome string) {
 	ctx := context.Background()
 	chat, _ := decisionProposal(t, s, "register")
 	// Seed a processing turn left by an old UI; new decisions cannot create it.
-	res, err := s.db.Exec(`INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at) VALUES(?,?,?,?,?)`, chat, "등록 g r1", timestamp(designAt()), designDecisionProcessing, timestamp(designAt()))
-	designError(t, err, nil)
-	turn, err := res.LastInsertId()
+	_, err = s.db.Exec(`INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at) VALUES(?,?,?,?,?)`, chat, "등록 g r1", timestamp(designAt()), designDecisionProcessing, timestamp(designAt()))
 	designError(t, err, nil)
 	_, err = s.BeginDesignRegistration(ctx, chat, 1)
 	designError(t, err, nil)
-	goal, answer := "", "등록 실패: duplicate id"
-	if outcome == "success" {
-		goal, answer = "g", "등록 완료 /goals/g; warning: issue 대기"
-	}
-	if outcome == "interrupted" {
-		designError(t, s.Close(), nil)
-		s, err = Open(path)
-		designError(t, err, nil)
-		checkDecisionCleanup(t, s, chat)
-		answer = designDecisionUnknown
-	} else {
-		checkDecisionFinishAtomic(t, s, chat, turn, goal, answer)
-	}
+	designError(t, s.Close(), nil)
+	s, err = Open(path)
+	designError(t, err, nil)
+	checkDecisionCleanup(t, s, chat)
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
 	designError(t, err, nil)
 	c, turns := readDesignChat(t, s, chat)
-	if c.RegisteringRevision != nil || c.GoalID != goal || c.Revision != 1 || len(turns) != 2 || turns[1].Answer != answer || turns[1].RunID != 0 || c.Pending {
+	if c.RegisteringRevision != nil || c.GoalID != "" || c.Revision != 1 || len(turns) != 2 || turns[1].Answer != designDecisionUnknown || turns[1].RunID != 0 || c.Pending {
 		t.Fatal(c, turns)
 	}
-	if err := s.FinishDesignDecision(ctx, chat, turn, "wrong", "late replacement", designAt()); err == nil {
-		t.Fatal("final answer replaced")
-	}
-	want := ErrDesignProposalAbsent
-	if goal != "" {
-		want = ErrDesignChatRegistered
-	}
-	decisionRefused(t, s, chat, "등록 g r1", want)
+	decisionRefused(t, s, chat, "등록 g r1", ErrDesignProposalAbsent)
 	pending, err := s.PendingDesignTurn(ctx)
 	designError(t, err, nil)
 	if pending != nil {

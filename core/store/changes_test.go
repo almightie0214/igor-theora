@@ -73,7 +73,6 @@ func noNotice(t *testing.T, ch <-chan []string) {
 }
 
 func TestStoreCommitNotice(t *testing.T) {
-	t.Run("close", TestStoreCloseFlushesNotice)
 	t.Run("disabled", testNoticeDisabled)
 	path := noticePath(t)
 	ch := make(chan []string, 10)
