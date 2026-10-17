@@ -16,8 +16,9 @@ const originals=g=>group(g).querySelectorAll('[data-edge-source]');
 const originalsBefore=originals('A/g').map(e=>({...e.attrs}));
 const assertPick=(g,id)=>{
  assert.equal(node(g,id).getAttribute('aria-pressed'),'true');
- const paths=originals(g).filter(e=>e.dataset.edgeSource===id);
- assert.deepEqual(sources(g),paths.map(e=>e.getAttribute('d')),'only direct output bodies and tips copied');
+ assert.deepEqual(document.querySelectorAll('.graph-node.selected'),[node(g,id)],'only the pressed node has the selection ring');
+ const paths=originals(g).filter(e=>(e.dataset.edgeSource===id || e.dataset.edgeTarget===id));
+ assert.deepEqual(sources(g),paths.map(e=>e.getAttribute('d')),'only incident bodies and tips copied');
  for(const [i,e] of overlay(g).children.entries()){
   assert.ok(e.classList.contains('graph-highlight'));assert.equal(e.hasAttribute('marker-end'),paths[i].hasAttribute('marker-end'));
   assert.equal(e.classList.contains('wait'),paths[i].classList.contains('wait'));
@@ -32,13 +33,13 @@ node('A/g','A/g/a').click();await flush();assertPick('A/g','A/g/a');
 assert.equal(run('state.selected'),'A/g/a');assert.ok(requests.some(p=>p.startsWith('/api/task/g/a?project=A')));
 assert.equal(sources('A/h').length,0);assert.equal(sources('B/g').length,0);assert.equal(sources('B/h').length,0);
 assert.ok(originals('A/g').some(e=>e.dataset.edgeSource==='A/g/b'),'fixture has indirect output that must not be copied');
-node('A/g','A/g/a').click();await flush();assert.equal(sources('A/g').length,0);assert.equal(run('state.selected'),'A/g/a');
+node('A/g','A/g/a').click();await flush();assert.equal(sources('A/g').length,0);assert.equal(document.querySelectorAll('.graph-node.selected').length,0);assert.equal(run('state.selected'),'A/g/a');
 node('A/g','A/g/a').click();node('A/g','A/g/b').click();await flush();assertPick('A/g','A/g/b');
 dispatch('keydown',{target:node('A/g','A/g/b'),key:'Enter'});await flush();assert.equal(sources('A/g').length,0);assert.equal(run('state.selected'),'A/g/b');
 dispatch('keydown',{target:node('A/g','A/g/a'),key:' '});assertPick('A/g','A/g/a');
 dispatch('keydown',{target:node('A/g','A/g/a'),key:'Escape'});assert.equal(sources('A/g').length,0);
 node('A/g','A/g/a').click();group('A/g').querySelector('.graph-scroll').click();assert.equal(sources('A/g').length,0);
-node('A/g','A/g/d').click();await flush();assertPick('A/g','A/g/d');assert.equal(sources('A/g').length,0,'leaf selectable without invented edge');
+node('A/g','A/g/d').click();await flush();assertPick('A/g','A/g/d');assert.equal(sources('A/g').length,2,'leaf highlights its incoming body and tip');
 node('A/h','A/g/a').click();await flush();assertPick('A/h','A/g/a');assert.equal(sources('A/g').length,0,'same reference Task isolated by display Goal');
 node('B/g','B/g/a').click();await flush();assertPick('B/g','B/g/a');assert.equal(sources('A/h').length,0);assert.equal(run('state.selected'),'B/g/a');
 assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'original paths and markers untouched');
@@ -51,7 +52,7 @@ assert.equal(group('A/g').querySelector('.graph-scroll').scrollLeft,41);assert.e
 assert.equal(document.activeElement.dataset.task,'B/g/a');assert.equal(document.activeElement.closest('[data-graph-goal]').dataset.graphGoal,'B/g');assert.equal(document.activeElement.focusOptions.preventScroll,true);
 assert.ok(originals('B/g').filter(e=>!e.classList.contains('wait')).every(e=>e.classList.contains('done')),'fresh state colors, stable geometry');
 await move('/tasks?view=graph&project=A');assert.equal(run('state.graphPick'),null);assert.deepEqual([...run('state.graphCache.keys()')].sort(),['A/g','A/h']);
-console.log('PASS shipped controller selection: direct bodies/tips, waits, layer ordering, project/display-Goal isolation, click/toggle/switch/Enter/Space/Esc/blank/leaf, detail, unchanged DOM, fresh state, focus and independent scroll');
+console.log('PASS shipped controller selection: incident bodies/tips, waits, layer ordering, project/display-Goal isolation, click/toggle/switch/Enter/Space/Esc/blank/leaf, detail, unchanged DOM, fresh state, focus and independent scroll');
 
 // Delay completed *real* ELK/view results, not invented geometry or markup.
 const real=V.boardGraph,jobs=[],waiters=[];

@@ -2,7 +2,7 @@
 const key = t => (t.project?t.project+'/':'')+t.goal+'/'+t.id;
 const address = (t,id) => (t.project?t.project+'/':'')+(id.includes('/')?id:t.goal+'/'+id);
 const order = (a,b) => a.seq-b.seq || key(a).localeCompare(key(b));
-export const card = {width:180,height:52};
+export const card = {width:200,height:96};
 const pathText = points => points.map((p,i)=>`${i?'L':'M'} ${p[0]} ${p[1]}`).join(' ');
 const segments = points => points.slice(1).map((p,i)=>[points[i],p]);
 function overlap(a,b,c,d) {
@@ -20,9 +20,9 @@ function elkInput(nodes,edges,split) {
  return {id:'root',layoutOptions:{'elk.algorithm':'layered','elk.direction':'RIGHT','elk.edgeRouting':'ORTHOGONAL',
   'elk.spacing.nodeNode':'24','elk.layered.spacing.nodeNodeBetweenLayers':'48','elk.spacing.edgeEdge':'10',
   'elk.layered.spacing.edgeEdgeBetweenLayers':'10','elk.padding':'[top=16,left=32,bottom=16,right=32]','elk.randomSeed':'1'},
-  children:nodes.map(n=>({id:n.id,width:180,height:52,layoutOptions:{'elk.portConstraints':'FIXED_POS'},
-   ports:[{id:n.id+':out',x:180,y:26,layoutOptions:{'elk.port.side':'EAST'}},
-    ...[...new Set([n.id+':in',...edges.filter(e=>e.target===n.id).map(input)])].map(id=>({id,x:0,y:26,layoutOptions:{'elk.port.side':'WEST'}}))]})),
+  children:nodes.map(n=>({id:n.id,...card,layoutOptions:{'elk.portConstraints':'FIXED_POS'},
+   ports:[{id:n.id+':out',x:card.width,y:card.height/2,layoutOptions:{'elk.port.side':'EAST'}},
+    ...[...new Set([n.id+':in',...edges.filter(e=>e.target===n.id).map(input)])].map(id=>({id,x:0,y:card.height/2,layoutOptions:{'elk.port.side':'WEST'}}))]})),
   edges:edges.map(e=>({id:e.id,sources:[e.source+':out'],targets:[input(e)]}))};
 }
 function geometry(result,edges) {
@@ -37,13 +37,13 @@ function geometry(result,edges) {
 }
 function enters(a,b,p) {
  return a[1]===b[1]?
-  a[1]>p.y && a[1]<p.y+52 && Math.max(a[0],b[0])>p.x && Math.min(a[0],b[0])<p.x+180:
-  a[0]>p.x && a[0]<p.x+180 && Math.max(a[1],b[1])>p.y && Math.min(a[1],b[1])<p.y+52;
+  a[1]>p.y && a[1]<p.y+card.height && Math.max(a[0],b[0])>p.x && Math.min(a[0],b[0])<p.x+card.width:
+  a[0]>p.x && a[0]<p.x+card.width && Math.max(a[1],b[1])>p.y && Math.min(a[1],b[1])<p.y+card.height;
 }
 function validate(layout) {
  for(const e of layout.routes) {
   const s=layout.positions.get(e.source), t=layout.positions.get(e.target), first=e.points[0], end=e.points.at(-1), prev=e.points.at(-2);
-  if(first[0]!==s.x+180 || first[1]!==s.y+26 || end[0]!==t.x || end[1]!==t.y+26 || prev[1]!==end[1] || end[0]-prev[0]<=3)throw new Error('ELK central port or arrow approach invalid');
+  if(first[0]!==s.x+card.width || first[1]!==s.y+card.height/2 || end[0]!==t.x || end[1]!==t.y+card.height/2 || prev[1]!==end[1] || end[0]-prev[0]<=3)throw new Error('ELK central port or arrow approach invalid');
   for(const [a,b] of segments(e.points)) {
    if(a[0]!==b[0] && a[1]!==b[1])throw new Error('ELK edge is not orthogonal');
    if([...layout.positions.values()].some(p=>enters(a,b,p)))throw new Error('ELK edge enters a card');

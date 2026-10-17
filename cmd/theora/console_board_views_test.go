@@ -192,8 +192,8 @@ func TestConsoleBoardGraph(t *testing.T) {
 		t.Fatal("graph uses unreduced dependencies or compares live DOM with selected classes")
 	}
 	mark := consoleTextSection(t, js, "function markSelected()", "function engineReached(")
-	requireConsoleText(t, mark, "tr[data-task],.graph-node[data-task]", "classList.toggle('selected',tr.dataset.task===state.selected)")
+	requireConsoleText(t, mark, "tr[data-task]", "classList.toggle('selected',tr.dataset.task===state.selected)")
 	keys := consoleTextSection(t, js, "document.addEventListener('keydown'", "$('search').oninput")
 	requireConsoleText(t, keys, "event.key==='Enter'", "matches('.graph-node[data-task]')", "matches('tr[data-task]')", "openTask(event.target.dataset.task)")
-	requireConsoleText(t, css, ".graph-edge.cross{stroke:var(--accent);stroke-dasharray:5 4}", ".graph-edge.done{stroke:var(--done)}", ".graph-arrow.done{fill:var(--done)}", ".graph-arrow.cross{fill:var(--accent)}", ".graph-edge.tip{stroke-dasharray:none}", ".graph-node.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}", ".graph-node.outside{opacity:.65}", ".graph-edge.wait{stroke:var(--muted);stroke-dasharray:3 4}")
+	requireConsoleText(t, css, ".graph-edge.cross{stroke-dasharray:5 4}", ".graph-edge{fill:none;stroke:var(--line-strong);stroke-width:1}", ".graph-arrow{fill:var(--line-strong)}", ".graph-edge.tip{stroke-dasharray:none}", ".graph-node.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}", ".graph-node-status{", ".graph-edge.wait{stroke-dasharray:3 4}")
 }

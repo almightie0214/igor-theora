@@ -14,7 +14,7 @@ func TestConsoleToggleInPlace(t *testing.T) {
 		"#quota-list{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:42vh;overflow:auto;background:var(--bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);z-index:7;padding:4px}",
 		"body.collapsed #quota-list{position:absolute;left:48px;bottom:8px;width:320px;")
 	requireConsoleText(t, css, ".side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}", "#collapse{flex:none}", ".run-toggle{min-width:78px}")
-	requireConsoleSequence(t, css, ".graph-node.match{outline:2px dashed var(--accent);outline-offset:-2px}", ".graph-node.selected{")
+	requireConsoleSequence(t, css, ".graph-node.match{background:var(--accent-soft)}", ".graph-node.selected{")
 	for _, old := range []string{
 		"#quota-list{max-height:42vh;overflow:auto}",
 		"#collapse{order:-1}",
