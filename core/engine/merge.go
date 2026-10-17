@@ -36,7 +36,7 @@ func (e *Engine) merge(ctx context.Context, a *attemptState) error {
 
 func (e *Engine) mergeLocked(ctx context.Context, a *attemptState) (err error) {
 	e.mergeMu.Lock()
-	defer e.mergeMu.Unlock()
+	defer e.unlockMerge()
 	result := &mergeResult{}
 	a.result = result
 	defer func() {
