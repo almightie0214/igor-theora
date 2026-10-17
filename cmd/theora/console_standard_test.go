@@ -64,6 +64,8 @@ func standardFixture(t *testing.T) (string, *store.Store, int64) {
 	if _, err := s.CloseGoal(context.Background(), "closed", "표준 fixture", "human"); err != nil {
 		t.Fatal(err)
 	}
+	addSeqGoal(t, s, `{"id":"graph","title":"그래프 표준","spec":"s","tasks":[{"id":"a","title":"첫 완료","spec":"s","touches":["graph-a"]},{"id":"b","title":"두 줄로 읽을 수 있는 긴 그래프 제목입니다. 나머지 전체 제목은 툴팁과 상세에서 읽습니다.","spec":"s","touches":["graph-b"],"deps":["a"]},{"id":"c","title":"다음 작업","spec":"s","touches":["graph-c"],"deps":["b","ui/done"]},{"id":"leaf","title":"마지막 작업","spec":"s","touches":["graph-leaf"],"deps":["c"]}]}`)
+	compareSQL(t, db, "UPDATE tasks SET status='done' WHERE goal_id='graph' AND id IN ('a','b')")
 	at := time.Date(2026, 10, 16, 0, 0, 0, 0, time.UTC)
 	standardRuns(t, s, at)
 	consoleAccountFile(t, dir, "codex", "codex", "standard@example.invalid", "test-account")

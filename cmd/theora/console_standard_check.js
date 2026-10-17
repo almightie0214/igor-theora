@@ -902,12 +902,64 @@ async function staleQuotas(){
   metrics.push('HTTP quota failure: saved windows and observed_at age retained; cause tooltip; next success removes warning');
  }finally{w().fetch=original;}
 }
+function graphNodesStandard(){
+ for(const node of all('.graph-node')){
+  const s=w().getComputedStyle(node),label='(ap) '+node.dataset.task;
+  for(const side of ['Top','Right','Bottom','Left']){
+   equal(s['border'+side+'Width'],'1px',label+' border width');
+   colorEqual(s['border'+side+'Color'],probe('color','var(--line)'),label+' neutral border');
+  }
+  equal(s.borderRadius,'8px',label+' radius');equal(s.padding,'8px 12px',label+' padding');
+  colorEqual(s.backgroundColor,probe('color','var(--bg)'),label+' face');
+  equal(s.width,'200px',label+' width');equal(s.height,'96px',label+' height');
+  const dot=node.querySelector('.dot'),status=node.querySelector('.graph-node-status span');
+  check(dot&&status?.textContent.trim(),label+' status dot and label');
+  const dotStyle=w().getComputedStyle(dot);
+  equal(dotStyle.width,'6px',label+' dot width');equal(dotStyle.height,'6px',label+' dot height');
+  colorEqual(dotStyle.backgroundColor,probe('color',`var(--${node.dataset.status==='paused'?'pending':node.dataset.status})`),label+' dot color');
+  const id=w().getComputedStyle(node.querySelector('.mono')),title=w().getComputedStyle(node.querySelector('.graph-node-title'));
+  equal(id.fontSize,'12px',label+' id size');check(id.fontFamily.includes('Mono')||id.fontFamily.includes('monospace'),label+' id mono');
+  colorEqual(id.color,probe('color','var(--muted)'),label+' id muted');
+  equal(title.fontSize,'13px',label+' title size');equal(title.fontWeight,'500',label+' title weight');equal(title.webkitLineClamp,'2',label+' title lines');
+  check(node.scrollHeight<=node.clientHeight,label+' content clipped by card');
+  node.classList.add('match');transitions();colorEqual(w().getComputedStyle(node).backgroundColor,probe('color','var(--accent-soft)'),label+' match tint');
+  equal(w().getComputedStyle(node).boxShadow,'none',label+' match ring');equal(w().getComputedStyle(node).outlineStyle,'none',label+' match outline');node.classList.remove('match');
+ }
+}
+async function graphStandard(){
+ if(!$('.graph-node'))return;
+ graphNodesStandard();
+ const buttons=all('.graph-label .bulk-execution button');check(buttons.length,'(ap) graph Goal bulk controls fixture');
+ for(const button of buttons){check(button.classList.contains('icon-btn'),'(ap) Goal icon button');equal(button.dataset.icon,button.dataset.executionAction==='start'?'playall':'pause','(ap) Goal action icon');}
+ const edges=all('.graph-edge');check(edges.some(e=>e.classList.contains('done'))&&edges.some(e=>e.classList.contains('cross')),'(aq) completed and cross-Goal fixtures');
+ for(const edge of edges){
+  equal(w().getComputedStyle(edge).strokeWidth,'1px','(aq) base width');
+  colorEqual(w().getComputedStyle(edge).stroke,probe('color','var(--line-strong)'),'(aq) base color '+edge.getAttribute('class'));
+ }
+ for(const arrow of all('.graph-arrow:not(.highlight)'))colorEqual(w().getComputedStyle(arrow).fill,probe('color','var(--line-strong)'),'(aq) base arrow');
+ const node=all('.graph-node').find(n=>n.dataset.task.endsWith('/graph/b')),group=node.closest('[data-graph-goal]');
+ const title=node.querySelector('.graph-node-title');equal(title.getBoundingClientRect().height,36,'(ap) two actual title lines');
+ node.click();await wait(()=>!$('#detail').hidden&&node.classList.contains('selected'));await transitions();selectedStyle(node);
+ // Narrow detail makes the graph inert; return to the list before keyboard focus.
+ $('#detail-back').click();await wait(()=>$('#detail').hidden&&!$('#content-wrap').inert);
+ equal(w().getComputedStyle(node.parentElement).overflow,'visible','(ap) focus not clipped by SVG card');
+ node.focus();const focus=w().getComputedStyle(node);equal(focus.outlineWidth,'2px','(ap) focus width');equal(focus.outlineOffset,'2px','(ap) focus offset');colorEqual(focus.outlineColor,probe('color','var(--accent)'),'(ap) focus color');
+ const incident=edges.filter(e=>e.closest('[data-graph-goal]')===group&&(e.dataset.edgeSource===node.dataset.task||e.dataset.edgeTarget===node.dataset.task));
+ check(incident.some(e=>e.dataset.edgeSource===node.dataset.task)&&incident.some(e=>e.dataset.edgeTarget===node.dataset.task),'(aq) incoming and outgoing');
+ const copies=all('.graph-highlight');equal(copies.length,incident.length,'(aq) incident only');
+ equal(copies.map(e=>e.getAttribute('d')).join('|'),incident.map(e=>e.getAttribute('d')).join('|'),'(aq) actual incident routes');
+ for(const edge of copies){equal(w().getComputedStyle(edge).strokeWidth,'1px','(aq) selected width');colorEqual(w().getComputedStyle(edge).stroke,probe('color','var(--accent)'),'(aq) selected color');}
+ colorEqual(w().getComputedStyle(group.querySelector('.graph-arrow.highlight')).fill,probe('color','var(--accent)'),'(aq) selected arrow');
+ node.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true}));equal(all('.graph-highlight').length,0,'(aq) clear edges');check(!node.classList.contains('selected'),'(ap) clear node');
+ $('#close-detail').click();await wait(()=>$('#detail').hidden);node.blur();
+ metrics.push('(ap)/(aq) graph geometry, status, two-line title, match, selection/focus; neutral completed/cross edges and incident-only accent in '+theme);
+}
 async function scan(){
  for(theme of ['light','dark']){
   d().documentElement.dataset.theme=theme;
   // Let color transitions finish; scans must observe stable computed values.
   await transitions();
-  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();await controlsAndStates();tableRows();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
+  await new Promise(r=>setTimeout(r,10));shellGeometry();tokens();await controlsAndStates();tableRows();await graphStandard();await hoverStates();appearance();if(screens===0){checkDetectors();iconDetectors();wordDetectors();await tipEvents();}screens++;
  }
 }
 async function visit(path,ready,prepare=()=>{}){

@@ -32,7 +32,7 @@ func TestConsoleGraphRouteAsset(t *testing.T) {
 	}
 	requireConsoleText(t, mustConsoleAsset(t, "elk-license.txt"), "0.12.0", "Eclipse Public License", "1222e44f953ce7746af23801e723708f8e6f436b8b377a6a5fc7552f34a307b3")
 	requireConsoleSequence(t, mustConsoleAsset(t, "index.html"), `src="/static/elk.bundled.js"`, `type="module" src="/static/console.js"`)
-	requireConsoleText(t, mustConsoleAsset(t, "views.js"), "import {graphLayout,graphRoutes} from './graph.js'")
+	requireConsoleText(t, mustConsoleAsset(t, "views.js"), "import {card,graphLayout,graphRoutes} from './graph.js'")
 	for _, path := range []string{"console_graph_test.mjs", "elk.js", "unknown.txt"} {
 		r := httptest.NewRecorder()
 		h.ServeHTTP(r, httptest.NewRequest(http.MethodGet, "http://localhost:1234/static/"+path, nil))
@@ -68,7 +68,7 @@ func TestConsoleGraphGoalRefresh(t *testing.T) {
 	click := consoleTextSection(t, js, "const task=event.target.closest('[data-task]')", "$('search').oninput")
 	requireConsoleText(t, click, "openTask(task.dataset.task)", "selectGraphNode(task)", "event.key==='Enter'", ".graph-node[data-task]", "openTask(event.target.dataset.task)", "event.key==='Escape'", "['Enter',' ']")
 	mark := consoleTextSection(t, js, "function markSelected()", "function engineReached(")
-	requireConsoleText(t, mark, "querySelectorAll('tr[data-task],.graph-node[data-task]')", "classList.toggle('selected',tr.dataset.task===state.selected)")
+	requireConsoleText(t, mark, "querySelectorAll('tr[data-task]')", "classList.toggle('selected',tr.dataset.task===state.selected)")
 }
 
 func TestConsoleGraphRouteMarkup(t *testing.T) {
@@ -76,10 +76,10 @@ func TestConsoleGraphRouteMarkup(t *testing.T) {
 	graph := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export async function boardGraph(", "export function eventChip(")
 	requireConsoleText(t, graph, `refX="8" refY="4" orient="auto"`, `markerUnits="userSpaceOnUse"`, `d="M 0 0 L 8 4 L 0 8 Z"`, `id="${marker}-${tone}"`, `url(#${marker}-${e.tone})`, "e.cross?' cross':''", "e.done?' done':''", "${e.tail}", `data-edge-source="${esc(taskKey(e.source.t))}"`, `aria-pressed="false"`, "'highlight'")
 	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, ".graph-edge.done{stroke:var(--done)}", ".graph-arrow.done{fill:var(--done)}", ".graph-edge.tip{stroke-dasharray:none}", ".graph-overlay{pointer-events:none}", ".graph-highlight{fill:none;stroke:var(--accent)", ".graph-arrow.highlight{fill:var(--accent)}")
+	requireConsoleText(t, css, ".graph-edge{fill:none;stroke:var(--line-strong);stroke-width:1}", ".graph-arrow{fill:var(--line-strong)}", ".graph-edge.tip{stroke-dasharray:none}", ".graph-overlay{pointer-events:none}", ".graph-highlight{fill:none;stroke:var(--accent)", ".graph-arrow.highlight{fill:var(--accent)}")
 	if strings.Contains(css, "border-left-color:") || strings.Contains(graph, `refX="7"`) {
 		t.Fatal("one-sided card border or detached arrow")
 	}
 	selection := consoleTextSection(t, mustConsoleAsset(t, "console.js"), "function paintGraphSelection()", "async function routeDetail()")
-	requireConsoleText(t, selection, "group.dataset.graphGoal!==state.graphPick?.goal", "edge.dataset.edgeSource!==state.graphPick.task", "edge.cloneNode(true)", "layer.replaceChildren()", "layer.append(copy)", "layer.dataset.marker", "n.setAttribute('aria-pressed'", "state.graphPick=null")
+	requireConsoleText(t, selection, "group.dataset.graphGoal!==state.graphPick?.goal", "edge.dataset.edgeSource!==state.graphPick.task && edge.dataset.edgeTarget!==state.graphPick.task", "edge.cloneNode(true)", "layer.replaceChildren()", "layer.append(copy)", "layer.dataset.marker", "n.setAttribute('aria-pressed'", "state.graphPick=null")
 }
