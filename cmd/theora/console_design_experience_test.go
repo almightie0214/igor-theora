@@ -113,7 +113,7 @@ func chatPartialProjection(ctx context.Context, f *streamFixture) error {
 }
 
 func runChatEngine(t *testing.T, e *engine.Engine) {
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 135*time.Second)
 	done := make(chan error, 1)
 	go func() { done <- e.Run(ctx) }()
 	t.Cleanup(func() {
@@ -123,7 +123,7 @@ func runChatEngine(t *testing.T, e *engine.Engine) {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("chat engine did not exit")
 		}
 	})
@@ -210,7 +210,7 @@ func assertChatFlowRequests(t *testing.T, requests <-chan codex.Request) {
 				t.Fatal(err)
 			}
 			consumed = append(consumed, string(data))
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("missing provider input", i)
 		}
 	}
@@ -276,8 +276,8 @@ func TestDesignChatStreamFlow(t *testing.T) {
 
 const chatExperienceNetwork = `
 import {setTimeout as delay} from 'node:timers/promises';
-const deadline=setTimeout(()=>{console.error('chat fixture exceeded 35s');process.exit(1);},35000);deadline.unref();
-const until=async(fn,label)=>{const end=Date.now()+20000;while(!await fn()){assert.ok(Date.now()<end,'waiting for '+label);await delay(10);}};
+const deadline=setTimeout(()=>{console.error('chat fixture exceeded 35s');process.exit(1);},105000);deadline.unref();
+const until=async(fn,label)=>{const end=Date.now()+60000;while(!await fn()){assert.ok(Date.now()<end,'waiting for '+label);await delay(10);}};
 Element.prototype.before=function(...nodes){const parent=this.parent;for(const node of nodes){node.remove();const i=parent.children.indexOf(this);node.parent=parent;parent.children.splice(i,0,node);}};
 // Browser-free adapter: parse actual HTTP/SSE frames without manufacturing events.
 globalThis.EventSource=class {

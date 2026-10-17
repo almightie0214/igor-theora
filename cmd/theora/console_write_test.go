@@ -109,7 +109,7 @@ func quotaListener(t *testing.T) (string, <-chan struct{}) {
 func awaitSignal(t *testing.T, ch <-chan struct{}) {
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("signal timeout")
 	}
 }

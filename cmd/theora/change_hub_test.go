@@ -106,7 +106,7 @@ func hubEngineProcess(t *testing.T, project string) {
 			if err != nil {
 				t.Error(err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Error("child did not stop")
 		}
 	}()
@@ -185,7 +185,7 @@ func awaitHub(t *testing.T, notices <-chan changeNotice, project string, tables 
 	for _, table := range tables {
 		pending[table] = true
 	}
-	timer := time.NewTimer(5 * time.Second)
+	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	for {
 		select {

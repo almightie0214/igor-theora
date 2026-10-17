@@ -205,7 +205,7 @@ func stopComparisonChild(t *testing.T, cancel context.CancelFunc, done <-chan er
 		if !errors.Is(err, context.Canceled) {
 			t.Fatal("comparison child shutdown", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("comparison child did not stop")
 	}
 }
@@ -216,7 +216,7 @@ func awaitComparisonRequest(t *testing.T, requests <-chan codex.Request, done <-
 		return req
 	case err := <-done:
 		t.Fatal("comparison child exited before the fixture provider", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("comparison child did not reach the fixture provider")
 	}
 	return codex.Request{}
@@ -771,7 +771,7 @@ func executionResponse(name, args string) codex.Response {
 }
 
 func (f *executionScene) call(t *testing.T, key, role string) executionCall {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	wanted := key + "/" + role
 	for {

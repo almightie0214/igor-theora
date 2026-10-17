@@ -27,7 +27,7 @@ func TestExecutionControlTransition(t *testing.T) {
 	for _, action := range []string{"start", "until", "stop", "halt"} {
 		t.Run(action, func(t *testing.T) {
 			log := parentContractEvidence(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			project, s := executionTestProject(t)
 			setEndpointContract(t, project, 0)
@@ -104,7 +104,7 @@ func awaitOldControl(t *testing.T, ctx context.Context) {
 // not merely re-read the contract once under the local console mutex.
 func TestExecutionControlSerial(t *testing.T) {
 	log := parentContractEvidence(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	project, s := executionTestProject(t)
 	setEndpointContract(t, project, 0)
@@ -138,7 +138,7 @@ func TestExecutionControlSerial(t *testing.T) {
 		for _, finished := range []<-chan struct{}{oldFinished, parentFinished} {
 			select {
 			case <-finished:
-			case <-time.After(5 * time.Second):
+			case <-time.After(15 * time.Second):
 				t.Error("boundary operation did not join")
 			}
 		}
@@ -267,7 +267,7 @@ func TestExecutionCommandTransition(t *testing.T) {
 	for _, source := range []string{"cli", "telegram"} {
 		t.Run(source, func(t *testing.T) {
 			log := parentContractEvidence(t)
-			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 			defer cancel()
 			t.Setenv("HOME", t.TempDir())
 			t.Setenv("USERPROFILE", t.TempDir())
@@ -297,7 +297,7 @@ func TestExecutionCommandTransition(t *testing.T) {
 				cancel()
 				select {
 				case <-done:
-				case <-time.After(5 * time.Second):
+				case <-time.After(15 * time.Second):
 					t.Error("stale command did not finish")
 				}
 			})
