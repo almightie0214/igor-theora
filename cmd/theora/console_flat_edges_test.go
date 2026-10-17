@@ -22,8 +22,8 @@ func TestConsoleFlatEdges(t *testing.T) {
 		{"#engine-menu .btn:hover,#engine-menu .btn:focus-visible", []string{"background:var(--bg-hover)"}},
 		{"#engine-menu .btn:disabled", []string{"color:var(--muted)"}},
 		{"#engine-menu", []string{"border:1px solid var(--line)", "border-radius:8px", "box-shadow:"}},
-		{".run-open .run-heading", []string{"background:var(--accent-soft)", "font-weight:600"}},
-		{".run-nested-heading", []string{"color:var(--muted)"}},
+		{".run-open .run-heading", []string{"background:var(--bg-sub)", "font-weight:500"}},
+		{".run-nested-heading", []string{"color:var(--text)", "height:32px"}},
 		{".run-nested", []string{"margin-left:12px", "border-left:1px solid var(--line)"}},
 		{".markdown blockquote", []string{"border-left:2px solid var(--line)"}},
 	} {

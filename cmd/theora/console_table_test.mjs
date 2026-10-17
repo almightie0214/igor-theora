@@ -460,7 +460,7 @@ async function checkDoneDisplay(width) {
  cells();const clicked=clickDoneTarget(key);await wait(()=>$('#detail-facts h2'));facts();cells();
  check(clicked.isConnected&&clicked.dataset.task===key&&clicked.classList.contains('selected'),'refreshed click selected another task');
  check(new URL(w().location.href).pathname==='/task/'+key.split('/').slice(1).join('/'),'refreshed click opened another detail');
- check($('#detail-facts h2').textContent==='T-'+api.seq+' | '+api.title,'refreshed click showed another title');
+ check($('#detail-facts h2').textContent===api.title && $('#detail-facts .detail-title-line .mono').textContent==='T-'+api.seq,'refreshed click showed another title');
  const address=w().location.href,context=new URL(address).searchParams;
  check(context.get('from')==='done'&&context.get('view')==='goals'&&context.get('source')===source,'detail URL lost context');
  $('#expand').click();check($('#detail').classList.contains('expanded'),'not expanded');facts();cells();

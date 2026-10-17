@@ -57,12 +57,13 @@
 <div class="panel-size" role="separator" tabindex="0" aria-label="Task 상세 폭" aria-orientation="vertical" aria-controls="detail" aria-valuenow="50"></div>
 <div class="detail-toolbar">
 <button id="detail-back" class="small-label panel-back" type="button">뒤로</button>
+<span id="detail-actions" class="detail-actions"></span>
 <button id="expand" class="icon-btn" type="button" aria-label="확대"><span class="icon" data-icon="expand"></span></button>
 <button id="close-detail" class="icon-btn" type="button" aria-label="닫기"><span class="icon" data-icon="x"></span></button>
 </div>
 <div id="detail-heading"></div>
-<nav><button type="button" data-detail-tab="log" class="active">로그</button><button type="button" data-detail-tab="goal">Goal</button><button type="button" data-detail-tab="task">Task</button><button id="raw" type="button" aria-pressed="false">원본</button></nav>
-<div id="detail-log"></div><div id="detail-goal" hidden></div><div id="detail-overview" hidden></div>
+<nav aria-label="Task 상세" role="tablist"><button type="button" role="tab" data-detail-tab="log" class="active" aria-selected="true">로그</button><button type="button" role="tab" data-detail-tab="task" aria-selected="false" tabindex="-1">개요</button><button type="button" role="tab" data-detail-tab="goal" aria-selected="false" tabindex="-1">Goal</button><span class="tab-tools"><button id="raw" class="icon-btn" type="button" aria-pressed="false" aria-label="원본 보기"><span class="icon" data-icon="code"></span></button><button id="log-copy" class="icon-btn" type="button" aria-label="복사"><span class="icon" data-icon="copy"></span></button></span></nav>
+<div id="log-pane"><div id="detail-log"></div></div><div id="detail-goal" hidden></div><div id="detail-overview" hidden></div>
 </aside>
 </div>
 </div>
