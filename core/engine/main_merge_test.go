@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -84,6 +85,7 @@ func TestE2ETaskMergesIntoMain(t *testing.T) {
 			t.Fatal(goal, err)
 		}
 		f.gitCmd("restore", "base.txt")
+		f.clock.advance(time.Minute)
 		f.tick()
 		if f.head() != task.MergedCommit || f.task("t1").Status != graph.Done {
 			t.Fatal("local dirty checkout did not advance after cleaning")
@@ -436,6 +438,7 @@ func TestE2ELocalMainAdvancedAfterPush(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
+			f.clock.advance(time.Minute)
 			f.tick()
 			if f.gitCmd("rev-parse", "main") != task.MergedCommit || f.task("t1").Status != graph.Done {
 				t.Fatal("local advance not retried")

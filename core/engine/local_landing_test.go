@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
@@ -62,6 +63,7 @@ func TestLocalModeDirtyCheckoutDelaysAdvance(t *testing.T) {
 		t.Fatal(f.log.String())
 	}
 	g.dirty = false
+	f.clock.advance(time.Minute)
 	f.tick()
 	if f.head() != task.MergedCommit {
 		t.Fatal("clean checkout did not advance")

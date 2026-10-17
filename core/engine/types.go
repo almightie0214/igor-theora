@@ -230,6 +230,10 @@ type Engine struct {
 	cardMu                  sync.Mutex
 	cardLocks               map[string]*sync.Mutex
 	cardRetry               map[string]time.Time
+	retryMu                 sync.Mutex
+	retryAt                 map[string]time.Time
+	retroWake               time.Time // guarded by mu
+	retroCancel             context.CancelFunc
 	goalReview              *backgroundJob
 	curator                 *backgroundJob // one digest run outside the attempt slots
 	active                  map[taskKey]*job

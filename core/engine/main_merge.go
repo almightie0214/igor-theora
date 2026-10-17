@@ -115,6 +115,9 @@ func pushExitCode(err error) int {
 
 // Local main is a convenience, never the publication decision. No fetch here.
 func (e *Engine) advanceLocal(parent context.Context) {
+	if !e.retryReady("main") {
+		return
+	}
 	ctx, cancel := e.deps.Clock.WithTimeout(parent, 30*time.Second)
 	defer cancel()
 	remote, err := e.mainRemote(ctx)
@@ -122,16 +125,19 @@ func (e *Engine) advanceLocal(parent context.Context) {
 		err = e.refreshMain(ctx, remote)
 	}
 	if err != nil {
+		e.retryLater("main")
 		e.deps.Logger.Warn("main refresh failed", "stage", "main", "exit_code", pushExitCode(err))
 		return
 	}
 	head, err := e.goalHead(ctx, "")
 	if err != nil {
+		e.retryLater("main")
 		e.deps.Logger.Warn("main tracking head unavailable", "stage", "main", "exit_code", pushExitCode(err))
 		return
 	}
 	local, exists, err := e.deps.Git.BranchHead(ctx, e.deps.Branch)
 	if err != nil {
+		e.retryLater("main")
 		e.deps.Logger.Warn("local main unavailable", "stage", "main", "exit_code", pushExitCode(err))
 		return
 	}
@@ -140,8 +146,13 @@ func (e *Engine) advanceLocal(parent context.Context) {
 	}
 	if exists {
 		forward, err := e.deps.Git.IsAncestor(ctx, local, head)
-		if err != nil || !forward {
-			if remote != "" || err != nil {
+		if err != nil {
+			e.retryLater("main")
+			e.deps.Logger.Warn("local main is not behind tracking head", "stage", "main")
+			return
+		}
+		if !forward {
+			if remote != "" {
 				e.deps.Logger.Warn("local main is not behind tracking head", "stage", "main")
 			}
 			return
@@ -152,6 +163,7 @@ func (e *Engine) advanceLocal(parent context.Context) {
 			e.stateUncheckedBranch(head)
 			return
 		}
+		e.retryLater("main")
 		e.deps.Logger.Warn("local main not advanced", "stage", "main", "exit_code", pushExitCode(err))
 		return
 	}

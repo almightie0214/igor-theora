@@ -156,6 +156,7 @@ func (e *Engine) collectBuild(ctx context.Context) error {
 		}
 		if e.switching == nil {
 			e.switching = &buildReady{since: e.deps.Clock.Now()}
+			e.wakeInRun(rebuildWaitCap)
 			e.deps.Logger.Info("rebuild ready; waiting", "head", j.head, "runs", e.waitingRuns())
 		}
 		e.switching.binary, e.switching.head = out.binary, j.head
@@ -221,7 +222,7 @@ func (e *Engine) checkBuildHead(ctx context.Context) (bool, error) {
 	if !e.buildOn {
 		return true, nil
 	}
-	if e.building != nil {
+	if e.building != nil || !e.retryReady("build") {
 		return false, nil
 	}
 	head, ok, err := e.judgmentHead(ctx)
@@ -249,6 +250,7 @@ func (e *Engine) rejectOlderHead(ctx context.Context, head string) (bool, bool, 
 	}
 	ok, err := e.deps.Git.IsAncestor(ctx, e.buildTried, head)
 	if err != nil {
+		e.retryLater("build")
 		return true, false, e.buildWarning(ctx, head, err)
 	}
 	if ok {
@@ -256,6 +258,7 @@ func (e *Engine) rejectOlderHead(ctx context.Context, head string) (bool, bool, 
 	}
 	older, err := e.deps.Git.IsAncestor(ctx, head, e.buildTried)
 	if err != nil {
+		e.retryLater("build")
 		return true, false, e.buildWarning(ctx, head, err)
 	}
 	if !older {
@@ -270,6 +273,7 @@ func (e *Engine) startBuild(ctx context.Context, head string, diverged bool) (bo
 	changed, err := e.deps.Git.BuildChanged(ctx, e.buildTried, head)
 	if err != nil {
 		// Keep operating, but an unknown diff cannot permit a switch.
+		e.retryLater("build")
 		return false, e.buildWarning(ctx, head, err)
 	}
 	e.buildHead = head

@@ -12,11 +12,16 @@ import (
 
 // Tick is the sole engine entry point that changes task lifecycle state.
 // Stage execution runs concurrently; completed outcomes are applied next tick.
-func (e *Engine) Tick(ctx context.Context) error {
+func (e *Engine) Tick(ctx context.Context) (err error) {
 	defer e.tickDone()
 	e.reloadSettings(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	defer func() {
+		if err == nil && !e.stopping {
+			err = e.planRetroWake(ctx)
+		}
+	}()
 	e.touchWaits = map[string][]string{}
 	defer func() { e.stateTouchWaits(e.touchWaits) }()
 	if err := ctx.Err(); err != nil {
