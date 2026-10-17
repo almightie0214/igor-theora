@@ -1,34 +1,46 @@
 package agent
 
 import (
-	"reflect"
+	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-func TestInputCapDerivedFromContextTokens(t *testing.T) {
+func TestNoElisionBeforeRequest(t *testing.T) {
 	t.Parallel()
-	const cap = 2520000
-	for _, count := range []int{cap, cap + 1} {
-		items := []codex.Item{{Kind: "message", Role: "user", Text: "packet"},
-			{Kind: "function_call", CallID: "c1", Name: "read_file", Arguments: `{}`},
-			{Kind: "function_call_output", CallID: "c1", Output: ""}}
-		items[2].Output = strings.Repeat("글", count-inputChars(items))
-		if got := inputChars(items); got != count {
-			t.Fatalf("test input = %d characters; want %d", got, count)
+	text := strings.Repeat("x", 60000)
+	var calls []codex.Item
+	for i := 0; i < 8; i++ {
+		item := call("read_file", `{"path":"large"}`)
+		item.CallID = string(rune('a' + i))
+		calls = append(calls, item)
+	}
+	first := response(calls...)
+	first.Usage.Input = 10
+	s, p := testSpec(t, first, response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.ContextTokens = 10000000
+	s.Limits.NoProgressWindow = 16
+	if err := os.WriteFile(filepath.Join(s.Worktree, "large"), []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Run(context.Background(), s); err != nil {
+		t.Fatal(err)
+	}
+	count := 0
+	for _, item := range p.requests[1].Items {
+		if item.Kind != "function_call_output" {
+			continue
 		}
-		got, err := elideInput(items, cap)
-		if err != nil {
-			t.Fatal(err)
+		count++
+		if !strings.Contains(item.Output, text) || strings.Contains(item.Output, "[elided:") {
+			t.Fatalf("tool output changed: %d bytes", len(item.Output))
 		}
-		elided := strings.HasPrefix(got[2].Output, "[elided: ")
-		if elided != (count > cap) {
-			t.Fatalf("%d characters: elided = %v", count, elided)
-		}
-		if !reflect.DeepEqual(got[:2], items[:2]) {
-			t.Fatal("message or call changed")
-		}
+	}
+	if count != 8 {
+		t.Fatalf("outputs=%d; want 8", count)
 	}
 }

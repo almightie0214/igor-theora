@@ -265,3 +265,51 @@ func conversationJSONEvent(t *testing.T, kind string, value any) store.Event {
 	}
 	return store.Event{Kind: kind, Payload: string(payload)}
 }
+
+func TestContinuationUsesPriorMeasure(t *testing.T) {
+	t.Parallel()
+	packet := codex.Item{Kind: "message", Role: "user", Text: strings.Repeat("界", 29)} // 40 characters, not bytes
+	request := conversationJSONEvent(t, agent.ModelRequest, codex.Request{Items: []codex.Item{packet}})
+	request.Seq = 1
+	events := []store.Event{
+		request,
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Usage: codex.Usage{Input: 20}}), // ratio 2
+		{Kind: agent.ModelRequest, Payload: `{"Keep":1,"Append":[{"item":{"type":"message","role":"user","content":[{"text":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxx"}]}}]}`},
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Usage: codex.Usage{Input: 20}}), // assembled 80 / 20
+		conversationJSONEvent(t, agent.ModelRequest, codex.Request{Instructions: agent.CheckpointInstructions, Items: []codex.Item{packet}}),
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Usage: codex.Usage{Input: 999}}),
+		conversationJSONEvent(t, agent.ModelRequest, codex.Request{Items: []codex.Item{packet}}),
+		conversationJSONEvent(t, agent.ModelResponse, codex.Response{Usage: codex.Usage{Input: 0}}),
+	}
+	for _, end := range []int{4, 6, 8} {
+		conversation, ok, err := conversationFromEvents(events[:end])
+		if err != nil || !ok || conversation.CharsPerToken != 4 {
+			t.Fatalf("end=%d conversation=%+v ok=%t err=%v", end, conversation, ok, err)
+		}
+	}
+	conversation, ok, err := conversationFromEvents(events[:1])
+	if err != nil || !ok || conversation.CharsPerToken != 0 || agent.ContinuationFits(conversation.Items, 500000, conversation.CharsPerToken) {
+		t.Fatalf("unmeasured conversation=%+v ok=%t err=%v", conversation, ok, err)
+	}
+}
+
+func TestUnmeasuredDesignStartsFresh(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	prior := seedDesignPrior(t, f, "", f.base, nil, false)
+	// There is an input snapshot, but no response from which to measure tokens.
+	designEvent(t, f, prior.RunID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "old packet"}}})
+	requests := designerRequests(t, f)
+	next := queueDesign(t, f, prior.ChatID, "next")
+	f.tick()
+	finishDesigner(t, f)
+	req := readDesignRequest(t, requests)
+	if len(req.Items) != 1 || !strings.HasPrefix(req.Items[0].Text, "# Chat\n") {
+		t.Fatal("unmeasured turn continued")
+	}
+	row := readDesignTurn(t, f, next)
+	events, err := f.db.Events(f.ctx, row.RunID)
+	if err != nil || continuedNote(events) != 0 || !strings.Contains(f.log.String(), "continuation input does not fit") {
+		t.Fatalf("unmeasured turn note/log: %v %s", err, f.log.String())
+	}
+}

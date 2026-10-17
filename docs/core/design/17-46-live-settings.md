@@ -8,7 +8,7 @@
 
    | 키 | 적용 시점 |
    | --- | --- |
-   | `roles.*` | 다음에 여는 run(`agentSpec`)부터. 열린 run의 모델·fallback 목록은 그대로다. 이어 가는 run(§17.2·§17.16·§17.22)도 새 run이라 새 모델이며, 다른 모델로 대화를 잇는 것은 §17.15 자동 전환과 같다 (입력 상한은 새 모델의 `ContextTokens`, 넘으면 §7.5 축약. 작은 창으로 바꿔 축약이 실패하면 지금의 실패 경로다). `roles.curator`를 끄면 이미 등록한 교훈 Goal은 지금처럼 implementer로 돈다 |
+   | `roles.*` | 다음에 여는 run(`agentSpec`)부터. 열린 run의 모델·fallback 목록은 그대로다. 이어 가는 run(§17.2·§17.16·§17.22)도 새 run이라 새 모델이며, 다른 모델로 대화를 잇는 것은 §17.15 자동 전환과 같다 (compaction 수위는 새 모델의 `ContextTokens`이며 이어받은 실측으로 §17.4를 먼저 판정한다. 설계 대화는 실측을 받는 `ContinuationFits`로 사전 판정하고 실측이 없거나 맞지 않으면 새로 시작한다. 창을 넘긴 요청은 provider의 context 초과 → `budget_exhausted`다). `roles.curator`를 끄면 이미 등록한 교훈 Goal은 지금처럼 implementer로 돈다 |
    | `limits.max_parallel_tasks` | 다음 admission (바꿔 든 그 tick 포함). 낮춰도 도는 Task는 멈추지 않는다 |
    | `limits.shared_paths` | 다음 admission (바꿔 든 그 tick 포함). 도는 Task는 멈추지 않는다 |
    | `limits.max_attempts`·`max_fix_rounds` | 그 판정을 하는 때 (진행 중 attempt의 다음 실패·fix round 판정부터) |

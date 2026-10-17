@@ -203,7 +203,7 @@ func TestDesignerQueueAttachments(t *testing.T) {
 			if fresh {
 				first = readDesignTurn(t, f, first)
 				// Use an oversized protected prior so the continuation cannot fit.
-				designEvent(t, f, first.RunID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: strings.Repeat("x", 400001)}}})
+				designUnfittablePrior(t, f, first.RunID)
 			}
 			promoteDesign(t, f, current)
 			f.tick()
@@ -303,7 +303,7 @@ func TestDesignerQueueAttachmentOrder(t *testing.T) {
 	finishDesigner(t, f)
 	readDesignRequest(t, requests)
 	newer = readDesignTurn(t, f, newer)
-	designEvent(t, f, newer.RunID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: strings.Repeat("x", 400001)}}})
+	designUnfittablePrior(t, f, newer.RunID)
 	f.tick()
 	finishDesigner(t, f)
 	req := readDesignRequest(t, requests)
@@ -553,9 +553,19 @@ func TestDesignerQueueClosedRestart(t *testing.T) {
 	checkDesignRestartTail(t, f, root, turn, steer, queued, requests)
 }
 
+// Pair the oversized snapshot with the former 2.4-equivalent input. A previous
+// response's small Input must not make this protected prior look cheap.
+func designUnfittablePrior(t *testing.T, f *fixture, runID int64) {
+	items := []codex.Item{{Kind: "message", Role: "user", Text: strings.Repeat("x", 400001)}}
+	designEvent(t, f, runID, agent.ModelRequest, codex.Request{Items: items})
+	var measure agent.Conversation
+	measure.MeasureInput(items, 1)
+	designEvent(t, f, runID, agent.ModelResponse, codex.Response{Status: "completed", Usage: codex.Usage{Input: int(measure.CharsPerToken / 2.4)}})
+}
+
 // Check the final tail and fresh history, not merely the first retry's answer.
 func checkDesignRestartTail(t *testing.T, f *fixture, root, turn, steer, queued store.DesignTurn, requests <-chan codex.Request) {
-	designEvent(t, f, steer.RunID, agent.ModelRequest, codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: strings.Repeat("x", 400001)}}})
+	designUnfittablePrior(t, f, steer.RunID)
 	f.tick()
 	finishDesigner(t, f)
 	checkDesignPredecessor(t, f, queued, steer.ID)

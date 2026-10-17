@@ -11,9 +11,8 @@ import (
 )
 
 const (
-	compactionLowWater      = 0.25
-	checkpointWater         = 0.05
-	compactionCharsPerToken = 2.4
+	compactionLowWater = 0.25
+	checkpointWater    = 0.05
 )
 
 // Suffix is everything retained after the packet, in original order. It can
@@ -37,9 +36,9 @@ type causalGroup struct {
 // The loop's append order separates responses with tool outputs or user
 // messages. Outputs are assigned by call ID, not adjacency: loop guidance can
 // appear between the outputs of parallel calls.
-func planCompaction(items []codex.Item, window int) (compactionPlan, error) {
-	if window <= 0 || len(items) == 0 {
-		return compactionPlan{}, errors.New("compaction needs a packet and positive context window")
+func planCompaction(items []codex.Item, window int, ratio float64) (compactionPlan, error) {
+	if window <= 0 || ratio <= 0 || len(items) == 0 {
+		return compactionPlan{}, errors.New("compaction needs a packet and positive context window and measure")
 	}
 	groups, previous, err := compactionGroups(items)
 	if err != nil {
@@ -53,7 +52,7 @@ func planCompaction(items []codex.Item, window int) (compactionPlan, error) {
 			protected += group.chars
 		}
 	}
-	if !compactionFits(protected, window) {
+	if !compactionFits(protected, window, ratio) {
 		return compactionPlan{}, errors.New("protected compaction input exceeds low-water")
 	}
 	removed := make([]bool, len(items))
@@ -67,14 +66,14 @@ func planCompaction(items []codex.Item, window int) (compactionPlan, error) {
 			count++
 		}
 		remaining -= group.chars
-		if compactionFits(remaining, window) {
+		if compactionFits(remaining, window, ratio) {
 			break
 		}
 	}
 	if count == 0 {
 		return compactionPlan{}, errors.New("no complete group available for compaction")
 	}
-	if !compactionFits(remaining, window) {
+	if !compactionFits(remaining, window, ratio) {
 		return compactionPlan{}, errors.New("compaction input cannot reach low-water")
 	}
 	return assembleCompactionPlan(items, removed, previous), nil
@@ -82,8 +81,8 @@ func planCompaction(items []codex.Item, window int) (compactionPlan, error) {
 
 // ContinuationFits checks both future protected input and any immediate compaction.
 // It does not mutate the conversation or request a checkpoint.
-func ContinuationFits(items []codex.Item, window int) bool {
-	if window <= 0 || len(items) == 0 {
+func ContinuationFits(items []codex.Item, window int, ratio float64) bool {
+	if window <= 0 || ratio <= 0 || len(items) == 0 {
 		return false
 	}
 	groups, _, err := compactionGroups(items)
@@ -97,17 +96,17 @@ func ContinuationFits(items []codex.Item, window int) bool {
 			protected += group.chars
 		}
 	}
-	if !compactionFits(protected, window) {
+	if !compactionFits(protected, window, ratio) {
 		return false
 	}
-	if float64(inputChars(items))/compactionCharsPerToken >= float64(window)*compactionHighWater {
-		_, err = planCompaction(items, window)
+	if float64(inputChars(items))/ratio >= float64(window)*compactionHighWater {
+		_, err = planCompaction(items, window, ratio)
 	}
 	return err == nil
 }
 
-func compactionFits(chars, window int) bool {
-	return float64(chars)/compactionCharsPerToken+float64(window)*checkpointWater <= float64(window)*compactionLowWater
+func compactionFits(chars, window int, ratio float64) bool {
+	return float64(chars)/ratio+float64(window)*checkpointWater <= float64(window)*compactionLowWater
 }
 
 func compactionGroups(items []codex.Item) ([]causalGroup, *checkpoint, error) {
