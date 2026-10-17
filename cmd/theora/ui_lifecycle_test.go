@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func (f *uiTestClock) after(delay time.Duration) (<-chan time.Time, func()) {
 
 func uiExitFixture(t *testing.T) (*consoleControl, *uiTestClock, context.CancelFunc, <-chan string) {
 	ctx, cancel := context.WithCancel(t.Context())
-	project := t.TempDir()
+	project := consoleLinkedProject(t, t.TempDir())
 	c := newConsoleControl(ctx, project, "", screenSignals(project))
 	f := &uiTestClock{reads: make(chan consoleRow, 16), alarms: make(chan uiTestAlarm, 16)}
 	f.set(0, 10, false)
@@ -99,6 +100,10 @@ func nextUIAlarm(t *testing.T, f *uiTestClock, delay time.Duration) uiTestAlarm 
 func TestUIExitOnStateNotice(t *testing.T) {
 	c, f, cancel, result := uiExitFixture(t)
 	defer cancel()
+	expected, err := filepath.EvalSymlinks(runtimePath(c.project, "new.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	f.set(0, 10, true)
 	c.signals.change(c.project, []string{"run.state"})
 	alarm := nextUIAlarm(t, f, 15*time.Second)
@@ -109,11 +114,12 @@ func TestUIExitOnStateNotice(t *testing.T) {
 	alarm.fire <- f.now()
 	select {
 	case next := <-result:
-		if next != runtimePath(c.project, "new.exe") {
+		if next != expected {
 			t.Fatal(next)
 		}
 	case <-time.After(5 * time.Second):
-		t.Fatal("no replacement after one notice and fifteen fake seconds")
+		row, code, err := c.lifecycle(t.Context(), "/ui/update")
+		t.Fatalf("no replacement after one notice and fifteen fake seconds: %v %d %v", row, code, err)
 	}
 	<-f.reads
 	select {
@@ -168,6 +174,18 @@ func TestUIExitStateDeadlineReset(t *testing.T) {
 		t.Fatal("cancel did not exit")
 	}
 	<-third.stopped
+}
+
+func TestConsoleNoticeInvalidProject(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "file")
+	writeTestFile(t, file, "not a directory")
+	signals := newConsoleSignals()
+	for _, project := range []string{"relative", filepath.Join(t.TempDir(), "missing"), file} {
+		changes, remove, err := signals.subscribeChanges(project, []string{"run.state"})
+		if err == nil || changes != nil || remove != nil || len(signals.notices) != 0 {
+			t.Fatalf("invalid project %q registered a subscriber: %v", project, err)
+		}
+	}
 }
 
 func TestUIExitExplicitAndServerEnd(t *testing.T) {

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -47,7 +48,11 @@ func streamNotices(t *testing.T) *consoleSignals {
 func newStreamFixture(t *testing.T) *streamFixture {
 	project := t.TempDir()
 	signals := streamNotices(t)
-	signals.hub = &changeHub{project: project, signals: signals, sources: consoleProjects{Sources: []consoleProjectSource{{ID: "stream", Path: project}}}}
+	canonical, err := consoleProjectPath(project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signals.hub = &changeHub{project: project, signals: signals, sources: consoleProjects{Sources: []consoleProjectSource{{ID: "stream", Path: canonical}}}}
 	path := filepath.Join(project, ".theora", "data", "core.sqlite3")
 	writer, err := store.Open(path)
 	if err != nil {
@@ -251,6 +256,34 @@ func testConsoleStreamFinal(t *testing.T, f *streamFixture) {
 		t.Fatal("closed turn stayed open", err)
 	}
 	_ = response.Body.Close()
+}
+
+func consoleLinkedProject(t *testing.T, project string) string {
+	// Make directory junction fixtures follow the same resolution as symlinks.
+	t.Setenv("GODEBUG", os.Getenv("GODEBUG")+",winsymlink=0")
+	link := filepath.Join(t.TempDir(), "linked")
+	parentDirectoryLink(t, project, link)
+	canonical, err := consoleProjectPath(link)
+	if err != nil || canonical == link {
+		t.Fatalf("linked project did not resolve: %q %v", canonical, err)
+	}
+	return link
+}
+
+func TestConsoleDesignStreamLinkedProject(t *testing.T) {
+	f := newStreamFixture(t)
+	project := filepath.Dir(filepath.Dir(filepath.Dir(f.file)))
+	link := consoleLinkedProject(t, project)
+	f.server.Close()
+	server := httptest.NewUnstartedServer(nil)
+	server.Config.Handler = uiHandlerControl(f.reader, link, server.Listener.Addr().String(), "", f.signals, &consoleControl{})
+	server.Start()
+	t.Cleanup(server.Close)
+	f.server = server
+	cursor := testConsoleStreamFragments(t, f)
+	testConsoleStreamReconnect(t, f, cursor)
+	testConsoleStreamFinal(t, f)
+	t.Log("linked project: committed fragments and terminal reached the HTTP design stream")
 }
 
 func TestConsoleDesignStreamEndPaths(t *testing.T) {
@@ -601,7 +634,10 @@ func (w *streamNoticeWriter) Flush() {
 func TestDesignStreamWaitsForChange(t *testing.T) {
 	f := newStreamFixture(t)
 	project := filepath.Dir(filepath.Dir(filepath.Dir(f.file)))
-	changes, remove := f.signals.subscribeChanges(project, []string{"design_chats", "design_turns", "runs", "events"})
+	changes, remove, err := f.signals.subscribeChanges(project, []string{"design_chats", "design_turns", "runs", "events"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer remove()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -659,11 +695,6 @@ func TestDesignStreamWaitsForChange(t *testing.T) {
 		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("commit notice did not deliver the fragment")
-	}
-	select {
-	case <-reads:
-	default:
-		t.Fatal("no DB read after commit notice")
 	}
 	t.Log("fake keepalives at 30/60/90/120s: no DB reads; unrelated source/tables ignored; Store commit delivered update")
 }

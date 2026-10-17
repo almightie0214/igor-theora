@@ -803,7 +803,7 @@ func TestConsoleDesignProgressScreen(t *testing.T) {
 	requireConsoleSequence(t, mount, "progress.get(t.id)", "p.runID!==t.run_id", "progress.set(t.id,p)", "p.pending=pending", "slot.replaceWith(p.node)")
 	requireConsoleText(t, mount, "p.open=!p.open", "if(p.open&&!p.loaded)loadProgress(t.id,p)")
 	load := consoleTextSection(t, d, "function loadProgress(", "function progressClocks(")
-	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "progressTask(id,p", "progress.get(id)===p", "await read()", "progressActivity(p,events)", "drawLogRun(", "paintProgress(p)")
+	requireConsoleSequence(t, load, "p.busy", "p.busy++", "progressTask(id,p", "progress.get(id)===p", "await read()", "progressActivity(p,events)", "drawLogRun(", "paintProgress(p)")
 	requireConsoleText(t, load, "로그를 불러오지 못했습니다:")
 	requireConsoleText(t, d, "progress.clear()", "function refreshLogs()")
 }

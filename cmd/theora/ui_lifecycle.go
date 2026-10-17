@@ -106,7 +106,10 @@ func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error) (s
 }
 
 func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after func(time.Duration) (<-chan time.Time, func())) (string, error) {
-	changes, remove := c.signals.subscribeChanges(c.project, []string{"run.state"})
+	changes, remove, err := c.signals.subscribeChanges(c.project, []string{"run.state"})
+	if err != nil {
+		return "", err
+	}
 	defer remove()
 	var alarm <-chan time.Time
 	stop := func() {}

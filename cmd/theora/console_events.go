@@ -29,7 +29,11 @@ type consoleNotice struct {
 	wake    chan struct{}
 }
 
-func (s *consoleSignals) subscribeChanges(project string, tables []string) (<-chan struct{}, func()) {
+func (s *consoleSignals) subscribeChanges(project string, tables []string) (<-chan struct{}, func(), error) {
+	project, err := consoleProjectPath(project)
+	if err != nil {
+		return nil, nil, err
+	}
 	n := &consoleNotice{project, tables, make(chan struct{}, 1)}
 	s.mu.Lock()
 	if s.notices == nil {
@@ -37,7 +41,7 @@ func (s *consoleSignals) subscribeChanges(project string, tables []string) (<-ch
 	}
 	s.notices[n] = true
 	s.mu.Unlock()
-	return n.wake, func() { s.mu.Lock(); defer s.mu.Unlock(); delete(s.notices, n) }
+	return n.wake, func() { s.mu.Lock(); defer s.mu.Unlock(); delete(s.notices, n) }, nil
 }
 
 func (s *consoleSignals) notice(project string, tables []string) {

@@ -140,4 +140,19 @@ await move('/tasks');dn=designReads.length;await frame('log',designFrame([design
 assert.doesNotMatch(designRoot.textContent,/hidden design/);assert.equal(designReads.length,dn);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 assert.equal(designTimers.size,0);
+// A base must queue a fresh cursor read even while the initial GET is in flight.
+await move('/design/7');globalThis.location.pathname='/design/7';dn=designReads.length;
+let finishInitial;delayRead=new Promise(resolve=>finishInitial=resolve);
+await api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/design/7');await flush();
+const delayedBase=frame('base',{sources:[baseFor('A')]});await flush();
+fetchedRuns=[designLine(11,'committed before base')];delayRead=null;
+finishInitial([designLine(10,'old initial read')]);await delayedBase;await flush();
+assert.deepEqual(designReads.slice(dn).filter(p=>p.includes('?run=')),[
+ '/api/log/theora-designer/designer?run=700&after=0',
+ '/api/log/theora-designer/designer?run=700&after=10'
+],'base must fill the gap after the earlier GET finishes');
+assert.match(designRoot.textContent,/old initial read/);assert.match(designRoot.textContent,/committed before base/);
+await move('/tasks');globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
+assert.equal(designTimers.size,0);
+console.log('PASS delayed initial GET then base: fresh read uses the applied run cursor and fills the gap');
 console.log('PASS design log push: append/dedup, source/run/visibility isolation, run close, base cursor gap and in-flight ordering; zero 2s polling timers');

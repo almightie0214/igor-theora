@@ -66,7 +66,11 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 		consoleJSON(w, nil, errors.New("design change source unavailable"), 503)
 		return
 	}
-	changes, remove := source.signals.subscribeChanges(source.project, []string{"design_chats", "design_turns", "runs", "events"})
+	changes, remove, err := source.signals.subscribeChanges(source.project, []string{"design_chats", "design_turns", "runs", "events"})
+	if err != nil {
+		consoleJSON(w, nil, err, 503)
+		return
+	}
 	defer remove()
 	a, err := designStreamQuery(r)
 	if err != nil {

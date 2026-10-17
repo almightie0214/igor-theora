@@ -344,7 +344,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(!p||p.runID!==t.run_id) {
     const node=document.createElement('div');node.className='design-progress';
     node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
-    p={node,runID:t.run_id,after:0,open:false,busy:false,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
+    p={node,runID:t.run_id,after:0,open:false,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
     progress.set(t.id,p);
     if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
      p.open=!p.open;node.querySelector('button').setAttribute('aria-expanded',String(p.open));
@@ -394,11 +394,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const path=['read_file','list_dir','search'].includes(e.label)?' · '+Array.from(e.text||'').slice(0,60).join(''):'';
   return (labels[e.label]||e.label+' 실행 중')+path;
  }
- function loadProgress(id,p) {
+ function loadProgress(id,p,fresh=false) {
   if(!p.runID||!progressValid())return;
-  if(p.busy)return p.queue;
-  p.busy=true;
-  return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after)).finally(()=>{p.busy=false;});
+  if(p.busy&&!fresh)return p.queue;
+  p.busy++;
+  return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after)).finally(()=>{p.busy--;});
  }
  function progressTask(id,p,read) {
   // A same-chat detail read may advance its draw serial while this run is live.
@@ -432,7 +432,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   }));
  }
  function refreshLogs() {
-  return Promise.all([...progress].map(([id,p])=>loadProgress(id,p)));
+  return Promise.all([...progress].map(([id,p])=>loadProgress(id,p,true)));
  }
  function progressClocks() {
   const pending=progressValid()&&[...progress.values()].some(p=>p.pending);
