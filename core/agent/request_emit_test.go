@@ -77,13 +77,12 @@ func requestAppend(t *testing.T, fields map[string]json.RawMessage) []map[string
 
 func TestRequestRefsRoundTrip(t *testing.T) {
 	t.Parallel()
-	t.Run("parallel calls and inline stub", func(t *testing.T) {
+	t.Run("parallel calls and full output", func(t *testing.T) {
 		s, p := testSpec(t,
 			response(codex.Item{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque"}`)}, call("read_file", `{"path":"large"}`), call("list_dir", `{"path":"."}`)),
 			response(call("list_dir", `{"path":"./"}`)),
 			response(call("submit", `{"summary":"done","tests_run":[]}`)),
 		)
-		s.Limits.MaxInputChars = 3000
 		if err := os.WriteFile(filepath.Join(s.Worktree, "large"), []byte(strings.Repeat("output", 2000)), 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -94,7 +93,7 @@ func TestRequestRefsRoundTrip(t *testing.T) {
 		}
 		payloads := assertRequestRecords(t, *events, p.requests)
 		added := requestAppend(t, payloads[1])
-		if len(added) != 5 || string(added[0]["response"]) != "0" || string(added[1]["index"]) != "1" || string(added[2]["index"]) != "2" || !strings.Contains(string(added[3]["item"]), "[elided:") || string(added[4]["tool_result"]) != `"list_dir"` {
+		if len(added) != 5 || string(added[0]["response"]) != "0" || string(added[1]["index"]) != "1" || string(added[2]["index"]) != "2" || string(added[3]["tool_result"]) != `"read_file"` || string(added[4]["tool_result"]) != `"list_dir"` {
 			t.Fatalf("parallel append=%s", payloads[1]["Append"])
 		}
 		if string(payloads[1]["Keep"]) != "1" || string(payloads[2]["Keep"]) != "6" {

@@ -48,6 +48,8 @@ func (e *Engine) checkSubmitScope(ctx context.Context, a *attemptState, submit a
 	}
 	var notice strings.Builder
 	notice.WriteString(header + "\nNot submitted yet: changes outside allowed paths lack file-specific grounds.\n")
+	notice.WriteString("The remaining calls in this response were discarded. This notice is not a finding and does not belong in dispositions; it does not replace the write-time Direction check.\n")
+	notice.WriteString("Do not delete explanations to hide a scope problem. A resubmission can reach review while grounds are still missing: neither an explanation nor a previously stored notice automatically approves the change or waives the grounds obligation.\n")
 	notice.WriteString("For necessary changes, add adjacent grounds; revert only your own unnecessary changes. For an explicit spec exception, identify the file and spec basis in summary (not notes). Resubmit after checking; the reviewer makes the final scope judgment, not this check.\nMissing files (JSON strings; if truncated, inspect diff/status for the rest):\n")
 	for _, file := range missing {
 		name, err := json.Marshal(file)

@@ -110,6 +110,8 @@ nudge 17개는 Task 문장과 어긋난 코드 8, 충돌 해소에서 한쪽 의
 
 LLM 방향 감독은 제거하고 다음 두 규칙만 implementer의 성공한 쓰기 직후 비용 없이 알린다. run당 규칙마다 한 번, 같은 반복의 알림은 한 `# Direction check` user message로 합친다. 거부·tool_error는 판정하지 않고 읽기/파싱 실패는 WARN 뒤 해당 규칙을 생략한다. 다른 역할에는 없다. note는 `{"watch":{"rule":"<이름>","detail":"<경로>","names":[…]}}`이며 names는 test_deleted만 쓴다. git·외부 프로세스·LLM 없이 경로 비교와 go/parser만 쓴다. 조언이지 쓰기 거부가 아니며 무진전 판정을 초기화하지 않는다. package_test는 예외가 다섯이고도 과거 3건 중 1건만 잡아 넣지 않는다; 계약과 리뷰어에 맡긴다.
 
+`# Direction check` 머리 아래에는 공통 처리법을 한국어로 더한다: 이 알림은 finding이 아니며 dispositions에 넣지 않는다. notes는 reviewer에게 가지 않는다. 명세의 실제 모순이 아니면 멈추거나 ask_user를 부르지 않고 계속한다. 규칙별 문장은 그대로 둔다 ([role-contracts-trim §0-2](../../design/role-contracts-trim.md#0-2-엔진-알림-b)).
+
 | 규칙 | 조건 | 문장 (고정) |
 | --- | --- | --- |
 | `allowed` | implementer의 성공한 `write_file`·`edit_file`·`delete_file`에서 `AllowedPath`가 nil이 아니고 실제 쓰기에 쓴 링크를 푼 상대 경로에 대해 거짓. Task의 `allowed`가 비면 `Allowed`·`AllowedPath` 모두 nil이고 touches는 판정에 쓰지 않는다 | `<rel>`은 이 Task의 변경 허용 경로 밖이다 (허용: `<Allowed 목록>`). DESIGN §3.5의 딸린 변경이면 submit의 `adjacent`에 `file`·`rule`(1·2a·2b)·`reason`을 적어라. 아니면 되돌려라. 허용 경로 안에서 풀 수 없으면 그 이유를 `submit.summary`에 남기고 범위를 넓히지 마라. |

@@ -263,13 +263,13 @@ func appendCheckpointEntries[T interface{ omittedCount() int }](prev, delta []T,
 // Keep each history's newest suffix. With no shared chronology between the
 // three lists, fold the largest oldest detail first and measure the actual
 // encoded message, including count-only entries and the checkpoint heading.
-func trimCheckpoint(value *checkpoint, window int) ([]byte, error) {
+func trimCheckpoint(value *checkpoint, window int, ratio float64) ([]byte, error) {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return nil, err
 	}
 	chars := utf8.RuneCount(data) + len("# Checkpoint\n")
-	cap := float64(window) * checkpointWater * compactionCharsPerToken
+	cap := float64(window) * checkpointWater * ratio
 	for float64(chars) > cap {
 		commandSize := oldestCheckpointSize(value.Commands)
 		roundSize := oldestCheckpointSize(value.Rounds)

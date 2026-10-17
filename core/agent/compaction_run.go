@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -31,8 +32,8 @@ func compactionCause(ctx context.Context, err error) error {
 func (l *loop) needsCompaction() bool {
 	window := l.spec.ContextTokens
 	water := float64(window) * compactionHighWater
-	return window > 0 && (float64(l.lastInput) >= water ||
-		float64(inputChars(l.result.Conversation.Items))/compactionCharsPerToken >= water)
+	ratio := l.result.Conversation.CharsPerToken
+	return window > 0 && ratio > 0 && float64(inputChars(l.result.Conversation.Items))/ratio >= water
 }
 
 func (l *loop) compactIfNeeded(ctx context.Context) error {
@@ -41,7 +42,7 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 	}
 	window := l.spec.ContextTokens
 	items := l.result.Conversation.Items
-	plan, err := planCompaction(items, window)
+	plan, err := planCompaction(items, window, l.result.Conversation.CharsPerToken)
 	if err != nil {
 		return compactionError(err)
 	}
@@ -60,13 +61,14 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 		l.budgetTokens += resp.Usage.Output
 		l.lastTarget = resp.Target()
 	}
-	next, merged, buildErr := buildCompactedItems(items, plan, mechanical, resp, window)
+	next, merged, buildErr := buildCompactedItems(items, plan, mechanical, resp, window, l.result.Conversation.CharsPerToken)
 	// Stage the events so the completed checkpoint note precedes its delta pair.
 	// Failed deltas still retain their request and response for diagnosis.
 	if requestErr == nil && buildErr == nil {
 		err = l.emit(Note, map[string]any{"compaction": map[string]any{
 			"generation": merged.Generation, "removed_items": len(plan.Removed),
-			"input_before": l.lastInput, "chars_after": inputChars(next), "checkpoint": merged,
+			"chars_per_token": json.RawMessage(fmt.Sprintf("%.2f", l.result.Conversation.CharsPerToken)),
+			"input_before":    l.lastInput, "chars_after": inputChars(next), "checkpoint": merged,
 		}})
 	}
 	if err != nil {
@@ -111,7 +113,7 @@ func (l *loop) checkpointRequest(items []codex.Item, removed []int) codex.Reques
 		Items: []codex.Item{{Kind: "message", Role: "user", Text: checkpointInputHead + string(text)}}}
 }
 
-func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical checkpoint, resp codex.Response, window int) ([]codex.Item, checkpoint, error) {
+func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical checkpoint, resp codex.Response, window int, ratio float64) ([]codex.Item, checkpoint, error) {
 	if resp.Status != "completed" {
 		failure := "provider_rejected"
 		if resp.Status == "incomplete" {
@@ -143,7 +145,7 @@ func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical che
 		prev = *plan.Previous
 	}
 	merged := mergeCheckpoint(prev, delta)
-	data, err := trimCheckpoint(&merged, window)
+	data, err := trimCheckpoint(&merged, window, ratio)
 	if err != nil {
 		return nil, checkpoint{}, compactionError(err)
 	}

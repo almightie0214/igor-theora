@@ -72,7 +72,7 @@ func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store
 			reason = err.Error()
 		} else if !designImagesFit(conversation.Items, images) {
 			reason = "images over request limit"
-		} else if !agent.ContinuationFits(append(append([]codex.Item(nil), conversation.Items...), codex.Item{Kind: "message", Role: "user", Text: message}), spec.ContextTokens) {
+		} else if !agent.ContinuationFits(append(append([]codex.Item(nil), conversation.Items...), codex.Item{Kind: "message", Role: "user", Text: message}), spec.ContextTokens, conversation.CharsPerToken) {
 			reason = "continuation input does not fit"
 		} else {
 			spec.Prior, spec.PriorTarget, spec.Continued, spec.RoundMessage = conversation, target, true, message

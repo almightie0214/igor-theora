@@ -102,20 +102,6 @@ func TestPathEscapeIsDenied(t *testing.T) {
 	}
 }
 
-func TestInputElisionOldestToolOutputFirst(t *testing.T) {
-	t.Parallel()
-	items := []codex.Item{{Kind: "message", Role: "user", Text: "keep original"}, call("read_file", `{"path":"a"}`), {Kind: "function_call_output", CallID: "read_file", Output: strings.Repeat("a", 1000)}, call("search", `{"pattern":"b"}`), {Kind: "function_call_output", CallID: "search", Output: strings.Repeat("b", 1000)}}
-	got, err := elideInput(items, 1300)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got[2].Output != `[elided: 1000 bytes of read_file output; {"path":"a"}; read_output "read_file"]` || got[4].Output != items[4].Output || !reflect.DeepEqual(got[0], items[0]) || len(items[2].Output) != 1000 {
-		t.Fatalf("items=%+v", got)
-	}
-	_, err = elideInput(items, 5)
-	assertFailure(t, err, "budget_exhausted")
-}
-
 func TestBudgetAndNoProgress(t *testing.T) {
 	t.Parallel()
 	t.Run("tokens", func(t *testing.T) {

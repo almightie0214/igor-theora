@@ -28,7 +28,7 @@ func seedDesignPrior(t *testing.T, f *fixture, line, base string, items []codex.
 	}
 	if items != nil {
 		designEvent(t, f, id, agent.ModelRequest, codex.Request{Items: items})
-		designEvent(t, f, id, agent.ModelResponse, codex.Response{Provider: "codex", Model: "old-model", Account: "2", Status: "completed", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "previous answer"}}})
+		designEvent(t, f, id, agent.ModelResponse, codex.Response{Provider: "codex", Model: "old-model", Account: "2", Status: "completed", Usage: designMeasuredUsage(items), Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "previous answer"}}})
 	}
 	if delta {
 		designEvent(t, f, id, agent.ModelRequest, codex.Request{Instructions: agent.CheckpointInstructions, Items: []codex.Item{{Kind: "message", Role: "user", Text: "summary"}}})
@@ -509,7 +509,7 @@ func TestDesignerCompactionKeepsChat(t *testing.T) {
 func seedDesignChatCompaction(t *testing.T, f *fixture, first store.DesignTurn, id int64) {
 	items := []codex.Item{{Kind: "message", Role: "user", Text: "packet"}, {Kind: "message", Role: "user", Text: "# Turn\nprevious turn"}, {Kind: "function_call", CallID: "old", Name: "read_file", Arguments: `{"path":"large.go"}`}, {Kind: "function_call_output", CallID: "old", Output: strings.Repeat("x", 250000)}}
 	designEvent(t, f, id, agent.ModelRequest, codex.Request{Items: items})
-	designEvent(t, f, id, agent.ModelResponse, codex.Response{Provider: "codex", Model: "designer", Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "latest answer"}}})
+	designEvent(t, f, id, agent.ModelResponse, codex.Response{Provider: "codex", Model: "designer", Usage: designMeasuredUsage(items), Items: []codex.Item{{Kind: "message", Role: "assistant", Text: "latest answer"}}})
 	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", "null", store.Usage{}, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
@@ -521,4 +521,11 @@ func seedDesignChatCompaction(t *testing.T, f *fixture, first store.DesignTurn, 
 	if err := f.db.FailDesignTurn(f.ctx, stopped.ID, id, "사용자가 정지했습니다.", store.DesignTurnMeta{}); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// Seed positive conversation input so continuation has a real request/response measure.
+func designMeasuredUsage(items []codex.Item) codex.Usage {
+	var measure agent.Conversation
+	measure.MeasureInput(items, 1)
+	return codex.Usage{Input: int(measure.CharsPerToken/2.4) + 1}
 }

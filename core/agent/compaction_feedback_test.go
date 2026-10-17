@@ -27,7 +27,7 @@ func TestCompactionProtectsLatestInstructionPerKind(t *testing.T) {
 	items = append(items, compactionExchange("complete", 10)...)
 	items = append(items, codex.Item{Kind: "function_call", CallID: "pending", Name: "search", Arguments: `{}`})
 	before := copyCompactionItems(items)
-	plan, err := planCompaction(items, 1500)
+	plan, err := planCompaction(items, 1500, 2.4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,15 +132,15 @@ func TestCheckpointCapFoldsLongCommandsAndTinyWindow(t *testing.T) {
 			}
 			items := append(compactionPacket(), compactionExchange("old", 15000)...)
 			items = append(items, compactionExchange("latest", 10)...)
-			plan, err := planCompaction(items, window)
+			plan, err := planCompaction(items, window, 2.4)
 			if err != nil {
 				t.Fatal(err)
 			}
-			next, merged, err := buildCompactedItems(items, plan, mechanical, deltaResponse(`{"notes":["keep note"]}`), window)
+			next, merged, err := buildCompactedItems(items, plan, mechanical, deltaResponse(`{"notes":["keep note"]}`), window, 2.4)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if float64(utf8.RuneCountInString(next[1].Text)) > float64(window)*checkpointWater*compactionCharsPerToken {
+			if float64(utf8.RuneCountInString(next[1].Text)) > float64(window)*checkpointWater*2.4 {
 				t.Fatal("checkpoint exceeds role window cap")
 			}
 			assertCheckpointHistoryCounts(t, merged, 2, 2, 2)
@@ -163,7 +163,7 @@ func TestCheckpointCapStillRejectsModelAndChangedFiles(t *testing.T) {
 		{ChangedFiles: []string{strings.Repeat("x", 1000)}},
 		{checkpointDelta: checkpointDelta{Notes: []string{strings.Repeat("x", 1000)}}},
 	} {
-		if _, err := trimCheckpoint(&value, 3000); err == nil {
+		if _, err := trimCheckpoint(&value, 3000, 2.4); err == nil {
 			t.Fatal("accepted oversized model or changed_files checkpoint")
 		}
 	}

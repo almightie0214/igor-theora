@@ -24,6 +24,8 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 		return nil, false, err
 	}
 	var items []codex.Item
+	var conversation agent.Conversation
+	var requestItems []codex.Item
 	found, delta := false, false
 	requestIndex := 0
 	for _, event := range events {
@@ -34,13 +36,22 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			delta = requests[requestIndex].Instructions == agent.CheckpointInstructions
 			if !delta {
 				items = requests[requestIndex].Items
+				requestItems = items
 				found = true
 			}
 			requestIndex++
 			continue
 		}
-		if delta && event.Kind == agent.ModelResponse {
-			continue
+		if event.Kind == agent.ModelResponse {
+			if delta {
+				continue
+			}
+			var response codex.Response
+			if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
+				return nil, false, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
+			}
+			conversation.MeasureInput(requestItems, response.Usage.Input)
+			requestItems = nil
 		}
 		added, err := agent.EventItems(agent.EventRecord{Kind: event.Kind, Payload: event.Payload})
 		if err != nil {
@@ -53,7 +64,8 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 	if !found {
 		return nil, false, nil
 	}
-	return &agent.Conversation{Items: answeredConversationItems(items)}, true, nil
+	conversation.Items = answeredConversationItems(items)
+	return &conversation, true, nil
 }
 
 // RunRequests assembles one run's requests from events in sequence order.

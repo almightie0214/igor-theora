@@ -33,8 +33,8 @@ type Clock interface {
 }
 
 type Limits struct {
-	MaxTotalTokens, MaxInputChars, NoProgressWindow int
-	MaxRunDuration, RunTimeout                      time.Duration
+	MaxTotalTokens, NoProgressWindow int
+	MaxRunDuration, RunTimeout       time.Duration
 }
 
 // Sink receives JSON event payloads synchronously. A storage error stops the run.
@@ -124,7 +124,18 @@ type Spec struct {
 
 type DiffRange struct{ From, To string }
 
-type Conversation struct{ Items []codex.Item }
+type Conversation struct {
+	Items []codex.Item
+	// CharsPerToken is the last positive request-character / response-input measure.
+	// Zero means no measure is available. Checkpoint delta requests do not update it.
+	CharsPerToken float64
+}
+
+func (c *Conversation) MeasureInput(items []codex.Item, tokens int) {
+	if chars := inputChars(items); chars > 0 && tokens > 0 {
+		c.CharsPerToken = float64(chars) / float64(tokens)
+	}
+}
 
 type Result struct {
 	Kind     string

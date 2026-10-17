@@ -19,7 +19,6 @@ func TestRunImagesWithSink(t *testing.T) {
 	s, p := testSpec(t, first, last)
 	s.Role = "designer"
 	s.ContextTokens = 1000
-	s.Limits.MaxInputChars = 1024
 	s.Images = []codex.Image{
 		{Mime: "image/png", Data: bytes.Repeat([]byte{0, 255}, 32<<10)},
 		{Mime: "image/jpeg", Data: []byte{1, 2, 3}},

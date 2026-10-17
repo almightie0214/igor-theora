@@ -69,7 +69,7 @@ func TestDesignChosenModelAndMeta(t *testing.T) {
 			turn := queueDesignInput(t, f, 0, input)
 			a := &attemptState{task: graph.Task{GoalID: store.DesignGoal, ID: store.DesignTask}, stage: "design"}
 			spec, err := f.e.designSpec(f.ctx, a, turn, "packet")
-			if err != nil || spec.ContextTokens != window || spec.Limits.MaxInputChars != window*12/5 {
+			if err != nil || spec.ContextTokens != window {
 				t.Fatal(spec.Limits, spec.ContextTokens, err)
 			}
 			// These scripted response targets need their own explicit windows;

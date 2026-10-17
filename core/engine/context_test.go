@@ -71,17 +71,17 @@ func TestInputCapDerivedFromContextTokens(t *testing.T) {
 	e := New(deps)
 	a := &attemptState{task: graph.Task{GoalID: "g1", ID: "t1"}, worktree: deps.ProjectPath, round: 1}
 	spec := e.agentSpec(context.Background(), a, "implementer")
-	if spec.Limits.MaxInputChars != 2520000 {
-		t.Fatalf("implementer agent spec cap = %d", spec.Limits.MaxInputChars)
+	if spec.ContextTokens != tokens {
+		t.Fatalf("implementer context = %d; want %d", spec.ContextTokens, tokens)
 	}
 	spec = e.agentSpec(context.Background(), a, "reviewer")
-	if spec.Limits.MaxInputChars != 1200000 {
-		t.Fatalf("reviewer agent spec cap = %d", spec.Limits.MaxInputChars)
+	if spec.ContextTokens != 500000 {
+		t.Fatalf("reviewer context = %d", spec.ContextTokens)
 	}
 	deps.Roles.Reviewer.ContextTokens = 7
 	e = New(deps)
-	if got := e.agentSpec(context.Background(), a, "reviewer").Limits.MaxInputChars; got != 16 {
-		t.Fatalf("integer character conversion = %d; want 16", got)
+	if got := e.agentSpec(context.Background(), a, "reviewer").ContextTokens; got != 7 {
+		t.Fatalf("context tokens = %d; want 7", got)
 	}
 	// Validate settings directly: validateDeps would reject nil Git before it
 	// reached the context-window validation, giving a non-discriminating test.

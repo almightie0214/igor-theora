@@ -15,7 +15,7 @@
 | --- | --- |
 | checkpoint·resume·late settlement·receipt replay | 별도 checkpoint·정산 상태 없음. 재시작은 기존 runs·events·worktree만으로 이어 가며(§17.2), 복원 실패는 §4.6 reset |
 | Maestro conflict repair·Investigation·Conductor | 별도 역할 없음. 텍스트 충돌은 같은 attempt의 round로 푼다(§17.32). 3회째는 attempt 실패 |
-| Progress Lease·Context Paging·retrieval | 역할 윈도우의 50%에서 checkpoint compaction과 `read_output` 되찾기 (§17.4). 문자 하드캡의 스텁은 마지막 방어선 (§7.5) |
+| Progress Lease·Context Paging·retrieval | 역할 윈도우의 50%에서 checkpoint compaction과 `read_output` 되찾기 (§17.4) |
 | 전역 resource reservation·quota group·rotation | 없음. 계정 하나, 동시 Task 수 하나의 숫자 |
 | DPAPI 보호 저장·JWKS 서명 검증·refresh rotation fence | 없음. 토큰은 0600 파일 하나. 로그인은 PKCE·device flow로 직접 한다 (§8.1·§17.12). refresh는 엔진 자식만 하므로 프로세스 간 lock이 없다 (§17.11-3) |
 | 71개 테이블 | 5개 테이블 (§5. §17.11의 `quota-source`가 7로 올린다) |
