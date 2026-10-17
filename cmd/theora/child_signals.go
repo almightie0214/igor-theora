@@ -17,7 +17,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error), due func() []string, executables ...func() (string, error)) error {
+func serveChild(ctx context.Context, project string, deps engine.Deps, port *wakePort, query func(context.Context, string) (codex.Quota, error), executables ...func() (string, error)) error {
 	executable := os.Executable
 	if len(executables) > 0 {
 		executable = executables[0]
@@ -30,18 +30,18 @@ func serveChild(ctx context.Context, project string, deps engine.Deps, port *wak
 	} else if contract.Contract == 0 {
 		wake = port.listener.Addr().String()
 	}
-	signals := &childSignals{project: project, wake: wake, ctx: ctx, cancel: cancel, store: deps.Store, query: query, due: due, now: time.Now}
+	signals := &childSignals{project: project, wake: wake, ctx: ctx, cancel: cancel, store: deps.Store, query: query, now: time.Now}
 	defer signals.close()
 	after := deps.AfterTick
 	deps.AfterTick = func() {
 		signals.check()
-		signals.poll()
 		port.tick()
 		if after != nil {
 			after()
 		}
 	}
 	e := engine.New(deps)
+	signals.reload = e.Reload
 	go port.serve(func() { signals.check(); e.Wake() })
 	defer port.close()
 	signals.check()
@@ -73,19 +73,19 @@ func childHaltBinary(project string, executable func() (string, error), logger *
 	return &engine.ErrRestartInto{Binary: binary}
 }
 
-// Both wake and tick call check; tick also calls poll. One quota job (a
-// refresh or the ten-minute query) shares the child's auth objects.
+// Both wake and tick call check. One manual quota refresh job shares the
+// child's auth objects.
 type childSignals struct {
-	mu              sync.Mutex
-	project, wake   string
-	ctx             context.Context
-	cancel          context.CancelFunc
-	store           *store.Store
-	query           func(context.Context, string) (codex.Quota, error)
-	due             func() []string
-	done            chan struct{}
-	polling, halted bool
-	now             func() time.Time
+	mu            sync.Mutex
+	project, wake string
+	ctx           context.Context
+	cancel        context.CancelFunc
+	store         *store.Store
+	query         func(context.Context, string) (codex.Quota, error)
+	reload        func()
+	done          chan struct{}
+	halted        bool
+	now           func() time.Time
 }
 
 func (s *childSignals) check() {
@@ -103,9 +103,8 @@ func (s *childSignals) check() {
 	if s.ctx.Err() != nil {
 		return
 	}
-	// A running ten-minute query leaves the refresh request for a later check.
-	if s.busy() && s.polling {
-		return
+	if err := os.Remove(runtimePath(s.project, "reload")); err == nil {
+		s.reload()
 	}
 	if err := os.Remove(runtimePath(s.project, "quota")); err != nil {
 		return
@@ -113,7 +112,7 @@ func (s *childSignals) check() {
 	if s.busy() {
 		return
 	}
-	s.done, s.polling = make(chan struct{}), false
+	s.done = make(chan struct{})
 	go func(done chan struct{}) { defer close(done); s.refresh() }(s.done)
 }
 
@@ -128,41 +127,6 @@ func (s *childSignals) busy() bool {
 	default:
 		return true
 	}
-}
-
-// poll starts the ten-minute query of skipped accounts on a tick (§17.39-4).
-// A running job covers it. The wake follows the job's end so that a refresh
-// request left by check starts on the next check.
-func (s *childSignals) poll() {
-	if s.due == nil {
-		return
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.ctx.Err() != nil || s.busy() {
-		return
-	}
-	keys := s.due()
-	if len(keys) == 0 {
-		return
-	}
-	s.done, s.polling = make(chan struct{}), true
-	go func(done chan struct{}) {
-		dir := filepath.Join(s.project, ".theora", "config")
-		queried := false
-		for _, key := range keys {
-			name, _, _ := strings.Cut(key, "-")
-			if s.ctx.Err() != nil {
-				break
-			}
-			queried = s.queryAccount(dir, name, key) || queried
-		}
-		close(done)
-		// No query, no change: a wake would only start the next tick's poll.
-		if queried {
-			connectProjectWake(s.project, s.wake)
-		}
-	}(s.done)
 }
 
 func (s *childSignals) close() {

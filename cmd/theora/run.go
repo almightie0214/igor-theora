@@ -102,13 +102,21 @@ func (clock) Wait(ctx context.Context, d time.Duration) error {
 	}
 }
 
-func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer) error {
+func authenticate(ctx context.Context, command, provider, account, project string, out io.Writer, logins ...func(context.Context, string) error) error {
 	if command == "logout" {
 		return logoutAccount(project, provider, account)
 	}
-	return addAccount(ctx, provider, project, func(ctx context.Context, path string) error {
+	login := func(ctx context.Context, path string) error {
 		return loginProvider(ctx, provider, path, out, codex.LoginOptions{}, codex.DeviceOptions{})
-	})
+	}
+	if len(logins) > 0 {
+		login = logins[0]
+	}
+	if err := addAccount(ctx, provider, project, login); err != nil {
+		return err
+	}
+	connectProjectWake(project, "")
+	return nil
 }
 
 // loginProvider is shared by the CLI and console; endpoints and polling time
@@ -177,7 +185,7 @@ func runEngine(ctx context.Context, cfg config.Config, logger *slog.Logger, buil
 	if !publish {
 		provider.wake = port.listener.Addr().String()
 	}
-	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota, provider.pollDue)
+	return serveChild(ctx, cfg.Project.Path, deps, port, provider.quota)
 }
 
 func runDeps(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {

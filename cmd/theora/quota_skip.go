@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 
@@ -97,31 +96,6 @@ func (p *fileProvider) skipWindow(provider, key string, now time.Time, applies f
 		return codex.QuotaWindow{}, false
 	}
 	return full, true
-}
-
-// pollDue lists, in key order, the accounts with an auth file and a window
-// skipped now whose last query (success or failure) is at least ten minutes
-// old (§17.39-4).
-func (p *fileProvider) pollDue() []string {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	now := p.now()
-	keys := []string{}
-	for key := range p.quotas {
-		provider, _, _ := strings.Cut(key, "-")
-		if last := p.queried[key]; !last.IsZero() && now.Before(last.Add(10*time.Minute)) {
-			continue
-		}
-		// A logged-out account keeps its quota row but has nothing to query.
-		if !accountFileExists(p.dir, provider, key) {
-			continue
-		}
-		if _, skip := p.skipWindow(provider, key, now, func(string) bool { return true }); skip {
-			keys = append(keys, key)
-		}
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // noteSkip logs a changed skip decision for (key, model) once.
