@@ -459,20 +459,27 @@ func TestExecutionProjectionSource(t *testing.T) {
 
 func TestExecutionProjectionAfterCommand(t *testing.T) {
 	for _, mode := range []string{"latest", "read-error"} {
-		t.Run(mode, func(t *testing.T) { checkProjectionAfterCommand(t, mode) })
+		t.Run(mode, func(t *testing.T) { hubCommand(t, "projection", mode) })
 	}
 }
 
 func checkProjectionAfterCommand(t *testing.T, mode string) {
 	log := consoleExecutionEvidence(t)
-	_, _, b, sb, id, c, h := consoleExecutionFixture(t)
+	hub := &changeHub{}
+	store.SetCommitNotifier(hub.commit)
+	a, _, b, sb, id, c, h := consoleExecutionFixture(t)
+	closeHub, err := startChangeHub(context.WithValue(t.Context(), changeHubKey{}, hub), a, c.signals)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer closeHub()
 	wake := readyConsoleExecution(t, b)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	r := httptest.NewRequest("POST", "http://127.0.0.1:1234/execution", strings.NewReader(executionBody(id, "task", "start", "g/a", 0))).WithContext(ctx)
 	r.Header.Set("Content-Type", "application/json")
-	// publish follows command completion but precedes the new source read. Hold
-	// that boundary while an independent command advances the destination.
+	// Close flushes the command Store's commit callback before the source read.
+	// Hold its UI publication while an independent writer changes the destination.
 	c.signals.mu.Lock()
 	done := make(chan *httptest.ResponseRecorder, 1)
 	go func() {
@@ -488,7 +495,7 @@ func checkProjectionAfterCommand(t *testing.T, mode string) {
 			t.Fatal("command did not reach destination wake")
 		}
 		if mode == "read-error" {
-			cancel()
+			projectionSQL(t, b, `ALTER TABLE tasks RENAME TO missing_tasks`)
 		} else if _, err := sb.SetExecutionAutoStart(context.Background(), true, 1); err != nil {
 			t.Fatal(err)
 		}

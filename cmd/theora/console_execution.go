@@ -126,7 +126,6 @@ func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) 
 	// Retain intent and acceptance on errors; consoleJSON's generic error form
 	// deliberately replaces its value, which would lose these execution details.
 	consoleJSON(w, value, nil, code)
-	c.signals.publish(1)
 }
 
 func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInput) (value consoleRow, code int, err error) {
@@ -312,7 +311,7 @@ func (c *consoleControl) launchExecution(ctx context.Context, project string, ge
 	go func() {
 		flight.err = wait()
 		close(flight.done)
-		c.signals.publish(1)
+		c.signals.change(project, []string{"run.state"})
 	}()
 	return flight, nil
 }

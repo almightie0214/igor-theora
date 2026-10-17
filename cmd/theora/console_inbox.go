@@ -173,6 +173,7 @@ func (c *consoleControl) inboxDismiss(ctx context.Context, data []byte, s *store
 	if err := consoleInboxWrite(c.project, keys); err != nil {
 		return nil, 500, err
 	}
+	c.signals.change(c.project, []string{"inbox.hidden"})
 	return consoleRow{"dismissed": len(keys)}, 200, nil
 }
 
