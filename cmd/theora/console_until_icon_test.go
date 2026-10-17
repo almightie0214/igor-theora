@@ -11,7 +11,7 @@ func TestConsoleInboxLabels(t *testing.T) {
 	runDesignJS(t, `import assert from 'node:assert/strict';
  `+consoleTextSection(t, js, "const inboxTitle=", "function quotas(")+`
  const nodes={inbox:{},'inbox-count':{}},$=id=>nodes[id];
- const V={esc:s=>String(s||''),taskLabel:t=>t.title,relative:()=>'',timeTag:()=>'',stamp:()=>'',statusName:()=> '막힘',roleName:()=> '조율자',icons:{x:'x'},actionButton:text=>text};
+ const V={esc:s=>String(s||''),taskLabel:t=>t.title,relative:()=>'',timeTag:()=>'',stamp:()=>'',statusName:()=> '막힘',roleName:()=> '조율자',icons:{x:'x',checkcheck:'',copy:'',alert:''},sourceBox:text=>String(text||''),actionButton:text=>text};
  for(const [kind,title,want] of [
   ['structure','📐 구조 검토','구조 검토'],['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','🧭 설계자 결정','설계자 결정'],
   ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],

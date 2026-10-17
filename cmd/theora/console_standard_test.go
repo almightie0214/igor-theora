@@ -237,7 +237,7 @@ func runStandardBrowser(t *testing.T, ctx context.Context, browser, origin strin
 		Height  int    `json:"height"`
 		Screens int    `json:"screens"`
 	}
-	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 54 {
+	if err := json.Unmarshal([]byte(raw), &report); err != nil || report.Status != "pass" || report.Width != size[0] || report.Height != size[1] || report.Screens != 82 {
 		t.Fatalf("standard check failed: %v %s", err, raw)
 	}
 }

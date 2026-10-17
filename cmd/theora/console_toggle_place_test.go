@@ -11,7 +11,7 @@ func TestConsoleToggleInPlace(t *testing.T) {
 	css := mustConsoleAsset(t, "console.css")
 	js := mustConsoleAsset(t, "console.js")
 	requireConsoleSequence(t, css,
-		"#quota-list{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:42vh;overflow:auto;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}",
+		"#quota-list{position:absolute;left:0;right:0;bottom:calc(100% + 6px);max-height:42vh;overflow:auto;background:var(--bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);z-index:7;padding:4px}",
 		"body.collapsed #quota-list{position:absolute;left:48px;bottom:8px;width:320px;")
 	requireConsoleText(t, css, ".side-head{display:flex;align-items:center;justify-content:space-between;gap:8px}", "#collapse{flex:none}", ".run-toggle{min-width:78px}")
 	requireConsoleSequence(t, css, ".graph-node.match{outline:2px dashed var(--accent);outline-offset:-2px}", ".graph-node.selected{")

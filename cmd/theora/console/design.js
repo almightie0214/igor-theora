@@ -37,7 +37,7 @@ function turnRequest(t,clock) {
  if(t.kind==='review'||t.kind==='revise') {
   const revision=t.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]||'';
   const label=t.kind==='review'?t.text:`리뷰 지적 반영 · ${revision}`;
-  const details=t.kind==='revise'?`<details class="design-findings"><summary>리뷰 지적 보기</summary><pre>${V.esc(t.text)}</pre></details>`:'';
+  const details=t.kind==='revise'?`<details class="design-findings"><summary>리뷰 지적 보기</summary>${V.sourceBox(t.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${t.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
  return `<div class="design-user" data-message="${t.id}:user"><div class="design-user-row">${clock}<p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}"><small data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;

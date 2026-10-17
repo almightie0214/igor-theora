@@ -33,8 +33,8 @@ await refresh();assert.equal($('run-mode'),null);
 data.execution.contract=0;await refresh();assert.match($('run-mode').textContent,/Alpha/);
 data.execution.contract=1;await refresh();assert.equal($('run-mode'),null);
 for(const [state,restarting,label,items] of [
- ['running',false,'엔진 실행 중',['엔진 끄기','UI 재시작']],
- ['running',true,'엔진 재시작 중',['엔진 끄기','UI 재시작']],
+ ['running',false,'엔진 실행 중',['UI 재시작','엔진 끄기']],
+ ['running',true,'엔진 재시작 중',['UI 재시작','엔진 끄기']],
  ['stopped',false,'엔진 꺼짐',['엔진 켜기','UI 재시작']]
 ]){
  data.engine.state=state;data.engine.restarting=restarting;await refresh();

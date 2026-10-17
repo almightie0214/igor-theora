@@ -206,7 +206,7 @@ func TestConsoleClaudeKeyAssets(t *testing.T) {
  const row=V.accountRow(a);assert.ok(row.includes('API 크레딧'));assert.ok(row.includes('크레딧 소진'));assert.ok(!row.includes('토큰 만료'));assert.ok(!row.includes('5h'));
  assert.deepEqual(V.quotaCells(a,{claude:true}),V.quotaCells(a,{claude:false}));assert.ok(!V.quotaCells(a).includes('quota-line'));
  assert.ok(!V.quotaDetails(a,a.key).includes('quota-window'));
- const input={value:'secret'}, workspace={value:' wrkspc_test '}, form={hidden:true};input.focus=()=>input.focused=true;
+ const input={value:'secret'}, workspace={value:' wrkspc_test '}, form={hidden:true,querySelector(){return this;}};input.focus=()=>input.focused=true;
  const $=id=>id==='claude-key-input'?input:id==='claude-workspace-input'?workspace:form;let sent;
  const post=async(path,body)=>{assert.equal(input.value,'');sent={path,body};};
  const send=new Function('$','post',js.slice(js.indexOf('async function sendAction('),js.indexOf('const tableSizing='))+';return sendAction;')($,post);

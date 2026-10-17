@@ -42,7 +42,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		"const reached=engineReached(pending,d)",
 		"if(!reached && Date.now()<pending.until)return;",
 		"clearEngineWait();",
-		"if(!reached)toast(", "'엔진 상태가 아직 바뀌지 않았습니다'")
+		"if(!reached){const message=", "'엔진 상태가 아직 바뀌지 않았습니다'", "toast(message,'error','engine');leaveError(message,'engine');")
 	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
 	requireConsoleSequence(t, wait,
 		"state.enginePending={action,target,button,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)}",

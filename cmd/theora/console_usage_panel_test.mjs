@@ -33,7 +33,7 @@ const rows=[
 ];
 const originalRows=JSON.stringify(rows);
 const nodes=new Map(), listeners=new Map(), timers=new Map();let timerID=0;
-const document={activeElement:null,addEventListener(type,fn){listeners.set(type,fn);},dispatch(type,event){listeners.get(type)(event);}};
+const document={activeElement:null,querySelector(){return null;},addEventListener(type,fn){listeners.set(type,fn);},dispatch(type,event){listeners.get(type)(event);}};
 class Node {
  constructor(id='',parent=null,dataset={}){this.id=id;this.parent=parent;this.dataset=dataset;this.scrollTop=0;this.children=[];this.attrs={};this._html='';this.handlers=new Map();this.opened=false;}
  setAttribute(key,value){this.attrs[key]=value;}

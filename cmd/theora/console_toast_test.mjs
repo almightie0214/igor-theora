@@ -61,17 +61,23 @@ await run('refreshOnce()');assert.equal(keyed('refresh'),undefined);assert.deepE
 run(`toast('first','error','engine');toast('second','error','engine');closeToast('engine');`);
 assert.deepEqual(messages(),['other','same']);clear();
 run(`toast('info','info')`);assert.equal(stack()[0].getAttribute('role'),'status');
-await advance(3999);assert.equal(stack().length,1);await advance(1);assert.equal(stack().length,0);
+await advance(4999);assert.equal(stack().length,1);await advance(1);assert.equal(stack().length,0);
 run(`toast('same','info');fail(new Error('same'));fail(new Error('same'))`);assert.equal(stack().length,2);
 for(const [i,kind] of ['info','error'].entries()){
  const node=stack()[i],dot=node.children[0];
  assert.equal(node.className,'toast toast-'+kind);
- assert.equal(dot.className,'toast-dot');assert.equal(dot.getAttribute('aria-hidden'),'true');
- assert.equal(dot.textContent,'');assert.equal(node.children[1].className,'toast-body');
- assert.equal(node.children[1].textContent,'same');assert.ok(node.children[2].matches('button.toast-close'));
+ assert.equal(node.querySelector('.toast-icon svg').getAttribute('data-icon'),kind==='error'?'x':'alert');
+ assert.equal(node.querySelector('.toast-title').textContent,'same');
+ assert.equal(node.querySelector('.toast-dot'),null);assert.ok(node.querySelector('button.toast-close'));
 }
-clear();console.log('PASS info/error toast dot is first child, decorative, before body and close button');
-console.log('PASS dedup moves newest down, keys are independent, replacement/close, alert/status, exact 4s timer');
+clear();console.log('PASS info/error toast uses a status icon, title, and close button');
+run(`toast('hold','info')`);
+const held=stack().at(-1);
+for(const fn of held.handlers.pointerenter||[])fn();
+await advance(5000);assert.ok(stack().includes(held),'hover pauses the timer');
+for(const fn of held.handlers.pointerleave||[])fn();
+await advance(4999);assert.ok(stack().includes(held));await advance(1);assert.equal(stack().includes(held),false);
+console.log('PASS dedup moves newest down, keys are independent, replacement/close, alert/status, exact 5s timer, hover pause');
 
 faults.set('/api/snapshot',()=>bad('snapshot unavailable'));await run('refreshOnce()');
 assert.match(keyed('refresh').textContent,/snapshot unavailable/);
@@ -123,7 +129,7 @@ run(`toast('login','error','login')`);assert.ok(keyed('login'));
 connectWait.resolve(bad('login request failed'));await flush();assert.equal(keyed('login'),undefined);
 assert.equal(run('state.loginPending'),null);assert.match(stack()[0].textContent,/login request failed/);cb.remove();clear();faults.delete('/provider/connect');
 run(`state.loginPending=loginMark(state.settings,'codex')`);await connect();assert.equal(stack()[0].getAttribute('role'),'status');
-await advance(4000);assert.equal(stack().length,0);run('state.loginPending=null');
+await advance(5000);assert.equal(stack().length,0);run('state.loginPending=null');
 console.log('PASS login link/code persist through repeated connect and 4s; account/error completion and request failure close login; plain pending hint expires');
 
 await move('/tasks?view=status');run('toastPost={}');
@@ -146,8 +152,9 @@ console.log('PASS UI restart action removed; restart observation covered by Test
 const html=await readFile(new URL('console/index.html',import.meta.url),'utf8'),js=await readFile(new URL('console/console.js',import.meta.url),'utf8');
 assert.doesNotMatch(html,/id="notice"/);assert.doesNotMatch(js,/\$\('notice'\)/);
 assert.equal($('toasts').parent,document.body);assert.ok(!document.querySelector('header').contains($('toasts')));
-const bar=document.querySelector('header');assert.equal($('toasts').style.top,'68px');
-bar.bounds={bottom:240};bar.resize();assert.equal($('toasts').style.top,'248px');assert.equal($('toasts').style.maxHeight,'calc(100dvh - 264px)');
-bar.bounds={bottom:60};bar.resize();assert.equal($('toasts').style.top,'68px');
-console.log('PASS toast offset tracks injected header geometry without occupying content; no browser layout claim');
+assert.ok(!$('toasts').style.top);
+const css=await readFile(new URL('console/console.css',import.meta.url),'utf8');
+assert.match(css,/#toasts\{[^}]*right:16px/);assert.match(css,/#toasts\{[^}]*bottom:16px/);assert.match(css,/#toasts\{[^}]*360px/);
+assert.doesNotMatch(js,/\$\('toasts'\)\.style\.top/);
+console.log('PASS toast is pinned to the corner by CSS, not header geometry; no browser layout claim');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/index.html; fake clock/API, no operational resources; browser layout NOT tested`);

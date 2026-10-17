@@ -14,14 +14,14 @@ func TestConsoleFlatEdges(t *testing.T) {
 		selector string
 		want     []string
 	}{
-		{".toast", []string{"border:1px solid var(--line)", "border-radius:8px", "box-shadow:"}},
-		{".toast-dot", []string{"width:8px", "height:8px", "border-radius:50%", "background:var(--accent)", "flex:none"}},
-		{".toast-error .toast-dot", []string{"background:var(--warn)"}},
-		{".toast-error", []string{"color:var(--danger-text)"}},
-		{"#engine-menu .btn", []string{"border:0", "height:28px", "justify-content:flex-start", "padding:0 10px", "border-radius:6px"}},
+		{".toast", []string{"border:0", "border-radius:var(--r-lg)", "box-shadow:var(--shadow-pop)", "background:var(--bg)"}},
+		{".toast-icon", []string{"width:16px", "height:16px", "flex:none"}},
+		{".toast-title", []string{"font-size:13px", "font-weight:600"}},
+		{".toast-desc", []string{"font-size:12px"}},
+		{"#engine-menu .btn", []string{"border:0", "min-height:28px", "font-size:13px", "justify-content:flex-start", "padding:0 10px", "border-radius:var(--r-md)"}},
 		{"#engine-menu .btn:hover,#engine-menu .btn:focus-visible", []string{"background:var(--bg-hover)"}},
 		{"#engine-menu .btn:disabled", []string{"color:var(--muted)"}},
-		{"#engine-menu", []string{"border:1px solid var(--line)", "border-radius:8px", "box-shadow:"}},
+		{"#engine-menu", []string{"padding:4px", "border-radius:var(--r-lg)", "box-shadow:var(--shadow-pop)", "background:var(--bg)"}},
 		{".run-open .run-heading", []string{"background:var(--bg-sub)", "font-weight:500"}},
 		{".run-nested-heading", []string{"color:var(--text)", "height:32px"}},
 		{".run-nested", []string{"margin-left:12px", "border-left:1px solid var(--line)"}},

@@ -112,6 +112,22 @@ export const icons = {
 };
 export const chevron = folded => `<span class="chevron ${folded?'folded':''}">${icons.down}</span>`;
 export const smallButton = (text,attrs='') => `<button ${attrs.includes('class="')?attrs.replace('class="','class="small-label '):'class="small-label" '+attrs}>${esc(text)}</button>`;
+// sourceParts splits a server cut note from the text that actually arrived.
+export function sourceParts(text) {
+ const raw=String(text??''), mark=raw.match(/… (\d+)자 더 \(원문 보기\)$/);
+ if(!mark)return {text:raw,cut:0};
+ const kept=raw.slice(0,mark.index);
+ return {text:kept,cut:[...kept].length};
+}
+export function sourceBox(text,wrap=true,kind='') {
+ const part=sourceParts(text);
+ const cut=part.cut?`<p class="source-cut callout">${icons.alert}<span>원문이 ${part.cut}자에서 잘렸습니다</span></p>`:'';
+ return `<div class="source-box${wrap?'':' source-code'}"${kind?` data-source="${esc(kind)}"`:''}><button type="button" class="icon-btn source-copy" aria-label="원문 복사">${icons.copy}</button><pre data-user class="source-text">${esc(part.text)}</pre></div>${cut}`;
+}
+export function dialogShell({title,note='',body='',cancel='취소',confirm='',cancelAction='dialog-cancel',confirmAction='dialog-confirm'}) {
+ const ok=confirm?`<button type="button" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</button>`:'';
+ return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><button type="button" data-action="${esc(cancelAction)}">${esc(cancel)}</button>${ok}</div>`;
+}
 // One tooltip in the top layer serves dynamically rendered controls as well.
 export function bindTips(doc) {
  const win=doc.defaultView;
@@ -586,7 +602,7 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
   return list.length?`<div role="group" aria-label="${providerName(provider)}"><div class="menu-head">${providerName(provider)}</div>${list.map(m=>option(provider+':'+m.id,esc(m.id)+(m.listed?'':' (목록에 없음)'))).join('')}</div>`:'';
  }).join('');
  const move=(label,step,off)=>`<button type="button" role="option" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
- return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?move('삭제','delete',false):''}</div>`;
+ return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}</div>`+(count>1?`<div class="menu-sep" role="separator"></div><button type="button" role="option" class="menu-danger" data-move="delete">삭제</button>`:'');
 }
 export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
@@ -631,7 +647,8 @@ export function accountDetail(a) {
  return (a.plan?`<p>플랜 ${esc(a.plan)}</p>`:'')+(a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${timeTag(a.subscription_until)}</p>`:'')+(credit?`<p>${esc(credit)}</p>`:'');
 }
 export function accountDialog() {
- return '<h2>계정 추가</h2><div id="account-choices">'+['codex','claude','xai'].map(provider=>actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`)+(provider==='claude'?actionButton('Claude API 키','provider-key-open'):'')).join('')+'</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label><label>워크스페이스 ID (선택)<input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"></label><p>조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.</p>'+actionButton('저장','provider-key')+'</div>'+actionButton('취소','account-cancel');
+ const choices=['codex','claude','xai'].map(provider=>actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`)+(provider==='claude'?actionButton('Claude API 키','provider-key-open'):'')).join('');
+ return `<h2>계정 추가</h2><p class="dialog-note">공급자에 로그인하거나 Claude API 키를 저장합니다.</p><div class="dialog-body"><div id="account-choices">${choices}</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label><label>워크스페이스 ID (선택)<input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"></label><p>조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.</p></div></div><div class="dialog-actions"><button type="button" data-action="account-cancel">취소</button><button type="button" class="btn-accent" data-action="provider-key" hidden>저장</button></div>`;
 }
 export function accountGroups(data) {
  const groups=['codex','claude','xai'].map(provider=>{
@@ -689,7 +706,7 @@ function compareCell(goal,c) {
  return `<button data-task="${esc(goal+'/'+c.task)}">${result}${execution}${c.questions>0?' · 질문 '+c.questions:''}</button>`;
 }
 export function compareDialog(id) {
- return `<h2>비교 만들기</h2><form id="compare-form"><fieldset><label>id <input name="id" value="${esc(id)}" pattern="[a-z0-9-]{1,24}" maxlength="24" required></label><h3>arm</h3><div id="compare-arms"></div><button type="button" class="small-label" data-action="compare-arm-add">+ arm</button><h3>Task 선택 · <output id="compare-count">선택 0개</output></h3><input id="compare-search" aria-label="완료 Task 검색" placeholder="id · 제목 · spec 검색"><div id="compare-candidates"></div><button type="button" class="small-label" id="compare-more" data-action="compare-more" hidden>더 보기</button></fieldset><p id="compare-error" class="error-text" role="alert"></p><button type="submit" class="btn-accent">등록</button><button type="button" data-action="compare-cancel">취소</button></form>`;
+ return `<form id="compare-form" class="dialog-form"><h2>비교 만들기</h2><p class="dialog-note">arm과 완료 Task를 고른 뒤 등록합니다.</p><div class="dialog-body"><fieldset><label>id <input name="id" value="${esc(id)}" pattern="[a-z0-9-]{1,24}" maxlength="24" required></label><h3>arm</h3><div id="compare-arms"></div><button type="button" class="small-label" data-action="compare-arm-add">arm 추가</button><h3>Task 선택 · <output id="compare-count">선택 0개</output></h3><input id="compare-search" aria-label="완료 Task 검색" placeholder="id · 제목 · spec 검색"><div id="compare-candidates"></div><button type="button" class="small-label" id="compare-more" data-action="compare-more" hidden>더 보기</button><p id="compare-error" class="error-text" role="alert"></p></fieldset></div><div class="dialog-actions"><button type="button" data-action="compare-cancel">취소</button><button type="submit" class="btn-accent">등록</button></div></form>`;
 }
 export function compareArm(name,models={}) {
  return `<section class="card compare-arm" data-model=""><div class="row"><label>이름 <input name="arm" value="${esc(name)}" pattern="[a-z0-9]{1,12}" maxlength="12" required></label><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false">모델 선택 ${icons.down}</button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu('compare','',models)}</div></div><label>effort <select name="effort">${['low','medium','high'].map(e=>`<option ${e==='high'?'selected':''}>${e}</option>`).join('')}</select></label><button type="button" class="fast-toggle" aria-pressed="false" aria-label="빠른 모드" disabled>${icons.zap}</button><button type="button" data-action="compare-arm-delete">삭제</button></div></section>`;

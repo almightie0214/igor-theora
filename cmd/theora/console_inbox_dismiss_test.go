@@ -257,9 +257,9 @@ func TestConsoleInboxDismissAssets(t *testing.T) {
 	t.Parallel()
 	css := mustConsoleAsset(t, "console.css")
 	requireConsoleText(t, css,
-		".inbox-item{display:grid;justify-content:stretch;gap:2px;width:100%;text-align:left;margin:0;padding:8px 36px 8px 10px;",
-		".inbox-row{position:relative}",
-		".inbox-dismiss{position:absolute;top:6px;right:6px;width:24px;height:24px;")
+		".inbox-item{display:grid;gap:8px;width:100%;text-align:left;",
+		".inbox-row{display:grid;grid-template-columns:minmax(0,1fr) auto;",
+		".inbox-dismiss.icon-btn.icon-btn{width:24px;min-width:24px;height:24px;min-height:24px;")
 	if strings.Contains(css, ".inbox-item{display:grid;gap:2px;") {
 		t.Fatal("inbox cards still center their content")
 	}
@@ -268,7 +268,7 @@ func TestConsoleInboxDismissAssets(t *testing.T) {
 	requireConsoleSequence(t, paint,
 		"const items=d.inbox.map(n=>{",
 		`data-action="inbox-dismiss" data-key="${V.esc(d.inbox[i].key)}" aria-label="알림 지우기"`,
-		`data-action="inbox-dismiss-all">모두 지우기</button>`,
+		`data-action="inbox-dismiss-all">${V.icons.checkcheck}모두 읽음</button>`,
 		":V.empty('볼 것이 없습니다')")
 	send := consoleTextSection(t, js, "async function sendAction", "\ndocument.addEventListener('click'")
 	requireConsoleText(t, send,

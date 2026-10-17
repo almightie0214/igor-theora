@@ -137,7 +137,7 @@ function iconRules(){
  }
 }
 async function focusTips(){
- for(const button of all('button.icon-btn,[data-tip]').filter(el=>visible(el)&&!el.disabled&&!el.closest('[inert]'))){
+ for(const button of all('button.icon-btn,[data-tip]').filter(el=>visible(el)&&!el.disabled&&!el.closest('[inert]')&&!(d().querySelector('dialog[open]')&&!el.closest('dialog')))){
   button.focus({preventScroll:true});
   check(d().activeElement===button,selector(button)+' could not focus');
   const tip=$('#control-tip');check(tip&&visible(tip),selector(button)+' focus tooltip hidden');
@@ -595,6 +595,157 @@ async function shellDetailSearch(){
  await new Promise(r=>setTimeout(r,30));
  metrics.push('390px open Task detail: icon/slash search hit-test at left/center/right, focus and selection, both themes; visible engine dot + state label and accessible name');
 }
+function inside(el,label){
+  const r=el.getBoundingClientRect();
+  check(r.width>0&&r.left>=-1&&r.top>=-1&&r.right<=w().innerWidth+1&&r.bottom<=w().innerHeight+1,label+' outside '+JSON.stringify(r.toJSON()));
+}
+async function overlayAppearance(){
+ for(theme of ['light','dark']){
+  d().documentElement.dataset.theme=theme;await transitions();appearance();screens++;
+ }
+}
+async function compareEscapeChecks(dialog){
+ const saved=w().fetch;let release;
+ w().fetch=async(path,options)=>{
+  if(String(path).startsWith('/api/compare/candidates'))return new (w().Response)(JSON.stringify({rows:[{project:'overlay',goal:'goal',id:'task',title:'완료 Task',touches:1}],total:1}),{headers:{'Content-Type':'application/json'}});
+  if(String(path).startsWith('/compare/add'))return new Promise(resolve=>{release=()=>resolve(new (w().Response)(JSON.stringify({error:'overlay compare rejected'}),{status:500,headers:{'Content-Type':'application/json'}}));});
+  return saved(path,options);
+ };
+ try{
+  $('#compare-search').value='overlay';$('#compare-search').dispatchEvent(new (w().Event)('input',{bubbles:true}));
+  await wait(()=>$('#compare-candidates [data-compare-source]'));
+  const selected=$('#compare-candidates [data-compare-source]');selected.click();
+  for(const arm of dialog.querySelectorAll('.compare-arm')){
+   const button=arm.querySelector('.model-name');button.click();
+   await wait(()=>arm.querySelector('.model-menu [data-pick]:not([data-pick=""])'));
+   const menu=arm.querySelector('.model-menu');menu.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+   await new Promise(r=>setTimeout(r,30));
+   check(dialog.open&&menu.hidden&&d().activeElement===button,'nested model Escape must keep compare open and focus its model button');
+   button.click();menu.querySelector('[data-pick]:not([data-pick=""])').click();
+  }
+  const arms=$('#compare-arms'),values=[...arms.querySelectorAll('.compare-arm')].map(a=>a.dataset.model);
+  $('#compare-form').dispatchEvent(new (w().Event)('submit',{bubbles:true,cancelable:true}));await wait(()=>release);
+  dialog.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  await new Promise(r=>setTimeout(r,30));check(dialog.open&&dialog.isConnected,'busy compare Escape discarded form');
+  release();await wait(()=>$('#compare-error').textContent.includes('overlay compare rejected'));
+  check(dialog.open&&$('#compare-arms')===arms&&selected.isConnected&&selected.checked,'failed compare discarded selected Tasks');
+  check([...arms.querySelectorAll('.compare-arm')].every((a,i)=>a.dataset.model===values[i]),'failed compare discarded arms');
+ }finally{w().fetch=saved;}
+}
+async function toastStackChecks(copy){
+ const descriptor=Object.getOwnPropertyDescriptor(w().navigator,'clipboard');let cause='';
+ Object.defineProperty(w().navigator,'clipboard',{configurable:true,value:{writeText:async()=>{throw Error(cause);}}});
+ try{
+  for(let i=0;i<20;i++){cause='overlay clipboard '+i;copy.click();await wait(()=>all('.toast-title').some(t=>t.textContent===cause));}
+  const stack=$('#toasts');inside(stack,'toast stack');
+  check(stack.scrollHeight>stack.clientHeight,'toast fixture must overflow');equal(w().getComputedStyle(stack).overflowY,'auto','toast stack scroll');
+  for(const node of [stack.firstElementChild,stack.lastElementChild]){
+   const close=node.querySelector('.toast-close');close.scrollIntoView({block:'nearest'});inside(close,'toast close after scroll');
+  }
+  check($('#area-error')?.textContent.includes(cause),'clipboard error must remain in its area');
+  for(const toast of all('.toast-error').filter(t=>t.textContent.includes('overlay clipboard')))toast.querySelector('.toast-close').click();
+  check($('#area-error')?.textContent.includes(cause),'closing toast lost area error');
+  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/settings').click();await wait(()=>d().body.dataset.screen==='settings');
+  check(!$('#area-error'),'old area error followed navigation');
+ }finally{if(descriptor)Object.defineProperty(w().navigator,'clipboard',descriptor);else delete w().navigator.clipboard;}
+}
+async function dialogFocus(openerSel,dialogSel,label){
+  let opener=$(openerSel);
+  const menu=opener.closest('#toolbar-menu');
+  if(menu&&!menu.matches(':popover-open')){$('#toolbar-more').click();await wait(()=>menu.matches(':popover-open'));opener=$(openerSel);}
+  opener.focus();opener.click();
+  await wait(()=>$(dialogSel)?.open);
+  const dialog=$(dialogSel),box=dialog.getBoundingClientRect();
+  if(label==='goal'){
+   const saved=w().fetch;let refreshed=false;
+   w().fetch=async(path,options)=>{const response=await saved(path,options);if(String(path).startsWith('/api/project-board'))refreshed=true;return response;};
+   try{d().dispatchEvent(new (w().Event)('visibilitychange'));await wait(()=>refreshed);await new Promise(r=>w().requestAnimationFrame(()=>w().requestAnimationFrame(r)));check(opener.isConnected,'(ag) refresh detached dialog opener');}
+   finally{w().fetch=saved;}
+  }
+  if(label==='compare')await compareEscapeChecks(dialog);
+  await overlayAppearance();
+  inside(dialog,'(ad) '+label);
+  check(box.width<=w().innerWidth-32+1,'(ad) dialog width '+Math.round(box.width));
+  const confirm=[...dialog.querySelectorAll('button')].filter(b=>visible(b)&&b.textContent.trim()!=='취소').at(-1);
+  check(confirm,'(ad) confirm hidden '+label);
+  const cr=confirm.getBoundingClientRect();
+  check(cr.top>=-1&&cr.bottom<=w().innerHeight+1,'(ad) confirm outside '+label);
+  dialog.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  await wait(()=>!$(dialogSel)?.open);
+  await new Promise(r=>setTimeout(r,30));
+  check(d().activeElement===opener,'(ag) '+label+' focus: active='+d().activeElement?.tagName+'#'+d().activeElement?.id+' opener connected='+opener.isConnected+' visible='+visible(opener)+' saved='+(dialog.returnFocus===opener));
+}
+async function overlayChecks(project){
+  screen='error toast';
+  const saved=w().fetch;
+  w().fetch=(path,options)=>String(path)==='/api/snapshot'?saved(path,{...options,headers:{...(options?.headers||{}),'X-Standard-Fail':'snapshot'}}):saved(path,options);
+  d().dispatchEvent(new (w().Event)('visibilitychange'));
+  await wait(()=>$('.toast-error'));
+  w().fetch=saved;
+  const toast=$('.toast-error'),tr=toast.getBoundingClientRect();
+  inside(toast,'(ad) toast');
+  check(Math.abs(w().innerWidth-tr.right-16)<=1,'(ae) toast right '+tr.right);
+  if(w().innerWidth<689){const bar=$('#bottom-tabs').getBoundingClientRect();check(Math.abs(bar.top-tr.bottom-16)<=1,'(ae) toast above bar');}
+  else check(Math.abs(w().innerHeight-tr.bottom-16)<=1,'(ae) toast bottom '+tr.bottom);
+  await scan();
+  toast.querySelector('.toast-close')?.click();
+  screen='engine menu';
+  $('#engine').click();await wait(()=>$('#engine-menu').matches(':popover-open'));
+  inside($('#engine-menu'),'(ad) engine menu');await overlayAppearance();
+  $('#engine-menu').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  await wait(()=>!$('#engine-menu').matches(':popover-open'));
+  check(d().activeElement===$('#engine'),'(ag) engine menu focus');
+  screen='inbox';
+  if(!$('#inbox').matches(':popover-open'))$('#bell').click();
+  await wait(()=>$('.source-box[data-source=argv]'));
+  const box=$('.source-box[data-source=argv]'),style=w().getComputedStyle(box);
+  equal(style.maxHeight,'240px','(af) source max-height');
+  equal(style.overflowY,'auto','(af) source overflow');
+  equal(w().getComputedStyle(box.querySelector('.source-text')).whiteSpace,'pre-wrap','(af) argv wrap');
+  inside($('#inbox'),'(ad) inbox');await overlayAppearance();
+  await toastStackChecks(box.querySelector('.source-copy'));
+  if($('#inbox').matches(':popover-open'))$('#bell').click();
+  await visit('/projects','[data-action=goal-add]');
+  screen='goal dialog';await dialogFocus('[data-action=goal-add]','#goal-dialog','goal');
+  await visit('/settings/accounts','[data-action=account-add]');
+  screen='account dialog';await dialogFocus('[data-action=account-add]','#account-dialog','account');
+  await visit('/compare','[data-action=compare-new]');
+  screen='compare dialog';await dialogFocus('[data-action=compare-new]','#compare-dialog','compare');
+  await visit('/settings/roles','.model-name');
+  screen='model menu';
+  const model=$('.model-name');model.click();await wait(()=>!$('.model-menu').hidden);
+  inside($('.model-menu'),'(ad) model menu');await overlayAppearance();
+  $('.model-menu').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  await wait(()=>$('.model-menu').hidden);check(d().activeElement===model,'(ag) model menu focus');
+  screen='usage list';
+  if(w().innerWidth<689 && !$('#bottom-menu').matches(':popover-open')){$('#bottom-more').click();await wait(()=>$('#bottom-menu').matches(':popover-open'));}
+  if(!$('#quota-menu').open)$('#quota-menu summary').click();
+  await wait(()=>$('#quota-menu').open&&visible($('#quota-list')));
+  inside($('#quota-list'),'(ad) quota list');await overlayAppearance();
+  $('#quota-menu').dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Escape',bubbles:true,cancelable:true}));
+  await wait(()=>!$('#quota-menu').open);
+  screen='bulk confirm';
+  await visit('/tasks?project='+encodeURIComponent(project),'#project-operations [data-execution-action=start]');
+  const button=$('#project-operations [data-execution-action=start]'),calls=[];
+  w().fetch=async(path,options={})=>{
+   if(options.method==='POST'&&String(path).includes('/execution')){calls.push(JSON.parse(options.body));return new (w().Response)(JSON.stringify({project:calls.at(-1).project,generation:calls.at(-1).expected_generation}),{status:200,headers:{'Content-Type':'application/json'}});}
+   return saved(path,options);
+  };
+  try{
+   button.click();await wait(()=>$('dialog[open]'));
+   check($('dialog[open]').textContent.includes('시작할까요'),'(av) sentence');await overlayAppearance();
+   $('dialog[open] [data-action=confirm-cancel]').click();await wait(()=>!$('dialog[open]'));
+   check(calls.length===0,'(av) cancel sent '+calls.length);
+   await wait(()=>!$('#confirm-dialog'));
+   const again=$('#project-operations [data-execution-action=start]');
+   check(again&&!again.disabled,'(av) start missing after cancel');
+   again.click();await wait(()=>$('dialog[open]'));
+   $('dialog[open] [data-action=confirm-ok]').click();await wait(()=>calls.length===1);
+   check(calls[0].scope===button.dataset.executionScope&&calls[0].project===button.dataset.executionSource,'(av) scope');
+   check(calls.length===1,'(av) count');
+  }finally{w().fetch=saved;}
+  metrics.push('overlays: engine menu, inbox, dialogs, model menu, quota list, bulk confirm, error toast');
+}
 async function touchTargets(){
  if(w().innerWidth!==390)return;
  screen='deterministic coarse media fixture';
@@ -641,7 +792,7 @@ async function touchTargets(){
   return original(path,options);
  };
  const stop=menu.querySelector('[data-execution-action=stop]');check(stop&&!stop.disabled,'touch stop action missing');
- const source=stop.dataset.executionSource;trigger.click();stop.click();await wait(()=>command);
+ const source=stop.dataset.executionSource;trigger.click();stop.click();await wait(()=>$('dialog[open]'));$('dialog[open] [data-action="confirm-ok"]').click();await wait(()=>command);
  equal(command.action,'stop','touch secondary action');equal(command.scope,'project','touch command scope');equal(command.project,source,'touch command source');
  metrics.push('Deterministic coarse-media fixture (not physical touch): actual shipped CSS/controller, 44px icons/rows/toolbar in both themes; project row one action + more, Escape focus, secondary stop reaches /execution with original project; writes rejected by fixture');
 }
@@ -824,7 +975,8 @@ try{
  metrics.push('compare source emoji retained; app result symbol rejected');
  await visit('/design/'+frame.dataset.chat,'.design-answer');
  for(const page of ['accounts','roles','notify','budget'])await visit('/settings/'+page,'.settings-body > *');
- await touchTargets();
+ await overlayChecks(contractProject);
+  await touchTargets();
  await fetch('/standard-result',{method:'POST',body:JSON.stringify({status:'pass',width:w().innerWidth,height:w().innerHeight,screens,elements,font:fonts(),browser:navigator.userAgent,metrics})});
 }catch(error){
  await fetch('/standard-result',{method:'POST',body:JSON.stringify({status:'fail',width:w()?.innerWidth,height:w()?.innerHeight,screen,theme,screens,error:error.stack})});
