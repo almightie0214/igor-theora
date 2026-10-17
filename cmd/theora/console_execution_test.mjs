@@ -186,7 +186,7 @@ async function checkBulkDOM(source,width) {
   if(rowMenu&&!rowMenu.matches(':popover-open')){rowMenu.parentElement.querySelector('button').click();await wait(()=>rowMenu.matches(':popover-open'));}
   button.scrollIntoView({block:'center',inline:'center'});button.focus();
   check(d().activeElement===button && w().getComputedStyle(button).outlineStyle!=='none','bulk focus invisible');
-  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=24,'bulk button clipped');
+  const box=button.getBoundingClientRect();check(box.left>=0 && box.right<=w().innerWidth && box.height>=24,'bulk button clipped '+JSON.stringify(box.toJSON()));
   const name=button.getAttribute('aria-label');check(name.includes(button.textContent.trim()),'accessible action missing');
   button.dispatchEvent(new (w().PointerEvent)('pointerdown',{pointerType:'touch',bubbles:true}));
   button.dispatchEvent(new (w().KeyboardEvent)('keydown',{key:'Enter',bubbles:true}));button.click();
@@ -261,6 +261,7 @@ async function checkBulkDOM(source,width) {
  check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'comparison gained project controls');
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/projects').click();await wait(()=>$('.bulk-project-table'));
  if($('#content-wrap').inert){$('[data-page-back]').click();await wait(()=>!$('#content-wrap').inert);}
+ check($('#area-error')?.parentElement===$('#content-wrap') && $('#content-wrap').getBoundingClientRect().width>0,'retained error must not consume the list flex width');
  const listButton=action=>$('.project-table [data-execution-source="'+source+'"][data-execution-action="'+action+'"]');
  check(all('.project-table [data-execution-action="start"]').length===2,'project row controls missing');
  await click(listButton('start'));await wait(()=>!listButton('start').disabled);
