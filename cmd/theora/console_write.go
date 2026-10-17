@@ -57,7 +57,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false

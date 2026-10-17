@@ -44,7 +44,7 @@ func TestRunChildStopsOnStopFile(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
-	go func() { done <- serveChild(ctx, dir, deps, port, nil, nil) }()
+	go func() { done <- serveChild(ctx, dir, deps, port, nil) }()
 	awaitSignal(t, ticks)
 	if err := writeRuntimeSignal(dir, "stop"); err != nil {
 		t.Fatal(err)
@@ -119,7 +119,7 @@ func TestChildHaltRestartsInto(t *testing.T) {
 				t.Fatal(err)
 			}
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			err = serveChild(ctx, dir, deps, port, nil, nil, func() (string, error) { return tc.path, nil })
+			err = serveChild(ctx, dir, deps, port, nil, func() (string, error) { return tc.path, nil })
 			cancel()
 			if tc.code == 3 {
 				var restart *engine.ErrRestartInto

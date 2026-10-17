@@ -14,6 +14,7 @@ import (
 // Stage execution runs concurrently; completed outcomes are applied next tick.
 func (e *Engine) Tick(ctx context.Context) (err error) {
 	defer e.tickDone()
+	e.reloadMain(ctx)
 	e.reloadSettings(ctx)
 	e.mu.Lock()
 	defer e.mu.Unlock()
@@ -68,6 +69,33 @@ func (e *Engine) Tick(ctx context.Context) (err error) {
 		return err
 	}
 	return e.startApprovedRun(ctx)
+}
+
+// Reload requests one upstream fetch before the next tick's normal checks.
+// The caller sends Wake after recording the request.
+func (e *Engine) Reload() {
+	e.mu.Lock()
+	e.reload = true
+	e.mu.Unlock()
+}
+
+func (e *Engine) reloadMain(parent context.Context) {
+	e.mu.Lock()
+	requested := e.reload
+	e.reload = false
+	e.mu.Unlock()
+	if !requested {
+		return
+	}
+	ctx, cancel := e.deps.Clock.WithTimeout(parent, 30*time.Second)
+	defer cancel()
+	remote, err := e.mainRemote(ctx)
+	if err == nil {
+		err = e.refreshMain(ctx, remote)
+	}
+	if err != nil {
+		e.deps.Logger.Warn("engine reload fetch failed", "stage", "main", "error", err)
+	}
 }
 
 func (e *Engine) admit(ctx context.Context) error {
