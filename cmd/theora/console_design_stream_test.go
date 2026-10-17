@@ -449,7 +449,7 @@ func newStreamEngine(t *testing.T, provider tellScript) (*engine.Engine, *stream
 	t.Cleanup(server.Close)
 	role := engine.Role{Provider: "codex", Model: "fixture", ContextTokens: 166667}
 	e := engine.New(engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: wakeClock{}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role, Designer: role}, ProjectPath: dir, Branch: "main", RoleContractsDir: roles, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Revision: func() string { return "" }})
-	return e, &streamFixture{writer: s, reader: reader, server: server, chat: chat, turn: turn, file: file}
+	return e, &streamFixture{writer: s, reader: reader, server: server, chat: chat, turn: turn, file: file, signals: signals}
 }
 
 // Keep the provider terminal blocked, not merely the durable answer, until two

@@ -23,7 +23,7 @@ import (
 // adapter are substituted; neither is evidence of browser rendering or OS IME.
 func chatExperiencePage(t *testing.T, e *engine.Engine, f *streamFixture, controls map[string]chan struct{}) string {
 	dir := filepath.Dir(filepath.Dir(filepath.Dir(f.file)))
-	signals := newConsoleSignals()
+	signals := f.signals
 	c := newConsoleControl(context.Background(), dir, "", signals)
 	c.wakeSettings = func(string) { e.Wake() }
 	c.models = emptyConsoleModels
