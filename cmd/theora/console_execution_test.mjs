@@ -32,6 +32,8 @@ async function checkDOM(source,width) {
  const reads=[],writes=[];let hold=null,release,fail=false,taskHold='',taskRelease=null,taskFail='';
  await wait(()=>button('g/b'));
  const original=w().fetch;
+ const timeout=w().setTimeout.bind(w());
+ w().setTimeout=(fn,ms,...args)=>{check(ms!==1000,'Task control started a one-second polling timer');return timeout(fn,ms,...args);};
  w().fetch=async(path,options={})=>{
   reads.push(path);
   if(taskFail && String(path).includes('/api/task/'+taskFail+'?')){taskFail='';return new (w().Response)('task unavailable',{status:503});}
@@ -100,10 +102,12 @@ async function checkDOM(source,width) {
   button(id).click();await wait(()=>button(id)?.dataset.executionAction==='start'&&!button(id).disabled);
   check($('#detail').hidden,'selected waiting task stop opened a detail');
  }
- // A real stopping response is not completion; poll the addressed source.
+ // A stopping reply keeps only that Task disabled; completion arrives by SSE.
  button('matrix/active').click();
- await wait(()=>button('matrix/active')?.disabled && reads.some(p=>p.startsWith('/api/task/matrix/active?project='+source)));
+ await wait(()=>button('matrix/active')?.disabled && button('matrix/active').getAttribute('aria-label').includes('일시정지 중'));
  check(button('matrix/active').getAttribute('aria-label').includes('일시정지'),'missing stop progress');
+ check(!button('g/b').disabled,'stopping one Task disabled another Task');
+ check(!reads.some(p=>p.startsWith('/api/task/matrix/active?project='+source)),'stop re-read its target');
  await original('/fixture/finish');
  await wait(()=>!button('matrix/active')?.disabled && button('matrix/active')?.dataset.executionAction==='start');
  check(row('matrix/active').textContent.includes('일시정지'),'actual stop did not display paused');
@@ -170,6 +174,8 @@ async function checkBulkDOM(source,width) {
  const writes=[],reads=[];let fail=false,hold=false,release;
  await wait(()=>project('start'));
  const original=w().fetch;
+ const timeout=w().setTimeout.bind(w());
+ w().setTimeout=(fn,ms,...args)=>{check(ms!==1000,'Bulk control started a one-second polling timer');return timeout(fn,ms,...args);};
  w().fetch=async(path,options={})=>{
   reads.push(path);
   if(fail && options.method==='POST' && path.startsWith('/execution')){fail=false;const body=JSON.parse(options.body);body.expected_generation--;options={...options,body:JSON.stringify(body)};}
@@ -224,8 +230,9 @@ async function checkBulkDOM(source,width) {
  check(row('matrix/pauseoff').textContent.includes('일시정지'),'selected paused inflated to running');
  await click(project('auto'));await wait(()=>idle() && project('auto').textContent.includes('ON'));
  check(writes.at(-1).body.enabled===true,'auto request lost enabled');
- await click(project('stop'));await wait(()=>project('stop')?.disabled && reads.some(p=>p==='/api/project-board?project='+source));
- check(project('stop').getAttribute('aria-busy')==='true','bulk stop declared completed early');
+ await click(project('stop'));await wait(()=>idle() && project('auto').textContent.includes('OFF') && task('matrix/active')?.disabled);
+ check(project('stop').getAttribute('aria-busy')!=='true','bulk command waited for individual Tasks to stop');
+ check(!task('g/b').disabled,'bulk shutdown disabled an idle Task');
  await original('/fixture/finish');await wait(()=>idle() && project('auto').textContent.includes('OFF'));
  snapshot=await data();check(snapshot.execution[source].auto_start===false && snapshot.goal_tasks.filter(t=>!t.goal.startsWith('theora-')).every(t=>!t.execution.selected),'project stop did not clear auto/selection');
  // Existing Goal headings and Goal detail each expose separate start/stop.
@@ -264,9 +271,9 @@ async function checkBulkDOM(source,width) {
  check($('#area-error')?.parentElement===$('#content-wrap') && $('#content-wrap').getBoundingClientRect().width>0,'retained error must not consume the list flex width');
  const listButton=action=>$('.project-table [data-execution-source="'+source+'"][data-execution-action="'+action+'"]');
  check(all('.project-table [data-execution-action="start"]').length===2,'project row controls missing');
- await click(listButton('start'));await wait(()=>!listButton('start').disabled);
+ await click(listButton('start'));await wait(()=>listButton('start') && !listButton('start').disabled);
  check(writes.at(-1).body.project===source && writes.at(-1).body.scope==='project','project row source lost');
- await click(listButton('stop'));await wait(()=>!listButton('stop').disabled);
+ await click(listButton('stop'));await wait(()=>listButton('stop') && !listButton('stop').disabled);
  check((await data()).execution[source].auto_start===false,'list stop left auto on');
  // Contract 0 source still renders the old Goal UI without new controls.
  await original('/fixture/zero');all('#project-list a').find(a=>new URL(a.href).searchParams.get('project')===source).click();

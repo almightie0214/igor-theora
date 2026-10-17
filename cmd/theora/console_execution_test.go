@@ -490,6 +490,17 @@ func runConsoleControls(t *testing.T, mode string) {
 	a, sa, b, sb, id, control, _ := consoleExecutionFixture(t)
 	readyConsoleExecution(t, a)
 	readyConsoleExecution(t, b)
+	port, err := openWakePort("127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	go port.serve(func() {})
+	defer port.close()
+	remove, err := publishExecutionEndpoint(b, port)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer remove()
 	for _, s := range []*store.Store{sa, sb} {
 		var tasks []graph.Task
 		for _, name := range []string{"pauseoff", "pauseon", "readyon", "pendingon", "stopping", "active", "blocked"} {
@@ -526,6 +537,7 @@ func runConsoleControls(t *testing.T, mode string) {
 				query = `UPDATE tasks SET status='paused' WHERE status='running'`
 			}
 			projectionSQL(t, b, query)
+			port.tick()
 			w.WriteHeader(204)
 		default:
 			handler.ServeHTTP(w, r)

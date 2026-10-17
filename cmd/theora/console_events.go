@@ -5,12 +5,12 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 )
 
 type consoleSignals struct {
-	project   string // Assigned before watch starts; immutable during its lifetime.
 	mu        sync.Mutex
 	listeners map[chan struct{}]uint8
 }
@@ -84,19 +84,66 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *consoleSignals) watch(ctx context.Context, address string) {
+func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, project string) {
+	request, id, explicit, err := consoleDetailRequest(r)
+	if err != nil || request.URL.RawQuery != "" {
+		consoleJSON(w, nil, consoleInvalid("invalid event project query"), http.StatusBadRequest)
+		return
+	}
+	if !explicit {
+		s.stream(w, r)
+		return
+	}
+	registry := consoleProjectSources(project)
+	var sources []consoleProjectSource
+	seen := make(map[string]bool)
+	for id := range strings.SplitSeq(id, ",") {
+		source, err := registry.resolve(id)
+		if id == "" || err != nil || source.Error != "" {
+			consoleJSON(w, nil, consoleInvalid("unknown or unreadable event project"), http.StatusBadRequest)
+			return
+		}
+		if !seen[source.ID] {
+			sources = append(sources, source)
+			seen[source.ID] = true
+		}
+	}
+	if len(sources) == 1 && sources[0].Current {
+		s.stream(w, r)
+		return
+	}
+	for _, source := range sources {
+		contract, err := projectExecutionContract(r.Context(), source.Path)
+		if err != nil || contract != 1 {
+			consoleJSON(w, nil, consoleInvalid("project does not support execution events"), http.StatusBadRequest)
+			return
+		}
+	}
+	ctx, cancel := context.WithCancel(r.Context())
+	defer cancel()
+	signals := newConsoleSignals()
+	var watchers sync.WaitGroup
+	for _, source := range sources {
+		watchers.Go(func() { signals.watch(ctx, source.Path, "") })
+	}
+	signals.stream(w, r)
+	cancel()
+	watchers.Wait()
+}
+
+func (s *consoleSignals) watch(ctx context.Context, project, address string) {
 	retry, fallback := time.NewTicker(10*time.Second), time.NewTicker(60*time.Second)
 	defer retry.Stop()
 	defer fallback.Stop()
-	s.watchTicks(ctx, address, retry.C, fallback.C)
+	s.watchTicks(ctx, project, address, retry.C, fallback.C)
 }
 
-func (s *consoleSignals) watchTicks(ctx context.Context, address string, retry, fallback <-chan time.Time) {
+func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry, fallback <-chan time.Time) {
 	input := make(chan bool)
 	var conn net.Conn
 	dial := func() {
 		var err error
-		conn, err = dialProjectWake(ctx, s.project, address)
+		conn, err = dialProjectWake(ctx, project, address)
 		if err != nil {
 			conn = nil
 			return

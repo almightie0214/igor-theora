@@ -11,6 +11,50 @@ const graph=dataURL(await read('console/graph.js'));
 const table=dataURL(await read('console/table.js')),T=await import(table);
 const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
 const E=await import(dataURL(await read('console/execution.js')));
+// Commands consume their replies; independent targets stay usable during a request.
+{
+ const original=globalThis.fetch, calls=[], applied=[], replies=[];
+ const control={contract:1,available:true,generation:1};
+ const task=id=>({project:'A',goal:'g',id,execution_control:control});
+ const ui=E.create({get:()=>assert.fail('command re-read its target'),refresh:()=>assert.fail('command refreshed the whole screen'),paint(){},apply:view=>applied.push(view)});
+ globalThis.fetch=async(path,options)=>{calls.push(JSON.parse(options.body));return new Promise(resolve=>replies.push(resolve));};
+ try {
+  const first=ui.command(task('a'),'stop');
+  assert.equal(ui.decorate(task('b')).execution_busy,false,'one command blocks another Task');
+  const second=ui.command(task('b'),'start');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,1,'project commands race with the same generation');
+  const reply=(n,generation,state='stopping',ok=true)=>replies[n]({ok,status:ok?200:409,json:async()=>({project:'A',generation,...(!ok?{error:'generation changed'}:{}),snapshot:{project:'A',execution:{...control,generation},goals:[],tasks:[{...task('a'),execution:{state,stopping:state==='stopping'}}]}})});
+  reply(0,2);await first;
+  assert.equal(applied.length,1,'stop reply was not applied without polling');
+  assert.equal(ui.decorate(task('a')).execution_busy,false,'stop waits for actual shutdown');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,2);assert.equal(calls[1].expected_generation,2,'queued click used an obsolete generation');
+  reply(1,3,'waiting');await second;
+  assert.equal(applied.length,2);assert.equal(ui.decorate(task('b')).execution_error,'');
+  const third=ui.command({...task('a'),execution_control:{...control,generation:3}},'start');
+  await new Promise(resolve=>setImmediate(resolve));reply(2,4,'waiting',false);await third;
+  assert.equal(applied.length,3,'conflict reply did not update state for the next click');
+  assert.equal(ui.decorate(task('a')).execution_error,'generation changed');
+  const late=ui.command({...task('a'),execution_control:{...control,generation:4}},'stop');
+  await new Promise(resolve=>setImmediate(resolve));ui.accept('A',{...control,generation:6});reply(3,5);await late;
+  assert.equal(applied.length,3,'late command overwrote a newer server observation');
+  const stopping=ui.command({...task('a'),execution_control:{...control,generation:6}},'stop');
+  await new Promise(resolve=>setImmediate(resolve));
+  ui.observe({project:'A',execution:{...control,generation:7},tasks:[{...task('a'),status:'paused',execution:{state:'paused',stopping:false}}]});reply(4,7);await stopping;
+  assert.equal(applied.length,4);assert.equal(applied.at(-1).tasks[0].execution.state,'paused','delayed stop reply overwrote completion at the same generation');
+  const partial=ui.command({...task('a'),execution_control:{...control,generation:7}},'stop');
+  await new Promise(resolve=>setImmediate(resolve));
+  ui.observe({project:'A',execution:{...control,generation:8},tasks:[{...task('b'),status:'paused',execution:{state:'paused',stopping:false}}]});reply(5,8);await partial;
+  assert.equal(applied.length,5,'an unrelated Task read suppressed the command reply');
+  assert.equal(applied.at(-1).tasks[0].execution.stopping,true,'unobserved command target did not update');
+  const next=ui.command({...task('b'),execution_control:{...control,generation:7}},'start');
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(calls.length,7,'an enabled target with an older cached control dropped its click');
+  assert.equal(calls[6].expected_generation,8);reply(6,9,'waiting');await next;
+ } finally {globalThis.fetch=original;}
+ console.log('PASS execution commands: independent targets, ordered generations, reply state, conflicts and stale replies without follow-up reads or stop polling');
+}
 const shipped=await import(views), graphWork=new Set();
 const V={...shipped,boardGraph:(...args)=>{
  const promise=shipped.boardGraph(...args);graphWork.add(promise);
@@ -84,7 +128,7 @@ const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,go
 const rows=projects.map(row);
 const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
-let requests=[],writes=[],slow=null,partial=false,doneRows=null;
+let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
 function donePage(url) {
  const q=url.searchParams.get('q')?.toLowerCase()||'',project=url.searchParams.get('project'),view=url.searchParams.get('view')||'goals',sort=url.searchParams.get('sort')||'completed',dir=url.searchParams.get('dir')||(['goal','task'].includes(sort)?'asc':'desc');
  const stable=(a,b)=>a.project.localeCompare(b.project)||a.goal_seq-b.goal_seq||(a.seq||0)-(b.seq||0);
@@ -114,7 +158,7 @@ async function fetch(path,options={}){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
   const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
   const tasks=matched.filter(t=>t.status!=='done');
-  const data={projects,counts:counts(tasks.filter(t=>t.status==='ready').length,tasks.filter(t=>t.status==='blocked').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),goal_tasks:matched,partial,registry_error:partial?'fixture registry offline':''};
+  const data={projects,execution:executionControls,counts:counts(tasks.filter(t=>t.status==='ready').length,tasks.filter(t=>t.status==='blocked').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),goal_tasks:matched,partial,registry_error:partial?'fixture registry offline':''};
   const captured=structuredClone(data);
   if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
   return response(captured);
@@ -137,7 +181,7 @@ function boot(path) {
  body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({queueMicrotask,MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,E,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(){eventStream=this;this.handlers={};}addEventListener(type,fn){this.handlers[type]=fn;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({queueMicrotask,MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,E,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
@@ -482,6 +526,56 @@ async function checkDoneViews() {
  await move('/done?view=unknown');assert.equal(run('state.doneView'),'goals');
  doneRows=null;
  console.log('PASS done-views: collapsed Goal pages, multiple independent folds and child adjacency, row/title Enter/Space, title click then consecutive keys and changed-refresh Goal focus; all header directions/aria/numeric order; Task view; page/search/scope/poll persistence; stale sort and sizing deferral; direct/off-page detail, source and full list URL through reload/close/history; old view alias; board preference independence');
+}
+{
+ await move('/tasks?view=status');await flush();
+ run('state.browse.goal_tasks.find(t=>t.project==="B").status="running"');
+ const before=requests.length, control={contract:1,available:true,generation:2,auto_start:false};
+ const view={project:'A',execution:control,goals:[{...goals[0],stopped:true}],tasks:[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:2}}]};
+ run('applyExecution('+JSON.stringify(view)+');paintExecution()');await flush();
+ assert.equal(requests.length,before,'applying a command reply triggered another API read');
+ assert.equal(run('state.browse.tasks.find(t=>t.project==="A").execution.selected'),true);
+ assert.equal(run('state.browse.tasks.find(t=>t.project==="B").title'),'Beta Task');
+ assert.equal(run('state.snapshot.execution.generation'),2);
+ assert.equal(run('state.browse.execution.A.generation'),2);
+ assert.equal(run('state.browse.counts.running'),1,'contract-0 running Task was counted as waiting');
+ assert.equal(document.querySelector('tr[data-task="A/g/t"] [data-action="task-execution"]').dataset.executionAction,'stop');
+ await move('/tasks?project=B&view=status');await flush();
+ const otherReads=requests.length;
+ view.execution.generation=3;view.tasks[0].execution.selected=false;
+ run('applyExecution('+JSON.stringify(view)+');paintExecution()');await flush();
+ assert.equal(requests.length,otherReads);assert.equal($('project-filter').value,'B');assert.deepEqual(boardRows(),['B/g/t']);
+ assert.equal(run('state.snapshot.execution.generation'),3);
+ view.execution.generation=2;view.tasks[0].execution.selected=true;
+ run('applyExecution('+JSON.stringify(view)+')');
+ assert.equal(run('state.snapshot.execution.generation'),3,'late reply regressed the stored state');
+ console.log('PASS execution reply application: no re-fetch, updated controls/prerequisites and source isolation after navigation, stale generation rejected');
+ const foreign=rows[1], prior={...foreign};
+ executionControls={B:{...control,generation:3}};
+ foreign.status='running';foreign.execution_control=executionControls.B;
+ foreign.execution={selected:false,active:true,stopping:true,state:'stopping',generation:3};
+ await move('/tasks?project=B&view=status');await flush();
+ let stream=run('projectStreams.get("B")');
+ assert.equal(stream.path,'/events?project=B','foreign board has no engine event subscription');
+ run('state.projects.push({id:"C",name:"third"});state.browse.execution.C={contract:1,generation:0};state.project="";syncPolling()');
+ assert.equal(run('projectStreams.get("B")'),run('projectStreams.get("C")'),'visible sources consumed separate permanent browser connections');
+ assert.equal(run('projectStreams.get("B").path'),'/events?project=B%2CC');
+ run('state.projects=state.projects.filter(p=>p.id!=="C");delete state.browse.execution.C;state.project="B";syncPolling()');
+ stream=run('projectStreams.get("B")');
+ foreign.status='paused';foreign.execution={...foreign.execution,active:false,stopping:false,state:'paused'};
+ await stream.handlers.changed({type:'changed'});await flush();
+ assert.match($('content').textContent,/일시정지/);
+ assert.equal(document.querySelector('tr[data-task="B/g/t"] [data-action="task-execution"]').hasAttribute('disabled'),false);
+ document.hidden=true;dispatch('visibilitychange',{});assert.equal(stream.closed,true);
+ document.hidden=false;dispatch('visibilitychange',{});await flush();
+ const visible=run('projectStreams.get("B")');assert.notEqual(visible,stream);
+ await move('/tasks?project=A&view=status');await flush();assert.equal(visible.closed,true);
+ await move('/task/g/t?source=B&from=tasks&project=A&view=status');await flush();
+ const detail=run('projectStreams.get("B")');assert.ok(detail,'foreign detail under an own-project filter lost its stream');
+ $('close-detail').onclick();assert.equal(detail.closed,true,'closed detail retained its engine connection');
+ for(const key of Object.keys(foreign))delete foreign[key];Object.assign(foreign,prior);executionControls={};
+ console.log('PASS foreign execution SSE: completion from engine event; only visible sources/detail subscribed; hidden, source navigation and detail close release connections');
+ boot('http://fixture.invalid/tasks');await flush();
 }
 // Reuse only the isolated DOM/API setup for the graph contract scenarios.
 export {document,run,flush,dispatch,move,rows,goals,projects,requests,V};
