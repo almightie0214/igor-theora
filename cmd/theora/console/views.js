@@ -616,7 +616,7 @@ export function accountDetail(a) {
  return (a.plan?`<p>플랜 ${esc(a.plan)}</p>`:'')+(a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${timeTag(a.subscription_until)}</p>`:'')+(credit?`<p>${esc(credit)}</p>`:'');
 }
 export function accountDialog() {
- return '<h2>계정 추가</h2><div id="account-choices">'+['codex','claude','xai'].map(provider=>actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`)+(provider==='claude'?actionButton('Claude API 키','provider-key-open'):'')).join('')+'</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label>'+actionButton('저장','provider-key')+'</div>'+actionButton('취소','account-cancel');
+ return '<h2>계정 추가</h2><div id="account-choices">'+['codex','claude','xai'].map(provider=>actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`)+(provider==='claude'?actionButton('Claude API 키','provider-key-open'):'')).join('')+'</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label><label>워크스페이스 ID (선택)<input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"></label><p>조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.</p>'+actionButton('저장','provider-key')+'</div>'+actionButton('취소','account-cancel');
 }
 export function accountGroups(data) {
  const groups=['codex','claude','xai'].map(provider=>{

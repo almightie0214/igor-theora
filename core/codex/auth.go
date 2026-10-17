@@ -33,6 +33,7 @@ type Auth struct {
 	Provider     string    `json:"provider"`
 	UserAgent    string    `json:"user_agent,omitempty"`
 	APIKey       string    `json:"api_key,omitempty"`
+	WorkspaceID  string    `json:"workspace_id,omitempty"`
 	AccessToken  string    `json:"access_token"`
 	RefreshToken string    `json:"refresh_token"`
 	IDToken      string    `json:"id_token,omitempty"`
@@ -157,6 +158,7 @@ func AccountIDFromJWT(token string) (string, error) {
 type authValues struct {
 	access, account string
 	apiKey          string
+	workspace       string
 	expires         time.Time
 	secrets         []string
 	exchanges       uint64
@@ -165,16 +167,20 @@ type authValues struct {
 func (a *Auth) credentials() authValues {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return authValues{access: a.AccessToken, account: a.AccountID, apiKey: a.APIKey, expires: a.ExpiresAt,
+	return authValues{access: a.AccessToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
 		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}, exchanges: a.exchanges}
 }
 
 // setHeaders applies the credentials captured for this request.
 func (v authValues) setHeaders(h http.Header) {
+	h.Del("anthropic-workspace-id")
 	if v.apiKey != "" {
 		h.Del("Authorization")
 		h.Set("x-api-key", v.apiKey)
 		h.Set("User-Agent", "") // Suppress net/http's default CLI-independent UA.
+		if v.workspace != "" {
+			h.Set("anthropic-workspace-id", v.workspace)
+		}
 		return
 	}
 	h.Del("x-api-key")
@@ -297,7 +303,7 @@ func (a *Auth) adopt(next *Auth) error {
 	}
 	a.AccessToken, a.RefreshToken, a.IDToken = next.AccessToken, next.RefreshToken, next.IDToken
 	a.AccountID, a.UserAgent, a.ExpiresAt = next.AccountID, next.UserAgent, next.ExpiresAt
-	a.Email, a.APIKey = next.Email, next.APIKey
+	a.Email, a.APIKey, a.WorkspaceID = next.Email, next.APIKey, next.WorkspaceID
 	return nil
 }
 
