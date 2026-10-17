@@ -493,12 +493,8 @@ func projectWakeProviders(t *testing.T) {
 		quietEndpoint(t, item.other)
 		writeTestFile(t, filepath.Join(item.project, ".theora", "config", "codex-auth.json"), `{}`)
 		ctx, cancel := context.WithCancel(context.Background())
-		signals := &childSignals{project: item.project, ctx: ctx, cancel: cancel, store: item.s, now: time.Now, query: func(context.Context, string) (codex.Quota, error) { return codex.Quota{Plan: "queried"}, nil }, due: func() []string { return []string{"codex"} }}
+		signals := &childSignals{project: item.project, ctx: ctx, cancel: cancel, store: item.s, now: time.Now, query: func(context.Context, string) (codex.Quota, error) { return codex.Quota{Plan: "queried"}, nil }}
 		signals.refresh()
-		conn = acceptEndpoint(t, item.target)
-		conn.Close()
-		quietEndpoint(t, item.other)
-		signals.poll()
 		conn = acceptEndpoint(t, item.target)
 		conn.Close()
 		quietEndpoint(t, item.other)

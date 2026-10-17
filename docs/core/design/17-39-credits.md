@@ -1,4 +1,4 @@
-### 17.39 한도는 사용량으로 판단한다 (계정 잠금 없앰, 크레딧 허용 설정, 10분 조회)
+### 17.39 한도는 사용량으로 판단한다 (계정 잠금 없앰, 크레딧 허용 설정, 수동 조회)
 
 **관측 (2026-10-10, 운영 세션).**
 - 09:40 KST reviewer(`roles.reviewer` = `claude-fable-5-1`, run 1600)가 Anthropic 429 `rate_limit_error`를 받았다. 이번 주 Fable 전용 주간 한도가 100%였다. §17.14-3대로 `anthropic-ratelimit-unified-status: rejected`이므로 `ErrAccountExhausted{Until: unified-reset}`가 되었고, reset이 주간 리셋(3시간 뒤)이라 §17.14-2의 상한으로 `exhausted_until` = 지금 + 1시간이 됐다. 상태가 계정 단위(§17.15 결정 6)라 같은 계정의 `claude-opus-5-5`도 10:40까지 쓰지 못했다. implementer는 codex로 넘어갔고, reviewer를 Opus로 바꾼 뒤의 run 1613~1615는 요청 없이 `account_exhausted`로 실패했다. 같은 시각 `oauth/usage`는 5h 5%, 주간 전체 77%, `weekly_scoped`(Fable) 100%였고 Opus 요청은 200이었다. 운영 세션이 엔진을 멈추고 `accounts.state`의 claude 항목을 지운 뒤 다시 켰다.
@@ -11,7 +11,7 @@
 2. 429를 받으면 그 응답 헤더의 사용률로 사용량을 갱신한다 (거절 응답에 값이 있다. 값을 지어내는 대비책은 두지 않는다).
 3. 크레딧(한도 뒤 과금) 사용 여부는 구독 계정마다 설정에서 정한다 (console-regroup §0(10)의 변경).
 4. Codex·xAI에도 같은 규칙을 쓴다.
-5. 건너뛰는 대상이 있는 동안 그 계정의 사용량을 10분마다 조회한다.
+5. 건너뛰는 계정의 주기 조회는 하지 않는다. 충전·리셋권은 사용량 새로고침으로 반영한다 (tick-free-engine §2 manual-reload, 2026-10-17 변경).
 
 이 결정은 §17.15 결정 4("미리 건너뛰지 않는다")와 결정 6의 소진 부분(계정 단위)을 바꾼다. 거부(`rejected`)와 모델 미지원(§17.19-1)은 이 절이 바꾸지 않는다.
 
@@ -43,10 +43,10 @@
 - **없애는 것.** 사용량 때문에 `accounts.state`에 `exhausted`를 쓰는 것, 그 `until`의 1시간 상한과 zero면 10분 규칙(§17.14-2·§17.15-3), Codex·Claude `Limit` hook의 `ErrAccountExhausted`(§17.14-3. 위 `Client` 규칙이 대신한다), 429 재시도 한도 뒤의 `ErrAccountExhausted{Until: zero}` fallback(§17.14-3). `exhausted`는 모델 미지원(§17.19-1)과 위 API 크레딧 소진 예외에 남는다. §17.15-3의 `exhausted_until` 규칙은 모델 미지원에만 남는다. 엔진 자식이 시작할 때 `accounts.state`의 `exhausted` 중 `reason`이 `model_unsupported: `로 시작하지 않는 것은 되살리지 않는다.
 - **기록.** 대상을 건너뛸 때마다 INFO를 남기지 않는다 (요청마다 나온다). 계정·모델별 건너뛰기 판단이 바뀔 때(시작·끝) INFO `provider quota skip`(account, model, 창 라벨, used_percent, resets_at, credits 설정(계정 key로 읽음)·상태) 한 줄을 남기고 wake 주소에 접속한다. 전환 로그 `provider model switch`·`provider account switch`의 reason은 `quota`다.
 
-#### 17.39-4 10분 조회 (엔진 자식)
+#### 17.39-4 주기 조회 없음 (엔진 자식)
 
-- 엔진 자식은 tick마다 메모리 사본을 보고, **지금 건너뛰는 창이 하나라도 있는 계정** 중 마지막 조회(성공·실패 모두, 17.39-3의 즉시 조회 포함)가 10분보다 오래된 계정을 §17.11-3 새로고침 작업과 같은 goroutine으로 조회한다 (돌고 있으면 그 작업이 덮는다). 건너뛰는 계정이 없으면 조회하지 않는다. 리셋권을 쓰거나 크레딧을 충전하면 늦어도 10분 뒤 조회가 100% 미만이나 `usable`을 주고 다음 요청부터 그 대상으로 돌아온다. 새로고침 버튼은 바로 반영한다.
-- 마지막 조회 시각은 메모리에만 둔다 (재시작 직후 건너뛰는 계정은 곧바로 한 번 조회된다).
+- 건너뛰는 계정도 주기적으로 조회하지 않는다. 충전·리셋권은 사람이 §17.11-3 사용량 새로고침 버튼으로 재조회하여 반영한다. 엔진 메뉴의 `다시 확인`은 사용량을 조회하지 않는다.
+- 응답 헤더 갱신과 §17.39-3의 사용량 거절 시 즉시 조회(계정마다 1분에 한 번까지)는 그대로다. 마지막 조회 시각은 이 즉시 조회의 제한을 위해 메모리에만 둔다.
 
 #### 17.39-5 화면
 

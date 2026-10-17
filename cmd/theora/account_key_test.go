@@ -145,12 +145,8 @@ func TestClaudeKeyAccountSkipsSubscriptionCalls(t *testing.T) {
 			resp.Body.Close()
 		}
 		return codex.Quota{}, err
-	}, due: func() []string { return []string{"claude-2"} }}
+	}}
 	s.refresh()
-	s.poll()
-	if s.done != nil {
-		<-s.done
-	}
 	refreshProfiles(ctx, project, profileURLs{claude: srv.URL, xai: srv.URL})
 	if hits.Load() != 0 {
 		t.Fatal("subscription endpoint called", hits.Load())

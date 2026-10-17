@@ -33,8 +33,8 @@ await refresh();assert.equal($('run-mode'),null);
 data.execution.contract=0;await refresh();assert.match($('run-mode').textContent,/Alpha/);
 data.execution.contract=1;await refresh();assert.equal($('run-mode'),null);
 for(const [state,restarting,label,items] of [
- ['running',false,'엔진 실행 중',['UI 재시작','엔진 끄기']],
- ['running',true,'엔진 재시작 중',['UI 재시작','엔진 끄기']],
+ ['running',false,'엔진 실행 중',['다시 확인','UI 재시작','엔진 끄기']],
+ ['running',true,'엔진 재시작 중',['다시 확인','UI 재시작','엔진 끄기']],
  ['stopped',false,'엔진 꺼짐',['엔진 켜기','UI 재시작']]
 ]){
  data.engine.state=state;data.engine.restarting=restarting;await refresh();
@@ -47,13 +47,14 @@ $('engine').bounds={bottom:74,right:400};document.documentElement.clientWidth=50
 show();assert.equal($('engine-menu').style.top,'78px');assert.equal($('engine-menu').style.right,'100px');
 assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Task.*자동시작.*초기화/);
 $('engine-menu').hidePopover();
-for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
+for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중…'],['engine-reload','/engine/reload',null],['engine-stop','/engine/stop','끄는 중…'],['ui-restart','/ui/restart',null]]){
  show();const button=$('engine-menu').querySelector(`[data-action="${action}"]`);assert.ok(button);
  run('menuHold=true');button.click();await flush();
  assert.equal($('engine-menu').matches(':popover-open'),false);assert.equal($('engine').getAttribute('aria-expanded'),'false');
  assert.equal(run('menuPosts').filter(p=>p===path).length,1);
  if(waiting)assert.equal($('engine').textContent,waiting);
  run('menuRelease();menuHold=false');await flush();
+ if(action==='engine-reload')assert.match($('toasts').textContent,/엔진이 설정·main·인증을 다시 확인합니다/);
  if(waiting){assert.equal(run('state.enginePending'),null);assert.equal($('engine').textContent,action==='engine-start'?'엔진 실행 중':'엔진 꺼짐');}
 }
 const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','reviewer','maestro','designer','briefer','curator','retro'].map(k=>[k,[]])),telegram:{}};

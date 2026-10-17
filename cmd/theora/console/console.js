@@ -674,7 +674,8 @@ function engineMenu(e,tip,selective) {
  $('engine').innerHTML=`<span class="eng-dot ${e.restarting?'restarting':e.state}"></span><span class="eng-label">${label}</span>`;
  const primary=V.actionButton(stopped?'엔진 켜기':'엔진 끄기',stopped?'engine-start':'engine-stop',`role="menuitem" class="btn${stopped?'':' menu-danger'}" ${state.enginePending?'disabled':''} title="${stopped?(selective?'엔진을 켜면 Task 선택과 자동시작이 초기화되어 아무 Task도 실행하지 않습니다.':'엔진을 켜고 전체 Task를 시작합니다. UI를 띄운 터미널의 Ctrl+C는 엔진에도 전달됩니다.'):'엔진 프로세스를 끕니다. 진행 중 run은 끊기고 다음 시작 때 이어 갑니다.'}"`);
   const restart=V.actionButton('UI 재시작','ui-restart','role="menuitem" class="btn"');
-  const html=stopped?primary+restart:restart+'<div class="menu-sep" role="separator"></div>'+primary;
+  const reload=V.actionButton('다시 확인','engine-reload','role="menuitem" class="btn" title="설정·main·인증을 다시 확인하고 upstream을 fetch합니다. 사용량은 새로고침 버튼으로 조회합니다."');
+  const html=stopped?primary+restart:reload+restart+'<div class="menu-sep" role="separator"></div>'+primary;
  if($('engine-menu').innerHTML!==html)$('engine-menu').innerHTML=html;
 }
 $('engine').onclick=()=>{
@@ -2128,6 +2129,7 @@ async function writeAction(button) {
   if(action==='provider-connect')state.loginPending=loginMark(state.settings,button.dataset.provider);
   if(engineAction){closeToast('engine');waitEngine(action,button.dataset.target||'',button);}
   const result=await sendAction(action,button);
+  if(action==='engine-reload')toast('엔진이 설정·main·인증을 다시 확인합니다','info');
   if(result?.url && popup)popup.location=result.url;
   if((result?.url && !popup) || result?.code) {
    const content=document.createElement('span');
@@ -2145,6 +2147,7 @@ async function writeAction(button) {
  }
 }
 async function sendAction(action,button) {
+ if(action==='engine-reload')return post('/engine/reload',{});
  if(action==='approve-command')return post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'});
  if(action==='retro-run')return post('/retro/run',{});
  if(action==='inbox-dismiss')return post('/inbox/dismiss',{keys:[button.dataset.key]});

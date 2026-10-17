@@ -240,6 +240,7 @@ type Engine struct {
 	continued               map[taskKey]*attemptState
 	touchWaits              map[string][]string // this tick's write-only observation, guarded by mu
 	reset, stopping         bool
+	reload                  bool    // guarded by mu; consumed at the start of Tick
 	ctl                     control // fixed for the current tick under mu
 	backoff                 time.Duration
 	startAfter              time.Time

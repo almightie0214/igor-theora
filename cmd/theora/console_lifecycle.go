@@ -30,13 +30,15 @@ func (c *consoleControl) lifecycle(ctx context.Context, path string) (consoleRow
 	}
 	running := state["state"] == "running" || c.enginePID > 0 && processAlive(c.enginePID)
 	switch path {
-	case "/engine/stop", "/quota/refresh":
+	case "/engine/stop", "/quota/refresh", "/engine/reload":
 		if !running {
 			return nil, 409, errors.New("엔진이 꺼져 있다")
 		}
 		name := "stop"
 		if path == "/quota/refresh" {
 			name = "quota"
+		} else if path == "/engine/reload" {
+			name = "reload"
 		}
 		if err := writeRuntimeSignal(c.project, name); err != nil {
 			return nil, 500, err
