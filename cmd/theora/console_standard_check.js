@@ -1024,6 +1024,32 @@ async function settingsLimitsChecks(){
  equal((await (await saved('/standard-settings-file')).json()).limits.max_parallel_tasks,value,'pending navigation durable value');
  metrics.push('(aj) 500ms pending → spinner saving → check saved; fixture file changed; invalid rejected; failed draft/error survive navigation, retry saved; navigation flushes pending value');
 }
+async function settingsInvalidDraftChecks(){
+ const saved=w().fetch,data=await (await saved('/api/settings')).json();let posts=0;
+ w().fetch=(path,options)=>{if(options?.method==='POST'&&String(path).startsWith('/settings/'))posts++;return saved(path,options);};
+ const change=input=>input.dispatchEvent(new (w().Event)('change',{bubbles:true}));
+ const input=field=>field.dispatchEvent(new (w().Event)('input',{bubbles:true}));
+ const go=async(page,ready)=>{all('.settings-nav a').find(a=>a.pathname==='/settings/'+page).click();await wait(()=>$(ready));};
+ try{
+  await go('budget','#max-parallel-tasks');
+  const limits=$('#max-parallel-tasks');limits.value=data.limits.max_parallel_tasks===3?4:3;input(limits);limits.value=0;input(limits);
+  await go('accounts','[data-judge-enabled]');await go('budget','#max-parallel-tasks');
+  equal(Number($('#max-parallel-tasks').value),data.limits.max_parallel_tasks,'invalid limits must discard previous valid draft');
+  await go('notify','[data-retro=at]');
+  const every=$('[data-retro=every]'),at=$('[data-retro=at]');every.value=data.retro.every==='1d'?'3d':'1d';change(every);at.value='';change(at);
+  await go('accounts','[data-judge-enabled]');await go('notify','[data-retro=every]');
+  equal($('[data-retro=every]').value,data.retro.every,'invalid retro must discard previous valid draft');
+  await go('roles','.role');
+  const range=$('.role [name=effort]');range.value=(Number(range.value)+1)%(Number(range.max)+1);input(range);change(range);
+  $('.role [data-action=role-add]').click();
+  // Adding an unconfigured model invalidates the list before its scheduled save.
+  await new Promise(r=>setTimeout(r,520));
+  await go('accounts','[data-judge-enabled]');await go('roles','.role');
+  equal($('.role [name=effort]').dataset.current,data.roles.implementer[0].effort,'invalid roles must discard previous valid draft');
+  equal(posts,0,'superseded invalid drafts must never be posted');
+ }finally{w().fetch=saved;}
+ metrics.push('valid → invalid limits, retro and role list discard stale drafts; navigation re-reads authoritative values without posting superseded input');
+}
 async function settingsRoleChecks(){
  const range=$('.role [name=effort]'),choice=range.closest('.model-choice'),model=choice.querySelector('.model-pick');
  const rr=range.getBoundingClientRect(),mr=model.getBoundingClientRect();
@@ -1057,6 +1083,48 @@ async function settingsRoleDraftChecks(){
  equal(accepted.roles[name][0].effort,effort,'inherited role retry payload');check(!accepted.roles_inherited[name],'changed role still inherited after retry');
  metrics.push('failed inherited-role effort survives navigation without following parent again; retry makes exactly that draft explicit');
 }
+async function settingsRoleQueueChecks(){
+ const saved=w().fetch,range=$('.role [name=effort]'),statuses=[];let release;
+ w().fetch=async(path,options)=>{
+  if(options?.method==='POST'&&String(path).startsWith('/settings/roles')){
+   if(!release)await new Promise(resolve=>release=resolve);
+   const response=await saved(path,options);statuses.push(response.status);return response;
+  }
+  return saved(path,options);
+ };
+ const step=()=>{range.value=(Number(range.value)+1)%(Number(range.max)+1);range.dispatchEvent(new (w().Event)('input',{bubbles:true}));range.dispatchEvent(new (w().Event)('change',{bubbles:true}));};
+ try{
+  step();await wait(()=>release);step();const effort=range.dataset.current;release();
+  await wait(()=>statuses.length===2&&$('[data-save=roles]').textContent==='저장됨');
+  check(statuses.every(status=>status===200),'queued role edit incorrectly conflicts with own prior save');
+  const data=await (await saved('/api/settings')).json();equal(data.roles.implementer[0].effort,effort,'newer role edit lost while saving');
+ }finally{w().fetch=saved;}
+ metrics.push('role edit made during an in-flight save follows the accepted revision; both writes succeed and newest effort persists');
+}
+async function settingsConflictDraftChecks(){
+ const saved=w().fetch,data=await (await saved('/api/settings')).json(),range=$('.role [name=effort]'),effort=range.dataset.current;let failed=false,status;
+ w().fetch=async(path,options)=>{
+  if(options?.method==='POST'&&String(path).startsWith('/settings/roles')){
+   if(!failed){failed=true;return new (w().Response)(JSON.stringify({error:'역할 저장 실패'}),{status:500});}
+   const response=await saved(path,options);status=response.status;return response;
+  }
+  return saved(path,options);
+ };
+ try{
+  range.value=(Number(range.value)+1)%(Number(range.max)+1);range.dispatchEvent(new (w().Event)('input',{bubbles:true}));range.dispatchEvent(new (w().Event)('change',{bubbles:true}));
+  const draft=range.dataset.current;await wait(()=>$('.role.save-failed'));
+  const changed=await saved('/settings/retro',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({revision:data.revision,retro:{every:data.retro.every==='1d'?'3d':'1d',at:data.retro.at}})});
+  equal(changed.status,200,'external revision change');
+  all('.settings-nav a').find(a=>a.pathname==='/settings/accounts').click();await wait(()=>$('#judge-key'));
+  const old=$('[data-action=accounts-refresh]');old.click();await wait(()=>!old.isConnected);
+  all('.settings-nav a').find(a=>a.pathname==='/settings/roles').click();await wait(()=>$('.role'));
+  equal($('.role [name=effort]').dataset.current,draft,'fresh read must retain failed role value');
+  $('.role [data-action=settings-retry]').click();await wait(()=>status===409);
+  await wait(()=>$('.role [name=effort]').dataset.current===effort);
+  check(!$('.role.save-failed'),'409 must clear conflicted draft errors');
+ }finally{w().fetch=saved;}
+ metrics.push('failed revisioned draft survives explicit refresh; retry keeps its original revision and actual API 409 reloads authoritative roles without overwriting an external edit');
+}
 async function settingsBinaryChecks(){
  const button=$('[data-judge-enabled]'),status=$('[data-save=judge]'),enabled=button.getAttribute('aria-pressed')==='true',saved=w().fetch;
  let release;
@@ -1080,17 +1148,48 @@ async function settingsBinaryChecks(){
  metrics.push('Jev power toggle debounce, pending/saving/saved and API persistence; API key typing makes no request, cancel clears only draft');
 }
 async function settingsDisconnectChecks(){
- const button=$('[data-action=provider-disconnect]'),saved=w().fetch;let calls=0;
- w().fetch=(path,options)=>{if(options?.method==='POST'&&String(path).startsWith('/provider/disconnect')){calls++;return Promise.resolve(new (w().Response)('{}',{status:200}));}return saved(path,options);};
+ const button=$('[data-action=provider-disconnect]'),saved=w().fetch,open=w().open,enabled=$('[data-judge-enabled]').getAttribute('aria-pressed');
+ let calls=0,reads=0,version=1,login='';
+ const reply=data=>new (w().Response)(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
+ w().open=()=>null;
+ w().fetch=async(path,options)=>{
+  const url=String(path).split('?')[0];
+  if(options?.method==='POST'&&url==='/judge/enabled')return new (w().Response)(JSON.stringify({error:'Jev 저장 실패'}),{status:500});
+  if(options?.method==='POST'&&url==='/provider/disconnect'){calls++;return reply({});}
+  if(options?.method==='POST'&&url==='/provider/connect'){login='pending';return reply({code:'settings-login-code'});}
+  if(url==='/api/settings'){
+   reads++;const data=await (await saved(path,options)).json();
+   if(calls){data.accounts[0].connected=false;data.accounts[0].name='확인 후 갱신 '+version;}
+   if(login==='done')data.accounts.push({...data.accounts[0],key:'settings-login-test',name:'로그인 갱신 계정',connected:true,rank:2});
+   return reply(data);
+  }
+  return saved(path,options);
+ };
  try{
+  $('[data-judge-enabled]').click();await wait(()=>$('#judge-key.save-failed'));
   button.click();await wait(()=>$('#settings-confirm')?.open);equal(calls,0,'(al) disconnected before confirmation');
   check($('#settings-confirm').textContent.includes(button.dataset.name+' 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.'),'(al) confirmation target/result');
   for(theme of ['light','dark']){d().documentElement.dataset.theme=theme;await transitions();appearance();}
   $('#settings-confirm [data-action=settings-confirm-cancel]').click();await wait(()=>!$('#settings-confirm'));equal(calls,0,'cancel disconnected account');
   button.click();await wait(()=>$('#settings-confirm')?.open);$('#settings-confirm [data-action=settings-confirm-ok]').click();await wait(()=>calls===1);
-  await wait(()=>!$('#settings-confirm'));
- }finally{w().fetch=saved;}
- metrics.push('(al) disconnect opens target/result dialog in both themes; cancel has no effects; confirm sends one request');
+  await wait(()=>all('.provider-table strong').some(el=>el.textContent.includes('확인 후 갱신 1')));
+  check($('.provider-table tr[data-account]').textContent.includes('연결 안 됨'),'disconnect refresh must paint fresh account state');
+  equal($('[data-judge-enabled]').getAttribute('aria-pressed'),String(enabled!=='true'),'disconnect refresh lost failed draft');
+  check($('#judge-key .model-error').textContent.includes('Jev 저장 실패'),'disconnect refresh lost draft error');
+  const before=reads;version=2;$('[data-action=accounts-refresh]').click();
+  await wait(()=>reads>before&&all('.provider-table strong').some(el=>el.textContent.includes('확인 후 갱신 2')));
+  $('[data-action=account-add]').click();await wait(()=>$('#account-dialog')?.open);
+  $('#account-dialog [data-action=provider-connect]').click();
+  await wait(()=>!$('#account-dialog')&&$('#toasts [data-toast-key=login]'));
+  all('.settings-nav a').find(a=>a.pathname==='/settings/notify').click();await wait(()=>$('#retro-card'));
+  login='done';d().dispatchEvent(new (w().Event)('visibilitychange'));
+  await wait(()=>!$('#toasts [data-toast-key=login]'));
+  all('.settings-nav a').find(a=>a.pathname==='/settings/accounts').click();await wait(()=>$('[data-account="settings-login-test"]'));
+  check(!$('#toasts [data-toast-key=login]'),'login completion must clear login toast despite failed draft');
+  equal($('[data-judge-enabled]').getAttribute('aria-pressed'),String(enabled!=='true'),'login refresh lost failed draft');
+ }finally{w().fetch=saved;w().open=open;}
+ $('#judge-key [data-action=settings-retry]').click();await wait(()=>$('[data-save=judge]').textContent==='저장됨');
+ metrics.push('(al) confirmed disconnect refreshes account state after failed autosave; explicit refresh and login completion also re-read settings while retaining draft value/error; cancel has no effects');
 }
 async function tab(button,ready){screen+=' '+button;$(button).click();await wait(()=>$(ready)&&visible($(ready)));await scan();}
 try{
@@ -1153,8 +1252,8 @@ try{
  for(const page of ['accounts','roles','notify','budget']){
   await visit('/settings/'+page,'.settings-body > *');
   if(page==='accounts'){await settingsBinaryChecks();await settingsDisconnectChecks();}
-  if(page==='roles'){await settingsRoleChecks();await settingsRoleDraftChecks();}
-  if(page==='budget')await settingsLimitsChecks();
+  if(page==='roles'){await settingsRoleChecks();await settingsRoleDraftChecks();await settingsRoleQueueChecks();await settingsConflictDraftChecks();}
+  if(page==='budget'){await settingsLimitsChecks();await settingsInvalidDraftChecks();}
  }
  await overlayChecks(contractProject);
   await touchTargets();

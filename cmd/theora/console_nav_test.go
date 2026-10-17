@@ -57,7 +57,7 @@ func TestConsoleNavigateSettingsSave(t *testing.T) {
 	requireConsoleSequence(t, view, "if(state.settingsBusy || state.dragging)return", "if(state.saveBusy || state.saveQueue.size)return", "await get('/api/settings')", "state.settings=data", "if(screen==='settings')paintSettings(data)", "else if(redraw)paintSettings(state.settings)", "function paintSettings(data)", "$('content').innerHTML=V.settings(data,", "bindRoleEntries(card)", "loadSettingsModels()", "loadBudget()")
 	// Submenu navigation uses the loaded settings; notify polling is not an
 	// extra settings read on navigation. Entry from another screen is fresh.
-	requireConsoleText(t, js, "if(screen==='settings' && previous!=='settings')state.settingsDirty=true", "!state.settingsDirty && route==='/settings/notify' && !redraw")
+	requireConsoleText(t, js, "if(screen==='settings' && previous!=='settings')state.settingsDirty=true", "!state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw")
 }
 
 func TestConsoleNavigateDropsLateView(t *testing.T) {

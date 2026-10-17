@@ -1004,7 +1004,7 @@ async function view(serial,redraw=false) {
    $('page-summary').textContent=V.usageSummary(data.total);
    $('content').innerHTML=V.usage(data,state.snapshot.goals,state.usage)+V.judgeUsage(data.judge);paintPagePanel();return;
  }
- if (state.settings && !state.settingsDirty && route==='/settings/notify' && !redraw) {
+ if (state.settings && !state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');
   if(serial!==state.serial)return;
   state.settings.telegram=data.telegram;updateRetroStatus(data.retro);
@@ -1012,7 +1012,6 @@ async function view(serial,redraw=false) {
   state.settingsDirty=false;
   return;
  }
- if(state.settings && state.saveDrafts.size && !state.saveBusy && !state.saveQueue.size){if(redraw)paintSettings(state.settings);return;}
  if (!state.settings || state.settingsDirty || state.loginPending) {
   // Snapshot wakes neither cancel this read nor start another model query.
   // Never replace the rows under a drag; settingsDirty stays set and finishDrag re-reads.
@@ -1026,6 +1025,7 @@ async function view(serial,redraw=false) {
    // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
    if(state.dragging){state.settingsDirty=true;return;}
    if(state.loginPending && loginDone(data)){state.loginPending=null;closeToast('login');}
+   applySettingsDrafts(data);
    state.settings=data;
    if(state.models)state.settings.models=state.models;
    if(screen==='settings')paintSettings(data);
@@ -1036,6 +1036,20 @@ async function view(serial,redraw=false) {
    if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
  } else if(redraw)paintSettings(state.settings);
+}
+function applySettingsDrafts(data) {
+ for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
+ for(const [kind,payload] of state.saveDrafts){
+  if(kind==='roles')data.roles=payload.roles;
+  if(kind==='models')data.models_shown=payload.shown;
+  if(kind==='retro')Object.assign(data.retro,payload.retro);
+  if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks};
+  if(kind==='judge')data.judge={...data.judge,enabled:payload.enabled};
+  if(kind.startsWith('credits:')){
+   if(data.accounts.some(a=>a.key===payload.account))data.credits={...data.credits,[payload.account]:payload.allow};
+   else{state.saveDrafts.delete(kind);state.saveMarks.delete(kind);}
+  }
+ }
 }
 function paintSettings(data) {
  $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
@@ -1825,12 +1839,18 @@ function settingsPayload(kind) {
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
  return {shown:[...(state.settings.models_shown||[])]};
 }
+function discardSettingsDraft(kind) {
+ state.saveQueue.delete(kind);state.saveDrafts.delete(kind);
+ state.settingsDirty=true;state.settingsSerial++;
+ if(!state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=null;}
+}
 function autosave(kind) {
- if(kind==='roles'&&!validRoles()){state.saveQueue.delete(kind);saveMark(kind,'invalid');return;}
- if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){state.saveQueue.delete(kind);settingsError(kind,'병렬 수는 1~16 정수입니다.');return;}
- if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){state.saveQueue.delete(kind);settingsError(kind,'빈도와 시각을 확인하세요.');return;}
+ if(kind==='roles'&&!validRoles()){discardSettingsDraft(kind);saveMark(kind,'invalid');return;}
+ if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){discardSettingsDraft(kind);settingsError(kind,'병렬 수는 1~16 정수입니다.');return;}
+ if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){discardSettingsDraft(kind);settingsError(kind,'빈도와 시각을 확인하세요.');return;}
  clearTimeout(state.saveTimer);state.saveTimer=null;
  const payload=settingsPayload(kind);state.settingsSerial++;
+ if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);
  if(kind==='roles')state.settings.roles=payload.roles;
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
@@ -1865,14 +1885,17 @@ async function saveSettingsQueue() {
 async function sendSettings() {
  const kind=state.saveQueue.values().next().value;
  state.saveQueue.delete(kind);
- if(kind==='roles'&&!validRoles())return;
+ if(kind==='roles'&&!validRoles()){discardSettingsDraft(kind);return;}
  const payload=state.saveDrafts.get(kind);
+ if(['roles','retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
  saveMark(kind,'saving');
  try {
   const path=kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
   const result=await post(path,['roles','retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    if(result.revision)state.settings.revision=result.revision;
+   const newer=state.saveDrafts.get(kind);
+   if(result.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
    if(kind==='roles') {
     // readRoles produces equally shaped records. SaveRoles makes a formerly
     // omitted role explicit only when its accepted list differs from its parent.
