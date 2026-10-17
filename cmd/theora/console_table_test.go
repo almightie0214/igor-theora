@@ -100,6 +100,7 @@ func TestConsolePageToolbar(t *testing.T) {
 
 func TestConsoleTableColumns(t *testing.T) {
 	cmd := exec.Command("node", "console_board_columns_test.mjs")
+	cmd.Dir = consoleModuleDir(t, "console_board_columns_test.mjs", "console_project_route_test.mjs")
 	out, err := cmd.CombinedOutput()
 	t.Log(string(out))
 	if err != nil {
