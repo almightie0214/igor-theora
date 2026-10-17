@@ -147,7 +147,7 @@ func TestRunRequiresHarnessContract(t *testing.T) {
 				if err == nil && deps.HarnessContract != cfg.Project.HarnessContract {
 					t.Errorf("harness dependency=%q want=%q", deps.HarnessContract, cfg.Project.HarnessContract)
 				}
-				deps.Clock = gateStartClock{cancel: cancel}
+				deps.AfterTick = cancel
 				return deps, closeDeps, err
 			}
 			code, err := runChild(ctx, dir, runEngine(ctx, cfg, logger, build, "127.0.0.1:0"))
@@ -156,16 +156,6 @@ func TestRunRequiresHarnessContract(t *testing.T) {
 			}
 		})
 	}
-}
-
-type gateStartClock struct {
-	clock
-	cancel context.CancelFunc
-}
-
-func (c gateStartClock) Wait(ctx context.Context, _ time.Duration) error {
-	c.cancel()
-	return ctx.Err()
 }
 
 func TestRunStartAllowsAbsentGate(t *testing.T) {
@@ -205,11 +195,11 @@ func TestRunStartAllowsAbsentGate(t *testing.T) {
 			logger := slog.New(slog.NewJSONHandler(&logs, nil))
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
-			// The first engine wait occurs after reset and its first tick; stop there
-			// rather than imposing an elapsed startup deadline on Git processes.
+			// Stop after reset and the first tick rather than imposing an elapsed
+			// startup deadline on Git processes or waiting for a periodic timer.
 			build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
 				deps, closeDeps, err := localRunDeps(t, ctx, cfg, logger)
-				deps.Clock = gateStartClock{cancel: cancel}
+				deps.AfterTick = cancel
 				return deps, closeDeps, err
 			}
 			err = runEngine(ctx, cfg, logger, build, "127.0.0.1:0")
