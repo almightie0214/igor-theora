@@ -648,7 +648,7 @@ export function accountDetail(a) {
 }
 export function accountDialog() {
  const choices=['codex','claude','xai'].map(provider=>actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`)+(provider==='claude'?actionButton('Claude API 키','provider-key-open'):'')).join('');
-  return `<h2>계정 추가</h2><p class="dialog-note">공급자에 로그인하거나 Claude API 키를 저장합니다.</p><div class="dialog-body"><div id="account-choices">${choices}</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label></div></div><div class="dialog-actions"><button type="button" data-action="account-cancel">취소</button><button type="button" class="btn-accent" data-action="provider-key" hidden>저장</button></div>`;
+ return `<h2>계정 추가</h2><p class="dialog-note">공급자에 로그인하거나 Claude API 키를 저장합니다.</p><div class="dialog-body"><div id="account-choices">${choices}</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label><label>워크스페이스 ID (선택)<input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"></label><p>조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.</p></div></div><div class="dialog-actions"><button type="button" data-action="account-cancel">취소</button><button type="button" class="btn-accent" data-action="provider-key" hidden>저장</button></div>`;
 }
 export function accountGroups(data) {
  const groups=['codex','claude','xai'].map(provider=>{

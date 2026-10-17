@@ -76,8 +76,8 @@ clear();$('account-dialog').querySelector('[data-provider="claude"]').click();aw
 assert.deepEqual(posts(),[{path:'/provider/connect',body:{provider:'claude'}}]);assert.ok(!$('account-dialog'));
 document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
 assert.equal($('account-choices').hidden,true);assert.equal($('claude-key-form').hidden,false);assert.equal(document.activeElement,$('claude-key-input'));
-$('claude-key-input').value='test-key';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
-assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'test-key'}}]);assert.ok(!$('account-dialog'));
+$('claude-key-input').value='test-key';$('claude-workspace-input').value=' wrkspc_test ';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
+assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'test-key',workspace_id:'wrkspc_test'}}]);assert.ok(!$('account-dialog'));
 // Keyboard boundaries cannot include the group/error rows or another provider.
 clear();dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowUp'});await flush();assert.deepEqual(posts(),[]);
 dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();

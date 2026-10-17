@@ -31,6 +31,8 @@
 
 **자격 파일.** `<project>/.theora/config/<provider>-auth.json` (0600, temp+rename). 공통 필드 `provider`, `access_token`, `refresh_token`, `expires_at`(RFC3339). codex는 `id_token`·`account_id`를 더 갖는다 (§8.1). claude는 `user_agent`와 선택적 `account_id`를, xai는 `id_token`·`account_id`를 더 갖는다 (§17.12). `provider`가 빈 기존 파일은 codex로 읽는다. `account_id`는 codex에만, `user_agent`는 claude에만 필수다. 기존 자체 자격 파일은 그대로 쓴다. claude는 `{"provider":"claude","api_key":"…"}` 키 계정도 허용하며 이때 OAuth 토큰·만료·`user_agent`는 필요 없고 다른 provider의 키나 `api_key`와 `access_token`의 동시는 거부한다.
 
+Claude API 키 계정은 선택적 `workspace_id`를 저장한다. 조직 범위의 identity-linked 키는 Claude Console의 Workspaces에서 확인한 `wrkspc_…` ID가 필요하다. 값이 있으면 등록 확인·모델 목록·Messages 요청에 `anthropic-workspace-id`를 보낸다. 특정 워크스페이스에 속한 기존 키는 생략할 수 있다. 계정 중복은 API 키와 워크스페이스 ID의 쌍으로 판별한다. [공식 인증 문서](https://platform.claude.com/docs/en/manage-claude/authentication#select-a-workspace).
+
 **로그인 `theora login --provider claude`.** §17.12의 PKCE로 브라우저 승인·JSON token 교환을 한다. `account_id`는 응답의 `account.uuid`(없으면 빈 값), `user_agent`는 GitHub 최신 CLI 버전과 바닥 버전 중 큰 값이다. GitHub 실패는 로그인을 막지 않는다.
 
 **로그인 `theora login --provider xai`.** §17.12의 device flow로 URL과 코드를 표시하고 token endpoint를 polling한다. `account_id`는 `id_token` payload의 `sub`이며 서명 검증 없이 추출만 한다. CLI 설치나 기존 CLI 자격은 필요 없다.

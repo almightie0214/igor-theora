@@ -3,9 +3,9 @@ package main
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 	"unicode"
@@ -83,9 +83,12 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 	}
 }
 
-// providerKey verifies only status, never includes the response body or key in errors.
+// providerKey validates access before saving; upstream bodies never reach the UI.
 func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleRow, int, error) {
-	var input struct{ Provider, Key string }
+	var input struct {
+		Provider, Key string
+		WorkspaceID   string `json:"workspace_id"`
+	}
 	if decodeConsole(data, &input) != nil || input.Provider != "claude" {
 		return nil, 400, errors.New("claude API 키 요청 형식 오류")
 	}
@@ -93,6 +96,10 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleR
 	n := utf8.RuneCountInString(input.Key)
 	if n < 20 || n > 512 || strings.IndexFunc(input.Key, unicode.IsSpace) >= 0 {
 		return nil, 400, errors.New("API 키 형식 오류")
+	}
+	input.WorkspaceID = strings.TrimSpace(input.WorkspaceID)
+	if input.WorkspaceID != "" && !regexp.MustCompile(`^wrkspc_[A-Za-z0-9]+$`).MatchString(input.WorkspaceID) {
+		return nil, 400, errors.New("워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -102,22 +109,26 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleR
 	}
 	req.Header.Set("x-api-key", input.Key)
 	req.Header.Set("anthropic-version", "2023-06-01")
+	if input.WorkspaceID != "" {
+		req.Header.Set("anthropic-workspace-id", input.WorkspaceID)
+	}
 	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, 502, errors.New("Claude 연결 실패")
 	}
-	resp.Body.Close()
-	switch resp.StatusCode {
-	case 200:
-	case 401, 403:
-		return nil, 400, errors.New("키가 거부됐습니다")
-	default:
-		return nil, 502, fmt.Errorf("Claude 키 확인 실패 (HTTP %d)", resp.StatusCode)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		status, err := claudeKeyRejection(resp)
+		return nil, status, err
 	}
 	c.mu.Lock()
 	err = addAccount(ctx, "claude", c.project, func(_ context.Context, temp string) error {
-		return writeConfigJSON(filepath.Dir(temp), filepath.Base(temp), map[string]string{"provider": "claude", "api_key": input.Key})
+		fields := map[string]string{"provider": "claude", "api_key": input.Key}
+		if input.WorkspaceID != "" {
+			fields["workspace_id"] = input.WorkspaceID
+		}
+		return writeConfigJSON(filepath.Dir(temp), filepath.Base(temp), fields)
 	})
 	c.mu.Unlock()
 	if err != nil {

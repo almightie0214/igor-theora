@@ -2045,7 +2045,7 @@ async function sendAction(action,button) {
  if(action==='judge-key'){const key=$('judge-key-input').value;$('judge-key-input').value='';return post('/judge/key',{key});}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
  if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
- if(action==='provider-key'){const key=$('claude-key-input').value;$('claude-key-input').value='';return post('/provider/key',{provider:'claude',key});}
+ if(action==='provider-key'){const key=$('claude-key-input').value,workspace_id=$('claude-workspace-input').value.trim();$('claude-key-input').value='';return post('/provider/key',{provider:'claude',key,workspace_id});}
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }
