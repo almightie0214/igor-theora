@@ -26,6 +26,7 @@ type Options struct {
 	ChangedFiles []string
 	Packages     []string // Always added after affected selection; ignored by All.
 	All          bool
+	LowIntegrity bool // Windows Low token; other platforms reject execution.
 	Stdin        string
 	Observe      func(Progress)
 }
@@ -264,7 +265,7 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	// Bound pipe draining if a descendant keeps inherited output handles open.
 	cmd.WaitDelay = time.Second
-	closeGroup, err := startProcess(ctx, cmd)
+	closeGroup, err := startProcess(ctx, cmd, opts.LowIntegrity)
 	if err == nil {
 		err = cmd.Wait()
 		err = errors.Join(err, closeGroup())
