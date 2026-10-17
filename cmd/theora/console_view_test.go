@@ -354,7 +354,12 @@ type consoleStreamEnd struct {
 	cancel context.CancelFunc
 }
 
-func (w consoleStreamEnd) Flush() { w.ResponseRecorder.Flush(); w.cancel() }
+func (w consoleStreamEnd) Flush() {
+	w.ResponseRecorder.Flush()
+	if strings.Contains(w.Body.String(), "event: changed\ndata:\n\n") {
+		w.cancel()
+	}
+}
 
 func checkQuotaChangedPath(t *testing.T, h http.Handler, c *consoleControl) {
 	ctx, cancel := context.WithCancel(context.Background())
