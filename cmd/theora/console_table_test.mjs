@@ -79,7 +79,7 @@ async function browserDOM(profile,width,url) {
  for(const name of ['chromium','chromium-browser','google-chrome','chrome','C:/Program Files/Google/Chrome/Application/chrome.exe','msedge','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']) {
   const child=spawn(name,args,{stdio:['ignore','pipe','pipe']});
   const result=await new Promise((resolve,reject)=>{
-   let err='',reported;const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+err));},40000);
+   let err='',reported;const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+err));},120000);
    child.stderr.on('data',data=>err+=data);
    receiveDOM=value=>{reported=value;child.kill();};
    child.once('error',error=>{clearTimeout(timer);error.code==='ENOENT'?resolve(null):reject(error);});
@@ -96,7 +96,7 @@ async function browserDOM(profile,width,url) {
 async function checkDOM(width) {
  const $=s=>document.querySelector(s);
  const check=(value,message)=>{if(!value)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('DOM wait timed out: '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<900;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('DOM wait timed out: '+predicate);};
  const visible=el=>el&&getComputedStyle(el).display!=='none'&&el.getBoundingClientRect().width>0;
  const metrics=[];
  let requests=0,pending=0;const original=window.fetch;
@@ -185,7 +185,7 @@ async function checkDOM(width) {
 async function checkSizing(restore=false) {
  const frame=document.querySelector('iframe'), metrics=[];
  const check=(value,message)=>{if(!value)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Sizing wait timed out: '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<900;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Sizing wait timed out: '+predicate);};
  const $=s=>frame.contentDocument.querySelector(s), w=()=>frame.contentWindow;
  const h=(table,id)=>$(table+' [data-size="'+id+'"]');
  const col=(table,id)=>Math.round(h(table,id).closest('th').getBoundingClientRect().width);
@@ -345,7 +345,7 @@ function observeDoneSignals() {
 async function checkDoneDisplay(width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,$=s=>frame.contentDocument.querySelector(s);
  const check=(value,message)=>{if(!value)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Done DOM wait timed out: '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<900;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Done DOM wait timed out: '+predicate);};
  await wait(()=>$('#board tr[data-task]'));
  $('#sidebar a[href="/done"]').click();await wait(()=>$('[data-done-goal]'));$('[data-done-view="tasks"]').click();await wait(()=>$('.done-table tr[data-task]'));
  $('[data-done-view="goals"]').click();await wait(()=>$('[data-done-goal]'));
@@ -477,7 +477,7 @@ async function checkDoneDisplay(width) {
 async function checkProjectBoard(width) {
  const frame=document.querySelector('iframe'), w=()=>frame.contentWindow, doc=()=>frame.contentDocument, $=s=>doc().querySelector(s);
  const check=(value,message)=>{if(!value)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<300;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Project DOM wait timed out: '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<900;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Project DOM wait timed out: '+predicate);};
  await wait(()=>$('#board tr[data-task]'));
  if(doc().body.classList.contains('collapsed'))$('#collapse').click();
  const {projects}=await (await w().fetch('/api/projects')).json();

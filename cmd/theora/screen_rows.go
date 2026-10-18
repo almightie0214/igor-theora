@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"reflect"
 	"slices"
 	"strings"
@@ -244,14 +245,7 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 		return view, err
 	}
 	if src.source.Current {
-		var data consoleData
-		for attempt := 0; attempt < 3; attempt++ {
-			data, err = consoleSnapshot(ctx, s, src.source.Path)
-			if !errors.Is(err, store.ErrExecutionGeneration) {
-				break
-			}
-		}
-		view.data = consoleRow{"project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}
+		view.data, err = src.currentSnapshot(ctx, s)
 	} else {
 		var goals, tasks []consoleRow
 		var execution consoleRow
@@ -261,6 +255,26 @@ func (src *screenSource) snapshot(ctx context.Context, last screenView, tables [
 		view.data = consoleRow{"goals": goals, "tasks": tasks, "counts": data.Counts, "execution": execution}
 	}
 	return view, err
+}
+
+func (src *screenSource) currentSnapshot(ctx context.Context, s *store.Store) (consoleRow, error) {
+	for attempt := 0; attempt < 3; attempt++ {
+		data, err := consoleSnapshot(ctx, s, src.source.Path)
+		if errors.Is(err, store.ErrExecutionGeneration) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		tasks := make([]consoleRow, 0, len(data.allTasks))
+		for _, task := range data.allTasks {
+			row := maps.Clone(task)
+			row["project"] = src.source.ID
+			tasks = append(tasks, row)
+		}
+		return consoleRow{"goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
+	}
+	return nil, store.ErrExecutionGeneration
 }
 
 func screenMergeRuns(old, next []store.Run) []store.Run {
@@ -293,7 +307,7 @@ func screenRows(old, next consoleRow) consoleRow {
 		if reflect.DeepEqual(old[key], value) {
 			continue
 		}
-		if slices.Contains([]string{"goals", "tasks", "graph_tasks"}, key) {
+		if slices.Contains([]string{"goals", "tasks", "graph_tasks", "goal_tasks"}, key) {
 			changed, gone := screenRowDiff(old[key], value)
 			if len(changed) > 0 {
 				delta[key] = changed

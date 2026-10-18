@@ -185,7 +185,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  const progress=new Map();
  let stream=null,choiceState=null;
- let progressTimer=null,logTimer=null,progressValid=()=>false,engineState='stopped';
+ let progressTimer=null,progressValid=()=>false,engineState='stopped';
  const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
@@ -234,7 +234,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const leaving=new MutationObserver(()=>{if(!thread.isConnected)readingClose();});
   leaving.observe(root,{childList:true});
   thread.addEventListener('scroll',scroll);thread.addEventListener('load',adjust,true);
-  readingClose=()=>{sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);clearInterval(logTimer);progressTimer=null;logTimer=null;readingThread=null;reading=null;};
+  readingClose=()=>{sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);progressTimer=null;readingThread=null;reading=null;};
  }
  function paintContext() {
   const node=$('design-context');if(!node)return;
@@ -344,7 +344,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(!p||p.runID!==t.run_id) {
     const node=document.createElement('div');node.className='design-progress';
     node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
-    p={node,runID:t.run_id,after:0,open:false,busy:false,loaded:false,final:false,calls:new Map(),activity:'시작하는 중'};
+    p={node,runID:t.run_id,after:0,open:false,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
     progress.set(t.id,p);
     if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
      p.open=!p.open;node.querySelector('button').setAttribute('aria-expanded',String(p.open));
@@ -355,9 +355,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     });
    }
    const pending=!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery);
-   if((p.pending&&!pending)||t.stopping)p.final=true;
    p.pending=pending;p.turn=t;if(slot)slot.replaceWith(p.node);paintProgress(p);
-   if(pending||p.final||(!p.loaded&&p.runID))loadProgress(t.id,p);
+   if(!p.loaded&&p.runID)loadProgress(t.id,p);
   }
   progressClocks();
  }
@@ -395,43 +394,53 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const path=['read_file','list_dir','search'].includes(e.label)?' · '+Array.from(e.text||'').slice(0,60).join(''):'';
   return (labels[e.label]||e.label+' 실행 중')+path;
  }
- async function loadProgress(id,p) {
-  if(!p.runID||p.busy||!progressValid())return;
-  p.busy=true;
-  try {
-   const runs=await get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after);
-   if(!progressValid()||progress.get(id)!==p)return;
-   for(const run of runs)await confirmInput(p,run.events);
-   if(!progressValid()||progress.get(id)!==p)return;
+ function loadProgress(id,p,fresh=false) {
+  if(!p.runID||!progressValid())return;
+  if(p.busy&&!fresh)return p.queue;
+  p.busy++;
+  return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after)).finally(()=>{p.busy--;});
+ }
+ function progressTask(id,p,read) {
+  // A same-chat detail read may advance its draw serial while this run is live.
+  const valid=()=>p.node.isConnected&&location.pathname==='/design/'+chatID&&progress.get(id)===p;
+  p.queue=p.queue.then(async()=>{
+   if(!valid())return;
+   const runs=await read();
+   if(!valid())return;
+   for(const run of runs)await confirmInput(p,run.events.filter(e=>e.seq>p.after));
+   if(!valid())return;
    changeReading(()=>{
-   const log=p.node.querySelector('.design-progress-log');
-   for(const run of runs) {
-    progressActivity(p,run.events);
-    p.after=Math.max(p.after,drawLogRun(log.querySelector('section'),run,'theora-designer/designer'));
-    // A stopped turn can still have an open run during cleanup.
-    p.final=run.open;
-   }
-   log.querySelector('.error-text').hidden=true;p.loaded=true;
-   paintProgress(p);paintQueue(document);
+    const log=p.node.querySelector('.design-progress-log');
+    for(const run of runs) {
+     const events=run.events.filter(e=>e.seq>p.after);
+     progressActivity(p,events);
+     p.after=Math.max(p.after,drawLogRun(log.querySelector('section'),{...run,events},'theora-designer/designer'));
+    }
+    log.querySelector('.error-text').hidden=true;p.loaded=true;
+    paintProgress(p);paintQueue(document);
    });
-  }catch(error){
-   if(!error.cancelled && progressValid()&&progress.get(id)===p)changeReading(()=>{const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;});
-  }finally{p.busy=false;progressClocks();}
+  }).catch(error=>{
+   if(!error.cancelled&&valid())changeReading(()=>{const line=p.node.querySelector('.error-text');line.textContent='로그를 불러오지 못했습니다: '+error.message;line.hidden=false;});
+  });
+  return p.queue;
+ }
+ function log(message) {
+  if(message.goal!=='theora-designer'||message.task!=='designer')return;
+  return Promise.all([...progress].map(([id,p])=>{
+   const runs=message.runs.filter(run=>run.run===p.runID);
+   if(runs.length)return progressTask(id,p,()=>runs);
+  }));
+ }
+ function refreshLogs() {
+  return Promise.all([...progress].map(([id,p])=>loadProgress(id,p,true)));
  }
  function progressClocks() {
-  const active=progressValid(),pending=active&&[...progress.values()].some(p=>p.pending);
-  const needsLog=p=>p.runID&&(p.pending||p.final||(p.open&&!p.loaded));
-  const logs=active&&[...progress.values()].some(needsLog);
+  const pending=progressValid()&&[...progress.values()].some(p=>p.pending);
   if(!pending){clearInterval(progressTimer);progressTimer=null;}
-  if(!logs){clearInterval(logTimer);logTimer=null;}
   if(pending&&!progressTimer)progressTimer=setInterval(()=>{
    if(!progressValid()){progressClocks();return;}
    for(const p of progress.values())if(p.pending)paintProgress(p);
   },1000);
-  if(logs&&!logTimer)logTimer=setInterval(()=>{
-   if(!progressValid()){progressClocks();return;}
-   for(const [id,p] of progress)if(needsLog(p))loadProgress(id,p);
-  },2000);
  }
  function closeStream() {
   if(!stream)return;
@@ -914,5 +923,5 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   } catch(error){if(currentEditor(e)){fileError=accepted?'메시지는 수용됨 · 저장 상태를 다시 불러오세요':'전송 결과 미확인 · 같은 요청을 재전송하세요';paintFiles();fail(error);}}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
  }
- return {draw};
+ return {draw,log,refreshLogs};
 }

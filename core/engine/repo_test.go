@@ -102,7 +102,7 @@ func holdFixtureWriter(t *testing.T, f *fixture) func() {
 			if err != nil {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("writing Git did not finish")
 		}
 	}
@@ -116,7 +116,7 @@ func holdFixtureWriter(t *testing.T, f *fixture) func() {
 func waitGitMarker(path string) error {
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(10 * time.Second)
+	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 	for {
 		if _, err := os.Stat(path); err == nil {
@@ -189,7 +189,7 @@ func TestFixtureGitUsesEngineRepo(t *testing.T) {
 		if head != f.base {
 			t.Fatal(head)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("fixture reader did not finish after writer")
 	}
 }

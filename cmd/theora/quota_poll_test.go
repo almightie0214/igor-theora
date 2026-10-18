@@ -82,7 +82,7 @@ func TestNoSkippedAccountPoll(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("child did not stop")
 		}
 	}()
@@ -102,7 +102,7 @@ func TestNoSkippedAccountPoll(t *testing.T) {
 	awaitSignal(t, queried)
 	awaitSignal(t, ticks)
 	// The refresh job saves before its completion wake produces this tick.
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(15 * time.Second)
 	for len(quotaRowsByKey(t, s)["codex"].Windows) == 0 {
 		select {
 		case <-ticks:

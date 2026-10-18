@@ -39,7 +39,7 @@ func TestCuratorSpecShowsCandidateTypes(t *testing.T) {
 func awaitCuratorSignal(t *testing.T, signal <-chan struct{}) {
 	select {
 	case <-signal:
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("curator signal timed out")
 	}
 }

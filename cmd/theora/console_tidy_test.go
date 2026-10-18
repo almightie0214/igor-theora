@@ -46,9 +46,7 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
 	requireConsoleSequence(t, wait,
 		"state.enginePending={action,target,button,sent:false,child:0,until:Date.now()+(action==='run-halt'?60000:30000)}",
-		"let busy=false;", "state.engineTimer=setInterval(async()=>{", "if(!state.enginePending)return;",
-		"if(Date.now()>=state.enginePending.until){header(state.snapshot);return;}",
-		"if(busy)return;", "busy=true;", "try{await refresh();}finally{busy=false;}", "},1000)", "header(state.snapshot)")
+		"state.engineTimer=setTimeout", "if(state.enginePending)header(state.snapshot)", "header(state.snapshot)")
 	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
 	requireConsoleSequence(t, header, "engineProgress(d)", "const pending=state.enginePending", "const action=pending?.action", "const label=", "disabled aria-busy=\"true\"", "V.actionButton(label,action,attrs)")
 	requireConsoleText(t, header, "'시작 중…'", "'종료 중…'", "'긴급종료 중…'")
@@ -63,8 +61,8 @@ func TestConsoleEngineActionWaits(t *testing.T) {
 		t.Fatal("success notification remains")
 	}
 	refresh := consoleTextSection(t, js, "async function refresh(", "function revealDetail(")
-	requireConsoleSequence(t, refresh, "get('/api/snapshot')", "if (serial!==state.serial) return;", "state.snapshot=snapshot", "header(snapshot)")
-	requireConsoleText(t, js, "events.addEventListener('engine',refreshSignal)", "events.addEventListener('changed',refreshSignal)")
+	requireConsoleSequence(t, refresh, "if(!state.snapshot)return", "await readPanels(null,true)")
+	requireConsoleText(t, js, "base:screenBase,rows:screenRows,log:screenLog,tables:readPanels")
 }
 
 func TestConsoleAccountQuotaColumns(t *testing.T) {
@@ -74,7 +72,7 @@ func TestConsoleAccountQuotaColumns(t *testing.T) {
 	initial := consoleTextSection(t, js, "const state =", "let route, routeTask, home, screen;")
 	requireConsoleText(t, initial, "usage:'goal'")
 	requireConsoleText(t, js, "'/usage':'usage'", "'/usage-view':'usage'", "state.usage=tab.dataset.usage", "get('/api/usage?by='+by)", "V.usageSummary(data.total)",
-		"V.quotaCells(q,state.settings?.credits)", "row.querySelector('.quota-use').innerHTML=V.quotaCells", "accountQuotas();roleBadges();")
+		"V.quotaCells(q,state.settings?.credits)", "row.querySelector('.quota-use').innerHTML=V.quotaCells", "accountQuotas();quotaProgress();roleBadges();")
 	requireConsoleSequence(t, js, "if(state.models)state.settings.models=state.models;", "$('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');", "accountQuotas();")
 	views := servedConsoleText(t, h, "/static/views.js")
 	requireConsoleText(t, views, "<th>계정</th><th>사용량</th><th>상세</th><th>동작</th>", `</td><td class="quota-use"></td><td class="account-detail">`, `colspan="4"`, `<div class="provider-scroll">`, `tbody data-provider=`)

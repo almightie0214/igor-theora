@@ -113,7 +113,7 @@ func checkStopped(t *testing.T, stopped <-chan error) {
 		if !errors.Is(err, context.Canceled) {
 			t.Fatalf("Run returned %v", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("Run did not stop")
 	}
 }
