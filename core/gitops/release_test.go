@@ -8,8 +8,8 @@ import (
 	"testing"
 )
 
-func checkGitRecord(t *testing.T, result CommandResult, args ...string) {
-	if result.ExitCode != 0 || len(result.Argv) < len(args)+1 || result.Argv[0] != "git" || !reflect.DeepEqual(result.Argv[len(result.Argv)-len(args):], args) {
+func checkGitRecord(t *testing.T, executable string, result CommandResult, args ...string) {
+	if result.ExitCode != 0 || len(result.Argv) < len(args)+1 || result.Argv[0] != executable || !reflect.DeepEqual(result.Argv[len(result.Argv)-len(args):], args) {
 		t.Fatalf("command record: %+v, want suffix %v", result, args)
 	}
 }
@@ -35,7 +35,7 @@ func TestGitFetchMergeBaseRevList(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		checkGitRecord(t, result, "fetch", "--", "origin", branch)
+		checkGitRecord(t, r.executable, result, "fetch", "--", "origin", branch)
 	}
 	if got := gitTest(t, clone, "rev-parse", "origin/main"); got != head {
 		t.Fatal(got, head)

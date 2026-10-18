@@ -26,6 +26,8 @@ DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·prov
 
 ## core/gitops
 
+- GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. — DESIGN §17.41
+
 ## core/graph
 
 ## core/policy
