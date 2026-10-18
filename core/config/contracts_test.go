@@ -1,0 +1,493 @@
+package config
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestConfigParsing(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"ParseMatchesLoad", checkParseMatchesLoad},
+		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
+		{"ParseGate", checkParseGate},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestContextWindow(t *testing.T) {
+	cases := []struct {
+		name, provider, model     string
+		configured, catalog, want int
+		source                    string
+	}{
+		{"config", "codex", "gpt-6.1-sol", 123, 872000, 123, "config"},
+		{"catalog", "codex", "gpt-6.1-sol", 0, 872000, 872000, "catalog"},
+		{"catalog-unknown", "codex", "new-model", 0, 456, 456, "catalog"},
+		{"gpt", "codex", "gpt-6.1-sol", 0, 0, 1050000, "table"},
+		{"grok", "xai", "grok-4.7", 0, 0, 500000, "table"},
+		{"opus", "claude", "claude-opus-4-6", 0, 0, 1000000, "table"},
+		{"opus-prefix", "claude", "claude-opus-future", 0, 0, 1000000, "table"},
+		{"negative-catalog", "codex", "gpt-6.1-sol", 0, -1, 1050000, "table"},
+		{"unknown", "codex", "new-model", 0, 0, 0, ""},
+		{"catalog-xai", "xai", "new-model", 0, 456, 456, "catalog"},
+		{"not-prefix", "claude", "not-claude-opus-4-6", 0, 0, 0, ""},
+		{"not-exact", "codex", "gpt-6.1-sol-extra", 0, 0, 0, ""},
+		{"negative-config", "codex", "gpt-6.1-sol", -1, 872000, 0, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			role := Role{Provider: tc.provider, Model: tc.model, ContextTokens: tc.configured}
+			got, source, err := ResolveContextTokens("reviewer", role, map[string]int{tc.model: tc.catalog})
+			if got != tc.want || source != tc.source || (err != nil) != (tc.want == 0) {
+				t.Fatalf("resolution = %d, %q, %v; want %d, %q", got, source, err, tc.want, tc.source)
+			}
+		})
+	}
+	path := filepath.Join(t.TempDir(), "theora.json")
+	data := `{"roles":{"reviewer":{"model":"unknown-model","context_tokens":0}}}`
+	if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("unknown model rejected at load: %v", err)
+	}
+	_, _, err = ResolveContextTokens("reviewer", cfg.Roles.Reviewer, nil)
+	if err == nil || err.Error() != "모델 unknown-model의 context_tokens를 roles.reviewer에 적어라" {
+		t.Fatalf("unknown model resolution error: %v", err)
+	}
+	cfg.Roles.Reviewer.ContextTokens = 1000
+	if err := Save(path, cfg); err != nil {
+		t.Fatal(err)
+	}
+	got, err := Load(path)
+	if err != nil || got.Roles.Reviewer.ContextTokens != 1000 {
+		t.Fatalf("context_tokens round trip: %#v, %v", got, err)
+	}
+}
+
+func TestConfigWrites(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"SaveRolesKeepsOtherKeys", checkSaveRolesKeepsOtherKeys},
+		{"SaveRolesConcurrentRevision", checkSaveRolesConcurrentRevision},
+		{"SaveRolesRevisionConflict", checkSaveRolesRevisionConflict},
+		{"SaveRolesInvalidLeavesFile", checkSaveRolesInvalidLeavesFile},
+		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
+		{"SaveRetro", checkSaveRetro},
+		{"ShownModelsConfig", checkShownModelsConfig},
+		{"AssistantSave", checkAssistantSave},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestHarnessConfiguration(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"ConfigHarnessContractValues", checkConfigHarnessContractValues},
+		{"ConfigSharedPathsDefault", checkConfigSharedPathsDefault},
+		{"ConfigSharedPathsRejectsInvalid", checkConfigSharedPathsRejectsInvalid},
+		{"LoadMCP", checkLoadMCP},
+		{"AssistantConfig", checkAssistantConfig},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func assistantInvalidValues() []Assistant {
+	folder := filepath.Join(os.TempDir(), "AssistantFolder")
+	var values []Assistant
+	for _, edit := range []func(*Assistant){
+		func(a *Assistant) { a.Mode = "other" },
+		func(a *Assistant) { a.Folders = []string{"relative"} },
+		func(a *Assistant) { a.Folders = []string{folder, folder} },
+		func(a *Assistant) { a.Folders = []string{folder, strings.ToUpper(folder)} },
+		func(a *Assistant) { a.Folders = []string{folder, filepath.Join(folder, "child", "..")} },
+		func(a *Assistant) { a.DetectThreshold = 0 },
+		func(a *Assistant) { a.DetectThreshold = -0.1 },
+		func(a *Assistant) { a.DetectThreshold = 1.1 },
+		func(a *Assistant) { a.Rules[0].Target = nil },
+		func(a *Assistant) { a.Rules[0].Target = []string{""} },
+		func(a *Assistant) { a.Rules[0].Target = []string{"cmd", "\x00"} },
+		func(a *Assistant) { a.Rules[0].Kind = "write" },
+		func(a *Assistant) { a.Rules[0].Action = "other" },
+		func(a *Assistant) {
+			a.Rules[0] = AssistantRule{Kind: "send", Target: []string{"mail"}, Outside: true, Action: "allow"}
+		},
+		func(a *Assistant) {
+			a.Rules[0] = AssistantRule{Kind: "send", Target: []string{"mail", "send"}, Action: "ask"}
+		},
+		func(a *Assistant) { a.Rules[0] = AssistantRule{Kind: "send", Target: []string{""}, Action: "deny"} },
+	} {
+		a := DefaultAssistant()
+		edit(a)
+		values = append(values, *a)
+	}
+	return values
+}
+
+func checkAssistantConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	cfg, err := Parse(path, []byte(`{}`))
+	if err != nil || cfg.Assistant != nil || Default("", "").Assistant != nil {
+		t.Fatalf("absent assistant: %#v, %v", cfg.Assistant, err)
+	}
+	for i, a := range assistantInvalidValues() {
+		t.Run(fmt.Sprint(i), func(t *testing.T) {
+			data, err := json.Marshal(map[string]any{"assistant": a})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Parse(path, data); err == nil {
+				t.Fatalf("accepted invalid assistant: %s", data)
+			}
+		})
+	}
+	for _, raw := range []string{`null`, `{}`, `{"mode":"sandbox","detect_threshold":0.8,"unknown":1}`} {
+		if _, err := Parse(path, []byte(`{"assistant":`+raw+`}`)); err == nil {
+			t.Fatalf("accepted %s", raw)
+		}
+	}
+	for _, mode := range []string{"sandbox", "unrestricted"} {
+		for _, threshold := range []float64{0.01, 0.8, 1} {
+			a := DefaultAssistant()
+			a.Mode, a.DetectThreshold = mode, threshold
+			a.Folders = []string{filepath.Join(t.TempDir(), "folder")}
+			a.Rules = append(a.Rules, AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "deny"})
+			data, err := json.Marshal(map[string]any{"assistant": a})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Parse(path, data)
+			if err != nil || !reflect.DeepEqual(cfg.Assistant, a) {
+				t.Fatalf("valid assistant: %#v, %v", cfg.Assistant, err)
+			}
+		}
+	}
+}
+
+func assistantFile(t *testing.T) (string, []byte) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	data := []byte(`{
+ "roles": { "implementer": {"model":"custom"} },
+ "limits": { "max_parallel_tasks":2, "max_attempts": 7 },
+ "tools": { "run_allow": [["go", "test"]] },
+ "models": { "shown": ["codex:custom"] }
+}`)
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return path, data
+}
+
+func assistantData(t *testing.T, path string) []byte {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func loadAssistant(t *testing.T, path string) *Assistant {
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return cfg.Assistant
+}
+
+func checkAssistantFields(t *testing.T, original, data []byte) {
+	var before, after map[string]json.RawMessage
+	if err := json.Unmarshal(original, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &after); err != nil {
+		t.Fatal(err)
+	}
+	delete(before, "assistant")
+	delete(after, "assistant")
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("other raw fields changed: %s", data)
+	}
+}
+
+func checkAssistantSave(t *testing.T) {
+	path, original := assistantFile(t)
+	folder := filepath.Join(t.TempDir(), "writable")
+	calls := 0
+	after := func(old, next *Assistant) error {
+		calls++
+		if old != nil || !reflect.DeepEqual(next.Rules, DefaultAssistant().Rules) || next.Mode != "sandbox" || next.DetectThreshold != 0.8 || !reflect.DeepEqual(next.Folders, []string{folder}) {
+			return fmt.Errorf("unexpected enable callback: %#v -> %#v", old, next)
+		}
+		if !reflect.DeepEqual(loadAssistant(t, path), next) {
+			return fmt.Errorf("callback preceded publication")
+		}
+		return nil
+	}
+	if err := SaveAssistantSettings(path, true, "sandbox", []string{folder}, 0.8, after); err != nil {
+		t.Fatal(err)
+	}
+	if calls != 1 {
+		t.Fatalf("callback calls = %d", calls)
+	}
+	checkAssistantFields(t, original, assistantData(t, path))
+	testAssistantSavedRules(t, path, original)
+	if err := SaveAssistantSettings(path, false, "", nil, 0, func(old, next *Assistant) error {
+		calls++
+		if old == nil || old.Mode != "unrestricted" || next != nil {
+			return fmt.Errorf("unexpected disable callback: %#v -> %#v", old, next)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	data := assistantData(t, path)
+	checkAssistantFields(t, original, data)
+	if calls != 2 || loadAssistant(t, path) != nil || strings.Contains(string(data), `"assistant"`) {
+		t.Fatalf("disable retained key or callback count: %s, %d", data, calls)
+	}
+}
+
+func testAssistantSavedRules(t *testing.T, path string, original []byte) {
+	rule := AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "allow"}
+	for i := 0; i < 2; i++ {
+		if err := AddAssistantRule(path, rule); err != nil {
+			t.Fatal(err)
+		}
+		checkAssistantFields(t, original, assistantData(t, path))
+	}
+	if a := loadAssistant(t, path); len(a.Rules) != 3 || !reflect.DeepEqual(a.Rules[2], rule) {
+		t.Fatalf("duplicate rule or wrong target: %#v", a)
+	}
+	if err := SaveAssistantSettings(path, true, "unrestricted", nil, 1, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a := loadAssistant(t, path); len(a.Rules) != 3 || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 {
+		t.Fatalf("settings lost rules or were not updated: %#v", a)
+	}
+	checkAssistantFields(t, original, assistantData(t, path))
+	if err := DeleteAssistantRule(path, rule); err != nil {
+		t.Fatal(err)
+	}
+	checkAssistantFields(t, original, assistantData(t, path))
+	if a := loadAssistant(t, path); !reflect.DeepEqual(a.Rules, DefaultAssistant().Rules) {
+		t.Fatal("wrong rule deleted", a)
+	}
+}
+
+func checkConfigHarnessContractValues(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	for _, value := range []string{DefaultHarness(), "", filepath.Join(t.TempDir(), "custom.md")} {
+		data, err := json.Marshal(map[string]any{"project": map[string]string{"harness_contract": value}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Parse(path, data)
+		if err != nil || cfg.Project.HarnessContract != value {
+			t.Fatalf("parse=%+v err=%v", cfg.Project, err)
+		}
+		if err := Save(path, cfg); err != nil {
+			t.Fatal(err)
+		}
+		got, err := Load(path)
+		if err != nil || got.Project.HarnessContract != value {
+			t.Fatalf("load=%+v err=%v", got.Project, err)
+		}
+	}
+	cfg, err := Parse(path, []byte(`{}`))
+	if err != nil || cfg.Project.HarnessContract != DefaultHarness() {
+		t.Fatalf("omitted harness=%+v err=%v", cfg.Project, err)
+	}
+}
+
+func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	for _, data := range []string{`{}`, `{"limits":{"max_attempts":3}}`} {
+		got, err := Parse(path, []byte(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		roles, err := filepath.Abs(filepath.Join("..", "..", "roles"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := Default(root, roles)
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("defaults for %s = %#v, %v", data, got, err)
+		}
+	}
+	invalid := []string{
+		`{"roles":{"reviewer":{"provider": "openai"}}}`, `{"roles":{"implementer":{"provider": "openai"}}}`,
+		`{"roles":{"implementer":{"provider":""}}}`, `{"roles":{"reviewer":{"provider":null}}}`,
+		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
+		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
+		`{"roles":{"implementer":{"context_tokens":-1}}}`, `{"limits":{"no_progress_window":0}}`,
+		`{"gate":{"timeout":"never"}}`, `{"gate":{"timeout":30}}`,
+		`{"gate":{"timeout":"0s"}}`, `{"tools":{"run_timeout":"-1s"}}`,
+		`{"limits":{"max_run_duration":"0s"}}`, `{"limits":{"tick_interval":"0s"}}`,
+		`{"limits":{"dirty_poll_interval":"0s"}}`, `{"limits":{"dirty_wait_limit":"0s"}}`,
+		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
+		`{"limits":{"provider_backoff_initial":"31m"}}`,
+		`{"project":{"path":"relative"}}`, `{"project":{"role_contracts":"roles"}}`,
+		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
+		`{"project":{"branch":""}}`, `{"gate":{"commands":[]}}`,
+		`{"gate":{"commands":[[]]}}`, `{"gate":{"commands":[[""]]}}`,
+		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
+		`{"gate":{"commands":[["go","\u0000"]]}}`, `{"tools":{"run_allow":[["git","\u0000"]]}}`,
+		`null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
+		`{"roles":{"implementer":{"model":null}}}`, `{"gate":{"commands":null}}`,
+		`{"gate":{"commands":[["go",null]]}}`, `{} {}`, `{"project":`,
+	}
+	for _, data := range invalid {
+		t.Run(data, func(t *testing.T) {
+			if _, err := Parse(path, []byte(data)); err == nil {
+				t.Fatalf("Parse(%s) succeeded", data)
+			}
+		})
+	}
+}
+
+func checkParseGate(t *testing.T) {
+	for _, tc := range []struct {
+		name, data string
+		want       Gate
+	}{
+		{"explicit timeout", `{"commands":[["go","build","./..."],["go","test","./...","-count=1"]],"timeout":"7m"}`, Gate{Commands: [][]string{{"go", "build", "./..."}, {"go", "test", "./...", "-count=1"}}, Timeout: Duration(7 * time.Minute)}},
+		{"affected", `{"affected":["go","run","./cmd/affected"],"commands":[["go","test","{affected}"]]}`, Gate{Affected: []string{"go", "run", "./cmd/affected"}, Commands: [][]string{{"go", "test", "{affected}"}}, Timeout: Duration(30 * time.Minute)}},
+		{"default timeout", `{"commands":[["go","test","./..."]]}`, Gate{Commands: [][]string{{"go", "test", "./..."}}, Timeout: Duration(30 * time.Minute)}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ParseGate([]byte(tc.data))
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("ParseGate = %#v, %v; want %#v", got, err, tc.want)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, data string }{
+		{"missing commands", `{}`},
+		{"placeholder without selector", `{"commands":[["go","test","{affected}"]]}`},
+		{"empty selector", `{"affected":[],"commands":[["go"]]}`},
+		{"blank selector", `{"affected":[" "],"commands":[["go"]]}`},
+		{"null selector", `{"affected":null,"commands":[["go"]]}`},
+		{"NUL selector", `{"affected":["go","\u0000"],"commands":[["go"]]}`},
+		{"empty commands", `{"commands":[]}`},
+		{"empty argv", `{"commands":[[]]}`},
+		{"empty second argv", `{"commands":[["go"],[]]}`},
+		{"empty executable", `{"commands":[[""]]}`},
+		{"blank executable", `{"commands":[[" "]]}`},
+		{"unknown key", `{"commands":[["go"]],"unknown":1}`},
+		{"NUL argument", `{"commands":[["go","\u0000"]]}`},
+		{"null commands", `{"commands":null}`},
+		{"null argv", `{"commands":[null]}`},
+		{"null argument", `{"commands":[["go",null]]}`},
+		{"null timeout", `{"commands":[["go"]],"timeout":null}`},
+		{"invalid timeout", `{"commands":[["go"]],"timeout":"never"}`},
+		{"numeric timeout", `{"commands":[["go"]],"timeout":30}`},
+		{"zero timeout", `{"commands":[["go"]],"timeout":"0s"}`},
+		{"negative timeout", `{"commands":[["go"]],"timeout":"-1s"}`},
+		{"null object", `null`},
+		{"array", `[]`},
+		{"malformed JSON", `{"commands":`},
+		{"trailing JSON", `{"commands":[["go"]]} {}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, err := ParseGate([]byte(tc.data)); err == nil {
+				t.Fatalf("ParseGate(%s) succeeded: %#v", tc.data, got)
+			}
+		})
+	}
+}
+
+func checkSaveLimitsKeepsOtherKeys(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := []byte(`{
+ "roles": { "implementer": {"model":"custom", "context_tokens":450000} },
+ "limits": { "max_parallel_tasks":2, "max_attempts": 7, "max_run_duration": "37s" },
+ "tools": { "run_allow": [["go", "test"]] },
+ "models": { "shown": ["codex:custom"] }
+}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(filepath.Dir(path), "old.json")
+	if err := os.Link(path, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveLimits(path, 16); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkLimitsRaw(t, original, data)
+
+	prior, err := os.ReadFile(old)
+	if err != nil || string(prior) != string(original) {
+		t.Fatalf("non-atomic replacement: %s %v", prior, err)
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Limits.MaxParallelTasks != 16 {
+		t.Fatal(cfg, err)
+	}
+	if err := SaveLimits(path, 1); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err = Load(path)
+	if err != nil || cfg.Limits.MaxParallelTasks != 1 {
+		t.Fatal(cfg, err)
+	}
+	entries, err := os.ReadDir(filepath.Dir(path))
+	if err != nil || len(entries) != 2 {
+		t.Fatal("temporary file left behind", entries, err)
+	}
+}
+
+func checkLimitsRaw(t *testing.T, original, data []byte) {
+	var before, after map[string]json.RawMessage
+	if err := json.Unmarshal(original, &before); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &after); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"roles", "tools", "models"} {
+		if string(before[key]) != string(after[key]) {
+			t.Fatalf("%s raw content changed: %s", key, after[key])
+		}
+	}
+	var a, b map[string]json.RawMessage
+	if err := json.Unmarshal(before["limits"], &a); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(after["limits"], &b); err != nil {
+		t.Fatal(err)
+	}
+	if len(before) != len(after) || len(a) != len(b) || string(b["max_parallel_tasks"]) != "16" {
+		t.Fatal(after)
+	}
+	for _, key := range []string{"max_attempts", "max_run_duration"} {
+		if string(a[key]) != string(b[key]) {
+			t.Fatalf("limits.%s changed", key)
+		}
+	}
+}
