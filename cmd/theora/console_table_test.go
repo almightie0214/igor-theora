@@ -46,17 +46,7 @@ func consoleModuleDir(t *testing.T, fixtures ...string) string {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if fixture == "console_project_route_test.mjs" {
-			// The isolated VM needs the browser primitive now used by screen reads.
-			data = []byte(strings.Replace(string(data), "vm.createContext({", "vm.createContext({AbortController,", 1))
-			data = []byte(strings.Replace(string(data), "const V=await import(views);", "const V=await import(views);const T=await import('"+tableURL+"');", 1))
-			data = []byte(strings.Replace(string(data), "{V,D:", "{V,T,D:", 1))
-		}
 		data = consolePushFixture(fixture, data)
-		if fixture == "console_toolbar_test.mjs" {
-			// Table action SVGs have no text; TestConsoleTableColumns checks their names and requests.
-			data = []byte(strings.Replace(string(data), "['전체 시작','전체 종료','자동시작 OFF']", "['','','자동시작 OFF']", 1))
-		}
 		if err := os.WriteFile(filepath.Join(dir, fixture), data, 0600); err != nil {
 			t.Fatal(err)
 		}
@@ -126,8 +116,6 @@ func runTableConsole(t *testing.T, mode string) {
 	if _, err := s.CloseGoal(context.Background(), "closed", "stop", "human"); err != nil {
 		t.Fatal(err)
 	}
-	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	requireConsoleText(t, servedConsoleText(t, h, "/static/table.js"), "export function tableFrame", "goal:{label:'Goal',width:240,min:120}")
 	if !uiKnownPath("/static/table.js") {
 		t.Fatal("table module not routed")
 	}

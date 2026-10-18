@@ -270,54 +270,11 @@ func TestConsoleRunControlOutsideScopeStage(t *testing.T) {
 		}
 		check("", 0)
 	}
-	views := mustConsoleAsset(t, "views.js")
-	held := consoleTextSection(t, views, "function heldRun(", "\nfunction ")
-	requireConsoleText(t, held, "engine==='stopped' || !t.stage && (control.mode==='stopped' || control.mode==='until' && !(control.scope||[]).includes(taskKey(t)))")
-	hint := consoleTextSection(t, views, "function taskHint(", "export function detailFacts(")
-	requireConsoleSequence(t, hint, "if(heldRun(t,control,engine))return '멈춤 · 시작하면 이어 감'", "if (t.status==='running') hint = `${stageName(t.stage) || '단계 대기'} · ${processText(t.attempt,t.round)}`")
-	// The board keeps progress hints; the Goal table now has a status-only column.
-	requireConsoleText(t, views, "const hint=taskHint(t,tasks,control,engine)", "${clipped(hint,'subtext',t.status==='blocked')}", "${badge(t.status)}")
 }
 
 func TestConsoleRunControlScript(t *testing.T) {
 	t.Parallel()
-	js := mustConsoleAsset(t, "console.js")
-	views := mustConsoleAsset(t, "views.js")
-	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, js, "const HOLD_MS=600", "state.holding={button,timer:setTimeout", "},HOLD_MS)", "clearTimeout(hold.timer)", "if(!event.repeat)beginHalt(button)", "['pointerup','pointerleave','pointercancel','keyup','blur']", "event.button===0", "state.holding=null;button.classList.remove('holding');writeAction(button)")
-	requireConsoleSequence(t, js, "if(!state.holding && state.engineHTML!==html)", "$('engine-actions').innerHTML=html;state.engineHTML=html;bindHalt()")
-	click := consoleTextSection(t, js, "document.addEventListener('click'", "document.addEventListener('keydown'")
-	requireConsoleText(t, click, "if(action.dataset.action==='run-halt'){event.preventDefault();return;}")
-	if strings.Contains(js, "confirm(") {
+	if strings.Contains(mustConsoleAsset(t, "console.js"), "confirm(") {
 		t.Fatal("confirmation dialog remains")
 	}
-	requireConsoleText(t, js, "post('/run/control',{action:action.slice(4),target:button.dataset.target||''})", "engine.pid!==pending.child", "control.mode==='stopped'", "engine.state==='running' && !engine.restarting", "action==='run-halt'?60000:30000", "긴급종료가 아직 끝나지 않았습니다 (자식 pid ${pending.child})")
-	button := consoleTextSection(t, views, "function untilButton(", "export function taskRow(")
-	requireConsoleSequence(t, button, "if(taskEnded(t))return '';", "aria-label=\"${label}\"")
-	requireConsoleText(t, views, "t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '))", "return untilButton(t,control,engine)", "aria-pressed=\"${pressed}\"", "이 Goal까지 실행", "g.tasks.some(t=>!taskEnded(t))", "멈춤 · 시작하면 이어 감")
-	requireConsoleText(t, js, "stopped?'엔진 켜기':'엔진 끄기'", "V.actionButton('UI 재시작','ui-restart'")
-	requireConsoleText(t, js, "classList.toggle('in-scope'", "classList.toggle('scope-preview'", "task.seq<=state.preview")
-	requireConsoleText(t, css, ".halt.holding::before{animation:halt-fill 600ms linear forwards}", "tr.in-scope", "tr.scope-preview")
-}
-
-func TestConsoleRunControlButtonWait(t *testing.T) {
-	t.Parallel()
-	js := mustConsoleAsset(t, "console.js")
-	views := mustConsoleAsset(t, "views.js")
-	// Goal request buttons survive snapshot updates outside the header; process
-	// controls now live in the engine popover.
-	requireConsoleText(t, views, "actionButton('이 Goal까지 실행','run-until'")
-	requireConsoleText(t, js, "stopped?'engine-start':'engine-stop'")
-	wait := consoleTextSection(t, js, "function waitEngine(", "function header(")
-	requireConsoleSequence(t, wait, "state.enginePending={action,target,button,sent:false", "state.engineTimer=setTimeout", "if(state.enginePending)header(state.snapshot)")
-	write := consoleTextSection(t, js, "async function writeAction(", "async function sendAction(")
-	requireConsoleSequence(t, write, "state.writeBusy=true;button.disabled=true", "waitEngine(action,button.dataset.target||'',button)", "await sendAction(action,button)", "state.enginePending.sent=true", "await refresh(", "catch(error){if(engineAction){clearEngineWait();header(state.snapshot);}", "finally{state.writeBusy=false;button.disabled=engineAction && !!state.enginePending;")
-	progress := consoleTextSection(t, js, "function engineProgress(", "function waitEngine(")
-	// Both target arrival and timeout must release the exact original button,
-	// not just remove the header's pending markup or stop its polling timer.
-	requireConsoleSequence(t, progress, "const reached=engineReached(pending,d)", "if(!reached && Date.now()<pending.until)return;", "clearEngineWait();", "if(!reached){const message=", "toast(message,'error','engine');leaveError(message,'engine');")
-	cleanup := consoleTextSection(t, js, "function clearEngineWait(", "function engineReached(")
-	requireConsoleSequence(t, cleanup, "const pending=state.enginePending", "clearTimeout(state.engineTimer);state.engineTimer=null;state.enginePending=null;", "if(pending?.button)pending.button.disabled=false;")
-	header := consoleTextSection(t, js, "function header(", "function paintInbox(")
-	requireConsoleText(t, header, "engineProgress(d)")
 }

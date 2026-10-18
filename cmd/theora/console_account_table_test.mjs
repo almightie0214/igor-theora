@@ -129,4 +129,28 @@ assert.equal(V.accountDetail({credits:'  ',credit_state:'usable'}),'<p>크레딧
 assert.equal(V.accountDetail({credits:'',credit_state:'none'}),'');
 assert.equal(V.accountDetail({credits:'',credit_state:''}),'');
 assert.equal(V.accountDetail({credits:null}),'');
+// Navigation flushes the queued write and waits for its reply before leaving.
+run(`const departureFetch=fetch;let departureRelease;fetch=async(path,options)=>{if(new URL(path,location).pathname==='/provider/credits')await new Promise(r=>departureRelease=r);return departureFetch(path,options);};`);
+dispatch('click',{target:row('claude-2').querySelector('[data-credits]')});
+const departure=run("navigate('/tasks')");await flush();assert.equal(run('route'),'/settings/accounts');assert.equal(run('typeof departureRelease'),'function');
+run('departureRelease()');await departure;await flush();assert.equal(run('route'),'/tasks');run('fetch=departureFetch');
+// Active subscription with an expired token is informational only.
+{
+ const a={...run('accountRows[0]'),subscription_until:'2999-01-01T00:00:00Z',expires_at:'2000-01-01T00:00:00Z',account_id:'"<img src=x onerror=bad()> javascript:bad() &'};
+ const root=document.createElement('div');root.innerHTML=V.accountRow(a);
+ const r=root.querySelector('tr');assert.match(r.children[0].getAttribute('title'),/토큰 만료됨/);
+ assert.ok(r.children[0].getAttribute('title').includes(a.account_id));assert.equal(r.querySelector('img,a,[onerror]'),null);
+ assert.doesNotMatch(r.textContent,/토큰 만료/);assert.equal(r.querySelector('.warning'),null);
+}
+// Use the actual pointer drag state, then attempt route departure.
+await move('/settings/accounts');
+{
+ const source=row('claude'),r=source.getBoundingClientRect();
+ point('pointerdown',source,20,r.top+10);point('pointermove',source,20,r.top+70);
+ assert.ok(run('state.dragging'));
+ await move('/tasks');assert.equal(run('route'),'/settings/accounts');assert.equal(table().contains(source),true);
+ dispatch('keydown',{target:source,key:'Escape'});await flush();
+ await move('/tasks');assert.equal(run('route'),'/tasks');
+}
+console.log('PASS expired token only in escaped account title, no warning for active subscription; drag prevents route departure until cancelled');
 console.log('PASS account table: single header/three bodies, reset siblings, metadata titles, minimal details, external add dialog/login/key, account credits, keyboard boundaries and pointer invalid/same/cancel/valid drops');

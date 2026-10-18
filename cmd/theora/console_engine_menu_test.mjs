@@ -10,14 +10,14 @@ assert.equal($('engine-menu').hasAttribute('popover'),true);
 assert.equal(document.querySelector('header').contains($('engine-menu')),false);
 run(`
  const menuData=JSON.parse(JSON.stringify(state.snapshot)), menuFetch=fetch;
- const menuPosts=[];let menuRelease=null,menuHold=false,menuReloads=0;
+ const menuPosts=[];let menuRelease=null,menuHold=false,menuReloads=0,menuFinish=true;
  menuData.execution={contract:1,generation:0};menuData.engine.ui_pid=100;state.uiRevision=undefined;
  fetch=async(path,options)=>{
   if(options?.method==='POST'){
    path=new URL(path,location).pathname;menuPosts.push(path);
    if(menuHold)await new Promise(resolve=>menuRelease=resolve);
-   if(path==='/engine/start')menuData.engine.state='running';
-   if(path==='/engine/stop')menuData.engine.state='stopped';
+   if(menuFinish&&path==='/engine/start')menuData.engine.state='running';
+   if(menuFinish&&path==='/engine/stop')menuData.engine.state='stopped';
    return {ok:true,status:200,text:async()=>'{}'};
   }
   if(path==='/api/snapshot')return {ok:true,json:async()=>JSON.parse(JSON.stringify(menuData))};
@@ -52,8 +52,10 @@ for(const [action,path,waiting] of [['engine-start','/engine/start','켜는 중�
  run('menuHold=true');button.click();await flush();
  assert.equal($('engine-menu').matches(':popover-open'),false);assert.equal($('engine').getAttribute('aria-expanded'),'false');
  assert.equal(run('menuPosts').filter(p=>p===path).length,1);
+ assert.equal(button.disabled,true,'original engine button must remain disabled while POST is pending');
  if(waiting)assert.equal($('engine').textContent,waiting);
  run('menuRelease();menuHold=false');await flush();
+ assert.equal(button.disabled,false,'original engine button must be released on completion');
  if(action==='engine-reload')assert.match($('toasts').textContent,/엔진이 설정·main·인증을 다시 확인합니다/);
  if(waiting){assert.equal(run('state.enginePending'),null);assert.equal($('engine').textContent,action==='engine-start'?'엔진 실행 중':'엔진 꺼짐');}
 }
@@ -62,6 +64,13 @@ const root=document.createElement('div');
 for(const tab of ['accounts','roles','budget','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);
 }
+// HTTP acknowledgement is not engine arrival: retain the exact original button.
+data.engine.state='stopped';await refresh();show();
+const original=$('engine-menu').querySelector('[data-action="engine-start"]');
+run('menuFinish=false');original.click();await flush();
+assert.ok(run('state.enginePending'));assert.equal(original.disabled,true,'original button released before engine arrival');
+data.engine.state='running';await refresh();
+assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,false,'original button not released on engine arrival');run('menuFinish=true');
 // Same UI revision, new process: this also completes the SSE restart notice.
 run('events.handlers.ui()');const revision=data.engine.ui_revision;data.engine.ui_pid++;
 await refresh();await refresh();assert.equal(data.engine.ui_revision,revision);assert.equal(run('menuReloads'),1);
