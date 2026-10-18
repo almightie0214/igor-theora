@@ -18,6 +18,7 @@ func TestRoleInstructions(t *testing.T) {
 		{"ProjectHarnessInstructionsOverrideTheora", checkProjectHarnessInstructionsOverrideTheora},
 		{"ProjectContractUnreadableFails", checkProjectContractUnreadableFails},
 		{"TheoraRulesInstructionOrder", checkTheoraRulesInstructionOrder},
+		{"DocumentationRuleInstructions", checkDocumentationRuleInstructions},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -143,6 +144,55 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 		"\n\n" + roleToolText(s.Role) + "\n\n" + skillInstructions + "\n\n- check: Check the change\n\n" + s.Lessons
 	if len(p.requests) != 1 || p.requests[0].Instructions != want {
 		t.Fatal("expected harness, contract, Theora rules, tool guidance, skills, lessons")
+	}
+}
+
+func checkDocumentationRuleInstructions(t *testing.T) {
+	for _, row := range []struct {
+		role string
+		want []string
+	}{
+		{"designer", []string{
+			"DESIGN describes only current behavior and its reasons.",
+			"put each section in both allowed and touches of the Task that changes that behavior; that same Task must rewrite the section in place.",
+			"Do not make DESIGN point to a Goal design file:",
+			"Do not add dates, observations, decision history or old behavior to DESIGN.",
+		}},
+		{"implementer", []string{
+			"rewrite that section in this same Task to describe the new behavior and its reasons",
+			"without dates, history or Goal design links; if the section is outside the allowed paths, call ask_user.",
+		}},
+		{"reviewer", []string{
+			"It is blocking if a Task changes behavior without updating the corresponding DESIGN section in that same Task",
+			"or adds dates, history or `docs/design/<goal>.md` links to DESIGN.",
+		}},
+	} {
+		for _, mode := range []string{"theora", "disabled", "project"} {
+			t.Run(row.role+"/"+mode, func(t *testing.T) {
+				s, p := testSpec(t, response(roleEnd(row.role)))
+				s.Role, s.RoleContracts = row.role, filepath.Join("..", "..", "roles")
+				s.TheoraRules = mode != "disabled"
+				if mode == "project" {
+					s.ProjectContracts = t.TempDir()
+					putSkillText(t, filepath.Join(s.ProjectContracts, "roles", row.role, "agent.md"), strings.Repeat("Project contract. ", 400))
+				}
+				if _, err := Run(context.Background(), s); err != nil {
+					t.Fatal(err)
+				}
+				if len(p.requests) != 1 {
+					t.Fatalf("requests=%d", len(p.requests))
+				}
+				count := 0
+				if mode == "theora" {
+					count = 1
+				}
+				for _, text := range row.want {
+					if got := strings.Count(p.requests[0].Instructions, text); got != count {
+						t.Errorf("instruction %q count=%d want=%d", text, got, count)
+					}
+				}
+			})
+		}
 	}
 }
 

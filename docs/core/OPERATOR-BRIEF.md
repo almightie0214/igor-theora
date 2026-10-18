@@ -8,17 +8,17 @@
 1. **루프가 스스로 풀게 둔다.** Theora는 gate 실패·리뷰 지적에 fix round를 돌고, 변경 없는 fix round는 gate·review를 다시 탄다(DESIGN §16.7-2). attempt를 소진해 `blocked`가 되기 전에는 개입하지 않는다.
 2. **고치는 순서는 환경 → 문서 → 후속 Goal → 직접 구현이다.** 앞 단계로 풀리면 뒤로 가지 않는다. 직접 구현은 Theora 자체가 돌지 못할 때만이다.
 3. **코드 수정은 Theora에게 시킨다.** 결함이 코드면 후속 Goal로 implementer·reviewer·gate를 거치게 한다.
-4. **판단한다.** `needs_input`과 설계 공백은 DESIGN·TASKS와 가장 일치하는 가장 단순한 선택으로 세션이 답하고, 근거를 보고에 적는다. 결정이 spec을 바꾸면 goal 파일을 고치고 `theora goal update`로 등록본에도 반영한다(§16.7-3). 같은 질문을 다시 받지 않으려면 등록본이 바뀌어야 한다.
+4. **판단한다.** `needs_input`과 설계 공백은 DESIGN과 가장 일치하는 가장 단순한 선택으로 세션이 답하고, 근거를 보고에 적는다. 결정이 spec을 바꾸면 goal 파일을 고치고 `theora goal update`로 등록본에도 반영한다(§16.7-3). 같은 질문을 다시 받지 않으려면 등록본이 바뀌어야 한다.
 5. **토큰 값을 읽거나 출력하지 않는다.** 자격 파일은 존재·mtime만 본다. 브라우저 로그인을 대신하지 않는다.
 6. **검사는 직접 돌린 원문만 적는다.** 문서·goal을 push하기 전에도 `theora gate`를 돌린다 (DESIGN §5·§11의 블록은 테스트가 파싱한다).
 
 ## Theora 개발 정본과 등록 규칙
 
-- 설계 정본은 [DESIGN.md](DESIGN.md)이며 구조 수치와 판정은 [code-structure-policy.md](../code-structure-policy.md)를 따른다. 충돌하면 Phase 1에서는 DESIGN이 우선한다.
+- 설계 정본은 [DESIGN.md](DESIGN.md)이며 구조 수치와 판정은 [code-structure-policy.md](../code-structure-policy.md)를 따른다. 충돌하면 DESIGN이 우선한다.
 - 초안은 `.theora/drafts/<goal-id>.md`에 designer 계약 형식(결과 → 부족한 것 → Task)으로 쓴다. `docs/design/`에 초안을 직접 두지 않는다. 엔진 발행 경로와 같은 추적되지 않는 파일은 로컬 main의 fast-forward를 막는다. 사용자 승인·Goal design 등록·엔진 발행 순서는 아래 시작 점검을 따른다.
-- 구현 전에 발행된 설계 파일의 Task 단락·지정 절, DESIGN의 지정 절과 §3, 해당 Task, [IMPLEMENTER-BRIEF](IMPLEMENTER-BRIEF.md)를 순서대로 읽는다. DESIGN 전체 읽기는 설계 세션의 몫이다 (약 995줄·10만 자, §12).
-- Theora의 `project.branch`는 `main`이다. upstream이 있으면 Task base는 remote-tracking main head이며 없으면 엔진 소유 통합 ref다. `core/p1`·`core/p2`는 이전 흐름의 이력으로 남긴다.
-- 사람은 main 직접 push로 절차를 우회하지 않는다. 엔진의 Task 병합·설계 commit non-force push만 예외다 ([task-to-main §§2–3](../design/task-to-main.md), 사용자 병합 상시 위임 2026-10-07).
+- 구현 전에 발행된 설계 파일의 Task 단락·지정 절, DESIGN의 지정 절과 §3, 해당 Task, [IMPLEMENTER-BRIEF](IMPLEMENTER-BRIEF.md)를 순서대로 읽는다. DESIGN 전체 읽기는 설계 세션의 몫이다 (§12).
+- Theora의 `project.branch`는 `main`이다. upstream이 있으면 Task base는 remote-tracking main head이며 없으면 엔진 소유 통합 ref다.
+- 사람은 main 직접 push로 절차를 우회하지 않는다. 엔진의 Task 병합·설계 commit non-force push만 예외다 ([task-to-main §§2–3](../design/task-to-main.md)).
 - Theora의 merge gate는 루트 `theora.gate.json`이며 `theora gate`(또는 `go run ./cmd/theora gate`) exit 0과 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)의 독립 리뷰 PASS가 병합 조건이다 (§16.6). 검증 원문은 PR 증거에도 남긴다.
 - 기존 코어는 `legacy-core` 태그에 있다. 참고로만 읽고 새 코어에서 import하지 않는다. 복사 함수의 출처는 DESIGN §2.2에 따라 기록한다 (구현 브리프 §2).
 
@@ -35,8 +35,9 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 
 - `.theora/config/theora.json`: `project.branch` = Task 병합 대상 `main` (`release_branch`는 삭제), `limits.max_parallel_tasks` 3~4, `max_fix_rounds` 3, `max_total_tokens` 1,000,000(캐시 제외, §7.6). `gate` 키는 없다 (§16.6). 세션은 이 네 값만 고친다.
 - 엔진은 git 자동 정리를 끈다. pack 수가 50을 넘거나 한 달에 한 번, 엔진을 멈춘 동안 `git gc`를 실행한다.
-- main에 upstream이 있고 `gh auth status`가 exit 0이어야 시작한다. 엔진은 Task 병합과 설계 commit을 upstream의 main에 non-force push한다. Goal 브랜치는 만들지 않는다. `limits.land_gate`가 남아 있으면 시작 시 설정 오류이므로 지운다. `core/p2`는 전환 뒤에도 이력으로 남긴다.
+- main에 upstream이 있고 `gh auth status`가 exit 0이어야 시작한다. 엔진은 Task 병합과 설계 commit을 upstream의 main에 non-force push한다. Goal 브랜치는 만들지 않는다. `limits.land_gate`가 남아 있으면 시작 시 설정 오류이므로 지운다.
 - 자격 파일(`codex-auth.json` 등, 역할의 provider별)이 없으면 브라우저 로그인이 필요하다. 사용자 몫이므로 보고하고 그 provider를 쓰는 일은 멈춘다.
+- Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다. 현행 규칙은 그 동작을 바꾸는 Task가 DESIGN 장에 현재 동작과 이유로 쓰고, DESIGN은 설계 파일을 인용하지 않는다. DESIGN에는 날짜·관측·결정 기록·옛 동작을 쓰지 않는다.
 - Goal 등록: 사용자와 정해 리뷰·승인받은 설계를 `.theora/drafts/<goal-id>.md` 하나로 쓰고 Goal JSON의 선택 `design`(Markdown, 최대 256 KiB)에 넣어 `theora goal add <goal.json>` 또는 콘솔 `/goal/add`로 등록한다. 로컬 Goal 카드가 정본이며 issue는 사본이다. 엔진은 다음 tick에 설계를 main의 `Design <goal-id>` commit으로 `docs/design/<goal-id>.md`에 발행하고(사람은 이 경로에 쓰지 않는다), 그 hash가 등록본과 같아진 뒤 Task admission·Goal review를 시작한다 (별도 설계 PR 없음). 발행 실패는 해당 Goal만 대기하고 다음 tick에 재시도한다. 등록 전 2절 체크리스트를 통과시킨다.
 - `goal add`는 Task가 2개 이상이고 `goal-review`가 없으면 다른 Task 전부에 의존하는 마지막 `goal-review`(Goal 전체 리뷰)를 자동으로 덧붙인다. 등록 JSON에는 쓰지 않는다. `goal update` JSON에는 엔진이 덧붙인 Task와 deps를 **저장된 그대로** 넣는다 (Task 삭제·기존 deps 삭제 금지. pending·blocked Task(goal-review 제외)에는 선행을 더할 수 있고, Goal 경계를 넘는 사이클은 거부한다. 새 Task는 goal review 시작 전까지 더할 수 있고, 그러면 goal-review의 deps·touches·allowed가 다시 계산된다). Task가 하나면 그 Task의 독립 리뷰가 Goal 리뷰다.
 - 설계 변경은 `goal update`의 `design`으로 반영한다. Goal review run이 한 번이라도 시작되면 design 변경은 거부된다. 설계를 바꿔야 하면 Goal을 닫고 새 Goal로 등록한다.
@@ -47,13 +48,13 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 ## 2. Goal 작성 체크리스트 (등록 전)
 
 - **필수 테스트·식별자 이름**이 `core/policy/source_test.go`의 금지어(recover, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 포함하지 않는다.
-- **변경 허용 경로**는 Task의 `allowed`에 목록으로 적는다. 설계 파일의 Task 단락이 같은 목록을 적는다. 실제로 필요한 파일을 다 넣는다: 인터페이스·필드가 다른 파일(`types.go` 등)에 있으면 그 파일, exit code 매핑이 `main.go`에 있으면 그 파일, import 방향이 바뀌면 DESIGN §2.2와 `core/policy` 허용 목록. 계약 변경으로 깨질 기존 테스트의 준비 부분과 같은 디렉터리의 원인 수정·딸린 선언은 DESIGN §3.5가 덮으므로 미리 나열하지 않는다.
+- **변경 허용 경로**는 Task의 `allowed`에 목록으로 적는다. 설계 파일의 Task 단락이 같은 목록을 적는다. 동작을 바꾸는 Task의 allowed·touches에 그 DESIGN 장을 넣는다. 실제로 필요한 파일을 다 넣는다: 인터페이스·필드가 다른 파일(`types.go` 등)에 있으면 그 파일, exit code 매핑이 `main.go`에 있으면 그 파일, import 방향이 바뀌면 DESIGN §2.2와 `core/policy` 허용 목록. 계약 변경으로 깨질 기존 테스트의 준비 부분과 같은 디렉터리의 원인 수정·딸린 선언은 DESIGN §3.5가 덮으므로 미리 나열하지 않는다.
 - **DESIGN을 먼저 고치는 경우** 그 문장을 테스트가 파싱하면(§5 schema, §11 config JSON) base가 빨개진다. 문서 변경을 그 코드를 고치는 Task의 허용 경로에 넣거나, 그 Task를 다른 Task의 `deps` 첫머리에 둔다.
 - **크기**: 한 Task는 production 250줄 안팎. 더 크면 처음부터 쪼갠다. `deps`는 진짜 순서만, `touches`는 파일 단위로 좁혀 병렬을 살린다.
-- **엔진 Goal의 중간 상태**: 엔진 동작을 바꾸는 Goal은 **Task마다 엔진이 동작하는 상태로 끝나야 한다**. main은 Task 병합마다 움직이고 빌드 경로(`core`·`cmd/theora`·`go.mod`·`go.sum`)가 바뀌면 재빌드하므로 여러 Task짜리 Goal의 중간 상태로 엔진이 돈다. 병합 경로처럼 한 번에 바뀌어야 하는 변경은 한 Task에 둔다 ([task-to-main §6](../design/task-to-main.md)). task-to-main Goal 자체만 이전 Goal 브랜치 → 한 번 착륙 흐름으로 구현하는 전환 예외다 (§8).
-- **touches**에는 그 Task가 확실히 바꾸는 파일·디렉터리만 넣는다. 상한 갱신(`theora.budget.json`), 설계 문서의 대응 문장처럼 부수적으로 생길 수 있는 변경은 허용 경로에는 적되 touches에 넣지 않는다. 같은 파일을 동시에 고치게 되면 DESIGN §17.32의 충돌 round가 푼다. "DESIGN §3.1 상한 기록"을 허용 경로에 적지 않는다.
+- **엔진 Goal의 중간 상태**: 엔진 동작을 바꾸는 Goal은 **Task마다 엔진이 동작하는 상태로 끝나야 한다**. main은 Task 병합마다 움직이고 빌드 경로(`core`·`cmd/theora`·`go.mod`·`go.sum`)가 바뀌면 재빌드하므로 여러 Task짜리 Goal의 중간 상태로 엔진이 돈다. 병합 경로처럼 한 번에 바뀌어야 하는 변경은 한 Task에 둔다 ([task-to-main §6](../design/task-to-main.md)).
+- **touches**에는 그 Task가 확실히 바꾸는 파일·디렉터리만 넣는다. 상한 갱신(`theora.budget.json`)처럼 부수적으로 생길 수 있는 변경은 허용 경로에는 적되 touches에 넣지 않는다. 같은 파일을 동시에 고치게 되면 DESIGN §17.32의 충돌 round가 푼다. "DESIGN §3.1 상한 기록"을 허용 경로에 적지 않는다.
 - spec에 "전체 검사는 gate가 한다"를 쓰고 implementer에게 전체 테스트를 시키지 않는다.
-- spec이 **읽을 DESIGN 절 번호**를 적는다 (예: "§17.3과 §7.3의 tool 표"). 절을 가리키지 않으면 implementer가 995줄 전체(약 10만 자)를 읽는다 (DESIGN §12).
+- spec이 **읽을 DESIGN 절 번호**를 적는다 (예: "§17.3과 §7.3의 tool 표"). 절을 가리켜 implementer가 필요한 장만 읽게 한다 (DESIGN §12).
 
 ## 3. 감시
 
@@ -77,10 +78,10 @@ Maestro가 한다. 사람은 `MAESTRO` 절과 `/run`을 보고 `task tell`로 �
 2. `theora ui`를 터미널 탭에서 띄우고 브라우저로 `http://127.0.0.1:7470/`: Task 표·log 하나·`/usage`를 확인하고 스크린샷.
 3. `theora usage <goal>` 원문. 캐시 적중이 0이면 사용량 경로 결함 후보다.
 4. provider를 바꾼 작업이면 `THEORA_LIVE=1`로 해당 live smoke를 돌린다 (자격이 없으면 건너뛰고 적는다). provider 거부는 본문대로 DESIGN을 고치고 후속 Goal.
-5. 증거 파일 `docs/core/acceptance/<goal>-evidence.md`: 환경, 결과 요약, `status`, 사용량, 개입 기록, 결정, 드러난 제품 문제, 넘긴 것.
+5. 증거 경로 `.theora/evidence/<goal>/`: 환경, 결과 요약, `status`, 사용량, 개입 기록, 결정, 드러난 제품 문제, 넘긴 것.
 6. 콘솔 Goal 카드의 issue 링크·Task 진행과 `theora status`의 Task 상태를 확인한다. `goal-review`를 포함한 모든 Task의 done과 Goal `done`으로 완료를 확인한다. 마지막 Task 뒤 엔진이 issue를 닫으며, `issue_close_failed` 안내가 있으면 사람이 직접 닫는다. LANDING 절·착륙 배지는 없다.
 7. **새 컨텍스트의 reviewer**가 [REVIEW-PROTOCOL](REVIEW-PROTOCOL.md)대로 리뷰한다. 리뷰 독립성은 계정이 아니라 컨텍스트다. 마지막 `goal-review`는 슬롯 밖 Goal review run이 먼저 돈다. pass면 attempt·worktree·merge 없이 바로 done이고, 지적이면 그 Task의 round 1 `# Findings`부터 수정·gate·독립 리뷰·main 병합한다. 충돌·gate 실패·리뷰 지적은 해당 Task의 round가 풀며 다른 Task·Goal은 계속 진행한다. 한도 도달은 사람이 확인한다.
-8. 사용자의 병합 **상시 위임**(2026-10-07 결정)은 유지한다. 설계 발행·Task의 main 병합·Goal review는 엔진 몫이다. 사람이 직접 main에 push하거나 PR을 먼저 병합하여 gate·리뷰를 우회하지 않는다. 엔진이 막히면 상태와 원인을 8절에 적는다.
+8. 사용자의 병합 **상시 위임**은 유지한다. 설계 발행·Task의 main 병합·Goal review는 엔진 몫이다. 사람이 직접 main에 push하거나 PR을 먼저 병합하여 gate·리뷰를 우회하지 않는다. 엔진이 막히면 상태와 원인을 8절에 적는다.
 
 ## 7. 하지 않는 것
 

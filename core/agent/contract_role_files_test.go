@@ -18,6 +18,7 @@ func TestRoleFiles(t *testing.T) {
 		{"RoleSkillFilesValid", checkRoleSkillFilesValid},
 		{"ReviewerCodeBudgetInstructions", checkReviewerCodeBudgetInstructions},
 		{"SkillsCarryNoContractRules", checkSkillsCarryNoContractRules},
+		{"DocumentationRules", checkDocumentationRules},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -185,6 +186,63 @@ func checkSkillsCarryNoContractRules(t *testing.T) {
 			}
 			if skill.Name == "sketch-review" && strings.Contains(skill.Description, "registration") {
 				t.Errorf("%s description triggers on registration", file)
+			}
+		})
+	}
+}
+
+func checkDocumentationRules(t *testing.T) {
+	for _, row := range []struct {
+		file   string
+		want   []string
+		absent []string
+	}{
+		{"roles/designer/theora.md", []string{
+			"the file remains the record of that Goal's decisions, while current rules belong in DESIGN itself.",
+		}, []string{"Phase 1", "or point to the Goal design"}},
+		{"roles/designer/skills/sketch-review.md", []string{
+			"which DESIGN sections are rewritten in place by the very Task that changes their behavior?",
+			"Does DESIGN avoid pointing to this Goal's design file?",
+		}, []string{"which should only point to this Goal's design"}},
+		{"roles/implementer/theora.md", nil, []string{"Phase 1", "1,000 lines", "100,000 characters"}},
+		{"roles/implementer/skills/gate-failure.md", nil, []string{"174 failed gates", "docs/design/role-contracts.md"}},
+		{"roles/briefer/skills/explain-stuck.md", nil, []string{"Historical context only", "gate failures 170"}},
+		{"roles/maestro/agent.md", []string{
+			"governs that Goal until it is done", "the Task's spec",
+		}, []string{"TASKS", "docs/core/TASKS.md"}},
+		{"docs/core/OPERATOR-BRIEF.md", []string{
+			"충돌하면 DESIGN이 우선한다.",
+			"Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다.",
+			"현행 규칙은 그 동작을 바꾸는 Task가 DESIGN 장에 현재 동작과 이유로 쓰고, DESIGN은 설계 파일을 인용하지 않는다.",
+			"동작을 바꾸는 Task의 allowed·touches에 그 DESIGN 장을 넣는다.",
+			"DESIGN에는 날짜·관측·결정 기록·옛 동작을 쓰지 않는다.",
+			"증거 경로 `.theora/evidence/<goal>/`",
+		}, []string{"Phase 1", "DESIGN·TASKS", "core/p1", "core/p2", "995줄", "10만 자", "전환 예외다", "docs/core/acceptance/"}},
+		{"docs/core/IMPLEMENTER-BRIEF.md", []string{
+			"충돌하면 DESIGN이 우선한다.",
+			"열린 Goal의 설계는 `docs/design/<goal-id>.md`, 현행 규칙은 DESIGN이다.",
+			"동작을 바꾸는 Task가 해당 장을 같은 Task에서 현재 동작과 이유로 고쳐 쓴다.",
+			"날짜·이력·Goal 설계 링크를 DESIGN에 넣지 않으며, 그 장이 허용 경로 밖이면 `ask_user`로 묻는다.",
+		}, []string{"Phase 1", "Phase 2", "P1-T", "TASKS.md", "core/p1", "core/p2"}},
+		{"docs/core/REVIEW-PROTOCOL.md", []string{
+			"동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.",
+		}, []string{"분할 뒤에는 §N을 담은"}},
+	} {
+		t.Run(row.file, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "..", row.file))
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := string(data)
+			for _, want := range row.want {
+				if !strings.Contains(text, want) {
+					t.Errorf("missing %q", want)
+				}
+			}
+			for _, absent := range append(row.absent, "2026-10-") {
+				if strings.Contains(text, absent) {
+					t.Errorf("contains outdated text %q", absent)
+				}
 			}
 		})
 	}

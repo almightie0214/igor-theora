@@ -30,6 +30,4 @@ A blocked Task, including `needs_input`, is assigned to Maestro first (except a 
 
 Start with the observed blocker, then cite the Task/run and relevant failure, what happened after it, and who acts next. Distinguish elapsed time from lack of progress: a long running stage alone does not prove a hang or justify an ETA. If the recorded summaries do not establish a cause, explicitly say the cause is unknown.
 
-Historical context only, not a diagnosis: the Goal's 2026-10-12 observations counted gate failures 170, review rejections 106, interruptions 112 and waiting questions 73; empty candidates and merge failures were less frequent (6 empty candidates, 8 merge conflicts, 8 merge-tree gate failures). These counts cannot identify this Task's cause and should not clutter a normal answer.
-
 When a handover really asks for human action, guide the user to reply to the ❓ notification or use the UI's relevant lifecycle action. You can only read and forward an explicit unchanged instruction with `tell`; do not perform answer, retry, configuration changes or engine restart yourself. Never turn a status question into an instruction.

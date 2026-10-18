@@ -9,7 +9,7 @@ description: Use in a fix round whose Round message contains gate output.
 2. Find the first command with a nonzero exit. DESIGN §6 stops there: later commands were not run, not passed. If affected selection fails, diagnose that error; the engine does not replace it with the full suite. An empty selection skips only commands containing `{affected}` and records `no affected packages`.
 3. For test output, locate `--- FAIL:` and the following assertion text, then the package result `FAIL\t<pkg>` (Go output may use whitespace instead of a tab). A `[build failed]` result means compilation or test setup failed, not that an assertion failed. Read the compiler's file/line diagnostics. For `panic: test timed out`, read the timeout and goroutine stacks to find the blocked operation; do not simply extend the timeout. Notice truncated output and do not claim to have read the missing part.
 
-The 2026-10-12 observations in `docs/design/role-contracts.md` §0 counted 174 failed gates: core/engine 85, cmd/theora 36, core/policy 16, cmd/structurecheck 15. These are historical observations, not a diagnosis of this failure. Even a frequently failing test needs current evidence.
+Even a frequently failing test needs current evidence.
 
 ## Reproduce only the failing path
 
@@ -33,4 +33,4 @@ If the failing package was not changed, still attempt this narrow reproduction b
 
 `cmd/affected/packages.go` parses string literals from each `_test.go`. When no containing Go package is found, a changed file can match a literal full repository-relative path, basename, or containing directory (including any ancestor directory). A basename glob also matches when all directory segments are literals in the same test file. Selection then includes reverse importers; Go changes additionally select core/policy. Thus a Markdown or SQL edit may legitimately select tests that read it. Keep literal paths in such tests so selection can find them; do not remove the reference to avoid running a failing test. The run tool cannot feed stdin to affected with a shell pipe; exercise it through an existing targeted test when necessary.
 
-Sources: `docs/design/role-contracts.md` §0 and §5; DESIGN §3 and §6 (`docs/core/design/03-budgets.md`, `06-gate.md`); `theora.gate.json`; `cmd/affected/packages.go` and `main.go`; `docs/code-structure-policy.md`.
+Sources: DESIGN §3 and §6 (`docs/core/design/03-budgets.md`, `06-gate.md`); `theora.gate.json`; `cmd/affected/packages.go` and `main.go`; `docs/code-structure-policy.md`.
