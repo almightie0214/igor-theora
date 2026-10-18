@@ -31,6 +31,7 @@ type loop struct {
 	designRequests             int
 	runRequested               bool
 	stream                     *designStream
+	tainted                    bool
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -48,6 +49,11 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 				logger.Warn("remove agent run temp", "error", err)
 			}
 		}()
+	}
+	if spec.Assistant != nil {
+		if err := prepareAssistant(spec.Assistant); err != nil {
+			return Result{}, &RunError{Failure: "internal_error", Cause: err}
+		}
 	}
 	spec, err := prepareSpec(spec)
 	if err != nil {
@@ -108,9 +114,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "curator", "designer", "retro":
+	case "implementer", "reviewer", "maestro", "briefer", "curator", "designer", "retro", "assistant":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, curator, designer, or retro")
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, curator, designer, retro, or assistant")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -403,9 +409,9 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 	if err := l.emit(ToolCall, call); err != nil {
 		return false, err
 	}
-	done, out, err := l.acceptTerminal(call)
+	done, out, err := l.acceptTerminal(ctx, call)
 	// An empty draft-save result is still an executed action, not a file tool.
-	if out == "" && !done && err == nil && !(l.spec.Role == "designer" && call.Name == "save_draft") {
+	if out == "" && !done && err == nil && l.spec.Role != "assistant" && !(l.spec.Role == "designer" && call.Name == "save_draft") {
 		var denied bool
 		out, denied = executeToolObserved(ctx, l.spec, call, &l.rules)
 		if denied {
@@ -441,14 +447,14 @@ func (l *loop) finishCall(call codex.Item, out string) error {
 }
 
 // acceptTerminal loads skills or dispatches the role's terminal action.
-func (l *loop) acceptTerminal(call codex.Item) (bool, string, error) {
+func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
 	if call.Name == "skill" && len(l.spec.Skills) > 0 {
 		return false, loadSkill(l.spec.Skills, call.Arguments), nil
 	}
-	return l.dispatchTerminal(call)
+	return l.dispatchTerminal(ctx, call)
 }
 
-func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
+func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
 	if l.spec.Consult {
 		return l.maestroCall(call)
 	}
@@ -459,6 +465,8 @@ func (l *loop) dispatchTerminal(call codex.Item) (bool, string, error) {
 		return l.briefCall(call)
 	case "retro":
 		return l.retroCall(call)
+	case "assistant":
+		return l.assistantCall(ctx, call)
 	case "designer":
 		return l.designerCall(call)
 	case "curator":

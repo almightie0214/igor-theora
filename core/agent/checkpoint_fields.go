@@ -14,6 +14,9 @@ import (
 // file list. Both Git views empty yields []. Otherwise porcelain status and
 // diff stat are stored in that order, including a blank side.
 func checkpointChangedFiles(ctx context.Context, spec Spec) ([]string, error) {
+	if spec.Worktree == "" {
+		return []string{}, nil
+	}
 	var status, stat strings.Builder
 	if err := readGit(ctx, spec.Worktree, &status, "status", "--porcelain"); err != nil {
 		return nil, err
