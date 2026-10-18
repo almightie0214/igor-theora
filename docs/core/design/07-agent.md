@@ -48,6 +48,8 @@ loop:
 
 ### 7.3 Tool
 
+tool 결과 `output`은 유효한 UTF-8이다(유효하지 않은 바이트 열은 자르기 전에 U+FFFD 하나로 바꾼다, §17.6 요청 기록의 JSON 왕복 조건).
+
 경로 인자는 기본적으로 worktree 상대 경로다. implementer의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`은 정확히 `{tmp}`이거나 `{tmp}/`로 시작하면 그 run의 `TempDir` 기준으로 푼다. 뒤의 상대 경로는 같은 문법 검사와 `os.Root(TempDir)` 경계를 적용하여 링크로 밖에 나갈 수 없다. `TempDir`이 없거나 다른 역할이 `{tmp}` 경로를 쓰면 tool 오류다. `{tmp}x`·`{TMP}/a`는 기존 worktree 경로로 처리하고 `search`는 바꾸지 않는다. `{tmp}` 쓰기는 worktree 범위 감시(`allowed`·`test_deleted`) 대상이 아니다. 임시 디렉터리는 run마다 새로 만들고 run 종료 때 지우므로 후보·gate·변경 목록에 섞이지 않는다.
 
 절대 경로, `..` 포함, symlink를 거쳐 기준 디렉터리 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.

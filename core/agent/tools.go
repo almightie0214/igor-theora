@@ -236,6 +236,7 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 // Output pages never cut a numbered line at the final tool output cap. A long
 // source line becomes multiple numbered chunks so every byte remains reachable.
 func numberedOutput(source, text string, offset, limit int) (string, error) {
+	text = strings.ToValidUTF8(text, "\uFFFD")
 	if _, err := numberedText(source, "", offset, limit); err != nil {
 		return "", err
 	}
@@ -395,10 +396,10 @@ func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string
 	if err != nil {
 		tail += "\n" + err.Error()
 	}
-	output := string(result.Stdout) + string(result.Stderr)
+	raw := string(result.Stdout) + string(result.Stderr)
 	notice := ""
 	if spec.OutputDir != "" {
-		if err := writeFullOutput(spec.OutputDir, callID, output); err != nil {
+		if err := writeFullOutput(spec.OutputDir, callID, raw); err != nil {
 			logger := spec.Logger
 			if logger == nil {
 				logger = slog.Default().With("run", spec.RunID)
@@ -408,6 +409,7 @@ func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string
 			notice = fmt.Sprintf("; full output: read_output %q", callID)
 		}
 	}
+	output := strings.ToValidUTF8(raw, "\uFFFD")
 	limit := max(0, toolOutputLimit-len(tail))
 	return clipHeadTailNotice(output, limit, result.StdoutTruncated || result.StderrTruncated, notice) + tail, false
 }
