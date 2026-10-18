@@ -1,0 +1,658 @@
+package graph
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/rand"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestGoalSpec(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"ParseGoalSpecRejectsEachRule", checkParseGoalSpecRejectsEachRule},
+		{"ParseGoalSpecBoundaries", checkParseGoalSpecBoundaries},
+		{"ParseGoalSpecBriefValues", checkParseGoalSpecBriefValues},
+		{"GoalSpecAllowedCoversTouches", checkGoalSpecAllowedCoversTouches},
+		{"ParseGoalSpecCrossGoalDeps", checkParseGoalSpecCrossGoalDeps},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestTaskTransitions(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"NextCoversTransitionTable", checkNextCoversTransitionTable},
+		{"NextRejectsMissingConditions", checkNextRejectsMissingConditions},
+		{"ExecutionPausedTransition", checkExecutionPausedTransition},
+		{"ReviewPassedForCompareTask", checkReviewPassedForCompareTask},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestTaskReadiness(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"ReadyOrderIsDeterministic", checkReadyOrderIsDeterministic},
+		{"StartableExcludesOverlappingTouches", checkStartableExcludesOverlappingTouches},
+		{"StartableIgnoresSharedPaths", checkStartableIgnoresSharedPaths},
+		{"IsolatedTasksSkipTouchBlocking", checkIsolatedTasksSkipTouchBlocking},
+		{"ReadyWaitsForOtherGoal", checkReadyWaitsForOtherGoal},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestGoalStatus(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"GoalStatus", checkGoalStatus},
+		{"GoalStatusClosed", checkGoalStatusClosed},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestExecutionSelection(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"ExecutionScope", checkExecutionScope},
+		{"ExecutionScopeInvalid", checkExecutionScopeInvalid},
+		{"ExecutionCandidates", checkExecutionCandidates},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestGoalReviewTask(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(*testing.T)
+	}{
+		{"WithGoalReview", checkWithGoalReview},
+		{"WithGoalReviewSkipsReservedGoals", checkWithGoalReviewSkipsReservedGoals},
+	} {
+		t.Run(tc.name, tc.run)
+	}
+}
+
+func TestSuggestedTouches(t *testing.T) {
+	t.Parallel()
+	data := []byte(`{"id":"g","title":"Goal","spec":"z.go core/ core/x.go","tasks":[{"id":"first","title":"First","spec":"other.go","touches":["other.go"]},{"id":"t","title":"Task","spec":"not-core/x.go core/x.go.more /core/x.go core/x.go/child ` + "`core/x.go`" + ` (core/) missing.go"}]}`)
+	_, _, _, err := ParseGoalSpec(data)
+	got := SuggestTouches(err, data, []string{"core/x.go", "z.go", "other.go"})
+	var invalid *SpecError
+	if !errors.As(got, &invalid) || invalid.Rule != "touches_required" || invalid.Path != "$.tasks[1].touches" || invalid.Detail != "at least one path is required; 후보: core/x.go, core/, z.go" {
+		t.Fatalf("suggestion: %v", got)
+	}
+	if strings.Contains(got.Error(), "other.go") {
+		t.Fatal("used another Task's spec")
+	}
+	if noPaths := SuggestTouches(err, data, nil); noPaths != err {
+		t.Fatalf("empty suggestion changed refusal: %v", noPaths)
+	}
+	var original *SpecError
+	if !errors.As(err, &original) || original.Detail != "at least one path is required" {
+		t.Fatal("mutated original error")
+	}
+	unrelated := &SpecError{"id", "$.id", "invalid id"}
+	if SuggestTouches(unrelated, data, []string{"core/x.go"}) != unrelated {
+		t.Fatal("annotated other refusal")
+	}
+}
+
+func checkGoalStatusClosed(t *testing.T) {
+	done := Task{Status: Done}
+	closed := Task{Status: Blocked, BlockedReason: "closed: replaced"}
+	blocked := Task{Status: Blocked, BlockedReason: "gate_failed"}
+	for _, tc := range []struct {
+		name  string
+		tasks []Task
+		want  string
+	}{
+		{"closed", []Task{closed}, "closed"},
+		{"closed with done", []Task{done, closed, closed}, "closed"},
+		{"ordinary blocked", []Task{blocked, done}, "blocked"},
+		{"mixed reasons", []Task{closed, blocked}, "blocked"},
+		{"closed and pending", []Task{closed, {Status: Pending}}, "blocked"},
+		{"closed and ready", []Task{closed, {Status: ReadyStatus}}, "blocked"},
+		{"closed and running", []Task{closed, {Status: Running}}, "blocked"},
+		{"not closed prefix", []Task{{Status: Blocked, BlockedReason: "closed:replacement"}}, "blocked"},
+		{"done", []Task{done, done}, "done"},
+		{"empty", nil, "done"},
+		{"pending", []Task{{Status: Pending}}, "open"},
+		{"ready", []Task{done, {Status: ReadyStatus}}, "open"},
+		{"running", []Task{done, {Status: Running, BlockedReason: "closed: old"}}, "open"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := GoalStatus(tc.tasks); got != tc.want {
+				t.Fatalf("GoalStatus = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func checkParseGoalSpecCrossGoalDeps(t *testing.T) {
+	for _, tc := range []struct{ deps, rule, path string }{
+		{`"other/t1"`, "", ""},
+		{`"g/t1"`, "deps_format", "$.tasks[0].deps[0]"},
+		{`"a/b/c"`, "deps_format", "$.tasks[0].deps[0]"},
+		{`"/t1"`, "deps_format", "$.tasks[0].deps[0]"},
+		{`"other/"`, "deps_format", "$.tasks[0].deps[0]"},
+		{`"Other/t1"`, "deps_format", "$.tasks[0].deps[0]"},
+		{`"other/t_1"`, "deps_format", "$.tasks[0].deps[0]"},
+		{`"bad/id/again"`, "deps_format", "$.tasks[0].deps[0]"},
+		{`"other/t1","other/t1"`, "duplicate_edge", "$.tasks[0].deps[1]"},
+	} {
+		t.Run(tc.deps, func(t *testing.T) {
+			data := fmt.Sprintf(`{"id":"g","title":"G","spec":"G","tasks":[{"id":"t2","title":"T","spec":"T","touches":["core/"],"deps":[%s]}]}`, tc.deps)
+			_, _, edges, err := ParseGoalSpec([]byte(data))
+			if tc.rule == "" {
+				if err != nil || !reflect.DeepEqual(edges, []Edge{{"g", "other", "t1", "t2"}}) {
+					t.Fatalf("edges=%+v, err=%v", edges, err)
+				}
+				return
+			}
+			var se *SpecError
+			if !errors.As(err, &se) || se.Rule != tc.rule || se.Path != tc.path {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+}
+
+func checkReadyWaitsForOtherGoal(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "a", ID: "t1", Status: ReadyStatus},
+		{GoalID: "b", ID: "a", Status: Pending},
+		{GoalID: "b", ID: "z", Status: Pending},
+		{GoalID: "b", ID: "t1", Status: Done},
+		{GoalID: "b", ID: "zero", Status: ReadyStatus},
+	}
+	edges := []Edge{{"b", "a", "t1", "a"}, {"b", "", "t1", "z"}}
+	if err := Validate(tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	want := []TaskRef{{GoalID: "a", ID: "t1"}, {GoalID: "b", ID: "zero"}, {GoalID: "b", ID: "z"}}
+	if got := Ready(tasks, edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("before: %+v", got)
+	}
+	tasks[0].Status = Done
+	want = []TaskRef{{GoalID: "b", ID: "zero"}, {GoalID: "b", ID: "a"}, {GoalID: "b", ID: "z"}}
+	if got := Ready(tasks, edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("after: %+v", got)
+	}
+	if err := Validate(tasks[1:], edges); err != nil {
+		t.Fatal(err)
+	}
+	want = []TaskRef{{GoalID: "b", ID: "zero"}, {GoalID: "b", ID: "z"}}
+	if got := Ready(tasks[1:], edges); !reflect.DeepEqual(got, want) {
+		t.Fatalf("absent: %+v", got)
+	}
+	duplicate := []Edge{{"b", "", "t1", "z"}, {"b", "b", "t1", "z"}}
+	var se *SpecError
+	if err := Validate(tasks, duplicate); !errors.As(err, &se) || se.Rule != "duplicate_edge" {
+		t.Fatalf("empty source duplicate: %v", err)
+	}
+	if err := Validate(tasks, []Edge{{"b", "a", "t1", "absent"}}); !errors.As(err, &se) || se.Rule != "missing_dependency" {
+		t.Fatalf("missing destination: %v", err)
+	}
+}
+
+func checkExecutionScope(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "a", ID: "root", Status: ReadyStatus, Touches: []string{"a"}},
+		{GoalID: "b", ID: "middle", Status: Pending},
+		{GoalID: "b", ID: "last", Status: Pending},
+		{GoalID: "b", ID: "finished", Status: Done},
+		{GoalID: "b", ID: "closed", Status: Blocked, BlockedReason: "closed: withdrawn"},
+	}
+	edges := []Edge{{GoalID: "b", FromGoal: "a", From: "root", To: "middle"}, {GoalID: "b", From: "middle", To: "last"}}
+	for _, test := range []struct {
+		scope, target string
+		start         bool
+		want          []TaskRef
+	}{
+		{"task", "b/last", true, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
+		{"task", "b/last", false, []TaskRef{{GoalID: "b", ID: "last"}}},
+		{"goal", "b", false, []TaskRef{{GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
+		{"goal", "b", true, []TaskRef{{GoalID: "a", ID: "root", Touches: []string{"a"}}, {GoalID: "b", ID: "middle"}, {GoalID: "b", ID: "last"}}},
+		{"task", "b/finished", true, nil},
+	} {
+		got, err := ExecutionScope(tasks, edges, test.scope, test.target, test.start)
+		if err != nil || !reflect.DeepEqual(got, test.want) {
+			t.Fatalf("%+v: got %+v, %v", test, got, err)
+		}
+	}
+	got, err := ExecutionScope(tasks, edges, "project", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got[0].Touches[0] = "changed"
+	if tasks[0].Touches[0] != "a" {
+		t.Fatal("scope aliases task paths")
+	}
+
+	tasks[1].Status = Done
+	edges = append(edges, Edge{GoalID: "a", FromGoal: "b", From: "last", To: "root"})
+	got, err = ExecutionScope(tasks, edges, "task", "b/last", true)
+	if err != nil || len(got) != 1 || got[0].ID != "last" {
+		t.Fatalf("completed boundary: %+v, %v", got, err)
+	}
+}
+
+func checkExecutionScopeInvalid(t *testing.T) {
+	for _, test := range []struct{ scope, target string }{
+		{"", ""}, {"project", "g"}, {"goal", "g/a"}, {"goal", ""}, {"task", "g"}, {"task", "g/a/b"}, {"task", "g/"},
+	} {
+		if _, err := ExecutionScope(nil, nil, test.scope, test.target, true); err == nil {
+			t.Fatalf("accepted %+v", test)
+		}
+	}
+	if _, err := ExecutionScope(nil, nil, "goal", "missing", true); !errors.Is(err, ErrExecutionTargetUnknown) {
+		t.Fatalf("missing target: %v", err)
+	}
+}
+
+func checkExecutionCandidates(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "g", ID: "ready", Status: ReadyStatus, Seq: 1},
+		{GoalID: "g", ID: "paused", Status: Paused, Attempt: 2, Seq: 2},
+		{GoalID: "g", ID: "blocked", Status: Blocked, BlockedReason: "needs_input: answer", Seq: 3},
+		{GoalID: "g", ID: "pending", Status: Pending, Seq: 4},
+		{GoalID: "g", ID: "running", Status: Running, Seq: 5},
+		{GoalID: "g", ID: "done", Status: Done, Seq: 6},
+		{GoalID: "g", ID: "unselected", Status: Paused, Seq: 7},
+	}
+	selected, err := ExecutionScope(tasks[:6], nil, "project", "", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	edges := []Edge{{GoalID: "g", From: "ready", To: "pending"}}
+	got := ExecutionCandidates(tasks, edges, selected)
+	want := []TaskRef{{GoalID: "g", ID: "ready"}, {GoalID: "g", ID: "paused"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("candidates: %+v", got)
+	}
+	if tasks[1].Status != Paused || tasks[1].Attempt != 2 || tasks[2].BlockedReason != "needs_input: answer" {
+		t.Fatal("candidate calculation changed lifecycle fields")
+	}
+	tasks[0].Status = Done
+	got = ExecutionCandidates(tasks, edges, selected)
+	want = []TaskRef{{GoalID: "g", ID: "paused"}, {GoalID: "g", ID: "pending"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("after prerequisite: %+v", got)
+	}
+}
+
+func checkWithGoalReviewSkipsReservedGoals(t *testing.T) {
+	t.Parallel()
+	for _, goal := range []string{"theora-compare-x", "theora-briefer", "ordinary"} {
+		t.Run(goal, func(t *testing.T) {
+			tasks := []Task{{GoalID: goal, ID: "a", Status: Pending, Touches: []string{"core/a"}}, {GoalID: goal, ID: "b", Status: Pending, Touches: []string{"core/b"}}}
+			edges := []Edge{{GoalID: goal, From: "a", To: "b"}}
+			before := append([]Task(nil), tasks...)
+			got, links := WithGoalReview(tasks, edges)
+			if !reflect.DeepEqual(tasks, before) {
+				t.Fatal("mutated input")
+			}
+			if goal != "ordinary" {
+				if !reflect.DeepEqual(got, tasks) || !reflect.DeepEqual(links, edges) {
+					t.Fatal(got, links)
+				}
+				return
+			}
+			if len(got) != 3 || got[2].ID != "goal-review" || got[2].GoalID != goal {
+				t.Fatal(got)
+			}
+			want := append(append([]Edge(nil), edges...), Edge{GoalID: goal, From: "a", To: "goal-review"}, Edge{GoalID: goal, From: "b", To: "goal-review"})
+			if !reflect.DeepEqual(links, want) {
+				t.Fatal(links)
+			}
+		})
+	}
+}
+
+func checkReadyOrderIsDeterministic(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "g", ID: "a", Status: Pending}, {GoalID: "g", ID: "b", Status: ReadyStatus},
+		{GoalID: "g", ID: "z", Status: Pending}, {GoalID: "g", ID: "d", Status: Done},
+		{GoalID: "g", ID: "e", Status: Done}, {GoalID: "g", ID: "waiting", Status: Pending},
+		{GoalID: "g", ID: "blocked", Status: Blocked}, {GoalID: "g", ID: "running", Status: Running},
+		{GoalID: "h", ID: "z", Status: Pending},
+	}
+	edges := []Edge{{"g", "g", "d", "a"}, {"g", "g", "e", "a"}, {"g", "g", "d", "b"}, {"g", "g", "blocked", "waiting"}}
+	want := []TaskRef{{GoalID: "g", ID: "z"}, {GoalID: "h", ID: "z"}, {GoalID: "g", ID: "b"}, {GoalID: "g", ID: "a"}}
+	rng := rand.New(rand.NewSource(42))
+	for range 50 {
+		rng.Shuffle(len(tasks), func(i, j int) { tasks[i], tasks[j] = tasks[j], tasks[i] })
+		rng.Shuffle(len(edges), func(i, j int) { edges[i], edges[j] = edges[j], edges[i] })
+		if got := Ready(tasks, edges); !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %+v; want %+v", got, want)
+		}
+	}
+}
+
+func checkStartableExcludesOverlappingTouches(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		a, b []string
+		want bool
+	}{
+		{"prefix", []string{"core/"}, []string{"core/graph/a.go"}, true},
+		{"normalized", []string{`CORE\Graph\`}, []string{"core/graph/a.go"}, true},
+		{"dot", []string{"core/./graph/"}, []string{"core/graph/a.go"}, true},
+		{"literal prefix", []string{"core/graph"}, []string{"core/graphics"}, true},
+		{"separate", []string{"core/graph/"}, []string{"core/store/"}, false},
+		{"all", nil, []string{"core/"}, true},
+		{"root", []string{"."}, []string{"core/"}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if TouchesOverlap(tc.a, tc.b) != tc.want || TouchesOverlap(tc.b, tc.a) != tc.want {
+				t.Fatal("wrong overlap")
+			}
+		})
+	}
+	ready := []TaskRef{{GoalID: "g", ID: "a", Touches: []string{"core/"}}, {GoalID: "g", ID: "b", Touches: []string{"docs/"}}, {GoalID: "g", ID: "c", Touches: []string{"docs/core/"}}, {GoalID: "g", ID: "all"}}
+	running := []Task{{GoalID: "g", ID: "r", Touches: []string{`CORE\graph\`}}}
+	if got := Startable(ready, running, nil); !reflect.DeepEqual(got, ready[1:2]) {
+		t.Fatalf("got %+v", got)
+	}
+	if got := Startable(ready[3:], nil, nil); !reflect.DeepEqual(got, ready[3:]) {
+		t.Fatalf("got %+v", got)
+	}
+	if got := Startable(ready, []Task{{ID: "all"}}, nil); len(got) != 0 {
+		t.Fatalf("got %+v", got)
+	}
+	if got := Startable(append(ready[3:4:4], ready[:3]...), nil, nil); len(got) != 1 || got[0].ID != "all" {
+		t.Fatalf("got %+v", got)
+	}
+}
+
+func checkWithGoalReview(t *testing.T) {
+	tasks := []Task{
+		{GoalID: "g", ID: "a", Touches: []string{"./src/a/"}, Allowed: []string{"src/a/"}},
+		{GoalID: "g", ID: "b", Touches: []string{"src/b/"}, Allowed: []string{"src/b/"}},
+	}
+	edges := []Edge{{GoalID: "g", From: "a", To: "b"}}
+	out, links := WithGoalReview(tasks, edges)
+	if len(out) != 3 || len(links) != 3 || len(tasks) != 2 || len(edges) != 1 {
+		t.Fatalf("input mutation or missing review: %+v %+v", out, links)
+	}
+	review := out[2]
+	if review.ID != "goal-review" || review.Status != Pending || !reflect.DeepEqual(review.Touches, []string{"src/a/", "src/b/"}) || !reflect.DeepEqual(review.Allowed, review.Touches) {
+		t.Fatalf("review: %+v", review)
+	}
+	if err := Validate(out, links); err != nil {
+		t.Fatal(err)
+	}
+	again, againEdges := WithGoalReview(out, links)
+	if !reflect.DeepEqual(again, out) || !reflect.DeepEqual(againEdges, links) {
+		t.Fatal("explicit review must be unchanged")
+	}
+	single, singleEdges := WithGoalReview(tasks[:1], nil)
+	if !reflect.DeepEqual(single, tasks[:1]) || len(singleEdges) != 0 {
+		t.Fatal("single Task must not get a review")
+	}
+}
+
+func checkGoalStatus(t *testing.T) {
+	for _, tc := range []struct {
+		tasks []Task
+		want  string
+	}{
+		{nil, "done"}, {[]Task{{Status: Done}}, "done"}, {[]Task{{Status: Done}, {Status: Blocked}}, "blocked"},
+		{[]Task{{Status: Running}, {Status: Blocked}}, "blocked"}, {[]Task{{Status: Done}, {Status: Pending}}, "open"},
+	} {
+		if got := GoalStatus(tc.tasks); got != tc.want {
+			t.Fatalf("got %s; want %s", got, tc.want)
+		}
+	}
+}
+
+func checkStartableIgnoresSharedPaths(t *testing.T) {
+	ready := []TaskRef{
+		{GoalID: "g", ID: "a", Touches: []string{"core/graph/", "docs/core/DESIGN.md"}},
+		{GoalID: "g", ID: "b", Touches: []string{"core/engine/", "docs/core/DESIGN.md"}},
+	}
+	shared := []string{"docs/", "theora.budget.json"}
+	if got := Startable(ready, nil, shared); !reflect.DeepEqual(got, ready) {
+		t.Fatal(got)
+	}
+	running := []Task{{GoalID: "g", ID: "a", Touches: ready[0].Touches}}
+	if got := Startable(ready, running, shared); !reflect.DeepEqual(got, ready[1:]) {
+		t.Fatal(got)
+	}
+	if got := Startable(ready, nil, nil); !reflect.DeepEqual(got, ready[:1]) {
+		t.Fatal("without shared paths", got)
+	}
+	ready[1].Touches = []string{"CORE\\GRAPH\\spec.go", "docs/core/DESIGN.md"}
+	if got := Startable(ready, nil, shared); !reflect.DeepEqual(got, ready[:1]) {
+		t.Fatal("code overlap", got)
+	}
+
+	ready[1].Touches = []string{"."}
+	if got := Startable(ready, nil, shared); len(got) != 1 {
+		t.Fatal("broad declaration", got)
+	}
+}
+
+func checkIsolatedTasksSkipTouchBlocking(t *testing.T) {
+	t.Parallel()
+	tasks := []Task{
+		{GoalID: "theora-compare-x", ID: "p1-a", Status: Pending, Compare: `{"pair":1}`, Touches: []string{"core/"}},
+		{GoalID: "theora-compare-x", ID: "p1-b", Status: ReadyStatus, Compare: `{"pair":1}`, Touches: []string{"core/"}},
+		{GoalID: "ordinary", ID: "t", Status: ReadyStatus, Touches: []string{"core/"}},
+	}
+	ready := Ready(tasks, nil)
+	want := []TaskRef{
+		{GoalID: "theora-compare-x", ID: "p1-a", Touches: []string{"core/"}, Isolated: true, Pair: "theora-compare-x#1"},
+		{GoalID: "theora-compare-x", ID: "p1-b", Touches: []string{"core/"}, Isolated: true, Pair: "theora-compare-x#1"},
+		{GoalID: "ordinary", ID: "t", Touches: []string{"core/"}},
+	}
+	if !reflect.DeepEqual(ready, want) {
+		t.Fatal("Ready metadata", ready)
+	}
+	ready[0].Touches[0] = "changed"
+	if tasks[0].Touches[0] != "core/" {
+		t.Fatal("Ready aliases input")
+	}
+	ready = Ready(tasks, nil)
+	if got := Startable(ready, nil, nil); !reflect.DeepEqual(got, ready) {
+		t.Fatal("isolated arms blocked each other", got)
+	}
+	for _, tc := range []struct {
+		name    string
+		waiting []TaskRef
+		running []Task
+		want    []TaskRef
+	}{
+		{"ordinary running", ready[:2], []Task{{GoalID: "normal", ID: "active", Status: Running, Touches: []string{"core/"}}}, ready[:2]},
+		{"isolated running", ready[2:], []Task{{GoalID: tasks[0].GoalID, ID: tasks[0].ID, Compare: tasks[0].Compare, Status: Running, Touches: tasks[0].Touches}}, ready[2:]},
+		{"same task running", ready[:2], []Task{{GoalID: tasks[0].GoalID, ID: tasks[0].ID, Compare: tasks[0].Compare, Status: Running, Touches: tasks[0].Touches}}, ready[1:2]},
+		{"ordinary overlap", ready[2:], []Task{{GoalID: "normal", ID: "active", Status: Running, Touches: []string{"core/"}}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := Startable(tc.waiting, tc.running, nil); !reflect.DeepEqual(got, tc.want) {
+				t.Fatal(got)
+			}
+		})
+	}
+
+	if got := TouchWaits(ready, ready, nil); len(got) != 0 {
+		t.Fatal("isolated touch waits", got)
+	}
+	active := []TaskRef{{GoalID: "normal", ID: "active", Touches: []string{"core/"}}}
+	if got := TouchWaits(ready, active, nil); !reflect.DeepEqual(got, map[string][]string{"ordinary/t": {"normal/active"}}) {
+		t.Fatal(got)
+	}
+
+	if got := Startable([]TaskRef{{GoalID: "empty", ID: "e", Isolated: true}, ready[2]}, nil, nil); len(got) != 2 {
+		t.Fatal(got)
+	}
+}
+
+func checkGoalSpecAllowedCoversTouches(t *testing.T) {
+	cases := []struct {
+		name     string
+		allowed  any
+		touches  []string
+		rule, at string
+	}{
+		{"empty", []string{}, []string{"any/path"}, "", ""},
+		{"normalized", []string{`CORE\Graph\`, "docs/"}, []string{"core/./graph/spec.go", "docs/x"}, "", ""},
+		{"literal prefix", []string{"core/graph"}, []string{"core/graphics/x"}, "", ""},
+		{"outside", []string{"core/graph/"}, []string{"core/graph/a.go", "core/store/b.go"}, "touches_outside_allowed", "touches[1]"},
+		{"reverse overlap", []string{"core/graph/spec.go"}, []string{"core/graph/"}, "touches_outside_allowed", "touches[0]"},
+		{"absolute", []string{"/root"}, []string{"a"}, "allowed_path", "allowed[0]"},
+		{"parent", []string{`core\..\x`}, []string{"a"}, "allowed_path", "allowed[0]"},
+		{"empty path", []string{""}, []string{"a"}, "allowed_path", "allowed[0]"},
+		{"null", nil, []string{"a"}, "json_type", "allowed"},
+		{"type", "core/", []string{"a"}, "json_type", "allowed"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			data, err := json.Marshal(map[string]any{"id": "g", "title": "goal", "spec": "spec", "tasks": []any{map[string]any{"id": "t", "title": "task", "spec": "spec", "touches": c.touches, "allowed": c.allowed}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, tasks, _, err := ParseGoalSpec(data)
+			if c.rule == "" {
+				if err != nil || !tasks[0].AllowedSet {
+					t.Fatalf("tasks=%+v err=%v", tasks, err)
+				}
+				return
+			}
+			var se *SpecError
+			if !errors.As(err, &se) || se.Rule != c.rule || se.Path != "$.tasks[0]."+c.at {
+				t.Fatalf("error=%v", err)
+			}
+		})
+	}
+	for _, n := range []int{100, 101} {
+		t.Run(fmt.Sprint(n), func(t *testing.T) {
+			allowed := make([]string, n)
+			for i := range allowed {
+				allowed[i] = "core/"
+			}
+			data, err := json.Marshal(map[string]any{"id": "g", "title": "goal", "spec": "s", "tasks": []any{map[string]any{"id": "t", "title": "task", "spec": "s", "touches": []string{"core/x"}, "allowed": allowed}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _, _, err = ParseGoalSpec(data)
+			if n == 100 && err != nil {
+				t.Fatal(err)
+			}
+			if n == 101 {
+				var se *SpecError
+				if !errors.As(err, &se) || se.Rule != "allowed_count" {
+					t.Fatalf("error=%v", err)
+				}
+			}
+		})
+	}
+}
+
+func checkParseGoalSpecBriefValues(t *testing.T) {
+	for _, value := range []string{"가", strings.Repeat("가", 400), "**굵게** `코드` [링크](https://example.invalid)"} {
+		want := map[string]string{"why": value, "what": value, "how": value}
+		_, tasks, _, err := ParseGoalSpec(specJSON(t, func(_, task map[string]any) { task["brief"] = want }))
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]string
+		if err := json.Unmarshal([]byte(tasks[0].Brief), &got); err != nil {
+			t.Fatal(err)
+		}
+		if !tasks[0].BriefSet || !reflect.DeepEqual(got, want) {
+			t.Fatalf("brief = %+v", tasks[0])
+		}
+	}
+	for _, set := range []bool{false, true} {
+		_, tasks, _, err := ParseGoalSpec(specJSON(t, func(_, task map[string]any) {
+			if set {
+				task["brief"] = nil
+			}
+		}))
+		if err != nil || tasks[0].BriefSet != set || tasks[0].Brief != "" {
+			t.Fatalf("absent/null: %+v, %v", tasks, err)
+		}
+	}
+}
+
+func specJSON(t *testing.T, change func(map[string]any, map[string]any)) []byte {
+	task := map[string]any{"id": "a", "title": "A", "spec": "task", "touches": []string{"core/"}}
+	goal := map[string]any{"id": "g", "title": "G", "spec": "goal", "tasks": []any{task}}
+	change(goal, task)
+	data, err := json.Marshal(goal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
+func checkParseGoalSpecRejectsEachRule(t *testing.T) {
+	cases := []struct {
+		name, rule, path string
+		change           func(map[string]any, map[string]any)
+	}{
+		{"goal id", "id", "$.id", func(g, _ map[string]any) { g["id"] = "Bad" }},
+		{"task id", "id", "$.tasks[0].id", func(_, a map[string]any) { a["id"] = strings.Repeat("a", 41) }},
+		{"missing id", "id", "$.tasks[0].id", func(_, a map[string]any) { delete(a, "id") }},
+		{"duplicate id", "duplicate_task", "$.tasks[1].id", func(g, a map[string]any) { g["tasks"] = []any{a, a} }},
+		{"missing dep", "missing_dependency", "$.tasks[0].deps[0]", func(_, a map[string]any) { a["deps"] = []string{"absent"} }},
+		{"self dep", "self_dependency", "$.tasks[0].deps[0]", func(_, a map[string]any) { a["deps"] = []string{"a"} }},
+		{"duplicate dep", "duplicate_edge", "$.tasks[1].deps[1]", func(g, a map[string]any) {
+			g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "touches": []string{"core/"}, "deps": []string{"a", "a"}}}
+		}},
+		{"cycle", "cycle", "$.tasks", func(g, a map[string]any) {
+			a["deps"] = []string{"c"}
+			g["tasks"] = []any{a, map[string]any{"id": "b", "title": "B", "spec": "b", "touches": []string{"core/"}, "deps": []string{"a"}}, map[string]any{"id": "c", "title": "C", "spec": "c", "touches": []string{"core/"}, "deps": []string{"b"}}}
+		}},
+		{"empty title", "title", "$.title", func(g, _ map[string]any) { g["title"] = "" }},
+		{"long title", "title", "$.tasks[0].title", func(_, a map[string]any) { a["title"] = strings.Repeat("가", 201) }},
+		{"empty spec", "spec", "$.tasks[0].spec", func(_, a map[string]any) { a["spec"] = "" }},
+		{"large spec", "spec", "$.spec", func(g, _ map[string]any) { g["spec"] = strings.Repeat("a", 65537) }},
+		{"unknown goal key", "unknown_key", "$.extra", func(g, _ map[string]any) { g["extra"] = 1 }},
+		{"unknown task key", "unknown_key", "$.tasks[0].extra", func(_, a map[string]any) { a["extra"] = 1 }},
+		{"absolute", "touches_path", "$.tasks[0].touches[0]", func(_, a map[string]any) { a["touches"] = []string{"/tmp"} }},
+		{"drive", "touches_path", "$.tasks[0].touches[0]", func(_, a map[string]any) { a["touches"] = []string{`C:\tmp`} }},
+		{"drive relative", "touches_path", "$.tasks[0].touches[0]", func(_, a map[string]any) { a["touches"] = []string{`C:tmp`} }},
+		{"unc", "touches_path", "$.tasks[0].touches[0]", func(_, a map[string]any) { a["touches"] = []string{`\\server\share`} }},
+		{"parent", "touches_path", "$.tasks[0].touches[0]", func(_, a map[string]any) { a["touches"] = []string{`core\..\other`} }},
+		{"empty path", "touches_path", "$.tasks[0].touches[0]", func(_, a map[string]any) { a["touches"] = []string{""} }},
+		{"51 paths", "touches_count", "$.tasks[0].touches", func(_, a map[string]any) { a["touches"] = strings.Fields(strings.Repeat("core/ ", 51)) }},
+		{"wrong type", "json_type", "$.tasks[0].deps", func(_, a map[string]any) { a["deps"] = 1 }},
+		{"null text", "json_type", "$.title", func(g, _ map[string]any) { g["title"] = nil }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			g, tasks, edges, err := ParseGoalSpec(specJSON(t, tc.change))
+			var se *SpecError
+			if !errors.As(err, &se) {
+				t.Fatalf("want SpecError, got %v", err)
+			}
+			if se.Rule != tc.rule || se.Path != tc.path {
+				t.Fatalf("got %+v; want %s at %s", se, tc.rule, tc.path)
+			}
+			if g != (Goal{}) || tasks != nil || edges != nil {
+				t.Fatal("error returned partial graph")
+			}
+		})
+	}
+}

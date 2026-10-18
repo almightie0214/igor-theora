@@ -8,7 +8,7 @@ for(const p of projects) {
  goals.push({project:p.id,id:'empty',seq:9,title:'No Tasks Goal',status:'open',done:0,total:0,summary:'No task yet'});
 }
 goals.find(g=>g.project==='A'&&g.id==='g').summary='Goal summary shown';goals.find(g=>g.project==='B'&&g.id==='g').summary='';
-await move('/projects');
+await run('readPanels({tables:["projects"]})');await move('/projects');
 assert.equal(document.querySelector('header .release-chip'),null);
 for(const p of projects) {
  document.querySelector(`[data-project="${p.id}"]`).click();await flush();

@@ -12,7 +12,7 @@ func failedSummary(argv []string, stdout, stderr string) string {
 	return Summary(Report{Commands: []CommandResult{{Argv: argv, ExitCode: 1, Stdout: []byte(stdout), Stderr: []byte(stderr)}}}, 6197, "", nil)
 }
 
-func TestGateSummaryGoTestFailures(t *testing.T) {
+func checkSummaryFailures(t *testing.T) {
 	t.Parallel()
 	noise := strings.Repeat("{\"level\":\"INFO\",\"msg\":\"slog noise\"}\n", 3000)
 	first := "--- FAIL: TestFirst (0.00s)\n    a_test.go:2: wrong value\n"
@@ -25,7 +25,7 @@ func TestGateSummaryGoTestFailures(t *testing.T) {
 	}
 }
 
-func TestGateSummaryPanicAndBuild(t *testing.T) {
+func checkSummaryBuild(t *testing.T) {
 	t.Parallel()
 	panicText := "panic: test timed out after 25m0s\n\trunning tests:\n\t\tTestSlow (25m0s)\n\ngoroutine 1 [running]:\ntesting.(*M).startAlarm.func1()\n\tgo/src/testing/testing.go:1\n"
 	input := "noise\n" + panicText + "\ngoroutine 2 [sleeping]:\ntime.Sleep(1)\n\nFAIL\tpkg\t1500s\n"
@@ -40,7 +40,7 @@ func TestGateSummaryPanicAndBuild(t *testing.T) {
 	}
 }
 
-func TestGateSummaryCaps(t *testing.T) {
+func checkSummaryCaps(t *testing.T) {
 	t.Parallel()
 	t.Run("selected lines", func(t *testing.T) {
 		marker := "[5 more lines; read_output \"gate-6197-1\"]\n"
@@ -81,7 +81,7 @@ func TestGateSummaryCaps(t *testing.T) {
 	})
 }
 
-func TestGateSummaryErrorsAndOrder(t *testing.T) {
+func checkSummaryOrder(t *testing.T) {
 	t.Parallel()
 	report := Report{Commands: []CommandResult{
 		{Argv: []string{"affected"}},

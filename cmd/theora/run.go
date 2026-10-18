@@ -45,7 +45,7 @@ func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr i
 	return runCommand(ctx, cfg, a, out, stderr, logger)
 }
 
-func runHosting(ctx context.Context, repo *gitops.Repo, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, error) {
+func runHosting(ctx context.Context, repo runRepository, cfg config.Config, logger *slog.Logger, checkGh func(context.Context, string) error) (engine.Hosting, error) {
 	remote, enabled, err := hostingEnabled(ctx, repo, cfg, checkGh)
 	if err != nil {
 		return nil, err
@@ -67,7 +67,7 @@ func runHosting(ctx context.Context, repo *gitops.Repo, cfg config.Config, logge
 }
 
 // Registration and run startup use the same hosting decision.
-func hostingEnabled(ctx context.Context, repo *gitops.Repo, cfg config.Config, checkGh func(context.Context, string) error) (string, bool, error) {
+func hostingEnabled(ctx context.Context, repo hostingRepository, cfg config.Config, checkGh func(context.Context, string) error) (string, bool, error) {
 	remote, exists, err := repo.Upstream(ctx, cfg.Project.Branch)
 	if err != nil {
 		return "", false, err
@@ -322,7 +322,7 @@ func acquireLock(path string) (*os.File, error) {
 	return os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 }
 
-func requireRunGate(ctx context.Context, repo *gitops.Repo, logger *slog.Logger) error {
+func requireRunGate(ctx context.Context, repo gateRepository, logger *slog.Logger) error {
 	head, err := repo.Head(ctx)
 	if err != nil {
 		return err
@@ -347,7 +347,7 @@ func requireRunGate(ctx context.Context, repo *gitops.Repo, logger *slog.Logger)
 	return nil
 }
 
-func warnAbsentGate(ctx context.Context, repo *gitops.Repo, head string, logger *slog.Logger) error {
+func warnAbsentGate(ctx context.Context, repo gateRepository, head string, logger *slog.Logger) error {
 	for _, marker := range []string{"go.mod", "Cargo.toml", "package.json", "pyproject.toml"} {
 		data, err := repo.FileAt(ctx, head, marker)
 		if errors.Is(err, gitops.ErrFileNotFound) {

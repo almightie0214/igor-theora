@@ -21,7 +21,7 @@ run(`
 `);
 const data=run('restartData');
 const advance=async ms=>{run(`restartNow+=${ms}`);for(const [id,t] of [...run('restartTimers')])if(t.at<=run('restartNow')){run('restartTimers').delete(id);t.fn();}await flush();};
-const refresh=()=>run('refreshOnce()');
+const refresh=()=>run('screenRows({project:currentProject(),engine:structuredCloneRestart().engine});refreshOnce()');
 for(const [stage,message] of [['building','새 바이너리 빌드 중'],['ready','빌드 완료. 3분 안에 재시작됩니다.']]){
  data.engine.rebuild={stage,head:'1234567890'};await refresh();assert.equal(keyed('rebuild').dataset.message,message);assert.equal(keyed('rebuild').getAttribute('role'),'status');
  await advance(5000);assert.ok(keyed('rebuild'),'status must stay past four seconds');
@@ -39,11 +39,11 @@ data.engine.restarting=true;data.engine.state='stopped';await refresh();assert.e
 run(`toast('ordinary','info','ordinary')`);await advance(4999);assert.ok(keyed('ordinary'));await advance(1);assert.equal(keyed('ordinary'),undefined);
 run(`events.handlers.ui()`);assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
 await refresh();await advance(5000);assert.ok(keyed('ui'),'old revision must retain UI notice');
-for(const fault of ['/api/snapshot','/api/quotas']){
+for(const fault of ['/api/projects','/api/quotas']){
  run(`restartFault=${JSON.stringify(fault)}`);await refresh();assert.match(keyed('refresh').textContent,/unavailable/);assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
 }
-run(`restartFault='';const restartView=view;view=async()=>{throw Error('render failed');}`);await refresh();assert.match(keyed('refresh').textContent,/render failed/);
-run(`view=restartView`);await refresh();assert.equal(keyed('refresh'),undefined);assert.ok(keyed('ui'));
+run(`restartFault='';const restartView=readPanels;readPanels=async()=>{throw Error('render failed');}`);await refresh();assert.match(keyed('refresh').textContent,/render failed/);
+run(`readPanels=restartView`);await refresh();assert.equal(keyed('refresh'),undefined);assert.ok(keyed('ui'));
 data.engine.next_ready=true;await refresh();assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
 // No failed HTTP request is needed to observe a new UI. Focus, dialog and an
 // in-flight send/write cannot postpone the page replacement.
