@@ -33,7 +33,7 @@ func rebuildJudgeUsage(db *sql.DB) (err error) {
 func judgeUsageHasLessons(ctx context.Context, q rowReader) (bool, error) {
 	var definition string
 	err := q.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE name='judge_usage' AND type='table'").Scan(&definition)
-	return strings.Contains(definition, "'lessons'"), err
+	return strings.Contains(definition, "'assistant_detect'"), err
 }
 
 func rebuildJudgeUsageTable(ctx context.Context, conn *sql.Conn) (err error) {

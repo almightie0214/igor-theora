@@ -36,6 +36,30 @@ func LabelLow(dir string) error {
 	return setLabel(dir, "S:(ML;OICI;NW;;;LW)")
 }
 
+// IsLowLabeled reports the label without changing the directory.
+func IsLowLabeled(dir string) (bool, error) {
+	current, err := windows.GetNamedSecurityInfo(dir, windows.SE_FILE_OBJECT, windows.LABEL_SECURITY_INFORMATION)
+	if err != nil {
+		return false, fmt.Errorf("read mandatory label for %q: %w", dir, err)
+	}
+	present, _, err := current.SACL()
+	if errors.Is(err, windows.ERROR_OBJECT_NOT_FOUND) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	sd, err := windows.SecurityDescriptorFromString("S:(ML;OICI;NW;;;LW)")
+	if err != nil {
+		return false, err
+	}
+	wanted, _, err := sd.SACL()
+	if err != nil {
+		return false, err
+	}
+	return sameLabel(present, wanted)
+}
+
 // UnlabelLow removes the mandatory label from dir and its descendants.
 func UnlabelLow(dir string) error {
 	return setLabel(dir, "S:")

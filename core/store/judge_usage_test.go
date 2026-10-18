@@ -95,14 +95,17 @@ func TestJudgeUsageLessonsPurpose(t *testing.T) {
 	}
 }
 
-func seedJudgeUsageCheck(t *testing.T, path string, before JudgeUsage) {
+func seedJudgeUsageCheck(t *testing.T, path string, before JudgeUsage, lessons ...bool) {
 	db, err := sql.Open("sqlite", path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	s := &Store{db: db}
 	defer s.Close()
-	definition := strings.Replace(schema, "'curator','lessons'", "'curator'", 1)
+	definition := strings.Replace(schema, "'curator','lessons','assistant_detect'", "'curator'", 1)
+	if len(lessons) > 0 && lessons[0] {
+		definition = strings.Replace(schema, ",'assistant_detect'", "", 1)
+	}
 	if _, err := db.Exec(definition); err != nil {
 		t.Fatal(err)
 	}

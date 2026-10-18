@@ -44,6 +44,8 @@ type toolArguments struct {
 	Old     string   `json:"old"`
 	New     string   `json:"new"`
 	Argv    []string `json:"argv"`
+	Cwd     string   `json:"cwd"`
+	Outside bool     `json:"outside"`
 }
 
 func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool) {
@@ -382,6 +384,10 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 	if spec.TempDir != "" {
 		opts.Env = map[string]string{"TMP": spec.TempDir, "TEMP": spec.TempDir, "TMPDIR": spec.TempDir}
 	}
+	return runCommandTool(ctx, spec, argv, callID, opts)
+}
+
+func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string, opts gate.Options) (string, bool) {
 	result, err := gate.RunCommand(ctx, spec.Worktree, argv, opts)
 	// The exit line (and error line) is reserved first; only the output
 	// before it is cut, so a long run never loses its exit status.

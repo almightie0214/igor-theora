@@ -49,8 +49,8 @@ func newMCPTest(t *testing.T, entry MCPServer) (*MCPSession, []MCPServerStatus, 
 	return session, statuses, calls
 }
 
-func openMCPTest(t *testing.T, entry MCPServer, server *mcp.Server) (*MCPSession, []MCPServerStatus) {
-	session, statuses := openMCP(context.Background(), []MCPServer{entry}, func(MCPServer) mcp.Transport {
+func openMCPTest(t *testing.T, entry MCPServer, server *mcp.Server, all ...bool) (*MCPSession, []MCPServerStatus) {
+	session, statuses := openMCP(context.Background(), []MCPServer{entry}, len(all) > 0 && all[0], func(MCPServer) mcp.Transport {
 		clientTransport, serverTransport := mcp.NewInMemoryTransports()
 		ss, err := server.Connect(context.Background(), serverTransport, nil)
 		if err != nil {
@@ -235,7 +235,7 @@ func TestMCPRemoteNoRedirect(t *testing.T) {
 		http.Redirect(w, r, destination.URL, 307)
 	}))
 	defer origin.Close()
-	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}})
+	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}}, false)
 	defer func() {
 		if err := s.Close(); err != nil {
 			t.Error(err)
@@ -285,7 +285,7 @@ func TestMCPSessionRedacts(t *testing.T) {
 		}
 	}))
 	defer failed.Close()
-	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}})
+	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}}, false)
 	defer func() {
 		if err := remote.Close(); err != nil {
 			t.Error(err)

@@ -147,7 +147,7 @@ func TestDesignTurnMCP(t *testing.T) {
 			checkDesignMCPOutcome(t, f, turn, outcome)
 			// Replacing the credential file is observed by the next turn, not a cached session.
 			f.write(".theora/config/mcp.json", `{"servers":{}}`)
-			session, err := f.e.openDesignMCP(f.ctx)
+			session, err := f.e.openDesignMCP(f.ctx, false)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -234,7 +234,7 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	spec.MCP, err = e.openDesignMCP(ctx)
+	spec.MCP, err = e.openDesignMCP(ctx, false)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
@@ -260,7 +260,7 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 }
 
 // Each chat turn reads a fresh credential snapshot and owns all its connections.
-func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
+func (e *Engine) openDesignMCP(ctx context.Context, all bool) (*agent.MCPSession, error) {
 	servers, invalid, loadErr := config.LoadMCP(filepath.Join(e.deps.ProjectPath, ".theora", "config", "mcp.json"))
 	if loadErr != nil {
 		invalid["file"] = loadErr.Error()
@@ -269,7 +269,7 @@ func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
 	for name, s := range servers {
 		entries = append(entries, agent.MCPServer{Name: name, Command: s.Command, Env: s.Env, URL: s.URL, Token: s.Token, Tools: s.Tools})
 	}
-	session, statuses := agent.OpenMCP(ctx, entries)
+	session, statuses := agent.OpenMCP(ctx, entries, all)
 	states := make(map[string]agent.MCPServerStatus)
 	for _, status := range statuses {
 		states[status.Name] = status

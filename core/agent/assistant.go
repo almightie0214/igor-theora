@@ -18,8 +18,13 @@ import (
 
 // Assistant is the engine's starting snapshot for one PC conversation turn.
 type Assistant struct {
-	Policy             AssistantPolicy
-	MemoryDir, UndoDir string
+	Policy                         AssistantPolicy
+	MemoryDir, UndoDir             string
+	ProjectDir, TmpDir, Executable string
+	Threshold                      float64
+	Ask                            func(context.Context, AssistantAsk) string
+	Active                         func(context.Context) bool
+	Detect                         func(context.Context, string) (float64, error)
 }
 
 type assistantFile struct {
@@ -61,11 +66,13 @@ func assistantSchemas() []codex.ToolSpec {
 		toolSchema("write_file", "Create or overwrite a text file at an absolute path, subject to engine policy.", "path content", map[string]any{"path": field("string"), "content": field("string"), "reason": field("string")}),
 		toolSchema("edit_file", "Replace old text exactly once at an absolute path, subject to engine policy.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "reason": field("string")}),
 		toolSchema("delete_file", "Delete a regular file, never a directory, subject to engine policy.", "path", map[string]any{"path": field("string"), "reason": field("string")}),
+		toolSchema("run", "Execute argv without a shell, subject to approval. Never recommend always allowing commands that fetch web content.", "argv", map[string]any{"argv": map[string]any{"type": "array", "items": field("string"), "minItems": 1}, "cwd": field("string"), "outside": field("boolean"), "reason": field("string")}),
 		toolSchema("reply", "Reply to the person and end this turn.", "text", map[string]any{"text": field("string")}),
 	}
 }
 
 func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string, error) {
+	l.memorySearch = false
 	if err := ctx.Err(); err != nil {
 		return false, "", err
 	}
@@ -82,15 +89,30 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 		l.result.Kind, l.result.Maestro = "reply", &MaestroResult{Action: "reply", Text: args.Text}
 		return true, "ok", nil
 	}
+	if strings.HasPrefix(call.Name, "mcp__") {
+		out, err := l.assistantMCP(ctx, call)
+		if err != nil {
+			out, _ = toolFailure(call.Name, err)
+		}
+		out, err = l.assistantOutput(ctx, call, out)
+		return false, out, err
+	}
 	args, err := parseToolArguments("assistant", call)
 	if err != nil {
-		return false, "tool_error: " + err.Error(), nil
+		out, detectErr := l.assistantOutput(ctx, call, "tool_error: "+err.Error())
+		return false, out, detectErr
 	}
-	out, err := l.assistantFileTool(ctx, args, call.Name)
+	var out string
+	if call.Name == "run" {
+		out, err = l.assistantRun(ctx, args, call.CallID)
+	} else {
+		out, err = l.assistantFileTool(ctx, args, call.Name)
+	}
 	if err != nil {
 		out, _ = toolFailure(call.Name, err)
 	}
-	return false, clipOutput(out, toolOutputLimit), nil
+	out, err = l.assistantOutput(ctx, call, out)
+	return false, clipOutput(out, toolOutputLimit), err
 }
 
 func assistantVolume(path string) string {
@@ -110,7 +132,7 @@ func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, name s
 		return "", err
 	}
 	if isWrite(name) {
-		return l.assistantWrite(args, name, real)
+		return l.assistantWrite(ctx, args, name, real)
 	}
 	if name != "read_file" && name != "list_dir" && name != "search" {
 		return "", fmt.Errorf("unknown tool: %s", name)
@@ -152,6 +174,8 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 	}
 	var out strings.Builder
 	count := 0
+	memory, memErr := resolveExisting(l.spec.Assistant.MemoryDir, 0)
+	l.memorySearch = memErr == nil && filepath.IsAbs(memory) && InFolder(AssistantPolicy{Folders: []string{memory}}, dir)
 	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -174,6 +198,9 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 		if err != nil || strings.ContainsRune(string(data), 0) {
 			return nil
 		}
+		if !InFolder(AssistantPolicy{Folders: []string{memory}}, real) {
+			l.memorySearch = false
+		}
 		if !InFolder(l.spec.Assistant.Policy, real) {
 			l.tainted = true
 		}
@@ -187,7 +214,11 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 	return out.String(), err
 }
 
-func (l *loop) assistantWrite(args toolArguments, name, real string) (string, error) {
+func (l *loop) assistantWrite(ctx context.Context, args toolArguments, name, real string) (string, error) {
+	ask, err := l.assistantWriteApproval(ctx, args, name, real)
+	if err != nil {
+		return "", err
+	}
 	root, path, err := l.assistantWriteRoot(real)
 	if err != nil {
 		return "", err
@@ -198,6 +229,13 @@ func (l *loop) assistantWrite(args toolArguments, name, real string) (string, er
 	if err != nil && !os.IsNotExist(err) {
 		return "", err
 	}
+	file := assistantFile{Path: real, Root: root.Name(), Existed: existed}
+	if existed {
+		file.After = assistantHash(before)
+	}
+	if existed != ask.Exists || file.After != ask.Hash {
+		return "", pathDenial(assistantChanged)
+	}
 	content, err := assistantContent(args, name, before, existed)
 	if err != nil {
 		return "", err
@@ -206,18 +244,17 @@ func (l *loop) assistantWrite(args toolArguments, name, real string) (string, er
 	if name != "delete_file" {
 		after = assistantHash(content)
 	}
-	file := assistantFile{Path: real, Root: root.Name(), Existed: existed}
-	if existed {
-		file.After = assistantHash(before)
-	}
 	if err := saveAssistantFile(l.spec.Assistant.UndoDir, file, before); err != nil {
 		return "", err
 	}
 	if name == "delete_file" {
 		err = root.Remove(path)
 	} else {
-		if err = root.MkdirAll(filepath.Dir(path), 0755); err == nil {
-			err = root.WriteFile(path, content, 0644)
+		if !ask.Outside {
+			err = root.MkdirAll(filepath.Dir(path), 0755)
+		}
+		if err == nil {
+			err = assistantPut(root, path, content, existed)
 		}
 	}
 	if err != nil {
@@ -233,14 +270,12 @@ func (l *loop) assistantWriteRoot(real string) (*os.Root, string, error) {
 	if err != nil && !os.IsNotExist(err) {
 		return nil, "", err
 	}
-	if Decide(a.Policy, AssistantAction{Kind: "write", Path: real, Large: info != nil && info.Size() > 100<<20}, l.tainted) != "allow" {
-		return nil, "", pathDenial("승인이 필요하다(승인 경로 없음)")
-	}
 	if info != nil && !info.Mode().IsRegular() {
 		return nil, "", errors.New("write requires a regular file")
 	}
 	base := assistantVolume(real)
 	if a.Policy.Mode != "unrestricted" {
+		base = filepath.Dir(real)
 		for _, folder := range a.Policy.Folders {
 			if InFolder(AssistantPolicy{Folders: []string{folder}}, real) {
 				base = folder

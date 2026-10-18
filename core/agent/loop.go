@@ -32,6 +32,8 @@ type loop struct {
 	runRequested               bool
 	stream                     *designStream
 	tainted                    bool
+	patternOnly                bool
+	memorySearch               bool
 }
 
 // Run retains the full conversation in Result, including on failure.
@@ -361,7 +363,7 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		if err := l.budget(ctx, parent); err != nil {
 			return false, err
 		}
-		done, err := l.executeChatCall(ctx, parent, call)
+		done, err := l.executeAssistantOrChat(ctx, parent, call)
 		if done || err != nil {
 			l.dropCalls(start+index+1, start+len(items))
 			if err == nil {

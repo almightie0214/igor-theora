@@ -32,7 +32,7 @@ func RestoreAssistantTurn(projectPath string, turnID int64) ([]string, error) {
 	return agent.RestoreAssistantTurn(assistantUndo(projectPath, turnID))
 }
 
-func (e *Engine) runAssistant(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+func (e *Engine) runAssistant(ctx context.Context, a *attemptState, turn store.DesignTurn) (meta store.DesignTurnMeta, err error) {
 	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
 	if err != nil {
 		return store.DesignTurnMeta{}, err
@@ -57,7 +57,13 @@ func (e *Engine) runAssistant(ctx context.Context, a *attemptState, turn store.D
 	for _, rule := range cfg.Assistant.Rules {
 		policy.Rules = append(policy.Rules, agent.AssistantRule{Kind: rule.Kind, Target: append([]string{}, rule.Target...), Outside: rule.Outside, Action: rule.Action})
 	}
-	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID)}
+	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp"), Threshold: cfg.Assistant.DetectThreshold}
+	e.assistantCallbacks(a.runID, spec.Assistant)
+	spec.MCP, err = e.openDesignMCP(ctx, true)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
 	spec.Packet, spec.Images, err = e.assistantMessage(ctx, turn, spec)
 	if err != nil {
 		return store.DesignTurnMeta{}, err

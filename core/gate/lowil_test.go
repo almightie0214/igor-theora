@@ -105,6 +105,35 @@ func TestLabelMissingDirectory(t *testing.T) {
 	}
 }
 
+func TestIsLowLabeled(t *testing.T) {
+	dir := labelDirectory(t)
+	if low, err := IsLowLabeled(dir); err != nil || low {
+		t.Fatalf("initial label: %t %v", low, err)
+	}
+	if err := LabelLow(dir); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		low, err := IsLowLabeled(dir)
+		if err != nil || low != (runtime.GOOS == "windows") {
+			t.Fatalf("Low label: %t %v", low, err)
+		}
+	}
+	if runtime.GOOS == "windows" {
+		checkLowWrite(t, dir, "unchanged.txt", true, true)
+	}
+	if err := UnlabelLow(dir); err != nil {
+		t.Fatal(err)
+	}
+	if low, err := IsLowLabeled(dir); err != nil || low {
+		t.Fatalf("removed label: %t %v", low, err)
+	}
+	low, err := IsLowLabeled(filepath.Join(dir, "absent"))
+	if low || (err != nil) != (runtime.GOOS == "windows") {
+		t.Fatalf("missing directory: %t %v", low, err)
+	}
+}
+
 func labelDirectory(t *testing.T) string {
 	dir := t.TempDir()
 	if runtime.GOOS == "windows" {
