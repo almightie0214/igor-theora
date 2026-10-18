@@ -1,0 +1,258 @@
+package store
+
+import (
+	"context"
+
+	"fmt"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestStoreOpen(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"OpenIsIdempotent", checkOpenIsIdempotent},
+		{"OpenPragmas", checkOpenPragmas},
+		{"RunsRebuildKeepsRows", checkRunsRebuildKeepsRows},
+		{"RunsRebuildFailureLeavesOriginal", checkRunsRebuildFailureLeavesOriginal},
+		{"RunsRebuildConcurrentOpen", checkRunsRebuildConcurrentOpen},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkOpenIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "nested # & +", "core.sqlite3")
+	for range 2 {
+		s, err := Open(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var count int
+		err = s.db.QueryRow("SELECT count(*) FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'").Scan(&count)
+		if closeErr := s.Close(); closeErr != nil {
+			t.Fatal(closeErr)
+		}
+		if err != nil || count != 14 {
+			t.Fatalf("tables = %d, %v; want 14", count, err)
+		}
+	}
+}
+
+func checkOpenPragmas(t *testing.T) {
+	s := newStore(t)
+	if s.db.Stats().MaxOpenConnections != 1 {
+		t.Fatal("connection limit is not one")
+	}
+	// Force replacement connections to verify the pragmas are not just applied
+	// to the first connection used for schema creation.
+	s.db.SetMaxIdleConns(0)
+	for name, want := range map[string]string{"journal_mode": "wal", "foreign_keys": "1", "busy_timeout": "5000"} {
+		var got any
+		if err := s.db.QueryRow("PRAGMA " + name).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if fmt.Sprint(got) != want {
+			t.Fatalf("%s = %v; want %s", name, got, want)
+		}
+	}
+}
+
+func checkRunsRebuildKeepsRows(t *testing.T) {
+	for _, cached := range []string{"native", "appended", "absent"} {
+		t.Run(cached, func(t *testing.T) { checkRunsRebuild(t, cached) })
+	}
+}
+
+func checkRunsRebuildFailureLeavesOriginal(t *testing.T) {
+	s := oldRunsStore(t, filepath.Join(t.TempDir(), "core.sqlite3"), "native")
+	ref := addTasks(t, s)
+	id := actionRun(t, s, ref, "implement", "")
+	before, err := s.Runs(context.Background(), ref, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec("ALTER TABLE runs ADD COLUMN extra TEXT"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rebuildRuns(s.db); err == nil {
+		t.Fatal("accepted an unrecognized source column")
+	}
+	after, err := s.Runs(context.Background(), ref, nil)
+	if err != nil || !reflect.DeepEqual(before, after) || after[0].ID != id {
+		t.Fatalf("failed rebuild changed rows: %+v %v", after, err)
+	}
+	var enabled, count int
+	if err := s.db.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+		t.Fatalf("failed rebuild left foreign keys off: %d %v", enabled, err)
+	}
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE name='runs_next'").Scan(&count); err != nil || count != 0 {
+		t.Fatalf("failed rebuild left runs_next: %d %v", count, err)
+	}
+	present, err := runsHaveStages(context.Background(), s.db)
+	if err != nil || present {
+		t.Fatalf("failed rebuild changed CHECK: %v %v", present, err)
+	}
+}
+
+func checkRunsRebuildConcurrentOpen(t *testing.T) {
+	for iteration := range 10 {
+		t.Run(fmt.Sprint(iteration), func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "core.sqlite3")
+			s := runsStoreWithDefinition(t, path, "absent", strings.Replace(schema, ",'release'", "", 1))
+			addTasks(t, s)
+			if err := s.Close(); err != nil {
+				t.Fatal(err)
+			}
+			start := make(chan struct{})
+			results := make(chan error, 4)
+			for range 4 {
+				go func() {
+					<-start
+					s, err := Open(path)
+					if err == nil {
+						present, readErr := runsHaveStages(context.Background(), s.db)
+						if readErr != nil || !present {
+							err = fmt.Errorf("required stage absent: %v", readErr)
+						}
+						if closeErr := s.Close(); err == nil {
+							err = closeErr
+						}
+					}
+					results <- err
+				}()
+			}
+			close(start)
+			for range 4 {
+				if err := <-results; err != nil {
+					t.Error(err)
+				}
+			}
+		})
+	}
+}
+
+func oldRunsStore(t *testing.T, path, cached string) *Store {
+	definition := strings.Replace(schema, ",'maestro','release'", "", 1)
+	definition = strings.Replace(definition, ",'design'", "", 1)
+	return runsStoreWithDefinition(t, path, cached, definition)
+}
+
+func checkRunsRebuild(t *testing.T, cached string) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	s := oldRunsStore(t, path, cached)
+	ref := addTasks(t, s)
+	before, events := seedOldRuns(t, s, ref, cached)
+	ctx := context.Background()
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertRunsRebuilt(t, s, ref, before, events)
+	for _, stage := range []string{"maestro", "design"} {
+		id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 2, Round: 1, Stage: stage, StartedAt: at})
+		if err != nil || id <= 200 {
+			t.Fatalf("%s insert / sequence: %d %v", stage, id, err)
+		}
+	}
+	var version int
+	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err = Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	var secondVersion int
+	if err := s.db.QueryRow("PRAGMA schema_version").Scan(&secondVersion); err != nil || version != secondVersion {
+		t.Fatalf("second open rebuilt schema: %d -> %d, %v", version, secondVersion, err)
+	}
+}
+
+func assertRunsRebuilt(t *testing.T, s *Store, ref graph.TaskRef, before []Run, events []Event) {
+	ctx := context.Background()
+	after, err := s.Runs(ctx, ref, nil)
+	if err != nil || !reflect.DeepEqual(before, after) {
+		t.Fatalf("runs changed: before=%+v after=%+v err=%v", before, after, err)
+	}
+	got, err := s.Events(ctx, 17)
+	if err != nil || !reflect.DeepEqual(events, got) {
+		t.Fatalf("events changed: %+v %v", got, err)
+	}
+	var count, enabled int
+	if err := s.db.QueryRow("SELECT COUNT(*) FROM sqlite_master WHERE type='index' AND name='runs_task_idx'").Scan(&count); err != nil || count != 1 {
+		t.Fatalf("index lost: %d %v", count, err)
+	}
+	if err := s.db.QueryRow("PRAGMA foreign_keys").Scan(&enabled); err != nil || enabled != 1 {
+		t.Fatalf("foreign keys not enabled: %d %v", enabled, err)
+	}
+	rows, err := s.db.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	if rows.Next() || rows.Err() != nil {
+		t.Fatalf("foreign key check failed: %v", rows.Err())
+	}
+	if err := s.AppendEvent(ctx, 999, "note", "{}", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err == nil {
+		t.Fatal("invalid run reference accepted after rebuild")
+	}
+}
+
+func seedOldRuns(t *testing.T, s *Store, ref graph.TaskRef, cached string) ([]Run, []Event) {
+	ctx := context.Background()
+	// Seed by name so the pre-§16.2 case also has meaningful data.
+	statements := []string{
+		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,failure,started_at,finished_at,worktree,base_commit,candidate_commit,merged_commit,input_tokens,output_tokens,result)
+		 VALUES(17,'g','a',2,3,'implement','failed','gate_failed','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','tree','base','candidate','merged',41,9,'{"summary":"kept"}')`,
+		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at) VALUES(21,'g','a',2,3,'gate','running','2026-01-01T00:00:00Z')`,
+		`INSERT INTO events(seq,run_id,at,kind,payload) VALUES(31,17,'2026-01-01T00:00:00Z','note','{"kept":true}')`,
+		`CREATE INDEX runs_task_idx ON runs(goal_id,task_id,id DESC)`,
+		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,started_at) VALUES(200,'g','a',2,3,'gate','running','2026-01-01T00:00:00Z')`,
+		`DELETE FROM runs WHERE id=200`,
+	}
+	for _, statement := range statements {
+		if _, err := s.db.Exec(statement); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cached != "absent" {
+		if _, err := s.db.Exec("UPDATE runs SET cached_input_tokens=13 WHERE id=17"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if cached == "absent" {
+		// Keep the fixture old; the expected Run will receive default zero on Open.
+		if err := addCachedColumn(s.db); err != nil {
+			t.Fatal(err)
+		}
+	}
+	before, err := s.Runs(ctx, ref, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cached == "absent" {
+		if _, err := s.db.Exec("ALTER TABLE runs DROP COLUMN cached_input_tokens"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	events, err := s.Events(ctx, 17)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return before, events
+}

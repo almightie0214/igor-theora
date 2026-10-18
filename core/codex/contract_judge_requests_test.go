@@ -1,0 +1,272 @@
+package codex
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+)
+
+func TestJudgeRequests(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"JudgeNoulBatches", checkJudgeNoulBatches},
+		{"NoulsConcurrentBatches", checkNoulsConcurrentBatches},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkJudgeNoulBatches(t *testing.T) {
+	key := "test-secret-key"
+	sizes := []int{}
+	var mu sync.Mutex
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.Header.Get("Authorization") != "Bearer "+key {
+			t.Errorf("request: %s, auth %q", r.Method, r.Header.Get("Authorization"))
+		}
+		var body struct {
+			State     string                  `json:"state"`
+			Model     string                  `json:"model"`
+			Questions map[string]noulQuestion `json:"questions"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		if body.State != "task state" || body.Model != "jev-test" {
+			t.Errorf("body: %+v", body)
+		}
+		mu.Lock()
+		sizes = append(sizes, len(body.Questions))
+		mu.Unlock()
+		answers := map[string]any{}
+		for id, q := range body.Questions {
+			if q.Type != "noul" || q.Instructions != "read it" || q.Criteria["true"] != "yes" || q.Criteria["false"] != "no" {
+				t.Errorf("question: %+v", q)
+			}
+			answers[id] = map[string]float64{"noul": .75}
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 10}})
+	}))
+	defer server.Close()
+	qs := []JudgeQuestion{}
+	for i := 0; i < 95; i++ {
+		qs = append(qs, JudgeQuestion{fmt.Sprint(i), "read it", "yes", "no"})
+	}
+	j := Judge{Model: "jev-test", Key: key, URL: server.URL, HTTP: server.Client()}
+	answers, usage, err := j.Nouls(context.Background(), "task state", qs)
+	mu.Lock()
+	defer mu.Unlock()
+	sort.Ints(sizes)
+	if err != nil || len(answers) != 95 || usage.Requests != 3 || usage.InputTokens != 30 || !reflect.DeepEqual(sizes, []int{15, 40, 40}) {
+		t.Fatalf("answers=%d usage=%+v sizes=%v err=%v", len(answers), usage, sizes, err)
+	}
+	for _, value := range answers {
+		if value != .75 {
+			t.Fatal(value)
+		}
+	}
+	checkJudgeErrors(t, j, key, qs)
+}
+
+func checkNoulsConcurrentBatches(t *testing.T) {
+	t.Parallel()
+	t.Run("bounded_reverse", testNoulsBounded)
+	t.Run("cancel_on_error", testNoulsCancel)
+}
+
+func testNoulsCancel(t *testing.T) {
+	ctx, arrivals, canceled, done := startBatchJudge(t)
+	first := make([]batchArrival, 4)
+	for i := range first {
+		first[i] = takeBatch(t, ctx, arrivals)
+	}
+	first[0].release <- 200
+	fifth := takeBatch(t, ctx, arrivals) // The successful batch was accounted for.
+	first[1].release <- 422
+	r := takeBatchResult(t, ctx, done)
+	var status *JudgeStatusError
+	if !errors.As(r.err, &status) || status.Status != 422 || r.answers != nil || r.usage != (JudgeUsage{Requests: 2, InputTokens: first[0].id + 1}) {
+		t.Fatalf("partial failure: %+v", r)
+	}
+	want := map[int]bool{first[2].id: true, first[3].id: true, fifth.id: true}
+	for range 3 {
+		select {
+		case id := <-canceled:
+			if !want[id] {
+				t.Fatalf("unexpected cancellation %d", id)
+			}
+			delete(want, id)
+		case <-ctx.Done():
+			t.Fatal("remaining batch was not canceled")
+		}
+	}
+}
+
+func takeBatchResult(t *testing.T, ctx context.Context, done <-chan batchResult) batchResult {
+	select {
+	case r := <-done:
+		return r
+	case <-ctx.Done():
+		t.Fatal("Nouls did not join its requests")
+		return batchResult{}
+	}
+}
+
+type batchResult struct {
+	answers map[string]float64
+	usage   JudgeUsage
+	err     error
+}
+
+func takeBatch(t *testing.T, ctx context.Context, arrivals <-chan batchArrival) batchArrival {
+	select {
+	case a := <-arrivals:
+		return a
+	case <-ctx.Done():
+		t.Fatal("batch did not arrive")
+		return batchArrival{}
+	}
+}
+
+type batchArrival struct {
+	id      int
+	release chan int
+	written chan struct{}
+}
+
+func startBatchJudge(t *testing.T) (context.Context, chan batchArrival, chan int, <-chan batchResult) {
+	arrivals, canceled := make(chan batchArrival, 5), make(chan int, 5)
+	ctx, cancel := context.WithCancel(context.Background())
+	if deadline, ok := t.Deadline(); ok {
+		cancel()
+		ctx, cancel = context.WithDeadline(context.Background(), deadline)
+	}
+	active := make(chan struct{}, 4)
+	t.Cleanup(cancel)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case active <- struct{}{}:
+			defer func() { <-active }()
+		default:
+			t.Error("more than four concurrent requests")
+		}
+		var body struct {
+			Questions map[string]noulQuestion `json:"questions"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+			return
+		}
+		id := 5
+		for key := range body.Questions {
+			n, err := strconv.Atoi(key)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			id = min(id, n/40)
+		}
+		release := make(chan int, 1)
+		written := make(chan struct{})
+		defer close(written)
+		arrivals <- batchArrival{id, release, written}
+		select {
+		case status := <-release:
+			if status != 200 {
+				w.WriteHeader(status)
+				return
+			}
+			answers := map[string]any{}
+			for key := range body.Questions {
+				n, _ := strconv.Atoi(key)
+				answers[key] = map[string]float64{"noul": float64(n) / 200}
+			}
+			_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": id + 1}})
+			w.(http.Flusher).Flush()
+		case <-r.Context().Done():
+			canceled <- id
+		case <-ctx.Done():
+		}
+	}))
+	t.Cleanup(server.Close)
+	// Cleanup cancellation must happen before Close waits for blocked handlers.
+	t.Cleanup(cancel)
+	qs := make([]JudgeQuestion, 200)
+	for i := range qs {
+		qs[i] = JudgeQuestion{ID: fmt.Sprint(i), Instructions: "read"}
+	}
+	done := make(chan batchResult, 1)
+	go func() {
+		a, u, err := (Judge{URL: server.URL, HTTP: server.Client()}).Nouls(ctx, "state", qs)
+		done <- batchResult{a, u, err}
+	}()
+	return ctx, arrivals, canceled, done
+}
+
+func testNoulsBounded(t *testing.T) {
+	ctx, arrivals, _, done := startBatchJudge(t)
+	first := make([]batchArrival, 4)
+	for i := range first {
+		first[i] = takeBatch(t, ctx, arrivals)
+	}
+	// Release in reverse arrival order, with the fifth preceding the first three.
+	writeBatch(t, ctx, first[3])
+	fifth := takeBatch(t, ctx, arrivals)
+	writeBatch(t, ctx, fifth)
+	for i := 2; i >= 0; i-- {
+		writeBatch(t, ctx, first[i])
+	}
+	r := takeBatchResult(t, ctx, done)
+	if r.err != nil || r.usage != (JudgeUsage{Requests: 5, InputTokens: 15}) || len(r.answers) != 200 {
+		t.Fatalf("result: %+v answers=%d", r, len(r.answers))
+	}
+	for i := 0; i < 200; i++ {
+		if r.answers[fmt.Sprint(i)] != float64(i)/200 {
+			t.Fatalf("ID %d merged incorrectly", i)
+		}
+	}
+}
+
+func writeBatch(t *testing.T, ctx context.Context, batch batchArrival) {
+	batch.release <- 200
+	select {
+	case <-batch.written:
+	case <-ctx.Done():
+		t.Fatal("released response was not written")
+	}
+}
+
+func checkJudgeErrors(t *testing.T, j Judge, key string, qs []JudgeQuestion) {
+	for _, tc := range []struct {
+		status int
+		body   string
+	}{
+		{401, key + strings.Repeat("x", 400)}, {422, `invalid`}, {200, `{"answers":{}}`}, {200, `not json`}, {200, `{"answers":{"0":{"noul":2}}}`},
+	} {
+		bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(tc.status)
+			_, _ = w.Write([]byte(tc.body))
+		}))
+		j.URL = bad.URL
+		_, _, err := j.Nouls(context.Background(), "state", qs[:1])
+		bad.Close()
+		if err == nil || strings.Contains(err.Error(), key) || len(err.Error()) > 260 {
+			t.Fatalf("unsafe/missing error: %v", err)
+		}
+		var status *JudgeStatusError
+		if errors.As(err, &status) != (tc.status != 200) || tc.status != 200 && status.Status != tc.status {
+			t.Fatalf("status of %d: %v", tc.status, err)
+		}
+	}
+}

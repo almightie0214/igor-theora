@@ -2,19 +2,24 @@ package gate
 
 import (
 	"bytes"
+	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"reflect"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
 
-// TestMain dispatches the task's prescribed child invocation without declaring
-// an identifier containing "helper", which DESIGN section 3.2 prohibits.
 func TestMain(m *testing.M) {
-	if len(os.Args) >= 4 && os.Args[1] == "-test.run=TestHelperProcess" && os.Args[2] == "--" {
-		if err := childProcess(os.Args[3:]); err != nil {
+	if len(os.Args) > 3 && os.Args[1] == "-test.run=^$" && os.Args[2] == "--" {
+		if err := processChild(os.Args[3:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(99)
 		}
@@ -22,39 +27,44 @@ func TestMain(m *testing.M) {
 	}
 	os.Exit(m.Run())
 }
-
-func childProcess(args []string) error {
+func childArgs(mode string, args ...string) []string {
+	return append([]string{os.Args[0], "-test.run=^$", "--", mode}, args...)
+}
+func processChild(args []string) error {
 	switch args[0] {
 	case "mark":
-		file, err := os.OpenFile(args[1], os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+		return markChild(args)
+	case "select":
+		data, err := io.ReadAll(os.Stdin)
 		if err != nil {
 			return err
 		}
-		_, err = fmt.Fprintln(file, args[2])
-		if closeErr := file.Close(); err != nil || closeErr != nil {
-			return fmt.Errorf("write marker: %v, close: %v", err, closeErr)
-		}
-		code, err := strconv.Atoi(args[3])
-		if err != nil {
+		if err := os.WriteFile(args[1], data, 0600); err != nil {
 			return err
 		}
-		os.Exit(code)
-	case "output":
-		if _, err := os.Stdout.Write(bytes.Repeat([]byte("o"), 2<<20)); err != nil {
-			return err
-		}
-		_, err := os.Stderr.Write(bytes.Repeat([]byte("e"), 2<<20))
-		return err
-	case "env":
-		for _, entry := range os.Environ() {
-			fmt.Println(entry)
-		}
+		fmt.Print(args[2])
+	case "args":
+		fmt.Print(strings.Join(args[1:], "\n"))
+	case "fail":
+		fmt.Print("selector failed\n")
+		fmt.Fprint(os.Stderr, "selector stderr\n")
+		os.Exit(7)
 	case "tree", "open-tree":
-		return runChildTree(args)
-	case "observe":
-		return runObservedChild(args)
-	case "heartbeat":
-		return writeHeartbeats(args[1])
+		argv := childArgs("connected", args[1])
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if args[0] == "tree" {
+			return cmd.Run()
+		}
+		return cmd.Start()
+	case "connected":
+		conn, err := net.Dial("tcp", args[1])
+		if err != nil {
+			return err
+		}
+		defer conn.Close()
+		_, err = io.Copy(io.Discard, conn)
+		return err
 	case "delay":
 		duration, err := time.ParseDuration(args[1])
 		if err != nil {
@@ -63,85 +73,226 @@ func childProcess(args []string) error {
 		timer := time.NewTimer(duration)
 		defer timer.Stop()
 		<-timer.C
+	case "output":
+		fmt.Print(strings.Repeat("o", 2<<20))
+		fmt.Fprint(os.Stderr, strings.Repeat("e", 2<<20))
 	default:
-		return fmt.Errorf("unknown child mode %q", args[0])
+		return fmt.Errorf("unknown child %q", args[0])
 	}
 	return nil
 }
 
-func runChildTree(args []string) error {
-	argv := childArgs("heartbeat", args[1])
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	if args[0] == "tree" {
-		return cmd.Run()
-	}
-	if err := cmd.Start(); err != nil {
-		return err
-	}
-	// The descendant is alive before the direct child exits, and inherits
-	// both output handles. Its heartbeat has a finite lifetime on failure.
-	if err := waitForMarker(args[1]); err != nil {
-		return err
-	}
-	fmt.Print("ok\tprobe\t0.001s\n")
-	fmt.Fprint(os.Stderr, "probe stderr\n")
-	return nil
-}
-
-func runObservedChild(args []string) error {
-	fmt.Print("ok\tprobe\t0.001s\n")
-	fmt.Fprint(os.Stderr, "probe stderr\n")
-	if err := waitForMarker(args[1]); err != nil {
-		return err
-	}
-	switch args[2] {
-	case "nonzero":
-		os.Exit(7)
-	case "delay":
-		time.Sleep(10 * time.Second)
-	}
-	return nil
-}
-
-func waitForMarker(path string) error {
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	deadline := time.NewTimer(10 * time.Second)
-	defer deadline.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			if _, err := os.Stat(path); err == nil {
-				return nil
-			} else if !os.IsNotExist(err) {
-				return err
-			}
-		case <-deadline.C:
-			return fmt.Errorf("marker not created: %s", path)
-		}
-	}
-}
-
-func writeHeartbeats(path string) error {
-	file, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
+func markChild(args []string) error {
+	f, err := os.OpenFile(args[1], os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
 		return err
 	}
-	defer file.Close()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	// Bound fixture lifetime even if the production process-tree cleanup fails.
-	deadline := time.NewTimer(10 * time.Second)
-	defer deadline.Stop()
-	for {
-		select {
-		case <-ticker.C:
-			if _, err := file.WriteString("x"); err != nil {
-				return err
+	_, err = fmt.Fprintln(f, args[2])
+	closed := f.Close()
+	if err != nil || closed != nil {
+		return errors.Join(err, closed)
+	}
+	code, err := strconv.Atoi(args[3])
+	if err != nil {
+		return err
+	}
+	os.Exit(code)
+	return nil
+}
+
+func TestGateCommands(t *testing.T) {
+	for _, exit := range []int{0, 7} {
+		t.Run(strconv.Itoa(exit), func(t *testing.T) {
+			dir := t.TempDir()
+			text := "spaces ; $(literal) && |"
+			commands := [][]string{childArgs("mark", "trace", text, "0"), childArgs("mark", "trace", "second", strconv.Itoa(exit)), childArgs("mark", "trace", "third", "0")}
+			report, err := Run(context.Background(), dir, commands, Options{})
+			want := text + "\nsecond\nthird\n"
+			count := 3
+			if exit != 0 {
+				want = text + "\nsecond\n"
+				count = 2
 			}
-		case <-deadline.C:
-			return nil
+			if (err != nil) != (exit != 0) || report.Passed != (exit == 0) || len(report.Commands) != count {
+				t.Fatalf("report=%+v err=%v", report, err)
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "trace"))
+			if err != nil || string(data) != want {
+				t.Fatalf("trace=%q err=%v", data, err)
+			}
+			if !reflect.DeepEqual(report.Commands[0].Argv, commands[0]) {
+				t.Fatal("argv changed")
+			}
+		})
+	}
+	for _, tc := range []struct {
+		argv []string
+		opts Options
+	}{{nil, Options{}}, {[]string{""}, Options{}}, {[]string{filepath.Join(t.TempDir(), "absent")}, Options{}}, {childArgs("args"), Options{Timeout: -1}}, {childArgs("args"), Options{OutputLimit: -1}}} {
+		result, err := RunCommand(context.Background(), t.TempDir(), tc.argv, tc.opts)
+		if err == nil || result.ExitCode != -1 {
+			t.Fatalf("invalid command: %+v %v", result, err)
 		}
+	}
+}
+
+func TestGateAffected(t *testing.T) {
+	for _, tc := range []struct {
+		name, selected       string
+		fail, truncated, all bool
+	}{
+		{name: "expanded", selected: "./one\r\n\n./two\n"},
+		{name: "empty"}, {name: "failed", fail: true}, {name: "truncated", selected: strings.Repeat("x", 64), truncated: true},
+		{name: "all", all: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			trace := filepath.Join(dir, "stdin")
+			selector := childArgs("select", trace, tc.selected)
+			if tc.fail {
+				selector = childArgs("fail")
+			}
+			opts := Options{Affected: selector, ChangedFiles: []string{"old.go", "new.go"}, All: tc.all}
+			if tc.truncated {
+				opts.OutputLimit = 8
+			}
+			command := childArgs("args", "before", "{affected}", "after")
+			report, err := Run(context.Background(), dir, [][]string{command}, opts)
+			if tc.fail || tc.truncated {
+				if err == nil || report.Passed || len(report.Commands) != 1 {
+					t.Fatalf("report=%+v err=%v", report, err)
+				}
+				if tc.truncated && !report.Commands[0].StdoutTruncated {
+					t.Fatal("missing truncation")
+				}
+				return
+			}
+			if err != nil || !report.Passed {
+				t.Fatalf("report=%+v err=%v", report, err)
+			}
+			checkAffectedResult(t, report, trace, tc.selected, tc.all)
+		})
+	}
+	report, err := Run(context.Background(), t.TempDir(), [][]string{{"not-started", "{affected}"}}, Options{})
+	if err == nil || len(report.Commands) != 0 {
+		t.Fatalf("missing selector: %+v %v", report, err)
+	}
+}
+
+func checkAffectedResult(t *testing.T, report Report, trace, selected string, all bool) {
+	last := report.Commands[len(report.Commands)-1]
+	if all {
+		if string(last.Stdout) != "before\n./...\nafter" {
+			t.Fatal(string(last.Stdout))
+		}
+		return
+	}
+	data, err := os.ReadFile(trace)
+	if err != nil || string(data) != "old.go\nnew.go\n" {
+		t.Fatalf("stdin=%q err=%v", data, err)
+	}
+	if selected == "" {
+		if last.Skipped != "no affected packages" {
+			t.Fatal(last)
+		}
+		return
+	}
+	if !reflect.DeepEqual(report.Affected, []string{"./one", "./two"}) || string(last.Stdout) != "before\n./one\n./two\nafter" {
+		t.Fatal(report)
+	}
+}
+
+func TestGateProcess(t *testing.T) {
+	for _, mode := range []string{"cancel", "deadline", "open-output"} {
+		t.Run(mode, func(t *testing.T) { checkProcessTree(t, mode) })
+	}
+	t.Run("whole list deadline", func(t *testing.T) {
+		dir := t.TempDir()
+		report, err := Run(context.Background(), dir, [][]string{childArgs("delay", "500ms"), childArgs("delay", "2s"), childArgs("mark", "never", "bad", "0")}, Options{Timeout: 2500 * time.Millisecond})
+		if !errors.Is(err, context.DeadlineExceeded) || report.Passed || len(report.Commands) != 2 || report.Commands[0].ExitCode != 0 || report.Commands[1].ExitCode == 0 {
+			t.Fatalf("report=%+v err=%v", report, err)
+		}
+		if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatal("ran after deadline", err)
+		}
+	})
+}
+func checkProcessTree(t *testing.T, mode string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if deadline, ok := t.Deadline(); ok {
+		var stop context.CancelFunc
+		ctx, stop = context.WithDeadline(ctx, deadline)
+		defer stop()
+	}
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	stop := context.AfterFunc(ctx, func() { listener.Close() })
+	defer stop()
+	child := "tree"
+	opts := Options{}
+	if mode == "deadline" {
+		opts.Timeout = 2 * time.Second
+	}
+	if mode == "open-output" {
+		child = "open-tree"
+	}
+	done := make(chan error, 1)
+	go func() {
+		_, err := RunCommand(ctx, t.TempDir(), childArgs(child, listener.Addr().String()), opts)
+		done <- err
+	}()
+	conn, err := listener.Accept()
+	if err != nil {
+		cancel()
+		<-done
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if deadline, ok := t.Deadline(); ok {
+		if err := conn.SetReadDeadline(deadline); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if mode == "cancel" {
+		cancel()
+	}
+	err = <-done
+	want := error(context.Canceled)
+	if mode == "deadline" {
+		want = context.DeadlineExceeded
+	}
+	if mode == "open-output" {
+		want = exec.ErrWaitDelay
+	}
+	if !errors.Is(err, want) {
+		t.Fatalf("mode=%s err=%v want=%v", mode, err, want)
+	}
+	checkDisconnected(t, conn)
+}
+
+func checkDisconnected(t *testing.T, conn net.Conn) {
+	// EOF or a non-timeout network failure means the descendant's socket was
+	// disconnected, not merely that its parent exited. A live descendant stays
+	// in io.Copy and holds the socket until this test's deadline.
+	data, err := io.ReadAll(conn)
+	if err != nil {
+		var network net.Error
+		if !errors.As(err, &network) || network.Timeout() {
+			t.Fatalf("descendant socket did not disconnect: %v", err)
+		}
+	}
+	if len(data) != 0 {
+		t.Fatalf("unexpected descendant data %q", data)
+	}
+}
+
+func checkOutputCapture(t *testing.T) {
+	result, err := RunCommand(context.Background(), t.TempDir(), childArgs("output"), Options{OutputLimit: 17})
+	if err != nil || !bytes.Equal(result.Stdout, bytes.Repeat([]byte("o"), 17)) || !bytes.Equal(result.Stderr, bytes.Repeat([]byte("e"), 17)) || !result.StdoutTruncated || !result.StderrTruncated {
+		t.Fatalf("result=%+v err=%v", result, err)
 	}
 }

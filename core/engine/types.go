@@ -161,9 +161,10 @@ type Deps struct {
 	ParentState json.RawMessage
 	// ObservedState is the child's snapshot, used only by parent MaestroOnce writes.
 	ObservedState json.RawMessage
-	// Revision and BuildCommand default to build info and the §6 executor.
-	Revision     func() string
-	BuildCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	// Revision and the command functions default to build info and the §6 executor.
+	Revision        func() string
+	BuildCommand    func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+	ApprovedCommand func(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
 	// AfterTick observes completed ticks; it does not participate in scheduling.
 	AfterTick func()
 	// StateChanged observes successful run.state writes.
@@ -277,6 +278,9 @@ func New(deps Deps) *Engine {
 	}
 	if deps.BuildCommand == nil {
 		deps.BuildCommand = gate.RunCommand
+	}
+	if deps.ApprovedCommand == nil {
+		deps.ApprovedCommand = gate.RunCommand
 	}
 	return &Engine{deps: deps, consultOn: consultOn, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}

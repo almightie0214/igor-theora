@@ -1,0 +1,230 @@
+package agent
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRunLimits(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"BudgetAndNoProgress", checkBudgetAndNoProgress},
+		{"TokenBudgetExcludesCachedInput", checkTokenBudgetExcludesCachedInput},
+		{"NoStepCap", checkNoStepCap},
+		{"ProviderFailuresAndCancellation", checkProviderFailuresAndCancellation},
+		{"ContextOverflowIsBudgetExhausted", checkContextOverflowIsBudgetExhausted},
+		{"ClockCancelsInFlightProvider", checkClockCancelsInFlightProvider},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkBudgetAndNoProgress(t *testing.T) {
+	t.Parallel()
+	t.Run("tokens", func(t *testing.T) {
+		r := response(call("submit", `{"summary":"done","tests_run":[]}`))
+		r.Usage = codex.Usage{Input: 6, Output: 5}
+		s, _ := testSpec(t, r)
+		s.Limits.MaxTotalTokens = 10
+		result, err := Run(context.Background(), s)
+		assertFailure(t, err, "budget_exhausted")
+		if result.Usage.Input != 6 || result.Kind != "" {
+			t.Fatalf("%+v", result)
+		}
+	})
+	t.Run("wall", func(t *testing.T) {
+		s, p := testSpec(t, response(call("submit", `{"summary":"done","tests_run":[]}`)))
+		c := s.Clock.(*fixedClock)
+		s.Limits.MaxRunDuration = time.Minute
+		p.before = func() { c.at = c.at.Add(2 * time.Minute) }
+		_, err := Run(context.Background(), s)
+		assertFailure(t, err, "budget_exhausted")
+	})
+	t.Run("identical", func(t *testing.T) {
+		s, p := testSpec(t)
+		for i := 0; i < 8; i++ {
+			p.responses = append(p.responses, response(call("list_dir", `{"path":"."}`)))
+		}
+		r, err := Run(context.Background(), s)
+		assertFailure(t, err, "no_progress")
+		warnings := 0
+		for _, item := range r.Conversation.Items {
+			if strings.Contains(item.Text, "같은 호출을 반복") {
+				warnings++
+			}
+		}
+		if warnings != 1 || len(p.requests) != 8 {
+			t.Fatalf("warnings=%d requests=%d", warnings, len(p.requests))
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		s, _ := testSpec(t, response(), response())
+		_, err := Run(context.Background(), s)
+		assertFailure(t, err, "no_progress")
+	})
+}
+
+func checkTokenBudgetExcludesCachedInput(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		limit   int
+		replies int
+		budget  bool
+	}{
+		{name: "below limit", limit: 500, replies: 4},
+		{name: "exceeds limit", limit: 500, replies: 5, budget: true},
+		{name: "exact limit", limit: 550, replies: 5},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t)
+			s.Limits.MaxTotalTokens = tc.limit
+			for i := 0; i < tc.replies; i++ {
+				item := call("list_dir", fmt.Sprintf(`{"path":".%s"}`, strings.Repeat("/", i)))
+				if i == tc.replies-1 {
+					item = call("submit", `{"summary":"done","tests_run":[]}`)
+				}
+				r := response(item)
+				r.Usage = codex.Usage{Input: 900, CachedInput: 800, Output: 10}
+				p.responses = append(p.responses, r)
+			}
+			result, err := Run(context.Background(), s)
+			if tc.budget {
+				assertFailure(t, err, "budget_exhausted")
+				if result.Kind != "" {
+					t.Fatalf("over-budget submit executed: %s", result.Kind)
+				}
+			} else if err != nil || result.Kind != "submit" {
+				t.Fatalf("result=%+v error=%v", result, err)
+			}
+			if len(p.requests) != tc.replies {
+				t.Fatalf("requests=%d want=%d", len(p.requests), tc.replies)
+			}
+			want := codex.Usage{Input: 900 * tc.replies, CachedInput: 800 * tc.replies, Output: 10 * tc.replies}
+			if result.Usage != want {
+				t.Fatalf("usage=%+v want=%+v", result.Usage, want)
+			}
+		})
+	}
+}
+
+func checkNoStepCap(t *testing.T) {
+	t.Parallel()
+	var replies []codex.Response
+	for n := 0; n < 500; n++ {
+		replies = append(replies, response(call("list_dir", fmt.Sprintf(`{"path":".%s"}`, strings.Repeat("/", n)))))
+	}
+	replies = append(replies, response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s, p := testSpec(t, replies...)
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit" || len(p.requests) != 501 {
+		t.Fatalf("calls=%d result=%+v error=%v", len(p.requests), r, err)
+	}
+}
+
+func checkProviderFailuresAndCancellation(t *testing.T) {
+	t.Parallel()
+	for _, test := range []struct {
+		err     error
+		failure string
+	}{
+		{codex.ErrProviderUnavailable, "provider_unavailable"},
+		{&codex.ErrProviderRejected{Status: 403, Body: "rejected"}, "provider_rejected"},
+	} {
+		t.Run(test.failure, func(t *testing.T) {
+			s, p := testSpec(t)
+			p.err = test.err
+			_, err := Run(context.Background(), s)
+			assertFailure(t, err, test.failure)
+		})
+	}
+	s, p := testSpec(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err := Run(ctx, s)
+	assertFailure(t, err, "interrupted")
+	if len(p.requests) != 0 {
+		t.Fatal("provider called after cancellation")
+	}
+	partial := codex.Response{Status: "incomplete"}
+	s, _ = testSpec(t, partial, partial)
+	_, err = Run(context.Background(), s)
+	assertFailure(t, err, "provider_rejected")
+}
+
+func checkContextOverflowIsBudgetExhausted(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		resp    codex.Response
+		err     error
+		failure string
+	}{
+		{resp: codex.Response{Status: "failed", ErrorCode: "context_length_exceeded", Error: "too long"}, failure: "budget_exhausted"},
+		{err: codex.ErrContextOverflow, failure: "budget_exhausted"},
+		{resp: codex.Response{Status: "failed", ErrorCode: "invalid_model", Error: "bad model"}, failure: "provider_rejected"},
+		{resp: codex.Response{Status: "failed", Error: "context_length_exceeded"}, failure: "provider_rejected"},
+		{err: &codex.ErrProviderRejected{Status: 400, Body: "invalid model"}, failure: "provider_rejected"},
+	} {
+		s, p := testSpec(t, tc.resp)
+		p.err = tc.err
+		s.CacheKey = "g/t/a2/implementer"
+		_, err := Run(context.Background(), s)
+		var failure *RunError
+		if !errors.As(err, &failure) || failure.Failure != tc.failure {
+			t.Fatalf("want %s: %v", tc.failure, err)
+		}
+		if len(p.requests) != 1 || p.requests[0].CacheKey != s.CacheKey {
+			t.Fatalf("cache key not passed: %+v", p.requests)
+		}
+	}
+}
+
+func checkClockCancelsInFlightProvider(t *testing.T) {
+	t.Parallel()
+	for _, cause := range []string{"duration", "parent"} {
+		t.Run(cause, func(t *testing.T) {
+			s, _ := testSpec(t)
+			s.Limits.MaxRunDuration = time.Minute
+			c := s.Clock.(*fixedClock)
+			parent, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			p := &cancellationProvider{t: t, trigger: func() { c.advance(time.Minute) }}
+			want := "budget_exhausted"
+			if cause == "parent" {
+				p.trigger = cancel
+				want = "interrupted"
+			}
+			s.Provider = p
+			_, err := Run(parent, s)
+			assertFailure(t, err, want)
+			if p.calls != 1 {
+				t.Fatalf("provider calls=%d", p.calls)
+			}
+		})
+	}
+}
+
+func (p *cancellationProvider) Complete(ctx context.Context, _ codex.Request) (codex.Response, error) {
+	p.calls++
+	p.trigger()
+	select {
+	case <-ctx.Done():
+		return codex.Response{}, ctx.Err()
+	default:
+		p.t.Fatal("in-flight provider context remains active after cancellation")
+		return codex.Response{}, nil
+	}
+}
+
+type cancellationProvider struct {
+	t       *testing.T
+	trigger func()
+	calls   int
+}

@@ -34,7 +34,6 @@ type fakeGitState struct {
 	branches, remote, tracking map[string]string
 	worktrees                  map[string]fakeWorktree
 	calls                      []string
-	fail                       map[string]error
 	sequence                   int
 	dir                        string
 }
@@ -48,7 +47,7 @@ var _ Git = (*fakeGit)(nil)
 var _ Git = (*fakeGitBound)(nil)
 
 func newFakeGit(dir, branch string, files map[string][]byte) (*fakeGit, error) {
-	s := &fakeGitState{commits: map[string]fakeCommit{}, branches: map[string]string{}, remote: map[string]string{}, tracking: map[string]string{}, worktrees: map[string]fakeWorktree{}, fail: map[string]error{}, dir: dir}
+	s := &fakeGitState{commits: map[string]fakeCommit{}, branches: map[string]string{}, remote: map[string]string{}, tracking: map[string]string{}, worktrees: map[string]fakeWorktree{}, dir: dir}
 	id := s.commit(nil, files)
 	s.branches[branch], s.remote[branch], s.tracking[branch] = id, id, id
 	s.worktrees[dir] = fakeWorktree{branch: branch, head: id, dir: dir}
@@ -56,21 +55,11 @@ func newFakeGit(dir, branch string, files map[string][]byte) (*fakeGit, error) {
 }
 
 // begin holds the single state lock through filesystem and map changes.
-// Every public operation records its own name, including one-shot failures.
+// Every public operation records its own name before checking cancellation.
 func (g *fakeGitBound) begin(ctx context.Context, method string, args ...any) error {
 	g.state.mu.Lock()
 	g.state.calls = append(g.state.calls, fmt.Sprintf("%s %v", method, args))
-	err := g.state.fail[method]
-	delete(g.state.fail, method)
-	if err != nil {
-		return err
-	}
 	return ctx.Err()
-}
-func (g *fakeGitBound) failNext(method string, err error) {
-	g.state.mu.Lock()
-	defer g.state.mu.Unlock()
-	g.state.fail[method] = err
 }
 func (g *fakeGitBound) moveRemote(branch, commit string) {
 	g.state.mu.Lock()
