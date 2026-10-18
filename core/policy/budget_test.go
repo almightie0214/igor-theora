@@ -63,7 +63,7 @@ func checkModule(root string) error {
 		return err
 	}
 	for _, dependency := range dependencies {
-		if dependency != "modernc.org/sqlite" && dependency != "golang.org/x/sys" {
+		if dependency != "modernc.org/sqlite" && dependency != "golang.org/x/sys" && dependency != "github.com/modelcontextprotocol/go-sdk" {
 			return fmt.Errorf("forbidden direct module: %s", dependency)
 		}
 	}
