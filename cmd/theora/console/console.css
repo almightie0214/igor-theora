@@ -478,6 +478,9 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .mcp-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}
 .mcp-fields label{min-width:0}
 .mcp-fields input{width:100%}
+.assistant-folder{margin:8px 0}
+.assistant-folder input{flex:1;min-width:0}
+#assistant-settings-error{white-space:pre-wrap;overflow-wrap:anywhere}
 .key-actions{display:inline-flex;gap:8px;margin:8px 0}
 .role-grid .settings-section{border:0;border-radius:0;margin:0;padding:24px 0}
 .settings-section .model-name strong{font-size:13px}

@@ -2099,6 +2099,35 @@ async function loadMCP() {
   section.innerHTML=V.mcpContent(data);
  }catch(error){if(section===$('mcp-section'))section.innerHTML='<h2>MCP</h2><p class="model-error" role="alert">'+V.esc(error.message)+'</p>';}
 }
+async function assistantSettingsAction(action,button) {
+ if(state.writeBusy)return;
+ const section=$('assistant-settings');if(!section)return;
+ if(action==='assistant-folder-add'){
+  const path=$('assistant-folder-new').value;
+  if(path){const row=document.createElement('div');row.innerHTML=V.assistantFolder(path);$('assistant-folders').append(...row.children);$('assistant-folder-new').value='';}return;
+ }
+ if(action==='assistant-folder-delete'){button.closest('.assistant-folder').remove();return;}
+ if(action==='assistant-toggle'&&state.settings.assistant&&!await askSetting(button))return;
+ state.writeBusy=true;button.disabled=true;
+ $('assistant-settings-error').textContent='';$('assistant-settings-notice').textContent='저장 중…';
+ try {
+  const ruleAction=action.startsWith('assistant-rule-');
+  let body;
+  if(ruleAction){
+   const rule=action==='assistant-rule-delete'?state.settings.assistant.rules[Number(button.dataset.index)]:{kind:$('assistant-rule-kind').value,target:JSON.parse($('assistant-rule-target').value),outside:$('assistant-rule-outside').value==='true',action:$('assistant-rule-action').value};
+   body={op:action==='assistant-rule-delete'?'delete':'add',rule};
+  }else body=action==='assistant-toggle'?{enabled:!state.settings.assistant,mode:'sandbox',folders:[],detect_threshold:0.8}:{enabled:true,mode:$('assistant-mode').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').value)};
+  const result=await post(ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
+  if(result.status!==200)throw new Error(result.error||'비서 설정을 저장하지 못했습니다.');
+  const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
+  if(section!==$('assistant-settings'))return;
+  if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
+  else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);}
+  $('assistant-settings-notice').textContent='저장됨 · 다음 비서 턴부터 적용됩니다.';
+  $('assistant-settings-error').textContent=(result.warnings||[]).map(w=>`${w.folder} (${w.operation}): ${w.error}`).join('\n');
+ }catch(error){if($('assistant-settings-error')){$('assistant-settings-notice').textContent='';$('assistant-settings-error').textContent=error.message;}}
+ finally{state.writeBusy=false;button.disabled=false;}
+}
 async function mcpAction(action,button) {
  if(state.writeBusy)return;
  if(action==='mcp-delete'&&!await askSetting(button))return;
@@ -2114,9 +2143,9 @@ async function mcpAction(action,button) {
 }
 function askSetting(button) {
  if($('settings-confirm'))return Promise.resolve(false);
- const remove=['judge-delete','mcp-delete'].includes(button.dataset.action)||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
+ const remove=['judge-delete','mcp-delete','assistant-toggle'].includes(button.dataset.action)||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
  const name=button.dataset.name||'Jev 키';
- const note=button.dataset.action==='mcp-delete'?`${name} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.`:remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
+ const note=button.dataset.action==='assistant-toggle'?'비서를 끌까요? 비서 설정과 모든 승인 규칙도 삭제됩니다.':button.dataset.action==='mcp-delete'?`${name} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.`:remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
  const dialog=document.createElement('dialog');dialog.id='settings-confirm';
  dialog.innerHTML=V.dialogShell({title:verb,note,confirm:verb,cancelAction:'settings-confirm-cancel',confirmAction:'settings-confirm-ok'});
  dialog.returnFocus=button;
@@ -2128,6 +2157,7 @@ function askSetting(button) {
 async function writeAction(button) {
  const action=button.dataset.action;
  if(action==='settings-confirm-cancel'||action==='settings-confirm-ok'){$('settings-confirm')?.close(action==='settings-confirm-ok'?'ok':'');return;}
+ if(action.startsWith('assistant-')){await assistantSettingsAction(action,button);return;}
  if(action.startsWith('mcp-')){await mcpAction(action,button);return;}
  if(action==='settings-retry'){autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();return;}
  if(action==='key-cancel'){$(button.dataset.input).value='';return;}

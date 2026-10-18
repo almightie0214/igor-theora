@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/gate"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -43,6 +44,8 @@ type consoleControl struct {
 	listed            map[string]consoleModelList
 	judgeModels       string
 	claudeModels      string
+	labelLow          func(string) error
+	unlabelLow        func(string) error
 	wakeSettings      func(string)
 	issues            *goalIssues
 	execution         map[string]*consoleExecutionProcess
@@ -50,14 +53,14 @@ type consoleControl struct {
 }
 
 func newConsoleControl(ctx context.Context, project, wake string, signals *consoleSignals) *consoleControl {
-	return &consoleControl{engineState: consoleEngine, wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, claudeModels: "https://api.anthropic.com/v1/models?limit=1", ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
+	return &consoleControl{labelLow: gate.LabelLow, unlabelLow: gate.UnlabelLow, engineState: consoleEngine, wakeSettings: func(address string) { connectProjectWake(project, address) }, models: consoleModels, now: time.Now, telegram: newTelegram(ctx, project, wake, "https://api.telegram.org", signals), judgeModels: judgeModelsURL, claudeModels: "https://api.anthropic.com/v1/models?limit=1", ctx: ctx, project: project, wake: wake, signals: signals, exit: make(chan string, 1), executable: os.Executable, start: startConsoleCommand, loginRun: func(ctx context.Context, provider, project string, out io.Writer) error {
 		return authenticate(ctx, "login", provider, "", project, out)
 	}}
 }
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/assistant/decide", "/assistant/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant", "/settings/assistant/rule", "/assistant/decide", "/assistant/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -153,7 +156,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.runAction(ctx, path, data, s)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
-	case "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
+	case "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
 		return c.configuration(ctx, path, data)
 	case "/assistant/decide", "/assistant/undo", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, s)
@@ -194,6 +197,8 @@ func (c *consoleControl) runAction(ctx context.Context, path string, data []byte
 
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
 	switch path {
+	case "/settings/assistant", "/settings/assistant/rule":
+		return c.assistantSettings(path, data)
 	case "/mcp/add", "/mcp/delete":
 		return c.mcpSet(path, data)
 	case "/settings/roles":
