@@ -313,7 +313,7 @@ function phoneNav() {
 phoneWidth.addEventListener('change',phoneNav);
 $('bottom-menu').addEventListener('toggle',event=>$('bottom-more').setAttribute('aria-expanded',String(event.newState==='open')));
 $('bottom-quota').onclick=()=>{const details=$('quota-card').querySelector('details');if(details){details.open=!details.open;details.querySelector('summary')?.focus();}};
-document.querySelectorAll('#bottom-tabs a,#bottom-menu a').forEach(link=>link.addEventListener('click',()=>{if($('bottom-menu').matches(':popover-open'))$('bottom-menu').hidePopover();}));
+document.querySelectorAll('#bottom-tabs,#bottom-menu').forEach(menu=>menu.addEventListener('click',event=>{if(event.target.closest('a') && $('bottom-menu').matches(':popover-open'))$('bottom-menu').hidePopover();}));
 queueMicrotask(phoneNav);
 const toolbarMoved=new Map();
 let toolbarTimer, toolbarWidth=0;
@@ -2099,6 +2099,19 @@ async function loadMCP() {
   section.innerHTML=V.mcpContent(data);
  }catch(error){if(section===$('mcp-section'))section.innerHTML='<h2>MCP</h2><p class="model-error" role="alert">'+V.esc(error.message)+'</p>';}
 }
+function assistantNavigation(enabled) {
+ for(const next of document.querySelectorAll('#sidebar nav a[href="/design"],#bottom-menu a[href="/usage"]')){
+  let link=next.parentElement.querySelector('a[data-assistant]');
+  if(!enabled){link?.remove();continue;}
+  if(!link){
+   link=document.createElement('a');link.href='/assistant';link.setAttribute('data-assistant','');
+   if(next.closest('#sidebar')){link.setAttribute('title','비서');link.innerHTML=`<span class="icon">${V.icons.chat}</span><span>비서</span>`;}
+   else link.textContent='비서';
+   next.before(link);
+  }
+  link.hidden=false;link.classList.toggle('active',screen==='assistant');
+ }
+}
 async function assistantSettingsAction(action,button) {
  if(state.writeBusy)return;
  const section=$('assistant-settings');if(!section)return;
@@ -2120,6 +2133,7 @@ async function assistantSettingsAction(action,button) {
   const result=await post(ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
   if(result.status!==200)throw new Error(result.error||'비서 설정을 저장하지 못했습니다.');
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
+  assistantNavigation(!!data.assistant);
   if(section!==$('assistant-settings'))return;
   if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
   else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);}

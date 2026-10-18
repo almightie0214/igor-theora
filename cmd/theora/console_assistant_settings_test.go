@@ -242,17 +242,47 @@ func TestConsoleAssistantSettingsLock(t *testing.T) {
 }
 
 func TestConsoleAssistantSettingsDOM(t *testing.T) {
-	dir, _, c, h := writeConsole(t)
+	runAssistantSettingsDOM(t, false)
+}
+
+func TestConsoleAssistantSettingsInitialOffDOM(t *testing.T) {
+	runAssistantSettingsDOM(t, true)
+}
+
+func runAssistantSettingsDOM(t *testing.T, initialOff bool) {
+	projectHome(t)
+	dir, s, c, h := writeConsole(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	before, a := assistantSettingsFile(t, path)
+	if a != nil {
+		t.Fatal("fixture must start with assistant=nil")
+	}
+	shell := uiHandlerSignals(s, dir, "127.0.0.1:1234", "127.0.0.1:1", newConsoleSignals())
 	c.wakeSettings = func(string) {}
 	c.labelLow = func(string) error { return nil }
 	c.unlabelLow = func(string) error { return nil }
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { r.Host = "localhost:1234"; h.ServeHTTP(w, r) }))
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		r.Host = "localhost:1234"
+		if initialOff && r.URL.Path == "/settings/accounts" {
+			shell.ServeHTTP(w, r)
+			return
+		}
+		h.ServeHTTP(w, r)
+	}))
 	defer server.Close()
-	cmd := exec.Command("node", "console_assistant_settings_test.mjs", server.URL, dir)
+	cmd := exec.Command("node", "console_assistant_settings_test.mjs", server.URL, dir, fmt.Sprint(initialOff))
 	cmd.Dir = consoleModuleDir(t, "console_assistant_settings_test.mjs", "console_project_route_test.mjs")
 	output, err := cmd.CombinedOutput()
 	t.Log(string(output))
 	if err != nil {
 		t.Fatal(err)
+	}
+	after, a := assistantSettingsFile(t, path)
+	fields := assistantSettingsFields(t, after)
+	if a != nil || fields["assistant"] != nil {
+		t.Fatal("disabled assistant remains in config", string(after))
+	}
+	if !reflect.DeepEqual(assistantSettingsFields(t, before), fields) {
+		t.Fatal("DOM writes changed unrelated config fields")
 	}
 }
