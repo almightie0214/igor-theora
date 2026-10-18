@@ -77,6 +77,9 @@ func TestAnswerContinuesAttempt(t *testing.T) {
 			return writeSubmit("t1.txt", "option A\n"), nil
 		})
 		f.until(func() bool { return f.task("t1").Status == graph.Blocked })
+		if task := f.task("t1"); task.Attempt != 1 || task.BlockedReason != "needs_input: Which behavior?" {
+			t.Fatalf("wrong question state: %+v", task)
+		}
 		prepares := len(runsAt(f.runs("t1"), "prepare"))
 		run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "implement")
 		if err != nil {

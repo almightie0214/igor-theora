@@ -1,27 +1,11 @@
 package engine
 
 import (
-	"database/sql"
 	"encoding/json"
-	"path/filepath"
-	"strings"
 	"testing"
-	"time"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
-
-// Landing is outside this task's scope; record its durable completion here.
-func markOtherGoalLanded(t *testing.T, f *fixture, commit string) {
-	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(f.ctx, "UPDATE goals SET landed_commit=? WHERE id='a'", commit); err != nil {
-		t.Fatal(err)
-	}
-}
 
 func newOtherGoalFixture(t *testing.T) *fixture {
 	f := newGitFixture(t, nil, nil)
@@ -44,41 +28,6 @@ func newOtherGoalFixture(t *testing.T) *fixture {
 	}
 	assertOtherGoalDefinitions(t, f)
 	return f
-}
-
-func otherGoalTask(t *testing.T, f *fixture, goal string, status graph.Status) graph.Task {
-	task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: goal, ID: "t1"})
-	if err != nil || task.Status != status {
-		t.Fatalf("%s task=%+v err=%v want=%s", goal, task, err, status)
-	}
-	return task
-}
-
-func assertOtherGoalMerge(t *testing.T, f *fixture) {
-	runs, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "a", ID: "t1"}, nil)
-	merges := runsAt(runs, "merge")
-	if err != nil || len(merges) != 1 || merges[0].Status != "succeeded" {
-		t.Fatalf("merge=%+v %v", merges, err)
-	}
-}
-
-func assertOtherGoalPacket(t *testing.T, f *fixture, packets <-chan string, commit string) {
-	timer := time.NewTimer(90 * time.Second)
-	defer timer.Stop()
-	select {
-	case packet := <-packets:
-		requireText(t, packet, "Dependency: a/t1: First task; merged_commit: "+commit)
-	case <-timer.C:
-		t.Fatalf("B packet did not arrive; logs=%s", f.log.String())
-	case <-f.ctx.Done():
-		t.Fatal(f.ctx.Err())
-	}
-	f.provider.mu.Lock()
-	first := f.provider.requests[0].Items[0].Text
-	f.provider.mu.Unlock()
-	if strings.Contains(first, "Dependency:") {
-		t.Fatalf("outgoing edge entered source packet: %s", first)
-	}
 }
 
 func assertOtherGoalDefinitions(t *testing.T, f *fixture) {

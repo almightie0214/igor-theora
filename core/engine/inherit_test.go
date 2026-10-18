@@ -120,7 +120,6 @@ func assertUnchangedHead(t *testing.T, f *fixture) {
 func TestInheritMergesMovedHead(t *testing.T) {
 	t.Parallel()
 	t.Run("merge", checkInheritMerge)
-	t.Run("conflict", TestInheritKeepsWorktreeOnConflict)
 }
 
 func checkInheritMerge(t *testing.T) {
@@ -858,20 +857,4 @@ func TestInheritOutputOnlySurvivesRestart(t *testing.T) {
 	if f.provider.count("t1/implementer") < 4 {
 		t.Fatal("restart charged the inherited first input and did not continue")
 	}
-}
-
-func outputOnlyNoted(t *testing.T, f *fixture) bool {
-	for _, run := range runsAt(f.runs("t1"), "implement") {
-		if run.Attempt != 2 {
-			continue
-		}
-		events, err := f.db.Events(f.ctx, run.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if outputOnlyEvent(events) || strings.Contains(run.Result, `"output_only":true`) {
-			return true
-		}
-	}
-	return false
 }

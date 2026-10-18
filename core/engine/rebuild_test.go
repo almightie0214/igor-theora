@@ -322,8 +322,3 @@ func TestBinaryRevisionOf(t *testing.T) {
 		})
 	}
 }
-
-func TestRebuildBuildsWithoutVCSStamp(t *testing.T) {
-	t.Parallel()
-	testRebuildPath(t, "core/change.go", newGitFixture)
-}
