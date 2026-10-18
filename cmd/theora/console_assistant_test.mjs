@@ -80,6 +80,7 @@ assert.equal(askCard(4),null);assert.match($('content').textContent,/만료 · �
 assert.match(askCard(5).querySelector('code').textContent,/만들기.*\nC:/);assert.match(askCard(5).querySelector('code').textContent,/<b>preview<\/b>/);
 assert.equal(askCard(6).querySelector('code').textContent,'지우기\nC:\\delete.txt\n20 바이트\n');
 assert.match(askCard(7).querySelector('code').textContent,/덮어쓰기/);assert.match(askCard(7).querySelector('code').textContent,/<b>replace<\/b>/);assert.equal(askCard(7).querySelector('b'),null);
+assert.equal(askCard(8).querySelector('code').textContent,'고치기\nC:\\delete-lines.txt\n0 바이트\nold:\n<b>delete</b>\n  line\n\nnew:\n');assert.equal(askCard(8).querySelector('b'),null);
 // Only new assistant notes in this conversation refresh its history.
 const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
 const readCount=()=>calls.filter(c=>c.path==='/api/assistant').length;
@@ -97,7 +98,7 @@ await frame('log',note);await flush();assert.equal(readCount(),beforeEvents+1,'d
 card=askCard(1);
 card.querySelector('[data-assistant-decision="always"]').click();
 await waitFor(()=>!askCard(1));
-for(const [seq,decision] of [[2,'deny'],[3,'allow'],[5,'allow'],[6,'deny']]) {
+for(const [seq,decision] of [[2,'deny'],[3,'allow'],[5,'allow'],[6,'deny'],[8,'allow']]) {
  askCard(seq).querySelector(`[data-assistant-decision="${decision}"]`).click();await waitFor(()=>!askCard(seq));
  assert.ok(calls.some(c=>c.path==='/assistant/decide'&&c.body.seq===seq&&c.body.decision===decision));
 }

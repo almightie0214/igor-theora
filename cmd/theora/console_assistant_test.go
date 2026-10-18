@@ -299,6 +299,7 @@ func assistantDisplayAsks(t *testing.T, s *store.Store, run int64) {
 		{Seq: 5, At: at, Kind: "write", Tool: "write_file", Path: "C:\\new.txt", Bytes: 14, Preview: "<b>preview</b>"},
 		{Seq: 6, At: at, Kind: "write", Tool: "delete_file", Exists: true, Path: "C:\\delete.txt", Bytes: 20},
 		{Seq: 7, At: at, Kind: "write", Tool: "write_file", Exists: true, Path: "C:\\existing.txt", Bytes: 14, Preview: "<b>replace</b>"},
+		{Seq: 8, At: at, Kind: "write", Tool: "edit_file", Exists: true, Path: "C:\\delete-lines.txt", Bytes: 0, Old: "<b>delete</b>\n  line\n", New: ""},
 	}
 	for _, ask := range asks {
 		assistantNote(t, s, run, map[string]any{"assistant_ask": ask}, at)
