@@ -1,0 +1,22 @@
+# 일시 중단된 Task의 Goal을 안전하게 닫는다
+
+## 0. 결과와 근거
+원래 Goal/Task는 console-check-isolation/isolate-checks(G-206)다. docs/design/console-read-scope.md §0은 G-206 대체·종료를 명시한다. 운영자는 G-209의 모든 Task와 goal-review가 done이고 386f503a8ab8이 main에 있으며, G-206 goal close는 `task transition not allowed: paused -> blocked (close)`로 exit 1이었다고 보고했다. 이는 운영자 보고이며 Maestro가 명령을 실행한 결과가 아니다. 통합 소스에서 core/graph/transition.go의 closeTask가 Pending·ReadyStatus·Blocked만 받는 것을 확인했다. core/store/goal_close.go는 running을 거부하고 done을 건너뛴 뒤 graph.Next와 operator note를 한 트랜잭션에서 처리한다. 기존 경로를 그대로 쓰면 graph 허용 상태 누락만 고치면 된다.
+2026-10-18 운영자의 설계 결정: paused를 기존 Close 전이 허용 상태에 추가한다. 새 상태·경로 없이 기존 계약을 그대로 적용한다. 이 Goal은 그 좁은 승인 범위만 구현한다. G-206의 삭제된 TestConsoleStandard 복구나 옛 구현 재개는 하지 않는다.
+
+## 1. 계약과 범위
+읽을 것: DESIGN §3.2·3.3·3.5, §4.1의 상태 전이표 및 §4.2 실행 선택, §16.7-5, §17.3의 트랜잭션·기록 계약, docs/core/TASKS.md의 graph 전이 조건과 store-actions, docs/design/task-execution-parallel.md §2·5.1. 이 Goal의 승인된 확장을 코드와 DESIGN에 같은 Task로 반영한다.
+paused -> blocked, reason `closed: <사유>`, attempt 그대로. 일반 Task와 attempt 0 goal-review 모두 포함한다. pending·ready·blocked의 기존 Close와 done 불변, running 포함 Goal의 전부 거부를 유지한다. 상태 변경과 기존 규칙에 따른 operator_action note는 모두 커밋하거나 모두 취소한다. run이 없는 Task에 새 run을 만들지 않는다. 기존 run/event/worktree 자료를 삭제하지 않는다. 실행 선택·명령 세대·Goal 요청 순서·자동시작·설정 및 다른 Goal의 상태는 변경하지 않는다. 새 상태·테이블·패키지·의존성·goroutine·플랫폼 분기·CLI/API 경로를 만들지 않는다. 운영 DB 직접 수정, 재시도나 시작으로 paused를 우회하기, gate 약화·테스트 삭제·skip은 금지한다. 식별자·파일명은 §3.2 금지어를 피하며 테스트에서 t.Helper()를 호출하지 않는다.
+
+## 2. Task
+### close-paused — 기존 Close 전이에 paused를 포함한다
+core/graph/transition.go의 closeTask 허용 상태에 Paused만 추가한다. store와 CLI의 기존 호출 경로·거부 규칙을 재사용하며 그 production 코드를 새로 만들거나 변경할 필요는 없다. docs/core/design/04-execution.md의 Close 전이 행과 docs/core/design/16-phase2-first.md §16.7-5의 대상 상태 문장에 paused를 추가하고 attempt 유지·done 불변·running 거부 의미를 일치시킨다. 다른 정책은 바꾸지 않는다.
+검증은 임시 프로젝트/DB만 사용한다. core/graph/close_test.go에 TestClosePausedTransition(일반 Task의 양의 attempt 및 goal-review의 attempt 0, 정확한 from/to/reason/attempt)과 TestClosePausedRejectsBlankReason(빈 문자열·공백 거부)을 추가한다. 기존 TestCloseTransition의 running·done·잘못된 상태 거부와 기존 허용 상태 단언을 유지한다.
+core/store/goal_close_test.go에 TestGoalClosePausedTasks를 추가한다. paused·pending·ready·blocked·done 혼합 Goal과 paused goal-review를 닫아 변경 수·closed 파생 상태·attempt 보존·done 불변·기존 기록 유지 및 run이 있는 Task의 by/reason note를 검증한다. 실행 계약 1의 선택·명령 세대·요청 순서·auto OFF와 별도의 선택된 Goal 상태가 전후 동일한지 검증한다. TestGoalClosePausedRefusesRunning은 paused와 running 혼합에서 Task·note·실행 선택 모두 무변경임을 확인한다. TestGoalCloseRollsBackWriteFailure는 paused를 포함하고 앞 Task/note 쓰기 뒤 실패를 주입하여 Task와 note 모두 롤백됨을 검증하도록 보강한다. 기존 missing Goal·빈 사유·done Goal·다른 Goal 불변 검증은 유지한다.
+cmd/theora/tasks_test.go의 기존 invoke/projectStore 경로로 TestGoalClosePausedTasks를 추가한다. 실제 CLI 인자 처리 -> store -> graph 경로에서 임시 프로젝트의 paused 혼합 Goal close 성공, 변경 수, status의 closed, attempt/done 및 다른 Goal·실행 선택 불변을 확인한다. paused+running이면 exit 1 및 전부 무변경, 빈 사유이면 exit 2 및 무변경도 확인한다. 기존 TestGoalCloseMarksRemainingTasks와 TestGoalCloseRejectsInvalidInput을 유지한다. 추가 회귀의 paused 성공 사례는 수정 전 실패해야 한다.
+필수 코드 검사는 focused 테스트만이다: `go test ./core/graph -run '^Test(Close.*|GoalStatusClosed)$' -count=1`, `go test ./core/store -run '^Test(GoalClose.*|StoreCloseGoalRefusesRunning|StoreActionsRejectInvalidArguments)$' -count=1`, `go test ./cmd/theora -run '^TestGoalClose.*$' -count=1`. 추가·변경 테스트가 이 선택에 포함되게 한다. 변경 Go 파일은 gofmt로 정리하고 git diff --check를 수행한다. 전체 검사는 gate가 한다. 엔진의 구조 검사·vet·전체 suite 및 독립 reviewer PASS를 대체하지 않는다. 구현자는 수정 전후 focused 테스트 증거를 남긴다.
+변경 허용 경로: core/graph/transition.go, core/graph/close_test.go, core/store/goal_close_test.go, cmd/theora/tasks_test.go, docs/core/design/04-execution.md, docs/core/design/16-phase2-first.md.
+touches: core/graph/transition.go, core/graph/close_test.go, core/store/goal_close_test.go, cmd/theora/tasks_test.go, docs/core/design/04-execution.md, docs/core/design/16-phase2-first.md. deps: 없음.
+
+## 3. 운영 종료 계획
+등록은 시작 지시가 아니다. 자동시작 OFF와 G-210 선택은 그대로 두고 운영자가 이 Goal만 명시적으로 시작한다. 구현·focused 검증·엔진 gate·독립 리뷰·착륙 뒤 운영자가 수정판 지원 CLI로 console-check-isolation만 console-read-scope 대체 완료 사유로 닫는다. Goal closed, 기존 done/attempt/이력 보존, G-210 등 다른 Goal의 상태·선택과 자동시작 OFF 불변을 확인한다. Maestro와 구현자는 G-206 attempt, 운영 DB·설정·바이너리를 직접 바꾸거나 다른 Goal을 시작·정지하지 않는다.
