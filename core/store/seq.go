@@ -164,7 +164,7 @@ func (s *Store) TaskBySeq(ctx context.Context, seq int) (graph.Task, error) {
 
 func scanGoal(row interface{ Scan(...any) error }) (graph.Goal, error) {
 	var goal graph.Goal
-	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq, &goal.Design, &goal.Issue, &goal.PR, &goal.LandedCommit, &goal.DesignPublished, &goal.Stopped)
+	err := row.Scan(&goal.ID, &goal.Title, &goal.Spec, &goal.Summary, &goal.Seq, &goal.Design, &goal.Issue, &goal.DesignPublished, &goal.Stopped)
 	if errors.Is(err, sql.ErrNoRows) {
 		return graph.Goal{}, fmt.Errorf("read goal: %w", ErrGoalNotFound)
 	}

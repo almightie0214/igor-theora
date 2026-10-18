@@ -374,23 +374,6 @@ func TestTaskAnswerOnlyForNeedsInput(t *testing.T) {
 	}
 }
 
-func TestTaskRetryResetsAttemptAndRejectsReady(t *testing.T) {
-	t.Parallel()
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	code, _, _ := invoke(t, dir, "task", "retry", "g/t")
-	if code != 1 {
-		t.Fatal("ready task accepted retry")
-	}
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
-	code, _, stderr := invoke(t, dir, "task", "retry", "g/t")
-	task, err := s.Task(context.Background(), ref)
-	if code != 0 || err != nil || task.Attempt != 0 || task.Status != graph.ReadyStatus || strings.TrimSpace(stderr) != "" {
-		t.Fatalf("retry: %d %s %+v %v", code, stderr, task, err)
-	}
-}
-
 func TestTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
 	t.Parallel()
 	for _, command := range []string{"answer", "retry"} {

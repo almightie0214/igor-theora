@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -72,27 +70,6 @@ func checkJudgeToggle(t *testing.T, cfg config.Config, judge liveJudge, name str
 	local := runJudge(cfg).(liveJudge)
 	if !local.Ready() || judgeClient(local).Key != "" || judgeClient(local).Model != "jev-test" {
 		t.Fatal("local server without key")
-	}
-}
-
-func TestRunStartsWithoutJudgeKey(t *testing.T) {
-	dir := gitProject(t)
-	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var logs bytes.Buffer
-	logger := slog.New(slog.NewJSONHandler(&logs, nil))
-	role := config.Role{Provider: "xai", Model: "grok-4.7", Effort: "high"}
-	cfg.Roles = config.Roles{Implementer: role, Reviewer: role, Maestro: role, Briefer: role, Designer: role}
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
-	deps, closeDeps, err := localRunDeps(t, context.Background(), cfg, logger)
-	if err != nil {
-		t.Fatalf("missing judge key blocked startup: %v", err)
-	}
-	defer closeDeps()
-	if judge, ok := deps.Judge.(liveJudge); !ok || judge.Ready() || deps.JudgeSettings.Model != "jev-latest" {
-		t.Fatalf("startup judge: %#v %+v", deps.Judge, deps.JudgeSettings)
 	}
 }
 

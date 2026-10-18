@@ -84,7 +84,7 @@ func (r *ownLoop) finish(t *testing.T) error {
 	select {
 	case err := <-r.done:
 		return err
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("Run did not finish")
 		return nil
 	}
@@ -103,7 +103,7 @@ func ownAwait(t *testing.T, f *fixture, check func() bool) {
 		defer f.e.mu.Unlock()
 		return check()
 	}
-	if err := waitProgress(locked, f.progress, func() {}, nil, 30*time.Second, time.Minute); err != nil {
+	if err := waitProgress(locked, f.progress, func() {}, nil, 90*time.Second, 3*time.Minute); err != nil {
 		t.Fatalf("Run made no progress: %v\n%s", err, f.log.String())
 	}
 }

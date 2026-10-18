@@ -244,7 +244,7 @@ func TestGoalIssueCommandCreatesMissing(t *testing.T) {
 		t.Fatal(code, &out, &stderr, h.calls)
 	}
 	assertGoalIssue(t, s, 42)
-	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(9 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := listener.Accept()

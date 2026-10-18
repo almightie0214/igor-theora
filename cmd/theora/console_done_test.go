@@ -18,7 +18,6 @@ import (
 )
 
 func TestConsoleDoneViews(t *testing.T) {
-	t.Run("API", TestConsoleProjectDonePage)
 	runDoneScript(t, "done-views")
 	runTableConsole(t, "done")
 }

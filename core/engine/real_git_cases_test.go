@@ -54,7 +54,6 @@ TestE2ELocalMainAdvancedAfterPush
 TestE2EGoalReviewFindingsFixedInRounds
 TestE2ECleanupAfterDone
 TestE2ECleanupAfterDoneWithHeadSync
-TestE2ENoLandRunOrSyncTask
 TestE2EUnchangedCandidateAlreadyInMain
 `
 }
@@ -96,16 +95,13 @@ TestInheritRejectsInheritedHead
 TestInheritRejectsMismatchedHead
 TestRestartHeadSyncRejectsMovedTree`},
 		{"Line-level Git merge of the same file; fake merges whole files", `
-TestLessonsReadFromBaseCommit
 TestMergedGateIgnoresCandidateFile`},
 		{"Real branch/reset, build VCS stamping or checkout behavior", `
 TestE2ERebuildFollowsIntegrationWithoutRelease
 TestE2ERebuildIgnoresLocalOnlyCommit
-TestE2ERebuildBuildsAfterDivergedRevision
-TestRebuildBuildsWithoutVCSStamp`},
+TestE2ERebuildBuildsAfterDivergedRevision`},
 		{"Primary checkout synchronization observed by maestro", `TestMaestroReadsRemoteMain`},
 		{"Designer continuation checkpoint executes Git status and diff on its worktree", `TestDesignerCompactionKeepsChat`},
-		{"Implementer write/test/submit boundary uses real Git", `TestNoWatchRunDuringImplement`},
 	}
 }
 

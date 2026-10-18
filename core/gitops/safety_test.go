@@ -2,7 +2,6 @@ package gitops
 
 import (
 	"context"
-	"errors"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -25,7 +24,7 @@ func TestHooksAreDisabled(t *testing.T) {
 	}
 	put(t, path, "candidate", "candidate\n")
 	candidate := capture(t, r, path, 1)
-	if err := r.FastForwardCheckout(context.Background(), dir, candidate, base); err != nil {
+	if _, err := r.AdvanceBranch(context.Background(), "main", candidate, base); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(dir, "hook-ran")); !os.IsNotExist(err) {
@@ -100,7 +99,7 @@ func forbiddenGitArgument(file *ast.File, lit *ast.BasicLit, value string) bool 
 			return true
 		}
 	}
-	if strings.Contains(value, "push") && (value != "push" || !(pushArgument(file, lit) || stashArgument(file, lit))) {
+	if strings.Contains(value, "push") && (value != "push" || !pushArgument(file, lit)) {
 		return true
 	}
 	return strings.Contains(value, "--force") && (value != "--force" || !removalArgument(file, lit))
@@ -139,31 +138,6 @@ func pushArgument(file *ast.File, target *ast.BasicLit) bool {
 	return allowed
 }
 
-// Only the fixed, include-untracked stash argv may use the stash push subcommand.
-func stashArgument(file *ast.File, target *ast.BasicLit) bool {
-	allowed := false
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok || len(call.Args) != 9 || call.Args[5] != target {
-			return true
-		}
-		method, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || method.Sel.Name != "run" {
-			return true
-		}
-		for i, want := range []string{`"stash"`, `"push"`, `"--include-untracked"`, `"--message"`} {
-			arg, ok := call.Args[i+4].(*ast.BasicLit)
-			if !ok || arg.Value != want {
-				return true
-			}
-		}
-		message, ok := call.Args[8].(*ast.Ident)
-		allowed = ok && message.Name == "message"
-		return true
-	})
-	return allowed
-}
-
 func TestForbiddenGitArgumentVariants(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct {
@@ -171,10 +145,7 @@ func TestForbiddenGitArgumentVariants(t *testing.T) {
 		forbidden bool
 		stash     bool
 	}{
-		{`"stash", "push", "--include-untracked", "--message", message`, false, true},
-		{`"stash", "push", "--message", message`, true, true},
-		{`"stash", "push", "--all", "--message", message`, true, true},
-		{`"stash", "push", "--include-untracked", "--message", message, "--force"`, true, true},
+		{`"stash", "push", "--include-untracked", "--message", message`, true, true},
 		{`"push", "--include-untracked", "--message", message`, true, true},
 		{`"push", "--", "--include-untracked", "--message", message`, true, true},
 		{`"reset --hard"`, true, false},
@@ -232,40 +203,6 @@ func removalArgument(file *ast.File, target *ast.BasicLit) bool {
 		return true
 	})
 	return allowed
-}
-
-func TestFastForwardCheckoutProtectsUserChanges(t *testing.T) {
-	t.Parallel()
-	r, dir, base := repository(t)
-	path := taskTree(t, r, dir, base)
-	put(t, path, "file", "candidate\n")
-	candidate := capture(t, r, path, 1)
-	if err := r.UpdateBranch(context.Background(), candidate, base); err == nil {
-		t.Fatal("CAS accepted checked-out branch")
-	}
-	if err := r.FastForwardCheckout(context.Background(), path, candidate, base); err == nil {
-		t.Fatal("accepted task checkout")
-	}
-	put(t, dir, "file", "operator change\n")
-	if err := r.FastForwardCheckout(context.Background(), dir, candidate, base); !errors.Is(err, ErrMainCheckoutDirty) {
-		t.Fatal(err)
-	}
-	if got := gitTest(t, dir, "rev-parse", "HEAD"); got != base {
-		t.Fatal(got)
-	}
-	put(t, dir, "file", "base\n")
-	put(t, dir, "untracked", "keep\n")
-	if err := r.FastForwardCheckout(context.Background(), dir, candidate, base); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitTest(t, dir, "rev-parse", "HEAD"); got != candidate {
-		t.Fatal(got)
-	}
-	err := r.FastForwardCheckout(context.Background(), dir, candidate, base)
-	var moved *ErrBranchMoved
-	if !errors.As(err, &moved) || moved.Actual != candidate {
-		t.Fatal(err)
-	}
 }
 
 func TestWorktreeOwnershipAndRecreation(t *testing.T) {

@@ -24,30 +24,30 @@ const E=await import(dataURL(await read('console/execution.js')));
   const second=ui.command(task('b'),'start');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,1,'project commands race with the same generation');
-  const reply=(n,generation,state='stopping',ok=true)=>replies[n]({ok,status:ok?200:409,json:async()=>({project:'A',generation,...(!ok?{error:'generation changed'}:{}),snapshot:{project:'A',execution:{...control,generation},goals:[],tasks:[{...task('a'),execution:{state,stopping:state==='stopping'}}]}})});
+  const reply=(n,generation,state='stopping',ok=true)=>replies[n]({ok,status:ok?200:409,json:async()=>({project:'A',generation,control:{...control,generation},...(!ok?{error:'generation changed'}:{})})});
   reply(0,2);await first;
-  assert.equal(applied.length,1,'stop reply was not applied without polling');
+  assert.equal(applied.length,0,'reply must acknowledge only; rows belong to SSE');
   assert.equal(ui.decorate(task('a')).execution_busy,false,'stop waits for actual shutdown');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,2);assert.equal(calls[1].expected_generation,2,'queued click used an obsolete generation');
   reply(1,3,'waiting');await second;
-  assert.equal(applied.length,2);assert.equal(ui.decorate(task('b')).execution_error,'');
+  assert.equal(applied.length,0);assert.equal(ui.decorate(task('b')).execution_error,'');
   const third=ui.command({...task('a'),execution_control:{...control,generation:3}},'start');
   await new Promise(resolve=>setImmediate(resolve));reply(2,4,'waiting',false);await third;
-  assert.equal(applied.length,3,'conflict reply did not update state for the next click');
+  assert.equal(applied.length,0,'conflict reply changed rows');
   assert.equal(ui.decorate(task('a')).execution_error,'generation changed');
   const late=ui.command({...task('a'),execution_control:{...control,generation:4}},'stop');
   await new Promise(resolve=>setImmediate(resolve));ui.accept('A',{...control,generation:6});reply(3,5);await late;
-  assert.equal(applied.length,3,'late command overwrote a newer server observation');
+  assert.equal(applied.length,0,'late command overwrote a newer server observation');
   const stopping=ui.command({...task('a'),execution_control:{...control,generation:6}},'stop');
   await new Promise(resolve=>setImmediate(resolve));
   ui.observe({project:'A',execution:{...control,generation:7},tasks:[{...task('a'),status:'paused',execution:{state:'paused',stopping:false}}]});reply(4,7);await stopping;
-  assert.equal(applied.length,4);assert.equal(applied.at(-1).tasks[0].execution.state,'paused','delayed stop reply overwrote completion at the same generation');
+  assert.equal(applied.length,0,'delayed stop reply overwrote streamed completion');
   const partial=ui.command({...task('a'),execution_control:{...control,generation:7}},'stop');
   await new Promise(resolve=>setImmediate(resolve));
   ui.observe({project:'A',execution:{...control,generation:8},tasks:[{...task('b'),status:'paused',execution:{state:'paused',stopping:false}}]});reply(5,8);await partial;
-  assert.equal(applied.length,5,'an unrelated Task read suppressed the command reply');
-  assert.equal(applied.at(-1).tasks[0].execution.stopping,true,'unobserved command target did not update');
+  assert.equal(applied.length,0,'reply must not apply Task rows');
+  assert.equal(ui.decorate(task('a')).execution_error,'','accepted command was reported as an error');
   const next=ui.command({...task('b'),execution_control:{...control,generation:7}},'start');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,7,'an enabled target with an older cached control dropped its click');
@@ -74,6 +74,7 @@ class Element {
  removeAttribute(k){delete this.attrs[k];if(k.startsWith('data-'))delete this.dataset[attrName(k.slice(5))];}
  cloneNode(deep=false){const n=new Element(this.tag);for(const [k,v] of Object.entries(this.attrs))n.setAttribute(k,v);n._text=this._text;if(deep)n.append(...this.children.map(c=>c.cloneNode(true)));return n;}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
+ insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}
  before(n){n.remove();const p=this.parent;p.children.splice(p.children.indexOf(this),0,n);n.parent=p;}
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this._html='';this._text='';this.append(...nodes);}
@@ -128,6 +129,7 @@ const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,go
 const rows=projects.map(row);
 const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
+const apiOverrides=new Map();
 let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
 function donePage(url) {
  const q=url.searchParams.get('q')?.toLowerCase()||'',project=url.searchParams.get('project'),view=url.searchParams.get('view')||'goals',sort=url.searchParams.get('sort')||'completed',dir=url.searchParams.get('dir')||(['goal','task'].includes(sort)?'asc':'desc');
@@ -150,10 +152,11 @@ function donePage(url) {
 const response=data=>({ok:true,status:200,json:async()=>structuredClone(data),text:async()=>typeof data==='string'?data:JSON.stringify(data)});
 async function fetch(path,options={}){
  const url=new URL(path,location);requests.push(url.pathname+url.search);
+ if(apiOverrides.has(url.pathname))return response(await apiOverrides.get(url.pathname));
  if(options.method==='POST'){writes.push({url,options});return response({});}
  if(url.pathname==='/api/snapshot')return response(snapshot);
  if(url.pathname==='/api/quotas')return response([{key:'codex',provider:'codex',connected:false,rank:1,name:'fixture',windows:[]}]);
- if(url.pathname==='/api/projects')return response({projects});
+ if(url.pathname==='/api/projects')return response({projects,execution:executionControls,partial,registry_error:partial?'fixture registry offline':''});
  if(url.pathname==='/api/project-board'){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
   const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
@@ -174,21 +177,40 @@ async function fetch(path,options={}){
 const storage=new Map();
 let context, eventStream;
 const timers=new Map();let timerID=0;
+function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,snapshot:{...(p.current?snapshot:{}),...(p.current?{project:{...snapshot.project,id}}:{}),tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready').length,rows.filter(t=>t.project===id&&t.status==='blocked').length),done:id==='A'?1:0}}};}
+async function push(){
+ for(const p of projects)if(run('sourceViews.has('+JSON.stringify(p.id)+')')){
+  const next=baseFor(p.id).snapshot,old=JSON.parse(run('JSON.stringify(sourceViews.get('+JSON.stringify(p.id)+'))')),delta={project:p.id},removed={};
+  const key=t=>(t.goal||'')+'/'+t.id;
+  for(const [name,value] of Object.entries(next)){
+   if(name==='project')continue;
+   if(['tasks','goal_tasks','goals','graph_tasks'].includes(name)){
+    const changes=value.filter(t=>JSON.stringify(t)!==JSON.stringify((old[name]||[]).find(n=>key(n)===key(t))));
+    const gone=(old[name]||[]).filter(t=>!value.some(n=>key(n)===key(t)));
+    if(changes.length)delta[name]=changes;if(gone.length)removed[name]=gone;
+   }else if(JSON.stringify(value)!==JSON.stringify(old[name]))delta[name]=value;
+  }
+  if(Object.keys(removed).length)delta.removed=removed;
+  if(Object.keys(delta).length>1)await run('screenRows('+JSON.stringify(delta)+')');
+  if(run('screen')==='done')await run('readPanels({project:'+JSON.stringify(p.id)+',tables:["tasks"]})');
+ }await flush();
+}
+
 const interval=(fn,ms)=>{const id=++timerID;timers.set(id,{fn,ms});return id;};
-async function tick(){for(const {fn,ms} of [...timers.values()])if(ms===60000)await fn();await flush();}
+async function tick(){await push();if(run('screen')==='done')await run('readPanels({project:currentProject(),tables:["tasks"]})');await flush();}
 function boot(path) {
  timers.clear();document.hidden=false;
  body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({queueMicrotask,MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,E,D:{create:()=>({draw:async root=>{root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
 const run=text=>vm.runInContext(text,context);
 const flush=async(waitGraph=true)=>{for(let i=0;i<8;i++){await new Promise(resolve=>setImmediate(resolve));if(waitGraph)await Promise.allSettled([...graphWork]);}};
 function dispatch(type,event){event.preventDefault??=()=>{};for(const fn of handlers[type]||[])fn(event);}
-async function move(path){await run('navigate('+JSON.stringify(path)+')');}
+async function move(path){await push();await run('navigate('+JSON.stringify(path)+')');await flush();}
 async function back(delta){position+=delta;location=new URL(entries[position]);context.location=location;await windowHandlers.popstate();}
 const boardRows=()=>document.querySelectorAll('#board tr[data-task]').map(row=>row.dataset.task);
 function filterBar(){
@@ -200,12 +222,13 @@ function filterBar(){
  assert.deepEqual($('toolbar-left').children.map(n=>n.id),['title','project-filter','page-tools','search','search-toggle']);
 }
 function check(project,ready,blocked){
- assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,'1');
+ assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,project==='B'?'0':'1');
  assert.equal(document.querySelector('[data-count="ready"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
  assert.deepEqual(document.querySelectorAll('#project-list a.active').map(a=>new URL(a.href).searchParams.get('project')),project?[project]:[]);
  assert.equal($('title').textContent,'Task 보드');
  const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
 }
+if(process.argv[2]!=='rows') {
 await flush();check('',1,1);
 // A view-less entry must keep its original view even after the saved preference changes.
 assert.equal(location.pathname,'/tasks');assert.ok($('board'));
@@ -252,8 +275,7 @@ boot(location.href);await flush();check('B',0,1);assert.equal($('search').value,
 document.querySelector('[data-board-view="goals"]').click();await flush();assert.equal(location.searchParams.get('view'),'goals');assert.equal(run('state.project'),'B');assert.equal($('search').value,'Beta');assert.ok($('goal-board'));
 boot(location.href);await flush();assert.equal(run('state.boardView'),'goals');assert.ok($('goal-board'));
 await move('/tasks?project=B&view=status');
-const old={project:'A'};slow=old;const pending=move('/tasks?project=A');await flush();assert.equal(typeof old.release,'function');
-await move('/tasks?project=B');check('B',0,1);old.release();await pending;check('B',0,1);
+const beforeScope=requests.length;await move('/tasks?project=A');await move('/tasks?project=B');check('B',0,1);assert.equal(requests.length,beforeScope,'board scope change must use pushed data');
 console.log('PASS URL refresh/direct entry restores query/view/page; slow A cannot overwrite B');
 await move('/done?project=A&q=keep&view=tasks&page=2');
 const foreign=document.querySelectorAll('tr[data-task]').find(n=>n.dataset.task==='B/g/t');foreign.click();await flush();
@@ -303,8 +325,8 @@ assert.equal(location.pathname,'/projects');assert.equal(run('state.projectDetai
 assert.match($('page-detail-body').textContent,/Alpha Goal/);assert.doesNotMatch($('page-detail-body').textContent,/Beta Goal/);
 const linkedGoal=$('project-goal-g');assert.ok($('page-detail-body').contains(linkedGoal));assert.equal(linkedGoal.scrollOptions?.block,'center');
 console.log('PASS foreign secondary detail → design chat Goal link opens and scrolls the startup project Goal, not the same-id foreign Goal');
-partial=true;await move('/done');assert.match($('toasts').textContent,/fixture registry offline/);await move('/tasks');assert.match($('toasts').textContent,/일부 프로젝트 조회 불가/);
-partial=false;await move('/tasks');assert.equal($('toasts').textContent,'');
+partial=true;await move('/done');assert.match($('toasts').textContent,/fixture registry offline/);
+partial=false;await move('/done');assert.equal($('toasts').textContent,'');
 console.log('PASS partial registry/read results are visible on both board and done list, and cleared after a successful read');
 assert.notEqual(V.taskKey(rows[0]),V.taskKey(rows[1]));assert.notEqual(V.goalKey(goals[0]),V.goalKey(goals[1]));
 const visibleKeys=()=>document.querySelectorAll('#content [data-task]').map(n=>n.dataset.task);
@@ -339,7 +361,7 @@ async function checkViews() {
  rows.pop();
  goals[1].status='closed';rows[1].status='done';await move('/tasks?project=B&view=goals');
  document.querySelector('[data-goal-group="@finished"]').click();await flush();document.querySelector('[data-goal-group="B/g"]').click();await flush();
- assert.deepEqual(visibleKeys(),['B/g/t']);rows[1].title='Fresh closed Goal Task';await run('refreshSignal()');assert.match($('content').textContent,/Fresh closed Goal Task/);
+ assert.deepEqual(visibleKeys(),['B/g/t']);rows[1].title='Fresh closed Goal Task';await push();assert.match($('content').textContent,/Fresh closed Goal Task/);
  goals[1].status='open';rows[1].status='blocked';rows[1].title='Beta Task';
  await move('/tasks?view=status&goal=B/g');
  for(const view of ['status','goals','graph']) {
@@ -353,69 +375,26 @@ async function checkGraphState() {
  assert.deepEqual(scrolls().map(n=>n.dataset.graphScroll),['A/g','B/g']);
  scrolls()[0].scrollLeft=41;scrolls()[1].scrollLeft=87;
  const node=document.querySelector('[data-task="B/g/t"]');node.focus();
- const old=document.querySelector('#board-graph').firstChild;await run('refreshSignal()');assert.equal(document.querySelector('#board-graph').firstChild,old,'unchanged HTML retains DOM');
- rows[1].title='Changed foreign Task';await run('refreshSignal()');
+ const old=document.querySelector('#board-graph').firstChild;await push();assert.equal(document.querySelector('#board-graph').firstChild,old,'unchanged HTML retains DOM');
+ rows[1].title='Changed foreign Task';await push();
  assert.deepEqual(scrolls().map(n=>n.scrollLeft),[41,87]);assert.equal(document.activeElement.dataset.task,'B/g/t');assert.equal(document.activeElement.closest('[data-graph-goal]').dataset.graphGoal,'B/g');assert.equal(document.activeElement.focusOptions.preventScroll,true);
  const markers=document.querySelectorAll('marker').map(n=>n.id);assert.equal(markers.length,8);assert.equal(new Set(markers).size,8);
  rows[1].title='Beta Task';
  console.log('PASS graph: project-unique markers, groups and focus keys; independent scroll and exact foreign focus retained after change; unchanged DOM retained');
 }
 async function checkHiddenRounds() {
- await move('/tasks?project=B&view=goals');
- const pending={project:'B'};slow=pending;const poll=tick();await flush();
- assert.equal(typeof pending.release,'function');
- rows[1].title='Latest foreign change';
- const signal=eventStream.handlers.changed({type:'changed'});await flush();
- document.hidden=true;dispatch('visibilitychange',{});assert.equal(timers.size,0);
- const hiddenCount=requests.length;pending.release();await Promise.all([poll,signal]);await flush();
- assert.equal(requests.length,hiddenCount,'queued SSE must not start snapshot, quota or foreign board reads while hidden');
- assert.ok(!$('content').textContent.includes('Latest foreign change'),'in-flight response predates the change');
- document.hidden=false;dispatch('visibilitychange',{});await flush();
- assert.equal(timers.size,1);assert.match($('content').textContent,/Latest foreign change/);
- rows[1].title='Beta Task';
-
- await move('/tasks?project=A&view=goals');
- const current={project:'A'};slow=current;
- const before=requests.filter(p=>p.startsWith('/api/project-board')).length;
- const reading=eventStream.handlers.changed({type:'changed'});await flush();
- assert.equal(typeof current.release,'function');rows[0].title='After explicit Goal write';
- const posts=writes.length, writing=run('writeAction(document.querySelector(\'[data-action="goal-stop"]\'))');await flush();
- assert.equal(writes.length,posts+1);assert.equal(writes.at(-1).url.pathname,'/run/goal');assert.equal(writes.at(-1).url.searchParams.get('project'),'A');
- assert.equal(run('state.refreshAgain'),true,'successful Goal write queued its required refresh');
- document.hidden=true;dispatch('visibilitychange',{});current.release();await Promise.all([reading,writing]);await flush();
- assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+2,'explicit write keeps one trailing read even while hidden');
- assert.match($('content').textContent,/After explicit Goal write/);
- document.hidden=false;dispatch('visibilitychange',{});await flush();rows[0].title='Alpha Task';
- console.log('PASS queued rounds: hidden tab defers an already queued SSE read until visible; explicit Goal write still completes its trailing refresh while hidden');
+ await move('/tasks?project=B&view=goals');const before=requests.length;
+ document.hidden=true;dispatch('visibilitychange',{});rows[1].title='Latest foreign change';await push();
+ assert.equal(requests.length,before);assert.ok(!$('content').textContent.includes('Latest foreign change'));
+ document.hidden=false;dispatch('visibilitychange',{});await flush();assert.match($('content').textContent,/Latest foreign change/);
+ rows[1].title='Beta Task';assert.equal(timers.size,0);
+ console.log('PASS hidden: rows retained without reads; visible base fills the gap; no polling');
 }
 async function checkPolling() {
- await move('/tasks?project=B&view=goals');eventStream.onopen();
- assert.equal(timers.size,1,'external reads continue with healthy current SSE');
- assert.equal([...timers.values()][0].ms,60000);
- rows[1].title='External minute update';await tick();assert.match($('content').textContent,/External minute update/);
- const old={project:'B'};slow=old;const before=requests.filter(p=>p.startsWith('/api/project-board')).length;
- const poll=tick();await flush();assert.equal(typeof old.release,'function');
- rows[1].title='Updated during read';
- const sse=eventStream.handlers.changed({type:'changed'});const engine=eventStream.handlers.engine({type:'engine'});await flush();
- assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+1,'SSE overlaps only one external read');
- const shared=tick();await flush();assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+1,'concurrent polls share the in-flight read');
- old.release();await Promise.all([poll,shared,sse,engine]);assert.equal(requests.filter(p=>p.startsWith('/api/project-board')).length,before+2,'SSE invalidations combine into one trailing read');assert.match($('content').textContent,/Updated during read/);
- document.hidden=true;dispatch('visibilitychange',{});assert.equal(timers.size,0);const hiddenCount=requests.length;
- rows[1].title='Changed while hidden';await tick();await eventStream.handlers.changed();assert.equal(requests.length,hiddenCount);
- document.hidden=false;dispatch('visibilitychange',{});await flush();assert.equal(timers.size,1);assert.match($('content').textContent,/Changed while hidden/);
- for(const path of ['/projects','/done?project=B&view=tasks']) {
-  await move(path);assert.equal(timers.size,1);
-  const before=requests.length;projects[1].name='Beta minute update';rows[1].title='External page update '+path;
-  await tick();assert.ok(requests.length>before);assert.ok($('content').textContent.includes(path.startsWith('/done')?'External page update':'Beta minute update'));
-  projects[1].name='Beta';
- }
- const removed=projects.pop();
- for(const path of ['/projects','/tasks','/done']){await move(path);assert.equal(timers.size,1,'whole-project scopes keep discovering registry changes even without a known external project');}
- projects.push(removed);
- for(const path of ['/tasks?project=A','/design','/design/1']){await move(path);assert.equal(timers.size,0,'no external polling on '+path);}
- eventStream.onerror();assert.equal(timers.size,1,'existing disconnected fallback');eventStream.onopen();assert.equal(timers.size,0);
- rows[1].title='Beta Task';
- console.log('PASS polling: 60s external board/projects/done refresh with healthy SSE; hidden tab stops all signal reads, visible tab reads immediately; overlapping polls share a read and changed/engine combine into one trailing read without losing newer data; other pages have no new polling; disconnected fallback retained');
+ await move('/tasks?project=B&view=goals');assert.equal(timers.size,0);
+ const before=requests.length;rows[1].title='External push update';await push();assert.match($('content').textContent,/External push update/);assert.equal(requests.length,before);
+ for(const path of ['/projects','/done?project=B&view=tasks','/design','/tasks?project=A']){await move(path);assert.equal(timers.size,0,'no polling on '+path);}
+ rows[1].title='Beta Task';console.log('PASS external push and no minute/disconnected polling');
 }
 if(process.argv[2]==='done-time')checkDoneTime();
 if(process.argv[2]==='done-views')await checkDoneViews();
@@ -505,7 +484,7 @@ async function checkDoneViews() {
  const old={sort:'task'};slow=old;sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
  // Size deferral consumes the latest view, open keys and order after the drop.
  const el=document.querySelector('[data-size="goal"]');el.getBoundingClientRect=()=>({width:240});el.setPointerCapture=()=>{};el.hasPointerCapture=()=>false;
- dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await run('refreshSignal()');assert.equal(run('state.tablePending'),true);
+ dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await push();assert.equal(run('state.tablePending'),true);
  dispatch('pointerup',{target:el,pointerId:1,clientX:0});await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
  // Direct detail URLs restore all list fields; selected off-page Goals are not injected.
  for(const view of ['tasks','goals']) {
@@ -529,10 +508,10 @@ async function checkDoneViews() {
 }
 {
  await move('/tasks?view=status');await flush();
- run('state.browse.goal_tasks.find(t=>t.project==="B").status="running"');
+ run('sourceViews.get("B").counts.running=1;sourceViews.get("B").tasks[0].status="running"');
  const before=requests.length, control={contract:1,available:true,generation:2,auto_start:false};
  const view={project:'A',execution:control,goals:[{...goals[0],stopped:true}],tasks:[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:2}}]};
- run('applyExecution('+JSON.stringify(view)+');paintExecution()');await flush();
+ run('screenRows('+JSON.stringify({...view,goal_tasks:view.tasks})+')');await flush();
  assert.equal(requests.length,before,'applying a command reply triggered another API read');
  assert.equal(run('state.browse.tasks.find(t=>t.project==="A").execution.selected'),true);
  assert.equal(run('state.browse.tasks.find(t=>t.project==="B").title'),'Beta Task');
@@ -543,11 +522,11 @@ async function checkDoneViews() {
  await move('/tasks?project=B&view=status');await flush();
  const otherReads=requests.length;
  view.execution.generation=3;view.tasks[0].execution.selected=false;
- run('applyExecution('+JSON.stringify(view)+');paintExecution()');await flush();
+ run('screenRows('+JSON.stringify({...view,goal_tasks:view.tasks})+')');await flush();
  assert.equal(requests.length,otherReads);assert.equal($('project-filter').value,'B');assert.deepEqual(boardRows(),['B/g/t']);
  assert.equal(run('state.snapshot.execution.generation'),3);
  view.execution.generation=2;view.tasks[0].execution.selected=true;
- run('applyExecution('+JSON.stringify(view)+')');
+ run('executionUI().accept("A",'+JSON.stringify(view.execution)+')');
  assert.equal(run('state.snapshot.execution.generation'),3,'late reply regressed the stored state');
  console.log('PASS execution reply application: no re-fetch, updated controls/prerequisites and source isolation after navigation, stale generation rejected');
  const foreign=rows[1], prior={...foreign};
@@ -563,7 +542,7 @@ async function checkDoneViews() {
  run('state.projects=state.projects.filter(p=>p.id!=="C");delete state.browse.execution.C;state.project="B";syncPolling()');
  stream=run('projectStreams.get("B")');
  foreign.status='paused';foreign.execution={...foreign.execution,active:false,stopping:false,state:'paused'};
- await stream.handlers.changed({type:'changed'});await flush();
+ await stream.handlers.rows({data:JSON.stringify({project:'B',tasks:[foreign],goal_tasks:[foreign],counts:counts()})});await flush();
  assert.match($('content').textContent,/일시정지/);
  assert.equal(document.querySelector('tr[data-task="B/g/t"] [data-action="task-execution"]').hasAttribute('disabled'),false);
  document.hidden=true;dispatch('visibilitychange',{});assert.equal(stream.closed,true);
@@ -578,4 +557,7 @@ async function checkDoneViews() {
  boot('http://fixture.invalid/tasks');await flush();
 }
 // Reuse only the isolated DOM/API setup for the graph contract scenarios.
-export {document,run,flush,dispatch,move,rows,goals,projects,requests,V};
+
+
+}
+export {boot,run,flush,move,dispatch,$,document,requests,rows,goals,projects,executionControls,baseFor,push,timers,V,apiOverrides};

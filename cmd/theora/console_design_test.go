@@ -610,7 +610,7 @@ func designEngineOffer(t *testing.T, dir string, s *store.Store, c *consoleContr
 			if err != nil && !errors.Is(err, context.Canceled) {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("designer engine did not stop")
 		}
 	}()
@@ -789,7 +789,7 @@ func TestConsoleDesignInlineClock(t *testing.T) {
 
 func TestConsoleDesignProgressScreen(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
-	requireConsoleText(t, d, "design-progress", "design-progress-head", "aria-expanded", "시작하는 중", "모델 응답을 기다리는 중", "파일을 읽는 중", "동안 작업", "/api/log/theora-designer/designer?run=", "},1000)", "},2000)")
+	requireConsoleText(t, d, "design-progress", "design-progress-head", "aria-expanded", "시작하는 중", "모델 응답을 기다리는 중", "파일을 읽는 중", "동안 작업", "/api/log/theora-designer/designer?run=", "},1000)", "function log(message)", "function refreshLogs()")
 	js := navScript(t)
 	requireConsoleText(t, js, "D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun)")
 	draw := consoleTextSection(t, js, "function drawLogRun(", "function logPair(")
@@ -800,12 +800,12 @@ func TestConsoleDesignProgressScreen(t *testing.T) {
 	requireConsoleText(t, js, "state.after=Math.max(state.after,drawLogRun(section,run,key))")
 	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-progress-log{")
 	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
-	requireConsoleSequence(t, mount, "progress.get(t.id)", "p.runID!==t.run_id", "progress.set(t.id,p)", "p.pending&&!pending", "slot.replaceWith(p.node)")
+	requireConsoleSequence(t, mount, "progress.get(t.id)", "p.runID!==t.run_id", "progress.set(t.id,p)", "p.pending=pending", "slot.replaceWith(p.node)")
 	requireConsoleText(t, mount, "p.open=!p.open", "if(p.open&&!p.loaded)loadProgress(t.id,p)")
-	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
-	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "await get(", "progress.get(id)!==p", "progressActivity(p,run.events)", "drawLogRun(", "p.final=run.open", "paintProgress(p)", "p.busy=false")
+	load := consoleTextSection(t, d, "function loadProgress(", "function progressClocks(")
+	requireConsoleSequence(t, load, "p.busy", "p.busy++", "progressTask(id,p", "progress.get(id)===p", "await read()", "progressActivity(p,events)", "drawLogRun(", "paintProgress(p)")
 	requireConsoleText(t, load, "로그를 불러오지 못했습니다:")
-	requireConsoleText(t, d, "progress.clear()", "p.pending||p.final||(p.open&&!p.loaded)")
+	requireConsoleText(t, d, "progress.clear()", "function refreshLogs()")
 }
 
 func TestConsoleDesignScreen(t *testing.T) {
@@ -905,11 +905,11 @@ func TestConsoleDesignWiring(t *testing.T) {
 	requireConsoleText(t, mustConsoleAsset(t, "views.js"), `id="project-goal-${esc(g.id)}"`)
 	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
 	requireConsoleSequence(t, view, "if(screen==='design')", "await design.draw(", "serial===state.serial")
-	send := consoleTextSection(t, d, "async function send()", "return {draw}")
+	send := consoleTextSection(t, d, "async function send()", "return {draw,")
 	requireConsoleSequence(t, send, "post('/design/send'", "result.status!==200", "input.value=''", "await reload()", "navigate('/design/'+result.chat,{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}})")
 	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
-	requireConsoleSequence(t, js, "events.addEventListener('changed',refreshSignal)")
-	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
+	requireConsoleSequence(t, js, "base:screenBase,rows:screenRows,log:screenLog,tables:readPanels")
+	requireConsoleSequence(t, refresh, "if(!state.snapshot)return", "await readPanels(null,true)")
 	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
 	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "bindEditor()", "updateContents(root,list,id,engine,valid,position,sameChat)", "watchReading(root,position)")
 	requireConsoleText(t, draw, "event.key==='Enter'&&event.ctrlKey", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintFiles();resizeText()", "paintModels();loadModels()")

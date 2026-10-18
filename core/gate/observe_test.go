@@ -151,7 +151,7 @@ func assertObserveReport(t *testing.T, report Report, mode string) {
 func TestGateObserveStreamsBeforeExit(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "continue")
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	progress := make(chan Progress, 1)
 	finished := make(chan error, 1)

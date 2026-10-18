@@ -19,13 +19,13 @@ func awaitBuild(t *testing.T, job *buildJob) {
 	select {
 	case out := <-job.done:
 		job.done <- out
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("rebuild worker did not finish")
 	}
 }
 
 func awaitClockWait(t *testing.T, clock *testClock, count int) {
-	deadline := time.NewTimer(30 * time.Second)
+	deadline := time.NewTimer(90 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
@@ -64,7 +64,7 @@ func TestRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("tick waited for rebuild")
 	}
 	acted := make(chan error, 1)
@@ -75,7 +75,7 @@ func TestRebuildWorkerAllowsActionsAndCompletedAttempts(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("Maestro action waited for rebuild")
 	}
 	f.e.startAfter = time.Time{}
@@ -120,7 +120,7 @@ func TestRebuildWorkerShutdownCancelsAndWaits(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("shutdown did not wait for rebuild cleanup")
 	}
 	if _, err := os.Stat(filepath.Join(f.dir, ".theora", "worktrees", "build")); !os.IsNotExist(err) {

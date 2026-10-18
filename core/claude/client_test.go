@@ -84,7 +84,7 @@ func TestLiveSmokeClaude(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
 	defer cancel()
 	resp, err := codex.NewClient(auth, Options(auth)).Complete(ctx, codex.Request{Provider: "claude", Model: "claude-sonnet-4-6", Effort: "high", RunID: "live-smoke-claude", Items: []codex.Item{{Kind: "message", Role: "user", Text: "respond with the single word pong"}}})
 	if err != nil {

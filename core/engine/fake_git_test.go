@@ -306,28 +306,6 @@ func (g *fakeGitBound) IsAncestor(ctx context.Context, a, b string) (bool, error
 	defer g.state.mu.Unlock()
 	return g.state.ancestors(b)[a], err
 }
-func (g *fakeGitBound) MergeBase(ctx context.Context, a, b string) (string, gitops.CommandResult, error) {
-	err := g.begin(ctx, "MergeBase", a, b)
-	defer g.state.mu.Unlock()
-	id := g.state.base(a, b)
-	if err == nil && id == "" {
-		err = errors.New("no merge base")
-	}
-	return id, gitops.CommandResult{}, err
-}
-func (g *fakeGitBound) RevList(ctx context.Context, from, to string) ([]string, gitops.CommandResult, error) {
-	err := g.begin(ctx, "RevList", from, to)
-	defer g.state.mu.Unlock()
-	left, right := g.state.ancestors(from), g.state.ancestors(to)
-	var ids []string
-	for id := range right {
-		if !left[id] {
-			ids = append(ids, id)
-		}
-	}
-	slices.Sort(ids)
-	return ids, gitops.CommandResult{}, err
-}
 func (g *fakeGitBound) AddWorktree(ctx context.Context, path, branch, base string) error {
 	err := g.begin(ctx, "AddWorktree", path, branch, base)
 	defer g.state.mu.Unlock()
@@ -480,14 +458,6 @@ func (g *fakeGitBound) PushCommit(ctx context.Context, remote, commit, branch st
 		return err
 	}
 	return g.state.push(commit, branch)
-}
-func (g *fakeGitBound) Push(ctx context.Context, remote, branch string) error {
-	err := g.begin(ctx, "Push", remote, branch)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	return g.state.push(g.state.branches[branch], branch)
 }
 func (g *fakeGitBound) Fetch(ctx context.Context, remote, branch string) (gitops.CommandResult, error) {
 	err := g.begin(ctx, "Fetch", remote, branch)
@@ -659,24 +629,6 @@ func (g *fakeGitBound) Carry(ctx context.Context, path, goal, task string, attem
 	}
 	return id, err
 }
-func (s *fakeGitState) forward(branch, next, old string) error {
-	if actual := s.branches[branch]; actual != old {
-		return &gitops.ErrBranchMoved{Actual: actual}
-	}
-	if old != "" && !s.ancestors(next)[old] {
-		return errors.New("branch cannot fast-forward")
-	}
-	s.branches[branch] = next
-	return nil
-}
-func (g *fakeGitBound) UpdateBranch(ctx context.Context, next, old string) error {
-	err := g.begin(ctx, "UpdateBranch", next, old)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	return g.state.forward(g.branch, next, old)
-}
 func (g *fakeGitBound) AdvanceBranch(ctx context.Context, branch, next, old string) (gitops.CommandResult, error) {
 	err := g.begin(ctx, "AdvanceBranch", branch, next, old)
 	defer g.state.mu.Unlock()
@@ -707,14 +659,6 @@ func (s *fakeGitState) checkout(path, next, old string) error {
 	s.setHead(path, next)
 	return nil
 }
-func (g *fakeGitBound) FastForwardCheckout(ctx context.Context, path, next, old string) error {
-	err := g.begin(ctx, "FastForwardCheckout", path, next, old)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	return g.state.checkout(path, next, old)
-}
 func (g *fakeGitBound) FastForwardTask(ctx context.Context, path, next, old string) error {
 	err := g.begin(ctx, "FastForwardTask", path, next, old)
 	defer g.state.mu.Unlock()
@@ -732,28 +676,6 @@ func (g *fakeGitBound) FastForwardTask(ctx context.Context, path, next, old stri
 		return nil
 	}
 	return g.state.checkout(path, next, old)
-}
-func (g *fakeGitBound) PrimaryCheckout(ctx context.Context) (string, bool, error) {
-	err := g.begin(ctx, "PrimaryCheckout")
-	defer g.state.mu.Unlock()
-	for path, w := range g.state.worktrees {
-		if w.branch == g.branch {
-			return path, true, err
-		}
-	}
-	return "", false, err
-}
-func (g *fakeGitBound) StashCheckout(ctx context.Context, path string) error {
-	err := g.begin(ctx, "StashCheckout", path)
-	defer g.state.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	w, err := g.state.tree(path)
-	if err != nil {
-		return err
-	}
-	return fakeWriteTree(path, g.state.commits[w.head].files)
 }
 func (g *fakeGitBound) StageFiles(ctx context.Context, path string) ([]string, error) {
 	err := g.begin(ctx, "StageFiles", path)

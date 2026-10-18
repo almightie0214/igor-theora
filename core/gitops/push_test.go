@@ -14,7 +14,7 @@ import (
 
 func TestUpstreamAndPush(t *testing.T) {
 	t.Parallel()
-	r, dir, base := repository(t)
+	r, dir, _ := repository(t)
 	ctx := context.Background()
 	remote, ok, err := r.Upstream(ctx, "main")
 	if err != nil || ok || remote != "" {
@@ -28,16 +28,6 @@ func TestUpstreamAndPush(t *testing.T) {
 	remote, ok, err = r.Upstream(ctx, "main")
 	if err != nil || !ok || remote != "team/origin" {
 		t.Fatalf("configured upstream: %q %v %v", remote, ok, err)
-	}
-	put(t, dir, "file", "published\n")
-	gitTest(t, dir, "add", "file")
-	gitTest(t, dir, "commit", "-m", "publish update")
-	head := gitTest(t, dir, "rev-parse", "HEAD")
-	if err := r.Push(ctx, remote, "main"); err != nil {
-		t.Fatal(err)
-	}
-	if got := gitTest(t, bare, "rev-parse", "refs/heads/main"); got != head || got == base {
-		t.Fatalf("remote head=%s, want %s", got, head)
 	}
 	gitTest(t, dir, "branch", "unpublished")
 	if remote, ok, err := r.Upstream(ctx, "unpublished"); err != nil || ok || remote != "" {
@@ -65,29 +55,6 @@ func TestPushEnvironmentReadsSystemConfig(t *testing.T) {
 	}
 }
 
-func TestPushRejectsNonFastForward(t *testing.T) {
-	t.Parallel()
-	r, dir, head := repository(t)
-	ctx := context.Background()
-	bare := t.TempDir()
-	gitTest(t, bare, "init", "--bare")
-	gitTest(t, dir, "remote", "add", "origin", bare)
-	if err := r.Push(ctx, "origin", "main"); err != nil {
-		t.Fatal(err)
-	}
-	// Move the remote independently; publication must not overwrite its commit.
-	other := gitTest(t, bare, "commit-tree", head+"^{tree}", "-p", head, "-m", "remote change")
-	gitTest(t, bare, "update-ref", "refs/heads/main", other, head)
-	err := r.Push(ctx, "origin", "main")
-	var exit *exec.ExitError
-	if !errors.As(err, &exit) || exit.ExitCode() == 0 {
-		t.Fatalf("expected non-fast-forward rejection: %v", err)
-	}
-	if got := gitTest(t, bare, "rev-parse", "refs/heads/main"); got != other {
-		t.Fatalf("rejected push changed remote: %s", got)
-	}
-}
-
 func TestPushAndUpstreamRejectInvalidInput(t *testing.T) {
 	t.Parallel()
 	r, dir, _ := repository(t)
@@ -96,15 +63,6 @@ func TestPushAndUpstreamRejectInvalidInput(t *testing.T) {
 		if _, _, err := r.Upstream(ctx, branch); err == nil {
 			t.Errorf("Upstream accepted %q", branch)
 		}
-		if err := r.Push(ctx, "origin", branch); err == nil {
-			t.Errorf("Push accepted %q", branch)
-		}
-	}
-	if err := r.Push(ctx, "", "main"); err == nil {
-		t.Fatal("accepted empty remote")
-	}
-	if err := r.Push(ctx, "--all", "main"); err == nil {
-		t.Fatal("accepted option as remote")
 	}
 	gitTest(t, dir, "config", "branch.main.remote", "origin")
 	gitTest(t, dir, "config", "branch.main.merge", "refs/heads/main")
@@ -116,9 +74,6 @@ func TestPushAndUpstreamRejectInvalidInput(t *testing.T) {
 	ctx, cancel := context.WithCancel(ctx)
 	cancel()
 	if _, _, err := r.Upstream(ctx, "main"); !errors.Is(err, context.Canceled) {
-		t.Fatal(err)
-	}
-	if err := r.Push(ctx, "origin", "main"); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 }

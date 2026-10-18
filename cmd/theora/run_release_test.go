@@ -31,8 +31,12 @@ func TestRunReleaseHostingWiring(t *testing.T) {
 	for _, mode := range []string{"on", "no-upstream", "gh-failed"} {
 		t.Run(mode, func(t *testing.T) {
 			dir := gitProject(t)
-			if mode != "no-upstream" {
-				gitTest(t, dir, "remote", "add", "fixture", t.TempDir())
+			gitTest(t, dir, "remote", "add", "fixture", t.TempDir())
+			if mode == "no-upstream" {
+				// Only the checkout tracks upstream; project.branch remains main.
+				gitTest(t, dir, "update-ref", "refs/remotes/fixture/topic", "main")
+				gitTest(t, dir, "switch", "-c", "topic", "--track", "fixture/topic")
+			} else {
 				gitTest(t, dir, "update-ref", "refs/remotes/fixture/main", "main")
 				gitTest(t, dir, "branch", "--set-upstream-to=fixture/main", "main")
 			}
@@ -51,9 +55,6 @@ func TestRunReleaseHostingWiring(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer closeDeps()
-			if deps.ReleaseBranch != "" {
-				t.Fatal(deps.ReleaseBranch)
-			}
 			if mode == "on" {
 				host, ok := deps.Hosting.(gitops.GitHub)
 				if !ok || host.ProjectPath != dir || calls != 1 {

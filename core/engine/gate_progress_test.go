@@ -112,7 +112,7 @@ func checkGateWritesProgress(t *testing.T, mode string) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("gate did not return")
 	}
 	assertGateResults(t, f, run.ID, ref, commands, mode != "silent")

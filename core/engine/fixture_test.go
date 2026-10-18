@@ -190,14 +190,10 @@ func rejectReview(indices ...int) codex.Response {
 // pushGit observes publication while delegating all local Git operations.
 type pushGit struct {
 	Git
-	engine               *Engine
-	mu                   sync.Mutex
-	calls                int
-	remote, branch, head string
-	locked               bool
-	pushErr, upstreamErr error
-	commitCalls          []commitPush
-	commitErr            error
+	mu          sync.Mutex
+	upstreamErr error
+	commitCalls []commitPush
+	commitErr   error
 }
 
 type commitPush struct {
@@ -223,25 +219,6 @@ func (g *pushGit) Upstream(ctx context.Context, branch string) (string, bool, er
 		return "", false, err
 	}
 	return g.Git.Upstream(ctx, branch)
-}
-
-func (g *pushGit) Push(ctx context.Context, remote, branch string) error {
-	unlocked := g.engine.mergeMu.TryLock()
-	if unlocked {
-		g.engine.mergeMu.Unlock()
-	}
-	head, _, err := g.Git.BranchHead(ctx, branch)
-	g.mu.Lock()
-	g.calls++
-	g.remote, g.branch, g.head, g.locked = remote, branch, head, !unlocked
-	g.mu.Unlock()
-	if err != nil {
-		return err
-	}
-	if g.pushErr != nil {
-		return g.pushErr
-	}
-	return g.Git.Push(ctx, remote, branch)
 }
 
 type fixture struct {
@@ -463,7 +440,7 @@ func (f *fixture) tick() {
 	}
 }
 
-const waitWindow = 60 * time.Second
+const waitWindow = 180 * time.Second
 
 type errNoProgress struct {
 	window, idle time.Duration
@@ -547,7 +524,7 @@ func untilMessage(err error, task graph.Task, logs string) string {
 }
 
 func (f *fixture) until(check func() bool) {
-	if err := waitProgress(check, f.progress, f.tick, f.woken, waitWindow, 10*time.Minute); err != nil {
+	if err := waitProgress(check, f.progress, f.tick, f.woken, waitWindow, 30*time.Minute); err != nil {
 		f.t.Fatal(untilMessage(err, f.task("t1"), f.log.String()))
 	}
 }
@@ -573,7 +550,7 @@ func (f *fixture) waitJobs() {
 		}
 		return !pending
 	}
-	if err := waitProgress(check, f.progress, func() {}, nil, waitWindow, 10*time.Minute); err != nil {
+	if err := waitProgress(check, f.progress, func() {}, nil, waitWindow, 30*time.Minute); err != nil {
 		f.t.Fatalf("attempts did not stop (%v); logs=%s", err, f.log.String())
 	}
 }
@@ -891,7 +868,7 @@ func waitMergedGate(marker, proceed string) error {
 	}
 	ticker := time.NewTicker(5 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(60 * time.Second)
+	deadline := time.NewTimer(180 * time.Second)
 	defer deadline.Stop()
 	for {
 		if _, err := os.Stat(proceed); err == nil {

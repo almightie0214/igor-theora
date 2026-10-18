@@ -220,7 +220,6 @@ func contractTaskForward(c *gitContract) []any {
 	refused := err != nil
 	headIntact := c.treeHead(path) == descendant && c.head(bound) == descendant
 	diskIntact := c.disk(path, "base.txt") == "dirty descendant\n"
-	strictErr := bound.FastForwardCheckout(c.ctx, path, next, c.base)
 	return []any{moved, repeated, dirtyTarget, descendantHead, descendantDisk, refused, headIntact, diskIntact,
-		strictErr != nil && c.treeHead(path) == descendant, c.head(c.git) == c.base}
+		c.head(c.git) == c.base}
 }
