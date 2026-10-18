@@ -22,6 +22,7 @@ const outputLimit = 1 << 20
 // The engine serializes integration operations.
 type Repo struct {
 	path, branch string
+	executable   string
 	refs         *refNames
 }
 
@@ -54,7 +55,7 @@ func (r *Repo) checkRef(ctx context.Context, branch string) error {
 // WithBranch returns a Repo for the same validated repository on another
 // branch. Only the branch name and its commit are checked; r is unchanged.
 func (r *Repo) WithBranch(ctx context.Context, branch string) (*Repo, error) {
-	next := &Repo{path: r.path, branch: branch, refs: r.refs}
+	next := &Repo{path: r.path, branch: branch, executable: r.executable, refs: r.refs}
 	if err := next.checkRef(ctx, branch); err != nil {
 		return nil, err
 	}
@@ -70,7 +71,11 @@ func Open(ctx context.Context, projectPath, branch string) (*Repo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("physical project path: %w", err)
 	}
-	r := &Repo{path: path, branch: branch, refs: &refNames{valid: map[string]bool{}}}
+	executable, err := gitExecutable()
+	if err != nil {
+		return nil, err
+	}
+	r := &Repo{path: path, branch: branch, executable: executable, refs: &refNames{valid: map[string]bool{}}}
 	version, err := r.run(ctx, path, nil, nil, "--version")
 	if err != nil {
 		return nil, err
@@ -97,7 +102,11 @@ func InspectProject(ctx context.Context, projectPath, branch string) (*Repo, []e
 	if err != nil {
 		return nil, []error{fmt.Errorf("project path must be a directory: %w", err)}
 	}
-	r := &Repo{path: path, branch: branch, refs: &refNames{valid: map[string]bool{}}}
+	executable, err := gitExecutable()
+	if err != nil {
+		return nil, []error{err}
+	}
+	r := &Repo{path: path, branch: branch, executable: executable, refs: &refNames{valid: map[string]bool{}}}
 	failures := r.rootChecks(ctx, true)
 	version, err := r.run(ctx, path, nil, nil, "--version")
 	if err == nil {
@@ -151,6 +160,26 @@ func (r *Repo) repositoryChecks(ctx context.Context, allowAbsent bool) []error {
 		failures = append(failures, errors.New("project path must equal repository toplevel"))
 	}
 	return failures
+}
+
+func gitExecutable() (string, error) {
+	path, err := exec.LookPath("git")
+	if err != nil {
+		return "", fmt.Errorf("find git executable: %w", err)
+	}
+	return directGitPath(path), nil
+}
+
+// directGitPath bypasses the Git for Windows cmd wrapper when its binary exists.
+func directGitPath(path string) string {
+	if !strings.EqualFold(filepath.Base(path), "git.exe") || !strings.EqualFold(filepath.Base(filepath.Dir(path)), "cmd") {
+		return path
+	}
+	direct := filepath.Join(filepath.Dir(filepath.Dir(path)), "mingw64", "bin", "git.exe")
+	if info, err := os.Stat(direct); err == nil && !info.IsDir() {
+		return direct
+	}
+	return path
 }
 
 // LocalIndex runs a local command with a separate index for project creation.
@@ -306,7 +335,7 @@ func (r *Repo) executeCommand(ctx context.Context, dir string, input io.Reader, 
 		return CommandResult{ExitCode: -1}, false, fmt.Errorf("create empty hooks directory: %w", err)
 	}
 	defer os.Remove(hooks)
-	cmd := exec.CommandContext(ctx, "git", gitArguments(dir, hooks, args, class)...)
+	cmd := exec.CommandContext(ctx, r.executable, gitArguments(dir, hooks, args, class)...)
 	cmd.WaitDelay = 5 * time.Second
 	cmd.Env = gitEnvironment(env)
 	cmd.Stdin = input

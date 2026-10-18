@@ -99,7 +99,7 @@ func TestRelevantPrepareRestartKeepsSelection(t *testing.T) {
 			}
 			f.deps.Judge = j
 			f.e = New(f.deps)
-			_, first := prepareJudge(t, f, a)
+			first := prepareInterruptedJudge(t, f, a)
 			section, lessons, base := a.packet.RelevantFiles, a.lessons, a.base
 			if j.calls != tc.calls || first.BaseCommit != base || (section == "") != (mode == "empty") {
 				t.Fatalf("initial selection: %+v calls=%d", first, j.calls)
@@ -151,6 +151,25 @@ func TestRelevantPrepareRestartKeepsSelection(t *testing.T) {
 			checkRelevantRestart(t, f, restarted, first, second, section, lessons, j.calls)
 		})
 	}
+}
+
+// Keep the selection note in an interrupted prepare, not a completed execution.
+func prepareInterruptedJudge(t *testing.T, f *fixture, a *attemptState) *relevantNote {
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	id := a.runID
+	if err := f.e.prepare(f.ctx, a); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
+		t.Fatal(err)
+	}
+	events, err := f.db.Events(f.ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return relevantFromEvents(events)
 }
 
 func checkRelevantRestart(t *testing.T, f *fixture, a *attemptState, first, second *relevantNote, section, lessons string, calls int) {

@@ -159,7 +159,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 - `judge_usage`는 판정 요청(§17.35-3)마다 한 행이다: 관련 파일 고르기(`relevant_files`)와 교훈 유형 선택(`lessons`)은 각각 prepare run 하나에 한 행(`run_id`는 그 prepare run), 비서 도구 결과 감지(`assistant_detect`)는 예약 설계 Goal·Task와 비서 design run에 기록한다. curator 행은 2026-10-11까지의 이력이다. 실패한 요청도 `error`와 함께 쓰고, 이번 달(UTC)의 입력 토큰 합이 `judge.monthly_usd_cap` 판정과 사용량 표시의 근거다.
 - `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
 - `tasks.touches`는 §4.5의 경로 접두 목록을 JSON 배열로 저장한다. 생략된 목록은 `[]`이며 Task를 다시 읽을 때도 유지한다. 이 컬럼이 없으면 등록 후 스케줄링에 필요한 `graph.Task.Touches`가 소실된다.
-- `runs`에는 `(goal_id, task_id, attempt, round, stage)` 유일 제약을 두지 않는다 (§4.1). "가장 최근 run"은 `id`가 가장 큰 행이다. 시각 문자열로 순서를 정하지 않는다 (가짜 시계에서 같은 값이 나온다).
+- `runs`에는 `(goal_id, task_id, attempt, round, stage)` 유일 제약을 두지 않는다 (§4.1). "가장 최근 run"은 `id`가 가장 큰 행이다. 시각 문자열로 순서를 정하지 않는다 (가짜 시계에서 같은 값이 나온다). attempt 번호로 run을 조회하면 그 번호의 현재 실행만 돌려준다. 실행 경계는 attempt-ledger와 같다: `prepare` run은 앞 구간에 interrupted가 아닌 run이 있을 때만 새 실행을 연다 (`task retry`·reset 뒤 번호가 반복된다).
 - `result`는 stage별 JSON: implement=`submit` 인자, review=`submit_review` 인자, gate=명령별 exit code와 출력 경로, merge=`{"heads_tried":[..],"expected_old":..,"new":..}` (6-5의 반복마다 읽은 head를 `heads_tried`에 쌓는다).
 - 시각은 RFC3339 UTC 문자열.
 - salvage patch는 DB가 아니라 `.theora/salvage/`의 파일이다 (크기 때문). 그 경로는 실패한 attempt의 마지막 run `result`에 기록한다.

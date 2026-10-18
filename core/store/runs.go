@@ -174,12 +174,26 @@ func (s *Store) OpenRuns(ctx context.Context, ref graph.TaskRef) ([]Run, error) 
 	return s.runs(ctx, "goal_id=? AND task_id=? AND status='running'", ref.GoalID, ref.ID)
 }
 
-// Runs returns all attempts when attempt is nil, otherwise only that attempt.
+// Runs returns all attempts when attempt is nil, otherwise that attempt's current
+// execution. Like the attempt ledger, consecutive interrupted prepares stay together.
 func (s *Store) Runs(ctx context.Context, ref graph.TaskRef, attempt *int) ([]Run, error) {
-	if attempt != nil {
-		return s.runs(ctx, "goal_id=? AND task_id=? AND attempt=?", ref.GoalID, ref.ID, *attempt)
+	if attempt == nil {
+		return s.runs(ctx, "goal_id=? AND task_id=?", ref.GoalID, ref.ID)
 	}
-	return s.runs(ctx, "goal_id=? AND task_id=?", ref.GoalID, ref.ID)
+	runs, err := s.runs(ctx, "goal_id=? AND task_id=? AND attempt=?", ref.GoalID, ref.ID, *attempt)
+	if err != nil {
+		return nil, err
+	}
+	start, onlyInterrupted := 0, true
+	for i, run := range runs {
+		if run.Stage == "prepare" && !onlyInterrupted {
+			start, onlyInterrupted = i, true
+		}
+		if run.Status != "interrupted" {
+			onlyInterrupted = false
+		}
+	}
+	return runs[start:], nil
 }
 
 func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, error) {

@@ -37,6 +37,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - DesignSteer — 설계 중 steer를 관측하면 실행 중 호출의 결과까지만 남기고 나머지 배치를 실행·재전송하지 않는다. — DESIGN §17.36
 - AssistantPolicy — PC 비서의 파일·실행·MCP·메모리 행동은 정책상 승인과 되돌림 경계를 지키고 비밀을 메모리에 넣지 않는다. — DESIGN §12
 - MCPSession — MCP는 허용된 연결·tool만 노출하고 전송·표시 오류에서 자격을 감추며 세션 출력을 제한한다. — DESIGN §7.3·§12
+- ToolOutputValidUTF8 — 모든 tool 결과는 자르기 전에 잘못된 바이트 열을 U+FFFD 하나로 바꿔 대화와 event에 같은 유효한 UTF-8을 남기고 요청 JSON 왕복을 통과하며, 유효한 출력·64 KiB 상한·run의 exit 꼬리·read_output의 끝까지 페이지 읽기와 원본 출력 파일은 유지한다. — DESIGN §7.3·§7.4·§17.6
 
 ## core/briefer
 
@@ -79,7 +80,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리한다. — DESIGN §4.3·§4.4
 - TaskMerge — 검증한 후보를 통합 head에 non-force push 또는 엔진 ref CAS로 게시하고 게시 확인과 성공 결과 저장 뒤에만 done으로 기록한다. — DESIGN §4.3
 - MergeGate — head 이동 뒤 병합한 최종 tree를 그 head의 gate로 검사하고 무관한 Go 실패만 한 번 재검사하며 계속 실패하면 같은 attempt의 fix round로 돌린다. — DESIGN §4.3·§17.22-1·§17.22-2
-- ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round로 처리하고 허용량 소진 전에는 attempt를 소모하지 않는다. — DESIGN §17.32-1
+- ConflictRound — 충돌과 남은 표식은 두 변경의 의도를 지킬 같은 대화의 별도 충돌 round에서 풀며 재기동 뒤에도 해소 중인 작업을 잇는다. — DESIGN §17.32-1
 - HeadSynchronization — 재진입·capture에서 움직인 head를 안전하게 맞추고 편집·pending merge를 잃지 않으며 동기화한 새 tree를 검사 없이 통과시키지 않는다. — DESIGN §17.32-2
 - AttemptInheritance — 실패한 작업·출력을 먼저 남기고 다음 attempt가 소유·HEAD·남은 변경을 확인해 이어받거나 안전하게 새 작업을 시작한다. — DESIGN §17.22-3·§17.22-4·§17.22-5
 - Restart — 중단된 단계는 기록·worktree·호출 쌍을 검증해 재진입하고 이미 게시한 후보나 끝난 tool을 다시 적용하지 않는다. — DESIGN §17.2
@@ -117,6 +118,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - EventWake — 완료·제어·backoff 해제·게시 재시도 등 사건은 엔진을 깨우고 유휴 엔진은 주기 폴링 없이 기다린다. — DESIGN §17.8·§17.10
 - EngineState — 엔진 관측 상태는 원인·provider·부모 관측을 구별해 쓰며 상태 표시 실패가 작업 결과나 다른 writer의 관측을 덮지 않는다. — DESIGN §17.5·§17.10
 - FakeGitContract — 엔진 가짜 Git의 반환 결과 종류는 실제 gitops의 성공·충돌·거부·오류와 같은 의미다. — DESIGN §3.3
+- ConflictRoundsDoNotCountAsFixRounds — 충돌 round는 보통 수정 round 한도 밖에서 attempt의 현재 실행당 두 번까지 열리며, retry 뒤 같은 attempt 번호에도 새 충돌 round를 연다. — DESIGN §17.32
 
 ## core/gate
 
@@ -128,7 +130,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 
 ## core/gitops
 
-실제 Git 스모크는 다음 여덟 계약을 `smoke_test.go`에 모은다(10개 이하); 안전 인자·경로·직렬화 표 검사는 프로세스 없이 한다. `GitPathSkipsWrapper`는 별도 git-path Task가 추가할 계약이므로 여기서 미리 추가하지 않는다.
+실제 Git 스모크는 다음 여덟 계약을 `smoke_test.go`에 모은다(10개 이하); 안전 인자·경로·직렬화 표 검사는 프로세스 없이 한다. `GitPathSkipsWrapper`는 이미 병합된 git-path Task의 프로세스 없는 경로 선택 계약이다.
 
 - Repository — primary non-bare 저장소를 검증하고 WithBranch는 원본을 바꾸지 않은 채 해당 branch의 실제 head를 가리킨다. — DESIGN §9·§17.41
 - ProjectInitialization — 프로젝트 초기화는 대상 파일만 임시 index로 commit·CAS하고 사용자 staged·worktree 변경을 보존한다. — DESIGN §10
@@ -141,6 +143,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며 오류에 private 경로·자격을 내보내지 않는다. — DESIGN §9·§13 ([p2-git-concurrency §2](../design/p2-git-concurrency.md#2-결정))
 - GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9 ([p2-git-concurrency §2](../design/p2-git-concurrency.md#2-결정))
 - HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
+- GitPathSkipsWrapper — PATH의 Git이 `cmd/git.exe`이고 같은 설치의 `mingw64/bin/git.exe`가 있으면 직접 실행하고, 없거나 다른 설치 형태면 PATH 결과를 그대로 쓴다. — DESIGN §17.41
 
 ## core/graph
 
@@ -191,6 +194,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - ReadOnlyStore — 조회용 연결은 운영 schema를 바꾸거나 write하지 않으며 취소·SQL 오류를 호출자에게 돌려준다. — DESIGN §5·§17.11
 - RetroMetrics — 운영 지표와 attempt 장부는 지정 기간의 실행·대기·실패 근거를 보존하고 미완료·보류·비교를 성공 표본으로 꾸미지 않는다. — DESIGN §10·§12
 - IssueCopies — Goal issue 번호와 닫기 결과는 경쟁 writer에도 한 사본으로 기록되며 사본 쓰기 실패가 로컬 Goal을 지우지 않는다. — DESIGN §4.3·§10
+- AttemptRunsCurrentExecution — attempt 번호 조회는 interrupted만 있는 prepare 구간을 잇는 현재 실행의 run을 id 순으로 반환하며, prepare 없는 조회와 전체 조회는 모든 run을 유지한다. — DESIGN §5
 
 ## cmd/affected
 
@@ -250,7 +254,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 
 ## 계약이 아닌 것
 
-아래는 base `29b976d257c6a0e05b0a90f37099cf668a7dc81d`의 `core/*`·`cmd/*` 최상위 `Test…` 이름을 대조한 목록이다. Go AST로 수신자 없는 `Test…(*testing.T)` 선언 2,372개·패키지별 접두어 460개를 대조했으며 `TestMain`과 raw string 안의 가짜 선언은 세지 않았다. 접두어는 `Test` 뒤 첫 CamelCase 단어(약어는 한 단어, E2E는 별도 묶음, Backoff429·Plain429는 숫자까지)로 묶는다. **접두어 자체는 보호 단위가 아니다.** 위와 정확히 같은 이름만 보호 계약명이며 아래 통합 대상은 기존 입력 사례의 목적지를 설명할 뿐 기존 함수 전부를 보존하라는 뜻이 아니다. 넓은 접두어에 여러 약속이 섞인 경우 위 계약의 의미로 다시 나눈다. 표의 접두어는 모두 `Test`를 생략했다.
+아래는 base `8fc72365fafb4d639bdd3f1dcc71706ac46428fe`의 `core/*`·`cmd/*` 최상위 `Test…` 이름을 대조한 목록이다. Go AST로 수신자 없는 `Test…(*testing.T)` 선언 2,375개·패키지별 접두어 460개를 대조했으며 `TestMain`과 raw string 안의 가짜 선언은 세지 않았다. 접두어는 `Test` 뒤 첫 CamelCase 단어(약어는 한 단어, E2E는 별도 묶음, Backoff429·Plain429는 숫자까지)로 묶는다. **접두어 자체는 보호 단위가 아니다.** 위와 정확히 같은 이름만 보호 계약명이며 아래 통합 대상은 기존 입력 사례의 목적지를 설명할 뿐 기존 함수 전부를 보존하라는 뜻이 아니다. 넓은 접두어에 여러 약속이 섞인 경우 위 계약의 의미로 다시 나눈다. 표의 접두어는 모두 `Test`를 생략했다.
 
 ### 통합할 입력·실패 분기
 

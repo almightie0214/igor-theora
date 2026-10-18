@@ -45,11 +45,13 @@ func TestRelevantRecordKeepsOriginalBase(t *testing.T) {
 	a := selectionAttempt(f)
 	base := a.base
 	old := &relevantNote{Paths: []string{"src/f01.go"}, Selection: "explicit"}
-	if err := f.e.stage(f.ctx, a, "prepare", func() error {
-		a.result = map[string]string{"base_commit": base}
-		f.e.relevantNote(f.ctx, a, "relevant_files", old)
-		return nil
-	}); err != nil {
+	// The note belongs to an interrupted prepare in this same execution.
+	if err := f.e.openStage(f.ctx, a, "prepare"); err != nil {
+		t.Fatal(err)
+	}
+	a.result = map[string]string{"base_commit": base}
+	f.e.relevantNote(f.ctx, a, "relevant_files", old)
+	if err := f.e.closeStage(f.ctx, a, context.Canceled, ""); err != nil {
 		t.Fatal(err)
 	}
 	a.base = f.commit(map[string]string{"src/f01.go": "package src\nfunc NewDeclaration() {}\n"})

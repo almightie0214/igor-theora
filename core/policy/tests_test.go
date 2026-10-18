@@ -17,17 +17,17 @@ func testLineCeilings() map[string]int {
 		"cmd/gatetest":       294,
 		"cmd/structurecheck": 641,
 		"cmd/theora":         38162,
-		"core/agent":         10389,
+		"core/agent":         10477,
 		"core/briefer":       461,
 		"core/claude":        1448,
 		"core/codex":         4283,
 		"core/config":        2348,
-		"core/engine":        41703,
+		"core/engine":        41756,
 		"core/gate":          1165,
-		"core/gitops":        3384,
+		"core/gitops":        3444,
 		"core/graph":         1472,
 		"core/policy":        1231,
-		"core/store":         14771,
+		"core/store":         14845,
 	}
 }
 

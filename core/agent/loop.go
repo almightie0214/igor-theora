@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -432,7 +433,7 @@ func (l *loop) finishCall(call codex.Item, out string) error {
 	if call.Name == "diff" {
 		limit = 512 << 10
 	}
-	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(out, limit)}
+	item := codex.Item{Kind: "function_call_output", CallID: call.CallID, Name: call.Name, Output: clipOutput(strings.ToValidUTF8(out, "\uFFFD"), limit)}
 	l.result.Conversation.Items = append(l.result.Conversation.Items, item)
 	var payload any = item
 	if l.pauseCalls {

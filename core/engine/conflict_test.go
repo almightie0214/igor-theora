@@ -323,7 +323,11 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 			t.Fatal("restart reopened exhausted fix round")
 		}
 	})
-	t.Run("third_conflict_abort", testThirdConflictAbort)
+	t.Run("third_conflict_abort", func(t *testing.T) {
+		t.Parallel()
+		seedConflictExhausted(t)
+	})
+	t.Run("retry_same_attempt", testRetryConflictRounds)
 	t.Run("pending_failure_abort", func(t *testing.T) {
 		t.Parallel()
 		f, _ := conflictFixtureFrom(t, newFixture)
@@ -338,8 +342,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	})
 }
 
-func testThirdConflictAbort(t *testing.T) {
-	t.Parallel()
+func seedConflictExhausted(t *testing.T) *fixture {
 	f, _ := conflictFixtureFrom(t, newFixture)
 	a := seedConflictBoundary(t, f)
 	first := a.conflictTree.Next
@@ -373,9 +376,42 @@ func testThirdConflictAbort(t *testing.T) {
 			if result.err != nil || result.event.Failure != graph.MergeConflict {
 				t.Fatalf("fail: %+v", result)
 			}
+			f.transition("t1", result.event)
 		}
 	}
 	assertConflictAbort(t, f, a, first)
+	return f
+}
+
+func testRetryConflictRounds(t *testing.T) {
+	t.Parallel()
+	f := seedConflictExhausted(t)
+	if err := f.db.Retry(f.ctx, ref(f.task("t1")), "human", "try conflict resolution again"); err != nil {
+		t.Fatal(err)
+	}
+	calls := 0
+	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		calls++
+		if calls == 1 {
+			return writeSubmit("base.txt", "candidate\n"), nil
+		}
+		requireText(t, req.Items[len(req.Items)-1].Text, "# Round 2", "# Merge conflict")
+		return writeSubmit("base.txt", "combined\n"), nil
+	})
+	f.provider.set("t1/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+	f.until(func() bool { return f.task("t1").Status == graph.Done || f.task("t1").Status == graph.Blocked })
+	task := f.task("t1")
+	if task.Status != graph.Done || task.Attempt != 1 || calls != 2 {
+		t.Fatalf("retry failed to open first conflict round: %+v, implement calls %d", task, calls)
+	}
+	runs, err := f.db.Runs(f.ctx, ref(task), &task.Attempt)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ordinary, conflicts := roundCounts(runs, 2)
+	if ordinary != 1 || conflicts != 1 {
+		t.Fatalf("retry counts %d %d; runs %+v", ordinary, conflicts, runs)
+	}
 }
 
 func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first mergedNext) {
