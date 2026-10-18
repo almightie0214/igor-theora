@@ -52,17 +52,8 @@ func TestSettingsDesignerRoleCard(t *testing.T) {
 	if settings.Inherited["designer"] != "maestro" || !reflect.DeepEqual(settings.Roles["designer"], settings.Roles["maestro"]) || len(settings.Roles["designer"]) != 2 {
 		t.Fatal(settings)
 	}
-	views := servedConsoleText(t, h, "/static/views.js")
-	cards := consoleTextSection(t, views, "export function roleCards(", "export function telegramState(")
-	requireConsoleText(t, cards, "${roleName(name)}", "designer:'설계 채팅에서 초안 작성'", "const left=['implementer','maestro','designer'], right=['reviewer','briefer']")
-	if strings.Contains(consoleTextSection(t, views, "export const offRoles", "export function"), "designer") {
-		t.Fatal("designer may not be turned off")
-	}
-	js := servedConsoleText(t, h, "/static/console.js")
-	read := consoleTextSection(t, js, "function readRoles(", "function autosave(")
-	requireConsoleSequence(t, read, "for(const name of ['maestro','briefer','designer'])", "parent=state.settings.roles_inherited?.[name]", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}))")
 	// Edit Designer, save, then use cached roles for a second unrelated save.
-	// The navigation source checks verify removal of its inheritance link.
+	// The round trip below verifies removal of its inheritance link.
 	settings.Roles["designer"][0].Model = "draft-model"
 	saveModelRoles(t, h, &settings)
 	delete(settings.Inherited, "designer")

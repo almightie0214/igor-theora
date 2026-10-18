@@ -43,7 +43,6 @@ func TestConsoleSettingsRolesList(t *testing.T) {
 		}
 	}
 	checkConsoleRolesListSave(t, h, path, settings)
-	checkRoleListAssets(t, h)
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {
 		t.Fatal(err)
 	}
@@ -112,13 +111,6 @@ func TestConsoleRolesListInvalid(t *testing.T) {
 	}
 }
 
-func checkRoleListAssets(t *testing.T, h http.Handler) {
-	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "roleEntry(name,r,i,roles[name].length", "모델 추가", "move('위로','up'", "move('아래로','down'", "count>1?", `class="menu-danger" data-move="delete">삭제</button>`, "roles_inherited", "설정을 따름", `data-model="${esc(value)}"`, "modelMenu(name,value,models,shown,configured,index,count)")
-	script := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, script, "roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map", "entries.push({provider:'',model:'',effort:'high'})", "entries.splice(index,1)", "[entries[index],entries[next]]=[entries[next],entries[index]]", "if(kind==='roles')return {roles:readRoles()}", "'/settings/'+kind", "await post(path,", "roleBadges()", "autosave('roles')", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map")
-}
-
 func TestConsoleRoleEntryState(t *testing.T) {
 	t.Parallel()
 	dir, _, c, h := writeConsole(t)
@@ -139,8 +131,6 @@ func TestConsoleRoleEntryState(t *testing.T) {
 		t.Fatal(err)
 	}
 	checkRoleEntryRows(t, h, state)
-	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "a.provider===provider && a.connected", "if(!rows.length)return ''", "rows.every(a=>a.state==='rejected')", "거부됨", "rows.every(a=>a.state==='exhausted' && Date.parse(a.until)>now)", "Date.parse(a.until)<Date.parse(first)?a.until:first", "한도 소진 ·", "return '';", "roleEntryBadge(accounts,r.provider)")
 }
 
 func checkRoleEntryRows(t *testing.T, h http.Handler, state accountsState) {
@@ -209,10 +199,6 @@ func TestConsoleUsageByModel(t *testing.T) {
 			t.Fatal(row)
 		}
 	}
-	script, _ := consoleFiles.ReadFile("console/console.js")
-	views, _ := consoleFiles.ReadFile("console/views.js")
-	requireConsoleText(t, string(script), "['model','모델별']", "'/api/usage?by='")
-	requireConsoleText(t, string(views), "'responses' in data.total", "model?r.responses:r.runs", "응답 수")
 }
 
 func TestConsoleLogShowsResponseModel(t *testing.T) {

@@ -7,7 +7,9 @@ for(const p of projects) {
  p.name='Panel-name-'+p.id;
  goals.push({project:p.id,id:'empty',seq:9,title:'No Tasks Goal',status:'open',done:0,total:0,summary:'No task yet'});
 }
+goals.find(g=>g.project==='A'&&g.id==='g').summary='Goal summary shown';goals.find(g=>g.project==='B'&&g.id==='g').summary='';
 await move('/projects');
+assert.equal(document.querySelector('header .release-chip'),null);
 for(const p of projects) {
  document.querySelector(`[data-project="${p.id}"]`).click();await flush();
  const panel=$('page-detail-body');
@@ -20,6 +22,9 @@ for(const p of projects) {
  const title=panel.querySelector('#project-goal-g [data-goal-open]');
  assert.equal(title.tag,'button');assert.equal(title.dataset.goalOpen,p.id+'/g/t');
  assert.match(title.textContent,/Goal/);assert.equal(title.hasAttribute('disabled'),false);
+  assert.equal(panel.querySelector('#project-goal-g small').textContent,p.id==='A'?'Goal summary shown':'g');
+  assert.doesNotMatch(panel.querySelector('#project-goal-g').textContent,/착륙|landing|landed/);
+  assert.equal(panel.querySelector('#project-goal-g .badge').classList.contains('open'),true);assert.equal(panel.querySelector('#project-goal-g').children[2].textContent,'전체 1 / 완료 0');
  title.focus();assert.equal(document.activeElement,title,'native button remains focusable');
  const empty=panel.querySelector('#project-goal-empty');
  assert.match(empty.textContent,/No Tasks Goal/);assert.equal(empty.querySelector('button'),null);
@@ -33,6 +38,7 @@ for(const p of projects) {
  document.querySelector('[data-project-tab="overview"]').click();
  assert.equal(panel.querySelector('.detail-context'),null);
  assert.equal(panel.textContent.split(p.name).length-1,1,'overview also has a single project heading');
+  assert.deepEqual(panel.querySelectorAll('.overview-values dd').map(n=>n.textContent),[p.path,p.current?'main':'—',p.path+'/.theora/config/theora.json']);
  document.querySelector('[data-project-tab="goals"]').click();
 }
 assert.equal(document.querySelector('#sidebar a[href="/ops"]'),null);
