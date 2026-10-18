@@ -24,6 +24,8 @@ DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·prov
 
 ## core/engine
 
+- ConflictRoundsDoNotCountAsFixRounds — 충돌 round는 보통 수정 round 한도 밖에서 attempt의 현재 실행당 두 번까지 열리며, retry 뒤 같은 attempt 번호에도 새 충돌 round를 연다. — DESIGN §17.32
+
 ## core/gate
 
 ## core/gitops
@@ -40,6 +42,8 @@ DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·prov
 ## core/release
 
 ## core/store
+
+- AttemptRunsCurrentExecution — attempt 번호 조회는 interrupted만 있는 prepare 구간을 잇는 현재 실행의 run을 id 순으로 반환하며, prepare 없는 조회와 전체 조회는 모든 run을 유지한다. — DESIGN §5
 
 ## cmd/affected
 

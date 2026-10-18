@@ -22,12 +22,12 @@ func testLineCeilings() map[string]int {
 		"core/claude":        1448,
 		"core/codex":         4283,
 		"core/config":        2348,
-		"core/engine":        41703,
+		"core/engine":        41755,
 		"core/gate":          1165,
 		"core/gitops":        3444,
 		"core/graph":         1472,
 		"core/policy":        1231,
-		"core/store":         14771,
+		"core/store":         14845,
 	}
 }
 
