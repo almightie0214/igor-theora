@@ -105,7 +105,6 @@ func TestUnauthorizedRefreshesOnce(t *testing.T) {
 }
 
 func TestNoTokenInErrors(t *testing.T) {
-	t.Run("login", TestLoginTokenErrorsAreRedacted)
 	var logs bytes.Buffer
 	auth := testAuth()
 	auth.path = filepath.Join(t.TempDir(), "auth.json")

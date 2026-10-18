@@ -19,7 +19,6 @@ import (
 )
 
 const (
-	lessonsFile          = "theora.lessons.md" // The old curator Goal is replaced in lessons-curate.
 	lessonsFallbackRunes = 12000
 	lessonsPairsMaxRunes = 8000
 )
@@ -243,21 +242,12 @@ func (e *Engine) localDigest(a *attemptState) (string, string) {
 	return body, through
 }
 
-// The existing curator still consumes run.index until lessons-curate replaces it.
-func parseLessons(text string) (string, string) {
-	return parseLessonsFormat(text, `^<!-- theora-lessons through=[0-9]+\.[0-9]+ -->$`)
-}
-
 func parseDigest(text string) (string, string) {
-	return parseLessonsFormat(text, `^<!-- theora-lessons through=[0-9]+ -->$`)
-}
-
-func parseLessonsFormat(text, header string) (string, string) {
 	if !utf8.ValidString(text) {
 		return "", "not valid UTF-8"
 	}
 	first, body, _ := strings.Cut(text, "\n")
-	if !regexp.MustCompile(header).MatchString(strings.TrimSuffix(first, "\r")) {
+	if !regexp.MustCompile(`^<!-- theora-lessons through=[0-9]+ -->$`).MatchString(strings.TrimSuffix(first, "\r")) {
 		return "", "first line has an invalid lessons through marker"
 	}
 	return strings.TrimSpace(body), ""

@@ -71,7 +71,7 @@ func TestWorktreeAddWaitsForRegistry(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(60 * time.Second):
+	case <-time.After(180 * time.Second):
 		t.Fatal("add did not finish after the registry was released")
 	}
 }

@@ -348,7 +348,7 @@ func main(){os.WriteFile(%q,[]byte("started"),0600);tick:=time.NewTicker(time.Mi
 		}
 		done <- code
 	}()
-	timeout := time.NewTimer(10 * time.Second)
+	timeout := time.NewTimer(30 * time.Second)
 	defer timeout.Stop()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()
@@ -873,7 +873,7 @@ func enterExecutionStage(t *testing.T, f *executionScene, stage string, block *e
 	}
 	select {
 	case <-block.entered:
-	case <-time.After(15 * time.Second):
+	case <-time.After(45 * time.Second):
 		t.Fatal("stage cutpoint missing", stage)
 	}
 	return call

@@ -33,6 +33,16 @@ function mdList(lines, start, depth=0) {
  }
  return {html:html+`</${tag}>`,end:i};
 }
+function mdVisual(code) {
+ const raw=code.replace(/&(?:amp|lt|gt|quot|#39);/g, entity=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[entity]));
+ if(raw.length>200000)return `<pre><code>${code}</code></pre>`;
+ const colors=typeof document==='undefined'?'':(()=>{
+  const style=getComputedStyle(document.documentElement);
+  return `color-scheme:${style.colorScheme};`+['--text','--text-sub','--bg-sub','--line','--accent','--done','--warn','--blocked'].map(name=>`${name}:${style.getPropertyValue(name)};`).join('');
+ })();
+ const head=`<style>:root{${colors}}body{margin:0;background:transparent;color:var(--text);font:400 14px/23px Pretendard,system-ui,"Malgun Gothic",sans-serif}</style><script>(()=>{const height=()=>parent.postMessage({mdVisualHeight:document.documentElement.scrollHeight},'*');addEventListener('load',height);new ResizeObserver(height).observe(document.documentElement);})();</script>`;
+ return `<iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe>`;
+}
 const mdCells = line => line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
 function mdBlocks(lines) {
  let html='', i=0;
@@ -42,7 +52,8 @@ function mdBlocks(lines) {
   if(/^```/.test(line)) {
    const code=[];i++;
    while(i<lines.length && !/^```\s*$/.test(lines[i]))code.push(lines[i++]);
-   html+=`<pre><code>${code.join('\n')}</code></pre>`;if(i<lines.length)i++;continue;
+   const body=code.join('\n');
+   html+=/^```(?:svg|html)$/.test(line)?mdVisual(body):`<pre><code>${body}</code></pre>`;if(i<lines.length)i++;continue;
   }
   const heading=/^(#{1,4}) +(.*)$/.exec(line);
   if(heading){html+=`<h${heading[1].length}>${mdInline(heading[2])}</h${heading[1].length}>`;i++;continue;}

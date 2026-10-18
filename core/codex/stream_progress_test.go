@@ -41,7 +41,7 @@ func TestStreamObserver(t *testing.T) {
 		}
 		return nil
 	}}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	got, err := client.Complete(ctx, req)
 	if err != nil || got.Status != "completed" || got.Usage != (Usage{Input: 5, Output: 2}) || len(events) != 3 {

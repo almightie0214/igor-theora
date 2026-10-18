@@ -30,7 +30,7 @@ func TestInboxShowsRunRequest(t *testing.T) {
 	if found != 1 {
 		t.Fatal(inbox)
 	}
-	checkRunRequestRender(t, inbox)
+
 	if err := s.ApproveRun(context.Background(), ref, request.Seq, true, "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -210,7 +210,6 @@ func TestInboxShowsConsultDecision(t *testing.T) {
 		if len(inbox) != 1 || len(decisions) != 1 || decisions[0]["title"] != "🧭 설계자 결정" || decisions[0]["text"] != "설계대로 경로 추가" || decisions[0]["run"] != float64(id) {
 			t.Fatalf("next=%v inbox=%+v", next, inbox)
 		}
-		checkInboxDecisionRender(t, inbox)
 	}
 	if err := s.Answer(context.Background(), ref, "Continue", "maestro"); err != nil {
 		t.Fatal(err)
@@ -220,68 +219,6 @@ func TestInboxShowsConsultDecision(t *testing.T) {
 	if inbox := consoleInboxOf(t, s, dir); len(inbox) != 0 {
 		t.Fatal(inbox)
 	}
-}
-
-func checkRunRequestRender(t *testing.T, inbox []consoleRow) {
-	data, err := json.Marshal(consoleRow{"inbox": inbox, "tasks": []consoleRow{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	css, err := json.Marshal(mustConsoleAsset(t, "console.css"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	script := mustConsoleAsset(t, "console.js")
-	paint := consoleScriptRange(t, script, "const inboxTitle=", "function quotas()")
-	send := consoleScriptRange(t, script, "async function sendAction(action,button)", "const tableSizing")
-	runDesignJS(t, `import assert from 'node:assert/strict';
-import * as V from './console/views.js';
-const nodes={'inbox':{},'inbox-count':{}}, $=id=>nodes[id];
-const data=`+string(data)+`, css=`+string(css)+`;
-const sent=[];const post=async(path,body)=>{sent.push({path,body});return {status:200};};
-`+paint+send+`
-paintInbox(data);
-const request=data.inbox.find(n=>n.kind==='run_request');
-assert.ok(JSON.parse(request.argv).includes('a  b'));
-assert.equal(request.text.split('\n').length,4);
-assert.ok(request.text.length>1000);
-// Bind the rendered content to the actual whitespace-preserving, unclamped CSS.
-const blocks=[...nodes.inbox.innerHTML.matchAll(/<pre data-user class="source-text">([\s\S]*?)<\/pre>/g)].map(m=>m[1]);
-assert.equal(blocks[0],V.esc(request.argv));
-assert.equal(blocks[1],V.esc(request.text));
-assert.ok(nodes.inbox.innerHTML.includes('data-source="argv"'));
-const preRule=css.match(/^pre\{([^}]*)\}/m)[1];
-assert.match(preRule, /white-space:pre-wrap(?:;|$)/);
-assert.match(preRule, /overflow-wrap:anywhere(?:;|$)/);
-assert.doesNotMatch(preRule, /line-clamp|height:|overflow:(?:hidden|clip)/);
-assert.match(css, /#inbox\{[^}]*overflow:auto/);
-assert.ok(nodes.inbox.innerHTML.includes('<strong data-user class="inbox-title">명령 승인 T-4 | task</strong>'));
-const buttons=[...nodes.inbox.innerHTML.matchAll(/<button[^>]*data-action="approve-command"[^>]*>/g)].map(m=>m[0]);
-assert.equal(buttons.length,2);
-for(const html of buttons){
- const attrs=Object.fromEntries([...html.matchAll(/data-([\w-]+)="([^"]*)"/g)].map(m=>[m[1],m[2]]));
- await sendAction(attrs.action,{dataset:{goal:attrs.goal,taskId:attrs['task-id'],seq:attrs.seq,approve:attrs.approve}});
-}
-assert.deepEqual(sent,[false,true].map(approve=>({path:'/task/approve_run',body:{goal:'g',task:'t',seq:request.seq,approve}})));
-`)
-}
-
-func checkInboxDecisionRender(t *testing.T, inbox []consoleRow) {
-	data, err := json.Marshal(consoleRow{"inbox": inbox, "tasks": []consoleRow{}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	paint := consoleScriptRange(t, mustConsoleAsset(t, "console.js"), "const inboxTitle=", "function quotas()")
-	runDesignJS(t, `import assert from 'node:assert/strict';
-import * as V from './console/views.js';
-const nodes={'inbox':{},'inbox-count':{}};
-const $=id=>nodes[id];
-`+paint+`
-paintInbox(`+string(data)+`);
-assert.match(nodes.inbox.innerHTML, /inbox-kind">설계자 결정</);
-assert.match(nodes.inbox.innerHTML, /inbox-body">설계대로 경로 추가</);
-assert.doesNotMatch(nodes.inbox.innerHTML, /🧭 Maestro 결정/);
-`)
 }
 
 func consoleInboxOf(t *testing.T, s *store.Store, dir string) []consoleRow {

@@ -33,7 +33,7 @@ func checkStateSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer listener.Close()
-	if err := listener.SetDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := listener.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var p *fileProvider

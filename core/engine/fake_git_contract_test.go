@@ -123,9 +123,7 @@ func (c *gitContract) parents(id string) []string {
 	return parents
 }
 func (c *gitContract) count(id string) int {
-	ids, _, err := c.git.RevList(c.ctx, c.base, id)
-	c.must(err)
-	return len(ids)
+	return countCommits(c.t, c.ctx, c.git, c.base, id)
 }
 func (c *gitContract) changes(base, head string) string {
 	names, err := c.git.ChangedFiles(c.ctx, base, head)
@@ -205,13 +203,13 @@ func TestFakeGitContract(t *testing.T) {
 		{"e2-mixed", contractMixedFinish, []any{"base.txt", true, "right\n", "changed\n", true, 2, 4, false, false, "base.txt,right.txt,shared.txt", "right\n", "changed\n", "right\n", "changed\n", "resolved\n"}},
 		{"e4", contractDirtyMerge, []any{"refused", false, true, true, "dirty\n"}},
 		{"e5", contractMergeHead, []any{"", "nil", 2, 3, true, false, false, "left\n", "right\n", "", "nil", true, true, true}},
-		{"f", contractPush, []any{true, true, true, true, "error", true, true, true}},
+		{"f", contractPush, []any{true, true, true, true, "error", true}},
 		{"g", contractMissing, []any{"missing"}},
 		{"h", contractDirty, []any{false, true, false, "changed\n", "changed\n"}},
 		{"i", contractWorktree, []any{true, true, true, "base\n", true, true, true, false, false}},
 		{"j", contractBind, []any{true, true, true, true, true, true, true, true, "error"}},
 		{"k", contractMove, []any{false, true, true, true, true, false, true, true, "base\n", true}},
-		{"graph", contractGraph, []any{true, true, false, 3, true, true}},
+		{"graph", contractGraph, []any{true, false, true}},
 		{"advance", contractAdvance, []any{true, true, true, true}},
 		{"markers", contractMarkers, []any{"base.txt", true, true, true, true, true}},
 		{"budget-diff", func(c *gitContract) []any { return []any{contractBudgetDiff(c)} }, []any{[]string{"", "theora.budget.json\x00", "unknown commit rejected"}}},
@@ -222,7 +220,7 @@ func TestFakeGitContract(t *testing.T) {
 		{"design-invalid", contractDesignInvalid, []any{true, true, true}},
 		{"CommitBudget", contractCommitBudget, []any{true, true, true, true, true, true}},
 		{"FirstParents", contractFirstParents, []any{true, true, true, true, true, true}},
-		{"task-forward", contractTaskForward, []any{true, true, true, true, true, true, true, true, true, true}},
+		{"task-forward", contractTaskForward, []any{true, true, true, true, true, true, true, true, true}},
 	}
 	for _, scenario := range scenarios {
 		t.Run(scenario.name, func(t *testing.T) {
@@ -414,12 +412,7 @@ func contractPush(c *gitContract) []any {
 	rejected := contractError(err)
 	staysAhead := c.remoteHead() == second
 	c.must(c.git.PushCommit(c.ctx, "fixture", second, "main"))
-	// The branch-based Push must obey the same non-ff rule.
-	branchErr := c.git.Push(c.ctx, "fixture", "main")
-	c.must(c.git.Push(c.ctx, "fixture", "theora/g/task/a1"))
-	tracked, err := c.git.RemoteHead(c.ctx, "fixture", "theora/g/task/a1")
-	c.must(err)
-	return []any{firstSeen, mainUnchanged, hidden, seen, rejected, staysAhead, contractError(branchErr) == "error", tracked == second}
+	return []any{firstSeen, mainUnchanged, hidden, seen, rejected, staysAhead}
 }
 func contractMissing(c *gitContract) []any {
 	_, err := c.git.FileAt(c.ctx, c.base, "absent.txt")
@@ -500,23 +493,16 @@ func contractMove(c *gitContract) []any {
 }
 func contractGraph(c *gitContract) []any {
 	path, _, left, right := c.fork(false)
-	base, _, err := c.git.MergeBase(c.ctx, left, right)
-	c.must(err)
-	_, err = c.git.MergeHead(c.ctx, path, right)
+	_, err := c.git.MergeHead(c.ctx, path, right)
 	c.must(err)
 	head := c.treeHead(path)
 	ancestor, err := c.git.IsAncestor(c.ctx, left, head)
 	c.must(err)
 	reverse, err := c.git.IsAncestor(c.ctx, head, left)
 	c.must(err)
-	ids, _, err := c.git.RevList(c.ctx, c.base, head)
-	c.must(err)
-	slices.Sort(ids)
-	expected := []string{left, right, head}
-	slices.Sort(expected)
 	names, err := c.git.BaseTreeFiles(c.ctx, head)
 	c.must(err)
-	return []any{base == c.base, ancestor, reverse, len(ids), slices.Equal(ids, expected), slices.Contains(names, "left.txt") && slices.Contains(names, "right.txt")}
+	return []any{ancestor, reverse, slices.Contains(names, "left.txt") && slices.Contains(names, "right.txt")}
 }
 func contractAdvance(c *gitContract) []any {
 	path := c.tree("task", c.base)

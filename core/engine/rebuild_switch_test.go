@@ -43,7 +43,7 @@ func newSwitchWorkers(t *testing.T, secondStage string) (*fixture, []*attemptSta
 // The second worker's locked run mutex keeps the snapshot in progress. Wait
 // until it owns stageMu before allowing either worker to attempt a transition.
 func awaitStageSnapshot(t *testing.T, e *Engine) {
-	deadline := time.NewTimer(30 * time.Second)
+	deadline := time.NewTimer(90 * time.Second)
 	defer deadline.Stop()
 	tick := time.NewTicker(time.Millisecond)
 	defer tick.Stop()

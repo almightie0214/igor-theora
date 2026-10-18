@@ -2,7 +2,6 @@ package gitops
 
 import (
 	"context"
-	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -27,7 +26,6 @@ func TestGitFetchMergeBaseRevList(t *testing.T) {
 	gitTest(t, remote, "branch", "release", base)
 	put(t, remote, "file", "first change\n")
 	gitTest(t, remote, "commit", "-am", "first")
-	first := gitTest(t, remote, "rev-parse", "HEAD")
 	put(t, remote, "file", "second change\n")
 	gitTest(t, remote, "commit", "-am", "second")
 	head := gitTest(t, remote, "rev-parse", "HEAD")
@@ -48,19 +46,6 @@ func TestGitFetchMergeBaseRevList(t *testing.T) {
 	if got := gitTest(t, clone, "for-each-ref", "refs/heads/release"); got != "" {
 		t.Fatal("fetch created local release branch", got)
 	}
-	got, result, err := r.MergeBase(ctx, "origin/release", head)
-	if err != nil || got != base || result.Stdout != base+"\n" {
-		t.Fatal(got, result, err)
-	}
-	checkGitRecord(t, result, "merge-base", "--", "origin/release", head)
-	commits, result, err := r.RevList(ctx, "origin/release", head)
-	if err != nil || !reflect.DeepEqual(commits, []string{head, first}) {
-		t.Fatal(commits, result, err)
-	}
-	checkGitRecord(t, result, "rev-list", "origin/release.."+head)
-	if commits, _, err := r.RevList(ctx, head, head); err != nil || len(commits) != 0 {
-		t.Fatal(commits, err)
-	}
 }
 
 func TestGitReleaseCommandsRejectInput(t *testing.T) {
@@ -70,12 +55,6 @@ func TestGitReleaseCommandsRejectInput(t *testing.T) {
 	for _, arg := range []string{"", "--all", "+main", "main:other", "main..other", "HEAD^", "main\n"} {
 		if _, err := r.Fetch(ctx, "origin", arg); err == nil {
 			t.Errorf("Fetch accepted %q", arg)
-		}
-		if _, _, err := r.MergeBase(ctx, arg, "HEAD"); err == nil {
-			t.Errorf("MergeBase accepted %q", arg)
-		}
-		if _, _, err := r.RevList(ctx, "HEAD", arg); err == nil {
-			t.Errorf("RevList accepted %q", arg)
 		}
 	}
 	for _, remote := range []string{"", "--all"} {
@@ -91,17 +70,6 @@ func TestGitReleaseCommandFailures(t *testing.T) {
 	ctx := context.Background()
 	result, err := r.Fetch(ctx, "missing-remote", "main")
 	if err == nil || result.ExitCode <= 0 || result.Stderr != "" || len(result.Argv) == 0 {
-		t.Fatal(result, err)
-	}
-	if _, result, err := r.MergeBase(ctx, "missing-ref", "HEAD"); err == nil || result.ExitCode <= 0 || result.Stderr != "" {
-		t.Fatal(result, err)
-	}
-	if _, result, err := r.RevList(ctx, "HEAD", "missing-ref"); err == nil || result.ExitCode <= 0 || result.Stderr != "" {
-		t.Fatal(result, err)
-	}
-	ctx, cancel := context.WithCancel(ctx)
-	cancel()
-	if _, result, err := r.RevList(ctx, "HEAD", "HEAD"); !errors.Is(err, context.Canceled) || result.ExitCode != -1 {
 		t.Fatal(result, err)
 	}
 }

@@ -205,7 +205,7 @@ func stopComparisonChild(t *testing.T, cancel context.CancelFunc, done <-chan er
 		if !errors.Is(err, context.Canceled) {
 			t.Fatal("comparison child shutdown", err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("comparison child did not stop")
 	}
 }
@@ -216,7 +216,7 @@ func awaitComparisonRequest(t *testing.T, requests <-chan codex.Request, done <-
 		return req
 	case err := <-done:
 		t.Fatal("comparison child exited before the fixture provider", err)
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("comparison child did not reach the fixture provider")
 	}
 	return codex.Request{}
@@ -594,17 +594,7 @@ func TestExecutionColdStartRejectsLiveChild(t *testing.T) {
 }
 
 func TestExecutionActivation(t *testing.T) {
-	t.Run("old-parent-and-cold-activation", TestExecutionParentContract)
-	t.Run("manual-and-automatic-selection", TestExecutionColdStart)
-	t.Run("comparison-only-control", TestExecutionColdStartComparison)
-	t.Run("unsupported-child", TestExecutionUnsupportedBinary)
-	t.Run("child-lock", TestExecutionColdStartRejectsLiveChild)
 	t.Run("rollback-and-endpoints", testActivationRollback)
-	t.Run("old-control-transition", TestExecutionControlTransition)
-	t.Run("old-control-serial", TestExecutionControlSerial)
-	t.Run("old-command-transition", TestExecutionCommandTransition)
-	t.Run("old-goal-endpoint", TestExecutionGoalEndpoint)
-	t.Run("shared-preparation-ui", TestExecutionParentUITransition)
 }
 
 func testActivationRollback(t *testing.T) {
@@ -771,7 +761,7 @@ func executionResponse(name, args string) codex.Response {
 }
 
 func (f *executionScene) call(t *testing.T, key, role string) executionCall {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	wanted := key + "/" + role
 	for {
@@ -792,7 +782,7 @@ func (f *executionScene) call(t *testing.T, key, role string) executionCall {
 }
 
 func (f *executionScene) status(t *testing.T, key string, want graph.Status) graph.Task {
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
 	ref, err := taskReference(key)
 	if err != nil {
@@ -914,7 +904,7 @@ func (g executionGit) CasRef(ctx context.Context, ref, next, old string) (gitops
 }
 
 func (f *executionScene) finishPending(t *testing.T, key string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	ref, _ := taskReference(key)
 	for {

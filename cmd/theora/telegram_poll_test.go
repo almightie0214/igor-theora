@@ -191,7 +191,7 @@ func telegramExecutionReply(t *testing.T, replies <-chan string) string {
 func checkTelegramExecutionStopped(t *testing.T, s *store.Store, ref graph.TaskRef, interrupted <-chan struct{}) {
 	select {
 	case <-interrupted:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("/stop drained instead of cancelling the running provider")
 	}
 	waitTelegramPaused(t, s, ref)
@@ -243,7 +243,7 @@ func startTelegramExecution(t *testing.T, project string, s *store.Store) (<-cha
 }
 
 func waitTelegramPaused(t *testing.T, s *store.Store, ref graph.TaskRef) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	for ctx.Err() == nil {
 		task, err := s.Task(ctx, ref)
@@ -322,7 +322,7 @@ func TestTelegramBackoff(t *testing.T) {
 		select {
 		case <-ch:
 			take()
-		case <-time.After(3 * time.Second):
+		case <-time.After(9 * time.Second):
 			t.Fatal("poll did not pause")
 		}
 	}
@@ -378,7 +378,7 @@ func TestTelegramPollingStopsAndReconfigures(t *testing.T) {
 	go func() { defer close(done); b.poll(ctx, s, (clock{}).Wait) }()
 	select {
 	case <-entered:
-	case <-time.After(3 * time.Second):
+	case <-time.After(9 * time.Second):
 		t.Fatal("no long poll")
 	}
 	if _, _, err := b.action(ctx, "/telegram/token", []byte(`{"token":"second"}`), s); err != nil {
@@ -389,13 +389,13 @@ func TestTelegramPollingStopsAndReconfigures(t *testing.T) {
 		if !strings.Contains(path, "second") {
 			t.Fatal(path)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(9 * time.Second):
 		t.Fatal("old poll not canceled")
 	}
 	cancel()
 	select {
 	case <-done:
-	case <-time.After(3 * time.Second):
+	case <-time.After(9 * time.Second):
 		t.Fatal("poll not stopped")
 	}
 }

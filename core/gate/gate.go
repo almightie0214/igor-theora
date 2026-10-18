@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -48,6 +49,9 @@ type commandProgress struct {
 	seen     map[string]bool
 	line     []byte
 	long     bool
+	mu       sync.Mutex
+	pending  []Progress
+	ready    chan struct{}
 }
 
 func newCommandProgress(opts Options, argv []string, step, steps int, packages []string) *commandProgress {
@@ -63,6 +67,9 @@ func newCommandProgress(opts Options, argv []string, step, steps int, packages [
 		if p.Packages > 0 {
 			p.Next = packages[0]
 		}
+	}
+	if p.observe != nil {
+		p.ready = make(chan struct{}, 1)
 	}
 	p.emit(nil)
 	return p
@@ -109,7 +116,45 @@ func (p *commandProgress) countLine() {
 	if p.Packages > 0 && p.Done < p.Packages {
 		p.Next = p.packages[p.Done]
 	}
-	p.emit(nil)
+	// Queue only the display snapshot, never raw output. The caller invokes
+	// Observe without holding mu, so neither a callback nor its locks can
+	// hold up stdout draining. Each distinct package keeps its notification.
+	p.mu.Lock()
+	p.pending = append(p.pending, p.Progress)
+	p.mu.Unlock()
+	select {
+	case p.ready <- struct{}{}:
+	default:
+	}
+}
+
+func (p *commandProgress) deliver() {
+	p.mu.Lock()
+	pending := p.pending
+	p.pending = nil
+	p.mu.Unlock()
+	for _, progress := range pending {
+		p.observe(progress)
+	}
+}
+
+func (p *commandProgress) wait(cmd *exec.Cmd, closeGroup func() error) error {
+	if p == nil || p.observe == nil {
+		return errors.Join(cmd.Wait(), closeGroup())
+	}
+	// Wait owns the process/output-drain lifetime independently of Observe.
+	// Always join it and deliver remaining snapshots before the command Result.
+	done := make(chan error, 1)
+	go func() { done <- errors.Join(cmd.Wait(), closeGroup()) }()
+	for {
+		select {
+		case <-p.ready:
+			p.deliver()
+		case err := <-done:
+			p.deliver()
+			return err
+		}
+	}
 }
 
 type Report struct {
@@ -266,8 +311,7 @@ func runCommand(ctx context.Context, dir string, argv []string, opts Options, p 
 	cmd.WaitDelay = time.Second
 	closeGroup, err := startProcess(ctx, cmd)
 	if err == nil {
-		err = cmd.Wait()
-		err = errors.Join(err, closeGroup())
+		err = p.wait(cmd, closeGroup)
 		result.ExitCode = cmd.ProcessState.ExitCode()
 	}
 	result.Stdout, result.Stderr = stdout.data, stderr.data

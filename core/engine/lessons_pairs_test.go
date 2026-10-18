@@ -188,7 +188,7 @@ func TestLessonWriteFailureDoesNotUndoMerge(t *testing.T) {
 func TestE2ELessonsReadFromLocalDigest(t *testing.T) {
 	t.Parallel()
 	f := newFixture(t, oneTask(), nil)
-	f.base = commitLessons(f, lessonsAtPrepare, "Old committed lessons")
+	f.base = f.commit(map[string]string{"theora.lessons.md": lessonsAtPrepare})
 	f.moveMain("HEAD")
 	f.write(".theora/lessons/digest.md", "<!-- theora-lessons through=0 -->\n# Lessons\nOnly local lessons\n")
 	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {

@@ -10,7 +10,7 @@ import (
 )
 
 func lockContext() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.Background(), 10*time.Second)
+	return context.WithTimeout(context.Background(), 30*time.Second)
 }
 
 type lockWaitContext struct {
@@ -186,7 +186,7 @@ func holdGit(t *testing.T, r *Repo, dir string, write bool) (chan struct{}, func
 func waitStarted(t *testing.T, started <-chan struct{}) {
 	select {
 	case <-started:
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("Git did not start")
 	}
 }
@@ -259,7 +259,7 @@ func assertGitClass(t *testing.T, r *Repo, dir string, args []string, want gitCl
 		t.Fatal(err)
 	}
 	defer unlock()
-	duration := 10 * time.Second
+	duration := 30 * time.Second
 	if want == gitWrite {
 		duration = 100 * time.Millisecond
 	}

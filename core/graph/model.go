@@ -11,8 +11,6 @@ type Goal struct {
 	DesignSet       bool
 	DesignPublished string
 	Issue           int
-	PR              int
-	LandedCommit    string
 	Seq             int
 	Stopped         bool
 }

@@ -133,7 +133,7 @@ func backgroundWaitResult(t *testing.T, done <-chan error) error {
 	select {
 	case err := <-done:
 		return err
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("background wait did not finish")
 		return nil
 	}

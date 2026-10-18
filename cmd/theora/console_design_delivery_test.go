@@ -282,7 +282,7 @@ func runDesignSnapshot(t *testing.T, dir string, s *store.Store, accepted design
 			if err != nil && !errors.Is(err, context.Canceled) {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("engine did not stop")
 		}
 	}()

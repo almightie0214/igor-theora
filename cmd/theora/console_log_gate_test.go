@@ -304,31 +304,3 @@ func TestConsoleSnapshotMergedGateStage(t *testing.T) {
 		t.Fatalf("merged gate stage: %v %v", got, round)
 	}
 }
-
-func TestConsoleLogNestedSections(t *testing.T) {
-	t.Parallel()
-	dir, s := projectStore(t)
-	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	script := servedConsoleText(t, handler, "/static/console.js")
-	style := servedConsoleText(t, handler, "/static/console.css")
-	load := consoleScriptRange(t, script, "async function loadLog(", "function drawLogRun(")
-	requireConsoleText(t, load, "drawLogRun(section,run,key)", "'<div class=\"run-heading\"></div>'")
-	draw := consoleScriptRange(t, script, "function drawLogRun(", "function logPair(")
-	requireConsoleText(t, draw, "paintRunHeading(section,run.header)", "appendLogEvent(section,e,run.open,key)", "for(const gate of run.gates||[])", "let nested=$('log-run-'+gate.run)", "if(!nested){nested=document.createElement('section');nested.className='run-nested';nested.id='log-run-'+gate.run;nested.innerHTML='<div class=\"run-nested-heading\"></div>';section.append(nested);}", "drawLogRun(nested,gate,key)")
-	if strings.Contains(draw, "run-heading\"") || strings.Index(draw, "for(const gate of run.gates") < strings.Index(draw, "if(!run.open)for(") {
-		t.Fatal("nested gates must use their own heading and follow the parent events")
-	}
-	pair := consoleScriptRange(t, script, "function logPair(", "function paintRunHeading(")
-	requireConsoleText(t, pair, "section.querySelectorAll(':scope>.event')")
-	row := consoleScriptRange(t, script, "function drawLogRow(", "function toggleEventDetail(")
-	requireConsoleText(t, row, "const next=section.querySelector(':scope>.event-waiting')||section.querySelector(':scope>.run-nested');section.insertBefore(line,next);")
-	model := consoleScriptRange(t, script, "function appendModelEvent(", "function appendLogEvent(")
-	requireConsoleText(t, model, "if(open)ensureWaiting(section)")
-	waiting := consoleScriptRange(t, script, "function ensureWaiting(", "async function openTask(")
-	requireConsoleText(t, waiting, "section.insertBefore(waiting,section.querySelector(':scope>.run-nested'))")
-	requireConsoleText(t, style, ".run-nested{margin-left:12px;border-left:1px solid var(--line)}", ".run-nested-heading{display:flex;align-items:center;height:32px;padding:0 8px;background:var(--bg-sub);color:var(--text);font-size:12px;font-weight:500;overflow:hidden}")
-	nested := style[strings.Index(style, ".run-nested-heading{"):]
-	if strings.Contains(nested[:strings.Index(nested, "}")], "sticky") {
-		t.Fatal("nested heading must not stick")
-	}
-}

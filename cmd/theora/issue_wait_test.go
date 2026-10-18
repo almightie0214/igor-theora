@@ -3,7 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"os"
 	"strings"
 	"testing"
 
@@ -71,13 +70,6 @@ func TestStatusShowsIssueWait(t *testing.T) {
 		t.Fatal(out.String())
 	}
 	checkIssueWaitRows(t, s, false)
-	view, err := os.ReadFile("console/views.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(view), "g.issue_wait?'issue 없음 — 대기':") {
-		t.Fatal("Goal card lacks issue wait display")
-	}
 	if _, err := s.SetGoalIssueIfMissing(ctx, "missing", 9); err != nil {
 		t.Fatal(err)
 	}

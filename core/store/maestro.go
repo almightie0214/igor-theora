@@ -88,24 +88,6 @@ func (s *Store) LastSucceededMaestroRun(ctx context.Context, ref graph.TaskRef) 
 	return scanRun(s.db.QueryRowContext(ctx, "SELECT "+runColumns+" FROM runs WHERE goal_id=? AND task_id=? AND stage='maestro' AND status='succeeded' ORDER BY id DESC LIMIT 1", ref.GoalID, ref.ID))
 }
 
-// CountMaestroRuns counts every run if failures is empty, or only the supplied
-// failure kinds otherwise. The empty failure string selects runs without failure.
-func (s *Store) CountMaestroRuns(ctx context.Context, ref graph.TaskRef, failures ...graph.Failure) (int, error) {
-	query := "SELECT COUNT(*) FROM runs WHERE goal_id=? AND task_id=? AND stage='maestro'"
-	args := []any{ref.GoalID, ref.ID}
-	if len(failures) > 0 {
-		query += " AND COALESCE(failure,'') IN (" + strings.TrimSuffix(strings.Repeat("?,", len(failures)), ",") + ")"
-		for _, failure := range failures {
-			args = append(args, failure)
-		}
-	}
-	var count int
-	if err := s.db.QueryRowContext(ctx, query, args...).Scan(&count); err != nil {
-		return 0, fmt.Errorf("count maestro runs: %w", err)
-	}
-	return count, nil
-}
-
 // CountAutomaticMaestroRuns excludes human messages, parent queries, and
 // failures that are not charged to the Task's automatic run limit.
 func (s *Store) CountAutomaticMaestroRuns(ctx context.Context, ref graph.TaskRef) (int, error) {
