@@ -462,11 +462,6 @@ func checkDesignerGoal(t *testing.T, s *Store) {
 	if len(goals) != 0 {
 		t.Fatal(goals)
 	}
-	ids, err := s.GoalIDsWithPrefix(ctx, "")
-	designError(t, err, nil)
-	if len(ids) != 0 {
-		t.Fatal(ids)
-	}
 	times, err := s.TaskTimes(ctx)
 	designError(t, err, nil)
 	if len(times) != 0 {

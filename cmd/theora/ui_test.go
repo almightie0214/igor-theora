@@ -72,12 +72,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 	check := func(method, path string, code int, want string) string {
 		return checkUIResponse(t, server, method, path, code, want)
 	}
-	page := check("GET", "/", 200, "<title>Theora · 로컬 콘솔</title>")
-	for _, asset := range []string{"/static/console.css", "/static/console.js"} {
-		if !strings.Contains(page, asset) {
-			t.Fatalf("page lacks %s", asset)
-		}
-	}
+	check("GET", "/", 200, "<title>Theora · 로컬 콘솔</title>")
 	for _, goal := range []string{"", "g"} {
 		t.Run("tables/"+goal, func(t *testing.T) {
 			var want bytes.Buffer
@@ -205,7 +200,7 @@ func TestUICancellationStopsServer(t *testing.T) {
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(6 * time.Second):
+		case <-time.After(18 * time.Second):
 			t.Error("UI did not stop")
 		}
 	})
@@ -216,7 +211,7 @@ func TestUICancellationStopsServer(t *testing.T) {
 		if res != nil {
 			t.Fatalf("UI cancellation: %v", res)
 		}
-	case <-time.After(6 * time.Second):
+	case <-time.After(18 * time.Second):
 		t.Fatal("UI did not return after cancellation")
 	}
 	listener, err := net.Listen("tcp", address)
@@ -230,7 +225,7 @@ func TestUICancellationStopsServer(t *testing.T) {
 }
 
 func waitUIReady(t *testing.T, project, address, pid string, done chan error) error {
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 3 * time.Second}
 	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -238,7 +233,7 @@ func waitUIReady(t *testing.T, project, address, pid string, done chan error) er
 	req.Host = address
 	// Outlasts listenConsole's five-second give-up plus one client timeout, so a
 	// busy bind is an exit error rather than a start timeout.
-	timer := time.NewTimer(8 * time.Second)
+	timer := time.NewTimer(24 * time.Second)
 	defer timer.Stop()
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
@@ -625,7 +620,7 @@ func TestUITestStartRetriesBusyPort(t *testing.T) {
 		cancel()
 		select {
 		case <-done:
-		case <-time.After(6 * time.Second):
+		case <-time.After(18 * time.Second):
 			t.Error("UI did not stop")
 		}
 	})
@@ -647,7 +642,7 @@ func TestUITestStartRetriesBusyPort(t *testing.T) {
 		taken.Close()
 		t.Fatal("first port was not held")
 	}
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: 3 * time.Second}
 	req, err := http.NewRequest(http.MethodGet, "http://"+address+"/run", nil)
 	if err != nil {
 		t.Fatal(err)

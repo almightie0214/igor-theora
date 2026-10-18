@@ -195,7 +195,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(finalCtx, a, err, ""))
 }
 
-func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store.DesignTurn) (meta store.DesignTurnMeta, err error) {
 	spec, err := e.designSpec(ctx, a, turn, "")
 	if err == nil {
 		err = e.designContinue(ctx, a, turn, &spec)
@@ -203,6 +203,11 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
+	spec.MCP, err = e.openDesignMCP(ctx)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
 	result, err := agent.Run(ctx, spec)
 	a.result = result.Maestro
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
@@ -221,6 +226,57 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 		err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
 	}
 	return e.designContext(spec, result), err
+}
+
+// Each chat turn reads a fresh credential snapshot and owns all its connections.
+func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
+	servers, invalid, loadErr := config.LoadMCP(filepath.Join(e.deps.ProjectPath, ".theora", "config", "mcp.json"))
+	if loadErr != nil {
+		invalid["file"] = loadErr.Error()
+	}
+	var entries []agent.MCPServer
+	for name, s := range servers {
+		entries = append(entries, agent.MCPServer{Name: name, Command: s.Command, Env: s.Env, URL: s.URL, Token: s.Token, Tools: s.Tools})
+	}
+	session, statuses := agent.OpenMCP(ctx, entries)
+	states := make(map[string]agent.MCPServerStatus)
+	for _, status := range statuses {
+		states[status.Name] = status
+	}
+	for name, reason := range invalid {
+		states[name] = agent.MCPServerStatus{State: "error", Error: reason}
+	}
+	if err := e.writeDesignMCPStatus(states); err != nil {
+		return nil, errors.Join(err, session.Close())
+	}
+	return session, nil
+}
+
+func (e *Engine) writeDesignMCPStatus(states map[string]agent.MCPServerStatus) (err error) {
+	e.stateMu.Lock()
+	defer e.stateMu.Unlock()
+	data, err := json.Marshal(map[string]any{"at": e.deps.Clock.Now(), "servers": states})
+	if err != nil {
+		return err
+	}
+	dir := filepath.Join(e.deps.ProjectPath, ".theora", "data")
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		return err
+	}
+	file, err := os.CreateTemp(dir, "mcp-status-*.tmp")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if removeErr := os.Remove(file.Name()); !errors.Is(removeErr, os.ErrNotExist) {
+			err = errors.Join(err, removeErr)
+		}
+	}()
+	_, writeErr := file.Write(data)
+	if err := errors.Join(writeErr, file.Close()); err != nil {
+		return err
+	}
+	return os.Rename(file.Name(), filepath.Join(dir, "mcp-status.json"))
 }
 
 // Last describes the last main response, not a compaction delta or cumulative usage.

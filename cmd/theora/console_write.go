@@ -57,7 +57,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -96,7 +96,7 @@ func decodeConsole(data []byte, value any) error {
 
 func consoleWriteFetch(path string) bool {
 	switch path {
-	case "/task/approve_run", "/compare/add", "/run/goal", "/retro/run":
+	case "/mcp/add", "/mcp/delete", "/task/approve_run", "/compare/add", "/run/goal", "/retro/run":
 		return true
 	}
 	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
@@ -153,7 +153,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.runAction(ctx, path, data, s)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
-	case "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
+	case "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
 		return c.configuration(ctx, path, data)
 	case "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, s)
@@ -194,6 +194,8 @@ func (c *consoleControl) runAction(ctx context.Context, path string, data []byte
 
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
 	switch path {
+	case "/mcp/add", "/mcp/delete":
+		return c.mcpSet(path, data)
 	case "/settings/roles":
 		return c.roles(ctx, data)
 	case "/settings/models":

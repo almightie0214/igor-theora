@@ -489,6 +489,9 @@ func TestConsoleExecutionReads(t *testing.T) { runConsoleControls(t, "reads") }
 
 func runConsoleControls(t *testing.T, mode string) {
 	log := consoleExecutionEvidence(t)
+	hub := &changeHub{}
+	store.SetCommitNotifier(hub.commit)
+	defer store.SetCommitNotifier(nil)
 	a, sa, b, sb, id, control, _ := consoleExecutionFixture(t)
 	readyConsoleExecution(t, a)
 	readyConsoleExecution(t, b)
@@ -523,7 +526,7 @@ func runConsoleControls(t *testing.T, mode string) {
     UPDATE tasks SET execution_selected=1 WHERE id IN ('pauseon','readyon','pendingon','active')`)
 		}
 	}
-	closeHub, err := startChangeHub(t.Context(), a, control.signals)
+	closeHub, err := startChangeHub(context.WithValue(t.Context(), changeHubKey{}, hub), a, control.signals)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,9 +537,12 @@ func runConsoleControls(t *testing.T, mode string) {
 		switch r.URL.Path {
 		case "/fixture/reset":
 			reset()
+			control.signals.change(a, []string{"tasks", "run_control"})
+			control.signals.change(b, []string{"tasks", "run_control"})
 			w.WriteHeader(204)
 		case "/fixture/zero":
 			projectionSQL(t, b, `UPDATE run_control SET execution_contract=0`)
+			control.signals.change(b, []string{"run_control"})
 			w.WriteHeader(204)
 		case "/fixture/finish":
 			query := `UPDATE tasks SET status='paused' WHERE goal_id='matrix' AND id='active'`

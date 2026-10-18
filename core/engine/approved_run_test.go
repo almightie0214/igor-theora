@@ -287,7 +287,7 @@ func waitApprovedFile(t *testing.T, f *fixture, path string) {
 	if err := waitProgress(func() bool {
 		_, err := os.Stat(path)
 		return err == nil
-	}, f.progress, func() {}, nil, waitWindow, 10*time.Minute); err != nil {
+	}, f.progress, func() {}, nil, waitWindow, 30*time.Minute); err != nil {
 		t.Fatal(err)
 	}
 }

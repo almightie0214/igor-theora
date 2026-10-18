@@ -1,11 +1,8 @@
 package engine
 
 import (
-	"context"
 	"database/sql"
-	"encoding/json"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -13,97 +10,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-func TestNoWatchRunDuringImplement(t *testing.T) {
-	t.Parallel()
-	for _, outside := range []bool{false, true} {
-		t.Run(map[bool]string{false: "allowed", true: "outside"}[outside], func(t *testing.T) {
-			t.Parallel()
-			tasks := oneTask()
-			tasks[0].Allowed = []string{"t1.txt"}
-			f := newGitFixture(t, tasks, nil)
-			// An offline test package keeps the actual run tool on the write/test/submit path.
-			f.base = f.commit(map[string]string{"go.mod": "module fixture\n\ngo 1.25\n", "task_test.go": "package fixture\nimport \"testing\"\nfunc TestTask(t *testing.T) {}\n"})
-			f.gitCmd("push", "fixture", "main")
-			f.e.deps.RunAllow = [][]string{{"go", "test"}}
-			f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-				if n == 0 {
-					path := "t1.txt"
-					if outside {
-						path = "outside.txt"
-					}
-					return response(toolCall("write_file", map[string]any{"path": path, "content": strings.Repeat("implementation\n", 250)})), nil
-				}
-				items := req.Items
-				directions := 0
-				for _, item := range items {
-					if strings.HasPrefix(item.Text, "# Direction check") {
-						directions++
-					}
-				}
-				want := 0
-				if outside {
-					want = 1
-				}
-				if directions != want {
-					t.Errorf("request %d directions=%d want=%d", n, directions, want)
-				}
-				if n == 1 {
-					if outside && !strings.Contains(items[len(items)-1].Text, "outside.txt은 이 Task의 변경 허용 경로 밖이다") {
-						t.Error(items[len(items)-1])
-					}
-					return response(toolCall("run", map[string]any{"argv": []string{"go", "test", "-run", "^TestTask$", "-count=1"}})), nil
-				}
-				if n != 2 || !strings.Contains(items[len(items)-1].Output, "[exit 0]") {
-					t.Errorf("test result: %+v", items[len(items)-1])
-				}
-				return response(toolCall("submit", map[string]any{"summary": "Implement task", "tests_run": []string{"go test -run ^TestTask$ -count=1"},
-					"adjacent": []agent.Adjacent{{File: "outside.txt", Rule: "1", Reason: "Synthetic outside-path write exercises the direction notice; scope validity is not under test here"}}})), nil
-			})
-			f.done()
-			if f.provider.count("t1/implementer") != 3 {
-				t.Fatal("submit opened another request")
-			}
-			rows, err := f.db.Runs(f.ctx, graph.TaskRef{GoalID: "theora-babysitter", ID: "babysitter"}, nil)
-			if err != nil || len(rows) != 0 {
-				t.Fatal(rows, err)
-			}
-			for _, run := range f.runs("t1") {
-				if run.Stage == "watch" {
-					t.Fatal(run)
-				}
-			}
-			runs := runsAt(f.runs("t1"), "implement")
-			if len(runs) != 1 || runs[0].Status != "succeeded" {
-				t.Fatal(runs)
-			}
-			events, err := f.db.Events(f.ctx, runs[0].ID)
-			if err != nil {
-				t.Fatal(err)
-			}
-			notes := 0
-			for _, event := range events {
-				if event.Kind != "note" {
-					continue
-				}
-				var note struct{ Watch struct{ Rule string } }
-				if err := json.Unmarshal([]byte(event.Payload), &note); err != nil {
-					t.Fatal(err)
-				}
-				if note.Watch.Rule == "allowed" {
-					notes++
-				}
-			}
-			want := 0
-			if outside {
-				want = 1
-			}
-			if notes != want {
-				t.Fatal("rule notes", notes, want)
-			}
-		})
-	}
-}
 
 func watchDB(t *testing.T, f *fixture) *sql.DB {
 	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))

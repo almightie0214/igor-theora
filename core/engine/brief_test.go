@@ -50,7 +50,7 @@ func finishBrief(t *testing.T, f *fixture) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("brief timed out")
 	}
 }
@@ -84,7 +84,7 @@ func finishPacketBrief(t *testing.T, e *Engine) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(10 * time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("brief timed out")
 	}
 }

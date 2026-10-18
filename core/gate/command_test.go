@@ -11,6 +11,32 @@ import (
 	"time"
 )
 
+func TestGateDescendantOutputOpen(t *testing.T) {
+	for _, delay := range []time.Duration{0, 2 * time.Second} {
+		dir := t.TempDir()
+		trace := filepath.Join(dir, "heartbeat")
+		opts := Options{All: true, Affected: []string{"unused"}}
+		if delay > 0 {
+			opts.Observe = func(p Progress) {
+				if p.Result == nil && p.Done == 1 {
+					time.Sleep(delay)
+				}
+			}
+		}
+		report, err := Run(context.Background(), dir, [][]string{childArgs("open-tree", trace, "{affected}"), childArgs("mark", "never", "bad", "0")}, opts)
+		if !errors.Is(err, exec.ErrWaitDelay) || report.Passed || len(report.Commands) != 1 || report.Commands[0].ExitCode != 0 {
+			t.Fatalf("delay=%s report=%+v err=%v", delay, report, err)
+		}
+		if string(report.Commands[0].Stdout) != "ok\tprobe\t0.001s\n" || string(report.Commands[0].Stderr) != "probe stderr\n" {
+			t.Fatalf("lost descendant case output: %+v", report.Commands[0])
+		}
+		if _, err := os.Stat(filepath.Join(dir, "never")); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("command ran after open output failure: %v", err)
+		}
+		assertStopped(t, trace)
+	}
+}
+
 func TestSuccessfulCommandsUseDirectoryAndLiteralArguments(t *testing.T) {
 	dir := t.TempDir()
 	text := "spaces ; $(literal) && |"

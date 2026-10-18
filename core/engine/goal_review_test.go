@@ -423,7 +423,7 @@ func startReviewStopRoles(t *testing.T, f *fixture) []context.Context {
 		select {
 		case ctx := <-contexts:
 			out = append(out, ctx)
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Fatal("non-Task role did not start")
 		}
 	}

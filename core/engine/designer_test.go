@@ -73,7 +73,7 @@ func finishDesignerChat(t *testing.T, f *fixture, chat int64) {
 
 // Designer jobs report progress through the fixture log and provider requests.
 func waitDesigner(t *testing.T, f *fixture, slot *backgroundJob) error {
-	if err := waitProgress(func() bool { return len(slot.done) > 0 }, f.progress, func() {}, nil, waitWindow, 10*time.Minute); err != nil {
+	if err := waitProgress(func() bool { return len(slot.done) > 0 }, f.progress, func() {}, nil, waitWindow, 30*time.Minute); err != nil {
 		t.Fatalf("designer did not finish (%v); logs=%s", err, f.log.String())
 	}
 	return <-slot.done

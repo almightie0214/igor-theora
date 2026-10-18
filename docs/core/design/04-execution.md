@@ -29,7 +29,7 @@ paused   계약 1에서 실제 중단·정리 확인 뒤 자료를 유지하며 
 | running | blocked | attempt 실패이고 attempt = `max_attempts`, 또는 `needs_input` (§4.4) |
 | blocked | ready | 사람이 retry이고 모든 의존이 done (attempt 카운터는 0으로 돌아간다), 또는 `needs_input`에 answer (카운터 유지) |
 | blocked | pending | 사람이 retry인데 done이 아닌 의존이 있다 (`goal close`로 닫힌 pending Task, §16.7). 카운터는 0 |
-| pending·ready·blocked | blocked | 사람이 `theora goal close` (reason `closed: <사유>`, §16.7) |
+| pending·ready·blocked·paused | blocked | 사람이 `theora goal close` (reason `closed: <사유>`, attempt 유지, done 불변·running 포함 Goal 거부, §16.7) |
 | running | paused | 계약 1의 사용자 종료 뒤 실제 중단·정리 확인 (`UserStopped`), attempt 유지 |
 | ready | paused | 계약 1의 attempt 0 goal-review가 실행 중인 별도 run을 소유하며 중단·정리 확인 |
 | paused | running | 계약 1의 보통 attempt 실제 재시작 (`ExecutionStarted`), 의존 완료·양의 attempt 유지 |

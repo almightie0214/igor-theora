@@ -11,7 +11,7 @@ core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI�
 core/gate/             merge gate(§16.6) 명령 실행과 출력 캡처. 언어를 모른다.
 core/codex/            인증 파일·refresh·OAuth PKCE·device 로그인·CLI 버전 조회(§17.12)·bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI)·System One 판정 클라이언트(§17.35-3). Provider 인터페이스의 구현.
 core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§16.4).
-core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시.
+core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시, 설계 채팅 턴의 MCP 클라이언트 세션.
 core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
 core/briefer/          briefer의 읽기 tool·packet·로그 요약 (§17.43).
 core/release/          release 흐름·packet·PR 본문·코멘트·fix Goal 문안 (§17.43·§17.45).
@@ -28,7 +28,7 @@ theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. im
 
 ### 2.2 import 규칙 (policy 테스트가 강제)
 
-- `core/**`와 `cmd/theora/**`가 import할 수 있는 것: Go 표준 라이브러리, `modernc.org/sqlite`, `golang.org/x/sys`, `core/**`. `internal/structurecheck`는 import하지 않고 이 저장소의 gate가 binary(`go run ./cmd/structurecheck`)로만 실행한다 (§16.6).
+- `core/**`와 `cmd/theora/**`가 import할 수 있는 것: Go 표준 라이브러리, `modernc.org/sqlite`, `golang.org/x/sys`, `github.com/modelcontextprotocol/go-sdk`(MIT·Apache-2.0, `core/agent`에서만), `core/**`. `internal/structurecheck`는 import하지 않고 이 저장소의 gate가 binary(`go run ./cmd/structurecheck`)로만 실행한다 (§16.6).
 - `internal/**`, `web/**`, 그 밖의 서드파티 모듈은 금지다. 새 의존을 넣으려면 이 문서를 고친다.
 - 콘솔 정적 JavaScript 예외 하나: elkjs 0.12.0의 수정하지 않은 `lib/elk.bundled.js`와 EPL-2.0 라이선스를 로컬 embed 자산으로 제공한다. 버전·원본·해시는 `docs/design/graph-compact.md` §2와 `cmd/theora/console/elk-license.txt`에 고정한다. npm 빌드 시스템·Go 모듈·CDN 런타임 요청·CSP 완화는 추가하지 않는다.
 - `core/` 내부 허용 방향 (화살표 반대는 금지):

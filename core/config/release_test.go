@@ -15,24 +15,3 @@ func TestConfigRejectsReleaseBranch(t *testing.T) {
 		}
 	}
 }
-func TestConfigReleaseBranchMustDifferFromBranch(t *testing.T) {
-	cfg := Default(t.TempDir(), t.TempDir())
-	cfg.Project.ReleaseBranch = "main"
-	if err := Save(filepath.Join(t.TempDir(), "theora.json"), cfg); err == nil {
-		t.Fatal("Save accepted removed release setting")
-	}
-}
-func TestConfigRejectsReleaseHeadBranch(t *testing.T) {
-	cfg, err := Parse(filepath.Join(t.TempDir(), ".theora", "config", "theora.json"), []byte(`{"project":{"branch":"theora-release"}}`))
-	if err != nil || cfg.Project.Branch != "theora-release" {
-		t.Fatalf("ordinary branch name: %+v %v", cfg, err)
-	}
-}
-func TestConfigReleaseBranchOptionalString(t *testing.T) {
-	for _, data := range []string{`{}`, `{"project":{"branch":"main"}}`} {
-		cfg, err := Parse(filepath.Join(t.TempDir(), ".theora", "config", "theora.json"), []byte(data))
-		if err != nil || cfg.Project.ReleaseBranch != "" {
-			t.Fatalf("config %+v %v", cfg, err)
-		}
-	}
-}

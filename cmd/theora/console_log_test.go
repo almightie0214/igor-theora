@@ -16,7 +16,7 @@ import (
 
 func TestConsoleLogDesignStream(t *testing.T) {
 	t.Parallel()
-	dir, s := projectStore(t)
+	_, s := projectStore(t)
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 1)
 	ctx := context.Background()
@@ -42,15 +42,6 @@ func TestConsoleLogDesignStream(t *testing.T) {
 	if err != nil || checkConsoleLogPrefix(t, runs, after) != after {
 		t.Fatalf("cursor=%d runs=%v error=%v", after, runs, err)
 	}
-	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	script := servedConsoleText(t, handler, "/static/console.js")
-	appendRow := consoleScriptRange(t, script, "function appendLogEvent(", "function logEventText(")
-	guard := "if(e.kind==='note'&&e.design_stream===true)return;"
-	if !strings.HasPrefix(strings.TrimSpace(strings.TrimPrefix(appendRow, "function appendLogEvent(section,e,open,key) {")), guard) {
-		t.Fatal("presentation guard must run before row rendering")
-	}
-	requireConsoleText(t, appendRow, "const line=drawLogRow(section,e,open,key)", "const pair=logPair(section,e)")
-	requireConsoleText(t, script, "for(const e of run.events){appendLogEvent(section,e,run.open,key);after=Math.max(after,e.seq);}", "state.after=Math.max(state.after,drawLogRun(section,run,key))")
 }
 
 func TestConsoleLogStoredAnswer(t *testing.T) {
@@ -102,7 +93,7 @@ func TestConsoleLogConcurrentRuns(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer writer.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	done := make(chan error, 1)
 	started := make(chan struct{})
 	go func() {
@@ -208,45 +199,5 @@ func mustConsoleLogOpenOrder(t *testing.T, s *store.Store, dir, query string, wa
 	}
 	if !strings.Contains(text, `"open":false`) || (openID != 0) != strings.Contains(text, `"open":true`) {
 		t.Fatalf("%s: %s", query, text)
-	}
-}
-
-func TestConsoleLogOpenRunAssets(t *testing.T) {
-	t.Parallel()
-	dir, s := projectStore(t)
-	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	script := servedConsoleText(t, handler, "/static/console.js")
-	style := servedConsoleText(t, handler, "/static/console.css")
-	start := strings.Index(script, "let section=$('log-run-'+run.run);")
-	if start < 0 {
-		t.Fatal("log section lookup missing")
-	}
-	window := script[start:]
-	if end := strings.Index(window, "for(const e of run.events)"); end > 0 {
-		window = window[:end]
-	}
-	createAt := strings.Index(window, "if(!section){")
-	if createAt < 0 {
-		t.Fatal("section create missing")
-	}
-	block := window[createAt:]
-	closeAt := strings.Index(block, "}")
-	if closeAt < 0 || !strings.Contains(block[:closeAt], "box.append(section)") {
-		t.Fatal("new section is not appended inside the create condition")
-	}
-	if strings.Contains(block[closeAt+1:], "box.append(section)") {
-		t.Fatal("existing section is moved during refresh")
-	}
-	requireConsoleText(t, window, "classList.toggle('run-open',!!run.open)", "run.open")
-	ruleAt := strings.Index(style, ".run-open")
-	if ruleAt < 0 {
-		t.Fatal("missing .run-open")
-	}
-	rule := style[ruleAt:]
-	if end := strings.Index(rule, "}"); end >= 0 {
-		rule = rule[:end]
-	}
-	if !strings.Contains(rule, "background:var(--bg-sub)") || !strings.Contains(rule, "font-weight:500") || strings.Contains(rule, "border-left") {
-		t.Fatalf("open run heading: %s", rule)
 	}
 }

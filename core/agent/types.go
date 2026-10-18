@@ -58,6 +58,7 @@ type Spec struct {
 	Brief          BriefActions
 	AcceptsChoices bool // Current input's durable decision-card capability.
 	Design         DesignActions
+	MCP            *MCPSession
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Consult uses the restricted designer consultation tools; ConsultEnabled

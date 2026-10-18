@@ -154,7 +154,7 @@ func TestClaudeLoginCommandPrintsURL(t *testing.T) {
 	defer srv.Close()
 	path := filepath.Join(t.TempDir(), "claude-auth.json")
 	out, done := make(providerLoginOutput, 1), make(chan error, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	go func() {
 		done <- loginProvider(ctx, "claude", path, out, codex.LoginOptions{AuthorizeURL: srv.URL, TokenURL: srv.URL, ReleaseBaseURL: srv.URL}, codex.DeviceOptions{})

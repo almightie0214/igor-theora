@@ -90,13 +90,11 @@ func TestRealGitFixtureCount(t *testing.T) {
 		files = append(files, file)
 	}
 	names := realGitTests(files)
-	t.Logf("%d tests reach real Git (measured limit 88)", len(names))
-	// Preserve the slow-tests reductions and two budget continuation cases (86).
-	// Two line-budget regressions require Git's CRLF clean filters and a textual
-	// merge whose independently valid Go inputs produce a syntax error (88).
-	// All remaining Git-content/disk-state cases are catalogued with reasons.
-	if len(names) > 88 {
-		t.Fatalf("%d real Git tests exceed measured limit 88", len(names))
+	t.Logf("%d tests reach real Git (measured limit 80)", len(names))
+	// Measured after pruning obsolete engine flows and moving the prepare digest
+	// snapshot test to fake Git. Remaining real Git cases are catalogued by reason.
+	if len(names) > 80 {
+		t.Fatalf("%d real Git tests exceed measured limit 80", len(names))
 	}
 	for _, name := range names {
 		reason := realGitReason(name)

@@ -106,7 +106,7 @@ func hubEngineProcess(t *testing.T, project string) {
 			if err != nil {
 				t.Error(err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Error("child did not stop")
 		}
 	}()
@@ -185,7 +185,7 @@ func awaitHub(t *testing.T, notices <-chan changeNotice, project string, tables 
 	for _, table := range tables {
 		pending[table] = true
 	}
-	timer := time.NewTimer(5 * time.Second)
+	timer := time.NewTimer(15 * time.Second)
 	defer timer.Stop()
 	for {
 		select {
@@ -320,7 +320,7 @@ func TestHubUIAddressLifecycle(t *testing.T) {
 			if err != nil {
 				t.Error(err)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Error("UI did not stop")
 		}
 		path, err := changeAddressPath()
@@ -335,7 +335,7 @@ func TestHubUIAddressLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(15 * time.Second)
 	for {
 		if data, err := os.ReadFile(path); err == nil && len(data) != 0 {
 			return
@@ -440,7 +440,7 @@ func TestUIEventsOnEngineConnection(t *testing.T) {
 	defer listener.Close()
 	ctx, cancel := context.WithCancel(t.Context())
 	done := make(chan struct{})
-	go func() { defer close(done); signals.watchTicks(ctx, project, listener.Addr().String(), nil, nil) }()
+	go func() { defer close(done); signals.watchTicks(ctx, project, listener.Addr().String(), nil) }()
 	defer func() { cancel(); <-done }()
 	conn, err := listener.Accept()
 	if err != nil {

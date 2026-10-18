@@ -8,13 +8,37 @@ Object.defineProperties(proto,{
  nextElementSibling:{get(){return this.parent?.children[this.parent.children.indexOf(this)+1]||null;}},
  previousElementSibling:{get(){return this.parent?.children[this.parent.children.indexOf(this)-1]||null;}}
 });
+// Supply browser primitives needed by settings; keep this local to this fixture.
+const htmlProperty=Object.getOwnPropertyDescriptor(proto,'innerHTML'), baseMatch=proto.matches;
+const unquote=text=>String(text).replace(/&(?:amp|lt|gt|quot|#39);/g,s=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[s]));
+const decodeTree=node=>{node._text=unquote(node._text);for(const [k,v] of Object.entries(node.attrs)){node.attrs[k]=unquote(v);if(k.startsWith('data-'))node.dataset[k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=unquote(v);}for(const c of node.children)decodeTree(c);};
+Object.defineProperties(proto,{
+ innerHTML:{get:htmlProperty.get,set(text){htmlProperty.set.call(this,text);decodeTree(this);}},
+ outerHTML:{set(text){const box=document.createElement('div');box.innerHTML=text;for(const n of [...box.children])this.before(n);this.remove();}},
+ disabled:{get(){return this.hasAttribute('disabled');},set(on){on?this.setAttribute('disabled',''):this.removeAttribute('disabled');}},
+ checked:{get(){return this.hasAttribute('checked');},set(on){on?this.setAttribute('checked',''):this.removeAttribute('checked');}},
+ validity:{get(){const n=Number(this.value),min=Number(this.getAttribute('min')??-Infinity),max=Number(this.getAttribute('max')??Infinity);return {valid:(!this.required||this.value!=='')&&Number.isFinite(n)&&n>=min&&n<=max&&Number.isInteger(n)};}}
+});
+proto.matches=function(selector){return selector.split(',').some(part=>{
+ const s=part.trim(),chain=s.split(/\s+/);if(chain.length>1){const last=chain.pop();return this.matches(last)&&!!this.parent?.closest(chain.join(' '));}
+ const last=s.endsWith(':last-child');if(last&&this.parent?.children.at(-1)!==this)return false;
+ if(s.includes(':not(:disabled)')&&this.disabled)return false;
+ if(s.includes(':not([hidden])')&&this.hidden)return false;
+ if(s.includes(':checked')&&!this.checked)return false;
+ return baseMatch.call(this,s.replace(/:last-child|:not\(:disabled\)|:not\(\[hidden\]\)|:checked/g,'').replace(/\[([\w-]+)=([^"\]]+)\]/g,'[$1="$2"]'));
+});};
 proto.insertBefore=function(node,next){node.remove();node.parent=this;this.children.splice(next?this.children.indexOf(next):this.children.length,0,node);};
-proto.showModal=function(){this.open=true;};proto.close=function(){this.open=false;this.onclose?.();};
+proto.showModal=function(){this.open=true;};proto.close=function(value=''){this.open=false;this.returnValue=value;this.onclose?.();for(const fn of this.handlers.close||[])fn();};
 proto.setPointerCapture=function(id){this.capture=id;};proto.hasPointerCapture=function(id){return this.capture===id;};proto.releasePointerCapture=function(){this.capture=null;};
 const oldBounds=proto.getBoundingClientRect;
 proto.getBoundingClientRect=function(){
  const body=this.matches('tbody[data-provider]')?this:this.closest('tbody[data-provider]');
- if(!body)return oldBounds.call(this);
+ if(!body){
+  const list=this.matches('.role-entries')?this:this.closest('.role-entries');
+  if(!list)return oldBounds.call(this);
+  const top=100,index=this===list?0:list.children.indexOf(this);
+  return {left:0,right:900,top:top+index*50,bottom:top+(this===list?list.children.length:index+1)*50,width:900,height:this===list?list.children.length*50:50};
+ }
  const top={codex:100,claude:300,xai:700}[body.dataset.provider];
  const y=top+(this===body?0:body.children.indexOf(this)*50);
  return {left:0,right:900,top:y,bottom:y+(this===body?body.children.length*50:50),width:900,height:this===body?body.children.length*50:50};
@@ -78,6 +102,10 @@ document.querySelector('[data-action="account-add"]').click();$('account-dialog'
 assert.equal($('account-choices').hidden,true);assert.equal($('claude-key-form').hidden,false);assert.equal(document.activeElement,$('claude-key-input'));
 $('claude-key-input').value='test-key';$('claude-workspace-input').value=' wrkspc_test ';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'test-key',workspace_id:'wrkspc_test'}}]);assert.ok(!$('account-dialog'));
+// Empty workspace remains explicit in the key request, and the accepted input is cleared.
+document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
+const savedKey=$('claude-key-input');savedKey.value='key-without-workspace';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
+assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'key-without-workspace',workspace_id:''}}]);assert.equal(savedKey.value,'');
 // Rejected registration keeps both fields in the still-open confirmation form.
 document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
 $('claude-key-input').value='rejected-key';$('claude-workspace-input').value='wrkspc_keep';
@@ -129,4 +157,217 @@ assert.equal(V.accountDetail({credits:'  ',credit_state:'usable'}),'<p>크레딧
 assert.equal(V.accountDetail({credits:'',credit_state:'none'}),'');
 assert.equal(V.accountDetail({credits:'',credit_state:''}),'');
 assert.equal(V.accountDetail({credits:null}),'');
+// Navigation flushes the queued write and waits for its reply before leaving.
+run(`const departureFetch=fetch;let departureRelease;fetch=async(path,options)=>{if(new URL(path,location).pathname==='/provider/credits')await new Promise(r=>departureRelease=r);return departureFetch(path,options);};`);
+dispatch('click',{target:row('claude-2').querySelector('[data-credits]')});
+const departure=run("navigate('/tasks')");await flush();assert.equal(run('route'),'/settings/accounts');assert.equal(run('typeof departureRelease'),'function');
+run('departureRelease()');await departure;await flush();assert.equal(run('route'),'/tasks');run('fetch=departureFetch');
+// Active subscription with an expired token is informational only.
+{
+ const a={...run('accountRows[0]'),subscription_until:'2999-01-01T00:00:00Z',expires_at:'2000-01-01T00:00:00Z',account_id:'"<img src=x onerror=bad()> javascript:bad() &'};
+ const root=document.createElement('div');root.innerHTML=V.accountRow(a);
+ const r=root.querySelector('tr');assert.match(r.children[0].getAttribute('title'),/토큰 만료됨/);
+ assert.ok(r.children[0].getAttribute('title').includes(a.account_id));assert.equal(r.querySelector('img,a,[onerror]'),null);
+ assert.doesNotMatch(r.textContent,/토큰 만료/);assert.equal(r.querySelector('.warning'),null);
+}
+// Use the actual pointer drag state, then attempt route departure.
+await move('/settings/accounts');
+{
+ const source=row('claude'),r=source.getBoundingClientRect();
+ point('pointerdown',source,20,r.top+10);point('pointermove',source,20,r.top+70);
+ assert.ok(run('state.dragging'));
+ await move('/tasks');assert.equal(run('route'),'/settings/accounts');assert.equal(table().contains(source),true);
+ dispatch('keydown',{target:source,key:'Escape'});await flush();
+ await move('/tasks');assert.equal(run('route'),'/tasks');
+}
+console.log('PASS expired token only in escaped account title, no warning for active subscription; drag prevents route departure until cancelled');
 console.log('PASS account table: single header/three bodies, reset siblings, metadata titles, minimal details, external add dialog/login/key, account credits, keyboard boundaries and pointer invalid/same/cancel/valid drops');
+
+// The preceding navigation checks finish on the board; re-enter accounts for settings checks.
+await move('/settings/accounts');
+// Escape tests use the very same account/login/plan output paths, not generic esc().
+const hostile=`<img src=x onerror="bad()"> ' javascript:bad()`, box=document.createElement('div');
+function safe(root,text){
+ assert.ok(root.textContent.includes(text),root.textContent);
+ assert.equal(root.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+ assert.equal(root.querySelectorAll('a').filter(a=>/^(javascript|data):/.test(a.getAttribute('href')||'')).length,0);
+}
+run(`accountRows[0].error=${JSON.stringify(hostile)};accountRows[0].plan=${JSON.stringify(hostile)};accountRows[0].state='active';accountRows[1].state='exhausted';accountRows[1].until='2099-01-01T00:00:00Z';accountRows[2].state='rejected';accountRows[2].reason='denied first\\nnot displayed';accountRows[3].state='exhausted';accountRows[3].reason='credit: low';accountRows[3].windows=[{label:'should-not-render',used_percent:100,resets_at:'2099-01-01'}];accountRows[0].expires_at='2020-01-01T00:00:00Z';accountRows[1].expires_at='0001-01-01T00:00:00Z';accountSettings.login_error.message=${JSON.stringify(hostile)};accountLimits[0].plan=${JSON.stringify(hostile)};`);
+await run('refresh(true)');await flush();
+safe(row('codex').querySelector('.error-text'),hostile);safe(row('codex').querySelector('.account-detail'),hostile);
+safe(band().querySelector('[role="alert"]'),hostile);
+for(const [key,label] of [['codex','사용 중'],['claude','한도 소진'],['claude-2','거부됨 · denied first'],['claude-3','크레딧 소진']]){
+ assert.ok(row(key).querySelector('strong').textContent.startsWith(run(`accountRows.find(a=>a.key==='${key}').rank`)+'. '));
+ assert.match(row(key).getAttribute('aria-roledescription'),/드래그.*Alt/);
+ assert.ok(row(key).querySelector('.badge').textContent.includes(label));
+}
+assert.doesNotMatch(row('claude-2').textContent,/not displayed/);
+assert.match(row('codex').children[0].getAttribute('title'),/토큰 만료됨 · 다음 사용 때 갱신/);
+assert.doesNotMatch(row('claude').children[0].getAttribute('title'),/0001/);
+assert.match(row('claude-3').textContent,/API 크레딧/);assert.equal(row('claude-3').querySelector('.quota-line'),null);
+box.innerHTML=V.quotaDetails(run('accountRows[3]'),'claude-3');assert.equal(box.querySelector('.quota-window'),null);
+assert.equal(row('claude-3').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
+assert.equal(row('claude').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'연결 해제');
+clear();row('claude-3').querySelector('[data-action="provider-disconnect"]').click();await flush();
+$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]').click();await flush();
+assert.deepEqual(posts().at(-1),{path:'/provider/disconnect',body:{provider:'claude',account:'claude-3'}});
+document.querySelector('[data-action="account-add"]').click();document.querySelector('[data-action="provider-key-open"]').click();
+assert.equal($('claude-key-input').getAttribute('type'),'password');$('account-dialog').close();
+box.innerHTML=V.accountRow({provider:hostile,key:hostile,name:hostile,error:hostile,account_id:hostile,kind:'',rank:1,state:'idle',plan:hostile});safe(box,hostile);
+assert.equal(box.querySelector('tr').dataset.account,hostile);assert.equal(box.querySelector('tr').dataset.provider,hostile);assert.equal(box.querySelector('[data-action="provider-disconnect"]').dataset.name,hostile);assert.match(box.querySelector('.badge').textContent,/대기/);
+box.innerHTML=V.accountRow({provider:'codex',key:hostile,name:'Alias',rank:1,kind:'oauth',state:'idle'},{});assert.equal(box.querySelector('[data-credits]').dataset.credits,hostile);assert.equal(box.querySelector('[data-credits]').getAttribute('aria-pressed'),'false');assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+// Each chip belongs only to the exhausted, not-yet-reset window.
+for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for(const allow of [false,true])for(const credit of ['none','usable']){
+ box.innerHTML=V.quotaCells({key:'codex',connected:true,credit_state:credit,windows:[{label:'5h',used_percent:percent,resets_at:reset},{label:'week',used_percent:10,resets_at:'2099-01-01'}]},{codex:allow});
+ const lines=box.querySelectorAll('.quota-line'),expected=percent===100&&reset==='2099-01-01';
+ assert.equal(lines[0].querySelectorAll('.quota-credit,.quota-skip').length,Number(expected));
+ if(expected)assert.ok(lines[0].querySelector(allow&&credit!=='none'?'.quota-credit':'.quota-skip'));
+ assert.equal(lines[1].querySelectorAll('.quota-credit,.quota-skip').length,0);
+}
+
+// Shared scripted API and clock: all edits go through shipped event handlers.
+run(`
+ const settingsFetch=fetch, settingsPosts=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
+ setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
+ let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
+ const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[target('codex','retired')],maestro:[target('codex','sol')],briefer:[target('codex','sol')],designer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro',designer:'maestro'}};
+ const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true},{id:'extra',context_tokens:100,listed:true},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true}],xai:[{id:'x',context_tokens:100,listed:true}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
+ settingsServer.models=modelCatalog;settingsServer.roles.reviewer[0].context_tokens=100;
+ fetch=async(path,options={})=>{
+  const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)});
+  if(options.method==='POST'){
+   settingsPosts.push({path:url.pathname,body:JSON.parse(options.body),keepalive:options.keepalive});
+   if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
+   return {ok:settingsStatus===200,status:settingsStatus,text:async()=>JSON.stringify(settingsStatus===200?{revision:'r'+(++settingsRevision)}:{error:url.pathname==='/settings/roles'?'roles.implementer[0]: invalid model':'test refusal'})};
+  }
+  if(url.pathname==='/api/settings'){if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
+  if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
+  if(url.pathname==='/api/settings/budget')return reply({error:'fixture budget unavailable'});
+  return settingsFetch(path,options);
+ };
+ state.settings=null;state.models=null;state.modelsRequested=false;
+`);
+const sent=()=>JSON.parse(run('JSON.stringify(settingsPosts)'));
+const clearSent=()=>run('settingsPosts.length=0');
+const save=async()=>{await run('leaveSettings()');await flush();};
+const advance=async(ms=500)=>{run(`settingsTick+=${ms}`);for(const [id,timer] of [...run('settingsTimers')])if(timer.at<=run('settingsTick')){run('settingsTimers').delete(id);timer.fn();}await flush();};
+const role=name=>document.querySelector(`[data-role="${name}"]`), entries=name=>role(name).querySelectorAll('.role-entry');
+const first=()=>entries('implementer')[0], picks=entry=>entry.querySelectorAll('[data-pick]');
+const pick=(entry,key)=>{const option=picks(entry).find(n=>n.dataset.pick===key);assert.ok(option,'missing '+key);option.click();};
+await run('refresh(true)');await move('/settings/budget');assert.equal(run('modelsReads'),0);
+const limit=$('max-parallel-tasks');assert.equal(limit.value,'2');assert.equal(limit.getAttribute('required'),'');assert.equal($('limits-section').querySelector('[data-save="limits"]').getAttribute('role'),'status');
+limit.value='20';dispatch('input',{target:limit});await save();assert.deepEqual(sent(),[]);assert.match($('limits-section').querySelector('.model-error').textContent,/1~16/);
+run('settingsStatus=400');limit.value='3';dispatch('input',{target:limit});await save();assert.equal(sent().at(-1).body.max_parallel_tasks,3);assert.match($('limits-section').querySelector('.model-error').textContent,/test refusal/);
+run('state.saveDrafts.clear();state.saveQueue.clear();state.saveMarks.clear();settingsStatus=200');clearSent();
+await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance();assert.deepEqual(sent(),[]);
+// A pending model read must not overwrite the edit or its unsent draft.
+const fast=first().querySelector('.fast-toggle');assert.equal(fast.getAttribute('aria-label'),'빠른 모드');fast.click();assert.equal(fast.getAttribute('aria-pressed'),'true');
+run('modelsHold=false;modelsRelease()');await flush();assert.equal(first().querySelector('.fast-toggle').getAttribute('aria-pressed'),'true');
+await advance(499);assert.deepEqual(sent(),[]);await advance(1);assert.equal(sent().at(-1).body.roles.implementer[0].service_tier,'priority');
+first().querySelector('.fast-toggle').click();await save();assert.equal(sent().at(-1).body.roles.implementer[0].service_tier,'default');
+await run('refreshOnce()');assert.equal(run('modelsReads'),1);
+// Untouched children display and save their parent's edited list.
+for(const name of ['maestro','briefer','designer']){assert.equal(entries(name)[0].dataset.model,first().dataset.model);assert.deepEqual(sent().at(-1).body.roles[name],sent().at(-1).body.roles.implementer);}
+const nameButton=first().querySelector('.model-name'), menu=first().querySelector('.model-menu');
+assert.equal(nameButton.getAttribute('aria-haspopup'),'listbox');assert.equal(menu.getAttribute('role'),'listbox');assert.equal(menu.getAttribute('aria-label'),'모델');
+assert.deepEqual(menu.querySelectorAll('[role="group"]').map(n=>n.getAttribute('aria-label')),['Codex','Claude','xAI','순서']);
+assert.equal(first().querySelector('[data-save="roles"]').getAttribute('role'),'status');for(const item of picks(first()))assert.equal(item.getAttribute('role'),'option');
+assert.deepEqual(menu.querySelectorAll('.menu-head').map(n=>n.textContent),['Codex','Claude','xAI']);
+assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'true');assert.ok(picks(first()).find(n=>n.dataset.pick==='codex:sol').querySelector('svg'));
+assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:retired'&&n.textContent.includes('(목록에 없음)')));
+assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:extra'));assert.ok(picks(first()).some(n=>n.dataset.pick==='claude:a'));assert.doesNotMatch(menu.textContent,/\[object Object\]/);
+nameButton.click();assert.equal(menu.hidden,false);assert.equal(nameButton.getAttribute('aria-expanded'),'true');
+entries('reviewer')[0].querySelector('.model-name').click();assert.equal(menu.hidden,true);assert.equal(nameButton.getAttribute('aria-expanded'),'false');
+document.body.click();assert.equal(entries('reviewer')[0].querySelector('.model-menu').hidden,true);
+nameButton.click();dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});assert.notEqual(document.activeElement.dataset.pick,'codex:sol');dispatch('keydown',{target:document.activeElement,key:'ArrowUp'});assert.equal(document.activeElement.dataset.pick,'codex:sol');
+dispatch('keydown',{target:document.activeElement,key:'Escape'});assert.equal(menu.hidden,true);assert.equal(document.activeElement,nameButton);
+dispatch('keydown',{target:picks(first()).find(n=>n.dataset.pick==='claude:a'),key:'Enter'});await save();assert.equal(first().querySelector('.model-name small').textContent,'claude');assert.equal(first().querySelector('[name="effort"]').max,2);assert.equal(first().querySelector('.fast-toggle').disabled,true);assert.equal(sent().at(-1).body.roles.implementer[0].provider,'claude');assert.equal(picks(first()).find(n=>n.dataset.pick==='claude:a').getAttribute('aria-selected'),'true');assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'false');
+pick(first(),'xai:x');await save();assert.equal(first().querySelector('[name="effort"]').max,1);
+// Adding is not a save until a valid model has been selected; deletion never removes the last item.
+clearSent();role('implementer').querySelector('[data-action="role-add"]').click();assert.equal(entries('implementer').at(-1).querySelector('.model-menu').hidden,false);await save();assert.deepEqual(sent(),[]);
+pick(entries('implementer').at(-1),'codex:sol');await save();assert.equal(sent().at(-1).body.roles.implementer.length,2);assert.equal(first().querySelector('.menu-sep').getAttribute('role'),'separator');
+entries('implementer')[1].querySelector('[data-move="up"]').click();await save();assert.deepEqual(sent().at(-1).body.roles.implementer.map(r=>r.model),['sol','x']);
+entries('implementer')[0].querySelector('[data-move="down"]').click();await save();assert.deepEqual(sent().at(-1).body.roles.implementer.map(r=>r.model),['x','sol']);
+entries('implementer')[0].querySelector('[data-move="delete"]').click();await save();assert.deepEqual(sent().at(-1).body.roles.implementer.map(r=>r.model),['sol']);assert.equal(first().querySelector('[data-move="delete"]'),null);
+// Shown selection, three provider statuses, refresh locking, badge and focus retention.
+let shown=$('shown-models');assert.ok(shown.parent.children.indexOf(shown)<shown.parent.children.findIndex(n=>n.matches('.role-grid')));
+shown.querySelector('.shown-toggle').click();assert.equal(shown.querySelector('.shown-menu').getAttribute('role'),'group');assert.equal(shown.querySelector('.shown-menu').getAttribute('aria-label'),'사용 모델');
+assert.equal(shown.querySelector('[data-shown="codex:sol"]').disabled,true);assert.match(shown.textContent,/목록을 받지 못함 · 설정값만/);
+let extra=shown.querySelector('[data-shown="codex:extra"]');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
+run(`modelCatalog.codex.push({id:'new-id',listed:true,context_tokens:100});modelCatalog.xai=[];modelCatalog.status.xai={ok:true};modelsHold=true;`);
+const refreshButton=$('shown-models').querySelector('[data-action="models-refresh"]');refreshButton.focus();refreshButton.click();await flush();
+assert.equal($('shown-models').querySelector('[data-action="models-refresh"]').disabled,true);assert.match($('shown-models').querySelector('[data-action="models-refresh"]').getAttribute('aria-label'),/갱신 중/);
+// The refresh button is outside shown-pick, so its click currently closes the panel.
+// Open it during the held read to test repaint retention independently.
+assert.equal($('shown-models').querySelector('.shown-menu').hidden,true);$('shown-models').querySelector('.shown-toggle').click();$('shown-models').querySelector('[data-action="models-refresh"]').focus();
+run('modelsHold=false;modelsRelease()');await flush();assert.equal(run('modelsReads'),2);assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.equal(document.activeElement.dataset.action,'models-refresh');assert.match($('shown-models').textContent,/새 모델|이 provider의 모델 없음/);
+assert.match($('shown-models').querySelector('[data-shown="codex:new-id"]').closest('label').textContent,/새 모델/);assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:new-id'));
+run('state.settings.models_shown=[];fillModelChoices()');assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:new-id'));assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:unknown'));
+box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 받는 중/);
+// Unknown windows block writes, known windows permit zero, and reselect clears the field.
+clearSent();pick(first(),'codex:unknown');const tokens=first().querySelector('[name="context_tokens"]');assert.equal(tokens.required,true);assert.equal(first().querySelector('.window-field').hidden,false);await save();assert.deepEqual(sent(),[]);
+tokens.value='300';tokens.onchange();await save();assert.equal(sent().at(-1).body.roles.implementer[0].context_tokens,300);
+pick(first(),'codex:sol');assert.equal(tokens.value,0);assert.equal(tokens.required,false);await save();assert.equal(sent().at(-1).body.roles.implementer[0].context_tokens,0);
+// Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
+clearSent();const range=first().querySelector('[name="effort"]');range.value=0;range.oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range.getAttribute('aria-valuetext'),'low');
+run('settingsStatus=400');range.onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);
+run('settingsStatus=200');
+// One POST in flight; a newer draft follows with the accepted revision.
+clearSent();run('settingsHold=true');first().querySelector('.fast-toggle').click();await advance();assert.equal(sent().length,1);
+first().querySelector('.fast-toggle').click();range.onchange();await advance();assert.equal(sent().length,1);
+run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,2);assert.notEqual(sent()[0].body.revision,sent()[1].body.revision);assert.equal(sent()[1].body.revision,run("'r'+(settingsRevision-1)"));
+// Conflict discards queued changes and paints the server's file-shaped configuration.
+clearSent();run('settingsHold=true;settingsStatus=409');first().querySelector('.fast-toggle').click();await advance();first().querySelector('.fast-toggle').click();
+run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(first().dataset.model,'codex:sol');assert.equal(run('state.saveQueue.size'),0);assert.equal(run('state.saveDrafts.size'),0);assert.match($('toasts').textContent,/설정 파일이 다른 곳에서 바뀌어/);run('settingsStatus=200');
+// XSS payloads originate in the model API, including attribute and error-tooltip paths.
+run(`modelCatalog.codex.push({id:${JSON.stringify(hostile)},listed:true,context_tokens:100});modelCatalog.status.claude.error=${JSON.stringify(hostile)};state.settings.models_shown=[];`);
+$('shown-models').querySelector('[data-action="models-refresh"]').click();await flush();
+const evil=picks(first()).find(n=>n.dataset.pick==='codex:'+hostile);assert.ok(evil);safe(evil,hostile);safe($('shown-models'),hostile);assert.ok($('shown-models').querySelectorAll('small').some(n=>n.getAttribute('title')===hostile));
+assert.ok($('shown-models').querySelectorAll('[data-shown]').some(n=>n.dataset.shown==='codex:'+hostile));
+evil.click();safe(first().querySelector('.model-name'),hostile);await save();assert.equal(sent().at(-1).body.roles.implementer[0].model,hostile);
+box.innerHTML=V.settings(run('state.settings'),'roles');safe(box,hostile);assert.equal(box.querySelector('[data-role="implementer"] .role-entry').dataset.model,'codex:'+hostile);
+// Role pointer drag shares the real engine with accounts, including queued autosave.
+pick(first(),'codex:sol');await save();role('implementer').querySelector('[data-action="role-add"]').click();pick(entries('implementer').at(-1),'codex:extra');await save();
+clearSent();const dragCard=role('maestro');let dragEntry=entries('maestro')[0], line=dragEntry.querySelector('.model-line');
+assert.equal(line.getAttribute('aria-roledescription'),'드래그로 순서 변경');
+for(const target of [dragEntry.querySelector('[name="effort"]'),dragEntry.querySelector('[data-pick]')]){point('pointerdown',target,20,110);assert.equal(run('dragPointer'),null);}
+point('pointerdown',line,20,110);point('pointermove',line,23,113);assert.equal(run('state.dragging'),null);point('pointerup',line,23,113);assert.deepEqual(sent(),[]);
+// Start an ordinary debounce before dragging and let it expire mid-drag.
+first().querySelector('.fast-toggle').click();dragEntry=entries('maestro')[0];line=dragEntry.querySelector('.model-line');point('pointerdown',line,20,110);point('pointermove',line,20,185);
+assert.ok(run('state.dragging'));assert.equal(entries('maestro').at(-1),dragEntry);assert.equal(dragEntry.classList.contains('drag-placeholder'),true);
+const ghost=document.querySelector('.drag-ghost'),position=ghost.style.transform;point('pointermove',line,30,190);assert.notEqual(ghost.style.transform,position);
+await advance();assert.deepEqual(sent(),[]);point('pointerup',line,30,190);assert.equal(document.querySelector('.drag-ghost'),null);assert.equal(dragCard.dataset.edited,'true');
+line.querySelector('.model-name').click();assert.equal(dragEntry.querySelector('.model-menu').hidden,true);await save();assert.equal(sent().length,1);assert.deepEqual(sent()[0].body.roles.maestro.map(r=>r.model),['extra','sol']);
+// Accepted explicit Maestro survives a cached tab round trip and later parent edits.
+await move('/settings/accounts');await move('/settings/roles');first().querySelector('.fast-toggle').click();await save();
+assert.deepEqual(sent().at(-1).body.roles.maestro.map(r=>r.model),['extra','sol']);
+for(const name of ['briefer','designer'])assert.deepEqual(sent().at(-1).body.roles[name],sent().at(-1).body.roles.maestro);
+// Explicit off replaces even a multi-entry optional list and serializes [] for file-key deletion.
+for(const name of ['curator','retro']){
+ pick(entries(name)[0],'codex:sol');await save();role(name).querySelector('[data-action="role-add"]').click();pick(entries(name).at(-1),'codex:extra');await save();
+ pick(entries(name)[0],'');await save();assert.equal(role(name).dataset.off,'true');assert.deepEqual(sent().at(-1).body.roles[name],[]);assert.equal(entries(name).length,1);
+}
+// Aliases use the usage panel's quotaDetails path; malicious text is not markup.
+box.innerHTML=V.quotaDetails({key:hostile,provider:'codex',rank:1,name:'Alias '+hostile,plan:'Plan '+hostile,error:'Error '+hostile,reason:'Reason '+hostile,connected:true,windows:[]},hostile);safe(box,hostile);assert.equal(box.querySelector('[data-quota]').dataset.quota,hostile);safe(box.querySelector('.quota-name'),hostile);
+await move('/settings/accounts');
+const judge=()=>$('judge-key');let keyInput=$('judge-key-input');
+assert.equal(keyInput.getAttribute('type'),'password');assert.equal(keyInput.getAttribute('autocomplete'),'off');assert.match(judge().textContent,/키 없음/);
+assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,true);
+const link=judge().querySelector('a');assert.equal(link.getAttribute('rel'),'noopener noreferrer');assert.equal(link.href,'https://typesafe.invalid/');assert.equal(link.getAttribute('target'),'_blank');
+box.innerHTML=V.judgeKeyCard({url:'https://typesafe.invalid/?q='+hostile});assert.equal(box.querySelectorAll('a').length,1);assert.equal(box.querySelector('a').getAttribute('href'),'https://typesafe.invalid/?q='+hostile);assert.equal(box.querySelectorAll('img,script,[onerror],[onclick]').length,0);
+keyInput.value='test-secret';clearSent();judge().querySelector('[data-action="judge-key"]').click();await flush();assert.equal(keyInput.value,'');assert.deepEqual(sent()[0].body,{key:'test-secret'});
+run('settingsServer.judge.key=true');await run('refresh(true)');await flush();assert.match(judge().textContent,/키 저장됨/);assert.equal(judge().querySelector('[data-action="judge-delete"]').disabled,false);
+clearSent();let toggle=judge().querySelector('[data-judge-enabled]');assert.equal(toggle.getAttribute('aria-label'),'Jev 사용');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'false');assert.deepEqual(sent()[0].body,{enabled:false});assert.equal(sent()[0].path,'/judge/enabled');
+run('settingsStatus=400');toggle.click();await save();assert.equal(toggle.getAttribute('aria-pressed'),'true');assert.match(judge().querySelector('.model-error').textContent,/test refusal/);run('settingsStatus=200');
+// Account-order POSTs serialize and keep only the newest queued order.
+run('state.saveDrafts.clear();state.saveMarks.clear();state.saveQueue.clear();settingsHold=true');clearSent();
+dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);
+dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});dispatch('keydown',{target:row('claude-2'),altKey:true,key:'ArrowDown'});await flush();assert.equal(sent().length,1);const finalOrder=keys();
+run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,2);assert.deepEqual(sent()[1].body.accounts,finalOrder);
+// A settings read arriving during a drag cannot replace the rows under the pointer.
+run('settingsReadHold=true');const readingSettings=run('refresh(true)');await flush();const beforeTable=table(),dragAccount=row('claude');
+const from=dragAccount.getBoundingClientRect(),to=row('claude-2').getBoundingClientRect();point('pointerdown',dragAccount,20,from.top+10);point('pointermove',dragAccount,20,to.top+35);assert.ok(run('state.dragging'));
+run('settingsReadHold=false;settingsReadRelease()');await readingSettings;await flush();assert.equal(table(),beforeTable);assert.equal(run('state.settingsDirty'),true);
+dispatch('keydown',{target:dragAccount,key:'Escape'});await flush();assert.notEqual(table(),beforeTable);assert.equal(run('state.settingsDirty'),false);
+console.log('PASS settings behavior: account states/escape, chip matrix, lazy model reads, menus/ARIA, inheritance, fast/window/effort, shown refresh/focus, limits errors, keepalive and serialized autosave/conflict, role pointer drag/off, judge key/toggle/errors, serialized account order and deferred drag redraw');

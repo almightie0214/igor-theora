@@ -150,6 +150,101 @@ func changeTask(t *testing.T, s *Store, ref graph.TaskRef, event graph.Event) {
 	}
 }
 
+func TestCrossGoalPrerequisiteWaits(t *testing.T) {
+	for _, linked := range []bool{false, true} {
+		t.Run(fmt.Sprint(linked), func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			base := strings.NewReplacer(`"id":"g"`, `"id":"a"`, `"a"`, `"t1"`, `"b"`, `"t2"`).Replace(updateOriginal)
+			addGoalText(t, s, base)
+			if _, err := s.CloseGoal(ctx, "a", "needs prior work", "human"); err != nil {
+				t.Fatal(err)
+			}
+			// Keep the Goal open while its blocked Task waits for new work.
+			if err := s.Retry(ctx, graph.TaskRef{GoalID: "a", ID: "goal-review"}, "human"); err != nil {
+				t.Fatal(err)
+			}
+			t1, t2 := graph.TaskRef{GoalID: "a", ID: "t1"}, graph.TaskRef{GoalID: "a", ID: "t2"}
+			if err := s.Retry(ctx, t1, "human"); err != nil {
+				t.Fatal(err)
+			}
+			moveTask(t, s, t1, graph.Event{Kind: graph.AttemptStarted})
+			moveTask(t, s, t1, graph.Event{Kind: graph.AttemptMerged, Commit: "t1-commit"})
+			dep := ""
+			if linked {
+				dep = `,"deps":["a/t1"]`
+			}
+			addGoalText(t, s, `{"id":"b","title":"B","spec":"spec","tasks":[{"id":"p","title":"prior work","spec":"spec","touches":["docs/p"]`+dep+`}]}`)
+			before, err := s.Task(ctx, t2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := actionRun(t, s, t2, "implement", "")
+			data := strings.Replace(base, `"deps":["t1"]`, `"deps":["t1","b/p"]`, 1)
+			if count, err := s.UpdateGoal(ctx, []byte(data), "human"); err != nil || count != 1 {
+				t.Fatalf("cross prerequisite: count=%d err=%v", count, err)
+			}
+			after, err := s.Task(ctx, t2)
+			if err != nil || before.Status != graph.Blocked || !reflect.DeepEqual(before, after) {
+				t.Fatalf("blocked task changed: before=%+v after=%+v err=%v", before, after, err)
+			}
+			checkPrerequisiteAction(t, s, run, "b/p")
+			if err := s.Retry(ctx, t2, "human"); err != nil {
+				t.Fatal(err)
+			}
+			after, err = s.Task(ctx, t2)
+			if err != nil || after.Status != graph.Pending {
+				t.Fatalf("retry must wait: %+v %v", after, err)
+			}
+			checkPrerequisiteReady(t, s, t2, false)
+			p := graph.TaskRef{GoalID: "b", ID: "p"}
+			if linked {
+				moveTask(t, s, p, graph.Event{Kind: graph.DependenciesDone, AllDependenciesDone: true})
+			}
+			moveTask(t, s, p, graph.Event{Kind: graph.AttemptStarted})
+			moveTask(t, s, p, graph.Event{Kind: graph.AttemptMerged, Commit: "p-commit"})
+			checkPrerequisiteReady(t, s, t2, true)
+		})
+	}
+}
+
+func TestCrossGoalPrerequisiteCycles(t *testing.T) {
+	// Both a and b are pending, so either may receive a new prerequisite.
+	base := `{"id":"a","title":"A","spec":"spec","tasks":[{"id":"root","title":"root","spec":"spec","touches":["src/root"]},{"id":"a","title":"a","spec":"spec","touches":["src/a"],"deps":["root"]},{"id":"b","title":"b","spec":"spec","touches":["src/b"],"deps":["root"]},{"id":"goal-review","title":"review","spec":"spec","touches":["src/"],"deps":["root","a","b"]}]}`
+	for _, kind := range []string{"cross_edge", "local_edge", "joint_edges"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			addGoalText(t, s, base)
+			dep := "a/b"
+			if kind == "local_edge" {
+				dep = "a/a"
+			}
+			addGoalText(t, s, `{"id":"b","title":"B","spec":"spec","tasks":[{"id":"x","title":"x","spec":"spec","touches":["other/x"],"deps":["`+dep+`"]}]}`)
+			data := strings.Replace(base, `"touches":["src/b"],"deps":["root"]`, `"touches":["src/b"],"deps":["root","b/x"]`, 1)
+			if kind == "local_edge" {
+				// Store A/a -> B/x -> A/b, then close it with A/b -> A/a.
+				if _, err := s.UpdateGoal(ctx, []byte(data), "human"); err != nil {
+					t.Fatal(err)
+				}
+				data = strings.Replace(data, `"touches":["src/a"],"deps":["root"]`, `"touches":["src/a"],"deps":["root","b"]`, 1)
+			}
+			if kind == "joint_edges" {
+				// Both B/x -> n and n -> A/b must be written before the check.
+				data = strings.Replace(base, `"touches":["src/b"],"deps":["root"]`, `"touches":["src/b"],"deps":["root","n"]`, 1)
+				data = addUpdateTask(data, `{"id":"n","title":"n","spec":"spec","touches":["src/n"],"deps":["b/x"]}`)
+			}
+			data = strings.Replace(data, `"title":"A"`, `"title":"changed"`, 1)
+			before := goalUpdateSnapshot(t, s)
+			count, err := s.UpdateGoal(ctx, []byte(data), "human")
+			var invalid *graph.SpecError
+			if !errors.As(err, &invalid) || invalid.Rule != "cycle" || count != 0 || before != goalUpdateSnapshot(t, s) {
+				t.Fatalf("must reject %s atomically as cycle: count=%d err=%v", kind, count, err)
+			}
+		})
+	}
+}
+
 func TestTaskEdgesRebuiltOnOldDB(t *testing.T) {
 	for _, concurrent := range []bool{false, true} {
 		t.Run(fmt.Sprint(concurrent), func(t *testing.T) {

@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"path/filepath"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -35,7 +34,7 @@ func TestStoreGoalDesignRoundTrip(t *testing.T) {
 	found := false
 	for _, goal := range goals {
 		if goal.ID == "g" {
-			found = goal.Design == design && goal.Issue == 0 && goal.PR == 0 && goal.LandedCommit == ""
+			found = goal.Design == design && goal.Issue == 0
 		}
 	}
 	if !found {
@@ -79,23 +78,6 @@ func TestGoalColumnsAddedOnOldDB(t *testing.T) {
 	assertGoalCardColumns(t, s)
 }
 
-func mustGoalTasks(t *testing.T, s *Store, id string) []graph.Task {
-	tasks, err := s.Tasks(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return tasks
-}
-
-func assertReadyTask(t *testing.T, task graph.Task, beforeSeq int) {
-	if task.Status != graph.ReadyStatus || task.Attempt != 0 || task.BlockedReason != "" || task.MergedCommit != "" {
-		t.Fatalf("lifecycle: %+v", task)
-	}
-	if task.Seq <= beforeSeq || task.Title != "fix" || task.Spec != "fix spec" || !reflect.DeepEqual(task.Touches, []string{"core/store/"}) {
-		t.Fatalf("identity: %+v", task)
-	}
-}
-
 func assertLandedRejected(t *testing.T, err error) {
 	var se *graph.SpecError
 	if !errors.As(err, &se) || se.Rule != "goal_completed" {
@@ -109,7 +91,7 @@ func assertDesignUpdate(t *testing.T, s *Store, data []byte, by, design string, 
 	if err != nil || readErr != nil || got != count || goal.Design != design {
 		t.Fatalf("%s design: %+v count=%d err=%v %v", by, goal, got, err, readErr)
 	}
-	if goal.Issue != 0 || goal.PR != 0 || goal.LandedCommit != "" || goal.Title != "goal" {
+	if goal.Issue != 0 || goal.Title != "goal" {
 		t.Fatalf("card fields: %+v", goal)
 	}
 }
@@ -174,7 +156,15 @@ func assertMigratedGoal(t *testing.T, s *Store, design string, issue, pr int, la
 	if goal.Title != "K" || goal.Summary != "sum" || goal.Seq != 9 {
 		t.Fatalf("identity: %+v", goal)
 	}
-	if goal.Design != design || goal.Issue != issue || goal.PR != pr || goal.LandedCommit != landed {
+	var gotPR int
+	var gotLanded string
+	if err := s.db.QueryRow("SELECT pr, landed_commit FROM goals WHERE id='kept'").Scan(&gotPR, &gotLanded); err != nil {
+		t.Fatal(err)
+	}
+	if gotPR != pr || gotLanded != landed {
+		t.Fatalf("stored card: pr=%d landed_commit=%q; want %d %q", gotPR, gotLanded, pr, landed)
+	}
+	if goal.Design != design || goal.Issue != issue {
 		t.Fatalf("card: %+v", goal)
 	}
 }
@@ -214,7 +204,7 @@ func designGoalJSON(t *testing.T, id, design string, set bool) []byte {
 
 func assertDesign(t *testing.T, s *Store, id, design string) {
 	goal, err := s.Goal(context.Background(), id)
-	if err != nil || goal.Design != design || goal.Issue != 0 || goal.PR != 0 || goal.LandedCommit != "" {
+	if err != nil || goal.Design != design || goal.Issue != 0 {
 		t.Fatalf("%s: %+v %v", id, goal, err)
 	}
 }

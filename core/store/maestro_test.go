@@ -321,9 +321,6 @@ func TestMaestroRunQueries(t *testing.T) {
 	if _, err := s.LastSucceededMaestroRun(ctx, ref); !errors.Is(err, ErrRunNotFound) {
 		t.Fatalf("empty successful maestro query: %v", err)
 	}
-	if count, err := s.CountMaestroRuns(ctx, ref); err != nil || count != 0 {
-		t.Fatalf("empty count: %d %v", count, err)
-	}
 	if messages, err := s.OperatorMessages(ctx, ref); err != nil || len(messages) != 0 {
 		t.Fatalf("empty messages: %+v %v", messages, err)
 	}
@@ -354,22 +351,6 @@ func TestMaestroRunHistoryAndCounts(t *testing.T) {
 	runs, err := s.MaestroRuns(ctx, ref)
 	if err != nil || len(runs) != 10 || runs[0].ID != first || runs[9].ID != id {
 		t.Fatalf("maestro history: %+v %v", runs, err)
-	}
-	for _, tc := range []struct {
-		failures []graph.Failure
-		want     int
-	}{
-		{nil, 10},
-		{[]graph.Failure{graph.ProviderUnavailable, graph.ProviderRejected, graph.Interrupted}, 3},
-		{[]graph.Failure{graph.BudgetExhausted, graph.NoProgress, graph.ToolDenied, graph.InternalError}, 4},
-		{[]graph.Failure{graph.ProviderUnavailable}, 1},
-		{[]graph.Failure{graph.GateFailed}, 0},
-		{[]graph.Failure{""}, 3},
-	} {
-		count, err := s.CountMaestroRuns(ctx, ref, tc.failures...)
-		if err != nil || count != tc.want {
-			t.Fatalf("count %v: %d %v, want %d", tc.failures, count, err, tc.want)
-		}
 	}
 }
 

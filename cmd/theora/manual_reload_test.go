@@ -90,16 +90,3 @@ func TestChildReloadSignal(t *testing.T) {
 		t.Fatal("reload signal not consumed", err)
 	}
 }
-
-func TestEngineReloadAssets(t *testing.T) {
-	t.Parallel()
-	data, err := os.ReadFile("console/console.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, text := range []string{"다시 확인", "/engine/reload", "엔진이 설정·main·인증을 다시 확인합니다"} {
-		if !strings.Contains(string(data), text) {
-			t.Fatal("missing reload UI", text)
-		}
-	}
-}

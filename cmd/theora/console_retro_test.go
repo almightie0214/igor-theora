@@ -43,7 +43,6 @@ func TestConsoleRetroInbox(t *testing.T) {
 		t.Fatal(link.Inbox)
 	}
 	checkRetroChatAttachment(t, dir, s, n, source)
-	checkRetroChatWiring(t)
 }
 
 func checkRetroChatAttachment(t *testing.T, dir string, s *store.Store, n consoleRow, source string) {
@@ -254,9 +253,6 @@ func TestConsoleRetroRunNow(t *testing.T) {
 		t.Fatal("rejected request woke engine")
 	default:
 	}
-	// The UI sends the action through the JSON write boundary, even when off.
-	requireConsoleText(t, mustConsoleAsset(t, "console.js"), "if(action==='retro-run')return post('/retro/run',{})", "updateRetroStatus(data.retro)", "autosave('retro')")
-	requireConsoleText(t, mustConsoleAsset(t, "views.js"), "자가개선", "역할 미설정", "지금 한 번 실행", "data-retro=\"every\"", "data-retro=\"at\"")
 }
 
 func TestConsoleTaskRunQuery(t *testing.T) {
@@ -305,45 +301,4 @@ func TestConsoleTaskRunQuery(t *testing.T) {
 			t.Fatal(detail.Text, err)
 		}
 	})
-	js := mustConsoleAsset(t, "console.js")
-	requireConsoleText(t, js, "new URLSearchParams(location.search).get('run')", "state.selected!==key || state.runFocus", "(!url.search || taskRunLink(url) || ['/tasks','/done','/projects'].includes(url.pathname) || url.pathname.startsWith('/task/'))", "navigate(url.pathname+url.search)")
-	open := consoleTextSection(t, js, "async function openTask", "function taskFacts")
-	requireConsoleText(t, open, "if(state.runFocus){detailTab('log');$('raw').setAttribute('aria-pressed','false')", "await loadLog()")
-	load := consoleTextSection(t, js, "async function loadLog", "function drawLogRun")
-	requireConsoleText(t, load, "drawLogRun(section,run,key)", "focusTaskRun(box)", "serial!==state.logSerial")
-	focus := consoleTextSection(t, js, "function focusTaskRun", "function updateRetroStatus")
-	requireConsoleSequence(t, focus, "if(!state.runFocus)return", "$('log-run-'+state.runFocus)", "box.contains(section)", "detailTab('log')", `for(const line of section.querySelectorAll('.event[aria-expanded="false"]'))toggleEventDetail(line)`, "section.scrollIntoView({block:'center'})", "state.runFocus=''")
-	row := consoleTextSection(t, js, "function drawLogRow", "function toggleEventDetail")
-	requireConsoleText(t, row, "line.className='event'", "if(e.more)", "line.setAttribute('aria-expanded','false')", "toggleEventDetail(line)")
-	toggle := consoleTextSection(t, js, "function toggleEventDetail", "async function appendEventDetail")
-	requireConsoleSequence(t, toggle, "line.setAttribute('aria-expanded',String(expanded))", "detail.className='event-detail'", "detail.hidden=!expanded", "if(expanded)for(const seq of line.logData.seqs)appendEventDetail(line,seq)")
-	fetch := consoleTextSection(t, js, "async function appendEventDetail", "function paintEventBody")
-	requireConsoleText(t, fetch, "get(taskReadPath('/api/log/',data.key)+'&event='+seq)", "paintEventBody(part,body")
-}
-
-func checkRetroChatWiring(t *testing.T) {
-	js := mustConsoleAsset(t, "console.js")
-	paint := consoleTextSection(t, js, "function paintInbox", "\nfunction ")
-	requireConsoleSequence(t, paint,
-		"if (n.kind==='retro') return `<button class=\"inbox-item\" data-action=\"design-chat\" data-card=\"${V.esc(n.id)}\">${text}</button>`",
-		"if (n.kind==='structure') return `<button class=\"inbox-item\" data-action=\"design-chat\" data-card=\"${V.esc(n.id)}\">${text}</button>`",
-		"if (n.task)", "data-task=", "if (n.kind==='auth_paused')", "if (n.url && /^https?:")
-	for _, part := range []string{">설계 상담</button>", "issue 사본"} {
-		if strings.Contains(paint, part) {
-			t.Fatal("unexpected nested card control", part)
-		}
-	}
-	send := consoleTextSection(t, js, "async function sendAction", "\ndocument.addEventListener('click'")
-	requireConsoleSequence(t, send,
-		"if(action==='design-chat')",
-		"(n.kind==='retro'||n.kind==='structure')&&n.id===button.dataset.card",
-		"if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.')",
-		"card.kind==='retro'",
-		"post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]})",
-		"post('/design/send',{chat:0,text:`구조 검토 카드(${card.text}, T-${card.seq} 착륙)를 상담하자`})",
-		"if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.')",
-		"$('inbox').hidden=true", "navigate('/design/'+result.chat)")
-	if strings.Contains(send, "action==='retro-chat'") {
-		t.Fatal("old card action remains")
-	}
 }

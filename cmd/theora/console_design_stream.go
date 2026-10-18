@@ -55,7 +55,23 @@ func parseDesignStreamQuery(r *http.Request) (map[string]int64, error) {
 	return result, nil
 }
 
+type designStreamSource struct {
+	signals *consoleSignals
+	project string
+}
+
 func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store) {
+	source, ok := r.Context().Value(designStreamSource{}).(designStreamSource)
+	if !ok {
+		consoleJSON(w, nil, errors.New("design change source unavailable"), 503)
+		return
+	}
+	changes, remove, err := source.signals.subscribeChanges(source.project, []string{"design_chats", "design_turns", "runs", "events"})
+	if err != nil {
+		consoleJSON(w, nil, err, 503)
+		return
+	}
+	defer remove()
 	a, err := designStreamQuery(r)
 	if err != nil {
 		consoleJSON(w, nil, errors.New("invalid design stream query"), 400)
@@ -93,7 +109,15 @@ func consoleDesignStream(w http.ResponseWriter, r *http.Request, s *store.Store)
 	if !designStreamWrite(w, "snapshot", cursor, consoleRow{"chat": a.chat, "turn": a.turn, "run": a.run, "items": items}) {
 		return
 	}
-	designStreamUpdates(w, r, s, a, cursor)
+	keep := time.NewTicker(30 * time.Second)
+	defer keep.Stop()
+	feed := designStreamFeed{changes: changes, keep: keep.C,
+		read: func(after int64) (store.DesignStreamBatch, error) {
+			return s.ReadDesignStream(r.Context(), a.chat, a.turn, a.run, after)
+		},
+		terminal: func(after int64) { designStreamTerminal(w, r, s, a, after) },
+	}
+	designStreamUpdates(w, r, feed, a, cursor)
 }
 
 func designStreamTerminal(w http.ResponseWriter, r *http.Request, s *store.Store, a designStreamAddress, cursor int64) {
@@ -122,17 +146,21 @@ func designStreamTerminal(w http.ResponseWriter, r *http.Request, s *store.Store
 	designStreamWrite(w, "terminal", cursor, consoleRow{"chat": designChatRow(chat), "turns": rows, "draft": draft})
 }
 
-func designStreamUpdates(w http.ResponseWriter, r *http.Request, s *store.Store, a designStreamAddress, cursor int64) {
-	poll, keep := time.NewTicker(150*time.Millisecond), time.NewTicker(30*time.Second)
-	defer poll.Stop()
-	defer keep.Stop()
+type designStreamFeed struct {
+	changes  <-chan struct{}
+	keep     <-chan time.Time
+	read     func(int64) (store.DesignStreamBatch, error)
+	terminal func(int64)
+}
+
+func designStreamUpdates(w http.ResponseWriter, r *http.Request, feed designStreamFeed, a designStreamAddress, cursor int64) {
 	for {
-		batch, err := s.ReadDesignStream(r.Context(), a.chat, a.turn, a.run, cursor)
+		batch, err := feed.read(cursor)
 		if errors.Is(err, store.ErrDesignStreamRun) || (err == nil && !batch.Active) {
 			if batch.Latest > cursor {
 				cursor = batch.Latest
 			}
-			designStreamTerminal(w, r, s, a, cursor)
+			feed.terminal(cursor)
 			return
 		}
 		if err != nil {
@@ -147,18 +175,22 @@ func designStreamUpdates(w http.ResponseWriter, r *http.Request, s *store.Store,
 				continue
 			}
 		}
-		select {
-		case <-r.Context().Done():
+		if !feed.wait(w, r.Context()) {
 			return
-		case <-poll.C:
-		case <-keep.C:
-			control := http.NewResponseController(w)
-			_ = control.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			if _, err := fmt.Fprint(w, ": keepalive\n\n"); err != nil {
-				return
-			}
-			if control.Flush() != nil {
-				return
+		}
+	}
+}
+
+func (feed designStreamFeed) wait(w http.ResponseWriter, ctx context.Context) bool {
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case <-feed.changes:
+			return true
+		case <-feed.keep:
+			if !consoleStreamWrite(w, ": keepalive\n\n") {
+				return false
 			}
 		}
 	}

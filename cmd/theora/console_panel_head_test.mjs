@@ -7,7 +7,9 @@ for(const p of projects) {
  p.name='Panel-name-'+p.id;
  goals.push({project:p.id,id:'empty',seq:9,title:'No Tasks Goal',status:'open',done:0,total:0,summary:'No task yet'});
 }
+goals.find(g=>g.project==='A'&&g.id==='g').summary='Goal summary shown';goals.find(g=>g.project==='B'&&g.id==='g').summary='';
 await move('/projects');
+assert.equal(document.querySelector('header .release-chip'),null);
 for(const p of projects) {
  document.querySelector(`[data-project="${p.id}"]`).click();await flush();
  const panel=$('page-detail-body');
@@ -20,6 +22,9 @@ for(const p of projects) {
  const title=panel.querySelector('#project-goal-g [data-goal-open]');
  assert.equal(title.tag,'button');assert.equal(title.dataset.goalOpen,p.id+'/g/t');
  assert.match(title.textContent,/Goal/);assert.equal(title.hasAttribute('disabled'),false);
+  assert.equal(panel.querySelector('#project-goal-g small').textContent,p.id==='A'?'Goal summary shown':'g');
+  assert.doesNotMatch(panel.querySelector('#project-goal-g').textContent,/착륙|landing|landed/);
+  assert.equal(panel.querySelector('#project-goal-g .badge').classList.contains('open'),true);assert.equal(panel.querySelector('#project-goal-g').children[2].textContent,'전체 1 / 완료 0');
  title.focus();assert.equal(document.activeElement,title,'native button remains focusable');
  const empty=panel.querySelector('#project-goal-empty');
  assert.match(empty.textContent,/No Tasks Goal/);assert.equal(empty.querySelector('button'),null);
@@ -33,6 +38,7 @@ for(const p of projects) {
  document.querySelector('[data-project-tab="overview"]').click();
  assert.equal(panel.querySelector('.detail-context'),null);
  assert.equal(panel.textContent.split(p.name).length-1,1,'overview also has a single project heading');
+  assert.deepEqual(panel.querySelectorAll('.overview-values dd').map(n=>n.textContent),[p.path,p.current?'main':'—',p.path+'/.theora/config/theora.json']);
  document.querySelector('[data-project-tab="goals"]').click();
 }
 assert.equal(document.querySelector('#sidebar a[href="/ops"]'),null);
@@ -42,3 +48,13 @@ assert.doesNotMatch(js,/['"]\/?ops['"]|opsSince|ops-since|retroMetrics|\/api\/re
 const views=await readFile(new URL('console/views.js',import.meta.url),'utf8');
 assert.doesNotMatch(views,/export function retroMetrics|ops-since/);
 console.log('PASS panel heads: one project h2 on both tabs, no context row; Goal title is a focusable native button and opens the correct source Goal tab; taskless Goal is text; ops navigation/render/API client removed');
+
+{
+ const goal=goals[0];goal.issue_wait=true;goal.issue_close_failed="";goal.summary='';
+ await move('/projects');document.querySelector('[data-project="'+goal.project+'"]').click();await flush();
+ const row=$('project-goal-g');assert.ok(row);assert.match(row.textContent,/issue 없음 — 대기/);goal.issue_close_failed="issue #23을 닫지 못함";await move('/projects');document.querySelector('[data-project="'+goal.project+'"]').click();await flush();assert.match($("project-goal-g").textContent,/issue #23을 닫지 못함/);
+ assert.equal(row.querySelector('small').textContent,goal.id);
+ goal.summary='Summary shown';await move('/projects');document.querySelector('[data-project="'+goal.project+'"]').click();await flush();
+ assert.match($('project-goal-g').textContent,/Summary shown/);
+}
+console.log('PASS Goal card summary/id fallback, issue wait and failed issue close');

@@ -2,7 +2,6 @@ package briefer
 
 import (
 	"context"
-	"database/sql"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -33,17 +32,5 @@ func TestPacketHasNoLandingGoal(t *testing.T) {
 	}
 	if strings.Contains(packet, "g/t\tdone") {
 		t.Fatal("completed task rows must remain hidden")
-	}
-	db, err := sql.Open("sqlite", path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	if _, err := db.ExecContext(ctx, "UPDATE goals SET landed_commit='merged' WHERE id='g'"); err != nil {
-		t.Fatal(err)
-	}
-	packet, err = Packet(ctx, s, in)
-	if err != nil || strings.Contains(packet, "g\t") {
-		t.Fatalf("landed goal must be hidden: packet=%s err=%v", packet, err)
 	}
 }
