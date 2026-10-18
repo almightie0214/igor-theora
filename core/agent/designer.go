@@ -29,7 +29,16 @@ func (l *loop) chatBoundary(ctx context.Context) (bool, error) {
 }
 
 func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bool, error) {
-	done, err := l.executeCall(ctx, parent, call)
+	var done bool
+	var err error
+	if strings.HasPrefix(call.Name, "mcp__") && l.spec.MCP != nil {
+		err = l.emit(ToolCall, call)
+		if err == nil {
+			err = l.finishCall(call, l.spec.MCP.Call(ctx, call.Name, call.Arguments))
+		}
+	} else {
+		done, err = l.executeCall(ctx, parent, call)
+	}
 	if err != nil {
 		return done, err
 	}

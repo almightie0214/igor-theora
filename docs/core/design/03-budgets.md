@@ -12,7 +12,7 @@
 | 함수 logical lines | 60 권장 / 100 하드 |
 | 함수 cyclomatic complexity | 15 |
 | 함수 nesting depth | 4 |
-| Go 직접 서드파티 모듈 | 2 (`modernc.org/sqlite`, `golang.org/x/sys`) |
+| Go 직접 서드파티 모듈 | 3 (`modernc.org/sqlite`, `golang.org/x/sys`, `github.com/modelcontextprotocol/go-sdk`) |
 
 Go AST·줄 수 예산은 그대로다. 별도의 정적 JS 자산 예외 하나는 §2.2의 고정 elkjs 0.12.0 원본 번들이며 npm/Go 의존 상한을 늘리지 않는다.
 
@@ -29,7 +29,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 - **플랫폼 분기는 process 종료에만.** `//go:build` 또는 `runtime.GOOS` 분기는 `core/gate/process_*.go`에서 자식 프로세스 그룹 시작·종료에만 허용한다. agent의 `run` tool도 이 코드를 쓴다. 유일한 추가 예외는 `cmd/theora/lock_unix.go`·`lock_windows.go`의 pid 생존 검사(`run.lock`, §17.11의 `parent.pid`·`ui.pid`)와 `execution-control.lock`의 OS 파일 잠금(Windows `LockFileEx`, 그 밖 `flock`, 표준 `syscall`만)이다(§10; 표준 라이브러리에 플랫폼 중립 생존 검사·파일 잠금이 없다). 그 밖의 production·test 파일에서 금지다. **`_windows_test.go`·`_linux_test.go`는 금지**다. 모든 테스트는 Linux와 Windows 양쪽에서 통과해야 한다.
 - **금지 어휘.** 식별자·파일명에 `recover`, `recovery`, `resume`, `settle`, `settlement`, `receipt`, `fence`, `proof`, `replay`, `quarantine`, `preserved`, `legacy`, `compat`, `v1`, `v2`, `manager`, `helper`, `util`, `common`을 쓰지 않는다. 재기동 초기화는 `reset`이라고 부른다.
 - **interface는 소비자가 정의한다.** engine이 필요로 하는 `Provider`, `Git`, `Gate`는 engine이 정의하고 각 패키지가 구조체로 만족시킨다. 패키지 간 interface 수출 금지. 예외: `core/codex`의 `Provider`는 agent가 정의한다 (agent→codex 방향 유지). 분할한 흐름 패키지(`core/release`, 뒤의 maestro)가 engine에서 필요로 하는 `Host`는 그 패키지가 정의하고 engine이 어댑터로 만족한다. import는 `engine → <패키지>` 한 방향이다.
-- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`·§17.35-3의 `typesafe-auth.json`. 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 같은 이유로 §17.39-2의 구독 계정별 크레딧 사용 설정 `credits.json`과 §17.44의 Jev 켜기·끄기 `judge.json`도 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
+- **설정은 한 파일.** `.theora/config/theora.json` 하나. 비밀은 설정이 아니라 자격 파일이다: `<provider>-auth.json`(§17.14의 `<provider>-auth-<n>.json` 포함)과 §17.11의 `telegram.json`·§17.35-3의 `typesafe-auth.json`·`mcp.json`(MCP 서버와 토큰). 예외로 §17.14의 계정 우선순위 `accounts.json`은 실행 중 바로 적용되는 계정 목록이라 따로 둔다. 같은 이유로 §17.39-2의 구독 계정별 크레딧 사용 설정 `credits.json`과 §17.44의 Jev 켜기·끄기 `judge.json`도 따로 둔다. 환경변수는 `THEORA_LIVE`(라이브 테스트 활성) 하나만 읽는다.
 - **로그는 `log/slog` JSON** stderr 하나. 모든 로그 레코드에 `task`(있으면)·`run`(있으면, `runs.id` 정수)·`stage`(있으면) 속성을 붙인다.
 
 ### 3.3 테스트 규칙
@@ -49,7 +49,7 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 4. `core/**`에 `_windows_test.go`, `_linux_test.go`, `_darwin_test.go`가 없고, 테스트 파일에 `//go:build`가 없다.
 5. §3.2 금지 어휘가 `core/**`·`cmd/theora/**`의 식별자·파일명에 없다 (go/ast 식별자 순회, 문자열 리터럴·주석은 제외, 부분 문자열 일치, 대소문자 무시; universe scope의 builtin `recover`는 제외).
 6. `core/engine`·`core/agent`·`core/briefer`·`core/release`에 `time.Now(`·`time.Sleep(` 호출이 없다.
-7. `go.mod`의 직접 의존이 `modernc.org/sqlite`, `golang.org/x/sys`의 부분집합이다.
+7. `go.mod`의 직접 의존이 `modernc.org/sqlite`, `golang.org/x/sys`, `github.com/modelcontextprotocol/go-sdk`의 부분집합이다.
 
 ### 3.5 딸린 변경 (사용자 결정 2026-10-11)
 

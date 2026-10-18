@@ -104,6 +104,9 @@ func specTools(s Spec) []codex.ToolSpec {
 	if !s.Consult && len(s.Skills) > 0 {
 		tools = append(tools, skillSchema(s.Skills))
 	}
+	if s.MCP != nil {
+		tools = append(tools, s.MCP.Tools()...)
+	}
 	return tools
 }
 
