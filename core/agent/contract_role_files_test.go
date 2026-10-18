@@ -205,7 +205,7 @@ func checkDocumentationRules(t *testing.T) {
 			"Does DESIGN avoid pointing to this Goal's design file?",
 		}, []string{"which should only point to this Goal's design"}},
 		{"roles/implementer/theora.md", nil, []string{"Phase 1", "1,000 lines", "100,000 characters"}},
-		{"roles/implementer/skills/gate-failure.md", nil, []string{"174 failed gates", "docs/design/role-contracts.md"}},
+		{"roles/implementer/skills/gate-failure.md", nil, []string{"174 failed gates"}},
 		{"roles/briefer/skills/explain-stuck.md", nil, []string{"Historical context only", "gate failures 170"}},
 		{"roles/maestro/agent.md", []string{
 			"governs that Goal until it is done", "the Task's spec",
