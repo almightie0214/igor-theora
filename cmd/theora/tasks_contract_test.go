@@ -1,0 +1,348 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func caseGoalAddIsAllOrNothing(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	path := filepath.Join(dir, "goal.json")
+	for _, task := range []string{
+		`{"id":"Bad","title":"bad","spec":"bad","touches":["bad.txt"]}`,
+		`{"id":"t2","title":"bad","spec":"bad","touches":["bad.txt"],"deps":["missing"]}`,
+		`{"id":"t1","title":"duplicate","spec":"bad","touches":["bad.txt"]}`,
+	} {
+		writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},`+task+`]}`)
+		code, _, stderr := invoke(t, dir, "goal", "add", path)
+		goals, err := s.Goals(context.Background())
+		if code != 2 || len(goals) != 0 || err != nil {
+			t.Fatalf("invalid goal: %d %s; goals=%v err=%v", code, stderr, goals, err)
+		}
+	}
+	writeTestFile(t, path, `{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t1","title":"valid","spec":"spec","touches":["t1.txt"]},{"id":"t2","title":"second","spec":"spec","touches":["t2.txt"],"deps":["t1"]}]}`)
+	code, _, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "add", path)
+	if code != 0 {
+		t.Fatalf("valid goal: %d %s", code, stderr)
+	}
+	code, _, _ = invoke(t, dir, "goal", "add", path)
+	tasks, err := s.Tasks(context.Background(), "g")
+	if code != 1 || err != nil || len(tasks) != 3 || tasks[0].ID != "goal-review" || tasks[1].Status != graph.ReadyStatus || tasks[2].Status != graph.Pending {
+		t.Fatalf("duplicate/atomic graph: %d %v %v", code, tasks, err)
+	}
+}
+
+func caseGoalCloseMarksRemainingTasks(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	ctx := context.Background()
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"done","title":"done","spec":"spec","touches":["done.txt"]},{"id":"blocked","title":"blocked","spec":"spec","touches":["blocked.txt"]},{"id":"ready","title":"ready","spec":"spec","touches":["ready.txt"]},{"id":"pending","title":"pending","spec":"spec","touches":["pending.txt"],"deps":["blocked"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	ref := func(id string) graph.TaskRef { return graph.TaskRef{GoalID: "g", ID: id} }
+	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref("done"), graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref("blocked"), graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.AttemptStarted})
+	t.Run("running refuses atomically", func(t *testing.T) {
+		before, err := s.Tasks(ctx, "g")
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, out, stderr := invoke(t, dir, "goal", "close", "g", "replaced")
+		after, err := s.Tasks(ctx, "g")
+		if code != 1 || out != "" || !strings.Contains(stderr, "running task") || err != nil || !reflect.DeepEqual(before, after) {
+			t.Fatalf("running close: %d %q %s; after=%+v err=%v", code, out, stderr, after, err)
+		}
+	})
+	transitionTask(t, s, ref("ready"), graph.Event{Kind: graph.Reset})
+	before, err := s.Tasks(ctx, "g")
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := invoke(t, t.TempDir(), "--project", dir, "goal", "close", "g", "replaced by g2")
+	after, err := s.Tasks(ctx, "g")
+	if code != 0 || out != "Closed 4 tasks\n" || stderr != "" || err != nil || len(after) != len(before) {
+		t.Fatalf("close: %d %q %s; tasks=%+v err=%v", code, out, stderr, after, err)
+	}
+	for i, task := range before {
+		if task.Status != graph.Done {
+			task.Status, task.BlockedReason = graph.Blocked, "closed: replaced by g2"
+		}
+		if !reflect.DeepEqual(task, after[i]) {
+			t.Fatalf("task %s: %+v, want %+v", task.ID, after[i], task)
+		}
+	}
+	t.Run("status displays closed", func(t *testing.T) {
+		code, out, stderr := invoke(t, dir, "status", "g")
+		out = strings.SplitN(out, "\n", 3)[2]
+		fields := strings.Fields(out)
+		if code != 0 || len(fields) < 10 || fields[7] != "G-4" || fields[8] != "g" || fields[9] != "closed" || stderr != "" {
+			t.Fatalf("closed status: %d %q %s", code, out, stderr)
+		}
+	})
+}
+
+func caseGoalUpdateCommand(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	ref := seedTask(t, s)
+	cwd := t.TempDir()
+	path := filepath.Join(cwd, "goal.json")
+	data := `{"id":"g","title":"new goal","spec":"new goal spec","tasks":[{"id":"t","title":"new task","spec":"new task spec","touches":["t.txt"]}]}`
+	writeTestFile(t, path, data)
+	code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
+	task, err := s.Task(context.Background(), ref)
+	if code != 0 || out != "Updated 2 items\n" || stderr != "" || err != nil || task.Spec != "new task spec" || task.Title != "new task" {
+		t.Fatalf("goal update: %d %q %s; task=%+v err=%v", code, out, stderr, task, err)
+	}
+	t.Run("no-op", func(t *testing.T) {
+		code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
+		if code != 0 || out != "Updated 0 items\n" || stderr != "" {
+			t.Fatalf("no-op: %d %q %s", code, out, stderr)
+		}
+	})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+	t.Run("invalid updates", func(t *testing.T) {
+		for _, invalid := range []string{
+			strings.Replace(data, `"id":"g"`, `"id":"unknown"`, 1),
+			strings.TrimSuffix(data, "]}") + `,{"id":"added","title":"added","spec":"added","touches":["added.txt"]}]}`,
+			data[:strings.Index(data, `"tasks":`)] + `"tasks":[]}`,
+			strings.Replace(data, "new task spec", "changed done task", 1),
+			strings.Replace(data, `"title":"new task"`, `"title":"changed done title"`, 1),
+			strings.Replace(data, `"touches":["t.txt"]`, `"touches":["core/store/"]`, 1),
+			strings.Replace(data, `"title":"new task"`, `"deps":["t"],"title":"new task"`, 1),
+			`{bad json}`,
+		} {
+			writeTestFile(t, path, invalid)
+			code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
+			if code != 2 || out != "" || stderr == "" {
+				t.Fatalf("invalid update: %d %q %s", code, out, stderr)
+			}
+		}
+	})
+	t.Run("missing file", func(t *testing.T) {
+		code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "missing.json")
+		if code != 1 || out != "" || !strings.Contains(stderr, "read goal") {
+			t.Fatalf("missing file: %d %q %s", code, out, stderr)
+		}
+	})
+}
+
+func caseTaskAnswerOnlyForNeedsInput(t *testing.T) {
+	t.Parallel()
+	for _, failure := range []graph.Failure{graph.NeedsInput, graph.GateFailed} {
+		t.Run(string(failure), func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			id := seedRun(t, s, "implement", 1)
+			if err := s.FinishRun(context.Background(), id, "failed", failure, `{}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: failure, Question: "Choose?", MaxAttempts: 1})
+			code, _, stderr := invoke(t, dir, "task", "answer", "g/t", "Option A")
+			task, err := s.Task(context.Background(), ref)
+			if err != nil {
+				t.Fatal(err)
+			}
+			events, err := s.Events(context.Background(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if failure != graph.NeedsInput {
+				if code != 1 || task.Status != graph.Blocked || len(events) != 0 {
+					t.Fatalf("invalid answer accepted: %d %s %+v %v", code, stderr, task, events)
+				}
+				return
+			}
+			if code != 0 || task.Status != graph.ReadyStatus || task.Attempt != 1 || len(events) != 1 {
+				t.Fatalf("answer: %d %s %+v %v", code, stderr, task, events)
+			}
+			var payload map[string]map[string]string
+			if err := json.Unmarshal([]byte(events[0].Payload), &payload); err != nil || payload["operator_answer"]["Question"] != "Choose?" || payload["operator_answer"]["Answer"] != "Option A" {
+				t.Fatalf("operator answer schema: %s %v", events[0].Payload, err)
+			}
+		})
+	}
+}
+
+func caseTaskApproveCommand(t *testing.T) {
+	for _, deny := range []bool{false, true} {
+		t.Run(fmt.Sprint(deny), func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref, _ := telegramAsked(t, s)
+			request := newRunRequest(t, s, ref, []string{"go", "env", "GOOS"}, "check host")
+			for _, seq := range []string{"0", "-1", "bad"} {
+				if code, _, _ := invoke(t, dir, "task", "approve", "g/t", "--seq", seq); code != 2 {
+					t.Fatal("invalid seq accepted", seq, code)
+				}
+			}
+			code, out, stderr := invoke(t, dir, "task", "approve", "g/t")
+			if code != 1 || stderr != "" || out != fmt.Sprintf("seq: %d\nargv: [\"go\",\"env\",\"GOOS\"]\ncheck host\n", request.Seq) {
+				t.Fatal(code, out, stderr)
+			}
+			requests, err := s.RunRequests(context.Background(), ref)
+			if err != nil || requests[0].Approval != nil {
+				t.Fatal(requests, err)
+			}
+			args := []string{"task", "approve", "g/t", "--seq", fmt.Sprint(request.Seq)}
+			if deny {
+				args = append(args, "--deny")
+			}
+			if code, _, stderr := invoke(t, dir, args...); code != 0 {
+				t.Fatal(code, stderr)
+			}
+			requests, err = s.RunRequests(context.Background(), ref)
+			if err != nil || requests[0].Approval == nil || *requests[0].Approval == deny {
+				t.Fatal(requests, err)
+			}
+			checkTaskApproveSeq(t, s, dir, ref, args)
+		})
+	}
+}
+
+func caseTaskCommandsUseTransactionsWithoutFileLock(t *testing.T) {
+	t.Parallel()
+	for _, command := range []string{"answer", "retry"} {
+		t.Run(command, func(t *testing.T) {
+			dir, s := projectStore(t)
+			ref := seedTask(t, s)
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			id := seedRun(t, s, "implement", 1)
+			if err := s.FinishRun(context.Background(), id, "failed", graph.NeedsInput, `{}`, store.Usage{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.NeedsInput, Question: "Choose?", MaxAttempts: 1})
+			path := filepath.Join(dir, ".theora", "data", "task.lock")
+			writeTestFile(t, path, "unused\n")
+			args := []string{"task", command, "g/t"}
+			if command == "answer" {
+				args = append(args, "Option A")
+			}
+			code, _, stderr := invoke(t, dir, args...)
+			t.Run("successful transition", func(t *testing.T) {
+				task, err := s.Task(context.Background(), ref)
+				if code != 0 || stderr != "" || err != nil || task.Status != graph.ReadyStatus {
+					t.Fatalf("task command: %d %s %+v %v", code, stderr, task, err)
+				}
+			})
+			events, err := s.Events(context.Background(), id)
+			if err != nil || len(events) != 1 || !strings.Contains(events[0].Payload, `"by":"human"`) {
+				t.Fatalf("operator note: %+v %v", events, err)
+			}
+			data, err := os.ReadFile(path)
+			if err != nil || string(data) != "unused\n" {
+				t.Fatalf("unused file changed: %q %v", data, err)
+			}
+			code, _, stderr = invoke(t, dir, args...)
+			if code != 1 || !strings.Contains(stderr, "task transition not allowed") {
+				t.Fatalf("second command: %d %s", code, stderr)
+			}
+			events, err = s.Events(context.Background(), id)
+			if err != nil || len(events) != 1 {
+				t.Fatalf("refusal left a note: %+v %v", events, err)
+			}
+		})
+	}
+}
+
+func checkTaskApproveSeq(t *testing.T, s *store.Store, dir string, ref graph.TaskRef, args []string) {
+	next := newRunRequest(t, s, ref, []string{"go", "version"}, "new request")
+	if code, _, _ := invoke(t, dir, args...); code != 1 {
+		t.Fatal("old seq applied twice", code)
+	}
+	requests, err := s.RunRequests(context.Background(), ref)
+	if err != nil || requests[1].Seq != next.Seq || requests[1].Approval != nil {
+		t.Fatal(requests, err)
+	}
+}
+
+func newRunRequest(t *testing.T, s *store.Store, ref graph.TaskRef, argv []string, reason string) store.RunRequest {
+	id := seedRun(t, s, "maestro", 1)
+	ctx := context.Background()
+	if err := s.RequestRun(ctx, ref, id, argv, reason, "maestro"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, id, "succeeded", "", `{"action":"escalate","to":"human","reason":"approve command"}`, store.Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	requests, err := s.RunRequests(ctx, ref)
+	if err != nil || len(requests) == 0 {
+		t.Fatal(requests, err)
+	}
+	return requests[len(requests)-1]
+}
+
+func projectStore(t *testing.T) (string, *store.Store) {
+	dir := t.TempDir()
+	configProject(t, dir)
+	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return dir, s
+}
+
+func seedRun(t *testing.T, s *store.Store, stage string, round int) int64 {
+	id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: "t", Attempt: 1, Round: round, Stage: stage, StartedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func seedTask(t *testing.T, s *store.Store) graph.TaskRef {
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	return graph.TaskRef{GoalID: "g", ID: "t"}
+}
+
+func transitionTask(t *testing.T, s *store.Store, ref graph.TaskRef, ev graph.Event) {
+	task, err := s.Task(context.Background(), ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr, err := graph.Next(task, ev)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ApplyTransition(context.Background(), ref, tr, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeTestFile(t *testing.T, path, content string) {
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0600); err != nil {
+		t.Fatal(err)
+	}
+}

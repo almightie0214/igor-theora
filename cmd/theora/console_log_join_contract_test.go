@@ -1,0 +1,163 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+)
+
+func caseConsoleLogEventDetail(t *testing.T) {
+	t.Parallel()
+	dir, s := projectStore(t)
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"t","title":"task","spec":"spec","touches":["t.txt"]},{"id":"other","title":"other","spec":"spec","touches":["other.txt"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(context.Background(), goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	id := seedRun(t, s, "implement", 1)
+	old, newText, output := strings.Repeat("old 한😀\n", 40), strings.Repeat("new\n", 50), strings.Repeat("출력😀", 100)
+	edit, _ := json.Marshal(map[string]any{"name": "edit_file", "arguments": map[string]string{"path": "a.go", "old": old, "new": newText}})
+	result, _ := json.Marshal(map[string]string{"output": output})
+	message := strings.Repeat("message\n", 50)
+	item, _ := json.Marshal(map[string]any{"type": "message", "role": "user", "content": []any{map[string]string{"text": message}}})
+	cases := []struct {
+		kind, payload string
+		wants         []string
+	}{
+		{"tool_call", string(edit), []string{"a.go\n\n--- old\n" + old, "+++ new\n" + newText}},
+		{"tool_result", string(result), []string{output}},
+		{"tool_result", `{"argv":["git","push"],"exit_code":1,"stdout":"out","stderr":"err"}`, []string{"git push · exit 1", "stdout:\nout", "stderr:\nerr"}},
+		{"tool_result", `{"Argv":["go","test"],"ExitCode":0,"Duration":12000000000,"Stdout":"b3V0","Stderr":"ZXJy"}`, []string{"go test · exit 0 · 12s", "stdout:\nout", "stderr:\nerr"}},
+		{"model_request", `{"Model":"m","Effort":"high","CacheKey":"key","Keep":2,"Append":[{"item":` + string(item) + `},{"response":0,"index":3},{"tool_result":"call_a"},{"item":{"type":"reasoning"}}]}`, []string{"Model m · Effort high · CacheKey key", "대화 6개 (유지 2 · 추가 4)", "user:\n" + message, "[응답 #0 item 3]", "[tool_result call_a]", "reasoning"}},
+		{"model_request", `{"Items":[` + string(item) + `,{"type":"function_call"}]}`, []string{"대화 2개 (유지 0 · 추가 2)", "user:\n" + message, "function_call"}},
+	}
+	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
+	for _, tc := range cases {
+		if err := s.AppendEvent(context.Background(), id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		events, err := s.Events(context.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq := events[len(events)-1].Seq
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", seq), nil))
+		var body struct {
+			Seq        int64
+			Kind, Text string
+			Diff       *struct{ Path, Old, New string }
+		}
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &body) != nil || body.Seq != seq || body.Kind != tc.kind {
+			t.Fatal(response.Code, response.Body.String())
+		}
+		checkConsoleDiff(t, body.Diff, tc.payload == string(edit), old, newText)
+		for _, want := range tc.wants {
+			if !strings.Contains(body.Text, want) {
+				t.Fatalf("missing %q: %s", want, body.Text)
+			}
+		}
+		if strings.Contains(body.Text, "…") {
+			t.Fatal(body.Text)
+		}
+	}
+	testConsoleDetailInput(t, handler)
+	testConsoleDetailText(t)
+	testConsoleDiffLimit(t)
+}
+
+func checkConsoleDiff(t *testing.T, diff *struct{ Path, Old, New string }, edit bool, old, next string) {
+	if !edit {
+		if diff != nil {
+			t.Fatal("unexpected diff", diff)
+		}
+		return
+	}
+	if diff == nil || diff.Path != "a.go" || diff.Old != old || diff.New != next {
+		t.Fatal("edit diff", diff)
+	}
+}
+
+func testConsoleDetailInput(t *testing.T, handler http.Handler) {
+	cases := []struct {
+		path string
+		code int
+	}{
+		{"/api/log/g/other?event=1", 404},
+		{"/api/log/g/t?event=999999", 404},
+		{"/api/log/g/t?event=1&after=0", 400},
+		{"/api/log/g/t?event=1&attempt=1", 400},
+		{"/api/log/g/t?event=1&run=1", 400},
+		{"/api/log/g/t?event=abc", 400},
+		{"/api/log/g/t?event=", 400},
+		{"/api/log/g/t?event=1&event=2", 400},
+	}
+	for _, tc := range cases {
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest("GET", "http://127.0.0.1:1234"+tc.path, nil))
+		if response.Code != tc.code {
+			t.Fatal(tc.path, response.Code, response.Body.String())
+		}
+	}
+}
+
+func testConsoleDetailText(t *testing.T) {
+	response := `{"Provider":"codex","Model":"m","Account":"a","Tried":[{"Model":"old"}],"Usage":{"Input":10,"CachedInput":5,"Output":2},"Items":[{"type":"message","content":[{"text":"full\nmessage"}]},{"type":"function_call","name":"edit_file"},{"type":"reasoning","secret":"omit me"}]}`
+	text := consoleEventDetail(store.Event{Kind: "model_response", Payload: response})
+	for _, want := range []string{"codex/m@a", "Tried:", "old", "Input 10 · CachedInput 5 · Output 2", "full\nmessage", "function_call: edit_file"} {
+		if !strings.Contains(text, want) {
+			t.Fatal(text, want)
+		}
+	}
+	if strings.Contains(text, "omit me") || strings.Contains(text, "reasoning") {
+		t.Fatal(text)
+	}
+	payload, _ := json.Marshal(map[string]string{"output": strings.Repeat("😀", 200010)})
+	text = consoleEventDetail(store.Event{Kind: "tool_result", Payload: string(payload)})
+	if !utf8.ValidString(text) || !strings.HasSuffix(text, "… 10자 더 (원문 보기)") || !strings.HasPrefix(text, strings.Repeat("😀", 200000)) {
+		t.Fatal("detail truncation")
+	}
+	for _, tc := range []struct{ payload, want string }{
+		{`{"name":"write_file","arguments":{"path":"a","content":"full\ncontent"}}`, "a\n\nfull\ncontent"},
+		{`{"name":"run","arguments":"{\"argv\":[\"go\",\"test\"]}"}`, "go test"},
+		{`{"name":"read_file","arguments":{"path":"a"}}`, "{\n  \"path\": \"a\"\n}"},
+	} {
+		if got := consoleEventDetail(store.Event{Kind: "tool_call", Payload: tc.payload}); got != tc.want {
+			t.Fatal(got, tc.want)
+		}
+	}
+}
+
+func testConsoleDiffLimit(t *testing.T) {
+	for _, tc := range []struct{ old, next, wantOld, wantNew string }{
+		{strings.Repeat("😀", 199999), "가나다", strings.Repeat("😀", 199999), "가… 2자 더 (원문 보기)"},
+		{strings.Repeat("한", 200001), "😀", strings.Repeat("한", 200000) + "… 2자 더 (원문 보기)", ""},
+		{"", strings.Repeat("😀", 200001), "", strings.Repeat("😀", 200000) + "… 1자 더 (원문 보기)"},
+	} {
+		payload, _ := json.Marshal(map[string]any{"name": "edit_file", "arguments": map[string]string{"path": "a", "old": tc.old, "new": tc.next}})
+		diff := consoleEditDiff(store.Event{Kind: "tool_call", Payload: string(payload)})
+		if diff["path"] != "a" || diff["old"] != tc.wantOld || diff["new"] != tc.wantNew {
+			t.Fatal("diff truncation")
+		}
+	}
+	for _, tc := range []store.Event{
+		{Kind: "tool_result", Payload: `{"name":"edit_file","arguments":{}}`},
+		{Kind: "tool_call", Payload: `invalid`},
+		{Kind: "tool_call", Payload: `{"name":"write_file","arguments":{}}`},
+		{Kind: "tool_call", Payload: `{"name":"edit_file","arguments":"invalid"}`},
+	} {
+		if consoleEditDiff(tc) != nil {
+			t.Fatal("unexpected diff", tc)
+		}
+	}
+}

@@ -15,7 +15,7 @@ run(`
  };
  state.snapshot.execution={contract:1,generation:1000};header(state.snapshot);
 `);
-await move('/tasks?project=A&view=status');await flush();
+executionControls.A={contract:1,generation:1000,available:true,auto_start:false};await move('/tasks?project=A&view=status');await flush();
 function headers(selector,labels) {
  assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-done-sort]')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
 }
@@ -48,7 +48,7 @@ function bulkIcons(root) {
 bulkIcons($('#project-operations'));
 // Exercise the real delegated handlers and execution request ownership, including busy UI.
 const posts=[];let release;
-globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,json:async()=>({project:'A',generation:1000})};};
+globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,json:async()=>({project:'A',generation:1000,control:{contract:1,generation:1000}})};};
 for(const id of ['ready','running']) {
  const button=$(`#board tr[data-task="A/g/${id}"] [data-action="task-execution"]`);button.click();await flush();
  const pending=$(`#board tr[data-task="A/g/${id}"] [data-action="task-execution"]`);
