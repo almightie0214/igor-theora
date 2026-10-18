@@ -1,0 +1,107 @@
+## 15. 엔진 프로세스
+
+프로세스 수명은 실행 선택과 다르다. 엔진이 켜져 있어도 Task를 선택하지 않으면 대기하며, Task 종료 요청은 부모·UI 종료 요청이 아니다. 실행 의도·단계·재진입의 정본은 [§4](04-execution.md), 명령 표와 status 출력은 [§10](10-cli.md), 설정 키는 [§11](11-config.md)이다. 이 장은 그 작업을 담는 부모·자식·UI, 깨우기, 바이너리 교체와 설정 다시 읽기를 정한다.
+
+### 15.1 부모·자식과 냉기동
+
+`theora run`은 foreground 감독 부모다. 같은 바이너리를 `run --child <같은 인자>`로 띄워 기다리며 engine·Reset·attempt 재진입과 `run.lock`은 자식이 소유한다. 내부 `--child`는 사용자가 직접 실행하는 명령이 아니다. 자식은 보통의 `os/exec`로 같은 콘솔·프로세스 그룹에서 실행하고 stdin·stdout은 상속한다. stderr는 그대로 부모 stderr에 쓰면서 마지막 64 KiB를 메모리에 둔다. 부모는 실행기의 별도 그룹/Job을 만들거나 자식에게 신호를 전달하지 않는다. 터미널 Ctrl+C가 부모·자식에 함께 닿고 부모는 자식이 끝나길 기다리며 다시 띄우지 않는다 (`cmd/theora/parent.go`의 `launchChild`, `childStderr`).
+
+**냉기동 권한.** 새 지원 부모만 실행 계약을 초기화한다. 순서는 살아 있는 부모·자식 중복 확인 → `execution-control.lock`과 자식과 같은 `run.lock` 배타 획득 → 부모 재확인 → 공유 UI 지원 확인 → 자식 바이너리 지원 확인 → 필요한 백업·전환 및 실행 선택 초기화 → 부모 신원 발행이다. 잠금은 첫 자식 실행 전에 해제한다. 기존 부모나 살아 있는 자식이 있거나 pid를 확인할 수 없으면 거부한다.
+
+공유 UI 포트에 bind할 수 있으면 UI가 없는 것으로 본다. bind가 안 되면 `/run`의 200과 `Theora-Execution-Control: 1`을 확인해야 한다. 응답 없음·알 수 없는 서비스·미지원 UI는 백업·활성화·자식 실행 전에 거부하고 지원 바이너리로 UI를 다시 띄우도록 안내한다. 단순히 포트를 사용 중이라는 이유로 지원하는 UI라고 보지 않는다 (`cmd/theora/parent_ui.go`의 `checkParentUIExecution`).
+
+부모는 첫 자식·교체 자식·실패 후 자식을 시작하기 전에 실행 파일 내부 `__execution-contract` JSON의 parent·child·activate 지원을 조회한다. 조회 실패나 DB 계약 미지원이면 자식을 실행하지 않는다. `run.state.parent.execution_contract`는 부모의 지원 단계이지 DB 활성 단계가 아니다. 계약 1 자식도 살아 있는 지원 부모를 확인한다 (`cmd/theora/execution_contract.go`).
+
+계약 0 DB는 새 부모의 첫 수동 냉기동에서 `.theora/backups/execution-0-*.sqlite3`의 일관된 독립 백업 뒤 원자적으로 계약 1로 바뀐다. 백업·DB 전환 규칙은 [§5](05-storage.md)다. 계약 1 냉기동은 선택·자동시작을 비우고 generation을 올리되 요청 순서·paused·attempt·run 자료를 유지한다. `--start`는 초기화 뒤 별도 프로젝트 전체 시작 명령이다. `--until`은 전환·선택 변경 전에 안내와 exit 2로 거부한다. 남은 `runtime/halt`는 지운다. store·백업·전환 실패는 exit 1이며 자식을 띄우지 않고 자료를 남긴다. 자동 자식 교체·실패 재시도는 냉기동 초기화를 하지 않아 선택·자동시작·세대를 유지한다 (`coldParentControl`, `writeParentControl`, `selectExecutionColdStart`).
+
+`.theora/data/run.lock`은 O_EXCL 생성과 pid 기록으로 소유한다. 평소 pid는 자식이고 냉기동 제어 중에는 부모다. 이미 있으면 기록된 pid가 살아 있거나 읽을 수 없을 때 거부하며, 죽은 pid이면 stale 파일을 지우고 한 번 다시 잡는다. 종료 때 지운다. pid 재사용과 stale 파일을 동시에 지우는 경합은 이 방식의 한계다 (`cmd/theora/run.go`의 `acquireLock`).
+
+`.theora/data/execution-control.lock`은 냉기동과 계약 0 제어의 쓰기·신호·기동을 직렬화한다. 파일은 유지하고 열린 파일의 OS 배타 잠금으로 소유하며 프로세스 사망 때 OS가 해제한다. 지우고 다시 만들면 소유권이 다른 파일로 갈라질 수 있고 Windows의 열린 핸들과도 충돌하므로 삭제하지 않는다. 경합은 100 ms 간격·최대 5초의 취소 가능한 대기 후 busy다. 잠금 안에서 DB 계약을 다시 확인한다. 자식이 계속 소유하는 run.lock과 달리 이 잠금은 살아 있는 자식에 대한 제어 요청에도 쓸 수 있다 (플랫폼 예외는 §3, 구현은 `lock_unix.go`·`lock_windows.go`).
+
+**자식 시작 검사.** 저장소·하네스 계약·gate 정의·역할 context를 검사한다. gate 부재는 INFO `gate: none`으로 허용하고 head에 알려진 표지가 있으면 gate 정의 안내를 WARN으로 남긴다. 존재하지만 잘못된 gate는 exit 2다 (§6). implementer·reviewer·maestro·briefer·designer 각각 목록 provider 중 하나라도 client를 만들면 시작하며 `ErrAccountExhausted`도 통과한다. 빠진 provider는 INFO `role provider unavailable at start`이고 역할 전체에 사용할 client가 없으면 시작 실패다 (§8). `project.release_branch`는 설정 오류다.
+
+hosting은 프로젝트 브랜치에 upstream이 있고 `gh auth status`가 0일 때만 on이며 아니면 off로 시작한다. INFO `upstream: <remote>|none; hosting: on|off`를 한 번 남긴다. gh 확인은 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`로 수행한다. hosting 판정은 자식 시작 때 한 번이며 status·usage·ui·gate는 이를 요구하지 않는다. upstream 모드는 자식 안에서 캐시하고 재시작 때 다시 판정한다. 로컬 모드의 ref 초기화·게시와 checkout 전진은 [§9](09-git.md)다 (`cmd/theora/run.go`의 `assembleRunDeps`, `runHosting`, `core/engine/goal_branch.go`).
+
+### 15.2 감독·종료·재진입
+
+| 자식 종료 | 부모 동작 |
+| --- | --- |
+| 0 | 부모도 exit 0 |
+| 2 (인자·설정 오류) | 부모도 exit 2. 재시작·Maestro 질의 없음. 교체 직후 실패 검사는 아래 경계를 먼저 적용 |
+| 3 (교체 요청) | `.theora/runtime/next`가 가리키는 바이너리로 자식을 다시 시작 |
+| 그 밖 (panic·오류) | 10초 뒤 같은 바이너리로 재시도. 10분 안의 실패가 3회 모이면 부모 Maestro 질의 |
+
+next는 절대 경로이며 symlink를 해석한 실제 대상도 `.theora/runtime` 안의 파일이어야 한다. 계약 0에서 교체 바이너리가 10초 안에 0·3 이외의 코드로 실패하면 직전 바이너리로 되돌리고 WARN을 남긴다. 그 실패 경로를 다시 next로 요청하면 exit 1로 무한 교체를 막는다. 계약 1에서는 이 빠른 실패에 이전 바이너리로 돌아가지 않고 자료를 보존한 실패로 끝낸다. fallback 자식도 DB 계약 지원 검사를 통과해야 한다 (`cmd/theora/parent.go`의 `parentExit`, `replacementFailed`, `checkReplacementFailure`, `nextChildBinary`).
+
+wake 포트 점유는 같은 바이너리 재시도나 Maestro가 풀 수 없으므로 부모는 exit 1로 끝낸다. 그 밖의 반복 실패에서 부모는 `engine.MaestroOnce`를 직접 부른다. 대상 Task는 열려 있던 run 중 가장 최근 것, 없으면 전체의 가장 최근 run의 Task다. packet은 보통 Maestro packet의 Last failure 대신 `# Engine failure`에 종료 코드들·stderr 마지막 64 KiB·열린 run 목록을 넣고 같은 내용을 engine_failure note로 남긴다. 보통 도구에 종료 도구 restart가 더해진다. restart 결정은 실패 묶음을 비우고 자식을 다시 띄우며 다른 종료 결정·질의 실패는 부모 exit 1이다. 한 시간에 질의는 두 번까지이고 세 번째는 묻지 않고 exit 1이다. 질의 중 Ctrl+C는 exit 0이다. 역할의 판단·도구 제한은 [§12](12-roles.md)다 (`parentFailures`, `parentTask`, `core/engine/maestro_once.go`).
+
+프로세스 종료와 자동 교체는 engine context를 취소하여 진행 중 요청·도구 프로세스를 멈춘다. stage·백그라운드 작업·빌드를 취소하고 하나의 30초 상한 안에서 기다린 뒤 마지막 tick으로 완료 결과를 기록한다. 열린 run은 interrupted로 닫고 진행 중 Task·worktree는 다음 시작 절차에 맡긴다 (§4). 자동 교체에서는 정리가 성공해야 `ErrRestartInto{Binary}`를 반환하고 자식이 run.lock을 놓은 뒤 next를 쓰고 exit 3한다. 새 자식은 Reset과 실행 기록 기반 재진입을 한다. 부모가 attempt를 복원하거나 새 저장 상태를 만들지 않는다 (`core/engine/scheduler.go`의 `Run`, `stop`, `cmd/theora/parent.go`의 `runChild`).
+
+부모는 교체돼도 옛 바이너리로 남는다. 부모 코드 변경은 사람이 부모를 재시작해야 하며 CLI가 필요한 경우만 표시한다 (§10.5). 자식을 바꿀 수 있는 경계와 부모를 바꾸는 경계를 섞지 않기 위해서다.
+
+### 15.3 사건과 wake
+
+엔진은 시작 때 한 번 tick한 뒤 버퍼 1의 `wake chan struct{}` 또는 context 취소만 기다린다. 중복 wake는 한 비트로 합친다. stage·Maestro·빌드 등 작업은 결과를 done 채널에 넣은 직후, 엔진 store Actions는 성공한 커밋 뒤 깨운다. 주기 tick·안전망 polling은 두지 않는다. 직접 고친 git·설정은 수동 다시 확인으로 읽는다 (`core/engine/wake.go`, `scheduler.go`).
+
+시각이 정해진 일은 스스로 wake를 예약한다. provider backoff 만료, 카드별 실패 5분, Goal 설계 발행 실패 1분, 로컬 main 전진·재빌드 판정 git 오류의 종류별 1분, 최초 교체 대기 뒤 3분 상한, retroPlan의 다음 일정이다. 기한 전 다른 wake가 와도 그 재시도는 하지 않는다. retro 설정이 바뀌면 재계산하고 off면 예약하지 않는다. 예약은 worker가 아닌 Run context에 속해 엔진 종료 때 취소된다. 빌드 명령 실패는 시간 재시도가 아니라 다음 head에서만 다시 시도한다. 모든 merge 잠금 해제는 잠금을 놓은 뒤 wake하여 미룬 설계 발행·curator 시작도 다시 판정하게 한다.
+
+**프로젝트별 접속.** 계약 1 자식은 `127.0.0.1:0`에 bind하고 run.lock을 가진 채 `.theora/runtime/execution.json`에 정규화한 절대 project 경로·자식 pid·실제 address를 temp+rename으로 함께 발행하며 종료 때 정리한다. CLI·UI·Telegram·provider·quota의 wake와 UI의 엔진 재접속은 매번 대상 DB 계약과 endpoint를 확인한다. 파일은 regular file이어야 하고 경로가 목표 프로젝트와 같아야 하며 pid는 살아 있는 현재 run.lock pid, 주소는 숫자 loopback IP와 유효 포트여야 한다. 없음·오류·다른 프로젝트·stale pid·비loopback이면 접속하지 않으며 7471이나 시작 프로젝트로 대신 보내지 않는다. 내부 테스트 주소 주입만 따로 있으며 공개 wake 주소 플래그는 없다 (`cmd/theora/execution_endpoint.go`).
+
+접속 한 건은 읽으라는 wake 한 번이다. 커밋된 일반 쓰기 뒤 단발 접속 실패는 명령을 실패로 되돌리지 않는다. 실행 선택 명령은 의도 저장 뒤 wake 오류를 접수 여부와 함께 알린다 (§10.1). UI가 유지하는 지속 연결은 엔진 접속·해제 확인용이다. tick마다 바이트를 보내지 않으며 UI는 받은 tick 바이트도 버린다. 자식은 연결마다 읽기를 두고 EOF·오류 때 닫아 목록에서 빼고, 종료 때 지속 연결을 닫고 읽기를 join한다. 포트 사용 중에는 실제 포트 번호로 종료 안내와 exit 1이다 (`cmd/theora/wake.go`, `console_events.go`).
+
+**화면 변경 신호.** wake는 DB 전달이나 화면 변경 payload가 아니다. 공유 UI는 별도 `127.0.0.1:0` TCP 포트를 열고 홈 `.theora/ui-changes.addr`에 실제 주소를 0600 temp+rename으로 쓴다. 각 theora 프로세스는 Store 커밋 뒤 `{"project":"<절대 경로>","tables":["tasks"]}` 한 줄(64 KiB 이하)을 보내고 UI 자기 쓰기는 허브로 바로 들어간다. tables는 그 커밋이 바꾼 표 이름 목록이며 projects·run.state·inbox.hidden·login은 특수 이름이다. 주소 없음·접속 실패·잘못된 줄은 명령 결과를 바꾸지 않는다. 종료 때 자기 주소인 경우만 주소 파일을 지운다. UI는 허브에서 출처별 화면 변경으로 바꾸고 엔진 접속·해제는 해당 출처 run.state 변경과 engine 사건으로만 알린다. 브라우저 SSE·행 push·재접속의 정본은 [§18](18-console.md)이다 (`cmd/theora/change_hub.go`, `core/store/changes.go`).
+
+### 15.4 재빌드와 교체 시점
+
+자동 재빌드는 실행 바이너리 revision이 프로젝트 저장소에 있을 때만 켠다. revision은 실행 파일 옆 `<binary>.revision`의 첫 줄(40자 head)을 둘째 줄 `<크기> <mtime UnixNano>`가 지금 바이너리 stat과 일치할 때만 사용하고 아니면 내장 VCS 표시를 사용한다. 둘 다 없거나 프로젝트에 없는 revision이면 INFO 후 꺼진다. 바이너리 전체를 해시하지 않는 것은 상태 조회마다 큰 실행 파일을 읽지 않기 위해서다 (`core/engine/rebuild.go`의 `BinaryRevision`, `BinaryRevisionOf`, `initRebuild`).
+
+판정 head는 Task base·병합과 같은 goalHead다. upstream이면 remote-tracking `<remote>/<project.branch>`, 없으면 `refs/theora/<branch>`다 (§9). 재빌드 판정 자체는 fetch하지 않는다. upstream 모드의 로컬 main에만 있는 commit은 빌드 대상이 아니다. head 조회 실패·빈 head면 그 tick은 판정하지 않는다. head가 바뀌면 마지막 빌드 시도 revision(초기에는 자식 revision)과 비교한다.
+- head가 그 revision의 엄격한 조상이면 건너뛰며 `rebuild skipped: head is not a descendant` WARN을 같은 head에 한 번 남긴다.
+- 자손이거나 서로 갈라졌으면 `core`·`cmd/theora`·`go.mod`·`go.sum` diff로 빌드 대상 변경을 본다. docs만 바뀌었으면 빌드하지 않는다. 갈라진 head로 빌드를 시작할 때 INFO `rebuild from diverged revision`을 남긴다.
+- 빌드 시작 때 마지막 시도 revision을 head로 바꾸고 건너뜀 기록을 비운다. 명령 실패 head를 같은 자식이 반복 빌드하지 않는다. git 조회·diff 오류는 §15.3의 예약 재시도다.
+
+빌드 job 하나가 tick mutex 밖에서 다음 절차를 수행한다. 빌드 중에도 기존 완료 수집·병합·Maestro action·admission은 계속된다.
+1. 판정 head의 detached `.theora/worktrees/build`를 만들고 `.theora/runtime/theora-<head 12자><실행 파일 확장자>`를 산출 경로로 정한다.
+2. 기존 `<binary>.revision`을 지우고 프로젝트 실행기(§6의 환경·프로세스 경계)로 `go build -o <binary> -buildvcs=false ./cmd/theora`와 `<binary> version`을 모두 exit 0으로 확인한다. 두 명령은 10분 context를 공유한다.
+3. 실제 산출 경로가 runtime 안인지 검사하고 head와 stat의 두 줄 revision 파일을 temp+rename으로 쓴다. revision 쓰기 실패도 빌드 실패다. 빌드 worktree를 정리한다.
+4. 성공을 수집하면 바이너리·head·최초 대기 시각을 메모리에 두고 INFO `rebuild ready; waiting`(head, 기다리는 run id 목록)으로 교체 대기에 든다. 실패는 WARN이며 계속 운영한다.
+
+**교체 대기.** 대기 중 새 attempt·재기동 재진입 attempt·Maestro·Goal review·brief·retro·승인 명령의 시작은 보류한다. 이미 시작한 attempt의 capture→gate→review→merge와 fix round는 계속한다. 설계 턴은 사용자가 기다리는 대화이므로 대기 중에도 시작한다. card sync·curator 확인은 switching 분기 앞에서 계속한다. 각 tick은 새 설계 run 시작보다 교체를 먼저 판정한다 (`core/engine/scheduler.go`).
+
+안전 교체는 store의 running 행이 아니라 추적하는 작업 상태로 판정한다. 모든 attempt가 **열린 implement** 안에 있고, 그 run이 continued_from 없는 round 1이거나 model_request를 하나 이상 남겨야 한다. stage를 닫고 다음 run을 열기 전의 틈도 안전하지 않다. 이 조건과 함께 Maestro·승인 명령 실행·Goal review·brief·설계자·retro·card sync가 없어야 한다(curator는 기다리지 않음). 빌드 중이 아니고 마지막 빌드 시도 뒤의 판정 head에 처리 안 한 빌드 대상 변경도 없어야 한다. 안전한 snapshot을 stage mutex 아래 유지하여 판정과 취소 사이에 capture가 시작하지 않게 한다. implement는 대화를 이어 갈 수 있지만 그 밖의 stage를 끊으면 같은 검사를 다시 해야 하므로 이 경계에서 교체한다 (`canSwitchAttempt`, `readWorkersActive`, `switchAttempts`).
+
+대기 중 head에 빌드 대상 변경이 더 생기면 새 head를 빌드하고 대기는 유지한다. 성공하면 들고 있는 바이너리를 바꾸고, 실패하면 마지막 성공 바이너리를 유지한다. 실패한 head도 마지막 시도로 세므로 옛 성공 바이너리로 교체할 수 있다. 새 자식은 자기 revision 기준으로 다시 판정한다. 빌드 경로를 바꾸지 않은 head 이동은 빌드하지 않는다.
+
+최초 대기 시각부터 **3분**이면 작업 상태·빌드 중 여부와 무관하게 WARN 후 교체를 결정한다. 다음 빌드나 설계 run이 deadline을 늘리지 않는다. 이 3분은 결정까지이며 뒤에 작업 정리(최대 30초)와 자식 기동 시간이 더해진다. 정상 대기 중에는 완료·구현 첫 요청 등 사건과 상한 예약으로 다시 판정하고 주기 tick을 기다리지 않는다. Ctrl+C·엔진 끄기는 교체 대신 종료한다. 교체 결정은 메모리만 사용하며 next·run.state는 이를 대신하는 실행 권한이 아니다.
+
+### 15.5 설정 다시 읽기와 수동 확인
+
+Tick 첫머리는 수동 Reload 요청을 한 번 소비하여 upstream fetch(로컬 모드는 따라잡기)를 한 뒤 설정을 다시 읽는다. fetch 실패는 WARN `engine reload fetch failed`이며 나머지 확인은 계속한다. 이 두 동작은 tick mutex를 잡기 전이다. 설정·catalog 조회 동안 Actions가 같은 mutex를 기다리지 않게 하되 tick 자체의 완료 수집·admission은 조회 뒤 진행한다 (`core/engine/scheduler.go`).
+
+`cmd/theora/settings_reload.go`는 파일을 한 번 읽고 그 바이트의 sha256으로 마지막 버전을 비교한다. 첫 tick은 시작과 같은 파일도 검증한다. 같은 hash면 아무것도 하지 않고, 다르면 parse 전에 hash를 기억하므로 같은 잘못된 파일의 오류는 한 번만 낸다. 읽기 실패는 hash를 바꾸지 않아 다음 wake 때 다시 읽는다. 역할 해석은 시작과 같은 catalog/context 계산을 쓰되 시작의 client 가용성 검사는 다시 하지 않는다.
+
+적용 단위는 `Settings{Roles, Retro, Limits, RunAllow}`이며 Limits에는 `tools.run_timeout`도 들어간다. 빈 Briefer·Designer는 Maestro로 채우고 설정 검증 뒤 mutex 아래 slice를 통째 바꾼다. 오류면 WARN `settings reload rejected`로 현재 값을 유지하며 종료 중 취소 오류는 로그를 남기지 않는다. 바뀐 묶음만 INFO `settings reloaded`의 roles·limits·run_allow·retro 목록에 남긴다. project·judge가 시작 값과 다르면 WARN `settings change needs restart`(key)이며 그 값은 바꾸지 않고 다른 묶음을 적용한다. 키별 적용 시점은 §11이다 (`core/engine/settings.go`).
+
+열린 run은 시작 snapshot의 모델·fallback·예산·run_allow로 끝난다. 이후 여는 run은 같은 attempt를 잇는 run이라도 새 값을 쓴다. max_parallel_tasks·shared_paths는 다음 admission부터이며 낮춰도 도는 Task를 멈추지 않는다. 실패·fix 한도는 그 판정 때, backoff는 다음 계산 때, retro 일정은 새 설정으로 계산한다. packet은 다음 생성 때 새 run_allow를 쓰지만 복원한 대화에는 옛 목록이 남을 수 있다. 실제 호출 허용은 새 run의 목록으로 검사하므로 좁힌 권한 밖 호출은 tool_denied로 모델에 보인다. 설정 변경만으로 자식 재시작·교체나 auth pause 해제는 하지 않는다. 인증 대기 해제 조건은 §8이다.
+
+설정 저장·CLI 로그인 등은 성공 뒤 대상 wake를 보내므로 다음 tick에서 반영한다. 직접 파일·git을 고쳤으면 `POST /engine/reload`의 **다시 확인**을 쓴다. 엔진이 꺼져 있으면 409이며, 켜져 있으면 `runtime/reload` 파일을 쓰고 대상 wake 후 200이다. 자식은 파일을 지우고 Reload를 요청한다. 다음 tick은 fetch 뒤 평소의 설정·main·재빌드·인증을 확인한다. 사용량 조회는 별도 quota 신호이므로 다시 확인에 섞지 않는다 (`cmd/theora/console_lifecycle.go`, `child_signals.go`).
+
+### 15.6 관찰 상태와 UI 수명
+
+`.theora/data/run.state`는 temp+rename으로 쓰는 관찰 JSON이다. engine 판단은 이 파일을 읽지 않는다. 자식 전체 쓰기는 writer_pid·binary_revision·auth_paused·push_failed·last_restart·touch_waits와 선택 rebuild·local_main_diverged·judge_unauthorized를 기록한다. 부모의 parent snapshot은 자식 쓰기에도 유지한다. 부모는 parent에 pid·binary_revision·execution_contract·restarts·last_exit와 종료 관찰을 쓴다. 성공 쓰기는 화면 변경 허브에 run.state를 알린다 (`core/engine/run_state.go`, `cmd/theora/state.go`).
+
+빌드 생성 시 rebuild는 `{stage:"building",head,at}`, 성공 수집은 `{stage:"ready",head,at,deadline}`이다. deadline은 최초 대기+3분이다. 실패 때 들고 있는 바이너리가 있으면 그 head와 같은 deadline의 ready, 없으면 `{stage:"failed",head,at,error}`(한 줄·최대 200자)다. 꺼짐·변경 없음·head 건너뜀·조회 경고는 빌드 상태를 새로 쓰지 않는다. 새 자식의 첫 전체 쓰기는 rebuild 없이 시작한다. judge_unauthorized만 지우는 쓰기나 부모가 parent만 바꾸는 쓰기는 writer_pid를 바꾸지 않는다. 콘솔은 살아 있는 자식 pid와 writer_pid가 같고 재시작 중이 아닐 때만 rebuild·next_ready를 현재 자식의 관찰로 사용한다. CLI의 상태 표시 필터는 §10.5다.
+
+부모 Maestro 질의는 죽은 자식의 관찰 snapshot을 Deps로 전달하고 binary_revision·auth_paused·push_failed를 유지한다. `MaestroOnce`는 비결정 오류를 반환할 때도 last_restart.at·reason에 실패 종류·사유를 남긴다. 자동 교체의 last_restart.reason은 `rebuild: <head>`다. 부모 감독 종료 직전에는 parent.stopped_at을 RFC3339Nano UTC, stop_reason을 user(취소·stop)·maestro(재시작 아닌 결정)·port(포트 점유)·exit(나머지)로 쓴다. 새 감독 시작은 종료 관찰을 비우고, 반환 때 parent.pid가 자기 pid인 경우만 0으로 바꾼다. 이 값의 알림 사용은 [§19](19-notify.md)다.
+
+**UI는 엔진과 별개 프로세스다.** 공유 `127.0.0.1:7470`의 HTTP·Telegram은 엔진 교체·정지 중에도 남는다. 부모는 기동 때 살아 있는 UI가 없으면 UI 하나를 띄우고 Wait만 하며 감독 재시작은 하지 않는다. 실패는 WARN 뒤 엔진을 계속한다. UI가 먼저 끝나도 엔진은 계속 돈다. pid는 시작 프로젝트의 `runtime/ui.pid`에 쓰고 종료 때 자기 pid인 경우만 지운다 (`parent_ui.go`, `ui_lifecycle.go`).
+
+엔진 상태는 parent.pid 또는 run.lock의 자식 pid가 살아 있으면 running, 부모만 있으면 restarting, 둘 다 없으면 stopped다. 자식만 확인하는 텍스트 `/run`과 구별한다. `POST /engine/stop`은 부모만 살아 있어도 받으며 둘 다 꺼졌으면 409다. runtime/stop을 쓰고 wake하면 자식은 context를 취소하고 부모는 다음 자식 시작 전마다 stop을 소비해 exit 0한다. 부모는 시작 시 자기 시작 시각보다 오래된 stop만 지워 기동 직후의 종료 요청을 잃지 않는다 (`parent_signals.go`, `console_snapshot.go`, `console_lifecycle.go`).
+
+UI 자동 교체는 run.state 변경 알림을 구독해 시작 때 한 번과 변경 때 검사한다. next_ready는 지금 자식의 관찰이고 next 바이너리 옆 revision이 자식 revision과 같으며 UI revision이 그 조상이고 서로 다를 때만 참이다. 같은 자식 pid에서 next_ready를 처음 본 뒤 15초(부모의 10초 빠른 실패 구간을 넘김)를 기다리고, 그 만료를 예약해 다시 검사한다. pid 변경·거짓이면 대기를 다시 센다. 교체 가능하면 next의 ui를 띄우는 exit 경로를 쓴다. 수동 `POST /ui/restart`는 next를 읽을 수 있으면 next, 아니면 자기 바이너리로 다시 띄운다. 두 요청이 겹치면 exit 채널에서 먼저 접수된 하나만 처리한다. 교체 직전 SSE ui 사건을 보내고 최대 1초 뒤 HTTP·SSE·로그인·Telegram을 정리하여 새 UI를 시작한다. HTTP 종료 대기는 5초이고 실패하면 서버를 닫으며, 정상 정리를 마친 경우에만 새 UI를 띄운다. 브라우저 다시 열기와 작성 보존은 §18·[§20](20-design-chat.md)이다 (`ui_lifecycle.go`의 `consoleUIExitWait`, `consoleUIUpdate.ready`, `console_lifecycle.go`).
+
+`theora ui stop`은 ui.pid의 살아 있는 프로세스에 `POST /ui/stop`을 보낸다. 연결 거부·non-2xx에는 kill 없이 실패하고, 연결 후 응답 timeout 또는 2xx 뒤에도 5초 안에 끝나지 않을 때만 pid를 kill한다. pid 파일은 자기 대상으로 확인한 값일 때만 지운다 (`cmd/theora/ui_stop.go`).
+
+### 15.7 계약 0 DB의 제어 경계
+
+전환 전 DB의 구 부모 아래 자식만 계약 0을 유지한다. 이 경로는 `controlRun`·고정 `127.0.0.1:7471` wake·`POST /run/control`을 쓰며 새 부모 냉기동으로 §15.1의 백업·계약 1 전환을 한다. 자동 자식 교체는 전환 권한이 아니다. 계약 0의 CLI `start`는 running, 대상이 있으면 until+target, `stop`은 draining, `stop --now`는 stopped 저장 뒤 runtime/halt와 wake다. start는 until·draining도 취소한다. CLI 제어에는 살아 있는 자식이 필요하고, 성공은 `실행 상태: 정지|실행 중|여기까지 실행 중 (<target>)|종료 중` 한 줄이다. 인자 오류는 2, 엔진 꺼짐·target 없음/끝남·긴급종료 timeout은 1이다. halt를 소비한 자식은 실행을 취소·정리한 뒤 자기 바이너리로 exit 3 교체를 요청하며 CLI는 최대 60초 안에 pid 변경·엔진 재시작 완료·stopped를 확인한다. runtime 밖 바이너리면 자식은 WARN과 exit 1이다. 계약 0 부모는 첫 자식 전에 한 번만 초기 상태를 쓴다(기본 stopped, --start running, --until until; 둘 다 또는 잘못된 target은 exit 2). 부모 안의 재기동은 이를 다시 쓰지 않는다. 계약 1 DB의 옛 `/run/control`은 쓰기·기동 전 409로 거부한다. 제어 파일 잠금은 §15.1을 공유하고, 계약 0의 admission·범위·drain은 §4를 따른다 (`cmd/theora/run_control.go`, `execution_contract.go`, `child_signals.go`).
