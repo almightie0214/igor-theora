@@ -1,0 +1,46 @@
+# 테스트 계약 목록
+
+## 규칙
+
+계약은 한 문장으로 적을 수 있고 DESIGN 절 번호가 있는 외부 관찰 약속이다. 거부·충돌·사이클 같은 실패 입력의 약속도 계약이다. 오류 문구·필드 유무·내부 상태 전이 순서·같은 경로의 다른 입력 같은 구현 분기는 계약이 아니다.
+
+패키지별로 `계약 이름 — 한 문장 — DESIGN §n`을 적고 `Test<계약 이름>` top-level 테스트 하나로 검사한다. 입력 변형은 그 테스트 안의 표 한 줄이다. 이 목록에 없는 테스트는 보호 대상이 아니며 그 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용한다.
+
+DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·provider의 엔진·명령 계약, 지정 다섯 파일의 실제 실행 스모크)을 따른다. 테스트 토큰 줄 상한과 `os/exec` 허용 파일 목록은 `core/policy/tests_test.go`가 고정한다. 정리 Task는 자기 패키지 상한·목록을 측정값으로 내린다. 상한 증가는 같은 diff의 계약 추가와 그 이름의 테스트를 리뷰가 확인할 때만 허용한다. 허용 목록은 기존 항목을 삭제하거나 같은 패키지의 지정 최종 파일로 교체만 하며 다섯 파일 밖으로 늘리지 않는다.
+
+현재는 test-rules가 세운 목록의 뼈대다. 아래 빈 절의 계약은 후속 contract-list Task가 작성한다.
+
+## core/agent
+
+## core/briefer
+
+## core/claude
+
+## core/codex
+
+## core/config
+
+## core/engine
+
+## core/gate
+
+## core/gitops
+
+## core/graph
+
+## core/policy
+
+- TestLineCeiling — `core/**`·`cmd/**`의 테스트 토큰 줄은 패키지별·합계 상한 이하이고 같은 범위 제품 줄과 별도로 측정된다. — DESIGN §3.3·§3.4-8
+- ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import한다. — DESIGN §3.3·§3.4-9
+
+## core/release
+
+## core/store
+
+## cmd/affected
+
+## cmd/gatetest
+
+## cmd/structurecheck
+
+## cmd/theora

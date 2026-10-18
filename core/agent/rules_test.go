@@ -242,6 +242,11 @@ func TestRuleTestDeleted(t *testing.T) {
 			if note.Rule != "test_deleted" || note.Detail != tc.path || !reflect.DeepEqual(note.Names, tc.names) || !strings.Contains(texts[0], tc.path) {
 				t.Fatalf("note=%+v text=%v", note, texts)
 			}
+			for _, text := range []string{"TESTS.md에 있는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다", "목록에 없는 테스트는 복원하지 않는다."} {
+				if !strings.Contains(texts[0], text) {
+					t.Fatalf("missing deletion rule %q: %v", text, texts)
+				}
+			}
 			for _, name := range tc.names {
 				if !strings.Contains(texts[0], name) {
 					t.Fatalf("missing name %s: %v", name, texts)

@@ -223,7 +223,8 @@ func TestRoleContractNoticeContent(t *testing.T) {
 		"outside.txt은 이 Task의 변경 허용 경로 밖이다", "a_test.go에서 TestA이 사라졌다 (이름 변경 포함)",
 		"DESIGN §3.5의 딸린 변경이면 submit의 adjacent에 file·rule(1·2a·2b)·reason을 적어라. 아니면 되돌려라.",
 		"허용 경로 안에서 풀 수 없으면 그 이유를 submit.summary에 남기고 범위를 넓히지 마라.",
-		"요구가 없으면 복원하고, 있으면 submit.summary에 그 Task 문장을 적어라.",
+		"TESTS.md에 있는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다",
+		"목록에 없는 테스트는 복원하지 않는다.",
 	} {
 		if !strings.Contains(texts[0], word) {
 			t.Errorf("generated direction check missing %q: %s", word, texts[0])

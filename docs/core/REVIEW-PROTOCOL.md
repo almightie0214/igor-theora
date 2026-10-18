@@ -49,12 +49,13 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - **엔진 gate 증거**는 packet의 gate run에 기록된 candidate commit과 결과로 head를 대조한다. 사람 쪽 revision 줄 규칙으로 이를 대체하지 않는다.
 - Goal review run은 이미 main에 들어간 Task들의 병합 범위와 현재 파일을 리뷰하며 새 gate·merge를 실행하지 않는다 (task-to-main §4). 이것은 실행해야 할 gate의 생략이나 통과 증거가 아니다. Task 후보 gate와 필요한 병합 tree gate는 그대로 필수이며, 그 결과를 현재 main 전체에 실행한 gate 증거로 대신 쓰지 않는다. Goal review verdict에는 새 gate가 없는 run이라는 점과 입력의 현재 main head·Task별 범위 출처를 적는다. Task 리뷰에서 요구되는 검사 원문의 누락·실패·head 불일치는 위 증거 규칙을 따른다. Goal review packet은 성공한 Task merge run의 범위를 제공하며, 새 gate 결과나 각 Task의 gate 원문을 다시 요구하는 단계가 아니다. `limits.land_gate`는 값과 무관하게 설정 오류이며 착륙 gate·설정에 따른 skipped 예외는 없다 (DESIGN §11).
 
-Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제로 있는지 확인한다 (Goal 리뷰는 Task 세부 리뷰를 반복하지 않고 목적·설계 대비 누락과 Task 간 정합성을 본다). 실행할 수 있으면 `go test ./<pkg>/ -run '<TestName>' -count=1 -v`, 아니면 소스에서 확인한다. 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
+Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제로 있고 그 계약 이름이 `docs/core/TESTS.md`에도 있는지 확인한다 (Goal 리뷰는 Task 세부 리뷰를 반복하지 않고 목적·설계 대비 누락과 Task 간 정합성을 본다). 실행할 수 있으면 `go test ./<pkg>/ -run '<TestName>' -count=1 -v`, 아니면 소스에서 확인한다. 테스트나 TESTS.md 계약 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
 
 ## 3. 범위 검사
 
 - Task의 `allowed`가 비어 있지 않으면 `# Changes outside allowed paths`가 범위 판정의 목록이다. `diff --stat`의 모든 파일과 대조한다. `allowed`가 없거나 빈 목록이면 spec 산문의 **변경 허용 경로**로 판정한다. `# Changes outside declared touches`는 스케줄 선언과의 차이를 알리는 정보일 뿐이며 `touches`를 허용 경로 대신 쓰지 않는다.
-- 허용 경로 밖 파일은 blocking이다. 예외는 spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경인 경우뿐이다. spec이 문서 동기화를 허용한 DESIGN·TASKS 수정은 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 이유를 확인한다. §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 submit `adjacent`의 파일별 `file`·`rule`(`1`·`2a`·`2b`)·`reason`(packet에 표시)이 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback 등)에 걸리면 blocking이다.
+- 허용 경로 밖 파일은 blocking이다. 예외는 spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경인 경우뿐이다. spec이 문서 동기화를 허용한 DESIGN·TASKS 수정은 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 이유를 확인한다. §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 submit `adjacent`의 파일별 `file`·`rule`(`1`·`2a`·`2b`)·`reason`(packet에 표시)이 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, TESTS.md 계약을 검사하는 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback 등)에 걸리면 blocking이다.
+- `docs/core/TESTS.md`에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다.
 - `allowed`가 있으면 packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조를 읽는다. `other`는 §3.5가 덮지 않는다. `same-dir`는 rule `2a`·`2b`만, `test`는 `1`·`2a`만 해당하며 `2a` 테스트에는 같은 디렉터리의 `2a` production 항목이 있어야 한다. 기계 대조가 맞아도 reviewer는 내용(1은 준비 부분만인지, 2a 회귀 테스트는 수정 없이 실패하는지, 2b는 선언뿐인지)을 검토한다. `allowed`가 비었으면 기계 대조 없이 `# Adjacent changes`에 실린 항목을 산문 spec과 §3.5로 판정한다.
 - 열린 Goal spec의 허용 경로가 `docs/core/DESIGN.md`의 §N 문장이면 분할 뒤에는 §N을 담은 `docs/core/design/` 파일을 뜻한다. 기존 touches(`docs/core/DESIGN.md`)는 새 파일을 덮지 않으며, 동시 수정은 §17.32의 충돌 round가 푼다.
 - 열린 spec의 "§3.1 상한 기록" 요구는 `theora.budget.json`의 해당 값을 측정값으로 갱신하는 것으로 읽는다 (이력은 git log에 남긴다).
@@ -76,7 +77,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - **재기동.** 실행 중 중단·재시작 뒤의 상태: `running`으로 남은 run, 메모리에만 있던 답·대기·비교 집합, 남은 worktree. §4.6 reset과 §17.2 재진입이 그것을 닫거나 잇는가.
 - **운영과의 동거.** 테스트·gate가 같은 머신에서 도는 운영 엔진의 자원을 건드리는가: 고정 포트(UI 7470), 실제 `.theora/data`·`config`·`runtime`, 사용자 홈의 자격 파일, 실제 provider·`gh`·네트워크(§3.3: `THEORA_LIVE` 밖에서는 network 없음).
 - **UI.** `cmd/theora/console/`를 바꾸는 diff는 [UI 디자인 표준](ui-design-standard.md)(모양)과 [UI/UX 원칙](uiux-principles.md)(동작)으로 읽는다. 표준 §10 금지 목록 위반, 토큰 밖 색·치수·굵기, 원칙의 '하지 말 것'에 해당하는 변경은 blocking이다. 기존 셀에 새 기능을 덧붙여 행 높이·열 폭·위계를 깨는 변경도 blocking이다. UI 기준은 설계·구현·리뷰가 따르는 지침이다. gate는 콘솔 화면의 UI 기준 세부(스타일·크기)를 전수 검사하지 않으며, 테스트는 동작을 본다. 리뷰어는 기준 위반을 diff에서 지적할 수 있지만, 전수 브라우저 검사를 요구하지 않는다.
-- **테스트 품질.** 테스트가 실제 요구를 검증하는가, 아니면 구현을 반복 기술하는가. 실패해야 하는 입력(사이클, 중복 id, 거부되어야 할 경로, conflict)이 있는가. fake가 production 코드 경로를 우회하는가. 전체 테스트 시간 상한(§3.3)을 깎아 먹는 대기가 있는가.
+- **테스트 품질.** 테스트가 실제 요구를 검증하는가, 아니면 구현을 반복 기술하는가. 실패해야 하는 입력(사이클, 중복 id, 거부되어야 할 경로, conflict)이 있는가. fake가 production 코드 경로를 우회하는가. 전체 테스트 시간 상한(§3.3)을 깎아 먹는 대기가 있는가. 새 테스트가 TESTS.md 계약 없이 구현 분기를 검사하면 blocking이다. 계약 하나에 top-level 테스트 하나이며 입력 변형은 그 안의 표로 둔다. `core/policy/tests_test.go`의 상한을 올리는 diff는 같은 diff에 TESTS.md 계약 추가와 그 이름의 테스트가 있는지 확인하고 없으면 blocking이다. `os/exec` 허용 목록은 DESIGN §3.3의 다섯 최종 파일 밖으로 늘리면 blocking이다 (기존 목록의 축소·같은 패키지의 지정 최종 파일로 교체만 허용).
 - **예산.** 파일·함수가 권장 상한을 넘으면 PR 설명에 사유가 있는가. 상한을 올린 PR은 측정 근거와 이전 값을 §3.1에 남겼는가. "분할만 하고 책임은 그대로"인 기계적 쪼개기는 사람이 잡는다.
 - **단순화 위반.** DESIGN §1.2에서 "없음"으로 적은 것(별도 정산 상태, conflict 자동 복구, 전역 reservation, Room·Plugin)과 §1.3에서 미룬 것이 다른 이름으로 들어와 있는가. interface·추상화·설정 키가 설계에 없는데 추가됐는가.
 - **설계 리뷰.** 새 문장이 코드·다른 절과 모순되지 않는가. 바뀌는 문장의 목록이 실제로 바뀐 곳과 같은가. 숫자(상한, 길이, 시간)가 측정이나 결정에 근거하는가. 다음 넷을 반드시 묻는다:

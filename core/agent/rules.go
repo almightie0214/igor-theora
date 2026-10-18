@@ -66,7 +66,7 @@ func (r *ruleState) after(spec Spec, root *os.Root, path, name string, before ma
 	slices.Sort(names)
 	r.deleted = true
 	r.notes = append(r.notes, ruleNotice{Rule: "test_deleted", Detail: rel, Names: names})
-	r.texts = append(r.texts, fmt.Sprintf("%s에서 %s이 사라졌다 (이름 변경 포함). 기존 테스트 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 요구가 없으면 복원하고, 있으면 submit.summary에 그 Task 문장을 적어라.", rel, strings.Join(names, ", ")))
+	r.texts = append(r.texts, fmt.Sprintf("%s에서 %s이 사라졌다 (이름 변경 포함). TESTS.md에 있는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 목록에 없는 테스트는 복원하지 않는다.", rel, strings.Join(names, ", ")))
 }
 
 // A nil set means an unreadable or temporarily invalid Go file, not no tests.

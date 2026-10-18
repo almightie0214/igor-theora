@@ -52,7 +52,7 @@ loop:
 
 절대 경로, `..` 포함, symlink를 거쳐 기준 디렉터리 밖으로 나가는 경로, `.git/`·`.theora/` 아래는 `tool_denied`로 거부하고 모델에게 거부 이유를 돌려준다 (run은 계속된다). 같은 run에서 `tool_denied`가 10회 누적되면 run 실패 `tool_denied`.
 
-경로 경계 테스트는 실제 디렉터리 링크를 만든다. `os.Symlink`가 권한 부족으로 실패하는 Windows 환경에서는 junction 생성으로 같은 탈출 경계를 검사한다. 이 fixture 생성의 capability fallback만 §3.2의 플랫폼 분기 금지 예외이며, 런타임 경로 검증에는 플랫폼 분기를 추가하지 않는다.
+경로 경계 fixture는 `core/agent/boundary_test.go`에 두고 실제 디렉터리 링크를 만든다. agent 테스트에서 이 파일만 프로세스를 띄운다. `os.Symlink`가 권한 부족으로 실패하는 Windows 환경에서는 `mklink /J` 한 번으로 junction을 생성하여 같은 탈출 경계를 검사한다. 이 fixture 생성의 capability fallback만 §3.2의 플랫폼 분기 금지 예외이며, 런타임 경로 검증에는 플랫폼 분기를 추가하지 않는다.
 
 | tool | 역할 | 인자 | 동작 |
 | --- | --- | --- | --- |

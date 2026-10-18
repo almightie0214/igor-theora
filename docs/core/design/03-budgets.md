@@ -35,9 +35,38 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 ### 3.3 테스트 규칙
 
 - 패키지마다 테스트가 있다. `core/codex`·`core/gitops`·`core/gate`·`core/agent`·`core/engine`은 **network 없이** 돈다. 네트워크는 `THEORA_LIVE=1`일 때만, `core/codex`의 live smoke 테스트 하나에서만 쓴다.
-- git의 **결과**는 `core/gitops` 테스트가 임시 디렉터리에 `git init`한 실제 저장소로 증명한다. `core/engine` 테스트는 `Deps.Git`에 기록형 가짜(`core/engine/fake_git_test.go`)를 넣고 git 결과에 대한 엔진의 반응을 검사한다. 가짜가 돌려주는 결과 종류(commit·parent·ff/no-ff/충돌·CAS 실패·push 거절·파일 없음·빈 후보·dirty)마다 `core/engine/fake_git_contract_test.go`가 같은 시나리오를 가짜와 실제 `gitops.Repo`에 돌려 같은 결과임을 확인한다. 흐름 경계마다 실제 git E2E 하나(`newGitFixture`)를 둔다. mock 프레임워크·codegen은 쓰지 않는다. `core/agent`의 git 출력 처리와 `cmd/theora`의 저장소 읽기는 실제 git이다.
+- **계약 하나에 top-level 테스트 하나.** 계약은 한 문장으로 적을 수 있고 DESIGN 절 번호가 있는 외부 관찰 약속이다. 거부·충돌·사이클 같은 실패 입력의 약속도 계약이다. 오류 문구·필드 유무·내부 상태 전이 순서·같은 경로의 다른 입력 같은 구현 분기는 계약이 아니다. 입력 변형은 한 테스트 안의 표 한 줄로 둔다. 테스트 이름은 `Test<계약 이름>`이고 [`TESTS.md`](../TESTS.md)에 패키지별 `계약 이름 — 한 문장 — DESIGN §n`을 적는다. 목록에 없는 테스트는 보호 대상이 아니며 삭제는 범위 위반이 아니다.
+- **세 층.** (1) 순수 로직(`core/policy`·`core/config`·`core/graph`·store 질의·line budget 산술)은 fixture·저장소 없이 표 테스트한다. (2) 엔진·명령 계약(`core/engine`·`cmd/theora`·`core/agent`)은 소비자 정의 인터페이스의 가짜 Git·실행기와 scripted fake provider를 쓰고 fixture가 tick을 직접 부른다. 동기화는 시작·스트림 진입/해제·취소·종료 신호의 channel 수신과 background job join만 쓴다. `time.Sleep`·주기적 폴링·벽시계의 ‘일어나면 안 됨’ 창은 두지 않는다. 신호가 오지 않는 실패는 `t.Deadline()`으로 만든 context 하나로 끊는다 (`go test` 기본 timeout 10분, `-timeout=0`은 deadline 없음). (3) 실제 실행은 아래 다섯 파일의 스모크만 허용한다. mock 프레임워크·codegen은 쓰지 않는다.
+- **프로세스 예외.** `core/**`·`cmd/**`의 `_test.go` 중 `os/exec` import는 다음 다섯 파일만 허용한다.
+  - `core/gitops/smoke_test.go`: 병합 commit·충돌 표식·worktree·ref CAS·push 거절·crash 뒤 디스크 상태와 `WithBranch`·`InspectProject`의 실제 동작. 실제 git 스모크는 테스트 10개 이하.
+  - `core/engine/fake_git_contract_test.go`: 가짜가 돌려주는 결과 종류(commit·parent·ff/no-ff/충돌·CAS 실패·push 거절·파일 없음·빈 후보·dirty)마다 같은 시나리오를 가짜와 실제 `gitops.Repo`에 돌려 같은 결과임을 확인한다. 일반 engine fixture는 `Deps.Git`에 `core/engine/fake_git_test.go`의 기록형 가짜만 넣는다.
+  - `core/gate/process_test.go`: 실행기의 deadline·process tree 종료.
+  - `core/agent/boundary_test.go`: §7.3의 실제 디렉터리 링크 경계. 다른 agent 도구 실행은 가짜 실행기다.
+  - `cmd/theora/console_browser_test.go`: node 브라우저 runner를 띄우는 유일한 함수. 동작 검사 `.mjs`는 이 함수를 거친다 (파일당 runner 하나). 화면·스타일·뷰포트 sweep `.mjs`는 두지 않으며 UI 기준은 리뷰가 본다.
 - Codex 테스트는 `httptest.Server`와 `core/codex/testdata/*.sse` 고정 fixture를 쓴다.
-- engine 테스트는 scripted fake provider로 §4의 **모든 경로**를 돈다 (가짜 Git. 실제 git E2E는 경계당 하나; 목록은 `TASKS.md` P1-T07).
+- **Ratchet.** `core/policy/tests_test.go`가 패키지 디렉터리별 테스트 토큰 줄 상한과 `os/exec` 허용 파일 목록을 고정 표로 든다. `MeasureTests(root)`는 `core/**`·`cmd/**`의 테스트 줄과 같은 범위 제품 줄을 §3.4-2의 셈법으로 따로 돌려주며, 기존 `MeasureBudget` 범위·집계는 바꾸지 않는다. `TestTestLineCeiling`은 실제 저장소의 패키지별·합계 상한을, `TestExecAllowedFiles`는 목록 밖 import 부재를 검사한다. test-contract의 첫 Task는 현재 측정값·52개 import 파일로 시작하고 정리 Task들은 자기 패키지 상한과 목록을 삭제 뒤 측정값으로 내린다. 목록은 삭제하거나 같은 패키지 기존 항목을 위 최종 파일로 교체만 한다 (`core/gitops/*` → `smoke_test.go`, `core/agent/*` → `boundary_test.go`, `cmd/theora/console_*` → `console_browser_test.go`). 다섯 파일 밖으로 늘리는 diff는 blocking이다. 상한 증가는 같은 diff에 TESTS.md 계약 추가와 그 이름의 테스트가 있고 리뷰가 확인할 때만 허용한다. `theora.budget.json`·`engine.LineBudget`·§3.1은 이 상한에 쓰지 않는다.
+
+test-rules 초기 기준선 (2026-10-18, base `6b91b11c4a395160878609af8295ac995cc4d819` + 이 Task 변경, `MeasureTests`, 토큰 줄): 테스트 합계 **121,994**, 같은 `core/**`·`cmd/**` 범위 제품 합계 **52,780**. 정리 완료 목표는 테스트 합계 ≤ 제품 합계다. 초기 `os/exec` 목록은 실제 import 파일 **52개**이며 정본은 `core/policy/tests_test.go`다. 다음 표는 이 Task 종료 시 측정값으로 시작하는 상한이고 이후 ratchet 정본은 코드 표다.
+
+| 패키지 디렉터리 | 초기 테스트 토큰 줄 상한 |
+| --- | ---: |
+| `cmd/affected` | 242 |
+| `cmd/gatetest` | 294 |
+| `cmd/structurecheck` | 641 |
+| `cmd/theora` | 38,162 |
+| `core/agent` | 10,389 |
+| `core/briefer` | 461 |
+| `core/claude` | 1,448 |
+| `core/codex` | 4,283 |
+| `core/config` | 2,348 |
+| `core/engine` | 41,703 |
+| `core/gate` | 1,165 |
+| `core/gitops` | 3,384 |
+| `core/graph` | 1,472 |
+| `core/policy` | 1,231 |
+| `core/store` | 14,771 |
+| **합계** | **121,994** |
+
 - 이 저장소의 전체 Go 테스트는 `-count=1`(캐시 없이)로 패키지마다 **45분** 안에 끝나야 한다 (`theora.gate.json`의 `go run ./cmd/gatetest -timeout=45m {affected}`, §16.6). 선택된 나머지 패키지 묶음 뒤 cmd/theora 묶음을 순차 검사하며, build·vet·두 테스트 묶음·structurecheck가 총 60분을 공유한다 (묶음마다 45분을 보장하지 않는다). 이전 목표(Linux 3분, Windows 5분)는 Windows에서 `core/engine` 하나가 단독 641초(2026-10-10, 병렬 테스트 320개, 테스트 합 2,531초)로 넘었고, 상한에 막히면 상한을 올린다는 사용자 규칙에 따라 측정값으로 올린다. 테스트를 빠르게 하는 일은 별도 주제다.
 - `t.Skip`은 `THEORA_LIVE` 미설정 때의 live 테스트에서만 허용한다.
 
@@ -50,12 +79,14 @@ logical line의 정의와 파일·함수 상한은 기존 `cmd/structurecheck`�
 5. §3.2 금지 어휘가 `core/**`·`cmd/theora/**`의 식별자·파일명에 없다 (go/ast 식별자 순회, 문자열 리터럴·주석은 제외, 부분 문자열 일치, 대소문자 무시; universe scope의 builtin `recover`는 제외).
 6. `core/engine`·`core/agent`·`core/briefer`·`core/release`에 `time.Now(`·`time.Sleep(` 호출이 없다.
 7. `go.mod`의 직접 의존이 `modernc.org/sqlite`, `golang.org/x/sys`, `github.com/modelcontextprotocol/go-sdk`의 부분집합이다.
+8. `core/**`·`cmd/**`의 `_test.go` 테스트 토큰 줄이 `core/policy/tests_test.go`의 패키지별·합계 상한 이하이다 (§3.3 ratchet, 셈법은 2번과 같다).
+9. 같은 범위의 `_test.go`에서 `os/exec` import는 `core/policy/tests_test.go`의 허용 파일 목록에만 있다 (§3.3의 다섯 최종 파일로 축소).
 
 ### 3.5 딸린 변경 (사용자 결정 2026-10-11)
 
 Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 중에 드러나는 다음 두 종류는 묻지 않고 고친다. 이전에는 매번 needs_input → Maestro escalate → 운영자 승인을 거쳤다 (2026-10-11까지 implement run의 needs_input 35건 중 약 16건이 이 두 종류였다. G-82 `goal-branch` 한 Task에서만 네 번).
 
-1. **테스트 준비.** 이 Task의 의도된 계약 변경 때문에 실패하는 기존 `_test.go`는 패키지와 관계없이 준비 부분(fixture·setup·테스트 입력·fake 응답)만 고친다. 단언·기대값·timeout은 spec이 그 동작을 바꾸는 경우가 아니면 바꾸지 않고, 테스트를 지우거나 건너뛰지 않는다.
+1. **테스트 준비.** 이 Task의 의도된 계약 변경 때문에 실패하는 기존 `_test.go`는 패키지와 관계없이 준비 부분(fixture·setup·테스트 입력·fake 응답)만 고친다. 단언·기대값·timeout은 spec이 그 동작을 바꾸는 경우가 아니면 바꾸지 않고, TESTS.md의 계약을 검사하는 테스트는 지우거나 건너뛰지 않는다.
 2. **같은 패키지의 production.** 변경 허용 경로에 있는 production 파일과 같은 디렉터리의 production 파일은 다음 때만 고친다. (a) 이 Task의 gate 실패나 review finding의 원인이 그 파일에 있다고 확인했고, 수정이 없으면 실패하는 회귀 테스트를 함께 넣는다. (b) 허용된 변경에 기계적으로 딸린 선언이다 (타입 필드, enum·검증 값, schema 설명 문자열).
 3. **제한.** 이 규칙으로 새 공개 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback을 넣지 않는다 (§3.2는 그대로다). 다른 패키지의 production, 설계 계약을 바꾸는 변경, 운영 데이터는 지금처럼 묻는다.
 4. **기록과 판정.** implementer는 submit `adjacent` 배열에 파일마다 `{"file": "<경로>", "rule": "1"|"2a"|"2b", "reason": "<근거>"}`를 적는다 (최대 50개, file 중복 금지). reviewer packet은 allowed가 있으면 허용 경로 밖 파일과 근거를 대조하고, 없으면 `# Adjacent changes`에 항목을 그대로 싣는다. `notes`는 reviewer에게 가지 않는다. reviewer는 허용 경로 밖 파일이 이 근거와 1~3에 맞으면 범위 위반으로 보지 않고, 근거가 없거나 규칙 밖이면 blocking으로 올린다. Maestro는 이 두 종류의 needs_input을 escalate하지 않고 규칙대로 진행하라고 answer한다.

@@ -115,7 +115,7 @@ LLM 방향 감독은 제거하고 다음 두 규칙만 implementer의 성공한 
 | 규칙 | 조건 | 문장 (고정) |
 | --- | --- | --- |
 | `allowed` | implementer의 성공한 `write_file`·`edit_file`·`delete_file`에서 `AllowedPath`가 nil이 아니고 실제 쓰기에 쓴 링크를 푼 상대 경로에 대해 거짓. Task의 `allowed`가 비면 `Allowed`·`AllowedPath` 모두 nil이고 touches는 판정에 쓰지 않는다 | `<rel>`은 이 Task의 변경 허용 경로 밖이다 (허용: `<Allowed 목록>`). DESIGN §3.5의 딸린 변경이면 submit의 `adjacent`에 `file`·`rule`(1·2a·2b)·`reason`을 적어라. 아니면 되돌려라. 허용 경로 안에서 풀 수 없으면 그 이유를 `submit.summary`에 남기고 범위를 넓히지 마라. |
-| `test_deleted` | implementer의 성공한 `*_test.go` 쓰기·삭제에서 실행 전후 `go/parser.ParseFile`(`SkipObjectResolution`)의 수신자 없는 최상위 `*ast.FuncDecl` 중 `Test`·`Benchmark`·`Fuzz` 접두 이름 집합을 비교해 사라진 이름이 있음. 삭제 후는 빈 집합이며 어느 쪽이든 파싱 실패면 생략. 주석·raw string의 가짜 선언은 제외 | `<파일>`에서 `<이름들>`이 사라졌다 (이름 변경 포함). 기존 테스트 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 요구가 없으면 복원하고, 있으면 `submit.summary`에 그 Task 문장을 적어라. |
+| `test_deleted` | implementer의 성공한 `*_test.go` 쓰기·삭제에서 실행 전후 `go/parser.ParseFile`(`SkipObjectResolution`)의 수신자 없는 최상위 `*ast.FuncDecl` 중 `Test`·`Benchmark`·`Fuzz` 접두 이름 집합을 비교해 사라진 이름이 있음. 삭제 후는 빈 집합이며 어느 쪽이든 파싱 실패면 생략. 주석·raw string의 가짜 선언은 제외 | `<파일>`에서 `<이름들>`이 사라졌다 (이름 변경 포함). TESTS.md에 있는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다 (DESIGN §3.5·§12). 목록에 없는 테스트는 복원하지 않는다. |
 
 
 충돌 round는 §17.32 뒤 base_commit이 병합한 upstream head이므로 리뷰어가 기존 `base_commit..candidate_commit` diff에서 upstream 변경의 되돌림·의도 상실을 확인한다. 두 부모 diff 배선은 추가하지 않는다. 가장 최근 규칙 알림은 §17.4 compaction이 계속 보호한다. 시작 때 resetWatch는 옛 running watch run만 interrupted로 닫고 예약 Goal을 만들지 않는다. stage CHECK와 attempt 0 허용, reservedGoals의 옛 id 제외, 옛 run 사용량 표시는 남는다.
