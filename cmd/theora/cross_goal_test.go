@@ -90,8 +90,6 @@ func TestStatusShowsWaits(t *testing.T) {
 	if strings.Contains(out.String(), "waits a/") {
 		t.Fatal(out.String())
 	}
-	// Also run the named CLI rejection case in the permitted Status test selection.
-	t.Run("add-unregistered", TestGoalAddUnregisteredDependencyExit2)
 }
 
 func assertWaitsStatus(t *testing.T, text string) {

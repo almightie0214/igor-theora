@@ -7,14 +7,6 @@ import (
 	"testing"
 )
 
-func navScript(t *testing.T) string {
-	data, err := consoleFiles.ReadFile("console/console.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
-}
-
 func TestConsoleSettingsBudgetSplit(t *testing.T) {
 	t.Parallel()
 	dir, _, _, h := limitsConsole(t)
