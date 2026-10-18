@@ -40,22 +40,6 @@ func (r *Repo) Upstream(ctx context.Context, branch string) (string, bool, error
 // which the protected environment hides. Only publication reads it back.
 func pushEnvironment() []string { return []string{"GIT_CONFIG_NOSYSTEM=0"} }
 
-// Push publishes the integration branch without force, using the user's Git
-// credentials and the same protected environment and disabled hooks as local Git.
-func (r *Repo) Push(ctx context.Context, remote, branch string) error {
-	if remote == "" {
-		return errors.New("remote is empty")
-	}
-	if strings.HasPrefix(branch, "-") || strings.HasPrefix(branch, "+") {
-		return errors.New("branch starts with an option or force marker")
-	}
-	if err := r.checkRef(ctx, branch); err != nil {
-		return err
-	}
-	_, err := r.run(ctx, r.path, nil, pushEnvironment(), "push", "--", remote, branch)
-	return err
-}
-
 // PushCommit publishes an exact commit to a remote branch without a local ref.
 func (r *Repo) PushCommit(ctx context.Context, remote, commit, branch string) error {
 	if remote == "" {
