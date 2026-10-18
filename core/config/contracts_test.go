@@ -352,14 +352,14 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"gate":{"commands":[[]]}}`, `{"gate":{"commands":[[""]]}}`,
 		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
 		`{"gate":{"commands":[["go","\u0000"]]}}`, `{"tools":{"run_allow":[["git","\u0000"]]}}`,
-		`null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
+		`null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`, `{"project":{"release_branch":"main"}}`, `{"limits":{"land_gate":false}}`,
 		`{"roles":{"implementer":{"model":null}}}`, `{"gate":{"commands":null}}`,
 		`{"gate":{"commands":[["go",null]]}}`, `{} {}`, `{"project":`,
 	}
 	for _, data := range invalid {
 		t.Run(data, func(t *testing.T) {
-			if _, err := Parse(path, []byte(data)); err == nil {
-				t.Fatalf("Parse(%s) succeeded", data)
+			if _, err := Parse(path, []byte(data)); err == nil || strings.Contains(err.Error(), "p2-goal-branch") || strings.Contains(err.Error(), "task-to-main") {
+				t.Fatalf("Parse(%s) needs a current-rule error, got %v", data, err)
 			}
 		})
 	}

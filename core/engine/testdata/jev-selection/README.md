@@ -1,6 +1,6 @@
 # 고정 개발 fixture
 
-`cases.json`은 jev-selection 설계 §6.1의 최소 계약 사례를 합성한 자료다.
+`cases.json`은 DESIGN §12.9의 교훈·파일 판정 계약 사례를 합성한 자료다.
 점검 source: `dbe74401`. 원 prepare: 4108 (measure-notes), 4186/4192
 (교훈 입력/단순 언급 대조). 두 Goal 수정의 원 run 번호는 unknown이다.
 run-control/line-budget의 파일명, finding 문장, 후보 선언, digest는 모두

@@ -14,7 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// §17.40: Claude and xAI do not put the email or plan in their tokens, so the console asks each
+// §8.5: Claude and xAI do not put the email or plan in their tokens, so the console asks each
 // provider's profile endpoint once per credential change and keeps the answer in .theora/data.
 type profileURLs struct{ claude, xai string }
 

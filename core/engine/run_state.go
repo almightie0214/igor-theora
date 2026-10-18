@@ -59,7 +59,7 @@ func (e *Engine) writeStateLocked() {
 }
 
 // stateJudgeReset drops a judge 401 that an earlier child left in run.state, so
-// the stop and its status last only for that child (§17.35-3). Other keys stay.
+// the stop and its status last only for that child (§12.9). Other keys stay.
 func (e *Engine) stateJudgeReset() {
 	e.stateMu.Lock()
 	defer e.stateMu.Unlock()

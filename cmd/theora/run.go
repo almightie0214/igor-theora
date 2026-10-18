@@ -396,7 +396,7 @@ type fileProvider struct {
 	wake      string
 	now       func() time.Time
 	latest    func(context.Context, string) (string, error)
-	// Usage judgment (§17.39-3): the quota table's memory copy, credits.json,
+	// Usage judgment (§8.5): the quota table's memory copy, credits.json,
 	// the current skip decisions per (account, model), and last query times.
 	quotas   map[string]codex.Quota
 	credits  creditsCache

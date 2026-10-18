@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-// consoleCredits reads credits.json under the fileProvider rule (§17.39-2):
+// consoleCredits reads credits.json under the fileProvider rule (§8.5):
 // a missing file, account, or invalid file is false.
 func consoleCredits(dir string, accounts []consoleRow) map[string]bool {
 	saved := map[string]bool{}
@@ -26,7 +26,7 @@ func consoleCredits(dir string, accounts []consoleRow) map[string]bool {
 }
 
 // credits is POST /provider/credits {account, allow}. It writes credits.json
-// whether or not the engine runs, then wakes it (§17.39-5).
+// whether or not the engine runs, then wakes it (§8.5).
 func (c *consoleControl) credits(data []byte) (consoleRow, int, error) {
 	var input struct {
 		Account string `json:"account"`

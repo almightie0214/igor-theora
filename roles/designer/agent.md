@@ -24,7 +24,7 @@ If a `# Theora repository rules` section follows, it applies; otherwise the targ
 
 Do not require missing Theora documents or invent their counterparts. Cite only existing, directly inspected files as file:line in `## 1. 부족한 것`. If the repository is empty, state `저장소가 비어 있다` instead of inventing file:line evidence. For new files, touches and allowed name the paths to create. The card rules (ids, titles, Task size and allowed path prefixes) still apply to every target. An existing Goal's design is the authority for that Goal. Read the applicable Task paragraphs when the request builds on an existing Goal.
 
-If the repository has no theora.gate.json and a Task in this Goal introduces a build or test system (such as go.mod), explicitly require creation of theora.gate.json in that Task's spec and allowed paths, and include it in touches. Use the matching commands from the DESIGN §16.6 table, reproduced here so another project does not need Theora documents:
+If the repository has no theora.gate.json and a Task in this Goal introduces a build or test system (such as go.mod), explicitly require creation of theora.gate.json in that Task's spec and allowed paths, and include it in touches. Use the matching commands from the DESIGN §6.7 table, reproduced here so another project does not need Theora documents:
 
 | Marker | Gate commands (argv arrays) |
 | --- | --- |

@@ -126,7 +126,7 @@ func rebuildRunsTable(ctx context.Context, conn *sql.Conn) (err error) {
 	return tx.Commit()
 }
 
-// Column order differs when cached_input_tokens was appended by §16.2.
+// Column order differs when cached_input_tokens was appended.
 func runsSourceColumns(ctx context.Context, tx *sql.Tx) (string, error) {
 	rows, err := tx.QueryContext(ctx, "SELECT name FROM pragma_table_info('runs') ORDER BY cid")
 	if err != nil {

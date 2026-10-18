@@ -1,30 +1,8 @@
 ## 5. 저장소 (SQLite)
 
-**커밋 알림 (screen-push).** 프로세스 시작 때 `store.SetCommitNotifier(func(dbPath string, tables []string))`를 한 번 설정한다. 이후 쓰기 `Open`은 Store 전용 connector에서 새 물리 연결마다 SQLite preupdate·commit·rollback 훅을 건다. 알림이 없거나 `OpenReadOnly`이면 훅을 걸지 않는다. preupdate는 트랜잭션의 표 이름을 모으고, commit은 집합을 대기 칸으로 옮겨 알림 goroutine에 신호만 준다. rollback은 대기 칸에 옮기지 않은 집합만 버린다. 자동 커밋도 같다. goroutine은 풀의 유일한 연결을 얻은 상태에서 대기 칸을 꺼내 비운 뒤 연결을 놓고 절대 DB 경로와 정렬·중복 제거한 표 이름을 알린다. 쌓인 같은 표는 합친다. 따라서 알린 커밋은 다른 연결에서 이미 보이며, commit 훅 뒤 실패한 커밋의 거짓 알림은 허용한다. 연결을 버리거나 교체할 때 훅을 풀며, `Close`는 남은 알림을 보내고 goroutine을 join한 뒤 훅을 풀고 DB를 닫는다. 콜백은 SQLite 밖에서 실행되며, 자신을 알리는 Store의 `Close`를 호출해서는 안 된다 (`Close`가 콜백 종료를 기다린다).
+파일은 `<project>/.theora/data/core.sqlite3`다. `core/store`가 schema·질의·쓰기 transaction을 소유한다. 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`을 적용하고 연결 수는 하나(`SetMaxOpenConns(1)`)로 둔다. WAL은 다른 프로세스의 조회와 쓰기를 함께 허용하고, 단일 연결은 연결별 pragma와 transaction 경계를 일정하게 한다. 시각은 RFC3339 UTC 문자열이다.
 
-**등록 프로젝트의 읽기 전용 연결 (`console-project-board`, project-source).** 기존 `Open`의 생성·초기화 동작은 유지한다. 별도 `OpenReadOnly(path)`는 기존 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용하고 연결 수는 하나다. DB 본체 생성·schema 적용·migration·데이터 변경은 하지 않는다. SQLite가 WAL을 읽기 위해 만드는 `-wal`·`-shm` 보조 파일은 허용한다 (운영자 결정). 실행 중인 다른 연결이 commit한 WAL을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열이 없으면 지원하지 않는 읽기 schema 오류를 반환하고 연결을 닫으며, 추가 열은 허용한다. 등록 경로와 콘솔 시작 경로를 합친 서버의 출처 목록에서만 안정 ID를 해석한다. 누락 DB·잘못된 경로·지원하지 않는 schema는 해당 프로젝트의 조회 불가로 남기며 다른 프로젝트의 조회를 막지 않는다. 이 경로는 운영용 store·실행·설정·한도를 전환하지 않는다.
-
-파일: `<project>/.theora/data/core.sqlite3`. `PRAGMA journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`. 연결은 하나(`SetMaxOpenConns(1)`). schema는 `core/store/schema.sql`에 두고 open 시 멱등 적용한다 (`CREATE TABLE IF NOT EXISTS`). migration은 없다. 아래 아홉 예외와 task-to-main의 추가 예외가 있다. 첫째: `runs.cached_input_tokens`(§16.2)는 open 시 `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN cached_input_tokens INTEGER NOT NULL DEFAULT 0`으로 추가한다. 여러 프로세스(`run`·`ui`)가 동시에 열어 `duplicate column name`이 나면 이미 추가된 것이므로 성공으로 본다. 둘째 예외: `runs.stage` CHECK에 stage를 더한다 (`maestro` §17.5, 옛 `release` §17.9·`land` p2-goal-branch §4, `brief` §17.13, 옛 `watch` §17.28 철회, `goal_review` task-to-main §4, `design` designer-chat, `retro` retro §3). 옛 `land`·`release`·`watch` stage는 기존 행 때문에 CHECK에만 남고 새 run은 만들지 않는다. open 시 `sqlite_master`의 `runs` 정의의 CHECK stage 목록에 코드의 stage 목록 중 빠진 값이 있으면 (부분집합 검사. 옛 바이너리가 새 stage를 다시 빼지 않는다) `PRAGMA foreign_keys=OFF` → 트랜잭션(`runs_next`를 새 정의로 생성, `INSERT … SELECT * FROM runs`, `DROP TABLE runs`, `ALTER TABLE runs_next RENAME TO runs`, 기존 인덱스 재생성) → `foreign_keys=ON`으로 한 번 재구성한다. 행·id·events 참조와 AUTOINCREMENT의 다음 id를 유지하며, §16.2에서 컬럼이 뒤에 추가되어 순서가 달라도 이름에 맞춰 복사한다. 동시 open 충돌 뒤 다시 읽어 코드의 stage 목록이 모두 있으면 성공으로 본다. 재구성 SQL은 `schema.sql`이 아니라 `core/store`의 Go 문자열 상수다 (§3.4-3은 `schema.sql`의 `CREATE TABLE`만 센다). 셋째는 `goals.summary`·`goals.seq`·`tasks.seq` (§17.23)다. open 시 `PRAGMA table_info`에 없으면 `ALTER TABLE goals ADD COLUMN summary TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN seq INTEGER`, `ALTER TABLE tasks ADD COLUMN seq INTEGER`를 실행하며 `duplicate column name`은 성공으로 본다. 다른 읽기 전에 쓰기 lock을 잡은 `BEGIN IMMEDIATE` 트랜잭션 하나에서 `seq IS NULL` 행을 현재 최댓값 뒤부터 Goal은 `(created_at, rowid)`, Task는 `(Goal seq, created_at, rowid)` 순으로 채우고 `CREATE UNIQUE INDEX IF NOT EXISTS goals_seq ON goals(seq)`·`tasks_seq ON tasks(seq)`를 만든다 (채움과 이 인덱스는 `schema.sql` 밖). 번호는 지우거나 다시 쓰지 않는다. 넷째는 `task_edges.from_goal`(§17.47)이다: open 시 `PRAGMA table_info(task_edges)`에 `from_goal`이 없으면 둘째 예외와 같은 재구성(`task_edges_next`에 `from_goal=goal_id`로 복사 → DROP → RENAME, `foreign_keys=OFF` 안에서)을 하고, 동시 open 충돌 뒤 다시 읽어 컬럼이 있으면 성공으로 본다. 다섯째는 `goals.design`·`goals.issue`·`goals.pr`·`goals.landed_commit`(p2-goal-branch 3-1)이다. open 시 `PRAGMA table_info(goals)`에 없으면 `ALTER TABLE goals ADD COLUMN design TEXT NOT NULL DEFAULT ''`, `ALTER TABLE goals ADD COLUMN issue INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE goals ADD COLUMN pr INTEGER NOT NULL DEFAULT 0`, `ALTER TABLE goals ADD COLUMN landed_commit TEXT NOT NULL DEFAULT ''`를 실행하며 `duplicate column name`은 성공으로 본다. 여섯째는 `model_usage`다: open 시 `BEGIN IMMEDIATE` 트랜잭션 안에서 `model_usage_add` 트리거가 없으면 표를 비우고 events 전체 집계로 다시 채운 뒤 트리거를 만든다. 트리거가 백필 완료 표시이며, 채움과 트리거 생성은 함께 commit하거나 되돌린다. 트리거는 events INSERT와 같은 트랜잭션에서 모델별 사용량을 누적한다. 일곱째는 `runs.progress`(gate-progress)다: open 시 없으면 `ALTER TABLE runs ADD COLUMN progress TEXT`, `duplicate column name`은 성공으로 본다. 재구성 상수 `runsNextSQL`에도 같은 컬럼을 둔다. 여덟째는 `runs.model`(attempt-ledger §2-1)이다: `rebuildRuns` 앞에서 한 연결의 `BEGIN IMMEDIATE` → `PRAGMA table_info(runs)`에 없으면 `ALTER TABLE runs ADD COLUMN model TEXT NOT NULL DEFAULT ''` → 끝난 run의 events 백필 → `COMMIT`으로 열 추가와 백필을 함께 적용한다. `duplicate column name: model`은 롤백 뒤 성공으로 보며, 매 open에는 모델이 빈 끝난 run 중 `finished_at`이 최근 7일인 행도 보충한다 (옛 엔진 자식의 종료를 위한 전환 창). `running` 행은 백필하지 않는다. `FinishRun`은 events에서 `Model`이 비어 있지 않은 마지막 `model_response`의 `Provider/Model`을 저장한다 (compaction·fallback·interrupted 종료 포함). 응답이 없거나 모델 미기록 응답만 있으면 빈 문자열이며 요청 모델로 추정하지 않는다. `runsNextSQL`도 같은 열을 두고 재구성 시 이름에 맞춰 값을 복사한다. 아홉째는 `tasks.compare`(model-compare 2-1)다: open 시 `PRAGMA table_info(tasks)`에 없으면 `ALTER TABLE tasks ADD COLUMN compare TEXT NOT NULL DEFAULT ''`으로 더하며 동시 open의 `duplicate column name: compare`는 성공으로 본다. 백필은 없고 기존 행은 빈 값(보통 Task)이다. 비교 메타 JSON 원문을 저장하며 `UpdateGoal`은 이 열을 바꾸지 않는다. 그 밖의 schema 변경은 사용자가 DB 파일을 지운다 (Phase 1 데이터는 모두 Git에 있는 결과로 재현 가능하다). 인덱스는 예외가 아니라 테이블과 같은 멱등 적용이다: `schema.sql`의 `CREATE INDEX IF NOT EXISTS`로 `runs(goal_id, task_id)`와 `events(run_id, kind)` 둘을 둔다 (2026-10-06 관측: events 957MB·22,893행에서 `status`의 Maestro 조회(§17.5 상태 표시)가 Task마다 events를 훑어 2.99초였고 `/status`가 UI 첫 화면을 몇 초 비웠다. 두 인덱스로 0.01초 미만. [p2-second-evidence](../acceptance/p2-second-evidence.md) 4). §3.4-3은 `CREATE TABLE`만 세므로 영향이 없다.
-
-lessons-select §3·pc-assistant §2 assistant-ask의 추가 예외: open 시 `judge_usage.purpose` CHECK에 `assistant_detect`가 없으면 새 CHECK의 `judge_usage_next`로 행을 복사하고 기존 표를 DROP → RENAME한다. 트랜잭션 안의 첫 쓰기로 동시 open을 직렬화하고 CHECK를 다시 확인하며, 행·id·AUTOINCREMENT의 다음 id를 보존한다. 이미 `assistant_detect`를 허용하면 아무것도 하지 않는다.
-
-task-to-main §3의 추가 예외: `goals.design_published TEXT NOT NULL DEFAULT ''`를 open 시 없는 경우 더한다. main에 발행한 design 원문의 SHA-256이며 Task가 모두 done·closed인 옛 Goal은 현재 design hash로 채우고 열린 Goal은 다음 tick의 발행을 기다린다. `goals.pr`·`goals.landed_commit`은 옛 데이터 컬럼으로 남지만 새 흐름에서 쓰지 않는다. 새 Goal의 설계는 main에 발행하며 Goal 브랜치·PR·착륙 상태는 저장하지 않는다.
-
-[design-chat-ui §1](../../design/design-chat-ui.md#1-첨부모델컨텍스트를-저장한다-design-turn-store)의 추가 예외: open 시 `design_turns.model`·`answered_model`·`context_used`·`context_window`가 없으면 아래 정의의 기본값으로 열을 더하며, 동시 open의 `duplicate column name`은 성공으로 본다. `design_attachments`는 schema의 멱등 적용으로 만든다.
-
-[register-review §5](../../design/register-review.md#5-저장소)의 추가 예외: open 시 `design_turns.kind TEXT NOT NULL DEFAULT ''`가 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 턴은 `''`(사용자·확인), 엔진 턴은 `review`·`revise`다. `design_review` stage는 attempt 0을 허용하며 위의 runs 재구성 규칙으로 확장한다.
-
-[chat-experience §§4–5·8](../../design/chat-experience.md#4-저장-상태큐입력-api)의 추가 예외: open 시 아래 `design_turns`의 delivery·request_id·request_hash·accepts_choices·edit_version·previous_turn_id·source_turn_id·decision과 `design_chats`의 last_design_turn_id·queue_paused·registering_turn_id가 없으면 기본값으로 더한다. 동시 open의 duplicate column은 성공이다. 열 추가 뒤 쓰기 transaction에서 `design_request_id` (`request_id<>''`인 request_id, 대화 전체)와 `design_answer_source` (`kind='answer'`인 source_turn_id)의 부분 unique index를 만든다 (seq 인덱스처럼 schema.sql 밖). 옛 request id 없는 행의 hash는 빈 문자열, capability는 false다. 답/오류는 done, 열린 run 연결은 running, 나머지는 ready로 보충한다. 실행 이력은 run 연결과 완료 답 또는 실제 design run으로 확인하고, 같은 chat의 id 순으로 미실행 입력·run 없는 확인 턴·review를 제외한 predecessor와 마지막 designer를 NULL인 곳에만 채운다. 기존 writer의 첫 design run 연결은 같은 transaction에서 predecessor와 마지막 designer 포인터를 실제 실행 순서로 갱신한다. run 연결 없이 직접 완료/실패를 쓰는 경로도 이 기록을 함께 남긴다. 재연결·완료는 이미 확정한 실행 순서를 바꾸지 않으며, 재open은 비어 있지 않은 마지막 포인터를 생성 id 순으로 덮어쓰지 않는다. 기존 답·첨부·source를 다시 쓰지 않는다. NULL source의 옛 review/revise는 같은 chat의 바로 앞 턴을 확인한다. review는 정상 designer/revise의 등록 제안, revise는 review의 changes_requested 결과가 있어야 하며 해당 stage·완료 답·오류 없음도 확인한다. 확인된 source와 부모 capability를 함께 기록하고, 확인 불가한 pending은 원문을 유지한 명시적 대기 오류로 자동 실행·등록에서 제외한다. open·pending 조회·답/후속 턴 writer transaction에서 이 전환을 보충하므로 전환 도중 옛 writer가 쓴 행도 처리한다. 새 review/revise writer는 직접 부모 id와 capability를 답과 같은 transaction에 쓴다. 큐·질문 API와 모델 schema는 아직 공개하지 않는다.
-
-pc-assistant §2 assistant-chat의 추가 예외: open 시 `design_chats.kind TEXT NOT NULL DEFAULT ''`가 없으면 더하며 동시 open의 duplicate column은 성공이다. `assistant`는 프로젝트의 단일 비서 대화이고 설계 채팅 목록에서는 제외한다.
-
-goal-order §2-2의 추가 예외: open 시 `goals.stopped INTEGER NOT NULL DEFAULT 0`이 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 Goal은 시작 상태(false)다.
-
-[task-execution-parallel §5.1](../../design/task-execution-parallel.md#51-저장실행-계약)의 추가 예외: open은 한 연결에서 `foreign_keys=OFF` → `BEGIN IMMEDIATE`로 쓰기 권한을 먼저 잡고 없는 `tasks.execution_selected`·`tasks.command_generation`·`goals.first_request_order`·`run_control.execution_contract`·`run_control.auto_start`·`run_control.command_generation`을 아래 기본값으로 더한다. 같은 transaction에서 tasks의 status CHECK에 paused가 없으면 저장된 정의의 status IN 목록만 확장해 tasks_next로 복사·DROP·RENAME한다. 기존 열·rowid·행·seq·인덱스·트리거·FK·run/event 기록을 유지하고 FK 검사를 거친다. 열 추가와 CHECK 확장은 함께 commit 또는 rollback하며, 동시 open은 lock 뒤 다시 읽는다. 종료 시 FK를 다시 켠다. 새 표는 남기지 않는다. 계약 0에서 선택·최초 요청 순서·자동시작·세대는 모두 0이며 기존 mode/target·등록·상태를 바꾸지 않는다. Open은 계약 1 활성화를 하지 않는다. 지원 부모의 수동 냉기동만 자식과 같은 run.lock을 배타 소유하고 지원 검사를 끝낸 뒤 `ActivateExecution`을 호출한다. `.theora/backups/execution-0-*.sqlite3`에 `VACUUM INTO`로 committed WAL을 포함한 독립 백업을 남기고, 단일 writer transaction에서 계약 0→1·mode stopped/target 비움·선택 비움·auto OFF·명령 세대 증가를 함께 적용한다. 비교의 실행 중 상태는 paused로 바꾸며 요청 순서·attempt·run·worktree는 보존한다. 실패는 모든 전환 쓰기를 rollback하고 백업은 남기며 자식을 띄우지 않는다. 이미 계약 1인 수동 냉기동은 `ResetExecution`만 적용한다. 자동 자식 교체는 어느 연산도 호출하지 않는다.
-
-실행 전용 읽기는 기존 goalColumns/taskColumns와 분리한다. `ExecutionControl`은 여섯 열의 지원 여부를 먼저 확인하고 옛 DB에는 Supported=false를 반환한다 (없는 run_control 행은 계약 0). `TaskExecution`은 지원 확인 뒤 선택·Task 명령 세대·Goal 최초 요청 순서와 소유 Task의 실행 중인 attempt 0 goal_review run id를 읽는다. 옛 DB에는 ErrExecutionSchemaUnsupported이며 OpenReadOnly는 생성·전환 없이 기존 보드·상세·run·event 조회를 계속 제공한다. run id가 0이면 실행 중인 슬롯 밖 리뷰가 없다는 뜻이며 일반 attempt와 혼동하지 않는다.
-
-[task-execution-parallel §3](../../design/task-execution-parallel.md#3-고정-실행-순서와-자동시작)의 등록 경계: 계약 1에서 `SetExecutionAutoStart`는 expected generation을 검사하고 auto_start와 명령 세대만 변경한다. ON은 소급 선택하지 않고 OFF는 기존 선택을 해제하지 않는다. `AddGoal`·`UpdateGoal`의 공통 Task 삽입은 같은 쓰기 transaction에서 현재 자동시작을 읽어 새 일반 Task만 현재 명령 세대로 선택하고 최초 Goal 요청 순서를 부여한다. 선행·기존 Task·기존 goal-review 선택은 바꾸지 않으며 Goal stopped 값으로 미래 등록을 막지 않는다. 비교 메타가 있는 Task와 `theora-` 내부 Goal은 자동시작에서 제외한다. 프로젝트 전체 종료의 선택 해제·auto OFF는 한 transaction이다. 계약 1의 신규 비교 Goal은 stopped로 등록하며, 기존 `SetGoalStopped` 어댑터만 비교 선택과 명령 세대를 함께 바꾼다. 비교의 최초 프로젝트 요청 순서는 부여하지 않고 진행 중 비교의 lifecycle·run은 건드리지 않는다. 계약 0의 등록·비교 시작/종료는 기존 동작을 유지한다.
+`Open`은 디렉터리·DB를 만들고 `core/store/schema.sql`을 멱등 적용한다. 기본 표 정의는 다음과 같다. `tasks.brief` 등 open이 더하는 열·인덱스·트리거는 뒤의 예외 표에 함께 적는다.
 
 ```sql
 CREATE TABLE IF NOT EXISTS goals (
@@ -149,18 +127,104 @@ CREATE TABLE IF NOT EXISTS design_attachments (
   data BLOB NOT NULL);
 ```
 
-- 설계 대화·초안·턴과 등록 표식은 [designer-chat §2](../../design/designer-chat.md#2-저장)를 따른다. 확인 소비·초안 삭제·등록 결과는 [design-chat-flow §§5.1–5.2](../../design/design-chat-flow.md#5-대화로-초안을-처리한다)를 따른다. 제안은 `turn.run_id`의 `runs.result.draft_action`에서 읽으며 답이 있고 error가 빈 턴만 노출·소비한다. `BeginDesignDecision`의 첫 쓰기가 SQLite 쓰기 lock을 잡고 최신 제안·현재 초안·pending·등록 상태를 검사한다. 확인 턴(완료된 안내 답, run 없음)과 초안만 비우기(revision +1) 또는 등록 revision lock은 같은 transaction으로 저장한다. 기존 `CancelDesignRegistration` 정리 경계는 남은 처리중 답을 결과 미확인·Goal 확인 안내로 바꾸면서 표식을 같은 transaction에서 지운다. open은 등록을 자동 실행하지 않으며 실패·종료 후에는 새 제안이 필요하다. 새 테이블·열은 없다. 예약 Goal `theora-designer`/Task `designer`는 open이 멱등으로 만들며 다른 예약 Goal과 같이 Goal 목록·cross-goal 의존 대상·release 목록에서 뺀다. Goal별 사용량에는 run이 있을 때만 보인다. `design` stage는 attempt 0을 허용하며 옛 CHECK는 위의 runs 재구성 규칙으로 확장한다.
-- 리뷰 등록 흐름은 [register-review §§3.3·3.6·5](../../design/register-review.md#5-저장소)을 따른다(이전 확인 등록 경로를 대체한다). `AnswerDesignTurnThen`은 pending 답과 선택적인 `review`/`revise` 다음 턴을 한 쓰기 transaction에 저장하고 0행이면 다음 턴 없이 오류다. `SetDesignRunResult`는 열린 `design`·`design_review` run에 결과를 선기록한다. `FinishDesignReviewRegistration`은 같은 대화의 pending 또는 정지 표시만 있는 `review` 턴을 결과 답으로 바꾸며 성공이면 등록됨과 남은 pending 턴의 정해진 실패 한 줄을 함께 기록한다. 실패는 goal_id 없이 답만 기록한다. `PendingDesignTurn`은 등록된 대화를 제외한다. `DesignCardRegistered`는 읽기 snapshot에서 Goal id·title·summary·spec·design, Task id·title·spec·touches·allowed·brief와 받는 쪽 Goal이 이 Goal인 의존 전체를 대조한다(엔진이 덧붙인 goal-review와 그 의존만 제외). `ExpireDesignRegisterProposals`는 쓰기 lock 아래 등록되지 않은 대화의 최신 확인 자격 있는 register 제안이 현재 초안과 일치할 때만 내용 없이 revision을 1 올린다. 이미 소비된 확인·등록 표식은 건드리지 않으며 반복 호출은 멱등이다.
-- 턴 정지와 조건부 초안 저장은 [design-chat-controls §3](../../design/design-chat-controls.md#3-해당-턴의-생성만-정지한다)을 따른다. `StopDesignTurn(ctx, chat, turn, at)`은 기존 SQLite 쓰기 lock을 먼저 잡는 transaction에서 같은 대화의 pending 턴만 받아 `error='사용자가 생성을 정지했습니다.'`와 `answered_at`을 저장한다. 없음은 `sql.ErrNoRows`, 다른 대화는 `ErrDesignTurnChatMismatch`, 완료·정지는 `ErrDesignTurnNotPending`, 등록/등록 중은 기존 대화 오류다. reply와 정지는 단일 승자이며 정지 턴은 pending 조회에서 빠진다. `SaveDesignTurnDraft(ctx, chat, turn, card, at)`은 같은 lock·transaction에서 해당 턴의 pending을 검사한 뒤 초안과 revision을 쓴다. 이전 초안과 첨부는 정지가 지우지 않는다. 기존 `SaveDesignDraft`는 턴 조건 없는 계약을 유지한다.
-- `SetDesignTurnRun`은 pending 연결 성공에 nil, 조건에 맞는 행이 없으면 `ErrDesignTurnNotPending`, DB 실패에는 원래 오류를 반환한다. `FinishStoppedDesignTurn(ctx, turn, runID, meta)`은 정지 표식이 있는 턴에만 적용해 문구·시각·이미 연결된 run을 유지하고, run이 없을 때만 보완한다. provider/model이 모두 있는 모델 문자열과 음수가 아닌 used/window의 유효 측정만 보완하며, 빈/잘못된 측정은 이전 값을 지우지 않는다. engine의 정지·finish 배선과 HTTP는 design-chat-controls의 후속 `design-cancel` Task가 함께 연다.
-- 새 DB의 예약 Goal은 briefer·designer·retro 셋이다. 옛 방향 감독 Goal·Task·run 행은 삭제하지 않으며 목록에서 제외하고 사용량은 옛 run이 있을 때만 표시한다 (§17.28-7).
-- 예약 Goal `theora-retro`/Task `retro`는 open 때 멱등으로 만들며 `blocked`, `closed: reserved for retro runs`다. 예약 Goal 목록과 LatestTaskRuns에서 제외하고 `retro` stage는 attempt 0을 허용한다. 정기 run의 시작 note는 `{"retro_trigger":"schedule","slot":"<RFC3339>"}`, 수동 run은 `{"retro_trigger":"now"}`다. 성공 result는 카드와 해당 입력 Metrics를 보관한다. 카드 정본 `.theora/retro/cards/R<run>.<n>.md`는 DB 밖에 temp + rename으로 쓰고, 재시작은 성공 result의 누락 파일만 발행한다 ([retro §3](../../design/retro.md#3-회고-run-retro-run-production)).
-- `run_control`은 사람이 정한 실행 상태 한 행이다 (run-control 1절).
-- `judge_usage`는 판정 요청(§17.35-3)마다 한 행이다: 관련 파일 고르기(`relevant_files`)와 교훈 유형 선택(`lessons`)은 각각 prepare run 하나에 한 행(`run_id`는 그 prepare run), 비서 도구 결과 감지(`assistant_detect`)는 예약 설계 Goal·Task와 비서 design run에 기록한다. curator 행은 2026-10-11까지의 이력이다. 실패한 요청도 `error`와 함께 쓰고, 이번 달(UTC)의 입력 토큰 합이 `judge.monthly_usd_cap` 판정과 사용량 표시의 근거다.
-- `events`는 append-only다. UPDATE·DELETE 금지(§17.6-2의 기존 요청 행 변환만 예외). 모델 요청은 §17.6-1의 참조 형식(`Keep`·`Append`, 첫 요청·변경 때의 `Instructions`·`Tools`)으로 넣고, 응답 원문(JSON)과 tool 호출·결과(출력은 §7.4 상한으로 잘라서)는 그대로 넣는다. 이것이 Phase 1의 유일한 실행 증거다.
-- `tasks.touches`는 §4.5의 경로 접두 목록을 JSON 배열로 저장한다. 생략된 목록은 `[]`이며 Task를 다시 읽을 때도 유지한다. 이 컬럼이 없으면 등록 후 스케줄링에 필요한 `graph.Task.Touches`가 소실된다.
-- `runs`에는 `(goal_id, task_id, attempt, round, stage)` 유일 제약을 두지 않는다 (§4.1). "가장 최근 run"은 `id`가 가장 큰 행이다. 시각 문자열로 순서를 정하지 않는다 (가짜 시계에서 같은 값이 나온다). attempt 번호로 run을 조회하면 그 번호의 현재 실행만 돌려준다. 실행 경계는 attempt-ledger와 같다: `prepare` run은 앞 구간에 interrupted가 아닌 run이 있을 때만 새 실행을 연다 (`task retry`·reset 뒤 번호가 반복된다).
-- `result`는 stage별 JSON: implement=`submit` 인자, review=`submit_review` 인자, gate=명령별 exit code와 출력 경로, merge=`{"heads_tried":[..],"expected_old":..,"new":..}` (6-5의 반복마다 읽은 head를 `heads_tried`에 쌓는다).
-- 시각은 RFC3339 UTC 문자열.
-- salvage patch는 DB가 아니라 `.theora/salvage/`의 파일이다 (크기 때문). 그 경로는 실패한 attempt의 마지막 run `result`에 기록한다.
+### 5.1 Open의 schema 보충
 
+범용 migration 계층은 없다. `CREATE TABLE IF NOT EXISTS`는 기존 표를 바꾸지 않으므로, 아래 항목만 open에서 보충한다. 열 추가는 `PRAGMA table_info`로 부재를 확인하며 표의 기본값을 쓴다. 표에서 **중복 열 허용**은 동시 open의 `duplicate column name`을 성공으로 본다는 뜻이다. 잠금을 먼저 잡는 항목은 그 안에서 다시 검사해 두 opener가 같은 백필을 중복 적용하지 않게 한다. 실패한 open은 Store를 닫고 오류를 반환한다.
+
+| 대상 | 조건·적용 내용 | 원자성·동시 open 처리 |
+| --- | --- | --- |
+| `runs.cached_input_tokens` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. `runs` 재구성보다 먼저 실행 |
+| `runs.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 끝난 run의 모델 백필 | 한 연결의 `BEGIN IMMEDIATE`에서 추가·백필을 함께 commit. 중복 열 오류는 rollback 뒤 성공. 매 open에서 모델이 빈 종료 행 중 최근 7일의 `finished_at`도 보충하며 running은 제외 |
+| `runs.stage` CHECK | 코드의 stage 목록 중 저장된 CHECK에 빠진 값이 있으면 `runs_next`로 재구성 | 한 연결에서 FK OFF → transaction → FK ON. 첫 쓰기 뒤 CHECK 재검사. 이름에 맞춰 행을 복사하고 id·events 참조·인덱스·AUTOINCREMENT 다음 id 유지. 충돌 후 목록을 다시 읽어 모두 있으면 성공. 부분집합 검사라 추가 stage를 가진 정의는 축소하지 않음 |
+| `task_edges.from_goal`·선행 FK | 열이 없으면 `task_edges_next`로 재구성. `from_goal=goal_id`로 복사하고 선행 FK를 `(from_goal,from_task)`로 설정 | FK OFF → transaction → FK ON. 첫 쓰기 뒤 재검사, 충돌 후 열이 있으면 성공 |
+| `judge_usage.purpose` CHECK | `assistant_detect`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |
+| `goals.summary`·`design`·`issue`·`pr`·`landed_commit` | 없는 열에 각각 `TEXT NOT NULL DEFAULT ''`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0`·`INTEGER NOT NULL DEFAULT 0`·`TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `goals.seq`·`tasks.seq` | 없는 `INTEGER` 열 추가. NULL 행만 현재 최댓값 뒤에서 Goal `(created_at,rowid)`, Task `(Goal seq,created_at,rowid)` 순으로 채움. `goals_seq`·`tasks_seq` unique index 생성 | 열 추가는 중복 허용. 예약 행 생성 뒤 최댓값·대상 조회 전에 `BEGIN IMMEDIATE`, 채움·두 인덱스는 함께 commit |
+| `tasks.allowed` | 없으면 `TEXT NOT NULL DEFAULT '[]'` 추가 | 중복 열 허용 |
+| `tasks.compare` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 별도 백필 없음 | 중복 열 허용 |
+| `goals.stopped` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용 |
+| 실행 열·`tasks.status` CHECK | `goals.first_request_order`, `tasks.execution_selected`·`command_generation`, `run_control.execution_contract`·`auto_start`·`command_generation`을 없으면 `INTEGER NOT NULL DEFAULT 0`과 위 CHECK로 추가. status에 `paused`가 없으면 저장된 status IN 목록만 확장해 `tasks_next`로 재구성 | 한 연결에서 FK OFF → `BEGIN IMMEDIATE` → 잠금 뒤 검사. 열·rowid·행·seq·인덱스·트리거·FK·run/event를 유지하고 FK 검사 후 함께 commit/rollback, 끝에 FK ON. 계약 활성화는 하지 않음 |
+| `runs.progress` | 없으면 `TEXT` 추가 | 중복 열 허용 |
+| `tasks.brief` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `quotas.credit_state` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `goals.design_published` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. Task가 모두 done·closed인 Goal은 현재 design 원문의 SHA-256으로 채움 | 열·백필을 한 transaction으로 commit. 추가 충돌 뒤 열이 있으면 성공. 열린 Goal의 발행은 §4 참고 |
+| `design_turns.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
+| `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
+| 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
+| `design_chats.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용. `assistant`는 프로젝트 단일 비서 대화이며 일반 설계 목록에서 제외 |
+| `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
+
+`runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
+
+설계 필드 보충은 답/오류가 있으면 done, 열린 run 연결이면 running, 나머지는 ready로 맞춘다. 실행 predecessor와 마지막 designer는 실제 실행이 확인되는 행에서 NULL만 채우고, 재연결·완료 때 확정된 순서를 바꾸지 않는다. request id 없는 행의 hash는 빈 값, capability는 false다. source가 NULL인 review/revise는 같은 대화의 바로 앞 턴의 stage·완료 답·오류 없음·등록 제안 또는 changes_requested 결과를 검증해 source와 부모 capability를 함께 쓴다. 확인할 수 없는 pending은 원문을 유지하고 명시적 대기 오류로 자동 실행·등록에서 제외한다. open뿐 아니라 pending 조회·답/후속 턴 writer의 쓰기 transaction에서도 출처를 보충하므로 그 사이 쓰인 행도 검증한다. 새 writer는 직접 부모 id와 capability를 답과 함께 쓴다. 대화 동작은 §20 참고.
+
+그 밖의 schema 변경은 사용자가 DB 파일을 지운다. 그러면 run·events(실행·gate 출력)와 Goal 카드가 사라지며 Git의 코드·설계 이력으로 되살릴 수 없다.
+
+구현: [open](../../../core/store/store.go), [열·번호 보충](../../../core/store/seq.go), [runs 재구성](../../../core/store/runs_rebuild.go), [의존 재구성](../../../core/store/edges_rebuild.go), [판정 CHECK](../../../core/store/judge_usage_rebuild.go), [실행 schema](../../../core/store/execution_schema.go), [설계 필드](../../../core/store/design_fields.go), [설계 hash](../../../core/store/goal_design.go), [집계 트리거](../../../core/store/model_usage.go).
+
+### 5.2 읽기 전용 연결과 커밋 알림
+
+`OpenReadOnly(path)`는 존재하는 일반 DB 파일만 `mode=ro`로 열며 연결마다 `query_only=ON; foreign_keys=ON; busy_timeout=5000`을 적용한다. 연결은 하나이고 DB 생성·schema 적용·보충·데이터 변경·커밋 훅은 없다. WAL 조회용 `-wal`·`-shm` 보조 파일은 허용한다. 다른 연결의 새 commit을 읽어야 하므로 `immutable=1`은 쓰지 않는다. Goal·Task·의존·run·event 조회에 필요한 열이 없으면 `ErrReadSchemaUnsupported`와 함께 닫고, 추가 열은 허용한다. 등록 프로젝트 출처·조회 불가의 화면 처리와 운영용 Store 경계는 §18 참고.
+
+실행 전용 조회는 보드 열 목록과 분리한다. `ExecutionControl`은 여섯 실행 열이 없으면 Supported=false, control 행이 없으면 계약 0이다. `TaskExecution`은 지원하지 않는 schema에 `ErrExecutionSchemaUnsupported`를 반환하고, 지원 시 선택·세대·최초 요청 순서와 실행 중인 attempt 0 Goal review run id를 읽는다. run id 0은 슬롯 밖 리뷰가 없다는 뜻이다. 읽기 전용 연결은 실행 schema가 없어도 기존 보드·상세·run·event 조회를 계속할 수 있다. 실행 계약과 수동 냉기동의 활성화·백업·reset은 §4 참고.
+
+프로세스 시작 때 `store.SetCommitNotifier(func(dbPath string, tables []string))`를 한 번 설정하면 이후 쓰기 `Open`마다 전용 connector와 알림 goroutine 하나를 둔다. 새 물리 연결마다 preupdate·commit·rollback 훅을 건다. preupdate는 transaction의 표 이름을 모으고 commit은 집합을 대기 칸으로 옮겨 신호만 준다. rollback은 아직 대기 칸에 옮기지 않은 집합만 버린다. 자동 커밋도 같다.
+
+알림 goroutine은 풀의 유일한 연결을 얻은 상태에서 대기 칸을 비운 뒤 연결을 놓고, 절대 DB 경로와 정렬·중복 제거한 표 이름을 콜백에 보낸다. 쌓인 같은 표는 합친다. 따라서 성공한 커밋은 알림 시점에 다른 연결에서 보인다. commit 훅 뒤 커밋 실패의 거짓 알림은 허용하며 소비자는 알림을 사실 값이 아닌 재조회 신호로 쓴다. 연결 폐기·교체 시 훅을 풀고, `Close`는 남은 알림 전송·goroutine join 뒤 DB를 닫는다. 콜백은 SQLite 밖에서 실행되며 자신을 알린 Store의 `Close`를 호출해서는 안 된다(`Close`가 콜백 종료를 기다린다). 알림이 없거나 읽기 전용이면 훅·goroutine도 없다.
+
+구현: [읽기 전용](../../../core/store/read.go), [커밋 알림](../../../core/store/changes.go).
+
+### 5.3 카드·동작의 쓰기 경계
+
+- Task 전이는 §4의 순수 전이 판정과 store 적용 메서드를 지난다. answer·retry·close·update·grant·tell은 메서드 하나가 transaction 하나이며, 전이 검증·관련 note를 함께 저장한다. `by`는 Answer에서 human·maestro, 나머지 호출자 표시를 받는 동작에서는 human·maestro·designer·engine이다. 이 동작들의 현재 시각은 store가 `time.Now`로 잡는다. `operator_answer`(+by)는 질문 run에, `operator_action`은 영향 Task의 최근 run에 같은 transaction으로 남긴다. 기록할 run이 없는 Task에는 action note를 만들지 않는다.
+- Goal·Task의 slug가 키이고 `seq`는 프로젝트별 표시 번호다. `AddGoal`의 INSERT 안에서 `COALESCE(MAX(seq),0)+1`로 정하며 Task는 입력 JSON 순서대로 받는다. 번호는 close·retry·update에서 다시 쓰지 않는다. 새 DB는 예약 Goal briefer·designer·retro가 G-1~3/T-1~3을 먼저 받아 첫 사용자 Goal은 G-4다. `summary`는 Goal의 짧은 설명이다.
+- `tasks.touches`·`allowed`는 JSON 배열로 저장하며 생략값은 `[]`다. 경로 판정은 §4·§3.5 참고. `brief`는 JSON 원문을 그대로 저장한다. `compare`는 빈 문자열(일반 Task) 또는 `{source,pair,base,arm,role}` JSON 원문이며 `UpdateGoal`은 바꾸지 않는다. engine은 이를 unmarshal하고 실패하면 해당 attempt의 internal_error로 처리한다.
+- `task_edges.goal_id`는 받는 Task의 Goal, `from_goal`은 선행 Task의 Goal이다. 양쪽 FK로 등록된 Task만 가리킨다. 의존 변경의 등록 검증·교차 Goal 사이클 거부는 같은 쓰기 transaction 안에서 이루어진다(§4).
+- `SetGoalStopped`는 실제 변경 때만 true다. 없는 Goal·`theora-` 예약 Goal은 `ErrGoalUnknown`, 모든 Task가 done·closed인 Goal은 `ErrGoalFinished`다. `theora-compare-`는 허용하며 비교 선택·명령 세대도 같은 transaction에서 바꾼다. 실행 선택·자동시작의 등록 경계는 §4 참고.
+- `goals.design_published`는 발행한 design 원문 hash다. 발행 후에도 현재 design이 그 snapshot과 같을 때만 hash를 기록해 중간 update를 놓치지 않는다. 발행 흐름·실패 대기는 §4, commit 형식은 §9 참고. `pr`·`landed_commit`은 보존 열이며 현재 쓰기 흐름에서 쓰지 않는다.
+
+구현: [동작](../../../core/store/actions.go), [등록](../../../core/store/tasks.go), [갱신](../../../core/store/goal_update.go), [시작·종료](../../../core/store/goal_stop.go).
+
+### 5.4 실행 증거와 집계
+
+`events`가 실행의 증거다. append-only이며 UPDATE·DELETE하지 않는다. 예외는 `events compact`의 기존 요청 payload 변환뿐이다(§10). 응답 원문 JSON과 tool 호출·결과를 저장하며 tool 출력의 상한·전체 출력 파일 수명은 §7 참고.
+
+`model_request`는 대화 전체를 매번 중복 저장하지 않도록 참조 형식으로 기록한다.
+
+- `Keep`은 같은 run의 직전 요청 Items 앞부분을 그대로 쓰는 개수이고 첫 요청은 0이다.
+- `Append` 항목은 `{"response":r,"index":i}`(같은 run의 0부터 센 r번째 model_response의 Items[i]), `{"tool_result":"<call_id>"}`(같은 run의 호출 결과), `{"item":<원문 item>}` 중 하나다. 원문과 같은 항목이 참조 대상에 있으면 참조한다. 이어 간 run의 첫 요청에 포함한 다른 run의 항목은 원문이다.
+- `Instructions`·`Tools`는 첫 요청·변경 때만 쓰고 생략하면 직전 값이다. Model·Effort·RunID·CacheKey·ServiceTier 등 작은 필드는 요청마다 쓴다.
+- 조립은 `core/agent`의 순수 함수가 한 run의 seq 순 events를 받아 한다. store는 provider 요청 타입을 알지 않는다. 참조 대상 없음·Keep 범위 초과는 오류다. Items를 직접 가진 요청도 읽는다. provider 호출·기록 전에 조립 결과와 실제 요청 JSON을 대조하고, 다르면 Keep=0·원문 Append·Instructions/Tools 전문으로 다시 검사한다. 원문도 불일치하면 기록 오류로 멈춘다.
+
+`runs`에는 `(goal_id,task_id,attempt,round,stage)` 유일 제약을 두지 않는다. 재진입마다 새 run id를 쌓기 때문이다. 최근 run은 시각이 아니라 가장 큰 id다(같은 시각인 run도 순서가 있어야 한다). attempt 번호 조회는 그 번호의 현재 실행만 돌려주며 prepare 앞 구간에 interrupted가 아닌 run이 있어야 새 실행 경계가 된다. retry·reset으로 번호가 반복돼도 앞 실행과 섞지 않는다.
+
+`FinishRun`은 같은 run events 중 Model이 비어 있지 않은 마지막 model_response의 `<Provider>/<Model>`을 `runs.model`에 쓴다. 계정은 제외한다. compaction·fallback·interrupted 종료도 같으며 모델 미기록 응답만 있거나 응답이 없으면 빈 값이다. 실제 응답과 다를 수 있으므로 요청 모델로 채우지 않는다. 모델별 사용량은 events의 model_response·Tried·provider_tried를 `model_usage_add`가 같은 transaction에서 누적한다.
+
+`runs.result`는 stage별 JSON이다.
+
+- implement는 submit 인자, review는 submit_review 인자다.
+- gate는 `{commands:[{argv,exit_code,stdout_truncated,stderr_truncated,output_event,skipped?}],passed,output,affected?,skipped?}`다. output은 요약이고 원문은 events에 있다. gate 진행 JSON은 `runs.progress`에 저장한다. 요약·진행 형식은 §6 참고.
+- merge는 `{heads_tried,expected_old,new,reason?,files,continue?,push_error?,publication_unknown?,gate?}`다. 매 시도의 head를 heads_tried에 쌓는다. 재진입·게시 판단은 §4 참고.
+- 이어 가기의 `continued_from`은 시작 note와 result에 남으며 implement·review의 interrupted 종료 때도 note에서 result로 옮긴다(§4).
+- `merge_validated` note는 `{head,commit,measure?}`를 담는다. measure는 `{core_lines,core_package_lines,cmd_theora_lines,package}`다. `line_step` note는 `{commit,package,task:{goal,id},keys:{<key>:{lines,from,to}}}`다. main first-parent에 들어간 commit당 한 번 기록하고, 그 밖의 closed Goal validation은 `{commit,task,validation_seq,keys:{}}`로 종결한다. 같은 commit의 새 validation까지 종결하지 않도록 events.seq를 쓴다. 호출 순서는 §4, 단계·카드 판정은 §3 참고.
+
+구현: [run 종료·조회](../../../core/store/runs.go), [요청 조립](../../../core/agent/request_refs.go), [줄 수 note 조회](../../../core/store/line_steps.go), [gate 결과](../../../core/engine/stages.go), [merge 결과](../../../core/engine/merge.go).
+
+### 5.5 보조 표의 저장 계약
+
+- `quotas.provider`에는 계정 key를 쓴다. `SaveQuota`는 plan·credits·windows를 통째 교체하고 observed_at 갱신·오류 비우기를 한다. credit_state는 비어 있지 않을 때만 바꾼다. `MergeQuota`는 창을 라벨별로 바꾸거나 더하고 다른 창은 남긴다. plan·credits·credit_state도 비지 않은 입력만 적용하며 오류는 그대로다. 값이 바뀔 때만 observed_at을 갱신하고 true를 반환하므로 같은 응답 헤더마다 DB를 쓰지 않는다. `SaveQuotaError`는 마지막 정상 값은 남기고 error·error_at만 쓴다. 한도·계정 정책은 §8 참고.
+- `telegram_messages`는 사건 key의 중복 방지 기록이다. 전송 없이 기록만 할 때 message_id는 0이다. chat을 바꿔도 행은 유지하므로 같은 사건을 새 chat에 재전송하지 않는다. `briefings`는 같은 `(chat_id,message_id)` 재삽입에 false다. 미완료는 answer NULL·error 빈 값·생성 후 10분 이내이고, 같은 chat에 미완료 3개 이상이면 `ErrBriefingFull`이다. 알림·브리핑 흐름은 §19 참고.
+- `judge_usage`는 관련 파일 선택(relevant_files)·교훈 선택(lessons)을 prepare run에, 비서 결과 감지(assistant_detect)를 비서 design run에 요청별 한 행으로 남긴다. 실패도 error와 함께 기록한다. 이번 달 UTC 입력 토큰 합이 판정 비용 상한·사용량의 근거다. curator 값은 저장된 행 보존을 위해 CHECK에만 남는다. 판정 역할·비용 정책은 §12 참고.
+- briefer·designer·retro 예약 Goal/Task는 open에서 멱등 생성하고 blocked·closed 사유로 둔다. 예약 목록에는 보존 행 제외용 항목도 있다. 일반 Goal 목록·교차 의존 대상에서 제외하며 Goal별 사용량은 run이 있을 때만 보인다. `RetroMetrics`는 store를 읽어 계산하고 지표를 저장하지 않는다(§12).
+- `AddDesignTurn`의 턴과 첨부는 한 transaction이다. 첨부는 최대 5개, 이름 1~200 byte(슬래시·역슬래시·NUL 금지), text/plain은 UTF-8·NUL 없음·턴 합 256 KiB다. image/png·image/jpeg는 실제 MIME 일치·개당 5 MiB·가로/세로 각각 2,000px 이하이며 전체 첨부 턴 합 10 MiB다. 검증 실패는 `*DesignAttachmentError{Reason}`로 반환해 턴도 남기지 않는다. 답/오류의 `DesignTurnMeta`도 같은 UPDATE에서 저장한다. 설계 초안·큐·질문·정지·등록의 transaction 계약과 API는 §20 참고.
+
+구현: [한도](../../../core/store/quotas.go), [브리핑](../../../core/store/briefings.go), [첨부](../../../core/store/design_attachments.go).
+
+### 5.6 DB 밖 파일
+
+- 실패 변경 patch는 `.theora/salvage/`에 둔다. 실패 attempt 마지막 run result의 `salvage_patch`가 경로를 가리키고, `budget="limit"`이면 `salvage_bytes`에 크기도 기록한다. 큰 patch 본문을 DB에 넣지 않는다.
+- 전체 tool 출력은 `.theora/outputs/` 아래 attempt 파일이며 §7이 읽기·삭제 수명을 정한다.
+- `.theora/data/accounts.state`는 계정·대화 전환 상태 파일이다(§8).
+- 교훈 log·digest는 `.theora/lessons/`에 둔다(§12).
+- 회고 카드는 `.theora/retro/cards/R<run>.<n>.md`다. 머리 6줄과 `---` 뒤 본문 형식이며 64 KiB 초과·형식 오류는 WARN 뒤 무시한다. temp+rename으로 발행하며 성공 result의 누락 파일만 보충한다(§12).
+- 설정·자격 파일은 §11·§8, 엔진 제어·상태 파일은 §15 참고. 실행 계약 백업은 `.theora/backups/execution-0-*.sqlite3`이며 수동 활성화 경계는 §4 참고.

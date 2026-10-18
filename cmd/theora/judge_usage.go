@@ -14,7 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// The TypeSafe balance has no API (§17.35-3); only its console is linked.
+// The TypeSafe balance has no API (§12.9); only its console is linked.
 const judgeConsoleURL = "https://console.typesafe.ai/usage"
 
 // judgeConsoleHome is the settings card link; offline assets carry no URLs.

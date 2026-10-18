@@ -14,7 +14,7 @@ import (
 // Selection and state changes hold the provider mutex; model, query, and
 // refresh I/O never do. The attempted set belongs to this request: an account
 // key after a rejection or model denial, an (account, model) pair after a
-// usage stop (§17.39-3), even if a reset time passes meanwhile.
+// usage stop (§8.5), even if a reset time passes meanwhile.
 func (p *fileProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	if req.Provider == "" {
 		req.Provider = "codex"

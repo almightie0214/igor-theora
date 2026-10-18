@@ -163,7 +163,7 @@ func Parse(path string, data []byte) (Config, error) {
 		return Config{}, err
 	}
 	if _, exists := project["release_branch"]; exists {
-		return Config{}, fmt.Errorf("release_branch는 Goal 착륙(p2-goal-branch)으로 대체됐다: project.branch를 main으로 바꾸고 release_branch를 지운다")
+		return Config{}, fmt.Errorf("release_branch는 지원하지 않는다: Task는 project.branch에 바로 병합된다. project.branch를 main으로 바꾸고 release_branch를 지운다")
 	}
 	if err := rejectMovedKeys(fields); err != nil {
 		return Config{}, err
@@ -202,7 +202,7 @@ func rejectLandGate(fields map[string]json.RawMessage) error {
 		}
 		for key := range limits {
 			if strings.EqualFold(key, "land_gate") {
-				return fmt.Errorf("land_gate는 task-to-main으로 없어졌다: limits에서 지운다")
+				return fmt.Errorf("land_gate는 지원하지 않는다: Task 후보와 필요한 병합 tree를 검사한다. limits에서 지운다")
 			}
 		}
 	}

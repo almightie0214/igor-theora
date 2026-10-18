@@ -1,56 +1,46 @@
 ## 2. 저장소 배치와 의존 규칙
 
-### 2.1 디렉터리
+### 2.1 디렉터리와 책임
 
-```text
-cmd/theora/            CLI와 읽기 전용 UI(§16.1). engine·config·store·graph를 사용하고 실행 조립과 인증에 gitops·codex·claude를, `theora gate`(§16.6)에 gate를 직접 호출한다.
-core/config/           설정 파일 로드·검증·기본값. 다른 core 패키지를 import하지 않는다.
-core/graph/            Goal·Task·edge 모델, DAG 검증, ready 계산, 상태 전이. 순수 함수. sqlite 금지.
-core/store/            SQLite open·schema·쿼리. graph 타입을 저장한다.
-core/gitops/           worktree·candidate commit·merge·main 갱신. git CLI를 실행한다. release PR은 gh CLI로 연다 (§17.9).
-core/gate/             merge gate(§16.6) 명령 실행과 출력 캡처. 언어를 모른다.
-core/codex/            인증 파일·refresh·OAuth PKCE·device 로그인·CLI 버전 조회(§17.12)·bearer 스트리밍 클라이언트·SSE 프레임·OpenAI Responses 프로토콜(Codex·xAI)·System One 판정 클라이언트(§17.35-3). Provider 인터페이스의 구현.
-core/claude/           Claude Messages 프로토콜의 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§16.4).
-core/agent/            tool 집합, 프롬프트 조립, 모델 루프, 예산·무진전 감시, 설계 채팅 턴의 MCP 클라이언트 세션.
-core/engine/           스케줄러. attempt 수행, 단계 전이, merge 직렬화, 재기동 초기화.
-core/briefer/          briefer의 읽기 tool·packet·로그 요약 (§17.43).
-core/release/          release 흐름·packet·PR 본문·코멘트·fix Goal 문안 (§17.43·§17.45).
-core/policy/           이 문서의 기계적 규칙을 검사하는 테스트와, 그 검사·콘솔이 함께 쓰는 예산 읽기·측정(`budget.go`)을 둔다 (§3.4).
-roles/implementer/     구현 역할 계약 agent.md (§12).
-roles/reviewer/        독립 리뷰 역할 계약 agent.md (§12).
-roles/maestro/         읽기 전용 운영·조율 역할 계약 agent.md (§12, §17.5).
-roles/curator/         theora.lessons.md 갱신 역할 계약 agent.md (§12, §17.35-4).
-theora.gate.json       이 저장소의 merge gate (§16.6). merge 조건은 `theora gate` exit 0이다.
-theora.lessons.md      과거 리뷰에서 반복된 실패 방식의 교훈. implementer instructions 끝에 붙는다 (§17.35-1).
-```
+| 경로 | 책임 |
+| --- | --- |
+| `cmd/theora/` | CLI·감독 부모·운영 콘솔(쓰기 포함)의 조립. 인증과 프로젝트 명령을 연결한다 (§10·§15·§18). |
+| `cmd/affected/` | gate의 affected 패키지 선택기. 표준 라이브러리만 쓴다 (§6). |
+| `cmd/gatetest/` | 선택된 Go 테스트 묶음 실행·진행 출력 (§6). |
+| `cmd/structurecheck/`·`internal/structurecheck/` | Go 구조 검사 CLI와 구현. 제품 패키지가 import하지 않고 gate가 명령으로 실행한다. |
+| `core/config/` | 설정 로드·검증·기본값·부분 저장. 다른 core 패키지를 import하지 않는다 (§11). |
+| `core/graph/` | Goal·Task·edge 모델, DAG 검증, ready 계산, 순수 상태 전이. SQLite를 모른다 (§4). |
+| `core/store/` | SQLite open·schema·쿼리. graph 타입을 저장한다 (§5). |
+| `core/gitops/` | worktree·candidate commit·merge·통합 head 게시. upstream이 있으면 non-force push, 없으면 `refs/theora/*` CAS를 쓴다. Git은 git CLI, Goal issue 사본은 gh issue로 다룬다 (§9·§19). |
+| `core/gate/` | 프로젝트 명령 실행·출력 캡처·프로세스 종료. 프로젝트 언어를 모른다 (§6). |
+| `core/codex/` | 인증·refresh·OAuth 로그인·CLI 버전 조회·bearer 스트리밍·SSE·Responses 프로토콜(Codex·xAI), Jev 판정 클라이언트 (§8·§12). |
+| `core/claude/` | Claude Messages 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§8). |
+| `core/agent/` | tool·프롬프트·모델 루프·예산·무진전 감시·설계 채팅 턴의 MCP 클라이언트 세션 (§7). |
+| `core/engine/` | 스케줄러·attempt·단계 전이·통합 직렬화·재기동 초기화 (§4). |
+| `core/briefer/` | briefer packet·읽기 tool·로그 요약. engine에는 run 수명과 `briefPacket` 어댑터를 둔다 (§12). |
+| `core/policy/` | 저장소 기계 규칙 테스트와 검사·콘솔이 함께 쓰는 예산 읽기·측정 (§3.4). |
+| `roles/<role>/` | 일곱 역할의 `agent.md`·Theora 전용 `theora.md`·`tools.md`·`skills/*.md`. 역할마다 필요한 파일을 두고 공용 tool 설명은 `roles/tools.md`다 (§12). |
+| `theora.gate.json` | 이 저장소 merge gate. 통합 조건은 gate exit 0이다 (§6). |
 
-패키지 수 상한은 §3.1에 있고, 새 패키지는 설계 절이 경계를 정한 뒤 올린다.
+core 패키지는 11개다. 새 패키지는 설계가 경계를 정한 뒤 §3.1의 `core_packages` 승인으로 늘린다. 패키지를 나눈다는 이유만으로 역방향 import나 새 상태 소유자를 만들지 않는다. 교훈 digest는 curator가 로컬 `.theora/lessons/digest.md`에 작성하며 저장소 루트 파일이 아니다 (§12). gate 출력의 64 KiB 자르기는 `core/gate.Text`·`TextLimit`에 모아 여러 소비자가 같은 잘림 경계를 쓴다 (§6).
 
-### 2.2 import 규칙 (policy 테스트가 강제)
+### 2.2 import와 외부 의존
 
-- `core/**`와 `cmd/theora/**`가 import할 수 있는 것: Go 표준 라이브러리, `modernc.org/sqlite`, `golang.org/x/sys`, `github.com/modelcontextprotocol/go-sdk`(MIT·Apache-2.0, `core/agent`에서만), `core/**`. `internal/structurecheck`는 import하지 않고 이 저장소의 gate가 binary(`go run ./cmd/structurecheck`)로만 실행한다 (§16.6).
-- `internal/**`, `web/**`, 그 밖의 서드파티 모듈은 금지다. 새 의존을 넣으려면 이 문서를 고친다.
-- 콘솔 정적 JavaScript 예외 하나: elkjs 0.12.0의 수정하지 않은 `lib/elk.bundled.js`와 EPL-2.0 라이선스를 로컬 embed 자산으로 제공한다. 버전·원본·해시는 `docs/design/graph-compact.md` §2와 `cmd/theora/console/elk-license.txt`에 고정한다. npm 빌드 시스템·Go 모듈·CDN 런타임 요청·CSP 완화는 추가하지 않는다.
-- `core/` 내부 허용 방향 (화살표 반대는 금지):
+`core/**`·`cmd/theora/**`는 Go 표준 라이브러리, 아래 직접 의존 허용 목록, 허용 방향의 `core/**`만 import한다. 테스트에도 같은 방향을 적용하며 외부 테스트가 자기 패키지를 import하는 것은 허용한다. `internal/**`·`web/**`·그 밖의 서드파티는 import하지 않는다. 폐기된 코어를 import하지 않고 필요한 작은 코드는 현재 경계 안에 둔다. 의존을 늘리려면 설계부터 바꾼다. 검사기와 제품의 결합을 막기 위해 `internal/structurecheck`는 gate의 `go run ./cmd/structurecheck`로만 연결한다.
+
+Go 직접 의존은 `modernc.org/sqlite`·`golang.org/x/sys`·`github.com/modelcontextprotocol/go-sdk`의 부분집합이다. MCP SDK(MIT·Apache-2.0)는 `core/agent`에서만 import한다. 간접 의존 목록을 제품의 새 직접 의존 허가로 사용하지 않는다.
+
+허용 방향은 다음과 같으며 역방향은 금지다. `agent → gate`는 tool의 프로세스 실행, `claude → codex`는 프로토콜 타입·오류·Options·Frames 연결에 쓴다.
 
 ```text
 cmd/theora → engine, config, store, graph, gitops, gate, codex, claude, briefer, policy
-engine     → graph, store, gitops, gate, codex, agent, config, briefer, release
+engine     → graph, store, gitops, gate, codex, agent, config, briefer
 briefer    → codex, gate, graph, store
-release    → agent, gate, gitops, graph, store
-agent      → codex, gate   (gate는 `run` tool의 프로세스 실행에만 쓴다)
-claude     → codex         (타입·오류·Options·Frames만)
+agent      → codex, gate
+claude     → codex
 store      → graph
 config, graph, gitops, gate, codex, policy → (core 내부 import 없음)
+cmd/affected → (표준 라이브러리만)
 ```
 
-- 기존 코드(`internal/**`)는 `git show legacy-core:<path>`로 읽는 참고 자료다. 복사한 함수에는 `// ported from legacy-core:<path>` 주석을 남긴다.
-
-### 2.3 Phase 1 작업 브랜치
-
-- 이 설계 PR은 `main`에 병합한다 (문서만).
-- 이후 모든 Phase 1 PR은 `main`에서 만든 장기 브랜치 **`core/p1`** 을 base로 한다. Task 하나가 PR 하나다.
-- **main의 기존 코어 수정은 2026-10-05부로 이미 중단됐다.** `core/p1` 진행 중 main에는 이 설계 PR 외의 커밋을 넣지 않는다. 현재 운영 중인 서버는 `legacy-core` 빌드를 계속 쓴다. 병행하면 `core/p1`→`main` 병합이 불가능해진다.
-- `P1-T09`(실계정 수용) 완료 후 `core/p1`을 `main`에 non-force 병합한다.
-- 폐기 전 main은 태그 `legacy-core`(= `1bc7bb63ab3637c171c07d96e9735d2a40cc8d5e`)로 고정한다.
-
+콘솔 정적 JavaScript 예외는 elkjs **0.12.0**의 수정하지 않은 `lib/elk.bundled.js` 하나다. 로컬 자산 `cmd/theora/console/elk.bundled.js`는 **1,609,707 bytes**, SHA-256 **`1222e44f953ce7746af23801e723708f8e6f436b8b377a6a5fc7552f34a307b3`**, 원본은 `https://cdn.jsdelivr.net/npm/elkjs@0.12.0/lib/elk.bundled.js`다. EPL-2.0 라이선스 사본은 `cmd/theora/console/elk-license.txt`다. npm 빌드 시스템·추가 Go 모듈·CDN 런타임 요청·CSP 완화 없이 고정 자산을 embed하여 오프라인에서도 같은 배치를 계산한다. 그래프 동작은 §18에 둔다.

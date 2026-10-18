@@ -56,7 +56,7 @@ func accountCacheFromRecord(cache accountCache) accountCache {
 }
 
 // Only future model-denial cooldowns survive a child restart; usage is judged
-// from the quota table (§17.39-3). The cache records must outlive the child
+// from the quota table (§8.5). The cache records must outlive the child
 // because agent events still contain the original items.
 func (p *fileProvider) resetAccountState() {
 	p.mu.Lock()

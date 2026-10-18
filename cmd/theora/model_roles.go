@@ -99,7 +99,7 @@ func checkRoleClients(ctx context.Context, roles config.Roles, p *fileProvider) 
 func listHasClient(role config.Role, checked map[string]error) bool {
 	for _, entry := range role.Entries() {
 		var exhausted *codex.ErrAccountExhausted
-		// Restored cooldown remains a request-time backoff, as in §17.14.
+		// Restored cooldown remains a request-time backoff, as in §8.4.
 		if err := checked[entry.Provider]; err == nil || errors.As(err, &exhausted) {
 			return true
 		}

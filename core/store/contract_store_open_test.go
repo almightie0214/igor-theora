@@ -215,7 +215,7 @@ func assertRunsRebuilt(t *testing.T, s *Store, ref graph.TaskRef, before []Run, 
 
 func seedOldRuns(t *testing.T, s *Store, ref graph.TaskRef, cached string) ([]Run, []Event) {
 	ctx := context.Background()
-	// Seed by name so the pre-§16.2 case also has meaningful data.
+	// Seed by name so the appended-column case also has meaningful data.
 	statements := []string{
 		`INSERT INTO runs(id,goal_id,task_id,attempt,round,stage,status,failure,started_at,finished_at,worktree,base_commit,candidate_commit,merged_commit,input_tokens,output_tokens,result)
 		 VALUES(17,'g','a',2,3,'implement','failed','gate_failed','2026-01-01T00:00:00Z','2026-01-01T00:00:00Z','tree','base','candidate','merged',41,9,'{"summary":"kept"}')`,

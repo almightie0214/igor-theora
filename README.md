@@ -57,7 +57,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
    ```powershell
    .theora/bin/theora.exe run --start --project "<프로젝트 절대 경로>"
    ```
-   끝나면 보이는 것: 콘솔과 실행 중인 엔진. `--start` 없는 `run`은 **정지 상태**로 뜨며 콘솔 시작 버튼이나 `theora start`로 시작한다. `--start` 대신 `--until <goal>[/<task>]`를 주면 거기까지만 실행한다. 종료는 Ctrl+C 또는 `theora stop` (`--now`는 진행 중 작업을 끊는다). 별도 터미널의 start·stop에도 `--project "<프로젝트 절대 경로>"`를 붙인다.
+   끝나면 보이는 것: 콘솔과 실행 중인 엔진. `--start` 없는 `run`은 선택·자동시작을 비운 **대기 상태**로 뜨며 콘솔 시작 버튼이나 `theora start [goal[/task]]`로 범위를 선택한다. 시작은 필요한 미완료 선행을 포함한다. `theora stop [goal[/task]]`은 그 범위의 작업을 즉시 중단 요청하고 자료를 유지하며, 부모·엔진 자체의 종료는 Ctrl+C 또는 엔진 메뉴로 한다. `--until`·`stop --now`는 제거 안내와 exit 2다 ([§10.1](docs/core/design/10-cli.md#101-명령과-인자)). 별도 터미널의 start·stop에도 `--project "<프로젝트 절대 경로>"`를 붙인다.
 5. **Goal 등록.** 콘솔 `설계` 페이지의 설계 채팅으로 결과·확인 방법·Task를 정하고 등록한다 (등록 전 리뷰어 검토를 거친다). 또는 아래 예제를 Theora checkout의 `.theora/goal.json`에 저장해 등록한다. 대상의 `README.md` 한 줄을 고치는 docs Task다.
    ```json
    {
@@ -93,7 +93,7 @@ Windows에서 네이티브로 돈다. Linux/macOS에서는 아래 바이너리 �
 
 Task가 질문으로 멈추면 콘솔 받은편지함 또는 `task answer <goal>/<task> "답"`. attempt를 다 쓴 `blocked`는 `task retry <goal>/<task>`. 설계·Task 추가는 `goal update <goal.json>` (엔진이 덧붙인 goal-review는 저장된 그대로 둔다).
 
-바이너리를 다시 빌드하면 부모를 재시작한다. 설정 중 `roles`·`limits`·`tools`는 다음 run부터 재시작 없이 적용된다 ([§17.46](docs/core/design/17-46-live-settings.md)).
+바이너리를 다시 빌드하면 부모를 재시작한다. 설정 중 `roles`·`limits`·`tools`(`run_allow`·`run_timeout`)·`retro`는 다음 run부터 재시작 없이 적용된다 ([§11.6](docs/core/design/11-config.md#116-저장과-적용-시점)).
 
 로그는 콘솔 또는 `log <goal>/<task> [--attempt n] [--run id]`. 이 절의 CLI 명령 앞에도 `.theora/bin/theora.exe`를 쓰고 `--project "<프로젝트 절대 경로>"`를 붙인다.
 

@@ -1,18 +1,92 @@
 ## 6. Gate
 
-gate 명령의 정의는 대상 프로젝트에 커밋된 `theora.gate.json`이다 (§16.6). 읽을 commit에 파일이 없으면(`gitops.ErrFileNotFound`만 없음) gate run을 열지 않고 리뷰한다. capture·merge 결과에 `gate: "absent"`를 남기며, gate_skip 기억은 읽거나 쓰지 않는다. 파일이 있지만 파싱 실패·빈 commands면 gate run을 열어 실패한다. 각 명령을 대상 tree(worktree 또는 integration worktree)를 cwd로, gate 파일의 `timeout`(기본 30m) 안에 순서대로 실행한다. 하나라도 exit≠0이면 gate 실패이며 **남은 명령은 실행하지 않는다**. 각 명령의 stdout·stderr는 각각 1 MiB까지 캡처하고 잘렸음을 표시한다. 출력은 `events`에 `tool_result`로 넣는다. 파일로 쓰지 않는다.
+### 6.1 정의와 판정
 
-선택 argv `affected`와 명령 인자 `{affected}`를 지원한다. 자리가 있으면 대상 tree에서 `affected`를 먼저 실행하고 base..대상 commit의 변경 경로(이름 바뀜은 양쪽 경로)를 stdin으로 한 줄씩 전달한다. Task의 기준은 attempt `base_commit`, 병합 tree는 fetch한 병합 직전 main head H다 (범위 H..병합 commit N). 마지막 `goal-review`의 슬롯 밖 Goal review run은 새 gate를 실행하지 않는다 (task-to-main §4). stdout의 비지 않은 줄들로 자리 하나를 여러 인자로 펼친다. 키 없이 자리를 쓰면 `gate.json: {affected} without affected` 오류다. 키와 자리 모두 없으면 기존 동작 그대로다.
+merge 조건의 기계 검사는 대상 프로젝트 루트에 커밋된 `theora.gate.json`으로 정한다. 언어별 빌드·테스트·형식 검사는 프로젝트가 정의하고, 엔진은 argv의 실행과 결과만 다룬다. gate 파일 변경은 Task spec이 요구할 때만 허용한다. 검사 정의를 후보의 변경으로 약하게 만들어 자기 검사를 통과할 수 없도록, 엔진은 다음 버전을 읽는다.
 
-후보 gate는 직전 후보 gate의 run id·base·candidate·report를 프로세스 메모리에만 기억한다 (통과·실패 모두). 같은 base이고 직전 후보 이후 변경이 모두 `.go`이며 gate 정의에 `go test` 명령과 `{affected}`를 쓰는 검사 명령이 각각 하나뿐이고 그 둘이 같은 명령일 때만 생략을 허용한다. 그 `go test` 명령이 skipped·출력 잘림·build/setup 실패·panic·timeout 없이 끝났을 때만 직전 후보..새 후보 diff로 선택한다. 복수의 테스트 또는 affected 검사 명령이 있으면 앞 명령의 실패로 뒤 검사가 미실행될 수 있고 하나의 통과 출력은 모든 검사에 대한 증거가 아니므로 attempt 전체 diff를 사용한다. `ok\s+<import path>\s+[0-9.]+s` 출력 줄이 있는 패키지만 통과 증거로 삼고, 직전 affected 중 통과하지 않았거나 출력이 없는 패키지를 선택 결과에 중복 제거·정렬하여 더한다. base 변경·비-Go 변경·불완전 출력이면 attempt 전체 diff로 돌아간다. 재시작·새 attempt·inherit·reset은 기억 없이 시작하며, 병합 tree gate와 무변경 fix gate는 이 기억을 읽거나 바꾸지 않는다. 후보 gate를 건너뛴 round는 기억을 그대로 둔다. build·vet·structurecheck는 매번 실행한다. 실제 빠진 통과 패키지가 있으면 result에 `skipped:{gate_run,packages,diff}`를 기록하고 출력 첫 줄에 `skipped N packages passed in gate run <id>: <목록>`을 넣어 reviewer packet·로그에 보인다 (없으면 둘 다 생략; 콘솔 패키지 수 표시는 그대로다).
+| 검사 | 정의를 읽는 commit | 실행 디렉터리·변경 경로 범위 |
+| --- | --- | --- |
+| 후보 gate | attempt의 `base_commit` | 후보 worktree, base..candidate |
+| 병합 tree gate | 병합 직전 통합 head H | integration worktree, H..병합 commit N |
 
-이 저장소는 `go run ./cmd/gatetest -timeout=45m {affected}`로 선택 집합을 `go list`로 확장·중복 제거한 뒤, 나머지 패키지를 한 번의 go test로 검사하고 성공한 뒤에만 선택된 cmd/theora를 별도 한 번 검사한다. 선택되지 않은 패키지를 추가하지 않고, 목록 조회 실패·빈 확장 결과·어느 묶음의 실패도 실패다. 실제 go test의 argv·시작·종료·exit와 stdout/stderr를 기존 gate 출력 경로로 전달한다. build·vet·두 테스트 묶음·structurecheck는 총 60분을 공유한다. 공통 기본 30m와 취소·출력 계약은 그대로다. 이 도구 명령은 직접 go test가 아니므로 후보의 이전 통과 패키지 재사용과 untouched-package 자동 추가 재검사는 기존 조건대로 비활성화된다. 실패하면 일반 fix round에서 전체 affected를 재검사하며, 다른 프로젝트의 직접 go test gate는 바뀌지 않는다.
+파일 읽기의 `gitops.ErrFileNotFound`만 정의 없음이다. 이때 gate run을 열지 않고 리뷰하며 capture·merge 결과에 `gate: "absent"`를 남긴다. 다른 읽기 오류는 오류이고, 파일이 있지만 파싱 실패·빈 commands이면 gate run을 열어 실패한다. 정의를 더하거나 지우는 Task에도 자기 base의 정의가 적용된다. gate가 없을 때 reviewer packet의 `Gate commands:`는 `(없음: theora.gate.json이 base에 없다)`, `Gate results:`는 `theora.gate.json 없음: 이 저장소에는 검사 명령이 없다. 검사 결과 없이 diff만으로 판정한다.`이며 implementer의 `# Gate output`은 생략한다. gate run이 없으면 통과 패키지 기억도 읽거나 쓰지 않는다.
 
-결과가 비면 자리가 있는 명령만 실행하지 않고 `skipped: "no affected packages"`를 기록하며 통과로 센다. `affected` 실패는 출력을 남기고 gate를 실패시킨다 (전체 테스트로 대체하지 않는다). run result의 `affected`는 200개까지 목록, 그보다 많으면 개수다. 콘솔 gate 행은 테스트 대상 패키지 수를 표시한다. 도는 gate 행 머리는 progress로 `단계/전체 명령 · 경과 · 패키지 n/m 완료 (실패 k) · <패키지> 결과 대기`를 붙인다.
+파일은 JSON 객체 하나이며, `commands`는 비지 않은 argv 배열의 배열이다. 선택 키는 argv 하나인 `affected`와 양수 duration인 `timeout`(기본 `30m`)이다. 모르는 키·null·추가 JSON 객체·빈 argv는 오류다. 셸 문자열로 해석하지 않고 지정 tree를 cwd로 명령을 차례로 실행하며, 첫 실행 오류나 exit≠0에서 멈춘다. timeout은 명령마다 새로 보장하는 시간이 아니라 affected 선택을 포함한 전체 명령 목록의 한 deadline이다. timeout·취소 때 자식 process tree 전체를 끝내고 출력 핸들 대기도 제한한다. 프로세스 경계는 Unix 프로세스 그룹과 Windows Job object 또는 process group/tree kill로 구현한다.
 
-엔진은 명령 결과를 끝나는 대로 `tool_result`로 쓰고, 도는 명령의 단계·`{affected}` 명령의 패키지 결과 줄 수·결과를 기다리는 첫 인자를 run의 `progress`에 덮어쓴다 (명령 시작과 새 결과 줄마다 한 번). 실행·출력·판정은 바뀌지 않는다.
+병합 tree 검사·실패 뒤 round·재진입과 Goal review의 실행 순서는 §4가 정한다. Goal review run은 새 gate를 실행하지 않으므로 그 리뷰를 현재 main 전체의 새 gate 증거로 보지 않는다.
 
-환경변수: `PATH`, `HOME`, `USERPROFILE`, `SystemRoot`, `LocalAppData`, `TEMP`, `TMP`, `TMPDIR`, `GOPATH`, `GOCACHE`, `GOMODCACHE`, `GOFLAGS`, `GOTOOLCHAIN`, `GOPROXY`, `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE`만 상속한다. 그 밖은 전달하지 않는다 (`LocalAppData`는 Windows go build cache 기본 경로 유도용). 자식은 프로세스 그룹(Unix `Setpgid`, Windows Job object 또는 `CREATE_NEW_PROCESS_GROUP`+tree kill)으로 시작하고 timeout·취소 시 그룹 전체를 종료한다.
+### 6.2 변경 영향 선택
 
-엔진이 돌리는 gate와 에이전트 `run` 도구에는 `TMP`·`TEMP`·`TMPDIR`을 run 전용 폴더 `<ProjectPath>/.theora/tmp/run-<id>-<종류>`로 바꿔 준다 (gate는 `gate`, 에이전트는 role 이름; run id가 0이면 기존 환경을 상속한다). run이 끝나면 결과와 관계없이 지우고, 엔진 시작 때 남은 `run-*`를 지운다. 테스트 임시 파일·`go-build` 작업 폴더가 강제 종료 뒤에 남지 않게 한다.
+명령의 정확한 인자 `{affected}` 하나를 선택 결과의 여러 인자로 펼친다. 이 자리가 있을 때만 대상 tree에서 `affected` argv를 먼저 실행하며, 변경 경로(이름 바뀜은 양쪽 경로)를 stdin에 한 줄씩 넣는다. stdout의 빈 줄을 뺀 각 줄이 인자다. 키 없이 자리를 쓰면 `gate.json: {affected} without affected` 오류다. 키와 자리 모두 없으면 선택 없이 명령을 실행한다.
 
+선택 결과가 비면 자리 있는 명령만 실행하지 않고 `skipped: "no affected packages"`를 남겨 통과로 센다. 자리 없는 명령은 실행한다. 선택 명령의 실패나 stdout 잘림은 gate 실패이며 전체 테스트로 조용히 대체하지 않는다. run result의 `affected`는 200개까지 목록, 넘으면 개수다.
+
+이 저장소의 [cmd/affected](../../../cmd/affected/main.go)는 다음 규칙을 쓴다.
+
+- `go.mod`·`go.sum`·`theora.gate.json`·`cmd/affected/` 아래 변경이면 `./...` 한 줄이다.
+- 경로는 가장 가까운 Go 패키지로 매핑한다. 삭제된 파일도 디렉터리로 판단하고, embed 자산·testdata도 같은 방식이다.
+- 패키지 밖 경로는 각 패키지 `_test.go`의 문자열 리터럴과 맞춘다. 정확한 경로·파일 이름, 상위 디렉터리, 또는 같은 테스트 파일에 경로의 디렉터리 조각이 모두 있고 파일 이름에 맞는 `*` glob이 있으면 그 패키지를 고른다.
+- `go list -deps -test -json ./...`의 역방향 import 그래프로 테스트 import를 포함해 전이 확장한다. `.go`가 하나라도 바뀌면 `./core/policy`를 더하고, 결과는 정렬·중복 제거한다.
+
+### 6.3 이 저장소의 검사 구성
+
+[theora.gate.json](../../../theora.gate.json)은 `go run ./cmd/affected`로 선택하고 다음 순서로 실행한다.
+
+1. `go build ./...`
+2. `go vet ./...`
+3. `go run ./cmd/gatetest -timeout=45m {affected}`
+4. `go run ./cmd/structurecheck -root .`
+
+build·vet·structurecheck는 전체를, 테스트만 영향 패키지를 검사한다. 기존 계약을 바꾸는 Task가 해당 테스트도 함께 고친다는 전제로 불필요한 실행을 줄인다. import 밖 결합은 테스트의 경로 리터럴 매핑에 의존하므로 선택에서 놓친 실패는 그 패키지를 다음에 검사할 때 드러날 수 있다. 전체로 넓히려면 gate의 `{affected}`를 `./...`로 바꾼다.
+
+[cmd/gatetest](../../../cmd/gatetest/main.go)는 선택 패턴을 `go list`로 확장·중복 제거하고, cmd/theora 이외의 선택 패키지를 한 번의 `go test`로 검사한 뒤 성공한 경우에만 선택된 cmd/theora를 별도로 검사한다. 선택하지 않은 패키지는 더하지 않는다. 목록 조회 실패·빈 확장·어느 묶음의 실패도 실패다. 각 테스트 argv는 `-count=1 -timeout=45m`이며 실제 argv·시작·종료·exit와 stdout/stderr를 gate 출력으로 보낸다. 전체 `60m`은 build·vet·두 테스트 묶음·structurecheck가 공유하므로 묶음마다 45분을 보장하지 않는다. cmd/theora를 나머지 묶음 뒤로 분리해 동시에 무거운 테스트를 실행하는 범위를 줄인다.
+
+이 도구는 직접 `go test` 명령이 아니므로 아래의 통과 패키지 재사용과 §4의 무관한 Go 실패 자동 재검사는 적용되지 않는다. 실패는 일반 fix round에서 전체 affected를 다시 검사한다. 다른 프로젝트의 직접 `go test` gate는 그 조건대로 동작한다.
+
+`gofmt -l`은 위반에도 exit 0이므로 실패 판정으로 쓰지 않는다. 이 저장소의 structurecheck는 `go/format` 결과와 원문이 다르면 hard finding으로 보고한다. root 바로 아래 `.theora`·`.relay`와 검사 root가 아닌 `.git` 항목 보유 디렉터리의 하위는 제외한다. 구조 상한·정책 검사의 정본은 §3이다.
+
+### 6.4 후보의 통과 패키지 재사용
+
+엔진은 직전 후보 gate의 run id·base·candidate·report를 성공·실패 모두 프로세스 메모리에만 기억한다. 같은 base이고 직전 후보 이후 변경이 모두 `.go`이며, 정의에 직접 `go test`와 `{affected}` 검사 명령이 각각 하나이고 같은 명령일 때만 선택 범위를 줄인다. 복수 검사에서는 앞 명령의 실패로 뒤 검사가 실행되지 않을 수 있어 한 출력으로 전체 통과를 판단할 수 없기 때문이다.
+
+직전 테스트가 skipped·출력 잘림·build/setup 실패·panic·timeout 없이 끝났을 때만 직전 후보..새 후보 diff로 선택한다. `ok\s+<import path>\s+[0-9.]+s` 줄이 있는 패키지만 통과로 인정하고, 직전 affected 중 통과하지 않았거나 결과가 없는 패키지는 선택에 더해 정렬·중복 제거한다. base 변경·비-Go 변경·불완전 출력이면 attempt 전체 diff를 쓴다. build·vet 등 자리 없는 검사는 매번 실행한다.
+
+재시작·새 attempt·이어받기·reset은 기억 없이 시작한다. 병합 tree gate와 무변경 fix gate는 이 기억을 읽거나 바꾸지 않고, 후보 gate를 건너뛴 round는 기억을 그대로 둔다. 실제 빠진 통과 패키지가 있을 때만 result에 `skipped:{gate_run,packages,diff}`를 기록하고 요약 첫 줄에 `skipped N packages passed in gate run <id>: <목록>`을 넣어 reviewer와 로그가 생략 근거를 볼 수 있게 한다.
+
+### 6.5 출력 요약과 진행
+
+stdout·stderr는 명령마다 각각 최대 1 MiB를 캡처하고 잘림 여부를 남긴다. 상한 뒤에도 drain하여 자식이 출력 때문에 막히지 않게 한다. 엔진은 명령이 끝나는 대로 그 결과를 해당 gate run의 `tool_result` events에 쓰며 원문 파일을 중복 생성하지 않는다. run result에는 명령별 argv·exit code·잘림 여부·`output_event`·통과 여부·요약을 넣는다. `output_event`는 그 run의 `tool_result`를 seq 순으로 나열한 1부터 시작하는 순번이다.
+
+round 메시지·reviewer packet·다음 attempt packet·병합 tree round와 run result `output`은 [core/gate/text.go](../../../core/gate/text.go)의 같은 요약을 쓴다.
+
+- 명령마다 argv·exit code·stdout/stderr 바이트 수·`read_output "gate-<run>-<n>"` 한 줄을 넣는다. skipped와 gate 명령 실행 전 오류도 남긴다.
+- 실패 명령만 표시문 포함 최대 16 KiB의 발췌를 붙인다. 직접 `go test`이면 FAIL 블록과 이어진 들여쓴 단언, FAIL 줄, panic부터 두 번째 빈 줄 전까지, 패키지 머리·컴파일 오류·build failed 줄을 원래 순서로 고른다. 표시문 자리를 확보한 뒤 앞부터 줄 단위로 넣고 `[N more lines; read_output "gate-<run>-<n>"]`로 생략을 알린다.
+- 고른 실패 줄이 없거나 다른 명령이면 상한 안의 출력은 전부, 넘으면 UTF-8 경계의 꼬리와 `[first N bytes omitted; read_output "gate-<run>-<n>"]`를 넣는다. gatetest 도구 출력도 이 꼬리 규칙이다. 요약 전체를 64 KiB에서 다시 자르지 않는다. 원문은 캡처 상한이 적용된 events를 `read_output`으로 읽는다.
+
+도는 명령의 진행은 run의 `progress` JSON `{step,steps,command,at,packages,done,failed,next}`에 명령 시작과 새 패키지 결과마다 덮어쓴다. `command`는 argv 앞 세 토큰, `at`은 그 단계 시작 시각이다. `steps`는 affected 선택을 포함한다. 자리 있는 명령의 stdout에서 서로 다른 `ok`/`FAIL`/`?` 패키지 요약 줄만 세며, 출력 캡처 상한 뒤에도 센다(4 KiB 넘는 한 줄은 제외). `packages`는 affected 수이고 `...` 패턴이 있으면 0이다. `next`는 수를 알 때 아직 결과가 없는 첫 affected 인자다. 이는 인자 순서의 결과 줄을 이용한 표시이지 실행 순서나 통과 근거가 아니다. 진행 콜백은 출력 drain을 막지 않고 직렬 전달되며 진행 표시 쓰기 실패는 gate 판정을 바꾸지 않는다. Task log는 result 전체 출력 대신 `affected`만 읽는다. 콘솔 머리 라벨은 §18에서 정한다.
+
+### 6.6 자식 환경과 임시 자료
+
+환경 상속 allowlist는 §13을 따른다. `THEORA_BUDGET_FILE`은 부모 환경에서 상속하지 않고 엔진이 candidate gate 자식에만 넣는다. 저장소 정책 검사는 그 파일의 main 상한+승인 증가분을 읽으며, 변수가 없으면 `ReadBudget(root)`를 쓴다. 병합 tree gate는 tree 안의 예산 파일을 읽는다. 예산 측정·승인·병합은 §3.1이 정한다.
+
+엔진 gate와 에이전트 `run` 도구의 `TMP`·`TEMP`·`TMPDIR`은 `<ProjectPath>/.theora/tmp/run-<id>-<종류>`다(gate는 `gate`, 에이전트는 역할 이름). id가 0이면 별도 폴더 없이 기존 환경을 쓴다. run이 끝나면 성공·실패와 무관하게 지우고, 엔진 시작 때 남은 `run-*`를 지운다. 삭제 실패는 WARN 뒤 다음 시작 때 다시 정리하고 다른 항목은 건드리지 않는다. 생성 실패는 명령 실행 전 오류다. 강제 종료로 테스트 임시 자료와 go-build 작업 폴더가 쌓이지 않게 실행 수명에 묶는다.
+
+### 6.7 CLI와 초안
+
+`theora gate [--all]`은 cwd 또는 `--project`의 현재 tree 정의를 같은 core/gate 실행기로 실행한다. 명령별 argv·exit·출력을 쓰며, 모두 통과하면 exit 0, 실행·선택 실패면 exit 1, 파일 읽기·파싱 오류면 exit 2다. 파일이 없으면 `theora.gate.json 없음: 검사 없음` 한 줄과 exit 0이며 검사를 실행한 성공은 아니다.
+
+정의가 유효하면 실행 앞뒤에 `revision: <HEAD 40자> <clean|dirty>`를 쓴다(Git 밖이면 `none`, 확인 실패면 `unknown`). affected를 사용하면 `테스트 대상 N개 패키지`도 출력한다. `.theora/config/theora.json` 없이도 실행할 수 있고 이때 branch는 main이다. 선택 입력은 `project.branch` upstream과 HEAD의 merge-base..HEAD 변경에 staged·unstaged·미추적 경로를 더한다. upstream이 없고 affected를 쓰면 `--all`을 쓴다. `--all`은 선택 명령을 실행하지 않고 자리를 `./...`로 펼친다. 사람 쪽 gate 증거의 revision 대조는 §14를 따른다.
+
+`theora run`은 통합 head의 정의가 없으면 INFO `gate: none`으로 시작을 허용한다. 아래 표지가 있으면 정의를 두라는 WARN을 한 번 남기지만 자동 생성·commit하지 않는다. 파일이 있고 틀리면 exit 2다.
+
+`theora project add`는 정의가 이미 있으면 그대로 두고, 없으면 첫 일치 표지의 초안을 기본 timeout `30m`으로 만든다. 여러 언어의 검사를 추측해 합치지 않는다.
+
+| 표지 | 초안 commands |
+| --- | --- |
+| `go.mod` | `go build ./...`, `go vet ./...`, `go test ./... -count=1` |
+| `Cargo.toml` | `cargo build`, `cargo test` |
+| `package.json`의 `scripts.test` | `npm test` |
+| `pyproject.toml` | `pytest` |
+| 해당 없음 | 만들지 않고 `gate 없음: 검사를 두려면 theora.gate.json을 commit하라 …` 안내 |
+
+lint·format 도구는 프로젝트마다 달라 초안에 넣지 않는다. 생성 결과는 확인 후 commit하도록 안내한다.

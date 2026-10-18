@@ -101,7 +101,7 @@ func roleFileTexts() map[string][]string {
 		},
 		"maestro": {"judge only `sqlite_tables` and `core_packages` overruns", "automatically approves and records line-count overruns", "without a Maestro run", "new tables or packages are in the Goal design and existing ones cannot replace them", "**Decline** when existing tables or packages can serve instead", "allowed paths, touches and the Goal summary", "touches are required", "can add Tasks before the Goal review starts but cannot remove Tasks", "it can add deps to a pending or blocked Task other than goal-review", "add it to this Task's deps with update_goal, then `retry`", "first update_goal: add the split-off Tasks with explicit tests and real deps", "Only when the Goal review has started, add_goal the replacements and close_goal the original as before"},
 		"designer": {
-			"!brainstorm", "!## 0. 관측", "!registration button", "!등록 <goal-id> r<revision>",
+			"!brainstorm", "!## 0. 관측", "!registration button", "!등록 <goal-id> r<revision>", "DESIGN §6.7 table",
 			"=DESIGN describes only current behavior and its reasons.",
 			"=put each section in both allowed and touches of the Task that changes that behavior; that same Task must rewrite the section in place.",
 			"=Do not make DESIGN point to a Goal design file:",

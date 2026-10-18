@@ -440,7 +440,7 @@ func (e *Engine) fail(parent context.Context, a *attemptState, cause error) outc
 		}
 	}
 	// Interrupted and provider-failed work stays for continuation. Salvage is
-	// still written for provider failures (§17.16).
+	// still written for provider failures (§4.7).
 	if kind != graph.Interrupted {
 		patch, err = e.salvage(ctx, a)
 	}

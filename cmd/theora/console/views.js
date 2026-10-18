@@ -532,7 +532,7 @@ export function quotaDetails(q,selected) {
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
 const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${esc(w.limit)}` : '';
-// quotaSkipChip marks a judged window at 100% or more (§17.39-5): skipped, or
+// quotaSkipChip marks a judged window at 100% or more (§8.5): skipped, or
 // kept by credits when the account allows them and credits are not known absent.
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
 export function quotaCells(q,credits) {
@@ -699,8 +699,8 @@ export function accountGroups(data) {
  }).join('');
  return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div><div class="provider-scroll"><table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>상세</th><th>동작</th></tr></thead>'+groups+'</table></div>';
 }
-// judgeKeyCard stores the Jev key like the Telegram bot token (§17.42) and holds
-// the on/off toggle and key delete (§17.44); only key presence is shown.
+// judgeKeyCard stores the Jev key like the Telegram bot token (§13.2) and holds
+// the on/off toggle and key delete (§12.9); only key presence is shown.
 export function judgeKeyCard(j) {
  return `<div class="settings-section" id="judge-key"><div class="row"><h2>Jev (TypeSafe)</h2><button type="button" class="icon-btn" aria-label="Jev 사용" data-tip="Jev 사용" data-judge-enabled aria-pressed="${!!j?.enabled}">${icons.power}</button><small class="toggle-state">${j?.enabled?'켜짐':'꺼짐'}</small><small class="save-status" data-save="judge" role="status"></small></div><p class="model-error"></p><p>판정 모델 API 키를 확인한 뒤 저장합니다. 켜기·끄기와 키 저장·삭제는 실행 중인 엔진에 바로 적용되며, 꺼져 있거나 키가 없으면 Jev 없이 진행합니다.</p><label>API 키<input id="judge-key-input" type="password" autocomplete="off" placeholder="API key"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="judge-key-input">취소</button><button type="button" data-action="judge-key">저장</button></div>${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}<p>키 ${j?.key?'저장됨':'없음'} · <a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a></p></div>`;
 }
@@ -738,7 +738,7 @@ export function compareReport(data,goalPending=null) {
   return `<tr data-compare="${esc(data.id)}"><td>${p.pair}</td><td><button data-task="${esc(p.source)}" title="${esc(label)}"><span data-user data-tip="${esc(label)}">${esc(label)}</span></button></td>${data.arms.map(a=>`<td>${compareCell(data.goal,p.arms[a.name])}</td>`).join('')}</tr>`;
  }).join('');
  const rule=data.rule?data.arms.slice(1).map(a=>`${esc(a.name)}/${esc(data.arms[0].name)}: PASS율 차 ${compareNumber(data.rule.pass_gap_points[a.name])}p · implement 토큰 비율 ${compareNumber(data.rule.implement_token_ratio[a.name],3)}`).join(' · '):'아직 끝난 attempt가 없는 arm이 있습니다';
- return `<section>${head}<h3>arm 요약</h3><div class="run-table"><table><thead><tr>${columns.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${summary}</tbody></table></div><h3>쌍 결과</h3><div class="run-table"><table><thead><tr><th>쌍</th><th>Task</th>${data.arms.map(a=>`<th data-user>${esc(a.name)}</th>`).join('')}</tr></thead><tbody>${pairs}</tbody></table></div><p class="muted">사전 등록 룰(model-compare 2-6): 20쌍 이상 · r1 PASS율 차 15%p 이내 · 비용 절반 이하. 현재 쌍 ${data.pairs_total} · ${rule}</p></section>`;
+ return `<section>${head}<h3>arm 요약</h3><div class="run-table"><table><thead><tr>${columns.map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${summary}</tbody></table></div><h3>쌍 결과</h3><div class="run-table"><table><thead><tr><th>쌍</th><th>Task</th>${data.arms.map(a=>`<th data-user>${esc(a.name)}</th>`).join('')}</tr></thead><tbody>${pairs}</tbody></table></div><p class="muted">사전 등록 룰(DESIGN §18.8): 20쌍 이상 · r1 PASS율 차 15%p 이내 · 비용 절반 이하. 현재 쌍 ${data.pairs_total} · ${rule}</p></section>`;
 }
 function compareCell(goal,c) {
  if(!c)return '–';

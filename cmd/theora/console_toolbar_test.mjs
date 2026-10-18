@@ -176,7 +176,7 @@ assert.equal(run('route'),'/compare/report/sample');
 assert.deepEqual($('content').querySelectorAll('table')[0].querySelectorAll('th').map(n=>n.textContent),['arm','시도','passed','r1 PASS','라운드 평균','impl uncached','impl output','wall 평균','findings']);
 const summaryCells=$('content').querySelectorAll('table')[0].querySelectorAll('tbody td').map(n=>n.textContent);
 assert.deepEqual(summaryCells,['a','2','1','1/2 (50.0%)','1.5','12000','3000','4.5m','7']);
-for(const text of ['20쌍 이상','15%p 이내','비용 절반 이하','G-7/T-71','검토 2회차','12.0k/3.0k','4.5m'])assert.ok($('content').textContent.includes(text),text);
+for(const text of ['DESIGN §18.8','20쌍 이상','15%p 이내','비용 절반 이하','G-7/T-71','검토 2회차','12.0k/3.0k','4.5m'])assert.ok($('content').textContent.includes(text),text);
 assert.equal($('content').querySelector('img'),null);assert.ok($('content').textContent.includes('<img src=x onerror=bad> "'));
 for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','종료 중…']]) {
  run('state.goalPending='+JSON.stringify({goal:'g',action})+';paintCompare()');

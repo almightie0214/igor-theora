@@ -10,11 +10,11 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Fail-open reasons that send no judge request (§17.35-3).
+// Fail-open reasons that send no judge request (§12.9).
 var (
 	errJudgeCap          = errors.New("judge_cap")
 	errJudgeUnauthorized = errors.New("judge_unauthorized")
-	// ErrJudgeOff is a judge that is switched off or has no key (§17.44): the
+	// ErrJudgeOff is a judge that is switched off or has no key (§12.9): the
 	// call is skipped silently, with no row and no WARN.
 	ErrJudgeOff = errors.New("judge_off")
 )
@@ -60,7 +60,7 @@ func (e *Engine) judgeRecord(ctx context.Context, purpose, goal, task string, ru
 }
 
 // judgeReady reports whether a judge is set and, when it reads its toggle and
-// key live (§17.44), whether it is on with a key; otherwise calls fail open.
+// key live (§12.9), whether it is on with a key; otherwise calls fail open.
 func (e *Engine) judgeReady() bool {
 	if e.deps.Judge == nil {
 		return false

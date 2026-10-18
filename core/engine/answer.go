@@ -51,7 +51,7 @@ func (e *Engine) unansweredImplement(ctx context.Context, runs []store.Run) (*st
 }
 
 // hasMainRequest reports a conversation request. A compaction delta uses the
-// same event kind but is not a main implementation request (§17.16).
+// same event kind but is not a main implementation request (§4.7).
 func hasMainRequest(events []store.Event) (bool, error) {
 	requests, err := RunRequests(events)
 	if err != nil {

@@ -164,7 +164,7 @@ func (c *consoleControl) savedToken(provider string) string {
 // minute, is saved for a retry. Expiry alone is not enough: a 401 also ends a
 // NoRefresh query. If none is saved and the engine runs, it sends the
 // "계정 정보 새로고침" quota pass, which refreshes rejected and expired tokens,
-// and waits up to 10s. The UI itself still never refreshes (§17.11-3).
+// and waits up to 10s. The UI itself still never refreshes (§8.1).
 func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before string) bool {
 	auth, path, err := consoleModelAuth(c.project, provider)
 	if err == nil && auth.IsAPIKey() {

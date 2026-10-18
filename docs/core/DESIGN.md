@@ -1,72 +1,24 @@
-> **이 문서의 지위.** `core/**`와 `cmd/theora/**`에 대해 이 문서는 유일한 설계 authority다.
-> 루트 `AGENTS.md`·`README.md`·`docs/*.md`의 내용이 이 문서와 충돌하면 Phase 1 범위에서는 이 문서가 우선한다.
-> 이 문서를 바꾸는 유일한 방법은 이 문서를 수정하는 PR이다. 코드가 이 문서와 다르면 코드가 틀린 것이다.
+> **이 문서의 지위.** DESIGN은 `core/**`·`cmd/theora/**`의 유일한 설계 정본이다. 다른 저장소 문서와 충돌하면 DESIGN이 우선한다.
+> DESIGN에는 현재 동작과 그 이유만 적으며, 동작을 바꾸는 Task가 같은 Task에서 해당 장을 고친다. 문서 작성 원칙과 부속 정본은 §0을 따른다.
 
-| § 번호 | 파일 |
-| --- | --- |
-| §0 | [00-decisions.md](design/00-decisions.md) |
-| §1 | [01-scope.md](design/01-scope.md) |
-| §2 | [02-dependencies.md](design/02-dependencies.md) |
-| §3 | [03-budgets.md](design/03-budgets.md) |
-| §4 | [04-execution.md](design/04-execution.md) |
-| §5 | [05-storage.md](design/05-storage.md) |
-| §6 | [06-gate.md](design/06-gate.md) |
-| §7 | [07-agent.md](design/07-agent.md) |
-| §8 | [08-codex.md](design/08-codex.md) |
-| §9 | [09-git.md](design/09-git.md) |
-| §10 | [10-cli.md](design/10-cli.md) |
-| §11 | [11-config.md](design/11-config.md) |
-| §12 | [12-roles.md](design/12-roles.md) |
-| §13 | [13-security.md](design/13-security.md) |
-| §14 | [14-acceptance.md](design/14-acceptance.md) |
-| §15 | [15-questions.md](design/15-questions.md) |
-| §16 | [16-phase2-first.md](design/16-phase2-first.md) |
-| §17 | [17-00-intro.md](design/17-00-intro.md) |
-| §17.1 | [17-01-input-cap.md](design/17-01-input-cap.md) |
-| §17.2 | [17-02-continuation.md](design/17-02-continuation.md) |
-| §17.3 | [17-03-ui-write.md](design/17-03-ui-write.md) |
-| §17.4 | [17-04-compaction.md](design/17-04-compaction.md) |
-| §17.5 | [17-05-maestro.md](design/17-05-maestro.md) |
-| §17.6 | [17-06-output-reference.md](design/17-06-output-reference.md) |
-| §17.7 | [17-07-dirty-checkout.md](design/17-07-dirty-checkout.md) |
-| §17.8 | [17-08-wake.md](design/17-08-wake.md) |
-| §17.9 | [17-09-release.md](design/17-09-release.md) |
-| §17.10 | [17-10-rebuild.md](design/17-10-rebuild.md) |
-| §17.11 | [17-11-console.md](design/17-11-console.md) |
-| §17.12 | [17-12-login.md](design/17-12-login.md) |
-| §17.13 | [17-13-briefing.md](design/17-13-briefing.md) |
-| §17.14 | [17-14-accounts.md](design/17-14-accounts.md) |
-| §17.15 | [17-15-model-chain.md](design/17-15-model-chain.md) |
-| §17.16 | [17-16-provider-failure.md](design/17-16-provider-failure.md) |
-| §17.17 | [17-17-checkpoint.md](design/17-17-checkpoint.md) |
-| §17.18 | [17-18-telegram-handoff.md](design/17-18-telegram-handoff.md) |
-| §17.19 | [17-19-followup.md](design/17-19-followup.md) |
-| §17.20 | [17-20-console-fixes.md](design/17-20-console-fixes.md) |
-| §17.21 | [17-21-release-progress.md](design/17-21-release-progress.md) |
-| §17.22 | [17-22-worktree-continue.md](design/17-22-worktree-continue.md) |
-| §17.23 | [17-23-display-numbers.md](design/17-23-display-numbers.md) |
-| §17.24 | [17-24-console-layout.md](design/17-24-console-layout.md) |
-| §17.25 | [17-25-console-defects.md](design/17-25-console-defects.md) |
-| §17.26 | [17-26-console-cleanup.md](design/17-26-console-cleanup.md) |
-| §17.27 | [17-27-release-branch.md](design/17-27-release-branch.md) |
-| §17.28 | [17-28-babysitter.md](design/17-28-babysitter.md) |
-| §17.29 | [17-29-tool-log.md](design/17-29-tool-log.md) |
-| §17.30 | [17-30-stream-retry.md](design/17-30-stream-retry.md) |
-| §17.31 | [17-31-settings-select.md](design/17-31-settings-select.md) |
-| §17.32 | [17-32-conflict-round.md](design/17-32-conflict-round.md) |
-| §17.33 | [17-33-log-model.md](design/17-33-log-model.md) |
-| §17.34 | [17-34-role-picker.md](design/17-34-role-picker.md) |
-| §17.35 | [17-35-lessons.md](design/17-35-lessons.md) |
-| §17.36 | [17-36-tool-batches.md](design/17-36-tool-batches.md) |
-| §17.37 | [17-37-account-limits.md](design/17-37-account-limits.md) |
-| §17.38 | [17-38-merge-log.md](design/17-38-merge-log.md) |
-| §17.39 | [17-39-credits.md](design/17-39-credits.md) |
-| §17.40 | [17-40-account-profile.md](design/17-40-account-profile.md) |
-| §17.41 | [17-41-git-processes.md](design/17-41-git-processes.md) |
-| §17.42 | [17-42-judge-key.md](design/17-42-judge-key.md) |
-| §17.43 | [17-43-engine-brief-release.md](design/17-43-engine-brief-release.md) |
-| §17.44 | [17-44-judge-switch.md](design/17-44-judge-switch.md) |
-| §17.45 | [17-45-release-flow.md](design/17-45-release-flow.md) |
-| §17.46 | [17-46-live-settings.md](design/17-46-live-settings.md) |
-| §17.47 | [17-47-cross-goal-deps.md](design/17-47-cross-goal-deps.md) |
-| §17.48 | [17-48-goal-branch.md](design/17-48-goal-branch.md) — [task-to-main](../design/task-to-main.md)으로 대체(2·4·5절) |
+| § 번호 | 장 | 파일 |
+| --- | --- | --- |
+| §0 | 원칙 | [00-principles.md](design/00-principles.md) |
+| §1 | 범위 | [01-scope.md](design/01-scope.md) |
+| §2 | 의존·패키지 | [02-dependencies.md](design/02-dependencies.md) |
+| §3 | 예산·코드 구조 | [03-budgets.md](design/03-budgets.md) |
+| §4 | 실행 | [04-execution.md](design/04-execution.md) |
+| §5 | 저장 | [05-storage.md](design/05-storage.md) |
+| §6 | Gate | [06-gate.md](design/06-gate.md) |
+| §7 | 에이전트 | [07-agent.md](design/07-agent.md) |
+| §8 | Provider·모델·계정 | [08-providers.md](design/08-providers.md) |
+| §9 | Git | [09-git.md](design/09-git.md) |
+| §10 | CLI | [10-cli.md](design/10-cli.md) |
+| §11 | 설정 | [11-config.md](design/11-config.md) |
+| §12 | 역할 | [12-roles.md](design/12-roles.md) |
+| §13 | 보안 | [13-security.md](design/13-security.md) |
+| §14 | 확인 방법 | [14-checks.md](design/14-checks.md) |
+| §15 | 엔진 프로세스 | [15-engine.md](design/15-engine.md) |
+| §18 | 콘솔 | [18-console.md](design/18-console.md) |
+| §19 | 알림·받은편지함 | [19-notify.md](design/19-notify.md) |
+| §20 | 설계 대화 | [20-design-chat.md](design/20-design-chat.md) |

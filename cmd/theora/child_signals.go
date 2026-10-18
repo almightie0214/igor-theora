@@ -188,7 +188,7 @@ func storedQuota(q codex.Quota) store.Quota {
 }
 
 // quota queries one account. Success and failure both count as its last query
-// (§17.39-3), and success replaces the memory copy as SaveQuota does.
+// (§8.5), and success replaces the memory copy as SaveQuota does.
 func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, error) {
 	name, _, _ := strings.Cut(key, "-")
 	_, number, ok := accountNumberFromKey(name, key)

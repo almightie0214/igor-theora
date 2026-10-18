@@ -15,10 +15,10 @@
 
 ## 2. 작업 규칙
 
-1. **설계가 정본이다.** Theora 개발에서는 `docs/core/DESIGN.md`가 정본이고 구조 수치·판정은 `docs/code-structure-policy.md`를 따른다. 충돌하면 DESIGN이 우선한다. 초안은 `.theora/drafts/<goal-id>.md`에 designer 계약 형식(결과 → 부족한 것 → Task)으로 쓰며 `docs/design/`에 직접 두지 않는다. 발행 경로와 같은 추적되지 않는 파일은 main의 fast-forward를 막는다. `project.branch`는 `main`이다. 열린 Goal의 설계는 `docs/design/<goal-id>.md`, 현행 규칙은 DESIGN이다. 동작을 바꾸는 Task가 해당 장을 같은 Task에서 현재 동작과 이유로 고쳐 쓴다. 날짜·이력·Goal 설계 링크를 DESIGN에 넣지 않으며, 그 장이 허용 경로 밖이면 `ask_user`로 묻는다. 설계는 사용자 승인 뒤 Goal의 `design`으로 등록하며 엔진이 다음 tick에 main의 `Design <goal-id>` commit으로 발행한 뒤 Task를 시작한다 (별도 설계 PR 없음). 설계가 틀렸다고 판단되면 `ask_user`로 멈춘다. Task는 main을 base로 구현하고 gate·독립 리뷰·필요한 병합 tree gate 뒤 main에 non-force push되며 done은 main에 들어간 상태다. Task가 2개 이상이면 등록 때 마지막 `goal-review` Task가 붙는다. Goal review pass는 그 Task를 바로 done으로 만들고, 지적은 그 Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 병합한다 ([task-to-main §§2–4](../design/task-to-main.md)). 구현자는 직접 commit·push·병합하지 않으며 main 게시의 예외는 엔진의 Task 병합·설계 commit이다.
+1. **설계가 정본이다.** Theora 개발에서는 `docs/core/DESIGN.md`가 정본이고 구조 수치·판정은 `docs/code-structure-policy.md`를 따른다. 충돌하면 DESIGN이 우선한다. 초안은 `.theora/drafts/<goal-id>.md`에 designer 계약 형식(결과 → 부족한 것 → Task)으로 쓰며 `docs/design/`에 직접 두지 않는다. 발행 경로와 같은 추적되지 않는 파일은 main의 fast-forward를 막는다. `project.branch`는 `main`이다. 열린 Goal의 설계는 `docs/design/<goal-id>.md`, 현행 규칙은 DESIGN이다. 동작을 바꾸는 Task가 해당 장을 같은 Task에서 현재 동작과 이유로 고쳐 쓴다. 날짜·이력·Goal 설계 링크를 DESIGN에 넣지 않으며, 그 장이 허용 경로 밖이면 `ask_user`로 묻는다. 설계는 사용자 승인 뒤 Goal의 `design`으로 등록하며 엔진이 다음 tick에 main의 `Design <goal-id>` commit으로 발행한 뒤 Task를 시작한다 (별도 설계 PR 없음). 설계가 틀렸다고 판단되면 `ask_user`로 멈춘다. Task는 main을 base로 구현하고 gate·독립 리뷰·필요한 병합 tree gate 뒤 main에 non-force push되며 done은 main에 들어간 상태다. Task가 2개 이상이면 등록 때 마지막 `goal-review` Task가 붙는다. Goal review pass는 그 Task를 바로 done으로 만들고, 지적은 그 Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 병합한다 ([DESIGN §4](design/04-execution.md)). 구현자는 직접 commit·push·병합하지 않으며 main 게시의 예외는 엔진의 Task 병합·설계 commit이다.
 2. **범위는 Task 항목이 정한다.** 다음 Task를 미리 하지 않는다. "확장을 위한 interface", "나중에 쓸 설정 키", "혹시 몰라 넣은 분기"는 전부 반려 사유다. 필요가 생기면 그때 그 Task에서 넣는다.
-3. **예산은 하드 상한이다.** DESIGN §3.1. Task 항목에 적힌 줄 수 가이드를 넘기면 왜 넘겼는지 PR에 적는다. 줄 수를 맞추려고 파일만 쪼개는 것은 금지다.
-4. **계약 단위로 테스트한다.** 완료 조건에 적힌 테스트 이름을 그대로 쓰고 `docs/core/TESTS.md`에 `계약 이름 — 한 문장 — DESIGN §n`을 적는다. 외부 관찰 약속 하나에 `Test<계약 이름>` top-level 테스트 하나이며 입력 변형은 표 한 줄이다. 실패하는 입력(거부·충돌·사이클)을 반드시 테스트한다. 계약 없는 구현 분기 테스트는 추가하지 않으며, TESTS.md에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트는 Task의 명시적 요구 없이 지우거나 건너뛰지 않는다. `core/policy/tests_test.go` 상한 증가는 같은 diff에 계약 추가와 그 이름의 테스트가 있을 때만 허용하고, 정리 뒤 상한·허용 목록은 내린다. `t.Skip`은 `THEORA_LIVE` 미설정의 live 테스트에만 쓴다. Windows 전용 테스트 파일은 만들지 않는다.
+3. **예산은 하드 상한이다.** DESIGN §3.1. Task 항목에 적힌 줄 수 가이드를 넘기면 왜 넘겼는지 submit summary에 적는다. 줄 수를 맞추려고 파일만 쪼개는 것은 금지다.
+4. **계약 단위로 테스트한다.** 완료 조건에 적힌 테스트 이름을 그대로 쓰고 `docs/core/TESTS.md`에 `계약 이름 — 한 문장 — DESIGN §n`을 적는다. 외부 관찰 약속 하나에 `Test<계약 이름>` top-level 테스트 하나이며 입력 변형은 표 한 줄이다. 실패하는 입력(거부·충돌·사이클)을 반드시 테스트한다. 계약 없는 구현 분기 테스트는 추가하지 않으며, TESTS.md에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트는 Task의 명시적 요구 없이 지우거나 건너뛰지 않는다. `core/policy/tests_test.go` 상한 증가는 같은 diff에 계약 추가와 그 이름의 테스트가 있을 때만 허용하고, 정리 뒤 상한·허용 목록은 내린다. `t.Skip`은 live 테스트의 `THEORA_LIVE` 미설정·자격 파일 부재, OS가 symlink를 만들 수 없는 경우에만 쓴다. Windows 전용 테스트 파일은 만들지 않는다.
 5. **기존 코드는 참고만 한다.** `git show legacy-core:internal/studio/codex_sse.go` 처럼 읽는다. 복사한 함수에는 `// ported from legacy-core:<path>` 를 남기고, 복사 뒤 DESIGN 규칙(오류 구분, 금지 어휘, 예산)에 맞게 고친다. 통째로 가져오지 않는다.
 6. **오류는 원인별로.** DESIGN §3.2. 하나의 `ErrX`를 여러 원인에 쓰지 않는다.
 7. **금지 어휘**(DESIGN §3.2)를 식별자에 쓰지 않는다. `policy` 테스트가 잡지만 잡히기 전에 쓰지 않는다.
@@ -27,7 +27,7 @@
 10. **모르면 묻는다.** 설계 모순과 사용자 판단은 `ask_user`로 묻는다. 추측으로 메우지 않는다.
 11. **콘솔 UI 기준.** `cmd/theora/console/`를 바꾸는 Task는 [UI 디자인 표준](ui-design-standard.md)(모양)과 [UI/UX 원칙](uiux-principles.md)(동작)을 읽고 따른다.
 
-## 3. PR 본문 형식
+## 3. 제출 보고 형식
 
 ```markdown
 ## Task
@@ -43,8 +43,8 @@
 
 ## 검증 (직접 실행한 원문)
 - OS: <Windows 11 / Linux ...>, Go: <go version>
-- theora gate: exit <n>
-- go test ./... -count=1: <요약 마지막 10줄>
+- 지정된 검사 명령: <명령·대상 revision/자산·exit·관련 원문>
+- 전체 gate: 엔진 담당 (직접 실행한 것으로 보고하지 않음)
 - structurecheck: exit <n>, hard <n>, soft <n>
 - core/** logical lines: <n>
 
@@ -55,13 +55,13 @@
 - <발견했지만 이 Task가 아닌 것. 후속 Task 또는 Goal>
 ```
 
-"검증" 절은 실제 실행 원문이어야 한다. 실행하지 않은 검사를 통과로 적으면 리뷰에서 PR 전체가 반려된다.
+"검증" 절은 실제 실행 원문이어야 한다. 실행하지 않은 검사를 통과로 적으면 리뷰에서 제출이 반려된다.
 
 ## 4. 자주 하는 실수 (전부 반려 사유)
 
 - 설계에 없는 `Manager`, `Service`, `Registry`, `Context` 구조체 추가
 - `ErrConflict` 같은 범용 오류 하나로 모든 검증 실패 처리
-- 재기동 시 "이어서 하기" 로직 추가 (DESIGN §4.6: reset뿐)
+- 재기동 시 DESIGN §4.6·§4.7의 reset·기록 기반 재진입 밖에 별도 상태 체계 추가
 - 모델 출력·tool 인자를 검증 없이 파일 경로·argv로 사용
 - DESIGN §3.3의 실제 실행 스모크 밖에서 자식 프로세스 실행, 계약 대조 없이 가짜 Git에 결과 종류 추가, mock 프레임워크 사용, HTTP를 `httptest` 아닌 것으로 대체
 - `time.Sleep`·주기적 폴링·벽시계 ‘일어나면 안 됨’ 창으로 동기화하는 테스트 (시작·스트림 진입/해제·취소·종료 channel 신호와 background job join만 쓴다. 신호가 안 오는 실패는 `t.Deadline()`으로 만든 context 하나로 끊는다; 기본 timeout 10분, `-timeout=0`은 deadline 없음)

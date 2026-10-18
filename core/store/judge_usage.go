@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// JudgeUsage is one judge invocation (§17.35-3). A zero RunID stores NULL;
+// JudgeUsage is one judge invocation (§12.9). A zero RunID stores NULL;
 // failed invocations are recorded with Error and whatever usage they spent.
 type JudgeUsage struct {
 	At                                  time.Time
