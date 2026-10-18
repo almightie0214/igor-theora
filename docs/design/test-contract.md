@@ -12,7 +12,7 @@
 - 되돌아오지 않는다. `core/policy` 테스트가 패키지별 테스트 줄 상한과 `os/exec` 허용 파일 목록을 들고 gate마다 실제 저장소를 검사한다. 정리 Task 4~7은 둘 다 측정값으로 **내린다**. 테스트 줄 상한을 올리는 변경은 이 Goal 안이든 뒤든 같은 diff에 TESTS.md 계약 추가와 그 이름의 테스트가 있고 리뷰가 그것을 확인할 때만 허용된다. `os/exec` 허용 목록은 §2의 다섯 파일 밖으로 늘릴 수 없다. 리뷰 규칙은 계약 없는 테스트 추가를 blocking으로, 계약 없는 테스트 삭제를 범위 위반이 아닌 것으로 바꾼다.
 - `core/gitops`가 Windows의 `cmd\git.exe` 래퍼 대신 실제 `git.exe`를 실행해 래퍼가 만드는 추가 프로세스가 없어진다 (측정 2.46 → 약 1.2 프로세스/호출).
 
-리뷰 전 필수: implementer가 각 Task의 좁은 검사를 수행하고 원문을 `.theora/evidence/test-contract/<task-id>/`에 보관한다. 전체 검사는 gate가 한다. 각 Task는 gate exit 0과 독립 리뷰 PASS 뒤 엔진이 병합한다.
+리뷰 전 필수: implementer가 각 Task의 좁은 검사를 수행하고 명령·대상 commit·exit·출력 원문(긴 출력은 `run` 결과 파일의 call id)을 `submit.summary`에 적는다. implementer는 `.theora/` 아래에 쓰지 못하므로(§7.3) 파일 보관은 운영자가 `.theora/evidence/test-contract/<task-id>/`에 한다. 전체 검사는 gate가 한다. 각 Task는 gate exit 0과 독립 리뷰 PASS 뒤 엔진이 병합한다.
 
 착륙 뒤 운영 관찰: 운영자가 `TESTS.md`의 계약 목록을 읽어 빠진 약속이 있는지 보고, 실제 gate 한 번의 wall time과 `spawnwatch.ps1`의 프로세스 수를 `.theora/evidence/gate-slowdown-20261015/README.md`의 기준(단독 gate 233 s, 프로세스 수만 개)과 비교해 이 절에 적는다.
 
@@ -87,7 +87,7 @@
 
 4. **`engine-tests` — core/engine 테스트를 계약으로 다시 쓴다** (테스트 약 44k → 약 8k줄, production 0줄). 읽기: 이 설계 §2, TESTS.md engine 절, DESIGN §3.3·4·17. 부족한 것: 1-1·1-2·1-3. 완료 조건: TESTS.md engine 절의 계약마다 같은 이름의 테스트가 있고, `core/engine/*_test.go`에 `os/exec`는 `fake_git_contract_test.go`에만 있으며, `fixture_test.go`에 실제 git 분기와 `newGitFixture`가 없고(실제 저장소 초기화 `fixture_test.go:651`과 `fixtureTemplate`·`fixtureGitArgs` 중 계약 테스트가 쓰는 부분은 `fake_git_contract_test.go`로 옮기고, 가짜 fixture의 파일 준비는 프로세스 없이 한다), `race_test.go`의 직접 git이 없고, `time.Sleep`·폴링 대기가 없고, 옛 테스트 파일은 삭제되어 있다. `core/policy/tests_test.go`의 engine 상한과 목록 항목을 삭제 뒤 값으로 내린다. 변경 허용 경로: `core/engine/`(테스트 파일만), `core/policy/tests_test.go`, `docs/core/TESTS.md`(engine 절의 이름 정정만). touches: 같다. deps: `contract-list`.
 
-   brief — 왜: engine 테스트가 분기 721개를 e2e 비용으로 돈다. 무엇을: 계약 하나에 테스트 하나, 가짜 Git만, Sleep·폴링 없음. 어떻게: 계약 파일을 새로 쓰고 옛 파일을 지우며 fixture의 실제 git 경로를 삭제한다. 리뷰 전 필수 검사는 `go test ./core/engine ./core/policy -count=1`이다. 삭제 전후 줄 수·Test 수를 evidence에 적는다.
+   brief — 왜: engine 테스트가 분기 721개를 e2e 비용으로 돈다. 무엇을: 계약 하나에 테스트 하나, 가짜 Git만, Sleep·폴링 없음. 어떻게: 계약 파일을 새로 쓰고 옛 파일을 지우며 fixture의 실제 git 경로를 삭제한다. 리뷰 전 필수 검사는 `go test ./core/engine ./core/policy -count=1`이다. 삭제 전후 줄 수·Test 수를 `submit.summary`에 적는다.
 
 5. **`cmd-tests` — cmd/theora 테스트를 계약으로 다시 쓴다** (테스트 약 40k → 약 8k줄, production: cmd 소유 Git 인터페이스 선언과 `gitops.Open`을 안에서 부르는 소비자의 생성·주입 변경만). 읽기: 이 설계 §2, TESTS.md cmd/theora 절, DESIGN §10·11·17.11. 부족한 것: 1-1·1-3. 완료 조건: TESTS.md cmd/theora 절의 계약마다 같은 이름의 테스트, `gitProject`·`readyRunProject`·`gitTest`·직접 `exec.Command("git"` 없음, `os/exec`는 `console_browser_test.go`에만, 브라우저 검사는 동작 검사 `.mjs`만 남기고 화면·스타일 sweep `.mjs`(`console_visual_test.mjs` 등)는 삭제. `core/policy/tests_test.go`의 cmd/theora 상한과 목록 항목을 내린다. 변경 허용 경로: `cmd/theora/`, `core/policy/tests_test.go`, `docs/core/TESTS.md`(cmd 절 이름 정정만). touches: 같다. deps: `engine-tests`.
 
