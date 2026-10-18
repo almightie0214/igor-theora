@@ -309,6 +309,11 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 	if err != nil {
 		return err
 	}
+	assistant, err := telegramAssistantNotices(ctx, s, b.cfg.ChatID, time.Now())
+	if err != nil {
+		return err
+	}
+	notices = append(notices, assistant...)
 	for _, n := range notices {
 		if exists, err := s.HasTelegramMessage(ctx, n.key); err != nil || exists {
 			if err != nil {
@@ -317,7 +322,7 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 			continue
 		}
 		text := n.text
-		request := strings.HasPrefix(n.key, "request:")
+		request := strings.HasPrefix(n.key, "request:") || strings.HasPrefix(n.key, "assistant-ask:")
 		if !request {
 			text = telegramClip(text, 4000)
 		}

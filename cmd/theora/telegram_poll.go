@@ -140,6 +140,12 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 }
 
 func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
+	if strings.TrimSpace(m.Text) == "" {
+		return "글로 보내 주세요", true
+	}
+	if text, handled := b.assistantReply(ctx, s, m); handled {
+		return text, true
+	}
 	if m.Reply == nil {
 		return "", false
 	}
@@ -207,7 +213,7 @@ func telegramControlHelp(ctx context.Context, s *store.Store) string {
 	if control.Contract == 1 {
 		commands = "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용"
 	}
-	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 텍스트는 담당자에게 브리핑을 요청합니다"
+	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 글은 비서에게 갑니다(비서가 켜져 있을 때). 꺼져 있으면 담당자에게 브리핑을 요청합니다"
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMessage) string {

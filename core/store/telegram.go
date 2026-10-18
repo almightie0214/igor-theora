@@ -55,6 +55,28 @@ func (s *Store) TelegramRunRequest(ctx context.Context, chat, message int64) (gr
 	return ref, seq, true, nil
 }
 
+// TelegramAssistantAsk only accepts sent assistant requests in the same chat.
+func (s *Store) TelegramAssistantAsk(ctx context.Context, chat, message int64) (run, seq int64, found bool, err error) {
+	var key string
+	err = s.db.QueryRowContext(ctx, `SELECT key FROM telegram_messages WHERE chat_id=? AND message_id=? AND message_id<>0 AND key LIKE 'assistant-ask:%'`, chat, message).Scan(&key)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, 0, false, nil
+	}
+	if err != nil {
+		return 0, 0, false, err
+	}
+	parts := strings.Split(key, ":")
+	if len(parts) != 3 {
+		return 0, 0, false, nil
+	}
+	run, err = strconv.ParseInt(parts[1], 10, 64)
+	if err != nil || run <= 0 {
+		return 0, 0, false, nil
+	}
+	seq, err = strconv.ParseInt(parts[2], 10, 64)
+	return run, seq, err == nil && seq > 0, nil
+}
+
 // TelegramQuestion only accepts a sent question in the same chat, never a seed.
 func (s *Store) TelegramQuestion(ctx context.Context, chat, message int64) (graph.TaskRef, bool, error) {
 	var ref graph.TaskRef

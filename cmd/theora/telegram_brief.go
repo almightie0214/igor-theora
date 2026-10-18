@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"errors"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/store"
@@ -11,8 +10,8 @@ import (
 
 // Called with the bot mutex held, like the existing question answer path.
 func (b *telegramBot) briefRequest(ctx context.Context, s *store.Store, m *telegramMessage, now time.Time) string {
-	if strings.TrimSpace(m.Text) == "" {
-		return ""
+	if text, handled := b.assistantRequest(ctx, s, m, now); handled {
+		return text
 	}
 	if m.Reply != nil {
 		_, found, err := s.TelegramQuestion(ctx, m.Chat.ID, m.Reply.ID)

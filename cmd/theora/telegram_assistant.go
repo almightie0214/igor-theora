@@ -1,0 +1,154 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+const telegramAssistantInstructions = "이 메시지에 '승인', '항상' 또는 '거부'로 답장하세요"
+const telegramAssistantConsole = "🔐 비서 승인 요청이 길어 콘솔에서 결정하세요"
+
+func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *telegramMessage, at time.Time) (string, bool) {
+	if m.Reply != nil || strings.HasPrefix(m.Text, "/") {
+		return "", false
+	}
+	cfg, err := config.Load(filepath.Join(b.project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return "비서에게 전달하지 못했습니다", true
+	}
+	if cfg.Assistant == nil {
+		return "", false
+	}
+	if _, err := s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), at); err != nil {
+		return "비서에게 전달하지 못했습니다", true
+	}
+	connectProjectWake(b.project, b.wake)
+	b.signals.publish(1)
+	return "", true
+}
+
+func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
+	if m.Reply == nil {
+		return "", false
+	}
+	run, seq, found, err := s.TelegramAssistantAsk(ctx, m.Chat.ID, m.Reply.ID)
+	if err != nil {
+		return "비서 승인 요청 조회 실패", true
+	}
+	if !found {
+		return "", false
+	}
+	if !strings.HasPrefix(m.Reply.Text, "🔐 비서 승인 요청 (10분)") ||
+		!(strings.HasSuffix(m.Reply.Text, "\n"+telegramAssistantInstructions) || strings.HasSuffix(m.Reply.Text, "\n"+telegramRunInstructions)) {
+		return "콘솔에서 결정하세요", true
+	}
+	decision := map[string]string{"승인": "allow", "항상": "always", "거부": "deny"}[m.Text]
+	if decision == "" {
+		return "끝줄의 선택지로 답장하세요", true
+	}
+	ask, err := s.DecideAssistantAsk(ctx, run, seq, decision, "human", time.Now())
+	switch {
+	case errors.Is(err, store.ErrAssistantAskDecided):
+		return "이미 처리됨", true
+	case errors.Is(err, store.ErrAssistantAskExpired):
+		return "만료됨", true
+	case err != nil:
+		return "비서 결정 저장 실패", true
+	}
+	connectProjectWake(b.project, b.wake)
+	b.signals.publish(1)
+	if decision == "always" {
+		r := ask.Rule
+		err = config.AddAssistantRule(filepath.Join(b.project, ".theora", "config", "theora.json"), config.AssistantRule{Kind: r.Kind, Target: r.Target, Outside: r.Outside, Action: r.Action})
+		if err != nil {
+			return "허용했지만 규칙 저장 실패", true
+		}
+	}
+	return "비서 " + m.Text + "을 기록했습니다", true
+}
+
+func telegramAssistantCard(a store.AssistantAsk) string {
+	kind := a.Kind
+	if a.Outside {
+		kind += " (샌드박스 밖)"
+	}
+	text := "🔐 비서 승인 요청 (10분)\n" + kind + "\n"
+	switch a.Kind {
+	case "run":
+		argv, _ := json.Marshal(a.Argv)
+		text += fmt.Sprintf("argv: %s\ncwd: %s", argv, a.Cwd)
+	case "send":
+		text += a.Tool + "\n인자: " + a.Input
+	case "write":
+		op := map[string]string{"write_file": "만들기", "edit_file": "고치기", "delete_file": "지우기"}[a.Tool]
+		if a.Tool == "write_file" && a.Exists {
+			op = "덮어쓰기"
+		}
+		text += fmt.Sprintf("%s\n%s\n%d 바이트", op, a.Path, a.Bytes)
+		if a.Tool == "edit_file" {
+			text += "\nold: " + a.Old + "\nnew: " + a.New
+		} else {
+			text += "\n" + a.Preview
+		}
+	}
+	text += "\n이유: " + a.Reason
+	instructions := telegramRunInstructions
+	if a.Rule != nil {
+		rule, _ := json.Marshal(a.Rule)
+		text += "\n항상 허용 규칙: " + string(rule) + "\n웹에서 내용을 받는 명령은 항상 허용하지 마세요"
+		instructions = telegramAssistantInstructions
+	}
+	text += "\n" + instructions
+	if len([]rune(text)) > 4000 {
+		return telegramAssistantConsole
+	}
+	return text
+}
+
+func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, now time.Time) ([]telegramNotice, error) {
+	turns, err := s.AssistantTelegramTurns(ctx, chat)
+	if err != nil {
+		return nil, err
+	}
+	var notices []telegramNotice
+	for _, t := range turns {
+		text := t.Answer
+		if text == "" {
+			text = t.Error
+		}
+		if len([]rune(text)) > 4000 {
+			const tail = "… 전체는 콘솔 비서 화면"
+			text = string([]rune(text)[:4000-len([]rune(tail))]) + tail
+		}
+		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-out:%d", t.ID), text: text})
+	}
+	asks, err := s.PendingAssistantAsks(ctx, now)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range asks {
+		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-ask:%d:%d", a.RunID, a.Seq), text: telegramAssistantCard(a)})
+	}
+	events, err := s.AssistantBlockedEvents(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range events {
+		var note struct {
+			Blocked struct{ Source string } `json:"assistant_blocked"`
+		}
+		if err := json.Unmarshal([]byte(e.Payload), &note); err != nil {
+			return nil, err
+		}
+		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-blocked:%d:%d", e.RunID, e.Seq), text: "⚠ 비서가 주입 의심 내용을 막았습니다: " + note.Blocked.Source})
+	}
+	return notices, nil
+}

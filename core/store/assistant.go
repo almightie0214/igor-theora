@@ -28,6 +28,14 @@ func (s *Store) AssistantChat(ctx context.Context, at time.Time) (id int64, err 
 		return 0, err
 	}
 	defer rollback(tx, &err)
+	id, err = assistantChat(ctx, tx, at)
+	if err != nil {
+		return 0, err
+	}
+	return id, tx.Commit()
+}
+
+func assistantChat(ctx context.Context, tx *sql.Tx, at time.Time) (id int64, err error) {
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE kind='assistant'`); err != nil {
 		return 0, err
 	}
@@ -39,8 +47,67 @@ func (s *Store) AssistantChat(ctx context.Context, at time.Time) (id int64, err 
 			id, err = res.LastInsertId()
 		}
 	}
+	return id, err
+}
+
+// AcceptAssistantTelegram admits the input and its delivery key atomically.
+// Only a new message unpauses the queue; retries never change chat state.
+func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text string, at time.Time) (turnID int64, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	return id, tx.Commit()
+	defer rollback(tx, &err)
+	id, err := assistantChat(ctx, tx, at)
+	if err != nil {
+		return 0, err
+	}
+	request := fmt.Sprintf("tg:%d:%d", chat, message)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM design_turns WHERE request_id=? AND chat_id=?`, request, id).Scan(&turnID)
+	if errors.Is(err, sql.ErrNoRows) {
+		input := DesignTurnInput{Text: text, Mode: "queue", RequestID: request}
+		if err = checkDesignTurnInput(input); err != nil {
+			return 0, err
+		}
+		var hash string
+		hash, err = designRequestHash(id, input)
+		if err != nil {
+			return 0, err
+		}
+		turnID, err = insertDesignTurn(ctx, tx, id, input, hash, at)
+		if err == nil {
+			_, err = tx.ExecContext(ctx, `UPDATE design_chats SET queue_paused=0 WHERE id=?`, id)
+		}
+	}
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO telegram_messages(key,chat_id,message_id,goal_id,task_id,sent_at) VALUES(?,?,?,'','',?) ON CONFLICT(key) DO NOTHING`, fmt.Sprintf("assistant-in:%d", turnID), chat, message, timestamp(at))
+	if err != nil {
+		return 0, err
+	}
+	return turnID, tx.Commit()
+}
+
+// AssistantTelegramTurns returns completed Telegram inputs, not console inputs.
+func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {
+	return designTurns(ctx, s.db, `t.chat_id IN (SELECT id FROM design_chats WHERE kind='assistant') AND (t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
+}
+
+// AssistantBlockedEvents reads only blocked notes attached to assistant turns.
+func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.payload FROM events e WHERE e.kind='note' AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_blocked')='object' AND EXISTS(SELECT 1 FROM design_turns t JOIN design_chats c ON c.id=t.chat_id WHERE t.run_id=e.run_id AND c.kind='assistant') ORDER BY e.seq`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var events []Event
+	for rows.Next() {
+		var event Event
+		if err := rows.Scan(&event.Seq, &event.RunID, &event.Payload); err != nil {
+			return nil, err
+		}
+		events = append(events, event)
+	}
+	return events, rows.Err()
 }
