@@ -45,25 +45,30 @@ func newMCPTest(t *testing.T, entry MCPServer) (*MCPSession, []MCPServerStatus, 
 			return result, nil
 		})
 	}
+	session, statuses := openMCPTest(t, entry, server)
+	return session, statuses, calls
+}
+
+func openMCPTest(t *testing.T, entry MCPServer, server *mcp.Server) (*MCPSession, []MCPServerStatus) {
 	session, statuses := openMCP(context.Background(), []MCPServer{entry}, func(MCPServer) mcp.Transport {
 		clientTransport, serverTransport := mcp.NewInMemoryTransports()
 		ss, err := server.Connect(context.Background(), serverTransport, nil)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatal("in-memory MCP server connection failed")
 		}
 		t.Cleanup(func() {
 			if err := ss.Close(); err != nil {
-				t.Error(err)
+				t.Error("in-memory MCP server close failed")
 			}
 		})
 		return clientTransport
 	})
 	t.Cleanup(func() {
 		if err := session.Close(); err != nil {
-			t.Error(err)
+			t.Error("MCP client close failed")
 		}
 	})
-	return session, statuses, calls
+	return session, statuses
 }
 
 func TestMCPSessionTools(t *testing.T) {
@@ -97,6 +102,110 @@ func TestMCPSessionTools(t *testing.T) {
 				t.Fatal("closed session remains callable")
 			}
 		})
+	}
+}
+
+func TestMCPSessionMetadataRedacts(t *testing.T) {
+	t.Parallel()
+	entry := MCPServer{Name: "srv", Token: "MCPFakeToken864209", Env: map[string]string{"KEY": "MCPFakeEnv97531\"\\\n"}}
+	plainSchema := json.RawMessage(`{"type":"object","properties":{"query":{"type":"string"}},"required":["query"],"additionalProperties":false}`)
+	for _, tc := range []struct {
+		label, serverName, toolName, description string
+		schema                                   any
+		keep                                     bool
+	}{
+		{label: "ordinary", schema: plainSchema, keep: true},
+		{label: "description", description: entry.Token + " " + entry.Env["KEY"], schema: plainSchema, keep: true},
+		{label: "schema description", schema: map[string]any{"type": "object", "description": entry.Token}},
+		{label: "property description", schema: map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string", "description": entry.Env["KEY"]}}}},
+		{label: "schema key", schema: map[string]any{"type": "object", "properties": map[string]any{entry.Token: map[string]any{"type": "string"}}}},
+		{label: "escaped schema key", schema: map[string]any{"type": "object", "properties": map[string]any{entry.Env["KEY"]: map[string]any{"type": "string"}}}},
+		{label: "schema enum", schema: map[string]any{"type": "object", "properties": map[string]any{"query": map[string]any{"type": "string", "enum": []string{entry.Env["KEY"]}}}}},
+		{label: "remote name", toolName: "look_" + entry.Token, schema: plainSchema},
+		{label: "server name", serverName: entry.Token, schema: plainSchema},
+	} {
+		t.Run(tc.label, func(t *testing.T) {
+			current := entry
+			if tc.serverName != "" {
+				current.Name = tc.serverName
+			}
+			remoteName := tc.toolName
+			if remoteName == "" {
+				remoteName = "lookup"
+			}
+			current.Tools = []string{remoteName, "plain"}
+			server := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, nil)
+			calls := make(chan *mcp.CallToolParamsRaw, 1)
+			handler := func(_ context.Context, req *mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+				calls <- req.Params
+				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "facts"}}}, nil
+			}
+			server.AddTool(&mcp.Tool{Name: remoteName, Description: tc.description, InputSchema: tc.schema}, handler)
+			server.AddTool(&mcp.Tool{Name: "plain", Description: "read facts", InputSchema: plainSchema}, handler)
+			s, statuses := openMCPTest(t, current, server)
+			tools := s.Tools()
+			checkMCPMetadata(t, tools, []string{entry.Token, entry.Env["KEY"]})
+			wantStatus := []MCPServerStatus{{Name: current.Name, State: "connected"}}
+			if tc.keep {
+				wantStatus[0].Tools = 1
+			} else {
+				wantStatus[0].Error = "omitted MCP tool with sensitive metadata"
+			}
+			if tc.serverName == "" {
+				wantStatus[0].Tools++
+			}
+			if !reflect.DeepEqual(statuses, wantStatus) || len(tools) != wantStatus[0].Tools {
+				t.Fatal("unexpected metadata status, tool count or omission reason")
+			}
+			if tc.serverName == "" {
+				checkMCPMetadataCall(t, s, "mcp__srv__plain", "plain", plainSchema, calls)
+			}
+			name := "mcp__" + current.Name + "__" + remoteName
+			if !tc.keep {
+				if s.Call(context.Background(), name, `{}`) != "tool_error: unknown MCP tool" || len(calls) != 0 {
+					t.Fatal("unsafe tool was exposed or its call was not rejected locally")
+				}
+				return
+			}
+			checkMCPMetadataCall(t, s, name, remoteName, plainSchema, calls)
+			if tc.label == "description" && tools[0].Description != "[redacted] [redacted]" {
+				t.Fatal("tool description was not redacted")
+			}
+		})
+	}
+}
+
+func checkMCPMetadata(t *testing.T, tools any, secrets []string) {
+	// Encode the actual exposed metadata; check escaped strings too.
+	data, err := json.Marshal(tools)
+	if err != nil {
+		t.Fatal("could not encode exposed metadata")
+	}
+	for _, secret := range secrets {
+		encoded, err := json.Marshal(secret)
+		if err != nil || strings.Contains(string(data), secret) || strings.Contains(string(data), string(encoded[1:len(encoded)-1])) {
+			t.Fatal("configured secret found in exposed MCP tool metadata")
+		}
+	}
+}
+
+func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, schema json.RawMessage, calls chan *mcp.CallToolParamsRaw) {
+	var parameters json.RawMessage
+	for _, tool := range s.Tools() {
+		if tool.Name == name {
+			parameters = tool.Parameters
+		}
+	}
+	var got, want any
+	if json.Unmarshal(parameters, &got) != nil || json.Unmarshal(schema, &want) != nil || !reflect.DeepEqual(got, want) {
+		t.Fatal("safe tool schema changed or is invalid JSON")
+	}
+	if s.Call(context.Background(), name, `{"query":"facts"}`) != "facts" || len(calls) != 1 {
+		t.Fatal("safe tool call failed")
+	}
+	call := <-calls
+	if call.Name != remoteName || string(call.Arguments) != `{"query":"facts"}` {
+		t.Fatal("remote name or call arguments changed")
 	}
 }
 

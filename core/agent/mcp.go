@@ -122,11 +122,16 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 			continue
 		}
 		schema, err := json.Marshal(tool.InputSchema)
-		if err != nil {
-			status.Error = errors.Join(err, cs.Close()).Error()
-			return status
+		var metadata any
+		description := s.redact(tool.Description)
+		// Conservatively omit schemas containing credentials rather than changing
+		// keys, constraints or references. Inspect decoded strings too so JSON
+		// escaping cannot hide a credential. Keep safe schemas unchanged.
+		if err != nil || json.Unmarshal(schema, &metadata) != nil || s.mcpMetadataSecret([]any{name, description, string(schema), metadata}) {
+			status.Error = "omitted MCP tool with sensitive metadata"
+			continue
 		}
-		tools = append(tools, mcpTool{spec: codex.ToolSpec{Name: name, Description: tool.Description, Parameters: schema}, name: tool.Name, session: cs})
+		tools = append(tools, mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs})
 	}
 	s.connections = append(s.connections, cs)
 	for _, tool := range tools {
@@ -134,6 +139,31 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 	}
 	status.State, status.Tools = "connected", len(tools)
 	return status
+}
+
+// mcpMetadataSecret inspects only metadata received from tools/list.
+func (s *MCPSession) mcpMetadataSecret(value any) bool {
+	switch value := value.(type) {
+	case string:
+		for _, secret := range s.secrets {
+			if secret != "" && strings.Contains(value, secret) {
+				return true
+			}
+		}
+	case map[string]any:
+		for key, item := range value {
+			if s.mcpMetadataSecret(key) || s.mcpMetadataSecret(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range value {
+			if s.mcpMetadataSecret(item) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (s *MCPSession) Tools() []codex.ToolSpec {
