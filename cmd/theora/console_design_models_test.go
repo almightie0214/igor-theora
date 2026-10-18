@@ -32,7 +32,7 @@ catalog={codex:[item('three',3),item('five',5),item('six',6,[{id:'actual-priorit
 const api=create(async()=>{if(lookupError)throw Error('catalog unavailable');return catalog;},async(path,payload)=>{
  posted.push({path,payload});if(status===200)queued.push(structuredClone(payload));return {status,error:'provider rejected selection',chat:7,turn:posted.length};
 },async()=>{},error=>{if(!lookupError)throw error;},async()=>{reloads++;},()=>0);
-const detail={chat:{id:7},turns:[]};
+const detail={chat:{id:7,context_model:'codex/three',context_turn:1,context_used:100,context_window:1000},turns:[]};
 api.init(config,detail);await api.loadModels();
 const node=id=>nodes['design-'+id];
 const choose=value=>api.chooseModel('codex:'+value);
@@ -95,13 +95,16 @@ assert.ok(node('model-note').textContent.includes('기본값'));
 api.chooseModel('');assert.equal(node('effort').value,'high');assert.equal(node('model').value,'');
 node('reasoning').value='0';node('reasoning').oninput();assert.equal(node('model').value,'codex:three');assert.equal(node('effort').value,'low');
 assert.equal(config.roles.designer[0].effort,'high');assert.equal(config.roles.reviewer[0].model,'review');
+ config.models_shown=['codex:six'];api.paintModels();node('model').onclick();
+ assert.deepEqual(node('model-list').children.map(n=>n.dataset.value),['','codex:six','codex:three','claude:review']);
+ config.models_shown=[];
 console.log('model controls: 3/5/6 steps, max/ultra, independent actual Fast tier/default, unsupported/unknown, saved selections, lookup failure, search/keyboard/focus OK',process.version,process.platform,process.arch);
 `)
 }
 
 func TestConsoleDesignModelSnapshot(t *testing.T) {
 	runDesignJS(t, designModelScript(t)+`
-choose('six');node('reasoning').value='5';node('reasoning').oninput();node('fast').onclick();
+choose('six');assert.match(node('context').textContent,/다음 요청에서 확인/);node('reasoning').value='5';node('reasoning').oninput();node('fast').onclick();
 node('text').value='queued question';status=200;
 let finish;api.wait(new Promise(resolve=>{finish=resolve;}));
 const waiting=api.send();choose('three');finish();await waiting;
@@ -268,8 +271,22 @@ class Element {
  contains(node){return node===this||node?.parentElement===this;}
 }
 const nodes={};
-for(const id of ['tools','timing','queue-mode','steer-mode','fast-state','stop','delivery-note','edit-cancel','text','send','attach','file-input','files','error','model','model-menu','model-search','model-list','effort','reasoning','effort-ticks','effort-note','fast','fast-note','model-note'])nodes['design-'+id]=new Element('design-'+id);
+for(const id of ['context','tools','timing','queue-mode','steer-mode','fast-state','stop','delivery-note','edit-cancel','text','send','attach','file-input','files','error','model','model-menu','model-search','model-list','effort','reasoning','effort-ticks','effort-note','fast','fast-note','model-note'])nodes['design-'+id]=new Element('design-'+id);
 nodes['design-model-menu'].hidden=true;nodes['design-model'].parentElement=new Element('picker');
 globalThis.document={getElementById:id=>nodes[id]||null,querySelector:()=>null,querySelectorAll:()=>[],activeElement:null};
 globalThis.localStorage={getItem(){return null;}};
 `
+
+func TestConsoleDesignModelReentry(t *testing.T) {
+	script := strings.Replace(designStreamScript(t), "if(path==='/api/settings/models')return config.models;", "if(path==='/api/settings/models'){lookups++;return lookups===1?oldCatalog:newCatalog;}", 1)
+	runDesignJS(t, "let lookups=0,release;const oldCatalog=new Promise(r=>release=r),newCatalog={codex:[{id:'fresh',reasoning_efforts:[]}],claude:[],xai:[]};\n"+script+`
+ detail.turns.at(-1).model={provider:'codex',model:'actual',effort:'high'};await draw();assert.equal(lookups,1);
+ const node=id=>document.getElementById('design-'+id);
+ node('model').onclick();node('model-list').querySelectorAll('[role=option]').find(n=>n.dataset.value==='codex:actual').onclick();
+ root.replaceChildren();await draw();await tick();assert.equal(lookups,2);assert.equal(node('model').value,'codex:actual','reentry retains explicit last turn/default choice');
+ release({codex:[{id:'stale',reasoning_efforts:[]}],claude:[],xai:[]});await tick();node('model').onclick();
+ assert.ok(node('model-list').querySelectorAll('[role=option]').some(n=>n.dataset.value==='codex:fresh'));
+ assert.equal(node('model-list').querySelectorAll('[role=option]').some(n=>n.dataset.value==='codex:stale'),false);
+ console.log('PASS reentry fetches catalog again, explicit choice retained and late old lookup ignored');
+ }`)
+}
