@@ -21,7 +21,7 @@ func testLineCeilings() map[string]int {
 		"core/config":        849,
 		"core/engine":        10932,
 		"core/gate":          439,
-		"core/gitops":        1302,
+		"core/gitops":        1284,
 		"core/graph":         835,
 		"core/policy":        1048,
 		"core/store":         6214,

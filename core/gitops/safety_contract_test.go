@@ -1,7 +1,6 @@
 package gitops
 
 import (
-	context "context"
 	ast "go/ast"
 	parser "go/parser"
 	token "go/token"
@@ -239,23 +238,4 @@ func removalArgument(file *ast.File, target *ast.BasicLit) bool {
 		return true
 	})
 	return allowed
-}
-
-type submitCancelContext struct {
-	context.Context
-	cancel context.CancelFunc
-	dir    string
-	seen   chan struct{}
-}
-
-func (c submitCancelContext) Value(key any) any {
-	matches, _ := filepath.Glob(filepath.Join(c.dir, "index-*", "index"))
-	if len(matches) != 0 {
-		select {
-		case c.seen <- struct{}{}:
-		default:
-		}
-		c.cancel()
-	}
-	return c.Context.Value(key)
 }
