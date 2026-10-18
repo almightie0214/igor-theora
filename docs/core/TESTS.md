@@ -25,7 +25,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - FileTools — 읽기·쓰기·단일 치환·목록·검색·diff는 허용 경로의 텍스트만 처리하고 잘못된 인자·바이너리·읽기 실패를 숨기지 않는다. — DESIGN §7.3
 - RunTool — run은 허용 argv만 제한된 환경·시간·출력으로 실행하며 실행 실패와 exit 결과를 구별해 모델에 돌려준다. — DESIGN §7.3
 - RunTemporaryPaths — run별 임시 경로는 tool 경로와 argv에서 같은 격리 디렉터리를 가리키고 다른 작업 자료와 섞이지 않는다. — DESIGN §7.3
-- OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 byte offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §17.6
+- OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§17.6
 - RequestHistory — 요청 참조 압축은 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 참조를 거부한다. — DESIGN §17.6
 - Compaction — 입력 수위가 차면 packet·현재 지시·유효 호출 쌍을 보호하며 checkpoint로 줄이고 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §17.1·§17.4
 - Checkpoint — 요약은 지정 스키마의 갱신만 받아들이고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못한다. — DESIGN §17.4·§17.17·§17.19-4
@@ -100,7 +100,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 판정하고 유효한 action만 원자 적용해 성공 뒤 wake한다. — DESIGN §17.5
 - TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·상담 소진·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §17.5·§17.18·§17.20-1
 - DesignerConsult — Maestro의 designer 상담은 횟수·예산·인증·실행 승인 경계를 지키며 답이나 실패를 원래 사건에 돌려주고 새 사람 결정을 꾸미지 않는다. — DESIGN §17.5·§12
-- ApprovedRun — 승인된 실행은 표시된 요청 하나를 해당 worktree·제한 환경에서 한 번만 실행하며 만료·거부·중단·재시작을 승인 재사용으로 만들지 않는다. — DESIGN §10·§17.5
+- ApprovedRun — 표시한 seq의 유효한 승인만 해당 worktree·제한 환경에서 실행하고 만료·거부는 실행하지 않되 결과 기록 전 재기동에서는 재실행을 허용한다. — DESIGN §10·§17.5
 - BriefRun — 브리핑은 Task·Maestro와 별도로 실행되어 답·원문 지시·사용량 또는 오류를 해당 브리핑에 기록한다. — DESIGN §17.13
 - DesignConversation — 채팅별 설계 대화는 모델·첨부·초안·대기 입력을 분리해 이어 가고 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. — DESIGN §12·§17.11
 - DesignRegistration — 명시한 설계 판본의 리뷰 PASS만 그 판본을 등록하고 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§17.11
@@ -120,11 +120,11 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 
 ## core/gate
 
-- GateCommands — 명령은 지정 디렉터리·리터럴 argv·제한 환경으로 순서대로 실행되고 첫 실패에서 멈춘다. — DESIGN §6
+- GateCommands — 명령은 지정 디렉터리·리터럴 argv로 순서대로 실행되고 첫 실패에서 멈춘다. — DESIGN §6
 - GateAffected — affected는 현재 정의의 placeholder만 결정된 패키지로 확장하며 빈 결과는 해당 명령을 생략하고 실패·잘림은 gate 실패다. — DESIGN §6
 - GateProcess — 전체 명령 목록의 deadline이나 취소는 자식 process tree를 끝내고 출력 핸들이 남아도 반환을 무기한 막지 않는다. — DESIGN §6
 - GateOutput — 출력은 정해진 상한·생략량과 UTF-8 경계를 지키며 진행·명령 종료·실패 요약과 원문 읽기를 제공한다. — DESIGN §6·§4.3·§17.6
-- GateIsolation — gate 자식은 허용 환경과 가능한 OS 저권한 경계를 사용하고 설정·자격·다른 작업 쓰기 권한을 물려받지 않는다. — DESIGN §6·§7.3
+- GateEnvironment — gate 자식은 허용 환경만 상속하고 run별 임시 디렉터리를 쓰며 종료·재기동 때 남은 임시 자료를 정리한다. — DESIGN §6
 
 ## core/gitops
 
@@ -135,11 +135,11 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - OwnedWorktree — 생성·이동·삭제·중단 뒤 재진입은 소유가 확인된 worktree와 branch만 다루고 재사용된 타인 경로를 지우지 않는다. — DESIGN §9·§17.22
 - CandidateCapture — capture와 submit tree는 gitignore를 지키며 남은 변경·pending merge를 올바른 candidate로 만들고 읽기·salvage는 사용자 index를 바꾸지 않는다. — DESIGN §9·§17.32
 - MergeHead — 깨끗한 병합·충돌 표식·dirty 거부를 구별하고 abort는 병합 전 작업 상태로 돌려준다. — DESIGN §9·§17.32
-- RefPublication — 엔진 ref CAS·non-force push·fetch는 기대 head를 지켜 경쟁·rewind·symbolic ref를 거부한다. — DESIGN §4.3·§9
+- RefPublication — 엔진 ref CAS는 기대 head와 symbolic ref 경계를 지키고 원격 게시·조회는 non-force push의 거절과 fetch한 head를 정확히 돌려준다. — DESIGN §4.3·§9
 - TreeReads — commit·staged blob·diff·조상 관계·upstream 조회는 요청한 판본과 literal 경로만 읽고 없거나 유효하지 않은 대상을 오류와 구별한다. — DESIGN §9
 - LocalBranchAdvance — checkout된 사용자 branch만 기대 head에서 ff-only로 전진시키며 dirty·다른 checkout·분기 상태를 덮지 않는다. — DESIGN §4.3·§9
-- GitSafety — 모든 Git 명령은 금지 인자·hook·filter·textconv·fsmonitor·의도하지 않은 네트워크 쓰기와 private 경로·자격 누출을 차단한다. — DESIGN §9·§13
-- GitConcurrency — 같은 저장소의 reader는 병행하되 writer·worktree 등록 변경은 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀어 준다. — DESIGN §9
+- GitSafety — 엔진 Git 명령은 금지 인자·상속 GIT 환경을 차단하고 hook·fsmonitor 및 읽기 명령의 외부 diff·textconv를 억제하며 오류에 private 경로·자격을 내보내지 않는다. — DESIGN §9·§13 ([p2-git-concurrency §2](../design/p2-git-concurrency.md#2-결정))
+- GitConcurrency — 같은 Repo와 branch 사본의 로컬 reader는 병행하되 writer는 배타 처리하고 대기 취소·실행 실패 뒤 잠금을 풀며 네트워크 명령은 잠금 밖에 둔다. — DESIGN §9 ([p2-git-concurrency §2](../design/p2-git-concurrency.md#2-결정))
 - HostingCommands — GitHub 호출은 유효한 issue·PR 입력과 기대 head로 실행되고 실패·취소·비밀을 안전한 오류로 돌려준다. — DESIGN §9·§10
 
 ## core/graph
@@ -154,8 +154,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 
 ## core/policy
 
-- TestLineCeiling — `core/**`·`cmd/**`의 테스트 토큰 줄은 패키지별·합계 상한 이하이고 같은 범위 제품 줄과 별도로 측정된다. — DESIGN §3.3·§3.4-8
-- ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import한다. — DESIGN §3.3·§3.4-9
+- TestLineCeiling — `core/**`·`cmd/**`의 테스트 토큰 줄은 패키지별·합계 상한 이하이고 같은 범위 제품 줄과 별도로 측정된다. — DESIGN §3.3·§3.4(8번)
+- ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import한다. — DESIGN §3.3·§3.4(9번)
 - RepositoryPolicy — 실제 저장소는 코드·표·패키지 예산, import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지킨다. — DESIGN §2.2·§3.4
 - BudgetMeasurement — 저장소 예산은 지정 범위의 Go 토큰 줄·패키지·테이블을 재고 잘못된 예산 입력이나 측정 실패를 성공으로 숨기지 않는다. — DESIGN §3.1·§3.4
 - ContractSeparation — 공용 하네스는 다른 프로젝트에 Theora 저장소 전용 규칙을 강요하지 않고 역할별 규칙은 지정 파일에 둔다. — DESIGN §12
@@ -173,12 +173,12 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §17.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5·§17.6·§17.29·§17.38
 - UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨긴다. — DESIGN §16.2·§17.20-6
-- QuotaStorage — 창별 관측을 병합해 다른 창과 마지막 유효 값·크레딧을 보존하고 조회 실패는 오류만 갱신한다. — DESIGN §17.11·§17.39
+- QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §17.11·§17.39
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공한다. — DESIGN §17.35-3
 - MaestroNotices — Maestro 결정·상담·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않는다. — DESIGN §17.5·§17.18
 - Briefings — 브리핑 입력·run·답·오류·중복 지시는 예약 Task 아래에 영속화되고 일반 Goal 질의에 섞이지 않는다. — DESIGN §17.13
 - DesignTurns — 채팅별 turn·초안 revision·첨부·메타·run·답은 원자 기록되며 중복·잘못된 상태·취소에 다른 turn을 바꾸지 않는다. — DESIGN §12·§17.11
-- DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot 하나만 dispatch하고 동시 입력·중단·재기동에서 유실이나 중복 실행을 만들지 않는다. — DESIGN §17.11
+- DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot만 dispatch하고 동시 입력·중단·재기동에도 수용한 입력을 잃거나 동시에 중복 dispatch하지 않는다. — DESIGN §17.11
 - DesignDecisions — 선택 카드의 답·등록·삭제·리뷰 잠금은 해당 판본에 한 번만 적용되고 오래된 카드나 불일치하는 요청을 거부한다. — DESIGN §12·§17.11
 - DesignProjection — 설계 progress·stream 읽기는 연결된 채팅·run의 유효 판본만 반환하고 확정된 답을 preview로 덮지 않는다. — DESIGN §17.11·§17.30
 - ExecutionCommands — 계약 1 실행 선택은 요청 generation·범위·선행 closure·최초 순서·프로젝트 종료의 자동시작 OFF를 함께 commit하고 stale 요청은 아무것도 바꾸지 않는다. — DESIGN §4.2
@@ -186,7 +186,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - RunControl — 계약 0 실행 mode·target의 경쟁 쓰기는 원자 처리하고 계약 1의 개별 선택이나 비교 실행을 덮지 않는다. — DESIGN §4.2·§10
 - RunApproval — 표시한 실행 요청의 승인·거부는 유효한 seq 하나에 한 번만 기록되고 이미 결정·만료·불일치한 요청에는 적용되지 않는다. — DESIGN §10·§17.5
 - AssistantDecisions — 비서 승인·Telegram 연결·undo 기록은 해당 turn·요청에 한 번만 귀속되며 동시 승인이나 만료가 중복 실행 권한을 만들지 않는다. — DESIGN §12
-- CommitSignals — commit 뒤 관측 신호는 성공한 기록만 순서대로 알리고 재연결·종료에서도 미확정 쓰기를 완료로 알리지 않는다. — DESIGN §17.8·§17.11
+- CommitSignals — 변경 신호는 다른 연결에서 commit을 읽을 수 있는 시점에 표별로 합쳐 전달하고 rollback·연결 교체·종료의 알림 수명을 지키되 commit 훅 뒤 실패의 거짓 알림은 허용한다. — DESIGN §5·§17.8·§17.11
 - ScreenQueries — 화면 cursor·run 머리·변경 행은 같은 읽기 snapshot으로 반환하고 취소·다른 출처의 결과를 섞지 않는다. — DESIGN §17.11
 - ReadOnlyStore — 조회용 연결은 운영 schema를 바꾸거나 write하지 않으며 취소·SQL 오류를 호출자에게 돌려준다. — DESIGN §5·§17.11
 - RetroMetrics — 운영 지표와 attempt 장부는 지정 기간의 실행·대기·실패 근거를 보존하고 미완료·보류·비교를 성공 표본으로 꾸미지 않는다. — DESIGN §10·§12
@@ -216,7 +216,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - UsageOutput — 사용량·회고·attempt 명령은 지정 기간·필터의 캐시 제외 입력·전체 입력·출력과 판정 추정 비용을 구별해 보여 준다. — DESIGN §10·§16.2·§17.35-3
 - GateCommand — gate 명령은 엔진과 같은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고한다. — DESIGN §6·§10
 - LoginAccounts — 로그인·logout은 provider별 다음 계정을 연결하거나 지정 계정만 해제하고 성공한 자격 변경을 엔진에 알린다. — DESIGN §17.12·§17.14
-- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내되 다른 모델의 reasoning을 재사용하지 않는다. — DESIGN §17.14·§17.15·§17.19-1·§17.39
+- AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 reasoning은 provider 출처·계정 전환 규칙대로 전달한다. — DESIGN §17.14·§17.15·§17.19-1·§17.39
 - AccountProfiles — 프로필 조회는 허용 시점·provider만 읽어 이메일·플랜·추정 갱신일을 표시하고 실패 때 이전 유효 정보를 지킨다. — DESIGN §17.40
 - QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침과 제한된 한도 거부 조회만 수행해 로그아웃된 계정을 되살리지 않는다. — DESIGN §17.11·§17.39
 - JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작한다. — DESIGN §17.42·§17.44
@@ -224,7 +224,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - EngineParent — 부모는 단일 소유·지원 냉기동·백업·자식 종료·교체·실패 한도를 지키고 자동 교체가 실행 선택을 초기화하거나 다른 부모 관측을 덮지 않는다. — DESIGN §10·§17.10
 - ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. — DESIGN §10·§17.18
 - EngineWake — 프로젝트별 wake·hub는 성공한 변경과 관측을 해당 소비자에게 전달하고 실패·분리·재연결에서 다른 프로젝트나 닫힌 연결에 쓰지 않는다. — DESIGN §17.8·§17.11
-- UILifecycle — UI 시작·정지·재시작은 listener·pid 소유를 확인하고 무관한 프로세스를 죽이지 않으며 엔진과 독립된 수명을 유지한다. — DESIGN §17.11
+- UILifecycle — UI 시작·정지·재시작은 listener·pid 소유와 HTTP 응답을 검사해 처리하고 엔진과 독립된 수명을 유지한다. — DESIGN §17.11
 - HTTPBoundary — 콘솔은 loopback·Host·Origin·method·JSON·크기 경계를 검사하고 읽기·쓰기 경로에 올바른 상태 코드·보안 헤더를 준다. — DESIGN §17.3·§17.11
 - ConsoleData — 보드·상세·완료·프로젝트·사용량 API는 번호·관련 선행·범위·실행 관측을 일관되게 보여 주고 예약·닫힌·끝난 항목을 조회 계약대로 구분한다. — DESIGN §17.11·§17.20·§17.23·§17.47
 - ConsoleScreen — 최초 base 뒤 변경 행·로그·tables를 출처별 cursor로 보내고 재연결·busy·삭제에서도 같은 판본의 화면을 구성한다. — DESIGN §17.11
@@ -243,7 +243,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 - ConsoleEngine — 엔진 메뉴·교체·UI 재시작·오류 토스트는 접수와 실제 완료를 구별해 관측이 바뀔 때까지 진행 상태를 유지한다. — DESIGN §17.11·§17.26
 - ConsoleQuota — 사용현황은 계정별 실제 관측과 리셋을 표시하고 갱신 중에도 선택·스크롤·펼침을 유지하며 API 키를 구독 한도로 조회하지 않는다. — DESIGN §17.11·§17.25·§17.37
 - TelegramBinding — Telegram은 설정된 private chat만 연결해 토큰을 감추고 재연결·polling 중단·backoff를 안전하게 처리한다. — DESIGN §17.11
-- TelegramNotices — Telegram은 사건 키별 한 번만 알리고 연결 직후 지난 이력은 기록만 하되 답이 필요한 현재 질문·승인은 보내며 Maestro가 넘긴 질문의 답은 해당 Task에 전달한다. — DESIGN §17.11·§17.18
+- TelegramNotices — Telegram은 사건 키별 전송 기록으로 중복을 억제하되 전송 성공 뒤 기록 전 중단의 중복은 허용하고 연결 직후 지난 이력 대신 답이 필요한 현재 질문·승인은 보내며 Maestro가 넘긴 질문의 답은 해당 Task에 전달한다. — DESIGN §17.11·§17.18
 - TelegramConversation — Telegram 자유 대화는 브리핑·비서 turn으로 분리하고 지시·승인·결정 카드의 답을 원래 요청에만 적용한다. — DESIGN §12·§17.11·§17.13
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
 - RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 카드 채택 전 Task 등록을 실행하지 않는다. — DESIGN §10·§12·§17.18
@@ -280,7 +280,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 
 | core/engine | Design, Designer, Designers, Assistant | 채팅·등록·stream·비서의 race와 입력 변형이므로 DesignConversation·DesignRegistration·DesignPreview·AssistantTurn으로 통합한다. |
 | core/engine | Background, Binary, Bind, Build, Engine, Rebuild, Reload, Run, Settings, Wake | job·바이너리·wake·상태·설정 경계의 사례이므로 Rebuild·EventWake·EngineState·SettingsReload·ExecutionControl로 통합한다. |
 | core/engine | E2E | E2E는 비용·실행 방식이지 약속이 아니므로 이름에서 떼고 TaskAttempt·TaskMerge·MergeGate·Restart·ProviderContinuation·GoalReview 등 해당 동작 계약으로 통합한다. |
-| core/gate | Affected, Budget, Cancel, Environment, Exit, Gate, Inherited, Invalid, Is, Label, Output, Run, Stops, Successful, Timeout | 명령·영향 범위·환경·출력·process 종료의 입력 변형이므로 GateCommands·GateAffected·GateProcess·GateOutput·GateIsolation으로 통합한다. |
+| core/gate | Affected, Budget, Cancel, Environment, Exit, Gate, Inherited, Invalid, Is, Label, Output, Run, Stops, Successful, Timeout | 명령·영향 범위·환경·출력·process 종료의 입력 변형이므로 GateCommands·GateAffected·GateProcess·GateOutput·GateEnvironment로 통합한다. |
 | core/gitops | Advance, Base, Build, Capture, Cas, Commit, Detached, Diff, Drop, Execute, Failed, Fast, File, First, Forbidden, Git, Goal, Hooks, Hosting, Inspect, Interrupted, Is, Latest, Maestro, Merge, No, Open, Prepare, Push, Release, Remove, Repo, Salvage, Staged, Submit, Sync, Upstream, With, Worktree | 명령·소유·병합·게시·안전 입력의 변형이므로 위 스모크 여덟 계약과 GitSafety·GitConcurrency·HostingCommands로 묶으며 옛 release 전용 worktree도 별도 기능 계약이 아니다. |
 | core/graph | Attempt, Close, Execution, Goal, Isolated, Live, Next, Parse, Ready, Review, Startable, Suggest, Summary, Touch, Touches, Up, Validate, With | 전이표·후보·형식·그래프의 입력 변형이므로 GoalSpec·TaskTransitions·TaskReadiness·GoalStatus·ExecutionSelection·GoalReviewTask·SuggestedTouches로 통합한다. |
 | core/policy | Exec, Harness, Lessons, MCP, Measure, Policy, Read, Test | 검사 구현의 개별 항목·오류 경계이므로 TestLineCeiling·ExecAllowedFiles·RepositoryPolicy·BudgetMeasurement·ContractSeparation·LessonsFormat로 통합한다. |
