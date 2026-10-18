@@ -34,25 +34,31 @@ async function blocks() {
  globalThis.document={documentElement:{}};
  globalThis.getComputedStyle=element=>{
   assert.equal(element,document.documentElement);
-  return {getPropertyValue:name=>{assert.ok(names.includes(name));return '#123456';}};
+  return {colorScheme:scheme,getPropertyValue:name=>{assert.ok(names.includes(name));return '#123456';}};
  };
+ let scheme;
  try {
-  const themed=visual(raw);
-  for(const name of names)assert.ok(themed.includes(`${name}:#123456;`));
+  for(scheme of ['light','dark']) {
+   const themed=visual(raw);
+   for(const name of names)assert.ok(themed.includes(`${name}:#123456;`));
+   assert.ok(themed.includes(`color-scheme:${scheme};`),'iframe must match the console color scheme');
+  }
  } finally {delete globalThis.document;delete globalThis.getComputedStyle;}
  // Execute the shipped height notifier and loader, without claiming browser CSP/layout coverage.
- const events={},sent=[],root={scrollHeight:123};let resize;
- vm.runInNewContext(head.match(/<script>([\s\S]*?)<\/script>/)[1],{
-  document:{documentElement:root},parent:{postMessage:(data,target)=>sent.push([data.mdVisualHeight,target])},
+ const events={},sent=[],root={scrollHeight:123},writes=[];let resize;
+ const context=vm.createContext({
+  document:{documentElement:root,open:()=>writes.push('open'),write:value=>writes.push(value),close:()=>writes.push('close')},
+  location:{hash:'#'+encodeURIComponent(head)},parent:{postMessage:(data,target)=>sent.push([data.mdVisualHeight,target])},
   addEventListener:(name,fn)=>events[name]=fn,
   ResizeObserver:class {constructor(fn){resize=fn;}observe(element){assert.equal(element,root);}}
  });
- events.load();root.scrollHeight=456;resize();assert.deepEqual(sent,[[123,'*'],[456,'*']]);
- const loader=await read('console/visual.html'),writes=[];
- vm.runInNewContext(loader.match(/<script>([\s\S]*?)<\/script>/)[1],{
-  location:{hash:'#'+encodeURIComponent(head)},document:{open:()=>writes.push('open'),write:value=>writes.push(value),close:()=>writes.push('close')}
- });
+ const loader=await read('console/visual.html');
+ vm.runInContext(loader.match(/<script>([\s\S]*?)<\/script>/)[1],context);
  assert.deepEqual(writes,['open',head,'close']);
+ vm.runInContext(head.match(/<script>([\s\S]*?)<\/script>/)[1],context);
+ assert.equal(vm.runInContext('const width=300,height=200;let content="widget";[width,height,content].join(":")',context),'300:200:widget','shipped scripts must not occupy widget global lexical names');
+ events.load();root.scrollHeight=456;resize();assert.deepEqual(sent,[[123,'*'],[456,'*']]);
+ console.log('PASS light/dark color-scheme and widget height/content declarations in the loader/notifier VM context');
  console.log('PASS svg/html sandbox + encoded original, hostile attributes, exact 200000-character limit/fallbacks, theme variables, loader and load/resize notifier');
 }
 async function height() {
