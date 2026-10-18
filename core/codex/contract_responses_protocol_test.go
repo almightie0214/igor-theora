@@ -1,0 +1,355 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestResponsesProtocol(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"RequestBodyMatchesDesign", checkRequestBodyMatchesDesign},
+		{"DecodeStreamFixtures", checkDecodeStreamFixtures},
+		{"ImageItemRoundTrip", checkImageItemRoundTrip},
+		{"ResponsesBodyOutputSchema", checkResponsesBodyOutputSchema},
+		{"XAIOptionsMatchDesign", checkXAIOptionsMatchDesign},
+		{"ServiceTierDefaultNotSent", checkServiceTierDefaultNotSent},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRequestBodyMatchesDesign(t *testing.T) {
+	request := Request{Provider: "codex", Model: "chosen-model", Effort: "chosen-effort", Instructions: "rules", RunID: "g/t/a1/implement",
+		Items: []Item{
+			{Kind: "message", Role: "user", Text: "hello"}, {Kind: "message", Role: "assistant", Text: "answer"},
+			{Kind: "function_call", CallID: "c", Name: "read", Arguments: `{"path":"x"}`},
+			{Kind: "function_call_output", CallID: "c", Output: "contents"},
+			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque","id":"rs1","summary":[]}`)},
+		}, Tools: []ToolSpec{{Name: "read", Description: "read a file", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]}`)}},
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" {
+			t.Error(r.Method)
+		}
+		for key, want := range map[string]string{"Authorization": "Bearer test-access", "ChatGPT-Account-ID": "acct", "Content-Type": "application/json", "Accept": "text/event-stream", "OpenAI-Beta": "responses=experimental", "Originator": "codex_cli_rs", "User-Agent": "codex_cli_rs", "session_id": request.RunID} {
+			if got := r.Header.Get(key); got != want {
+				t.Errorf("header %s = %q want %q", key, got, want)
+			}
+		}
+		var got, want any
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		json.Unmarshal([]byte(`{"model":"chosen-model","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"message","role":"assistant","content":[{"type":"output_text","text":"answer"}]},{"type":"function_call","call_id":"c","name":"read","arguments":"{\"path\":\"x\"}"},{"type":"function_call_output","call_id":"c","output":"contents"},{"type":"reasoning","encrypted_content":"opaque","id":"rs1","summary":[]}],"tools":[{"type":"function","name":"read","description":"read a file","parameters":{"type":"object","properties":{"path":{"type":"string"}},"required":["path"]},"strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":"g/t/a1/implement","reasoning":{"effort":"chosen-effort","summary":"auto"},"store":false,"stream":true,"include":["reasoning.encrypted_content"]}`), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("body mismatch: %#v", got)
+		}
+		respondText(t, w)
+	}))
+	defer s.Close()
+	for _, preset := range []bool{false, true} {
+		auth := testAuth()
+		opts := Options{}
+		if preset {
+			opts = CodexOptions(auth)
+			if opts.URL != "https://chatgpt.com/backend-api/codex/responses" {
+				t.Fatal(opts.URL)
+			}
+		}
+		opts.URL = s.URL
+		response, err := NewClient(auth, opts).Complete(context.Background(), request)
+		if err != nil || response.Status != "completed" {
+			t.Fatalf("preset %t: %+v %v", preset, response, err)
+		}
+	}
+}
+
+func checkDecodeStreamFixtures(t *testing.T) {
+	for _, tc := range []struct {
+		file, status string
+		usage        Usage
+		count        int
+	}{
+		{"text", "completed", Usage{21, 2, 8}, 1},
+		{"function", "completed", Usage{31, 7, 16}, 2},
+		{"failed", "failed", Usage{}, 0},
+	} {
+		t.Run(tc.file, func(t *testing.T) {
+			data, err := os.ReadFile("testdata/" + tc.file + ".sse")
+			if err != nil {
+				t.Fatal(err)
+			}
+			response, err := DecodeStream(strings.NewReader(string(data)))
+			if err != nil || response.Status != tc.status || response.Usage != tc.usage || len(response.Items) != tc.count {
+				t.Fatalf("response = %+v, error = %v", response, err)
+			}
+			switch tc.file {
+			case "text":
+				if response.Items[0].Text != "pong" || response.Items[0].Role != "assistant" {
+					t.Fatal(response.Items)
+				}
+			case "function":
+				assertFunctionItems(t, response.Items)
+			case "failed":
+				if response.Error != "model denied" {
+					t.Fatal(response.Error)
+				}
+			}
+		})
+	}
+}
+
+func checkImageItemRoundTrip(t *testing.T) {
+	t.Parallel()
+	item := Item{Kind: "message", Role: "user", Text: "look", Images: []Image{
+		{Mime: "image/png", Data: []byte{1, 2, 3}},
+		{Mime: "image/jpeg", Data: []byte{0, 255}},
+	}}
+	want := `{"content":[{"text":"look","type":"input_text"},{"image_url":"data:image/png;base64,AQID","type":"input_image"},{"image_url":"data:image/jpeg;base64,AP8=","type":"input_image"}],"role":"user","type":"message"}`
+	data, err := json.Marshal(item)
+	if err != nil || string(data) != want {
+		t.Fatalf("item=%s error=%v", data, err)
+	}
+	var decoded Item
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(decoded, item) {
+		t.Fatalf("decoded=%+v want=%+v", decoded, item)
+	}
+	again, err := json.Marshal(decoded)
+	if err != nil || !bytes.Equal(data, again) {
+		t.Fatalf("round trip=%s error=%v", again, err)
+	}
+	for _, include := range []bool{true, false} {
+		body, err := responsesBody(Request{Items: []Item{item}}, include)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(body, &fields); err != nil {
+			t.Fatal(err)
+		}
+		if string(fields["input"]) != "["+want+"]" {
+			t.Fatalf("include=%t input=%s", include, fields["input"])
+		}
+	}
+}
+
+func checkResponsesBodyOutputSchema(t *testing.T) {
+	schema := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["notes"],"properties":{"notes":{"type":["array","null"],"items":{"type":"string"}}}}`)
+	var wantSchema any
+	if err := json.Unmarshal(schema, &wantSchema); err != nil {
+		t.Fatal(err)
+	}
+	encodes := []struct {
+		name string
+		fn   func(Request) ([]byte, error)
+	}{
+		{"codex", requestBody},
+		{"xai", XAIOptions().Encode},
+	}
+	for _, enc := range encodes {
+		t.Run(enc.name, func(t *testing.T) {
+			base := Request{Model: "m", Effort: "high", Instructions: "rules", RunID: "run",
+				Tools: []ToolSpec{{Name: "read", Parameters: json.RawMessage(`{"type":"object"}`)}}}
+			assertResponsesBodyOmitsText(t, enc.fn, base)
+			empty := base
+			empty.OutputSchema = json.RawMessage{}
+			assertResponsesBodyOmitsText(t, enc.fn, empty)
+			with := base
+			with.OutputSchema = schema
+			assertResponsesBodyTextFormat(t, enc.fn, with, wantSchema)
+			assertResponsesBodyTextFormat(t, enc.fn, Request{Model: "m", OutputSchema: schema}, wantSchema)
+		})
+	}
+}
+
+func checkXAIOptionsMatchDesign(t *testing.T) {
+	opts := XAIOptions()
+	if opts.URL != "https://api.x.ai/v1/responses" || len(opts.Headers("run-7")) != 0 {
+		t.Fatalf("wrong xAI preset: %+v", opts)
+	}
+	for _, tc := range []struct {
+		name  string
+		tools []ToolSpec
+	}{
+		{name: "nil tools"},
+		{name: "empty tools", tools: []ToolSpec{}},
+		{name: "with tools", tools: []ToolSpec{{Name: "read", Parameters: json.RawMessage(`{"type":"object"}`)}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw, err := opts.Encode(Request{Tools: tc.tools})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var body map[string]any
+			if err := json.Unmarshal(raw, &body); err != nil {
+				t.Fatal(err)
+			}
+			choice, present := body["tool_choice"]
+			if len(tc.tools) == 0 {
+				if present {
+					t.Fatalf("tool_choice must be absent without tools: %s", raw)
+				}
+			} else if !present || choice != "auto" {
+				t.Fatalf("tool_choice must be auto with tools: %s", raw)
+			}
+		})
+	}
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/responses" {
+			t.Errorf("request: %s %s", r.Method, r.URL.Path)
+		}
+		for _, key := range []string{"ChatGPT-Account-ID", "OpenAI-Beta", "Originator", "session_id"} {
+			if _, present := r.Header[http.CanonicalHeaderKey(key)]; present {
+				t.Errorf("unexpected Codex header %s", key)
+			}
+		}
+		for key, want := range map[string]string{"Authorization": "Bearer test-access", "Content-Type": "application/json", "Accept": "text/event-stream"} {
+			if r.Header.Get(key) != want {
+				t.Errorf("header %s: %q", key, r.Header.Get(key))
+			}
+		}
+		var got, want any
+		if err := json.NewDecoder(r.Body).Decode(&got); err != nil {
+			t.Error(err)
+		}
+		json.Unmarshal([]byte(`{"model":"selected-grok","instructions":"rules","input":[{"type":"message","role":"user","content":[{"type":"input_text","text":"hello"}]},{"type":"reasoning","encrypted_content":"opaque","summary":[]},{"type":"function_call","call_id":"c","name":"read","arguments":"{}"},{"type":"function_call_output","call_id":"c","output":"contents"}],"tools":[{"type":"function","name":"read","description":"read file","parameters":{"type":"object"},"strict":false}],"tool_choice":"auto","parallel_tool_calls":true,"prompt_cache_key":"run-7","reasoning":{"effort":"high","summary":"auto"},"store":false,"stream":true}`), &want)
+		if !reflect.DeepEqual(got, want) {
+			t.Errorf("body mismatch: %#v", got)
+		}
+		raw, err := os.ReadFile("testdata/function.sse")
+		if err != nil {
+			t.Error(err)
+		}
+		w.Write(raw)
+	}))
+	defer s.Close()
+	opts.URL = s.URL + "/v1/responses"
+	auth := testAuth()
+	auth.Provider, auth.AccountID = "xai", ""
+	resp, err := NewClient(auth, opts).Complete(context.Background(), Request{
+		Provider: "xai", Model: "selected-grok", Effort: "high", Instructions: "rules", RunID: "run-7",
+		Items: []Item{{Kind: "message", Role: "user", Text: "hello"},
+			{Kind: "reasoning", Raw: json.RawMessage(`{"type":"reasoning","encrypted_content":"opaque","summary":[]}`)},
+			{Kind: "function_call", CallID: "c", Name: "read", Arguments: "{}"},
+			{Kind: "function_call_output", CallID: "c", Output: "contents"}},
+		Tools: []ToolSpec{{Name: "read", Description: "read file", Parameters: json.RawMessage(`{"type":"object"}`)}},
+	})
+	if err != nil || resp.Status != "completed" || resp.Usage != (Usage{31, 7, 16}) || len(resp.Items) != 2 {
+		t.Fatalf("%+v %v", resp, err)
+	}
+	assertFunctionItems(t, resp.Items)
+}
+
+func checkServiceTierDefaultNotSent(t *testing.T) {
+	for _, test := range []struct {
+		provider, tier string
+		present        bool
+	}{
+		{"codex", "priority", true},
+		{"codex", "fast", true},
+		{"codex", " arbitrary value ", true},
+		{"codex", "", false},
+		{"codex", "default", false},
+		{"xai", "default", false},
+		{"xai", "priority", false},
+		{"xai", "", false},
+	} {
+		t.Run(test.provider+"/"+test.tier, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				value, present := body["service_tier"]
+				if present != test.present || (present && value != test.tier) {
+					t.Errorf("service_tier = %#v (present %t); want %q (present %t)", value, present, test.tier, test.present)
+				}
+				respondText(t, w)
+			}))
+			defer server.Close()
+			auth := testAuth()
+			opts := CodexOptions(auth)
+			if test.provider == "xai" {
+				auth.Provider = "xai"
+				opts = XAIOptions()
+			}
+			opts.URL = server.URL
+			resp, err := NewClient(auth, opts).Complete(context.Background(), Request{Provider: test.provider, Model: "model", ServiceTier: test.tier})
+			if err != nil || resp.Status != "completed" {
+				t.Fatalf("response = %#v, %v", resp, err)
+			}
+		})
+	}
+}
+
+func assertResponsesBodyTextFormat(t *testing.T, encode func(Request) ([]byte, error), with Request, wantSchema any) {
+	raw, err := encode(with)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	text, _ := got["text"].(map[string]any)
+	format, _ := text["format"].(map[string]any)
+	if len(text) != 1 || len(format) != 4 || format["type"] != "json_schema" || format["name"] != "output" || format["strict"] != true || !reflect.DeepEqual(format["schema"], wantSchema) {
+		t.Fatalf("text.format = %#v", text)
+	}
+	delete(got, "text")
+	without := with
+	without.OutputSchema = nil
+	bare, err := encode(without)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var absent map[string]any
+	if err := json.Unmarshal(bare, &absent); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := absent["text"]; ok || !reflect.DeepEqual(got, absent) {
+		t.Fatalf("schema changed the rest of the body: %s", raw)
+	}
+}
+
+func assertResponsesBodyOmitsText(t *testing.T, encode func(Request) ([]byte, error), req Request) {
+	raw, err := encode(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(raw, &body); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := body["text"]; ok {
+		t.Fatalf("text key present: %s", raw)
+	}
+}
+
+func assertFunctionItems(t *testing.T, items []Item) {
+	call := items[1]
+	if call.Kind != "function_call" || call.CallID != "call_1" || call.Name != "read_file" || call.Arguments != `{"path":"main.go"}` {
+		t.Fatal(call)
+	}
+	item := items[0]
+	encoded, err := json.Marshal(item)
+	var want, got any
+	json.Unmarshal(item.Raw, &want)
+	json.Unmarshal(encoded, &got)
+	if err != nil || !reflect.DeepEqual(want, got) || !strings.Contains(string(encoded), "opaque") {
+		t.Fatalf("reasoning changed: %s", encoded)
+	}
+}

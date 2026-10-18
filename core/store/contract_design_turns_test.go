@@ -1,0 +1,345 @@
+package store
+
+import (
+	"bytes"
+	"context"
+	"database/sql"
+	"image"
+	"image/png"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestDesignTurns(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"StoreDesignTurnsLifecycle", checkStoreDesignTurnsLifecycle},
+		{"StoreDesignTurnAtomic", checkStoreDesignTurnAtomic},
+		{"StoreDesignAttachments", checkStoreDesignAttachments},
+		{"StoreDesignAttachmentAtomic", checkStoreDesignAttachmentAtomic},
+		{"StoreDesignTurnStop", checkStoreDesignTurnStop},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkStoreDesignTurnsLifecycle(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	text := strings.Repeat("설", 65) + "\nsecond line"
+	chat, first := newDesignChat(t, s, text, at)
+	other, second := newDesignChat(t, s, "other", at.Add(-24*time.Hour))
+	t.Run("admission", func(t *testing.T) {
+		c, turns := readDesignChat(t, s, chat)
+		if c.Title != strings.Repeat("설", 60) || !c.Pending || len(turns) != 1 || turns[0].Text != text || !turns[0].CreatedAt.Equal(at) {
+			t.Fatal(c, turns)
+		}
+		_, _, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "again"}, at)
+		designError(t, err, ErrDesignTurnPending)
+		pending, err := s.PendingDesignTurn(ctx)
+		designError(t, err, nil)
+		if pending == nil || pending.ID != first {
+			t.Fatal(pending)
+		}
+	})
+	t.Run("answer", func(t *testing.T) {
+		if err := s.AnswerDesignTurn(ctx, first, 17, " \n ", DesignTurnMeta{}, at); err == nil {
+			t.Fatal("empty answer accepted")
+		}
+		designError(t, s.AnswerDesignTurn(ctx, first, 17, "answer", DesignTurnMeta{}, at), nil)
+		designError(t, s.FailDesignTurn(ctx, first, 99, "late failure", DesignTurnMeta{}), nil)
+		if err := s.AnswerDesignTurn(ctx, first, 99, "replacement", DesignTurnMeta{}, at); err == nil {
+			t.Fatal("answered turn replaced")
+		}
+		c, turns := readDesignChat(t, s, chat)
+		want := DesignTurn{ID: first, ChatID: chat, Text: text, CreatedAt: at, RunID: 17, Answer: "answer", AnsweredAt: at}
+		if c.Pending || !reflect.DeepEqual(turns, []DesignTurn{want}) {
+			t.Fatal(c, turns)
+		}
+	})
+	t.Run("failure", func(t *testing.T) {
+		for _, line := range []string{"", " ", "two\nlines", "two\rlines"} {
+			if err := s.FailDesignTurn(ctx, second, 18, line, DesignTurnMeta{}); err == nil {
+				t.Fatalf("accepted error %q", line)
+			}
+		}
+		designError(t, s.FailDesignTurn(ctx, second, 18, "failed", DesignTurnMeta{}), nil)
+		c, turns := readDesignChat(t, s, other)
+		if c.Pending || turns[0].RunID != 18 || turns[0].Error != "failed" {
+			t.Fatal(c, turns)
+		}
+		p, err := s.PendingDesignTurn(ctx)
+		designError(t, err, nil)
+		if p != nil {
+			t.Fatal(p)
+		}
+	})
+	t.Run("new turns after completion", func(t *testing.T) {
+		_, third, err := s.AddDesignTurn(ctx, other, DesignTurnInput{Text: "next"}, at)
+		designError(t, err, nil)
+		_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next"}, at)
+		designError(t, err, nil)
+		p, err := s.PendingDesignTurn(ctx)
+		designError(t, err, nil)
+		if p == nil || p.ID != third {
+			t.Fatal(p)
+		}
+	})
+	t.Run("text limits", func(t *testing.T) {
+		for _, invalid := range []string{"", " \t\n", strings.Repeat("a", 32769), strings.Repeat("설", 10923)} {
+			if _, _, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: invalid}, at); err == nil {
+				t.Fatalf("accepted %d bytes", len(invalid))
+			}
+		}
+		chats, err := s.DesignChats(ctx)
+		designError(t, err, nil)
+		if len(chats) != 2 {
+			t.Fatal(chats)
+		}
+		boundary, _ := newDesignChat(t, s, strings.Repeat("x", 32768), at)
+		if c, _ := readDesignChat(t, s, boundary); len(c.Title) != 60 {
+			t.Fatal(c)
+		}
+		short, _ := newDesignChat(t, s, "first line\nsecond line", at)
+		if c, _ := readDesignChat(t, s, short); c.Title != "first line" {
+			t.Fatal(c)
+		}
+	})
+}
+
+func checkStoreDesignTurnAtomic(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	_, err := s.db.Exec(`CREATE TRIGGER reject_design_turn BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'turn write failed'); END`)
+	designError(t, err, nil)
+	if _, _, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "question"}, designAt()); err == nil {
+		t.Fatal("injected turn write failure was ignored")
+	}
+	chats, err := s.DesignChats(ctx)
+	designError(t, err, nil)
+	if len(chats) != 0 {
+		t.Fatal("failed first turn left a chat", chats)
+	}
+	_, err = s.db.Exec(`DROP TRIGGER reject_design_turn`)
+	designError(t, err, nil)
+	chat, _ := newDesignChat(t, s, "question", designAt())
+	c, turns := readDesignChat(t, s, chat)
+	if !c.Pending || len(turns) != 1 {
+		t.Fatal(c, turns)
+	}
+}
+
+func checkStoreDesignAttachments(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	input := DesignTurnInput{Text: "files", Model: `{"provider":"codex","model":"test","effort":"high","context_tokens":200000}`, Attachments: []DesignAttachment{
+		{Name: "notes.md", Mime: "text/plain", Data: []byte("설계\ntext"), Size: 999},
+		{Name: "picture.png", Mime: "image/png", Data: designPNG(t, 2, 3)},
+	}}
+	chat, first, err := s.AddDesignTurn(ctx, 0, input, at)
+	designError(t, err, nil)
+	t.Run("pending input", func(t *testing.T) {
+		pending, err := s.PendingDesignTurn(ctx)
+		designError(t, err, nil)
+		if pending == nil || pending.ID != first || pending.Model != input.Model || len(pending.Attachments) != 2 {
+			t.Fatal(pending)
+		}
+	})
+	designError(t, s.FailDesignTurn(ctx, first, 0, "failed", DesignTurnMeta{}), nil)
+	_, second, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "next", Attachments: []DesignAttachment{{Name: "empty.txt", Mime: "text/plain"}}}, at.Add(-time.Hour))
+	designError(t, err, nil)
+	_, _, err = s.AddDesignTurn(ctx, 0, input, at)
+	designError(t, err, nil)
+	_, turns := readDesignChat(t, s, chat)
+	t.Run("chat list excludes data", func(t *testing.T) {
+		if len(turns) != 2 || turns[0].Model != input.Model || len(turns[0].Attachments) != 2 {
+			t.Fatal(turns)
+		}
+		if _, exists := reflect.TypeFor[DesignAttachmentInfo]().FieldByName("Data"); exists {
+			t.Fatal("chat attachment info exposes data")
+		}
+	})
+	all, err := s.DesignAttachments(ctx, chat)
+	designError(t, err, nil)
+	if len(all) != 3 || all[0].TurnID != first || all[1].TurnID != first || all[2].TurnID != second || all[0].ID >= all[1].ID || all[1].ID >= all[2].ID {
+		t.Fatal(all)
+	}
+	t.Run("attachment bytes and info", func(t *testing.T) {
+		for i, want := range input.Attachments {
+			got := all[i]
+			info := turns[0].Attachments[i]
+			if !bytes.Equal(got.Data, want.Data) || got.Name != want.Name || got.Mime != want.Mime || got.Size != int64(len(want.Data)) || info != (DesignAttachmentInfo{ID: got.ID, Name: got.Name, Mime: got.Mime, Size: got.Size}) {
+				t.Fatal(got, info)
+			}
+			data, err := s.DesignAttachmentData(ctx, got.ID)
+			designError(t, err, nil)
+			if !reflect.DeepEqual(data, got) {
+				t.Fatal(data, got)
+			}
+		}
+	})
+	if all[2].Size != 0 || len(all[2].Data) != 0 || turns[1].Attachments[0].Name != "empty.txt" {
+		t.Fatal(all[2], turns[1])
+	}
+	_, err = s.DesignAttachmentData(ctx, 99999)
+	designError(t, err, sql.ErrNoRows)
+	none, err := s.DesignAttachments(ctx, 99999)
+	designError(t, err, nil)
+	if len(none) != 0 {
+		t.Fatal(none)
+	}
+}
+
+func checkStoreDesignAttachmentAtomic(t *testing.T) {
+	t.Parallel()
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	chat, turn := newDesignChat(t, s, "existing", at)
+	designError(t, s.FailDesignTurn(ctx, turn, 0, "failed", DesignTurnMeta{}), nil)
+	_, err := s.db.Exec(`CREATE TRIGGER reject_attachment BEFORE INSERT ON design_attachments WHEN NEW.name='second' BEGIN SELECT RAISE(ABORT,'attachment write failed'); END`)
+	designError(t, err, nil)
+	input := DesignTurnInput{Text: "atomic", Attachments: []DesignAttachment{{Name: "first", Mime: "text/plain"}, {Name: "second", Mime: "text/plain"}}}
+	for _, target := range []int64{0, chat} {
+		if _, _, err := s.AddDesignTurn(ctx, target, input, at.Add(time.Hour)); err == nil {
+			t.Fatal("attachment write failure ignored")
+		}
+	}
+	c, turns := readDesignChat(t, s, chat)
+	if len(turns) != 1 || !c.UpdatedAt.Equal(at) || c.Pending {
+		t.Fatal(c, turns)
+	}
+	for table, want := range map[string]int{"design_chats": 1, "design_turns": 1, "design_attachments": 0} {
+		var count int
+		designError(t, s.db.QueryRow("SELECT count(*) FROM "+table).Scan(&count), nil)
+		if count != want {
+			t.Fatalf("%s rows = %d; want %d", table, count, want)
+		}
+	}
+}
+
+func checkStoreDesignTurnStop(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "design.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	t.Cleanup(func() { designError(t, s.Close(), nil) })
+	ctx, at := context.Background(), designAt()
+	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "question", Attachments: []DesignAttachment{{Name: "note.txt", Mime: "text/plain", Data: []byte("keep me")}}}, at)
+	designError(t, err, nil)
+	_, err = s.SaveDesignDraft(ctx, chat, []byte(`{"id":"g","title":"draft"}`), at)
+	designError(t, err, nil)
+	other, otherTurn := newDesignChat(t, s, "other", at)
+	otherBefore, otherTurns := readDesignChat(t, s, other)
+	before, turnsBefore := readDesignChat(t, s, chat)
+	attachments, err := s.DesignAttachments(ctx, chat)
+	designError(t, err, nil)
+	t.Run("reject invalid and mismatched targets", func(t *testing.T) {
+		for _, ids := range [][2]int64{{0, turn}, {chat, 0}, {-1, turn}, {chat, -1}} {
+			if err := s.StopDesignTurn(ctx, ids[0], ids[1], at); err == nil {
+				t.Fatal("accepted invalid ids", ids)
+			}
+		}
+		designError(t, s.StopDesignTurn(ctx, chat+100, turn, at), sql.ErrNoRows)
+		designError(t, s.StopDesignTurn(ctx, chat, turn+100, at), sql.ErrNoRows)
+		designError(t, s.StopDesignTurn(ctx, other, turn, at), ErrDesignTurnChatMismatch)
+		after, turns := readDesignChat(t, s, chat)
+		if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turns) {
+			t.Fatal("rejected stop changed chat", after, turns)
+		}
+	})
+	stoppedAt := at.Add(time.Minute)
+	designError(t, s.StopDesignTurn(ctx, chat, turn, stoppedAt), nil)
+	designError(t, s.Close(), nil)
+	s, err = Open(path)
+	designError(t, err, nil)
+	c, turns := readDesignChat(t, s, chat)
+	want := turnsBefore[0]
+	want.Error, want.AnsweredAt = DesignTurnStopped, stoppedAt
+	before.Pending, before.Error = false, DesignTurnStopped
+	if !reflect.DeepEqual(c, before) || !reflect.DeepEqual(turns, []DesignTurn{want}) {
+		t.Fatal(c, turns)
+	}
+	gotAttachments, err := s.DesignAttachments(ctx, chat)
+	designError(t, err, nil)
+	otherAfter, gotOtherTurns := readDesignChat(t, s, other)
+	if !reflect.DeepEqual(attachments, gotAttachments) || !reflect.DeepEqual(otherBefore, otherAfter) || !reflect.DeepEqual(otherTurns, gotOtherTurns) {
+		t.Fatal("stop changed attachments or another chat")
+	}
+	pending, err := s.PendingDesignTurn(ctx)
+	designError(t, err, nil)
+	if pending == nil || pending.ID != otherTurn {
+		t.Fatal("stopped turn remained pending", pending)
+	}
+	designError(t, s.StopDesignTurn(ctx, chat, turn, at.Add(2*time.Minute)), ErrDesignTurnNotPending)
+	_, turns = readDesignChat(t, s, chat)
+	if !reflect.DeepEqual(turns, []DesignTurn{want}) {
+		t.Fatal("repeated stop changed timestamp", turns)
+	}
+	t.Run("single winner", testDesignStopWinner)
+	t.Run("write failure", testDesignStopWriteFailure)
+}
+
+func designPNG(t *testing.T, width, height int) []byte {
+	var b bytes.Buffer
+	designError(t, png.Encode(&b, image.NewRGBA(image.Rect(0, 0, width, height))), nil)
+	return b.Bytes()
+}
+
+func testDesignStopWriteFailure(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	chat, turn := newDesignChat(t, s, "question", at)
+	before, turnsBefore := readDesignChat(t, s, chat)
+	_, err := s.db.Exec(`CREATE TRIGGER reject_design_stop BEFORE UPDATE OF error ON design_turns BEGIN SELECT RAISE(ABORT,'stop write failed'); END`)
+	designError(t, err, nil)
+	if err := s.StopDesignTurn(ctx, chat, turn, at); err == nil {
+		t.Fatal("write failure ignored")
+	}
+	after, turns := readDesignChat(t, s, chat)
+	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turns) {
+		t.Fatal("failed write changed state", after, turns)
+	}
+}
+
+func testDesignStopWinner(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	for _, first := range []string{"stop", "reply", "failure"} {
+		chat, turn := newDesignChat(t, s, first, at)
+		switch first {
+		case "stop":
+			designError(t, s.StopDesignTurn(ctx, chat, turn, at), nil)
+			if err := s.AnswerDesignTurn(ctx, turn, 99, "late", DesignTurnMeta{}, at.Add(time.Minute)); err == nil {
+				t.Fatal("late answer accepted")
+			}
+			designError(t, s.FailDesignTurn(ctx, turn, 99, "late failure", DesignTurnMeta{}), nil)
+		case "reply":
+			designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
+		case "failure":
+			designError(t, s.FailDesignTurn(ctx, turn, 17, "failure", DesignTurnMeta{}), nil)
+		}
+		before, turnsBefore := readDesignChat(t, s, chat)
+		designError(t, s.StopDesignTurn(ctx, chat, turn, at.Add(time.Minute)), ErrDesignTurnNotPending)
+		after, turns := readDesignChat(t, s, chat)
+		if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turnsBefore, turns) {
+			t.Fatal(first, after, turns)
+		}
+		if first == "stop" && (turns[0].Error != DesignTurnStopped || turns[0].Answer != "" || turns[0].RunID != 0 || !turns[0].AnsweredAt.Equal(at)) {
+			t.Fatal("reply overwrote stop", turns)
+		}
+	}
+	chat, turn := newDesignChat(t, s, "registered", at)
+	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
+	_, err := s.SaveDesignDraft(ctx, chat, []byte(`{"id":"g"}`), at)
+	designError(t, err, nil)
+	_, err = s.BeginDesignRegistration(ctx, chat, 1)
+	designError(t, err, nil)
+	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignRegistering)
+	designError(t, s.FinishDesignRegistration(ctx, chat, "g", at), nil)
+	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignChatRegistered)
+}

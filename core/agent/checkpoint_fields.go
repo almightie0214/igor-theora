@@ -18,10 +18,10 @@ func checkpointChangedFiles(ctx context.Context, spec Spec) ([]string, error) {
 		return []string{}, nil
 	}
 	var status, stat strings.Builder
-	if err := readGit(ctx, spec.Worktree, &status, "status", "--porcelain"); err != nil {
+	if err := spec.commands().ReadGit(ctx, spec.Worktree, &status, "status", "--porcelain"); err != nil {
 		return nil, err
 	}
-	if err := readGit(ctx, spec.Worktree, &stat, "diff", "--stat", "--no-ext-diff", "--no-textconv", "--end-of-options", spec.BaseCommit, "--"); err != nil {
+	if err := spec.commands().ReadGit(ctx, spec.Worktree, &stat, "diff", "--stat", "--no-ext-diff", "--no-textconv", "--end-of-options", spec.BaseCommit, "--"); err != nil {
 		return nil, err
 	}
 	if status.Len() == 0 && stat.Len() == 0 {

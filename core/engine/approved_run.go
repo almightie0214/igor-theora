@@ -80,7 +80,7 @@ func (e *Engine) executeApproved(ctx context.Context, r store.RunRequest, timeou
 	if timeout == 0 {
 		timeout = 15 * time.Minute
 	}
-	command, err := gate.RunCommand(ctx, r.Worktree, r.Argv, gate.Options{Timeout: timeout, OutputLimit: 1 << 20,
+	command, err := e.deps.ApprovedCommand(ctx, r.Worktree, r.Argv, gate.Options{Timeout: timeout, OutputLimit: 1 << 20,
 		Env: map[string]string{"TMP": temp, "TEMP": temp, "TMPDIR": temp}})
 	result.Exit, result.DurationMS = command.ExitCode, command.Duration.Milliseconds()
 	if err != nil {

@@ -1,0 +1,151 @@
+package store
+
+import (
+	"context"
+	"errors"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"reflect"
+	"testing"
+	"time"
+)
+
+func TestUsageQueries(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"UsageAggregatesByGoalAndTask", checkUsageAggregatesByGoalAndTask},
+		{"StoreModelUsage", checkStoreModelUsage},
+		{"UsageHidesIdleBriefGoal", checkUsageHidesIdleBriefGoal},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkUsageAggregatesByGoalAndTask(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	if got, err := s.Usage(ctx, ""); err != nil || len(got) != 0 {
+		t.Fatalf("empty usage: %+v, %v", got, err)
+	}
+	// Insert in reverse order to ensure query ordering is observable. Each goal
+	// uses the same task IDs, so cross-goal joins would inflate these totals.
+	for _, goal := range []string{"z", "a"} {
+		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: goal, Spec: "spec"}, []graph.Task{
+			{GoalID: goal, ID: "z", Title: "z", Spec: "spec", Status: graph.ReadyStatus},
+			{GoalID: goal, ID: "a", Title: "a", Spec: "spec", Status: graph.ReadyStatus},
+			{GoalID: goal, ID: "empty", Title: "empty", Spec: "spec", Status: graph.ReadyStatus},
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	at := time.Date(2026, 10, 5, 1, 0, 0, 0, time.UTC)
+	for _, test := range []struct {
+		goal, task, status string
+		usage              Usage
+	}{
+		{"z", "z", "succeeded", Usage{Input: 20, CachedInput: 12, Output: 8}},
+		{"a", "z", "succeeded", Usage{Input: 5, CachedInput: 2, Output: 3}},
+		{"a", "a", "failed", Usage{Input: 7, CachedInput: 4, Output: 2}},
+		{"a", "z", "failed", Usage{Input: 9, CachedInput: 6, Output: 4}},
+		{"a", "z", "running", Usage{}},
+	} {
+		id, err := s.StartRun(ctx, Run{GoalID: test.goal, TaskID: test.task, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if test.status != "running" {
+			var failure graph.Failure
+			if test.status == "failed" {
+				failure = graph.GateFailed
+			}
+			if err := s.FinishRun(ctx, id, test.status, failure, "{}", test.usage, at); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	for _, test := range []struct {
+		goal string
+		want []UsageRow
+	}{
+		{"", []UsageRow{
+			{ID: "a", Runs: 4, Failed: 2, Input: 21, Cached: 12, Output: 9},
+			{ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8},
+		}},
+		{"a", []UsageRow{
+			{ID: "a", Runs: 1, Failed: 1, Input: 7, Cached: 4, Output: 2},
+			{ID: "empty"},
+			{ID: "goal-review"},
+			{ID: "z", Runs: 3, Failed: 1, Input: 14, Cached: 8, Output: 7},
+		}},
+		{"z", []UsageRow{{ID: "a"}, {ID: "empty"}, {ID: "goal-review"}, {ID: "z", Runs: 1, Input: 20, Cached: 12, Output: 8}}},
+	} {
+		got, err := s.Usage(ctx, test.goal)
+		if err != nil || !reflect.DeepEqual(got, test.want) {
+			t.Fatalf("usage(%q) = %+v, %v; want %+v", test.goal, got, err, test.want)
+		}
+	}
+	if _, err := s.Usage(ctx, "missing"); err == nil || err.Error() != `goal "missing" not found` {
+		t.Fatalf("missing goal: %v", err)
+	}
+}
+
+func checkStoreModelUsage(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 8, 0, 0, 0, 0, time.UTC)
+	id, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	samples := []struct{ kind, payload string }{
+		{"model_response", `{"Provider":"codex","Model":"m","Account":"codex","Usage":{"Input":100,"CachedInput":70,"Output":5},"Tried":[{"Provider":"xai","Model":"m","Account":"xai","Usage":{"Input":40,"CachedInput":10,"Output":2}}]}`},
+		{"model_response", `{"Provider":"codex","Model":"m","Account":"codex-2","Usage":{"Input":20,"CachedInput":10,"Output":3}}`},
+		{"model_response", `{"Usage":{"Input":7,"CachedInput":2,"Output":1}}`},
+		{"note", `{"provider_tried":[{"Provider":"xai","Model":"m","Account":"xai-2","Usage":{"Input":10,"CachedInput":0,"Output":1}},{"Provider":"codex","Model":"n","Usage":{"Input":5,"Output":2}}]}`},
+		{"note", `{"other":"not usage"}`},
+		{"model_request", `{"Provider":"codex","Model":"ignored"}`},
+	}
+	for _, sample := range samples {
+		if err := s.AppendEvent(ctx, id, sample.kind, sample.payload, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rows, err := s.ModelUsage(ctx)
+	want := []ModelUsageRow{{ID: "codex/m", Responses: 2, Input: 120, Cached: 80, Output: 8}, {ID: "codex/n", Responses: 1, Input: 5, Output: 2}, {ID: "xai/m", Responses: 2, Input: 50, Cached: 10, Output: 3}, {ID: "기록 전", Input: 7, Cached: 2, Output: 1}}
+	if err != nil || !reflect.DeepEqual(rows, want) {
+		t.Fatalf("usage: %+v %v", rows, err)
+	}
+	canceled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := s.ModelUsage(canceled); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func checkUsageHidesIdleBriefGoal(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	wantUsageRows(t, s, "", nil)
+	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask}})
+	if err := s.AddGoal(ctx, graph.Goal{ID: "idle", Title: "idle", Spec: "spec"}, []graph.Task{
+		{GoalID: "idle", ID: "t", Title: "t", Spec: "spec", Status: graph.ReadyStatus},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantUsageRows(t, s, "", []UsageRow{{ID: "idle"}})
+	at := time.Date(2026, 10, 8, 1, 0, 0, 0, time.UTC)
+	if _, err := s.StartRun(ctx, Run{GoalID: BriefGoal, TaskID: BriefTask, Stage: "brief", Round: 1, StartedAt: at}); err != nil {
+		t.Fatal(err)
+	}
+	wantUsageRows(t, s, "", []UsageRow{{ID: "idle"}, {ID: BriefGoal, Runs: 1}})
+	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask, Runs: 1}})
+}
+
+func wantUsageRows(t *testing.T, s *Store, goal string, want []UsageRow) {
+	got, err := s.Usage(context.Background(), goal)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("usage(%q) = %+v, %v; want %+v", goal, got, err, want)
+	}
+}
