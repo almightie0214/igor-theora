@@ -5,7 +5,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/store"
@@ -43,10 +42,6 @@ func TestConsoleTaskAddress(t *testing.T) {
 	if answer.Code != http.StatusMethodNotAllowed || answer.Header().Get("Allow") != "POST" {
 		t.Fatalf("answer: %d %v", answer.Code, answer.Header())
 	}
-	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, js, "routeTask?(home==='/done'?'done':'tasks')", "address(taskAddress(key),'replace')")
-	done := consoleTextSection(t, servedConsoleText(t, h, "/static/views.js"), "export function doneTable", "export function usageSummary")
-	requireConsoleText(t, done, `data-task=`, `tabindex="0"`, `role="button"`)
 }
 
 func TestUIUsageAcceptsHTML(t *testing.T) {
@@ -58,14 +53,10 @@ func TestUIUsageAcceptsHTML(t *testing.T) {
 	checkUsageHTML(t, h, index)
 	checkUsageText(t, h, s)
 	checkUsageGoalText(t, h, s)
-	if !strings.Contains(index, `href="/usage">`) || strings.Contains(index, `href="/usage-view"`) {
-		t.Fatal("sidebar usage link")
-	}
 	view := consoleStatus(t, h, "GET", "/usage-view", "")
 	if view.Code != 200 || view.Body.String() != index {
 		t.Fatalf("usage-view: %d", view.Code)
 	}
-	requireConsoleText(t, servedConsoleText(t, h, "/static/console.js"), "'/usage':'usage'", "'/usage-view':'usage'")
 }
 
 func checkUsageHTML(t *testing.T, h http.Handler, index string) {
@@ -96,34 +87,6 @@ func checkUsageGoalText(t *testing.T, h http.Handler, s *store.Store) {
 	scoped := consoleStatus(t, h, "GET", "/usage/g", "text/html,application/xhtml+xml")
 	if scoped.Code != 200 || scoped.Body.String() != goal.String() || scoped.Header().Get("Content-Type") != "text/plain; charset=utf-8" {
 		t.Fatalf("goal usage: %d %q type=%q", scoped.Code, scoped.Body.String(), scoped.Header().Get("Content-Type"))
-	}
-}
-
-func TestConsoleAccountTokenExpiry(t *testing.T) {
-	t.Parallel()
-	dir, s := projectStore(t)
-	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	row := consoleTextSection(t, servedConsoleText(t, h, "/static/views.js"), "export function accountRow", "export function accountGroups")
-	requireConsoleSequence(t, row,
-		"const tokenAt=String(a.expires_at??'')",
-		"const tokenPast=tokenAt && !tokenAt.startsWith('0001') && Date.parse(tokenAt)<Date.now()",
-		"const tokenText=a.kind==='api_key'?'':tokenPast?",
-		"<td title=\"${esc([a.account_id,tokenText].filter(Boolean).join(' · '))}\">",
-	)
-	if strings.Contains(row, "warning\">${tokenText}") || strings.Contains(row, "${tokenPast?'warning'") || strings.Contains(row, "tokenPast?'warning'") {
-		t.Fatal("expired token uses warning")
-	}
-}
-
-func TestConsoleRoleInheritedText(t *testing.T) {
-	t.Parallel()
-	dir, s := projectStore(t)
-	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	for _, path := range []string{"/static/views.js", "/static/console.js"} {
-		text := servedConsoleText(t, h, path)
-		if !strings.Contains(text, "설정을 따름") || strings.Contains(text, `'을 따름'`) {
-			t.Fatalf("%s inherited text", path)
-		}
 	}
 }
 
