@@ -155,8 +155,8 @@ export function assistantTurn(t) {
  const labels={allow:'이번 승인',always:'항상 허용',deny:'거부',expired:'만료 · 실행하지 않음'};
  const asks=(t.asks||[]).map(({run,request:a,status})=>{
   if(status!=='pending')return `<p data-ask-result>${esc(labels[status]||status)}</p>`;
-  const kind=a.kind==='run'?'명령':a.kind==='mcp'?'MCP':a.kind==='edit_file'?'고치기':a.kind==='delete_file'?'지우기':a.exists?'덮어쓰기':'만들기';
-  const input=a.kind==='run'?`argv ${json(a.argv)}\ncwd ${a.cwd||''}\noutside ${a.outside}`:a.kind==='mcp'?`${a.tool}\n${a.input}`:`${kind}\n${a.path}\n${a.bytes} 바이트\n${a.kind==='edit_file'?`old:\n${a.old}\nnew:\n${a.new}`:a.preview||''}`;
+  const kind=a.kind==='run'?'명령':a.kind==='send'?'MCP':a.tool==='edit_file'?'고치기':a.tool==='delete_file'?'지우기':a.exists?'덮어쓰기':'만들기';
+  const input=a.kind==='run'?`argv ${json(a.argv)}\ncwd ${a.cwd||''}\noutside ${a.outside}`:a.kind==='send'?`${a.tool}\n${a.input}`:`${kind}\n${a.path}\n${a.bytes} 바이트\n${a.tool==='edit_file'?`old:\n${a.old}\nnew:\n${a.new}`:a.preview||''}`;
   return `<section class="assistant-ask" data-ask-run="${run}" data-ask-seq="${a.seq}"><h3>🔐 승인 요청 <span data-ask-until="${esc(new Date(Date.parse(a.at)+600000).toISOString())}"></span></h3><p>${kind}${a.outside?' · 샌드박스 밖':''}</p>${code(input)}<p data-user class="assistant-reason">${esc(a.reason)}</p>${a.rule?`<p>항상 허용 규칙</p>${code(json(a.rule))}`:''}${a.kind==='run'?'<p>웹에서 내용을 받는 명령(curl 등)은 항상 허용하지 마세요.</p>':''}<div class="assistant-actions">${['allow',...(a.rule?['always']:[]),'deny'].map(d=>smallButton(d==='allow'?'승인':d==='always'?'항상 허용':'거부',`data-assistant-decision="${d}"`)).join('')}</div><p class="error-text" role="status"></p></section>`;
  }).join('');
  const blocked=(t.blocked||[]).map(b=>`<details class="assistant-blocked"><summary>⚠ 주입 의심 차단: <span data-user>${esc(b.source)}</span></summary>${code(b.text)}</details>`).join('');

@@ -293,11 +293,12 @@ func TestConsoleAssistantUndo(t *testing.T) {
 func assistantDisplayAsks(t *testing.T, s *store.Store, run int64) {
 	at := time.Now()
 	asks := []store.AssistantAsk{
-		{Seq: 2, At: at, Kind: "mcp", Tool: "mail.send", Input: `{"body":"<img src=x>","token":"[redacted]"}`, Reason: "메일 보내기", Rule: &store.AssistantRule{Kind: "mcp", Target: []string{"mail.send"}, Action: "allow"}},
-		{Seq: 3, At: at, Kind: "edit_file", Path: "C:\\notes\\<draft>.txt", Bytes: 42, Old: "<script>old</script>\n  old", New: "<img src=x>\n  new", Reason: "폴더 밖 파일"},
+		{Seq: 2, At: at, Kind: "send", Tool: "mail.send", Input: `{"body":"<img src=x>","token":"[redacted]"}`, Reason: "메일 보내기", Rule: &store.AssistantRule{Kind: "send", Target: []string{"mail.send"}, Action: "allow"}},
+		{Seq: 3, At: at, Kind: "write", Tool: "edit_file", Exists: true, Path: "C:\\notes\\<draft>.txt", Bytes: 42, Old: "<script>old</script>\n  old", New: "<img src=x>\n  new", Reason: "폴더 밖 파일"},
 		{Seq: 4, At: at.Add(-11 * time.Minute), Kind: "run", Argv: []string{"expired"}},
-		{Seq: 5, At: at, Kind: "write_file", Path: "C:\\new.txt", Bytes: 10, Preview: "<b>preview</b>"},
-		{Seq: 6, At: at, Kind: "delete_file", Path: "C:\\delete.txt", Bytes: 20},
+		{Seq: 5, At: at, Kind: "write", Tool: "write_file", Path: "C:\\new.txt", Bytes: 14, Preview: "<b>preview</b>"},
+		{Seq: 6, At: at, Kind: "write", Tool: "delete_file", Exists: true, Path: "C:\\delete.txt", Bytes: 20},
+		{Seq: 7, At: at, Kind: "write", Tool: "write_file", Exists: true, Path: "C:\\existing.txt", Bytes: 14, Preview: "<b>replace</b>"},
 	}
 	for _, ask := range asks {
 		assistantNote(t, s, run, map[string]any{"assistant_ask": ask}, at)

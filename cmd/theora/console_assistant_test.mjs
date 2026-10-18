@@ -74,11 +74,27 @@ assert.equal(blocked.querySelector('img,script,[onerror]'),null);
 // A real approval POST consumes the request and the refreshed card becomes a result.
 const runID=Number(card.dataset.askRun),seq=Number(card.dataset.askSeq);
 const askCard=seq=>document.querySelector(`[data-ask-seq="${seq}"]`);
-const mcp=askCard(2);assert.match(mcp.querySelector('code').textContent,/mail.send/);assert.match(mcp.querySelector('code').textContent,/\[redacted\]/);assert.equal(mcp.querySelector('img'),null);
-const edit=askCard(3);assert.match(edit.querySelector('code').textContent,/고치기/);assert.match(edit.querySelector('code').textContent,/42 바이트/);assert.match(edit.querySelector('code').textContent,/old:\n<script>old<\/script>\n  old\nnew:\n<img src=x>\n  new/);assert.equal(edit.querySelector('[data-assistant-decision="always"]'),null);assert.equal(edit.querySelector('img,script'),null);
+const mcp=askCard(2);assert.match(mcp.textContent,/MCP/);assert.equal(mcp.querySelector('code').textContent,'mail.send\n{"body":"<img src=x>","token":"[redacted]"}');assert.equal(mcp.querySelector('img'),null);
+const edit=askCard(3);assert.equal(edit.querySelector('code').textContent,'고치기\nC:\\notes\\<draft>.txt\n42 바이트\nold:\n<script>old</script>\n  old\nnew:\n<img src=x>\n  new');assert.equal(edit.querySelector('[data-assistant-decision="always"]'),null);assert.equal(edit.querySelector('img,script'),null);
 assert.equal(askCard(4),null);assert.match($('content').textContent,/만료 · 실행하지 않음/);
 assert.match(askCard(5).querySelector('code').textContent,/만들기.*\nC:/);assert.match(askCard(5).querySelector('code').textContent,/<b>preview<\/b>/);
-assert.match(askCard(6).querySelector('code').textContent,/지우기/);
+assert.equal(askCard(6).querySelector('code').textContent,'지우기\nC:\\delete.txt\n20 바이트\n');
+assert.match(askCard(7).querySelector('code').textContent,/덮어쓰기/);assert.match(askCard(7).querySelector('code').textContent,/<b>replace<\/b>/);assert.equal(askCard(7).querySelector('b'),null);
+// Only new assistant notes in this conversation refresh its history.
+const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
+const readCount=()=>calls.filter(c=>c.path==='/api/assistant').length;
+const beforeEvents=readCount();
+await frame('tables',{project:run('currentProject()'),tables:['events']});await flush();
+assert.equal(readCount(),beforeEvents,'unrelated events table reread assistant history');
+const note={project:run('currentProject()'),goal:'theora-designer',task:'designer',runs:[{run:streamRun,header:'assistant run',open:true,events:[{seq:900001,at:new Date().toISOString(),kind:'note',label:'assistant_decision',text:'allow'}]}]};
+await frame('log',{...note,goal:'other'});await frame('log',{...note,runs:[{...note.runs[0],run:streamRun+1000}]});
+await frame('log',{...note,runs:[{...note.runs[0],events:[{...note.runs[0].events[0],seq:900000,label:'ordinary_note'}]}]});
+assert.equal(readCount(),beforeEvents,'foreign or ordinary notes reread assistant history');
+const external=await fetch(new URL('/assistant/decide',process.argv[2]),{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost:1234'},body:JSON.stringify({run:runID,seq:7,decision:'allow'})});assert.equal(external.status,200);
+await Promise.all([frame('log',note),frame('log',note)]);await waitFor(()=>!askCard(7));
+assert.equal(readCount(),beforeEvents+1,'assistant decision note did not refresh the card');
+await frame('log',note);await flush();assert.equal(readCount(),beforeEvents+1,'duplicate note reread assistant history');
+card=askCard(1);
 card.querySelector('[data-assistant-decision="always"]').click();
 await waitFor(()=>!askCard(1));
 for(const [seq,decision] of [[2,'deny'],[3,'allow'],[5,'allow'],[6,'deny']]) {
@@ -113,4 +129,4 @@ $('design-stop').click();await waitFor(()=>calls.some(c=>c.path==='/design/stop'
 assert.deepEqual(calls.find(c=>c.path==='/design/stop').body,{chat,turn:streamTurn});
 assert.equal(run('location.pathname'),'/assistant');
 assert.equal(run('assistantUnexpected.length'),0,'assistant control reached the generic write dispatcher');
-console.log('PASS assistant DOM: actual design/controller/views, enabled nav, stream, attachment/queue/stop, run/MCP/file approval inputs and escape, allow/deny/always POST/result, blocked text, undo confirmation/cancel/POST/result');
+console.log('PASS assistant DOM: actual design/controller/views, enabled nav, stream, attachment/queue/stop, run/MCP/file approval inputs and escape, scoped note refresh and dedup, allow/deny/always POST/result, blocked text, undo confirmation/cancel/POST/result');

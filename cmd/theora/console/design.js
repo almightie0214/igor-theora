@@ -456,12 +456,17 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   });
   return p.queue;
  }
- function log(message) {
+ async function log(message) {
   if(message.goal!=='theora-designer'||message.task!=='designer')return;
-  return Promise.all([...progress].map(([id,p])=>{
+  let changed=false;
+  await Promise.all([...progress].map(([id,p])=>{
    const runs=message.runs.filter(run=>run.run===p.runID);
-   if(runs.length)return progressTask(id,p,()=>runs);
+   if(runs.length)return progressTask(id,p,()=>{
+    if(assistant&&runs.some(run=>run.events.some(e=>e.seq>p.after&&e.kind==='note'&&['assistant_ask','assistant_decision','assistant_blocked'].includes(e.label))))changed=true;
+    return runs;
+   });
   }));
+  if(changed&&assistant&&progressValid())await reload();
  }
  function refreshLogs() {
   return Promise.all([...progress].map(([id,p])=>loadProgress(id,p,true)));
