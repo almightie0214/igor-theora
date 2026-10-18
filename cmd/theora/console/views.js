@@ -135,6 +135,34 @@ export function sourceBox(text,wrap=true,kind='') {
  const cut=part.cut?`<p class="source-cut callout">${icons.alert}<span>원문이 ${part.cut}자에서 잘렸습니다</span></p>`:'';
  return `<div class="source-box${wrap?'':' source-code'}"${kind?` data-source="${esc(kind)}"`:''}><button type="button" class="icon-btn source-copy" aria-label="원문 복사">${icons.copy}</button><pre data-user class="source-text">${esc(part.text)}</pre></div>${cut}`;
 }
+export function confirmAssistantUndo(turn,button,action,refresh) {
+ const dialog=document.createElement('dialog');dialog.className='assistant-confirm';
+ dialog.innerHTML=dialogShell({title:'파일 되돌리기',note:'이 턴이 바꾼 파일을 되돌릴까요? 뒤에 바뀐 파일은 건너뜁니다.',body:`<ul>${turn.undo.map(path=>`<li><code data-user>${esc(path)}</code></li>`).join('')}</ul><p class="error-text" role="alert"></p>`,confirm:'되돌리기'});
+ // These controls belong to this view, not the controller's write dispatcher.
+ for(const node of dialog.querySelectorAll('[data-action]')){node.setAttribute('data-assistant-confirm',node.dataset.action);node.removeAttribute('data-action');}
+ document.body.append(dialog);dialog.addEventListener('close',()=>{dialog.remove();if(button.isConnected)button.focus();});
+ dialog.querySelector('[data-assistant-confirm="dialog-cancel"]').onclick=()=>dialog.close();
+ dialog.querySelector('[data-assistant-confirm="dialog-confirm"]').onclick=async event=>{
+  event.target.disabled=true;
+  try {await action();dialog.close();await refresh();}
+  catch(error){dialog.querySelector('.error-text').textContent=error.message;event.target.disabled=false;}
+ };
+ dialog.showModal();
+}
+export function assistantTurn(t) {
+ const code=value=>`<div class="source-box"><button type="button" class="icon-btn source-copy" aria-label="원문 복사">${icons.copy}</button><pre class="source-text"><code data-user>${esc(value)}</code></pre></div>`;
+ const json=value=>JSON.stringify(value,null,2);
+ const labels={allow:'이번 승인',always:'항상 허용',deny:'거부',expired:'만료 · 실행하지 않음'};
+ const asks=(t.asks||[]).map(({run,request:a,status})=>{
+  if(status!=='pending')return `<p data-ask-result>${esc(labels[status]||status)}</p>`;
+  const kind=a.kind==='run'?'명령':a.kind==='mcp'?'MCP':a.kind==='edit_file'?'고치기':a.kind==='delete_file'?'지우기':a.exists?'덮어쓰기':'만들기';
+  const input=a.kind==='run'?`argv ${json(a.argv)}\ncwd ${a.cwd||''}\noutside ${a.outside}`:a.kind==='mcp'?`${a.tool}\n${a.input}`:`${kind}\n${a.path}\n${a.bytes} 바이트\n${a.kind==='edit_file'?`old:\n${a.old}\nnew:\n${a.new}`:a.preview||''}`;
+  return `<section class="assistant-ask" data-ask-run="${run}" data-ask-seq="${a.seq}"><h3>🔐 승인 요청 <span data-ask-until="${esc(new Date(Date.parse(a.at)+600000).toISOString())}"></span></h3><p>${kind}${a.outside?' · 샌드박스 밖':''}</p>${code(input)}<p data-user class="assistant-reason">${esc(a.reason)}</p>${a.rule?`<p>항상 허용 규칙</p>${code(json(a.rule))}`:''}${a.kind==='run'?'<p>웹에서 내용을 받는 명령(curl 등)은 항상 허용하지 마세요.</p>':''}<div class="assistant-actions">${['allow',...(a.rule?['always']:[]),'deny'].map(d=>smallButton(d==='allow'?'승인':d==='always'?'항상 허용':'거부',`data-assistant-decision="${d}"`)).join('')}</div><p class="error-text" role="status"></p></section>`;
+ }).join('');
+ const blocked=(t.blocked||[]).map(b=>`<details class="assistant-blocked"><summary>⚠ 주입 의심 차단: <span data-user>${esc(b.source)}</span></summary>${code(b.text)}</details>`).join('');
+ return asks+blocked+(t.undo?.length?smallButton('되돌리기',`data-assistant-undo="${t.id}"`):'')+(t.undo_result?`<p data-user class="assistant-result">${esc(t.undo_result)}</p>`:'');
+}
+
 export function dialogShell({title,note='',body='',cancel='취소',confirm='',cancelAction='dialog-cancel',confirmAction='dialog-confirm'}) {
  const ok=confirm?`<button type="button" class="btn-accent" data-action="${esc(confirmAction)}">${esc(confirm)}</button>`:'';
  return `<h2>${esc(title)}</h2>${note?`<p class="dialog-note">${esc(note)}</p>`:''}<div class="dialog-body">${body}</div><div class="dialog-actions"><button type="button" data-action="${esc(cancelAction)}">${esc(cancel)}</button>${ok}</div>`;

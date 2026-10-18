@@ -24,6 +24,12 @@ func designAddress(path, prefix string) (int64, bool) {
 }
 
 func (c *consoleControl) designAction(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
+	if path == "/assistant/decide" {
+		return c.assistantDecide(ctx, data, s)
+	}
+	if path == "/assistant/undo" {
+		return c.assistantUndo(ctx, data, s)
+	}
 	if path == "/design/send" {
 		return c.designSend(ctx, data, s)
 	}
@@ -67,11 +73,15 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 }
 
 func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
-	ctx := r.Context()
 	id, ok := designAddress(r.URL.Path, "/api/design/")
 	if !ok {
 		return nil, errors.New("not found"), 404
 	}
+	return consoleDesignChat(r, s, id)
+}
+
+func consoleDesignChat(r *http.Request, s *store.Store, id int64) (consoleRow, error, int) {
+	ctx := r.Context()
 	c, turns, err := s.DesignChat(ctx, id)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, errors.New("not found"), 404
@@ -192,6 +202,17 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	}
 }
 
+func designMessageConfirmation(ctx context.Context, s *store.Store, input designInput) (bool, error) {
+	if input.Mode != "" && input.Mode != "send" || !designConfirmationInput(input.Text) {
+		return false, nil
+	}
+	if input.Chat == 0 {
+		return true, nil
+	}
+	chat, _, err := s.DesignChat(ctx, input.Chat)
+	return chat.Kind != "assistant", err
+}
+
 // Admission and cleanup of old UI registration markers share the instance lock.
 func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var input designInput
@@ -206,7 +227,11 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
 	}
-	if (input.Mode == "" || input.Mode == "send") && designConfirmationInput(input.Text) {
+	confirmation, err := designMessageConfirmation(ctx, s, input)
+	if err != nil {
+		return designWriteError(ctx, s, input.Chat, err)
+	}
+	if confirmation {
 		if input.RequestID == "" || input.Chat == 0 {
 			return c.designDecision(ctx, s, input.Chat, turnInput)
 		}

@@ -183,7 +183,7 @@ async function readBoard(serial) {
  if(serial!==state.serial)return false;
  rebuildBoard();return true;
 }
-const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',design:'설계',compare:'비교'};
+const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',assistant:'비서',design:'설계',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
 function applyRoute(firstSend=null) {
  clearAreaError();
@@ -206,13 +206,13 @@ function applyRoute(firstSend=null) {
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
  $('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
- screen=route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ screen=route==='/assistant'?'assistant':route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
- $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
+ $('counts').hidden=['design','assistant'].includes(screen) || ['projects','usage','settings','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','projects','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  resetToolbar();
@@ -261,7 +261,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/assistant', '/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 function taskRunLink(url) {
  return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
@@ -1001,9 +1001,9 @@ async function view(serial,redraw=false) {
  await Promise.allSettled(retiredReads);if(serial!==state.serial)return;
  if(!state.projects.length){const data=await get('/api/projects');if(serial!==state.serial)return;state.projects=data.projects;}
  browseHeader();
- if(screen==='design') {
+ if(screen==='design'||screen==='assistant') {
   const path=route,id=Number(route.split('/')[2]||0);
-  await design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design' && route===path && serial===state.serial);return;
+  await design.draw($('content'),id,state.snapshot.engine.state,()=>['design','assistant'].includes(screen) && route===path && serial===state.serial,path==='/assistant');return;
  }
  if(['tasks','projects'].includes(screen) && !await readBoard(serial))return;
  if (screen==='tasks') {await board();await routeDetail();return;}
@@ -1977,7 +1977,7 @@ async function post(path,data,form=false) {
  const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
- if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
+ if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/') && !path.startsWith('/assistant/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
  }catch(error){throw Object.assign(error,{address:origin});}
 }
@@ -2319,7 +2319,7 @@ async function readPanelsOnce(message,base) {
  const visibleSource=own || !state.project || state.project===source;
  if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
  if(own && ['usage','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
- if(own && screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
+ if(own && (screen==='design' && hit('design') || screen==='assistant' && (hit('design') || tables.includes('events'))))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
  if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
  if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}
  else if(own && state.loginPending && tables.includes('login'))work.push(get('/api/settings').then(data=>{if(loginDone(data)){state.loginPending=null;closeToast('login');}}));
@@ -2385,7 +2385,7 @@ function screenRows(message) {
  paintPush();
 }
 function screenLog(message) {
- if(screen==='design' && message.project===currentProject())return design.log(message);
+ if(['design','assistant'].includes(screen) && message.project===currentProject())return design.log(message);
  if(!state.selected || $('raw').getAttribute('aria-pressed')==='true')return;
  if([message.project,message.goal,message.task].join('/')!==state.selected)return;
  const box=$('detail-log'),top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40,before=box.querySelectorAll('.event').length;

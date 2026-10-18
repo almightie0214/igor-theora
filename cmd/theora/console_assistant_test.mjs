@@ -1,0 +1,116 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {webcrypto} from 'node:crypto';
+import {document,run,flush,move} from './console_project_route_test.mjs';
+globalThis.document=document;
+const $=id=>document.getElementById(id),proto=Object.getPrototypeOf(document.createElement('div'));
+proto.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);on?this.setAttribute(name,''):this.removeAttribute(name);};
+proto.replaceWith=function(node){this.before(node);this.remove();};
+proto.removeEventListener=function(type,fn){this.handlers[type]=(this.handlers[type]||[]).filter(f=>f!==fn);};
+proto.showModal=function(){this.open=true;};
+proto.close=function(){this.open=false;for(const fn of this.handlers.close||[])fn();};
+Object.defineProperty(proto,'disabled',{get(){return this.hasAttribute('disabled');},set(on){this.toggleAttribute('disabled',on);}});
+run('globalThis').crypto=webcrypto;
+run('globalThis').TextEncoder=TextEncoder;
+run('globalThis').TextDecoder=TextDecoder;
+run('globalThis').btoa=btoa;
+run('globalThis').Blob=Blob;
+const calls=[];
+run('globalThis').assistantNetwork=async(path,options={})=>{
+ const url=new URL(path,process.argv[2]);
+ calls.push({path:url.pathname,method:options.method||'GET',...(options.body?{body:JSON.parse(options.body)}:{})});
+ const reply=await fetch(url,{...options,headers:{...options.headers,Origin:'http://localhost:1234'}}),text=await reply.text();
+ return {ok:reply.ok,status:reply.status,text:async()=>text,json:async()=>JSON.parse(text)};
+};
+run(`
+ const assistantBaseFetch=fetch,assistantUnexpected=[];
+ fetch=async(path,options={})=>{
+  const url=new URL(path,location);
+  if(url.pathname==='/api/assistant'||url.pathname.startsWith('/assistant/')||url.pathname.startsWith('/design/'))return assistantNetwork(url.pathname,options);
+  if(options.method==='POST'){assistantUnexpected.push(url.pathname);throw new Error('unexpected assistant write '+url.pathname);}
+  if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({accounts:[],roles:{designer:[]},models:{},telegram:{},judge:{}})};
+  if(url.pathname==='/api/settings/models')return {ok:true,status:200,json:async()=>({models:[],status:{}})};
+  return assistantBaseFetch(path,options);
+ };
+ const assistantStreams=[];
+ const assistantSource=EventSource;
+ EventSource=class extends assistantSource {constructor(path){super(path);assistantStreams.push(this);}};
+ ResizeObserver.prototype.disconnect=function(){};
+ MutationObserver.prototype.disconnect=function(){};
+`);
+// Use the same VM and real views/controller as the shared fixture, replacing
+// only its design stub with the shipped module (imports are already supplied).
+const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function create','function create');
+run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);})());`);
+async function waitFor(check){
+ const until=Date.now()+5000;
+ while(!check()&&Date.now()<until){await flush();await new Promise(r=>setTimeout(r,10));}
+ assert.ok(check(),'assistant interaction did not complete');
+}
+const shellReply=await fetch(new URL('/assistant',process.argv[2]));assert.equal(shellReply.status,200);
+const shell=await shellReply.text(),shellDOM=document.createElement('main');
+shellDOM.innerHTML=shell.slice(shell.indexOf('<body>')+6,shell.indexOf('</body>'));
+for(const nav of ['#sidebar','#bottom-menu'])assert.equal(shellDOM.querySelector(nav+' a[href="/assistant"]').hidden,false,'enabled assistant nav hidden');
+await move('/assistant');
+assert.equal($('title').textContent,'비서');
+assert.ok($('design-text'));assert.ok($('design-attach'));assert.ok($('design-model'));
+assert.equal(document.querySelector('.design-list'),null);assert.equal(document.querySelector('.design-draft'),null);
+assert.equal($('design-new'),null);assert.equal(document.querySelector('[data-draft-tab]'),null);assert.equal(document.querySelector('[data-choice]'),null);
+assert.ok(calls.some(c=>c.path==='/api/assistant'));
+let card=document.querySelector('.assistant-ask');
+const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
+const streamURL=new URL(source.path,'http://fixture.invalid'),chat=Number(streamURL.pathname.split('/').at(-1)),streamTurn=Number(streamURL.searchParams.get('turn')),streamRun=Number(streamURL.searchParams.get('run'));
+source.handlers.update({lastEventId:'1',data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events:[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'실시간 <img src=x>'}]})});
+assert.equal(document.querySelector('.design-stream-text').textContent,'실시간 <img src=x>');assert.equal(document.querySelector('.design-stream-text img'),null);
+assert.ok(card);assert.match(card.textContent,/승인 요청.*남은 시간/);assert.match(card.textContent,/샌드박스 밖/);
+assert.match(card.querySelector('code').textContent,/"echo"/);assert.match(card.querySelector('code').textContent,/<img src=x onerror=alert\(1\)>  two/);
+assert.match(card.querySelector('code').textContent,/cwd C:\\work/);assert.match(card.textContent,/항상 허용 규칙/);
+assert.equal(card.querySelector('img,script,[onerror]'),null);
+const blocked=document.querySelector('.assistant-blocked');
+assert.ok(blocked);assert.equal(blocked.hasAttribute('open'),false);
+blocked.querySelector('summary').click();
+assert.equal(blocked.querySelector('code').textContent,'<script>blocked()</script>\n  original');
+assert.equal(blocked.querySelector('img,script,[onerror]'),null);
+// A real approval POST consumes the request and the refreshed card becomes a result.
+const runID=Number(card.dataset.askRun),seq=Number(card.dataset.askSeq);
+const askCard=seq=>document.querySelector(`[data-ask-seq="${seq}"]`);
+const mcp=askCard(2);assert.match(mcp.querySelector('code').textContent,/mail.send/);assert.match(mcp.querySelector('code').textContent,/\[redacted\]/);assert.equal(mcp.querySelector('img'),null);
+const edit=askCard(3);assert.match(edit.querySelector('code').textContent,/고치기/);assert.match(edit.querySelector('code').textContent,/42 바이트/);assert.match(edit.querySelector('code').textContent,/old:\n<script>old<\/script>\n  old\nnew:\n<img src=x>\n  new/);assert.equal(edit.querySelector('[data-assistant-decision="always"]'),null);assert.equal(edit.querySelector('img,script'),null);
+assert.equal(askCard(4),null);assert.match($('content').textContent,/만료 · 실행하지 않음/);
+assert.match(askCard(5).querySelector('code').textContent,/만들기.*\nC:/);assert.match(askCard(5).querySelector('code').textContent,/<b>preview<\/b>/);
+assert.match(askCard(6).querySelector('code').textContent,/지우기/);
+card.querySelector('[data-assistant-decision="always"]').click();
+await waitFor(()=>!askCard(1));
+for(const [seq,decision] of [[2,'deny'],[3,'allow'],[5,'allow'],[6,'deny']]) {
+ askCard(seq).querySelector(`[data-assistant-decision="${decision}"]`).click();await waitFor(()=>!askCard(seq));
+ assert.ok(calls.some(c=>c.path==='/assistant/decide'&&c.body.seq===seq&&c.body.decision===decision));
+}
+assert.equal(document.querySelector('.assistant-ask'),null);
+assert.deepEqual(calls.find(c=>c.path==='/assistant/decide'),{path:'/assistant/decide',method:'POST',body:{run:runID,seq,decision:'always'}});
+assert.match($('content').textContent,/항상 허용/);
+// Undo confirmation lists the actual paths; cancel has no effects.
+let undo=document.querySelector('[data-assistant-undo]');assert.ok(undo);
+await flush();
+const turn=Number(undo.dataset.assistantUndo),before=calls.filter(c=>c.method==='POST').length;
+undo.click();await flush();
+let dialog=document.querySelector('.assistant-confirm');assert.equal(dialog.open,true);assert.match(dialog.textContent,/restored.txt/);assert.match(dialog.textContent,/changed.txt/);
+dialog.querySelector('[data-assistant-confirm="dialog-cancel"]').click();await flush();assert.equal(calls.filter(c=>c.method==='POST').length,before);
+undo.click();dialog=document.querySelector('.assistant-confirm');dialog.querySelector('[data-assistant-confirm="dialog-confirm"]').click();
+await waitFor(()=>!document.querySelector('[data-assistant-undo]'));
+assert.deepEqual(calls.find(c=>c.path==='/assistant/undo'),{path:'/assistant/undo',method:'POST',body:{turn}});
+assert.match($('content').textContent,/되돌림:.*restored.txt/);assert.match($('content').textContent,/뒤에 바뀌어 건너뜀:.*changed.txt/);
+// The ordinary composer sends to the existing chat, with no design choices.
+const file=new Blob(['attached text'],{type:'text/plain'});file.name='note.txt';
+$('design-file-input').onchange({target:{files:[file],value:''}});
+await waitFor(()=>$('design-files').textContent.includes('note.txt'));
+const input=$('design-text');input.value='등록';input.oninput();$('design-send').click();
+await waitFor(()=>calls.some(c=>c.path==='/design/send'));
+const send=calls.find(c=>c.path==='/design/send');assert.equal(send.body.text,'등록');assert.equal(send.body.accepts_choices,false);assert.ok(send.body.chat>0);assert.equal(send.body.mode,'queue');assert.deepEqual(send.body.attachments,[{name:'note.txt',mime:'text/plain',data:btoa('attached text')}]);
+await waitFor(()=>document.querySelector('[data-queue-action="cancel"]'));
+assert.match($('content').textContent,/등록/);
+await waitFor(()=>!$('design-stop').disabled);
+$('design-stop').click();await waitFor(()=>calls.some(c=>c.path==='/design/stop'));
+assert.deepEqual(calls.find(c=>c.path==='/design/stop').body,{chat,turn:streamTurn});
+assert.equal(run('location.pathname'),'/assistant');
+assert.equal(run('assistantUnexpected.length'),0,'assistant control reached the generic write dispatcher');
+console.log('PASS assistant DOM: actual design/controller/views, enabled nav, stream, attachment/queue/stop, run/MCP/file approval inputs and escape, allow/deny/always POST/result, blocked text, undo confirmation/cancel/POST/result');
