@@ -28,10 +28,23 @@ func assistantNav(project, name string, data []byte) ([]byte, error) {
 		return data, nil
 	}
 	enabled, err := assistantEnabled(project)
-	if enabled {
-		data = []byte(strings.ReplaceAll(string(data), "data-assistant hidden", "data-assistant"))
+	if err != nil {
+		return nil, err
 	}
-	return data, err
+	text, rendered := string(data), ""
+	for {
+		before, rest, found := strings.Cut(text, "<!--assistant-nav-->")
+		rendered += before
+		if !found {
+			break
+		}
+		nav, after, _ := strings.Cut(rest, "<!--/assistant-nav-->")
+		if enabled {
+			rendered += strings.ReplaceAll(nav, "data-assistant hidden", "data-assistant")
+		}
+		text = after
+	}
+	return []byte(rendered), nil
 }
 
 func consoleAssistantAPI(r *http.Request, s *store.Store, project string) (any, error, int) {

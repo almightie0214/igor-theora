@@ -148,8 +148,8 @@ func TestConsoleAssistantAPI(t *testing.T) {
 	designStatus(t, out, 409, "콘솔 설정에서 비서를 켜세요")
 	out = httptest.NewRecorder()
 	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/assistant", nil))
-	if !strings.Contains(out.Body.String(), `data-assistant hidden`) {
-		t.Fatal("disabled nav visible")
+	if strings.Contains(out.Body.String(), `href="/assistant"`) {
+		t.Fatal("disabled nav remains in document")
 	}
 }
 
