@@ -594,17 +594,7 @@ func TestExecutionColdStartRejectsLiveChild(t *testing.T) {
 }
 
 func TestExecutionActivation(t *testing.T) {
-	t.Run("old-parent-and-cold-activation", TestExecutionParentContract)
-	t.Run("manual-and-automatic-selection", TestExecutionColdStart)
-	t.Run("comparison-only-control", TestExecutionColdStartComparison)
-	t.Run("unsupported-child", TestExecutionUnsupportedBinary)
-	t.Run("child-lock", TestExecutionColdStartRejectsLiveChild)
 	t.Run("rollback-and-endpoints", testActivationRollback)
-	t.Run("old-control-transition", TestExecutionControlTransition)
-	t.Run("old-control-serial", TestExecutionControlSerial)
-	t.Run("old-command-transition", TestExecutionCommandTransition)
-	t.Run("old-goal-endpoint", TestExecutionGoalEndpoint)
-	t.Run("shared-preparation-ui", TestExecutionParentUITransition)
 }
 
 func testActivationRollback(t *testing.T) {

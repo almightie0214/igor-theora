@@ -145,7 +145,6 @@ type Deps struct {
 	Git            Git
 	Gate           Gate
 	Hosting        Hosting
-	ReleaseBranch  string
 	Judge          Judge
 	// JudgeSettings prices, caps and names judge rows; nil uses the default price without a cap.
 	JudgeSettings                                          *config.Judge
