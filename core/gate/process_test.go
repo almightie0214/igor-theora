@@ -49,11 +49,10 @@ func childProcess(args []string) error {
 		for _, entry := range os.Environ() {
 			fmt.Println(entry)
 		}
-	case "tree":
-		argv := childArgs("heartbeat", args[1])
-		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		return cmd.Run()
+	case "tree", "open-tree":
+		return runChildTree(args)
+	case "observe":
+		return runObservedChild(args)
 	case "heartbeat":
 		return writeHeartbeats(args[1])
 	case "delay":
@@ -68,6 +67,60 @@ func childProcess(args []string) error {
 		return fmt.Errorf("unknown child mode %q", args[0])
 	}
 	return nil
+}
+
+func runChildTree(args []string) error {
+	argv := childArgs("heartbeat", args[1])
+	cmd := exec.Command(argv[0], argv[1:]...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if args[0] == "tree" {
+		return cmd.Run()
+	}
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	// The descendant is alive before the direct child exits, and inherits
+	// both output handles. Its heartbeat has a finite lifetime on failure.
+	if err := waitForMarker(args[1]); err != nil {
+		return err
+	}
+	fmt.Print("ok\tprobe\t0.001s\n")
+	fmt.Fprint(os.Stderr, "probe stderr\n")
+	return nil
+}
+
+func runObservedChild(args []string) error {
+	fmt.Print("ok\tprobe\t0.001s\n")
+	fmt.Fprint(os.Stderr, "probe stderr\n")
+	if err := waitForMarker(args[1]); err != nil {
+		return err
+	}
+	switch args[2] {
+	case "nonzero":
+		os.Exit(7)
+	case "delay":
+		time.Sleep(10 * time.Second)
+	}
+	return nil
+}
+
+func waitForMarker(path string) error {
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	deadline := time.NewTimer(10 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-ticker.C:
+			if _, err := os.Stat(path); err == nil {
+				return nil
+			} else if !os.IsNotExist(err) {
+				return err
+			}
+		case <-deadline.C:
+			return fmt.Errorf("marker not created: %s", path)
+		}
+	}
 }
 
 func writeHeartbeats(path string) error {

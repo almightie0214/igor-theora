@@ -9,6 +9,12 @@ Observe 호출은 직렬이고 시작 → 패키지 진행 → 명령 Result 순
 stdout/stderr 원문, 각각의 상한과 truncated 표시, 상한 이후 drain과 패키지 집계, nonzero·timeout·취소·시작 실패·자손의 출력 핸들 잔류 오류를 그대로 보존한다. WaitDelay 및 gate timeout·명령·선택 조건을 늘리거나 바꾸지 않는다. ErrWaitDelay를 삼키거나 exit 0/패키지 ok만으로 성공 처리하지 않는다. 영원히 반환하지 않는 임의 콜백을 강제로 중단하는 새 API는 범위 밖이다.
 사용자 지시에 따라 docs/design/gate-progress.md §1.2~1.3의 stdout 복사 goroutine에서 Observe를 직접 부른다는 구현 설명만 이 분리 방식으로 정정한다. 기존 호출 순서·최종 결과·실행 중 표시 계약은 바꾸지 않는다. DESIGN §6의 표시가 실행·출력·판정을 바꾸지 않는다는 계약은 유지한다.
 
+### 1.1 등록 구현: 출력 drain과 직렬 전달
+
+`commandProgress.countLine`은 기존 집계·중복 제거를 그대로 수행하고, 새 패키지마다 값으로 복사한 `Progress`만 명령별 큐에 넣는다. 큐의 짧은 `sync.Mutex` 구간은 추가/꺼내기에만 쓰고 콜백 중에는 잡지 않는다. 용량 1 알림 채널은 중복 wake만 합치며 진행 스냅샷 자체는 버리지 않는다. 추가 원문 복사는 없고 큐 크기는 기존 `seen` 집합처럼 새 패키지 결과 수에 비례한다. 원문의 스트림별 상한과 4 KiB 줄 파서는 그대로다.
+
+시작 콜백은 기존처럼 실행 전에 호출한다. Observe가 있을 때만 `commandProgress.wait`가 process 출력 drain 수명의 goroutine 하나에서 `cmd.Wait`와 기존 그룹 정리를 순서대로 실행한다. 실행 호출자는 완료 채널과 진행 알림을 함께 기다리며 큐를 꺼내 콜백을 직렬 호출한다. 따라서 콜백과 콜백이 잡은 외부 잠금은 출력 drain이나 그룹 정리를 막지 않는다. 완료를 반드시 join하고 남은 스냅샷을 모두 전달한 다음 기존 위치에서 Report 추가·Result 콜백을 실행한다. 시작 실패에는 goroutine을 만들지 않고, nil Observe/RunCommand는 직접 Wait·그룹 정리를 하는 기존 경로다. 이 goroutine은 §3.2의 process 출력 drain 범위이며 일반 실행 계층이나 별도 표시 worker가 아니다. 반환하지 않는 콜백을 강제 중단하지는 않는다.
+
 ## 2. Task progress-io
 읽을 것: §0~1, DESIGN §2·§3.2·§3.3·§3.5·§6·§16.6, docs/core/TASKS.md P1-T04, docs/design/gate-progress.md §1~2, core/gate의 기존 구현·테스트, core/engine/stages.go gateEvents.observe(읽기만).
 변경 허용 경로: core/gate/gate.go, core/gate/observe_test.go, core/gate/affected_test.go, core/gate/process_test.go, core/gate/gate_test.go, core/gate/command_test.go, docs/design/gate-progress.md, docs/design/gate-progress-io.md. 마지막 파일에 이 최소 설계와 검증 계약을 기록한다. 문서와 코드를 같은 Task에서 변경한다.
