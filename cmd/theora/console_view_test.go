@@ -16,8 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// These tests pair served asset references with real route payloads and writes.
-// They do not execute JavaScript; browser rendering is an operational check.
+// servedConsoleText reads the body of a successful console route response.
 func servedConsoleText(t *testing.T, h http.Handler, path string) string {
 	r := httptest.NewRecorder()
 	h.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234"+path, nil))
@@ -25,14 +24,6 @@ func servedConsoleText(t *testing.T, h http.Handler, path string) string {
 		t.Fatal(path, r.Code, r.Body)
 	}
 	return r.Body.String()
-}
-
-func requireConsoleText(t *testing.T, text string, parts ...string) {
-	for _, part := range parts {
-		if !strings.Contains(text, part) {
-			t.Fatalf("served asset missing %q", part)
-		}
-	}
 }
 
 func TestConsoleAccountRows(t *testing.T) {
@@ -254,16 +245,6 @@ func consoleTextSection(t *testing.T, text, start, end string) string {
 		t.Fatal("missing section end", end)
 	}
 	return text[first : first+last]
-}
-
-func requireConsoleSequence(t *testing.T, text string, parts ...string) {
-	for _, part := range parts {
-		index := strings.Index(text, part)
-		if index < 0 {
-			t.Fatalf("missing or out-of-order asset statement %q", part)
-		}
-		text = text[index+len(part):]
-	}
 }
 
 type consoleStreamEnd struct {
