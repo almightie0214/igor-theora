@@ -228,13 +228,10 @@ func sharedToolsRun(t *testing.T, name, mode string) {
 	putSkillText(t, s.HarnessContract, "Harness marker")
 	rules := toolAsset(t, role+"/theora.md")
 	putSkillText(t, filepath.Join(s.RoleContracts, role, "theora.md"), rules)
-	bodies := map[string]string{"tools.md": toolAsset(t, "tools.md")}
-	for _, r := range []string{"implementer", "reviewer", "designer"} {
-		relative := filepath.Join(r, "tools.md")
+	bodies := map[string]string{}
+	for _, relative := range []string{"tools.md", filepath.Join("implementer", "tools.md"), filepath.Join("reviewer", "tools.md"), filepath.Join("designer", "tools.md")} {
 		bodies[relative] = toolAsset(t, relative)
-	}
-	for relative, body := range bodies {
-		putSkillText(t, filepath.Join(s.RoleContracts, relative), body)
+		putSkillText(t, filepath.Join(s.RoleContracts, relative), bodies[relative])
 	}
 	contract := toolAsset(t, role+"/agent.md")
 	putSkillText(t, filepath.Join(s.RoleContracts, role, "agent.md"), contract)

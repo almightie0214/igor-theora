@@ -15,7 +15,9 @@ func TestRoleFiles(t *testing.T) {
 	}{
 		{"RoleContractsLengthAndContent", checkRoleContractsLengthAndContent},
 		{"RoleSkillFilesValid", checkRoleSkillFilesValid},
-		{"ReviewerCodeBudgetInstructions", checkSharedToolsForRepositoryRoles},
+		{"ReviewerCodeBudgetInstructions", func(t *testing.T) {
+			roleContractContent(t, "reviewer", toolAsset(t, "reviewer/agent.md"))
+		}},
 		{"SkillsCarryNoContractRules", checkSkillsCarryNoContractRules},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -205,6 +207,11 @@ func roleContractContent(t *testing.T, role, base string) string {
 		return base
 	}
 	rules := toolAsset(t, role+"/theora.md")
+	for _, word := range roleFileTexts()[role] {
+		if strings.HasPrefix(word, "=") && (strings.Count(rules, word[1:]) != 1 || strings.Contains(base, word[1:])) {
+			t.Errorf("%s rule must appear once in theora.md and never in agent.md: %q", role, word[1:])
+		}
+	}
 	if n := len([]rune(base + rules)); n > 20000 {
 		t.Errorf("%s agent.md + theora.md has %d characters; want at most 20000", role, n)
 	}
