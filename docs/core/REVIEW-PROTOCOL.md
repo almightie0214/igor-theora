@@ -54,10 +54,9 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 ## 3. 범위 검사
 
 - Task의 `allowed`가 비어 있지 않으면 `# Changes outside allowed paths`가 범위 판정의 목록이다. `diff --stat`의 모든 파일과 대조한다. `allowed`가 없거나 빈 목록이면 spec 산문의 **변경 허용 경로**로 판정한다. `# Changes outside declared touches`는 스케줄 선언과의 차이를 알리는 정보일 뿐이며 `touches`를 허용 경로 대신 쓰지 않는다.
-- 허용 경로 밖 파일은 blocking이다. 예외는 spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경인 경우뿐이다. spec이 문서 동기화를 허용한 DESIGN·TASKS 수정은 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 이유를 확인한다. §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 submit `adjacent`의 파일별 `file`·`rule`(`1`·`2a`·`2b`)·`reason`(packet에 표시)이 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, TESTS.md 계약을 검사하는 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback 등)에 걸리면 blocking이다.
+- 허용 경로 밖 파일은 blocking이다. 예외는 spec이 명시적으로 허용했거나 DESIGN §3.5의 딸린 변경인 경우뿐이다. spec이 문서 동기화를 허용한 DESIGN 수정은 설계 변경인지 오타 수정인지 판정하고, 설계 변경이면 이유를 확인한다. §3.5의 딸린 변경(계약 변경으로 깨진 기존 테스트의 준비 부분, 같은 디렉터리 production의 확인된 원인 수정과 회귀 테스트 또는 기계적으로 딸린 선언)은 submit `adjacent`의 파일별 `file`·`rule`(`1`·`2a`·`2b`)·`reason`(packet에 표시)이 diff와 맞으면 범위 위반이 아니다. 근거가 없거나 §3.5의 제한(spec이 요구하지 않는 단언·기대값·timeout 변경, TESTS.md 계약을 검사하는 테스트 삭제, 다른 패키지 production, 새 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback 등)에 걸리면 blocking이다.
 - `docs/core/TESTS.md`에 없는 테스트의 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용된다.
 - `allowed`가 있으면 packet의 파일별 `test`·`same-dir`·`other` 및 `근거 없음`·`§3.5 밖`·`rule <n>: <reason>` 대조를 읽는다. `other`는 §3.5가 덮지 않는다. `same-dir`는 rule `2a`·`2b`만, `test`는 `1`·`2a`만 해당하며 `2a` 테스트에는 같은 디렉터리의 `2a` production 항목이 있어야 한다. 기계 대조가 맞아도 reviewer는 내용(1은 준비 부분만인지, 2a 회귀 테스트는 수정 없이 실패하는지, 2b는 선언뿐인지)을 검토한다. `allowed`가 비었으면 기계 대조 없이 `# Adjacent changes`에 실린 항목을 산문 spec과 §3.5로 판정한다.
-- 열린 Goal spec의 허용 경로가 `docs/core/DESIGN.md`의 §N 문장이면 분할 뒤에는 §N을 담은 `docs/core/design/` 파일을 뜻한다. 기존 touches(`docs/core/DESIGN.md`)는 새 파일을 덮지 않으며, 동시 수정은 §17.32의 충돌 round가 푼다.
 - 열린 spec의 "§3.1 상한 기록" 요구는 `theora.budget.json`의 해당 값을 측정값으로 갱신하는 것으로 읽는다 (이력은 git log에 남긴다).
 - spec의 **범위 밖**, 다음 Task의 선구현, DESIGN §1.3에서 미룬 것이 들어왔는가. 들어왔으면 blocking. "미리 해 두면 편해서"는 이유가 아니다.
 - `theora.gate.json` 변경은 spec이 요구할 때만 허용한다 (DESIGN §12·§16.6).
@@ -69,7 +68,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 
 각 항목에 대해 "어떤 입력·상태에서 이 코드가 틀리는가"를 묻고, 재현 조건을 적을 수 있을 때만 finding으로 만든다. 다른 곳에 이미 있는 방어를 확인한 뒤 누락을 보고한다.
 
-- **설계 대조.** DESIGN의 해당 절(상태 전이 표, attempt 절차 순서, 실패 enum, SQL schema, tool 표, 헤더·본문 형식, git 명령 규칙)과 코드가 글자 단위로 같은가. 다르면 코드가 틀렸거나 설계가 틀렸다. 어느 쪽인지 판정하고, 설계가 틀렸다면 설계 수정이 같은 PR에 있는지 본다.
+- **설계 대조.** DESIGN의 해당 절(상태 전이 표, attempt 절차 순서, 실패 enum, SQL schema, tool 표, 헤더·본문 형식, git 명령 규칙)과 코드가 글자 단위로 같은가. 다르면 코드가 틀렸거나 설계가 틀렸다. 어느 쪽인지 판정하고, 설계가 틀렸다면 설계 수정이 같은 PR에 있는지 본다. 동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.
 - **오류 처리.** 범용 sentinel 재사용, 오류 삼킴(`_ = err`), 오류를 로그만 하고 계속 진행, 오류 문자열에 토큰·절대 경로 노출, 일시 장애와 거부의 잘못된 분류.
 - **동시성.** mutex 없이 공유되는 map/slice, ctx를 받지 않는 blocking 호출, goroutine 누수(종료 경로), 자식 프로세스 그룹 종료 누락, §3.2 허용 목록 밖의 goroutine.
 - **Git.** `--force`·`reset --hard`·`clean`·허용 밖 `push`의 존재, `update-ref`에 expected_old 누락, 사용자 worktree를 건드리는 경로, hooks 비활성화 누락.

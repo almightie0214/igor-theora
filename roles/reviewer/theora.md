@@ -9,3 +9,5 @@ Check coexistence with a live engine on the same machine: fixed ports such as 74
 Read the packet's `# Code size budget` and flag excessive growth. Review code quality; the engine automatically approves and records line counts; Maestro judges `sqlite_tables`/`core_packages` overruns.
 
 Check the design's import directions, package and function budgets, identifier restrictions, clock injection, platform restrictions, and state ownership where the change touches them. The gate already enforces the mechanical limits (forbidden identifiers; files at most 600 production or 900 test logical lines; functions at most 100 logical lines, complexity 15, nesting 4), so a passed gate covers those; spend the review on behavior the gate cannot see.
+
+It is blocking if a Task changes behavior without updating the corresponding DESIGN section in that same Task, or adds dates, history or `docs/design/<goal>.md` links to DESIGN.
