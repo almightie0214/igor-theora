@@ -73,10 +73,9 @@ func (g *goalFixGate) Run(ctx context.Context, dir string, commands [][]string, 
 
 func caseGoalReviewFindingsFixedInRounds(t *testing.T) {
 	t.Parallel()
-	for _, variant := range gitVariantRows("caseGoalReviewFindingsFixedInRounds") {
-		t.Run(variant.name, func(t *testing.T) {
-			retry := variant.name == "true"
-			f := variant.maker()(t, twoReviewTasks(), nil)
+	for _, retry := range []bool{false, true} {
+		t.Run(fmt.Sprint(retry), func(t *testing.T) {
+			f := newFixture(t, twoReviewTasks(), nil)
 			g := &goalFixGate{failures: 1}
 			f.deps.Gate = g
 

@@ -131,7 +131,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	t.Parallel()
 	t.Run("review_cap", func(t *testing.T) {
 		t.Parallel()
-		f, _ := conflictFixtureFrom(t, newFixture)
+		f, _ := newConflictFixture(t)
 		original := f.provider.scripts["t1/reviewer"]
 		f.provider.set("t1/reviewer", func(ctx context.Context, req codex.Request, n int) (codex.Response, error) {
 			if n == 0 {
@@ -180,7 +180,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 	t.Run("retry_same_attempt", testRetryConflictRounds)
 	t.Run("pending_failure_abort", func(t *testing.T) {
 		t.Parallel()
-		f, _ := conflictFixtureFrom(t, newFixture)
+		f, _ := newConflictFixture(t)
 		a := seedConflictBoundary(t, f)
 		first := a.conflictTree.Next
 		seedConflictStop(t, f, a, "after_request")
@@ -193,7 +193,7 @@ func TestConflictRoundsDoNotCountAsFixRounds(t *testing.T) {
 }
 
 func seedConflictExhausted(t *testing.T) *fixture {
-	f, _ := conflictFixtureFrom(t, newFixture)
+	f, _ := newConflictFixture(t)
 	a := seedConflictBoundary(t, f)
 	first := a.conflictTree.Next
 	seedConflictStop(t, f, a, "after_request")
@@ -287,11 +287,7 @@ func assertConflictAbort(t *testing.T, f *fixture, a *attemptState, first merged
 }
 
 func newConflictFixture(t *testing.T) (*fixture, *mergedCheck) {
-	return conflictFixtureFrom(t, newFixture)
-}
-
-func conflictFixtureFrom(t *testing.T, makeFixture fixtureMaker) (*fixture, *mergedCheck) {
-	f := makeFixture(t, oneTask(), nil)
+	f := newFixture(t, oneTask(), nil)
 	f.setGate([]string{"go", "test", "./..."})
 	g := &mergedCheck{f: f, failures: map[int]gate.CommandResult{}}
 	f.e.deps.Gate = g
