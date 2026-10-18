@@ -84,6 +84,8 @@ escalate의 to 생략은 상담 가능한 run에서는 designer, 아니면 human
 
 #### 사람이 승인한 명령
 
+implementer는 승인 명령을 직접 요청할 수 없으며 ask_user로 needs_input을 만들어 Maestro에게 필요한 실행을 알린다.
+
 `request_run{argv,reason}`은 한 Maestro run에 하나, argv 1–32개의 비어 있지 않은 문자열·합계 4 KiB 이하, reason 필수다. blocking run이 없거나 결정 없는 요청이 있으면 거부한다. 요청은 blocking run에 `run_request{argv,reason,by,maestro_run}` note로 남기고 식별자는 events.seq다. retry 때 재사용되는 attempt 번호로 승인을 연결하지 않는다. 이후 반드시 명시적 `escalate{to: human}`으로 끝내며 생략·designer는 tool 오류다.
 
 이 경로는 worktree 자산 취득·implementer가 실행할 수 없는 검사 한 번·새는 프로세스 종료에 쓴다. main·설정·자격 변경, worktree 밖 삭제, 네트워크 전송, 비밀이 든 argv를 요청하지 않는다. 사람이 argv JSON 원문과 사유를 보고 seq를 승인/거부한다(§10·§19). 자동 승인 목록은 없다.
@@ -94,7 +96,7 @@ escalate의 to 생략은 상담 가능한 run에서는 designer, 아니면 human
 
 ### 12.5 Briefer
 
-briefer는 요청이 올 때만 store 사실을 설명하는 Telegram 창구다. 엔진이 새 run을 시작할 수 있고 진행 중인 brief가 없으면 가장 오래된 미완료 요청 하나를 슬롯 밖에서 시작한다. 예약 `theora-briefer/briefer`, stage brief, attempt 0이며 worktree는 없다. provider 장애·거부·중단은 요청을 남기고 그 밖 실패는 error로 기록한다. 사용량은 brief로 따로 집계한다.
+briefer는 요청이 올 때만 store 사실을 설명하는 Telegram 창구다. 엔진이 새 run을 시작할 수 있고 진행 중인 brief가 없으면 가장 오래된 미완료 요청 하나를 슬롯 밖에서 시작한다. 예약 `theora-briefer/briefer`, stage brief, attempt 0이며 worktree는 없다. provider 장애·거부·중단은 요청을 남기고 그 밖 실패는 error로 기록한다. 사용량은 brief로 따로 집계한다. 요청·답을 저장하는 `briefings` 표도 §3.1의 SQLite 테이블 수 상한에 포함한다.
 
 입력은 `# Briefing`(원문·Now UTC), `# Goal outcomes`(진행 Goal id·제목·summary), `# Snapshot`(열린 Task·Inbox), Engine: running과 run.state JSON·quotas JSON, `# Conversation`(같은 채팅의 최근 24시간·10개, 질문/답 각 1,000자), `# Finish`다. 과거 답보다 현재 store가 우선이며 quota에도 관측 시각이 있다.
 
@@ -124,7 +126,7 @@ implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유
 
 #### Digest run
 
-병합 성공 뒤 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않는다.
+병합 성공 뒤 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않으며 재빌드로 중단된 curate run은 interrupted로 닫는다.
 
 curate는 슬롯 밖 stage curate, 대상은 마지막 쌍의 Task이며 별도 Goal·후보·review·gate는 없다. packet에 현재 digest와 log 순 새 쌍·새 through를 주고 tool은 submit_digest 하나뿐이다. snapshot 뒤 쌓인 쌍은 다음 batch로 남긴다. 분류와 문장은 curator가 만들며 이 run은 Jev를 호출하지 않는다.
 
