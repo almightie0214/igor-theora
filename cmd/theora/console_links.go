@@ -15,6 +15,10 @@ import (
 
 // Links use only local Git metadata. No hosting request is made by the console.
 func consoleRepoURL(ctx context.Context, project, branch string) (string, error) {
+	return consoleRepoURLFromGit(ctx, project, branch, consoleGitMetadata)
+}
+
+func consoleRepoURLFromGit(ctx context.Context, project, branch string, metadata gitMetadata) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -23,7 +27,7 @@ func consoleRepoURL(ctx context.Context, project, branch string) (string, error)
 	} else if err != nil {
 		return "", err
 	}
-	data, err := consoleGitMetadata(ctx, project, "for-each-ref", "--format=%(upstream:remotename)", "refs/heads/"+branch)
+	data, err := metadata(ctx, project, "for-each-ref", "--format=%(upstream:remotename)", "refs/heads/"+branch)
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}
@@ -33,7 +37,7 @@ func consoleRepoURL(ctx context.Context, project, branch string) (string, error)
 	if strings.TrimSpace(string(data)) == "" {
 		return "", nil
 	}
-	data, err = consoleGitMetadata(ctx, project, "config", "--local", "--get", "remote."+strings.TrimSpace(string(data))+".url")
+	data, err = metadata(ctx, project, "config", "--local", "--get", "remote."+strings.TrimSpace(string(data))+".url")
 	if ctx.Err() != nil {
 		return "", ctx.Err()
 	}

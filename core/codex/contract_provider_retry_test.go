@@ -1,0 +1,272 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestProviderRetry(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"RetryPolicy", checkRetryPolicy},
+		{"BrokenStreamRetries", checkBrokenStreamRetries},
+		{"TerminalFailedStreamIsNotRetried", checkTerminalFailedStreamIsNotRetried},
+		{"OverloadedFailedStreamRetries", checkOverloadedFailedStreamRetries},
+		{"ModelUnsupportedIsNotRejected", checkModelUnsupportedIsNotRejected},
+		{"ConnectionFailureAndCancelledBackoff", checkConnectionFailureAndCancelledBackoff},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkRetryPolicy(t *testing.T) {
+	for _, tc := range []struct {
+		name                    string
+		status, failures, calls int
+		want                    []time.Duration
+	}{
+		{"429 then success", 429, 2, 3, []time.Duration{2 * time.Second, 4 * time.Second}},
+		{"503 exhausted", 503, 6, 6, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}},
+		{"400 immediate", 400, 1, 1, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls <= tc.failures {
+					w.WriteHeader(tc.status)
+					return
+				}
+				respondText(t, w)
+			}))
+			defer s.Close()
+			var waits []time.Duration
+			_, err := NewClient(testAuth(), Options{URL: s.URL, Wait: func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }}).Complete(context.Background(), Request{})
+			if calls != tc.calls || !reflect.DeepEqual(waits, tc.want) {
+				t.Fatalf("calls %d delays %v", calls, waits)
+			}
+			switch tc.status {
+			case 429:
+				if err != nil {
+					t.Fatal(err)
+				}
+			case 503:
+				if !errors.Is(err, ErrProviderUnavailable) {
+					t.Fatal(err)
+				}
+			case 400:
+				var rejected *ErrProviderRejected
+				if !errors.As(err, &rejected) || rejected.Status != 400 {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
+func checkBrokenStreamRetries(t *testing.T) {
+	t.Run("completed", checkBrokenThenCompleted)
+	t.Run("limit", checkBrokenLimit)
+	t.Run("cancel", checkBrokenCancel)
+}
+
+func checkTerminalFailedStreamIsNotRetried(t *testing.T) {
+	checkOtherFailedNoRetry(t)
+}
+
+func checkOverloadedFailedStreamRetries(t *testing.T) {
+	t.Run("completed", func(t *testing.T) { checkOverloadedThenCompleted(t) })
+	for _, code := range []string{"server_is_overloaded", "server_error"} {
+		t.Run(code, func(t *testing.T) { checkOverloadedLimit(t, code) })
+	}
+	t.Run("other", func(t *testing.T) { checkOtherFailedNoRetry(t) })
+}
+
+func checkModelUnsupportedIsNotRejected(t *testing.T) {
+	t.Run("unsupported", func(t *testing.T) { checkModelUnsupported(t) })
+	t.Run("other 400", func(t *testing.T) { checkOtherBadRequest(t) })
+}
+
+func checkConnectionFailureAndCancelledBackoff(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	address := s.URL
+	s.Close()
+	delays := 0
+	_, err := NewClient(testAuth(), Options{URL: address, Wait: func(context.Context, time.Duration) error { delays++; return nil }}).Complete(context.Background(), Request{})
+	if !errors.Is(err, ErrProviderUnavailable) || delays != 5 {
+		t.Fatalf("%v waits=%d", err, delays)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := wait(ctx, time.Hour); !errors.Is(err, context.Canceled) {
+		t.Fatal(err)
+	}
+}
+
+func checkOtherBadRequest(t *testing.T) {
+	calls := 0
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, `{"detail":"Unsupported service_tier: fast"}`)
+	})
+	_, err := client.Complete(context.Background(), Request{Model: "m"})
+	var unsupported *ErrModelUnsupported
+	var rejected *ErrProviderRejected
+	if calls != 1 || len(*waits) != 0 || errors.As(err, &unsupported) || !errors.As(err, &rejected) || rejected.Status != 400 {
+		t.Fatalf("calls %d waits %v err %v", calls, *waits, err)
+	}
+}
+
+func checkModelUnsupported(t *testing.T) {
+	calls := 0
+	body := `{"detail":"The 'm' model is not supported when using Codex with a ChatGPT account."}`
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprint(w, body)
+	})
+	_, err := client.Complete(context.Background(), Request{Model: "m"})
+	var unsupported *ErrModelUnsupported
+	var rejected *ErrProviderRejected
+	if calls != 1 || len(*waits) != 0 || !errors.As(err, &unsupported) || !errors.Is(err, ErrProviderUnavailable) || errors.As(err, &rejected) {
+		t.Fatalf("calls %d waits %v err %v", calls, *waits, err)
+	}
+	if unsupported.Status != 400 || !strings.Contains(unsupported.Body, "model is not supported") {
+		t.Fatal(unsupported)
+	}
+}
+
+func checkOtherFailedNoRetry(t *testing.T) {
+	calls := 0
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, failedEvent("invalid_model", "bad model"))
+	})
+	got, err := client.Complete(context.Background(), Request{Model: "m"})
+	if err != nil || calls != 1 || len(*waits) != 0 || got.Status != "failed" || got.ErrorCode != "invalid_model" || got.Error != "bad model" || got.Usage != (Usage{9, 4, 2}) || len(got.Items) != 1 {
+		t.Fatalf("calls %d waits %v response %+v err %v", calls, *waits, got, err)
+	}
+}
+
+func failedEvent(code, message string) string {
+	return fmt.Sprintf("event: response.output_item.done\ndata: {\"item\":{\"type\":\"message\",\"role\":\"assistant\",\"content\":[{\"type\":\"output_text\",\"text\":\"partial\"}]}}\n\nevent: response.failed\ndata: {\"response\":{\"error\":{\"code\":%q,\"message\":%q},\"usage\":{\"input_tokens\":9,\"output_tokens\":4,\"input_tokens_details\":{\"cached_tokens\":2}}}}\n\n", code, message)
+}
+
+func checkOverloadedLimit(t *testing.T, code string) {
+	calls := 0
+	message := "busy test-access"
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, failedEvent(code, message))
+	})
+	got, err := client.Complete(context.Background(), Request{Model: "m"})
+	var rejected *ErrProviderRejected
+	if calls != 6 || got.Status != "" || len(got.Items) != 0 || got.Usage != (Usage{}) || got.Error != "" || got.ErrorCode != "" || !errors.Is(err, ErrProviderUnavailable) || errors.As(err, &rejected) {
+		t.Fatalf("calls %d response %+v err %v", calls, got, err)
+	}
+	if !reflect.DeepEqual(*waits, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}) {
+		t.Fatal(*waits)
+	}
+	if !strings.Contains(err.Error(), code) || !strings.Contains(err.Error(), "busy") || strings.Contains(err.Error(), "test-access") {
+		t.Fatal(err)
+	}
+}
+
+func checkOverloadedThenCompleted(t *testing.T) {
+	var bodies [][]byte
+	calls := 0
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, body)
+		calls++
+		if calls == 1 {
+			fmt.Fprint(w, failedEvent("server_is_overloaded", "Our servers are currently overloaded. Please try again later."))
+			return
+		}
+		respondText(t, w)
+	})
+	got, err := client.Complete(context.Background(), Request{Model: "m", Items: []Item{{Kind: "message", Role: "user", Text: "same"}}})
+	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "pong" {
+		t.Fatalf("second completed missing: %+v %v", got, err)
+	}
+	if calls != 2 || !reflect.DeepEqual(*waits, []time.Duration{2 * time.Second}) || !bytes.Equal(bodies[0], bodies[1]) {
+		t.Fatalf("calls %d delays %v same body %v", calls, *waits, bytes.Equal(bodies[0], bodies[1]))
+	}
+}
+
+func checkBrokenCancel(t *testing.T) {
+	calls := 0
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, partialStream)
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	client.opts.Wait = func(waitCtx context.Context, delay time.Duration) error {
+		*waits = append(*waits, delay)
+		if waitCtx != ctx {
+			t.Error("Wait did not receive request context")
+		}
+		cancel()
+		return wait(waitCtx, delay)
+	}
+	got, err := client.Complete(ctx, Request{})
+	if !errors.Is(err, context.Canceled) || calls != 1 || len(*waits) != 1 || !reflect.DeepEqual(got, Response{}) {
+		t.Fatalf("calls %d waits %v response %+v error %v", calls, *waits, got, err)
+	}
+}
+
+func checkBrokenLimit(t *testing.T) {
+	calls := 0
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		fmt.Fprint(w, partialStream)
+	})
+	got, err := client.Complete(context.Background(), Request{})
+	var rejected *ErrProviderRejected
+	if calls != 6 || !reflect.DeepEqual(got, Response{}) || !errors.Is(err, ErrProviderUnavailable) || errors.Is(err, ErrStreamBroken) || errors.As(err, &rejected) {
+		t.Fatalf("calls %d response %+v error %v", calls, got, err)
+	}
+	if !strings.Contains(err.Error(), "stream broken") || !reflect.DeepEqual(*waits, []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}) {
+		t.Fatalf("error %v waits %v", err, *waits)
+	}
+}
+
+func checkBrokenThenCompleted(t *testing.T) {
+	var bodies [][]byte
+	client, waits := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, body)
+		// Stream interruptions do not use Retry-After.
+		w.Header().Set("Retry-After", "100")
+		if len(bodies) == 1 {
+			fmt.Fprint(w, partialStream)
+			return
+		}
+		respondText(t, w)
+	})
+	var logs bytes.Buffer
+	client.opts.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	got, err := client.Complete(context.Background(), Request{RunID: "42", Model: "m", Items: []Item{{Kind: "message", Role: "user", Text: "same"}}})
+	if err != nil || got.Status != "completed" || len(got.Items) != 1 || got.Items[0].Text != "pong" || got.Usage != (Usage{21, 2, 8}) {
+		t.Fatalf("response %+v error %v", got, err)
+	}
+	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) || !reflect.DeepEqual(*waits, []time.Duration{2 * time.Second}) {
+		t.Fatalf("bodies %q waits %v", bodies, *waits)
+	}
+	checkBrokenLogs(t, logs.String(), 1)
+}

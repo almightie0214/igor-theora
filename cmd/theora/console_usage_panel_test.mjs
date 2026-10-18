@@ -74,9 +74,9 @@ const context=vm.createContext({V,state,document,$:id=>nodes.get(id),Date:PanelD
  setTimeout(fn){timers.set(++timerID,fn);return timerID;},clearTimeout(id){timers.delete(id);},
  post(path,body){posts.push({path,body});return nextPost();},
  get:async path=>{reads.push(path);assert.ok(['/api/snapshot','/api/quotas'].includes(path));return structuredClone(path==='/api/quotas'?apiRows:apiSnapshot);},
- header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},closeToast(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
+ paintPush(){},readPanels:async()=>{state.quotas=await context.get('/api/quotas');vm.runInContext('quotas();quotaProgress();accountQuotas();roleBadges()',context);},header(){},view:async()=>{},accountQuotas(){},roleBadges(){},markSelected(){},closeToast(){},fail:e=>notices.push(e.message),remember(){},closeMenus(){},menuKey(){}});
 vm.runInContext(section('function quotas()','function board()')+section('function quotaProgress()','function readRoles()')+section('async function refresh(reloadSettings','function revealDetail()')+section("document.addEventListener('click',event=>{\n const copy=","$('search').oninput"),context);
-const draw=()=>vm.runInContext('quotas()',context), receive=()=>vm.runInContext('refresh()',context);
+const draw=()=>vm.runInContext('quotas()',context), receive=()=>{state.snapshot=structuredClone(apiSnapshot);return vm.runInContext('refresh()',context);};
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
 const menu=()=>nodes.get('quota-menu'), list=()=>nodes.get('quota-list');
 const toggle=async open=>{menu().open=open;await flush();};
@@ -101,7 +101,7 @@ await toggle(false);await toggle(true);assert.equal(posts.length,2);
 // New data replaces a stale reset; no label-based estimate is invented.
 apiRows[0].windows[0].resets_at='2000-01-01T00:00:00Z';apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.match(list().innerHTML,/갱신 대기/);
 apiRows[0].windows[0].resets_at=new Date(tick+3600000).toISOString();apiRows[0].observed_at=new Date(++tick).toISOString();await receive();assert.doesNotMatch(list().innerHTML,/갱신 대기/);
-assert.equal(reads.filter(path=>path==='/api/quotas').length,reads.filter(path=>path==='/api/snapshot').length);
+assert.equal(reads.filter(path=>path==='/api/snapshot').length,0);assert.ok(reads.filter(path=>path==='/api/quotas').length>0);
 console.log('PASS events: grouping/rank, masked summary, Enter/Space, stable details, scroll/focus, one POST/open, pending dedup, completion/reopen, new reset');
 // Failure and timeout both release the wait and allow the next opening.
 nextPost=()=>Promise.reject(new Error('test failure'));await toggle(false);await toggle(true);assert.equal(posts.length,3);assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/조회 실패/);assert.deepEqual(notices,['test failure']);

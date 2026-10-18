@@ -36,7 +36,7 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 		return "", err
 	}
 	root.Close()
-	files, err := searchFiles(ctx, spec.Worktree, path)
+	files, err := searchFiles(ctx, spec, path)
 	if err != nil {
 		return "", err
 	}
@@ -61,15 +61,15 @@ func searchTool(ctx context.Context, spec Spec, args toolArguments) (string, err
 	return out.String(), nil
 }
 
-func searchFiles(ctx context.Context, worktree, path string) ([]string, error) {
+func searchFiles(ctx context.Context, spec Spec, path string) ([]string, error) {
 	var names, ignored bytes.Buffer
-	err := readGit(ctx, worktree, &names, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", filepath.ToSlash(path))
+	err := spec.commands().ReadGit(ctx, spec.Worktree, &names, "--literal-pathspecs", "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", filepath.ToSlash(path))
 	if err != nil {
 		return nil, fmt.Errorf("list searchable files: %w", err)
 	}
 	// --exclude-standard affects untracked entries only in the command above;
 	// explicitly remove tracked files that now match ignore rules as well.
-	err = readGit(ctx, worktree, &ignored, "--literal-pathspecs", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", filepath.ToSlash(path))
+	err = spec.commands().ReadGit(ctx, spec.Worktree, &ignored, "--literal-pathspecs", "ls-files", "-z", "--cached", "--ignored", "--exclude-standard", "--", filepath.ToSlash(path))
 	if err != nil {
 		return nil, fmt.Errorf("list ignored tracked files: %w", err)
 	}
@@ -162,13 +162,13 @@ func diffTool(ctx context.Context, spec Spec, args toolArguments) (string, error
 		argv = append(argv, strings.ReplaceAll(args.Path, "\\", "/"))
 	}
 	out := countedOutput{limit: 512 << 10}
-	if err := readGit(ctx, spec.Worktree, &out, argv...); err != nil {
+	if err := spec.commands().ReadGit(ctx, spec.Worktree, &out, argv...); err != nil {
 		return "", fmt.Errorf("read candidate diff: %w", err)
 	}
 	return out.result(), nil
 }
 
-func readGit(ctx context.Context, worktree string, out io.Writer, args ...string) (err error) {
+func (commandExecutor) ReadGit(ctx context.Context, worktree string, out io.Writer, args ...string) (err error) {
 	hooks, err := os.MkdirTemp("", "theora-agent-hooks-")
 	if err != nil {
 		return fmt.Errorf("create temporary hooks directory: %w", err)

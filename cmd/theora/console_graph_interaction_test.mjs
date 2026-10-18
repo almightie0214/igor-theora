@@ -1,6 +1,6 @@
 // Reuse the existing isolated project DOM/API, but execute shipped controller handlers.
 import assert from 'node:assert/strict';
-import {document,run,flush,dispatch,move,rows,goals,projects,requests,V} from './console_project_route_test.mjs';
+import {document,run,flush,dispatch,move,rows,goals,projects,requests,V,push} from './console_project_route_test.mjs';
 const base={...rows[0]},goalBase={...goals[0]};
 rows.splice(0);goals.splice(0);
 for(const project of ['A','B']){
@@ -45,9 +45,9 @@ node('B/g','B/g/a').click();await flush();assertPick('B/g','B/g/a');assert.equal
 assert.deepEqual(originals('A/g').map(e=>({...e.attrs})),originalsBefore,'original paths and markers untouched');
 const scrollA=group('A/g').querySelector('.graph-scroll'),scrollB=group('B/g').querySelector('.graph-scroll');
 scrollA.scrollLeft=41;scrollB.scrollLeft=87;node('B/g','B/g/a').focus();
-const oldRoot=group('B/g');await run('view(++state.serial)');assert.equal(group('B/g'),oldRoot,'identical HTML retains DOM identity');assertPick('B/g','B/g/a');
+const oldRoot=group('B/g');await push();await run('view(++state.serial)');assert.equal(group('B/g'),oldRoot,'identical HTML retains DOM identity');assertPick('B/g','B/g/a');
 for(const t of rows)if(t.project==='B') {t.status='done';t.title='Fresh '+t.title;}
-await run('view(++state.serial)');assert.notEqual(group('B/g'),oldRoot);assertPick('B/g','B/g/a');
+await push();await run('view(++state.serial)');assert.notEqual(group('B/g'),oldRoot);assertPick('B/g','B/g/a');
 assert.equal(group('A/g').querySelector('.graph-scroll').scrollLeft,41);assert.equal(group('B/g').querySelector('.graph-scroll').scrollLeft,87);
 assert.equal(document.activeElement.dataset.task,'B/g/a');assert.equal(document.activeElement.closest('[data-graph-goal]').dataset.graphGoal,'B/g');assert.equal(document.activeElement.focusOptions.preventScroll,true);
 assert.ok(originals('B/g').filter(e=>!e.classList.contains('wait')).every(e=>e.classList.contains('done')),'fresh state colors, stable geometry');
@@ -71,7 +71,7 @@ try {
  jobs[0].resolve();await first;assert.ok(group('B/g'));assert.equal(group('A/g'),null,'older project result discarded');
  const third=run('view(++state.serial)');await waitJobs(3);assert.equal(jobs.length,3);
  rows.find(t=>t.project==='B'&&t.id==='a').title='Latest generation';
- const fourth=run('view(++state.serial)');await waitJobs(4);assert.equal(jobs.length,4);
+ run('sourceViews.get("B").goal_tasks.find(t=>t.id==="a").title="Latest generation";sourceViews.get("B").tasks.find(t=>t.id==="a").title="Latest generation"');const fourth=run('view(++state.serial)');await waitJobs(4);assert.equal(jobs.length,4);
  jobs[3].resolve();await fourth;assert.ok(group('B/g').textContent.includes('Latest generation'));
  jobs[2].reject(new Error('late calculation failure'));await third;assert.ok(!document.getElementById('toasts').textContent.includes('late calculation failure'));
  assert.ok(group('B/g').textContent.includes('Latest generation'),'late failure cannot clear latest graph');
@@ -83,35 +83,3 @@ try {
 }finally{V.boardGraph=real;}
 console.log(`PASS async reversal, same-root generation race, late failure, view/root guard, visible failure, bounded cache; ${process.version} ${process.platform}/${process.arch}; no operational resources`);
 
-// Operator: node cmd/theora/console_graph_interaction_test.mjs --serve
-// Open the printed random localhost URL in an isolated browser profile.
-if(process.argv.includes('--serve')){
- for(const project of ['A','B'])for(const [i,id] of ['e','f','x','y','z'].entries())rows.push({...rows.find(t=>t.project===project&&t.id==='d'),id,seq:200+i,title:project+' long '+id,links:[i?['e','f','x','y','z'][i-1]:'d']});
- const {createServer}=await import('node:http'),{readFile}=await import('node:fs/promises');
- const clients=new Set(),counts={ready:0,blocked:0,pending:rows.length,running:0,done:0};
- const server=createServer(async(req,res)=>{
-  const url=new URL(req.url,'http://localhost'),path=url.pathname;
-  const json=value=>{res.setHeader('Content-Type','application/json');res.end(JSON.stringify(value));};
-  if(path==='/events'){res.writeHead(200,{'Content-Type':'text/event-stream'});res.write(': fixture\n\n');clients.add(res);req.on('close',()=>clients.delete(res));return;}
-  if(path==='/fixture/update' && req.method==='POST'){
-   if(url.searchParams.has('change'))for(const t of rows){t.status='done';t.title='Updated '+t.title;}
-   for(const client of clients)client.write('event: changed\ndata: {}\n\n');json({ok:true});return;
-  }
-  if(req.method!=='GET'){res.writeHead(403);res.end('fixture has no operational writes');return;}
-  const project=url.searchParams.get('project'),own=rows.filter(t=>!project||t.project===project);
-  if(path==='/api/projects'){json({projects});return;}
-  if(path==='/api/quotas' || path.startsWith('/api/log/')){json([]);return;}
-  if(path==='/api/snapshot'){json({project:{name:'Isolated A',path:'/isolated/A'},engine:{state:'stopped',revision:'fixture',ui_revision:'fixture'},control:{mode:'stopped',scope:[]},counts,tasks:rows.filter(t=>t.project==='A'),graph_tasks:[],goals:goals.filter(g=>g.project==='A'),inbox:[]});return;}
-  if(path==='/api/project-board'){json({projects,counts,goals:goals.filter(g=>!project||g.project===project),tasks:own.filter(t=>t.status!=='done'),goal_tasks:own,graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:own.filter(t=>t.project===p.id&&t.status!=='done'),graph_tasks:own.filter(t=>t.project===p.id&&t.status==='done')}))});return;}
-  if(path.startsWith('/api/task/')){json(rows.find(t=>t.project===project&&path==='/api/task/'+t.goal+'/'+t.id));return;}
-  if(path.startsWith('/api/goal/')){json({...goals.find(g=>g.project===project&&path==='/api/goal/'+g.id),tasks:own});return;}
-  let file,media='text/html; charset=utf-8';
-  if(path==='/'){file='console_graph_fixture.html';}
-  else if(path==='/tasks' || path.startsWith('/task/')){file='console/index.html';res.setHeader('Content-Security-Policy',"default-src 'self'");}
-  else if(/^\/static\/(console\.js|views\.js|graph\.js|table\.js|design\.js|elk\.bundled\.js|console\.css|elk-license\.txt)$/.test(path)){
-   file='console/'+path.slice(8);media=path.endsWith('.css')?'text/css':path.endsWith('.txt')?'text/plain':'text/javascript';
-  }else{res.writeHead(404);res.end();return;}
-  try{res.setHeader('Content-Type',media);res.end(await readFile(new URL(file,import.meta.url)));}catch(error){res.writeHead(500);res.end(error.message);}
- });
- server.listen(0,'127.0.0.1',()=>console.log('BROWSER FIXTURE http://127.0.0.1:'+server.address().port+'/ (only synthetic data, random port, read-only console)'));
-}

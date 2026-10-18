@@ -79,29 +79,29 @@ for(const fn of held.handlers.pointerleave||[])fn();
 await advance(4999);assert.ok(stack().includes(held));await advance(1);assert.equal(stack().includes(held),false);
 console.log('PASS dedup moves newest down, keys are independent, replacement/close, alert/status, exact 5s timer, hover pause');
 
-faults.set('/api/snapshot',()=>bad('snapshot unavailable'));await run('refreshOnce()');
+faults.set('/api/quotas',()=>bad('snapshot unavailable'));await run('refreshOnce()');
 assert.match(keyed('refresh').textContent,/snapshot unavailable/);
 run(`fail(new Error('503: snapshot unavailable'))`);assert.equal(stack().length,2);
-faults.delete('/api/snapshot');await run('refreshOnce()');assert.equal(keyed('refresh'),undefined);assert.deepEqual(messages(),['503: snapshot unavailable']);clear();
-const stale=deferred();faults.set('/api/snapshot',()=>stale.promise);
+faults.delete('/api/quotas');await run('refreshOnce()');assert.equal(keyed('refresh'),undefined);assert.deepEqual(messages(),['503: snapshot unavailable']);clear();
+const stale=deferred();faults.set('/api/quotas',()=>stale.promise);
 const reading=run('refreshOnce()');run('state.serial++');stale.resolve(bad('old failure'));await reading;
-assert.equal(stack().length,0);faults.delete('/api/snapshot');
+assert.equal(stack().length,0);faults.delete('/api/quotas');
 // Quota and view errors belong to refresh too, and only the current complete round clears it.
 faults.set('/api/quotas',()=>bad('quota unavailable'));await run('refreshOnce()');assert.match(keyed('refresh').textContent,/quota unavailable/);
 faults.delete('/api/quotas');await run('refreshOnce()');assert.equal(stack().length,0);
 console.log('PASS refresh snapshot/quota failure → success closes only refresh; stale failed round is silent');
 
 // Applied project results alone own the non-dismissible partial error.
-const boardPath=calls.findLast(([p])=>p.startsWith('/api/project-board'))[0];
+const boardPath='/api/projects';
 const board=JSON.parse(run('JSON.stringify(state.browse)'));
 board.partial=true;board.registry_error='registry offline';
-faults.set(boardPath,()=>response(board));await run('view(++state.serial)');
+faults.set(boardPath,()=>response(board));await run('(++state.serial,readPanels({tables:["projects"]}))');
 assert.match(keyed('partial').textContent,/registry offline/);assert.equal(keyed('partial').querySelector('button'),null);
 await move('/design');await run('refreshOnce()');assert.ok(keyed('partial'),'snapshot success does not close partial');
 await move('/tasks?view=status');faults.set(boardPath,()=>bad('board unavailable'));await run('refreshOnce()');
 assert.ok(keyed('partial'));assert.match(keyed('refresh').textContent,/board unavailable/);
 const oldBoard=deferred();faults.set(boardPath,()=>oldBoard.promise);
-const boardRead=run('view(++state.serial)');await flush();run('state.serial++');
+const boardRead=run('(++state.serial,readPanels({tables:["projects"]}))');await flush();run('state.serial++');
 oldBoard.resolve(response({...board,partial:false}));await boardRead;assert.ok(keyed('partial'),'discarded non-partial does not close');
 faults.set(boardPath,()=>response({...board,partial:false}));await run('refreshOnce()');assert.equal(stack().length,0);
 faults.delete(boardPath);

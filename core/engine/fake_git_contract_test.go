@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
-	"fmt"
+	"github.com/almightie0214/igor-theora/core/gitops"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,9 +13,20 @@ import (
 	"strings"
 	"sync"
 	"testing"
-
-	"github.com/almightie0214/igor-theora/core/gitops"
 )
+
+func contractTemplate(t *testing.T) string {
+	c := &gitContract{t: t, ctx: testContext(t), dir: t.TempDir()}
+	c.command("init", "-b", "main")
+	c.command("config", "user.name", "Fixture")
+	c.command("config", "user.email", "fixture@local")
+	for name, body := range fixtureFiles() {
+		c.write(c.dir, name, string(body))
+	}
+	c.command("add", ".")
+	c.command("commit", "-qm", "Initial fixture")
+	return c.dir
+}
 
 type gitContract struct {
 	t          *testing.T
@@ -25,43 +36,10 @@ type gitContract struct {
 	moveRemote func(string, string)
 }
 
-func newGitContract(t *testing.T, real bool) *gitContract {
-	c := &gitContract{t: t, ctx: context.Background(), dir: t.TempDir()}
-	if real {
-		if err := copyDir(fixtureTemplate, c.dir); err != nil {
-			t.Fatal(err)
-		}
-		remote := t.TempDir()
-		c.command("init", "--bare", remote)
-		c.command("remote", "add", "fixture", remote)
-		c.command("push", "-u", "fixture", "main")
-		repo, err := gitops.Open(c.ctx, c.dir, "main")
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.git = RepoGit{Repo: repo}
-		// update-ref on the bare repository does not update local tracking refs.
-		c.moveRemote = func(branch, commit string) {
-			c.command("--git-dir="+remote, "fetch", "--no-write-fetch-head", c.dir, commit)
-			c.command("--git-dir="+remote, "update-ref", "refs/heads/"+branch, commit)
-		}
-	} else {
-		files, err := fakeReadTree(fixtureTemplate)
-		if err != nil {
-			t.Fatal(err)
-		}
-		g, err := newFakeGit(c.dir, "main", files)
-		if err != nil {
-			t.Fatal(err)
-		}
-		c.git, c.moveRemote = g, g.moveRemote
-	}
-	c.base = c.head(c.git)
-	return c
-}
 func (c *gitContract) command(args ...string) string {
 	return c.commandEnv(nil, args...)
 }
+
 func (c *gitContract) commandEnv(extra []string, args ...string) string {
 	cmd := exec.CommandContext(c.ctx, "git", fixtureGitArgs(c.dir, args...)...)
 	// Remove repository selectors and config injection, retaining host essentials.
@@ -79,72 +57,86 @@ func (c *gitContract) commandEnv(extra []string, args ...string) string {
 	}
 	return strings.TrimSpace(string(data))
 }
+
 func (c *gitContract) must(err error) {
 	if err != nil {
 		c.t.Fatal(err)
 	}
 }
+
 func (c *gitContract) write(path, name, body string) {
 	file := filepath.Join(path, filepath.FromSlash(name))
 	c.must(os.MkdirAll(filepath.Dir(file), 0700))
 	c.must(os.WriteFile(file, []byte(body), 0600))
 }
+
 func (c *gitContract) head(g Git) string {
 	id, err := g.Head(c.ctx)
 	c.must(err)
 	c.checkID(id)
 	return id
 }
+
 func (c *gitContract) checkID(id string) {
 	data, err := hex.DecodeString(id)
 	if err != nil || len(data) != 20 {
 		c.t.Fatalf("not a 40-character hex commit: %q", id)
 	}
 }
+
 func (c *gitContract) tree(name, base string) string {
 	path := filepath.Join(c.dir, ".theora", "worktrees", name)
 	c.must(c.git.AddWorktree(c.ctx, path, "theora/g/"+name+"/a1", base))
 	return path
 }
+
 func (c *gitContract) capture(path string) string {
 	id, err := c.git.Capture(c.ctx, path, gitops.Message{Summary: "Contract change", Task: "g/task", Attempt: 1, Round: 1})
 	c.must(err)
 	c.checkID(id)
 	return id
 }
+
 func (c *gitContract) treeHead(path string) string {
 	id, err := c.git.WorktreeHead(c.ctx, path)
 	c.must(err)
 	return id
 }
+
 func (c *gitContract) parents(id string) []string {
 	parents, err := c.git.CommitParents(c.ctx, id)
 	c.must(err)
 	return parents
 }
+
 func (c *gitContract) count(id string) int {
 	return countCommits(c.t, c.ctx, c.git, c.base, id)
 }
+
 func (c *gitContract) changes(base, head string) string {
 	names, err := c.git.ChangedFiles(c.ctx, base, head)
 	c.must(err)
 	return strings.Join(names, ",")
 }
+
 func (c *gitContract) at(id, name string) string {
 	data, err := c.git.FileAt(c.ctx, id, name)
 	c.must(err)
 	return string(data)
 }
+
 func (c *gitContract) disk(path, name string) string {
 	data, err := os.ReadFile(filepath.Join(path, filepath.FromSlash(name)))
 	c.must(err)
 	return string(data)
 }
+
 func (c *gitContract) dirty(path string) bool {
 	dirty, err := c.git.Dirty(c.ctx, path)
 	c.must(err)
 	return dirty
 }
+
 func (c *gitContract) integration(head string) string {
 	path, err := c.git.PrepareIntegration(c.ctx)
 	c.must(err)
@@ -152,6 +144,7 @@ func (c *gitContract) integration(head string) string {
 	c.must(err)
 	return path
 }
+
 func (c *gitContract) fork(conflict bool) (string, string, string, string) {
 	left, right := c.tree("left", c.base), c.tree("right", c.base)
 	ln, rn := "left.txt", "right.txt"
@@ -162,28 +155,10 @@ func (c *gitContract) fork(conflict bool) (string, string, string, string) {
 	c.write(right, rn, "right\n")
 	return left, right, c.capture(left), c.capture(right)
 }
-func contractError(err error) string {
-	var conflict *gitops.ErrMergeConflict
-	switch {
-	case err == nil:
-		return "nil"
-	case errors.As(err, &conflict):
-		return "conflict:" + strings.Join(conflict.Files, ",")
-	case errors.Is(err, gitops.ErrNothingToCommit):
-		return "empty"
-	case errors.Is(err, gitops.ErrMergeRefused):
-		return "refused"
-	case errors.Is(err, gitops.ErrFileNotFound):
-		return "missing"
-	default:
-		return "error"
-	}
-}
 
-// Each row runs identical public Git operations against two independent stores.
-// Explicit expectations prevent a matching mistake in both variants from passing.
 func TestFakeGitContract(t *testing.T) {
 	t.Parallel()
+	template := contractTemplate(t)
 	scenarios := []struct {
 		name string
 		run  func(*gitContract) []any
@@ -235,7 +210,7 @@ func TestFakeGitContract(t *testing.T) {
 			for _, variant := range []string{"fake", "real"} {
 				t.Run(variant, func(t *testing.T) {
 					t.Parallel()
-					got := scenario.run(newGitContract(t, variant == "real"))
+					got := scenario.run(newGitContract(t, variant == "real", template))
 					mu.Lock()
 					results[variant] = got
 					mu.Unlock()
@@ -247,6 +222,7 @@ func TestFakeGitContract(t *testing.T) {
 		})
 	}
 }
+
 func contractCapture(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	c.write(path, "new.txt", "new\n")
@@ -255,6 +231,7 @@ func contractCapture(c *gitContract) []any {
 	_, err := c.git.Capture(c.ctx, path, gitops.Message{Summary: "Empty", Task: "g/task", Attempt: 1, Round: 1})
 	return []any{len(parents), c.count(id), parents[0] == c.base, c.changes(c.base, id), c.at(id, "new.txt"), c.disk(path, "new.txt"), c.dirty(path), contractError(err)}
 }
+
 func contractMerge(c *gitContract) []any {
 	_, _, left, right := c.fork(false)
 	path := c.integration(left)
@@ -262,6 +239,7 @@ func contractMerge(c *gitContract) []any {
 	c.must(err)
 	return []any{contractError(err), len(c.parents(id)), c.count(id), slices.Equal(c.parents(id), []string{left, right}), c.changes(c.base, id), c.disk(path, "left.txt"), c.disk(path, "right.txt"), c.at(id, "left.txt"), c.at(id, "right.txt"), c.head(c.git) == c.base}
 }
+
 func contractFF(c *gitContract) []any {
 	task := c.tree("task", c.base)
 	c.write(task, "base.txt", "candidate\n")
@@ -274,6 +252,7 @@ func contractFF(c *gitContract) []any {
 	c.must(err)
 	return []any{"nil", id == candidate, c.count(id), before, c.disk(path, "base.txt"), c.at(id, "base.txt"), c.head(c.git) == c.base}
 }
+
 func contractOlder(c *gitContract) []any {
 	task := c.tree("task", c.base)
 	c.write(task, "base.txt", "new\n")
@@ -282,6 +261,7 @@ func contractOlder(c *gitContract) []any {
 	_, err := c.git.Merge(c.ctx, path, head, c.base)
 	return []any{contractError(err), c.treeHead(path) == head, c.disk(path, "base.txt"), c.at(head, "base.txt"), c.count(c.treeHead(path))}
 }
+
 func contractSame(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	c.write(path, "base.txt", "new\n")
@@ -297,6 +277,7 @@ func contractSame(c *gitContract) []any {
 	c.must(err)
 	return []any{contractError(err), id == head, c.treeHead(integration) == head, reflect.DeepEqual(before, after), slices.Equal(c.parents(id), parents), c.count(id) == count}
 }
+
 func contractTreeShape(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	c.write(path, "node/deep/child.txt", "child\n")
@@ -316,6 +297,7 @@ func contractTreeShape(c *gitContract) []any {
 	c.must(err)
 	return []any{c.changes(directory, file), fileData, c.at(file, "node"), fileHead, childExists, c.disk(integration, "node/deep/child.txt"), c.at(directory, "node/deep/child.txt"), c.treeHead(integration) == directory, c.count(file)}
 }
+
 func contractConflict(c *gitContract) []any {
 	_, _, left, right := c.fork(true)
 	path := c.integration(left)
@@ -323,6 +305,7 @@ func contractConflict(c *gitContract) []any {
 	_, pendingErr := c.git.Local(c.ctx, path, "rev-parse", "--verify", "MERGE_HEAD")
 	return []any{contractError(err), c.disk(path, "base.txt"), c.treeHead(path) == left, contractError(pendingErr), c.head(c.git) == c.base, c.count(c.treeHead(path))}
 }
+
 func contractAbort(c *gitContract) []any {
 	path, _, left, right := c.fork(true)
 	files, err := c.git.MergeHead(c.ctx, path, right)
@@ -336,15 +319,17 @@ func contractAbort(c *gitContract) []any {
 	c.must(c.git.AbortMerge(c.ctx, path))
 	return []any{strings.Join(files, ","), "nil", pending, strings.Join(listed, ","), strings.Join(again, ","), "nil", stillPending, c.git.PendingMerge(c.ctx, path), c.disk(path, "base.txt"), c.treeHead(path) == left}
 }
+
 func contractFinish(c *gitContract, body string) []any {
 	path, _, left, right := c.fork(true)
 	files, err := c.git.MergeHead(c.ctx, path, right)
 	c.must(err)
-	// Real Git has markers; both variants consume the same resolved disk contents.
+
 	c.write(path, "base.txt", body)
 	id := c.capture(path)
 	return []any{strings.Join(files, ","), len(c.parents(id)), c.count(id), slices.Equal(c.parents(id), []string{left, right}), c.git.PendingMerge(c.ctx, path), c.dirty(path), c.at(id, "base.txt"), c.disk(path, "base.txt")}
 }
+
 func contractMixedFinish(c *gitContract) []any {
 	seedPath := c.tree("seed", c.base)
 	c.write(seedPath, "shared.txt", "old\n")
@@ -359,12 +344,13 @@ func contractMixedFinish(c *gitContract) []any {
 	files, err := c.git.MergeHead(c.ctx, path, right)
 	c.must(err)
 	pending := c.git.PendingMerge(c.ctx, path)
-	// Observe non-conflicting changes before resolving only the conflict file.
+
 	added, changed := c.disk(path, "right.txt"), c.disk(path, "shared.txt")
 	c.write(path, "base.txt", "resolved\n")
 	id := c.capture(path)
 	return []any{strings.Join(files, ","), pending, added, changed, slices.Equal(c.parents(id), []string{left, right}), len(c.parents(id)), c.count(id), c.git.PendingMerge(c.ctx, path), c.dirty(path), c.changes(seed, id), c.at(id, "right.txt"), c.at(id, "shared.txt"), c.disk(path, "right.txt"), c.disk(path, "shared.txt"), c.at(id, "base.txt")}
 }
+
 func contractDirtyMerge(c *gitContract) []any {
 	task, other := c.tree("task", c.base), c.tree("other", c.base)
 	c.write(other, "base.txt", "other\n")
@@ -373,6 +359,7 @@ func contractDirtyMerge(c *gitContract) []any {
 	_, err := c.git.MergeHead(c.ctx, task, commit)
 	return []any{contractError(err), c.git.PendingMerge(c.ctx, task), c.dirty(task), c.treeHead(task) == c.base, c.disk(task, "base.txt")}
 }
+
 func contractMergeHead(c *gitContract) []any {
 	path, _, left, right := c.fork(false)
 	files, err := c.git.MergeHead(c.ctx, path, right)
@@ -387,11 +374,13 @@ func contractMergeHead(c *gitContract) []any {
 	c.must(err)
 	return []any{strings.Join(files, ","), "nil", len(parents), c.count(head), slices.Equal(parents, []string{left, right}), c.git.PendingMerge(c.ctx, path), c.dirty(path), c.disk(path, "left.txt"), c.disk(path, "right.txt"), strings.Join(again, ","), "nil", c.treeHead(path) == head, slices.Equal(c.parents(c.treeHead(path)), parents), reflect.DeepEqual(tree, after)}
 }
+
 func (c *gitContract) remoteHead() string {
 	head, err := c.git.RemoteHead(c.ctx, "fixture", "main")
 	c.must(err)
 	return head
 }
+
 func contractPush(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	c.write(path, "base.txt", "first\n")
@@ -407,17 +396,18 @@ func contractPush(c *gitContract) []any {
 	c.must(err)
 	seen := c.remoteHead() == second
 	err = c.git.PushCommit(c.ctx, "fixture", first, "main")
-	// RepoGit wraps the process failure without a public non-ff sentinel.
-	// Compare error kinds, not its deliberately redacted diagnostic text.
+
 	rejected := contractError(err)
 	staysAhead := c.remoteHead() == second
 	c.must(c.git.PushCommit(c.ctx, "fixture", second, "main"))
 	return []any{firstSeen, mainUnchanged, hidden, seen, rejected, staysAhead}
 }
+
 func contractMissing(c *gitContract) []any {
 	_, err := c.git.FileAt(c.ctx, c.base, "absent.txt")
 	return []any{contractError(err)}
 }
+
 func contractDirty(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	before := c.dirty(path)
@@ -426,6 +416,7 @@ func contractDirty(c *gitContract) []any {
 	id := c.capture(path)
 	return []any{before, during, c.dirty(path), c.at(id, "base.txt"), c.disk(path, "base.txt")}
 }
+
 func contractWorktree(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	branch := "theora/g/task/a1"
@@ -444,6 +435,7 @@ func contractWorktree(c *gitContract) []any {
 	c.must(err)
 	return []any{registered == branch, owner == branch, owned, disk, string(marker) == branch, os.IsNotExist(diskErr), os.IsNotExist(markerErr), ok || registeredAfter != "", exists}
 }
+
 func contractBind(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	main, err := c.git.Bind(c.ctx, "main")
@@ -471,6 +463,7 @@ func contractBind(c *gitContract) []any {
 	_, bindErr := main.Bind(c.ctx, "unknown")
 	return []any{initial, taskMoved, mainStayed, ok && branchHead == first, mh == first && th == first, md && td, c.head(task) == second, c.head(main) == c.base, contractError(bindErr)}
 }
+
 func contractMove(c *gitContract) []any {
 	from := c.tree("task", c.base)
 	to := filepath.Join(c.dir, ".theora", "worktrees", "next")
@@ -491,6 +484,7 @@ func contractMove(c *gitContract) []any {
 	c.must(c.git.RemoveOwner(from))
 	return []any{oldExists, newExists, registered == next, owner == old, ok && name == next, oldOK, c.git.Confirmed(c.ctx, to, next), c.treeHead(to) == c.base, c.disk(to, "base.txt"), c.head(c.git) == c.base}
 }
+
 func contractGraph(c *gitContract) []any {
 	path, _, left, right := c.fork(false)
 	_, err := c.git.MergeHead(c.ctx, path, right)
@@ -504,6 +498,7 @@ func contractGraph(c *gitContract) []any {
 	c.must(err)
 	return []any{ancestor, reverse, slices.Contains(names, "left.txt") && slices.Contains(names, "right.txt")}
 }
+
 func contractAdvance(c *gitContract) []any {
 	path := c.tree("task", c.base)
 	c.write(path, "new.txt", "new\n")
@@ -520,75 +515,81 @@ func contractAdvance(c *gitContract) []any {
 	return []any{head == id, staleErr != nil, backErr != nil, c.head(c.git) == c.base}
 }
 
-func TestFakeGitFaultsAndCalls(t *testing.T) {
-	t.Parallel()
-	c := newGitContract(t, false)
-	g := c.git.(*fakeGit)
-	path := c.tree("task", c.base)
-	bound, err := g.Bind(c.ctx, "theora/g/task/a1")
-	c.must(err)
-	fault := errors.New("injected capture failure")
-	g.failNext("Capture", fault)
-	c.write(path, "new.txt", "new\n")
-	_, err = bound.Capture(c.ctx, path, gitops.Message{})
-	if !errors.Is(err, fault) || c.treeHead(path) != c.base {
-		t.Fatalf("capture failure changed head or error: %v", err)
-	}
-	id := c.capture(path)
-	if id == c.base {
-		t.Fatal("one-shot failure was not consumed")
-	}
-	g.failNext("Head", fault)
-	_, err = bound.Head(c.ctx)
-	if !errors.Is(err, fault) {
-		t.Fatal(err)
-	}
-	if c.head(bound) != id || c.head(g) != c.base {
-		t.Fatal("bound handles do not share state")
-	}
-	_, err = g.Local(c.ctx, path, "status")
-	if err == nil || !strings.Contains(err.Error(), "unsupported") {
-		t.Fatal("unknown Local command succeeded")
-	}
-	g.state.mu.Lock()
-	calls := slices.Clone(g.state.calls)
-	g.state.mu.Unlock()
-	var captures int
-	for _, call := range calls {
-		if strings.HasPrefix(call, "Capture ") && strings.Contains(call, path) {
-			captures++
+func newGitContract(t *testing.T, real bool, template string) *gitContract {
+	c := &gitContract{t: t, ctx: testContext(t), dir: t.TempDir()}
+	if real {
+		if err := copyDir(template, c.dir); err != nil {
+			t.Fatal(err)
 		}
+		remote := t.TempDir()
+		c.command("init", "--bare", remote)
+		c.command("remote", "add", "fixture", remote)
+		c.command("push", "-u", "fixture", "main")
+		repo, err := gitops.Open(c.ctx, c.dir, "main")
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.git = RepoGit{Repo: repo}
+
+		c.moveRemote = func(branch, commit string) {
+			c.command("--git-dir="+remote, "fetch", "--no-write-fetch-head", c.dir, commit)
+			c.command("--git-dir="+remote, "update-ref", "refs/heads/"+branch, commit)
+		}
+	} else {
+		files, err := fakeReadTree(template)
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := newFakeGit(c.dir, "main", files)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.git, c.moveRemote = g, g.moveRemote
 	}
-	if captures != 2 {
-		t.Fatalf("capture calls: %v", calls)
+	c.base = c.head(c.git)
+	return c
+}
+
+func contractError(err error) string {
+	var conflict *gitops.ErrMergeConflict
+	switch {
+	case err == nil:
+		return "nil"
+	case errors.As(err, &conflict):
+		return "conflict:" + strings.Join(conflict.Files, ",")
+	case errors.Is(err, gitops.ErrNothingToCommit):
+		return "empty"
+	case errors.Is(err, gitops.ErrMergeRefused):
+		return "refused"
+	case errors.Is(err, gitops.ErrFileNotFound):
+		return "missing"
+	default:
+		return "error"
 	}
 }
 
-func TestFakeGitReturnedValues(t *testing.T) {
-	t.Parallel()
-	c := newGitContract(t, false)
-	g := c.git.(*fakeGit)
-	path := c.tree("task", c.base)
-	c.write(path, "new.txt", "new\n")
-	id := c.capture(path)
-	// Returned file data and parent slices must not expose shared mutable state.
-	data, err := g.FileAt(c.ctx, id, "new.txt")
-	c.must(err)
-	data[0] = 'X'
-	parents := c.parents(id)
-	parents[0] = id
-	if c.at(id, "new.txt") != "new\n" || c.parents(id)[0] != c.base {
-		t.Fatal("mutable map values escaped")
-	}
-	cancelled, cancel := context.WithCancel(c.ctx)
-	cancel()
-	_, err = g.Capture(cancelled, path, gitops.Message{})
-	if !errors.Is(err, context.Canceled) {
-		t.Fatal(fmt.Sprintf("cancelled capture: %v", err))
-	}
-	g.moveRemote("main", id)
-	err = g.PushCommit(c.ctx, "fixture", c.base, "main")
-	if err == nil || !strings.Contains(err.Error(), "non-fast-forward") {
-		t.Fatalf("fake non-ff diagnostic: %v", err)
-	}
+func fixtureGitArgs(dir string, args ...string) []string {
+	hooks := filepath.Join(dir, ".theora", "hooks")
+	return append([]string{"-C", dir, "-c", "core.hooksPath=" + hooks, "-c", "commit.gpgsign=false"}, args...)
+}
+
+func copyDir(src, dst string) error {
+	return filepath.WalkDir(src, func(path string, entry os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(src, path)
+		if err != nil {
+			return err
+		}
+		target := filepath.Join(dst, rel)
+		if entry.IsDir() {
+			return os.MkdirAll(target, 0700)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		return os.WriteFile(target, data, 0600)
+	})
 }

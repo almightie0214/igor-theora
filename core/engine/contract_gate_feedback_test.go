@@ -1,0 +1,15 @@
+package engine
+
+import (
+	"strings"
+	"testing"
+)
+
+func summaryOutputID(t *testing.T, text string) string {
+	_, rest, ok := strings.Cut(text, `read_output "`)
+	id, _, ended := strings.Cut(rest, `"`)
+	if !ok || !ended {
+		t.Fatalf("missing gate output id in summary")
+	}
+	return id
+}

@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/gitops"
 )
 
 func projectArguments(a arguments) error {
@@ -37,13 +36,17 @@ func projectCommand(ctx context.Context, a arguments, cwd string, out io.Writer)
 }
 
 func projectAdd(ctx context.Context, a arguments, cwd string, out io.Writer) (int, error) {
+	return projectAddWithGit(ctx, a, cwd, out, inspectProjectGit)
+}
+
+func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writer, inspect func(context.Context, string, string) (projectRepository, []error)) (int, error) {
 	path := filepath.Join(a.project, ".theora", "config", "theora.json")
 	if _, err := os.Lstat(path); err == nil {
 		return 1, errors.New("이미 추가된 프로젝트: config already exists")
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return 1, err
 	}
-	r, failures := gitops.InspectProject(ctx, a.project, a.branch)
+	r, failures := inspect(ctx, a.project, a.branch)
 	if r != nil {
 		failures = append(failures, projectTargetChecks(ctx, r, a)...)
 	}
@@ -62,7 +65,7 @@ func gitExit(err error, code int) bool {
 	return errors.As(err, &status) && status.ExitCode() == code
 }
 
-func projectTargetChecks(ctx context.Context, r *gitops.Repo, a arguments) []error {
+func projectTargetChecks(ctx context.Context, r projectRepository, a arguments) []error {
 	failures := projectFileChecks(a.project)
 	if _, err := os.Lstat(filepath.Join(a.project, ".git")); errors.Is(err, os.ErrNotExist) {
 		return failures
