@@ -1091,6 +1091,7 @@ function paintSettings(data) {
  if(draft)syncRoleCards();
  loadSettingsModels();
  loadBudget();
+ loadMCP();
 }
 async function loadBudget() {
  if(route!=='/settings/budget')return;
@@ -2090,11 +2091,32 @@ function goalDialog(opener) {
  if(!dialog){dialog=document.createElement('dialog');dialog.id='goal-dialog';dialog.innerHTML='<form class="dialog-form"><h2>Goal 추가</h2><p class="dialog-note">Goal JSON을 붙여 넣습니다. design은 Markdown이고 최대 256 KiB입니다.</p><div class="dialog-body"><label>Goal JSON<textarea id="goal-json" rows="16" cols="70" aria-label="Goal JSON"></textarea></label><p id="goal-error" class="error-text" role="alert"></p></div><div class="dialog-actions"><button type="button" data-action="goal-cancel">취소</button><button type="button" class="btn-accent" data-action="goal-submit">추가</button></div></form>';document.body.append(dialog);dialog.addEventListener('close',()=>{const opener=dialog.returnFocus;queueMicrotask(()=>returnFocus(opener));});}
  dialog.returnFocus=opener||document.activeElement;dialog.showModal();
 }
+async function loadMCP() {
+ const section=$('mcp-section');if(!section)return;
+ try {
+  const data=await get('/api/mcp');
+  if(section!==$('mcp-section'))return;
+  section.innerHTML=V.mcpContent(data);
+ }catch(error){if(section===$('mcp-section'))section.innerHTML='<h2>MCP</h2><p class="model-error" role="alert">'+V.esc(error.message)+'</p>';}
+}
+async function mcpAction(action,button) {
+ if(state.writeBusy)return;
+ if(action==='mcp-delete'&&!await askSetting(button))return;
+ const section=$('mcp-section');state.writeBusy=true;button.disabled=true;
+ try {
+  let body={name:button.dataset.name};
+  if(action==='mcp-add')body=button.dataset.preset?{preset:button.dataset.preset,...(button.dataset.preset==='github'?{token:$('mcp-pat').value}:{})}:{name:$('mcp-name').value,command:$('mcp-command').value,url:$('mcp-url').value,token:$('mcp-token').value};
+  await post(action==='mcp-delete'?'/mcp/delete':'/mcp/add',body);
+  await loadMCP();
+  if(section===$('mcp-section')&&$('mcp-notice'))$('mcp-notice').textContent='다음 설계 턴부터 적용됩니다.';
+ }catch(error){if(section===$('mcp-section'))$('mcp-error').textContent=error.message;}
+ finally{state.writeBusy=false;button.disabled=false;}
+}
 function askSetting(button) {
  if($('settings-confirm'))return Promise.resolve(false);
- const remove=button.dataset.action==='judge-delete'||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
+ const remove=['judge-delete','mcp-delete'].includes(button.dataset.action)||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
  const name=button.dataset.name||'Jev 키';
- const note=remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
+ const note=button.dataset.action==='mcp-delete'?`${name} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.`:remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
  const dialog=document.createElement('dialog');dialog.id='settings-confirm';
  dialog.innerHTML=V.dialogShell({title:verb,note,confirm:verb,cancelAction:'settings-confirm-cancel',confirmAction:'settings-confirm-ok'});
  dialog.returnFocus=button;
@@ -2106,6 +2128,7 @@ function askSetting(button) {
 async function writeAction(button) {
  const action=button.dataset.action;
  if(action==='settings-confirm-cancel'||action==='settings-confirm-ok'){$('settings-confirm')?.close(action==='settings-confirm-ok'?'ok':'');return;}
+ if(action.startsWith('mcp-')){await mcpAction(action,button);return;}
  if(action==='settings-retry'){autosave(button.dataset.kind);clearTimeout(state.saveTimer);state.saveTimer=null;await flushSettings();return;}
  if(action==='key-cancel'){$(button.dataset.input).value='';return;}
  if(['provider-disconnect','judge-delete'].includes(action)&&!await askSetting(button))return;

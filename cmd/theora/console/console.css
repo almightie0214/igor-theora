@@ -472,6 +472,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 #content .save-failed :is(input,select,.model-name,.fast-toggle,[data-credits],[data-judge-enabled]){border:1px solid var(--danger)}
 .account-actions .model-error{font-size:12px;color:var(--danger-text);white-space:normal}
 .model-error .small-label{margin-left:8px}
+.mcp-table{overflow:auto}.mcp-table small{display:block;overflow-wrap:anywhere}.mcp-presets{flex-wrap:wrap;margin:12px 0}.mcp-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;margin:12px 0}.mcp-fields label{min-width:0}.mcp-fields input{width:100%}
 .key-actions{display:inline-flex;gap:8px;margin:8px 0}
 .role-grid .settings-section{border:0;border-radius:0;margin:0;padding:24px 0}
 .settings-section .model-name strong{font-size:13px}
