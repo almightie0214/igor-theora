@@ -1,0 +1,39 @@
+## 14. 확인 방법
+
+DESIGN과 코드는 일치해야 한다. 동작을 바꾸는 Task는 해당 장을 같은 Task에서 현재 동작과 이유로 고쳐 쓴다. 확인은 검증하려는 경계에서 수행하고, 실행한 사실·출처·한계와 미확인을 구분한다. 자동 검사의 통과를 실제 사용 환경에서 확인하지 않은 결과로 확대하지 않는다.
+
+### 14.1 계약과 검사 경계
+
+테스트 작성 규칙(계약 단위·세 층·프로세스 예외·ratchet)은 §3.3, 구조·예산·기계 정책은 §3.1·§3.4가 정본이다. 보호하는 외부 관찰 약속과 절 번호는 [TESTS.md](../TESTS.md), 테스트 줄 상한과 프로세스 실행 허용 파일 목록은 `core/policy/tests_test.go`에서 확인한다. 여기서는 그 규칙에 따른 fixture·콘솔·리뷰·운영 확인 경계를 설명한다.
+
+엔진의 일반 fixture는 [fixture_test.go](../../../core/engine/fixture_test.go)의 기록형 가짜 Git과 in-process gate를 사용하고 tick을 직접 부른다. `until`은 tick 뒤 조건을 보고, 아직 아니면 `Deps.AfterWake`의 채널 신호를 기다린다. `waitJobs`는 active job 종료 채널과 background job을 join한다. 시작·스트림 진입/해제·취소·종료를 채널로 동기화하고 주기 폴링·sleep·벽시계의 ‘일어나면 안 됨’ 창을 두지 않는다. 모든 대기는 `t.Deadline()`에서 만든 context 하나를 공유한다. `go test` 기본 timeout은 10분이고 `-timeout=0`이면 deadline이 없으므로 신호 없는 실패를 끊을 시간도 없다. 시간 경계의 제품 동작은 주입한 가짜 시계를 전진시켜 검사한다. 부하로 느린 실행과 신호가 오지 않는 실패를 임의의 짧은 대기 창으로 섞지 않으며, flake를 단언 약화로 숨기지 않는다.
+
+가짜 Git은 모르는 `Local` 호출을 통과시키지 않는다. 받는 형태는 `checkout --detach <commit>`, `rev-parse --verify MERGE_HEAD`, `diff --name-only -z <base> -- theora.budget.json`이며 그 밖은 unsupported 오류다. commit id는 40자 hex다. [TestFakeGitContract](../../../core/engine/fake_git_contract_test.go)는 반환 결과 종류별 시나리오를 가짜와 실제 gitops에 돌려 commit·parent·충돌·CAS 실패·push 거절·파일 없음·빈 후보·dirty 등의 의미를 맞춘다. 일반 엔진 fixture가 실제 Git을 우회 호출해 가짜의 부족함을 가리지 않도록 실제 실행은 이 경계에 모은다. 실제 저장소 template은 해당 테스트의 `t.TempDir()`에 만들고 테스트 수명으로 정리한다.
+
+cmd/theora 공용 fixture의 `configProject`는 설정과 gate 초안만 만들고 `projectStore`는 임시 DB를 더한다. 준비만을 위해 실제 `project add`나 Git·프로젝트 등록 목록을 호출하지 않는다. `TestMain`은 HOME·USERPROFILE만 임시 홈으로 바꾸고 끝에 지우며 TMP·TEMP·TMPDIR은 gate가 준 run 환경을 유지한다. UI 테스트는 실제 운영 포트 `127.0.0.1:7470`을 잡지 않고 주입된 주소·임시 포트를 쓴다. 운영 중인 엔진·콘솔, 실제 DB·자격 파일·사용자 홈·provider·gh를 테스트 준비 자원으로 쓰지 않는다. 네트워크·live·skip의 허용 경계도 §3.3을 따른다.
+
+### 14.2 콘솔 동작과 UI 기준
+
+콘솔 화면 동작은 Node `cmd/theora/*_test.mjs`의 DOM fixture에서 제공되는 실제 화면 모듈을 실행해 검사한다. Go의 `consoleModuleDir`는 embed된 콘솔 자산과 해당 fixture를 임시 디렉터리에 쓰고, `console_browser_test.go`의 `runConsoleBrowser`가 유일한 Node 프로세스 실행 경로다. 예를 들어 `TestConsoleTables`는 `console_table_test.mjs`로 pointer·keyboard 크기 조절, 취소, 최소 폭과 저장값 처리를 검사한다. 실행 제어는 Go의 HTTP 계약과 `console_board_columns_test.mjs`의 실제 이벤트 경로를 함께 본다. Node가 없거나 runner가 실패하면 skip이 아니라 테스트 실패다.
+
+gate의 화면 동작 검사는 이 Node fixture 경계이며 실제 브라우저의 렌더링·스타일·크기·뷰포트 sweep을 전수 검사하지 않는다. [UI 디자인 표준](../ui-design-standard.md)의 모양과 [UI/UX 원칙](../uiux-principles.md)의 동작 기준은 설계·구현·리뷰가 따른다. 리뷰어는 diff에서 기준 위반을 blocking으로 지적할 수 있지만 전수 브라우저 검사를 요구하지 않는다. 리뷰 기준과 절차는 [REVIEW-PROTOCOL §4](../REVIEW-PROTOCOL.md#4-적대적-읽기-diff-전체를-한-줄씩)를 따른다.
+
+제공 정적 파일의 글자를 단언하는 Go 검사는 외부 주소·금지 API·CSP 같은 금지·보안 확인에만 쓴다. HTTP 응답·헤더·거부·저장 결과의 계약 검사는 Go에서 할 수 있지만, JS 이름·마크업 문자열을 화면 동작의 증거로 삼지 않는다. 글자 단언은 같은 동작의 리팩터를 깨뜨리면서 이벤트·요청·상태 적용의 결함은 놓치기 때문이다.
+
+### 14.3 리뷰 전 필수 확인과 근거
+
+설계의 각 확인은 `리뷰 전 필수` 또는 `착륙 뒤 운영 관찰`로 구분하고 담당·환경·관찰할 결과·남길 근거를 적는다. 같은 시점·담당·환경의 항목은 묶어도 된다. 설계 §0에는 결과 판단에 쓰는 확인을, Task에는 구현자가 리뷰 전에 충족할 완료 조건을 둔다. 사후 관찰을 Task의 사전 실행 의무로 쓰지 않는다.
+
+실제 IME·사람의 브라우저 조작처럼 에이전트의 도구·환경 밖인 필수 확인은 등록 전에 사용자와 담당·환경·시점·근거 전달을 결정한다. 미결정이면 먼저 묻는다. 등록 뒤 실행 불가나 시점 모순이 드러나면 `ask_user`로 필요한 결정을 요청한다. 구현자가 필수 항목을 사후 관찰로 옮기거나 완료 조건을 낮추거나 자동 테스트·gate를 동등한 수동 확인으로 바꾸지 않는다. 일반 테스트 실패는 범위 안에서 원인을 고친다.
+
+구현 제출의 `summary`는 리뷰 전 필수 항목마다 수행 결과와 근거 또는 미확인 사유·필요한 결정을 대응시킨다. 실제 명령·수동 절차, 검사한 revision/자산, 환경, exit 상태 또는 수동 관찰, 관련 원문을 남긴다. 후보가 없으면 확인한 base와 변경 자산을 적으며 미래 hash나 수동 확인의 exit code를 만들지 않는다. 실패는 실패, 미실행·중단·출력 유실은 미확인이다. 사유를 적는 것은 면제가 아니다.
+
+원문 대신 reviewer가 허용 도구·경로에서 읽을 수 있는 기록의 정확한 위치·범위를 제시해도 된다. 접근 불가한 `.theora/` 경로·구현자만의 출력 id·사라질 임시 파일이나 필요한 부분이 잘린 출력은 확보한 근거가 아니다. `tests_run`에는 실제 실행한 명령과 결과를 적되 항목별 대응을 `notes`나 `tests_run`만으로 대신하지 않는다. summary는 사실로 승격되지 않는 주장이며 리뷰어가 spec·diff·gate와 대조한다.
+
+기계 gate의 실행·출력은 §6을 따른다. 사람 쪽 gate 증거는 `theora gate --all`을 권하며 첫 줄·끝줄의 `revision`이 리뷰 HEAD와 같고 둘 다 clean이어야 유효하다. `none`·`unknown`·dirty·불일치·누락은 그 HEAD의 통과 증거가 아니다. 엔진 gate는 packet에 기록된 candidate commit과 결과로 대조하며 사람 쪽 revision 줄을 대신 요구하지 않는다. gate 실패·필수 테스트의 부재나 요구를 단언하지 못하는 검사는 blocking이다. 독립 판정과 근거 절차는 [REVIEW-PROTOCOL §2](../REVIEW-PROTOCOL.md#2-기계-검사)를 따른다.
+
+### 14.4 착륙 뒤 운영 관찰
+
+착륙 뒤 관찰은 운영 세션이 새 판본과 실제 사용 환경에서 수행한다. 리뷰 전 필수 확인과 구별해 담당·환경·관찰 항목·미실행 여부를 따로 보고하고 gate 통과로 대체하지 않는다. 콘솔을 바꾼 Goal은 done 뒤 UI를 새 판본으로 바꾸어 headless Chromium/Edge 캡처와 영향 범위의 사용 동작을 확인한다. 필요한 브라우저를 실행할 수 없으면 확인 완료로 쓰거나 조용히 건너뛰지 않고 미확인으로 남긴다. 실제 포인터·터치·IME·보조기기의 확인은 운영자가 맡으며 자동 DOM fixture가 그 결과를 보장하지 않는다.
+
+화면 크기·테마·전달 절차는 [REVIEW-PROTOCOL §8](../REVIEW-PROTOCOL.md#8-콘솔-화면-검수-착륙-뒤-운영자), 일반 사용·상태·사용량·provider 관찰은 [OPERATOR-BRIEF §6](../OPERATOR-BRIEF.md#6-사용-확인과-마무리)에 둔다. 확인한 항목과 확인하지 못한 항목을 나눠 `.theora/evidence/<goal>/`에 남기고 제품 문제는 후속 Goal로 다룬다. 운영 관찰은 이미 통과한 Task gate를 현재 운영 결과로 바꾸는 절차가 아니다.
