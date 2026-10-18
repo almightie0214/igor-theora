@@ -223,7 +223,7 @@ brief — 왜: 밖에서도 휴대폰으로 같은 비서에게 시키고 승인
 - `TestConsoleAssistantAPI` (`cmd/theora`, 실제 UI 핸들러): `/api/assistant`가 대화 id·대기 요청(실행 입력 포함)·차단·되돌릴 턴을 준다. 꺼져 있으면 409.
 - `TestConsoleAssistantDecide` (`cmd/theora`): allow·deny·always(결정 뒤 규칙이 `theora.json`에 한 번), Telegram에서 먼저 결정된 요청은 409이고 규칙 저장 없음, 만료 410, 다른 Origin 403.
 - `TestConsoleAssistantUndo` (`cmd/theora`): undo가 파일을 되돌리고 뒤에 바뀐 파일은 건너뛰어 응답에 있으며, 두 번째는 404.
-- 콘솔 정적 검사(node, 실제 `design.js`): 비서 표시에 대화 목록·초안 패널·등록 버튼이 없고, 승인 카드에 버튼과 실행 입력 `<code>`가 있으며 규칙 없는 요청에는 `항상 허용`이 없고, 차단 원문이 escape된다.
+- 콘솔 Node DOM/API 검사(실제 모듈): 콘솔 검증은 G-210 현행 consoleModuleDir와 Node DOM/API fixture를 재사용해 실제 design.js·console.js·views.js를 실행한다. 기존 console_assistant_test.mjs에서 사용자 조작이 만든 DOM·API 경로/본문·승인/undo/차단 원문 escape를 확인한다. 소스 문자열 단언, Node 부재 skip, t.Helper, 새 프레임워크/패키지를 추가하지 않는다. 기존 API·승인·Origin·파일 보존 검증은 유지한다.
 
 변경 허용 경로: `cmd/theora/console_assistant.go`(새), `cmd/theora/console_assistant_test.go`(새), `cmd/theora/console_assistant_test.mjs`(새), `cmd/theora/console_api.go`, `cmd/theora/console_write.go`, `cmd/theora/console_design.go`, `cmd/theora/console/design.js`, `cmd/theora/console/console.js`, `cmd/theora/console/views.js`, `cmd/theora/console/console.css`, `cmd/theora/console/index.html`.
 touches: `cmd/theora/console_api.go`, `cmd/theora/console_write.go`, `cmd/theora/console/design.js`, `cmd/theora/console/console.js`. deps: `assistant-ask`.
@@ -242,9 +242,9 @@ brief — 왜: 콘솔에서 비서와 길게 말하고, 승인·차단·되돌�
 
 완료 조건 테스트:
 - `TestConsoleAssistantSettings` (`cmd/theora`): 켜기가 기본 규칙 둘로 시작하고, 잘못된 폴더·규칙은 400이며 파일 그대로, 다른 설정 키는 바이트 그대로, 설정 저장이 그 사이 더해진 규칙을 지우지 않고, 샌드박스 모드 저장이 지정 폴더·tmp에 `LabelLow`를, 폴더 삭제와 모드 전환이 빠진 폴더에 `UnlabelLow`를 부르며(가짜 함수, 저장과 레이블 호출이 설정 잠금 안에서 차례로 일어남), 끄기는 `assistant`를 지운다. 엔진 쪽 코드에는 `LabelLow` 호출이 없다(assistant-ask 테스트가 확인). 규칙 추가·삭제가 그 규칙만 바꾼다.
-- 콘솔 정적 검사: 비서 절의 모드 선택·폴더·임계값·규칙 표와 `/settings/assistant`·`/settings/assistant/rule` 사용.
+- 콘솔 Node DOM/API 검사(실제 모듈): 콘솔 검증은 G-210 현행 consoleModuleDir와 Node DOM/API fixture로 실제 console.js·views.js를 실행하고 모드·폴더·임계값·규칙 표 및 사용자 조작이 만든 /settings/assistant·/settings/assistant/rule 요청 경로·본문과 갱신 DOM을 확인한다. cmd/theora/console_assistant_settings_test.mjs를 추가하고 기존 Go 테스트 파일의 TestConsoleAssistantSettingsDOM이 실행하게 하여 지정 go test 범위에 포함한다. 소스 문자열 단언, Node 부재 skip, t.Helper, 새 프레임워크/패키지를 추가하지 않는다. 기존 API·승인·Origin·설정 보존 검증은 유지한다.
 
-변경 허용 경로: `cmd/theora/console_settings.go`, `cmd/theora/console_assistant_settings.go`(새), `cmd/theora/console_assistant_settings_test.go`(새), `cmd/theora/console_write.go`, `cmd/theora/console/console.js`, `cmd/theora/console/views.js`, `cmd/theora/console/console.css`.
+변경 허용 경로: `cmd/theora/console_settings.go`, `cmd/theora/console_assistant_settings.go`(새), `cmd/theora/console_assistant_settings_test.go`(새), `cmd/theora/console_assistant_settings_test.mjs`(새), `cmd/theora/console_write.go`, `cmd/theora/console/console.js`, `cmd/theora/console/views.js`, `cmd/theora/console/console.css`.
 touches: `cmd/theora/console_settings.go`, `cmd/theora/console/console.js`. deps: `assistant-console`(콘솔 스크립트를 같이 고친다).
 
 brief — 왜: 쓰기 범위·샌드박스·규칙을 사용자가 설정값으로 정해야 한다. 무엇을: 설정 화면의 비서 절과 저장, Low 레이블 붙이기·떼기. 어떻게: config의 잠금 안 저장 함수로 `assistant`만 바꾸고, 같은 잠금 안에서 지정 폴더에 레이블을 붙이고 빠진 폴더에서 뗀다.
