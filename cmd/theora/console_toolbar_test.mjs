@@ -1,6 +1,6 @@
 // Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move} from './console_project_route_test.mjs';
+import {document,run,flush,move,V} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
 // The Goal row id is another escaped output path formerly pinned by Go text.
@@ -14,10 +14,11 @@ run(`
  const toolbarFetch=fetch;
  fetch=async(path,options)=>{
   const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});
-  if(url.pathname==='/api/usage')return reply({rows:[],total:{uncached:10,input:20,output:30,runs:2}});
+  if(url.pathname==='/api/usage')return reply({rows:[{id:'sample',uncached:10,input:20,output:30,runs:2,failed:0,responses:3}],total:{uncached:10,input:20,output:30,...(url.searchParams.get('by')==='model'?{responses:3}:{runs:2})}});
   if(url.pathname==='/api/compare')return reply({compares:[]});
   if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[],summary:[],pairs:[],tasks:{done:0,total:0},pairs_total:0});
   if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{},telegram:{}});
+  if(url.pathname==='/api/settings/budget')return reply({limits:{},measured:{}});
   const response=await toolbarFetch(path,options);
   if(url.pathname==='/api/project-board'){
    const data=await response.json();data.execution={A:{contract:1,generation:1,available:true,auto_start:false}};
@@ -114,5 +115,51 @@ await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hi
  assert.ok(painted.every(p=>p.heading!=='역할'||!p.text.includes('goal-only')),'mixed usage classification was painted');
  delete content.innerHTML;
  run('fetch=usageRaceFetch');
+}
+await checkShellRoutes();
+async function checkShellRoutes() {
+ for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}
+ for(const [by,last] of [['goal','run 수'],['stage','run 수'],['model','응답 수']]) {
+  await move('/usage');$('page-tools').querySelector('[data-usage="'+by+'"]').click();await flush();
+  assert.deepEqual($('content').querySelectorAll('.usage-table th').slice(1,5).map(n=>n.textContent),['uncached 입력','전체 입력 (캐시 포함)','출력',last]);
+ }
+ await move('/tasks?view=graph');assert.equal($('search').hidden,false);
+ const summary=$('quota-menu').querySelector('summary'),collapse=$('collapse'),summaryParent=summary.parent,collapseParent=collapse.parent;
+ const summaryIndex=summaryParent.children.indexOf(summary),collapseIndex=collapseParent.children.indexOf(collapse);
+ for(const open of [true,false]){
+  run('document.getElementById("quota-menu").open='+open+';for(const fn of document.getElementById("quota-menu").handlers.toggle||[])fn()');await flush();await run('quotas()');
+  assert.equal(run('state.quotaOpen'),open);
+  assert.equal($('quota-menu').querySelector('summary'),summary);assert.equal(summary.parent,summaryParent);assert.equal(summaryParent.children.indexOf(summary),summaryIndex);
+  assert.equal($('collapse'),collapse);assert.equal(collapse.parent,collapseParent);assert.equal(collapseParent.children.indexOf(collapse),collapseIndex);
+ }
+ run(`const shellFetch=fetch;let settingsReads=0,budgetReads=0,settingsRelease,budgetRelease;fetch=async(path,options)=>{
+  const url=new URL(path,location);
+  if(url.pathname==='/api/settings'){settingsReads++;if(settingsRelease===null)await new Promise(r=>settingsRelease=r);}
+  if(url.pathname==='/api/settings/budget'){budgetReads++;if(budgetRelease===null)await new Promise(r=>budgetRelease=r);}
+  return shellFetch(path,options);
+ };`);
+ await move('/settings/accounts');assert.equal(run('settingsReads'),1);assert.equal(run('budgetReads'),0);
+ await move('/settings/notify');assert.equal(run('settingsReads'),1);assert.equal(run('budgetReads'),0);
+ await move('/tasks');await move('/settings/accounts');assert.equal(run('settingsReads'),2);
+ await move('/tasks');run('settingsRelease=null');const late=run("navigate('/settings/accounts')");await flush();
+ await move('/tasks');const board=$('board');run('settingsRelease()');await late;await flush();assert.equal($('board'),board);assert.equal(document.querySelector('.settings-layout'),null);
+ await move('/settings/accounts');run('budgetRelease=null');await move('/settings/budget');assert.equal(run('budgetReads'),1);
+ const old=document.querySelector('.budget-card');let writes=0;Object.defineProperty(old,'outerHTML',{set(){writes++;}});
+ await move('/settings/accounts');await move('/settings/budget');assert.equal(run('budgetReads'),2);
+ assert.notEqual(document.querySelector('.budget-card'),old);
+ run('budgetRelease()');await flush();assert.equal(writes,0,'late budget response painted an obsolete card');
+ run('fetch=shellFetch');
+ const root=document.createElement('div'),roles=Object.fromEntries(['implementer','reviewer','maestro','briefer','designer','curator','retro'].map(k=>[k,[]]));
+ root.innerHTML=V.settings({accounts:[],roles,models:{},roles_inherited:{maestro:'implementer',briefer:'maestro',designer:'maestro'}},'roles');
+ for(const [role,parent] of [['maestro','구현자'],['briefer','조율자'],['designer','조율자']])assert.equal(root.querySelector('[data-role="'+role+'"] .role-inherited').textContent,parent+' 설정을 따름');
+ const hostile='\"<img src=x onerror=bad()> javascript:bad() &',q={key:hostile,provider:'codex',name:hostile+' name',rank:1,connected:false,windows:[]};
+ root.innerHTML=V.quotaDetails(q,hostile);
+ const choices=[{key:'first',provider:'codex',connected:true,state:'idle'},{key:'active',provider:'codex',connected:true,state:'active'}];
+ for(const [choice,key] of [['first','first'],['active','active'],['codex','active'],['missing','first']])assert.equal(V.quotaChoice(choices,choice).key,key);
+ assert.equal(V.quotaChoice([{...choices[0],connected:false}], 'codex').key,'first');assert.equal(V.quotaChoice([], 'missing'),undefined);
+ const account=root.querySelector('[data-quota]');assert.equal(account.dataset.quota,hostile);assert.ok(account.textContent.includes(hostile));
+ assert.equal(account.getAttribute('role'),'button');assert.equal(account.getAttribute('tabindex'),'0');assert.equal(account.getAttribute('aria-pressed'),'true');assert.equal(account.querySelector('img,[onerror]'),null);
+ assert.deepEqual(account.querySelectorAll('a').map(a=>a.getAttribute('href')),['/settings/accounts']);
+ console.log('PASS home/usage-view, usage column order/model responses, graph search, quota summary/collapse identity; settings entry/submenu/late response, budget only on tab and late card ignored');
 }
 console.log('PASS page toolbar: actual route rendering, left/right controls on five screens, hidden design/settings/report, plain board/done titles, selected-project name only in option text, auto-start title, refresh and route round-trip');

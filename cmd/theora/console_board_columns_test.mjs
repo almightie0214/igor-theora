@@ -1,6 +1,6 @@
 // Shipped controller and views in the isolated DOM/API fixture; not a layout check.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,rows,goals,V} from './console_project_route_test.mjs';
+import {document,run,flush,move,rows,goals,V,executionControls,dispatch} from './console_project_route_test.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{contract:1,generation:1000,available:true}};
 rows.splice(0,rows.length,...['running','ready','pending','blocked','done'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status,stage:status==='running'?'implement':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
@@ -88,4 +88,30 @@ assert.equal($('.done-table td[data-col="id"]').textContent,'T-530');assert.equa
 const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],execution:null},rows,{mode:'stopped'},'stopped');
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
+// Contract 0 remains live: held progress, until labels/state and scope classes.
+{
+ const root=document.createElement('div'),base={...rows[0],project:'A',execution:null,execution_control:null,status:'running',stage:'',readonly:false};
+ for(const [mode,engine,scope,stage,held,label] of [
+  ['stopped','running',[],'',true,'여기까지 실행'],['running','stopped',[],'implement',true,'여기까지 실행'],
+  ['running','running',[],'implement',false,'여기까지만 실행'],['draining','running',[],'implement',false,'여기까지 실행'],
+  ['until','running',['g/running'],'',false,'여기까지만 실행'],['until','running',[],'',true,'여기까지로 변경'],
+  ['until','running',[],'gate',false,'여기까지로 변경'],['until','running',[],'merge',false,'여기까지로 변경']]) {
+  const t={...base,stage},control={mode,scope,target:scope.length?'g/running':''};root.innerHTML='<table><tbody><tr>'+V.taskRow(t,[t],control,engine)+'</tr></tbody></table>';
+  assert.equal(root.querySelector('[data-col="stage"]').textContent.includes('멈춤 · 시작하면 이어 감'),held);
+  const button=root.querySelector('[data-action="run-until"]');assert.equal(button.getAttribute('aria-label'),label);assert.equal(button.textContent,label);
+  assert.equal(button.getAttribute('aria-pressed'),String(scope.length>0));
+  assert.match(button.getAttribute('title'),scope.length?/여기까지 실행 중/:label==='여기까지로 변경'?/실행 범위를.*변경/:/실행/);
+ }
+ for(const t of [{...base,status:'done'},{...base,status:'blocked',blocked_reason:'closed: finished'}])for(const html of [V.taskRow(t,[t]),V.goalTaskRow(t,[t])]){root.innerHTML=html;assert.equal(root.querySelector('[data-action="run-until"]'),null);}
+ for(const t of rows){delete t.execution;delete t.execution_control;}
+ executionControls.A=null;
+ await move('/tasks?project=A&view=status');
+ run('state.snapshot.execution=null;state.snapshot.control={mode:"until",scope:["g/running","g/ready"],target:"g/ready"};paintScope();');
+ const scoped=all('#board tr.in-scope').map(r=>r.dataset.task);
+ assert.deepEqual(new Set(scoped),new Set(['A/g/running','A/g/ready']));
+ const until=$('#board tr[data-task="A/g/ready"] [data-action="run-until"]');
+ dispatch('pointerover',{target:until});assert.deepEqual(new Set(all('#board tr.scope-preview').map(r=>r.dataset.task)),new Set(['A/g/running','A/g/ready']));
+ dispatch('pointerout',{target:until});assert.equal(all('#board tr.scope-preview').length,0);
+}
+console.log('PASS contract 0 held/active stage hints, stopped/off/running/draining/until labels/title/pressed, ended tasks omit until, actual board in-scope rows');
 console.log('PASS board columns: real console.js status/Goal/done headers; separate ID/title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons in tables/toolbar/graph, text in detail; contract 0 until action cell; project search');

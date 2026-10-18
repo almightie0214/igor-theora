@@ -21,7 +21,7 @@ run(`
  window.open=()=>null;
  fetch=async(path,options={})=>{
   if(options.method==='POST')path=path.split('?')[0];
-  toastCalls.push([path,options.method||'GET']);
+  toastCalls.push([path,options.method||'GET',options.body]);
   if(toastFaults.has(path))return toastFaults.get(path)(path,options);
   const data=options.method==='POST'?toastPost:path==='/api/snapshot'?toastData.snapshot:path==='/api/settings'?toastData.settings:null;
   if(data!==null)return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)};
@@ -140,6 +140,51 @@ assert.equal(run('state.enginePending'),null);
 const hb=button('run-halt');await run(`writeAction(document.querySelector('button[data-action="run-halt"]'))`);
 await advance(60000);assert.match(keyed('engine').textContent,/긴급종료가 아직 끝나지 않았습니다 \(자식 pid 0\)/);hb.remove();clear();
 console.log('PASS 30s/60s engine timeout, next control closes engine only; halt click remains blocked');
+
+// Quota failure must not end a refresh round while another panel is pending.
+await move('/tasks');clear();
+{
+ const reads=[];let active=0,max=0;
+ faults.set('/api/projects',async()=>{const read=deferred();reads.push(read);max=Math.max(max,++active);try{return await read.promise;}finally{active--;}});
+ faults.set('/api/quotas',()=>bad('quota failed early'));
+ const before=calls.length,first=run('refresh()');await flush();
+ const second=run('refresh()'),third=run('refresh()');await flush();assert.equal(reads.length,1);assert.equal(active,1);
+ reads[0].resolve(response({projects:run('state.projects')}));await flush();assert.equal(reads.length,2);assert.equal(active,1);
+ reads[1].resolve(response({projects:run('state.projects')}));await Promise.all([first,second,third]);
+ assert.equal(max,1);assert.equal(reads.length,2);assert.ok(!calls.slice(before).some(([p])=>p==='/api/snapshot'));
+ faults.delete('/api/projects');faults.delete('/api/quotas');await run('refresh()');clear();
+}
+// Contract 0 run-toggle is last in every mode; hold uses the real bound handlers.
+{
+ const prior=run('state.snapshot');
+ for(const mode of ['stopped','running','until','draining']){
+  run('clearEngineWait();state.snapshot={...state.snapshot,execution:null,engine:{...state.snapshot.engine,state:"running"},control:{mode:'+JSON.stringify(mode)+',scope:[],target:"g/t"}};header(state.snapshot)');
+  assert.ok($('engine-actions').children.at(-1).classList.contains('run-toggle'),mode);
+ }
+ run('state.snapshot.control.mode="running";header(state.snapshot)');
+ const halt=$('engine-actions').querySelector('[data-action="run-halt"]');
+ assert.equal(halt.getAttribute('aria-label'),'긴급종료 (길게 누르기)');
+ const fire=(type,event={})=>{for(const fn of halt.handlers[type]||[])fn({button:0,preventDefault(){},...event});};
+ const halts=()=>calls.filter(([p,m])=>p==='/run/control'&&m==='POST').length,before=halts();
+ fire('pointerdown');await advance(599);fire('pointerup');await advance(1);assert.equal(halts(),before);
+ fire('pointerdown');await advance(599);
+ run('state.snapshot.control.mode="until";header(state.snapshot)');
+ assert.equal($('engine-actions').querySelector('[data-action="run-halt"]'),halt,'header replaced a held button');
+ assert.ok(halt.classList.contains('holding'));await advance(1);assert.equal(halts(),before+1);
+ assert.equal($('engine-actions').querySelector('button').getAttribute('aria-busy'),'true');
+ assert.equal(JSON.parse(calls.findLast(([p,m])=>p==='/run/control'&&m==='POST')[2]).action,'halt');
+ await advance(600);assert.equal(halts(),before+1,'hold sent twice');
+ run('clearEngineWait()');run('state.snapshot='+JSON.stringify(prior)+';header(state.snapshot)');clear();
+}
+for(const [kind,title,want] of [
+ ['structure','📐 구조 검토','구조 검토'],['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','🧭 설계자 결정','설계자 결정'],
+ ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
+ ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
+ run('paintInbox({inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+',tasks:[]})');
+ assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
+ if(kind==='structure')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'구조 검토');
+}
+console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; contract 0 toggle order, 599ms release/600ms single halt and held node identity; inbox generated/user emoji titles and structure kind');
 
 // Restart is now observed from SSE and revision, never a header action.
 data.snapshot.engine.next_ready=true;await run('refreshOnce()');

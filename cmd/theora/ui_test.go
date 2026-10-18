@@ -72,12 +72,7 @@ func TestUIServesStatusLogAndRunState(t *testing.T) {
 	check := func(method, path string, code int, want string) string {
 		return checkUIResponse(t, server, method, path, code, want)
 	}
-	page := check("GET", "/", 200, "<title>Theora · 로컬 콘솔</title>")
-	for _, asset := range []string{"/static/console.css", "/static/console.js"} {
-		if !strings.Contains(page, asset) {
-			t.Fatalf("page lacks %s", asset)
-		}
-	}
+	check("GET", "/", 200, "<title>Theora · 로컬 콘솔</title>")
 	for _, goal := range []string{"", "g"} {
 		t.Run("tables/"+goal, func(t *testing.T) {
 			var want bytes.Buffer

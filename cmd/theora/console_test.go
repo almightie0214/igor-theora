@@ -147,16 +147,6 @@ func TestConsoleUsageUncachedFirst(t *testing.T) {
 			t.Fatal(data)
 		}
 	}
-	data, err := consoleFiles.ReadFile("console/views.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	requireConsoleSequence(t, string(data),
-		"export function usageSummary(totals)",
-		"[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']]",
-		"export function usage(data,goals=[],by='goal')",
-		"const model='responses' in data.total;",
-		"[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수']]")
 }
 
 func TestConsoleQuotasReadStoreOnly(t *testing.T) {
