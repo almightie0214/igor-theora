@@ -53,6 +53,24 @@ func TestAssistantMCPAll(t *testing.T) {
 	checkAssistantMCPSends(t, s, entry, calls)
 }
 
+func TestAssistantMCPAnnotationAmbiguity(t *testing.T) {
+	t.Parallel()
+	server := MCPServer{Tools: []string{"listed"}}
+	for _, raw := range []string{`{"title":"label"}`, `{"destructiveHint":false}`, `{"readOnlyHint":false}`} {
+		var annotation mcp.ToolAnnotations
+		if err := json.Unmarshal([]byte(raw), &annotation); err != nil {
+			t.Fatal(err)
+		}
+		tool := &mcp.Tool{Name: "listed", Annotations: &annotation}
+		if mcpReadOnly(server, tool) {
+			t.Fatal("ambiguous or explicit write hint bypassed approval", raw)
+		}
+	}
+	if !mcpReadOnly(server, &mcp.Tool{Name: "listed"}) {
+		t.Fatal("absent annotations lost the user's read declaration")
+	}
+}
+
 func checkAssistantMCPSends(t *testing.T, s *MCPSession, entry MCPServer, calls chan string) {
 	l := newAssistantLoop(t, t.TempDir())
 	l.spec.MCP = s
@@ -269,17 +287,7 @@ func TestAssistantRunSandbox(t *testing.T) {
 	// A fake theora executable is cmd, not a PATH lookup.
 	l.spec.Assistant.Executable = filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe")
 	assistantTool(t, l, "run", map[string]any{"argv": []string{"theora", "/c", "echo THEORA-ENGINE"}, "outside": true}, "THEORA-ENGINE")
-	assistantTool(t, l, "run", map[string]any{"argv": []string{"cmd", "/c", "echo %TEMP%"}}, "[exit 0]")
-	if low, err := gate.IsLowLabeled(l.spec.Assistant.TmpDir); low || err == nil {
-		t.Fatal("engine created tmp", low, err)
-	}
-	if err := os.Mkdir(l.spec.Assistant.TmpDir, 0700); err != nil {
-		t.Fatal(err)
-	}
-	if err := gate.LabelLow(l.spec.Assistant.TmpDir); err != nil {
-		t.Fatal(err)
-	}
-	assistantTool(t, l, "run", map[string]any{"argv": []string{"cmd", "/c", "echo %TEMP%"}}, l.spec.Assistant.TmpDir)
+	checkAssistantTemp(t, l)
 	for _, tc := range []struct {
 		dir string
 		low bool
@@ -287,6 +295,47 @@ func TestAssistantRunSandbox(t *testing.T) {
 		low, err := gate.IsLowLabeled(tc.dir)
 		if err != nil || low != tc.low {
 			t.Fatal("label changed", tc, low, err)
+		}
+	}
+}
+
+func checkAssistantTemp(t *testing.T, l *loop) {
+	assistantTempEnv(t, l, false)
+	if low, err := gate.IsLowLabeled(l.spec.Assistant.TmpDir); low || err == nil {
+		t.Fatal("engine created tmp", low, err)
+	}
+	if err := os.Mkdir(l.spec.Assistant.TmpDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The parent is Low; explicitly remove any inherited label in the fixture.
+	if err := gate.UnlabelLow(l.spec.Assistant.TmpDir); err != nil {
+		t.Fatal(err)
+	}
+	if low, err := gate.IsLowLabeled(l.spec.Assistant.TmpDir); err != nil || low {
+		t.Fatal("tmp should start unlabeled", low, err)
+	}
+	assistantTempEnv(t, l, false)
+	if low, err := gate.IsLowLabeled(l.spec.Assistant.TmpDir); err != nil || low {
+		t.Fatal("tmp should stay unlabeled", low, err)
+	}
+	if err := gate.LabelLow(l.spec.Assistant.TmpDir); err != nil {
+		t.Fatal(err)
+	}
+	assistantTempEnv(t, l, true)
+}
+
+func assistantTempEnv(t *testing.T, l *loop, want bool) {
+	out := assistantTool(t, l, "run", map[string]any{"argv": []string{"cmd", "/c", "echo TMP=%TMP%&echo TEMP=%TEMP%"}}, "[exit 0]")
+	dir := l.spec.Assistant.TmpDir
+	if !want {
+		if strings.Contains(strings.ToLower(out), strings.ToLower(dir)) {
+			t.Fatal("unlabeled tmp passed to command", out)
+		}
+		return
+	}
+	for _, name := range []string{"TMP", "TEMP"} {
+		if !strings.Contains(out, name+"="+dir) {
+			t.Fatal("Low tmp missing from environment", name, out)
 		}
 	}
 }

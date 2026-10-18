@@ -173,6 +173,11 @@ func (s *MCPSession) mcpMetadataSecret(value any) bool {
 	return false
 }
 
+// The SDK's plain bool merges an omitted readOnlyHint with explicit false.
+// With any annotations present, keep that ambiguity on the approval side: a
+// title or destructiveHint:false (additive writes) is not itself a read claim.
+// Falling back to tools here could silently allow an explicit write declaration.
+// Only absent annotations use the user's tools list; a true read hint wins.
 func mcpReadOnly(server MCPServer, tool *mcp.Tool) bool {
 	if tool.Annotations != nil {
 		return tool.Annotations.ReadOnlyHint
