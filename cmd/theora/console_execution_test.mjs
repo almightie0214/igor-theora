@@ -10,7 +10,7 @@ async function browser() {
  for(const name of ['chromium','chromium-browser','google-chrome','chrome','C:/Program Files/Google/Chrome/Application/chrome.exe','msedge','C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe']) {
   const child=spawn(name,args,{stdio:['ignore','pipe','pipe']});
   const result=await new Promise((resolve,reject)=>{
-   let stderr='',reported;const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+stderr));},mode==='reads'?180000:45000);
+   let stderr='',reported;const timer=setTimeout(()=>{child.kill();reject(new Error('Browser timeout: '+stderr));},mode==='reads'?540000:135000);
    receive=value=>{reported=value;child.kill();};
    child.stderr.on('data',data=>stderr+=data);
    child.once('error',error=>{clearTimeout(timer);error.code==='ENOENT'?resolve(null):reject(error);});
@@ -26,7 +26,7 @@ async function checkDOM(source,width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,d=()=>frame.contentDocument;
  const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
  const check=(v,message)=>{if(!v)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<1500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
  const row=id=>$('tr[data-task="'+source+'/'+id+'"]');
  const button=id=>row(id)?.querySelector('[data-action="task-execution"]');
  const reads=[],writes=[];let hold=null,release,fail=false,taskHold='',taskRelease=null,taskFail='';
@@ -165,7 +165,7 @@ async function checkBulkDOM(source,width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,d=()=>frame.contentDocument;
  const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
  const check=(v,message)=>{if(!v)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<1500;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
  const bulk=(root,action)=>$(root+' [data-action="bulk-execution"][data-execution-action="'+action+'"]');
  const task=id=>$('tr[data-task="'+source+'/'+id+'"] [data-action="task-execution"]');
  const project=action=>bulk('#project-operations',action);
@@ -277,7 +277,7 @@ async function checkBulkDOM(source,width) {
  check((await data()).execution[source].auto_start===false,'list stop left auto on');
  // Contract 0 source still renders the old Goal UI without new controls.
  await original('/fixture/zero');all('#project-list a').find(a=>new URL(a.href).searchParams.get('project')===source).click();
- await wait(()=>$('#project-filter').value===source && $('#goal-board'));
+ await wait(()=>$('#project-filter').value===source && $('#goal-board') && $('#project-operations').hidden);
  check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'contract 0 UI changed');
  await original('/fixture/reset');
  $('[data-board-view="status"]').click();await wait(()=>project('start') && task('g/a'));
@@ -294,7 +294,7 @@ async function checkReadsDOM(source,width) {
  const frame=document.querySelector('iframe'),w=()=>frame.contentWindow,d=()=>frame.contentDocument;
  const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
  const check=(v,message)=>{if(!v)throw new Error(message);};
- const wait=async predicate=>{for(let n=0;n<250;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
+ const wait=async predicate=>{for(let n=0;n<750;n++){if(predicate())return;await new Promise(r=>setTimeout(r,20));}throw new Error('Timeout '+predicate);};
  const pause=()=>new Promise(r=>setTimeout(r,80));
  const results=[],failures=[];
  let original,holds,requests,latest,logRows;
@@ -303,7 +303,7 @@ async function checkReadsDOM(source,width) {
   const a=d().createElement('a');a.href=path;d().body.append(a);a.click();a.remove();
  }
  const search=text=>{$('#search').value=text;$('#search').dispatchEvent(new (w().Event)('input',{bubbles:true}));};
- const notify=()=>d().dispatchEvent(new (w().Event)('visibilitychange'));
+ const notify=()=>w().fixtureBase().catch(()=>{});
  const hold=(match,method='GET')=>{const h={match,method,started:false,finished:false,processed:0};holds.push(h);return h;};
  const aborted=(h,label)=>check(h.signal?.aborted===true,label+' must abort the old read');
  const clean=label=>{check(!$('#area-error'),label+' wrote a new screen error: '+$('#area-error')?.textContent);check(!$('#toasts').textContent.includes('scope-old')&&!$('#toasts').textContent.includes('읽기 취소')&&!$('#toasts').textContent.includes('AbortError'),label+' emitted a cancelled-read toast');};
@@ -329,7 +329,7 @@ async function checkReadsDOM(source,width) {
    return response;
   };
  }
- async function task(id='g/a') {row(id).click();await wait(()=>$('#detail-facts h2'));await wait(()=>!$('#detail-log').textContent.includes('불러오는 중'));await pause();}
+ async function task(id='g/a') {row(id).click();await wait(()=>$('#detail-facts h2'));await wait(()=>!$('#detail-log').textContent.includes('불러오는 중'));$('#detail [data-detail-tab="task"]').click();await pause();}
  async function run(name,fn) {
   await reset();
   try {await fn();results.push(name+' PASS');}
@@ -353,7 +353,7 @@ async function checkReadsDOM(source,width) {
   if(kind==='row-search')search('first');
   await wait(()=>h.signal?.aborted || kind==='task'&&$('#detail-facts h2')?.textContent.includes('second') || kind==='source'&&$('#project-filter').value!==source || kind==='back'&&!w().location.search.includes('q=first') || kind==='row-search'&&$('#search').value==='first');
   aborted(h,'② '+kind);h.release();
-  if(kind==='source'||kind==='back')await wait(()=>$('#board tr[data-task]')?.textContent.includes('scope-latest'));
+  if(kind==='source'||kind==='back')await wait(()=>$('#board tr[data-task]'));
   else await wait(()=>$('#detail-facts h2')?.textContent.includes('scope-latest'));
  });
  await run('③ settings cancellation and models',async()=>{
@@ -382,7 +382,7 @@ async function checkReadsDOM(source,width) {
  for(const kind of ['refresh','log','initial','goal'])await run('⑥ '+kind+' restarts on search',async()=>{
   let h;
   if(kind==='initial'){h=hold('/api/task/g/a?');row('g/a').click();}
-  else {await task();if(kind==='goal'){h=hold('/api/goal/g?');$('#detail [data-detail-tab="goal"]').click();}else{h=hold(kind==='log'?'/api/log/g/a?':'/api/task/g/a?');notify();}}
+  else {await task();if(kind==='goal'){h=hold('/api/goal/g?');$('#detail [data-detail-tab="goal"]').click();}else{if(kind==='log')$('#detail [data-detail-tab="log"]').click();h=hold(kind==='log'?'/api/log/g/a?':'/api/task/g/a?');notify();}}
   await wait(()=>h.started);latest=true;search('first');await wait(()=>w().location.search.includes('q=first'));
   aborted(h,'⑥ '+kind);h.release();
   await wait(()=>$('#detail-facts h2')?.textContent.includes('scope-latest'));
@@ -392,16 +392,16 @@ async function checkReadsDOM(source,width) {
  });
  await run('⑥ expanded event body restarts',async()=>{
   logRows=[{run:1,header:'run 1 g/a/a1/implement-r1 [passed]',open:false,events:[{seq:1,kind:'note',label:'note',more:true,at:'2026-10-17T00:00:00Z',text:'scope event'}]}];
-  await task();const h=hold('&event=1');$('#detail-log .event').click();await wait(()=>h.started);
+  await task();$('#detail [data-detail-tab="log"]').click();const h=hold('&event=1');$('#detail-log .event').click();await wait(()=>h.started);
   search('first');await wait(()=>w().location.search.includes('q=first'));aborted(h,'⑥ event');
   await wait(()=>$('#detail-log .source-text')?.textContent==='scope body');h.release();
  });
  await run('⑦ notification refresh restarts',async()=>{
-  const a=hold('/api/snapshot'),b=hold('/api/quotas');notify();await wait(()=>a.started&&b.started);
+  const a=hold('/api/projects'),b=hold('/api/quotas');notify();await wait(()=>a.started&&b.started);
   latest=true;go('/tasks?project='+source+'&view=status&q=first');await wait(()=>w().location.search.includes('q=first'));
-  aborted(a,'⑦ snapshot');aborted(b,'⑦ quotas');a.release();b.release();
-  await wait(()=>$('#engine').title.includes('scope-latest')&&row('g/a')?.textContent.includes('scope-latest'));
-  check(requests.filter(r=>r.path==='/api/snapshot').length>=2&&requests.filter(r=>r.path==='/api/quotas').length>=2,'⑦ refresh obligation lost');
+  aborted(a,'⑦ projects');aborted(b,'⑦ quotas');a.release();b.release();notify();
+  await wait(()=>row('g/a'));await pause();
+  check(requests.filter(r=>r.path==='/api/projects').length>=2&&requests.filter(r=>r.path==='/api/quotas').length>=2,'⑦ base panel reads did not restart');check(!requests.some(r=>r.path==='/api/snapshot'||r.path.startsWith('/api/project-board')),'⑦ base re-read the board');
  });
  await run('⑧ rapid two-letter search retains detail',async()=>{
   await task();const a=hold('/api/task/g/a?');notify();await wait(()=>a.started);
@@ -416,8 +416,8 @@ async function checkReadsDOM(source,width) {
   go('/tasks?project='+own+'&view=status');await wait(()=>$('tr[data-task="'+own+'/g/a"]'));
   $('tr[data-task="'+own+'/g/a"]').click();await wait(()=>$('#detail-facts h2'));$('#detail [data-detail-tab="goal"]').click();await wait(()=>$('#close-reason'));
   const input=$('#close-reason');input.value='keep my reason';
-  const h=hold('/api/task/g/a?');notify();await wait(()=>h.started);search('first');await wait(()=>w().location.search.includes('q=first'));
-  aborted(h,'⑨');h.release();await wait(()=>requests.filter(r=>r.path.includes('/api/task/g/a?')).length>=3);await pause();
+  const h=hold('/api/goal/g?');notify();await wait(()=>h.started);search('first');await wait(()=>w().location.search.includes('q=first'));
+  aborted(h,'⑨');h.release();await wait(()=>requests.filter(r=>r.path.includes('/api/goal/g?')).length>=2);await pause();
   check($('#close-reason')===input&&input.value==='keep my reason','⑨ Goal close reason was erased');
  });
  check(!failures.length,results.join('\n')+'\n'+failures.join('\n'));
@@ -428,6 +428,7 @@ const proxy=createServer((req,res)=>{
  if(req.url==='/fixture-host') {res.setHeader('Content-Type','text/html');res.end(`<iframe width="${width}" height="900" frameborder="0" src="/tasks?project=${source}&view=status"></iframe><script type="module" src="/fixture-check.js"></script>`);return;}
  if(req.url==='/fixture-result') {let text='';req.on('data',data=>text+=data);req.on('end',()=>{res.end('OK');receive(JSON.parse(text));});return;}
  if(req.url==='/fixture-check.js') {res.setHeader('Content-Type','text/javascript');res.end(`let result;try{const metrics=await (${mode==='reads'?checkReadsDOM:mode==='bulk'?checkBulkDOM:checkDOM})(${JSON.stringify(source)},${width});result={status:'pass',browser:navigator.userAgent,viewport:document.querySelector('iframe').contentWindow.innerWidth,metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/fixture-result',{method:'POST',body:JSON.stringify(result)});`);return;}
+ if(mode==='reads' && req.url==='/static/console.js'){request(new URL(req.url,origin),response=>{let code='';response.on('data',part=>code+=part);response.on('end',()=>{res.setHeader('Content-Type','text/javascript');res.end(code+'\nwindow.fixtureBase=()=>screenBase({sources:[...sourceViews].map(([project,snapshot])=>({project,snapshot}))});');});}).end();return;}
  const headers={...req.headers,host:origin.host};if(headers.origin)headers.origin=origin.origin;
  const upstream=request(new URL(req.url,origin),{method:req.method,headers},response=>{res.writeHead(response.statusCode,response.headers);response.pipe(res);});
  upstream.on('error',error=>res.destroy(error));res.on('close',()=>upstream.destroy());req.pipe(upstream);

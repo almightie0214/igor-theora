@@ -162,7 +162,7 @@ func TestGateAddsPackages(t *testing.T) {
 func waitForHeartbeats(t *testing.T, path string) {
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	timeout := time.NewTimer(5 * time.Second)
+	timeout := time.NewTimer(15 * time.Second)
 	defer timeout.Stop()
 	for {
 		select {

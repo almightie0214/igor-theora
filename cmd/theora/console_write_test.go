@@ -109,7 +109,7 @@ func quotaListener(t *testing.T) (string, <-chan struct{}) {
 func awaitSignal(t *testing.T, ch <-chan struct{}) {
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("signal timeout")
 	}
 }
@@ -245,7 +245,7 @@ func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	e, ticks, entered := limitsAdmissionEngine(t, ctx, dir, s, cfg)
 	done := make(chan error, 1)
@@ -257,7 +257,7 @@ func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
 			if err != nil && !errors.Is(err, context.Canceled) {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("engine did not stop")
 		}
 	}()

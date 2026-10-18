@@ -70,8 +70,8 @@ func TestConsoleDesignReading(t *testing.T) {
 	}
 	apply := consoleTextSection(t, d, "function applyReading()", "function watchReading(")
 	requireConsoleText(t, apply, "restoreReading(readingThread,reading)", "next.bottom=reading.bottom", "readingApplied=readingThread.scrollTop")
-	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
-	requireConsoleSequence(t, load, "progress.get(id)!==p", "changeReading(()=>{", "progressActivity(p,run.events)", "p.after=Math.max(p.after,drawLogRun(", "paintProgress(p)")
+	load := consoleTextSection(t, d, "function loadProgress(", "function progressClocks(")
+	requireConsoleSequence(t, load, "progress.get(id)===p", "changeReading(()=>{", "progressActivity(p,events)", "p.after=Math.max(p.after,drawLogRun(", "paintProgress(p)")
 	if strings.Count(d, "thread.scrollTop=") != 1 {
 		t.Fatal("external scroll is not owned by one correction")
 	}
@@ -80,7 +80,7 @@ func TestConsoleDesignReading(t *testing.T) {
 	ctx := consoleTextSection(t, d, "function paintContext()", "function toggleDraft(")
 	requireConsoleText(t, ctx, "settings?.roles.designer?.[0]", "selected.slice(0,colon)+'/'+selected.slice(colon+1)", "choice!==c.context_model", "다음 요청에서 확인", "c.context_turn", "c.context_model", "c?.context_used", "c?.context_window", "마지막 완료 요청")
 	requireConsoleText(t, d, "측정값 없음", "창 크기 미확인", "if(!window)", "used/window*100")
-	send := consoleTextSection(t, d, "async function send()", "return {draw}")
+	send := consoleTextSection(t, d, "async function send()", "return {draw,")
 	if strings.Contains(send, "scrollTop") {
 		t.Fatal("send forces a scroll jump")
 	}
@@ -99,10 +99,10 @@ func TestConsoleDesignReadingRoleChanges(t *testing.T) {
 func TestConsoleDesignProgressFinish(t *testing.T) {
 	d := mustConsoleAsset(t, "design.js")
 	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
-	requireConsoleText(t, mount, "if((p.pending&&!pending)||t.stopping)p.final=true", "slot.replaceWith(p.node)", "if(pending||p.final||(!p.loaded&&p.runID))loadProgress(t.id,p)")
-	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
-	requireConsoleSequence(t, load, "for(const run of runs)", "drawLogRun(", "p.final=run.open", "p.loaded=true", "p.busy=false;progressClocks()")
-	if strings.Count(load, "p.final=") != 1 {
-		t.Fatal("only the actual run response can end final polling")
+	requireConsoleText(t, mount, "p.pending=pending", "slot.replaceWith(p.node)", "if(!p.loaded&&p.runID)loadProgress(t.id,p)")
+	load := consoleTextSection(t, d, "function loadProgress(", "function progressClocks(")
+	requireConsoleSequence(t, load, "for(const run of runs)", "drawLogRun(", "p.loaded=true", "paintProgress(p)")
+	if strings.Contains(load, "setInterval") {
+		t.Fatal("log application must not schedule polling")
 	}
 }

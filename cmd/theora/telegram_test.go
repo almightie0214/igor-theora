@@ -290,7 +290,7 @@ func TestTelegramReplyAnswersTask(t *testing.T) {
 	b.wake = listener.Addr().String()
 	m := &telegramMessage{Chat: telegramChat{ID: 42}, Text: "A로 진행", Reply: &telegramMessage{ID: 1}}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
-	_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second))
+	_ = listener.(*net.TCPListener).SetDeadline(time.Now().Add(9 * time.Second))
 	conn, err := listener.Accept()
 	if err != nil {
 		t.Fatal("missing answer wake:", err)

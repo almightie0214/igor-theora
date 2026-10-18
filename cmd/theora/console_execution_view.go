@@ -1,10 +1,7 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -157,50 +154,8 @@ func consoleCountStatus(row consoleRow) string {
 	return string(row["status"].(graph.Status))
 }
 
-// Execution replies are enriched at the shared HTTP boundary, after the serial
-// command has returned. Never replace intent/acceptance with a generic error or
-// read the console's own store when the command addressed an external source.
-type consoleExecutionReply struct {
-	header http.Header
-	code   int
-	bytes.Buffer
-}
-
-func (w *consoleExecutionReply) Header() http.Header  { return w.header }
-func (w *consoleExecutionReply) WriteHeader(code int) { w.code = code }
-
 func consoleExecutionWriteView(w http.ResponseWriter, r *http.Request, c *consoleControl) {
-	reply := &consoleExecutionReply{header: make(http.Header), code: 200}
-	c.executionWrite(reply, r)
-	var value consoleRow
-	if err := json.Unmarshal(reply.Bytes(), &value); err != nil {
-		consoleJSON(w, nil, err, 500)
-		return
-	}
-	id, _ := value["project"].(string)
-	if id != "" {
-		view, err := consoleExecutionSource(r.Context(), c.project, id)
-		if err != nil {
-			value["state_error"] = err.Error()
-		} else {
-			value["snapshot"] = view
-		}
-	}
-	consoleJSON(w, value, nil, reply.code)
-}
-
-func consoleExecutionSource(ctx context.Context, project, id string) (consoleRow, error) {
-	sources := consoleProjectSources(project)
-	source, err := sources.resolve(id)
-	if err != nil {
-		return nil, err
-	}
-	s, err := sources.open(id)
-	if err != nil {
-		return nil, err
-	}
-	view, err := consoleExecutionSnapshot(ctx, s, source.ID)
-	return view, errors.Join(err, s.Close())
+	c.executionWrite(w, r)
 }
 
 func consoleExecutionSnapshot(ctx context.Context, s *store.Store, id string) (consoleRow, error) {

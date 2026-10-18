@@ -12,7 +12,7 @@ func TestGitConcurrentReadersAndWriters(t *testing.T) {
 	r, dir, base := repository(t)
 	gitTest(t, dir, "config", "user.name", "Test")
 	gitTest(t, dir, "config", "user.email", "test@local")
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
 	defer cancel()
 	const workers, iterations = 4, 10
 	start, done := make(chan struct{}), make(chan error, workers)

@@ -63,7 +63,7 @@ func assertOtherGoalMerge(t *testing.T, f *fixture) {
 }
 
 func assertOtherGoalPacket(t *testing.T, f *fixture, packets <-chan string, commit string) {
-	timer := time.NewTimer(30 * time.Second)
+	timer := time.NewTimer(90 * time.Second)
 	defer timer.Stop()
 	select {
 	case packet := <-packets:

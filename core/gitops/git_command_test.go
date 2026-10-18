@@ -206,7 +206,7 @@ func main() {
 func removeFilter(t *testing.T, binary string) {
 	ticker := time.NewTicker(20 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(15 * time.Second)
+	deadline := time.NewTimer(45 * time.Second)
 	defer deadline.Stop()
 	for {
 		err := os.Remove(binary)

@@ -41,7 +41,7 @@ func TestConsoleNavigateInPage(t *testing.T) {
 	if strings.Contains(pop+apply, "history.") || strings.Contains(js, "const routeTask") || strings.Contains(js, "openedRoute") {
 		t.Fatal("fixed route or history mutation on back navigation")
 	}
-	requireConsoleText(t, js, "paintIcons();\napplyRoute();\nrefresh();", "board();await routeDetail()", "const key=(state.source||currentProject())+'/'+routeTask", "state.selected!==key || state.runFocus", "await openTask(key,false)", "if(changeURL)address(home,'replace')", "if(changeURL){state.runFocus='';address(taskAddress(key),'replace');}")
+	requireConsoleText(t, js, "paintIcons();\napplyRoute();\n$('content').innerHTML=V.skeleton();", "board();await routeDetail()", "const key=(state.source||currentProject())+'/'+routeTask", "state.selected!==key || state.runFocus", "await openTask(key,false)", "if(changeURL)address(home,'replace')", "if(changeURL){state.runFocus='';address(taskAddress(key),'replace');}")
 }
 
 func TestConsoleNavigateSettingsSave(t *testing.T) {
@@ -90,8 +90,8 @@ func TestConsoleRefreshCoalesces(t *testing.T) {
 	once := consoleTextSection(t, js, "async function refreshOnce(", "function revealDetail(")
 	// Both reads finish before an error is thrown, so an early quota failure
 	// cannot allow the next round to overlap a still-pending snapshot.
-	requireConsoleSequence(t, once, "await Promise.all([get('/api/snapshot'),get('/api/quotas')]", "request.then(value=>({value}),error=>({error}))", "if (serial!==state.serial) return", "state.quotaReadError=quotaError?.message||''", "if(snapshotError)", "state.snapshot=snapshot", "await view(serial)", "if(quotaError)throw quotaError", "catch(error)")
-	if strings.Count(js, "get('/api/snapshot')") != 1 {
+	requireConsoleSequence(t, once, "if(!state.snapshot)return", "await readPanels(null,true)", "catch(error)")
+	if strings.Count(js, "get('/api/snapshot')") != 0 {
 		t.Fatal("snapshot can be requested outside the serialized rounds")
 	}
 }

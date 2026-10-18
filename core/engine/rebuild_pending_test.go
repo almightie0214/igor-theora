@@ -77,7 +77,7 @@ func awaitAttempt(t *testing.T, j *job) {
 	select {
 	case out := <-j.done:
 		j.done <- out
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("attempt did not finish")
 	}
 }

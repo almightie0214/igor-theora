@@ -129,10 +129,7 @@ func (c *consoleControl) executionWrite(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *consoleControl) execute(ctx context.Context, input consoleExecutionInput) (value consoleRow, code int, err error) {
-	value = consoleRow{"project": input.Project, "scope": input.Scope, "action": input.Action, "target": *input.Target, "expected_generation": *input.Expected, "accepted": false}
-	if input.Enabled != nil {
-		value["enabled"] = *input.Enabled
-	}
+	value = consoleRow{"project": input.Project, "scope": input.Scope, "action": input.Action, "target": *input.Target, "accepted": false}
 	c.mu.Lock() // Selection and startup are one serial flow, including external sources.
 	defer c.mu.Unlock()
 	source, err := consoleProjectSources(c.project).resolve(input.Project)

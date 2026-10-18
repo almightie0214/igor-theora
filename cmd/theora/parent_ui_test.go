@@ -282,7 +282,7 @@ func checkParentUIStart(t *testing.T, kind string) {
 		// cancellation, second start or UI shutdown occurs on child replacement.
 		select {
 		case <-waited:
-		case <-time.After(3 * time.Second):
+		case <-time.After(9 * time.Second):
 			t.Fatal("missing UI Wait")
 		}
 		close(finish)

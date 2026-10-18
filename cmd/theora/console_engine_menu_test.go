@@ -20,6 +20,16 @@ import (
 
 func TestConsoleEngineMenuJS(t *testing.T) {
 	dir := consoleModuleDir(t, "console_engine_menu_test.mjs", "console_project_route_test.mjs")
+	path := filepath.Join(dir, "console_engine_menu_test.mjs")
+	script, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := strings.ReplaceAll(string(script), "run('refreshOnce()')", "run('screenBase({sources:[{project:currentProject(),snapshot:menuData}]})')")
+	text = strings.Replace(text, "return {ok:true,status:200,text:async()=>'{}'};", "screenRows({...menuData,project:currentProject()});return {ok:true,status:200,text:async()=>'{}'};", 1)
+	if err := os.WriteFile(path, []byte(text), 0600); err != nil {
+		t.Fatal(err)
+	}
 	cmd := exec.Command("node", "console_engine_menu_test.mjs")
 	cmd.Dir = dir
 	out, err := cmd.CombinedOutput()

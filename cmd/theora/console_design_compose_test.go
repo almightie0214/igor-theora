@@ -33,7 +33,7 @@ func TestConsoleDesignComposerLayout(t *testing.T) {
 	requireConsoleText(t, consoleTextSection(t, d, "function resizeText()", "function paintModels("), "paintSend()")
 	requireConsoleText(t, consoleTextSection(t, d, "function paintFiles()", "function queueFiles("), "resizeText()")
 	state := consoleTextSection(t, d, "const pendingTurn=", "async function stop()")
-	send := consoleTextSection(t, d, "async function send()", "return {draw}")
+	send := consoleTextSection(t, d, "async function send()", "return {draw,")
 	runDesignJS(t, `import assert from 'node:assert/strict';
 const V={icons:{square:'square',send:'send'}},button={classList:{toggle(){}},setAttribute(k,v){this[k]=v;}},input={value:'',isConnected:true};
 const nodes={'design-send':button,'design-text':input,'design-model':{value:''},'design-effort':{value:'high'}};
@@ -110,7 +110,7 @@ func TestConsoleDesignPreview(t *testing.T) {
 	}
 	queue := consoleTextSection(t, d, "function queueFiles(", "async function readFile(")
 	requireConsoleSequence(t, queue, "if(sending||data?.chat.goal_id)return", "const e=editor,key=e.composeKey??(chatID||0)", "pendingFiles.get(key)", "const visible=()=>currentEditor(editor)", "adding=adding.then(async()=>", "const a=await readFile(file)", "draft.files.length>=5", "total>10*1048576||text>256*1024", "draft.files=next", "if(visible()){files=next", "saveCompose()", "else if(!editing)", "composeTask", "catch(error){if(visible()){fileError=error.message;paintFiles();}}")
-	send := consoleTextSection(t, d, "async function send()", "return {draw}")
+	send := consoleTextSection(t, d, "async function send()", "return {draw,")
 	requireConsoleSequence(t, send, "await adding", "files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',request.payload)", "if(result.status!==200)", "paintFiles();return;}", "files=files.filter(f=>!request.files.includes(f));fileError='';paintFiles()")
 	requireConsoleText(t, send, "catch(error){if(currentEditor(e)){fileError=accepted?'메시지는 수용됨 · 저장 상태를 다시 불러오세요':'전송 결과 미확인 · 같은 요청을 재전송하세요';paintFiles();fail(error);}}")
 	draw := consoleTextSection(t, d, "async function draw(", "function mountProgress(")
