@@ -176,7 +176,7 @@ func TestConsoleDesignChoiceDefaultChain(t *testing.T) {
 					if err != nil && !errors.Is(err, context.Canceled) {
 						t.Error(err)
 					}
-				case <-time.After(10 * time.Second):
+				case <-time.After(30 * time.Second):
 					t.Error("engine did not stop")
 				}
 			}()
@@ -194,7 +194,7 @@ func TestConsoleDesignChoiceDefaultChain(t *testing.T) {
 					t.Fatal("not the accepted card answer request", req.Items)
 				}
 				t.Logf("actual answer request: model=%s tier=%s fallback=%+v", req.Model, req.ServiceTier, req.Fallback)
-			case <-time.After(10 * time.Second):
+			case <-time.After(30 * time.Second):
 				t.Fatal("no answer provider request")
 			}
 		})

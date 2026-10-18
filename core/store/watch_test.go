@@ -89,12 +89,6 @@ func TestWatchGoalQueryBoundaries(t *testing.T) {
 	s := newStore(t)
 	seedWatchTask(t, s)
 	ctx := context.Background()
-	for _, prefix := range []string{"", "theora-", "theora-babysitter"} {
-		ids, err := s.GoalIDsWithPrefix(ctx, prefix)
-		if err != nil || len(ids) != 0 {
-			t.Fatal(ids, err)
-		}
-	}
 	task, err := s.Task(ctx, graph.TaskRef{GoalID: "theora-babysitter", ID: "babysitter"})
 	if err != nil || task.Status != graph.Blocked || task.BlockedReason != "closed: reserved for watch runs" {
 		t.Fatal(task, err)

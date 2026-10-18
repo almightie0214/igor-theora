@@ -55,8 +55,9 @@ const {root,document:doc,Element}=await import('./restart_dom.mjs');
 const {create}=await import('./restart_design.mjs');
 globalThis.File=File;if(!globalThis.crypto)Object.defineProperty(globalThis,'crypto',{value:webcrypto});
 const createElement=doc.createElement;
-doc.createElement=tag=>{const n=createElement(tag);if(tag==='canvas'){Object.defineProperty(n,'height',{value:0,writable:true});n.getContext=()=>({drawImage(){}});n.toBlob=fn=>fn(new Blob(['image'],{type:'image/png'}));}return n;};
-globalThis.createImageBitmap=async()=>({width:20,height:10,close(){}});
+let originalWidth=20,previewFault=false;const decoded=[],closed=[],encoded=[];
+doc.createElement=tag=>{const n=createElement(tag);if(tag==='canvas'){Object.defineProperty(n,'height',{value:0,writable:true});n.getContext=()=>previewFault?null:({drawImage(){}});n.toBlob=(fn,mime)=>{encoded.push([n.width,n.height]);fn(new Blob(['converted image'],{type:mime}));};}return n;};
+globalThis.createImageBitmap=async blob=>{const bytes=Buffer.from(await blob.arrayBuffer());decoded.push(bytes);const original=blob instanceof File;const width=original?originalWidth:bytes.toString()==='converted image'?2000:20;return {width,height:width/2,close(){closed.push(bytes);}};};
 const records=new Map(),history=[],reads=[];
 let holdRead=false,writeFault=false,openFault=false;
 const database={createObjectStore(){},transaction(_store,mode){
@@ -240,3 +241,30 @@ for(const fault of ['absent','open','write']){
 assert.deepEqual(errors,[]);
 console.log('PASS missing IndexedDB, open failure and transaction/quota failure preserve live composition/send without toast');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; actual console.js/design.js, isolated DOM/API/IndexedDB, fake clock/bitmap; no operating state or browser layout exercised`);
+
+// Preview decoding must consume the transformed POST bytes, not the source File.
+writeFault=false;openFault=false;await draw(8);input('');while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();
+originalWidth=4000;decoded.length=0;closed.length=0;encoded.length=0;
+let pasted=false;text().onpaste({clipboardData:{items:[{kind:'file',type:'image/png',getAsFile:()=>new File(['original image'],'pasted.png',{type:'image/png'})}]},preventDefault(){pasted=true;}});await settle();
+assert.equal(pasted,true);assert.equal(chips().length,1);assert.deepEqual(encoded,[[2000,1000]]);assert.equal(closed.length,2);
+const preview=chips()[0].querySelector('canvas');assert.equal(preview.width,96);assert.equal(preview.height,48);assert.equal(preview.getAttribute('role'),'img');assert.equal(preview.getAttribute('aria-label'),'pasted.png');
+assert.equal(decoded[0].toString(),'original image');assert.equal(decoded[1].toString(),'converted image');send();await settle();
+const imagePost=posts.at(-1).payload.attachments[0];assert.deepEqual(Buffer.from(imagePost.data,'base64'),decoded[1]);assert.deepEqual(Object.keys(imagePost).sort(),['data','mime','name']);
+originalWidth=20;const upload=async file=>{node('design-file-input').onchange({target:{files:[file],value:''}});await settle();};
+await draw(8);await attach('good.png');assert.equal(chips().length,1,'valid image retained before failed preview');const closeCount=closed.length;previewFault=true;await attach('broken.png');previewFault=false;
+assert.equal(chips().length,1);assert.equal(closed.length,closeCount+2);assert.match(node('design-error').textContent,/미리보기/);
+await upload(new File([new Uint8Array([255,254])],'invalid.txt',{type:'text/plain'}));assert.equal(chips().length,1);assert.match(node('design-error').textContent,/UTF-8/);
+await upload(new File([new Uint8Array(5*1048576+1)],'oversize.png',{type:'image/png'}));assert.equal(chips().length,1);assert.match(node('design-error').textContent,/5 MiB/);
+while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();
+for(let i=0;i<3;i++)await upload(new File([new Uint8Array(4*1048576)],'large'+i+'.png',{type:'image/png'}));
+assert.equal(chips().length,2);assert.match(node('design-error').textContent,/10 MiB/);
+while(chips().length)chips()[0].querySelector('[data-remove-file]').onclick();
+// Draft panel preference survives a new controller, not merely another draw.
+await draw(19);const draftToggle=()=>node('design-draft-toggle');
+assert.equal(draftToggle().getAttribute('aria-expanded'),'true');draftToggle().onclick();root.replaceChildren();api=init();await draw(19);assert.equal(draftToggle().getAttribute('aria-expanded'),'false');
+draftToggle().onclick();root.replaceChildren();api=init();await draw(19);assert.equal(draftToggle().getAttribute('aria-expanded'),'true');
+assert.equal(root.querySelector('.design-draft').getAttribute('hidden'),undefined);
+details.set(7,{chat:{id:7,title:'pending badge',pending:true},turns:[]});details.set(8,{chat:{id:8,title:'error badge',error:'failure'},turns:[]});await draw(19);
+assert.match(root.querySelectorAll('.design-chat').find(n=>n.getAttribute('href')==='/design/7').querySelector('.badge').textContent,/답하는 중/);
+assert.match(root.querySelectorAll('.design-chat').find(n=>n.getAttribute('href')==='/design/8').querySelector('.badge').textContent,/오류/);
+console.log('PASS paste/2000px/toBlob, transformed preview equals POST, bitmap close including failure, preview role/name/dimensions, UTF-8/5MiB/10MiB rejection, draft preference restore and list badges');

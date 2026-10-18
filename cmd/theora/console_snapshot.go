@@ -33,6 +33,7 @@ type consoleData struct {
 	Judge consoleRow `json:"judge"`
 	// dismissed holds hidden inbox keys; not part of the JSON.
 	dismissed []string
+	allTasks  []consoleRow // Full rows for SSE, before board filtering.
 }
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
@@ -56,6 +57,7 @@ func consoleSnapshot(ctx context.Context, s *store.Store, project string) (conso
 	if err != nil {
 		return d, err
 	}
+	d.allTasks = tasks
 	repo, err := consoleRepoURL(ctx, project, cfg.Project.Branch)
 	if err != nil {
 		return d, err

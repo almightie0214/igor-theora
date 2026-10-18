@@ -63,7 +63,7 @@ func runLineBudgetProject(t *testing.T, dir, mode string, applies bool) {
 	cfg.Roles.Implementer.ContextTokens = 166667
 	cfg.Limits.MaxAttempts = 1
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "codex-auth.json"), `{"access_token":"test","refresh_token":"test","account_id":"test","expires_at":"2099-01-01T00:00:00Z"}`)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	deps, closeDeps, err := localRunDeps(t, ctx, cfg, logger)

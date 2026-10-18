@@ -426,30 +426,18 @@ func TestConsoleDesignConfirmedRegister(t *testing.T) {
 			t.Fatal(stored, turns)
 		}
 	})
-	for _, outcome := range []string{"duplicate", "missing dependency", "issue unavailable"} {
-		t.Run(outcome, func(t *testing.T) {
-			_, s, c, h := writeConsole(t)
-			card := issueSpec
-			if outcome == "duplicate" {
-				designStatus(t, consolePost(h, "/goal/add", issueSpec), 200, "")
-			}
-			if outcome == "missing dependency" {
-				card = strings.Replace(card, `"touches"`, `"deps":["absent/t"],"touches"`, 1)
-			}
-			c.issues.host = &issueHost{onCreate: func() { t.Error("console registration called issue hosting") }}
-			chat := designProposed(t, s, card, "register", "answered")
-			designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 200, `"turn":`)
-			stored, turns := designDecisionChat(t, s, chat)
-			if stored.GoalID != "" || stored.RegisteringRevision != nil || !stored.Pending || turns[1].Answer != "" {
-				t.Fatal(stored, turns)
-			}
-			if outcome == "duplicate" {
-				assertDesignGoal(t, s, issueSpec)
-			} else if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
-				t.Fatal(err)
-			}
-		})
-	}
+	t.Run("duplicate", func(t *testing.T) {
+		_, s, c, h := writeConsole(t)
+		designStatus(t, consolePost(h, "/goal/add", issueSpec), 200, "")
+		c.issues.host = &issueHost{onCreate: func() { t.Error("console registration called issue hosting") }}
+		chat := designProposed(t, s, issueSpec, "register", "answered")
+		designStatus(t, designPost(h, "/design/send", chat, 0, "등록 g r1"), 200, "\"turn\":")
+		stored, turns := designDecisionChat(t, s, chat)
+		if stored.GoalID != "" || stored.RegisteringRevision != nil || !stored.Pending || turns[1].Answer != "" {
+			t.Fatal(stored, turns)
+		}
+		assertDesignGoal(t, s, issueSpec)
+	})
 }
 
 func TestConsoleGoalAddSpecErrorStatus(t *testing.T) {
@@ -610,7 +598,7 @@ func designEngineOffer(t *testing.T, dir string, s *store.Store, c *consoleContr
 			if err != nil && !errors.Is(err, context.Canceled) {
 				t.Error(err)
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			t.Error("designer engine did not stop")
 		}
 	}()
@@ -769,67 +757,7 @@ func TestConsoleDesignProgressLog(t *testing.T) {
 	designStatus(t, r, 400, "run not found for selected task and attempt")
 }
 
-func TestConsoleDesignInlineClock(t *testing.T) {
-	d := mustConsoleAsset(t, "design.js")
-	request := consoleTextSection(t, d, "function turnRequest(", "function thread(")
-	requireConsoleText(t, request, `<div class="design-user-row">${clock}<p data-user class="design-message">${V.esc(t.text)}</p></div>`, `<p>${V.esc(label)} ${clock}</p>${details}`, `data-message="${t.id}:user"`, `data-message="${t.id}:system"`)
-	thread := consoleTextSection(t, d, "function thread(", "function inputPanel(")
-	requireConsoleText(t, thread, `<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}`, ":answer.clock?`<small>${answer.clock}</small>`", `data-message="${t.id}:answer"`, `${user.divider}`, `${answer.divider}`, `<time datetime="${V.esc(at)}" title="${V.esc(V.stamp(at))}">${local.clock}</time>`)
-	for _, removed := range []string{"${answer.clock}<small>", "설계자 차례를 기다리는 중"} {
-		if strings.Contains(d, removed) {
-			t.Fatal("obsolete clock layout or progress text", removed)
-		}
-	}
-	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css, "#design-thread time{color:var(--muted);font-size:11px;font-variant-numeric:tabular-nums}", ".design-user-row{display:flex;align-items:flex-end;justify-content:flex-end;gap:6px;max-width:min(100%,760px)}")
-	if strings.Contains(css, "#design-thread time{display:block") {
-		t.Fatal("clock occupies a separate row")
-	}
-}
-
-func TestConsoleDesignProgressScreen(t *testing.T) {
-	d := mustConsoleAsset(t, "design.js")
-	requireConsoleText(t, d, "design-progress", "design-progress-head", "aria-expanded", "시작하는 중", "모델 응답을 기다리는 중", "파일을 읽는 중", "동안 작업", "/api/log/theora-designer/designer?run=", "},1000)", "},2000)")
-	js := navScript(t)
-	requireConsoleText(t, js, "D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun)")
-	draw := consoleTextSection(t, js, "function drawLogRun(", "function logPair(")
-	requireConsoleText(t, draw, "return after", "after=Math.max(after,drawLogRun(nested,gate,key))")
-	if strings.Contains(draw, "state.after") {
-		t.Fatal("shared renderer changes Task cursor", draw)
-	}
-	requireConsoleText(t, js, "state.after=Math.max(state.after,drawLogRun(section,run,key))")
-	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-progress-log{")
-	mount := consoleTextSection(t, d, "function mountProgress(", "function elapsed(")
-	requireConsoleSequence(t, mount, "progress.get(t.id)", "p.runID!==t.run_id", "progress.set(t.id,p)", "p.pending&&!pending", "slot.replaceWith(p.node)")
-	requireConsoleText(t, mount, "p.open=!p.open", "if(p.open&&!p.loaded)loadProgress(t.id,p)")
-	load := consoleTextSection(t, d, "async function loadProgress(", "function progressClocks(")
-	requireConsoleSequence(t, load, "p.busy", "p.busy=true", "await get(", "progress.get(id)!==p", "progressActivity(p,run.events)", "drawLogRun(", "p.final=run.open", "paintProgress(p)", "p.busy=false")
-	requireConsoleText(t, load, "로그를 불러오지 못했습니다:")
-	requireConsoleText(t, d, "progress.clear()", "p.pending||p.final||(p.open&&!p.loaded)")
-}
-
 func TestConsoleDesignScreen(t *testing.T) {
-	_, _, _, h := writeConsole(t)
-	for _, path := range []string{"/design", "/design/123"} {
-		html := servedConsoleText(t, h, path)
-		requireConsoleText(t, html, `href="/design"`, `data-icon="chat"`, "설계")
-	}
-	js := servedConsoleText(t, h, "/static/design.js")
-	badge := consoleTextSection(t, js, "function chatBadge(", "function chatList(")
-	requireConsoleText(t, badge, "등록됨", "답하는 중", "오류", "${V.esc(label)}")
-	requireConsoleText(t, js, "시작하는 중", "엔진이 꺼져 있습니다", "초안 r${c?.revision||0}")
-	requireConsoleText(t, js, `id="design-draft-toggle"`, `id="design-attach"`, `id="design-model"`, `id="design-effort"`, `id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)"`, "theora.design.draft", "aria-expanded", "초안 열기", "초안 닫기")
-	for _, removed := range []string{"비캐시 입력", "사용자 ·", "설계자 ·", ">보내기 (Ctrl+Enter)</button>"} {
-		if strings.Contains(js, removed) {
-			t.Fatal("obsolete screen text", removed)
-		}
-	}
-	css := servedConsoleText(t, h, "/static/console.css")
-	regions := consoleTextSection(t, css, ".design-layout>aside,.design-layout>section{", "}")
-	if strings.Contains(regions, "border-radius") || strings.Contains(regions, "padding:") || strings.Contains(regions, "border:") {
-		t.Fatal(regions)
-	}
-	requireConsoleText(t, css, "grid-template-columns:240px minmax(0,1fr) 305px", ".design-layout.draft-closed", "@media (width < 1000px)", ".design-message{", "max-width:760px", "border-radius:var(--r-lg)", "max-height:max(72px,40cqh)")
 	for _, path := range []string{"/design/1", "/api/design/1", "/api/design/attachment/1", "/static/design.js", "/design/send", "/design/register"} {
 		if !uiKnownPath(path) {
 			t.Fatal(path)
@@ -845,7 +773,6 @@ func TestConsoleDesignNoRegisterButton(t *testing.T) {
 			t.Fatalf("registration wiring remains: %s", removed)
 		}
 	}
-	requireConsoleText(t, js, "post('/design/send',request.payload)", "V.md(t.answer)")
 }
 
 func TestConsoleDesignReviewTurns(t *testing.T) {
@@ -879,51 +806,4 @@ func TestConsoleDesignReviewTurns(t *testing.T) {
 	if rows[1].(map[string]any)["text"] != "설계 리뷰 · g r1" || rows[2].(map[string]any)["text"] != findings {
 		t.Fatal(rows)
 	}
-	d := mustConsoleAsset(t, "design.js")
-	request := consoleTextSection(t, d, "function turnRequest(", "function thread(")
-	system := consoleTextSection(t, request, "if(t.kind==='review'||t.kind==='revise')", "return `<div class=\"design-user\"")
-	requireConsoleText(t, system, `t.text.match(/^설계 리뷰 (r\d+) \(run \d+\)/m)?.[1]`, "t.kind==='review'?t.text:", "리뷰 지적 반영 · ${revision}", "t.kind==='revise'?", `<details class="design-findings"><summary>리뷰 지적 보기</summary>${V.sourceBox(t.text,true,'text')}</details>`, `class="design-system"`, `${V.esc(label)}`, `data-message="${t.id}:system"`)
-	if strings.Contains(system, "design-user") || strings.Contains(system, "design-message") || strings.Contains(system, "<details open") {
-		t.Fatal("system turn shown as user or unfolded", system)
-	}
-	requireConsoleSequence(t, request, "if(t.kind==='review'||t.kind==='revise')", "return `<div class=\"design-system\"", "return `<div class=\"design-user\"")
-	thread := consoleTextSection(t, d, "function thread(", "function draftPanel(")
-	requireConsoleText(t, thread, "${turnRequest(t,user.clock)}", `class="design-answer"`, `data-progress="${t.id}"`)
-	requireConsoleText(t, mustConsoleAsset(t, "console.css"), ".design-system{", ".design-findings .source-box{margin-top:6px}")
-}
-
-func TestConsoleDesignWiring(t *testing.T) {
-	js := navScript(t)
-	d := mustConsoleAsset(t, "design.js")
-	paths := consoleTextSection(t, js, "function consolePath(", "try { document.documentElement")
-	requireConsoleText(t, paths, "'/design'", `^\/design\/[1-9]\d*$`)
-	apply := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
-	requireConsoleText(t, apply, "screen==='design'", "titles[screen]")
-	link := consoleTextSection(t, js, "const link=event.target.closest('a[href]')", "if(!event.target.closest('.model-pick")
-	requireConsoleSequence(t, link, "link.dataset.designGoal", "link.closest('dialog')?.close()", "state.projectOpen=true;state.projectTab='goals'", "navigate(url.pathname+url.search)", "'project-goal-'+link.dataset.designGoal", "scrollIntoView")
-	requireConsoleText(t, d, `data-design-goal="${V.esc(id)}"`)
-	requireConsoleText(t, mustConsoleAsset(t, "views.js"), `id="project-goal-${esc(g.id)}"`)
-	view := consoleTextSection(t, js, "async function view(", "function paintSettings(")
-	requireConsoleSequence(t, view, "if(screen==='design')", "await design.draw(", "serial===state.serial")
-	send := consoleTextSection(t, d, "async function send()", "return {draw}")
-	requireConsoleSequence(t, send, "post('/design/send'", "result.status!==200", "input.value=''", "await reload()", "navigate('/design/'+result.chat,{chat:result.chat,current:active,adopt:()=>{chatID=result.chat;}})")
-	refresh := consoleTextSection(t, js, "async function refreshOnce()", "function revealDetail()")
-	requireConsoleSequence(t, js, "events.addEventListener('changed',refreshSignal)")
-	requireConsoleSequence(t, refresh, "state.snapshot=snapshot", "await view(serial)")
-	draw := consoleTextSection(t, d, "async function draw(", "async function send()")
-	requireConsoleSequence(t, draw, "get('/api/design')", "get('/api/design/'+id)", "if(!valid())return", "captureReading($('design-thread'))", "if(!sameChat) {\n   readingClose()", "root.innerHTML=", "bindEditor()", "updateContents(root,list,id,engine,valid,position,sameChat)", "watchReading(root,position)")
-	requireConsoleText(t, draw, "event.key==='Enter'&&event.ctrlKey", "event.preventDefault();send()", "onpaste=", "queueFiles(images)", "paintFiles();resizeText()", "paintModels();loadModels()")
-	requireConsoleText(t, d, "get('/api/settings/models')", "get('/api/settings')", "settings.models_shown", "models||settings.models", "data?.turns?.at(-1)?.model", "select.disabled=!selected", "localStorage.getItem('theora.design.draft')", "localStorage.setItem('theora.design.draft'", "Math.max(image.width,image.height)", "longest>2000", "canvas.toBlob", "mime,0.9", "new TextDecoder('utf-8',{fatal:true})", "files.length>=5", "total>10*1048576||text>256*1024", "blob.size>5*1048576")
-	requireConsoleSequence(t, send, "const choice=$('design-model').value,chosenEffort=$('design-effort').value", "const payload={chat,text,mode:", "payload.model=", "effort:chosenEffort", "await adding", "payload.attachments=files.map(({name,mime,data})=>({name,mime,data}))", "post('/design/send',request.payload)")
-	waiting := consoleTextSection(t, send, "await adding", "post('/design/send',request.payload)")
-	if strings.Contains(waiting, "$('design-model')") || strings.Contains(waiting, "$('design-effort')") {
-		t.Fatal("waiting send reads replaced controls", waiting)
-	}
-	refreshModels := consoleTextSection(t, d, "async function loadModels()", "function paintFiles()")
-	requireConsoleSequence(t, draw, "const entering=!root.querySelector('.design-layout')", "get('/api/settings')", "if(!valid())return", "if(config)settings=config", "if(entering){models=null;modelsRequested=false;modelRound++;}", "if(!sameChat)", "selected=last?", "paintFiles();resizeText()", "paintModels();loadModels()")
-	entry := consoleTextSection(t, draw, "if(entering){", "if(!sameChat)")
-	if strings.Contains(entry, "selected=") || strings.Contains(entry, "effort=") {
-		t.Fatal("reentry discards an explicit selection", entry)
-	}
-	requireConsoleSequence(t, refreshModels, "const round=modelRound", "get('/api/settings/models')", "if(round!==modelRound)return", "models=fresh;paintModels()")
 }

@@ -15,11 +15,6 @@ import (
 
 func TestConsoleSettingsSevenRoleCards(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
-	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "export const offRoles=['curator','retro'];", "const left=['implementer','maestro','designer'], right=['reviewer','briefer'];", "for(const name of offRoles)(height(left)<=height(right)?left:right).push(name)")
-	if strings.Contains(views, "babysitter") {
-		t.Fatal("removed role still rendered")
-	}
 	c.models = nil
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	raw, err := os.ReadFile(path)
@@ -66,15 +61,27 @@ func TestConsoleSettingsSevenRoleCards(t *testing.T) {
 	}
 }
 
-func TestProjectAddBabysitterOff(t *testing.T) {
-	dir := outsideRepoDir(t)
-	code, _, stderr := invoke(t, dir, "project", "add", dir)
-	if code != 0 {
-		t.Fatal(code, stderr)
+// The optional-role UI sends an empty list for off; both file keys disappear.
+func TestConsoleOptionalRolesOff(t *testing.T) {
+	dir, _, c, h := writeConsole(t)
+	c.models = nil
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	var settings consoleRolesSnapshot
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil {
+		t.Fatal(err)
 	}
-	data, err := os.ReadFile(filepath.Join(dir, ".theora", "config", "theora.json"))
-	if err != nil || strings.Contains(string(data), `"babysitter"`) {
-		t.Fatal(string(data), err)
+	for _, name := range []string{"curator", "retro"} {
+		settings.Roles[name] = settings.Roles["implementer"]
+	}
+	saveModelRoles(t, h, &settings)
+	for _, name := range []string{"curator", "retro"} {
+		settings.Roles[name] = settings.Roles[name][:0]
+	}
+	saveModelRoles(t, h, &settings)
+	raw, err := os.ReadFile(path)
+	var saved struct{ Roles map[string]json.RawMessage }
+	if err != nil || json.Unmarshal(raw, &saved) != nil || saved.Roles["curator"] != nil || saved.Roles["retro"] != nil {
+		t.Fatal("optional roles still in file", string(raw), err)
 	}
 }
 
@@ -118,30 +125,6 @@ func TestUsageShowsWatchStage(t *testing.T) {
 		}
 		if len(data.Rows) != 1 || data.Rows[0]["id"] != want || data.Total["input"] != float64(50) {
 			t.Fatal(data)
-		}
-	}
-}
-
-func TestConsoleBabysitterAssets(t *testing.T) {
-	_, _, _, h := writeConsole(t)
-	js := servedConsoleText(t, h, "/static/console.js")
-	views := servedConsoleText(t, h, "/static/views.js")
-	for _, text := range []string{"for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[]", "[provider]||['low','medium','high']", "entries.push({provider:'',model:'',effort:'high'})"} {
-		if !strings.Contains(js, text) {
-			t.Fatal(text)
-		}
-	}
-	bind := consoleTextSection(t, js, "function pickModel(", "function toggleFast(")
-	requireConsoleText(t, bind, "if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}", "card.dataset.off='false';entry.dataset.model=value")
-	off := consoleTextSection(t, js, "function offRole(", "function roleBadges(")
-	requireConsoleSequence(t, off, "card.dataset.off='true'", "card.querySelector('.role-entries').innerHTML=V.roleEntry(card.dataset.role", "0,1,state.settings.models", "bindRoleEntries(card);roleChanged(card)")
-	if strings.Contains(bind+off, ".length") {
-		t.Fatal("explicit off must clear the entire list regardless of its length")
-	}
-	requireConsoleText(t, views, `data-off="${offRoles.includes(name)&&!roles[name].length}"`)
-	for _, text := range []string{"curator:'교훈 갱신", "offRoles.includes(name)?option('','끄기'):''", "[{provider:'',model:'',effort:'high'}]"} {
-		if !strings.Contains(views, text) {
-			t.Fatal(text)
 		}
 	}
 }

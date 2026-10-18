@@ -33,6 +33,16 @@ function mdList(lines, start, depth=0) {
  }
  return {html:html+`</${tag}>`,end:i};
 }
+function mdVisual(code) {
+ const raw=code.replace(/&(?:amp|lt|gt|quot|#39);/g, entity=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[entity]));
+ if(raw.length>200000)return `<pre><code>${code}</code></pre>`;
+ const colors=typeof document==='undefined'?'':(()=>{
+  const style=getComputedStyle(document.documentElement);
+  return `color-scheme:${style.colorScheme};`+['--text','--text-sub','--bg-sub','--line','--accent','--done','--warn','--blocked'].map(name=>`${name}:${style.getPropertyValue(name)};`).join('');
+ })();
+ const head=`<style>:root{${colors}}body{margin:0;background:transparent;color:var(--text);font:400 14px/23px Pretendard,system-ui,"Malgun Gothic",sans-serif}</style><script>(()=>{const height=()=>parent.postMessage({mdVisualHeight:document.documentElement.scrollHeight},'*');addEventListener('load',height);new ResizeObserver(height).observe(document.documentElement);})();</script>`;
+ return `<iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe>`;
+}
 const mdCells = line => line.trim().replace(/^\||\|$/g,'').split('|').map(cell=>cell.trim());
 function mdBlocks(lines) {
  let html='', i=0;
@@ -42,7 +52,8 @@ function mdBlocks(lines) {
   if(/^```/.test(line)) {
    const code=[];i++;
    while(i<lines.length && !/^```\s*$/.test(lines[i]))code.push(lines[i++]);
-   html+=`<pre><code>${code.join('\n')}</code></pre>`;if(i<lines.length)i++;continue;
+   const body=code.join('\n');
+   html+=/^```(?:svg|html)$/.test(line)?mdVisual(body):`<pre><code>${body}</code></pre>`;if(i<lines.length)i++;continue;
   }
   const heading=/^(#{1,4}) +(.*)$/.exec(line);
   if(heading){html+=`<h${heading[1].length}>${mdInline(heading[2])}</h${heading[1].length}>`;i++;continue;}
@@ -719,9 +730,16 @@ export function compareCandidates(rows,selected) {
 export function limitsCard(limits) {
  return `<div class="settings-section" id="limits-section"><h2>병렬 수</h2><p>저장하면 다음 admission부터 적용됩니다. 낮춰도 진행 중인 Task는 멈추지 않습니다.</p><div class="row"><label for="max-parallel-tasks">max_parallel_tasks</label><input id="max-parallel-tasks" type="number" min="1" max="16" step="1" required value="${esc(limits?.max_parallel_tasks)}"><small class="save-status" data-save="limits" role="status"></small></div><p class="model-error" role="alert"></p></div>`;
 }
+export function mcpContent(data) {
+ const rows=(data.servers||[]).map(s=>{
+  const [tone,label]=s.state==='connected'?['done','연결됨']:s.state==='error'?['blocked','오류']:['pending','대기'];
+  return `<tr><td>${esc(s.name)}<small class="mono">${esc(s.kind==='url'?s.url:(s.command||[]).join(' '))}</small></td><td>${s.kind==='url'?'URL':'명령'}<small>토큰 ${s.token_configured?'설정됨':'없음'} · env ${s.env_configured?'설정됨':'없음'}</small></td><td><span class="badge ${tone}">${label}</span>${s.error?`<small class="error-text">${esc(s.error)}</small>`:''}</td><td>${s.state==='pending'?'—':esc(s.tool_count)}<small>${esc((s.tools||[]).join(', ')||'읽기 전용 도구')}</small></td><td>${actionButton('삭제','mcp-delete',`data-name="${esc(s.name)}"`)}</td></tr>`;
+ }).join('');
+ return `<h2>MCP</h2><p>서버를 추가하면 설계 채팅에서 읽기 도구를 씁니다. 변경은 다음 설계 턴부터 적용됩니다.</p><div class="mcp-table"><table><thead><tr><th>이름</th><th>종류 · 자격</th><th>상태</th><th>허용 도구 수</th><th>동작</th></tr></thead><tbody>${rows||'<tr><td colspan="5">서버가 없습니다. 아래 프리셋이나 직접 추가를 쓰세요.</td></tr>'}</tbody></table></div><div class="row mcp-presets">${actionButton('웹 페이지 읽기','mcp-add','data-preset="fetch"')}${actionButton('웹 검색','mcp-add','data-preset="search"')}<label>GitHub PAT<input id="mcp-pat" type="password" autocomplete="off"></label>${actionButton('GitHub','mcp-add','data-preset="github"')}</div><details><summary>직접 추가</summary><div class="mcp-fields"><label>이름<input id="mcp-name" maxlength="16" placeholder="my-server"></label><label>명령 (공백으로 구분)<input id="mcp-command" placeholder="uvx mcp-server-fetch"></label><label>또는 HTTPS URL<input id="mcp-url" type="url" placeholder="HTTPS MCP 서버 주소"></label><label>토큰 (선택)<input id="mcp-token" type="password" autocomplete="off"></label></div>${actionButton('추가','mcp-add')}</details><p id="mcp-notice" role="status"></p><p id="mcp-error" class="model-error" role="alert"></p>`;
+}
 export function settings(data,tab) {
  let body='';
- if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
+ if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge)+'<section class="settings-section" id="mcp-section"><h2>MCP</h2><p role="status">서버를 읽는 중…</p></section>';
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles)+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
  if (tab==='notify') body=`<div class="settings-section"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="telegram-token">취소</button><button type="button" data-action="telegram-token">저장</button></div><div id="telegram-state">${telegramState(data.telegram)}</div></div>`+retroCard(data.retro);
  if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget);

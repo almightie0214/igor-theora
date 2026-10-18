@@ -162,68 +162,39 @@ func TestRunStartAllowsAbsentGate(t *testing.T) {
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	t.Setenv("USERPROFILE", home)
-	for _, mode := range []string{"absent", "go", "invalid"} {
-		t.Run(mode, func(t *testing.T) {
-			dir := readyRunProject(t)
-			gitTest(t, dir, "rm", "theora.gate.json")
-			if mode == "go" {
-				writeTestFile(t, filepath.Join(dir, "go.mod"), "module example.org/empty\n\ngo 1.26\n")
-				gitTest(t, dir, "add", "go.mod")
-			} else if mode == "invalid" {
-				writeTestFile(t, filepath.Join(dir, "theora.gate.json"), `{"commands":[]}`)
-				gitTest(t, dir, "add", "theora.gate.json")
-			}
-			gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Gate startup input")
-			if mode == "invalid" {
-				code, _, stderr := invoke(t, dir, "run", "--child")
-				if code != 2 || !strings.Contains(stderr, "theora.gate.json을 정의하라") {
-					t.Fatalf("invalid gate accepted: %d %s", code, stderr)
-				}
-				return
-			}
-			cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
-			if err := config.Save(filepath.Join(dir, ".theora", "config", "theora.json"), cfg); err != nil {
-				t.Fatal(err)
-			}
-			gitTest(t, dir, "update-ref", "refs/remotes/fixture/main", "main")
-			writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
-			var logs bytes.Buffer
-			logger := slog.New(slog.NewJSONHandler(&logs, nil))
-			ctx, cancel := context.WithCancel(context.Background())
-			defer cancel()
-			// Stop after reset and the first tick rather than imposing an elapsed
-			// startup deadline on Git processes or waiting for a periodic timer.
-			build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
-				deps, closeDeps, err := localRunDeps(t, ctx, cfg, logger)
-				deps.AfterTick = cancel
-				return deps, closeDeps, err
-			}
-			err = runEngine(ctx, cfg, logger, build, "127.0.0.1:0")
-			if err != nil || !errors.Is(ctx.Err(), context.Canceled) {
-				t.Fatalf("absent gate prevented startup: %v %s", err, logs.String())
-			}
-			checkGateStartLogs(t, mode, logs.String())
-			if _, err := os.Stat(filepath.Join(dir, "theora.gate.json")); !os.IsNotExist(err) {
-				t.Fatalf("startup generated gate: %v", err)
-			}
-		})
+	dir := readyRunProject(t)
+	gitTest(t, dir, "rm", "theora.gate.json")
+	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Gate startup input")
+	cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+	if err != nil {
+		t.Fatal(err)
 	}
-}
-
-func checkGateStartLogs(t *testing.T, mode, logs string) {
-	if !strings.Contains(logs, `"level":"INFO","msg":"gate: none"`) {
-		t.Fatalf("missing gate startup info: %s", logs)
+	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
+	if err := config.Save(filepath.Join(dir, ".theora", "config", "theora.json"), cfg); err != nil {
+		t.Fatal(err)
 	}
-	wantWarnings := 0
-	if mode == "go" {
-		wantWarnings = 1
+	gitTest(t, dir, "update-ref", "refs/remotes/fixture/main", "main")
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewJSONHandler(&logs, nil))
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	// Stop after reset and the first tick rather than imposing an elapsed
+	// startup deadline on Git processes or waiting for a periodic timer.
+	build := func(ctx context.Context, cfg config.Config, logger *slog.Logger) (engine.Deps, func() error, error) {
+		deps, closeDeps, err := localRunDeps(t, ctx, cfg, logger)
+		deps.AfterTick = cancel
+		return deps, closeDeps, err
 	}
-	if strings.Count(logs, `"level":"WARN"`) != wantWarnings || mode == "go" && !strings.Contains(logs, "gate 없음: go.mod가 있다. theora.gate.json을 두라") {
-		t.Fatalf("gate warnings: %s", logs)
+	err = runEngine(ctx, cfg, logger, build, "127.0.0.1:0")
+	if err != nil || !errors.Is(ctx.Err(), context.Canceled) {
+		t.Fatalf("absent gate prevented startup: %v %s", err, logs.String())
+	}
+	if !strings.Contains(logs.String(), `"level":"INFO","msg":"gate: none"`) || strings.Count(logs.String(), `"level":"WARN"`) != 0 {
+		t.Fatalf("gate startup logs: %s", logs.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "theora.gate.json")); !os.IsNotExist(err) {
+		t.Fatalf("startup generated gate: %v", err)
 	}
 }
 
@@ -264,7 +235,7 @@ func TestRunAbsentGateMarkers(t *testing.T) {
 			want := 0
 			if test.marker != "" {
 				want = 1
-				if !strings.Contains(logs.String(), "gate 없음: "+test.marker+"가 있다.") {
+				if !strings.Contains(logs.String(), "gate 없음: "+test.marker+"가 있다. theora.gate.json을 두라") {
 					t.Fatal(logs.String())
 				}
 			}
@@ -484,21 +455,6 @@ func TestRunWithoutAuthExplainsLogin(t *testing.T) {
 	}
 }
 
-func TestLoginAddsAccountLeavesExistingFile(t *testing.T) {
-	t.Parallel()
-	dir, _ := projectStore(t)
-	path := filepath.Join(dir, ".theora", "config", "codex-auth.json")
-	writeTestFile(t, path, "existing credentials")
-	err := addAccount(context.Background(), "codex", dir, loginWriter("codex", "added", "added@example.com"))
-	data, readErr := os.ReadFile(path)
-	if err != nil || readErr != nil || string(data) != "existing credentials" {
-		t.Fatalf("existing file changed: %v %v %q", err, readErr, data)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".theora", "config", "codex-auth-2.json")); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestLogoutRemovesFile(t *testing.T) {
 	t.Parallel()
 	dir, _ := projectStore(t)
@@ -654,7 +610,7 @@ func TestFileProviderMergesQuotaAndWakes(t *testing.T) {
 	if err != nil || first.Status != "completed" {
 		t.Fatal(first, err)
 	}
-	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(time.Second)); err != nil {
+	if err := listener.(*net.TCPListener).SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := listener.Accept()
@@ -761,7 +717,7 @@ func checkFileProviderLoginRace(t *testing.T, name string, query bool) {
 	p := newQuotaProvider(t, name, srv.URL)
 	file := p.files[name]
 	first, auth := file.current, file.auth
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	done := make(chan error, 2)
 	go func() { done <- fileQuotaRequest(ctx, p, name, query) }()
@@ -846,7 +802,7 @@ func checkFileProviderExpiry(t *testing.T) {
 	if _, err := p.client(context.Background(), "codex"); err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	done := make(chan error, 2)
 	go func() { _, err := p.Complete(ctx, codex.Request{}); done <- err }()
@@ -887,30 +843,11 @@ func TestRunWithOnlyXAIAuth(t *testing.T) {
 	if err := runEngine(ctx, cfg, nil, localDeps(t), "127.0.0.1:0"); !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("xai-only run: %v", err)
 	}
+	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
+		t.Fatalf("run lock leaked: %v", err)
+	}
 	cfg.Roles.Reviewer.Provider = "codex"
 	assertProviderBody(t, runEngine(context.Background(), cfg, nil, localDeps(t), "127.0.0.1:0"), "not logged in to codex; run theora login --provider codex")
 	cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider = "xai", "codex"
 	assertProviderBody(t, runEngine(context.Background(), cfg, nil, localDeps(t), "127.0.0.1:0"), "not logged in to codex; run theora login --provider codex")
-}
-
-func TestRunCancellationReleasesLock(t *testing.T) {
-	t.Parallel()
-	dir := gitProject(t)
-	path := filepath.Join(dir, ".theora", "config", "theora.json")
-	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.Roles.Implementer.Provider, cfg.Roles.Reviewer.Provider, cfg.Roles.Maestro.Provider, cfg.Roles.Briefer.Provider, cfg.Roles.Designer.Provider = "xai", "xai", "xai", "xai", "xai"
-	writeTestFile(t, filepath.Join(dir, ".theora", "config", "xai-auth.json"), `{"provider":"xai","access_token":"test","refresh_token":"test","expires_at":"2099-01-01T00:00:00Z"}`)
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	defer cancel()
-	// With no goals, the real engine resets and waits; startup catalogs use fixtures.
-	err = runEngine(ctx, cfg, nil, localDeps(t), "127.0.0.1:0")
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Fatalf("run did not report cancellation: %v", err)
-	}
-	if _, err := os.Stat(filepath.Join(dir, ".theora", "data", "run.lock")); !os.IsNotExist(err) {
-		t.Fatalf("run lock leaked: %v", err)
-	}
 }

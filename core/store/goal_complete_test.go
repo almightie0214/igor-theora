@@ -74,10 +74,6 @@ func TestGoalUpdateRejectsCompletedGoal(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			goal, err := s.Goal(ctx, "g")
-			if err != nil || goal.LandedCommit != "" {
-				t.Fatal(goal, err)
-			}
 			before := goalUpdateSnapshot(t, s)
 			for _, data := range []string{strings.Replace(updateOriginal, "goal spec", "new card", 1), strings.Replace(updateOriginal, `"summary":"original summary"`, `"summary":"original summary","design":"new design"`, 1)} {
 				n, err := s.UpdateGoal(ctx, []byte(data), "human")

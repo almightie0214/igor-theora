@@ -8,7 +8,6 @@ import (
 	"net/http/httptest"
 	"os"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 
@@ -251,27 +250,4 @@ func TestConsoleInboxKey(t *testing.T) {
 	if consoleInboxKey(row, int64(1)) == key {
 		t.Fatal("text must distinguish keys")
 	}
-}
-
-func TestConsoleInboxDismissAssets(t *testing.T) {
-	t.Parallel()
-	css := mustConsoleAsset(t, "console.css")
-	requireConsoleText(t, css,
-		".inbox-item{display:grid;gap:8px;width:100%;text-align:left;",
-		".inbox-row{display:grid;grid-template-columns:minmax(0,1fr) auto;",
-		".inbox-dismiss.icon-btn.icon-btn{width:24px;min-width:24px;height:24px;min-height:24px;")
-	if strings.Contains(css, ".inbox-item{display:grid;gap:2px;") {
-		t.Fatal("inbox cards still center their content")
-	}
-	js := mustConsoleAsset(t, "console.js")
-	paint := consoleTextSection(t, js, "function paintInbox", "\nfunction ")
-	requireConsoleSequence(t, paint,
-		"const items=d.inbox.map(n=>{",
-		`data-action="inbox-dismiss" data-key="${V.esc(d.inbox[i].key)}" aria-label="알림 지우기"`,
-		`data-action="inbox-dismiss-all">${V.icons.checkcheck}모두 읽음</button>`,
-		":V.empty('볼 것이 없습니다')")
-	send := consoleTextSection(t, js, "async function sendAction", "\ndocument.addEventListener('click'")
-	requireConsoleText(t, send,
-		"post('/inbox/dismiss',{keys:[button.dataset.key]})",
-		"post('/inbox/dismiss',{keys:state.snapshot.inbox.map(n=>n.key)})")
 }

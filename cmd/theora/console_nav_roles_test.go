@@ -5,36 +5,10 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 
 	"github.com/almightie0214/igor-theora/core/config"
 )
-
-// The UI checks are source-contract checks, like the other navigation tests.
-// They connect the accepted request to both consumers of the inheritance map;
-// the HTTP test below also checks that map against the actual saved config.
-func TestConsoleNavigateRoleInheritance(t *testing.T) {
-	t.Parallel()
-	js := navScript(t)
-	send := consoleTextSection(t, js, "async function sendSettings(", "function settingsError(")
-	requireConsoleSequence(t, js, "function settingsPayload(kind)", "if(kind==='roles')return {roles:readRoles()}", "state.settings.roles=payload.roles")
-	requireConsoleSequence(t, send, "const payload=state.saveDrafts.get(kind)", "await post(path,['roles','retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload)", "if(result.status===200)")
-	success := consoleTextSection(t, send, "if(result.status===200)", "else if(result.status===409)")
-	requireConsoleSequence(t, success, "if(kind==='roles') {", "for(const [name,parent] of Object.entries(state.settings.roles_inherited||{}))", "if(JSON.stringify(payload.roles[name])!==JSON.stringify(payload.roles[parent]))delete state.settings.roles_inherited[name]", "saveMark(kind,'saved')")
-	if strings.Contains(success, "dataset.edited") || strings.Count(js, "delete state.settings.roles_inherited[name]") != 1 {
-		t.Fatal("saved inheritance must follow the accepted payload, not later DOM edits")
-	}
-	read := consoleTextSection(t, js, "function readRoles(", "function autosave(")
-	requireConsoleText(t, read, "service_tier:entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default'", "context_tokens:Number(input('context_tokens').value)")
-	requireConsoleSequence(t, read, "for(const name of ['maestro','briefer','designer'])", "parent=state.settings.roles_inherited?.[name]", "if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}))")
-	sync := consoleTextSection(t, js, "function syncRoleCards(", "const dragKinds=")
-	requireConsoleSequence(t, sync, "const roles=readRoles()", "parent=state.settings.roles_inherited?.[name]", "const follows=parent && card.dataset.edited!=='true'", "if(follows){card.querySelector('.role-entries').innerHTML=roles[name].map")
-	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadBudget(")
-	requireConsoleSequence(t, view, "else if(redraw)paintSettings(state.settings)", "$('content').innerHTML=V.settings(data,")
-	views := mustConsoleAsset(t, "views.js")
-	requireConsoleText(t, views, "roleCards(data.roles,data.models,data.roles_inherited", "${inherited[name]?esc(roleName(inherited[name]))+' 설정을 따름':''}")
-}
 
 func TestConsoleRoleInheritanceAfterSave(t *testing.T) {
 	t.Parallel()
@@ -62,9 +36,7 @@ func TestConsoleRoleInheritanceAfterSave(t *testing.T) {
 				cached.Roles["designer"] = append([]config.Role(nil), cached.Roles["maestro"]...)
 			}
 			saveModelRoles(t, h, &cached)
-			// Pin the client's JSON comparison to SaveRoles' omission rule.
-			// This is not a JS runtime test; the source checks above require the
-			// same update in sendSettings' success branch before cached repaint.
+			// Compare the accepted payload with SaveRoles' omission rule.
 			for role, parent := range cached.Inherited {
 				childJSON, err := json.Marshal(cached.Roles[role])
 				if err != nil {

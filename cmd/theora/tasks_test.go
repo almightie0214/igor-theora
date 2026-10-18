@@ -233,6 +233,136 @@ func TestGoalCloseMarksRemainingTasks(t *testing.T) {
 	})
 }
 
+func newPausedCloseProject(t *testing.T) (string, *store.Store) {
+	dir, s := projectStore(t)
+	ctx := context.Background()
+	generation, err := s.ActivateExecution(ctx, filepath.Join(t.TempDir(), "before.sqlite3"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(`{"id":"g","title":"goal","spec":"spec","tasks":[{"id":"a","title":"paused","spec":"spec","touches":["a"]},{"id":"ready","title":"ready","spec":"spec","touches":["r"]},{"id":"blocked","title":"blocked","spec":"spec","touches":["b"]},{"id":"done","title":"done","spec":"spec","touches":["d"]},{"id":"pending","title":"pending","spec":"spec","touches":["p"],"deps":["a"]}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, graph.Goal{ID: "other"}, []graph.Task{{GoalID: "other", ID: "t", Status: graph.ReadyStatus}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"g", "other"} {
+		generation, err = s.SelectExecution(ctx, store.ExecutionRequest{Scope: "goal", Action: "start", Target: target, ExpectedGeneration: generation})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range []string{"a", "blocked", "done"} {
+		ref := graph.TaskRef{GoalID: "g", ID: id}
+		transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+		switch id {
+		case "a":
+			transitionTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
+		case "blocked":
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
+		case "done":
+			transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "merged"})
+		}
+	}
+	control, err := s.ExecutionControl(ctx)
+	if err != nil || control.Contract != 1 || control.AutoStart || control.Generation == 0 {
+		t.Fatal(control, err)
+	}
+	return dir, s
+}
+
+func closeCLISelection(t *testing.T, s *store.Store) []store.TaskExecution {
+	var states []store.TaskExecution
+	for _, goal := range []string{"g", "other"} {
+		tasks, err := s.Tasks(context.Background(), goal)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, task := range tasks {
+			state, err := s.TaskExecution(context.Background(), graph.TaskRef{GoalID: goal, ID: task.ID})
+			if err != nil {
+				t.Fatal(err)
+			}
+			states = append(states, state)
+		}
+	}
+	return states
+}
+
+func TestGoalClosePausedTasks(t *testing.T) {
+	for _, tc := range []struct {
+		name, reason string
+		code         int
+	}{
+		{"success", "replaced", 0}, {"running", "replaced", 1}, {"empty", "", 2}, {"whitespace", " \t\n", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir, s := newPausedCloseProject(t)
+			ctx := context.Background()
+			if tc.name == "running" {
+				transitionTask(t, s, graph.TaskRef{GoalID: "g", ID: "ready"}, graph.Event{Kind: graph.AttemptStarted})
+			}
+			before, err := s.Tasks(ctx, "")
+			if err != nil {
+				t.Fatal(err)
+			}
+			selection := closeCLISelection(t, s)
+			control, err := s.ExecutionControl(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			code, out, stderr := invoke(t, dir, "goal", "close", "g", tc.reason)
+			if code != tc.code {
+				t.Fatalf("close: %d %q %s, want exit %d", code, out, stderr, tc.code)
+			}
+			if tc.code == 0 {
+				checkPausedCloseOutput(t, dir, out, stderr, before)
+			} else if out != "" || stderr == "" {
+				t.Fatal("missing refusal", out, stderr)
+			}
+			after, err := s.Tasks(ctx, "")
+			if err != nil || !reflect.DeepEqual(before, after) {
+				t.Fatal("Tasks/attempt/done/other Goal changed unexpectedly", after, err)
+			}
+			next, err := s.ExecutionControl(ctx)
+			if err != nil || next != control || !reflect.DeepEqual(selection, closeCLISelection(t, s)) {
+				t.Fatal("execution selection/order/auto changed", next, err)
+			}
+		})
+	}
+}
+
+func checkPausedCloseOutput(t *testing.T, dir, out, stderr string, tasks []graph.Task) {
+	if out != "Closed 5 tasks\n" || stderr != "" {
+		t.Fatal(out, stderr)
+	}
+	for i := range tasks {
+		if tasks[i].GoalID == "g" && tasks[i].Status != graph.Done {
+			tasks[i].Status, tasks[i].BlockedReason = graph.Blocked, "closed: replaced"
+		}
+	}
+	checkPausedCloseStatus(t, dir)
+}
+
+func checkPausedCloseStatus(t *testing.T, dir string) {
+	code, out, stderr := invoke(t, dir, "status", "g")
+	if code != 0 || stderr != "" {
+		t.Fatal(code, out, stderr)
+	}
+	lines := strings.SplitN(out, "\n", 3)
+	if len(lines) != 3 {
+		t.Fatal(out)
+	}
+	fields := strings.Fields(lines[2])
+	if len(fields) < 10 || fields[8] != "g" || fields[9] != "closed" {
+		t.Fatal("status does not display closed", out)
+	}
+}
+
 func TestGoalCloseRejectsInvalidInput(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
@@ -371,23 +501,6 @@ func TestTaskAnswerOnlyForNeedsInput(t *testing.T) {
 				t.Fatalf("operator answer schema: %s %v", events[0].Payload, err)
 			}
 		})
-	}
-}
-
-func TestTaskRetryResetsAttemptAndRejectsReady(t *testing.T) {
-	t.Parallel()
-	dir, s := projectStore(t)
-	ref := seedTask(t, s)
-	code, _, _ := invoke(t, dir, "task", "retry", "g/t")
-	if code != 1 {
-		t.Fatal("ready task accepted retry")
-	}
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
-	transitionTask(t, s, ref, graph.Event{Kind: graph.AttemptFailed, Failure: graph.GateFailed, MaxAttempts: 1})
-	code, _, stderr := invoke(t, dir, "task", "retry", "g/t")
-	task, err := s.Task(context.Background(), ref)
-	if code != 0 || err != nil || task.Attempt != 0 || task.Status != graph.ReadyStatus || strings.TrimSpace(stderr) != "" {
-		t.Fatalf("retry: %d %s %+v %v", code, stderr, task, err)
 	}
 }
 

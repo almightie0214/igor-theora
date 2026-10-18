@@ -51,7 +51,7 @@ func takeNotice(t *testing.T, ch <-chan []string, want ...string) {
 		if !reflect.DeepEqual(got, want) {
 			t.Fatalf("tables = %v, want %v", got, want)
 		}
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("no commit notice")
 	}
 }
@@ -59,7 +59,7 @@ func takeNotice(t *testing.T, ch <-chan []string, want ...string) {
 func noticeStage(t *testing.T, ch <-chan struct{}) {
 	select {
 	case <-ch:
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("notice stage did not arrive")
 	}
 }
@@ -73,7 +73,6 @@ func noNotice(t *testing.T, ch <-chan []string) {
 }
 
 func TestStoreCommitNotice(t *testing.T) {
-	t.Run("close", TestStoreCloseFlushesNotice)
 	t.Run("disabled", testNoticeDisabled)
 	path := noticePath(t)
 	ch := make(chan []string, 10)

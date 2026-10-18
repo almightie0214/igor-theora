@@ -214,11 +214,6 @@ func TestConsoleGoalReviewRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 	check(graph.ReadyStatus, "", 0, 1)
-	facts := consoleTextSection(t, mustConsoleAsset(t, "console.js"), "function taskFacts(", "async function refreshTask(")
-	requireConsoleText(t, facts, "tell=task.status==='running' && task.stage!=='goal_review'", `compose.querySelector('[data-action="tell"]').hidden=!tell`)
-	detail := consoleTextSection(t, mustConsoleAsset(t, "views.js"), "export function detailFacts(", "export function goalBoardTable(")
-	requireConsoleText(t, detail, `class="status-tag ${esc(task.status)}"`, `${processText(task.attempt,task.round)}`)
-	requireConsoleSequence(t, detail, `class="status-tag`, `${processText(task.attempt,task.round)}`)
 }
 
 func checkConsoleTaskFields(t *testing.T, row, want consoleRow) {

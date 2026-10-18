@@ -31,9 +31,9 @@ func designQueuePage(t *testing.T, h http.Handler) string {
  const base=` + strconv.Quote(server.URL) + `;
  const network=globalThis.fetch;
  globalThis.fetch=(path,options)=>network(new URL(path,base),options);
- let posts=[],statuses=[],drop=false,reject=false,rejectText=false,reloads=0,api,id=0,beforeReload=null;
+ let posts=[],statuses=[],drop=false,reject=false,rejectText=false,reloads=0,api,id=0,beforeReload=null,onPost=null,detailFault=false;
  const tick=()=>new Promise(resolve=>setImmediate(resolve));
- const get=async(path,format='json')=>{const r=await fetch(path);assert.equal(r.status,200,path);return r[format]();};
+ const get=async(path,format='json')=>{if(detailFault&&/^\/api\/design\/\d+$/.test(path))throw Error('detail unavailable');const r=await fetch(path);assert.equal(r.status,200,path);return r[format]();};
  const post=async(path,payload)=>{
   posts.push({path,payload:structuredClone(payload)});
   if(reject){const status=reject===true?409:reject;reject=false;return {status,error:'version conflict'};}
@@ -41,6 +41,7 @@ func designQueuePage(t *testing.T, h http.Handler) string {
   const r=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json','Origin':'http://localhost:1234'},body:JSON.stringify(payload)});
   const body=await r.json();statuses.push(r.status);
   if(drop){drop=false;assert.equal(r.status,200);throw Error('response lost');}
+  if(onPost)onPost(body);
   return {...body,status:r.status};
  };
  const draw=()=>api.draw(root,id,'running',()=>true);
@@ -191,6 +192,7 @@ func TestConsoleDesignSteerSendView(t *testing.T) {
   const timing=document.getElementById('design-timing'),queue=document.getElementById('design-queue-mode'),steer=document.getElementById('design-steer-mode');
   assert.equal(timing.hidden,false);assert.equal(queue.getAttribute('aria-pressed'),'true');assert.equal(steer.getAttribute('aria-pressed'),'false');
  steer.onclick();assert.equal(steer.getAttribute('aria-pressed'),'true');assert.equal(queue.getAttribute('aria-pressed'),'false');assert.match(document.getElementById('design-delivery-note').textContent,/현재 단계가 끝나면 반영/);
+ const readingThread=document.getElementById('design-thread');readingThread.scrollTop=80;readingThread.fire('scroll');const readingAnchor=root.querySelector('[data-message="1:user"]'),anchorTop=readingAnchor.getBoundingClientRect().top;
  input.value='새 방향';input.fire('input');input.oninput();
  input.fire('compositionstart');await document.getElementById('design-send').onclick();assert.equal(posts.length,0,'IME click must not send');input.fire('compositionend');
  input.onkeydown({key:'Enter',shiftKey:true,preventDefault(){throw Error('newline submitted');}});assert.equal(posts.length,0);
@@ -198,6 +200,7 @@ func TestConsoleDesignSteerSendView(t *testing.T) {
   input.fire('compositionstart');input.onkeydown({key:'Enter',ctrlKey:true,preventDefault(){throw Error('IME submitted');}});assert.equal(posts.length,0);input.fire('compositionend');
   input.onkeydown({key:'Enter',ctrlKey:true,preventDefault(){}});await tick();
  assert.equal(posts.length,1);assert.equal(posts[0].path,'/design/send');assert.equal(posts[0].payload.mode,'steer');assert.ok(posts[0].payload.request_id);
+ assert.equal(readingThread.scrollTop,80);assert.equal(root.querySelector('[data-message="1:user"]').getBoundingClientRect().top,anchorTop,'send does not force bottom');
  assert.equal(input.value,'');assert.match(root.querySelector('[data-delivery="71"]').textContent,/반영 대기/);assert.doesNotMatch(root.querySelector('[data-delivery="71"]').textContent,/반영됨/);
  queue.onclick();assert.equal(posts[0].payload.mode,'steer','next timing never changes the accepted input');
  console.log('steer controls: connected exclusive buttons, honest safe-boundary description, IME/Enter newline guard, Ctrl+Enter send, request id and accepted-not-applied state OK',process.version,process.platform,process.arch);
@@ -267,11 +270,11 @@ func TestConsoleDesignSteerView(t *testing.T) {
  const active=detail.turns[0],q=detail.turns[1];active.delivery='running';
  const view=()=>api.draw(root,detail.chat.id,'running',()=>true);
  const label=id=>root.querySelector('[data-delivery="'+id+'"]').textContent;
- await view();await tick();assert.match(label(active.id),/반영 중/);assert.doesNotMatch(label(active.id),/반영됨/);
+ await view();await api.refreshLogs();await tick();assert.match(label(active.id),/반영 중/);assert.doesNotMatch(label(active.id),/반영됨/);
  // Checkpoint/compaction and tools cannot establish application.
- logs=[{id:active.run_id,open:true,events:[{seq:1,kind:'model_request'}]}];await view();await tick();assert.doesNotMatch(label(active.id),/반영됨/,'failed checkpoint without note is not main');
- logs=[{id:active.run_id,open:true,events:[{seq:2,kind:'model_request'}]}];await view();await tick();assert.doesNotMatch(label(active.id),/반영됨/);
- logs=[{id:active.run_id,open:true,events:[{seq:3,kind:'model_request'}]}];await view();await tick();assert.match(label(active.id),/반영됨/);
+ logs=[{id:active.run_id,open:true,events:[{seq:1,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(active.id),/반영됨/,'failed checkpoint without note is not main');
+ logs=[{id:active.run_id,open:true,events:[{seq:2,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(active.id),/반영됨/);
+ logs=[{id:active.run_id,open:true,events:[{seq:3,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.match(label(active.id),/반영됨/);
  const input=document.getElementById('design-text');input.value='unsent draft';input.fire('input');input.oninput();input.focus();input.selectionStart=2;input.selectionEnd=4;
  await root.querySelectorAll('[data-queue-action]').find(b=>b.dataset.queueAction==='edit').onclick();
  assert.equal(input.value,'unsent draft');assert.equal(document.activeElement,input);assert.equal(input.selectionStart,2);assert.match(document.getElementById('design-error').textContent,/먼저/);
@@ -281,12 +284,56 @@ func TestConsoleDesignSteerView(t *testing.T) {
  // A steer claim is not application until the new run's first main request.
  active.delivery='steered';active.error='';active.answer='추가 지시를 반영해 이어서 진행합니다.';
  q.delivery='steer';await view();assert.match(label(q.id),/반영 대기/);
- q.delivery='running';q.run_id=999;logs=[];await view();await tick();assert.doesNotMatch(label(q.id),/반영됨/);
- logs=[{id:999,open:true,events:[{seq:4,kind:'model_request'}]}];await view();await tick();assert.match(label(q.id),/반영됨/);
- q.run_id=1000;logs=[];await view();await tick();assert.doesNotMatch(label(q.id),/반영됨/,'new run cannot inherit old application');
+ q.delivery='running';q.run_id=999;logs=[];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(q.id),/반영됨/);
+ logs=[{id:999,open:true,events:[{seq:4,kind:'model_request'}]}];await view();await api.refreshLogs();await tick();assert.match(label(q.id),/반영됨/);
+ q.run_id=1000;logs=[];await view();await api.refreshLogs();await tick();assert.doesNotMatch(label(q.id),/반영됨/,'new run cannot inherit old application');
  console.log('steer view: claim vs actual main request, compaction exclusion, per-run reset, Stop queue pause/preservation, draft/focus/selection edit guard OK',process.version,process.platform,process.arch);
  `)
 	if queued.Turn <= first.Turn {
 		t.Fatal("queue fixture order")
 	}
+}
+
+func TestConsoleDesignComposerBehavior(t *testing.T) {
+	runDesignJS(t, designQueueScript(t)+`
+ const node=id=>document.getElementById('design-'+id),button=node('send');
+ assert.equal(node('text').getAttribute('aria-label'),'메시지 (32 KiB)');
+ assert.equal(node('attach').getAttribute('aria-label'),'파일 첨부');
+ assert.equal(node('model').getAttribute('aria-haspopup'),'listbox');
+ assert.equal(node('model-search').getAttribute('role'),'combobox');
+ assert.equal(node('model-list').getAttribute('role'),'listbox');
+ assert.equal(node('model-search').getAttribute('aria-controls'),node('model-list').id);
+ assert.equal(node('fast').getAttribute('aria-describedby'),'design-fast-note');assert.ok(node('fast-note'));
+ for(const value of ['', '  \n\t']){setText(value);assert.equal(button.hidden,true);await send();assert.equal(posts.length,0);}
+ setText('가'.repeat(10923));await send();assert.equal(posts.length,0);assert.match(node('error').textContent,/32 KiB/);
+ setText(' ');await attach('only.txt');assert.equal(button.hidden,false);reject=true;await send();
+ assert.equal(posts.at(-1).payload.text,' ');assert.equal(posts.at(-1).payload.attachments[0].name,'only.txt');
+ assert.equal(input().value,' ');assert.equal(node('files').children.length,1);
+ node('files').querySelector('[data-remove-file]').onclick();assert.equal(button.hidden,true);
+ const select=async file=>{node('file-input').onchange({target:{files:[file],value:''}});await tick();await tick();};
+ let finish;const bytes=new Promise(resolve=>finish=resolve);
+ await select({name:'wait.txt',type:'text/plain',size:1,arrayBuffer:()=>bytes});
+ const postCount=posts.length,waiting=send();await tick();assert.equal(button.disabled,true);assert.equal(posts.length,postCount);
+ finish(new Uint8Array([97]).buffer);reject=true;await waiting;assert.equal(posts.length,postCount+1);assert.equal(posts.at(-1).payload.attachments[0].name,'wait.txt');
+ node('files').querySelector('[data-remove-file]').onclick();
+ for(let i=0;i<5;i++)await attach('note'+i+'.txt');await attach('sixth.txt');assert.equal(node('files').children.length,5);assert.match(node('error').textContent,/5개/);
+ while(node('files').children.length)node('files').querySelector('[data-remove-file]').onclick();
+ const textFile=n=>({name:'large.txt',type:'text/plain',size:n,arrayBuffer:async()=>new Uint8Array(n).fill(97).buffer});
+ await select(textFile(256*1024+1));assert.equal(node('files').children.length,0);assert.match(node('error').textContent,/256 KiB/);
+ await select(textFile(128*1024));await select(textFile(128*1024+1));assert.equal(node('files').children.length,1);assert.match(node('error').textContent,/256 KiB/);
+ console.log('PASS composer DOM ARIA, empty/byte limit, attachment-only/refusal, delayed files, five/text aggregate limits');
+ `)
+}
+
+func TestConsoleDesignAcceptedReadFailure(t *testing.T) {
+	runDesignJS(t, designQueueScript(t)+`
+ setText('first accepted');onPost=()=>{setText('newer input');detailFault=true;};await send();onPost=null;
+ const confirmed=id;assert.ok(confirmed>0);assert.equal(location.pathname,'/design/'+confirmed);
+ assert.equal(input().value,'newer input');assert.equal(document.getElementById('design-send').disabled,true);
+ assert.match(document.getElementById('design-error').textContent,/수용됨/);
+ await send();assert.equal(posts.length,1,'accepted request must not be posted again');
+ detailFault=false;await draw();assert.equal(id,confirmed);assert.equal(input().value,'newer input');assert.equal(document.getElementById('design-send').disabled,false);
+ assert.equal((await get('/api/design/'+confirmed)).turns.length,1);assert.equal(posts.length,1);
+ console.log('PASS accepted first id/new input retained through failed GET; normal refresh releases acceptance without another POST');
+ `)
 }

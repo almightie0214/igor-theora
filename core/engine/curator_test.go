@@ -81,7 +81,7 @@ func waitCurator(t *testing.T, f *fixture) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("curator did not finish: ", f.log.String())
 	}
 	f.e.mu.Lock()

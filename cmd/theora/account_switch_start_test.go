@@ -54,6 +54,11 @@ func checkCooldownStart(t *testing.T, number int, usage bool) {
 		t.Fatal("cooldown prevented dependency construction", err)
 	}
 	defer closeDeps()
+	t.Run("judge", func(t *testing.T) {
+		if judge, ok := deps.Judge.(liveJudge); !ok || judge.Ready() || deps.JudgeSettings.Model != "jev-latest" {
+			t.Fatalf("startup judge: %#v %+v", deps.Judge, deps.JudgeSettings)
+		}
+	})
 	p := deps.Provider.(*fileProvider)
 	p.now = func() time.Time { return now }
 	calls := 0

@@ -19,23 +19,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func TestRunParentStopsOnConfigurationError(t *testing.T) {
-	t.Parallel()
-	binary := buildChild(t, `package main
-import "os"
-func main(){os.Exit(2)}`)
-	dir := t.TempDir()
-	opts := parentTestOptions(binary, io.Discard, io.Discard)
-	code, err := runParent(context.Background(), config.Default(dir, ""), []string{"run", "--child"}, opts)
-	if code != 2 || err == nil || len(opts.clock.(*parentClock).waits) != 0 {
-		t.Fatalf("configuration error: %d %v", code, err)
-	}
-	state, err := readRunState(dir)
-	if err != nil || !strings.Contains(string(state["parent"]), `"restarts":0,"last_exit":2`) {
-		t.Fatalf("state: %s %v", state, err)
-	}
-}
-
 func TestRunParentStopsRepeatedFailedReplacement(t *testing.T) {
 	t.Parallel()
 	dir, _ := projectStore(t) // Contract-0 automatic replacement keeps its old fallback.

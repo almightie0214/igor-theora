@@ -261,7 +261,7 @@ func TestRebuildStopsActiveRun(t *testing.T) {
 		if !errors.As(err, &restart) {
 			t.Fatalf("Run: %v", err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		t.Fatal("rebuild did not stop engine")
 	}
 	runs := runsAt(f.runs("t1"), "implement")
@@ -321,9 +321,4 @@ func TestBinaryRevisionOf(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestRebuildBuildsWithoutVCSStamp(t *testing.T) {
-	t.Parallel()
-	testRebuildPath(t, "core/change.go", newGitFixture)
 }

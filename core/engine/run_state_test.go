@@ -77,7 +77,6 @@ func TestRunStatePushFailureCountsAndClears(t *testing.T) {
 		t.Fatalf("push state: %+v", state)
 	}
 	g.upstreamErr = nil
-	g.engine = f.e
 	f.e.statePush(false)
 	if readState(t, f).PushFailed != nil {
 		t.Fatal("successful push did not clear failure")

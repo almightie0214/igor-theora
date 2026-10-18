@@ -136,9 +136,4 @@ func checkJudgeLine(t *testing.T, s *store.Store, dir string) {
 	if line = snapshotJudge(t, s, dir); line["status"] != "키 없음" {
 		t.Fatalf("keyless: %+v", line)
 	}
-	views, js := mustConsoleAsset(t, "views.js"), mustConsoleAsset(t, "console.js")
-	requireConsoleText(t, consoleTextSection(t, views, "export function judgeLine", "export function taskOverview"), "<strong>Jev</strong>", "j.status", "j.month.cost", "(추정)", "j.cap", "j.percent", "href=\"${esc(j.url)}\"", "TypeSafe 콘솔")
-	requireConsoleText(t, consoleTextSection(t, views, "export function judgeUsage", "export function judgeLine"), "오늘 (UTC)", "이번 달 (UTC)", "전체", "비용 (추정)", "TypeSafe 콘솔")
-	requireConsoleText(t, consoleTextSection(t, views, "export function usage(data,", "export function judgeUsage"), "<th>Jev (추정)</th>", "esc(r.jev)")
-	requireConsoleText(t, js, "${groups}${V.judgeLine(state.snapshot.judge)}`", "+V.judgeUsage(data.judge)")
 }

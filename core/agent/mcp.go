@@ -1,0 +1,241 @@
+package agent
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"os"
+	"os/exec"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+)
+
+// MCPServer is the engine's snapshot of one server's credentials and allowlist.
+type MCPServer struct {
+	Name       string
+	Command    []string
+	Env        map[string]string
+	URL, Token string
+	Tools      []string
+}
+
+type MCPServerStatus struct {
+	Name  string `json:"-"`
+	State string `json:"state"`
+	Tools int    `json:"tools"`
+	Error string `json:"error,omitempty"`
+}
+
+type mcpTool struct {
+	spec    codex.ToolSpec
+	name    string
+	session *mcp.ClientSession
+}
+
+// MCPSession owns connections and a fixed tool snapshot for a single chat turn.
+type MCPSession struct {
+	connections []*mcp.ClientSession
+	tools       map[string]mcpTool
+	secrets     []string
+}
+
+func OpenMCP(ctx context.Context, servers []MCPServer) (*MCPSession, []MCPServerStatus) {
+	return openMCP(ctx, servers, mcpTransport)
+}
+
+func openMCP(ctx context.Context, servers []MCPServer, transport func(MCPServer) mcp.Transport) (*MCPSession, []MCPServerStatus) {
+	s := &MCPSession{tools: map[string]mcpTool{}}
+	servers = slices.Clone(servers)
+	sort.Slice(servers, func(i, j int) bool { return servers[i].Name < servers[j].Name })
+	for _, server := range servers {
+		s.secrets = append(s.secrets, server.Token)
+		for _, value := range server.Env {
+			s.secrets = append(s.secrets, value)
+		}
+	}
+	sort.Slice(s.secrets, func(i, j int) bool { return len(s.secrets[i]) > len(s.secrets[j]) })
+	var statuses []MCPServerStatus
+	for _, server := range servers {
+		status := s.connect(ctx, server, transport(server))
+		status.Error = s.redact(status.Error)
+		statuses = append(statuses, status)
+	}
+	return s, statuses
+}
+
+func mcpTransport(s MCPServer) mcp.Transport {
+	if len(s.Command) > 0 {
+		cmd := exec.Command(s.Command[0], s.Command[1:]...)
+		cmd.Env = os.Environ()
+		for key, value := range s.Env {
+			cmd.Env = append(cmd.Env, key+"="+value)
+		}
+		return &mcp.CommandTransport{Command: cmd}
+	}
+	return &mcp.StreamableClientTransport{Endpoint: s.URL, DisableStandaloneSSE: true,
+		HTTPClient: &http.Client{Transport: mcpBearer{token: s.Token}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+}
+
+type mcpBearer struct{ token string }
+
+func (b mcpBearer) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	if b.token != "" {
+		req.Header.Set("Authorization", "Bearer "+b.token)
+	}
+	return http.DefaultTransport.RoundTrip(req)
+}
+
+func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mcp.Transport) MCPServerStatus {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	status := MCPServerStatus{Name: server.Name, State: "error"}
+	client := mcp.NewClient(&mcp.Implementation{Name: "theora", Version: "1"}, nil)
+	cs, err := client.Connect(ctx, transport, nil)
+	if err != nil {
+		status.Error = err.Error()
+		return status
+	}
+	var tools []mcpTool
+	for tool, err := range cs.Tools(ctx, nil) {
+		if err != nil {
+			status.Error = errors.Join(err, cs.Close()).Error()
+			return status
+		}
+		allowed := slices.Contains(server.Tools, tool.Name)
+		if len(server.Tools) == 0 {
+			allowed = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
+		}
+		if !allowed {
+			continue
+		}
+		name := "mcp__" + server.Name + "__" + tool.Name
+		if len(name) > 64 || !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(name) {
+			status.Error = "omitted MCP tool with invalid or overlong exposed name"
+			continue
+		}
+		schema, err := json.Marshal(tool.InputSchema)
+		var metadata any
+		description := s.redact(tool.Description)
+		// Conservatively omit schemas containing credentials rather than changing
+		// keys, constraints or references. Inspect decoded strings too so JSON
+		// escaping cannot hide a credential. Keep safe schemas unchanged.
+		if err != nil || json.Unmarshal(schema, &metadata) != nil || s.mcpMetadataSecret([]any{name, description, string(schema), metadata}) {
+			status.Error = "omitted MCP tool with sensitive metadata"
+			continue
+		}
+		tools = append(tools, mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs})
+	}
+	s.connections = append(s.connections, cs)
+	for _, tool := range tools {
+		s.tools[tool.spec.Name] = tool
+	}
+	status.State, status.Tools = "connected", len(tools)
+	return status
+}
+
+// mcpMetadataSecret inspects only metadata received from tools/list.
+func (s *MCPSession) mcpMetadataSecret(value any) bool {
+	switch value := value.(type) {
+	case string:
+		for _, secret := range s.secrets {
+			if secret != "" && strings.Contains(value, secret) {
+				return true
+			}
+		}
+	case map[string]any:
+		for key, item := range value {
+			if s.mcpMetadataSecret(key) || s.mcpMetadataSecret(item) {
+				return true
+			}
+		}
+	case []any:
+		for _, item := range value {
+			if s.mcpMetadataSecret(item) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (s *MCPSession) Tools() []codex.ToolSpec {
+	var tools []codex.ToolSpec
+	for _, tool := range s.tools {
+		tools = append(tools, tool.spec)
+	}
+	sort.Slice(tools, func(i, j int) bool { return tools[i].Name < tools[j].Name })
+	return tools
+}
+
+func (s *MCPSession) Call(ctx context.Context, name, arguments string) string {
+	tool, ok := s.tools[name]
+	if !ok {
+		return "tool_error: unknown MCP tool"
+	}
+	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
+	defer cancel()
+	result, err := tool.session.CallTool(ctx, &mcp.CallToolParams{Name: tool.name, Arguments: json.RawMessage(arguments)})
+	if err != nil {
+		return s.output("tool_error: " + err.Error())
+	}
+	var text strings.Builder
+	if result.IsError {
+		text.WriteString("tool_error: ")
+	}
+	for _, content := range result.Content {
+		if part, ok := content.(*mcp.TextContent); ok {
+			text.WriteString(part.Text)
+			continue
+		}
+		data, err := json.Marshal(content)
+		if err != nil {
+			return s.output("tool_error: " + err.Error())
+		}
+		var kind struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(data, &kind); err != nil {
+			return s.output("tool_error: " + err.Error())
+		}
+		text.WriteString("[" + kind.Type + " 생략]")
+	}
+	return s.output(text.String())
+}
+
+func (s *MCPSession) redact(text string) string {
+	var pairs []string
+	for _, value := range s.secrets {
+		if value != "" {
+			pairs = append(pairs, value, "[redacted]")
+		}
+	}
+	return strings.NewReplacer(pairs...).Replace(text)
+}
+
+func (s *MCPSession) output(text string) string {
+	chars := []rune(s.redact(text))
+	if len(chars) > 16000 {
+		return string(chars[:16000]) + "\n[truncated]"
+	}
+	return string(chars)
+}
+
+func (s *MCPSession) Close() error {
+	var err error
+	for _, cs := range s.connections {
+		err = errors.Join(err, cs.Close())
+	}
+	s.connections, s.tools = nil, nil
+	if err != nil {
+		return errors.New(s.redact(err.Error()))
+	}
+	return nil
+}

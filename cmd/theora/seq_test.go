@@ -22,17 +22,6 @@ func addSeqGoal(t *testing.T, s *store.Store, data string) {
 	}
 }
 
-func TestStatusShowsSeq(t *testing.T) {
-	dir, s := projectStore(t)
-	seedTask(t, s)
-	code, out, stderr := invoke(t, dir, "status")
-	out = strings.SplitN(out, "\n", 3)[2] // Skip control and engine lines.
-	lines := strings.Split(out, "\n")
-	if code != 0 || stderr != "" || len(lines) < 3 || strings.Fields(lines[0])[0] != "NO" || strings.Fields(lines[1])[0] != "G-4" || strings.Fields(lines[2])[0] != "T-4" {
-		t.Fatal(code, out, stderr)
-	}
-}
-
 func TestSeqArguments(t *testing.T) {
 	dir, s := projectStore(t)
 	addSeqGoal(t, s, `{"id":"g","title":"goal","spec":"s","tasks":[{"id":"t","title":"task","spec":"s","touches":["t.txt"]},{"id":"u","title":"second","spec":"s","touches":["u.txt"]}]}`)

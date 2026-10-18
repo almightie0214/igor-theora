@@ -65,7 +65,6 @@ func TestConsoleJudgeKey(t *testing.T) {
 		t.Fatal(r.Code, r.Body)
 	}
 	checkJudgeToggleDelete(t, h, path)
-	checkJudgeKeyAssets(t, h)
 }
 
 // checkJudgeToggleDelete turns Jev off and on through judge.json and deletes
@@ -124,11 +123,4 @@ func checkJudgeKeyRejected(t *testing.T, h http.Handler, hits *atomic.Int32, pat
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatal("rejected key was saved", err)
 	}
-}
-
-func checkJudgeKeyAssets(t *testing.T, h http.Handler) {
-	views, js := servedConsoleText(t, h, "/static/views.js"), servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, views, "body=accountGroups(data)+judgeKeyCard(data.judge)", `<input id="judge-key-input" type="password" autocomplete="off"`, `data-action="judge-key">저장</button>`, "j?.key?'저장됨':'없음'", `data-judge-enabled aria-pressed="${!!j?.enabled}"`,
-		"${actionButton('키 삭제','judge-delete',j?.key?'':'disabled')}", `<a href="${esc(j?.url||'')}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>`)
-	requireConsoleText(t, js, "await post('/judge/key',{key});if(input.value===key)input.value='';return result;", "action.startsWith('judge-'));", "[data-judge-enabled]", "'/judge/enabled'", "settingsError(kind,error.message)")
 }

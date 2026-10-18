@@ -89,6 +89,9 @@ func checkImports(root string) error {
 }
 
 func allowedImport(module, from, target string) bool {
+	if strings.HasPrefix(target, "github.com/modelcontextprotocol/go-sdk/") {
+		return from == "core/agent"
+	}
 	if target == "modernc.org/sqlite" || target == "golang.org/x/sys" || strings.HasPrefix(target, "golang.org/x/sys/") {
 		return true
 	}

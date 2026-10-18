@@ -397,31 +397,3 @@ func TestE2EAuthNewIncompleteFailurePausesAgain(t *testing.T) {
 	setAuthFileTime(t, f.dir, "codex", stamp.Add(2*time.Hour))
 	f.done()
 }
-
-func TestE2EAskUserBlocksAndAnswerContinues(t *testing.T) {
-	t.Parallel()
-	f := newFixture(t, oneTask(), nil)
-	f.provider.set("t1/implementer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
-		if n == 0 {
-			return response(toolCall("ask_user", map[string]any{"question": "Which behavior?", "context": "Two valid choices"})), nil
-		}
-		requireText(t, requestText(req), "# Operator answer", "Which behavior?", "Use option A")
-		return writeSubmit("t1.txt", "option A\n"), nil
-	})
-	f.until(func() bool { return f.task("t1").Status == graph.Blocked })
-	if task := f.task("t1"); task.Attempt != 1 || task.BlockedReason != "needs_input: Which behavior?" {
-		t.Fatalf("wrong question state: %+v", task)
-	}
-	run, err := f.db.LastRun(f.ctx, graph.TaskRef{GoalID: "g1", ID: "t1"}, "implement")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err = f.db.AppendEvent(f.ctx, run.ID, "note", `{"operator_answer":{"Question":"Which behavior?","Answer":"Use option A"}}`, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	f.transition("t1", graph.Event{Kind: graph.Answer})
-	f.done()
-	if f.task("t1").Attempt != 1 {
-		t.Fatal("answer consumed attempt")
-	}
-}

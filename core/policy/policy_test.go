@@ -56,6 +56,23 @@ func runCases(t *testing.T, check func(string) error, cases []policyCase) {
 	}
 }
 
+func TestMCPImportOnlyInAgent(t *testing.T) {
+	for _, from := range []string{"core/agent", "core/engine", "cmd/theora", "core/config"} {
+		root := fixtureRoot(t, map[string]string{from + "/a.go": "package p\nimport _ \"github.com/modelcontextprotocol/go-sdk/mcp\""})
+		err := checkImports(root)
+		if (err == nil) != (from == "core/agent") {
+			t.Fatalf("%s: %v", from, err)
+		}
+	}
+	for _, dependency := range []string{"github.com/modelcontextprotocol/go-sdk", "example.com/new-module"} {
+		root := fixtureRoot(t, map[string]string{"go.mod": "module example.org/project\nrequire " + dependency + " v1.8.0\n"})
+		err := checkModule(root)
+		if (err == nil) != (dependency == "github.com/modelcontextprotocol/go-sdk") {
+			t.Fatalf("%s: %v", dependency, err)
+		}
+	}
+}
+
 func TestPolicyImports(t *testing.T) {
 	cases := []policyCase{
 		{"standard", map[string]string{"core/graph/a.go": "package graph\nimport _ \"fmt\""}, ""},

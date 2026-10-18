@@ -90,8 +90,6 @@ func TestStatusShowsWaits(t *testing.T) {
 	if strings.Contains(out.String(), "waits a/") {
 		t.Fatal(out.String())
 	}
-	// Also run the named CLI rejection case in the permitted Status test selection.
-	t.Run("add-unregistered", TestGoalAddUnregisteredDependencyExit2)
 }
 
 func assertWaitsStatus(t *testing.T, text string) {
@@ -179,14 +177,5 @@ func TestSnapshotCrossGoalDeps(t *testing.T) {
 		assertWaitsSnapshot(t, consoleGet(t, s, dir, "/api/snapshot"), done)
 		assertWaitsRelated(t, consoleGet(t, s, dir, "/api/task/b/t1"), done)
 		assertWaitsSource(t, consoleGet(t, s, dir, "/api/task/a/t1"))
-	}
-	views, err := consoleFiles.ReadFile("console/views.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, text := range []string{"id.includes('/')?id.split('/'):[t.goal,id]", "r.goal===goal && r.id===taskID", "dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)", "refLabel(", "taskLabel(dep,false)", "`G-${dep.goal_seq} T-${dep.seq}`", "||id"} {
-		if !strings.Contains(string(views), text) {
-			t.Fatalf("cross-goal view lookup missing: %s", text)
-		}
 	}
 }

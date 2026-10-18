@@ -12,8 +12,6 @@ import (
 
 func TestConsoleSettingsCuratorCard(t *testing.T) {
 	dir, _, c, h := writeConsole(t)
-	views := servedConsoleText(t, h, "/static/views.js")
-	requireConsoleText(t, views, "curator:'교훈 갱신", "export const offRoles=['curator','retro'];")
 	c.models = nil
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	var settings consoleRolesSnapshot

@@ -54,7 +54,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -94,8 +94,12 @@ func consolePage(path string) bool {
 
 func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project string) bool {
 	path := r.URL.Path
-	if consolePage(path) || consoleUsagePage(r) || strings.HasPrefix(path, "/static/") {
+	if path == "/visual" || consolePage(path) || consoleUsagePage(r) || strings.HasPrefix(path, "/static/") {
 		name, media := "index.html", "text/html; charset=utf-8"
+		if path == "/visual" {
+			name = "visual.html"
+			w.Header().Set("Content-Security-Policy", "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; font-src data:")
+		}
 		if strings.HasPrefix(path, "/static/") {
 			name = strings.TrimPrefix(path, "/static/")
 			switch name {
@@ -141,7 +145,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 
 func consoleReadSite(r *http.Request) bool {
 	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
-	protected := strings.HasPrefix(path, "/api/design/stream/") || strings.HasPrefix(path, "/api/design/attachment/") || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget"
+	protected := path == "/api/mcp" || strings.HasPrefix(path, "/api/design/stream/") || strings.HasPrefix(path, "/api/design/attachment/") || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget"
 	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
@@ -186,6 +190,8 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 		value, err = consoleQuotas(r.Context(), s, project)
 	case "/api/settings":
 		value, err = consoleSettingsView(r.Context(), s, project, time.Now())
+	case "/api/mcp":
+		value, err = consoleMCP(project)
 	case "/api/settings/budget":
 		value = consoleBudget(project)
 	case "/api/settings/models":

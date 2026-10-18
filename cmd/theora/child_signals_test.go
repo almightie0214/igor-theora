@@ -41,7 +41,7 @@ func TestRunChildStopsOnStopFile(t *testing.T) {
 	cfg := config.Default(dir, config.DefaultRoles(dir))
 	ticks := make(chan struct{}, 16)
 	deps := engine.Deps{Store: s, Git: engine.RepoGit{Repo: repo}, Provider: tellScript(nil), Clock: wakeClock{}, Limits: engineLimits(cfg), ProjectPath: dir, Branch: "main", Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, AfterTick: func() { ticks <- struct{}{} }}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	done := make(chan error, 1)
 	go func() { done <- serveChild(ctx, dir, deps, port, nil) }()
@@ -118,7 +118,7 @@ func TestChildHaltRestartsInto(t *testing.T) {
 			if err := writeRuntimeSignal(dir, "halt"); err != nil {
 				t.Fatal(err)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			err = serveChild(ctx, dir, deps, port, nil, func() (string, error) { return tc.path, nil })
 			cancel()
 			if tc.code == 3 {

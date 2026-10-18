@@ -37,22 +37,6 @@ func (e *Engine) maestroInput(ctx context.Context, task graph.Task, runs []store
 	}
 	in.GoalTitle, in.GoalSpec, in.GoalJSON, in.Design = goal.Title, goal.Spec, goal.JSON, goal.Design
 	in.History, in.MaestroSoFar = maestroHistory(runs)
-	for _, run := range runs {
-		if run.Stage != "land" {
-			continue
-		}
-		var value struct {
-			FixLimit     bool `json:"fix_limit"`
-			EmptyTouches bool `json:"empty_touches"`
-		}
-		if json.Unmarshal([]byte(run.Result), &value) == nil {
-			if value.EmptyTouches {
-				in.LastFailure = "Goal landing empty_touches: no paths for generated Task. Human decision required.\n" + run.Result
-			} else if value.FixLimit {
-				in.LastFailure = "Goal landing fix_limit: three fix Tasks already exist. Human decision required.\n" + run.Result
-			}
-		}
-	}
 	if task.Status == graph.Blocked {
 		in.LastFailure, in.Salvage = e.maestroFailure(task, runs)
 	}

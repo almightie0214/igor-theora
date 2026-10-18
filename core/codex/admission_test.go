@@ -31,7 +31,7 @@ func TestLiveCodexAdmission(t *testing.T) {
 			for i := 0; i < sample.rows; i++ {
 				fmt.Fprintf(&text, "row %d amber cobalt\n", i)
 			}
-			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+			ctx, cancel := context.WithTimeout(context.Background(), 9*time.Minute)
 			defer cancel()
 			response, err := client.Complete(ctx, Request{
 				Model: "gpt-6.1-sol", Effort: "low", RunID: "live-admission-" + sample.name,

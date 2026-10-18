@@ -28,7 +28,6 @@ type Config struct {
 type Project struct {
 	Path            string `json:"path"`
 	Branch          string `json:"branch"`
-	ReleaseBranch   string `json:"-"`
 	RoleContracts   string `json:"role_contracts"`
 	HarnessContract string `json:"harness_contract"`
 }
@@ -330,9 +329,6 @@ func (c Config) validateProject() error {
 	}
 	if strings.TrimSpace(c.Project.Branch) == "" {
 		return fmt.Errorf("project.branch must not be empty")
-	}
-	if c.Project.ReleaseBranch != "" {
-		return fmt.Errorf("release_branch는 Goal 착륙(p2-goal-branch)으로 대체됐다: project.branch를 main으로 바꾸고 release_branch를 지운다")
 	}
 	return nil
 }
