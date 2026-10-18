@@ -20,6 +20,7 @@ import (
 
 // The test executable doubles as a stdio MCP server, without an SDK import here.
 func TestDesignMCPProcess(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("THEORA_MCP_TEST") != "child" {
 		return
 	}
