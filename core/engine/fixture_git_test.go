@@ -143,11 +143,36 @@ func (f *fixture) parents(commit string) []string {
 }
 
 func (f *fixture) commitCount(base, head string) string {
-	ids, _, err := f.git.RevList(f.ctx, base, head)
-	if err != nil {
-		f.t.Fatal(err)
+	return fmt.Sprint(countCommits(f.t, f.ctx, f.git, base, head))
+}
+
+// countCommits counts every ancestor of head that is not an ancestor of base.
+func countCommits(t *testing.T, ctx context.Context, git Git, base, head string) int {
+	seen := map[string]bool{}
+	pending := []string{head}
+	count := 0
+	for len(pending) > 0 {
+		id := pending[len(pending)-1]
+		pending = pending[:len(pending)-1]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		before, err := git.IsAncestor(ctx, id, base)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if before {
+			continue
+		}
+		parents, err := git.CommitParents(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		count++
+		pending = append(pending, parents...)
 	}
-	return fmt.Sprint(len(ids))
+	return count
 }
 
 func (f *fixture) commitMessage(commit string) string {

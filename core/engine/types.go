@@ -77,7 +77,6 @@ type Git interface {
 	BuildChanged(context.Context, string, string) (bool, error)
 	IsAncestor(context.Context, string, string) (bool, error)
 	Upstream(context.Context, string) (string, bool, error)
-	Push(context.Context, string, string) error
 	PushCommit(context.Context, string, string, string) error
 	Fetch(context.Context, string, string) (gitops.CommandResult, error)
 	RemoteHead(context.Context, string, string) (string, error)
@@ -87,8 +86,6 @@ type Git interface {
 	CommitGoalDesign(context.Context, string, string, string) (string, error)
 	CommitBudget(context.Context, string, []byte, string) (string, error)
 	LatestDesignHash(context.Context, string, string) (string, error)
-	MergeBase(context.Context, string, string) (string, gitops.CommandResult, error)
-	RevList(context.Context, string, string) ([]string, gitops.CommandResult, error)
 	AddWorktree(context.Context, string, string, string) error
 	RemoveWorktree(context.Context, string, string) error
 	PrepareIntegration(context.Context) (string, error)
@@ -96,10 +93,6 @@ type Git interface {
 	SubmitTree(context.Context, string, string) (string, []string, error)
 	Salvage(context.Context, string, string, string) (int, error)
 	Merge(context.Context, string, string, string) (string, error)
-	PrimaryCheckout(context.Context) (string, bool, error)
-	StashCheckout(context.Context, string) error
-	UpdateBranch(context.Context, string, string) error
-	FastForwardCheckout(context.Context, string, string, string) error
 	AdvanceBranch(context.Context, string, string, string) (gitops.CommandResult, error)
 	BaseTreeFiles(context.Context, string) ([]string, error)
 	FileAt(context.Context, string, string) ([]byte, error)
