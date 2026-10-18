@@ -160,7 +160,6 @@ func TestConsoleSettingsSkipsModels(t *testing.T) {
 	if out.Code != 500 || len(calls) != 9 {
 		t.Fatal(out.Code, out.Body, calls)
 	}
-	checkSettingsModelsAssets(t, h)
 }
 
 func TestConsoleSettingsModelsNoCandidates(t *testing.T) {
@@ -199,23 +198,4 @@ func checkSettingsModelsAccess(t *testing.T, h http.Handler) {
 			t.Fatal(tc, out.Code, out.Header(), out.Body)
 		}
 	}
-}
-
-func checkSettingsModelsAssets(t *testing.T, h http.Handler) {
-	js := servedConsoleText(t, h, "/static/console.js")
-	view := consoleTextSection(t, js, "if (!state.settings ||", "async function loadSettingsModels(")
-	requireConsoleSequence(t, view, "await get('/api/settings')", "if(screen==='settings')paintSettings(data)", "state.settingsDirty=false;")
-	requireConsoleSequence(t, view, "function paintSettings(data)", "V.settings(data,", "bindRoleEntries(card)", "loadSettingsModels();")
-	load := consoleTextSection(t, js, "async function loadSettingsModels(", "function paintShownModels()")
-	requireConsoleSequence(t, load, "route!=='/settings/roles'", "(!force&&state.modelsRequested)", "state.modelsRequested=true;", "await get('/api/settings/models')", "state.settings.models=models;", "fillModelChoices();")
-	fill := consoleTextSection(t, js, "function roleModelChoices(", "function markWindow(")
-	requireConsoleText(t, fill, "entry.dataset.model||''", "menu.innerHTML=V.modelMenu", "state.settings.models")
-	for _, part := range []string{"autosave(", "roleEffort(", ".value=", "content", "role-entries"} {
-		if strings.Contains(load+fill, part) {
-			t.Fatal("candidate load changes editor", part)
-		}
-	}
-	views := servedConsoleText(t, h, "/static/views.js")
-	chip := consoleTextSection(t, views, "export function eventChip", "export function quotaWindows")
-	requireConsoleText(t, chip, "e.label==='실패'", "tone='error'")
 }

@@ -218,10 +218,6 @@ func TestSettingsLimitsRejectsOutOfRange(t *testing.T) {
 	if err != nil || string(before) != string(after) {
 		t.Fatal("invalid request changed config", err)
 	}
-	asset := servedConsoleText(t, h, "/static/console.js")
-	section := consoleTextSection(t, asset, "function settingsPayload(", "function validRoles(")
-	requireConsoleSequence(t, section, "if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)}", "if(kind==='limits'&&!$('max-parallel-tasks').validity.valid)", "settingsError(kind,'병렬 수는 1~16 정수입니다.')", "return;}", "state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks}")
-	requireConsoleText(t, asset, "event.target.id==='max-parallel-tasks'", "autosave('limits')", "'/settings/'+kind")
 }
 
 func TestSettingsLimitsAppliesNextAdmission(t *testing.T) {
@@ -470,10 +466,6 @@ func TestConsoleRolesSaveWakes(t *testing.T) {
 	case <-accepted:
 		t.Fatal("failed save woke engine")
 	case <-time.After(100 * time.Millisecond):
-	}
-	asset := servedConsoleText(t, h, "/static/views.js")
-	if !strings.Contains(asset, "저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.") {
-		t.Fatal("settings explanation missing")
 	}
 }
 

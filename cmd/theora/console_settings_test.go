@@ -14,8 +14,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-// Check the embedded browser expressions alongside the settings HTTP path.
-// Browser execution itself remains an operational console check.
+// Check settings values, failures and the read-only budget HTTP path.
 func TestSettingsBudgetCard(t *testing.T) {
 	t.Parallel()
 	dir, s, _, h := limitsConsole(t)
@@ -53,30 +52,17 @@ func TestSettingsBudgetCard(t *testing.T) {
 			t.Fatalf("%s: %+v", key, result.Budget)
 		}
 	}
-	settingsBudgetView(t, h, result.Budget.Limits)
+	settingsBudgetView(t, h)
 	settingsBudgetFailure(t, s, dir)
 	if r := consolePost(h, "/settings/budget", `{}`); r.Code != http.StatusMethodNotAllowed {
 		t.Fatal("budget must be read only", r.Code)
 	}
 }
 
-func settingsBudgetView(t *testing.T, h http.Handler, limits map[string]int) {
+func settingsBudgetView(t *testing.T, h http.Handler) {
 	page := servedConsoleText(t, h, "/settings/budget")
 	if !strings.Contains(page, "console.js") {
 		t.Fatal("limits settings page missing")
-	}
-	asset := servedConsoleText(t, h, "/static/views.js")
-	if !strings.Contains(asset, "if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget)") {
-		t.Fatal("budget and limits cards not wired to settings")
-	}
-	input := consoleTextSection(t, asset, "export function limitsCard(", "export function settings(")
-	requireConsoleSequence(t, input, "max_parallel_tasks", `type="number" min="1" max="16" step="1" required`, "limits?.max_parallel_tasks", `data-save="limits" role="status"`)
-	card := consoleTextSection(t, asset, "export function budgetCard(", "export function limitsCard(")
-	requireConsoleSequence(t, card, "if (!budget || budget.error)", "esc(budget?.error", "const items=", "const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit", "rate>=90?'warning':''", "esc(limit)", "esc(measured)", "rate.toFixed(1)", "esc(budget.root)")
-	for key := range limits {
-		if !strings.Contains(card, "['"+key+"',") {
-			t.Fatal("card missing", key)
-		}
 	}
 }
 
@@ -102,21 +88,6 @@ func settingsBudgetFailure(t *testing.T, s *store.Store, dir string) {
 
 func TestConsoleFastToggleSendsDefault(t *testing.T) {
 	t.Parallel()
-	for path, want := range map[string]string{
-		"console/console.js": "entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default'",
-		"console/views.js":   "aria-pressed=\"${codex&&r.service_tier==='priority'}\"",
-	} {
-		data, err := consoleFiles.ReadFile(path)
-		if err != nil || !strings.Contains(string(data), want) {
-			t.Fatalf("%s missing %q: %v", path, want, err)
-		}
-	}
-	data, _ := consoleFiles.ReadFile("console/console.js")
-	bind := consoleTextSection(t, string(data), "function bindRoleEntries(", "function pickModel(")
-	requireConsoleSequence(t, bind, "[name=context_tokens]').onchange=()=>roleChanged(card)", "roleEffort(entry);markWindow(entry);")
-	if strings.Contains(bind, "autosave(") {
-		t.Fatal("initializing the off toggle must not enqueue a save")
-	}
 	dir, s, _, h := writeConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	for _, tier := range []string{"", "default"} {

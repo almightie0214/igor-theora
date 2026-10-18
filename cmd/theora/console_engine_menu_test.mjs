@@ -31,6 +31,8 @@ const show=()=>{$('engine').onclick();assert.equal($('engine-menu').matches(':po
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
 await refresh();assert.equal($('run-mode'),null);
 data.execution.contract=0;await refresh();assert.match($('run-mode').textContent,/Alpha/);
+assert.match($('engine-actions').querySelector('[data-action="run-start"]').getAttribute('title'),/Ctrl\+C/);
+show();assert.match($('engine-menu').querySelector('[data-action="engine-start"]').getAttribute('title'),/Ctrl\+C/);$('engine-menu').hidePopover();
 data.execution.contract=1;await refresh();assert.equal($('run-mode'),null);
 for(const [state,restarting,label,items] of [
  ['running',false,'엔진 실행 중',['다시 확인','UI 재시작','엔진 끄기']],
@@ -63,7 +65,39 @@ const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','r
 const root=document.createElement('div');
 for(const tab of ['accounts','roles','budget','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);
+ assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/budget','병렬 수·코드 예산'],['/settings/notify','알림']]);
+ assert.equal(root.querySelector('.settings-nav .active').getAttribute('href'),'/settings/'+tab);assert.equal(root.querySelector('.settings-heading .mono').textContent,'.theora/config/theora.json');
 }
+// Render all seven roles, inherited labels and the optional-off choices.
+settings.roles_inherited={maestro:'implementer',briefer:'maestro',designer:'maestro'};
+root.innerHTML=V.settings(settings,'roles');
+assert.equal(root.querySelectorAll('[data-role]').length,7);assert.equal(root.querySelector('[data-role="babysitter"]'),null);
+assert.match(root.querySelector('.settings-heading').textContent,/다음 run부터 씁니다/);
+for(const [name,parent] of Object.entries(settings.roles_inherited))assert.equal(root.querySelector(`[data-role="${name}"] .role-inherited`).textContent,V.roleName(parent)+' 설정을 따름');
+assert.deepEqual(root.querySelectorAll('.role-col')[0].querySelectorAll('.role').slice(0,3).map(n=>n.dataset.role),['implementer','maestro','designer']);
+assert.deepEqual(root.querySelectorAll('.role-col')[1].querySelectorAll('.role').slice(0,2).map(n=>n.dataset.role),['reviewer','briefer']);
+for(const name of ['curator','retro']){const card=root.querySelector(`[data-role="${name}"]`);assert.equal(card.dataset.off,'true');assert.ok(card.querySelectorAll('[data-pick]').some(n=>n.dataset.pick===''&&n.textContent==='끄기'));}
+assert.equal(root.querySelector('[data-role="designer"]').querySelectorAll('[data-pick]').some(n=>n.dataset.pick===''),false);
+// Enlarging the left column moves the first optional card to the shorter right one.
+settings.roles.implementer=Array.from({length:8},()=>({provider:'codex',model:'sol',effort:'high'}));root.innerHTML=V.settings(settings,'roles');
+assert.equal(root.querySelector('[data-role="curator"]').parent,root.querySelectorAll('.role-col')[1]);
+const attack=`<img onerror="bad()"> ' javascript:bad()`, decode=s=>s.replace(/&(?:lt|gt|quot|#39|amp);/g,x=>({'&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'",'&amp;':'&'}[x]));
+const render=html=>{root.innerHTML=html;const walk=n=>{n._text=decode(n._text);for(const c of n.children)walk(c);};walk(root);assert.equal(root.querySelectorAll('img,script,[onerror],[onclick]').length,0);};
+settings.roles_inherited.designer=attack;render(V.settings(settings,'roles'));assert.equal(root.querySelector('[data-role="designer"] .role-inherited').textContent,attack+' 설정을 따름');
+render(V.budgetCard({error:attack}));assert.ok(root.querySelector('.error-text').textContent.includes(attack));
+render(V.budgetCard(null));assert.match(root.textContent,/예산 정보를 읽지 못했습니다/);
+const keys=['core_lines','core_package_lines','cmd_theora_lines','core_packages','sqlite_tables'];
+render(V.budgetCard({root:attack,limits:Object.fromEntries(keys.map(k=>[k,10])),measured:Object.fromEntries(keys.map((k,i)=>[k,i?9:8]))}));
+assert.ok(root.querySelector('.mono').textContent.includes(attack));const budgetRows=root.querySelectorAll('tbody tr');assert.equal(budgetRows.length,5);
+assert.deepEqual(budgetRows.map(n=>n.children[0].textContent),['core 합계 줄','최대 core 패키지 줄','cmd/theora 줄','core 패키지 수','SQLite 테이블 수']);
+assert.deepEqual(budgetRows.map(n=>n.classList.contains('warning')),[false,true,true,true,true]);assert.match(budgetRows[0].textContent,/80.0%/);
+render(V.budgetCard({root:attack,limits:Object.fromEntries(keys.map(k=>[k,attack])),measured:Object.fromEntries(keys.map(k=>[k,attack]))}));
+for(const row of root.querySelectorAll('tbody tr'))for(const cell of row.children.slice(1,3))assert.equal(cell.textContent,attack);
+console.log('PASS settings views: seven roles, optional off/shorter column, inherited labels/live-settings explanation; budget errors/escape/root/all keys/90% warning');
+// Both revision fields are escaped in the actual header attribute sink.
+const savedRevision=data.engine.revision,savedUIRevision=data.engine.ui_revision;data.engine.revision=attack;data.engine.ui_revision=attack;data.execution.contract=0;data.engine.state='stopped';run('state.uiRevision=undefined');await refresh();
+const runTitle=$('engine-actions').querySelector('[data-action="run-start"]');assert.ok(decode(runTitle.getAttribute('title')).includes('revision '+attack+' · UI '+attack));assert.equal($('engine-actions').querySelectorAll('img,script,[onerror],[onclick]').length,0);
+data.engine.revision=savedRevision;data.engine.ui_revision=savedUIRevision;data.execution.contract=1;run('state.uiRevision=undefined');await refresh();
 // HTTP acknowledgement is not engine arrival: retain the exact original button.
 data.engine.state='stopped';await refresh();show();
 const original=$('engine-menu').querySelector('[data-action="engine-start"]');

@@ -14,7 +14,7 @@ run(`
  const toolbarFetch=fetch;
  fetch=async(path,options)=>{
   const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});
-  if(url.pathname==='/api/usage')return reply({rows:[{id:'sample',uncached:10,input:20,output:30,runs:2,failed:0,responses:3}],total:{uncached:10,input:20,output:30,...(url.searchParams.get('by')==='model'?{responses:3}:{runs:2})}});
+  if(url.pathname==='/api/usage')return reply({rows:[{id:url.searchParams.get('by')==='model'?'codex/sol':'sample',uncached:10,input:20,output:30,runs:2,failed:0,responses:4}],total:{uncached:10,input:20,output:30,...(url.searchParams.get('by')==='model'?{responses:4}:{runs:2})}});
   if(url.pathname==='/api/compare')return reply({compares:[]});
   if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[],summary:[],pairs:[],tasks:{done:0,total:0},pairs_total:0});
   if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{},telegram:{}});
@@ -73,6 +73,9 @@ assert.equal($('page-tools').parent,$('toolbar-left'));
 assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);
 assert.equal($('page-summary').parent,$('toolbar-right'));assert.match($('page-summary').textContent,/uncached 입력 10.*출력 30.*run 2/);
 for(const id of ['project-filter','search'])assert.equal($(id).hidden,true);
+$('page-tools').querySelector('[data-usage="model"]').click();await flush();
+assert.ok($('content').querySelectorAll('th').some(n=>n.textContent==='응답 수'));assert.match($('page-summary').textContent,/응답 4/);
+await move('/usage-view');toolbar();assert.ok($('page-tools').querySelector('[data-usage="model"]'));
 await move('/compare');toolbar();assert.equal($('page-tools').parent,$('toolbar-right'));
 assert.ok($('page-tools').querySelector('[data-action="compare-new"]'));assert.equal($('content').querySelector('[data-action="compare-new"]'),null);
 const compareOpener=$('page-tools').querySelector('[data-action="compare-new"]');
@@ -81,6 +84,7 @@ assert.equal($('page-tools').querySelector('[data-action="compare-new"]')===comp
 assert.equal($('page-tools').contains(compareOpener),true);
 for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
 await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
+run("state.usage='goal'");
 // Keep a delayed Goal response paired with its original classification when
 // a role-tab click queues a refresh during the in-flight read.
 {

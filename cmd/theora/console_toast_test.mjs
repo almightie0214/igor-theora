@@ -194,6 +194,35 @@ assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
 // Event execution and revision transition are covered by console_restart_test.mjs.
 console.log('PASS UI restart action removed; restart observation covered by TestConsoleRestartJS');
 
+// An unrelated order change is not a login completion.
+await move('/settings/accounts');clear();run(`state.loginPending=loginMark(state.settings,'codex')`);
+const pendingLogin=run('state.loginPending');data.settings.accounts.reverse();await run('refreshOnce()');assert.equal(run('state.loginPending'),pendingLogin);run('state.loginPending=null');
+// Slow settings are independent of ordinary screen rounds, but a newer explicit
+// invalidation must keep the obligation until its own response has been applied.
+const settingsOld=deferred();faults.set('/api/settings',()=>settingsOld.promise);
+const settingsRead=run('refresh(true)');await flush();assert.equal(run('state.settingsBusy'),true);
+run('state.serial++');const screenRead=run('refreshOnce()');await flush();settingsOld.resolve(response({...data.settings,revision:'accepted-late'}));await settingsRead;await screenRead;await flush();
+assert.equal(run('state.settings.revision'),'accepted-late');assert.equal(run('state.settingsDirty'),false);
+const settingsFirst=deferred(),settingsLast=deferred();let settingsHits=0;
+faults.set('/api/settings',()=>++settingsHits===1?settingsFirst.promise:settingsLast.promise);
+const replacing=run('refresh(true)');await flush();run('refresh(true)');
+settingsFirst.resolve(response({...data.settings,revision:'discard-me'}));await flush();
+assert.notEqual(run('state.settings.revision'),'discard-me');assert.equal(run('state.settingsDirty'),true);assert.equal(settingsHits,2);
+settingsLast.resolve(response({...data.settings,revision:'latest'}));await replacing;await flush();assert.equal(run('state.settings.revision'),'latest');assert.equal(run('state.settingsDirty'),false);faults.delete('/api/settings');
+// Contract 0 uses the real header pending button, with accessible busy state.
+await move('/tasks?view=status');data.snapshot.execution={contract:0};clear();
+for(const [action,label] of [['run-start','시작 중…'],['run-stop','종료 중…'],['run-halt','긴급종료 중…']]){
+ run('clearEngineWait()');const postWait=deferred();faults.set('/run/control',()=>postWait.promise);
+ const b=button(action);const sending=run(`writeAction(document.querySelector('button[data-action="${action}"]'))`);await flush();
+ const busy=$('engine-actions').querySelector(`[data-action="${action}"]`);assert.ok(busy);assert.equal(busy.textContent,label);assert.equal(busy.getAttribute('aria-busy'),'true');assert.equal(busy.hasAttribute('disabled'),true);
+ postWait.resolve(response({}));await sending;b.remove();run('clearEngineWait()');faults.delete('/run/control');
+}
+// Matching mode alone is insufficient: run-until completes only at its target.
+data.snapshot.engine.state='running';data.snapshot.engine.restarting=false;data.snapshot.control.mode='until';data.snapshot.control.target='wrong';
+run('screenRows({project:currentProject(),engine:toastData.snapshot.engine,control:{...toastData.snapshot.control},execution:{contract:0}})');await flush();
+await act('run-until',{target:'g/t'});assert.ok(run('state.enginePending'));data.snapshot.control.target='g/t';run('screenRows({project:currentProject(),control:{...toastData.snapshot.control}})');await flush();assert.equal(run('state.enginePending'),null);assert.equal(keyed('engine'),undefined);
+console.log('PASS settings lifetimes: reorder is not login completion, slow screen round applies, latest explicit read alone clears dirty; contract 0 pending ARIA/labels and until target completion');
+
 const html=await readFile(new URL('console/index.html',import.meta.url),'utf8'),js=await readFile(new URL('console/console.js',import.meta.url),'utf8');
 assert.doesNotMatch(html,/id="notice"/);assert.doesNotMatch(js,/\$\('notice'\)/);
 assert.equal($('toasts').parent,document.body);assert.ok(!document.querySelector('header').contains($('toasts')));
