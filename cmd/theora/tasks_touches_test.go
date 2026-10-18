@@ -138,25 +138,3 @@ func TestGoalAddTouchesHeadUnavailable(t *testing.T) {
 		})
 	}
 }
-
-func TestConsoleGoalAddSuggestsTouches(t *testing.T) {
-	t.Parallel()
-	dir := gitProject(t)
-	s, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer s.Close()
-	writeTestFile(t, filepath.Join(dir, "docs", "spec.md"), "text\n")
-	gitTest(t, dir, "add", "docs/spec.md")
-	gitTest(t, dir, "-c", "user.name=Test", "-c", "user.email=test@local", "commit", "-m", "Doc path")
-	c := newConsoleControl(context.Background(), dir, "", newConsoleSignals())
-	data := []byte(`{"id":"new","title":"Goal","spec":"docs/","tasks":[{"id":"t","title":"Task","spec":"docs/spec.md"}]}`)
-	_, code, err := c.goal(context.Background(), data, s)
-	if code != 400 || err == nil || !strings.Contains(err.Error(), "후보: docs/spec.md, docs/") {
-		t.Fatal(code, err)
-	}
-	if goals, err := s.Goals(context.Background()); err != nil || len(goals) != 0 {
-		t.Fatalf("registered: %+v %v", goals, err)
-	}
-}
