@@ -1,0 +1,52 @@
+package engine
+
+import (
+	"context"
+	"errors"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gitops"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"strings"
+	"testing"
+)
+
+func caseDesignTaskEditsRemainOnMain(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	updateDesign(t, f, "Card design\n")
+	f.provider.set("t1/implementer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		return writeSubmit("docs/design/g1.md", "Task edited design\n"), nil
+	})
+	f.done()
+	head := f.task("t1").MergedCommit
+	f.tick()
+	if f.remoteHead() != head || strings.TrimSpace(f.fileAt(f.remoteHead(), "docs/design/g1.md")) != "Task edited design" {
+		t.Fatal("Task edit reset")
+	}
+}
+
+func caseDesignPublishFailureIsPerGoal(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	updateDesign(t, f, "Unpublished design\n")
+	goal := graph.Goal{ID: "g2", Title: "Other", Spec: "Other", Issue: 9}
+	task := graph.Task{GoalID: "g2", ID: "t2", Title: "Other", Spec: "Other", Status: graph.Pending, Touches: []string{"t2.txt"}}
+	if err := f.db.AddGoal(f.ctx, goal, []graph.Task{task}, nil); err != nil {
+		t.Fatal(err)
+	}
+	f.e.deps.Git = publicationGit{Git: f.git, push: func(ctx context.Context, remote, commit, branch string) error {
+		if f.commitSubject(commit) == "Design g1" {
+			return errors.New("design denied")
+		}
+		return f.git.PushCommit(ctx, remote, commit, branch)
+	}}
+	f.until(func() bool { return goalTask(t, f, "g2", "t2").Status == graph.Done })
+	if f.provider.count("t1/implementer") != 0 || f.task("t1").Status == graph.Running || !strings.Contains(f.log.String(), "design publication failed") {
+		t.Fatal(f.task("t1"), f.log.String())
+	}
+	updateDesign(t, f, "")
+	f.done()
+	if _, err := f.git.FileAt(f.ctx, f.remoteHead(), "docs/design/g1.md"); !errors.Is(err, gitops.ErrFileNotFound) {
+		t.Fatal("empty card wrote a file")
+	}
+}
