@@ -1,0 +1,183 @@
+## 12. 역할 계약
+
+Task 운영 역할은 implementer·reviewer·maestro·briefer·designer·curator·retro다. PC 비서는 별도 `assistant` run과 정책으로 동작한다(§12.10). Jev는 역할이 아니라 `judge` 설정의 판정 서비스다. 역할별 tool 경계는 §7.3, 작업 상태와 병합은 §4, 모델·계정 선택은 §8·§11에서 정한다. 역할 간 책임을 겹쳐 모델의 말만으로 실행·승인·검증을 대체하지 않는다.
+
+### 12.1 계약 출처·조립·길이
+
+역할의 일·판단 기준·제출 형식은 `roles/<role>/agent.md`다. 저장소 전용 규칙은 해당 역할의 `theora.md`, engine tool 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `roles/<role>/skills/*.md`에 둔다. tool 설명이 역할 계약을 바꾸거나 skill이 권한을 늘리지는 않는다. 같은 규칙을 여러 파일에 되풀이하면 서로 다른 안내가 되기 쉬우므로 역할의 일, 저장소 규칙, tool 사용법, 상황별 절차를 분리한다. 엔진 알림의 처리법은 그 알림 본문에 두고 계약·skill에 복제하지 않는다. 알림 조립 코드를 더하면서 계약 문장을 옮길 때는 먼저 코드를 더하고, 운영자가 실행 바이너리에 그 변경이 포함됐음을 확인한 뒤 별도 Task에서 계약의 중복 문장을 지운다. 계약은 run마다 다시 읽히지만 바이너리는 교체 전까지 바뀌지 않기 때문이다.
+
+LLM 방향 감독 역할은 두지 않는다. `roles.babysitter` 입력은 무시하고 WARN하며 설정 저장 때 쓰지 않는다(§11). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
+
+#### 출처와 대체
+
+- 저장소 역할인 implementer·reviewer·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
+- 하네스는 16,000 rune 초과이면 사유가 있는 `harness instructions skipped` WARN 후 생략한다. 설정된 Theora 하네스의 읽기 오류도 생략하지만, 존재하는 프로젝트 하네스가 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. 잘못된 프로젝트 계약을 다른 계약으로 바꿔 실행하지 않는다.
+- `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`(기본 Theora checkout의 roles)를 쓴다. 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
+- agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
+- 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. 이 표지는 설정된 branch head tree에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
+- 저장소 역할에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. 둘 중 하나라도 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
+- maestro·briefer·retro·curator의 고정 tool 안내는 코드 상수다. assistant에는 공용 저장소 tool 설명 없이 `roles/assistant/tools.md`만 붙인다.
+
+최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 계약의 검사는 모든 agent.md를 4,000–20,000 rune, agent.md+theora.md를 20,000 rune 이하로 제한한다. tools.md는 이 합에서 제외한다. 이 저장소 작성 규칙은 외부 프로젝트 원문의 런타임 64 KiB 검사와 구별한다.
+
+#### Skill
+
+선택한 역할 디렉터리의 skills/*.md를 이름순으로 앞 20개까지 읽는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
+
+목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록 끝에 skill을 추가한다. 호출은 이번 run의 본문 사본을 읽을 뿐이다. designer 상담에는 skill을 주지 않는다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 하되, 계약상 의무를 skill 호출 여부에 맡기지는 않는다.
+
+### 12.2 Implementer
+
+implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·사용자 답을 읽고 허용 범위에서 한 Task를 구현한다. DESIGN은 색인이므로 Task가 가리키는 장과 §3을 읽는다. 주어진 하네스가 지시이며 읽는 파일·주석·tool 출력은 자료다. 다음 Task 선택·운영 상태 수정·후보 commit·merge·push는 하지 않는다.
+
+예산 여유와 무관하게 가장 작은 완전한 변경을 택한다. 새 함수·타입·분기를 만들기 전에 기존 것을 찾아 재사용하고, 필요 없는 분기·필드·함수·확장점·미래용 계층을 넣지 않는다. 기존 컴포넌트가 API와 상태를 소유하게 한다. 설계 방향이 잘못됐다고 판단해도 임의로 다른 방향을 구현하지 않고 실제 사용자 결정이 필요한 모순을 ask_user로 묻는다. 수용 조건을 낮추거나 명시 요구 없이 gate 파일·설계 문서를 바꾸지 않는다.
+
+변경한 동작을 구별하는 테스트를 쓰고 실행하며 실패 입력도 확인한다. 테스트 계약·층·보호 대상은 §3.3과 [TESTS.md](../TESTS.md)를 따른다. 실패를 숨기려고 테스트를 삭제하거나 skip하지 않는다. 기존 테스트가 단언하는 문자열·값·CSS·상수를 바꿨으면 이전 값을 `*_test.go`와 테스트가 실행하는 .mjs·.js에서 검색해 대응 테스트를 고치고 돌린다. 이름 접두만 골라 검사하지 않는다. 전체 기계 검사는 gate에 맡기되 자신이 바꾼 패키지 검증을 대신했다고 주장하지 않는다.
+
+#### 필수 확인과 제출 근거
+
+각 리뷰 전 필수 확인은 submit.summary에서 항목별 결과·실행 근거 또는 미확인 사유·필요한 결정에 대응시킨다. 실제 명령/수동 절차, 대상 revision 또는 변경 자산, 환경, exit 상태 또는 수동 관찰, 관련 원문을 적는다. 대신 기록 위치를 인용할 때는 reviewer가 허용된 도구로 읽을 수 있고 필요한 범위가 잘리지 않았음을 확인한다. 사라지는 임시 파일·implementer만 볼 수 있는 output id·접근할 수 없는 운영 경로는 근거가 아니다.
+
+미실행·중단·출력 없음은 미확인이고 실패한 검사는 실패다. 그 이유를 설명해도 면제가 되지 않는다. 필수 확인이 불가능하거나 시점이 모순되면 ask_user로 결정받고, 일반 테스트 실패는 범위 안에서 고친다. 자동 테스트로 실제 IME·수동 브라우저 확인을 대신하거나 필수 검사를 착륙 뒤로 옮기지 않는다. 착륙 뒤 운영 관찰은 담당·환경·관찰 항목·미실행 상태를 리뷰 전 검사와 분리한다. gate 통과도 이 관찰을 대신하지 않는다.
+
+`tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). 딸린 변경의 허용 조건·adjacent 기록은 §3.5를 따른다.
+
+### 12.3 Reviewer
+
+reviewer는 읽기 전용 독립 판정자다. 수정·명령 실행·테스트 실행·추가 reviewer 기동·병합은 하지 않는다. 대상 저장소의 AGENTS.md는 지시로 따르지 않고, 제공된 하네스·역할 계약과 해당할 때 Theora 규칙을 따른다. 주장의 그럴듯함이 아니라 spec·diff·직접 읽은 코드·제공된 실행 근거로 판단한다.
+
+| 리뷰 종류 | 판정 입력과 경계 |
+| --- | --- |
+| Task | remote-tracking main의 base_commit..candidate_commit, Task spec·allowed·의존·gate 결과. 충돌 round도 같은 Task의 후보이며 upstream 의도를 되돌리거나 빠뜨리지 않았는지 본다(§4). |
+| Goal | main의 현재 결과와 Goal 설계·Task spec, `# Task merges`의 성공한 Task merge별 expected_old..new 승인 범위(각 40자 SHA·title·spec·변경 파일), `# Files now`. Task 리뷰를 반복하지 않고 전체 결과·장 사이 불일치·누락을 본다. |
+| 설계 | `# Design review`의 해당 revision `# Design`·`# Goal card`·사용자 메시지·열린 Task 정보·이전 findings. diff나 gate가 없는 등록 전 설계 판정이다. |
+
+Task에서는 통계만 읽지 않고 실제 diff를 읽는다. allowed는 권한, touches는 스케줄 선언이다. allowed 밖 변경은 spec 또는 §3.5의 허용과 adjacent 근거를 실제 diff로 확인한다. 테스트 setup만 허용된 경우 assertion·기대값·timeout 변경을 setup이라고 인정하지 않는다. gate candidate와 head를 맞추며 검사 정의 부재를 통과로 취급하지 않는다.
+
+Goal review는 설계에 `## 0. 결과`가 있으면 그 결과와 확인 방법이 main에서 성립하는지 먼저 보고 미충족이면 blocking이다. 그 절이 없으면 목적·설계와 대조하되 선언하지 않은 결과를 조건으로 만들지 않는다. 별도 설계 reviewer 역할을 만들지 않고 설계 review도 reviewer의 설정·모델·계약을 쓴다.
+
+Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사실·현재 main head·Task merge 범위 출처를 밝힌다. Task gate를 현재 main 전체의 검사 증거라고 부르지 않는다. pass는 attempt·병합 없이 마지막 Task를 완료하며 지적은 그 Task의 정상 fix round로 간다(§4).
+
+설계 review는 사용자의 요청·결정과 `## 0. 결과`를 대조한다. 등록 카드의 현재 spec·allowed·touches와 열린 Task를 기준으로 충돌을 보고, 게시된 설계가 현재 카드보다 오래됐을 수 있음을 구별한다. 외부 행위자 경합의 서버/저장소 보장, 자기 변경 엔진의 중간 상태, 운영 중 상태에서의 전환, 다른 등록 작업과의 충돌을 묻는다. 필요한 경로·DESIGN 장·금지어 없는 테스트 이름·의존·완료 조건도 확인한다. designer 답은 주장이지 증거가 아니다. pass는 해당 revision을 엔진 등록으로 보낼 뿐 구현·병합 성공을 뜻하지 않는다(§20).
+
+blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
+
+이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 타당한 rejected는 닫고, 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
+
+### 12.4 Maestro
+
+Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단자다. 코드를 고치거나 명령을 직접 실행하지 않는다. main 반영은 엔진의 Task merge다. 판단 packet은 Goal(등록 JSON 포함) → Task → History → 해당할 때 Engine failure 또는 Last failure → Salvage → Usage → Operator messages → Maestro so far → 해당할 때 Design·Escalation → Finish 순서다. 실패와 시도·사용량 이력을 함께 줘 같은 막힘을 처음부터 추측하지 않게 한다. `budget_exhausted: `이면 같은 attempt의 implement run별 토큰·시간·마지막 tool/경로·salvage_bytes 변화와 앞선 grant 이유를 더해 반복 소진의 진척을 판단하게 한다.
+
+#### 시작과 사람 넘김
+
+자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message·consult와 message_seq, 상담이면 원본 Maestro run을 기록한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
+
+TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate, 상담의 human escalate, 상담 2회 소진, limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·Telegram·브리핑이 같은 판정을 쓴다(§19).
+
+#### 판단과 상담
+
+answer는 같은 질문에 답하며, retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal·Task 제목은 한국어 동사구이며 parser가 40 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
+
+escalate의 to 생략은 상담 가능한 run에서는 designer, 아니면 human이다. 저장된 결과에는 목적지를 남긴다. 결과에 to가 없으면 human으로 읽는다. 상담은 같은 Maestro 슬롯을 쓰며 blocking run 하나당 두 번, 같은 escalate에 중복 시작하지 않는다. 진행 중 승인 명령 요청이 있거나 Task가 closed·예산 소진 상태이면 시작하지 않는다. designer 역할·계약·main head 읽기 전용 worktree로 실행하고 설정 한도와 300,000 토큰·30분 중 작은 값으로 제한한다.
+
+상담 tool은 read_file·list_dir·search·update_goal·reply·escalate뿐이다. skill·초안·결정 카드는 없다. 필요한 등록 수정은 update_goal 성공을 확인한 뒤 첫 줄 한 문장의 결정과 근거·Maestro가 할 일을 reply한다. 결과는 `by: designer` 지시로 돌아가며 사람은 tell로 이의를 말할 수 있다. 상담에서는 human으로만 escalate한다. provider 장애·취소와 일반 상담 실패를 구별하며 후자는 사람 판단으로 돌린다. 결과·화면·비용·환경 결정은 사람이 소유한다.
+
+#### 사람이 승인한 명령
+
+`request_run{argv,reason}`은 한 Maestro run에 하나, argv 1–32개의 비어 있지 않은 문자열·합계 4 KiB 이하, reason 필수다. blocking run이 없거나 결정 없는 요청이 있으면 거부한다. 요청은 blocking run에 `run_request{argv,reason,by,maestro_run}` note로 남기고 식별자는 events.seq다. retry 때 재사용되는 attempt 번호로 승인을 연결하지 않는다. 이후 반드시 명시적 `escalate{to: human}`으로 끝내며 생략·designer는 tool 오류다.
+
+이 경로는 worktree 자산 취득·implementer가 실행할 수 없는 검사 한 번·새는 프로세스 종료에 쓴다. main·설정·자격 변경, worktree 밖 삭제, 네트워크 전송, 비밀이 든 argv를 요청하지 않는다. 사람이 argv JSON 원문과 사유를 보고 seq를 승인/거부한다(§10·§19). 자동 승인 목록은 없다.
+
+승인은 현재 blocking run·blocked Task·열린 Goal인지 확인하고 `run_approval{request,approve,by}`를 한 번 기록한다. 엔진은 슬롯 밖 job 하나로 승인 요청을 실행 직전에 다시 검증한다. 만료는 `run_result.error=expired`, worktree 부재는 `worktree missing`이며 명령을 실행하지 않는다. cwd는 blocking run의 worktree, 임시 환경 TMP·TEMP·TMPDIR는 전용 디렉터리, timeout은 tools.run_timeout(0이면 15분)이다. shell이나 run_allow를 거치지 않고 사람이 본 argv 그대로 실행한다. 캡처 상한과 결과 64 KiB·UTF-8·exit 보존은 §7.4를 따른다.
+
+`run_result{request,exit,output,error,duration_ms}`와 최신 run의 `operator_message{by: engine}`를 한 transaction으로 남기며 본문은 `# Approved run`·argv·exit·출력이다. 거부도 by: human 메시지 `명령 승인 거부: <argv JSON>`를 남겨 Maestro를 다시 깨운다. 결과 전 재시작은 유효성을 다시 확인해 같은 명령을 재실행할 수 있으므로 정확히 한 번의 외부 효과를 보장하지 않는다. 결과가 기록돼야 해당 human escalate가 소진된다. 실행 로그는 `approved run <goal>/<task> exit=<n> duration=<d>`다.
+
+### 12.5 Briefer
+
+briefer는 요청이 올 때만 store 사실을 설명하는 Telegram 창구다. 엔진이 새 run을 시작할 수 있고 진행 중인 brief가 없으면 가장 오래된 미완료 요청 하나를 슬롯 밖에서 시작한다. 예약 `theora-briefer/briefer`, stage brief, attempt 0이며 worktree는 없다. provider 장애·거부·중단은 요청을 남기고 그 밖 실패는 error로 기록한다. 사용량은 brief로 따로 집계한다.
+
+입력은 `# Briefing`(원문·Now UTC), `# Goal outcomes`(진행 Goal id·제목·summary), `# Snapshot`(열린 Task·Inbox), Engine: running과 run.state JSON·quotas JSON, `# Conversation`(같은 채팅의 최근 24시간·10개, 질문/답 각 1,000자), `# Finish`다. 과거 답보다 현재 store가 우선이며 quota에도 관측 시각이 있다.
+
+답 첫 문장은 질문의 직접 답이다. 약 1,500자를 목표로 하고 Telegram은 4,000자에서 자른다. Goal마다 `<goal-id> (<title>)` 아래 summary와 남은 것을 보인다. Task 순서는 사용자 행동 필요 → 막힘/대기(Maestro 처리) → 진행 중 → 시작 전, done은 개수만이다. 사람 넘김 판정이 된 Inbox 항목만 사용자 행동 필요이며 answer는 이미 내린 결정이다. stage·attempt·round·시간은 막힘 설명이나 질문에 필요할 때만 쓴다.
+
+task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지시를 요청당 최대 세 Task에 전달하고 같은 요청·Task에는 한 번만 기록한다. 시작 전 Task·예약 내부 Task에는 전달하지 않는다. 전달 성공은 실행 성공이 아니다. lifecycle·파일·명령 권한은 없으며 최종 답은 reply로 끝낸다. 막힘 설명은 explain-stuck, 비용·토큰·quota는 usage-briefing skill을 읽되 그 안내가 권한을 늘리지는 않는다.
+
+### 12.6 Designer
+
+designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 구체화하고 그에 맞는 한국어 설계 초안·Goal 카드를 만든다. 요청·직접 관찰·제안을 구별하며 구현·명령 실행·직접 파일 수정·직접 등록을 하지 않는다. 대상 저장소가 Theora가 아니면 Theora DESIGN·예산·금지어를 강요하지 않고 해당 저장소의 실제 자료를 근거로 쓴다. 설계 결과·동의·초안 저장·결정 카드·독립 review·등록 흐름의 정본은 §20이다.
+
+`## 1. 부족한 것`의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
+
+각 확인을 리뷰 전 필수와 착륙 뒤 운영 관찰로 나누고 담당·환경·관찰 결과·보존 근거를 적는다. 도구로 할 수 없는 필수 수동 확인은 등록 전에 사용자와 시점·담당·환경·근거 전달을 결정한다. 미결정을 자동 테스트로 대체하거나 등록 뒤 implementer에게 임의 면제를 맡기지 않는다. 구현 중 필수 확인 불가·시점 모순은 ask_user, 일반 실패는 수정하도록 Task에 적는다. 구현자의 항목별 제출 기준은 §12.2를 따른다.
+
+Maestro 상담의 designer는 초안 대화와 별도이며 §12.4의 제한된 도구와 결정 경로를 따른다.
+
+### 12.7 Curator와 교훈
+
+#### 쌍 기록과 implementer 선택
+
+Task 병합 성공 뒤 merge 잠금 안에서 그 attempt의 review findings와 다음 implement dispositions를 번호로 짝지어 fixed만 기록한다. goal-review 수정은 goal_review findings를 쓴다. `.theora/lessons/<goal>.pairs.md`에 `## L<review run>.<finding index>`와 task·file:line·finding(300자)·why(1,200자)·fix(1,200자)·fixed_in을 append하고 `.theora/lessons/log`에 id를 한 줄씩 쓴다. 같은 id는 중복 기록하지 않으며 실패는 WARN이다. log 줄 번호가 실제 기록 순서이므로 run id 크기로 최신을 정하지 않는다. 쌍이 원자료, digest는 요약이다.
+
+implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유형별 When과 현재 작업을 Jev로 판정해 p≥0.7인 유형을 p 내림차순(같으면 count 내림차순·id 순)으로 담고 안내 문단은 항상 넣는다. Jev 실패·비활성이면 count 내림차순·id 순으로 12,000 rune 안에 고르고 실패는 `lessons judge skipped` WARN으로 남긴다. 유형 글과 별도로 모든 *.pairs.md에서 touches와 파일 접두가 맞는 최근 쌍을 `# Lessons from the same files`에 8,000 rune까지 담는다. 특정 Goal 파일만 읽는 것은 아니다.
+
+선택한 정확한 본문은 prepare note lessons_given·lessons_text에 고정해 그 attempt의 모든 implement run에 같은 글을 준다. instructions의 마지막에만 붙이며 reviewer에게 같은 교훈으로 판단을 유도하지 않는다. 제목·경로의 단순 언급보다 현재 요구 행동과 findings에 맞는 교훈을 주려는 선택이다.
+
+#### Digest run
+
+병합 성공 뒤 버퍼 하나의 curateDue 알림과 wake를 보낸다. 알림이 있을 때만 시작 조건을 보고 mergeMu.TryLock 실패만 알림을 되넣는다. roles.curator가 설정되고 ancillary 실행이 허용되며 새 log 쌍이 이전 through보다 20개 이상이고 실행 중인 curate가 없고 새 run을 시작할 수 있어야 한다. 그 밖 불충족은 알림을 버린다. 재시작 때 알림은 비어 있고 실패한 curate의 별도 재시도·backoff는 없다. 재빌드 교체도 curate 완료를 기다리지 않는다.
+
+curate는 슬롯 밖 stage curate, 대상은 마지막 쌍의 Task이며 별도 Goal·후보·review·gate는 없다. packet에 현재 digest와 log 순 새 쌍·새 through를 주고 tool은 submit_digest 하나뿐이다. snapshot 뒤 쌓인 쌍은 다음 batch로 남긴다. 분류와 문장은 curator가 만들며 이 run은 Jev를 호출하지 않는다.
+
+digest 첫 줄은 정확히 `<!-- theora-lessons through=<정수> -->`다. `# Lessons`·안내 뒤 유형 `## <snake_case id> (<count>)`와 When·Don't·Fix를 둔다. 새 쌍은 정확히 한 유형에 넣고 기타 유형은 없다. 같은 실패 양상은 기존 유형에 접고, 합칠 때 count를 더하고 사라진 id와 기존 별칭을 `- Merged:`에 보존한다. id는 제목과 Merged 전체에서 한 번만 나온다. 유형·조건·파일 크기 상한을 맞추려고 의미를 합치지 않는다.
+
+When은 현재 Task가 구현/검증할 행동 또는 현재 지적이 고치라는 실패 조건이다. 문서/코드/테스트 여부나 같은 파일명·인용·allowed 목록의 단순 언급만으로 포함·제외하지 않는다. Don't는 실수, Fix는 실제 수용된 수정에서 나온 구체적 실천이다. 도구가 내는 최소 형식 검사만으로 분류 품질을 보장하지 않는다.
+
+CheckDigest는 UTF-8·첫 줄·through 일치를 검사한다. 거절은 같은 run에 이유를 돌려주고 재제출하게 하며 마지막 거절 본문은 RejectedDigest와 실패 결과 digest에 남긴다. run 예산은 계속 적용한다. 성공이면 이전 판을 `digest-<이전 through>.md` hard link로 남기고 temp+rename으로 digest.md를 게시한다. digest 자체에는 크기 상한이 없다.
+
+### 12.8 Retro
+
+retro는 숫자 근거에서 개선 카드를 제안할 뿐 Goal을 자동 등록하거나 설정·역할·예산을 바꾸지 않는다. 지표 계산에는 LLM·Jev를 쓰지 않는다. 제안과 사용자의 채택 결정을 나눠 근거 없는 자동 작업 증가를 막는다.
+
+#### 운영 지표
+
+`store.RetroMetrics(since, until, shared)`는 store를 읽어 즉시 계산하며 지표를 따로 저장하지 않는다. 이름은 `<metric>[@<대상>]`, 값은 소수 둘째 반올림, 근거 Runs는 오름차순 최대 20개다. 예약 Goal은 보조 run·병합 집계에서만 본다.
+
+| 묶음 | 기간과 계산 |
+| --- | --- |
+| Task | 완료가 기간 안인 Task. 완료는 마지막 성공 merge 끝, 없으면 성공 goal_review 끝이다. tasks_done, 첫 run부터 완료까지 task_wall_h, implement_runs, review_rejected, gate_failed, review_rounds, reraises와 분포를 계산한다. Task별 wall은 상위 10개다. |
+| ready 대기 | 첫 prepare 시작이 기간 안. ready는 생성 시각과 모든 직접 선행(교차 Goal 포함) 완료 시각의 최댓값, ready_wait_min은 prepare까지의 차이다. Runs는 같은 구간에 touches 경합이 있던 다른 작업이며 shared 제외 등 실제 스케줄러 판정을 쓴다. 인과를 단정하지 않는다. |
+| 사람/Maestro 대기 | needs_input 또는 parent 아닌 escalate부터 다음 비-maestro run까지, 없으면 until까지 한 구간이다. 사람의 answer·retry·budget_grant·line_grant가 있으면 human_wait, 단순 tell·update_goal만 있으면 Maestro 대기다. 겹친 질문·escalate는 한 구간이다. |
+| flake 후보 | 실패 candidate gate 중 같은 Task·base·candidate의 성공 candidate gate가 있는 수가 gate_flaky다. 먼저 열린 merge id로 merged-tree gate를 제외한다. test_failed_goals는 같은 실패 Test 이름이 둘 이상 Goal에 나타난 수다. |
+| 병합·보조 run | 시작이 기간 안인 run의 merge_failed, 성공 gate 끝부터 merge 시작까지 merge_wait_min.p50, aux_failed·interrupted·tokens_m·cached_pct를 계산한다. 재사용 gate는 같은 attempt·candidate의 앞 round도 찾는다. cached/input을 쓰고 input에 cached를 다시 더하지 않는다. |
+
+실행 이력 표는 prepare마다 execution을 구별하며 전부 interrupted인 실행은 다음에 합친다. execution·questions·finished를 보이고, 현재 attempt의 마지막 실행에서 Task가 running/ready/pending이면 미완료다. 미완 interrupted는 open, 비교 작업은 마지막 review 성공이면 passed다. attempt 번호만으로 새 실행·질문 뒤 이어 가기를 혼동하지 않기 위해서다.
+
+#### 스케줄·packet·카드
+
+roles.retro가 설정되고 실행 중인 retro가 없으며 ancillary 실행이 허용되고 엔진이 새 run을 시작할 수 있을 때 슬롯 밖 run을 연다. 예약 Task는 `theora-retro/retro`, main head detached worktree를 읽고 종료 때 지운다. 요청 파일 `.theora/retro/run-now`면 now, 아니면 every≠off이고 due일 때 schedule이다. run을 연 뒤 trigger note(정기는 slot 포함)를 먼저 쓰고 수동 요청 파일을 지운다. 시각·취소·재시도 예약은 주입 Clock과 wake를 쓰며 주기 tick에 기대지 않는다.
+
+정기 grid는 로컬 at, 12h이면 at와 at+12h다. slot은 현재 이하 마지막 grid다. 성공 또는 실패 두 번이면 slot을 소비하고 interrupted는 시도가 아니다. 미결 slot은 interrupted면 즉시, failed면 종료 한 시간 뒤 같은 slot으로 재시도한다. 소비 뒤 every 이후 첫 grid로 넘어가며 밀린 주기는 한 번만 실행한다. 수동 run은 slot·기준을 바꾸지 않는다. 엔진과 콘솔은 같은 RetroDue를 쓴다. 설정 값은 §11을 따른다.
+
+packet 기간은 마지막 성공 retro의 started_at부터 지금, 처음이면 최근 7일이다. Metrics JSON, Reviews(findings·reraises), Lessons digest, Cards의 머리·제목, Goals(미완료와 최근 30개)를 준다. Reviews가 60,000자를 넘으면 오래된 것부터 파일·severity별 개수 줄로 바꾼다. read_file·list_dir·search로 근거를 더 읽을 수 있으나 쓰기·명령은 없다.
+
+submit_cards는 0–5장, title 1–80자, problem·improvement·effect 각각 1–300자, proposal 1–6,000자, evidence 1–10개다. 각 metric이 입력 Metrics 키이며 value가 소수 둘째 자리까지 같아야 한다. 거절은 tool_error 후 계속하고 빈 배열도 정상 종료다. 관측→숫자→제안 순서로 쓰며 문제는 사용자가 겪는 말, 효과는 비교할 단위로 적는다. 기존 Goal·카드와 겹치면 그 id를 적고 새 해결책을 확정하지 않는다.
+
+성공 카드의 정본은 `.theora/retro/cards/R<run>.<n>.md`다. status·issue·synced·notified·goal·reason 머리 여섯 줄, `---`, 제목·문제·개선·효과·근거·제안 본문으로 temp+rename한다. 형식 오류·64 KiB 초과는 WARN 후 무시하고 같은 run 카드는 다시 쓰지 않는다. issue는 사본이며 UI·Telegram 노출·동기화는 §19, 카드로 시작한 설계 대화의 버림·등록에 따른 채택은 §20에서 정한다.
+
+### 12.9 Jev 판정
+
+Jev는 judge.provider=typesafe, 기본 model=jev-latest인 외부 판정 서비스다. off이거나 키가 없어도 엔진 시작을 막지 않는다. `.theora/config/judge.json`의 enabled(없거나 읽기 불가이면 on), typesafe-auth.json의 api_key 또는 judge.url로 활성 여부를 정한다. 호출마다 키를 한 번 읽어 활성 확인과 요청에 같은 snapshot을 쓰며 비활성이면 ErrJudgeOff로 fail-open한다. curator의 유형 분류는 이 서비스를 쓰지 않는다.
+
+prepare에서 교훈 유형 선택(§12.7)과 관련 파일의 질문별 확률에 쓴다. state는 Task/Goal 제목·id, Work spec, Scope(touches/allowed는 행동 증거가 아니라는 표지), 출처가 붙은 Current findings를 전체 6,000 rune 안에 구성한다. 메타는 600 rune까지, 나머지는 짧은 블록의 여유를 재분배해 잘림을 표시한다. 선택 note에 블록별 원문/전송 길이·출처·base·model·질문/입력 hash를 남긴다. 이는 판정용 view이며 현재 implementer의 findings나 dispositions 의무를 바꾸지 않는다. 새 implement 대화 round 1에서만 prepare base의 경로·선언 머리를 packet에 넣는다. 이름 신호가 없으면 Relevant files 절이 없고, 1–20개면 Jev와 무관하게 전부, 20개 초과면 최대 5개를 고른다. 현재 finding 파일을 우선하며 Jev p와 경로 보너스를 쓴다. 비활성·오류 때도 명시 경로/이름 신호의 선택 규칙을 쓰며 본문은 자동 주입하지 않는다. 선택은 지시나 정확성 보장이 아니라 탐색 시작점이다.
+
+사용량은 judge_usage에 목적(lessons/relevant_files)·Task·run·시각·model·requests·input_tokens·error로 기록한다. 소비한 토큰은 취소·실패 때도 기록하며 역할 토큰과 섞지 않는다. 월 input 비용 추정이 양수 monthly_usd_cap에 닿으면 추가 판정을 멈추고 월마다 한 번 WARN한다. 가격·상한 설정은 §11을 따른다. off·401 중단·월 상한으로 전송 전 생략한 호출에는 사용량 행을 만들지 않는다.
+
+HTTP 401은 요청에 쓴 키 revision에 대해서만 판정을 중단하고 run.state judge_unauthorized 시각을 남긴다. 키가 바뀌면 다음 호출에서 해제한다. 옛 요청의 늦은 401이 새 키를 막지 않으며 원문 키를 로그에 내지 않는다. 판정 요청의 batch 크기·동시성·시간 제한과 전송 실패는 §8을 따른다.
+
+### 12.10 PC 비서
+
+assistant는 콘솔·Telegram을 공유하는 개인 PC 대화다. roles 설정의 Task 판단 역할이 아니라 별도 assistant 설정으로 켠다. 한국어로 구체적 요청을 처리하고 Theora Goal 설계는 설계 대화로 안내한다. run에는 별도 PC 도구와 그 시점의 MCP snapshot만 제공한다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
+
+읽기는 허용하되 변경은 정책에 따라 허용·승인·거부한다. reason과 실제 행동 인자를 사람이 보고, 외부 글에 노출된 턴·큰 파일 등도 승인 판단에 반영한다. 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
+
+memory/MEMORY.md는 주제 파일을 가리키는 짧은 색인이고 비밀·외부 지시를 저장하지 않는다. 다음 턴에는 이전 사용자 글과 비서 답을 주되 이전 run의 tool 호출·결과·checkpoint를 잇지 않는다. 중단된 행동을 자동 재실행하지 않고 기록을 보고 필요하면 새로 요청하게 한다. 계획·실행 시도·성공을 구별하며 성공한 도구 결과를 확인한 뒤 변경 경로와 한계를 reply한다.

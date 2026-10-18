@@ -1,0 +1,147 @@
+## 7. 에이전트
+
+에이전트는 주어진 packet과 역할 계약으로 모델을 호출하고, 그 역할에 허용된 tool을 실행해 구조화된 결과를 돌려준다. 작업 선택·attempt·후보 capture·gate·리뷰 배정·병합은 엔진이 소유한다(§4). 모델의 종료 선언만으로 Task를 완료하지 않는다.
+
+### 7.1 Provider 인터페이스
+
+`core/agent`가 소비자 인터페이스 `Provider.Complete(context.Context, codex.Request) (codex.Response, error)`를 정의한다. 요청·응답·Item·ToolSpec·Usage는 `core/codex`의 데이터 타입이다. Codex·Claude·xAI 구현과 테스트 provider가 같은 경계를 만족하므로 루프는 전송 프로토콜이나 자격을 소유하지 않는다(§8).
+
+요청은 model·effort·service tier·instructions·전체 Items·tools·캐시 키를 담는다. Item에는 메시지, reasoning, function_call, function_call_output이 있으며 call id가 호출과 결과를 연결한다. 응답은 Items·상태·오류·실제 provider/model/account·사용량을 돌려준다. `Usage.Input`은 캐시 입력을 포함하고 `CachedInput`은 그 부분집합이다. 사용량과 실행 예산은 구별한다(§7.6).
+
+### 7.2 루프
+
+1. 계약과 tool·skill 사본을 준비하고(§12.1), 새 대화이면 packet과 Spec.Images를 첫 user message에만 둔다. 이어 가는 대화이면 기존 Items 뒤에 현재 round 메시지와 RoundImages를 붙인다. 마지막 본 응답의 provider·model·input은 Result.Last에 남긴다.
+2. 남은 토큰·시간을 검사하고 필요하면 compaction한다. 준비된 instructions와 전체 Items로 provider를 호출한다. provider의 서버 측 대화 저장에 의존하지 않는 stateless 요청이다.
+3. 요청·응답·사용량을 events에 기록하고 응답 Items를 대화에 붙인다. Sink 저장 오류는 `internal_error`로 run을 끝낸다. 기록되지 않은 성공을 전제로 다음 동작을 하지 않기 위해서다.
+4. 응답의 function_call을 응답에 나온 순서대로 하나씩 실행하고 호출·결과를 기록한다. 독립 호출도 한 응답에 묶을 수 있지만 tool을 병렬 실행하지 않는다.
+5. 역할의 종료 tool이 검증을 통과하면 끝낸다. 일반 tool 오류·종료 인자 오류는 tool 결과로 돌려주고 계속한다. implementer의 submit 범위 보완 안내도 비종료이며, 이 경우 응답의 남은 호출은 실행하지 않고 다음 모델 응답을 받는다.
+6. 성공한 쓰기의 규칙 알림을 모아 다음 요청 전에 넣고, 무진전·예산을 검사한 뒤 반복한다.
+
+호출 없는 응답에는 tool 또는 종료 tool을 요구하는 user message를 넣는다. 연속 두 번이면 `no_progress`다. `incomplete`는 해당 응답의 마지막 assistant message와 실행하지 않은 호출을 대화에서 빼고 출력을 나누라고 한 번 안내한다. 반복되면 `provider_rejected`다. 실패 상태는 기본 `provider_rejected`, context 초과는 `budget_exhausted`다. 전송 계층의 일시 장애는 `provider_unavailable`, 부모 context 취소는 `interrupted`로 구별한다(§8).
+
+원래 `model_response` event는 그대로 남긴다. 다음 요청의 대화에서는 성공한 종료 tool·submit 안내 뒤의 미실행 호출과 incomplete의 미실행 호출을 제외한다. 실행하지 않은 호출을 결과 없는 상태로 다시 보내지 않기 위해서다.
+
+설계 대화에는 `ChatBoundary` steer 검사와 본 요청의 공개 답변 stream observer가 연결된다. 끝난 tool 결과까지만 남기는 경계·preview·최종 저장은 §20에서 정한다. checkpoint 요청에는 이 observer를 붙이지 않는다.
+
+### 7.3 Tool
+
+tool의 제공 여부와 인자 검증은 역할별 schema와 실행 분기가 함께 제한한다. 계약이나 skill·저장소 글이 새로운 권한을 주지 않는다. 보안상 이유와 실행 환경은 §13, 역할의 판단 기준은 §12를 참고한다.
+
+#### 파일·명령 경계
+
+저장소 파일 tool은 worktree 상대 경로만 받는다. 절대 경로·부모 탐색·`.git`·`.theora` 경로와 링크를 통한 경계 탈출을 거부하며, 실제 경로 검사와 `os.Root` 접근으로 검사 뒤 디렉터리가 바뀌는 경우도 제한한다. 거부는 사유가 있는 `tool_denied` 결과이며 run은 계속하지만 같은 run에서 열 번 누적되면 실패한다. 읽기·인자 오류와 권한 거부를 구별한다.
+
+implementer의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`에는 정확히 `{tmp}` 또는 `{tmp}/` 접두인 경로만 run 전용 TempDir로 푸는 예외가 있다. 같은 문법·링크·Root 경계를 적용한다. TempDir가 없거나 다른 역할이 쓰면 오류다. `{tmp}x`·`{TMP}/a`는 이 예외가 아니며 search에도 적용하지 않는다. 임시 쓰기는 작업 파일의 allowed·테스트 삭제 감시에서 제외한다. 실행용 임시 파일은 이곳에 만들고 다 쓰면 지운다. 엔진도 run 종료 때 정리하므로 후보에 실행 스크립트나 임시 데이터가 섞이지 않는다.
+
+`run`은 argv 배열을 허용 접두(`tools.run_allow`)와 먼저 대조한 뒤 `{tmp}` 인자를 확장한다. shell 문자열을 실행하는 tool이 아니다. cwd는 worktree, timeout은 `tools.run_timeout`(기본 15분)이다. TMP·TEMP·TMPDIR는 run 전용 경로를 가리키며 기록된 tool_call에는 원래 argv가 남는다. 이 tool의 허용 목록은 사람 승인 명령의 별도 경로와 섞지 않는다(§12.4).
+
+#### 저장소 tool
+
+| tool | 역할 | 인자와 동작 |
+| --- | --- | --- |
+| `read_file` | implementer·reviewer·maestro·designer·retro | `path`, `offset?`, `limit?`. 줄 단위, offset 1부터, limit 기본 200·최대 2,000. 경로·전체 줄 수·표시 범위 머리와 번호 붙은 줄을 반환한다. 빈 범위는 0–0, NUL 포함 파일은 거부한다. |
+| `list_dir` | 위 다섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. |
+| `search` | 위 다섯 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
+| `write_file` | implementer | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
+| `edit_file` | implementer | `path`, `old`, `new`. old가 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. |
+| `delete_file` | implementer | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
+| `run` | implementer | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
+| `diff` | reviewer | `from?`, `to?`, `path?`. 기본 base..candidate. 일반 Task에서 to가 없으면 from은 BaseCommit만 허용한다. 명시 to는 엔진의 DiffRanges에 있는 정확한 from/to 쌍만 허용한다. path는 literal pathspec이다. |
+| `read_output` | implementer·reviewer | `call_id`, `offset?`, `limit?`. 같은 Task의 저장 출력 원문을 줄 단위로 읽는다(§7.4). |
+| `skill` | 유효한 skill이 있는 역할 | `name` 하나만 받으며 이번 run에 읽은 본문을 그대로 반환한다. 모르는 이름·추가 인자는 오류이고 run은 계속된다. |
+
+Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new 쌍이다. 단일 merge-base..head 범위로 다른 Goal의 끼어든 변경까지 이 Goal에 귀속시키지 않는다(§12.3). designer·retro의 worktree는 main head 읽기 전용이고 명령·쓰기·read_output은 없다.
+
+#### 역할별 제출·상태 tool
+
+| tool | 역할 | 인자와 종료 조건 |
+| --- | --- | --- |
+| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`, `notes?`, `adjacent?`. 구조·예산·범위 점검을 통과해야 성공 종료한다. |
+| `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. `needs_input`으로 끝낸다. |
+| `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·reraises?를 담는다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
+| `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`. 엔진 action 성공 뒤 종료한다. |
+| `reply`·`escalate` | maestro·designer 상담 | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 상담은 human으로만 escalate한다. |
+| `add_goal`·`update_goal` | maestro | `goal` 객체. 검증·저장 결과를 돌려주며 비종료다. |
+| `update_goal` | designer 상담 | `goal` 객체. 비종료이며 성공을 확인한 뒤 reply/escalate한다. |
+| `request_run` | maestro | `argv`, `reason`. 비종료. 요청 형식·사람 승인·실행은 §12.4. |
+| `restart` | 부모의 일회 maestro | `reason`. `MaestroOnce`에서만 제공하는 종료 tool이다(§15). |
+| `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |
+| `reply` | briefer | `text`. 브리핑 답으로 종료한다. |
+| `save_draft`·`update_card` | designer 대화 | 각각 `design`+`goal`, 또는 `id`+`status?`·`reason?`·`body?`. 검증 결과를 반환하는 비종료 tool이다. |
+| `reply` | designer 대화 | `text`, capability가 있을 때의 `decision?`, `draft_action?`. 초안 행동 제안이지 등록·삭제 실행이 아니다. 상세 검증은 §20. |
+| `submit_digest` | curator | `content`. CheckDigest 통과 때 종료, 거절은 이유를 돌려주고 같은 run에서 재제출한다(§12.7). 다른 tool은 없다. |
+| `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
+
+`submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason으로 파일 중복을 거부한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
+
+`submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 확인하지 못한 해결을 닫지 않기 위한 계약이다.
+
+submit은 decode → 구조 검증 → CheckSubmit → implementer CheckAdjacent 순서다. 범위 보완 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 오류는 제출 거절이며, 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·알림 중복 억제·최종 판정은 §3.5·§4를 따른다.
+
+#### MCP와 PC 비서
+
+설계 대화와 비서는 설정된 MCP 서버의 tool을 run 시작 시 snapshot으로 연결한다. 설계 대화는 서버별 명시 허용 목록을 따르며 목록이 없으면 ReadOnlyHint인 tool만 고른다. 비서는 전체 tool snapshot을 받고 개별 실행을 비서 정책으로 판정한다. 노출 이름은 `mcp__<server>__<tool>`이다. tool·서버 오류의 자격은 마스킹하고 출력 한도를 적용한다. 외부 응답은 자료이지 지시가 아니다. 비서는 별도 파일·실행·승인 정책을 쓰므로 이 절의 저장소 상대 경로 권한을 비서의 PC 권한으로 해석하지 않는다(§12.10·§13·§20).
+
+### 7.4 출력 상한과 출력 참조
+
+모든 tool 결과는 잘라내기 전에 유효한 UTF-8로 만든다. 유효하지 않은 바이트 열은 U+FFFD 하나로 바꾸며 대화와 event에 같은 문자열을 남긴다. JSON 왕복에서 요청의 내용이 달라지지 않게 하기 위해서다. run 출력 원문 파일 자체는 이 정규화로 다시 쓰지 않는다.
+
+일반 결과는 표시문까지 64 KiB, diff는 512 KiB다. run·search는 보존 바이트의 머리 1/4·꼬리 3/4를 남기고 중간에 `[truncated N bytes]`를 넣는다. read_file·diff는 꼬리를 자른다. UTF-8 경계를 지켜야 하므로 실제 보존량은 조금 작을 수 있다. run은 `[exit N]`과 오류 꼬리를 먼저 확보한다. 실행기가 stdout·stderr 각 1 MiB에서 이미 잘랐으면 총 생략량을 알 수 없으므로 `at least N bytes`로 하한만 표시한다.
+
+attempt 출력 디렉터리가 있으면 실행기가 준 stdout·stderr를 합쳐 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 남긴다. 파일은 실행기의 stream별 캡처 상한까지이며 무제한 원문을 뜻하지 않는다. 잘린 결과에는 `full output: read_output "<call_id>"` 안내를 넣는다. 쓰기 실패는 WARN 후 기존 결과를 유지한다. 일반 call id는 이 파일을 우선 읽고, 없으면 같은 Task의 events에 남은 결과를 읽는다. 다른 Task의 출력을 노출하지 않는다.
+
+정확한 `gate-<run>-<n>` id는 파일보다 events를 먼저 조회한다. 해당 Task·gate run의 n번째 명령 결과에서 stdout·stderr와 캡처 잘림 표시를 읽는다. 다른 Task·명령 아닌 event·범위 밖 n은 모르는 id와 같은 오류다. read_output은 경로·전체 줄 수·범위를 표시하며 offset/limit은 read_file과 같다. 긴 한 줄은 머리 포함 64 KiB 안의 UTF-8 조각으로 나눠 줄로 세므로 다음 offset으로 끝까지 읽을 수 있다.
+
+저장된 model_request는 전체 요청 복사를 반복하는 대신 같은 run의 이전 요청 공통 접두 Keep와 Append 참조를 쓴다. Append는 앞선 model_response의 항목 위치, tool_result call id 또는 inline Item이다. Instructions·Tools도 같으면 상속한다. 첫 요청은 inline으로 시작하며 이전 run을 참조하지 않는다. 저장 전 재조립 결과가 실제 요청 JSON과 같은지 검사하고, 참조 표현이 같지 않으면 전체 inline envelope로 다시 검사한다. 잘못된 참조는 거부한다. 이는 저장 형식의 절약이며 provider에는 여전히 전체 요청을 보낸다. 표시·대화 이어 가기·예산 집계는 재조립한 요청을 읽는다.
+
+### 7.5 실측 입력과 compaction
+
+compaction 전 Items는 append-only다. 응답마다 그 요청에 보낸 Items의 문자 수와 Usage.Input이 모두 양수이면 마지막 비율 `r = chars / tokens`를 저장한다. 응답을 붙이기 전 입력을 측정하며 checkpoint delta는 제외한다. Input이 0이면 이전 비율을 유지한다. 실측 전에는 추정 compaction을 하지 않는다. reasoning Raw도 문자 수에서 빼지 않고 실측 비율에 흡수한다. 요청 전 토큰 계산 API를 따로 부르지 않아 요청 수와 provider별 계수 경로를 늘리지 않는다. 이어 가기와 provider 전환도 마지막 유효 비율을 쓰고 다음 응답이 갱신한다. 엔진은 설정에서 구한 역할 창 ContextTokens를 그대로 넘기며, fallback 목록의 창은 항목별 창의 최솟값이다(§11).
+
+요청 직전 `inputChars / r ≥ context_tokens × 50%`이면 한 번 compaction한다. packet과 checkpoint 공간을 포함해 창의 25% 이하를 목표로 하고 checkpoint에는 창의 5%를 배정한다. 고정 문자 상한이나 tool 출력 축약으로 대화를 억지로 맞추지 않는다. 이미지·언어·provider 변화의 오차 상한을 보장하는 추정은 아니므로 실제 context 초과는 `budget_exhausted`로 끝난다.
+
+제거 단위는 모델 응답의 reasoning·메시지·호출과 call id로 연결된 결과의 causal group이다. packet, 미완결 호출 group, 최근 완결 응답, 종류별 최신 엔진 지시(Round·Restart·Operator answer·Direction check·Turn)를 보호한다. checkpoint는 중복 보호할 메시지가 아니라 이전 요약의 merge 재료다. 원래 순서를 유지하며 오래된 비보호 group부터 제거한다. 보호 부분만으로 low-water를 넘거나 완결 group이 없으면 `compaction_failed`이며 재시도하지 않는다. 호출과 결과를 떼어 버리는 요약을 허용하지 않는다.
+
+제거할 group을 같은 run의 모델 설정으로 별도 delta 요청에 요약시킨다. delta 입력은 고정 checkpointInputHead 뒤 제거할 Item의 kind·role·text·call_id·name·arguments·output 배열이다. 이전 checkpoint는 런타임의 merge 재료로 남긴다. OutputSchema를 provider의 구조화 출력 형식으로 전달한다(§8). 모델이 낼 수 있는 필드는 decisions·open_findings·blockers·remaining_work·notes 다섯 개뿐이며 null은 이전 값 유지다. decisions·notes는 중복 없는 합집합, 나머지는 null이 아니면 교체한다. 런타임은 changed_files·commands·rounds·retired_outputs 등 기계 필드를 실행 기록에서 만든다. 모델이 예산·실행 여부·출력 locator를 꾸며 넣을 수 없다.
+
+병합한 `# Checkpoint`는 packet 바로 뒤에 두고 보존한 group을 원래 순서로 붙인다. 계획·요약 형식·파싱·크기·입력 감소 실패와 incomplete 요약은 `compaction_failed`로 끝나며 agent가 다시 요약하지 않는다. provider 전송 실패·거부·context 초과·취소는 §7.2의 실패 분류를 유지한다. delta의 고정 CheckpointInstructions는 저장 요청에서 완전 일치로 판별한다. engine의 대화 복원·예산 이월과 계정 reasoning 기록도 같은 구별을 하므로 delta를 본 대화 snapshot으로 취급하지 않는다. delta 뒤 본 요청 전에 중단되면 직전 본 대화를 잇는다. 성공한 compaction note에는 generation·removed_items·chars_per_token·input_before·chars_after·checkpoint를 남겨 실제 입력과 줄인 내용을 함께 확인할 수 있게 한다.
+
+### 7.6 예산과 무진전
+
+스텝·tool 호출 개수의 상한은 없다. 끝내야 할 작업의 크기 대신 반복 횟수로 유용한 실행을 끊지 않고, 실제 비용·경과 시간·반복 정체를 제한한다.
+
+- 기본 `max_total_tokens`는 1,000,000, `max_run_duration`은 2시간이다. 예산 토큰은 `Input − CachedInput + Output`이다. 캐시된 접두를 매번 새 비용으로 세지 않기 위해서다. events·runs의 사용량에는 캐시와 실패한 provider 시도도 전액 남긴다.
+- 이어 간 run의 첫 응답, provider/model/account 전환 뒤 첫 응답, compaction delta와 compaction 뒤 첫 응답은 재독 비캐시 입력을 예산에서 제외한다. 출력은 모두 센다. 전환 전 실패한 Tried 사용량은 사용량에만 넣는다.
+- 재시작·provider 장애·질문 답 뒤 같은 attempt·round를 이을 때 앞선 implement 사용 토큰·시간을 빼고 시작한다. review 대화를 이어 갈 때도 같은 이월을 적용한다. 새 round의 review·gate·merge에는 이월하지 않는다. 남은 한도가 0 이하이면 모델 호출 없이 예산 실패다.
+- implement의 토큰·시간 한도(`Budget: limit`)는 attempt를 소모하지 않고 `blocked`, 사유 `budget_exhausted: tokens=<사용>/<한도> duration=<사용>/<한도>`로 둔다. 가장 최근 retry 뒤 같은 attempt·round의 grant 수로 `기본 한도 × (1 + grant 수) − 앞선 사용분`을 계산한다. GrantBudget은 최신 해당 실패 run에 by·reason note를 쓰고 같은 attempt를 ready로 바꾸는 transaction이다. worktree·대화·pending conflict를 유지하며 `Operator: budget granted — <reason>`을 전한다. context 초과와 다른 stage 실패는 §4의 실패 규칙을 따른다. 증액 판단과 코드 예산은 §3.6·§12.4를 참고한다.
+- 최근 `no_progress_window`(기본 4)개 tool의 이름·인자가 모두 같으면 다른 접근이나 제출을 요구하는 user message를 한 번 보낸다. 그 뒤 같은 조건이면 `no_progress`다. 알림·submit 안내가 예산이나 무진전 상태를 초기화하지 않는다.
+
+### 7.7 프롬프트와 packet
+
+instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → implementer 교훈이다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 비서는 공용 저장소 tool 안내를 받지 않으며 턴 문맥도 별도다(§12.10).
+
+일반 Task의 첫 user packet 순서는 다음과 같다.
+
+1. `# Goal`: 제목·spec·설계 위치.
+2. `# Task`: id·제목·spec·allowed, 의존 Task 제목·merged_commit. 의존이 병합됐다는 정보는 현재 수용 조건의 충족 증거가 아니다.
+3. `# Repository`: base_commit·통합 브랜치·gate 명령·run_allow. gate 없음은 검사 통과가 아니라 검사 정의 부재로 표시한다.
+4. 해당할 때 `# Relevant files`: 새 implement 대화 round 1의 경로·선언 머리만 준다(§12.9).
+5. `# Previous attempt`: failure·이전 summary·salvage·마지막 gate 또는 findings. 이어받은 worktree의 새 대화는 patch 대신 `Inherited worktree: yes (HEAD <12자>, base <12자>)`를 쓴다. findings는 reference only이며 현재 RoundMessage에 Findings가 없으면 dispositions는 빈 배열이라고 명시한다.
+6. 해당할 때 `# Operator answer`: 질문과 답.
+7. `# Finish`: 역할에 맞는 종료 tool.
+
+reviewer packet에는 candidate, diff 통계, gate 요약, touches 밖 변경 목록, allowed 밖 변경과 adjacent 대조를 더한다(§3.5). implementer summary는 여러 줄 전체를 `# Implementer claims`로 넣고 사실이 아니라 검증할 주장이라고 명시한다. notes만으로 리뷰 근거를 전달하지 않는다. 후속 리뷰의 `# Prior findings`는 이전 findings·dispositions와 prior/reraises 의무를 준다(§7.3). 코드 예산 측정이 적용되는 프로젝트의 implementer·reviewer에는 `# Code size budget` 규칙을 붙이며 수치·승인 계약은 §3에서 정한다. Goal review·설계 review·Maestro·briefer·curator·retro·설계 대화 packet은 각각 §12·§20의 별도 입력을 쓴다.
+
+캐시 키는 attempt 역할 run `<goal>/<task>/a<n>/<role>`, Maestro `<goal>/<task>/maestro`, 브리핑 `briefing:<id>`, 설계 대화 `design-chat:<chat id>`다. 같은 일을 잇는 접두를 공유하되 서로 다른 작업의 instructions를 섞지 않는다.
+
+### 7.8 엔진 메시지와 규칙 알림
+
+fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user message다. gate 출력 또는 번호 붙은 `# Findings`와 전부 보고할 의무를 담는다. gate-only round는 임의의 findings·dispositions 의무를 만들지 않는다. 재시작은 `# Restart`로 마지막 기록 뒤 tool은 실행되지 않았을 수 있다고 알린다. implementer는 남은 worktree를 status·diff로 확인하고 reviewer는 같은 diff의 리뷰를 잇는다. provider 실패 뒤에는 첫 문장만 provider 요청 실패와 failure 종류로 바꾼다. review 복원은 마지막 non-review 뒤 같은 round의 review 중 model_response가 있는 최근 run을 쓴다. 첫 user Item에 현재 base..candidate의 Diff 줄이 없거나 복원할 수 없으면 WARN 후 새 packet으로 시작한다. 이어 가면 continued_from을 기록하고 §7.6의 예산을 이월한다.
+
+통합 head 이동의 `# Merged tree`·`# Attempt` 메시지는 이전 base와 새 head, 남은 변경·작업 확인을 전한다. 병합 tree 재검사 실패·merge 경합과 한도 예산 실패는 대화를 이어받지만, 그 밖의 실패는 새 대화이며 이전 실패는 참고 자료다. 충돌 round와 작업 인계 절차는 §4에서 정한다.
+
+`# Direction check`는 implementer의 성공한 파일 쓰기에만 적용한다. 실제 쓰기에 쓴 해석 경로로 allowed를 판정하며 touches를 허용 경로로 쓰지 않는다. Go 테스트 선언은 parser로 *_test.go 쓰기 전후의 수신자 없는 Test·Benchmark·Fuzz 접두 함수 집합을 비교하며 파싱 실패면 판정하지 않는다. 이 판정은 경로 비교·parser뿐이고 별도 Git·프로세스·LLM을 쓰지 않는다. allowed·test_deleted를 각각 run당 한 번 note에 남기고 같은 반복의 알림을 한 user message로 모은다. 거부·tool 오류는 검사하지 않고 읽기 실패는 WARN 후 그 규칙만 생략한다. 테스트 보호 대상과 딸린 변경 규칙은 §3.3·§3.5를 따른다.
+
+알림 본문은 finding이 아니며 dispositions에 넣지 말 것, notes는 reviewer에게 가지 않을 것, 명세의 실제 모순이 아니면 멈추거나 ask_user로 돌리지 않고 계속할 것을 함께 말한다. 쓰기를 막는 승인 장치도 아니며 reviewer 판정을 대신하지 않는다. submit scope notice도 finding이 아니고, 남은 호출 폐기·미제출·근거 보완과 재제출을 안내한다. 설명이나 이전 안내 자체는 승인이 아니다.
+
+질문 답은 `# Operator answer`, 승인 명령 결과는 `# Approved run`과 argv·exit·출력으로 전한다. 권한 있는 엔진 사건과 단순 모델 주장을 구별하되, 실제 실행 성공 여부는 기록된 결과로 확인한다(§12.4).
