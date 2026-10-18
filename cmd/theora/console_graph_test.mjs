@@ -128,3 +128,9 @@ test('Goal-local widths, escaping, search and status tones',async()=>{
  const css=await asset('console.css');for(const text of ['.graph-edge{fill:none;stroke:var(--line-strong);stroke-width:1}','.graph-arrow{fill:var(--line-strong)}','.graph-edge.tip{stroke-dasharray:none}','.graph-node:focus-visible{','.graph-node.selected{','.graph-node.match{'])assert.ok(css.includes(text));
 });
 console.log(`Actual elkjs 0.12.0 SHA256 verified; ${process.version} ${process.platform}/${process.arch}; offline shipped assets, no DB/config/accounts/ports`);
+
+test('cross and file-wait edges remain distinct, external origin labels',async()=>{
+ const html=await boardGraph([task('a',['h/x'],{waits:['h/x']}),task('x',[],{goal:'h',seq:71})],goals);
+ assert.match(html,/class="graph-edge cross/);assert.match(html,/class="graph-edge wait/);
+ assert.match(html,/G-2 · T-71/);assert.match(html,/title="Other · x"/);
+});

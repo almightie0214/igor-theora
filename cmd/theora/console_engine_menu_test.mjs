@@ -66,3 +66,9 @@ for(const tab of ['accounts','roles','budget','notify']){
 run('events.handlers.ui()');const revision=data.engine.ui_revision;data.engine.ui_pid++;
 await refresh();await refresh();assert.equal(data.engine.ui_revision,revision);assert.equal(run('menuReloads'),1);
 console.log('PASS engine menu: header DOM, contract 0/1 chip, always-visible states, popover/ARIA/coordinates, single POST per item, pending labels, all settings tabs, same-revision ui_pid reload once');
+
+settings.retro={role_set:false,every:'off',at:'09:00'};
+root.innerHTML=V.settings(settings,'notify');assert.match(root.textContent,/역할 미설정/);assert.match(root.textContent,/지금 한 번 실행/);
+settings.budget={limits:{core_lines:10000},measured:{core_lines:9000},next_step:{core_lines:15000}};
+root.innerHTML=V.settings(settings,'budget');assert.match(root.querySelector('tbody tr').textContent,/다음 단계 15000/);
+console.log('PASS notify retro role/run labels and budget next step row');

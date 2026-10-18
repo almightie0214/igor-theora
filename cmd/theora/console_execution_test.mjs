@@ -266,6 +266,7 @@ async function checkBulkDOM(source,width) {
  check(!all('#engine-actions [data-action="bulk-execution"]').length,'anonymous global action');
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/compare').click();await wait(()=>d().body.dataset.screen==='compare');
  check($('#project-operations').hidden && !all('[data-action="bulk-execution"]').length,'comparison gained project controls');
+ const compareChecks=await checkCompareDOM(w,d);
  all('#sidebar nav a').find(a=>new URL(a.href).pathname==='/projects').click();await wait(()=>$('.bulk-project-table'));
  if($('#content-wrap').inert){$('[data-page-back]').click();await wait(()=>!$('#content-wrap').inert);}
  check(!$('#area-error') && $('#content-wrap').getBoundingClientRect().width>0,'previous screen error must not follow navigation: area='+$('#area-error')?.textContent+' width='+$('#content-wrap').getBoundingClientRect().width);
@@ -286,7 +287,7 @@ async function checkBulkDOM(source,width) {
  $('[data-board-view="goals"]').click();await wait(()=>goal('start'));
  await click(goal('start'));await wait(()=>idle() && task('g/a')?.dataset.executionAction==='stop');
  check(writes.every(({path,body})=>body.project===source && new URL(path,w().location).searchParams.get('project')===source && Number.isInteger(body.expected_generation)),'command provenance/generation mismatch');
- return {width,source,selectedHeaderHeight,commands:writes,searchIndependent:true,pausedReincluded:true,autoStopOff:true,goalHeadingAndDetail:true,listRows:true,contractZeroUnchanged:true,input:'synthetic keyboard/touch DOM; native buttons'};
+ return {width,source,compareChecks,selectedHeaderHeight,commands:writes,searchIndependent:true,pausedReincluded:true,autoStopOff:true,goalHeadingAndDetail:true,listRows:true,contractZeroUnchanged:true,input:'synthetic keyboard/touch DOM; native buttons'};
 }
 // Held fetches deliberately ignore abort until released: both immediate
 // cancellation and a transport that delivers a late response must be harmless.
@@ -427,7 +428,7 @@ async function checkReadsDOM(source,width) {
 const proxy=createServer((req,res)=>{
  if(req.url==='/fixture-host') {res.setHeader('Content-Type','text/html');res.end(`<iframe width="${width}" height="900" frameborder="0" src="/tasks?project=${source}&view=status"></iframe><script type="module" src="/fixture-check.js"></script>`);return;}
  if(req.url==='/fixture-result') {let text='';req.on('data',data=>text+=data);req.on('end',()=>{res.end('OK');receive(JSON.parse(text));});return;}
- if(req.url==='/fixture-check.js') {res.setHeader('Content-Type','text/javascript');res.end(`let result;try{const metrics=await (${mode==='reads'?checkReadsDOM:mode==='bulk'?checkBulkDOM:checkDOM})(${JSON.stringify(source)},${width});result={status:'pass',browser:navigator.userAgent,viewport:document.querySelector('iframe').contentWindow.innerWidth,metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/fixture-result',{method:'POST',body:JSON.stringify(result)});`);return;}
+ if(req.url==='/fixture-check.js') {res.setHeader('Content-Type','text/javascript');res.end(`${checkCompareDOM}\nlet result;try{const metrics=await (${mode==='reads'?checkReadsDOM:mode==='bulk'?checkBulkDOM:checkDOM})(${JSON.stringify(source)},${width});result={status:'pass',browser:navigator.userAgent,viewport:document.querySelector('iframe').contentWindow.innerWidth,metrics};}catch(error){result={status:'fail',error:error.stack};}await fetch('/fixture-result',{method:'POST',body:JSON.stringify(result)});`);return;}
  if(mode==='reads' && req.url==='/static/console.js'){request(new URL(req.url,origin),response=>{let code='';response.on('data',part=>code+=part);response.on('end',()=>{res.setHeader('Content-Type','text/javascript');res.end(code+'\nwindow.fixtureBase=()=>screenBase({sources:[...sourceViews].map(([project,snapshot])=>({project,snapshot}))});');});}).end();return;}
  const headers={...req.headers,host:origin.host};if(headers.origin)headers.origin=origin.origin;
  const upstream=request(new URL(req.url,origin),{method:req.method,headers},response=>{res.writeHead(response.statusCode,response.headers);response.pipe(res);});
@@ -437,3 +438,48 @@ await new Promise(resolve=>proxy.listen(0,'127.0.0.1',resolve));
 console.log('Environment',process.platform,process.version,'temporary projects, isolated Chromium profiles, ephemeral HTTP/SSE; shipped assets');
 try {for(width of mode==='reads'?[1440]:mode==='bulk'?[1440,2000,1024,390]:[1440,1024,390]){await fetch(new URL('/fixture/reset',origin));await browser();}}
 finally {proxy.closeAllConnections();await new Promise(resolve=>proxy.close(resolve));}
+
+async function checkCompareDOM(w,d) {
+ const $=s=>d().querySelector(s),all=s=>[...d().querySelectorAll(s)];
+ const check=(ok,msg)=>{if(!ok)throw new Error('compare: '+msg);};
+ const wait=async fn=>{for(let i=0;i<1000;i++){if(fn())return;await new Promise(r=>setTimeout(r,20));}throw new Error('compare timeout '+fn);};
+ const original=w().fetch,requests=[],plans=[];
+ const response=data=>new (w().Response)(JSON.stringify(data),{headers:{'Content-Type':'application/json'}});
+ w().fetch=async(path,options={})=>{
+  const url=new URL(path,w().location);requests.push(url.pathname+url.search);
+  if(url.pathname==='/api/compare')return response({compares:[]});
+  if(url.pathname==='/api/settings/models')return response({codex:[{id:'model-a',listed:true},{id:'model-b',listed:true}]});
+  if(url.pathname==='/api/compare/candidates'){
+   const page=Number(url.searchParams.get('page'));
+   return response({rows:Array.from({length:page===1?50:1},(_,i)=>({goal:'g',id:'done'+(i+(page-1)*50),seq:i+1,goal_seq:1,title:'Done <script> "',touches:1})),total:51});
+  }
+  if(url.pathname==='/compare/add'){plans.push(JSON.parse(options.body));return response({goal:'theora-compare-browser'});}
+  if(url.pathname.startsWith('/api/compare/report/'))return response({id:'browser',goal:'g',arms:[],summary:[],pairs:[],tasks:{done:0,total:0},pairs_total:0});
+  return original(path,options);
+ };
+ try {
+  $('#sidebar a[href="/projects"]').click();await wait(()=>d().body.dataset.screen==='projects');$('#sidebar a[href="/compare"]').click();
+  await wait(()=>$('[data-action="compare-new"]'));$('[data-action="compare-new"]').click();await wait(()=>$('#compare-dialog .model-menu [data-pick]')&&all('[data-compare-source]').length===50);
+  check($('#compare-error').getAttribute('role')==='alert','error role');
+  const submit=()=>$('#compare-form').dispatchEvent(new (w().Event)('submit',{bubbles:true,cancelable:true}));
+  submit();await wait(()=>$('#compare-error').textContent.includes('모델을 선택'));check(plans.length===0,'invalid model posted');
+  for(const [i,arm] of all('.compare-arm').entries()) {
+   const trigger=arm.querySelector('.model-name');check(trigger.getAttribute('aria-haspopup')==='listbox','model list relationship');trigger.click();check(trigger.getAttribute('aria-expanded')==='true','model not expanded');
+   arm.querySelector('[data-pick="codex:model-'+(i?'b':'a')+'"]').click();
+   check(arm.querySelector('.model-menu').getAttribute('role')==='listbox','list role');
+   if(!i)arm.querySelector('.fast-toggle').click();
+   arm.querySelector('[name=effort]').value=i?'medium':'high';
+  }
+  check($('.fast-toggle').getAttribute('aria-pressed')==='true','fast selected');
+  const names=all('[name=arm]');names[1].value=names[0].value;submit();await wait(()=>$('#compare-error').textContent.includes('중복'));check(plans.length===0,'duplicate arms posted');names[1].value='b';
+  $('[data-action="compare-arm-add"]').click();await wait(()=>all('.compare-arm').length===3);all('[data-action="compare-arm-delete"]').at(-1).click();await wait(()=>all('.compare-arm').length===2);
+  $('[data-compare-source]').click();check($('#compare-count').textContent==='선택 1개','selection count');
+  $('#compare-more').click();await wait(()=>all('[data-compare-source]').length===51);check(requests.some(p=>p.includes('page=2')),'second page absent');check($('#compare-more').hidden,'more not hidden at end');
+  check(!$('#compare-candidates script'),'candidate HTML injected');
+  $('#compare-form [name=id]').value='browser';submit();await wait(()=>w().location.pathname==='/compare/report/browser'&&!$('#compare-dialog'));
+  check(plans.length===1,'registration count');const plan=plans[0];
+  check(plan.id==='browser'&&JSON.stringify(plan.tasks)===JSON.stringify(['g/done0']),'plan id/tasks');
+  check(JSON.stringify(plan.arms)===JSON.stringify({a:[{provider:'codex',model:'model-a',effort:'high',service_tier:'priority'}],b:[{provider:'codex',model:'model-b',effort:'medium',service_tier:'default'}]}),'arm plan '+JSON.stringify(plan.arms));
+  return 'dialog model/duplicate errors, listbox/fast ARIA, add/delete arms, 50+1 paging, plan priority/default and report navigation';
+ }finally{w().fetch=original;}
+}

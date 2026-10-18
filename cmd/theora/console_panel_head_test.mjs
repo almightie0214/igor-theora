@@ -42,3 +42,13 @@ assert.doesNotMatch(js,/['"]\/?ops['"]|opsSince|ops-since|retroMetrics|\/api\/re
 const views=await readFile(new URL('console/views.js',import.meta.url),'utf8');
 assert.doesNotMatch(views,/export function retroMetrics|ops-since/);
 console.log('PASS panel heads: one project h2 on both tabs, no context row; Goal title is a focusable native button and opens the correct source Goal tab; taskless Goal is text; ops navigation/render/API client removed');
+
+{
+ const goal=goals[0];goal.issue_wait=true;goal.issue_close_failed="";goal.summary='';
+ await move('/projects');document.querySelector('[data-project="'+goal.project+'"]').click();await flush();
+ const row=$('project-goal-g');assert.ok(row);assert.match(row.textContent,/issue 없음 — 대기/);goal.issue_close_failed="issue #23을 닫지 못함";await move('/projects');document.querySelector('[data-project="'+goal.project+'"]').click();await flush();assert.match($("project-goal-g").textContent,/issue #23을 닫지 못함/);
+ assert.equal(row.querySelector('small').textContent,goal.id);
+ goal.summary='Summary shown';await move('/projects');document.querySelector('[data-project="'+goal.project+'"]').click();await flush();
+ assert.match($('project-goal-g').textContent,/Summary shown/);
+}
+console.log('PASS Goal card summary/id fallback, issue wait and failed issue close');

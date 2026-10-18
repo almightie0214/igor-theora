@@ -55,16 +55,6 @@ func TestConsoleSnapshotStructureInbox(t *testing.T) {
 		t.Fatal(d.Inbox, err)
 	}
 }
-func TestConsoleStructureKindLabel(t *testing.T) {
-	t.Parallel()
-	data, err := consoleFiles.ReadFile("console/console.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "structure:'구조 검토'") {
-		t.Fatal("missing structure kind label")
-	}
-}
 func TestConsoleSettingsNextStep(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
@@ -80,13 +70,6 @@ func TestConsoleSettingsNextStep(t *testing.T) {
 	}
 	if len(got.Next) != 3 || got.Next["core_lines"] != 5000 || got.Next["core_package_lines"] != 4000 || got.Next["cmd_theora_lines"] != 2000 {
 		t.Fatal(got)
-	}
-	data, err := consoleFiles.ReadFile("console/views.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(data), "다음 단계 ${esc(budget.next_step[key])}") {
-		t.Fatal("next step missing from card")
 	}
 }
 func TestTelegramNotifiesStructurePerCrossing(t *testing.T) {

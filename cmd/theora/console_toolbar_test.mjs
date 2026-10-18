@@ -1,14 +1,14 @@
 // Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move} from './console_project_route_test.mjs';
+import {document,run,flush,move,V} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
 run(`
  const toolbarFetch=fetch;
  fetch=async(path,options)=>{
   const url=new URL(path,location), reply=data=>({ok:true,status:200,json:async()=>data});
-  if(url.pathname==='/api/usage')return reply({rows:[],total:{uncached:10,input:20,output:30,runs:2}});
-  if(url.pathname==='/api/compare')return reply({compares:[]});
-  if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[],summary:[],pairs:[],tasks:{done:0,total:0},pairs_total:0});
+  if(url.pathname==='/api/usage')return reply({rows:[{id:'g',uncached:10,input:20,output:30,runs:2,failed:0,jev:'$1'}],total:{uncached:10,input:20,output:30,runs:2,jev:'$1'},judge:{name:'Jev',status:'정상',url:'https://typesafe.invalid',today:{requests:1,input:2,output:3,cost:'$1'},month:{requests:2,input:4,output:6,cost:'$2'},all:{requests:3,input:6,output:9,cost:'$3'}}});
+  if(url.pathname==='/api/compare')return reply({compares:[{id:'sample',arms:[{name:'a',provider:'codex',model:'m'}],pairs:2,tasks:{done:1,total:4},summary:[{arm:'a',passed:1,n:2}]}]});
+  if(url.pathname==='/api/compare/report/sample')return reply({id:'sample',goal:'g',arms:[{name:'a',provider:'codex',model:'m'}],summary:[{arm:'a',n:2,passed:1,r1_passed:1,r1_pass_rate:0.5,rounds_mean:1.5,implement_uncached:12000,implement_output:3000,wall_mean_min:4.5,findings:7}],pairs:[{pair:1,source:'g/t',source_title:'<img src=x onerror=bad> \"',source_seq:{goal:7,task:71},arms:{a:{task:'p1-a',finished:true,outcome:'passed',rounds:2,implement_uncached:12000,implement_output:3000,wall_min:4.5}}}],tasks:{done:1,total:2},pairs_total:1});
   if(url.pathname==='/api/settings')return reply({accounts:[],models:{},roles:{},telegram:{}});
   const response=await toolbarFetch(path,options);
   if(url.pathname==='/api/project-board'){
@@ -108,3 +108,29 @@ await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hi
  run('fetch=usageRaceFetch');
 }
 console.log('PASS page toolbar: actual route rendering, left/right controls on five screens, hidden design/settings/report, plain board/done titles, selected-project name only in option text, auto-start title, refresh and route round-trip');
+
+await move('/compare');
+assert.deepEqual($('content').querySelectorAll('th').map(n=>n.textContent),['비교','arm','쌍','진행','결과']);
+assert.match($('content').textContent,/sample.*codex\/m.*2.*전체 4 \/ 완료 1.*1\/2/);
+$('content').querySelector('tr[data-compare]').click();await flush();
+assert.equal(run('route'),'/compare/report/sample');
+assert.deepEqual($('content').querySelectorAll('table')[0].querySelectorAll('th').map(n=>n.textContent),['arm','시도','passed','r1 PASS','라운드 평균','impl uncached','impl output','wall 평균','findings']);
+const summaryCells=$('content').querySelectorAll('table')[0].querySelectorAll('tbody td').map(n=>n.textContent);
+assert.deepEqual(summaryCells,['a','2','1','1/2 (50.0%)','1.5','12000','3000','4.5m','7']);
+for(const text of ['20쌍 이상','15%p 이내','비용 절반 이하','G-7/T-71','검토 2회차','12.0k/3.0k','4.5m'])assert.ok($('content').textContent.includes(text),text);
+assert.equal($('content').querySelector('img'),null);assert.ok($('content').textContent.includes('<img src=x onerror=bad> "'));
+for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','종료 중…']]) {
+ run('state.goalPending='+JSON.stringify({goal:'g',action})+';paintCompare()');
+ const b=$('content').querySelector('[data-action="'+action+'"]');assert.ok(b.hasAttribute('disabled'));assert.equal(b.getAttribute('aria-busy'),'true');assert.match(b.textContent,new RegExp(label));
+}
+run('state.goalPending=null;state.usage="goal"');await move('/usage');
+assert.ok($('content').querySelectorAll('th').some(n=>n.textContent==='Jev (추정)'));
+for(const text of ['오늘 (UTC)','이번 달 (UTC)','전체','비용 (추정)'])assert.ok($('judge-usage').textContent.includes(text));
+console.log('PASS comparison list/report headers, summary/cell formats, escaped source, rules, row navigation/pending; Jev usage table');
+
+{
+ const root=document.createElement('div'),hostile='<img src=x onerror="bad"> \"',url='https://typesafe.invalid/?q=\" onclick=\"bad';
+ const j={name:hostile,status:hostile,cap:hostile,url,today:{requests:1,input:2,output:3,cost:hostile},month:{requests:1,input:2,output:3,cost:hostile},all:{requests:1,input:2,output:3,cost:hostile}};
+ for(const html of [V.judgeLine(j),V.judgeUsage(j)]){root.innerHTML=html;assert.equal(root.querySelector('img'),null);assert.equal(root.querySelector('[onclick]'),null);assert.ok(root.textContent.includes(hostile));assert.equal(root.querySelector('a').getAttribute('href'),url);assert.equal(root.querySelector('a').getAttribute('rel'),'noopener noreferrer');}
+ root.innerHTML=V.usage({rows:[{id:'g',uncached:0,input:0,output:0,runs:0,failed:0,jev:hostile}],total:{jev:hostile}});assert.equal(root.querySelector('img'),null);assert.ok(root.textContent.includes(hostile));
+}

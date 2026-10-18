@@ -89,3 +89,18 @@ const old=document.createElement('div');old.innerHTML=V.goalTaskRow({...rows[1],
 assert.equal(old.querySelector('[data-action="run-until"]').closest('td').dataset.col,'actions');
 assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project search removed');
 console.log('PASS board columns: real console.js status/Goal/done headers; separate ID/title; no project row; stage without badge; action-only play/stop; /execution start/stop and busy; bulk icons in tables/toolbar/graph, text in detail; contract 0 until action cell; project search');
+
+// Direct cross-Goal references and file blockers use display numbers, missing refs stay literal.
+{
+ const peer={...base,goal:'peer',goal_seq:42,id:'dep',seq:71,title:'Peer'};
+ const root=document.createElement('div');
+ for(const [status,field,prefix] of [['pending','deps','선행 대기: '],['ready','waits','파일 대기: ']]) {
+  root.innerHTML=V.taskRow({...base,execution:null,status,[field]:['peer/dep','missing/id']},[peer]);
+  assert.ok(root.textContent.includes(prefix+'G-42 T-71, missing/id'));
+ }
+ root.innerHTML=V.goalGroup({...goals[0],waits_for:[{goal:'peer',seq:42,kind:'dep'},{goal:'missing',seq:99,kind:'touches'}]},false,[{project:'A',id:'peer',seq:42,title:'<img> \"'}]);
+ assert.deepEqual(root.querySelectorAll('.goal-wait').map(n=>n.textContent),['선행 G-42','파일 대기 G-99']);
+ assert.equal(root.querySelector('.goal-wait').getAttribute('title'),'G-42 | <img> \"');assert.equal(root.querySelector('img'),null);
+ assert.equal(root.querySelectorAll('.goal-wait')[1].getAttribute('title'),'G-99');
+}
+console.log('PASS Goal wait chips, cross-Goal dep/file wait numbers and missing-reference fallback');
