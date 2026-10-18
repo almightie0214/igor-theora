@@ -17,17 +17,17 @@ func testLineCeilings() map[string]int {
 		"cmd/gatetest":       294,
 		"cmd/structurecheck": 641,
 		"cmd/theora":         10002,
-		"core/agent":         10477,
+		"core/agent":         4659,
 		"core/briefer":       461,
-		"core/claude":        1448,
-		"core/codex":         4283,
+		"core/claude":        1100,
+		"core/codex":         2252,
 		"core/config":        2348,
 		"core/engine":        10932,
 		"core/gate":          1165,
 		"core/gitops":        3444,
 		"core/graph":         1472,
 		"core/policy":        1231,
-		"core/store":         14845,
+		"core/store":         6214,
 	}
 }
 
@@ -35,9 +35,7 @@ func testLineCeilings() map[string]int {
 // replaced within their package by the five final smoke files in DESIGN §3.3.
 func execAllowedFiles() map[string]bool {
 	return map[string]bool{
-		"core/agent/assistant_ask_test.go":      true,
-		"core/agent/skills_test.go":             true,
-		"core/agent/tools_test.go":              true,
+		"core/agent/boundary_test.go":           true,
 		"core/engine/fake_git_contract_test.go": true,
 		"core/gate/command_test.go":             true,
 		"core/gate/lowil_test.go":               true,
@@ -48,7 +46,6 @@ func execAllowedFiles() map[string]bool {
 		"core/gitops/hosting_test.go":           true,
 		"core/gitops/push_test.go":              true,
 		"core/gitops/repo_test.go":              true,
-		"core/store/execution_test.go":          true,
 		"cmd/gatetest/main_test.go":             true,
 		"cmd/structurecheck/main_test.go":       true,
 		"cmd/theora/console_browser_test.go":    true,
