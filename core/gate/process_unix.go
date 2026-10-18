@@ -10,7 +10,10 @@ import (
 	"syscall"
 )
 
-func startProcess(_ context.Context, cmd *exec.Cmd) (func() error, error) {
+func startProcess(_ context.Context, cmd *exec.Cmd, low bool) (func() error, error) {
+	if low {
+		return nil, fmt.Errorf("low integrity requires Windows")
+	}
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
 	stop := func() error {
 		err := syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)

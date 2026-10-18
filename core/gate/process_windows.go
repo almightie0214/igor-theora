@@ -11,7 +11,16 @@ import (
 
 // Start suspended, assign to a job, then run the initial thread. Assignment
 // before execution prevents a fast child from spawning outside the job.
-func startProcess(ctx context.Context, cmd *exec.Cmd) (func() error, error) {
+func startProcess(ctx context.Context, cmd *exec.Cmd, low bool) (func() error, error) {
+	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: true} // CREATE_SUSPENDED
+	if low {
+		token, err := lowToken()
+		if err != nil {
+			return nil, err
+		}
+		defer token.Close()
+		cmd.SysProcAttr.Token = syscall.Token(token)
+	}
 	dll := syscall.NewLazyDLL("kernel32.dll")
 	job, _, callErr := dll.NewProc("CreateJobObjectW").Call(0, 0)
 	if job == 0 {
@@ -27,7 +36,6 @@ func startProcess(ctx context.Context, cmd *exec.Cmd) (func() error, error) {
 	closeGroup := func() error {
 		return errors.Join(stop(), syscall.CloseHandle(syscall.Handle(job)))
 	}
-	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: 0x00000004, HideWindow: true} // CREATE_SUSPENDED
 	cmd.Cancel = stop
 	if err := cmd.Start(); err != nil {
 		return nil, errors.Join(err, closeGroup())
