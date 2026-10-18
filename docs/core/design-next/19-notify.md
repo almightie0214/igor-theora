@@ -1,0 +1,126 @@
+## 19. 알림·받은편지함
+
+알림은 엔진이 사람에게 넘긴 일과 현재 상태를 보여 주는 읽기 면이다. 받은편지함에서 감추기, Telegram 전송 기록, GitHub issue 사본은 각각 별개다. 알림을 읽거나 감췄다는 이유로 Task·질문·카드의 원래 상태를 바꾸지 않는다. schema는 §5, 역할과 상담 판단은 §12, 콘솔 공통 HTTP·보안 경계는 §18·§13, 설계 상담은 §20을 따른다.
+
+### 19.1 사람에게 넘긴 일
+
+Task의 질문·막힘을 사람에게 보일지는 `engine.TaskHandedOver` 한 곳에서 판정한다. 대상은 `blocked`이면서 `closed: ` 사유가 아닌 Task이며, 현재 막힘의 run에 대한 `MaestroHandedOver` 결과를 사용한다. 사람 대상 escalate, 상담을 더 열 수 없는 넘김, Maestro 한도 도달이 사람의 일이 된다. 설계자에게 넘겼어도 이미 상담에 연결돼 있으면 미처리 사람 넘김으로 세지 않는다. 콘솔 받은편지함·Telegram·브리핑은 이 판정을 공유한다. Maestro가 처리하는 중인 막힘을 사람의 일처럼 중복해서 내놓지 않기 위해서다.
+
+- ❓는 답이 필요한 질문이다. `needs_input: ` 사유에서 질문을 가져오며, Telegram은 그 질문 키에 해당하는 마지막 run의 Maestro 결과가 `escalate`일 때만 그 사유를 대신 보낸다. 아직 끝나지 않은 Maestro 관측이나 이전 질문의 사유를 새 질문 키로 보내지 않는다.
+- 🧭는 Maestro 또는 상담 설계자의 결정 통지다. `answer`·상담 `reply`는 진행을 위한 결정으로 보이고, 이의는 UI의 지시(`tell`)로 받는다. 질문 답장과 결정 통지를 섞지 않는다.
+- 콘솔의 Maestro `answer`·상담 `reply` 행은 Task가 `done`·`closed`가 아닐 때 표시한다. `escalate`·한도 도달은 현재 넘김 판정이 참일 때만 표시한다. 닫힌 Goal의 Task 알림은 제외한다.
+
+### 19.2 받은편지함 행과 이동
+
+snapshot의 `inbox`에는 질문(`needs_input`), 막힘(`blocked`), Maestro·상담 결정(`decision`), 명령 승인(`run_request`), 구조 검토(`structure`), 자가개선(`retro`), 엔진 정지(`engine_stopped`), 인증 중단(`auth_paused`), 전송 실패(`push_failed`) 행이 들어간다. 행은 종류에 따라 `kind`, `id`, `goal`, `task`, `seq`, `task_title`, `title`, `text`, `at`, `url`, `run`, `limit_seq`, `key`를 가진다. 명령 승인 행의 `seq`는 승인 요청 사건 번호이며 `argv`도 담는다.
+
+종을 누르면 받은편지함을 열고 개수는 보이는 행 수다. 머리는 `알림`·`모두 읽음`, 각 행에는 `알림 지우기` 이름의 ×가 있다. `모두 읽음`은 화면에 보이는 키 전부를 감춘다. 빈 상태는 `볼 것이 없습니다`다. 모양과 치수는 [UI 디자인 표준](../ui-design-standard.md)을 따른다.
+
+| 행 | 동작 |
+| --- | --- |
+| Task 질문·막힘·결정 | Task 상세로 이동한다. 예산 부족 막힘에는 예산 승인 동작도 붙는다. |
+| 명령 승인 | argv·사유와 승인·거부를 보인다. 승인 상태나 결과가 이미 있는 요청은 넣지 않는다. 승인은 실행 권한이므로 단순 감추기와 별개다. |
+| 인증 중단 | 계정 설정으로 이동한다. |
+| 구조 검토·자가개선 | 카드 전체가 설계 상담을 여는 버튼이다. |
+| 그 밖의 행 | 안전한 외부 URL이 있으면 링크, 없으면 상태를 표시한다. |
+
+구조 검토 행 id는 `<step.Key>:<step.Package>`다. 줄 수 단계의 판정은 §3이 소유한다. 받은편지함은 키별 마지막 단계 전이가 상승인 카드만 보인다. 같은 단계 안의 착륙은 카드를 바꾸지 않고 하강 전이가 오면 빠진다. 이는 착륙 Task의 미해결 상태가 아니라 main의 구조 신호이므로 그 Goal이 닫혀도 보인다.
+
+구조 검토·자가개선 카드를 누르면 현재 snapshot에서 해당 종류와 id를 다시 찾는다. 없으면 `카드가 더 이상 열려 있지 않습니다.` 오류다. 있으면 `POST /design/send`로 chat 0을 열고 성공 응답의 `/design/<chat>`으로 이동하면서 받은편지함을 닫는다.
+
+- 자가개선: `retro 카드 <id>를 상담하자`와 `<id>.md` 첨부(`text/plain`, 카드 원문)를 보낸다.
+- 구조 검토: `구조 검토 카드(<text>, T-<seq> 착륙)를 상담하자`를 보내고 첨부는 넣지 않는다. 마지막 착륙 Task를 구조 문제의 원인으로 단정하지 않고 설계자가 저장소를 읽게 한다.
+
+### 19.3 감추기의 사건 키와 저장
+
+키가 이미 있는 행은 그대로 쓴다. 대표적으로 엔진 정지는 `engine-stopped:<stopped_at>`, 명령 승인은 `request:<goal>/<task>:<seq>`다. 나머지는 `kind·id·goal·task·run·text·발생값`을 NUL로 이어 sha256 앞 8바이트를 16자리 hex로 만든다.
+
+발생값은 `blocked`·`needs_input`이면 Maestro가 아닌 stage의 마지막 run id(없으면 0), 나머지는 `at`이다. Task 수정 시각은 제목·spec 편집에도 움직이고 같은 초의 재발생도 구분하지 못하므로 질문·막힘의 사건 기준으로 쓰지 않는다. Maestro run은 막힘을 다루는 관측이므로 성공·실패 모두 제외한다. 새 시도가 run을 하나도 열지 못하고 같은 사유로 다시 막히면 같은 사건으로 취급하지만 Task는 보드에 남는다.
+
+감춘 키 배열은 서버의 `.theora/data/inbox-dismissed.json`에 둔다. 다른 브라우저 창과 UI 재시작에도 같은 목록을 사용한다. 읽기·파일 교체와 dismiss 요청 직렬화에는 프로세스 내 mutex를 사용한다. 0700 디렉터리의 0600 임시 파일에 쓴 뒤 rename으로 교체한다. 파일이 없으면 빈 목록, JSON이 깨졌으면 WARN 뒤 빈 목록으로 읽고, 다른 I/O 오류는 호출 실패로 돌려준다.
+
+`POST /inbox/dismiss {keys}`는 다음과 같이 처리한다.
+
+1. 빈 목록·잘못된 JSON·모르는 필드는 400이다.
+2. 잠금 안에서 snapshot을 다시 읽고 현재 보이는 키만 추가한다. snapshot에 없는 요청 키는 무시하고 200으로 끝낸다.
+3. 여전히 존재하는 기존 감춤 키를 보존하고 사라진 사건 키는 버린다. 목록이 사건 수보다 계속 커지지 않게 하기 위해서다.
+4. 파일 저장 실패는 500, 성공은 `inbox.hidden` 변경 신호를 낸다.
+
+이 경로는 Task 답변·승인·카드 채택을 하지 않으며 Telegram 알림 기록도 지우지 않는다. `/status`의 받은편지함도 이 감춤이 반영된 같은 snapshot이다.
+
+### 19.4 Telegram 연결과 전송
+
+Telegram은 콘솔의 로컬 설정 경로에서 봇 토큰을 등록하고, 봇이 받은 개인 chat을 사람이 확인하여 연결한다. 연결 전에는 `private` chat만 대기 후보로 삼으며 연결 뒤에는 정확히 그 chat id의 메시지만 수용한다. 자동으로 처음 말을 건 사람을 연결하지 않는 것은 외부인이 제어권을 가져가지 못하게 하기 위해서다.
+
+| POST 경로 | 입력·결과 |
+| --- | --- |
+| `/telegram/token` | `{token}`. 빈 값·경로 구분자·공백 등은 400. 10초 안에 `getMe`로 유효한 bot인지 확인한 뒤 연결 없는 설정으로 저장하고 세션을 다시 만든다. |
+| `/telegram/bind` | `{chat_id}`. 현재 대기 chat과 같고 아직 연결되지 않았을 때만 연결한다. 불일치는 409. 기존 알림 후보를 seed한 뒤 설정을 저장한다. |
+| `/telegram/test` | `{}`. 연결 없으면 409, 있으면 테스트 메시지를 보낸다. |
+| `/telegram/unbind` | `{}`. 설정 파일을 지우고 연결·대기·오류 상태와 세션을 초기화한다. |
+
+설정은 `.theora/config/telegram.json`의 `token·chat_id·chat_title`이며 임시 파일+rename으로 저장한다. 공개 설정 응답에는 토큰 대신 configured 여부·chat 제목·대기 후보·오류만 낸다. 토큰 취급의 보안 원칙은 §13을 따른다. API 오류는 URL·응답 본문·원래 transport 오류 대신 로컬의 자격 증명 없는 문구로 만들고, 전송 문자열에 토큰이 있으면 `<token>`으로 치환한다. HTTP redirect는 따라가지 않는다.
+
+수신은 `getUpdates(timeout=50, allowed_updates=[message])` long polling이다. offset은 메모리에 있으며 세션이 바뀌면 0부터 시작한다. 실패 대기는 5초부터 두 배씩 늘려 최대 5분이다. 401은 토큰 거부 상태로 멈추고 토큰 변경·연결 해제에 따른 세션 변경을 기다린다. 알림 송신은 콘솔 신호 또는 60초 주기로 후보를 검사한다. send는 10초 제한이고, 성공한 message id를 저장한 뒤에만 보낸 것으로 취급한다.
+
+`telegram_messages`는 사건 키와 chat·message id·Task·전송 시각을 저장한다(표 정의는 §5). `HasTelegramMessage`로 같은 키를 다시 보내지 않는다. 바인딩 seed는 현재 후보 중 `input:`·`request:`를 제외한 것을 전송 기록만 남겨 묵은 통지가 쏟아지지 않게 한다. 실제 답변·승인이 필요한 현재 요청은 연결 직후에도 보낸다.
+
+| 알림 | 사건 키·내용 |
+| --- | --- |
+| ❓ 질문 | `input:<goal>/<task>:<마지막 run id>`. Task 라벨, 질문, 답장 안내. force_reply를 붙인다. |
+| ⛔ 막힘 | `blocked:<goal>/<task>:<attempt>:<사유 sha256 앞 12 hex>`. Task 라벨과 사유. |
+| 🧭 Maestro 넘김·결정·한도 | `maestro:<goal>/<task>:<run>`, `decision:<goal>/<task>:<run>`, `limit:<goal>/<task>:<limit seq>`. 같은 질문 키로 이미 보낸 escalate는 중복하지 않는다. 결정은 tell 안내를 붙인다. |
+| 🧭 상담 설계자 결정 | `consult:<goal>/<task>:<run>`. 결정과 tell 안내. |
+| 🔧 Task 명령 승인 | `request:<goal>/<task>:<seq>`. argv·사유·`승인`/`거부` 답장 안내와 force_reply. 4,000자를 넘으면 `argv가 길어 콘솔에서 승인하세요`로 대신한다. |
+| ✅ Goal 완료 | `goal:<goal id>`. Goal 라벨과 완료 Task 수. |
+| 🔁 자가개선 | 성공 run의 카드마다 `retro:<card id>`로 문제·개선·효과. 카드가 없는 성공 run은 `retro:<run>`으로 제안 없음과 기간을 보낸다. |
+| 📐 구조 검토 | 모든 상승 `LineSteps` 행에 `structure:<key>:<commit>`. 한 검사 사이에 상승·하강이 있어도 상승 사건마다 한 번 보낸다. |
+| 🛑 엔진 정지 | `engine-stopped:<stopped_at>`. 아래 정지 카드와 같은 원인·시각. |
+
+Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ G-<n> | <제목> 완료 (<수> Tasks)` 형식이다. 일반 알림은 4,000 rune 안으로 자르고 말줄임표를 붙인다. 결정 본문 등은 그 안에서 더 짧게 제한한다. 명령 요청은 argv 일부가 승인 대상으로 오인되지 않도록 자르지 않고 위 대체 안내를 쓴다.
+
+### 19.5 Telegram 입력·상태·브리핑
+
+수신 분기는 순서가 중요하다. 먼저 승인 요청에 대한 답장을 처리하고, 다음으로 정확한 `/status`, `/run`·`/stop`·`/halt`, `/help`, 나머지 텍스트를 처리한다. 승인 답장을 브리핑이나 Task 질문의 답으로 돌리지 않는다. 비서 승인 답장은 Task 명령 승인 답장보다 먼저 검사한다.
+
+- Task 명령 승인 답장은 저장된 chat·message id로 요청을 찾고 `승인` 또는 `거부`만 수용한다. `ApproveRun` 성공 뒤 연결 프로젝트를 깨운다. 만료·기결정은 다시 실행하지 않고 안내한다.
+- ❓ 메시지 답장은 `TelegramQuestion`으로 원래 Task를 찾아 `Store.Answer(..., human)`로 기록한다. 이미 처리됐으면 그 사실을 답한다.
+- 비서가 켜져 있으면 답장이 아니고 `/`로 시작하지 않는 일반 글을 비서 입력으로 먼저 수용한다. 비서 출력·승인 요청·차단의 키는 각각 `assistant-out:<turn>`, `assistant-ask:<run>:<seq>`, `assistant-blocked:<run>:<seq>`다. 비서 승인 요청은 10분 유효하며 `승인`·`항상`·`거부` 답장을 처리한다. 비서 실행·권한 정책은 §7·§13을 따른다.
+- 그 밖의 텍스트(다른 메시지에 대한 답장 포함)는 브리핑 요청이다. 같은 chat·message id는 중복 수용하지 않는다. 엔진이 stopped이면 저장하지 않고 `엔진이 꺼져 있어 담당자가 없습니다`와 상태를 즉시 답한다. 실행 중이면 저장하고 깨운다. chat별 최근 10분의 미완료 요청은 세 개까지이며 초과하면 `앞의 질문을 처리 중입니다`다.
+- 브리핑의 답·실패 또는 10분 경과 결과를 원문 message id에 답장으로 보낸다. 시간 초과는 `담당자가 답하지 못했습니다(시간 초과)`다. 전송 성공 뒤 `sent_at`을 기록하여 재전송을 막는다. briefer의 실행 계약은 §12를 따른다.
+
+실행 명령은 저장된 실행 계약을 따른다. 계약 0은 `/run`·`/stop`·`/halt`를 `controlRun`의 start·stop·halt로 전달한다. 계약 1은 `/run`·`/stop`을 연결 프로젝트 전체의 `execution start|stop`으로 실행하고 `/halt`에는 `/stop` 사용 안내만 답한다. Task 실행 상태의 의미는 §4를 따른다.
+
+`/status`는 같은 콘솔 snapshot·실행 제어 상태·최근 Task run·quota를 읽는다. 엔진 상태와 auth_paused·push_failed, `Running Tasks`의 `T-<n> <stage> r<round> <경과>`, 받은편지함 개수와 `T-<n> <질문 첫 줄>`, provider 한도·리셋·관측 시각을 보낸다. 긴 목록은 항목 수를 세어 생략하고 요약 절이 사라지지 않게 길이를 배분한다. `/help`는 현재 계약의 명령 의미와 질문 답장·비서/브리핑 분기를 안내한다.
+
+### 19.6 엔진 정지 카드
+
+부모 상태가 `stopped`이고 `stopped_at`이 있으며 이유가 `exit`·`maestro`·`port`일 때만 콘솔·Telegram에 🛑 알림을 만든다. 사용자 정지나 교체를 위한 종료는 사람이 다시 알아야 할 장애로 취급하지 않는다. 키의 시각은 부모가 기록한 RFC3339Nano UTC 문자열 그대로다. 부모의 기록·초기화는 §15가 소유한다.
+
+### 19.7 Goal issue 사본
+
+issue는 로컬 Goal 카드의 백업 사본이다. 실행 정본은 store와 Git이며 외부 사본 갱신 실패가 이미 이뤄진 등록·병합을 되돌리지 않는다.
+
+CLI·콘솔·설계 리뷰 등록은 `registerGoalCard`를 공유한다. Hosting이 활성인 일반 Goal 등록은 `AddGoal` 전에 같은 프로세스에서 issue를 만들고 그 번호를 Goal INSERT에 넣는다. Hosting이 꺼져 있으면 issue 없이 등록한다. 생성 호출은 최대 다섯 번, 사이 간격 12초다. 다섯 번 모두 실패해도 경고와 함께 issue 없이 등록·진행하며 issue 번호 부재만으로 실행을 기다리지 않는다. 다만 설정·저장소 조회·임시 본문 작성 오류나 context 취소는 등록 오류로 돌려준다. 예약 `theora-` Goal은 만들지 않는다. issue 생성 뒤 AddGoal이 실패하면 만든 issue를 닫는다.
+
+본문은 사본임을 밝히는 첫 줄, `# <id>: <title>`, `## Summary`, `## Specification`, `## Tasks`, `## Design` 순서다. Task 목록은 done이면 `- [x]`, 나머지는 `- [ ]`다. 외부 사본을 보며 실제 진행과 초안을 혼동하지 않게 한다.
+
+`theora goal issue <goal>`은 번호가 있으면 그대로 출력한다. 없으면 완료 여부를 확인하고 사본 생성 뒤 `SetGoalIssueIfMissing`로 연결한다. 번호 저장 경쟁에서 지면 새로 만든 중복 issue를 닫는다. 연결 성공 뒤 엔진을 깨운다.
+
+Task done 전이가 영속화된 직후 엔진은 Goal별 mutex 안에서 카드를 다시 읽고 issue 본문을 편집한다. 이어 `## Task merged: <goal>/<task>` 코멘트에 병합 commit과 이번 attempt의 리뷰 round별 판정·findings를 남긴다. 마지막 Task까지 끝났으면 완료 코멘트와 함께 issue를 닫는다. 동시 병합도 잠금 뒤 재조회하므로 오래된 체크리스트가 최신 상태를 덮지 않는다. 전체 리뷰 Task의 병합도 같은 경로다.
+
+닫기 전에는 `issue_close_attempted` note를 기록하고 merge·goal_review run 기록을 확인하여 자동으로 다시 닫지 않는다. 실패는 WARN과 `issue_close_failed` note로 남긴다. note 저장에는 취소와 독립된 30초 context를 사용한다. 실패 알림은 사람이 issue를 직접 닫도록 안내한다. 외부 명령 stderr 원문을 경고에 흘리지 않는다. 등록 생성 외의 이 Goal issue 경로에는 자동 재시도를 두지 않는다.
+
+### 19.8 자가개선 카드 issue 동기화
+
+로컬 `.theora/retro/cards/<id>.md`가 정본이다. open·미연결 카드로 시작한 상담 중 가장 먼저 등록한 Goal(registered_at, 같으면 chat id 순)을 찾아 로컬 `adopted·goal`을 기록한다. Hosting이 없어도 이 채택은 이뤄진다. adopted·dropped 결정은 끝 결정이다.
+
+Hosting이 있을 때만 엔진 소유 background worker 하나가 사본을 동기화한다. 엔진의 주 실행 잠금을 잡고 외부 명령을 기다리지 않는다. worker 한 번의 외부 호출 예산은 다섯 개이며 각 호출은 30초 제한이다. 카드별 mutex와 임시 파일+rename으로 머리만 갱신한다.
+
+- issue가 0이면 `[retro] <title>`로 생성하고 issue 번호·본문 sha256(`synced`)을 기록한다. 제목은 이후 바꾸지 않는다.
+- 본문 해시가 달라지면 편집한다. 닫힌 카드도 본문 동기화는 계속한다.
+- adopted는 연결 Goal의 issue 번호가 생긴 뒤 Goal 링크 코멘트를 한 번 남긴다. 그 Goal의 Task가 모두 done이면 닫고 `notified: closed`로 끝낸다.
+- dropped는 사유 코멘트 뒤 닫고 `notified: dropped`로 끝낸다.
+- 호출 실패는 WARN 뒤 그 카드만 주입 Clock 기준 5분 뒤 재시도한다. 머리를 성공한 것처럼 갱신하지 않는다. worker 종료는 엔진을 깨우며 엔진 종료 시 취소한다.
+
+이 사본 동기화의 재시도는 Goal issue의 병합 통지 정책과 별개다. 파일 머리에 성공 단계를 남겨 각 단계의 중복 호출을 막는다.
