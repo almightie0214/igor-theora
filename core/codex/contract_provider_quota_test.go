@@ -1,0 +1,355 @@
+package codex
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestProviderQuota(t *testing.T) {
+	for _, scenario := range []struct {
+		name  string
+		check func(*testing.T)
+	}{
+		{"CodexQuotaDecodesWhamUsage", checkCodexQuotaDecodesWhamUsage},
+		{"XAIQuotaDecodesBilling", checkXAIQuotaDecodesBilling},
+		{"CodexUsageLimitIsQuotaReached", checkCodexUsageLimitIsQuotaReached},
+		{"Plain429KeepsBackoff", checkPlain429KeepsBackoff},
+		{"CompleteAttachesQuotaOnSuccessOnly", checkCompleteAttachesQuotaOnSuccessOnly},
+	} {
+		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkCodexQuotaDecodesWhamUsage(t *testing.T) {
+	data, err := os.ReadFile("testdata/wham.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := quotaAuth(t, "codex")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.Header.Get("ChatGPT-Account-ID") != "test-account" || r.Header.Get("User-Agent") != "codex_cli_rs" || r.Header.Get("Originator") != "codex_cli_rs" {
+			t.Error("missing quota headers")
+		}
+		w.Write(data)
+	}))
+	defer srv.Close()
+	opts := CodexOptions(a)
+	if opts.QuotaURL != "https://chatgpt.com/backend-api/wham/usage" {
+		t.Fatal(opts.QuotaURL)
+	}
+	opts.QuotaURL = srv.URL
+	q, err := NewClient(a, opts).Quota(context.Background())
+	if err != nil || q.Plan != "pro" || q.Credits != "123.4500" || len(q.Windows) != 1 || q.CreditState != "usable" {
+		t.Fatalf("%+v %v", q, err)
+	}
+	if q.Windows[0].Label != "1주" || q.Windows[0].UsedPercent != 88 || q.Windows[0].ResetsAt.Unix() != 1791374400 {
+		t.Fatal(q)
+	}
+	for _, used := range []string{"-1", "101"} {
+		q, err := codexQuota([]byte(strings.Replace(string(data), "88", used, 1)))
+		if err != nil || len(q.Windows) != 0 {
+			t.Fatalf("invalid percentage: %+v %v", q, err)
+		}
+	}
+}
+
+func checkXAIQuotaDecodesBilling(t *testing.T) {
+	data, err := os.ReadFile("testdata/billing.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(data) }))
+	defer srv.Close()
+	opts := XAIOptions()
+	if opts.QuotaURL != "https://cli-chat-proxy.grok.com/v1/billing?format=credits" {
+		t.Fatal(opts.QuotaURL)
+	}
+	opts.QuotaURL = srv.URL
+	q, err := NewClient(quotaAuth(t, "xai"), opts).Quota(context.Background())
+	if err != nil || len(q.Windows) != 1 {
+		t.Fatalf("%+v %v", q, err)
+	}
+	w := q.Windows[0]
+	if w.Label != "1주" || w.UsedPercent != 1 || w.ResetsAt.Format(time.RFC3339) != "2026-10-08T12:00:00Z" || q.Plan != "" || q.Credits != "" || q.CreditState != "none" {
+		t.Fatal(q)
+	}
+	for _, bad := range []string{`{}`, `null`, `{"config":{}}`, `{"config":{"creditUsagePercent":"1"}}`, `[]`} {
+		if _, err := xaiQuota([]byte(bad)); !errors.Is(err, ErrQuotaFormat) {
+			t.Fatalf("%s: %v", bad, err)
+		}
+	}
+}
+
+func checkCodexUsageLimitIsQuotaReached(t *testing.T) {
+	t.Run("usage_limit_reached", assertUsageLimitReached)
+	t.Run("headers kept", assertUsageLimitKeepsHeaders)
+	t.Run("usage_not_included", assertUsageNotIncluded)
+	t.Run("other type retries", assertOtherCodexTypeRetries)
+	t.Run("invalid json retries", assertInvalidJSONRetries)
+}
+
+func checkPlain429KeepsBackoff(t *testing.T) {
+	t.Run("429", assertSixRateLimitsUnavailable)
+	t.Run("window below 100", assertBelowFullUnavailable)
+	t.Run("503", func(t *testing.T) { assertUnavailableStatus(t, http.StatusServiceUnavailable) })
+	t.Run("408", func(t *testing.T) { assertUnavailableStatus(t, http.StatusRequestTimeout) })
+	t.Run("connection", assertConnectionStaysUnavailable)
+	t.Run("full window stops", assertFullWindowStops)
+}
+
+func checkCompleteAttachesQuotaOnSuccessOnly(t *testing.T) {
+	for _, status := range []int{200, 201, 400} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			for k, values := range codexHeaders() {
+				w.Header()[k] = values
+			}
+			w.WriteHeader(status)
+		}))
+		opts := CodexOptions(nil)
+		opts.URL = srv.URL
+		opts.Decode = func(io.Reader, StreamObserver) (Response, error) { return Response{Status: "completed"}, nil }
+		q, err := NewClient(quotaAuth(t, "codex"), opts).Complete(context.Background(), Request{})
+		srv.Close()
+		if (q.Quota != nil) != (status < 300) || (err == nil) != (status < 300) {
+			t.Fatalf("status=%d %+v %v", status, q, err)
+		}
+	}
+}
+
+func assertFullWindowStops(t *testing.T) {
+	for _, opts := range []Options{CodexOptions(testAuth()), XAIOptions()} {
+		header := quotaHeader("secondary", "100", "10080")
+		header.Set("x-ratelimit-limit-tokens", "100")
+		header.Set("x-ratelimit-remaining-tokens", "0")
+		_, calls, waits, err := runLimit(t, opts, http.StatusTooManyRequests, header, []byte(`{"error":{"type":"other"}}`), 3)
+		reached := assertQuotaReached(t, err, calls, waits)
+		if len(reached.Quota.Windows) != 1 || reached.Quota.Windows[0].UsedPercent != 100 {
+			t.Fatalf("%+v", reached.Quota)
+		}
+	}
+}
+
+func assertQuotaReached(t *testing.T, err error, calls int, waits []time.Duration) *ErrQuotaReached {
+	var reached *ErrQuotaReached
+	if !errors.As(err, &reached) {
+		t.Fatalf("type %T: %v", err, err)
+	}
+	if !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatal("quota reached must unwrap to provider unavailable")
+	}
+	if calls != 1 || len(waits) != 0 {
+		t.Fatalf("calls %d waits %v", calls, waits)
+	}
+	return reached
+}
+
+func runLimit(t *testing.T, opts Options, status int, header http.Header, body []byte, failures int) (Response, int, []time.Duration, error) {
+	calls := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if calls <= failures {
+			writeLimit(w, header, status, body)
+			return
+		}
+		respondText(t, w)
+	}))
+	defer server.Close()
+	var waits []time.Duration
+	opts.URL = server.URL
+	opts.Wait = func(_ context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return nil
+	}
+	result, err := NewClient(testAuth(), opts).Complete(context.Background(), Request{})
+	return result, calls, waits, err
+}
+
+func writeLimit(w http.ResponseWriter, header http.Header, status int, body []byte) {
+	for key, values := range header {
+		for _, value := range values {
+			w.Header().Add(key, value)
+		}
+	}
+	w.WriteHeader(status)
+	w.Write(body)
+}
+
+func quotaHeader(name, used, minutes string) http.Header {
+	h := http.Header{}
+	h.Set("x-codex-"+name+"-used-percent", used)
+	h.Set("x-codex-"+name+"-window-minutes", minutes)
+	h.Set("x-codex-"+name+"-reset-at", "1791374400")
+	return h
+}
+
+func assertConnectionStaysUnavailable(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	url := server.URL
+	server.Close()
+	var waits []time.Duration
+	_, err := NewClient(testAuth(), Options{URL: url, Wait: func(_ context.Context, d time.Duration) error {
+		waits = append(waits, d)
+		return nil
+	}}).Complete(context.Background(), Request{})
+	var reached *ErrQuotaReached
+	if errors.As(err, &reached) || !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatal(err)
+	}
+	assertBackoff(t, waits)
+}
+
+func assertBackoff(t *testing.T, waits []time.Duration) {
+	if !reflect.DeepEqual(waits, backoff) {
+		t.Fatalf("waits %v", waits)
+	}
+}
+
+var backoff = []time.Duration{2 * time.Second, 4 * time.Second, 8 * time.Second, 16 * time.Second, 32 * time.Second}
+
+func assertUnavailableStatus(t *testing.T, status int) {
+	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":1700000000}}`)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), status, quotaHeader("primary", "100", "300"), body, 6)
+	assertRetryLimit(t, err, calls, waits)
+}
+
+func assertRetryLimit(t *testing.T, err error, calls int, waits []time.Duration) {
+	var reached *ErrQuotaReached
+	var exhausted *ErrAccountExhausted
+	if errors.As(err, &reached) || errors.As(err, &exhausted) || !errors.Is(err, ErrProviderUnavailable) || !strings.Contains(err.Error(), "model request retry limit") {
+		t.Fatalf("type %T: %v", err, err)
+	}
+	if calls != 6 {
+		t.Fatalf("calls %d", calls)
+	}
+	assertBackoff(t, waits)
+}
+
+func assertBelowFullUnavailable(t *testing.T) {
+	body := []byte(`{"error":{"type":"rate_limit_exceeded","message":"test-access"}}`)
+	result, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, quotaHeader("primary", "99.5", "300"), body, 6)
+	assertRetryLimit(t, err, calls, waits)
+	if strings.Contains(err.Error(), "test-access") {
+		t.Fatal("leaked token")
+	}
+	if result.Quota == nil || len(result.Quota.Windows) != 1 || result.Quota.Windows[0].UsedPercent != 99.5 {
+		t.Fatalf("retry limit dropped 429 headers: %+v", result.Quota)
+	}
+}
+
+func assertSixRateLimitsUnavailable(t *testing.T) {
+	body := []byte(`{"message":"slow test-access test-id"}`)
+	_, calls, waits, err := runLimit(t, Options{}, http.StatusTooManyRequests, nil, body, 6)
+	assertRetryLimit(t, err, calls, waits)
+}
+
+func assertInvalidJSONRetries(t *testing.T) {
+	body := []byte(`{"error": not-json, "access_token":"test-access"}`)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, nil, body, 1)
+	if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
+		t.Fatalf("calls %d waits %v err %v", calls, waits, err)
+	}
+}
+
+func assertOtherCodexTypeRetries(t *testing.T) {
+	header := http.Header{}
+	header.Set("Retry-After", "7")
+	body := []byte(`{"error":{"type":"rate_limit_exceeded"}}`)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 1)
+	if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{7 * time.Second}) {
+		t.Fatalf("calls %d waits %v err %v", calls, waits, err)
+	}
+}
+
+func assertUsageNotIncluded(t *testing.T) {
+	header := http.Header{}
+	header.Set("Retry-After", "30")
+	body := []byte(`{"error":{"type":"usage_not_included","message":"test-id","access_token":"test-access","refresh_token":"test-refresh","code":"secret-code"}}`)
+	_, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
+	var rejected *ErrProviderRejected
+	if !errors.As(err, &rejected) || rejected.Status != http.StatusTooManyRequests {
+		t.Fatalf("rejected: %v", err)
+	}
+	var reached *ErrQuotaReached
+	if errors.As(err, &reached) || errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("not included must stay rejected: %v", err)
+	}
+	if calls != 1 || len(waits) != 0 {
+		t.Fatalf("calls %d waits %v", calls, waits)
+	}
+	assertNoSecrets(t, err)
+}
+
+func assertNoSecrets(t *testing.T, err error) {
+	text := exposedText(err)
+	for _, secret := range []string{"test-access", "test-refresh", "test-id", "secret-code"} {
+		if strings.Contains(text, secret) {
+			t.Fatalf("leaked %s", secret)
+		}
+	}
+	if !strings.Contains(text, "[redacted]") {
+		t.Fatal("secret removal path not used")
+	}
+}
+
+func exposedText(err error) string {
+	text := err.Error()
+	var reached *ErrQuotaReached
+	if errors.As(err, &reached) {
+		text += "\n" + reached.Body
+	}
+	var rejected *ErrProviderRejected
+	if errors.As(err, &rejected) {
+		text += "\n" + rejected.Body
+	}
+	return text
+}
+
+func assertUsageLimitKeepsHeaders(t *testing.T) {
+	header := quotaHeader("primary", "50", "300")
+	body := []byte(`{"error":{"type":"usage_limit_reached"}}`)
+	result, calls, waits, err := runLimit(t, CodexOptions(testAuth()), http.StatusTooManyRequests, header, body, 3)
+	reached := assertQuotaReached(t, err, calls, waits)
+	if len(reached.Quota.Windows) != 1 || reached.Quota.Windows[0].UsedPercent != 50 || result.Quota == nil || len(result.Quota.Windows) != 1 {
+		t.Fatalf("429 windows lost: %+v %+v", reached.Quota, result.Quota)
+	}
+}
+
+func assertUsageLimitReached(t *testing.T) {
+	var logs bytes.Buffer
+	header := http.Header{}
+	header.Set("Retry-After", "30")
+	body := []byte(`{"error":{"type":"usage_limit_reached","resets_at":1700000000,"message":"test-id","access_token":"test-access","refresh_token":"test-refresh","code":"secret-code"}}`)
+	opts := CodexOptions(testAuth())
+	opts.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+	_, calls, waits, err := runLimit(t, opts, http.StatusTooManyRequests, header, body, 3)
+	reached := assertQuotaReached(t, err, calls, waits)
+	if len(reached.Quota.Windows) != 0 {
+		t.Fatalf("body-only limit invented windows: %+v", reached.Quota)
+	}
+	assertNoSecrets(t, err)
+	if !strings.Contains(logs.String(), "provider rate limit") || strings.Contains(logs.String(), "test-access") {
+		t.Fatal(logs.String())
+	}
+}
+
+func codexHeaders() http.Header {
+	h := make(http.Header)
+	for k, v := range map[string]string{
+		"x-codex-primary-used-percent": "1", "x-codex-primary-window-minutes": "10080", "x-codex-primary-reset-at": "1791374400",
+		"x-codex-secondary-used-percent": "0", "x-codex-secondary-window-minutes": "0", "x-codex-secondary-reset-at": "",
+		"x-codex-plan-type": "pro", "x-codex-credits-balance": "123.4500", "x-codex-credits-has-credits": "True", "x-codex-credits-unlimited": "False",
+	} {
+		h.Set(k, v)
+	}
+	return h
+}

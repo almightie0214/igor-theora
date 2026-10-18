@@ -4,10 +4,12 @@ package agent
 import (
 	"context"
 	"encoding/json"
+	"io"
 	"log/slog"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/gate"
 )
 
 // Actions is consumed by Maestro tools; the engine supplies Task/Goal scope.
@@ -48,7 +50,26 @@ const (
 	Note          = "note"
 )
 
+type executor interface {
+	ReadGit(context.Context, string, io.Writer, ...string) error
+	RunCommand(context.Context, string, []string, gate.Options) (gate.CommandResult, error)
+}
+
+type commandExecutor struct{}
+
+func (commandExecutor) RunCommand(ctx context.Context, dir string, argv []string, opts gate.Options) (gate.CommandResult, error) {
+	return gate.RunCommand(ctx, dir, argv, opts)
+}
+
+func (s Spec) commands() executor {
+	if s.executor != nil {
+		return s.executor
+	}
+	return commandExecutor{}
+}
+
 type Spec struct {
+	executor                                    executor
 	Role, Worktree, BaseCommit, CandidateCommit string
 	// DiffBases lists additional full commit IDs allowed as diff starting points.
 	DiffBases []string

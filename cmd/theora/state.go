@@ -127,33 +127,37 @@ func engineFacts(ctx context.Context, project, revision, parent string, running 
 	if err != nil {
 		return "", err
 	}
+	return engineFactsFromGit(ctx, repo, project, revision, parent, running, consoleGitMetadata)
+}
+
+func engineFactsFromGit(ctx context.Context, repo statusRepository, project, revision, parent string, running bool, metadata gitMetadata) (string, error) {
 	head, err := repo.Head(ctx)
 	if err != nil {
 		return "", err
 	}
 	facts := ""
 	if running && revision != "" {
-		facts, err = binaryComparison(ctx, repo, project, revision, head)
+		facts, err = binaryComparison(ctx, repo, project, revision, head, metadata)
 		if err != nil {
 			return "", err
 		}
 	}
-	tail, err := parentCodeTail(ctx, repo, project, parent, head)
+	tail, err := parentCodeTail(ctx, repo, project, parent, head, metadata)
 	return facts + tail, err
 }
 
-func binaryComparison(ctx context.Context, repo *gitops.Repo, project, revision, head string) (string, error) {
+func binaryComparison(ctx context.Context, repo statusRepository, project, revision, head string, metadata gitMetadata) (string, error) {
 	if revision == head {
 		return " = main", nil
 	}
-	ancestor, err := statusAncestor(ctx, repo, project, revision, head)
+	ancestor, err := statusAncestor(ctx, repo, project, revision, head, metadata)
 	if err != nil {
 		return "", err
 	}
 	if !ancestor {
 		return " · main의 조상이 아님", nil
 	}
-	count, err := consoleGitMetadata(ctx, project, "rev-list", "--count", revision+".."+head)
+	count, err := metadata(ctx, project, "rev-list", "--count", revision+".."+head)
 	if err != nil {
 		return "", err
 	}
@@ -168,7 +172,7 @@ func binaryComparison(ctx context.Context, repo *gitops.Repo, project, revision,
 	return fmt.Sprintf(" · main보다 %s commit 뒤, 빌드 대상 변경 %s", strings.TrimSpace(string(count)), change), nil
 }
 
-func statusAncestor(ctx context.Context, repo *gitops.Repo, project, revision, head string) (bool, error) {
+func statusAncestor(ctx context.Context, repo statusRepository, project, revision, head string, metadata gitMetadata) (bool, error) {
 	exists, err := repo.CommitExists(ctx, revision)
 	if err != nil {
 		return false, err
@@ -176,7 +180,7 @@ func statusAncestor(ctx context.Context, repo *gitops.Repo, project, revision, h
 	if !exists {
 		return false, fmt.Errorf("commit %q 없음", revision)
 	}
-	_, err = consoleGitMetadata(ctx, project, "merge-base", "--is-ancestor", revision, head)
+	_, err = metadata(ctx, project, "merge-base", "--is-ancestor", revision, head)
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && exit.ExitCode() == 1 {
 		return false, nil
@@ -184,15 +188,15 @@ func statusAncestor(ctx context.Context, repo *gitops.Repo, project, revision, h
 	return err == nil, err
 }
 
-func parentCodeTail(ctx context.Context, repo *gitops.Repo, project, revision, head string) (string, error) {
+func parentCodeTail(ctx context.Context, repo statusRepository, project, revision, head string, metadata gitMetadata) (string, error) {
 	if revision == "" || revision == head {
 		return "", nil
 	}
-	ancestor, err := statusAncestor(ctx, repo, project, revision, head)
+	ancestor, err := statusAncestor(ctx, repo, project, revision, head, metadata)
 	if err != nil || !ancestor {
 		return "", err
 	}
-	paths, err := consoleGitMetadata(ctx, project, "diff", "--name-only", "--no-ext-diff", "--no-textconv", revision, head, "--", "cmd/theora/parent*.go", ":(exclude)*_test.go")
+	paths, err := metadata(ctx, project, "diff", "--name-only", "--no-ext-diff", "--no-textconv", revision, head, "--", "cmd/theora/parent*.go", ":(exclude)*_test.go")
 	if err != nil || len(paths) == 0 {
 		return "", err
 	}

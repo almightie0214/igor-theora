@@ -389,7 +389,7 @@ func runTool(ctx context.Context, spec Spec, argv []string, callID string) (stri
 }
 
 func runCommandTool(ctx context.Context, spec Spec, argv []string, callID string, opts gate.Options) (string, bool) {
-	result, err := gate.RunCommand(ctx, spec.Worktree, argv, opts)
+	result, err := spec.commands().RunCommand(ctx, spec.Worktree, argv, opts)
 	// The exit line (and error line) is reserved first; only the output
 	// before it is cut, so a long run never loses its exit status.
 	tail := fmt.Sprintf("\n[exit %d]", result.ExitCode)

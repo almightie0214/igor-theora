@@ -1,0 +1,86 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"github.com/almightie0214/igor-theora/core/config"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
+	dir, c, h := modelConsole(t)
+	c.models = emptyConsoleModels
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	var snapshot consoleRolesSnapshot
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := os.ReadFile(path)
+	snapshot.Roles["implementer"] = []config.Role{{Provider: "claude", Model: "claude-sonnet-5-5", Effort: "high"}}
+	body, _ := json.Marshal(consoleRow{"revision": snapshot.Revision, "roles": snapshot.Roles})
+	out := consolePost(h, "/settings/roles", string(body))
+	if out.Code != 400 || !strings.Contains(out.Body.String(), "roles.implementer[0]: claude-sonnet-5-5의 context_tokens가 필요하다") {
+		t.Fatal(out.Code, out.Body)
+	}
+	after, _ := os.ReadFile(path)
+	if !bytes.Equal(before, after) {
+		t.Fatal("rejected save wrote file")
+	}
+	snapshot.Roles["implementer"][0].ContextTokens = 200000
+	saveModelRoles(t, h, &snapshot)
+	snapshot.Roles["implementer"] = []config.Role{{Provider: "claude", Model: "claude-opus-5-5", Effort: "high"}}
+	saveModelRoles(t, h, &snapshot)
+	checkCatalogModelSave(t)
+}
+
+func checkCatalogModelSave(t *testing.T) {
+	for _, cached := range []bool{false, true} {
+		dir, c, h := modelConsole(t)
+		lookup := c.models
+		calls := 0
+		c.models = func(ctx context.Context, project, provider string) (consoleModelList, error) {
+			if provider == "codex" {
+				calls++
+			}
+			return lookup(ctx, project, provider)
+		}
+		if cached {
+			readModelResponse(t, h)
+		}
+		var snapshot consoleRolesSnapshot
+		if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &snapshot); err != nil {
+			t.Fatal(err)
+		}
+		snapshot.Roles["implementer"] = []config.Role{{Provider: "codex", Model: "gpt-6-astra", Effort: "high"}}
+		saveModelRoles(t, h, &snapshot)
+		if calls != 1 {
+			t.Fatal("catalog not shared or not fetched once", cached, calls)
+		}
+		cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
+		if err != nil || cfg.Roles.Implementer.ContextTokens != 0 || cfg.Roles.Implementer.Model != "gpt-6-astra" {
+			t.Fatal(cfg.Roles, err)
+		}
+		saveModelRoles(t, h, &snapshot)
+		if calls != 1 {
+			t.Fatal("save fetched cached catalog", calls)
+		}
+	}
+}
+
+func saveModelRoles(t *testing.T, h http.Handler, snapshot *consoleRolesSnapshot) {
+	body, _ := json.Marshal(consoleRow{"revision": snapshot.Revision, "roles": snapshot.Roles})
+	out := consolePost(h, "/settings/roles", string(body))
+	if out.Code != 200 {
+		t.Fatal(out.Code, out.Body)
+	}
+	var result struct{ Revision string }
+	if err := json.Unmarshal(out.Body.Bytes(), &result); err != nil || result.Revision == "" {
+		t.Fatal(err, out.Body)
+	}
+	snapshot.Revision = result.Revision
+}

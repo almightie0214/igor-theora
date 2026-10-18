@@ -27,13 +27,17 @@ type goalIssues struct {
 	closeTimeout time.Duration
 	project      string
 	checkGh      func(context.Context, string) error
+	open         func(context.Context, string, string) (hostingRepository, error)
 }
 
 func issueService(project string, supplied *goalIssues) *goalIssues {
 	if supplied != nil {
 		return supplied
 	}
-	return &goalIssues{project: project, checkGh: ghAuthStatus, host: gitops.GitHub{ProjectPath: project}, wait: clock{}.Wait}
+	return &goalIssues{project: project, checkGh: ghAuthStatus, host: gitops.GitHub{ProjectPath: project}, wait: clock{}.Wait,
+		open: func(ctx context.Context, path, branch string) (hostingRepository, error) {
+			return gitops.Open(ctx, path, branch)
+		}}
 }
 
 func (g *goalIssues) hosting(ctx context.Context) (issueHosting, error) {
@@ -44,7 +48,7 @@ func (g *goalIssues) hosting(ctx context.Context) (issueHosting, error) {
 	if err != nil {
 		return nil, err
 	}
-	repo, err := gitops.Open(ctx, g.project, cfg.Project.Branch)
+	repo, err := g.open(ctx, g.project, cfg.Project.Branch)
 	if err != nil {
 		return nil, err
 	}
