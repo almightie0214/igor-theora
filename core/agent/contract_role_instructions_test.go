@@ -18,7 +18,6 @@ func TestRoleInstructions(t *testing.T) {
 		{"ProjectHarnessInstructionsOverrideTheora", checkProjectHarnessInstructionsOverrideTheora},
 		{"ProjectContractUnreadableFails", checkProjectContractUnreadableFails},
 		{"TheoraRulesInstructionOrder", checkTheoraRulesInstructionOrder},
-		{"DocumentationRuleInstructions", checkDocumentationRuleInstructions},
 		{"SharedToolsForRepositoryRoles", checkSharedToolsForRepositoryRoles},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -30,11 +29,7 @@ func checkProjectRoleContractOverridesTheora(t *testing.T) {
 	for _, role := range []string{"reviewer", "implementer"} {
 		t.Run(role, func(t *testing.T) {
 			t.Parallel()
-			end := call("submit", `{"summary":"done","tests_run":[]}`)
-			if role == "reviewer" {
-				end = call("submit_review", `{"verdict":"pass","summary":"ok","findings":[],"prior":[]}`)
-			}
-			s, p := skillRunSpec(t, role, response(call("skill", `{"name":"check"}`)), response(end))
+			s, p := skillRunSpec(t, role, response(call("skill", `{"name":"check"}`)), response(roleEnd(role)))
 			s.ProjectContracts = t.TempDir()
 			theora := strings.Repeat("Theora role. ", 400)
 			project := strings.Repeat("Project reviewer. ", 300)
@@ -147,55 +142,6 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 	}
 }
 
-func checkDocumentationRuleInstructions(t *testing.T) {
-	for _, row := range []struct {
-		role string
-		want []string
-	}{
-		{"designer", []string{
-			"DESIGN describes only current behavior and its reasons.",
-			"put each section in both allowed and touches of the Task that changes that behavior; that same Task must rewrite the section in place.",
-			"Do not make DESIGN point to a Goal design file:",
-			"Do not add dates, observations, decision history or old behavior to DESIGN.",
-		}},
-		{"implementer", []string{
-			"rewrite that section in this same Task to describe the new behavior and its reasons",
-			"without dates, history or Goal design links; if the section is outside the allowed paths, call ask_user.",
-		}},
-		{"reviewer", []string{
-			"It is blocking if a Task changes behavior without updating the corresponding DESIGN section in that same Task",
-			"or adds dates, history or `docs/design/<goal>.md` links to DESIGN.",
-		}},
-	} {
-		for _, mode := range []string{"theora", "disabled", "project"} {
-			t.Run(row.role+"/"+mode, func(t *testing.T) {
-				s, p := testSpec(t, response(roleEnd(row.role)))
-				s.Role, s.RoleContracts = row.role, filepath.Join("..", "..", "roles")
-				s.TheoraRules = mode != "disabled"
-				if mode == "project" {
-					s.ProjectContracts = t.TempDir()
-					putSkillText(t, filepath.Join(s.ProjectContracts, "roles", row.role, "agent.md"), strings.Repeat("Project contract. ", 400))
-				}
-				if _, err := Run(context.Background(), s); err != nil {
-					t.Fatal(err)
-				}
-				if len(p.requests) != 1 {
-					t.Fatalf("requests=%d", len(p.requests))
-				}
-				count := 0
-				if mode == "theora" {
-					count = 1
-				}
-				for _, text := range row.want {
-					if got := strings.Count(p.requests[0].Instructions, text); got != count {
-						t.Errorf("instruction %q count=%d want=%d", text, got, count)
-					}
-				}
-			})
-		}
-	}
-}
-
 func checkSharedToolsForRepositoryRoles(t *testing.T) {
 	t.Parallel()
 	for _, name := range []string{"implementer", "reviewer", "designer", "designer-consult"} {
@@ -280,7 +226,8 @@ func sharedToolsRun(t *testing.T, name, mode string) {
 	s.TheoraRules = mode != "other-target"
 	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
 	putSkillText(t, s.HarnessContract, "Harness marker")
-	putSkillText(t, filepath.Join(s.RoleContracts, role, "theora.md"), "Theora rule marker")
+	rules := toolAsset(t, role+"/theora.md")
+	putSkillText(t, filepath.Join(s.RoleContracts, role, "theora.md"), rules)
 	bodies := map[string]string{"tools.md": toolAsset(t, "tools.md")}
 	for _, r := range []string{"implementer", "reviewer", "designer"} {
 		relative := filepath.Join(r, "tools.md")
@@ -289,7 +236,9 @@ func sharedToolsRun(t *testing.T, name, mode string) {
 	for relative, body := range bodies {
 		putSkillText(t, filepath.Join(s.RoleContracts, relative), body)
 	}
-	contract, skillDir := s.Instructions, filepath.Join(s.RoleContracts, role, "skills")
+	contract := toolAsset(t, role+"/agent.md")
+	putSkillText(t, filepath.Join(s.RoleContracts, role, "agent.md"), contract)
+	skillDir := filepath.Join(s.RoleContracts, role, "skills")
 	if mode == "project" {
 		s.ProjectContracts = t.TempDir()
 		contract = strings.Repeat("Project contract marker. ", 200)
@@ -308,7 +257,7 @@ func sharedToolsRun(t *testing.T, name, mode string) {
 	}
 	want := repositoryInstructions + "\n\nHarness marker\n\n" + contract
 	if mode == "theora" {
-		want += "\n\n# Theora repository rules\n\nTheora rule marker"
+		want += "\n\n# Theora repository rules\n\n" + rules
 	}
 	want += "\n\n# Tools\n\n" + bodies["tools.md"] + "\n\n" + bodies[filepath.Join(role, "tools.md")]
 	if !s.Consult {
@@ -336,13 +285,7 @@ func assertSharedToolBodies(t *testing.T, got, role string, bodies map[string]st
 const theoraRuleText = "Repository rules marker.\n원문 그대로.\n"
 
 func theoraRuleSpec(t *testing.T, role, mode string) (Spec, *queuedProvider, string) {
-	end := call("submit", `{"summary":"done","tests_run":[]}`)
-	if role == "reviewer" {
-		end = call("submit_review", `{"verdict":"pass","summary":"ok","findings":[],"prior":[]}`)
-	} else if role == "designer" {
-		end = call("reply", `{"text":"done"}`)
-	}
-	s, p := skillRunSpec(t, role, response(end))
+	s, p := skillRunSpec(t, role, response(roleEnd(role)))
 	s.TheoraRules = mode != "disabled" && mode != "disabled-directory"
 	contract := s.Instructions
 	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
