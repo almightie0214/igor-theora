@@ -246,6 +246,12 @@ async function navigate(path,firstSend=null) {
  try {address(path);applyRoute(firstSend);await view(serial,true);}
  catch(error){if(!error.cancelled)throw error;}
 }
+window.addEventListener('message',event=>{
+ const height=event.data?.mdVisualHeight;
+ if(!Number.isFinite(height) || height<0)return;
+ const frame=[...document.querySelectorAll('iframe.md-visual')].find(frame=>frame.contentWindow===event.source);
+ if(frame)frame.style.height=Math.min(height,800)+'px';
+});
 window.addEventListener('popstate',async()=>{
  address();
  if(!state.snapshot){applyRoute();return;}
