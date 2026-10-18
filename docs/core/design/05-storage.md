@@ -16,6 +16,8 @@ task-to-main §3의 추가 예외: `goals.design_published TEXT NOT NULL DEFAULT
 
 [chat-experience §§4–5·8](../../design/chat-experience.md#4-저장-상태큐입력-api)의 추가 예외: open 시 아래 `design_turns`의 delivery·request_id·request_hash·accepts_choices·edit_version·previous_turn_id·source_turn_id·decision과 `design_chats`의 last_design_turn_id·queue_paused·registering_turn_id가 없으면 기본값으로 더한다. 동시 open의 duplicate column은 성공이다. 열 추가 뒤 쓰기 transaction에서 `design_request_id` (`request_id<>''`인 request_id, 대화 전체)와 `design_answer_source` (`kind='answer'`인 source_turn_id)의 부분 unique index를 만든다 (seq 인덱스처럼 schema.sql 밖). 옛 request id 없는 행의 hash는 빈 문자열, capability는 false다. 답/오류는 done, 열린 run 연결은 running, 나머지는 ready로 보충한다. 실행 이력은 run 연결과 완료 답 또는 실제 design run으로 확인하고, 같은 chat의 id 순으로 미실행 입력·run 없는 확인 턴·review를 제외한 predecessor와 마지막 designer를 NULL인 곳에만 채운다. 기존 writer의 첫 design run 연결은 같은 transaction에서 predecessor와 마지막 designer 포인터를 실제 실행 순서로 갱신한다. run 연결 없이 직접 완료/실패를 쓰는 경로도 이 기록을 함께 남긴다. 재연결·완료는 이미 확정한 실행 순서를 바꾸지 않으며, 재open은 비어 있지 않은 마지막 포인터를 생성 id 순으로 덮어쓰지 않는다. 기존 답·첨부·source를 다시 쓰지 않는다. NULL source의 옛 review/revise는 같은 chat의 바로 앞 턴을 확인한다. review는 정상 designer/revise의 등록 제안, revise는 review의 changes_requested 결과가 있어야 하며 해당 stage·완료 답·오류 없음도 확인한다. 확인된 source와 부모 capability를 함께 기록하고, 확인 불가한 pending은 원문을 유지한 명시적 대기 오류로 자동 실행·등록에서 제외한다. open·pending 조회·답/후속 턴 writer transaction에서 이 전환을 보충하므로 전환 도중 옛 writer가 쓴 행도 처리한다. 새 review/revise writer는 직접 부모 id와 capability를 답과 같은 transaction에 쓴다. 큐·질문 API와 모델 schema는 아직 공개하지 않는다.
 
+pc-assistant §2 assistant-chat의 추가 예외: open 시 `design_chats.kind TEXT NOT NULL DEFAULT ''`가 없으면 더하며 동시 open의 duplicate column은 성공이다. `assistant`는 프로젝트의 단일 비서 대화이고 설계 채팅 목록에서는 제외한다.
+
 goal-order §2-2의 추가 예외: open 시 `goals.stopped INTEGER NOT NULL DEFAULT 0`이 없으면 더하며 동시 open의 `duplicate column name`은 성공으로 본다. 기존 Goal은 시작 상태(false)다.
 
 [task-execution-parallel §5.1](../../design/task-execution-parallel.md#51-저장실행-계약)의 추가 예외: open은 한 연결에서 `foreign_keys=OFF` → `BEGIN IMMEDIATE`로 쓰기 권한을 먼저 잡고 없는 `tasks.execution_selected`·`tasks.command_generation`·`goals.first_request_order`·`run_control.execution_contract`·`run_control.auto_start`·`run_control.command_generation`을 아래 기본값으로 더한다. 같은 transaction에서 tasks의 status CHECK에 paused가 없으면 저장된 정의의 status IN 목록만 확장해 tasks_next로 복사·DROP·RENAME한다. 기존 열·rowid·행·seq·인덱스·트리거·FK·run/event 기록을 유지하고 FK 검사를 거친다. 열 추가와 CHECK 확장은 함께 commit 또는 rollback하며, 동시 open은 lock 뒤 다시 읽는다. 종료 시 FK를 다시 켠다. 새 표는 남기지 않는다. 계약 0에서 선택·최초 요청 순서·자동시작·세대는 모두 0이며 기존 mode/target·등록·상태를 바꾸지 않는다. Open은 계약 1 활성화를 하지 않는다. 지원 부모의 수동 냉기동만 자식과 같은 run.lock을 배타 소유하고 지원 검사를 끝낸 뒤 `ActivateExecution`을 호출한다. `.theora/backups/execution-0-*.sqlite3`에 `VACUUM INTO`로 committed WAL을 포함한 독립 백업을 남기고, 단일 writer transaction에서 계약 0→1·mode stopped/target 비움·선택 비움·auto OFF·명령 세대 증가를 함께 적용한다. 비교의 실행 중 상태는 paused로 바꾸며 요청 순서·attempt·run·worktree는 보존한다. 실패는 모든 전환 쓰기를 rollback하고 백업은 남기며 자식을 띄우지 않는다. 이미 계약 1인 수동 냉기동은 `ResetExecution`만 적용한다. 자동 자식 교체는 어느 연산도 호출하지 않는다.
@@ -104,6 +106,7 @@ CREATE TABLE IF NOT EXISTS run_control (
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL,
   draft TEXT NOT NULL DEFAULT '',
   draft_revision INTEGER NOT NULL DEFAULT 0,

@@ -87,13 +87,18 @@ func searchFiles(ctx context.Context, worktree, path string) ([]string, error) {
 	return slices.Compact(files), nil
 }
 
+func searchName(name, glob string) bool {
+	if glob == "" {
+		return true
+	}
+	match, _ := filepath.Match(filepath.FromSlash(glob), filepath.FromSlash(name))
+	baseMatch, _ := filepath.Match(glob, filepath.Base(name))
+	return match || baseMatch
+}
+
 func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining int) ([]string, error) {
-	if glob != "" {
-		match, _ := filepath.Match(filepath.FromSlash(glob), filepath.FromSlash(name))
-		baseMatch, _ := filepath.Match(glob, filepath.Base(name))
-		if !match && !baseMatch {
-			return nil, nil
-		}
+	if !searchName(name, glob) {
+		return nil, nil
 	}
 	root, path, err := checkedPath(worktree, name)
 	if err != nil {
@@ -112,8 +117,12 @@ func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining i
 		}
 		return nil, err
 	}
+	return searchLines(name, pattern, string(data), remaining), nil
+}
+
+func searchLines(name string, pattern *regexp.Regexp, data string, remaining int) []string {
 	var matches []string
-	for i, line := range strings.Split(string(data), "\n") {
+	for i, line := range strings.Split(data, "\n") {
 		if len(matches) >= remaining {
 			break
 		}
@@ -121,7 +130,7 @@ func searchFile(worktree, name, glob string, pattern *regexp.Regexp, remaining i
 			matches = append(matches, fmt.Sprintf("%s:%d:%s\n", name, i+1, line))
 		}
 	}
-	return matches, nil
+	return matches
 }
 
 func diffTool(ctx context.Context, spec Spec, args toolArguments) (string, error) {

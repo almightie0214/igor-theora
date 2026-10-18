@@ -77,6 +77,7 @@ CREATE TABLE IF NOT EXISTS run_control (
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  kind TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL,
   draft TEXT NOT NULL DEFAULT '',
   draft_revision INTEGER NOT NULL DEFAULT 0,

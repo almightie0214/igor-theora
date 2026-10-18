@@ -46,6 +46,10 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 }
 
 func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) error {
+	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	if err != nil {
+		return err
+	}
 	deliveries, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
 	if err != nil {
 		return err
@@ -56,30 +60,10 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 			delivery, turn = d, d.DesignTurn
 		}
 	}
-	task, err := e.deps.Store.Task(ctx, designRef())
-	if err != nil {
-		return err
+	if chat.Kind == "assistant" && turn.RunID != 0 {
+		return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, assistantInterrupted, store.DesignTurnMeta{})
 	}
-	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
-	if err != nil {
-		return err
-	}
-	stage := "design"
-	if turn.Kind == "review" {
-		stage = "design_review"
-	}
-	round := 1
-	for _, run := range runs {
-		if run.Stage == stage {
-			round++
-		}
-	}
-	base, err := e.goalHead(ctx, "")
-	if err != nil {
-		return err
-	}
-	a := &attemptState{task: task, stage: stage, round: round, base: base, worktree: e.designTree(turn.ChatID)}
-	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
+	a, err := e.openDesignTurn(ctx, turn, chat.Kind)
 	if err != nil {
 		return err
 	}
@@ -95,6 +79,40 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 	}
 	e.designers[turn.ChatID] = slot
 	return nil
+}
+
+func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn, kind string) (*attemptState, error) {
+	task, err := e.deps.Store.Task(ctx, designRef())
+	if err != nil {
+		return nil, err
+	}
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return nil, err
+	}
+	stage := "design"
+	if turn.Kind == "review" {
+		stage = "design_review"
+	}
+	round := 1
+	for _, run := range runs {
+		if run.Stage == stage {
+			round++
+		}
+	}
+	base, err := e.goalHead(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	a := &attemptState{task: task, stage: stage, round: round, base: base, worktree: e.designTree(turn.ChatID)}
+	if kind == "assistant" {
+		a.worktree = ""
+	}
+	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
+	if err != nil {
+		return nil, err
+	}
+	return a, nil
 }
 
 func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, packet string) (agent.Spec, error) {
@@ -143,18 +161,7 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 }
 
 func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.DesignTurn) error {
-	err := e.removeTaskTree(ctx, a.worktree, "")
-	if err == nil {
-		err = e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base)
-	}
-	var meta store.DesignTurnMeta
-	if err == nil {
-		if turn.Kind == "review" {
-			meta, err = e.runDesignReview(ctx, a, turn)
-		} else {
-			meta, err = e.runDesignAgent(ctx, a, turn)
-		}
-	}
+	meta, err := e.runDesignWork(ctx, a, turn)
 	if ctx.Err() != nil {
 		err = &agent.RunError{Failure: string(graph.Interrupted), Cause: errors.Join(ctx.Err(), err)}
 	}
@@ -175,7 +182,10 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		writeCtx, cancel = e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	}
 	// Keep the linked run open until worktree cleanup has completed.
-	treeErr := e.removeTaskTree(writeCtx, a.worktree, "")
+	var treeErr error
+	if a.worktree != "" {
+		treeErr = e.removeTaskTree(writeCtx, a.worktree, "")
+	}
 	cancel()
 	// File cleanup must not consume the deadline for recording the final run.
 	finalCtx, finalCancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -193,6 +203,27 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		e.providerMu.Unlock()
 	}
 	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(finalCtx, a, err, ""))
+}
+
+func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	if err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	if chat.Kind == "assistant" {
+		a.worktree = ""
+		return e.runAssistant(ctx, a, turn)
+	}
+	if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	if err := e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base); err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	if turn.Kind == "review" {
+		return e.runDesignReview(ctx, a, turn)
+	}
+	return e.runDesignAgent(ctx, a, turn)
 }
 
 func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store.DesignTurn) (meta store.DesignTurnMeta, err error) {

@@ -21,13 +21,13 @@ var (
 )
 
 type DesignChat struct {
-	ID, Revision, GoalSeq                     int64
-	Title, DraftID, DraftTitle, GoalID, Error string
-	Draft                                     []byte
-	RegisteringRevision                       *int64
-	Pending                                   bool
-	PendingChoiceID                           int64
-	CreatedAt, UpdatedAt, RegisteredAt        time.Time
+	ID, Revision, GoalSeq                           int64
+	Title, DraftID, DraftTitle, GoalID, Error, Kind string
+	Draft                                           []byte
+	RegisteringRevision                             *int64
+	Pending                                         bool
+	PendingChoiceID                                 int64
+	CreatedAt, UpdatedAt, RegisteredAt              time.Time
 }
 
 type DesignTurn struct {
@@ -389,7 +389,7 @@ func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]s
 	return goals, rows.Err()
 }
 
-const designChatColumns = `c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
+const designChatColumns = `c.kind,c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
@@ -398,7 +398,7 @@ const designChatColumns = `c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal
 func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered string
-	err := row.Scan(&c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID)
+	err := row.Scan(&c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID)
 	if err != nil {
 		return c, err
 	}
@@ -420,7 +420,7 @@ func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 }
 
 func (s *Store) DesignChats(ctx context.Context) ([]DesignChat, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id ORDER BY c.updated_at DESC,c.id DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.kind<>'assistant' ORDER BY c.updated_at DESC,c.id DESC`)
 	if err != nil {
 		return nil, err
 	}
