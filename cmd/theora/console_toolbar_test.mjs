@@ -2,6 +2,14 @@
 import assert from 'node:assert/strict';
 import {document,run,flush,move} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
+assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
+// The Goal row id is another escaped output path formerly pinned by Go text.
+const hostile='" onclick="bad()><img src=x>',panel=document.createElement('div');
+run('globalThis.chatTestGoal='+JSON.stringify(hostile));
+panel.innerHTML=run('V.projectPanel({project:{id:"A",name:"A"},engine:{state:"running"},goals:[{id:chatTestGoal,title:chatTestGoal,total:0,done:0}]})');
+const decode=s=>s.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[c]));
+assert.equal(decode(panel.querySelector('tr[id]').id),'project-goal-'+hostile);
+assert.equal(panel.querySelector('tr[id]').getAttribute('onclick'),null);assert.equal(panel.querySelector('img'),null);
 run(`
  const toolbarFetch=fetch;
  fetch=async(path,options)=>{

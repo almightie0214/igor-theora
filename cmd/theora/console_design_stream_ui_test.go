@@ -13,7 +13,7 @@ func designStreamScript(t *testing.T) string {
 	views := mustConsoleAsset(t, "views.js")
 	views = views[strings.Index(views, "export const esc"):]
 	views = strings.ReplaceAll(views, "export ", "")
-	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V=(()=>{"+views+";return {esc,md,empty,relative,stamp,timeTag,icons};})();", 1)
+	d = strings.Replace(d, "import * as V from '/static/views.js';", "const V=(()=>{"+views+";return {esc,md,empty,relative,stamp,timeTag,icons,sourceBox};})();", 1)
 	return designStreamDOM + d + designStreamSetup + "\n{"
 }
 
@@ -90,14 +90,24 @@ source.emit('update',1,{events:[fragment(1,'append','stream\n'.repeat(50))]});
 assert.equal(thread.scrollTop,80);assert.equal(anchor.getBoundingClientRect().top,before);
 assert.equal(document.getElementById('design-text'),input);assert.equal(document.activeElement,input);
 assert.equal(input.value,'작성 중 한글');assert.equal(input.selectionStart,3);assert.equal(input.selectionEnd,5);assert.equal(files.children[0],chip);
-assert.equal(root.querySelector('.design-stream-jump').hidden,false,'jump is reachable in fixed heading, not below unread response');
+// All connected size-changing controls use the same reading boundary.
+ document.getElementById('design-draft-toggle').onclick();input.oninput();
+ for(const observer of ResizeObserver.all)observer.check(root.querySelector('.design-input'));thread.fire('load');
+ assert.equal(thread.scrollTop,80);assert.equal(anchor.getBoundingClientRect().top,before);
+ files.querySelector('[data-remove-file]').onclick();assert.equal(thread.scrollTop,80);assert.equal(anchor.getBoundingClientRect().top,before);
+ document.getElementById('design-file-input').onchange({target:{files:[file],value:''}});await tick();await tick();const nextChip=files.children[0];
+ assert.equal(thread.scrollTop,80);assert.equal(anchor.getBoundingClientRect().top,before);
+ assert.equal(root.querySelector('.design-stream-jump').hidden,false,'jump is reachable in fixed heading, not below unread response');
 assert.equal(root.querySelector('.design-stream-jump').parentElement,root.querySelector('.design-heading'));
 input.onkeydown({key:'Enter',ctrlKey:true,isComposing:true,preventDefault(){throw Error('IME submitted');}});
 assert.equal(posts.length,0);
-await draw();assert.equal(EventSource.all.length,1);assert.equal(document.activeElement,input);assert.equal(files.children[0],chip);assert.equal(thread.scrollTop,80);
+await draw();assert.equal(EventSource.all.length,1);assert.equal(document.activeElement,input);assert.equal(files.children[0],nextChip);assert.equal(thread.scrollTop,80);
 root.querySelector('.design-stream-jump').onclick();assert.equal(thread.scrollTop,thread.scrollHeight-thread.clientHeight);
 source.emit('update',2,{events:[fragment(2,'append','more\n'.repeat(30))]});assert.equal(thread.scrollTop,thread.scrollHeight-thread.clientHeight,'bottom follows growing response');
 assert.equal(root.querySelector('.design-stream-jump').hidden,true);
+const messages=root.querySelector('.design-messages'),expanded=document.createElement('p');expanded.textContent='loaded content\n'.repeat(40);messages.append(expanded);
+for(const observer of ResizeObserver.all)observer.check(messages);assert.equal(thread.scrollTop,thread.scrollHeight-thread.clientHeight,'observed external growth follows bottom');
+const loaded=document.createElement('p');loaded.textContent='image load\n'.repeat(40);messages.append(loaded);thread.fire('load');assert.equal(thread.scrollTop,thread.scrollHeight-thread.clientHeight,'load event follows bottom');
 source.readyState=2;source.onerror();assert.match(status(),/연결 실패/);assert.match(text(),/more/);
 // Run replacement closes the old source, clears its identity and ignores late events.
 detail.turns.at(-1).run_id=701;await draw();const next=EventSource.all.at(-1);assert.notEqual(next,source);assert.equal(source.closed,true);
@@ -105,7 +115,8 @@ source.emit('update',999,{events:[fragment(999,'append','old source')]});assert.
 next.emit('snapshot',0,{run:701,items:[]});next.emit('update',1,{run:701,events:[fragment(1,'append','new run')]});assert.equal(text(),'new run');
 // Another conversation has independent content and a different source.
 location.pathname='/design/8';detail={chat:{id:8,pending:true},turns:[{id:80,text:'other',delivery:'running',run_id:800,created_at:'2026-10-16T10:00:00Z'}]};await draw(8);
-const other=EventSource.all.at(-1);assert.equal(next.closed,true);other.emit('snapshot',1,{chat:8,turn:80,run:800,items:[fragment(1,'append','chat eight')]});
+assert.equal(document.getElementById('design-thread').scrollTop,document.getElementById('design-thread').scrollHeight-document.getElementById('design-thread').clientHeight,'new conversation starts at bottom');
+ const other=EventSource.all.at(-1);assert.equal(next.closed,true);other.emit('snapshot',1,{chat:8,turn:80,run:800,items:[fragment(1,'append','chat eight')]});
 next.emit('update',2,{run:701,events:[fragment(2,'append','leak')]});assert.equal(text(),'chat eight');
 // Stop success closes streaming immediately, even before the full detail read.
 document.getElementById('design-send').onclick();await tick();assert.equal(other.closed,true);assert.match(status(),/생성 정지/);assert.equal(text(),'');assert.equal(posts.at(-1).path,'/design/stop');
@@ -209,9 +220,61 @@ class Element {
 }
 const root=new Element('main');
 globalThis.document={createElement:tag=>new Element(tag),getElementById:id=>root.querySelector('#'+id),querySelector:q=>root.querySelector(q),querySelectorAll:q=>root.querySelectorAll(q),activeElement:null};
-globalThis.location={pathname:'/design/7'};globalThis.localStorage={getItem(){return null;},setItem(){}};
-globalThis.ResizeObserver=class{observe(){}disconnect(){}};
+const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.localStorage={getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)};
+globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};
 globalThis.MutationObserver=class{static all=[];constructor(fn){this.fn=fn;this.active=true;MutationObserver.all.push(this);}observe(){}disconnect(){this.active=false;}check(){if(this.active)this.fn();}};
 const timers=new Map();let timerID=0;globalThis.setInterval=fn=>{timers.set(++timerID,fn);return timerID;};globalThis.clearInterval=id=>timers.delete(id);
 globalThis.EventSource=class{static all=[];constructor(url){this.url=url;this.listeners={};this.readyState=0;this.closed=false;EventSource.all.push(this);}addEventListener(k,fn){this.listeners[k]=fn;}close(){this.closed=true;this.readyState=2;}emit(kind,seq,value){this.listeners[kind]?.({lastEventId:String(seq),data:JSON.stringify({chat:7,turn:70,run:700,...value})});}};
 `
+
+func TestConsoleDesignDrawState(t *testing.T) {
+	runDesignJS(t, designStreamScript(t)+`
+ const hostile='<img src=x onerror="bad()"> "javascript:bad()"';
+ detail.chat.title=hostile;detail.chat.context_model='claude/old';detail.chat.context_turn=1;detail.chat.context_used=100;detail.chat.context_window=1000;
+ Object.assign(detail.turns[0],{text:hostile,answered_model:hostile});
+ detail.turns.push({id:90,kind:'review',text:hostile,answer:'reviewed'},{id:91,kind:'revise',text:'# Review findings\n설계 리뷰 r2 (run 42)\n'+hostile,answer:'revised'});
+ detail.draft={design:'draft content',tasks:[]};await draw();
+ for(const n of [root.querySelector('.design-heading h2'),root.querySelector('.design-chat strong'),root.querySelector('[data-message="1:user"]').querySelector('.design-message'),root.querySelector('[data-message="1:answer"] small'),root.querySelector('[data-message="90:system"] p')])assert.ok(n.textContent.includes(hostile));
+ assert.equal(root.querySelectorAll('img').length,0);assert.equal(root.querySelectorAll('[onerror]').length,0);assert.equal(root.querySelectorAll('a').some(n=>(n.getAttribute('href')||'').startsWith('javascript:')),false);
+ const system=root.querySelector('[data-message="91:system"]');assert.equal(system.className,'design-system');assert.equal(system.querySelector('details').getAttribute('open'),undefined);assert.equal(system.querySelector('.source-text').textContent,'# Review findings\n설계 리뷰 r2 (run 42)\n'+hostile);assert.equal(root.querySelector('[data-message="90:system"]').querySelector('details'),null);
+ assert.match(document.getElementById('design-context').textContent,/다음 요청에서 확인.*마지막 완료 요청.*claude\/old/);
+ detail.chat.context_model='codex/actual';await draw();assert.doesNotMatch(document.getElementById('design-context').textContent,/다음 요청에서 확인/);
+ config.roles.designer[0].model='changed';await draw();assert.match(document.getElementById('design-model').textContent,/changed/);assert.match(document.getElementById('design-context').textContent,/다음 요청에서 확인/);
+ detail.chat.context_model='';await draw();assert.match(document.getElementById('design-context').textContent,/측정값 없음/);detail.chat.context_model='codex/changed';detail.chat.context_window=0;await draw();assert.match(document.getElementById('design-context').textContent,/창 크기 미확인/);
+ const input=document.getElementById('design-text');input.value='typing';input.selectionStart=2;input.selectionEnd=4;input.focus();
+ let detached=false,writes=[];for(const method of ['remove','replaceChildren','replaceWith']){const original=Element.prototype[method];Element.prototype[method]=function(...args){const result=original.apply(this,args);detached ||= !input.isConnected;return result;};}
+ for(const key of ['value','selectionStart','selectionEnd']){let value=input[key];Object.defineProperty(input,key,{get:()=>value,set:v=>{writes.push(key);value=v;}});}
+ input.focus=()=>writes.push('focus');detail.turns[0].answer+=' changed';detail.draft.design+=' changed';await draw();
+ assert.equal(detached,false);assert.deepEqual(writes,[]);assert.equal(document.activeElement,input);assert.equal(input.value,'typing');assert.equal(input.selectionStart,2);assert.equal(input.selectionEnd,4);
+ const toggle=document.getElementById('design-draft-toggle');assert.equal(toggle.getAttribute('aria-expanded'),'true');assert.equal(toggle.getAttribute('aria-label'),'초안 닫기');toggle.onclick();assert.equal(toggle.getAttribute('aria-expanded'),'false');assert.equal(toggle.getAttribute('aria-label'),'초안 열기');
+ const tabs=()=>root.querySelectorAll('[data-draft-tab]');assert.equal(root.querySelector('.panel-tabs').getAttribute('aria-label'),'초안 보기');assert.equal(tabs()[0].getAttribute('aria-pressed'),'true');tabs()[2].onclick();await tick();assert.equal(tabs()[2].getAttribute('aria-pressed'),'true');assert.equal(tabs()[0].getAttribute('aria-pressed'),'false');
+ let copied;Object.defineProperty(globalThis,'navigator',{value:{clipboard:{writeText:async value=>copied=value}},configurable:true});
+ assert.equal(document.getElementById('design-copy').getAttribute('aria-label'),'초안 JSON 복사');await document.getElementById('design-copy').onclick();assert.deepEqual(JSON.parse(copied),detail.draft);
+ // Goal identifier is escaped in both its attribute and visible text.
+ detail.chat.goal_id=hostile;await draw();const link=root.querySelector('[data-design-goal]');assert.equal(link.dataset.designGoal,hostile);assert.ok(link.textContent.includes(hostile));assert.equal(link.getAttribute('href'),'/projects');assert.equal(link.getAttribute('onerror'),undefined);assert.equal(root.querySelector('img'),null);
+ console.log('PASS escaped title/user/model/system/Goal outputs, review/revise details, role context, uninterrupted composer with no setter/focus writes, draft ARIA and JSON copy');
+ }`)
+}
+
+func TestConsoleDesignProgressBehavior(t *testing.T) {
+	script := strings.Replace(designStreamScript(t), "if(path.startsWith('/api/log/'))return [];", "if(path.startsWith('/api/log/')){logReads++;if(logFault)throw Error('log unavailable');return logs;}", 1)
+	runDesignJS(t, "let logReads=0,logFault=false,logs=[];\n"+script+`
+ let now=Date.parse('2026-10-16T10:00:01Z');Date.now=()=>now;
+ detail.turns=detail.turns.slice(-1);await draw();await tick();
+ const p=root.querySelector('.design-progress'),head=p.querySelector('button'),line=()=>p.querySelector('.design-progress-text').textContent;
+ assert.equal(head.getAttribute('aria-expanded'),'false');assert.match(line(),/시작하는 중 · 1초/);
+ now+=1000;for(const fn of timers.values())fn();assert.match(line(),/2초/);
+ await api.log({goal:'theora-designer',task:'designer',runs:[{run:700,events:[{seq:1,kind:'tool_call',call:'a',label:'read_file',text:'path.go'}]}]});
+ assert.match(line(),/파일을 읽는 중 · path.go/);
+ await api.log({goal:'theora-designer',task:'designer',runs:[{run:700,events:[{seq:2,kind:'tool_result',call:'a'}]}]});assert.match(line(),/모델 응답을 기다리는 중/);
+ head.onclick();const log=p.querySelector('.design-progress-log');log.scrollTop=43;detail.turns[0].text+=' changed';await draw();assert.equal(root.querySelector('.design-progress'),p);assert.equal(head.getAttribute('aria-expanded'),'true');assert.equal(log.hidden,false);assert.equal(log.scrollTop,43);
+ logFault=true;await api.refreshLogs();assert.match(log.querySelector('.error-text').textContent,/로그를 불러오지 못했습니다: log unavailable/);assert.equal(log.querySelector('.error-text').hidden,false);
+ logFault=false;await api.refreshLogs();assert.equal(log.querySelector('.error-text').hidden,true);
+ detail.chat.stopping=true;await draw();const sendButton=document.getElementById('design-send');assert.equal(sendButton.disabled,true);assert.equal(sendButton.getAttribute('aria-label'),'생성 정리 중');assert.equal(sendButton.hidden,false);await sendButton.onclick();assert.equal(posts.length,0);detail.chat.stopping=false;
+ detail.turns[0].answer='finished';detail.turns[0].answered_at='2026-10-16T10:00:05Z';await draw();assert.match(line(),/5초 동안 작업/);assert.equal(timers.size,0);
+ // A completed run first encountered here fetches its log once; redraw reuses it.
+ detail.turns[0].run_id=701;const before=logReads;await draw();await tick();await draw();await tick();assert.equal(logReads,before+1);assert.equal(timers.size,0);
+ detail.turns=[{id:80,text:'not started',created_at:'2026-10-16T10:00:00Z'}];await api.draw(root,7,'stopped',()=>true);assert.match(root.querySelector('.design-progress-text').textContent,/엔진이 꺼져 있습니다/);
+ console.log('PASS progress start/tool/path/wait/elapsed, DOM/open/log scroll retention, log error, completed duration and one initial final read, clock termination, engine off');
+ }`)
+}
