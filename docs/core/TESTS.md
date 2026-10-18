@@ -10,7 +10,7 @@ DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·prov
 
 이 목록은 현재 약속을 정한 것이지 기존 테스트가 이미 1:1로 바뀌었다는 보고가 아니다. 후속 정리 Task가 같은 이름의 테스트로 묶으며 이 Task에서는 테스트·제품 코드를 바꾸지 않는다. 같은 계약의 성공·거부·취소·재기동·경계 입력은 한 테스트의 표에 둔다. 여러 패키지에 비슷한 이름이 있어도 생산자 저장 계약, 소비자 동작 계약, 명령의 외부 응답은 서로 다른 경계다.
 
-DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 **현행 본문과 대체 설계 링크**를 따른다. 특히 §17.48·§4.3의 현재 Task-to-main 흐름이 옛 Goal 브랜치·release 흐름보다 우선하고, §17.28-7이 철회된 LLM 감독보다 우선한다. `core/release`는 현재 패키지가 아니므로 보호 절을 두지 않는다. AGENTS.md의 하네스 우선·Task 범위·엔진 소유 병합·Goal review·step cap 없음·검증 원문 보고는 각각 아래 RoleInstructions, SubmitContract, TaskMerge, GoalReview, RunLimits, RoleFiles에 대응한다.
+DESIGN은 `docs/core/DESIGN.md`가 연결하는 분할 문서다. 해당 절의 **현행 본문과 대체 설계 링크**를 따른다. 특히 §17.48·§4.3의 현재 Task-to-main 흐름이 옛 Goal 브랜치·release 흐름보다 우선하고, §17.28-7이 철회된 LLM 감독보다 우선한다. `core/release`는 현재 패키지가 아니므로 보호 절을 두지 않는다. AGENTS.md의 하네스 우선·Task 범위·엔진 소유 병합·Goal review·step cap 없음·검증 원문 보고는 각각 아래 RoleInstructions, SubmitScope, TaskMerge, GoalReview, RunLimits, RoleFiles에 대응한다.
 
 ## core/agent
 
