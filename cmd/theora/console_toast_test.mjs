@@ -21,7 +21,7 @@ run(`
  window.open=()=>null;
  fetch=async(path,options={})=>{
   if(options.method==='POST')path=path.split('?')[0];
-  toastCalls.push([path,options.method||'GET']);
+  toastCalls.push([path,options.method||'GET',options.body]);
   if(toastFaults.has(path))return toastFaults.get(path)(path,options);
   const data=options.method==='POST'?toastPost:path==='/api/snapshot'?toastData.snapshot:path==='/api/settings'?toastData.settings:null;
   if(data!==null)return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)};
@@ -141,6 +141,51 @@ const hb=button('run-halt');await run(`writeAction(document.querySelector('butto
 await advance(60000);assert.match(keyed('engine').textContent,/긴급종료가 아직 끝나지 않았습니다 \(자식 pid 0\)/);hb.remove();clear();
 console.log('PASS 30s/60s engine timeout, next control closes engine only; halt click remains blocked');
 
+// Quota failure must not end a refresh round while another panel is pending.
+await move('/tasks');clear();
+{
+ const reads=[];let active=0,max=0;
+ faults.set('/api/projects',async()=>{const read=deferred();reads.push(read);max=Math.max(max,++active);try{return await read.promise;}finally{active--;}});
+ faults.set('/api/quotas',()=>bad('quota failed early'));
+ const before=calls.length,first=run('refresh()');await flush();
+ const second=run('refresh()'),third=run('refresh()');await flush();assert.equal(reads.length,1);assert.equal(active,1);
+ reads[0].resolve(response({projects:run('state.projects')}));await flush();assert.equal(reads.length,2);assert.equal(active,1);
+ reads[1].resolve(response({projects:run('state.projects')}));await Promise.all([first,second,third]);
+ assert.equal(max,1);assert.equal(reads.length,2);assert.ok(!calls.slice(before).some(([p])=>p==='/api/snapshot'));
+ faults.delete('/api/projects');faults.delete('/api/quotas');await run('refresh()');clear();
+}
+// Contract 0 run-toggle is last in every mode; hold uses the real bound handlers.
+{
+ const prior=run('state.snapshot');
+ for(const mode of ['stopped','running','until','draining']){
+  run('clearEngineWait();state.snapshot={...state.snapshot,execution:null,engine:{...state.snapshot.engine,state:"running"},control:{mode:'+JSON.stringify(mode)+',scope:[],target:"g/t"}};header(state.snapshot)');
+  assert.ok($('engine-actions').children.at(-1).classList.contains('run-toggle'),mode);
+ }
+ run('state.snapshot.control.mode="running";header(state.snapshot)');
+ const halt=$('engine-actions').querySelector('[data-action="run-halt"]');
+ assert.equal(halt.getAttribute('aria-label'),'긴급종료 (길게 누르기)');
+ const fire=(type,event={})=>{for(const fn of halt.handlers[type]||[])fn({button:0,preventDefault(){},...event});};
+ const halts=()=>calls.filter(([p,m])=>p==='/run/control'&&m==='POST').length,before=halts();
+ fire('pointerdown');await advance(599);fire('pointerup');await advance(1);assert.equal(halts(),before);
+ fire('pointerdown');await advance(599);
+ run('state.snapshot.control.mode="until";header(state.snapshot)');
+ assert.equal($('engine-actions').querySelector('[data-action="run-halt"]'),halt,'header replaced a held button');
+ assert.ok(halt.classList.contains('holding'));await advance(1);assert.equal(halts(),before+1);
+ assert.equal($('engine-actions').querySelector('button').getAttribute('aria-busy'),'true');
+ assert.equal(JSON.parse(calls.findLast(([p,m])=>p==='/run/control'&&m==='POST')[2]).action,'halt');
+ await advance(600);assert.equal(halts(),before+1,'hold sent twice');
+ run('clearEngineWait()');run('state.snapshot='+JSON.stringify(prior)+';header(state.snapshot)');clear();
+}
+for(const [kind,title,want] of [
+ ['structure','📐 구조 검토','구조 검토'],['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','🧭 설계자 결정','설계자 결정'],
+ ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
+ ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
+ run('paintInbox({inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+',tasks:[]})');
+ assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
+ if(kind==='structure')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'구조 검토');
+}
+console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; contract 0 toggle order, 599ms release/600ms single halt and held node identity; inbox generated/user emoji titles and structure kind');
+
 // Restart is now observed from SSE and revision, never a header action.
 data.snapshot.engine.next_ready=true;await run('refreshOnce()');
 assert.equal($('engine-actions').querySelector('[data-action="ui-restart"]'),null);
@@ -148,6 +193,35 @@ run(`events.handlers.ui();`);
 assert.equal(keyed('ui').dataset.message,'UI 재시작 중');
 // Event execution and revision transition are covered by console_restart_test.mjs.
 console.log('PASS UI restart action removed; restart observation covered by TestConsoleRestartJS');
+
+// An unrelated order change is not a login completion.
+await move('/settings/accounts');clear();run(`state.loginPending=loginMark(state.settings,'codex')`);
+const pendingLogin=run('state.loginPending');data.settings.accounts.reverse();await run('refreshOnce()');assert.equal(run('state.loginPending'),pendingLogin);run('state.loginPending=null');
+// Slow settings are independent of ordinary screen rounds, but a newer explicit
+// invalidation must keep the obligation until its own response has been applied.
+const settingsOld=deferred();faults.set('/api/settings',()=>settingsOld.promise);
+const settingsRead=run('refresh(true)');await flush();assert.equal(run('state.settingsBusy'),true);
+run('state.serial++');const screenRead=run('refreshOnce()');await flush();settingsOld.resolve(response({...data.settings,revision:'accepted-late'}));await settingsRead;await screenRead;await flush();
+assert.equal(run('state.settings.revision'),'accepted-late');assert.equal(run('state.settingsDirty'),false);
+const settingsFirst=deferred(),settingsLast=deferred();let settingsHits=0;
+faults.set('/api/settings',()=>++settingsHits===1?settingsFirst.promise:settingsLast.promise);
+const replacing=run('refresh(true)');await flush();run('refresh(true)');
+settingsFirst.resolve(response({...data.settings,revision:'discard-me'}));await flush();
+assert.notEqual(run('state.settings.revision'),'discard-me');assert.equal(run('state.settingsDirty'),true);assert.equal(settingsHits,2);
+settingsLast.resolve(response({...data.settings,revision:'latest'}));await replacing;await flush();assert.equal(run('state.settings.revision'),'latest');assert.equal(run('state.settingsDirty'),false);faults.delete('/api/settings');
+// Contract 0 uses the real header pending button, with accessible busy state.
+await move('/tasks?view=status');data.snapshot.execution={contract:0};clear();
+for(const [action,label] of [['run-start','시작 중…'],['run-stop','종료 중…'],['run-halt','긴급종료 중…']]){
+ run('clearEngineWait()');const postWait=deferred();faults.set('/run/control',()=>postWait.promise);
+ const b=button(action);const sending=run(`writeAction(document.querySelector('button[data-action="${action}"]'))`);await flush();
+ const busy=$('engine-actions').querySelector(`[data-action="${action}"]`);assert.ok(busy);assert.equal(busy.textContent,label);assert.equal(busy.getAttribute('aria-busy'),'true');assert.equal(busy.hasAttribute('disabled'),true);
+ postWait.resolve(response({}));await sending;b.remove();run('clearEngineWait()');faults.delete('/run/control');
+}
+// Matching mode alone is insufficient: run-until completes only at its target.
+data.snapshot.engine.state='running';data.snapshot.engine.restarting=false;data.snapshot.control.mode='until';data.snapshot.control.target='wrong';
+run('screenRows({project:currentProject(),engine:toastData.snapshot.engine,control:{...toastData.snapshot.control},execution:{contract:0}})');await flush();
+await act('run-until',{target:'g/t'});assert.ok(run('state.enginePending'));data.snapshot.control.target='g/t';run('screenRows({project:currentProject(),control:{...toastData.snapshot.control}})');await flush();assert.equal(run('state.enginePending'),null);assert.equal(keyed('engine'),undefined);
+console.log('PASS settings lifetimes: reorder is not login completion, slow screen round applies, latest explicit read alone clears dirty; contract 0 pending ARIA/labels and until target completion');
 
 const html=await readFile(new URL('console/index.html',import.meta.url),'utf8'),js=await readFile(new URL('console/console.js',import.meta.url),'utf8');
 assert.doesNotMatch(html,/id="notice"/);assert.doesNotMatch(js,/\$\('notice'\)/);

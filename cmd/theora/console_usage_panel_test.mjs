@@ -148,6 +148,19 @@ for(const name of ['팀 별칭','codex-3']) {
 }
 assert.equal(posts.length,7);assert.equal(JSON.stringify(rows),originalRows);
 console.log('PASS unnamed accounts: connected/disconnected API key-name, empty/null name, neutral row/summary/accessibility text, aliases and server identifiers unchanged');
+assert.match(V.quotaCells({connected:true,windows:[]}),/한도 정보 없음/);
+const choices=[{key:'codex-2',provider:'codex',connected:false},{key:'codex-3',provider:'codex',connected:true,state:'active'},{key:'claude',provider:'claude'}];
+assert.equal(V.quotaChoice(choices,'codex-2'),choices[0]);assert.equal(V.quotaChoice(choices,'codex'),choices[1]);choices[1].connected=false;
+assert.equal(V.quotaChoice(choices,'codex'),choices[0]);assert.equal(V.quotaChoice(choices,'missing'),choices[0]);assert.equal(V.quotaChoice([],'codex'),undefined);
+const badgeRows=[{provider:'codex',connected:true,state:'rejected'},{provider:'codex',connected:true,state:'rejected'}];
+assert.match(V.roleEntryBadge(badgeRows,'codex',now),/거부됨/);
+badgeRows.forEach((a,i)=>Object.assign(a,{state:'exhausted',until:new Date(now+(i+1)*3600000).toISOString()}));
+const badge=V.roleEntryBadge(badgeRows,'codex',now);assert.ok(badge.includes(V.timeTag(badgeRows[0].until,now)));assert.ok(!badge.includes(V.timeTag(badgeRows[1].until,now)));
+for(const change of [{state:'active'},{until:new Date(now-1).toISOString()}]){const mixed=structuredClone(badgeRows);Object.assign(mixed[1],change);assert.equal(V.roleEntryBadge(mixed,'codex',now),'');}
+assert.equal(V.roleEntryBadge([],'codex',now),'');
+state.quotas=[{provider:'claude',connected:true,kind:'api_key'},{provider:'codex',connected:true,observed_at:'0001-01-01'}];state.quotaPending=tick;vm.runInContext('quotaProgress()',context);assert.equal(state.quotaPending,tick);
+state.quotas.pop();vm.runInContext('quotaProgress()',context);assert.equal(state.quotaPending,0);
+console.log('PASS settings quota behavior: no windows, exact/active/first choice, all-rejected/earliest-exhausted/mixed badges, API key does not end an unobserved account wait');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js; browser layout NOT tested`);
 
 // Actual Markdown renderer with hostile HTML, quotes, schemes and every ASCII control.
