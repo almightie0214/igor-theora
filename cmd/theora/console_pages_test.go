@@ -14,7 +14,7 @@ func TestConsoleTaskAddress(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	index := consoleIndex(t)
+	index := consoleIndex(t, dir)
 	page := consoleStatus(t, h, "GET", "/task/g/t", "")
 	if page.Code != 200 || page.Body.String() != index || page.Header().Get("Content-Security-Policy") != "default-src 'self'" || page.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("task page: %d %v", page.Code, page.Header())
@@ -49,7 +49,7 @@ func TestUIUsageAcceptsHTML(t *testing.T) {
 	dir, s := projectStore(t)
 	seedTask(t, s)
 	h := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
-	index := consoleIndex(t)
+	index := consoleIndex(t, dir)
 	checkUsageHTML(t, h, index)
 	checkUsageText(t, h, s)
 	checkUsageGoalText(t, h, s)

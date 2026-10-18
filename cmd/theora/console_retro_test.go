@@ -257,7 +257,7 @@ func TestConsoleRetroRunNow(t *testing.T) {
 
 func TestConsoleTaskRunQuery(t *testing.T) {
 	t.Parallel()
-	_, s, _, h := writeConsole(t)
+	dir, s, _, h := writeConsole(t)
 	ref := seedTask(t, s)
 	id := consoleRetroRunRow(t, s, ref, "gate", time.Now().Add(-time.Hour), "running", "", "", 0)
 	output := "--- FAIL: TestGateEvidence\n" + strings.Repeat("failure output\n", 30)
@@ -272,7 +272,7 @@ func TestConsoleTaskRunQuery(t *testing.T) {
 		t.Fatal(err)
 	}
 	page := consoleStatus(t, h, "GET", fmt.Sprintf("/task/g/t?run=%d", id), "")
-	if page.Code != http.StatusOK || page.Body.String() != consoleIndex(t) {
+	if page.Code != http.StatusOK || page.Body.String() != consoleIndex(t, dir) {
 		t.Fatal(page.Code, page.Body)
 	}
 	t.Run("expandable failure event", func(t *testing.T) {

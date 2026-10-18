@@ -161,7 +161,7 @@ func TestUIRejectsForeignHost(t *testing.T) {
 			code         int
 			body         string
 		}{
-			{"GET", "/", http.StatusOK, consoleIndex(t)},
+			{"GET", "/", http.StatusOK, consoleIndex(t, dir)},
 			{"GET", "/run", http.StatusOK, "stopped"},
 			{"POST", "/status", http.StatusMethodNotAllowed, "GET only\n"},
 			{"GET", "/nope", http.StatusNotFound, "404 page not found\n"},

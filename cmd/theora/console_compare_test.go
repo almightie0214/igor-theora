@@ -527,7 +527,7 @@ func TestConsoleCompareAdd(t *testing.T) {
 	}
 	_, cli, cfg := compareFixture(t)
 	checkCompareHTTPGoal(t, s, cli, cfg, data, response.Goal)
-	if text := consoleGet(t, s, dir, "/compare/report/add"); text != consoleIndex(t) {
+	if text := consoleGet(t, s, dir, "/compare/report/add"); text != consoleIndex(t, dir) {
 		t.Fatal("report path is not the shell")
 	}
 	if out := consolePost(h, "/compare/add", string(data)); out.Code != 409 {

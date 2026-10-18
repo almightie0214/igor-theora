@@ -17,8 +17,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func consoleIndex(t *testing.T) string {
+func consoleIndex(t *testing.T, project string) string {
 	data, err := consoleFiles.ReadFile("console/index.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err = assistantNav(project, "index.html", data)
 	if err != nil {
 		t.Fatal(err)
 	}

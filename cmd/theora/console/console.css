@@ -571,7 +571,8 @@ body[data-screen=design] #content,body[data-screen=assistant] #content{height:10
 body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap{overflow:hidden}
 .assistant-layout,.assistant-layout.draft-closed{grid-template-columns:minmax(0,1fr)!important;grid-template-rows:minmax(0,1fr)!important}
 .assistant-ask,.assistant-blocked{margin:12px 0;padding:12px;background:var(--bg-sub);border-radius:var(--r-md)}
-.assistant-ask h3{font-size:var(--fs-md);margin:0 0 8px}.assistant-actions{display:flex;flex-wrap:wrap;gap:8px}
+.assistant-ask h3{font-size:var(--fs-md);margin:0 0 8px}
+.assistant-actions{display:flex;flex-wrap:wrap;gap:8px}
 .assistant-ask .source-text,.assistant-reason,.assistant-result{white-space:pre-wrap;overflow-wrap:anywhere}
 .assistant-confirm code{white-space:pre-wrap;overflow-wrap:anywhere}
 @media (hover:none),(pointer:coarse){.assistant-actions button{min-height:44px;min-width:44px}}
