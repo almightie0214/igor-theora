@@ -130,35 +130,6 @@ func designDecisionAction(ctx context.Context, tx *sql.Tx, c DesignChat, text st
 	return a, nil
 }
 
-// FinishDesignDecision completes historical UI processing answers atomically.
-// New confirmations only delete drafts and never create a processing answer.
-// The caller supplies the success link/warning or failure reason; an empty goalID
-// denotes failure. A consumed decision is never
-// executed again, including after a failed registration.
-func (s *Store) FinishDesignDecision(ctx context.Context, chat, turn int64, goalID, answer string, at time.Time) (err error) {
-	if strings.TrimSpace(answer) == "" || answer == designDecisionProcessing {
-		return errors.New("design decision requires a final answer")
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer rollback(tx, &err)
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET answer=?,answered_at=? WHERE id=? AND chat_id=? AND run_id IS NULL AND answer=? AND error='' AND EXISTS(SELECT 1 FROM design_chats c WHERE c.id=? AND c.registering_revision IS NOT NULL AND c.goal_id IS NULL)`, answer, timestamp(at), turn, chat, designDecisionProcessing, chat)
-	if err = affected(res, err, "finish design decision"); err != nil {
-		return err
-	}
-	if goalID == "" {
-		_, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_revision=NULL,updated_at=? WHERE id=?`, timestamp(at), chat)
-	} else {
-		_, err = tx.ExecContext(ctx, `UPDATE design_chats SET goal_id=?,registered_at=?,registering_revision=NULL,updated_at=? WHERE id=?`, goalID, timestamp(at), timestamp(at), chat)
-	}
-	if err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
 // Clean up markers and processing answers left by old UI registrations in one
 // transaction, so interruption cannot expose an executable turn.
 func cancelDesignRegistration(ctx context.Context, tx *sql.Tx, chat int64) error {

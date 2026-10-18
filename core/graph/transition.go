@@ -123,7 +123,7 @@ func executionTransition(task Task, ev Event) (Transition, error) {
 
 func closeTask(task Task, ev Event) (Transition, error) {
 	switch task.Status {
-	case Pending, ReadyStatus, Blocked:
+	case Pending, ReadyStatus, Blocked, Paused:
 		if err := validateEvent(task, ev); err != nil {
 			return Transition{}, err
 		}

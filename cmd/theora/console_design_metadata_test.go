@@ -65,6 +65,4 @@ assert.ok(inputPanel({goal_id:'registered'}).includes('등록된 대화입니다
 assert.ok(!inputPanel({goal_id:'registered'}).includes('design-text'));
 console.log('metadata: serialized completion, duration, actual model, tokens/cache/context, cumulative, missing, error/stop/read-only OK',process.version,process.platform,process.arch);
 `)
-	context := consoleTextSection(t, d, "function paintContext()", "function toggleDraft(")
-	requireConsoleText(t, context, "choice!==c.context_model", "다음 요청에서 확인", "c.context_turn", "c.context_model")
 }

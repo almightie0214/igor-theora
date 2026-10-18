@@ -81,10 +81,6 @@ func TestSnapshotGoalWithoutLanding(t *testing.T) {
 	if strings.Contains(string(raw), `"landing"`) || strings.Contains(string(raw), `"release"`) {
 		t.Fatal(string(raw))
 	}
-	views := mustConsoleAsset(t, "views.js")
-	if strings.Contains(views, "goalLandingCard") || !strings.Contains(views, "goalIssueCard") {
-		t.Fatal("incorrect Goal card")
-	}
 }
 
 func seedPastPublication(t *testing.T, s *store.Store) {

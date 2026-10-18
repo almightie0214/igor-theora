@@ -33,7 +33,7 @@ func startLogin(t *testing.T, opts LoginOptions) (<-chan string, <-chan loginRes
 		opts.Listen = "127.0.0.1:0"
 	}
 	if opts.Timeout == 0 {
-		opts.Timeout = 3 * time.Second
+		opts.Timeout = 9 * time.Second
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)

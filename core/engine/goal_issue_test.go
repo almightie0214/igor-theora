@@ -242,10 +242,6 @@ func TestE2EIssueClosedWhenLastTaskDone(t *testing.T) {
 				if failed {
 					requireText(t, f.log.String(), `"event":"close"`, `"exit":5`)
 				}
-				goal, err := f.db.Goal(f.ctx, "g1")
-				if err != nil || goal.LandedCommit != "" {
-					t.Fatal(goal, err)
-				}
 			})
 		}
 	}

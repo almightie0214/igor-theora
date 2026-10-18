@@ -630,66 +630,6 @@ func testCompareAddRace(t *testing.T) {
 	}
 }
 
-func TestConsoleCompareShell(t *testing.T) {
-	html := mustConsoleAsset(t, "index.html")
-	views := mustConsoleAsset(t, "views.js")
-	js := mustConsoleAsset(t, "console.js")
-	requireConsoleText(t, html, `title="비교" href="/compare"`, `data-icon="compare"`)
-	requireConsoleText(t, views, "compare: icon(", "export function compareList(", "export function compareReport(", "export function compareDialog(")
-	requireConsoleText(t, js, "compare:'비교'", "screen==='compare'", "await drawCompare(serial)")
-	path := consoleTextSection(t, js, "function consolePath(", "function taskRunLink(")
-	requireConsoleText(t, path, "'/compare'", `^\/compare\/report\/[a-z0-9-]{1,24}$`)
-	route := consoleTextSection(t, js, "function applyRoute(", "async function leaveSettings(")
-	requireConsoleText(t, route, "route==='/compare'", `^\/compare\/report\/[a-z0-9-]{1,24}$`, "?'compare':")
-}
-
-func TestConsoleCompareViews(t *testing.T) {
-	views := mustConsoleAsset(t, "views.js")
-	list := consoleTextSection(t, views, "export function compareList(", "export function compareReport(")
-	requireConsoleText(t, list, "actionButton('비교 만들기','compare-new'", `class="btn-accent"`, "비교가 없습니다", "c.pairs", "compareProgress(c.tasks)", "s.passed", "s.n", `data-compare="${esc(c.id)}"`)
-	report := consoleTextSection(t, views, "export function compareReport(", "function compareCell(")
-	for _, header := range []string{"arm", "시도", "passed", "r1 PASS", "라운드 평균", "impl uncached", "impl output", "wall 평균", "findings"} {
-		requireConsoleText(t, report, "'"+header+"'")
-	}
-	requireConsoleText(t, report, "data.summary.map", "s.n?", "s.r1_pass_rate*100", "s.rounds_mean", "s.implement_uncached", "s.implement_output", "s.wall_mean_min==null", "s.findings")
-	requireConsoleText(t, report, `data-task="${esc(p.source)}"`, `data-compare="${esc(data.id)}"`, "p.source_seq.goal", "p.source_seq.task", "p.source_title", "compareCell(data.goal,p.arms[a.name])")
-	requireConsoleText(t, report, "/api/compare/report/", `target="_blank"`, "data.created_at", "goalLabel({seq:data.goal_seq", "goalPending?.goal===data.goal", "disabled aria-busy", "'goal-'+(start?'start':'stop')")
-	requireConsoleText(t, report, "20쌍 이상", "15%p 이내", "비용 절반 이하", "data.rule?", "data.arms.slice(1)", "pass_gap_points[a.name]", "implement_token_ratio[a.name]", "아직 끝난 attempt가 없는 arm")
-	cell := consoleTextSection(t, views, "function compareCell(", "export function compareDialog(")
-	requireConsoleText(t, cell, "c.finished?", "badge(c.outcome)", "badge(c.status)", "c.rounds", "c.implement_uncached/1000", "c.implement_output/1000", "c.wall_min", "c.attempt>1||c.execution>1||!c.finished", "c.questions>0", `data-task="${esc(goal+'/'+c.task)}"`)
-	requireConsoleText(t, views, "value==null?'–'")
-}
-
-func TestConsoleCompareDialogWiring(t *testing.T) {
-	js := mustConsoleAsset(t, "console.js")
-	views := mustConsoleAsset(t, "views.js")
-	dialog := consoleTextSection(t, js, "async function compareDialog(", "async function loadCompareCandidates(")
-	requireConsoleText(t, dialog, "ids.has(prefix+n)", "new Set()", "['a','b']", "V.compareArm(name)", "V.compareDialog(prefix+n)", "dialog.showModal()", "get('/api/settings/models')", "form.models=await state.compareModels", "V.modelMenu('compare',arm.dataset.model,form.models)")
-	requireConsoleText(t, dialog, "form.page=1;loadCompareCandidates(form)", "form.selected.add(key)", "form.selected.delete(key)", "form.selected.size", "submitCompare(form)", "dialog.onclose", "form.serial++", "dialog.remove()")
-	candidates := consoleTextSection(t, js, "async function loadCompareCandidates(", "function pickCompareModel(")
-	requireConsoleText(t, candidates, "/api/compare/candidates?q=${encodeURIComponent(query)}&page=${page}", "serial!==form.serial", "page===1?data.rows:form.rows.concat(data.rows)", "V.compareCandidates(form.rows,form.selected)", "page*50>=data.total", "form.page=Math.max(1,page-1)", "$('compare-error').textContent=error.message")
-	arm := consoleTextSection(t, views, "export function compareArm(", "export function compareCandidates(")
-	requireConsoleText(t, arm, `pattern="[a-z0-9]{1,12}"`, "modelMenu('compare','',models)", "['low','medium','high']", "e==='high'", "fast-toggle", "compare-arm-delete")
-	requireConsoleText(t, views, `pattern="[a-z0-9-]{1,24}"`, "compare-arm-add", "compare-more", "compare-cancel", "data-compare-source", "selected.has(taskKey(t))", "t.goal_seq", "t.touches")
-	pick := consoleTextSection(t, js, "function pickCompareModel(", "async function compareAction(")
-	requireConsoleText(t, pick, "arm.dataset.model=value", "r.provider!=='codex'", "fast.setAttribute('aria-pressed','false')", "V.modelMenu('compare',value,state.compareForm.models)")
-	requireConsoleText(t, js, "if(option.closest('.compare-arm')){pickCompareModel(option);return;}", "if(!button.closest('.compare-arm'))roleChanged", "form.dialog.querySelectorAll('.compare-arm').length>2")
-	plan := consoleTextSection(t, js, "function comparePlan(", "async function submitCompare(")
-	requireConsoleText(t, plan, "Object.hasOwn(arms,name)", "arm 이름이 중복", "if(!r.model)", "arms[name]=[{...r,effort:", "?'priority':'default'", "tasks:[...form.selected]")
-	send := consoleTextSection(t, js, "async function submitCompare(", "function goalDialog(")
-	requireConsoleSequence(t, send, "if(form.busy || state.writeBusy)return", "const plan=comparePlan(form)", "if(!plan.tasks.length)", "form.busy=true;state.writeBusy=true;fields.disabled=true;button.disabled=true", "await post('/compare/add',plan)", "form.dialog.close();await navigate('/compare/report/'+plan.id)")
-	requireConsoleText(t, send, "$('compare-error').textContent=error.message", "state.writeBusy=false", "fields.disabled=false;button.disabled=false")
-}
-
-func TestConsoleCompareRefreshWiring(t *testing.T) {
-	js := mustConsoleAsset(t, "console.js")
-	draw := consoleTextSection(t, js, "async function drawCompare(", "async function compareDialog(")
-	requireConsoleSequence(t, draw, "await get(report?'/api'+path:'/api/compare')", "serial!==state.serial || path!==route", "state.compareData=data;paintCompare()")
-	requireConsoleSequence(t, draw, "const wrap=$('content-wrap'), top=wrap.scrollTop", "$('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData)", "$('content').querySelector('[data-action=\"compare-new\"]').remove()", "$('page-tools').hidden=false", "$('page-tools').innerHTML=toolbarAction('비교 만들기','compare-new')", "wrap.scrollTop=top")
-	requireConsoleText(t, js, "await view(serial)", "events.addEventListener('changed',refreshSignal)", "events.addEventListener('engine',refreshSignal)", "state.goalPending={goal:button.dataset.goal,action};if(screen==='compare')paintCompare()", "state.goalPending=null;if(screen==='compare')paintCompare()")
-	requireConsoleText(t, js, "event.target.closest('tr[data-compare]')", "navigate('/compare/report/'+compare.dataset.compare)", "tr[data-project],[data-quota],tr[data-compare]")
-}
-
 func TestCompareExecutionOutput(t *testing.T) {
 	rows := []store.AttemptRow{{GoalSeq: 1, TaskSeq: 2, Attempt: 1, Execution: 2, Finished: true, Questions: 1}}
 	var text strings.Builder

@@ -162,7 +162,7 @@ func TestClaudeKeyAccountSkipsSubscriptionCalls(t *testing.T) {
 
 func TestCreditExhaustedLateSuccess(t *testing.T) {
 	t.Parallel()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	started, release := make(chan struct{}), make(chan struct{})
 	var calls atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

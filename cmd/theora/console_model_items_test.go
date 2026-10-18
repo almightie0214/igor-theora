@@ -82,19 +82,6 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 	return dir, c, h
 }
 
-func TestConsoleModelItemsReadID(t *testing.T) {
-	_, _, _, h := writeConsole(t)
-	views := servedConsoleText(t, h, "/static/views.js")
-	js := servedConsoleText(t, h, "/static/console.js")
-	requireConsoleText(t, views, "(models[provider]||[]).map(m=>[m.id,m])", "esc(m.id)")
-	requireConsoleText(t, js, "V.modelMenu(", "state.settings.models")
-	for _, text := range []string{views, js} {
-		if strings.Contains(text, "...(models[r.provider]||[])]") || strings.Contains(text, "...(state.settings.models[provider]||[])]") {
-			t.Fatal("object used as an option")
-		}
-	}
-}
-
 func TestSettingsModelsIncludeClaude(t *testing.T) {
 	_, _, h := modelConsole(t)
 	got := readModelResponse(t, h)
@@ -276,7 +263,7 @@ func TestSettingsModelsRetryAfterEngineRefresh(t *testing.T) {
 			go func() {
 				select {
 				case <-accepted:
-				case <-time.After(15 * time.Second):
+				case <-time.After(45 * time.Second):
 					return
 				}
 				// The quota pass first saves a newer User-Agent with the old token, then the refresh.

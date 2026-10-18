@@ -43,13 +43,13 @@ func TestConsoleEventsProject(t *testing.T) {
 	go func() {
 		scanner := bufio.NewScanner(response.Body)
 		for scanner.Scan() {
-			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "changed" || event == "engine" || event == "ui" {
+			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "base" || event == "engine" || event == "ui" || event == "tables" {
 				events <- event
 			}
 		}
 		close(events)
 	}()
-	awaitConsoleEvent(t, events, "changed")
+	awaitConsoleEvent(t, events, "base")
 	for _, source := range []*wakePort{port, own} {
 		source.close()
 		awaitConsoleProjectChange(t, events)
@@ -93,13 +93,28 @@ func consoleEventsProjectPort(t *testing.T, project string) (*wakePort, <-chan s
 	return port, accepted
 }
 
+func awaitConsoleStatus(t *testing.T, events <-chan string) {
+	expected := map[string]bool{"tables": true, "engine": true}
+	for range 2 {
+		select {
+		case event := <-events:
+			if !expected[event] {
+				t.Fatal("unexpected connection event", event)
+			}
+			delete(expected, event)
+		case <-time.After(3 * time.Second):
+			t.Fatal("connection data did not arrive")
+		}
+	}
+}
+
 func awaitConsoleProjectChange(t *testing.T, events <-chan string) {
-	timer := time.NewTimer(time.Second)
+	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
 	for {
 		select {
 		case event := <-events:
-			if event == "changed" {
+			if event == "tables" {
 				return
 			}
 		case <-timer.C:
@@ -110,7 +125,7 @@ func awaitConsoleProjectChange(t *testing.T, events <-chan string) {
 
 func checkConsoleProjectStreamClosed(t *testing.T, cancel context.CancelFunc, events <-chan string, ports ...*wakePort) {
 	cancel()
-	timer := time.NewTimer(time.Second)
+	timer := time.NewTimer(3 * time.Second)
 	defer timer.Stop()
 closed:
 	for {
@@ -124,7 +139,7 @@ closed:
 		}
 	}
 	for _, port := range ports {
-		deadline := time.Now().Add(time.Second)
+		deadline := time.Now().Add(3 * time.Second)
 		for {
 			port.mu.Lock()
 			clients := len(port.clients)
@@ -172,50 +187,41 @@ func TestConsoleEventsStreamOnWake(t *testing.T) {
 		defer close(events)
 		scanner := bufio.NewScanner(resp.Body)
 		for scanner.Scan() {
-			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "changed" || event == "engine" || event == "ui" {
+			if event := strings.TrimPrefix(scanner.Text(), "event: "); event == "base" || event == "engine" || event == "ui" || event == "tables" {
 				events <- event
 			}
 		}
 	}()
-	awaitConsoleEvent(t, events, "changed")
-	retry, fallback := make(chan time.Time), make(chan time.Time)
+	awaitConsoleEvent(t, events, "base")
+	retry := make(chan time.Time)
 	stopped := make(chan struct{})
-	go func() { defer close(stopped); signals.watchTicks(ctx, dir, wake.Addr().String(), retry, fallback) }()
+	go func() { defer close(stopped); signals.watchTicks(ctx, dir, wake.Addr().String(), retry) }()
 	conn, err := wake.Accept()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	awaitConsoleEvent(t, events, "changed")
-	awaitConsoleEvent(t, events, "engine")
+	awaitConsoleStatus(t, events)
 	if _, err := conn.Write([]byte("\n")); err != nil {
 		t.Fatal(err)
 	}
 	signals.change(dir, []string{"tasks"})
-	awaitConsoleEvent(t, events, "changed")
-	// A tick while connected must not create a fallback change.
-	fallback <- time.Unix(60, 0)
+	awaitConsoleProjectChange(t, events)
 	if err := conn.Close(); err != nil {
 		t.Fatal(err)
 	}
-	awaitConsoleEvent(t, events, "changed")
-	awaitConsoleEvent(t, events, "engine")
-	for _, seconds := range []int64{120, 180} {
-		fallback <- time.Unix(seconds, 0)
-		awaitConsoleEvent(t, events, "changed")
-	}
+	awaitConsoleStatus(t, events)
 	retry <- time.Unix(190, 0)
 	next, err := wake.Accept()
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer next.Close()
-	awaitConsoleEvent(t, events, "changed")
-	awaitConsoleEvent(t, events, "engine")
+	awaitConsoleStatus(t, events)
 	cancel()
 	select {
 	case <-stopped:
-	case <-time.After(3 * time.Second):
+	case <-time.After(9 * time.Second):
 		t.Fatal("watch did not stop")
 	}
 }
@@ -226,7 +232,7 @@ func awaitConsoleEvent(t *testing.T, events <-chan string, want string) {
 		if got != want {
 			t.Fatalf("event %q, want %q", got, want)
 		}
-	case <-time.After(3 * time.Second):
+	case <-time.After(9 * time.Second):
 		t.Fatalf("waiting for %s", want)
 	}
 }

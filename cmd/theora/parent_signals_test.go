@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 
@@ -72,8 +73,12 @@ func TestRunParentClearsPIDOnExit(t *testing.T) {
 			}
 			code, err := runParent(ctx, config.Default(dir, ""), []string{"run", "--child"}, opts)
 			if kind == "error" {
-				if code != 2 || err == nil {
+				if code != 2 || err == nil || len(opts.clock.(*parentClock).waits) != 0 {
 					t.Fatal(code, err)
+				}
+				state, err := readRunState(dir)
+				if err != nil || !strings.Contains(string(state["parent"]), `"restarts":0,"last_exit":2`) {
+					t.Fatalf("state: %s %v", state, err)
 				}
 			} else if code != 0 || err != nil {
 				t.Fatal(code, err)

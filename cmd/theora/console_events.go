@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -17,6 +18,44 @@ type consoleSignals struct {
 	parent    *consoleSignals
 	streams   map[*consoleSignals]map[string]bool
 	screens   map[string]*screenSource
+	notices   map[*consoleNotice]bool
+}
+
+// Notice subscribers consume committed table changes without building a screen.
+// A buffered wake retains a change arriving while the subscriber is reading.
+type consoleNotice struct {
+	project string
+	tables  []string
+	wake    chan struct{}
+}
+
+func (s *consoleSignals) subscribeChanges(project string, tables []string) (<-chan struct{}, func(), error) {
+	project, err := consoleProjectPath(project)
+	if err != nil {
+		return nil, nil, err
+	}
+	n := &consoleNotice{project, tables, make(chan struct{}, 1)}
+	s.mu.Lock()
+	if s.notices == nil {
+		s.notices = map[*consoleNotice]bool{}
+	}
+	s.notices[n] = true
+	s.mu.Unlock()
+	return n.wake, func() { s.mu.Lock(); defer s.mu.Unlock(); delete(s.notices, n) }, nil
+}
+
+func (s *consoleSignals) notice(project string, tables []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for n := range s.notices {
+		if n.project != project || !slices.ContainsFunc(tables, func(table string) bool { return slices.Contains(n.tables, table) }) {
+			continue
+		}
+		select {
+		case n.wake <- struct{}{}:
+		default:
+		}
+	}
 }
 
 func newConsoleSignals() *consoleSignals {
@@ -92,9 +131,6 @@ func (s *consoleSignals) stream(w http.ResponseWriter, r *http.Request, feed *sc
 			}
 		case <-ch:
 			bits := take()
-			if bits&1 != 0 {
-				text += "event: changed\ndata:\n\n"
-			}
 			if bits&2 != 0 {
 				text += "event: engine\ndata:\n\n"
 			}
@@ -163,13 +199,6 @@ func (s *consoleSignals) projectStream(w http.ResponseWriter, r *http.Request, p
 }
 
 func (s *consoleSignals) projectWatchStream(w http.ResponseWriter, r *http.Request, feed *screenFeed, bases []consoleRow, sources []consoleProjectSource, seen map[string]bool) {
-	for _, source := range sources {
-		contract, err := projectExecutionContract(r.Context(), source.Path)
-		if err != nil || contract != 1 {
-			consoleJSON(w, nil, consoleInvalid("project does not support execution events"), http.StatusBadRequest)
-			return
-		}
-	}
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	signals := newConsoleSignals()
@@ -188,13 +217,12 @@ func (s *consoleSignals) projectWatchStream(w http.ResponseWriter, r *http.Reque
 }
 
 func (s *consoleSignals) watch(ctx context.Context, project, address string) {
-	retry, fallback := time.NewTicker(10*time.Second), time.NewTicker(60*time.Second)
+	retry := time.NewTicker(10 * time.Second)
 	defer retry.Stop()
-	defer fallback.Stop()
-	s.watchTicks(ctx, project, address, retry.C, fallback.C)
+	s.watchTicks(ctx, project, address, retry.C)
 }
 
-func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry, fallback <-chan time.Time) {
+func (s *consoleSignals) watchTicks(ctx context.Context, project, address string, retry <-chan time.Time) {
 	input := make(chan struct{})
 	var conn net.Conn
 	dial := func() {
@@ -226,10 +254,6 @@ func (s *consoleSignals) watchTicks(ctx context.Context, project, address string
 		case <-retry:
 			if conn == nil {
 				dial()
-			}
-		case <-fallback:
-			if conn == nil {
-				s.publish(1)
 			}
 		}
 	}

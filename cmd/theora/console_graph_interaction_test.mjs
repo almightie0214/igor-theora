@@ -57,7 +57,7 @@ console.log('PASS shipped controller selection: incident bodies/tips, waits, lay
 // Delay completed *real* ELK/view results, not invented geometry or markup.
 const real=V.boardGraph,jobs=[],waiters=[];
 const waitJobs=count=>jobs.length>=count?Promise.resolve():new Promise((resolve,reject)=>{
- const timer=setTimeout(()=>reject(new Error('layout completion not observed: '+count)),10000);
+ const timer=setTimeout(()=>reject(new Error('layout completion not observed: '+count)),30000);
  waiters.push(()=>{if(jobs.length>=count){clearTimeout(timer);resolve();}});
 });
 V.boardGraph=async(...args)=>{

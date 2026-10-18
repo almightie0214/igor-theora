@@ -95,12 +95,45 @@ func (u *consoleUIUpdate) ready(state consoleRow, now time.Time) bool {
 	if u.pid != pid || u.since.IsZero() {
 		u.pid, u.since = pid, now
 	}
-	return now.Sub(u.since) > 15*time.Second
+	return now.Sub(u.since) >= 15*time.Second
 }
 
 func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error) (string, error) {
-	ticks := time.NewTicker(5 * time.Second)
-	defer ticks.Stop()
+	return consoleUIExitWait(ctx, c, done, func(delay time.Duration) (<-chan time.Time, func()) {
+		timer := time.NewTimer(delay)
+		return timer.C, func() { timer.Stop() }
+	})
+}
+
+func consoleUIExitWait(ctx context.Context, c *consoleControl, done <-chan error, after func(time.Duration) (<-chan time.Time, func())) (string, error) {
+	changes, remove, err := c.signals.subscribeChanges(c.project, []string{"run.state"})
+	if err != nil {
+		return "", err
+	}
+	defer remove()
+	var alarm <-chan time.Time
+	stop := func() {}
+	defer func() { stop() }()
+	check := func() {
+		stop()
+		alarm = nil
+		row, _, err := c.lifecycle(ctx, "/ui/update")
+		if err == nil {
+			select {
+			case c.exit <- row["next"].(string):
+			default:
+			}
+			return
+		}
+		c.mu.Lock()
+		since := c.uiUpdate.since
+		c.mu.Unlock()
+		if delay := since.Add(15 * time.Second).Sub(c.now()); !since.IsZero() && delay > 0 {
+			alarm, stop = after(delay)
+		}
+	}
+	// Subscribe before the startup read so readiness already present is not lost.
+	check()
 	for {
 		select {
 		case err := <-done:
@@ -109,14 +142,10 @@ func consoleUIExit(ctx context.Context, c *consoleControl, done <-chan error) (s
 			return "", nil
 		case next := <-c.exit:
 			return next, nil
-		case <-ticks.C:
-			row, _, err := c.lifecycle(ctx, "/ui/update")
-			if err == nil {
-				select {
-				case c.exit <- row["next"].(string):
-				default:
-				}
-			}
+		case <-changes:
+			check()
+		case <-alarm:
+			check()
 		}
 	}
 }

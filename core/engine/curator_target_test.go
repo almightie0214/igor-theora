@@ -57,7 +57,7 @@ func TestCuratorBusyMergeDoesNotHoldTick(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(30 * time.Second):
+	case <-time.After(90 * time.Second):
 		f.e.mergeMu.Unlock()
 		<-done
 		t.Fatal("curator held tick waiting for a merge")

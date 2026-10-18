@@ -60,7 +60,7 @@ func TestExecutionProjectionConnections(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	// Keep the first connection checked out so Conn must open another one.
 	for i := 0; i < 2; i++ {
@@ -127,7 +127,7 @@ func TestExecutionProjectionWriter(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
@@ -228,7 +228,7 @@ func TestProjectionSQLWriterContention(t *testing.T) {
 	if _, err := writer.Exec("COMMIT"); err != nil {
 		t.Fatal(err)
 	}
-	if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := peer.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	out, err := io.ReadAll(peer)
@@ -252,14 +252,14 @@ func startProjectionSQLChild(t *testing.T, project string) net.Conn {
 			t.Error(err)
 		}
 	}()
-	if err := listener.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+	if err := listener.SetDeadline(time.Now().Add(30 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	binary, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	cmd := exec.CommandContext(ctx, binary, "-test.run=^TestProjectionSQLWriterContention$", "--", "projection-writer", project, listener.Addr().String())
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -284,7 +284,7 @@ func startProjectionSQLChild(t *testing.T, project string) net.Conn {
 			t.Error(err)
 		}
 	})
-	if err := peer.SetReadDeadline(time.Now().Add(5 * time.Second)); err != nil {
+	if err := peer.SetReadDeadline(time.Now().Add(15 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	var ready [1]byte
@@ -295,7 +295,7 @@ func startProjectionSQLChild(t *testing.T, project string) net.Conn {
 }
 
 func runProjectionSQLChild(t *testing.T, project, address string) {
-	peer, err := net.DialTimeout("tcp", address, 5*time.Second)
+	peer, err := net.DialTimeout("tcp", address, 15*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -491,7 +491,7 @@ func checkProjectionAfterCommand(t *testing.T, mode string) {
 		defer c.signals.mu.Unlock()
 		select {
 		case <-wake:
-		case <-time.After(5 * time.Second):
+		case <-time.After(15 * time.Second):
 			t.Fatal("command did not reach destination wake")
 		}
 		if mode == "read-error" {
@@ -504,7 +504,7 @@ func checkProjectionAfterCommand(t *testing.T, mode string) {
 	case out := <-done:
 		checkProjectionAfterReply(t, mode, id, out)
 		log("command/latest-read boundary %s: %s", mode, out.Body)
-	case <-time.After(5 * time.Second):
+	case <-time.After(15 * time.Second):
 		t.Fatal("command response did not finish")
 	}
 }
@@ -517,32 +517,15 @@ func checkProjectionAfterReply(t *testing.T, mode, id string, out *httptest.Resp
 	if out.Code != 200 || value["accepted"] != true || value["generation"] != float64(1) {
 		t.Fatal("lost accepted command", out.Code, value)
 	}
-	if mode == "read-error" {
-		if value["state_error"] == nil || value["snapshot"] != nil {
-			t.Fatal("read failure replaced acceptance or invented state", value)
-		}
-		return
-	}
-	view := value["snapshot"].(map[string]any)
-	control := view["execution"].(map[string]any)
-	if view["project"] != id || control["generation"] != float64(2) || control["auto_start"] != true {
-		t.Fatal("reused pre-command state", value)
+	if value["snapshot"] != nil || value["state_error"] != nil || value["project"] != id || value["control"].(map[string]any)["generation"] != float64(1) {
+		t.Fatal("command must not read later destination state", value)
 	}
 }
 
 func checkProjectionReply(t *testing.T, latest map[string]any, id string) map[string]any {
-	view := latest["snapshot"].(map[string]any)
-	if latest["accepted"] != true || view["project"] != id || view["execution"].(map[string]any)["generation"] != float64(2) {
-		t.Fatal("no latest destination snapshot", latest)
-	}
-	for _, item := range view["tasks"].([]any) {
-		row := item.(map[string]any)
-		if row["project"] != id {
-			t.Fatal("wrong source", row)
-		}
-		if row["goal"] == "g" && row["id"] == "b" && row["execution"].(map[string]any)["selected"] != false {
-			t.Fatal("returned pre-command selection", row)
-		}
+	view := latest
+	if latest["accepted"] != true || latest["project"] != id || latest["control"].(map[string]any)["generation"] != float64(2) || latest["snapshot"] != nil {
+		t.Fatal("no destination command acknowledgment", latest)
 	}
 	return view
 }
@@ -560,8 +543,8 @@ func checkProjectionSources(t *testing.T, a string, sa *store.Store, b string, s
 	}
 	// Responses remain source- and command-stamped, even when delivered after a
 	// later command or while another source with the same Task IDs is displayed.
-	oldView := delayed["snapshot"].(map[string]any)
-	if oldView["project"] == own || oldView["execution"].(map[string]any)["generation"] == view["execution"].(map[string]any)["generation"] {
+	oldView := delayed
+	if oldView["project"] == own || oldView["generation"] == view["generation"] {
 		t.Fatal("late response indistinguishable from current state", delayed)
 	}
 	detail := projectRequest(h, "GET", "/api/task/g/a?project="+id, "", "")

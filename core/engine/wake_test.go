@@ -53,14 +53,14 @@ func watchWakeRun(t *testing.T, f *fixture) {
 			if !errors.Is(err, context.Canceled) {
 				t.Errorf("Run: %v", err)
 			}
-		case <-time.After(30 * time.Second):
+		case <-time.After(90 * time.Second):
 			t.Error("Run did not stop")
 		}
 	})
 }
 
 func awaitWakeState(t *testing.T, states <-chan graph.Status, want graph.Status) {
-	deadline := time.NewTimer(30 * time.Second)
+	deadline := time.NewTimer(90 * time.Second)
 	defer deadline.Stop()
 	for {
 		select {

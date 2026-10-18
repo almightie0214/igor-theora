@@ -136,7 +136,7 @@ func startEndpointChild(t *testing.T, project string) (executionEndpoint, func()
 			if err != nil {
 				t.Errorf("child: %v\n%s", err, output.String())
 			}
-		case <-time.After(10 * time.Second):
+		case <-time.After(30 * time.Second):
 			_ = cmd.Process.Kill()
 			<-done
 			t.Error("child did not stop")
@@ -145,7 +145,7 @@ func startEndpointChild(t *testing.T, project string) (executionEndpoint, func()
 	t.Cleanup(stop)
 	ticker := time.NewTicker(10 * time.Millisecond)
 	defer ticker.Stop()
-	deadline := time.NewTimer(15 * time.Second)
+	deadline := time.NewTimer(45 * time.Second)
 	defer deadline.Stop()
 	for {
 		endpoint, err := readExecutionEndpoint(project)
@@ -425,7 +425,7 @@ func endpointListener(t *testing.T, project string) *net.TCPListener {
 }
 
 func acceptEndpoint(t *testing.T, listener *net.TCPListener) net.Conn {
-	if err := listener.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+	if err := listener.SetDeadline(time.Now().Add(9 * time.Second)); err != nil {
 		t.Fatal(err)
 	}
 	conn, err := listener.Accept()

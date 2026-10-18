@@ -504,7 +504,6 @@ func TestGoalUpdateRejectsTaskAddition(t *testing.T) {
 		{"review_started", "review_started", updateAdded},
 		{"review_cycle", "cycle", strings.Replace(updateAdded, `"b"`, `"goal-review"`, 1)},
 		{"deleted", "task_deleted", strings.Replace(updateAdded, `"b"`, `"a"`, 1)},
-		{"old_target", "deps_changed", strings.Replace(updateAdded, `"b"`, `"a"`, 1)},
 		{"missing_cross_goal", "missing_dependency", strings.Replace(updateAdded, `"b"`, `"other/missing"`, 1)},
 		{"cross_cycle", "cycle", strings.Replace(updateAdded, `"b"`, `"other/x"`, 1)},
 		{"cross_old", "", strings.Replace(updateAdded, `"b"`, `"other/x"`, 1)},
@@ -543,8 +542,6 @@ func prepareAdditionCase(t *testing.T, s *Store, name string) string {
 	case "deleted":
 		base = strings.Replace(base, `{"id":"b","title":"second","spec":"second spec","touches":["core/store/"],"deps":["a"]},`, "", 1)
 		base = strings.Replace(base, `"deps":["a","b"]`, `"deps":["a"]`, 1)
-	case "old_target":
-		base = strings.Replace(base, `"deps":["a"]`, `"deps":["a","c"]`, 1)
 	case "cross_cycle", "cross_old", "cross_transitive_cycle":
 		dep := "g/goal-review"
 		if name == "cross_old" {
@@ -560,6 +557,163 @@ func prepareAdditionCase(t *testing.T, s *Store, name string) string {
 	}
 	// Purpose changes must also roll back when task addition is rejected.
 	return strings.Replace(base, "goal spec", "changed goal spec", 1)
+}
+
+func TestGoalUpdateAddsPrerequisiteToOpenTask(t *testing.T) {
+	for _, blocked := range []bool{false, true} {
+		t.Run(fmt.Sprint(blocked), func(t *testing.T) {
+			s := newStore(t)
+			ctx := context.Background()
+			a := seedUpdateGoal(t, s)
+			b := graph.TaskRef{GoalID: "g", ID: "b"}
+			if blocked {
+				if _, err := s.CloseGoal(ctx, "g", "needs prior work", "human"); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.Retry(ctx, a, "human"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			before, err := s.Task(ctx, b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			run := actionRun(t, s, b, "implement", "")
+			data := strings.Replace(updateOriginal, `"deps":["a"]`, `"deps":["a","p"]`, 1)
+			data = addUpdateTask(data, `{"id":"p","title":"prior work","spec":"prior spec","touches":["core/store/"]}`)
+			count, err := s.UpdateGoal(ctx, []byte(data), "human")
+			if err != nil || count != 3 {
+				t.Fatalf("add prerequisite: count=%d err=%v", count, err)
+			}
+			after, err := s.Task(ctx, b)
+			if err != nil || !reflect.DeepEqual(before, after) {
+				t.Fatalf("update changed lifecycle/reason: before=%+v after=%+v err=%v", before, after, err)
+			}
+			checkPrerequisiteAction(t, s, run, "p")
+			t.Run("unchanged", func(t *testing.T) {
+				snapshot := goalUpdateSnapshot(t, s)
+				if count, err := s.UpdateGoal(ctx, []byte(data), "human"); err != nil || count != 0 || snapshot != goalUpdateSnapshot(t, s) {
+					t.Fatalf("prerequisite no-op: count=%d err=%v", count, err)
+				}
+			})
+			moveTask(t, s, a, graph.Event{Kind: graph.AttemptStarted})
+			moveTask(t, s, a, graph.Event{Kind: graph.AttemptMerged, Commit: "a-commit"})
+			if blocked {
+				if err := s.Retry(ctx, b, "human"); err != nil {
+					t.Fatal(err)
+				}
+				pending, err := s.Task(ctx, b)
+				if err != nil || pending.Status != graph.Pending || pending.BlockedReason != "" {
+					t.Fatalf("retry must wait: %+v %v", pending, err)
+				}
+			}
+			checkPrerequisiteReady(t, s, b, false)
+			p := graph.TaskRef{GoalID: "g", ID: "p"}
+			moveTask(t, s, p, graph.Event{Kind: graph.AttemptStarted})
+			moveTask(t, s, p, graph.Event{Kind: graph.AttemptMerged, Commit: "p-commit"})
+			checkPrerequisiteReady(t, s, b, true)
+		})
+	}
+}
+
+func checkPrerequisiteAction(t *testing.T, s *Store, run int64, dep string) {
+	events, err := s.Events(context.Background(), run)
+	if err != nil || len(events) != 1 || events[0].Kind != "note" {
+		t.Fatalf("prerequisite action: %+v %v", events, err)
+	}
+	var note struct {
+		Action struct {
+			By, Action string
+			Changed    struct{ Task struct{ Deps []string } }
+		} `json:"operator_action"`
+	}
+	if err := json.Unmarshal([]byte(events[0].Payload), &note); err != nil || note.Action.Action != "update_goal" || note.Action.By != "human" || !reflect.DeepEqual(note.Action.Changed.Task.Deps, []string{dep}) {
+		t.Fatalf("changed.task.deps: %s %v", events[0].Payload, err)
+	}
+}
+
+func checkPrerequisiteReady(t *testing.T, s *Store, ref graph.TaskRef, want bool) {
+	ctx := context.Background()
+	goals, err := s.Goals(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var tasks []graph.Task
+	var edges []graph.Edge
+	for _, goal := range goals {
+		part, err := s.Tasks(ctx, goal.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tasks = append(tasks, part...)
+		links, err := s.Edges(ctx, goal.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, edge := range links {
+			if edge.GoalID == goal.ID {
+				edges = append(edges, edge)
+			}
+		}
+	}
+	found := false
+	for _, ready := range graph.Ready(tasks, edges) {
+		if ready.GoalID == ref.GoalID && ready.ID == ref.ID {
+			found = true
+		}
+	}
+	if done, err := s.DependenciesDone(ctx, ref); err != nil || done != want || found != want {
+		t.Fatalf("%s/%s: DependenciesDone=%v graph.Ready=%v want=%v err=%v", ref.GoalID, ref.ID, done, found, want, err)
+	}
+}
+
+func TestGoalUpdateRejectsPrerequisiteChange(t *testing.T) {
+	for _, state := range []graph.Status{graph.ReadyStatus, graph.Running, graph.Paused, graph.Done} {
+		t.Run(string(state), func(t *testing.T) {
+			s := newStore(t)
+			ref := seedUpdateGoal(t, s)
+			if state != graph.ReadyStatus {
+				moveTask(t, s, ref, graph.Event{Kind: graph.AttemptStarted})
+			}
+			if state == graph.Paused {
+				if _, err := s.db.Exec("INSERT INTO run_control(id,mode,execution_contract) VALUES(1,'running',1)"); err != nil {
+					t.Fatal(err)
+				}
+				moveTask(t, s, ref, graph.Event{Kind: graph.UserStopped})
+			}
+			if state == graph.Done {
+				moveTask(t, s, ref, graph.Event{Kind: graph.AttemptMerged, Commit: "a-commit"})
+			}
+			data := strings.Replace(updateOriginal, `"spec":"first spec"`, `"spec":"first spec","deps":["p"]`, 1)
+			data = addUpdateTask(data, `{"id":"p","title":"prior work","spec":"prior spec","touches":["docs/p"]}`)
+			before := goalUpdateSnapshot(t, s)
+			count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
+			var invalid *graph.SpecError
+			if !errors.As(err, &invalid) || invalid.Rule != "deps_changed" || !strings.Contains(invalid.Detail, "a (") || !strings.Contains(invalid.Detail, string(state)) || count != 0 || before != goalUpdateSnapshot(t, s) {
+				t.Fatalf("must reject %s atomically: count=%d err=%v", state, count, err)
+			}
+		})
+	}
+	for _, kind := range []string{"review", "removal"} {
+		t.Run(kind, func(t *testing.T) {
+			s := newStore(t)
+			seedUpdateGoal(t, s)
+			addGoalText(t, s, `{"id":"other","title":"other","spec":"spec","tasks":[{"id":"p","title":"prior","spec":"spec","touches":["docs/p"]}]}`)
+			data := strings.Replace(updateOriginal, `"deps":["a"]`, `"deps":[]`, 1)
+			if kind == "review" {
+				data = strings.Replace(updateOriginal, `"deps":["a","b"]`, `"deps":["a","b","other/p"]`, 1)
+			}
+			before := goalUpdateSnapshot(t, s)
+			count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
+			var invalid *graph.SpecError
+			if !errors.As(err, &invalid) || invalid.Rule != "deps_changed" || count != 0 || before != goalUpdateSnapshot(t, s) {
+				t.Fatalf("must reject %s atomically: count=%d err=%v", kind, count, err)
+			}
+			if kind == "review" && (!strings.Contains(invalid.Detail, "goal-review") || !strings.Contains(invalid.Detail, "pending")) {
+				t.Fatalf("review detail: %s", invalid.Detail)
+			}
+		})
+	}
 }
 
 // Include timestamps and every lifecycle/run/event column in atomicity checks.
