@@ -41,6 +41,7 @@ func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
 func checkCatalogModelSave(t *testing.T) {
 	for _, cached := range []bool{false, true} {
 		dir, c, h := modelConsole(t)
+		writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"models":{"shown":["codex:gpt-6-astra"],"capabilities":{"codex:gpt-6-astra":{"context_tokens":872000}}}}`)
 		lookup := c.models
 		calls := 0
 		c.models = func(ctx context.Context, project, provider string) (consoleModelList, error) {
@@ -58,7 +59,11 @@ func checkCatalogModelSave(t *testing.T) {
 		}
 		snapshot.Roles["implementer"] = []config.Role{{Provider: "codex", Model: "gpt-6-astra", Effort: "high"}}
 		saveModelRoles(t, h, &snapshot)
-		if calls != 1 {
+		wantCalls := 0
+		if cached {
+			wantCalls = 1
+		}
+		if calls != wantCalls {
 			t.Fatal("catalog not shared or not fetched once", cached, calls)
 		}
 		cfg, err := config.Load(filepath.Join(dir, ".theora", "config", "theora.json"))
@@ -66,7 +71,7 @@ func checkCatalogModelSave(t *testing.T) {
 			t.Fatal(cfg.Roles, err)
 		}
 		saveModelRoles(t, h, &snapshot)
-		if calls != 1 {
+		if calls != wantCalls {
 			t.Fatal("save fetched cached catalog", calls)
 		}
 	}

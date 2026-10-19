@@ -74,7 +74,7 @@ func checkShownModelsSave(t *testing.T) {
 	text := `{"roles": {"implementer": [{"provider":"xai","model":"grok-4.7","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}]}, "tools": {"run_allow": [["go"],["git","status"]]}, "limits": { "max_attempts" : 7 }, "models":{"shown":[]}}`
 	path, _, revision := rolesFile(t, text)
 	shown := []string{"xai:grok-4.7", "claude:claude-opus-5-5", "codex:gpt-6-astra"}
-	next, err := SaveShownModels(path, shown, revision)
+	next, err := SaveShownModels(path, Models{Shown: shown}, revision)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,17 +91,17 @@ func checkShownModelsSave(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(cfg.Models.Shown, shown) || next != rolesRevision(data) {
 		t.Fatal(cfg.Models, next, err)
 	}
-	if _, err := SaveShownModels(path, nil, revision); !errors.Is(err, ErrConfigChanged) {
+	if _, err := SaveShownModels(path, Models{}, revision); !errors.Is(err, ErrConfigChanged) {
 		t.Fatal(err)
 	}
-	if _, err := SaveShownModels(path, []string{"foo:x"}, next); err == nil || !strings.Contains(err.Error(), "models.shown[0]") {
+	if _, err := SaveShownModels(path, Models{Shown: []string{"foo:x"}}, next); err == nil || !strings.Contains(err.Error(), "models.shown[0]") {
 		t.Fatal(err)
 	}
 	unchanged, _ := os.ReadFile(path)
 	if !bytes.Equal(data, unchanged) {
 		t.Fatal("failed write changed file")
 	}
-	if _, err := SaveShownModels(path, nil, next); err != nil {
+	if _, err := SaveShownModels(path, Models{}, next); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err = Load(path)

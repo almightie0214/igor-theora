@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -22,9 +21,6 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *sto
 	}
 	value, err := consoleSettingsView(r.Context(), s, c.project, time.Now())
 	if err == nil {
-		c.mu.Lock()
-		value["models"] = consoleModelChoices(value["roles"].(map[string][]config.Role), c.listed, c.catalog)
-		c.mu.Unlock()
 		value["telegram"] = c.telegram.public()
 		c.mu.Lock()
 		value["login_error"] = c.loginError

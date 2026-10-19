@@ -188,13 +188,13 @@ Provider 계정은 provider별 한 표에서 순위·사용량·상세·동작�
 
 계정 추가는 provider 로그인 또는 Claude API 키를 고르는 명시적 폼이다. 로그인 URL 창은 사용자 조작 때 열고 popup 차단 시 토스트에 링크·인증 코드를 남긴다. 진행 중 재클릭이 첫 로그인의 결과 관측을 없애지 않는다. API 키는 password 입력과 선택 workspace ID를 받고 서버 확인 성공 뒤에만 저장한다. Claude 키는 20–512 rune·공백 없음, workspace는 `wrkspc_` 형식이며 모델 조회로 10초 안 확인하고 리다이렉트하지 않는다. 401·403은 400, 다른 upstream 실패는 502이며 키·upstream 본문은 응답에 노출하지 않는다. 키 계정에는 구독 창·토큰 만료·OAuth 갱신을 표시하지 않는다.
 
-UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 모델 후보는 `/api/settings/models`의 Catalog·ListedModels(NoRefresh)로 읽고 만료 시 엔진의 갱신을 요청할 수 있다. 키 확인 외에도 설정 읽기에서 Claude·xAI 구독 프로필을 조건부 조회하고 `.theora/data/account-profiles.json`에 캐시한다. API 키 계정은 프로필 조회에서 제외한다. 화면 요청이 모두 오프라인 읽기라는 전제를 두지 않는다.
+UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·모델 탭에서 목록을 고를 때만 `/api/settings/models`의 Catalog·ListedModels(NoRefresh)를 읽고 만료 시 엔진의 갱신을 요청할 수 있다. 설계·비서·비교는 `/api/settings`의 저장된 보일 모델만 쓰고 실시간 목록을 조회하지 않는다. 키 확인 외에도 설정 읽기에서 Claude·xAI 구독 프로필을 조건부 조회하고 `.theora/data/account-profiles.json`에 캐시한다. API 키 계정은 프로필 조회에서 제외한다. 화면 요청이 모두 오프라인 읽기라는 전제를 두지 않는다.
 
 #### 역할·병렬 수·예산·부가 설정
 
 - 역할 카드는 구현자·검토자·조율자·설계자·보고자·정리자·회고자 일곱이다. 보고자는 Telegram 브리핑을 맡는다. curator·retro만 끌 수 있고 두 카드는 낮은 열에 배치한다. 필수 다섯 역할은 배열이며 선택 역할의 빈 배열은 끄기(키 삭제)로 저장한다.
 - 역할 행은 fast 토글·모델 메뉴·effort 단계·상태를 갖는다. fast는 Codex만 가능하다. 순서는 드래그 또는 메뉴 위로/아래로, 삭제는 메뉴에서 하며 하나뿐이면 삭제를 보이지 않는다. 상속 역할은 어느 설정을 따르는지 알리고 변경은 다음 run부터 적용한다.
-- 사용 모델은 provider별로 후보를 고르는 다중 선택이다. 역할에 쓰는 모델은 숨길 수 없고 catalog에 없어도 현재 값·설정값은 남긴다. 새 모델 갱신은 후보를 다시 읽어 새 항목을 알린다. 모델 목록 실패와 목록이 비어 있음을 구분한다.
+- 사용 모델은 provider별로 후보를 고르는 다중 선택이다. 역할에 쓰는 모델은 숨길 수 없고 catalog에 없어도 현재 값·설정값은 남긴다. 선택을 저장할 때 각 이름의 창·추론 강도·Fast 능력을 함께 기록한다. 빈 저장 목록은 대화·비교의 후보 없음이며 능력이 없는 이름은 미확인이다. 새 모델 갱신은 후보를 다시 읽어 새 항목을 알린다. 모델 목록 실패와 목록이 비어 있음을 구분한다.
 - 모델 context 창을 모르거나 양수 override가 있으면 토큰 칸을 보인다. 모르는 모델은 양수 값이 필요하며 편집 중 칸은 포커스를 잃기 전 없애지 않는다. 거부·소진 배지는 연결 계정 전체의 상태를 근거로 한다.
 - 병렬 수는 1–16 정수만 저장한다. 예산은 보기 전용이며 `/api/settings/budget`을 열 때만 `policy.ReadBudget`·`MeasureBudget`으로 스캔한다. 다섯 상한·측정·사용률과 줄 예산 다음 단계를 보이며 실패를 0으로 숨기지 않는다.
 - Jev는 password 키 입력의 취소·저장·삭제와 사용 토글을 분리한다. API는 키 존재만 보내고 키 자체를 돌려주지 않는다. 켜기/끄기는 자동 저장하며 실패 시 값을 되돌려 감추지 않고 오류·다시 시도를 둔다. 키가 없거나 꺼져 있으면 Jev 없이 진행한다(§8·§11).
@@ -259,8 +259,8 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 모델 후보�
 | `/run/goal` | `{goal,action:"start\|stop"}` → `{goal,stopped}`. 일반 Goal의 계약 0 화면과 비교 전용 어댑터. |
 | `/engine/start`, `/engine/stop`, `/engine/reload`, `/ui/restart`, `/ui/stop` | 프로세스 제어 요청. §15. |
 | `/goal/add` | Goal 카드 JSON, 등록·issue·중복 검증은 §4·§19·§20. |
-| `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. 검증 400·중복 409·catalog 실패 502. |
-| `/settings/roles`, `/settings/models`, `/settings/retro` | `{revision,roles}`, `{revision,shown}`, `{revision,retro}` → 새 revision. 충돌 409·검증 400. |
+| `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. 저장된 보일 모델·능력과 명시 창으로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
+| `/settings/roles`, `/settings/models`, `/settings/retro` | `{revision,roles}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision. 충돌 409·검증 400. |
 | `/settings/limits` | `{max_parallel_tasks}`. 1–16 정수만 저장. |
 | `/provider/connect`, `/provider/disconnect`, `/provider/order` | provider 로그인·계정별 해제·순서 저장. 로그인 응답은 url과 필요 시 code. |
 | `/provider/key`, `/provider/credits` | `{provider:"claude",key,workspace_id?}`, `{account,allow}`. 키 확인·계정별 크레딧 설정. |

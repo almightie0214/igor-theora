@@ -86,21 +86,28 @@ const {root:designRoot,timers:designTimers}=await import('./rows_dom.mjs');
 globalThis.rowsViews=F.V;
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
-const detail={chat:{id:7,pending:true},turns:[{id:70,text:'question',delivery:'running',run_id:700,created_at:'2026-10-17T00:00:00Z'}]};
-const config={roles:{designer:[{provider:'codex',model:'fixture',effort:'high'}]},models:{codex:[],claude:[],xai:[]}};
+const detail={chat:{id:7,pending:true},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'outside',effort:'high',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
+const config={roles:{designer:[{provider:'codex',model:'fixture',effort:'high'}]},models_shown:['codex:saved','claude:unknown-cap'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[]}],claude:[{id:'unknown-cap'}],xai:[]}};
 const designReads=[];let fetchedRuns=[],delayRead=null,designValid=true;
 const api=D.create(async path=>{
  designReads.push(path);
  if(path==='/api/design')return {chats:[detail.chat]};
  if(path==='/api/design/7')return structuredClone(detail);
  if(path==='/api/settings')return config;
- if(path==='/api/settings/models')return config.models;
+ if(path==='/api/settings/models')assert.fail('chat queried live models');
  if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
  throw Error('unexpected design read '+path);
 },()=>assert.fail('unexpected write'),()=>{},error=>assert.fail(error.message),()=>{},run('drawLogRun'));
 await move('/design/7');
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
+assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
+const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
+assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['','codex:outside','codex:saved','claude:unknown-cap']);
+assert.match(modelButton.textContent,/outside/); // Current out-of-list value remains visible.
+designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value==='claude:unknown-cap').onclick();
+assert.equal(modelButton.designModel.effort,'high','unconfirmed capabilities cleared the chosen effort');
+assert.match(globalThis.document.getElementById('design-effort-note').textContent,/지원 미확인/);
 const designLine=(seq,text,open=true)=>({run:700,header:`run 700 theora-designer/designer/a1/design-r1 [${open?'running':'succeeded'}]`,open,events:text?[{seq,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text}]:[]});
 const designFrame=runs=>({project:'A',goal:'theora-designer',task:'designer',runs,after:999});
 let dn=designReads.length;n=requests.length;
@@ -117,6 +124,8 @@ for(const timer of designTimers.values())timer.fn();await flush();assert.equal(d
 // Same-chat table redraw does not read logs. A new base fills only its cursor gap.
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 assert.equal(designReads.filter(p=>p.includes('?run=')).length,1,'ordinary panel redraw re-read a loaded log');
+assert.equal(designReads.filter(p=>p==='/api/settings').length,1,'chat refresh re-read settings');
+assert.equal(designReads.filter(p=>p==='/api/settings/models').length,0);
 fetchedRuns=[designLine(3,'gap after reconnect')];dn=designReads.length;
 await frame('base',{sources:[baseFor('A')]});await flush();
 assert.deepEqual(designReads.slice(dn),['/api/log/theora-designer/designer?run=700&after=2']);

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -119,36 +120,38 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, s *store.S
 	if err != nil {
 		return nil, 500, err
 	}
-	var catalogErr error
-	catalog := func(role config.Role) (map[string]int, error) {
-		windows := map[string]int{}
-		seen := map[string]bool{}
-		for _, entry := range role.Entries() {
-			if seen[entry.Provider] {
-				continue
+	lists, err := validateComparePlan(plan, cfg)
+	if err != nil {
+		return nil, 400, err
+	}
+	for name, list := range lists {
+		entries := list.Entries()
+		for i, entry := range entries {
+			if !containsAccount(cfg.Models.Shown, entry.Provider+":"+entry.Model) {
+				return nil, 400, errors.New("목록에 없는 모델입니다")
 			}
-			seen[entry.Provider] = true
-			list, err := c.queryModels(ctx, entry.Provider)
-			if err != nil {
-				catalogErr = err
-				return nil, err
+			if err := checkDesignModel(entry, consoleRoleLists(cfg.Roles), cfg.Models); err != nil {
+				return nil, 400, err
 			}
-			for model, window := range list.Catalog {
-				windows[model] = window
+			if entry.ContextTokens == 0 {
+				entries[i].ContextTokens = designWindow(entry, consoleRoleLists(cfg.Roles), consoleSavedCatalog(cfg.Models, entry.Provider))
 			}
 		}
-		return windows, nil
+		// Give each provider's entry its own window before role-list resolution.
+		plan.Arms[name], err = json.Marshal(entries)
+		if err != nil {
+			return nil, 500, err
+		}
 	}
-	c.modelMu.Lock()
+	catalog := func(config.Role) (map[string]int, error) { return nil, nil }
 	code, err := addComparePlan(ctx, s, plan, data, cfg, io.Discard, c.wake, catalog, slog.Default())
-	c.modelMu.Unlock()
 	if err != nil {
-		return nil, compareAddCode(code, err, catalogErr), err
+		return nil, compareAddCode(code, err), err
 	}
 	return consoleRow{"goal": "theora-compare-" + plan.ID, "pairs": len(plan.Tasks), "tasks": len(plan.Tasks) * len(plan.Arms)}, 200, nil
 }
 
-func compareAddCode(code int, err, catalogErr error) int {
+func compareAddCode(code int, err error) int {
 	var duplicate *compareIDError
 	var constraint interface{ Code() int }
 	if errors.As(err, &duplicate) {
@@ -156,9 +159,6 @@ func compareAddCode(code int, err, catalogErr error) int {
 	}
 	if errors.As(err, &constraint) && (constraint.Code() == 1555 || constraint.Code() == 2067) {
 		return 409
-	}
-	if catalogErr != nil {
-		return 502
 	}
 	if code == 2 {
 		return 400

@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"path/filepath"
 	"strings"
@@ -27,16 +26,6 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 		if err := decodeConsole(raw, &role); err != nil {
 			return "", 400, err
 		}
-		stored, err := designStoredModel(ctx, s, chat, role)
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", 404, err
-		}
-		if err != nil {
-			return "", 500, err
-		}
-		if stored != "" {
-			return stored, 200, nil
-		}
 		return c.designModel(ctx, role)
 	}
 	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
@@ -44,14 +33,11 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 		return "", 500, err
 	}
 	role := cfg.Roles.Designer
-	c.modelMu.Lock()
-	defer c.modelMu.Unlock()
-	if err := c.designRoleWindows(ctx, role); err != nil {
-		return "", 500, err
+	role, err = designRoleWindows(role, cfg.Models)
+	if err != nil {
+		return "", 400, err
 	}
-	c.mu.Lock()
-	selected, err := resolveRoleList("designer", role, c.catalog, slog.Default())
-	c.mu.Unlock()
+	selected, err := resolveRoleList("designer", role, nil, slog.Default())
 	if err != nil {
 		return "", 400, err
 	}
@@ -64,53 +50,18 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 	return string(data), 200, err
 }
 
-// Called with modelMu held, so discovery and the adopted snapshot share a catalog.
-func (c *consoleControl) designRoleWindows(ctx context.Context, role config.Role) error {
-	attempted := map[string]bool{}
-	for _, entry := range role.Entries() {
-		c.mu.Lock()
-		_, _, err := config.ResolveContextTokens("designer", entry, c.catalog)
-		c.mu.Unlock()
-		if err == nil || attempted[entry.Provider] {
-			continue
+func designRoleWindows(role config.Role, models config.Models) (config.Role, error) {
+	entries := role.Entries()
+	for i, entry := range entries {
+		window, _, err := config.ResolveContextTokens("designer", entry, consoleSavedCatalog(models, entry.Provider))
+		if err != nil {
+			return config.Role{}, err
 		}
-		attempted[entry.Provider] = true
-		if _, err := c.queryModels(ctx, entry.Provider); err != nil {
-			return fmt.Errorf("%s 모델 목록을 조회하지 못했습니다: %w", entry.Provider, err)
-		}
+		entries[i].ContextTokens = window
 	}
-	return nil
-}
-
-// A previously accepted selection stays usable if the current catalog is absent.
-// This is only snapshot selection for a new input, never request-id comparison.
-func designStoredModel(ctx context.Context, s *store.Store, chat int64, role config.Role) (string, error) {
-	if chat == 0 {
-		return "", nil
-	}
-	_, turns, err := s.DesignChat(ctx, chat)
-	if err != nil {
-		return "", err
-	}
-	for i := len(turns) - 1; i >= 0; i-- {
-		if turns[i].Model == "" {
-			continue
-		}
-		var saved designModelFields
-		if err := json.Unmarshal([]byte(turns[i].Model), &saved); err != nil {
-			return "", err
-		}
-		if role.Provider != saved.Provider || role.Model != saved.Model || role.Effort != saved.Effort || role.ServiceTier != saved.ServiceTier || saved.ContextTokens <= 0 {
-			continue
-		}
-		if role.ContextTokens != 0 && role.ContextTokens != saved.ContextTokens {
-			continue
-		}
-		role.ContextTokens = saved.ContextTokens
-		data, err := json.Marshal(role)
-		return string(data), err
-	}
-	return "", nil
+	role = entries[0]
+	role.Fallback = entries[1:]
+	return role, nil
 }
 
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {

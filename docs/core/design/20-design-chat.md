@@ -38,9 +38,9 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 - 턴 첨부 총합 10 MiB 이하. 모든 검사 통과 뒤 턴과 첨부를 함께 저장한다.
 - 첨부 오류는 `DesignAttachmentError{Reason}`로 돌려주고 콘솔은 `errors.As`로 400으로 매핑한다.
 
-턴 model은 수용 시점의 provider·model·effort·context_tokens·service_tier snapshot이다. 명시 선택은 fallback 없이 그 대상을 쓰고, `기본`은 수용 시점 `roles.designer`의 체인을 snapshot으로 저장한다. snapshot이 없는 턴은 실행 역할 설정을 따른다. 새 입력에서 같은 저장 선택을 다시 쓰는 경우 유효한 저장 snapshot을 활용할 수 있지만 request-id 비교를 이 해석으로 대체하지 않는다.
+턴 model은 수용 시점의 provider·model·effort·context_tokens·service_tier snapshot이다. 명시 선택은 fallback 없이 그 대상을 쓰고, `기본`은 수용 시점 `roles.designer`의 체인을 snapshot으로 저장한다. snapshot이 없는 턴은 실행 역할 설정을 따른다. 새 입력의 명시 선택도 현재 보일 모델 저장값으로 검증하며 이전 입력 snapshot으로 이 검증을 우회하지 않는다. request-id 비교는 원래 입력과 한다.
 
-명시 모델은 provider 목록과 effort·tier 능력을 확인한다. context 창은 같은 `roles.designer` 항목 → `ResolveContextTokens` → 다른 역할의 명시값 최솟값 순서로 구한다. 창을 모르면 설정 안내와 400, 목록 밖 모델이나 계산값과 다른 `context_tokens`도 400이다. 입력별 선택과 실제 응답 모델을 따로 저장하여 fallback 응답을 선택 모델의 측정처럼 보이지 않게 한다.
+명시 모델은 저장된 보일 모델 목록과 effort·tier 능력을 확인하고 provider에 묻지 않는다. 미확인 능력을 지원 없음으로 간주하지 않으며 저장된 역할의 effort·tier도 유지한다. context 창은 같은 `roles.designer` 항목 → `ResolveContextTokens` → 다른 역할의 명시값 최솟값 순서로 구한다. 창은 provider 조회 대신 저장된 능력의 창을 카탈로그로 사용한다. 창을 모르면 설정 안내와 400, 저장 목록 밖 모델이나 계산값과 다른 `context_tokens`도 400이다. 입력별 선택과 실제 응답 모델을 따로 저장하여 fallback 응답을 선택 모델의 측정처럼 보이지 않게 한다.
 
 ### 20.3 설계자 실행과 수명
 
@@ -149,7 +149,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 
 입력은 Enter 줄바꿈, Ctrl+Enter 전송이다. IME 조합 중에는 단축키·send를 무시하고 조합 종료 뒤 자동 전송을 예약하지 않는다. 빈 값·공백만이고 첨부도 없으면 전송 버튼을 숨기지만 첨부만 있으면 보낸다. 진행 중에는 `끝나면 보내기`·`지금 끼어들기`를 고르고 대기 입력에는 수정·취소·지금 보내기를 제공한다. 본문·첨부가 없을 때 진행 중 전송 자리는 생성 정지로 동작한다.
 
-모델 선택은 provider별 목록과 검색·추론 강도·Fast를 제공한다. Fast는 effort와 독립된 service_tier 선택이며 catalog가 광고한 id만 쓴다. 미지원 모델로 바뀌면 기본 tier로 돌리고 안내한다. 선택 변경은 다음 입력에 적용될 뿐 이미 수용된 턴을 바꾸지 않는다.
+설계·비서 화면은 진입 때 `/api/settings`를 한 번 읽고 대화 갱신에는 다시 읽지 않는다. 모델 후보는 그 응답의 저장된 보일 모델뿐이며 역할 모델을 합치지 않는다. 현재 선택이 목록 밖이어도 그 값은 남겨 표시한다. 모델 선택은 provider별 목록과 검색·추론 강도·Fast를 제공한다. Fast는 effort와 독립된 service_tier 선택이며 catalog가 광고한 id만 쓴다. 미지원 모델로 바뀌면 기본 tier로 돌리고 안내한다. 선택 변경은 다음 입력에 적용될 뿐 이미 수용된 턴을 바꾸지 않는다.
 
 작성 text와 파일 Blob은 chat별 IndexedDB에 보존한다. 비동기 복원·파일 처리·전송 응답은 현재 editor와 변경 세대를 확인하여 새 작성값을 덮지 않는다. 수용 200 전까지는 입력을 지우지 않고, 응답 뒤에는 그 요청에 포함된 text·파일만 제거한다. 첫 전송이 새 chat을 만들면 id를 채택하므로 뒤의 GET 실패를 새 chat 재전송으로 처리하지 않는다. 전송 결과가 불확실하면 같은 request_id·payload로 결과를 확인한다. 서버가 수용한 입력과 브라우저의 작성값을 분리하는 이유다. 저장소 실패가 현재 composer를 지우지 않는다.
 

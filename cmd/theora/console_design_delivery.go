@@ -98,7 +98,7 @@ func (c *consoleControl) designQueue(ctx context.Context, path string, data []by
 	return c.designDeliveryResult(ctx, s, in.Chat, d, err)
 }
 
-func (c *consoleControl) checkDesignModel(role config.Role, roles map[string][]config.Role) error {
+func checkDesignModel(role config.Role, roles map[string][]config.Role, models config.Models) error {
 	savedEffort, savedTier := false, false
 	for _, r := range consoleRoleEntries(roles) {
 		if r.Provider == role.Provider && r.Model == role.Model {
@@ -106,17 +106,28 @@ func (c *consoleControl) checkDesignModel(role config.Role, roles map[string][]c
 			savedTier = savedTier || r.ServiceTier == role.ServiceTier
 		}
 	}
-	caps := c.listed[role.Provider].Capabilities[role.Model]
+	caps := models.Capabilities[role.Provider+":"+role.Model]
 	levels := caps.ReasoningEfforts
-	if !savedEffort && !containsAccount(levels, role.Effort) {
+	if role.Effort == "" || !savedEffort && levels != nil && !containsAccount(levels, role.Effort) {
 		return errors.New("모델 provider와 effort를 확인하세요")
 	}
-	tierOK := role.ServiceTier == "" || role.ServiceTier == "default" || savedTier
-	for _, tier := range caps.ServiceTiers {
-		tierOK = tierOK || tier.ID == role.ServiceTier
+	return checkDesignTier(role, caps.ServiceTiers, savedTier)
+}
+
+func checkDesignTier(role config.Role, tiers []config.ModelServiceTier, saved bool) error {
+	if role.ServiceTier == "" || role.ServiceTier == "default" {
+		return nil
 	}
-	if !tierOK {
-		return errors.New("이 모델에서 확인되지 않은 service_tier입니다")
+	if role.Provider != "codex" {
+		return errors.New("service_tier는 codex provider에만 쓴다")
 	}
-	return nil
+	if saved || tiers == nil {
+		return nil
+	}
+	for _, tier := range tiers {
+		if tier.ID == role.ServiceTier {
+			return nil
+		}
+	}
+	return errors.New("이 모델에서 확인되지 않은 service_tier입니다")
 }

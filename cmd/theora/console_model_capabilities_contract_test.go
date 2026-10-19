@@ -28,7 +28,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	got := readModelResponse(t, h)
 	checkConsoleCapabilities(t, got)
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, got.lists()) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}}) {
 		t.Fatal("cached metadata differs", settings, err)
 	}
 	checkCapabilityFailure(t, c, h)
@@ -85,7 +85,7 @@ func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
 		t.Fatal("saved model disappeared", got.Codex)
 	}
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, got.lists()) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}}) {
 		t.Fatal("cached failure differs", settings, err)
 	}
 	if c.catalog["z"] != 900 || c.catalog["grok-new"] != 700000 {

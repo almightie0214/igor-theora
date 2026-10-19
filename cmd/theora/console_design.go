@@ -288,35 +288,16 @@ func (c *consoleControl) designModel(ctx context.Context, role config.Role) (str
 	if err != nil {
 		return "", 500, err
 	}
-	c.modelMu.Lock()
-	defer c.modelMu.Unlock()
-	// The menu queries live models too; validate against the current provider list.
-	_, lookupErr := c.queryModels(ctx, role.Provider)
-	c.mu.Lock()
-	defer c.mu.Unlock()
 	roles := consoleRoleLists(cfg.Roles)
-	items, supported := consoleModelChoices(roles, c.listed, c.catalog)[role.Provider]
-	if !supported {
-		return "", 400, errors.New("모델 provider를 확인하세요")
-	}
-	found := false
-	for _, item := range items {
-		if item.ID == role.Model {
-			found = true
-		}
-	}
-	if !found {
-		if lookupErr != nil {
-			return "", 500, fmt.Errorf("모델 목록을 조회하지 못했습니다: %w", lookupErr)
-		}
+	if !containsAccount(cfg.Models.Shown, role.Provider+":"+role.Model) {
 		return "", 400, errors.New("목록에 없는 모델입니다")
 	}
-	if err := c.checkDesignModel(role, roles); err != nil {
+	if err := checkDesignModel(role, roles, cfg.Models); err != nil {
 		return "", 400, err
 	}
 	requestedWindow := role.ContextTokens
 	role.ContextTokens = 0
-	window := designWindow(role, roles, c.catalog)
+	window := designWindow(role, roles, consoleSavedCatalog(cfg.Models, role.Provider))
 	if requestedWindow != 0 && requestedWindow != window {
 		return "", 400, errors.New("context_tokens가 모델 창과 일치하지 않습니다")
 	}

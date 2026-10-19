@@ -68,7 +68,7 @@ func consoleSettings(ctx context.Context, project string) (consoleRow, error) {
 	refreshProfiles(ctx, project, accountProfileURLs)
 	accounts := consoleAccounts(project)
 	roleLists := consoleRoleLists(cfg.Roles)
-	choices := consoleModelChoices(roleLists, nil, nil)
+	choices := consoleSavedModels(cfg.Models)
 	telegram := consoleRow{"configured": false, "chat_title": "", "pending": nil, "error": ""}
 	// Only public fields are decoded: a bot token must never reach a response.
 	if raw, err := os.ReadFile(filepath.Join(project, ".theora", "config", "telegram.json")); err == nil {
@@ -144,7 +144,12 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	value := consoleRow{}
-	for provider, items := range consoleModelChoices(consoleRoleLists(cfg.Roles), c.listed, c.catalog) {
+	roles := consoleRoleLists(cfg.Roles)
+	for _, key := range cfg.Models.Shown {
+		provider, id, _ := strings.Cut(key, ":")
+		roles["implementer"] = append(roles["implementer"], config.Role{Provider: provider, Model: id})
+	}
+	for provider, items := range consoleModelChoices(roles, c.listed, c.catalog) {
 		value[provider] = items
 	}
 	value["status"] = status
@@ -201,7 +206,7 @@ func (c *consoleControl) engineRefreshed(ctx context.Context, provider, before s
 	}
 }
 
-// queryModels is called with modelMu held, so a save and a list request share one catalog.
+// queryModels is called with modelMu held to serialize live list requests.
 func (c *consoleControl) queryModels(ctx context.Context, provider string) (consoleModelList, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -328,33 +333,14 @@ func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, o
 }
 
 func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) error {
-	c.modelMu.Lock()
-	defer c.modelMu.Unlock()
+	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return err
+	}
 	lists := consoleRoleLists(roles)
-	// Validate the whole request before any provider lookup can read credentials.
-	for _, role := range consoleRoleEntries(lists) {
-		switch role.Provider {
-		case "codex", "claude", "xai":
-		default:
-			return errors.New("role provider must be codex, claude, or xai")
-		}
-	}
-	attempted := map[string]bool{}
-	for _, role := range consoleRoleEntries(lists) {
-		c.mu.Lock()
-		_, fetched := c.catalogByProvider[role.Provider]
-		c.mu.Unlock()
-		if !fetched && !attempted[role.Provider] {
-			attempted[role.Provider] = true
-			_, _ = c.queryModels(ctx, role.Provider)
-		}
-	}
-	c.mu.Lock()
-	catalog := c.catalog
-	c.mu.Unlock()
 	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro"} {
 		for i, role := range lists[name] {
-			if _, _, err := config.ResolveContextTokens(name, role, catalog); err != nil {
+			if _, _, err := config.ResolveContextTokens(name, role, consoleSavedCatalog(cfg.Models, role.Provider)); err != nil {
 				return fmt.Errorf("roles.%s[%d]: %s의 context_tokens가 필요하다", name, i, role.Model)
 			}
 		}

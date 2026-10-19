@@ -23,13 +23,13 @@ run('globalThis').assistantNetwork=async(path,options={})=>{
  return {ok:reply.ok,status:reply.status,text:async()=>text,json:async()=>JSON.parse(text)};
 };
 run(`
- const assistantBaseFetch=fetch,assistantUnexpected=[];
+ const assistantBaseFetch=fetch,assistantUnexpected=[];let assistantSettingsReads=0;
  fetch=async(path,options={})=>{
   const url=new URL(path,location);
   if(url.pathname==='/api/assistant'||url.pathname.startsWith('/assistant/')||url.pathname.startsWith('/design/'))return assistantNetwork(url.pathname,options);
   if(options.method==='POST'){assistantUnexpected.push(url.pathname);throw new Error('unexpected assistant write '+url.pathname);}
-  if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({accounts:[],roles:{designer:[]},models:{},telegram:{},judge:{}})};
-  if(url.pathname==='/api/settings/models')return {ok:true,status:200,json:async()=>({models:[],status:{}})};
+  if(url.pathname==='/api/settings'){assistantSettingsReads++;return {ok:true,status:200,json:async()=>({accounts:[],roles:{designer:[]},models:{},telegram:{},judge:{}})};}
+  if(url.pathname==='/api/settings/models')throw new Error('assistant queried live models');
   return assistantBaseFetch(path,options);
  };
  const assistantStreams=[];
@@ -131,3 +131,6 @@ assert.deepEqual(calls.find(c=>c.path==='/design/stop').body,{chat,turn:streamTu
 assert.equal(run('location.pathname'),'/assistant');
 assert.equal(run('assistantUnexpected.length'),0,'assistant control reached the generic write dispatcher');
 console.log('PASS assistant DOM: actual design/controller/views, enabled nav, stream, attachment/queue/stop, run/MCP/file approval inputs and escape, scoped note refresh and dedup, allow/deny/always POST/result, blocked text, undo confirmation/cancel/POST/result');
+
+assert.equal(run('assistantSettingsReads'),1,'assistant refresh re-read settings');
+console.log('PASS assistant uses one saved settings read and zero live model-list reads');

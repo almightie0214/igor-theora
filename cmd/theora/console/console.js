@@ -3,7 +3,7 @@ import * as D from '/static/design.js';
 import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null,compareModels:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
@@ -1940,7 +1940,12 @@ function settingsPayload(kind) {
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
- return {shown:[...(state.settings.models_shown||[])]};
+ const shown=[...(state.settings.models_shown||[])],capabilities={};
+ for(const key of shown) {
+  const colon=key.indexOf(':'),m=state.settings.models[key.slice(0,colon)]?.find(m=>m.id===key.slice(colon+1));
+  if(m)capabilities[key]={context_tokens:m.context_tokens||0,reasoning_efforts:m.reasoning_efforts??null,service_tiers:m.service_tiers??null};
+ }
+ return {shown,capabilities};
 }
 function keepInvalidSettings(kind) {
  state.saveQueue.delete(kind);
@@ -2109,11 +2114,10 @@ async function compareDialog(opener) {
  $('compare-form').onsubmit=event=>{event.preventDefault();submitCompare(form);};
  dialog.showModal();loadCompareCandidates(form);
  try {
-  if(!state.compareModels)state.compareModels=get('/api/settings/models');
-  form.models=await state.compareModels;
+  form.models=(await get('/api/settings')).models;
   if(state.compareForm!==form)return;
   for(const arm of dialog.querySelectorAll('.compare-arm'))arm.querySelector('.model-menu').innerHTML=V.modelMenu('compare',arm.dataset.model,form.models);
- }catch(error){state.compareModels=null;if(!error.cancelled && state.compareForm===form)$('compare-error').textContent=error.message;}
+ }catch(error){if(!error.cancelled && state.compareForm===form)$('compare-error').textContent=error.message;}
 }
 async function loadCompareCandidates(form) {
  const serial=++form.serial, page=form.page, query=$('compare-search').value;

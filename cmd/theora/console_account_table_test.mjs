@@ -232,7 +232,7 @@ run(`
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
  const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
  const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[target('codex','retired')],maestro:[target('codex','sol')],briefer:[target('codex','sol')],designer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro',designer:'maestro'}};
- const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true},{id:'extra',context_tokens:100,listed:true},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true}],xai:[{id:'x',context_tokens:100,listed:true}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
+ const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true}],xai:[{id:'x',context_tokens:100,listed:true}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  settingsServer.models=modelCatalog;settingsServer.roles.reviewer[0].context_tokens=100;
  fetch=async(path,options={})=>{
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)});
@@ -294,7 +294,7 @@ entries('implementer')[0].querySelector('[data-move="delete"]').click();await sa
 let shown=$('shown-models');assert.ok(shown.parent.children.indexOf(shown)<shown.parent.children.findIndex(n=>n.matches('.role-grid')));
 shown.querySelector('.shown-toggle').click();assert.equal(shown.querySelector('.shown-menu').getAttribute('role'),'group');assert.equal(shown.querySelector('.shown-menu').getAttribute('aria-label'),'사용 모델');
 assert.equal(shown.querySelector('[data-shown="codex:sol"]').disabled,true);assert.match(shown.textContent,/목록을 받지 못함 · 설정값만/);
-let extra=shown.querySelector('[data-shown="codex:extra"]');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
+let extra=shown.querySelector('[data-shown="codex:extra"]');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.deepEqual(sent().at(-1).body.capabilities['codex:extra'],{context_tokens:100,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]});assert.equal(sent().at(-1).body.capabilities['xai:x'].reasoning_efforts,null);assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
 run(`modelCatalog.codex.push({id:'new-id',listed:true,context_tokens:100});modelCatalog.xai=[];modelCatalog.status.xai={ok:true};modelsHold=true;`);
 const refreshButton=$('shown-models').querySelector('[data-action="models-refresh"]');refreshButton.focus();refreshButton.click();await flush();
 assert.equal($('shown-models').querySelector('[data-action="models-refresh"]').disabled,true);assert.match($('shown-models').querySelector('[data-action="models-refresh"]').getAttribute('aria-label'),/갱신 중/);
@@ -371,3 +371,16 @@ const from=dragAccount.getBoundingClientRect(),to=row('claude-2').getBoundingCli
 run('settingsReadHold=false;settingsReadRelease()');await readingSettings;await flush();assert.equal(table(),beforeTable);assert.equal(run('state.settingsDirty'),true);
 dispatch('keydown',{target:dragAccount,key:'Escape'});await flush();assert.notEqual(table(),beforeTable);assert.equal(run('state.settingsDirty'),false);
 console.log('PASS settings behavior: account states/escape, chip matrix, lazy model reads, menus/ARIA, inheritance, fast/window/effort, shown refresh/focus, limits errors, keepalive and serialized autosave/conflict, role pointer drag/off, judge key/toggle/errors, serialized account order and deferred drag redraw');
+
+// Comparison candidates are the saved settings list, not a live provider query.
+Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){this.open=true;};
+run(`const compareFetch=fetch;fetch=async(path,options={})=>{
+ const url=new URL(path,location);
+ if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({models:{codex:[{id:'saved-only',listed:true}],claude:[],xai:[]}})};
+ if(url.pathname==='/api/compare/candidates')return {ok:true,status:200,json:async()=>({rows:[],total:0})};
+ return compareFetch(path,options);
+};`);
+const modelReads=run('modelsReads');await run('compareDialog()');await flush();
+for(const arm of document.querySelectorAll('.compare-arm'))assert.deepEqual(arm.querySelectorAll('[data-pick]').map(n=>n.dataset.pick),['codex:saved-only']);
+assert.equal(run('modelsReads'),modelReads);
+console.log('PASS shown saves capability metadata and comparison reads saved settings only');

@@ -4,19 +4,21 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 )
 
 func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {
 	var input struct {
-		Revision string   `json:"revision"`
-		Shown    []string `json:"shown"`
+		Revision string `json:"revision"`
+		config.Models
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	revision, err := config.SaveShownModels(filepath.Join(c.project, ".theora", "config", "theora.json"), input.Shown, input.Revision)
+	revision, err := config.SaveShownModels(filepath.Join(c.project, ".theora", "config", "theora.json"), input.Models, input.Revision)
 	code := 200
 	if err != nil {
 		code = 400
@@ -29,4 +31,33 @@ func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {
 		code = 500
 	}
 	return consoleRow{"revision": revision}, code, err
+}
+
+// Saved choices never depend on a live provider catalog or on configured roles.
+func consoleSavedModels(models config.Models) map[string][]consoleModelItem {
+	choices := map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}}
+	for _, key := range models.Shown {
+		provider, id, _ := strings.Cut(key, ":")
+		caps := models.Capabilities[key]
+		tiers := []codex.ServiceTier(nil)
+		if caps.ServiceTiers != nil {
+			tiers = []codex.ServiceTier{}
+		}
+		for _, tier := range caps.ServiceTiers {
+			tiers = append(tiers, codex.ServiceTier{ID: tier.ID, Name: tier.Name, Description: tier.Description})
+		}
+		choices[provider] = append(choices[provider], consoleModelItem{ID: id, Listed: true, ContextTokens: caps.ContextTokens, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: caps.ReasoningEfforts, ServiceTiers: tiers}})
+	}
+	return choices
+}
+
+func consoleSavedCatalog(models config.Models, provider string) map[string]int {
+	windows := map[string]int{}
+	for _, key := range models.Shown {
+		p, id, _ := strings.Cut(key, ":")
+		if p == provider {
+			windows[id] = models.Capabilities[key].ContextTokens
+		}
+	}
+	return windows
 }

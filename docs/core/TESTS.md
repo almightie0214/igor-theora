@@ -68,6 +68,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/config
 
+- ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
 - ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값을 적용하고 허용되지 않은 키·값을 일관되게 거부한다. — DESIGN §11
 - RoleConfiguration — 역할 목록은 명시값·상속·선택 역할 끄기를 구분하고 유효한 provider·모델·effort·tier만 실행 설정으로 만든다. — DESIGN §11.2·§12.1
 - ContextWindow — 입력 창은 명시 설정·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 명시 창 없이는 실행하지 않는다. — DESIGN §11.2
@@ -239,6 +240,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleGraph — 그래프는 직접 의존·파일 대기와 프로젝트 경계를 표시하고 비동기 결과가 최신 화면만 갱신하며 노드 조작은 원 Task 상세로 이어진다. — DESIGN §18.5
 - ConsoleExecution — Task·Goal·프로젝트 실행 조작은 실제 요청 대상의 pending·실패·종료 중 상태를 유지하고 행 열기·다른 출처 조작과 섞이지 않는다. — DESIGN §18.7
 - ConsoleSettings — 역할·사용 모델·계정 순서·limits 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. — DESIGN §18.9
+- SavedModelChoices — 설계·비서·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — Provider 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
 - ConsoleDesign — 설계 채팅은 첨부·선택·대기 입력·중단·steer·preview·판본별 리뷰와 등록 상태를 구별해 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20

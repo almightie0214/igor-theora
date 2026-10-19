@@ -103,7 +103,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const undoResults=new Map();
  const currentChat=()=>location.pathname===(assistant?'/assistant':'/design/'+chatID);
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
- let settings=null,models=null,modelsRequested=false,modelRound=0,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
+ let settings=null,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  // Serialize reads, writes and accepted-send edits so a late response cannot
  // overwrite a newer draft. Storage failures never change the live composer.
@@ -264,11 +264,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function draw(root,id,engine,valid,isAssistant=false) {
   const entering=!root.querySelector('.design-layout')||assistant!==isAssistant;
-  const [list,detail,config]=await Promise.all([isAssistant?{chats:[]}:get('/api/design'),isAssistant?get('/api/assistant'):id?get('/api/design/'+id):null,get('/api/settings')]);
+  const [list,detail,config]=await Promise.all([isAssistant?{chats:[]}:get('/api/design'),isAssistant?get('/api/assistant'):id?get('/api/design/'+id):null,entering?get('/api/settings'):null]);
   if(!valid())return;
   assistant=isAssistant;if(assistant)id=detail.chat.id;
   if(config)settings=config;
-  if(entering){models=null;modelsRequested=false;modelRound++;}
   const sameChat=chatID===id&&!entering;
   data=detail;
   if(assistant)for(const t of data.turns)t.undo_result=undoResults.get(t.id);
@@ -329,7 +328,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if($('design-new'))$('design-new').onclick=()=>navigate('/design');
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
-  if(editor){paintModels();loadModels();}
+  if(editor)paintModels();
   mountProgress(root,engine,valid);paintQueue(root);if(!assistant)mountChoice(root);else bindAssistant(root);
   for(const {node,top} of logTops)node.scrollTop=top;
   paintContext();
@@ -596,7 +595,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   return {provider:selected.slice(0,colon),model:selected.slice(colon+1),effort,service_tier:tier,context_tokens:contextTokens};
  }
  function modelCapability(m=currentModel()) {
-  const items=models||settings?.models;
+  const items=settings?.models;
   if(items?.status?.[m.provider]?.ok===false)return {};
   const found=items?.[m.provider]?.find(item=>item.id===m.model);
   return found?.capability_lookup_failed?{}:found||{};
@@ -614,7 +613,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const saved=Object.values(settings.roles).flat().find(r=>r.provider===provider&&r.model===model);
   const c=modelCapability({provider,model}),levels=modelLevels(c);
   const stored=saved||(previous.provider===provider&&previous.model===model?previous:{});
-  effort=stored.effort||(Array.isArray(c.reasoning_efforts)?previous.effort:'')||'';
+  effort=stored.effort||previous.effort||'';
   tier=stored.service_tier||(Array.isArray(c.service_tiers)?previous.service_tier:'')||'';
   // Admission owns the window rules for a new choice, not another role's window.
   contextTokens=0;
@@ -673,19 +672,13 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function paintModels() {
   const select=$('design-model');if(!select||!settings)return;
-  const configured=new Set(Object.values(settings.roles).flat().map(r=>r.provider+':'+r.model));
-  const shown=settings.models_shown||[],items=models||settings.models;
+  const items=settings.models;
   const first=settings.roles.designer?.[0];
   modelOptions=[{value:'',label:`기본 (${first?.model||'역할 미설정'})`}];
   for(const provider of ['codex','claude','xai']) {
    const names=new Set((items[provider]||[]).map(m=>m.id));
-   for(const r of Object.values(settings.roles).flat())if(r.provider===provider)names.add(r.model);
    if(selected.startsWith(provider+':'))names.add(selected.slice(provider.length+1));
-   for(const model of [...names].sort()) {
-    const key=provider+':'+model;
-    if(shown.length&&!shown.includes(key)&&!configured.has(key)&&key!==selected)continue;
-    modelOptions.push({value:key,label:provider+' / '+model});
-   }
+   for(const model of [...names].sort())modelOptions.push({value:provider+':'+model,label:provider+' / '+model});
   }
   select.value=selected;put(select,`<span>${V.esc(modelOptions.find(o=>o.value===selected)?.label||selected)}</span>${V.icons.down}`);
   if(!$('design-model-menu').hidden)paintModelList();
@@ -710,16 +703,6 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   button.title=reason;$('design-fast-state').textContent=on?'켜짐':'꺼짐';
   $('design-fast-note').textContent=reason+(m.service_tier&&m.service_tier!=='default'&&!on?` · 저장 선택 ${m.service_tier}${fast?' (Fast 아님)':''}`:'');
   $('design-model').designModel={...m,context_tokens:m.context_tokens||0};
- }
- async function loadModels() {
-  if(modelsRequested)return;modelsRequested=true;
-  const round=modelRound;
-  try {const fresh=await get('/api/settings/models');if(round!==modelRound)return;models=fresh;paintModels();}catch(error){
-   if(round!==modelRound)return;
-   if(error.cancelled){modelsRequested=false;return;}
-   models={...(models||settings.models),status:Object.fromEntries(['codex','claude','xai'].map(p=>[p,{ok:false}]))};
-   paintModels();fail(error);
-  }
  }
  function paintFiles() {changeReading(()=>{
   if(!$('design-files'))return;

@@ -1,0 +1,104 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/config"
+)
+
+func TestSavedModelChoices(t *testing.T) {
+	dir, _, c, h := writeConsole(t)
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		t.Error("saved choices queried provider")
+		return consoleModelList{}, nil
+	}
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	settings := designRead(t, h, "/api/settings")
+	body := `{"revision":"` + settings["revision"].(string) + `","shown":["codex:chosen","xai:unknown"],"capabilities":{"codex:chosen":{"context_tokens":1234,"reasoning_efforts":["high"],"service_tiers":[{"id":"priority","name":"Fast","description":"extra"}]},"codex:hidden":{"context_tokens":9000}}}`
+	designStatus(t, consolePost(h, "/settings/models", body), 200, "revision")
+	designStatus(t, consolePost(h, "/settings/models", body), 409, "")
+	cfg, err := config.Load(path)
+	if err != nil || len(cfg.Models.Capabilities) != 1 {
+		t.Fatal(cfg.Models, err)
+	}
+	var saved struct {
+		Models map[string][]consoleModelItem
+		Shown  []string `json:"models_shown"`
+	}
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &saved); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(saved.Models, consoleSavedModels(cfg.Models)) || !reflect.DeepEqual(saved.Shown, cfg.Models.Shown) {
+		t.Fatal(saved)
+	}
+	// Neither an old live list nor role membership can add candidates or change windows.
+	c.catalog = map[string]int{"chosen": 9999}
+	raw, code, err := c.designModel(context.Background(), config.Role{Provider: "codex", Model: "chosen", Effort: "high", ServiceTier: "priority"})
+	if code != 200 || err != nil || !strings.Contains(raw, `"context_tokens":1234`) {
+		t.Fatal(raw, code, err)
+	}
+	for _, role := range []config.Role{
+		{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
+		{Provider: "codex", Model: "hidden", Effort: "high"},
+		{Provider: "codex", Model: "chosen", Effort: "low"},
+		{Provider: "codex", Model: "chosen", Effort: "high", ServiceTier: "other"},
+		{Provider: "codex", Model: "chosen", Effort: "high", ContextTokens: 9999},
+		{Provider: "xai", Model: "unknown", Effort: "high"},
+	} {
+		if _, code, err := c.designModel(context.Background(), role); code != 400 || err == nil {
+			t.Fatal(role, code, err)
+		}
+	}
+	role, err := designRoleWindows(config.Role{Provider: "codex", Model: "chosen", Effort: "high"}, cfg.Models)
+	if err != nil || role.ContextTokens != 1234 {
+		t.Fatal(role, err)
+	}
+	for _, fields := range []string{`"shown":["bad:x"]`, `"shown":["codex:chosen"],"capabilities":{"codex:chosen":{"context_tokens":-1}}`, `"capabilities":{"codex:chosen":{"unknown":1}}`} {
+		revision := designRead(t, h, "/api/settings")["revision"].(string)
+		designStatus(t, consolePost(h, "/settings/models", `{"revision":"`+revision+`",`+fields+`}`), 400, "")
+	}
+	checkSavedCompareModels(t)
+}
+
+func checkSavedCompareModels(t *testing.T) {
+	dir, s, _ := compareFixture(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:second","codex:other"],"capabilities":{"codex:first":{"context_tokens":400000},"claude:second":{"context_tokens":200000},"codex:other":{"context_tokens":300000}}}}`)
+	c := &consoleControl{project: dir, models: func(context.Context, string, string) (consoleModelList, error) {
+		t.Error("comparison queried provider")
+		return consoleModelList{}, nil
+	}}
+	plan := comparePlanJSON("saved", "a", "b")
+	if _, code, err := c.compareAdd(context.Background(), plan, s); code != 200 || err != nil {
+		t.Fatal(code, err)
+	}
+	// Same model id under different providers must keep the smaller real window.
+	writeTestFile(t, path, `{"models":{"shown":["codex:first","claude:first","codex:other"],"capabilities":{"codex:first":{"context_tokens":100000},"claude:first":{"context_tokens":400000},"codex:other":{"context_tokens":300000}}}}`)
+	shared := strings.ReplaceAll(string(comparePlanJSON("shared", "a", "b")), `"second"`, `"first"`)
+	if _, code, err := c.compareAdd(context.Background(), []byte(shared), s); code != 200 || err != nil {
+		t.Fatal(code, err)
+	}
+	tasks, err := s.Tasks(context.Background(), "theora-compare-shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		var meta compareTaskMeta
+		if err := json.Unmarshal([]byte(task.Compare), &meta); err != nil {
+			t.Fatal(err)
+		}
+		if meta.Arm == "a" && meta.Role.ContextTokens != 100000 {
+			t.Fatal(meta)
+		}
+	}
+	// A fallback arm outside the saved list is rejected, even with an explicit window.
+	bad := strings.ReplaceAll(string(comparePlanJSON("outside", "a", "b")), `"second"`, `"outside"`)
+	if _, code, err := c.compareAdd(context.Background(), []byte(bad), s); code != 400 || err == nil {
+		t.Fatal(code, err)
+	}
+}

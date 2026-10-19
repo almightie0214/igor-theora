@@ -49,7 +49,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 `tools.run_allow`는 argv 접두 목록, run_timeout은 실행 제한이다. 셸 명령 문자열이 아니다. 허용 접두는 sandbox를 뜻하지 않으며 도구 경계는 §7.3·[§13](13-security.md)을 따른다.
 
-`models.shown`은 콘솔에 보일 `<provider>:<id>` 배열이다. 생략·빈 배열은 전부 표시, 모르는 provider 접두·빈 id는 오류다. 실행 모델 선택에는 영향이 없고 콘솔은 선택된 역할 모델을 함께 표시한다. 화면 동작은 [§18](18-console.md)을 따른다.
+`models.shown`은 콘솔에서 고를 `<provider>:<id>` 배열이며 생략·빈 배열은 후보 없음이다. 모르는 provider 접두·빈 id는 오류다. 선택 키 `models.capabilities`는 같은 이름을 키로 `context_tokens`(0/생략은 미확인, 음수 오류)·`reasoning_efforts`(문자열 배열)·`service_tiers`(id·name·description 문자열 객체 배열)를 저장한다. capability 생략·null은 미확인, 빈 배열은 확인된 지원 없음이다. 이름만 저장된 설정도 읽으며 능력을 추측하지 않는다. 저장은 shown 밖 능력을 버리고 이름과 능력을 한 번에 교체한다. 서버는 형식·provider를 검사할 뿐 저장 때 provider에 확인하지 않는다. 설계·비서·비교 후보와 입력 모델 검증은 이 저장 목록만 읽으며 역할 모델을 합치지 않는다. 역할 실행 설정은 바꾸지 않는다. 화면 동작은 [§18](18-console.md)을 따른다.
 
 최상위 `retro` 기본은 `{"every":"1d","at":"09:00"}`다. every는 off|12h|1d|3d|7d, at은 로컬 시각 HH:MM이다. 수동 회고는 빈도가 off여도 요청할 수 있다. 선택 roles.retro와 실행 조건은 §12를 따른다.
 
@@ -93,7 +93,7 @@ SaveRoles·SaveShownModels·SaveRetro는 같은 프로세스 mutex, 원본 바�
 
 SaveRoles는 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 default·context_tokens=0을 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier·0 창은 생략한다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown은 표시만 바꾼다. shared_paths는 다음 admission, assistant는 다음 턴이다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다.
 

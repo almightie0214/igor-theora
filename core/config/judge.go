@@ -39,7 +39,7 @@ func validateModelSettings(c Config) error {
 	if err := validateJudge(c.Judge); err != nil {
 		return err
 	}
-	return validateShownModels(c.Models.Shown)
+	return c.Models.validate()
 }
 
 func validateJudge(j *Judge) error {

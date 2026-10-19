@@ -669,10 +669,10 @@ export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=fals
   const note=!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음':'';
   return `<div class="shown-group"><strong>${providerName(provider)}</strong> <small title="${esc(status?.error||'')}">${note}</small><div>${items.map(m=>{
    const key=provider+':'+m.id, used=configured.has(key);
-   return `<label title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${!shown.length||shown.includes(key)||used?'checked':''} ${used?'disabled':''}>${esc(m.id)}${newModels.has(key)?'<span class="badge">새 모델</span>':''}</label>`;
+   return `<label title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${shown.includes(key)||used?'checked':''} ${used?'disabled':''}>${esc(m.id)}${newModels.has(key)?'<span class="badge">새 모델</span>':''}</label>`;
   }).join('')}</div></div>`;
  }).join('');
- return `<section class="settings-section shown-models" id="shown-models"><div class="row"><h2>사용 모델</h2>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다.</p><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length?shown.length+'개':'전부'} ${icons.down}</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden>${groups}</div></div><small class="save-status" data-save="models" role="status"></small></div><p class="model-error"></p></section>`;
+ return `<section class="settings-section shown-models" id="shown-models"><div class="row"><h2>사용 모델</h2>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다.</p><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length}개 ${icons.down}</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden>${groups}</div></div><small class="save-status" data-save="models" role="status"></small></div><p class="model-error"></p></section>`;
 }
 export function roleEntry(name,r,index,count,models,accounts,shown=[],configured=new Set()) {
  const value=r.provider?r.provider+':'+r.model:'', codex=r.provider==='codex', tokens=Number(r.context_tokens||0);
