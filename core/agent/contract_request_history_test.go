@@ -100,6 +100,7 @@ func checkCompactRequestsBuildsReferences(t *testing.T) {
 	second.Items = []codex.Item{packet, thought, out}
 	third := second
 	third.Instructions = CheckpointInstructions
+	third.OutputSchema = json.RawMessage(checkpointOutputSchema)
 	third.Tools = nil
 	third.Items = []codex.Item{{Kind: "message", Role: "user", Text: "# Checkpoint"}}
 	events := []EventRecord{

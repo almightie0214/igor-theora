@@ -37,7 +37,7 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 			}
 			normal, deltas := 0, 0
 			s.Provider = measuredProvider(func(req codex.Request) codex.Response {
-				if req.Instructions == CheckpointInstructions {
+				if CheckpointRequest(req) {
 					deltas++
 					if normal != 2 {
 						t.Fatalf("compaction after %d normal requests", normal)
