@@ -32,7 +32,7 @@ type attemptState struct {
 	reviewDispositions                        []agent.Disposition
 	feedback, gateOutput, question            string
 	runID                                     int64
-	stage, role                               string
+	stage                                     string
 	gateReport                                gate.Report
 	priorGate                                 *priorGate
 	result                                    any

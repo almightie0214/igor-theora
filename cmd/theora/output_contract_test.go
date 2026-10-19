@@ -119,40 +119,6 @@ func caseStatusHidesFinishedGoals(t *testing.T) {
 	checkStatusAllDone(t, s)
 }
 
-func caseStatusShowsConsult(t *testing.T) {
-	t.Parallel()
-	t.Run("destinations", statusConsultDestinations)
-	t.Run("consult limit", statusConsultLimit)
-	_, s := projectStore(t)
-	ref := seedTask(t, s)
-	consoleNeedsInput(t, s, ref, "Which?", 1)
-	origin := noticeDesignerEscalate(t, s)
-	id := startNoticeConsult(t, s, origin)
-	finishNoticeConsult(t, s, id)
-	for _, phase := range []string{"reply", "next running", "escalate"} {
-		if phase == "next running" {
-			seedRun(t, s, "maestro", 1)
-		}
-		if phase == "escalate" {
-			id := startNoticeConsult(t, s, origin)
-			if err := s.FinishRun(context.Background(), id, "succeeded", "", `{"action":"escalate","to":"human","reason":"환경 선택\n상세"}`, store.Usage{}, time.Now()); err != nil {
-				t.Fatal(err)
-			}
-		}
-		var out bytes.Buffer
-		if err := statusOutput(context.Background(), s, nil, &out); err != nil {
-			t.Fatal(err)
-		}
-		text := out.String()
-		if !strings.Contains(text, "MAESTRO\n") || strings.Count(text, "g/t  consult: 설계대로 경로 추가\n") != 1 || strings.Contains(text, "근거 §2") {
-			t.Fatal(phase, text)
-		}
-		if phase == "escalate" && (!strings.Contains(text, "g/t  consult: 환경 선택\n") || strings.Contains(text, "g/t  escalate:")) {
-			t.Fatal(text)
-		}
-	}
-}
-
 func caseUsageOutput(t *testing.T) {
 	t.Parallel()
 	dir, s := projectStore(t)
@@ -273,7 +239,7 @@ func checkStatusAllDone(t *testing.T, s *store.Store) {
 	}
 }
 
-func checkStatusConsultHandover(t *testing.T, s *store.Store, want bool, reason string) {
+func checkStatusHandover(t *testing.T, s *store.Store, want bool, reason string) {
 	ctx := context.Background()
 	task, err := s.Task(ctx, graph.TaskRef{GoalID: "g", ID: "t"})
 	if err != nil {
@@ -344,7 +310,7 @@ func checkStatusGoalView(t *testing.T, s *store.Store, dir string, all bool) {
 	}
 }
 
-func statusConsultDestinations(t *testing.T) {
+func statusMaestroDestinations(t *testing.T) {
 	for _, to := range []string{"designer", "human", ""} {
 		t.Run("to="+to, func(t *testing.T) {
 			_, s := projectStore(t)
@@ -355,22 +321,50 @@ func statusConsultDestinations(t *testing.T) {
 				result = `{"action":"escalate","reason":"Choose","to":"` + to + `"}`
 			}
 			finishConsoleMaestro(t, s, ref.ID, result)
-			checkStatusConsultHandover(t, s, to != "designer", "Choose")
+			checkStatusHandover(t, s, to != "designer", "Choose")
 		})
 	}
 }
 
-func statusConsultLimit(t *testing.T) {
-	_, s := projectStore(t)
+func caseHistoricalMaestro(t *testing.T) {
+	dir, s := projectStore(t)
 	ref := seedTask(t, s)
 	consoleNeedsInput(t, s, ref, "Which?", 1)
-	for i := 0; i < 2; i++ {
+	for _, result := range []string{`{"action":"reply","text":"설계대로 경로 추가\n근거 §2"}`, `{"action":"escalate","to":"human","reason":"환경 선택"}`} {
 		origin := noticeDesignerEscalate(t, s)
-		checkStatusConsultHandover(t, s, false, "Design choice")
 		id := startNoticeConsult(t, s, origin)
-		finishNoticeConsult(t, s, id)
-		checkStatusConsultHandover(t, s, false, "Design choice")
+		if err := s.FinishRun(t.Context(), id, "succeeded", "", result, store.Usage{}, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
+			t.Fatalf("historical inbox: %+v", rows)
+		}
+		notices, err := telegramCandidates(t.Context(), s, dir)
+		if err != nil || len(notices) != 0 {
+			t.Fatalf("historical Telegram: %+v %v", notices, err)
+		}
+		checkStatusHistory(t, s)
+		events, err := s.Events(t.Context(), id)
+		runs, runErr := s.Runs(t.Context(), ref, nil)
+		if err != nil || runErr != nil || len(events) != 1 || runs[len(runs)-1].Result != result {
+			t.Fatalf("history: %+v %+v %v %v", events, runs, err, runErr)
+		}
 	}
-	noticeDesignerEscalate(t, s)
-	checkStatusConsultHandover(t, s, true, "Design choice")
+	finishConsoleMaestro(t, s, ref.ID, `{"action":"escalate","to":"human","reason":"Current human choice"}`)
+	checkStatusHandover(t, s, true, "Current human choice")
+	if rows := consoleInboxOf(t, s, dir); len(rows) != 2 {
+		t.Fatalf("current inbox: %+v", rows)
+	}
+}
+
+func checkStatusHistory(t *testing.T, s *store.Store) {
+	for _, all := range []bool{false, true} {
+		var out bytes.Buffer
+		if err := statusOutputAll(t.Context(), s, nil, all, &out); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(out.String(), "consult:") || strings.Contains(out.String(), "환경 선택") || strings.Contains(out.String(), "설계대로 경로 추가") {
+			t.Fatal(out.String())
+		}
+	}
 }

@@ -36,7 +36,7 @@ func requestApproved(t *testing.T, f *fixture, argv []string) store.RunRequest {
 	if err != nil || len(requests) != 1 || requests[0].Result != nil || requests[0].Approval != nil {
 		t.Fatalf("requests: %+v %v", requests, err)
 	}
-	checkConsultHandover(t, f, true)
+	wantHanded(t, f, "t1", true)
 	for range 2 {
 		f.tick()
 	}

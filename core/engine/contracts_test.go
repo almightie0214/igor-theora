@@ -180,15 +180,8 @@ func TestMaestro(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"MaestroAnswersQuestion", caseMaestroAnswersQuestion},
 		{"MaestroRetryCap", caseMaestroRetryCap},
-	})
-}
-
-func TestDesignerConsult(t *testing.T) {
-	t.Parallel()
-	checkInputs(t, []contractInput{
-		{"MaestroConsultsDesigner", caseMaestroConsultsDesigner},
-		{"ConsultUnavailableHandsToHuman", caseConsultUnavailableHandsToHuman},
-		{"ConsultBudgetHandsToHuman", caseConsultBudgetHandsToHuman},
+		{"MaestroHandsToHuman", caseMaestroHandsToHuman},
+		{"MaestroHistoryOnly", caseMaestroHistoryOnly},
 	})
 }
 

@@ -144,7 +144,7 @@ func checkTheoraRulesInstructionOrder(t *testing.T) {
 
 func checkSharedToolsForRepositoryRoles(t *testing.T) {
 	t.Parallel()
-	for _, name := range []string{"implementer", "reviewer", "designer", "designer-consult"} {
+	for _, name := range []string{"implementer", "reviewer", "designer"} {
 		for _, mode := range []string{"theora", "other-target", "project"} {
 			t.Run(name+"/"+mode, func(t *testing.T) { sharedToolsRun(t, name, mode) })
 		}
@@ -154,7 +154,7 @@ func checkSharedToolsForRepositoryRoles(t *testing.T) {
 }
 
 func sharedToolsUnreadable(t *testing.T) {
-	for _, name := range []string{"implementer", "reviewer", "designer", "designer-consult"} {
+	for _, name := range []string{"implementer", "reviewer", "designer"} {
 		for _, issue := range []struct{ file, mode string }{
 			{"tools.md", "missing"}, {"tools.md", "directory"}, {"tools.md", "link"},
 			{"role", "missing"}, {"role", "directory"}, {"role", "link"},
@@ -168,10 +168,8 @@ func sharedToolsUnreadable(t *testing.T) {
 	}
 }
 
-func sharedToolsFailure(t *testing.T, name, source, relative, mode string) {
-	role := strings.TrimSuffix(name, "-consult")
+func sharedToolsFailure(t *testing.T, role, source, relative, mode string) {
 	s, p := skillRunSpec(t, role, response(roleEnd(role)))
-	s.Consult = name == "designer-consult"
 	if source == "project" {
 		s.ProjectContracts = t.TempDir()
 		putSkillText(t, filepath.Join(s.ProjectContracts, "roles", role, "agent.md"), s.Instructions)
@@ -219,10 +217,8 @@ func sharedToolsOtherRoles(t *testing.T) {
 	}
 }
 
-func sharedToolsRun(t *testing.T, name, mode string) {
-	role := strings.TrimSuffix(name, "-consult")
+func sharedToolsRun(t *testing.T, role, mode string) {
 	s, p := skillRunSpec(t, role, response(roleEnd(role)))
-	s.Consult = name == "designer-consult"
 	s.TheoraRules = mode != "other-target"
 	s.HarnessContract = filepath.Join(t.TempDir(), "AGENTS.md")
 	putSkillText(t, s.HarnessContract, "Harness marker")
@@ -257,9 +253,7 @@ func sharedToolsRun(t *testing.T, name, mode string) {
 		want += "\n\n# Theora repository rules\n\n" + rules
 	}
 	want += "\n\n# Tools\n\n" + bodies["tools.md"] + "\n\n" + bodies[filepath.Join(role, "tools.md")]
-	if !s.Consult {
-		want += "\n\n" + skillInstructions + "\n\n- check: Check marker"
-	}
+	want += "\n\n" + skillInstructions + "\n\n- check: Check marker"
 	got := p.requests[0].Instructions
 	if got != want || strings.Count(got, "# Tools\n") != 1 || strings.Contains(got, "Project tools") || strings.Contains(got, "Project shared tools") {
 		t.Fatalf("wrong assembly: %q", got)

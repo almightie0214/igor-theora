@@ -214,7 +214,6 @@ type Engine struct {
 	stageMu                 sync.Mutex // serializes attempt run transitions and switch commitment
 	maestro                 *backgroundJob
 	approved                *backgroundJob
-	consultOn               bool
 	brief                   *backgroundJob
 	designers               map[int64]*backgroundJob
 	retro                   *backgroundJob
@@ -282,7 +281,7 @@ func New(deps Deps) *Engine {
 	if deps.ApprovedCommand == nil {
 		deps.ApprovedCommand = gate.RunCommand
 	}
-	return &Engine{deps: deps, consultOn: consultOn, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
+	return &Engine{deps: deps, wake: make(chan struct{}, 1), curateDue: make(chan struct{}, 1), active: make(map[taskKey]*job), continued: make(map[taskKey]*attemptState),
 		ctl: control{mode: store.ControlRunning}, state: runState{BinaryRevision: deps.Revision(), Parent: deps.ParentState}}
 }
 

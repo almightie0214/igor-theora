@@ -106,9 +106,8 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 끝의 `MAESTRO` 절은 다음 내용을 쓰며 없으면 생략한다.
 - `run.state`에서 binary_revision·parent·rebuild·writer_pid·null·빈 object/array를 제외한 항목 한 줄씩 (§15.6).
 - Task별 최신 Maestro의 reply·escalate 첫 줄과, 최신 Maestro run의 마지막 event보다 뒤에 기록된 `limit reached`(events.seq 기준).
-- 상담 reply 결정은 다음 Maestro가 시작해도 `consult:` 줄로 남기고, 최신 상담 escalate도 consult로 구분한다.
 
-기본은 done·closed Task의 notice를 빼며 `--all`이면 포함한다. blocked이고 닫히지 않은 Task의 escalate는 `TaskHandedOver`일 때만 표시하고 answer는 항상 제외한다. running Task의 tell 답은 기본에도 남는다. 상세 넘김·상담 판정은 [§12](12-roles.md)다 (`cmd/theora/output.go`의 `statusConsults`, `statusNotices`).
+기본은 done·closed Task의 notice를 빼며 `--all`이면 포함한다. blocked이고 닫히지 않은 Task의 escalate는 `TaskHandedOver`일 때만 표시하고 answer는 항상 제외한다. running Task의 tell 답은 기본에도 남는다. 상세 사람 넘김 판정은 [§12](12-roles.md)다. `cmd/theora/output.go`의 `maestroOutput`이 store의 현재 notice를 읽고 `statusNotices`가 `TaskHandedOver`로 거른다. 저장된 상담 기록은 이력에서만 읽힌다.
 
 ### 10.6 로그와 events 변환
 

@@ -21,14 +21,6 @@ type MaestroResult struct {
 
 const maestroToolInstructions = "Use the provided JSON tools. Paths are relative to your worktree; never access .git or .theora. Only read_file, list_dir and search read files; there is no run or writing tool. add_goal, update_goal and request_run continue the run. After request_run, end with escalate explicitly to human. End with answer, grant_budget, retry, close_goal, reply or escalate; restart is available only in MaestroOnce mode. A rejected action returns a tool error and does not end the run."
 
-func escalateSchema(enabled bool) codex.ToolSpec {
-	destinations := []string{"human"}
-	if enabled {
-		destinations = append(destinations, "designer")
-	}
-	return toolSchema("escalate", "Explain what the destination must decide or do and end the run.", "reason", map[string]any{"reason": field("string"), "to": map[string]any{"type": "string", "enum": destinations}})
-}
-
 func (l *loop) maestroValues(call codex.Item, key string) (string, string, error) {
 	if call.Name != "escalate" {
 		value, err := parseMaestroArgument(call.Arguments, key, call.Name == "retry")
@@ -42,9 +34,6 @@ func (l *loop) maestroValues(call codex.Item, key string) (string, string, error
 		return "", "", err
 	}
 	to := "human"
-	if l.spec.ConsultEnabled && !l.spec.Consult {
-		to = "designer"
-	}
 	if args.To != nil {
 		to = ""
 		if err := json.Unmarshal(args.To, &to); err != nil {
@@ -54,7 +43,7 @@ func (l *loop) maestroValues(call codex.Item, key string) (string, string, error
 	if l.runRequested && (args.To == nil || to != "human") {
 		return "", "", errors.New("escalate must be to human after request_run")
 	}
-	if to != "human" && !(to == "designer" && l.spec.ConsultEnabled && !l.spec.Consult) {
+	if to != "human" {
 		return "", "", errors.New("invalid escalation destination")
 	}
 	if strings.TrimSpace(args.Reason) == "" {
@@ -70,7 +59,7 @@ func maestroSchemas() []codex.ToolSpec {
 		toolSchema("grant_budget", "Approve the recorded code-size overage of a line_budget blocked gate, or grant one more base token/time budget to a budget_exhausted blocked implement attempt, and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("close_goal", "Close this Goal with a reason and end the run.", "reason", map[string]any{"reason": field("string")}),
 		toolSchema("reply", "Reply to the human without changing state and end the run.", "text", map[string]any{"text": field("string")}),
-		escalateSchema(false),
+		toolSchema("escalate", "Explain what the human must decide or do and end the run.", "reason", map[string]any{"reason": field("string"), "to": map[string]any{"type": "string", "enum": []string{"human"}}}),
 		toolSchema("request_run", "Ask a human to approve one complete argv for execution in the blocked attempt worktree; continue, then escalate to human.", "argv reason", map[string]any{"argv": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 32}, "reason": field("string")}),
 		toolSchema("add_goal", "Register a Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
 		toolSchema("update_goal", "Update a registered Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
@@ -78,30 +67,11 @@ func maestroSchemas() []codex.ToolSpec {
 }
 
 func specTools(s Spec) []codex.ToolSpec {
-	role := s.Role
-	if s.Consult {
-		role = "maestro"
-	}
-	tools := toolSpecs(role, s.AcceptsChoices)
-	if s.Consult {
-		var selected []codex.ToolSpec
-		for _, tool := range tools {
-			switch tool.Name {
-			case "read_file", "list_dir", "search", "update_goal", "reply", "escalate":
-				selected = append(selected, tool)
-			}
-		}
-		tools = selected
-	}
-	for i := range tools {
-		if tools[i].Name == "escalate" {
-			tools[i] = escalateSchema(s.ConsultEnabled && !s.Consult)
-		}
-	}
-	if !s.Consult && s.Role == "maestro" && s.MaestroOnce {
+	tools := toolSpecs(s.Role, s.AcceptsChoices)
+	if s.Role == "maestro" && s.MaestroOnce {
 		tools = append(tools, toolSchema("restart", "Request that the parent restart its child and end the run.", "", map[string]any{}))
 	}
-	if !s.Consult && len(s.Skills) > 0 {
+	if len(s.Skills) > 0 {
 		tools = append(tools, skillSchema(s.Skills))
 	}
 	if s.MCP != nil {
@@ -111,13 +81,6 @@ func specTools(s Spec) []codex.ToolSpec {
 }
 
 func (l *loop) maestroCall(call codex.Item) (bool, string, error) {
-	if l.spec.Consult {
-		switch call.Name {
-		case "read_file", "list_dir", "search", "update_goal", "reply", "escalate":
-		default:
-			return false, "tool_error: not available in consult", nil
-		}
-	}
 	if call.Name == "request_run" {
 		return false, l.requestRun(call.Arguments), nil
 	}

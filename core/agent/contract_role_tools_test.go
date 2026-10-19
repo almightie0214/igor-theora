@@ -30,7 +30,9 @@ func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 	t.Parallel()
 	for _, tc := range []struct{ name, args string }{
 		{"answer", `{}`}, {"answer", `{"text":null}`}, {"answer", `{"text":42}`}, {"reply", `{"text":" "}`},
-		{"escalate", `{"reason":"ok","extra":true}`}, {"retry", `{"text":"bad"}`},
+		{"escalate", `{"reason":"ok","extra":true}`},
+		{"escalate", `{"reason":"design","to":"designer"}`}, {"escalate", `{"reason":"bad","to":null}`},
+		{"escalate", `{"reason":"bad","to":42}`}, {"escalate", `{"reason":"bad","to":""}`}, {"retry", `{"text":"bad"}`},
 		{"add_goal", `{"goal":[]}`}, {"add_goal", `{"goal":null}`}, {"update_goal", `{"goal":"bad"}`},
 		{"retry", `null`}, {"retry", `[]`}, {"retry", `{} {}`},
 		{"request_run", `{"argv":[42],"reason":"check"}`}, {"request_run", `{"argv":["go"],"reason":"check","extra":true}`},
@@ -40,11 +42,11 @@ func checkMaestroInvalidArgumentsAndToolBoundary(t *testing.T) {
 		{"submit", `{"summary":"bad","tests_run":[]}`}, {"ask_user", `{"question":"bad"}`},
 	} {
 		t.Run(tc.name+tc.args, func(t *testing.T) {
-			s, p := testSpec(t, response(call(tc.name, tc.args)), response(call("reply", `{"text":"done"}`)))
+			s, p := testSpec(t, response(call(tc.name, tc.args)), response(call("escalate", `{"reason":"done"}`)))
 			a := &recordedActions{}
 			s.Role, s.Actions = "maestro", a
 			r, err := Run(context.Background(), s)
-			if err != nil || r.Kind != "reply" || len(a.calls) != 0 {
+			if err != nil || r.Kind != "escalate" || r.Maestro.To != "human" || len(a.calls) != 0 {
 				t.Fatalf("result=%+v actions=%+v err=%v", r, a, err)
 			}
 			out := p.requests[1].Items[len(p.requests[1].Items)-1].Output

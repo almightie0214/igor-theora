@@ -137,10 +137,6 @@ func maestroOutput(ctx context.Context, s *store.Store, args []string, all bool,
 	if err != nil {
 		return err
 	}
-	notices, err = statusConsults(ctx, s, notices, goal)
-	if err != nil {
-		return err
-	}
 	notices, err = statusNotices(ctx, s, notices, all)
 	if err != nil {
 		return err
@@ -168,45 +164,8 @@ func maestroOutput(ctx context.Context, s *store.Store, args []string, all bool,
 	return err
 }
 
-func statusConsults(ctx context.Context, s *store.Store, notices []store.MaestroNotice, goal string) ([]store.MaestroNotice, error) {
-	decisions, err := s.ConsultDecisions(ctx, goal)
-	if err != nil {
-		return nil, err
-	}
-	seen := map[int64]bool{}
-	for _, decision := range decisions {
-		seen[decision.RunID] = true
-	}
-	for i := range notices {
-		n := &notices[i]
-		if seen[n.RunID] {
-			n.Action = "" // The durable decision below replaces the latest reply.
-			continue
-		}
-		if n.Action != "escalate" {
-			continue
-		}
-		events, err := s.Events(ctx, n.RunID)
-		if err != nil {
-			return nil, err
-		}
-		for _, event := range events {
-			var note struct {
-				Trigger struct{ Kind string } `json:"maestro_trigger"`
-			}
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Trigger.Kind == "consult" {
-				n.Action = "consult"
-			}
-		}
-	}
-	for _, decision := range decisions {
-		notices = append(notices, store.MaestroNotice{Task: decision.Task, RunID: decision.RunID, Text: decision.Text, At: decision.At, Action: "consult"})
-	}
-	return notices, nil
-}
-
 func statusNotices(ctx context.Context, s *store.Store, notices []store.MaestroNotice, all bool) ([]store.MaestroNotice, error) {
-	// Maestro answers belong to the inbox and Telegram; consultation decisions also appear here.
+	// Maestro answers belong to the inbox and Telegram.
 	visible := notices[:0]
 	for _, notice := range notices {
 		task, err := s.Task(ctx, notice.Task)

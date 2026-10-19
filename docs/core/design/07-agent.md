@@ -60,9 +60,8 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. `needs_input`으로 끝낸다. |
 | `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·reraises?를 담는다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`. 엔진 action 성공 뒤 종료한다. |
-| `reply`·`escalate` | maestro·designer 상담 | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 상담은 human으로만 escalate한다. |
+| `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 객체. 검증·저장 결과를 돌려주며 비종료다. |
-| `update_goal` | designer 상담 | `goal` 객체. 비종료이며 성공을 확인한 뒤 reply/escalate한다. |
 | `request_run` | maestro | `argv`, `reason`. 비종료. 요청 형식·사람 승인·실행은 §12.4. |
 | `restart` | 부모의 일회 maestro | `reason`. `MaestroOnce`에서만 제공하는 종료 tool이다(§15). |
 | `task`·`log`·`usage`·`tell` | briefer | `ref`, log의 `limit?`(기본 30·최대 100), usage의 `goal?`, tell의 `text`. 조회 또는 원문 지시 전달이며 비종료다. |

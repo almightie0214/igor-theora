@@ -458,9 +458,6 @@ func (l *loop) acceptTerminal(ctx context.Context, call codex.Item) (bool, strin
 }
 
 func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, string, error) {
-	if l.spec.Consult {
-		return l.maestroCall(call)
-	}
 	switch l.spec.Role {
 	case "maestro":
 		return l.maestroCall(call)

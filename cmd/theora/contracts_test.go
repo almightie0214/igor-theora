@@ -206,7 +206,8 @@ func TestSettingsReload(t *testing.T) {
 func TestStatusOutput(t *testing.T) {
 	t.Run("statusGitCases", statusGitCases)
 	t.Run("StatusHidesFinishedGoals", caseStatusHidesFinishedGoals)
-	t.Run("StatusShowsConsult", caseStatusShowsConsult)
+	t.Run("MaestroDestinations", statusMaestroDestinations)
+	t.Run("HistoricalMaestro", caseHistoricalMaestro)
 }
 
 func TestTaskCommands(t *testing.T) {
