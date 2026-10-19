@@ -49,25 +49,39 @@ func checkEncodeMessagesRequest(t *testing.T) {
 		},
 		Tools: []codex.ToolSpec{{Name: "read_file", Description: "Read a file", Parameters: json.RawMessage(`{"type":"object","properties":{"path":{"type":"string"}},"required":["path"],"additionalProperties":false}`)}},
 	}
-	for _, effort := range []string{"high", ""} {
-		t.Run("effort="+effort, func(t *testing.T) {
-			req.Effort = effort
+	schema := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["open_findings"],"properties":{"open_findings":{"type":["array","null"],"items":{"type":"string"}}}}`)
+	format := `{"type":"json_schema","schema":` + string(schema) + `}`
+	for _, tc := range []struct {
+		name   string
+		effort string
+		schema json.RawMessage
+		output string
+	}{
+		{"effort", "high", nil, `{"effort":"high"}`},
+		{"neither", "", nil, ""},
+		{"effort and schema", "high", schema, `{"effort":"high","format":` + format + `}`},
+		{"schema", "", schema, `{"format":` + format + `}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req.Effort, req.OutputSchema = tc.effort, tc.schema
 			got, err := Options(nil).Encode(req)
 			if err != nil {
 				t.Fatal(err)
 			}
 			want := jsonValue(t, golden).(map[string]any)
-			if effort == "" {
+			if tc.output == "" {
 				delete(want, "output_config")
+			} else {
+				want["output_config"] = jsonValue(t, []byte(tc.output))
 			}
 			if !reflect.DeepEqual(jsonValue(t, got), want) {
-				t.Fatalf("request differs from golden (effort=%q):\n%s", effort, got)
+				t.Fatalf("request differs from golden (effort=%q, schema=%t):\n%s", tc.effort, len(tc.schema) > 0, got)
 			}
 		})
 	}
 	t.Run("empty instructions", func(t *testing.T) {
 		req.Instructions = ""
-		req.Effort = "high"
+		req.Effort, req.OutputSchema = "high", nil
 		got, err := Options(nil).Encode(req)
 		if err != nil {
 			t.Fatal(err)
