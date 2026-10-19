@@ -234,7 +234,14 @@ export const stageNames={implement:'구현',review:'검토',gate:'Gate',merge:'�
 export const executionNames={unselected:'미선택',waiting:'실행 대기',paused:'일시정지',active:'실행 중',stopping:'일시정지 중'};
 export const statusName=value=>statusNames[value]||value;
 export const roleName=value=>roleNames[value]||value;
-export const progressValues=['일시정지 중',...Object.values(stageNames),'실행 중','단계 대기','멈춤','일시정지','막힘','Goal 종료됨','파일 대기','선행 대기','실행 대기','시작 대기','없음'];
+export const taskStatuses=['running','paused','blocked','pending','done','closed'];
+export function progressGroups(values) {
+ const flow=['prepare','implement','capture','gate','review','merge','goal_review'].map(stage=>stageNames[stage]);
+ const stopped=['일시정지 중','일시정지','멈춤','막힘','Goal 종료됨'], wait=['파일 대기','선행 대기','실행 대기','시작 대기','없음'];
+ const fixed=[...flow,'실행 중','단계 대기',...stopped,...wait];
+ const extra=[...new Set(values)].filter(value=>!fixed.includes(value)).sort((a,b)=>a.localeCompare(b,'ko'));
+ return [['실행',[...flow,...extra,'실행 중','단계 대기']],['멈춤',stopped],['대기',wait]];
+}
 export const stageName=value=>stageNames[value]||value;
 export const executionName=value=>executionNames[value]||value;
 export const progress=(total,done)=>`전체 ${total} / 완료 ${done}`;

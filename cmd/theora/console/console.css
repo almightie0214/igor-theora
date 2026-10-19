@@ -721,6 +721,9 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .column-menu [role=option]:hover,.column-menu [role=option].active{background:var(--bg-hover)}
 .column-menu [role=option] [data-user]{flex:1;overflow-wrap:anywhere}
 .column-check{display:inline-flex;flex:none;width:16px;height:16px;border:1px solid var(--line-strong);border-radius:var(--r-sm)}
+.column-menu [role=option].zero,.column-menu [role=option].zero small{color:var(--muted)}
+.column-group{padding:4px 8px;font-size:var(--fs-xs);font-weight:500;color:var(--text-sub)}
+.column-menu [role=listbox]:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 .column-menu small{color:var(--text-sub);font-variant-numeric:tabular-nums}
 .column-menu>button{width:100%;margin-top:4px}
 .column-sort{border:0;background:transparent;padding:0;height:28px;font-weight:inherit;max-width:100%}

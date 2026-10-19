@@ -57,8 +57,13 @@ export function tableHead(screen,order={}) {
  const saved=readWidths(screen);
  return '<tr>'+screens[screen].map(key=>columnHead(key,screen,saved,order)).join('')+'</tr>';
 }
-export function columnFilter(options,selected,esc,check) {
- return options.map(([key,label,count],i)=>`<div id="column-option-${i}" role="option" data-column-value="${esc(key)}" aria-selected="${selected.has(key)}"><span class="column-check" aria-hidden="true">${selected.has(key)?check:''}</span><span data-user>${esc(label)}</span><small>${count}</small></div>`).join('');
+export function columnMenu(label,searchable) {
+ return (searchable?`<input role="combobox" aria-label="${label} 필터 값 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options">`:'')+`<div id="column-options" role="listbox" aria-label="${label} 필터 값" aria-multiselectable="true"${searchable?'':' tabindex="0"'}></div><button data-column-clear>지우기</button>`;
+}
+export function columnFilter(options,selected,esc,check,groups=[]) {
+ const items=new Map(options.map(([key,label,count],i)=>[key,`<div id="column-option-${i}" class="${count?'':'zero'}" role="option" data-column-value="${esc(key)}" aria-selected="${selected.has(key)}"><span class="column-check" aria-hidden="true">${selected.has(key)?check:''}</span><span data-user>${esc(label)}</span><small>${count}</small></div>`]));
+ if(!groups.length)return [...items.values()].join('');
+ return groups.map(([name,values])=>`<div role="group" aria-label="${esc(name)}"><div class="column-group" role="presentation">${esc(name)}</div>${values.map(key=>items.get(key)).join('')}</div>`).join('');
 }
 export function tableFrame(screen, id, rows='', order={}) {
  const ids=screens[screen], saved=readWidths(screen);

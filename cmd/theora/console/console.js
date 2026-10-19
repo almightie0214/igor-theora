@@ -797,8 +797,12 @@ const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({id:t.goal,seq:t
 const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>values.size);
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
 function compareTasks(a,b) {
- const {sort,dir}=boardOrder(), rank=['running','paused','blocked','pending','done','closed'];
- const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?rank.indexOf(V.taskStatus(a))-rank.indexOf(V.taskStatus(b)):sort==='stage'?V.progressValues.indexOf(boardProgress(a))-V.progressValues.indexOf(boardProgress(b)):a.seq-b.seq;
+ const {sort,dir}=boardOrder();
+ let n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
+ if(sort==='stage') {
+  const left=boardProgress(a), right=boardProgress(b), order=V.progressGroups([left,right]).flatMap(([,values])=>values);
+  n=order.indexOf(left)-order.indexOf(right);
+ }
  return (dir==='asc'?n:-n)||a.seq-b.seq;
 }
 function paintBoardHead() {
@@ -836,22 +840,25 @@ function paintColumnFilter() {
   const key=columnValue(t,menu.column), item=options.get(key)||[key,columnLabel(t,menu.column,key),0];item[2]++;options.set(key,item);
  }
  for(const [key,label] of selected)if(!options.has(key))options.set(key,[key,label,0]);
- menu.options=[...options.values()].filter(([,label])=>label.toLowerCase().includes(menu.input.value.toLowerCase()));
- menu.list.innerHTML=T.columnFilter(menu.options,selected,V.esc,V.icons.check);
+ const groups=menu.column==='stage'?V.progressGroups([...options.keys()]):[];
+ const fixed=menu.column==='stage'?groups.flatMap(([,values])=>values):menu.column==='status'?V.taskStatuses:null;
+ menu.options=fixed?fixed.map(key=>options.get(key)||[key,menu.column==='status'?V.statusName(key):key==='없음'?'(없음)':key,0]):[...options.values()].filter(([,label])=>label.toLowerCase().includes(menu.input.value.toLowerCase()));
+ menu.list.innerHTML=T.columnFilter(menu.options,selected,V.esc,V.icons.check,groups);
  menu.index=Math.min(menu.index,menu.options.length-1);
- const active=menu.list.children[menu.index];
- if(active){active.classList.add('active');menu.input.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
- else menu.input.removeAttribute('aria-activedescendant');
+ const active=menu.list.querySelectorAll('[role="option"]')[menu.index];
+ if(active){active.classList.add('active');menu.focus.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
+ else menu.focus.removeAttribute('aria-activedescendant');
 }
 function openColumnFilter(button) {
  const column=button.dataset.columnFilter, same=state.columnMenu?.column===column;
  closeColumnFilter();if(same)return;
  const root=document.createElement('div');root.className='column-menu';root.setAttribute('popover','manual');
- root.innerHTML=`<input role="combobox" aria-label="${T.columns[button.dataset.columnFilter].label} 필터 값 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="column-options"><div id="column-options" role="listbox" aria-label="필터 값" aria-multiselectable="true"></div><button data-column-clear>지우기</button>`;
+ root.innerHTML=T.columnMenu(T.columns[column].label,column==='goal');
  document.body.append(root);
  const rect=button.getBoundingClientRect();root.style.left=Math.max(8,Math.min(rect.left,window.innerWidth-288))+'px';root.style.top=rect.bottom+'px';
- state.columnMenu={root,column,input:root.querySelector('input'),list:root.querySelector('[role="listbox"]'),options:[],index:-1};
- root.showPopover();paintColumnFilter();state.columnMenu.input.focus();button.setAttribute('aria-expanded','true');
+ const input=root.querySelector('input'), list=root.querySelector('[role="listbox"]');
+ state.columnMenu={root,column,input,list,focus:input||list,options:[],index:input?-1:0};
+ root.showPopover();paintColumnFilter();state.columnMenu.focus.focus();button.setAttribute('aria-expanded','true');
 }
 function toggleColumnValue(key) {
  const menu=state.columnMenu, selected=boardOrder().filters[menu.column], option=menu.options.find(([value])=>value===key);
@@ -2338,8 +2345,8 @@ document.addEventListener('click',event=>{
  const column=event.target.closest?.('[data-column-filter]');
  if(column){openColumnFilter(column);return;}
  const option=event.target.closest?.('[data-column-value]');
- if(option){toggleColumnValue(option.dataset.columnValue);state.columnMenu.input.focus();return;}
- if(event.target.closest?.('[data-column-clear]')){boardOrder().filters[state.columnMenu.column].clear();board();state.columnMenu.input.focus();return;}
+ if(option){toggleColumnValue(option.dataset.columnValue);state.columnMenu.focus.focus();return;}
+ if(event.target.closest?.('[data-column-clear]')){boardOrder().filters[state.columnMenu.column].clear();board();state.columnMenu.focus.focus();return;}
  if(state.columnMenu && !state.columnMenu.root.contains(event.target))closeColumnFilter();
  const copy=event.target.closest?.('.source-copy');
  if(copy){event.preventDefault();const text=copy.parentElement?.querySelector('.source-text')?.textContent||'';navigator.clipboard?.writeText(text).catch(fail);return;}
@@ -2388,8 +2395,8 @@ document.addEventListener('click',event=>{
 document.addEventListener('keydown',event=>{
  const menu=state.columnMenu;
  if(menu && event.key==='Escape'){event.preventDefault();closeColumnFilter();return;}
- if(menu && event.target===menu.input && ['ArrowDown','ArrowUp','Enter',' '].includes(event.key)) {
-  if(event.key===' ' && menu.index<0)return;
+ if(menu && event.target===menu.focus && ['ArrowDown','ArrowUp','Enter',' '].includes(event.key)) {
+  if(menu.input && event.key===' ' && menu.index<0)return;
   event.preventDefault();
   if(event.key==='ArrowDown'||event.key==='ArrowUp'){menu.index=Math.max(0,Math.min(menu.options.length-1,menu.index+(event.key==='ArrowDown'?1:-1)));paintColumnFilter();}
   else if(menu.options[menu.index])toggleColumnValue(menu.options[menu.index][0]);
