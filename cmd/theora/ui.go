@@ -54,15 +54,14 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'")
-		if r.Host != local && r.Host != named {
+		tailnet := strings.HasSuffix(r.Host, ".ts.net")
+		if r.Header.Get("Tailscale-Funnel-Request") != "" || r.Host != local && r.Host != named && !tailnet {
 			uiRequestError(w, r, "forbidden host", http.StatusForbidden)
 			return
 		}
-		if r.Method == http.MethodPost {
-			if origins, present := r.Header["Origin"]; present && (len(origins) != 1 || origins[0] != "http://"+local && origins[0] != "http://"+named) {
-				uiRequestError(w, r, "forbidden origin", http.StatusForbidden)
-				return
-			}
+		if r.Method == http.MethodPost && !uiOriginAllowed(r, local, named, tailnet) {
+			uiRequestError(w, r, "forbidden origin", http.StatusForbidden)
+			return
 		}
 		method := uiMethod(r.URL.Path)
 		if !uiAllows(method, r.Method) {
@@ -92,6 +91,14 @@ func uiHandlerControl(s *store.Store, project, address, wakeAt string, signals *
 		}
 		uiRead(w, r, s, project)
 	})
+}
+
+func uiOriginAllowed(r *http.Request, local, named string, tailnet bool) bool {
+	origins, present := r.Header["Origin"]
+	if !present {
+		return true
+	}
+	return len(origins) == 1 && (origins[0] == "http://"+local || origins[0] == "http://"+named || tailnet && origins[0] == "https://"+r.Host)
 }
 
 func uiRequestError(w http.ResponseWriter, r *http.Request, message string, status int) {

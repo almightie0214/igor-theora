@@ -70,6 +70,26 @@ func caseUIRejectsForeignHost(t *testing.T) {
 			})
 		}
 	}
+	for _, tc := range []struct {
+		host, funnel string
+		code         int
+		body         string
+	}{
+		{"pc.tailnet.ts.net", "", http.StatusOK, consoleIndex(t, dir)},
+		{"pc.tailnet.ts.net:7470", "", http.StatusForbidden, "forbidden host\n"},
+		{"localhost:7470", "?1", http.StatusForbidden, "forbidden host\n"},
+	} {
+		req := httptest.NewRequest("GET", "http://127.0.0.1:7470/", nil)
+		req.Host = tc.host
+		if tc.funnel != "" {
+			req.Header.Set("Tailscale-Funnel-Request", tc.funnel)
+		}
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		if resp.Code != tc.code || resp.Body.String() != tc.body {
+			t.Fatalf("Host %q Funnel %q: %d %q; want %d %q", tc.host, tc.funnel, resp.Code, resp.Body.String(), tc.code, tc.body)
+		}
+	}
 }
 
 func caseUIRejectsForeignOrigin(t *testing.T) {
@@ -93,6 +113,23 @@ func caseUIRejectsForeignOrigin(t *testing.T) {
 				t.Fatalf("Origin %q: %d %q; want %d", origin, resp.Code, resp.Body.String(), code)
 			}
 		})
+	}
+	handler := uiHandler(s, dir, "127.0.0.1:18321", testWakeAddress(t))
+	for _, tc := range []struct {
+		origin string
+		code   int
+	}{
+		{"https://pc.tailnet.ts.net", 200},
+		{"http://pc.tailnet.ts.net", 403},
+	} {
+		req := httptest.NewRequest("POST", "http://pc.tailnet.ts.net/goal/close", strings.NewReader("goal=g&reason=local"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", tc.origin)
+		resp := httptest.NewRecorder()
+		handler.ServeHTTP(resp, req)
+		if resp.Code != tc.code {
+			t.Fatalf("Origin %q: %d %q; want %d", tc.origin, resp.Code, resp.Body.String(), tc.code)
+		}
 	}
 }
 
