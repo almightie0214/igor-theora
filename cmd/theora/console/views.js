@@ -594,7 +594,7 @@ export function doneTable(data,open=new Set(),order={sort:'completed',dir:'desc'
   const key=g.project+'/'+g.goal, expanded=open.has(key);
   return `<tr class="group done-goal" data-done-goal="${esc(key)}" tabindex="0" role="button" aria-expanded="${expanded}"><td data-col="goal">${chevron(!expanded)}${goalCell(g)}</td><td data-col="id" class="mono muted"></td><td data-col="task">완료 ${g.count}개</td><td data-col="attempt" class="mono">${g.attempts}</td><td data-col="commit">—</td><td data-col="completed" title="${esc(stamp(g.completed_at))}">${timeTag(g.completed_at)}</td></tr>`+(expanded?g.rows.map(row).join(''):'');
  }).join(''):data.rows.map(row).join('');
- return `${count?tableFrame('done','',rows,{...order,arrow:icons.down}):empty(filtered?'일치하는 Task가 없습니다.':'완료한 Task가 없습니다.',filtered?'filter':'')}<div class="pager"><button class="small-label" id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total} ${grouped?'Goal':'Task'}</span><button class="small-label" id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
+ return `${tableFrame('done','',rows,{...order,arrow:icons.down,filterIcon:icons.filter})}${count?'':empty(filtered?'일치하는 Task가 없습니다.':'완료한 Task가 없습니다.',filtered?'filter':'')}<div class="pager"><button class="small-label" id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total} ${grouped?'Goal':'Task'}</span><button class="small-label" id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];

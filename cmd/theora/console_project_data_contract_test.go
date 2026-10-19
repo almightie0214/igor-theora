@@ -106,6 +106,7 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 		Rows    []consoleRow
 		Total   int
 		Partial bool
+		Options []consoleRow `json:"goal_options"`
 	}
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks&q=closed"), &done)
 	if done.Total != 2 || len(done.Rows) != 2 || done.Partial {
@@ -114,6 +115,30 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 	for _, row := range done.Rows {
 		if row["closed"] != true || row["attempt"] != float64(1) || row["merged_commit"] != "commit" {
 			t.Fatal(row)
+		}
+	}
+	if len(done.Options) != 2 || done.Options[0]["count"] != float64(1) || done.Options[0]["label"] != filepath.Base(a)+" · G-6 | Same Goal" {
+		t.Fatal("search-scoped Goal options", done.Options)
+	}
+	source := done.Rows[0]["project"].(string)
+	for _, tc := range []struct {
+		query          string
+		total, options int
+	}{
+		{"goal=" + source + "/g&goal=" + source + "/closed", 2, 4},
+		{"goal=" + source + "/closed&goal=" + source + "/closed", 1, 4},
+		{"goal=" + source + "/closed&q=finished", 0, 2},
+		{"goal=" + source + "/gone", 0, 4},
+		{"goal=" + source + "/g&project=" + source, 1, 2},
+	} {
+		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks&"+tc.query), &done)
+		if !reflect.DeepEqual([]int{done.Total, len(done.Rows), len(done.Options)}, []int{tc.total, tc.total, tc.options}) {
+			t.Fatalf("Goal selection %s: %+v", tc.query, done)
+		}
+		for _, row := range done.Rows {
+			if row["project"] != source {
+				t.Fatal("same Goal ID crossed sources", row)
+			}
 		}
 	}
 }
@@ -189,6 +214,38 @@ func checkProjectPartialDone(t *testing.T, a string, sa *store.Store) {
 	if !done.Partial || done.Total != 4 || len(done.Rows) != 4 {
 		t.Fatal(done)
 	}
+	source, all := done.Rows[0]["project"].(string), []consoleRow{}
+	for i := 0; i < 115; i++ {
+		goal, seq := fmt.Sprintf("g%02d", i), i+1
+		if i >= 60 {
+			goal, seq = "bulk", 61
+		}
+		all = append(all, consoleRow{"project": source, "project_name": "Source", "goal": goal, "goal_title": "Title", "goal_seq": seq, "seq": i + 1, "title": "Task", "attempt": 1, "updated_at": "2026-01-01T00:00:00Z"})
+	}
+	for _, tc := range []struct {
+		view               string
+		page, total, count int
+		selected           []string
+	}{
+		{"tasks", 2, 55, 5, []string{source + "/bulk"}},
+		{"goals", 1, 2, 2, []string{source + "/bulk", source + "/g59"}},
+		{"goals", 2, 61, 11, nil},
+	} {
+		page := consoleProjectDonePage(consoleProjectData{Done: all}, url.Values{"view": {tc.view}, "page": {fmt.Sprint(tc.page)}, "sort": {"goal"}, "goal": tc.selected})
+		items := page["rows"].([]consoleRow)
+		if tc.view == "goals" {
+			items = page["groups"].([]consoleRow)
+		}
+		options := page["goal_options"].([]consoleRow)
+		if !reflect.DeepEqual([]any{page["total"], len(items), len(options), options[60]["count"]}, []any{tc.total, tc.count, 61, 55}) {
+			t.Fatalf("filter before sort/page, global options: %+v", page)
+		}
+		if tc.view == "goals" && len(tc.selected) > 0 {
+			if !reflect.DeepEqual([]any{items[0]["goal"], items[1]["count"], len(items[1]["rows"].([]consoleRow))}, []any{"g59", 55, 55}) {
+				t.Fatal("Goal selection lost whole groups or numeric order", items)
+			}
+		}
+	}
 }
 
 func checkProjectProjectionFailure(t *testing.T, a, b string, sa *store.Store) {
@@ -215,6 +272,9 @@ func checkProjectQueryErrors(t *testing.T, a, b string, sa *store.Store) {
 		"/api/project-board?project=" + url.QueryEscape(b),
 		"/api/project-board?q=a&q=b", "/api/project-board?other=x", "/api/project-board?page=1",
 		"/api/project-done?page=0", "/api/project-done?page=x", "/api/project-done?sort=bad",
+		"/api/project-board?goal=source/g", "/api/project-done?goal=", "/api/project-done?goal=g",
+		"/api/project-done?goal=/g", "/api/project-done?goal=source/", "/api/project-done?goal=source/g/x",
+		"/api/project-done?goal=source/g&goal=bad", "/api/project-done?q=a&q=b",
 		"/api/project-done?project=unknown", "/api/projects?project=a&project=b",
 		"/api/project-board?q=%zz", "/api/project-done?page=9999999999999999999999999",
 	} {

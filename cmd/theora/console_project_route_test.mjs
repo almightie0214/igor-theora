@@ -144,12 +144,15 @@ function donePage(url) {
   if(sort==='completed')n=Date.parse(grouped?a.completed_at:a.updated_at)-Date.parse(grouped?b.completed_at:b.updated_at);
   return (dir==='asc'?n:-n)||stable(a,b);
  };
- const matched=doneRows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,t.id,t.title,t.spec].join(' ').toLowerCase().includes(q)).sort(compare);
+ const searched=doneRows.filter(t=>(!project||t.project===project)&&[t.project_name,t.goal,t.goal_title,t.id,t.title,t.spec].join(' ').toLowerCase().includes(q));
+ const goal_options=[];
+ for(const t of searched){const value=V.goalKey(t);let option=goal_options.find(o=>o.value===value);if(!option){option={value,label:t.project_name+' · '+V.goalLabel({seq:t.goal_seq,id:t.goal,title:t.goal_title},true),count:0};goal_options.push(option);}option.count++;}
+ const selected=url.searchParams.getAll('goal'),matched=searched.filter(t=>!selected.length||selected.includes(V.goalKey(t))).sort(compare);
  const groups=[];
  if(view==='goals')for(const t of matched){let g=groups.find(g=>g.project===t.project&&g.goal===t.goal);if(!g){g={project:t.project,project_name:t.project_name,goal:t.goal,goal_seq:t.goal_seq,goal_title:t.goal_title,closed:t.closed,count:0,attempts:0,completed_at:t.updated_at,rows:[]};groups.push(g);}g.rows.push(t);g.count++;g.attempts+=t.attempt;if(Date.parse(t.updated_at)>Date.parse(g.completed_at))g.completed_at=t.updated_at;}
  groups.sort((a,b)=>compare(a,b,true));
  const page=Number(url.searchParams.get('page')||1),items=view==='goals'?groups:matched;
- return {projects,counts:counts(),view,rows:view==='tasks'?items.slice((page-1)*50,page*50):[],groups:view==='goals'?items.slice((page-1)*50,page*50):[],total:items.length,page};
+ return {projects,counts:counts(),view,rows:view==='tasks'?items.slice((page-1)*50,page*50):[],groups:view==='goals'?items.slice((page-1)*50,page*50):[],total:items.length,page,goal_options};
 }
 const response=data=>({ok:true,status:200,json:async()=>structuredClone(data),text:async()=>typeof data==='string'?data:JSON.stringify(data)});
 async function fetch(path,options={}){
@@ -494,6 +497,56 @@ async function checkDoneViews() {
  const el=document.querySelector('[data-size="goal"]');el.getBoundingClientRect=()=>({width:240});el.setPointerCapture=()=>{};el.hasPointerCapture=()=>false;
  dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await push();assert.equal(run('state.tablePending'),true);
  dispatch('pointerup',{target:el,pointerId:1,clientX:0});await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
+ // Goal options come from the entire searched set, independent of the page and this filter.
+ await move('/done?q=keep&view=tasks&page=2');
+ assert.equal(document.querySelectorAll('[data-column-filter]').length,1);
+ dispatch('pointerdown',{target:document.querySelector('[data-column-filter="goal"]'),button:0});
+ document.querySelector('[data-column-filter="goal"]').click();
+ let input=document.querySelector('.column-menu input');assert.equal(document.activeElement,input);
+ assert.equal(input.getAttribute('role'),'combobox');assert.equal(input.getAttribute('aria-autocomplete'),'list');
+ assert.equal(document.querySelector('.column-menu [role="listbox"]').getAttribute('aria-multiselectable'),'true');
+ assert.equal(run('state.columnMenu.options.length'),4);
+ assert.equal(document.querySelector('[data-column-value="B/g"] small').textContent,'55');
+ input.value='bEtA';dispatch('input',{target:input});assert.equal(run('state.columnMenu.options.length'),2);
+ keypress('ArrowDown',input);keypress('Enter',input);await flush();
+ assert.equal(run('state.page'),1);assert.equal(run('state.browse.total'),55);assert.equal(keys().length,50);
+ assert.ok(keys().every(k=>k.startsWith('B/g/')));assert.equal(document.activeElement,input);
+ assert.equal(document.querySelector('[data-column-filter]').getAttribute('aria-expanded'),'true');
+ assert.match(document.querySelector('[data-column-filter]').getAttribute('aria-label'),/1개 선택/);
+ assert.equal(document.querySelector('[data-column-filter]').getAttribute('aria-pressed'),'true');
+ assert.deepEqual(new URL(requests.at(-1),location).searchParams.getAll('goal'),['B/g']);assert.equal(location.searchParams.has('goal'),false);
+ input.value='Alpha';dispatch('input',{target:input});keypress('ArrowDown',input);keypress(' ',input);await flush();
+ assert.equal(run('state.browse.total'),110);assert.match(document.querySelector('[data-column-filter]').getAttribute('aria-label'),/2개 선택/);
+ assert.deepEqual(new URL(requests.at(-1),location).searchParams.getAll('goal'),['B/g','A/g']);
+ keypress('Escape',input);assert.equal(document.querySelector('.column-menu'),null);assert.equal(document.activeElement,document.querySelector('[data-column-filter]'));
+ $('next').onclick();await flush();assert.equal(run('state.page'),2);assert.equal(run('state.browse.total'),110);
+ sort('goal').click();await flush();assert.equal(run('state.page'),1);assert.equal(keys()[0],'A/g/t00');
+ document.querySelector('.done-table tr[data-task]').click();await flush();$('close-detail').onclick();await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),2);
+ document.querySelector('[data-done-view="goals"]').click();await flush();assert.equal(groups().length,2);assert.equal(run('state.browse.total'),2);
+ document.querySelector('[data-column-filter]').click();input=document.querySelector('.column-menu input');
+ assert.equal(document.querySelector('[data-column-value="A/g"] small').textContent,'55');
+ const removed=doneRows.filter(t=>t.project==='B'&&t.goal==='g');doneRows=doneRows.filter(t=>!removed.includes(t));
+ await tick();assert.equal(document.activeElement,input);assert.equal(groups().length,1);
+ assert.equal(document.querySelector('[data-column-value="B/g"]').getAttribute('aria-selected'),'true');
+ assert.equal(document.querySelector('[data-column-value="B/g"] small').textContent,'0');
+ assert.equal(document.querySelector('[data-column-value="B/g"]').classList.contains('zero'),true);
+ document.querySelector('[data-column-clear]').click();await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),0);assert.equal(groups().length,3);
+ assert.equal(document.querySelector('[data-column-filter]').getAttribute('aria-pressed'),'false');
+ document.body.click();assert.equal(document.querySelector('.column-menu'),null);assert.equal(document.activeElement,document.querySelector('[data-column-filter]'));
+ doneRows.push(...removed);
+ document.querySelector('[data-column-filter]').click();document.querySelector('[data-column-value="A/g"]').click();await flush();
+ document.querySelector('[data-done-view="tasks"]').click();await flush();assert.equal(run('state.browse.total'),55);
+ $('search').value='no match';$('search').oninput();await flush();assert.ok($('content').textContent.includes('일치하는 Task가 없습니다.'));
+ document.querySelector('[data-column-filter]').click();assert.equal(document.querySelector('[data-column-value="A/g"] small').textContent,'0');
+ keypress('Escape',document.activeElement);assert.equal(document.activeElement,document.querySelector('[data-column-filter]'));
+ document.querySelector('[data-clear-filter]').click();await flush();assert.equal(run('state.query'),'');assert.equal(run('state.tableOrders.done.filters.goal.size'),0);assert.equal(run('state.browse.total'),226);
+ document.querySelector('[data-column-filter]').click();document.querySelector('[data-column-value="B/g"]').click();await flush();
+ $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),0);
+ assert.equal(run('state.doneSort'),'completed');assert.equal(run('state.doneDir'),'desc');
+ document.querySelector('[data-column-filter]').click();document.querySelector('[data-column-value="B/g"]').click();await flush();
+ boot(location.href+'&goal=B%2Fg&sort=goal&dir=asc');await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),0);assert.equal(run('state.doneSort'),'completed');assert.equal(location.searchParams.has('goal'),false);
+ assert.ok([...storage.keys()].every(key=>!/(sort|filter)/i.test(key)));
+ console.log('PASS done Goal filter: whole-set counts, case-insensitive narrowing, multiple source/Goal keys, keyboard/mouse/clear/Esc/outside, empty results, page reset, memory across page/sort/view/detail/SSE, missing selected values and reset on scope/reload; API only, no URL/storage');
  // Direct detail URLs restore list fields but never read obsolete sort/dir; selected off-page Goals are not injected.
  for(const view of ['tasks','goals']) {
   const path='/done?project=A&q=keep&view='+view+'&page=2';

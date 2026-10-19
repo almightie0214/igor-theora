@@ -45,7 +45,7 @@ function sizeHandle(id,value) {
  return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
 const sortColumns={board:['id','task','goal','stage'],goals:['id','task','status'],done:['goal','task','attempt','completed']};
-const filterColumns={board:['goal','stage'],goals:['status'],done:[]};
+const filterColumns={board:['goal','stage'],goals:['status'],done:['goal']};
 function columnHead(key,screen,saved,order) {
  const sortable=sortColumns[screen].includes(key), active=order.sort===key, count=order.filters?.[key]?.size||0;
  const label=sortable?`<button class="column-sort" data-sort="${key}">${columns[key].label}${active?`<span class="chevron ${order.dir==='asc'?'up':''}">${order.arrow||''}</span>`:''}</button>`:columns[key].label;

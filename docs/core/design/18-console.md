@@ -155,7 +155,7 @@ Markdown은 전체를 escape한 뒤 지원 문법만 태그로 바꾸며 본문�
 
 작업 이력의 열은 `Goal / ID / 제목 / 시도 / Commit / 완료`다. 필터·검색으로 비었으면 `필터 지우기`를 보이지만, 작업 이력 자체가 비었거나 불러오는 중·불러오기 실패·로그 없음·비교 후보 불러오는 중에는 다음 동작이 없으므로 링크를 붙이지 않는다. 기본 보기는 Goal별 접힘이고 Task별 보기로 바꿀 수 있다. 필터·검색은 전체 완료 집합에 먼저 적용하고 정렬한 뒤 페이지를 나눈다. Goal별은 프로젝트/Goal 묶음 50개, Task별은 Task 50개가 한 페이지다. 그룹 안 Task는 최근 완료순이다. Goal 요약은 개수·시도 합·가장 최근 완료 시각을 보이며 Goal과 Task 정렬을 섞어 부분 그룹을 만들지 않는다.
 
-Goal·제목·시도·완료 머리는 정렬 가능하고 활성 머리를 다시 누르면 방향을 뒤집는다. Goal/Task는 기본 오름차순, 시도/완료는 기본 내림차순이며 동률은 출처·Goal·Task 키로 안정화한다. 보기·검색·출처·정렬을 바꾸면 1페이지로 간다. 접힘·스크롤·페이지와 상세 닫기 문맥은 URL 및 출처별 상태로 지킨다. 정렬은 API 요청에만 싣고 주소창 URL의 `sort`·`dir`은 읽지도 쓰지도 않는다. 정렬은 페이지 메모리로 SSE 갱신·보기 전환·상세 열고 닫기·페이지 이동 동안 지키며 새로고침·프로젝트 선택 변경에는 완료 내림차순으로 돌아간다. 브라우저의 `view=done` 주소는 Task별로 해석하지만 API view는 `goals|tasks`만 받는다. 완료 시각은 `updated_at`을 사용하고 닫힌 Goal의 done Task도 포함한다.
+Goal·제목·시도·완료 머리는 정렬 가능하고 활성 머리를 다시 누르면 방향을 뒤집는다. Goal/Task는 기본 오름차순, 시도/완료는 기본 내림차순이며 동률은 출처·Goal·Task 키로 안정화한다. 보기·검색·출처·정렬을 바꾸면 1페이지로 간다. 접힘·스크롤·페이지와 상세 닫기 문맥은 URL 및 출처별 상태로 지킨다. Goal 머리의 필터 버튼은 입력으로 좁히는 다중 선택 목록을 열며, 출처/Goal 키로 구분한 값·표시 이름·완료 Task 개수를 보여 준다. 서버는 프로젝트 선택·검색을 적용한 전체 완료 집합에서 `goal_options`를 계산하고, 선택한 Goal들을 OR로 거른 뒤 정렬·페이지를 적용한다. 따라서 옵션 개수는 현재 페이지나 Goal 필터에 제한되지 않는다. 선택한 값이 사라져도 목록에는 체크된 개수 0 옵션으로 남는다. Goal 필터를 바꾸면 1페이지로 가고, 빈 결과의 `필터 지우기`는 검색과 열 필터를 함께 지운다. 정렬·Goal 필터는 API 요청에만 싣고 주소창 URL의 `sort`·`dir`·`goal`은 읽지도 쓰지도 않는다. 정렬·Goal 필터는 페이지 메모리로 SSE 갱신·보기 전환·상세 열고 닫기·페이지 이동 동안 지키며 새로고침·프로젝트 선택 변경에는 완료 내림차순·필터 없음으로 돌아간다. 브라우저의 `view=done` 주소는 Task별로 해석하지만 API view는 `goals|tasks`만 받는다. 완료 시각은 `updated_at`을 사용하고 닫힌 Goal의 done Task도 포함한다.
 
 #### 프로젝트와 사용량
 
@@ -232,7 +232,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 모델 후보�
 | `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
 | `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts. |
 | `/api/project-board` | 출처별 `goals,tasks,goal_tasks,graph_sources,counts,execution`과 부분 결과 정보. 브라우저는 SSE 행으로 보드를 구성한다. |
-| `/api/project-done` | `projects,execution,partial,registry_error,counts,view,rows,groups,total,page`. 18.8의 합산·정렬·페이지 계약. |
+| `/api/project-done` | 입력 `project,q,view,sort,dir,page`와 반복 가능한 `goal`(비어 있지 않은 출처/Goal 키, 사라진 값도 허용). 출력 `projects,execution,partial,registry_error,counts,view,rows,groups,total,page,goal_options`. `goal_options`는 Goal 필터·페이지 적용 전 검색된 전체 완료 집합의 `{value,label,count}` 목록이며 count는 완료 Task 수다. 18.8의 합산·정렬·페이지 계약. |
 | `/api/done` | 시작 프로젝트 완료 행·페이지 조회. |
 | `/api/task/<goal>/<task>[?project=…]` | Task 행, spec·brief·touches·before/after·related·runs·merged_commit·execution_control·execution_before. related는 seq·title·status를 포함한다. |
 | `/api/goal/<goal>[?project=…]` | Goal id·title·seq·summary·spec/design·issue·status·tasks·execution. |

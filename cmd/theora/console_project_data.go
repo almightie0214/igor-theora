@@ -55,9 +55,9 @@ func consoleProjectAPI(r *http.Request, project string) (any, error, int) {
 }
 
 func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
-	allowed := map[string]bool{"project": true, "q": true, "page": done, "sort": done, "view": done, "dir": done}
+	allowed := map[string]bool{"project": true, "q": true, "page": done, "sort": done, "view": done, "dir": done, "goal": done}
 	for key, values := range query {
-		if len(values) != 1 || !allowed[key] {
+		if !allowed[key] || key != "goal" && len(values) != 1 {
 			return nil, consoleInvalid("unknown or repeated project query argument")
 		}
 	}
@@ -72,6 +72,12 @@ func consoleProjectQuery(query url.Values, done bool) (url.Values, error) {
 		}
 	}
 
+	for _, value := range query["goal"] {
+		source, goal, _ := strings.Cut(value, "/")
+		if source == "" || goal == "" || strings.Contains(goal, "/") {
+			return nil, consoleInvalid("goal must be a source/Goal key")
+		}
+	}
 	return query, nil
 }
 
@@ -193,7 +199,7 @@ func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
 			dir = "desc"
 		}
 	}
-	rows := d.Done
+	rows, options := consoleProjectDoneFilter(d.Done, query["goal"])
 	sort.Slice(rows, func(i, j int) bool {
 		return consoleProjectDoneLess(rows[i], rows[j], order, dir, false, view == "tasks")
 	})
@@ -217,7 +223,26 @@ func consoleProjectDonePage(d consoleProjectData, query url.Values) consoleRow {
 	} else {
 		rows = items
 	}
-	return consoleRow{"projects": d.Projects, "execution": d.Execution, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "view": view, "rows": rows, "groups": groups, "total": total, "page": page}
+	return consoleRow{"projects": d.Projects, "execution": d.Execution, "partial": d.Partial, "registry_error": d.RegistryError, "counts": d.Counts, "view": view, "rows": rows, "groups": groups, "total": total, "page": page, "goal_options": options}
+}
+
+func consoleProjectDoneFilter(all []consoleRow, selected []string) ([]consoleRow, []consoleRow) {
+	rows, options := []consoleRow{}, []consoleRow{}
+	byGoal := map[string]consoleRow{}
+	for _, row := range all {
+		key := row["project"].(string) + "/" + row["goal"].(string)
+		option := byGoal[key]
+		if option == nil {
+			option = consoleRow{"value": key, "label": fmt.Sprintf("%s · G-%v | %s", row["project_name"], row["goal_seq"], row["goal_title"]), "count": 0}
+			byGoal[key] = option
+			options = append(options, option)
+		}
+		option["count"] = option["count"].(int) + 1
+		if len(selected) == 0 || slices.Contains(selected, key) {
+			rows = append(rows, row)
+		}
+	}
+	return rows, options
 }
 
 func consoleProjectDoneGroups(rows []consoleRow) []consoleRow {
