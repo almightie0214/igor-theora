@@ -1,7 +1,13 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
+	"reflect"
 	"testing"
+	"time"
+
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
 func TestAccountProfiles(t *testing.T) {
@@ -55,6 +61,7 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignRegisterLocks", caseConsoleDesignRegisterLocks)
 	t.Run("ConsoleDesignStop", caseConsoleDesignStop)
 	t.Run("ConsoleDesignDecision", caseConsoleDesignDecision)
+	t.Run("StreamProjection", caseStreamProjection)
 }
 
 func TestConsoleEngine(t *testing.T) {
@@ -247,4 +254,44 @@ func TestUsageOutput(t *testing.T) {
 	t.Run("UsageOutput", caseUsageOutput)
 	t.Run("RetroMetricsCommand", caseRetroMetricsCommand)
 	t.Run("RetroAttemptsCommand", caseRetroAttemptsCommand)
+}
+
+func caseStreamProjection(t *testing.T) {
+	_, s, _, _ := writeConsole(t)
+	ctx, at := context.Background(), time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "stream"}, at)
+	designOK(t, err)
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
+	designOK(t, err)
+	_, err = s.ClaimDesignQueue(ctx, chat, turn, 0, run, at)
+	designOK(t, err)
+	for _, kind := range []string{"tool_call", "tool_result"} {
+		designOK(t, s.AppendEvent(ctx, run, kind, `{"call_id":"call","name":"read_file","arguments":"private","output":"private"}`, at))
+	}
+	for _, event := range []store.DesignStreamEvent{
+		{Request: 1, Attempt: 1, Item: 0, Kind: "commentary", Op: "begin"},
+		{Request: 1, Attempt: 1, Item: 0, Kind: "commentary", Op: "append", Text: "first"},
+		{Request: 1, Attempt: 1, Item: 0, Kind: "commentary", Op: "end"},
+		{Request: 2, Attempt: 1, Item: 0, Kind: "commentary", Op: "begin"},
+		{Request: 2, Attempt: 1, Item: 0, Kind: "commentary", Op: "append", Text: "discard"},
+		{Request: 2, Attempt: 1, Item: 0, Kind: "commentary", Op: "reset"},
+		{Request: 2, Attempt: 2, Item: 0, Kind: "commentary", Op: "begin"},
+		{Request: 2, Attempt: 2, Item: 0, Kind: "commentary", Op: "append", Text: "second"},
+	} {
+		data, err := json.Marshal(map[string]any{"design_stream": event})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(ctx, run, "note", string(data), at))
+	}
+	items, cursor, err := designStreamProjection(ctx, s, designStreamAddress{chat: chat, turn: turn, run: run})
+	designOK(t, err)
+	var texts []string
+	for _, item := range items {
+		if item.Kind != "commentary" {
+			t.Fatal("non-text projection", items)
+		}
+		texts = append(texts, item.Text)
+	}
+	if !reflect.DeepEqual(texts, []string{"first", "second"}) || items[0].Op != "end" || cursor != items[1].Seq {
+		t.Fatal(items, cursor)
+	}
 }

@@ -33,7 +33,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DirectionNotices — implementer의 성공한 범위 밖 쓰기·테스트 삭제에만 run당 규칙별 한 번 알리고 이를 finding이나 쓰기 거부로 취급하지 않는다. — DESIGN §7.8
 - RoleTools — reviewer·Maestro·briefer·designer·curator·retro는 각 역할에 허용된 tool과 종료 동작만 사용할 수 있다. — DESIGN §7.3·§12
 - DesignerReply — 설계 답변은 유효한 결정 카드·초안 행동·등록 제안만 내고 사용자 선택이나 카드 답을 등록 권한으로 오해하지 않는다. — DESIGN §12·§20.5
-- DesignStream — 설계 응답 preview는 유효한 답변 텍스트만 제한 크기로 전달하고 실패한 HTTP 시도의 조각을 다음 시도에 남기지 않는다. — DESIGN §7.2·§20.8·§8.2
+- DesignStream — 설계 응답 preview는 유효한 답변 텍스트와 생각 요약만 제한 크기로 전달하고 실패한 HTTP 시도의 조각을 다음 시도에 남기지 않는다. — DESIGN §7.2·§20.8·§8.2
 - DesignSteer — 설계 중 steer를 관측하면 실행 중 호출의 결과까지만 남기고 나머지 배치를 실행·재전송하지 않는다. — DESIGN §20.7
 - AssistantPolicy — PC 비서의 파일·실행·MCP·메모리 행동은 정책상 승인과 되돌림 경계를 지키고 비밀을 메모리에 넣지 않는다. — DESIGN §12
 - MCPSession — MCP는 허용된 연결·tool만 노출하고 전송·표시 오류에서 자격을 감추며 세션 출력을 제한한다. — DESIGN §7.3·§12
@@ -52,7 +52,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ClaudeAuthentication — OAuth와 API 키는 각자의 헤더·갱신·거부 규칙을 지키고 실행 중 바뀐 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1
 - ClaudeQuota — 성공·거부 응답과 조회의 한도·크레딧을 읽고 모델 전용 창을 계정 전체 한도로 오인하지 않는다. — DESIGN §8.5
 - ClaudeModels — 모델 목록에서 각 id의 알려진 창을 반환하고 모르는 창을 지어내지 않는다. — DESIGN §8.3
-- ClaudeStream — 끊긴 Messages 스트림은 부분 결과를 버려 같은 요청으로 재시도하며 preview에는 비공개 블록을 내보내지 않고 observer 실패·취소를 전파한다. — DESIGN §8.2
+- ClaudeStream — 끊긴 Messages 스트림은 부분 결과를 버려 같은 요청으로 재시도하며 preview에는 서명·redacted 블록을 내보내지 않고 생각 요약만 summary로 보내며 observer 실패·취소를 전파한다. — DESIGN §8.2
 
 ## core/codex
 

@@ -21,7 +21,7 @@ type designStream struct {
 }
 
 type designStreamItem struct {
-	index                         int
+	index, part                   int
 	kind, raw, text               string
 	sent                          int
 	begun, invalid, capped, ended bool
@@ -43,7 +43,7 @@ func (l *loop) designObserver(req *codex.Request) error {
 	if l.spec.Role != "designer" && l.spec.Role != "assistant" {
 		return nil
 	}
-	if err := l.stream.close(); err != nil {
+	if err := l.stream.close(false); err != nil {
 		return err
 	}
 	l.designRequests++
@@ -70,14 +70,14 @@ func (s *designStream) observe(event codex.StreamEvent) error {
 	}
 	switch event.Op {
 	case "begin":
-		if err := s.close(); err != nil {
+		if err := s.close(true); err != nil {
 			return err
 		}
 		s.attempt++
 		s.target = event.Target
 		s.items, s.order, s.reply = make(map[int]*designStreamItem), nil, nil
 	case "invalidate":
-		return s.close()
+		return s.close(true)
 	case "append":
 		return s.append(event)
 	}
@@ -95,9 +95,14 @@ func (s *designStream) append(event codex.StreamEvent) error {
 	}
 	s.lastItem = event.Item
 	kind := "commentary"
-	if event.Kind == "arguments" && event.Name == "reply" {
+	switch event.Kind {
+	case "text", "summary":
+	case "arguments":
+		if event.Name != "reply" {
+			return nil
+		}
 		kind = "reply"
-	} else if event.Kind != "text" {
+	default:
 		return nil
 	}
 	item := s.items[event.Item]
@@ -105,7 +110,7 @@ func (s *designStream) append(event codex.StreamEvent) error {
 		if kind == "reply" && s.reply != nil {
 			return nil // only the first terminal candidate in this attempt
 		}
-		item = &designStreamItem{index: event.Item, kind: kind}
+		item = &designStreamItem{index: event.Item, part: event.Part, kind: kind}
 		s.items[event.Item] = item
 		s.order = append(s.order, event.Item)
 		if kind == "reply" {
@@ -115,11 +120,11 @@ func (s *designStream) append(event codex.StreamEvent) error {
 	if item.invalid || item.ended || item.kind != kind {
 		return nil
 	}
-	return s.publish(item, event.Text)
+	return s.publish(item, event)
 }
 
-func (s *designStream) publish(item *designStreamItem, fragment string) error {
-	text, ok, capped := item.preview(fragment)
+func (s *designStream) publish(item *designStreamItem, event codex.StreamEvent) error {
+	text, ok, capped := item.preview(event)
 	if !ok {
 		return s.reset(item)
 	}
@@ -142,11 +147,17 @@ func (s *designStream) publish(item *designStreamItem, fragment string) error {
 	return nil
 }
 
-func (item *designStreamItem) preview(fragment string) (string, bool, bool) {
+func (item *designStreamItem) preview(event codex.StreamEvent) (string, bool, bool) {
 	if item.kind == "commentary" && item.capped {
 		return item.text, true, true
 	}
-	item.raw += fragment
+	if event.Kind == "summary" && item.part != event.Part {
+		item.part = event.Part
+		if item.raw != "" {
+			event.Text = "\n\n" + event.Text
+		}
+	}
+	item.raw += event.Text
 	if item.kind == "reply" {
 		p := readReplyPrefix(item.raw)
 		return p.text, !p.bad, p.capped
@@ -207,7 +218,7 @@ func (s *designStream) finish(invalid bool) error {
 		return nil
 	}
 	if invalid {
-		return s.close()
+		return s.close(true)
 	}
 	if err := s.flush(); err != nil {
 		return err
@@ -224,8 +235,8 @@ func (s *designStream) finish(invalid bool) error {
 	return s.err
 }
 
-// close is used at retry, validation failure, direction change and run exit.
-func (s *designStream) close() error {
+// close retains ended commentary at request/run boundaries, unless invalid.
+func (s *designStream) close(invalid bool) error {
 	if s == nil {
 		return nil
 	}
@@ -233,7 +244,11 @@ func (s *designStream) close() error {
 		return err
 	}
 	for _, index := range s.order {
-		if err := s.reset(s.items[index]); err != nil {
+		item := s.items[index]
+		if !invalid && item.ended && item.kind == "commentary" {
+			continue
+		}
+		if err := s.reset(item); err != nil {
 			return err
 		}
 	}

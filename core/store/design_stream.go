@@ -21,8 +21,6 @@ type DesignStreamEvent struct {
 	Text      string `json:"text,omitempty"`
 	Provider  string `json:"provider,omitempty"`
 	Model     string `json:"model,omitempty"`
-	CallID    string `json:"call_id,omitempty"`
-	Name      string `json:"name,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
 }
 
@@ -69,7 +67,6 @@ func (s *Store) ReadDesignStream(ctx context.Context, chat, turn, run, after int
 	rows, err := tx.QueryContext(ctx, `SELECT seq,kind,CASE
  WHEN NOT json_valid(payload) THEN '{}'
  WHEN kind='note' THEN COALESCE(json_extract(payload,'$.design_stream'),'{}')
- WHEN kind IN ('tool_call','tool_result') THEN json_object('call_id',json_extract(payload,'$.call_id'),'name',json_extract(payload,'$.name'))
  ELSE '{}' END FROM events WHERE run_id=? AND seq>? ORDER BY seq LIMIT 200`, run, after)
 	if err != nil {
 		return batch, err
@@ -99,10 +96,6 @@ func designStreamEvent(seq int64, kind, payload string) (e DesignStreamEvent, ok
 		return e, false
 	}
 	e.Seq = seq
-	if kind == "tool_call" || kind == "tool_result" {
-		e = DesignStreamEvent{Seq: seq, Kind: "tool", Op: kind, CallID: e.CallID, Name: e.Name}
-		return e, e.CallID != ""
-	}
 	if kind != "note" || e.Request < 1 || e.Attempt < 1 || e.Item < 0 || (e.Kind != "reply" && e.Kind != "commentary") {
 		return e, false
 	}
@@ -116,7 +109,6 @@ func designStreamEvent(seq int64, kind, payload string) (e DesignStreamEvent, ok
 	default:
 		return e, false
 	}
-	e.CallID, e.Name = "", ""
 	e.Truncated = e.Op == "truncated"
 	return e, true
 }

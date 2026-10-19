@@ -35,6 +35,7 @@ type StreamObserver func(StreamEvent) error
 // StreamEvent identifies an output within the current transport attempt.
 // Consumers increment their request-local attempt number on each begin, including
 // account/model switches. Item and Part are provider output/content indexes.
+// Kind is text, summary (thinking summary), or arguments.
 type StreamEvent struct {
 	Op, Kind, Text, ItemID, CallID, Name string
 	Item, Part                           int

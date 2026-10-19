@@ -45,6 +45,13 @@ func checkDesignStreamRead(t *testing.T) {
 		payload := `{"private":"` + secret + `","call_id":"call","name":"read_file","arguments":"` + secret + `","output":"` + secret + `"}`
 		designError(t, s.AppendEvent(ctx, run, kind, payload, at), nil)
 	}
+	t.Run("private and tool rows advance cursor without events", func(t *testing.T) {
+		batch, err := s.ReadDesignStream(ctx, chat, turn, run, 0)
+		designError(t, err, nil)
+		if len(batch.Events) != 0 || batch.Cursor == 0 || batch.Cursor != batch.Latest {
+			t.Fatal(batch)
+		}
+	})
 	for i := 0; i < 205; i++ {
 		op := "append"
 		if i == 0 {
@@ -56,7 +63,7 @@ func checkDesignStreamRead(t *testing.T) {
 	designError(t, s.AppendEvent(ctx, otherRun, "note", `{}`, at), nil)
 	batch, err := s.ReadDesignStream(ctx, chat, turn, run, 0)
 	designError(t, err, nil)
-	if !batch.Active || batch.Cursor >= batch.Latest || len(batch.Events) != 197 {
+	if !batch.Active || batch.Cursor >= batch.Latest || len(batch.Events) != 195 {
 		t.Fatalf("first bounded batch: %+v", batch)
 	}
 	encoded, _ := json.Marshal(batch.Events)

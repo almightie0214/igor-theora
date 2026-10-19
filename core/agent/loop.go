@@ -72,7 +72,7 @@ func Run(ctx context.Context, spec Spec) (Result, error) {
 		l.result.Conversation.Items = append(l.result.Conversation.Items, codex.Item{Kind: "message", Role: "user", Text: spec.RoundMessage, Images: spec.RoundImages})
 	}
 	result, runErr := l.run(ctx)
-	if streamErr := l.stream.close(); streamErr != nil && !errors.Is(runErr, streamErr) {
+	if streamErr := l.stream.close(false); streamErr != nil && !errors.Is(runErr, streamErr) {
 		runErr = errors.Join(runErr, streamErr)
 	}
 	return result, runErr

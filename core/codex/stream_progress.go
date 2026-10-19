@@ -107,16 +107,17 @@ func eventName(name, data string) string {
 
 func progressEvent(observer StreamObserver, items map[int]StreamEvent, name, data string) error {
 	switch name {
-	case "response.output_item.added", "response.output_text.delta", "response.function_call_arguments.delta":
+	case "response.output_item.added", "response.output_text.delta", "response.function_call_arguments.delta", "response.reasoning_summary_text.delta":
 	default:
 		return nil
 	}
 	var event struct {
-		Index int    `json:"output_index"`
-		Part  int    `json:"content_index"`
-		ID    string `json:"item_id"`
-		Delta string `json:"delta"`
-		Item  struct {
+		Index   int    `json:"output_index"`
+		Part    int    `json:"content_index"`
+		Summary int    `json:"summary_index"`
+		ID      string `json:"item_id"`
+		Delta   string `json:"delta"`
+		Item    struct {
 			ID, Type, Name string
 			CallID         string `json:"call_id"`
 		} `json:"item"`
@@ -136,6 +137,8 @@ func progressEvent(observer StreamObserver, items map[int]StreamEvent, name, dat
 	fragment.Kind = "text"
 	if name == "response.function_call_arguments.delta" {
 		fragment.Kind = "arguments"
+	} else if name == "response.reasoning_summary_text.delta" {
+		fragment.Kind, fragment.Part = "summary", event.Summary
 	}
 	return observe(observer, fragment)
 }

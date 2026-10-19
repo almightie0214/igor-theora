@@ -16,6 +16,8 @@ func TestDesignStream(t *testing.T) {
 		{"DesignStream", checkDesignStream},
 		{"DesignStreamInvalidReply", checkDesignStreamInvalidReply},
 		{"DesignStreamAttemptReset", checkDesignStreamAttemptReset},
+		{"SummaryAcrossRequests", checkSummaryAcrossRequests},
+		{"SummaryCleanup", checkSummaryCleanup},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -95,10 +97,13 @@ func checkDesignStreamInvalidReply(t *testing.T) {
 				if err := req.Observer(codex.StreamEvent{Op: "begin"}); err != nil {
 					return codex.Response{}, err
 				}
+				if err := req.Observer(codex.StreamEvent{Op: "append", Kind: "summary", Item: 0, Text: "summary"}); err != nil {
+					return codex.Response{}, err
+				}
 				if err := req.Observer(replyFragment(`{"text":"preview`)); err != nil {
 					return codex.Response{}, err
 				}
-				if streamText(notes) != "preview" {
+				if streamText(notes) != "summarypreview" {
 					t.Fatal(notes)
 				}
 				if err := req.Observer(replyFragment(strings.TrimPrefix(raw, `{"text":"preview`))); err != nil {
@@ -146,6 +151,82 @@ func checkDesignStreamAttemptReset(t *testing.T) {
 	}
 }
 
+func checkSummaryAcrossRequests(t *testing.T) {
+	s, _ := testSpec(t)
+	s.Role = "designer"
+	var notes []designStreamNote
+	s.Sink = func(kind string, data json.RawMessage) error {
+		var n struct {
+			Stream *designStreamNote `json:"design_stream"`
+		}
+		if kind == Note && json.Unmarshal(data, &n) == nil && n.Stream != nil {
+			notes = append(notes, *n.Stream)
+		}
+		return nil
+	}
+	requests := 0
+	s.Provider = designStreamProvider(func(_ context.Context, req codex.Request) (codex.Response, error) {
+		requests++
+		if requests == 2 && streamText(notes) != "first\n\nparagraph" {
+			t.Fatal("next request cleared summary", notes)
+		}
+		for _, e := range []codex.StreamEvent{
+			{Op: "begin"},
+			{Op: "append", Kind: "summary", Item: 0, Text: "first"},
+			{Op: "append", Kind: "summary", Item: 0, Part: 1, Text: "paragraph"},
+			replyFragment(`{"text":"candidate"}`),
+		} {
+			if err := req.Observer(e); err != nil {
+				return codex.Response{}, err
+			}
+		}
+		if requests == 1 {
+			return response(), nil
+		}
+		return response(call("reply", `{"text":"final"}`)), nil
+	})
+	result, err := Run(context.Background(), s)
+	if err != nil || requests != 2 || result.Kind != "reply" || streamText(notes) != "first\n\nparagraphfirst\n\nparagraph" {
+		t.Fatalf("%+v %v %+v", result, err, notes)
+	}
+	for _, n := range notes {
+		if n.Kind == "commentary" && n.Op == "reset" {
+			t.Fatal("ended commentary reset", notes)
+		}
+	}
+}
+
+func checkSummaryCleanup(t *testing.T) {
+	for _, boundary := range []string{"invalidate", "begin", "incomplete", "unfinished"} {
+		t.Run(boundary, func(t *testing.T) {
+			r := newDesignStream(t)
+			r.send(t, codex.StreamEvent{Op: "append", Kind: "summary", Text: "discard"})
+			r.send(t, replyFragment(`{"text":"candidate"}`))
+			if streamText(r.notes) != "discardcandidate" {
+				t.Fatal("summary and reply were not visible before cleanup", r.notes)
+			}
+			if boundary != "unfinished" {
+				if err := r.loop.stream.finish(false); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var err error
+			switch boundary {
+			case "invalidate", "begin":
+				r.send(t, codex.StreamEvent{Op: boundary})
+			case "incomplete":
+				err = r.loop.stream.finish(true)
+			case "unfinished":
+				var req codex.Request
+				err = r.loop.designObserver(&req)
+			}
+			if err != nil || streamText(r.notes) != "" {
+				t.Fatalf("%v %+v", err, r.notes)
+			}
+		})
+	}
+}
+
 func (p designStreamProvider) Complete(ctx context.Context, req codex.Request) (codex.Response, error) {
 	return p(ctx, req)
 }
@@ -157,14 +238,27 @@ func replyFragment(text string) codex.StreamEvent {
 }
 
 func streamText(notes []designStreamNote) string {
-	var text string
+	type address struct {
+		request, attempt, item int
+		kind                   string
+	}
+	texts := map[address]string{}
+	var order []address
 	for _, n := range notes {
+		key := address{n.Request, n.Attempt, n.Item, n.Kind}
+		if n.Op == "begin" {
+			order = append(order, key)
+		}
 		if n.Op == "append" {
-			text += n.Text
+			texts[key] += n.Text
 		}
 		if n.Op == "reset" {
-			text = ""
+			delete(texts, key)
 		}
+	}
+	var text string
+	for _, key := range order {
+		text += texts[key]
 	}
 	return text
 }

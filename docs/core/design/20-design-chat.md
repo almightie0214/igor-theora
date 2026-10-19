@@ -141,11 +141,11 @@ steer는 provider 호출을 강제로 끊는 동작이 아니다. `ChatBoundary`
 
 최초·재연결 보충은 `GET /api/log/theora-designer/designer?run=<run>&after=<seq>`를 사용하고 이후 로그는 콘솔 push를 받는다. `drawLogRun`은 호출자가 가진 cursor를 최대 seq 반환값으로 갱신하며 전역 after를 바꾸지 않는다. 턴별 progress node·펼침 상태·로그 스크롤은 Map에 유지한다. checkpoint 요청을 실제 사용자 입력 적용으로 세지 않고 본 model_request를 확인한 뒤에만 적용됨을 표시한다.
 
-`design_stream`은 설계자 본 요청의 표시용 observer다. model item·usage·저장 답을 만들지 않는다. request·attempt·item·kind·op·text와 begin의 provider/model을 note로 남긴다. 일반 commentary와 첫 reply 후보의 text만 내고 reasoning·도구 인자 원문은 내지 않는다. reply JSON의 text prefix를 안전하게 읽고 항목당 미리보기는 256 KiB로 제한한다. 정상 표시 종료는 end, 손상·무효화·재시도·방향 변경은 reset으로 처리한다. append는 최초 또는 4,096 byte 증가·100ms 경과·한도 도달 같은 경계로 묶어 저장 부하를 줄인다. 이 note의 저장에는 취소와 독립된 제한 context를 사용한다.
+`design_stream`은 설계자 본 요청의 표시용 observer다. model item·usage·저장 답을 만들지 않는다. request·attempt·item·kind·op·text와 begin의 provider/model을 note로 남긴다. 일반 commentary·생각 요약·첫 reply 후보의 text만 내고 서명·redacted_thinking·암호화 reasoning·도구 인자 원문은 내지 않는다. 생각 요약은 commentary로 기록하고 같은 항목의 요약 문단(Part)이 바뀌면 빈 줄로 잇는다. reply JSON의 text prefix를 안전하게 읽고 항목당 미리보기는 256 KiB로 제한한다. 정상 표시 종료는 end, 손상·무효화·재시도·방향 변경은 reset으로 처리한다. 끝난 진행 설명은 같은 run 안의 다음 요청과 run 종료에도 reset하지 않는다. 끝나지 않은 항목과 reply 후보는 요청·run 경계에서 지우고, 실패·미완료 응답이나 reply 인자 검증 실패는 그 응답의 끝난 진행 설명까지 모두 reset한다. append는 최초 또는 4,096 byte 증가·100ms 경과·한도 도달 같은 경계로 묶어 저장 부하를 줄인다. 이 note의 저장에는 취소와 독립된 제한 context를 사용한다.
 
 SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 chat·turn·run 소유권과 cursor를 검증한다. 최초 snapshot, 이후 update, 실행이 끝나면 저장 상태의 terminal을 보낸다. `Last-Event-ID`도 cursor로 사용한다. DB 변경 신호를 구독하여 읽고 30초 keepalive는 전송 연결 유지에만 쓴다. 스트림 읽기는 상태 변경·자동 등록을 하지 않는다.
 
-화면은 이 내용을 `미확정`으로 구분하고 순서·request·attempt를 확인하여 중복·오래된 조각을 버린다. 도구는 상태만, 상세는 작업 기록에서 본다. 미완성 Markdown은 text로 표시하고 저장 답만 Markdown renderer로 보낸다. 연결 실패는 마지막 표시를 유지하며 재접속 안내를 한다. provider의 완성 이벤트는 답 확정 근거가 아니다. terminal·정지·steered·결정 카드 등의 경계에서 스트림을 닫고 상세 GET의 저장 답으로 바꾼다. terminal에는 입력 수용·usage 상태가 전부 없으므로 상세 GET이 실패하면 직전 전체 상태를 유지하고 오류를 보인다.
+화면은 이 내용을 `미확정`으로 구분하고 seq로 중복·오래된 조각을 버리고 request·attempt·item으로 항목을 구별한다. 끝난 진행 설명은 다음 요청에도 표시 순서대로 남으며 reset은 해당 항목만 지운다. 도구 상태는 실시간 영역에 그리지 않고 작업 기록에서 본다. 미완성 Markdown은 text로 표시하고 저장 답만 Markdown renderer로 보낸다. 연결 실패는 마지막 표시를 유지하며 재접속 안내를 한다. provider의 완성 이벤트는 답 확정 근거가 아니다. terminal·정지·steered·결정 카드 등의 경계에서 스트림을 닫고 상세 GET의 저장 답으로 바꾼다. terminal에는 입력 수용·usage 상태가 전부 없으므로 상세 GET이 실패하면 직전 전체 상태를 유지하고 오류를 보인다.
 
 ### 20.9 화면·작성값·읽기 위치
 
