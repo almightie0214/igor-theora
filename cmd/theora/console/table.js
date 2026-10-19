@@ -44,12 +44,12 @@ function sizeHandle(id,value) {
  if(id==='task'||id==='actions')return '';
  return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
-const sortColumns={board:['id','task','goal'],goals:['id','task','status'],done:['goal','task','attempt','completed']};
-const filterColumns={board:['goal'],goals:['status'],done:[]};
+const sortColumns={board:['id','task','goal','stage'],goals:['id','task','status'],done:['goal','task','attempt','completed']};
+const filterColumns={board:['goal','stage'],goals:['status'],done:[]};
 function columnHead(key,screen,saved,order) {
- const sortable=sortColumns[screen].includes(key), active=order.sort===key;
+ const sortable=sortColumns[screen].includes(key), active=order.sort===key, count=order.filters?.[key]?.size||0;
  const label=sortable?`<button class="column-sort" data-sort="${key}">${columns[key].label}${active?`<span class="chevron ${order.dir==='asc'?'up':''}">${order.arrow||''}</span>`:''}</button>`:columns[key].label;
- const filter=filterColumns[screen].includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${columns[key].label} 필터${order.filterCount?` · ${order.filterCount}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!order.filterCount}">${order.filterIcon||''}</button>`:'';
+ const filter=filterColumns[screen].includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${columns[key].label} 필터${count?` · ${count}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order.filterIcon||''}</button>`:'';
  return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${filter}${sizeHandle(key,saved[key]??columns[key].width)}</th>`;
 }
 export function tableHead(screen,order={}) {

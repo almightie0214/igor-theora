@@ -234,6 +234,7 @@ export const stageNames={implement:'구현',review:'검토',gate:'Gate',merge:'�
 export const executionNames={unselected:'미선택',waiting:'실행 대기',paused:'일시정지',active:'실행 중',stopping:'일시정지 중'};
 export const statusName=value=>statusNames[value]||value;
 export const roleName=value=>roleNames[value]||value;
+export const progressValues=['일시정지 중',...Object.values(stageNames),'실행 중','단계 대기','멈춤','일시정지','막힘','Goal 종료됨','파일 대기','선행 대기','실행 대기','시작 대기','없음'];
 export const stageName=value=>stageNames[value]||value;
 export const executionName=value=>executionNames[value]||value;
 export const progress=(total,done)=>`전체 ${total} / 완료 ${done}`;
@@ -378,36 +379,37 @@ export function bulkExecution(t,auto=false,compact=false) {
  const button=(action,text,extra='')=>`<button type="button" data-user data-app-label="${esc(text)}" class="${compact&&action!=='auto'?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact&&action!=='auto'?`data-icon="${action==='start'?'playall':'pause'}"`:''} ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text)}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${t.execution_pending===action?'aria-busy="true"':''} ${compact&&action!=='auto'?extra.replace('title=','aria-description='):extra}>${compact&&action!=='auto'?icons[action==='start'?'playall':'pause']:t.execution_pending===action?(action==='stop'?'일시정지 확인 중…':'요청 중…'):text}</button>`;
  return `<span class="bulk-execution" aria-label="${esc(t.execution_name)}">${button('start','전체 시작',`title="전체 시작 · 검색과 무관하게 요청 시점의 ${label} Task 전체와 필요한 미완료 선행을 시작합니다."`)}${button('stop','전체 일시정지',`title="전체 일시정지 · 이 ${label}의 Task 전체를 일시정지합니다.${scope==='project'?' 자동시작도 OFF로 바꿉니다.':''}"`)}${auto?button('auto','자동시작 '+(t.execution_control.auto_start?'ON':'OFF'),`aria-pressed="${!!t.execution_control.auto_start}" title="기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)"`):''}${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
 }
-function executionHint(t,tasks=[]) {
- const x=t.execution;
- if(x.stopping)return executionName('stopping')+' · 중단·정리 확인 대기';
- if(x.active)return `${stageName(t.stage)||statusName('running')} · ${processText(t.attempt,t.round)}`;
- if(t.status==='blocked')return (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
- if(t.waits?.length)return '파일 대기: '+t.waits.join(', ');
- const waiting=x.selected?executionName('waiting'):'시작 대기';
- const deps=(t.deps||[]).map(id=>refLabel(tasks.find(dep=>dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)),t)||id).join(', ');
- return t.status==='paused'?statusName('paused')+' · '+waiting:waiting+(t.status==='pending'?' · 선행 대기: '+deps:'');
-}
 export function taskRow(t, tasks, control={}, engine='running') {
- const hint=taskHint(t,tasks,control,engine);
+ const hint=taskProgress(t,tasks,control,engine).text;
  return `${taskID(t)}<td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="goal">${goalCell(t)}</td><td data-col="stage">${clipped(hint,'subtext',t.status==='blocked')}</td><td data-col="actions"><span class="row-actions">${rowActions(t,control,engine)}</span></td>`;
 }
 function refLabel(dep, t) {
  if(!dep)return '';
  return dep.goal===t.goal?taskLabel(dep,false):`G-${dep.goal_seq} T-${dep.seq}`;
 }
-function taskHint(t, tasks, control={}, engine='running') {
- if(t.status==='done')return '';
- if(t.execution)return executionHint(t,tasks);
- if(t.goal_stopped && ['pending','ready'].includes(t.status))return 'Goal 종료됨 · Goal을 시작하면 진행';
- if(heldRun(t,control,engine))return '멈춤 · 시작하면 이어 감';
- let hint = '';
- if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
- if (t.status==='running') hint = `${stageName(t.stage) || '단계 대기'} · ${processText(t.attempt,t.round)}`;
+export function taskProgress(t,tasks=[],control={},engine='running') {
+ const result=(value,text=value)=>({value,text});
+ if(t.status==='done')return result('없음','');
  const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)),t)||id).join(', ');
- if (t.status==='pending') hint = '선행 대기: '+refs(t.deps||[]);
- if (t.status==='ready' && t.waits?.length) hint = '파일 대기: '+refs(t.waits);
- return hint;
+ const blocked=(t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
+ if(t.execution) {
+  const x=t.execution;
+  if(x.stopping)return result('일시정지 중',executionName('stopping')+' · 중단·정리 확인 대기');
+  if(x.active){const name=stageName(t.stage)||statusName('running');return result(name,`${name} · ${processText(t.attempt,t.round)}`);}
+  if(t.status==='blocked')return result('막힘',blocked);
+  // Paused file waits keep their existing sentence but classify as paused.
+  if(t.waits?.length)return result(t.status==='paused'?'일시정지':'파일 대기','파일 대기: '+t.waits.join(', '));
+  const waiting=x.selected?executionName('waiting'):'시작 대기';
+  if(t.status==='paused')return result('일시정지',statusName('paused')+' · '+waiting);
+  return result(t.status==='pending'?'선행 대기':x.selected?'실행 대기':'시작 대기',waiting+(t.status==='pending'?' · 선행 대기: '+refs(t.deps||[]):''));
+ }
+ if(t.goal_stopped && ['pending','ready'].includes(t.status))return result('Goal 종료됨','Goal 종료됨 · Goal을 시작하면 진행');
+ if(heldRun(t,control,engine))return result('멈춤','멈춤 · 시작하면 이어 감');
+ if(t.status==='blocked')return result('막힘',blocked);
+ if(t.status==='running'){const name=stageName(t.stage)||'단계 대기';return result(name,`${name} · ${processText(t.attempt,t.round)}`);}
+ if(t.status==='pending')return result('선행 대기','선행 대기: '+refs(t.deps||[]));
+ if(t.status==='ready' && t.waits?.length)return result('파일 대기','파일 대기: '+refs(t.waits));
+ return result('없음','');
 }
 export function detailFacts(task) {
   const context=[task.project_name?esc(task.project_name)+(task.readonly?(task.execution_control?.available?' · Task 실행 제어 · 기타 읽기 전용':' · 읽기 전용'):''):'',`<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span>`,esc(task.goal_title)].filter(Boolean).join(' · ');
