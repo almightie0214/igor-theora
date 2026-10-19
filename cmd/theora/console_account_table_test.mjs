@@ -231,8 +231,8 @@ run(`
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
  const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[target('codex','retired')],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
- const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true}],xai:[{id:'x',context_tokens:100,listed:true}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
+ const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  const savedClaude={id:'retained',context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
  settingsServer.models={...modelCatalog,claude:[...modelCatalog.claude,savedClaude]};settingsServer.models_shown.push('claude:retained');
  modelCatalog.claude.push({id:'retained',context_tokens:0,capability_lookup_failed:true});settingsServer.roles.reviewer[0].context_tokens=100;
@@ -263,6 +263,8 @@ limit.value='20';dispatch('input',{target:limit});await save();assert.deepEqual(
 run('settingsStatus=400');limit.value='3';dispatch('input',{target:limit});await save();assert.equal(sent().at(-1).body.max_parallel_tasks,3);assert.match($('limits-section').querySelector('.model-error').textContent,/test refusal/);
 run('state.saveDrafts.clear();state.saveQueue.clear();state.saveMarks.clear();settingsStatus=200');clearSent();
 await move('/settings/roles');assert.equal(run('modelsReads'),1);await advance();assert.deepEqual(sent(),[]);
+assert.equal(entries('reviewer')[0].querySelector('.fast-toggle').hidden,true);assert.equal(entries('reviewer')[0].querySelector('.toggle-state').hidden,true);
+assert.equal(run('readRoles().reviewer[0].service_tier'),'priority','hidden Fast changed stored tier');
 // A pending model read must not overwrite the edit or its unsent draft.
 const fast=first().querySelector('.fast-toggle');assert.equal(fast.getAttribute('aria-label'),'빠른 모드');fast.click();assert.equal(fast.getAttribute('aria-pressed'),'true');
 run('modelsHold=false;modelsRelease()');await flush();assert.equal(first().querySelector('.fast-toggle').getAttribute('aria-pressed'),'true');
@@ -286,8 +288,19 @@ entries('reviewer')[0].querySelector('.model-name').click();assert.equal(menu.hi
 document.body.click();assert.equal(entries('reviewer')[0].querySelector('.model-menu').hidden,true);
 nameButton.click();dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});assert.notEqual(document.activeElement.dataset.pick,'codex:sol');dispatch('keydown',{target:document.activeElement,key:'ArrowUp'});assert.equal(document.activeElement.dataset.pick,'codex:sol');
 dispatch('keydown',{target:document.activeElement,key:'Escape'});assert.equal(menu.hidden,true);assert.equal(document.activeElement,nameButton);
-dispatch('keydown',{target:picks(first()).find(n=>n.dataset.pick==='claude:a'),key:'Enter'});await save();assert.equal(first().querySelector('.model-name small').textContent,'claude');assert.equal(first().querySelector('[name="effort"]').max,2);assert.equal(first().querySelector('.fast-toggle').disabled,true);assert.equal(sent().at(-1).body.roles.implementer[0].provider,'claude');assert.equal(picks(first()).find(n=>n.dataset.pick==='claude:a').getAttribute('aria-selected'),'true');assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'false');
+dispatch('keydown',{target:picks(first()).find(n=>n.dataset.pick==='claude:a'),key:'Enter'});await save();assert.equal(first().querySelector('.model-name small').textContent,'claude');assert.equal(first().querySelector('[name="effort"]').max,4);assert.equal(first().querySelector('.fast-toggle').disabled,true);assert.equal(sent().at(-1).body.roles.implementer[0].provider,'claude');assert.equal(picks(first()).find(n=>n.dataset.pick==='claude:a').getAttribute('aria-selected'),'true');assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'false');
 pick(first(),'xai:x');await save();assert.equal(first().querySelector('[name="effort"]').max,1);
+assert.equal(first().querySelector('.fast-toggle').hidden,true);assert.equal(first().querySelector('.toggle-state').hidden,true);
+pick(first(),'claude:a');await save();assert.equal(first().querySelector('[name="effort"]').max,4);
+assert.equal(first().querySelector('.fast-toggle').hidden,true);assert.equal(first().querySelector('.toggle-state').hidden,true);
+const effortRange=first().querySelector('[name="effort"]');effortRange.dataset.current='ultra';run('roleEffort(document.querySelector(\'[data-role="implementer"] .role-entry\'))');
+assert.match(first().querySelector('output').textContent,/ultra · 지원 목록에 없음/);assert.equal(effortRange.disabled,false);
+await save();assert.equal(sent().at(-1).body.roles.implementer[0].effort,'high');
+// A non-effort edit saves the unsupported value without validation or clearing it.
+first().querySelector('[name="context_tokens"]').onchange();await save();assert.equal(sent().at(-1).body.roles.implementer[0].effort,'ultra');
+effortRange.value='4';effortRange.oninput();effortRange.onchange();await save();assert.equal(sent().at(-1).body.roles.implementer[0].effort,'max');
+pick(first(),'codex:retired');await save();assert.equal(first().querySelector('[name="effort"]').max,0);assert.equal(first().querySelector('[name="effort"]').disabled,true);assert.match(first().querySelector('output').textContent,/max · 지원 미확인/);assert.equal(first().querySelector('.fast-toggle').hidden,true);
+pick(first(),'xai:x');await save();
 // Adding is not a save until a valid model has been selected; deletion never removes the last item.
 clearSent();role('implementer').querySelector('[data-action="role-add"]').click();assert.equal(entries('implementer').at(-1).querySelector('.model-menu').hidden,false);await save();assert.deepEqual(sent(),[]);
 pick(entries('implementer').at(-1),'codex:sol');await save();assert.equal(sent().at(-1).body.roles.implementer.length,2);assert.equal(first().querySelector('.menu-sep').getAttribute('role'),'separator');
@@ -298,7 +311,7 @@ entries('implementer')[0].querySelector('[data-move="delete"]').click();await sa
 let shown=$('shown-models');assert.ok(shown.parent.children.indexOf(shown)<shown.parent.children.findIndex(n=>n.matches('.role-grid')));
 shown.querySelector('.shown-toggle').click();assert.equal(shown.querySelector('.shown-menu').getAttribute('role'),'group');assert.equal(shown.querySelector('.shown-menu').getAttribute('aria-label'),'사용 모델');
 assert.equal(shown.querySelector('[data-shown="codex:sol"]').disabled,true);assert.match(shown.textContent,/목록을 받지 못함 · 설정값만/);
-let extra=shown.querySelector('[data-shown="codex:extra"]');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.deepEqual(sent().at(-1).body.capabilities['codex:extra'],{context_tokens:100,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]});assert.equal(sent().at(-1).body.capabilities['xai:x'].reasoning_efforts,null);assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
+let extra=shown.querySelector('[data-shown="codex:extra"]');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.deepEqual(sent().at(-1).body.capabilities['codex:extra'],{context_tokens:100,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]});assert.deepEqual(sent().at(-1).body.capabilities['xai:x'].reasoning_efforts,['low','high']);assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
 const savedCaps={context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
 assert.deepEqual(sent().at(-1).body.capabilities['claude:retained'],savedCaps,'a failed lookup erased saved capabilities during an unrelated model save');
 run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
@@ -391,11 +404,17 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
 Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){this.open=true;};
 run(`const compareFetch=fetch;fetch=async(path,options={})=>{
  const url=new URL(path,location);
- if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({models:{codex:[{id:'saved-only',listed:true}],claude:[],xai:[]}})};
+ if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({models:{codex:[{id:'saved-only',listed:true,reasoning_efforts:['none','low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'opus',reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'unknown'}],xai:[]}})};
  if(url.pathname==='/api/compare/candidates')return {ok:true,status:200,json:async()=>({rows:[],total:0})};
  return compareFetch(path,options);
 };`);
 const modelReads=run('modelsReads');await run('compareDialog()');await flush();
-for(const arm of document.querySelectorAll('.compare-arm'))assert.deepEqual(arm.querySelectorAll('[data-pick]').map(n=>n.dataset.pick),['codex:saved-only']);
+for(const arm of document.querySelectorAll('.compare-arm'))assert.deepEqual(arm.querySelectorAll('[data-pick]').map(n=>n.dataset.pick),['codex:saved-only','claude:opus','claude:unknown']);
 assert.equal(run('modelsReads'),modelReads);
-console.log('PASS shown saves capability metadata and comparison reads saved settings only');
+const arm=document.querySelector('.compare-arm'),chooseArm=key=>arm.querySelectorAll('[data-pick]').find(n=>n.dataset.pick===key).click();
+chooseArm('claude:opus');assert.deepEqual(arm.querySelector('[name="effort"]').children.map(n=>n.getAttribute('value')),['low','medium','high','xhigh','max']);assert.equal(arm.querySelector('.fast-toggle').hidden,true);
+chooseArm('codex:saved-only');assert.equal(arm.querySelector('.fast-toggle').hidden,false);
+assert.deepEqual(arm.querySelector('[name="effort"]').children.map(n=>n.getAttribute('value')),['none','low','medium','high','xhigh','max']);
+arm.querySelector('[name="effort"]').value='none';chooseArm('claude:opus');assert.equal(arm.querySelector('[name="effort"]').value,'none');assert.match(arm.textContent,/none · 지원 목록에 없음/);
+chooseArm('claude:unknown');assert.equal(arm.querySelector('[name="effort"]').children.length,1);assert.equal(arm.querySelector('[name="effort"]').value,'none');assert.match(arm.textContent,/지원 미확인/);assert.equal(arm.querySelector('.fast-toggle').hidden,true);
+console.log('PASS role and comparison capabilities: five Claude levels, confirmed Codex Fast only, unknown current value, unsupported value preserved and editable; comparison reads saved settings only');

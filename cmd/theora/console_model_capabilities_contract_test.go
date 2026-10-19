@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,6 +29,7 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	})
 	got := readModelResponse(t, h)
 	checkConsoleCapabilities(t, got)
+	checkSavedModelEfforts(t)
 	var settings struct{ Models map[string][]consoleModelItem }
 	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}}) {
 		t.Fatal("cached metadata differs", settings, err)
@@ -41,6 +44,29 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	data, err := os.ReadFile(path)
 	if err != nil || string(data) != cfg {
 		t.Fatal("lookup changed stored selection", string(data), err)
+	}
+}
+
+func checkSavedModelEfforts(t *testing.T) {
+	dir, s, _, h := writeConsole(t)
+	chat, _, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "fixture"}, time.Now())
+	designOK(t, err)
+	for _, levels := range []string{``, `,"reasoning_efforts":[]`, `,"reasoning_efforts":["low","high"]`} {
+		for _, effort := range []string{"max", "low", ""} {
+			for _, saved := range []bool{false, true} {
+				stored := "other"
+				if saved && effort != "" {
+					stored = effort
+				}
+				writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), fmt.Sprintf(`{"roles":{"reviewer":{"provider":"claude","model":"opus","effort":%q}},"models":{"shown":["claude:opus"],"capabilities":{"claude:opus":{"context_tokens":1234%s}}}}`, stored, levels))
+				code, text := 400, "모델 provider와 effort를 확인하세요"
+				if effort != "" && (saved || levels == `` || effort == "low" && levels != `,"reasoning_efforts":[]`) {
+					code, text = 200, `"effort":"`+effort+`"`
+				}
+				body := fmt.Sprintf(`{"chat":%d,"model":{"provider":"claude","model":"opus","effort":%q}}`, chat, effort)
+				designStatus(t, consolePost(h, "/design/model", body), code, text)
+			}
+		}
 	}
 }
 
@@ -100,7 +126,7 @@ func checkConsoleCapabilities(t *testing.T, got modelResponse) {
 			{ID: "gpt-6.1-sol", ContextTokens: 1050000},
 			{ID: "no-window", Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{"high"}}},
 			{ID: "saved"},
-			{ID: "z", ContextTokens: 900, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high", "xhigh", "max", "ultra"}, ServiceTiers: []codex.ServiceTier{{ID: "priority", Name: "Fast", Description: "Additional usage"}}}},
+			{ID: "z", ContextTokens: 900, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high", "xhigh", "max"}, ServiceTiers: []codex.ServiceTier{{ID: "priority", Name: "Fast", Description: "Additional usage"}}}},
 		},
 		"claude": {{ID: "claude-new", ContextTokens: 1000000, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{"high", "max"}}}},
 		"xai": {

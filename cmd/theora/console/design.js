@@ -17,7 +17,6 @@ function localTime(at) {
 }
 const panelIcon=V.icons.panel;
 const accept='image/png,image/jpeg,text/*,.md,.go,.js,.ts,.json,.yaml,.yml,.toml,.sql,.css,.html,.txt,.log';
-const effortOrder=['low','medium','high','xhigh','max','ultra'];
 const size=n=>n>=1048576?(n/1048576).toFixed(1)+' MiB':(n/1024).toFixed(1)+' KiB';
 function attachments(items) {
  return (items||[]).map(a=>`<a class="design-file" href="/api/design/attachment/${a.id}" target="_blank" rel="noopener">${a.mime.startsWith('image/')?`<img src="/api/design/attachment/${a.id}" alt="${V.esc(a.name)}" height="96">`:''}<span data-user>${V.esc(a.name)} · ${size(a.size)}</span></a>`).join('');
@@ -600,8 +599,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const found=items?.[m.provider]?.find(item=>item.id===m.model);
   return found?.capability_lookup_failed?{}:found||{};
  }
- const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
- const fastTier=c=>c.service_tiers?.find(t=>t.id==='priority'||t.name?.toLowerCase()==='fast');
+ const modelLevels=V.modelLevels,fastTier=V.fastTier;
  function setRoomModel(m) {
   if(!m)return;
   modelDirty=false;
@@ -626,8 +624,8 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   tier=stored.service_tier||(Array.isArray(c.service_tiers)?previous.service_tier:'')||'';
   // Admission owns the window rules for a new choice, not another role's window.
   contextTokens=0;
-  let changed=Array.isArray(c.reasoning_efforts)&&!!previous.effort&&!levels.includes(previous.effort);
-  if(Array.isArray(c.reasoning_efforts)&&!levels.includes(effort)) {effort=levels.includes('high')?'high':levels[0]||'';changed=true;}
+  let changed=false;
+  if(levels.length&&!levels.includes(effort)&&!stored.effort) {effort=levels.includes('high')?'high':levels[0];changed=true;}
   if(Array.isArray(c.service_tiers)&&tier&&tier!=='default'&&!c.service_tiers.some(t=>t.id===tier)) {tier='default';changed=true;}
   $('design-model-note').textContent=changed?'이 모델의 지원에 맞춰 다음 전송 설정을 기본값으로 바꿨습니다.':'';
   paintModels();modelMenu(false);saveModel();
@@ -695,19 +693,20 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintEffort() {
   const select=$('design-effort');if(!select)return;
   const m=currentModel(),c=modelCapability(m),levels=modelLevels(c),range=$('design-reasoning');
-  const known=Array.isArray(c.reasoning_efforts),index=levels.indexOf(m.effort),fast=fastTier(c);
-  // Keep a stored unsupported/unknown selection visible; only model changes reset it.
+  const index=levels.indexOf(m.effort),fast=fastTier(c);
+  // Keep stored selections visible even when capability metadata excludes them.
   select.value=m.effort||'';select.disabled=!selected;
   range.max=String(Math.max(0,levels.length-1));range.value=String(Math.max(0,index));
-  range.disabled=!levels.length||index<0;
+  range.disabled=!levels.length;
   range.style.setProperty('--fill',((Math.max(0,index)/Math.max(1,levels.length-1))*100)+'%');
   range.style.setProperty('--tick',(100/Math.max(1,levels.length-1))+'%');
-  range.setAttribute('aria-valuetext',`${m.effort||'선택 없음'}${!known?' · 지원 미확인':index<0?' · 지원 목록에 없음':''}`);
-  put($('design-effort-ticks'),levels.map((e,i)=>`<option value="${i}" label="${e}"></option>`).join(''));
+  range.setAttribute('aria-valuetext',[m.effort||'선택 없음',V.effortNote(c,m.effort)].filter(Boolean).join(' · '));
+  put($('design-effort-ticks'),(levels.length?levels:[m.effort]).map((e,i)=>`<option value="${i}" label="${V.esc(e)}"></option>`).join(''));
   $('design-effort-note').textContent=range.getAttribute('aria-valuetext');
   const button=$('design-fast'),on=!!fast&&m.service_tier===fast.id;
+  for(const node of [button,$('design-fast-state'),$('design-fast-note')])node.hidden=!fast;
   button.disabled=!fast;button.setAttribute('aria-pressed',String(on));
-  const reason=fast?'Fast: 추가 사용량이 생길 수 있습니다.':Array.isArray(c.service_tiers)?'Fast 미지원':'Fast 지원 미확인';
+  const reason=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
   button.title=reason;$('design-fast-state').textContent=on?'켜짐':'꺼짐';
   $('design-fast-note').textContent=reason+(m.service_tier&&m.service_tier!=='default'&&!on?` · 저장 선택 ${m.service_tier}${fast?' (Fast 아님)':''}`:'');
   $('design-model').designModel={...m,context_tokens:m.context_tokens||0};

@@ -50,8 +50,7 @@ func checkCatalogCapabilities(t *testing.T) {
 	if !reflect.DeepEqual(models["old"].ReasoningEfforts, []string{"low", "medium", "high", "xhigh"}) || models["old"].ContextTokens != 872000 {
 		t.Fatal(models["old"])
 	}
-	want := CatalogModel{1050000, ModelCapabilities{[]string{"high", "max", "ultra"}, []ServiceTier{{ID: "priority", Name: "Fast", Description: "Increased usage"}}}}
-	if !reflect.DeepEqual(models["new"], want) {
+	if !reflect.DeepEqual(models["new"], CatalogModel{1050000, ModelCapabilities{[]string{"high", "max"}, []ServiceTier{{ID: "priority", Name: "Fast", Description: "Increased usage"}}}}) {
 		t.Fatal(models["new"])
 	}
 	if !reflect.DeepEqual(models["empty"].ModelCapabilities, ModelCapabilities{[]string{}, []ServiceTier{}}) {
@@ -75,25 +74,26 @@ func checkCatalogCapabilities(t *testing.T) {
 }
 
 func checkListedModelCapabilities(t *testing.T) {
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Write([]byte(`{"data":[{"id":"known","context_length":99,"max_input_tokens":123,"supported_reasoning_levels":[{"effort":"max"},{"effort":"low"}],"service_tiers":[{"id":"actual-tier","name":"Fast"}]},{"id":"unknown-max-ultra-fast","context_length":456},{"id":"empty","supported_reasoning_levels":[],"service_tiers":[]}]}`))
-	}))
+	const body = `{"data":[{"id":"known","context_length":99,"max_input_tokens":123,"supported_reasoning_levels":[{"effort":"max"},{"effort":"low"}],"service_tiers":[{"id":"actual-tier","name":"Fast"}]},{"id":"unknown-max-ultra-fast","context_length":456},{"id":"empty","supported_reasoning_levels":[],"service_tiers":[]},{"id":"claude-all","capabilities":{"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true},"xhigh":{"supported":true},"max":{"supported":true},"ultra":{"supported":true}}}},{"id":"claude-part","capabilities":{"effort":{"supported":true,"low":{"supported":true},"medium":{"supported":true},"high":{"supported":true},"xhigh":{"supported":false},"max":{"supported":false}}}},{"id":"claude-missing","capabilities":{}},{"id":"claude-disabled","capabilities":{"effort":{"supported":false}}},{"id":"claude-bad","capabilities":{"effort":{"supported":true,"high":{"supported":"true"}}}},{"id":"claude-null","capabilities":{"effort":null}},{"id":"xai","capabilities":{"reasoning_effort":["xhigh","high","medium","low","ultra","high"]}},{"id":"xai-none","capabilities":{"reasoning_effort":["none","low","medium","high","xhigh"]}},{"id":"xai-missing","capabilities":{}},{"id":"xai-empty","capabilities":{"reasoning_effort":[]}},{"id":"xai-bad","capabilities":{"reasoning_effort":["high",12]}},{"id":"xai-null","capabilities":{"reasoning_effort":["high",null]}},{"id":"old-first","supported_reasoning_levels":[],"capabilities":{"reasoning_effort":["high"]}},{"id":"old-bad","supported_reasoning_levels":{},"capabilities":{"reasoning_effort":["high"]}}]}`
+	var want map[string]CatalogModel
+	if err := json.Unmarshal([]byte(`{"known":{"ContextTokens":123,"reasoning_efforts":["low","max"],"service_tiers":[{"id":"actual-tier","name":"Fast","description":""}]},"unknown-max-ultra-fast":{"ContextTokens":456,"reasoning_efforts":null,"service_tiers":null},"empty":{"ContextTokens":0,"reasoning_efforts":[],"service_tiers":[]},"claude-all":{"ContextTokens":0,"reasoning_efforts":["low","medium","high","xhigh","max"],"service_tiers":null},"claude-part":{"ContextTokens":0,"reasoning_efforts":["low","medium","high"],"service_tiers":null},"claude-missing":{"ContextTokens":0,"reasoning_efforts":null,"service_tiers":null},"claude-disabled":{"ContextTokens":0,"reasoning_efforts":[],"service_tiers":null},"claude-bad":{"ContextTokens":0,"reasoning_efforts":null,"service_tiers":null},"claude-null":{"ContextTokens":0,"reasoning_efforts":null,"service_tiers":null},"xai":{"ContextTokens":0,"reasoning_efforts":["low","medium","high","xhigh"],"service_tiers":null},"xai-none":{"ContextTokens":0,"reasoning_efforts":["none","low","medium","high","xhigh"],"service_tiers":null},"xai-missing":{"ContextTokens":0,"reasoning_efforts":null,"service_tiers":null},"xai-empty":{"ContextTokens":0,"reasoning_efforts":[],"service_tiers":null},"xai-bad":{"ContextTokens":0,"reasoning_efforts":null,"service_tiers":null},"xai-null":{"ContextTokens":0,"reasoning_efforts":null,"service_tiers":null},"old-first":{"ContextTokens":0,"reasoning_efforts":[],"service_tiers":null},"old-bad":{"ContextTokens":0,"reasoning_efforts":null,"service_tiers":null}}`), &want); err != nil {
+		t.Fatal(err)
+	}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write([]byte(body)) }))
 	defer server.Close()
 	for _, provider := range []string{"claude", "xai"} {
 		t.Run(provider, func(t *testing.T) {
 			client := NewClient(quotaAuth(t, provider), Options{ModelsURL: server.URL})
 			models, err := client.ListedModels(context.Background())
-			if err != nil || len(models) != 3 || models["known"].ContextTokens != 123 {
-				t.Fatal(models, err)
+			if err != nil || !reflect.DeepEqual(models, want) {
+				t.Fatalf("got %#v, %v; want %#v", models, err, want)
 			}
-			if !reflect.DeepEqual(models["known"].ReasoningEfforts, []string{"low", "max"}) || !reflect.DeepEqual(models["known"].ServiceTiers, []ServiceTier{{ID: "actual-tier", Name: "Fast"}}) {
-				t.Fatal(models["known"])
-			}
-			if models["unknown-max-ultra-fast"].ReasoningEfforts != nil || models["unknown-max-ultra-fast"].ServiceTiers != nil || models["empty"].ReasoningEfforts == nil || models["empty"].ServiceTiers == nil {
-				t.Fatal(models)
+			wantWindows := map[string]int{}
+			for id, model := range want {
+				wantWindows[id] = model.ContextTokens
 			}
 			windows, err := client.ModelWindows(context.Background())
-			if err != nil || !reflect.DeepEqual(windows, map[string]int{"known": 123, "unknown-max-ultra-fast": 456, "empty": 0}) {
+			if err != nil || !reflect.DeepEqual(windows, wantWindows) {
 				t.Fatal(windows, err)
 			}
 		})

@@ -1267,11 +1267,12 @@ function pickModel(option) {
  if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}
  card.dataset.off='false';entry.dataset.model=value;
  entry.querySelector('[name=context_tokens]').value=0;entry.querySelector('.window-field').hidden=true;
- roleEffort(entry);roleChanged(card);
+ roleEffort(entry,true);roleChanged(card);
 }
 function toggleFast(button) {
  if(state.dragging || button.disabled)return;
  button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
+ button.closest('.role-entry,.compare-arm').dataset.tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
  if(button.nextElementSibling?.classList.contains('toggle-state'))button.nextElementSibling.textContent=button.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
  if(!button.closest('.compare-arm'))roleChanged(button.closest('.role'));
 }
@@ -1341,20 +1342,29 @@ function editRole(action,button) {
  if(action==='role-add'){openMenu(card.querySelector('.role-entry:last-child .model-name'));return;}
  roleChanged(card);
 }
-function roleEffort(entry) {
- const provider=selectedModel(entry).provider, range=entry.querySelector('[name=effort]');
- const levels={codex:['low','medium','high','xhigh'],claude:['low','medium','high'],xai:['low','high']}[provider]||['low','medium','high'];
- if (!levels.includes(range.dataset.current)) levels.push(range.dataset.current);
- range.max=levels.length-1;range.value=levels.indexOf(range.dataset.current);range.style.setProperty('--tick',100/(levels.length-1)+'%');
- const paint=()=>{entry.querySelector('output').textContent=range.dataset.current;range.setAttribute('aria-valuetext',range.dataset.current);range.style.setProperty('--fill',100*Number(range.value)/Number(range.max)+'%');};
- range.oninput=()=>{range.dataset.current=levels[range.value];paint();};
- range.onkeydown=event=>{if(!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();range.value=Math.max(0,Math.min(levels.length-1,Number(range.value)+(event.key==='ArrowRight'?1:-1)));range.oninput();range.onchange();};
+function entryCapability(entry,models=state.settings.savedModels) {
+ const r=selectedModel(entry);
+ return models?.[r.provider]?.find(m=>m.id===r.model)||{};
+}
+function entryFast(entry,c,changed=false) {
+ const button=entry.querySelector('.fast-toggle'),fast=V.fastTier(c);
+ if(changed&&!fast)entry.dataset.tier='default';
+ button.hidden=button.disabled=!fast;button.dataset.tier=fast?.id||'';
+ button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
+ const note=button.nextElementSibling;
+ if(note?.classList.contains('toggle-state')){note.hidden=!fast;note.textContent=button.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';}
+ button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
+}
+function roleEffort(entry,changed=false) {
+ const range=entry.querySelector('[name=effort]'),c=entryCapability(entry);
+ const levels=V.modelLevels(c);
+ range.max=Math.max(0,levels.length-1);range.value=Math.max(0,levels.indexOf(range.dataset.current));range.disabled=!levels.length;range.style.setProperty('--tick',100/Math.max(1,levels.length-1)+'%');
+ const paint=()=>{const text=[range.dataset.current,V.effortNote(c,range.dataset.current)].filter(Boolean).join(' · ');entry.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);range.style.setProperty('--fill',100*Number(range.value)/Math.max(1,Number(range.max))+'%');};
+ range.oninput=()=>{if(range.disabled)return;range.dataset.current=levels[range.value];paint();};
+ range.onkeydown=event=>{if(range.disabled||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();range.value=Math.max(0,Math.min(levels.length-1,Number(range.value)+(event.key==='ArrowRight'?1:-1)));range.oninput();range.onchange();};
  paint();
  range.onchange=()=>roleChanged(entry.closest('.role'));
- const fast=entry.querySelector('.fast-toggle');fast.disabled=provider!=='codex';
- if(fast.disabled)fast.setAttribute('aria-pressed','false');
- if(fast.nextElementSibling?.classList.contains('toggle-state'))fast.nextElementSibling.textContent=fast.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
- fast.title=fast.disabled?'fast는 Codex만':'fast mode';
+ entryFast(entry,c,changed);
 }
 function roleModelChoices(entry) {
  const card=entry.closest('.role'), menu=entry.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
@@ -1925,7 +1935,7 @@ function readRoles() {
  for(const card of document.querySelectorAll('.role')) {
   roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
    const input=name=>entry.querySelector(`[name=${name}]`);
-   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default',context_tokens:Number(input('context_tokens').value)};
+   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.dataset.tier||'',context_tokens:Number(input('context_tokens').value)};
   });
  }
  for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
@@ -2010,6 +2020,7 @@ async function sendSettings() {
   if(result.status===200) {
    if(result.revision)state.settings.revision=result.revision;
    if(kind==='models')state.settings.savedModels=Object.fromEntries(['codex','claude','xai'].map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
+   if(kind==='models')for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
    if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
    if(result.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
@@ -2140,9 +2151,11 @@ async function loadCompareCandidates(form) {
 function pickCompareModel(option) {
  const arm=option.closest('.compare-arm'), value=option.dataset.pick;
  closeMenus();arm.dataset.model=value;
- const r=selectedModel(arm), button=arm.querySelector('.model-name'), fast=arm.querySelector('.fast-toggle');
+ const r=selectedModel(arm),button=arm.querySelector('.model-name'),c=entryCapability(arm,state.compareForm.models),select=arm.querySelector('[name=effort]');
  button.innerHTML=V.esc(r.provider+'/'+r.model)+V.icons.down;button.focus();
- fast.disabled=r.provider!=='codex';if(fast.disabled)fast.setAttribute('aria-pressed','false');
+ const current=select.value||'high',levels=V.modelLevels(c),note=V.effortNote(c,current);
+ select.innerHTML=[...new Set([...(levels.length?levels:[current]),...(note?[current]:[])])].map(e=>`<option value="${V.esc(e)}" ${e===current?'selected':''}>${V.esc(e)}${e===current&&note?' · '+note:''}</option>`).join('');
+ select.value=current;entryFast(arm,c,true);
  arm.querySelector('.model-menu').innerHTML=V.modelMenu('compare',value,state.compareForm.models);
 }
 async function compareAction(action,button) {
@@ -2165,7 +2178,7 @@ function comparePlan(form) {
   const name=arm.querySelector('[name=arm]').value, r=selectedModel(arm);
   if(Object.hasOwn(arms,name))throw new Error('arm 이름이 중복됩니다.');
   if(!r.model)throw new Error('각 arm의 모델을 선택하세요.');
-  arms[name]=[{...r,effort:arm.querySelector('[name=effort]').value,service_tier:arm.querySelector('.fast-toggle').getAttribute('aria-pressed')==='true'?'priority':'default'}];
+  arms[name]=[{...r,effort:arm.querySelector('[name=effort]').value,service_tier:arm.dataset.tier||''}];
  }
  return {id:form.dialog.querySelector('[name=id]').value,arms,tasks:[...form.selected]};
 }

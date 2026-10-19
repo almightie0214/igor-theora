@@ -35,6 +35,7 @@ type catalogEntry struct {
 	ContextLength    int             `json:"context_length"`
 	ReasoningLevels  json.RawMessage `json:"supported_reasoning_levels"`
 	ServiceTiers     json.RawMessage `json:"service_tiers"`
+	Capabilities     json.RawMessage `json:"capabilities"`
 }
 
 // Catalog reads Codex model maximum context windows using current credentials.
@@ -109,19 +110,79 @@ func (c *Client) ListedModels(ctx context.Context) (map[string]CatalogModel, err
 	return models, nil
 }
 
-func (e catalogEntry) capabilities() ModelCapabilities {
-	caps := ModelCapabilities{}
+func (e catalogEntry) reasoningEfforts() map[string]bool {
+	if len(e.ReasoningLevels) == 0 {
+		return listedEfforts(e.Capabilities)
+	}
 	var levels []struct {
 		Effort string `json:"effort"`
 	}
-	if json.Unmarshal(e.ReasoningLevels, &levels) == nil && levels != nil {
+	if json.Unmarshal(e.ReasoningLevels, &levels) != nil || levels == nil {
+		return nil
+	}
+	found := map[string]bool{}
+	for _, level := range levels {
+		found[level.Effort] = true
+	}
+	return found
+}
+
+func listedEfforts(raw json.RawMessage) map[string]bool {
+	var caps map[string]json.RawMessage
+	if json.Unmarshal(raw, &caps) != nil {
+		return nil
+	}
+	if raw, ok := caps["reasoning_effort"]; ok {
+		var levels []*string
+		if json.Unmarshal(raw, &levels) != nil || levels == nil {
+			return nil
+		}
+		found := map[string]bool{}
+		for _, level := range levels {
+			if level == nil {
+				return nil
+			}
+			found[*level] = true
+		}
+		return found
+	}
+	return claudeEfforts(caps["effort"])
+}
+
+func claudeEfforts(raw json.RawMessage) map[string]bool {
+	var effort map[string]json.RawMessage
+	if json.Unmarshal(raw, &effort) != nil || effort == nil {
+		return nil
+	}
+	var supported *bool
+	if json.Unmarshal(effort["supported"], &supported) != nil || supported == nil {
+		return nil
+	}
+	found := map[string]bool{}
+	if !*supported {
+		return found
+	}
+	delete(effort, "supported")
+	for name, raw := range effort {
+		var level struct {
+			Supported *bool `json:"supported"`
+		}
+		if json.Unmarshal(raw, &level) != nil || level.Supported == nil {
+			return nil
+		}
+		found[name] = *level.Supported
+	}
+	return found
+}
+
+func (e catalogEntry) capabilities() ModelCapabilities {
+	caps := ModelCapabilities{}
+	levels := e.reasoningEfforts()
+	if levels != nil {
 		caps.ReasoningEfforts = []string{}
-		for _, effort := range []string{"low", "medium", "high", "xhigh", "max", "ultra"} {
-			for _, level := range levels {
-				if level.Effort == effort {
-					caps.ReasoningEfforts = append(caps.ReasoningEfforts, effort)
-					break
-				}
+		for _, effort := range []string{"none", "low", "medium", "high", "xhigh", "max"} {
+			if levels[effort] {
+				caps.ReasoningEfforts = append(caps.ReasoningEfforts, effort)
 			}
 		}
 	}
