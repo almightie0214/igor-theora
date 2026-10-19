@@ -396,12 +396,20 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(!p||p.runID!==t.run_id) {
     const node=document.createElement('div');node.className='design-progress';
     node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
-    p={node,runID:t.run_id,after:0,open:false,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
+    p={node,runID:t.run_id,after:0,open:false,opened:false,follow:false,logTop:0,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
     progress.set(t.id,p);
     if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
+     const log=node.querySelector('.design-progress-log');
      p.open=!p.open;node.querySelector('button').setAttribute('aria-expanded',String(p.open));
      node.querySelector('.design-progress-arrow').classList.toggle('folded',!p.open);
-     node.querySelector('.design-progress-log').hidden=!p.open;
+     if(p.open) {
+      log.hidden=false;
+      // The hidden box keeps no reliable offset, so reopening uses the fold state.
+      log.scrollTop=p.opened?(p.follow?log.scrollHeight:p.logTop):0;
+      p.opened=true;
+     }else {
+      p.follow=log.scrollHeight-log.scrollTop-log.clientHeight<40;p.logTop=log.scrollTop;log.hidden=true;
+     }
      if(p.open&&!p.loaded)loadProgress(t.id,p);
      progressClocks();
     });
@@ -464,12 +472,16 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    for(const run of runs)await confirmInput(p,run.events.filter(e=>e.seq>p.after));
    if(!valid())return;
    changeReading(()=>{
-    const log=p.node.querySelector('.design-progress-log');
+    const log=p.node.querySelector('.design-progress-log'),open=!log.hidden;
+    // Measure the box before drawing, as the log screen does.
+    const top=log.scrollTop,rows=log.querySelectorAll('.event,.log-commentary').length,bottom=log.scrollHeight-top-log.clientHeight<40;
     for(const run of runs) {
      const events=run.events.filter(e=>e.seq>p.after);
      progressActivity(p,events);
      p.after=Math.max(p.after,drawLogRun(log.querySelector('section'),{...run,events},'theora-designer/designer'));
     }
+    // A folded box keeps its remembered offset; the first rows start at the top.
+    if(open)log.scrollTop=rows?(bottom?log.scrollHeight:top):0;
     log.querySelector('.error-text').hidden=true;p.loaded=true;
     paintProgress(p);paintQueue(document);
    });
