@@ -21,7 +21,7 @@
 
 원래 `model_response` event는 그대로 남긴다. 다음 요청의 대화에서는 성공한 종료 tool·submit 안내 뒤의 미실행 호출과 incomplete의 미실행 호출을 제외한다. 실행하지 않은 호출을 결과 없는 상태로 다시 보내지 않기 위해서다.
 
-설계 대화에는 `ChatBoundary` steer 검사와 본 요청의 공개 답변 stream observer가 연결된다. 끝난 tool 결과까지만 남기는 경계·preview·최종 저장은 §20에서 정한다. checkpoint 요청에는 이 observer를 붙이지 않는다.
+설계 대화에는 `ChatBoundary` steer 검사와 본 요청의 공개 답변·생각 요약 stream observer가 연결된다. 끝난 tool 결과까지만 남기는 경계·preview·최종 저장은 §20에서 정한다. checkpoint 요청에는 이 observer를 붙이지 않는다.
 
 ### 7.3 Tool
 

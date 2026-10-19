@@ -200,10 +200,8 @@ func (feed designStreamFeed) wait(w http.ResponseWriter, ctx context.Context) bo
 // strictly newer. A fresh connection instead starts at the current high water.
 func designStreamProjection(ctx context.Context, s *store.Store, a designStreamAddress) ([]store.DesignStreamEvent, int64, error) {
 	var items []store.DesignStreamEvent
-	tools := []store.DesignStreamEvent{}
 	var cursor int64
 	target := a.after
-	request, attempt := 0, 0
 	for {
 		batch, err := s.ReadDesignStream(ctx, a.chat, a.turn, a.run, cursor)
 		if err != nil {
@@ -216,27 +214,16 @@ func designStreamProjection(ctx context.Context, s *store.Store, a designStreamA
 			if e.Seq > target {
 				break
 			}
-			if e.Kind == "tool" {
-				tools = designStreamFold(tools, e)
-				continue
-			}
-			if e.Request != request || e.Attempt != attempt {
-				items = nil
-				request, attempt = e.Request, e.Attempt
-			}
 			items = designStreamFold(items, e)
 		}
 		if batch.Cursor >= target {
-			return append(tools, items...), target, nil
+			return items, target, nil
 		}
 		cursor = batch.Cursor
 	}
 }
 
 func designStreamSame(a, b store.DesignStreamEvent) bool {
-	if a.Kind == "tool" {
-		return b.Kind == "tool" && a.CallID == b.CallID
-	}
 	return a.Kind == b.Kind && a.Item == b.Item && a.Request == b.Request && a.Attempt == b.Attempt
 }
 
@@ -256,9 +243,6 @@ func designStreamFold(items []store.DesignStreamEvent, e store.DesignStreamEvent
 			items[i].Seq = e.Seq
 			items[i].Truncated = old.Truncated || e.Op == "truncated"
 		default:
-			if e.Kind == "tool" && e.Name == "" {
-				e.Name = old.Name
-			}
 			items[i] = e
 		}
 		return items

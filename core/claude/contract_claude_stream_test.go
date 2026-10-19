@@ -144,7 +144,8 @@ func checkClaudeStreamPrivateBlocks(t *testing.T) {
 		events = append(events, event)
 		return nil
 	})
-	if err != nil || len(events) != 0 {
+	want := []codex.StreamEvent{{Op: "append", Kind: "summary", Item: 0, Text: "First "}, {Op: "append", Kind: "summary", Item: 0, Text: "think."}}
+	if err != nil || !reflect.DeepEqual(events, want) {
 		t.Fatalf("private events %+v error %v", events, err)
 	}
 	plain, err := decodeStream(strings.NewReader(string(fixture)))
@@ -154,13 +155,22 @@ func checkClaudeStreamPrivateBlocks(t *testing.T) {
 	assertMessageResponse(t, got, plain)
 	// Even public-looking deltas on private or missing blocks must not escape.
 	for _, block := range []string{"thinking", "redacted_thinking", "unknown"} {
-		input := messageFrame("content_block_start", map[string]any{"index": 0, "content_block": map[string]string{"type": block, "text": "private"}}) +
+		input := messageFrame("content_block_start", map[string]any{"index": 0, "content_block": map[string]string{"type": block, "text": "private", "thinking": "initial"}}) +
 			"event: content_block_delta\ndata: {\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"private\"}}\n\n" +
 			"event: content_block_delta\ndata: {\"index\":9,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"private\"}}\n\nevent: message_stop\ndata: {}\n\n"
+		input = strings.Replace(input, "event: message_stop", messageFrame("content_block_delta", map[string]any{"index": 0, "delta": map[string]string{"type": "thinking_delta", "thinking": "delta"}})+"event: message_stop", 1)
+		var fragments []codex.StreamEvent
 		_, err := decodeProgress(strings.NewReader(input), func(event codex.StreamEvent) error {
-			t.Errorf("private block %s: %+v", block, event)
+			fragments = append(fragments, event)
 			return nil
 		})
+		var expected []codex.StreamEvent
+		if block == "thinking" {
+			expected = []codex.StreamEvent{{Op: "append", Kind: "summary", Text: "initial"}, {Op: "append", Kind: "summary", Text: "delta"}}
+		}
+		if !reflect.DeepEqual(fragments, expected) {
+			t.Fatalf("block %s: %+v", block, fragments)
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -274,7 +284,7 @@ func checkClaudeRetryEnding(t *testing.T, ending string) {
 	if ending == "overloaded" {
 		// Keep the existing Claude provider-error return policy, but invalidate
 		// its preview just like every other unsuccessful shared Client attempt.
-		if !errors.Is(err, codex.ErrProviderUnavailable) || len(bodies) != 1 || len(waits) != 0 || !reflect.DeepEqual(ops, []string{"begin", "appenddiscarded", "invalidate"}) {
+		if !errors.Is(err, codex.ErrProviderUnavailable) || len(bodies) != 1 || len(waits) != 0 || !reflect.DeepEqual(ops, []string{"begin", "appendFirst ", "appendthink.", "appenddiscarded", "invalidate"}) {
 			t.Fatalf("error %v bodies %d waits %v ops %v", err, len(bodies), waits, ops)
 		}
 		return
@@ -287,7 +297,7 @@ func checkClaudeRetryEnding(t *testing.T, ending string) {
 		t.Fatal(err)
 	}
 	assertMessageResponse(t, got, want)
-	if !reflect.DeepEqual(ops, []string{"begin", "appenddiscarded", "invalidate", "begin", "appendHello", "append world"}) {
+	if !reflect.DeepEqual(ops, []string{"begin", "appendFirst ", "appendthink.", "appenddiscarded", "invalidate", "begin", "appendHello", "append world"}) {
 		t.Fatalf("ops %v", ops)
 	}
 	if len(bodies) != 2 || !bytes.Equal(bodies[0], bodies[1]) || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {

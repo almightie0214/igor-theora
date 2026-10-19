@@ -30,7 +30,7 @@ func checkStreamObserver(t *testing.T) {
 	// the observer. Buffering callbacks until terminal would deadlock this test.
 	observed := make(chan struct{}, 2)
 	client, _ := scriptedClient(t, func(w http.ResponseWriter, r *http.Request) {
-		for _, frame := range []string{textFragment, toolStart + toolFragment} {
+		for _, frame := range []string{textFragment, toolStart + toolFragment, summaryFragment} {
 			fmt.Fprint(w, frame)
 			w.(http.Flusher).Flush()
 			select {
@@ -52,7 +52,7 @@ func checkStreamObserver(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	got, err := client.Complete(ctx, req)
-	if err != nil || got.Status != "completed" || got.Usage != (Usage{Input: 5, Output: 2}) || len(events) != 3 {
+	if err != nil || got.Status != "completed" || got.Usage != (Usage{Input: 5, Output: 2}) || len(events) != 4 {
 		t.Fatalf("response %+v error %v events %+v", got, err, events)
 	}
 	checkProgressFragments(t, events)
@@ -104,6 +104,10 @@ const toolStart = "event: response.output_item.added\ndata: {\"output_index\":1,
 
 const textFragment = "data: {\"type\":\"response.output_text.delta\",\"output_index\":0,\"content_index\":0,\"item_id\":\"msg\",\"delta\":\"hello\"}\n\n"
 
+const summaryFragment = "data: {\"type\":\"response.reasoning_summary_text.delta\",\"output_index\":2,\"summary_index\":3,\"item_id\":\"thought\",\"delta\":\"summary\"}\n\n" +
+	"event: response.output_item.added\ndata: {\"output_index\":2,\"item\":{\"type\":\"reasoning\",\"id\":\"thought\",\"encrypted_content\":\"private\"}}\n\n" +
+	"event: response.reasoning_summary_text.done\ndata: {\"text\":\"not a delta\"}\n\n"
+
 const streamCompleted = "event: response.completed\ndata: {\"response\":{\"usage\":{\"input_tokens\":5,\"output_tokens\":2}}}\n\n"
 
 func checkNilObserver(t *testing.T) {
@@ -128,6 +132,7 @@ func checkProgressFragments(t *testing.T, events []StreamEvent) {
 		{Op: "begin", Target: target},
 		{Op: "append", Kind: "text", Text: "hello", ItemID: "msg", Target: target},
 		{Op: "append", Kind: "arguments", Text: `{"text":`, Item: 1, ItemID: "tool", Name: "reply", CallID: "call", Target: target},
+		{Op: "append", Kind: "summary", Text: "summary", Item: 2, Part: 3, ItemID: "thought", Target: target},
 	}
 	if !reflect.DeepEqual(events, want) {
 		t.Fatalf("events %+v want %+v", events, want)

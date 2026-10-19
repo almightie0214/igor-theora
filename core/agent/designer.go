@@ -96,7 +96,7 @@ func (l *loop) designerCall(call codex.Item) (bool, string, error) {
 	case "reply":
 		reply, err := parseDesignReply(call.Arguments, l.spec.AcceptsChoices)
 		if err != nil {
-			return false, "tool_error: " + err.Error(), l.stream.close()
+			return false, "tool_error: " + err.Error(), l.stream.close(true)
 		}
 		l.result.Kind = "reply"
 		l.result.Maestro = reply

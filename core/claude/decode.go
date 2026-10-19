@@ -127,7 +127,7 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 		usage.merge(event.Message.Usage)
 	case "content_block_start":
 		blocks[event.Index] = &event.Block
-		return false, observeBlock(observer, &event.Block, event.Index, "text_delta", event.Block.Text)
+		return false, observeBlock(observer, &event.Block, event.Index, "start", "")
 	case "content_block_delta":
 		if block := blocks[event.Index]; block != nil {
 			text := applyBlockDelta(block, event)
@@ -157,6 +157,12 @@ func applyMessageEvent(result *codex.Response, usage *messageUsage, blocks map[i
 }
 
 func observeBlock(observer codex.StreamObserver, block *contentBlock, index int, delta, text string) error {
+	if delta == "start" {
+		delta, text = block.Type+"_delta", block.Text
+		if block.Type == "thinking" {
+			text = block.Thinking
+		}
+	}
 	if observer == nil || text == "" {
 		return nil
 	}
@@ -164,6 +170,8 @@ func observeBlock(observer codex.StreamObserver, block *contentBlock, index int,
 	switch {
 	case block.Type == "text" && delta == "text_delta":
 		fragment.Kind = "text"
+	case block.Type == "thinking" && delta == "thinking_delta":
+		fragment.Kind = "summary"
 	case block.Type == "tool_use" && delta == "input_json_delta":
 		fragment.Kind = "arguments"
 		fragment.ItemID, fragment.CallID, fragment.Name = block.ID, block.ID, block.Name
@@ -190,6 +198,7 @@ func applyBlockDelta(block *contentBlock, event messageEvent) string {
 		return event.Delta.JSON
 	case "thinking_delta":
 		block.Thinking += event.Delta.Thinking
+		return event.Delta.Thinking
 	case "signature_delta":
 		block.Signature += event.Delta.Signature
 	}

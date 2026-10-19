@@ -72,6 +72,18 @@ const persisted=await (await fetch(new URL('/api/assistant',process.argv[2]))).j
 assert.equal(persisted.chat.model.model,'second');assert.equal(persisted.chat.model.effort,'low');assert.equal(persisted.chat.model.service_tier,'priority');
 source.handlers.update({lastEventId:'1',data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events:[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'실시간 <img src=x>'}]})});
 assert.equal(document.querySelector('.design-stream-text').textContent,'실시간 <img src=x>');assert.equal(document.querySelector('.design-stream-text img'),null);
+const streamUpdate=(seq,events)=>source.handlers.update({lastEventId:String(seq),data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events})});
+streamUpdate(4,[{seq:2,request:1,attempt:1,kind:'reply',item:0,op:'reset'},
+ {seq:3,request:1,attempt:1,kind:'commentary',item:1,op:'begin',text:'앞 요청 요약'},
+ {seq:4,request:1,attempt:1,kind:'commentary',item:1,op:'end'}]);
+streamUpdate(7,[{seq:5,request:2,attempt:1,kind:'commentary',item:0,op:'begin',text:'실패한 시도'},
+ {seq:6,request:2,attempt:1,kind:'commentary',item:0,op:'reset'},
+ {seq:7,request:2,attempt:2,kind:'commentary',item:0,op:'begin',text:'다음 요청 요약'}]);
+const streamTexts=()=>[...document.querySelectorAll('.design-stream-text')].map(n=>n.textContent);
+assert.deepEqual(streamTexts(),['앞 요청 요약','다음 요청 요약']);
+assert.equal(document.querySelector('.design-stream-items details'),null,'tool status belongs only in the work log');
+streamUpdate(6,[{seq:6,request:1,attempt:1,kind:'commentary',item:1,op:'reset'}]);
+assert.deepEqual(streamTexts(),['앞 요청 요약','다음 요청 요약'],'old sequence changed the preview');
 assert.ok(card);assert.match(card.textContent,/승인 요청.*남은 시간/);assert.match(card.textContent,/샌드박스 밖/);
 assert.match(card.querySelector('code').textContent,/"echo"/);assert.match(card.querySelector('code').textContent,/<img src=x onerror=alert\(1\)>  two/);
 assert.match(card.querySelector('code').textContent,/cwd C:\\work/);assert.match(card.textContent,/항상 허용 규칙/);

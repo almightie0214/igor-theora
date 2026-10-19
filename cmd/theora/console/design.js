@@ -495,7 +495,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!stream) {
    const node=document.createElement('div');node.className='design-stream';
    node.innerHTML='<small class="design-stream-status" role="status"></small><div class="design-stream-items"></div><button class="small-label design-stream-jump" hidden>새 응답으로 이동</button>';
-   stream={chat:chatID,turn:turn.id,run:turn.run_id,node,jump:node.querySelector('button'),root,thread:$('design-thread'),seq:0,request:0,attempt:0,items:new Map(),done:false};
+   stream={chat:chatID,turn:turn.id,run:turn.run_id,node,jump:node.querySelector('button'),root,thread:$('design-thread'),seq:0,items:new Map(),done:false};
    const s=stream;
    s.jump.onclick=()=>{if(streamActive(s)){reading.bottom=true;applyReading();paintStreamJump();}};
    connectStream(s);
@@ -545,7 +545,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(seq<s.seq||(kind==='update'&&seq===s.seq))return;
   changeReading(()=>{
    if(kind==='snapshot') {
-    s.items.clear();s.request=0;s.attempt=0;
+    s.items.clear();
     s.node.querySelector('.design-stream-items').replaceChildren();
     for(const event of value.items||[])foldStream(s,event,true);
    }else {
@@ -555,27 +555,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   });
  }
  function foldStream(s,e,snapshot=false) {
-  const tool=e.kind==='tool';
-  if(!tool) {
-   if(e.request<s.request||(e.request===s.request&&e.attempt<s.attempt))return;
-   if(e.request!==s.request||e.attempt!==s.attempt) {
-    for(const [key,item] of s.items)if(item.kind!=='tool'){item.node.remove();s.items.delete(key);}
-    s.request=e.request;s.attempt=e.attempt;
-   }
-  }
-  const key=tool?'tool:'+e.call_id:`${e.request}:${e.attempt}:${e.kind}:${e.item}`;
+  const key=`${e.request}:${e.attempt}:${e.kind}:${e.item}`;
   let item=s.items.get(key);
   if(e.op==='reset'){item?.node.remove();s.items.delete(key);return;}
   if(!item) {
-   const node=document.createElement(tool?'details':'div');node.className='design-stream-item';
-   node.innerHTML=tool?'<summary></summary><p>도구 상태만 표시합니다. 상세 기록은 작업 기록에서 확인하세요.</p>':'<small></small><div class="design-stream-text"></div>';
-   item={node,kind:e.kind,text:snapshot?e.text||'':'',name:e.name||'',truncated:false};s.items.set(key,item);
+   const node=document.createElement('div');node.className='design-stream-item';
+   node.innerHTML='<small></small><div class="design-stream-text"></div>';
+   item={node,kind:e.kind,text:snapshot?e.text||'':'',truncated:false};s.items.set(key,item);
    s.node.querySelector('.design-stream-items').append(node);
-  }
-  if(tool) {
-   item.name=e.name||item.name;
-   item.node.querySelector('summary').textContent=`${item.name||'도구'} · ${e.op==='tool_result'?'완료':'실행 중'}`;
-   return;
   }
   if(e.op==='append'&&!snapshot)item.text+=e.text||'';
   if(e.op==='begin')item.text=e.text||'';
