@@ -221,7 +221,7 @@ function applyRoute(firstSend=null) {
  $('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
- if(!continued)$('content').replaceChildren();$('page-detail').hidden=true;
+ if(!continued && !(previous==='design' && screen==='design'))$('content').replaceChildren();$('page-detail').hidden=true;
  $('search').hidden=!['tasks','done'].includes(screen);$('project-filter').hidden=!['tasks','done'].includes(screen);
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen);
  syncPolling();

@@ -268,7 +268,18 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function draw(root,id,engine,valid,isAssistant=false) {
   const entering=!root.querySelector('.design-layout')||assistant!==isAssistant;
-  const [list,detail,config]=await Promise.all([isAssistant?{chats:[]}:get('/api/design'),isAssistant?get('/api/assistant'):id?get('/api/design/'+id):null,entering?get('/api/settings'):null]);
+  let list,detail,config;
+  try {
+   [list,detail,config]=await Promise.all([isAssistant?{chats:[]}:get('/api/design'),isAssistant?get('/api/assistant'):id?get('/api/design/'+id):null,entering?get('/api/settings'):null]);
+  }catch(error) {
+   if(!valid())return;
+   if(!entering&&!isAssistant&&chatID!==id) {
+    readingClose();editor=null;chatID=null;
+    root.querySelector('.design-conversation').replaceChildren();
+    root.querySelector('.design-draft').replaceChildren();
+   }
+   throw error;
+  }
   if(!valid())return;
   assistant=isAssistant;if(assistant)id=detail.chat.id;
   if(config)settings=config;
@@ -287,9 +298,15 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(sameChat&&reading)position.bottom=reading.bottom;
   if(!sameChat) {
    readingClose();editor=null;
-   root.innerHTML=`<div class="design-layout${assistant?' assistant-layout':''}">${assistant?'':`<button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside>`}<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel(data?.chat)}</div></section>${assistant?'':'<section class="design-draft"></section>'}</div>`;
+   const panes=`<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel(data?.chat)}</div></section>${assistant?'':'<section class="design-draft"></section>'}`;
+   if(entering) {
+    root.innerHTML=`<div class="design-layout${assistant?' assistant-layout':''}">${assistant?'':`<button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside>`}${panes}</div>`;
+    if(!assistant)$('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
+   }else {
+    const next=document.createElement('div');next.innerHTML=panes;
+    for(const selector of ['.design-conversation','.design-draft'])root.querySelector(selector)?.replaceWith(next.querySelector(selector));
+   }
    bindEditor();if(editor)editor.composeLoad=loadCompose(editor,id||0);
-   if(!assistant)$('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
   }else if(data?.chat.goal_id&&editor) {
    // Registration deliberately ends this editing instance.
    editor=null;put(root.querySelector('.design-input'),inputPanel(data.chat));
@@ -322,14 +339,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function updateContents(root,list,id,engine,valid,position,sameChat) {
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log,.event-detail')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
-  const listTop=listNode?.scrollTop||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
+  const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
   const content=thread(data,engine,settings?.assistant);
   if(!assistant)put(listNode,chatList(list.chats,id));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
   if(!assistant){put(draftNode,draftPanel(data,tab));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;}
-  if(listNode)listNode.scrollTop=listTop;
-  if($('design-new'))$('design-new').onclick=()=>navigate('/design');
+  if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
+  if($('design-new'))$('design-new').onclick=()=>navigate('/design').catch(fail);
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
   if(editor)paintModels();

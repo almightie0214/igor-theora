@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 const decode=s=>s.replace(/&(?:amp|lt|gt|quot|#39);/g,c=>({'&amp;':'&','&lt;':'<','&gt;':'>','&quot;':'"','&#39;':"'"}[c]));
 class Element {
- constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this.hidden=false;this.disabled=false;this._html='';}
+ constructor(tag='div'){this.tagName=tag;this.children=[];this.attrs={};this.style={setProperty(k,v){this[k]=v;}};this.listeners={};this.dataset={};this.value='';this.scrollTop=0;this.scrollLeft=0;this.hidden=false;this.disabled=false;this._html='';}
  get id(){return this.attrs.id;}get parentElement(){return this.parent;}
  get isConnected(){return this===root||!!this.parent?.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}
@@ -13,7 +13,7 @@ class Element {
  remove(){if(this.parent){this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this.append(...nodes);this._html='';}
  replaceWith(n){const p=this.parent;if(!p)return;const i=p.children.indexOf(this);n.remove();p.children[i]=n;n.parent=p;this.parent=null;}
- set innerHTML(html){this.replaceChildren();this._html=html;const stack=[this];
+ set innerHTML(html){this.replaceChildren();this.scrollTop=0;this.scrollLeft=0;this._html=html;const stack=[this];
   for(const token of html.match(/<[^>]*>|[^<]+/g)||[]){
    if(token.startsWith('</')){if(stack.length>1)stack.pop();continue;}
    if(token.startsWith('<')){const tag=token.match(/^<([\w-]+)/)?.[1];if(!tag)continue;const n=new Element(tag);
@@ -26,7 +26,7 @@ class Element {
  set textContent(v){this.replaceChildren();this._text=String(v??'');}
  get textContent(){return (this._text||'')+this.children.map(n=>n.textContent).join('');}
  matches(s){const attr=s.match(/\[([\w-]+)(?:=["']?([^\]"']+)["']?)?\]/);if(attr&&(this.attrs[attr[1]]===undefined||(attr[2]!==undefined&&this.attrs[attr[1]]!==attr[2])))return false;
-  const id=s.match(/#([\w-]+)/);if(id&&this.id!==id[1])return false;const cls=s.match(/\.([\w-]+)/);if(cls&&!this.className.split(' ').includes(cls[1]))return false;
+  const id=s.match(/#([\w-]+)/);if(id&&this.id!==id[1])return false;for(const [,cls] of s.matchAll(/\.([\w-]+)/g))if(!this.className.split(' ').includes(cls))return false;
   const tag=s.match(/^[\w-]+/);return !tag||this.tagName===tag[0];
  }
  querySelectorAll(query){const parts=query.split(',');const result=[];const walk=n=>{for(const c of n.children){if(parts.some(s=>{const p=s.trim().split(/\s+/);return c.matches(p.at(-1))&&(p.length===1||c.parent?.matches(p[0]));}))result.push(c);walk(c);}};walk(this);return result;}

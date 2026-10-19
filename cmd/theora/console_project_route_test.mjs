@@ -133,6 +133,7 @@ const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,titl
 const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
 const apiOverrides=new Map();
 let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
+const designDraws=[];
 function donePage(url) {
  const q=url.searchParams.get('q')?.toLowerCase()||'',project=url.searchParams.get('project'),view=url.searchParams.get('view')||'goals',sort=url.searchParams.get('sort')||'completed',dir=url.searchParams.get('dir')||(['goal','task'].includes(sort)?'asc':'desc');
  const stable=(a,b)=>a.project.localeCompare(b.project)||a.goal_seq-b.goal_seq||(a.seq||0)-(b.seq||0);
@@ -209,7 +210,7 @@ function boot(path,initialHTML=html,hidden=false) {
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
- context=vm.createContext({AbortController,queueMicrotask,MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
+ context=vm.createContext({AbortController,queueMicrotask,MutationObserver:class{observe(){}},ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();node.resize();}},V,T,E,D:{create:()=>({draw:async root=>{requests.push('/api/design');designDraws.push([...root.children]);if(!root.firstChild)root.innerHTML=goalLink('g');}})},document,location,history,URL,URLSearchParams,fetch,console,navigator:{clipboard:{writeText:async text=>{context.copied=text;}}},localStorage:{getItem:k=>storage.get(k),setItem:(k,v)=>storage.set(k,v)},window:{addEventListener:(type,fn)=>windowHandlers[type]=fn,matchMedia:()=>({matches:false,addEventListener(){}})},EventSource:class{constructor(path){this.path=path;this.handlers={};if(path==="/events")eventStream=this;queueMicrotask(()=>queueMicrotask(()=>{if(!this.closed)this.handlers.base?.({data:JSON.stringify({sources:path==='/events'?[baseFor('A')]:new URL(path,location).searchParams.get('project').split(',').map(baseFor)})});}));}addEventListener(type,fn){this.handlers[type]=fn;}close(){this.closed=true;}},setTimeout,clearTimeout,setInterval:interval,clearInterval:id=>timers.delete(id),prompt:()=> 'reason'});
  vm.runInContext(code,context);
 }
 boot(location.href);
@@ -330,6 +331,20 @@ const designLink=document.querySelector('[data-goal-open]');assert.equal(designL
 assert.equal(run('state.selected'),'B/g/t');assert.equal(run('state.detailTab'),'goal');assert.equal(document.querySelector('#detail [data-action]'),null);
 assert.match($('engine-actions').getAttribute('aria-label'),/Alpha/);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);assert.match($('quota-list').textContent,/Alpha/);
 console.log('PASS old detail links → startup project, current Goal controls and explicit-source writes retain engine IDs; foreign request guard; raw logs; project board/secondary links; operational labels');
+// Only design → design keeps #content children before the module draws.
+await move('/tasks');await move('/design/7');assert.deepEqual(designDraws.at(-1),[]);
+const designChild=$('content').firstChild;
+for(const path of ['/design/8','/design']) {
+ await move(path);assert.equal(designDraws.at(-1).length,1);assert.equal(designDraws.at(-1)[0],designChild);assert.equal($('content').firstChild,designChild);
+}
+await back(-1);assert.equal(location.pathname,'/design/8');assert.equal(designDraws.at(-1)[0],designChild);
+await back(1);assert.equal(location.pathname,'/design');assert.equal(designDraws.at(-1)[0],designChild);
+await move('/assistant');assert.deepEqual(designDraws.at(-1),[]);assert.equal(designChild.isConnected,false);
+const assistantChild=$('content').firstChild;
+await move('/design');assert.deepEqual(designDraws.at(-1),[]);assert.equal(assistantChild.isConnected,false);
+const returningChild=$('content').firstChild;
+await move('/tasks?view=status');assert.equal(returningChild.isConnected,false);assert.ok($('board'));
+console.log('PASS design 7 → 8 → new and popstate back/forward pass identical content children to draw; tasks → design and design ↔ assistant/design → tasks clear content');
 // The chat shell emits the real design.js Goal link; A and B deliberately share g.
 await move('/design');assert.equal(run('state.projectDetail'),'B');
 document.querySelector('[data-design-goal="g"]').click();await flush();
