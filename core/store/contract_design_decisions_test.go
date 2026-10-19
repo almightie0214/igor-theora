@@ -165,7 +165,7 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			} else {
 				designError(t, b.err, ErrDesignChoiceStale)
 			}
-			if a.d.Kind != "answer" || a.d.SourceTurnID == nil || *a.d.SourceTurnID != d.ID || !a.d.AcceptsChoices || !strings.Contains(a.d.Text, a.input.Text) {
+			if a.d.Kind != "answer" || a.d.SourceTurnID == nil || *a.d.SourceTurnID != d.ID || !a.d.AcceptsChoices || a.d.Text != a.input.Text {
 				t.Fatal(a.d)
 			}
 			// The retry returns current state, not a second input, even after completion.
@@ -215,7 +215,7 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 	}
 	answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "a", DesignTurnInput{RequestID: "selected"}, at)
 	designError(t, err, nil)
-	if !strings.Contains(answer.Text, "option: a") || !strings.Contains(answer.Text, "첫째") {
+	if answer.Text != "첫째" || strings.Contains(answer.Text, "option:") || strings.Contains(answer.Text, "# Question") {
 		t.Fatal(answer)
 	}
 	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "b", DesignTurnInput{RequestID: "selected"}, at)

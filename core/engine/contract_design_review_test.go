@@ -28,6 +28,7 @@ func caseDesignReviewChanges(t *testing.T) {
 	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
 	checkReviewPacket(t, awaitSignal(t, f.waitCtx, packet))
+	checkReviewQuestionAbsent(t, f, chat)
 	checkDesignReviewChanges(t, f, turn)
 	checkDesignReviewRun(t, f, turn.ChatID)
 	checkDesignReviewUnregistered(t, f, turn.ChatID)
@@ -69,11 +70,18 @@ func checkDesignReviewUnregistered(t *testing.T, f *fixture, chatID int64) {
 }
 
 func addReviewUserAttachment(t *testing.T, f *fixture) int64 {
-	chat, turn, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "最初の決定", Attachments: []store.DesignAttachment{{Name: "decision.txt", Mime: "text/plain", Data: []byte("PRIVATE-ATTACHMENT-BODY")}}}, f.clock.Now())
+	chat, turn, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "最初の決定", Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`, AcceptsChoices: true, Attachments: []store.DesignAttachment{{Name: "decision.txt", Mime: "text/plain", Data: []byte("PRIVATE-ATTACHMENT-BODY")}}}, f.clock.Now())
 	designOK(t, err)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn, run, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{}, f.clock.Now()))
+	card := []byte(`{"title":"실행 방식을 고를까요?","description":"질문 설명","options":[{"id":"a","label":"차례대로 진행"}]}`)
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn, run, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
+	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, turn, "a", store.DesignTurnInput{RequestID: "review-choice"}, f.clock.Now())
+	designOK(t, err)
+	run, err = f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+	designOK(t, err)
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, answer.ID, run, "CHOICE-DESIGNER-ANSWER", store.DesignTurnMeta{}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
 	return chat
 }
@@ -129,11 +137,38 @@ func checkReviewPacket(t *testing.T, packet string) {
 			t.Errorf("packet contains %q", text)
 		}
 	}
+	_, messages, _ := strings.Cut(packet, "# User messages\n")
+	messages, _, _ = strings.Cut(messages, "\n# Designer reply")
+	if !strings.Contains(messages, "질문: 실행 방식을 고를까요?\n차례대로 진행\n") {
+		t.Fatal("answer lost its source question", messages)
+	}
 	_, card, _ := strings.Cut(packet, "# Goal card\n")
 	card, _, _ = strings.Cut(card, "\n# Open tasks")
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(card), &fields); err != nil || fields["design"] != nil || string(fields["id"]) != `"draft"` {
 		t.Fatal(card, err)
+	}
+}
+
+func checkReviewQuestionAbsent(t *testing.T, f *fixture, chatID int64) {
+	chat, turns, err := f.db.DesignChat(f.ctx, chatID)
+	designOK(t, err)
+	deliveries, err := f.db.DesignDeliveries(f.ctx, chatID)
+	designOK(t, err)
+	question, answer := turns[0], turns[1]
+	for _, raw := range []json.RawMessage{nil, []byte(`{"title":`)} {
+		question.Decision = raw
+		history := []store.DesignTurn{answer}
+		if raw != nil {
+			history = append(history, question)
+		}
+		packet, err := f.e.designReviewPacket(f.ctx, &attemptState{base: f.base}, chat, history, deliveries, store.DesignTurn{}, nil)
+		designOK(t, err)
+		_, messages, _ := strings.Cut(packet, "# User messages\n")
+		messages, _, _ = strings.Cut(messages, "\n# Designer reply")
+		if strings.Contains(messages, "질문:") || !strings.Contains(messages, "\n차례대로 진행\n") {
+			t.Fatal("unreadable or absent source changed answer", messages)
+		}
 	}
 }
 

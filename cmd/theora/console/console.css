@@ -655,6 +655,11 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .design-choice button{margin-top:8px}
 .design-choice :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .design-choice [hidden]{display:none}
+.design-choice-done{background:var(--done-bg)}
+.design-choice-answer{margin-bottom:0}
+.design-choice-actions{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.design-choice-actions small{color:var(--text-sub);font-size:var(--fs-sm)}
+.design-choice-reply{display:block;text-align:right;color:var(--text-sub);font-size:var(--fs-sm);margin-bottom:4px}
 .design-queue{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap;margin-top:5px;color:var(--muted);font-size:11px}
 .design-queue [data-delivery]:empty{display:none}
 .design-delivery-tools{display:flex;align-items:center;flex-wrap:wrap;gap:4px;min-width:0;max-width:100%}

@@ -99,7 +99,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, opti
 	if err != nil {
 		return d, err
 	}
-	text, err := designChoiceText(source, raw, option, input.Text)
+	text, err := designChoiceText(raw, option, input.Text)
 	if err != nil {
 		return d, err
 	}
@@ -125,27 +125,26 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, opti
 	return d, tx.Commit()
 }
 
-func designChoiceText(source int64, raw, option, text string) (string, error) {
+func designChoiceText(raw, option, text string) (string, error) {
 	if len(text) > 32768 || (option == "" && strings.TrimSpace(text) == "") || (option != "" && text != "") {
 		return "", errors.New("design answer requires exactly one option or nonblank free text within 32 KiB")
 	}
 	var choice struct {
 		Options []struct {
-			ID string `json:"id"`
+			ID    string `json:"id"`
+			Label string `json:"label"`
 		} `json:"options"`
 	}
 	if err := json.Unmarshal([]byte(raw), &choice); err != nil {
 		return "", fmt.Errorf("read design question: %w", err)
 	}
 	if option != "" {
-		found := false
 		for _, item := range choice.Options {
-			found = found || item.ID == option
+			if item.ID == option {
+				return item.Label, nil
+			}
 		}
-		if !found {
-			return "", errors.New("design answer option is not in the question")
-		}
-		text = "option: " + option
+		return "", errors.New("design answer option is not in the question")
 	}
-	return fmt.Sprintf("# Choice answer · source %d\n%s\n\n# Question\n%s", source, text, raw), nil
+	return text, nil
 }

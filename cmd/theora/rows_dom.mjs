@@ -10,6 +10,7 @@ class Element {
  getAttribute(k){return this.attrs[k];}removeAttribute(k){delete this.attrs[k];}toggleAttribute(k,on){if(on)this.setAttribute(k,'');else this.removeAttribute(k);}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}
  prepend(n){n.remove();n.parent=this;this.children.unshift(n);}
+ before(n){this.parent.insertBefore(n,this);}
  remove(){if(this.parent){this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this.append(...nodes);this._html='';}
  replaceWith(n){const p=this.parent;if(!p)return;const i=p.children.indexOf(this);n.remove();p.children[i]=n;n.parent=p;this.parent=null;}

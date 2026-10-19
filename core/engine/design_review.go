@@ -52,7 +52,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 		return store.DesignTurnMeta{}, err
 	}
 	history := append(designHistory(deliveries, request.ID), request)
-	packet, err := e.designReviewPacket(ctx, a, chat, history, request, prior)
+	packet, err := e.designReviewPacket(ctx, a, chat, history, deliveries, request, prior)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
@@ -125,7 +125,7 @@ func (e *Engine) designReviewLatest(ctx context.Context, turns []store.DesignTur
 	return nil, nil
 }
 
-func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat store.DesignChat, turns []store.DesignTurn, request store.DesignTurn, prior []agent.Finding) (string, error) {
+func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat store.DesignChat, turns []store.DesignTurn, deliveries []store.DesignDelivery, request store.DesignTurn, prior []agent.Finding) (string, error) {
 	goal, tasks, _, err := graph.ParseGoalSpec(chat.Draft)
 	if err != nil {
 		return "", err
@@ -163,7 +163,7 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 		if len(names) > 0 {
 			attached = "\n(첨부: " + strings.Join(names, ", ") + ")"
 		}
-		blocks = append(blocks, fmt.Sprintf("## 사용자 %s\n%s%s\n\n", turn.CreatedAt.Format(time.RFC3339), turn.Text, attached))
+		blocks = append(blocks, fmt.Sprintf("## 사용자 %s\n%s%s\n\n", turn.CreatedAt.Format(time.RFC3339), designReviewMessage(turn, turns, deliveries), attached))
 	}
 	out.WriteString(designConversation(blocks))
 	fmt.Fprintf(&out, "\n# Designer reply\n%s\n", request.Answer)
@@ -172,6 +172,30 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 		out.WriteString(designReviewFindings(prior))
 	}
 	return out.String(), nil
+}
+
+func designReviewMessage(turn store.DesignTurn, turns []store.DesignTurn, deliveries []store.DesignDelivery) string {
+	if turn.Kind != "answer" {
+		return turn.Text
+	}
+	var source int64
+	for _, row := range deliveries {
+		if row.ID == turn.ID && row.SourceTurnID != nil {
+			source = *row.SourceTurnID
+		}
+	}
+	for _, row := range turns {
+		if row.ID != source {
+			continue
+		}
+		var decision struct {
+			Title string `json:"title"`
+		}
+		if json.Unmarshal(row.Decision, &decision) == nil && decision.Title != "" {
+			return "질문: " + decision.Title + "\n" + turn.Text
+		}
+	}
+	return turn.Text
 }
 
 func (e *Engine) designReviewTasks(ctx context.Context, out *strings.Builder, paths []string) error {

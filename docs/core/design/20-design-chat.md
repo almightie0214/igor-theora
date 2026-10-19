@@ -98,9 +98,9 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞지 않으면 제안을 제거하고 모델 답을 유지한 채 등록·삭제하지 않았다는 안내를 `notice`에 기록한다. register는 다음 절의 독립 리뷰를 요청하고, delete는 대상·효과·`초안삭제 r<n>` 확인 문구를 `notice`에 기록한다. 삭제는 초안만 비우고 revision을 올리며 대화·첨부는 유지한다. `BeginDesignDecision`이 최신 유효 제안과 정확한 확인 문구를 writer 잠금 아래 소비한다. pending 작업·미답 질문·등록 중·변경된 초안에는 소비하지 않고 거부한다.
 
-결정 카드는 입력별 `accepts_choices`가 참인 설계자 reply에만 허용한다. reviewer에는 허용하지 않으며 draft_action과도 같이 내지 않는다. 선택지를 쓸 수 없는 클라이언트에는 평문 질문을 한다. 카드의 추천은 동의가 아니고 직접 입력을 항상 제공한다.
+결정 카드는 입력별 `accepts_choices`가 참인 설계자 reply에만 허용한다. reviewer에는 허용하지 않으며 draft_action과도 같이 내지 않는다. 선택지를 쓸 수 없는 클라이언트에는 평문 질문을 한다. 카드의 추천은 동의가 아니고 직접 입력을 항상 선택할 수 있다. 대기 중 카드는 선택지와 `직접 입력` 항목, `선택 후 보내기를 눌러주세요` 안내와 `선택 보내기` 버튼을 보이며, 직접 입력칸은 그 항목을 골랐을 때만 보인다.
 
-미답 카드가 있으면 일반 입력·초안 변경·자동 실행을 잠근다. 화면 작성값·첨부는 지우지 않는다. 질문 답은 현재 chat·source와 option_id 또는 비어 있지 않은 text 하나로 받으며 첨부·queue/steer는 받지 않는다. 양수 source가 현재 미답 질문을 가리키지 않거나 다른 대화·기답이면 409다. writer 잠금 안에서 질문 소비와 `kind=answer` 입력 생성을 함께 한다. 이 답은 높은 우선순위의 문맥 입력일 뿐 등록·삭제 확인 권한이 아니다. answer 턴의 draft_action도 거부한다. 이미 수용된 답의 request-id 재조회는 writer 잠금을 얻은 뒤 수명·미답 질문 검사보다 먼저 처리한다.
+미답 카드가 있으면 일반 입력·초안 변경·자동 실행을 잠근다. 화면 작성값·첨부는 지우지 않는다. 질문 답은 현재 chat·source와 option_id 또는 비어 있지 않은 text 하나로 받으며 첨부·queue/steer는 받지 않는다. 양수 source가 현재 미답 질문을 가리키지 않거나 다른 대화·기답이면 409다. writer 잠금 안에서 질문 소비와 `kind=answer` 입력 생성을 함께 한다. 답 턴의 글은 고른 선택지의 label 또는 자유 입력 글 그대로이며 머리말·질문 JSON을 붙이지 않는다. 질문은 설계자 문맥에 이미 있으므로 사용자 답만 보통 대화로 잇는다. 답한 카드는 제목·설명과 출처를 가리키는 답 턴의 `✓ 답 글`만 text로 보이고 성공 계열 배경으로 접힌다. 답 턴 말풍선 위에는 작은 `결정 카드에 답함` 표시를 둔다. 답도 없고 대기 중도 아닌 카드는 제목·설명만 보인다. 저장된 옛 형식 답은 바꾸지 않고 원문대로 보인다. 이 답은 높은 우선순위의 문맥 입력일 뿐 등록·삭제 확인 권한이 아니다. answer 턴의 draft_action도 거부한다. 이미 수용된 답의 request-id 재조회는 writer 잠금을 얻은 뒤 수명·미답 질문 검사보다 먼저 처리한다.
 
 ### 20.6 독립 리뷰와 등록
 
@@ -108,7 +108,7 @@ reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞�
 
 review는 자기 `source_turn_id`가 가리키는 설계자·revise 턴의 register 제안을 직접 검사한다. 현재 초안 id·revision과 다르면 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 끝낸다. 최신처럼 보이는 다른 턴의 제안을 찾아 대체하지 않는다.
 
-reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_review` run을 실행한다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
+reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_review` run을 실행한다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 `source_turn_id`가 가리키는 턴의 결정 카드 제목을 `질문: <title>` 한 줄로 답 글 앞에 붙인다. 리뷰어에게는 질문을 낸 설계자 답이 보이지 않기 때문이다. 출처 턴이 목록에 없거나 결정을 읽지 못하면 답 글만 싣는다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
 
 - changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 provider 대화는 직전 설계자의 chain을 잇는다.
 - PASS: 등록 입장을 재검사한 뒤 아래 경로를 실행한다.

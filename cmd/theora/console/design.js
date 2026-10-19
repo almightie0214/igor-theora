@@ -45,11 +45,15 @@ function turnRequest(t,clock) {
   const details=t.kind==='revise'?`<details class="design-findings"><summary>리뷰 지적 보기</summary>${V.sourceBox(t.text,true,'text')}</details>`:'';
   return `<div class="design-system" data-message="${t.id}:system"><p>${V.esc(label)} ${clock}</p>${details}</div>`;
  }
- return `<div class="design-user" data-message="${t.id}:user"><div class="design-user-row">${clock}<p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}"><small class="small-label" data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
+ return `<div class="design-user" data-message="${t.id}:user">${t.kind==='answer'?'<small class="design-choice-reply">결정 카드에 답함</small>':''}<div class="design-user-row">${clock}<p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}"><small class="small-label" data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
 }
-function decisionCard(t,pending) {
+function decisionCard(t,pending,turns) {
  const d=t.decision;if(!d)return '';
- return `<section class="design-choice" data-choice="${t.id}" aria-label="결정 질문"><h3>${V.esc(d.title)}</h3><p>${V.esc(d.description||'')}</p><fieldset ${pending?'':'disabled'}><legend>${pending?'답을 선택하거나 직접 입력하세요':'답변 수용됨'}</legend>${d.options.map(o=>`<label><input type="radio" name="choice-${t.id}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===d.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')}<label><input type="radio" name="choice-${t.id}" data-choice-option="">직접 입력</label><textarea data-choice-text aria-label="결정 답 직접 입력 (32 KiB)" rows="2"></textarea><button data-choice-send ${pending?'':'hidden'}>답 보내기</button><p data-choice-error class="error-text" role="alert"></p></fieldset></section>`;
+ const answer=turns.find(a=>a.kind==='answer'&&a.source_turn_id===t.id);
+ let body='';
+ if(answer)body=`<p data-user class="design-choice-answer">✓ ${V.esc(answer.text)}</p>`;
+ else if(pending)body=`<fieldset><legend>답을 선택하거나 직접 입력하세요</legend>${d.options.map(o=>`<label><input type="radio" name="choice-${t.id}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===d.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')}<label><input type="radio" name="choice-${t.id}" data-choice-option="">직접 입력</label><textarea data-choice-text aria-label="결정 답 직접 입력 (32 KiB)" rows="2" hidden></textarea><div class="design-choice-actions"><small>선택 후 보내기를 눌러주세요</small><button data-choice-send>선택 보내기</button></div><p data-choice-error class="error-text" role="alert"></p></fieldset>`;
+ return `<section class="design-choice${answer?' design-choice-done':''}" data-choice="${t.id}" aria-label="결정 질문"><h3>${V.esc(d.title)}</h3><p>${V.esc(d.description||'')}</p>${body}</section>`;
 }
 function completedDuration(t) {
  if(!localTime(t.created_at)||!localTime(t.answered_at))return '';
@@ -67,7 +71,7 @@ function thread(data,engine,profile) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${data?.assistant?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,c?.pending_choice===t.id)}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${data?.assistant?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,c?.pending_choice===t.id,data.turns)}</div></article>`;
  }).join('');
  return {heading:`<h2 data-user>${heading}</h2><small class="design-chat-stats">누적 사용량 · ${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
 }
@@ -839,9 +843,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const input=node.querySelector('[data-choice-text]'),button=node.querySelector('[data-choice-send]');
   const paint=()=>{
    for(const radio of node.querySelectorAll('[data-choice-option]')){radio.checked=state.option===radio.dataset.choiceOption;radio.disabled=state.busy||!!state.retry;}
-   input.disabled=state.busy||!!state.retry;
+   input.hidden=state.option!=='';input.disabled=state.busy||!!state.retry;
    button.disabled=state.busy||(!state.retry&&(state.option===null||(state.option===''&&!state.text.trim())));
-   button.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'답 보내기';
+   button.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';
    node.querySelector('[data-choice-error]').textContent=state.error;
   };
   if(!state.composing&&input.value!==state.text)input.value=state.text;

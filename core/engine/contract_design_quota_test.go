@@ -103,7 +103,9 @@ func checkDesignQuotaChoice(t *testing.T) {
 	if failed.Kind != "answer" || failed.Answer != "" || !strings.HasPrefix(failed.Error, "사용량 부족") {
 		t.Fatal(failed)
 	}
-	requireText(t, failed.Text, "question details", "chosen answer")
+	if failed.Text != "chosen answer" {
+		t.Fatal(failed.Text)
+	}
 	if strings.Contains(designConversationBlock(failed), failed.Error) {
 		t.Fatal("quota entered question-answer context")
 	}
