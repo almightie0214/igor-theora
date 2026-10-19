@@ -228,7 +228,7 @@ export function bindTips(doc) {
  const hideShown=()=>{if(target)hide();};
  doc.addEventListener('scroll',hideShown,true);win.addEventListener('resize',hideShown);
 }
-export const statusNames={pending:'대기',ready:'준비',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘',stopped:'정지',succeeded:'완료',failed:'실패',cancelled:'취소됨',completed:'완료',interrupted:'중단됨',open:'열림',draining:'정지 중',starting:'시작 중',idle:'대기'};
+export const statusNames={pending:'대기',ready:'대기',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘',stopped:'정지',succeeded:'완료',failed:'실패',cancelled:'취소됨',completed:'완료',interrupted:'중단됨',open:'열림',draining:'정지 중',starting:'시작 중',idle:'대기'};
 export const roleNames={designer:'설계자',implementer:'구현자',reviewer:'검토자',maestro:'조율자',briefer:'보고자',curator:'정리자',retro:'회고자'};
 export const stageNames={implement:'구현',review:'검토',gate:'Gate',merge:'병합',goal_review:'Goal 리뷰',design:'설계',design_review:'설계 검토',prepare:'준비',capture:'후보 기록',release:'배포',brief:'보고',curate:'정리',retro:'회고',maestro:'조율'};
 export const executionNames={unselected:'미선택',waiting:'실행 대기',paused:'일시정지',active:'실행 중',stopping:'일시정지 중'};
@@ -266,7 +266,11 @@ export function stale(at,error) {
  const minutes=known?Math.max(0,Math.floor((Date.now()-Date.parse(at))/60000)):NaN;
  return `<span class="stale" tabindex="0" data-tip="${esc(String(error).split('\n')[0])}">${icons.alert}${known?`마지막 확인 ${minutes}분 전`:'관측 없음'}</span>`;
 }
-export const badge = status => `<span class="badge ${esc(status)}">${esc(statusName(status))}</span>`;
+export const taskStatus = t => t.execution?.active?'running':t.status==='ready'?'pending':t.status;
+export const badge = status => {
+ status=taskStatus({status});
+ return `<span class="badge ${esc(status)}">${esc(statusName(status))}</span>`;
+};
 export const pendingButton = (text, title='다음 단계에서 연결할 쓰기 동작') => `<button disabled title="${esc(title)}">${esc(text)}</button>`;
 export const actionButton = (text, action, attrs='') => {
  const all=`data-action="${esc(action)}" ${attrs}`;
@@ -397,7 +401,7 @@ function taskHint(t, tasks, control={}, engine='running') {
  if(t.execution)return executionHint(t,tasks);
  if(t.goal_stopped && ['pending','ready'].includes(t.status))return 'Goal 종료됨 · Goal을 시작하면 진행';
  if(heldRun(t,control,engine))return '멈춤 · 시작하면 이어 감';
- let hint = '다음 선택 예정';
+ let hint = '';
  if (t.status==='blocked') hint = (t.blocked_reason||'').replace(/^needs_input: /,'').split('\n')[0];
  if (t.status==='running') hint = `${stageName(t.stage) || '단계 대기'} · ${processText(t.attempt,t.round)}`;
  const refs=ids=>ids.map(id=>refLabel(tasks.find(dep=>dep.project===t.project && dep.goal+'/'+dep.id===(id.includes('/')?id:t.goal+'/'+id)),t)||id).join(', ');
@@ -407,9 +411,9 @@ function taskHint(t, tasks, control={}, engine='running') {
 }
 export function detailFacts(task) {
   const context=[task.project_name?esc(task.project_name)+(task.readonly?(task.execution_control?.available?' · Task 실행 제어 · 기타 읽기 전용':' · 읽기 전용'):''):'',`<span class="mono">${esc(goalLabel({seq:task.goal_seq,id:task.goal}))}</span>`,esc(task.goal_title)].filter(Boolean).join(' · ');
-  const hash=task.merged_commit||'';
+  const hash=task.merged_commit||'', status=taskStatus(task);
   const done=task.status==='done'?`<p class="detail-done muted"><span class="mono" title="${esc(hash)}">Commit ${esc(hash.slice(0,12)||'—')}</span><span> 완료 ${timeTag(task.updated_at)}</span></p>`:'';
-  return `<div data-user class="detail-context">${context}</div><div class="detail-title-line"><h2 data-user class="detail-title">${esc(task.title||taskLabel(task))}</h2><span class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-state"><span class="status-tag ${esc(task.status)}">${esc(statusName(task.status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}`;
+  return `<div data-user class="detail-context">${context}</div><div class="detail-title-line"><h2 data-user class="detail-title">${esc(task.title||taskLabel(task))}</h2><span class="mono muted">${esc(taskLabel(task,false))}</span></div><div class="detail-state"><span class="status-tag ${esc(status)}">${esc(statusName(status))}</span><span>${processText(task.attempt,task.round)}</span></div>${done}`;
 }
 export function detailActions(task) {
   const run=(task.status!=='blocked'||task.execution?.selected)?taskExecution(task,true):'';
@@ -433,7 +437,8 @@ export function finishedGoals(count,folded) {
  return `<tr class="group"><td colspan="${columnCount('goals')}"><button data-goal-group="@finished" aria-expanded="${!folded}">${chevron(folded)} 끝난 Goal <span class="count">${count}개</span></button></td></tr>`;
 }
 export function goalTaskRow(t,tasks,control={},engine='running') {
- return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button" aria-label="${esc(taskLabel(t)+' · '+statusName(t.status))}">${taskID(t)}<td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="status">${badge(t.status)}</td><td data-col="actions"><span class="row-actions">${rowActions(t,control,engine)}</span></td></tr>`;
+ const status=taskStatus(t);
+ return `<tr data-task="${esc(taskKey(t))}" tabindex="0" role="button" aria-label="${esc(taskLabel(t)+' · '+statusName(status))}">${taskID(t)}<td data-col="task" class="task-title">${taskCell(t)}</td><td data-col="status">${badge(status)}</td><td data-col="actions"><span class="row-actions">${rowActions(t,control,engine)}</span></td></tr>`;
 }
 export function taskMatches(t,q) {
  return `${t.project_name||''} ${t.goal} ${t.goal_title||''} ${taskLabel(t)} ${t.id} ${t.spec||''}`.toLowerCase().includes(q);
@@ -479,12 +484,12 @@ async function graphGoal(nodes,g,goals,q,index,cache) {
   edges+=`<path class="${edgeClass}" d="${e.d}" data-edge-source="${esc(taskKey(e.source.t))}" data-edge-target="${esc(taskKey(e.target.t))}"/><path class="${edgeClass} tip" d="${e.tail}" data-edge-source="${esc(taskKey(e.source.t))}" data-edge-target="${esc(taskKey(e.target.t))}" marker-end="url(#${marker}-${e.tone})"/>`;
  }
  for(const p of positions.values()) {
-  const t=p.t;
+  const t=p.t, status=taskStatus(t);
   const nodeClass=`class="graph-node${p.outside?' outside':''}${q && taskMatches(t,q)?' match':''}"`;
   const origin=goals.find(origin=>origin.id===t.goal);
   const label=p.outside?`G-${origin?.seq ?? t.goal_seq} · ${taskLabel(t,false)}`:taskLabel(t,false);
   const title=p.outside?`${origin?.title || t.goal_title || t.goal} · ${t.title}`:t.title;
-  cards+=`<foreignObject x="${p.x}" y="${p.y}" width="${card.width}" height="${card.height}"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(t.status)}" tabindex="0" role="button" aria-pressed="false" title="${esc(p.outside?label+' | '+title:taskLabel(t))}"><div class="graph-node-status"><i class="dot ${esc(t.status)}" aria-hidden="true"></i><span>${esc(statusName(t.status))}</span></div><div data-user class="mono muted clip">${esc(label)}</div>${clipped(title,'graph-node-title')}</div></foreignObject>`;
+  cards+=`<foreignObject x="${p.x}" y="${p.y}" width="${card.width}" height="${card.height}"><div ${nodeClass} data-task="${esc(taskKey(t))}" data-status="${esc(status)}" tabindex="0" role="button" aria-pressed="false" title="${esc(p.outside?label+' | '+title:taskLabel(t))}"><div class="graph-node-status"><i class="dot ${esc(status)}" aria-hidden="true"></i><span>${esc(statusName(status))}</span></div><div data-user class="mono muted clip">${esc(label)}</div>${clipped(title,'graph-node-title')}</div></foreignObject>`;
  }
  const markers=['normal','cross','done','highlight'].map(tone=>`<marker id="${marker}-${tone}" markerUnits="userSpaceOnUse" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path class="graph-arrow ${tone}" d="M 0 0 L 8 4 L 0 8 Z"/></marker>`).join('');
  const label=[g.project_name,goalLabel(g,true)].filter(Boolean).join(' · ');
@@ -610,19 +615,19 @@ export function goalOverview(g, selected, issueURL='') {
  const done=g.tasks.filter(t=>t.status==='done').length;
  const until=g.execution?.contract!==1 && !g.readonly && g.tasks.some(t=>!taskEnded(t)) && !['done','closed'].includes(g.status)?actionButton('이 Goal까지 실행','run-until',`data-target="${esc(g.id)}"`):'';
  const issue=g.issue?(/^https?:\/\//.test(issueURL)?`<a href="${esc(issueURL)}" target="_blank" rel="noopener noreferrer">issue #${esc(g.issue)}</a>`:`issue #${esc(g.issue)}`):'';
- return `<h2 data-user>${esc(goalLabel(g,true))}</h2><div data-user class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${progress(g.tasks.length,done)}</span>${until}${!['done','closed'].includes(g.status)?bulkExecution(g.execution_ui):''}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}" class="${selected===taskKey({...t,goal:g.id,project:g.project})?'selected':''}"><button data-user data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(t.status)}</li>`).join('')}</ul><section data-user class="markdown">${md(g.design || g.spec)}</section>`;
+ return `<h2 data-user>${esc(goalLabel(g,true))}</h2><div data-user class="markdown">${md(g.summary)}</div><div class="row">${badge(g.status)} ${issue} <span class="chip">${progress(g.tasks.length,done)}</span>${until}${!['done','closed'].includes(g.status)?bulkExecution(g.execution_ui):''}</div><ul class="goal-checklist">${g.tasks.map(t=>`<li data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}" class="${selected===taskKey({...t,goal:g.id,project:g.project})?'selected':''}"><button data-user data-task="${esc(taskKey({...t,goal:g.id,project:g.project}))}"><span class="mono">${t.status==='done'?'[x]':'[ ]'}</span> ${esc(taskLabel(t))}</button>${badge(taskStatus(t))}</li>`).join('')}</ul><section data-user class="markdown">${md(g.design || g.spec)}</section>`;
 }
 export function taskOverview(t, goal) {
  return `<div id="overview-data">${taskOverviewData(t,goal)}</div>`;
 }
 export function taskOverviewData(t, goal={}) {
- const links=ids=>ids.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const task=(t.related||[]).find(r=>r.goal===goal && r.id===taskID);return task?taskLink(task)+badge(task.status):esc(id);}).join(' ')||'없음';
+ const links=ids=>ids.map(id=>{const [goal,taskID]=id.includes('/')?id.split('/'):[t.goal,id];const task=(t.related||[]).find(r=>r.goal===goal && r.id===taskID);return task?taskLink(task)+badge(taskStatus(task)):esc(id);}).join(' ')||'없음';
  const brief=t.brief || {why:goal.summary || goal.title || t.goal_title,what:t.title,how:'spec 원문 참고'}, run=t.runs.at(-1);
  const who=roleName('implementer')+'가 구현하고 '+roleName('reviewer')+'가 검토합니다'+(run?` · ${stageName(run.stage)} · ${processText(run.attempt,run.round)} · ${statusName(run.status)}`:' · run 없음');
- const when=`선행 ${links(t.before)} 다음 · 후행 ${links(t.after)} 전 · ${badge(t.status)} · ${processText(t.attempt,t.round)}`;
+ const when=`선행 ${links(t.before)} 다음 · 후행 ${links(t.after)} 전 · ${badge(taskStatus(t))} · ${processText(t.attempt,t.round)}`;
  const where=`<code>theora/${esc(t.goal+'/'+t.id)}/a${esc(t.attempt)}</code> <code>goal/${esc(t.goal)}</code><br>touches: ${esc((t.touches||[]).join(', '))}<br>merged_commit: <code>${esc(t.merged_commit)||'—'}</code>`;
  const rows=[['왜',mdInline(esc(brief.why))],['무엇을',mdInline(esc(brief.what))],['어떻게',mdInline(esc(brief.how))],['누가',esc(who)],['언제',when],['어디서',where]];
- const range=t.execution?`<section class="execution-range"><h3>시작 범위</h3><p>이 Task와 필요한 미완료 선행 Task 전체를 시작합니다. 종료는 이 Task만 대상으로 합니다.</p>${(t.execution_before||[]).map(dep=>taskLink({...dep,project:t.project})+badge(dep.status)).join(' ')||'미완료 선행 없음'}</section>`:'';
+ const range=t.execution?`<section class="execution-range"><h3>시작 범위</h3><p>이 Task와 필요한 미완료 선행 Task 전체를 시작합니다. 종료는 이 Task만 대상으로 합니다.</p>${(t.execution_before||[]).map(dep=>taskLink({...dep,project:t.project})+badge(taskStatus(dep))).join(' ')||'미완료 선행 없음'}</section>`:'';
  return range+`<table class="task-brief"><tbody>${rows.map(([label,text])=>`<tr><th scope="row">${label}</th><td ${['왜','무엇을','어떻게','어디서'].includes(label)?'data-user ':''}class="markdown">${text}</td></tr>`).join('')}</tbody></table><details><summary>완료 조건 · 변경 허용 경로 · spec 원문</summary><div data-user class="markdown">${md(t.spec)}</div></details><div class="run-table"><table><thead><tr>${['id','시도','검토 회차','단계','상태','실패','시작','종료','uncached 입력','출력'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${t.runs.map(r=>`<tr>${[esc(r.id),esc(r.attempt),esc(r.round),esc(stageName(r.stage)),esc(statusName(r.status)),`<span data-user>${esc(r.failure)}</span>`,timeTag(r.started_at),timeTag(r.finished_at),esc(r.uncached),esc(r.output)].map(x=>`<td>${x}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`;
 }
 export function roleEntryBadge(accounts,provider,now=Date.now()) {

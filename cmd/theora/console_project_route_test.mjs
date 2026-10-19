@@ -125,7 +125,7 @@ const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
 const entries=[location.href];let position=0;
 const history={pushState(_a,_b,path){entries.splice(++position);entries.push(new URL(path,location).href);location=new URL(entries[position]);context.location=location;},replaceState(_a,_b,path){entries[position]=new URL(path,location).href;location=new URL(entries[position]);context.location=location;}};
-const counts=(ready=0,blocked=0)=>({ready,blocked,pending:0,running:0,done:1});
+const counts=(ready=0,blocked=0,pending=0,running=0)=>({ready,blocked,pending,running,done:1});
 const projects=[{id:'A',name:'Alpha',path:'/isolated/A',current:true,counts:counts(1)},{id:'B',name:'Beta',path:'/isolated/B',current:false,counts:counts(0,1)}];
 const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
 const rows=projects.map(row);
@@ -163,7 +163,7 @@ async function fetch(path,options={}){
   const project=url.searchParams.get('project'),q=url.searchParams.get('q')?.toLowerCase()||'';
   const matched=rows.filter(t=>(!project||t.project===project)&&`${t.project_name} ${t.goal} ${t.goal_title} ${t.id} ${t.title} ${t.spec}`.toLowerCase().includes(q));
   const tasks=matched.filter(t=>t.status!=='done');
-  const data={projects,execution:executionControls,counts:counts(tasks.filter(t=>t.status==='ready').length,tasks.filter(t=>t.status==='blocked').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),goal_tasks:matched,partial,registry_error:partial?'fixture registry offline':''};
+  const data={projects,execution:executionControls,counts:counts(tasks.filter(t=>t.status==='ready'&&!t.execution?.active).length,tasks.filter(t=>t.status==='blocked').length,tasks.filter(t=>t.status==='pending'&&!t.execution?.active).length,tasks.filter(t=>t.execution?.active||t.status==='running').length),tasks,goals:goals.filter(g=>(!project||g.project===project)&&(!q||matched.some(t=>V.goalKey(t)===V.goalKey(g)))),graph_sources:projects.filter(p=>!project||p.id===project).map(p=>({project:p.id,tasks:tasks.filter(t=>t.project===p.id),graph_tasks:matched.filter(t=>t.project===p.id&&t.status==='done')})),goal_tasks:matched,partial,registry_error:partial?'fixture registry offline':''};
   const captured=structuredClone(data);
   if(slow&&project===slow.project){const slot=slow;slow=null;await new Promise(resolve=>slot.release=resolve);}
   return response(captured);
@@ -179,7 +179,7 @@ async function fetch(path,options={}){
 const storage=new Map();
 let context, eventStream;
 const timers=new Map();let timerID=0;
-function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,snapshot:{...(p.current?snapshot:{}),...(p.current?{project:{...snapshot.project,id}}:{}),tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready').length,rows.filter(t=>t.project===id&&t.status==='blocked').length),done:id==='A'?1:0}}};}
+function baseFor(id){const p=projects.find(p=>p.id===id);return {project:id,snapshot:{...(p.current?snapshot:{}),...(p.current?{project:{...snapshot.project,id}}:{}),tasks:rows.filter(t=>t.project===id),goal_tasks:rows.filter(t=>t.project===id),graph_tasks:[],goals:goals.filter(g=>g.project===id),execution:executionControls[id],counts:{...counts(rows.filter(t=>t.project===id&&t.status==='ready'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&t.status==='blocked').length,rows.filter(t=>t.project===id&&t.status==='pending'&&!t.execution?.active).length,rows.filter(t=>t.project===id&&(t.execution?.active||t.status==='running')).length),done:id==='A'?1:0}}};}
 async function push(){
  for(const p of projects)if(run('sourceViews.has('+JSON.stringify(p.id)+')')){
   const next=baseFor(p.id).snapshot,old=JSON.parse(run('JSON.stringify(sourceViews.get('+JSON.stringify(p.id)+'))')),delta={project:p.id},removed={};
@@ -225,7 +225,7 @@ function filterBar(){
 }
 function check(project,ready,blocked){
  assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,project==='B'?'0':'1');
- assert.equal(document.querySelector('[data-count="ready"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
+ assert.equal(document.querySelector('[data-count="pending"] strong').textContent,String(ready));assert.equal(document.querySelector('[data-count="blocked"] strong').textContent,String(blocked));
  assert.deepEqual(document.querySelectorAll('#project-list a.active').map(a=>new URL(a.href).searchParams.get('project')),project?[project]:[]);
  assert.equal($('title').textContent,'Task 보드');
  const taskRows=document.querySelectorAll('#board tr[data-task]');assert.equal(taskRows.length,ready+blocked);
@@ -248,7 +248,7 @@ await move('/tasks');check('',1,1);
 await back(-1);check('B',0,1);await back(1);check('',1,1);
 // Old Goal queries do not constrain any board view or enter generated URLs.
 storage.delete('boardView');boot('http://fixture.invalid/tasks?goal=B/g');await flush();check('',1,1);filterBar();
-assert.deepEqual(boardRows(),['A/g/t','B/g/t']);
+assert.deepEqual(boardRows(),['B/g/t','A/g/t']);
 document.querySelector('#board tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
 $('close-detail').onclick();await flush();assert.equal(location.searchParams.has('goal'),false);
 for(const view of ['goals','graph']) {
@@ -267,7 +267,7 @@ await move('/tasks?view=status');check('',1,1);filterBar();
 console.log('PASS tasks/done filter parent, sibling and child order; projects toolbar tools; old goal query ignored across all views and absent from generated list/detail URLs');
 // New read projection, not the earlier operational snapshot, owns durable row status.
 rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
-assert.equal($('group-blocked').hidden,false);assert.equal($('group-ready').hidden,true);
+assert.equal($('group-blocked').hidden,false);assert.equal($('group-pending').hidden,true);
 await move('/tasks?project=A&view=goals');assert.ok(document.querySelector('#goal-board [data-action="goal-start"]'));
 rows[0].status='ready';goals[0].stopped=false;await move('/tasks?view=status');check('',1,1);
 console.log('PASS all → A → B → all: filter, sidebar, title, counts and actual state-board rows; back/forward');
@@ -346,7 +346,7 @@ async function checkViews() {
    assert.equal(location.searchParams.get('project'),scope);assert.equal(location.searchParams.get('q'),q);
    assert.equal($('project-filter').value,scope);assert.equal($('search').value,q);
    assert.equal(run('state.snapshot.engine.state'),'stopped');assert.equal(run('state.snapshot.project.name'),'Alpha');assert.equal(run('state.snapshot.counts.ready'),1);assert.match($('run-mode').textContent,/Alpha/);assert.match($('quota-card').title,/Alpha/);
-   for(const status of ['ready','blocked'])assert.equal(document.querySelector(`[data-count="${status}"] strong`).textContent,String(expected.filter(k=>rows.find(t=>V.taskKey(t)===k).status===status).length));
+   for(const status of ['pending','blocked'])assert.equal(document.querySelector(`[data-count="${status}"] strong`).textContent,String(expected.filter(k=>V.taskStatus(rows.find(t=>V.taskKey(t)===k))===status).length));
    for(const key of expected)assert.equal($('content').textContent.includes(projects.find(p=>p.id===key.split('/')[0]).name),view!=='status','project names appear in group headings, not Task table cells');
   }
  }
@@ -406,7 +406,7 @@ function checkDoneTime() {
  for(const [offset,want]of [[0,'방금'],[-180000,'3분 전'],[-7500000,'2시간 5분 전'],[-259200000,'3일 전'],[30000,'1분 이내 후'],[180000,'3분 후']]){
   const at=new Date(now+offset).toISOString();assert.equal(V.relative(at,now),want);assert.equal(V.doneTime(at,new Date(now)),want);
  }
- for(const [value,want]of Object.entries({pending:'대기',ready:'준비',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘'})){assert.equal(V.statusName(value),want);assert.ok(V.badge(value).includes('>'+want+'</span>'));}
+ for(const [value,want]of Object.entries({pending:'대기',ready:'대기',running:'실행 중',blocked:'막힘',done:'완료',paused:'일시정지',closed:'닫힘'})){assert.equal(V.statusName(value),want);assert.ok(V.badge(value).includes('>'+want+'</span>'));}
  for(const [value,want]of Object.entries({implement:'구현',review:'검토',merge:'병합',goal_review:'Goal 리뷰',gate:'Gate',design_review:'설계 검토',prepare:'준비',capture:'후보 기록'}))assert.equal(V.stageName(value),want);
  assert.equal(V.stamp('2025-12-31T18:30:00-05:00'),'2026-01-01 08:30 KST');
  assert.equal(V.stamp('2025-12-31T16:00:00Z'),'2026-01-01 01:00 KST');

@@ -72,14 +72,12 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
 .badge{display:inline-flex;align-items:center;gap:4px;min-height:20px;padding:0 8px;border:0;border-radius:4px;font-size:12px;white-space:nowrap;background:var(--bg-sub);color:var(--muted)}
 .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;flex:none}
 .badge.pending{background:var(--pending-bg);color:var(--pending)}
-.badge.ready{background:var(--ready-bg);color:var(--ready)}
 .badge.running{background:var(--running-bg);color:var(--running)}
 .badge.blocked{background:var(--blocked-bg);color:var(--blocked)}
 .badge.done,.badge.closed,.badge.success{background:var(--done-bg);color:var(--done)}
 .badge.warning{color:var(--warn)}
 .blocked{color:var(--text-sub)}
 .running{color:var(--text-sub)}
-.ready{color:var(--text-sub)}
 .pending{color:var(--text-sub)}
 .empty{padding:clamp(28px,18vh,160px) 12px 28px;text-align:center;color:var(--muted);font-size:13px}
 .empty a,.empty button{color:var(--accent-text)}
@@ -152,7 +150,6 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 #counts a{color:var(--accent-text);font-weight:600;white-space:nowrap}
 .count.blocked .dot{background:var(--blocked)}
 .count.running .dot{background:var(--running)}
-.count.ready .dot{background:var(--ready)}
 .count.pending .dot{background:var(--pending)}
 #top-right{display:flex;align-items:center;gap:4px;flex:none;flex-wrap:nowrap}
 #theme,#bell,#engine-actions{flex:0 0 auto}
@@ -230,7 +227,6 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 tr.group button{border:0;background:transparent;padding:0;justify-content:flex-start;width:100%;font-weight:600;height:auto;min-height:28px}
 tr.group .dot.blocked{background:var(--blocked)}
 tr.group .dot.running{background:var(--running)}
-tr.group .dot.ready{background:var(--ready)}
 tr.group .dot.pending{background:var(--pending)}
 .row-actions{display:inline-flex;max-width:100%;vertical-align:middle;align-items:center;justify-content:flex-end;gap:4px;opacity:0}
 .row-actions .task-execution{flex-wrap:nowrap;min-width:0}
@@ -242,7 +238,6 @@ tr:is(:hover,.selected) .muted,tr:is(:hover,.selected) .subtext{color:var(--text
 tr[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 table .badge.badge,#counts .badge.badge{background:transparent;padding:0;color:var(--text-sub)}
 table .badge.pending::before{background:var(--pending)}
-table .badge.ready::before{background:var(--ready)}
 table .badge.running::before{background:var(--running)}
 table .badge.blocked::before{background:var(--blocked)}
 table .badge:is(.done,.closed,.success)::before{background:var(--done)}
@@ -269,7 +264,6 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .status-tag{display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 6px;border-radius:var(--r-sm);background:var(--bg-active);color:var(--text);font-size:12px;font-weight:500}
 .status-tag::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--muted);flex:none}
 .status-tag.pending::before,.status-tag.paused::before{background:var(--pending)}
-.status-tag.ready::before{background:var(--ready)}
 .status-tag.running::before{background:var(--running)}
 .status-tag.blocked::before{background:var(--blocked)}
 .status-tag.done::before,.status-tag.closed::before{background:var(--done)}
@@ -561,7 +555,6 @@ tr[data-compare][tabindex]:hover{background:var(--bg-hover)}
 .graph-node{width:200px;height:96px;padding:8px 12px;border:1px solid var(--line);border-radius:var(--r-lg);background:var(--bg);color:var(--text);cursor:pointer;overflow:hidden;transition:background-color var(--dur-fast),box-shadow var(--dur-fast)}
 .graph-node-status{display:flex;align-items:center;gap:4px;height:20px;font-size:12px;color:var(--text-sub)}
 .graph-node-status .dot.pending{background:var(--pending)}
-.graph-node-status .dot.ready{background:var(--ready)}
 .graph-node-status .dot.running{background:var(--running)}
 .graph-node-status .dot.blocked{background:var(--blocked)}
 .graph-node-status .dot.done{background:var(--done)}
@@ -733,9 +726,8 @@ input:not([type=checkbox]):not([type=radio]):not([type=range]):focus,select:focu
 #filters input,#filters select,.design-layout select,#design-text{border:1px solid var(--line-strong)}
 #sidebar nav a:hover,.settings-nav a:hover,.design-chat:hover,#quota-list .quota-account:hover{background:var(--bg-hover)}
 #sidebar nav a.active,#project-list a.active,.settings-nav a.active,.design-chat.active,#quota-list .quota-account.selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring);color:var(--accent-text)}
-.badge,.badge:is(.pending,.ready,.running,.blocked,.done,.closed,.success,.warning,.paused,.stopped,.open),.kind-chip{color:var(--text-sub)}
+.badge,.badge:is(.pending,.running,.blocked,.done,.closed,.success,.warning,.paused,.stopped,.open),.kind-chip{color:var(--text-sub)}
 .badge.pending::before{background:var(--pending)}
-.badge.ready::before{background:var(--ready)}
 .badge.running::before{background:var(--running)}
 .badge.blocked::before{background:var(--blocked)}
 .badge.done::before,.badge.success::before{background:var(--done)}

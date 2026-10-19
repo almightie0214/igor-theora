@@ -3,8 +3,8 @@ import assert from 'node:assert/strict';
 import {document,run,flush,move,rows,goals,V,executionControls,dispatch} from './console_project_route_test.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{contract:1,generation:1000,available:true}};
-rows.splice(0,rows.length,...['running','ready','pending','blocked','done'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status,stage:status==='running'?'implement':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
-goals.splice(0,goals.length,{project:'A',id:'g',seq:7,title:'Column Goal',status:'open',done:1,total:5,tasks:rows.map(t=>({...t}))});
+rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
+goals.splice(0,goals.length,{project:'A',id:'g',seq:7,title:'Column Goal',status:'open',done:1,total:6,tasks:rows.map(t=>({...t}))});
 run(`
  doneRows=null;
  const columnFetch=fetch;
@@ -20,19 +20,27 @@ function headers(selector,labels) {
  assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-done-sort]')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
 }
 headers('#board',['ID','제목','Goal','진행','동작']);
+run('sourceViews.get("A").tasks.reverse();board();');
+assert.deepEqual(all('#board tr.group').filter(n=>!n.hidden).map(n=>n.id),['group-running','group-blocked','group-paused','group-pending']);
+assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/running','A/g/blocked','A/g/paused','A/g/ready','A/g/pending']);
+assert.deepEqual(all('#counts [data-count]').map(n=>n.dataset.count),['running','blocked','pending']);
+assert.equal($('#counts [data-count="running"] strong').textContent,'1');
+assert.equal($('#counts [data-count="pending"] strong').textContent,'2');
+assert.equal($('#counts [data-count="ready"]'),null);
 for(const t of rows.filter(t=>t.status!=='done')) {
  const row=$(`#board tr[data-task="A/g/${t.id}"]`),goal=row.querySelector('[data-col="goal"] .goal-number'),task=row.querySelector('[data-col="task"]');
  assert.equal(goal.children[0].textContent,'G-7');assert.equal(goal.children[1].textContent,'Column Goal');
  assert.equal(row.querySelector('[data-col="id"]').textContent,'T-'+t.seq);assert.equal(task.children[0].textContent,t.title);
- assert.equal(task.children[0].dataset.tip,t.title);assert.match(row.getAttribute('aria-label'),new RegExp(V.statusName(t.status)));
+ assert.equal(task.children[0].dataset.tip,t.title);assert.match(row.getAttribute('aria-label'),new RegExp(t.execution.active?'실행 중':t.status==='ready'||t.status==='pending'?'대기':V.statusName(t.status)));
  assert.equal(row.querySelector('.project-origin'),null);assert.ok(!row.textContent.includes('Alpha'));
  const stage=row.querySelector('[data-col="stage"]');assert.equal(stage.querySelector('.badge'),null);
- if(t.status==='running')assert.equal(stage.textContent,'구현 · 시도 0 · 검토 2회차');
+ if(t.execution.active)assert.equal(stage.textContent,'Goal 리뷰 · 시도 0 · 검토 2회차');
+ if(t.id==='ready')assert.equal(stage.textContent,'시작 대기');
  if(t.status==='pending')assert.match(stage.textContent,/선행 대기: T-531/);
  if(t.status==='blocked'){assert.equal(stage.querySelector('.blocked-mark'),null);assert.match(stage.textContent,/choose branch/);assert.doesNotMatch(stage.textContent,/second line/);assert.equal(row.querySelector('[data-action="task-execution"]'),null);continue;}
  const button=row.querySelector('[data-action="task-execution"]');
  assert.equal(button.closest('td').dataset.col,'actions');assert.equal(button.textContent,'');
- assert.equal(button.dataset.icon,t.status==='running'?'pause':'play');assert.ok(button.querySelector('svg'));
+ assert.equal(button.dataset.icon,t.execution.active?'pause':'play');assert.ok(button.querySelector('svg'));
  assert.match(button.getAttribute('aria-label'),new RegExp('Alpha.*Column Goal.*T-'+t.seq));
  assert.equal(button.getAttribute('title'),null);
 }
@@ -75,9 +83,19 @@ run("state.source=''");
 await move('/tasks?project=A&view=goals');await flush();headers('#goal-board',['ID','제목','상태','동작']);
 bulkIcons($('#goal-board tr.group'));
 assert.ok($('#goal-board td[data-col="status"] .badge'));assert.equal($('#goal-board td[data-col="status"] [data-action]'),null);
+for(const t of rows.filter(t=>t.status!=='done')) {
+ const status=t.execution.active?'running':t.status==='ready'?'pending':t.status, row=$(`#goal-board tr[data-task="A/g/${t.id}"]`);
+ assert.equal(row.querySelector('.badge').className,'badge '+status);assert.match(row.getAttribute('aria-label'),new RegExp(V.statusName(status)));
+ const detail=document.createElement('div');detail.innerHTML=V.detailFacts(t);
+ assert.equal(detail.querySelector('.status-tag').className,'status-tag '+status);assert.equal(detail.querySelector('.status-tag').textContent,V.statusName(status));
+}
 await move('/tasks?project=A&view=graph');await flush();
 const graphHeads=all('.graph-label');assert.ok(graphHeads.length);
 for(const head of graphHeads)bulkIcons(head);
+for(const t of rows.filter(t=>t.status!=='done')) {
+ const status=t.execution.active?'running':t.status==='ready'?'pending':t.status, node=$(`.graph-node[data-task="A/g/${t.id}"]`);
+ assert.equal(node.dataset.status,status);assert.equal(node.querySelector('.dot').className,'dot '+status);assert.equal(node.querySelector('.graph-node-status span').textContent,V.statusName(status));
+}
 const detail=document.createElement('div');detail.innerHTML=V.detailActions(rows[0]);
 assert.equal(detail.querySelector('[data-action="task-execution"]').getAttribute('data-app-label'),'일시정지');
 const goalDetail=document.createElement('div');goalDetail.innerHTML=V.goalOverview({...goals[0],execution_ui:run("bulkTarget('goal','A','g')")},'');
@@ -109,6 +127,8 @@ assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project searc
  run('state.snapshot.execution=null;state.snapshot.control={mode:"until",scope:["g/running","g/ready"],target:"g/ready"};paintScope();');
  const scoped=all('#board tr.in-scope').map(r=>r.dataset.task);
  assert.deepEqual(new Set(scoped),new Set(['A/g/running','A/g/ready']));
+ assert.ok(!$('#group-paused')||$('#group-paused').hidden);
+ assert.equal($('#board tr[data-task="A/g/ready"] [data-col="stage"]').textContent,'');
  const until=$('#board tr[data-task="A/g/ready"] [data-action="run-until"]');
  dispatch('pointerover',{target:until});assert.deepEqual(new Set(all('#board tr.scope-preview').map(r=>r.dataset.task)),new Set(['A/g/running','A/g/ready']));
  dispatch('pointerout',{target:until});assert.equal(all('#board tr.scope-preview').length,0);

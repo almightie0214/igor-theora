@@ -136,7 +136,7 @@ function browseHeader(data=state.browse) {
  $('project-filter').value=state.project;
  for(const link of document.querySelectorAll('#sidebar nav a,#bottom-tabs a,#bottom-menu a'))link.classList.toggle('active',link.getAttribute('href')==='/'+screen && !state.project);
  if(['tasks','done'].includes(screen)) {
-  for(const key of ['blocked','running','ready','pending'])document.querySelector(`#counts [data-count="${key}"] strong`).textContent=data?.counts[key]??'—';
+  for(const key of ['running','blocked','pending'])document.querySelector(`#counts [data-count="${key}"] strong`).textContent=data?(key==='pending'?data.counts.pending+data.counts.ready:data.counts[key]):'—';
   $('done-count').textContent=data?.counts.done??'—';document.querySelector('#counts a').href=listPath('/done');
  }
  if(data?.partial)toast('일부 프로젝트 조회 불가: '+[data.registry_error,...data.projects.filter(p=>p.error).map(p=>p.name+': '+p.error)].filter(Boolean).join(' · '),'error','partial');
@@ -650,9 +650,9 @@ function header(d) {
  restartToasts(d.engine);
  $('engine-actions').setAttribute('aria-label','실행 제어 · '+d.project.name);$('quota-card').title='사용현황 · '+d.project.name;
  $('engine').title='운영 대상 · '+d.project.name;
- for (const key of ['blocked','running','ready','pending']) {
+ for (const key of ['running','blocked','pending']) {
   const node=document.querySelector(`#counts [data-count="${key}"] strong`);
-  if (node) {node.textContent=d.counts[key];document.querySelector(`#counts [data-count="${key}"] .name`).textContent=V.statusName(key);}
+  if (node) {node.textContent=key==='pending'?d.counts.pending+d.counts.ready:d.counts[key];document.querySelector(`#counts [data-count="${key}"] .name`).textContent=V.statusName(key);}
  }
  $('done-count').textContent=d.counts.done;
  const e=d.engine;
@@ -795,19 +795,20 @@ function board() {
  const focused=body.contains(document.activeElement)?document.activeElement:null;
  const focusedGroup=focused?.closest('[data-group]')?.dataset.group;
  const focusedCommand=focused?.closest('[data-execution-key]')?.dataset.executionKey;
- const statuses=['pending','ready','running','blocked'];
+ const statuses=['running','blocked'];
  if(rows.some(t=>t.execution))statuses.push('paused');
  else if($('group-paused'))$('group-paused').hidden=true;
+ statuses.push('pending');
  for (const status of statuses) {
   let group=$('group-'+status);
   if (!group) {group=document.createElement('tr');group.id='group-'+status;group.className='group';group.dataset.collapsed='false';}
-  const tasks=rows.filter(t=>t.status===status), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns());
+  const tasks=rows.filter(t=>V.taskStatus(t)===status).sort((a,b)=>a.seq-b.seq), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns());
   if(group.innerHTML!==html)group.innerHTML=html;
   group.hidden=!tasks.length;body.append(group);
   for (const raw of tasks) {
    const t=executionTask(raw);
    const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state);
-   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',V.taskLabel(t)+' · '+V.statusName(t.status));row.hidden=collapsed;
+   row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',V.taskLabel(t)+' · '+V.statusName(V.taskStatus(t)));row.hidden=collapsed;
    if (row.innerHTML!==html) row.innerHTML=html;
    body.append(row);existing.delete(key);
   }
