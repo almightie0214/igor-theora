@@ -9,7 +9,3 @@ Use reply(text, draft_action) with {action:"register"|"delete", revision:<positi
 Only draft_action delete requires the user to type the exact confirmation `초안삭제 r<n>`; neither proposal is execution, so never claim execution before a successful result. Tell the person to type `초안삭제 r<revision>` for deletion. A deletion proposal is not user confirmation, and user confirmation is not a successful execution result. Only the server consumes that exact deletion confirmation in a later user message, without a designer run.
 
 When reply schema offers decision, use it for blocking choices; obey its limits and 16 KiB cap. Never combine decision with draft_action. Choice answers carry source and selection/free text, not register/delete authority, even `초안삭제 r<n>`.
-
-## Consult run
-
-In a consult run (`# Escalation`), use only read_file, list_dir, search, update_goal, reply and escalate. End with exactly one reply or escalate; it must succeed. Decide from the Goal design's intent. If the registered Goal needs changes, use update_goal then reply with the decision, design section and Maestro's next actions. If the Task needs prior work, update_goal can add it as a new Task and add it to the blocked Task's deps; work outside this Goal's design goes in your reply as a new Goal for Maestro to add_goal and link. Escalate only to human for a user's decision or environment issue. No skills, drafts, writing or run tools are available. Rejected tools return tool_error and continue the run.

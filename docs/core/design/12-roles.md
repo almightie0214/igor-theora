@@ -24,7 +24,7 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter` 입력은 무�
 
 선택한 역할 디렉터리의 skills/*.md를 이름순으로 앞 20개까지 읽는다. 첫 줄 `---`, `description: <1–200자>`, 닫는 `---` 뒤 본문이다. 파일명에서 .md를 뺀 이름은 `^[a-z][a-z0-9-]{1,39}$`, 본문은 1–16,000 rune다. 틀린 형식·이름·길이·21번째 이후 파일은 파일별 `role skill skipped` WARN 후 생략하며 run은 계속된다. 디렉터리 부재 때 다른 출처의 skill과 섞지 않는다.
 
-목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록 끝에 skill을 추가한다. 호출은 이번 run의 본문 사본을 읽을 뿐이다. designer 상담에는 skill을 주지 않는다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 하되, 계약상 의무를 skill 호출 여부에 맡기지는 않는다.
+목록이 있을 때만 `# Skills`에 name·description과 계약 우선 안내를 붙이고 tool 목록 끝에 skill을 추가한다. 호출은 이번 run의 본문 사본을 읽을 뿐이다. 절차 안내를 매 run 전문에 넣지 않고 필요한 때 읽게 하되, 계약상 의무를 skill 호출 여부에 맡기지는 않는다.
 
 ### 12.2 Implementer
 
@@ -66,21 +66,19 @@ blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결
 
 ### 12.4 Maestro
 
-Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단자다. 코드를 고치거나 명령을 직접 실행하지 않는다. main 반영은 엔진의 Task merge다. 판단 packet은 Goal(등록 JSON 포함) → Task → History → 해당할 때 Engine failure 또는 Last failure → Salvage → Usage → Operator messages → Maestro so far → 해당할 때 Design·Escalation → Finish 순서다. 실패와 시도·사용량 이력을 함께 줘 같은 막힘을 처음부터 추측하지 않게 한다. `budget_exhausted: `이면 같은 attempt의 implement run별 토큰·시간·마지막 tool/경로·salvage_bytes 변화와 앞선 grant 이유를 더해 반복 소진의 진척을 판단하게 한다.
+Maestro는 막힌 Task와 operator tell을 분류하는 슬롯 밖 단일 판단자다. 코드를 고치거나 명령을 직접 실행하지 않는다. main 반영은 엔진의 Task merge다. 판단 packet은 Goal(등록 JSON 포함) → Task → History → 해당할 때 Engine failure 또는 Last failure → Salvage → Usage → Operator messages → Maestro so far → 해당할 때 Design → Finish 순서다. 실패와 시도·사용량 이력을 함께 줘 같은 막힘을 처음부터 추측하지 않게 한다. `budget_exhausted: `이면 같은 attempt의 implement run별 토큰·시간·마지막 tool/경로·salvage_bytes 변화와 앞선 grant 이유를 더해 반복 소진의 진척을 판단하게 한다.
 
 #### 시작과 사람 넘김
 
-자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message·consult와 message_seq, 상담이면 원본 Maestro run을 기록한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
+자동 대상은 closed가 아닌 blocked Task다. 진행 중인 Maestro가 없고 엔진이 새 run을 시작할 수 있을 때 하나를 연다. 현재 막힘 뒤의 판단을 중복 시작하지 않고, tell이 있으면 그 사건 뒤의 답하지 않은 메시지를 판단한다. 시작 note maestro_trigger에는 automatic·message와 message_seq를 기록한다. 부모의 일회 질의는 parent로 기록한다. 실행 중 들어온 tell은 그 run 이후의 새 판단으로 남아 packet snapshot 뒤에 유실되지 않는다. 자동 판단은 Task당 10회, 한 tell에 따른 일반 실패는 3회까지다. provider_unavailable·provider_rejected·interrupted는 tell 실패 횟수에 넣지 않는다. 한도에 닿으면 `maestro: limit reached` note를 남긴다. 새 tell은 새 사건이므로 자동 한도와 구별한다.
 
-TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate, 상담의 human escalate, 상담 2회 소진, limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·Telegram·브리핑이 같은 판정을 쓴다(§19).
+TaskHandedOver는 현재 blocked 원인 뒤의 소진되지 않은 human escalate와 limit note 등을 기록에서 판정한다. needs_input 자체를 바로 사람 질문으로 보이지 않는다. 명령 결과나 거부로 소진된 escalate도 새 질문으로 다시 보이지 않는다. 받은편지함·Telegram·브리핑이 같은 판정을 쓴다(§19).
 
-#### 판단과 상담
+#### 스스로 판단하고 사람에게 넘기기
 
 answer는 같은 질문에 답하며, retry는 다른 접근을 reason에 밝힌다. Maestro의 retry는 기본 한도 안에서 최대 두 번이다. 토큰·시간 grant에는 횟수 상한이 없지만 직전 승인 뒤의 진척을 확인한다. 같은 지점이면 다른 접근의 retry, Task가 크면 Goal review 시작 전에 update_goal로 작은 Task와 실제 deps를 더하고 원래 Task를 좁힌 뒤 retry한다. review가 시작돼 Task를 추가할 수 없을 때만 대체 Goal을 add_goal하고 원래 Goal을 close_goal한다. Goal·Task 제목은 한국어 동사구이며 parser가 40 rune 상한을 검사한다. 예산 승인 권한·설계 방향·금지된 구조는 §3.6을 따른다.
 
-escalate의 to 생략은 상담 가능한 run에서는 designer, 아니면 human이다. 저장된 결과에는 목적지를 남긴다. 결과에 to가 없으면 human으로 읽는다. 상담은 같은 Maestro 슬롯을 쓰며 blocking run 하나당 두 번, 같은 escalate에 중복 시작하지 않는다. 진행 중 승인 명령 요청이 있거나 Task가 closed·예산 소진 상태이면 시작하지 않는다. designer 역할·계약·main head 읽기 전용 worktree로 실행하고 설정 한도와 300,000 토큰·30분 중 작은 값으로 제한한다.
-
-상담 tool은 read_file·list_dir·search·update_goal·reply·escalate뿐이다. skill·초안·결정 카드는 없다. 필요한 등록 수정은 update_goal 성공을 확인한 뒤 첫 줄 한 문장의 결정과 근거·Maestro가 할 일을 reply한다. 결과는 `by: designer` 지시로 돌아가며 사람은 tell로 이의를 말할 수 있다. 상담에서는 human으로만 escalate한다. provider 장애·취소와 일반 상담 실패를 구별하며 후자는 사람 판단으로 돌린다. 결과·화면·비용·환경 결정은 사람이 소유한다.
+설계 판단은 Maestro가 Goal 설계·결과에 가장 맞는 답을 스스로 고른다. 다른 역할에 상담하지 않는다. 결과 변경·화면·비용·환경·권한처럼 사람이 소유한 결정만 escalate한다. escalate의 to는 human 하나이며 생략도 human이다. designer 등 다른 목적지는 tool 오류다. 저장된 결과에는 목적지를 남기며 목적지가 없는 저장 결과는 human으로 읽는다. 상담 run·consult 트리거·설계자 결정 알림을 만들지 않는다. 저장된 상담 run과 event는 이력 조회에만 남고 현재 알림·사람 넘김으로 읽지 않는다.
 
 #### 사람이 승인한 명령
 
@@ -111,8 +109,6 @@ designer는 사용자 요청을 관찰 가능한 결과와 확인 방법으로 �
 `## 1. 부족한 것`의 파일:행은 직접 확인한 사실이어야 한다. main이 움직일 수 있으므로 이전 턴의 인용도 save_draft 전에 다시 확인한다. Markdown과 카드의 결과·Task spec·allowed·touches·deps·brief를 맞추고 필요한 변경 경로를 빠뜨리지 않는다. 완료 조건은 필요한 동작이 없으면 실패할 확인이어야 한다. 여러 Task Goal의 goal-review는 엔진이 붙인다. 검사 체계를 처음 만드는 Task라면 gate 파일 생성도 명시 spec·allowed에 넣고 §6의 명령 표를 따른다.
 
 각 확인을 리뷰 전 필수와 착륙 뒤 운영 관찰로 나누고 담당·환경·관찰 결과·보존 근거를 적는다. 도구로 할 수 없는 필수 수동 확인은 등록 전에 사용자와 시점·담당·환경·근거 전달을 결정한다. 미결정을 자동 테스트로 대체하거나 등록 뒤 implementer에게 임의 면제를 맡기지 않는다. 구현 중 필수 확인 불가·시점 모순은 ask_user, 일반 실패는 수정하도록 Task에 적는다. 구현자의 항목별 제출 기준은 §12.2를 따른다.
-
-Maestro 상담의 designer는 초안 대화와 별도이며 §12.4의 제한된 도구와 결정 경로를 따른다.
 
 ### 12.7 Curator와 교훈
 

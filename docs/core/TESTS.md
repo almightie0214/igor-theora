@@ -99,9 +99,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 그 Task의 fix round로 처리하며 다른 Task를 막지 않는다. — DESIGN §4.2·§4.3·§4.9
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라간다. — DESIGN §4.3·§9
-- Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 판정하고 유효한 action만 원자 적용해 성공 뒤 wake한다. — DESIGN §12.4
-- TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·상담 소진·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §12.4·§19.1
-- DesignerConsult — Maestro의 designer 상담은 횟수·예산·인증·실행 승인 경계를 지키며 답이나 실패를 원래 사건에 돌려주고 새 사람 결정을 꾸미지 않는다. — DESIGN §12.4
+- Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 유효한 action만 원자 적용해 성공 뒤 wake한다. — DESIGN §12.4
+- TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §12.4·§19.1
 - ApprovedRun — 표시한 seq의 유효한 승인만 해당 worktree·제한 환경에서 실행하고 만료·거부는 실행하지 않되 결과 기록 전 재기동에서는 재실행을 허용한다. — DESIGN §10·§12.4
 - BriefRun — 브리핑은 Task·Maestro와 별도로 실행되어 답·원문 지시·사용량 또는 오류를 해당 브리핑에 기록한다. — DESIGN §12.5
 - DesignConversation — 채팅별 설계 대화는 모델·첨부·초안·대기 입력을 분리해 이어 가고 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. — DESIGN §12·§20
@@ -179,7 +178,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨긴다. — DESIGN §5.4·§8.5·§10.7
 - QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §5.5·§8.5
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공한다. — DESIGN §5.5·§12.9
-- MaestroNotices — Maestro 결정·상담·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않는다. — DESIGN §12.4·§19.1
+- MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
 - Briefings — 브리핑 입력·run·답·오류·중복 지시는 예약 Task 아래에 영속화되고 일반 Goal 질의에 섞이지 않는다. — DESIGN §5.5·§12.5
 - DesignTurns — 채팅별 turn·초안 revision·첨부·메타·run·답은 원자 기록되며 중복·잘못된 상태·취소에 다른 turn을 바꾸지 않는다. — DESIGN §12·§20.1·§20.2
 - DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot만 dispatch하고 동시 입력·중단·재기동에도 수용한 입력을 잃거나 동시에 중복 dispatch하지 않는다. — DESIGN §20.1·§20.7
@@ -267,7 +266,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 | core/agent | Assemble, Build, Compact, Request | 요청 참조 표현·오류의 변형이므로 RequestHistory로 통합한다. |
 | core/agent | Checkpoint, Compaction, Plan | 보호 대상과 요약의 입력 경계이므로 Compaction·Checkpoint 안의 표로 둔다. |
 | core/agent | Diff, Directory, Edit, File, Missing, Path, Read, Run, Search, Tool, Full, Head, Truncated | tool마다 다른 인자·출력·오류 입력이므로 PathBoundary·FileTools·RunTool·RunTemporaryPaths·OutputReferences로 통합한다. |
-| core/agent | Briefer, Consult, Curator, Designer, Harness, Implementer, Maestro, Project, Repository, Required, Reviewer, Role, Shared, Skill, Skills, Theora | 역할 파일의 출처·권한·형식 변형이므로 RoleInstructions·RoleFiles·RoleTools·SkillLoading으로 통합한다. |
+| core/agent | Briefer, Curator, Designer, Harness, Implementer, Maestro, Project, Repository, Required, Reviewer, Role, Shared, Skill, Skills, Theora | 역할 파일의 출처·권한·형식 변형이므로 RoleInstructions·RoleFiles·RoleTools·SkillLoading으로 통합한다. |
 | core/agent | Contract, Empty, Escalate, Packet, Previous, Review, Round, Submit, Validate | packet·종료 검증의 입력 변형이므로 Packet·SubmitContract·DesignerReply로 통합한다. |
 | core/agent | Design, Reply, Direction, Rule, Lessons, Assistant, MCP, Retro | 설계 reply·preview·규칙·교훈·비서·연결의 개별 사례이므로 DesignerReply·DesignStream·DesignSteer·DirectionNotices·RoleInstructions·AssistantPolicy·MCPSession으로 통합한다. |
 | core/briefer | Actions, Brief, Log, Packet, Task | 패킷·질의·지시·요약의 입력 변형이므로 BriefPacket·BriefReads·BriefTell·EventSummary로 통합한다. |
@@ -283,7 +282,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 | core/engine | Answer, Inherit, Next, Reset, Restart, Retry, Sync, Interrupted, Conversation, Compact | 복원 위치·HEAD·예산·대화 material의 분기이므로 Restart·AttemptInheritance·AnswerContinuation·HeadSynchronization으로 통합한다. |
 | core/engine | Abort, Absent, Capture, Conflict, Deferred, Merge, Merged, Missing, Main, Local, Gate | 충돌·최종 tree 검사·게시·정리의 변형이므로 ConflictRound·HeadSynchronization·MergeGate·TaskMerge·GateDefinition·GateFeedback·LocalMain으로 통합한다. |
 | core/engine | Budget, Candidate, Line, Packet, Submit, Unmeasured | 예산·범위·판정 자료의 분기이므로 BudgetGrant·CodeBudget·SubmitScope·DesignConversation으로 통합한다. |
-| core/engine | Maestro, Consult, Approved, Brief, Goal, Card, Curate, Curator, Digest, Declaration, Jev, Judge, Lesson, Lessons, Relevant, Retro | 각 내부 역할·선택 자료의 세부 분기이므로 Maestro·DesignerConsult·ApprovedRun·BriefRun·GoalReview·CuratorDigest·LessonSelection·RelevantFiles·JudgeAdmission·RetroCards로 통합한다. |
+| core/engine | Maestro, Approved, Brief, Goal, Card, Curate, Curator, Digest, Declaration, Jev, Judge, Lesson, Lessons, Relevant, Retro | 각 내부 역할·선택 자료의 세부 분기이므로 Maestro·ApprovedRun·BriefRun·GoalReview·CuratorDigest·LessonSelection·RelevantFiles·JudgeAdmission·RetroCards로 통합한다. |
 | core/engine | Design, Designer, Designers, Assistant | 채팅·등록·stream·비서의 race와 입력 변형이므로 DesignConversation·DesignRegistration·DesignPreview·AssistantTurn으로 통합한다. |
 | core/engine | Background, Binary, Bind, Build, Engine, Rebuild, Reload, Run, Settings, Wake | job·바이너리·wake·상태·설정 경계의 사례이므로 Rebuild·EventWake·EngineState·SettingsReload·ExecutionControl로 통합한다. |
 | core/engine | E2E | E2E는 비용·실행 방식이지 약속이 아니므로 이름에서 떼고 TaskAttempt·TaskMerge·MergeGate·Restart·ProviderContinuation·GoalReview 등 해당 동작 계약으로 통합한다. |

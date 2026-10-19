@@ -152,7 +152,7 @@ CreditState는 필드가 실제 있으면 갱신하고 없으면 남긴다. Clau
 
 fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가 결과를 본다. completed는 backoff를 지우고 unavailable은 전역 admission backoff를 늘린다. 거부 또는 context_length_exceeded가 아닌 failed 응답은 전역 인증 대기다. context 초과는 agent의 budget_exhausted이지 인증 대기가 아니며 모델 미지원·크레딧·사용량은 unavailable 계열로 구분한다. 인증 대기는 새 attempt를 열어 같은 거부를 반복하지 않기 위한 것이다. 실패 뒤 같은 작업의 재진입·타이머·wake 규칙은 [§4.4](04-execution.md), 프로세스는 [§15](15-engine.md)을 따른다.
 
-대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 해제 신호가 아니다. 역할 설정만 바꾸는 것은 인증 대기를 풀지 않는다. stage design은 designer, design_review는 reviewer이며 설계자 상담의 maestro stage는 attempt의 명시 역할 designer가 우선한다. 따라서 상담도 designer 목록 provider의 자격 변경으로 풀린다.
+대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 해제 신호가 아니다. 역할 설정만 바꾸는 것은 인증 대기를 풀지 않는다. stage design은 designer, design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격 변경으로 풀린다.
 
 ctx가 취소되지 않은 provider 오류는 상태 코드·scrub한 본문을 포함한 `provider_error` note로 run에 남긴다. 최종 응답의 provider·model·account와 전환 전 Tried를 구분해 기록하며, 사건 기록·사용량·예산의 정본은 §7이다.
 

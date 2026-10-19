@@ -13,18 +13,18 @@ func testLineCeilings() map[string]int {
 		"cmd/affected":       195,
 		"cmd/gatetest":       74,
 		"cmd/structurecheck": 123,
-		"cmd/theora":         10099,
-		"core/agent":         4659,
+		"cmd/theora":         10090,
+		"core/agent":         4655,
 		"core/briefer":       395,
 		"core/claude":        1100,
 		"core/codex":         2252,
 		"core/config":        904,
-		"core/engine":        10932,
+		"core/engine":        10743,
 		"core/gate":          439,
 		"core/gitops":        1284,
 		"core/graph":         835,
 		"core/policy":        1048,
-		"core/store":         6298,
+		"core/store":         6246,
 	}
 }
 

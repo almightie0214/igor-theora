@@ -53,23 +53,6 @@ func (p observedProvider) Complete(ctx context.Context, req codex.Request) (code
 	return resp, err
 }
 
-// An explicit attempt role overrides the stage's usual authentication list.
-func (e *Engine) roleModel(a *attemptState) *Role {
-	if a.role == "" {
-		return nil
-	}
-	model := agentModel(e.settings(), a.role)
-	return &model
-}
-
-func (e *Engine) roleProvider(a *attemptState, role string) observedProvider {
-	p := e.attemptProvider(a, role)
-	if model := e.roleModel(a); model != nil {
-		p.model = model
-	}
-	return p
-}
-
 // All auth state is accessed while holding providerMu.
 func (e *Engine) observeAuth(task string, run int64, stage, provider string, cause error, models ...*Role) {
 	e.stopForAuth(task, run, stage, provider, cause, models...)

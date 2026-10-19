@@ -14,7 +14,7 @@ type MaestroPacketInput struct {
 	Attempt                                                              int
 	History, LastFailure, Salvage, Usage, OperatorMessages, MaestroSoFar string
 	EngineFailure                                                        string
-	Design, Escalation                                                   string
+	Design                                                               string
 }
 
 func BuildMaestroPacket(in MaestroPacketInput) string {
@@ -31,15 +31,10 @@ func BuildMaestroPacket(in MaestroPacketInput) string {
 		fmt.Fprintf(&b, "\n# Salvage\n\n%s\n", maestroBound(in.Salvage, 200*1024))
 	}
 	fmt.Fprintf(&b, "\n# Usage\n\n%s\n\n# Operator messages\n\n%s\n\n# Maestro so far\n\n%s\n", in.Usage, in.OperatorMessages, in.MaestroSoFar)
-	if in.Design != "" || in.Escalation != "" {
+	if in.Design != "" {
 		fmt.Fprintf(&b, "\n# Design\n\n%s\n", maestroBound(in.Design, 200*1024))
 	}
-	if in.Escalation != "" {
-		fmt.Fprintf(&b, "\n# Escalation\n\n%s\n", in.Escalation)
-		b.WriteString("\n# Finish\n\n설계 의도로 결정한다. 등록본을 바꿔야 하면 update_goal 뒤 reply. 사용자가 정할 일이면 escalate. 정확히 하나의 종료 tool.\n")
-	} else {
-		b.WriteString("\n# Finish\n\n정확히 하나의 종료 tool을 호출한다. 사람의 메시지에는 `reply` 또는 그 메시지가 요구한 동작으로 답한다.\n")
-	}
+	b.WriteString("\n# Finish\n\n정확히 하나의 종료 tool을 호출한다. 사람의 메시지에는 `reply` 또는 그 메시지가 요구한 동작으로 답한다.\n")
 	return b.String()
 }
 

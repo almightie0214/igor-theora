@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
@@ -167,12 +168,6 @@ func finishConsoleMaestro(t *testing.T, s *store.Store, task, result string) {
 	}
 }
 
-func finishNoticeConsult(t *testing.T, s *store.Store, id int64) {
-	if err := s.FinishConsultReply(context.Background(), id, `{"action":"reply","text":"설계대로 경로 추가\n근거 §2"}`, store.Usage{}, "설계대로 경로 추가\n근거 §2"); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func noticeDesignerEscalate(t *testing.T, s *store.Store) int64 {
 	id := seedRun(t, s, "maestro", 1)
 	if err := s.FinishRun(context.Background(), id, "succeeded", "", `{"action":"escalate","to":"designer","reason":"Design choice"}`, store.Usage{}, time.Now()); err != nil {
@@ -183,7 +178,7 @@ func noticeDesignerEscalate(t *testing.T, s *store.Store) int64 {
 
 func startNoticeConsult(t *testing.T, s *store.Store, origin int64) int64 {
 	id := seedRun(t, s, "maestro", 1)
-	if err := s.RecordMaestroTrigger(context.Background(), id, "consult", 0, time.Now(), origin); err != nil {
+	if err := s.AppendEvent(context.Background(), id, "note", fmt.Sprintf(`{"maestro_trigger":{"kind":"consult","consult_of":%d}}`, origin), time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	return id

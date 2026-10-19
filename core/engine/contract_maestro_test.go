@@ -93,3 +93,95 @@ func caseMaestroRetryCap(t *testing.T) {
 		t.Fatalf("third retry not rejected: %+v", events)
 	}
 }
+
+func caseMaestroHandsToHuman(t *testing.T) {
+	t.Parallel()
+	for _, to := range []string{"", "human"} {
+		t.Run("to="+to, func(t *testing.T) {
+			f := approvedFixture(t)
+			f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					for _, tool := range req.Tools {
+						if tool.Name == "escalate" && strings.Contains(string(tool.Parameters), "designer") {
+							t.Error("designer advertised")
+						}
+					}
+					return response(toolCall("escalate", map[string]any{"reason": "Design choice", "to": "designer"})), nil
+				}
+				requireText(t, req.Items[len(req.Items)-1].Output, "invalid escalation destination")
+				args := map[string]any{"reason": "Human choice"}
+				if to != "" {
+					args["to"] = to
+				}
+				return response(toolCall("escalate", args)), nil
+			})
+			f.until(func() bool {
+				runs := runsAt(f.runs("t1"), "maestro")
+				return len(runs) == 1 && runs[0].Status == "succeeded"
+			})
+			f.waitJobs()
+			wantHanded(t, f, "t1", true)
+			for range 3 {
+				f.tick()
+			}
+			runs := runsAt(f.runs("t1"), "maestro")
+			if len(runs) != 1 || runs[0].Result != "{\"action\":\"escalate\",\"reason\":\"Human choice\",\"to\":\"human\"}" {
+				t.Fatalf("Maestro runs: %+v", runs)
+			}
+			events, err := f.db.Events(f.ctx, runs[0].ID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := false
+			for _, event := range events {
+				found = found || event.Kind == "note" && strings.Contains(event.Payload, "\"kind\":\"automatic\"")
+				if strings.Contains(event.Payload, "\"kind\":\"consult\"") {
+					t.Fatal(event)
+				}
+			}
+			if !found {
+				t.Fatal("missing automatic trigger")
+			}
+		})
+	}
+}
+
+func caseMaestroHistoryOnly(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, oneTask(), nil)
+	inboxBlockNeeds(f, "t1", "Which?")
+	inboxFailRun(f, "t1", "implement", graph.NeedsInput)
+	id := inboxMaestro(f, "t1", `{"action":"escalate","to":"designer","reason":"Old design choice"}`)
+	if err := f.e.startMaestro(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.e.maestro != nil || len(runsAt(f.runs("t1"), "maestro")) != 1 {
+		t.Fatal("stored escalation scheduled consultation")
+	}
+	wantHanded(t, f, "t1", false)
+	f.e = New(f.deps)
+	if err := f.e.startMaestro(f.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if f.e.maestro != nil {
+		t.Fatal("restart scheduled consultation")
+	}
+	packet, err := f.e.maestroPacket(f.ctx, f.task("t1"), f.runs("t1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	requireText(t, packet, "Old design choice")
+	if err := f.db.Tell(f.ctx, ref(f.task("t1")), "Judge again", "human"); err != nil {
+		t.Fatal(err)
+	}
+	f.until(func() bool {
+		runs := runsAt(f.runs("t1"), "maestro")
+		return len(runs) == 2 && runs[1].Status == "succeeded"
+	})
+	f.waitJobs()
+	wantHanded(t, f, "t1", true)
+	runs := runsAt(f.runs("t1"), "maestro")
+	if runs[0].ID != id || !strings.Contains(runs[0].Result, "Old design choice") {
+		t.Fatal(runs)
+	}
+}
