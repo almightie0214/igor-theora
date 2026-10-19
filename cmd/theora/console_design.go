@@ -30,6 +30,9 @@ func (c *consoleControl) designAction(ctx context.Context, path string, data []b
 	if path == "/assistant/undo" {
 		return c.assistantUndo(ctx, data, s)
 	}
+	if path == "/design/model" {
+		return c.designSaveModel(ctx, data, s)
+	}
 	if path == "/design/send" {
 		return c.designSend(ctx, data, s)
 	}
@@ -56,10 +59,14 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.GoalID != "" {
 		status = "등록됨"
 	}
-	return consoleRow{"id": c.ID, "title": c.Title, "draft_id": c.DraftID, "draft_title": c.DraftTitle, "revision": c.Revision, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "goal_id": c.GoalID, "goal_seq": c.GoalSeq, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	var model json.RawMessage
+	if c.Model != "" {
+		model = json.RawMessage(c.Model)
+	}
+	return consoleRow{"model": model, "id": c.ID, "title": c.Title, "draft_id": c.DraftID, "draft_title": c.DraftTitle, "revision": c.Revision, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "goal_id": c.GoalID, "goal_seq": c.GoalSeq, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
-func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
+func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
 	ctx := r.Context()
 	if r.URL.Path == "/api/design" {
 		chats, err := s.DesignChats(ctx)
@@ -69,7 +76,11 @@ func consoleDesignAPI(r *http.Request, s *store.Store) (any, error, int) {
 		}
 		return consoleRow{"chats": rows}, err, consoleErrorCode(err)
 	}
-	return consoleDesignDetail(r, s)
+	value, err, code := consoleDesignDetail(r, s)
+	if err == nil {
+		err, code = designDetailModel(value.(consoleRow), project)
+	}
+	return value, err, code
 }
 
 func consoleDesignDetail(r *http.Request, s *store.Store) (any, error, int) {
@@ -288,6 +299,7 @@ func (c *consoleControl) designModel(ctx context.Context, role config.Role) (str
 	if err != nil {
 		return "", 500, err
 	}
+	role.Fallback = nil
 	roles := consoleRoleLists(cfg.Roles)
 	if !containsAccount(cfg.Models.Shown, role.Provider+":"+role.Model) {
 		return "", 400, errors.New("목록에 없는 모델입니다")

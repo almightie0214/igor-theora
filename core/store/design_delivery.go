@@ -359,6 +359,14 @@ func writeDesignQueue(ctx context.Context, tx *sql.Tx, d DesignDelivery, action 
 	delivery := d.Delivery
 	switch action {
 	case "edit":
+		c, err := designChatForWrite(ctx, tx, d.ChatID)
+		if err != nil {
+			return err
+		}
+		input.Model, err = designInputSnapshot(ctx, tx, c, input)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET text=?,model=? WHERE id=?`, input.Text, input.Model, d.ID); err != nil {
 			return err
 		}

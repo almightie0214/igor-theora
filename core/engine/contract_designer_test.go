@@ -9,6 +9,7 @@ import (
 
 func newDesignFixture(t *testing.T, tasks []graph.Task) *fixture {
 	f := newBriefFixture(t, tasks)
+	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high","context_tokens":166667}}}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
 	f.deps.Roles.Designer = Role{Provider: "codex", Model: "designer", ContextTokens: 166667}
 	f.e = New(f.deps)

@@ -84,6 +84,7 @@ CREATE TABLE IF NOT EXISTS run_control (
   command_generation INTEGER NOT NULL DEFAULT 0 CHECK (command_generation >= 0));
 CREATE TABLE IF NOT EXISTS design_chats (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
+  model TEXT NOT NULL DEFAULT '',
   kind TEXT NOT NULL DEFAULT '',
   title TEXT NOT NULL,
   draft TEXT NOT NULL DEFAULT '',
@@ -151,6 +152,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `design_turns.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
 | 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
+| `design_chats.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 방의 마지막 입력 snapshot 백필(fallback 제외). 입력이 없으면 빈 값 | 쓰기 잠금 뒤 부재 재검사, 열 추가·백필을 같은 transaction에 commit. 이후 open은 방 선택을 덮지 않음 |
 | `design_chats.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용. `assistant`는 프로젝트 단일 비서 대화이며 일반 설계 목록에서 제외하고 삭제하지 않는다. 있는 비서 대화 조회는 쓰지 않고, 없을 때만 쓰기 잠금 안에서 재확인 후 만든다. 조회 쓰기는 변경 알림을 만들어 화면 갱신을 되부른다 |
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
 

@@ -32,7 +32,7 @@ func checkDesignQueueRetryAfterEdit(t *testing.T) {
 			ctx, at := context.Background(), designAt()
 			chat, initial := queuedTurn(t, s, "request")
 			input := queueInput("request")
-			edited := DesignTurnInput{Text: "edited", Model: `{"model":"changed"}`, Attachments: []DesignAttachment{{Name: "new", Mime: "text/plain", Data: []byte("edited")}}}
+			edited := DesignTurnInput{Text: "edited", Model: `{"model":"changed"}`, RequestedModel: []byte(`{"model":"changed"}`), Attachments: []DesignAttachment{{Name: "new", Mime: "text/plain", Data: []byte("edited")}}}
 			current, err := s.EditDesignQueue(ctx, chat, initial.ID, 0, edited, at)
 			designError(t, err, nil)
 			if current.EditVersion != 1 || current.Text != edited.Text || current.Model != edited.Model || !current.AcceptsChoices {

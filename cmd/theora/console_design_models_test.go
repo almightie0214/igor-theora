@@ -1,0 +1,84 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http/httptest"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestConsoleDesignRoomModels(t *testing.T) {
+	dir, s, c, h := assistantConsole(t)
+	path := filepath.Join(dir, ".theora", "config", "theora.json")
+	writeTestFile(t, path, `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":1234},{"provider":"codex","model":"other","effort":"high","context_tokens":9999}]},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
+	c.models = func(context.Context, string, string) (consoleModelList, error) {
+		t.Error("room selection queried provider")
+		return consoleModelList{}, nil
+	}
+	initial := designRead(t, h, "/api/assistant")["chat"].(map[string]any)["model"].(map[string]any)
+	if initial["model"] != "first" || initial["fallback"] != nil {
+		t.Fatal(initial)
+	}
+	designStatus(t, designPost(h, "/design/send", 0, 0, "first message"), 200, "")
+	chats, err := s.DesignChats(context.Background())
+	if err != nil || len(chats) != 1 {
+		t.Fatal(chats, err)
+	}
+	chat := chats[0].ID
+	_, turns := designDecisionChat(t, s, chat)
+	original := turns[0].Model
+	if original != chats[0].Model || !strings.Contains(original, `"model":"first"`) || strings.Contains(original, "fallback") {
+		t.Fatal(chats, turns)
+	}
+	const model = `{"provider":"codex","model":"second","effort":"low","service_tier":"priority"}`
+	body := fmt.Sprintf(`{"chat":%d,"model":%s}`, chat, model)
+	designStatus(t, consolePost(h, "/design/model", body), 200, `"context_tokens":2345`)
+	room := designRead(t, designFresh(dir, s), fmt.Sprintf("/api/design/%d", chat))["chat"].(map[string]any)["model"].(map[string]any)
+	if room["model"] != "second" || room["effort"] != "low" || room["service_tier"] != "priority" {
+		t.Fatal(room)
+	}
+	designStatus(t, consolePost(h, "/design/send", fmt.Sprintf(`{"chat":%d,"text":"queue","mode":"queue","request_id":"queue"}`, chat)), 200, "")
+	_, turns = designDecisionChat(t, s, chat)
+	if turns[0].Model != original || !strings.Contains(turns[1].Model, `"model":"second"`) {
+		t.Fatal(turns)
+	}
+	t.Run("invalid requests", func(t *testing.T) {
+		for _, invalid := range []string{`{"chat":0,"model":` + model + `}`, fmt.Sprintf(`{"chat":%d,"model":null}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"outside","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"second","effort":"high"}}`, chat), fmt.Sprintf(`{"chat":%d,"model":%s,"extra":1}`, chat, model)} {
+			designStatus(t, consolePost(h, "/design/model", invalid), 400, "")
+		}
+		designStatus(t, consolePost(h, "/design/model", `{"chat":99999,"model":`+model+`}`), 404, "")
+		for _, check := range []struct {
+			body, origin string
+			code         int
+		}{{body, "http://foreign.invalid", 403}, {strings.Repeat(" ", 65537), "http://localhost:1234", 400}} {
+			req := httptest.NewRequest("POST", "http://localhost:1234/design/model", strings.NewReader(check.body))
+			req.Header.Set("Content-Type", "application/json")
+			req.Header.Set("Origin", check.origin)
+			out := httptest.NewRecorder()
+			h.ServeHTTP(out, req)
+			designStatus(t, out, check.code, "")
+		}
+	})
+	t.Run("card answer", func(t *testing.T) {
+		// A card answer snapshots the room, not the source question's earlier model.
+		question, err := s.AcceptDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "ask", Model: original, AcceptsChoices: true}, c.now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		card := json.RawMessage(`{"title":"choose","description":"question","options":[{"id":"a","label":"yes"}]}`)
+		if err := s.AnswerDesignTurn(context.Background(), question.ID, 0, "question", store.DesignTurnMeta{Decision: card}, c.now()); err != nil {
+			t.Fatal(err)
+		}
+		designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, question.ChatID, model)), 200, "")
+		designStatus(t, consolePost(h, "/design/choice/answer", fmt.Sprintf(`{"chat":%d,"source_turn_id":%d,"option_id":"a","request_id":"answer"}`, question.ChatID, question.ID)), 200, "")
+		_, turns = designDecisionChat(t, s, question.ChatID)
+		if turns[1].Kind != "answer" || !strings.Contains(turns[1].Model, `"model":"second"`) || !strings.Contains(turns[1].Text, "question") {
+			t.Fatal(turns)
+		}
+	})
+}

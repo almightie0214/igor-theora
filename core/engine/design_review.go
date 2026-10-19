@@ -5,10 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -259,9 +261,34 @@ func (e *Engine) finishDesignReview(ctx context.Context, turn store.DesignTurn, 
 		}
 		body := designReviewFindings(review.Findings) + "리뷰 요약: " + review.Summary
 		answer = fmt.Sprintf("설계 리뷰 r%d: 수정 요청 — blocking %d, minor %d\n%s", value.Revision, blocking, minor, body)
-		next = &store.DesignTurnNext{Kind: "revise", Text: fmt.Sprintf("# Review findings\n설계 리뷰 r%d (run %d)의 지적을 반영한다.\n%s", value.Revision, runID, body)}
+		model, err := e.designReviseModel(ctx, turn.ChatID)
+		if err != nil {
+			return err
+		}
+		next = &store.DesignTurnNext{Kind: "revise", Model: model, Text: fmt.Sprintf("# Review findings\n설계 리뷰 r%d (run %d)의 지적을 반영한다.\n%s", value.Revision, runID, body)}
 	}
 	return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, runID, answer, meta, e.deps.Clock.Now(), next)
+}
+
+// A room without a selection uses the reviewer first entry, not its chain.
+func (e *Engine) designReviseModel(ctx context.Context, chat int64) (string, error) {
+	room, _, err := e.deps.Store.DesignChat(ctx, chat)
+	if err != nil || room.Model != "" {
+		return room.Model, err
+	}
+	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
+	if err != nil {
+		return "", err
+	}
+	role := cfg.Roles.Reviewer.Entries()[0]
+	role.Fallback = nil
+	caps := cfg.Models.Capabilities[role.Provider+":"+role.Model]
+	role.ContextTokens, _, err = config.ResolveContextTokens("reviewer", role, map[string]int{role.Model: caps.ContextTokens})
+	if err != nil {
+		return "", err
+	}
+	data, err := json.Marshal(role)
+	return string(data), err
 }
 
 func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn, runID int64, value *designReviewResult, meta store.DesignTurnMeta) error {

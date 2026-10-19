@@ -67,6 +67,7 @@ func caseConsoleAssistantAPI(t *testing.T) {
 
 func caseConsoleAssistantDOM(t *testing.T) {
 	dir, s, _, h := assistantConsole(t)
+	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":{"provider":"codex","model":"first","effort":"high","context_tokens":1234}},"models":{"shown":["codex:first","codex:second"],"capabilities":{"codex:first":{"context_tokens":1234},"codex:second":{"context_tokens":2345,"reasoning_efforts":["low","high"],"service_tiers":[{"id":"priority","name":"Fast"}]}}}}`)
 	_, turn, run := assistantConsoleAsk(t, s, time.Now())
 	assistantFinished(t, s, turn, run)
 	assistantFiles(t, dir, turn)

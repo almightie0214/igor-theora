@@ -26,9 +26,9 @@ run(`
  const assistantBaseFetch=fetch,assistantUnexpected=[];let assistantSettingsReads=0;
  fetch=async(path,options={})=>{
   const url=new URL(path,location);
-  if(url.pathname==='/api/assistant'||url.pathname.startsWith('/assistant/')||url.pathname.startsWith('/design/'))return assistantNetwork(url.pathname,options);
+  if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/design')||url.pathname.startsWith('/assistant/')||url.pathname.startsWith('/design/'))return assistantNetwork(url.pathname,options);
   if(options.method==='POST'){assistantUnexpected.push(url.pathname);throw new Error('unexpected assistant write '+url.pathname);}
-  if(url.pathname==='/api/settings'){assistantSettingsReads++;return {ok:true,status:200,json:async()=>({accounts:[],roles:{designer:[]},models:{},telegram:{},judge:{}})};}
+  if(url.pathname==='/api/settings'){assistantSettingsReads++;return assistantNetwork('/api/settings');}
   if(url.pathname==='/api/settings/models')throw new Error('assistant queried live models');
   return assistantBaseFetch(path,options);
  };
@@ -60,6 +60,16 @@ assert.ok(calls.some(c=>c.path==='/api/assistant'));
 let card=document.querySelector('.assistant-ask');
 const source=run('assistantStreams.find(s=>s.path.startsWith("/api/design/stream/"))');assert.ok(source,'assistant did not open the shared stream');
 const streamURL=new URL(source.path,'http://fixture.invalid'),chat=Number(streamURL.pathname.split('/').at(-1)),streamTurn=Number(streamURL.searchParams.get('turn')),streamRun=Number(streamURL.searchParams.get('run'));
+assert.equal($('design-model').value,'codex:first','empty room must use first reviewer');
+$('design-model').click();
+assert.equal([...$('design-model-list').querySelectorAll('[role=option]')].some(n=>n.textContent.includes('기본')),false);
+$('design-model-list').querySelector('[data-value="codex:second"]').click();
+$('design-reasoning').value='0';$('design-reasoning').oninput();$('design-fast').click();
+await waitFor(()=>calls.filter(c=>c.path==='/design/model').length===3&&$('design-model').designModel.context_tokens===2345);
+const savedChoices=calls.filter(c=>c.path==='/design/model');
+assert.deepEqual(savedChoices.map(c=>[c.body.chat,c.body.model.model,c.body.model.effort,c.body.model.service_tier]),[[chat,'second','high',''],[chat,'second','low',''],[chat,'second','low','priority']]);
+const persisted=await (await fetch(new URL('/api/assistant',process.argv[2]))).json();
+assert.equal(persisted.chat.model.model,'second');assert.equal(persisted.chat.model.effort,'low');assert.equal(persisted.chat.model.service_tier,'priority');
 source.handlers.update({lastEventId:'1',data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events:[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'실시간 <img src=x>'}]})});
 assert.equal(document.querySelector('.design-stream-text').textContent,'실시간 <img src=x>');assert.equal(document.querySelector('.design-stream-text img'),null);
 assert.ok(card);assert.match(card.textContent,/승인 요청.*남은 시간/);assert.match(card.textContent,/샌드박스 밖/);
@@ -134,3 +144,18 @@ console.log('PASS assistant DOM: actual design/controller/views, enabled nav, st
 
 assert.equal(run('assistantSettingsReads'),1,'assistant refresh re-read settings');
 console.log('PASS assistant uses one saved settings read and zero live model-list reads');
+
+// Re-enter from a different screen: saved room selection is authoritative, not last input.
+await move('/design');
+assert.equal($('design-model').value,'codex:first','new room did not start at reviewer first');
+$('design-model').click();$('design-model-list').querySelector('[data-value="codex:second"]').click();
+const savesBeforeNew=calls.filter(c=>c.path==='/design/model').length;
+$('design-text').value='new room';$('design-text').oninput();$('design-send').click();
+await waitFor(()=>calls.filter(c=>c.path==='/design/send').length===2);
+const newSend=calls.filter(c=>c.path==='/design/send').at(-1);
+assert.equal(newSend.body.chat,0);assert.equal(newSend.body.model.model,'second');
+await waitFor(()=>run('location.pathname').startsWith('/design/'));
+assert.equal(calls.filter(c=>c.path==='/design/model').length,savesBeforeNew,'unsaved room issued a room-model POST');
+await move('/assistant');
+assert.equal($('design-model').value,'codex:second');assert.equal($('design-model').designModel.effort,'low');assert.equal($('design-fast').getAttribute('aria-pressed'),'true');
+console.log('PASS room model: reviewer-first new room, no Default, immediate serialized model/effort/Fast saves, first-send snapshot and persisted assistant selection on re-entry');

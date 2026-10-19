@@ -86,8 +86,8 @@ const {root:designRoot,timers:designTimers}=await import('./rows_dom.mjs');
 globalThis.rowsViews=F.V;
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
-const detail={chat:{id:7,pending:true},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'outside',effort:'high',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
-const config={roles:{designer:[{provider:'codex',model:'fixture',effort:'high'}]},models_shown:['codex:saved','claude:unknown-cap'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[]}],claude:[{id:'unknown-cap'}],xai:[]}};
+const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',effort:'high',context_tokens:200}},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'earlier',effort:'low',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
+const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}]},models_shown:['codex:saved','claude:unknown-cap'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[]}],claude:[{id:'unknown-cap'}],xai:[]}};
 const designReads=[];let fetchedRuns=[],delayRead=null,designValid=true;
 const api=D.create(async path=>{
  designReads.push(path);
@@ -97,13 +97,13 @@ const api=D.create(async path=>{
  if(path==='/api/settings/models')assert.fail('chat queried live models');
  if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
  throw Error('unexpected design read '+path);
-},()=>assert.fail('unexpected write'),()=>{},error=>assert.fail(error.message),()=>{},run('drawLogRun'));
+},async(path,body)=>{assert.equal(path,'/design/model');assert.equal(body.chat,7);detail.chat.model=structuredClone(body.model);return {model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>{},run('drawLogRun'));
 await move('/design/7');
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
 const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
-assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['','codex:outside','codex:saved','claude:unknown-cap']);
+assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['codex:outside','codex:saved','claude:unknown-cap']);
 assert.match(modelButton.textContent,/outside/); // Current out-of-list value remains visible.
 designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value==='claude:unknown-cap').onclick();
 assert.equal(modelButton.designModel.effort,'high','unconfirmed capabilities cleared the chosen effort');

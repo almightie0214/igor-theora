@@ -112,9 +112,12 @@ func assistantConversation(turns []store.DesignTurn, id int64) string {
 		if turn.ID == id || turn.Answer == "" && turn.Error == "" {
 			continue
 		}
-		block := fmt.Sprintf("\n사용자: %s\n비서: %s\n", turn.Text, turn.Answer)
-		if turn.Error != "" {
-			block += "오류: " + turn.Error + "\n"
+		block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
+		for _, file := range turn.Attachments {
+			block += "첨부: " + file.Name + "\n"
+		}
+		if turn.Answer != "" {
+			block += "비서: " + turn.Answer + "\n"
 		}
 		blocks = append(blocks, block)
 		total += utf8.RuneCountInString(block)

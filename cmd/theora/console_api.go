@@ -189,7 +189,7 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 		return consoleCompareAPI(r, s, time.Now())
 	}
 	if r.URL.Path == "/api/design" || strings.HasPrefix(r.URL.Path, "/api/design/") {
-		return consoleDesignAPI(r, s)
+		return consoleDesignAPI(r, s, project)
 	}
 	var value any
 	var err error

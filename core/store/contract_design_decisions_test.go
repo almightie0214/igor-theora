@@ -141,7 +141,7 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			}
 			results := make(chan result, 2)
 			for i, writer := range []*Store{s, other} {
-				input := DesignTurnInput{Text: "  자유 답변\n", RequestID: "answer", AcceptsChoices: true, Model: "snapshot"}
+				input := DesignTurnInput{Text: "  자유 답변\n", RequestID: "answer", AcceptsChoices: true, Model: "snapshot", RequestedModel: []byte(`{}`)}
 				if !same && i == 1 {
 					input.RequestID = "other-tab"
 				}

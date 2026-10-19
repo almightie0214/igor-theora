@@ -103,6 +103,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const undoResults=new Map();
  const currentChat=()=>location.pathname===(assistant?'/assistant':'/design/'+chatID);
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
+ let modelWrites=Promise.resolve(),modelChange=0,modelSaving=0,modelDirty=false;
  let settings=null,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
  try {const value=localStorage.getItem('theora.design.draft');if(value==='open'||value==='closed')draftState=value;}catch{}
  // Serialize reads, writes and accepted-send edits so a late response cannot
@@ -241,7 +242,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function paintContext() {
   const node=$('design-context');if(!node)return;
-  const c=data?.chat,first=settings?.roles.designer?.[0];
+  const c=data?.chat,first=settings?.roles.reviewer?.[0];
   const colon=selected.indexOf(':');
   const choice=selected?selected.slice(0,colon)+'/'+selected.slice(colon+1):first?first.provider+'/'+first.model:'';
   const observed=contextValue(c?.context_model,c?.context_used,c?.context_window);
@@ -275,10 +276,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!sameChat) {
    accepted=null;sending=false;
    chatID=id;files=[];fileError='';progress.clear();
-   const last=data?.turns?.at(-1)?.model;
-   selected=last?last.provider+':'+last.model:'';effort=last?.effort||'high';
-   tier=last?.service_tier||'';contextTokens=last?.context_tokens||0;
+   setRoomModel(data?.chat.model||settings?.roles.reviewer?.[0]);
   }
+  if(sameChat&&!modelSaving&&!editor?.editing)setRoomModel(data?.chat.model);
   // Capture after the reads, without touching the connected composer.
   const position=sameChat?captureReading($('design-thread')):{bottom:true,top:0};
   if(sameChat&&reading)position.bottom=reading.bottom;
@@ -589,7 +589,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   paintSend();input.style.height='auto';input.style.height=input.scrollHeight+'px';
  });}
  function currentModel() {
-  const first=settings?.roles.designer?.[0];
+  const first=settings?.roles.reviewer?.[0];
   if(!selected)return first||{};
   const colon=selected.indexOf(':');
   return {provider:selected.slice(0,colon),model:selected.slice(colon+1),effort,service_tier:tier,context_tokens:contextTokens};
@@ -602,10 +602,19 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
  const fastTier=c=>c.service_tiers?.find(t=>t.id==='priority'||t.name?.toLowerCase()==='fast');
- function editModel() {
-  if(selected)return;
-  const m=currentModel();if(!m.model)return;
+ function setRoomModel(m) {
+  if(!m)return;
+  modelDirty=false;
   selected=m.provider+':'+m.model;effort=m.effort||'';tier=m.service_tier||'';contextTokens=m.context_tokens||0;
+ }
+ function saveModel() {
+  modelDirty=true;
+  const chat=chatID,model={...currentModel()},change=++modelChange;
+  if(!chat)return;
+  modelSaving++;
+  modelWrites=modelWrites.then(()=>post('/design/model',{chat,model})).then(result=>{
+   if(chatID===chat&&modelChange===change){setRoomModel(result.model);paintModels();}
+  }).catch(fail).finally(()=>{modelSaving--;});
  }
  function chooseModel(value) {
   const previous=currentModel();selected=value;
@@ -621,7 +630,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(Array.isArray(c.reasoning_efforts)&&!levels.includes(effort)) {effort=levels.includes('high')?'high':levels[0]||'';changed=true;}
   if(Array.isArray(c.service_tiers)&&tier&&tier!=='default'&&!c.service_tiers.some(t=>t.id===tier)) {tier='default';changed=true;}
   $('design-model-note').textContent=changed?'이 모델의 지원에 맞춰 다음 전송 설정을 기본값으로 바꿨습니다.':'';
-  paintModels();modelMenu(false);
+  paintModels();modelMenu(false);saveModel();
  }
  function modelMenu(open) {
   $('design-model-menu').hidden=!open;$('design-model').setAttribute('aria-expanded',String(open));
@@ -649,11 +658,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   $('design-reasoning').oninput=()=>{
    const c=modelCapability(),levels=modelLevels(c),value=levels[Number($('design-reasoning').value)];
    if(!value||$('design-reasoning').disabled)return;
-   editModel();effort=value;contextTokens=0;paintModels();
+   effort=value;contextTokens=0;paintModels();saveModel();
   };
   $('design-fast').onclick=()=>{
    const fast=fastTier(modelCapability());if(!fast||$('design-fast').disabled)return;
-   editModel();tier=tier===fast.id?'default':fast.id;contextTokens=0;paintModels();
+   tier=tier===fast.id?'default':fast.id;contextTokens=0;paintModels();saveModel();
   };
  }
  function paintModelList() {
@@ -673,8 +682,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintModels() {
   const select=$('design-model');if(!select||!settings)return;
   const items=settings.models;
-  const first=settings.roles.designer?.[0];
-  modelOptions=[{value:'',label:`기본 (${first?.model||'역할 미설정'})`}];
+  modelOptions=[];
   for(const provider of ['codex','claude','xai']) {
    const names=new Set((items[provider]||[]).map(m=>m.id));
    if(selected.startsWith(provider+':'))names.add(selected.slice(provider.length+1));
@@ -807,8 +815,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    }
    if(!currentEditor(e)||data?.chat.pending_choice||e.change!==change||e.composing||files!==oldFiles||files.length||e.input.value)return;
    e.retry=null;e.editing={id:t.id,edit_version:t.edit_version};e.input.value=t.text;e.change++;
-   files=loaded;const m=t.model;
-   selected=m?m.provider+':'+m.model:'';effort=m?.effort||'high';tier=m?.service_tier||'';contextTokens=m?.context_tokens||0;
+   files=loaded;
    fileError='';paintFiles();paintModels();e.input.focus();
   }catch(error){if(!error.cancelled && currentEditor(e)){fileError=error.message;paintFiles();}}
   finally{if(currentEditor(e)){sending=false;paintSend();paintQueue(document);}}
@@ -852,7 +859,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!state.retry) {
    if(state.option===null||(state.option===''&&!state.text.trim()))return;
    if(new TextEncoder().encode(state.text).length>32768&&state.option===''){state.error='답은 32 KiB 이하여야 합니다';paint();return;}
-   const model=$('design-model')?.value?$('design-model').designModel:null;
+   const model=modelDirty?$('design-model').designModel:null;
    state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,...(model?{model:{...model}}:{}),...(state.option?{option_id:state.option}:{text:state.text})};
   }
   state.busy=true;state.error='';paint();
@@ -916,7 +923,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
   const mode=data?.chat.queue_paused?'steer':(editor?.mode||'queue');
   const payload={chat,text,mode:pendingTurn()?mode:'send',accepts_choices:!assistant};
-  if(choice){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
+  if(choice&&modelDirty){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
   sending=true;paintSend();
   try {
    await adding;

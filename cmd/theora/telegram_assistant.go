@@ -27,7 +27,15 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	if cfg.Assistant == nil {
 		return "", false
 	}
-	if _, err := s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), at); err != nil {
+	id, err := s.AssistantChat(ctx, at)
+	if err != nil {
+		return "비서에게 전달하지 못했습니다", true
+	}
+	model, _, err := (&consoleControl{project: b.project}).designInputModel(ctx, nil, s, id)
+	if err != nil {
+		return "비서 모델을 확인하지 못했습니다", true
+	}
+	if _, err := s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), model, at); err != nil {
 		return "비서에게 전달하지 못했습니다", true
 	}
 	connectProjectWake(b.project, b.wake)

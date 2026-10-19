@@ -270,6 +270,6 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/mcp/add`, `/mcp/delete` | 프리셋 또는 이름·command/URL·token 추가, 이름으로 삭제. 비밀 응답 금지. |
 | `/retro/run` | `{}`. 설정된 회고 역할을 지금 한 번 요청(§12). |
 | `/inbox/dismiss`, `/telegram/token`, `/telegram/bind`, `/telegram/test`, `/telegram/unbind` | 받은편지함 숨김·Telegram 설정/검사. 입력·응답은 §19. |
-| `/design/send`, `/design/register`, `/design/stop`, `/design/queue/edit`, `/design/queue/cancel`, `/design/queue/now`, `/design/choice/answer` | 설계 전송·등록·중단·예약 편집/취소/즉시 전달·선택 답변. 입력·응답은 §20. |
+| `/design/model`, `/design/send`, `/design/register`, `/design/stop`, `/design/queue/edit`, `/design/queue/cancel`, `/design/queue/now`, `/design/choice/answer` | 방 모델 즉시 저장·설계 전송·등록·중단·예약 편집/취소/즉시 전달·선택 답변. 입력·응답은 §20. |
 
 `/execution` 외 모든 쓰기는 외부 project를 지정하면 403이다. 현재 프로젝트를 명시해도 다른 query는 거부한다. form과 JSON 두 경계에 같은 출처 검사를 적용하여 읽기 전용 상세에서 요청을 직접 만들어도 운영 대상을 바꾸지 못하게 한다.

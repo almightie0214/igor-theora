@@ -38,7 +38,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 - 턴 첨부 총합 10 MiB 이하. 모든 검사 통과 뒤 턴과 첨부를 함께 저장한다.
 - 첨부 오류는 `DesignAttachmentError{Reason}`로 돌려주고 콘솔은 `errors.As`로 400으로 매핑한다.
 
-턴 model은 수용 시점의 provider·model·effort·context_tokens·service_tier snapshot이다. 명시 선택은 fallback 없이 그 대상을 쓰고, `기본`은 수용 시점 `roles.designer`의 체인을 snapshot으로 저장한다. snapshot이 없는 턴은 실행 역할 설정을 따른다. 새 입력의 명시 선택도 현재 보일 모델 저장값으로 검증하며 이전 입력 snapshot으로 이 검증을 우회하지 않는다. request-id 비교는 원래 입력과 한다.
+방의 `design_chats.model`은 provider·model·effort·service_tier·context_tokens 하나이며 fallback은 없다. 모델이 없는 방과 새 방은 reviewer 역할 첫 항목을 초기값으로 쓴다. 열을 더할 때 기존 방은 마지막 입력 snapshot으로 한 번 채우며 이후 설정 변경이 방 선택을 덮지 않는다. 모든 입력(전송·대기 수정·질문 답·Telegram·자동 revise)은 수용 transaction에서 방 모델을 snapshot한다. model 생략은 그 시점 방 선택, 명시 model은 입력과 방 선택을 함께 저장한다. reviewer run은 독립 reviewer 설정을 쓴다. snapshot 없는 기존 턴의 실행 역할 설정 경로는 유지한다. 새 명시 선택은 현재 보일 모델 저장값으로 검증하고 request-id 비교는 원래 입력과 한다.
 
 명시 모델은 저장된 보일 모델 목록과 effort·tier 능력을 확인하고 provider에 묻지 않는다. 미확인 능력을 지원 없음으로 간주하지 않으며 저장된 역할의 effort·tier도 유지한다. context 창은 같은 `roles.designer` 항목 → `ResolveContextTokens` → 다른 역할의 명시값 최솟값 순서로 구한다. 창은 provider 조회 대신 저장된 능력의 창을 카탈로그로 사용한다. 창을 모르면 설정 안내와 400, 저장 목록 밖 모델이나 계산값과 다른 `context_tokens`도 400이다. 입력별 선택과 실제 응답 모델을 따로 저장하여 fallback 응답을 선택 모델의 측정처럼 보이지 않게 한다.
 
@@ -58,6 +58,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 | --- | --- |
 | 정상 | 답과 측정을 저장하고 필요하면 후속 review를 같은 transaction에 만든다. |
 | `interrupted` | 답 없는 입력을 유지하여 재시작 뒤 다시 처리할 수 있게 한다. 명시적인 사용자 정지는 아래 정지 표식이 우선한다. |
+| 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
 | `provider_unavailable`·`provider_rejected` | 일반 턴은 입력을 남기고 `PauseDesignQueue`, revise는 실패 답을 기록한다. 인증 거부는 엔진 인증 중단 처리도 따른다. |
 | `budget_exhausted` | `이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
 | 그 밖의 실패 | `설계자가 답하지 못했습니다 (<failure>).`를 기록한다. |
@@ -72,11 +73,12 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 - Conversation은 실행 chain의 완료·실패 턴과 관련 리뷰를 묶는다. 대화 본문이 200,000 rune을 넘으면 첫 턴과 최신 suffix를 온전한 턴 단위로 남기고 `(중간 n턴 생략)`을 적는다. 첫 턴·마지막 턴 자체를 잘라 내지 않는다.
 - Draft는 현재 revision과 카드 원문이다. Goals는 seq가 최신인 최대 40개와 각 Task 상태다. Finish는 초안 변경을 `save_draft`로 먼저 저장하고 한 번의 reply로 끝내도록 안내한다.
+- 답 없는 오류 입력은 사용자 글·첨부 이름·질문 카드의 질문과 답만 넣고 답 절을 만들지 않는다. 오류 문구는 화면·Telegram 표시용이며 새 packet·이어 가기·비서 문맥 어디에도 넣지 않는다.
 - 과거 대화 블록에는 첨부 이름만 적는다. 첨부 본문은 별도의 Attachments 절에 `## <turn> <name>`와 fenced text 또는 이미지 포함 여부로 표시한다. text 구분자는 본문과 충돌하지 않게 고른다. 미포함 본문은 `(본문은 이번 요청에 없음)` 등으로 명시한다.
 - text 본문 예산은 창 W와 본문 외 rest에 대해 `max(0, min(262144, W*3/10, W*27/25-rest))` rune이다. 실제 구분자 증가량도 전체 packet 예산에서 센다. 최신 턴부터, 같은 턴은 첨부 id 순서로 파일 전체가 들어가는 것만 고른다. 큰 파일이 안 들어가도 뒤의 작은 파일을 막지 않는다.
 - 이미지는 최신 턴부터 합계 15 MiB·20개 안에서 고른다. 이번 입력은 선택 순서상 가장 최신이다. provider 요청의 이미지 개수·인코딩 후 크기를 감당할 여유를 두기 위한 제한이다. 이미지 wire 형식은 §8을 따른다.
 
-이어 가기는 `previous_turn_id` chain에서 직전 설계 턴을 찾는다. review를 provider 대화의 선행자로 삼지 않고, `설계자가 답하지 못했습니다` 오류 턴은 못 답한 메시지로 모은다. 선행 run·events·BaseCommit이 있고 저장 대화를 재구성할 수 있으며, 누적 이미지가 20개·15 MiB 안이고 새 메시지를 더한 `ContinuationFits`가 참이면 잇는다.
+이어 가기는 `previous_turn_id` chain에서 직전 설계 턴을 찾는다. review를 provider 대화의 선행자로 삼지 않고, 답이 없고 오류가 있는 모든 턴은 문구와 무관하게 못 답한 메시지로 모으고 그 앞의 답한 턴을 잇는다. 끊긴 run의 중간 작업은 잇지 않는다. 선행 run·events·BaseCommit이 있고 저장 대화를 재구성할 수 있으며, 누적 이미지가 20개·15 MiB 안이고 새 메시지를 더한 `ContinuationFits`가 참이면 잇는다.
 
 이어 가는 spec은 `Prior·PriorTarget·Continued·RoundMessage·RoundImages`를 채우고 `continued_from` note를 남긴다. 이번 턴 이미지는 RoundImages로 추가한다. compaction 요청을 본 요청의 최종 target으로 오인하지 않으며, 첫 모델 요청 전 steer된 턴도 실제 조립한 입력 문맥을 경계 note로 남길 수 있다.
 
@@ -149,7 +151,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 
 입력은 Enter 줄바꿈, Ctrl+Enter 전송이다. IME 조합 중에는 단축키·send를 무시하고 조합 종료 뒤 자동 전송을 예약하지 않는다. 빈 값·공백만이고 첨부도 없으면 전송 버튼을 숨기지만 첨부만 있으면 보낸다. 진행 중에는 `끝나면 보내기`·`지금 끼어들기`를 고르고 대기 입력에는 수정·취소·지금 보내기를 제공한다. 본문·첨부가 없을 때 진행 중 전송 자리는 생성 정지로 동작한다.
 
-설계·비서 화면은 진입 때 `/api/settings`를 한 번 읽고 대화 갱신에는 다시 읽지 않는다. 모델 후보는 그 응답의 저장된 보일 모델뿐이며 역할 모델을 합치지 않는다. 현재 선택이 목록 밖이어도 그 값은 남겨 표시한다. 모델 선택은 provider별 목록과 검색·추론 강도·Fast를 제공한다. Fast는 effort와 독립된 service_tier 선택이며 catalog가 광고한 id만 쓴다. 미지원 모델로 바뀌면 기본 tier로 돌리고 안내한다. 선택 변경은 다음 입력에 적용될 뿐 이미 수용된 턴을 바꾸지 않는다.
+설계·비서 화면은 진입 때 `/api/settings`를 한 번 읽고 대화 갱신에는 다시 읽지 않는다. 모델 후보는 그 응답의 저장된 보일 모델뿐이며 역할 모델을 합치지 않는다. 현재 선택이 목록 밖이어도 그 값은 남겨 표시한다. 모델 선택은 provider별 목록과 검색·추론 강도·Fast를 제공한다. Fast는 effort와 독립된 service_tier 선택이며 catalog가 광고한 id만 쓴다. 미지원 모델로 바뀌면 기본 tier로 돌리고 안내한다. `기본` 항목 없이 방 선택을 표시하고 모델·강도·Fast 변경은 즉시 `/design/model`로 직렬 저장한다. 새 방의 선택은 첫 전송 때 저장한다. 상세 조회는 방 모델(없으면 reviewer 첫 항목)을 주며 새로고침·다른 기기에도 적용된다. 선택 변경은 이미 수용된 턴을 바꾸지 않는다.
 
 작성 text와 파일 Blob은 chat별 IndexedDB에 보존한다. 비동기 복원·파일 처리·전송 응답은 현재 editor와 변경 세대를 확인하여 새 작성값을 덮지 않는다. 수용 200 전까지는 입력을 지우지 않고, 응답 뒤에는 그 요청에 포함된 text·파일만 제거한다. 첫 전송이 새 chat을 만들면 id를 채택하므로 뒤의 GET 실패를 새 chat 재전송으로 처리하지 않는다. 전송 결과가 불확실하면 같은 request_id·payload로 결과를 확인한다. 서버가 수용한 입력과 브라우저의 작성값을 분리하는 이유다. 저장소 실패가 현재 composer를 지우지 않는다.
 
@@ -168,9 +170,10 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 | 경로 | 계약 |
 | --- | --- |
 | `GET /api/design` | 대화 목록. id·제목·초안 id/title·revision·pending·pending_choice·error·Goal·시각·상태. |
-| `GET /api/design/<chat>` | chat·turns·draft. chat에는 queue_paused·registering_turn_id·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id. |
+| `GET /api/design/<chat>` | chat·turns·draft. chat에는 model·queue_paused·registering_turn_id·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id. |
 | `GET /api/design/attachment/<id>` | 원 bytes, 원 MIME(text는 UTF-8 charset)·inline·nosniff. 없으면 404. |
 | `GET /api/design/stream/<chat>` | turn·run·cursor를 검증한 표시용 SSE. 잘못된 주소·cursor는 400, 없음 404, 소유권 불일치 409. |
+| `POST /design/model` | `{chat, model}`. 존재하는 쓰기 가능한 방만 받으며 전송과 같은 모델 검증·64 KiB·same-origin 경계를 적용한다. 입력을 만들거나 엔진을 깨우지 않고 방 선택만 저장한다. |
 | `POST /design/send` | `{chat, text, attachments?, model?, mode?, request_id?, accepts_choices?}`. chat 0은 새 대화. text 32 KiB 이하, 공백만이면 첨부 필요. model 해석 뒤 원자 수용하고 깨운다. 삭제 확인 문구는 일반 send에서만 별도로 소비한다. |
 | `POST /design/queue/edit` | chat·turn·edit_version와 새 입력 snapshot. 미실행 queued만 CAS 수정. |
 | `POST /design/queue/cancel`, `/design/queue/now` | `{chat, turn, edit_version}`. 미실행 queued 취소 또는 승격. 같은 직전 version으로 같은 cancel/promote를 재요청하면 현재 결과를 반환한다. |

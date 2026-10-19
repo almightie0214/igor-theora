@@ -177,8 +177,8 @@ func (e *Engine) designTurnMessage(ctx context.Context, chat store.DesignChat, t
 		out.WriteString("\n## 답하지 못한 메시지\n")
 		for _, row := range missed {
 			fmt.Fprintf(&out, "- %s: %s", row.CreatedAt.Format(time.RFC3339), row.Text)
-			if n := len(row.Attachments); n > 0 {
-				fmt.Fprintf(&out, " (첨부 %d개는 다시 보내지 않았다)", n)
+			for _, file := range row.Attachments {
+				fmt.Fprintf(&out, " (첨부: %s, 본문은 다시 보내지 않았다)", file.Name)
 			}
 			out.WriteString("\n")
 		}
@@ -235,7 +235,7 @@ func designPrevious(turns []store.DesignDelivery, id int64) (store.DesignTurn, [
 		if row.Kind == "review" {
 			continue
 		}
-		if strings.HasPrefix(row.Error, "설계자가 답하지 못했습니다") {
+		if row.Answer == "" && row.Error != "" {
 			missed = append(missed, row)
 		} else {
 			prior, missed = row, nil

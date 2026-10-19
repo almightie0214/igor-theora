@@ -5,17 +5,12 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"path/filepath"
 	"strings"
 
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-// Snapshots are objects even when a configured role is a fallback chain.
-type designModelFields config.Role
 
 func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessage, s *store.Store, chat int64) (string, int, error) {
 	if raw != nil {
@@ -28,40 +23,37 @@ func (c *consoleControl) designInputModel(ctx context.Context, raw json.RawMessa
 		}
 		return c.designModel(ctx, role)
 	}
-	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	if chat > 0 {
+		room, _, err := s.DesignChat(ctx, chat)
+		if err != nil {
+			return "", consoleErrorCode(err), err
+		}
+		if room.Model != "" {
+			return room.Model, 200, nil
+		}
+	}
+	return designInitialModel(c.project)
+}
+
+func designInitialModel(project string) (string, int, error) {
+	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return "", 500, err
 	}
-	role := cfg.Roles.Designer
+	role := cfg.Roles.Reviewer.Entries()[0]
+	role.Fallback = nil
 	role, err = designRoleWindows(role, cfg.Models)
 	if err != nil {
 		return "", 400, err
 	}
-	selected, err := resolveRoleList("designer", role, nil, slog.Default())
-	if err != nil {
-		return "", 400, err
-	}
-	role.ContextTokens = selected.ContextTokens
-	snapshot := struct {
-		designModelFields
-		Fallback []codex.Target `json:"fallback,omitempty"`
-	}{designModelFields(role), selected.Fallback}
-	data, err := json.Marshal(snapshot)
+	data, err := json.Marshal(role)
 	return string(data), 200, err
 }
 
 func designRoleWindows(role config.Role, models config.Models) (config.Role, error) {
-	entries := role.Entries()
-	for i, entry := range entries {
-		window, _, err := config.ResolveContextTokens("designer", entry, consoleSavedCatalog(models, entry.Provider))
-		if err != nil {
-			return config.Role{}, err
-		}
-		entries[i].ContextTokens = window
-	}
-	role = entries[0]
-	role.Fallback = entries[1:]
-	return role, nil
+	window, _, err := config.ResolveContextTokens("reviewer", role, consoleSavedCatalog(models, role.Provider))
+	role.ContextTokens = window
+	return role, err
 }
 
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {

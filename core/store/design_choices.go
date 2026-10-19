@@ -87,7 +87,8 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, opti
 	if !errors.Is(err, sql.ErrNoRows) {
 		return d, err
 	}
-	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
+	c, err := designChatForWrite(ctx, tx, chat)
+	if err != nil {
 		return d, err
 	}
 	var raw string
@@ -99,6 +100,10 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, opti
 		return d, err
 	}
 	text, err := designChoiceText(source, raw, option, input.Text)
+	if err != nil {
+		return d, err
+	}
+	input.Model, err = designInputSnapshot(ctx, tx, c, input)
 	if err != nil {
 		return d, err
 	}

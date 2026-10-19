@@ -21,6 +21,7 @@ var (
 )
 
 type DesignChat struct {
+	Model                                           string
 	ID, Revision, GoalSeq                           int64
 	Title, DraftID, DraftTitle, GoalID, Error, Kind string
 	Draft                                           []byte
@@ -137,6 +138,10 @@ func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignT
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns WHERE chat_id=? AND answer IS NULL AND error='' AND delivery IN ('ready','steer','running'))`, chat).Scan(&c.Pending); err != nil {
 			return 0, err
 		}
+	}
+	input.Model, err = designInputSnapshot(ctx, tx, c, input)
+	if err != nil {
+		return 0, err
 	}
 	delivery, err := designInputDelivery(c.Pending, input.Mode)
 	if err != nil {
@@ -389,7 +394,7 @@ func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]s
 	return goals, rows.Err()
 }
 
-const designChatColumns = `c.kind,c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
+const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,COALESCE(c.goal_id,''),COALESCE(g.seq,0),COALESCE(c.registered_at,''),c.registering_revision,c.created_at,c.updated_at,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
@@ -398,7 +403,7 @@ const designChatColumns = `c.kind,c.id,c.title,c.draft,c.draft_revision,COALESCE
 func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 	var c DesignChat
 	var draft, created, updated, registered string
-	err := row.Scan(&c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID)
+	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID)
 	if err != nil {
 		return c, err
 	}

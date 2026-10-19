@@ -76,8 +76,8 @@ globalThis.indexedDB={open(name,version){assert.equal(name,'theora-design');asse
 const settle=async()=>{for(let i=0;i<35;i++)await new Promise(r=>setImmediate(r));};
 let nextResult=null,posts=[],errors=[],api;
 const details=new Map();
-const detail=id=>details.get(id)||{chat:{id,queue_paused:false},turns:[]};
-const config={roles:{designer:[{provider:'codex',model:'actual',effort:'high'}]},models:{codex:[],claude:[],xai:[]}};
+const detail=id=>details.get(id)||{chat:{id,queue_paused:false,model:{provider:'codex',model:'actual',effort:'high'}},turns:[]};
+const config={roles:{reviewer:[{provider:'codex',model:'actual',effort:'high'}]},models:{codex:[],claude:[],xai:[]}};
 const init=()=>create(async path=>{
  if(path==='/api/design')return {chats:[detail(7).chat,detail(8).chat,...(details.has(19)?[detail(19).chat]:[])]};
  if(path==='/api/settings')return config;if(path==='/api/settings/models')return config.models;

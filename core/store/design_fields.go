@@ -17,6 +17,9 @@ func fillDesignFields(ctx context.Context, db *sql.DB) (err error) {
 		return err
 	}
 	defer rollback(tx, &err)
+	if err = addDesignChatModel(ctx, tx); err != nil {
+		return err
+	}
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}

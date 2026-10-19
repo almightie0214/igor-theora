@@ -401,7 +401,14 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 		meta.Decision, err = designChoiceResult(turn, result.(*agent.MaestroResult))
 	}
 	var writeErr error
-	if err == nil {
+	var quota *codex.ErrQuotaReached
+	if errors.As(err, &quota) {
+		line, readErr := e.designQuotaText(turn)
+		if readErr != nil {
+			return readErr
+		}
+		writeErr = e.deps.Store.FailDesignTurn(ctx, turn.ID, runID, line, meta)
+	} else if err == nil {
 		writeErr = e.publishDesignTurn(ctx, turn, runID, result, meta)
 	} else if turn.Kind == "review" {
 		writeErr = e.finishDesignReview(ctx, turn, runID, result, meta, err)
@@ -545,4 +552,18 @@ func (e *Engine) designWarnings(ctx context.Context, goal graph.Goal, edges []gr
 		}
 	}
 	return warnings, nil
+}
+
+func (e *Engine) designQuotaText(turn store.DesignTurn) (string, error) {
+	role := "designer"
+	if turn.Kind == "review" {
+		role = "reviewer"
+	}
+	target := agentModel(e.settings(), role)
+	if turn.Kind != "review" && turn.Model != "" {
+		if err := json.Unmarshal([]byte(turn.Model), &target); err != nil {
+			return "", err
+		}
+	}
+	return fmt.Sprintf("사용량 부족 · %s / %s · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요", target.Provider, target.Model), nil
 }

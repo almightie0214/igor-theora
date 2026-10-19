@@ -13,7 +13,7 @@ import (
 
 // DesignTurnNext is an engine-generated message, never a user input.
 type DesignTurnNext struct {
-	Kind, Text string
+	Kind, Text, Model string
 }
 
 func checkDesignReply(text string, meta DesignTurnMeta, next *DesignTurnNext) error {
@@ -69,14 +69,24 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 		return err
 	}
 	if next != nil {
-		if _, err = tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,created_at,source_turn_id,accepts_choices) SELECT chat_id,?,?,?,id,accepts_choices FROM design_turns WHERE id=?`, next.Kind, next.Text, timestamp(at), turn); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=(SELECT chat_id FROM design_turns WHERE id=?)`, timestamp(at), turn); err != nil {
+		if err = insertDesignFollowup(ctx, tx, turn, *next, at); err != nil {
 			return err
 		}
 	}
 	return tx.Commit()
+}
+
+func insertDesignFollowup(ctx context.Context, tx *sql.Tx, turn int64, next DesignTurnNext, at time.Time) error {
+	if next.Kind == "revise" {
+		if _, err := tx.ExecContext(ctx, `UPDATE design_chats SET model=? WHERE id=(SELECT chat_id FROM design_turns WHERE id=?) AND model=''`, next.Model, turn); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,kind,text,created_at,source_turn_id,accepts_choices,model) SELECT chat_id,?,?,?,id,accepts_choices,CASE WHEN ?='revise' THEN (SELECT model FROM design_chats WHERE id=chat_id) ELSE '' END FROM design_turns WHERE id=?`, next.Kind, next.Text, timestamp(at), next.Kind, turn); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=? WHERE id=(SELECT chat_id FROM design_turns WHERE id=?)`, timestamp(at), turn)
+	return err
 }
 
 func checkDesignFollowup(ctx context.Context, tx *sql.Tx, turn int64) error {

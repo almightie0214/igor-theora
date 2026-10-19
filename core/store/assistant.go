@@ -57,7 +57,7 @@ func assistantChat(ctx context.Context, tx *sql.Tx, at time.Time) (id int64, err
 
 // AcceptAssistantTelegram admits the input and its delivery key atomically.
 // Only a new message unpauses the queue; retries never change chat state.
-func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text string, at time.Time) (turnID int64, err error) {
+func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text, model string, at time.Time) (turnID int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -70,7 +70,7 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	request := fmt.Sprintf("tg:%d:%d", chat, message)
 	err = tx.QueryRowContext(ctx, `SELECT id FROM design_turns WHERE request_id=? AND chat_id=?`, request, id).Scan(&turnID)
 	if errors.Is(err, sql.ErrNoRows) {
-		input := DesignTurnInput{Text: text, Mode: "queue", RequestID: request}
+		input := DesignTurnInput{Text: text, Model: model, Mode: "queue", RequestID: request}
 		if err = checkDesignTurnInput(input); err != nil {
 			return 0, err
 		}
