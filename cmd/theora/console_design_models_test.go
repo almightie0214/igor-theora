@@ -116,7 +116,7 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 		designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, question.ChatID, model)), 200, "")
 		designStatus(t, consolePost(h, "/design/choice/answer", fmt.Sprintf(`{"chat":%d,"source_turn_id":%d,"option_id":"a","request_id":"answer"}`, question.ChatID, question.ID)), 200, "")
 		_, turns = designDecisionChat(t, s, question.ChatID)
-		if turns[1].Kind != "answer" || !strings.Contains(turns[1].Model, `"model":"second"`) || !strings.Contains(turns[1].Text, "question") {
+		if turns[1].Kind != "answer" || !strings.Contains(turns[1].Model, `"model":"second"`) || turns[1].Text != "yes" {
 			t.Fatal(turns)
 		}
 	})
