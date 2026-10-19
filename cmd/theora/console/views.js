@@ -366,19 +366,23 @@ function untilButton(t,control,engine) {
 }
 export function taskExecution(t,compact=false) {
  if(!t.execution || taskEnded(t) || t.closed || t.goal.startsWith('theora-'))return '';
- const x=t.execution, action=x.selected?'stop':'start';
- const label=x.stopping?'일시정지 중…':t.execution_pending?(t.execution_pending==='start'?'시작 요청 중…':'일시정지 요청 중…'):action==='stop'?'일시정지':'시작';
- const name=[t.project_name||t.project,t.goal_title||t.goal,taskLabel(t),label].filter(Boolean).join(' · ');
+ const x=t.execution, waiting=!!t.execution_busy && !x.stopping;
+ // A waiting button keeps the clicked action, so its label and place do not change before the row catches up.
+ const action=waiting?t.execution_pending:x.selected?'stop':'start';
+ const label=x.stopping?'일시정지 중…':action==='stop'?'일시정지':'시작';
+ const name=[t.project_name||t.project,t.goal_title||t.goal,taskLabel(t),waiting?label+' 요청 중…':label].filter(Boolean).join(' · ');
  const disabled=x.stopping || t.execution_busy || !t.execution_control?.available || t.status==='blocked' && !x.selected;
- const note=disabled?(x.stopping?'일시정지 확인 대기':t.execution_busy?'요청 처리 중':'실행 제어 불가'):'';
+ const note=x.stopping?'일시정지 확인 대기':disabled && !waiting?'실행 제어 불가':'';
  const reason=note?`<small class="muted" data-tip="${esc(note)}">${esc(note)}</small>`:'';
- return `<span class="task-execution"><button type="button" data-user data-app-label="${esc(label)}" class="${compact?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact?`data-icon="${action==='start'?'play':'pause'}"`:''} data-action="task-execution" data-execution-key="${esc(taskKey(t))}" data-execution-action="${action}" aria-label="${esc(name)}" aria-description="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 일시정지합니다. 함께 시작한 선행 Task는 계속합니다.'}" ${compact?'':`title="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 일시정지합니다. 함께 시작한 선행 Task는 계속합니다.'}"`} ${disabled?'disabled':''} ${x.stopping||t.execution_pending?'aria-busy="true"':''}>${compact?icons[action==='start'?'play':'pause']:label}</button>${reason}${t.execution_error?`<small class="error-text" role="status" data-tip="${esc(t.execution_error)}">${esc(t.execution_error)}</small>`:''}</span>`;
+ const icon=waiting?'spinner':action==='start'?'play':'pause';
+ return `<span class="task-execution"><button type="button" data-user data-app-label="${esc(label)}" class="${compact?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact?`data-icon="${icon}"`:''} data-action="task-execution" data-execution-key="${esc(taskKey(t))}" data-execution-action="${action}" aria-label="${esc(name)}" aria-description="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 일시정지합니다. 함께 시작한 선행 Task는 계속합니다.'}" ${compact?'':`title="${action==='start'?'이 Task와 필요한 미완료 선행 Task를 시작합니다. 상세 개요에서 범위를 확인하세요.':'이 Task만 일시정지합니다. 함께 시작한 선행 Task는 계속합니다.'}"`} ${disabled?'disabled':''} ${x.stopping||t.execution_busy?'aria-busy="true"':''}>${compact?icons[icon]:label}</button>${reason}${t.execution_error?`<small class="error-text" role="status" data-tip="${esc(t.execution_error)}">${esc(t.execution_error)}</small>`:''}</span>`;
 }
 export function bulkExecution(t,auto=false,compact=false) {
  if(t?.execution_control?.contract!==1)return '';
  const scope=t.execution_scope, label=scope==='goal'?'Goal':'프로젝트';
  const attrs=`data-action="bulk-execution" data-execution-scope="${scope}" data-execution-source="${esc(t.project)}" data-target="${esc(t.goal||'')}"`;
- const button=(action,text,extra='')=>`<button type="button" data-user data-app-label="${esc(text)}" class="${compact&&action!=='auto'?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact&&action!=='auto'?`data-icon="${action==='start'?'playall':'pause'}"`:''} ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text)}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${t.execution_pending===action?'aria-busy="true"':''} ${compact&&action!=='auto'?extra.replace('title=','aria-description='):extra}>${compact&&action!=='auto'?icons[action==='start'?'playall':'pause']:t.execution_pending===action?(action==='stop'?'일시정지 확인 중…':'요청 중…'):text}</button>`;
+ const button=(action,text,extra='')=>{const busy=!!t.execution_busy && t.execution_pending===action, icon=busy?'spinner':action==='start'?'playall':'pause';
+  return `<button type="button" data-user data-app-label="${esc(text)}" class="${compact&&action!=='auto'?'icon-btn execution-icon'+(action==='start'?' btn-accent':''):'small-label'}" ${compact&&action!=='auto'?`data-icon="${icon}"`:''} ${attrs} data-execution-key="${esc(t.execution_key+'/'+action)}" data-execution-action="${action}" aria-label="${esc(t.execution_name+' · '+text+(busy?' 요청 중…':''))}" ${t.execution_busy||!t.execution_control.available?'disabled':''} ${busy?'aria-busy="true"':''} ${compact&&action!=='auto'?extra.replace('title=','aria-description='):extra}>${compact&&action!=='auto'?icons[icon]:text}</button>`;};
  return `<span class="bulk-execution" aria-label="${esc(t.execution_name)}">${button('start','전체 시작',`title="전체 시작 · 검색과 무관하게 요청 시점의 ${label} Task 전체와 필요한 미완료 선행을 시작합니다."`)}${button('stop','전체 일시정지',`title="전체 일시정지 · 이 ${label}의 Task 전체를 일시정지합니다.${scope==='project'?' 자동시작도 OFF로 바꿉니다.':''}"`)}${auto?button('auto','자동시작 '+(t.execution_control.auto_start?'ON':'OFF'),`aria-pressed="${!!t.execution_control.auto_start}" title="기본 OFF · ON 이후 새 등록만 포함 (기존 작업 소급 시작 안 함)"`):''}${t.execution_error?`<small class="error-text" role="status">${esc(t.execution_error)}</small>`:''}</span>`;
 }
 export function taskRow(t, tasks, control={}, engine='running') {
