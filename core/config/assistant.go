@@ -27,7 +27,7 @@ type AssistantRule struct {
 }
 
 func DefaultAssistant() *Assistant {
-	return &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.8,
+	return &Assistant{Mode: "sandbox", Folders: []string{}, DetectThreshold: 0.65,
 		Rules: []AssistantRule{
 			{Kind: "run", Target: []string{"theora", "status"}, Outside: true, Action: "allow"},
 			{Kind: "run", Target: []string{"theora", "usage"}, Outside: true, Action: "allow"},

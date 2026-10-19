@@ -81,6 +81,10 @@ type Spec struct {
 	Design         DesignActions
 	Assistant      *Assistant
 	MCP            *MCPSession
+	// Detect scores one tool result for injection; DetectThreshold is both the
+	// detection and the action-judge threshold. Nil Detect keeps patterns only.
+	Detect          func(context.Context, string) (float64, error)
+	DetectThreshold float64
 	// MaestroOnce enables the parent-only restart terminal tool.
 	MaestroOnce bool
 	// Instructions is the role contract text. RoleContracts, when set, is the

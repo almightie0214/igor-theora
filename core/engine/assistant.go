@@ -32,7 +32,11 @@ func RestoreAssistantTurn(projectPath string, turnID int64) ([]string, error) {
 	return agent.RestoreAssistantTurn(assistantUndo(projectPath, turnID))
 }
 
-func (e *Engine) runAssistant(ctx context.Context, a *attemptState, turn store.DesignTurn) (meta store.DesignTurnMeta, err error) {
+func (e *Engine) runAssistant(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
+	return e.runAssistantTurn(ctx, a, turn, e.openDesignMCP)
+}
+
+func (e *Engine) runAssistantTurn(ctx context.Context, a *attemptState, turn store.DesignTurn, openMCP func(context.Context, bool) (*agent.MCPSession, error)) (meta store.DesignTurnMeta, err error) {
 	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
 	if err != nil {
 		return store.DesignTurnMeta{}, err
@@ -57,15 +61,18 @@ func (e *Engine) runAssistant(ctx context.Context, a *attemptState, turn store.D
 	for _, rule := range cfg.Assistant.Rules {
 		policy.Rules = append(policy.Rules, agent.AssistantRule{Kind: rule.Kind, Target: append([]string{}, rule.Target...), Outside: rule.Outside, Action: rule.Action})
 	}
-	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp"), Threshold: cfg.Assistant.DetectThreshold}
-	e.assistantCallbacks(a.runID, spec.Assistant)
-	spec.MCP, err = e.openDesignMCP(ctx, true)
+	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp")}
+	e.assistantCallbacks(a.runID, spec.Assistant, turn)
+	spec.MCP, err = openMCP(ctx, true)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
 	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
-	spec.Packet, spec.Images, err = e.assistantMessage(ctx, turn, spec, cfg.Assistant.Name)
-	if err != nil {
+	// Both request build and start taint need the finished conversation context.
+	if spec.Packet, spec.Images, err = e.assistantMessage(ctx, turn, spec, cfg.Assistant.Name); err != nil {
+		return store.DesignTurnMeta{}, err
+	}
+	if err := e.assistantStartTaint(ctx, a.runID, spec.Assistant, turn.ChatID, turn.ID); err != nil {
 		return store.DesignTurnMeta{}, err
 	}
 	result, err := agent.Run(ctx, spec)
@@ -105,33 +112,91 @@ func (e *Engine) pruneAssistantUndo() error {
 	return nil
 }
 
-func assistantConversation(turns []store.DesignTurn, id int64) string {
-	var blocks []string
+// assistantRequest keeps a question and its answer together without including
+// earlier replies or external tool results in the action judge's request.
+func (e *Engine) assistantRequest(ctx context.Context, turn store.DesignTurn) (string, error) {
+	if turn.Kind != "answer" {
+		return turn.Text, nil
+	}
+	_, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	if err != nil {
+		return "", err
+	}
+	deliveries, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
+	if err != nil {
+		return "", err
+	}
+	return designReviewMessage(turn, turns, deliveries), nil
+}
+
+// assistantStartTaint marks a turn whose conversation still carries an earlier
+// exposed answer, inspecting only the runs of the turns actually kept.
+func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.Assistant, chat int64, id int64) error {
+	_, turns, err := e.deps.Store.DesignChat(ctx, chat)
+	if err != nil {
+		return err
+	}
+	kept, _ := assistantContextTurns(turns, id)
+	included := make([]int64, len(kept))
+	for i, turn := range kept {
+		included[i] = turn.RunID
+	}
+	tainted, err := e.deps.Store.AssistantTaintedRuns(ctx, included)
+	if err != nil {
+		return err
+	}
+	for _, run := range included {
+		if tainted[run] {
+			a.Tainted = true
+			return e.writeNote(ctx, runID, map[string]any{"assistant_taint": "history"})
+		}
+	}
+	return nil
+}
+
+// assistantContextTurns returns the completed earlier turns whose blocks fit the
+// conversation budget and how many blocks were dropped. The current turn and
+// incomplete turns are not conversation blocks.
+func assistantContextTurns(turns []store.DesignTurn, id int64) ([]store.DesignTurn, int) {
+	var blocks []store.DesignTurn
 	total := 0
 	for _, turn := range turns {
 		if turn.ID == id || !turn.Complete() {
 			continue
 		}
-		block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
-		for _, file := range turn.Attachments {
-			block += "첨부: " + file.Name + "\n"
-		}
-		if turn.Answer != "" {
-			block += "비서: " + turn.Answer + "\n"
-		}
-		blocks = append(blocks, block)
-		total += utf8.RuneCountInString(block)
+		blocks = append(blocks, turn)
+		total += utf8.RuneCountInString(assistantTurnBlock(turn))
 	}
 	start := 0
 	for total > 39900 && start < len(blocks) {
-		total -= utf8.RuneCountInString(blocks[start])
+		total -= utf8.RuneCountInString(assistantTurnBlock(blocks[start]))
 		start++
 	}
-	prefix := ""
-	if start > 0 {
-		prefix = fmt.Sprintf("앞 대화 %d턴 생략, 메모리를 본다\n", start)
+	return blocks[start:], start
+}
+
+func assistantTurnBlock(turn store.DesignTurn) string {
+	block := fmt.Sprintf("\n사용자: %s\n", turn.Text)
+	for _, file := range turn.Attachments {
+		block += "첨부: " + file.Name + "\n"
 	}
-	return prefix + strings.Join(blocks[start:], "")
+	if turn.Answer != "" {
+		block += "비서: " + turn.Answer + "\n"
+	}
+	return block
+}
+
+func assistantConversation(turns []store.DesignTurn, id int64) string {
+	kept, omitted := assistantContextTurns(turns, id)
+	prefix := ""
+	if omitted > 0 {
+		prefix = fmt.Sprintf("앞 대화 %d턴 생략, 메모리를 본다\n", omitted)
+	}
+	var blocks []string
+	for _, turn := range kept {
+		blocks = append(blocks, assistantTurnBlock(turn))
+	}
+	return prefix + strings.Join(blocks, "")
 }
 
 func (e *Engine) assistantMessage(ctx context.Context, turn store.DesignTurn, spec agent.Spec, name string) (string, []codex.Image, error) {

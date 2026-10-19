@@ -116,3 +116,37 @@ func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
 	}
 	return events, rows.Err()
 }
+
+// AssistantTaintedRuns reports which of these runs carry an external-text
+// marker. Unexposed turns are absent, so a caller reads absence as trust.
+func (s *Store) AssistantTaintedRuns(ctx context.Context, runs []int64) (map[int64]bool, error) {
+	tainted := map[int64]bool{}
+	if len(runs) == 0 {
+		return tainted, nil
+	}
+	args := make([]any, len(runs))
+	for i, run := range runs {
+		args[i] = run
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT DISTINCT run_id FROM events WHERE run_id IN (`+placeholders(len(runs))+`) AND kind='note' AND json_valid(payload) AND (json_type(payload,'$.assistant_blocked')='object' OR json_type(payload,'$.assistant_taint')='text')`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var run int64
+		if err := rows.Scan(&run); err != nil {
+			return nil, err
+		}
+		tainted[run] = true
+	}
+	return tainted, rows.Err()
+}
+
+func placeholders(count int) string {
+	marks := make([]string, count)
+	for i := range marks {
+		marks[i] = "?"
+	}
+	return strings.Join(marks, ",")
+}

@@ -59,8 +59,8 @@ UI의 쓰기는 [§18](18-console.md)의 등록된 POST 경로만 받는다. Hos
 
 ### 13.5 MCP와 비서의 별도 경계
 
-MCP는 mcp.json의 서버 선언을 명시적으로 신뢰하는 연결이다. command transport는 셸 없이 지정 argv를 실행하며 사용자 환경에 설정 env를 더한다. Task run_allow를 서버 실행의 sandbox로 쓰지 않는다. HTTP transport는 자격정보 없는 절대 https URL에만 연결하고 Bearer token을 보내며 redirect를 따르지 않는다. 연결·도구 목록은 30초 제한이다. 설계 대화에서 노출하는 도구는 tools 목록(비면 readOnlyHint=true)으로 제한한다. 서버의 읽기 선언은 OS 격리나 외부 서비스의 무해함을 증명하지 않는다. 역할별 노출·턴 수명은 §7을 따른다.
+MCP는 mcp.json의 서버 선언을 명시적으로 신뢰하는 연결이다. command transport는 셸 없이 지정 argv를 실행하며 사용자 환경에 설정 env를 더한다. Task run_allow를 서버 실행의 sandbox로 쓰지 않는다. HTTP transport는 자격정보 없는 절대 https URL에만 연결하고 Bearer token을 보내며 redirect를 따르지 않는다. 연결·도구 목록은 30초 제한이다. 설계 대화에서 노출하는 도구는 tools 목록(비면 readOnlyHint=true)에 있고 서버가 쓰기·파괴로 표시하지 않은 읽기 도구로 제한한다. 서버의 읽기 선언은 OS 격리나 외부 서비스의 무해함을 증명하지 않는다. 역할별 노출·턴 수명은 §7을 따른다.
 
-MCP 반환값은 신뢰하지 않는 외부 자료다. 알려진 token·env 값은 결과·오류에서 가리고 비밀이 이름·schema에 섞인 도구는 노출하지 않는다. 비서의 MCP 쓰기·외부 실행은 assistant 규칙/사람 결정 경로를 따르며 Task 파일 도구와 같은 권한이라고 가정하지 않는다. 비서 mode·폴더·임계값·규칙은 §11.5, 실행·주입 감지·승인은 §7·§12를 따른다.
+MCP 반환값은 신뢰하지 않는 외부 자료다. 알려진 token·env 값은 결과·오류에서 가리고 비밀이 이름·schema에 섞인 도구는 노출하지 않는다. 주입 패턴에 걸리거나 판별기 점수가 기준 이상인 결과는 버리지 않고 머리말과 JSON 문자열로 이스케이프해 자료로 넘기며 `assistant_blocked` note에 원문을 남긴다(§7.4). 비서의 MCP 쓰기·외부 실행은 assistant 규칙과 행동 판정·사람 결정 경로를 따르며 Task 파일 도구와 같은 권한이라고 가정하지 않는다. 판정 입력은 이번 턴 사용자 글과 실행하려는 행동만 담고 도구 결과·읽은 파일·모델이 쓴 reason은 담지 않는다. 비서 mode·폴더·임계값·규칙은 §11.5, 실행·주입 감지·승인은 §7·§12를 따른다.
 
 근거 구현: [MCP 형식 검증](../../../core/config/mcp.go), [연결·노출·비밀 제거](../../../core/agent/mcp.go), [비서 외부 도구](../../../core/agent/assistant_run.go), [판정 질문 자료](../../../core/engine/judge_input.go).

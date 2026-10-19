@@ -3,7 +3,16 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {deflateSync} from 'node:zlib';
-import {document,boot,run,flush,move,apiOverrides,requests} from './console_project_route_test.mjs';
+import {spawnSync} from 'node:child_process';
+// The direct test entry needs the same real HTTP/config fixture as the Go suite.
+// Its child Node invocation receives the server URL and project, so it runs the
+// assertions below rather than launching the harness again.
+if(!process.argv[2]){
+ const result=spawnSync('go',['test','./cmd/theora','-run','^TestConsoleAssistant$/^ConsoleAssistantSettingsInitialOffDOM$','-count=1','-v'],{cwd:new URL('../../',import.meta.url),stdio:'inherit'});
+ if(result.error)throw result.error;
+ process.exit(result.status??1);
+}
+const {document,boot,run,flush,move,apiOverrides,requests}=await import('./console_project_route_test.mjs');
 const initialOff=process.argv[4]==='true';
 if(initialOff){
  const reply=await fetch(new URL('/settings/accounts',process.argv[2]));assert.equal(reply.status,200);
@@ -73,7 +82,7 @@ const originalBody=document.body;document.querySelector('.settings-nav a[href="/
 assert.equal(section().querySelector('h2').textContent,'비서 사용');assert.equal(button('toggle').getAttribute('aria-pressed'),'false');
 assert.equal($('assistant-name'),null);assert.match(section().textContent,/켜면 콘솔 비서 화면과 Telegram에서 PC 작업을 부탁할 수 있습니다\./);
 await click('toggle');
-assert.deepEqual(posts().at(-1).body,{enabled:true,mode:'sandbox',folders:[],detect_threshold:0.8});
+assert.deepEqual(posts().at(-1).body,{enabled:true,mode:'sandbox',folders:[],detect_threshold:0.65});
 assert.equal(button('toggle').getAttribute('aria-pressed'),'true');assert.equal(section().querySelector('.toggle-state'),null);nav(true);
 assert.deepEqual(section().querySelectorAll('h3').map(n=>n.textContent),['프로필','작업 범위','작업 폴더','외부 글 경계','허락 규칙']);
 assert.equal(/sandbox|unrestricted|detect_threshold|JSON/.test(section().textContent),false);
@@ -83,7 +92,7 @@ assert.match(section().textContent,/안전 모드 \(권장\).*자유 모드/);as
 assert.deepEqual($('assistant-rules').querySelector('tr').children.slice(0,3).map(n=>n.textContent),['「theora status」로 시작하는 명령','보호 상자 밖 실행 요청','바로 허락']);
 const mode=value=>{for(const input of section().querySelectorAll('input[name="assistant-mode"]'))input.checked=input.value===value;};
 const threshold=index=>{$('assistant-threshold').value=String(index);$('assistant-threshold').oninput();};
-for(const [index,value] of [0.5,0.8,0.95].entries()){threshold(index);await click('save');assert.equal(posts().at(-1).body.detect_threshold,value);}
+for(const [index,value] of [0.5,0.65,0.95].entries()){threshold(index);await click('save');assert.equal(posts().at(-1).body.detect_threshold,value);}
 // Seed a valid non-step saved setting through the same HTTP API and return to this document.
 const seeded=await fetch(new URL('/settings/assistant',process.argv[2]),{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost:1234'},body:JSON.stringify({enabled:true,name:'',mode:'sandbox',folders:[],detect_threshold:0.7})});assert.equal(seeded.status,200);
 for(const target of ['mcp__github__create__issue','mcp____<send>']){
@@ -145,7 +154,7 @@ const beforeCancel=await settingsFile(),stateBeforeCancel=JSON.stringify(run('st
 count=posts().length;button('toggle').click();await flush();assert.equal($('settings-confirm').open,true);assert.match($('settings-confirm').textContent,/비서를 끌까요\? 이름·사진·작업 폴더·허락 규칙이 모두 삭제됩니다\./);
 $('settings-confirm').querySelector('[data-action="settings-confirm-cancel"]').click();await flush();assert.equal(posts().length,count);nav(true,'새 이름',true);assert.equal(await settingsFile(),beforeCancel);assert.equal(JSON.stringify(run('state.settings.assistant')),stateBeforeCancel);
 button('toggle').click();await flush();$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]').click();await waitFor(()=>!run('state.writeBusy')&&!$('settings-confirm')&&button('toggle').getAttribute('aria-pressed')==='false');
-assert.deepEqual(posts().at(-1).body,{enabled:false,mode:'sandbox',folders:[],detect_threshold:0.8});nav(false);assert.equal($('assistant-name'),null);assert.equal($('assistant-rules'),null);assert.equal(run('state.settings.assistant'),null);
+assert.deepEqual(posts().at(-1).body,{enabled:false,mode:'sandbox',folders:[],detect_threshold:0.65});nav(false);assert.equal($('assistant-name'),null);assert.equal($('assistant-rules'),null);assert.equal(run('state.settings.assistant'),null);
 assert.equal((await fetch(new URL('/api/assistant',process.argv[2]))).status,409);assert.equal((await fetch(new URL('/api/assistant/avatar',process.argv[2]))).status,404);
 await click('toggle');nav(true);await click('save');nav(true);button('toggle').click();await flush();$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]').click();await waitFor(()=>!run('state.writeBusy')&&!$('settings-confirm')&&button('toggle').getAttribute('aria-pressed')==='false');nav(false);
 if(startupShell){

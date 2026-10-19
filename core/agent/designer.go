@@ -34,7 +34,10 @@ func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bo
 	if strings.HasPrefix(call.Name, "mcp__") && l.spec.MCP != nil {
 		err = l.emit(ToolCall, call)
 		if err == nil {
-			err = l.finishCall(call, l.spec.MCP.Call(ctx, call.Name, call.Arguments))
+			out := l.spec.MCP.Call(ctx, call.Name, call.Arguments)
+			if out, err = l.detectToolOutput(ctx, call, out, toolOutputLimit); err == nil {
+				err = l.finishCall(call, out)
+			}
 		}
 	} else {
 		done, err = l.executeCall(ctx, parent, call)

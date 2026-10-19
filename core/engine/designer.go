@@ -142,6 +142,9 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	spec.ChatBoundary = e.designBoundary(turn.ID)
+	if err := e.designDetect(a.runID, &spec); err != nil {
+		return spec, err
+	}
 	sink := spec.Sink
 	spec.Sink = func(kind string, payload json.RawMessage) error {
 		var note struct {
@@ -261,6 +264,21 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 		meta.Notice, err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
 	}
 	return meta, err
+}
+
+// designDetect supplies the result detection both the design chat and the
+// assistant use, with the assistant's configured threshold.
+func (e *Engine) designDetect(runID int64, spec *agent.Spec) error {
+	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
+	if err != nil {
+		return err
+	}
+	spec.DetectThreshold = config.DefaultAssistant().DetectThreshold
+	if cfg.Assistant != nil {
+		spec.DetectThreshold = cfg.Assistant.DetectThreshold
+	}
+	spec.Detect = func(ctx context.Context, text string) (float64, error) { return e.detectAssistant(ctx, runID, text) }
+	return nil
 }
 
 // Each chat turn reads a fresh credential snapshot and owns all its connections.

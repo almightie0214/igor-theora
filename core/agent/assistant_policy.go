@@ -29,20 +29,19 @@ type AssistantAction struct {
 	Large   bool
 }
 
-func Decide(p AssistantPolicy, a AssistantAction, tainted bool) string {
-	decision := "ask"
+// Decide classifies one action before any human decision. Review means the
+// action judge decides from the request and the action; Ask means a card.
+func Decide(p AssistantPolicy, a AssistantAction) string {
 	switch a.Kind {
 	case "write":
 		if !a.Large && (p.Mode == "unrestricted" || InFolder(p, a.Path)) {
-			decision = "allow"
+			return "allow"
 		}
+		return "review"
 	case "run", "send":
-		decision = assistantRuleDecision(p.Rules, a)
+		return assistantRuleDecision(p.Rules, a)
 	}
-	if tainted && decision == "allow" {
-		return "ask"
-	}
-	return decision
+	return "ask"
 }
 
 func assistantRuleDecision(rules []AssistantRule, a AssistantAction) string {
@@ -70,7 +69,7 @@ func assistantRuleDecision(rules []AssistantRule, a AssistantAction) string {
 		}
 	}
 	if decision == "" {
-		return "ask"
+		return "review"
 	}
 	return decision
 }

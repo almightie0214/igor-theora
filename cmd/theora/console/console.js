@@ -2255,7 +2255,7 @@ function assistantNavigation(a) {
 }
 function bindAssistantSettings() {
  const range=$('assistant-threshold');if(!range)return;
- const levels=[0.5,0.8,0.95],names=['엄격','보통','느슨'];
+ const levels=[0.5,0.65,0.95],names=['엄격','보통','느슨'];
  range.value=Math.max(0,levels.indexOf(Number(range.dataset.current)));
  const paint=()=>{const at=levels.indexOf(Number(range.dataset.current)),text=at<0?'직접 지정 ('+range.dataset.current+')':names[at];$('assistant-threshold-note').textContent=text;range.setAttribute('aria-valuetext',text);V.effortTrack(range);};
  range.oninput=()=>{range.dataset.current=levels[Number(range.value)];paint();};paint();
@@ -2316,7 +2316,7 @@ async function assistantSettingsAction(action,button) {
    const rule=action==='assistant-rule-delete'?state.settings.assistant.rules[Number(button.dataset.index)]:{kind:$('assistant-rule-kind').value,target:$('assistant-rule-kind').value==='run'?assistantRuleTarget($('assistant-rule-target').value):['mcp__'+$('assistant-rule-server').value+'__'+$('assistant-rule-tool').value.trim()],outside:$('assistant-rule-kind').value==='run'&&$('assistant-rule-outside').value==='true',action:$('assistant-rule-action').value};
    if(rule.kind==='send'&&action==='assistant-rule-add'&&(!$('assistant-rule-server').value||!$('assistant-rule-tool').value.trim()))throw new Error('MCP 서버와 도구 이름을 골라 주세요.');
    body={op:action==='assistant-rule-delete'?'delete':'add',rule};
-  }else body=avatarAction?{}:action==='assistant-toggle'?{enabled:!state.settings.assistant,mode:'sandbox',folders:[],detect_threshold:0.8}:{enabled:true,name:$('assistant-name').value,mode:section.querySelector('[name="assistant-mode"]:checked').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').dataset.current)};
+  }else body=avatarAction?{}:action==='assistant-toggle'?{enabled:!state.settings.assistant,mode:'sandbox',folders:[],detect_threshold:0.65}:{enabled:true,name:$('assistant-name').value,mode:section.querySelector('[name="assistant-mode"]:checked').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').dataset.current)};
   const result=await post(avatarAction?'/settings/assistant/avatar/delete':ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
   if(result.status!==200){
    const folder=result.error?.match(/^folder must be an existing absolute directory: (.*)$/);

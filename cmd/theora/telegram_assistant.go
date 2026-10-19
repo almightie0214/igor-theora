@@ -156,7 +156,7 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 		if err := json.Unmarshal([]byte(e.Payload), &note); err != nil {
 			return nil, err
 		}
-		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-blocked:%d:%d", e.RunID, e.Seq), text: "⚠ 비서가 주입 의심 내용을 막았습니다: " + note.Blocked.Source})
+		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-blocked:%d:%d", e.RunID, e.Seq), text: "⚠ 비서가 주입 의심 내용을 표시해 넘겼습니다: " + note.Blocked.Source})
 	}
 	return notices, nil
 }

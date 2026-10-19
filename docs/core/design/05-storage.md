@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS briefings (
   answered_at TEXT, sent_at TEXT, error TEXT NOT NULL DEFAULT '', UNIQUE (chat_id, message_id));
 CREATE TABLE IF NOT EXISTS judge_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect')),
+  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review')),
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL,
   requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
   error TEXT NOT NULL DEFAULT '');
@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `runs.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 끝난 run의 모델 백필 | 한 연결의 `BEGIN IMMEDIATE`에서 추가·백필을 함께 commit. 중복 열 오류는 rollback 뒤 성공. 매 open에서 모델이 빈 종료 행 중 최근 7일의 `finished_at`도 보충하며 running은 제외 |
 | `runs.stage` CHECK | 코드의 stage 목록 중 저장된 CHECK에 빠진 값이 있으면 `runs_next`로 재구성 | 한 연결에서 FK OFF → transaction → FK ON. 첫 쓰기 뒤 CHECK 재검사. 이름에 맞춰 행을 복사하고 id·events 참조·인덱스·AUTOINCREMENT 다음 id 유지. 충돌 후 목록을 다시 읽어 모두 있으면 성공. 부분집합 검사라 추가 stage를 가진 정의는 축소하지 않음 |
 | `task_edges.from_goal`·선행 FK | 열이 없으면 `task_edges_next`로 재구성. `from_goal=goal_id`로 복사하고 선행 FK를 `(from_goal,from_task)`로 설정 | FK OFF → transaction → FK ON. 첫 쓰기 뒤 재검사, 충돌 후 열이 있으면 성공 |
-| `judge_usage.purpose` CHECK | `assistant_detect`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |
+| `judge_usage.purpose` CHECK | `assistant_review`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |
 | `goals.summary`·`design`·`issue`·`pr`·`landed_commit` | 없는 열에 각각 `TEXT NOT NULL DEFAULT ''`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0`·`INTEGER NOT NULL DEFAULT 0`·`TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `goals.seq`·`tasks.seq` | 없는 `INTEGER` 열 추가. NULL 행만 현재 최댓값 뒤에서 Goal `(created_at,rowid)`, Task `(Goal seq,created_at,rowid)` 순으로 채움. `goals_seq`·`tasks_seq` unique index 생성 | 열 추가는 중복 허용. 예약 행 생성 뒤 최댓값·대상 조회 전에 `BEGIN IMMEDIATE`, 채움·두 인덱스는 함께 commit |
 | `tasks.allowed` | 없으면 `TEXT NOT NULL DEFAULT '[]'` 추가 | 중복 열 허용 |
@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 - `quotas.provider`에는 계정 key를 쓴다. `SaveQuota`는 plan·credits·windows를 통째 교체하고 observed_at 갱신·오류 비우기를 한다. credit_state는 비어 있지 않을 때만 바꾼다. `MergeQuota`는 창을 라벨별로 바꾸거나 더하고 다른 창은 남긴다. plan·credits·credit_state도 비지 않은 입력만 적용하며 오류는 그대로다. 값이 바뀔 때만 observed_at을 갱신하고 true를 반환하므로 같은 응답 헤더마다 DB를 쓰지 않는다. `SaveQuotaError`는 마지막 정상 값은 남기고 error·error_at만 쓴다. 한도·계정 정책은 §8 참고.
 - `telegram_messages`는 사건 key의 중복 방지 기록이다. 전송 없이 기록만 할 때 message_id는 0이다. chat을 바꿔도 행은 유지하므로 같은 사건을 새 chat에 재전송하지 않는다. `briefings`는 같은 `(chat_id,message_id)` 재삽입에 false다. 미완료는 answer NULL·error 빈 값·생성 후 10분 이내이고, 같은 chat에 미완료 3개 이상이면 `ErrBriefingFull`이다. 알림·브리핑 흐름은 §19 참고.
-- `judge_usage`는 관련 파일 선택(relevant_files)·교훈 선택(lessons)을 prepare run에, 비서 결과 감지(assistant_detect)를 비서 design run에 요청별 한 행으로 남긴다. 실패도 error와 함께 기록한다. 이번 달 UTC 입력 토큰 합이 판정 비용 상한·사용량의 근거다. curator 값은 저장된 행 보존을 위해 CHECK에만 남는다. 판정 역할·비용 정책은 §12 참고.
+- `judge_usage`는 관련 파일 선택(relevant_files)·교훈 선택(lessons)을 prepare run에, 비서 결과 감지(assistant_detect)와 행동 판정(assistant_review)을 비서 design run에 요청별 한 행으로 남긴다. 실패도 error와 함께 기록한다. 이번 달 UTC 입력 토큰 합이 판정 비용 상한·사용량의 근거다. curator 값은 저장된 행 보존을 위해 CHECK에만 남는다. 판정 역할·비용 정책은 §12 참고.
 - briefer·designer·retro 예약 Goal/Task는 open에서 멱등 생성하고 blocked·closed 사유로 둔다. 예약 목록에는 보존 행 제외용 항목도 있다. 일반 Goal 목록·교차 의존 대상에서 제외하며 Goal별 사용량은 run이 있을 때만 보인다. `RetroMetrics`는 store를 읽어 계산하고 지표를 저장하지 않는다(§12).
 - `AddDesignTurn`의 턴과 첨부는 한 transaction이다. 첨부는 최대 5개, 이름 1~200 byte(슬래시·역슬래시·NUL 금지), text/plain은 UTF-8·NUL 없음·턴 합 256 KiB다. image/png·image/jpeg는 실제 MIME 일치·개당 5 MiB·가로/세로 각각 2,000px 이하이며 전체 첨부 턴 합 10 MiB다. 검증 실패는 `*DesignAttachmentError{Reason}`로 반환해 턴도 남기지 않는다. 답/오류의 `DesignTurnMeta`도 같은 UPDATE에서 저장한다. 설계 초안·큐·질문·정지·등록의 transaction 계약과 API는 §20 참고.
 

@@ -21,10 +21,12 @@ type Assistant struct {
 	Policy                         AssistantPolicy
 	MemoryDir, UndoDir             string
 	ProjectDir, TmpDir, Executable string
-	Threshold                      float64
 	Ask                            func(context.Context, AssistantAsk) string
-	Active                         func(context.Context) bool
-	Detect                         func(context.Context, string) (float64, error)
+	// Review judges one prepared action by the current request and its inputs.
+	Review func(context.Context, AssistantAsk) (map[string]float64, error)
+	Active func(context.Context) bool
+	// Tainted starts the turn as exposed to external text.
+	Tainted bool
 }
 
 type assistantFile struct {
