@@ -39,11 +39,11 @@ func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
 }
 
 func checkCatalogModelSave(t *testing.T) {
-	for _, cached := range []bool{false, true} {
+	for _, models := range []string{`{"shown":["codex:gpt-6-astra"],"capabilities":{"codex:gpt-6-astra":{"context_tokens":872000}}}`, `{"shown":["codex:gpt-6-astra"]}`, `{"shown":[]}`} {
 		dir, c, h := modelConsole(t)
-		writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"models":{"shown":["codex:gpt-6-astra"],"capabilities":{"codex:gpt-6-astra":{"context_tokens":872000}}}}`)
-		lookup := c.models
-		calls := 0
+		cached := !strings.Contains(models, "capabilities")
+		writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"models":`+models+`}`)
+		lookup, calls := c.models, 0
 		c.models = func(ctx context.Context, project, provider string) (consoleModelList, error) {
 			if provider == "codex" {
 				calls++

@@ -337,10 +337,18 @@ func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) er
 	if err != nil {
 		return err
 	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	lists := consoleRoleLists(roles)
 	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro"} {
 		for i, role := range lists[name] {
-			if _, _, err := config.ResolveContextTokens(name, role, consoleSavedCatalog(cfg.Models, role.Provider)); err != nil {
+			windows := consoleSavedCatalog(cfg.Models, role.Provider)
+			for model, window := range c.catalogByProvider[role.Provider] {
+				if windows[model] <= 0 {
+					windows[model] = window
+				}
+			}
+			if _, _, err := config.ResolveContextTokens(name, role, windows); err != nil {
 				return fmt.Errorf("roles.%s[%d]: %s의 context_tokens가 필요하다", name, i, role.Model)
 			}
 		}

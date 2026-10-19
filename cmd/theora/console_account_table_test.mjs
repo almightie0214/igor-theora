@@ -233,7 +233,9 @@ run(`
  const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
  const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[target('codex','retired')],maestro:[target('codex','sol')],briefer:[target('codex','sol')],designer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro',designer:'maestro'}};
  const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true}],xai:[{id:'x',context_tokens:100,listed:true}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
- settingsServer.models=modelCatalog;settingsServer.roles.reviewer[0].context_tokens=100;
+ const savedClaude={id:'retained',context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
+ settingsServer.models={...modelCatalog,claude:[...modelCatalog.claude,savedClaude]};settingsServer.models_shown.push('claude:retained');
+ modelCatalog.claude.push({id:'retained',context_tokens:0,capability_lookup_failed:true});settingsServer.roles.reviewer[0].context_tokens=100;
  fetch=async(path,options={})=>{
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)});
   if(options.method==='POST'){
@@ -295,6 +297,17 @@ let shown=$('shown-models');assert.ok(shown.parent.children.indexOf(shown)<shown
 shown.querySelector('.shown-toggle').click();assert.equal(shown.querySelector('.shown-menu').getAttribute('role'),'group');assert.equal(shown.querySelector('.shown-menu').getAttribute('aria-label'),'사용 모델');
 assert.equal(shown.querySelector('[data-shown="codex:sol"]').disabled,true);assert.match(shown.textContent,/목록을 받지 못함 · 설정값만/);
 let extra=shown.querySelector('[data-shown="codex:extra"]');extra.checked=true;extra.focus();dispatch('change',{target:extra});await save();assert.ok(sent().at(-1).body.shown.includes('codex:extra'));assert.deepEqual(sent().at(-1).body.capabilities['codex:extra'],{context_tokens:100,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]});assert.equal(sent().at(-1).body.capabilities['xai:x'].reasoning_efforts,null);assert.equal(document.activeElement.dataset.shown,'codex:extra');assert.equal($('shown-models').querySelector('.shown-menu').hidden,false);assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:extra'));
+const savedCaps={context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
+assert.deepEqual(sent().at(-1).body.capabilities['claude:retained'],savedCaps,'a failed lookup erased saved capabilities during an unrelated model save');
+run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),savedCaps,'provider failure alone must retain saved metadata');
+run("state.settings.models.status.claude.ok=true;state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=true");
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),savedCaps,'item failure alone must retain saved metadata');
+run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:0,reasoning_efforts:null,service_tiers:null},'a successful unconfirmed response must not revive old metadata');
+run('state.settings.models.status.claude.ok=false;state.settings.models.status.codex.ok=false');
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:extra"])')),sent().at(-1).body.capabilities['codex:extra'],'a later failure must retain the most recently saved metadata');
+run('state.settings.models.status.codex.ok=true');
 run(`modelCatalog.codex.push({id:'new-id',listed:true,context_tokens:100});modelCatalog.xai=[];modelCatalog.status.xai={ok:true};modelsHold=true;`);
 const refreshButton=$('shown-models').querySelector('[data-action="models-refresh"]');refreshButton.focus();refreshButton.click();await flush();
 assert.equal($('shown-models').querySelector('[data-action="models-refresh"]').disabled,true);assert.match($('shown-models').querySelector('[data-action="models-refresh"]').getAttribute('aria-label'),/갱신 중/);

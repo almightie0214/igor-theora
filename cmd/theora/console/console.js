@@ -1144,6 +1144,7 @@ async function view(serial,redraw=false) {
    // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
    if(state.dragging){state.settingsDirty=true;return;}
    if(state.loginPending && loginDone(data)){state.loginPending=null;closeToast('login');}
+   data.savedModels=data.models;
    applySettingsDrafts(data);
    state.settings=data;
    if(state.models)state.settings.models=state.models;
@@ -1942,7 +1943,9 @@ function settingsPayload(kind) {
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
  const shown=[...(state.settings.models_shown||[])],capabilities={};
  for(const key of shown) {
-  const colon=key.indexOf(':'),m=state.settings.models[key.slice(0,colon)]?.find(m=>m.id===key.slice(colon+1));
+  const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
+  let m=state.settings.models[provider]?.find(m=>m.id===id);
+  if(m?.capability_lookup_failed||state.settings.models.status?.[provider]?.ok===false)m=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
   if(m)capabilities[key]={context_tokens:m.context_tokens||0,reasoning_efforts:m.reasoning_efforts??null,service_tiers:m.service_tiers??null};
  }
  return {shown,capabilities};
@@ -2006,6 +2009,7 @@ async function sendSettings() {
   const result=await post(path,['roles','retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    if(result.revision)state.settings.revision=result.revision;
+   if(kind==='models')state.settings.savedModels=Object.fromEntries(['codex','claude','xai'].map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
    if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
    if(result.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
@@ -2026,6 +2030,7 @@ async function sendSettings() {
    const data=await get('/api/settings');
    finishDrag(true,true);
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
+   data.savedModels=data.models;
    state.settings=data;
    if(state.models)data.models={...data.models,status:state.models.status};
    if(screen==='settings')paintSettings(data);
