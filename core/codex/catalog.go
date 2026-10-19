@@ -36,6 +36,7 @@ type catalogEntry struct {
 	ReasoningLevels  json.RawMessage `json:"supported_reasoning_levels"`
 	ServiceTiers     json.RawMessage `json:"service_tiers"`
 	Capabilities     json.RawMessage `json:"capabilities"`
+	Reasoning        json.RawMessage `json:"reasoning"`
 }
 
 // Catalog reads Codex model maximum context windows using current credentials.
@@ -80,7 +81,7 @@ func (c *Client) CatalogModels(ctx context.Context) (map[string]CatalogModel, er
 	return models, nil
 }
 
-// ListedModels reads the current Claude/xAI connection's public model metadata.
+// ListedModels reads the current connection's public model metadata.
 // Missing capability fields stay unknown; model names never imply support.
 func (c *Client) ListedModels(ctx context.Context) (map[string]CatalogModel, error) {
 	if c.opts.ModelsURL == "" {
@@ -112,7 +113,21 @@ func (c *Client) ListedModels(ctx context.Context) (map[string]CatalogModel, err
 
 func (e catalogEntry) reasoningEfforts() map[string]bool {
 	if len(e.ReasoningLevels) == 0 {
-		return listedEfforts(e.Capabilities)
+		if len(e.Capabilities) != 0 {
+			return listedEfforts(e.Capabilities)
+		}
+		var reasoning struct {
+			Efforts json.RawMessage `json:"supported_efforts"`
+			Disable json.RawMessage `json:"disable"`
+		}
+		if json.Unmarshal(e.Reasoning, &reasoning) != nil {
+			return nil
+		}
+		found := arrayEfforts(reasoning.Efforts)
+		if found != nil && len(reasoning.Disable) != 0 && string(reasoning.Disable) != "null" {
+			found["none"] = true
+		}
+		return found
 	}
 	var levels []struct {
 		Effort string `json:"effort"`
@@ -133,20 +148,24 @@ func listedEfforts(raw json.RawMessage) map[string]bool {
 		return nil
 	}
 	if raw, ok := caps["reasoning_effort"]; ok {
-		var levels []*string
-		if json.Unmarshal(raw, &levels) != nil || levels == nil {
-			return nil
-		}
-		found := map[string]bool{}
-		for _, level := range levels {
-			if level == nil {
-				return nil
-			}
-			found[*level] = true
-		}
-		return found
+		return arrayEfforts(raw)
 	}
 	return claudeEfforts(caps["effort"])
+}
+
+func arrayEfforts(raw json.RawMessage) map[string]bool {
+	var levels []*string
+	if json.Unmarshal(raw, &levels) != nil || levels == nil {
+		return nil
+	}
+	found := map[string]bool{}
+	for _, level := range levels {
+		if level == nil {
+			return nil
+		}
+		found[*level] = true
+	}
+	return found
 }
 
 func claudeEfforts(raw json.RawMessage) map[string]bool {

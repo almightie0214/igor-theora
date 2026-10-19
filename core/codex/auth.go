@@ -58,20 +58,20 @@ func (a *Auth) DisplayName(key string) string {
 	if a.AccountID != "" {
 		return a.AccountID
 	}
-	if a.Provider == "claude" && len(a.APIKey) >= 20 {
+	if (a.Provider == "claude" || a.Provider == "coral") && len(a.APIKey) >= 20 {
 		return "API 키 …" + a.APIKey[len(a.APIKey)-4:]
 	}
 	return key
 }
 
-// IsAPIKey distinguishes Claude Console credentials from OAuth tokens.
+// IsAPIKey distinguishes API key credentials from OAuth tokens.
 func (a *Auth) IsAPIKey() bool {
 	if a == nil {
 		return false
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.Provider == "claude" && a.APIKey != ""
+	return a.APIKey != ""
 }
 
 func LoadAuth(path string) (*Auth, error) {
@@ -99,11 +99,17 @@ func LoadAuth(path string) (*Auth, error) {
 }
 
 func (a *Auth) validate() error {
+	if (a.WorkspaceID != "" && a.Provider != "claude") || (a.Provider == "coral" && a.APIKey == "") {
+		return ErrAuthFileInvalid
+	}
 	if a.APIKey != "" {
-		if a.Provider != "claude" || a.AccessToken != "" {
-			return ErrAuthFileInvalid
+		switch a.Provider {
+		case "claude", "coral":
+			if a.AccessToken == "" {
+				return nil
+			}
 		}
-		return nil
+		return ErrAuthFileInvalid
 	}
 	if a.AccessToken == "" || a.RefreshToken == "" || a.ExpiresAt.IsZero() ||
 		(a.Provider == "codex" && a.AccountID == "") ||
@@ -156,6 +162,7 @@ func AccountIDFromJWT(token string) (string, error) {
 }
 
 type authValues struct {
+	provider        string
 	access, account string
 	apiKey          string
 	workspace       string
@@ -167,14 +174,14 @@ type authValues struct {
 func (a *Auth) credentials() authValues {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return authValues{access: a.AccessToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
+	return authValues{provider: a.Provider, access: a.AccessToken, account: a.AccountID, apiKey: a.APIKey, workspace: a.WorkspaceID, expires: a.ExpiresAt,
 		secrets: []string{a.AccessToken, a.RefreshToken, a.IDToken, a.APIKey}, exchanges: a.exchanges}
 }
 
 // setHeaders applies the credentials captured for this request.
 func (v authValues) setHeaders(h http.Header) {
 	h.Del("anthropic-workspace-id")
-	if v.apiKey != "" {
+	if v.apiKey != "" && v.provider == "claude" {
 		h.Del("Authorization")
 		h.Set("x-api-key", v.apiKey)
 		h.Set("User-Agent", "") // Suppress net/http's default CLI-independent UA.
@@ -184,7 +191,11 @@ func (v authValues) setHeaders(h http.Header) {
 		return
 	}
 	h.Del("x-api-key")
-	h.Set("Authorization", "Bearer "+v.access)
+	token := v.access
+	if v.apiKey != "" {
+		token = v.apiKey
+	}
+	h.Set("Authorization", "Bearer "+token)
 }
 
 func (a *Auth) secretValues() []string {

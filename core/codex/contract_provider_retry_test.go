@@ -22,6 +22,7 @@ func TestProviderRetry(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"RetryPolicy", checkRetryPolicy},
+		{"CoralRejections", checkCoralRejections},
 		{"BrokenStreamRetries", checkBrokenStreamRetries},
 		{"TerminalFailedStreamIsNotRetried", checkTerminalFailedStreamIsNotRetried},
 		{"OverloadedFailedStreamRetries", checkOverloadedFailedStreamRetries},
@@ -72,6 +73,58 @@ func checkRetryPolicy(t *testing.T) {
 				if !errors.As(err, &rejected) || rejected.Status != 400 {
 					t.Fatal(err)
 				}
+			}
+		})
+	}
+}
+
+func checkCoralRejections(t *testing.T) {
+	for _, tc := range []struct {
+		code        string
+		status      int
+		unsupported bool
+	}{
+		{"model_retired", 404, true},
+		{"model_not_accepted", 404, true},
+		{"not_found", 404, false},
+		{"invalid_api_key", 401, false},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			calls, waits := 0, 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				w.WriteHeader(tc.status)
+				fmt.Fprintf(w, `{"error":{"code":%q}}`, tc.code)
+			}))
+			defer server.Close()
+			opts := CoralOptions()
+			opts.URL, opts.TokenURL, opts.ModelsURL = server.URL, server.URL+"/token", server.URL+"/models"
+			opts.Wait = func(context.Context, time.Duration) error { waits++; return nil }
+			client := NewClient(coralAuth(), opts)
+			_, err := client.Complete(context.Background(), Request{})
+			var unsupported *ErrModelUnsupported
+			var rejected *ErrProviderRejected
+			if tc.unsupported {
+				if !errors.As(err, &unsupported) || unsupported.Status != 404 {
+					t.Fatal(err)
+				}
+			} else if !errors.As(err, &rejected) || rejected.Status != tc.status {
+				t.Fatal(err)
+			}
+			wantCalls := 1
+			if tc.status == 401 {
+				client.opts.NoRefresh = true
+				wantCalls = 2
+				if rejected.Body != "coral API key rejected" {
+					t.Fatal(rejected)
+				}
+				_, err = client.ListedModels(context.Background())
+				if !errors.As(err, &rejected) || rejected.Status != 401 || rejected.Body != "coral API key rejected" {
+					t.Fatal(err)
+				}
+			}
+			if calls != wantCalls || waits != 0 {
+				t.Fatalf("calls=%d waits=%d", calls, waits)
 			}
 		})
 	}

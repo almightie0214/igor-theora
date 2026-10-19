@@ -40,6 +40,10 @@ func quotaAuth(t *testing.T, provider string) *Auth {
 	return a
 }
 
+func coralAuth() *Auth {
+	return &Auth{Provider: "coral", APIKey: "cb-test-secret-key-1234"}
+}
+
 func testAuth() *Auth {
 	return &Auth{AccessToken: "test-access", RefreshToken: "test-refresh", IDToken: "test-id", AccountID: "acct", ExpiresAt: time.Now().Add(time.Hour)}
 }

@@ -44,7 +44,7 @@ func (c *Client) query(ctx context.Context, endpoint string, limit int64) ([]byt
 		}
 		if resp.StatusCode == http.StatusUnauthorized && sent.apiKey != "" {
 			resp.Body.Close()
-			return nil, &ErrProviderRejected{Status: 401, Body: "claude API key rejected"}
+			return nil, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}
 		}
 		if resp.StatusCode == http.StatusUnauthorized && c.opts.NoRefresh {
 			resp.Body.Close()

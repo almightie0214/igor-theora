@@ -17,6 +17,7 @@ func TestModelCatalog(t *testing.T) {
 	}{
 		{"CatalogCapabilities", checkCatalogCapabilities},
 		{"ListedModelCapabilities", checkListedModelCapabilities},
+		{"CoralModelCapabilities", checkCoralModelCapabilities},
 		{"CatalogCapabilitiesFailure", checkCatalogCapabilitiesFailure},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -95,6 +96,40 @@ func checkListedModelCapabilities(t *testing.T) {
 			windows, err := client.ModelWindows(context.Background())
 			if err != nil || !reflect.DeepEqual(windows, wantWindows) {
 				t.Fatal(windows, err)
+			}
+		})
+	}
+}
+
+func checkCoralModelCapabilities(t *testing.T) {
+	for _, tc := range []struct {
+		name, fields string
+		efforts      []string
+	}{
+		{"supported", `"reasoning":{"supported_efforts":["low","high","max"],"disable":{"reasoning_effort":"none"}}`, []string{"none", "low", "high", "max"}},
+		{"without disable", `"reasoning":{"supported_efforts":["high"],"disable":null}`, []string{"high"}},
+		{"missing", `"object":"model"`, nil},
+		{"missing array", `"reasoning":{"disable":{}}`, nil},
+		{"bad array", `"reasoning":{"supported_efforts":["high",42]}`, nil},
+		{"null entry", `"reasoning":{"supported_efforts":[null]}`, nil},
+		{"empty array", `"reasoning":{"supported_efforts":[]}`, []string{}},
+		{"levels first", `"supported_reasoning_levels":[],"reasoning":{"supported_efforts":["high"]}`, []string{}},
+		{"caps first", `"capabilities":{},"reasoning":{"supported_efforts":["high"]}`, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/v1/models" || r.Header.Get("Authorization") != "Bearer "+coralAuth().APIKey {
+					t.Error("incorrect model query")
+				}
+				w.Write([]byte(`{"data":[{"id":"deepseek","context_length":1048576,` + tc.fields + `}]}`))
+			}))
+			defer server.Close()
+			opts := CoralOptions()
+			opts.ModelsURL = server.URL + "/v1/models"
+			models, err := NewClient(coralAuth(), opts).ListedModels(context.Background())
+			got := models["deepseek"]
+			if err != nil || got.ContextTokens != 1048576 || !reflect.DeepEqual(got.ReasoningEfforts, tc.efforts) {
+				t.Fatalf("model=%+v err=%v", got, err)
 			}
 		})
 	}

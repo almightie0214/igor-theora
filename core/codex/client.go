@@ -103,7 +103,7 @@ func (c *Client) complete(ctx context.Context, req Request, body []byte, refresh
 		if err == nil && resp.StatusCode == http.StatusUnauthorized {
 			if sent.apiKey != "" {
 				closeResponse(resp)
-				return Response{}, &ErrProviderRejected{Status: 401, Body: "claude API key rejected"}
+				return Response{}, &ErrProviderRejected{Status: 401, Body: sent.provider + " API key rejected"}
 			}
 			if !refreshed {
 				resp.Body.Close()
@@ -280,6 +280,12 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 
 func (c *Client) rejection(status int, body []byte, secrets []string) error {
 	message := safeBody(body, secrets...)
+	if c.auth.Provider == "coral" && status == http.StatusNotFound {
+		switch responseErrorCode(body) {
+		case "model_not_accepted", "model_retired":
+			return &ErrModelUnsupported{Status: status, Body: message}
+		}
+	}
 	if status == http.StatusBadRequest {
 		if c.auth.Provider == "claude" {
 			if creditExhausted(body) {

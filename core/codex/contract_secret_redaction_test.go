@@ -23,10 +23,43 @@ func TestSecretRedaction(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"NoTokenInErrors", checkNoTokenInErrors},
+		{"CoralKeyRedaction", checkCoralKeyRedaction},
 		{"InFlightCredentialsAreRedactedAfterConcurrentRefresh", checkInFlightCredentialsAreRedactedAfterConcurrentRefresh},
 		{"StreamErrorIsScrubbed", checkStreamErrorIsScrubbed},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkCoralKeyRedaction(t *testing.T) {
+	for _, status := range []int{400, 404, 429} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			auth := coralAuth()
+			code := "insufficient_credits"
+			if status == 404 {
+				code = "model_retired"
+			}
+			var logs bytes.Buffer
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("X-Ratelimit-Reason", auth.APIKey)
+				w.WriteHeader(status)
+				fmt.Fprintf(w, `{"error":{"code":%q,"message":%q}}`, code, "denied "+auth.APIKey)
+			}))
+			defer server.Close()
+			opts := CoralOptions()
+			opts.URL = server.URL
+			opts.Logger = slog.New(slog.NewJSONHandler(&logs, nil))
+			_, err := NewClient(auth, opts).Complete(context.Background(), Request{})
+			if err == nil {
+				t.Fatal("expected rejection")
+			}
+			if strings.Contains(err.Error()+logs.String(), auth.APIKey) || !strings.Contains(err.Error(), "[redacted]") {
+				t.Fatalf("error=%v logs=%s", err, logs.String())
+			}
+			if status == 429 && !strings.Contains(logs.String(), "[redacted]") {
+				t.Fatal("rate limit log was not scrubbed")
+			}
+		})
 	}
 }
 

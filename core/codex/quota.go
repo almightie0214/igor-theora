@@ -78,6 +78,8 @@ func (c *Client) Quota(ctx context.Context) (Quota, error) {
 		return claudeQuota(data)
 	case "xai":
 		return xaiQuota(data)
+	case "coral":
+		return coralQuota(data)
 	default:
 		return codexQuota(data)
 	}
@@ -175,6 +177,20 @@ func claudeQuota(data []byte) (Quota, error) {
 			label = "1주 · " + name
 		}
 		q.Windows = append(q.Windows, QuotaWindow{Label: label, UsedPercent: *w.Percent, ResetsAt: w.ResetsAt, Severity: w.Severity})
+	}
+	return q, nil
+}
+
+func coralQuota(data []byte) (Quota, error) {
+	var body struct {
+		Balance *float64 `json:"balance"`
+	}
+	if json.Unmarshal(data, &body) != nil || body.Balance == nil {
+		return Quota{}, ErrQuotaFormat
+	}
+	q := Quota{Credits: "$" + strconv.FormatFloat(*body.Balance, 'f', 2, 64), CreditState: "none"}
+	if *body.Balance > 0 {
+		q.CreditState = "usable"
 	}
 	return q, nil
 }

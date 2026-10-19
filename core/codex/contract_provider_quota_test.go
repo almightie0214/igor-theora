@@ -22,6 +22,8 @@ func TestProviderQuota(t *testing.T) {
 	}{
 		{"CodexQuotaDecodesWhamUsage", checkCodexQuotaDecodesWhamUsage},
 		{"XAIQuotaDecodesBilling", checkXAIQuotaDecodesBilling},
+		{"CoralBalance", checkCoralBalance},
+		{"CoralCreditLimit", checkCoralCreditLimit},
 		{"CodexUsageLimitIsQuotaReached", checkCodexUsageLimitIsQuotaReached},
 		{"Plain429KeepsBackoff", checkPlain429KeepsBackoff},
 		{"CompleteAttachesQuotaOnSuccessOnly", checkCompleteAttachesQuotaOnSuccessOnly},
@@ -87,6 +89,62 @@ func checkXAIQuotaDecodesBilling(t *testing.T) {
 		if _, err := xaiQuota([]byte(bad)); !errors.Is(err, ErrQuotaFormat) {
 			t.Fatalf("%s: %v", bad, err)
 		}
+	}
+}
+
+func checkCoralBalance(t *testing.T) {
+	for _, tc := range []struct {
+		body, credits, state string
+		invalid              bool
+	}{
+		{`{"currency":"USD","balance":34.14}`, "$34.14", "usable", false},
+		{`{"currency":"USD","balance":0}`, "$0.00", "none", false},
+		{`{"balance":-1.2}`, "$-1.20", "none", false},
+		{`{}`, "", "", true},
+		{`{"balance":"34.14"}`, "", "", true},
+		{`{"balance":null}`, "", "", true},
+	} {
+		t.Run(tc.body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method != "GET" || r.URL.Path != "/v1/quota" || r.Header.Get("Authorization") != "Bearer "+coralAuth().APIKey {
+					t.Error("wrong quota request")
+				}
+				w.Write([]byte(tc.body))
+			}))
+			defer server.Close()
+			opts := CoralOptions()
+			if opts.QuotaURL != "https://inference.coralbricks.ai/v1/quota" {
+				t.Fatal(opts.QuotaURL)
+			}
+			opts.QuotaURL = server.URL + "/v1/quota"
+			q, err := NewClient(coralAuth(), opts).Quota(context.Background())
+			if tc.invalid {
+				if !errors.Is(err, ErrQuotaFormat) {
+					t.Fatal(err)
+				}
+				return
+			}
+			if err != nil || q.Credits != tc.credits || q.CreditState != tc.state || len(q.Windows) != 0 {
+				t.Fatalf("%+v %v", q, err)
+			}
+		})
+	}
+}
+
+func checkCoralCreditLimit(t *testing.T) {
+	for _, code := range []string{"insufficient_credits", "concurrency_limit", "rate_limit_exceeded"} {
+		t.Run(code, func(t *testing.T) {
+			body := []byte(`{"error":{"code":"` + code + `"}}`)
+			_, calls, waits, err := runLimit(t, CoralOptions(), 429, http.Header{"Retry-After": {"2"}}, body, 1)
+			if code == "insufficient_credits" {
+				var exhausted *ErrCreditExhausted
+				if !errors.As(err, &exhausted) || exhausted.Status != 429 || calls != 1 || len(waits) != 0 {
+					t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+				}
+			} else if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
+				t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+			}
+		})
 	}
 }
 

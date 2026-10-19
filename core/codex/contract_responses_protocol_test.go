@@ -22,6 +22,7 @@ func TestResponsesProtocol(t *testing.T) {
 		{"ImageItemRoundTrip", checkImageItemRoundTrip},
 		{"ResponsesBodyOutputSchema", checkResponsesBodyOutputSchema},
 		{"XAIOptionsMatchDesign", checkXAIOptionsMatchDesign},
+		{"CoralWireAndReasoning", checkCoralWireAndReasoning},
 		{"ServiceTierDefaultNotSent", checkServiceTierDefaultNotSent},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -172,6 +173,50 @@ func checkResponsesBodyOutputSchema(t *testing.T) {
 			assertResponsesBodyTextFormat(t, enc.fn, with, wantSchema)
 			assertResponsesBodyTextFormat(t, enc.fn, Request{Model: "m", OutputSchema: schema}, wantSchema)
 		})
+	}
+}
+
+func checkCoralWireAndReasoning(t *testing.T) {
+	opts := CoralOptions()
+	if opts.URL != "https://inference.coralbricks.ai/v1/responses" || opts.ModelsURL != "https://inference.coralbricks.ai/v1/models" || opts.QuotaFromHeaders != nil {
+		t.Fatalf("wrong Coral preset: %+v", opts)
+	}
+	auth := coralAuth()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "POST" || r.URL.Path != "/v1/responses" || r.Header.Get("Authorization") != "Bearer "+auth.APIKey || r.UserAgent() == "" {
+			t.Error("incorrect Coral endpoint or credentials")
+		}
+		for _, key := range []string{"x-api-key", "anthropic-workspace-id", "ChatGPT-Account-ID", "OpenAI-Beta", "Originator", "session_id"} {
+			if _, ok := r.Header[http.CanonicalHeaderKey(key)]; ok {
+				t.Errorf("unexpected header %s", key)
+			}
+		}
+		var body map[string]json.RawMessage
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Error(err)
+		}
+		for _, key := range []string{"include", "tool_choice"} {
+			if _, ok := body[key]; ok {
+				t.Errorf("unexpected field %s", key)
+			}
+		}
+		w.Write([]byte("event: response.reasoning_summary_text.delta\ndata: {\"delta\":\"thinking\",\"output_index\":0,\"summary_index\":0}\n\n"))
+		w.Write([]byte("event: response.output_item.done\ndata: {\"item\":{\"type\":\"reasoning\",\"id\":\"rs_coral\",\"encrypted_content\":\"opaque\"}}\n\n"))
+		w.Write([]byte(partialStream))
+		w.Write([]byte("event: response.output_item.done\ndata: {\"item\":{\"type\":\"function_call\",\"call_id\":\"c\",\"name\":\"read\",\"arguments\":\"{}\"}}\n\nevent: response.completed\ndata: {\"response\":{}}\n\n"))
+	}))
+	defer server.Close()
+	opts.URL = server.URL + "/v1/responses"
+	var summary string
+	got, err := NewClient(auth, opts).Complete(context.Background(), Request{Observer: func(event StreamEvent) error {
+		if event.Op == "append" && event.Kind == "summary" {
+			summary += event.Text
+		}
+		return nil
+	}})
+	want := []Item{{Kind: "message", Role: "assistant", Text: "partial"}, {Kind: "function_call", CallID: "c", Name: "read", Arguments: "{}"}}
+	if err != nil || got.Status != "completed" || !reflect.DeepEqual(got.Items, want) || summary != "thinking" {
+		t.Fatalf("result=%+v summary=%q err=%v", got, summary, err)
 	}
 }
 

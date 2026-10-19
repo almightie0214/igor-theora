@@ -1,5 +1,12 @@
 package codex
 
+import (
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+)
+
 // CodexOptions selects the ChatGPT Responses protocol. Account credentials are
 // read on every request so the preset also observes refreshed credentials.
 func CodexOptions(auth *Auth) Options {
@@ -21,6 +28,40 @@ func CodexOptions(auth *Auth) Options {
 			}
 		},
 	}
+}
+
+// CoralOptions uses Bearer API keys and omits reasoning from saved responses.
+func CoralOptions() Options {
+	return Options{
+		URL:       "https://inference.coralbricks.ai/v1/responses",
+		ModelsURL: "https://inference.coralbricks.ai/v1/models",
+		QuotaURL:  "https://inference.coralbricks.ai/v1/quota",
+		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Headers:   func(string) map[string]string { return nil },
+		Decode: func(r io.Reader, observer StreamObserver) (Response, error) {
+			result, err := decodeProgress(r, observer)
+			result.Items = slices.DeleteFunc(result.Items, func(item Item) bool { return item.Kind == "reasoning" })
+			return result, err
+		},
+		Limit: func(_ http.Header, body []byte) error {
+			if responseErrorCode(body) == "insufficient_credits" {
+				return &ErrCreditExhausted{Status: http.StatusTooManyRequests}
+			}
+			return nil
+		},
+	}
+}
+
+func responseErrorCode(body []byte) string {
+	var payload struct {
+		Error struct {
+			Code string `json:"code"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	return payload.Error.Code
 }
 
 // XAIOptions uses the Responses protocol without Codex headers or include.
