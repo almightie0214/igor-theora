@@ -10,6 +10,7 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -54,8 +55,18 @@ func (e *Engine) designContinue(ctx context.Context, a *attemptState, turn store
 	if err != nil {
 		return err
 	}
-	prior, missed := designPrevious(turns, turn.ID)
+	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
+	if err != nil {
+		return err
+	}
+	prior, missed := designPrevious(turns, turn.ID, runs)
 	conversation, target, base, reason := e.designPrior(ctx, prior)
+	if reason == "" && conversation.CharsPerToken == 0 {
+		answered, _ := designPrevious(turns, prior.ID, nil)
+		if previous, _, _, why := e.designPrior(ctx, answered); why == "" {
+			conversation.CharsPerToken = previous.CharsPerToken
+		}
+	}
 	if reason == "" {
 		files, err := e.deps.Store.DesignAttachments(ctx, turn.ChatID)
 		if err != nil {
@@ -228,14 +239,18 @@ func designHistory(turns []store.DesignDelivery, id int64) []store.DesignTurn {
 	return backwards
 }
 
-func designPrevious(turns []store.DesignDelivery, id int64) (store.DesignTurn, []store.DesignTurn) {
+func designPrevious(turns []store.DesignDelivery, id int64, runs []store.Run) (store.DesignTurn, []store.DesignTurn) {
+	failures := make(map[int64]graph.Failure, len(runs))
+	for _, run := range runs {
+		failures[run.ID] = run.Failure
+	}
 	var prior store.DesignTurn
 	var missed []store.DesignTurn
 	for _, row := range designHistory(turns, id) {
 		if row.Kind == "review" {
 			continue
 		}
-		if row.Answer == "" && row.Error != "" {
+		if row.Answer == "" && row.Error != "" && failures[row.RunID] != graph.ProviderUnavailable {
 			missed = append(missed, row)
 		} else {
 			prior, missed = row, nil

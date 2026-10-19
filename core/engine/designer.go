@@ -406,7 +406,7 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 	var writeErr error
 	var quota *codex.ErrQuotaReached
 	if errors.As(err, &quota) {
-		line, readErr := e.designQuotaText(turn)
+		line, readErr := e.designQuotaText(turn, quota)
 		if readErr != nil {
 			return readErr
 		}
@@ -557,7 +557,7 @@ func (e *Engine) designWarnings(ctx context.Context, goal graph.Goal, edges []gr
 	return warnings, nil
 }
 
-func (e *Engine) designQuotaText(turn store.DesignTurn) (string, error) {
+func (e *Engine) designQuotaText(turn store.DesignTurn, quota *codex.ErrQuotaReached) (string, error) {
 	role := "designer"
 	if turn.Kind == "review" {
 		role = "reviewer"
@@ -568,5 +568,16 @@ func (e *Engine) designQuotaText(turn store.DesignTurn) (string, error) {
 			return "", err
 		}
 	}
-	return fmt.Sprintf("사용량 부족 · %s / %s · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요", target.Provider, target.Model), nil
+	var reset time.Time
+	now := e.deps.Clock.Now()
+	for _, window := range quota.Quota.Windows {
+		if window.UsedPercent >= 100 && window.ResetsAt.After(now) && (reset.IsZero() || window.ResetsAt.Before(reset)) {
+			reset = window.ResetsAt
+		}
+	}
+	clause := ""
+	if !reset.IsZero() {
+		clause = reset.Local().Format("01-02 15:04") + " 리셋 · "
+	}
+	return fmt.Sprintf("사용량 부족 · %s / %s · %s한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요", target.Provider, target.Model, clause), nil
 }

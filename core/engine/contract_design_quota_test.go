@@ -13,7 +13,7 @@ import (
 
 func TestDesignQuota(t *testing.T) {
 	f := newDesignFixture(t, nil)
-	f.commit(map[string]string{"read.txt": "unfinished tool result"})
+	f.moveMain(f.commit(map[string]string{"read.txt": "unfinished tool result"}))
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
 	requests := make(chan codex.Request, 10)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -64,12 +64,12 @@ func TestDesignQuota(t *testing.T) {
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
 	text := briefJSON(req.Items)
-	requireText(t, text, "답하지 못한 메시지", "unanswered question", "anything at all")
-	if strings.Contains(text, line) || strings.Contains(text, "unfinished tool result") {
-		t.Fatal("failed run leaked into context", text)
+	requireText(t, text, "unanswered question", "anything at all", "unfinished tool result")
+	if strings.Contains(text, line) || strings.Contains(text, "## 답하지 못한 메시지") {
+		t.Fatal("display error or duplicate input entered context", text)
 	}
 	events, err := f.db.Events(f.ctx, readDesignTurn(t, f, next).RunID)
-	if err != nil || continuedNote(events) != readDesignTurn(t, f, first.DesignTurn).RunID {
+	if err != nil || continuedNote(events) != failed.RunID {
 		t.Fatal(events, err)
 	}
 	t.Run("answered card", checkDesignQuotaChoice)
@@ -175,7 +175,7 @@ func TestDesignUnansweredContext(t *testing.T) {
 	for _, line := range []string{"quota", "stopped", "arbitrary display error"} {
 		rows := []store.DesignDelivery{{DesignTurn: store.DesignTurn{ID: 1, Answer: "prior answer"}}, {DesignTurn: store.DesignTurn{ID: 2, Text: "question and answer", Error: line, Attachments: []store.DesignAttachmentInfo{{Name: "file.txt"}}}, PreviousTurnID: new(int64)}, {DesignTurn: store.DesignTurn{ID: 3}, PreviousTurnID: new(int64)}}
 		*rows[1].PreviousTurnID, *rows[2].PreviousTurnID = 1, 2
-		prior, missed := designPrevious(rows, 3)
+		prior, missed := designPrevious(rows, 3, nil)
 		if prior.ID != 1 || len(missed) != 1 {
 			t.Fatal(prior, missed)
 		}

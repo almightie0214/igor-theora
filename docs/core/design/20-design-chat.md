@@ -58,7 +58,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 | --- | --- |
 | 정상 | 답과 측정을 저장하고 필요하면 후속 review를 같은 transaction에 만든다. |
 | `interrupted` | 답 없는 입력을 유지하여 재시작 뒤 다시 처리할 수 있게 한다. 명시적인 사용자 정지는 아래 정지 표식이 우선한다. |
-| 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
+| 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · <MM-DD HH:mm> 리셋 · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 리셋 시각은 오류의 `Quota.Windows` 중 사용률 100% 이상이고 미래인 창의 가장 이른 `ResetsAt`을 로컬 시각으로 쓰며, 해당 창이 없으면 리셋 절을 뺀다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
 | `provider_unavailable`·`provider_rejected` | 일반 턴은 입력을 남기고 `PauseDesignQueue`, revise는 실패 답을 기록한다. 인증 거부는 엔진 인증 중단 처리도 따른다. |
 | `budget_exhausted` | `이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
 | 그 밖의 실패 | `설계자가 답하지 못했습니다 (<failure>).`를 기록한다. |
@@ -78,7 +78,9 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 - text 본문 예산은 창 W와 본문 외 rest에 대해 `max(0, min(262144, W*3/10, W*27/25-rest))` rune이다. 실제 구분자 증가량도 전체 packet 예산에서 센다. 최신 턴부터, 같은 턴은 첨부 id 순서로 파일 전체가 들어가는 것만 고른다. 큰 파일이 안 들어가도 뒤의 작은 파일을 막지 않는다.
 - 이미지는 최신 턴부터 합계 15 MiB·20개 안에서 고른다. 이번 입력은 선택 순서상 가장 최신이다. provider 요청의 이미지 개수·인코딩 후 크기를 감당할 여유를 두기 위한 제한이다. 이미지 wire 형식은 §8을 따른다.
 
-이어 가기는 `previous_turn_id` chain에서 직전 설계 턴을 찾는다. review를 provider 대화의 선행자로 삼지 않고, 답이 없고 오류가 있는 모든 턴은 문구와 무관하게 못 답한 메시지로 모으고 그 앞의 답한 턴을 잇는다. 끊긴 run의 중간 작업은 잇지 않는다. 선행 run·events·BaseCommit이 있고 저장 대화를 재구성할 수 있으며, 누적 이미지가 20개·15 MiB 안이고 새 메시지를 더한 `ContinuationFits`가 참이면 잇는다.
+이어 가기는 `previous_turn_id` chain에서 직전 설계 턴을 찾는다. review를 provider 대화의 선행자로 삼지 않고, 답이 없고 오류가 있는 턴은 문구와 무관하게 못 답한 메시지로 모으고 그 앞의 답한 턴을 잇는다. 단, 사용량 한도를 포함해 run의 `Failure == ProviderUnavailable`이면 그 턴도 선행자로 삼는다. 이 실패는 대화 자체가 원인이 아니므로 요청 기록에 이미 있는 사용자 입력·읽은 파일·도구 결과를 버리지 않는다. 이 턴은 못 답한 메시지에 중복하지 않으며, 그 뒤의 못 답한 입력만 모은다. `ProviderRejected`·`internal_error` 등 대화가 원인일 수 있는 실패는 잇지 않는다. 선행 run·events·BaseCommit이 있고 저장 대화를 재구성할 수 있으며, 누적 이미지가 20개·15 MiB 안이고 새 메시지를 더한 `ContinuationFits`가 참이면 잇는다.
+
+복원한 대화에서 답 없이 끝난 도구 호출은 `answeredConversationItems`로 뺀다. 첫 요청에서 끝나 `CharsPerToken`이 0이면 그 앞의 답한 턴을 같은 `designPrior` 경로로 읽어 `design_boundary` note 또는 events의 측정값을 가져온다. 그것도 없으면 0 그대로 `ContinuationFits`가 거부하여 새 packet을 만든다. 비서는 run 대화를 잇지 않으므로 이 예외를 적용하지 않는다.
 
 이어 가는 spec은 `Prior·PriorTarget·Continued·RoundMessage·RoundImages`를 채우고 `continued_from` note를 남긴다. 이번 턴 이미지는 RoundImages로 추가한다. compaction 요청을 본 요청의 최종 target으로 오인하지 않으며, 첫 모델 요청 전 steer된 턴도 실제 조립한 입력 문맥을 경계 note로 남길 수 있다.
 
