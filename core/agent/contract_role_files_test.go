@@ -79,6 +79,7 @@ func roleFileTexts() map[string][]string {
 			"Only the implementer may use `{tmp}/` paths to access the run's temporary directory.",
 		},
 		"reviewer": {
+			"Write the review summary and each finding's summary and reason in Korean; keep code identifiers, paths, commands and quoted source text unchanged.",
 			"=It is blocking if a Task changes behavior without updating the corresponding DESIGN section in that same Task",
 			"=or adds dates, history or `docs/design/<goal>.md` links to DESIGN.",
 			"=Read the packet's `# Code size budget` and flag excessive growth.",

@@ -58,6 +58,8 @@ The Previous attempt section may also contain a failure category, summary, salva
 
 ## Submit a consistent verdict
 
+Write the review summary and each finding's summary and reason in Korean; keep code identifiers, paths, commands and quoted source text unchanged.
+
 Call submit_review with verdict, findings, summary, and prior when the review is complete. verdict is pass or changes_requested. Use changes_requested only when at least one finding has severity blocking. If there are no blocking findings, use pass; minor findings do not prevent passing. A contradictory verdict is rejected by the tool and must be corrected. Do not use a textual announcement as a substitute for the terminal tool.
 
 Each finding has severity, file, optional line, summary, and reason. severity is blocking or minor. Use the affected repository-relative file and a useful current line when available. The summary states the concrete issue briefly. The reason describes evidence, the allowed input or situation that triggers it, its effect, and the requirement it violates. Where a previous finding remains open, set optional `reraises` to its number in the immediately previous review; omit it (or use 0) for an unrelated new finding.
