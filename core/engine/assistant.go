@@ -64,7 +64,7 @@ func (e *Engine) runAssistant(ctx context.Context, a *attemptState, turn store.D
 		return store.DesignTurnMeta{}, err
 	}
 	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
-	spec.Packet, spec.Images, err = e.assistantMessage(ctx, turn, spec)
+	spec.Packet, spec.Images, err = e.assistantMessage(ctx, turn, spec, cfg.Assistant.Name)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
@@ -134,7 +134,7 @@ func assistantConversation(turns []store.DesignTurn, id int64) string {
 	return prefix + strings.Join(blocks[start:], "")
 }
 
-func (e *Engine) assistantMessage(ctx context.Context, turn store.DesignTurn, spec agent.Spec) (string, []codex.Image, error) {
+func (e *Engine) assistantMessage(ctx context.Context, turn store.DesignTurn, spec agent.Spec, name string) (string, []codex.Image, error) {
 	_, turns, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
 	if err != nil {
 		return "", nil, err
@@ -145,7 +145,10 @@ func (e *Engine) assistantMessage(ctx context.Context, turn store.DesignTurn, sp
 	}
 	text := []rune(string(memory))
 	out := "# Conversation\n" + assistantConversation(turns, turn.ID) + "\n# Memory\n" + string(text[:min(8000, len(text))])
-	out += fmt.Sprintf("\n# Turn\n지금: %s\n모드: %s\n지정 폴더: %s\n메모리 폴더: %s\n프로젝트 경로: %s\n\n%s\n", e.deps.Clock.Now().Format(time.RFC3339), spec.Assistant.Policy.Mode, strings.Join(spec.Assistant.Policy.Folders, ", "), spec.Assistant.MemoryDir, e.deps.ProjectPath, turn.Text)
+	if name == "" {
+		name = "비서"
+	}
+	out += fmt.Sprintf("\n# Turn\n이름: %s\n지금: %s\n모드: %s\n지정 폴더: %s\n메모리 폴더: %s\n프로젝트 경로: %s\n\n%s\n", name, e.deps.Clock.Now().Format(time.RFC3339), spec.Assistant.Policy.Mode, strings.Join(spec.Assistant.Policy.Folders, ", "), spec.Assistant.MemoryDir, e.deps.ProjectPath, turn.Text)
 	files, err := e.deps.Store.DesignAttachments(ctx, turn.ChatID)
 	if err != nil {
 		return "", nil, err

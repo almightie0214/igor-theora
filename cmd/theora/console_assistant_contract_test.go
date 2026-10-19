@@ -20,6 +20,7 @@ import (
 )
 
 func caseConsoleAssistantAPI(t *testing.T) {
+	t.Run("profile", checkAssistantNameNav)
 	dir, s, _, h := assistantConsole(t)
 	initial := designRead(t, h, "/api/assistant")
 	at := time.Now()
@@ -52,7 +53,7 @@ func caseConsoleAssistantAPI(t *testing.T) {
 			t.Fatal(out.Code, "missing enabled nav")
 		}
 	}
-	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), false, "", nil, 0, nil))
+	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), false, "", "", nil, 0, nil))
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/assistant", nil))
 	designStatus(t, out, 409, "콘솔 설정에서 비서를 켜세요")
@@ -99,7 +100,7 @@ func caseConsoleAssistantDecide(t *testing.T) {
 				assistantFinished(t, s, turn, run)
 				choice, want = "always", 410
 			case "save error":
-				designOK(t, config.SaveAssistantSettings(path, false, "", nil, 0, nil))
+				designOK(t, config.SaveAssistantSettings(path, false, "", "", nil, 0, nil))
 				choice = "always"
 			}
 			body := fmt.Sprintf(`{"run":%d,"seq":1,"decision":%q}`, run, choice)
@@ -151,7 +152,7 @@ func caseConsoleAssistantUndo(t *testing.T) {
 
 func assistantConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
 	dir, s, c, h := writeConsole(t)
-	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), true, "sandbox", nil, 0.8, nil))
+	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), true, "", "sandbox", nil, 0.8, nil))
 	return dir, s, c, h
 }
 

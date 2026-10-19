@@ -158,7 +158,7 @@ func checkAssistantConfig(t *testing.T) {
 			}
 		})
 	}
-	for _, raw := range []string{`null`, `{}`, `{"mode":"sandbox","detect_threshold":0.8,"unknown":1}`} {
+	for _, raw := range []string{`null`, `{}`, `{"mode":"sandbox","detect_threshold":0.8,"unknown":1}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"   "}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"` + strings.Repeat("별", 21) + `"}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"\t나\u0000래\u0085\n"}`} {
 		if _, err := Parse(path, []byte(`{"assistant":`+raw+`}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
 		}
@@ -166,7 +166,7 @@ func checkAssistantConfig(t *testing.T) {
 	for _, mode := range []string{"sandbox", "unrestricted"} {
 		for _, threshold := range []float64{0.01, 0.8, 1} {
 			a := DefaultAssistant()
-			a.Mode, a.DetectThreshold = mode, threshold
+			a.Name, a.Mode, a.DetectThreshold = strings.Repeat("별", 20), mode, threshold
 			a.Folders = []string{filepath.Join(t.TempDir(), "folder")}
 			a.Rules = append(a.Rules, AssistantRule{Kind: "send", Target: []string{"mail_send"}, Action: "deny"})
 			data, err := json.Marshal(map[string]any{"assistant": a})
@@ -240,15 +240,15 @@ func checkAssistantSave(t *testing.T) {
 		}
 		return nil
 	}
-	if err := SaveAssistantSettings(path, true, "sandbox", []string{folder}, 0.8, after); err != nil {
+	if err := SaveAssistantSettings(path, true, "", "sandbox", []string{folder}, 0.8, after); err != nil {
 		t.Fatal(err)
 	}
-	if calls != 1 {
+	if calls != 1 || strings.Contains(string(assistantData(t, path)), `"name"`) {
 		t.Fatalf("callback calls = %d", calls)
 	}
 	checkAssistantFields(t, original, assistantData(t, path))
 	testAssistantSavedRules(t, path, original)
-	if err := SaveAssistantSettings(path, false, "", nil, 0, func(old, next *Assistant) error {
+	if err := SaveAssistantSettings(path, false, "", "", nil, 0, func(old, next *Assistant) error {
 		calls++
 		if old == nil || old.Mode != "unrestricted" || next != nil {
 			return fmt.Errorf("unexpected disable callback: %#v -> %#v", old, next)
@@ -275,10 +275,10 @@ func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 	if a := loadAssistant(t, path); len(a.Rules) != 3 || !reflect.DeepEqual(a.Rules[2], rule) {
 		t.Fatalf("duplicate rule or wrong target: %#v", a)
 	}
-	if err := SaveAssistantSettings(path, true, "unrestricted", nil, 1, nil); err != nil {
+	if err := SaveAssistantSettings(path, true, "  나래  ", "unrestricted", nil, 1, nil); err != nil {
 		t.Fatal(err)
 	}
-	if a := loadAssistant(t, path); len(a.Rules) != 3 || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 {
+	if a := loadAssistant(t, path); len(a.Rules) != 3 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
 		t.Fatalf("settings lost rules or were not updated: %#v", a)
 	}
 	checkAssistantFields(t, original, assistantData(t, path))

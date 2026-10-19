@@ -7,9 +7,12 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 type Assistant struct {
+	Name            string          `json:"name,omitempty"`
 	Mode            string          `json:"mode"`
 	Folders         []string        `json:"folders"`
 	Rules           []AssistantRule `json:"rules"`
@@ -35,6 +38,11 @@ func validateAssistant(a *Assistant) error {
 	if a == nil {
 		return nil
 	}
+	name, err := assistantName(a.Name)
+	if err != nil {
+		return err
+	}
+	a.Name = name
 	if a.Mode != "sandbox" && a.Mode != "unrestricted" {
 		return fmt.Errorf("assistant.mode must be sandbox or unrestricted")
 	}
@@ -55,6 +63,20 @@ func validateAssistant(a *Assistant) error {
 		}
 	}
 	return nil
+}
+
+func assistantName(name string) (string, error) {
+	if name == "" {
+		return "", nil
+	}
+	if strings.ContainsFunc(name, unicode.IsControl) || !utf8.ValidString(name) {
+		return "", fmt.Errorf("assistant.name must not contain control characters or invalid UTF-8")
+	}
+	name = strings.TrimSpace(name)
+	if n := utf8.RuneCountInString(name); n < 1 || n > 20 {
+		return "", fmt.Errorf("assistant.name must contain 1–20 characters")
+	}
+	return name, nil
 }
 
 func validateAssistantRule(rule AssistantRule) error {
@@ -78,7 +100,7 @@ func validateAssistantRule(rule AssistantRule) error {
 
 // SaveAssistantSettings preserves the latest rules. after runs after publication,
 // under the config write lock; an after error does not roll back the saved settings.
-func SaveAssistantSettings(path string, enabled bool, mode string, folders []string, threshold float64, after func(old, next *Assistant) error) error {
+func SaveAssistantSettings(path string, enabled bool, name, mode string, folders []string, threshold float64, after func(old, next *Assistant) error) error {
 	return changeAssistant(path, func(old *Assistant) (*Assistant, error) {
 		if !enabled {
 			return nil, nil
@@ -87,6 +109,7 @@ func SaveAssistantSettings(path string, enabled bool, mode string, folders []str
 			old = DefaultAssistant()
 		}
 		next := *old
+		next.Name = name
 		next.Mode, next.Folders, next.DetectThreshold = mode, slices.Clone(folders), threshold
 		return &next, nil
 	}, after)
@@ -146,6 +169,9 @@ func changeAssistant(path string, change func(*Assistant) (*Assistant, error), a
 	}
 	delete(fields, "assistant")
 	if next != nil {
+		if err := validateAssistant(next); err != nil {
+			return err
+		}
 		if next.Folders == nil {
 			next.Folders = []string{}
 		}

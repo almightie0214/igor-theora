@@ -226,7 +226,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/`, `/tasks`, `/done`, `/projects`, `/usage-view` | 보드·완료·프로젝트·사용량 화면 shell. |
 | `/task/<goal>/<task>` | 출처·목록 query를 유지하는 Task 상세 shell. |
 | `/compare`, `/compare/report/<id>` | 비교 목록·보고서 shell. |
-| `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/budget`, `/settings/notify` | 설정 shell. |
+| `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/budget`, `/settings/mcp`, `/settings/assistant`, `/settings/notify` | 설정 shell. `/settings/assistant`는 GET shell과 POST 저장을 함께 받는다. 서버 shell의 비서 nav 글자는 저장 이름(없으면 `비서`)이며 HTML로 escape한다. |
 | `/design`, `/design/<chat>`, `/assistant` | 설계·비서 화면. 대화와 승인 계약은 §20·§12. |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 허용 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
@@ -239,7 +239,8 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/api/goal/<goal>[?project=…]` | Goal id·title·seq·summary·spec/design·issue·status·tasks·execution. |
 | `/api/log/<goal>/<task>[?project=…]` | 요약 run 배열. attempt·run·after 범위 또는 event 상세는 18.6. |
 | `/api/quotas` | 계정별 provider·key·name·kind·rank·state·until·connected·account·plan·credits·credit_state·windows·observed_at·error/error_at. |
-| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·models·models_shown·limits·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. budget은 싣지 않는다. |
+| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·models·models_shown·limits·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. assistant가 켜져 있으면 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
+| `/api/assistant/avatar` | 저장 사진 원문. sniff한 Content-Type·nosniff·Cache-Control: no-cache, 없으면 404. `/api/assistant`와 같은 Sec-Fetch-Site 보호를 받는다. |
 | `/api/settings/models`, `/api/settings/budget`, `/api/mcp` | 후보와 provider별 상태, 예산 측정, 비밀을 가린 MCP 서버 목록. |
 | `/api/usage?by=goal\|stage\|model` | 해당 사용량 rows·total과 Jev 자료. |
 | `/api/compare`, `/api/compare/report/<id>`, `/api/compare/candidates` | 비교 목록·보고서·후보. 후보는 q·page로 검색하며 50개씩 제공한다. |
@@ -267,6 +268,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/quota/refresh` | `{}`. 엔진이 한도를 수집하도록 요청하며 관측 결과는 quota 패널 읽기로 확인한다. |
 | `/judge/key`, `/judge/delete`, `/judge/enabled` | `{key}`, `{}`, `{enabled}`. 존재 여부와 공개 상태만 응답하며 키는 보내지 않는다. |
 | `/settings/assistant`, `/settings/assistant/rule`, `/assistant/decide`, `/assistant/undo` | 비서 설정·승인·되돌리기. §12·§20. |
+| `/settings/assistant/avatar`, `/settings/assistant/avatar/delete` | 업로드는 1 MiB 이하 이미지 원문이며 sniff가 PNG·JPEG·WebP일 때만 0600 temp+rename으로 `.theora/data/assistant-avatar`에 저장한다. 다른 형식·초과는 400, 비서 꺼짐은 409. 삭제는 없을 때도 200이다. 두 경로는 기존 Origin·Sec-Fetch-Site 검사를 받는다. 비서 끄기 저장 성공 뒤에도 사진을 지우며 실패는 저장을 되돌리지 않고 warnings에 넣는다. |
 | `/mcp/add`, `/mcp/delete` | 프리셋 또는 이름·command/URL·token 추가, 이름으로 삭제. 비밀 응답 금지. |
 | `/retro/run` | `{}`. 설정된 회고 역할을 지금 한 번 요청(§12). |
 | `/inbox/dismiss`, `/telegram/token`, `/telegram/bind`, `/telegram/test`, `/telegram/unbind` | 받은편지함 숨김·Telegram 설정/검사. 입력·응답은 §19. |

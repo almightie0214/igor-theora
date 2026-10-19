@@ -174,7 +174,7 @@ HTTP 401은 요청에 쓴 키 revision에 대해서만 판정을 중단하고 ru
 
 ### 12.10 PC 비서
 
-assistant는 콘솔·Telegram을 공유하는 개인 PC 대화다. roles 설정의 Task 판단 역할이 아니라 별도 assistant 설정으로 켠다. 한국어로 구체적 요청을 처리하고 Theora Goal 설계는 설계 대화로 안내한다. run에는 별도 PC 도구와 그 시점의 MCP snapshot만 제공한다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
+assistant는 콘솔·Telegram을 공유하는 개인 PC 대화다. roles 설정의 Task 판단 역할이 아니라 별도 assistant 설정으로 켠다. 한국어로 구체적 요청을 처리하고 Theora Goal 설계는 설계 대화로 안내한다. run에는 별도 PC 도구와 그 시점의 MCP snapshot만 제공한다. 턴 입력의 `# Turn`에 `이름: <name>`을 넣어 저장된 이름으로 대화하며 이름이 없으면 `비서`를 쓴다. 절대 경로 파일·명령·메모리 쓰기는 engine의 sandbox/unrestricted 정책과 승인·거부 경계를 따르며 저장소 역할의 {tmp}·worktree 상대 경로 안내를 적용하지 않는다(§13).
 
 읽기는 허용하되 변경은 정책에 따라 허용·승인·거부한다. reason과 실제 행동 인자를 사람이 보고, 외부 글에 노출된 턴·큰 파일 등도 승인 판단에 반영한다. 거부를 경로 별칭·다른 명령으로 우회하지 않는다. 파일 tool의 되돌리기는 해당 턴 이후 파일이나 디렉터리 링크가 달라지면 건너뛰며 명령 프로세스의 모든 효과를 되돌린다고 약속하지 않는다.
 

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,11 @@ import (
 )
 
 func (c *consoleControl) assistantSettings(route string, data []byte) (consoleRow, int, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if route == "/settings/assistant/avatar" || route == "/settings/assistant/avatar/delete" {
+		return c.assistantAvatarSet(route, data)
+	}
 	path := filepath.Join(c.project, ".theora", "config", "theora.json")
 	warnings := []consoleRow{}
 	var err error
@@ -30,6 +36,7 @@ func (c *consoleControl) assistantSettings(route string, data []byte) (consoleRo
 		}
 	} else {
 		var input struct {
+			Name      string   `json:"name"`
 			Enabled   *bool    `json:"enabled"`
 			Mode      string   `json:"mode"`
 			Folders   []string `json:"folders"`
@@ -49,7 +56,7 @@ func (c *consoleControl) assistantSettings(route string, data []byte) (consoleRo
 				}
 			}
 		}
-		err = config.SaveAssistantSettings(path, *input.Enabled, input.Mode, input.Folders, input.Threshold, func(old, next *config.Assistant) error {
+		err = config.SaveAssistantSettings(path, *input.Enabled, input.Name, input.Mode, input.Folders, input.Threshold, func(old, next *config.Assistant) error {
 			warnings = c.assistantLabels(old, next)
 			return nil
 		})
@@ -61,12 +68,75 @@ func (c *consoleControl) assistantSettings(route string, data []byte) (consoleRo
 	return consoleRow{"saved": true, "warnings": warnings}, 200, nil
 }
 
+func (c *consoleControl) assistantAvatarSet(route string, data []byte) (consoleRow, int, error) {
+	path := filepath.Join(c.project, ".theora", "data", "assistant-avatar")
+	if route == "/settings/assistant/avatar/delete" {
+		if err := decodeConsole(data, &struct{}{}); err != nil {
+			return nil, 400, err
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return nil, 500, err
+		}
+		return consoleRow{"saved": true}, 200, nil
+	}
+	enabled, err := assistantEnabled(c.project)
+	if err != nil {
+		return nil, 500, err
+	}
+	if !enabled {
+		return nil, 409, fmt.Errorf("assistant is disabled")
+	}
+	switch http.DetectContentType(data) {
+	case "image/png", "image/jpeg", "image/webp":
+	default:
+		return nil, 400, fmt.Errorf("expected PNG, JPEG or WebP")
+	}
+	file, err := os.CreateTemp(filepath.Dir(path), "assistant-avatar-*")
+	if err != nil {
+		return nil, 500, err
+	}
+	defer os.Remove(file.Name())
+	defer file.Close()
+	if _, err := file.Write(data); err != nil {
+		return nil, 500, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, 500, err
+	}
+	if err := os.Rename(file.Name(), path); err != nil {
+		return nil, 500, err
+	}
+	return consoleRow{"saved": true}, 200, nil
+}
+
+func consoleAssistantAvatar(w http.ResponseWriter, r *http.Request, project string) {
+	data, err := os.ReadFile(filepath.Join(project, ".theora", "data", "assistant-avatar"))
+	if os.IsNotExist(err) {
+		http.NotFound(w, r)
+		return
+	}
+	if err != nil {
+		consoleJSON(w, nil, err, 500)
+		return
+	}
+	w.Header().Set("Content-Type", http.DetectContentType(data))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write(data)
+}
+
 // Called only by SaveAssistantSettings, after publication under its write lock.
 func (c *consoleControl) assistantLabels(old, next *config.Assistant) []consoleRow {
 	warnings := []consoleRow{}
 	apply := func(folder, op string, change func(string) error) {
 		if err := change(folder); err != nil {
 			warnings = append(warnings, consoleRow{"folder": folder, "operation": op, "error": err.Error()})
+		}
+	}
+	if next == nil {
+		path := filepath.Join(c.project, ".theora", "data", "assistant-avatar")
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			warnings = append(warnings, consoleRow{"operation": "delete avatar", "error": err.Error()})
 		}
 	}
 	tmp := filepath.Join(c.project, ".theora", "assistant", "tmp")

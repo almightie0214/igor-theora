@@ -60,7 +60,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant", "/settings/assistant/rule", "/assistant/decide", "/assistant/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/assistant/decide", "/assistant/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -68,7 +68,8 @@ func consoleWritePath(path string) bool {
 
 func consoleBody(r *http.Request, limit int64) ([]byte, error) {
 	media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || media != "application/json" {
+	avatar := r.URL.Path == "/settings/assistant/avatar"
+	if !avatar && (err != nil || media != "application/json") {
 		return nil, errors.New("expected application/json")
 	}
 	data, err := io.ReadAll(io.LimitReader(r.Body, limit+1))
@@ -77,6 +78,9 @@ func consoleBody(r *http.Request, limit int64) ([]byte, error) {
 	}
 	if int64(len(data)) > limit {
 		return nil, fmt.Errorf("JSON body exceeds %d KiB", limit/1024)
+	}
+	if avatar {
+		return data, nil
 	}
 	trimmed := bytes.TrimSpace(data)
 	if len(trimmed) == 0 || trimmed[0] != '{' {
@@ -121,6 +125,8 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 	switch r.URL.Path {
 	case "/design/send", "/design/queue/edit":
 		limit = 16 * 1024 * 1024
+	case "/settings/assistant/avatar":
+		limit = 1024 * 1024
 	}
 	data, err := consoleBody(r, limit)
 	if err != nil {
@@ -156,7 +162,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 		return c.runAction(ctx, path, data, s)
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
-	case "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
 		return c.configuration(ctx, path, data)
 	case "/assistant/decide", "/assistant/undo", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, s)
@@ -197,7 +203,7 @@ func (c *consoleControl) runAction(ctx context.Context, path string, data []byte
 
 func (c *consoleControl) configuration(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
 	switch path {
-	case "/settings/assistant", "/settings/assistant/rule":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule":
 		return c.assistantSettings(path, data)
 	case "/mcp/add", "/mcp/delete":
 		return c.mcpSet(path, data)

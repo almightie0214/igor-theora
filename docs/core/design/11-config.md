@@ -79,11 +79,13 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 }
 ```
 
+선택 문자열 name은 앞뒤 공백을 자른 1–20 rune이며 제어 문자를 받지 않는다. 공백만인 입력은 거부하고 빈 문자열은 키를 빼고 저장한다. 이름이 없으면 표시 이름은 `비서`다. 사진은 설정이 아니라 `.theora/data/assistant-avatar` 상태 파일이다(§18.11).
+
 mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지 임계값이다. 설정은 다음 비서 턴부터 적용한다.
 
 rules의 kind는 run 또는 send(MCP 쓰기 도구), target은 비어 있지 않은 argv 접두 또는 MCP 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. 기본 두 명령은 DB를 열어야 해 outside=true다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 묻는다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
 
-SaveAssistantSettings는 최신 rules를 둔 채 mode·folders·threshold만 바꾸고 끄면 assistant 키(규칙 포함)를 지운다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
+SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸고 끄면 assistant 키(규칙 포함)를 지운다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
 
 근거 구현: [비서 설정](../../../core/config/assistant.go).
 

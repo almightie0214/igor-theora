@@ -112,7 +112,7 @@ func uiAllows(allowed, method string) bool {
 }
 
 func uiMethod(path string) string {
-	if path == "/settings/roles" {
+	if path == "/settings/roles" || path == "/settings/assistant" {
 		return "GET, POST"
 	}
 	if consoleWritePath(path) {

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"html"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -27,9 +28,13 @@ func assistantNav(project, name string, data []byte) ([]byte, error) {
 	if name != "index.html" {
 		return data, nil
 	}
-	enabled, err := assistantEnabled(project)
+	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return nil, err
+	}
+	label := "비서"
+	if cfg.Assistant != nil && cfg.Assistant.Name != "" {
+		label = cfg.Assistant.Name
 	}
 	text, rendered := string(data), ""
 	for {
@@ -39,7 +44,8 @@ func assistantNav(project, name string, data []byte) ([]byte, error) {
 			break
 		}
 		nav, after, _ := strings.Cut(rest, "<!--/assistant-nav-->")
-		if enabled {
+		if cfg.Assistant != nil {
+			nav = strings.ReplaceAll(nav, "비서", html.EscapeString(label))
 			rendered += strings.ReplaceAll(nav, "data-assistant hidden", "data-assistant")
 		}
 		text = after
