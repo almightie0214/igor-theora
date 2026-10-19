@@ -712,8 +712,19 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .task-brief td{padding:8px;height:auto;white-space:normal;overflow:visible;text-overflow:clip;overflow-wrap:anywhere}
 .task-brief button{white-space:normal;height:auto}
 @media (width >= 900px){.settings-nav{position:sticky;top:0;align-self:start}}
-.done-sort{border:0;background:transparent;padding:0;height:28px;font-weight:inherit;max-width:100%}
-.done-sort:focus-visible,.done-goal:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.column-filter.icon-btn{width:24px;height:24px;min-height:24px;vertical-align:middle;margin-left:4px}
+.column-filter[aria-pressed=true]{color:var(--accent)}
+.column-menu{position:fixed;inset:auto;margin:0;padding:4px;width:280px;max-width:calc(100vw - 16px);max-height:calc(100dvh - 16px);overflow:auto;border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
+.column-menu input{width:100%;box-sizing:border-box}
+.column-menu [role=listbox]{max-height:240px;overflow:auto}
+.column-menu [role=option]{display:flex;align-items:center;gap:8px;min-height:28px;padding:0 8px;border-radius:var(--r-md);cursor:pointer}
+.column-menu [role=option]:hover,.column-menu [role=option].active{background:var(--bg-hover)}
+.column-menu [role=option] [data-user]{flex:1;overflow-wrap:anywhere}
+.column-check{display:inline-flex;flex:none;width:16px;height:16px;border:1px solid var(--line-strong);border-radius:var(--r-sm)}
+.column-menu small{color:var(--text-sub);font-variant-numeric:tabular-nums}
+.column-menu>button{width:100%;margin-top:4px}
+.column-sort{border:0;background:transparent;padding:0;height:28px;font-weight:inherit;max-width:100%}
+.column-sort:focus-visible,.done-goal:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 .done-goal{cursor:pointer}
 .done-table .done-goal td{height:32px}
 .done-goal td[data-col=goal]{position:relative;padding-left:26px}
@@ -807,7 +818,7 @@ header{height:auto;min-height:40px;padding-top:5px;padding-bottom:5px}
 #filters input,#filters select,#filters button{height:auto}
 #filters .segments{height:auto}
 .badge{height:auto;min-height:20px}
-@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.model-line,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a,.model-menu [role=option]{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
+@media (hover: none),(pointer: coarse){.icon-btn.icon-btn, tr .icon-btn.icon-btn,tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn,.design-file .icon-btn.icon-btn,#toolbar-menu .icon-btn,#bell{width:44px;min-width:44px;min-height:44px;height:auto;padding:0}button,.btn,input:not([type=checkbox]):not([type=range]),select,.small-label.small-label,#filters button,#filters input,#filters select,#filters .small-label,#filters .segments button,#detail nav button,.panel-tabs button,#engine-menu .btn{min-height:44px;height:auto}header{min-height:52px}#detail nav,.panel-tabs,.tabs,#sidebar nav a,body.collapsed #sidebar nav a{min-height:44px;height:auto}:is(.task-execution,.bulk-execution,.detail-toolbar,.detail-actions,#engine-actions,#top-right,.row,.tabs,.segments.segments,#toolbar-left,#toolbar-right,.design-compose-entry,.design-model-tools,.model-line,.design-queue,#account-choices,.menu-actions){gap:0}#engine-menu:popover-open,#toolbar-menu:popover-open,#bottom-menu:popover-open,#sidebar nav,#detail nav,.panel-tabs,.design-draft .panel-tabs,#toolbar-menu .bulk-execution,#toolbar-menu #engine-actions{gap:0}#detail nav button,.panel-tabs button,.tabs button{min-width:44px;padding-left:8px;padding-right:8px}.segments.segments,#filters .segments{min-height:44px;height:auto;padding:0}tr td,tr.group td,.done-table .done-goal td{height:44px}tr .task-execution,tr .bulk-execution,tr button{opacity:1;visibility:visible}#engine-menu [role=menuitem],#toolbar-menu a,#bottom-menu>a,.model-menu [role=option],.column-menu [role=option]{min-height:44px}#sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar{padding-left:1px;padding-right:1px}body.collapsed #sidebar nav a,#sidebar #quota-card summary{min-width:44px;min-height:44px;height:auto}#bottom-tabs{gap:0}#filters.search-open #search{top:56px}}
 @media (hover: none),(pointer: coarse){#detail nav [data-detail-tab]{min-width:44px;min-height:44px;height:44px}#detail nav .icon-btn{width:44px;min-width:44px;height:44px;min-height:44px;padding:0}}
 .segments button,#filters .segments button{padding-top:2px;padding-bottom:2px}
 .row-more{display:inline-flex}

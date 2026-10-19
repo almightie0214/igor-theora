@@ -79,7 +79,7 @@ class Element {
  remove(){if(this.parent)this.parent.children=this.parent.children.filter(n=>n!==this);this.parent=null;}
  replaceChildren(...nodes){for(const n of this.children)n.parent=null;this.children=[];this._html='';this._text='';this.append(...nodes);}
  set innerHTML(text){this.replaceChildren();this._html=text;parse(text,this);}
- get innerHTML(){return this._html;}
+ get innerHTML(){return this._html||this._text.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;')+this.children.map(n=>'<'+n.tag+Object.entries(n.attrs).map(([k,v])=>' '+k+'="'+v.replaceAll('&','&amp;').replaceAll('"','&quot;')+'"').join('')+'>'+n.innerHTML+'</'+n.tag+'>').join('');}
  set textContent(text){this.replaceChildren();this._text=String(text);}
  get textContent(){return this._text+this.children.map(n=>n.textContent).join('');}
  get href(){return new URL(this.attrs.href||'',location.href).href;} set href(x){this.attrs.href=x;}
@@ -239,7 +239,13 @@ await back(-1);assert.ok($('board'));assert.equal($('goal-board'),null);check(''
 assert.equal(document.querySelector('[data-board-view="status"]').getAttribute('aria-pressed'),'true');
 assert.equal(location.searchParams.get('view'),'status');
 await back(1);assert.ok($('goal-board'));assert.equal($('board'),null);assert.equal(location.searchParams.get('view'),'goals');
-await back(-1);boot(location.href);await flush();assert.ok($('board'));assert.equal($('goal-board'),null);check('',1,1);
+await back(-1);
+const memoryURL=location.href,memoryStorage=JSON.stringify([...storage]);
+document.querySelector('#board [data-sort="id"]').click();document.querySelector('#board [data-column-filter]').click();
+document.querySelector('.column-menu [data-column-value="A/g"]').click();
+assert.equal(boardRows().length,1);assert.equal(location.href,memoryURL);assert.equal(JSON.stringify([...storage]),memoryStorage);
+boot(location.href);await flush();assert.ok($('board'));assert.equal($('goal-board'),null);check('',1,1);
+assert.equal(document.querySelector('#board th[data-col="id"]').getAttribute('aria-sort'),'ascending');assert.equal(document.querySelector('#board [data-column-filter]').getAttribute('aria-pressed'),'false');
 console.log('PASS initial view-less entry → Goal view → back/forward and fresh controller restore actual status/Goal boards');
 // Use the real filter change handler, then the delegated sidebar link handler.
 $('project-filter').value='A';$('project-filter').onchange();await flush();check('A',1,0);
@@ -441,7 +447,7 @@ async function checkDoneViews() {
  const keys=()=>document.querySelectorAll('.done-table tr[data-task]').map(t=>t.dataset.task);
  const groups=()=>document.querySelectorAll('[data-done-goal]');
  const goal=key=>groups().find(g=>g.dataset.doneGoal===key);
- const sort=col=>document.querySelector('[data-done-sort="'+col+'"]');
+ const sort=col=>document.querySelector('[data-sort="'+col+'"]');
  const keypress=(key,target)=>{let prevented=false;dispatch('keydown',{target,key,preventDefault(){prevented=true;}});return prevented;};
  await move('/done');assert.equal(run('state.doneView'),'goals');assert.equal(keys().length,0);assert.equal(groups().length,50);
  assert.ok(groups().every(g=>g.getAttribute('aria-expanded')==='false'));
@@ -463,35 +469,35 @@ async function checkDoneViews() {
  goal('B/z').focus();assert.equal(keypress('Enter',goal('B/z')),true);assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,60);
  keypress('Enter',goal('B/z'));assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,55);
  assert.equal(keypress(' ',goal('B/z')),true);assert.equal(keys().length,60);
- sort('goal').focus();sort('goal').click();await flush();assert.equal(location.searchParams.get('sort'),'goal');assert.equal(location.searchParams.get('dir'),'asc');
+ sort('goal').focus();sort('goal').click();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(location.searchParams.get('dir'),null);assert.match(requests.at(-1),/sort=goal&dir=asc/);
  assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'ascending');assert.equal(document.activeElement,sort('goal'));
  assert.deepEqual(groups().slice(0,4).map(g=>g.dataset.doneGoal),['A/g','B/g','A/z','B/z']);
  assert.deepEqual(keys().slice(0,3),['B/g/t00','B/g/t01','B/g/t02']);
- sort('goal').click();await flush();assert.equal(location.searchParams.get('dir'),'desc');assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.activeElement,sort('goal'));
- sort('attempt').click();await flush();assert.equal(location.searchParams.get('dir'),'desc');
- sort('task').click();await flush();assert.equal(location.searchParams.get('dir'),'asc');
- sort('completed').click();await flush();assert.equal(location.searchParams.get('dir'),'desc');
+ sort('goal').click();await flush();assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('dir'),null);assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.activeElement,sort('goal'));
+ sort('attempt').click();await flush();assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('dir'),null);
+ sort('task').click();await flush();assert.equal(run('state.doneDir'),'asc');assert.equal(location.searchParams.get('dir'),null);
+ sort('completed').click();await flush();assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('dir'),null);
  const before=location.href;const handle=document.querySelector('[data-size="goal"]');handle.getBoundingClientRect=()=>({width:240});
  keypress('ArrowRight',handle);dispatch('keyup',{target:handle,key:'ArrowRight'});assert.equal(location.href,before);
  document.querySelector('[data-done-view="tasks"]').click();await flush();assert.equal(groups().length,0);assert.equal(keys().length,50);assert.equal(keys()[0],'B/z/t59');
- assert.equal(location.searchParams.get('view'),'tasks');assert.equal(location.searchParams.get('page'),'1');assert.equal(location.searchParams.get('sort'),'completed');
+ assert.equal(location.searchParams.get('view'),'tasks');assert.equal(location.searchParams.get('page'),'1');assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.doneSort'),'completed');
  sort('goal').click();await flush();assert.equal(keys()[0],'A/g/t00');
  document.querySelector('[data-done-view="goals"]').click();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
  // Page, search, scope and signal reads retain the in-memory set, even off-page.
- $('next').onclick();await flush();$('prev').onclick();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ $('next').onclick();await flush();$('prev').onclick();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.doneSort'),'goal');assert.match(requests.at(-1),/sort=goal&dir=asc/);
  $('search').value='keep';$('search').oninput();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
- $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
+ $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.doneSort'),'completed');assert.equal(run('state.doneDir'),'desc');
  doneRows.find(t=>t.project==='B'&&t.id==='t00').title='Changed during refresh';goal('B/g').querySelector('.full-title').focus();await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,goal('B/g'));
  // A slow earlier sort cannot repaint the newer header or rows.
- const old={sort:'task'};slow=old;sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
+ const old={sort:'task'};slow=old;sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.doneSort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
  // Size deferral consumes the latest view, open keys and order after the drop.
  const el=document.querySelector('[data-size="goal"]');el.getBoundingClientRect=()=>({width:240});el.setPointerCapture=()=>{};el.hasPointerCapture=()=>false;
  dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await push();assert.equal(run('state.tablePending'),true);
  dispatch('pointerup',{target:el,pointerId:1,clientX:0});await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
- // Direct detail URLs restore all list fields; selected off-page Goals are not injected.
+ // Direct detail URLs restore list fields but never read obsolete sort/dir; selected off-page Goals are not injected.
  for(const view of ['tasks','goals']) {
-  const path='/done?project=A&q=keep&view='+view+'&sort=attempt&dir=asc&page=2';
-  await move(path);const address=run('taskAddress("B/g/t00")');boot('http://fixture.invalid'+address);await flush();
+  const path='/done?project=A&q=keep&view='+view+'&page=2';
+  await move(path);const address=run('taskAddress("B/g/t00")');boot('http://fixture.invalid'+address+'&sort=attempt&dir=asc');await flush();assert.equal(run('state.doneSort'),'completed');assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('sort'),null);assert.equal(location.searchParams.get('dir'),null);
   assert.equal(run('state.selected'),'B/g/t00');assert.equal(location.searchParams.get('source'),'B');assert.equal(run('state.doneView'),view);
   assert.match($('detail-facts').textContent,/완료.*시도 0.*Commit 0123456789ab.*완료/);
   if(view==='goals'){assert.equal(goal('B/g'),undefined);assert.equal(run('state.doneOpen.has("B/g")'),true);}

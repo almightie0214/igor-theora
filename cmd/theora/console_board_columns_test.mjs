@@ -1,6 +1,6 @@
 // Shipped controller and views in the isolated DOM/API fixture; not a layout check.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,rows,goals,V,executionControls,dispatch} from './console_project_route_test.mjs';
+import {document,run,flush,move,rows,goals,V,executionControls,dispatch,push} from './console_project_route_test.mjs';
 const $=s=>document.querySelector(s), all=s=>document.querySelectorAll(s);
 const base={...rows[0],project:'A',project_name:'Alpha',goal:'g',goal_seq:7,goal_title:'Column Goal',execution_control:{contract:1,generation:1000,available:true}};
 rows.splice(0,rows.length,...['running','ready','pending','blocked','done','paused'].map((status,i)=>({...base,id:status,seq:530+i,title:'Task '+status,status:status==='running'?'ready':status,stage:status==='running'?'goal_review':'',round:2,deps:status==='pending'?['ready']:[],blocked_reason:status==='blocked'?'needs_input: choose branch\nsecond line':'',execution:{selected:status==='running',active:status==='running',stopping:false}})));
@@ -17,7 +17,7 @@ run(`
 `);
 executionControls.A={contract:1,generation:1000,available:true,auto_start:false};await move('/tasks?project=A&view=status');await flush();
 function headers(selector,labels) {
- assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-done-sort]')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
+ assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-sort]')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
 }
 headers('#board',['ID','제목','Goal','진행','동작']);
 run('sourceViews.get("A").tasks.reverse();board();');
@@ -57,6 +57,89 @@ function bulkIcons(root) {
  }
 }
 bulkIcons($('#project-operations'));
+// Sort within fixed groups; independent screen state, numeric Goal order and seq ties.
+{
+ const originalRows=structuredClone(rows), originalGoals=structuredClone(goals);
+ rows.push({...base,id:'peer',goal:'peer',goal_seq:12,goal_title:'Zeta <Goal>',seq:99,title:'A title',status:'pending',execution:{active:false}});
+ rows.find(t=>t.id==='ready').title='Same';rows.find(t=>t.id==='pending').title='Same';
+ goals.push({project:'A',id:'peer',seq:12,title:'Zeta <Goal>',status:'open',total:1,done:0});
+ await move('/tasks?project=A&view=status');
+ assert.deepEqual(all('#board [data-sort]').map(n=>n.dataset.sort),['id','task','goal']);
+ assert.equal($('#board [data-sort="id"]').closest('th').getAttribute('aria-sort'),'ascending');
+ const idHandle=$('#board [data-size="id"]'), fittedID=idHandle.getAttribute('aria-valuenow');
+ $('#board [data-sort="id"]').focus();$('#board [data-sort="id"]').click();
+ assert.equal($('#board [data-size="id"]'),idHandle);assert.equal(idHandle.getAttribute('aria-valuenow'),fittedID);
+ assert.equal(document.activeElement,$('#board [data-sort="id"]'));
+ assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/paused','A/g/running','A/g/blocked','A/g/pending','A/g/ready','A/peer/peer']);
+ $('#board [data-sort="task"]').click();
+ assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/peer/peer','A/g/ready','A/g/pending']);
+ $('#board [data-sort="task"]').click();
+ assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/g/ready','A/g/pending','A/peer/peer']);
+ $('#board [data-sort="goal"]').click();
+ assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/g/ready','A/g/pending','A/peer/peer']);
+ $('#board [data-sort="goal"]').click();
+ assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/peer/peer','A/g/ready','A/g/pending']);
+ assert.deepEqual(all('#board tr.group').filter(n=>!n.hidden).map(n=>n.id),['group-running','group-blocked','group-pending']);
+ document.getElementById('search').value='Same';document.getElementById('search').oninput();await flush();$('#board [data-column-filter]').click();
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['A/g','2']]);
+ dispatch('keydown',{target:$('.column-menu input'),key:'Escape'});document.getElementById('search').value='';document.getElementById('search').oninput();await flush();
+ $('#board [data-column-filter="goal"]').click();
+ const input=$('.column-menu input');assert.equal(document.activeElement,input);assert.equal(input.getAttribute('role'),'combobox');assert.equal(input.getAttribute('aria-autocomplete'),'list');
+ assert.equal($('.column-menu [role="listbox"]').getAttribute('aria-multiselectable'),'true');
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['A/peer','1'],['A/g','5']]);
+ assert.equal($('.column-menu img'),null);
+ input.value='not a value';dispatch('input',{target:input});assert.equal(all('.column-menu [role="option"]').length,0);
+ dispatch('keydown',{target:input,key:'ArrowDown'});dispatch('keydown',{target:input,key:'Enter'});assert.equal(all('#board tr[data-task]').length,6);
+ input.value='ZETA';dispatch('input',{target:input});
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>n.dataset.columnValue),['A/peer']);
+ dispatch('keydown',{target:input,key:'ArrowDown'});
+ assert.equal(input.getAttribute('aria-activedescendant'),$('.column-menu [role="option"]').id);
+ dispatch('keydown',{target:input,key:'Enter'});
+ assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/peer/peer']);
+ assert.equal($('.column-menu [role="option"]').getAttribute('aria-selected'),'true');
+ assert.equal($('#board [data-column-filter]').getAttribute('aria-pressed'),'true');assert.match($('#board [data-column-filter]').getAttribute('aria-label'),/1개 선택/);
+ input.value='';dispatch('input',{target:input});
+ assert.deepEqual(all('.column-menu [role="option"] small').map(n=>n.textContent),['1','5'],'counts must ignore this column filter');
+ $('.column-menu [data-column-value="A/g"]').click();
+ assert.equal(all('#board tr[data-task]').length,6);assert.match($('#board [data-column-filter]').getAttribute('aria-label'),/2개 선택/);
+ // Removing a selected value in a streamed update retains its label and zero count.
+ rows.splice(rows.findIndex(t=>t.id==='peer'),1);await push();
+ assert.equal(document.activeElement,input,'streamed filter counts replaced the search input');
+ assert.equal($('.column-menu [data-column-value="A/peer"] small').textContent,'0');
+ assert.equal($('.column-menu [data-column-value="A/peer"]').getAttribute('aria-selected'),'true');
+ dispatch('keydown',{target:$('.column-menu input'),key:'Escape'});
+ assert.equal($('.column-menu'),null);assert.equal(document.activeElement,$('#board [data-column-filter]'));
+ $('#board [data-column-filter]').click();document.body.click();assert.equal($('.column-menu'),null);assert.equal(document.activeElement,$('#board [data-column-filter]'));
+ await move('/tasks?project=A&view=goals');
+ assert.deepEqual(all('#goal-board [data-sort]').map(n=>n.dataset.sort),['id','task','status']);
+ assert.equal($('#goal-board [data-sort="id"]').closest('th').getAttribute('aria-sort'),'ascending');
+ $('#goal-board [data-sort="status"]').click();
+ assert.deepEqual(all('#goal-board tr[data-task]').map(n=>n.dataset.task),['A/g/running','A/g/paused','A/g/blocked','A/g/ready','A/g/pending','A/g/done']);
+ $('#goal-board [data-sort="status"]').click();
+ assert.deepEqual(all('#goal-board tr[data-task]').map(n=>n.dataset.task),['A/g/done','A/g/ready','A/g/pending','A/g/blocked','A/g/paused','A/g/running']);
+ $('#goal-board [data-column-filter="status"]').click();
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['running','1'],['pending','2'],['blocked','1'],['done','1'],['paused','1']]);
+ const statusInput=$('.column-menu input');statusInput.value='대기';dispatch('input',{target:statusInput});dispatch('keydown',{target:statusInput,key:'ArrowDown'});dispatch('keydown',{target:statusInput,key:' '});
+ assert.deepEqual(all('#goal-board tr[data-task]').map(n=>n.dataset.task),['A/g/ready','A/g/pending']);
+ $('.column-menu [data-column-clear]').click();assert.equal(all('#goal-board tr[data-task]').length,6);assert.equal($('#goal-board [data-column-filter]').getAttribute('aria-pressed'),'false');
+ statusInput.value='';dispatch('input',{target:statusInput});$('.column-menu [data-column-value="paused"]').click();dispatch('keydown',{target:$('.column-menu input'),key:'Escape'});
+ await move('/tasks?project=A&view=status');assert.equal($('#board [data-sort="goal"]').closest('th').getAttribute('aria-sort'),'descending');assert.match($('#board [data-column-filter]').getAttribute('aria-label'),/2개 선택/);
+ await move('/tasks?project=A&view=goals');assert.deepEqual(all('#goal-board tr[data-task]').map(n=>n.dataset.task),['A/g/paused']);
+ await run('openTask("A/g/paused")');await flush();document.getElementById('close-detail').onclick();await flush();
+ assert.deepEqual(all('#goal-board tr[data-task]').map(n=>n.dataset.task),['A/g/paused']);
+ document.getElementById('search').value='no match';document.getElementById('search').oninput();await flush();
+ assert.match($('#goal-empty').textContent,/일치하는 Task가 없습니다/);$('#goal-empty [data-clear-filter]').click();await flush();
+ assert.equal(all('#goal-board tr[data-task]').length,6);assert.equal(document.getElementById('search').value,'');assert.equal(run('state.tableOrders.board.selected.size'),0);
+ // A selected value can itself produce an empty result; the clear action still works.
+ $('#goal-board [data-column-filter]').click();$('.column-menu [data-column-value="paused"]').click();
+ rows.find(t=>t.id==='paused').status='ready';await move('/tasks?project=A&view=goals');assert.match($('#goal-empty').textContent,/일치하는 Task가 없습니다/);
+ $('#goal-empty [data-clear-filter]').click();await flush();assert.equal(all('#goal-board tr[data-task]').length,6);
+ document.getElementById('project-filter').value='B';document.getElementById('project-filter').onchange();await flush();
+ assert.equal(run('state.tableOrders.goals.sort'),'id');assert.equal(run('state.tableOrders.goals.selected.size'),0);assert.equal(run('state.tableOrders.board.sort'),'id');
+ rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);
+ await move('/tasks?project=A&view=status');
+}
+console.log('PASS board header sorting within groups, numeric Goal and seq ties, display-state order; filter counts/search/multiple selection/keyboard/escape/outside/zero counts/clear; memory across updates/views/details, project reset');
 // Exercise the real delegated handlers and execution request ownership, including busy UI.
 const posts=[];let release;
 globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,json:async()=>({project:'A',generation:1000,control:{contract:1,generation:1000}})};};

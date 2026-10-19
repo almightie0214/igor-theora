@@ -44,14 +44,25 @@ function sizeHandle(id,value) {
  if(id==='task'||id==='actions')return '';
  return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
+const sortColumns={board:['id','task','goal'],goals:['id','task','status'],done:['goal','task','attempt','completed']};
+const filterColumns={board:['goal'],goals:['status'],done:[]};
 function columnHead(key,screen,saved,order) {
- const sortable=screen==='done' && !['id','commit'].includes(key), active=order.sort===key;
- const label=sortable?`<button class="done-sort" data-done-sort="${key}">${columns[key].label}${active?`<span class="chevron ${order.dir==='asc'?'up':''}">${order.arrow}</span>`:''}</button>`:columns[key].label;
- return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${sizeHandle(key,saved[key]??columns[key].width)}</th>`;
+ const sortable=sortColumns[screen].includes(key), active=order.sort===key;
+ const label=sortable?`<button class="column-sort" data-sort="${key}">${columns[key].label}${active?`<span class="chevron ${order.dir==='asc'?'up':''}">${order.arrow||''}</span>`:''}</button>`:columns[key].label;
+ const filter=filterColumns[screen].includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${columns[key].label} 필터${order.filterCount?` · ${order.filterCount}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!order.filterCount}">${order.filterIcon||''}</button>`:'';
+ return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${filter}${sizeHandle(key,saved[key]??columns[key].width)}</th>`;
 }
-export function tableFrame(screen, id, rows='', order={sort:'completed',dir:'desc'}) {
+export function tableHead(screen,order={}) {
+ order={sort:screen==='done'?'completed':'id',dir:screen==='done'?'desc':'asc',...order};
+ const saved=readWidths(screen);
+ return '<tr>'+screens[screen].map(key=>columnHead(key,screen,saved,order)).join('')+'</tr>';
+}
+export function columnFilter(options,selected,esc,check) {
+ return options.map(([key,label,count],i)=>`<div id="column-option-${i}" role="option" data-column-value="${esc(key)}" aria-selected="${selected.has(key)}"><span class="column-check" aria-hidden="true">${selected.has(key)?check:''}</span><span data-user>${esc(label)}</span><small>${count}</small></div>`).join('');
+}
+export function tableFrame(screen, id, rows='', order={}) {
  const ids=screens[screen], saved=readWidths(screen);
- return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'작업 이력':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='task'?'':` width="${saved[key]??columns[key].width}"`}>`).join('')}</colgroup><thead><tr>${ids.map(key=>columnHead(key,screen,saved,order)).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+ return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'작업 이력':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='task'?'':` width="${saved[key]??columns[key].width}"`}>`).join('')}</colgroup><thead>${tableHead(screen,order)}</thead><tbody>${rows}</tbody></table></div>`;
 }
 function applyWidths(table,values,area) {
  const screen=table.dataset.table;

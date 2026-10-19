@@ -334,8 +334,8 @@ function taskID(t) {
 function taskCell(t) {
  return clipped(t.title,'full-title');
 }
-export function boardTable() {
- return tableFrame('board','board')+'<div id="board-empty" hidden></div>';
+export function boardTable(order={}) {
+ return tableFrame('board','board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="board-empty" hidden></div>';
 }
 export function groupRow(status,count,collapsed,columns) {
  return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button></td>`;
@@ -419,8 +419,8 @@ export function detailActions(task) {
   const run=(task.status!=='blocked'||task.execution?.selected)?taskExecution(task,true):'';
   return run+(!task.readonly&&task.status==='blocked'?actionButton('재시도','retry'):'');
 }
-export function goalBoardTable() {
- return tableFrame('goals','goal-board')+'<div id="goal-empty" hidden></div>';
+export function goalBoardTable(order={}) {
+ return tableFrame('goals','goal-board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="goal-empty" hidden></div>';
 }
 function goalWaitChips(waits,goals,dep='선행 G-',touches='파일 대기 G-') {
  return (waits||[]).map(w=>{const g=goals.find(g=>g.id===w.goal);return `<span class="chip goal-wait" title="${esc(g?goalLabel(g,true):`G-${w.seq}`)}">${esc(w.kind==='dep'?dep:touches)}${esc(w.seq)}</span>`;}).join('');
