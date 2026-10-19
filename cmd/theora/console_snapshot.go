@@ -2,9 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
-	"os"
+	"io/fs"
 	"os/exec"
 	"path/filepath"
 	"sort"
@@ -16,6 +17,27 @@ import (
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+var consolePageHash, consoleStyleHash, consoleHashError = func() (string, string, error) {
+	var page []byte
+	var style string
+	err := fs.WalkDir(consoleFiles, "console", func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		data, err := consoleFiles.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		if path == "console/console.css" {
+			style = fmt.Sprintf("%x", sha256.Sum256(data))
+		} else {
+			page = append(append(page, path...), data...)
+		}
+		return nil
+	})
+	return fmt.Sprintf("%x", sha256.Sum256(page)), style, err
+}()
 
 type consoleRow map[string]any
 
@@ -485,6 +507,9 @@ func consoleStopNotice(row consoleRow) consoleRow {
 }
 
 func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
+	if consoleHashError != nil {
+		return nil, fmt.Errorf("hash console files: %w", consoleHashError)
+	}
 	state, err := readRunState(project)
 	if err != nil {
 		return nil, err
@@ -502,7 +527,7 @@ func consoleEngine(ctx context.Context, project string) (consoleRow, error) {
 			pid, restarting = parent.PID, true
 		}
 	}
-	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "ui_pid": os.Getpid(), "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
+	row := consoleRow{"rebuild": nil, "state": status, "pid": pid, "restarting": restarting, "revision": revision, "ui_revision": engine.BinaryRevision(), "ui_page": consolePageHash, "ui_style": consoleStyleHash, "next_ready": false, "restarts": parent.Restarts, "last_exit": parent.LastExit, "stopped_at": parent.StoppedAt, "stop_reason": parent.StopReason, "auth_paused": nil, "push_failed": nil}
 	for _, key := range []string{"auth_paused", "push_failed"} {
 		if raw := state[key]; len(raw) > 0 && string(raw) != "null" {
 			row[key] = raw

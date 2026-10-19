@@ -48,8 +48,12 @@ data.engine.next_ready=true;await refresh();assert.equal($('engine-actions').que
 // No failed HTTP request is needed to observe a new UI. Focus, dialog and an
 // in-flight send/write cannot postpone the page replacement.
 $('search').focus();const dialog=shell.createElement('dialog');dialog.open=true;shell.body.append(dialog);run('state.writeBusy=true');
-data.engine.ui_revision='new-ui';run(`restartFault='/api/quotas'`);await refresh();await refresh();assert.equal(run('restartReloads'),1);assert.ok(keyed('ui'),'notice was visible before reload');
-console.log('PASS rebuild stages/error retention, restart status, persistent vs 4s notices; ui SSE → old snapshot → new snapshot reloads once despite focus/dialog/write; snapshot/quota/render errors remain errors; no restart button');
+data.engine.ui_revision='new-ui';await run(`screenBase({sources:[{project:currentProject(),snapshot:structuredCloneRestart()}]})`);await flush();
+assert.equal(run('restartReloads'),0);assert.equal(keyed('ui'),undefined,'new base closes restart notice without a page reload');
+run('events.handlers.ui()');await run(`screenBase({sources:[{project:currentProject(),snapshot:structuredCloneRestart()}]})`);
+assert.equal(keyed('ui'),undefined,'identical reconnect base also closes restart notice');assert.equal(run('restartReloads'),0);
+data.engine.ui_page='new-page';run(`restartFault='/api/quotas'`);await refresh();await refresh();assert.equal(run('restartReloads'),1);
+console.log('PASS rebuild/error retention, restart status and persistent notices; revision-only and identical reconnect bases close ui notice without reload; page reloads once despite focus/dialog/write; quota/render errors remain errors');
 
 const {root,document:doc,Element}=await import('./restart_dom.mjs');
 const {create}=await import('./restart_design.mjs');

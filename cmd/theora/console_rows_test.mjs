@@ -79,10 +79,20 @@ assert.equal(timers.size,0,'no browser periodic refresh timer');
 console.log('PASS registry base subscription and external completed-page update; zero refresh intervals');
 run('let rowReloads=0;location.reload=()=>rowReloads++');
 const engine=JSON.parse(run('JSON.stringify(state.snapshot.engine)'));
-await frame('rows',{project:'A',engine:{...engine,ui_pid:10001}});
-await frame('rows',{project:'A',engine:{...engine,ui_pid:10002}});
-assert.equal(run('rowReloads'),1,'a changed UI pid in rows reloads exactly once');
-console.log('PASS UI revision: rows reload once without polling');
+await frame('rows',{project:'A',engine:{...engine,ui_revision:'engine-only'}});
+assert.equal(run('rowReloads'),0,'binary revision changes must not reload identical console files');
+await frame('rows',{project:'A',engine:{...engine,ui_style:'style-b'}});
+const links=document.querySelectorAll('link[rel="stylesheet"]');
+assert.equal(links.length,2,'keep the old stylesheet until the new one loads');
+assert.equal(links[1].href,'http://fixture.invalid/static/console.css?v=style-b');
+await frame('rows',{project:'A',engine:{...engine,ui_style:'style-b'}});
+assert.equal(document.querySelectorAll('link[rel="stylesheet"]').length,2,'same style must not insert twice');
+assert.equal(run('rowReloads'),0);
+links[1].onload();assert.deepEqual(document.querySelectorAll('link[rel="stylesheet"]'),[links[1]]);
+await frame('rows',{project:'A',engine:{...engine,ui_page:'page-b'}});
+await frame('rows',{project:'A',engine:{...engine,ui_page:'page-b'}});
+assert.equal(run('rowReloads'),1,'a changed page in rows reloads exactly once');
+console.log('PASS UI hashes: revision ignored, CSS loads before old link removal without reload, page rows reload once');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console assets, isolated VM DOM/API frames; layout not tested`);
 
 // Exercise the shipped design controller, through the shipped /events dispatcher.
@@ -150,8 +160,11 @@ await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathn
 assert.equal(designReads.filter(p=>p.includes('?run=')).length,1,'ordinary panel redraw re-read a loaded log');
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1,'chat refresh re-read settings');
 assert.equal(designReads.filter(p=>p==='/api/settings/models').length,0);
-fetchedRuns=[designLine(3,'gap after reconnect')];dn=designReads.length;
-await frame('base',{sources:[baseFor('A')]});await flush();
+fetchedRuns=[designLine(3,'gap after reconnect')];dn=designReads.length;n=requests.length;
+document.hidden=true;F.dispatch('visibilitychange',{});const hiddenDesign=designRoot.innerHTML;
+await frame('log',designFrame(fetchedRuns));await tables(['design_turns']);await flush();
+assert.equal(designRoot.innerHTML,hiddenDesign);assert.equal(designReads.length,dn);assert.equal(requests.length,n);
+document.hidden=false;F.dispatch('visibilitychange',{});await flush();
 assert.deepEqual(designReads.slice(dn),['/api/log/theora-designer/designer?run=700&after=2']);
 assert.match(designRoot.textContent,/gap after reconnect/);
 // Push arriving during a gap GET is serialized after that GET, never overwritten.

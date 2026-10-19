@@ -49,9 +49,9 @@
 
 서버는 출처마다 읽기와 이전 행·cursor를 공유하고 연결마다 순서 있는 송신 큐를 둔다. 읽는 중 추가 변경은 표 이름의 합집합으로 모아 한 번 더 읽는다. 느린 브라우저 쓰기가 다른 출처 읽기나 브라우저를 막지 않는다. cursor를 행 조회보다 먼저 읽어 동시 쓰기의 이벤트를 건너뛰지 않는다. 읽기가 실패하면 연결을 닫아 EventSource가 새 base로 재접속하게 한다.
 
-브라우저는 현재 출처 `/events`와 보이는 외부 출처만 모은 `/events?project=<id,...>`를 구독한다. 보드·프로젝트·완료의 조회 범위와 열린 상세에 따라 외부 구독을 바꾼다. 숨긴 탭은 연결을 닫고 복귀하면 새 base를 받는다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
+브라우저는 현재 출처 `/events`와 보이는 외부 출처만 모은 `/events?project=<id,...>`를 구독한다. 보드·프로젝트·완료의 조회 범위와 열린 상세에 따라 외부 구독을 바꾼다. 숨긴 탭도 현재 출처 연결은 유지하고 rows를 snapshot에 합치되 그리기·패널 읽기·log 처리는 쉰다. 외부 출처 구독은 숨기면 닫고 복귀하면 다시 연다. 복귀할 때 현재 snapshot으로 한 번 다시 그리고 보이는 패널을 base 읽기로 한 번 읽어 건너뛴 tables 무효화와 로그 cursor 뒤의 변경을 채운다. 보드용 `/api/snapshot`·`/api/project-board` 주기 GET, SSE 단절 중 60초 fallback, 실행 종료 1초 polling, 설계 로그 2초 polling은 하지 않는다. 최초 상세 읽기·원본 조회·패널 무효화에 따른 GET은 별개다.
 
-갱신은 주소·요청 serial로 늦은 응답을 버린다. 패널 요청도 주소와 출처별로 합치며 읽는 중 온 표 변경을 잃지 않는다. 현재 UI revision 또는 UI pid가 바뀌면 페이지를 다시 읽는다. 같은 바이너리의 UI 재시작도 pid로 알 수 있다.
+갱신은 주소·요청 serial로 늦은 응답을 버린다. 패널 요청도 주소와 출처별로 합치며 읽는 중 온 표 변경을 잃지 않는다. UI 프로세스는 embed된 console 파일에서 SHA-256 hex hash 두 개를 한 번 계산한다. `ui_style`은 console.css 내용, `ui_page`는 console.css를 뺀 모든 파일의 이름과 내용을 경로 순서로 이은 값의 hash다. 브라우저는 처음 본 hash를 기억하고 `ui_revision`은 메뉴 툴팁에만 쓴다. page hash가 바뀌면 숨긴 탭에서도 즉시 한 번 다시 연다. page는 같고 style만 바뀌면 `/static/console.css?v=<ui_style>` link를 기존 link 뒤에 넣고 load 뒤 옛 link를 지워 스타일 없는 틈 없이 교체한다. 같은 파일의 바이너리 변경·UI 재시작은 페이지를 다시 열지 않는다. 숨긴 채 시작한 페이지도 첫 base는 그려 두어 복귀 순간 skeleton을 피한다. `ui` 안내는 새 base를 받으면 닫는다.
 
 구현: [출처 해석](../../../cmd/theora/console_projects.go), [서버 화면 feed](../../../cmd/theora/screen_rows.go), [SSE](../../../cmd/theora/console_events.go).
 
@@ -68,7 +68,7 @@
 
 토스트는 두 종류다. 오류는 `role=alert`로 닫을 때까지, 안내는 `role=status`로 5초간 보이며 hover·focus 동안 타이머가 멈춘다. 머무름 지정은 자동으로 닫히지 않는다. 같은 key는 교체·닫기 단위이고 key 없는 동일 오류도 하나로 합친다. 일반 저장 성공은 토스트 대신 필드 상태로 알린다. 오류는 토스트에만 두지 않고 관련 영역에도 남긴다. `refresh`·`partial`·`quota`·`login`처럼 별도 표시를 가진 오류는 중복 영역 문구를 만들지 않는다.
 
-빌드 중·교체 대기·빌드 실패와 엔진 재시작은 각각 `rebuild`·`engine-restart` key로 알린다. 빌드 완료 안내는 3분 안 재시작 문구를 쓰고, 실패는 head와 오류를 남긴다. UI 교체의 `ui` 안내는 새 페이지를 읽을 때까지 남는다. 받은편지함은 카드별 `알림 지우기`와 보이는 key 전부의 `모두 읽음`을 제공한다. 숨김은 원래 Task·사건을 바꾸지 않는다(§19).
+빌드 중·교체 대기·빌드 실패와 엔진 재시작은 각각 `rebuild`·`engine-restart` key로 알린다. 빌드 완료 안내는 3분 안 재시작 문구를 쓰고, 실패는 head와 오류를 남긴다. UI 교체의 `ui` 안내는 새 base를 받을 때까지 남는다. 받은편지함은 카드별 `알림 지우기`와 보이는 key 전부의 `모두 읽음`을 제공한다. 숨김은 원래 Task·사건을 바꾸지 않는다(§19).
 
 ### 18.5 Task 보드와 그래프
 
@@ -246,7 +246,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/status[/<goal>]`, `/log/<goal>/<task>`, `/usage[/<by>]` | CLI와 같은 텍스트 출력. log는 project 출처를 지원한다. `/usage`는 HTML Accept일 때 사용량 화면이다. |
 | `/api/design`, `/api/design/*`, `/api/assistant` | 대화 목록·턴·stream·첨부·비서 상태. 필드·검증은 §20. |
 
-현재 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_pid·재시작·stop_reason·stopped_at·rebuild를 포함한다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
+현재 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_page·ui_style·재시작·stop_reason·stopped_at·rebuild를 포함한다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
 
 #### 쓰기
 

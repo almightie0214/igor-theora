@@ -11,7 +11,7 @@ assert.equal(document.querySelector('header').contains($('engine-menu')),false);
 run(`
  const menuData=JSON.parse(JSON.stringify(state.snapshot)), menuFetch=fetch;
  const menuPosts=[];let menuRelease=null,menuHold=false,menuReloads=0,menuFinish=true;
- menuData.execution={contract:1,generation:0};menuData.engine.ui_pid=100;state.uiRevision=undefined;
+ menuData.execution={contract:1,generation:0};
  fetch=async(path,options)=>{
   if(options?.method==='POST'){
    path=new URL(path,location).pathname;menuPosts.push(path);
@@ -26,7 +26,7 @@ run(`
  location.reload=()=>menuReloads++;
 `);
 const data=run('menuData');
-const refresh=()=>run('refreshOnce()');
+const refresh=()=>run('screenRows({project:currentProject(),engine:menuData.engine,execution:menuData.execution});refreshOnce()');
 const show=()=>{$('engine').onclick();assert.equal($('engine-menu').matches(':popover-open'),true);assert.equal($('engine').getAttribute('aria-expanded'),'true');};
 const labels=()=>$('engine-menu').querySelectorAll('[role="menuitem"]').map(n=>n.textContent);
 await refresh();assert.equal($('run-mode'),null);
@@ -95,9 +95,9 @@ render(V.budgetCard({root:attack,limits:Object.fromEntries(keys.map(k=>[k,attack
 for(const row of root.querySelectorAll('tbody tr'))for(const cell of row.children.slice(1,3))assert.equal(cell.textContent,attack);
 console.log('PASS settings views: six roles, optional off/shorter column, inherited labels/live-settings explanation; budget errors/escape/root/all keys/90% warning');
 // Both revision fields are escaped in the actual header attribute sink.
-const savedRevision=data.engine.revision,savedUIRevision=data.engine.ui_revision;data.engine.revision=attack;data.engine.ui_revision=attack;data.execution.contract=0;data.engine.state='stopped';run('state.uiRevision=undefined');await refresh();
+const savedRevision=data.engine.revision,savedUIRevision=data.engine.ui_revision;data.engine.revision=attack;data.engine.ui_revision=attack;data.execution.contract=0;data.engine.state='stopped';await refresh();
 const runTitle=$('engine-actions').querySelector('[data-action="run-start"]');assert.ok(decode(runTitle.getAttribute('title')).includes('revision '+attack+' · UI '+attack));assert.equal($('engine-actions').querySelectorAll('img,script,[onerror],[onclick]').length,0);
-data.engine.revision=savedRevision;data.engine.ui_revision=savedUIRevision;data.execution.contract=1;run('state.uiRevision=undefined');await refresh();
+data.engine.revision=savedRevision;data.engine.ui_revision=savedUIRevision;data.execution.contract=1;await refresh();
 // HTTP acknowledgement is not engine arrival: retain the exact original button.
 data.engine.state='stopped';await refresh();show();
 const original=$('engine-menu').querySelector('[data-action="engine-start"]');
@@ -105,10 +105,11 @@ run('menuFinish=false');original.click();await flush();
 assert.ok(run('state.enginePending'));assert.equal(original.disabled,true,'original button released before engine arrival');
 data.engine.state='running';await refresh();
 assert.equal(run('state.enginePending'),null);assert.equal(original.disabled,false,'original button not released on engine arrival');run('menuFinish=true');
-// Same UI revision, new process: this also completes the SSE restart notice.
-run('events.handlers.ui()');const revision=data.engine.ui_revision;data.engine.ui_pid++;
-await refresh();await refresh();assert.equal(data.engine.ui_revision,revision);assert.equal(run('menuReloads'),1);
-console.log('PASS engine menu: header DOM, contract 0/1 chip, always-visible states, popover/ARIA/coordinates, single POST per item, pending labels, all settings tabs, same-revision ui_pid reload once');
+// Same files after a UI restart: a reconnect base closes the notice in place.
+run('events.handlers.ui()');
+await run('screenBase({sources:[{project:currentProject(),snapshot:JSON.parse(JSON.stringify(menuData))}]})');await refresh();
+assert.equal(run('menuReloads'),0);assert.equal($('toasts').querySelector('[data-toast-key="ui"]'),null);
+console.log('PASS engine menu: header DOM, contract 0/1 chip, states, popover/ARIA/coordinates, single POST per item, pending labels, settings tabs, same-file restart closes notice without reload');
 
 settings.retro={role_set:false,every:'off',at:'09:00'};
 root.innerHTML=V.settings(settings,'notify');assert.match(root.textContent,/역할 미설정/);assert.match(root.textContent,/지금 한 번 실행/);

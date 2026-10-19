@@ -117,9 +117,9 @@ function parse(text,root){
   stack.at(-1).append(n);if(!['input','meta','link','br','hr'].includes(n.tag)&&!token[0].endsWith('/>'))stack.push(n);
  }
 }
-const body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
+const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},windowHandlers={};
-const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>body.querySelector(s),querySelectorAll:s=>body.querySelectorAll(s),createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
+const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
 document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}}};
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
@@ -130,7 +130,7 @@ const projects=[{id:'A',name:'Alpha',path:'/isolated/A',current:true,counts:coun
 const row=p=>({depth:0,project:p.id,project_name:p.name,goal:'g',id:'t',seq:1,goal_seq:1,goal_title:p.name+' Goal',title:p.name+' Task',status:p.current?'ready':'blocked',blocked_reason:p.current?'':'budget_exhausted: fixture',questions:['fixture question'],attempt:0,spec:'spec',before:[],after:[],touches:[],deps:[],links:[],runs:[],related:[],merged_commit:'',updated_at:'2026-10-15T12:00:00Z'});
 const rows=projects.map(row);
 const goals=projects.map(p=>({project:p.id,project_name:p.name,id:'g',seq:1,title:p.name+' Goal',status:'open',stopped:false,done:0,total:1,summary:'summary',tasks:[{...row(p),project:undefined}]}));
-const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
+const snapshot={project:{name:'Alpha',branch:'main',path:'/isolated/A'},engine:{state:'stopped',revision:'x',ui_revision:'x',ui_page:'page-a',ui_style:'style-a',restarts:0,last_exit:0},control:{mode:'stopped',scope:[],target:''},counts:counts(1),tasks:[{...rows[0],project:undefined}],graph_tasks:[],goals:[{...goals[0],project:undefined}],inbox:[]};
 const apiOverrides=new Map();
 let requests=[],writes=[],slow=null,partial=false,doneRows=null,executionControls={};
 function donePage(url) {
@@ -203,8 +203,9 @@ async function push(){
 
 const interval=(fn,ms)=>{const id=++timerID;timers.set(id,{fn,ms});return id;};
 async function tick(){await push();if(run('screen')==='done')await run('readPanels({project:currentProject(),tables:["tasks"]})');await flush();}
-function boot(path,initialHTML=html) {
- timers.clear();document.hidden=false;
+function boot(path,initialHTML=html,hidden=false) {
+ timers.clear();document.hidden=hidden;
+ head.innerHTML=initialHTML.slice(initialHTML.indexOf('<head>')+6,initialHTML.indexOf('</head>'));
  body.innerHTML=initialHTML.slice(initialHTML.indexOf('<body>')+6,initialHTML.indexOf('</body>'));
  for(const key of Object.keys(handlers))delete handlers[key];for(const key of Object.keys(windowHandlers))delete windowHandlers[key];
  location=new URL(path);entries.splice(0,entries.length,location.href);position=0;
@@ -394,12 +395,38 @@ async function checkGraphState() {
  console.log('PASS graph: project-unique markers, groups and focus keys; independent scroll and exact foreign focus retained after change; unchanged DOM retained');
 }
 async function checkHiddenRounds() {
- await move('/tasks?project=B&view=goals');const before=requests.length;
- document.hidden=true;dispatch('visibilitychange',{});rows[1].title='Latest foreign change';await push();
- assert.equal(requests.length,before);assert.ok(!$('content').textContent.includes('Latest foreign change'));
- document.hidden=false;dispatch('visibilitychange',{});await flush();assert.match($('content').textContent,/Latest foreign change/);
- rows[1].title='Beta Task';assert.equal(timers.size,0);
- console.log('PASS hidden: rows retained without reads; visible base fills the gap; no polling');
+ await move('/task/g/t?view=goals');
+ if($('raw').getAttribute('aria-pressed')==='true'){$('raw').onclick();await flush();}
+ const current=run('events'),external=run('projectStreams.get("B")'),before=requests.length,dom=body.innerHTML;
+ const frame=(type,data)=>current.handlers[type]({data:JSON.stringify(data)});
+ document.hidden=true;dispatch('visibilitychange',{});
+ assert.notEqual(current.closed,true,'current stream must stay open');assert.equal(external.closed,true);
+ rows[0].title='Latest current change';rows[1].title='Latest foreign change';
+ await frame('rows',{project:'A',tasks:[rows[0]],goal_tasks:[rows[0]]});
+ const log={run:12,header:'run 12 g/t/a1/implement-r1 [running]',open:true,events:[{seq:7,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text:'hidden log gap'}]};
+ await frame('log',{project:'A',goal:'g',task:'t',runs:[log]});
+ await frame('tables',{project:'A',tables:['tasks','events']});await flush();
+ assert.equal(requests.length,before);assert.equal(body.innerHTML,dom,'hidden rows/log must not change DOM');assert.equal(run('state.after'),0);
+ assert.equal(run('state.snapshot.tasks[0].title'),'Latest current change','hidden rows must merge into the snapshot');
+ apiOverrides.set('/api/log/g/t',[log]);
+ document.hidden=false;dispatch('visibilitychange',{});await flush();
+ assert.equal(run('events'),current);assert.notEqual(run('projectStreams.get("B")'),external);
+ assert.match($('content').textContent,/Latest foreign change/);assert.match($('content').textContent,/Latest current change/);
+ assert.match($('detail-heading').textContent,/Latest current change/);
+ assert.match($('detail-log').textContent,/hidden log gap/);assert.equal(run('state.after'),7);
+ assert.equal(requests.slice(before).filter(p=>p.startsWith('/api/log/')).length,1);
+ assert.ok(requests.slice(before).some(p=>p.includes('&after=0')));apiOverrides.delete('/api/log/g/t');
+ document.hidden=true;dispatch('visibilitychange',{});run('let hiddenReloads=0;location.reload=()=>hiddenReloads++');
+ const engine=JSON.parse(run('JSON.stringify(state.snapshot.engine)'));
+ await frame('rows',{project:'A',engine:{...engine,ui_page:'page-hidden'}});
+ await frame('rows',{project:'A',engine:{...engine,ui_page:'page-hidden'}});
+ assert.equal(run('hiddenReloads'),1,'hidden page change reloads immediately, exactly once');
+ rows[0].title='Alpha Task';rows[1].title='Beta Task';
+ boot('http://fixture.invalid/tasks?project=A&view=status',html,true);await flush();
+ assert.ok($('board'),'hidden startup must draw its first base');assert.match($('content').textContent,/Alpha Task/);
+ assert.equal($('title').textContent,'Task 보드');assert.notEqual(run('events.closed'),true);assert.equal(run('projectStreams.size'),0);
+ boot('http://fixture.invalid/tasks');await flush();assert.equal(timers.size,0);
+ console.log('PASS hidden: current stream retained, external stream closed; rows/log/tables cause no DOM changes or GETs; return paints rows and reads cursor gap once; hidden page reloads once and first base draws board');
 }
 async function checkPolling() {
  await move('/tasks?project=B&view=goals');assert.equal(timers.size,0);

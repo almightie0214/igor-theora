@@ -2507,10 +2507,16 @@ async function readPanelsOnce(message,base) {
  if(failed)throw failed.reason;
 }
 function paintPush() {
- if(!state.snapshot || document.hidden)return;
- const revision=JSON.stringify([state.snapshot.engine.ui_revision,state.snapshot.engine.ui_pid]);
- if(state.uiRevision!==undefined && state.uiRevision!==revision){if(!state.reloading){state.reloading=true;location.reload();}return;}
- state.uiRevision=revision;
+ if(!state.snapshot)return;
+ const {ui_page:page,ui_style:style}=state.snapshot.engine;
+ if(state.uiPage!==undefined && state.uiPage!==page){if(!state.reloading){state.reloading=true;location.reload();}return;}
+ if(state.uiStyle!==undefined && state.uiStyle!==style) {
+  const links=[...document.querySelectorAll('link[rel="stylesheet"]')],old=links.at(-1),link=old.cloneNode();
+  link.href='/static/console.css?v='+style;link.onload=()=>links.forEach(n=>n.remove());
+  old.parentElement.insertBefore(link,old.nextElementSibling);
+ }
+ state.uiPage=page;state.uiStyle=style;
+ if(document.hidden && state.baseDrawn)return;
  header(state.snapshot);quotas();
  if(['tasks','projects'].includes(screen)) {
   rebuildBoard();
@@ -2540,6 +2546,7 @@ async function screenBase(message) {
   }
  }
  if(!state.snapshot)return;
+ closeToast('ui');
  if(changed)paintPush();else syncPolling();
  // Only entering the route may open details. Later bases fill gaps after its cursor.
  if(!state.baseDrawn){state.baseDrawn=true;
@@ -2563,6 +2570,7 @@ function screenRows(message) {
  paintPush();
 }
 function screenLog(message) {
+ if(document.hidden)return;
  if(['design','assistant'].includes(screen) && message.project===currentProject())return design.log(message);
  if(!state.selected || $('raw').getAttribute('aria-pressed')==='true')return;
  if([message.project,message.goal,message.task].join('/')!==state.selected)return;
@@ -2593,12 +2601,14 @@ function syncPolling() {
 }
 let events;
 function connectScreen() {
- if(document.hidden){events?.close();events=null;}
- else if(!events){events=new EventSource('/events');bindScreen(events);events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true));}
+ if(!events){events=new EventSource('/events');bindScreen(events);events.addEventListener('ui',()=>toast('UI 재시작 중','info','ui',null,true));}
  syncPolling();
 }
 connectScreen();
-document.addEventListener('visibilitychange',connectScreen);
+document.addEventListener('visibilitychange',()=>{
+ connectScreen();
+ if(!document.hidden){paintPush();readPanels({project:currentProject()},true).catch(fail);}
+});
 address(boardAddress(location.href),'replace');
 paintIcons();
 applyRoute();
