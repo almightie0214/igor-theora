@@ -504,14 +504,14 @@ export function eventChip(e) {
  if(['model_request','model_response'].includes(e.kind))tone='model';
  if(e.kind==='note')tone='note';
  if(e.kind==='tool_result'||e.kind==='tool_call'){
-  if(['read_file','list_dir','search'].includes(e.label))tone='read';
+  if(['read_file','list_dir','search','read_output','diff','skill'].includes(e.label))tone='read';
   if(['edit_file','write_file','delete_file'].includes(e.label))tone='write';
   if(e.label==='run')tone='run';
-  if(['submit','ask_user'].includes(e.label))tone='submit';
+  if(['submit','ask_user','submit_review'].includes(e.label))tone='submit';
   if(e.tone==='error')tone='error';
  }
  else if(e.kind==='needs_input'||e.label==='needs_input'||e.label==='실패'||/fail|error/.test(e.kind)||/fail|error/.test(e.label))tone='error';
-   const kindNames={read_file:'읽기',list_dir:'목록',search:'검색',edit_file:'수정',write_file:'쓰기',delete_file:'삭제',run:'명령',submit:'제출',ask_user:'질문',tool_call:'도구',note:'기록',모델:'모델','모델 전환':'전환',결과:'결과',실패:'실패',needs_input:'입력 필요',operator_answer:'답변',operator_action:'동작'};
+   const kindNames={read_output:'출력',diff:'비교',skill:'스킬',submit_review:'판정',read_file:'읽기',list_dir:'목록',search:'검색',edit_file:'수정',write_file:'쓰기',delete_file:'삭제',run:'명령',submit:'제출',ask_user:'질문',tool_call:'도구',note:'기록',모델:'모델','모델 전환':'전환',결과:'결과',실패:'실패',needs_input:'입력 필요',operator_answer:'답변',operator_action:'동작'};
   const shown=e.kind==='stage_start'?stageName(e.label):(kindNames[e.label]||e.label);
   return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(shown)}</span>`;
 }

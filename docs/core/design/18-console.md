@@ -110,7 +110,7 @@
 `/api/log/<goal>/<task>`는 run별 `{run,header,open,events,gates}` 배열을 준다. 닫힌 run 다음 열린 run 순서로 보내며, 브라우저는 새 section만 붙이고 기존 section을 끝으로 옮기지 않는다. 같은 attempt·round에서 merge 아래 열린 병합 tree gate는 부모의 `gates`로 묶는다. 부모가 응답에 없으면 단독으로 보인다.
 
 - 요약 이벤트는 `seq,at,kind,label,text,more`와 종류별 보조 필드다. 일반 문장은 `briefer.EventSummary`를 쓰고, tool·model은 전용 요약을 쓴다. 이벤트 요약은 160자까지이며 원문을 별도로 펼칠 수 있다.
-- tool call/result는 call ID로 짝지어 한 행의 동작·대상·결과로 보인다. 읽기·검색은 대상/범위, 수정·쓰기는 경로와 `+추가/−삭제`, 명령은 argv와 exit·출력 요약을 보인다. 실패·거부는 결과 tone으로 구별한다. 원문은 한 줄 요약으로 대체하지 않는다.
+- tool call/result는 call ID로 짝지어 한 행의 동작·대상·결과로 보인다. 읽기·검색은 대상/범위, 수정·쓰기는 경로와 `+추가/−삭제`, 명령은 argv와 exit·출력 요약을 보인다. read_output·diff·submit_review·skill은 각각 출력·비교·판정·스킬 칩을 쓴다. 출력은 call ID와 범위, 비교는 `from..to`(기본 `base..candidate`)와 경로, 스킬은 이름을 모노 대상으로 보인다. 판정 문장은 동작 머리를 중복하지 않고 `통과` 또는 `변경 요청 · blocking N`에 summary 첫 줄이 있으면 붙인다. 출력·비교·스킬은 읽기 색, 판정은 제출 색이며 실패·거부의 결과 tone이 우선한다. 깨진 인자·알 수 없는 verdict·처음 보는 도구는 인자 원문을 남겨 정보를 잃지 않는다. 원문은 한 줄 요약으로 대체하지 않는다.
 - model request/response는 연결하여 모델 응답과 사용량을 보인다. run 머리에 역할·모델·강도·회차를 한 번만 쓰며 model 전환은 `이전 · 새`로 알린다. 입력·캐시 비율·출력과 정확한 수치 툴팁, 호출 수·응답 문장을 제공한다. 진행 중 마지막 줄은 `다음 이벤트 대기 중`이다.
 - 펼침은 `/api/log/<goal>/<task>?event=<seq>`로 받는다. seq별 원문 상자·복사를 두고 짝의 결과·모델 응답은 구분해서 붙인다. 잘린 원문은 `원문이 N자에서 잘렸습니다`로 알린다. `event`는 `after`·`attempt`·`run`과 함께 쓰지 못한다.
 - 로그 머리의 병합 gate는 `병합 tree gate · run N [status]`와 대상·진행을 보인다. 일반 gate 진행은 `step/steps <명령 앞 세 토큰> · 경과`, affected 수가 있으면 `패키지 n/m 완료`, 모르면 `패키지 n개 완료`, 실패 수와 다음 패키지 `결과 대기`를 붙인다. merge conflict가 round로 이어지면 머리에 `(round로 이어감)`을 붙인다.
