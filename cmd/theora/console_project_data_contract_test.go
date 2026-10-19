@@ -11,7 +11,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"testing"
 	"time"
 )
@@ -34,21 +33,13 @@ func caseConsoleProjectData(t *testing.T) {
 		Engine, Control, Inbox, Judge json.RawMessage
 	}
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &d)
-	if d.Partial || !reflect.DeepEqual([]int{len(d.Projects), len(d.Tasks), len(d.Goals), len(d.GraphSources), len(d.GoalTasks)}, []int{2, 4, 6, 2, 14}) {
-		t.Fatalf("combined view: %+v", d)
-	}
-	if d.Engine != nil || d.Control != nil || d.Inbox != nil || d.Judge != nil {
-		t.Fatal("operational state leaked into read view")
-	}
-	if !reflect.DeepEqual(d.Counts, map[string]int{"ready": 1, "pending": 3, "blocked": 0, "running": 0, "done": 4}) {
-		t.Fatal(d.Counts)
-	}
+	compareEqual(t, []any{d.Partial, len(d.Projects), len(d.Tasks), len(d.Goals), len(d.GraphSources), len(d.GoalTasks)}, []any{false, 2, 4, 6, 2, 14})
+	compareEqual(t, []json.RawMessage{d.Engine, d.Control, d.Inbox, d.Judge}, []json.RawMessage{nil, nil, nil, nil})
+	compareEqual(t, d.Counts, map[string]int{"ready": 1, "pending": 3, "blocked": 0, "running": 0, "done": 4})
 	checkProjectBoardSources(t, d.consoleProjectData)
 	checkProjectBoardFilter(t, sa, a, d.Projects[1].ID)
 	checkProjectClosedDone(t, sa, a)
-	if after := consoleGet(t, sa, a, "/api/snapshot"); after != before {
-		t.Fatal("multi-project reads changed the original snapshot")
-	}
+	compareEqual(t, consoleGet(t, sa, a, "/api/snapshot"), before)
 	checkProjectBoardUnpaged(t, sa, a)
 	checkProjectDataFailures(t, home, a, b, sa)
 }
@@ -109,17 +100,11 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 		Options []consoleRow `json:"goal_options"`
 	}
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks&q=closed"), &done)
-	if done.Total != 2 || len(done.Rows) != 2 || done.Partial {
-		t.Fatal(done)
-	}
+	compareEqual(t, []any{done.Total, len(done.Rows), done.Partial}, []any{2, 2, false})
 	for _, row := range done.Rows {
-		if row["closed"] != true || row["attempt"] != float64(1) || row["merged_commit"] != "commit" {
-			t.Fatal(row)
-		}
+		compareEqual(t, []any{row["closed"], row["attempt"], row["merged_commit"]}, []any{true, float64(1), "commit"})
 	}
-	if len(done.Options) != 2 || done.Options[0]["count"] != float64(1) || done.Options[0]["label"] != filepath.Base(a)+" · G-6 | Same Goal" {
-		t.Fatal("search-scoped Goal options", done.Options)
-	}
+	compareEqual(t, []any{len(done.Options), done.Options[0]["count"], done.Options[0]["label"]}, []any{2, float64(1), filepath.Base(a) + " · G-6 | Same Goal"})
 	source := done.Rows[0]["project"].(string)
 	for _, tc := range []struct {
 		query          string
@@ -132,44 +117,28 @@ func checkProjectClosedDone(t *testing.T, sa *store.Store, a string) {
 		{"goal=" + source + "/g&project=" + source, 1, 2},
 	} {
 		decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks&"+tc.query), &done)
-		if !reflect.DeepEqual([]int{done.Total, len(done.Rows), len(done.Options)}, []int{tc.total, tc.total, tc.options}) {
-			t.Fatalf("Goal selection %s: %+v", tc.query, done)
-		}
+		compareEqual(t, []any{tc.query, done.Total, len(done.Rows), len(done.Options)}, []any{tc.query, tc.total, tc.total, tc.options})
 		for _, row := range done.Rows {
-			if row["project"] != source {
-				t.Fatal("same Goal ID crossed sources", row)
-			}
+			compareEqual(t, row["project"], source)
 		}
 	}
 }
 
 func checkProjectDataFailures(t *testing.T, home, a, b string, sa *store.Store) {
 	missing := filepath.Join(t.TempDir(), "missing")
-	if err := os.Mkdir(missing, 0700); err != nil {
-		t.Fatal(err)
-	}
+	compareEqual(t, os.Mkdir(missing, 0700), nil)
 	writeConsoleSourceRegistry(t, home, []projectEntry{{Path: b}, {Path: missing}})
 	var d consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &d)
-	if !d.Partial || len(d.Projects) != 3 || d.Projects[2].Error == "" || len(d.Tasks) != 4 || d.Counts["done"] != 4 {
-		t.Fatalf("failed external DB not exposed: %+v", d)
-	}
-	var list struct {
-		Projects      []consoleProjectSource
-		Partial       bool
-		RegistryError string `json:"registry_error"`
-	}
+	compareEqual(t, []any{d.Partial, len(d.Projects), d.Projects[2].Error != "", len(d.Tasks), d.Counts["done"]}, []any{true, 3, true, 4, 4})
+	var list consoleProjectData
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &list)
-	if !list.Partial || len(list.Projects) != 3 || list.Projects[2].Error == "" {
-		t.Fatal(list)
-	}
+	compareEqual(t, []any{list.Partial, len(list.Projects), list.Projects[2].Error != ""}, []any{true, 3, true})
 	checkProjectPartialDone(t, a, sa)
 	checkProjectProjectionFailure(t, a, b, sa)
 	writeTestFile(t, filepath.Join(home, ".theora", "projects.json"), "invalid")
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/projects"), &list)
-	if !list.Partial || list.RegistryError == "" || len(list.Projects) != 1 {
-		t.Fatal(list)
-	}
+	compareEqual(t, []any{list.Partial, list.RegistryError != "", len(list.Projects)}, []any{true, true, 1})
 	checkProjectQueryErrors(t, a, b, sa)
 }
 
@@ -211,24 +180,19 @@ func checkProjectPartialDone(t *testing.T, a string, sa *store.Store) {
 		Rows    []consoleRow
 	}
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-done?view=tasks"), &done)
-	if !done.Partial || done.Total != 4 || len(done.Rows) != 4 {
-		t.Fatal(done)
-	}
+	compareEqual(t, []any{done.Partial, done.Total, len(done.Rows)}, []any{true, 4, 4})
 	source, all := done.Rows[0]["project"].(string), []consoleRow{}
 	for i := 0; i < 115; i++ {
-		goal, seq := fmt.Sprintf("g%02d", i), i+1
-		if i >= 60 {
-			goal, seq = "bulk", 61
-		}
-		all = append(all, consoleRow{"project": source, "project_name": "Source", "goal": goal, "goal_title": "Title", "goal_seq": seq, "seq": i + 1, "title": "Task", "attempt": 1, "updated_at": "2026-01-01T00:00:00Z"})
+		seq := min(i, 60) + 1
+		all = append(all, consoleRow{"project": source, "project_name": "Source", "goal": fmt.Sprintf("g%02d", seq-1), "goal_title": "Title", "goal_seq": seq, "seq": i + 1, "title": "Task", "attempt": 1, "updated_at": "2026-01-01T00:00:00Z"})
 	}
 	for _, tc := range []struct {
 		view               string
 		page, total, count int
 		selected           []string
 	}{
-		{"tasks", 2, 55, 5, []string{source + "/bulk"}},
-		{"goals", 1, 2, 2, []string{source + "/bulk", source + "/g59"}},
+		{"tasks", 2, 55, 5, []string{source + "/g60"}},
+		{"goals", 1, 2, 2, []string{source + "/g60", source + "/g59"}},
 		{"goals", 2, 61, 11, nil},
 	} {
 		page := consoleProjectDonePage(consoleProjectData{Done: all}, url.Values{"view": {tc.view}, "page": {fmt.Sprint(tc.page)}, "sort": {"goal"}, "goal": tc.selected})
@@ -237,13 +201,9 @@ func checkProjectPartialDone(t *testing.T, a string, sa *store.Store) {
 			items = page["groups"].([]consoleRow)
 		}
 		options := page["goal_options"].([]consoleRow)
-		if !reflect.DeepEqual([]any{page["total"], len(items), len(options), options[60]["count"]}, []any{tc.total, tc.count, 61, 55}) {
-			t.Fatalf("filter before sort/page, global options: %+v", page)
-		}
+		compareEqual(t, []any{page["total"], len(items), len(options), options[60]["count"]}, []any{tc.total, tc.count, 61, 55})
 		if tc.view == "goals" && len(tc.selected) > 0 {
-			if !reflect.DeepEqual([]any{items[0]["goal"], items[1]["count"], len(items[1]["rows"].([]consoleRow))}, []any{"g59", 55, 55}) {
-				t.Fatal("Goal selection lost whole groups or numeric order", items)
-			}
+			compareEqual(t, []any{items[0]["goal"], items[1]["count"], len(items[1]["rows"].([]consoleRow))}, []any{"g59", 55, 55})
 		}
 	}
 }
@@ -252,19 +212,12 @@ func checkProjectProjectionFailure(t *testing.T, a, b string, sa *store.Store) {
 	var d consoleProjectData
 
 	db, err := sql.Open("sqlite", filepath.Join(b, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := db.Exec("UPDATE tasks SET touches='invalid' WHERE goal_id='g' AND id='t'"); err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Close(); err != nil {
-		t.Fatal(err)
-	}
+	compareEqual(t, err, nil)
+	_, err = db.Exec("UPDATE tasks SET touches='invalid' WHERE goal_id='g' AND id='t'")
+	compareEqual(t, err, nil)
+	compareEqual(t, db.Close(), nil)
 	decodeProjectJSON(t, consoleGet(t, sa, a, "/api/project-board"), &d)
-	if !d.Partial || d.Projects[1].Error == "" || len(d.Tasks) != 2 || d.Counts["done"] != 2 {
-		t.Fatal(d)
-	}
+	compareEqual(t, []any{d.Partial, d.Projects[1].Error != "", len(d.Tasks), d.Counts["done"]}, []any{true, true, 2, 2})
 }
 
 func checkProjectQueryErrors(t *testing.T, a, b string, sa *store.Store) {
@@ -281,32 +234,22 @@ func checkProjectQueryErrors(t *testing.T, a, b string, sa *store.Store) {
 		r := httptest.NewRequest("GET", "http://localhost:1234"+path, nil)
 		out := httptest.NewRecorder()
 		uiHandler(sa, a, "127.0.0.1:1234", "127.0.0.1:1").ServeHTTP(out, r)
-		if out.Code != 400 {
-			t.Fatalf("%s: %d %s", path, out.Code, out.Body)
-		}
+		compareEqual(t, []any{path, out.Code}, []any{path, 400})
 	}
 }
 
 func decodeProjectJSON(t *testing.T, text string, target any) {
-	if err := json.Unmarshal([]byte(text), target); err != nil {
-		t.Fatal(err, text)
-	}
+	compareEqual(t, json.Unmarshal([]byte(text), target), nil)
 }
 
 func finishProjectTask(t *testing.T, s *store.Store, goal, id string, at time.Time) {
 	ref := graph.TaskRef{GoalID: goal, ID: id}
 	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: "commit"}} {
 		task, err := s.Task(context.Background(), ref)
-		if err != nil {
-			t.Fatal(err)
-		}
+		compareEqual(t, err, nil)
 		tr, err := graph.Next(task, event)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := s.ApplyTransition(context.Background(), ref, tr, at); err != nil {
-			t.Fatal(err)
-		}
+		compareEqual(t, err, nil)
+		compareEqual(t, s.ApplyTransition(context.Background(), ref, tr, at), nil)
 	}
 }
 
@@ -326,9 +269,7 @@ func seedProjectBoard(t *testing.T, s *store.Store, variant int) {
 		if goal == "closed" {
 			tasks = append(tasks, graph.Task{GoalID: goal, ID: "left", Title: "remaining", Status: graph.ReadyStatus})
 		}
-		if err := s.AddGoal(ctx, graph.Goal{ID: goal, Title: "Same Goal"}, tasks, edges); err != nil {
-			t.Fatal(err)
-		}
+		compareEqual(t, s.AddGoal(ctx, graph.Goal{ID: goal, Title: "Same Goal"}, tasks, edges), nil)
 		if goal != "old" {
 			id := "t"
 			if goal == "g" {
@@ -337,10 +278,8 @@ func seedProjectBoard(t *testing.T, s *store.Store, variant int) {
 			finishProjectTask(t, s, goal, id, time.Date(2026, 1, variant, 10, 0, 0, 0, time.UTC))
 		}
 	}
-	if _, err := s.CloseGoal(ctx, "old", "closed source", "human"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.CloseGoal(ctx, "closed", "remaining work", "human"); err != nil {
-		t.Fatal(err)
-	}
+	_, err := s.CloseGoal(ctx, "old", "closed source", "human")
+	compareEqual(t, err, nil)
+	_, err = s.CloseGoal(ctx, "closed", "remaining work", "human")
+	compareEqual(t, err, nil)
 }
