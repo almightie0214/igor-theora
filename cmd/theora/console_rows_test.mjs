@@ -129,7 +129,8 @@ assert.equal(modelButton.designModel.effort,'high','unconfirmed capabilities cle
 assert.match(globalThis.document.getElementById('design-effort-note').textContent,/지원 미확인/);
 const control=id=>globalThis.document.getElementById(id);
 const pickDesign=async value=>{control('design-model').onclick();designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value===value).onclick();await flush();};
-const fastShown=shown=>{for(const id of ['design-fast','design-fast-state','design-fast-note'])assert.equal(control(id).hidden,!shown,id);};
+const fastShown=shown=>{assert.equal(control('design-fast-state'),null);assert.equal(control('design-model').querySelector('[data-icon=down]'),null);for(const id of ['design-fast','design-fast-note'])assert.equal(control(id).hidden,!shown,id);};
+const pressFast=async()=>{const button=control('design-fast'),before=button.getAttribute('aria-pressed');button.onclick();await flush();assert.equal(button.getAttribute('aria-pressed'),String(before!=='true'));assert.equal(modelPosts.at(-1).model.service_tier,before==='true'?'default':'priority');};
 fastShown(false);assert.equal(control('design-effort-ticks').children.length,1);
 await pickDesign('claude:opus');
 assert.equal(modelPosts.at(-1).model.effort,'ultra');assert.match(control('design-effort-note').textContent,/ultra · 지원 목록에 없음/);
@@ -137,7 +138,7 @@ assert.equal(control('design-reasoning').disabled,false);assert.equal(control('d
 assert.deepEqual(control('design-effort-ticks').children.map(n=>n.getAttribute('label')),five);fastShown(false);
 control('design-reasoning').value='4';control('design-reasoning').oninput();await flush();
 assert.equal(modelPosts.at(-1).model.effort,'max');
-await pickDesign('codex:saved');fastShown(true);
+await pickDesign('codex:saved');fastShown(true);await pressFast();await pressFast();
 await pickDesign('claude:disabled');
 assert.equal(modelPosts.at(-1).model.effort,'high','empty capability list cleared effort in /design/model');
 assert.equal(control('design-reasoning').disabled,true);assert.match(control('design-effort-note').textContent,/high · 강도 미지원/);fastShown(false);
@@ -209,7 +210,7 @@ await pickDesign('claude:opus');fastShown(false);
 assert.deepEqual(control('design-effort-ticks').children.map(n=>n.getAttribute('label')),five);
 assert.equal(modelPosts.at(-1).model.effort,'ultra');assert.match(control('design-effort-note').textContent,/ultra · 지원 목록에 없음/);assert.equal(control('design-reasoning').disabled,false);
 control('design-reasoning').value='0';control('design-reasoning').oninput();await flush();assert.equal(modelPosts.at(-1).model.effort,'low');
-await pickDesign('codex:saved');fastShown(true);
+await pickDesign('codex:saved');fastShown(true);await pressFast();await pressFast();
 await pickDesign('claude:unknown-cap');fastShown(false);assert.equal(control('design-effort-ticks').children.length,1);assert.match(control('design-effort-note').textContent,/high · 지원 미확인/);
 await pickDesign('claude:disabled');assert.equal(modelPosts.at(-1).model.effort,'high');assert.match(control('design-effort-note').textContent,/강도 미지원/);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();

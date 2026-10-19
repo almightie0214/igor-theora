@@ -343,9 +343,11 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .role-briefer{order:5}
 .role-curator{order:6}
 .role-retro{order:7}
-.role>small{display:block}
+.role-heading{display:flex;align-items:center;gap:8px}
+.role-heading>div{flex:1;min-width:0}
+.role-heading small{display:block;font-size:12px}
 .role-inherited{display:block;margin-top:4px}
-.role-entry{border-top:1px solid var(--line);margin-top:12px;padding-top:12px}
+.role-entry{position:relative;border-top:1px solid var(--line);margin-top:12px;padding-top:24px}
 .model-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;touch-action:none}
 .model-pick{position:relative;flex:1;min-width:120px}
 .model-name{height:auto;width:100%;align-items:flex-start;flex-direction:column;border:0;padding:0;white-space:normal;text-align:left;background:transparent}
@@ -399,10 +401,10 @@ body[data-screen=settings] #content{padding:0}
 .provider-table th:last-child{width:150px}
 .provider-table th{height:32px}
 .provider-table td{padding:10px}
-.provider-table small,.goal-table small{display:block}
+.provider-table small:not(.save-status),.goal-table small{display:block}
 .provider-table p{margin:4px 0;font-size:12px;color:var(--muted)}
 .provider-table p.warning{color:var(--text-sub)}
-.provider-table .account-actions{white-space:normal;text-align:right}
+.provider-table .account-actions{position:relative;padding-top:24px;white-space:normal;text-align:right}
 .provider-group>td{padding:0}
 .account-tools{margin-bottom:16px}
 .account-actions .credit-toggle{margin:0 0 8px;justify-content:flex-end}
@@ -454,7 +456,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .required{border:1px solid var(--danger-text)!important}
 .window-note,.model-error{color:var(--danger-text)}
 .model-error:empty{display:none}
-.save-status{display:inline-flex;align-items:center;gap:4px;margin-left:8px;font-size:11px;color:var(--muted);white-space:nowrap}
+.save-status{position:absolute;top:4px;right:0;display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap}
 .settings-section{position:relative;border:0;border-radius:0;background:none;box-shadow:none;margin:0;padding:24px 0}
 .settings-section::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:var(--line)}
 .settings-section h2{font-size:15px;font-weight:600;margin:0}
@@ -465,7 +467,6 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .settings-section .model-error:empty,.account-actions .model-error:empty{display:none}
 .settings-section .save-status{color:var(--muted);font-size:11px}
 .save-status svg[data-icon=spinner]{animation:log-spin 1s linear infinite}
-.settings-section .toggle-state{font-size:11px;color:var(--muted)}
 .settings-section .icon-btn[aria-pressed=true],.settings-section .icon-btn[aria-pressed=true]:hover,.credit-toggle[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
 #content .save-failed :is(input,select,.model-name,.fast-toggle,[data-credits],[data-judge-enabled]){border:1px solid var(--danger)}
 .account-actions .model-error{font-size:12px;color:var(--danger-text);white-space:normal}
@@ -669,7 +670,7 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 #design-reasoning{margin:0}
 #design-effort-note{white-space:nowrap;font-size:11px;font-weight:500;color:var(--muted)}
 #design-reasoning:focus-visible,#design-model-search:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-#design-fast-state,#design-fast-note,#design-model-note{font-size:11px;color:var(--muted)}
+#design-fast-note,#design-model-note{font-size:11px;color:var(--muted)}
 #design-model-note:empty{display:none}
 #design-send{flex:none;margin-left:auto}
 #design-send[hidden]{display:none}

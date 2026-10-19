@@ -65,10 +65,10 @@ run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,f
 if(!initialOff)await move('/settings/accounts');
 await waitFor(()=>!!section());
 assert.equal(section().querySelector('h2').textContent,'비서');
-assert.equal(button('toggle').getAttribute('aria-pressed'),'false');
+assert.equal(button('toggle').getAttribute('aria-pressed'),'false');assert.equal(section().querySelector('.toggle-state'),null);
 await click('toggle');
 assert.deepEqual(posts().at(-1),{path:'/settings/assistant',method:'POST',body:{enabled:true,mode:'sandbox',folders:[],detect_threshold:0.8}});
-assert.equal(button('toggle').getAttribute('aria-pressed'),'true');
+assert.equal(button('toggle').getAttribute('aria-pressed'),'true');assert.equal(section().querySelector('.toggle-state'),null);
 assert.equal($('assistant-mode').value,'sandbox');assert.equal($('assistant-threshold').value,'0.8');
 assert.match(section().textContent,/명령은 지정 폴더와 원래 Low인 곳에만 쓴다/);
 assert.match(section().textContent,/제한 없음.*승인 규칙/);
@@ -135,7 +135,7 @@ assert.equal(posts().length,count);assert.equal(button('toggle').getAttribute('a
 assert.equal(await settingsFile(),beforeCancel);nav(true);assert.equal(JSON.stringify(run('state.settings.assistant')),stateBeforeCancel);
 button('toggle').click();await flush();$('settings-confirm').querySelector('[data-action="settings-confirm-ok"]').click();await waitFor(()=>button('toggle').getAttribute('aria-pressed')==='false'&&!run('state.writeBusy')&&!$('settings-confirm'));
 assert.deepEqual(posts().at(-1).body,{enabled:false,mode:'sandbox',folders:[],detect_threshold:0.8});
-assert.equal(button('toggle').getAttribute('aria-pressed'),'false');assert.equal($('assistant-rules'),null);
+assert.equal(button('toggle').getAttribute('aria-pressed'),'false');assert.equal(section().querySelector('.toggle-state'),null);assert.equal($('assistant-rules'),null);
 nav(false);assert.equal(run('state.settings.assistant'),null);
 assert.equal((await fetch(new URL('/api/assistant',process.argv[2]))).status,409);
 for(let i=0;i<2;i++){

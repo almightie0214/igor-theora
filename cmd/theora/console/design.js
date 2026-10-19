@@ -24,7 +24,7 @@ function attachments(items) {
 function composer() {
  return `<div class="design-compose"><div id="design-files" class="design-files"></div><textarea id="design-text" rows="3" aria-label="메시지 (32 KiB)"></textarea></div>
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
-<div class="design-model-tools"><button id="design-attach" class="icon-btn" aria-label="파일 첨부">${V.icons.clip}</button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}</button><small id="design-fast-state"></small></div>
+<div class="design-model-tools"><button id="design-attach" class="icon-btn" aria-label="파일 첨부">${V.icons.clip}</button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}</button></div>
 <button id="design-send" class="icon-btn btn-accent" aria-label="보내기 (Ctrl+Enter)" hidden>${V.icons.send}</button>
 <div id="design-model-menu" hidden><input id="design-model-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div>
 <div class="design-delivery-tools"><div id="design-timing" role="group" aria-label="메시지 전달 시점" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">끝나면 보내기</button><button id="design-steer-mode" class="small-label" aria-pressed="false">지금 끼어들기</button></div><button id="design-stop" class="small-label" hidden>생성 정지</button><small id="design-delivery-note" role="status"></small><button id="design-edit-cancel" class="small-label" hidden>수정 닫기</button></div><small id="design-fast-note"></small><small id="design-model-note" role="status"></small>`;
@@ -686,7 +686,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(selected.startsWith(provider+':'))names.add(selected.slice(provider.length+1));
    for(const model of [...names].sort())modelOptions.push({value:provider+':'+model,label:provider+' / '+model});
   }
-  select.value=selected;put(select,`<span>${V.esc(modelOptions.find(o=>o.value===selected)?.label||selected)}</span>${V.icons.down}`);
+  select.value=selected;put(select,`<span>${V.esc(modelOptions.find(o=>o.value===selected)?.label||selected)}</span>`);
   if(!$('design-model-menu').hidden)paintModelList();
   paintEffort();paintContext();
  }
@@ -704,10 +704,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   put($('design-effort-ticks'),(levels.length?levels:[m.effort]).map((e,i)=>`<option value="${i}" label="${V.esc(e)}"></option>`).join(''));
   $('design-effort-note').textContent=range.getAttribute('aria-valuetext');
   const button=$('design-fast'),on=!!fast&&m.service_tier===fast.id;
-  for(const node of [button,$('design-fast-state'),$('design-fast-note')])node.hidden=!fast;
+  for(const node of [button,$('design-fast-note')])node.hidden=!fast;
   button.disabled=!fast;button.setAttribute('aria-pressed',String(on));
   const reason=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
-  button.title=reason;$('design-fast-state').textContent=on?'켜짐':'꺼짐';
+  button.title=reason;
   $('design-fast-note').textContent=reason+(m.service_tier&&m.service_tier!=='default'&&!on?` · 저장 선택 ${m.service_tier}${fast?' (Fast 아님)':''}`:'');
   $('design-model').designModel={...m,context_tokens:m.context_tokens||0};
  }

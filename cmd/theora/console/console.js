@@ -1272,7 +1272,6 @@ function toggleFast(button) {
  if(state.dragging || button.disabled)return;
  button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
  button.closest('.role-entry,.compare-arm').dataset.tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
- if(button.nextElementSibling?.classList.contains('toggle-state'))button.nextElementSibling.textContent=button.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
  if(!button.closest('.compare-arm'))roleChanged(button.closest('.role').dataset.role,Number(button.closest('.role-entry').dataset.index));
 }
 function closeMenus(except=null) {
@@ -1350,8 +1349,6 @@ function entryFast(entry,c,changed=false) {
  if(changed&&!fast)entry.dataset.tier='default';
  button.hidden=button.disabled=!fast;button.dataset.tier=fast?.id||'';
  button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
- const note=button.nextElementSibling;
- if(note?.classList.contains('toggle-state')){note.hidden=!fast;note.textContent=button.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';}
  button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
 }
 function roleEffort(entry,changed=false) {
@@ -1402,7 +1399,7 @@ function syncRoleCards(before=null,saved='') {
   }
   for(const entry of card.querySelectorAll('.role-entry')) {
    const r=selectedModel(entry);
-   entry.querySelector('.model-name strong').innerHTML=V.esc(r.model||'모델 선택')+V.icons.down;
+   entry.querySelector('.model-name strong').textContent=r.model||'모델 선택';
    entry.querySelector('.model-name small').textContent=r.provider;
   }
  }
@@ -2063,9 +2060,11 @@ function saveMark(kind,phase,error='') {
 function paintSaveMarks() {
  for(const node of document.querySelectorAll('[data-save]')) {
   const kind=node.dataset.save, mark=state.saveMarks.get(kind);if(!mark)continue;
-  if(mark.rows&&!mark.rows.has(Number(node.dataset.index))){node.innerHTML='';continue;}
+  if(mark.rows&&!mark.rows.has(Number(node.dataset.index))){node.innerHTML='';node.setAttribute('aria-label','');node.title='';continue;}
   const {phase,error}=mark, box=node.closest(kind.startsWith('role:')?'.role-entry':'.settings-section,.account-actions');
-  node.innerHTML=phase==='pending'?'저장 대기':phase==='saving'?V.icons.spinner+'저장 중':phase==='saved'?V.icons.check+'저장됨':'';
+  const saving=phase==='pending'||phase==='saving',label=saving?'저장 중':phase==='saved'?'저장됨':'';
+  node.innerHTML=saving?V.icons.spinner:phase==='saved'?V.icons.check+'저장됨':'';
+  node.setAttribute('aria-label',label);node.title=label;
   box?.classList.toggle('save-failed',phase==='error');
   const message=box?.querySelector('.model-error');
   if(message)message.innerHTML=V.esc(error)+(error?V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`):'');
@@ -2089,8 +2088,6 @@ document.addEventListener('input',event=>{
 document.addEventListener('click',event=>{
  const input=event.target.closest('[data-credits],[data-judge-enabled]');if(!input)return;
  input.setAttribute('aria-pressed',String(input.getAttribute('aria-pressed')!=='true'));
- const label=input.nextElementSibling;
- if(label?.classList.contains('toggle-state'))label.textContent=input.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
  autosave(input.matches('[data-credits]')?'credits:'+input.dataset.credits:'judge');
 });
 async function post(path,data,form=false) {
@@ -2160,7 +2157,7 @@ function pickCompareModel(option) {
  const arm=option.closest('.compare-arm'), value=option.dataset.pick;
  closeMenus();arm.dataset.model=value;
  const r=selectedModel(arm),button=arm.querySelector('.model-name'),c=entryCapability(arm,state.compareForm.models),select=arm.querySelector('[name=effort]');
- button.innerHTML=V.esc(r.provider+'/'+r.model)+V.icons.down;button.focus();
+ button.textContent=r.provider+'/'+r.model;button.focus();
  const current=select.value||'high',levels=V.modelLevels(c),note=V.effortNote(c,current);
  select.innerHTML=[...new Set([...(levels.length?levels:[current]),...(note?[current]:[])])].map(e=>`<option value="${V.esc(e)}" ${e===current?'selected':''}>${V.esc(e)}${e===current&&note?' · '+note:''}</option>`).join('');
  select.value=current;entryFast(arm,c,true);
