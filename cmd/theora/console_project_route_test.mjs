@@ -11,11 +11,12 @@ const graph=dataURL(await read('console/graph.js'));
 const table=dataURL(await read('console/table.js')),T=await import(table);
 const views=dataURL((await read('console/views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
 const E=await import(dataURL(await read('console/execution.js')));
-// Commands consume their replies; independent targets stay usable during a request.
+// Commands consume their replies; the row that draws a request decides when it stops waiting.
 {
  const original=globalThis.fetch, calls=[], applied=[], replies=[];
  const control={contract:1,available:true,generation:1};
- const task=id=>({project:'A',goal:'g',id,execution_control:control});
+ const row=generation=>({generation});
+ const task=(id,generation=1)=>({project:'A',goal:'g',id,execution_control:{...control,generation}});
  const ui=E.create({get:()=>assert.fail('command re-read its target'),refresh:()=>assert.fail('command refreshed the whole screen'),paint(){},apply:view=>applied.push(view)});
  globalThis.fetch=async(path,options)=>{calls.push(JSON.parse(options.body));return new Promise(resolve=>replies.push(resolve));};
  try {
@@ -27,33 +28,41 @@ const E=await import(dataURL(await read('console/execution.js')));
   const reply=(n,generation,state='stopping',ok=true)=>replies[n]({ok,status:ok?200:409,json:async()=>({project:'A',generation,control:{...control,generation},...(!ok?{error:'generation changed'}:{})})});
   reply(0,2);await first;
   assert.equal(applied.length,0,'reply must acknowledge only; rows belong to SSE');
-  assert.equal(ui.decorate(task('a')).execution_busy,false,'stop waits for actual shutdown');
+  assert.equal(ui.decorate(task('a')).execution_busy,true,'a row older than the reply still waits');
+  const older={project:'A',goal:'g',id:'a',execution:row(1)}, same={project:'A',goal:'g',id:'a',execution:row(2)}, newer={project:'A',goal:'g',id:'a',execution:row(3)};
+  assert.equal(ui.decorate(same).execution_busy,false,'the row that reached the reply is done');
+  assert.equal(ui.decorate(newer).execution_busy,false);
+  assert.equal(ui.decorate(older).execution_busy,true,'a later stale row reused another row judgement');
+  assert.equal(ui.decorate(same).execution_busy,false);
+  assert.equal(ui.decorate(task('a')).execution_busy,true,'the control generation is the row generation when the row has none');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,2);assert.equal(calls[1].expected_generation,2,'queued click used an obsolete generation');
   reply(1,3,'waiting');await second;
   assert.equal(applied.length,0);assert.equal(ui.decorate(task('b')).execution_error,'');
-  const third=ui.command({...task('a'),execution_control:{...control,generation:3}},'start');
+  const third=ui.command(task('a',2),'start');
   await new Promise(resolve=>setImmediate(resolve));reply(2,4,'waiting',false);await third;
   assert.equal(applied.length,0,'conflict reply changed rows');
   assert.equal(ui.decorate(task('a')).execution_error,'generation changed');
-  const late=ui.command({...task('a'),execution_control:{...control,generation:4}},'stop');
+  assert.equal(ui.decorate(task('a',2)).execution_busy,false,'an error reply releases the request immediately');
+  const late=ui.command(task('a',4),'stop');
   await new Promise(resolve=>setImmediate(resolve));ui.accept('A',{...control,generation:6});reply(3,5);await late;
   assert.equal(applied.length,0,'late command overwrote a newer server observation');
-  const stopping=ui.command({...task('a'),execution_control:{...control,generation:6}},'stop');
+  assert.equal(ui.decorate(task('a',4)).execution_busy,true,'late reply kept the older row waiting');
+  const stopping=ui.command(task('a',6),'stop');
   await new Promise(resolve=>setImmediate(resolve));
-  ui.observe({project:'A',execution:{...control,generation:7},tasks:[{...task('a'),status:'paused',execution:{state:'paused',stopping:false}}]});reply(4,7);await stopping;
+  ui.observe({project:'A',execution:{...control,generation:7},tasks:[{...task('a',6),status:'paused',execution:{state:'paused',stopping:false}}]});reply(4,7);await stopping;
   assert.equal(applied.length,0,'delayed stop reply overwrote streamed completion');
-  const partial=ui.command({...task('a'),execution_control:{...control,generation:7}},'stop');
+  const partial=ui.command(task('a',7),'stop');
   await new Promise(resolve=>setImmediate(resolve));
   ui.observe({project:'A',execution:{...control,generation:8},tasks:[{...task('b'),status:'paused',execution:{state:'paused',stopping:false}}]});reply(5,8);await partial;
   assert.equal(applied.length,0,'reply must not apply Task rows');
-  assert.equal(ui.decorate(task('a')).execution_error,'','accepted command was reported as an error');
-  const next=ui.command({...task('b'),execution_control:{...control,generation:7}},'start');
+  assert.equal(ui.decorate(task('a',7)).execution_error,'','accepted command was reported as an error');
+  const next=ui.command(task('b',7),'start');
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(calls.length,7,'an enabled target with an older cached control dropped its click');
   assert.equal(calls[6].expected_generation,8);reply(6,9,'waiting');await next;
  } finally {globalThis.fetch=original;}
- console.log('PASS execution commands: independent targets, ordered generations, reply state, conflicts and stale replies without follow-up reads or stop polling');
+ console.log('PASS execution commands: independent targets, ordered generations, per-row waiting until the reply generation, immediate error release, conflicts and stale replies without follow-up reads or stop polling');
 }
 const shipped=await import(views), graphWork=new Set();
 const V={...shipped,boardGraph:(...args)=>{
@@ -657,6 +666,59 @@ async function checkDoneViews() {
  $('close-detail').onclick();assert.equal(detail.closed,true,'closed detail retained its engine connection');
  for(const key of Object.keys(foreign))delete foreign[key];Object.assign(foreign,prior);executionControls={};
  console.log('PASS foreign execution SSE: completion from engine event; only visible sources/detail subscribed; hidden, source navigation and detail close release connections');
+ // A clicked Task button keeps its place and label until the row that draws it reaches the reply.
+ rows[0].execution={selected:false,active:false,stopping:false,state:'unselected',generation:2};
+ executionControls.A={contract:1,available:true,generation:2,auto_start:false};
+ await move('/tasks?project=A&view=status');await flush();
+ const originalFetch=globalThis.fetch;let releaseReply,replyBody=null,sentPath='';
+ globalThis.fetch=async(path)=>{sentPath=path;await new Promise(resolve=>{releaseReply=resolve;});return {ok:true,status:200,json:async()=>structuredClone(replyBody)};};
+ const waitingTask=()=>{
+  const cell=$('#board tr[data-task="A/g/t"] .task-execution');
+  assert.ok(cell,'missing Task button cell');assert.equal(cell.querySelector('small'),null,'a waiting button pushed its neighbours');
+  const b=cell.querySelector('[data-action="task-execution"]');
+  assert.equal(b.dataset.executionAction,'start','the button left its clicked action while waiting');
+  assert.equal(b.dataset.icon,'spinner');assert.ok(b.querySelector('svg[data-icon="spinner"]'));
+  assert.ok(b.hasAttribute('disabled'));assert.equal(b.getAttribute('aria-busy'),'true');
+  assert.equal(b.getAttribute('aria-label').split(' · ').at(-1),'시작 요청 중…');
+ };
+ try {
+  assert.equal($('#board tr[data-task="A/g/t"] [data-action="task-execution"]').dataset.executionAction,'start');
+  $('#board tr[data-task="A/g/t"] [data-action="task-execution"]').click();await flush();
+  assert.equal(new URL(sentPath,'http://fixture.invalid').pathname,'/execution');
+  waitingTask();
+  replyBody={project:'A',generation:3,control:{contract:1,generation:3,available:true}};
+  releaseReply();await flush();
+  waitingTask();
+  const stale=[{...rows[0],execution:{selected:false,active:false,stopping:false,state:'unselected',generation:2}}];
+  run('screenRows('+JSON.stringify({project:'A',execution:{contract:1,available:true,generation:3,auto_start:false},counts:counts(),tasks:stale,goal_tasks:stale})+')');await flush();
+  waitingTask();
+  const reached=[{...rows[0],execution:{selected:true,active:false,stopping:false,state:'waiting',generation:3}}];
+  run('screenRows('+JSON.stringify({project:'A',execution:{contract:1,available:true,generation:3,auto_start:false},counts:counts(),tasks:reached,goal_tasks:reached})+')');await flush();
+  const selected=$('#board tr[data-task="A/g/t"] [data-action="task-execution"]');
+  assert.equal(selected.dataset.executionAction,'stop');assert.equal(selected.hasAttribute('disabled'),false);assert.equal(selected.getAttribute('aria-busy'),null);
+ } finally {globalThis.fetch=originalFetch;}
+ // The labelled form keeps the clicked label; the accessible name says the request is in flight.
+ const labelRoot=document.createElement('div');
+ labelRoot.innerHTML=V.taskExecution({...rows[0],execution_control:{...executionControls.A},execution_busy:true,execution_pending:'stop'});
+ const labelled=labelRoot.querySelector('[data-action="task-execution"]');
+ assert.equal(labelled.textContent,'일시정지');assert.equal(labelled.getAttribute('data-app-label'),'일시정지');
+ assert.equal(labelled.getAttribute('aria-label').split(' · ').at(-1),'일시정지 요청 중…');
+ assert.equal(labelRoot.querySelector('small'),null);
+ // Goal/project pairs keep their original text too, and only the clicked action is busy.
+ const bulk={execution_control:{contract:1,available:true,generation:3,auto_start:false},execution_scope:'goal',execution_key:'A/g/@goal',execution_name:'Alpha · G-1',execution_busy:true,execution_pending:'stop'};
+ for(const [auto,compact] of [[false,false],[false,true]]) {
+  labelRoot.innerHTML=V.bulkExecution(bulk,auto,compact);
+  for(const [action,text] of [['start','전체 시작'],['stop','전체 일시정지']]) {
+   const b=labelRoot.querySelector(`[data-execution-action="${action}"]`);
+   assert.equal(b.getAttribute('data-app-label'),text,'a bulk request replaced its label');
+   if(compact){assert.equal(b.textContent,'');assert.equal(b.dataset.icon,action==='stop'?'spinner':'playall');}
+   else assert.equal(b.textContent,text);
+   if(action==='stop'){assert.equal(b.getAttribute('aria-busy'),'true');assert.equal(b.getAttribute('aria-label').split(' · ').at(-1),'전체 일시정지 요청 중…');}
+   else assert.equal(b.getAttribute('aria-busy'),null);
+  }
+ }
+ delete rows[0].execution;executionControls={};
+ console.log('PASS Task button waiting: clicked action, disabled, aria-busy and spinner with no side note before and after the reply, stop once the row reaches it; the label form keeps its text and names the request');
  boot('http://fixture.invalid/tasks');await flush();
 }
 // Reuse only the isolated DOM/API setup for the graph contract scenarios.
