@@ -47,6 +47,7 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 
 ## 2. Goal 작성 체크리스트 (등록 전)
 
+- 완료 조건 테스트는 DESIGN §3.3 필요한 테스트 기준을 따르고, 새 외부 약속의 새 계약을 막지 않는다.
 - **필수 테스트·식별자 이름**이 `core/policy/source_test.go`의 금지어(recover, resume, settle, receipt, fence, proof, replay, quarantine, preserved, legacy, compat, v1, v2, manager, helper, util, common)를 포함하지 않는다.
 - **변경 허용 경로**는 Task의 `allowed`에 목록으로 적는다. 설계 파일의 Task 단락이 같은 목록을 적는다. 동작을 바꾸는 Task의 allowed·touches에 그 DESIGN 장을 넣는다. 실제로 필요한 파일을 다 넣는다: 인터페이스·필드가 다른 파일(`types.go` 등)에 있으면 그 파일, exit code 매핑이 `main.go`에 있으면 그 파일, import 방향이 바뀌면 DESIGN §2.2와 `core/policy` 허용 목록. 계약 변경으로 깨질 기존 테스트의 준비 부분과 같은 디렉터리의 원인 수정·딸린 선언은 DESIGN §3.5가 덮으므로 미리 나열하지 않는다.
 - **DESIGN을 먼저 고치는 경우** 그 문장을 테스트가 파싱하면(§5 schema, §11 config JSON) base가 빨개진다. 문서 변경을 그 코드를 고치는 Task의 허용 경로에 넣거나, 그 Task를 다른 Task의 `deps` 첫머리에 둔다.

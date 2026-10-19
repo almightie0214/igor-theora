@@ -12,65 +12,39 @@ import (
 	"unicode/utf8"
 )
 
-func TestTestLineCeiling(t *testing.T) {
-	t.Run("repository", func(t *testing.T) {
-		root := filepath.Join("..", "..")
-		if err := checkTestLines(root, testLineCeilings()); err != nil {
-			t.Fatal(err)
-		}
-		tests, production, err := MeasureTests(root)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var testTotal, productionTotal int
-		for _, count := range tests {
-			testTotal += count
-		}
-		for _, count := range production {
-			productionTotal += count
-		}
-		t.Logf("test token lines=%d production token lines=%d", testTotal, productionTotal)
-		if testTotal > productionTotal {
-			t.Fatalf("tests %d exceed production %d", testTotal, productionTotal)
-		}
-	})
-	for _, tc := range []struct {
-		name     string
-		ceilings map[string]int
-		want     string
+func TestContractList(t *testing.T) {
+	const source = "package p\nimport \"testing\"\nfunc TestAlpha(t *testing.T) {}\n"
+	const list = "## core/p\n- Alpha — promise — DESIGN §3.3\n"
+	cases := []struct {
+		name, source, list, want string
 	}{
-		{"equal", map[string]int{"core/p": 4, "cmd/other": 2}, ""},
-		{"below", map[string]int{"core/p": 5, "cmd/other": 3}, ""},
-		{"package_over", map[string]int{"core/p": 3, "cmd/other": 100}, "core/p: 4 test token lines > 3"},
-		{"total_over", map[string]int{"core/p": 3, "cmd/other": 2}, "test token lines >"},
-		{"unlisted", map[string]int{"core/p": 100}, "cmd/other: 2 test token lines > 0"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			root := fixtureRoot(t, map[string]string{
-				"core/p/a_test.go":    "// comment\npackage p\n\nconst Text = `first\n\nlast`\n",
-				"cmd/other/a_test.go": sourceLines(2),
-				"core/p/a.go":         sourceLines(100),
-				"core/only/a.go":      sourceLines(10),
-				"cmd/other/a.go":      sourceLines(20),
-				"outside/a_test.go":   sourceLines(100),
-			})
-			tests, production, err := MeasureTests(root)
-			if err != nil || !reflect.DeepEqual(tests, map[string]int{"core/p": 4, "cmd/other": 2}) ||
-				!reflect.DeepEqual(production, map[string]int{"core/p": 100, "core/only": 10, "cmd/other": 20}) {
-				t.Fatalf("tests=%v production=%v err=%v", tests, production, err)
-			}
-			err = checkTestLines(root, tc.ceilings)
-			if (tc.want == "" && err != nil) || (tc.want != "" && (err == nil || !strings.Contains(err.Error(), tc.want))) {
-				t.Fatalf("got %v; want %q", err, tc.want)
-			}
-		})
+		{"matching", source, list, ""},
+		{"unlisted test", source, "## core/p\n", "core/p/Alpha: test without contract"},
+		{"missing test", "package p\n", list, "core/p/Alpha: contract without test"},
+		{"other directory", source, "## cmd/p\n- Alpha — promise\n", "core/p/Alpha: test without contract"},
+		{"ignored declarations", source +
+			"func TestMain(t *testing.T) {}\n" +
+			"type suite struct{}\nfunc (suite) TestMethod(t *testing.T) {}\n" +
+			"func TestBench(b *testing.B) {}\n" +
+			"func TestPair(a, b *testing.T) {}\nfunc TestValue(t testing.T) {}\n" +
+			"func TestEmpty() {}\nvar TestVariable = func(t *testing.T) {}\n", list, ""},
+		{"after noncontracts", source, list + "## 계약이 아닌 것\n## core/p\n- Extra — ignored\n", ""},
+		{"invalid source", "package", list, "expected"},
 	}
-	t.Run("invalid_source", func(t *testing.T) {
-		root := fixtureRoot(t, map[string]string{"cmd/other/a_test.go": "package"})
-		if err := checkTestLines(root, testLineCeilings()); err == nil {
-			t.Fatal("accepted invalid Go source")
-		}
-	})
+	var inputs []policyCase
+	for _, tc := range cases {
+		inputs = append(inputs, policyCase{tc.name, map[string]string{
+			"core/p/a_test.go":   tc.source,
+			"core/p/a.go":        "package p\nimport \"testing\"\nfunc TestProduction(t *testing.T) {}\n",
+			"outside/a_test.go":  source,
+			"docs/core/TESTS.md": tc.list,
+		}, tc.want})
+	}
+	inputs = append(inputs,
+		policyCase{"cmd directory", map[string]string{"cmd/p/a_test.go": source, "docs/core/TESTS.md": "## cmd/p\n- Alpha — promise\n"}, ""},
+		policyCase{"missing list", map[string]string{"core/p/a_test.go": source}, "TESTS.md"},
+	)
+	runCases(t, checkContractList, inputs)
 }
 
 func TestExecAllowedFiles(t *testing.T) {

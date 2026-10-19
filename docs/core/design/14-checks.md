@@ -4,7 +4,7 @@ DESIGN과 코드는 일치해야 한다. 동작을 바꾸는 Task는 해당 장�
 
 ### 14.1 계약과 검사 경계
 
-테스트 작성 규칙(계약 단위·세 층·프로세스 예외·ratchet)은 §3.3, 구조·예산·기계 정책은 §3.1·§3.4가 정본이다. 보호하는 외부 관찰 약속과 절 번호는 [TESTS.md](../TESTS.md), 테스트 줄 상한과 프로세스 실행 허용 파일 목록은 `core/policy/tests_test.go`에서 확인한다. 여기서는 그 규칙에 따른 fixture·콘솔·리뷰·운영 확인 경계를 설명한다.
+테스트 작성 규칙(계약 단위·세 층·프로세스 예외·필요한 테스트 기준)은 §3.3, 구조·예산·기계 정책은 §3.1·§3.4가 정본이다. 보호하는 외부 관찰 약속과 절 번호는 [TESTS.md](../TESTS.md), 계약 목록 대응 검사와 프로세스 실행 허용 파일 목록은 `core/policy/tests_test.go`에서 확인한다. 여기서는 그 규칙에 따른 fixture·콘솔·리뷰·운영 확인 경계를 설명한다.
 
 엔진의 일반 fixture는 [fixture_test.go](../../../core/engine/fixture_test.go)의 기록형 가짜 Git과 in-process gate를 사용하고 tick을 직접 부른다. `until`은 tick 뒤 조건을 보고, 아직 아니면 `Deps.AfterWake`의 채널 신호를 기다린다. `waitJobs`는 active job 종료 채널과 background job을 join한다. 시작·스트림 진입/해제·취소·종료를 채널로 동기화하고 주기 폴링·sleep·벽시계의 ‘일어나면 안 됨’ 창을 두지 않는다. 모든 대기는 `t.Deadline()`에서 만든 context 하나를 공유한다. `go test` 기본 timeout은 10분이고 `-timeout=0`이면 deadline이 없으므로 신호 없는 실패를 끊을 시간도 없다. 시간 경계의 제품 동작은 주입한 가짜 시계를 전진시켜 검사한다. 부하로 느린 실행과 신호가 오지 않는 실패를 임의의 짧은 대기 창으로 섞지 않으며, flake를 단언 약화로 숨기지 않는다.
 

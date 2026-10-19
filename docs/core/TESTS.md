@@ -6,7 +6,7 @@
 
 패키지별로 `계약 이름 — 한 문장 — DESIGN §n`을 적고 `Test<계약 이름>` top-level 테스트 하나로 검사한다. 입력 변형은 그 테스트 안의 표 한 줄이다. 이 목록에 없는 테스트는 보호 대상이 아니며 그 삭제는 범위 위반이 아니다. 목록의 계약을 검사하는 테스트의 삭제·개명은 Task가 명시적으로 요구할 때만 허용한다.
 
-DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·provider의 엔진·명령 계약, 지정 다섯 파일의 실제 실행 스모크)을 따른다. 테스트 토큰 줄 상한과 `os/exec` 허용 파일 목록은 `core/policy/tests_test.go`가 고정한다. 정리 Task는 자기 패키지 상한·목록을 측정값으로 내린다. 상한 증가는 같은 diff의 계약 추가와 그 이름의 테스트를 리뷰가 확인할 때만 허용한다. 허용 목록은 기존 항목을 삭제하거나 같은 패키지의 지정 최종 파일로 교체만 하며 다섯 파일 밖으로 늘리지 않는다.
+DESIGN §3.3의 세 층(순수 로직 표 테스트, 가짜 Git·실행기·provider의 엔진·명령 계약, 지정 다섯 파일의 실제 실행 스모크)을 따른다. 테스트 필요 기준은 DESIGN §3.3, 이 목록과 최상위 Test 이름의 대응은 `TestContractList`가 검사한다. `os/exec` 허용 파일 목록은 `core/policy/tests_test.go`가 고정한다. 허용 목록은 기존 항목을 삭제하거나 같은 패키지의 지정 최종 파일로 교체만 하며 다섯 파일 밖으로 늘리지 않는다.
 
 이 목록은 현재 약속을 정한 것이지 기존 테스트가 이미 1:1로 바뀌었다는 보고가 아니다. 후속 정리 Task가 같은 이름의 테스트로 묶으며 이 Task에서는 테스트·제품 코드를 바꾸지 않는다. 같은 계약의 성공·거부·취소·재기동·경계 입력은 한 테스트의 표에 둔다. 여러 패키지에 비슷한 이름이 있어도 생산자 저장 계약, 소비자 동작 계약, 명령의 외부 응답은 서로 다른 경계다.
 
@@ -164,7 +164,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/policy
 
-- TestLineCeiling — `core/**`·`cmd/**`의 테스트 토큰 줄은 패키지별·합계 상한 이하이고 같은 범위 제품 줄과 별도로 측정된다. — DESIGN §3.3·§3.4(8번)
+- ContractList — core/**·cmd/**의 디렉터리별 최상위 Test 이름과 TESTS.md 그 디렉터리 절의 계약 이름은 서로 같은 집합이다. — DESIGN §3.3·§3.4
 - ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import한다. — DESIGN §3.3·§3.4(9번)
 - RepositoryPolicy — 실제 저장소는 코드·표·패키지 예산, import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지킨다. — DESIGN §2.2·§3.4
 - BudgetMeasurement — 저장소 예산은 지정 범위의 Go 토큰 줄·패키지·테이블을 재고 잘못된 예산 입력이나 측정 실패를 성공으로 숨기지 않는다. — DESIGN §3.1·§3.4
@@ -303,7 +303,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 | core/gate | Affected, Budget, Cancel, Environment, Exit, Gate, Inherited, Invalid, Is, Label, Output, Run, Stops, Successful, Timeout | 명령·영향 범위·환경·출력·process 종료의 입력 변형이므로 GateCommands·GateAffected·GateProcess·GateOutput·GateEnvironment로 통합한다. |
 | core/gitops | Advance, Base, Build, Capture, Cas, Commit, Detached, Diff, Drop, Execute, Failed, Fast, File, First, Forbidden, Git, Goal, Hooks, Hosting, Inspect, Interrupted, Is, Latest, Maestro, Merge, No, Open, Prepare, Push, Release, Remove, Repo, Salvage, Staged, Submit, Sync, Upstream, With, Worktree | 명령·소유·병합·게시·안전 입력의 변형이므로 위 스모크 여덟 계약과 GitSafety·GitConcurrency·HostingCommands로 묶으며 옛 release 전용 worktree도 별도 기능 계약이 아니다. |
 | core/graph | Attempt, Close, Execution, Goal, Isolated, Live, Next, Parse, Ready, Review, Startable, Suggest, Summary, Touch, Touches, Up, Validate, With | 전이표·후보·형식·그래프의 입력 변형이므로 GoalSpec·TaskTransitions·TaskReadiness·GoalStatus·ExecutionSelection·GoalReviewTask·SuggestedTouches로 통합한다. |
-| core/policy | Exec, Harness, Lessons, MCP, Measure, Policy, Read, Test | 검사 구현의 개별 항목·오류 경계이므로 TestLineCeiling·ExecAllowedFiles·RepositoryPolicy·BudgetMeasurement·ContractSeparation·LessonsFormat로 통합한다. |
+| core/policy | Exec, Harness, Lessons, MCP, Measure, Policy, Read, Test | 검사 구현의 개별 항목·오류 경계이므로 ContractList·ExecAllowedFiles·RepositoryPolicy·BudgetMeasurement·ContractSeparation·LessonsFormat로 통합한다. |
 | core/store | Accept, Add, Apply, Approve, Assistant, Attempt, Brief, Budget, Canceled, Compact, Compare, Console, Consult, Cross, Design, Edge, Events, Execution, Failure, Finish, Foreign, Goal, Grant, Graph, Handed, Issue, Judge, Latest, Line, Maestro, Missing, Open, Pending, Read, Record, Replace, Request, Retro, Run, Runs, Schema, Screen, Seq, Set, Stage, Start, Status, Store, Task, Telegram, Tell, Tool, Unpublished, Usage, Watch | 테이블·메서드·이전 schema·SQL 실패마다 별도 테스트를 두지 않고 위 저장 경계 계약에 성공·rollback·동시 writer·취소·재open을 표 입력으로 둔다. |
 | cmd/affected | Affected | 영향 계산의 파일·문서·역 import·실패 입력이므로 AffectedPackages로 통합한다. |
 | cmd/gatetest | Gate | 실행 그룹·인자·실패·취소의 변형이므로 GateTestExecution으로 통합한다. |
