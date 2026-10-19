@@ -21,8 +21,13 @@ func addAssistantKind(db *sql.DB) error {
 	return nil
 }
 
-// AssistantChat serializes lookup and creation across engine and UI connections.
+// AssistantChat reads an existing chat without writing and serializes creation
+// across engine and UI connections.
 func (s *Store) AssistantChat(ctx context.Context, at time.Time) (id int64, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='assistant' ORDER BY id LIMIT 1`).Scan(&id)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return id, err
+	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err

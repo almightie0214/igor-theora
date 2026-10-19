@@ -24,7 +24,7 @@ func testLineCeilings() map[string]int {
 		"core/gitops":        1284,
 		"core/graph":         835,
 		"core/policy":        1048,
-		"core/store":         6214,
+		"core/store":         6298,
 	}
 }
 
