@@ -103,7 +103,7 @@ brief — 왜: 비서에 사용자가 정한 이름과 사진을 주고 MCP·비
 - 끄기 확인 문구가 §0과 같다.
 - 영향을 받는 기존 계약(`console_assistant_settings_test.mjs`, `console_mcp_test.mjs`, `console_account_table_test.mjs` 등)을 맞춘다. 문자열 소스 검사만으로 DOM 동작 검증을 대신하지 않는다.
 - 검사는 `docs/core/TESTS.md`의 기존 계약 테스트 안에 넣는다. cmd/theora 테스트 상한을 넘으면 먼저 같은 동작을 중복 검사하는 기존 줄을 줄이고, 그래도 넘으면 DESIGN §3.3대로 TESTS.md 계약 `AssistantSettingsView — 비서 설정 탭은 사용자 말로 그리고 이름·사진을 nav·비서 화면에 쓴다 — DESIGN §18.9`와 그 이름의 테스트를 더하고 상한을 측정값으로 올린다.
-- 1440×900·390×844, light/dark에서 비서 탭이 잘리지 않음을 실제 렌더링으로 확인한다.
+- 화면 크기·light/dark 렌더링은 gate·구현 완료 조건이 아니다(사용자 2026-10-17: UI 모양은 테스트하지 않는다). 착륙 뒤 운영 세션이 브라우저로 1440×900·390×844, light/dark에서 비서·MCP 탭을 본다(미실행, 운영자 담당). 구현자는 렌더링 완료를 주장하지 않는다.
 
 변경 허용 경로:
 - `cmd/theora/console/console.js`
@@ -118,6 +118,7 @@ brief — 왜: 비서에 사용자가 정한 이름과 사진을 주고 MCP·비
 - `cmd/theora/console_mcp_contract_test.go`
 - `cmd/theora/console_account_table_test.mjs`
 - `cmd/theora/console_project_route_test.mjs`
+- `cmd/theora/console_engine_menu_test.mjs`
 - `core/policy/tests_test.go`
 - `docs/core/TESTS.md`
 - `docs/core/design/18-console.md`
