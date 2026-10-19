@@ -214,20 +214,20 @@ func (c *consoleControl) configuration(ctx context.Context, path string, data []
 
 func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
-		Revision string          `json:"revision"`
-		Roles    json.RawMessage `json:"roles"`
+		Role    string        `json:"role"`
+		Before  []config.Role `json:"before"`
+		Entries []config.Role `json:"entries"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	roles, err := consoleArrayRoles(input.Roles)
-	if err != nil {
+	if input.Before == nil || input.Entries == nil {
+		return nil, 400, errors.New("before and entries must be arrays")
+	}
+	if err := c.roleWindows(ctx, input.Role, input.Entries); err != nil {
 		return nil, 400, err
 	}
-	if err := c.roleWindows(ctx, roles); err != nil {
-		return nil, 400, err
-	}
-	revision, err := config.SaveRoles(filepath.Join(c.project, ".theora", "config", "theora.json"), roles, input.Revision)
+	_, err := config.SaveRole(filepath.Join(c.project, ".theora", "config", "theora.json"), input.Role, input.Before, input.Entries)
 	code := 200
 	if err != nil {
 		code = 400
@@ -239,10 +239,15 @@ func (c *consoleControl) roles(ctx context.Context, data []byte) (consoleRow, in
 	if errors.As(err, &pathErr) {
 		code = 500
 	}
-	if code == 200 {
-		connectProjectWake(c.project, c.wake)
+	if code != 200 {
+		return nil, code, err
 	}
-	return consoleRow{"revision": revision}, code, err
+	connectProjectWake(c.project, c.wake)
+	settings, err := consoleSettings(c.project)
+	if err != nil {
+		return nil, 500, err
+	}
+	return consoleRow{"revision": settings["revision"], "roles": settings["roles"], "roles_inherited": settings["roles_inherited"]}, code, nil
 }
 
 func (c *consoleControl) limits(data []byte) (consoleRow, int, error) {

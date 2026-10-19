@@ -1160,7 +1160,6 @@ async function view(serial,redraw=false) {
 function applySettingsDrafts(data) {
  for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
  for(const [kind,payload] of state.saveDrafts){
-  if(kind==='roles')data.roles=payload.roles;
   if(kind==='models')data.models_shown=payload.shown;
   if(kind==='retro')Object.assign(data.retro,payload.retro);
   if(kind==='limits')data.limits={max_parallel_tasks:payload.max_parallel_tasks};
@@ -1172,16 +1171,16 @@ function applySettingsDrafts(data) {
  }
 }
 function paintSettings(data) {
- $('content').innerHTML=V.settings(data,route.split('/')[2]||'accounts');
- paintSaveMarks();
+ const roles={...data.roles};
+ for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
+ $('content').innerHTML=V.settings({...data,roles},route.split('/')[2]||'accounts');
  accountQuotas();
- const draft=state.saveDrafts.get('roles')?.roles;
  for(const card of document.querySelectorAll('.role')){
-  const name=card.dataset.role,parent=data.roles_inherited?.[name];
-  if(draft&&parent&&JSON.stringify(draft[name])!==JSON.stringify(draft[parent]))card.dataset.edited='true';
+  const name=card.dataset.role;
+  if(state.saveDrafts.has('role:'+name))card.dataset.edited='true';
   bindRoleEntries(card);
  }
- if(draft)syncRoleCards();
+ syncRoleCards();paintSaveMarks();
  loadSettingsModels();
  loadBudget();
  loadMCP();
@@ -1255,7 +1254,7 @@ function selectedModel(entry) {
 }
 function bindRoleEntries(card) {
  for(const entry of card.querySelectorAll('.role-entry')) {
-  entry.querySelector('[name=context_tokens]').onchange=()=>roleChanged(card);
+  entry.querySelector('[name=context_tokens]').onchange=()=>roleChanged(card.dataset.role,Number(entry.dataset.index));
   roleEffort(entry);markWindow(entry);
  }
 }
@@ -1267,14 +1266,14 @@ function pickModel(option) {
  if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}
  card.dataset.off='false';entry.dataset.model=value;
  entry.querySelector('[name=context_tokens]').value=0;entry.querySelector('.window-field').hidden=true;
- roleEffort(entry,true);roleChanged(card);
+ roleEffort(entry,true);roleChanged(card.dataset.role,Number(entry.dataset.index));
 }
 function toggleFast(button) {
  if(state.dragging || button.disabled)return;
  button.setAttribute('aria-pressed',String(button.getAttribute('aria-pressed')!=='true'));
  button.closest('.role-entry,.compare-arm').dataset.tier=button.getAttribute('aria-pressed')==='true'?button.dataset.tier:'default';
  if(button.nextElementSibling?.classList.contains('toggle-state'))button.nextElementSibling.textContent=button.getAttribute('aria-pressed')==='true'?'켜짐':'꺼짐';
- if(!button.closest('.compare-arm'))roleChanged(button.closest('.role'));
+ if(!button.closest('.compare-arm'))roleChanged(button.closest('.role').dataset.role,Number(button.closest('.role-entry').dataset.index));
 }
 function closeMenus(except=null) {
  for(const menu of document.querySelectorAll('.model-menu,.shown-menu'))if(menu!==except && !menu.hidden){menu.hidden=true;menu.previousElementSibling.setAttribute('aria-expanded','false');}
@@ -1323,7 +1322,7 @@ function offRole(card) {
  if(state.dragging)finishDrag(true);
  card.dataset.off='true';
  card.querySelector('.role-entries').innerHTML=V.roleEntry(card.dataset.role,{provider:'',model:'',effort:'high'},0,1,state.settings.models,state.quotas,state.settings.models_shown);
- bindRoleEntries(card);roleChanged(card);
+ bindRoleEntries(card);roleChanged(card.dataset.role);
 }
 function roleBadges() {
  for(const entry of document.querySelectorAll('.role-entry'))entry.querySelector('.entry-state').innerHTML=V.roleEntryBadge(state.quotas,selectedModel(entry).provider);
@@ -1339,8 +1338,8 @@ function editRole(action,button) {
  if((action==='role-up'||action==='role-down') && next>=0 && next<entries.length)[entries[index],entries[next]]=[entries[next],entries[index]];
  card.querySelector('.role-entries').innerHTML=entries.map((r,i)=>V.roleEntry(name,r,i,entries.length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(readRoles()))).join('');
  bindRoleEntries(card);
- if(action==='role-add'){openMenu(card.querySelector('.role-entry:last-child .model-name'));return;}
- roleChanged(card);
+ if(action==='role-add'){roleChanged(name);openMenu(card.querySelector('.role-entry:last-child .model-name'));return;}
+ roleChanged(card.dataset.role);
 }
 function entryCapability(entry,models=state.settings.savedModels) {
  const r=selectedModel(entry);
@@ -1363,7 +1362,7 @@ function roleEffort(entry,changed=false) {
  range.oninput=()=>{if(range.disabled)return;range.dataset.current=levels[range.value];paint();};
  range.onkeydown=event=>{if(range.disabled||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();range.value=Math.max(0,Math.min(levels.length-1,Number(range.value)+(event.key==='ArrowRight'?1:-1)));range.oninput();range.onchange();};
  paint();
- range.onchange=()=>roleChanged(entry.closest('.role'));
+ range.onchange=()=>roleChanged(entry.closest('.role').dataset.role,Number(entry.dataset.index));
  entryFast(entry,c,changed);
 }
 function roleModelChoices(entry) {
@@ -1381,18 +1380,26 @@ function markWindow(entry) {
  entry.querySelector('.window-note').hidden=!unknown;
  return !unknown && (input.validity.valid || !value);
 }
-function roleChanged(card) {
+function roleChanged(name,index) {
+ const card=document.querySelector(`[data-role=${name}]`),kind='role:'+name,prior=state.saveDrafts.has(kind)?state.saveMarks.get(kind)?.rows:undefined;
  card.dataset.edited='true';
- if(state.dragging){autosave('roles');return;}
- syncRoleCards();fillModelChoices();autosave('roles');
+ const rows=index===undefined||prior===null?null:new Set([...(prior||[]),index]);
+ state.saveMarks.set(kind,{rows});
+ if(!state.dragging){syncRoleCards();fillModelChoices();}
+ autosave(kind);
 }
-function syncRoleCards() {
- const roles=readRoles();
+function syncRoleCards(accepted=false,saved='') {
+ const roles=accepted?state.settings.roles:readRoles();
  for(const card of document.querySelectorAll('.role')) {
   const name=card.dataset.role, parent=state.settings.roles_inherited?.[name];
+  if(accepted&&!state.saveDrafts.has('role:'+name))card.dataset.edited='false';
   const follows=parent && card.dataset.edited!=='true';
   card.querySelector('.role-inherited').textContent=follows?V.roleName(parent)+' 설정을 따름':'';
-  if(follows){card.querySelector('.role-entries').innerHTML=roles[name].map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');bindRoleEntries(card);}
+  if((follows||accepted)&&name!==saved&&!state.saveDrafts.has('role:'+name)){
+   card.dataset.off=String(V.offRoles.includes(name)&&!roles[name].length);
+   card.querySelector('.role-entries').innerHTML=(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');
+   bindRoleEntries(card);
+  }
   for(const entry of card.querySelectorAll('.role-entry')) {
    const r=selectedModel(entry);
    entry.querySelector('.model-name strong').innerHTML=V.esc(r.model||'모델 선택')+V.icons.down;
@@ -1491,11 +1498,11 @@ function roleDropped(d,changed,discard) {
  if(changed) {
   card.dataset.edited='true';
   numberRoleEntries(card);
-  roleChanged(card);
+  roleChanged(card.dataset.role);
  }
  if(discard)return;
  if(state.modelsPaint){state.modelsPaint=false;fillModelChoices();}
- if(state.saveQueue.size){syncRoleCards();autosave('roles');}
+ if(state.saveQueue.size){syncRoleCards();clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
 }
 // The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
 // Saves run one at a time and only the latest order per provider is sent, so a quick second move cannot be overtaken.
@@ -1941,12 +1948,12 @@ function readRoles() {
  for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
  for(const name of ['maestro','briefer']) {
   const parent=state.settings.roles_inherited?.[name], card=document.querySelector(`[data-role=${name}]`);
-  if(parent && card?.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
+  if(parent && card && card.dataset.edited!=='true')roles[name]=roles[parent].map(r=>({...r}));
  }
  return roles;
 }
 function settingsPayload(kind) {
- if(kind==='roles')return {roles:readRoles()};
+ if(kind.startsWith('role:')){const role=kind.slice(5);return {role,before:state.saveDrafts.get(kind)?.before||state.settings.roles[role],entries:readRoles()[role]};}
  if(kind==='retro')return {retro:{every:state.settings.retro.every,at:state.settings.retro.at}};
  if(kind==='limits')return {max_parallel_tasks:Number($('max-parallel-tasks').value)};
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
@@ -1970,14 +1977,13 @@ function keepInvalidSettings(kind) {
  if(!state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=null;}
 }
 function autosave(kind) {
- if(kind==='roles'&&!validRoles()){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
+ if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  if(kind==='limits'&&!$('max-parallel-tasks').validity.valid){keepInvalidSettings(kind);settingsError(kind,'병렬 수는 1~16 정수입니다.');return;}
  if(kind==='retro'&&![...document.querySelectorAll('[data-retro]')].every(input=>input.validity.valid)){keepInvalidSettings(kind);settingsError(kind,'빈도와 시각을 확인하세요.');return;}
  clearTimeout(state.saveTimer);state.saveTimer=null;
  const payload=settingsPayload(kind);state.settingsSerial++;
  if(state.saveDrafts.get(kind)?.revision)payload.revision=state.saveDrafts.get(kind).revision;
  state.saveDrafts.set(kind,payload);
- if(kind==='roles')state.settings.roles=payload.roles;
  if(kind==='retro')Object.assign(state.settings.retro,payload.retro);
  if(kind==='limits')state.settings.limits={max_parallel_tasks:payload.max_parallel_tasks};
  if(kind==='judge')state.settings.judge={...state.settings.judge,enabled:payload.enabled};
@@ -1986,9 +1992,9 @@ function autosave(kind) {
  if(state.dragging)return;
  state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);
 }
-function validRoles() {
+function validRoles(name) {
  let valid=true;
- for(const entry of document.querySelectorAll('.role-entry')) {
+ for(const entry of document.querySelectorAll(`[data-role=${name}] .role-entry`)) {
   const card=entry.closest('.role'), empty=!entry.dataset.model;
   const off=V.offRoles.includes(card.dataset.role) && card.dataset.off==='true';
   if((empty&&!off)||!markWindow(entry))valid=false;
@@ -2010,27 +2016,26 @@ async function saveSettingsQueue() {
 async function sendSettings() {
  const kind=state.saveQueue.values().next().value;
  state.saveQueue.delete(kind);
- if(kind==='roles'&&!validRoles()){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
+ if(kind.startsWith('role:')&&!validRoles(kind.slice(5))){keepInvalidSettings(kind);saveMark(kind,'invalid');return;}
  const payload=state.saveDrafts.get(kind);
- if(['roles','retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
+ if(['retro','models'].includes(kind)&&!payload.revision)payload.revision=state.settings.revision;
  saveMark(kind,'saving');
  try {
-  const path=kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
-  const result=await post(path,['roles','retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
+  const path=kind.startsWith('role:')?'/settings/roles':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
+  const result=await post(path,['retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
    if(result.revision)state.settings.revision=result.revision;
    if(kind==='models')state.settings.savedModels=Object.fromEntries(['codex','claude','xai'].map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
    if(kind==='models')for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
    if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
-   if(result.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
-   if(kind==='roles') {
-    // readRoles produces equally shaped records. SaveRoles makes a formerly
-    // omitted role explicit only when its accepted list differs from its parent.
-    for(const [name,parent] of Object.entries(state.settings.roles_inherited||{}))
-     if(JSON.stringify(payload.roles[name])!==JSON.stringify(payload.roles[parent]))delete state.settings.roles_inherited[name];
+   if(result.revision&&payload.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
+   if(kind.startsWith('role:')) {
+    if(newer&&newer!==payload&&JSON.stringify(newer.before)===JSON.stringify(payload.before))newer.before=payload.entries;
+    state.settings.roles=result.roles;state.settings.roles_inherited=result.roles_inherited;
    }
    if(state.saveDrafts.get(kind)===payload){state.saveDrafts.delete(kind);saveMark(kind,'saved');}
+   if(kind.startsWith('role:')){syncRoleCards(true,payload.role);fillModelChoices();paintSaveMarks();}
    if(kind.startsWith('credits:'))accountQuotas();
    if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
   } else if(result.status===409) {
@@ -2051,12 +2056,13 @@ async function sendSettings() {
  } catch(error) {if(!error.cancelled)settingsError(kind,error.message);}
 }
 function saveMark(kind,phase,error='') {
- state.saveMarks.set(kind,{phase,error});paintSaveMarks();
+ state.saveMarks.set(kind,{...state.saveMarks.get(kind),phase,error});paintSaveMarks();
 }
 function paintSaveMarks() {
  for(const node of document.querySelectorAll('[data-save]')) {
   const kind=node.dataset.save, mark=state.saveMarks.get(kind);if(!mark)continue;
-  const {phase,error}=mark, box=node.closest('.settings-section,.account-actions');
+  if(mark.rows&&!mark.rows.has(Number(node.dataset.index))){node.innerHTML='';continue;}
+  const {phase,error}=mark, box=node.closest(kind.startsWith('role:')?'.role-entry':'.settings-section,.account-actions');
   node.innerHTML=phase==='pending'?'저장 대기':phase==='saving'?V.icons.spinner+'저장 중':phase==='saved'?V.icons.check+'저장됨':'';
   box?.classList.toggle('save-failed',phase==='error');
   const message=box?.querySelector('.model-error');

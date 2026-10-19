@@ -1,10 +1,8 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -48,43 +46,6 @@ func consoleRolesInherited(data []byte) map[string]string {
 		}
 	}
 	return inherited
-}
-
-func consoleArrayRoles(data json.RawMessage) (config.Roles, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return config.Roles{}, err
-	}
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer"} {
-		raw := bytes.TrimSpace(fields[name])
-		if len(raw) == 0 || raw[0] != '[' {
-			return config.Roles{}, fmt.Errorf("roles.%s must be an array", name)
-		}
-	}
-	// The settings UI represents off as an empty optional array.
-	for _, name := range []string{"curator", "retro"} {
-		raw, ok := fields[name]
-		if !ok {
-			continue
-		}
-		raw = bytes.TrimSpace(raw)
-		if len(raw) == 0 || raw[0] != '[' {
-			return config.Roles{}, fmt.Errorf("roles.%s must be an array", name)
-		}
-		var entries []config.Role
-		if err := json.Unmarshal(raw, &entries); err != nil {
-			return config.Roles{}, err
-		}
-		if len(entries) == 0 {
-			delete(fields, name)
-		}
-	}
-	data, _ = json.Marshal(fields)
-	var roles config.Roles
-	if err := decodeConsole(data, &roles); err != nil {
-		return config.Roles{}, err
-	}
-	return roles, nil
 }
 
 func consoleModelUsage(ctx context.Context, s *store.Store) (consoleRow, error) {

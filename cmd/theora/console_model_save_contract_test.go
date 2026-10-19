@@ -21,8 +21,9 @@ func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	before, _ := os.ReadFile(path)
+	prior := snapshot.Roles["implementer"]
 	snapshot.Roles["implementer"] = []config.Role{{Provider: "claude", Model: "claude-sonnet-5-5", Effort: "high"}}
-	body, _ := json.Marshal(consoleRow{"revision": snapshot.Revision, "roles": snapshot.Roles})
+	body, _ := json.Marshal(consoleRow{"role": "implementer", "before": prior, "entries": snapshot.Roles["implementer"]})
 	out := consolePost(h, "/settings/roles", string(body))
 	if out.Code != 400 || !strings.Contains(out.Body.String(), "roles.implementer[0]: claude-sonnet-5-5의 context_tokens가 필요하다") {
 		t.Fatal(out.Code, out.Body)
@@ -78,14 +79,12 @@ func checkCatalogModelSave(t *testing.T) {
 }
 
 func saveModelRoles(t *testing.T, h http.Handler, snapshot *consoleRolesSnapshot) {
-	body, _ := json.Marshal(consoleRow{"revision": snapshot.Revision, "roles": snapshot.Roles})
-	out := consolePost(h, "/settings/roles", string(body))
-	if out.Code != 200 {
+	var prior consoleRolesSnapshot
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &prior); err != nil {
+		t.Fatal(err)
+	}
+	body, _ := json.Marshal(consoleRow{"role": "implementer", "before": prior.Roles["implementer"], "entries": snapshot.Roles["implementer"]})
+	if out := consolePost(h, "/settings/roles", string(body)); out.Code != 200 {
 		t.Fatal(out.Code, out.Body)
 	}
-	var result struct{ Revision string }
-	if err := json.Unmarshal(out.Body.Bytes(), &result); err != nil || result.Revision == "" {
-		t.Fatal(err, out.Body)
-	}
-	snapshot.Revision = result.Revision
 }

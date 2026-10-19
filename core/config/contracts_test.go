@@ -81,10 +81,10 @@ func TestConfigWrites(t *testing.T) {
 		name string
 		run  func(*testing.T)
 	}{
-		{"SaveRolesKeepsOtherKeys", checkSaveRolesKeepsOtherKeys},
-		{"SaveRolesConcurrentRevision", checkSaveRolesConcurrentRevision},
-		{"SaveRolesRevisionConflict", checkSaveRolesRevisionConflict},
-		{"SaveRolesInvalidLeavesFile", checkSaveRolesInvalidLeavesFile},
+		{"SaveRoleKeepsOtherKeys", checkSaveRoleKeepsOtherKeys},
+		{"SaveRoleConcurrent", checkSaveRoleConcurrent},
+		{"SaveRoleConflict", checkSaveRoleConflict},
+		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
 		{"SaveRetro", checkSaveRetro},
 		{"ShownModelsConfig", checkShownModelsConfig},

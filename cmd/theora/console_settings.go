@@ -60,7 +60,7 @@ func consoleSettings(project string) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	cfg, err := config.Load(path)
+	cfg, err := config.Parse(path, data)
 	if err != nil {
 		return nil, err
 	}
@@ -331,25 +331,22 @@ func consoleModelNames(ctx context.Context, provider string, auth *codex.Auth, o
 	return list, err
 }
 
-func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) error {
+func (c *consoleControl) roleWindows(ctx context.Context, name string, entries []config.Role) error {
 	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return err
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	lists := consoleRoleLists(roles)
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "curator", "retro"} {
-		for i, role := range lists[name] {
-			windows := consoleSavedCatalog(cfg.Models, role.Provider)
-			for model, window := range c.catalogByProvider[role.Provider] {
-				if windows[model] <= 0 {
-					windows[model] = window
-				}
+	for i, role := range entries {
+		windows := consoleSavedCatalog(cfg.Models, role.Provider)
+		for model, window := range c.catalogByProvider[role.Provider] {
+			if windows[model] <= 0 {
+				windows[model] = window
 			}
-			if _, _, err := config.ResolveContextTokens(name, role, windows); err != nil {
-				return fmt.Errorf("roles.%s[%d]: %s의 context_tokens가 필요하다", name, i, role.Model)
-			}
+		}
+		if _, _, err := config.ResolveContextTokens(name, role, windows); err != nil {
+			return fmt.Errorf("roles.%s[%d]: %s의 context_tokens가 필요하다", name, i, role.Model)
 		}
 	}
 	return nil

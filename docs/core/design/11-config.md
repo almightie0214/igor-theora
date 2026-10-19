@@ -25,7 +25,7 @@
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 경로가 없는 빌드에서는 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없으면 설정 안내로 실패한다. 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
-**받지 않는 키.** 최상위 `gate`는 오류이고 gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). `project.release_branch`, `limits.land_gate`, `limits.dirty_poll_interval`, `limits.dirty_wait_limit`, `limits.max_input_chars`도 값과 무관하게 오류다. 입력 창은 roles의 context_tokens로 지정한다. `roles.designer`는 다른 모르는 키처럼 거부한다. 설계·비서 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다. `roles.babysitter`는 값을 해석하지 않고 무시하며 WARN을 남긴다. SaveRoles는 이 키를 쓰지 않는다.
+**받지 않는 키.** 최상위 `gate`는 오류이고 gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). `project.release_branch`, `limits.land_gate`, `limits.dirty_poll_interval`, `limits.dirty_wait_limit`, `limits.max_input_chars`도 값과 무관하게 오류다. 입력 창은 roles의 context_tokens로 지정한다. `roles.designer`는 다른 모르는 키처럼 거부한다. 설계·비서 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다. `roles.babysitter`는 값을 해석하지 않고 무시하며 WARN을 남긴다. 역할 하나 저장은 이 키도 원문 그대로 둔다.
 
 근거 구현: [로드·기본값·검증](../../../core/config/config.go), [키 검사·창](../../../core/config/context.go), [프로젝트 등록](../../../cmd/theora/project.go).
 
@@ -89,9 +89,9 @@ SaveAssistantSettings는 최신 rules를 둔 채 mode·folders·threshold만 바
 
 ### 11.6 저장과 적용 시점
 
-SaveRoles·SaveShownModels·SaveRetro는 같은 프로세스 mutex, 원본 바이트 SHA-256 revision 비교, 지정 최상위 키의 RawMessage 치환, 같은 디렉터리 0600 임시 파일·Load 검증·rename을 쓴다. 다른 키 원문은 보존하며 revision 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다.
+SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·Load 검증·rename을 쓴다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 역할 키와 다른 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다.
 
-SaveRoles는 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 default·context_tokens=0을 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier·0 창은 생략한다.
+콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 default·context_tokens=0을 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier·0 창은 생략한다.
 
 일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 

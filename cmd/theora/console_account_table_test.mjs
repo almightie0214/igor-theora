@@ -231,6 +231,7 @@ run(`
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
  const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
+ const settingsObjects={};
  const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
  const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  const savedClaude={id:'retained',context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
@@ -241,7 +242,21 @@ run(`
   if(options.method==='POST'){
    settingsPosts.push({path:url.pathname,body:JSON.parse(options.body),keepalive:options.keepalive});
    if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
-   return {ok:settingsStatus===200,status:settingsStatus,text:async()=>JSON.stringify(settingsStatus===200?{revision:'r'+(++settingsRevision)}:{error:url.pathname==='/settings/roles'?'roles.implementer[0]: invalid model':'test refusal'})};
+   const body=JSON.parse(options.body);let status=settingsStatus;
+   if(status===200&&url.pathname==='/settings/roles'){
+    if(JSON.stringify(body.before)!==JSON.stringify(settingsServer.roles[body.role]))status=409;
+    else {
+     const parent=settingsServer.roles_inherited[body.role];
+     if(parent&&JSON.stringify(body.entries)!==JSON.stringify(settingsServer.roles[parent]))delete settingsServer.roles_inherited[body.role];
+     delete settingsObjects[body.role];settingsServer.roles[body.role]=body.entries;
+     for(const name of ['maestro','briefer','curator','retro']){
+      if(settingsObjects[name])settingsServer.roles[name]=[{...settingsServer.roles[name==='maestro'?'implementer':'maestro'][0],...settingsObjects[name]}];
+      else if(settingsServer.roles_inherited[name])settingsServer.roles[name]=settingsServer.roles[settingsServer.roles_inherited[name]];
+     }
+    }
+   }
+   settingsServer.revision='r'+(++settingsRevision);
+   return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:{error:url.pathname==='/settings/roles'?'roles.implementer[0]: invalid model':'test refusal'})};
   }
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
   if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
@@ -269,17 +284,17 @@ assert.equal(run('readRoles().reviewer[0].service_tier'),'priority','hidden Fast
 // A pending model read must not overwrite the edit or its unsent draft.
 const fast=first().querySelector('.fast-toggle');assert.equal(fast.getAttribute('aria-label'),'빠른 모드');fast.click();assert.equal(fast.getAttribute('aria-pressed'),'true');
 run('modelsHold=false;modelsRelease()');await flush();assert.equal(first().querySelector('.fast-toggle').getAttribute('aria-pressed'),'true');
-await advance(499);assert.deepEqual(sent(),[]);await advance(1);assert.equal(sent().at(-1).body.roles.implementer[0].service_tier,'priority');
-first().querySelector('.fast-toggle').click();await save();assert.equal(sent().at(-1).body.roles.implementer[0].service_tier,'default');
+await advance(499);assert.deepEqual(sent(),[]);await advance(1);assert.equal(sent().at(-1).body.entries[0].service_tier,'priority');
+first().querySelector('.fast-toggle').click();await save();assert.equal(sent().at(-1).body.entries[0].service_tier,'default');
 await run('refreshOnce()');assert.equal(run('modelsReads'),1);
 // Only the six settings roles are displayed and saved; design uses room snapshots.
-assert.equal(role('designer'),null);assert.deepEqual(Object.keys(sent().at(-1).body.roles).sort(),['briefer','curator','implementer','maestro','retro','reviewer']);
-// Untouched children display and save their parent's edited list.
-for(const name of ['maestro','briefer']){assert.equal(entries(name)[0].dataset.model,first().dataset.model);assert.deepEqual(sent().at(-1).body.roles[name],sent().at(-1).body.roles.implementer);}
+assert.equal(role('designer'),null);assert.deepEqual(Object.keys(sent().at(-1).body).sort(),['before','entries','role']);assert.equal(sent().at(-1).body.role,'implementer');
+// Untouched children follow the accepted parent without their own POST or save marks.
+for(const name of ['maestro','briefer']){assert.equal(entries(name)[0].dataset.model,first().dataset.model);assert.equal(entries(name)[0].querySelector('[data-save]').textContent,'');}
 const nameButton=first().querySelector('.model-name'), menu=first().querySelector('.model-menu');
 assert.equal(nameButton.getAttribute('aria-haspopup'),'listbox');assert.equal(menu.getAttribute('role'),'listbox');assert.equal(menu.getAttribute('aria-label'),'모델');
 assert.deepEqual(menu.querySelectorAll('[role="group"]').map(n=>n.getAttribute('aria-label')),['Codex','Claude','xAI','순서']);
-assert.equal(first().querySelector('[data-save="roles"]').getAttribute('role'),'status');for(const item of picks(first()))assert.equal(item.getAttribute('role'),'option');
+assert.equal(first().querySelector('[data-save="role:implementer"]').getAttribute('role'),'status');for(const item of picks(first()))assert.equal(item.getAttribute('role'),'option');
 assert.deepEqual(menu.querySelectorAll('.menu-head').map(n=>n.textContent),['Codex','Claude','xAI']);
 assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'true');assert.ok(picks(first()).find(n=>n.dataset.pick==='codex:sol').querySelector('svg'));
 assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:retired'&&n.textContent.includes('(목록에 없음)')));
@@ -289,25 +304,37 @@ entries('reviewer')[0].querySelector('.model-name').click();assert.equal(menu.hi
 document.body.click();assert.equal(entries('reviewer')[0].querySelector('.model-menu').hidden,true);
 nameButton.click();dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});assert.notEqual(document.activeElement.dataset.pick,'codex:sol');dispatch('keydown',{target:document.activeElement,key:'ArrowUp'});assert.equal(document.activeElement.dataset.pick,'codex:sol');
 dispatch('keydown',{target:document.activeElement,key:'Escape'});assert.equal(menu.hidden,true);assert.equal(document.activeElement,nameButton);
-dispatch('keydown',{target:picks(first()).find(n=>n.dataset.pick==='claude:a'),key:'Enter'});await save();assert.equal(first().querySelector('.model-name small').textContent,'claude');assert.equal(first().querySelector('[name="effort"]').max,4);assert.equal(first().querySelector('.fast-toggle').disabled,true);assert.equal(sent().at(-1).body.roles.implementer[0].provider,'claude');assert.equal(picks(first()).find(n=>n.dataset.pick==='claude:a').getAttribute('aria-selected'),'true');assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'false');
+dispatch('keydown',{target:picks(first()).find(n=>n.dataset.pick==='claude:a'),key:'Enter'});await save();assert.equal(first().querySelector('.model-name small').textContent,'claude');assert.equal(first().querySelector('[name="effort"]').max,4);assert.equal(first().querySelector('.fast-toggle').disabled,true);assert.equal(sent().at(-1).body.entries[0].provider,'claude');assert.equal(picks(first()).find(n=>n.dataset.pick==='claude:a').getAttribute('aria-selected'),'true');assert.equal(picks(first()).find(n=>n.dataset.pick==='codex:sol').getAttribute('aria-selected'),'false');
 pick(first(),'xai:x');await save();assert.equal(first().querySelector('[name="effort"]').max,1);
 assert.equal(first().querySelector('.fast-toggle').hidden,true);assert.equal(first().querySelector('.toggle-state').hidden,true);
 pick(first(),'claude:a');await save();assert.equal(first().querySelector('[name="effort"]').max,4);
 assert.equal(first().querySelector('.fast-toggle').hidden,true);assert.equal(first().querySelector('.toggle-state').hidden,true);
 const effortRange=first().querySelector('[name="effort"]');effortRange.dataset.current='ultra';run('roleEffort(document.querySelector(\'[data-role="implementer"] .role-entry\'))');
 assert.match(first().querySelector('output').textContent,/ultra · 지원 목록에 없음/);assert.equal(effortRange.disabled,false);
-await save();assert.equal(sent().at(-1).body.roles.implementer[0].effort,'high');
+await save();assert.equal(sent().at(-1).body.entries[0].effort,'high');
 // A non-effort edit saves the unsupported value without validation or clearing it.
-first().querySelector('[name="context_tokens"]').onchange();await save();assert.equal(sent().at(-1).body.roles.implementer[0].effort,'ultra');
-effortRange.value='4';effortRange.oninput();effortRange.onchange();await save();assert.equal(sent().at(-1).body.roles.implementer[0].effort,'max');
+first().querySelector('[name="context_tokens"]').onchange();await save();assert.equal(sent().at(-1).body.entries[0].effort,'ultra');
+effortRange.value='4';effortRange.oninput();effortRange.onchange();await save();assert.equal(sent().at(-1).body.entries[0].effort,'max');
 pick(first(),'codex:retired');await save();assert.equal(first().querySelector('[name="effort"]').max,0);assert.equal(first().querySelector('[name="effort"]').disabled,true);assert.match(first().querySelector('output').textContent,/max · 지원 미확인/);assert.equal(first().querySelector('.fast-toggle').hidden,true);
 pick(first(),'xai:x');await save();
 // Adding is not a save until a valid model has been selected; deletion never removes the last item.
 clearSent();role('implementer').querySelector('[data-action="role-add"]').click();assert.equal(entries('implementer').at(-1).querySelector('.model-menu').hidden,false);await save();assert.deepEqual(sent(),[]);
-pick(entries('implementer').at(-1),'codex:sol');await save();assert.equal(sent().at(-1).body.roles.implementer.length,2);assert.equal(first().querySelector('.menu-sep').getAttribute('role'),'separator');
-entries('implementer')[1].querySelector('[data-move="up"]').click();await save();assert.deepEqual(sent().at(-1).body.roles.implementer.map(r=>r.model),['sol','x']);
-entries('implementer')[0].querySelector('[data-move="down"]').click();await save();assert.deepEqual(sent().at(-1).body.roles.implementer.map(r=>r.model),['x','sol']);
-entries('implementer')[0].querySelector('[data-move="delete"]').click();await save();assert.deepEqual(sent().at(-1).body.roles.implementer.map(r=>r.model),['sol']);assert.equal(first().querySelector('[data-move="delete"]'),null);
+pick(entries('implementer').at(-1),'codex:sol');await save();assert.equal(sent().at(-1).body.entries.length,2);assert.equal(first().querySelector('.menu-sep').getAttribute('role'),'separator');
+entries('implementer')[1].querySelector('[data-move="up"]').click();await save();assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['sol','x']);
+entries('implementer')[0].querySelector('[data-move="down"]').click();await save();assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['x','sol']);
+entries('implementer')[0].querySelector('[data-move="delete"]').click();await save();assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['sol']);assert.equal(first().querySelector('[data-move="delete"]'),null);
+// A field edit marks only its row; combined edits union rows; list edits mark this role only.
+role('implementer').querySelector('[data-action="role-add"]').click();pick(entries('implementer').at(-1),'xai:x');await save();
+role('reviewer').querySelector('[data-action="role-add"]').click();clearSent();
+const unknownWindow=entries('reviewer')[0].querySelector('[name="context_tokens"]');unknownWindow.value=0;unknownWindow.onchange();assert.equal(unknownWindow.required,true);
+const pendingRows=()=>document.querySelectorAll('[data-save]').filter(n=>n.textContent==='저장 대기').map(n=>[n.dataset.save,n.dataset.index]);
+let effort=first().querySelector('[name="effort"]');effort.value=0;effort.oninput();effort.onchange();
+assert.deepEqual(pendingRows(),[['role:implementer','0']]);
+const second=entries('implementer')[1].querySelector('[name="effort"]');second.value=0;second.oninput();second.onchange();
+assert.deepEqual(pendingRows(),[['role:implementer','0'],['role:implementer','1']]);await save();assert.equal(sent().length,1);assert.equal(sent()[0].body.role,'implementer');assert.equal(sent()[0].body.entries.length,2);
+entries('implementer')[1].querySelector('[data-move="up"]').click();assert.deepEqual(pendingRows(),[['role:implementer','0'],['role:implementer','1']]);await save();
+entries('implementer')[0].querySelector('[data-move="delete"]').click();await save();
+assert.equal(entries('reviewer').length,2);assert.equal(unknownWindow.value,0);unknownWindow.value=100;unknownWindow.onchange();entries('reviewer')[1].querySelector('[data-move="delete"]').click();await save();
 // Shown selection, three provider statuses, refresh locking, badge and focus retention.
 let shown=$('shown-models');assert.ok(shown.parent.children.indexOf(shown)<shown.parent.children.findIndex(n=>n.matches('.role-grid')));
 shown.querySelector('.shown-toggle').click();assert.equal(shown.querySelector('.shown-menu').getAttribute('role'),'group');assert.equal(shown.querySelector('.shown-menu').getAttribute('aria-label'),'사용 모델');
@@ -336,16 +363,16 @@ run('state.settings.models_shown=[];fillModelChoices()');assert.ok(picks(first()
 box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 받는 중/);
 // Unknown windows block writes, known windows permit zero, and reselect clears the field.
 clearSent();pick(first(),'codex:unknown');const tokens=first().querySelector('[name="context_tokens"]');assert.equal(tokens.required,true);assert.equal(first().querySelector('.window-field').hidden,false);await save();assert.deepEqual(sent(),[]);
-tokens.value='300';tokens.onchange();await save();assert.equal(sent().at(-1).body.roles.implementer[0].context_tokens,300);
-pick(first(),'codex:sol');assert.equal(tokens.value,0);assert.equal(tokens.required,false);await save();assert.equal(sent().at(-1).body.roles.implementer[0].context_tokens,0);
+tokens.value='300';tokens.onchange();await save();assert.equal(sent().at(-1).body.entries[0].context_tokens,300);
+pick(first(),'codex:sol');assert.equal(tokens.value,0);assert.equal(tokens.required,false);await save();assert.equal(sent().at(-1).body.entries[0].context_tokens,0);
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=first().querySelector('[name="effort"]');range.value=0;range.oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range.getAttribute('aria-valuetext'),'low');
 run('settingsStatus=400');range.onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);
 run('settingsStatus=200');
-// One POST in flight; a newer draft follows with the accepted revision.
+// One POST in flight; a newer draft follows with the accepted list as its before.
 clearSent();run('settingsHold=true');first().querySelector('.fast-toggle').click();await advance();assert.equal(sent().length,1);
 first().querySelector('.fast-toggle').click();range.onchange();await advance();assert.equal(sent().length,1);
-run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,2);assert.notEqual(sent()[0].body.revision,sent()[1].body.revision);assert.equal(sent()[1].body.revision,run("'r'+(settingsRevision-1)"));
+run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,2);assert.deepEqual(sent()[1].body.before,sent()[0].body.entries);assert.equal(run('state.saveDrafts.size'),0);assert.doesNotMatch($('toasts').textContent,/다른 곳에서 바뀌어/);
 // Conflict discards queued changes and paints the server's file-shaped configuration.
 clearSent();run('settingsReads.length=0;settingsHold=true;settingsStatus=409');first().querySelector('.fast-toggle').click();await advance();first().querySelector('.fast-toggle').click();
 run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(first().dataset.model,'codex:sol');assert.equal(run('state.saveQueue.size'),0);assert.equal(run('state.saveDrafts.size'),0);assert.match($('toasts').textContent,/설정 파일이 다른 곳에서 바뀌어/);assert.deepEqual(Array.from(run('settingsReads')),['/api/settings?profiles=1']);run('settingsStatus=200');
@@ -354,7 +381,7 @@ run(`modelCatalog.codex.push({id:${JSON.stringify(hostile)},listed:true,context_
 $('shown-models').querySelector('[data-action="models-refresh"]').click();await flush();
 const evil=picks(first()).find(n=>n.dataset.pick==='codex:'+hostile);assert.ok(evil);safe(evil,hostile);safe($('shown-models'),hostile);assert.ok($('shown-models').querySelectorAll('small').some(n=>n.getAttribute('title')===hostile));
 assert.ok($('shown-models').querySelectorAll('[data-shown]').some(n=>n.dataset.shown==='codex:'+hostile));
-evil.click();safe(first().querySelector('.model-name'),hostile);await save();assert.equal(sent().at(-1).body.roles.implementer[0].model,hostile);
+evil.click();safe(first().querySelector('.model-name'),hostile);await save();assert.equal(sent().at(-1).body.entries[0].model,hostile);
 box.innerHTML=V.settings(run('state.settings'),'roles');safe(box,hostile);assert.equal(box.querySelector('[data-role="implementer"] .role-entry').dataset.model,'codex:'+hostile);
 // Role pointer drag shares the real engine with accounts, including queued autosave.
 pick(first(),'codex:sol');await save();role('implementer').querySelector('[data-action="role-add"]').click();pick(entries('implementer').at(-1),'codex:extra');await save();
@@ -363,20 +390,30 @@ assert.equal(line.getAttribute('aria-roledescription'),'드래그로 순서 변�
 for(const target of [dragEntry.querySelector('[name="effort"]'),dragEntry.querySelector('[data-pick]')]){point('pointerdown',target,20,110);assert.equal(run('dragPointer'),null);}
 point('pointerdown',line,20,110);point('pointermove',line,23,113);assert.equal(run('state.dragging'),null);point('pointerup',line,23,113);assert.deepEqual(sent(),[]);
 // Start an ordinary debounce before dragging and let it expire mid-drag.
-first().querySelector('.fast-toggle').click();dragEntry=entries('maestro')[0];line=dragEntry.querySelector('.model-line');point('pointerdown',line,20,110);point('pointermove',line,20,185);
+const reviewerWindow=entries('reviewer')[0].querySelector('[name="context_tokens"]');reviewerWindow.value=101;reviewerWindow.onchange();dragEntry=entries('maestro')[0];line=dragEntry.querySelector('.model-line');point('pointerdown',line,20,110);point('pointermove',line,20,185);
 assert.ok(run('state.dragging'));assert.equal(entries('maestro').at(-1),dragEntry);assert.equal(dragEntry.classList.contains('drag-placeholder'),true);
 const ghost=document.querySelector('.drag-ghost'),position=ghost.style.transform;point('pointermove',line,30,190);assert.notEqual(ghost.style.transform,position);
 await advance();assert.deepEqual(sent(),[]);point('pointerup',line,30,190);assert.equal(document.querySelector('.drag-ghost'),null);assert.equal(dragCard.dataset.edited,'true');
-line.querySelector('.model-name').click();assert.equal(dragEntry.querySelector('.model-menu').hidden,true);await save();assert.equal(sent().length,1);assert.deepEqual(sent()[0].body.roles.maestro.map(r=>r.model),['extra','sol']);
+line.querySelector('.model-name').click();assert.equal(dragEntry.querySelector('.model-menu').hidden,true);await save();assert.equal(sent().length,2);assert.equal(sent()[0].body.role,'reviewer');assert.equal(sent()[1].body.role,'maestro');assert.deepEqual(sent()[1].body.entries.map(r=>r.model),['extra','sol']);
 // Accepted explicit Maestro survives a cached tab round trip and later parent edits.
 await move('/settings/accounts');await move('/settings/roles');first().querySelector('.fast-toggle').click();await save();
-assert.deepEqual(sent().at(-1).body.roles.maestro.map(r=>r.model),['extra','sol']);
-assert.deepEqual(sent().at(-1).body.roles.briefer,sent().at(-1).body.roles.maestro);
+assert.equal(sent().at(-1).body.role,'implementer');assert.deepEqual(Array.from(entries('maestro'),r=>r.dataset.model),['codex:extra','codex:sol']);
+assert.deepEqual(Array.from(entries('briefer'),r=>r.dataset.model),['codex:extra','codex:sol']);
 // Explicit off replaces even a multi-entry optional list and serializes [] for file-key deletion.
 for(const name of ['curator','retro']){
  pick(entries(name)[0],'codex:sol');await save();role(name).querySelector('[data-action="role-add"]').click();pick(entries(name).at(-1),'codex:extra');await save();
- pick(entries(name)[0],'');await save();assert.equal(role(name).dataset.off,'true');assert.deepEqual(sent().at(-1).body.roles[name],[]);assert.equal(entries(name).length,1);
+ pick(entries(name)[0],'');await save();assert.equal(role(name).dataset.off,'true');assert.deepEqual(sent().at(-1).body.entries,[]);assert.equal(entries(name).length,1);
 }
+// Server-resolved partial object inheritance updates every baseline, without replacing a pending role's controls.
+run(`settingsServer.roles_inherited={briefer:'maestro'};settingsObjects.maestro={};settingsObjects.curator={effort:'high'};settingsObjects.retro={};
+ settingsServer.roles.implementer=[target('codex','sol')];for(const name of ['maestro','briefer','curator','retro'])settingsServer.roles[name]=[target('codex','sol')];`);
+await run('refresh(true)');clearSent();run('settingsHold=true');
+const parentTokens=first().querySelector('[name="context_tokens"]');parentTokens.value=123456;parentTokens.onchange();await advance();
+const draftTokens=entries('reviewer')[0].querySelector('[name="context_tokens"]');draftTokens.value=3456;draftTokens.onchange();
+run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(entries('reviewer')[0].querySelector('[name="context_tokens"]'),draftTokens);assert.equal(draftTokens.value,3456);
+for(const name of ['maestro','briefer','curator','retro']){assert.equal(entries(name)[0].querySelector('[name="context_tokens"]').value,'123456');assert.equal(run(`state.settings.roles.${name}[0].context_tokens`),123456);}
+await advance();assert.equal(sent().length,2);assert.equal(sent()[1].body.role,'reviewer');assert.equal(run('state.saveDrafts.size'),0);
+const curatorTokens=entries('curator')[0].querySelector('[name="context_tokens"]');curatorTokens.value=234567;curatorTokens.onchange();await save();assert.equal(sent().at(-1).body.before[0].context_tokens,123456);assert.equal(run('state.saveDrafts.size'),0);
 // Aliases use the usage panel's quotaDetails path; malicious text is not markup.
 box.innerHTML=V.quotaDetails({key:hostile,provider:'codex',rank:1,name:'Alias '+hostile,plan:'Plan '+hostile,error:'Error '+hostile,reason:'Reason '+hostile,connected:true,windows:[]},hostile);safe(box,hostile);assert.equal(box.querySelector('[data-quota]').dataset.quota,hostile);safe(box.querySelector('.quota-name'),hostile);
 await move('/settings/accounts');

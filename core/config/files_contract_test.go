@@ -183,67 +183,75 @@ func rolesFile(t *testing.T, text string) (string, Config, string) {
 	return path, cfg, rolesRevision([]byte(text))
 }
 
-func checkSaveRolesKeepsOtherKeys(t *testing.T) {
-	text := `{"project": { "branch" : "main" }, "limits": {"max_attempts" : 7}, "tools": { "run_allow": [["go"]] }, "roles": {"implementer":{"model":"custom"}}}`
-	path, cfg, revision := rolesFile(t, text)
-	for _, different := range []bool{false, true} {
-		if different {
-			cfg.Roles.Maestro.Model = "other"
+func checkSaveRoleKeepsOtherKeys(t *testing.T) {
+	text := `{"project": { "branch" : "main" }, "limits": {"max_attempts" : 7}, "tools": { "run_allow": [["go"]] }, "roles": {"implementer":{"model":"custom"}, "reviewer": { "effort" : "low" }, "curator": {}, "retro": {}}}`
+	path, cfg, _ := rolesFile(t, text)
+	for _, name := range []string{"implementer", "maestro", "briefer", "retro"} {
+		before := cfg.Roles.Implementer.Entries()
+		next := append([]Role{}, before...)
+		next[0].Effort = "max"
+		if name == "retro" {
+			next = []Role{}
 		}
-		next, err := SaveRoles(path, cfg.Roles, revision)
+		revision, err := SaveRole(path, name, before, next)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatal(name, err)
 		}
-		data, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		var before, after map[string]json.RawMessage
-		_ = json.Unmarshal([]byte(text), &before)
+		data, _ := os.ReadFile(path)
+		var old, after map[string]json.RawMessage
+		_ = json.Unmarshal([]byte(text), &old)
 		_ = json.Unmarshal(data, &after)
 		for _, key := range []string{"project", "limits", "tools"} {
-			if !bytes.Equal(before[key], after[key]) {
-				t.Fatalf("%s changed: %s", key, after[key])
+			if !bytes.Equal(old[key], after[key]) {
+				t.Fatal("other key changed", key)
 			}
 		}
-		var roles map[string]json.RawMessage
-		_ = json.Unmarshal(after["roles"], &roles)
-		if (roles["maestro"] != nil) != different || roles["designer"] != nil {
-			t.Fatalf("maestro key: %s", after["roles"])
+		_ = json.Unmarshal(old["roles"], &old)
+		_ = json.Unmarshal(after["roles"], &after)
+		if !bytes.Equal(old["reviewer"], after["reviewer"]) || !bytes.Equal(old["curator"], after["curator"]) || after["maestro"] != nil || after["briefer"] != nil || after["designer"] != nil || (name == "retro" && after["retro"] != nil) || bytes.Contains(data, []byte("tick_interval")) || revision != rolesRevision(data) {
+			t.Fatalf("other role or revision changed: %s", data)
 		}
-		if bytes.Contains(data, []byte("tick_interval")) || next != rolesRevision(data) {
-			t.Fatalf("data/revision: %s %s", data, next)
-		}
-		revision = next
+		cfg.Roles.Implementer.Effort = "max"
 	}
 }
 
-func checkSaveRolesRevisionConflict(t *testing.T) {
+func checkSaveRoleConflict(t *testing.T) {
 	path, cfg, revision := rolesFile(t, `{}`)
-	cfg.Roles.Reviewer.Model = "new"
-	if _, err := SaveRoles(path, cfg.Roles, revision); err != nil {
+	before := cfg.Roles.Reviewer.Entries()
+	next := append([]Role{}, before...)
+	next[0].Model = "new"
+	if _, err := SaveShownModels(path, Models{Shown: []string{"codex:other"}}, revision); err != nil {
 		t.Fatal(err)
 	}
-	before, _ := os.ReadFile(path)
-	if _, err := SaveRoles(path, cfg.Roles, revision); !errors.Is(err, ErrConfigChanged) {
+	for _, name := range []string{"implementer", "reviewer"} {
+		if _, err := SaveRole(path, name, before, next); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := SaveRole(path, "maestro", cfg.Roles.Maestro.Entries(), next); !errors.Is(err, ErrConfigChanged) {
+		t.Fatal(err)
+	}
+	original, _ := os.ReadFile(path)
+	if _, err := SaveRole(path, "reviewer", before, next); !errors.Is(err, ErrConfigChanged) {
 		t.Fatal(err)
 	}
 	after, _ := os.ReadFile(path)
-	if !bytes.Equal(before, after) {
+	if !bytes.Equal(original, after) {
 		t.Fatal("stale save changed file")
 	}
 }
 
-func checkSaveRolesInvalidLeavesFile(t *testing.T) {
-	path, cfg, revision := rolesFile(t, `{}`)
-	cfg.Roles.Reviewer.Provider = "claude"
-	cfg.Roles.Reviewer.ServiceTier = "priority"
-	if _, err := SaveRoles(path, cfg.Roles, revision); err == nil {
-		t.Fatal("invalid role accepted")
-	}
-	data, _ := os.ReadFile(path)
-	if string(data) != `{}` {
-		t.Fatalf("changed: %s", data)
+func checkSaveRoleInvalidLeavesFile(t *testing.T) {
+	path, cfg, _ := rolesFile(t, `{}`)
+	before := cfg.Roles.Reviewer.Entries()
+	for _, list := range [][]Role{nil, {{}}, {before[0], before[0]}, {{Provider: "claude", Model: "opus", Effort: "high", ServiceTier: "priority"}}} {
+		if _, err := SaveRole(path, "reviewer", before, list); err == nil {
+			t.Fatal("invalid role accepted", list)
+		}
+		data, _ := os.ReadFile(path)
+		if string(data) != `{}` {
+			t.Fatalf("changed: %s", data)
+		}
 	}
 	entries, _ := os.ReadDir(filepath.Dir(path))
 	if len(entries) != 1 {
@@ -251,29 +259,21 @@ func checkSaveRolesInvalidLeavesFile(t *testing.T) {
 	}
 }
 
-func checkSaveRolesConcurrentRevision(t *testing.T) {
-	path, cfg, revision := rolesFile(t, `{}`)
+func checkSaveRoleConcurrent(t *testing.T) {
+	path, cfg, _ := rolesFile(t, `{}`)
 	start := make(chan struct{})
 	done := make(chan error, 2)
 	for _, model := range []string{"one", "two"} {
-		roles := cfg.Roles
-		roles.Reviewer.Model = model
-		go func() { <-start; _, err := SaveRoles(path, roles, revision); done <- err }()
+		go func() {
+			<-start
+			_, err := SaveRole(path, "reviewer", cfg.Roles.Reviewer.Entries(), []Role{{Provider: "codex", Model: model, Effort: "high"}})
+			done <- err
+		}()
 	}
 	close(start)
-	success, conflicts := 0, 0
-	for i := 0; i < 2; i++ {
-		err := <-done
-		if err == nil {
-			success++
-		} else if errors.Is(err, ErrConfigChanged) {
-			conflicts++
-		} else {
-			t.Fatal(err)
-		}
-	}
-	if success != 1 || conflicts != 1 {
-		t.Fatal(success, conflicts)
+	a, b := <-done, <-done
+	if !((a == nil && errors.Is(b, ErrConfigChanged)) || (b == nil && errors.Is(a, ErrConfigChanged))) {
+		t.Fatal(a, b)
 	}
 }
 

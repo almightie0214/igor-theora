@@ -14,7 +14,7 @@ import (
 
 var ErrConfigChanged = errors.New("configuration changed; reload before saving")
 
-// Serialize role writes in this process; external editors are detected by revision.
+// Serialize configuration writes in this process.
 var rolesMu sync.Mutex
 
 // MarshalJSON leaves the optional role out of Default and init output.
@@ -34,32 +34,74 @@ func rolesRevision(data []byte) string {
 	return hex.EncodeToString(sum[:])
 }
 
-// SaveRoles replaces only roles, retaining the raw values of all other keys.
-func SaveRoles(path string, roles Roles, revision string) (string, error) {
+// SaveRole replaces one role after comparing its interpreted list.
+func SaveRole(path, name string, before, entries []Role) (string, error) {
 	rolesMu.Lock()
 	defer rolesMu.Unlock()
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
-	if rolesRevision(data) != revision {
-		return "", ErrConfigChanged
-	}
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	cfg, err := Parse(path, data)
+	if err != nil {
 		return "", err
 	}
-	if fields == nil {
-		return "", errors.New("config must be an object")
+	current := map[string]Role{"implementer": cfg.Roles.Implementer, "reviewer": cfg.Roles.Reviewer, "maestro": cfg.Roles.Maestro, "briefer": cfg.Roles.Briefer, "curator": cfg.Roles.Curator, "retro": cfg.Roles.Retro}
+	role, ok := current[name]
+	if !ok {
+		return "", errors.New("unknown role: " + name)
 	}
-	var old map[string]json.RawMessage
-	if raw, ok := fields["roles"]; ok {
-		if err := json.Unmarshal(raw, &old); err != nil {
+	var prior, next Role
+	if len(before) > 0 {
+		prior = before[0]
+		prior.Fallback = before[1:]
+	}
+	if !rolesEqual(role, prior) {
+		return "", ErrConfigChanged
+	}
+	if len(entries) > 0 {
+		raw, err := json.Marshal(entries)
+		if err != nil {
 			return "", err
 		}
+		if err := json.Unmarshal(raw, &next); err != nil {
+			return "", err
+		}
+	} else if name != "curator" && name != "retro" {
+		return "", errors.New("role list must not be empty")
 	}
-	fields["roles"] = encodeRoles(roles, old["maestro"] != nil, old["briefer"] != nil)
-	return writeConfig(path, rawConfig(fields))
+	parent := current[map[string]string{"maestro": "implementer", "briefer": "maestro", "curator": "maestro", "retro": "maestro"}[name]]
+	updated, err := encodeRoleChange(data, name, next, parent)
+	if err != nil {
+		return "", err
+	}
+	return writeConfig(path, updated)
+}
+
+func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, error) {
+	var fields, values map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	if raw := fields["roles"]; raw != nil {
+		if err := json.Unmarshal(raw, &values); err != nil {
+			return nil, err
+		}
+	}
+	if values == nil {
+		values = make(map[string]json.RawMessage)
+	}
+	if rolesEqual(next, Role{}) || (values[name] == nil && (name == "maestro" || name == "briefer") && rolesEqual(next, parent)) {
+		delete(values, name)
+	} else {
+		value, err := json.Marshal(savedRole(next, parent))
+		if err != nil {
+			return nil, err
+		}
+		values[name] = value
+	}
+	fields["roles"] = rawConfig(values)
+	return rawConfig(fields), nil
 }
 
 func writeConfig(path string, data []byte) (string, error) {
@@ -79,24 +121,6 @@ func writeConfig(path string, data []byte) (string, error) {
 		return "", err
 	}
 	return rolesRevision(data), nil
-}
-
-func encodeRoles(roles Roles, hadMaestro, hadBriefer bool) []byte {
-	values := map[string]any{"implementer": savedRole(roles.Implementer, Role{}), "reviewer": savedRole(roles.Reviewer, Role{})}
-	if hadMaestro || !rolesEqual(roles.Maestro, roles.Implementer) {
-		values["maestro"] = savedRole(roles.Maestro, roles.Implementer)
-	}
-	if hadBriefer || !rolesEqual(roles.Briefer, roles.Maestro) {
-		values["briefer"] = savedRole(roles.Briefer, roles.Maestro)
-	}
-	if !rolesEqual(roles.Curator, Role{}) {
-		values["curator"] = savedRole(roles.Curator, roles.Maestro)
-	}
-	if !rolesEqual(roles.Retro, Role{}) {
-		values["retro"] = savedRole(roles.Retro, roles.Maestro)
-	}
-	data, _ := json.Marshal(values)
-	return data
 }
 
 func savedRole(role, parent Role) any {
