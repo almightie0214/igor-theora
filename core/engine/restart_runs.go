@@ -408,7 +408,7 @@ func stageSpent(run store.Run, events []store.Event, continued bool, prior ...*c
 			if err := json.Unmarshal([]byte(event.Payload), &request); err != nil {
 				return 0, 0, fmt.Errorf("parse run %d request: %w", run.ID, err)
 			}
-			delta = request.Instructions == agent.CheckpointInstructions
+			delta = agent.CheckpointRequest(request)
 			continue
 		}
 		if event.Kind != agent.ModelResponse {

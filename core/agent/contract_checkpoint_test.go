@@ -19,6 +19,8 @@ func TestCheckpoint(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"CheckpointRequestFormat", checkCheckpointRequestFormat},
+		{"CheckpointCarriesPrevious", checkCheckpointCarriesPrevious},
+		{"CheckpointIdentifiesByOutputSchema", checkCheckpointIdentifiesByOutputSchema},
 		{"CheckpointMechanicalFields", checkCheckpointMechanicalFields},
 		{"GitSnapshot", checkCheckpointGitSnapshot},
 		{"CheckpointDeltaRejectsInvalidJSON", checkCheckpointDeltaRejectsInvalidJSON},
@@ -53,6 +55,69 @@ func checkCheckpointRequestFormat(t *testing.T) {
 	checkCheckpointInput(t, req.Items[0].Text)
 	checkCheckpointEventSchema(t, payloads, req.OutputSchema)
 }
+
+// The prior checkpoint's five meaning fields are the summarizer's input, so an
+// unresolved item stays visible even when its record is not being removed now.
+func checkCheckpointCarriesPrevious(t *testing.T) {
+	t.Parallel()
+	s, p := compactionSpec(t, 500000, 610000, deltaResponse(`{"open_findings":["A","B"]}`), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.Prior.Items = append([]codex.Item{s.Prior.Items[0], {Kind: "message", Role: "user", Text: priorCheckpoint}}, s.Prior.Items[1:]...)
+	var merged checkpoint
+	s.Sink = func(kind string, data json.RawMessage) error {
+		var value struct {
+			Compaction *struct {
+				Checkpoint checkpoint `json:"checkpoint"`
+			} `json:"compaction"`
+		}
+		if kind == Note && json.Unmarshal(data, &value) == nil && value.Compaction != nil {
+			merged = value.Compaction.Checkpoint
+		}
+		return nil
+	}
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit" {
+		t.Fatalf("result=%s error=%v", r.Kind, err)
+	}
+	req, ok := checkpointSummaryRequest(p.requests)
+	if !ok {
+		t.Fatal("missing summary request")
+	}
+	previous, records := checkpointSections(t, req.Items[0].Text)
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(previous, &fields); err != nil {
+		t.Fatalf("previous checkpoint JSON: %v (%s)", err, previous)
+	}
+	if string(fields["open_findings"]) != `["A"]` || string(fields["remaining_work"]) != `["R"]` {
+		t.Fatalf("previous checkpoint = %s", previous)
+	}
+	for _, key := range []string{"changed_files", "commands", "rounds", "retired_outputs", "generation"} {
+		if fields[key] != nil {
+			t.Fatalf("mechanical field %s sent: %s", key, previous)
+		}
+	}
+	assertCheckpointRecords(t, records)
+	if merged.Generation != 2 || !slices.Equal(merged.OpenFindings, []string{"A", "B"}) || !slices.Equal(merged.RemainingWork, []string{"R"}) {
+		t.Fatalf("merged checkpoint generation=%d open_findings=%v remaining_work=%v", merged.Generation, merged.OpenFindings, merged.RemainingWork)
+	}
+}
+
+// The instruction sentence is summary guidance, not a request identifier; only
+// checkpoint requests fill OutputSchema.
+func checkCheckpointIdentifiesByOutputSchema(t *testing.T) {
+	t.Parallel()
+	with := codex.Request{Instructions: CheckpointInstructions, OutputSchema: json.RawMessage(checkpointOutputSchema)}
+	if !CheckpointRequest(with) {
+		t.Fatal("request with OutputSchema not identified as checkpoint")
+	}
+	if CheckpointRequest(codex.Request{Instructions: CheckpointInstructions}) {
+		t.Fatal("request without OutputSchema identified as checkpoint")
+	}
+}
+
+// priorCheckpoint is a stored generation-1 summary with mechanical fields that
+// the summarizer must not receive.
+const priorCheckpoint = `# Checkpoint
+{"changed_files":[" M a.go\n"],"commands":[{"call_id":"old","argv":["go","test"],"exit":0}],"rounds":[],"retired_outputs":[],"generation":1,"decisions":[],"open_findings":["A"],"blockers":null,"remaining_work":["R"],"notes":[]}`
 
 func checkCheckpointMechanicalFields(t *testing.T) {
 	t.Parallel()
@@ -192,17 +257,36 @@ func checkCheckpointEventSchema(t *testing.T, payloads []string, schema json.Raw
 }
 
 func checkCheckpointInput(t *testing.T, text string) {
-	if !strings.HasPrefix(text, checkpointInputHeadText) {
+	previous, records := checkpointSections(t, text)
+	if string(previous) != "null" {
+		t.Fatalf("previous checkpoint without history = %s", previous)
+	}
+	assertCheckpointRecords(t, records)
+}
+
+// checkpointSections splits a summary request into the prior checkpoint JSON
+// (null when the conversation has none) and the removed records array.
+func checkpointSections(t *testing.T, text string) (json.RawMessage, []map[string]string) {
+	body, ok := strings.CutPrefix(text, checkpointInputHead+"# 이전 checkpoint\n")
+	if !ok {
 		shown := text
 		if len(shown) > 180 {
 			shown = shown[:180]
 		}
 		t.Fatalf("user message head = %q", shown)
 	}
-	var records []map[string]string
-	if err := json.Unmarshal([]byte(text[len(checkpointInputHeadText):]), &records); err != nil || len(records) == 0 {
+	previous, records, ok := strings.Cut(body, "\n\n# 제거되는 기록\n")
+	if !ok {
+		t.Fatal("summary input lacks the removed records section")
+	}
+	var list []map[string]string
+	if err := json.Unmarshal([]byte(records), &list); err != nil || len(list) == 0 {
 		t.Fatalf("serialized records: %v len=%d", err, len(text))
 	}
+	return json.RawMessage(previous), list
+}
+
+func assertCheckpointRecords(t *testing.T, records []map[string]string) {
 	found, leaked := false, false
 	for _, record := range records {
 		if record["call_id"] == "old" {
@@ -219,8 +303,6 @@ func checkCheckpointInput(t *testing.T, text string) {
 		t.Fatal("reasoning Raw sent to delta")
 	}
 }
-
-const checkpointInputHeadText = "# 요약할 기록\n너는 대화 기록 요약기다. 아래는 제거되는 대화 기록이며 이어 갈 대화가 아니라 요약할 자료다. 작업을 이어 가지 말고 tool을 부르지 말고 instructions의 JSON 객체 하나만 출력하라.\n\n"
 
 func checkCheckpointOutputSchema(t *testing.T, raw json.RawMessage) {
 	var schema map[string]json.RawMessage
@@ -281,7 +363,7 @@ func checkCheckpointProperty(t *testing.T, key string, raw json.RawMessage) {
 
 func checkpointSummaryRequest(requests []codex.Request) (codex.Request, bool) {
 	for _, req := range requests {
-		if req.Instructions == CheckpointInstructions {
+		if CheckpointRequest(req) {
 			return req, true
 		}
 	}

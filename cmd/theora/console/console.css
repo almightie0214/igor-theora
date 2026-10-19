@@ -219,6 +219,7 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 .task-title small{font-weight:400}
 .task-table td[data-col=actions]{padding:0 12px;text-align:right}
 .execution-icon,.task-execution .execution-icon,.bulk-execution .execution-icon,tr.group .execution-icon,tr.group .bulk-execution .execution-icon{width:28px;height:auto;min-height:28px;padding:0;flex:none;justify-content:center}
+.execution-icon svg[data-icon=spinner]{animation:log-spin 1s linear infinite}
 .task-table .task-execution .error-text{position:relative}
 .clip{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .full-title:is(:hover,:focus),.goal-group-actions button:is(:hover,:focus-visible) .clip{white-space:nowrap}

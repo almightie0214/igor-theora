@@ -65,7 +65,7 @@ func hasMainRequest(events []store.Event) (bool, error) {
 		if index >= len(requests) {
 			return false, fmt.Errorf("request assembly length mismatch")
 		}
-		if requests[index].Instructions != agent.CheckpointInstructions {
+		if !agent.CheckpointRequest(requests[index]) {
 			return true, nil
 		}
 		index++

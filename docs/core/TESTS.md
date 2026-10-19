@@ -28,7 +28,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - OutputReferences — 잘린 tool·gate 원문은 소유 run·Task 경계 안에서 줄 offset으로 다시 읽을 수 있고 UTF-8 경계와 생략량을 보존한다. — DESIGN §7.3·§7.4·§6.5
 - RequestHistory — 요청 참조 압축은 대화 원문과 tool 호출·결과 대응을 바꾸지 않고 유효하지 않은 참조를 거부한다. — DESIGN §7.4
 - Compaction — 입력 수위가 차면 packet·현재 지시·유효 호출 쌍을 보호하며 checkpoint로 줄이고 안전하게 줄일 수 없으면 재시도 없이 실패한다. — DESIGN §7.5
-- Checkpoint — 요약은 지정 스키마의 갱신만 받아들이고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못한다. — DESIGN §7.5
+- Checkpoint — 요약은 이전 checkpoint의 활성 항목과 제거 기록을 함께 받아 지정 스키마의 전체 목록·증분만 돌려주고 변경 파일·명령·예산 등 기계 필드는 실행 기록에서 만들어 모델이 덮어쓰지 못하며 delta는 OutputSchema 유무로 식별한다. — DESIGN §7.5
 - ContinuedBudget — 이어 간 대화의 첫 응답과 모델 전환은 이전 입력을 다시 과금하지 않으며 새 창의 입력 적합성은 직전 실측으로 판정한다. — DESIGN §7.5·§7.6
 - DirectionNotices — implementer의 성공한 범위 밖 쓰기·테스트 삭제에만 run당 규칙별 한 번 알리고 이를 finding이나 쓰기 거부로 취급하지 않는다. — DESIGN §7.8
 - RoleTools — reviewer·Maestro·briefer·designer·curator·retro는 각 역할에 허용된 tool과 종료 동작만 사용할 수 있다. — DESIGN §7.3·§12
@@ -251,7 +251,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleNavigation — 화면·상세 주소·검색·보기·정렬·페이지·포커스는 전환과 갱신 뒤 같은 출처·선택 문맥을 유지하고 외부 자산 없이 작동한다. — DESIGN §18.4·§18.8
 - ConsoleTables — 표의 정렬·Goal 접기·열 조절·폭 저장은 포인터와 키보드로 같은 결과를 내고 좁아져도 데이터 열이나 저장 폭을 잃지 않는다. — DESIGN §18.5·§18.8
 - ConsoleGraph — 그래프는 직접 의존·파일 대기와 프로젝트 경계를 표시하고 비동기 결과가 최신 화면만 갱신하며 노드 조작은 원 Task 상세로 이어진다. — DESIGN §18.5
-- ConsoleExecution — Task·Goal·프로젝트 실행 조작은 실제 요청 대상의 pending·실패·종료 중 상태를 유지하고 행 열기·다른 출처 조작과 섞이지 않는다. — DESIGN §18.7
+- ConsoleExecution — Task·Goal·프로젝트 실행 조작은 실제 요청 대상의 pending·실패·종료 중 상태를 유지하고, 성공 응답의 pending은 그 행의 generation이 응답에 닿을 때까지 남으며, 행 열기·다른 출처 조작과 섞이지 않는다. — DESIGN §18.7
 - ConsoleSettings — 역할·사용 모델·계정 순서·limits 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. — DESIGN §18.9
 - SavedModelChoices — 설계·비서·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9

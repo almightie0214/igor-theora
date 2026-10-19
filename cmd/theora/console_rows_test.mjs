@@ -106,6 +106,11 @@ const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',ef
 const five=['low','medium','high','xhigh','max'];
 const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
 const designReads=[],modelPosts=[],choicePosts=[],composerPosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
+// drawLogRun builds rows in the console fixture realm, which has no fixture height,
+// so size each row as one fixture line here.
+const consoleDraw=run('drawLogRun');
+const fitRow=node=>{if(!Number.isFinite(node.height))Object.defineProperty(node,'height',{value:20,configurable:true});};
+const drawRows=(section,entry,key)=>{const after=consoleDraw(section,entry,key);for(const node of section.children){fitRow(node);for(const child of node.children)fitRow(child);}return after;};
 const api=D.create(async path=>{
  designReads.push(path);
  if(path==='/api/design')return {chats:[detail.chat]};
@@ -115,7 +120,7 @@ const api=D.create(async path=>{
  if(path==='/api/settings/models')assert.fail('chat queried live models');
  if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
  throw Error('unexpected design read '+path);
-},async(path,body)=>{if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));detail.chat.model=structuredClone(body.model);return {model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>choiceReload(),run('drawLogRun'));
+},async(path,body)=>{if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));detail.chat.model=structuredClone(body.model);return {model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>choiceReload(),drawRows);
 await move('/design/7');
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
@@ -227,6 +232,38 @@ assert.equal(paragraph.textContent,'읽는 중 <b>원문</b> 다음','duplicate 
 await pushWork([commentary(18,'begin','바꾼 문단 '),commentary(19,'end')]);assert.equal(paragraph.textContent,'바꾼 문단');
 await pushWork([commentary(20,'truncated')]);assert.equal(paragraph.textContent,'바꾼 문단\n미리보기 한도 도달');
 console.log('PASS commentary work log: tool/paragraph/tool seq order, incremental append and dedup, literal HTML, reset, begin replacement, end and truncation');
+// Work log follow: only the bottom of an open box follows new rows.
+const followTurn=(id,run)=>({id,text:'follow '+id,delivery:'running',run_id:run,created_at:'2026-10-17T00:00:00Z'});
+const followRuns=(run,seqs)=>[{run,header:`run ${run} theora-designer/designer/a1/design-r1 [running]`,open:true,events:seqs.map(([seq,text])=>workEvent(seq,{kind:'tool_call',call:'c'+seq,label:'read_file',text}))}];
+const followPush=async(run,seqs)=>{await frame('log',{project:'A',goal:'theora-designer',task:'designer',runs:followRuns(run,seqs),after:999});await flush();};
+const followBox=id=>designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.design-progress-log');
+const followHead=id=>designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.design-progress-head');
+detail.turns=[detail.turns[0],followTurn(76,716)];fetchedRuns=followRuns(716,[[101,'one'],[102,'two'],[103,'three']]);
+await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
+const box76=followBox(76),bottom76=()=>box76.scrollHeight-box76.clientHeight;
+assert.equal(box76.hidden,true);
+followHead(76).onclick();await flush();
+assert.equal(box76.scrollTop,0,'first open must start at the top');assert.ok(bottom76()>0,'fixture box must overflow');
+box76.scrollTop=bottom76();await followPush(716,[[104,'four']]);
+assert.ok(box76.scrollTop>=bottom76(),'an open box at its bottom must follow');
+const held=bottom76()-60;box76.scrollTop=held;await followPush(716,[[105,'five']]);
+assert.equal(box76.scrollTop,held,'reading above the bottom must keep the offset');
+box76.scrollTop=bottom76();followHead(76).onclick();
+assert.equal(box76.hidden,true);assert.equal(box76.scrollTop,0,'the hidden box dropped its offset');
+await followPush(716,[[106,'six']]);
+followHead(76).onclick();await flush();
+assert.ok(box76.scrollTop>=bottom76(),'reopening resumes following at the new bottom');
+assert.match(box76.textContent,/six/,'a row pushed while folded belongs to the reopened log');
+const above=bottom76()-60;box76.scrollTop=above;followHead(76).onclick();await followPush(716,[[107,'seven']]);followHead(76).onclick();await flush();
+assert.equal(box76.scrollTop,above,'reopening restores the fold-time offset');
+detail.turns=[detail.turns[0],detail.turns[1],followTurn(77,717)];fetchedRuns=[];
+await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
+const box77=followBox(77);followHead(77).onclick();await flush();
+assert.equal(box77.scrollTop,0);await followPush(717,[[201,'a'],[202,'b'],[203,'c']]);
+assert.equal(box77.scrollTop,0,'the first rows of an open box start at the top');assert.ok(box77.scrollHeight-box77.clientHeight>0);
+detail.turns=[detail.turns[0]];fetchedRuns=[];
+await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
+console.log('PASS work log follow: first open and first fill at the top, bottom follows push, offset held above bottom, fold remembers follow state and offset through a folded push');
 await move('/tasks');globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 assert.equal(designTimers.size,0);
 console.log('PASS delayed initial GET then base: fresh read uses the applied run cursor and fills the gap');

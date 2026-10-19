@@ -11,10 +11,10 @@ import (
 )
 
 const compactionHighWater = 0.5
-const CheckpointInstructions = "제거되는 기록에서 다음 필드의 증분만 JSON으로 적어라: `decisions`(내린 결정과 거절한 선택), `open_findings`(아직 안 고친 gate 실패·finding), `blockers`, `remaining_work`, `notes`(파일·심볼 경로 등 다시 찾기 어려운 사실). 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열"
+const CheckpointInstructions = "다음 다섯 필드를 JSON 객체 하나로 적어라. `open_findings`(아직 안 고친 gate 실패·finding)·`blockers`·`remaining_work`는 이전 checkpoint의 항목 중 아직 유효한 것과 제거되는 기록에서 새로 생긴 것을 합친 활성 항목의 전체 목록으로, `decisions`(내린 결정과 거절한 선택)·`notes`(파일·심볼 경로 등 다시 찾기 어려운 사실)는 제거되는 기록의 증분으로 적어라. 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열"
 
-// checkpointInputHead frames removed items as material to summarize, not a turn to continue.
-const checkpointInputHead = "# 요약할 기록\n너는 대화 기록 요약기다. 아래는 제거되는 대화 기록이며 이어 갈 대화가 아니라 요약할 자료다. 작업을 이어 가지 말고 tool을 부르지 말고 instructions의 JSON 객체 하나만 출력하라.\n\n"
+// checkpointInputHead frames both sections as material to summarize, not a turn to continue.
+const checkpointInputHead = "# 요약할 기록\n너는 대화 기록 요약기다. 아래 '이전 checkpoint'와 '제거되는 기록'은 이어 갈 대화가 아니라 요약할 자료다. 작업을 이어 가지 말고 tool을 부르지 말고 instructions의 JSON 객체 하나만 출력하라.\n\n"
 
 const checkpointOutputSchema = `{"type":"object","additionalProperties":false,"required":["decisions","open_findings","blockers","remaining_work","notes"],"properties":{"decisions":{"type":["array","null"],"items":{"type":"string"}},"open_findings":{"type":["array","null"],"items":{"type":"string"}},"blockers":{"type":["array","null"],"items":{"type":"string"}},"remaining_work":{"type":["array","null"],"items":{"type":"string"}},"notes":{"type":["array","null"],"items":{"type":"string"}}}}`
 
@@ -50,7 +50,7 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 	if err != nil {
 		return compactionCause(ctx, err)
 	}
-	req := l.checkpointRequest(items, plan.Removed)
+	req := l.checkpointRequest(items, plan)
 	data, err := l.requestPayload(req)
 	if err != nil {
 		return err
@@ -98,20 +98,28 @@ func (l *loop) compactIfNeeded(ctx context.Context) error {
 	return nil
 }
 
-func (l *loop) checkpointRequest(items []codex.Item, removed []int) codex.Request {
-	input := make([]map[string]string, 0, len(removed))
-	for _, index := range removed {
+func (l *loop) checkpointRequest(items []codex.Item, plan compactionPlan) codex.Request {
+	input := make([]map[string]string, 0, len(plan.Removed))
+	for _, index := range plan.Removed {
 		item := items[index]
 		input = append(input, map[string]string{"kind": item.Kind, "role": item.Role,
 			"text": item.Text, "call_id": item.CallID, "name": item.Name,
 			"arguments": item.Arguments, "output": item.Output})
 	}
+	previous := []byte("null")
+	if plan.Previous != nil {
+		previous, _ = json.Marshal(plan.Previous.checkpointDelta)
+	}
 	text, _ := json.Marshal(input)
+	user := checkpointInputHead + "# 이전 checkpoint\n" + string(previous) + "\n\n# 제거되는 기록\n" + string(text)
 	return codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort,
 		ServiceTier: l.spec.ServiceTier, Fallback: l.spec.Fallback, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey,
 		Instructions: CheckpointInstructions, OutputSchema: json.RawMessage(checkpointOutputSchema),
-		Items: []codex.Item{{Kind: "message", Role: "user", Text: checkpointInputHead + string(text)}}}
+		Items: []codex.Item{{Kind: "message", Role: "user", Text: user}}}
 }
+
+// CheckpointRequest identifies a compaction delta: only checkpoint requests fill OutputSchema.
+func CheckpointRequest(req codex.Request) bool { return len(req.OutputSchema) > 0 }
 
 func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical checkpoint, resp codex.Response, window int, ratio float64) ([]codex.Item, checkpoint, error) {
 	if resp.Status != "completed" {
