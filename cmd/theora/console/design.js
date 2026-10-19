@@ -698,8 +698,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   select.value=m.effort||'';select.disabled=!selected;
   range.max=String(Math.max(0,levels.length-1));range.value=String(Math.max(0,index));
   range.disabled=!levels.length;
-  range.style.setProperty('--fill',((Math.max(0,index)/Math.max(1,levels.length-1))*100)+'%');
-  range.style.setProperty('--tick',(100/Math.max(1,levels.length-1))+'%');
+  V.effortTrack(range);
   range.setAttribute('aria-valuetext',[m.effort||'선택 없음',V.effortNote(c,m.effort)].filter(Boolean).join(' · '));
   put($('design-effort-ticks'),(levels.length?levels:[m.effort]).map((e,i)=>`<option value="${i}" label="${V.esc(e)}"></option>`).join(''));
   $('design-effort-note').textContent=range.getAttribute('aria-valuetext');

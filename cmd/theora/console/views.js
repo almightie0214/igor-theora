@@ -676,6 +676,10 @@ export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=fals
 }
 export const effortOrder=['none','low','medium','high','xhigh','max'];
 export const modelLevels=c=>effortOrder.filter(e=>c.reasoning_efforts?.includes(e));
+export function effortTrack(range) {
+ range.style.setProperty('--gaps',String(Math.max(1,Number(range.max))));
+ range.style.setProperty('--at',String(Math.max(0,Number(range.value))));
+}
 export const fastTier=c=>c.service_tiers?.find(t=>t.id==='priority'||t.name?.toLowerCase()==='fast');
 export const effortNote=(c,value)=>!Array.isArray(c.reasoning_efforts)?'지원 미확인':!modelLevels(c).length?'강도 미지원':!modelLevels(c).includes(value)?'지원 목록에 없음':'';
 export function roleEntry(name,r,index,count,models,accounts,shown=[],configured=new Set()) {

@@ -367,7 +367,8 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .window-field input{width:160px}
 .effort-control{display:flex;align-items:center;gap:8px;max-width:180px}
 .effort-control output{color:var(--text-sub);font-size:11px;font-weight:500;min-width:44px}
-.effort-control input{appearance:none;width:120px;min-width:120px;height:4px;min-height:4px;padding:0;border:0;border-radius:0;background:radial-gradient(circle,var(--line-strong) 2px,transparent 2px) left center/var(--tick,33.333%) 4px repeat-x,linear-gradient(to right,var(--accent) var(--fill,0%),var(--line) var(--fill,0%))}
+.effort-control input{appearance:none;width:120px;min-width:120px;height:4px;min-height:4px;padding:0;border:0;border-radius:0;background:radial-gradient(circle at 2px 50%,var(--line-strong) 2px,transparent 2px) 4px 50%/calc((100% - 12px) / var(--gaps,1)) 4px repeat-x,linear-gradient(to right,var(--accent) calc(6px + (100% - 12px) * var(--at,0) / var(--gaps,1)),var(--line) 0)}
+.effort-control input[max="0"]{background-repeat:no-repeat}
 .effort-control input::-webkit-slider-thumb{appearance:none;width:12px;height:12px;border:0;border-radius:50%;background:var(--accent)}
 .effort-control input::-moz-range-thumb{width:12px;height:12px;border:0;border-radius:50%;background:var(--accent)}
 .text-btn{border:0;color:var(--muted);margin-top:12px;background:transparent}

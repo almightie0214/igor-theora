@@ -5,6 +5,9 @@ import {document,run,flush,dispatch,move,V} from './console_project_route_test.m
 const $=id=>document.getElementById(id);
 const css=await readFile(new URL('./console/console.css',import.meta.url),'utf8');
 const cssRule=selector=>css.slice(css.indexOf(selector+'{')).split('}')[0];
+assert.ok(!/--(?:tick|fill)\b/.test(css),'obsolete effort track variables');
+assert.ok(cssRule('.effort-control input').includes('background:radial-gradient(circle at 2px 50%,var(--line-strong) 2px,transparent 2px) 4px 50%/calc((100% - 12px) / var(--gaps,1)) 4px repeat-x,linear-gradient(to right,var(--accent) calc(6px + (100% - 12px) * var(--at,0) / var(--gaps,1)),var(--line) 0)'));
+assert.match(cssRule('.effort-control input[max="0"]'),/background-repeat:no-repeat/);
 assert.match(cssRule('.save-status'),/position:absolute;top:4px;right:0;[^}]*font-size:11px;line-height:16px;[^}]*color:var\(--muted\)/);
 for(const selector of ['.role-entry','.settings-section','.provider-table .account-actions']){
  const rule=cssRule(selector);assert.match(rule,/position:relative/);assert.match(rule,/padding(?:-top)?:24px/);
@@ -330,6 +333,18 @@ await save();assert.equal(sent().at(-1).body.entries[0].effort,'high');
 // A non-effort edit saves the unsupported value without validation or clearing it.
 first().querySelector('[name="context_tokens"]').onchange();await save();assert.equal(sent().at(-1).body.entries[0].effort,'ultra');
 effortRange.value='4';effortRange.oninput();effortRange.onchange();await save();assert.equal(sent().at(-1).body.entries[0].effort,'max');
+// Drive the real role row with changing capability counts and selected indices.
+const roleLevels=['low','medium','high','xhigh','max'];
+for(const [levels,current,gaps,at] of [[roleLevels,'medium',4,1],[roleLevels.slice(0,4),'xhigh',3,3],[[],'max',1,0],[['high'],'high',1,0]]) {
+ run(`state.settings.savedModels.claude.find(m=>m.id==='a').reasoning_efforts=${JSON.stringify(levels)}`);
+ effortRange.dataset.current=current;run('roleEffort(document.querySelector(\'[data-role="implementer"] .role-entry\'))');
+ assert.equal(effortRange.max,Math.max(0,levels.length-1));assert.equal(effortRange.disabled,!levels.length);
+ assert.equal(effortRange.style.getPropertyValue('--gaps'),String(gaps));assert.equal(effortRange.style.getPropertyValue('--at'),String(at));
+ if(levels.length){effortRange.value='0';effortRange.oninput();assert.equal(effortRange.style.getPropertyValue('--at'),'0');}
+}
+run(`state.settings.savedModels.claude.find(m=>m.id==='a').reasoning_efforts=${JSON.stringify(roleLevels)}`);
+effortRange.dataset.current='max';run('roleEffort(document.querySelector(\'[data-role="implementer"] .role-entry\'))');
+console.log('PASS role slider variables: five/index 1, four/index 3, zero and one level; input repaints index without changing disabled rules');
 pick(first(),'codex:retired');await save();assert.equal(first().querySelector('[name="effort"]').max,0);assert.equal(first().querySelector('[name="effort"]').disabled,true);assert.match(first().querySelector('output').textContent,/max · 지원 미확인/);assert.equal(first().querySelector('.fast-toggle').hidden,true);
 pick(first(),'xai:x');await save();
 // Adding is not a save until a valid model has been selected; deletion never removes the last item.

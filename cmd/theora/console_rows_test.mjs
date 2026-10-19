@@ -104,7 +104,7 @@ const designCode=(await readFile(new URL('./console/design.js',import.meta.url),
 const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
 const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',effort:'high',service_tier:'priority',context_tokens:200}},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'earlier',effort:'low',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
 const five=['low','medium','high','xhigh','max'];
-const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[]}};
+const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
 const designReads=[],modelPosts=[];let fetchedRuns=[],delayRead=null,designValid=true;
 const api=D.create(async path=>{
  designReads.push(path);
@@ -121,7 +121,7 @@ await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathn
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
 const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
-assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap']);
+assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
 assert.match(modelButton.textContent,/outside/); // Current out-of-list value remains visible.
 assert.equal(modelButton.designModel.service_tier,'priority');assert.equal(globalThis.document.getElementById('design-fast').hidden,true);
 designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value==='claude:unknown-cap').onclick();
@@ -138,10 +138,15 @@ assert.equal(control('design-reasoning').disabled,false);assert.equal(control('d
 assert.deepEqual(control('design-effort-ticks').children.map(n=>n.getAttribute('label')),five);fastShown(false);
 control('design-reasoning').value='4';control('design-reasoning').oninput();await flush();
 assert.equal(modelPosts.at(-1).model.effort,'max');
-await pickDesign('codex:saved');fastShown(true);await pressFast();await pressFast();
+const designTrack=(gaps,at)=>{assert.equal(control('design-reasoning').style['--gaps'],String(gaps));assert.equal(control('design-reasoning').style['--at'],String(at));};
+control('design-reasoning').value='1';control('design-reasoning').oninput();await flush();designTrack(4,1);assert.equal(modelPosts.at(-1).model.effort,'medium');
+await pickDesign('xai:grok');assert.equal(control('design-reasoning').max,'3');
+control('design-reasoning').value='3';control('design-reasoning').oninput();await flush();designTrack(3,3);assert.equal(modelPosts.at(-1).model.effort,'xhigh');
+await pickDesign('codex:saved');designTrack(1,0);assert.equal(control('design-reasoning').max,'0');assert.equal(control('design-reasoning').disabled,false);fastShown(true);await pressFast();await pressFast();
 await pickDesign('claude:disabled');
 assert.equal(modelPosts.at(-1).model.effort,'high','empty capability list cleared effort in /design/model');
-assert.equal(control('design-reasoning').disabled,true);assert.match(control('design-effort-note').textContent,/high · 강도 미지원/);fastShown(false);
+assert.equal(control('design-reasoning').disabled,true);assert.equal(control('design-reasoning').max,'0');designTrack(1,0);assert.match(control('design-effort-note').textContent,/high · 강도 미지원/);fastShown(false);
+console.log('PASS design slider variables: five/index 1, four/index 3, zero and one level; one level enabled, zero disabled');
 console.log('PASS design capabilities: five Claude levels, Codex-only confirmed Fast, unknown/empty current value, outside saved effort preserved then slider changes it; /design/model bodies retain nonempty effort');
 const designLine=(seq,text,open=true)=>({run:700,header:`run 700 theora-designer/designer/a1/design-r1 [${open?'running':'succeeded'}]`,open,events:text?[{seq,at:'2026-10-17T00:00:00Z',kind:'note',label:'note',text}]:[]});
 const designFrame=runs=>({project:'A',goal:'theora-designer',task:'designer',runs,after:999});

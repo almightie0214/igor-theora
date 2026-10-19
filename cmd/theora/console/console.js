@@ -1354,8 +1354,8 @@ function entryFast(entry,c,changed=false) {
 function roleEffort(entry,changed=false) {
  const range=entry.querySelector('[name=effort]'),c=entryCapability(entry);
  const levels=V.modelLevels(c);
- range.max=Math.max(0,levels.length-1);range.value=Math.max(0,levels.indexOf(range.dataset.current));range.disabled=!levels.length;range.style.setProperty('--tick',100/Math.max(1,levels.length-1)+'%');
- const paint=()=>{const text=[range.dataset.current,V.effortNote(c,range.dataset.current)].filter(Boolean).join(' · ');entry.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);range.style.setProperty('--fill',100*Number(range.value)/Math.max(1,Number(range.max))+'%');};
+ range.max=Math.max(0,levels.length-1);range.value=Math.max(0,levels.indexOf(range.dataset.current));range.disabled=!levels.length;
+ const paint=()=>{const text=[range.dataset.current,V.effortNote(c,range.dataset.current)].filter(Boolean).join(' · ');entry.querySelector('output').textContent=text;range.setAttribute('aria-valuetext',text);V.effortTrack(range);};
  range.oninput=()=>{if(range.disabled)return;range.dataset.current=levels[range.value];paint();};
  range.onkeydown=event=>{if(range.disabled||!['ArrowLeft','ArrowRight'].includes(event.key))return;event.preventDefault();range.value=Math.max(0,Math.min(levels.length-1,Number(range.value)+(event.key==='ArrowRight'?1:-1)));range.oninput();range.onchange();};
  paint();
