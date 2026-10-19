@@ -62,11 +62,13 @@
 - `/api/settings` assistant.avatar가 사진 유무·교체에 따라 바뀐다.
 - `GET /settings/mcp`·`GET /settings/assistant` 셸 200(기존 `POST /settings/assistant` 저장도 그대로), 셸 nav 링크 글자가 저장 이름을 따른다.
 - 비서 턴 packet의 `# Turn`에 이름 줄이 있다(이름 없음은 `비서`).
-- 검사는 `docs/core/TESTS.md`의 기존 계약(HarnessConfiguration·ConfigWrites·AssistantTurn 등)의 테스트 안에 넣고 새 계약 이름을 만들지 않는다.
+- name·nav·턴 입력 검사는 `docs/core/TESTS.md`의 기존 계약(HarnessConfiguration·ConfigWrites·AssistantTurn 등)의 테스트 안에 넣는다. 사진 경로는 새 외부 약속이므로 TESTS.md `cmd/theora`에 `AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 삭제·비서 끄기 뒤에는 없다 — DESIGN §18.11`을 더하고 `TestAssistantAvatar` 하나로 검사한다. `core/policy/tests_test.go`의 cmd/theora 상한은 같은 diff에서 측정값으로 올린다(DESIGN §3.3, 2026-10-19 사용자 결정 — T-668 질문 답).
 
 변경 허용 경로:
 - `core/config/assistant.go`
 - `core/config/contracts_test.go`
+- `core/policy/tests_test.go`
+- `docs/core/TESTS.md`
 - `core/engine/assistant.go`
 - `core/engine/contract_assistant_test.go`
 - `cmd/theora/console_assistant_settings.go`
@@ -83,7 +85,7 @@
 - `docs/core/design/12-roles.md`
 - `docs/core/design/18-console.md`
 
-touches: `core/config/assistant.go`, `core/engine/assistant.go`, `cmd/theora/console_assistant_settings.go`, `cmd/theora/console_assistant.go`, `cmd/theora/console_api.go`, `cmd/theora/console_write.go`, `cmd/theora/ui.go`, `cmd/theora/console_settings.go`, `docs/core/design/03-budgets.md`, `docs/core/design/11-config.md`, `docs/core/design/12-roles.md`, `docs/core/design/18-console.md`. deps: 없음.
+touches: `core/config/assistant.go`, `core/engine/assistant.go`, `cmd/theora/console_assistant_settings.go`, `cmd/theora/console_assistant.go`, `cmd/theora/console_api.go`, `cmd/theora/console_write.go`, `cmd/theora/ui.go`, `cmd/theora/console_settings.go`, `docs/core/design/03-budgets.md`, `docs/core/design/11-config.md`, `docs/core/design/12-roles.md`, `docs/core/design/18-console.md`, `docs/core/TESTS.md`, `core/policy/tests_test.go`. deps: 없음.
 
 brief — 왜: 비서에 사용자가 정한 이름과 사진을 주고 MCP·비서 설정을 각자 화면으로 나눈다. 무엇을: name 설정, 사진 업로드·삭제·읽기 경로, 새 설정 셸 경로, 턴 입력 이름. 어떻게: 기존 비서 설정 저장·콘솔 라우팅을 고치고 실제 핸들러로 검증한다.
 
@@ -100,7 +102,7 @@ brief — 왜: 비서에 사용자가 정한 이름과 사진을 주고 MCP·비
 - 저장 버튼 요청에 이름·mode·folders·detect_threshold가 실리고, 사진 선택 → 저장 버튼 없이 256×256 PNG 업로드 요청 1회, 삭제 요청, 이름 저장 뒤 같은 문서의 nav 글자·비서 화면 제목·답 머리가 이름과 사진을 따른다.
 - 끄기 확인 문구가 §0과 같다.
 - 영향을 받는 기존 계약(`console_assistant_settings_test.mjs`, `console_mcp_test.mjs`, `console_account_table_test.mjs` 등)을 맞춘다. 문자열 소스 검사만으로 DOM 동작 검증을 대신하지 않는다.
-- 검사는 `docs/core/TESTS.md`의 기존 계약 테스트 안에 넣는다.
+- 검사는 `docs/core/TESTS.md`의 기존 계약 테스트 안에 넣는다. cmd/theora 테스트 상한을 넘으면 먼저 같은 동작을 중복 검사하는 기존 줄을 줄이고, 그래도 넘으면 DESIGN §3.3대로 TESTS.md 계약 `AssistantSettingsView — 비서 설정 탭은 사용자 말로 그리고 이름·사진을 nav·비서 화면에 쓴다 — DESIGN §18.9`와 그 이름의 테스트를 더하고 상한을 측정값으로 올린다.
 - 1440×900·390×844, light/dark에서 비서 탭이 잘리지 않음을 실제 렌더링으로 확인한다.
 
 변경 허용 경로:
@@ -116,6 +118,8 @@ brief — 왜: 비서에 사용자가 정한 이름과 사진을 주고 MCP·비
 - `cmd/theora/console_mcp_contract_test.go`
 - `cmd/theora/console_account_table_test.mjs`
 - `cmd/theora/console_project_route_test.mjs`
+- `core/policy/tests_test.go`
+- `docs/core/TESTS.md`
 - `docs/core/design/18-console.md`
 - `docs/core/design/20-design-chat.md`
 
