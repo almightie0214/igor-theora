@@ -145,34 +145,34 @@ bulkIcons($('#project-operations'));
  await move('/tasks?project=A&view=status');
 }
 console.log('PASS board header sorting within groups, numeric Goal and seq ties, display-state order; filter counts/search/multiple selection/keyboard/escape/outside/zero counts/clear; memory across updates/views/details, project reset');
-// Progress categories share the exact hint branches; sentences must not change.
+// Hint sentences stay unchanged, independently of screen-state sorting and filtering.
 {
  const task={...base,status:'ready',attempt:2,round:3,stage:'',deps:['dep'],waits:[],execution:null};
- for(const [patch,value,text,control={},engine='running'] of [
-  [{status:'done'},'없음',''],
-  [{goal_stopped:true},'Goal 종료됨','Goal 종료됨 · Goal을 시작하면 진행'],
-  [{status:'running'},'멈춤','멈춤 · 시작하면 이어 감',{mode:'stopped'}],
-  [{status:'blocked',blocked_reason:'needs_input: choose\nsecond'},'막힘','choose'],
-  [{status:'running',stage:'review'},'검토','검토 · 시도 2 · 검토 3회차'],
-  [{status:'running'},'단계 대기','단계 대기 · 시도 2 · 검토 3회차'],
-  [{status:'pending'},'선행 대기','선행 대기: dep'],
-  [{waits:['dep']},'파일 대기','파일 대기: dep'],
-  [{},'없음',''],
-  [{execution:{stopping:true,active:true},waits:['dep'],status:'paused'},'일시정지 중','일시정지 중 · 중단·정리 확인 대기'],
-  [{execution:{active:true},status:'blocked',stage:'implement'},'구현','구현 · 시도 2 · 검토 3회차'],
-  [{execution:{active:true}},'실행 중','실행 중 · 시도 2 · 검토 3회차'],
-  [{execution:{},status:'blocked',waits:['dep'],blocked_reason:'needs_input: choose\nsecond'},'막힘','choose'],
-  [{execution:{selected:true},status:'paused',waits:['dep']},'일시정지','파일 대기: dep'],
-  [{execution:{},status:'paused'},'일시정지','일시정지 · 시작 대기'],
-  [{execution:{selected:true},status:'paused'},'일시정지','일시정지 · 실행 대기'],
-  [{execution:{selected:true},status:'pending',waits:['dep']},'파일 대기','파일 대기: dep'],
-  [{execution:{selected:true},status:'pending'},'선행 대기','실행 대기 · 선행 대기: dep'],
-  [{execution:{},status:'pending'},'선행 대기','시작 대기 · 선행 대기: dep'],
-  [{execution:{selected:true}},'실행 대기','실행 대기'],
-  [{execution:{}},'시작 대기','시작 대기']
+ for(const [patch,text,control={},engine='running'] of [
+  [{status:'done'},''],
+  [{goal_stopped:true},'Goal 종료됨 · Goal을 시작하면 진행'],
+  [{status:'running'},'멈춤 · 시작하면 이어 감',{mode:'stopped'}],
+  [{status:'blocked',blocked_reason:'needs_input: choose\nsecond'},'choose'],
+  [{status:'running',stage:'review'},'검토 · 시도 2 · 검토 3회차'],
+  [{status:'running'},'단계 대기 · 시도 2 · 검토 3회차'],
+  [{status:'pending'},'선행 대기: dep'],
+  [{waits:['dep']},'파일 대기: dep'],
+  [{},''],
+  [{execution:{stopping:true,active:true},waits:['dep'],status:'paused'},'일시정지 중 · 중단·정리 확인 대기'],
+  [{execution:{active:true},status:'blocked',stage:'implement'},'구현 · 시도 2 · 검토 3회차'],
+  [{execution:{active:true}},'실행 중 · 시도 2 · 검토 3회차'],
+  [{execution:{},status:'blocked',waits:['dep'],blocked_reason:'needs_input: choose\nsecond'},'choose'],
+  [{execution:{selected:true},status:'paused',waits:['dep']},'파일 대기: dep'],
+  [{execution:{},status:'paused'},'일시정지 · 시작 대기'],
+  [{execution:{selected:true},status:'paused'},'일시정지 · 실행 대기'],
+  [{execution:{selected:true},status:'pending',waits:['dep']},'파일 대기: dep'],
+  [{execution:{selected:true},status:'pending'},'실행 대기 · 선행 대기: dep'],
+  [{execution:{},status:'pending'},'시작 대기 · 선행 대기: dep'],
+  [{execution:{selected:true}},'실행 대기'],
+  [{execution:{}},'시작 대기']
  ]) {
-  const t={...task,...patch}, progress=V.taskProgress(t,[],control,engine), root=document.createElement('div');
-  assert.deepEqual(progress,{value,text});root.innerHTML=V.taskRow(t,[],control,engine);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
+  const t={...task,...patch}, hint=V.taskHint(t,[],control,engine), root=document.createElement('div');
+  assert.equal(hint,text);root.innerHTML=V.taskRow(t,[],control,engine);assert.equal(root.querySelector('[data-col="stage"]').textContent,text);
  }
  const originalRows=structuredClone(rows),originalGoals=structuredClone(goals);
  rows.find(t=>t.status==='paused').waits=['g/ready'];
@@ -189,24 +189,25 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  await move('/tasks?project=A&view=status');
  assert.deepEqual(all('#board [data-column-filter]').map(n=>n.dataset.columnFilter),['goal','stage']);
  $('#board [data-sort="stage"]').click();assert.equal($('#board th[data-col="stage"]').getAttribute('aria-sort'),'ascending');
- const stageOrder=['prepare','implement','capture','gate','review','merge','goal_review','release','brief','design','design_review','curate','maestro','extra','retro'];
- const stageLabels=['준비','구현','후보 기록','Gate','검토','병합','Goal 리뷰','배포','보고','설계','설계 검토','정리','조율','추가 단계','회고'];
- const ascending=[...stageOrder.flatMap(stage=>['A/peer/'+stage,...(stage==='goal_review'?['A/g/running']:[])]),'A/peer/active','A/peer/stop','A/peer/paused','A/g/paused','A/peer/held','A/g/blocked','A/peer/file','A/g/pending','A/g/ready','A/peer/empty'];
+ const runningOrder=['A/peer/stop','A/peer/extra','A/peer/active','A/peer/held',...stages.slice().reverse().map(([stage])=>'A/peer/'+stage),'A/g/running'];
+ const pausedOrder=['A/peer/paused','A/g/paused'],pendingOrder=['A/peer/file','A/peer/empty','A/g/ready','A/g/pending'];
+ const ascending=[...runningOrder,...pausedOrder,'A/g/blocked',...pendingOrder];
  assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),ascending);
  $('#board [data-sort="stage"]').click();assert.equal($('#board th[data-col="stage"]').getAttribute('aria-sort'),'descending');
- assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/peer/held','A/peer/paused','A/g/paused','A/peer/stop','A/peer/active',...stageOrder.slice().reverse().flatMap(stage=>['A/peer/'+stage,...(stage==='goal_review'?['A/g/running']:[])]),'A/g/blocked','A/peer/empty','A/g/ready','A/g/pending','A/peer/file']);
+ assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),[...pausedOrder,...runningOrder,'A/g/blocked',...pendingOrder]);
  $('#board [data-column-filter="stage"]').click();
- assert.equal($('.column-menu [data-column-value="없음"] [data-user]').textContent,'(없음)');assert.equal($('.column-menu [data-column-value="일시정지"] small').textContent,'2');
  assert.equal($('.column-menu input'),null);
  const stageList=$('.column-menu [role="listbox"]');assert.equal(document.activeElement,stageList);
- assert.deepEqual(all('.column-menu .column-group').map(n=>n.textContent),['실행','멈춤','대기']);
- assert.deepEqual(all('.column-menu [role="option"]').map(n=>n.dataset.columnValue),[...stageLabels,'실행 중','단계 대기','일시정지 중','일시정지','멈춤','막힘','Goal 종료됨','파일 대기','선행 대기','실행 대기','시작 대기','없음']);
- const emptyStage=$('.column-menu [data-column-value="Goal 종료됨"]');assert.ok(emptyStage.classList.contains('zero'));assert.equal(emptyStage.getAttribute('aria-disabled'),null);emptyStage.click();assert.match($('#board-empty').textContent,/일치하는 Task가 없습니다/);assert.equal(document.activeElement,stageList);$('.column-menu [data-column-value="Goal 종료됨"]').click();
- for(let i=0;i<stageLabels.length+2;i++)dispatch('keydown',{target:stageList,key:'ArrowDown'});
- assert.equal(stageList.getAttribute('aria-activedescendant'),$('.column-menu [data-column-value="일시정지 중"]').id);
- dispatch('keydown',{target:stageList,key:'Enter'});assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/peer/stop']);
+ assert.equal($('.column-menu [role="group"]'),null);
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('[data-user]').textContent,n.querySelector('small').textContent]),[['running','실행 중',String(runningOrder.length)],['paused','일시정지','2'],['blocked','막힘','1'],['pending','대기','4']]);
+ const blockedRow=rows.splice(rows.findIndex(t=>t.id==='blocked'),1)[0];await push();
+ const emptyState=$('.column-menu [data-column-value="blocked"]');assert.ok(emptyState.classList.contains('zero'));assert.equal(emptyState.getAttribute('aria-disabled'),null);emptyState.click();assert.match($('#board-empty').textContent,/일치하는 Task가 없습니다/);assert.equal(document.activeElement,stageList);$('.column-menu [data-column-value="blocked"]').click();
+ rows.push(blockedRow);await push();
+ dispatch('keydown',{target:stageList,key:'ArrowDown'});
+ assert.equal(stageList.getAttribute('aria-activedescendant'),$('.column-menu [data-column-value="paused"]').id);
+ dispatch('keydown',{target:stageList,key:'Enter'});assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),pausedOrder);
  dispatch('keydown',{target:stageList,key:' '});assert.equal(all('#board tr[data-task]').length,ascending.length);
- $('.column-menu [data-column-value="일시정지"]').click();
+ $('.column-menu [data-column-value="paused"]').click();
  assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/peer/paused','A/g/paused']);
  for(const row of all('#board tr[data-task]'))assert.equal(row.querySelector('[data-col="stage"]').textContent,'파일 대기: g/ready');
  assert.match($('#board [data-column-filter="stage"]').getAttribute('aria-label'),/1개 선택/);assert.equal($('#board [data-column-filter="goal"]').getAttribute('aria-pressed'),'false');
@@ -216,16 +217,16 @@ console.log('PASS board header sorting within groups, numeric Goal and seq ties,
  $('.column-menu [data-column-value="A/g"]').click();assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/paused']);
  // Opening the other column keeps both filters and excludes only its own choices from counts.
  $('#board [data-column-filter="stage"]').click();assert.equal(document.activeElement,$('.column-menu [role="listbox"]'));
- assert.equal($('.column-menu [data-column-value="일시정지"] small').textContent,'1');assert.equal($('.column-menu [data-column-value="Goal 리뷰"] small').textContent,'1');assert.equal($('.column-menu [data-column-value="배포"]'),null);
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['running','1'],['paused','1'],['blocked','1'],['pending','2']]);
  $('.column-menu [data-column-clear]').click();assert.equal(all('#board tr[data-task]').length,5);assert.equal($('#board [data-column-filter="goal"]').getAttribute('aria-pressed'),'true');assert.equal($('#board [data-column-filter="stage"]').getAttribute('aria-pressed'),'false');
- $('.column-menu [data-column-value="일시정지"]').click();
+ $('.column-menu [data-column-value="paused"]').click();
  rows.find(t=>t.id==='paused'&&t.goal==='g').status='ready';await push();
- assert.equal($('.column-menu [data-column-value="일시정지"] small').textContent,'0');assert.equal($('.column-menu [data-column-value="일시정지"]').getAttribute('aria-selected'),'true');assert.match($('#board-empty').textContent,/일치하는 Task가 없습니다/);
+ assert.equal($('.column-menu [data-column-value="paused"] small').textContent,'0');assert.equal($('.column-menu [data-column-value="paused"]').getAttribute('aria-selected'),'true');assert.match($('#board-empty').textContent,/일치하는 Task가 없습니다/);
  dispatch('keydown',{target:$('.column-menu [role="listbox"]'),key:'Escape'});$('#board-empty [data-clear-filter]').click();await flush();
  assert.equal(run('state.tableOrders.board.filters.stage.size'),0);assert.equal(run('state.tableOrders.board.filters.goal.size'),0);
  rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);await move('/tasks?project=A&view=status');
 }
-console.log('PASS progress values and unchanged hints, attempt-flow/other/unknown stage sort order and stopped order, fixed grouped lists/list focus/zero-option selection, paused with file waits, (none), Goal+progress cross-filter counts, column-specific clear/focus and selected zero counts');
+console.log('PASS unchanged hints; four screen-state progress options/order with seq ties, list focus/zero-option selection, paused with file waits, Goal+progress cross-filter counts, column-specific clear/focus and selected zero counts');
 // Exercise the real delegated handlers and execution request ownership, including busy UI.
 const posts=[];let release;
 globalThis.fetch=async(path,options)=>{posts.push({path,body:JSON.parse(options.body)});await new Promise(r=>release=r);return {ok:true,json:async()=>({project:'A',generation:1000,control:{contract:1,generation:1000}})};};

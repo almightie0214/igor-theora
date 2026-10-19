@@ -792,18 +792,13 @@ resetTables();
 const boardScreen=()=>state.boardView==='goals'?'goals':'board';
 const boardOrder=()=>state.tableOrders[boardScreen()];
 const columnOrder=()=>screen==='done'?state.tableOrders.done:boardOrder();
-const boardProgress=t=>V.taskProgress(t,[],state.snapshot.control,state.snapshot.engine.state).value;
-const columnValue=(t,column)=>column==='goal'?V.goalKey(t):column==='stage'?boardProgress(t):V.taskStatus(t);
-const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({id:t.goal,seq:t.goal_seq,title:t.goal_title},true):column==='stage'?(value==='없음'?'(없음)':value):V.statusName(value);
+const columnValue=(t,column)=>column==='goal'?V.goalKey(t):V.taskStatus(t);
+const columnLabel=(t,column,value)=>column==='goal'?V.goalLabel({id:t.goal,seq:t.goal_seq,title:t.goal_title},true):V.statusName(value);
 const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>values.size);
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
 function compareTasks(a,b) {
  const {sort,dir}=boardOrder();
- let n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
- if(sort==='stage') {
-  const left=boardProgress(a), right=boardProgress(b), order=V.progressGroups([left,right]).flatMap(([,values])=>values);
-  n=order.indexOf(left)-order.indexOf(right);
- }
+ const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):['stage','status'].includes(sort)?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
  return (dir==='asc'?n:-n)||a.seq-b.seq;
 }
 function paintBoardHead() {
@@ -845,10 +840,9 @@ function paintColumnFilter() {
   }
  }
  for(const [key,label] of selected)if(!options.has(key))options.set(key,[key,label,0]);
- const groups=menu.column==='stage'?V.progressGroups([...options.keys()]):[];
- const fixed=menu.column==='stage'?groups.flatMap(([,values])=>values):menu.column==='status'?V.taskStatuses:null;
- menu.options=fixed?fixed.map(key=>options.get(key)||[key,menu.column==='status'?V.statusName(key):key==='없음'?'(없음)':key,0]):[...options.values()].filter(([,label])=>label.toLowerCase().includes(menu.input.value.toLowerCase()));
- menu.list.innerHTML=T.columnFilter(menu.options,selected,V.esc,V.icons.check,groups);
+ const fixed=menu.column==='goal'?null:V.taskStatuses.slice(0,menu.column==='status'?V.taskStatuses.length:4);
+ menu.options=fixed?fixed.map(key=>options.get(key)||[key,V.statusName(key),0]):[...options.values()].filter(([,label])=>label.toLowerCase().includes(menu.input.value.toLowerCase()));
+ menu.list.innerHTML=T.columnFilter(menu.options,selected,V.esc,V.icons.check);
  menu.index=Math.min(menu.index,menu.options.length-1);
  const active=menu.list.querySelectorAll('[role="option"]')[menu.index];
  if(active){active.classList.add('active');menu.focus.setAttribute('aria-activedescendant',active.id);active.scrollIntoView({block:'nearest'});}
