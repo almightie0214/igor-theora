@@ -23,13 +23,9 @@ func caseConsoleDesignAttachment(t *testing.T) {
 	_, s, _, h := writeConsole(t)
 	files := []store.DesignAttachment{{Name: "i.png", Mime: "image/png", Data: designImage(t)}, {Name: "n.md", Mime: "text/plain", Data: []byte("한글 <b>text</b>")}}
 	chat, _, err := s.AddDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "files", Attachments: files}, time.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	stored, err := s.DesignAttachments(context.Background(), chat)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	for _, a := range stored {
 		path := fmt.Sprintf("http://localhost:1234/api/design/attachment/%d", a.ID)
 		for _, site := range []string{"", "same-origin", "none", "cross-site", "same-site"} {
@@ -122,9 +118,7 @@ func caseConsoleDesignSend(t *testing.T) {
 	r := designPost(h, "/design/send", 0, 0, "첫 메시지")
 	designStatus(t, r, 200, "")
 	var ids struct{ Chat, Turn int64 }
-	if err := json.Unmarshal(r.Body.Bytes(), &ids); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, json.Unmarshal(r.Body.Bytes(), &ids))
 	if ids.Chat == 0 || ids.Turn == 0 || wakes != 1 {
 		t.Fatal(ids, wakes)
 	}
@@ -140,9 +134,7 @@ func caseConsoleDesignSend(t *testing.T) {
 	if _, err := s.BeginDesignRegistration(context.Background(), chat, 1); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.FinishDesignRegistration(context.Background(), chat, "g", time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, s.FinishDesignRegistration(context.Background(), chat, "g", time.Now()))
 	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 409, "이미 등록된 대화")
 	if wakes != 1 {
 		t.Fatal("rejected send woke engine", wakes)
@@ -160,9 +152,7 @@ func caseConsoleDesignSend(t *testing.T) {
 
 func assertDesignGoal(t *testing.T, s *store.Store, card string) {
 	goal, tasks, _, err := graph.ParseGoalSpec([]byte(card))
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	got, err := s.Goal(context.Background(), goal.ID)
 	if err != nil || got.Design != goal.Design || got.Spec != goal.Spec {
 		t.Fatal(got, err)
@@ -180,9 +170,7 @@ func designAnswered(t *testing.T, s *store.Store, turn int64, failed bool) int64
 	ctx := context.Background()
 	at := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
 	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	status, failure := "succeeded", graph.Failure("")
 	if failed {
 		status, failure = "failed", graph.NoSubmit
@@ -195,9 +183,7 @@ func designAnswered(t *testing.T, s *store.Store, turn int64, failed bool) int64
 	} else {
 		err = s.AnswerDesignTurn(ctx, turn, run, "답과 **초안**", store.DesignTurnMeta{AnsweredModel: "codex/answer", ContextUsed: 100, ContextWindow: 200000}, at)
 	}
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	return run
 }
 
@@ -205,9 +191,7 @@ func designDraft(t *testing.T, s *store.Store, card string) int64 {
 	ctx := context.Background()
 	at := time.Date(2026, 10, 12, 0, 0, 0, 0, time.UTC)
 	chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "새로운 설계"}, at)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	designAnswered(t, s, turn, false)
 	r, err := s.SaveDesignDraft(ctx, chat, []byte(card), at)
 	if err != nil || r != 1 {
@@ -225,9 +209,7 @@ func designFresh(project string, s *store.Store) http.Handler {
 
 func designImage(t *testing.T) []byte {
 	var data bytes.Buffer
-	if err := png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, png.Encode(&data, image.NewRGBA(image.Rect(0, 0, 1, 1))))
 	return data.Bytes()
 }
 
@@ -246,9 +228,7 @@ func designRead(t *testing.T, h http.Handler, path string) map[string]any {
 	h.ServeHTTP(r, httptest.NewRequest("GET", "http://localhost:1234"+path, nil))
 	designStatus(t, r, 200, "")
 	var value map[string]any
-	if err := json.Unmarshal(r.Body.Bytes(), &value); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, json.Unmarshal(r.Body.Bytes(), &value))
 	return value
 }
 
@@ -271,18 +251,14 @@ func testDesignSendFiles(t *testing.T) {
 	text := []byte(strings.Repeat("x", 70000))
 	files := []map[string]any{{"name": "image.png", "mime": "image/png", "data": png}, {"name": "note.md", "mime": "text/plain", "data": text}}
 	body, err := json.Marshal(map[string]any{"text": "files", "attachments": files})
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	if len(body) <= 65536 {
 		t.Fatal("fixture must exceed 64 KiB")
 	}
 	r := consolePost(h, "/design/send", string(body))
 	designStatus(t, r, 200, "")
 	var ids struct{ Chat, Turn int64 }
-	if err := json.Unmarshal(r.Body.Bytes(), &ids); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, json.Unmarshal(r.Body.Bytes(), &ids))
 	stored, err := s.DesignAttachments(context.Background(), ids.Chat)
 	if err != nil || len(stored) != 2 || !bytes.Equal(stored[0].Data, png) || !bytes.Equal(stored[1].Data, text) {
 		t.Fatal(stored, err)
@@ -305,9 +281,7 @@ func testDesignSendFiles(t *testing.T) {
 	}
 	files[0]["mime"] = "image/jpeg"
 	body, err = json.Marshal(map[string]any{"text": "mismatch", "attachments": files})
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	designStatus(t, consolePost(h, "/design/send", string(body)), 400, "image MIME does not match data")
 	designStatus(t, consolePost(h, "/design/send", `{"text":"bad","attachments":[{"name":"n","mime":"text/plain","data":"!"}]}`), 400, "")
 	designStatus(t, consolePost(h, "/design/send", `{"text":"too big"}`+strings.Repeat(" ", 16*1024*1024)), 400, "JSON body exceeds 16384 KiB")
@@ -342,9 +316,7 @@ func testDesignSendModels(t *testing.T) {
 				return consoleModelList{}, nil
 			}
 			body, err := json.Marshal(map[string]any{"text": "model test", "model": map[string]string{"provider": "codex", "model": tc.model, "effort": tc.effort}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, err)
 			r := consolePost(h, "/design/send", string(body))
 			designStatus(t, r, tc.code, "")
 			if tc.code == 400 {
@@ -358,17 +330,11 @@ func testDesignSendModels(t *testing.T) {
 				return
 			}
 			var ids struct{ Chat, Turn int64 }
-			if err := json.Unmarshal(r.Body.Bytes(), &ids); err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, json.Unmarshal(r.Body.Bytes(), &ids))
 			_, turns, err := s.DesignChat(context.Background(), ids.Chat)
-			if err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, err)
 			var got map[string]any
-			if err := json.Unmarshal([]byte(turns[0].Model), &got); err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, json.Unmarshal([]byte(turns[0].Model), &got))
 			want := map[string]any{"provider": "codex", "model": tc.model, "effort": tc.effort, "context_tokens": float64(tc.want)}
 			if !reflect.DeepEqual(got, want) {
 				t.Fatal(got, want)
@@ -383,5 +349,11 @@ func testDesignSendModels(t *testing.T) {
 	writeTestFile(t, filepath.Join(dir, ".theora", "config", "theora.json"), `{"models":{"shown":["codex:gpt-6.1-sol","xai:grok-4.7","claude:claude-opus-5"],"capabilities":{"xai:grok-4.7":{"reasoning_efforts":["low","high"]},"claude:claude-opus-5":{"reasoning_efforts":["low","high"]}}}}`)
 	for _, model := range []string{`{"provider":"codex","model":"gpt-6.1-sol","effort":"high","context_tokens":1}`, `{"provider":"xai","model":"grok-4.7","effort":"medium"}`, `{"provider":"claude","model":"claude-opus-5","effort":"xhigh"}`, `{"provider":"bad","model":"m","effort":"high"}`} {
 		designStatus(t, consolePost(h, "/design/send", `{"text":"no","model":`+model+`}`), 400, "")
+	}
+}
+
+func designOK(t *testing.T, err error) {
+	if err != nil {
+		t.Fatal(err)
 	}
 }

@@ -29,9 +29,7 @@ func TestDesignQuota(t *testing.T) {
 		return result, nil
 	})
 	first, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "answered question", Model: snapshot}, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	f.tick()
 	if len(f.e.designers) == 0 {
 		t.Fatalf("no job: %s", f.log.String())
@@ -78,9 +76,7 @@ func TestDesignQuota(t *testing.T) {
 			d := queueDesign(t, f, 0, "question and answer")
 			d.Model, d.Kind = snapshot, kind
 			err := f.e.finishDesignTurn(f.ctx, d, 0, nil, store.DesignTurnMeta{}, &agent.RunError{Cause: &codex.ErrQuotaReached{}})
-			if err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, err)
 			row := readDesignTurn(t, f, d)
 			if row.Error == "" || row.Answer != "" {
 				t.Fatal(row)
@@ -93,20 +89,12 @@ func checkDesignQuotaChoice(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
 	question, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "ask", Model: snapshot, AcceptsChoices: true}, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	card := []byte(`{"title":"question","description":"question details","options":[{"id":"a","label":"chosen answer"}]}`)
-	if err := f.db.AnswerDesignTurn(f.ctx, question.ID, 0, "question", store.DesignTurnMeta{Decision: card}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, 0, "question", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
 	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, "a", store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.e.finishDesignTurn(f.ctx, answer.DesignTurn, 0, nil, store.DesignTurnMeta{}, &codex.ErrQuotaReached{}); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
+	designOK(t, f.e.finishDesignTurn(f.ctx, answer.DesignTurn, 0, nil, store.DesignTurnMeta{}, &codex.ErrQuotaReached{}))
 	room, _, err := f.db.DesignChat(f.ctx, question.ChatID)
 	if err != nil || room.PendingChoiceID != 0 {
 		t.Fatal("quota reopened answered card", room, err)
@@ -132,9 +120,7 @@ func TestDesignReviseModel(t *testing.T) {
 	t.Run("saved catalog", func(t *testing.T) {
 		f := newDesignFixture(t, nil)
 		turn := queueDesign(t, f, 0, "question")
-		if err := f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()))
 		for _, shown := range []bool{false, true} {
 			names := `[]`
 			if shown {
@@ -154,17 +140,11 @@ func TestDesignReviseModel(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	f.write(".theora/config/theora.json", `{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":1234},{"provider":"codex","model":"other","effort":"low","context_tokens":100}]}}`)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
-	if err := f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()))
 	result := &designReviewResult{Revision: 1, Review: &agent.Review{Verdict: "changes_requested", Summary: "fix"}}
-	if err := f.e.finishDesignReview(f.ctx, turn, 0, result, store.DesignTurnMeta{}, nil); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.e.finishDesignReview(f.ctx, turn, 0, result, store.DesignTurnMeta{}, nil))
 	room, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	next := turns[len(turns)-1]
 	if next.Kind != "revise" || next.Model != room.Model || !strings.Contains(next.Model, `"model":"first"`) || !strings.Contains(next.Model, `"context_tokens":1234`) || strings.Contains(next.Model, "fallback") {
 		t.Fatal(room, next)

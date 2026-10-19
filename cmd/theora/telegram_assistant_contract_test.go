@@ -1,12 +1,45 @@
 package main
 
 import (
+	"context"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
+	"time"
 )
 
 func caseTelegramAssistantCards(t *testing.T) {
+	_, s, _, h := assistantConsole(t)
+	ctx, at := context.Background(), time.Now()
+	chat, err := s.AssistantChat(ctx, at)
+	designOK(t, err)
+	for i, tc := range []struct{ answer, notice string }{
+		{"", store.DesignSteeredText},
+		{"모델 답", "r1 설계 리뷰를 시작합니다."},
+		{"모델 답", "초안삭제 r1"},
+		{"설계 리뷰 r1: PASS. 요약", "Goal을 등록하지 못했습니다: failure"},
+	} {
+		answer, notice := tc.answer, tc.notice
+		id, err := s.AcceptAssistantTelegram(ctx, 42, int64(i+1), "사용자", "", at)
+		designOK(t, err)
+		designOK(t, s.AnswerDesignTurn(ctx, id, 0, answer, store.DesignTurnMeta{Notice: notice}, at))
+		notices, err := telegramAssistantNotices(ctx, s, 42, at)
+		designOK(t, err)
+		want := notice
+		if answer != "" {
+			want = answer + "\n\n" + want
+		}
+		for _, path := range []string{"/api/assistant", fmt.Sprintf("/api/design/%d", chat)} {
+			row := designRead(t, h, path)["turns"].([]any)[i].(map[string]any)
+			if _, exists := row["notice"]; exists || row["answer"] != want {
+				t.Fatal(row)
+			}
+		}
+		if len(notices) != i+1 || notices[i].text != want {
+			t.Fatal(notices)
+		}
+	}
 	for _, tc := range []struct {
 		ask   store.AssistantAsk
 		parts []string

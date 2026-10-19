@@ -109,7 +109,7 @@ func assistantConversation(turns []store.DesignTurn, id int64) string {
 	var blocks []string
 	total := 0
 	for _, turn := range turns {
-		if turn.ID == id || turn.Answer == "" && turn.Error == "" {
+		if turn.ID == id || !turn.Complete() {
 			continue
 		}
 		block := fmt.Sprintf("\n사용자: %s\n", turn.Text)

@@ -19,9 +19,7 @@ func TestDesignInputSnapshot(t *testing.T) {
 				model = value
 			}
 			chat, id, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "question", Model: model}, f.clock.Now())
-			if err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, err)
 			f.provider.set("/selected", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
 				if req.Provider != "claude" || req.Effort != "high" || len(req.Fallback) != 0 {
 					t.Errorf("not the input snapshot: %+v", req)
@@ -65,18 +63,12 @@ func newDesignFixture(t *testing.T, tasks []graph.Task) *fixture {
 
 func queueDesign(t *testing.T, f *fixture, chat int64, text string) store.DesignTurn {
 	_, id, err := f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: text, Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	rows, err := f.db.DesignChats(f.ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	for _, c := range rows {
 		_, turns, err := f.db.DesignChat(f.ctx, c.ID)
-		if err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, err)
 		for _, turn := range turns {
 			if turn.ID == id {
 				return turn
@@ -106,9 +98,7 @@ func finishDesignerChat(t *testing.T, f *fixture, chat int64) {
 	slot.done <- err
 	err = collectBackground(&slot)
 	delete(f.e.designers, chat)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 }
 
 func waitDesigner(t *testing.T, f *fixture, slot *backgroundJob) error {
@@ -123,9 +113,7 @@ func waitDesigner(t *testing.T, f *fixture, slot *backgroundJob) error {
 
 func readDesignTurn(t *testing.T, f *fixture, turn store.DesignTurn) store.DesignTurn {
 	_, turns, err := f.db.DesignChat(f.ctx, turn.ChatID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	for _, row := range turns {
 		if row.ID == turn.ID {
 			return row

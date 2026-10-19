@@ -113,6 +113,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   created_at TEXT NOT NULL,
   run_id INTEGER,
   answer TEXT,
+  notice TEXT NOT NULL DEFAULT '',
   answered_at TEXT,
   model TEXT NOT NULL DEFAULT '',
   answered_model TEXT NOT NULL DEFAULT '',
@@ -149,6 +150,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `tasks.brief` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `quotas.credit_state` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `goals.design_published` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. Task가 모두 done·closed인 Goal은 현재 design 원문의 SHA-256으로 채움 | 열·백필을 한 transaction으로 commit. 추가 충돌 뒤 열이 있으면 성공. 열린 Goal의 발행은 §4 참고 |
+| `design_turns.notice` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가. 답에서 안내를 나누는 백필은 하지 않음 | 중복 열 허용 |
 | `design_turns.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
 | 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
@@ -158,7 +160,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 `runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
 
-설계 필드 보충은 답/오류가 있으면 done, 열린 run 연결이면 running, 나머지는 ready로 맞춘다. 실행 predecessor와 마지막 designer는 실제 실행이 확인되는 행에서 NULL만 채우고, 재연결·완료 때 확정된 순서를 바꾸지 않는다. request id 없는 행의 hash는 빈 값, capability는 false다. source가 NULL인 review/revise는 같은 대화의 바로 앞 턴의 stage·완료 답·오류 없음·등록 제안 또는 changes_requested 결과를 검증해 source와 부모 capability를 함께 쓴다. 확인할 수 없는 pending은 원문을 유지하고 명시적 대기 오류로 자동 실행·등록에서 제외한다. open뿐 아니라 pending 조회·답/후속 턴 writer의 쓰기 transaction에서도 출처를 보충하므로 그 사이 쓰인 행도 검증한다. 새 writer는 직접 부모 id와 capability를 답과 함께 쓴다. 대화 동작은 §20 참고.
+설계 필드 보충은 답/안내/오류가 있으면 done, 열린 run 연결이면 running, 나머지는 ready로 맞춘다. 실행 predecessor와 마지막 designer는 실제 실행이 확인되는 행에서 NULL만 채우고, 재연결·완료 때 확정된 순서를 바꾸지 않는다. request id 없는 행의 hash는 빈 값, capability는 false다. source가 NULL인 review/revise는 같은 대화의 바로 앞 턴의 stage·완료 답·오류 없음·등록 제안 또는 changes_requested 결과를 검증해 source와 부모 capability를 함께 쓴다. 확인할 수 없는 pending은 원문을 유지하고 명시적 대기 오류로 자동 실행·등록에서 제외한다. open뿐 아니라 pending 조회·답/후속 턴 writer의 쓰기 transaction에서도 출처를 보충하므로 그 사이 쓰인 행도 검증한다. 새 writer는 직접 부모 id와 capability를 답과 함께 쓴다. 대화 동작은 §20 참고.
 
 그 밖의 schema 변경은 사용자가 DB 파일을 지운다. 그러면 run·events(실행·gate 출력)와 Goal 카드가 사라지며 Git의 코드·설계 이력으로 되살릴 수 없다.
 

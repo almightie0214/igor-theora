@@ -51,10 +51,10 @@ func designSteerPending(ctx context.Context, tx *sql.Tx, turn int64) (bool, erro
 	return pending, err
 }
 
-// The caller owns the writer lock. The status answer and result marker are one
+// The caller owns the writer lock. The notice and result marker are one
 // durable boundary, so restart cannot treat a superseded proposal as a reply.
 func finishDesignSteered(ctx context.Context, tx *sql.Tx, turn, run int64, meta DesignTurnMeta, at time.Time) error {
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=NULL WHERE id=? AND answer IS NULL AND error='' AND (run_id IS NULL OR run_id=?)`, DesignSteeredText, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, run)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer='',notice=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=NULL WHERE id=? AND answer IS NULL AND error='' AND (run_id IS NULL OR run_id=?)`, DesignSteeredText, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, run)
 	if err = affected(res, err, "finish steered design turn"); err != nil {
 		return err
 	}
@@ -85,7 +85,7 @@ func designInputDelivery(pending bool, mode string) (string, error) {
 }
 
 func designQueueUnexecuted(d DesignDelivery) bool {
-	return d.RunID == 0 && d.AnsweredAt.IsZero() && d.Answer == "" && d.Error == ""
+	return d.RunID == 0 && d.AnsweredAt.IsZero() && !d.Complete()
 }
 
 func designQueueRepeated(d DesignDelivery, version int64, action string) bool {
@@ -280,7 +280,7 @@ func writeDesignClaim(ctx context.Context, tx *sql.Tx, d DesignDelivery, at time
 	}
 	// New user input retires automatic work, never reviving it after the queue.
 	if d.Kind == "" || d.Kind == "answer" {
-		if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer=?,answered_at=? WHERE chat_id=? AND kind IN ('review','revise') AND answer IS NULL AND error=''`, DesignSteeredText, timestamp(at), d.ChatID); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='steered',answer='',notice=?,answered_at=? WHERE chat_id=? AND kind IN ('review','revise') AND answer IS NULL AND error=''`, DesignSteeredText, timestamp(at), d.ChatID); err != nil {
 			return err
 		}
 	}

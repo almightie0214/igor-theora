@@ -311,22 +311,22 @@ func (e *Engine) registerDesignReview(ctx context.Context, turn store.DesignTurn
 	}
 	value.registering = true
 	goalID := ""
-	answer := fmt.Sprintf("설계 리뷰 r%d: PASS. %s\n\n", value.Revision, value.Review.Summary)
+	answer := fmt.Sprintf("설계 리뷰 r%d: PASS. %s", value.Revision, value.Review.Summary)
 	if e.deps.RegisterGoal == nil {
-		answer += "엔진에 등록 기능이 없어 등록하지 않았습니다."
+		meta.Notice = "엔진에 등록 기능이 없어 등록하지 않았습니다."
 	} else {
 		bodyCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 5*time.Minute)
 		warning, callErr := e.deps.RegisterGoal(bodyCtx, value.card)
 		cancel()
 		if callErr != nil {
-			answer += "Goal을 등록하지 못했습니다: " + callErr.Error() + " 다시 등록을 요청하면 리뷰부터 다시 합니다."
+			meta.Notice = "Goal을 등록하지 못했습니다: " + callErr.Error() + " 다시 등록을 요청하면 리뷰부터 다시 합니다."
 		} else {
 			goalID = value.Goal
-			answer += fmt.Sprintf("Goal %s를 등록했습니다. [Goal 확인](/projects).", goalID)
+			meta.Notice = fmt.Sprintf("Goal %s를 등록했습니다. [Goal 확인](/projects).", goalID)
 			if warning != "" {
-				answer += " issue 경고로 대기합니다: " + warning
+				meta.Notice += " issue 경고로 대기합니다: " + warning
 			} else {
-				answer += " main에 설계를 발행한 뒤 Task를 시작합니다."
+				meta.Notice += " main에 설계를 발행한 뒤 Task를 시작합니다."
 			}
 		}
 	}
@@ -377,7 +377,7 @@ func (e *Engine) resetDesignRegistrations(ctx context.Context, runs []store.Run)
 		for i := len(turns) - 1; i >= 0; i-- {
 			turn := turns[i]
 			value, ok := values[turn.RunID]
-			if !ok || turn.Kind != "review" || turn.Answer != "" || (turn.Error != "" && turn.Error != store.DesignTurnStopped) {
+			if !ok || turn.Kind != "review" || (turn.Complete() && (turn.Answer != "" || turn.Notice != "" || turn.Error != store.DesignTurnStopped)) {
 				continue
 			}
 			if err := e.resetDesignRegistration(ctx, chat, turn, value); err != nil {
@@ -390,7 +390,7 @@ func (e *Engine) resetDesignRegistrations(ctx context.Context, runs []store.Run)
 }
 
 func (e *Engine) resetDesignRegistration(ctx context.Context, chat store.DesignChat, turn store.DesignTurn, value designReviewResult) error {
-	goalID, answer := "", "등록 결과를 확인하지 못해 등록하지 않은 것으로 봅니다. 다시 등록을 요청하세요."
+	goalID, notice := "", "등록 결과를 확인하지 못해 등록하지 않은 것으로 봅니다. 다시 등록을 요청하세요."
 	if chat.Revision == value.Revision && chat.DraftID == value.Goal {
 		same, err := e.deps.Store.DesignCardRegistered(ctx, chat.Draft)
 		if err != nil {
@@ -398,9 +398,10 @@ func (e *Engine) resetDesignRegistration(ctx context.Context, chat store.DesignC
 		}
 		if same {
 			goalID = value.Goal
-			answer = fmt.Sprintf("Goal %s 등록을 재시작 뒤 확인했습니다. [Goal 확인](/projects).", goalID)
+			notice = fmt.Sprintf("Goal %s 등록을 재시작 뒤 확인했습니다. [Goal 확인](/projects).", goalID)
 		}
 	}
-	meta := store.DesignTurnMeta{AnsweredModel: turn.AnsweredModel, ContextUsed: turn.ContextUsed, ContextWindow: turn.ContextWindow}
+	answer := fmt.Sprintf("설계 리뷰 r%d: PASS. %s", value.Revision, value.Review.Summary)
+	meta := store.DesignTurnMeta{Notice: notice, AnsweredModel: turn.AnsweredModel, ContextUsed: turn.ContextUsed, ContextWindow: turn.ContextWindow}
 	return e.deps.Store.FinishDesignReviewRegistration(ctx, chat.ID, turn.ID, turn.RunID, goalID, answer, meta, e.deps.Clock.Now())
 }

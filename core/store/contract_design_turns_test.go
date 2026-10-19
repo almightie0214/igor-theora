@@ -14,18 +14,11 @@ import (
 )
 
 func TestDesignTurns(t *testing.T) {
-	for _, scenario := range []struct {
-		name  string
-		check func(*testing.T)
-	}{
-		{"StoreDesignTurnsLifecycle", checkStoreDesignTurnsLifecycle},
-		{"StoreDesignTurnAtomic", checkStoreDesignTurnAtomic},
-		{"StoreDesignAttachments", checkStoreDesignAttachments},
-		{"StoreDesignAttachmentAtomic", checkStoreDesignAttachmentAtomic},
-		{"StoreDesignTurnStop", checkStoreDesignTurnStop},
-	} {
-		t.Run(scenario.name, scenario.check)
-	}
+	t.Run("StoreDesignTurnsLifecycle", checkStoreDesignTurnsLifecycle)
+	t.Run("StoreDesignTurnAtomic", checkStoreDesignTurnAtomic)
+	t.Run("StoreDesignAttachments", checkStoreDesignAttachments)
+	t.Run("StoreDesignAttachmentAtomic", checkStoreDesignAttachmentAtomic)
+	t.Run("StoreDesignTurnStop", checkStoreDesignTurnStop)
 }
 
 func checkStoreDesignTurnsLifecycle(t *testing.T) {
@@ -36,7 +29,7 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 	other, second := newDesignChat(t, s, "other", at.Add(-24*time.Hour))
 	t.Run("admission", func(t *testing.T) {
 		c, turns := readDesignChat(t, s, chat)
-		if c.Title != strings.Repeat("설", 60) || !c.Pending || len(turns) != 1 || turns[0].Text != text || !turns[0].CreatedAt.Equal(at) {
+		if c.Title != strings.Repeat("설", 60) || !c.Pending || len(turns) != 1 || turns[0].Text != text || turns[0].Notice != "" || turns[0].Complete() || !turns[0].CreatedAt.Equal(at) {
 			t.Fatal(c, turns)
 		}
 		_, _, err := s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "again"}, at)
@@ -51,14 +44,14 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 		if err := s.AnswerDesignTurn(ctx, first, 17, " \n ", DesignTurnMeta{}, at); err == nil {
 			t.Fatal("empty answer accepted")
 		}
-		designError(t, s.AnswerDesignTurn(ctx, first, 17, "answer", DesignTurnMeta{}, at), nil)
+		designError(t, s.AnswerDesignTurn(ctx, first, 17, "answer", DesignTurnMeta{Notice: "engine notice"}, at), nil)
 		designError(t, s.FailDesignTurn(ctx, first, 99, "late failure", DesignTurnMeta{}), nil)
 		if err := s.AnswerDesignTurn(ctx, first, 99, "replacement", DesignTurnMeta{}, at); err == nil {
 			t.Fatal("answered turn replaced")
 		}
 		c, turns := readDesignChat(t, s, chat)
-		want := DesignTurn{ID: first, ChatID: chat, Text: text, CreatedAt: at, RunID: 17, Answer: "answer", AnsweredAt: at}
-		if c.Pending || !reflect.DeepEqual(turns, []DesignTurn{want}) {
+		want := DesignTurn{ID: first, ChatID: chat, Text: text, CreatedAt: at, RunID: 17, Answer: "answer", Notice: "engine notice", AnsweredAt: at}
+		if c.Pending || !reflect.DeepEqual(turns, []DesignTurn{want}) || want.DisplayAnswer() != "answer\n\nengine notice" || !want.Complete() {
 			t.Fatal(c, turns)
 		}
 	})
@@ -88,6 +81,11 @@ func checkStoreDesignTurnsLifecycle(t *testing.T) {
 		designError(t, err, nil)
 		if p == nil || p.ID != third {
 			t.Fatal(p)
+		}
+		designError(t, s.AnswerDesignTurn(ctx, third, 0, "", DesignTurnMeta{Notice: DesignSteeredText}, at), nil)
+		_, rows := readDesignChat(t, s, other)
+		if row := rows[1]; row.Answer != "" || row.Notice != DesignSteeredText || !row.Complete() || row.DisplayAnswer() != DesignSteeredText {
+			t.Fatal(row)
 		}
 	})
 	t.Run("text limits", func(t *testing.T) {
@@ -254,6 +252,8 @@ func checkStoreDesignTurnStop(t *testing.T) {
 	})
 	stoppedAt := at.Add(time.Minute)
 	designError(t, s.StopDesignTurn(ctx, chat, turn, stoppedAt), nil)
+	_, err = s.db.Exec("ALTER TABLE design_turns DROP COLUMN notice")
+	designError(t, err, nil)
 	designError(t, s.Close(), nil)
 	s, err = Open(path)
 	designError(t, err, nil)

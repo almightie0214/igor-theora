@@ -25,9 +25,7 @@ func caseDesignReviewChanges(t *testing.T) {
 		packet <- req.Items[0].Text
 		return designReviewResponse(), nil
 	})
-	if err := f.e.startDesigner(f.ctx); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.e.startDesigner(f.ctx))
 	finishDesigner(t, f)
 	checkReviewPacket(t, awaitSignal(t, f.waitCtx, packet))
 	checkDesignReviewChanges(t, f, turn)
@@ -42,9 +40,7 @@ func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 		t.Fatal(row)
 	}
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	next, err := f.db.PendingDesignTurn(f.ctx)
 	if err != nil || next == nil || next.Kind != "revise" || next.Text != fmt.Sprintf("# Review findings\n설계 리뷰 r1 (run %d)의 지적을 반영한다.\n%s", run.ID, body) {
 		t.Fatal(next, err)
@@ -74,19 +70,11 @@ func checkDesignReviewUnregistered(t *testing.T, f *fixture, chatID int64) {
 
 func addReviewUserAttachment(t *testing.T, f *fixture) int64 {
 	chat, turn, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "最初の決定", Attachments: []store.DesignAttachment{{Name: "decision.txt", Mime: "text/plain", Data: []byte("PRIVATE-ATTACHMENT-BODY")}}}, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.AnswerDesignTurn(f.ctx, turn, run, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn, run, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
 	return chat
 }
 
@@ -105,9 +93,7 @@ func addReviewOpenTasks(t *testing.T, f *fixture) {
 		for j := range tasks {
 			tasks[j].GoalID, tasks[j].Status = id, graph.Pending
 		}
-		if err := f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "開いているGoal", Spec: "goal"}, tasks, edges); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, f.db.AddGoal(f.ctx, graph.Goal{ID: id, Title: "開いているGoal", Spec: "goal"}, tasks, edges))
 	}
 }
 
@@ -138,7 +124,7 @@ func checkReviewPacket(t *testing.T, packet string) {
 			t.Errorf("packet missing %q", text)
 		}
 	}
-	for _, text := range []string{"NONOVERLAP-SPEC", "engine review text", "# Prior findings", "PRIVATE-ATTACHMENT-BODY", "OLD-DESIGNER-ANSWER"} {
+	for _, text := range []string{"NONOVERLAP-SPEC", "engine review text", "# Prior findings", "PRIVATE-ATTACHMENT-BODY", "OLD-DESIGNER-ANSWER", "리뷰를 시작합니다"} {
 		if strings.Contains(packet, text) {
 			t.Errorf("packet contains %q", text)
 		}
@@ -166,13 +152,9 @@ func caseDesignReviewLateReply(t *testing.T) {
 			return designReviewResponse(), nil
 		}
 	})
-	if err := f.e.startDesigner(f.ctx); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.e.startDesigner(f.ctx))
 	awaitSignal(t, f.waitCtx, entered)
-	if err := f.db.StopDesignTurn(f.ctx, turn.ChatID, turn.ID, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, f.db.StopDesignTurn(f.ctx, turn.ChatID, turn.ID, f.clock.Now()))
 
 	release <- struct{}{}
 	finishDesigner(t, f)
@@ -189,19 +171,13 @@ func queueDesignReview(t *testing.T, f *fixture, chat int64, proposal *agent.Dra
 		t.Fatal(err)
 	}
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", Round: int(request.ID), StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	value := &agent.MaestroResult{Text: "依頼した設計者の回答", DraftAction: proposal}
-	if err := f.db.SetDesignRunResult(f.ctx, id, value, store.Usage{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.AnswerDesignTurnThen(f.ctx, request.ID, id, value.Text, store.DesignTurnMeta{}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "engine review text"}); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishRun(f.ctx, id, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
+	notice, err := f.e.designReplyProposal(f.ctx, request.ChatID, value)
+	designOK(t, err)
+	designOK(t, f.db.SetDesignRunResult(f.ctx, id, value, store.Usage{}))
+	designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, id, value.Text, store.DesignTurnMeta{Notice: notice}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "engine review text"}))
+	designOK(t, f.db.FinishRun(f.ctx, id, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()))
 	turn, err := f.db.PendingDesignTurn(f.ctx)
 	if err != nil || turn == nil || turn.Kind != "review" {
 		t.Fatal(turn, err)

@@ -36,7 +36,7 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 	fmt.Fprintf(&out, "# Chat\n%d — %s\n지금: %s\n등록 전\n\n# Conversation\n", chat.ID, chat.Title, e.deps.Clock.Now().Format(time.RFC3339))
 	blocks := []string{}
 	for _, prior := range history {
-		if prior.Answer == "" && prior.Error == "" {
+		if !prior.Complete() {
 			continue
 		}
 		blocks = append(blocks, designConversationBlock(prior))
@@ -93,7 +93,7 @@ func designConversationBlock(turn store.DesignTurn) string {
 	case "answer":
 		requestTitle = "결정 답변"
 	}
-	if turn.Answer == "" && turn.Error != "" {
+	if turn.Answer == "" {
 		return fmt.Sprintf("## %s %s\n%s%s\n\n", requestTitle, turn.CreatedAt.Format(time.RFC3339), turn.Text, attached)
 	}
 	if len(turn.Decision) != 0 {

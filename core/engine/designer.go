@@ -256,10 +256,11 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	if err == nil {
 		_, err = designChoiceResult(turn, result.Maestro)
 	}
+	meta = e.designContext(spec, result)
 	if err == nil {
-		err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
+		meta.Notice, err = e.designReplyProposal(ctx, turn.ChatID, result.Maestro)
 	}
-	return e.designContext(spec, result), err
+	return meta, err
 }
 
 // Each chat turn reads a fresh credential snapshot and owns all its connections.
@@ -347,38 +348,34 @@ func (e *Engine) designContext(spec agent.Spec, result agent.Result) store.Desig
 	return meta
 }
 
-func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *agent.MaestroResult) error {
+func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *agent.MaestroResult) (string, error) {
 	a := result.DraftAction
 	if a == nil {
-		return nil
+		return "", nil
 	}
 	// Do not publish an unchecked proposal, even if reading the draft fails.
 	result.DraftAction = nil
 	c, turns, err := e.deps.Store.DesignChat(ctx, chat)
 	if err != nil {
-		return fmt.Errorf("read draft for proposal: %w", err)
+		return "", fmt.Errorf("read draft for proposal: %w", err)
 	}
 	if len(c.Draft) == 0 || c.Revision != a.Revision || c.DraftID != a.Goal {
-		result.Text = "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록·삭제하지 않았습니다."
-		return nil
+		return "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록·삭제하지 않았습니다.", nil
 	}
 	if a.Action == "register" {
 		latest, err := e.designReviewLatest(ctx, turns, 0)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if latest != nil && latest.Revision == a.Revision && latest.Review != nil && latest.Review.Verdict == "changes_requested" {
-			result.Text += fmt.Sprintf("\n\n초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요.", a.Revision)
-			return nil
+			return fmt.Sprintf("초안 r%d은 이미 리뷰 지적을 받았고 바뀌지 않아 다시 리뷰하지 않습니다. 지적을 고치거나 결정을 알려 주세요.", a.Revision), nil
 		}
-		result.Text += fmt.Sprintf("\n\nr%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision)
 		result.DraftAction = a
-		return nil
+		return fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision), nil
 	}
 	effect, confirmation := "초안만 비웁니다. 대화와 첨부는 유지됩니다.", fmt.Sprintf("초안삭제 r%d", a.Revision)
-	result.Text += fmt.Sprintf("\n\n대상: %s (%s), 초안 r%d.\n%s\n이것은 제안이며 아직 등록·삭제하지 않았습니다. 실행하려면 다음 확인 문구를 그대로 입력하세요:\n`%s`", c.DraftTitle, a.Goal, a.Revision, effect, confirmation)
 	result.DraftAction = a
-	return nil
+	return fmt.Sprintf("대상: %s (%s), 초안 r%d.\n%s\n이것은 제안이며 아직 등록·삭제하지 않았습니다. 실행하려면 다음 확인 문구를 그대로 입력하세요:\n`%s`", c.DraftTitle, a.Goal, a.Revision, effect, confirmation), nil
 }
 
 // Answer inputs carry context, never registration or deletion authority.

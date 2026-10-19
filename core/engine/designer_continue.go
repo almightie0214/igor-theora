@@ -21,7 +21,7 @@ func (e *Engine) designBoundary(turn int64) func(context.Context) (bool, error) 
 }
 
 func designSteeredResult() *agent.MaestroResult {
-	return &agent.MaestroResult{Action: "steered", Text: store.DesignSteeredText}
+	return &agent.MaestroResult{Action: "steered"}
 }
 
 // publishDesignTurn checks again after agent completion. Designer replies also
@@ -34,7 +34,8 @@ func (e *Engine) publishDesignTurn(ctx context.Context, turn store.DesignTurn, r
 	value, _ := result.(*agent.MaestroResult)
 	if steer || (value != nil && value.Action == "steered") {
 		meta.Decision = nil
-		return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, store.DesignSteeredText, meta, e.deps.Clock.Now(), nil)
+		meta.Notice = store.DesignSteeredText
+		return e.deps.Store.AnswerDesignTurnThen(ctx, turn.ID, run, "", meta, e.deps.Clock.Now(), nil)
 	}
 	if turn.Kind == "review" {
 		return e.finishDesignReview(ctx, turn, run, result, meta, nil)

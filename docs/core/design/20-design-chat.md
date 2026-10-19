@@ -4,7 +4,7 @@
 
 ### 20.1 저장과 입력 수용
 
-초안 정본은 `design_chats.draft` 하나다. 설계 Markdown과 Goal JSON을 합친 카드이며 저장할 때마다 revision을 올린다. 대화 제목은 첫 메시지 첫 줄의 앞 60 rune으로 만들고 바꾸지 않는다. 대화·턴·첨부를 한 저장소에서 연결하므로 브라우저 전환이나 모델 문맥 압축이 대화 기록을 지우지 않는다. 미완료 턴에는 시간 만료를 두지 않는다.
+초안 정본은 `design_chats.draft` 하나다. 설계 Markdown과 Goal JSON을 합친 카드이며 저장할 때마다 revision을 올린다. 대화 제목은 첫 메시지 첫 줄의 앞 60 rune으로 만들고 바꾸지 않는다. 대화·턴·첨부를 한 저장소에서 연결하므로 브라우저 전환이나 모델 문맥 압축이 대화 기록을 지우지 않는다. 미완료 턴에는 시간 만료를 두지 않는다. `design_turns.answer`는 모델 내용(리뷰 판정·요약·지적을 정리한 결과 포함)만 담고 엔진의 상태·다음 행동 안내는 `notice`에 따로 저장한다. 안내를 모델의 말로 잘못 이어 주지 않도록 어떤 모델 문맥에도 넣지 않으며, 화면·Telegram에서만 답 뒤에 빈 줄로 합친다. 답·안내·오류 중 하나라도 있으면 완료된 턴이다.
 
 입력 수용과 상태 변경은 `designChatForWrite`의 SQLite writer 잠금을 먼저 얻고 판정한다. 등록된 대화는 읽기 전용이며 등록 중인 대화도 새 변경을 받지 않는다. 거부는 잠금 쓰기까지 rollback하므로 거부된 입력·첨부가 남지 않는다.
 
@@ -16,7 +16,7 @@
 | `queued` | 현재 작업 뒤에 보낼 대기 입력 |
 | `steer` | 현재 작업의 안전 경계에서 이어갈 입력 |
 | `running` | run을 연결하여 실행 중 |
-| `done` | 답 또는 실패·정지로 처리됨 |
+| `done` | 답·안내 또는 실패·정지로 처리됨 |
 | `steered` | 추가 입력을 우선하여 현재 답·자동 작업을 내놓지 않음 |
 | `cancelled` | 실행 전 대기 입력 취소 |
 
@@ -71,9 +71,9 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 새 packet 순서는 `# Chat` → `# Conversation` → `# Draft` → `# Goals` → `# Message` → `# Attachments` → `# Finish`다.
 
-- Conversation은 실행 chain의 완료·실패 턴과 관련 리뷰를 묶는다. 대화 본문이 200,000 rune을 넘으면 첫 턴과 최신 suffix를 온전한 턴 단위로 남기고 `(중간 n턴 생략)`을 적는다. 첫 턴·마지막 턴 자체를 잘라 내지 않는다.
+- Conversation은 실행 chain의 완료·실패 턴과 관련 리뷰를 묶으며 답은 `answer`만 쓴다. 대화 본문이 200,000 rune을 넘으면 첫 턴과 최신 suffix를 온전한 턴 단위로 남기고 `(중간 n턴 생략)`을 적는다. 첫 턴·마지막 턴 자체를 잘라 내지 않는다.
 - Draft는 현재 revision과 카드 원문이다. Goals는 seq가 최신인 최대 40개와 각 Task 상태다. Finish는 초안 변경을 `save_draft`로 먼저 저장하고 한 번의 reply로 끝내도록 안내한다.
-- 답 없는 오류 입력은 사용자 글·첨부 이름·질문 카드의 질문과 답만 넣고 답 절을 만들지 않는다. 오류 문구는 화면·Telegram 표시용이며 새 packet·이어 가기·비서 문맥 어디에도 넣지 않는다.
+- 답 없는 완료 입력(안내만 있는 끼어든 턴 포함)은 사용자 글·첨부 이름·질문 카드의 질문과 답만 넣고 답 절을 만들지 않는다. 안내와 오류 문구는 화면·Telegram 표시용이며 새 packet·이어 가기·비서 문맥 어디에도 넣지 않는다.
 - 과거 대화 블록에는 첨부 이름만 적는다. 첨부 본문은 별도의 Attachments 절에 `## <turn> <name>`와 fenced text 또는 이미지 포함 여부로 표시한다. text 구분자는 본문과 충돌하지 않게 고른다. 미포함 본문은 `(본문은 이번 요청에 없음)` 등으로 명시한다.
 - text 본문 예산은 창 W와 본문 외 rest에 대해 `max(0, min(262144, W*3/10, W*27/25-rest))` rune이다. 실제 구분자 증가량도 전체 packet 예산에서 센다. 최신 턴부터, 같은 턴은 첨부 id 순서로 파일 전체가 들어가는 것만 고른다. 큰 파일이 안 들어가도 뒤의 작은 파일을 막지 않는다.
 - 이미지는 최신 턴부터 합계 15 MiB·20개 안에서 고른다. 이번 입력은 선택 순서상 가장 최신이다. provider 요청의 이미지 개수·인코딩 후 크기를 감당할 여유를 두기 위한 제한이다. 이미지 wire 형식은 §8을 따른다.
@@ -96,7 +96,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 `save_draft {design, goal}`은 goal 안의 `design` 키를 거부한다. 원본 JSON을 `ParseGoalSpec`으로 먼저 검사해 중복 키도 잡고, 별도의 design을 합친 카드를 다시 검사한다. 해당 대화의 살아 있는 pending 턴만 `SaveDesignTurnDraft`로 저장할 수 있다. 이미 정지·steer된 실행의 늦은 쓰기는 거부한다. 결과는 `saved revision <n>: <id> tasks <수> edges <수>`와 경고 줄이다. 같은 Goal id가 등록돼 있거나 다른 Goal 의존 Task가 아직 없으면 경고한다. 이를 자동 등록 권한으로 해석하지 않는다. 이전 턴의 파일 인용도 저장 전 현재 main 기준으로 다시 확인한다.
 
-reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞지 않으면 제안을 제거하고 등록·삭제하지 않았다는 오류 답을 낸다. register는 다음 절의 독립 리뷰를 요청하고, delete는 대상·효과·`초안삭제 r<n>` 확인 문구를 답에 붙인다. 삭제는 초안만 비우고 revision을 올리며 대화·첨부는 유지한다. `BeginDesignDecision`이 최신 유효 제안과 정확한 확인 문구를 writer 잠금 아래 소비한다. pending 작업·미답 질문·등록 중·변경된 초안에는 소비하지 않고 거부한다.
+reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞지 않으면 제안을 제거하고 모델 답을 유지한 채 등록·삭제하지 않았다는 안내를 `notice`에 기록한다. register는 다음 절의 독립 리뷰를 요청하고, delete는 대상·효과·`초안삭제 r<n>` 확인 문구를 `notice`에 기록한다. 삭제는 초안만 비우고 revision을 올리며 대화·첨부는 유지한다. `BeginDesignDecision`이 최신 유효 제안과 정확한 확인 문구를 writer 잠금 아래 소비한다. pending 작업·미답 질문·등록 중·변경된 초안에는 소비하지 않고 거부한다.
 
 결정 카드는 입력별 `accepts_choices`가 참인 설계자 reply에만 허용한다. reviewer에는 허용하지 않으며 draft_action과도 같이 내지 않는다. 선택지를 쓸 수 없는 클라이언트에는 평문 질문을 한다. 카드의 추천은 동의가 아니고 직접 입력을 항상 제공한다.
 
@@ -104,11 +104,11 @@ reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞�
 
 ### 20.6 독립 리뷰와 등록
 
-유효한 register 제안이면 설계자 답에 리뷰 시작 안내를 붙이고 `AnswerDesignTurnThen` 한 transaction으로 review 턴을 만든다. 같은 revision이 이미 changes_requested인데 바뀌지 않았다면 새 리뷰를 만들지 않고 지적 반영이나 결정을 요청한다.
+유효한 register 제안이면 설계자 답과 별도로 `notice`에 리뷰 시작 안내를 기록하고 `AnswerDesignTurnThen` 한 transaction으로 review 턴을 만든다. 같은 revision이 이미 changes_requested인데 바뀌지 않았다면 새 리뷰를 만들지 않고 지적 반영이나 결정을 요청하는 안내를 `notice`에 기록한다.
 
 review는 자기 `source_turn_id`가 가리키는 설계자·revise 턴의 register 제안을 직접 검사한다. 현재 초안 id·revision과 다르면 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 끝낸다. 최신처럼 보이는 다른 턴의 제안을 찾아 대체하지 않는다.
 
-reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_review` run을 실행한다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
+reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_review` run을 실행한다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
 
 - changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 provider 대화는 직전 설계자의 chain을 잇는다.
 - PASS: 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
@@ -119,15 +119,15 @@ reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_r
 
 PASS 뒤 `BeginDesignReviewRegistration`은 다른 입력 수용과 같은 writer 권한 안에서 stop·미답 카드·대기 입력·pending review·출처 제안·현재 id/revision을 다시 검사한다. 대기 입력이 있으면 review를 steered로 끝내고 등록하지 않는다. 통과하면 `registering_turn_id`를 기록하고 transaction을 닫는다. 이 표식이 등록과 사용자 변경의 승자를 정하므로 외부 호출 동안 DB transaction을 열어 두지 않는다.
 
-엔진은 `Deps.RegisterGoal`을 취소와 독립된 5분 context로 정확히 한 번 부른다. 콘솔 `/goal/add`와 같은 `registerGoalCard` 본체다. 자동 재시도하지 않는다. 기능이 nil이면 `엔진에 등록 기능이 없어 등록하지 않았습니다.`, 실패면 원인과 다시 요청하면 리뷰부터 한다는 안내, 성공이면 Goal 링크와 설계 발행 후 Task 시작 안내 또는 issue 경고를 기록한다. issue 사본의 실제 처리 정책은 §19를 따른다.
+엔진은 `Deps.RegisterGoal`을 취소와 독립된 5분 context로 정확히 한 번 부른다. 콘솔 `/goal/add`와 같은 `registerGoalCard` 본체다. 자동 재시도하지 않는다. 기능이 nil이면 `엔진에 등록 기능이 없어 등록하지 않았습니다.`, 실패면 원인과 다시 요청하면 리뷰부터 한다는 안내, 성공이면 Goal 링크와 설계 발행 후 Task 시작 안내 또는 issue 경고를 기록한다. 이 등록 결과 안내는 `notice`에 저장하고 답은 `설계 리뷰 r<n>: PASS. <요약>`으로 유지한다. issue 사본의 실제 처리 정책은 §19를 따른다.
 
 `FinishDesignReviewRegistration`은 결과 기록과 등록 표식 해제를 한 transaction에 한다. 성공이면 대화의 goal_id·registered_at을 채우고 남은 입력은 Goal 등록으로 처리하지 않았다는 결과로 끝낸다. 실패이면 새 입력을 다시 허용한다. 등록 본체가 시작된 뒤의 정지로 이미 실행한 외부 등록 결과를 숨기지 않는다.
 
-재시작 시 이미 PASS인 미완료 review를 다시 리뷰하거나 자동 재등록하지 않는다. 최신 미완료 PASS에 대해 초안 revision·id가 같을 때 `DesignCardRegistered`로 실제 Goal을 한 read snapshot에서 대조한다. Goal title·summary·spec·design, Task id·title·spec·brief·touches·allowed, 정확한 의존 edge 집합까지 비교한다. 엔진이 추가하는 전체 리뷰 Task와 의존성도 같은 규칙으로 확장하여 비교하고 lifecycle 필드는 비교하지 않는다. 일치하면 등록 확인과 링크, 아니면 결과를 확인하지 못했으므로 다시 요청하라는 답을 기록하고 잠금을 푼다. id만 같은 다른 Goal을 성공으로 간주하지 않기 위해서다.
+재시작 시 이미 PASS인 미완료 review를 다시 리뷰하거나 자동 재등록하지 않는다. 최신 미완료 PASS에 대해 초안 revision·id가 같을 때 `DesignCardRegistered`로 실제 Goal을 한 read snapshot에서 대조한다. Goal title·summary·spec·design, Task id·title·spec·brief·touches·allowed, 정확한 의존 edge 집합까지 비교한다. 엔진이 추가하는 전체 리뷰 Task와 의존성도 같은 규칙으로 확장하여 비교하고 lifecycle 필드는 비교하지 않는다. 일치하면 등록 확인과 링크, 아니면 결과를 확인하지 못했으므로 다시 요청하라는 안내를 `notice`에 기록하고 잠금을 푼다. 이 경로도 답은 PASS 리뷰 결과로 기록한다. id만 같은 다른 Goal을 성공으로 간주하지 않기 위해서다.
 
 ### 20.7 끼어들기와 정지
 
-steer는 provider 호출을 강제로 끊는 동작이 아니다. `ChatBoundary`는 새 본 요청 전·compaction 뒤·도구 실행 경계에서 `DesignSteerPending`을 확인한다. 이미 실행 중인 도구는 끝나게 하고 같은 배치의 나머지 도구·다음 모델 요청은 시작하지 않는다. 새 입력 본문을 기존 실행에 몰래 주입하지 않고 다음 턴으로 넘긴다. save_draft·최종 답·결정 저장·review 등록 transaction도 이 판정을 반복해 경계 통과 직후의 경합을 막는다. 일반 설계 턴의 steer 또는 review 중 대기 입력은 기존 출력을 `추가 지시를 반영해 이어서 진행합니다.` 상태 답과 steered result로 바꾸며 카드·자동 후속을 내놓지 않는다.
+steer는 provider 호출을 강제로 끊는 동작이 아니다. `ChatBoundary`는 새 본 요청 전·compaction 뒤·도구 실행 경계에서 `DesignSteerPending`을 확인한다. 이미 실행 중인 도구는 끝나게 하고 같은 배치의 나머지 도구·다음 모델 요청은 시작하지 않는다. 새 입력 본문을 기존 실행에 몰래 주입하지 않고 다음 턴으로 넘긴다. save_draft·최종 답·결정 저장·review 등록 transaction도 이 판정을 반복해 경계 통과 직후의 경합을 막는다. 일반 설계 턴의 steer 또는 review 중 대기 입력은 기존 출력을 빈 답과 steered result로 바꾸고 `notice`에 `추가 지시를 반영해 이어서 진행합니다.`를 기록하며 카드·자동 후속을 내놓지 않는다.
 
 `POST /design/stop`은 chat·turn을 지정하여 미완료 턴에 정지 오류·시각을 영속화하고 queue_paused를 설정한다. 미소비 steer는 queued로 돌린다. 이것은 provider 취소·worktree 정리가 끝났다는 응답이 아니라 정지 의도가 저장됐다는 응답이다. 엔진은 실행 모드가 정지여도 표식 턴 job의 provider context만 cancel한다. claim 경쟁에서 진 run은 interrupted로 닫는다.
 
@@ -172,7 +172,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 | 경로 | 계약 |
 | --- | --- |
 | `GET /api/design` | 대화 목록. id·제목·초안 id/title·revision·pending·pending_choice·error·Goal·시각·상태. |
-| `GET /api/design/<chat>` | chat·turns·draft. chat에는 model·queue_paused·registering_turn_id·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id. |
+| `GET /api/design/<chat>` | chat·turns·draft. chat에는 model·queue_paused·registering_turn_id·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. 턴의 `answer`는 답·빈 줄·안내 순서의 표시용 결합값이며 둘 중 하나가 비면 다른 하나만 쓴다. 별도 notice 필드는 노출하지 않는다. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id. |
 | `GET /api/design/attachment/<id>` | 원 bytes, 원 MIME(text는 UTF-8 charset)·inline·nosniff. 없으면 404. |
 | `GET /api/design/stream/<chat>` | turn·run·cursor를 검증한 표시용 SSE. 잘못된 주소·cursor는 400, 없음 404, 소유권 불일치 409. |
 | `POST /design/model` | `{chat, model}`. 존재하는 쓰기 가능한 방만 받으며 전송과 같은 모델 검증·64 KiB·same-origin 경계를 적용한다. 입력을 만들거나 엔진을 깨우지 않고 방 선택만 저장한다. |

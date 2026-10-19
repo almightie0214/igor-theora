@@ -17,7 +17,7 @@ type DesignTurnNext struct {
 }
 
 func checkDesignReply(text string, meta DesignTurnMeta, next *DesignTurnNext) error {
-	if strings.TrimSpace(text) == "" {
+	if strings.TrimSpace(text) == "" && strings.TrimSpace(meta.Notice) == "" {
 		return errors.New("design answer must not be empty")
 	}
 	if meta.Decision != nil && (next != nil || !json.Valid(meta.Decision) || string(meta.Decision) == "null") {
@@ -64,7 +64,7 @@ func (s *Store) AnswerDesignTurnThen(ctx context.Context, turn, run int64, text 
 	if err = recordDesignExecution(ctx, tx, turn, run); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=? WHERE id=? AND answer IS NULL AND error='' AND (? IS NULL OR (accepts_choices=1 AND kind<>'review'))`, text, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, nullableDesignChoice(meta.Decision), turn, nullableDesignChoice(meta.Decision))
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,notice=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,decision=? WHERE id=? AND answer IS NULL AND error='' AND (? IS NULL OR (accepts_choices=1 AND kind<>'review'))`, text, meta.Notice, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, nullableDesignChoice(meta.Decision), turn, nullableDesignChoice(meta.Decision))
 	if err = affected(res, err, "answer design turn"); err != nil {
 		return err
 	}
@@ -189,7 +189,7 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,error='' WHERE id=? AND chat_id=? AND kind='review' AND answer IS NULL AND error IN ('',?)`, answer, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, chat, DesignTurnStopped)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',answer=?,notice=?,answered_at=?,run_id=?,answered_model=?,context_used=?,context_window=?,error='' WHERE id=? AND chat_id=? AND kind='review' AND answer IS NULL AND error IN ('',?)`, answer, meta.Notice, timestamp(at), run, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, turn, chat, DesignTurnStopped)
 	if err = affected(res, err, "finish design review registration"); err != nil {
 		return err
 	}

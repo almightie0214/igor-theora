@@ -110,7 +110,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §12.4·§19.1
 - ApprovedRun — 표시한 seq의 유효한 승인만 해당 worktree·제한 환경에서 실행하고 만료·거부는 실행하지 않되 결과 기록 전 재기동에서는 재실행을 허용한다. — DESIGN §10·§12.4
 - BriefRun — 브리핑은 Task·Maestro와 별도로 실행되어 답·원문 지시·사용량 또는 오류를 해당 브리핑에 기록한다. — DESIGN §12.5
-- DesignConversation — 채팅별 설계 대화는 모델·첨부·초안·대기 입력을 분리해 이어 가고 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. — DESIGN §12·§20
+- DesignConversation — 채팅별 설계 대화는 표시 전용 안내를 모델 문맥에서 빼고 모델·첨부·초안·대기 입력을 분리해 이어 가며 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. — DESIGN §12·§20
 - DesignRegistration — 명시한 설계 판본의 리뷰 PASS만 그 판본을 등록하고 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
 - AssistantTurn — 개인 비서의 대화·승인·tool 실행·되돌림은 해당 turn에 귀속되고 재기동이나 중복 입력이 외부 행동을 다시 실행하지 않는다. — DESIGN §12
@@ -190,7 +190,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공한다. — DESIGN §5.5·§12.9
 - MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
 - Briefings — 브리핑 입력·run·답·오류·중복 지시는 예약 Task 아래에 영속화되고 일반 Goal 질의에 섞이지 않는다. — DESIGN §5.5·§12.5
-- DesignTurns — 채팅별 turn·초안 revision·첨부·메타·run·답은 원자 기록되며 중복·잘못된 상태·취소에 다른 turn을 바꾸지 않는다. — DESIGN §12·§20.1·§20.2
+- DesignTurns — 채팅별 turn·초안 revision·첨부·메타·run·모델 답·표시 전용 안내는 원자 기록되며 중복·잘못된 상태·취소에 다른 turn을 바꾸지 않는다. — DESIGN §12·§20.1·§20.2
 - DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot만 dispatch하고 동시 입력·중단·재기동에도 수용한 입력을 잃거나 동시에 중복 dispatch하지 않는다. — DESIGN §20.1·§20.7
 - DesignDecisions — 선택 카드의 답·등록·삭제·리뷰 잠금은 해당 판본에 한 번만 적용되고 오래된 카드나 불일치하는 요청을 거부한다. — DESIGN §12·§20.5·§20.6
 - DesignProjection — 설계 progress·stream 읽기는 연결된 채팅·run의 유효 판본만 반환하고 확정된 답을 preview로 덮지 않는다. — DESIGN §20.8
@@ -263,7 +263,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleQuota — 사용현황은 계정별 실제 관측과 리셋을 표시하고 갱신 중에도 선택·스크롤·펼침을 유지하며 API 키를 구독 한도로 조회하지 않는다. — DESIGN §18.10·§8.5
 - TelegramBinding — Telegram은 설정된 private chat만 연결해 토큰을 감추고 재연결·polling 중단·backoff를 안전하게 처리한다. — DESIGN §19.4
 - TelegramNotices — Telegram은 사건 키별 전송 기록으로 중복을 억제하되 전송 성공 뒤 기록 전 중단의 중복은 허용하고 연결 직후 지난 이력 대신 답이 필요한 현재 질문·승인은 보내며 Maestro가 넘긴 질문의 답은 해당 Task에 전달한다. — DESIGN §19.4·§19.5
-- TelegramConversation — Telegram 자유 대화는 브리핑·비서 turn으로 분리하고 지시·승인·결정 카드의 답을 원래 요청에만 적용한다. — DESIGN §12·§19.5
+- TelegramConversation — Telegram 자유 대화는 답·안내를 표시하되 브리핑·비서 turn으로 분리하고 지시·승인·결정 카드의 답을 원래 요청에만 적용한다. — DESIGN §12·§19.5
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
 - RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 카드 채택 전 Task 등록을 실행하지 않는다. — DESIGN §10·§12.8·§19.8
 

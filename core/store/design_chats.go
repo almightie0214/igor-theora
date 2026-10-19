@@ -32,16 +32,16 @@ type DesignChat struct {
 }
 
 type DesignTurn struct {
-	ID, ChatID, RunID          int64
-	Kind, Text, Answer, Error  string
-	CreatedAt, AnsweredAt      time.Time
-	Uncached, Cached, Output   int
-	Model, AnsweredModel       string
-	ContextUsed, ContextWindow int64
-	Attachments                []DesignAttachmentInfo
-	DraftAction                *DraftAction
-	Decision                   json.RawMessage
-	AcceptsChoices             bool
+	ID, ChatID, RunID                 int64
+	Kind, Text, Answer, Notice, Error string
+	CreatedAt, AnsweredAt             time.Time
+	Uncached, Cached, Output          int
+	Model, AnsweredModel              string
+	ContextUsed, ContextWindow        int64
+	Attachments                       []DesignAttachmentInfo
+	DraftAction                       *DraftAction
+	Decision                          json.RawMessage
+	AcceptsChoices                    bool
 }
 
 type DesignTurnInput struct {
@@ -55,8 +55,25 @@ type DesignTurnInput struct {
 
 type DesignTurnMeta struct {
 	Decision                   json.RawMessage // Validated by the engine before publication.
+	Notice                     string
 	AnsweredModel              string
 	ContextUsed, ContextWindow int64
+}
+
+// Complete reports whether a turn has a stored outcome.
+func (t DesignTurn) Complete() bool {
+	return t.Answer != "" || t.Notice != "" || t.Error != ""
+}
+
+// DisplayAnswer joins model content and display-only engine guidance.
+func (t DesignTurn) DisplayAnswer() string {
+	if t.Answer == "" {
+		return t.Notice
+	}
+	if t.Notice == "" {
+		return t.Answer
+	}
+	return t.Answer + "\n\n" + t.Notice
 }
 
 func addDesignTask(db *sql.DB) (err error) {
@@ -459,7 +476,7 @@ func (s *Store) DesignChat(ctx context.Context, id int64) (chat DesignChat, turn
 }
 
 func designTurns(ctx context.Context, q designQuery, where string, args ...any) ([]DesignTurn, error) {
-	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
+	rows, err := q.QueryContext(ctx, `SELECT t.id,t.chat_id,t.kind,t.text,t.created_at,COALESCE(t.run_id,0),COALESCE(t.answer,''),t.notice,COALESCE(t.answered_at,''),t.error,COALESCE(r.input_tokens-r.cached_input_tokens,0),COALESCE(r.output_tokens,0),COALESCE(r.cached_input_tokens,0),t.model,t.answered_model,t.context_used,t.context_window,CASE WHEN t.answer<>'' AND t.error='' THEN COALESCE(r.result,'') ELSE '' END,COALESCE(t.decision,''),t.accepts_choices FROM design_turns t LEFT JOIN runs r ON r.id=t.run_id WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -468,7 +485,7 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 	for rows.Next() {
 		var t DesignTurn
 		var created, answered, result, decision string
-		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices); err != nil {
+		if err := rows.Scan(&t.ID, &t.ChatID, &t.Kind, &t.Text, &created, &t.RunID, &t.Answer, &t.Notice, &answered, &t.Error, &t.Uncached, &t.Output, &t.Cached, &t.Model, &t.AnsweredModel, &t.ContextUsed, &t.ContextWindow, &result, &decision, &t.AcceptsChoices); err != nil {
 			return nil, err
 		}
 		t.CreatedAt, err = time.Parse(time.RFC3339, created)

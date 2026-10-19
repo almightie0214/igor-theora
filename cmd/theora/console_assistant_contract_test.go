@@ -42,7 +42,7 @@ func caseConsoleAssistantAPI(t *testing.T) {
 	}
 	assistantFinished(t, s, turn, run)
 	row = designRead(t, h, "/api/assistant")["turns"].([]any)[0].(map[string]any)
-	if len(row["undo"].([]any)) != 2 || row["asks"].([]any)[0].(map[string]any)["status"] != "expired" {
+	if row["answer"] != "파일을 고쳤습니다\n\n"+store.DesignSteeredText || len(row["undo"].([]any)) != 2 || row["asks"].([]any)[0].(map[string]any)["status"] != "expired" {
 		t.Fatal(row)
 	}
 	for _, path := range []string{"/assistant", "/design"} {
@@ -52,9 +52,7 @@ func caseConsoleAssistantAPI(t *testing.T) {
 			t.Fatal(out.Code, "missing enabled nav")
 		}
 	}
-	if err := config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), false, "", nil, 0, nil); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), false, "", nil, 0, nil))
 	out := httptest.NewRecorder()
 	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/assistant", nil))
 	designStatus(t, out, 409, "콘솔 설정에서 비서를 켜세요")
@@ -101,9 +99,7 @@ func caseConsoleAssistantDecide(t *testing.T) {
 				assistantFinished(t, s, turn, run)
 				choice, want = "always", 410
 			case "save error":
-				if err := config.SaveAssistantSettings(path, false, "", nil, 0, nil); err != nil {
-					t.Fatal(err)
-				}
+				designOK(t, config.SaveAssistantSettings(path, false, "", nil, 0, nil))
 				choice = "always"
 			}
 			body := fmt.Sprintf(`{"run":%d,"seq":1,"decision":%q}`, run, choice)
@@ -143,9 +139,7 @@ func caseConsoleAssistantUndo(t *testing.T) {
 	out := consolePost(h, "/assistant/undo", body)
 	designStatus(t, out, 200, "")
 	var result struct{ Restored, Skipped []string }
-	if err := json.Unmarshal(out.Body.Bytes(), &result); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, json.Unmarshal(out.Body.Bytes(), &result))
 	if len(result.Restored) != 1 || result.Restored[0] != files[0] || len(result.Skipped) != 1 || result.Skipped[0] != files[1] {
 		t.Fatal(result)
 	}
@@ -157,26 +151,18 @@ func caseConsoleAssistantUndo(t *testing.T) {
 
 func assistantConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
 	dir, s, c, h := writeConsole(t)
-	if err := config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), true, "sandbox", nil, 0.8, nil); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), true, "sandbox", nil, 0.8, nil))
 	return dir, s, c, h
 }
 
 func assistantConsoleAsk(t *testing.T, s *store.Store, at time.Time) (int64, int64, int64) {
 	ctx := context.Background()
 	chat, err := s.AssistantChat(ctx, at)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	turn, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "파일을 고쳐 줘"}, at)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	if _, err := s.ClaimDesignQueue(ctx, chat, turn.ID, turn.EditVersion, run, at); err != nil {
 		t.Fatal(err)
 	}
@@ -204,64 +190,40 @@ func assistantDisplayAsks(t *testing.T, s *store.Store, run int64) {
 
 func assistantFiles(t *testing.T, dir string, turn int64) []string {
 	root, err := filepath.EvalSymlinks(dir)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	files := []string{filepath.Join(root, "restored.txt"), filepath.Join(root, "changed.txt")}
 	undo := filepath.Join(dir, ".theora", "assistant", "undo", strconv.FormatInt(turn, 10))
-	if err := os.MkdirAll(undo, 0700); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, os.MkdirAll(undo, 0700))
 	sum := sha256.Sum256([]byte("after"))
 	entries := []map[string]any{}
 	for i, path := range files {
 		name := strconv.Itoa(i)
-		if err := os.WriteFile(path, []byte("after"), 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(undo, name), []byte("before"), 0600); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, os.WriteFile(path, []byte("after"), 0600))
+		designOK(t, os.WriteFile(filepath.Join(undo, name), []byte("before"), 0600))
 		entries = append(entries, map[string]any{"path": path, "root": root, "existed": true, "file": name, "after": hex.EncodeToString(sum[:])})
 	}
-	if err := os.WriteFile(files[1], []byte("later"), 0600); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, os.WriteFile(files[1], []byte("later"), 0600))
 	raw, err := json.Marshal(entries)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(undo, "index.json"), raw, 0600); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
+	designOK(t, os.WriteFile(filepath.Join(undo, "index.json"), raw, 0600))
 	return files
 }
 
 func assistantFinished(t *testing.T, s *store.Store, turn, run int64) {
 	ctx := context.Background()
-	if err := s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AnswerDesignTurn(ctx, turn, run, "파일을 고쳤습니다", store.DesignTurnMeta{}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, s.FinishRun(ctx, run, "succeeded", "", "", store.Usage{}, time.Now()))
+	designOK(t, s.AnswerDesignTurn(ctx, turn, run, "파일을 고쳤습니다", store.DesignTurnMeta{Notice: store.DesignSteeredText}, time.Now()))
 }
 
 func assistantNote(t *testing.T, s *store.Store, run int64, note any, at time.Time) {
 	raw, err := json.Marshal(note)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AppendEvent(context.Background(), run, "note", string(raw), at); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
+	designOK(t, s.AppendEvent(context.Background(), run, "note", string(raw), at))
 }
 
 func assistantSavedRule(t *testing.T, path string) {
 	cfg, err := config.Load(path)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	count := 0
 	for _, r := range cfg.Assistant.Rules {
 		if len(r.Target) > 0 && r.Target[0] == "echo" {

@@ -128,7 +128,7 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 	}
 	var notices []telegramNotice
 	for _, t := range turns {
-		text := t.Answer
+		text := t.DisplayAnswer()
 		if text == "" {
 			text = t.Error
 		}

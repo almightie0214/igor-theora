@@ -25,12 +25,8 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 			writeTestFile(t, path, `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high"}},"models":{"shown":`+names+`,"capabilities":{"codex:catalog-only":{"context_tokens":1234}}}}`)
 			ctx := context.Background()
 			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "saved question"}, time.Now())
-			if err != nil {
-				t.Fatal(err)
-			}
-			if err := s.AnswerDesignTurn(ctx, turn, 0, "saved answer", store.DesignTurnMeta{}, time.Now()); err != nil {
-				t.Fatal(err)
-			}
+			designOK(t, err)
+			designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "saved answer", store.DesignTurnMeta{Notice: store.DesignSteeredText}, time.Now()))
 			for _, address := range []string{fmt.Sprintf("/api/design/%d", chat), "/api/assistant"} {
 				detail := designRead(t, h, address)
 				model := detail["chat"].(map[string]any)["model"]
@@ -41,7 +37,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 				} else if model != nil {
 					t.Fatal("unresolved display default must remain null", detail)
 				}
-				if address != "/api/assistant" && (len(detail["turns"].([]any)) != 1 || detail["turns"].([]any)[0].(map[string]any)["answer"] != "saved answer") {
+				if address != "/api/assistant" && (len(detail["turns"].([]any)) != 1 || detail["turns"].([]any)[0].(map[string]any)["answer"] != "saved answer\n\n"+store.DesignSteeredText) {
 					t.Fatal(detail)
 				}
 			}
@@ -114,13 +110,9 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 	t.Run("card answer", func(t *testing.T) {
 		// A card answer snapshots the room, not the source question's earlier model.
 		question, err := s.AcceptDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "ask", Model: original, AcceptsChoices: true}, c.now())
-		if err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, err)
 		card := json.RawMessage(`{"title":"choose","description":"question","options":[{"id":"a","label":"yes"}]}`)
-		if err := s.AnswerDesignTurn(context.Background(), question.ID, 0, "question", store.DesignTurnMeta{Decision: card}, c.now()); err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, s.AnswerDesignTurn(context.Background(), question.ID, 0, "question", store.DesignTurnMeta{Decision: card}, c.now()))
 		designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, question.ChatID, model)), 200, "")
 		designStatus(t, consolePost(h, "/design/choice/answer", fmt.Sprintf(`{"chat":%d,"source_turn_id":%d,"option_id":"a","request_id":"answer"}`, question.ChatID, question.ID)), 200, "")
 		_, turns = designDecisionChat(t, s, question.ChatID)

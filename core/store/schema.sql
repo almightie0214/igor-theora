@@ -106,6 +106,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   created_at TEXT NOT NULL,
   run_id INTEGER,
   answer TEXT,
+  notice TEXT NOT NULL DEFAULT '',
   answered_at TEXT,
   model TEXT NOT NULL DEFAULT '',
   answered_model TEXT NOT NULL DEFAULT '',

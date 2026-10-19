@@ -210,7 +210,7 @@ func (c *consoleControl) assistantUndo(ctx context.Context, data []byte, s *stor
 	found := false
 	for _, turn := range turns {
 		if turn.ID == in.Turn {
-			found = turn.Answer != "" || turn.Error != ""
+			found = turn.Complete()
 		}
 	}
 	if !found {

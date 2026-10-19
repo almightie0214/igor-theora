@@ -23,6 +23,7 @@ func ensureDisplayColumns(db *sql.DB) error {
 		{"runs", "progress", "TEXT"},
 		{"tasks", "brief", "TEXT NOT NULL DEFAULT ''"},
 		{"quotas", "credit_state", "TEXT NOT NULL DEFAULT ''"},
+		{"design_turns", "notice", "TEXT NOT NULL DEFAULT ''"},
 		{"design_turns", "kind", "TEXT NOT NULL DEFAULT ''"},
 		{"design_turns", "model", "TEXT NOT NULL DEFAULT ''"},
 		{"design_turns", "answered_model", "TEXT NOT NULL DEFAULT ''"},

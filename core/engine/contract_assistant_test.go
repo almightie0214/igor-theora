@@ -18,6 +18,8 @@ func caseAssistantTurn(t *testing.T) {
 	memory := filepath.Join(".theora", "assistant", "memory", "MEMORY.md")
 	f.write(memory, "- 기억: facts.md")
 	f.write("outside.txt", "TOOL-OUTPUT-PRIVATE")
+	steered := queueAssistant(t, f, chat, "끼어든 사용자")
+	designOK(t, f.e.publishDesignTurn(f.ctx, steered, 0, designSteeredResult(), store.DesignTurnMeta{}))
 	first := queueAssistant(t, f, chat, "첫 사용자")
 	requests := make(chan codex.Request, 4)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
@@ -45,9 +47,9 @@ func caseAssistantTurn(t *testing.T) {
 	finishDesigner(t, f)
 	one, two := awaitSignal(t, f.waitCtx, requests), awaitSignal(t, f.waitCtx, requests)
 	requireText(t, one.Instructions, "personal PC assistant", "All paths must be absolute PC paths")
-	requireText(t, one.Items[0].Text, "# Conversation", "# Memory", "기억: facts.md", "# Turn", "첫 사용자")
+	requireText(t, one.Items[0].Text, "# Conversation", "# Memory", "기억: facts.md", "# Turn", "첫 사용자", "끼어든 사용자")
 	requireText(t, briefJSON(two.Items), "TOOL-OUTPUT-PRIVATE")
-	if row := readDesignTurn(t, f, first); row.Answer != "첫 답" {
+	if row := readDesignTurn(t, f, first); row.Answer != "첫 답" || strings.Contains(one.Items[0].Text, store.DesignSteeredText) {
 		t.Fatal(row)
 	}
 	checkAssistantStream(t, f)
@@ -132,9 +134,7 @@ func checkAssistantStream(t *testing.T, f *fixture) {
 		t.Fatal("assistant created a worktree")
 	}
 	events, err := f.db.Events(f.ctx, run.ID)
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	streamed := false
 	for _, event := range events {
 		if event.Kind == agent.Note && strings.Contains(event.Payload, `"design_stream"`) && strings.Contains(event.Payload, "첫 답") {
@@ -148,12 +148,8 @@ func checkAssistantStream(t *testing.T, f *fixture) {
 
 func openAssistantRun(t *testing.T, f *fixture, turn store.DesignTurn) int64 {
 	runID, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.SetDesignTurnRun(f.ctx, turn.ID, runID); err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
+	designOK(t, f.db.SetDesignTurnRun(f.ctx, turn.ID, runID))
 	reopenDesignQueue(t, f)
 
 	return runID
@@ -178,23 +174,17 @@ func newAssistantFixture(t *testing.T) (*fixture, int64) {
 	f := newDesignFixture(t, nil)
 	for _, name := range []string{"agent.md", "tools.md"} {
 		data, err := os.ReadFile(filepath.Join("..", "..", "roles", "assistant", name))
-		if err != nil {
-			t.Fatal(err)
-		}
+		designOK(t, err)
 		f.write(filepath.Join(".theora", "roles", "assistant", name), string(data))
 	}
 	f.write(".theora/config/theora.json", `{"assistant":{"mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
 	chat, err := f.db.AssistantChat(f.ctx, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	return f, chat
 }
 
 func queueAssistant(t *testing.T, f *fixture, chat int64, text string) store.DesignTurn {
 	d, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: text, Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
-	}
+	designOK(t, err)
 	return d.DesignTurn
 }
