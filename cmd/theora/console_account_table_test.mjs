@@ -91,9 +91,13 @@ assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.datas
 for(const group of table().querySelectorAll('.provider-group'))assert.equal(group.querySelectorAll('button,input').length,0);
 for(const key of ['codex','claude','claude-2']){
  const r=row(key),use=r.querySelector('.quota-use'),detail=r.querySelector('.account-detail');
- assert.deepEqual(use.children.map(n=>n.className.split(' ')[0]),['quota-line','reset-line','quota-line','reset-line']);
- for(const line of use.querySelectorAll('.quota-line'))assert.equal(line.nextElementSibling.className,'reset-line');
- assert.ok(use.querySelector('.reset-line').textContent.includes(V.resetText('2030-02-01T00:00:00Z')));
+ // One line per window: period, bar, percent, chips, values and the reset text.
+ const lines=use.querySelectorAll('.quota-line');
+ assert.equal(lines.length,2);
+ assert.deepEqual(use.children.map(n=>n.className.split(' ')[0]),['quota-line','quota-line']);
+ assert.equal(use.querySelectorAll('.reset-line').length,0);
+ assert.ok(lines[0].textContent.includes(V.resetText('2030-02-01T00:00:00Z')));
+ assert.ok(lines[1].textContent.includes(V.resetText('2030-02-02T00:00:00Z')));
  assert.match(detail.textContent,/플랜.*구독 만료/);assert.ok(detail.querySelector('.warning'));
  assert.doesNotMatch(detail.textContent,/토큰 만료|codex-id|claude-id/);
  assert.match(r.children[0].getAttribute('title'),/토큰 만료/);
@@ -200,7 +204,7 @@ await move('/settings/accounts');
  await move('/tasks');assert.equal(run('route'),'/tasks');
 }
 console.log('PASS expired token only in escaped account title, no warning for active subscription; drag prevents route departure until cancelled');
-console.log('PASS account table: single header/three bodies, reset siblings, metadata titles, minimal details, external add dialog/login/key, account credits, keyboard boundaries and pointer invalid/same/cancel/valid drops');
+console.log('PASS account table: single header/three bodies, one usage line per window, metadata titles, minimal details, external add dialog/login/key, account credits, keyboard boundaries and pointer invalid/same/cancel/valid drops');
 
 // The preceding navigation checks finish on the board; re-enter accounts for settings checks.
 await move('/settings/accounts');
@@ -543,8 +547,16 @@ assert.deepEqual(box.querySelectorAll('.shown-group').map(n=>n.querySelector('st
 assert.equal(box.querySelector('[data-shown="coral:deepseek"]').checked,true);
 console.log('PASS Coral role model option and shown model group after existing providers');
 run(`Object.assign(accountLimits.find(q=>q.key==='coral'),{credits:'$34.14',observed_at:'2026-10-20T12:00:00Z'});accountQuotas();`);
-assert.match(row('coral').querySelector('.quota-use').textContent,/잔액 \$34\.14/);assert.doesNotMatch(row('coral').querySelector('.account-detail').textContent,/\$34\.14/);
+const coralUse=()=>row('coral').querySelector('.quota-use');
+const coralBalance=()=>coralUse().querySelector('.quota-balance');
+assert.equal(coralUse().querySelectorAll('.quota-balance').length,1);
+assert.match(coralBalance().textContent,/잔액 \$34\.14/);assert.match(coralBalance().textContent,/관측/);
+assert.doesNotMatch(row('coral').querySelector('.account-detail').textContent,/\$34\.14/);
 run(`Object.assign(accountLimits.find(q=>q.key==='coral'),{error:'balance query failed',error_at:'2026-10-20T12:01:00Z'});accountQuotas();`);
-const coralUse=row('coral').querySelector('.quota-use');
-assert.match(coralUse.textContent,/잔액 \$34\.14/);assert.match(coralUse.textContent,/관측|마지막 확인/);assert.ok(coralUse.innerHTML.includes('balance query failed'));
+// The balance line keeps its last good balance and observation; the error is a separate element.
+assert.equal(coralUse().querySelectorAll('.quota-balance').length,1);
+assert.match(coralBalance().textContent,/잔액 \$34\.14/);assert.match(coralBalance().textContent,/관측/);
+const coralErrors=coralUse().querySelectorAll('.stale');
+assert.equal(coralErrors.length,1);assert.equal(coralErrors[0].getAttribute('data-tip'),'balance query failed');
+assert.equal(coralBalance().contains(coralErrors[0]),false);
 console.log('PASS Coral account table keeps last balance and observation/error after refresh failure');

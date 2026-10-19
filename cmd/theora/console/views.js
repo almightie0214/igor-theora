@@ -561,7 +561,10 @@ const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
 export function quotaCells(q,credits) {
  const windows=q?.connected && q.kind!=='api_key'?q.windows||[]:[];
- return (q?.kind==='api_key'?quotaWindows(q):'')+(q?.kind==='api_key' && quotaTracked(q)?`<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>`:'')+(q && quotaTracked(q) && q.error?stale(q.observed_at,quotaName(q.error)):'')+windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong>${quotaSkipChip(q,w,credits)}<small title="${quotaValue(w)}">${quotaValue(w)}</small></div><div class="reset-line">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</div>`).join('')||'<small>한도 정보 없음</small>';
+ const balance=q?.kind==='api_key'?`<small class="quota-balance">${esc(keyCredits(q))}${quotaTracked(q)?` · 관측 ${timeTag(q.observed_at)}`:''}</small>`:'';
+ const error=q && quotaTracked(q) && q.error?stale(q.observed_at,quotaName(q.error)):'';
+ const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong>${quotaSkipChip(q,w,credits)}<small title="${quotaValue(w)}">${quotaValue(w)}</small><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small></div>`).join('');
+ return balance+error+lines||'<small>한도 정보 없음</small>';
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
