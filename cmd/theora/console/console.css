@@ -394,6 +394,7 @@ body[data-screen=settings] #content{padding:0}
 .provider-band .count{color:var(--muted)}
 .provider-codex{background:var(--accent)}
 .provider-claude{background:var(--warn)}
+.provider-coral{background:var(--accent)}
 .provider-xai{background:var(--text)}
 .dot.on{background:var(--done)}
 .provider-table{table-layout:fixed}

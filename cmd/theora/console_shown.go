@@ -35,7 +35,10 @@ func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {
 
 // Saved choices never depend on a live provider catalog or on configured roles.
 func consoleSavedModels(models config.Models) map[string][]consoleModelItem {
-	choices := map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}}
+	choices := map[string][]consoleModelItem{}
+	for _, provider := range accountProviders {
+		choices[provider] = []consoleModelItem{}
+	}
 	for _, key := range models.Shown {
 		provider, id, _ := strings.Cut(key, ":")
 		caps := models.Capabilities[key]

@@ -32,9 +32,9 @@ func validateShownModels(shown []string) error {
 			return fmt.Errorf("models.shown[%d] must be <provider>:<id> with a nonempty id", i)
 		}
 		switch provider {
-		case "codex", "claude", "xai":
+		case "codex", "claude", "xai", "coral":
 		default:
-			return fmt.Errorf("models.shown[%d] provider must be codex, claude, or xai", i)
+			return fmt.Errorf("models.shown[%d] provider must be codex, claude, xai, or coral", i)
 		}
 	}
 	return nil

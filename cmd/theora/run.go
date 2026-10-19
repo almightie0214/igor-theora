@@ -425,7 +425,7 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
-	for _, name := range []string{"codex", "claude", "xai"} {
+	for _, name := range accountProviders {
 		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
 	}
 	p.resetAccountState()
@@ -483,18 +483,25 @@ func (p *fileProvider) loadClient(name string, file *providerFile) (*codex.Clien
 		if err != nil || auth.Provider != name {
 			return nil, &codex.ErrProviderRejected{Body: "invalid " + name + " authentication; run theora login --provider " + name}
 		}
-		opts := codex.CodexOptions(auth)
-		switch name {
-		case "xai":
-			opts = codex.XAIOptions()
-		case "claude":
-			opts = claude.Options(auth)
-		}
+		opts := providerOptions(name, auth)
 		opts.Logger = p.logger
 		file.auth = auth
 		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()
 	}
 	return file.current, nil
+}
+
+func providerOptions(name string, auth *codex.Auth) codex.Options {
+	switch name {
+	case "claude":
+		return claude.Options(auth)
+	case "xai":
+		return codex.XAIOptions()
+	case "coral":
+		return codex.CoralOptions()
+	default:
+		return codex.CodexOptions(auth)
+	}
 }
 
 func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *providerFile) {

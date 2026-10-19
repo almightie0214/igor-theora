@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"math"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -387,4 +389,86 @@ func writeStoredAuth(t *testing.T, dir, name, provider, id, email string) string
 		t.Fatal(err)
 	}
 	return body
+}
+
+func caseCoralKey(t *testing.T) {
+	const key = "cb_123456789012345678901234"
+	for _, tc := range []struct {
+		name           string
+		upstream, want int
+		extra          string
+	}{
+		{"accepted", 200, 200, ""}, {"unauthorized", 401, 400, ""}, {"forbidden", 403, 400, ""}, {"upstream", 500, 502, ""},
+		{"workspace", 200, 400, `,"workspace_id":"wrkspc_test"`}, {"empty workspace", 200, 400, `,"workspace_id":""`}, {"null workspace", 200, 400, `,"workspace_id":null`},
+		{"redirect", 302, 502, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project, _, c, h := writeConsole(t)
+			calls := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method != "GET" || r.URL.Path != "/v1/models" || !strings.HasPrefix(r.Header.Get("Authorization"), "Bearer "+key) || r.Header.Get("x-api-key") != "" || r.Header.Get("anthropic-workspace-id") != "" {
+					t.Error("bad key verification request", r.Method, r.URL.Path)
+				}
+				w.Header().Set("Location", "/redirected")
+				w.WriteHeader(tc.upstream)
+				fmt.Fprint(w, `{"error":{"message":"`+key+`"}}`)
+			}))
+			defer srv.Close()
+			c.coralModels = srv.URL + "/v1/models"
+			body := fmt.Sprintf(`{"provider":"coral","key":%q%s}`, key, tc.extra)
+			r := consolePost(h, "/provider/key", body)
+			if r.Code != tc.want || strings.Contains(r.Body.String(), key) {
+				t.Fatal(r.Code, r.Body)
+			}
+			dir := filepath.Join(project, ".theora", "config")
+			if tc.want != 200 {
+				if len(accountFiles(dir, "coral")) != 0 {
+					t.Fatal("rejected key saved")
+				}
+				if tc.extra != "" && calls != 0 {
+					t.Fatal("workspace reached provider")
+				}
+				return
+			}
+			if calls != 1 {
+				t.Fatal("redirect followed", calls)
+			}
+			checkCoralKeySaved(t, h, project, body, key)
+		})
+	}
+	_, _, _, h := writeConsole(t)
+	if r := consolePost(h, "/provider/connect", `{"provider":"coral"}`); r.Code != 400 || !strings.Contains(r.Body.String(), "Coral은 API 키로 연결한다") {
+		t.Fatal(r.Code, r.Body)
+	}
+	for _, key := range []string{"short", strings.Repeat("k", 513), strings.Repeat("k", 20) + " x"} {
+		if r := consolePost(h, "/provider/key", fmt.Sprintf(`{"provider":"coral","key":%q}`, key)); r.Code != 400 {
+			t.Fatal(r.Code, r.Body)
+		}
+	}
+}
+
+func checkCoralKeySaved(t *testing.T, h http.Handler, project, body, key string) {
+	dir := filepath.Join(project, ".theora", "config")
+	path := authPath(project, "coral")
+	assertPrivateFile(t, path)
+	auth, err := codex.LoadAuth(path)
+	if err != nil || auth.Provider != "coral" || auth.APIKey != key {
+		t.Fatal("bad saved Coral auth", err)
+	}
+	assertStoredOrder(t, storedAccountOrder(t, dir), "coral", []string{"coral"})
+	before := directorySnapshot(t, dir)
+	if r := consolePost(h, "/provider/key", body); r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	assertSnapshot(t, dir, before)
+	second := strings.Replace(body, key, key+"2", 1)
+	if r := consolePost(h, "/provider/key", second); r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	assertStoredOrder(t, storedAccountOrder(t, dir), "coral", []string{"coral", "coral-2"})
+	rows := consoleRows(t, h, "/api/settings")
+	if len(rows) != 2 || rows[0]["provider"] != "coral" || rows[0]["kind"] != "api_key" || rows[0]["name"] != "API 키 …1234" {
+		t.Fatal(rows)
+	}
 }

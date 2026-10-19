@@ -1206,13 +1206,13 @@ async function loadBudget() {
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
  const saved=state.models, requested=state.modelsRequested;
- const previous=new Set(['codex','claude','xai'].flatMap(p=>(state.models?.[p]||[]).map(m=>p+':'+m.id)));
+ const previous=new Set(V.providers.flatMap(p=>(state.models?.[p]||[]).map(m=>p+':'+m.id)));
  state.modelsRequested=true;state.modelsBusy=true;
  if(force)state.models=null;
  paintShownModels();
  try {
   const models=await get('/api/settings/models');
-  state.newModels=force?new Set(['codex','claude','xai'].flatMap(p=>(models[p]||[]).map(m=>p+':'+m.id)).filter(key=>!previous.has(key))):new Set();
+  state.newModels=force?new Set(V.providers.flatMap(p=>(models[p]||[]).map(m=>p+':'+m.id)).filter(key=>!previous.has(key))):new Set();
   state.models=models;state.settings.models=models;
   fillModelChoices();
  } catch(error) {if(error.cancelled){state.models=saved;state.modelsRequested=requested;}else fail(error);}
@@ -1945,7 +1945,7 @@ function paintEventBody(part,body,joined) {
  markCut(part,oldCut.cut||newCut.cut);
 }
 function quotaProgress() {
- if (state.quotaPending && (!state.quotas.some(q=>q.connected && q.kind!=='api_key') || state.quotas.some(q=>[q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending)))) finishQuota();
+ if (state.quotaPending && (!state.quotas.some(V.quotaQueryable) || state.quotas.some(q=>V.quotaQueryable(q) && [q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending)))) finishQuota();
 }
 function finishQuota() {
  clearTimeout(state.quotaTimer);state.quotaTimer=null;state.quotaPending=0;
@@ -2048,7 +2048,7 @@ async function sendSettings() {
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
    if(result.revision)state.settings.revision=result.revision;
-   if(kind==='models')state.settings.savedModels=Object.fromEntries(['codex','claude','xai'].map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
+   if(kind==='models')state.settings.savedModels=Object.fromEntries(V.providers.map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
    if(kind==='models')for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
    if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
@@ -2381,7 +2381,7 @@ async function writeAction(button) {
   if(action.startsWith('role-')){editRole(action,button);return;}
  if(action==='account-add'){accountDialog(button);return;}
  if(action==='account-cancel'){$('account-dialog').close();return;}
- if(action==='provider-key-open'){$('account-choices').hidden=true;$('claude-key-form').hidden=false;$('account-dialog').querySelector('[data-action="provider-key"]').hidden=false;$('claude-key-input').focus();return;}
+ if(action==='provider-key-open'){$('claude-key-form').dataset.provider=button.dataset.provider;$('key-workspace').hidden=button.dataset.provider==='coral';$('account-choices').hidden=true;$('claude-key-form').hidden=false;$('account-dialog').querySelector('[data-action="provider-key"]').hidden=false;$('claude-key-input').focus();return;}
  if(action==='models-refresh'){await loadSettingsModels(true);return;}
  if(action==='accounts-refresh'){refreshQuota();await refresh(true);return;}
  // A second request must not erase observation of the first login's result.
@@ -2444,7 +2444,7 @@ async function sendAction(action,button) {
  if(action==='judge-key'){const input=$('judge-key-input'),key=input.value;const result=await post('/judge/key',{key});if(input.value===key)input.value='';return result;}
  if(action==='telegram-bind')return post('/telegram/bind',{chat_id:state.settings.telegram.pending?.chat_id});
  if(action==='provider-disconnect')return post('/provider/disconnect',{provider:button.dataset.provider,account:button.dataset.account});
- if(action==='provider-key'){const input=$('claude-key-input'),key=input.value,workspace_id=$('claude-workspace-input').value.trim();const result=await post('/provider/key',{provider:'claude',key,workspace_id});if(input.value===key)input.value='';return result;}
+ if(action==='provider-key'){const input=$('claude-key-input'),key=input.value,workspace_id=$('claude-workspace-input').value.trim();const result=await post('/provider/key',{provider:$('claude-key-form').dataset.provider,key,...($('claude-key-form').dataset.provider==='claude'?{workspace_id}:{})});if(input.value===key)input.value='';return result;}
  if(action==='provider-connect')return post('/provider/connect',{provider:button.dataset.provider});
  return post('/'+action.replace('-','/'),{});
 }

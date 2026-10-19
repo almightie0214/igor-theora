@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -39,8 +40,11 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 		return nil, 400, err
 	}
 	name := input.Provider
+	if name == "coral" {
+		return nil, 400, errors.New("Coral은 API 키로 연결한다")
+	}
 	if !loginProviderName(name) {
-		return nil, 400, errors.New("provider must be codex, claude, or xai")
+		return nil, 400, errors.New("provider must be codex, claude, xai, or coral")
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -88,55 +92,78 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleRow, int, error) {
 	var input struct {
 		Provider, Key string
-		WorkspaceID   string `json:"workspace_id"`
+		WorkspaceID   json.RawMessage `json:"workspace_id"`
 	}
-	if decodeConsole(data, &input) != nil || input.Provider != "claude" {
-		return nil, 400, errors.New("claude API 키 요청 형식 오류")
+	if decodeConsole(data, &input) != nil || (input.Provider != "claude" && input.Provider != "coral") {
+		return nil, 400, errors.New("API 키 요청 형식 오류")
 	}
 	input.Key = strings.TrimSpace(input.Key)
 	n := utf8.RuneCountInString(input.Key)
 	if n < 20 || n > 512 || strings.IndexFunc(input.Key, unicode.IsSpace) >= 0 {
 		return nil, 400, errors.New("API 키 형식 오류")
 	}
-	input.WorkspaceID = strings.TrimSpace(input.WorkspaceID)
-	if input.WorkspaceID != "" && !regexp.MustCompile(`^wrkspc_[A-Za-z0-9]+$`).MatchString(input.WorkspaceID) {
+	workspace := ""
+	if len(input.WorkspaceID) > 0 {
+		if input.Provider == "coral" {
+			return nil, 400, errors.New("Coral은 워크스페이스 ID를 쓰지 않는다")
+		}
+		if err := json.Unmarshal(input.WorkspaceID, &workspace); err != nil {
+			return nil, 400, errors.New("워크스페이스 ID 형식 오류")
+		}
+		workspace = strings.TrimSpace(workspace)
+	}
+	if workspace != "" && !regexp.MustCompile(`^wrkspc_[A-Za-z0-9]+$`).MatchString(workspace) {
 		return nil, 400, errors.New("워크스페이스 ID 형식 오류: Console의 Workspaces에서 wrkspc_로 시작하는 ID를 복사하세요")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.claudeModels, nil)
-	if err != nil {
-		return nil, 500, errors.New("Claude 키 확인 실패")
-	}
-	req.Header.Set("x-api-key", input.Key)
-	req.Header.Set("anthropic-version", "2023-06-01")
-	if input.WorkspaceID != "" {
-		req.Header.Set("anthropic-workspace-id", input.WorkspaceID)
-	}
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		return nil, 502, errors.New("Claude 연결 실패")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		status, err := claudeKeyRejection(resp)
+	if status, err := c.checkProviderKey(ctx, input.Provider, input.Key, workspace); err != nil {
 		return nil, status, err
 	}
 	c.mu.Lock()
-	err = addAccount(ctx, "claude", c.project, func(_ context.Context, temp string) error {
-		fields := map[string]string{"provider": "claude", "api_key": input.Key}
-		if input.WorkspaceID != "" {
-			fields["workspace_id"] = input.WorkspaceID
+	err := addAccount(ctx, input.Provider, c.project, func(_ context.Context, temp string) error {
+		fields := map[string]string{"provider": input.Provider, "api_key": input.Key}
+		if workspace != "" {
+			fields["workspace_id"] = workspace
 		}
 		return writeConfigJSON(filepath.Dir(temp), filepath.Base(temp), fields)
 	})
 	c.mu.Unlock()
 	if err != nil {
-		return nil, 500, errors.New("Claude 키 저장 실패")
+		return nil, 500, errors.New("API 키 저장 실패")
 	}
 	connectProjectWake(c.project, c.wake)
 	return consoleRow{}, 200, nil
+}
+
+func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, workspace string) (int, error) {
+	url := c.claudeModels
+	if provider == "coral" {
+		url = c.coralModels
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return 500, errors.New("API 키 확인 실패")
+	}
+	if provider == "coral" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	} else {
+		req.Header.Set("x-api-key", key)
+		req.Header.Set("anthropic-version", "2023-06-01")
+		if workspace != "" {
+			req.Header.Set("anthropic-workspace-id", workspace)
+		}
+	}
+	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	resp, err := client.Do(req)
+	if err != nil {
+		return 502, errors.New("API 키 연결 실패")
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return claudeKeyRejection(resp)
+	}
+	return 200, nil
 }
 
 func loginURLRow(provider, output string) consoleRow {

@@ -100,7 +100,7 @@ func consoleAccounts(project string) []consoleRow {
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
 	dir := filepath.Join(project, ".theora", "config")
-	for _, provider := range []string{"codex", "claude", "xai"} {
+	for _, provider := range accountProviders {
 		for i, key := range readAccountOrder(dir, provider, nil) {
 			rows = append(rows, consoleAccount(project, provider, key, i+1, states[key]))
 		}

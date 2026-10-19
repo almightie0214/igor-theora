@@ -683,7 +683,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const select=$('design-model');if(!select||!settings)return;
   const items=settings.models;
   modelOptions=[];
-  for(const provider of ['codex','claude','xai']) {
+  for(const provider of V.providers) {
    const names=new Set((items[provider]||[]).map(m=>m.id));
    if(selected.startsWith(provider+':'))names.add(selected.slice(provider.length+1));
    for(const model of [...names].sort())modelOptions.push({value:provider+':'+model,label:provider+' / '+model});

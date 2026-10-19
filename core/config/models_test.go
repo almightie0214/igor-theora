@@ -11,7 +11,7 @@ import (
 func TestShownModelCapabilities(t *testing.T) {
 	path, _, revision := rolesFile(t, `{"models":{"shown":["codex:old"]},"limits":{ "max_attempts":7 }}`)
 	caps := ModelCapability{ContextTokens: 1234, ReasoningEfforts: []string{"high", "max"}, ServiceTiers: []ModelServiceTier{{ID: "priority", Name: "Fast", Description: "extra"}}}
-	models := Models{Shown: []string{"codex:new", "claude:empty", "xai:unknown", "xai:context"}, Capabilities: map[string]ModelCapability{"codex:new": caps, "claude:empty": {ReasoningEfforts: []string{}, ServiceTiers: []ModelServiceTier{}}, "xai:context": {ContextTokens: 5678}, "codex:hidden": caps}}
+	models := Models{Shown: []string{"codex:new", "claude:empty", "xai:unknown", "xai:context", "coral:deepseek"}, Capabilities: map[string]ModelCapability{"codex:new": caps, "claude:empty": {ReasoningEfforts: []string{}, ServiceTiers: []ModelServiceTier{}}, "xai:context": {ContextTokens: 5678}, "codex:hidden": caps}}
 	next, err := SaveShownModels(path, models, revision)
 	if err != nil {
 		t.Fatal(err)
@@ -29,6 +29,7 @@ func TestShownModelCapabilities(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, text := range []string{
+		`{"models":{"shown":["openai:deepseek"]}}`,
 		`{"models":{"capabilities":{"bad:x":{}}}}`,
 		`{"models":{"capabilities":{"codex:":{}}}}`,
 		`{"models":{"capabilities":{"codex:x":{"context_tokens":-1}}}}`,

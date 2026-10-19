@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"net/http"
 	"net/http/httptest"
@@ -30,6 +29,8 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 				t.Error("missing Claude headers", r.Header)
 			}
 			w.Write([]byte(`{"data":[{"id":"claude-opus-5-5","max_input_tokens":200000},{"id":"claude-sonnet-5-5","max_input_tokens":1000000},{"id":"claude-fable-5-1","max_input_tokens":1000000},{"id":"claude-no-window"}]}`))
+		case "/coral":
+			w.Write([]byte(`{"data":[{"id":"deepseek","context_length":1048576}]}`))
 		case "/xai":
 			w.Write([]byte(`{"data":[{"id":"grok-4.7","context_length":600000},{"id":"grok-unknown"}]}`))
 		default:
@@ -44,13 +45,7 @@ func modelConsole(t *testing.T) (string, *consoleControl, http.Handler) {
 			t.Error("missing lookup deadline")
 		}
 		auth := &codex.Auth{Provider: provider, AccessToken: "test-access", UserAgent: "claude-cli/test", ExpiresAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}
-		opts := codex.CodexOptions(auth)
-		if provider == "claude" {
-			opts = claude.Options(auth)
-		}
-		if provider == "xai" {
-			opts = codex.XAIOptions()
-		}
+		opts := providerOptions(provider, auth)
 		opts.ModelsURL = server.URL + "/" + provider
 		opts.CatalogURL = server.URL + "/" + provider
 		opts.TokenURL = server.URL + "/unexpected-refresh"
@@ -70,10 +65,11 @@ func readModelResponse(t *testing.T, h http.Handler) modelResponse {
 type modelResponse struct {
 	Codex  []consoleModelItem            `json:"codex"`
 	Claude []consoleModelItem            `json:"claude"`
+	Coral  []consoleModelItem            `json:"coral"`
 	XAI    []consoleModelItem            `json:"xai"`
 	Status map[string]consoleModelStatus `json:"status"`
 }
 
 func (r modelResponse) lists() map[string][]consoleModelItem {
-	return map[string][]consoleModelItem{"codex": r.Codex, "claude": r.Claude, "xai": r.XAI}
+	return map[string][]consoleModelItem{"codex": r.Codex, "claude": r.Claude, "xai": r.XAI, "coral": r.Coral}
 }

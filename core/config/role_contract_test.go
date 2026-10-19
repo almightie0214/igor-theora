@@ -15,6 +15,11 @@ func TestRoleConfiguration(t *testing.T) {
 		name, roles string
 		check       func(*testing.T, Roles)
 	}{
+		{"coral", `"implementer":{"provider":"coral","model":"deepseek","effort":"high"}`, func(t *testing.T, r Roles) {
+			if r.Implementer.Provider != "coral" {
+				t.Fatal(r)
+			}
+		}},
 		{"inheritance", `"implementer":` + listJSON, func(t *testing.T, r Roles) {
 			entries := r.Implementer.Entries()
 			if len(entries) != 3 || entries[0].Provider != "xai" || entries[1].Provider != "codex" || entries[2].Provider != "claude" {
@@ -63,7 +68,7 @@ func TestRoleConfiguration(t *testing.T) {
 		`"implementer":[{"provider":"codex","model":"m"}]`,
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
-		`"implementer":{"provider":"other"}`, `"curator":null`, `"curator":[]`, `"curator":{"context_tokens":-1}`,
+		`"implementer":{"provider":"openai"}`, `"curator":null`, `"curator":[]`, `"curator":{"context_tokens":-1}`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)

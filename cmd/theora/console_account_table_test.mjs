@@ -63,7 +63,8 @@ run(`
   {provider:'codex',key:'codex',rank:1,name:'Codex user',plan:'Pro',account_id:'codex-id'},
   {provider:'claude',key:'claude',rank:1,name:'Claude first',plan:'Max',account_id:'claude-id'},
   {provider:'claude',key:'claude-2',rank:2,name:'Claude second',plan:'Pro'},
-  {provider:'claude',key:'claude-3',rank:3,name:'API key',plan:'API 크레딧',kind:'api_key'}
+  {provider:'claude',key:'claude-3',rank:3,name:'API key',plan:'API 크레딧',kind:'api_key'},
+  {provider:'coral',key:'coral',rank:1,name:'API 키 …1234',kind:'api_key'}
  ].map(a=>({...a,connected:true,expires_at:'2030-01-01T00:00:00Z',subscription_until:'2020-01-01T00:00:00Z'}));
  const accountLimits=accountRows.map(a=>({...a,credits:a.key==='codex'?'12.34':'',credit_state:['codex','claude'].includes(a.key)?'usable':a.key==='claude-2'?'':'none',windows:[{label:'5h',used_percent:100,resets_at:'2030-02-01T00:00:00Z'},{label:'1주',used_percent:10,resets_at:'2030-02-02T00:00:00Z'}]}));
  const accountSettings={accounts:accountRows,credits:{codex:true},roles:{},models:{},telegram:{},login_error:{provider:'claude',message:'login failed',at:'2026-01-01T00:00:00Z'}};
@@ -86,7 +87,7 @@ const clear=()=>run('accountPosts.length=0');
 assert.equal(document.querySelectorAll('table.provider-table').length,1);
 assert.equal(table().querySelectorAll('thead').length,1);
 assert.deepEqual(table().querySelectorAll('th').map(n=>n.textContent),['계정','사용량','상세','동작']);
-assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','xai']);
+assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','xai','coral']);
 for(const group of table().querySelectorAll('.provider-group'))assert.equal(group.querySelectorAll('button,input').length,0);
 for(const key of ['codex','claude','claude-2']){
  const r=row(key),use=r.querySelector('.quota-use'),detail=r.querySelector('.account-detail');
@@ -103,17 +104,23 @@ assert.match(row('claude').querySelector('.account-detail').textContent,/크레�
 assert.doesNotMatch(row('claude-2').querySelector('.account-detail').textContent,/크레딧/);
 assert.equal(table().querySelectorAll('[data-credits]').length,3);
 assert.equal(row('claude-3').querySelector('[data-credits]'),null);
+assert.match(row('coral').textContent,/API 키/);assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
 assert.match(row('codex').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
 const add=document.querySelector('[data-action="account-add"]');assert.equal(table().contains(add),false);
 add.click();assert.equal($('account-dialog').open,true);
-assert.deepEqual($('account-choices').querySelectorAll('button').map(n=>n.textContent),['Codex 로그인','Claude 로그인','Claude API 키','xAI 로그인']);
+assert.deepEqual($('account-choices').querySelectorAll('button').map(n=>n.textContent),['Codex 로그인','Claude 로그인','Claude API 키','xAI 로그인','Coral API 키']);
 clear();$('account-dialog').querySelector('[data-provider="claude"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/connect',body:{provider:'claude'}}]);assert.ok(!$('account-dialog'));
 document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
-assert.equal($('account-choices').hidden,true);assert.equal($('claude-key-form').hidden,false);assert.equal(document.activeElement,$('claude-key-input'));
+assert.equal($('key-workspace').hidden,false);assert.equal($('account-choices').hidden,true);assert.equal($('claude-key-form').hidden,false);assert.equal(document.activeElement,$('claude-key-input'));
 $('claude-key-input').value='test-key';$('claude-workspace-input').value=' wrkspc_test ';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
 assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'claude',key:'test-key',workspace_id:'wrkspc_test'}}]);assert.ok(!$('account-dialog'));
+document.querySelector('[data-action="account-add"]').click();
+$('account-dialog').querySelector('[data-action="provider-key-open"][data-provider="coral"]').click();
+assert.equal($('key-workspace').hidden,true);assert.equal($('claude-key-form').hidden,false);
+$('claude-key-input').value='coral-test-key';$('claude-workspace-input').value='wrkspc_old';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
+assert.deepEqual(posts(),[{path:'/provider/key',body:{provider:'coral',key:'coral-test-key'}}]);
 // Empty workspace remains explicit in the key request, and the accepted input is cleared.
 document.querySelector('[data-action="account-add"]').click();$('account-dialog').querySelector('[data-action="provider-key-open"]').click();
 const savedKey=$('claude-key-input');savedKey.value='key-without-workspace';clear();$('account-dialog').querySelector('[data-action="provider-key"]').click();await flush();
@@ -526,3 +533,18 @@ assert.deepEqual(arm.querySelector('[name="effort"]').children.map(n=>n.getAttri
 arm.querySelector('[name="effort"]').value='none';chooseArm('claude:opus');assert.equal(arm.querySelector('[name="effort"]').value,'none');assert.match(arm.textContent,/none · 지원 목록에 없음/);
 chooseArm('claude:unknown');assert.equal(arm.querySelector('[name="effort"]').children.length,1);assert.equal(arm.querySelector('[name="effort"]').value,'none');assert.match(arm.textContent,/지원 미확인/);assert.equal(arm.querySelector('.fast-toggle').hidden,true);
 console.log('PASS role and comparison capabilities: five Claude levels, confirmed Codex Fast only, unknown current value, unsupported value preserved and editable; comparison reads saved settings only');
+
+const coralModels={codex:[{id:'sol'}],claude:[{id:'opus'}],xai:[{id:'grok'}],coral:[{id:'deepseek',listed:true,context_tokens:1048576,reasoning_efforts:['low','high','max']}]};
+box.innerHTML=V.modelMenu('implementer','coral:deepseek',coralModels);
+assert.deepEqual(box.querySelectorAll('[role="group"]').map(n=>n.getAttribute('aria-label')),['Codex','Claude','xAI','Coral','순서']);
+assert.equal(box.querySelector('[data-pick="coral:deepseek"]').getAttribute('aria-selected'),'true');
+box.innerHTML=V.shownModelsCard(coralModels,['coral:deepseek'],{});
+assert.deepEqual(box.querySelectorAll('.shown-group').map(n=>n.querySelector('strong').textContent),['Codex','Claude','xAI','Coral']);
+assert.equal(box.querySelector('[data-shown="coral:deepseek"]').checked,true);
+console.log('PASS Coral role model option and shown model group after existing providers');
+run(`Object.assign(accountLimits.find(q=>q.key==='coral'),{credits:'$34.14',observed_at:'2026-10-20T12:00:00Z'});accountQuotas();`);
+assert.match(row('coral').querySelector('.quota-use').textContent,/잔액 \$34\.14/);assert.doesNotMatch(row('coral').querySelector('.account-detail').textContent,/\$34\.14/);
+run(`Object.assign(accountLimits.find(q=>q.key==='coral'),{error:'balance query failed',error_at:'2026-10-20T12:01:00Z'});accountQuotas();`);
+const coralUse=row('coral').querySelector('.quota-use');
+assert.match(coralUse.textContent,/잔액 \$34\.14/);assert.match(coralUse.textContent,/관측|마지막 확인/);assert.ok(coralUse.innerHTML.includes('balance query failed'));
+console.log('PASS Coral account table keeps last balance and observation/error after refresh failure');

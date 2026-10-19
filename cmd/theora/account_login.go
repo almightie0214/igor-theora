@@ -14,6 +14,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
+var accountProviders = []string{"codex", "claude", "xai", "coral"}
+
 var errInvalidAccount = errors.New("invalid account")
 var errAccountNumberExhausted = errors.New("account number exhausted")
 
@@ -45,7 +47,7 @@ func addAccountCreate(ctx context.Context, provider, project string, run func(co
 }
 
 func loginProviderName(provider string) bool {
-	return provider == "codex" || provider == "claude" || provider == "xai"
+	return containsAccount(accountProviders, provider)
 }
 
 func loginTempPath(dir string) (string, error) {

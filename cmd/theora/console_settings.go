@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -30,7 +29,7 @@ func consoleQuotas(ctx context.Context, s *store.Store, project string) ([]conso
 	rows := []consoleRow{}
 	states := consoleAccountStates(project)
 	dir := filepath.Join(project, ".theora", "config")
-	for _, provider := range []string{"codex", "claude", "xai"} {
+	for _, provider := range accountProviders {
 		keys := readAccountOrder(dir, provider, nil)
 		// Retain the last observation for disconnected accounts, after live keys.
 		for _, saved := range quotas {
@@ -144,7 +143,7 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 	c.modelMu.Lock()
 	defer c.modelMu.Unlock()
 	status := map[string]consoleModelStatus{}
-	for _, provider := range []string{"codex", "claude", "xai"} {
+	for _, provider := range accountProviders {
 		before := c.savedToken(provider)
 		_, err := c.queryModels(ctx, provider)
 		if errors.Is(err, codex.ErrTokenExpired) && c.engineRefreshed(ctx, provider, before) {
@@ -257,7 +256,7 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 
 func consoleModelChoices(roles map[string][]config.Role, listed map[string]consoleModelList, catalog map[string]int) map[string][]consoleModelItem {
 	choices := map[string][]consoleModelItem{}
-	for _, provider := range []string{"codex", "claude", "xai"} {
+	for _, provider := range accountProviders {
 		list := listed[provider]
 		names := append([]string{}, list.IDs...)
 		for _, role := range consoleRoleEntries(roles) {
@@ -310,13 +309,7 @@ func consoleModels(ctx context.Context, project, provider string) (consoleModelL
 		}
 		return consoleModelList{}, err
 	}
-	opts := codex.CodexOptions(auth)
-	switch provider {
-	case "xai":
-		opts = codex.XAIOptions()
-	case "claude":
-		opts = claude.Options(auth)
-	}
+	opts := providerOptions(provider, auth)
 	return consoleModelNames(ctx, provider, auth, opts)
 }
 

@@ -87,7 +87,7 @@ Messages SSE는 message_start·content_block_start/delta/stop·message_delta·me
 
 ### 8.4 계정 순서와 모델 사슬
 
-**계정 추가·삭제.** 로그인 결과는 `login-<난수>.tmp`(0600)에 먼저 쓴다. 같은 provider의 비어 있지 않은 account id 또는 이메일이 같으면 중복으로 실패한다(API 키는 §8.1의 쌍 비교). auth 파일·`.used` 표시 번호의 최댓값+1을 택하고 표시를 O_CREATE|O_EXCL로 확보한 뒤 auth 이름으로 rename하고 순서 맨 뒤에 더한다. 번호 충돌은 다음 번호로 간다. 실패한 임시 파일은 지운다. 같은 계정의 동시 로그인 사이 중복 검사는 프로세스 간 transaction이 아니다.
+**계정 추가·삭제.** Coral은 콘솔 API 키로만 연결하고 계정 행의 `키 삭제`로 지운다. CLI login·logout은 codex·claude·xai만 받는다. 로그인 결과는 `login-<난수>.tmp`(0600)에 먼저 쓴다. 같은 provider의 비어 있지 않은 account id 또는 이메일이 같으면 중복으로 실패한다(API 키는 §8.1의 쌍 비교). auth 파일·`.used` 표시 번호의 최댓값+1을 택하고 표시를 O_CREATE|O_EXCL로 확보한 뒤 auth 이름으로 rename하고 순서 맨 뒤에 더한다. 번호 충돌은 다음 번호로 간다. 실패한 임시 파일은 지운다. 같은 계정의 동시 로그인 사이 중복 검사는 프로세스 간 transaction이 아니다.
 
 `theora logout --provider <p> [--account <key>]`(기본 key는 p)는 먼저 그 번호의 `.used` 표시를 남기고 그 auth 파일만 지워 목록에서 뺀다. provider revoke는 하지 않는다. key를 다시 쓰지 않으므로 삭제한 계정의 늦은 요청 결과·사용량·메모리 상태가 새 계정에 붙지 않는다.
 

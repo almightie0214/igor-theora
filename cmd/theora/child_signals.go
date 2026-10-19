@@ -141,7 +141,7 @@ func (s *childSignals) close() {
 func (s *childSignals) refresh() {
 	defer connectProjectWake(s.project, s.wake)
 	dir := filepath.Join(s.project, ".theora", "config")
-	for _, name := range []string{"codex", "claude", "xai"} {
+	for _, name := range accountProviders {
 		for _, key := range accountFiles(dir, name) {
 			if s.ctx.Err() != nil {
 				return
@@ -158,7 +158,7 @@ func (s *childSignals) queryAccount(dir, name, key string) bool {
 		return false
 	}
 	_, number, _ := accountNumberFromKey(name, key)
-	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && auth.IsAPIKey() {
+	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && name == "claude" && auth.IsAPIKey() {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
@@ -192,7 +192,7 @@ func storedQuota(q codex.Quota) store.Quota {
 func (p *fileProvider) quota(ctx context.Context, key string) (codex.Quota, error) {
 	name, _, _ := strings.Cut(key, "-")
 	_, number, ok := accountNumberFromKey(name, key)
-	if !ok || (name != "codex" && name != "claude" && name != "xai") {
+	if !ok || !loginProviderName(name) {
 		return codex.Quota{}, fmt.Errorf("invalid quota account key %q", key)
 	}
 	if err := ctx.Err(); err != nil {

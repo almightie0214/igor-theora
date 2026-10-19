@@ -178,3 +178,61 @@ func switchClient(p *fileProvider, key, endpoint string, decode func(io.Reader) 
 func switchRequest() codex.Request {
 	return codex.Request{Model: "fake-model", CacheKey: "same-key", RunID: "same-run", Items: []codex.Item{{Kind: "message", Role: "user", Text: "same-question"}}}
 }
+
+func caseCoralChain(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+	}{
+		{"credit", 429, "insufficient_credits"}, {"model", 404, "model_retired"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				key := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+				calls = append(calls, key)
+				body, _ := io.ReadAll(r.Body)
+				if !strings.Contains(string(body), "same-question") {
+					t.Error("request changed")
+				}
+				if key == "coral" || key == "coral-2" {
+					w.WriteHeader(tc.status)
+					fmt.Fprintf(w, `{"error":{"code":%q}}`, tc.code)
+					return
+				}
+				sendCompleted(w)
+			}))
+			defer srv.Close()
+			p := newAccountProvider(t, "codex", srv.URL)
+			for n := 1; n <= 2; n++ {
+				key := accountKey("coral", n)
+				path := filepath.Join(p.dir, accountFileName("coral", n, ".json"))
+				writeTestFile(t, path, fmt.Sprintf(`{"provider":"coral","api_key":%q}`, key))
+				p.files[key] = &providerFile{path: path}
+				if _, err := p.loadClient("coral", p.files[key]); err != nil {
+					t.Fatal(err)
+				}
+				opts := providerOptions("coral", p.files[key].auth)
+				opts.URL = srv.URL + "/model"
+				p.files[key].current = codex.NewClient(p.files[key].auth, opts)
+			}
+			req := switchRequest()
+			req.Provider = "coral"
+			req.Fallback = []codex.Target{{Provider: "coral", Model: "other", Effort: "high"}, {Provider: "codex", Model: "last", Effort: "high"}}
+			for i := 0; i < 2; i++ {
+				resp, err := p.Complete(context.Background(), req)
+				if err != nil || resp.Provider != "codex" || resp.Account != "codex" || resp.Model != "last" || resp.Status != "completed" {
+					t.Fatal(resp, err)
+				}
+			}
+			assertAccountCalls(t, calls, []string{"coral", "coral-2", "codex-access", "codex-access"})
+			for _, key := range []string{"coral", "coral-2"} {
+				a := p.state.Accounts[key]
+				if a.State != "exhausted" || a.Until != p.now().Add(time.Hour).Format(time.RFC3339) {
+					t.Fatal(key, a)
+				}
+			}
+		})
+	}
+}

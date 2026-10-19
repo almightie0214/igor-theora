@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
 	"net/http"
@@ -25,18 +24,19 @@ func caseConsoleModelCapabilities(t *testing.T) {
 	c.models = capabilityModels(t, map[string]string{
 		"/codex":  `{"models":[{"slug":"z","max_context_window":900,"supported_reasoning_levels":[{"effort":"ultra"},{"effort":"low"},{"effort":"max"},{"effort":"xhigh"},{"effort":"high"},{"effort":"medium"}],"service_tiers":[{"id":"priority","name":"Fast","description":"Additional usage"}]},{"slug":"a","max_context_window":800,"supported_reasoning_levels":[],"service_tiers":[]},{"slug":"no-window","supported_reasoning_levels":[{"effort":"high"}]}]}`,
 		"/claude": `{"data":[{"id":"claude-new","max_input_tokens":1000000,"supported_reasoning_levels":[{"effort":"max"},{"effort":"high"}]}]}`,
+		"/coral":  `{"data":[{"id":"deepseek","context_length":1048576,"reasoning":{"supported_efforts":["low","high","max"]}}]}`,
 		"/xai":    `{"data":[{"id":"grok-max-ultra-fast","context_length":600000},{"id":"grok-new","context_length":700000,"supported_reasoning_levels":[{"effort":"high"},{"effort":"low"}],"service_tiers":[{"id":"actual-tier-id","name":"Fast"}]}]}`,
 	})
 	got := readModelResponse(t, h)
 	checkConsoleCapabilities(t, got)
 	checkSavedModelEfforts(t)
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}}) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}, "coral": {}}) {
 		t.Fatal("cached metadata differs", settings, err)
 	}
 	checkCapabilityFailure(t, c, h)
 
-	c.models = capabilityModels(t, map[string]string{"/codex": `{"models":[{"slug":"z","max_context_window":901}]}`, "/claude": `{"data":[]}`, "/xai": `{"data":[]}`})
+	c.models = capabilityModels(t, map[string]string{"/codex": `{"models":[{"slug":"z","max_context_window":901}]}`, "/claude": `{"data":[]}`, "/xai": `{"data":[]}`, "/coral": `{"data":[]}`})
 	got = readModelResponse(t, h)
 	if !got.Status["codex"].OK || !reflect.DeepEqual(got.Codex[2], consoleModelItem{ID: "z", ContextTokens: 901, Listed: true}) {
 		t.Fatal("old capability retained", got)
@@ -80,12 +80,7 @@ func capabilityModels(t *testing.T, bodies map[string]string) func(context.Conte
 	t.Cleanup(server.Close)
 	return func(ctx context.Context, _ string, provider string) (consoleModelList, error) {
 		auth := &codex.Auth{Provider: provider, AccessToken: "test-access", ExpiresAt: time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)}
-		opts := codex.CodexOptions(auth)
-		if provider == "claude" {
-			opts = claude.Options(auth)
-		} else if provider == "xai" {
-			opts = codex.XAIOptions()
-		}
+		opts := providerOptions(provider, auth)
 		opts.ModelsURL, opts.CatalogURL = server.URL+"/"+provider, server.URL+"/"+provider
 		return consoleModelNames(ctx, provider, auth, opts)
 	}
@@ -111,7 +106,7 @@ func checkCapabilityFailure(t *testing.T, c *consoleControl, h http.Handler) {
 		t.Fatal("saved model disappeared", got.Codex)
 	}
 	var settings struct{ Models map[string][]consoleModelItem }
-	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}}) {
+	if err := json.Unmarshal([]byte(servedConsoleText(t, h, "/api/settings")), &settings); err != nil || !reflect.DeepEqual(settings.Models, map[string][]consoleModelItem{"codex": {}, "claude": {}, "xai": {}, "coral": {}}) {
 		t.Fatal("cached failure differs", settings, err)
 	}
 	if c.catalog["z"] != 900 || c.catalog["grok-new"] != 700000 {
@@ -128,6 +123,7 @@ func checkConsoleCapabilities(t *testing.T, got modelResponse) {
 			{ID: "saved"},
 			{ID: "z", ContextTokens: 900, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{"low", "medium", "high", "xhigh", "max"}, ServiceTiers: []codex.ServiceTier{{ID: "priority", Name: "Fast", Description: "Additional usage"}}}},
 		},
+		"coral":  {{ID: "deepseek", ContextTokens: 1048576, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{"low", "high", "max"}}}},
 		"claude": {{ID: "claude-new", ContextTokens: 1000000, Listed: true, ModelCapabilities: codex.ModelCapabilities{ReasoningEfforts: []string{"high", "max"}}}},
 		"xai": {
 			{ID: "grok-max-ultra-fast", ContextTokens: 600000, Listed: true},
@@ -137,9 +133,12 @@ func checkConsoleCapabilities(t *testing.T, got modelResponse) {
 	if !reflect.DeepEqual(got.lists(), want) {
 		t.Fatalf("model order/context/support: got %#v; want %#v", got.lists(), want)
 	}
-	for provider, status := range got.Status {
-		if !status.OK {
-			t.Fatal(provider, status)
+	if len(got.Status) != len(want) {
+		t.Fatal("provider statuses", got.Status)
+	}
+	for provider := range want {
+		if !got.Status[provider].OK {
+			t.Fatal(provider, got.Status[provider])
 		}
 	}
 }

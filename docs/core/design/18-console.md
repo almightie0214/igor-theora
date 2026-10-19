@@ -186,7 +186,7 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 활성 머리를 다�
 
 Provider 계정은 provider별 한 표에서 순위·사용량·상세·동작을 보인다. 사용량 창 아래에는 리셋 정보를, 상세에는 플랜·구독 만료·크레딧만 둔다. account id·토큰 만료는 계정 칸 title에 둔다. 순서는 드래그 또는 Alt+위/아래로 바꾸고 계정별로 연결 해제한다. 한도 소진·거부·조회 오류는 정상 연결과 구별한다. 구독 계정의 `한도 뒤 크레딧`은 계정 key별 토글이며 API 키 계정에는 두지 않는다.
 
-계정 추가는 provider 로그인 또는 Claude API 키를 고르는 명시적 폼이다. 로그인 URL 창은 사용자 조작 때 열고 popup 차단 시 토스트에 링크·인증 코드를 남긴다. 진행 중 재클릭이 첫 로그인의 결과 관측을 없애지 않는다. API 키는 password 입력과 선택 workspace ID를 받고 서버 확인 성공 뒤에만 저장한다. Claude 키는 20–512 rune·공백 없음, workspace는 `wrkspc_` 형식이며 모델 조회로 10초 안 확인하고 리다이렉트하지 않는다. 401·403은 400, 다른 upstream 실패는 502이며 키·upstream 본문은 응답에 노출하지 않는다. 키 계정에는 구독 창·토큰 만료·OAuth 갱신을 표시하지 않는다.
+계정 추가는 provider 로그인 또는 Claude·Coral API 키를 고르는 명시적 폼이다. Coral은 키로만 연결한다. 로그인 URL 창은 사용자 조작 때 열고 popup 차단 시 토스트에 링크·인증 코드를 남긴다. 진행 중 재클릭이 첫 로그인의 결과 관측을 없애지 않는다. API 키는 password 입력으로 받고 서버 확인 성공 뒤에만 저장한다. Claude는 선택 workspace ID도 받으며 Coral을 고르면 workspace 입력·안내를 숨기고 서버도 workspace를 거부한다. 두 키는 20–512 rune·공백 없음이며 Claude workspace는 `wrkspc_` 형식이다. Claude는 Anthropic 모델 목록, Coral은 `GET https://inference.coralbricks.ai/v1/models`에 Bearer 인증으로 10초 안 확인하고 리다이렉트하지 않는다. 401·403은 400, 다른 upstream 실패는 502이며 키·upstream 본문은 응답에 노출하지 않는다. 키 계정에는 구독 창·토큰 만료·OAuth 갱신을 표시하지 않는다.
 
 UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·모델 탭에서 목록을 고를 때만 `/api/settings/models`의 Catalog·ListedModels(NoRefresh)를 읽고 만료 시 엔진의 갱신을 요청할 수 있다. 설계·비서·비교는 `/api/settings`의 저장된 보일 모델만 쓰고 실시간 목록을 조회하지 않는다. 키 확인 외에도 설정 읽기에서 Claude·xAI 구독 프로필을 조건부 조회하고 `.theora/data/account-profiles.json`에 캐시한다. API 키 계정은 프로필 조회에서 제외한다. 화면 요청이 모두 오프라인 읽기라는 전제를 두지 않는다.
 
@@ -214,7 +214,8 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 
 - 패널 제목은 `사용현황 · <프로젝트>`와 조회 중·정지·오류 상태다. provider 이름을 계정마다 반복하지 않으며 정상 사용 중·대기·연결됨 문구 대신 예외 상태만 보인다. 연결 안 됨·거부·소진·조회 오류와 계정 설정 접근은 남긴다.
 - 이메일은 local part 일부와 `***`로 가리고 도메인은 남긴다. 짧은 이메일도 적어도 한 글자를 숨기며 title·접근성 이름에도 원문을 노출하지 않는다. 별칭·서버 식별자는 바꾸지 않는다.
-- 크레딧 숫자는 소수점을 버리고 천 단위 구분자를 쓰되 0·정보 없음·무제한 같은 비숫자 의미를 구별한다. 실제 잔액·라우팅 판단을 표시 변환으로 바꾸지 않는다.
+- 키 계정도 같은 이름·예외 상태 배지 틀을 쓰며 창 자리에는 잔액이 있으면 `잔액 <값>`, 없으면 `API 크레딧`을 보인다. 설정 계정 표도 같은 문구를 쓴다. 연결된 계정 중 Claude 키 계정만 조회 대상에서 빼며, Coral 키만 있어도 관측 또는 오류가 올 때까지 조회 중을 유지한다. Claude 키에는 관측·조회 오류 줄을 두지 않고 Coral 키에는 마지막 잔액·관측 시각·조회 오류를 함께 남긴다.
+- Coral Credits는 `$`가 붙은 달러 금액 문자열이므로 소수점 버림·천 단위 변환 없이 그대로 보인다. 그 밖의 크레딧 숫자는 소수점을 버리고 천 단위 구분자를 쓰되 0·정보 없음·무제한 같은 비숫자 의미를 구별한다. 실제 잔액·라우팅 판단을 표시 변환으로 바꾸지 않는다.
 - 창별 기간·정수 사용률·사용량 바·리셋 남은 시간·리셋 일시를 보인다. 남은 시간과 일시는 같은 시각 기준이다. 지난 리셋을 다음 창 길이로 추정하지 않으며 최신 조회에도 과거/누락이면 `갱신 대기`·`—`로 보인다. 마지막 관측 시각과 실패를 남겨 오래된 값이 최신처럼 보이지 않게 한다.
 
 ### 18.11 HTTP 경로와 데이터
@@ -266,7 +267,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/settings/roles`, `/settings/models`, `/settings/retro` | `{role,before,entries}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision(역할 저장은 저장 뒤 해석한 전체 roles·roles_inherited도 반환). 충돌 409·검증 400. |
 | `/settings/limits` | `{max_parallel_tasks}`. 1–16 정수만 저장. |
 | `/provider/connect`, `/provider/disconnect`, `/provider/order` | provider 로그인·계정별 해제·순서 저장. 로그인 응답은 url과 필요 시 code. |
-| `/provider/key`, `/provider/credits` | `{provider:"claude",key,workspace_id?}`, `{account,allow}`. 키 확인·계정별 크레딧 설정. |
+| `/provider/key`, `/provider/credits` | `{provider,key,workspace_id?}`(provider는 claude·coral, workspace는 Claude만), `{account,allow}`. 키 확인·계정별 크레딧 설정. |
 | `/quota/refresh` | `{}`. 엔진이 한도를 수집하도록 요청하며 관측 결과는 quota 패널 읽기로 확인한다. |
 | `/judge/key`, `/judge/delete`, `/judge/enabled` | `{key}`, `{}`, `{enabled}`. 존재 여부와 공개 상태만 응답하며 키는 보내지 않는다. |
 | `/settings/assistant`, `/settings/assistant/rule`, `/assistant/decide`, `/assistant/undo` | 비서 설정·승인·되돌리기. §12·§20. |

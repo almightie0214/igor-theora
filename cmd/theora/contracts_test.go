@@ -16,6 +16,7 @@ func TestAccountProfiles(t *testing.T) {
 }
 
 func TestAccountSelection(t *testing.T) {
+	t.Run("CoralChain", caseCoralChain)
 	t.Run("FileProviderSwitchesOnExhausted", caseFileProviderSwitchesOnExhausted)
 	t.Run("FileProviderSwitchesOnRejected", caseFileProviderSwitchesOnRejected)
 	t.Run("FileProviderFallsToNextModel", caseFileProviderFallsToNextModel)
@@ -183,6 +184,7 @@ func TestLogOutput(t *testing.T) {
 }
 
 func TestLoginAccounts(t *testing.T) {
+	t.Run("CoralKey", caseCoralKey)
 	t.Run("LoginAddsNextAccount", caseLoginAddsNextAccount)
 	t.Run("LogoutAccountRemovesFileAndOrder", caseLogoutAccountRemovesFileAndOrder)
 	t.Run("AccountLoginFailureCleanup", caseAccountLoginFailureCleanup)
@@ -194,6 +196,7 @@ func TestNumberArguments(t *testing.T) {
 }
 
 func TestQuotaRefresh(t *testing.T) {
+	t.Run("CoralKeyQuota", caseCoralKeyQuota)
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
 	t.Run("QuotaSkipsAccountDeletedDuringRefresh", caseQuotaSkipsAccountDeletedDuringRefresh)
 }

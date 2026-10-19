@@ -60,9 +60,9 @@ func validateRoleList(name string, list Role) error {
 	seen := make(map[string]bool)
 	for _, role := range list.Entries() {
 		switch role.Provider {
-		case "codex", "claude", "xai":
+		case "codex", "claude", "xai", "coral":
 		default:
-			return fmt.Errorf("roles.%s.provider must be codex, claude, or xai", name)
+			return fmt.Errorf("roles.%s.provider must be codex, claude, xai, or coral", name)
 		}
 		if role.ServiceTier != "" && role.ServiceTier != "default" && role.Provider != "codex" {
 			return fmt.Errorf("roles.%s.service_tier는 codex provider에만 쓴다", name)

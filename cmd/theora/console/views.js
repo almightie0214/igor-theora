@@ -520,7 +520,7 @@ function quotaReset(at,now) {
  return `<small class="quota-reset-time">${timeTag(at,now)}</small>`;
 }
 export function quotaWindows(q,now=Date.now()) {
- if(q.kind==='api_key')return '';
+ if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
  return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span><strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress>${quotaReset(w.resets_at,now)}</div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
@@ -542,20 +542,22 @@ export function quotaCredits(value) {
  return Number.isFinite(number)?Math.trunc(number).toLocaleString('en-US'):String(value);
 }
 export function quotaDetails(q,selected) {
- if(q.kind==='api_key')return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong>${q.rank}. ${esc(q.name)}</strong>${accountBadge(q)}<small>API 크레딧</small></div>`;
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
- return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정</a></small>':''}<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>${quotaWindows(q)}<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>${q.error?stale(q.observed_at,quotaName(q.error)):''}</div>`;
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정</a></small>':''}${q.kind==='api_key'?'':`<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)?`<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>${q.error?stale(q.observed_at,quotaName(q.error)):''}`:''}</div>`;
 }
-export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI'}[provider]||provider);
+export const providers = ['codex','claude','xai','coral'];
+const quotaTracked = q => !(q.provider==='claude' && q.kind==='api_key');
+export const quotaQueryable = q => q.connected && quotaTracked(q);
+const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
+export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI',coral:'Coral'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
 const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${esc(w.limit)}` : '';
 // quotaSkipChip marks a judged window at 100% or more (§8.5): skipped, or
 // kept by credits when the account allows them and credits are not known absent.
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
 export function quotaCells(q,credits) {
- if(q?.kind==='api_key')return '<small>API 크레딧</small>';
- const windows=q?.connected?q.windows||[]:[];
- return (q?.error?stale(q.observed_at,quotaName(q.error)):'')+windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong>${quotaSkipChip(q,w,credits)}<small title="${quotaValue(w)}">${quotaValue(w)}</small></div><div class="reset-line">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</div>`).join('')||'<small>한도 정보 없음</small>';
+ const windows=q?.connected && q.kind!=='api_key'?q.windows||[]:[];
+ return (q?.kind==='api_key'?quotaWindows(q):'')+(q?.kind==='api_key' && quotaTracked(q)?`<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>`:'')+(q && quotaTracked(q) && q.error?stale(q.observed_at,quotaName(q.error)):'')+windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong>${quotaSkipChip(q,w,credits)}<small title="${quotaValue(w)}">${quotaValue(w)}</small></div><div class="reset-line">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</div>`).join('')||'<small>한도 정보 없음</small>';
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
@@ -653,7 +655,7 @@ export function modelWindow(models,value) {
 }
 export function modelMenu(name,value,models,shown=[],configured=new Set(),index=0,count=1) {
  const option=(key,label)=>`<button type="button" role="option" data-pick="${esc(key)}" aria-selected="${value===key}">${value===key?icons.check:''}${label}</button>`;
- const groups=['codex','claude','xai'].map(provider=>{
+ const groups=providers.map(provider=>{
   const items=new Map((models[provider]||[]).map(m=>[m.id,m]));
   for(const key of [...configured,value])if(key.startsWith(provider+':') && !items.has(key.slice(provider.length+1)))items.set(key.slice(provider.length+1),{id:key.slice(provider.length+1),listed:false,context_tokens:0});
   const list=[...items.values()].sort((a,b)=>a.id.localeCompare(b.id)).filter(m=>!shown.length || shown.includes(provider+':'+m.id) || configured.has(provider+':'+m.id) || value===provider+':'+m.id);
@@ -664,7 +666,7 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
 }
 export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
- const groups=['codex','claude','xai'].map(provider=>{
+ const groups=providers.map(provider=>{
   const items=models[provider]||[], status=models.status?.[provider];
   const note=!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음':'';
   return `<div class="shown-group"><strong>${providerName(provider)}</strong> <small title="${esc(status?.error||'')}">${note}</small><div>${items.map(m=>{
@@ -709,15 +711,15 @@ export function accountRow(a,credits={}) {
 }
 export function accountDetail(a) {
  const expired=Date.parse(a.subscription_until)<=Date.now();
- const credit=a.credits!=null && String(a.credits).trim()!==''?`크레딧 ${a.credits}`:a.credit_state==='usable'?'크레딧 있음':'';
+ const credit=a.kind==='api_key'?'':a.credits!=null && String(a.credits).trim()!==''?`크레딧 ${a.credits}`:a.credit_state==='usable'?'크레딧 있음':'';
  return (a.plan?`<p>플랜 ${esc(a.plan)}</p>`:'')+(a.subscription_until?`<p class="${expired?'warning':''}">구독 만료 ${timeTag(a.subscription_until)}</p>`:'')+(credit?`<p>${esc(credit)}</p>`:'');
 }
 export function accountDialog() {
- const choices=['codex','claude','xai'].map(provider=>actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`)+(provider==='claude'?actionButton('Claude API 키','provider-key-open'):'')).join('');
- return `<h2>계정 추가</h2><p class="dialog-note">공급자에 로그인하거나 Claude API 키를 저장합니다.</p><div class="dialog-body"><div id="account-choices">${choices}</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label><label>워크스페이스 ID (선택)<input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"></label><p>조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.</p></div></div><div class="dialog-actions"><button type="button" data-action="account-cancel">취소</button><button type="button" class="btn-accent" data-action="provider-key" hidden>저장</button></div>`;
+ const choices=providers.map(provider=>(provider==='coral'?'':actionButton(providerName(provider)+' 로그인','provider-connect',`data-provider="${provider}"`))+(['claude','coral'].includes(provider)?actionButton(providerName(provider)+' API 키','provider-key-open',`data-provider="${provider}"`):'')).join('');
+ return `<h2>계정 추가</h2><p class="dialog-note">공급자에 로그인하거나 Claude·Coral API 키를 저장합니다.</p><div class="dialog-body"><div id="account-choices">${choices}</div><div id="claude-key-form" hidden><label>API 키<input id="claude-key-input" type="password" autocomplete="off"></label><div id="key-workspace"><label>워크스페이스 ID (선택)<input id="claude-workspace-input" type="text" autocomplete="off" placeholder="wrkspc_…"></label><p>조직 범위 키는 Claude Console의 Workspaces에서 ID를 복사하세요. 특정 워크스페이스에 속한 키는 비워 둡니다.</p></div></div></div><div class="dialog-actions"><button type="button" data-action="account-cancel">취소</button><button type="button" class="btn-accent" data-action="provider-key" hidden>저장</button></div>`;
 }
 export function accountGroups(data) {
- const groups=['codex','claude','xai'].map(provider=>{
+ const groups=providers.map(provider=>{
   const accounts=data.accounts.filter(a=>a.provider===provider);
   const error=data.login_error?.provider===provider?data.login_error:null;
   return `<tbody data-provider="${provider}"><tr class="provider-group"><td colspan="4"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></div></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')||'<tr><td colspan="4" class="muted">연결 안 됨</td></tr>'}</tbody>`;

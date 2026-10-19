@@ -178,3 +178,26 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
 state.snapshot.judge={status:'정상',month:{cost:'$1'},url:'https://typesafe.invalid'};draw();
 assert.ok(list().innerHTML.indexOf('id="judge-line"')>list().innerHTML.lastIndexOf('quota-account'));
 console.log('PASS Markdown syntax and hostile HTML/URLs/controls; sidebar Jev follows accounts');
+
+// API key balances and failed observations use the same stored row in both views.
+apiSnapshot.engine.state='running';state.quotaPending=0;state.quotaError='';
+apiRows.splice(0,apiRows.length,{provider:'coral',key:'coral',name:'API 키 …1234',rank:1,connected:true,kind:'api_key',state:'active'});
+state.quota='coral';await receive();await toggle(false);
+const priorPosts=posts.length;await toggle(true);
+assert.equal(posts.length,priorPosts+1);assert.ok(state.quotaPending);assert.match(list().innerHTML,/조회 중…/);
+await receive();assert.ok(state.quotaPending,'Coral-only wait ended without observation');
+await toggle(false);await toggle(true);assert.equal(posts.length,priorPosts+1);
+for(const render of [V.quotaCells,q=>V.quotaDetails(q,'coral')])assert.match(render(apiRows[0]),/API 크레딧/);
+apiRows[0].observed_at=new Date(++tick).toISOString();apiRows[0].credits='$34.14';await receive();
+assert.equal(state.quotaPending,0);assert.match(list().innerHTML,/잔액 \$34\.14/);
+for(const render of [V.quotaCells,q=>V.quotaDetails(q,'coral')])assert.match(render(apiRows[0]),/잔액 \$34\.14/);
+await toggle(false);await toggle(true);assert.ok(state.quotaPending);
+apiRows[0].error='quota unavailable';apiRows[0].error_at=new Date(++tick).toISOString();await receive();
+assert.equal(state.quotaPending,0);
+for(const html of [list().innerHTML,V.quotaCells(apiRows[0])]){
+ assert.match(html,/잔액 \$34\.14/);assert.match(html,/quota unavailable/);assert.match(html,/관측/);assert.match(html,/마지막 확인/);assert.ok(html.includes(apiRows[0].observed_at));
+}
+apiRows[0]={...apiRows[0],provider:'claude',key:'claude',credits:'',error:''};await receive();await toggle(false);await toggle(true);
+assert.equal(state.quotaPending,0,'Claude key-only wait must finish immediately');
+for(const render of [V.quotaCells,q=>V.quotaDetails(q,'claude')]){const html=render(apiRows[0]);assert.match(html,/API 크레딧/);assert.doesNotMatch(html,/관측|quota unavailable/);}
+console.log('PASS key quotas: Coral-only wait/reopen dedup, balances unchanged in both views, last good balance plus query error/time, Claude key-only immediate completion');

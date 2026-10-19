@@ -232,3 +232,46 @@ func sendQuotaHeaders(w http.ResponseWriter, name string, first bool) {
 		w.Header().Set("x-ratelimit-remaining-requests", fmt.Sprint(100-used))
 	}
 }
+
+func caseCoralKeyQuota(t *testing.T) {
+	project, s := projectStore(t)
+	writeTestFile(t, authPath(project, "coral"), `{"provider":"coral","api_key":"cb_12345678901234567890"}`)
+	writeTestFile(t, authPath(project, "claude"), `{"provider":"claude","api_key":"sk_12345678901234567890"}`)
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.URL.Path != "/v1/quota" || r.Header.Get("Authorization") != "Bearer cb_12345678901234567890" {
+			t.Error("wrong quota request")
+		}
+		if calls > 1 {
+			http.Error(w, "quota unavailable", 403)
+			return
+		}
+		fmt.Fprint(w, `{"currency":"USD","balance":34.14}`)
+	}))
+	defer srv.Close()
+	p := newFileProvider(project, nil)
+	p.store = s
+	p.wake = "invalid-test-address"
+	p.now = func() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }
+	file := p.files["coral"]
+	if _, err := p.loadClient("coral", file); err != nil {
+		t.Fatal(err)
+	}
+	opts := providerOptions("coral", file.auth)
+	opts.QuotaURL = srv.URL + "/v1/quota"
+	file.current = codex.NewClient(file.auth, opts)
+	signals := quotaSignals(t, p)
+	signals.refresh()
+	rows := quotaRowsByKey(t, s)
+	last := rows["coral"]
+	if calls != 1 || len(rows) != 1 || last.Credits != "$34.14" || !last.ObservedAt.Equal(p.now()) {
+		t.Fatal(calls, rows)
+	}
+	signals.refresh()
+	rows = quotaRowsByKey(t, s)
+	assertQuotaLastGood(t, last, rows["coral"])
+	if calls != 2 || len(rows) != 1 {
+		t.Fatal(calls, rows)
+	}
+}
