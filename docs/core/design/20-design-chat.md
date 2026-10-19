@@ -145,7 +145,7 @@ steer는 provider 호출을 강제로 끊는 동작이 아니다. `ChatBoundary`
 
 SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 chat·turn·run 소유권과 cursor를 검증한다. 최초 snapshot, 이후 update, 실행이 끝나면 저장 상태의 terminal을 보낸다. `Last-Event-ID`도 cursor로 사용한다. DB 변경 신호를 구독하여 읽고 30초 keepalive는 전송 연결 유지에만 쓴다. 스트림 읽기는 상태 변경·자동 등록을 하지 않는다.
 
-화면은 이 내용을 `미확정`으로 구분하고 seq로 중복·오래된 조각을 버리고 request·attempt·item으로 항목을 구별한다. 끝난 진행 설명은 다음 요청에도 표시 순서대로 남으며 reset은 해당 항목만 지운다. 도구 상태는 실시간 영역에 그리지 않고 작업 기록에서 본다. 미완성 Markdown은 text로 표시하고 저장 답만 Markdown renderer로 보낸다. 연결 실패는 마지막 표시를 유지하며 재접속 안내를 한다. provider의 완성 이벤트는 답 확정 근거가 아니다. terminal·정지·steered·결정 카드 등의 경계에서 스트림을 닫고 상세 GET의 저장 답으로 바꾼다. terminal에는 입력 수용·usage 상태가 전부 없으므로 상세 GET이 실패하면 직전 전체 상태를 유지하고 오류를 보인다.
+화면은 이 내용을 `미확정`으로 구분하고 seq로 중복·오래된 조각을 버리고 request·attempt·item으로 항목을 구별한다. 끝난 진행 설명은 다음 요청에도 표시 순서대로 남으며 reset은 해당 항목만 지운다. 이어진 진행 설명은 라벨 하나 아래 짧은 간격으로 붙이고 표시할 때 끝 공백을 자른다. 답 후보는 자기 라벨을 가진다. 도구 상태는 실시간 영역에 그리지 않고 작업 기록에서 본다. 미완성 Markdown은 text로 표시하고 저장 답만 Markdown renderer로 보낸다. 연결 실패는 마지막 표시를 유지하며 재접속 안내를 한다. provider의 완성 이벤트는 답 확정 근거가 아니다. terminal·정지·steered·결정 카드 등의 경계에서 스트림을 닫고 상세 GET의 저장 답으로 바꾼다. terminal에는 입력 수용·usage 상태가 전부 없으므로 상세 GET이 실패하면 직전 전체 상태를 유지하고 오류를 보인다.
 
 ### 20.9 화면·작성값·읽기 위치
 

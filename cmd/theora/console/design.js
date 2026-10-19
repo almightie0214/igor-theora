@@ -557,19 +557,27 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function foldStream(s,e,snapshot=false) {
   const key=`${e.request}:${e.attempt}:${e.kind}:${e.item}`;
   let item=s.items.get(key);
-  if(e.op==='reset'){item?.node.remove();s.items.delete(key);return;}
-  if(!item) {
-   const node=document.createElement('div');node.className='design-stream-item';
-   node.innerHTML='<small></small><div class="design-stream-text"></div>';
-   item={node,kind:e.kind,text:snapshot?e.text||'':'',truncated:false};s.items.set(key,item);
-   s.node.querySelector('.design-stream-items').append(node);
+  if(e.op==='reset'){item?.node.remove();s.items.delete(key);}
+  else {
+   if(!item) {
+    const node=document.createElement('div');node.className='design-stream-item';
+    node.innerHTML='<small></small><div class="design-stream-text"></div>';
+    item={node,kind:e.kind,text:snapshot?e.text||'':'',truncated:false};s.items.set(key,item);
+    s.node.querySelector('.design-stream-items').append(node);
+   }
+   if(e.op==='append'&&!snapshot)item.text+=e.text||'';
+   if(e.op==='begin')item.text=e.text||'';
+   item.truncated=item.truncated||e.truncated||e.op==='truncated';
+   // Partial Markdown is text, never HTML; only the stored answer goes through V.md.
+   item.node.querySelector('.design-stream-text').textContent=item.text.trimEnd();
   }
-  if(e.op==='append'&&!snapshot)item.text+=e.text||'';
-  if(e.op==='begin')item.text=e.text||'';
-  item.truncated=item.truncated||e.truncated||e.op==='truncated';
-  item.node.querySelector('small').textContent=(e.kind==='reply'?'답변 작성 중 · 미확정':'진행 설명')+(item.truncated?' · 미리보기 한도 도달':'');
-  // Partial Markdown is text, never HTML; only the stored answer goes through V.md.
-  item.node.querySelector('.design-stream-text').textContent=item.text;
+  let previous;
+  for(const entry of s.items.values()) {
+   const cont=entry.kind==='commentary'&&previous==='commentary';
+   entry.node.classList.toggle('design-stream-cont',cont);
+   entry.node.querySelector('small').textContent=[cont?'':entry.kind==='reply'?'답변 작성 중 · 미확정':'진행 설명',entry.truncated?'미리보기 한도 도달':''].filter(Boolean).join(' · ');
+   previous=entry.kind;
+  }
  }
  function resizeText() {changeReading(()=>{
   const input=$('design-text');if(!input)return;
