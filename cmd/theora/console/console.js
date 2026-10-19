@@ -785,7 +785,8 @@ function quotas() {
  $('quota-list').scrollTop=scrollTop;
 }
 function resetTables() {
- state.tableOrders={board:{sort:'id',dir:'asc',filters:{goal:new Map(),stage:new Map()}},goals:{sort:'id',dir:'asc',filters:{status:new Map()}},done:{filters:{goal:new Map()}}};
+ state.runningChip='';
+ state.tableOrders={board:{sort:'id',dir:'asc',filters:{goal:new Map()}},goals:{sort:'id',dir:'asc',filters:{status:new Map()}},done:{filters:{goal:new Map()}}};
  state.doneSort='completed';state.doneDir='desc';
 }
 resetTables();
@@ -798,7 +799,7 @@ const hasColumnFilter=()=>Object.values(boardOrder().filters).some(values=>value
 const columnMatches=(t,except='')=>Object.entries(boardOrder().filters).every(([column,values])=>column===except || !values.size || values.has(columnValue(t,column)));
 function compareTasks(a,b) {
  const {sort,dir}=boardOrder();
- const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):['stage','status'].includes(sort)?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
+ const n=sort==='task'?(a.title||'').localeCompare(b.title||'','ko'):sort==='goal'?(a.goal_seq||0)-(b.goal_seq||0):sort==='status'?V.taskStatuses.indexOf(V.taskStatus(a))-V.taskStatuses.indexOf(V.taskStatus(b)):a.seq-b.seq;
  return (dir==='asc'?n:-n)||a.seq-b.seq;
 }
 function paintBoardHead() {
@@ -840,7 +841,7 @@ function paintColumnFilter() {
   }
  }
  for(const [key,label] of selected)if(!options.has(key))options.set(key,[key,label,0]);
- const fixed=menu.column==='goal'?null:V.taskStatuses.slice(0,menu.column==='status'?V.taskStatuses.length:4);
+ const fixed=menu.column==='status'?V.taskStatuses:null;
  menu.options=fixed?fixed.map(key=>options.get(key)||[key,V.statusName(key),0]):[...options.values()].filter(([,label])=>label.toLowerCase().includes(menu.input.value.toLowerCase()));
  menu.list.innerHTML=T.columnFilter(menu.options,selected,V.esc,V.icons.check);
  menu.index=Math.min(menu.index,menu.options.length-1);
@@ -876,16 +877,18 @@ function board() {
  const rows=boardData().tasks.filter(columnMatches);
  const body=$('board').querySelector('tbody'), existing=new Map([...body.querySelectorAll('tr[data-task]')].map(tr=>[tr.dataset.task,tr]));
  const focused=body.contains(document.activeElement)?document.activeElement:null;
+ const focusedChip=focused?.closest('[data-running-chip]')?.dataset.runningChip;
  const focusedGroup=focused?.closest('[data-group]')?.dataset.group;
  const focusedCommand=focused?.closest('[data-execution-key]')?.dataset.executionKey;
- const statuses=['running','blocked','pending'];
+ const statuses=['running','blocked','pending'];let visible=0;
  for (const status of statuses) {
   let group=$('group-'+status);
   if (!group) {group=document.createElement('tr');group.id='group-'+status;group.className='group';group.dataset.collapsed='false';}
-  const tasks=rows.filter(t=>V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused').sort(compareTasks), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns());
+  const tasks=rows.filter(t=>V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused').sort(compareTasks), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns(),tasks.filter(t=>V.taskStatus(t)==='paused').length,state.runningChip);
   if(group.innerHTML!==html)group.innerHTML=html;
   group.hidden=!tasks.length;body.append(group);
-  for (const raw of tasks) {
+  const shown=tasks.filter(t=>status!=='running' || !state.runningChip || V.taskStatus(t)===state.runningChip);visible+=shown.length;
+  for (const raw of shown) {
    const t=executionTask(raw);
    const key=V.taskKey(t), row=existing.get(key)||document.createElement('tr'), html=V.taskRow(t,boardData().tasks,state.snapshot.control,state.snapshot.engine.state);
    row.dataset.task=key;row.tabIndex=0;row.setAttribute('role','button');row.setAttribute('aria-label',V.taskLabel(t)+' · '+V.statusName(V.taskStatus(t)));row.hidden=collapsed;
@@ -894,10 +897,14 @@ function board() {
   }
  }
  for (const row of existing.values()) row.remove();
- $('board-empty').hidden=rows.length>0;
- if(!rows.length)$('board-empty').innerHTML=V.empty(state.query||hasColumnFilter()?'일치하는 Task가 없습니다.':'Task가 없습니다.',state.query||hasColumnFilter()?'filter':'projects');
+ $('board-empty').hidden=visible>0;
+ if(!visible)$('board-empty').innerHTML=V.empty(state.query||hasColumnFilter()||state.runningChip?'일치하는 Task가 없습니다.':'Task가 없습니다.',state.query||hasColumnFilter()||state.runningChip?'filter':'projects');
  paintBoardHead();
- if(focused && body.contains(focused))focused.focus({preventScroll:true});
+ if(focusedChip) {
+  const group=$('group-running'), target=!group.hidden?(group.querySelector(`[data-running-chip="${focusedChip}"]`)||group.querySelector('[data-group]')):statuses.slice(1).map(status=>$('group-'+status)).find(group=>!group.hidden)?.querySelector('[data-group]');
+  (target||$('board').closest('.table-scroll')).focus({preventScroll:true});
+ }
+ else if(focused && body.contains(focused))focused.focus({preventScroll:true});
  else if(focusedGroup)body.querySelector(`[data-group="${focusedGroup}"]`)?.focus({preventScroll:true});
  else if(focusedCommand)focusExecution(body,focusedCommand);
  markSelected();
@@ -2389,8 +2396,9 @@ document.addEventListener('click',event=>{
  const boardView=event.target.closest('[data-board-view]');
  if(boardView){state.boardView=boardView.dataset.boardView;remember('boardView',state.boardView);navigate(listPath());return;}
  const goalGroup=event.target.closest('[data-goal-group]');if(goalGroup){toggleGoalGroup(goalGroup.dataset.goalGroup);return;}
+ const chip=event.target.closest('[data-running-chip]');if(chip){state.runningChip=state.runningChip===chip.dataset.runningChip?'':chip.dataset.runningChip;board();return;}
  const group=event.target.closest('[data-group]');if(group){const row=group.closest('tr');row.dataset.collapsed=String(row.dataset.collapsed!=='true');board();return;}
- const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
+ const clear=event.target.closest('[data-clear-filter]');if(clear){event.preventDefault();$('search').value='';state.query='';state.runningChip='';for(const order of Object.values(state.tableOrders))for(const values of Object.values(order.filters))values.clear();state.page=1;navigate(listPath());return;}
  const action=event.target.closest('[data-action]');if(action){if(action.dataset.action==='run-halt'){event.preventDefault();return;}if(!action.disabled)writeAction(action);return;}
  const task=event.target.closest('[data-task]');if(task){if(task.matches('.graph-node'))selectGraphNode(task);openTask(task.dataset.task);return;}
  if(event.target.closest('[data-graph-goal]')){state.graphPick=null;paintGraphSelection();}

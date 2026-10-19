@@ -338,8 +338,10 @@ function taskCell(t) {
 export function boardTable(order={}) {
  return tableFrame('board','board','',{...order,arrow:icons.down,filterIcon:icons.filter})+'<div id="board-empty" hidden></div>';
 }
-export function groupRow(status,count,collapsed,columns) {
- return `<td colspan="${columns}"><button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button></td>`;
+export function groupRow(status,count,collapsed,columns,paused=0,selected='') {
+ const chips=status==='running' && (paused || selected)?['running','paused'].map(value=>`<button class="small-label" data-running-chip="${value}" aria-pressed="${selected===value}">${statusName(value)} ${value==='paused'?paused:count-paused}</button>`).join(''):'';
+ const button=`<button data-group="${status}" aria-expanded="${!collapsed}">${chevron(collapsed)}<i class="dot ${status}"></i><strong>${statusName(status)}</strong><span class="count">${count}</span></button>`;
+ return `<td colspan="${columns}">${chips?`<div class="status-group-head">${button}${chips}</div>`:button}</td>`;
 }
 export const taskEnded = t => t.status==='done' || (t.status==='blocked' && (t.blocked_reason||'').startsWith('closed: '));
 function heldRun(t,control,engine) {
