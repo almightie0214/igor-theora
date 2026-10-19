@@ -49,7 +49,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 `tools.run_allow`는 argv 접두 목록, run_timeout은 실행 제한이다. 셸 명령 문자열이 아니다. 허용 접두는 sandbox를 뜻하지 않으며 도구 경계는 §7.3·[§13](13-security.md)을 따른다.
 
-`models.shown`은 콘솔에서 고를 `<provider>:<id>` 배열이며 생략·빈 배열은 후보 없음이다. 모르는 provider 접두·빈 id는 오류다. 선택 키 `models.capabilities`는 같은 이름을 키로 `context_tokens`(0/생략은 미확인, 음수 오류)·`reasoning_efforts`(문자열 배열)·`service_tiers`(id·name·description 문자열 객체 배열)를 저장한다. capability 생략·null은 미확인, 빈 배열은 확인된 지원 없음이다. 이름만 저장된 설정도 읽으며 능력을 추측하지 않는다. 저장은 shown 밖 능력을 버리고 이름과 능력을 한 번에 교체한다. 서버는 형식·provider를 검사할 뿐 저장 때 provider에 확인하지 않는다. 설계·비서·비교 후보와 입력 모델 검증은 이 저장 목록만 읽으며 역할 모델을 합치지 않는다. 역할 실행 설정은 바꾸지 않는다. 화면 동작은 [§18](18-console.md)을 따른다.
+`models.shown`은 콘솔에서 고를 `<provider>:<id>` 배열이며 생략·빈 배열은 후보 없음이다. 모르는 provider 접두·빈 id는 오류다. 선택 키 `models.capabilities`는 같은 이름을 키로 `context_tokens`(0/생략은 미확인, 음수 오류)·`reasoning_efforts`(문자열 배열)·`service_tiers`(id·name·description 문자열 객체 배열)를 저장한다. 저장 API 입력의 capability 생략·null은 미확인으로 받아 설정 파일에는 키를 빼고 저장한다. 설정 파일에서 키 생략은 미확인이고 명시적 null은 다른 설정 값처럼 오류다. 빈 배열은 확인된 지원 없음이다. 이름만 저장된 설정도 읽으며 능력을 추측하지 않는다. 저장은 shown 밖 능력을 버리고 이름과 능력을 한 번에 교체한다. 서버는 형식·provider를 검사할 뿐 저장 때 provider에 확인하지 않는다. 설계·비서·비교 후보와 입력 모델 검증은 이 저장 목록만 읽으며 역할 모델을 합치지 않는다. 역할 실행 설정은 바꾸지 않는다. 화면 동작은 [§18](18-console.md)을 따른다.
 
 최상위 `retro` 기본은 `{"every":"1d","at":"09:00"}`다. every는 off|12h|1d|3d|7d, at은 로컬 시각 HH:MM이다. 수동 회고는 빈도가 off여도 요청할 수 있다. 선택 roles.retro와 실행 조건은 §12를 따른다.
 

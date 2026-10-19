@@ -15,8 +15,8 @@ type Models struct {
 
 type ModelCapability struct {
 	ContextTokens    int                `json:"context_tokens"`
-	ReasoningEfforts []string           `json:"reasoning_efforts"`
-	ServiceTiers     []ModelServiceTier `json:"service_tiers"`
+	ReasoningEfforts []string           `json:"reasoning_efforts,omitzero"`
+	ServiceTiers     []ModelServiceTier `json:"service_tiers,omitzero"`
 }
 
 type ModelServiceTier struct {
