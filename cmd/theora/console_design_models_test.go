@@ -8,9 +8,56 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+func TestConsoleDesignDefaultReads(t *testing.T) {
+	for _, shown := range []bool{false, true} {
+		t.Run(fmt.Sprint("shown=", shown), func(t *testing.T) {
+			dir, s, _, h := assistantConsole(t)
+			path := filepath.Join(dir, ".theora", "config", "theora.json")
+			names := `[]`
+			if shown {
+				names = `["codex:catalog-only"]`
+			}
+			writeTestFile(t, path, `{"assistant":{"mode":"sandbox","detect_threshold":0.8},"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high"}},"models":{"shown":`+names+`,"capabilities":{"codex:catalog-only":{"context_tokens":1234}}}}`)
+			ctx := context.Background()
+			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "saved question"}, time.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.AnswerDesignTurn(ctx, turn, 0, "saved answer", store.DesignTurnMeta{}, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+			for _, address := range []string{fmt.Sprintf("/api/design/%d", chat), "/api/assistant"} {
+				detail := designRead(t, h, address)
+				model := detail["chat"].(map[string]any)["model"]
+				if shown {
+					if model == nil || model.(map[string]any)["context_tokens"] != float64(1234) {
+						t.Fatal(detail)
+					}
+				} else if model != nil {
+					t.Fatal("unresolved display default must remain null", detail)
+				}
+				if address != "/api/assistant" && (len(detail["turns"].([]any)) != 1 || detail["turns"].([]any)[0].(map[string]any)["answer"] != "saved answer") {
+					t.Fatal(detail)
+				}
+			}
+			if !shown {
+				designStatus(t, designPost(h, "/design/send", 0, 0, "new input"), 400, "context_tokens")
+				designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":{"provider":"codex","model":"catalog-only","effort":"high"}}`, chat)), 400, "")
+			}
+			// A broken configuration cannot hide the saved design conversation either.
+			writeTestFile(t, path, `{`)
+			detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+			if detail["chat"].(map[string]any)["model"] != nil || len(detail["turns"].([]any)) != 1 {
+				t.Fatal(detail)
+			}
+		})
+	}
+}
 
 func TestConsoleDesignRoomModels(t *testing.T) {
 	dir, s, c, h := assistantConsole(t)

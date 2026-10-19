@@ -78,7 +78,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/engine
 
 - DesignQuota — 사용량 한도는 입력 종류와 무관하게 입력을 종료하고 다음 요청은 실패 run 대신 앞선 답의 대화를 잇는다. — DESIGN §20.3·§20.4
-- DesignReviseModel — 모델 없는 방의 자동 revise도 reviewer 첫 항목을 대체 없이 snapshot하고 방 선택과 함께 기록한다. — DESIGN §20.2·§20.6
+- DesignReviseModel — 모델 없는 방의 자동 revise도 reviewer 첫 항목을 대체 없이 snapshot하고 방 선택과 함께 기록하며 창은 보일 모델의 저장 능력만 참조한다. — DESIGN §20.2·§20.6
 - AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.10·§20.3
 - DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.10
 
@@ -219,6 +219,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## cmd/theora
 
+- ConsoleDesignDefaultReads — 기본 모델의 설정·창 해석 실패는 저장 대화 읽기를 막지 않고 입력 검증에서만 거부하며 숨긴 모델의 능력을 창으로 쓰지 않는다. — DESIGN §20.2·§20.10
 - ConsoleDesignRoomModels — 방 모델은 reviewer 첫 항목으로 시작하고 즉시 저장·다른 조회·입력·질문 답에 반영되며 잘못된 선택과 출처를 거부한다. — DESIGN §20.2·§20.10
 
 - CLICommands — 명령은 지정된 인자·프로젝트·종료 코드로 store와 엔진 경계를 호출하고 잘못된 입력으로 상태나 잠금을 만들지 않는다. — DESIGN §10

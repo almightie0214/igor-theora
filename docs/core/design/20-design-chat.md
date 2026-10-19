@@ -38,7 +38,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 - 턴 첨부 총합 10 MiB 이하. 모든 검사 통과 뒤 턴과 첨부를 함께 저장한다.
 - 첨부 오류는 `DesignAttachmentError{Reason}`로 돌려주고 콘솔은 `errors.As`로 400으로 매핑한다.
 
-방의 `design_chats.model`은 provider·model·effort·service_tier·context_tokens 하나이며 fallback은 없다. 모델이 없는 방과 새 방은 reviewer 역할 첫 항목을 초기값으로 쓴다. 열을 더할 때 기존 방은 마지막 입력 snapshot으로 한 번 채우며 이후 설정 변경이 방 선택을 덮지 않는다. 모든 입력(전송·대기 수정·질문 답·Telegram·자동 revise)은 수용 transaction에서 방 모델을 snapshot한다. model 생략은 그 시점 방 선택, 명시 model은 입력과 방 선택을 함께 저장한다. reviewer run은 독립 reviewer 설정을 쓴다. snapshot 없는 기존 턴의 실행 역할 설정 경로는 유지한다. 새 명시 선택은 현재 보일 모델 저장값으로 검증하고 request-id 비교는 원래 입력과 한다.
+방의 `design_chats.model`은 provider·model·effort·service_tier·context_tokens 하나이며 fallback은 없다. 모델이 없는 방과 새 방은 reviewer 역할 첫 항목을 초기값으로 쓴다. 열을 더할 때 기존 방은 마지막 입력 snapshot으로 한 번 채우며 이후 설정 변경이 방 선택을 덮지 않는다. 모든 입력(전송·대기 수정·질문 답·Telegram·자동 revise)은 수용 transaction에서 방 모델을 snapshot한다. model 생략은 그 시점 방 선택, 명시 model은 입력과 방 선택을 함께 저장한다. reviewer run은 독립 reviewer 설정을 쓴다. snapshot 없는 기존 턴의 실행 역할 설정 경로는 유지한다. 초기 모델의 창은 콘솔·자동 revise 모두 명시 reviewer 창·보일 모델의 저장 능력·내장 창 규칙으로만 해석한다. 상세 읽기의 기본 모델 표시용 설정이나 초기 창을 해석하지 못하면 model을 null로 두고 저장 대화는 그대로 반환한다. 초기 모델 검증 오류는 전송·모델 저장 같은 입력 경계에서만 반환한다. 새 명시 선택은 현재 보일 모델 저장값으로 검증하고 request-id 비교는 원래 입력과 한다.
 
 명시 모델은 저장된 보일 모델 목록과 effort·tier 능력을 확인하고 provider에 묻지 않는다. 미확인 능력을 지원 없음으로 간주하지 않으며 저장된 역할의 effort·tier도 유지한다. context 창은 같은 `roles.designer` 항목 → `ResolveContextTokens` → 다른 역할의 명시값 최솟값 순서로 구한다. 창은 provider 조회 대신 저장된 능력의 창을 카탈로그로 사용한다. 창을 모르면 설정 안내와 400, 저장 목록 밖 모델이나 계산값과 다른 `context_tokens`도 400이다. 입력별 선택과 실제 응답 모델을 따로 저장하여 fallback 응답을 선택 모델의 측정처럼 보이지 않게 한다.
 

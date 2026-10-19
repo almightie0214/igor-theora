@@ -282,8 +282,13 @@ func (e *Engine) designReviseModel(ctx context.Context, chat int64) (string, err
 	}
 	role := cfg.Roles.Reviewer.Entries()[0]
 	role.Fallback = nil
-	caps := cfg.Models.Capabilities[role.Provider+":"+role.Model]
-	role.ContextTokens, _, err = config.ResolveContextTokens("reviewer", role, map[string]int{role.Model: caps.ContextTokens})
+	catalog := map[string]int{}
+	for _, key := range cfg.Models.Shown {
+		if key == role.Provider+":"+role.Model {
+			catalog[role.Model] = cfg.Models.Capabilities[key].ContextTokens
+		}
+	}
+	role.ContextTokens, _, err = config.ResolveContextTokens("reviewer", role, catalog)
 	if err != nil {
 		return "", err
 	}

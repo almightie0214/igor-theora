@@ -78,7 +78,7 @@ func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, err
 	}
 	value, err, code := consoleDesignDetail(r, s)
 	if err == nil {
-		err, code = designDetailModel(value.(consoleRow), project)
+		designDetailModel(value.(consoleRow), project)
 	}
 	return value, err, code
 }

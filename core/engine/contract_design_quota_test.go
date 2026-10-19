@@ -129,6 +129,25 @@ func checkDesignQuotaChoice(t *testing.T) {
 }
 
 func TestDesignReviseModel(t *testing.T) {
+	t.Run("saved catalog", func(t *testing.T) {
+		f := newDesignFixture(t, nil)
+		turn := queueDesign(t, f, 0, "question")
+		for _, shown := range []bool{false, true} {
+			names := `[]`
+			if shown {
+				names = `["codex:catalog-only"]`
+			}
+			f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"catalog-only","effort":"high"}},"models":{"shown":`+names+`,"capabilities":{"codex:catalog-only":{"context_tokens":1234}}}}`)
+			model, err := f.e.designReviseModel(f.ctx, turn.ChatID)
+			if !shown {
+				if err == nil || !strings.Contains(err.Error(), "context_tokens") {
+					t.Fatal("hidden capability resolved a window", model, err)
+				}
+			} else if err != nil || !strings.Contains(model, `"context_tokens":1234`) {
+				t.Fatal(model, err)
+			}
+		}
+	})
 	f := newDesignFixture(t, nil)
 	f.write(".theora/config/theora.json", `{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":1234},{"provider":"codex","model":"other","effort":"low","context_tokens":100}]}}`)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})

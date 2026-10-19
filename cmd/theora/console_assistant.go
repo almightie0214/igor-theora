@@ -68,9 +68,7 @@ func consoleAssistantAPI(r *http.Request, s *store.Store, project string) (any, 
 			return nil, err, 500
 		}
 	}
-	if err, code := designDetailModel(detail, project); err != nil {
-		return nil, err, code
-	}
+	designDetailModel(detail, project)
 	detail["assistant"] = true
 	return detail, nil, 200
 }

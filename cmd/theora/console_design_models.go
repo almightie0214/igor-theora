@@ -8,16 +8,17 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func designDetailModel(detail consoleRow, project string) (error, int) {
+// Default selection is optional display metadata, not admission validation.
+func designDetailModel(detail consoleRow, project string) {
 	chat := detail["chat"].(consoleRow)
 	if len(chat["model"].(json.RawMessage)) != 0 {
-		return nil, 200
+		return
 	}
-	model, code, err := designInitialModel(project)
-	if err == nil {
-		chat["model"] = json.RawMessage(model)
+	model, _, err := designInitialModel(project)
+	if err != nil {
+		return // Leave model null; a send still validates the initial selection.
 	}
-	return err, code
+	chat["model"] = json.RawMessage(model)
 }
 
 func (c *consoleControl) designSaveModel(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
