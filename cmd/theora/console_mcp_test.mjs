@@ -35,6 +35,10 @@ function noSecrets(){
  for(const secret of ['saved-pat-unique','saved-env-unique','typed-pat-unique','direct-token-unique'])assert.equal(exposed.includes(secret),false,'credentials in public response, DOM or errors');
 }
 await move('/settings/accounts');
+assert.equal(section(),null);assert.equal($('assistant-settings'),null);
+const originalBody=document.body;document.querySelector('.settings-nav a[href="/settings/mcp"]').click();
+await waitFor(()=>run('location.pathname')==='/settings/mcp'&&!!section());assert.equal(document.body,originalBody);
+assert.match(document.querySelector('.settings-heading').textContent,/\.theora\/config\/mcp\.json/);
 await waitFor(()=>!!preset('fetch'));
 assert.equal(section().querySelector('h2').textContent,'MCP');
 assert.deepEqual(['fetch','search','github'].map(n=>preset(n).textContent),['웹 페이지 읽기','웹 검색','GitHub']);
@@ -79,7 +83,7 @@ await waitFor(()=>!row('manual')&&!run('state.writeBusy'));
 assert.deepEqual(calls.slice(count),[{path:'/mcp/delete',method:'POST',body:{name:'manual'}},{path:'/api/mcp',method:'GET'}]);
 assert.ok(row('github'));assert.ok(row('online'));assert.match($('mcp-notice').textContent,/다음 설계 턴부터 적용/);noSecrets();
 // Re-entering settings re-reads status rather than relying on the previous rows.
-count=calls.length;await move('/tasks');await move('/settings/accounts');
+count=calls.length;await move('/tasks');await move('/settings/mcp');
 await waitFor(()=>calls.length>count&&!!preset('github'));
 assert.ok(calls.slice(count).some(c=>c.path==='/api/mcp'));noSecrets();
 console.log('PASS MCP DOM: section, three presets, password PAT, states/counts, real GET/add/delete, refresh, inline errors and no stored secrets');

@@ -114,7 +114,7 @@ function parse(text,root){
   if(token[3]){stack.at(-1)._text+=decode(token[3]);continue;}
   if(token[0].startsWith('</')){if(stack.length>1)stack.pop();continue;}
   const n=new Element(token[1]);for(const a of token[2].matchAll(/([\w-]+)(?:="([^"]*)")?/g))n.setAttribute(a[1],decode(a[2]??''));
-  stack.at(-1).append(n);if(!['input','meta','link','br','hr'].includes(n.tag)&&!token[0].endsWith('/>'))stack.push(n);
+  stack.at(-1).append(n);if(!['input','img','meta','link','br','hr'].includes(n.tag)&&!token[0].endsWith('/>'))stack.push(n);
  }
 }
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));

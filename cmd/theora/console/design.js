@@ -56,9 +56,9 @@ function completedDuration(t) {
  const seconds=(Date.parse(t.answered_at)-Date.parse(t.created_at))/1000;
  return seconds>=0?` · 소요 ${Math.floor(seconds/60)}분 ${Math.floor(seconds%60)}초`:'';
 }
-function thread(data,engine) {
+function thread(data,engine,profile) {
  const c=data?.chat;
- const heading=V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'');
+ const heading=data?.assistant?V.assistantIdentity(profile):V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'');
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};
@@ -67,7 +67,7 @@ function thread(data,engine) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,c?.pending_choice===t.id)}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${data?.assistant?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading:`<h2 data-user>${heading}</h2><small class="design-chat-stats">누적 사용량 · ${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
 }
@@ -291,6 +291,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    editor=null;put(root.querySelector('.design-input'),inputPanel(data.chat));
   }
   updateContents(root,list,id,engine,valid,position,sameChat);
+  return settings?.assistant;
  }
  function bindEditor() {
   const input=$('design-text');if(!input)return;
@@ -318,7 +319,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log,.event-detail')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
-  const content=thread(data,engine);
+  const content=thread(data,engine,settings?.assistant);
   if(!assistant)put(listNode,chatList(list.chats,id));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
@@ -797,7 +798,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function renderQueue() {
   const root=document.querySelector('.design-layout');if(!root)return;
-  changeReading(()=>{put(root.querySelector('.design-messages'),thread(data,engineState).messages);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
+  changeReading(()=>{put(root.querySelector('.design-messages'),thread(data,engineState,settings?.assistant).messages);mountProgress(root,engineState,progressValid);paintQueue(root);mountChoice(root);mountStream(root);});
  }
  async function editQueue(t) {
   const e=editor,change=e.change,oldFiles=files;

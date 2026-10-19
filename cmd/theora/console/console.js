@@ -260,7 +260,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/assistant', '/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/assistant', '/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/mcp', '/settings/assistant', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 function taskRunLink(url) {
  return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
@@ -1094,7 +1094,8 @@ async function view(serial,redraw=false) {
  browseHeader();
  if(screen==='design'||screen==='assistant') {
   const path=route,id=Number(route.split('/')[2]||0);
-  await design.draw($('content'),id,state.snapshot.engine.state,()=>['design','assistant'].includes(screen) && route===path && serial===state.serial,path==='/assistant');return;
+  const profile=await design.draw($('content'),id,state.snapshot.engine.state,()=>['design','assistant'].includes(screen) && route===path && serial===state.serial,path==='/assistant');
+  if(route===path&&serial===state.serial&&profile!==undefined)assistantNavigation(profile);return;
  }
  if(['tasks','projects'].includes(screen) && !await readBoard(serial))return;
  if (screen==='tasks') {await board();await routeDetail();return;}
@@ -1180,6 +1181,7 @@ function paintSettings(data) {
   if(state.saveDrafts.has('role:'+name))card.dataset.edited='true';
   bindRoleEntries(card);
  }
+ assistantNavigation(data.assistant);bindAssistantSettings();
  syncRoleCards();paintSaveMarks();
  loadSettingsModels();
  loadBudget();
@@ -2218,22 +2220,64 @@ async function loadMCP() {
   section.innerHTML=V.mcpContent(data);
  }catch(error){if(section===$('mcp-section'))section.innerHTML='<h2>MCP</h2><p class="model-error" role="alert">'+V.esc(error.message)+'</p>';}
 }
-function assistantNavigation(enabled) {
+function assistantNavigation(a) {
  for(const next of document.querySelectorAll('#sidebar nav a[href="/design"],#bottom-menu a[href="/usage"]')){
   let link=next.parentElement.querySelector('a[data-assistant]');
-  if(!enabled){link?.remove();continue;}
-  if(!link){
-   link=document.createElement('a');link.href='/assistant';link.setAttribute('data-assistant','');
-   if(next.closest('#sidebar')){link.setAttribute('title','비서');link.innerHTML=`<span class="icon">${V.icons.chat}</span><span>비서</span>`;}
-   else link.textContent='비서';
-   next.before(link);
-  }
+  if(!a){link?.remove();continue;}
+  if(!link){link=document.createElement('a');link.href='/assistant';link.setAttribute('data-assistant','');next.before(link);}
+  link.title=a.name||'비서';link.innerHTML=V.assistantIdentity(a);
   link.hidden=false;link.classList.toggle('active',screen==='assistant');
  }
+ if(screen==='assistant')$('title').innerHTML=V.assistantIdentity(a);
+}
+function bindAssistantSettings() {
+ const range=$('assistant-threshold');if(!range)return;
+ const levels=[0.5,0.8,0.95],names=['엄격','보통','느슨'];
+ range.value=Math.max(0,levels.indexOf(Number(range.dataset.current)));
+ const paint=()=>{const at=levels.indexOf(Number(range.dataset.current)),text=at<0?'직접 지정 ('+range.dataset.current+')':names[at];$('assistant-threshold-note').textContent=text;range.setAttribute('aria-valuetext',text);V.effortTrack(range);};
+ range.oninput=()=>{range.dataset.current=levels[Number(range.value)];paint();};paint();
+ $('assistant-avatar').onchange=event=>{const file=event.target.files[0];event.target.value='';if(file)assistantAvatar(file);};
+ const kind=$('assistant-rule-kind'),server=$('assistant-rule-server');
+ kind.onchange=()=>{const run=kind.value==='run';$('assistant-command-field').hidden=$('assistant-outside-field').hidden=!run;$('assistant-server-field').hidden=$('assistant-tool-field').hidden=run;};
+ server.onchange=()=>{$('assistant-tool-list').innerHTML=(server.servers?.find(s=>s.name===server.value)?.tools||[]).map(t=>'<option value="'+V.esc(t)+'"></option>').join('');};
+ get('/api/mcp').then(data=>{
+  if(server!==$('assistant-rule-server'))return;
+  server.servers=data.servers||[];server.innerHTML=server.servers.map(s=>'<option value="'+V.esc(s.name)+'">'+V.esc(s.name)+'</option>').join('');server.onchange();
+ }).catch(error=>{if(server===$('assistant-rule-server'))$('assistant-settings-error').textContent='MCP 서버를 읽지 못했습니다: '+error.message;});
+}
+async function assistantAvatar(file) {
+ const input=$('assistant-avatar'),section=$('assistant-settings');if(state.writeBusy)return;
+ state.writeBusy=true;input.disabled=true;$('assistant-settings-error').textContent='';
+ try {
+  if(!['image/png','image/jpeg','image/webp'].includes(file.type))throw new Error('PNG·JPEG·WebP 사진을 골라 주세요.');
+  const image=await createImageBitmap(file),canvas=document.createElement('canvas');
+  canvas.width=canvas.height=256;
+  try{const side=Math.min(image.width,image.height);canvas.getContext('2d').drawImage(image,(image.width-side)/2,(image.height-side)/2,side,side,0,0,256,256);}finally{image.close();}
+  const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  if(!blob)throw new Error('사진을 줄이지 못했습니다. 다른 사진으로 다시 시도하세요.');
+  const response=await fetch(sourcePath('/settings/assistant/avatar',currentProject()),{method:'POST',headers:{'Content-Type':'image/png'},body:blob});
+  const result=await response.json();if(!response.ok)throw new Error(result.error||'사진을 저장하지 못했습니다.');
+  const data=await get('/api/settings');state.settings.assistant=data.assistant;assistantNavigation(data.assistant);
+  if(section===$('assistant-settings')){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);section.querySelector('[data-action="assistant-avatar-delete"]').disabled=false;}
+ }catch(error){if(section===$('assistant-settings'))$('assistant-settings-error').textContent=error.message;}
+ finally{state.writeBusy=false;input.disabled=false;}
+}
+function assistantRuleTarget(text) {
+ const target=[];let word='',quoted=false,started=false;
+ for(const c of text){
+  if(c==='"'){quoted=!quoted;started=true;}
+  else if(/\s/.test(c)&&!quoted){if(started){target.push(word);word='';started=false;}}
+  else{word+=c;started=true;}
+ }
+ if(quoted)throw new Error('명령의 큰따옴표를 닫아 주세요.');
+ if(started)target.push(word);
+ if(!target.length)throw new Error('명령을 입력하세요.');
+ return target;
 }
 async function assistantSettingsAction(action,button) {
  if(state.writeBusy)return;
  const section=$('assistant-settings');if(!section)return;
+ if(action==='assistant-avatar-pick'){$('assistant-avatar').click();return;}
  if(action==='assistant-folder-add'){
   const path=$('assistant-folder-new').value;
   if(path){const row=document.createElement('div');row.innerHTML=V.assistantFolder(path);$('assistant-folders').append(...row.children);$('assistant-folder-new').value='';}return;
@@ -2243,23 +2287,28 @@ async function assistantSettingsAction(action,button) {
  state.writeBusy=true;button.disabled=true;
  $('assistant-settings-error').textContent='';$('assistant-settings-notice').textContent='저장 중…';
  try {
-  const ruleAction=action.startsWith('assistant-rule-');
+  const ruleAction=action.startsWith('assistant-rule-'),avatarAction=action==='assistant-avatar-delete';
   let body;
   if(ruleAction){
-   const rule=action==='assistant-rule-delete'?state.settings.assistant.rules[Number(button.dataset.index)]:{kind:$('assistant-rule-kind').value,target:JSON.parse($('assistant-rule-target').value),outside:$('assistant-rule-outside').value==='true',action:$('assistant-rule-action').value};
+   const rule=action==='assistant-rule-delete'?state.settings.assistant.rules[Number(button.dataset.index)]:{kind:$('assistant-rule-kind').value,target:$('assistant-rule-kind').value==='run'?assistantRuleTarget($('assistant-rule-target').value):['mcp__'+$('assistant-rule-server').value+'__'+$('assistant-rule-tool').value.trim()],outside:$('assistant-rule-kind').value==='run'&&$('assistant-rule-outside').value==='true',action:$('assistant-rule-action').value};
+   if(rule.kind==='send'&&action==='assistant-rule-add'&&(!$('assistant-rule-server').value||!$('assistant-rule-tool').value.trim()))throw new Error('MCP 서버와 도구 이름을 골라 주세요.');
    body={op:action==='assistant-rule-delete'?'delete':'add',rule};
-  }else body=action==='assistant-toggle'?{enabled:!state.settings.assistant,mode:'sandbox',folders:[],detect_threshold:0.8}:{enabled:true,mode:$('assistant-mode').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').value)};
-  const result=await post(ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
-  if(result.status!==200)throw new Error(result.error||'비서 설정을 저장하지 못했습니다.');
+  }else body=avatarAction?{}:action==='assistant-toggle'?{enabled:!state.settings.assistant,mode:'sandbox',folders:[],detect_threshold:0.8}:{enabled:true,name:$('assistant-name').value,mode:section.querySelector('[name="assistant-mode"]:checked').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').dataset.current)};
+  const result=await post(avatarAction?'/settings/assistant/avatar/delete':ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
+  if(result.status!==200){
+   const folder=result.error?.match(/^folder must be an existing absolute directory: (.*)$/);
+   throw new Error(folder?'이 폴더를 찾을 수 없습니다: '+JSON.parse(folder[1]):result.error||'비서 설정을 저장하지 못했습니다.');
+  }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
-  assistantNavigation(!!data.assistant);
+  assistantNavigation(data.assistant);
   if(section!==$('assistant-settings'))return;
   if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
-  else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);}
+  else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
+  else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
   $('assistant-settings-notice').textContent='저장됨 · 다음 비서 턴부터 적용됩니다.';
   $('assistant-settings-error').textContent=(result.warnings||[]).map(w=>`${w.folder} (${w.operation}): ${w.error}`).join('\n');
  }catch(error){if($('assistant-settings-error')){$('assistant-settings-notice').textContent='';$('assistant-settings-error').textContent=error.message;}}
- finally{state.writeBusy=false;button.disabled=false;}
+ finally{state.writeBusy=false;button.disabled=action==='assistant-avatar-delete'&&!state.settings.assistant?.avatar;}
 }
 async function mcpAction(action,button) {
  if(state.writeBusy)return;
@@ -2278,7 +2327,7 @@ function askSetting(button) {
  if($('settings-confirm'))return Promise.resolve(false);
  const remove=['judge-delete','mcp-delete','assistant-toggle'].includes(button.dataset.action)||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
  const name=button.dataset.name||'Jev 키';
- const note=button.dataset.action==='assistant-toggle'?'비서를 끌까요? 비서 설정과 모든 승인 규칙도 삭제됩니다.':button.dataset.action==='mcp-delete'?`${name} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.`:remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
+ const note=button.dataset.action==='assistant-toggle'?'비서를 끌까요? 이름·사진·작업 폴더·허락 규칙이 모두 삭제됩니다.':button.dataset.action==='mcp-delete'?`${name} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.`:remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
  const dialog=document.createElement('dialog');dialog.id='settings-confirm';
  dialog.innerHTML=V.dialogShell({title:verb,note,confirm:verb,cancelAction:'settings-confirm-cancel',confirmAction:'settings-confirm-ok'});
  dialog.returnFocus=button;
@@ -2617,6 +2666,7 @@ document.addEventListener('visibilitychange',()=>{
 address(boardAddress(location.href),'replace');
 paintIcons();
 applyRoute();
+if(!['settings','design','assistant'].includes(screen)&&[...document.querySelectorAll('a[data-assistant]')].some(link=>!link.hidden))get('/api/settings').then(data=>assistantNavigation(data.assistant)).catch(fail);
 $('content').innerHTML=V.skeleton();
 
 V.bindTips(document);
