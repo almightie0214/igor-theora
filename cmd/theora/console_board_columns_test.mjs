@@ -21,8 +21,10 @@ function headers(selector,labels) {
 }
 headers('#board',['ID','제목','Goal','진행','동작']);
 run('sourceViews.get("A").tasks.reverse();board();');
-assert.deepEqual(all('#board tr.group').filter(n=>!n.hidden).map(n=>n.id),['group-running','group-blocked','group-paused','group-pending']);
-assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/running','A/g/blocked','A/g/paused','A/g/ready','A/g/pending']);
+assert.deepEqual(all('#board tr.group').filter(n=>!n.hidden).map(n=>n.id),['group-running','group-blocked','group-pending']);
+assert.equal($('#group-paused'),null);
+assert.equal($('#group-running .count').textContent,'2');
+assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/running','A/g/paused','A/g/blocked','A/g/ready','A/g/pending']);
 assert.deepEqual(all('#counts [data-count]').map(n=>n.dataset.count),['running','blocked','pending']);
 assert.equal($('#counts [data-count="running"] strong').textContent,'1');
 assert.equal($('#counts [data-count="pending"] strong').textContent,'2');
@@ -36,6 +38,7 @@ for(const t of rows.filter(t=>t.status!=='done')) {
  const stage=row.querySelector('[data-col="stage"]');assert.equal(stage.querySelector('.badge'),null);
  if(t.execution.active)assert.equal(stage.textContent,'Goal 리뷰 · 시도 0 · 검토 2회차');
  if(t.id==='ready')assert.equal(stage.textContent,'시작 대기');
+ if(t.status==='paused'){assert.equal(stage.textContent,'일시정지 · 시작 대기');assert.equal(row.querySelector('.dot'),null);}
  if(t.status==='pending')assert.match(stage.textContent,/선행 대기: T-531/);
  if(t.status==='blocked'){assert.equal(stage.querySelector('.blocked-mark'),null);assert.match(stage.textContent,/choose branch/);assert.doesNotMatch(stage.textContent,/second line/);assert.equal(row.querySelector('[data-action="task-execution"]'),null);continue;}
  const button=row.querySelector('[data-action="task-execution"]');
@@ -127,7 +130,7 @@ assert.equal(V.taskMatches({...base,title:'needle'},'alpha'),true,'project searc
  run('state.snapshot.execution=null;state.snapshot.control={mode:"until",scope:["g/running","g/ready"],target:"g/ready"};paintScope();');
  const scoped=all('#board tr.in-scope').map(r=>r.dataset.task);
  assert.deepEqual(new Set(scoped),new Set(['A/g/running','A/g/ready']));
- assert.ok(!$('#group-paused')||$('#group-paused').hidden);
+ assert.equal($('#group-paused'),null);
  assert.equal($('#board tr[data-task="A/g/ready"] [data-col="stage"]').textContent,'');
  const until=$('#board tr[data-task="A/g/ready"] [data-action="run-until"]');
  dispatch('pointerover',{target:until});assert.deepEqual(new Set(all('#board tr.scope-preview').map(r=>r.dataset.task)),new Set(['A/g/running','A/g/ready']));

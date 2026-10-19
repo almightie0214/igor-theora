@@ -74,13 +74,13 @@
 
 보드 보기는 `상태별·Goal별·그래프`다. `boardView`(`status|goals|graph`)를 기억하며 저장소 읽기 실패나 모르는 값은 `status`로 연다. 보기를 바꿔도 검색은 남는다. 예약된 briefer·designer·retro Goal은 보드·완료·Goal 목록에 내보내지 않는다. Goal은 issue 링크·진행과 issue 닫기 실패 경고를 보이고 모든 Task가 done이면 done이다. 표시 번호는 `G-n`, `T-n | 제목`이며 저장 ID를 대체하지 않는다.
 
-- 상태별은 화면 상태로 실행 중→막힘→일시정지→대기 순서로 묶어 지금 볼 것을 위에, 가장 긴 대기를 맨 아래에 둔다. 일시정지는 실행 선택 자료가 있을 때만 두며 빈 그룹은 숨긴다. 대기는 pending·ready를 합쳐 Task seq 순으로 놓는다. 열은 `ID / 제목 / Goal / 진행 / 동작`이다. 그룹에 있는 상태를 열에서 반복하지 않고 진행 단계·시도·검토 회차·대기 사유를 보여준다.
+- 상태별은 실행 중(일시정지 포함)→막힘→대기 순서로 묶어 지금 볼 것을 위에, 가장 긴 대기를 맨 아래에 둔다. 일시정지는 멈추거나 다시 시작해도 행을 다시 찾지 않도록 실행 중 묶음에 남기며, 배지·점 없이 힌트(`일시정지 · …`)와 행 aria-label의 상태 이름으로 구분한다. 실행 중 묶음 안은 화면 상태 running·paused를 합쳐 Task seq 순으로 놓는다. 묶음 숫자는 행 수(active + paused)이며, 헤더 실행 중 숫자는 실제 active만 센다. 빈 그룹은 숨긴다. 대기는 pending·ready를 합쳐 Task seq 순으로 놓는다. 열은 `ID / 제목 / Goal / 진행 / 동작`이다. 그룹에 있는 상태를 열에서 반복하지 않고 진행 단계·시도·검토 회차·대기 사유를 보여준다.
 - Goal별 열은 `ID / 제목 / 상태 / 동작`이다. 열린 Goal은 응답 순서로 기본 펼침, done·closed는 `끝난 Goal n개` 아래 기본 접힘이다. 접힘은 프로젝트/Goal별 메모리에 두며 검색에 맞는 Task가 없는 묶음은 숨긴다. 끝난 Goal 행도 받은 `goal_tasks`에서 읽는다.
 - 표 전체 폭은 영역에 맞추며 제목이 남는 폭을 받는다. 고정 열은 최소 폭까지 비례 축소하고 그 이하에서만 표 안 가로 스크롤을 쓴다. 상세를 열거나 창을 줄여도 저장한 열 폭을 덮지 않는다.
 - 열 폭은 화면·열 ID로 localStorage에 저장한다. 상태별·Goal별은 board 키와 열 합집합을 공유하고 완료는 별도다. 잘못된 값·모르는 열·storage 예외는 기본값을 쓴다. 제목·동작 열을 제외한 손잡이는 드래그와 키보드 조절·확정·취소를 지원한다. 크기 조절 중 갱신은 핸들을 없애지 않는다.
 - 상태별은 같은 키의 행을 갱신한다. Goal별·그래프는 직전 생성 HTML과 비교하여 필요한 때만 바꾼다. 선택 class가 있는 살아 있는 HTML과 비교하지 않아 불필요한 DOM 교체와 포커스 손실을 막는다.
 
-대기 관계는 Goal 머리·그래프 lane의 `선행 G-n`·`파일 대기 G-n` 칩과 Task 힌트로 보인다. pending의 선행 표시는 직접 선행만이다. 참조 변환은 같은 Goal이면 `T-n`, 다른 Goal이면 `G-n T-n`, 찾을 수 없으면 ID다. 실행 선택 자료의 파일 대기 힌트는 `waits` 값을 그대로 나열한다. Task 보드·작업 이력의 헤더 상태 요약은 실행 중·막힘·대기·완료 순서이고, 대기 개수는 pending+ready다. 개수의 running은 실제 active를 세며 paused를 포함하지 않는다. 계약 1에서는 lifecycle `status`와 `execution.active`를 구분하므로 active인 Goal 리뷰라도 행 status가 ready일 수 있다. 화면 상태는 execution.active면 running, 아니고 ready면 pending, 나머지는 원래 status다. 묶음·배지·점·그래프·상세·행 aria-label은 이 화면 상태의 이름과 색을 쓰며, 실행 동작과 힌트 판정은 원래 status를 쓴다. 실행 선택 자료가 없는 ready Task는 기다릴 이유가 없으면 힌트를 비우고, 선행·파일·Goal 종료·멈춤 사유와 실행 선택 자료의 힌트는 유지한다. 계약 0의 ready Task에 열린 goal_review run이 있으면 표시 행만 running·stage·round로 바꾸며 DB 상태는 바꾸지 않는다.
+대기 관계는 Goal 머리·그래프 lane의 `선행 G-n`·`파일 대기 G-n` 칩과 Task 힌트로 보인다. pending의 선행 표시는 직접 선행만이다. 참조 변환은 같은 Goal이면 `T-n`, 다른 Goal이면 `G-n T-n`, 찾을 수 없으면 ID다. 실행 선택 자료의 파일 대기 힌트는 `waits` 값을 그대로 나열한다. Task 보드·작업 이력의 헤더 상태 요약은 실행 중·막힘·대기·완료 순서이고, 대기 개수는 pending+ready다. 개수의 running은 실제 active를 세며 paused를 포함하지 않는다. 계약 1에서는 lifecycle `status`와 `execution.active`를 구분하므로 active인 Goal 리뷰라도 행 status가 ready일 수 있다. 화면 상태는 execution.active면 running, 아니고 ready면 pending, 나머지는 원래 status다. 배지·점·그래프·상세·행 aria-label은 이 화면 상태의 이름과 색을 쓰며, 실행 동작과 힌트 판정은 원래 status를 쓴다. 실행 선택 자료가 없는 ready Task는 기다릴 이유가 없으면 힌트를 비우고, 선행·파일·Goal 종료·멈춤 사유와 실행 선택 자료의 힌트는 유지한다. 계약 0의 ready Task에 열린 goal_review run이 있으면 표시 행만 running·stage·round로 바꾸며 DB 상태는 바꾸지 않는다.
 
 #### 그래프
 

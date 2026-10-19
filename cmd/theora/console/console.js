@@ -795,14 +795,11 @@ function board() {
  const focused=body.contains(document.activeElement)?document.activeElement:null;
  const focusedGroup=focused?.closest('[data-group]')?.dataset.group;
  const focusedCommand=focused?.closest('[data-execution-key]')?.dataset.executionKey;
- const statuses=['running','blocked'];
- if(rows.some(t=>t.execution))statuses.push('paused');
- else if($('group-paused'))$('group-paused').hidden=true;
- statuses.push('pending');
+ const statuses=['running','blocked','pending'];
  for (const status of statuses) {
   let group=$('group-'+status);
   if (!group) {group=document.createElement('tr');group.id='group-'+status;group.className='group';group.dataset.collapsed='false';}
-  const tasks=rows.filter(t=>V.taskStatus(t)===status).sort((a,b)=>a.seq-b.seq), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns());
+  const tasks=rows.filter(t=>V.taskStatus(t)===status || status==='running' && V.taskStatus(t)==='paused').sort((a,b)=>a.seq-b.seq), collapsed=group.dataset.collapsed==='true', html=V.groupRow(status,tasks.length,collapsed,boardColumns());
   if(group.innerHTML!==html)group.innerHTML=html;
   group.hidden=!tasks.length;body.append(group);
   for (const raw of tasks) {
