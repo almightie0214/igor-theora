@@ -188,6 +188,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ExecutionActivation — 지원 부모 냉기동 전환만 계약 1과 빈 선택·자동시작을 원자 활성화하며 자식 교체·옛 reader는 이를 초기화하거나 쓰지 못한다. — DESIGN §10·§15.1
 - RunControl — 계약 0 실행 mode·target의 경쟁 쓰기는 원자 처리하고 계약 1의 개별 선택이나 비교 실행을 덮지 않는다. — DESIGN §4.2·§10
 - RunApproval — 표시한 실행 요청의 승인·거부는 유효한 seq 하나에 한 번만 기록되고 이미 결정·만료·불일치한 요청에는 적용되지 않는다. — DESIGN §10·§12.4
+- AssistantChatLookup — 있는 비서 대화 조회는 commit하지 않아 변경 신호를 만들지 않고, 없을 때만 쓰기 잠금 안에서 하나만 만든다. — DESIGN §5·§18.3
 - AssistantDecisions — 비서 승인·Telegram 연결·undo 기록은 해당 turn·요청에 한 번만 귀속되며 동시 승인이나 만료가 중복 실행 권한을 만들지 않는다. — DESIGN §12
 - CommitSignals — 변경 신호는 다른 연결에서 commit을 읽을 수 있는 시점에 표별로 합쳐 전달하고 rollback·연결 교체·종료의 알림 수명을 지키되 commit 훅 뒤 실패의 거짓 알림은 허용한다. — DESIGN §5.2·§15.3·§18.3
 - ScreenQueries — 화면 cursor·run 머리·변경 행은 같은 읽기 snapshot으로 반환하고 취소·다른 출처의 결과를 섞지 않는다. — DESIGN §18.3

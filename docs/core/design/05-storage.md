@@ -151,7 +151,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `design_turns.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
 | 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
-| `design_chats.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용. `assistant`는 프로젝트 단일 비서 대화이며 일반 설계 목록에서 제외 |
+| `design_chats.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용. `assistant`는 프로젝트 단일 비서 대화이며 일반 설계 목록에서 제외하고 삭제하지 않는다. 있는 비서 대화 조회는 쓰지 않고, 없을 때만 쓰기 잠금 안에서 재확인 후 만든다. 조회 쓰기는 변경 알림을 만들어 화면 갱신을 되부른다 |
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
 
 `runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
