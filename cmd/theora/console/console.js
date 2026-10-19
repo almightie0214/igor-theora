@@ -302,7 +302,14 @@ function sidebarFold(folded) {
 sidebarFold(sidebarSaved==='true');
 sidebarWidth.addEventListener('change',()=>sidebarFold(sidebarSaved==='true'));
 $('collapse').onclick=()=>{if(sidebarWidth.matches)return;sidebarSaved=String(!document.body.classList.contains('collapsed'));sidebarFold(sidebarSaved==='true');remember('sidebarFold',sidebarSaved);};
-$('bell').onclick=()=>{ $('inbox').hidden=!$('inbox').hidden; $('bell').setAttribute('aria-expanded',String(!$('inbox').hidden)); };
+function showInbox(open) {
+ $('inbox').hidden=!open;
+ $('bell').setAttribute('aria-expanded',String(open));
+}
+$('bell').onclick=()=>showInbox($('inbox').hidden);
+document.addEventListener('click',event=>{
+ if(!$('inbox').hidden && !event.target.closest('#inbox,#bell'))showInbox(false);
+});
 const phoneWidth=window.matchMedia('(width < 689px)');
 function phoneNav() {
  const card=$('quota-card');
@@ -2404,7 +2411,7 @@ async function sendAction(action,button) {
    ?await post('/design/send',{chat:0,text:`retro 카드 ${card.id}를 상담하자`,attachments:[{name:card.id+'.md',mime:'text/plain',data:card.source}]})
    :await post('/design/send',{chat:0,text:`구조 검토 카드(${card.text}, T-${card.seq} 착륙)를 상담하자`});
   if(result.status!==200)throw new Error(result.error||'설계 상담을 열지 못했습니다.');
-  $('inbox').hidden=true;navigate('/design/'+result.chat);return result;
+  showInbox(false);navigate('/design/'+result.chat);return result;
  }
  if(action.startsWith('run-'))return post('/run/control',{action:action.slice(4),target:button.dataset.target||''});
  if(['grant','answer','retry','tell','goal-close'].includes(action) && !button.dataset.grantRef && !button.dataset.retryRef && !localSource(state.source))throw new Error('외부 프로젝트는 읽기 전용입니다.');
@@ -2499,6 +2506,9 @@ document.addEventListener('keydown',event=>{
   const cancel=new Event('cancel',{cancelable:true});
   if(dialog.dispatchEvent(cancel)){const opener=dialog.returnFocus;setTimeout(()=>{dialog.close();returnFocus(opener);},0);}
   return;
+ }
+ if(event.key==='Escape' && !event.defaultPrevented && !$('inbox').hidden){
+  showInbox(false);$('bell').focus();event.preventDefault();return;
  }
  if(event.key==='Escape' && dragPointer){finishDrag(true);return;}
  if(event.key==='Escape' && state.graphPick){state.graphPick=null;paintGraphSelection();}
