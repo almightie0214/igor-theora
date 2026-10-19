@@ -335,7 +335,14 @@ func consoleEvent(event store.Event) consoleRow {
 		DesignStream json.RawMessage `json:"design_stream"`
 	}
 	if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && len(note.DesignStream) > 0 && string(note.DesignStream) != "null" {
-		return consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind, "design_stream": true}
+		row := consoleRow{"seq": event.Seq, "at": event.At, "kind": event.Kind, "design_stream": true}
+		var stream store.DesignStreamEvent
+		if json.Unmarshal(note.DesignStream, &stream) == nil && stream.Kind == "commentary" {
+			row["design_stream"] = "commentary"
+			row["request"], row["attempt"], row["item"] = stream.Request, stream.Attempt, stream.Item
+			row["op"], row["text"] = stream.Op, stream.Text
+		}
+		return row
 	}
 	return consoleLogEvent(event)
 }

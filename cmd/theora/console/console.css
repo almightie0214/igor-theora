@@ -700,6 +700,9 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .design-typing i:nth-child(2){animation-delay:.2s}
 .design-typing i:nth-child(3){animation-delay:.4s}
 .design-progress-head{border:0;background:none;color:var(--muted);padding:4px 0;text-align:left;font-size:12px;height:auto;white-space:normal;max-width:100%}
+.design-progress-head>:not(.design-progress-activity){flex-shrink:0}
+.design-progress-activity{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.log-commentary{padding:6px 12px;color:var(--text-sub);white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px}
 .design-progress-log{border-left:1px solid var(--line);padding-left:10px;margin:6px 0;max-height:360px;overflow:auto}
 .design-typing[hidden]{display:none}
 @keyframes design-dot{to{opacity:.25;transform:translateY(-3px)}}
@@ -712,7 +715,6 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .design-stream-status,.design-stream-item>small{display:block;color:var(--muted);font-size:11px}
 .design-stream-item{min-width:0;margin:10px 0 0}
 .design-stream-item>small:empty{display:none}
-.design-stream-cont{margin-top:4px}
 .design-stream-text{white-space:pre-wrap;overflow-wrap:anywhere}
 .design-stream-item summary{cursor:pointer;color:var(--muted);font-size:12px;overflow-wrap:anywhere}
 .design-stream-item>p{font-size:12px;color:var(--muted)}

@@ -204,6 +204,29 @@ assert.deepEqual(designReads.slice(dn).filter(p=>p.includes('?run=')),[
  '/api/log/theora-designer/designer?run=700&after=10'
 ],'base must fill the gap after the earlier GET finishes');
 assert.match(designRoot.textContent,/old initial read/);assert.match(designRoot.textContent,/committed before base/);
+// Commentary uses the same run cursor, including fragments arriving in later pushes.
+const workEvent=(seq,fields)=>({seq,at:'2026-10-17T00:00:00Z',...fields});
+const commentary=(seq,op,text='',item=0)=>workEvent(seq,{kind:'note',design_stream:'commentary',request:1,attempt:1,item,op,text});
+const pushWork=async events=>{await frame('log',designFrame([{...designLine(0,''),events}]));await flush();};
+const firstTool=workEvent(12,{kind:'tool_call',call:'first',label:'read_file',text:'first.go'});
+await pushWork([firstTool,commentary(13,'begin','읽는 중 <b>원문</b> ')]);
+const paragraph=designRoot.querySelector('.log-commentary');
+assert.equal(paragraph.textContent,'읽는 중 <b>원문</b>');assert.equal(paragraph.querySelector('b'),null);
+await pushWork([commentary(14,'append','다음\n\n')]);
+assert.equal(designRoot.querySelector('.log-commentary'),paragraph);
+assert.equal(paragraph.textContent,'읽는 중 <b>원문</b> 다음','append lost stored trailing space');
+await pushWork([commentary(14,'append','다음\n\n'),workEvent(15,{kind:'tool_call',call:'second',label:'search',text:'second.go'}),commentary(16,'begin','없어질 문단',1),commentary(17,'reset','',1)]);
+const workLog=designRoot.querySelector('.design-progress-log');
+designRoot.querySelector('.design-progress-head').onclick();assert.equal(workLog.hidden,false);
+const workRows=workLog.querySelector('section').children.filter(node=>['event','log-commentary'].includes(node.className)).slice(-3);
+assert.deepEqual(workRows.map(node=>node.className),['event','log-commentary','event']);
+assert.match(workRows[0].textContent,/first.go/);assert.match(workRows[2].textContent,/second.go/);
+assert.equal(designRoot.querySelector('.design-progress-activity').textContent,'검색하는 중 · second.go');
+assert.equal(workLog.querySelectorAll('.log-commentary').length,1);assert.doesNotMatch(workLog.textContent,/없어질 문단/);
+assert.equal(paragraph.textContent,'읽는 중 <b>원문</b> 다음','duplicate append was applied twice');
+await pushWork([commentary(18,'begin','바꾼 문단 '),commentary(19,'end')]);assert.equal(paragraph.textContent,'바꾼 문단');
+await pushWork([commentary(20,'truncated')]);assert.equal(paragraph.textContent,'바꾼 문단\n미리보기 한도 도달');
+console.log('PASS commentary work log: tool/paragraph/tool seq order, incremental append and dedup, literal HTML, reset, begin replacement, end and truncation');
 await move('/tasks');globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 assert.equal(designTimers.size,0);
 console.log('PASS delayed initial GET then base: fresh read uses the applied run cursor and fills the gap');

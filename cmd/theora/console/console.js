@@ -1821,7 +1821,23 @@ function appendModelEvent(section,e,open,key) {
  if(e.message||e.calls===0)modelRow(section,pending,key,e.message||'(빈 응답)');
  else data.pending=pending;
 }
+function appendLogCommentary(section,e) {
+ section.commentary ||= new Map();
+ const key=`${e.request}:${e.attempt}:${e.item}`;
+ let item=section.commentary.get(key);
+ if(e.op==='reset'){item?.node.remove();section.commentary.delete(key);return;}
+ if(!item) {
+  const node=document.createElement('div');node.className='log-commentary';
+  item={node,text:'',truncated:false};section.commentary.set(key,item);
+  const next=section.querySelector(':scope>.event-waiting')||section.querySelector(':scope>.run-nested');section.insertBefore(node,next);
+ }
+ if(e.op==='append')item.text+=e.text||'';
+ if(e.op==='begin')item.text=e.text||'';
+ if(e.op==='truncated')item.truncated=true;
+ item.node.textContent=item.text.trimEnd()+(item.truncated?'\n미리보기 한도 도달':'');
+}
 function appendLogEvent(section,e,open,key) {
+ if(e.kind==='note'&&e.design_stream==='commentary'){appendLogCommentary(section,e);return;}
  if(e.kind==='note'&&e.design_stream===true)return;
  if(e.kind==='model_request'||e.kind==='model_response'){appendModelEvent(section,e,open,key);return;}
  const pair=logPair(section,e);

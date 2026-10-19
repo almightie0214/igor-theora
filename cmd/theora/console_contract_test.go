@@ -77,6 +77,33 @@ func caseConsoleLogSummaries(t *testing.T) {
 	if len(rows) != 1 || !rows[0].Open || len(rows[0].Events) != len(cases)-3 || rows[0].Events[0].Seq <= after {
 		t.Fatal(rows)
 	}
+	checkConsoleStreamNotes(t, s, dir, id)
+}
+
+func checkConsoleStreamNotes(t *testing.T, s *store.Store, dir string, id int64) {
+	for _, kind := range []string{"commentary", "reply", "other"} {
+		text := strings.Repeat("진행 <b>text</b> \n", 200)
+		payload, err := json.Marshal(map[string]any{"design_stream": store.DesignStreamEvent{Request: 2, Attempt: 3, Item: 4, Kind: kind, Op: "append", Text: text, Provider: "codex", Model: "private"}})
+		designOK(t, err)
+		designOK(t, s.AppendEvent(context.Background(), id, "note", string(payload), time.Now()))
+		var runs []struct{ Events []consoleRow }
+		designOK(t, json.Unmarshal([]byte(consoleGet(t, s, dir, "/api/log/g/t")), &runs))
+		row := runs[0].Events[len(runs[0].Events)-1]
+		want := consoleRow{"seq": row["seq"], "at": row["at"], "kind": "note", "design_stream": true}
+		if kind == "commentary" {
+			want["design_stream"] = "commentary"
+			want["request"], want["attempt"], want["item"] = float64(2), float64(3), float64(4)
+			want["op"], want["text"] = "append", text
+		}
+		if len(row) != len(want) || row["seq"] == nil || row["at"] == nil {
+			t.Fatal(row)
+		}
+		for field, value := range want {
+			if row[field] != value {
+				t.Fatalf("%s %s: got %v, want %v", kind, field, row[field], value)
+			}
+		}
+	}
 }
 
 func caseConsoleQuotasReadStoreOnly(t *testing.T) {

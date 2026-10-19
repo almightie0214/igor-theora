@@ -374,7 +374,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(!slot&&p.runID!==t.run_id)slot=p.node;
    if(!p||p.runID!==t.run_id) {
     const node=document.createElement('div');node.className='design-progress';
-    node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
+    node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
     p={node,runID:t.run_id,after:0,open:false,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
     progress.set(t.id,p);
     if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
@@ -398,8 +398,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintProgress(p) {changeReading(()=>{
   const t=p.turn,stopped=!p.runID&&engineState==='stopped';
   let text=t.error?'작업 기록':`${elapsed(t.created_at,Date.parse(t.answered_at))} 동안 작업`;
-  if(p.pending)text=stopped?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':`${p.runID?p.activity:'시작하는 중'} · ${elapsed(t.created_at)}`;
+  if(p.pending)text=stopped?'엔진이 꺼져 있습니다. 엔진을 켜면 설계자가 답합니다.':`${p.runID?'생각 중':'시작하는 중'} · ${elapsed(t.created_at)}`;
   p.node.querySelector('.design-progress-text').textContent=text;
+  const activity=p.node.querySelector('.design-progress-activity');
+  if(activity)activity.textContent=p.pending?(p.commentary?.trimEnd().split('\n').at(-1)||p.activity):'';
   p.node.querySelector('.design-typing').hidden=!p.pending||stopped;
  });}
  function progressActivity(p,events) {
@@ -551,32 +553,32 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    }else {
     for(const event of value.events||[])if(event.seq>s.seq&&event.seq<=seq){foldStream(s,event);s.seq=event.seq;}
    }
+   const p=progress.get(s.turn);
+   if(p){p.commentary=[...s.items.values()].filter(item=>item.kind==='commentary').at(-1)?.text;paintProgress(p);}
    s.seq=seq;paintStreamJump();
   });
  }
  function foldStream(s,e,snapshot=false) {
   const key=`${e.request}:${e.attempt}:${e.kind}:${e.item}`;
   let item=s.items.get(key);
-  if(e.op==='reset'){item?.node.remove();s.items.delete(key);}
+  if(e.op==='reset'){item?.node?.remove();s.items.delete(key);}
   else {
    if(!item) {
-    const node=document.createElement('div');node.className='design-stream-item';
-    node.innerHTML='<small></small><div class="design-stream-text"></div>';
-    item={node,kind:e.kind,text:snapshot?e.text||'':'',truncated:false};s.items.set(key,item);
-    s.node.querySelector('.design-stream-items').append(node);
+    item={kind:e.kind,text:snapshot?e.text||'':'',truncated:false};s.items.set(key,item);
+    if(e.kind==='reply') {
+     const node=document.createElement('div');node.className='design-stream-item';
+     node.innerHTML='<small></small><div class="design-stream-text"></div>';item.node=node;
+     s.node.querySelector('.design-stream-items').append(node);
+    }
    }
    if(e.op==='append'&&!snapshot)item.text+=e.text||'';
    if(e.op==='begin')item.text=e.text||'';
    item.truncated=item.truncated||e.truncated||e.op==='truncated';
    // Partial Markdown is text, never HTML; only the stored answer goes through V.md.
-   item.node.querySelector('.design-stream-text').textContent=item.text.trimEnd();
-  }
-  let previous;
-  for(const entry of s.items.values()) {
-   const cont=entry.kind==='commentary'&&previous==='commentary';
-   entry.node.classList.toggle('design-stream-cont',cont);
-   entry.node.querySelector('small').textContent=[cont?'':entry.kind==='reply'?'답변 작성 중 · 미확정':'진행 설명',entry.truncated?'미리보기 한도 도달':''].filter(Boolean).join(' · ');
-   previous=entry.kind;
+   if(item.node) {
+    item.node.querySelector('.design-stream-text').textContent=item.text.trimEnd();
+    item.node.querySelector('small').textContent='답변 작성 중 · 미확정'+(item.truncated?' · 미리보기 한도 도달':'');
+   }
   }
  }
  function resizeText() {changeReading(()=>{
