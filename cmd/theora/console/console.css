@@ -82,7 +82,8 @@ progress{width:100%;height:6px;accent-color:var(--accent)}
 .ready{color:var(--text-sub)}
 .pending{color:var(--text-sub)}
 .empty{padding:clamp(28px,18vh,160px) 12px 28px;text-align:center;color:var(--muted);font-size:13px}
-.empty a{color:var(--accent-text)}
+.empty a,.empty button{color:var(--accent-text)}
+.empty button{border:0;background:transparent;padding:0;font:inherit;min-height:28px}
 .skeleton{display:grid;gap:1px}
 .skeleton>div{height:36px;background:var(--bg-hover)}
 .stale{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--muted);white-space:nowrap}
@@ -144,7 +145,7 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 #toolbar-left{position:relative}
 #toolbar-right{margin-left:auto}
 #project-filter{width:140px;min-width:0}
-#search{width:160px;min-width:0}
+#search{width:240px;min-width:0}
 #counts{display:flex;align-items:center;gap:8px;flex:none;font-size:12px;color:var(--text-sub)}
 #counts .count{display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 #counts strong{font-weight:600;color:var(--text)}
@@ -383,7 +384,7 @@ body.collapsed #collapse svg{transform:scaleX(-1)}
 body.collapsed #quota-card summary{justify-content:center}
 body.collapsed #quota-list{position:absolute;left:48px;bottom:8px;width:320px;max-height:60vh;background:var(--bg);border:1px solid var(--line);border-radius:8px;box-shadow:var(--shadow-pop);z-index:7;padding:8px}
 .run-toggle{min-width:78px}
-#page-tools{flex:none}
+#page-create,#page-tools{flex:none}
 #page-summary{font-size:12px;white-space:normal;overflow-wrap:anywhere;min-width:0}
 body[data-screen=settings] #content{padding:0}
 .segments{display:flex;background:var(--bg-sub);border:1px solid var(--line);border-radius:6px;padding:2px}

@@ -109,6 +109,8 @@ export const icons = {
  check: icon('check','<path d="M20 6 9 17l-5-5"/>'),
  list: icon('list','<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>'),
  layers: icon('layers','<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65M22 12.65l-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>'),
+ users: icon('users','<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M22 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75"/><circle cx="9" cy="7" r="4"/>'),
+ cpu: icon('cpu','<rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3"/>'),
  graph: icon('graph','<circle cx="12" cy="18" r="3"/><circle cx="6" cy="6" r="3"/><circle cx="18" cy="6" r="3"/><path d="M18 9v2c0 .6-.4 1-1 1H7c-.6 0-1-.4-1-1V9M12 12v3"/>'),
  more: icon('more','<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>'),
  folder: icon('folder','<path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>'),
@@ -249,7 +251,15 @@ export function runMeta(header) {
  if(gate)return {role:'Gate',round:'',extra:gate[1]||''};
  return {role:runHeading(text),round:'',extra:''};
 }
-export const empty = (text,filtered=false) => `<div class="empty">${esc(text)} ${filtered?'<a href="/tasks" data-clear-filter>필터 지우기</a>':'<a href="/projects">프로젝트 보기</a>'}</div>`;
+export const empty = (text,next='') => {
+ const links={
+  projects:'<a href="/projects">프로젝트 보기</a>',
+  filter:'<button type="button" data-clear-filter>필터 지우기</button>',
+  'compare-new':'<button type="button" data-action="compare-new">비교 만들기</button>',
+  'goal-add':'<button type="button" data-action="goal-add">Goal 추가</button>'
+ };
+ return `<div class="empty">${esc(text)} ${links[next]||''}</div>`;
+};
 export const skeleton = () => '<div class="skeleton" aria-label="불러오는 중">'+ '<div></div>'.repeat(3)+'</div>';
 export function stale(at,error) {
  const known=!!at && !String(at).startsWith('0001') && Number.isFinite(Date.parse(at));
@@ -449,7 +459,7 @@ export function graphGroups(nodes,goals,q='') {
 }
 export async function boardGraph(nodes,goals,q='',cache=new Map()) {
  const groups=graphGroups(nodes,goals,q);
- if(!groups.length)return empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',!!q);
+ if(!groups.length)return empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',q?'filter':'projects');
  return (await Promise.all(groups.map(({g,rows},index)=>graphGoal(rows,g,goals,q,index,cache)))).join('');
 }
 async function graphGoal(nodes,g,goals,q,index,cache) {
@@ -554,7 +564,7 @@ export function projectPanel(d,tab='goals') {
  const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>{
   const task=(d.goal_tasks||d.tasks||[]).find(t=>t.project===p.id && t.goal===g.id);
   return `<tr id="project-goal-${esc(g.id)}"><td><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></span></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${progress(g.total,g.done)}</td></tr>`;
- }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.');
+ }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.',p.current?'goal-add':'');
  return `<h2 data-user>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${progress(total,done)}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
 export function goalIssueCard(g) {
@@ -570,7 +580,7 @@ export function doneTable(data,open=new Set(),order={sort:'completed',dir:'desc'
   const key=g.project+'/'+g.goal, expanded=open.has(key);
   return `<tr class="group done-goal" data-done-goal="${esc(key)}" tabindex="0" role="button" aria-expanded="${expanded}"><td data-col="goal">${chevron(!expanded)}${goalCell(g)}</td><td data-col="id" class="mono muted"></td><td data-col="task">완료 ${g.count}개</td><td data-col="attempt" class="mono">${g.attempts}</td><td data-col="commit">—</td><td data-col="completed" title="${esc(stamp(g.completed_at))}">${timeTag(g.completed_at)}</td></tr>`+(expanded?g.rows.map(row).join(''):'');
  }).join(''):data.rows.map(row).join('');
- return `${count?tableFrame('done','',rows,{...order,arrow:icons.down}):empty(filtered?'일치하는 Task가 없습니다.':'완료한 Task가 없습니다.',filtered)}<div class="pager"><button class="small-label" id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total} ${grouped?'Goal':'Task'}</span><button class="small-label" id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
+ return `${count?tableFrame('done','',rows,{...order,arrow:icons.down}):empty(filtered?'일치하는 Task가 없습니다.':'완료한 Task가 없습니다.',filtered?'filter':'')}<div class="pager"><button class="small-label" id="prev" ${data.page===1?'disabled':''}>이전</button><span>${start}–${end} / ${data.total} ${grouped?'Goal':'Task'}</span><button class="small-label" id="next" ${data.page*50>=data.total?'disabled':''}>다음</button></div>`;
 }
 export function usageSummary(totals) {
  const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],['responses' in totals?'responses':'runs','responses' in totals?'응답 수':'run 수']];
@@ -724,8 +734,7 @@ const compareArms = arms => arms.map(a=>`<span data-user class="chip compare-arm
 const compareProgress = tasks => `${progress(tasks.total,tasks.done)} ${tasks.running?badge('running')+' '+esc(tasks.running):''}`;
 export function compareList(data) {
  const rows=data.compares||[];
- const tools=actionButton('비교 만들기','compare-new','class="btn-accent"');
- return tools+(rows.length?`<div class="run-table"><table><thead><tr>${['비교','arm','쌍','진행','결과'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(c=>`<tr data-compare="${esc(c.id)}" tabindex="0"><td><strong data-user>${esc(c.id)}</strong><br><small>${timeTag(c.created_at)}</small></td><td>${compareArms(c.arms)}</td><td>${esc(c.pairs)}</td><td>${compareProgress(c.tasks)}</td><td>${c.summary.map(s=>`<span data-user>${esc(s.arm)}</span> ${s.passed}/${s.n}`).join(' · ')}</td></tr>`).join('')}</tbody></table></div>`:empty('비교가 없습니다'));
+ return rows.length?`<div class="run-table"><table><thead><tr>${['비교','arm','쌍','진행','결과'].map(x=>`<th>${x}</th>`).join('')}</tr></thead><tbody>${rows.map(c=>`<tr data-compare="${esc(c.id)}" tabindex="0"><td><strong data-user>${esc(c.id)}</strong><br><small>${timeTag(c.created_at)}</small></td><td>${compareArms(c.arms)}</td><td>${esc(c.pairs)}</td><td>${compareProgress(c.tasks)}</td><td>${c.summary.map(s=>`<span data-user>${esc(s.arm)}</span> ${s.passed}/${s.n}`).join(' · ')}</td></tr>`).join('')}</tbody></table></div>`:empty('비교가 없습니다.','compare-new');
 }
 export function compareReport(data,goalPending=null) {
  const pending=goalPending?.goal===data.goal?goalPending.action:'', start=pending?pending==='goal-start':data.stopped;

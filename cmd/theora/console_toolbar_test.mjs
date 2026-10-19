@@ -42,11 +42,11 @@ function toolbar(visible=true) {
 for(const path of ['/tasks','/done']){
  await move(path);toolbar();
  assert.equal($('page-tools').parent,$('toolbar-left'));
- assert.deepEqual($('toolbar-left').children.slice(0,4).map(n=>n.id),['title','project-filter','page-tools','search']);
+ assert.deepEqual($('toolbar-left').children.slice(0,5).map(n=>n.id),['title','page-create','project-filter','page-tools','search']);
  assert.ok($('page-tools').querySelector(path==='/tasks'?'[data-board-view]':'[data-done-view]'));
  assert.equal($('project-filter').hidden,false);assert.equal($('search').hidden,false);
  assert.equal($('project-operations').hidden,true);
- assert.equal($('title').textContent,path==='/tasks'?'Task 보드':'완료');
+ assert.equal($('title').textContent,path==='/tasks'?'Task 보드':'작업 이력');
 }
 await move('/tasks?project=A&q=Alpha');toolbar();
 assert.equal($('title').textContent,'Task 보드');
@@ -67,7 +67,7 @@ await move('/done?project=A');toolbar();assert.equal($('project-operations').hid
 await move('/projects');toolbar();
 assert.equal($('page-summary').parent,$('toolbar-right'));
 assert.match($('page-summary').textContent,/프로젝트 2 · Goal \d+ · 실행 \d+ · 대기 \d+/);
-assert.equal($('page-tools').parent,$('toolbar-right'));assert.equal($('page-tools').querySelector('button').getAttribute('aria-label'),'Goal 추가');
+assert.equal($('page-create').parent,$('toolbar-left'));assert.equal($('page-create').querySelector('button').getAttribute('aria-label'),'Goal 추가');
 await move('/usage');toolbar();
 assert.equal($('page-tools').parent,$('toolbar-left'));
 assert.deepEqual($('page-tools').querySelectorAll('[data-usage]').map(n=>n.textContent),['Goal별','역할별','모델별']);
@@ -76,12 +76,12 @@ for(const id of ['project-filter','search'])assert.equal($(id).hidden,true);
 $('page-tools').querySelector('[data-usage="model"]').click();await flush();
 assert.ok($('content').querySelectorAll('th').some(n=>n.textContent==='응답 수'));assert.match($('page-summary').textContent,/응답 4/);
 await move('/usage-view');toolbar();assert.ok($('page-tools').querySelector('[data-usage="model"]'));
-await move('/compare');toolbar();assert.equal($('page-tools').parent,$('toolbar-right'));
-assert.ok($('page-tools').querySelector('[data-action="compare-new"]'));assert.equal($('content').querySelector('[data-action="compare-new"]'),null);
-const compareOpener=$('page-tools').querySelector('[data-action="compare-new"]');
+await move('/compare');toolbar();assert.equal($('page-create').parent,$('toolbar-left'));
+assert.ok($('page-create').querySelector('[data-action="compare-new"]'));assert.equal($('content').querySelector('[data-action="compare-new"]'),null);
+const compareOpener=$('page-create').querySelector('[data-action="compare-new"]');
 await run('refresh()');await flush();
-assert.equal($('page-tools').querySelector('[data-action="compare-new"]')===compareOpener,true,'background compare refresh must retain dialog opener');
-assert.equal($('page-tools').contains(compareOpener),true);
+assert.equal($('page-create').querySelector('[data-action="compare-new"]')===compareOpener,true,'background compare refresh must retain dialog opener');
+assert.equal($('page-create').contains(compareOpener),true);
 for(const path of ['/compare/report/sample','/design','/settings/accounts']){await move(path);await flush();toolbar(false);}
 await move('/tasks?project=A');toolbar();assert.equal($('project-operations').hidden,false);
 run("state.usage='goal'");

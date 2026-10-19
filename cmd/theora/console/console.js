@@ -183,7 +183,7 @@ async function readBoard(serial) {
  if(serial!==state.serial)return false;
  rebuildBoard();return true;
 }
-const titles={tasks:'Task 보드',done:'완료',projects:'프로젝트',usage:'사용량',settings:'설정',assistant:'비서',design:'설계',compare:'비교'};
+const titles={tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',settings:'설정',assistant:'비서',design:'설계',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
 function applyRoute(firstSend=null) {
  clearAreaError();
@@ -213,12 +213,12 @@ function applyRoute(firstSend=null) {
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
  $('counts').hidden=['design','assistant'].includes(screen) || ['projects','usage','settings','compare'].includes(screen);
- $('page-tools').hidden=!['tasks','done','projects','usage'].includes(screen);
+ $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
  $('page-summary').hidden=!['projects','usage'].includes(screen);
  resetToolbar();
- const tools=$('page-tools');tools.remove();
- if(['projects','compare'].includes(screen))$('project-operations').before(tools);
- else $('search').before(tools);
+ const create=screen==='projects'?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
+ $('page-create').hidden=!create;
+ $('page-create').innerHTML=create?toolbarAction(...create):'';
  $('project-operations').hidden=true;
  $('page-tools').replaceChildren();$('page-summary').replaceChildren();
  state.tablePending=false;tableSizing.cancel();
@@ -348,7 +348,6 @@ function fitToolbar() {
  for(const id of ['project-operations','engine-actions','run-mode','page-summary','counts']) {
   const node=$(id);if(overflowing() && node)foldTool(node);
  }
- if(overflowing() && ['projects','compare'].includes(screen))foldTool(tools);
  if((overflowing() || phoneWidth.matches) && !$('search').hidden) {
   bar.classList.add('search-folded');$('search-toggle').hidden=false;
   if($('search').matches(':focus')){bar.classList.add('search-open');$('search-toggle').setAttribute('aria-expanded','true');}
@@ -815,7 +814,7 @@ function board() {
  }
  for (const row of existing.values()) row.remove();
  $('board-empty').hidden=rows.length>0;
- if(!rows.length)$('board-empty').innerHTML=V.empty(state.query?'일치하는 Task가 없습니다.':'Task가 없습니다.',!!state.query);
+ if(!rows.length)$('board-empty').innerHTML=V.empty(state.query?'일치하는 Task가 없습니다.':'Task가 없습니다.',state.query?'filter':'projects');
  if(focused && body.contains(focused))focused.focus({preventScroll:true});
  else if(focusedGroup)body.querySelector(`[data-group="${focusedGroup}"]`)?.focus({preventScroll:true});
  else if(focusedCommand)focusExecution(body,focusedCommand);
@@ -829,7 +828,7 @@ function boardTools() {
  }
 }
 function doneTools() {
- if(!$('page-tools').querySelector('[data-done-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="완료 보기"><button data-done-view="goals">${V.icons.layers}Goal별</button><button data-done-view="tasks">${V.icons.list}Task별</button></nav>`;
+ if(!$('page-tools').querySelector('[data-done-view]'))$('page-tools').innerHTML=`<nav class="segments" aria-label="작업 이력 보기"><button data-done-view="goals">${V.icons.layers}Goal별</button><button data-done-view="tasks">${V.icons.list}Task별</button></nav>`;
  for(const button of $('page-tools').querySelectorAll('[data-done-view]')) {
   const active=button.dataset.doneView===state.doneView;
   button.classList.toggle('active',active);button.setAttribute('aria-pressed',String(active));
@@ -917,7 +916,7 @@ function goalBoard() {
  }
  const body=$('goal-board').querySelector('tbody');
  $('goal-empty').hidden=q?all.some(matches):d.goals.length>0;
- if(!$('goal-empty').hidden)$('goal-empty').innerHTML=V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',!!q);
+ if(!$('goal-empty').hidden)$('goal-empty').innerHTML=V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',q?'filter':'projects');
  if(html!==state.goalBoardHTML) {
   const focus=boardFocus(body,'[data-task],[data-goal-group]');
   body.innerHTML=html;state.goalBoardHTML=html;
@@ -949,7 +948,7 @@ async function graphBoard() {
   for(const key of state.graphCache.keys())if(!active.has(key))state.graphCache.delete(key);
   const parts=await Promise.all(work);
   if(!current())return;
-  const html=parts.join('')||V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.');
+  const html=parts.join('')||V.empty(q?'일치하는 Task가 없습니다.':'열린 Goal이 없습니다.',q?'filter':'projects');
   if(html!==state.graphHTML) {
    const focus=boardFocus(root,'.graph-node[data-task]');
    const scrolls=new Map([...root.querySelectorAll('[data-graph-scroll]')].map(el=>[el.dataset.graphScroll,el.scrollLeft]));
@@ -1011,7 +1010,6 @@ async function view(serial,redraw=false) {
  if (screen==='projects') {
   const d=boardData();
   $('page-summary').textContent=`프로젝트 ${state.projects.length} · Goal ${d.goals.length} · 실행 ${d.counts.running} · 대기 ${d.counts.pending+d.counts.ready}`;
-  if(!$('page-tools').querySelector('[data-action="goal-add"]'))$('page-tools').innerHTML=toolbarAction('Goal 추가','goal-add');
   paintProjects();paintPagePanel();return;
  }
  if (screen==='done') {
@@ -1027,7 +1025,7 @@ async function view(serial,redraw=false) {
   const data=await get('/api/usage?by='+by);
   if (serial!==state.serial) return;
   if (by!==state.usage) return;
-  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별'],['stage','역할별'],['model','모델별']].map(([k,v])=>`<button data-usage="${k}" class="${by===k?'active':''}">${v}</button>`).join('')}</nav>`;
+  $('page-tools').innerHTML=`<nav class="segments" aria-label="사용량 분류">${[['goal','Goal별','layers'],['stage','역할별','users'],['model','모델별','cpu']].map(([k,v,icon])=>`<button data-usage="${k}" class="${by===k?'active':''}">${V.icons[icon]}${v}</button>`).join('')}</nav>`;
    $('page-summary').textContent=V.usageSummary(data.total);
    $('content').innerHTML=V.usage(data,state.snapshot.goals,by)+V.judgeUsage(data.judge);paintPagePanel();return;
  }
@@ -1994,7 +1992,6 @@ function paintCompare() {
  if(report && state.compareData.id!==route.split('/')[3])return;
  if(!report && !state.compareData.compares)return;
  $('content').innerHTML=report?V.compareReport(state.compareData,state.goalPending):V.compareList(state.compareData);
- if(!report){$('content').querySelector('[data-action="compare-new"]').remove();$('page-tools').hidden=false;if(!$('page-tools').querySelector('[data-action="compare-new"]'))$('page-tools').innerHTML=toolbarAction('비교 만들기','compare-new');}
  wrap.scrollTop=top;
 }
 async function compareDialog(opener) {

@@ -221,7 +221,7 @@ function filterBar(){
  assert.equal(filters.hidden,false);assert.equal(filters,document.querySelector('header'));assert.equal(filters.parent,$('workspace'));
  assert.equal(wrap.children[0],$('content'));assert.equal(document.querySelector('header').contains(filters),true);
  assert.deepEqual(filters.children.map(n=>n.id),['toolbar-left','toolbar-right']);
- assert.deepEqual($('toolbar-left').children.map(n=>n.id),['title','project-filter','page-tools','search','search-toggle']);
+ assert.deepEqual($('toolbar-left').children.map(n=>n.id),['title','page-create','project-filter','page-tools','search','search-toggle']);
 }
 function check(project,ready,blocked){
  assert.equal($('project-filter').value,project);assert.equal($('done-count').textContent,project==='B'?'0':'1');
@@ -262,7 +262,7 @@ assert.equal(location.searchParams.has('goal'),false);assert.equal(location.sear
 await move('/done?goal=B/g&view=tasks');filterBar();
 assert.deepEqual(new Set(document.querySelectorAll('#content tr[data-task]').map(n=>n.dataset.task)),new Set(['A/g/t','B/g/t']));
 document.querySelector('#content tr[data-task]').click();await flush();assert.equal(location.searchParams.has('goal'),false);
-await move('/projects');assert.equal($('filters').hidden,false);assert.equal($('page-tools').parent,$('toolbar-right'));
+await move('/projects');assert.equal($('filters').hidden,false);assert.equal($('page-create').parent,$('toolbar-left'));
 await move('/tasks?view=status');check('',1,1);filterBar();
 console.log('PASS tasks/done filter parent, sibling and child order; projects toolbar tools; old goal query ignored across all views and absent from generated list/detail URLs');
 // New read projection, not the earlier operational snapshot, owns durable row status.

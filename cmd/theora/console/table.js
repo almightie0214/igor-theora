@@ -51,7 +51,7 @@ function columnHead(key,screen,saved,order) {
 }
 export function tableFrame(screen, id, rows='', order={sort:'completed',dir:'desc'}) {
  const ids=screens[screen], saved=readWidths(screen);
- return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'완료':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='task'?'':` width="${saved[key]??columns[key].width}"`}>`).join('')}</colgroup><thead><tr>${ids.map(key=>columnHead(key,screen,saved,order)).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
+ return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'작업 이력':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}"><colgroup>${ids.map(key=>`<col data-col="${key}"${key==='task'?'':` width="${saved[key]??columns[key].width}"`}>`).join('')}</colgroup><thead><tr>${ids.map(key=>columnHead(key,screen,saved,order)).join('')}</tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 function applyWidths(table,values,area) {
  const screen=table.dataset.table;

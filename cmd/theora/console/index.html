@@ -17,7 +17,7 @@
 <nav aria-label="탐색">
 <a title="프로젝트" href="/projects"><span class="icon" data-icon="folder"></span><span>프로젝트</span></a>
 <a title="Task 보드" href="/tasks"><span class="icon" data-icon="board"></span><span>Task 보드</span></a>
-<a title="완료" href="/done"><span class="icon" data-icon="check"></span><span>완료</span></a>
+<a title="작업 이력" href="/done"><span class="icon" data-icon="check"></span><span>작업 이력</span></a>
 <!--assistant-nav--><a title="비서" href="/assistant" data-assistant hidden><span class="icon" data-icon="chat"></span><span>비서</span></a><!--/assistant-nav-->
 <a title="설계" href="/design"><span class="icon" data-icon="chat"></span><span>설계</span></a>
 <a title="사용량" href="/usage"><span class="icon" data-icon="chart"></span><span>사용량</span></a>
@@ -31,7 +31,7 @@
 </aside>
 <div id="workspace">
 <header id="filters">
-<div id="toolbar-left"><h1 id="title">Task 보드</h1><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"><button id="search-toggle" class="icon-btn" type="button" aria-label="검색 (/)" aria-expanded="false" aria-controls="search" hidden><span class="icon" data-icon="search"></span></button></div>
+<div id="toolbar-left"><h1 id="title">Task 보드</h1><div id="page-create" hidden></div><select id="project-filter" aria-label="프로젝트 선택"><option value="">전체 프로젝트</option></select><div id="page-tools" hidden></div><input id="search" placeholder="id · 제목 · spec 검색" aria-label="검색"><button id="search-toggle" class="icon-btn" type="button" aria-label="검색 (/)" aria-expanded="false" aria-controls="search" hidden><span class="icon" data-icon="search"></span></button></div>
 <div id="toolbar-right">
 <div id="counts">
 <span class="count pending" data-count="pending"><i class="dot"></i><span class="name">대기</span> <strong>0</strong></span>
@@ -69,7 +69,7 @@
 </div>
 </div>
 <nav id="bottom-tabs" aria-label="탐색">
-<a href="/tasks"><span class="icon" data-icon="board"></span>Task 보드</a><a href="/done"><span class="icon" data-icon="check"></span>완료</a><a href="/design"><span class="icon" data-icon="chat"></span>설계</a><a href="/projects"><span class="icon" data-icon="folder"></span>프로젝트</a><button id="bottom-more" class="icon-btn" aria-label="탐색 더 보기" aria-expanded="false" popovertarget="bottom-menu"><span class="icon" data-icon="more"></span></button>
+<a href="/tasks"><span class="icon" data-icon="board"></span>Task 보드</a><a href="/done"><span class="icon" data-icon="check"></span>작업 이력</a><a href="/design"><span class="icon" data-icon="chat"></span>설계</a><a href="/projects"><span class="icon" data-icon="folder"></span>프로젝트</a><button id="bottom-more" class="icon-btn" aria-label="탐색 더 보기" aria-expanded="false" popovertarget="bottom-menu"><span class="icon" data-icon="more"></span></button>
 </nav>
 <div id="bottom-menu" popover aria-label="탐색 더 보기"><!--assistant-nav--><a href="/assistant" data-assistant hidden>비서</a><!--/assistant-nav--><a href="/usage">사용량</a><a href="/compare">비교</a><a href="/settings">설정</a><button id="bottom-quota" class="small-label">사용현황</button><div id="phone-quota"></div></div>
 <div id="toolbar-menu" popover role="menu" aria-label="도구 더 보기"></div>
