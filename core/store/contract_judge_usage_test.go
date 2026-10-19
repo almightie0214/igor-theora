@@ -92,8 +92,9 @@ func judgeUsageAssistantReviewExisting(t *testing.T) {
 	}
 	defer s.Close()
 	ctx := context.Background()
-	now := time.Date(2026, 10, 10, 15, 0, 0, 0, time.UTC)
-	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "assistant_review", GoalID: "g", TaskID: "a", RunID: 7, Model: "jev", Requests: 1, InputTokens: 5, OutputTokens: 1}); err != nil {
+	// Local midnight is the preceding UTC day, shared with the retained row.
+	now := time.Date(2026, 10, 11, 0, 30, 0, 0, time.FixedZone("KST", 9*3600))
+	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now.Add(-24 * time.Hour), Purpose: "assistant_review", GoalID: "g", TaskID: "a", RunID: 7, Model: "jev", Requests: 1, InputTokens: 5, OutputTokens: 1}); err != nil {
 		t.Fatal("reopened CHECK rejected assistant_review:", err)
 	}
 	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "review", GoalID: "g", TaskID: "a", Model: "jev"}); err == nil {
@@ -107,14 +108,31 @@ func judgeUsageAssistantReviewExisting(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer s.Close()
+	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "assistant_review", GoalID: "h", TaskID: "b", RunID: 8, Model: "jev", Requests: 4, InputTokens: 9, OutputTokens: 2}); err != nil {
+		t.Fatal("second open rejected assistant_review:", err)
+	}
 	var count int
 	var ids string
-	if err := s.db.QueryRow(`SELECT COUNT(*),group_concat(id) FROM judge_usage`).Scan(&count, &ids); err != nil || count != 2 || ids != "1,3" {
-		t.Fatalf("rows = %d %q %v; want retained id 1 and a fresh id 3", count, ids, err)
+	if err := s.db.QueryRow(`SELECT COUNT(*),group_concat(id) FROM judge_usage`).Scan(&count, &ids); err != nil || count != 3 || ids != "1,3,4" {
+		t.Fatalf("rows = %d %q %v; want retained id 1 and fresh ids 3,4", count, ids, err)
 	}
+	checkJudgeReviewSums(t, s, now)
+}
+
+func checkJudgeReviewSums(t *testing.T, s *Store, now time.Time) {
+	ctx := context.Background()
 	totals, err := s.JudgeTotals(ctx, now)
-	if err != nil || totals.All != (JudgeTotal{3, 45, 2}) {
-		t.Fatalf("totals = %+v, %v", totals, err)
+	want := JudgeTotals{Today: JudgeTotal{6, 49, 3}, Month: JudgeTotal{7, 54, 4}, All: JudgeTotal{7, 54, 4}}
+	if err != nil || totals != want {
+		t.Fatalf("totals = %+v, %v; want %+v", totals, err, want)
+	}
+	goals, err := s.JudgeUsageBy(ctx, "")
+	if err != nil || !reflect.DeepEqual(goals, map[string]JudgeTotal{"g": {3, 45, 2}, "h": {4, 9, 2}}) {
+		t.Fatalf("goals = %+v, %v", goals, err)
+	}
+	tasks, err := s.JudgeUsageBy(ctx, "g")
+	if err != nil || !reflect.DeepEqual(tasks, map[string]JudgeTotal{"a": {3, 45, 2}}) {
+		t.Fatalf("tasks = %+v, %v", tasks, err)
 	}
 }
 

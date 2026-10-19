@@ -3,16 +3,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {deflateSync} from 'node:zlib';
-import {spawnSync} from 'node:child_process';
-// The direct test entry needs the same real HTTP/config fixture as the Go suite.
-// Its child Node invocation receives the server URL and project, so it runs the
-// assertions below rather than launching the harness again.
-if(!process.argv[2]){
- const result=spawnSync('go',['test','./cmd/theora','-run','^TestConsoleAssistant$/^ConsoleAssistantSettingsInitialOffDOM$','-count=1','-v'],{cwd:new URL('../../',import.meta.url),stdio:'inherit'});
- if(result.error)throw result.error;
- process.exit(result.status??1);
-}
-const {document,boot,run,flush,move,apiOverrides,requests}=await import('./console_project_route_test.mjs');
+import {document,boot,run,flush,move,apiOverrides,requests} from './console_project_route_test.mjs';
 const initialOff=process.argv[4]==='true';
 if(initialOff){
  const reply=await fetch(new URL('/settings/accounts',process.argv[2]));assert.equal(reply.status,200);
