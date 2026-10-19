@@ -59,7 +59,7 @@ Use the Task layout below, adding the gap numbers assigned to each Task. Each nu
 
 `brief — 왜: <필요한 이유>. 무엇을: <결과>. 어떻게: <기존 경계를 쓰는 방법>.`
 
-A completion condition must be observable, and the named test must distinguish the required behavior from its absence. Include invalid inputs and failure cases when relevant, and interruption or concurrent-operation cases when the design has those boundaries. A response-only assertion is not enough for a requirement about durable state. Do not substitute generic “gate passes” for a specific acceptance test.
+A completion condition must be observable, and the named test must distinguish the required behavior from its absence. Completion-condition tests follow DESIGN §3.3’s necessary-test criteria; do not prohibit a new contract for a new external promise. Include invalid inputs and failure cases when relevant, and interruption or concurrent-operation cases when the design has those boundaries. A response-only assertion is not enough for a requirement about durable state. Do not substitute generic “gate passes” for a specific acceptance test.
 
 ## Check timing and evidence
 

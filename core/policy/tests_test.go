@@ -2,30 +2,88 @@ package policy
 
 import (
 	"fmt"
+	"go/ast"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 )
 
-// Ratchet: increases require a TESTS.md contract and its named test in the same
-// diff. Cleanup tasks lower these values to their measured token-line counts.
-func testLineCeilings() map[string]int {
-	return map[string]int{
-		"cmd/affected":       195,
-		"cmd/gatetest":       74,
-		"cmd/structurecheck": 123,
-		"cmd/theora":         10327,
-		"core/agent":         4655,
-		"core/briefer":       395,
-		"core/claude":        1100,
-		"core/codex":         2252,
-		"core/config":        904,
-		"core/engine":        11168,
-		"core/gate":          439,
-		"core/gitops":        1284,
-		"core/graph":         835,
-		"core/policy":        1048,
-		"core/store":         6337,
+func checkContractList(root string) error {
+	files, err := sourceFiles(root, "core", "cmd")
+	if err != nil {
+		return err
 	}
+	tests := make(map[string]bool)
+	for path, file := range files {
+		if !strings.HasSuffix(path, "_test.go") {
+			continue
+		}
+		for _, decl := range file.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if ok && contractTest(fn) {
+				tests[filepath.ToSlash(filepath.Dir(path))+"/"+strings.TrimPrefix(fn.Name.Name, "Test")] = true
+			}
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(root, "docs", "core", "TESTS.md"))
+	if err != nil {
+		return err
+	}
+	contracts := contractNames(string(data))
+	for name := range tests {
+		if !contracts[name] {
+			return fmt.Errorf("%s: test without contract", name)
+		}
+	}
+	for name := range contracts {
+		if !tests[name] {
+			return fmt.Errorf("%s: contract without test", name)
+		}
+	}
+	return nil
+}
+
+func contractNames(text string) map[string]bool {
+	contracts := make(map[string]bool)
+	var dir string
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSuffix(line, "\r")
+		if line == "## 계약이 아닌 것" {
+			break
+		}
+		if strings.HasPrefix(line, "## ") {
+			dir = strings.TrimPrefix(line, "## ")
+		}
+		if !strings.HasPrefix(dir, "core/") && !strings.HasPrefix(dir, "cmd/") {
+			continue
+		}
+		name, _, ok := strings.Cut(strings.TrimPrefix(line, "- "), " — ")
+		if strings.HasPrefix(line, "- ") && ok {
+			contracts[dir+"/"+name] = true
+		}
+	}
+	return contracts
+}
+
+func contractTest(fn *ast.FuncDecl) bool {
+	if fn.Recv != nil || !strings.HasPrefix(fn.Name.Name, "Test") || fn.Name.Name == "TestMain" || len(fn.Name.Name) == 4 {
+		return false
+	}
+	params := fn.Type.Params.List
+	if len(params) != 1 || len(params[0].Names) > 1 {
+		return false
+	}
+	ptr, ok := params[0].Type.(*ast.StarExpr)
+	if !ok {
+		return false
+	}
+	typ, ok := ptr.X.(*ast.SelectorExpr)
+	if !ok {
+		return false
+	}
+	pkg, ok := typ.X.(*ast.Ident)
+	return ok && pkg.Name == "testing" && typ.Sel.Name == "T"
 }
 
 func execAllowedFiles() map[string]bool {
@@ -36,27 +94,6 @@ func execAllowedFiles() map[string]bool {
 		"core/gitops/smoke_test.go":             true,
 		"cmd/theora/console_browser_test.go":    true,
 	}
-}
-
-func checkTestLines(root string, ceilings map[string]int) error {
-	tests, _, err := MeasureTests(root)
-	if err != nil {
-		return err
-	}
-	var total, limit int
-	for _, count := range ceilings {
-		limit += count
-	}
-	for dir, count := range tests {
-		if count > ceilings[dir] {
-			return fmt.Errorf("%s: %d test token lines > %d", dir, count, ceilings[dir])
-		}
-		total += count
-	}
-	if total > limit {
-		return fmt.Errorf("total: %d test token lines > %d", total, limit)
-	}
-	return nil
 }
 
 func checkExecFiles(root string, allowed map[string]bool) error {
