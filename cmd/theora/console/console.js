@@ -1388,14 +1388,14 @@ function roleChanged(name,index) {
  if(!state.dragging){syncRoleCards();fillModelChoices();}
  autosave(kind);
 }
-function syncRoleCards(accepted=false,saved='') {
- const roles=accepted?state.settings.roles:readRoles();
+function syncRoleCards(before=null,saved='') {
+ const roles=before?state.settings.roles:readRoles();
  for(const card of document.querySelectorAll('.role')) {
   const name=card.dataset.role, parent=state.settings.roles_inherited?.[name];
-  if(accepted&&!state.saveDrafts.has('role:'+name))card.dataset.edited='false';
+  if(before&&!state.saveDrafts.has('role:'+name))card.dataset.edited='false';
   const follows=parent && card.dataset.edited!=='true';
   card.querySelector('.role-inherited').textContent=follows?V.roleName(parent)+' 설정을 따름':'';
-  if((follows||accepted)&&name!==saved&&!state.saveDrafts.has('role:'+name)){
+  if((before?JSON.stringify(before[name])!==JSON.stringify(roles[name]):follows)&&name!==saved&&!state.saveDrafts.has('role:'+name)){
    card.dataset.off=String(V.offRoles.includes(name)&&!roles[name].length);
    card.querySelector('.role-entries').innerHTML=(roles[name].length?roles[name]:[{provider:'',model:'',effort:'high'}]).map((r,i)=>V.roleEntry(name,r,i,roles[name].length,state.settings.models,state.quotas,state.settings.models_shown,V.configuredModels(roles))).join('');
    bindRoleEntries(card);
@@ -2024,6 +2024,7 @@ async function sendSettings() {
   const path=kind.startsWith('role:')?'/settings/roles':kind==='judge'?'/judge/enabled':kind.startsWith('credits:')?'/provider/credits':'/settings/'+kind;
   const result=await post(path,['retro','models'].includes(kind)?{revision:state.settings.revision,...payload}:payload);
   if(result.status===200) {
+   const beforeRoles=state.settings.roles;
    if(result.revision)state.settings.revision=result.revision;
    if(kind==='models')state.settings.savedModels=Object.fromEntries(['codex','claude','xai'].map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
    if(kind==='models')for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
@@ -2032,10 +2033,11 @@ async function sendSettings() {
    if(result.revision&&payload.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
    if(kind.startsWith('role:')) {
     if(newer&&newer!==payload&&JSON.stringify(newer.before)===JSON.stringify(payload.before))newer.before=payload.entries;
+    for(const [key,draft] of state.saveDrafts)if(key.startsWith('role:')&&key!==kind)draft.before=result.roles[draft.role];
     state.settings.roles=result.roles;state.settings.roles_inherited=result.roles_inherited;
    }
    if(state.saveDrafts.get(kind)===payload){state.saveDrafts.delete(kind);saveMark(kind,'saved');}
-   if(kind.startsWith('role:')){syncRoleCards(true,payload.role);fillModelChoices();paintSaveMarks();}
+   if(kind.startsWith('role:')){syncRoleCards(beforeRoles,payload.role);fillModelChoices();paintSaveMarks();}
    if(kind.startsWith('credits:'))accountQuotas();
    if(kind==='retro')updateRetroStatus((await get('/api/settings')).retro);
   } else if(result.status===409) {

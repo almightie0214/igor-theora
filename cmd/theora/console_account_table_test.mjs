@@ -227,7 +227,7 @@ for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for
 
 // Shared scripted API and clock: all edits go through shipped event handlers.
 run(`
- const settingsFetch=fetch, settingsPosts=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
+ const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
  const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
@@ -255,7 +255,7 @@ run(`
      }
     }
    }
-   settingsServer.revision='r'+(++settingsRevision);
+   settingsReplies.push(status);settingsServer.revision='r'+(++settingsRevision);
    return {ok:status===200,status,text:async()=>JSON.stringify(status===200?{revision:settingsServer.revision,roles:settingsServer.roles,roles_inherited:settingsServer.roles_inherited}:{error:url.pathname==='/settings/roles'?'roles.implementer[0]: invalid model':'test refusal'})};
   }
   if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
@@ -266,7 +266,7 @@ run(`
  state.settings=null;state.models=null;state.modelsRequested=false;
 `);
 const sent=()=>JSON.parse(run('JSON.stringify(settingsPosts)'));
-const clearSent=()=>run('settingsPosts.length=0');
+const clearSent=()=>run('settingsPosts.length=0;settingsReplies.length=0');
 const save=async()=>{await run('leaveSettings()');await flush();};
 const advance=async(ms=500)=>{run(`settingsTick+=${ms}`);for(const [id,timer] of [...run('settingsTimers')])if(timer.at<=run('settingsTick')){run('settingsTimers').delete(id);timer.fn();}await flush();};
 const role=name=>document.querySelector(`[data-role="${name}"]`), entries=name=>role(name).querySelectorAll('.role-entry');
@@ -404,6 +404,40 @@ for(const name of ['curator','retro']){
  pick(entries(name)[0],'codex:sol');await save();role(name).querySelector('[data-action="role-add"]').click();pick(entries(name).at(-1),'codex:extra');await save();
  pick(entries(name)[0],'');await save();assert.equal(role(name).dataset.off,'true');assert.deepEqual(sent().at(-1).body.entries,[]);assert.equal(entries(name).length,1);
 }
+// Unrelated controls without a change event must survive an in-flight role save.
+for(const mode of ['tokens','menu','slider']){
+ run(`settingsServer.roles_inherited={maestro:'implementer',briefer:'maestro'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
+  for(const name of ['implementer','reviewer','maestro','briefer'])settingsServer.roles[name]=[{...target('codex','sol'),context_tokens:100}];settingsServer.roles.curator=[];settingsServer.roles.retro=[];`);
+ await run('refresh(true)');clearSent();run('settingsHold=true');
+ const parentRange=first().querySelector('[name="effort"]');parentRange.value=0;parentRange.oninput();parentRange.onchange();await advance();
+ const untouched=entries('reviewer')[0],field=untouched.querySelector('[name="context_tokens"]'),slider=untouched.querySelector('[name="effort"]'),modelMenu=untouched.querySelector('.model-menu');
+ if(mode==='tokens'){field.focus();field.value='765432';dispatch('input',{target:field});}
+ if(mode==='menu')untouched.querySelector('.model-name').click();
+ if(mode==='slider'){slider.focus();slider.value=0;slider.oninput();}
+ const focused=document.activeElement;assert.equal(run('state.saveDrafts.has("role:reviewer")'),false);
+ run('settingsHold=false;settingsRelease()');await flush();
+ assert.ok(entries('reviewer')[0]===untouched,'unrelated role row replaced during '+mode);assert.ok(mode==='menu'?untouched.contains(document.activeElement)&&document.activeElement.dataset.pick===focused.dataset.pick:document.activeElement===focused,'focus lost during '+mode);
+ if(mode==='tokens'){assert.equal(field.value,'765432');field.onchange();}
+ if(mode==='menu'){assert.equal(modelMenu.hidden,false);pick(untouched,'claude:a');}
+ if(mode==='slider'){assert.equal(slider.dataset.current,'low');slider.onchange();}
+ await save();assert.equal(sent().length,2);assert.equal(sent()[1].body.role,'reviewer');assert.deepEqual(Array.from(run('settingsReplies')),[200,200]);
+ if(mode==='tokens')assert.equal(sent()[1].body.entries[0].context_tokens,765432);
+ if(mode==='slider')assert.equal(sent()[1].body.entries[0].effort,'low');
+}
+// A parent accepted in this queue updates an inherited child's queued comparison baseline.
+for(const [parent,child,partial] of [['implementer','maestro',false],['implementer','briefer',false],['maestro','briefer',false],['implementer','maestro',true],['maestro','curator',true],['maestro','retro',true]])for(const inFlight of [false,true]){
+ run(`settingsServer.roles_inherited={maestro:'implementer',briefer:'maestro'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
+  for(const name of ['implementer','reviewer','maestro','briefer','curator','retro'])settingsServer.roles[name]=[target('codex','sol')];settingsReads.length=0;`);
+ if(partial)run(`delete settingsServer.roles_inherited.${child};settingsObjects.${child}={};`);
+ await run('refresh(true)');clearSent();run('settingsReads.length=0;settingsHold='+inFlight);
+ const parentRange=entries(parent)[0].querySelector('[name="effort"]');parentRange.value=0;parentRange.oninput();parentRange.onchange();
+ if(inFlight)await advance();
+ const childRange=entries(child)[0].querySelector('[name="effort"]');childRange.value=4;childRange.oninput();childRange.onchange();
+ if(inFlight){await advance();run('settingsHold=false;settingsRelease()');await flush();}
+ await save();assert.equal(sent().length,2,parent+' -> '+child);assert.deepEqual(Array.from(run('settingsReplies')),[200,200]);assert.equal(sent()[1].body.role,child);assert.deepEqual(sent()[1].body.before,sent()[0].body.entries);
+ assert.equal(run(`settingsServer.roles.${child}[0].effort`),'max');assert.equal(entries(child)[0].querySelector('[name="effort"]').dataset.current,'max');assert.equal(run('state.saveDrafts.size'),0);assert.equal(run('settingsReads.length'),0);
+}
+console.log('PASS role save overlap: untouched field focus/text, open model menu and active slider survive; full/partial inherited child drafts follow accepted parent baselines before dispatch and in flight');
 // Server-resolved partial object inheritance updates every baseline, without replacing a pending role's controls.
 run(`settingsServer.roles_inherited={briefer:'maestro'};settingsObjects.maestro={};settingsObjects.curator={effort:'high'};settingsObjects.retro={};
  settingsServer.roles.implementer=[target('codex','sol')];for(const name of ['maestro','briefer','curator','retro'])settingsServer.roles[name]=[target('codex','sol')];`);
