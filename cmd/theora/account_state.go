@@ -13,10 +13,6 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-// Matches agent.CheckpointInstructions at the request boundary; cmd cannot
-// import agent in production. TestReasoningOwner checks the protocol text.
-const checkpointInstructions = "제거되는 기록에서 다음 필드의 증분만 JSON으로 적어라: `decisions`(내린 결정과 거절한 선택), `open_findings`(아직 안 고친 gate 실패·finding), `blockers`, `remaining_work`, `notes`(파일·심볼 경로 등 다시 찾기 어려운 사실). 바꾼 파일과 실행 결과는 적지 말라 (런타임이 만든다). 갱신 없는 필드는 null, 비우려면 빈 배열"
-
 type accountsState struct {
 	Accounts  map[string]accountState `json:"accounts"`
 	CacheKeys map[string]accountCache `json:"cache_keys"`
@@ -136,7 +132,8 @@ func (p *fileProvider) accountRequest(account string, req codex.Request) codex.R
 	cache, found := p.state.CacheKeys[key]
 	oldFormat := cache.Accounts == nil
 	cache = accountCacheFromRecord(cache)
-	if req.Instructions != checkpointInstructions {
+	// A compaction delta fills OutputSchema, the same rule as agent.CheckpointRequest.
+	if len(req.OutputSchema) == 0 {
 		previous, known := cache.Accounts[req.Provider]
 		changed := (known && previous != account) || (!known && requestHasReasoning(req.Items, req.Provider))
 		if changed && !slices.Contains(cache.SwitchedProviders, req.Provider) {

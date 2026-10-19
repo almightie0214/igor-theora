@@ -161,7 +161,7 @@ func designResponseTarget(events []store.Event) codex.TargetAccount {
 	index, delta := 0, false
 	for _, event := range events {
 		if event.Kind == agent.ModelRequest {
-			delta = requests[index].Instructions == agent.CheckpointInstructions
+			delta = agent.CheckpointRequest(requests[index])
 			index++
 		}
 		if event.Kind == agent.ModelResponse && !delta {

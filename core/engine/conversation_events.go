@@ -33,7 +33,7 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			return nil, false, fmt.Errorf("parse %s event %d: invalid JSON", event.Kind, event.Seq)
 		}
 		if event.Kind == agent.ModelRequest {
-			delta = requests[requestIndex].Instructions == agent.CheckpointInstructions
+			delta = agent.CheckpointRequest(requests[requestIndex])
 			if !delta {
 				items = requests[requestIndex].Items
 				requestItems = items
