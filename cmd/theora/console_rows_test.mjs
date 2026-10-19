@@ -312,7 +312,10 @@ const inputPanel=designRoot.querySelector('.design-input'),status=control('desig
 assert.deepEqual(elements(inputPanel).map(n=>n.id||n.className),['design-delivery-tools','design-files','design-compose','design-tools','design-model-note','design-error']);
 assert.deepEqual(elements(status).map(n=>n.id),['design-delivery-note','design-edit-cancel','design-stop']);
 assert.deepEqual(elements(designRoot.querySelector('.design-compose')).map(n=>n.id),['design-attach','design-text','design-send']);
-assert.equal(control('design-attach').textContent,'+');
+assert.ok(control('design-attach').querySelector('svg[data-icon="plus"]'));
+assert.doesNotMatch(control('design-attach').textContent,/\+/);
+assert.equal(control('design-attach').getAttribute('aria-label'),'파일 첨부');
+assert.equal(control('design-text').getAttribute('rows'),'1');
 assert.deepEqual(elements(control('design-tools')).map(n=>n.id||n.className),['design-file-input','design-timing','design-model-tools','design-model-menu']);
 assert.deepEqual(elements(designRoot.querySelector('.design-model-tools')).map(n=>n.id||n.className),['design-fast','design-model','design-effort','design-reasoning effort-control']);
 assert.equal(elements(designRoot.querySelector('.design-reasoning'))[0].textContent,'추론');
@@ -358,4 +361,4 @@ assert.equal(control('design-send').hidden,true);assert.equal(control('design-st
 detail.chat.queue_paused=true;await drawChoices();assert.match(control('design-delivery-note').textContent,/대기열 자동 전송 정지/);assert.equal(control('design-delivery-note').parentElement.hidden,false);
 detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.match(control('design-delivery-note').textContent,/결정 카드에 먼저 답하세요/);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
-console.log('PASS composer: status/files/box/settings order, model-only chip and Fast description, bubble time, one Theora per answer; empty/whitespace/attachment/retry Send, sole Stop POST and disabled cleanup, running-only modes, idle/paused/choice status');
+console.log('PASS composer: plus SVG without text +, attachment label, one-row textarea; status/files/box/settings order, model-only chip and Fast description, bubble time, one Theora per answer; empty/whitespace/attachment/retry Send, sole Stop POST and disabled cleanup, running-only modes, idle/paused/choice status');
