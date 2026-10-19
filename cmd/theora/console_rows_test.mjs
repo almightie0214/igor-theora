@@ -105,7 +105,7 @@ const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toSt
 const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',effort:'high',service_tier:'priority',context_tokens:200}},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'earlier',effort:'low',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
 const five=['low','medium','high','xhigh','max'];
 const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
-const designReads=[],modelPosts=[],choicePosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},choiceReload=()=>{};
+const designReads=[],modelPosts=[],choicePosts=[],composerPosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
 const api=D.create(async path=>{
  designReads.push(path);
  if(path==='/api/design')return {chats:[detail.chat]};
@@ -115,21 +115,21 @@ const api=D.create(async path=>{
  if(path==='/api/settings/models')assert.fail('chat queried live models');
  if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
  throw Error('unexpected design read '+path);
-},async(path,body)=>{if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));detail.chat.model=structuredClone(body.model);return {model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>choiceReload(),run('drawLogRun'));
+},async(path,body)=>{if(['/design/stop','/design/send'].includes(path)){composerPosts.push({path,body:structuredClone(body)});return await composerReply;}if(path==='/design/choice/answer'){choicePosts.push(structuredClone(body));return await choiceReply;}assert.equal(path,'/design/model');assert.equal(body.chat,7);modelPosts.push(structuredClone(body));detail.chat.model=structuredClone(body.model);return {model:detail.chat.model};},()=>{},error=>assert.fail(error.message),()=>choiceReload(),run('drawLogRun'));
 await move('/design/7');
 await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathname==='/design/7');await flush();
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
 const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
 assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
-assert.match(modelButton.textContent,/outside/); // Current out-of-list value remains visible.
+assert.equal(modelButton.textContent,'outside');assert.equal(modelButton.title,'codex / outside'); // Current out-of-list value remains visible.
 assert.equal(modelButton.designModel.service_tier,'priority');assert.equal(globalThis.document.getElementById('design-fast').hidden,true);
 designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value==='claude:unknown-cap').onclick();
 assert.equal(modelButton.designModel.effort,'high','unconfirmed capabilities cleared the chosen effort');
 assert.match(globalThis.document.getElementById('design-effort-note').textContent,/지원 미확인/);
 const control=id=>globalThis.document.getElementById(id);
-const pickDesign=async value=>{control('design-model').onclick();designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value===value).onclick();await flush();};
-const fastShown=shown=>{assert.equal(control('design-fast-state'),null);assert.equal(control('design-model').querySelector('[data-icon=down]'),null);for(const id of ['design-fast','design-fast-note'])assert.equal(control(id).hidden,!shown,id);};
+const pickDesign=async value=>{control('design-model').onclick();const option=designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value===value);assert.equal(option.textContent,value.replace(':',' / '));option.onclick();await flush();assert.equal(control('design-model').textContent,value.slice(value.indexOf(':')+1));assert.equal(control('design-model').title,value.replace(':',' / '));};
+const fastShown=shown=>{assert.equal(control('design-fast-state'),null);assert.equal(control('design-model').querySelector('[data-icon=down]'),null);const button=control('design-fast');assert.equal(button.hidden,!shown);const note=control(button.getAttribute('aria-describedby'));assert.equal(note.hidden,true,'Fast description must not occupy a visible line');if(shown){assert.equal(button.title,'Fast: 추가 사용량이 생길 수 있습니다.');assert.match(note.textContent,/Fast: 추가 사용량/);}};
 const pressFast=async()=>{const button=control('design-fast'),before=button.getAttribute('aria-pressed');button.onclick();await flush();assert.equal(button.getAttribute('aria-pressed'),String(before!=='true'));assert.equal(modelPosts.at(-1).model.service_tier,before==='true'?'default':'priority');};
 fastShown(false);assert.equal(control('design-effort-ticks').children.length,1);
 await pickDesign('claude:opus');
@@ -295,3 +295,67 @@ assert.equal(convergedCard.querySelectorAll('input,textarea,button').length,0);
 assert.equal(convergedCard.querySelector('[data-user]').textContent,'✓ 다른 곳의 답');
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS design choices: source-linked literal answer and bubble label, inactive card, free-input visibility and draft across refresh, busy/retry intent, 409 convergence');
+
+// Composer states use the real controller: sending never doubles as stopping.
+globalThis.location.pathname='/design/7';
+detail.chat.pending_choice=0;detail.chat.pending=true;
+detail.turns=[
+ {id:80,text:'긴 사용자 글 '.repeat(100),answer:'첫 답',delivery:'done',created_at:'2026-10-17T00:00:00Z'},
+ {id:81,text:'다음 글',answer:'둘째 답',delivery:'done'},
+ {id:82,text:'대기 글',delivery:'queued'},
+ {id:83,text:'취소한 글',delivery:'cancelled'},
+ {id:84,text:'진행 글',delivery:'running'}
+];
+choiceReload=drawChoices;await drawChoices();
+const elements=node=>node.children.filter(n=>n.tagName!=='#text');
+const inputPanel=designRoot.querySelector('.design-input'),status=control('design-delivery-note').parentElement;
+assert.deepEqual(elements(inputPanel).map(n=>n.id||n.className),['design-delivery-tools','design-files','design-compose','design-tools','design-model-note','design-error']);
+assert.deepEqual(elements(status).map(n=>n.id),['design-delivery-note','design-edit-cancel','design-stop']);
+assert.deepEqual(elements(designRoot.querySelector('.design-compose')).map(n=>n.id),['design-attach','design-text','design-send']);
+assert.equal(control('design-attach').textContent,'+');
+assert.deepEqual(elements(control('design-tools')).map(n=>n.id||n.className),['design-file-input','design-timing','design-model-tools','design-model-menu']);
+assert.deepEqual(elements(designRoot.querySelector('.design-model-tools')).map(n=>n.id||n.className),['design-fast','design-model','design-effort','design-reasoning effort-control']);
+assert.equal(elements(designRoot.querySelector('.design-reasoning'))[0].textContent,'추론');
+const userRow=designRoot.querySelector('[data-message="80:user"]'),queue=userRow.querySelector('.design-queue');
+assert.equal(userRow.querySelector('.design-user-row').querySelector('time'),null);
+assert.equal(queue.children[0].tagName,'time');assert.match(queue.children[0].textContent,/^\d\d:\d\d$/);
+assert.ok(userRow.children.indexOf(queue)>userRow.children.indexOf(userRow.querySelector('.design-user-row')));
+for(const id of [80,81]){const answer=designRoot.querySelector(`[data-message="${id}:answer"]`);assert.equal(elements(answer)[0].textContent,'Theora');assert.equal(answer.querySelectorAll('.design-answer-heading').length,1);}
+for(const id of [82,83,84])assert.equal(designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.design-answer-heading'),null);
+assert.equal(status.hidden,false);assert.equal(control('design-delivery-note').textContent,'응답 중');
+assert.equal(status.querySelector('time'),null);assert.equal(control('design-edit-cancel').hidden,true);
+assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);assert.equal(control('design-stop').textContent,'중지');
+assert.equal(designRoot.querySelectorAll('#design-stop').length,1);assert.equal(control('design-timing').hidden,false);
+control('design-send').onclick();await flush();assert.deepEqual(composerPosts,[],'even a direct empty Send invocation must not stop');
+control('design-steer-mode').onclick();assert.equal(control('design-steer-mode').getAttribute('aria-pressed'),'true');assert.match(control('design-delivery-note').textContent,/현재 단계가 끝나면 반영/);
+control('design-queue-mode').onclick();assert.equal(control('design-queue-mode').getAttribute('aria-pressed'),'true');
+const input=control('design-text');
+await designRoot.querySelector('[data-queue="82"]').querySelector('[data-queue-action="edit"]').onclick();
+assert.match(control('design-delivery-note').textContent,/대기 메시지 수정 중/);assert.equal(control('design-edit-cancel').hidden,false);
+control('design-edit-cancel').onclick();assert.equal(input.value,'대기 글');assert.equal(control('design-edit-cancel').hidden,true);
+input.value='   ';input.oninput();assert.equal(control('design-send').hidden,true);
+const file=new Blob(['첨부'],{type:'text/plain'});file.name='note.txt';
+control('design-file-input').onchange({target:{files:[file],value:''}});await flush();
+assert.match(control('design-files').textContent,/note.txt/);assert.equal(control('design-send').hidden,false,'attachment-only send');
+control('design-files').querySelector('[data-remove-file]').onclick();assert.equal(control('design-send').hidden,true);
+input.value='추가 지시';input.oninput();assert.equal(control('design-send').hidden,false);assert.equal(control('design-send').getAttribute('aria-label'),'보내기 (Ctrl+Enter)');
+await control('design-send').onclick();await flush();assert.equal(composerPosts.at(-1).path,'/design/send');assert.equal(composerPosts.at(-1).body.mode,'queue');
+input.value='';input.oninput();assert.equal(control('design-send').hidden,false,'uncertain send remains available without draft');
+await control('design-send').onclick();await flush();assert.deepEqual(composerPosts.at(-1),composerPosts.at(-2),'retry must keep its send intent');
+let finishStop;composerReply=new Promise(resolve=>finishStop=resolve);
+const stopping=control('design-stop').onclick();await flush();
+assert.deepEqual(composerPosts.at(-1),{path:'/design/stop',body:{chat:7,turn:84}});
+assert.equal(control('design-stop').disabled,true);assert.equal(control('design-stop').textContent,'생성 정리 중');
+assert.equal(control('design-send').getAttribute('aria-label'),'보내기 (Ctrl+Enter)');assert.equal(control('design-send').disabled,true);
+const stopCount=composerPosts.length;await control('design-send').onclick();assert.equal(composerPosts.length,stopCount,'Send while stopping must not issue another stop');
+detail.turns.at(-1).error='사용자 정지';detail.chat.pending=false;detail.chat.stopping=true;
+finishStop({status:200});await stopping;await flush();
+assert.equal(control('design-stop').disabled,true);assert.equal(control('design-stop').textContent,'생성 정리 중');assert.equal(control('design-timing').hidden,true);
+// Start a fresh idle editor to clear the deliberate uncertain-send fixture.
+globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
+globalThis.location.pathname='/design/7';detail.chat.stopping=false;await drawChoices();
+assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,true);assert.equal(control('design-timing').hidden,true);assert.equal(control('design-delivery-note').parentElement.hidden,true);
+detail.chat.queue_paused=true;await drawChoices();assert.match(control('design-delivery-note').textContent,/대기열 자동 전송 정지/);assert.equal(control('design-delivery-note').parentElement.hidden,false);
+detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.match(control('design-delivery-note').textContent,/결정 카드에 먼저 답하세요/);
+globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
+console.log('PASS composer: status/files/box/settings order, model-only chip and Fast description, bubble time, one Theora per answer; empty/whitespace/attachment/retry Send, sole Stop POST and disabled cleanup, running-only modes, idle/paused/choice status');
