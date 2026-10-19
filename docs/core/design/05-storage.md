@@ -1,6 +1,6 @@
 ## 5. 저장소 (SQLite)
 
-파일은 `<project>/.theora/data/core.sqlite3`다. `core/store`가 schema·질의·쓰기 transaction을 소유한다. 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`을 적용하고 연결 수는 하나(`SetMaxOpenConns(1)`)로 둔다. WAL은 다른 프로세스의 조회와 쓰기를 함께 허용하고, 단일 연결은 연결별 pragma와 transaction 경계를 일정하게 한다. 시각은 RFC3339 UTC 문자열이다.
+파일은 `<project>/.theora/data/core.sqlite3`다. `core/store`가 schema·질의·쓰기 transaction을 소유한다. 연결마다 `journal_mode=WAL; foreign_keys=ON; busy_timeout=5000`을 적용하고 연결 수는 하나(`SetMaxOpenConns(1)`)로 둔다. WAL은 다른 프로세스의 조회와 쓰기를 함께 허용하고, 단일 연결은 연결별 pragma와 transaction 경계를 일정하게 한다. 시각은 RFC3339 UTC 문자열이다. 쓰기 Store의 조회도 그 연결을 쥐므로 그동안 다른 쓰기가 기다린다. 그래서 쓰기 Store의 조회는 events를 행마다 다시 훑는 상관 조회를 두지 않고 후보를 먼저 거른다.
 
 `Open`은 디렉터리·DB를 만들고 `core/store/schema.sql`을 멱등 적용한다. 기본 표 정의는 다음과 같다. `tasks.brief` 등 open이 더하는 열·인덱스·트리거는 뒤의 예외 표에 함께 적는다.
 

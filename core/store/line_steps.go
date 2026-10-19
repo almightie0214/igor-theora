@@ -26,19 +26,18 @@ type LineStep struct {
 }
 
 func (s *Store) UnpublishedLineMeasures(ctx context.Context) ([]LineMeasure, error) {
-	rows, err := s.db.QueryContext(ctx, `WITH validations AS (
+	rows, err := s.db.QueryContext(ctx, `WITH validations AS MATERIALIZED (
  SELECT e.seq, json_extract(e.payload,'$.merge_validated.commit') AS commit_id,
  json_extract(e.payload,'$.merge_validated.measure') AS measure, r.goal_id,r.task_id
  FROM events e JOIN runs r ON r.id=e.run_id JOIN tasks t ON t.goal_id=r.goal_id AND t.id=r.task_id
- WHERE e.kind='note' AND json_valid(e.payload) AND t.status!='done'
- AND json_extract(e.payload,'$.merge_validated.measure') IS NOT NULL
- AND NOT EXISTS (SELECT 1 FROM events n WHERE n.kind='note' AND json_valid(n.payload)
- AND json_extract(n.payload,'$.line_step.commit')=json_extract(e.payload,'$.merge_validated.commit')
- AND EXISTS (SELECT 1 FROM json_each(n.payload,'$.line_step.keys')))
- AND NOT EXISTS (SELECT 1 FROM events n WHERE n.kind='note' AND json_valid(n.payload)
- AND json_extract(n.payload,'$.line_step.validation_seq')=e.seq
- AND NOT EXISTS (SELECT 1 FROM json_each(n.payload,'$.line_step.keys'))))
- SELECT MIN(seq),commit_id,measure,goal_id,task_id FROM validations GROUP BY commit_id ORDER BY MIN(seq)`)
+ WHERE e.kind='note' AND json_valid(e.payload) AND t.status!='done' AND json_extract(e.payload,'$.merge_validated.measure') IS NOT NULL),
+ steps AS MATERIALIZED (SELECT json_extract(payload,'$.line_step.commit') AS commit_id,
+ json_extract(payload,'$.line_step.validation_seq') AS validation_seq,
+ EXISTS (SELECT 1 FROM json_each(payload,'$.line_step.keys')) AS keyed
+ FROM events WHERE kind='note' AND json_valid(payload) AND json_extract(payload,'$.line_step') IS NOT NULL)
+ SELECT MIN(v.seq),v.commit_id,v.measure,v.goal_id,v.task_id FROM validations v
+ WHERE NOT EXISTS (SELECT 1 FROM steps s WHERE s.keyed AND s.commit_id=v.commit_id)
+ AND NOT EXISTS (SELECT 1 FROM steps s WHERE NOT s.keyed AND s.validation_seq=v.seq) GROUP BY v.commit_id ORDER BY MIN(v.seq)`)
 	if err != nil {
 		return nil, fmt.Errorf("query line measures: %w", err)
 	}
