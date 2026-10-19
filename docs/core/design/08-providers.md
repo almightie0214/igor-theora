@@ -108,7 +108,7 @@ failed 중 `context_length_exceeded`는 전환하지 않고, 사용량 code 세 
 
 한 Complete에서 거부 등은 계정 단위, 사용량은 (계정, 모델) 단위로 중복 시도를 막는다. 남은 대상이 없고 사용량/소진으로 막힌 대상이 하나라도 있으면 `Response{Tried}`와 `ErrAccountExhausted`다. Until은 대상별 막힘 시각 중 가장 이른 아는 값이며 모르면 zero다. 거부뿐이면 이번 마지막 거부/failed를 반환하고 시도 자체가 없으면 첫 provider의 not logged in 거부다. 전환 전 SSE failed의 provider·model·account·ErrorCode·Usage는 Tried에 남기되 Items는 대화에 넣지 않는다. 마지막이 오류여도 Tried를 돌려준다. 사용량·예산 반영은 §7을 따른다.
 
-`theora run`은 implementer·reviewer·maestro·briefer·designer 각각 목록 provider 중 하나라도 Client를 만들 수 있으면 시작한다. 복원된 `ErrAccountExhausted`도 시작 검사에서는 통과다. 빠진 provider는 INFO `role provider unavailable at start`이며 curator·retro는 이 검사에 넣지 않는다.
+`theora run`은 implementer·reviewer·maestro·briefer 각각 목록 provider 중 하나라도 Client를 만들 수 있으면 시작한다. 복원된 `ErrAccountExhausted`도 시작 검사에서는 통과다. 빠진 provider는 INFO `role provider unavailable at start`이며 curator·retro는 이 검사에 넣지 않는다.
 
 **reasoning과 계정 기록.** 전송할 Items 사본에는 대상 provider가 만든 reasoning만 남긴다. Raw.type이 thinking/redacted_thinking이면 Claude, reasoning 중 id가 `rs_`+8-4-4-4-12 소문자 hex UUID면 xAI, 나머지 reasoning은 Codex다. 판정 불가 reasoning은 뺀다. 비-reasoning Items와 agent 대화·events는 바꾸지 않는다. provider 왕복·같은 provider의 모델 변경만으로 자기 reasoning을 지우지 않아 앞 모델의 prefix cache를 다시 쓸 수 있다.
 
@@ -152,7 +152,7 @@ CreditState는 필드가 실제 있으면 갱신하고 없으면 남긴다. Clau
 
 fileProvider가 전환할 대상을 다 살핀 뒤 engine의 observedProvider가 결과를 본다. completed는 backoff를 지우고 unavailable은 전역 admission backoff를 늘린다. 거부 또는 context_length_exceeded가 아닌 failed 응답은 전역 인증 대기다. context 초과는 agent의 budget_exhausted이지 인증 대기가 아니며 모델 미지원·크레딧·사용량은 unavailable 계열로 구분한다. 인증 대기는 새 attempt를 열어 같은 거부를 반복하지 않기 위한 것이다. 실패 뒤 같은 작업의 재진입·타이머·wake 규칙은 [§4.4](04-execution.md), 프로세스는 [§15](15-engine.md)을 따른다.
 
-대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 해제 신호가 아니다. 역할 설정만 바꾸는 것은 인증 대기를 풀지 않는다. stage design은 designer, design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격 변경으로 풀린다.
+대기는 거부한 역할 목록의 provider 자격 파일(기본과 n ≥ 2 번호 파일)의 mtime 최댓값을 본다. 로그인·계정 추가 뒤 wake로 자격 변경을 다시 검사해 풀며 목록 밖 provider·표시 파일·로그인 임시 파일은 해제 신호가 아니다. 역할 설정만 바꾸는 것은 인증 대기를 풀지 않는다. stage design과 assistant는 입력 모델 snapshot의 provider 자격 변경으로 풀린다. design_review는 reviewer, maestro는 maestro 역할 목록 provider의 자격 변경으로 풀린다.
 
 ctx가 취소되지 않은 provider 오류는 상태 코드·scrub한 본문을 포함한 `provider_error` note로 run에 남긴다. 최종 응답의 provider·model·account와 전환 전 Tried를 구분해 기록하며, 사건 기록·사용량·예산의 정본은 §7이다.
 

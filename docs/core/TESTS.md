@@ -77,6 +77,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- DesignInputSnapshot — 설계 입력은 유효한 모델 snapshot 없이 provider를 호출하지 않고 선택 모델과 인증 대기를 snapshot에 묶으며 설계 대화 계약은 유지한다. — DESIGN §8.6·§20.2
 - DesignQuota — 사용량 한도는 입력 종류와 무관하게 입력을 종료하고 다음 요청은 실패 run 대신 앞선 답의 대화를 잇는다. — DESIGN §20.3·§20.4
 - DesignReviseModel — 모델 없는 방의 자동 revise도 reviewer 첫 항목을 대체 없이 snapshot하고 방 선택과 함께 기록하며 창은 보일 모델의 저장 능력만 참조한다. — DESIGN §20.2·§20.6
 - AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.10·§20.3

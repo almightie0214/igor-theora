@@ -19,13 +19,13 @@
 
 일반 설정은 이 파일 하나에서 읽는다. 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load`는 읽은 바이트를 `Parse`로 해석하고 기본값을 채운 뒤 검증한다. JSON object 하나만 받으며 null·모르는 키는 설정 오류(exit 2)다. engine의 주기 tick 설정은 없고 `limits.tick_interval`도 모르는 키다. 실행을 주기 설정과 결합하지 않기 위한 경계다.
 
-`theora project add`는 기본 설정을 쓴다. 기본 designer는 Maestro와 같은 값으로 명시하며 위 파싱용 예시는 designer를 생략해 로드 때 Maestro 목록을 물려받는다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
+`theora project add`는 기본 설정을 쓴다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
 `project.path` 기본은 project add의 대상 경로이며 로드 시 생략하면 설정 파일 위치에서 구한 프로젝트 루트다. path·role_contracts는 절대 경로, branch는 비어 있지 않아야 한다. `project.role_contracts` 기본은 빌드 소스 Theora checkout의 `roles/`이고 소스 절대 경로를 제거한 빌드는 프로젝트의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 경로가 없는 빌드에서는 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없으면 설정 안내로 실패한다. 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
-**받지 않는 키.** 최상위 `gate`는 오류이고 gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). `project.release_branch`, `limits.land_gate`, `limits.dirty_poll_interval`, `limits.dirty_wait_limit`, `limits.max_input_chars`도 값과 무관하게 오류다. 입력 창은 roles의 context_tokens로 지정한다. `roles.babysitter`는 값을 해석하지 않고 무시하며 WARN을 남긴다. SaveRoles는 이 키를 쓰지 않는다.
+**받지 않는 키.** 최상위 `gate`는 오류이고 gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). `project.release_branch`, `limits.land_gate`, `limits.dirty_poll_interval`, `limits.dirty_wait_limit`, `limits.max_input_chars`도 값과 무관하게 오류다. 입력 창은 roles의 context_tokens로 지정한다. `roles.designer`는 다른 모르는 키처럼 거부한다. 설계·비서 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다. `roles.babysitter`는 값을 해석하지 않고 무시하며 WARN을 남긴다. SaveRoles는 이 키를 쓰지 않는다.
 
 근거 구현: [로드·기본값·검증](../../../core/config/config.go), [키 검사·창](../../../core/config/context.go), [프로젝트 등록](../../../cmd/theora/project.go).
 
@@ -33,7 +33,7 @@
 
 `roles.<role>`은 object(길이 1) 또는 비어 있지 않은 배열이다. 배열 순서가 요청 우선순위다. 각 배열 항목에는 provider·model·effort를 직접 쓰며 상속하지 않는다. provider는 codex·claude·xai만 허용한다. 빈 배열·빈 필수 값·같은 (provider,model) 중복은 오류다. 모델/effort 값의 실제 수용 여부와 계정·모델 전환은 [§8](08-providers.md)을 따른다.
 
-상속은 Maestro ← Implementer, Briefer·Designer ← Maestro다. 키가 없으면 부모 목록 전체, object면 부모 첫 항목의 빠진 키만 받아 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 자기 기본값을 쓴다. 선택 Curator·Retro는 키 없음이면 끄고, object는 Maestro 첫 항목에서 키별 상속, 배열은 상속 없이 받는다. 역할의 책임은 [§12](12-roles.md)을 따른다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다.
+상속은 Maestro ← Implementer, Briefer ← Maestro다. 키가 없으면 부모 목록 전체, object면 부모 첫 항목의 빠진 키만 받아 길이 1, 배열이면 상속 없음이다. reviewer는 implementer를 상속하지 않고 자기 기본값을 쓴다. 선택 Curator·Retro는 키 없음이면 끄고, object는 Maestro 첫 항목에서 키별 상속, 배열은 상속 없이 받는다. 역할의 책임은 [§12](12-roles.md)을 따른다. curator가 없으면 로컬 digest를 갱신하는 curate run을 열지 않을 뿐 짝 기록과 교훈 주입은 계속한다.
 
 `service_tier`는 선택 문자열(기본 빈 값)이다. 빈 값·`default`는 Fast 끔으로 모든 provider에 허용하고 요청 키를 생략한다. 그 밖은 Codex 역할에만 허용하고 값은 검증·변환하지 않고 전달한다(예: `priority`). object 상속에서 키 생략만 상속이며 명시적 빈 문자열·default는 상속 해제다. 로드는 빈 문자열을 default로 바꾸지 않는다.
 

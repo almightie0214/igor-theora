@@ -192,7 +192,7 @@ func newAssistantFixture(t *testing.T) (*fixture, int64) {
 }
 
 func queueAssistant(t *testing.T, f *fixture, chat int64, text string) store.DesignTurn {
-	d, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: text}, f.clock.Now())
+	d, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: text, Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -337,7 +337,6 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .role-grid{display:grid;grid-template-columns:1fr;max-width:560px;gap:0}
 .role-col{display:contents}
 .role-grid .role{margin:0;border-radius:0}
-.role-designer{order:4}
 .role-implementer{order:1}
 .role-reviewer{order:2}
 .role-maestro{order:3}
@@ -446,7 +445,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .usage-table{table-layout:fixed}
 .usage-table th:first-child{width:30%}
 @container (width >= 900px){.role-grid{display:flex;flex-direction:row;max-width:1136px;gap:16px;align-items:flex-start}.role-col{display:flex;flex-direction:column;gap:0;flex:1 1 0;min-width:0}.role-grid .role{margin:0}}
-@container (width < 900px){.role-col{display:contents}.role-implementer{order:1}.role-reviewer{order:2}.role-maestro{order:3}.role-designer{order:4}.role-briefer{order:5}.role-curator{order:6}.role-retro{order:7}}
+@container (width < 900px){.role-col{display:contents}.role-implementer{order:1}.role-reviewer{order:2}.role-maestro{order:3}.role-briefer{order:5}.role-curator{order:6}.role-retro{order:7}}
 .role-entry{transition:transform .12s}
 .drag-ghost{z-index:1000;opacity:.9;background:var(--bg-sub);padding:12px;border-radius:8px}
 .drag-placeholder{box-sizing:border-box;border:1px dashed var(--muted)}

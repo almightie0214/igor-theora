@@ -126,7 +126,7 @@ type Role struct {
 	Provider, Model, Effort, ServiceTier string
 	ContextTokens                        int
 }
-type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Designer, Curator, Retro Role }
+type Roles struct{ Implementer, Reviewer, Maestro, Briefer, Curator, Retro Role }
 
 type Limits struct {
 	SharedPaths                                 []string
@@ -265,7 +265,7 @@ type Engine struct {
 }
 
 func New(deps Deps) *Engine {
-	deps.Roles = fillDesigner(fillBriefer(deps.Roles))
+	deps.Roles = fillBriefer(deps.Roles)
 	if deps.Gate == nil {
 		deps.Gate = CommandGate{}
 	}

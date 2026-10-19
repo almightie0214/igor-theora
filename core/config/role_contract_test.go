@@ -20,13 +20,13 @@ func TestRoleConfiguration(t *testing.T) {
 			if len(entries) != 3 || entries[0].Provider != "xai" || entries[1].Provider != "codex" || entries[2].Provider != "claude" {
 				t.Fatal(entries)
 			}
-			if !reflect.DeepEqual(r.Maestro, r.Implementer) || !reflect.DeepEqual(r.Briefer, r.Maestro) || !reflect.DeepEqual(r.Designer, r.Maestro) || !rolesEqual(r.Curator, Role{}) {
+			if !reflect.DeepEqual(r.Maestro, r.Implementer) || !reflect.DeepEqual(r.Briefer, r.Maestro) || !rolesEqual(r.Curator, Role{}) {
 				t.Fatal(r)
 			}
 		}},
 		{"object overrides first parent", `"implementer":` + listJSON + `,"maestro":{"effort":"low"}`, func(t *testing.T, r Roles) {
 			want := Role{Provider: "xai", Model: "grok-4.7", Effort: "low"}
-			if !reflect.DeepEqual(r.Maestro, want) || !reflect.DeepEqual(r.Briefer, want) || !reflect.DeepEqual(r.Designer, want) {
+			if !reflect.DeepEqual(r.Maestro, want) || !reflect.DeepEqual(r.Briefer, want) {
 				t.Fatal(r)
 			}
 		}},
@@ -58,7 +58,7 @@ func TestRoleConfiguration(t *testing.T) {
 		})
 	}
 	for _, raw := range []string{
-		`"implementer":[]`, `"implementer":[{"model":"m","effort":"high"}]`,
+		`"designer":{}`, `"designer":[]`, `"designer":null`, `"implementer":[]`, `"implementer":[{"model":"m","effort":"high"}]`,
 		`"implementer":[{"provider":"codex","model":"","effort":"high"}]`,
 		`"implementer":[{"provider":"codex","model":"m"}]`,
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,

@@ -117,22 +117,25 @@ func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn, kind
 
 func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, packet string) (agent.Spec, error) {
 	spec := e.agentSpec(ctx, a, "designer")
-	if turn.Model != "" {
-		var model struct {
-			Provider, Model, Effort string
-			ContextTokens           int            `json:"context_tokens"`
-			ServiceTier             string         `json:"service_tier"`
-			Fallback                []codex.Target `json:"fallback"`
-		}
-		if err := json.Unmarshal([]byte(turn.Model), &model); err != nil {
-			return spec, fmt.Errorf("read design turn model: %w", err)
-		}
-		if model.Provider == "" || model.Model == "" || model.ContextTokens <= 0 {
-			return spec, errors.New("design turn model requires provider, model and positive context_tokens")
-		}
-		spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
-		spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
+	if turn.Model == "" {
+		return spec, errors.New("design turn model snapshot is required")
 	}
+	var model struct {
+		Provider, Model, Effort string
+		ContextTokens           int            `json:"context_tokens"`
+		ServiceTier             string         `json:"service_tier"`
+		Fallback                []codex.Target `json:"fallback"`
+	}
+	if err := json.Unmarshal([]byte(turn.Model), &model); err != nil {
+		return spec, fmt.Errorf("read design turn model: %w", err)
+	}
+	if model.Provider == "" || model.Model == "" || model.ContextTokens <= 0 {
+		return spec, errors.New("design turn model requires provider, model and positive context_tokens")
+	}
+	spec.ProviderName, spec.Model, spec.Effort = model.Provider, model.Model, model.Effort
+	spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
+	a.designModel = &Role{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}
+	spec.Provider = observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: a.runID, stage: a.stage, model: a.designModel}
 	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)
 	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
 	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
@@ -199,7 +202,7 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	}
 	if err != nil && failure(err) == graph.ProviderRejected {
 		e.providerMu.Lock()
-		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, a.stage, err)
+		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, a.stage, err, a.designModel)
 		e.providerMu.Unlock()
 	}
 	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(finalCtx, a, err, ""))
@@ -327,7 +330,7 @@ func (e *Engine) designContext(spec agent.Spec, result agent.Result) store.Desig
 	if err != nil {
 		e.deps.Logger.Warn("design context role windows unavailable", "error", err)
 	} else {
-		for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer, cfg.Roles.Designer, cfg.Roles.Curator, cfg.Roles.Retro} {
+		for _, role := range []config.Role{cfg.Roles.Implementer, cfg.Roles.Reviewer, cfg.Roles.Maestro, cfg.Roles.Briefer, cfg.Roles.Curator, cfg.Roles.Retro} {
 			for _, entry := range role.Entries() {
 				if entry.Provider == last.Provider && entry.Model == last.Model && entry.ContextTokens > 0 && (meta.ContextWindow == 0 || int64(entry.ContextTokens) < meta.ContextWindow) {
 					meta.ContextWindow = int64(entry.ContextTokens)

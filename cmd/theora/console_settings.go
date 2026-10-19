@@ -340,7 +340,7 @@ func (c *consoleControl) roleWindows(ctx context.Context, roles config.Roles) er
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	lists := consoleRoleLists(roles)
-	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro"} {
+	for _, name := range []string{"implementer", "reviewer", "maestro", "briefer", "curator", "retro"} {
 		for i, role := range lists[name] {
 			windows := consoleSavedCatalog(cfg.Models, role.Provider)
 			for model, window := range c.catalogByProvider[role.Provider] {

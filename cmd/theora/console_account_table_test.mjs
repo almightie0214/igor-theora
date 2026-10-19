@@ -231,7 +231,7 @@ run(`
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
  const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
- const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[target('codex','retired')],maestro:[target('codex','sol')],briefer:[target('codex','sol')],designer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro',designer:'maestro'}};
+ const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[target('codex','retired')],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
  const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true}],xai:[{id:'x',context_tokens:100,listed:true}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
  const savedClaude={id:'retained',context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
  settingsServer.models={...modelCatalog,claude:[...modelCatalog.claude,savedClaude]};settingsServer.models_shown.push('claude:retained');
@@ -269,8 +269,10 @@ run('modelsHold=false;modelsRelease()');await flush();assert.equal(first().query
 await advance(499);assert.deepEqual(sent(),[]);await advance(1);assert.equal(sent().at(-1).body.roles.implementer[0].service_tier,'priority');
 first().querySelector('.fast-toggle').click();await save();assert.equal(sent().at(-1).body.roles.implementer[0].service_tier,'default');
 await run('refreshOnce()');assert.equal(run('modelsReads'),1);
+// Only the six settings roles are displayed and saved; design uses room snapshots.
+assert.equal(role('designer'),null);assert.deepEqual(Object.keys(sent().at(-1).body.roles).sort(),['briefer','curator','implementer','maestro','retro','reviewer']);
 // Untouched children display and save their parent's edited list.
-for(const name of ['maestro','briefer','designer']){assert.equal(entries(name)[0].dataset.model,first().dataset.model);assert.deepEqual(sent().at(-1).body.roles[name],sent().at(-1).body.roles.implementer);}
+for(const name of ['maestro','briefer']){assert.equal(entries(name)[0].dataset.model,first().dataset.model);assert.deepEqual(sent().at(-1).body.roles[name],sent().at(-1).body.roles.implementer);}
 const nameButton=first().querySelector('.model-name'), menu=first().querySelector('.model-menu');
 assert.equal(nameButton.getAttribute('aria-haspopup'),'listbox');assert.equal(menu.getAttribute('role'),'listbox');assert.equal(menu.getAttribute('aria-label'),'모델');
 assert.deepEqual(menu.querySelectorAll('[role="group"]').map(n=>n.getAttribute('aria-label')),['Codex','Claude','xAI','순서']);
@@ -355,7 +357,7 @@ line.querySelector('.model-name').click();assert.equal(dragEntry.querySelector('
 // Accepted explicit Maestro survives a cached tab round trip and later parent edits.
 await move('/settings/accounts');await move('/settings/roles');first().querySelector('.fast-toggle').click();await save();
 assert.deepEqual(sent().at(-1).body.roles.maestro.map(r=>r.model),['extra','sol']);
-for(const name of ['briefer','designer'])assert.deepEqual(sent().at(-1).body.roles[name],sent().at(-1).body.roles.maestro);
+assert.deepEqual(sent().at(-1).body.roles.briefer,sent().at(-1).body.roles.maestro);
 // Explicit off replaces even a multi-entry optional list and serializes [] for file-key deletion.
 for(const name of ['curator','retro']){
  pick(entries(name)[0],'codex:sol');await save();role(name).querySelector('[data-action="role-add"]').click();pick(entries(name).at(-1),'codex:extra');await save();

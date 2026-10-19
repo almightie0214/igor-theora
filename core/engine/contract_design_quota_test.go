@@ -132,6 +132,9 @@ func TestDesignReviseModel(t *testing.T) {
 	t.Run("saved catalog", func(t *testing.T) {
 		f := newDesignFixture(t, nil)
 		turn := queueDesign(t, f, 0, "question")
+		if err := f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()); err != nil {
+			t.Fatal(err)
+		}
 		for _, shown := range []bool{false, true} {
 			names := `[]`
 			if shown {
@@ -151,6 +154,9 @@ func TestDesignReviseModel(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	f.write(".theora/config/theora.json", `{"roles":{"reviewer":[{"provider":"codex","model":"first","effort":"high","context_tokens":1234},{"provider":"codex","model":"other","effort":"low","context_tokens":100}]}}`)
 	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	if err := f.db.SetDesignChatModel(f.ctx, turn.ChatID, "", f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
 	result := &designReviewResult{Revision: 1, Review: &agent.Review{Verdict: "changes_requested", Summary: "fix"}}
 	if err := f.e.finishDesignReview(f.ctx, turn, 0, result, store.DesignTurnMeta{}, nil); err != nil {
 		t.Fatal(err)

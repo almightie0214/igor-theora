@@ -326,8 +326,8 @@ func testDesignSendModels(t *testing.T) {
 		catalog, want, code        int
 	}{
 		{"catalog", `{}`, "chosen", "xhigh", 345678, 345678, 200},
-		{"designer wins", `{"designer":[` + entry(234567) + `]}`, "chosen", "high", 345678, 234567, 200},
-		{"other roles minimum", `{"designer":[{"provider":"codex","model":"gpt-6.1-sol","effort":"high"}],"implementer":[` + entry(1000000) + `],"reviewer":[` + entry(200000) + `]}`, "chosen", "low", 0, 200000, 200},
+		{"role window", `{"reviewer":[` + entry(234567) + `]}`, "chosen", "high", 0, 234567, 200},
+		{"other roles minimum", `{"implementer":[` + entry(1000000) + `],"reviewer":[` + entry(200000) + `]}`, "chosen", "low", 0, 200000, 200},
 		{"catalog before other roles", `{"reviewer":[` + entry(200000) + `]}`, "chosen", "medium", 345678, 345678, 200},
 		{"built in", `{}`, "gpt-6.1-sol", "high", 0, 1050000, 200},
 		{"unlisted", `{}`, "outside", "high", 345678, 0, 400},

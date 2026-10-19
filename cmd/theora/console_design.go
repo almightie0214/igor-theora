@@ -328,19 +328,11 @@ func designWindow(target config.Role, roles map[string][]config.Role, catalog ma
 	matches := func(r config.Role) bool {
 		return r.Provider == target.Provider && r.Model == target.Model && r.ContextTokens > 0
 	}
-	for _, r := range roles["designer"] {
-		if matches(r) {
-			return r.ContextTokens
-		}
-	}
 	if window, _, err := config.ResolveContextTokens("designer", target, catalog); err == nil && window > 0 {
 		return window
 	}
 	window := 0
-	for name, entries := range roles {
-		if name == "designer" {
-			continue
-		}
+	for _, entries := range roles {
 		for _, r := range entries {
 			if matches(r) && (window == 0 || r.ContextTokens < window) {
 				window = r.ContextTokens

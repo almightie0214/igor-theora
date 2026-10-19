@@ -70,7 +70,7 @@ func resolveRoleList(name string, role config.Role, catalog map[string]int, logg
 }
 
 func checkRoleClients(ctx context.Context, roles config.Roles, p *fileProvider) error {
-	lists := []config.Role{roles.Implementer, roles.Reviewer, roles.Maestro, roles.Briefer, roles.Designer}
+	lists := []config.Role{roles.Implementer, roles.Reviewer, roles.Maestro, roles.Briefer}
 	checked := make(map[string]error)
 	for _, role := range lists {
 		for _, entry := range role.Entries() {

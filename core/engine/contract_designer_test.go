@@ -1,23 +1,70 @@
 package engine
 
 import (
+	"context"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
 	"strings"
 	"testing"
 )
 
+func TestDesignInputSnapshot(t *testing.T) {
+	for _, mode := range []string{"absent", "invalid", "empty fields", "selected", "rejected", "incomplete"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			model := `{"provider":"claude","model":"selected","effort":"high","context_tokens":234567}`
+			if value, ok := (map[string]string{"absent": "", "invalid": "{", "empty fields": "{}"})[mode]; ok {
+				model = value
+			}
+			chat, id, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "question", Model: model}, f.clock.Now())
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.provider.set("/selected", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				if req.Provider != "claude" || req.Effort != "high" || len(req.Fallback) != 0 {
+					t.Errorf("not the input snapshot: %+v", req)
+				}
+				if mode == "rejected" {
+					return codex.Response{}, &codex.ErrProviderRejected{Status: 401, Body: "login"}
+				}
+				if mode == "incomplete" {
+					return codex.Response{Status: "incomplete"}, nil
+				}
+				return response(toolCall("reply", map[string]any{"text": "selected answer"})), nil
+			})
+			f.tick()
+			finishDesigner(t, f)
+			turn := readDesignTurn(t, f, store.DesignTurn{ChatID: chat, ID: id})
+			switch mode {
+			case "selected":
+				if turn.Answer != "selected answer" || turn.Error != "" || f.provider.count("/selected") != 1 {
+					t.Fatal(turn)
+				}
+			case "rejected", "incomplete":
+				if turn.Answer != "" || !f.e.authPaused || f.e.authProvider != "claude" || f.e.authRole().Model != "selected" {
+					t.Fatal(turn, f.e.authProvider, f.e.authRole())
+				}
+			default:
+				if turn.Error == "" || turn.Answer != "" || f.provider.requestCount() != 0 {
+					t.Fatal("missing or invalid snapshot reached provider", turn)
+				}
+			}
+		})
+	}
+}
+
 func newDesignFixture(t *testing.T, tasks []graph.Task) *fixture {
 	f := newBriefFixture(t, tasks)
 	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high","context_tokens":166667}}}`)
 	f.write(".theora/roles/designer/agent.md", strings.Repeat("Discuss designs and save drafts before replying. ", 100))
-	f.deps.Roles.Designer = Role{Provider: "codex", Model: "designer", ContextTokens: 166667}
 	f.e = New(f.deps)
 	return f
 }
 
 func queueDesign(t *testing.T, f *fixture, chat int64, text string) store.DesignTurn {
-	_, id, err := f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: text}, f.clock.Now())
+	_, id, err := f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: text, Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`}, f.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}

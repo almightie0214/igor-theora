@@ -66,7 +66,6 @@ type Roles struct {
 	Reviewer    Role            `json:"reviewer"`
 	Maestro     Role            `json:"maestro"`
 	Briefer     Role            `json:"briefer"`
-	Designer    Role            `json:"designer"`
 	Babysitter  json.RawMessage `json:"babysitter,omitempty"`
 	Curator     Role            `json:"curator,omitempty"`
 	Retro       Role            `json:"retro,omitempty"`
@@ -120,7 +119,6 @@ func Default(projectPath, roleContracts string) Config {
 			Reviewer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Maestro:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 			Briefer:     Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
-			Designer:    Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		},
 		Limits: Limits{
 			SharedPaths:      []string{"docs/"},
@@ -439,13 +437,6 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 	}
 	if err := optionalRole(&roles.Retro, "retro", fields, roles.Maestro); err != nil {
 		return err
-	}
-	roles.Designer = roles.Maestro
-	roles.Designer.Fallback = append([]Role(nil), roles.Maestro.Fallback...)
-	if data, ok := fields["designer"]; ok {
-		if err := json.Unmarshal(data, &roles.Designer); err != nil {
-			return err
-		}
 	}
 	roles.Briefer = roles.Maestro
 	roles.Briefer.Fallback = append([]Role(nil), roles.Maestro.Fallback...)

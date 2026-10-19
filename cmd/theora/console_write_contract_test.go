@@ -48,15 +48,14 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	t.Parallel()
 	dir, _, _, h := writeConsole(t)
 	settings, err := consoleSettings(context.Background(), dir)
-	if err != nil {
-		t.Fatal(err)
+	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 6 {
+		t.Fatal(settings, err)
 	}
 	roles := settings["roles"].(map[string][]config.Role)
 	roles["implementer"][0].ServiceTier = "priority"
 	roles["implementer"][0].ContextTokens = 400000
 	roles["maestro"][0].Provider = "claude"
 	roles["maestro"][0].ServiceTier = "default"
-	roles["designer"][0].ServiceTier = "default"
 	body, _ := json.Marshal(consoleRow{"roles": roles, "revision": settings["revision"]})
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 200 {
 		t.Fatal(r.Code, r.Body)
