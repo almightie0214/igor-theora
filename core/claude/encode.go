@@ -62,8 +62,15 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		"messages": messages, "tools": tools,
 		"thinking": map[string]string{"type": "adaptive", "display": "summarized"},
 	}
+	outputConfig := map[string]any{}
 	if req.Effort != "" {
-		body["output_config"] = map[string]string{"effort": req.Effort}
+		outputConfig["effort"] = req.Effort
+	}
+	if len(req.OutputSchema) > 0 {
+		outputConfig["format"] = map[string]any{"type": "json_schema", "schema": req.OutputSchema}
+	}
+	if len(outputConfig) > 0 {
+		body["output_config"] = outputConfig
 	}
 	encoded, err := json.Marshal(body)
 	if err != nil {
