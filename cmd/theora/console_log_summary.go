@@ -26,6 +26,9 @@ type consoleToolArgs struct {
 	Path, Pattern, Old, New, Content, Summary, Question string
 	Offset, Limit                                       int
 	Argv                                                []string
+	CallID                                              string `json:"call_id"`
+	From, To, Verdict, Name                             string
+	Findings                                            []struct{ Severity string }
 }
 
 func consoleArguments(raw json.RawMessage) json.RawMessage {
@@ -62,17 +65,15 @@ func consoleCallSummary(payload string) (string, string) {
 func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 	switch name {
 	case "read_file":
-		text = args.Path
-		if args.Offset != 0 || args.Limit != 0 {
-			start, count := args.Offset, args.Limit
-			if start == 0 {
-				start = 1
-			}
-			if count == 0 {
-				count = 200
-			}
-			text += fmt.Sprintf(":%d-%d", start, start+count-1)
-		}
+		text = consoleReadRange(args.Path, args.Offset, args.Limit)
+	case "read_output":
+		text = consoleReadRange(args.CallID, args.Offset, args.Limit)
+	case "diff":
+		text = consoleDiffSummary(args)
+	case "submit_review":
+		text = consoleReviewSummary(args, text)
+	case "skill":
+		text = args.Name
 	case "list_dir", "delete_file":
 		text = args.Path
 	case "search":
@@ -90,6 +91,55 @@ func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 		text = strings.SplitN(args.Summary, "\n", 2)[0]
 	case "ask_user":
 		text = args.Question
+	}
+	return text
+}
+
+func consoleReadRange(text string, start, count int) string {
+	if start == 0 && count == 0 {
+		return text
+	}
+	if start == 0 {
+		start = 1
+	}
+	if count == 0 {
+		count = 200
+	}
+	return text + fmt.Sprintf(":%d-%d", start, start+count-1)
+}
+
+func consoleDiffSummary(args consoleToolArgs) string {
+	from, to := args.From, args.To
+	if from == "" {
+		from = "base"
+	}
+	if to == "" {
+		to = "candidate"
+	}
+	text := from + ".." + to
+	if args.Path != "" {
+		text += " · " + args.Path
+	}
+	return text
+}
+
+func consoleReviewSummary(args consoleToolArgs, text string) string {
+	switch args.Verdict {
+	case "pass":
+		text = "통과"
+	case "changes_requested":
+		blocking := 0
+		for _, finding := range args.Findings {
+			if finding.Severity == "blocking" {
+				blocking++
+			}
+		}
+		text = fmt.Sprintf("변경 요청 · blocking %d", blocking)
+	default:
+		return text
+	}
+	if first := strings.SplitN(args.Summary, "\n", 2)[0]; first != "" {
+		text += " · " + first
 	}
 	return text
 }

@@ -873,9 +873,11 @@ async function checkLog() {
  const first=pending.querySelector('.event');first.onclick({target:first});await flush();assert.ok(requests.some(p=>p.endsWith('&event=20')));assert.ok(requests.some(p=>p.endsWith('&event=21')));assert.equal($('log-run-12'),focused);
  batch=[section(31,[event(30,'tool_call',{call:'a'}),event(31,'tool_call',{call:'b'}),event(32,'tool_result',{call:'a',result:'older ID'}),event(33,'tool_result',{call:'missing',result:'standalone'}),event(34,'note'),event(35,'tool_result',{result:'no immediate call'})],{open:false})];
  await run('loadLog()');const paired=$('log-run-31').querySelectorAll('.event');assert.equal(paired.length,5);assert.equal(paired[0].querySelector('.event-result').textContent,'older ID');assert.equal(paired[1].querySelector('.event-result').textContent,'—');
+ batch=[section(41,[event(40,'tool_call',{label:'read_output',text:'gate-1-2'})],{open:false})];
+ await run('loadLog()');const output=$('log-run-41').querySelector('.event-text');assert.equal(output.textContent,'출력 · gate-1-2');assert.equal(output.querySelector('.mono').textContent,'gate-1-2');
  context.fetch=original;
- for(const [kind,label,tone] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],['needs_input','','error'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','ask_user','submit']]) {
-  const root=new Element();root.innerHTML=V.eventChip({kind,label});assert.ok(root.querySelector('.kind-'+tone),kind+label);
+ for(const [kind,label,tone,shown] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],['needs_input','','error'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','ask_user','submit'],['tool_call','read_output','read','출력'],['tool_call','diff','read','비교'],['tool_call','skill','read','스킬'],['tool_call','submit_review','submit','판정']]) {
+  const root=new Element();root.innerHTML=V.eventChip({kind,label});assert.ok(root.querySelector('.kind-'+tone),kind+label);if(shown)assert.equal(root.querySelector('.kind-chip').textContent,shown);
   if(kind==='tool_call'){root.innerHTML=V.eventChip({kind,label,tone:'error'});assert.ok(root.querySelector('.kind-error'));}
  }
  console.log('PASS log: nested headings/order/waiting/dedup, model metadata/duration/pending, call-ID and immediate pairing, error tone, ARIA Enter/Space, lazy seq bodies/diff, stream cursor only, stable sections/closed finishing and run-address focus');
