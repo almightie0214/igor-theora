@@ -69,8 +69,11 @@ func consoleRetroHistory(ctx context.Context, s *store.Store) ([]engine.RetroRun
 	return history, runs, nil
 }
 
-func consoleSettingsView(ctx context.Context, s *store.Store, project string, now time.Time) (consoleRow, error) {
-	value, err := consoleSettings(ctx, project)
+func consoleSettingsView(ctx context.Context, s *store.Store, project string, now time.Time, profiles bool) (consoleRow, error) {
+	if profiles {
+		refreshProfiles(ctx, project, accountProfileURLs)
+	}
+	value, err := consoleSettings(project)
 	if err == nil {
 		value["retro"], err = consoleRetroSettings(ctx, s, value["retro"].(config.Retro), value["retro_configured"].(bool), now)
 		delete(value, "retro_configured")

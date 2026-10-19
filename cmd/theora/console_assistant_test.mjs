@@ -28,7 +28,7 @@ run(`
   const url=new URL(path,location);
   if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/design')||url.pathname.startsWith('/assistant/')||url.pathname.startsWith('/design/'))return assistantNetwork(url.pathname,options);
   if(options.method==='POST'){assistantUnexpected.push(url.pathname);throw new Error('unexpected assistant write '+url.pathname);}
-  if(url.pathname==='/api/settings'){assistantSettingsReads++;return assistantNetwork('/api/settings');}
+  if(url.pathname==='/api/settings'){if(url.search)throw new Error('assistant requested profile refresh');assistantSettingsReads++;return assistantNetwork('/api/settings');}
   if(url.pathname==='/api/settings/models')throw new Error('assistant queried live models');
   return assistantBaseFetch(path,options);
  };

@@ -47,7 +47,7 @@ func caseConsoleGoalAddMatchesCLI(t *testing.T) {
 func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	t.Parallel()
 	dir, _, _, h := writeConsole(t)
-	settings, err := consoleSettings(context.Background(), dir)
+	settings, err := consoleSettings(dir)
 	if err != nil || len(settings["roles"].(map[string][]config.Role)) != 6 {
 		t.Fatal(settings, err)
 	}

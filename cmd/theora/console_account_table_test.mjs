@@ -227,7 +227,7 @@ for(const percent of [99,100])for(const reset of ['2020-01-01','2099-01-01'])for
 
 // Shared scripted API and clock: all edits go through shipped event handlers.
 run(`
- const settingsFetch=fetch, settingsPosts=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
+ const settingsFetch=fetch, settingsPosts=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
  const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
@@ -243,7 +243,7 @@ run(`
    if(settingsHold)await new Promise(resolve=>settingsRelease=resolve);
    return {ok:settingsStatus===200,status:settingsStatus,text:async()=>JSON.stringify(settingsStatus===200?{revision:'r'+(++settingsRevision)}:{error:url.pathname==='/settings/roles'?'roles.implementer[0]: invalid model':'test refusal'})};
   }
-  if(url.pathname==='/api/settings'){if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
+  if(url.pathname==='/api/settings'){settingsReads.push(url.pathname+url.search);if(settingsReadHold)await new Promise(resolve=>settingsReadRelease=resolve);return reply(settingsServer);}
   if(url.pathname==='/api/settings/models'){modelsReads++;if(modelsHold)await new Promise(resolve=>modelsRelease=resolve);return reply(modelCatalog);}
   if(url.pathname==='/api/settings/budget')return reply({error:'fixture budget unavailable'});
   return settingsFetch(path,options);
@@ -258,6 +258,7 @@ const role=name=>document.querySelector(`[data-role="${name}"]`), entries=name=>
 const first=()=>entries('implementer')[0], picks=entry=>entry.querySelectorAll('[data-pick]');
 const pick=(entry,key)=>{const option=picks(entry).find(n=>n.dataset.pick===key);assert.ok(option,'missing '+key);option.click();};
 await run('refresh(true)');await move('/settings/budget');assert.equal(run('modelsReads'),0);
+assert.deepEqual(Array.from(run('settingsReads')),['/api/settings?profiles=1']);
 const limit=$('max-parallel-tasks');assert.equal(limit.value,'2');assert.equal(limit.getAttribute('required'),'');assert.equal($('limits-section').querySelector('[data-save="limits"]').getAttribute('role'),'status');
 limit.value='20';dispatch('input',{target:limit});await save();assert.deepEqual(sent(),[]);assert.match($('limits-section').querySelector('.model-error').textContent,/1~16/);
 run('settingsStatus=400');limit.value='3';dispatch('input',{target:limit});await save();assert.equal(sent().at(-1).body.max_parallel_tasks,3);assert.match($('limits-section').querySelector('.model-error').textContent,/test refusal/);
@@ -346,8 +347,8 @@ clearSent();run('settingsHold=true');first().querySelector('.fast-toggle').click
 first().querySelector('.fast-toggle').click();range.onchange();await advance();assert.equal(sent().length,1);
 run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,2);assert.notEqual(sent()[0].body.revision,sent()[1].body.revision);assert.equal(sent()[1].body.revision,run("'r'+(settingsRevision-1)"));
 // Conflict discards queued changes and paints the server's file-shaped configuration.
-clearSent();run('settingsHold=true;settingsStatus=409');first().querySelector('.fast-toggle').click();await advance();first().querySelector('.fast-toggle').click();
-run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(first().dataset.model,'codex:sol');assert.equal(run('state.saveQueue.size'),0);assert.equal(run('state.saveDrafts.size'),0);assert.match($('toasts').textContent,/설정 파일이 다른 곳에서 바뀌어/);run('settingsStatus=200');
+clearSent();run('settingsReads.length=0;settingsHold=true;settingsStatus=409');first().querySelector('.fast-toggle').click();await advance();first().querySelector('.fast-toggle').click();
+run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(first().dataset.model,'codex:sol');assert.equal(run('state.saveQueue.size'),0);assert.equal(run('state.saveDrafts.size'),0);assert.match($('toasts').textContent,/설정 파일이 다른 곳에서 바뀌어/);assert.deepEqual(Array.from(run('settingsReads')),['/api/settings?profiles=1']);run('settingsStatus=200');
 // XSS payloads originate in the model API, including attribute and error-tooltip paths.
 run(`modelCatalog.codex.push({id:${JSON.stringify(hostile)},listed:true,context_tokens:100});modelCatalog.status.claude.error=${JSON.stringify(hostile)};state.settings.models_shown=[];`);
 $('shown-models').querySelector('[data-action="models-refresh"]').click();await flush();
@@ -404,7 +405,7 @@ console.log('PASS settings behavior: account states/escape, chip matrix, lazy mo
 Object.getPrototypeOf(document.createElement('dialog')).showModal=function(){this.open=true;};
 run(`const compareFetch=fetch;fetch=async(path,options={})=>{
  const url=new URL(path,location);
- if(url.pathname==='/api/settings')return {ok:true,status:200,json:async()=>({models:{codex:[{id:'saved-only',listed:true,reasoning_efforts:['none','low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'opus',reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'unknown'}],xai:[]}})};
+ if(url.pathname==='/api/settings'){if(url.search)throw new Error('comparison requested profile refresh');return {ok:true,status:200,json:async()=>({models:{codex:[{id:'saved-only',listed:true,reasoning_efforts:['none','low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'opus',reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'unknown'}],xai:[]}})};}
  if(url.pathname==='/api/compare/candidates')return {ok:true,status:200,json:async()=>({rows:[],total:0})};
  return compareFetch(path,options);
 };`);

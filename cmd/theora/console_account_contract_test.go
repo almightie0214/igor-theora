@@ -125,7 +125,7 @@ func consoleRows(t *testing.T, h http.Handler, path string) []consoleRow {
 		t.Fatal(out.Code, out.Body)
 	}
 	var rows []consoleRow
-	if path == "/api/settings" {
+	if req.URL.Path == "/api/settings" {
 		var value struct{ Accounts []consoleRow }
 		if err := json.Unmarshal(out.Body.Bytes(), &value); err != nil {
 			t.Fatal(err)

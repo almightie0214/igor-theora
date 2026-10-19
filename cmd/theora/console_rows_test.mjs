@@ -44,19 +44,25 @@ apiOverrides.set('/api/usage',usage);release(usage);await Promise.all([firstRead
 apiOverrides.set('/api/compare',{compares:[]});await move('/compare');n=requests.length;await tables(['runs']);await flush();assert.deepEqual(requests.slice(n),['/api/compare']);
 console.log('PASS fixed table scopes: only visible design, usage and compare panels read; never board/snapshot');
 
-const settings={accounts:[],roles:{},models:{},credits:{},revision:'1'};
+const settings={accounts:[],roles:{},models:{},credits:{},telegram:{},retro:{},revision:'1'};
 apiOverrides.set('/api/settings',settings);apiOverrides.set('/api/settings/models',{});apiOverrides.set('/api/settings/budget',{error:'isolated'});
-await move('/settings/accounts');await flush();
+n=requests.length;await move('/settings/accounts');await flush();
+assert.deepEqual(requests.slice(n).filter(p=>p.startsWith('/api/settings')),['/api/settings?profiles=1']);
 for(const success of [true,false]) {
  run('state.loginPending={provider:"codex",keys:[],error:"null"}');
  settings.accounts=success?[{provider:'codex',key:'codex',rank:1,state:'active',connected:true}]:[];
  settings.login_error=success?null:{provider:'codex',message:'fixture login denied',at:'2026-10-17T00:00:00Z'};
  n=requests.length;await tables(['login']);await flush();
- assert.equal(requests.slice(n).filter(p=>p==='/api/settings').length,1);assert.equal(run('state.loginPending'),null);
+ assert.deepEqual(requests.slice(n).filter(p=>p.startsWith('/api/settings')),['/api/settings?profiles=1']);assert.equal(run('state.loginPending'),null);
  assert.ok(!requests.slice(n).some(p=>p.startsWith('/api/project-board')));
  if(!success)assert.match($('content').textContent,/fixture login denied/);
 }
-console.log('PASS login: account panel and pending login finish on both success and failure');
+await move('/settings/notify');n=requests.length;await run('view(state.serial)');await flush();
+assert.deepEqual(requests.slice(n).filter(p=>p.startsWith('/api/settings')),['/api/settings']);
+await move('/tasks');run('state.loginPending={provider:"codex",keys:[],error:"null"}');settings.accounts=[{provider:'codex',key:'codex',rank:1,state:'active',connected:true}];settings.login_error=null;
+n=requests.length;await tables(['login']);await flush();
+assert.deepEqual(requests.slice(n).filter(p=>p.startsWith('/api/settings')),['/api/settings']);assert.equal(run('state.loginPending'),null);
+console.log('PASS profile query: settings entry and full login reads opt in; notification partial and off-screen login reads do not');
 
 await move('/tasks');const third={id:'C',name:'Third',path:'/isolated/C',current:false};projects.push(third);rows.push({...rows[1],project:'C',project_name:'Third',title:'New source'});
 n=requests.length;await tables(['projects'],'C');await flush();assert.equal(requests.slice(n).filter(p=>p==='/api/projects').length,1);

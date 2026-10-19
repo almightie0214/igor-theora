@@ -19,7 +19,7 @@ func (c *consoleControl) settings(w http.ResponseWriter, r *http.Request, s *sto
 		consoleJSON(w, value, err, statusForError(err))
 		return
 	}
-	value, err := consoleSettingsView(r.Context(), s, c.project, time.Now())
+	value, err := consoleSettingsView(r.Context(), s, c.project, time.Now(), r.URL.Query().Get("profiles") == "1")
 	if err == nil {
 		value["telegram"] = c.telegram.public()
 		c.mu.Lock()

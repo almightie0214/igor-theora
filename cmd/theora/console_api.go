@@ -201,7 +201,7 @@ func consoleCurrentAPI(r *http.Request, s *store.Store, project string) (any, er
 	case "/api/quotas":
 		value, err = consoleQuotas(r.Context(), s, project)
 	case "/api/settings":
-		value, err = consoleSettingsView(r.Context(), s, project, time.Now())
+		value, err = consoleSettingsView(r.Context(), s, project, time.Now(), r.URL.Query().Get("profiles") == "1")
 	case "/api/mcp":
 		value, err = consoleMCP(project)
 	case "/api/settings/budget":

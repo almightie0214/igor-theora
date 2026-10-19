@@ -1139,7 +1139,7 @@ async function view(serial,redraw=false) {
   state.settingsBusy=true;
   const settingsSerial=state.settingsSerial;
   try {
-   const data=await get('/api/settings');
+   const data=await get('/api/settings?profiles=1');
    if(settingsSerial!==state.settingsSerial)return;
    // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
    if(state.dragging){state.settingsDirty=true;return;}
@@ -2038,7 +2038,7 @@ async function sendSettings() {
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    finishDrag(true,true);
    state.settingsSerial++;
-   const data=await get('/api/settings');
+   const data=await get('/api/settings?profiles=1');
    finishDrag(true,true);
    clearTimeout(state.saveTimer);state.saveTimer=null;state.saveQueue.clear();
    data.savedModels=data.models;

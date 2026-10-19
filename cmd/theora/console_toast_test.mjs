@@ -23,7 +23,7 @@ run(`
   if(options.method==='POST')path=path.split('?')[0];
   toastCalls.push([path,options.method||'GET',options.body]);
   if(toastFaults.has(path))return toastFaults.get(path)(path,options);
-  const data=options.method==='POST'?toastPost:path==='/api/snapshot'?toastData.snapshot:path==='/api/settings'?toastData.settings:null;
+  const data=options.method==='POST'?toastPost:path==='/api/snapshot'?toastData.snapshot:path.split('?')[0]==='/api/settings'?toastData.settings:null;
   if(data!==null)return {ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)};
   return toastFetch(path,options);
  };
@@ -199,16 +199,16 @@ await move('/settings/accounts');clear();run(`state.loginPending=loginMark(state
 const pendingLogin=run('state.loginPending');data.settings.accounts.reverse();await run('refreshOnce()');assert.equal(run('state.loginPending'),pendingLogin);run('state.loginPending=null');
 // Slow settings are independent of ordinary screen rounds, but a newer explicit
 // invalidation must keep the obligation until its own response has been applied.
-const settingsOld=deferred();faults.set('/api/settings',()=>settingsOld.promise);
+const settingsOld=deferred();faults.set('/api/settings?profiles=1',()=>settingsOld.promise);
 const settingsRead=run('refresh(true)');await flush();assert.equal(run('state.settingsBusy'),true);
 run('state.serial++');const screenRead=run('refreshOnce()');await flush();settingsOld.resolve(response({...data.settings,revision:'accepted-late'}));await settingsRead;await screenRead;await flush();
 assert.equal(run('state.settings.revision'),'accepted-late');assert.equal(run('state.settingsDirty'),false);
 const settingsFirst=deferred(),settingsLast=deferred();let settingsHits=0;
-faults.set('/api/settings',()=>++settingsHits===1?settingsFirst.promise:settingsLast.promise);
+faults.set('/api/settings?profiles=1',()=>++settingsHits===1?settingsFirst.promise:settingsLast.promise);
 const replacing=run('refresh(true)');await flush();run('refresh(true)');
 settingsFirst.resolve(response({...data.settings,revision:'discard-me'}));await flush();
 assert.notEqual(run('state.settings.revision'),'discard-me');assert.equal(run('state.settingsDirty'),true);assert.equal(settingsHits,2);
-settingsLast.resolve(response({...data.settings,revision:'latest'}));await replacing;await flush();assert.equal(run('state.settings.revision'),'latest');assert.equal(run('state.settingsDirty'),false);faults.delete('/api/settings');
+settingsLast.resolve(response({...data.settings,revision:'latest'}));await replacing;await flush();assert.equal(run('state.settings.revision'),'latest');assert.equal(run('state.settingsDirty'),false);faults.delete('/api/settings?profiles=1');
 // Contract 0 uses the real header pending button, with accessible busy state.
 await move('/tasks?view=status');data.snapshot.execution={contract:0};clear();
 for(const [action,label] of [['run-start','시작 중…'],['run-stop','종료 중…'],['run-halt','긴급종료 중…']]){
