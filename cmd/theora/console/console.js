@@ -4,6 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
 let addressKey=location.href, detailAddress='', readID=0, retiredReads=[];
@@ -1243,13 +1244,13 @@ async function loadBudget() {
 async function loadSettingsModels(force=false) {
  if(route!=='/settings/roles'||state.modelsBusy||state.dragging||(!force&&state.modelsRequested))return;
  const saved=state.models, requested=state.modelsRequested;
- const previous=new Set(V.providers.flatMap(p=>(state.models?.[p]||[]).map(m=>p+':'+m.id)));
+ const previous=new Set(V.providerIDs().flatMap(p=>(state.models?.[p]||[]).map(m=>p+':'+m.id)));
  state.modelsRequested=true;state.modelsBusy=true;
  if(force)state.models=null;
  paintShownModels();
  try {
   const models=await get('/api/settings/models');
-  state.newModels=force?new Set(V.providers.flatMap(p=>(models[p]||[]).map(m=>p+':'+m.id)).filter(key=>!previous.has(key))):new Set();
+  state.newModels=force?new Set(V.providerIDs().flatMap(p=>(models[p]||[]).map(m=>p+':'+m.id)).filter(key=>!previous.has(key))):new Set();
   state.models=models;state.settings.models=models;
   fillModelChoices();
  } catch(error) {if(error.cancelled){state.models=saved;state.modelsRequested=requested;}else fail(error);}
@@ -2117,7 +2118,7 @@ async function sendSettings() {
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
    if(result.revision)state.settings.revision=result.revision;
-   if(kind==='models')state.settings.savedModels=Object.fromEntries(V.providers.map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
+   if(kind==='models')state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
    if(kind==='models')for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
    if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
@@ -2452,7 +2453,7 @@ async function writeAction(button) {
   if(action.startsWith('role-')){editRole(action,button);return;}
  if(action==='account-add'){accountDialog(button);return;}
  if(action==='account-cancel'){$('account-dialog').close();return;}
- if(action==='provider-key-open'){$('claude-key-form').dataset.provider=button.dataset.provider;$('key-workspace').hidden=button.dataset.provider==='coral';$('account-choices').hidden=true;$('claude-key-form').hidden=false;$('account-dialog').querySelector('[data-action="provider-key"]').hidden=false;$('claude-key-input').focus();return;}
+ if(action==='provider-key-open'){$('claude-key-form').dataset.provider=button.dataset.provider;$('key-workspace').hidden=button.dataset.provider!=='claude';$('account-choices').hidden=true;$('claude-key-form').hidden=false;$('account-dialog').querySelector('[data-action="provider-key"]').hidden=false;$('claude-key-input').focus();return;}
  if(action==='models-refresh'){await loadSettingsModels(true);return;}
  if(action==='accounts-refresh'){refreshQuota();await refresh(true);return;}
  // A second request must not erase observation of the first login's result.

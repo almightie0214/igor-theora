@@ -36,6 +36,9 @@ func TestComparisonViews(t *testing.T) {
 }
 
 func TestConsoleAccounts(t *testing.T) {
+	t.Run("ProviderSnapshots", caseProviderSnapshots)
+	t.Run("ProviderKeys", caseProviderKeys)
+	t.Run("ProviderKeyRejections", caseProviderKeyRejections)
 	t.Run("ConsoleSettingsListsAccounts", caseConsoleSettingsListsAccounts)
 	t.Run("ConsoleProviderDisconnectAccount", caseConsoleProviderDisconnectAccount)
 }
@@ -184,6 +187,7 @@ func TestLogOutput(t *testing.T) {
 }
 
 func TestLoginAccounts(t *testing.T) {
+	t.Run("ProviderRegistration", caseProviderRegistration)
 	t.Run("CoralKey", caseCoralKey)
 	t.Run("LoginAddsNextAccount", caseLoginAddsNextAccount)
 	t.Run("LogoutAccountRemovesFileAndOrder", caseLogoutAccountRemovesFileAndOrder)

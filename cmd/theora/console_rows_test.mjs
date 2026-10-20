@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 process.argv[2]='rows';
 const F=await import('./console_project_route_test.mjs');
-const {run,flush,move,$,document,requests,rows,projects,baseFor,timers,apiOverrides}=F;
+const {run,flush,move,$,document,requests,rows,projects,baseFor:fixtureBase,timers,apiOverrides}=F;
+let providerRows=[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}];
+const baseFor=id=>{const base=fixtureBase(id);if(id==='A')base.snapshot.providers=providerRows;return base;};
 const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
 const tables=(names,project='A')=>frame('tables',{project,tables:names});
 const delta=(project,tasks,extra={})=>frame('rows',{project,tasks,goal_tasks:tasks,...extra});
@@ -95,6 +97,8 @@ assert.equal(run('rowReloads'),1,'a changed page in rows reloads exactly once');
 console.log('PASS UI hashes: revision ignored, CSS loads before old link removal without reload, page rows reload once');
 console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console assets, isolated VM DOM/API frames; layout not tested`);
 
+providerRows=[{id:'orca',name:'Orca',login:false,key:true},...providerRows];
+await frame('rows',{project:'A',providers:providerRows});await flush();
 // Exercise the shipped design controller, through the shipped /events dispatcher.
 // It owns a separate deterministic DOM so the board fixture remains unchanged.
 const {readFile}=await import('node:fs/promises');
@@ -104,7 +108,7 @@ const designCode=(await readFile(new URL('./console/design.js',import.meta.url),
 const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
 const detail={chat:{id:7,pending:true,model:{provider:'codex',model:'outside',effort:'high',service_tier:'priority',context_tokens:200}},turns:[{id:70,text:'question',delivery:'running',run_id:700,model:{provider:'codex',model:'earlier',effort:'low',context_tokens:200},created_at:'2026-10-17T00:00:00Z'}]};
 const five=['low','medium','high','xhigh','max'];
-const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
+const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}],implementer:[{provider:'claude',model:'opus',effort:'ultra'}]},models_shown:['codex:saved','claude:unknown-cap','claude:opus','claude:disabled'],models:{orca:[{id:'ocean'}],codex:[{id:'saved',reasoning_efforts:['high'],service_tiers:[{id:'priority',name:'Fast'}]}],claude:[{id:'unknown-cap'},{id:'opus',reasoning_efforts:five,service_tiers:[]},{id:'disabled',reasoning_efforts:[],service_tiers:[]}],xai:[{id:'grok',reasoning_efforts:['low','medium','high','xhigh'],service_tiers:[]}]}};
 const designReads=[],modelPosts=[],choicePosts=[],composerPosts=[];let fetchedRuns=[],delayRead=null,designValid=true,choiceReply={status:200},choiceReload=()=>{},composerReply={status:503,error:'결과 확인 필요'};
 // drawLogRun builds rows in the console fixture realm, which has no fixture height,
 // so size each row as one fixture line here.
@@ -126,7 +130,9 @@ await api.draw(designRoot,7,'running',()=>designValid&&globalThis.location.pathn
 Object.assign(run('design'),{log:api.log,refreshLogs:api.refreshLogs});
 assert.equal(designReads.filter(p=>p==='/api/settings').length,1);
 const modelButton=globalThis.document.getElementById('design-model');modelButton.onclick();
-assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
+assert.deepEqual(designRoot.querySelectorAll('#design-model-list [role=option]').map(n=>n.dataset.value),['orca:ocean','codex:outside','codex:saved','claude:disabled','claude:opus','claude:unknown-cap','xai:grok']);
+assert.equal(designRoot.querySelector('#design-model-list [role=option]').textContent,'orca / ocean');
+console.log('PASS design provider registry: Orca model appears in snapshot order');
 assert.equal(modelButton.textContent,'outside');assert.equal(modelButton.title,'codex / outside'); // Current out-of-list value remains visible.
 assert.equal(modelButton.designModel.service_tier,'priority');assert.equal(globalThis.document.getElementById('design-fast').hidden,true);
 designRoot.querySelectorAll('#design-model-list [role=option]').find(n=>n.dataset.value==='claude:unknown-cap').onclick();
