@@ -47,7 +47,7 @@ worktree의 `write_file`·`edit_file`·`delete_file`은 실제 경로 검사 뒤
 | `list_dir` | 위 다섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. |
 | `search` | 위 다섯 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
 | `write_file` | implementer·designer | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
-| `edit_file` | implementer·designer | `path`, `old`, `new`. old가 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 저장소 tool은 성공 뒤 새 내용의 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하여 확인 읽기를 줄인다. write_file·delete_file은 ok를 유지한다. |
+| `edit_file` | implementer·designer | `path`, `old`, `new` 또는 저장소 tool의 `edits`(1–20개, 각 항목은 정확히 path·old·new 문자열 필수). 단일 인자와 배열은 배타다. old가 그 시점 내용에 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. 배열 순서대로 적용하며 첫 실패 뒤는 적용하지 않고 `<path>: not applied`로 남긴다. 앞 성공은 유지하고 경계 거부는 run 거부 횟수에 센다. 성공마다 치환 첫 줄 앞 5줄부터 마지막 줄 뒤 5줄까지를 read_file 머리·번호 형식으로 반환하며 항목 사이는 빈 줄 하나다. 줄 번호는 각 항목 직후 기준이다. 64 KiB 예산은 결과만 줄이고 적용 여부를 바꾸지 않는다(§7.4). write_file·delete_file은 ok를 유지하며 PC 도구의 단일 치환은 바꾸지 않는다. |
 | `delete_file` | implementer·designer | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
 | `run` | implementer·designer | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
 | `diff` | reviewer | `from?`, `to?`, `path?`. 기본 base..candidate. 일반 Task에서 to가 없으면 from은 BaseCommit만 허용한다. 명시 to는 엔진의 DiffRanges에 있는 정확한 from/to 쌍만 허용한다. path는 literal pathspec이다. |
@@ -92,7 +92,7 @@ submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer Ch
 
 모든 tool 결과는 잘라내기 전에 유효한 UTF-8로 만든다. 유효하지 않은 바이트 열은 U+FFFD 하나로 바꾸며 대화와 event에 같은 문자열을 남긴다. JSON 왕복에서 요청의 내용이 달라지지 않게 하기 위해서다. run 출력 원문 파일 자체는 이 정규화로 다시 쓰지 않는다.
 
-일반 결과는 표시문까지 64 KiB, diff는 512 KiB다. run·search는 보존 바이트의 머리 1/4·꼬리 3/4를 남기고 중간에 `[truncated N bytes]`를 넣는다. diff는 꼬리를 자른다. read_file·read_output은 머리를 포함한 예산 안에서 줄 경계로 멈추고 실제 반환 범위를 머리에 쓴다. 긴 한 줄은 UTF-8 조각으로 나눠 번호를 매기므로 다음 offset으로 이어 읽을 수 있다. read_file의 paths는 파일 순서대로 64 KiB를 나누되 뒤 파일의 상태 줄 공간을 확보한다. 머리와 한 줄도 담지 못하는 파일부터는 `<path>: not read (64 KiB reached)` 한 줄을 남기며 합산 결과도 64 KiB 이하다. UTF-8 경계를 지켜야 하므로 실제 보존량은 조금 작을 수 있다. run은 `[exit N]`과 오류 꼬리를 먼저 확보한다. 실행기가 stdout·stderr 각 1 MiB에서 이미 잘랐으면 총 생략량을 알 수 없으므로 `at least N bytes`로 하한만 표시한다.
+일반 결과는 표시문까지 64 KiB, diff는 512 KiB다. run·search는 보존 바이트의 머리 1/4·꼬리 3/4를 남기고 중간에 `[truncated N bytes]`를 넣는다. diff는 꼬리를 자른다. read_file·read_output은 머리를 포함한 예산 안에서 줄 경계로 멈추고 실제 반환 범위를 머리에 쓴다. 긴 한 줄은 UTF-8 조각으로 나눠 번호를 매기므로 다음 offset으로 이어 읽을 수 있다. read_file의 paths는 파일 순서대로 64 KiB를 나누되 뒤 파일의 상태 줄 공간을 확보한다. 머리와 한 줄도 담지 못하는 파일부터는 `<path>: not read (64 KiB reached)` 한 줄을 남기며 합산 결과도 64 KiB 이하다. edit_file의 edits도 항목 순서대로 같은 예산을 나누고 뒤 항목의 상태 줄 공간을 확보한다. 머리와 한 줄도 담지 못해도 치환은 적용하고 `<path>: applied, result omitted (64 KiB reached)`로 남긴다. 오류 항목은 tool_error/tool_denied 한 줄, 뒤 항목은 not applied 한 줄이며 앞 결과의 showing 범위도 실제 반환한 줄만 가리킨다. UTF-8 경계를 지켜야 하므로 실제 보존량은 조금 작을 수 있다. run은 `[exit N]`과 오류 꼬리를 먼저 확보한다. 실행기가 stdout·stderr 각 1 MiB에서 이미 잘랐으면 총 생략량을 알 수 없으므로 `at least N bytes`로 하한만 표시한다.
 
 attempt 출력 디렉터리가 있으면 실행기가 준 stdout·stderr를 합쳐 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 남긴다. 파일은 실행기의 stream별 캡처 상한까지이며 무제한 원문을 뜻하지 않는다. 잘린 결과에는 `full output: read_output "<call_id>"` 안내를 넣는다. 쓰기 실패는 WARN 후 기존 결과를 유지한다. 일반 call id는 이 파일을 우선 읽고, 없으면 같은 Task의 events에 남은 결과를 읽는다. 다른 Task의 출력을 노출하지 않는다.
 

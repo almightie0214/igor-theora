@@ -1,6 +1,6 @@
-Batch independent edits in one response.
+Put multiple replacements in one edit_file call's edits array, in order.
 
-Use write_file to create or replace a file. Use edit_file when the old text occurs exactly once. If there are zero or multiple matches, read the current content and choose an exact, unambiguous replacement. Do not repeatedly submit the same failing edit without inspecting why it failed. delete_file removes files only; delete a source file only when the requested change actually makes it unnecessary.
+Use write_file to create or replace a file. Use edit_file when the old text occurs exactly once. Its edits array applies replacements in order and stops at the first failure, leaving earlier changes applied; resend from the failed item. If there are zero or multiple matches, read the current content and choose an exact, unambiguous replacement. Do not repeatedly submit the same failing edit without inspecting why it failed. delete_file removes files only; delete a source file only when the requested change actually makes it unnecessary.
 
 The run tool accepts an argv array, not a shell command string. Its argv must match an allowed prefix from run_allow. Commands execute in the worktree, use the configured tools.run_timeout (15 minutes by default), and return at most 64 KiB of combined stdout and stderr. The default prefixes allow Go commands and git status, git diff, and git log. Do not try to invoke a shell, smuggle a second command into an argument, or change the allowlist. Tool limits are part of the contract, and the model cannot expand them.
 

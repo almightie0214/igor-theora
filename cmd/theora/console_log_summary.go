@@ -29,6 +29,7 @@ type consoleToolArgs struct {
 	CallID                                              string `json:"call_id"`
 	From, To, Verdict, Name, Reason                     string
 	Findings                                            []struct{ Severity string }
+	Edits                                               []struct{ Path, Old, New string }
 }
 
 func consoleArguments(raw json.RawMessage) json.RawMessage {
@@ -84,7 +85,8 @@ func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 	case "write_file":
 		text = fmt.Sprintf("%s · %d줄", args.Path, consoleLines(args.Content))
 	case "edit_file":
-		text = fmt.Sprintf("%s · −%d +%d줄", args.Path, consoleLines(args.Old), consoleLines(args.New))
+		path, removed, added := consoleEditCounts(args)
+		text = fmt.Sprintf("%s · −%d +%d줄", path, removed, added)
 	case "run":
 		text = strings.Join(args.Argv, " ")
 	case "escalate":
@@ -95,6 +97,24 @@ func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 		text = args.Question
 	}
 	return text
+}
+
+func consoleEditCounts(args consoleToolArgs) (string, int, int) {
+	if args.Edits == nil {
+		return args.Path, consoleLines(args.Old), consoleLines(args.New)
+	}
+	var paths []string
+	seen := map[string]bool{}
+	removed, added := 0, 0
+	for _, edit := range args.Edits {
+		if !seen[edit.Path] {
+			paths = append(paths, edit.Path)
+			seen[edit.Path] = true
+		}
+		removed += consoleLines(edit.Old)
+		added += consoleLines(edit.New)
+	}
+	return strings.Join(paths, ", "), removed, added
 }
 
 func consoleReadRange(text string, start, count int) string {
@@ -225,11 +245,12 @@ func consoleResultSummary(payload string) (string, string, string) {
 		return label, text, tone
 	}
 	output := consoleToolOutput(payload)
-	first := strings.SplitN(output, "\n", 2)[0]
-	if strings.HasPrefix(output, "tool_error:") || strings.HasPrefix(output, "tool_denied:") {
-		return "결과", consoleCut(first, 120), "error"
-	}
 	lines := strings.Split(strings.TrimSuffix(output, "\n"), "\n")
+	for _, line := range lines {
+		if strings.HasPrefix(line, "tool_error:") || strings.HasPrefix(line, "tool_denied:") {
+			return "결과", consoleCut(line, 120), "error"
+		}
+	}
 	// The agent's exit trailer may be followed by a multi-line command error.
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := lines[i]
@@ -308,7 +329,7 @@ func consoleCallFields(row consoleRow, payload string) {
 	}
 	switch call.Name {
 	case "edit_file":
-		row["path"], row["removed"], row["added"] = args.Path, consoleLines(args.Old), consoleLines(args.New)
+		row["path"], row["removed"], row["added"] = consoleEditCounts(args)
 	case "write_file":
 		row["path"], row["added"] = args.Path, consoleLines(args.Content)
 	}

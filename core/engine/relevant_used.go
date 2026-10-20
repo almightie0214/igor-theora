@@ -117,6 +117,7 @@ func (e *Engine) collectRelevantUsed(ctx context.Context, a *attemptState) (*rel
 		return nil, err
 	}
 	read, edited := map[string]bool{}, map[string]bool{}
+	var submitted []string
 	for _, run := range runs {
 		if run.Stage != "implement" || run.Round != 1 {
 			continue
@@ -125,7 +126,21 @@ func (e *Engine) collectRelevantUsed(ctx context.Context, a *attemptState) (*rel
 		if err != nil {
 			return nil, err
 		}
-		countRelevantTools(events, read, edited)
+		countRelevantTools(events, read)
+		for _, event := range events {
+			var note struct {
+				Files json.RawMessage `json:"submit_files"`
+			}
+			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Files != nil {
+				var files []string
+				if json.Unmarshal(note.Files, &files) == nil {
+					submitted = files
+				}
+			}
+		}
+	}
+	for _, name := range submitted {
+		edited[path.Clean(strings.ReplaceAll(name, "\\", "/"))] = true
 	}
 	files, err := e.deps.Git.BaseTreeFiles(ctx, base)
 	if err != nil {
@@ -158,7 +173,7 @@ func classifyRelevantUse(paths, files []string, read, edited map[string]bool) *r
 	return used
 }
 
-func countRelevantTools(events []store.Event, read, edited map[string]bool) {
+func countRelevantTools(events []store.Event, read map[string]bool) {
 	calls := map[string]codex.Item{}
 	for _, event := range events {
 		var item codex.Item
@@ -183,11 +198,8 @@ func countRelevantTools(events []store.Event, read, edited map[string]bool) {
 			continue
 		}
 		name := path.Clean(strings.ReplaceAll(args.Path, "\\", "/"))
-		switch call.Name {
-		case "read_file":
+		if call.Name == "read_file" {
 			read[name] = true
-		case "edit_file", "write_file":
-			edited[name] = true
 		}
 	}
 }

@@ -163,7 +163,7 @@ func consoleEditDiff(event store.Event) consoleRow {
 		return nil
 	}
 	var args consoleToolArgs
-	if json.Unmarshal(consoleArguments(call.Arguments), &args) != nil {
+	if json.Unmarshal(consoleArguments(call.Arguments), &args) != nil || args.Edits != nil {
 		return nil
 	}
 	old, next := []rune(args.Old), []rune(args.New)
@@ -203,6 +203,13 @@ func consoleCallDetail(payload string) string {
 		return consolePretty(raw)
 	}
 	if call.Name == "edit_file" {
+		if args.Edits != nil {
+			var blocks []string
+			for _, edit := range args.Edits {
+				blocks = append(blocks, edit.Path+"\n\n--- old\n"+edit.Old+"\n+++ new\n"+edit.New)
+			}
+			return strings.Join(blocks, "\n\n")
+		}
 		return args.Path + "\n\n--- old\n" + args.Old + "\n+++ new\n" + args.New
 	}
 	if call.Name == "write_file" {

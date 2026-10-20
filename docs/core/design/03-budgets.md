@@ -87,7 +87,7 @@ Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 �
 3. **제한.** 이 규칙으로 새 공개 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback을 넣지 않는다. 다른 패키지 production, 설계 계약 변경, 운영 데이터는 묻는다 (§3.2).
 4. **기록·판정.** implementer는 submit `adjacent`에 파일마다 `{"file":"<경로>","rule":"1"|"2a"|"2b","reason":"<근거>"}`를 적는다(최대 50개, file 중복 금지). reviewer packet은 allowed가 있으면 범위 밖 파일과 근거를 대조하고 없으면 `# Adjacent changes`로 그대로 싣는다. `notes`는 reviewer에게 가지 않는다. 근거가 없거나 규칙 밖이면 blocking이며, 맞으면 범위 위반으로 보지 않는다. Maestro는 규칙 안의 두 종류를 escalate하지 않고 규칙대로 진행하라고 answer한다.
 
-제출 전 점검은 allowed가 있는 implementer에만 연결한다. 누락은 `SubmitTree`가 반환한 실제 변경 파일 중 `graph.CoversPath(allowed)` 밖이면서 `adjacent.File`이 정확히 같은 항목이 없는 파일이다. 구현자가 주장한 변경 목록이나 touches는 쓰지 않는다. allowed 없음·누락 없음은 막지 않는다. Git·저장 조회·관련 event 해석 오류는 제출을 거부한다.
+제출 전 점검은 implementer run에 항상 연결한다. `SubmitTree`의 실제 변경 파일을 `submit_files` note로 남기고, 범위 대조는 allowed가 있을 때만 한다. 누락은 `SubmitTree`가 반환한 실제 변경 파일 중 `graph.CoversPath(allowed)` 밖이면서 `adjacent.File`이 정확히 같은 항목이 없는 파일이다. 구현자가 주장한 변경 목록이나 touches는 쓰지 않는다. allowed 없음·누락 없음은 막지 않는다. Git·저장 조회·관련 event 해석 오류는 제출을 거부한다.
 
 첫 누락 안내는 미제출 비종료 결과다. 같은 응답의 남은 호출을 버리고 다음 모델 응답을 받아 보완 기회를 준다. 반복 억제 키는 `{Base, Tree, 정렬한 Allowed, 정렬한 Missing}` JSON의 SHA-256이다. 같은 Task·attempt의 implement run events 중 `tool_result`의 `Name=submit`, `Output` 첫 줄이 `submit scope notice: <key>`인 기록만 안내 근거로 인정한다. summary·notes·tool_call은 근거가 아니며 저장 전에 끊기면 다시 안내한다. round가 달라도 같은 키는 반복 안내하지 않는다.
 
