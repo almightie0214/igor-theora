@@ -908,39 +908,52 @@ async function checkInbox() {
 }
 async function checkLog() {
  const event=(seq,kind,extra={})=>({seq,kind,at:'2026-01-01T00:00:02Z',text:'event '+seq,...extra});
- const section=(id,events=[],extra={})=>({run:id,header:'run '+id+' g/t/a1/implement-r1 [running]',open:true,events,gates:[],...extra});
- let batch=[section(11,[event(1,'model_request',{model:'m',effort:'high',at:'2026-01-01T00:00:00Z'})],{gates:[section(12)]})];
- const bodies=new Map([[3,{kind:'tool_call',text:'literal',diff:{path:'a<"',old:'old<script>\n',new:'new"\n'}}],[2,{kind:'model_response',text:'response body'}],[4,{kind:'tool_result',text:'result body'}]]);
+ const section=(id,events=[],extra={})=>({run:id,header:'run '+id+' g/t/a1/implement-r1 [running]',open:true,model:'',events,gates:[],...extra});
+ let batch=[section(11,[event(1,'model_request',{model:'m',effort:'high',at:'2026-01-01T00:00:00Z'})],{gates:[section(12,[],{model:'server/only'})]})];
+ let slowBody=null;
+ const bodies=new Map([[3,{kind:'tool_call',text:'literal',diff:{path:'a<"',old:'old<script>\n',new:'new"\n'}}],[2,{kind:'model_response',text:'response body'}],[4,{kind:'tool_result',format:'text',text:'result body'}],[8,{kind:'tool_result',format:'text',text:'8: file contents'}],[23,{kind:'model_response',format:'markdown',text:'**x**'}]]);
  // Extend the API boundary by query, keeping all controller code unmodified.
  const original=context.fetch;context.fetch=async(path,options)=>{
   const url=new URL(path,location);
-  if(url.pathname==='/api/log/g/t'){requests.push(url.pathname+url.search);return response(url.searchParams.has('event')?bodies.get(Number(url.searchParams.get('event')))||{kind:'note',text:'body'}:batch);}
+  if(url.pathname==='/api/log/g/t'){
+   requests.push(url.pathname+url.search);
+   const seq=Number(url.searchParams.get('event'));
+   if(slowBody?.seq===seq){const slot=slowBody;slowBody=null;await new Promise(resolve=>slot.release=resolve);return response({format:'text',text:'late old body'});}
+   return response(url.searchParams.has('event')?bodies.get(seq)||{kind:'note',format:'text',text:'body'}:batch);
+  }
   return original(path,options);
  };
  await move('/task/g/t');const parent=$('log-run-11'),nested=$('log-run-12');
- assert.ok(parent.classList.contains('run-open'));assert.equal(parent.querySelectorAll('.event').length,0);assert.equal(nested.parent,parent);assert.ok(nested.querySelector('.run-nested-heading'));
+ assert.ok(parent.classList.contains('run-open'));assert.equal(parent.querySelectorAll('.event').length,0);assert.equal(nested.parent,parent);assert.ok(nested.querySelector('.run-nested-heading'));assert.equal(nested.querySelector('.run-model').textContent,' · server/only');assert.equal(parent.firstChild.querySelector('.run-model'),null);
  assert.ok(parent.children.indexOf(parent.querySelector('.event-waiting'))<parent.children.indexOf(nested));
- batch=[section(11,[event(2,'model_response',{model:'m',calls:1,usage:'10 tokens',usage_title:'ten'})],{gates:[section(12)]})];
+ batch=[section(11,[event(2,'model_response',{model:'m',calls:1,usage:'10 tokens',usage_title:'ten'})],{model:'provider/m',gates:[section(12)]})];
  await run('loadLog()');assert.equal(parent.querySelectorAll(':scope>.event').length,0);
  batch=[section(11,[event(3,'tool_call',{label:'edit_file',call:'c',path:'<script>bad</script> \"',removed:1,added:1,more:true})],{gates:[section(12)]})];
- await run('loadLog()');const line=parent.querySelector('.event');
+ await run('loadLog()');const line=parent.querySelector('.event');assert.equal(line.querySelector('.event-line').parent,line);assert.equal(line.querySelector('.event-line').children.length,4);
  assert.equal(line.getAttribute('role'),'button');assert.equal(line.getAttribute('aria-expanded'),'false');assert.equal(parent.children.indexOf(line)<parent.children.indexOf(nested),true);
  assert.equal(line.querySelector('.event-usage').textContent,'10 tokens · 2초');assert.equal(line.querySelector('.event-usage').title,'ten');
  assert.equal(line.querySelector('.diff-del').textContent,'−1');assert.equal(line.querySelector('.diff-add').textContent,'+1');assert.equal(line.querySelector('script'),null);assert.ok(line.textContent.includes('<script>bad</script> \"'));
  line.onkeydown({target:line,key:'Enter',preventDefault(){}});await flush();assert.equal(line.getAttribute('aria-expanded'),'true');
  assert.equal(line.querySelector('.diff-del-line').textContent,'- old<script>\n');assert.equal(line.querySelector('.diff-add-line').textContent,'+ new"\n');assert.equal(line.querySelector('script'),null);
- assert.ok(requests.some(p=>p.endsWith('&event=3')));assert.ok(requests.some(p=>p.endsWith('&event=2')));assert.ok(!requests.some(p=>p.endsWith('&event=1')));
+ assert.ok(requests.some(p=>p.endsWith('&event=3')));assert.ok(!requests.some(p=>p.endsWith('&event=2')));assert.ok(!requests.some(p=>p.endsWith('&event=1')));
  const body=line.querySelector('[data-seq="3"]'),before=requests.length;
  batch=[section(11,[event(4,'tool_result',{call:'c',tone:'error',result:'exit 1',more:true})],{gates:[section(12)]})];await run('loadLog()');await flush();
  assert.equal(parent.querySelector('.event'),line);assert.equal(line.querySelector('.kind-chip').className,'kind-chip kind-error');assert.equal(line.querySelector('.event-result').dataset.tone,'error');
- assert.equal(line.querySelector('[data-seq="3"]'),body);assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1);assert.match(line.textContent,/── 결과 ──/);
+ assert.equal(line.querySelector('[data-seq="4"]'),body);assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1);assert.equal(line.querySelector('.event-detail').children.length,1);assert.equal(line.querySelector('.event-detail').textContent,'result body');
  line.onkeydown({target:line,key:' ',preventDefault(){}});assert.equal(line.getAttribute('aria-expanded'),'false');line.onclick({target:line});await flush();assert.equal(line.getAttribute('aria-expanded'),'true');
  assert.equal(requests.slice(before).filter(p=>p.includes('&event=')).length,1,'reopened seq bodies must be reused');
  // Parent notes and waiting stay ahead of one nested section on duplicate reads.
- batch=[section(11,[event(5,'note'),event(6,'note',{design_stream:true}),event(7,'tool_call',{label:'read_file'}),event(8,'tool_result',{result:'ok',tone:'ok'})],{gates:[section(12)]})];
+ batch=[section(11,[event(5,'note'),event(6,'note',{design_stream:true}),event(7,'tool_call',{label:'read_file',more:true}),event(8,'tool_result',{result:'ok',tone:'ok'})],{gates:[section(12)]})];
  await run('loadLog()');await run('loadLog()');assert.equal($('log-run-11'),parent);assert.equal($('log-run-12'),nested);assert.equal(parent.querySelectorAll('.run-nested').length,1);
  assert.equal(run('state.after'),8);assert.equal(parent.querySelectorAll(':scope>.event').length,3);assert.equal(parent.querySelectorAll(':scope>.event')[2].querySelector('.event-result').textContent,'ok');
- batch=[section(13,[event(9,'note')]),section(11,[event(10,'model_request',{model:'m',effort:'high'}),event(11,'model_response',{model:'new-model',calls:1,usage:'pending'}),event(12,'tool_call',{label:'run',text:'call',more:true})],{open:false,gates:[section(12,[event(13,'note',{more:true})],{open:false})]})];
+ const readLine=parent.querySelectorAll(':scope>.event')[2],readStart=requests.length;
+ readLine.click();await flush();assert.equal(readLine.querySelector('.event-detail pre').textContent,'8: file contents');
+ assert.deepEqual(requests.slice(readStart).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['8']);
+ const shown=readLine.querySelector('pre');await move('/task/g/t?source=A&q=log');await flush();
+ assert.equal(readLine.querySelector('pre'),shown,'same chosen body is not redrawn after address changes');
+ assert.equal(line.querySelector('.event-detail').textContent,'result body');
+ assert.deepEqual(requests.slice(readStart).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['8']);
+ batch=[section(13,[event(9,'note')]),section(11,[event(10,'model_request',{model:'m',effort:'high'}),event(11,'model_response',{model:'new-model',calls:1,usage:'pending'}),event(12,'tool_call',{label:'run',text:'call',more:true})],{model:'provider/new-model',open:false,gates:[section(12,[event(13,'note',{more:true})],{open:false})]})];
  await run('loadLog()');assert.equal($('detail-log').children[0],parent);assert.equal(parent.classList.contains('run-open'),false);assert.equal(parent.querySelector('.event-waiting'),null);
  assert.match(parent.querySelector('.run-model').textContent,/new-model · high/);assert.match(parent.textContent,/전환m · new-model/);assert.equal(parent.querySelectorAll('.event-usage').length,2,'closed run must attach pending usage after events');
  await run('loadLog()');assert.match(parent.querySelector('.run-model').textContent,/new-model/);
@@ -949,16 +962,34 @@ async function checkLog() {
  const focused=$('log-run-12');
  batch=[section(21,[event(20,'model_request',{at:'2026-01-01T00:00:00Z',model:'a'}),event(21,'model_response',{calls:2,model:'a',usage:'first'}),event(22,'model_request',{model:'b'}),event(23,'model_response',{calls:0,model:'b',usage:'second',message:'said'}),event(24,'model_request',{model:'b'}),event(25,'model_response',{calls:0,model:'b'})],{open:false})];
  await run('loadLog()');const pending=$('log-run-21');assert.match(pending.textContent,/\(호출 2개\)/);assert.match(pending.textContent,/said/);assert.match(pending.textContent,/\(빈 응답\)/);assert.equal(pending.querySelectorAll('.event-usage').length,3);assert.equal(pending.querySelector('.event-waiting'),null);
- // Both cached seqs, not the later request seq, belong to the flushed response.
- const first=pending.querySelector('.event');first.onclick({target:first});await flush();assert.ok(requests.some(p=>p.endsWith('&event=20')));assert.ok(requests.some(p=>p.endsWith('&event=21')));assert.equal($('log-run-12'),focused);
+ // A flushed model row opens only its response, not either request.
+ const first=pending.querySelector('.event');first.onclick({target:first});await flush();assert.ok(!requests.some(p=>p.endsWith('&event=20')));assert.ok(requests.some(p=>p.endsWith('&event=21')));assert.equal($('log-run-12'),focused);
+ const modelLine=pending.querySelectorAll('.event').find(n=>n.querySelector('.event-text').textContent==='said');
+ const delay={seq:23};slowBody=delay;const modelStart=requests.length;
+ modelLine.click();await flush();assert.equal(typeof delay.release,'function');
+ await move('/task/g/t?source=A&q=changed');await flush();
+ assert.equal(modelLine.querySelector('.event-detail').children.length,1);
+ assert.equal(modelLine.querySelector('.markdown strong').textContent,'x');
+ assert.deepEqual(requests.slice(modelStart).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['23','23'],'address change retries only the selected response');
+ delay.release();await flush();assert.equal(modelLine.querySelector('.markdown strong').textContent,'x','late cancelled body cannot replace current Markdown');
+ modelLine.onclick({target:modelLine.querySelector('strong')});assert.equal(modelLine.getAttribute('aria-expanded'),'true','body clicks must not collapse');
  batch=[section(31,[event(30,'tool_call',{call:'a'}),event(31,'tool_call',{call:'b'}),event(32,'tool_result',{call:'a',result:'older ID'}),event(33,'tool_result',{call:'missing',result:'standalone'}),event(34,'note'),event(35,'tool_result',{result:'no immediate call'})],{open:false})];
  await run('loadLog()');const paired=$('log-run-31').querySelectorAll('.event');assert.equal(paired.length,5);assert.equal(paired[0].querySelector('.event-result').textContent,'older ID');assert.equal(paired[1].querySelector('.event-result').textContent,'—');
- batch=[section(41,[event(40,'tool_call',{label:'read_output',text:'gate-1-2'})],{open:false})];
+ batch=[section(41,[event(40,'tool_call',{label:'read_output',text:'gate-1-2',call:'output',more:true}),event(41,'tool_call',{label:'write_file',call:'write',more:true})])];
  await run('loadLog()');const output=$('log-run-41').querySelector('.event-text');assert.equal(output.textContent,'출력 · gate-1-2');assert.equal(output.querySelector('.mono').textContent,'gate-1-2');
+ bodies.set(40,{format:'text',text:'call before output'});bodies.set(41,{format:'text',text:'write content'});bodies.set(42,{format:'text',text:'arrived output'});
+ const [outputLine,writeLine]=$('log-run-41').querySelectorAll('.event');
+ outputLine.click();writeLine.click();await flush();assert.equal(outputLine.querySelector('pre').textContent,'call before output');
+ const writeBody=writeLine.querySelector('pre'),arrival=requests.length;
+ batch=[section(41,[event(42,'tool_result',{call:'output',result:'ok',tone:'ok'}),event(43,'tool_result',{call:'write',result:'ok',tone:'ok'})])];
+ await run('loadLog()');await flush();
+ assert.equal(outputLine.querySelector('.event-detail').children.length,1);assert.equal(outputLine.querySelector('pre').textContent,'arrived output');
+ assert.equal(writeLine.querySelector('pre'),writeBody,'successful writes keep the call body');
+ assert.deepEqual(requests.slice(arrival).filter(p=>p.includes('&event=')).map(p=>new URL(p,location).searchParams.get('event')),['42']);
  context.fetch=original;
  for(const [kind,label,tone,shown] of [['stage_start','', 'start'],['model_response','','model'],['note','','note'],['needs_input','','error'],...['read_file','list_dir','search'].map(x=>['tool_call',x,'read']),...['edit_file','write_file','delete_file'].map(x=>['tool_call',x,'write']),['tool_call','run','run'],['tool_call','submit','submit'],['tool_call','ask_user','submit'],['tool_call','read_output','read','출력'],['tool_call','diff','read','비교'],['tool_call','skill','read','스킬'],['tool_call','submit_review','submit','판정']]) {
   const root=new Element();root.innerHTML=V.eventChip({kind,label});assert.ok(root.querySelector('.kind-'+tone),kind+label);if(shown)assert.equal(root.querySelector('.kind-chip').textContent,shown);
   if(kind==='tool_call'){root.innerHTML=V.eventChip({kind,label,tone:'error'});assert.ok(root.querySelector('.kind-error'));}
  }
- console.log('PASS log: nested headings/order/waiting/dedup, model metadata/duration/pending, call-ID and immediate pairing, error tone, ARIA Enter/Space, lazy seq bodies/diff, stream cursor only, stable sections/closed finishing and run-address focus');
+ console.log('PASS log: nested headings/order/waiting/dedup, model metadata/duration/pending, call-ID and immediate pairing, error tone, ARIA Enter/Space, one selected body/diff/Markdown, address-change retry and cache, server heading model without model events, stream cursor only, stable sections/closed finishing and run-address focus');
 }

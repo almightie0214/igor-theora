@@ -118,6 +118,7 @@ func consoleLogRow(entry store.TaskLogRun, now time.Time) consoleRow {
 	return consoleRow{
 		"run":    run.ID,
 		"header": header,
+		"model":  run.Model,
 		"open":   run.Status == "running",
 		"events": events,
 		"gates":  []consoleRow{},

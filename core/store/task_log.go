@@ -17,10 +17,12 @@ type TaskLogRun struct {
 	Events []Event
 }
 
+const taskLogModelSQL = `CASE WHEN r.status='running' THEN (SELECT ` + runModelSQL + ` FROM runs WHERE runs.id=r.id) ELSE r.model END`
+
 const taskLogQuery = `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.worktree,''),
  COALESCE(r.progress,''),
  CASE WHEN r.stage='gate' AND json_valid(r.result) THEN json_object('affected',json_extract(r.result,'$.affected')) ELSE '' END,
- e.seq,e.at,e.kind,e.payload FROM runs r
+ ` + taskLogModelSQL + `,e.seq,e.at,e.kind,e.payload FROM runs r
  LEFT JOIN events e ON e.run_id=r.id AND e.seq>?
  WHERE r.goal_id=? AND r.task_id=? AND (?=0 OR r.attempt=?) AND (?=0 OR r.id=?)
  ORDER BY r.id,e.seq`
@@ -45,10 +47,10 @@ func (s *Store) ScreenRuns(ctx context.Context, ids []int64) ([]Run, error) {
 	if err != nil {
 		return nil, err
 	}
-	rows, err := s.db.QueryContext(ctx, `SELECT id,goal_id,task_id,attempt,round,stage,status,
- COALESCE(worktree,''),COALESCE(progress,''),
- CASE WHEN stage='gate' AND json_valid(result) THEN json_object('affected',json_extract(result,'$.affected')) ELSE '' END
- FROM runs WHERE ?='null' OR id IN (SELECT value FROM json_each(?)) ORDER BY id`, string(data), string(data))
+	rows, err := s.db.QueryContext(ctx, `SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,
+ COALESCE(r.worktree,''),COALESCE(r.progress,''),
+ CASE WHEN r.stage='gate' AND json_valid(r.result) THEN json_object('affected',json_extract(r.result,'$.affected')) ELSE '' END,
+ `+taskLogModelSQL+` FROM runs r WHERE ?='null' OR r.id IN (SELECT value FROM json_each(?)) ORDER BY r.id`, string(data), string(data))
 	if err != nil {
 		return nil, fmt.Errorf("query screen runs: %w", err)
 	}
@@ -56,7 +58,7 @@ func (s *Store) ScreenRuns(ctx context.Context, ids []int64) ([]Run, error) {
 	runs := []Run{}
 	for rows.Next() {
 		var run Run
-		if err := rows.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &run.Progress, &run.Result); err != nil {
+		if err := rows.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &run.Progress, &run.Result, &run.Model); err != nil {
 			return nil, fmt.Errorf("read screen run: %w", err)
 		}
 		runs = append(runs, run)
@@ -93,7 +95,7 @@ const latestTaskLogQuery = `WITH task_runs AS (
 SELECT r.id,r.goal_id,r.task_id,r.attempt,r.round,r.stage,r.status,COALESCE(r.worktree,''),
  COALESCE(r.progress,''),
  CASE WHEN r.stage='gate' AND json_valid(r.result) THEN json_object('affected',json_extract(r.result,'$.affected')) ELSE '' END,
- e.seq,e.at,e.kind,e.payload FROM runs r
+ ` + taskLogModelSQL + `,e.seq,e.at,e.kind,e.payload FROM runs r
  JOIN task_runs t ON t.id=r.id
  JOIN latest l ON r.attempt=l.attempt
  JOIN boundary b ON r.id>b.id
@@ -121,7 +123,7 @@ func scanTaskLogRow(row interface{ Scan(...any) error }) (Run, *Event, error) {
 	var run Run
 	var seq sql.NullInt64
 	var at, kind, payload sql.NullString
-	if err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &run.Progress, &run.Result, &seq, &at, &kind, &payload); err != nil {
+	if err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Worktree, &run.Progress, &run.Result, &run.Model, &seq, &at, &kind, &payload); err != nil {
 		return run, nil, fmt.Errorf("read task log: %w", err)
 	}
 	if !seq.Valid {
