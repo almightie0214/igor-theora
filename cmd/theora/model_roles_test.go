@@ -1,0 +1,271 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/engine"
+)
+
+type roleWindowLog struct {
+	Msg           string `json:"msg"`
+	Role          string `json:"role"`
+	Provider      string `json:"provider"`
+	Model         string `json:"model"`
+	Source        string `json:"source"`
+	Index         int    `json:"index"`
+	ContextTokens int    `json:"context_tokens"`
+}
+
+func TestRoleWindows(t *testing.T) {
+	t.Run("ChainWindows", roleWindowChains)
+	t.Run("StartAndReloadWindows", roleWindowStart)
+	t.Run("CompareWindows", roleWindowCompare)
+}
+
+func roleChain(entries []config.Role) config.Role {
+	role := entries[0]
+	role.Fallback = append([]config.Role(nil), entries[1:]...)
+	return role
+}
+
+func quietLogger() *slog.Logger {
+	return slog.New(slog.NewJSONHandler(io.Discard, nil))
+}
+
+func roleWindowLogs(t *testing.T, log *bytes.Buffer) ([]int, []roleWindowLog) {
+	var warns []int
+	var infos []roleWindowLog
+	for _, line := range strings.Split(strings.TrimSpace(log.String()), "\n") {
+		var record roleWindowLog
+		if line == "" {
+			continue
+		}
+		if err := json.Unmarshal([]byte(line), &record); err != nil {
+			t.Fatal(err)
+		}
+		switch record.Msg {
+		case "role context window unknown":
+			warns = append(warns, record.Index)
+		case "role context window":
+			infos = append(infos, record)
+		}
+	}
+	return warns, infos
+}
+
+// savedWindows is the operator's console save: the coral model whose live
+// catalog fails with 403 still has a stored window.
+func savedWindows() config.Models {
+	return config.Models{
+		Shown: []string{"coral:deepseek-v4.1-flash-fast", "coral:shared"},
+		Capabilities: map[string]config.ModelCapability{
+			"coral:deepseek-v4.1-flash-fast": {ContextTokens: 1048576},
+			"coral:shared":                   {ContextTokens: 1048576},
+		},
+	}
+}
+
+func failedCatalog(string) (map[string]int, error) { return nil, errors.New("catalog 403") }
+
+// windowClient returns a fixed window list per provider; other providers fail.
+func windowClient(byProvider map[string]map[string]int) func(string) (map[string]int, error) {
+	return func(provider string) (map[string]int, error) {
+		windows, found := byProvider[provider]
+		if !found {
+			return nil, errors.New("catalog 403")
+		}
+		return windows, nil
+	}
+}
+
+type roleWindowCase struct {
+	name        string
+	models      config.Models
+	chain       []config.Role
+	live        func(string) (map[string]int, error)
+	compare     bool
+	want        engine.Role
+	wantSources []string
+	wantWarn    []int
+	wantErr     string
+}
+
+func roleWindowChains(t *testing.T) {
+	flash := config.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high"}
+	cancel := config.Role{Provider: "coral", Model: "unknown", Effort: "high"}
+	sol := config.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}
+	opus := config.Role{Provider: "claude", Model: "claude-opus-5-5", Effort: "low"}
+	sharedCoral := config.Role{Provider: "coral", Model: "shared", Effort: "high"}
+	sharedXAI := config.Role{Provider: "xai", Model: "shared", Effort: "low"}
+	xaiOnly := windowClient(map[string]map[string]int{"xai": {"shared": 200000}})
+	for _, tc := range []roleWindowCase{
+		{name: "saved window survives failed catalog", models: savedWindows(), live: failedCatalog,
+			chain: []config.Role{flash, sol},
+			want: engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1048576,
+				Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}}},
+			wantSources: []string{"catalog", "table"}},
+		{name: "unknown first entry leaves the rest", models: savedWindows(), live: failedCatalog,
+			chain:       []config.Role{cancel, sol, opus},
+			want:        engine.Role{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high", ContextTokens: 1000000, Fallback: []codex.Target{{Provider: "claude", Model: "claude-opus-5-5", Effort: "low"}}},
+			wantSources: []string{"table", "table"}, wantWarn: []int{0}},
+		{name: "no entry keeps a window", models: savedWindows(), live: failedCatalog,
+			chain:    []config.Role{cancel, {Provider: "xai", Model: "unknown-two", Effort: "low"}},
+			wantErr:  "unknown-two",
+			wantWarn: []int{0, 1}},
+		{name: "explicit config window wins over saved", models: savedWindows(), live: failedCatalog,
+			chain:       []config.Role{{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 500000}},
+			want:        engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 500000},
+			wantSources: []string{"config"}},
+		{name: "another provider's saved window is not borrowed", models: savedWindows(), live: failedCatalog,
+			chain:       []config.Role{sharedCoral, sharedXAI},
+			want:        engine.Role{Provider: "coral", Model: "shared", Effort: "high", ContextTokens: 1048576},
+			wantSources: []string{"catalog"}, wantWarn: []int{1}},
+		{name: "same model name keeps each provider's own window", models: savedWindows(), live: xaiOnly,
+			chain:       []config.Role{sharedCoral, sharedXAI},
+			want:        engine.Role{Provider: "coral", Model: "shared", Effort: "high", ContextTokens: 200000, Fallback: []codex.Target{{Provider: "xai", Model: "shared", Effort: "low"}}},
+			wantSources: []string{"catalog", "catalog"}},
+		{name: "compare keeps the requested chain", models: savedWindows(), live: failedCatalog, compare: true,
+			chain:   []config.Role{cancel, sol},
+			wantErr: "unknown"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			role := roleChain(tc.chain)
+			log := &bytes.Buffer{}
+			logger := slog.New(slog.NewJSONHandler(log, nil))
+			catalogs, err := runRoleCatalog(context.Background(), config.Roles{Implementer: role}, tc.models, tc.live, logger)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := resolveRoleList("implementer", role, catalogs, !tc.compare, logger)
+			warns, infos := roleWindowLogs(t, log)
+			if !reflect.DeepEqual(warns, tc.wantWarn) {
+				t.Fatalf("warned entries: %v want %v", warns, tc.wantWarn)
+			}
+			if tc.wantErr != "" {
+				roleWindowRefused(t, err, infos, tc.wantErr)
+				return
+			}
+			if err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("role: %+v %v; want %+v", got, err, tc.want)
+			}
+			roleWindowReported(t, got, infos, tc.wantSources)
+		})
+	}
+}
+
+func roleWindowRefused(t *testing.T, err error, infos []roleWindowLog, want string) {
+	if !errors.Is(err, errRunContextInvalid) || err == nil || !strings.Contains(err.Error(), want) {
+		t.Fatalf("got %v; want %s error", err, want)
+	}
+	if len(infos) != 0 {
+		t.Fatalf("kept windows after refusal: %+v", infos)
+	}
+}
+
+// roleWindowReported checks that only the kept entries report a window and
+// that each INFO carries its own source.
+func roleWindowReported(t *testing.T, got engine.Role, infos []roleWindowLog, wantSources []string) {
+	var models, sources []string
+	for _, record := range infos {
+		models, sources = append(models, record.Model), append(sources, record.Source)
+	}
+	kept := []string{got.Model}
+	for _, target := range got.Fallback {
+		kept = append(kept, target.Model)
+	}
+	if !reflect.DeepEqual(sources, wantSources) || !reflect.DeepEqual(models, kept) {
+		t.Fatalf("reported windows: %v sources %v want %v %v", models, sources, kept, wantSources)
+	}
+}
+
+func roleWindowStart(t *testing.T) {
+	startRole := `{"roles":{"implementer":[{"provider":"coral","model":"deepseek-v4.1-flash-fast","effort":"high"},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},{"provider":"claude","model":"claude-opus-5-5","effort":"low"}]},"models":{"shown":["coral:deepseek-v4.1-flash-fast"],"capabilities":{"coral:deepseek-v4.1-flash-fast":{"context_tokens":1048576}}}}`
+	cfg, err := config.Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(startRole))
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles, err := runRoles(context.Background(), cfg.Roles, cfg.Models, failedCatalog, quietLogger())
+	want := engine.Role{Provider: "coral", Model: "deepseek-v4.1-flash-fast", Effort: "high", ContextTokens: 1000000,
+		Fallback: []codex.Target{{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"}, {Provider: "claude", Model: "claude-opus-5-5", Effort: "low"}}}
+	if err != nil || !reflect.DeepEqual(roles.Implementer, want) || !reflect.DeepEqual(roles.Maestro, want) {
+		t.Fatalf("engine start: %+v %v", roles, err)
+	}
+	// The settings reload path reads the same file bytes and keeps the same chain.
+	path := filepath.Join(t.TempDir(), ".theora", "config", "theora.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(startRole), 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := config.Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := func(context.Context, string) (*codex.Client, error) { return nil, errors.New("catalog 403") }
+	if s, err := newSettingsReader(loaded, quietLogger(), client).reload(context.Background()); err != nil || !reflect.DeepEqual(s.Roles.Implementer, want) {
+		t.Fatalf("settings reload: %+v %v", s, err)
+	}
+	// Only a role with no known entry left refuses the start.
+	unknown := strings.ReplaceAll(startRole, `},{"provider":"codex","model":"gpt-6.1-sol","effort":"high"},{"provider":"claude","model":"claude-opus-5-5","effort":"low"}`, `}`)
+	cfg, err = config.Parse(filepath.Join(t.TempDir(), "theora.json"), []byte(strings.ReplaceAll(unknown, `"coral:deepseek-v4.1-flash-fast"`, `"coral:unknown"`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := runRoles(context.Background(), cfg.Roles, cfg.Models, failedCatalog, quietLogger()); !errors.Is(err, errRunContextInvalid) {
+		t.Fatalf("start without any known window: %v", err)
+	}
+}
+
+func roleWindowCompare(t *testing.T) {
+	ctx := context.Background()
+	_, s, cfg := compareFixture(t)
+	models := config.Models{
+		Shown: []string{"codex:first", "claude:second", "codex:other"},
+		Capabilities: map[string]config.ModelCapability{
+			"codex:first": {ContextTokens: 400000}, "claude:second": {ContextTokens: 200000}, "codex:other": {ContextTokens: 300000},
+		},
+	}
+	catalog := func(role config.Role) (map[string]map[string]int, error) {
+		catalogs, err := runRoleCatalog(ctx, config.Roles{Implementer: role}, models, failedCatalog, quietLogger())
+		return catalogs, err
+	}
+	if code, err := addCompare(ctx, s, comparePlanJSON("windows", "a", "b"), cfg, io.Discard, "127.0.0.1:0", catalog, quietLogger()); code != 0 || err != nil {
+		t.Fatalf("compare with saved windows: %d %v", code, err)
+	}
+	tasks, err := s.Tasks(ctx, "theora-compare-windows")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, task := range tasks {
+		var meta compareTaskMeta
+		if err := json.Unmarshal([]byte(task.Compare), &meta); err != nil {
+			t.Fatal(err)
+		}
+		// Each arm's own provider saves its window; the chain keeps both entries.
+		want := 300000
+		if meta.Arm == "a" {
+			want = 200000
+		}
+		if meta.Role.ContextTokens != want || len(meta.Role.Fallback) != boolCount(meta.Arm == "a") {
+			t.Fatalf("compare window: %+v", meta.Role)
+		}
+	}
+	// An arm entry with no known window refuses the comparison, exit 2.
+	unknownArm := strings.ReplaceAll(string(comparePlanJSON("unknown", "a", "b")), `"second"`, `"unlisted"`)
+	if code, err := addCompare(ctx, s, []byte(unknownArm), cfg, io.Discard, "127.0.0.1:0", catalog, quietLogger()); code != 2 || !errors.Is(err, errRunContextInvalid) {
+		t.Fatalf("compare with an unknown entry: %d %v", code, err)
+	}
+}

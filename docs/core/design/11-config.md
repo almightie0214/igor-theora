@@ -37,9 +37,9 @@
 
 `service_tier`는 선택 문자열(기본 빈 값)이다. 빈 값·`default`는 Fast 끔으로 모든 provider에 허용하고 요청 키를 생략한다. 그 밖은 Codex 역할에만 허용하고 값은 검증·변환하지 않고 전달한다(예: `priority`). object 상속에서 키 생략만 상속이며 명시적 빈 문자열·default는 상속 해제다. 로드는 빈 문자열을 default로 바꾸지 않는다.
 
-`context_tokens`는 선택 정수이며 0/생략은 미설정, 음수는 오류다. run 시작과 설정 다시 읽기에서 항목별로 **설정 양수 값 → 그 provider 카탈로그 양수 창 → 코드 표 → 오류(exit 2)** 순으로 정한다. provider별 카탈로그 필드는 §8.3을 따른다. 역할 목록에 쓰인 provider마다 한 번 조회하고 실패는 INFO 후 표로 간다. 표는 `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000이다. 각 항목의 값·출처(config/catalog/table)·service_tier·역할 최솟값을 INFO `role context window`로 남긴다.
+`context_tokens`는 선택 정수이며 0/생략은 미설정, 음수는 오류다. run 시작과 설정 다시 읽기에서 항목별로 **설정 양수 값 → `models.shown`에 있는 저장 능력의 양수 창 → 그 provider 카탈로그 양수 창 → 코드 표** 순으로 정한다. provider별 카탈로그 필드는 §8.3을 따른다. 역할 목록에 쓰인 provider마다 한 번 조회하고 실패는 INFO 후 표로 간다. 카탈로그는 provider별 map이며 같은 모델 이름이라도 다른 provider의 창을 쓰지 않는다. 표는 `gpt-6.1-sol` 1,050,000, `grok-4.7` 500,000, 접두 `claude-opus-` 1,000,000이다. 각 항목의 값·출처(config/catalog/table, 저장 능력도 catalog)·service_tier·역할 최솟값을 INFO `role context window`로 남긴다. 창을 모르는 항목은 WARN `role context window unknown`(role·index·provider·model) 후 그 역할의 모델 사슬에서 빼고, 남는 항목이 없을 때만 오류(exit 2)다.
 
-역할 창은 항목별 값의 최솟값이며 compaction·이어가기 판정에 사용한다([§7](07-agent.md)). 표에 없는 모델도 설정 로드는 통과하고 실행에 필요한 창을 얻지 못할 때만 실패한다. 콘솔 역할 저장은 같은 창 해석을 먼저 검사해 미확인이면 400과 role·index·model 안내를 주며 파일을 쓰지 않는다. provider별 카탈로그와 표시 metadata는 §8.3이 소유한다.
+역할 창은 남은 항목 값의 최솟값이며 compaction·이어가기 판정에 사용한다([§7](07-agent.md)). 창을 모르는 항목은 실행 사슬에서 빠지고 역할의 모든 항목이 그럴 때만 실행이 실패한다. 남은 첫 항목이 주 모델, 나머지가 대체 순서다. 비교 arm은 항목을 빼지 않고 창을 모르는 항목이 있으면 거부한다. 콘솔 역할 저장은 같은 창 해석을 먼저 검사해 미확인이면 400과 role·index·model 안내를 주며 파일을 쓰지 않는다. provider별 카탈로그와 표시 metadata는 §8.3이 소유한다.
 
 ### 11.3 limits·tools·표시·회고
 
