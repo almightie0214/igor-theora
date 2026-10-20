@@ -98,7 +98,7 @@ console.log(`Environment ${process.version} ${process.platform}/${process.arch};
 // Exercise the shipped design controller, through the shipped /events dispatcher.
 // It owns a separate deterministic DOM so the board fixture remains unchanged.
 const {readFile}=await import('node:fs/promises');
-const {root:designRoot,timers:designTimers}=await import('./rows_dom.mjs');
+const {root:designRoot,timers:designTimers,composeRecords,composeWrites}=await import('./rows_dom.mjs');
 globalThis.rowsViews=F.V;
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
@@ -281,59 +281,109 @@ await pickDesign('claude:disabled');assert.equal(modelPosts.at(-1).model.effort,
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS assistant capabilities: five Claude levels/Fast hidden, confirmed Codex Fast, unknown current only, outside saved effort preserved and slider enabled, empty-list /design/model retains effort');
 
-// Decision cards follow the stored answer's source, not the newest user input.
+// Decision cards ask one to four questions and answer them together.
 globalThis.location.pathname='/design/7';
-const cardData={title:'어떻게 진행할까요?',description:'방법 설명',recommended:'a',options:[{id:'a',label:'첫째',description:'차례대로'}]};
+const cardData={questions:[
+ {title:'어떻게 진행할까요?',description:'방법 설명',recommended:'a',options:[{id:'a',label:'첫째',description:'차례대로'},{id:'b',label:'둘째'}]},
+ {title:'두 번째 질문',recommended:'b',options:[{id:'a',label:'가'},{id:'b',label:'나'}]}
+]};
 detail.chat.pending=false;detail.chat.pending_choice=73;
 detail.turns=[
  {id:71,text:'첫 질문',answer:'질문입니다',delivery:'done',decision:cardData},
- {id:72,kind:'answer',source_turn_id:71,text:'<b>첫째</b>\n그대로',answer:'이어갑니다',delivery:'done'},
+ {id:72,kind:'answer',source_turn_id:71,text:'어떻게 진행할까요?: <b>첫째</b>\n두 번째 질문: 직접\n  어떻게 진행할까요?: 가짜',answer:'이어갑니다',delivery:'done'},
  {id:73,text:'다음 질문',answer:'또 질문입니다',delivery:'done',decision:cardData},
- {id:74,text:'닫힌 질문',answer:'취소됨',delivery:'done',decision:cardData}
+ {id:74,text:'닫힌 질문',answer:'취소됨',delivery:'done',decision:cardData},
+ {id:75,text:'옛 질문',answer:'옛 답',delivery:'done',decision:{questions:[{title:'옛 질문 제목',options:[{id:'a',label:'하나'}]}]}},
+ {id:76,kind:'answer',source_turn_id:75,text:'# Choice answer · source 75\noption: a\n\n# Question\n{}',answer:'이어갑니다',delivery:'done'}
 ];
 const drawChoices=async()=>{await api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/design/7');await flush();};
 await drawChoices();
 const answeredCard=designRoot.querySelector('[data-choice="71"]');
-assert.equal(answeredCard.querySelector('h3').textContent,cardData.title);
-assert.match(answeredCard.textContent,/방법 설명/);
-assert.equal(answeredCard.querySelector('[data-user]').textContent,'✓ <b>첫째</b>\n그대로');
+const answeredLines=answeredCard.querySelectorAll('[data-user]');
+assert.equal(answeredLines.length,2);
+assert.equal(answeredLines[0].textContent,'✓ 어떻게 진행할까요?: <b>첫째</b>');
+assert.equal(answeredLines[1].textContent,'✓ 두 번째 질문: 직접\n  어떻게 진행할까요?: 가짜');
 assert.equal(answeredCard.querySelector('b'),null,'answer was interpreted as HTML');
-assert.equal(answeredCard.querySelectorAll('input,textarea,button').length,0);
+assert.equal(answeredCard.querySelectorAll('input,button').length,0);
 const answerBubble=designRoot.querySelector('[data-message="72:user"]');
 assert.equal(answerBubble.children[0].textContent,'결정 카드에 답함');
-assert.equal(answerBubble.querySelector('.design-message').textContent,'<b>첫째</b>\n그대로');
-assert.equal(designRoot.querySelector('[data-choice="74"]').querySelectorAll('input,textarea,button').length,0);
+assert.equal(answerBubble.querySelector('.design-message').textContent,'어떻게 진행할까요?: <b>첫째</b>\n두 번째 질문: 직접\n  어떻게 진행할까요?: 가짜');
+assert.equal(designRoot.querySelector('[data-choice="74"]').querySelectorAll('input,button').length,0);
+const oldCard=designRoot.querySelector('[data-choice="75"]');
+assert.equal(oldCard.querySelectorAll('[data-user]').length,1);
+assert.match(oldCard.textContent,/✓ # Choice answer/);
 const waitingCard=designRoot.querySelector('[data-choice="73"]');
-const radios=waitingCard.querySelectorAll('[data-choice-option]'),free=waitingCard.querySelector('[data-choice-text]'),sendChoice=waitingCard.querySelector('[data-choice-send]');
-assert.ok(radios.every(r=>!r.checked),'recommendation selected an answer');
-assert.equal(free.hidden,true);assert.equal(sendChoice.disabled,true);assert.equal(sendChoice.textContent,'선택 보내기');
-assert.match(waitingCard.textContent,/선택 후 보내기를 눌러주세요/);
-radios[1].onchange();assert.equal(free.hidden,false);
-free.value='  직접 쓴 답\n';free.oninput();assert.equal(sendChoice.disabled,false);
-radios[0].onchange();assert.equal(free.hidden,true);
-radios[1].onchange();assert.equal(free.hidden,false);assert.equal(free.value,'  직접 쓴 답\n');
-await drawChoices();
-assert.equal(designRoot.querySelector('[data-choice-text]'),free,'refresh disconnected the live input');
-assert.equal(free.value,'  직접 쓴 답\n');assert.equal(free.hidden,false);
+const questionCard=i=>waitingCard.querySelector(`[data-choice-question="${i}"]`);
+const radios=i=>questionCard(i).querySelectorAll('[data-choice-option]');
+assert.equal(radios(0).length,3,'the first question shows its options and direct input');
+assert.equal(questionCard(1).querySelector('[data-choice-fieldset]').hidden,true,'a later question shows only its title');
+assert.ok(waitingCard.querySelectorAll('[data-choice-option]').length===3,'only one question is expanded');
+assert.ok([...radios(0)].every(r=>!r.checked),'recommendation selected an answer');
+assert.equal(control('design-send').hidden,true);
+radios(0)[0].onchange();await flush();
+assert.equal(questionCard(0).querySelector('[data-choice-fold]').hidden,false);
+assert.equal(questionCard(0).querySelector('[data-choice-fold]').textContent,'✓ 어떻게 진행할까요?: 첫째');
+assert.equal(questionCard(0).querySelector('[data-choice-fieldset]').hidden,true);
+assert.equal(questionCard(1).querySelector('[data-choice-fieldset]').hidden,false,'the next unanswered question opened');
+const text=control('design-text'),sendButton=control('design-send');
+text.value='카드 전 작성값';text.fire('input');await flush();
+assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]},'the pre-card draft was not saved');
+const cardWrites=composeWrites.length;
+globalThis.document.activeElement=null;
+radios(1)[2].onchange();await flush();
+assert.equal(text.disabled,false);assert.equal(text.value,'');assert.equal(text.placeholder,'두 번째 질문에 답 입력');
+assert.equal(globalThis.document.activeElement,text,'direct input did not focus the unlocked composer');
+assert.equal(sendButton.hidden,false);assert.equal(sendButton.getAttribute('aria-label'),'이 답 적기');
+assert.match(control('design-delivery-note').textContent,/^$/);
 let finishChoice;choiceReply=new Promise(resolve=>finishChoice=resolve);
-sendChoice.onclick();await flush();assert.equal(sendChoice.textContent,'답 확인 중…');assert.equal(free.disabled,true);
-assert.equal(choicePosts.at(-1).text,'  직접 쓴 답\n');assert.equal(choicePosts.at(-1).source_turn_id,73);
+text.value='  직접 쓴 답\n';text.fire('input');text.oninput();await flush();
+assert.equal(composeWrites.length,cardWrites,'typing a direct answer overwrote the stored draft');
+assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]},'typing a direct answer changed the stored draft');
+await sendButton.onclick();await flush();
+assert.equal(choicePosts.length,0,'folding direct input must not post');
+assert.equal(questionCard(1).querySelector('[data-choice-fold]').textContent,'✓ 두 번째 질문:   직접 쓴 답\n');
+assert.equal(text.value,'카드 전 작성값','the pre-card draft came back');
+assert.equal(sendButton.getAttribute('aria-label'),'선택 보내기');
+assert.match(control('design-delivery-note').textContent,/모두 답했습니다 · 선택 보내기/);
+await sendButton.onclick();await flush();
+assert.equal(sendButton.getAttribute('aria-label'),'답 확인 중…');
+const posted=choicePosts.at(-1);
+assert.deepEqual(posted.answers,[{option_id:'a'},{text:'  직접 쓴 답\n'}]);
+assert.equal(posted.source_turn_id,73);assert.equal(posted.option_id,undefined);assert.equal(posted.text,undefined);
 finishChoice({status:503,error:'다시 확인하세요'});await flush();
-assert.equal(sendChoice.textContent,'같은 답 재확인');assert.equal(free.disabled,true);
-assert.match(waitingCard.querySelector('[data-choice-error]').textContent,/다시 확인하세요/);
+assert.equal(sendButton.getAttribute('aria-label'),'같은 답 재확인');
+assert.match(control('design-delivery-note').textContent,/다시 확인하세요/);
 choiceReply={status:409,error:'다른 곳에서 답했습니다'};
+let reloads=0;
 choiceReload=async()=>{
- detail.chat.pending_choice=0;detail.turns.push({id:75,kind:'answer',source_turn_id:73,text:'다른 곳의 답',answer:'이어갑니다',delivery:'done'});
+ if(++reloads>1)return;
+ reloads=1;
+ detail.chat.pending_choice=0;detail.turns.push({id:77,kind:'answer',source_turn_id:73,text:'다른 곳의 답',answer:'이어갑니다',delivery:'done'});
  await drawChoices();
 };
-sendChoice.onclick();await flush();assert.deepEqual(choicePosts.at(-1),choicePosts.at(-2),'retry changed the original request');
+await sendButton.onclick();await flush();
+assert.deepEqual(choicePosts.at(-1),choicePosts.at(-2),'retry changed the original request');
 const convergedCard=designRoot.querySelector('[data-choice="73"]');
-assert.equal(convergedCard.querySelectorAll('input,textarea,button').length,0);
+assert.equal(convergedCard.querySelectorAll('input,button').length,0);
 assert.equal(convergedCard.querySelector('[data-user]').textContent,'✓ 다른 곳의 답');
+// Answering the last unanswered question by radio folds it too: the answered
+// card and the direct-input path agree, so no fieldset stays open.
+detail.turns.push({id:78,text:'라디오 질문',answer:'또 질문입니다',delivery:'done',decision:cardData});
+detail.chat.pending_choice=78;choiceReload=()=>{};await drawChoices();
+const radioCard=designRoot.querySelector('[data-choice="78"]'),radioQuestion=i=>radioCard.querySelector(`[data-choice-question="${i}"]`);
+for(const [i,index] of [[0,1],[1,1]]) {radioQuestion(i).querySelectorAll('[data-choice-option]')[index].onchange();await flush();}
+for(const i of [0,1]) {
+ assert.equal(radioQuestion(i).querySelector('[data-choice-fieldset]').hidden,true,`question ${i} stayed expanded after the radio answer`);
+ assert.equal(radioQuestion(i).querySelector('[data-choice-fold]').hidden,false,`question ${i} did not fold to its answer line`);
+}
+assert.equal(control('design-send').getAttribute('aria-label'),'선택 보내기','a fully radio-answered card must offer one send');
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
-console.log('PASS design choices: source-linked literal answer and bubble label, inactive card, free-input visibility and draft across refresh, busy/retry intent, 409 convergence');
+console.log('PASS design choices: multi-question cards with one expanded question, folded answered lines, composer direct input with stashed draft, one answers post, busy/retry/409 convergence, old-format answer as one line');
 
 // Composer states use the real controller: sending never doubles as stopping.
+// The card block above left the person's pre-card draft in storage; the composer
+// checks below start from an empty draft of their own.
+composeRecords.clear();
 globalThis.location.pathname='/design/7';
 detail.chat.pending_choice=0;detail.chat.pending=true;
 detail.turns=[

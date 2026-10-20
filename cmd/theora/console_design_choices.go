@@ -59,8 +59,8 @@ func designRoleWindows(role config.Role, models config.Models) (config.Role, err
 func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var in struct {
 		designInput
-		Source int64  `json:"source_turn_id"`
-		Option string `json:"option_id"`
+		Source  int64                `json:"source_turn_id"`
+		Answers []store.DesignAnswer `json:"answers"`
 	}
 	if err := decodeConsole(data, &in); err != nil {
 		return nil, 400, err
@@ -69,14 +69,14 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	if err != nil {
 		return nil, 400, err
 	}
-	if in.Chat <= 0 || in.Source <= 0 || len(in.Attachments) != 0 || (in.Mode != "" && in.Mode != "send") || (in.Option == "" && strings.TrimSpace(in.Text) == "") || (in.Option != "" && in.Text != "") {
-		return nil, 400, errors.New("질문 답은 chat, source_turn_id와 option_id 또는 text 하나만 필요합니다")
+	if in.Chat <= 0 || in.Source <= 0 || len(in.Attachments) != 0 || (in.Mode != "" && in.Mode != "send") || in.Text != "" {
+		return nil, 400, errors.New("질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id 또는 text 하나, text 합 32 KiB 이하)가 필요합니다")
 	}
-	prior, err := s.FindDesignRequest(ctx, in.Chat, in.Source, in.Option, input)
+	prior, err := s.FindDesignRequest(ctx, in.Chat, in.Source, in.Answers, input)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c.designDeliveryResult(ctx, s, in.Chat, prior, err)
 	}
-	if code, err := designChoiceOption(ctx, s, in.Chat, in.Source, in.Option); err != nil {
+	if code, err := designChoiceAnswers(ctx, s, in.Chat, in.Source, in.Answers); err != nil {
 		return nil, code, err
 	}
 	var code int
@@ -84,11 +84,21 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	if err != nil {
 		return nil, code, err
 	}
-	d, err := s.AnswerDesignChoice(ctx, in.Chat, in.Source, in.Option, input, c.now())
+	d, err := s.AnswerDesignChoice(ctx, in.Chat, in.Source, in.Answers, input, c.now())
 	return c.designDeliveryResult(ctx, s, in.Chat, d, err)
 }
 
-func designChoiceOption(ctx context.Context, s *store.Store, chat, source int64, option string) (int, error) {
+// designAnswerCard is the stored question card read back for pre-admission
+// validation, before the store repeats the same rules under writer authority.
+type designAnswerCard struct {
+	Questions []struct {
+		Options []struct {
+			ID string `json:"id"`
+		} `json:"options"`
+	} `json:"questions"`
+}
+
+func designChoiceAnswers(ctx context.Context, s *store.Store, chat, source int64, answers []store.DesignAnswer) (int, error) {
 	state, turns, err := s.DesignChat(ctx, chat)
 	if errors.Is(err, sql.ErrNoRows) {
 		return 404, err
@@ -103,23 +113,48 @@ func designChoiceOption(ctx context.Context, s *store.Store, chat, source int64,
 		if turn.ID != source || len(turn.Decision) == 0 {
 			continue
 		}
-		if option == "" {
-			return 200, nil
-		}
-		var card struct {
-			Options []struct {
-				ID string `json:"id"`
-			} `json:"options"`
-		}
+		var card designAnswerCard
 		if err := json.Unmarshal(turn.Decision, &card); err != nil {
 			return 500, err
 		}
-		for _, item := range card.Options {
-			if item.ID == option {
-				return 200, nil
-			}
-		}
-		return 400, errors.New("option_id가 질문에 없습니다")
+		return designAnswersValid(card, answers)
 	}
 	return 409, store.ErrDesignChoiceStale
+}
+
+func designAnswersValid(card designAnswerCard, answers []store.DesignAnswer) (int, error) {
+	if len(answers) != len(card.Questions) {
+		return 400, errors.New("답의 수가 질문 수와 다릅니다")
+	}
+	total := 0
+	for i, item := range answers {
+		if (item.OptionID == "") == (item.Text == "") {
+			return 400, errors.New("답마다 option_id 또는 text 하나만 적으세요")
+		}
+		if item.OptionID == "" {
+			if strings.TrimSpace(item.Text) == "" {
+				return 400, errors.New("답마다 option_id 또는 text 하나만 적으세요")
+			}
+			total += len(item.Text)
+			continue
+		}
+		if !designOptionIn(card.Questions[i].Options, item.OptionID) {
+			return 400, errors.New("option_id가 질문에 없습니다")
+		}
+	}
+	if total > 32768 {
+		return 400, errors.New("답 text는 합계 32 KiB 이하여야 합니다")
+	}
+	return 200, nil
+}
+
+func designOptionIn(options []struct {
+	ID string `json:"id"`
+}, id string) bool {
+	for _, option := range options {
+		if option.ID == id {
+			return true
+		}
+	}
+	return false
 }

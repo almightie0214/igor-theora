@@ -112,12 +112,19 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 		// A card answer snapshots the room, not the source question's earlier model.
 		question, err := s.AcceptDesignTurn(context.Background(), 0, store.DesignTurnInput{Text: "ask", Model: original, AcceptsChoices: true}, c.now())
 		designOK(t, err)
-		card := json.RawMessage(`{"title":"choose","description":"question","options":[{"id":"a","label":"yes"}]}`)
+		card := json.RawMessage(`{"questions":[{"title":"choose","description":"question","options":[{"id":"a","label":"yes"},{"id":"b","label":"no"}],"recommended":"a"}]}`)
 		designOK(t, s.AnswerDesignTurn(context.Background(), question.ID, 0, "question", store.DesignTurnMeta{Decision: card}, c.now()))
 		designStatus(t, consolePost(h, "/design/model", fmt.Sprintf(`{"chat":%d,"model":%s}`, question.ChatID, model)), 200, "")
-		designStatus(t, consolePost(h, "/design/choice/answer", fmt.Sprintf(`{"chat":%d,"source_turn_id":%d,"option_id":"a","request_id":"answer"}`, question.ChatID, question.ID)), 200, "")
+		for _, invalid := range []string{
+			`{"chat":%d,"source_turn_id":%d,"answers":[{"option_id":"a"}],"request_id":"answer","text":"also"}`,
+			`{"chat":%d,"source_turn_id":%d,"answers":[],"request_id":"answer"}`,
+			`{"chat":%d,"source_turn_id":%d,"answers":[{"option_id":"a"},{"option_id":"a"}],"request_id":"answer"}`,
+		} {
+			designStatus(t, consolePost(h, "/design/choice/answer", fmt.Sprintf(invalid, question.ChatID, question.ID)), 400, "")
+		}
+		designStatus(t, consolePost(h, "/design/choice/answer", fmt.Sprintf(`{"chat":%d,"source_turn_id":%d,"answers":[{"option_id":"a"}],"request_id":"answer"}`, question.ChatID, question.ID)), 200, "")
 		_, turns = designDecisionChat(t, s, question.ChatID)
-		if turns[1].Kind != "answer" || !strings.Contains(turns[1].Model, `"model":"second"`) || turns[1].Text != "yes" {
+		if turns[1].Kind != "answer" || !strings.Contains(turns[1].Model, `"model":"second"`) || turns[1].Text != "choose: yes" {
 			t.Fatal(turns)
 		}
 	})

@@ -28,7 +28,7 @@ func readDesignChat(t *testing.T, s *Store, id int64) (DesignChat, []DesignTurn)
 	return chat, turns
 }
 
-const choiceCard = `{"title":"방식 선택","description":"직접 입력 가능","options":[{"id":"a","label":"첫째"},{"id":"b","label":"둘째"}],"recommended":"a"}`
+const choiceCard = `{"questions":[{"title":"방식 선택","description":"직접 입력 가능","options":[{"id":"a","label":"첫째"},{"id":"b","label":"둘째"}],"recommended":"a"},{"title":"다음 방식","description":"직접 입력 가능","options":[{"id":"a","label":"첫째"},{"id":"b","label":"둘째"}],"recommended":"b"}]}`
 
 func choiceSource(t *testing.T, s *Store) (DesignDelivery, DesignDelivery, int64) {
 	ctx, at := context.Background(), designAt()

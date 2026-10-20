@@ -36,7 +36,7 @@ class Element {
  querySelector(q){return this.querySelectorAll(q)[0]||null;}
  addEventListener(k,fn){(this.listeners[k]??=[]).push(fn);}removeEventListener(k,fn){this.listeners[k]=(this.listeners[k]||[]).filter(f=>f!==fn);}
  fire(k,e={}){for(const f of this.listeners[k]||[])f(e);}
- focus(){document.activeElement=this;}contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
+ focus(){if(!this.disabled)document.activeElement=this;}contains(n){return n===this||this.children.some(c=>c.contains(n));}scrollIntoView(){}
  get height(){if(this.hidden)return 0;if(this.tagName==='#text')return 20*Math.max(1,Math.ceil((this._text||'').length/40));return Math.max(20,this.children.reduce((n,c)=>n+c.height,0));}
  get clientHeight(){return this.id==='design-thread'?160:28;}get scrollHeight(){return this.id==='design-thread'?this.children.reduce((n,c)=>n+c.height,0):this.height;}
  getBoundingClientRect(){let top=0;if(this.id!=='design-thread'&&this.parent){top=this.parent.getBoundingClientRect().top-this.parent.scrollTop;for(const c of this.parent.children){if(c===this)break;top+=c.height;}}return {top,bottom:top+this.height};}
@@ -47,6 +47,23 @@ const storage=new Map();globalThis.location={pathname:'/design/7'};globalThis.lo
 globalThis.ResizeObserver=class{static all=[];constructor(fn){this.fn=fn;this.nodes=[];this.active=true;ResizeObserver.all.push(this);}observe(node){this.nodes.push(node);}disconnect(){this.active=false;}check(node){if(this.active&&this.nodes.includes(node))this.fn();}};
 globalThis.MutationObserver=class{static all=[];constructor(fn){this.fn=fn;this.active=true;MutationObserver.all.push(this);}observe(){}disconnect(){this.active=false;}check(){if(this.active)this.fn();}};
 const timers=new Map();let timerID=0;globalThis.setInterval=(fn,ms)=>{timers.set(++timerID,{fn,ms});return timerID;};globalThis.clearInterval=id=>timers.delete(id);
+// Composer drafts persist in IndexedDB; this fixture keeps them in memory so a
+// test can observe which saves happened.
+const composeRecords=new Map(),composeWrites=[];
+const database={createObjectStore(){},transaction(_store,mode){
+ const tx={objectStore(){return {get:key=>operation('get',key),put:(value,key)=>operation('put',key,value),delete:key=>operation('delete',key)};}};
+ const operation=(kind,key,value)=>{
+  const request={};
+  setImmediate(()=>{
+   if(kind==='get')request.result=composeRecords.get(key);
+   if(kind==='put'){composeRecords.set(key,value);composeWrites.push(key);}
+   if(kind==='delete'){composeRecords.delete(key);composeWrites.push(key);}
+   tx.oncomplete?.();
+  });
+  return request;
+ };return tx;
+}};
+globalThis.indexedDB={open(name,version){const req={result:database};setImmediate(()=>req.onsuccess?.());return req;}};
 globalThis.EventSource=class{static all=[];constructor(url){this.url=url;this.listeners={};this.readyState=0;this.closed=false;EventSource.all.push(this);}addEventListener(k,fn){this.listeners[k]=fn;}close(){this.closed=true;this.readyState=2;}emit(kind,seq,value){this.listeners[kind]?.({lastEventId:String(seq),data:JSON.stringify({chat:7,turn:70,run:700,...value})});}};
 
-export {root,timers};
+export {root,timers,composeRecords,composeWrites};

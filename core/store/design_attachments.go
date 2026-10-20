@@ -128,13 +128,13 @@ func (s *Store) DesignAttachmentData(ctx context.Context, id int64) (DesignAttac
 // FindDesignRequest compares initial client intent before the caller resolves
 // current model defaults or capabilities. Admission repeats this lookup under
 // writer authority, so concurrent first requests still create only one input.
-func (s *Store) FindDesignRequest(ctx context.Context, chat, source int64, option string, input DesignTurnInput) (d DesignDelivery, err error) {
+func (s *Store) FindDesignRequest(ctx context.Context, chat, source int64, answers []DesignAnswer, input DesignTurnInput) (d DesignDelivery, err error) {
 	if err = checkDesignAttachments(input.Attachments); err != nil {
 		return d, err
 	}
 	hash, err := designRequestHash(chat, input)
 	if source != 0 {
-		hash, err = designChoiceHash(chat, source, option, input)
+		hash, err = designChoiceHash(chat, source, answers, input)
 	}
 	if err != nil {
 		return d, err

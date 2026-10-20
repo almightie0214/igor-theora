@@ -234,7 +234,7 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	if err != nil {
 		return nil, 400, err
 	}
-	prior, err := s.FindDesignRequest(ctx, input.Chat, 0, "", turnInput)
+	prior, err := s.FindDesignRequest(ctx, input.Chat, 0, nil, turnInput)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
 	}
@@ -249,7 +249,7 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 		if _, err := c.beginDesignDecision(ctx, s, input.Chat, turnInput); err != nil {
 			return designWriteError(ctx, s, input.Chat, err)
 		}
-		prior, err = s.FindDesignRequest(ctx, input.Chat, 0, "", turnInput)
+		prior, err = s.FindDesignRequest(ctx, input.Chat, 0, nil, turnInput)
 		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
 	}
 	model, code, err := c.designInputModel(ctx, input.Model, s, input.Chat)

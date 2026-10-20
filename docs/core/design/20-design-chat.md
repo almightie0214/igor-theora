@@ -24,7 +24,7 @@
 
 `mode`는 send(생략 포함)·queue·steer다. 진행 중 입력이 없으면 ready, 있으면 queue는 queued, steer는 steer이며 send는 충돌이다. 정지 뒤 queued 행만으로 composer를 점유하지 않는다. queue 수용만으로 정지한 대기열을 자동 재개하지 않고 send·steer·지금 보내기·질문 답으로 재개한다.
 
-`request_id`는 불확실한 전송 결과를 같은 입력으로 확인하기 위한 키다. queue·steer·질문 답에는 필수이고 send에는 선택이다. 최초 수용 때 한 번 만든 `request_hash`는 chat, 정규화한 mode, 원문 text, 요청 model의 존재 여부·JSON 값, 입력별 `accepts_choices`, 순서 있는 첨부의 이름·MIME·bytes 해시를 담는다. 서버가 해석한 기본 model snapshot은 포함하지 않는다. 질문 답은 source와 option까지 포함한다. 같은 키·같은 최초 의도는 현재 행을 반환하고 다른 의도는 409다. queue edit 뒤에도 최초 hash를 바꾸지 않아 재전송이 수정 내용을 덮지 않는다. 이 조회는 등록·질문 상태와 새 모델 조회보다 먼저 한다.
+`request_id`는 불확실한 전송 결과를 같은 입력으로 확인하기 위한 키다. queue·steer·질문 답에는 필수이고 send에는 선택이다. 최초 수용 때 한 번 만든 `request_hash`는 chat, 정규화한 mode, 원문 text, 요청 model의 존재 여부·JSON 값, 입력별 `accepts_choices`, 순서 있는 첨부의 이름·MIME·bytes 해시를 담는다. 서버가 해석한 기본 model snapshot은 포함하지 않는다. 질문 답은 source와 질문 순서의 answers까지 포함한다. 같은 키·같은 최초 의도는 현재 행을 반환하고 다른 의도는 409다. queue edit 뒤에도 최초 hash를 바꾸지 않아 재전송이 수정 내용을 덮지 않는다. 이 조회는 등록·질문 상태와 새 모델 조회보다 먼저 한다.
 
 실행 후보는 대화마다 다음 우선순위로 하나 고른다: 열린 run 연결 턴 → 결정 답 → steer → ready → queued FIFO → 자동 review/revise. 같은 순위는 id 순이다. `ClaimDesignQueue`는 writer 잠금 안에서 후보·version·run의 stage와 소유권을 다시 검사한다. 답을 이미 저장했어도 열린 run이 정리를 끝내기 전까지는 그 대화의 실행 자리를 차지한다.
 
@@ -100,9 +100,9 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞지 않으면 제안을 제거하고 모델 답을 유지한 채 등록·삭제하지 않았다는 안내를 `notice`에 기록한다. register는 다음 절의 독립 리뷰를 요청하고, delete는 대상·효과·`초안삭제 r<n>` 확인 문구를 `notice`에 기록한다. 삭제는 초안만 비우고 revision을 올리며 대화·첨부는 유지한다. `BeginDesignDecision`이 최신 유효 제안과 정확한 확인 문구를 writer 잠금 아래 소비한다. pending 작업·미답 질문·등록 중·변경된 초안에는 소비하지 않고 거부한다.
 
-결정 카드는 입력별 `accepts_choices`가 참인 설계자 reply에만 허용한다. reviewer에는 허용하지 않으며 draft_action과도 같이 내지 않는다. 선택지를 쓸 수 없는 클라이언트에는 평문 질문을 한다. 카드의 추천은 동의가 아니고 직접 입력을 항상 선택할 수 있다. 대기 중 카드는 선택지와 `직접 입력` 항목, `선택 후 보내기를 눌러주세요` 안내와 `선택 보내기` 버튼을 보이며, 직접 입력칸은 그 항목을 골랐을 때만 보인다.
+결정 카드는 입력별 `accepts_choices`가 참인 설계자 reply에만 허용한다. reviewer에는 허용하지 않으며 draft_action과도 같이 내지 않는다. 선택지를 쓸 수 없는 클라이언트에는 평문 질문을 한다. 카드는 서로 독립인 질문 1~4개를 담고 질문마다 제목·설명(선택)·선택지·추천을 둔다. 제목과 선택지 label은 한 줄이며 앞뒤 공백을 두지 않는다. 정할 것이 여럿이면 평문으로 늘어놓지 않고 한 카드의 questions에 모두 담는다. 카드의 추천은 동의가 아니고 직접 입력을 항상 선택할 수 있다. 대기 중 카드는 질문별 카드를 세로로 쌓고 맨 위 미답 질문 하나만 선택지와 `직접 입력` 항목을 펼치며 나머지는 제목만 보인다. 답한 질문은 `✓ <제목>: <답>` 한 줄 카드로 접히고(마지막 질문도 포함) 누르면 다시 펼쳐 고칠 수 있다. 직접 입력은 카드 안 입력칸이 아니라 채팅 입력창을 쓰며, 그동안의 작성값은 보관하고 저장하지 않는다. 모두 답하면 `선택 보내기` 한 번으로 `/design/choice/answer`를 보낸다.
 
-미답 카드가 있으면 일반 입력·초안 변경·자동 실행을 잠근다. 화면 작성값·첨부는 지우지 않는다. 질문 답은 현재 chat·source와 option_id 또는 비어 있지 않은 text 하나로 받으며 첨부·queue/steer는 받지 않는다. 양수 source가 현재 미답 질문을 가리키지 않거나 다른 대화·기답이면 409다. writer 잠금 안에서 질문 소비와 `kind=answer` 입력 생성을 함께 한다. 답 턴의 글은 고른 선택지의 label 또는 자유 입력 글 그대로이며 머리말·질문 JSON을 붙이지 않는다. 질문은 설계자 문맥에 이미 있으므로 사용자 답만 보통 대화로 잇는다. 답한 카드는 제목·설명과 출처를 가리키는 답 턴의 `✓ 답 글`만 text로 보이고 성공 계열 배경으로 접힌다. 답 턴 말풍선 위에는 작은 `결정 카드에 답함` 표시를 둔다. 답도 없고 대기 중도 아닌 카드는 제목·설명만 보인다. 저장된 옛 형식 답은 바꾸지 않고 원문대로 보인다. 이 답은 높은 우선순위의 문맥 입력일 뿐 등록·삭제 확인 권한이 아니다. answer 턴의 draft_action도 거부한다. 이미 수용된 답의 request-id 재조회는 writer 잠금을 얻은 뒤 수명·미답 질문 검사보다 먼저 처리한다.
+미답 카드가 있으면 일반 입력·초안 변경·자동 실행을 잠근다. 화면 작성값·첨부는 지우지 않는다. 질문 답은 현재 chat·source와 질문 순서와 같은 길이의 answers로 받으며, 각 답은 option_id 또는 비어 있지 않은 text 중 정확히 하나이고 직접 입력 text 합은 32 KiB 이하다(선택지 label 길이는 세지 않는다). 첨부·queue/steer는 받지 않는다. 양수 source가 현재 미답 질문을 가리키지 않거나 다른 대화·기답이면 409다. writer 잠금 안에서 질문 소비와 `kind=answer` 입력 생성을 함께 한다. 답 턴의 글은 질문마다 `<제목>: <고른 선택지 label 또는 직접 입력 글>` 줄을 이어 붙이며 머리말·질문 JSON을 붙이지 않는다. 직접 입력 글 안의 줄바꿈은 `\n  `로 저장해 줄머리 경계와 섞이지 않게 한다. 질문은 설계자 문맥에 이미 있으므로 사용자 답만 보통 대화로 잇는다. 답한 카드는 질문별 카드 없이 카드 하나에 질문 수만큼의 `✓ <제목>: <답>` 줄을 보이고 성공 계열 배경으로 접힌다. 답 턴 말풍선 위에는 작은 `결정 카드에 답함` 표시를 둔다. 답도 없고 대기 중도 아닌 카드는 질문 제목만 보인다. 질문 제목 경계를 찾지 못하는 옛 형식 답은 글 전체를 `✓` 한 줄로 보인다. 이 답은 높은 우선순위의 문맥 입력일 뿐 등록·삭제 확인 권한이 아니다. answer 턴의 draft_action도 거부한다. 이미 수용된 답의 request-id 재조회는 writer 잠금을 얻은 뒤 수명·미답 질문 검사보다 먼저 처리한다.
 
 ### 20.6 독립 리뷰와 등록
 
@@ -110,7 +110,7 @@ reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞�
 
 review는 자기 `source_turn_id`가 가리키는 설계자·revise 턴의 register 제안을 직접 검사한다. 현재 초안 id·revision과 다르면 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 끝낸다. 최신처럼 보이는 다른 턴의 제안을 찾아 대체하지 않는다.
 
-reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_review` run을 실행한다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 `source_turn_id`가 가리키는 턴의 결정 카드 제목을 `질문: <title>` 한 줄로 답 글 앞에 붙인다. 리뷰어에게는 질문을 낸 설계자 답이 보이지 않기 때문이다. 출처 턴이 목록에 없거나 결정을 읽지 못하면 답 글만 싣는다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
+reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_review` run을 실행한다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 저장된 답 글만 싣고 질문 제목 접두를 붙이지 않는다. 답 글 자체가 질문마다 `<제목>: <답>` 줄을 담기 때문이다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
 
 - changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 provider 대화는 직전 설계자의 chain을 잇는다.
 - PASS: 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
@@ -183,7 +183,7 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 | `POST /design/send` | `{chat, text, attachments?, model?, mode?, request_id?, accepts_choices?}`. chat 0은 새 대화. text 32 KiB 이하, 공백만이면 첨부 필요. model 해석 뒤 원자 수용하고 깨운다. 삭제 확인 문구는 일반 send에서만 별도로 소비한다. |
 | `POST /design/queue/edit` | chat·turn·edit_version와 새 입력 snapshot. 미실행 queued만 CAS 수정. |
 | `POST /design/queue/cancel`, `/design/queue/now` | `{chat, turn, edit_version}`. 미실행 queued 취소 또는 승격. 같은 직전 version으로 같은 cancel/promote를 재요청하면 현재 결과를 반환한다. |
-| `POST /design/choice/answer` | chat·source_turn_id·request_id, option_id 또는 text 하나, 선택 model·accepts_choices. 질문 소비와 answer 입력을 원자 수용한다. |
+| `POST /design/choice/answer` | chat·source_turn_id·request_id, questions와 같은 길이의 answers(각각 option_id 또는 text 하나), 선택 model·accepts_choices. 질문 소비와 answer 입력을 원자 수용한다. |
 | `POST /design/stop` | `{chat, turn}` 양수. 없음 404, 다른 대화·이미 처리됨 409. 저장된 정지 의도와 wake를 반환한다. |
 | `POST /design/register` | chat·revision 입력 형식을 확인한 뒤 409로 대화의 리뷰 PASS 등록 경로를 안내한다. |
 

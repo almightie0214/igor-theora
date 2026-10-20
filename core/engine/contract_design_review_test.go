@@ -74,10 +74,10 @@ func addReviewUserAttachment(t *testing.T, f *fixture) int64 {
 	designOK(t, err)
 	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
-	card := []byte(`{"title":"실행 방식을 고를까요?","description":"질문 설명","options":[{"id":"a","label":"차례대로 진행"}]}`)
+	card := []byte(`{"questions":[{"title":"실행 방식을 고릅니다","description":"질문 설명","options":[{"id":"a","label":"차례대로 진행"},{"id":"b","label":"먼저 물어보기"}],"recommended":"a"}]}`)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn, run, "OLD-DESIGNER-ANSWER", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
 	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "null", store.Usage{}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, turn, "a", store.DesignTurnInput{RequestID: "review-choice"}, f.clock.Now())
+	answer, err := f.db.AnswerDesignChoice(f.ctx, chat, turn, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "review-choice"}, f.clock.Now())
 	designOK(t, err)
 	run, err = f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
 	designOK(t, err)
@@ -139,8 +139,11 @@ func checkReviewPacket(t *testing.T, packet string) {
 	}
 	_, messages, _ := strings.Cut(packet, "# User messages\n")
 	messages, _, _ = strings.Cut(messages, "\n# Designer reply")
-	if !strings.Contains(messages, "질문: 실행 방식을 고를까요?\n차례대로 진행\n") {
-		t.Fatal("answer lost its source question", messages)
+	if !strings.Contains(messages, "\n실행 방식을 고릅니다: 차례대로 진행\n") {
+		t.Fatal("answer text missing from its user message", messages)
+	}
+	if strings.Contains(messages, "질문:") {
+		t.Fatal("answer kept a separate source question prefix", messages)
 	}
 	_, card, _ := strings.Cut(packet, "# Goal card\n")
 	card, _, _ = strings.Cut(card, "\n# Open tasks")
@@ -156,6 +159,7 @@ func checkReviewQuestionAbsent(t *testing.T, f *fixture, chatID int64) {
 	deliveries, err := f.db.DesignDeliveries(f.ctx, chatID)
 	designOK(t, err)
 	question, answer := turns[0], turns[1]
+	want := "\n" + answer.Text + "\n"
 	for _, raw := range []json.RawMessage{nil, []byte(`{"title":`)} {
 		question.Decision = raw
 		history := []store.DesignTurn{answer}
@@ -166,8 +170,8 @@ func checkReviewQuestionAbsent(t *testing.T, f *fixture, chatID int64) {
 		designOK(t, err)
 		_, messages, _ := strings.Cut(packet, "# User messages\n")
 		messages, _, _ = strings.Cut(messages, "\n# Designer reply")
-		if strings.Contains(messages, "질문:") || !strings.Contains(messages, "\n차례대로 진행\n") {
-			t.Fatal("unreadable or absent source changed answer", messages)
+		if !strings.Contains(messages, want) {
+			t.Fatal("answer text did not reach the packet unchanged", messages)
 		}
 	}
 }

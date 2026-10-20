@@ -26,23 +26,32 @@ func checkDesignChoiceValidation(t *testing.T) {
 	if _, err := ParseDesignChoice(choiceJSON(t, valid)); err != nil {
 		t.Fatal(err)
 	}
+	questions := func(c *DesignChoice) *DesignQuestion { return &c.Questions[0] }
 	for _, mutate := range []func(*DesignChoice){
-		func(c *DesignChoice) { c.Title = "" },
-		func(c *DesignChoice) { c.Title = strings.Repeat("한", 161) },
-		func(c *DesignChoice) { c.Description = strings.Repeat("한", 401) },
-		func(c *DesignChoice) { c.Options = c.Options[:1] },
+		func(c *DesignChoice) { c.Questions = c.Questions[:0] },
 		func(c *DesignChoice) {
-			c.Options = append(c.Options, c.Options...)
-			c.Options = append(c.Options, c.Options...)
+			c.Questions = []DesignQuestion{c.Questions[0], c.Questions[0], c.Questions[0], c.Questions[0], c.Questions[0]}
 		},
-		func(c *DesignChoice) { c.Options[1].ID = "a" },
-		func(c *DesignChoice) { c.Options[0].ID = "한" },
-		func(c *DesignChoice) { c.Options[0].ID = "a.b" },
-		func(c *DesignChoice) { c.Options[0].ID = strings.Repeat("a", 41) },
-		func(c *DesignChoice) { c.Options[0].Label = "" },
-		func(c *DesignChoice) { c.Options[0].Label = strings.Repeat("한", 121) },
-		func(c *DesignChoice) { c.Options[0].Description = strings.Repeat("한", 401) },
-		func(c *DesignChoice) { c.Recommended = "missing" },
+		func(c *DesignChoice) { questions(c).Title = "" },
+		func(c *DesignChoice) { questions(c).Title = strings.Repeat("한", 161) },
+		func(c *DesignChoice) { questions(c).Title = " 첫째" },
+		func(c *DesignChoice) { questions(c).Title = "첫째\n가짜" },
+		func(c *DesignChoice) { questions(c).Description = strings.Repeat("한", 401) },
+		func(c *DesignChoice) { questions(c).Options = questions(c).Options[:1] },
+		func(c *DesignChoice) {
+			options := questions(c).Options
+			questions(c).Options = append(options, options...)
+			questions(c).Options = append(questions(c).Options, questions(c).Options...)
+		},
+		func(c *DesignChoice) { questions(c).Options[1].ID = "a" },
+		func(c *DesignChoice) { questions(c).Options[0].ID = "한" },
+		func(c *DesignChoice) { questions(c).Options[0].ID = "a.b" },
+		func(c *DesignChoice) { questions(c).Options[0].ID = strings.Repeat("a", 41) },
+		func(c *DesignChoice) { questions(c).Options[0].Label = "" },
+		func(c *DesignChoice) { questions(c).Options[0].Label = strings.Repeat("한", 121) },
+		func(c *DesignChoice) { questions(c).Options[0].Label = "첫째\n" },
+		func(c *DesignChoice) { questions(c).Options[0].Description = strings.Repeat("한", 401) },
+		func(c *DesignChoice) { questions(c).Recommended = "missing" },
 	} {
 		c := validChoice()
 		mutate(&c)
@@ -51,16 +60,19 @@ func checkDesignChoiceValidation(t *testing.T) {
 		}
 	}
 	for _, raw := range []string{"null", "{}", "[]", string(choiceJSON(t, valid)) + " {}", string(choiceJSON(t, valid)) + strings.Repeat(" ", 16384),
-		`{"title":"x","options":[{"id":"a","label":"a","extra":1},{"id":"b","label":"b"}],"recommended":"a"}`,
-		`{"title":"x","options":[],"recommended":"a","extra":1}`} {
+		`{"questions":[{"title":"x","options":[{"id":"a","label":"a","extra":1},{"id":"b","label":"b"}],"recommended":"a"}]}`,
+		`{"title":"x","description":"","options":[{"id":"a","label":"a"},{"id":"b","label":"b"}],"recommended":"a"}`,
+		`{"questions":[{"title":"x","options":[],"recommended":"a","extra":1}]}`} {
 		if _, err := ParseDesignChoice(json.RawMessage(raw)); err == nil {
 			t.Fatal("accepted", raw)
 		}
 	}
 	c := validChoice()
-	c.Title, c.Description = strings.Repeat("한", 160), strings.Repeat("한", 400)
-	c.Options[0] = DesignChoiceOption{ID: strings.Repeat("a", 40), Label: strings.Repeat("한", 120), Description: strings.Repeat("한", 400)}
-	c.Recommended = c.Options[0].ID
+	question := c.Questions[0]
+	question.Title, question.Description = strings.Repeat("한", 160), strings.Repeat("한", 400)
+	question.Options = []DesignChoiceOption{{ID: strings.Repeat("a", 40), Label: strings.Repeat("한", 120), Description: strings.Repeat("한", 400)}, {ID: "b", Label: "둘째"}}
+	question.Recommended = question.Options[0].ID
+	c.Questions = []DesignQuestion{question, question, question, question}
 	if _, err := ParseDesignChoice(choiceJSON(t, c)); err != nil {
 		t.Fatal("boundary", err)
 	}
@@ -142,5 +154,7 @@ func choiceJSON(t *testing.T, choice any) json.RawMessage {
 }
 
 func validChoice() DesignChoice {
-	return DesignChoice{Title: "방식을 선택하세요", Description: "직접 입력도 가능", Options: []DesignChoiceOption{{ID: "a", Label: "첫째"}, {ID: "b", Label: "둘째"}}, Recommended: "a"}
+	return DesignChoice{Questions: []DesignQuestion{
+		{Title: "방식을 선택하세요", Description: "직접 입력도 가능", Options: []DesignChoiceOption{{ID: "a", Label: "첫째"}, {ID: "b", Label: "둘째"}}, Recommended: "a"},
+	}}
 }
