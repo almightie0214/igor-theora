@@ -65,7 +65,7 @@ const settings={accounts:[],models:{},roles:Object.fromEntries(['implementer','r
 const root=document.createElement('div');
 for(const tab of ['accounts','roles','budget','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);
- assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/budget','병렬 수·코드 예산'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림']]);
+ assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/budget','병렬 수·코드 예산'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림'],['/settings/theme','테마']]);
  assert.equal(root.querySelector('.settings-nav .active').getAttribute('href'),'/settings/'+tab);assert.equal(root.querySelector('.settings-heading .mono').textContent,'.theora/config/theora.json');
 }
 // Render all six roles, inherited labels and the optional-off choices.
