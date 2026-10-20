@@ -252,6 +252,9 @@ func putToolFiles(t *testing.T, dir string) {
 const sharedToolText = "Shared tool marker.\n"
 
 func sharedToolBlock(role string) string {
+	if role == "designer" {
+		return "# Tools\n\n" + role + " tool marker.\n"
+	}
 	return "# Tools\n\n" + sharedToolText + "\n\n" + role + " tool marker.\n"
 }
 

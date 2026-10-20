@@ -112,15 +112,26 @@ func checkDesignQuotaChoice(t *testing.T) {
 	if failed.Text != "question: chosen answer" {
 		t.Fatal(failed.Text)
 	}
-	if strings.Contains(designConversationBlock(failed), failed.Error) {
-		t.Fatal("quota entered question-answer context")
-	}
 	pending, err := f.db.PendingDesignTurn(f.ctx)
 	if err != nil || pending != nil {
 		t.Fatal(pending, err)
 	}
-	if _, err := f.db.AcceptDesignTurn(f.ctx, question.ChatID, store.DesignTurnInput{Text: "anything next"}, f.clock.Now()); err != nil {
+	next, err := f.db.AcceptDesignTurn(f.ctx, question.ChatID, store.DesignTurnInput{Text: "anything next", Model: snapshot}, f.clock.Now())
+	if err != nil {
 		t.Fatal("answered card blocked next input", err)
+	}
+	requests := make(chan codex.Request, 1)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return response(toolCall("reply", map[string]any{"text": "answer after quota"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, requests)
+	text := req.Items[0].Text
+	requireText(t, text, "question details", failed.Text, "anything next")
+	if strings.Contains(text, failed.Error) || readDesignTurn(t, f, next.DesignTurn).Answer != "answer after quota" {
+		t.Fatal("quota entered question-answer context or prevented its next answer", text)
 	}
 }
 

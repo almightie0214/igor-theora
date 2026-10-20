@@ -15,8 +15,8 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter` 입력은 무�
 - `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`(기본 Theora checkout의 roles)를 쓴다. 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. 이 표지는 설정된 branch head tree에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.
-- 저장소 역할에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. 둘 중 하나라도 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
-- maestro·briefer·retro·curator의 고정 tool 안내는 코드 상수다. designer의 PC 파일·명령은 역할 tool 안내의 절대 경로·정책 규칙을 따르며 공용 안내의 Task worktree 경로로 실행하지 않는다.
+- implementer·reviewer에는 계약 출처와 무관하게 Theora 쪽 `roles/tools.md`와 `roles/<role>/tools.md`를 `# Tools` 아래 붙인다. designer에는 절대 PC 경로·메모리 접근을 쓰는 대화 계약과 충돌하지 않도록 `roles/designer/tools.md`만 붙이고 worktree 전용 공용 안내는 읽지 않는다. 해당 역할에 필요한 파일이 없거나 읽기 불가이면 시작 실패다. 프로젝트의 tools.md는 읽지 않는다. tool은 엔진 소유이므로 프로젝트 계약이 tool 권한·사용법을 대체할 수 없다.
+- maestro·briefer·retro·curator의 고정 tool 안내는 코드 상수다. designer의 PC 파일·명령은 대화 전용 tool 안내의 절대 경로·정책 규칙을 따른다.
 
 최종 순서는 §7.7과 같다. 모두 run 시작 때 읽은 사본으로 고정하며 역할 계약과 하네스 출처는 `contracts` INFO에 남긴다. 저장소 계약의 검사는 모든 agent.md를 4,000–20,000 rune, agent.md+theora.md를 20,000 rune 이하로 제한한다. tools.md는 이 합에서 제외한다. 이 저장소 작성 규칙은 외부 프로젝트 원문의 런타임 64 KiB 검사와 구별한다.
 

@@ -14,7 +14,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/agent
 
-- RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. — DESIGN §7.7·§12
+- RoleInstructions — 프로젝트의 명시적 하네스·역할 대체와 Theora 전용 규칙·엔진 tool 안내를 출처 경계대로 조립하고 designer에는 worktree 전용 공용 안내를 제외하며 읽을 수 없는 필수 계약으로 run을 시작하지 않는다. — DESIGN §7.7·§12
 - RoleFiles — 저장소 역할 계약과 skill은 지정 길이·형식 및 역할별 권한·작업·검증 보고 규칙을 지킨다. — DESIGN §12
 - SkillLoading — 역할의 유효한 skill만 정해진 순서·개수로 제공하고 skill 호출은 안내를 읽을 뿐 권한을 늘리지 않는다. — DESIGN §7.7·§12
 - Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. — DESIGN §7.7·§7.8
@@ -115,7 +115,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignRegistration — 명시한 설계 판본의 리뷰 PASS만 그 판본을 등록하고 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
 - AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 run 연결 일반 입력은 재실행하지 않으며 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
-- ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 답을 저장한다. — DESIGN §20
+- ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장한다. — DESIGN §20
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
 - DesignNoWorktree — 일반 설계 대화는 designer worktree 없이 실행한다. — DESIGN §20.3
 - LessonSelection — prepare는 현재 작업·최신 유효 지적에 적용되는 교훈을 선택해 attempt 동안 고정하고 판정 불가 때 정해진 fail-open 자료로 진행한다. — DESIGN §12.7

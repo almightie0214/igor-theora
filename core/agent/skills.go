@@ -123,7 +123,10 @@ func addSharedTools(s *Spec) error {
 		return errors.New("role contract unreadable: tool directory is not configured")
 	}
 	text := "\n\n# Tools"
-	files := []string{"tools.md", filepath.Join(s.Role, "tools.md")}
+	files := []string{filepath.Join(s.Role, "tools.md")}
+	if s.Role != "designer" {
+		files = append([]string{"tools.md"}, files...)
+	}
 	for _, relative := range files {
 		file := filepath.Join(s.RoleContracts, relative)
 		info, err := os.Lstat(file)

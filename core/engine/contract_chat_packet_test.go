@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -105,6 +106,42 @@ func TestDesignNoWorktree(t *testing.T) {
 	}
 	if trees, err := designWorktrees(f.dir); err != nil || len(trees) != 0 || len(f.calls("AddWorktree")) != 0 {
 		t.Fatal(trees, err, f.calls("AddWorktree"))
+	}
+}
+
+func caseChatReviewCheckout(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	cwd, err := os.Getwd()
+	designOK(t, err)
+	if cwd == f.dir {
+		t.Fatal("test needs a checkout distinct from the process directory")
+	}
+	f.write("review-context.txt", "project checkout content")
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	requests := make(chan codex.Request, 2)
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		requests <- req
+		if n == 0 {
+			return response(toolCall("read_file", map[string]any{"path": "review-context.txt"})), nil
+		}
+		return designReviewResponse(), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	awaitSignal(t, f.waitCtx, requests)
+	next := awaitSignal(t, f.waitCtx, requests)
+	requireText(t, briefJSON(next.Items), "project checkout content")
+	row := readDesignTurn(t, f, turn)
+	if row.Answer == "" || row.Error != "" || f.provider.count("/reviewer") != 2 {
+		t.Fatal(row)
+	}
+	runs, err := f.db.Runs(f.ctx, designRef(), nil)
+	designOK(t, err)
+	for _, run := range runs {
+		if run.Worktree != "" {
+			t.Fatal("review created a worktree", run)
+		}
 	}
 }
 

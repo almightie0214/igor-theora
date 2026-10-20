@@ -57,6 +57,7 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 		return store.DesignTurnMeta{}, err
 	}
 	spec := e.agentSpec(ctx, a, "reviewer")
+	spec.Worktree = e.deps.ProjectPath
 	spec.Packet, spec.PriorFindings, spec.OutputDir = packet, len(prior), ""
 	spec.ChatBoundary = e.designBoundary(turn.ID)
 	result, err := agent.Run(ctx, spec)

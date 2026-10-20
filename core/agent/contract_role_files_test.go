@@ -221,5 +221,8 @@ func roleContractContent(t *testing.T, role, base string) string {
 	if n := len([]rune(base + rules)); n > 20000 {
 		t.Errorf("%s agent.md + theora.md has %d characters; want at most 20000", role, n)
 	}
+	if role == "designer" {
+		return base + rules + toolAsset(t, role+"/tools.md")
+	}
 	return base + rules + toolAsset(t, "tools.md") + toolAsset(t, role+"/tools.md")
 }

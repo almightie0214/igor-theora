@@ -137,34 +137,6 @@ func designHistoryFiles(files []store.DesignAttachment, history []store.DesignTu
 	return append(selected, byTurn[current]...)
 }
 
-func designConversationBlock(turn store.DesignTurn) string {
-	answer, at := turn.Answer, turn.AnsweredAt
-	names := make([]string, len(turn.Attachments))
-	for i, file := range turn.Attachments {
-		names[i] = file.Name
-	}
-	attached := ""
-	if len(names) > 0 {
-		attached = "\n(첨부: " + strings.Join(names, ", ") + ")"
-	}
-	requestTitle, answerTitle := "사용자", "설계자"
-	switch turn.Kind {
-	case "review":
-		requestTitle, answerTitle = "설계 리뷰 요청", "리뷰 결과"
-	case "revise":
-		requestTitle = "리뷰 지적"
-	case "answer":
-		requestTitle = "결정 답변"
-	}
-	if turn.Answer == "" {
-		return fmt.Sprintf("## %s %s\n%s%s\n\n", requestTitle, turn.CreatedAt.Format(time.RFC3339), turn.Text, attached)
-	}
-	if len(turn.Decision) != 0 {
-		answer += "\n\n결정 카드: " + string(turn.Decision)
-	}
-	return fmt.Sprintf("## %s %s\n%s%s\n\n## %s %s\n%s\n\n", requestTitle, turn.CreatedAt.Format(time.RFC3339), turn.Text, attached, answerTitle, at.Format(time.RFC3339), answer)
-}
-
 func designTextBudget(window, rest int) int {
 	return max(0, min(262144, window*3/10, window*27/25-rest))
 }
