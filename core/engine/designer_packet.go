@@ -45,9 +45,13 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, spec a
 		return "", nil, err
 	}
 	var out strings.Builder
-	history := designHistory(turns, turn.ID)
+	history := assistantContextTurns(designTurns(turns), turn.ID)
 	files = designHistoryFiles(files, history, turn.ID)
-	fmt.Fprintf(&out, "# Chat\n%d — %s\n지금: %s\n\n# Conversation\n", chat.ID, chat.Title, e.deps.Clock.Now().Format(time.RFC3339))
+	fmt.Fprintf(&out, "# Chat\n%d — %s\n지금: %s\n", chat.ID, chat.Title, e.deps.Clock.Now().Format(time.RFC3339))
+	if err := writeChatCheckpoint(&out, chat.Checkpoint); err != nil {
+		return "", nil, err
+	}
+	out.WriteString("\n# Conversation\n")
 	out.WriteString(assistantConversation(designTurns(turns), turn.ID))
 	out.WriteString("\n# Draft\n")
 	out.WriteString(designDrafts(drafts))

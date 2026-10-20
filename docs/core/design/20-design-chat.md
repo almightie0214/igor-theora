@@ -46,7 +46,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 ### 20.3 설계자 실행과 수명
 
-설계자는 예약 Task `theora-designer/designer`의 슬롯 밖 background 작업이다. 대화마다 `e.designers[chat]` job 하나이며 대화 간 동시 상한은 따로 없다. 한 대화는 한 번에 하나만 실행하고 다른 대화는 기다리지 않는다. 일반·revise·질문 답은 stage `design`, review는 `design_review`다. attempt는 0, round는 그 stage의 run 수+1이다.
+설계자는 예약 Task `theora-designer/designer`의 슬롯 밖 background 작업이다. 대화마다 `e.designers[chat]` job 하나이며 대화 간 동시 상한은 따로 없다. 한 대화는 한 번에 하나만 실행하고 다른 대화는 기다리지 않는다. 일반·revise·질문 답·compact는 stage `design`, review는 `design_review`다. attempt는 0, round는 그 stage의 run 수+1이다.
 
 대화 kind와 무관하게 모든 일반 턴은 Role=designer, Design과 Assistant 정책을 함께 채운 한 실행 경로를 쓴다. worktree를 만들거나 정리하지 않는다. PC 파일 도구는 절대 경로와 승인·되돌림 정책을 쓰고 run 기본 cwd는 프로젝트 checkout이며 {tmp} 전개가 없다. 엔진 교체는 활성 설계 job을 읽기 worker로 세어 완료를 기다리고 대기 상한은 3분이다(§15).
 
@@ -59,7 +59,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 | 종료 원인 | 저장 동작 |
 | --- | --- |
 | 정상 | 답과 측정을 저장하고 필요하면 후속 review를 같은 transaction에 만든다. |
-| `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 중단 안내 오류로 끝내고 다시 실행하지 않는다. 외부 행동 중복을 막는 경계다. review는 다시 실행한다. |
+| `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 중단 안내 오류로 끝내고 다시 실행하지 않는다. 외부 행동 중복을 막는 경계다. 외부 행동이 없는 review·compact는 다시 실행한다. |
 | 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · <MM-DD HH:mm> 리셋 · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 리셋 시각은 오류의 `Quota.Windows` 중 사용률 100% 이상이고 미래인 창의 가장 이른 `ResetsAt`을 로컬 시각으로 쓰며, 해당 창이 없으면 리셋 절을 뺀다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
 | `provider_unavailable`·`provider_rejected` | 일반 턴은 입력을 남기고 `PauseDesignQueue`, revise는 실패 답을 기록한다. 인증 거부는 엔진 인증 중단 처리도 따른다. |
 | `budget_exhausted` | `이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
@@ -67,20 +67,20 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
-시작 시 `resetDesigner`는 소비 가능한 register 제안을 무효화하고, 미완료 PASS 등록을 대조한 뒤, 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 중단 오류로 닫고 review는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
+시작 시 `resetDesigner`는 소비 가능한 register 제안을 무효화하고, 미완료 PASS 등록을 대조한 뒤, 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 중단 오류로 닫고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
 
 ### 20.4 packet과 대화 문맥
 
-모든 일반 턴은 새 packet 하나를 쓴다. 순서는 `# Chat` → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 이전 run의 tool 호출·결과·checkpoint나 provider 대화를 잇지 않는다. 입력 비용도 새 run의 한도에 포함한다.
+모든 일반 턴은 새 packet 하나를 쓴다. 순서는 `# Chat` → `# Checkpoint`(있으면) → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 이전 run의 tool 호출·결과·run checkpoint나 provider 대화를 잇지 않는다. 대화 checkpoint는 §20.11의 다섯 필드를 `## decisions`·`## open_findings`·`## blockers`·`## remaining_work`·`## notes` 목록으로 그린다. 입력 비용도 새 run의 한도에 포함한다.
 
 - Chat은 id·제목·현재 시각이며 등록 전 문구를 붙이지 않는다.
-- Conversation은 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 오래된 턴부터 빼고 생략 수와 메모리 안내를 넣는다.
+- Conversation은 `compacted_at`이 비어 있는 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 §20.11의 자동 압축을 먼저 한다. 압축 실패에도 오래된 글을 말없이 버리지 않는다.
 - Draft는 goal_id가 없는 초안을 id 순으로 `## <id> revision <n>` 아래 본문으로 넣고 없으면 `아직 없음`이다. Goals는 seq 최신 최대 40개와 Task 상태다.
 - Memory는 `.theora/assistant/memory/MEMORY.md`의 앞 8,000 rune이다.
 - Turn은 이름(기본 비서)·현재 시각·대화 모드·지정 폴더·메모리 폴더·프로젝트 경로, `## Base: <HEAD 12자>, 미커밋 변경 <n>건`, `## Message`, 첨부, `## Finish`다. HEAD는 checkout에서 읽고 변경 건수는 git status --porcelain의 줄 수다. 조회 실패는 `확인 실패 (<이유>)`로 표시하고 턴을 막지 않는다. Finish는 바뀐 초안을 save_draft로 먼저 저장하고 reply 한 번으로 끝내도록 안내한다.
 - 과거 첨부 본문은 별도의 Attachments 절에서만 제공하며 text 구분자는 본문과 충돌하지 않게 고른다. text 예산은 창 W와 본문 외 rest에 대해 `max(0, min(262144, W*3/10, W*27/25-rest))` rune이다. 실제 구분자 증가량도 전체 packet 예산에 센다. 최신 턴부터, 같은 턴은 첨부 id 순으로 파일 전체가 들어가는 것만 고르고 큰 파일이 작은 파일을 막지 않는다.
 - 이미지는 최신 턴부터 합계 15 MiB·20개 안에서 고른다. 이번 입력은 가장 최신이며 wire 형식은 §8이다.
-- 정책은 설정의 rules·detect_threshold와 대화의 mode·folders에 메모리 폴더를 더해 만든다. 문맥에 남은 run의 오염을 시작 오염으로 반영한다. 판정·승인·되돌림은 §12.10을 따른다.
+- 정책은 설정의 rules·detect_threshold와 대화의 mode·folders에 메모리 폴더를 더해 만든다. `checkpoint_tainted` 또는 문맥에 남은 run의 오염을 시작 오염으로 반영한다. 접힌 턴의 오염도 초기화 전까지 메모리 쓰기 승인 경계를 유지한다. 판정·승인·되돌림은 §12.10을 따른다.
 
 ### 20.5 초안·결정 카드·삭제
 
@@ -180,3 +180,15 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 | `POST /design/register` | chat·revision 입력 형식을 확인한 뒤 409로 대화의 리뷰 PASS 등록 경로를 안내한다. |
 
 일반 입력 수용·큐·질문 답 성공은 `{chat, turn, input}`을 반환한다. 큐 version 변경·다른 최초 의도·미답 질문·등록 중 등의 상태 충돌은 409이며 실패 시 최신 상태를 다시 읽어야 한다. 첨부·입력 검증은 400, 읽기/저장 자체의 실패는 500이다. 경로·결과를 받은 사실과 실제 모델 실행·Goal 등록 완료를 구분한다.
+
+### 20.11 대화 checkpoint와 초기화
+
+일반 턴 시작 때 Conversation 본문이 39,900 rune을 넘으면 압축되지 않은 완료 턴을 오래된 쪽부터 골라 남는 본문이 절반 이하가 될 때까지 접는다. 최신 완료 턴 하나는 남긴다. ready·queued·steer·running의 미완료 입력은 대상이 아니며, id가 오래됐더라도 나중에 완료되면 문맥에 들어온다. 화면의 턴·첨부·초안은 지우지 않는다.
+
+`RequestDesignCompact`는 방 모델을 snapshot한 kind `compact` 입력을 수용하고 대기열을 연다. 이 턴은 대화 job 자리에서 stage `design`으로 실행하며 압축되지 않은 완료 턴 전부를 접는다. 도구를 실행하지 않고 `압축했습니다 (<n>턴)`으로 답한다. 대상이 없으면 0턴이다. 재시작으로 끊긴 compact는 다시 실행할 수 있다.
+
+요약 요청은 §7.5의 `ChatCheckpointRequest`로 이전 checkpoint의 다섯 필드와 대상 턴 블록만 보낸다. 응답은 `MergeChatCheckpoint`로 병합한다. decisions·notes는 합집합, 나머지는 활성 전체 목록으로 교체하며 null은 이전 값을 유지한다. 저장은 checkpoint와 대상 id 각각의 `compacted_at`을 한 writer transaction에서 함께 바꾼다. 대상 run의 `AssistantTaintedRuns`가 하나라도 참이면 `checkpoint_tainted=1`이며 이후 깨끗한 압축도 이를 지우지 않는다. 요약 전송·응답·사용량은 해당 run의 events·usage에 남기고 요약의 출력·경과 시간은 같은 턴의 잔여 한도에서 뺀다.
+
+성공은 `compaction` note에 `{chat, removed_turns, chars_before, chars_after, tainted}`를 남긴다. 문자 수는 checkpoint와 남은 본문의 rune 수다. provider 오류·JSON 불일치·입력 감소 실패는 `compaction_failed` note를 남기고 원 checkpoint·표식을 유지한다. 자동 압축은 턴마다 한 번만 시도하고 일반 답은 전체 문맥으로 진행한다. 수동 실패의 답은 `압축하지 못했습니다.`다. 취소나 턴 한도 소진은 계속 실행할 권한이 아니므로 정상 수명·예산 실패 처리를 따른다.
+
+`ResetDesignChat`은 압축되지 않은 완료 턴 전부에 `compacted_at`을 찍고 `checkpoint=''`, `checkpoint_tainted=0`으로 만든다. 미완료 입력·기존 턴의 내용·첨부·초안은 그대로다. 이미 표식이 찍힌 대상은 압축 저장 transaction이 거부하므로 초기화 전에 시작한 늦은 요약이 checkpoint를 되살리지 못한다.

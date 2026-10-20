@@ -52,9 +52,9 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 			delivery, turn = d, d.DesignTurn
 		}
 	}
-	// A linked run already took external actions; only a review turn, which has
-	// none, may run again.
-	if turn.RunID != 0 && turn.Kind != "review" {
+	// A linked run already took external actions; only review and compact
+	// turns, which have none, may run again.
+	if turn.RunID != 0 && turn.Kind != "review" && turn.Kind != "compact" {
 		return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, assistantInterrupted, store.DesignTurnMeta{})
 	}
 	a, err := e.openDesignTurn(ctx, turn)
@@ -133,6 +133,9 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	spec.ChatBoundary = e.designBoundary(turn.ID)
+	if turn.Kind == "compact" {
+		return spec, nil
+	}
 	if err := e.designChatContext(ctx, a, turn, &spec); err != nil {
 		return spec, err
 	}
@@ -197,6 +200,9 @@ func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.
 	if turn.Kind == "review" {
 		return e.runDesignReview(ctx, a, turn)
 	}
+	if turn.Kind == "compact" {
+		return e.runChatCompact(ctx, a, turn)
+	}
 	return e.runDesignAgent(ctx, a, turn)
 }
 
@@ -212,7 +218,9 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
 	result, err := agent.Run(ctx, spec)
 	a.result = result.Maestro
-	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	a.usage.Input += result.Usage.Input
+	a.usage.Output += result.Usage.Output
+	a.usage.CachedInput += result.Usage.CachedInput
 	if err == nil && result.Kind == "steered" {
 		a.result = designSteeredResult()
 		return e.designContext(spec, result), nil
@@ -263,6 +271,9 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 	spec.DetectThreshold = settings.DetectThreshold
 	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp")}
 	e.assistantCallbacks(a.runID, spec.Assistant, turn)
+	if _, err := e.compactChat(ctx, a, turn, spec, false); err != nil {
+		return err
+	}
 	if err := e.assistantStartTaint(ctx, a.runID, spec.Assistant, turn.ChatID, turn.ID); err != nil {
 		return err
 	}

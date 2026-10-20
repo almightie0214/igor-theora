@@ -111,9 +111,17 @@ func (l *loop) checkpointRequest(items []codex.Item, plan compactionPlan) codex.
 		previous, _ = json.Marshal(plan.Previous.checkpointDelta)
 	}
 	text, _ := json.Marshal(input)
-	user := checkpointInputHead + "# 이전 checkpoint\n" + string(previous) + "\n\n# 제거되는 기록\n" + string(text)
-	return codex.Request{Provider: l.spec.ProviderName, Model: l.spec.Model, Effort: l.spec.Effort,
-		ServiceTier: l.spec.ServiceTier, Fallback: l.spec.Fallback, RunID: l.spec.RunID, CacheKey: l.spec.CacheKey,
+	return ChatCheckpointRequest(l.spec, previous, string(text))
+}
+
+// ChatCheckpointRequest summarizes completed chat turns using the run checkpoint contract.
+func ChatCheckpointRequest(spec Spec, prior []byte, removed string) codex.Request {
+	if len(prior) == 0 {
+		prior = []byte("null")
+	}
+	user := checkpointInputHead + "# 이전 checkpoint\n" + string(prior) + "\n\n# 제거되는 기록\n" + removed
+	return codex.Request{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort,
+		ServiceTier: spec.ServiceTier, Fallback: spec.Fallback, RunID: spec.RunID, CacheKey: spec.CacheKey,
 		Instructions: CheckpointInstructions, OutputSchema: json.RawMessage(checkpointOutputSchema),
 		Items: []codex.Item{{Kind: "message", Role: "user", Text: user}}}
 }
@@ -121,7 +129,7 @@ func (l *loop) checkpointRequest(items []codex.Item, plan compactionPlan) codex.
 // CheckpointRequest identifies a compaction delta: only checkpoint requests fill OutputSchema.
 func CheckpointRequest(req codex.Request) bool { return len(req.OutputSchema) > 0 }
 
-func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical checkpoint, resp codex.Response, window int, ratio float64) ([]codex.Item, checkpoint, error) {
+func checkpointResponseDelta(resp codex.Response) (checkpoint, error) {
 	if resp.Status != "completed" {
 		failure := "provider_rejected"
 		if resp.Status == "incomplete" {
@@ -131,7 +139,7 @@ func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical che
 		if resp.ErrorCode == "context_length_exceeded" {
 			failure, budget = "budget_exhausted", "context"
 		}
-		return nil, checkpoint{}, &RunError{Failure: failure, Budget: budget, Cause: errors.New("checkpoint response: " + resp.Status + " " + resp.Error)}
+		return checkpoint{}, &RunError{Failure: failure, Budget: budget, Cause: errors.New("checkpoint response: " + resp.Status + " " + resp.Error)}
 	}
 	var text strings.Builder
 	for _, item := range resp.Items {
@@ -139,12 +147,38 @@ func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical che
 			text.WriteString(item.Text)
 		}
 		if item.Kind == "function_call" {
-			return nil, checkpoint{}, compactionError(errors.New("checkpoint response called a tool"))
+			return checkpoint{}, compactionError(errors.New("checkpoint response called a tool"))
 		}
 	}
 	delta, err := parseCheckpointDelta([]byte(text.String()))
 	if err != nil {
-		return nil, checkpoint{}, compactionError(err)
+		return checkpoint{}, compactionError(err)
+	}
+	return delta, nil
+}
+
+// MergeChatCheckpoint retains only the five semantic fields, with the same merge
+// rules as run checkpoints. Malformed prior state and model output are rejected.
+func MergeChatCheckpoint(prior []byte, resp codex.Response) ([]byte, error) {
+	var prev checkpoint
+	var err error
+	if len(prior) > 0 {
+		prev, err = parseCheckpointDelta(prior)
+		if err != nil {
+			return nil, err
+		}
+	}
+	delta, err := checkpointResponseDelta(resp)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(mergeCheckpoint(prev, delta).checkpointDelta)
+}
+
+func buildCompactedItems(items []codex.Item, plan compactionPlan, mechanical checkpoint, resp codex.Response, window int, ratio float64) ([]codex.Item, checkpoint, error) {
+	delta, err := checkpointResponseDelta(resp)
+	if err != nil {
+		return nil, checkpoint{}, err
 	}
 	delta.ChangedFiles, delta.Commands = mechanical.ChangedFiles, mechanical.Commands
 	delta.Rounds, delta.RetiredOutputs = mechanical.Rounds, mechanical.RetiredOutputs
