@@ -174,27 +174,10 @@ func (e *Engine) designReviewPacket(ctx context.Context, a *attemptState, chat s
 	return out.String(), nil
 }
 
-func designReviewMessage(turn store.DesignTurn, turns []store.DesignTurn, deliveries []store.DesignDelivery) string {
-	if turn.Kind != "answer" {
-		return turn.Text
-	}
-	var source int64
-	for _, row := range deliveries {
-		if row.ID == turn.ID && row.SourceTurnID != nil {
-			source = *row.SourceTurnID
-		}
-	}
-	for _, row := range turns {
-		if row.ID != source {
-			continue
-		}
-		var decision struct {
-			Title string `json:"title"`
-		}
-		if json.Unmarshal(row.Decision, &decision) == nil && decision.Title != "" {
-			return "질문: " + decision.Title + "\n" + turn.Text
-		}
-	}
+// designReviewMessage is the user's own words for the review packet and the
+// assistant action judge. An answer's text already carries each question title
+// at the start of its line, so no source question prefix is added.
+func designReviewMessage(turn store.DesignTurn, _ []store.DesignTurn, _ []store.DesignDelivery) string {
 	return turn.Text
 }
 

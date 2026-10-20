@@ -47,7 +47,7 @@ func nullableDesignChoice(raw json.RawMessage) any {
 	return string(raw)
 }
 
-func designChoiceHash(chat, source int64, option string, input DesignTurnInput) (string, error) {
+func designChoiceHash(chat, source int64, answers []DesignAnswer, input DesignTurnInput) (string, error) {
 	if input.RequestID == "" || source <= 0 || chat <= 0 || len(input.Attachments) != 0 || (input.Mode != "" && input.Mode != "send") {
 		return "", errors.New("design choice answer requires chat, source, request id and no attachments or queue mode")
 	}
@@ -55,7 +55,7 @@ func designChoiceHash(chat, source int64, option string, input DesignTurnInput) 
 	if err != nil {
 		return "", err
 	}
-	intent, err := json.Marshal([]any{"choice", hash, source, option})
+	intent, err := json.Marshal([]any{"choice", hash, source, answers})
 	if err != nil {
 		return "", err
 	}
@@ -63,11 +63,11 @@ func designChoiceHash(chat, source int64, option string, input DesignTurnInput) 
 	return hex.EncodeToString(sum[:]), nil
 }
 
-// AnswerDesignChoice consumes a question and creates its highest-priority input
-// under one writer lock. It never invokes the deletion confirmation consumer.
-// input.Text is free text; an option answer instead requires it to be empty.
-func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, option string, input DesignTurnInput, at time.Time) (d DesignDelivery, err error) {
-	hash, err := designChoiceHash(chat, source, option, input)
+// AnswerDesignChoice consumes one card of questions and creates its
+// highest-priority input under one writer lock. It never invokes the deletion
+// confirmation consumer.
+func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answers []DesignAnswer, input DesignTurnInput, at time.Time) (d DesignDelivery, err error) {
+	hash, err := designChoiceHash(chat, source, answers, input)
 	if err != nil {
 		return d, err
 	}
@@ -99,7 +99,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, opti
 	if err != nil {
 		return d, err
 	}
-	text, err := designChoiceText(raw, option, input.Text)
+	text, err := designChoiceText(raw, answers)
 	if err != nil {
 		return d, err
 	}
@@ -125,26 +125,52 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, opti
 	return d, tx.Commit()
 }
 
-func designChoiceText(raw, option, text string) (string, error) {
-	if len(text) > 32768 || (option == "" && strings.TrimSpace(text) == "") || (option != "" && text != "") {
-		return "", errors.New("design answer requires exactly one option or nonblank free text within 32 KiB")
-	}
+// DesignAnswer answers one question with exactly one of an option id or text.
+type DesignAnswer struct {
+	OptionID string `json:"option_id,omitempty"`
+	Text     string `json:"text,omitempty"`
+}
+
+func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
 	var choice struct {
-		Options []struct {
-			ID    string `json:"id"`
-			Label string `json:"label"`
-		} `json:"options"`
+		Questions []struct {
+			Title   string `json:"title"`
+			Options []struct {
+				ID    string `json:"id"`
+				Label string `json:"label"`
+			} `json:"options"`
+		} `json:"questions"`
 	}
 	if err := json.Unmarshal([]byte(raw), &choice); err != nil {
 		return "", fmt.Errorf("read design question: %w", err)
 	}
-	if option != "" {
-		for _, item := range choice.Options {
-			if item.ID == option {
-				return item.Label, nil
-			}
-		}
-		return "", errors.New("design answer option is not in the question")
+	if len(answers) != len(choice.Questions) {
+		return "", errors.New("design answer requires one answer per question")
 	}
-	return text, nil
+	total, lines := 0, make([]string, 0, len(answers))
+	for i, answer := range answers {
+		if (answer.OptionID == "") == (answer.Text == "") {
+			return "", errors.New("design answer requires exactly one option or nonblank free text")
+		}
+		text := answer.Text
+		if answer.OptionID != "" {
+			text = ""
+			for _, option := range choice.Questions[i].Options {
+				if option.ID == answer.OptionID {
+					text = option.Label
+				}
+			}
+			if text == "" {
+				return "", errors.New("design answer option is not in the question")
+			}
+		} else if strings.TrimSpace(text) == "" {
+			return "", errors.New("design answer requires exactly one option or nonblank free text")
+		}
+		total += len(answer.Text)
+		if total > 32768 {
+			return "", errors.New("design answer text exceeds 32 KiB")
+		}
+		lines = append(lines, choice.Questions[i].Title+": "+strings.ReplaceAll(text, "\n", "\n  "))
+	}
+	return strings.Join(lines, "\n"), nil
 }

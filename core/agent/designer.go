@@ -67,7 +67,7 @@ func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
 	description := "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation."
 	if len(acceptsChoices) > 0 && acceptsChoices[0] {
 		properties["decision"] = designerChoiceSchema()
-		description += " decision asks a blocking question and must not accompany draft_action. Recommendation is not a user choice."
+		description += " decision asks one to four blocking questions; put every independent decision in one card. It must not accompany draft_action. Recommendation is not a user choice."
 	}
 	return []codex.ToolSpec{
 		toolSchema("save_draft", "Save a design and Goal object as a validated draft, not a registered Goal; continue the run on success or error. The Goal object must not contain design.", "design goal", map[string]any{"design": field("string"), "goal": field("object")}),
@@ -172,7 +172,9 @@ func designerChoiceSchema() map[string]any {
 	id["pattern"] = `^[A-Za-z0-9_-]{1,40}$`
 	options := array(object("id label", map[string]any{"id": id, "label": text(1, 120), "description": text(0, 400)}))
 	options["minItems"], options["maxItems"] = 2, 5
-	return object("title options recommended", map[string]any{"title": text(1, 160), "description": text(0, 400), "options": options, "recommended": id})
+	questions := array(object("title options recommended", map[string]any{"title": text(1, 160), "description": text(0, 400), "options": options, "recommended": id}))
+	questions["minItems"], questions["maxItems"] = 1, 4
+	return object("questions", map[string]any{"questions": questions})
 }
 
 func parseDraftArguments(raw string) (string, json.RawMessage, error) {

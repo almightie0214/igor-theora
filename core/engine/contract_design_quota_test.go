@@ -90,9 +90,9 @@ func checkDesignQuotaChoice(t *testing.T) {
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
 	question, err := f.db.AcceptDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "ask", Model: snapshot, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
-	card := []byte(`{"title":"question","description":"question details","options":[{"id":"a","label":"chosen answer"}]}`)
+	card := []byte(`{"questions":[{"title":"question","description":"question details","options":[{"id":"a","label":"chosen answer"},{"id":"b","label":"other"}],"recommended":"a"}]}`)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, 0, "question", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, "a", store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
+	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
 	designOK(t, err)
 	designOK(t, f.e.finishDesignTurn(f.ctx, answer.DesignTurn, 0, nil, store.DesignTurnMeta{}, &codex.ErrQuotaReached{}))
 	room, _, err := f.db.DesignChat(f.ctx, question.ChatID)
@@ -103,7 +103,7 @@ func checkDesignQuotaChoice(t *testing.T) {
 	if failed.Kind != "answer" || failed.Answer != "" || !strings.HasPrefix(failed.Error, "사용량 부족") {
 		t.Fatal(failed)
 	}
-	if failed.Text != "chosen answer" {
+	if failed.Text != "question: chosen answer" {
 		t.Fatal(failed.Text)
 	}
 	if strings.Contains(designConversationBlock(failed), failed.Error) {
