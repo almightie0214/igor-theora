@@ -73,6 +73,7 @@ func TestConsoleDesign(t *testing.T) {
 	t.Run("ConsoleDesignStop", caseConsoleDesignStop)
 	t.Run("ConsoleDesignDecision", caseConsoleDesignDecision)
 	t.Run("StreamProjection", caseStreamProjection)
+	t.Run("ConsoleDesignContinuedLog", caseConsoleDesignContinuedLog)
 }
 
 func TestConsoleEngine(t *testing.T) {

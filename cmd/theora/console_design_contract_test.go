@@ -354,6 +354,74 @@ func testDesignSendModels(t *testing.T) {
 	}
 }
 
+func caseConsoleDesignContinuedLog(t *testing.T) {
+	dir := consoleModuleDir(t, "console_project_route_test.mjs", "rows_dom.mjs")
+	writeTestFile(t, filepath.Join(dir, "continued_log_test.mjs"), `
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+process.argv[2]='rows';
+const F=await import('./console_project_route_test.mjs');
+const {root}=await import('./rows_dom.mjs');
+globalThis.rowsViews=F.V;
+const code=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
+const D=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
+const at='2026-10-20T00:00:00Z';
+const event=(seq,kind,label,text)=>({seq,at,kind,label,text});
+const entry=(run,events,open=false)=>({run,header:'run '+run+' theora-designer/designer/a1/design-r1',open,events});
+const first=entry(500,[event(100,'tool_call','read_file','first.go')]);
+const middle=entry(600,[event(200,'note','continued_from','500'),event(201,'tool_call','search','middle.go')]);
+const current=entry(700,[event(20,'note','continued_from','600'),event(21,'tool_call','read_file','current.go')],true);
+const detail={chat:{id:7,pending:true},turns:[{id:70,text:'question',delivery:'running',run_id:700,created_at:at}]};
+const config={roles:{reviewer:[{provider:'codex',model:'fixture',effort:'high'}]},models:{},models_shown:[]};
+const reads=[];let missing=true;
+const api=D.create(async path=>{
+ if(path==='/api/design')return {chats:[detail.chat]};
+ if(path==='/api/design/7')return structuredClone(detail);
+ if(path==='/api/settings')return config;
+ reads.push(path);
+ const query=new URL(path,'http://console').searchParams,run=Number(query.get('run'));
+ if(run===500&&missing)throw Error('earlier log unavailable');
+ const row={500:first,600:middle,700:current}[run];
+ assert.ok(row,'unexpected log read '+path);
+ return [{...row,events:row.events.filter(e=>e.seq>Number(query.get('after')||0))}];
+},()=>assert.fail('unexpected write'),()=>{},error=>assert.fail(error.message),()=>{},F.run('drawLogRun'));
+await api.draw(root,7,'running',()=>true);await F.flush();
+const log=root.querySelector('.design-progress-log');
+root.querySelector('.design-progress-head').onclick();await F.flush();
+assert.match(log.querySelector('.error-text').textContent,/earlier log unavailable/);
+assert.equal(log.querySelectorAll('.event').length,0,'failed chain read left partial rows');
+await api.log({goal:'theora-designer',task:'designer',runs:[entry(700,[current.events[1]],true)]});
+missing=false;await api.refreshLogs();
+assert.deepEqual(reads.slice(-3),['/api/log/theora-designer/designer?run=700&after=0','/api/log/theora-designer/designer?run=600','/api/log/theora-designer/designer?run=500']);
+assert.equal(log.querySelector('.error-text').hidden,true);
+const tools=()=>log.querySelectorAll('[data-kind="tool_call"]').map(node=>node.textContent);
+assert.equal(tools().length,3);
+for(const [i,path] of ['first.go','middle.go','current.go'].entries())assert.ok(tools()[i].includes(path),'run order: '+tools());
+const sections=log.querySelectorAll('section');
+assert.equal(sections.length,3,'each run needs its own pairing and model state');
+const before=reads.length;
+const push=events=>api.log({goal:'theora-designer',task:'designer',runs:[
+ entry(500,[event(101,'tool_call','search','wrong-old.go')]),
+ entry(600,[event(202,'tool_call','search','wrong-middle.go')]),
+ entry(700,events,true)
+]});
+await push([current.events[1],event(22,'tool_call','search','pushed.go')]);
+await push([event(22,'tool_call','search','pushed.go')]);
+assert.equal(reads.length,before,'push fetched ended runs again');
+assert.equal(tools().length,4,'duplicate push or foreign run was appended');
+assert.match(sections[2].textContent,/current.go.*pushed.go/s);
+assert.doesNotMatch(sections[0].textContent,/pushed.go|wrong/);
+assert.doesNotMatch(sections[1].textContent,/pushed.go|wrong/);
+assert.doesNotMatch(log.textContent,/wrong-/);
+await api.refreshLogs();
+assert.deepEqual(reads.slice(before),['/api/log/theora-designer/designer?run=700&after=22']);
+assert.equal(tools().length,4,'reconnect duplicated ancestor rows');
+console.log('PASS continued log: oldest-first tool rows, failed ancestor read retry, current-only push/dedup/cursor, ended runs read once after successful load');
+console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped design.js and drawLogRun with isolated DOM/API');
+`)
+	runConsoleBrowser(t, dir, "continued_log_test.mjs")
+}
+
 func designOK(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
