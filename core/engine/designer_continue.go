@@ -2,11 +2,71 @@ package engine
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/store"
 )
+
+const designRestartMessage = "# Restart\n엔진이 재시작돼 이 요청을 이어서 처리한다. 마지막 기록 뒤의 도구 호출은 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있다. 파일 쓰기·명령·초안 저장은 현재 상태를 먼저 확인한 뒤 다시 할지 정하라. 같은 사용자 요청을 끝내고 reply로 답하라."
+
+type designContinuation struct {
+	conversation *agent.Conversation
+	tainted      bool
+	exposed      bool
+}
+
+// The latest actual request owns the conversation; every linked run owns its
+// exposure evidence, including calls removed by in-run compaction.
+func (e *Engine) designContinuation(ctx context.Context, id int64) (*designContinuation, error) {
+	prior := &designContinuation{}
+	var runs []int64
+	seen := make(map[int64]bool)
+	for id != 0 {
+		if seen[id] {
+			return nil, fmt.Errorf("design continuation cycle at run %d", id)
+		}
+		seen[id] = true
+		runs = append(runs, id)
+		events, err := e.deps.Store.Events(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if prior.conversation == nil {
+			prior.conversation, _, err = conversationFromEvents(events)
+			if err != nil {
+				return nil, err
+			}
+		}
+		for _, event := range events {
+			if event.Kind != agent.ToolCall {
+				continue
+			}
+			var call struct{ Name string }
+			if err := json.Unmarshal([]byte(event.Payload), &call); err != nil {
+				return nil, err
+			}
+			switch call.Name {
+			case "reply", "save_draft", "update_card", "skill":
+			default:
+				prior.exposed = true
+			}
+		}
+		id = continuedNote(events)
+	}
+	tainted, err := e.deps.Store.AssistantTaintedRuns(ctx, runs)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range runs {
+		prior.tainted = prior.tainted || tainted[id]
+	}
+	if prior.conversation == nil {
+		return nil, nil
+	}
+	return prior, nil
+}
 
 func (e *Engine) designBoundary(turn int64) func(context.Context) (bool, error) {
 	return func(ctx context.Context) (bool, error) {

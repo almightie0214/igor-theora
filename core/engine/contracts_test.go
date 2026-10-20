@@ -231,7 +231,7 @@ func TestAssistantTurn(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"AssistantTurn", caseAssistantTurn},
-		{"AssistantTurnNoRerun", caseAssistantTurnNoRerun},
+		{"AssistantTurnContinues", caseAssistantTurnContinues},
 		{"AssistantTurnReview", caseAssistantTurnReview},
 	})
 }
