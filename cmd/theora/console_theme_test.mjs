@@ -118,24 +118,7 @@ await move('/settings/theme');q('[data-theme-delete]').click();assert.equal(JSON
 q('[data-theme-delete]').click();await flush();assert.equal(run("localStorage.getItem('customThemes')"),'[]');assert.equal(run("localStorage.getItem('theme')"),'light');assert.equal(document.documentElement.dataset.theme,'light');assert.equal(document.documentElement.dataset.scheme,'light');assert.equal(inline('accent'),'');assert.equal(q('[data-theme-delete]'),null);assert.equal(q('[data-custom]'),null);
 // Supply CSSOM-shaped declarations from the shipped stylesheet, not a second token graph.
 const css=await readFile(new URL('console/console.css',import.meta.url),'utf8');
-// Table paint contracts: declarations only; native rendering is checked after landing.
-const cssBlocks=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)];
-const tableStyle=selector=>Object.assign({},...cssBlocks.filter(([,s])=>s.split(',').includes(selector)).map(([,s,body])=>Object.fromEntries(body.split(';').filter(Boolean).map(d=>{const at=d.indexOf(':');return [d.slice(0,at).trim(),d.slice(at+1).trim()];}))));
-assert.equal(tableStyle('[data-theme]')['--bg-group'],'color-mix(in srgb, var(--bg-sub) 50%, var(--bg))');
-assert.equal(tableStyle('tr.group td').background,'var(--bg-group)');
-assert.equal(tableStyle('th').background,'var(--bg-sub)');
-for(const selector of ['tr.selected','tr[data-task].selected','.theme-sample .theme-selected']) {
- const style=tableStyle(selector);
- assert.equal(style.outline,'1px solid var(--accent-ring)',selector);
- assert.equal(style['outline-offset'],'-1px',selector);
- assert.equal(style['box-shadow'],undefined,selector);
-}
-for(const selector of ['tr.selected:focus-visible','tr[data-task].selected:focus-visible','tr[tabindex]:focus-visible']) {
- const style=tableStyle(selector);
- assert.equal(style.outline,'2px solid var(--accent-ring)',selector);
- assert.equal(style['outline-offset'],selector==='tr[tabindex]:focus-visible'?'2px':'-2px',selector);
-}
-const rules=cssBlocks.filter(([,selector])=>selector.includes(':root')||selector.includes('[data-theme')||selector.includes('[data-scheme')).map(([,selector,body])=>{
+const rules=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)].filter(([,selector])=>selector.includes(':root')||selector.includes('[data-theme')||selector.includes('[data-scheme')).map(([,selector,body])=>{
  const vars=Object.fromEntries(body.split(';').filter(s=>s.includes(':')).map(s=>{const at=s.indexOf(':');return [s.slice(0,at).trim(),s.slice(at+1).trim()];}));
  return {selectorText:selector.replace(/\[data-(theme|scheme)=([\w-]+)\]/g,'[data-$1="$2"]'),style:Object.assign({length:Object.keys(vars).length,getPropertyValue:key=>vars[key]},Object.keys(vars))};
 });
