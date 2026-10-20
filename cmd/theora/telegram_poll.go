@@ -114,6 +114,16 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 	if m.Chat.ID != b.cfg.ChatID {
 		return
 	}
+	text := b.messageText(ctx, s, m)
+	if text == "" {
+		return
+	}
+	if _, err := b.send(ctx, text, false); err != nil {
+		b.apiFailure(err)
+	}
+}
+
+func (b *telegramBot) messageText(ctx context.Context, s *store.Store, m *telegramMessage) string {
 	text, handled := b.runReply(ctx, s, m)
 	switch {
 	case handled:
@@ -126,17 +136,17 @@ func (b *telegramBot) accept(ctx context.Context, s *store.Store, session contex
 		}
 	case map[string]bool{"/run": true, "/stop": true, "/halt": true}[m.Text]:
 		text = b.control(ctx, s, m.Text)
+	case m.Text == "/compact":
+		// Commands do not depend on the message being a reply.
+		text, _ = b.assistantRequest(ctx, s, &telegramMessage{ID: m.ID, Chat: m.Chat, Text: m.Text}, time.Now())
+	case m.Text == "/reset":
+		text = b.resetChat(ctx, s, time.Now())
 	case m.Text == "/help":
 		text = telegramControlHelp(ctx, s)
 	default:
 		text = b.briefRequest(ctx, s, m, time.Now())
 	}
-	if text == "" {
-		return
-	}
-	if _, err := b.send(ctx, text, false); err != nil {
-		b.apiFailure(err)
-	}
+	return text
 }
 
 func (b *telegramBot) runReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
@@ -213,7 +223,7 @@ func telegramControlHelp(ctx context.Context, s *store.Store) string {
 	if control.Contract == 1 {
 		commands = "/run: 연결 프로젝트의 현재 Task 전체 시작\n/stop: 연결 프로젝트 Task 즉시 종료 요청\n/halt: 제거됨 — /stop 사용"
 	}
-	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n그 밖의 글은 비서에게 갑니다(비서가 켜져 있을 때). 꺼져 있으면 담당자에게 브리핑을 요청합니다"
+	return "/status: 엔진·Task·한도 상태 조회\n" + commands + "\n/compact: Telegram 대화 압축\n/reset: Telegram 대화 문맥 초기화\n질문(❓) 메시지에 답장하면 Task 답변으로 기록됩니다\n일반 글은 Telegram 대화로, 그 밖의 답장·명령은 담당자 브리핑으로 보냅니다"
 }
 
 func (b *telegramBot) answer(ctx context.Context, s *store.Store, m *telegramMessage) string {

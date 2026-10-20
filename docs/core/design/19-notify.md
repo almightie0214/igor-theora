@@ -82,17 +82,18 @@ Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ G-<n> | <제목> 완료 (
 
 ### 19.5 Telegram 입력·상태·브리핑
 
-수신 분기는 순서가 중요하다. 먼저 승인 요청에 대한 답장을 처리하고, 다음으로 정확한 `/status`, `/run`·`/stop`·`/halt`, `/help`, 나머지 텍스트를 처리한다. 승인 답장을 브리핑이나 Task 질문의 답으로 돌리지 않는다. 비서 승인 답장은 Task 명령 승인 답장보다 먼저 검사한다.
+수신 분기는 순서가 중요하다. 먼저 승인 요청에 대한 답장을 처리하고, 다음으로 정확한 `/status`, `/run`·`/stop`·`/halt`, `/compact`·`/reset`, `/help`, 나머지 텍스트를 처리한다. 승인 답장을 브리핑이나 Task 질문의 답으로 돌리지 않는다. 대화 승인 답장은 Task 명령 승인 답장보다 먼저 검사한다.
 
 - Task 명령 승인 답장은 저장된 chat·message id로 요청을 찾고 `승인` 또는 `거부`만 수용한다. `ApproveRun` 성공 뒤 연결 프로젝트를 깨운다. 만료·기결정은 다시 실행하지 않고 안내한다.
 - ❓ 메시지 답장은 `TelegramQuestion`으로 원래 Task를 찾아 `Store.Answer(..., human)`로 기록한다. 이미 처리됐으면 그 사실을 답한다.
-- 비서가 켜져 있으면 답장이 아니고 `/`로 시작하지 않는 일반 글을 비서 입력으로 먼저 수용한다. 비서 출력·승인 요청·차단의 키는 각각 `assistant-out:<turn>`, `assistant-ask:<run>:<seq>`, `assistant-blocked:<run>:<seq>`다. 비서 승인 요청은 10분 유효하며 `승인`·`항상`·`거부` 답장을 처리한다. 비서 실행·권한 정책은 §7·§13을 따른다.
+- 답장이 아니고 `/`로 시작하지 않는 일반 글은 설정의 assistant 키 유무와 관계없이 `kind='telegram'` 대화의 queue 입력으로 수용한다. `TelegramChat`은 기존 대화를 읽고 없을 때만 쓰기 잠금 안에서 제목 `Telegram`으로 만들므로 콘솔에서 삭제한 뒤 다음 글은 새 대화를 만든다. 이 대화는 콘솔 목록에도 보인다. 출력·승인 요청·차단의 키는 각각 `assistant-out:<turn>`, `assistant-ask:<run>:<seq>`, `assistant-blocked:<run>:<seq>`로 유지한다. 출력은 Telegram에서 수용한 입력만 보내고, 승인 요청·차단은 모든 대화의 run에서 보낸다. 승인 요청은 10분 유효하며 `승인`·규칙이 있을 때 `항상`·`거부` 답장을 원래 run·seq에 결정한다. 대화 실행·권한 정책은 §7·§13을 따른다.
+- `/compact`는 같은 Telegram 입력 수용 transaction 안에서 방 모델을 snapshot한 kind `compact` 턴과 중복 방지 키를 저장하고 대기열을 연다. 엔진이 §20.11대로 완료 턴을 접은 뒤 `압축했습니다 (<n>턴)`(실패하면 `압축하지 못했습니다.`)을 `assistant-out` 키로 보낸다. `/reset`은 §20.11대로 완료 턴에 표식을 찍고 checkpoint·오염을 비운 뒤 `대화 문맥을 초기화했습니다`를 보낸다. 두 명령 모두 기록·초안은 지우지 않는다.
 - 그 밖의 텍스트(다른 메시지에 대한 답장 포함)는 브리핑 요청이다. 같은 chat·message id는 중복 수용하지 않는다. 엔진이 stopped이면 저장하지 않고 `엔진이 꺼져 있어 담당자가 없습니다`와 상태를 즉시 답한다. 실행 중이면 저장하고 깨운다. chat별 최근 10분의 미완료 요청은 세 개까지이며 초과하면 `앞의 질문을 처리 중입니다`다.
 - 브리핑의 답·실패 또는 10분 경과 결과를 원문 message id에 답장으로 보낸다. 시간 초과는 `담당자가 답하지 못했습니다(시간 초과)`다. 전송 성공 뒤 `sent_at`을 기록하여 재전송을 막는다. briefer의 실행 계약은 §12를 따른다.
 
 실행 명령은 저장된 실행 계약을 따른다. 계약 0은 `/run`·`/stop`·`/halt`를 `controlRun`의 start·stop·halt로 전달한다. 계약 1은 `/run`·`/stop`을 연결 프로젝트 전체의 `execution start|stop`으로 실행하고 `/halt`에는 `/stop` 사용 안내만 답한다. Task 실행 상태의 의미는 §4를 따른다.
 
-`/status`는 같은 콘솔 snapshot·실행 제어 상태·최근 Task run·quota를 읽는다. 엔진 상태와 auth_paused·push_failed, `Running Tasks`의 `T-<n> <stage> r<round> <경과>`, 받은편지함 개수와 `T-<n> <질문 첫 줄>`, provider 한도·리셋·관측 시각을 보낸다. 긴 목록은 항목 수를 세어 생략하고 요약 절이 사라지지 않게 길이를 배분한다. `/help`는 현재 계약의 명령 의미와 질문 답장·비서/브리핑 분기를 안내한다.
+`/status`는 같은 콘솔 snapshot·실행 제어 상태·최근 Task run·quota를 읽는다. 엔진 상태와 auth_paused·push_failed, `Running Tasks`의 `T-<n> <stage> r<round> <경과>`, 받은편지함 개수와 `T-<n> <질문 첫 줄>`, provider 한도·리셋·관측 시각을 보낸다. 긴 목록은 항목 수를 세어 생략하고 요약 절이 사라지지 않게 길이를 배분한다. `/help`는 현재 계약의 명령 의미, `/compact`·`/reset`, 질문 답장·Telegram 대화·브리핑 분기를 안내한다.
 
 ### 19.6 엔진 정지 카드
 
@@ -102,11 +103,13 @@ Task 라벨은 `T-<n> | <제목>`, Goal 완료는 `✅ G-<n> | <제목> 완료 (
 
 issue는 로컬 Goal 카드의 백업 사본이다. 실행 정본은 store와 Git이며 외부 사본 갱신 실패가 이미 이뤄진 등록·병합을 되돌리지 않는다.
 
-CLI·콘솔·설계 리뷰 등록은 `registerGoalCard`를 공유한다. Hosting이 활성인 일반 Goal 등록은 `AddGoal` 전에 같은 프로세스에서 issue를 만들고 그 번호를 Goal INSERT에 넣는다. Hosting이 꺼져 있으면 issue 없이 등록한다. 생성 호출은 최대 다섯 번, 사이 간격 12초다. 다섯 번 모두 실패해도 경고와 함께 issue 없이 등록·진행하며 issue 번호 부재만으로 실행을 기다리지 않는다. 다만 설정·저장소 조회·임시 본문 작성 오류나 context 취소는 등록 오류로 돌려준다. 예약 `theora-` Goal은 만들지 않는다. issue 생성 뒤 AddGoal이 실패하면 만든 issue를 닫는다.
+CLI `goal add`와 콘솔의 직접 Goal 등록은 `registerGoalCard`를 공유한다. Hosting이 활성인 이 등록은 `AddGoal` 전에 같은 프로세스에서 issue를 만들고 그 번호를 Goal INSERT에 넣는다. Hosting이 꺼져 있으면 issue 없이 등록한다. 생성 호출은 최대 다섯 번, 사이 간격 12초다. 다섯 번 모두 실패해도 경고와 함께 issue 없이 등록·진행하며 issue 번호 부재만으로 실행을 기다리지 않는다. 다만 설정·저장소 조회·임시 본문 작성 오류나 context 취소는 등록 오류로 돌려준다. 예약 `theora-` Goal은 만들지 않는다. issue 생성 뒤 AddGoal이 실패하면 만든 issue를 닫는다.
+
+설계 리뷰 등록은 §20.6의 Goal·초안 transaction이 성공한 뒤 issue 전용 `RegisterGoal` callback을 한 번 부른다. callback은 Goal을 쓰지 않고 issue가 없으면 생성하고 있으면 현재 등록본의 본문·checklist를 편집한다. 생성·편집 실패는 이미 등록된 Goal을 유지하고 review의 경고 notice와 `theora goal issue <goal>` 재동기화 안내로 남긴다. CLI `goal add`의 생성 순서·재시도 규칙과 이 등록 뒤 동기화를 섞지 않는다.
 
 본문은 사본임을 밝히는 첫 줄, `# <id>: <title>`, `## Summary`, `## Specification`, `## Tasks`, `## Design` 순서다. Task 목록은 done이면 `- [x]`, 나머지는 `- [ ]`다. 외부 사본을 보며 실제 진행과 초안을 혼동하지 않게 한다.
 
-`theora goal issue <goal>`은 번호가 있으면 그대로 출력한다. 없으면 완료 여부를 확인하고 사본 생성 뒤 `SetGoalIssueIfMissing`로 연결한다. 번호 저장 경쟁에서 지면 새로 만든 중복 issue를 닫는다. 연결 성공 뒤 엔진을 깨운다.
+`theora goal issue <goal>`은 번호가 있으면 현재 등록본으로 본문·checklist를 편집한 뒤 번호를 출력한다. 없으면 완료 여부를 확인하고 사본 생성 뒤 `SetGoalIssueIfMissing`로 연결한다. 번호 저장 경쟁에서 지면 새로 만든 중복 issue를 닫는다. 생성·편집 실패는 오류로 반환하며 기존 Goal·issue 연결은 유지한다. 동기화 성공 뒤 엔진을 깨운다.
 
 Task done 전이가 영속화된 직후 엔진은 Goal별 mutex 안에서 카드를 다시 읽고 issue 본문을 편집한다. 이어 `## Task merged: <goal>/<task>` 코멘트에 병합 commit과 이번 attempt의 리뷰 round별 판정·findings를 남긴다. 마지막 Task까지 끝났으면 완료 코멘트와 함께 issue를 닫는다. 동시 병합도 잠금 뒤 재조회하므로 오래된 체크리스트가 최신 상태를 덮지 않는다. 전체 리뷰 Task의 병합도 같은 경로다.
 

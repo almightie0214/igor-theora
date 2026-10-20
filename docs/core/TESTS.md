@@ -213,7 +213,6 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ExecutionActivation — 지원 부모 냉기동 전환만 계약 1과 빈 선택·자동시작을 원자 활성화하며 자식 교체·옛 reader는 이를 초기화하거나 쓰지 못한다. — DESIGN §10·§15.1
 - RunControl — 계약 0 실행 mode·target의 경쟁 쓰기는 원자 처리하고 계약 1의 개별 선택이나 비교 실행을 덮지 않는다. — DESIGN §4.2·§10
 - RunApproval — 표시한 실행 요청의 승인·거부는 유효한 seq 하나에 한 번만 기록되고 이미 결정·만료·불일치한 요청에는 적용되지 않는다. — DESIGN §10·§12.4
-- AssistantChatLookup — 있는 비서 대화 조회는 commit하지 않아 변경 신호를 만들지 않고, 없을 때만 쓰기 잠금 안에서 하나만 만든다. — DESIGN §5·§18.3
 - AssistantDecisions — 비서 승인·Telegram 연결·undo 기록은 해당 turn·요청에 한 번만 귀속되며 동시 승인이나 만료가 중복 실행 권한을 만들지 않는다. — DESIGN §12
 - CommitSignals — 변경 신호는 다른 연결에서 commit을 읽을 수 있는 시점에 표별로 합쳐 전달하고 rollback·연결 교체·종료의 알림 수명을 지키되 commit 훅 뒤 실패의 거짓 알림은 허용한다. — DESIGN §5.2·§15.3·§18.3
 - ScreenQueries — 화면 cursor·run 머리·변경 행은 같은 읽기 snapshot으로 반환하고 취소·다른 출처의 결과를 섞지 않는다. — DESIGN §18.3
@@ -280,7 +279,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleQuota — 사용현황은 계정별 실제 관측과 리셋을 표시하고 갱신 중에도 선택·스크롤·펼침을 유지하며 API 키를 구독 한도로 조회하지 않는다. — DESIGN §18.10·§8.5
 - TelegramBinding — Telegram은 설정된 private chat만 연결해 토큰을 감추고 재연결·polling 중단·backoff를 안전하게 처리한다. — DESIGN §19.4
 - TelegramNotices — Telegram은 사건 키별 전송 기록으로 중복을 억제하되 전송 성공 뒤 기록 전 중단의 중복은 허용하고 연결 직후 지난 이력 대신 답이 필요한 현재 질문·승인은 보내며 Maestro가 넘긴 질문의 답은 해당 Task에 전달한다. — DESIGN §19.4·§19.5
-- TelegramConversation — Telegram 자유 대화는 답·안내를 표시하되 브리핑·비서 turn으로 분리하고 지시·승인·결정 카드의 답을 원래 요청에만 적용한다. — DESIGN §12·§19.5
+- TelegramConversation — Telegram 답장은 Task 질문·브리핑의 원래 요청에 적용하고 대화 답·안내와 승인 카드의 내용을 표시한다. — DESIGN §12·§19.5
+- TelegramChat — 일반 글은 설정 유무와 관계없이 Telegram 대화의 queue 입력으로 수용해 답을 한 번 송신하고 모든 대화의 승인 답장을 원래 요청에 결정하며 압축·초기화·삭제 뒤 재생성을 지원한다. — DESIGN §19.5·§20.11
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
 - RoleWindows — 실행 역할 창은 명시 설정·저장된 보일 모델 능력·provider 카탈로그·알려진 표 순으로 정하고 창을 모르는 항목은 모델 사슬에서 빼며 남는 항목이 없을 때만 시작을 거부하며, 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2
 - RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 카드 채택 전 Task 등록을 실행하지 않는다. — DESIGN §10·§12.8·§19.8

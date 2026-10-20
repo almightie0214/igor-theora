@@ -17,7 +17,7 @@ func caseTelegramFreeTextCreatesBriefing(t *testing.T) {
 	b, s, api := newTelegramTest(t)
 	telegramBind(t, b, s)
 	ctx := context.Background()
-	m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "지금 어때?"}
+	m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "지금 어때?", Reply: &telegramMessage{ID: 999}}
 	b.accept(ctx, s, b.session, telegramUpdate{ID: 1, Message: m})
 	if len(api.sends) != 1 || !strings.Contains(api.sends[0]["text"].(string), "엔진이 꺼져 있어 담당자가 없습니다") {
 		t.Fatal(api.sends)
@@ -76,7 +76,7 @@ func checkBriefAdmission(t *testing.T, b *telegramBot, s *store.Store, api *tele
 	if err := s.FailBriefing(ctx, bPending.ID, "budget_exhausted"); err != nil {
 		t.Fatal(err)
 	}
-	m := &telegramMessage{ID: 5, Chat: telegramChat{ID: 42}, Text: "after error"}
+	m := &telegramMessage{ID: 5, Chat: telegramChat{ID: 42}, Text: "after error", Reply: &telegramMessage{ID: 999}}
 	b.accept(ctx, s, b.session, telegramUpdate{ID: 5, Message: m})
 	if ok, err := s.HasBriefing(ctx, 42, 5); !ok || err != nil {
 		t.Fatal(ok, err)

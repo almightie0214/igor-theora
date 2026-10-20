@@ -151,7 +151,7 @@ func checkAcceptAssistantTelegramConcurrent(t *testing.T) {
 
 func newAssistantAsk(t *testing.T, s *Store, rule bool) (int64, int64, int64) {
 	ctx := context.Background()
-	chat, err := s.AssistantChat(ctx, designAt())
+	chat, err := s.AddDesignChat(ctx, "sandbox", nil, designAt())
 	designError(t, err, nil)
 	turn, err := s.AcceptDesignTurn(ctx, chat, DesignTurnInput{Text: "do work"}, designAt())
 	designError(t, err, nil)

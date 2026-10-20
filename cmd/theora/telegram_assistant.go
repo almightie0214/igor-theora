@@ -17,17 +17,10 @@ const telegramAssistantInstructions = "이 메시지에 '승인', '항상' 또�
 const telegramAssistantConsole = "🔐 비서 승인 요청이 길어 콘솔에서 결정하세요"
 
 func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *telegramMessage, at time.Time) (string, bool) {
-	if m.Reply != nil || strings.HasPrefix(m.Text, "/") {
+	if m.Reply != nil || (strings.HasPrefix(m.Text, "/") && m.Text != "/compact") {
 		return "", false
 	}
-	cfg, err := config.Load(filepath.Join(b.project, ".theora", "config", "theora.json"))
-	if err != nil {
-		return "비서에게 전달하지 못했습니다", true
-	}
-	if cfg.Assistant == nil {
-		return "", false
-	}
-	id, err := s.AssistantChat(ctx, at)
+	id, err := s.TelegramChat(ctx, at)
 	if err != nil {
 		return "비서에게 전달하지 못했습니다", true
 	}
@@ -41,6 +34,19 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	connectProjectWake(b.project, b.wake)
 	b.signals.publish(1)
 	return "", true
+}
+
+func (b *telegramBot) resetChat(ctx context.Context, s *store.Store, at time.Time) string {
+	id, err := s.TelegramChat(ctx, at)
+	if err == nil {
+		err = s.ResetDesignChat(ctx, id, at)
+	}
+	if err != nil {
+		return "대화 문맥을 초기화하지 못했습니다"
+	}
+	connectProjectWake(b.project, b.wake)
+	b.signals.publish(1)
+	return "대화 문맥을 초기화했습니다"
 }
 
 func (b *telegramBot) assistantReply(ctx context.Context, s *store.Store, m *telegramMessage) (string, bool) {
@@ -133,7 +139,7 @@ func telegramAssistantNotices(ctx context.Context, s *store.Store, chat int64, n
 			text = t.Error
 		}
 		if len([]rune(text)) > 4000 {
-			const tail = "… 전체는 콘솔 비서 화면"
+			const tail = "… 전체는 콘솔 대화 화면"
 			text = string([]rune(text)[:4000-len([]rune(tail))]) + tail
 		}
 		notices = append(notices, telegramNotice{key: fmt.Sprintf("assistant-out:%d", t.ID), text: text})

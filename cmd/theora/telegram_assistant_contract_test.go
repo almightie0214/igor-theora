@@ -4,10 +4,149 @@ import (
 	"context"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/store"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestTelegramChat(t *testing.T) {
+	t.Run("InputAndDelete", telegramChatInput)
+	t.Run("Approval", telegramChatApproval)
+	t.Run("ContextCommands", telegramChatContext)
+}
+
+func telegramChatInput(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ctx, at := context.Background(), time.Now()
+	// No assistant settings: ordinary text must still reach the conversation.
+	writeTestFile(t, filepath.Join(b.project, ".theora", "config", "theora.json"), `{}`)
+	m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "첫 글"}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+	chat, err := s.TelegramChat(ctx, at)
+	designOK(t, err)
+	room, turns, err := s.DesignChat(ctx, chat)
+	designOK(t, err)
+	if room.Kind != "telegram" || room.Title != "Telegram" || len(turns) != 1 || turns[0].Text != m.Text {
+		t.Fatal(room, turns, api.sends)
+	}
+	first := turns[0].ID
+	m.ID, m.Text = 2, "다음 글"
+	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+	deliveries, err := s.DesignDeliveries(ctx, chat)
+	designOK(t, err)
+	if len(deliveries) != 2 || deliveries[1].Delivery != "queued" || deliveries[1].RequestID != "tg:42:2" {
+		t.Fatal(deliveries)
+	}
+	designOK(t, s.AnswerDesignTurn(ctx, first, 0, "Telegram 답", store.DesignTurnMeta{}, at))
+	designOK(t, b.notify(ctx, s))
+	designOK(t, b.notify(ctx, s))
+	if len(api.sends) != 1 || api.sends[0]["text"] != "Telegram 답" {
+		t.Fatal(api.sends)
+	}
+	if sent, err := s.HasTelegramMessage(ctx, fmt.Sprintf("assistant-out:%d", first)); err != nil || !sent {
+		t.Fatal(sent, err)
+	}
+	t.Run("Deleted", func(t *testing.T) {
+		designOK(t, s.DeleteDesignChat(ctx, chat))
+		m.ID, m.Text = 3, "새 글"
+		b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+		chats, err := s.DesignChats(ctx)
+		designOK(t, err)
+		if len(chats) != 1 || chats[0].ID == chat || chats[0].Kind != "telegram" {
+			t.Fatal(chats)
+		}
+		_, turns, err := s.DesignChat(ctx, chats[0].ID)
+		designOK(t, err)
+		if len(turns) != 1 || turns[0].Text != "새 글" {
+			t.Fatal(turns)
+		}
+	})
+}
+
+func telegramChatApproval(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ctx, at := context.Background(), time.Now()
+	chat, _, run := assistantConsoleAsk(t, s, at)
+	room, _, err := s.DesignChat(ctx, chat)
+	designOK(t, err)
+	if room.Kind != "" {
+		t.Fatal(room)
+	}
+	designOK(t, b.notify(ctx, s))
+	designOK(t, b.notify(ctx, s))
+	if len(api.sends) != 2 || api.sends[0]["reply_markup"] == nil {
+		t.Fatal(api.sends)
+	}
+	card := api.sends[0]["text"].(string)
+	if !strings.HasPrefix(card, "🔐 비서 승인 요청 (10분)") || !strings.Contains(card, "항상") {
+		t.Fatal(card)
+	}
+	for _, tc := range []struct{ text, want string }{{"나중에", ""}, {"승인", "allow"}, {"거부", "allow"}} {
+		m := &telegramMessage{ID: 10, Chat: telegramChat{ID: 42}, Text: tc.text, Reply: &telegramMessage{ID: 1, Text: card}}
+		b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+		decision, err := s.AssistantDecision(ctx, run, 1)
+		designOK(t, err)
+		if decision != tc.want {
+			t.Fatal(tc, decision, api.sends)
+		}
+	}
+	if pending, err := s.PendingBriefing(ctx, at); err != nil || pending != nil {
+		t.Fatal(pending, err)
+	}
+}
+
+func telegramChatContext(t *testing.T) {
+	b, s, api := newTelegramTest(t)
+	telegramBind(t, b, s)
+	ctx, at := context.Background(), time.Now()
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "기억해"}})
+	chat, err := s.TelegramChat(ctx, at)
+	designOK(t, err)
+	_, turns, err := s.DesignChat(ctx, chat)
+	designOK(t, err)
+	if len(turns) != 1 {
+		t.Fatal(turns, api.sends)
+	}
+	first := turns[0].ID
+	designOK(t, s.AnswerDesignTurn(ctx, first, 0, "기억", store.DesignTurnMeta{}, at))
+	for i := 0; i < 2; i++ {
+		b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 2, Chat: telegramChat{ID: 42}, Text: "/compact"}})
+	}
+	_, turns, err = s.DesignChat(ctx, chat)
+	designOK(t, err)
+	if len(turns) != 2 || turns[1].Kind != "compact" || turns[1].Model == "" {
+		t.Fatal(turns, api.sends)
+	}
+	compact := turns[1].ID
+	// Complete the checkpoint job at the store boundary; engine's summarization
+	// and five-field merge are covered by ChatCheckpoint.
+	designOK(t, s.CompactDesignChat(ctx, chat, `{"decisions":["기억"]}`, []int64{first}, true, at))
+	designOK(t, s.AnswerDesignTurn(ctx, compact, 0, "압축했습니다 (1턴)", store.DesignTurnMeta{}, at))
+	designOK(t, b.notify(ctx, s))
+	if len(api.sends) != 2 || api.sends[1]["text"] != "압축했습니다 (1턴)" {
+		t.Fatal(api.sends)
+	}
+	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 3, Chat: telegramChat{ID: 42}, Text: "/reset"}})
+	room, turns, err := s.DesignChat(ctx, chat)
+	designOK(t, err)
+	if room.Checkpoint != "" || room.CheckpointTainted || len(turns) != 2 || turns[0].CompactedAt.IsZero() || turns[1].CompactedAt.IsZero() {
+		t.Fatal(room, turns)
+	}
+	if api.sends[len(api.sends)-1]["text"] != "대화 문맥을 초기화했습니다" {
+		t.Fatal(api.sends)
+	}
+	t.Run("Help", func(t *testing.T) {
+		b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 4, Chat: telegramChat{ID: 42}, Text: "/help"}})
+		help := api.sends[len(api.sends)-1]["text"].(string)
+		if !strings.Contains(help, "/compact") || !strings.Contains(help, "/reset") {
+			t.Fatal(help)
+		}
+	})
+}
 
 func caseTelegramAssistantCards(t *testing.T) {
 	_, s, _, h := assistantConsole(t)

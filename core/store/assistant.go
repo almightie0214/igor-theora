@@ -21,12 +21,6 @@ func addAssistantKind(db *sql.DB) error {
 	return nil
 }
 
-// AssistantChat reads an existing chat without writing and serializes creation
-// across engine and UI connections.
-func (s *Store) AssistantChat(ctx context.Context, at time.Time) (id int64, err error) {
-	return s.chatOfKind(ctx, at, "assistant", "비서")
-}
-
 // TelegramChat reads the Telegram chat without writing and creates it under the
 // writer lock only when it is absent, so a deleted chat is recreated by the next
 // Telegram message.
@@ -82,6 +76,9 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 	err = tx.QueryRowContext(ctx, `SELECT id FROM design_turns WHERE request_id=? AND chat_id=?`, request, id).Scan(&turnID)
 	if errors.Is(err, sql.ErrNoRows) {
 		input := DesignTurnInput{Text: text, Model: model, Mode: "queue", RequestID: request}
+		if text == "/compact" {
+			input.Text = "압축"
+		}
 		if err = checkDesignTurnInput(input); err != nil {
 			return 0, err
 		}
@@ -91,6 +88,9 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 			return 0, err
 		}
 		turnID, err = insertDesignTurn(ctx, tx, id, input, hash, at)
+		if err == nil && text == "/compact" {
+			_, err = tx.ExecContext(ctx, `UPDATE design_turns SET kind='compact' WHERE id=?`, turnID)
+		}
 		if err == nil {
 			_, err = tx.ExecContext(ctx, `UPDATE design_chats SET queue_paused=0 WHERE id=?`, id)
 		}
