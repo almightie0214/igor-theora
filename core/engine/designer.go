@@ -266,7 +266,7 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 	if err := e.assistantStartTaint(ctx, a.runID, spec.Assistant, turn.ChatID, turn.ID); err != nil {
 		return err
 	}
-	spec.Packet, spec.Images, err = e.designPacket(ctx, turn, *spec, name)
+	spec.Packet, spec.Images, err = e.designPacket(ctx, a.runID, turn, *spec, name)
 	return err
 }
 

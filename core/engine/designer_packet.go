@@ -3,8 +3,6 @@ package engine
 import (
 	"context"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -17,13 +15,12 @@ import (
 
 const designConversationChars = 200000
 const designImageBytes = 15 * 1024 * 1024
-const designMemoryChars = 8000
 const designFinish = "\n## Finish\n초안을 바꿨으면 reply 전에 save_draft로 저장한다. reply는 바뀐 것과 사용자가 정해야 할 것을 짧게 적는다. 정확히 한 번 reply로 끝낸다.\n"
 const designTextAbsent = " (본문은 이번 요청에 없음)\n"
 
 // designPacket is the only context a chat turn receives. It never continues an
 // earlier run's items, so earlier tool calls and results stay out of the model.
-func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, spec agent.Spec, name string) (string, []codex.Image, error) {
+func (e *Engine) designPacket(ctx context.Context, runID int64, turn store.DesignTurn, spec agent.Spec, name string) (string, []codex.Image, error) {
 	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
 	if err != nil {
 		return "", nil, err
@@ -40,7 +37,11 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, spec a
 	if err != nil {
 		return "", nil, err
 	}
-	memory, err := designMemory(spec.Assistant.MemoryDir)
+	state, err := e.memoryState(ctx, turn, designTurns(turns))
+	if err != nil {
+		return "", nil, err
+	}
+	memory, err := e.pickMemory(ctx, runID, spec.Assistant.MemoryDir, state)
 	if err != nil {
 		return "", nil, err
 	}
@@ -74,15 +75,6 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, spec a
 		}
 	}
 	return out.String(), images, nil
-}
-
-func designMemory(dir string) (string, error) {
-	data, err := os.ReadFile(filepath.Join(dir, "MEMORY.md"))
-	if err != nil && !os.IsNotExist(err) {
-		return "", err
-	}
-	text := []rune(string(data))
-	return string(text[:min(designMemoryChars, len(text))]), nil
 }
 
 func writeDesignTurn(out *strings.Builder, now time.Time, name, mode, folders, memory, project, text, base string) {
