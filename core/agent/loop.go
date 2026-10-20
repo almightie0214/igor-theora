@@ -34,7 +34,7 @@ type loop struct {
 	stream                     *designStream
 	tainted                    bool
 	patternOnly                bool
-	memorySearch               bool
+	trustedRead                bool
 }
 
 // Run retains the full conversation in Result, including on failure.
