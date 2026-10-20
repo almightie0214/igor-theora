@@ -246,7 +246,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 reasoning은 provider 출처·계정 전환 규칙대로 전달한다. — DESIGN §8.4·§8.5
 - AccountProfiles — 프로필 조회는 허용 시점·provider만 읽어 이메일·플랜·추정 갱신일을 표시하고 실패 때 이전 유효 정보를 지킨다. — DESIGN §8.5
 - QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침과 제한된 한도 거부 조회만 수행해 로그아웃된 계정을 되살리지 않는다. — DESIGN §8.5
-- JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작한다. — DESIGN §13.2·§12.9
+- JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작하며, 설정 모델의 401 외 실패는 jev-latest로 한 번 재시도한다. — DESIGN §13.2·§12.9
 - SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 한 파일 판본을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. — DESIGN §15.5·§11.6
 - EngineParent — 부모는 단일 소유·지원 냉기동·백업·자식 종료·교체·실패 한도를 지키고 자동 교체가 실행 선택을 초기화하거나 다른 부모 관측을 덮지 않는다. — DESIGN §10·§15.1·§15.2
 - ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. — DESIGN §10.1·§15.7·§19.5

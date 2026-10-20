@@ -19,6 +19,7 @@ func TestSubmitContract(t *testing.T) {
 	}{
 		{"SubmitInFixRoundRequiresAllDispositions", checkSubmitInFixRoundRequiresAllDispositions},
 		{"SubmitReviewConsistency", checkSubmitReviewConsistency},
+		{"CauseAndRule", checkCauseAndRule},
 		{"ValidateReviewRequiresPrior", checkValidateReviewRequiresPrior},
 		{"SubmitAdjacentCheckOrder", checkSubmitAdjacentCheckOrder},
 		{"SubmitAdjacentNoticeDropsTrailingCalls", checkSubmitAdjacentNoticeDropsTrailingCalls},
@@ -31,13 +32,13 @@ func checkSubmitInFixRoundRequiresAllDispositions(t *testing.T) {
 	t.Parallel()
 	invalid := []string{
 		`{"summary":"done","tests_run":[]}`,
-		`{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test"}]}`,
-		`{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test"},{"finding":1,"action":"fixed","reason":"test"}]}`,
-		`{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test"},{"finding":2,"action":"rejected","reason":""}]}`,
+		`{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test","cause":"guard missing at state owner"}]}`,
+		`{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test","cause":"guard missing at state owner"},{"finding":1,"action":"fixed","reason":"test","cause":"guard missing at state owner"}]}`,
+		`{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test","cause":"guard missing at state owner"},{"finding":2,"action":"rejected","reason":""}]}`,
 	}
 	for i, args := range invalid {
 		t.Run(fmt.Sprint(i), func(t *testing.T) {
-			s, p := testSpec(t, response(call("submit", args)), response(call("submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test passes"},{"finding":2,"action":"rejected","reason":"requirement contradicts claim"}]}`)))
+			s, p := testSpec(t, response(call("submit", args)), response(call("submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"test passes","cause":"guard missing at state owner"},{"finding":2,"action":"rejected","reason":"requirement contradicts claim"}]}`)))
 			s.RoundMessage = BuildRoundMessage(2, "", []Finding{{Summary: "one"}, {Summary: "two"}})
 			r, err := Run(context.Background(), s)
 			if err != nil || len(p.requests) != 2 || len(r.Submit.Dispositions) != 2 {
@@ -45,6 +46,45 @@ func checkSubmitInFixRoundRequiresAllDispositions(t *testing.T) {
 			}
 			if !strings.Contains(p.requests[1].Items[len(p.requests[1].Items)-1].Output, "rejected") {
 				t.Fatal("missing rejection result")
+			}
+		})
+	}
+}
+
+func checkCauseAndRule(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, role, tool, args, rejection string
+	}{
+		{"fixed without cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"changed"}]}`, "fixed disposition requires cause: the broken rule or assumption, where it lives, and whether the same cause exists elsewhere"},
+		{"fixed blank cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"changed","cause":" \n"}]}`, "fixed disposition requires cause"},
+		{"fixed with cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"fixed","reason":"changed","cause":"caller assumed writes were guarded; guard moved to state owner; no other writers"}]}`, ""},
+		{"rejected without cause", "implementer", "submit", `{"summary":"done","tests_run":[],"dispositions":[{"finding":1,"action":"rejected","reason":"requirement contradicts claim"}]}`, ""},
+		{"blocking without rule", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes"}]}`, "blocking finding requires rule: the rule or principle the finding comes from"},
+		{"blocking blank rule", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes","rule":" \n"}]}`, "blocking finding requires rule"},
+		{"blocking with rule", "reviewer", "submit_review", `{"verdict":"changes_requested","summary":"bad","prior":[],"findings":[{"severity":"blocking","file":"x.go","summary":"race","reason":"unguarded writes","rule":"shared state is guarded in one place"}]}`, ""},
+		{"minor without rule", "reviewer", "submit_review", `{"verdict":"pass","summary":"ok","prior":[],"findings":[{"severity":"minor","file":"x.go","summary":"wording","reason":"unclear"}]}`, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t, response(call(tc.tool, tc.args)))
+			s.Role = tc.role
+			if tc.tool == "submit" {
+				s.RoundMessage = BuildRoundMessage(2, "", []Finding{{Summary: "one"}})
+			}
+			r, err := Run(context.Background(), s)
+			if tc.rejection == "" {
+				if err != nil || r.Kind != tc.tool || len(p.requests) != 1 {
+					t.Fatalf("result=%+v requests=%d err=%v", r, len(p.requests), err)
+				}
+				return
+			}
+			if err == nil || r.Kind != "" || len(p.requests) != 2 {
+				t.Fatalf("invalid submission accepted: result=%+v requests=%d err=%v", r, len(p.requests), err)
+			}
+			items := p.requests[1].Items
+			out := items[len(items)-1].Output
+			if !strings.HasPrefix(out, tc.tool+" rejected: ") || !strings.Contains(out, tc.rejection) {
+				t.Fatalf("rejection=%q", out)
 			}
 		})
 	}
