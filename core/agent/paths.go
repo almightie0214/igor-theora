@@ -41,6 +41,19 @@ func checkedPath(worktree, name string) (*os.Root, string, error) {
 	return root, rel, err
 }
 
+// CheckLanePaths checks worktree path syntax without granting temporary paths.
+func CheckLanePaths(paths []string) error {
+	for _, path := range paths {
+		if isTempPath(path) {
+			return pathDenial("lane paths must not use {tmp}")
+		}
+		if err := pathSyntax(path); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func isTempPath(name string) bool {
 	return name == "{tmp}" || strings.HasPrefix(name, "{tmp}/")
 }

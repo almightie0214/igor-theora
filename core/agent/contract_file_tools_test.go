@@ -26,8 +26,60 @@ func TestFileTools(t *testing.T) {
 		{"multiple files", checkFileBatch},
 		{"batch byte budget", checkFileBatchBudget},
 		{"edit context", checkEditContext},
+		{"lane path syntax", checkLanePathSyntax},
+		{"lane write locks", checkLaneWriteLocks},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkLanePathSyntax(t *testing.T) {
+	for _, path := range []string{"../x", "{tmp}", "{tmp}/x", ".git/x", ".theora/x", "/absolute", "C:/absolute"} {
+		if err := CheckLanePaths([]string{"valid/file", path}); err == nil {
+			t.Errorf("accepted lane path %q", path)
+		}
+	}
+	if err := CheckLanePaths([]string{"core/agent", "roles/tools.md"}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkLaneWriteLocks(t *testing.T) {
+	for _, lane := range []bool{false, true} {
+		t.Run(fmt.Sprint(lane), func(t *testing.T) {
+			s := Spec{Role: "implementer", Worktree: t.TempDir(), TempDir: t.TempDir(), Lane: lane}
+			putSkillText(t, filepath.Join(s.Worktree, "locked"), "before")
+			s.Locked = func(rel string) bool {
+				if rel != "locked" {
+					t.Fatalf("lock checked unexpected path %q", rel)
+				}
+				return true
+			}
+			want := "tool_denied: locked is owned by an open lane"
+			if lane {
+				want = "tool_denied: locked is outside this lane's paths"
+			}
+			for _, tool := range []string{"write_file", "edit_file", "delete_file"} {
+				out, denied := invokeTool(t, s, tool, ruleWriteArgs(tool, "./locked", "before", "after"))
+				if !denied || out != want {
+					t.Fatalf("%s: %q denied=%v", tool, out, denied)
+				}
+			}
+			out, denied := invokeTool(t, s, "read_file", map[string]any{"path": "locked"})
+			if denied || !strings.Contains(out, "1: before") {
+				t.Fatalf("locked file read: %q denied=%v", out, denied)
+			}
+			out, denied = invokeTool(t, s, "write_file", map[string]any{"path": "{tmp}/scratch", "content": "temporary"})
+			if denied || out != "ok" {
+				t.Fatalf("temporary write: %q denied=%v", out, denied)
+			}
+			s.Locked = nil
+			out, denied = invokeTool(t, s, "edit_file", map[string]any{"path": "locked", "old": "before", "new": "after"})
+			data, err := os.ReadFile(filepath.Join(s.Worktree, "locked"))
+			if denied || err != nil || string(data) != "after" {
+				t.Fatalf("unlocked write: %q data=%q err=%v", out, data, err)
+			}
+		})
 	}
 }
 
