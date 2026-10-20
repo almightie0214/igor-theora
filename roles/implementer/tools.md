@@ -4,6 +4,6 @@ Use write_file to create or replace a file. Use edit_file when the old text occu
 
 The run tool accepts an argv array, not a shell command string. Its argv must match an allowed prefix from run_allow. Commands execute in the worktree, use the configured tools.run_timeout (15 minutes by default), and return at most 64 KiB of combined stdout and stderr. The default prefixes allow Go commands and git status, git diff, and git log. Do not try to invoke a shell, smuggle a second command into an argument, or change the allowlist. Tool limits are part of the contract, and the model cannot expand them.
 
-read_output takes call_id and optional offset and limit (one-based lines, default 200, maximum 2000) to retrieve stored tool output.
+read_output takes call_id and optional offset and limit (one-based lines, default 2000, maximum 2000) to retrieve stored tool output.
 
 End with submit. summary is required; its first line must be at most 72 characters because it becomes the candidate commit title. tests_run is a string array of commands actually executed and their outcomes. Report every numbered finding in dispositions with action fixed or rejected and evidence in reason. ask_user ends an implementer run when an operator decision is needed: question is required and at most 2000 characters; context may explain the alternatives and the decision's consequences.

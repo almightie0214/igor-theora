@@ -35,6 +35,7 @@ type toolArguments struct {
 	Goal    string   `json:"goal"`
 	CallID  string   `json:"call_id"`
 	Path    string   `json:"path"`
+	Paths   []string `json:"paths"`
 	Offset  int      `json:"offset"`
 	Limit   int      `json:"limit"`
 	Pattern string   `json:"pattern"`
@@ -60,6 +61,9 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 	if err != nil {
 		return clipOutput("tool_error: "+err.Error(), toolOutputLimit), false
 	}
+	if call.Name == "read_file" && args.Paths != nil {
+		return readFiles(spec, args.Paths)
+	}
 	var output string
 	switch call.Name {
 	case "run":
@@ -71,7 +75,7 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 	case "read_output":
 		output, err = readOutputTool(spec, args)
 	default:
-		output, err = fileTool(spec, args, call.Name, rules)
+		output, err = fileTool(spec, args, call.Name, rules, toolOutputLimit)
 	}
 	if err != nil {
 		return toolFailure(call.Name, err)
@@ -130,8 +134,38 @@ func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
 			return args, fmt.Errorf("missing argument %q", name)
 		}
 	}
-	err := decodeArguments(call.Arguments, &args)
-	return args, err
+	if err := decodeArguments(call.Arguments, &args); err != nil {
+		return args, err
+	}
+	if call.Name == "read_file" && role != "designer" {
+		return args, readFileArguments(values, args.Paths)
+	}
+	return args, nil
+}
+
+func readFileArguments(values map[string]json.RawMessage, files []string) error {
+	_, path := values["path"]
+	_, paths := values["paths"]
+	_, offset := values["offset"]
+	_, limit := values["limit"]
+	if path == paths {
+		return fmt.Errorf("read_file requires exactly one of path or paths")
+	}
+	if paths && (len(files) < 1 || len(files) > 20 || offset || limit) {
+		return fmt.Errorf("paths requires 1 through 20 files and no offset or limit")
+	}
+	var entries []json.RawMessage
+	if paths {
+		if err := json.Unmarshal(values["paths"], &entries); err != nil {
+			return err
+		}
+	}
+	for _, entry := range entries {
+		if string(entry) == "null" {
+			return fmt.Errorf("paths entries must be strings")
+		}
+	}
+	return nil
 }
 
 func toolAvailable(role, name string) bool {
@@ -148,7 +182,7 @@ func toolAvailable(role, name string) bool {
 	return false
 }
 
-func fileTool(spec Spec, args toolArguments, name string, rules *ruleState) (string, error) {
+func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, error) {
 	base := spec.Worktree
 	if isTempPath(args.Path) {
 		var err error
@@ -169,9 +203,10 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState) (str
 	}
 	defer root.Close()
 	before := rules.before(spec, root, path, name)
+	output := "ok"
 	switch name {
 	case "read_file":
-		return readTool(root, path, args.Offset, args.Limit)
+		return readTool(root, path, args.Offset, args.Limit, budget)
 	case "list_dir":
 		return listTool(root, path)
 	case "write_file":
@@ -179,7 +214,7 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState) (str
 			err = root.WriteFile(path, []byte(args.Content), 0644)
 		}
 	case "edit_file":
-		_, err = editTool(root, path, args.Old, args.New)
+		output, err = editTool(root, path, args.Old, args.New)
 	case "delete_file":
 		var info os.FileInfo
 		info, err = root.Stat(path)
@@ -194,15 +229,53 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState) (str
 		return "", err
 	}
 	rules.after(spec, root, path, name, before)
-	return "ok", nil
+	return output, nil
 }
 
-func readTool(root *os.Root, path string, offset, limit int) (string, error) {
+func readFiles(spec Spec, paths []string) (string, bool) {
+	// Reserve a status line for every later file before spending on this file.
+	markers := make([]string, len(paths))
+	reserved := 2 * (len(paths) - 1)
+	for i, path := range paths {
+		markers[i] = clipOutput(strings.ToValidUTF8(path, "\uFFFD")+": not read (64 KiB reached)", toolOutputLimit/len(paths)-2)
+		reserved += len(markers[i])
+	}
+	var out strings.Builder
+	denied, exhausted := false, false
+	for i, path := range paths {
+		reserved -= len(markers[i])
+		if i > 0 {
+			out.WriteString("\n\n")
+			reserved -= 2
+		}
+		if exhausted {
+			out.WriteString(markers[i])
+			continue
+		}
+		budget := toolOutputLimit - out.Len() - reserved
+		text, err := fileTool(spec, toolArguments{Path: path}, "read_file", nil, budget)
+		if err != nil {
+			var blocked bool
+			text, blocked = toolFailure("read_file", err)
+			denied = denied || blocked
+			text = text[:outputBoundary(text, min(len(text), budget))]
+		}
+		text = strings.TrimSuffix(text, "\n")
+		if text == "" {
+			text = markers[i]
+			exhausted = true
+		}
+		out.WriteString(text)
+	}
+	return out.String(), denied
+}
+
+func readTool(root *os.Root, path string, offset, limit, budget int) (string, error) {
 	data, err := readText(root, path)
 	if err != nil {
 		return "", err
 	}
-	return numberedText(filepath.ToSlash(path), string(data), offset, limit)
+	return numberedOutput(filepath.ToSlash(path), string(data), offset, limit, budget)
 }
 
 func readOutputTool(spec Spec, args toolArguments) (string, error) {
@@ -217,7 +290,7 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 		}
 		output, err := readFullOutput(spec.OutputDir, name)
 		if err == nil {
-			return numberedOutput(args.CallID, output, args.Offset, args.Limit)
+			return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
 		}
 		if !os.IsNotExist(err) {
 			return "", err
@@ -230,39 +303,22 @@ func readOutputTool(spec Spec, args toolArguments) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return numberedOutput(args.CallID, output, args.Offset, args.Limit)
+	return numberedOutput(args.CallID, output, args.Offset, args.Limit, toolOutputLimit)
 }
 
 // Output pages never cut a numbered line at the final tool output cap. A long
 // source line becomes multiple numbered chunks so every byte remains reachable.
-func numberedOutput(source, text string, offset, limit int) (string, error) {
+func numberedOutput(source, text string, offset, limit, budget int) (string, error) {
 	text = strings.ToValidUTF8(text, "\uFFFD")
-	if _, err := numberedText(source, "", offset, limit); err != nil {
+	if offset < 0 || limit < 0 || limit > 2000 {
+		return "", fmt.Errorf("offset must be nonnegative; limit must be 1 through 2000")
+	}
+	lines, err := outputLines(source, text)
+	if err != nil {
 		return "", err
 	}
-	room := toolOutputLimit - len(source) - 128
-	if room < utf8.UTFMax {
-		return "", fmt.Errorf("output id is too long")
-	}
-	var lines []string
-	if text != "" {
-		for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
-			for len(line) > room {
-				end := room
-				for end > 0 && !utf8.RuneStart(line[end]) {
-					end--
-				}
-				if end == 0 {
-					end = room // Invalid UTF-8 has no character boundary to retain.
-				}
-				lines = append(lines, line[:end])
-				line = line[end:]
-			}
-			lines = append(lines, line)
-		}
-	}
 	if limit == 0 {
-		limit = 200
+		limit = 2000
 	}
 	start := min(max(offset, 1)-1, len(lines))
 	end := start
@@ -271,11 +327,14 @@ func numberedOutput(source, text string, offset, limit int) (string, error) {
 	var body strings.Builder
 	for end < len(lines) && end-start < limit {
 		line := fmt.Sprintf("%d: %s\n", end+1, lines[end])
-		if len(header)+body.Len()+len(line) > toolOutputLimit {
+		if len(header)+body.Len()+len(line) > budget {
 			break
 		}
 		body.WriteString(line)
 		end++
+	}
+	if len(header) > budget || start < len(lines) && start == end {
+		return "", nil // A batch substitutes its reserved not-read status line.
 	}
 	first, last := start+1, end
 	if start == end {
@@ -284,32 +343,26 @@ func numberedOutput(source, text string, offset, limit int) (string, error) {
 	return fmt.Sprintf("%s: %d lines, showing %d-%d\n", source, len(lines), first, last) + body.String(), nil
 }
 
-func numberedText(source, text string, offset, limit int) (string, error) {
-	if offset < 0 || limit < 0 || limit > 2000 {
-		return "", fmt.Errorf("offset must be nonnegative; limit must be 1 through 2000")
-	}
-	if limit == 0 {
-		limit = 200
-	}
-	if offset == 0 {
-		offset = 1
+func outputLines(source, text string) ([]string, error) {
+	room := toolOutputLimit - len(source) - 128
+	if room < utf8.UTFMax {
+		return nil, fmt.Errorf("output id is too long")
 	}
 	var lines []string
-	if len(text) > 0 {
-		lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	if text != "" {
+		for _, line := range strings.Split(strings.TrimSuffix(text, "\n"), "\n") {
+			for len(line) > room {
+				end := room
+				for !utf8.RuneStart(line[end]) {
+					end--
+				}
+				lines = append(lines, line[:end])
+				line = line[end:]
+			}
+			lines = append(lines, line)
+		}
 	}
-	start := min(offset-1, len(lines))
-	end := start + min(limit, len(lines)-start)
-	first, last := start+1, end
-	if start == end {
-		first, last = 0, 0
-	}
-	var out strings.Builder
-	fmt.Fprintf(&out, "%s: %d lines, showing %d-%d\n", source, len(lines), first, last)
-	for i := start; i < end; i++ {
-		fmt.Fprintf(&out, "%d: %s\n", i+1, lines[i])
-	}
-	return out.String(), nil
+	return lines, nil
 }
 
 func readText(root *os.Root, path string) ([]byte, error) {
@@ -363,10 +416,15 @@ func editTool(root *os.Root, path, old, replacement string) (string, error) {
 	if count != 1 {
 		return "", fmt.Errorf("old must match exactly once; found %d matches", count)
 	}
-	if err = root.WriteFile(path, []byte(strings.Replace(string(data), old, replacement, 1)), 0644); err != nil {
+	text := string(data)
+	first := strings.Count(text[:strings.Index(text, old)], "\n") + 1
+	last := first + strings.Count(strings.TrimSuffix(replacement, "\n"), "\n")
+	text = strings.Replace(text, old, replacement, 1)
+	if err = root.WriteFile(path, []byte(text), 0644); err != nil {
 		return "", err
 	}
-	return "ok", nil
+	start := max(1, first-5)
+	return numberedOutput(filepath.ToSlash(path), text, start, min(2000, last+5-start+1), toolOutputLimit)
 }
 
 func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {

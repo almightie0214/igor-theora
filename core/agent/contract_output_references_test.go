@@ -15,8 +15,19 @@ func TestOutputReferences(t *testing.T) {
 	}{
 		{"ReadOutputGatePages", checkReadOutputGatePages},
 		{"ReadOutputArgumentsAndErrors", checkReadOutputArgumentsAndErrors},
+		{"default page", checkReadOutputDefaultPage},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkReadOutputDefaultPage(t *testing.T) {
+	s := Spec{Role: "implementer", ReadOutput: func(string) (string, error) {
+		return strings.Repeat("line\n", 2001), nil
+	}}
+	out, denied := invokeTool(t, s, "read_output", map[string]any{"call_id": "stored"})
+	if denied || len(filePage(t, "stored", out, 2001, 1)) != 2000 {
+		t.Fatalf("default output page=%q denied=%v", out, denied)
 	}
 }
 

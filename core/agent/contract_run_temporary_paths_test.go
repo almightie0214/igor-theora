@@ -32,7 +32,7 @@ func checkRunTempPaths(t *testing.T) {
 		{"read_file", "{tmp}/a/b.js", nil, "b.js: 1 lines, showing 1-1\n1: before\n"},
 		{"list_dir", "{tmp}", nil, "a/"},
 		{"list_dir", "{tmp}/a", nil, "b.js"},
-		{"edit_file", "{tmp}/a/b.js", map[string]any{"old": "before", "new": "after"}, "ok"},
+		{"edit_file", "{tmp}/a/b.js", map[string]any{"old": "before", "new": "after"}, "b.js: 1 lines, showing 1-1\n1: after\n"},
 		{"read_file", "{tmp}/a/b.js", nil, "1: after\n"},
 		{"delete_file", "{tmp}/a/b.js", nil, "ok"},
 		{"list_dir", "{tmp}/a", nil, ""},

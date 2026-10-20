@@ -15,8 +15,8 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 		return briefSchemas()
 	}
 	tools := []codex.ToolSpec{
-		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 200 (maximum 2000).", "path", map[string]any{"path": field("string"), "offset": field("integer"), "limit": field("integer")}),
-		toolSchema("read_output", "Read stored tool output by call_id or gate-<run>-<n>; offset is one based, limit defaults to 200 (maximum 2000). Long output lines are split into UTF-8 chunks.", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("read_file", "Read numbered text lines; offset is one based, limit defaults to 2000 (maximum 2000). Use path or paths (1-20 files); paths cannot use offset or limit.", "", map[string]any{"path": field("string"), "paths": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 20}, "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("read_output", "Read stored tool output by call_id or gate-<run>-<n>; offset is one based, limit defaults to 2000 (maximum 2000). Long output lines are split into UTF-8 chunks.", "call_id", map[string]any{"call_id": field("string"), "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("list_dir", "List one directory level.", "path", map[string]any{"path": field("string")}),
 		toolSchema("search", "Search Go regexp in files, respecting .gitignore; max defaults to 200.", "pattern", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
 	}
@@ -35,7 +35,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	}
 	tools = append(tools,
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
-		toolSchema("edit_file", "Replace old text only when it occurs exactly once.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")}),
+		toolSchema("edit_file", "Replace old text only when it occurs exactly once; return the changed lines with five lines of context on each side.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")}),
 		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
 		toolSchema("run", "Execute an allowed argv prefix with the run timeout and 64 KiB output cap.", "argv", map[string]any{"argv": array(field("string"))}),
 		submitSchema(),

@@ -2,12 +2,15 @@ package agent
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestFileTools(t *testing.T) {
@@ -19,6 +22,10 @@ func TestFileTools(t *testing.T) {
 	}{
 		{"FileToolRejectsBinaryAndBadArguments", checkFileToolRejectsBinaryAndBadArguments},
 		{"EditFileRequiresExactlyOneMatch", checkEditFileRequiresExactlyOneMatch},
+		{"whole files and byte pages", checkFilePages},
+		{"multiple files", checkFileBatch},
+		{"batch byte budget", checkFileBatchBudget},
+		{"edit context", checkEditContext},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -41,7 +48,17 @@ func checkFileToolRejectsBinaryAndBadArguments(t *testing.T) {
 			t.Fatalf("%s: %q %v", name, out, denied)
 		}
 	}
-	for _, args := range []map[string]any{{"path": "binary", "limit": 2001}, {"path": "binary", "offset": -1}} {
+	if err := os.WriteFile(filepath.Join(spec.Worktree, "text"), []byte("readable"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range []map[string]any{
+		{"path": "text", "limit": 2001}, {"path": "text", "offset": -1},
+		{}, {"path": "text", "paths": []string{"text"}},
+		{"path": "", "paths": []string{"text"}}, {"paths": []string{}},
+		{"paths": strings.Split(strings.Repeat("text,", 20)+"text", ",")},
+		{"paths": "text"}, {"paths": []int{1}}, {"paths": []any{nil}},
+		{"paths": []string{"text"}, "limit": 0}, {"paths": []string{"text"}, "offset": 0},
+	} {
 		out, denied := invokeTool(t, spec, "read_file", args)
 		if denied || !strings.HasPrefix(out, "tool_error: ") {
 			t.Fatal(out)
@@ -140,5 +157,166 @@ func checkGitReads(t *testing.T) {
 	out, denied := invokeTool(t, s, "search", map[string]any{"pattern": "needle"})
 	if denied || !strings.Contains(out, "read failed") {
 		t.Fatalf("search failure=%q denied=%t", out, denied)
+	}
+}
+
+func checkFilePages(t *testing.T) {
+	for _, tc := range []struct {
+		name, text, separator string
+		total, firstPage      int
+	}{
+		{"whole", strings.Repeat("short\n", 800), "\n", 800, 800},
+		{"byte cap", strings.Repeat(strings.Repeat("x", 39)+"\n", 1792), "\n", 1792, 0},
+		{"long UTF-8 line", strings.Repeat("界🙂", 11000), "", 2, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Spec{Role: "implementer", Worktree: t.TempDir()}
+			if err := os.WriteFile(filepath.Join(s.Worktree, "file.txt"), []byte(tc.text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			var all []string
+			for len(all) < tc.total {
+				out, denied := invokeTool(t, s, "read_file", map[string]any{"path": "file.txt", "offset": len(all) + 1})
+				if denied {
+					t.Fatal(out)
+				}
+				rows := filePage(t, "file.txt", out, tc.total, len(all)+1)
+				if len(all) == 0 && (tc.firstPage > 0 && len(rows) != tc.firstPage || tc.firstPage == 0 && len(rows) >= tc.total) {
+					t.Fatalf("first page has %d rows", len(rows))
+				}
+				all = append(all, rows...)
+			}
+			if strings.Join(all, tc.separator) != strings.TrimSuffix(tc.text, "\n") {
+				t.Fatal("paged text differs from file")
+			}
+		})
+	}
+}
+
+func filePage(t *testing.T, source, out string, total, first int) []string {
+	if len(out) > toolOutputLimit || !utf8.ValidString(out) || strings.Contains(out, "[truncated") {
+		t.Fatalf("invalid page: %d bytes", len(out))
+	}
+	header, body, ok := strings.Cut(out, "\n")
+	if !ok || body == "" {
+		t.Fatalf("missing page body: %q", out)
+	}
+	rows := strings.Split(strings.TrimSuffix(body, "\n"), "\n")
+	last := first + len(rows) - 1
+	if header != fmt.Sprintf("%s: %d lines, showing %d-%d", source, total, first, last) || last > total {
+		t.Fatalf("incorrect header: %q, actual last row %d", header, last)
+	}
+	for i, row := range rows {
+		number, text, ok := strings.Cut(row, ": ")
+		n, err := strconv.Atoi(number)
+		if !ok || err != nil || n != first+i {
+			t.Fatalf("incorrect row %q", row)
+		}
+		rows[i] = text
+	}
+	return rows
+}
+
+func checkFileBatch(t *testing.T) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir()}
+	for path, text := range map[string]string{"a": "first\nsecond\n", "b": "third\n", "binary": "a\x00b"} {
+		if err := os.WriteFile(filepath.Join(s.Worktree, path), []byte(text), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, blocked := range []bool{false, true} {
+		paths := []string{"a", "b", "missing"}
+		if blocked {
+			paths = append(paths, ".git/config", "binary", "a")
+		}
+		out, denied := invokeTool(t, s, "read_file", map[string]any{"paths": paths})
+		parts := strings.Split(out, "\n\n")
+		if denied != blocked || len(parts) != len(paths) {
+			t.Fatalf("batch denied=%v: %q", denied, out)
+		}
+		if !reflect.DeepEqual(filePage(t, "a", parts[0], 2, 1), []string{"first", "second"}) ||
+			!reflect.DeepEqual(filePage(t, "b", parts[1], 1, 1), []string{"third"}) ||
+			!strings.HasPrefix(parts[2], "tool_error:") || strings.Contains(parts[2], "\n") {
+			t.Fatal(out)
+		}
+		if blocked {
+			if !strings.HasPrefix(parts[3], "tool_denied:") || !strings.HasPrefix(parts[4], "tool_error: binary") {
+				t.Fatal(out)
+			}
+			filePage(t, "a", parts[5], 2, 1)
+		}
+	}
+	t.Run("size endpoints", func(t *testing.T) {
+		for _, count := range []int{1, 20} {
+			paths := make([]string, count)
+			pages := make([]string, count)
+			for i := range paths {
+				paths[i] = "a"
+				pages[i] = "a: 2 lines, showing 1-2\n1: first\n2: second"
+			}
+			out, denied := invokeTool(t, s, "read_file", map[string]any{"paths": paths})
+			if denied || out != strings.Join(pages, "\n\n") {
+				t.Fatalf("%d files: %q denied=%v", count, out, denied)
+			}
+		}
+	})
+}
+
+func checkFileBatchBudget(t *testing.T) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir()}
+	line := strings.Repeat("x", 39)
+	for _, path := range []string{"a", "b", "c"} {
+		if err := os.WriteFile(filepath.Join(s.Worktree, path), []byte(strings.Repeat(line+"\n", 1000)), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out, denied := invokeTool(t, s, "read_file", map[string]any{"paths": []string{"a", "b", "c"}})
+	parts := strings.Split(out, "\n\n")
+	if denied || len(out) > toolOutputLimit || strings.Contains(out, "[truncated") || len(parts) != 3 || parts[2] != "c: not read (64 KiB reached)" {
+		t.Fatalf("invalid batch: bytes=%d denied=%v tail=%q", len(out), denied, out[max(0, len(out)-100):])
+	}
+	a := filePage(t, "a", parts[0], 1000, 1)
+	b := filePage(t, "b", parts[1], 1000, 1)
+	if len(a) != 1000 || len(b) == 0 || len(b) >= 1000 {
+		t.Fatalf("batch row counts: %d %d", len(a), len(b))
+	}
+	next, denied := invokeTool(t, s, "read_file", map[string]any{"path": "b", "offset": len(b) + 1})
+	if denied {
+		t.Fatal(next)
+	}
+	b = append(b, filePage(t, "b", next, 1000, len(b)+1)...)
+	if len(b) != 1000 || strings.Join(append(a, b...), "") != strings.Repeat(line, 2000) {
+		t.Fatal("batch cut a line or lost file content")
+	}
+}
+
+func checkEditContext(t *testing.T) {
+	var lines []string
+	for i := 1; i <= 20; i++ {
+		lines = append(lines, fmt.Sprintf("line %d", i))
+	}
+	for _, tc := range []struct {
+		name, old, replacement string
+		first, last            int
+	}{
+		{"middle multiline", "line 10", "changed\nextra", 5, 16},
+		{"deletion", "line 10\n", "", 5, 15},
+		{"first line", "line 1\n", "changed\n", 1, 6},
+		{"last line", "line 20", "changed", 15, 20},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := Spec{Role: "implementer", Worktree: t.TempDir()}
+			text := strings.Join(lines, "\n") + "\n"
+			if err := os.WriteFile(filepath.Join(s.Worktree, "file.txt"), []byte(text), 0600); err != nil {
+				t.Fatal(err)
+			}
+			out, denied := invokeTool(t, s, "edit_file", map[string]any{"path": "file.txt", "old": tc.old, "new": tc.replacement})
+			want := strings.Replace(text, tc.old, tc.replacement, 1)
+			rows := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
+			actual, err := os.ReadFile(filepath.Join(s.Worktree, "file.txt"))
+			if denied || err != nil || string(actual) != want || !reflect.DeepEqual(filePage(t, "file.txt", out, len(rows), tc.first), rows[tc.first-1:tc.last]) {
+				t.Fatalf("edit output=%q denied=%v err=%v", out, denied, err)
+			}
+		})
 	}
 }

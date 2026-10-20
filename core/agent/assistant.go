@@ -64,7 +64,7 @@ func prepareAssistant(a *Assistant) error {
 // designerSchemas are appended for the designer role.
 func pcSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
-		toolSchema("read_file", "Read numbered text lines at an absolute path; offset is one based, limit defaults to 200 (maximum 2000).", "path", map[string]any{"path": field("string"), "offset": field("integer"), "limit": field("integer")}),
+		toolSchema("read_file", "Read numbered text lines at an absolute path; offset is one based, limit defaults to 2000 (maximum 2000).", "path", map[string]any{"path": field("string"), "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("list_dir", "List one directory level at an absolute path.", "path", map[string]any{"path": field("string")}),
 		toolSchema("search", "Search a directory, including non-Git files, with a Go regexp. Absolute path required; max defaults to 200.", "pattern path", map[string]any{"pattern": field("string"), "path": field("string"), "glob": field("string"), "max": field("integer")}),
 		toolSchema("write_file", "Create or overwrite a text file at an absolute path, subject to engine policy.", "path content", map[string]any{"path": field("string"), "content": field("string"), "reason": field("string")}),
@@ -154,7 +154,7 @@ func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, name s
 		return "", err
 	}
 	l.trustedRead = l.assistantReadBytes(real, data, l.assistantBlobs(ctx, real))
-	return numberedText(filepath.ToSlash(path), string(data), args.Offset, args.Limit)
+	return numberedOutput(filepath.ToSlash(path), string(data), args.Offset, args.Limit, toolOutputLimit)
 }
 
 func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArguments) (string, error) {
