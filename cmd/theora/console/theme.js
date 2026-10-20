@@ -127,6 +127,18 @@ function sourceText(key,decl) {
  if(parts)return `${nameOf(parts[0])} ${parts[1]}% · ${parts[2]==='transparent'?'투명':nameOf(parts[2])}`;
  return '테마 값';
 }
+function hsvOf(hex) {
+ const [r,g,b]=[1,3,5].map(at=>Number.parseInt(hex.slice(at,at+2),16)/255),max=Math.max(r,g,b),span=max-Math.min(r,g,b);
+ const h=span===0?0:max===r?60*((g-b)/span):max===g?60*((b-r)/span)+120:60*((r-g)/span)+240;
+ return {h:(h+360)%360,s:max===0?0:span/max,v:max};
+}
+function hexOf({h,s,v}) {
+ const channel=n=>{
+  const k=(n+h/60)%6,amount=Math.max(0,Math.min(k,4-k,1));
+  return Math.round(255*(v-v*s*amount)).toString(16).padStart(2,'0');
+ };
+ return '#'+channel(5)+channel(3)+channel(1);
+}
 function mixParts(token) {
  const parsed=ruleMix(edit.vars[token.key]||declarations()[token.key]);
  if(parsed)return parsed;
@@ -168,11 +180,11 @@ function sample() {
 export function settingsTheme(current) {
  edit={base:current.base||current.id,scheme:current.scheme,vars:{...current.vars}};
  const groups=[...new Set(tokens.map(t=>t.group))],decl=declarations();
- return `<section id="theme-editor"><div class="theme-edit-heading"><label>이름<input id="theme-name" value="${V.esc(current.base?current.name:'나의 테마')}"></label><button type="button" data-theme-save>저장</button>${current.base?'<button type="button" class="btn-danger" data-theme-delete>삭제</button>':''}<button type="button" data-theme-copy>CSS로 복사</button></div><label>상태색·그림자 기본값<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>라이트</option><option value="dark"${edit.scheme==='dark'?' selected':''}>다크</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group).map(t=>row(t,decl)).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="색 팔레트"><div class="theme-palette-colors"></div><label>직접 색<input type="color" id="theme-color-input"></label></div></section>`;
+ return `<section id="theme-editor"><div class="theme-edit-heading"><label>이름<input id="theme-name" value="${V.esc(current.base?current.name:'나의 테마')}"></label><button type="button" data-theme-save>저장</button>${current.base?'<button type="button" class="btn-danger" data-theme-delete>삭제</button>':''}<button type="button" data-theme-copy>CSS로 복사</button></div><label>상태색·그림자 기본값<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>라이트</option><option value="dark"${edit.scheme==='dark'?' selected':''}>다크</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group).map(t=>row(t,decl)).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="색 팔레트"><div class="theme-palette-colors"></div><div class="theme-color-area" data-area><i class="theme-color-point" data-point></i></div>${[['h','색상',360],['s','채도',100],['v','명도',100]].map(([key,name,max])=>`<label class="theme-color-row">${name}<span><input type="range" min="0" max="${max}" step="1" data-hsv="${key}"><input type="number" min="0" max="${max}" step="1" data-hsv="${key}" aria-label="${name} 값"></span></label>`).join('')}<label class="theme-color-row">16진수<input id="theme-color-input" type="text" maxlength="7" autocomplete="off" spellcheck="false"></label></div></section>`;
 }
 export function bind(root,current,selected,notice) {
- let paletteKey='',lit='',confirmDelete=false;
- const palette=root.querySelector('#theme-palette');
+ let paletteKey='',lit='',confirmDelete=false,hsv={h:0,s:0,v:0};
+ const palette=root.querySelector('#theme-palette'),area=palette.querySelector('[data-area]'),point=palette.querySelector('[data-point]');
  const paint=()=>apply({...edit,vars:lit?{...edit.vars,[lit]:'#ff00ff'}:edit.vars});
  paint();
  const update=(key,value,row)=>{
@@ -192,6 +204,34 @@ export function bind(root,current,selected,notice) {
  };
  for(const swatch of root.querySelectorAll('[data-swatch]'))swatch.style.setProperty('background',`var(${swatch.dataset.swatch})`);
  for(const input of root.querySelectorAll('[data-ratio]'))input.parentElement.querySelector('output').textContent=input.value+'%';
+ const showHsv=()=>{
+  const shown={h:Math.round(hsv.h),s:Math.round(hsv.s*100),v:Math.round(hsv.v*100)};
+  area.style.setProperty('--theme-hue',String(shown.h));
+  point.style.setProperty('left',hsv.s*100+'%');
+  point.style.setProperty('top',(1-hsv.v)*100+'%');
+  for(const input of palette.querySelectorAll('[data-hsv]'))input.value=String(shown[input.dataset.hsv]);
+  palette.querySelector('#theme-color-input').value=hexOf(hsv);
+ };
+ const pickHsv=()=>{
+  const before={...hsv};
+  if(chooseColor(hexOf(hsv)))showHsv();
+  else{hsv=before;showHsv();}
+ };
+ const pickAt=event=>{
+  const box=area.getBoundingClientRect(),clamp=value=>Math.max(0,Math.min(1,value));
+  hsv.s=clamp((event.clientX-box.left)/box.width);
+  hsv.v=1-clamp((event.clientY-box.top)/box.height);
+  pickHsv();
+ };
+ let holding=false;
+ area.addEventListener('pointerdown',event=>{
+  if(event.button!==0)return;
+  event.preventDefault();holding=true;
+  area.setPointerCapture(event.pointerId);
+  pickAt(event);
+ });
+ area.addEventListener('pointermove',event=>{if(holding)pickAt(event);});
+ for(const type of ['pointerup','pointercancel','lostpointercapture'])area.addEventListener(type,()=>{holding=false;});
  root.addEventListener('click',async event=>{
   try {
    const target=event.target,tokenRow=target.closest('[data-token]'),token=tokens.find(t=>t.key===tokenRow?.dataset.token);
@@ -209,7 +249,10 @@ export function bind(root,current,selected,notice) {
    const opener=target.closest('[data-palette]');
    if(opener)openPalette(opener);
    const choice=target.closest('[data-color]');
-   if(choice){const parts=ruleMix(choice.dataset.color);chooseColor(parts?mixValue(parts):choice.dataset.color);}
+   if(choice) {
+    const parts=ruleMix(choice.dataset.color),value=parts?mixValue(parts):choice.dataset.color;
+    if(chooseColor(value)&&/^#[\da-f]{6}$/i.test(value)){hsv=hsvOf(value);showHsv();}
+   }
    if(target.closest('[data-theme-save]')) {
     const theme={id:current.base?current.id:'custom-'+Date.now().toString(36),name:root.querySelector('#theme-name').value.trim()||'나의 테마',...edit,vars:{...edit.vars}};
     saveCustom(theme);selected(theme.id);
@@ -232,27 +275,35 @@ export function bind(root,current,selected,notice) {
   const values=[...new Set(themeRules().map(r=>r.vars[paletteKey]).filter(Boolean))];
   palette.querySelector('.theme-palette-colors').innerHTML=values.map((value,i)=>`<button type="button" data-color="${V.esc(value)}" title="${V.esc(value)}" aria-label="색 ${i+1}"></button>`).join('');
   for(const button of palette.querySelectorAll('[data-color]'))button.style.setProperty('background',button.dataset.color);
-  root.querySelector('#theme-color-input').value=edit.vars[paletteKey]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000';
+  hsv=hsvOf(edit.vars[paletteKey]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000');showHsv();
   const box=opener.getBoundingClientRect();
   palette.showPopover();
-  palette.style.setProperty('top',Math.max(8,Math.min(box.bottom+4,window.innerHeight-palette.getBoundingClientRect().height-8))+'px');
-  palette.style.setProperty('left',Math.max(8,Math.min(box.left,document.documentElement.clientWidth-280))+'px');
+  const size=palette.getBoundingClientRect();
+  palette.style.setProperty('top',Math.max(8,Math.min(box.bottom+4,window.innerHeight-size.height-8))+'px');
+  palette.style.setProperty('left',Math.max(8,Math.min(box.left,document.documentElement.clientWidth-size.width-8))+'px');
   root.querySelector('#theme-color-input').focus();
   const row=opener.closest('[data-token]');
   palette.onclose=()=>(opener.isConnected?opener:row.querySelector('.theme-color-controls [data-palette]')||row.querySelector('[data-palette]')).focus();
  }
  function chooseColor(value) {
   const row=root.querySelector(`[data-token="${paletteKey}"]`);
-  if(update(paletteKey,value,row)) {
-   row.querySelector('.theme-color-controls').innerHTML=controls(tokens.find(t=>t.key===paletteKey));
-   for(const button of row.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===rowMode(paletteKey)));
-  }
+  if(!update(paletteKey,value,row))return false;
+  row.querySelector('.theme-color-controls').innerHTML=controls(tokens.find(t=>t.key===paletteKey));
+  for(const button of row.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===rowMode(paletteKey)));
+  return true;
  }
  palette.addEventListener('toggle',event=>{if(event.newState==='closed')palette.onclose?.();});
  root.addEventListener('input',event=>{
   const input=event.target;
   if(input.dataset.ratio){const before=ratioAmount(input.dataset.ratio.slice(6));if(!update(input.dataset.ratio,input.value+'%',input.closest('label')))input.value=before;input.parentElement.querySelector('output').textContent=input.value+'%';}
-  if(input.id==='theme-color-input')chooseColor(input.value);
+  if(input.dataset.hsv) {
+   if(input.value.trim()==='')return;
+   const key=input.dataset.hsv,value=Number(input.value);
+   if(!Number.isFinite(value))return;
+   hsv[key]=key==='h'?Math.max(0,Math.min(360,value)):Math.max(0,Math.min(100,value))/100;
+   pickHsv();
+  }
+  if(input.id==='theme-color-input'&&/^#[\da-f]{6}$/i.test(input.value)){hsv=hsvOf(input.value);pickHsv();}
  });
  root.addEventListener('change',event=>{
   const input=event.target,row=input.closest('[data-token]');

@@ -1024,8 +1024,15 @@ button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [dat
 .theme-sample-log>span:last-child{min-width:0;overflow-wrap:anywhere}
 .theme-primary-button,.theme-primary-button:hover{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill)}
 .theme-final.theme-final,.theme-final.theme-final:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}
-#theme-palette{position:fixed;inset:auto;margin:0;width:240px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;padding:8px;border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);background:var(--bg);color:var(--text)}
+#theme-palette{position:fixed;inset:auto;margin:0;width:320px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;padding:8px;border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);background:var(--bg);color:var(--text)}
 .theme-palette-colors{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
 .theme-palette-colors button{width:28px;min-height:28px;border:1px solid var(--line-strong)}
+.theme-color-area{position:relative;height:160px;margin:8px 0;border-radius:var(--r-sm);touch-action:none;cursor:crosshair;background:linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,transparent),hsl(var(--theme-hue,0) 100% 50%)}
+.theme-color-point{position:absolute;width:12px;height:12px;transform:translate(-50%,-50%);border:2px solid var(--bg);border-radius:var(--r-full);box-shadow:0 0 0 1px var(--line-strong)}
+#theme-palette .theme-color-row{display:flex;flex-direction:row;align-items:center;gap:8px;margin-bottom:8px}
+#theme-palette .theme-color-row>span{display:flex;align-items:center;gap:8px;flex:1;min-width:0}
+#theme-palette .theme-color-row input[type=range]{flex:1;min-width:0}
+#theme-palette .theme-color-row input[type=number]{width:56px}
+#theme-palette #theme-color-input{flex:1;min-width:0}
 @media (width < 900px){.theme-edit-layout{grid-template-columns:minmax(0,1fr)}.theme-sample{position:static}}
-@media (hover: none),(pointer: coarse){.theme-palette-colors button{width:44px;min-height:44px}.theme-ratios input{min-height:44px}}
+@media (hover: none),(pointer: coarse){.theme-palette-colors button{width:44px;min-height:44px}.theme-ratios input{min-height:44px}#theme-palette input{min-height:44px}}
