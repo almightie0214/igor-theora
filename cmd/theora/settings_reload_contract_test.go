@@ -8,19 +8,24 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
 func caseSettingsReloadFileVersions(t *testing.T) {
 	t.Parallel()
-	r, _ := settingsFile(t)
+	r, log := settingsFile(t)
+	putSettings(t, r, `{"roles":{"implementer":{"model":"gpt-6.1-sol","old_window":null}},"limits":{"max_attempts":7}}`)
 	ctx := context.Background()
 	first, err := r.reload(ctx)
-	if err != nil || first == nil || first.Roles.Implementer.ContextTokens != 1050000 {
+	if err != nil || first == nil || first.Roles.Implementer.ContextTokens != 1050000 || first.Limits.MaxAttempts != 7 {
 		t.Fatal(first, err)
 	}
 	if s, err := r.reload(ctx); s != nil || err != nil {
 		t.Fatal(s, err)
+	}
+	if strings.Count(log.String(), `"msg":"config unknown key"`) != 1 || !strings.Contains(log.String(), `"level":"WARN","msg":"config unknown key","path":"roles.implementer.old_window"`) {
+		t.Fatal(log.String())
 	}
 	putSettings(t, r, `{"roles":{"implementer":{"provider":"claude","model":"claude-opus-5-5"}}}`)
 	if s, err := r.reload(ctx); err != nil || s == nil || s.Roles.Implementer.Model != "claude-opus-5-5" || s.Roles.Implementer.ContextTokens != 1000000 {

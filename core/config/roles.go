@@ -8,6 +8,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"sort"
 	"sync"
 )
@@ -105,6 +106,10 @@ func encodeRoleChange(data []byte, name string, next, parent Role) ([]byte, erro
 }
 
 func writeConfig(path string, data []byte) (string, error) {
+	data, _, err := knownJSON(data, reflect.TypeOf(Config{}), "")
+	if err != nil {
+		return "", err
+	}
 	file, err := os.CreateTemp(filepath.Dir(path), "config-*.json")
 	if err != nil {
 		return "", err

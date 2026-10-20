@@ -17,7 +17,7 @@
 
 ### 11.1 로드·기본값과 경로
 
-일반 설정은 이 파일 하나에서 읽는다. 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load`는 읽은 바이트를 `Parse`로 해석하고 기본값을 채운 뒤 검증한다. JSON object 하나만 받으며 null·모르는 키는 설정 오류(exit 2)다. engine의 주기 tick 설정은 없고 `limits.tick_interval`도 모르는 키다. 실행을 주기 설정과 결합하지 않기 위한 경계다.
+일반 설정은 이 파일 하나에서 읽는다. 자격과 실행 중 별도로 적용하는 파일은 §11.6에 둔다. `config.Load`는 읽은 바이트를 `Parse`로 해석하고 기본값을 채운 뒤 검증한다. JSON object 하나만 받으며 아는 키의 null·잘못된 값은 설정 오류(exit 2)다. 모르는 키는 버리고 설정 다시 읽기(첫 tick 포함)가 경로마다 WARN `config unknown key`를 남긴다. 필드를 없애는 변경이 운영 파일 수동 정리를 요구하지 않게 하기 위해서다. engine의 주기 tick 설정은 없다.
 
 `theora project add`는 기본 설정을 쓴다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
@@ -25,9 +25,9 @@
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 경로가 없는 빌드에서는 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없으면 설정 안내로 실패한다. 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
-**받지 않는 키.** 최상위 `gate`는 오류이고 gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). `project.release_branch`, `limits.land_gate`, `limits.dirty_poll_interval`, `limits.dirty_wait_limit`, `limits.max_input_chars`도 값과 무관하게 오류다. 입력 창은 roles의 context_tokens로 지정한다. `roles.designer`는 다른 모르는 키처럼 거부한다. 설계·비서 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다. `roles.babysitter`는 값을 해석하지 않고 무시하며 WARN을 남긴다. 역할 하나 저장은 이 키도 원문 그대로 둔다.
+gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). 설계·비서 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다.
 
-근거 구현: [로드·기본값·검증](../../../core/config/config.go), [키 검사·창](../../../core/config/context.go), [프로젝트 등록](../../../cmd/theora/project.go).
+근거 구현: [로드·기본값·검증](../../../core/config/config.go), [역할 검증·창](../../../core/config/context.go), [프로젝트 등록](../../../cmd/theora/project.go).
 
 ### 11.2 역할 목록과 모델 창
 
@@ -43,7 +43,7 @@
 
 ### 11.3 limits·tools·표시·회고
 
-limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits`는 1–16 정수만 받아 그 키만 바꾼다. 같은 설정 쓰기 잠금 안에서 임시 파일 검증 후 rename하며 다른 필드를 보존한다.
+limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits`는 1–16 정수만 받아 그 키만 바꾼다. 같은 설정 쓰기 잠금 안에서 임시 파일 검증 후 rename하며 다른 아는 필드를 보존한다.
 
 `limits.shared_paths`는 병렬 판정에서 제외하는 상대 경로 접두 목록(기본 docs/, 최대 50개)이다. 절대 경로·상위 이동은 거부하며 빈 배열은 공유 접두 없음이다. 변경은 다음 admission에 적용한다. `theora.budget.json`은 Task 범위와 관계없이 엔진만 바꾸며 이 목록에 넣어 사용자 설정으로 권한을 얻는 파일이 아니다. 병렬 판정은 [§4](04-execution.md), 예산은 [§3](03-budgets.md)을 따른다.
 
@@ -85,13 +85,13 @@ mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대�
 
 rules의 kind는 run 또는 send(MCP 쓰기 도구), target은 비어 있지 않은 argv 접두 또는 MCP 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. 기본 두 명령은 DB를 열어야 해 outside=true다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
 
-SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸고 끄면 assistant 키(규칙 포함)를 지운다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
+SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸고 끄면 assistant 키(규칙 포함)를 지운다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
 
 근거 구현: [비서 설정](../../../core/config/assistant.go).
 
 ### 11.6 저장과 적용 시점
 
-SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·Load 검증·rename을 쓴다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 역할 키와 다른 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다.
+SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디렉터리 0600 임시 파일·Load 검증·rename을 쓴다. SaveShownModels·SaveRetro는 원본 바이트 SHA-256 revision 비교와 지정 최상위 키의 RawMessage 치환을 하며 다른 아는 키 원문을 보존한다. SaveRole은 잠금 아래 현재 해석된 대상 역할 목록을 before와 비교하고 roles 객체의 역할 키 하나만 교체하여 다른 아는 역할 키와 다른 아는 최상위 키 원문을 보존한다. 해당 비교 불일치는 ErrConfigChanged(콘솔 409)다. 검증 실패는 파일을 바꾸지 않는다. 외부 편집과의 프로세스 간 잠금은 아니다. 모든 저장은 모르는 키를 남기지 않으며, 모르는 키가 없으면 저장 범위 밖 바이트를 바꾸지 않는다(§11.1).
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 default·context_tokens=0을 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier·0 창은 생략한다.
 

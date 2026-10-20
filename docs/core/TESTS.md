@@ -69,10 +69,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/config
 
 - ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
-- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값을 적용하고 허용되지 않은 키·값을 일관되게 거부한다. — DESIGN §11
+- ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값을 적용하고 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버린다. — DESIGN §11
 - RoleConfiguration — 역할 목록은 명시값·상속·선택 역할 끄기를 구분하고 유효한 provider·모델·effort·tier만 실행 설정으로 만든다. — DESIGN §11.2·§12.1
 - ContextWindow — 입력 창은 명시 설정·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 명시 창 없이는 실행하지 않는다. — DESIGN §11.2
-- ConfigWrites — 역할·보일 모델·limits·retro·비서 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 키를 보존한다. — DESIGN §11.6
+- ConfigWrites — 역할·보일 모델·limits·retro·비서 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. — DESIGN §11.6
 - HarnessConfiguration — 계약 출처·공유 경로·MCP·비서 설정은 지정된 경로·형식·기본값을 따르며 자격을 일반 설정에 넣지 않는다. — DESIGN §3.2·§11·§12
 
 ## core/engine

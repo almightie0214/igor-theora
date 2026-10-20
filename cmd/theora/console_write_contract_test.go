@@ -138,12 +138,12 @@ func caseSaveLimitsKeepsOtherKeys(t *testing.T) {
 	if err != nil || cfg.Limits.MaxAttempts != 7 || wakes != 1 {
 		t.Fatal(cfg, wakes, err)
 	}
-	writeTestFile(t, path, `{"tools":{"unknown":true}}`)
+	writeTestFile(t, path, `{"tools":{"run_timeout":"-1s"}}`)
 	if r := consolePost(h, "/settings/limits", `{"max_parallel_tasks":2}`); r.Code != 500 {
 		t.Fatal(r.Code, r.Body)
 	}
 	data, err = os.ReadFile(path)
-	if err != nil || string(data) != `{"tools":{"unknown":true}}` {
+	if err != nil || string(data) != `{"tools":{"run_timeout":"-1s"}}` {
 		t.Fatal("failed validation published file", string(data), err)
 	}
 	if err := os.Remove(path); err != nil {

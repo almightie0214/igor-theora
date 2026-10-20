@@ -6,9 +6,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"strings"
 	"time"
@@ -23,6 +23,7 @@ type Config struct {
 	Judge     *Judge     `json:"judge,omitempty"`
 	Retro     Retro      `json:"retro"`
 	Assistant *Assistant `json:"assistant,omitempty"`
+	Unknown   []string   `json:"-"`
 }
 
 type Project struct {
@@ -62,13 +63,12 @@ type Role struct {
 }
 
 type Roles struct {
-	Implementer Role            `json:"implementer"`
-	Reviewer    Role            `json:"reviewer"`
-	Maestro     Role            `json:"maestro"`
-	Briefer     Role            `json:"briefer"`
-	Babysitter  json.RawMessage `json:"babysitter,omitempty"`
-	Curator     Role            `json:"curator,omitempty"`
-	Retro       Role            `json:"retro,omitempty"`
+	Implementer Role `json:"implementer"`
+	Reviewer    Role `json:"reviewer"`
+	Maestro     Role `json:"maestro"`
+	Briefer     Role `json:"briefer"`
+	Curator     Role `json:"curator,omitempty"`
+	Retro       Role `json:"retro,omitempty"`
 }
 
 type Limits struct {
@@ -149,22 +149,13 @@ func Parse(path string, data []byte) (Config, error) {
 	if err != nil {
 		return Config{}, fmt.Errorf("resolve config path: %w", err)
 	}
+	data, unknown, err := knownJSON(data, reflect.TypeOf(Config{}), "")
+	if err != nil {
+		return Config{}, fmt.Errorf("decode config JSON: %w", err)
+	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return Config{}, fmt.Errorf("decode config JSON: %w", err)
-	}
-	if err := rejectLandGate(fields); err != nil {
-		return Config{}, err
-	}
-	var project map[string]json.RawMessage
-	if err := json.Unmarshal(fields["project"], &project); len(fields["project"]) > 0 && err != nil {
-		return Config{}, err
-	}
-	if _, exists := project["release_branch"]; exists {
-		return Config{}, fmt.Errorf("release_branch는 지원하지 않는다: Task는 project.branch에 바로 병합된다. project.branch를 main으로 바꾸고 release_branch를 지운다")
-	}
-	if err := rejectMovedKeys(fields); err != nil {
-		return Config{}, err
 	}
 	if err := rejectNull(data); err != nil {
 		return Config{}, err
@@ -186,25 +177,8 @@ func Parse(path string, data []byte) (Config, error) {
 	if err := cfg.validate(); err != nil {
 		return Config{}, err
 	}
+	cfg.Unknown = unknown
 	return cfg, nil
-}
-
-func rejectLandGate(fields map[string]json.RawMessage) error {
-	for key, raw := range fields {
-		if !strings.EqualFold(key, "limits") {
-			continue
-		}
-		var limits map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &limits); err != nil {
-			return err
-		}
-		for key := range limits {
-			if strings.EqualFold(key, "land_gate") {
-				return fmt.Errorf("land_gate는 지원하지 않는다: Task 후보와 필요한 병합 tree를 검사한다. limits에서 지운다")
-			}
-		}
-	}
-	return nil
 }
 
 // DefaultRoles locates roles in the source checkout, or projectPath for trimmed builds.
@@ -237,29 +211,6 @@ func sourceCheckout() string {
 
 // JSON null must not silently retain a default for an explicitly supplied key.
 func rejectNull(data []byte) error {
-	// The ignored role's payload is opaque, including nulls in old settings.
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
-	}
-	for key, raw := range fields {
-		if !strings.EqualFold(key, "roles") {
-			continue
-		}
-		var roles map[string]json.RawMessage
-		if err := json.Unmarshal(raw, &roles); err != nil {
-			return err
-		}
-		for name := range roles {
-			if strings.EqualFold(name, "babysitter") {
-				delete(roles, name)
-			}
-		}
-		if roles != nil {
-			fields[key], _ = json.Marshal(roles)
-		}
-	}
-	data, _ = json.Marshal(fields)
 	decoder := json.NewDecoder(bytes.NewReader(data))
 	for {
 		token, err := decoder.Token()
@@ -428,9 +379,6 @@ func inheritRoles(roles *Roles, raw json.RawMessage) error {
 		if err := json.Unmarshal(data, &roles.Maestro); err != nil {
 			return err
 		}
-	}
-	if len(roles.Babysitter) > 0 {
-		slog.Warn("roles.babysitter는 더 이상 쓰이지 않는다")
 	}
 	if err := optionalRole(&roles.Curator, "curator", fields, roles.Maestro); err != nil {
 		return err

@@ -6,7 +6,7 @@
 
 역할의 일·판단 기준·제출 형식은 `roles/<role>/agent.md`다. 저장소 전용 규칙은 해당 역할의 `theora.md`, engine tool 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `roles/<role>/skills/*.md`에 둔다. tool 설명이 역할 계약을 바꾸거나 skill이 권한을 늘리지는 않는다. 같은 규칙을 여러 파일에 되풀이하면 서로 다른 안내가 되기 쉬우므로 역할의 일, 저장소 규칙, tool 사용법, 상황별 절차를 분리한다. 엔진 알림의 처리법은 그 알림 본문에 두고 계약·skill에 복제하지 않는다. 알림 조립 코드를 더하면서 계약 문장을 옮길 때는 먼저 코드를 더하고, 운영자가 실행 바이너리에 그 변경이 포함됐음을 확인한 뒤 별도 Task에서 계약의 중복 문장을 지운다. 계약은 run마다 다시 읽히지만 바이너리는 교체 전까지 바뀌지 않기 때문이다.
 
-LLM 방향 감독 역할은 두지 않는다. `roles.babysitter` 입력은 무시하고 WARN하며 설정 저장 때 쓰지 않는다(§11). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
+LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 키다(§11.1). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
 
 #### 출처와 대체
 

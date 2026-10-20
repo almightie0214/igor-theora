@@ -46,6 +46,9 @@ func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
 	if err != nil {
 		return nil, err
 	}
+	for _, path := range cfg.Unknown {
+		r.logger.Warn("config unknown key", "path", path)
+	}
 	if cfg.Project != r.project {
 		r.logger.Warn("settings change needs restart", "key", "project")
 	}
