@@ -247,7 +247,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - LogOutput — 텍스트와 원문 log는 run별 사건 순서와 원문 대화를 보존하고 잘못된 참조를 정상 대화로 출력하지 않는다. — DESIGN §10.6
 - UsageOutput — 사용량·회고·attempt 명령은 지정 기간·필터의 캐시 제외 입력·전체 입력·출력과 판정 추정 비용을 구별해 보여 준다. — DESIGN §10.7·§8.5·§12.9
 - GateCommand — gate 명령은 엔진과 같은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고한다. — DESIGN §6·§10
-- LoginAccounts — 로그인·logout은 provider별 다음 계정을 연결하거나 지정 계정만 해제하고 성공한 자격 변경을 엔진에 알린다. — DESIGN §8.1·§8.4
+- LoginAccounts — 등록 표·설정의 provider ID와 생성자 대응이 같고 추가한 키 provider도 auth 파일로 로드·요청하며, CLI는 Login인 항목만 받고 로그인·logout은 다음 계정 연결·지정 계정 해제와 엔진 알림을 한다. — DESIGN §8.1·§8.4
 - AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 reasoning은 provider 출처·계정 전환 규칙대로 전달한다. — DESIGN §8.4·§8.5
 - AccountProfiles — 프로필 조회는 허용 시점·provider만 읽어 이메일·플랜·추정 갱신일을 표시하고 실패 때 이전 유효 정보를 지킨다. — DESIGN §8.5
 - QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침과 제한된 한도 거부 조회만 수행해 로그아웃된 계정을 되살리지 않는다. — DESIGN §8.5
@@ -269,7 +269,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleSettings — 역할·사용 모델·계정 순서·limits 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. — DESIGN §18.9
 - SavedModelChoices — 설계·비서·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9
-- ConsoleAccounts — Provider 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
+- ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 설계 채팅은 첨부·선택·대기 입력·중단·steer·preview·판본별 리뷰와 등록 상태를 구별해 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
 - ConsoleAssistant — 비서 화면과 API는 turn별 정책·승인·되돌림·메모리·MCP 상태를 표시하고 미승인 행동을 요청 접수만으로 실행 완료라 하지 않는다. — DESIGN §12.10·§18.9

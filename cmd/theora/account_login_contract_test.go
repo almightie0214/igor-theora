@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/config"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -415,7 +416,11 @@ func caseCoralKey(t *testing.T) {
 				fmt.Fprint(w, `{"error":{"message":"`+key+`"}}`)
 			}))
 			defer srv.Close()
-			c.coralModels = srv.URL + "/v1/models"
+			c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+				opts := providerOptions(name, auth)
+				opts.ModelsURL = srv.URL + "/v1/models"
+				return opts
+			}
 			body := fmt.Sprintf(`{"provider":"coral","key":%q%s}`, key, tc.extra)
 			r := consolePost(h, "/provider/key", body)
 			if r.Code != tc.want || strings.Contains(r.Body.String(), key) {
@@ -470,5 +475,56 @@ func checkCoralKeySaved(t *testing.T, h http.Handler, project, body, key string)
 	rows := consoleRows(t, h, "/api/settings")
 	if len(rows) != 2 || rows[0]["provider"] != "coral" || rows[0]["kind"] != "api_key" || rows[0]["name"] != "API 키 …1234" {
 		t.Fatal(rows)
+	}
+}
+
+func caseProviderRegistration(t *testing.T) {
+	ids := make([]string, 0, len(codex.Providers))
+	for _, p := range codex.Providers {
+		ids = append(ids, p.ID)
+		if providerPresets[p.ID] == nil {
+			t.Fatal("missing preset", p.ID)
+		}
+	}
+	if !reflect.DeepEqual(ids, config.Providers) {
+		t.Fatal(ids, config.Providers)
+	}
+	if _, err := parseArguments([]string{"login", "--provider", "coral"}, t.TempDir()); err == nil {
+		t.Fatal("key-only CLI login accepted")
+	}
+	t.Run("added Responses key provider", caseAddedProvider)
+}
+
+func caseAddedProvider(t *testing.T) {
+	before := codex.Providers
+	codex.Providers = append(append([]codex.Provider{}, before...), codex.Provider{ID: "orca", Name: "Orca", Key: true, KeyOnly: true})
+	t.Cleanup(func() { codex.Providers = before; delete(providerPresets, "orca") })
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != "POST" || r.URL.Path != "/responses" || r.Header.Get("Authorization") != "Bearer orca-test-key-123456789" || r.Header.Get("x-api-key") != "" {
+			t.Error("wrong registered request", r.Method, r.URL.Path, r.Header)
+		}
+		sendCompleted(w)
+	}))
+	defer srv.Close()
+	providerPresets["orca"] = func(*codex.Auth) codex.Options {
+		opts := codex.CoralOptions()
+		opts.URL = srv.URL + "/responses"
+		return opts
+	}
+	project, dir := accountProject(t)
+	writeTestFile(t, filepath.Join(dir, "orca-auth.json"), `{"provider":"orca","api_key":"orca-test-key-123456789"}`)
+	p := newFileProvider(project, nil)
+	if p.files["orca"] == nil {
+		t.Fatal("registered auth file not discovered")
+	}
+	client, key, err := p.selectedClient(t.Context(), "orca")
+	if err != nil || key != "orca" {
+		t.Fatal(key, err)
+	}
+	result, err := client.Complete(t.Context(), codex.Request{Model: "fixture", Items: []codex.Item{{Kind: "message", Role: "user", Text: "hello"}}})
+	if err != nil || result.Status != "completed" || calls != 1 {
+		t.Fatal(result, err, calls)
 	}
 }

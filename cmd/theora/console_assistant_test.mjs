@@ -40,6 +40,7 @@ run(`
 `);
 // Use the same VM and real views/controller as the shared fixture, replacing
 // only its design stub with the shipped module (imports are already supplied).
+run('state.snapshot.providers='+JSON.stringify([{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}]));
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace(/^import .*;\r?\n/gm,'').replace('export function create','function create');
 run(`Object.assign(design,(()=>{${designCode}\nreturn create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);})());`);
 async function waitFor(check){

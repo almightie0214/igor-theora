@@ -3,6 +3,8 @@ package main
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -135,4 +137,127 @@ func consoleRows(t *testing.T, h http.Handler, path string) []consoleRow {
 		t.Fatal(err)
 	}
 	return rows
+}
+
+func caseProviderSnapshots(t *testing.T) {
+	project, _, _, h := writeConsole(t)
+	out := httptest.NewRecorder()
+	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/snapshot", nil))
+	if out.Code != 200 {
+		t.Fatal(out.Code, out.Body)
+	}
+	var api map[string]any
+	if err := json.Unmarshal(out.Body.Bytes(), &api); err != nil {
+		t.Fatal(err)
+	}
+	base := nextScreen(t, openScreen(t, screenSignals(project), project, ""))
+	if base.event != "base" {
+		t.Fatal(base)
+	}
+	stream := base.data["sources"].([]any)[0].(map[string]any)["snapshot"].(map[string]any)
+	want := make([]any, 0, len(codex.Providers))
+	for _, p := range codex.Providers {
+		want = append(want, map[string]any{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key})
+	}
+	for name, got := range map[string]any{"api": api["providers"], "events": stream["providers"]} {
+		if !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s providers = %#v want %#v", name, got, want)
+		}
+	}
+}
+
+func caseProviderKeys(t *testing.T) {
+	for _, p := range codex.Providers {
+		t.Run(p.ID, func(t *testing.T) {
+			project, _, c, h := writeConsole(t)
+			if !p.Login {
+				r := consolePost(h, "/provider/connect", fmt.Sprintf(`{"provider":%q}`, p.ID))
+				if r.Code != 400 || !strings.Contains(r.Body.String(), p.Name+"은 API 키로 연결한다") {
+					t.Fatal(r.Code, r.Body)
+				}
+			}
+			if !p.Key {
+				if r := consolePost(h, "/provider/key", fmt.Sprintf(`{"provider":%q,"key":"test-key-123456789012345"}`, p.ID)); r.Code != 400 {
+					t.Fatal(r.Code, r.Body)
+				}
+				return
+			}
+			checkRegisteredKey(t, project, c, h, p)
+		})
+	}
+}
+
+func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.Handler, p codex.Provider) {
+	const key = "test-key-123456789012345"
+	workspace := ""
+	if p.ID == "claude" {
+		workspace = "wrkspc_ABC123"
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != "GET" || r.URL.Path != "/models" || r.URL.Query().Get("limit") != "100" || r.Header.Get("Accept") != "application/json" {
+			t.Error("not the preset models GET", r.Method, r.URL, r.Header)
+		}
+		if p.KeyHeader == "" {
+			if r.Header.Get("Authorization") != "Bearer "+key || r.Header.Get("x-api-key") != "" {
+				t.Error("wrong Bearer headers", r.Header)
+			}
+		} else if r.Header.Get(p.KeyHeader) != key || r.Header.Get("Authorization") != "" {
+			t.Error("wrong registered key header", r.Header)
+		}
+		if p.ID == "claude" && (r.Header.Get("anthropic-version") != "2023-06-01" || r.Header.Get("User-Agent") != "" || r.Header.Get("anthropic-workspace-id") != workspace) {
+			t.Error("wrong Messages headers", r.Header)
+		}
+		fmt.Fprint(w, `{"error":{"message":"ignored on 200"}}`)
+	}))
+	defer srv.Close()
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := providerOptions(name, auth)
+		opts.ModelsURL = srv.URL + "/models?limit=100"
+		return opts
+	}
+	extra := ""
+	if workspace != "" {
+		extra = fmt.Sprintf(`,"workspace_id":%q`, workspace)
+	}
+	r := consolePost(h, "/provider/key", fmt.Sprintf(`{"provider":%q,"key":%q%s}`, p.ID, key, extra))
+	if r.Code != 200 {
+		t.Fatal(r.Code, r.Body)
+	}
+	auth, err := codex.LoadAuth(authPath(project, p.ID))
+	if err != nil || auth.APIKey != key || auth.WorkspaceID != workspace {
+		t.Fatal("key not saved", err)
+	}
+	assertPrivateFile(t, authPath(project, p.ID))
+}
+
+func caseProviderKeyRejections(t *testing.T) {
+	for _, tc := range []struct {
+		name           string
+		status, want   int
+		message, shown string
+	}{
+		{"created is not access", 201, 502, "ignored", "HTTP 201"},
+		{"empty success is not access", 204, 502, "", "HTTP 204"},
+		{"workspace required", 400, 400, "anthropic-workspace-id is required", "워크스페이스 ID가 필요"},
+		{"workspace missing", 404, 400, "Workspace missing", "워크스페이스를 찾을 수 없"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project, _, c, h := writeConsole(t)
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(tc.status)
+				_ = json.NewEncoder(w).Encode(consoleRow{"error": consoleRow{"message": tc.message + " test-key-123456789012345"}})
+			}))
+			defer srv.Close()
+			c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+				opts := providerOptions(name, auth)
+				opts.ModelsURL = srv.URL
+				return opts
+			}
+			r := consolePost(h, "/provider/key", `{"provider":"claude","key":"test-key-123456789012345"}`)
+			if r.Code != tc.want || !strings.Contains(r.Body.String(), tc.shown) || strings.Contains(r.Body.String(), "test-key-123456789012345") {
+				t.Fatal(r.Code, r.Body)
+			}
+			assertFileAbsent(t, authPath(project, "claude"))
+		})
+	}
 }

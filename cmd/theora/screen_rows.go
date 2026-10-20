@@ -272,7 +272,7 @@ func (src *screenSource) currentSnapshot(ctx context.Context, s *store.Store) (c
 			row["project"] = src.source.ID
 			tasks = append(tasks, row)
 		}
-		return consoleRow{"goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
+		return consoleRow{"providers": data.Providers, "goal_tasks": tasks, "project": data.Project, "engine": data.Engine, "control": data.Control, "execution": data.Execution, "counts": data.Counts, "goals": data.Goals, "tasks": data.Tasks, "graph_tasks": data.GraphTasks, "inbox": data.Inbox, "judge": data.Judge}, nil
 	}
 	return nil, store.ErrExecutionGeneration
 }
