@@ -213,7 +213,7 @@ function applyRoute(firstSend=null) {
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
  $('counts').hidden=['design','assistant'].includes(screen) || ['projects','usage','settings','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
- $('page-summary').hidden=!['projects','usage'].includes(screen);
+ $('page-summary').hidden=!['projects','usage','assistant'].includes(screen);
  resetToolbar();
  const create=screen==='projects'?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
  $('page-create').hidden=!create;

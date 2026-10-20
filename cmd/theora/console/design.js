@@ -61,8 +61,8 @@ function completedDuration(t) {
  return seconds>=0?` · 소요 ${Math.floor(seconds/60)}분 ${Math.floor(seconds%60)}초`:'';
 }
 function thread(data,engine,profile) {
- const c=data?.chat;
- const heading=data?.assistant?V.assistantIdentity(profile):V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'');
+ const c=data?.chat,usage=`누적 사용량 · ${tokens(c)}`;
+ const heading=data?.assistant?'':`<h2 data-user>${V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'')}</h2><small class="design-chat-stats">${usage}<span id="design-context"></span></small>`;
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};
@@ -73,7 +73,7 @@ function thread(data,engine,profile) {
   const user=time(t.created_at),answer=time(t.answered_at);
   return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${data?.assistant?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:t.answer?'<div class="design-answer-heading">Theora</div>':''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,c?.pending_choice===t.id,data.turns)}</div></article>`;
  }).join('');
- return {heading:`<h2 data-user>${heading}</h2><small class="design-chat-stats">누적 사용량 · ${tokens(c)}<span id="design-context"></span></small>`,messages:turns};
+ return {heading,usage,messages:turns};
 }
 function inputPanel(c) {
  return `${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p>`;
@@ -243,6 +243,12 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   thread.addEventListener('scroll',scroll);thread.addEventListener('load',adjust,true);
   readingClose=()=>{sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);progressTimer=null;readingThread=null;reading=null;};
  }
+ function paintSummary(usage) {
+  const node=$('page-summary');if(!node)return;
+  const label=node.querySelector('.assistant-usage');
+  if(!label||!node.querySelector('#design-context')){node.innerHTML=`<span class="assistant-usage">${usage}</span><span id="design-context"></span>`;return;}
+  if(label.textContent!==usage)label.textContent=usage;
+ }
  function paintContext() {
   const node=$('design-context');if(!node)return;
   const c=data?.chat,first=settings?.roles.reviewer?.[0];
@@ -342,6 +348,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
   const content=thread(data,engine,settings?.assistant);
   if(!assistant)put(listNode,chatList(list.chats,id));
+  if(assistant)paintSummary(content.usage);
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
   if(!assistant){put(draftNode,draftPanel(data,tab));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;}

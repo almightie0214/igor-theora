@@ -481,7 +481,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .mcp-fields input{width:100%}
 .assistant-photo{display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;flex:none;border-radius:50%;overflow:hidden;background:var(--bg-sub)}
 .assistant-photo img{width:100%;height:100%;object-fit:cover}
-a[data-assistant],#title:has(.assistant-photo),.assistant-layout .design-heading h2,.assistant-answer-heading{display:flex;align-items:center;gap:8px;min-width:0}
+a[data-assistant],#title:has(.assistant-photo),.assistant-answer-heading{display:flex;align-items:center;gap:8px;min-width:0}
 a[data-assistant] .assistant-photo{width:20px;height:20px}
 #assistant-profile-photo .assistant-photo{width:64px;height:64px}
 .assistant-profile{flex-wrap:wrap}
@@ -497,7 +497,6 @@ a[data-assistant] .assistant-photo{width:20px;height:20px}
 #assistant-settings td{white-space:normal;overflow-wrap:anywhere}
 #assistant-settings h3{margin-top:24px}
 .assistant-answer-heading{margin-bottom:8px}
-.assistant-layout .design-heading h2 .assistant-photo{width:28px;height:28px}
 .assistant-folder input{flex:1;min-width:0}
 #assistant-settings-error{white-space:pre-wrap;overflow-wrap:anywhere}
 .key-actions{display:inline-flex;gap:8px;margin:8px 0}
@@ -617,6 +616,7 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .design-draft-body{padding:0 23px 23px;font-size:13px;line-height:1.8}
 .design-heading{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;flex:none;padding:12px 54px 12px 12px}
 .design-heading h2{font-size:14px;min-width:0;max-width:100%}
+.assistant-layout .design-heading:not(:has(> :not([hidden]))){display:none}
 .design-heading small{min-width:0;width:100%}
 #design-draft-toggle{position:absolute;top:12px;right:12px;z-index:4}
 .design-conversation>.warning{margin:0 12px}
@@ -824,6 +824,7 @@ body.collapsed #sidebar nav{margin-top:auto;margin-bottom:auto}
 body.collapsed #quota-card summary{width:28px;min-height:28px;padding:0;border:0;background:transparent}
 #sidebar nav a.active .icon{color:var(--accent)}
 #toolbar-right>#page-summary{font-size:12px}
+body[data-screen=assistant] #toolbar-right>#page-summary{white-space:nowrap}
 #toolbar-right .bulk-execution,#engine-actions{flex-wrap:nowrap}
 #toolbar-right .error-text{max-width:240px;white-space:normal}
 #toolbar-right:has(.error-text) #project-operations{max-height:28px;overflow:auto}

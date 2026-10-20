@@ -130,8 +130,12 @@ const sameBody=document.body;
 for(const selector of navs){
  if(selector==='#bottom-menu')$('bottom-menu').showPopover();document.querySelector(selector+' a[href="/assistant"]').click();await waitFor(()=>!!$('design-text'));
  assert.equal($('bottom-menu').matches(':popover-open'),false);assert.equal(run('location.pathname'),'/assistant');assert.equal(document.body,sameBody);assert.equal($('title').textContent,'새 이름');
- for(const heading of [$('title'),document.querySelector('.design-heading h2'),document.querySelector('.assistant-answer-heading')]){assert.equal(heading.textContent,'새 이름');assert.equal(heading.querySelector('img').getAttribute('alt'),'새 이름');assert.match(heading.querySelector('img').getAttribute('src'),/^\/api\/assistant\/avatar\?v=.+/);}
+ for(const heading of [$('title'),document.querySelector('.assistant-answer-heading')]){assert.equal(heading.textContent,'새 이름');assert.equal(heading.querySelector('img').getAttribute('alt'),'새 이름');assert.match(heading.querySelector('img').getAttribute('src'),/^\/api\/assistant\/avatar\?v=.+/);}
+ const designHeading=document.querySelector('.design-heading');
+ assert.equal(designHeading.querySelector('h2'),null);assert.equal(designHeading.querySelector('img'),null);assert.equal(designHeading.querySelector('.design-chat-stats'),null);
+ assert.equal($('page-summary').hidden,false);assert.match($('page-summary').textContent,/^누적 사용량 · 입력 /);assert.match($('page-summary').querySelector('#design-context').textContent,/측정값 없음|컨텍스트/);
  await move('/settings/assistant');await waitFor(()=>!!section());nav(true,'새 이름',true);
+ assert.equal($('page-summary').hidden,true);assert.equal($('page-summary').textContent,'');
 }
 // Server rejections leave the configuration and current draft visible.
 const saved=await settingsFile(),savedAssistant=JSON.stringify(run('state.settings.assistant'));
@@ -153,5 +157,5 @@ if(startupShell){
  boot('http://fixture.invalid/tasks',startupShell);await waitFor(()=>!!document.querySelector('#sidebar a[data-assistant] img'));nav(true,'새 이름',true);
  assert.equal(requests.filter(p=>p==='/api/settings').length,before+1,'non-settings startup did not hydrate the saved profile once');apiOverrides.delete('/api/settings');
 }
-console.log('PASS assistant settings DOM/API: separate tabs, plain-language sections/rules, quoted argv and MCP requests, three thresholds/custom value, profile saves, immediate centered 256x256 PNG upload/delete, failed images/drafts, same-document named/photo nav/title/answer and startup nav hydration, cancellation/disable and duplicate-free re-enable');
+console.log('PASS assistant settings DOM/API: separate tabs, plain-language sections/rules, quoted argv and MCP requests, three thresholds/custom value, profile saves, immediate centered 256x256 PNG upload/delete, failed images/drafts, same-document named/photo nav/title/answer, assistant usage in the header summary refilled after settings, and startup nav hydration, cancellation/disable and duplicate-free re-enable');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/design.js; loopback HTTP handlers, isolated HOME/project/DB/config, fake Low labels/MCP choices/saved chat answer and recording canvas. Browser/layout/PC/Telegram/live accounts NOT tested.`);
