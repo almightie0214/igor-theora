@@ -100,6 +100,14 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 	return nil
 }
 
+func (e *Engine) assistantContinuedTaint(ctx context.Context, run int64, a *agent.Assistant, prior *designContinuation) error {
+	a.Tainted = prior.tainted || prior.exposed
+	if prior.tainted {
+		return e.writeNote(ctx, run, map[string]any{"assistant_taint": "continued"})
+	}
+	return nil
+}
+
 // assistantContextTurns keeps every completed, unmarked turn. Compaction, not
 // silent truncation, owns the conversation budget.
 func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTurn {

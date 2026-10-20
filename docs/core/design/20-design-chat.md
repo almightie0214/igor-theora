@@ -59,19 +59,23 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 | 종료 원인 | 저장 동작 |
 | --- | --- |
 | 정상 | 답과 측정을 저장하고 필요하면 후속 review를 같은 transaction에 만든다. |
-| `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 중단 안내 오류로 끝내고 다시 실행하지 않는다. 외부 행동 중복을 막는 경계다. 외부 행동이 없는 review·compact는 다시 실행한다. |
+| `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 끊긴 run의 기록된 대화를 Prior로 하는 새 run이 재시작 안내와 함께 이어 간다. 기록된 본 요청이 없으면 처음부터 실행한다. 결과가 기록된 도구는 다시 실행하지 않는다. 사슬에 감지 표시나 도구 호출이 기록돼 있으면 오염된 채 시작한다. 새 run의 `continued_from` note는 claim 전에 남긴다. 외부 행동이 없는 review·compact는 다시 실행한다. |
 | 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · <MM-DD HH:mm> 리셋 · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 리셋 시각은 오류의 `Quota.Windows` 중 사용률 100% 이상이고 미래인 창의 가장 이른 `ResetsAt`을 로컬 시각으로 쓰며, 해당 창이 없으면 리셋 절을 뺀다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
 | `provider_unavailable`·`provider_rejected` | 일반 턴은 입력을 남기고 `PauseDesignQueue`, revise는 실패 답을 기록한다. 인증 거부는 엔진 인증 중단 처리도 따른다. |
 | `budget_exhausted` | `이번 답이 limits의 토큰·시간 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
 | 그 밖의 실패 | `설계자가 답하지 못했습니다 (<failure>).`를 기록한다. |
 
+이어 가기는 현재 `run_id`부터 `continued_from` note 사슬을 거슬러 본 요청이 기록된 가장 최근 run의 events를 `conversationFromEvents`로 읽는다(§4.7). 첫 요청 전에 다시 끊겨도 앞 run의 대화와 도구 결과를 잃지 않도록 연결 note를 claim 전에 저장한다. 본 요청이 사슬 전체에 없으면 새 packet으로 시작하고 연결 note는 남기지 않는다. 대화를 복원하지 못하면 중단 안내 오류로 닫는다. 대화가 있으면 새 packet 없이 Prior 뒤에 `# Restart` 안내를 붙이고 같은 요청을 끝낸다. 안내는 마지막 기록 뒤 도구가 실행되지 않았거나 실행됐지만 결과가 기록되지 않았을 수 있으므로 파일 쓰기·명령·초안 저장 전에 현재 상태를 확인하도록 한다. 이어 가기 횟수 상한은 없고 새 run마다 전역 limits를 적용하며 첫 요청의 입력 비용은 기존 Continued 규칙을 따른다.
+
+오염은 Prior가 아닌 사슬 전체 events로 판정한다. `assistant_blocked`·`assistant_taint` 감지 표시가 있으면 오염된 채 시작하고 새 run에 `assistant_taint: "continued"` note를 남긴다. 감지 표시 없이 `reply`·`save_draft`·`update_card`·`skill` 밖의 `tool_call`만 있어도 보수적으로 오염된 채 시작하지만 note는 남기지 않아 다음 입력의 history 오염을 늘리지 않는다. run 안 압축으로 Prior에서 빠진 호출도 events에는 남으므로 이 판정에 포함된다.
+
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
-시작 시 `resetDesigner`는 미완료 PASS의 등록 run을 확인한 뒤, 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 중단 오류로 닫고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
+시작 시 `resetDesigner`는 미완료 PASS의 등록 run을 확인한 뒤, 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
 
 ### 20.4 packet과 대화 문맥
 
-모든 일반 턴은 새 packet 하나를 쓴다. 순서는 `# Chat` → `# Checkpoint`(있으면) → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 이전 run의 tool 호출·결과·run checkpoint나 provider 대화를 잇지 않는다. 대화 checkpoint는 §20.11의 다섯 필드를 `## decisions`·`## open_findings`·`## blockers`·`## remaining_work`·`## notes` 목록으로 그린다. 입력 비용도 새 run의 한도에 포함한다.
+새 일반 입력은 새 packet 하나를 쓴다. 순서는 `# Chat` → `# Checkpoint`(있으면) → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 새 입력은 이전 run의 tool 호출·결과·run checkpoint나 provider 대화를 잇지 않는다. 끊긴 같은 입력의 이어 가기는 §20.3을 따른다. 대화 checkpoint는 §20.11의 다섯 필드를 `## decisions`·`## open_findings`·`## blockers`·`## remaining_work`·`## notes` 목록으로 그린다. 입력 비용도 새 run의 한도에 포함한다.
 
 - Chat은 id·제목·현재 시각이며 등록 전 문구를 붙이지 않는다.
 - Conversation은 `compacted_at`이 비어 있는 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 §20.11의 자동 압축을 먼저 한다. 압축 실패에도 오래된 글을 말없이 버리지 않는다.

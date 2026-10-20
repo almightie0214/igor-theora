@@ -117,7 +117,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DraftReviewHistory — 같은 revision 번호인 다른 초안의 리뷰와 지적 이력을 섞지 않고 각 초안의 재리뷰·등록을 독립적으로 이어 간다. — DESIGN §20.6
 - DesignRegistration — 명시한 설계 판본의 리뷰 PASS만 그 판본을 등록하고 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
-- AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 run 연결 일반 입력은 재실행하지 않으며 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
+- AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 끊긴 run 연결 일반 입력은 기록된 대화에서 이어 가 결과가 기록된 도구를 다시 실행하지 않으며 끊긴 run의 오염을 물려받고 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
 - ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않는다. — DESIGN §20
 - ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 초기화는 기록을 남긴다. — DESIGN §20.11
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4

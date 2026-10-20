@@ -50,14 +50,25 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 			delivery, turn = d, d.DesignTurn
 		}
 	}
-	// A linked run already took external actions; only review and compact
-	// turns, which have none, may run again.
+	var prior *designContinuation
 	if turn.RunID != 0 && turn.Kind != "review" && turn.Kind != "compact" {
-		return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, assistantInterrupted, store.DesignTurnMeta{})
+		if turn.Error == store.DesignTurnStopped {
+			return e.deps.Store.FinishStoppedDesignTurn(ctx, turn.ID, turn.RunID, store.DesignTurnMeta{})
+		}
+		prior, err = e.designContinuation(ctx, turn.RunID)
+		if err != nil {
+			return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, assistantInterrupted, store.DesignTurnMeta{})
+		}
 	}
 	a, err := e.openDesignTurn(ctx, turn)
 	if err != nil {
 		return err
+	}
+	a.designPrior = prior
+	if prior != nil {
+		if err := e.continuationNote(ctx, a, turn.RunID); err != nil {
+			return err
+		}
 	}
 	if linked, err := e.linkDesigner(ctx, a, delivery); err != nil || !linked {
 		return err
@@ -267,6 +278,10 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 	spec.DetectThreshold = settings.DetectThreshold
 	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp")}
 	e.assistantCallbacks(a.runID, spec.Assistant, turn)
+	if a.designPrior != nil {
+		spec.Prior, spec.RoundMessage, spec.Continued = a.designPrior.conversation, designRestartMessage, true
+		return e.assistantContinuedTaint(ctx, a.runID, spec.Assistant, a.designPrior)
+	}
 	if _, err := e.compactChat(ctx, a, turn, spec, false); err != nil {
 		return err
 	}

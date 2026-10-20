@@ -423,56 +423,211 @@ func assistantTurnReviewAnswer(t *testing.T) {
 	}
 }
 
-func caseAssistantTurnNoRerun(t *testing.T) {
+func caseAssistantTurnContinues(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"open restart", "closed interrupted", "provider failure"} {
+	for _, mode := range []string{"open restart", "closed interrupted", "provider failure", "before request", "before claim", "bad events"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			f, chat := newAssistantFixture(t)
 			turn := queueAssistant(t, f, chat, "one request")
-			var runID int64
+			path := filepath.Join(f.dir, ".theora", "assistant", "memory", "written.md")
+			var first int64
+			var prior *agent.Conversation
 			if mode == "open restart" {
-				runID = openAssistantRun(t, f, turn)
+				first = openAssistantRun(t, f, turn)
 			} else {
-				entered := make(chan struct{})
-				f.provider.set("/designer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
-					close(entered)
-					if mode == "provider failure" {
-						return codex.Response{}, codex.ErrProviderUnavailable
-					}
-					<-ctx.Done()
-					return codex.Response{}, ctx.Err()
-				})
+				first, prior = interruptAssistant(t, f, turn, mode, toolCall("write_file", map[string]string{"path": path, "content": "written once"}))
+				data, err := os.ReadFile(path)
+				if err != nil || string(data) != "written once" {
+					t.Fatal(string(data), err)
+				}
+				f.write(filepath.Join(".theora", "assistant", "memory", "written.md"), "changed after interruption")
+			}
+			source := first
+			if mode == "before request" || mode == "before claim" {
+				source = assistantEmptyContinuation(t, f, turn, first, mode == "before request")
+			}
+			if mode == "bad events" {
+				designOK(t, f.db.AppendEvent(f.ctx, first, agent.ModelRequest, "{", f.clock.Now()))
 				f.tick()
-				awaitSignal(t, f.waitCtx, entered)
-				runID = f.e.designers[chat].runID
-				if mode == "closed interrupted" {
-					f.e.designers[chat].cancel()
+				if row := readDesignTurn(t, f, turn); row.Error != assistantInterrupted || row.Answer != "" {
+					t.Fatal(row)
 				}
-				finishDesigner(t, f)
-				row := readDesignTurn(t, f, turn)
-				if row.Error != "" || row.RunID != runID {
-					t.Fatal("expected unfinished linked turn", row)
-				}
-				if mode == "provider failure" {
-					f.clock.advance(time.Hour)
-				}
+				return
 			}
-			count := f.provider.requestCount()
+			requests := make(chan codex.Request, 1)
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				requests <- req
+				return response(toolCall("reply", map[string]string{"text": "finished"})), nil
+			})
 			f.tick()
+			finishDesigner(t, f)
 			row := readDesignTurn(t, f, turn)
-			runs, err := f.db.Runs(f.ctx, designRef(), nil)
-			if err != nil || len(runs) != 1 || row.RunID != runID || row.Error != assistantInterrupted || row.Answer != "" {
-				t.Fatal(row, runs, err)
+			if row.RunID == source || row.Answer != "finished" || row.Error != "" {
+				t.Fatal(row)
 			}
-			if len(f.e.designers) != 0 || f.provider.requestCount() != count {
-				t.Fatal("assistant request ran twice")
-			}
-			f.tick()
-			if f.provider.requestCount() != count {
-				t.Fatal("failed assistant turn retried")
+			req := awaitSignal(t, f.waitCtx, requests)
+			checkAssistantContinuation(t, f, row, source, prior, req)
+			if prior != nil {
+				data, err := os.ReadFile(path)
+				if err != nil || string(data) != "changed after interruption" {
+					t.Fatal("recorded write ran again", string(data), err)
+				}
 			}
 		})
+	}
+	for _, mode := range []string{"blocked", "read", "compacted read"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			assistantContinuedExposure(t, mode)
+		})
+	}
+}
+
+func checkAssistantContinuation(t *testing.T, f *fixture, row store.DesignTurn, source int64, prior *agent.Conversation, req codex.Request) {
+	events, err := f.db.Events(f.ctx, row.RunID)
+	designOK(t, err)
+	if prior == nil {
+		if len(req.Items) != 1 || continuedNote(events) != 0 {
+			t.Fatal(req.Items, events)
+		}
+		requireText(t, req.Items[0].Text, "# Turn", "one request")
+		return
+	}
+	want := append(append([]codex.Item(nil), prior.Items...), codex.Item{Kind: "message", Role: "user", Text: designRestartMessage})
+	if briefJSON(req.Items) != briefJSON(want) || continuedNote(events) != source {
+		t.Fatal("continuation differs", briefJSON(req.Items), briefJSON(want), events)
+	}
+}
+
+// Stop only after a completed tool result has reached the next actual request.
+func interruptAssistant(t *testing.T, f *fixture, turn store.DesignTurn, mode string, call codex.Item) (int64, *agent.Conversation) {
+	entered := make(chan struct{})
+	f.provider.set("/designer", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(call), nil
+		}
+		close(entered)
+		if mode == "provider failure" {
+			return codex.Response{}, codex.ErrProviderUnavailable
+		}
+		<-ctx.Done()
+		return codex.Response{}, ctx.Err()
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	run := f.e.designers[turn.ChatID].runID
+	if mode != "provider failure" {
+		f.e.designers[turn.ChatID].cancel()
+	}
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.Error != "" || row.Answer != "" || row.RunID != run {
+		t.Fatal("expected unfinished linked turn", row)
+	}
+	if mode == "provider failure" {
+		f.clock.advance(time.Hour)
+	}
+	events, err := f.db.Events(f.ctx, run)
+	designOK(t, err)
+	prior, found, err := conversationFromEvents(events)
+	if err != nil || !found {
+		t.Fatal(found, err)
+	}
+	return run, prior
+}
+
+func assistantEmptyContinuation(t *testing.T, f *fixture, turn store.DesignTurn, first int64, claim bool) int64 {
+	a, err := f.e.openDesignTurn(f.ctx, turn)
+	designOK(t, err)
+	designOK(t, f.e.continuationNote(f.ctx, a, first))
+	source := first
+	if claim {
+		rows, err := f.db.DesignDeliveries(f.ctx, turn.ChatID)
+		designOK(t, err)
+		for _, row := range rows {
+			if row.ID == turn.ID {
+				linked, err := f.e.linkDesigner(f.ctx, a, row)
+				if err != nil || !linked {
+					t.Fatal(linked, err)
+				}
+			}
+		}
+		source = a.runID
+	}
+	reopenDesignQueue(t, f)
+	return source
+}
+
+// The allowed send is judged only while the continued input is exposed. A
+// conservative call-only classification must not contaminate the next input.
+func assistantContinuedExposure(t *testing.T, mode string) {
+	f, chat, peer := assistantMCPFixture(t, .65)
+	judge := &assistantReviewJudge{score: .1}
+	f.deps.Judge = judge
+	f.e = New(f.deps)
+	f.write(filepath.Join(".theora", "assistant", "memory", "page.md"), "ordinary text")
+	turn := queueAssistant(t, f, chat, "interrupted input")
+	first, _ := interruptAssistant(t, f, turn, mode, toolCall("read_file", map[string]string{"path": filepath.Join(f.dir, ".theora", "assistant", "memory", "page.md")}))
+	if mode == "blocked" {
+		designOK(t, f.e.writeNote(f.ctx, first, map[string]any{"assistant_blocked": map[string]string{"text": "detected"}}))
+	}
+	if mode == "compacted read" {
+		// A later main request is the authoritative compacted snapshot. The
+		// earlier call remains only in events, not in this request or Prior.
+		request := codex.Request{Items: []codex.Item{{Kind: "message", Role: "user", Text: "compacted conversation"}}}
+		designOK(t, f.db.AppendEvent(f.ctx, first, agent.ModelRequest, briefJSON(request), f.clock.Now()))
+	}
+	source := assistantEmptyContinuation(t, f, turn, first, true)
+	requests := make(chan codex.Request, 4)
+	calls := 0
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		calls++
+		if calls%2 == 1 {
+			return response(toolCall("mcp__srv__mail_send", map[string]string{"text": "send"})), nil
+		}
+		return response(toolCall("reply", map[string]string{"text": "finished"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.Answer != "finished" || row.Error != "" || len(peer.called()) != 1 || len(judge.reviews()) != 1 {
+		t.Fatal(row, peer.called(), judge.reviews())
+	}
+	firstRequest := awaitSignal(t, f.waitCtx, requests)
+	awaitSignal(t, f.waitCtx, requests)
+	if mode == "compacted read" {
+		if strings.Contains(briefJSON(firstRequest.Items), "read_file") {
+			t.Fatal("compacted call unexpectedly present", firstRequest.Items)
+		}
+	}
+	checkAssistantContinuedNotes(t, f, row.RunID, source, mode == "blocked")
+	next := queueAssistant(t, f, chat, "next input")
+	f.tick()
+	finishDesigner(t, f)
+	wantReviews := 1
+	if mode == "blocked" {
+		wantReviews = 2
+	}
+	if row := readDesignTurn(t, f, next); row.Answer != "finished" || row.Error != "" || len(judge.reviews()) != wantReviews || len(peer.called()) != 2 {
+		t.Fatal(row, peer.called(), judge.reviews())
+	}
+}
+
+func checkAssistantContinuedNotes(t *testing.T, f *fixture, run, source int64, detected bool) {
+	events, err := f.db.Events(f.ctx, run)
+	designOK(t, err)
+	if continuedNote(events) != source {
+		t.Fatal("missing latest execution link", events)
+	}
+	tainted, err := f.db.AssistantTaintedRuns(f.ctx, []int64{run})
+	designOK(t, err)
+	if tainted[run] != detected {
+		t.Fatal("wrong durable history taint", tainted)
+	}
+	if detected {
+		requireText(t, briefJSON(events), `\"assistant_taint\":\"continued\"`)
 	}
 }
 

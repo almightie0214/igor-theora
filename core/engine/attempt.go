@@ -21,6 +21,7 @@ type attemptState struct {
 	task                                      graph.Task
 	compare                                   *compareMeta
 	designModel                               *Role
+	designPrior                               *designContinuation
 	compareErr                                error
 	worktree, branch, base, candidate, merged string
 	round                                     int
