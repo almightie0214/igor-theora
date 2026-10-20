@@ -81,10 +81,8 @@ func caseCompareStopPausesRunningArms(t *testing.T) {
 	setCompareStopped(t, f, false)
 	f.tick()
 	awaitSignal(t, f.waitCtx, entered)
-	j := f.e.active[taskKey{f.goalID, "t1"}]
 	setCompareStopped(t, f, true)
 	f.tick()
-	awaitAttempt(f, j)
 	f.until(func() bool { return f.task("t1").Status == graph.Paused })
 	before := len(f.runs("t1"))
 	f.tick()
