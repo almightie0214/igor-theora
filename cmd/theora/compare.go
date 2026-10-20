@@ -63,10 +63,10 @@ func compareAddCommand(ctx context.Context, a arguments, cfg config.Config, cwd 
 		}
 	}()
 	p := newFileProvider(cfg.Project.Path, logger)
-	catalog := func(role config.Role) (map[string]int, error) {
-		return runRoleCatalog(ctx, config.Roles{Implementer: role}, func(provider string) (*codex.Client, error) {
+	catalog := func(role config.Role) (map[string]map[string]int, error) {
+		return runRoleCatalog(ctx, config.Roles{Implementer: role}, cfg.Models, liveRoleWindows(ctx, func(provider string) (*codex.Client, error) {
 			return p.client(ctx, provider)
-		}, logger)
+		}), logger)
 	}
 	return addCompare(ctx, s, data, cfg, out, a.wakeAt, catalog, logger)
 }
@@ -208,7 +208,7 @@ func compareCard(plan comparePlan, data []byte, originals []graph.Task, bases []
 	return goal, tasks, edges, nil
 }
 
-func addCompare(ctx context.Context, s *store.Store, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]int, error), logger *slog.Logger) (int, error) {
+func addCompare(ctx context.Context, s *store.Store, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]map[string]int, error), logger *slog.Logger) (int, error) {
 	plan, _, err := parseComparePlan(data, cfg)
 	if err != nil {
 		return 2, err
@@ -216,7 +216,7 @@ func addCompare(ctx context.Context, s *store.Store, data []byte, cfg config.Con
 	return addComparePlan(ctx, s, plan, data, cfg, out, wake, catalog, logger)
 }
 
-func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]int, error), logger *slog.Logger) (int, error) {
+func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data []byte, cfg config.Config, out io.Writer, wake string, catalog func(config.Role) (map[string]map[string]int, error), logger *slog.Logger) (int, error) {
 	lists, err := validateComparePlan(plan, cfg)
 	if err != nil {
 		return 2, err
@@ -245,7 +245,7 @@ func addComparePlan(ctx context.Context, s *store.Store, plan comparePlan, data 
 		if err != nil {
 			return 1, err
 		}
-		roles[name], err = resolveRoleList(name, list, windows, logger)
+		roles[name], err = resolveRoleList(name, list, windows, false, logger)
 		if err != nil {
 			return 2, err
 		}

@@ -153,8 +153,8 @@ func checkCompareGoal(t *testing.T, s *store.Store, id, a, b string, data []byte
 	}
 }
 
-func compareCatalog(role config.Role) (map[string]int, error) {
-	return map[string]int{"first": 400000, "second": 200000, "other": 300000}, nil
+func compareCatalog(role config.Role) (map[string]map[string]int, error) {
+	return map[string]map[string]int{"codex": {"first": 400000, "other": 300000}, "claude": {"second": 200000}}, nil
 }
 
 func compareFixture(t *testing.T) (string, *store.Store, config.Config) {

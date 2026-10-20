@@ -266,6 +266,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TelegramNotices — Telegram은 사건 키별 전송 기록으로 중복을 억제하되 전송 성공 뒤 기록 전 중단의 중복은 허용하고 연결 직후 지난 이력 대신 답이 필요한 현재 질문·승인은 보내며 Maestro가 넘긴 질문의 답은 해당 Task에 전달한다. — DESIGN §19.4·§19.5
 - TelegramConversation — Telegram 자유 대화는 답·안내를 표시하되 브리핑·비서 turn으로 분리하고 지시·승인·결정 카드의 답을 원래 요청에만 적용한다. — DESIGN §12·§19.5
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
+- RoleWindows — 실행 역할 창은 명시 설정·저장된 보일 모델 능력·provider 카탈로그·알려진 표 순으로 정하고 창을 모르는 항목은 모델 사슬에서 빼며 남는 항목이 없을 때만 시작을 거부하며, 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2
 - RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 카드 채택 전 Task 등록을 실행하지 않는다. — DESIGN §10·§12.8·§19.8
 
 ## 계약이 아닌 것

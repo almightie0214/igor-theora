@@ -232,7 +232,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
 		return engine.Deps{}, err
 	}
-	roles, err := runRoles(ctx, cfg.Roles, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }, logger)
+	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return provider.client(ctx, name) }), logger)
 	if err != nil {
 		return engine.Deps{}, err
 	}
@@ -278,8 +278,8 @@ func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {
 	}
 }
 
-func runRoles(ctx context.Context, roles config.Roles, client func(string) (*codex.Client, error), logger *slog.Logger) (engine.Roles, error) {
-	catalog, err := runRoleCatalog(ctx, roles, client, logger)
+func runRoles(ctx context.Context, roles config.Roles, models config.Models, live func(string) (map[string]int, error), logger *slog.Logger) (engine.Roles, error) {
+	catalog, err := runRoleCatalog(ctx, roles, models, live, logger)
 	if err != nil {
 		return engine.Roles{}, err
 	}
@@ -292,7 +292,7 @@ func runRoles(ctx context.Context, roles config.Roles, client func(string) (*cod
 		if (entry.name == "curator" || entry.name == "retro") && entry.role.Provider == "" {
 			continue
 		}
-		resolved, err := resolveRoleList(entry.name, entry.role, catalog, logger)
+		resolved, err := resolveRoleList(entry.name, entry.role, catalog, true, logger)
 		if err != nil {
 			return engine.Roles{}, err
 		}

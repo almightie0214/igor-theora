@@ -143,7 +143,7 @@ func (c *consoleControl) compareAdd(ctx context.Context, data []byte, s *store.S
 			return nil, 500, err
 		}
 	}
-	catalog := func(config.Role) (map[string]int, error) { return nil, nil }
+	catalog := func(config.Role) (map[string]map[string]int, error) { return nil, nil }
 	code, err := addComparePlan(ctx, s, plan, data, cfg, io.Discard, c.wake, catalog, slog.Default())
 	if err != nil {
 		return nil, compareAddCode(code, err), err

@@ -52,7 +52,7 @@ func (r *settingsReader) reload(ctx context.Context) (*engine.Settings, error) {
 	if !reflect.DeepEqual(cfg.Judge, r.judge) {
 		r.logger.Warn("settings change needs restart", "key", "judge")
 	}
-	roles, err := runRoles(ctx, cfg.Roles, func(name string) (*codex.Client, error) { return r.client(ctx, name) }, r.logger)
+	roles, err := runRoles(ctx, cfg.Roles, cfg.Models, liveRoleWindows(ctx, func(name string) (*codex.Client, error) { return r.client(ctx, name) }), r.logger)
 	if err != nil {
 		return nil, err
 	}

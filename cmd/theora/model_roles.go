@@ -5,67 +5,85 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-func runRoleCatalog(ctx context.Context, roles config.Roles, client func(string) (*codex.Client, error), logger *slog.Logger) (map[string]int, error) {
-	catalog := map[string]int{}
-	seen := map[string]bool{}
+// liveRoleWindows reads one provider's own live window list for role windows.
+func liveRoleWindows(ctx context.Context, client func(string) (*codex.Client, error)) func(string) (map[string]int, error) {
+	return func(provider string) (map[string]int, error) {
+		c, err := client(provider)
+		if err != nil {
+			return nil, err
+		}
+		if provider == "codex" {
+			return c.Catalog(ctx)
+		}
+		return c.ModelWindows(ctx)
+	}
+}
+
+// runRoleCatalog keeps a per-provider catalog: saved `models.shown`
+// capabilities first, then that provider's live windows for the rest.
+func runRoleCatalog(ctx context.Context, roles config.Roles, models config.Models, live func(string) (map[string]int, error), logger *slog.Logger) (map[string]map[string]int, error) {
+	catalogs := map[string]map[string]int{}
 	for _, entry := range consoleRoleEntries(consoleRoleLists(roles)) {
 		provider := entry.Provider
-		if provider == "" || seen[provider] {
+		if provider == "" || catalogs[provider] != nil {
 			continue
 		}
-		seen[provider] = true
-		c, err := client(provider)
-		var windows map[string]int
-		if err == nil {
-			if provider == "codex" {
-				windows, err = c.Catalog(ctx)
-			} else {
-				windows, err = c.ModelWindows(ctx)
-			}
-		}
+		saved := consoleSavedCatalog(models, provider)
+		windows, err := live(provider)
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
 		if err != nil {
 			logger.Info(provider+" catalog unavailable; falling back to context table", "error", err)
-			continue
 		}
 		for model, window := range windows {
-			catalog[model] = window
+			if window > 0 && saved[model] <= 0 {
+				saved[model] = window
+			}
 		}
+		catalogs[provider] = saved
 	}
-	return catalog, nil
+	return catalogs, nil
 }
 
-func resolveRoleList(name string, role config.Role, catalog map[string]int, logger *slog.Logger) (engine.Role, error) {
-	entries := role.Entries()
-	tokens := make([]int, len(entries))
-	sources := make([]string, len(entries))
-	minimum := 0
-	result := engine.Role{Provider: role.Provider, Model: role.Model, Effort: role.Effort, ServiceTier: role.ServiceTier}
-	for i, entry := range entries {
-		var err error
-		tokens[i], sources[i], err = config.ResolveContextTokens(name, entry, catalog)
+// resolveRoleList adopts each entry's window from its own provider catalog.
+// dropUnknown shortens the chain for unknown windows; compare keeps it intact.
+func resolveRoleList(name string, role config.Role, catalogs map[string]map[string]int, dropUnknown bool, logger *slog.Logger) (engine.Role, error) {
+	var targets []codex.Target
+	var windows []int
+	var sources []string
+	var lastErr error
+	for i, entry := range role.Entries() {
+		window, source, err := config.ResolveContextTokens(name, entry, catalogs[entry.Provider])
 		if err != nil {
-			return engine.Role{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)
+			if !dropUnknown {
+				return engine.Role{}, fmt.Errorf("%w: %v", errRunContextInvalid, err)
+			}
+			logger.Warn("role context window unknown", "role", name, "index", i, "provider", entry.Provider, "model", entry.Model)
+			lastErr = err
+			continue
 		}
-		if minimum == 0 || tokens[i] < minimum {
-			minimum = tokens[i]
-		}
-		if i > 0 {
-			result.Fallback = append(result.Fallback, codex.Target{Provider: entry.Provider, Model: entry.Model, Effort: entry.Effort, ServiceTier: entry.ServiceTier})
-		}
+		targets = append(targets, codex.Target{Provider: entry.Provider, Model: entry.Model, Effort: entry.Effort, ServiceTier: entry.ServiceTier})
+		windows, sources = append(windows, window), append(sources, source)
 	}
-	for i, entry := range entries {
-		logger.Info("role context window", "role", name, "provider", entry.Provider, "model", entry.Model, "context_tokens", tokens[i], "source", sources[i], "service_tier", entry.ServiceTier, "minimum", minimum)
+	if len(targets) == 0 {
+		return engine.Role{}, fmt.Errorf("%w: %v", errRunContextInvalid, lastErr)
 	}
-	result.ContextTokens = minimum
+	first := targets[0]
+	result := engine.Role{Provider: first.Provider, Model: first.Model, Effort: first.Effort, ServiceTier: first.ServiceTier, ContextTokens: slices.Min(windows)}
+	if len(targets) > 1 {
+		result.Fallback = targets[1:]
+	}
+	for i, target := range targets {
+		logger.Info("role context window", "role", name, "provider", target.Provider, "model", target.Model, "context_tokens", windows[i], "source", sources[i], "service_tier", target.ServiceTier, "minimum", result.ContextTokens)
+	}
 	return result, nil
 }
 
