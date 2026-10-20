@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 type DesignDraft struct {
 	ID, Title, GoalID string
 	Revision          int64
+	RegisteredRun     int64
 	Body              []byte
 }
 
@@ -30,6 +32,14 @@ func (s *Store) PutDesignDraft(ctx context.Context, chat int64, id string, body 
 	if _, err = designChatForWrite(ctx, tx, chat); err != nil {
 		return 0, err
 	}
+	revision, err = putDesignDraft(ctx, tx, chat, id, body, at)
+	if err != nil {
+		return 0, err
+	}
+	return revision, tx.Commit()
+}
+
+func putDesignDraft(ctx context.Context, tx *sql.Tx, chat int64, id string, body []byte, at time.Time) (revision int64, err error) {
 	err = tx.QueryRowContext(ctx, `INSERT INTO design_drafts(chat_id,id,title,revision,body,updated_at)
 		VALUES(?1,?2,COALESCE(json_extract(CASE WHEN json_valid(?3) THEN ?3 END,'$.title'),''),1,?3,?4)
 		ON CONFLICT(chat_id,id) DO UPDATE SET title=excluded.title,revision=design_drafts.revision+1,body=excluded.body,updated_at=excluded.updated_at
@@ -37,12 +47,12 @@ func (s *Store) PutDesignDraft(ctx context.Context, chat int64, id string, body 
 	if err != nil {
 		return 0, err
 	}
-	return revision, tx.Commit()
+	return revision, nil
 }
 
 // DesignDrafts returns every draft of the chat in id order.
 func (s *Store) DesignDrafts(ctx context.Context, chat int64) ([]DesignDraft, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id,title,revision,body,COALESCE(goal_id,'') FROM design_drafts WHERE chat_id=? ORDER BY id`, chat)
+	rows, err := s.db.QueryContext(ctx, `SELECT id,title,revision,body,COALESCE(goal_id,''),COALESCE(registered_run,0) FROM design_drafts WHERE chat_id=? ORDER BY id`, chat)
 	if err != nil {
 		return nil, err
 	}
@@ -51,7 +61,7 @@ func (s *Store) DesignDrafts(ctx context.Context, chat int64) ([]DesignDraft, er
 	for rows.Next() {
 		var draft DesignDraft
 		var body string
-		if err := rows.Scan(&draft.ID, &draft.Title, &draft.Revision, &body, &draft.GoalID); err != nil {
+		if err := rows.Scan(&draft.ID, &draft.Title, &draft.Revision, &body, &draft.GoalID, &draft.RegisteredRun); err != nil {
 			return nil, err
 		}
 		draft.Body = []byte(body)
