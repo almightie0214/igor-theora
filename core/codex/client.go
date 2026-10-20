@@ -20,6 +20,8 @@ type Options struct {
 	Decode        func(io.Reader, StreamObserver) (Response, error)
 	Headers       func(run string) map[string]string
 	Limit         func(http.Header, []byte) error
+	Quota         func([]byte) (Quota, error)
+	Reject        func(status int, raw []byte, message string) error
 	Now           func() time.Time
 	Wait          func(context.Context, time.Duration) error
 	Logger        *slog.Logger
@@ -280,21 +282,12 @@ func (c *Client) readResponse(ctx context.Context, resp *http.Response, secrets 
 
 func (c *Client) rejection(status int, body []byte, secrets []string) error {
 	message := safeBody(body, secrets...)
-	if c.auth.Provider == "coral" && status == http.StatusNotFound {
-		switch responseErrorCode(body) {
-		case "model_not_accepted", "model_retired":
-			return &ErrModelUnsupported{Status: status, Body: message}
+	if c.opts.Reject != nil {
+		if err := c.opts.Reject(status, body, message); err != nil {
+			return err
 		}
 	}
 	if status == http.StatusBadRequest {
-		if c.auth.Provider == "claude" {
-			if creditExhausted(body) {
-				return &ErrCreditExhausted{Status: status, Body: message}
-			}
-			if strings.Contains(string(body), "prompt is too long") {
-				return fmt.Errorf("%w (HTTP 400): %s", ErrContextOverflow, message)
-			}
-		}
 		if strings.Contains(string(body), "model is not supported") {
 			return &ErrModelUnsupported{Status: status, Body: message}
 		}

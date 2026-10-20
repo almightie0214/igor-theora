@@ -1,10 +1,13 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 )
+
+// Providers lists the provider names accepted in roles and shown models.
+var Providers = []string{"codex", "claude", "xai", "coral"}
 
 // ResolveContextTokens is run-time resolution, not configuration loading.
 // The source is config, catalog, or table for the adopted window.
@@ -59,10 +62,8 @@ func validateRoles(roles Roles) error {
 func validateRoleList(name string, list Role) error {
 	seen := make(map[string]bool)
 	for _, role := range list.Entries() {
-		switch role.Provider {
-		case "codex", "claude", "xai", "coral":
-		default:
-			return fmt.Errorf("roles.%s.provider must be codex, claude, xai, or coral", name)
+		if !slices.Contains(Providers, role.Provider) {
+			return fmt.Errorf("roles.%s.provider must be one of %s", name, strings.Join(Providers, ", "))
 		}
 		if role.ServiceTier != "" && role.ServiceTier != "default" && role.Provider != "codex" {
 			return fmt.Errorf("roles.%s.service_tier는 codex provider에만 쓴다", name)
@@ -75,30 +76,6 @@ func validateRoleList(name string, list Role) error {
 			return fmt.Errorf("roles.%s duplicate target %s", name, key)
 		}
 		seen[key] = true
-	}
-	return nil
-}
-
-func rejectMovedKeys(fields map[string]json.RawMessage) error {
-	for key, value := range fields {
-		if strings.EqualFold(key, "gate") {
-			return fmt.Errorf("gate는 theora.gate.json으로 옮겨졌다")
-		}
-		if !strings.EqualFold(key, "limits") {
-			continue
-		}
-		var limits map[string]json.RawMessage
-		if err := json.Unmarshal(value, &limits); err != nil {
-			return fmt.Errorf("decode limits: %w", err)
-		}
-		for key := range limits {
-			if strings.EqualFold(key, "dirty_poll_interval") || strings.EqualFold(key, "dirty_wait_limit") {
-				return fmt.Errorf("limits.dirty_poll_interval·dirty_wait_limit는 지운다")
-			}
-			if strings.EqualFold(key, "max_input_chars") {
-				return fmt.Errorf("limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다")
-			}
-		}
 	}
 	return nil
 }

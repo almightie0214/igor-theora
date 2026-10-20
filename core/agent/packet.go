@@ -224,9 +224,13 @@ func writeReviewContext(b *strings.Builder, in PacketInput) {
 	writeFindings(b, in.PriorFindings)
 	b.WriteString("\nDispositions:\n")
 	for _, disposition := range in.Dispositions {
-		fmt.Fprintf(b, "%d. %s: %s\n", disposition.Finding, disposition.Action, disposition.Reason)
+		fmt.Fprintf(b, "%d. %s: %s", disposition.Finding, disposition.Action, disposition.Reason)
+		if disposition.Cause != "" {
+			fmt.Fprintf(b, "\n   cause: %s", disposition.Cause)
+		}
+		b.WriteByte('\n')
 	}
-	b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. 해결되지 않았으면 새 finding에 `reraises`로 다시 올린다. 새 finding은 blocking만 올린다.\n")
+	b.WriteString("\n각 이전 finding의 해결 여부를 `prior`에 적는다. fixed는 disposition의 cause와 원래 finding의 rule이 코드에서 닫혔을 때만 resolved다. 지적된 입력만 지적된 자리에서 막고 원인이 남았으면 resolved:false로 두고 reason을 `증상만 막음`으로 시작한 뒤 reraises로 다시 올린다. rejected는 거절 근거가 타당하면 resolved다. 새 finding은 blocking만 올린다.\n")
 }
 
 // BuildRoundMessage appends feedback to an implementer conversation, not a new packet.
@@ -239,7 +243,7 @@ func BuildRoundMessage(round int, gateOutput string, findings []Finding) string 
 	if len(findings) > 0 {
 		b.WriteString("\n# Findings\n\n")
 		writeFindings(&b, findings)
-		b.WriteString("\n# Dispositions\n\n각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라.\n")
+		b.WriteString("\n# Dispositions\n\n각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라. fixed에는 cause(깨진 가정·규칙과 그 자리, 수정이 그 자리인지, 같은 원인의 다른 자리 처리)를 적는다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다.\n")
 	}
 	return b.String()
 }

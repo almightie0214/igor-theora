@@ -47,7 +47,7 @@ merge 조건의 기계 검사는 `theora gate`(또는 `go run ./cmd/theora gate`
 - **실행할 수 없는 리뷰어**(reviewer run: 엔진이 gate를 돌려 결과를 packet에 넣는다. read-only 세션)는 제공된 원문을 증거로 쓴다: packet의 gate 결과, 또는 작성자가 직접 돌린 원문. verdict에 출처와 head를 적는다. 원문이 없거나 다른 head의 것이면 그 검사를 통과로 적지 않고 요청한다. 실행하지 않은 검사를 통과로 적지 않는다.
 - **사람 쪽 gate 증거**(직접 실행·작성자 원문)는 `theora gate` 출력의 첫 줄과 끝줄이 모두 `revision: <리뷰하는 HEAD의 40자 SHA> clean`일 때만 유효하다. 두 revision이 리뷰 head와 같고 둘 다 clean이어야 한다. `none`·`unknown`·`dirty`, 두 줄의 불일치·누락은 증거가 아니다. 유효한 원문을 요청하고 통과로 적지 않는다. exit 0만으로 head의 검사를 확인했다고 보지 않는다.
 - **엔진 gate 증거**는 packet의 gate run에 기록된 candidate commit과 결과로 head를 대조한다. 사람 쪽 revision 줄 규칙으로 이를 대체하지 않는다.
-- Goal review run은 이미 main에 들어간 Task들의 병합 범위와 현재 파일을 리뷰하며 새 gate·merge를 실행하지 않는다 (DESIGN §4.9). 이것은 실행해야 할 gate의 생략이나 통과 증거가 아니다. Task 후보 gate와 필요한 병합 tree gate는 그대로 필수이며, 그 결과를 현재 main 전체에 실행한 gate 증거로 대신 쓰지 않는다. Goal review verdict에는 새 gate가 없는 run이라는 점과 입력의 현재 main head·Task별 범위 출처를 적는다. Task 리뷰에서 요구되는 검사 원문의 누락·실패·head 불일치는 위 증거 규칙을 따른다. Goal review packet은 성공한 Task merge run의 범위를 제공하며, 새 gate 결과나 각 Task의 gate 원문을 다시 요구하는 단계가 아니다. `limits.land_gate`는 값과 무관하게 설정 오류이며 착륙 gate·설정에 따른 skipped 예외는 없다 (DESIGN §11).
+- Goal review run은 이미 main에 들어간 Task들의 병합 범위와 현재 파일을 리뷰하며 새 gate·merge를 실행하지 않는다 (DESIGN §4.9). 이것은 실행해야 할 gate의 생략이나 통과 증거가 아니다. Task 후보 gate와 필요한 병합 tree gate는 그대로 필수이며, 그 결과를 현재 main 전체에 실행한 gate 증거로 대신 쓰지 않는다. Goal review verdict에는 새 gate가 없는 run이라는 점과 입력의 현재 main head·Task별 범위 출처를 적는다. Task 리뷰에서 요구되는 검사 원문의 누락·실패·head 불일치는 위 증거 규칙을 따른다. Goal review packet은 성공한 Task merge run의 범위를 제공하며, 새 gate 결과나 각 Task의 gate 원문을 다시 요구하는 단계가 아니다. `limits.land_gate`는 모르는 키로 버려지며 착륙 gate·설정에 따른 skipped 예외는 없다 (DESIGN §11).
 
 Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제로 있고 그 계약 이름이 `docs/core/TESTS.md`에도 있는지 확인한다 (Goal 리뷰는 Task 세부 리뷰를 반복하지 않고 목적·설계 대비 누락과 Task 간 정합성을 본다). 실행할 수 있으면 `go test ./<pkg>/ -run '<TestName>' -count=1 -v`, 아니면 소스에서 확인한다. 테스트나 TESTS.md 계약 이름이 없거나 `t.Skip`되거나 요구를 단언하지 않으면 blocking.
 
@@ -66,7 +66,7 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 
 ## 4. 적대적 읽기 (diff 전체를 한 줄씩)
 
-각 항목에 대해 "어떤 입력·상태에서 이 코드가 틀리는가"를 묻고, 재현 조건을 적을 수 있을 때만 finding으로 만든다. 다른 곳에 이미 있는 방어를 확인한 뒤 누락을 보고한다.
+각 항목에 대해 "어떤 입력·상태에서 이 코드가 틀리는가"를 묻고, 재현 조건을 적을 수 있을 때만 finding으로 만든다. 다른 곳에 이미 있는 방어를 확인한 뒤 누락을 보고한다. finding마다 그 지적이 비롯된 규칙(DESIGN 절, 이 문서의 항목, 또는 일반 원리)을 적는다. 해결 제안을 붙여도 되지만 제안이라고 표시하고 요구로 쓰지 않는다. 구현자·설계 담당자는 원인을 자기 말로 적는다.
 
 - **설계 대조.** DESIGN의 해당 절(상태 전이 표, attempt 절차 순서, 실패 enum, SQL schema, tool 표, 헤더·본문 형식, git 명령 규칙)과 코드가 글자 단위로 같은가. 다르면 코드가 틀렸거나 설계가 틀렸다. 어느 쪽인지 판정하고, 설계가 틀렸다면 설계 수정이 같은 PR에 있는지 본다. 동작을 바꾼 Task가 해당 DESIGN 장을 같은 Task에서 고치지 않았거나, DESIGN에 날짜·이력 서술이나 `docs/design/<goal>.md` 링크를 넣었으면 blocking이다.
 - **오류 처리.** 범용 sentinel 재사용, 오류 삼킴(`_ = err`), 오류를 로그만 하고 계속 진행, 오류 문자열에 토큰·절대 경로 노출, 일시 장애와 거부의 잘못된 분류.
@@ -99,13 +99,13 @@ Task 리뷰에서는 완료 조건에 **이름이 적힌 테스트**가 실제�
 - 완료 조건 테스트: <이름> PASS/FAIL ...
 
 ### 이전 finding 해결 여부 (prior)
-| 직전 리뷰 번호 | resolved (true/false) | reason (diff·gate 근거 또는 확인 불가 사유) |
+| 직전 리뷰 번호 | resolved (true/false) | reason (diff·gate 근거 또는 확인 불가 사유. fixed는 원인이 닫혔는가 — 지적된 입력만 지적된 자리에서 막고 원인이 남았으면 false, reason은 `증상만 막음`으로 시작. rejected는 거절 근거가 타당한가, 설계 리뷰는 새 판본이 규칙을 더 위반하지 않는가) |
 | --- | --- | --- |
 | <n> | <true/false> | <근거> |
 (이전 finding이 없으면 없음)
 
 ### Blocking findings
-1. <file:line> — <무엇이 틀렸고 어떤 입력에서 드러나는가> — 설계 근거: DESIGN §x.y — reraises: <미해결 직전 번호, 새 지적이면 생략>
+1. <file:line> — <무엇이 틀렸고 어떤 입력에서 드러나는가> — 규칙: <비롯된 규칙> — 설계 근거: DESIGN §x.y — reraises: <미해결 직전 번호, 새 지적이면 생략>
 ...
 
 ### Minor (verdict에 영향 없음)
@@ -121,7 +121,7 @@ Task 리뷰의 기계 검사는 실행한 gate 명령별 exit code와 대상 hea
 
 - `PASS`는 "Blocking findings가 0개이고 요구되는 기계 검사가 전부 통과"일 때만이다. 설계 리뷰에는 gate 요구가 없고 Goal review run에는 새 Goal-head gate 요구가 없지만, Task에 요구되는 검사 실패나 실제 blocking finding을 면제하지 않는다. 실행하지 않은 검사를 통과로 주장하지 않는다.
 - `CHANGES_REQUESTED`에는 blocking finding이 1개 이상 있어야 한다. 취향·스타일·장래 아이디어는 blocking이 아니다.
-- 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (Goal 리뷰 지적은 마지막 `goal-review` Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 gate·독립 리뷰·main 병합, DESIGN §4.9). 설계 채팅의 지적은 설계자가 초안을 고쳐 새 판본으로 다시 리뷰받는다. 다음 리뷰는 **이전 finding의 해결 여부**를 원래 번호로 먼저 `prior`에 판정하고, 미해결은 `reraises`로 다시 올린 뒤 새 커밋의 diff(설계 리뷰는 새 초안 판본)를 §4로 읽는다. 새로 넣는 것은 blocking뿐이다.
+- 리뷰어는 코드를 고치지 않는다. 수정은 구현자가 같은 Task의 fix round에서 한다 (Goal 리뷰 지적은 마지막 `goal-review` Task의 round 1 `# Findings`부터 고쳐 보통 Task처럼 gate·독립 리뷰·main 병합, DESIGN §4.9). 설계 채팅의 지적은 설계자가 초안을 고쳐 새 판본으로 다시 리뷰받는다. 다음 리뷰는 **이전 finding의 해결 여부**를 원래 번호로 먼저 `prior`에 판정하고, 미해결은 `reraises`로 다시 올린 뒤 새 커밋의 diff(설계 리뷰는 새 초안 판본)를 §4로 읽는다. 해결의 기준은 fixed는 구현자가 disposition `cause`에 적은 원인과 finding의 규칙이 코드에서 닫힌 것, rejected는 타당한 거절, 설계 리뷰는 새 판본이 finding의 규칙을 더 위반하지 않는 것이다. 설계 담당자의 답에 적힌 원인은 주장이지 근거가 아니다. 새로 넣는 것은 blocking뿐이다.
 - 리뷰어가 설계 자체의 결함을 발견하면 blocking finding으로 적되 "설계 결함"이라고 표시한다. 설계 수정은 Task가 명시적으로 허용한 범위에서만 한다. 허용하지 않은 설계 변경은 구현자가 `ask_user`로 판단을 요청하며, 승인된 설계 수정도 리뷰어가 검토한다.
 - 사람 쪽 코드 리뷰는 PR에 남긴다. gh 로그인이 PR 작성자와 같으면 승인 리뷰를 쓸 수 없으므로 `gh pr comment <n> --body-file <file>`(또는 `gh pr review <n> --comment`)로 남기고 첫 줄의 Verdict가 판정이다. 등록 전 설계 리뷰는 §5 판정을 설계 담당자에게 전달한다 (별도 설계 PR 없음).
 

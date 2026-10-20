@@ -56,9 +56,9 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 | tool | 역할 | 인자와 종료 조건 |
 | --- | --- | --- |
-| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`, `notes?`, `adjacent?`. 구조·예산·범위 점검을 통과해야 성공 종료한다. |
+| `submit` | implementer | `summary`(필수, 첫 줄 72자 이하), `tests_run`(문자열 배열), `dispositions?`(fixed는 cause 필수), `notes?`, `adjacent?`. 구조·예산·범위 점검을 통과해야 성공 종료한다. |
 | `ask_user` | implementer | `question`(필수, 2,000자 이하), `context?`. `needs_input`으로 끝낸다. |
-| `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·reraises?를 담는다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
+| `submit_review` | reviewer | `verdict`, `summary`, `findings`, `prior`. finding은 severity·file·line?·summary·reason·rule?·reraises?를 담으며 blocking은 rule 필수다. blocking이 있으면 changes_requested, 없으면 pass만 유효하다. |
 | `answer`·`retry`·`grant_budget`·`close_goal` | maestro | 각각 `text` 또는 `reason`. 엔진 action 성공 뒤 종료한다. |
 | `reply`·`escalate` | maestro | `text` 또는 `reason`, escalate의 `to?`. 판단만 기록하고 종료한다. 목적지는 human 하나이며 생략도 human, 다른 값은 tool 오류다. |
 | `add_goal`·`update_goal` | maestro | `goal` 객체. 검증·저장 결과를 돌려주며 비종료다. |
@@ -71,9 +71,9 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 | `submit_digest` | curator | `content`. CheckDigest 통과 때 종료, 거절은 이유를 돌려주고 같은 run에서 재제출한다(§12.7). 다른 tool은 없다. |
 | `submit_cards` | retro | `cards`(0–5개). 구조와 Metrics 근거 검사를 통과하면 종료한다(§12.8). |
 
-`submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason으로 파일 중복을 거부한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
+`submit.dispositions`는 현재 RoundMessage의 `# Findings` 번호마다 finding·action(fixed/rejected)·비어 있지 않은 reason 하나씩이다. `fixed`는 비어 있지 않은 `cause`(깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리)를 더하며 없으면 거절이다. 현재 findings가 없으면 빈 배열이며 이전 attempt의 findings는 의무를 만들지 않는다. `adjacent`는 최대 50개의 file·rule(1/2a/2b)·reason으로 파일 중복을 거부한다. 허용되는 딸린 변경의 내용은 §3.5에서 정한다.
 
-`submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 확인하지 못한 해결을 닫지 않기 위한 계약이다.
+`submit_review.prior`는 엔진이 준 직전 findings 개수의 각 번호마다 finding·resolved·reason 하나씩이다. 없으면 빈 배열이다. unresolved 번호는 정확히 한 새 finding의 reraises로 다시 올리고 resolved 번호는 다시 올리지 않는다. 새 리뷰의 번호는 새로 매기되 reraises가 직전 목록을 연결한다. 확인하지 못한 해결을 닫지 않기 위한 계약이다. resolved의 기준은 처리마다 다르다: fixed는 cause가 가리키는 원인과 finding의 rule이 코드에서 닫힌 것이고 지적된 자리에서 입력만 막은 수정은 unresolved다. rejected는 타당한 거절, 설계 review는 새 판본이 rule을 더 위반하지 않는 것이다.
 
 submit은 decode → 구조 검증 → CheckSubmit → implementer CheckAdjacent 순서다. 범위 보완 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 오류는 제출 거절이며, 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·알림 중복 억제·최종 판정은 §3.5·§4를 따른다.
 

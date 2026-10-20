@@ -50,7 +50,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 대화 kind와 무관하게 모든 일반 턴은 Role=designer, Design과 Assistant 정책을 함께 채운 한 실행 경로를 쓴다. worktree를 만들거나 정리하지 않는다. PC 파일 도구는 절대 경로와 승인·되돌림 정책을 쓰고 run 기본 cwd는 프로젝트 checkout이며 {tmp} 전개가 없다. 엔진 교체는 활성 설계 job을 읽기 worker로 세어 완료를 기다리고 대기 상한은 3분이다(§15).
 
-설계 턴의 `MaxTotalTokens`는 역할 한도와 300,000 중 작은 값, `MaxRunDuration`은 역할 한도와 30분 중 작은 값이다. CacheKey는 `design-chat:<chat>`다. reviewer run은 reviewer 설정·한도를 사용한다.
+설계 턴의 `MaxTotalTokens`·`MaxRunDuration`은 전역 `limits`를 그대로 쓴다. 창이 큰 모델은 컴팩션 전에 많이 읽으므로 설계 턴만 더 작은 누적 상한을 두지 않는다. CacheKey는 `design-chat:<chat>`다. reviewer run은 reviewer 설정·한도를 사용한다.
 
 매 설계 턴은 MCP 자격 증명의 새 snapshot으로 연결을 열고 그 턴이 닫는다. 접속 상태는 `.theora/data/mcp-status.json`에 기록한다. 서버별 실패는 상태로 표시하며, 도구와 연결 수명은 §7을 따른다.
 
@@ -62,7 +62,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 | `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 중단 안내 오류로 끝내고 다시 실행하지 않는다. 외부 행동 중복을 막는 경계다. 외부 행동이 없는 review·compact는 다시 실행한다. |
 | 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · <MM-DD HH:mm> 리셋 · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 리셋 시각은 오류의 `Quota.Windows` 중 사용률 100% 이상이고 미래인 창의 가장 이른 `ResetsAt`을 로컬 시각으로 쓰며, 해당 창이 없으면 리셋 절을 뺀다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
 | `provider_unavailable`·`provider_rejected` | 일반 턴은 입력을 남기고 `PauseDesignQueue`, revise는 실패 답을 기록한다. 인증 거부는 엔진 인증 중단 처리도 따른다. |
-| `budget_exhausted` | `이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
+| `budget_exhausted` | `이번 답이 limits의 토큰·시간 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
 | 그 밖의 실패 | `설계자가 답하지 못했습니다 (<failure>).`를 기록한다. |
 
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.

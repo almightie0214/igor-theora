@@ -9,6 +9,20 @@ import (
 )
 
 func TestShownModelCapabilities(t *testing.T) {
+	t.Run("registered provider", func(t *testing.T) {
+		original := Providers
+		defer func() { Providers = original }()
+		Providers = append(append([]string{}, original...), "orca")
+		path, _, revision := rolesFile(t, `{}`)
+		models := Models{Shown: []string{"orca:model"}}
+		if _, err := SaveShownModels(path, models, revision); err != nil {
+			t.Fatal(err)
+		}
+		cfg, err := Load(path)
+		if err != nil || !reflect.DeepEqual(cfg.Models.Shown, models.Shown) {
+			t.Fatalf("shown=%v err=%v", cfg.Models.Shown, err)
+		}
+	})
 	path, _, revision := rolesFile(t, `{"models":{"shown":["codex:old"]},"limits":{ "max_attempts":7 }}`)
 	caps := ModelCapability{ContextTokens: 1234, ReasoningEfforts: []string{"high", "max"}, ServiceTiers: []ModelServiceTier{{ID: "priority", Name: "Fast", Description: "extra"}}}
 	models := Models{Shown: []string{"codex:new", "claude:empty", "xai:unknown", "xai:context", "coral:deepseek"}, Capabilities: map[string]ModelCapability{"codex:new": caps, "claude:empty": {ReasoningEfforts: []string{}, ServiceTiers: []ModelServiceTier{}}, "xai:context": {ContextTokens: 5678}, "codex:hidden": caps}}
@@ -34,7 +48,7 @@ func TestShownModelCapabilities(t *testing.T) {
 		`{"models":{"capabilities":{"codex:":{}}}}`,
 		`{"models":{"capabilities":{"codex:x":{"context_tokens":-1}}}}`,
 		`{"models":{"capabilities":{"codex:x":{"reasoning_efforts":"high"}}}}`,
-		`{"models":{"capabilities":{"codex:x":{"service_tiers":[{"unknown":"x"}]}}}}`,
+		`{"models":{"capabilities":{"codex:x":{"service_tiers":[{"id":1}]}}}}`,
 	} {
 		if _, err := Parse(path, []byte(text)); err == nil {
 			t.Fatal("accepted", text)

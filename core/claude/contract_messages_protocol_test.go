@@ -2,9 +2,13 @@ package claude
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/almightie0214/igor-theora/core/codex"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"reflect"
 	"strings"
@@ -16,6 +20,7 @@ func TestMessagesProtocol(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
+		{"PromptTooLong", checkPromptTooLong},
 		{"EncodeMessagesRequest", checkEncodeMessagesRequest},
 		{"DecodeMessagesFixtures", checkDecodeMessagesFixtures},
 		{"EncodeInvalidItems", checkEncodeInvalidItems},
@@ -301,5 +306,23 @@ func testToolResultOrder(t *testing.T) {
 				t.Fatalf("messages = %v; want %v", messages, want)
 			}
 		})
+	}
+}
+
+func checkPromptTooLong(t *testing.T) {
+	auth := claudeAuth()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadRequest)
+		fmt.Fprintf(w, "{\"error\":{\"message\":\"prompt is too long %s\"}}", auth.AccessToken)
+	}))
+	defer server.Close()
+	opts := Options(auth)
+	opts.URL = server.URL
+	_, err := codex.NewClient(auth, opts).Complete(context.Background(), codex.Request{})
+	if !errors.Is(err, codex.ErrContextOverflow) {
+		t.Fatal(err)
+	}
+	if !strings.Contains(err.Error(), "HTTP 400") || !strings.Contains(err.Error(), "prompt is too long [redacted]") || strings.Contains(err.Error(), auth.AccessToken) {
+		t.Fatalf("unsafe context error: %v", err)
 	}
 }

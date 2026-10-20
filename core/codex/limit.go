@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"strings"
 )
 
 const limitBodyCap = 64 << 10
@@ -94,18 +93,6 @@ func limitSecrets(known []string, auth *Auth) []string {
 		secrets = append(secrets, auth.secretValues()...)
 	}
 	return secrets
-}
-
-func creditExhausted(body []byte) bool {
-	if strings.Contains(string(body), "credit balance is too low") {
-		return true
-	}
-	var payload struct {
-		Error struct {
-			Message string `json:"message"`
-		} `json:"error"`
-	}
-	return json.Unmarshal(body, &payload) == nil && strings.HasPrefix(payload.Error.Message, "You have reached your specified")
 }
 
 // codexAccountLimit reads the Codex 429 body. usage_limit_reached is a usage

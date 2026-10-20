@@ -6,7 +6,7 @@
 
 역할의 일·판단 기준·제출 형식은 `roles/<role>/agent.md`다. 저장소 전용 규칙은 해당 역할의 `theora.md`, engine tool 설명은 `roles/tools.md`와 `roles/<role>/tools.md`, 상황별 절차는 `roles/<role>/skills/*.md`에 둔다. tool 설명이 역할 계약을 바꾸거나 skill이 권한을 늘리지는 않는다. 같은 규칙을 여러 파일에 되풀이하면 서로 다른 안내가 되기 쉬우므로 역할의 일, 저장소 규칙, tool 사용법, 상황별 절차를 분리한다. 엔진 알림의 처리법은 그 알림 본문에 두고 계약·skill에 복제하지 않는다. 알림 조립 코드를 더하면서 계약 문장을 옮길 때는 먼저 코드를 더하고, 운영자가 실행 바이너리에 그 변경이 포함됐음을 확인한 뒤 별도 Task에서 계약의 중복 문장을 지운다. 계약은 run마다 다시 읽히지만 바이너리는 교체 전까지 바뀌지 않기 때문이다.
 
-LLM 방향 감독 역할은 두지 않는다. `roles.babysitter` 입력은 무시하고 WARN하며 설정 저장 때 쓰지 않는다(§11). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
+LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 키다(§11.1). 시작 초기화의 resetWatch는 `theora-babysitter/babysitter`의 running watch 행만 interrupted로 닫고 예약 Goal이나 새 watch run은 만들지 않는다.
 
 #### 출처와 대체
 
@@ -40,7 +40,7 @@ implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·�
 
 미실행·중단·출력 없음은 미확인이고 실패한 검사는 실패다. 그 이유를 설명해도 면제가 되지 않는다. 필수 확인이 불가능하거나 시점이 모순되면 ask_user로 결정받고, 일반 테스트 실패는 범위 안에서 고친다. 자동 테스트로 실제 IME·수동 브라우저 확인을 대신하거나 필수 검사를 착륙 뒤로 옮기지 않는다. 착륙 뒤 운영 관찰은 담당·환경·관찰 항목·미실행 상태를 리뷰 전 검사와 분리한다. gate 통과도 이 관찰을 대신하지 않는다.
 
-`tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). 딸린 변경의 허용 조건·adjacent 기록은 §3.5를 따른다.
+`tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). fixed는 깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리를 cause로 적고 원인 자리에서 고친다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다. 딸린 변경의 허용 조건·adjacent 기록은 §3.5를 따른다.
 
 ### 12.3 Reviewer
 
@@ -62,7 +62,7 @@ Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사�
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
-이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 타당한 rejected는 닫고, 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
+이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 해결 기준은 처리마다 다르다: fixed는 disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며 증상만 막은 수정은 `증상만 막음`으로 unresolved다. rejected는 타당한 거절이면 닫고, 설계 review는 새 판본이 rule을 더 위반하지 않으면 닫는다. blocking finding은 비롯된 rule을 적는다. 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
 
 ### 12.4 Maestro
 
@@ -114,7 +114,7 @@ task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지�
 
 #### 쌍 기록과 implementer 선택
 
-Task 병합 성공 뒤 merge 잠금 안에서 그 attempt의 review findings와 다음 implement dispositions를 번호로 짝지어 fixed만 기록한다. goal-review 수정은 goal_review findings를 쓴다. `.theora/lessons/<goal>.pairs.md`에 `## L<review run>.<finding index>`와 task·file:line·finding(300자)·why(1,200자)·fix(1,200자)·fixed_in을 append하고 `.theora/lessons/log`에 id를 한 줄씩 쓴다. 같은 id는 중복 기록하지 않으며 실패는 WARN이다. log 줄 번호가 실제 기록 순서이므로 run id 크기로 최신을 정하지 않는다. 쌍이 원자료, digest는 요약이다.
+Task 병합 성공 뒤 merge 잠금 안에서 그 attempt의 review findings와 다음 implement dispositions를 번호로 짝지어 fixed만 기록한다. goal-review 수정은 goal_review findings를 쓴다. `.theora/lessons/<goal>.pairs.md`에 `## L<review run>.<finding index>`와 task·file:line·finding(300자)·rule(300자)·why(disposition의 cause, 1,200자)·fix(1,200자)·fixed_in을 append하고 `.theora/lessons/log`에 id를 한 줄씩 쓴다. 같은 id는 중복 기록하지 않으며 실패는 WARN이다. log 줄 번호가 실제 기록 순서이므로 run id 크기로 최신을 정하지 않는다. 쌍이 원자료, digest는 요약이다.
 
 implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유형별 When과 현재 작업을 Jev로 판정해 p≥0.7인 유형을 p 내림차순(같으면 count 내림차순·id 순)으로 담고 안내 문단은 항상 넣는다. Jev 실패·비활성이면 count 내림차순·id 순으로 12,000 rune 안에 고르고 실패는 `lessons judge skipped` WARN으로 남긴다. 유형 글과 별도로 모든 *.pairs.md에서 touches와 파일 접두가 맞는 최근 쌍을 `# Lessons from the same files`에 8,000 rune까지 담는다. 특정 Goal 파일만 읽는 것은 아니다.
 
@@ -164,7 +164,7 @@ submit_cards는 0–5장, title 1–80자, problem·improvement·effect 각각 1
 
 ### 12.9 Jev 판정
 
-Jev는 judge.provider=typesafe, 기본 model=jev-latest인 외부 판정 서비스다. off이거나 키가 없어도 엔진 시작을 막지 않는다. `.theora/config/judge.json`의 enabled(없거나 읽기 불가이면 on), typesafe-auth.json의 api_key 또는 judge.url로 활성 여부를 정한다. 호출마다 키를 한 번 읽어 활성 확인과 요청에 같은 snapshot을 쓰며 비활성이면 ErrJudgeOff로 fail-open한다. curator의 유형 분류는 이 서비스를 쓰지 않는다.
+Jev는 judge.provider=typesafe, 기본 model=jev-preview인 외부 판정 서비스다. 설정 모델의 요청이 401 외의 이유로 실패하면 같은 호출을 jev-latest로 한 번 더 보내고 두 요청의 사용량을 합산한다(preview가 내려가도 판정이 fail-open으로 빠지지 않게). off이거나 키가 없어도 엔진 시작을 막지 않는다. `.theora/config/judge.json`의 enabled(없거나 읽기 불가이면 on), typesafe-auth.json의 api_key 또는 judge.url로 활성 여부를 정한다. 호출마다 키를 한 번 읽어 활성 확인과 요청에 같은 snapshot을 쓰며 비활성이면 ErrJudgeOff로 fail-open한다. curator의 유형 분류는 이 서비스를 쓰지 않는다.
 
 prepare에서 교훈 유형 선택(§12.7)과 관련 파일의 질문별 확률에 쓴다. state는 Task/Goal 제목·id, Work spec, Scope(touches/allowed는 행동 증거가 아니라는 표지), 출처가 붙은 Current findings를 전체 6,000 rune 안에 구성한다. 메타는 600 rune까지, 나머지는 짧은 블록의 여유를 재분배해 잘림을 표시한다. 선택 note에 블록별 원문/전송 길이·출처·base·model·질문/입력 hash를 남긴다. 이는 판정용 view이며 현재 implementer의 findings나 dispositions 의무를 바꾸지 않는다. 새 implement 대화 round 1에서만 prepare base의 경로·선언 머리를 packet에 넣는다. 이름 신호가 없으면 Relevant files 절이 없고, 1–20개면 Jev와 무관하게 전부, 20개 초과면 최대 5개를 고른다. 현재 finding 파일을 우선하며 Jev p와 경로 보너스를 쓴다. 비활성·오류 때도 명시 경로/이름 신호의 선택 규칙을 쓰며 본문은 자동 주입하지 않는다. 선택은 지시나 정확성 보장이 아니라 탐색 시작점이다.
 

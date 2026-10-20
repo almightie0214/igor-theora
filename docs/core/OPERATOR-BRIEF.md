@@ -33,9 +33,9 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 .\.theora\runtime\theora.exe gate      # exit 0이어야 시작한다
 ```
 
-- `.theora/config/theora.json`: `project.branch` = Task 병합 대상 `main` (`release_branch`는 삭제), `limits.max_parallel_tasks` 3~4, `max_fix_rounds` 3, `max_total_tokens` 1,000,000(캐시 제외, §7.6). `gate` 키는 없다 (DESIGN §6). 세션은 이 네 값만 고친다.
+- `.theora/config/theora.json`: `project.branch` = Task 병합 대상 `main`, `limits.max_parallel_tasks` 3~4, `max_fix_rounds` 3, `max_total_tokens` 1,000,000(캐시 제외, §7.6). `gate` 키는 없다 (DESIGN §6). 세션은 이 네 값만 고친다.
 - 엔진은 git 자동 정리를 끈다. pack 수가 50을 넘거나 한 달에 한 번, 엔진을 멈춘 동안 `git gc`를 실행한다.
-- main에 upstream이 있으면 엔진은 Task 병합과 설계 commit을 upstream에 non-force push한다. 없으면 엔진 소유 통합 ref에 CAS로 게시하고 안전할 때만 사용자 main을 ff-only로 따라가게 한다 (DESIGN §9.4). `gh`는 issue 사본 연동에 쓰며 호스팅 없이도 로컬 Goal이 정본이다. `limits.land_gate`가 남아 있으면 시작 시 설정 오류이므로 지운다.
+- main에 upstream이 있으면 엔진은 Task 병합과 설계 commit을 upstream에 non-force push한다. 없으면 엔진 소유 통합 ref에 CAS로 게시하고 안전할 때만 사용자 main을 ff-only로 따라가게 한다 (DESIGN §9.4). `gh`는 issue 사본 연동에 쓰며 호스팅 없이도 로컬 Goal이 정본이다.
 - 자격 파일(`codex-auth.json` 등, 역할의 provider별)이 없으면 브라우저 로그인이 필요하다. 사용자 몫이므로 보고하고 그 provider를 쓰는 일은 멈춘다.
 - Goal 설계 파일은 그 Goal 결정의 정본으로 done 뒤에도 남는다. 현행 규칙은 그 동작을 바꾸는 Task가 DESIGN 장에 현재 동작과 이유로 쓰고, DESIGN은 설계 파일을 인용하지 않는다. DESIGN에는 날짜·관측·결정 기록·옛 동작을 쓰지 않는다.
 - Goal 등록: 사용자와 정해 리뷰·승인받은 설계를 `.theora/drafts/<goal-id>.md` 하나로 쓰고 Goal JSON의 선택 `design`(Markdown, 최대 256 KiB)에 넣어 `theora goal add <goal.json>` 또는 콘솔 `/goal/add`로 등록한다. 로컬 Goal 카드가 정본이며 issue는 사본이다. 엔진은 다음 tick에 설계를 main의 `Design <goal-id>` commit으로 `docs/design/<goal-id>.md`에 발행하고(사람은 이 경로에 쓰지 않는다), 그 hash가 등록본과 같아진 뒤 Task admission·Goal review를 시작한다 (별도 설계 PR 없음). 발행 실패는 해당 Goal만 대기하고 1분 뒤 다시 시도한다. 등록 전 2절 체크리스트를 통과시킨다.

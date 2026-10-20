@@ -3,7 +3,9 @@ package claude
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
 )
@@ -17,11 +19,13 @@ func Options(auth *codex.Auth) codex.Options {
 		Encode:           encodeRequest,
 		Decode:           decodeProgress,
 		Limit:            spendLimit,
+		Quota:            claudeQuota,
+		Reject:           reject,
 		QuotaURL:         "https://api.anthropic.com/api/oauth/usage",
 		QuotaFromHeaders: quotaFromHeaders,
 		Headers: func(string) map[string]string {
 			if auth.IsAPIKey() {
-				return map[string]string{"anthropic-version": "2023-06-01"}
+				return map[string]string{"anthropic-version": "2023-06-01", "User-Agent": ""}
 			}
 			userAgent := ""
 			if auth != nil {
@@ -53,4 +57,28 @@ func spendLimit(_ http.Header, body []byte) error {
 		return &codex.ErrCreditExhausted{Status: http.StatusTooManyRequests}
 	}
 	return nil
+}
+
+func reject(status int, raw []byte, message string) error {
+	if status == http.StatusBadRequest {
+		if creditExhausted(raw) {
+			return &codex.ErrCreditExhausted{Status: status, Body: message}
+		}
+		if strings.Contains(string(raw), "prompt is too long") {
+			return fmt.Errorf("%w (HTTP 400): %s", codex.ErrContextOverflow, message)
+		}
+	}
+	return nil
+}
+
+func creditExhausted(body []byte) bool {
+	if strings.Contains(string(body), "credit balance is too low") {
+		return true
+	}
+	var payload struct {
+		Error struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	return json.Unmarshal(body, &payload) == nil && strings.HasPrefix(payload.Error.Message, "You have reached your specified")
 }

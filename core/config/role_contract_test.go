@@ -11,6 +11,15 @@ func TestRoleConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("registered provider", func(t *testing.T) {
+		original := Providers
+		defer func() { Providers = original }()
+		Providers = append(append([]string{}, original...), "orca")
+		cfg, err := Parse(path, []byte(`{"roles":{"implementer":{"provider":"orca","model":"model","effort":"high"}}}`))
+		if err != nil || cfg.Roles.Implementer.Provider != "orca" {
+			t.Fatalf("role=%+v err=%v", cfg.Roles.Implementer, err)
+		}
+	})
 	for _, tc := range []struct {
 		name, roles string
 		check       func(*testing.T, Roles)
@@ -63,7 +72,7 @@ func TestRoleConfiguration(t *testing.T) {
 		})
 	}
 	for _, raw := range []string{
-		`"designer":{}`, `"designer":[]`, `"designer":null`, `"implementer":[]`, `"implementer":[{"model":"m","effort":"high"}]`,
+		`"implementer":1`, `"implementer":[]`, `"implementer":[{"model":"m","effort":"high"}]`,
 		`"implementer":[{"provider":"codex","model":"","effort":"high"}]`,
 		`"implementer":[{"provider":"codex","model":"m"}]`,
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,

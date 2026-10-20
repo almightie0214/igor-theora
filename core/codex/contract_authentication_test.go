@@ -21,6 +21,9 @@ func TestAuthentication(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"LoadAuthRequiresAccountIDOnlyForCodex", checkLoadAuthRequiresAccountIDOnlyForCodex},
+		{"RegistryKeyHeaders", checkRegistryKeyHeaders},
+		{"RegistryInvalidFiles", checkRegistryInvalidFiles},
+		{"CheckAccess", checkAccess},
 		{"CoralKeyFiles", checkCoralKeyFiles},
 		{"RefreshRewritesFileAtomically", checkRefreshRewritesFileAtomically},
 		{"RefreshSkipsSaveAfterLogout", checkRefreshSkipsSaveAfterLogout},
@@ -276,5 +279,151 @@ func assertAuthFiles(t *testing.T, path string) {
 	}
 	if perm := stat.Mode().Perm(); perm&0077 != 0 && perm != 0666 {
 		t.Fatalf("permissions %o", perm)
+	}
+}
+
+func checkRegistryKeyHeaders(t *testing.T) {
+	original := Providers
+	defer func() { Providers = original }()
+	for _, header := range []string{"", "x-api-key"} {
+		t.Run("header="+header, func(t *testing.T) {
+			Providers = append(append([]Provider{}, original...), Provider{ID: "orca", Name: "Orca", Key: true, KeyOnly: true, KeyHeader: header})
+			path := filepath.Join(t.TempDir(), "auth.json")
+			if err := os.WriteFile(path, []byte("{\"provider\":\"orca\",\"api_key\":\"fixture-api-key-1234\"}"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			auth, err := LoadAuth(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := auth.Reload(); err != nil {
+				t.Fatal(err)
+			}
+			if auth.DisplayName("orca") != "API 키 …1234" {
+				t.Fatal("key display depends on provider name")
+			}
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				bearer, key := "Bearer fixture-api-key-1234", ""
+				if header != "" {
+					bearer, key = "", "fixture-api-key-1234"
+				}
+				if r.Header.Get("Authorization") != bearer || r.Header.Get("x-api-key") != key || r.Header.Get("anthropic-workspace-id") != "" {
+					t.Errorf("wrong headers: %v", r.Header)
+				}
+				if header != "" && len(r.Header.Values("Authorization")) != 0 {
+					t.Error("Authorization must be absent")
+				}
+				if header == "" && len(r.Header.Values("x-api-key")) != 0 {
+					t.Error("x-api-key must be absent")
+				}
+				if r.Method == "POST" {
+					respondText(t, w)
+				}
+			}))
+			defer server.Close()
+			opts := Options{URL: server.URL, ModelsURL: server.URL, Headers: func(string) map[string]string { return nil }}
+			client := NewClient(auth, opts)
+			if err := client.CheckAccess(context.Background()); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := client.Complete(context.Background(), Request{}); err != nil {
+				t.Fatal(err)
+			}
+			if calls != 2 {
+				t.Fatal(calls)
+			}
+		})
+	}
+}
+
+func checkRegistryInvalidFiles(t *testing.T) {
+	for _, tc := range []struct{ name, provider, key string }{
+		{"unknown", "orca", ""},
+		{"codex key", "codex", "fixture-key"},
+		{"xai key", "xai", "fixture-key"},
+		{"key only oauth", "coral", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			auth := &Auth{Provider: tc.provider, AccessToken: "test-access", path: filepath.Join(t.TempDir(), "auth.json")}
+			fields := map[string]string{"provider": tc.provider, "api_key": tc.key, "access_token": "access", "refresh_token": "refresh", "expires_at": "2030-01-01T00:00:00Z", "account_id": "account"}
+			if tc.key != "" {
+				fields["access_token"] = ""
+			}
+			body, err := json.Marshal(fields)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(auth.path, body, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := LoadAuth(auth.path); !errors.Is(err, ErrAuthFileInvalid) {
+				t.Fatalf("LoadAuth: %v", err)
+			}
+			if err := auth.Reload(); !errors.Is(err, ErrAuthFileInvalid) {
+				t.Fatalf("Reload: %v", err)
+			}
+			if auth.AccessToken != "test-access" {
+				t.Fatal("invalid file changed live credentials")
+			}
+		})
+	}
+}
+
+func checkAccess(t *testing.T) {
+	for _, status := range []int{200, 201, 204, 400, 401, 302} {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if r.Method != "GET" || r.URL.Path != "/models" || r.Header.Get("Accept") != "application/json" {
+					t.Errorf("wrong access request: %s %s", r.Method, r.URL)
+				}
+				w.Header().Set("Location", "/redirected")
+				w.WriteHeader(status)
+				fmt.Fprint(w, "{\"error\":{\"message\":\"test-access denied\"}}")
+			}))
+			defer server.Close()
+			opts := Options{ModelsURL: server.URL + "/models", TokenURL: server.URL + "/token"}
+			err := NewClient(testAuth(), opts).CheckAccess(context.Background())
+			if status == 200 {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				var rejected *ErrProviderRejected
+				if !errors.As(err, &rejected) || rejected.Status != status {
+					t.Fatal(err)
+				}
+				if status == 204 {
+					if rejected.Body != "" {
+						t.Fatal(rejected.Body)
+					}
+				} else if rejected.Body != "{\"error\":{\"message\":\"[redacted] denied\"}}" {
+					t.Fatal(rejected.Body)
+				}
+			}
+			if calls != 1 {
+				t.Fatalf("access check retried or redirected: %d", calls)
+			}
+		})
+	}
+	t.Run("bounded body", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(403)
+			fmt.Fprint(w, strings.Repeat("x", 70<<10))
+		}))
+		defer server.Close()
+		err := NewClient(testAuth(), Options{ModelsURL: server.URL}).CheckAccess(context.Background())
+		var rejected *ErrProviderRejected
+		if !errors.As(err, &rejected) || rejected.Status != 403 || len(rejected.Body) != 64<<10 {
+			t.Fatalf("body cap not applied: %v", err)
+		}
+	})
+	server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	server.Close()
+	if err := NewClient(testAuth(), Options{ModelsURL: server.URL}).CheckAccess(context.Background()); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatal(err)
 	}
 }
