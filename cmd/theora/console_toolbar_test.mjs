@@ -204,3 +204,52 @@ run("applyTheme('paper-clay')");
 assert.equal(document.documentElement.dataset.theme,'paper-clay');
 assert.equal(document.documentElement.dataset.scheme,'light');
 console.log('PASS theme startup: saved dark, unknown id defaults to light; paper-clay applies light scheme');
+
+{
+ const menu=$('theme-menu'),cards=menu.querySelectorAll('.theme-card');
+ assert.equal($('theme').getAttribute('popovertarget'),menu.id);
+ assert.equal($('theme').getAttribute('aria-label'),'테마');
+ assert.equal(menu.hasAttribute('popover'),true);
+ assert.equal(menu.parent,document.body);
+ assert.equal(cards.length,28);
+ assert.deepEqual(cards.map(card=>card.dataset.theme),V.themes.map(theme=>theme.id));
+ assert.deepEqual(cards.map(card=>card.dataset.scheme),V.themes.map(theme=>theme.scheme));
+ assert.deepEqual(cards.filter(card=>card.getAttribute('aria-pressed')==='true').map(card=>card.dataset.theme),['light']);
+ // Use a mockup descendant too: delegation must reach the owning card.
+ for(const [type,id] of [['pointerover','emerald'],['focusin','paper-clay']]) {
+  const card=cards.find(card=>card.dataset.theme===id),theme=V.themes.find(theme=>theme.id===id);
+  card.focus();
+  for(const fn of menu.handlers[type]||[])fn({target:card.querySelector('.theme-read')});
+  assert.equal(document.documentElement.dataset.theme,id,type);
+  assert.equal(document.documentElement.dataset.scheme,theme.scheme,type);
+  assert.equal(run("localStorage.getItem('theme')"),'unknown-theme','preview must not save');
+  assert.deepEqual(cards.filter(card=>card.getAttribute('aria-pressed')==='true').map(card=>card.dataset.theme),['light']);
+  for(const fn of menu.handlers.pointerleave||[])fn({target:menu});
+  assert.equal(document.documentElement.dataset.theme,'light');
+  assert.equal(document.documentElement.dataset.scheme,'light');
+  assert.equal(document.activeElement,card,'pointerleave must not move focus');
+ }
+ const dark=cards.find(card=>card.dataset.theme==='dark');
+ for(const fn of menu.handlers.pointerover||[])fn({target:dark});
+ dark.focus();
+ for(const fn of menu.handlers.toggle||[])fn({newState:'closed'});
+ assert.equal(document.documentElement.dataset.theme,'light');
+ assert.equal(document.documentElement.dataset.scheme,'light');
+ assert.equal(document.activeElement,$('theme'));
+ // Click without a preceding hover/focus event must save and apply as well.
+ cards.find(card=>card.dataset.theme==='emerald').querySelector('.theme-read').click();
+ assert.equal(run("localStorage.getItem('theme')"),'emerald');
+ assert.equal(document.documentElement.dataset.theme,'emerald');
+ assert.equal(document.documentElement.dataset.scheme,'dark');
+ assert.equal(document.activeElement,$('theme'));
+ assert.deepEqual(cards.filter(card=>card.getAttribute('aria-pressed')==='true').map(card=>card.dataset.theme),['emerald']);
+ for(const fn of menu.handlers.focusin||[])fn({target:cards[0]});
+ for(const fn of menu.handlers.pointerleave||[])fn({target:menu});
+ assert.equal(document.documentElement.dataset.theme,'emerald','return to newly saved theme');
+ assert.equal(document.documentElement.dataset.scheme,'dark');
+ boot('http://fixture.invalid/tasks');await flush();
+ assert.equal(document.documentElement.dataset.theme,'emerald');
+ assert.equal(document.documentElement.dataset.scheme,'dark');
+ assert.deepEqual($('theme-menu').querySelectorAll('[aria-pressed="true"]').map(card=>card.dataset.theme),['emerald']);
+ console.log('PASS theme picker: 28 cards, delegated pointer/focus preview without saving, leave retains focus, close restores theme and opener focus, click persists selection across startup');
+}
