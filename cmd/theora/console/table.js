@@ -11,13 +11,18 @@ export const screens = {
  goals:['id','task','status','actions'], done:['goal','id','task','attempt','commit','completed'],
  accounts:['account','usage','detail','accountActions']
 };
-// Screen rules: the column that takes the remaining area, the stored width columns, and sortable/filterable heads.
+// Screen rules: the column that takes the remaining area, the stored width columns, the resize handles
+// (each handle trades width with its pair column) and sortable/filterable heads.
 const rules = {
  board:{room:'task',saved:['id','goal','stage','status'],sorts:['id','task','goal'],filters:['goal']},
  goals:{room:'task',saved:['id','goal','stage','status'],sorts:['id','task','status'],filters:['status']},
  done:{room:'task',saved:['goal','id','attempt','commit','completed'],sorts:['goal','task','attempt','completed'],filters:['goal']},
- accounts:{room:'usage',saved:['account','detail'],sorts:[],filters:[]}
+ accounts:{room:'usage',saved:['account','detail','accountActions'],handles:['account','usage','detail'],pairs:{account:'usage',usage:'detail',detail:'accountActions'},sorts:[],filters:[]}
 };
+const handlesOf = screen => rules[screen].handles ?? rules[screen].saved;
+const pairOf = (screen,id) => rules[screen].pairs?.[id] ?? rules[screen].room;
+// The columns a gesture on this handle stores: the handle itself and its pair, when either is stored.
+const savedOf = (screen,id) => [id,pairOf(screen,id)].filter(key=>rules[screen].saved.includes(key));
 export const columnCount = screen => screens[screen].length;
 export const storageKey = screen => 'theora.table.'+(screen==='done'||screen==='accounts'?screen:'board');
 export function readWidths(screen,storage) {
@@ -46,19 +51,21 @@ export function fitWidths(screen,area,saved={}) {
  values[room]=Math.max(roomMin,area-Object.values(values).reduce((n,v)=>n+v,0));
  return values;
 }
-export function resizeLimit(screen,area,values,id) {
- const room=rules[screen].room;
- return Math.max(columns[id].min,Math.min(maxWidth,area-columns[room].min-fixedColumns(screen).filter(key=>key!==id).reduce((n,key)=>n+values[key],0)));
+function resizeRange(screen,values,id) {
+ const pair=pairOf(screen,id), saved=rules[screen].saved, span=values[id]+values[pair];
+ const low=Math.max(columns[id].min, saved.includes(pair) ? span-maxWidth : -Infinity);
+ const high=Math.min(saved.includes(id) ? maxWidth : Infinity, span-columns[pair].min);
+ return {low, high:Math.max(low,high)};
 }
 function sizeHandle(id,screen,value) {
- if(!rules[screen].saved.includes(id))return '';
+ if(!handlesOf(screen).includes(id))return '';
  return `<span class="column-size" data-size="${id}" role="separator" tabindex="0" aria-orientation="vertical" aria-label="${columns[id].label} 열 너비" aria-valuemin="${columns[id].min}" aria-valuemax="${maxWidth}" aria-valuenow="${value}" title="드래그 또는 왼쪽/오른쪽 키 (Shift: 50px), Home/End. Esc: 취소"></span>`;
 }
 function columnHead(key,screen,saved,order) {
  const sortable=rules[screen].sorts.includes(key), active=order.sort===key, count=order.filters?.[key]?.size||0;
  const label=sortable?`<button class="column-sort" data-sort="${key}">${columns[key].label}${active?`<span class="chevron ${order.dir==='asc'?'up':''}">${order.arrow||''}</span>`:''}</button>`:columns[key].label;
  const filter=rules[screen].filters.includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${columns[key].label} 필터${count?` · ${count}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order.filterIcon||''}</button>`:'';
- return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${filter}${sizeHandle(key,screen,saved[key]??columns[key].width)}</th>`;
+ return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${active?(order.dir==='asc'?'ascending':'descending'):'none'}"`:''}>${label}${filter}${sizeHandle(key,screen,saved[key]??columns[key].width??columns[key].min)}</th>`;
 }
 export function tableCols(screen) {
  const saved=readWidths(screen), room=rules[screen].room;
@@ -78,12 +85,17 @@ export function columnFilter(options,selected,esc,check) {
 export function tableFrame(screen, id, rows='', order={}) {
  return `<div class="table-scroll" tabindex="0" role="region" aria-label="${screen==='done'?'작업 이력':'Task'} 표 가로 스크롤"><table${id?` id="${id}"`:''} class="task-table ${screen==='goals'?'goal-board':screen==='done'?'done-table':''}" data-table="${screen}">${tableCols(screen)}<thead>${tableHead(screen,order)}</thead><tbody>${rows}</tbody></table></div>`;
 }
-function applyWidths(table,values,area) {
+function applyWidths(table,values) {
  const screen=table.dataset.table;
  for(const id of screens[screen]) {
   table.querySelector(`col[data-col="${id}"]`).setAttribute('width',values[id]);
   const handle=table.querySelector(`[data-size="${id}"]`);
-  if(handle){handle.setAttribute('aria-valuenow',Math.round(values[id]));handle.setAttribute('aria-valuemax',Math.floor(resizeLimit(screen,area,values,id)));}
+  if(handle){
+   const range=resizeRange(screen,values,id);
+   handle.setAttribute('aria-valuenow',Math.round(values[id]));
+   handle.setAttribute('aria-valuemin',Math.round(range.low));
+   handle.setAttribute('aria-valuemax',Math.round(range.high));
+  }
  }
 }
 // One controller per document; it owns the live gesture, not the rendered handle.
@@ -96,7 +108,7 @@ export function bindSizing(root,onEnd) {
    const width=area(table);
    if(drawn.get(table)?.area===width)continue;
    const values=fitWidths(table.dataset.table,width,readWidths(table.dataset.table));
-   drawn.set(table,{area:width,values});applyWidths(table,values,width);
+   drawn.set(table,{area:width,values});applyWidths(table,values);
   }
  }
  const observer=new root.defaultView.ResizeObserver(layout);
@@ -105,24 +117,27 @@ export function bindSizing(root,onEnd) {
  function begin(el,pointer=null,x=0) {
   const table=el.closest('[data-table]'), screen=table.dataset.table, id=el.dataset.size;
   const saved=readWidths(screen), values=drawn.get(table)?.values??fitWidths(screen,area(table),saved);
-  const start=el.closest('th').getBoundingClientRect().width;
-  active={el,table,screen,id,saved,values,start,x,pointer,area:area(table),value:start,changed:false};
+  const start=el.closest('th').getBoundingClientRect().width, pair=pairOf(screen,id);
+  const current={...values,[id]:start};
+  const range=resizeRange(screen,current,id), span=current[id]+current[pair];
+  active={el,table,screen,id,saved,values,start,pair,span,range,x,pointer,area:area(table),value:start,changed:false};
   table.setAttribute('data-sizing','true');el.focus({preventScroll:true});
  }
- // The remaining-area column gives up exactly what a resized column takes, so the table keeps its total width.
- const sized=(a,value)=>({...a.values,[a.id]:value,[rules[a.screen].room]:Math.max(columns[rules[a.screen].room].min,a.values[rules[a.screen].room]+a.start-value)});
+ // The pair column gives up exactly what the handle column takes, so the table keeps its total width.
+ const sized=(a,value)=>({...a.values,[a.id]:value,[a.pair]:a.span-value});
  function change(value) {
-  const limit=resizeLimit(active.screen,active.area,active.values,active.id);
-  active.value=Math.max(columns[active.id].min,Math.min(limit,Math.round(value)));
+  active.value=Math.max(active.range.low,Math.min(active.range.high,Math.round(value)));
   active.changed=true;
-  applyWidths(active.table,sized(active,active.value),active.area);
+  applyWidths(active.table,sized(active,active.value));
  }
  function finish(save) {
   if(!active)return;
   const a=active;active=null;if(a.pointer!==null)suppress=true;
   if(save && a.changed) {
    try {
-    globalThis.localStorage.setItem(storageKey(a.screen),JSON.stringify({...a.saved,[a.id]:a.value}));
+    const stored={};
+    for(const key of savedOf(a.screen,a.id))stored[key]=key===a.id?a.value:a.span-a.value;
+    globalThis.localStorage.setItem(storageKey(a.screen),JSON.stringify({...a.saved,...stored}));
     // Preserve other drawn fixed widths until the area changes, even if preferences were scaled.
     drawn.set(a.table,{area:a.area,values:sized(a,a.value)});
    }catch{drawn.delete(a.table);/* Storage may be disabled; re-read defaults below. */}
@@ -130,7 +145,7 @@ export function bindSizing(root,onEnd) {
   if(!save || !a.changed)drawn.set(a.table,{area:a.area,values:a.values});
   // At the same area, keep confirmed widths or restore the gesture's starting widths.
   // Only an area change (or a failed storage write) fits the stored preferences again.
-  if(drawn.get(a.table)?.area===area(a.table))applyWidths(a.table,drawn.get(a.table).values,a.area);
+  if(drawn.get(a.table)?.area===area(a.table))applyWidths(a.table,drawn.get(a.table).values);
   layout();
   a.table.removeAttribute('data-sizing');
   if(a.pointer!==null && a.el.hasPointerCapture(a.pointer))a.el.releasePointerCapture(a.pointer);
@@ -166,7 +181,7 @@ export function bindSizing(root,onEnd) {
   if(key==='Enter'){finish(true);return;}
   if(!active)begin(el);
   const step=event.shiftKey?50:10;
-  change(key==='Home'?columns[active.id].min:key==='End'?maxWidth:active.value+(key==='ArrowLeft'?-step:step));
+  change(key==='Home'?active.range.low:key==='End'?active.range.high:active.value+(key==='ArrowLeft'?-step:step));
  });
  root.addEventListener('keyup',event=>{
   if(active?.pointer===null && ['ArrowLeft','ArrowRight','Home','End'].includes(event.key))finish(true);

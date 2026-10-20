@@ -412,7 +412,7 @@ body[data-screen=settings] #content{padding:0}
 .provider-table .quota-line{margin:var(--sp-2) 0 0}
 .provider-table .quota-label{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis}
 .provider-table .quota-mark{justify-self:start;min-width:0;overflow:hidden}
-.provider-table .quota-reset{justify-self:end;overflow:visible}
+.provider-table .quota-reset{justify-self:start;overflow:visible}
 #account-choices{display:grid;gap:8px;margin-bottom:12px}
 #claude-key-form{margin-bottom:12px}
 .error-text,.provider-table p.error-text{color:var(--danger-text)}
@@ -430,7 +430,7 @@ body[data-screen=settings] #content{padding:0}
 .goal-table{table-layout:fixed}
 .goal-table th:nth-child(2){width:48%}
 .goal-table th:nth-child(3){width:60px}
-.quota-line{display:grid;grid-template-columns:7em minmax(40px,1fr) 3em 5em 8.5em;align-items:center;gap:8px;margin:8px 0;white-space:nowrap}
+.quota-line{display:grid;grid-template-columns:7em minmax(40px,1fr) 3em 8.5em 5em;align-items:center;gap:8px;margin:8px 0;white-space:nowrap}
 .quota-line progress{min-width:40px;width:100%}
 .quota-line strong{text-align:right;font-variant-numeric:tabular-nums}
 tr[data-project]{cursor:pointer}
