@@ -32,7 +32,7 @@
 
 확인:
 
-- 리뷰 전 필수(implementer, 각 Task의 완료 조건 테스트): §10의 Task별 테스트와 `go test ./core/... ./cmd/... -count=1`, `node --test cmd/theora/*.mjs`. 증거는 gate 출력.
+- 리뷰 전 필수(implementer, 각 Task의 완료 조건 테스트): §10의 Task별 테스트와 `go test ./core/... ./cmd/... -count=1`. `cmd/theora/*.mjs` 가운데 Go contract test가 서버 주소·임시 모듈을 주는 fixture는 그 `go test`가 돌리므로 단독 `node --test cmd/theora/*.mjs`는 쓰지 않는다. Task가 단독 실행 `.mjs`를 만들면 그 파일만 `node --test`로 돈다. 증거는 gate 출력.
 - 착륙 뒤 운영 관찰(사용자, 실제 콘솔·Telegram): (a) UI를 재시작한다. 설정 파일·사진·메모리 폴더는 그대로다. (b) 살아 있는 자료(2026-10-20 `core.sqlite3`): 대화 21개 중 `kind='assistant'` 1개는 일반 대화로 목록에 나타나니 지우거나 둔다. 옛 `draft` 열의 열린 초안 3개(대화 1 `design-chat-controls` r4, 3 `chat-input-register` r1, 8 `chat-dialogue` r2)는 모두 지난 설계라 새 초안 표로 옮기지 않으며 화면에서 사라진다. 등록된 대화 13개의 설계는 Goal에 있다. (c) Telegram에서 일반 글 한 번, `/compact`, `/reset`을 보내 답·접힘·초기화를 본다. (d) 한 대화에서 초안 둘을 만들어 하나를 등록한 뒤 대화를 이어 가고, 등록된 초안을 고쳐 다시 등록해 Goal 갱신이 반영되는지 본다. (e) 대화 하나를 지운다. 증거는 콘솔 화면 캡처와 `events`의 `memory_pick`·`compaction` note.
 
 ### 현재 코드 (main 5427a4b0)
@@ -170,4 +170,4 @@
 
    brief — 왜: Telegram 입력이 비서 설정 유무에 묶여 있고 압축·초기화 명령이 없다. 무엇을: `TelegramChat`으로 받는 일반 글, 모든 대화의 승인 카드, `/compact`·`/reset`, `AssistantChat` 삭제. 어떻게: `briefRequest`의 비서 분기와 `telegramAssistantNotices`를 그대로 두고 조회·명령만 바꾼다.
 
-리뷰 전 필수 검사는 각 Task의 테스트와 `go test ./core/... ./cmd/... -count=1`, `node --test cmd/theora/*.mjs`다. 전체 검사는 gate가 한다. 착륙 뒤 운영 관찰(§0의 (a)~(e))은 사용자가 한다.
+리뷰 전 필수 검사는 각 Task의 테스트와 `go test ./core/... ./cmd/... -count=1`이며, Go contract test가 준비를 주는 `.mjs` fixture는 그 안에서 돈다. 전체 검사는 gate가 한다. 착륙 뒤 운영 관찰(§0의 (a)~(e))은 사용자가 한다.

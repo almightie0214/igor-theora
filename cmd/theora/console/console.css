@@ -318,6 +318,7 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .diff-add{color:var(--add-text)}
 .diff-del-line{display:block;color:var(--del-text);background:var(--bg-sub)}
 .diff-add-line{display:block;color:var(--add-text);background:var(--bg-sub)}
+.diff-word{font-weight:600;text-decoration:underline}
 .event-result{color:var(--muted)}
 .event-result[data-tone=ok]{color:var(--add-text)}
 .event-result[data-tone=error]{color:var(--danger-text)}

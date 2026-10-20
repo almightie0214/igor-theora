@@ -49,7 +49,99 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 	if diff := consoleEditDiff(event); diff != nil {
 		row["diff"] = diff
 	}
+	if update, ok := consoleGoalUpdateEvent(event); ok && update.Before != nil {
+		row["diff_lines"] = true
+	}
 	return row, nil
+}
+
+// consoleGoalUpdateDiff shows the fields a Goal update changed as line diffs.
+// Only the fields that really changed carry a previous value, so they decide
+// which blocks appear.
+func consoleGoalUpdateDiff(update consoleGoalUpdate) string {
+	var blocks []string
+	for _, entry := range strings.Fields(consoleUpdateOrder) {
+		key, field, _ := strings.Cut(entry, "/")
+		if old := update.Before[key][field]; old != nil {
+			blocks = append(blocks, "## "+consoleFieldName(key, field)+"\n"+consoleFieldDiff(consoleFieldText(old), consoleFieldText(update.Changed[key][field])))
+		}
+	}
+	var deps []string
+	if json.Unmarshal(update.Changed["task"]["deps"], &deps) == nil && len(deps) > 0 {
+		blocks = append(blocks, "## 선행\n+ "+strings.Join(deps, "\n+ "))
+	}
+	return strings.Join(blocks, "\n\n")
+}
+
+// consoleFieldDiff marks the changed lines of one field, keeping two lines of
+// context around each change and an ellipsis between distant groups. A pair too
+// large to align shows both complete values.
+func consoleFieldDiff(old, next string) string {
+	split := func(text string) []string {
+		if text == "" {
+			return nil
+		}
+		return strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	}
+	a, b := split(old), split(next)
+	if len(a)*len(b) > 1000000 {
+		return "- " + strings.Join(a, "\n- ") + "\n+ " + strings.Join(b, "\n+ ")
+	}
+	ops := consoleDiffOps(a, b)
+	keep := make([]bool, len(ops))
+	for i, op := range ops {
+		if op[0] != ' ' {
+			for j := max(0, i-2); j <= min(len(ops)-1, i+2); j++ {
+				keep[j] = true
+			}
+		}
+	}
+	var lines []string
+	for i, op := range ops {
+		switch {
+		case !keep[i]:
+		case i > 0 && !keep[i-1]:
+			lines = append(lines, "…", op)
+		default:
+			lines = append(lines, op)
+		}
+	}
+	return strings.Join(lines, "\n")
+}
+
+// consoleDiffOps aligns two line lists with one longest-common-subsequence
+// table; a deletion comes before the added line that replaces it.
+func consoleDiffOps(a, b []string) []string {
+	width := len(b) + 1
+	table := make([]int32, (len(a)+1)*width)
+	for i := len(a) - 1; i >= 0; i-- {
+		for j := len(b) - 1; j >= 0; j-- {
+			if a[i] == b[j] {
+				table[i*width+j] = table[(i+1)*width+j+1] + 1
+			} else {
+				table[i*width+j] = max(table[(i+1)*width+j], table[i*width+j+1])
+			}
+		}
+	}
+	var ops []string
+	i, j := 0, 0
+	for i < len(a) && j < len(b) {
+		switch {
+		case a[i] == b[j]:
+			ops, i, j = append(ops, "  "+a[i]), i+1, j+1
+		case table[(i+1)*width+j] >= table[i*width+j+1]:
+			ops, i = append(ops, "- "+a[i]), i+1
+		default:
+			ops, j = append(ops, "+ "+b[j]), j+1
+		}
+	}
+	for ; i < len(a); i++ {
+		ops = append(ops, "- "+a[i])
+	}
+	for ; j < len(b); j++ {
+		ops = append(ops, "+ "+b[j])
+	}
+	return ops
 }
 
 func consoleEditDiff(event store.Event) consoleRow {
@@ -247,6 +339,9 @@ func consoleEventDetail(event store.Event) string {
 		text = consoleResponseDetail(event.Payload)
 	default:
 		text = consolePretty([]byte(event.Payload))
+	}
+	if update, ok := consoleGoalUpdateEvent(event); ok && update.Before != nil {
+		text = consoleGoalUpdateDiff(update)
 	}
 	chars := []rune(text)
 	if len(chars) > 200000 {

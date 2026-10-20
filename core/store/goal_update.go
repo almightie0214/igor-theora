@@ -117,7 +117,7 @@ func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, upda
 		taskChanges[task.ID] = map[string]any{"title": task.Title, "spec": task.Spec, "brief": task.Brief, "allowed": task.Allowed, "touches": task.Touches}
 	}
 	count += goalDependencyChanges(edges, update.added, taskChanges)
-	if err := recordGoalUpdate(ctx, tx, goal.ID, update.tasks, card, taskChanges, by, now); err != nil {
+	if err := recordGoalUpdate(ctx, tx, old, goal.ID, update, card, taskChanges, by, now); err != nil {
 		return 0, err
 	}
 	return count, nil
@@ -143,24 +143,61 @@ func goalDependencyChanges(edges []graph.Edge, added []graph.Task, changes map[s
 	return count
 }
 
-func recordGoalUpdate(ctx context.Context, tx *sql.Tx, goal string, tasks []graph.Task, card map[string]string, taskChanges map[string]map[string]any, by string, now time.Time) error {
-	for _, task := range tasks {
+func recordGoalUpdate(ctx context.Context, tx *sql.Tx, old graph.Goal, goal string, update goalTaskUpdate, card map[string]string, taskChanges map[string]map[string]any, by string, now time.Time) error {
+	goalBefore := goalBeforeFields(old, card)
+	for _, task := range update.tasks {
 		fields := make(map[string]any)
+		before := make(map[string]any)
 		if card != nil {
 			fields["goal"] = card
+			if len(goalBefore) > 0 {
+				before["goal"] = goalBefore
+			}
 		}
 		if value, ok := taskChanges[task.ID]; ok {
 			fields["task"] = value
+			if taskBefore := taskBeforeFields(update.stored[task.ID], value); len(taskBefore) > 0 {
+				before["task"] = taskBefore
+			}
 		}
 		if len(fields) == 0 {
 			continue
 		}
-		action := map[string]any{"by": by, "action": "update_goal", "changed": fields}
+		action := map[string]any{"by": by, "action": "update_goal", "changed": fields, "before": before}
 		if err := appendAction(ctx, tx, graph.TaskRef{GoalID: goal, ID: task.ID}, action, now); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// goalBeforeFields keeps the Goal values that the update replaced.
+func goalBeforeFields(old graph.Goal, card map[string]string) map[string]string {
+	before := map[string]string{}
+	for field, prev := range map[string]string{"title": old.Title, "spec": old.Spec, "summary": old.Summary, "design": old.Design} {
+		if value, ok := card[field]; ok && value != prev {
+			before[field] = prev
+		}
+	}
+	return before
+}
+
+// taskBeforeFields keeps the Task values that the update actually replaced.
+// Added dependencies have no previous value and stay out.
+func taskBeforeFields(old graph.Task, changes map[string]any) map[string]any {
+	before := make(map[string]any)
+	for field, prev := range map[string]string{"title": old.Title, "spec": old.Spec, "brief": old.Brief} {
+		if value, ok := changes[field].(string); ok && value != prev {
+			before[field] = prev
+		}
+	}
+	if value, ok := changes["allowed"].([]string); ok && !samePrefixes(value, old.Allowed) {
+		before["allowed"] = old.Allowed
+	}
+	if value, ok := changes["touches"].([]string); ok && !samePrefixes(value, old.Touches) {
+		before["touches"] = old.Touches
+	}
+	return before
 }
 
 func goalUpdateFields(old, goal graph.Goal) map[string]string {
@@ -179,6 +216,7 @@ func goalUpdateFields(old, goal graph.Goal) map[string]string {
 
 type goalTaskUpdate struct {
 	tasks, changed, added []graph.Task
+	stored                map[string]graph.Task
 	reviewEdges           []graph.Edge
 }
 
@@ -223,6 +261,7 @@ func goalUpdateTasks(ctx context.Context, tx *sql.Tx, goal string, tasks []graph
 		tasks, update.reviewEdges = extendGoalReview(tasks, stored)
 	}
 	update.tasks = tasks
+	update.stored = stored
 	update.changed, update.added, err = changedGoalTasks(tasks, stored)
 	return update, err
 }

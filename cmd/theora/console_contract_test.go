@@ -21,41 +21,41 @@ func caseConsoleLogSummaries(t *testing.T) {
 	seedTask(t, s)
 	id := seedRun(t, s, "implement", 2)
 	ctx := context.Background()
-	cases := []struct{ kind, payload, label, text string }{
-		{"model_request", `{"Items":[{},{}]}`, "모델", "대화 2개"},
-		{"model_request", `{"Keep":3,"Append":[{},{}]}`, "모델", "대화 5개"},
-		{"model_response", `{"Model":"m","Usage":{"Input":10,"CachedInput":6,"Output":3},"Items":[{"type":"message","content":[{"text":"hello"}]}]}`, "모델", "hello"},
-		{"tool_call", `{"name":"read_file","arguments":"{\"path\":\"a.go\"}"}`, "read_file", "a.go"},
-		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4"}}`, "read_output", "gate-7589-4"},
-		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","offset":1,"limit":200}}`, "read_output", "gate-7589-4:1-200"},
-		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","offset":5}}`, "read_output", "gate-7589-4:5-204"},
-		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","limit":10}}`, "read_output", "gate-7589-4:1-10"},
-		{"tool_call", `{"name":"diff","arguments":{}}`, "diff", "base..candidate"},
-		{"tool_call", `{"name":"diff","arguments":{"from":"a1","to":"b2","path":"x.go"}}`, "diff", "a1..b2 · x.go"},
-		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"pass","summary":"ok\nmore"}}`, "submit_review", "통과 · ok"},
-		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"changes_requested","findings":[{"severity":"blocking"},{"severity":"minor"},{"severity":"blocking"}],"summary":"bad"}}`, "submit_review", "변경 요청 · blocking 2 · bad"},
-		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"pass","summary":"\nmore"}}`, "submit_review", "통과"},
-		{"tool_call", `{"name":"skill","arguments":{"name":"grill"}}`, "skill", "grill"},
-		{"tool_call", `{"name":"escalate","arguments":{"to":"human","reason":"1. a\n2. b"}}`, "escalate", "human · 1. a"},
-		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"maybe","summary":"unsure"}}`, "submit_review", `{"verdict":"maybe","summary":"unsure"}`},
-		{"tool_call", `{"name":"mystery","arguments":{"name":"raw"}}`, "mystery", `{"name":"raw"}`},
-		{"tool_call", `{"name":"read_output","arguments":{"call_id":123}}`, "read_output", `{"call_id":123}`},
-		{"tool_call", `{"name":"skill","arguments":"{"}`, "skill", "{"},
-		{"tool_result", `{"output":"line one\nline two"}`, "결과", "2줄 · 17자"},
-		{"note", `{"needs_input":{"question":"질문?","context":"context"}}`, "needs_input", "질문?"},
-		{"note", `{"operator_answer":{"Question":"질문?","Answer":"답","by":"human"}}`, "operator_answer", "답"},
-		{"note", `{"operator_answer":{"question":"질문?","answer":"답","by":"human"}}`, "operator_answer", "답"},
-		{"note", `{"operator_action":{"reason":"중단"}}`, "operator_action", "중단"},
+	cases := []struct {
+		kind, payload, label, text string
+		more                       bool
+	}{
+		{"model_request", `{"Items":[{},{}]}`, "모델", "대화 2개", true},
+		{"model_request", `{"Keep":3,"Append":[{},{}]}`, "모델", "대화 5개", true},
+		{"model_response", `{"Model":"m","Usage":{"Input":10,"CachedInput":6,"Output":3},"Items":[{"type":"message","content":[{"text":"hello"}]}]}`, "모델", "hello", true},
+		{"tool_call", `{"name":"read_file","arguments":"{\"path\":\"a.go\"}"}`, "read_file", "a.go", true},
+		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4"}}`, "read_output", "gate-7589-4", true},
+		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","offset":1,"limit":200}}`, "read_output", "gate-7589-4:1-200", true},
+		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","offset":5}}`, "read_output", "gate-7589-4:5-204", true},
+		{"tool_call", `{"name":"read_output","arguments":{"call_id":"gate-7589-4","limit":10}}`, "read_output", "gate-7589-4:1-10", true},
+		{"tool_call", `{"name":"diff","arguments":{}}`, "diff", "base..candidate", true},
+		{"tool_call", `{"name":"diff","arguments":{"from":"a1","to":"b2","path":"x.go"}}`, "diff", "a1..b2 · x.go", true},
+		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"pass","summary":"ok\nmore"}}`, "submit_review", "통과 · ok", true},
+		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"changes_requested","findings":[{"severity":"blocking"},{"severity":"minor"},{"severity":"blocking"}],"summary":"bad"}}`, "submit_review", "변경 요청 · blocking 2 · bad", true},
+		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"pass","summary":"\nmore"}}`, "submit_review", "통과", true},
+		{"tool_call", `{"name":"skill","arguments":{"name":"grill"}}`, "skill", "grill", true},
+		{"tool_call", `{"name":"escalate","arguments":{"to":"human","reason":"1. a\n2. b"}}`, "escalate", "human · 1. a", true},
+		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"maybe","summary":"unsure"}}`, "submit_review", `{"verdict":"maybe","summary":"unsure"}`, true},
+		{"tool_call", `{"name":"mystery","arguments":{"name":"raw"}}`, "mystery", `{"name":"raw"}`, true},
+		{"tool_call", `{"name":"read_output","arguments":{"call_id":123}}`, "read_output", `{"call_id":123}`, true},
+		{"tool_call", `{"name":"skill","arguments":"{"}`, "skill", "{", true},
+		{"tool_result", `{"output":"line one\nline two"}`, "결과", "2줄 · 17자", true},
+		{"note", `{"needs_input":{"question":"질문?","context":"context"}}`, "needs_input", "질문?", false},
+		{"note", `{"operator_answer":{"Question":"질문?","Answer":"답","by":"human"}}`, "operator_answer", "답", false},
+		{"note", `{"operator_answer":{"question":"질문?","answer":"답","by":"human"}}`, "operator_answer", "답", false},
+		{"note", `{"operator_action":{"reason":"중단"}}`, "operator_action", "중단", false},
+		// A Goal update row names the fields its previous values show, and opens
+		// the detail even when that short list fits the summary. An older note
+		// without previous values lists the fields its new values carry.
+		{"note", `{"operator_action":{"action":"update_goal","by":"human","changed":{"goal":{"design":"new design"},"task":{"spec":"new spec"}},"before":{"goal":{"design":"old design"},"task":{"spec":"old spec"}}}}`, "Goal 갱신", "human: Goal design · Task spec", true},
+		{"note", `{"operator_action":{"action":"update_goal","by":"maestro","changed":{"goal":{"title":"t","spec":"s"},"task":{"spec":"x","deps":["g/p"]}}}}`, "Goal 갱신", "maestro: Goal title · Goal spec · Task spec · 선행 +g/p", true},
 	}
-	for _, tc := range cases {
-		if err := s.AppendEvent(ctx, id, tc.kind, tc.payload, time.Now()); err != nil {
-			t.Fatal(err)
-		}
-		row := consoleEvent(store.Event{Kind: tc.kind, Payload: tc.payload})
-		if row["label"] != tc.label || row["text"] != tc.text {
-			t.Fatalf("%s: %+v", tc.kind, row)
-		}
-	}
+	checkSummaries(t, s, ctx, id, cases)
 	var rows []struct {
 		Run    int64 `json:"run"`
 		Open   bool  `json:"open"`
@@ -79,6 +79,22 @@ func caseConsoleLogSummaries(t *testing.T) {
 		t.Fatal(rows)
 	}
 	checkConsoleStreamNotes(t, s, dir, id)
+}
+
+// checkSummaries appends every case event and checks the row it produces.
+func checkSummaries(t *testing.T, s *store.Store, ctx context.Context, id int64, cases []struct {
+	kind, payload, label, text string
+	more                       bool
+}) {
+	for _, tc := range cases {
+		if err := s.AppendEvent(ctx, id, tc.kind, tc.payload, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		row := consoleEvent(store.Event{Kind: tc.kind, Payload: tc.payload})
+		if row["label"] != tc.label || row["text"] != tc.text || row["more"] != tc.more {
+			t.Fatalf("%s: %+v", tc.kind, row)
+		}
+	}
 }
 
 func checkConsoleStreamNotes(t *testing.T, s *store.Store, dir string, id int64) {
