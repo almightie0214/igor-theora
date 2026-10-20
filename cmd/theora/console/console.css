@@ -978,3 +978,41 @@ button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [dat
 .btn-danger:not(.icon-btn):hover,.menu-danger:not(.icon-btn):hover,#filters .small-label.btn-danger:hover{color:var(--danger-text)}
 
 .dialog-actions .btn-danger,.dialog-actions .btn-danger:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}
+
+/* Theme editing uses the same tokens as the shell, without a second palette. */
+.theme-edit-heading{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin-bottom:16px}
+.theme-edit-heading label{flex:1;min-width:120px}
+#theme-editor label{display:flex;flex-direction:column;gap:4px;min-width:0;color:var(--text-sub)}
+#theme-editor input,#theme-editor select{min-width:0;max-width:100%;box-sizing:border-box}
+#theme-editor h3{font-size:15px;font-weight:600;margin:16px 0 8px}
+.theme-edit-layout{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:24px;margin-top:16px}
+.theme-edit-layout>div{min-width:0}
+.theme-ratios{display:grid;gap:12px}
+.theme-ratios label>span{display:flex;align-items:center;gap:8px}
+.theme-ratios input{flex:1;width:100%}
+.theme-ratios output{min-width:40px;font-variant-numeric:tabular-nums}
+.theme-color{padding:8px 0;border-bottom:1px solid var(--line)}
+.theme-color-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.theme-color-name{display:flex;align-items:center;gap:8px;text-align:left;white-space:normal;border:0;padding:4px;flex:1;min-width:160px}
+.theme-color-name small{display:block;font-size:12px;color:var(--text-sub);font-weight:400}
+.theme-swatch{display:inline-block;flex:none;width:24px;height:24px;border:1px solid var(--line-strong);border-radius:var(--r-sm)}
+.theme-color-controls{display:flex;align-items:end;gap:8px;flex-wrap:wrap;padding:4px}
+.theme-color-controls label{flex:1;min-width:80px}
+.theme-color-controls input,.theme-color-controls select{width:100%}
+.theme-color-controls code{overflow-wrap:anywhere;font-size:12px}
+.theme-color-group details{margin-left:16px}
+.theme-color-group summary{padding:4px;color:var(--text-sub);cursor:pointer}
+.theme-sample{position:sticky;top:0;align-self:start;min-width:0;background:var(--bg);color:var(--text)}
+.theme-sample .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.theme-sample table{width:100%;margin:12px 0}
+.theme-sample .theme-selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
+.theme-sample-log{display:flex;align-items:center;gap:8px;min-height:32px;border-bottom:1px solid var(--line)}
+.theme-sample-log>span:last-child{min-width:0;overflow-wrap:anywhere}
+.theme-primary-button,.theme-primary-button:hover{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill)}
+.theme-final.theme-final,.theme-final.theme-final:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}
+#theme-palette{position:fixed;inset:auto;margin:0;width:240px;max-width:calc(100vw - 32px);max-height:calc(100dvh - 32px);overflow:auto;padding:8px;border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop);background:var(--bg);color:var(--text)}
+.theme-palette-colors{display:flex;flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.theme-palette-colors button{width:28px;min-height:28px;border:1px solid var(--line-strong)}
+@media (width < 900px){.theme-edit-layout{grid-template-columns:minmax(0,1fr)}.theme-sample{position:static}}
+@media (hover: none),(pointer: coarse){.theme-palette-colors button{width:44px;min-height:44px}.theme-color-group summary{min-height:44px;box-sizing:border-box}.theme-ratios input{min-height:44px}}
+.theme-sample .badge.open::before{background:var(--ready)}

@@ -34,14 +34,14 @@ export const themes=[
 ];
 
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-export function themeCards(themes, current) {
- return themes.map(({id,name,scheme})=>`<button type="button" class="theme-card" data-theme="${esc(id)}" data-scheme="${esc(scheme)}" aria-pressed="${id===current}">
+export function themeCards(themes, customs, current) {
+ return [...themes,...customs].map(({id,name,scheme,base})=>`<button type="button" class="theme-card" data-theme="${esc(base||id)}" data-scheme="${esc(scheme)}" ${base?`data-custom="${esc(id)}"`:""} aria-pressed="${id===current}">
   <span class="theme-mock" aria-hidden="true">
    <span class="theme-run">구현자 <span>run 12</span></span>
    <span class="theme-log"><span class="theme-read">읽기</span> console.js</span>
    <span class="theme-log theme-note">변경 사항을 확인합니다</span>
    <span class="theme-actions"><span class="theme-primary">시작</span><span class="theme-link">상세 보기</span></span>
-  </span><span>${esc(name)}</span></button>`).join('');
+  </span><span>${esc(name)}</span></button>`).join('')+`<button type="button" class="theme-card" data-maker>${icons.plus}<span>직접 만들기</span></button>`;
 }
 // Escape the complete input before any Markdown conversion; raw HTML stays text.
 export function md(text) {
@@ -308,9 +308,9 @@ export function stale(at,error) {
  return `<span class="stale" tabindex="0" data-tip="${esc(String(error).split('\n')[0])}">${icons.alert}${known?`마지막 확인 ${minutes}분 전`:'관측 없음'}</span>`;
 }
 export const taskStatus = t => t.execution?.active?'running':t.status==='ready'?'pending':t.status;
-export const badge = status => {
+export const badge = (status,label) => {
  status=taskStatus({status});
- return `<span class="badge ${esc(status)}">${esc(statusName(status))}</span>`;
+ return `<span class="badge ${esc(status)}">${esc(label??statusName(status))}</span>`;
 };
 export const pendingButton = (text, title='다음 단계에서 연결할 쓰기 동작') => `<button disabled title="${esc(title)}">${esc(text)}</button>`;
 export const actionButton = (text, action, attrs='') => {
@@ -876,7 +876,7 @@ export function settings(data,tab) {
  if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles)+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
  if (tab==='notify') body=`<div class="settings-section"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="telegram-token">취소</button><button type="button" data-action="telegram-token">저장</button></div><div id="telegram-state">${telegramState(data.telegram)}</div></div>`+retroCard(data.retro);
  if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget);
- const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['mcp','MCP'],['chat','대화'],['notify','알림']];
+ const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['mcp','MCP'],['chat','대화'],['notify','알림'],['theme','테마']];
  return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2>${tab==='chat'?'':`<small class="mono">.theora/config/${tab==='mcp'?'mcp':'theora'}.json</small>`}${tab==='roles'?'<p>저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.</p>':''}</div></div>${body}</div></div>`;
 }
 

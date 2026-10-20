@@ -54,7 +54,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/theme.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -85,7 +85,7 @@ func consoleResourcePath(path string) bool {
 
 func consolePage(path string) bool {
 	switch path {
-	case "/compare", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/mcp", "/settings/chat", "/settings/roles", "/settings/notify", "/settings/budget":
+	case "/compare", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/mcp", "/settings/chat", "/settings/roles", "/settings/notify", "/settings/budget", "/settings/theme":
 		return true
 	}
 	_, design := designAddress(path, "/design/")
@@ -107,7 +107,7 @@ func consoleRead(w http.ResponseWriter, r *http.Request, s *store.Store, project
 				media = "text/css; charset=utf-8"
 			case "elk-license.txt":
 				media = "text/plain; charset=utf-8"
-			case "console.js", "views.js", "design.js", "graph.js", "elk.bundled.js", "table.js", "execution.js":
+			case "theme.js", "console.js", "views.js", "design.js", "graph.js", "elk.bundled.js", "table.js", "execution.js":
 				media = "text/javascript; charset=utf-8"
 			default:
 				http.NotFound(w, r)

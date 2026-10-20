@@ -1,0 +1,224 @@
+import * as V from '/static/views.js';
+
+const tokens=[
+ ['bg','기본 배경','화면의 기본 바탕','바탕'],
+ ['bg-sub','보조 배경','사이드바, 표 머리, 그룹 행, 실행 머리줄','바탕'],
+ ['line','구분선','구분선, 일반 테두리','선'],
+ ['line-strong','입력 선','입력칸 테두리','선'],
+ ['text','본문','제목, 본문','글자'],
+ ['bg-hover','hover 바탕','포인터가 닿은 자리','글자','text',['text',5,'transparent']],
+ ['bg-active','누름 바탕','누름, 선택된 탭, 상태 태그 배경','글자','text',['text',9,'transparent']],
+ ['text-sub','보조 글자','보조 본문, 아이콘 기본, 상태 라벨, 로그 종류 태그 글자','글자'],
+ ['muted','메타 글자','id, 시간, 메타 정보','글자'],
+ ['accent','강조색','켜짐 아이콘, 슬라이더 채움','강조'],
+ ['accent-soft','선택 바탕','켜짐, 선택 행 틴트','강조','accent',['accent',16,'transparent']],
+ ['accent-text','강조 글자','글자 링크, 강조색 작은 글자','강조'],
+ ['accent-fill','주 버튼','주 동작 채움','강조'],
+ ['on-accent','채움 위 글자','주 버튼·위험 버튼 위 글자와 아이콘','강조'],
+ ['accent-ring','선택 링','포커스 외곽선, 선택 행 안쪽 테두리','강조'],
+ ...[['pending','대기'],['ready','읽기·시작'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warn','경고']].flatMap(([key,name])=>[
+  [key,name,'상태 점, 아이콘, 연한 배경','상태'],
+  [key+'-bg',name+' 바탕','상태의 연한 배경','상태',key,[key,'status-bg','transparent']],
+  [key+'-icon',name+' 아이콘','라벨 없이 쓰는 단독 아이콘','상태',key,[key,'status-ink','text']],
+  ...({ready:[['log-read','읽기 로그','읽기 태그 배경']],warn:[['log-edit','수정 로그','수정 태그 배경']],running:[['log-cmd','명령 로그','명령 태그 배경']],done:[['log-submit','제출 로그','제출 태그 배경'],['add-text','추가 글자','변경량 +n']],blocked:[['log-flag','지적 로그','지적 태그 배경'],['danger-text','위험 글자','오류 문구, 위험 메뉴·버튼 글자'],['del-text','삭제 글자','변경량 −n'],['danger-fill','위험 버튼','마지막 확인 버튼 채움']]}[key]||[]).map(([id,title,use])=>[id,title,use,'상태',key])
+ ])
+].map(([key,name,use,group,parent,mix])=>({key:'--'+key,name,use,group,parent:parent&&'--'+parent,mix:mix||(['danger-text','del-text','add-text'].includes(key)?[parent,'status-text','text']:key.startsWith('log-')?[parent+'-bg',100,'transparent']:null)}));
+const ratios=[
+ ['hover','hover 바탕 = 글자색을 바탕에 얹는 양','bg-hover',5],
+ ['active','누름 바탕 = 글자색을 바탕에 얹는 양','bg-active',9],
+ ['soft','선택 바탕 = 강조색을 바탕에 얹는 양','accent-soft',16],
+ ['status-bg','상태 바탕 = 상태색을 바탕에 얹는 양','ready-bg',12],
+ ['status-ink','단독 아이콘 = 글자색 쪽으로 섞는 양','blocked-icon',25],
+ ['status-text','위험·변경량 글자 = 글자색 쪽으로 섞는 양','add-text',30]
+];
+let edit, applied=[];
+export function apply(theme) {
+ const root=document.documentElement;
+ for(const key of applied)root.style.removeProperty(key);
+ root.dataset.theme=theme.base||theme.id;root.dataset.scheme=theme.scheme;
+ applied=Object.keys(theme.vars||{});
+ for(const key of applied)root.style.setProperty(key,theme.vars[key]);
+}
+export function customThemes() {
+ try {const list=JSON.parse(localStorage.getItem('customThemes')||'[]');return Array.isArray(list)?list.filter(t=>t&&typeof t.id==='string'&&typeof t.name==='string'&&V.themes.some(b=>b.id===t.base)&&['light','dark'].includes(t.scheme)&&t.vars&&typeof t.vars==='object'&&!Array.isArray(t.vars)&&Object.values(t.vars).every(value=>typeof value==='string')):[];}catch{return [];}
+}
+function saveCustom(theme) {
+ const list=customThemes(),at=list.findIndex(t=>t.id===theme.id);
+ if(at<0)list.push(theme);else list[at]=theme;
+ localStorage.setItem('customThemes',JSON.stringify(list));
+}
+function deleteCustom(id) {localStorage.setItem('customThemes',JSON.stringify(customThemes().filter(t=>t.id!==id)));}
+export function themeRules() {
+ const rules=[];
+ for(const sheet of Array.from(document.styleSheets||[])) {
+  try {
+   for(const rule of Array.from(sheet.cssRules)) {
+    if(!rule.selectorText||!/(?:\[data-theme|\[data-scheme|:root)/.test(rule.selectorText))continue;
+    const vars={};
+    for(const key of Array.from(rule.style))if(key.startsWith('--')||key==='color-scheme')vars[key]=rule.style.getPropertyValue(key).trim();
+    rules.push({selector:rule.selectorText.replace(/\s/g,'').replace(/\[data-(theme|scheme)=["']([^"']+)["']\]/g,'[data-$1=$2]'),vars});
+   }
+  }catch{/* A foreign stylesheet cannot contribute palette values. */}
+ }
+ return rules;
+}
+function declarations(base=edit.base,scheme=edit.scheme) {
+ const rules=themeRules(),vars={};
+ for(const selector of [':root',':root,[data-theme]',`[data-scheme=${scheme}]`,`[data-theme=${base}]`]) {
+  for(const rule of rules)if(rule.selector.split(',').includes(selector)||rule.selector===selector)Object.assign(vars,rule.vars);
+ }
+ return vars;
+}
+function baseRules() {return Object.assign({},...themeRules().filter(r=>r.selector.split(',').includes(`[data-theme=${edit.base}]`)).map(r=>r.vars));}
+function cyclic(map) {
+ const vars={...declarations(),...map},seen=new Set(),active=new Set();
+ const visit=key=>{
+  if(active.has(key))return true;
+  if(seen.has(key))return false;
+  active.add(key);
+  for(const [,ref] of String(vars[key]||'').matchAll(/var\(\s*(--[\w-]+)/g))if(visit(ref))return true;
+  active.delete(key);seen.add(key);return false;
+ };
+ return Object.keys(vars).some(visit);
+}
+const mixValue=([from,amount,to])=>`color-mix(in srgb, var(${from}) ${amount}%, ${to==='transparent'?to:`var(${to})`})`;
+function ruleMix(value) {
+ const alias=value?.match(/^var\((--[\w-]+)\)$/);
+ if(alias) {
+  const source=tokens.some(t=>t.key===alias[1])?alias[1]:declarations()[alias[1]]?.match(/^var\((--[\w-]+)\)$/)?.[1];
+  return source?[source,100,'transparent']:null;
+ }
+ const match=value?.match(/^color-mix\(in srgb,\s*var\((--[\w-]+)\)(?:\s+(\d+)%|\s+var\((--mix-[\w-]+)\))?,\s*(transparent|var\((--[\w-]+)\))(?:\s+(\d+)%|\s+var\((--mix-[\w-]+)\))?\)$/);
+ if(!match)return null;
+ const amount=(number,key)=>key?ratioAmount(key.slice(6)):Number(number);
+ return [match[1],match[2]||match[3]?amount(match[2],match[3]):100-amount(match[6],match[7]),match[5]||'transparent'];
+}
+function mixParts(token) {
+ const parsed=ruleMix(edit.vars[token.key]||declarations()[token.key]);
+ if(parsed)return parsed;
+ if(!token.mix)return [token.key==='--text'?'--bg':'--text',15,'transparent'];
+ const [from,ratio,to]=token.mix;
+ let amount=ratio;
+ if(typeof ratio==='string')amount=ratioAmount(ratio);
+ if(ratio==='status-ink')amount=100-amount;
+ return ['--'+from,amount,to==='transparent'?to:'--'+to];
+}
+function ratioAmount(key) {
+ const value=Number.parseFloat(edit.vars['--mix-'+key]||declarations()['--mix-'+key]);
+ if(Number.isFinite(value))return value;
+ if(edit.scheme==='dark'&&key==='status-bg')return 18;
+ if(edit.scheme==='dark'&&key==='status-ink')return 0;
+ return ratios.find(r=>r[0]===key)[3];
+}
+function mode(key) {return !edit.vars[key]?'auto':edit.vars[key].startsWith('color-mix(')?'mix':'direct';}
+function options(value,transparent=false) {
+ return (transparent?['transparent',...tokens.map(t=>t.key)]:tokens.map(t=>t.key)).map(key=>`<option value="${key}"${key===value?' selected':''}>${key==='transparent'?'투명(바탕에 얹기)':V.esc(tokens.find(t=>t.key===key).name)}</option>`).join('');
+}
+function controls(token) {
+ const value=edit.vars[token.key]||'',kind=mode(token.key);
+ if(kind==='auto')return '<small>스타일시트 규칙</small>';
+ if(kind==='direct')return `<button type="button" data-palette="${token.key}">색 고르기</button><code>${V.esc(value)}</code>`;
+ const [from,amount,to]=mixParts(token);
+ return `<label>근원<select data-part="from">${options(from)}</select></label><label>비율<input data-part="amount" type="number" min="0" max="100" step="1" value="${amount}"></label><label>방향<select data-part="to">${options(to,true)}</select></label>`;
+}
+function row(token) {
+ return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head"><button type="button" class="theme-color-name" data-palette="${token.key}"><i class="theme-swatch" data-swatch="${token.key}"></i><span>${V.esc(token.name)}<small>${V.esc(token.use)}</small></span></button><nav class="segments" aria-label="${V.esc(token.name)} 모드">${[['auto','자동'],['mix','섞기'],['direct','직접']].map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${mode(token.key)===key}">${title}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
+}
+function sample() {
+ return `<aside class="theme-sample"><h3>샘플</h3><div class="row">${[['pending','대기'],['open','읽기·시작'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warning','경고']].map(([status,label])=>V.badge(status,label)).join('')}</div><table><thead><tr><th>작업</th><th>상태</th></tr></thead><tbody><tr><td>일반 행</td><td>${V.badge('running')}</td></tr><tr class="theme-selected"><td>선택 행</td><td>선택됨</td></tr></tbody></table>${['read_file','edit_file','run','submit','지적'].map(label=>`<div class="theme-sample-log">${V.eventChip({kind:'tool_call',label,tone:label==='지적'?'error':''})}<span>console.js · 변경 사항 확인</span></div>`).join('')}<div class="row"><button type="button" class="theme-primary-button">주 버튼</button><button type="button" class="btn-danger theme-final">위험 버튼</button><a href="#theme-editor">링크</a></div><label>입력칸<input placeholder="입력 예시"></label><p><span class="diff-add">+42</span> <span class="diff-del">−6</span></p></aside>`;
+}
+export function settingsTheme(current) {
+ edit={base:current.base||current.id,scheme:current.scheme,vars:{...current.vars}};
+ const groups=[...new Set(tokens.map(t=>t.group))];
+ return `<section id="theme-editor"><div class="theme-edit-heading"><label>이름<input id="theme-name" value="${V.esc(current.base?current.name:'나의 테마')}"></label><button type="button" data-theme-save>저장</button>${current.base?'<button type="button" class="btn-danger" data-theme-delete>삭제</button>':''}<button type="button" data-theme-copy>CSS로 복사</button></div><label>상태색·그림자 기본값<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>라이트</option><option value="dark"${edit.scheme==='dark'?' selected':''}>다크</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group&&!t.parent).map(t=>{const children=tokens.filter(c=>c.parent===t.key);return row(t)+(children.length?`<details><summary>파생 ${children.length}</summary>${children.map(row).join('')}</details>`:'');}).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="색 팔레트"><div class="theme-palette-colors"></div><label>직접 색<input type="color" id="theme-color-input"></label></div></section>`;
+}
+export function bind(root,current,selected,notice) {
+ let paletteKey='',lit='',confirmDelete=false;
+ const palette=root.querySelector('#theme-palette');
+ const paint=()=>apply({...edit,vars:lit?{...edit.vars,[lit]:'#ff00ff'}:edit.vars});
+ paint();
+ const update=(key,value,row)=>{
+  const next={...edit.vars};if(value)next[key]=value;else delete next[key];
+  if(cyclic(next)) {
+   const warning=row.querySelector('[data-cycle]');warning.textContent='순환';
+   setTimeout(()=>warning.textContent='',1600);return false;
+  }
+  edit.vars=next;paint();return true;
+ };
+ for(const swatch of root.querySelectorAll('[data-swatch]'))swatch.style.setProperty('background',`var(${swatch.dataset.swatch})`);
+ for(const input of root.querySelectorAll('[data-ratio]'))input.parentElement.querySelector('output').textContent=input.value+'%';
+ root.addEventListener('click',async event=>{
+  try {
+   const target=event.target,tokenRow=target.closest('[data-token]'),token=tokens.find(t=>t.key===tokenRow?.dataset.token);
+   if(target.closest('.theme-sample a'))event.preventDefault();
+   const button=target.closest('[data-mode]');
+   if(button) {
+    const kind=button.dataset.mode,value=kind==='auto'?'':kind==='mix'?mixValue(mixParts(token)):edit.vars[token.key]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000';
+    if(update(token.key,value,tokenRow)){tokenRow.querySelector('.theme-color-controls').innerHTML=controls(token);for(const b of tokenRow.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b===button));}
+   }
+   const opener=target.closest('[data-palette]');
+   if(opener)openPalette(opener);
+   const choice=target.closest('[data-color]');
+   if(choice){const parts=ruleMix(choice.dataset.color);chooseColor(parts?mixValue(parts):choice.dataset.color);}
+   if(target.closest('[data-theme-save]')) {
+    const theme={id:current.base?current.id:'custom-'+Date.now().toString(36),name:root.querySelector('#theme-name').value.trim()||'나의 테마',...edit,vars:{...edit.vars}};
+    saveCustom(theme);selected(theme.id);
+   }
+   if(target.closest('[data-theme-delete]')) {
+    const button=target.closest('[data-theme-delete]');
+    if(!confirmDelete){confirmDelete=true;button.textContent='정말 삭제';button.classList.add('theme-final');return;}
+    deleteCustom(current.id);selected(current.base);
+   }
+   if(target.closest('[data-theme-copy]')) {
+    let slug=root.querySelector('#theme-name').value.trim().toLowerCase().replace(/[^a-z0-9가-힣_-]+/g,'-')||'theme';
+    if(!/^[a-z_가-힣]/.test(slug))slug='theme-'+slug;
+    const vars={...baseRules(),...edit.vars,'color-scheme':edit.scheme};
+    await navigator.clipboard.writeText(`[data-theme=${slug}]{${Object.entries(vars).map(([k,v])=>`${k}:${v};`).join('')}}`);notice('복사됨');
+   }
+  }catch(error){notice(error.message,'error');}
+ });
+ function openPalette(opener) {
+  paletteKey=opener.dataset.palette;
+  const values=[...new Set(themeRules().map(r=>r.vars[paletteKey]).filter(Boolean))];
+  palette.querySelector('.theme-palette-colors').innerHTML=values.map((value,i)=>`<button type="button" data-color="${V.esc(value)}" title="${V.esc(value)}" aria-label="색 ${i+1}"></button>`).join('');
+  for(const button of palette.querySelectorAll('[data-color]'))button.style.setProperty('background',button.dataset.color);
+  root.querySelector('#theme-color-input').value=edit.vars[paletteKey]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000';
+  const box=opener.getBoundingClientRect();
+  palette.showPopover();
+  palette.style.setProperty('top',Math.max(8,Math.min(box.bottom+4,window.innerHeight-palette.getBoundingClientRect().height-8))+'px');
+  palette.style.setProperty('left',Math.max(8,Math.min(box.left,document.documentElement.clientWidth-280))+'px');
+  root.querySelector('#theme-color-input').focus();
+  palette.onclose=()=>opener.focus();
+ }
+ function chooseColor(value) {
+  const row=root.querySelector(`[data-token="${paletteKey}"]`);
+  if(update(paletteKey,value,row)) {
+   row.querySelector('.theme-color-controls').innerHTML=controls(tokens.find(t=>t.key===paletteKey));
+   for(const button of row.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===mode(paletteKey)));
+  }
+ }
+ palette.addEventListener('toggle',event=>{if(event.newState==='closed')palette.onclose?.();});
+ root.addEventListener('input',event=>{
+  const input=event.target;
+  if(input.dataset.ratio){const before=ratioAmount(input.dataset.ratio.slice(6));if(!update(input.dataset.ratio,input.value+'%',input.closest('label')))input.value=before;input.parentElement.querySelector('output').textContent=input.value+'%';}
+  if(input.id==='theme-color-input')chooseColor(input.value);
+ });
+ root.addEventListener('change',event=>{
+  const input=event.target,row=input.closest('[data-token]');
+  if(input.id==='theme-scheme') {
+   const before=edit.scheme;edit.scheme=input.value;
+   if(cyclic(edit.vars)){edit.scheme=before;input.value=before;notice('순환','error');return;}
+   paint();for(const slider of root.querySelectorAll('[data-ratio]')){slider.value=ratioAmount(slider.dataset.ratio.slice(6));slider.parentElement.querySelector('output').textContent=slider.value+'%';}
+  }
+  if(!input.dataset.part||!row)return;
+  const token=tokens.find(t=>t.key===row.dataset.token),parts=mixParts(token),at={from:0,amount:1,to:2}[input.dataset.part],old=parts[at];
+  if(at===1&&(!/^\d+$/.test(input.value)||Number(input.value)>100)){input.value=old;return;}
+  parts[at]=at===1?Number(input.value):input.value;
+  if(!update(token.key,mixValue(parts),row))input.value=old;
+ });
+ for(const [type,on] of [['pointerover',true],['focusin',true],['pointerout',false],['focusout',false]])root.addEventListener(type,event=>{
+  const row=event.target.closest('[data-token]');if(!row||row.contains(event.relatedTarget))return;
+  lit=on?row.dataset.token:'';paint();
+ });
+ return paint;
+}

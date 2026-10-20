@@ -206,7 +206,8 @@ assert.equal(document.documentElement.dataset.scheme,'light');
 console.log('PASS theme startup: saved dark, unknown id defaults to light; paper-clay applies light scheme');
 
 {
- const menu=$('theme-menu'),cards=menu.querySelectorAll('.theme-card');
+ const menu=$('theme-menu'),all=menu.querySelectorAll('.theme-card'),cards=all.filter(c=>!c.hasAttribute('data-custom')&&!c.hasAttribute('data-maker'));
+ assert.equal(all.at(-1).hasAttribute('data-maker'),true);
  assert.equal($('theme').getAttribute('popovertarget'),menu.id);
  assert.equal($('theme').getAttribute('aria-label'),'테마');
  assert.equal(menu.hasAttribute('popover'),true);

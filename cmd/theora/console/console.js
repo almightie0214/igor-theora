@@ -2,6 +2,7 @@ import * as V from '/static/views.js';
 import * as D from '/static/design.js';
 import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
+import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
 const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
@@ -190,6 +191,7 @@ function applyRoute(firstSend=null) {
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
  if(continued)firstSend.adopt();
  const previous=screen;
+ if(route==='/settings/theme'){applyTheme(savedTheme);themePaint=null;}
  route=location.pathname;
  routeTask=route.startsWith('/task/')?route.slice('/task/'.length):'';
  state.runFocus=routeTask?new URLSearchParams(location.search).get('run')||'':'';
@@ -261,7 +263,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/budget', '/settings/theme'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 function taskRunLink(url) {
  return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
@@ -285,25 +287,33 @@ document.addEventListener('change',event=>{
  if(!event.target.matches('[data-retro]'))return;
  state.settings.retro[event.target.dataset.retro]=event.target.value;autosave('retro');
 });
-function applyTheme(id) {
- const theme=V.themes.find(theme=>theme.id===id)||V.themes[0];
- document.documentElement.dataset.theme=theme.id;document.documentElement.dataset.scheme=theme.scheme;
-}
-let savedTheme;
+function currentTheme(id) {return V.themes.find(theme=>theme.id===id)||Th.customThemes().find(theme=>theme.id===id)||V.themes[0];}
+function applyTheme(id) {Th.apply(currentTheme(id));}
+let savedTheme,themePaint=null;
+function restoreThemePreview() {if(route==='/settings/theme'&&themePaint)themePaint();else applyTheme(savedTheme);}
 try { savedTheme=localStorage.getItem('theme'); state.quota=localStorage.getItem('quota')||'codex'; } catch {}
 applyTheme(savedTheme);
 try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
 const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
-savedTheme=document.documentElement.dataset.theme;
+savedTheme=currentTheme(savedTheme).id;
 const themeMenu=$('theme-menu');
-themeMenu.innerHTML=V.themeCards(V.themes,savedTheme);
+function paintThemes() {
+ const customs=Th.customThemes();
+ themeMenu.innerHTML=V.themeCards(V.themes,customs,savedTheme);
+ for(const card of themeMenu.querySelectorAll('[data-custom]'))for(const [key,value] of Object.entries(customs.find(t=>t.id===card.dataset.custom).vars))card.style.setProperty(key,value);
+}
+function selectTheme(id) {
+ savedTheme=id;remember('theme',id);applyTheme(id);paintThemes();
+ if(route==='/settings/theme'){$('content').replaceChildren();paintSettings(state.settings||{});}
+}
+paintThemes();
 for(const type of ['pointerover','focusin'])themeMenu.addEventListener(type,event=>{
- const card=event.target.closest('.theme-card');if(card)applyTheme(card.dataset.theme);
+ const card=event.target.closest('.theme-card');if(card&&!card.hasAttribute('data-maker'))applyTheme(card.dataset.custom||card.dataset.theme);
 });
-themeMenu.addEventListener('pointerleave',()=>applyTheme(savedTheme));
+themeMenu.addEventListener('pointerleave',restoreThemePreview);
 themeMenu.addEventListener('toggle',event=>{
  if(event.newState==='closed'){
-  applyTheme(savedTheme);
+  restoreThemePreview();
   const toolbar=$('toolbar-menu');
   if(toolbar.contains($('theme')) && !toolbar.matches(':popover-open'))toolbar.showPopover();
   $('theme').focus();return;
@@ -314,9 +324,11 @@ themeMenu.addEventListener('toggle',event=>{
 });
 themeMenu.addEventListener('click',event=>{
  const card=event.target.closest('.theme-card');if(!card)return;
- savedTheme=card.dataset.theme;remember('theme',savedTheme);
+ if(card.hasAttribute('data-maker')){themeMenu.hidePopover();navigate('/settings/theme');return;}
+ savedTheme=card.dataset.custom||card.dataset.theme;remember('theme',savedTheme);
  for(const item of themeMenu.querySelectorAll('.theme-card'))item.setAttribute('aria-pressed',String(item===card));
  themeMenu.hidePopover();
+ if(route==='/settings/theme'){$('content').replaceChildren();paintSettings(state.settings||{});}
 });
 const sidebarWidth=window.matchMedia('(width < 1024px)');
 let sidebarSaved;
@@ -1161,6 +1173,7 @@ async function view(serial,redraw=false) {
    $('page-summary').textContent=V.usageSummary(data.total);
    $('content').innerHTML=V.usage(data,state.snapshot.goals,by)+V.judgeUsage(data.judge);paintPagePanel();return;
  }
+ if(route==='/settings/theme'){if(redraw||!document.querySelector('#theme-editor'))paintSettings(state.settings||{});return;}
  if (state.settings && !state.settingsDirty && !state.loginPending && route==='/settings/notify' && !redraw) {
   const data=await get('/api/settings');
   if(serial!==state.serial)return;
@@ -1217,7 +1230,10 @@ function applySettingsDrafts(data) {
 function paintSettings(data) {
  const roles={...data.roles};
  for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
- $('content').innerHTML=V.settings({...data,roles},route.split('/')[2]||'accounts');
+ const tab=route.split('/')[2]||'accounts';
+ if(tab==='theme'&&$('theme-editor'))return;
+ $('content').innerHTML=V.settings({...data,roles},tab);
+ if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
  for(const card of document.querySelectorAll('.role')){
   const name=card.dataset.role;
