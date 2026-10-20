@@ -202,8 +202,8 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 .task-table[data-table="goals"]{min-width:532px}
 .task-table[data-table="done"]{min-width:634px}
 .task-table th{height:32px}
-.task-table th[data-col]{position:relative}
-.task-table th:has(.column-size){padding-right:16px}
+.task-table th[data-col],.provider-table th[data-col]{position:relative}
+.task-table th:has(.column-size),.provider-table th:has(.column-size){padding-right:16px}
 .column-size{position:absolute;right:0;top:0;width:12px;height:100%;cursor:col-resize;touch-action:none;user-select:none}
 .column-size::after{content:"";position:absolute;right:3px;top:6px;bottom:6px;border-right:1px solid var(--line)}
 .column-size:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
@@ -399,9 +399,7 @@ body[data-screen=settings] #content{padding:0}
 .provider-xai{background:var(--text)}
 .dot.on{background:var(--done)}
 .provider-table{table-layout:fixed}
-.provider-table th:first-child{width:20%}
-.provider-table th:nth-child(3){width:22%}
-.provider-table th:last-child{width:150px}
+.provider-table[data-table="accounts"]{min-width:880px}
 .provider-table th{height:32px}
 .provider-table td{padding:10px}
 .provider-table small:not(.save-status),.goal-table small{display:block}
@@ -412,7 +410,9 @@ body[data-screen=settings] #content{padding:0}
 .account-tools{margin-bottom:16px}
 .account-actions .credit-toggle{margin:0 0 8px;justify-content:flex-end}
 .provider-table .quota-line{margin:var(--sp-2) 0 0}
-.provider-table .quota-line .quota-reset{flex:none;overflow:visible}
+.provider-table .quota-label{justify-self:start;max-width:100%;overflow:hidden;text-overflow:ellipsis}
+.provider-table .quota-mark{justify-self:start;min-width:0;overflow:hidden}
+.provider-table .quota-reset{justify-self:end;overflow:visible}
 #account-choices{display:grid;gap:8px;margin-bottom:12px}
 #claude-key-form{margin-bottom:12px}
 .error-text,.provider-table p.error-text{color:var(--danger-text)}
@@ -430,9 +430,9 @@ body[data-screen=settings] #content{padding:0}
 .goal-table{table-layout:fixed}
 .goal-table th:nth-child(2){width:48%}
 .goal-table th:nth-child(3){width:60px}
-.quota-line{display:flex;align-items:center;gap:8px;margin:8px 0;white-space:nowrap}
-.quota-line progress{min-width:40px;flex:1}
-.quota-line strong{min-width:40px;text-align:right}
+.quota-line{display:grid;grid-template-columns:7em minmax(40px,1fr) 3em 5em 8.5em;align-items:center;gap:8px;margin:8px 0;white-space:nowrap}
+.quota-line progress{min-width:40px;width:100%}
+.quota-line strong{text-align:right;font-variant-numeric:tabular-nums}
 tr[data-project]{cursor:pointer}
 tr[data-project]:hover{background:var(--bg-hover)}
 #page-detail{flex:0 0 var(--panel-width,50%);width:var(--panel-width,50%);min-width:420px;min-height:0;max-height:100%;border-left:1px solid var(--line);overflow:auto;background:var(--bg);padding:12px 16px 24px}
@@ -532,10 +532,6 @@ a[data-assistant] .assistant-photo{width:20px;height:20px}
 .bulk-project-table th:first-child{width:20%}
 .bulk-project-table th:nth-child(2){width:24%}
 .bulk-project-table th:last-child{width:200px}
-/* One table header above provider bodies; narrow screens scroll the table. */
-.provider-scroll{overflow-x:auto}
-.provider-table .quota-line small{min-width:0;overflow:hidden;text-overflow:ellipsis}
-.provider-scroll>*{min-width:880px}
 .credit-toggle{margin-left:auto;display:flex;align-items:center;gap:4px;font-size:12px;color:var(--muted)}
 .chip.quota-skip{color:var(--text-sub)}
 .chip.quota-credit{color:var(--accent)}

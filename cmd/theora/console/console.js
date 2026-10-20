@@ -1141,8 +1141,9 @@ async function view(serial,redraw=false) {
  }
  if (!state.settings || state.settingsDirty || state.loginPending) {
   // Snapshot wakes neither cancel this read nor start another model query.
-  // Never replace the rows under a drag; settingsDirty stays set and finishDrag re-reads.
+  // Never replace the rows under a drag or a column gesture; their end re-reads the file.
   if(state.settingsBusy || state.dragging)return;
+  if(tableSizing.active){state.settingsDirty=true;state.tablePending=true;return;}
   if(state.saveBusy || state.saveQueue.size)return;
   state.settingsBusy=true;
   const settingsSerial=state.settingsSerial;
@@ -1151,6 +1152,8 @@ async function view(serial,redraw=false) {
    if(settingsSerial!==state.settingsSerial)return;
    // A drag that began while this read was in flight keeps its rows; the read is redone after the drop.
    if(state.dragging){state.settingsDirty=true;return;}
+   // A column gesture in flight also keeps its table; the gesture's end re-reads it.
+   if(tableSizing.active){state.settingsDirty=true;state.tablePending=true;return;}
    if(state.loginPending && loginDone(data)){state.loginPending=null;closeToast('login');}
    data.savedModels=data.models;
    applySettingsDrafts(data);
@@ -1163,7 +1166,10 @@ async function view(serial,redraw=false) {
    // Keep explicit writes and a login-completion wake that arrived mid-read.
    if(settingsSerial!==state.settingsSerial || (state.loginPending && serial!==state.serial))refresh();
   }
- } else if(redraw)paintSettings(state.settings);
+ } else if(redraw) {
+  // A redraw also waits for a column gesture; its end callback paints the same state again.
+  if(tableSizing.active)state.tablePending=true;else paintSettings(state.settings);
+ }
 }
 function applySettingsDrafts(data) {
  for(const [kind,mark] of state.saveMarks)if(!state.saveDrafts.has(kind)&&['invalid','error'].includes(mark.phase))state.saveMarks.delete(kind);
@@ -1190,6 +1196,8 @@ function paintSettings(data) {
  }
  assistantNavigation(data.assistant);bindAssistantSettings();
  syncRoleCards();paintSaveMarks();
+ // A newly drawn table only carries stored widths; fit the columns to the current area.
+ tableSizing.layout();
  loadSettingsModels();
  loadBudget();
  loadMCP();
@@ -2073,7 +2081,9 @@ async function sendSettings() {
    data.savedModels=data.models;
    state.settings=data;
    if(state.models)data.models={...data.models,status:state.models.status};
-   if(screen==='settings')paintSettings(data);
+   // A column gesture in flight keeps its table; the end callback reads the file again.
+   if(screen==='settings' && tableSizing.active){state.settingsDirty=true;state.tablePending=true;}
+   else if(screen==='settings')paintSettings(data);
    toast('설정 파일이 다른 곳에서 바뀌어 다시 불러왔다','info');
   } else if(result.status===400)settingsError(kind,result.error||result.message);
   else throw new Error(result.error||result.message||String(result.status));
@@ -2449,6 +2459,8 @@ async function sendAction(action,button) {
  return post('/'+action.replace('-','/'),{});
 }
 const tableSizing=T.bindSizing(document,()=>{
+ // A settings read or redraw deferred by a column gesture is redone once the gesture ends.
+ if(screen==='settings'){if(state.tablePending){state.tablePending=false;refresh(true).catch(fail);}return;}
  if(screen!=='done')return;
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
  else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,{sort:state.doneSort,dir:state.doneDir,filters:state.tableOrders.done.filters},!!state.query||!!state.tableOrders.done.filters.goal.size);

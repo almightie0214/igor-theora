@@ -1,5 +1,5 @@
 import {card,graphLayout,graphRoutes} from './graph.js';
-import {tableFrame,columnCount} from './table.js';
+import {tableFrame,columnCount,tableCols,tableHead} from './table.js';
 export {columnCount};
 
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -555,15 +555,15 @@ export const quotaQueryable = q => q.connected && quotaTracked(q);
 const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
 export const providerName = provider => ({codex:'Codex',claude:'Claude',xai:'xAI',coral:'Coral'}[provider]||provider);
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
-const quotaValue = w => w.used != null && w.limit != null ? `${esc(w.used)} / ${esc(w.limit)}` : '';
 // quotaSkipChip marks a judged window at 100% or more (§8.5): skipped, or
 // kept by credits when the account allows them and credits are not known absent.
 const quotaSkipChip = (q,w,credits) => w.used_percent>=100 && Date.parse(w.resets_at)>Date.now() ? (credits?.[q.key] && q.credit_state!=='none' ? '<span class="chip quota-credit">크레딧</span>' : '<span class="chip quota-skip">건너뜀</span>') : '';
+// Five fixed cells per window line keep every bar on the same start and end (§18.9).
 export function quotaCells(q,credits) {
  const windows=q?.connected && q.kind!=='api_key'?q.windows||[]:[];
  const balance=q?.kind==='api_key'?`<small class="quota-balance">${esc(keyCredits(q))}${quotaTracked(q)?` · 관측 ${timeTag(q.observed_at)}`:''}</small>`:'';
  const error=q && quotaTracked(q) && q.error?stale(q.observed_at,quotaName(q.error)):'';
- const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong>${quotaSkipChip(q,w,credits)}<small title="${quotaValue(w)}">${quotaValue(w)}</small><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small></div>`).join('');
+ const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><span class="quota-mark">${quotaSkipChip(q,w,credits)}</span><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small></div>`).join('');
  return balance+error+lines||'<small>한도 정보 없음</small>';
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
@@ -731,7 +731,7 @@ export function accountGroups(data) {
   const error=data.login_error?.provider===provider?data.login_error:null;
   return `<tbody data-provider="${provider}"><tr class="provider-group"><td colspan="4"><div class="provider-band"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><span class="count">${accounts.length}</span></div></td></tr>${error?`<tr class="provider-error"><td colspan="4" class="error-text" role="alert">${esc(error.message)} · ${timeTag(error.at)}</td></tr>`:''}${accounts.map(a=>accountRow(a,data.credits)).join('')||'<tr><td colspan="4" class="muted">연결 안 됨</td></tr>'}</tbody>`;
  }).join('');
- return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div><div class="provider-scroll"><table class="provider-table"><thead><tr><th>계정</th><th>사용량</th><th>상세</th><th>동작</th></tr></thead>'+groups+'</table></div>';
+ return '<div class="row account-tools">'+actionButton('계정 정보 새로고침','accounts-refresh')+actionButton('계정 추가','account-add','class="btn-accent"')+'</div><div class="table-scroll" tabindex="0" role="region" aria-label="Provider 계정 표 가로 스크롤"><table class="provider-table" data-table="accounts">'+tableCols('accounts')+'<thead>'+tableHead('accounts')+'</thead>'+groups+'</table></div>';
 }
 // judgeKeyCard stores the Jev key like the Telegram bot token (§13.2) and holds
 // the on/off toggle and key delete (§12.9); only key presence is shown.

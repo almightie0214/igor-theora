@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {document,run,flush,dispatch,move,V} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
+const T=await import('./console/table.js');
+// table.js runs in this process; point it at the fixture's own storage so both sides read one value.
+globalThis.localStorage={getItem:key=>run(`localStorage.getItem(${JSON.stringify(key)})`),setItem:(key,value)=>run(`localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)})`)};
 const css=await readFile(new URL('./console/console.css',import.meta.url),'utf8');
 const cssRule=selector=>css.slice(css.indexOf(selector+'{')).split('}')[0];
 assert.ok(!/--(?:tick|fill)\b/.test(css),'obsolete effort track variables');
@@ -87,6 +90,8 @@ const clear=()=>run('accountPosts.length=0');
 assert.equal(document.querySelectorAll('table.provider-table').length,1);
 assert.equal(table().querySelectorAll('thead').length,1);
 assert.deepEqual(table().querySelectorAll('th').map(n=>n.textContent),['계정','사용량','상세','동작']);
+assert.deepEqual(table().querySelectorAll('.column-size').map(n=>n.dataset.size),['account','detail']);
+assert.deepEqual(table().querySelectorAll('colgroup col').map(n=>n.dataset.col),['account','usage','detail','accountActions']);
 assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','xai','coral']);
 for(const group of table().querySelectorAll('.provider-group'))assert.equal(group.querySelectorAll('button,input').length,0);
 for(const key of ['codex','claude','claude-2']){
@@ -111,6 +116,45 @@ assert.equal(row('claude-3').querySelector('[data-credits]'),null);
 assert.match(row('coral').textContent,/API 키/);assert.match(row('coral').querySelector('.quota-use').textContent,/API 크레딧/);assert.equal(row('coral').querySelector('[data-action="provider-disconnect"]').getAttribute('aria-label'),'키 삭제');
 assert.match(row('codex').querySelector('.quota-use').textContent,/크레딧/);
 assert.match(row('claude').querySelector('.quota-use').textContent,/건너뜀/);
+// A long period name keeps its whole name in a focusable tooltip on the fixed period cell.
+run(`accountLimits[0].windows.push({label:'1주 · claude-opus-5-5',used_percent:40,resets_at:'2030-02-03T00:00:00Z'});accountQuotas();`);
+const longLabel=()=>row('codex').querySelectorAll('.quota-line')[2].querySelector('.quota-label');
+assert.equal(longLabel().getAttribute('tabindex'),'0');assert.equal(longLabel().dataset.tip,'1주 · claude-opus-5-5');
+assert.equal(longLabel().textContent,'1주 · claude-opus-5-5');
+// Window lines are five fixed cells so the bar keeps one start and end (styles are not measured here).
+const fixedCells=row('codex').querySelectorAll('.quota-line')[0];
+assert.deepEqual(fixedCells.children.map(n=>n.tag),['span','progress','strong','span','small']);
+assert.deepEqual(fixedCells.children.map(n=>n.className.split(' ')[0]),['chip','','','quota-mark','quota-reset']);
+assert.equal(row('claude').querySelector('.quota-line .quota-mark').querySelector('.quota-skip').className,'chip quota-skip');
+assert.equal(row('claude').querySelector('.quota-line .quota-mark').textContent,'건너뜀');
+// A stored width larger than the area is fitted by the paint, never by the colgroup markup.
+const colWidth=key=>Number(table().querySelector(`col[data-col="${key}"]`).getAttribute('width'));
+const fitted=T.fitWidths('accounts',1168,{account:1000});
+run(`localStorage.setItem('theora.table.accounts',JSON.stringify({account:1000}))`);
+await run('refresh(true)');await flush();
+// The fixture's ResizeObserver never calls the layout on observe, so only paintSettings can fit.
+assert.equal(colWidth('account'),fitted.account);assert.ok(fitted.account<1000);
+assert.ok(colWidth('usage')>=430);
+assert.equal(run(`localStorage.getItem('theora.table.accounts')`),JSON.stringify({account:1000}));
+const markup=document.createElement('div');markup.innerHTML=V.settings(run('state.settings'),'accounts');
+assert.equal(markup.querySelector('col[data-col="account"]').getAttribute('width'),'1000');
+// A settings read during the gesture keeps the table and handle; the end redraws it.
+run(`localStorage.setItem('theora.table.accounts',JSON.stringify({account:200}))`);
+await run('refresh(true)');await flush();
+assert.equal(colWidth('account'),200);
+const gestureTable=table(),gestureHandle=gestureTable.querySelector('[data-size="account"]');
+gestureTable.querySelector('th[data-col="account"]').getBoundingClientRect=()=>({width:colWidth('account')});
+dispatch('keydown',{target:gestureHandle,key:'ArrowRight'});
+assert.equal(run('tableSizing.active'),true);
+await run('refresh(true)');await flush();
+assert.equal(table(),gestureTable,'a settings read replaced the table mid-gesture');
+assert.equal(table().querySelector('[data-size="account"]'),gestureHandle);
+assert.equal(colWidth('account'),210,'the gesture width was not drawn');
+dispatch('keyup',{target:gestureHandle,key:'ArrowRight'});await flush();
+assert.notEqual(table(),gestureTable);assert.notEqual(table().querySelector('[data-size="account"]'),gestureHandle);
+assert.equal(T.readWidths('accounts').account,210,'the gesture was not saved');
+assert.equal(run('state.tablePending'),false);assert.equal(run('state.settingsDirty'),false);
+assert.equal(run(`localStorage.getItem('theora.table.accounts')`),JSON.stringify({account:210}),'a fitted width overwrote the stored width');
 const add=document.querySelector('[data-action="account-add"]');assert.equal(table().contains(add),false);
 add.click();assert.equal($('account-dialog').open,true);
 assert.deepEqual($('account-choices').querySelectorAll('button').map(n=>n.textContent),['Codex 로그인','Claude 로그인','Claude API 키','xAI 로그인','Coral API 키']);
