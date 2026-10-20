@@ -122,7 +122,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 초기화는 기록을 남긴다. — DESIGN §20.11
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
 - DesignNoWorktree — 일반 설계 대화는 designer worktree 없이 실행한다. — DESIGN §20.3
-- MemoryPick — 모든 대화는 현재 요청·직전 답으로 전역 메모리를 판정해 색인과 p≥0.7 본문을 확률 순·12,000 rune까지 넣고, 판정 불가 때 색인 8,000 rune으로 진행하며 선택 note·목적별 사용량을 남긴다. — DESIGN §12.9·§12.10
+- MemoryPick — 모든 대화는 현재 요청·초기화나 압축으로 접히지 않은 직전 답으로 전역 메모리를 판정해 색인과 p≥0.7 본문을 확률 순·12,000 rune까지 넣고, 판정 불가 때 색인 8,000 rune으로 진행하며 선택 note·목적별 사용량을 남긴다. — DESIGN §12.9·§12.10
 - LessonSelection — prepare는 현재 작업·최신 유효 지적에 적용되는 교훈을 선택해 attempt 동안 고정하고 판정 불가 때 정해진 fail-open 자료로 진행한다. — DESIGN §12.7
 - RelevantFiles — 새 대화에는 직접 대상·이름 신호에 따른 파일 선언만 추천하고 미추천·실패·실제 사용을 구별해 기록하며 추천을 코드 사실로 간주하지 않는다. — DESIGN §12.9
 - JudgeAdmission — 판정은 월 상한·현재 토글·키별 인증 멈춤을 따르고 꺼짐·키 없음·실패가 Task 진행을 막지 않는다. — DESIGN §12.9

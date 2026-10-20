@@ -52,15 +52,16 @@ func memoryTopicFile(file string) bool {
 }
 
 // Memory uses only the current request (including a choice's question) and the
-// most recent earlier answer, never tool results or display-only errors.
+// most recent earlier answer still in context, never marked turns, tool results
+// or display-only errors.
 func (e *Engine) memoryState(ctx context.Context, turn store.DesignTurn, turns []store.DesignTurn) (string, error) {
 	request, err := e.assistantRequest(ctx, turn)
 	if err != nil {
 		return "", err
 	}
 	prior := ""
-	for _, row := range turns {
-		if row.ID < turn.ID && row.Complete() && row.Answer != "" {
+	for _, row := range assistantContextTurns(turns, turn.ID) {
+		if row.ID < turn.ID && row.Answer != "" {
 			prior = row.Answer
 		}
 	}

@@ -19,11 +19,11 @@ import (
 const memoryIndex = "- [Alpha](a.md) — alpha description\n- [Beta](b.md) — beta description\n- [Gamma](c.md) — gamma description\n"
 
 type memoryCase struct {
-	name, index, outcome, want                      string
-	scores                                          map[string]float64
-	given                                           []string
-	err                                             error
-	off, longBodies, longState, choice, missingFile bool
+	name, index, outcome, want                             string
+	scores                                                 map[string]float64
+	given                                                  []string
+	err                                                    error
+	off, longBodies, longState, choice, missingFile, reset bool
 }
 
 func TestMemoryPick(t *testing.T) {
@@ -43,6 +43,7 @@ func TestMemoryPick(t *testing.T) {
 		{name: "missing topic file", outcome: "read_error", want: memoryIndex, missingFile: true},
 		{name: "bounded state", outcome: "ranked", want: ranked, given: []string{"c.md", "a.md"}, longState: true},
 		{name: "question and answer", outcome: "ranked", want: ranked, given: []string{"c.md", "a.md"}, choice: true},
+		{name: "reset context", outcome: "ranked", want: ranked, given: []string{"c.md", "a.md"}, reset: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -123,6 +124,9 @@ func memoryTurn(t *testing.T, f *fixture, tc memoryCase) store.DesignTurn {
 		designOK(t, err)
 		return delivery.DesignTurn
 	}
+	if tc.reset {
+		designOK(t, f.db.ResetDesignChat(f.ctx, prior.ChatID, f.clock.Now()))
+	}
 	request := "current request"
 	if tc.longState {
 		request += strings.Repeat("글", 7000)
@@ -186,7 +190,13 @@ func checkMemoryInput(t *testing.T, j *testJudge, tc memoryCase) {
 			t.Fatal(q)
 		}
 	}
-	requireText(t, j.state, "previous answer")
+	if tc.reset {
+		if strings.Contains(j.state, "previous answer") {
+			t.Fatalf("reset answer entered judge state: %q", j.state)
+		}
+	} else {
+		requireText(t, j.state, "previous answer")
+	}
 	if tc.choice {
 		requireText(t, j.state, "topic question", "chosen answer")
 	} else {
