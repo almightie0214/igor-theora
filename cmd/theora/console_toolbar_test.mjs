@@ -252,4 +252,23 @@ console.log('PASS theme startup: saved dark, unknown id defaults to light; paper
  assert.equal(document.documentElement.dataset.scheme,'dark');
  assert.deepEqual($('theme-menu').querySelectorAll('[aria-pressed="true"]').map(card=>card.dataset.theme),['emerald']);
  console.log('PASS theme picker: 28 cards, delegated pointer/focus preview without saving, leave retains focus, close restores theme and opener focus, click persists selection across startup');
+ // Model folded controls and native dismissal states, not browser popover behavior.
+ const theme=$('theme'),toolbar=$('toolbar-menu'),picker=$('theme-menu'),focus=theme.focus;
+ theme.bounds={width:28};run('foldTool($("theme"))');
+ assert.equal(theme.parent,toolbar);
+ theme.focus=function(options){if(toolbar.matches(':popover-open'))focus.call(this,options);};
+ toolbar.showPopover();picker.showPopover();theme.focus();
+ let prevented=false;
+ for(const fn of toolbar.handlers.keydown||[])fn({key:'Escape',target:theme,preventDefault(){prevented=true;}});
+ assert.equal(toolbar.matches(':popover-open'),true,'Esc with child open must not close parent');
+ assert.equal(prevented,false,'leave child dismissal to native Esc');
+ picker.hidePopover();
+ assert.equal(document.activeElement,theme);
+ // Light-dismiss can close both; focusing a control in a closed parent is a no-op.
+ picker.showPopover();$('content').focus();toolbar.hidePopover();picker.hidePopover();
+ assert.equal(toolbar.matches(':popover-open'),true,'reopen parent before returning focus');
+ assert.equal(document.activeElement,theme,'return focus to a visible theme button');
+ assert.equal(document.documentElement.dataset.theme,'emerald');
+ theme.focus=focus;run('resetToolbar()');
+ console.log('PASS folded theme focus: Esc leaves parent open for native child dismissal; closing both reopens parent before focusing theme');
 }
