@@ -175,6 +175,9 @@ func (e *Engine) finishLane(parent context.Context, lane *laneState, result agen
 		}
 	}
 	data, err := json.Marshal(result.Submit)
+	if err == nil && kind == graph.InternalError {
+		data, err = withErrorField(data, cause)
+	}
 	if err == nil {
 		err = e.deps.Store.FinishRun(ctx, lane.runID, status, kind, string(data), store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}, e.deps.Clock.Now())
 	}

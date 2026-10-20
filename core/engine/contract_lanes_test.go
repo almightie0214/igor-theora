@@ -568,6 +568,10 @@ func checkLaneStartFailure(t *testing.T) {
 				if run.Status != "failed" || run.Failure != graph.InternalError {
 					t.Fatal(run)
 				}
+				requireText(t, run.Result, `"error":`, "lane note denied")
+			}
+			if err := laneRecordError(a); err != nil {
+				t.Fatal("lane execution failure escaped as a recording failure", err)
 			}
 		})
 	}
