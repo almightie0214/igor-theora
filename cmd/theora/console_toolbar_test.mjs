@@ -1,6 +1,6 @@
 // Execute shipped controller and views in the shared isolated DOM/API fixture.
 import assert from 'node:assert/strict';
-import {document,run,flush,move,V} from './console_project_route_test.mjs';
+import {document,run,flush,move,boot,V} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
 assert.ok(document.querySelector('#sidebar a[href="/design"]'),'sidebar design link');
 // The Goal row id is another escaped output path formerly pinned by Go text.
@@ -193,3 +193,14 @@ console.log('PASS comparison list/report headers, summary/cell formats, escaped 
  for(const html of [V.judgeLine(j),V.judgeUsage(j)]){root.innerHTML=html;assert.equal(root.querySelector('img'),null);assert.equal(root.querySelector('[onclick]'),null);assert.ok(root.textContent.includes(hostile));assert.equal(root.querySelector('a').getAttribute('href'),url);assert.equal(root.querySelector('a').getAttribute('rel'),'noopener noreferrer');}
  root.innerHTML=V.usage({rows:[{id:'g',uncached:0,input:0,output:0,runs:0,failed:0,jev:hostile}],total:{jev:hostile}});assert.equal(root.querySelector('img'),null);assert.ok(root.textContent.includes(hostile));
 }
+
+for(const [saved,theme,scheme] of [['dark','dark','dark'],['unknown-theme','light','light']]) {
+ run(`remember('theme',${JSON.stringify(saved)})`);
+ boot('http://fixture.invalid/tasks');await flush();
+ assert.equal(document.documentElement.dataset.theme,theme,'stored theme '+saved);
+ assert.equal(document.documentElement.dataset.scheme,scheme,'stored scheme '+saved);
+}
+run("applyTheme('paper-clay')");
+assert.equal(document.documentElement.dataset.theme,'paper-clay');
+assert.equal(document.documentElement.dataset.scheme,'light');
+console.log('PASS theme startup: saved dark, unknown id defaults to light; paper-clay applies light scheme');

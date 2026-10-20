@@ -284,11 +284,15 @@ document.addEventListener('change',event=>{
  if(!event.target.matches('[data-retro]'))return;
  state.settings.retro[event.target.dataset.retro]=event.target.value;autosave('retro');
 });
-try { document.documentElement.dataset.theme=localStorage.getItem('theme')||'light'; state.quota=localStorage.getItem('quota')||'codex'; } catch {}
+function applyTheme(id) {
+ const theme=V.themes.find(theme=>theme.id===id)||V.themes[0];
+ document.documentElement.dataset.theme=theme.id;document.documentElement.dataset.scheme=theme.scheme;
+}
+let savedTheme;
+try { savedTheme=localStorage.getItem('theme'); state.quota=localStorage.getItem('quota')||'codex'; } catch {}
+applyTheme(savedTheme);
 try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
 const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
-$('theme').setAttribute('aria-pressed',String(document.documentElement.dataset.theme==='dark'));
-$('theme').onclick=()=>{const t=document.documentElement.dataset.theme==='dark'?'light':'dark';document.documentElement.dataset.theme=t;remember('theme',t);$('theme').setAttribute('aria-pressed',String(t==='dark'));};
 const sidebarWidth=window.matchMedia('(width < 1024px)');
 let sidebarSaved;
 try{sidebarSaved=localStorage.getItem('sidebarFold');}catch{}
