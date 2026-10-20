@@ -713,6 +713,7 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .design-choice-questions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .design-choice-question{margin-top:0;padding:14px}
 .design-choice-question p{margin:4px 0 0;color:var(--text-sub)}
+.design-choice-send{margin-top:12px}
 .design-choice-folded{padding:8px 14px}
 .design-choice-folded>h3,.design-choice-folded>p{display:none}
 .design-choice-fold{width:100%;margin:0;padding:0;border:0;background:none;color:var(--text);font-size:15px;text-align:left;justify-content:flex-start;white-space:normal}

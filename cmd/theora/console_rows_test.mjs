@@ -377,6 +377,12 @@ for(const i of [0,1]) {
  assert.equal(radioQuestion(i).querySelector('[data-choice-fold]').hidden,false,`question ${i} did not fold to its answer line`);
 }
 assert.equal(control('design-send').getAttribute('aria-label'),'선택 보내기','a fully radio-answered card must offer one send');
+const cardSend=radioCard.querySelector('[data-choice-send]');
+assert.equal(cardSend.disabled,false,'the folded card must offer its own 선택 보내기');
+assert.equal(cardSend.textContent,'선택 보내기');
+const radioPosts=choicePosts.length;cardSend.onclick();await flush();
+assert.equal(choicePosts.length,radioPosts+1,'the card button did not post the answers');
+assert.deepEqual(choicePosts.at(-1).answers,[{option_id:'b'},{option_id:'b'}]);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS design choices: multi-question cards with one expanded question, folded answered lines, composer direct input with stashed draft, one answers post, busy/retry/409 convergence, old-format answer as one line');
 
