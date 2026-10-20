@@ -42,6 +42,16 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  root.querySelector('[data-draft-id="two"]').onclick();await flush();
  assert.match(root.querySelector('.design-draft-body').textContent,/둘째 본문/);
  assert.match(root.querySelector('.design-draft-heading').textContent,/r3/);
+ let copied;Object.defineProperty(globalThis,'navigator',{configurable:true,value:{clipboard:{writeText:async text=>{copied=text;}}}});
+ await document.getElementById('design-copy').onclick();assert.deepEqual(JSON.parse(copied),detail.drafts[1].body);
+ detail.drafts[1].goal_id='g-two';await draw();await flush();
+ assert.equal(root.querySelector('[data-draft-id="two"]'),null);
+ assert.equal(root.querySelector('[data-draft-id="one"]').getAttribute('aria-pressed'),'true');
+ assert.match(root.querySelector('.design-draft-body').textContent,/첫 본문/);
+ root.querySelector('[data-draft-tab="json"]').onclick();await flush();
+ const shown=JSON.parse(root.querySelector('.design-draft-body').textContent);
+ assert.deepEqual(shown,detail.drafts[0].body);
+ await document.getElementById('design-copy').onclick();assert.deepEqual(JSON.parse(copied),shown);
  const action=name=>root.querySelector(`[data-chat-action="${name}"]`).onclick();
  const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');
  const cancel=()=>root.querySelector('[data-chat-dialog="dialog-cancel"]');

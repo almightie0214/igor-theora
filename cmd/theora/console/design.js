@@ -94,8 +94,8 @@ function thread(data,engine,profile) {
 function inputPanel() {
  return `${composer()}<p id="design-error" class="error-text" role="alert"></p>`;
 }
-function draftPanel(data,tab,selected) {
- const drafts=(data?.drafts||[]).filter(d=>!d.goal_id),current=drafts.find(d=>d.id===selected)||drafts[0],d=current?.body;
+function draftPanel(drafts,tab,current) {
+ const d=current?.body;
  let body='설계자가 초안을 저장하면 여기에 보입니다.';
  if(d) {
   if(tab==='design')body=`<div data-user>${V.md(d.design||'')}</div>`;
@@ -358,7 +358,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   put(listNode,chatList(list.chats,id));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
-  put(draftNode,draftPanel(data,tab,selectedDraft));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
+  const drafts=(data?.drafts||[]).filter(d=>!d.goal_id),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
+  selectedDraft=current?.id||'';
+  put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
   if($('design-new'))$('design-new').onclick=()=>navigate('/design').catch(fail);
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
@@ -372,7 +374,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   paintDraft(draftOpen());
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
-  if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(((data.drafts||[]).find(d=>d.id===selectedDraft)||(data.drafts||[]).find(d=>!d.goal_id))?.body,null,2)).catch(fail);
+  if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(current.body,null,2)).catch(fail);
  }
  function bindChatMenu(root) {
   const menu=$('design-chat-menu'),opener=$('design-menu-button');if(!menu)return;
