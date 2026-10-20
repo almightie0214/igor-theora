@@ -1,16 +1,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
 )
 
-func (c *consoleControl) assistantSettings(route string, data []byte) (consoleRow, int, error) {
+func (c *consoleControl) assistantSettings(ctx context.Context, route string, data []byte, s *store.Store) (consoleRow, int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if route == "/settings/assistant/avatar" || route == "/settings/assistant/avatar/delete" {
@@ -37,7 +38,6 @@ func (c *consoleControl) assistantSettings(route string, data []byte) (consoleRo
 	} else {
 		var input struct {
 			Name      string   `json:"name"`
-			Enabled   *bool    `json:"enabled"`
 			Mode      string   `json:"mode"`
 			Folders   []string `json:"folders"`
 			Threshold float64  `json:"detect_threshold"`
@@ -45,19 +45,15 @@ func (c *consoleControl) assistantSettings(route string, data []byte) (consoleRo
 		if err := decodeConsole(data, &input); err != nil {
 			return nil, 400, err
 		}
-		if input.Enabled == nil {
-			return nil, 400, fmt.Errorf("enabled is required")
+		if err := consoleChatFolders(input.Folders); err != nil {
+			return nil, 400, err
 		}
-		if *input.Enabled {
-			for _, folder := range input.Folders {
-				info, err := os.Stat(folder)
-				if err != nil || !filepath.IsAbs(folder) || !info.IsDir() {
-					return nil, 400, fmt.Errorf("folder must be an existing absolute directory: %q", folder)
-				}
-			}
+		chats, readErr := s.DesignChats(ctx)
+		if readErr != nil {
+			return nil, 500, readErr
 		}
-		err = config.SaveAssistantSettings(path, *input.Enabled, input.Name, input.Mode, input.Folders, input.Threshold, func(old, next *config.Assistant) error {
-			warnings = c.assistantLabels(old, next)
+		err = config.SaveAssistantSettings(path, input.Name, input.Mode, input.Folders, input.Threshold, func(old, next *config.Assistant) error {
+			warnings = c.assistantLabels(chatLabelFolders(chats, old), chatLabelFolders(chats, next))
 			return nil
 		})
 	}
@@ -78,13 +74,6 @@ func (c *consoleControl) assistantAvatarSet(route string, data []byte) (consoleR
 			return nil, 500, err
 		}
 		return consoleRow{"saved": true}, 200, nil
-	}
-	enabled, err := assistantEnabled(c.project)
-	if err != nil {
-		return nil, 500, err
-	}
-	if !enabled {
-		return nil, 409, fmt.Errorf("assistant is disabled")
 	}
 	switch http.DetectContentType(data) {
 	case "image/png", "image/jpeg", "image/webp":
@@ -123,47 +112,4 @@ func consoleAssistantAvatar(w http.ResponseWriter, r *http.Request, project stri
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Cache-Control", "no-cache")
 	_, _ = w.Write(data)
-}
-
-// Called only by SaveAssistantSettings, after publication under its write lock.
-func (c *consoleControl) assistantLabels(old, next *config.Assistant) []consoleRow {
-	warnings := []consoleRow{}
-	apply := func(folder, op string, change func(string) error) {
-		if err := change(folder); err != nil {
-			warnings = append(warnings, consoleRow{"folder": folder, "operation": op, "error": err.Error()})
-		}
-	}
-	if next == nil {
-		path := filepath.Join(c.project, ".theora", "data", "assistant-avatar")
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			warnings = append(warnings, consoleRow{"operation": "delete avatar", "error": err.Error()})
-		}
-	}
-	tmp := filepath.Join(c.project, ".theora", "assistant", "tmp")
-	folders := []string{}
-	if next != nil && next.Mode == "sandbox" {
-		folders = append(folders, next.Folders...)
-		folders = append(folders, tmp)
-	}
-	kept := map[string]bool{}
-	for _, folder := range folders {
-		kept[strings.ToLower(filepath.Clean(folder))] = true
-	}
-	if old != nil {
-		for _, folder := range append(append([]string{}, old.Folders...), tmp) {
-			if !kept[strings.ToLower(filepath.Clean(folder))] {
-				apply(folder, "unlabel", c.unlabelLow)
-			}
-		}
-	}
-	for _, folder := range folders {
-		if folder == tmp {
-			if err := os.MkdirAll(tmp, 0700); err != nil {
-				warnings = append(warnings, consoleRow{"folder": tmp, "operation": "mkdir", "error": err.Error()})
-				continue
-			}
-		}
-		apply(folder, "label", c.labelLow)
-	}
-	return warnings
 }

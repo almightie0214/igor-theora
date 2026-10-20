@@ -27,7 +27,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 			chat, turn, err := s.AddDesignTurn(ctx, 0, store.DesignTurnInput{Text: "saved question"}, time.Now())
 			designOK(t, err)
 			designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "saved answer", store.DesignTurnMeta{Notice: store.DesignSteeredText}, time.Now()))
-			for _, address := range []string{fmt.Sprintf("/api/design/%d", chat), "/api/assistant"} {
+			for _, address := range []string{fmt.Sprintf("/api/design/%d", chat)} {
 				detail := designRead(t, h, address)
 				model := detail["chat"].(map[string]any)["model"]
 				if shown {
@@ -37,7 +37,7 @@ func TestConsoleDesignDefaultReads(t *testing.T) {
 				} else if model != nil {
 					t.Fatal("unresolved display default must remain null", detail)
 				}
-				if address != "/api/assistant" && (len(detail["turns"].([]any)) != 1 || detail["turns"].([]any)[0].(map[string]any)["answer"] != "saved answer\n\n"+store.DesignSteeredText) {
+				if len(detail["turns"].([]any)) != 1 || detail["turns"].([]any)[0].(map[string]any)["answer"] != "saved answer\n\n"+store.DesignSteeredText {
 					t.Fatal(detail)
 				}
 			}
@@ -63,7 +63,9 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 		t.Error("room selection queried provider")
 		return consoleModelList{}, nil
 	}
-	initial := designRead(t, h, "/api/assistant")["chat"].(map[string]any)["model"].(map[string]any)
+	empty, err := s.AddDesignChat(context.Background(), "sandbox", nil, time.Now())
+	designOK(t, err)
+	initial := designRead(t, h, fmt.Sprintf("/api/design/%d", empty))["chat"].(map[string]any)["model"].(map[string]any)
 	if initial["model"] != "first" || initial["fallback"] != nil {
 		t.Fatal(initial)
 	}
@@ -73,7 +75,7 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 	if err != nil || len(chats) != 2 {
 		t.Fatal(chats, err)
 	}
-	chat := namedDesignChat(t, chats)
+	chat := chats[0].ID
 	_, turns := designDecisionChat(t, s, chat)
 	original := turns[0].Model
 	if original != chats[0].Model || !strings.Contains(original, `"model":"first"`) || strings.Contains(original, "fallback") {
@@ -128,19 +130,4 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 			t.Fatal(turns)
 		}
 	})
-}
-
-// namedDesignChat picks the design conversation from a list that now contains
-// the project's other single conversations.
-func namedDesignChat(t *testing.T, chats []store.DesignChat) int64 {
-	var chat int64
-	for _, c := range chats {
-		if c.Kind != "assistant" {
-			chat = c.ID
-		}
-	}
-	if chat == 0 {
-		t.Fatal("design conversation is missing", chats)
-	}
-	return chat
 }

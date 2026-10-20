@@ -54,7 +54,7 @@ func uiKnownPath(path string) bool {
 		return true
 	}
 	switch path {
-	case "/api/assistant/avatar", "/api/assistant", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
+	case "/api/assistant/avatar", "/api/mcp", "/visual", "/api/projects", "/api/project-board", "/api/project-done", "/api/compare", "/api/compare/candidates", "/static/design.js", "/api/design", "/static/console.css", "/static/console.js", "/static/views.js", "/static/graph.js", "/static/elk.bundled.js", "/static/elk-license.txt", "/static/table.js", "/static/execution.js", "/events", "/run", "/api/snapshot", "/api/done", "/api/usage", "/api/quotas", "/api/settings", "/api/settings/models", "/api/settings/budget", "/task/answer", "/task/grant", "/task/retry", "/task/tell", "/goal/close":
 		return true
 	}
 	return consoleResourcePath(path)
@@ -85,7 +85,7 @@ func consoleResourcePath(path string) bool {
 
 func consolePage(path string) bool {
 	switch path {
-	case "/assistant", "/compare", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/mcp", "/settings/assistant", "/settings/roles", "/settings/notify", "/settings/budget":
+	case "/compare", "/design", "/", "/tasks", "/done", "/projects", "/usage-view", "/settings", "/settings/accounts", "/settings/mcp", "/settings/chat", "/settings/roles", "/settings/notify", "/settings/budget":
 		return true
 	}
 	_, design := designAddress(path, "/design/")
@@ -147,18 +147,13 @@ func consoleAsset(w http.ResponseWriter, r *http.Request, project, name, media s
 		http.NotFound(w, r)
 		return
 	}
-	data, err = assistantNav(project, name, data)
-	if err != nil {
-		consoleJSON(w, nil, err, 500)
-		return
-	}
 	w.Header().Set("Content-Type", media)
 	_, _ = w.Write(data)
 }
 
 func consoleReadSite(r *http.Request) bool {
 	path, site := r.URL.Path, r.Header.Get("Sec-Fetch-Site")
-	protected := path == "/api/assistant/avatar" || path == "/api/assistant" || path == "/api/mcp" || strings.HasPrefix(path, "/api/design/stream/") || strings.HasPrefix(path, "/api/design/attachment/") || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget"
+	protected := path == "/api/design" || strings.HasPrefix(path, "/api/design/") || path == "/api/assistant/avatar" || path == "/api/mcp" || path == "/api/settings" || path == "/api/settings/models" || path == "/api/settings/budget"
 	return !protected || site == "" || site == "same-origin" || site == "none"
 }
 
@@ -172,9 +167,6 @@ func consoleJSON(w http.ResponseWriter, value any, err error, code int) {
 }
 
 func consoleAPI(r *http.Request, s *store.Store, project string) (value any, err error, code int) {
-	if r.URL.Path == "/api/assistant" {
-		return consoleAssistantAPI(r, s, project)
-	}
 	for attempt := 0; attempt < 3; attempt++ {
 		if consoleDetailPath(r.URL.Path) {
 			value, err, code = consoleProjectDetailAPI(r, s, project)

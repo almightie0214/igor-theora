@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -24,11 +25,14 @@ func designAddress(path, prefix string) (int64, bool) {
 }
 
 func (c *consoleControl) designAction(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
-	if path == "/assistant/decide" {
+	if path == "/design/decide" {
 		return c.assistantDecide(ctx, data, s)
 	}
-	if path == "/assistant/undo" {
+	if path == "/design/undo" {
 		return c.assistantUndo(ctx, data, s)
+	}
+	if path == "/design/delete" || path == "/design/scope" || path == "/design/compact" || path == "/design/reset" {
+		return c.designChange(ctx, path, data, s)
 	}
 	if path == "/design/model" {
 		return c.designSaveModel(ctx, data, s)
@@ -56,14 +60,11 @@ func designChatRow(c store.DesignChat) consoleRow {
 	if c.Error != "" {
 		status = "오류"
 	}
-	if c.GoalID != "" {
-		status = "등록됨"
-	}
 	var model json.RawMessage
 	if c.Model != "" {
 		model = json.RawMessage(c.Model)
 	}
-	return consoleRow{"model": model, "id": c.ID, "title": c.Title, "draft_id": c.DraftID, "draft_title": c.DraftTitle, "revision": c.Revision, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "goal_id": c.GoalID, "goal_seq": c.GoalSeq, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
+	return consoleRow{"kind": c.Kind, "mode": c.Mode, "folders": c.Folders, "checkpoint": c.Checkpoint != "", "model": model, "id": c.ID, "title": c.Title, "pending": c.Pending, "pending_choice": c.PendingChoiceID, "error": c.Error, "updated_at": c.UpdatedAt, "created_at": c.CreatedAt, "status": status}
 }
 
 func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
@@ -78,7 +79,13 @@ func consoleDesignAPI(r *http.Request, s *store.Store, project string) (any, err
 	}
 	value, err, code := consoleDesignDetail(r, s)
 	if err == nil {
-		designDetailModel(value.(consoleRow), project)
+		detail := value.(consoleRow)
+		for _, row := range detail["turns"].([]consoleRow) {
+			if err := assistantTurnFields(r.Context(), s, project, row, time.Now()); err != nil {
+				return nil, err, 500
+			}
+		}
+		designDetailModel(detail, project)
 	}
 	return value, err, code
 }
@@ -124,11 +131,9 @@ func consoleDesignChat(r *http.Request, s *store.Store, id int64) (consoleRow, e
 		cached += t.Cached
 		output += t.Output
 	}
-	var draft any
-	if len(c.Draft) != 0 {
-		if err := json.Unmarshal(c.Draft, &draft); err != nil {
-			return nil, err, 500
-		}
+	drafts, err := consoleDesignDrafts(ctx, s, id)
+	if err != nil {
+		return nil, err, 500
 	}
 	state, err := s.DesignInputState(ctx, id)
 	if err != nil {
@@ -141,7 +146,7 @@ func consoleDesignChat(r *http.Request, s *store.Store, id int64) (consoleRow, e
 	last := designContextTurn(deliveries)
 	chat["context_used"], chat["context_window"] = last.ContextUsed, last.ContextWindow
 	chat["context_model"], chat["context_turn"] = last.AnsweredModel, last.ID
-	return consoleRow{"chat": chat, "turns": rows, "draft": draft}, nil, 200
+	return consoleRow{"chat": chat, "turns": rows, "drafts": drafts}, nil, 200
 }
 
 func designContextTurn(deliveries []store.DesignDelivery) store.DesignTurn {
@@ -192,10 +197,8 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 		return nil, 404, errors.New("not found")
 	case errors.Is(err, store.ErrDesignRequestChanged), errors.Is(err, store.ErrDesignQueueChanged), errors.Is(err, store.ErrDesignChoicePending), errors.Is(err, store.ErrDesignChoiceStale), errors.Is(err, store.ErrDesignTurnChatMismatch):
 		return nil, 409, err
-	case errors.Is(err, store.ErrDesignChatRegistered):
-		return nil, 409, errors.New("이미 등록된 대화입니다")
-	case errors.Is(err, store.ErrDesignRegistering):
-		return nil, 409, errors.New("Goal을 등록하는 중입니다")
+	case errors.Is(err, store.ErrDesignChatRunning):
+		return nil, 409, err
 	case errors.Is(err, store.ErrDesignTurnPending):
 		return nil, 409, errors.New("설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요")
 	case errors.Is(err, store.ErrDesignProposalAbsent):
@@ -211,7 +214,7 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	}
 }
 
-// Admission and cleanup of old UI registration markers share the instance lock.
+// Serialize chat admission with scope and label changes.
 func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var input designInput
 	if err := decodeConsole(data, &input); err != nil {
@@ -231,14 +234,19 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	}
 	turnInput.Model = model
 	c.mu.Lock()
-	turn, err := s.AcceptDesignTurn(ctx, input.Chat, turnInput, c.now())
-	if errors.Is(err, store.ErrDesignRegistering) {
-		err = s.CancelDesignRegistration(ctx, input.Chat)
-		if err == nil {
-			turn, err = s.AcceptDesignTurn(ctx, input.Chat, turnInput, c.now())
+	defer c.mu.Unlock()
+	if input.Chat == 0 {
+		cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+		if err != nil {
+			return nil, 500, err
 		}
+		defaults := cfg.Assistant
+		if defaults == nil {
+			defaults = config.DefaultAssistant()
+		}
+		turnInput.ScopeMode, turnInput.ScopeFolders = defaults.Mode, defaults.Folders
 	}
-	c.mu.Unlock()
+	turn, err := s.AcceptDesignTurn(ctx, input.Chat, turnInput, c.now())
 	return c.designDeliveryResult(ctx, s, input.Chat, turn, err)
 }
 

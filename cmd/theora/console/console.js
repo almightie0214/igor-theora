@@ -183,7 +183,7 @@ async function readBoard(serial) {
  if(serial!==state.serial)return false;
  rebuildBoard();return true;
 }
-const titles={tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',settings:'설정',assistant:'비서',design:'설계',compare:'비교'};
+const titles={tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',settings:'설정',design:'대화',compare:'비교'};
 const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
 function applyRoute(firstSend=null) {
  clearAreaError();
@@ -206,15 +206,15 @@ function applyRoute(firstSend=null) {
  if(route!=='/done' && query.get('from')!=='done' && ['status','goals','graph'].includes(query.get('view')))state.boardView=query.get('view');
  $('search').value=state.query;
  home=routeTask?(query.get('from')==='done'?'/done':'/tasks'):route;
- screen=route==='/assistant'?'assistant':route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
+ screen=route==='/compare'||/^\/compare\/report\/[a-z0-9-]{1,24}$/.test(route)?'compare':route==='/design'||/^\/design\/\d+$/.test(route)?'design':route.startsWith('/settings')?'settings':routeTask?(home==='/done'?'done':'tasks'):({'/done':'done','/projects':'projects','/usage':'usage','/usage-view':'usage'}[route]||'tasks');
  if(screen!=='tasks' || state.boardView!=='graph'){state.graphPick=null;state.graphCache.clear();}
  if(['tasks','done'].includes(screen))home=listPath(home);
  if(screen==='settings' && previous!=='settings')state.settingsDirty=true;
  if(!routeTask || state.selected!==[state.source||currentProject(),routeTask].filter(Boolean).join('/'))clearTaskDetail(false);
  $('title').textContent=titles[screen];document.body.dataset.screen=screen;
- $('counts').hidden=['design','assistant'].includes(screen) || ['projects','usage','settings','compare'].includes(screen);
+ $('counts').hidden=screen==='design' || ['projects','usage','settings','compare'].includes(screen);
  $('page-tools').hidden=!['tasks','done','usage'].includes(screen);
- $('page-summary').hidden=!['projects','usage','assistant'].includes(screen);
+ $('page-summary').hidden=!['projects','usage'].includes(screen);
  resetToolbar();
  const create=screen==='projects'?['Goal 추가','goal-add']:screen==='compare' && route==='/compare'?['비교 만들기','compare-new']:null;
  $('page-create').hidden=!create;
@@ -261,7 +261,7 @@ window.addEventListener('popstate',async()=>{
  applyRoute();try{await view(serial,true);}catch(error){if(serial===state.serial)fail(error);}
 });
 function consolePath(path) {
- return ['/assistant', '/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/mcp', '/settings/assistant', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
+ return ['/compare', '/design', '/', '/tasks', '/done', '/projects', '/usage', '/usage-view', '/settings', '/settings/accounts', '/settings/roles', '/settings/mcp', '/settings/chat', '/settings/notify', '/settings/budget'].includes(path) || /^\/compare\/report\/[a-z0-9-]{1,24}$/.test(path) || /^\/design\/[1-9]\d*$/.test(path) || /^\/task\/[^/]+\/[^/]+$/.test(path);
 }
 function taskRunLink(url) {
  return /^\/task\/[^/]+\/[^/]+$/.test(url.pathname) && [...url.searchParams.keys()].every(key=>key==='run') && /^[1-9]\d*$/.test(url.searchParams.get('run')||'');
@@ -1129,10 +1129,10 @@ async function view(serial,redraw=false) {
  await Promise.allSettled(retiredReads);if(serial!==state.serial)return;
  if(!state.projects.length){const data=await get('/api/projects');if(serial!==state.serial)return;state.projects=data.projects;}
  browseHeader();
- if(screen==='design'||screen==='assistant') {
+ if(screen==='design') {
   const path=route,id=Number(route.split('/')[2]||0);
-  const profile=await design.draw($('content'),id,state.snapshot.engine.state,()=>['design','assistant'].includes(screen) && route===path && serial===state.serial,path==='/assistant');
-  if(route===path&&serial===state.serial&&profile!==undefined)assistantNavigation(profile);return;
+  await design.draw($('content'),id,state.snapshot.engine.state,()=>screen==='design' && route===path && serial===state.serial);
+  return;
  }
  if(['tasks','projects'].includes(screen) && !await readBoard(serial))return;
  if (screen==='tasks') {await board();await routeDetail();return;}
@@ -1224,7 +1224,7 @@ function paintSettings(data) {
   if(state.saveDrafts.has('role:'+name))card.dataset.edited='true';
   bindRoleEntries(card);
  }
- assistantNavigation(data.assistant);bindAssistantSettings();
+ bindAssistantSettings();
  syncRoleCards();paintSaveMarks();
  // A newly drawn table only carries stored widths; fit the columns to the current area.
  tableSizing.layout();
@@ -2193,7 +2193,7 @@ async function post(path,data,form=false) {
  const response=await fetch(sourcePath(path,currentProject()),{method:'POST',keepalive:path.startsWith('/settings/'),headers:{'Content-Type':form?'application/x-www-form-urlencoded':'application/json'},body:form?new URLSearchParams(data):JSON.stringify(data)});
  const text=await response.text();
  let result;try{result=JSON.parse(text);}catch{result={message:text};}
- if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/') && !path.startsWith('/assistant/'))throw new Error(result.error||result.message||String(response.status));
+ if(!response.ok && !path.startsWith('/settings/') && !path.startsWith('/design/'))throw new Error(result.error||result.message||String(response.status));
  return {...result,status:response.status};
  }catch(error){throw Object.assign(error,{address:origin});}
 }
@@ -2315,16 +2315,6 @@ async function loadMCP() {
   section.innerHTML=V.mcpContent(data);
  }catch(error){if(section===$('mcp-section'))section.innerHTML='<h2>MCP</h2><p class="model-error" role="alert">'+V.esc(error.message)+'</p>';}
 }
-function assistantNavigation(a) {
- for(const next of document.querySelectorAll('#sidebar nav a[href="/design"],#bottom-menu a[href="/usage"]')){
-  let link=next.parentElement.querySelector('a[data-assistant]');
-  if(!a){link?.remove();continue;}
-  if(!link){link=document.createElement('a');link.href='/assistant';link.setAttribute('data-assistant','');next.before(link);}
-  link.title=a.name||'비서';link.innerHTML=V.assistantIdentity(a);
-  link.hidden=false;link.classList.toggle('active',screen==='assistant');
- }
- if(screen==='assistant')$('title').innerHTML=V.assistantIdentity(a);
-}
 function bindAssistantSettings() {
  const range=$('assistant-threshold');if(!range)return;
  const levels=[0.5,0.65,0.95],names=['엄격','보통','느슨'];
@@ -2352,7 +2342,7 @@ async function assistantAvatar(file) {
   if(!blob)throw new Error('사진을 줄이지 못했습니다. 다른 사진으로 다시 시도하세요.');
   const response=await fetch(sourcePath('/settings/assistant/avatar',currentProject()),{method:'POST',headers:{'Content-Type':'image/png'},body:blob});
   const result=await response.json();if(!response.ok)throw new Error(result.error||'사진을 저장하지 못했습니다.');
-  const data=await get('/api/settings');state.settings.assistant=data.assistant;assistantNavigation(data.assistant);
+  const data=await get('/api/settings');state.settings.assistant=data.assistant;
   if(section===$('assistant-settings')){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);section.querySelector('[data-action="assistant-avatar-delete"]').disabled=false;}
  }catch(error){if(section===$('assistant-settings'))$('assistant-settings-error').textContent=error.message;}
  finally{state.writeBusy=false;input.disabled=false;}
@@ -2378,7 +2368,6 @@ async function assistantSettingsAction(action,button) {
   if(path){const row=document.createElement('div');row.innerHTML=V.assistantFolder(path);$('assistant-folders').append(...row.children);$('assistant-folder-new').value='';}return;
  }
  if(action==='assistant-folder-delete'){button.closest('.assistant-folder').remove();return;}
- if(action==='assistant-toggle'&&state.settings.assistant&&!await askSetting(button))return;
  state.writeBusy=true;button.disabled=true;
  $('assistant-settings-error').textContent='';$('assistant-settings-notice').textContent='저장 중…';
  try {
@@ -2388,19 +2377,18 @@ async function assistantSettingsAction(action,button) {
    const rule=action==='assistant-rule-delete'?state.settings.assistant.rules[Number(button.dataset.index)]:{kind:$('assistant-rule-kind').value,target:$('assistant-rule-kind').value==='run'?assistantRuleTarget($('assistant-rule-target').value):['mcp__'+$('assistant-rule-server').value+'__'+$('assistant-rule-tool').value.trim()],outside:$('assistant-rule-kind').value==='run'&&$('assistant-rule-outside').value==='true',action:$('assistant-rule-action').value};
    if(rule.kind==='send'&&action==='assistant-rule-add'&&(!$('assistant-rule-server').value||!$('assistant-rule-tool').value.trim()))throw new Error('MCP 서버와 도구 이름을 골라 주세요.');
    body={op:action==='assistant-rule-delete'?'delete':'add',rule};
-  }else body=avatarAction?{}:action==='assistant-toggle'?{enabled:!state.settings.assistant,mode:'sandbox',folders:[],detect_threshold:0.65}:{enabled:true,name:$('assistant-name').value,mode:section.querySelector('[name="assistant-mode"]:checked').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').dataset.current)};
+  }else body=avatarAction?{}:{name:$('assistant-name').value,mode:section.querySelector('[name="assistant-mode"]:checked').value,folders:[...section.querySelectorAll('[data-assistant-folder]')].map(n=>n.value),detect_threshold:Number($('assistant-threshold').dataset.current)};
   const result=await post(avatarAction?'/settings/assistant/avatar/delete':ruleAction?'/settings/assistant/rule':'/settings/assistant',body);
   if(result.status!==200){
    const folder=result.error?.match(/^folder must be an existing absolute directory: (.*)$/);
    throw new Error(folder?'이 폴더를 찾을 수 없습니다: '+JSON.parse(folder[1]):result.error||'비서 설정을 저장하지 못했습니다.');
   }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
-  assistantNavigation(data.assistant);
   if(section!==$('assistant-settings'))return;
   if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
   else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
-  $('assistant-settings-notice').textContent='저장됨 · 다음 비서 턴부터 적용됩니다.';
+  $('assistant-settings-notice').textContent='저장됨 · 이름·경계·규칙은 다음 턴부터, 기본 범위는 새 대화부터 적용됩니다.';
   $('assistant-settings-error').textContent=(result.warnings||[]).map(w=>`${w.folder} (${w.operation}): ${w.error}`).join('\n');
  }catch(error){if($('assistant-settings-error')){$('assistant-settings-notice').textContent='';$('assistant-settings-error').textContent=error.message;}}
  finally{state.writeBusy=false;button.disabled=action==='assistant-avatar-delete'&&!state.settings.assistant?.avatar;}
@@ -2420,9 +2408,9 @@ async function mcpAction(action,button) {
 }
 function askSetting(button) {
  if($('settings-confirm'))return Promise.resolve(false);
- const remove=['judge-delete','mcp-delete','assistant-toggle'].includes(button.dataset.action)||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
+ const remove=['judge-delete','mcp-delete'].includes(button.dataset.action)||button.dataset.kind==='api_key', verb=remove?'삭제':'해제';
  const name=button.dataset.name||'Jev 키';
- const note=button.dataset.action==='assistant-toggle'?'비서를 끌까요? 이름·사진·작업 폴더·허락 규칙이 모두 삭제됩니다.':button.dataset.action==='mcp-delete'?`${name} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.`:remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
+ const note=button.dataset.action==='mcp-delete'?`${name} MCP 서버를 삭제할까요? 다음 설계 턴부터 도구가 제외됩니다.`:remove?`${name}를 삭제할까요? 다시 쓰려면 키를 등록해야 합니다.`:`${name} 연결을 해제할까요? 다시 쓰려면 로그인해야 합니다.`;
  const dialog=document.createElement('dialog');dialog.id='settings-confirm';
  dialog.innerHTML=V.dialogShell({title:verb,note,confirm:verb,cancelAction:'settings-confirm-cancel',confirmAction:'settings-confirm-ok'});
  dialog.returnFocus=button;
@@ -2651,7 +2639,7 @@ async function readPanelsOnce(message,base) {
  const visibleSource=own || !state.project || state.project===source;
  if(screen==='done' && (visibleSource && hit('done') || tables.includes('projects')))work.push(view(state.serial));
  if(own && ['usage','compare'].includes(screen) && hit(screen))work.push(view(state.serial));
- if(own && ['design','assistant'].includes(screen) && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
+ if(own && screen==='design' && hit('design'))work.push(view(state.serial).then(()=>base?design.refreshLogs():undefined));
  if(own && tables.includes('login')){state.settingsDirty=true;state.settingsSerial++;}
  if(own && screen==='settings' && (base || tables.includes('login'))){state.settingsDirty=true;work.push(view(state.serial));}
  else if(own && state.loginPending && tables.includes('login'))work.push(get('/api/settings').then(data=>{if(loginDone(data)){state.loginPending=null;closeToast('login');}}));
@@ -2725,7 +2713,7 @@ function screenRows(message) {
 }
 function screenLog(message) {
  if(document.hidden)return;
- if(['design','assistant'].includes(screen) && message.project===currentProject())return design.log(message);
+ if(screen==='design' && message.project===currentProject())return design.log(message);
  if(!state.selected || $('raw').getAttribute('aria-pressed')==='true')return;
  if([message.project,message.goal,message.task].join('/')!==state.selected)return;
  const box=$('detail-log'),top=box.scrollTop,bottom=box.scrollHeight-top-box.clientHeight<40,before=box.querySelectorAll('.event').length;
@@ -2766,7 +2754,6 @@ document.addEventListener('visibilitychange',()=>{
 address(boardAddress(location.href),'replace');
 paintIcons();
 applyRoute();
-if(!['settings','design','assistant'].includes(screen)&&[...document.querySelectorAll('a[data-assistant]')].some(link=>!link.hidden))get('/api/settings').then(data=>assistantNavigation(data.assistant)).catch(fail);
 $('content').innerHTML=V.skeleton();
 
 V.bindTips(document);

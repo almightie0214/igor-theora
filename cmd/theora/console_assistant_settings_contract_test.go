@@ -61,7 +61,7 @@ func TestAssistantAvatar(t *testing.T) {
 			t.Fatal("deleted avatar has version")
 		}
 	}
-	checkAssistantAvatarDisable(t, h, path, pngData.Bytes())
+	checkAssistantAvatarSettings(t, h, path, pngData.Bytes())
 }
 
 func checkAssistantNameNav(t *testing.T) {
@@ -69,29 +69,26 @@ func checkAssistantNameNav(t *testing.T) {
 	c.wakeSettings = func(string) {}
 	c.labelLow = func(string) error { return nil }
 	c.unlabelLow = func(string) error { return nil }
-	designStatus(t, consolePost(h, "/settings/assistant", `{"enabled":true,"name":"  나래 <&\"  ","mode":"sandbox","folders":[],"detect_threshold":0.8}`), 200, "")
-	for _, route := range []string{"/settings/mcp", "/settings/assistant"} {
-		out := assistantProfileRequest(h, "GET", route, nil)
-		if out.Code != 200 || !strings.HasPrefix(out.Header().Get("Content-Type"), "text/html") || strings.Count(out.Body.String(), "나래 &lt;&amp;&#34;") != 3 {
-			t.Fatal("settings shell or escaped nav name", route, out.Code, out.Body.String())
-		}
+	designStatus(t, consolePost(h, "/settings/assistant", `{"name":"  나래 <&\"  ","mode":"sandbox","folders":[],"detect_threshold":0.8}`), 200, "")
+	profile := designRead(t, h, "/api/settings")["assistant"].(map[string]any)
+	if profile["name"] != "나래 <&\"" {
+		t.Fatal(profile)
+	}
+	out := assistantProfileRequest(h, "GET", "/settings/chat", nil)
+	if out.Code != 200 || !strings.HasPrefix(out.Header().Get("Content-Type"), "text/html") {
+		t.Fatal(out.Code)
 	}
 }
 
-func checkAssistantAvatarDisable(t *testing.T, h http.Handler, path string, pngData []byte) {
+func checkAssistantAvatarSettings(t *testing.T, h http.Handler, path string, pngData []byte) {
 	designStatus(t, assistantProfileRequest(h, "POST", "/settings/assistant/avatar", pngData), 200, "")
-	designStatus(t, consolePost(h, "/settings/assistant", `{"enabled":false}`), 200, "")
-	if _, err := os.Stat(path); !os.IsNotExist(err) {
-		t.Fatal("disable left avatar", err)
+	designStatus(t, consolePost(h, "/settings/assistant", `{"enabled":false}`), 400, "")
+	if !bytes.Equal(mcpBytes(t, path), pngData) {
+		t.Fatal("rejected settings changed avatar")
 	}
-	designStatus(t, assistantProfileRequest(h, "POST", "/settings/assistant/avatar", pngData), 409, "")
-	// A failed delete is a warning, not a rollback of the disabled configuration.
-	designOK(t, os.Mkdir(path, 0700))
-	writeTestFile(t, filepath.Join(path, "occupied"), "x")
-	out := consolePost(h, "/settings/assistant", `{"enabled":false}`)
-	designStatus(t, out, 200, "delete avatar")
-	if designRead(t, h, "/api/settings")["assistant"] != nil {
-		t.Fatal("delete failure rolled back disable")
+	designStatus(t, consolePost(h, "/settings/assistant", `{"name":"새 이름","mode":"sandbox","folders":[],"detect_threshold":0.8}`), 200, "")
+	if !bytes.Equal(mcpBytes(t, path), pngData) {
+		t.Fatal("settings changed avatar")
 	}
 }
 
@@ -130,10 +127,6 @@ func checkAssistantAvatarRejections(t *testing.T, h http.Handler, path string, p
 	}
 }
 
-func caseConsoleAssistantSettingsInitialOffDOM(t *testing.T) {
-	runAssistantSettingsDOM(t, true)
-}
-
 func assistantSettingsFields(t *testing.T, data []byte) map[string]json.RawMessage {
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
@@ -154,34 +147,32 @@ func assistantSettingsFile(t *testing.T, path string) ([]byte, *config.Assistant
 	return data, cfg.Assistant
 }
 
-func runAssistantSettingsDOM(t *testing.T, initialOff bool) {
+func caseConsoleAssistantSettingsInitialOffDOM(t *testing.T) {
 	projectHome(t)
-	dir, s, c, h := writeConsole(t)
+	dir, _, c, h := writeConsole(t)
 	path := filepath.Join(dir, ".theora", "config", "theora.json")
 	before, a := assistantSettingsFile(t, path)
 	if a != nil {
 		t.Fatal("fixture must start with assistant=nil")
 	}
-	shell := uiHandlerSignals(s, dir, "127.0.0.1:1234", "127.0.0.1:1", newConsoleSignals())
 	c.wakeSettings = func(string) {}
 	c.labelLow = func(string) error { return nil }
 	c.unlabelLow = func(string) error { return nil }
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.Host = "localhost:1234"
-		if initialOff && r.URL.Path == "/settings/accounts" {
-			shell.ServeHTTP(w, r)
-			return
-		}
 		h.ServeHTTP(w, r)
 	}))
 	defer server.Close()
-	runConsoleBrowser(t, consoleModuleDir(t, "console_assistant_settings_test.mjs", "console_project_route_test.mjs"), "console_assistant_settings_test.mjs", server.URL, dir, fmt.Sprint(initialOff))
+	runConsoleBrowser(t, consoleModuleDir(t, "console_assistant_settings_test.mjs", "console_project_route_test.mjs"), "console_assistant_settings_test.mjs", server.URL, dir)
 	after, a := assistantSettingsFile(t, path)
 	fields := assistantSettingsFields(t, after)
-	if a != nil || fields["assistant"] != nil {
-		t.Fatal("disabled assistant remains in config", string(after))
+	if a == nil || fields["assistant"] == nil {
+		t.Fatal("chat settings missing in config", string(after))
 	}
-	if !reflect.DeepEqual(assistantSettingsFields(t, before), fields) {
+	beforeFields := assistantSettingsFields(t, before)
+	delete(fields, "assistant")
+	delete(beforeFields, "assistant")
+	if !reflect.DeepEqual(beforeFields, fields) {
 		t.Fatal("DOM writes changed unrelated config fields")
 	}
 }

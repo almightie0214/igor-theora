@@ -55,7 +55,7 @@ func (e *Engine) linkDesigner(ctx context.Context, a *attemptState, turn store.D
 	writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 	defer cancel()
 	closeErr := e.closeStage(writeCtx, a, &agent.RunError{Failure: string(graph.Interrupted), Cause: err}, "")
-	if errors.Is(err, store.ErrDesignQueueChanged) || errors.Is(err, store.ErrDesignChatRegistered) || errors.Is(err, store.ErrDesignRegistering) {
+	if errors.Is(err, store.ErrDesignQueueChanged) {
 		err = nil
 	}
 	return false, errors.Join(err, closeErr)

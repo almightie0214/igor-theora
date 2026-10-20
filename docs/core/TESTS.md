@@ -272,9 +272,9 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
-- ConsoleDesign — 설계 채팅은 첨부·선택·대기 입력·중단·steer·preview·판본별 리뷰와 등록 상태를 구별해 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
-- ConsoleAssistant — 비서 화면과 API는 turn별 정책·승인·되돌림·메모리·MCP 상태를 표시하고 미승인 행동을 요청 접수만으로 실행 완료라 하지 않는다. — DESIGN §12.10·§18.9
-- AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 삭제·비서 끄기 뒤에는 없다 — DESIGN §18.11
+- ConsoleDesign — 대화는 첨부·선택·대기 입력·중단·steer·preview·초안별 판본과 등록 결과를 구별하고 등록 뒤에도 입력을 받으며 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
+- ConsoleChat — 한 대화 화면·API는 모든 종류의 turn에 승인·차단·되돌림과 여러 초안을 표시하고 대화별 범위·합집합 라벨·삭제 충돌·압축 요청·문맥 초기화 및 끄기 없는 공유 설정을 적용한다. — DESIGN §11.5·§18.9·§18.11
+- AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 명시적 삭제 뒤에는 없고 공유 설정 저장·거부는 사진을 지우지 않는다 — DESIGN §18.11
 - ConsoleMCP — MCP 연결·preset·자격 편집은 비밀을 snapshot에 싣지 않고 손상 파일·오류 때 기존 유효 설정을 지킨다. — DESIGN §7.3·§13.5·§18.9
 - ConsoleEngine — 엔진 메뉴·교체·UI 재시작·오류 토스트는 접수와 실제 완료를 구별해 관측이 바뀔 때까지 진행 상태를 유지한다. — DESIGN §18.4·§15.6
 - ConsoleQuota — 사용현황은 계정별 실제 관측과 리셋을 표시하고 갱신 중에도 선택·스크롤·펼침을 유지하며 API 키를 구독 한도로 조회하지 않는다. — DESIGN §18.10·§8.5

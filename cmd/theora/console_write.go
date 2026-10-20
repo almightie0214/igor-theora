@@ -61,7 +61,7 @@ func newConsoleControl(ctx context.Context, project, wake string, signals *conso
 
 func consoleWritePath(path string) bool {
 	switch path {
-	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/assistant/decide", "/assistant/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
+	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/design/decide", "/design/undo", "/mcp/add", "/mcp/delete", "/task/approve_run", "/execution", "/compare/add", "/settings/retro", "/retro/run", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer", "/run/control", "/run/goal", "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind", "/settings/roles", "/settings/models", "/settings/limits", "/provider/connect", "/provider/disconnect", "/provider/order", "/provider/key", "/provider/credits", "/judge/key", "/judge/delete", "/judge/enabled", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/engine/reload", "/ui/restart", "/ui/stop", "/inbox/dismiss":
 		return true
 	}
 	return false
@@ -107,7 +107,7 @@ func consoleWriteFetch(path string) bool {
 	case "/mcp/add", "/mcp/delete", "/task/approve_run", "/compare/add", "/run/goal", "/retro/run":
 		return true
 	}
-	return strings.HasPrefix(path, "/assistant/") || strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
+	return strings.HasPrefix(path, "/settings/") || strings.HasPrefix(path, "/design/")
 }
 
 func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.Store) {
@@ -164,8 +164,8 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 	case "/telegram/token", "/telegram/bind", "/telegram/test", "/telegram/unbind":
 		return c.telegram.action(ctx, path, data, s)
 	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule", "/mcp/add", "/mcp/delete", "/settings/roles", "/settings/models", "/settings/limits", "/settings/retro":
-		return c.configuration(ctx, path, data)
-	case "/assistant/decide", "/assistant/undo", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
+		return c.configuration(ctx, path, data, s)
+	case "/design/decide", "/design/undo", "/design/delete", "/design/scope", "/design/compact", "/design/reset", "/design/model", "/design/send", "/design/register", "/design/stop", "/design/queue/edit", "/design/queue/cancel", "/design/queue/now", "/design/choice/answer":
 		return c.designAction(ctx, path, data, s)
 	case "/goal/add", "/compare/add":
 		return c.addConsoleGoal(ctx, path, data, s)
@@ -202,10 +202,10 @@ func (c *consoleControl) runAction(ctx context.Context, path string, data []byte
 	return c.runControl(ctx, data, s)
 }
 
-func (c *consoleControl) configuration(ctx context.Context, path string, data []byte) (consoleRow, int, error) {
+func (c *consoleControl) configuration(ctx context.Context, path string, data []byte, s *store.Store) (consoleRow, int, error) {
 	switch path {
 	case "/settings/assistant/avatar", "/settings/assistant/avatar/delete", "/settings/assistant", "/settings/assistant/rule":
-		return c.assistantSettings(path, data)
+		return c.assistantSettings(ctx, path, data, s)
 	case "/mcp/add", "/mcp/delete":
 		return c.mcpSet(path, data)
 	case "/settings/roles":

@@ -348,12 +348,12 @@ for(const path of ['/design/8','/design']) {
 }
 await back(-1);assert.equal(location.pathname,'/design/8');assert.equal(designDraws.at(-1)[0],designChild);
 await back(1);assert.equal(location.pathname,'/design');assert.equal(designDraws.at(-1)[0],designChild);
-await move('/assistant');assert.deepEqual(designDraws.at(-1),[]);assert.equal(designChild.isConnected,false);
-const assistantChild=$('content').firstChild;
-await move('/design');assert.deepEqual(designDraws.at(-1),[]);assert.equal(assistantChild.isConnected,false);
+await move('/projects');assert.equal(designChild.isConnected,false);
+const projectsChild=$('content').firstChild;
+await move('/design');assert.deepEqual(designDraws.at(-1),[]);assert.equal(projectsChild.isConnected,false);
 const returningChild=$('content').firstChild;
 await move('/tasks?view=status');assert.equal(returningChild.isConnected,false);assert.ok($('board'));
-console.log('PASS design 7 → 8 → new and popstate back/forward pass identical content children to draw; tasks → design and design ↔ assistant/design → tasks clear content');
+console.log('PASS design 7 → 8 → new and popstate back/forward pass identical content children to draw; tasks → design and design ↔ projects/design → tasks clear content');
 // The chat shell emits the real design.js Goal link; A and B deliberately share g.
 await move('/design');assert.equal(run('state.projectDetail'),'B');
 document.querySelector('[data-design-goal="g"]').click();await flush();

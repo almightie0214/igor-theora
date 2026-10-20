@@ -243,10 +243,6 @@ func consoleIndex(t *testing.T, project string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data, err = assistantNav(project, "index.html", data)
-	if err != nil {
-		t.Fatal(err)
-	}
 	return string(data)
 }
 

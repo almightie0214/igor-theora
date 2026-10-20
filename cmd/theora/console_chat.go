@@ -1,0 +1,164 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/almightie0214/igor-theora/core/config"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func consoleDesignDrafts(ctx context.Context, s *store.Store, chat int64) ([]consoleRow, error) {
+	drafts, err := s.DesignDrafts(ctx, chat)
+	rows := []consoleRow{}
+	for _, draft := range drafts {
+		var body any
+		if err := json.Unmarshal(draft.Body, &body); err != nil {
+			return nil, err
+		}
+		rows = append(rows, consoleRow{"id": draft.ID, "title": draft.Title, "revision": draft.Revision, "goal_id": draft.GoalID, "body": body})
+	}
+	return rows, err
+}
+
+func (c *consoleControl) designChange(ctx context.Context, route string, data []byte, s *store.Store) (consoleRow, int, error) {
+	var input struct {
+		Chat    int64    `json:"chat"`
+		Mode    string   `json:"mode"`
+		Folders []string `json:"folders"`
+	}
+	target := any(&struct {
+		Chat *int64 `json:"chat"`
+	}{&input.Chat})
+	if route == "/design/scope" {
+		target = &input
+	}
+	if err := decodeConsole(data, target); err != nil {
+		return nil, 400, err
+	}
+	if input.Chat <= 0 {
+		return nil, 400, fmt.Errorf("chat은 양수여야 합니다")
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if route == "/design/compact" || route == "/design/reset" {
+		return c.designContextChange(ctx, route, input.Chat, s)
+	}
+	if route == "/design/scope" {
+		if err := config.ValidateAssistantScope(input.Mode, input.Folders); err != nil {
+			return nil, 400, err
+		}
+		if err := consoleChatFolders(input.Folders); err != nil {
+			return nil, 400, err
+		}
+	}
+	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return nil, 500, err
+	}
+	chats, err := s.DesignChats(ctx)
+	if err != nil {
+		return nil, 500, err
+	}
+	before := chatLabelFolders(chats, cfg.Assistant)
+	if route == "/design/delete" {
+		err = s.DeleteDesignChat(ctx, input.Chat)
+	} else {
+		err = s.SetDesignChatScope(ctx, input.Chat, input.Mode, input.Folders, c.now())
+	}
+	if err != nil {
+		return designWriteError(ctx, s, input.Chat, err)
+	}
+	for i, chat := range chats {
+		if chat.ID != input.Chat {
+			continue
+		}
+		chats[i].Mode, chats[i].Folders = input.Mode, input.Folders
+	}
+	warnings := c.assistantLabels(before, chatLabelFolders(chats, cfg.Assistant))
+	c.wakeSettings(c.wake)
+	return consoleRow{"chat": input.Chat, "warnings": warnings}, 200, nil
+}
+
+func consoleChatFolders(folders []string) error {
+	for _, folder := range folders {
+		info, err := os.Stat(folder)
+		if err != nil || !filepath.IsAbs(folder) || !info.IsDir() {
+			return fmt.Errorf("folder must be an existing absolute directory: %q", folder)
+		}
+	}
+	return nil
+}
+
+func chatLabelFolders(chats []store.DesignChat, defaults *config.Assistant) []string {
+	if defaults == nil {
+		defaults = config.DefaultAssistant()
+	}
+	folders := []string{}
+	if defaults.Mode == "sandbox" {
+		folders = append(folders, defaults.Folders...)
+	}
+	for _, chat := range chats {
+		if chat.Mode == "sandbox" {
+			folders = append(folders, chat.Folders...)
+		}
+	}
+	return folders
+}
+
+func (c *consoleControl) assistantLabels(old, next []string) []consoleRow {
+	warnings := []consoleRow{}
+	apply := func(folder, op string, change func(string) error) {
+		if err := change(folder); err != nil {
+			warnings = append(warnings, consoleRow{"folder": folder, "operation": op, "error": err.Error()})
+		}
+	}
+	tmp := filepath.Join(c.project, ".theora", "assistant", "tmp")
+	next = append(next, tmp)
+	kept := map[string]bool{}
+	for _, folder := range next {
+		kept[strings.ToLower(filepath.Clean(folder))] = true
+	}
+	for _, folder := range old {
+		key := strings.ToLower(filepath.Clean(folder))
+		if !kept[key] {
+			apply(folder, "unlabel", c.unlabelLow)
+			kept[key] = true
+		}
+	}
+	seen := map[string]bool{}
+	for _, folder := range next {
+		key := strings.ToLower(filepath.Clean(folder))
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		if folder == tmp {
+			if err := os.MkdirAll(tmp, 0700); err != nil {
+				warnings = append(warnings, consoleRow{"folder": tmp, "operation": "mkdir", "error": err.Error()})
+				continue
+			}
+		}
+		apply(folder, "label", c.labelLow)
+	}
+	return warnings
+}
+
+func (c *consoleControl) designContextChange(ctx context.Context, route string, chat int64, s *store.Store) (consoleRow, int, error) {
+	var turn int64
+	var err error
+	if route == "/design/compact" {
+		turn, err = s.RequestDesignCompact(ctx, chat, c.now())
+	} else {
+		err = s.ResetDesignChat(ctx, chat, c.now())
+	}
+	if err != nil {
+		return designWriteError(ctx, s, chat, err)
+	}
+	c.wakeSettings(c.wake)
+	return consoleRow{"chat": chat, "turn": turn}, 200, nil
+}

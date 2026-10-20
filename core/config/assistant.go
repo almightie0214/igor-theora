@@ -43,19 +43,11 @@ func validateAssistant(a *Assistant) error {
 		return err
 	}
 	a.Name = name
-	if a.Mode != "sandbox" && a.Mode != "unrestricted" {
-		return fmt.Errorf("assistant.mode must be sandbox or unrestricted")
+	if err := ValidateAssistantScope(a.Mode, a.Folders); err != nil {
+		return err
 	}
 	if !(a.DetectThreshold > 0 && a.DetectThreshold <= 1) {
 		return fmt.Errorf("assistant.detect_threshold must be greater than 0 and at most 1")
-	}
-	seen := map[string]bool{}
-	for _, folder := range a.Folders {
-		key := strings.ToLower(filepath.Clean(folder))
-		if !filepath.IsAbs(folder) || strings.ContainsRune(folder, 0) || seen[key] {
-			return fmt.Errorf("assistant.folders must contain distinct absolute paths: %q", folder)
-		}
-		seen[key] = true
 	}
 	for _, rule := range a.Rules {
 		if err := validateAssistantRule(rule); err != nil {
@@ -100,11 +92,8 @@ func validateAssistantRule(rule AssistantRule) error {
 
 // SaveAssistantSettings preserves the latest rules. after runs after publication,
 // under the config write lock; an after error does not roll back the saved settings.
-func SaveAssistantSettings(path string, enabled bool, name, mode string, folders []string, threshold float64, after func(old, next *Assistant) error) error {
+func SaveAssistantSettings(path string, name, mode string, folders []string, threshold float64, after func(old, next *Assistant) error) error {
 	return changeAssistant(path, func(old *Assistant) (*Assistant, error) {
-		if !enabled {
-			return nil, nil
-		}
 		if old == nil {
 			old = DefaultAssistant()
 		}
@@ -118,7 +107,7 @@ func SaveAssistantSettings(path string, enabled bool, name, mode string, folders
 func AddAssistantRule(path string, rule AssistantRule) error {
 	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
 		if a == nil {
-			return nil, fmt.Errorf("assistant is disabled")
+			a = DefaultAssistant()
 		}
 		if err := validateAssistantRule(rule); err != nil {
 			return nil, err
@@ -133,7 +122,7 @@ func AddAssistantRule(path string, rule AssistantRule) error {
 func DeleteAssistantRule(path string, rule AssistantRule) error {
 	return changeAssistant(path, func(a *Assistant) (*Assistant, error) {
 		if a == nil {
-			return nil, fmt.Errorf("assistant is disabled")
+			a = DefaultAssistant()
 		}
 		i := slices.IndexFunc(a.Rules, func(r AssistantRule) bool { return assistantRuleEqual(r, rule) })
 		if i < 0 {
@@ -167,27 +156,40 @@ func changeAssistant(path string, change func(*Assistant) (*Assistant, error), a
 	if err != nil {
 		return err
 	}
-	delete(fields, "assistant")
-	if next != nil {
-		if err := validateAssistant(next); err != nil {
-			return err
-		}
-		if next.Folders == nil {
-			next.Folders = []string{}
-		}
-		if next.Rules == nil {
-			next.Rules = []AssistantRule{}
-		}
-		fields["assistant"], err = json.Marshal(next)
-		if err != nil {
-			return err
-		}
+	if err := validateAssistant(next); err != nil {
+		return err
+	}
+	if next.Folders == nil {
+		next.Folders = []string{}
+	}
+	if next.Rules == nil {
+		next.Rules = []AssistantRule{}
+	}
+	fields["assistant"], err = json.Marshal(next)
+	if err != nil {
+		return err
 	}
 	if _, err := writeConfig(path, rawConfig(fields)); err != nil {
 		return err
 	}
 	if after != nil {
 		return after(cfg.Assistant, next)
+	}
+	return nil
+}
+
+// ValidateAssistantScope checks the defaults and console chat scope before saving.
+func ValidateAssistantScope(mode string, folders []string) error {
+	if mode != "sandbox" && mode != "unrestricted" {
+		return fmt.Errorf("assistant.mode must be sandbox or unrestricted")
+	}
+	seen := map[string]bool{}
+	for _, folder := range folders {
+		key := strings.ToLower(filepath.Clean(folder))
+		if !filepath.IsAbs(folder) || strings.ContainsRune(folder, 0) || seen[key] {
+			return fmt.Errorf("assistant.folders must contain distinct absolute paths: %q", folder)
+		}
+		seen[key] = true
 	}
 	return nil
 }

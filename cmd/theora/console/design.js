@@ -3,7 +3,7 @@ const $=id=>document.getElementById(id);
 const goalLink=id=>`<a href="/projects" data-design-goal="${V.esc(id)}">Goal ${V.esc(id)} 확인</a>`;
 const count=n=>n>=1000?(n/1000).toFixed(1)+'k':String(n||0);
 const tokens=t=>`입력 ${count((t?.uncached||0)+(t?.cached||0))} (캐시 ${count(t?.cached)}) · 출력 ${count(t?.output)}`;
-const chatTitle=c=>c?.draft_id?`${c.draft_id} (${c.draft_title})`:c?.title||'새 대화';
+const chatTitle=c=>c?.title||'새 대화';
 function contextValue(model,used,window) {
  if(!model||!Number.isFinite(used)||used<0)return '측정값 없음';
  if(!window)return '창 크기 미확인';
@@ -31,9 +31,9 @@ function composer() {
 }
 
 function chatBadge(c) {
- const tone=c.goal_id?'done':c.pending?'running':c.error?'blocked':'pending';
- const label=c.goal_id?'등록됨':c.pending?'답하는 중':c.error?'오류':'';
- return label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'';
+ const tone=c.pending?'running':c.error?'blocked':'pending';
+ const label=c.pending?'답하는 중':c.error?'오류':'';
+ return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'');
 }
 function chatList(chats,id) {
  return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
@@ -78,7 +78,7 @@ function completedDuration(t) {
 }
 function thread(data,engine,profile) {
  const c=data?.chat,usage=`누적 사용량 · ${tokens(c)}`;
- const heading=data?.assistant?'':`<h2 data-user>${V.esc(chatTitle(c))+(c?.goal_id?` · G-${c.goal_seq} 등록됨 · ${goalLink(c.goal_id)}`:'')}</h2><small class="design-chat-stats">${usage}<span id="design-context"></span></small>`;
+ const heading=`<h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" popovertarget="design-chat-menu" aria-label="대화 메뉴">⋯</button><div id="design-chat-menu" popover>'+['설정','압축','초기화','삭제'].map((label,i)=>`<button data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}<small class="design-chat-stats">${usage}<span id="design-context"></span></small>${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};
@@ -87,22 +87,22 @@ function thread(data,engine,profile) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${data?.assistant?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:t.answer?'<div class="design-answer-heading">Theora</div>':''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${t.answer?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${V.assistantTurn(t)}${decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }
-function inputPanel(c) {
- return `${c?.goal_id?`<p>등록된 대화입니다. 수정은 Goal 화면이나 goal update로 합니다. ${goalLink(c.goal_id)}</p>`:composer()}<p id="design-error" class="error-text" role="alert"></p>`;
+function inputPanel() {
+ return `${composer()}<p id="design-error" class="error-text" role="alert"></p>`;
 }
-function draftPanel(data,tab) {
- const c=data?.chat,d=data?.draft;
+function draftPanel(data,tab,selected) {
+ const drafts=(data?.drafts||[]).filter(d=>!d.goal_id),current=drafts.find(d=>d.id===selected)||drafts[0],d=current?.body;
  let body='설계자가 초안을 저장하면 여기에 보입니다.';
  if(d) {
   if(tab==='design')body=`<div data-user>${V.md(d.design||'')}</div>`;
   if(tab==='tasks')body='<div class="md-table"><table><thead><tr><th>id</th><th>제목</th><th>deps</th><th>touches</th></tr></thead><tbody>'+d.tasks.map(t=>`<tr><td data-user>${V.esc(t.id)}</td><td data-user>${V.esc(t.title)}</td><td data-user>${V.esc((t.deps||[]).join(', '))}</td><td data-user>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join('')+'</tbody></table></div>';
   if(tab==='json')body=`<pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }
- return `<div class="design-draft-heading"><h2>초안 r${c?.revision||0}</h2><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}</div><div class="design-draft-body">${body}</div>`;
+ return `<div class="design-draft-heading"><h2>초안 r${current?.revision||0}</h2><nav aria-label="초안 목록">${drafts.map(d=>`<button data-draft-id="${V.esc(d.id)}" aria-pressed="${d===current}" data-user>${V.esc(d.id)} · ${V.esc(d.title)}</button>`).join('')}</nav><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}</div><div class="design-draft-body">${body}</div>`;
 }
 
 function captureReading(thread) {
@@ -118,9 +118,9 @@ function restoreReading(thread,position) {
 
 // One console owns the current draft and outstanding chat actions.
 export function create(get,post,navigate,fail,reload,drawLogRun) {
- let assistant=false;
+ let selectedDraft='',chatDialog=null;
  const undoResults=new Map();
- const currentChat=()=>location.pathname===(assistant?'/assistant':'/design/'+chatID);
+ const currentChat=()=>location.pathname==='/design/'+chatID;
  let data=null,tab='design',sending=false,stopping=false,stopTarget=null,accepted=null;
  let modelWrites=Promise.resolve(),modelChange=0,modelSaving=0,modelDirty=false;
  let settings=null,chatID=null,selected='',effort='high',tier='',contextTokens=0,modelOptions=[],modelIndex=0,files=[],adding=Promise.resolve(),fileError='',draftState=null;
@@ -211,7 +211,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const progress=new Map();
  let stream=null,choiceState=null;
  let progressTimer=null,progressValid=()=>false,engineState='stopped';
- const draftOpen=()=>draftState?draftState==='open':!!data?.draft;
+ const draftOpen=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id);
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
  function put(node,html) {
@@ -259,13 +259,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const leaving=new MutationObserver(()=>{if(!thread.isConnected)readingClose();});
   leaving.observe(root,{childList:true});
   thread.addEventListener('scroll',scroll);thread.addEventListener('load',adjust,true);
-  readingClose=()=>{sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);progressTimer=null;readingThread=null;reading=null;};
- }
- function paintSummary(usage) {
-  const node=$('page-summary');if(!node)return;
-  const label=node.querySelector('.assistant-usage');
-  if(!label||!node.querySelector('#design-context')){node.innerHTML=`<span class="assistant-usage">${usage}</span><span id="design-context"></span>`;return;}
-  if(label.textContent!==usage)label.textContent=usage;
+  readingClose=()=>{chatDialog?.close();sizes.disconnect();leaving.disconnect();thread.removeEventListener('scroll',scroll);thread.removeEventListener('load',adjust,true);closeStream();clearInterval(progressTimer);progressTimer=null;readingThread=null;reading=null;};
  }
  function paintContext() {
   const node=$('design-context');if(!node)return;
@@ -290,14 +284,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   button?.setAttribute('aria-expanded',String(open));
   if(button){button.title=open?'초안 닫기':'초안 열기';button.setAttribute('aria-label',button.title);}
  }
- async function draw(root,id,engine,valid,isAssistant=false) {
-  const entering=!root.querySelector('.design-layout')||assistant!==isAssistant;
+ async function draw(root,id,engine,valid) {
+  const entering=!root.querySelector('.design-layout');
   let list,detail,config;
   try {
-   [list,detail,config]=await Promise.all([isAssistant?{chats:[]}:get('/api/design'),isAssistant?get('/api/assistant'):id?get('/api/design/'+id):null,entering?get('/api/settings'):null]);
+   [list,detail,config]=await Promise.all([get('/api/design'),id?get('/api/design/'+id):null,entering?get('/api/settings'):null]);
   }catch(error) {
    if(!valid())return;
-   if(!entering&&!isAssistant&&chatID!==id) {
+   if(!entering&&chatID!==id) {
     readingClose();editor=null;chatID=null;
     root.querySelector('.design-conversation').replaceChildren();
     root.querySelector('.design-draft').replaceChildren();
@@ -305,13 +299,13 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    throw error;
   }
   if(!valid())return;
-  assistant=isAssistant;if(assistant)id=detail.chat.id;
   if(config)settings=config;
   const sameChat=chatID===id&&!entering;
   data=detail;
-  if(assistant)for(const t of data.turns)t.undo_result=undoResults.get(t.id);
+  for(const t of data?.turns||[])t.undo_result=undoResults.get(t.id);
   if(accepted?.chat===id&&detail?.turns.some(t=>t.id===accepted.turn))accepted=null;
   if(!sameChat) {
+   chatDialog?.close();selectedDraft='';
    accepted=null;sending=false;
    chatID=id;files=[];fileError='';progress.clear();
    setRoomModel(data?.chat.model||settings?.roles.reviewer?.[0]);
@@ -322,21 +316,17 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(sameChat&&reading)position.bottom=reading.bottom;
   if(!sameChat) {
    readingClose();editor=null;
-   const panes=`<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel(data?.chat)}</div></section>${assistant?'':'<section class="design-draft"></section>'}`;
+   const panes=`<section class="design-conversation"><div class="design-heading"></div><div id="design-thread"><div class="design-messages"></div></div><div class="design-input">${inputPanel()}</div></section><section class="design-draft"></section>`;
    if(entering) {
-    root.innerHTML=`<div class="design-layout${assistant?' assistant-layout':''}">${assistant?'':`<button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside>`}${panes}</div>`;
-    if(!assistant)$('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
+    root.innerHTML=`<div class="design-layout"><button id="design-draft-toggle" class="icon-btn">${panelIcon}</button><aside class="design-list"></aside>${panes}</div>`;
+    $('design-draft-toggle').onclick=()=>toggleDraft(!draftOpen());
    }else {
     const next=document.createElement('div');next.innerHTML=panes;
     for(const selector of ['.design-conversation','.design-draft'])root.querySelector(selector)?.replaceWith(next.querySelector(selector));
    }
    bindEditor();if(editor)editor.composeLoad=loadCompose(editor,id||0);
-  }else if(data?.chat.goal_id&&editor) {
-   // Registration deliberately ends this editing instance.
-   editor=null;put(root.querySelector('.design-input'),inputPanel(data.chat));
   }
   updateContents(root,list,id,engine,valid,position,sameChat);
-  return settings?.assistant;
  }
  function bindEditor() {
   const input=$('design-text');if(!input)return;
@@ -365,24 +355,58 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
   const content=thread(data,engine,settings?.assistant);
-  if(!assistant)put(listNode,chatList(list.chats,id));
-  if(assistant)paintSummary(content.usage);
+  put(listNode,chatList(list.chats,id));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
-  if(!assistant){put(draftNode,draftPanel(data,tab));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;}
+  put(draftNode,draftPanel(data,tab,selectedDraft));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
   if($('design-new'))$('design-new').onclick=()=>navigate('/design').catch(fail);
   if(stopTarget&&stopTarget.chat===data?.chat.id&&!data.turns.some(t=>t.id===stopTarget.turn&&!t.answer&&!t.error))stopTarget=null;
   paintSend();
   if(editor)paintModels();
-  mountProgress(root,engine,valid);paintQueue(root);if(!assistant)mountChoice(root);else bindAssistant(root);
+  mountProgress(root,engine,valid);paintQueue(root);mountChoice(root);bindAssistant(root);bindChatMenu(root);
   for(const {node,top} of logTops)node.scrollTop=top;
   paintContext();
   if(sameChat){reading=position;applyReading();}else watchReading(root,position);
   mountStream(root);
-  paintDraft(!assistant&&draftOpen());
+  paintDraft(draftOpen());
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
-  if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(data.draft,null,2)).catch(fail);
+  for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
+  if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(((data.drafts||[]).find(d=>d.id===selectedDraft)||(data.drafts||[]).find(d=>!d.goal_id))?.body,null,2)).catch(fail);
+ }
+ function bindChatMenu(root) {
+  for(const button of root.querySelectorAll('[data-chat-action]'))button.onclick=()=>{
+   const chat=data.chat,action=button.dataset.chatAction;
+   $('design-chat-menu').hidePopover();
+   if(action==='compact'){changeChat(chat,action,{}).catch(fail);return;}
+   const dialog=document.createElement('dialog');chatDialog=dialog;
+   const scope=action==='scope';
+   const body=scope?`<label>모드<select id="chat-mode"><option value="sandbox" ${chat.mode==='sandbox'?'selected':''}>안전 모드</option><option value="unrestricted" ${chat.mode==='unrestricted'?'selected':''}>자유 모드</option></select></label><label>작업 폴더 (한 줄에 하나)<textarea id="chat-folders" data-user>${V.esc((chat.folders||[]).join('\n'))}</textarea></label>`:'';
+   dialog.innerHTML=V.dialogShell({title:scope?'대화 설정':action==='delete'?'대화 삭제':'대화 초기화',note:scope?'이 대화의 범위만 바꿉니다.':action==='delete'?'대화·첨부·초안을 삭제할까요? Goal과 실행 기록은 남습니다.':'이전 완료 턴을 다음 문맥에서 빼고 checkpoint를 비울까요? 화면 기록과 초안은 남습니다.',body:body+'<p class="error-text" role="alert"></p>',confirm:scope?'저장':action==='delete'?'삭제':'초기화'});
+   // The dialog owns its buttons, not the global settings dispatcher.
+   for(const node of dialog.querySelectorAll('[data-action]')){node.setAttribute('data-chat-dialog',node.dataset.action);node.removeAttribute('data-action');}
+   let busy=false;
+   dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
+   dialog.querySelector('[data-chat-dialog="dialog-cancel"]').onclick=()=>{if(!busy)dialog.close();};
+   const confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
+   confirm.onclick=async()=>{
+    if(busy)return;busy=true;confirm.disabled=true;
+    try {
+     const fields=scope?{mode:dialog.querySelector('#chat-mode').value,folders:dialog.querySelector('#chat-folders').value.split('\n').filter(s=>s!=='')}:{};
+     await changeChat(chat,action,fields);dialog.close();
+    }catch(error){dialog.querySelector('.error-text').textContent=error.message;}
+    finally{busy=false;confirm.disabled=false;}
+   };
+   dialog.addEventListener('close',()=>{dialog.remove();if(chatDialog===dialog)chatDialog=null;if(button.isConnected)$('design-menu-button')?.focus();});
+   document.body.append(dialog);dialog.showModal();
+  };
+ }
+ async function changeChat(chat,action,fields) {
+  const result=await post('/design/'+action,{chat:chat.id,...fields});
+  if(result.status!==200)throw new Error(result.error);
+  if(result.warnings?.length)fail(new Error(result.warnings.map(w=>w.folder+' ('+w.operation+'): '+w.error).join('\n')));
+  if(chatID!==chat.id||!currentChat())return;
+  if(action==='delete')await navigate('/design');else await reload();
  }
  function assistantClocks(root) {
   for(const clock of root.querySelectorAll('[data-ask-until]')) {
@@ -397,7 +421,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    const card=button.closest('.assistant-ask');
    for(const b of card.querySelectorAll('button'))b.disabled=true;
    try {
-    const result=await post('/assistant/decide',{run:Number(card.dataset.askRun),seq:Number(card.dataset.askSeq),decision:button.dataset.assistantDecision});
+    const result=await post('/design/decide',{run:Number(card.dataset.askRun),seq:Number(card.dataset.askSeq),decision:button.dataset.assistantDecision});
     if(result.status!==200||result.warning){fileError=result.warning||result.error;paintFiles();}
     await reload();
    }catch(error){card.querySelector('.error-text').textContent=error.message;for(const b of card.querySelectorAll('button'))b.disabled=false;fail(error);}
@@ -405,7 +429,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   for(const button of root.querySelectorAll('[data-assistant-undo]'))button.onclick=()=>{
    const turn=data.turns.find(t=>t.id===Number(button.dataset.assistantUndo));
    V.confirmAssistantUndo(turn,button,async()=>{
-    const result=await post('/assistant/undo',{turn:turn.id});
+    const result=await post('/design/undo',{turn:turn.id});
     if(result.status!==200)throw new Error(result.error);
     undoResults.set(turn.id,`되돌림: ${result.restored.join(', ')||'없음'}\n뒤에 바뀌어 건너뜀: ${result.skipped.join(', ')||'없음'}`);
    },()=>reload().catch(fail));
@@ -521,11 +545,11 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   await Promise.all([...progress].map(([id,p])=>{
    const runs=message.runs.filter(run=>run.run===p.runID);
    if(runs.length)return progressTask(id,p,()=>{
-    if(assistant&&runs.some(run=>run.events.some(e=>e.seq>p.after&&e.kind==='note'&&['assistant_ask','assistant_decision','assistant_blocked'].includes(e.label))))changed=true;
+    if(runs.some(run=>run.events.some(e=>e.seq>p.after&&e.kind==='note'&&['assistant_ask','assistant_decision','assistant_blocked'].includes(e.label))))changed=true;
     return runs;
    });
   }));
-  if(changed&&assistant&&progressValid())await reload();
+  if(changed&&progressValid())await reload();
  }
  function refreshLogs() {
   return Promise.all([...progress].map(([id,p])=>loadProgress(id,p,true)));
@@ -536,7 +560,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(pending&&!progressTimer)progressTimer=setInterval(()=>{
    if(!progressValid()){progressClocks();return;}
    for(const p of progress.values())if(p.pending)paintProgress(p);
-   if(assistant)assistantClocks(document);
+   assistantClocks(document);
   },1000);
  }
  function closeStream() {
@@ -775,14 +799,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  });}
  function queueFiles(incoming) {
   if(data?.chat.pending_choice)return;
-  if(sending||data?.chat.goal_id)return;
+  if(sending)return;
   const e=editor,key=e.composeKey??(chatID||0),editing=e.editing;e.change++;
   // Keep only in-flight attachment drafts here. Navigation may replace the
   // editor, but not the draft to which this selection belongs.
   let draft=pendingFiles.get(key);
   if(!draft){draft={key,text:e.input.value,files,jobs:0};if(!editing)pendingFiles.set(key,draft);}
   draft.jobs++;
-  const visible=()=>currentEditor(editor)&&(editor.composeKey??(chatID||0))===draft.key&&editor.editing===editing&&!data?.chat.goal_id&&!data?.chat.pending_choice;
+  const visible=()=>currentEditor(editor)&&(editor.composeKey??(chatID||0))===draft.key&&editor.editing===editing&&!data?.chat.pending_choice;
   adding=adding.then(async()=>{
    if(visible())fileError='';
    for(const file of incoming) {
@@ -847,7 +871,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(node)node.textContent=(p?.runID===t.run_id&&p?.applied&&t.delivery!=='steered'?'반영됨':labels[t.delivery]||'')+(t.delivery==='queued'&&data.chat.queue_paused?' · 자동 전송 정지':'');
   }
   for(const button of root.querySelectorAll('[data-queue-action]')) {
-   button.disabled=sending||!!accepted||!!data?.chat.goal_id||!!data?.chat.registering_turn_id||(!!data?.chat.pending_choice&&button.dataset.queueAction!=='cancel');
+   button.disabled=sending||!!accepted||!!data?.chat.registering_turn_id||(!!data?.chat.pending_choice&&button.dataset.queueAction!=='cancel');
    button.onclick=()=>queueAction(button.dataset.queueAction,Number(button.dataset.turn));
   }
  }
@@ -876,7 +900,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function queueAction(action,id) {
   const e=editor,t=data?.turns.find(t=>t.id===id);
-  if(!currentEditor(e)||!t||sending||accepted||data.chat.goal_id||(data.chat.pending_choice&&action!=='cancel'))return;
+  if(!currentEditor(e)||!t||sending||accepted||(data.chat.pending_choice&&action!=='cancel'))return;
   if(action==='edit'){await editQueue(t);return;}
   const chat=chatID;
   sending=true;paintSend();paintQueue(document);
@@ -1019,7 +1043,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function stop() {
   const turn=pendingTurn(),chat=data?.chat.id;
-  if(!turn||!chat||sending||stopWaiting()||data.chat.goal_id)return;
+  if(!turn||!chat||sending||stopWaiting())return;
   const target={chat,turn:turn.id};
   stopping=true;paintSend();
   try {
@@ -1033,7 +1057,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function send() {
   if(editor?.composing)return;
-  if(sending || stopWaiting() || data?.chat.goal_id)return;
+  if(sending || stopWaiting())return;
   if(accepted)return;
   // A pending card owns send: direct input folds into its question, and a
   // fully answered card posts once. Neither path queues or edits a message.
@@ -1053,7 +1077,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!e.retry?.uncertain&&new TextEncoder().encode(text).length>32768){fileError='메시지는 32 KiB 이하의 text여야 합니다';paintFiles();return;}
   const choice=$('design-model').value,chosenEffort=$('design-effort').value;
   const mode=data?.chat.queue_paused?'steer':(editor?.mode||'queue');
-  const payload={chat,text,mode:pendingTurn()?mode:'send',accepts_choices:!assistant};
+  const payload={chat,text,mode:pendingTurn()?mode:'send',accepts_choices:true};
   if(choice&&modelDirty){const colon=choice.indexOf(':');payload.model={...$('design-model').designModel,provider:choice.slice(0,colon),model:choice.slice(colon+1),effort:chosenEffort};}
   sending=true;paintSend();
   try {

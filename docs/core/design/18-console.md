@@ -19,7 +19,7 @@
 - API의 JSON 오류는 줄바꿈을 제거한 `{error}`다. `/execution`은 접수 여부를 잃지 않도록 오류에도 명령 응답 필드를 유지한다.
 - form POST는 `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close`다. `application/x-www-form-urlencoded` 본문만 해석하고 query와 합치지 않는다. 중복·미지 필드, 필수 값 누락을 거부한다. 허용 필드는 answer·tell의 `task,text`, retry의 `task`, grant의 `task,reason`, close의 `goal,reason`이다.
 - 나머지 쓰기는 JSON 객체다. 기본 64 KiB, `/design/send`와 `/design/queue/edit`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
-- `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/budget`, `/api/design/stream/*`, `/api/design/attachment/*`다. POST는 `/execution`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/assistant/*`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
+- `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/budget`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/execution`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
 
 `/static/`은 `console.css`, `console.js`, `views.js`, `design.js`, `graph.js`, `table.js`, `execution.js`, `elk.bundled.js`, `elk-license.txt`만 제공한다. CSS·JavaScript·라이선스는 각각의 MIME으로 보내며 그 밖의 이름은 404다. `/visual`은 별도 HTML과 CSP를 갖는다(18.6).
 
@@ -59,7 +59,7 @@
 
 사이드바와 한 줄 헤더 안에서 목록·상세가 각각 스크롤한다. 헤더 왼쪽은 화면 제목·만들기·프로젝트 선택·보기 세그먼트·검색, 오른쪽은 상태 요약·화면 동작·테마·엔진 메뉴·알림이다. 만들기는 주 생성 동작이 있는 프로젝트의 `Goal 추가`와 비교 목록의 `비교 만들기`만 제목 바로 옆 `plus` 버튼으로 두고 넘쳐도 접지 않는다. 테마·엔진·알림은 모든 화면의 맨 오른쪽 같은 자리에 두며, 휴대폰 배치와 극단 넘침에서는 테마만 접고 엔진·알림은 접지 않는다. 테마 버튼은 테마 패널(popover)을 연다. 패널은 테마 28개의 자기 색 미리보기 카드이며 포인터·포커스가 닿은 카드의 테마를 화면 전체에 미리 적용하고, 패널을 벗어나거나 닫으면 저장된 테마로 돌아가며, 카드를 누르면 localStorage `theme`에 저장한다. 선택된 카드는 `aria-pressed`다. 패널을 벗어날 때는 포커스를 유지하고, 선택·Esc·바깥 클릭으로 닫히면 테마 버튼으로 포커스를 돌려준다. 접힌 테마 버튼이 든 도구 메뉴까지 닫혔으면 메뉴를 다시 열어 버튼을 보이게 한 뒤 포커스를 돌려준다. 테마 패널이 열린 동안 도구 메뉴의 키 처리는 네이티브 popover에 맡겨 Esc가 테마 패널부터 닫도록 한다. 검색칸 폭은 240px이다. 넘치는 보조 동작과 검색은 `⋯`로 접으며 검색 아이콘·단축키로 검색을 다시 연다. 좁은 화면의 내비 전환·패널 분할·터치 대상 크기는 UI 표준을 따른다.
 
-- 주 내비는 Task 보드·작업 이력·설계·프로젝트·사용량·비교·설정과 비서 화면을 연결한다. Task 보드·작업 이력에서 출처를 골라도 엔진·한도·설정의 운영 대상은 바뀌지 않는다. 전체 프로젝트 조회에는 출처 불명의 일괄 실행을 두지 않는다.
+- 주 내비는 Task 보드·작업 이력·대화·프로젝트·사용량·비교·설정을 연결한다. Task 보드·작업 이력에서 출처를 골라도 엔진·한도·설정의 운영 대상은 바뀌지 않는다. 전체 프로젝트 조회에는 출처 불명의 일괄 실행을 두지 않는다.
 - 상세는 목록을 밀어 분할하며 공간이 부족하면 전체 폭으로 열고 뒤로 가기를 둔다. 경계를 끌어 폭을 바꾸고 확대·축소·닫기를 제공한다. 선택·탭·스크롤·검색·초안·포커스는 갱신으로 초기화하지 않는다.
 - 첫 base를 받은 뒤 같은 origin 화면 링크를 `pushState` 탐색으로 바꾼다. 수정키·가운데 버튼·target·download 링크는 브라우저에 맡긴다. 뒤/앞으로도 같은 라우팅을 쓰며 사이드바를 다시 만들지 않는다. 이동은 전체 snapshot GET을 요구하지 않는다.
 - Task 상세 주소는 `/task/<goal>/<task>?source=…&from=tasks|done&<목록 query>`다. 직접 진입하면 목록 뒤에 상세를 열고 닫으면 목록 주소로 돌아간다. `/`는 Task 보드다.
@@ -176,7 +176,7 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 활성 머리를 다�
 
 ### 18.9 설정
 
-설정은 `Provider 계정 / Role·모델 / 병렬 수·코드 예산 / MCP / 비서 / 알림` 탭이다. Provider 계정에는 계정 표와 Jev 키만 두고, MCP와 비서는 각자 `/settings/mcp`·`/settings/assistant`에서 편집한다. `/settings`는 계정 화면으로 연다. 설정 진입 때 `/api/settings`를 읽고, 역할 모델 목록과 예산 스캔은 해당 탭에서만 별도로 읽는다. 편집 중 값을 SSE나 늦은 설정 응답이 덮지 않게 초안·설정 serial을 함께 관리한다.
+설정은 `Provider 계정 / Role·모델 / 병렬 수·코드 예산 / MCP / 대화 / 알림` 탭이다. Provider 계정에는 계정 표와 Jev 키만 두고, MCP와 대화는 각자 `/settings/mcp`·`/settings/chat`에서 편집한다. `/settings`는 계정 화면으로 연다. 설정 진입 때 `/api/settings`를 읽고, 역할 모델 목록과 예산 스캔은 해당 탭에서만 별도로 읽는다. 편집 중 값을 SSE나 늦은 설정 응답이 덮지 않게 초안·설정 serial을 함께 관리한다.
 
 #### 저장
 
@@ -190,7 +190,7 @@ Provider 계정은 provider별 한 표에서 순위·사용량·상세·동작�
 
 계정 추가는 snapshot.providers의 login·key가 참인 항목에 각각 로그인·API 키 버튼을 그리는 명시적 폼이다. KeyOnly provider는 키로만 연결한다. 로그인 URL 창은 사용자 조작 때 열고 popup 차단 시 토스트에 링크·인증 코드를 남긴다. 진행 중 재클릭이 첫 로그인의 결과 관측을 없애지 않는다. API 키는 password 입력으로 받고 서버 확인 성공 뒤에만 저장한다. Claude는 선택 workspace ID도 받으며 다른 provider를 고르면 workspace 입력·안내를 숨기고 서버도 workspace를 거부한다. 키는 20–512 rune·공백 없음이며 Claude workspace는 `wrkspc_` 형식이다. 키 확인은 생성자 표의 Options.ModelsURL로 공용 Client.CheckAccess를 호출해 모델 목록 조회와 같은 인증·Options 헤더를 보내며 10초 안 확인하고 리다이렉트하지 않는다. 200만 본문과 무관하게 성공이다. 401·403은 400, 다른 upstream 실패는 502이며 키·upstream 본문은 응답에 노출하지 않는다. 키 계정에는 구독 창·토큰 만료·OAuth 갱신을 표시하지 않는다.
 
-UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·모델 탭에서 목록을 고를 때만 `/api/settings/models`의 Catalog·ListedModels(NoRefresh)를 읽고 만료 시 엔진의 갱신을 요청할 수 있다. 설계·비서·비교는 `/api/settings`의 저장된 보일 모델만 쓰고 실시간 목록을 조회하지 않는다. 키 확인 외에도 설정 읽기에서 Claude·xAI 구독 프로필을 조건부 조회하고 `.theora/data/account-profiles.json`에 캐시한다. API 키 계정은 프로필 조회에서 제외한다. 화면 요청이 모두 오프라인 읽기라는 전제를 두지 않는다.
+UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·모델 탭에서 목록을 고를 때만 `/api/settings/models`의 Catalog·ListedModels(NoRefresh)를 읽고 만료 시 엔진의 갱신을 요청할 수 있다. 대화·비교는 `/api/settings`의 저장된 보일 모델만 쓰고 실시간 목록을 조회하지 않는다. 키 확인 외에도 설정 읽기에서 Claude·xAI 구독 프로필을 조건부 조회하고 `.theora/data/account-profiles.json`에 캐시한다. API 키 계정은 프로필 조회에서 제외한다. 화면 요청이 모두 오프라인 읽기라는 전제를 두지 않는다.
 
 #### 역할·병렬 수·예산·부가 설정
 
@@ -201,10 +201,13 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 - 병렬 수는 1–16 정수만 저장한다. 예산은 보기 전용이며 `/api/settings/budget`을 열 때만 `policy.ReadBudget`·`MeasureBudget`으로 스캔한다. 다섯 상한·측정·사용률과 줄 예산 다음 단계를 보이며 실패를 0으로 숨기지 않는다.
 - Jev는 password 키 입력의 취소·저장·삭제와 사용 토글을 분리한다. API는 키 존재만 보내고 키 자체를 돌려주지 않는다. 켜기/끄기는 자동 저장하며 실패 시 값을 되돌려 감추지 않고 오류·다시 시도를 둔다. 키가 없거나 꺼져 있으면 Jev 없이 진행한다(§8·§11).
 - 자가개선은 빈도·시각·다음 예정·지난 run·현재 실행과 지금 한 번 실행을 보인다. 일정과 역할 조건은 §12다. 알림 탭의 Telegram 연결·테스트·해제는 §19를 따른다.
-- 비서 탭은 설정 파일 경로 없이 비서 사용·프로필·작업 범위·작업 폴더·외부 글 경계·저장·허락 규칙 순으로 보인다. 꺼져 있으면 켜기 안내만 보이며 토글은 즉시 저장한다. 끄기는 “비서를 끌까요? 이름·사진·작업 폴더·허락 규칙이 모두 삭제됩니다.”로 확인한다. 이름(빈칸이면 비서, 최대 20자)·안전 모드/자유 모드·폴더·외부 글 경계는 저장 버튼으로 함께 확정한다. 외부 글 경계는 기존 단계 슬라이더의 엄격/보통/느슨(0.5/0.65/0.95)이며 다른 저장 값은 “직접 지정 (값)”으로 남겨 움직이기 전에는 바꾸지 않는다. 없는 폴더는 “이 폴더를 찾을 수 없습니다: <경로>”로 알린다.
-- 프로필 사진은 PNG·JPEG·WebP 파일을 고르면 canvas로 가운데 정사각형을 잘라 256×256 PNG로 줄여 즉시 업로드하며 삭제도 즉시 저장한다. 사진 작업과 규칙 저장은 이름·범위·폴더·경계의 미저장 편집을 지우지 않는다. 이름과 둥근 사진은 같은 문서의 비서 nav(20px), 비서 화면 제목과 답 머리(28px)에 적용하며 사진 alt는 이름이다. 설정·설계·비서 화면은 이미 읽은 설정으로 nav를 맞추고, 다른 화면의 최초 진입에서 서버 shell에 비서 링크가 있으면 설정을 한 번 읽어 사진도 표시한다. 사진이 없으면 채팅 아이콘이다.
-- 허락 규칙은 `이럴 때 / 실행 방식 / 어떻게 / 삭제` 표다. 명령은 시작 인자를 쉬운 문장으로, MCP 쓰기 도구는 `mcp__<서버>__<도구>`의 첫 구분자로 나눈 서버·도구로 보이고 다른 이름은 원문으로 남긴다. 일반 실행/보호 상자 밖 실행 요청은 outside의 정확한 일치이며, MCP에는 실행 방식을 두지 않는다. 바로 허락/매번 묻기/항상 막기 중 고르고, 명령은 공백으로 나누되 큰따옴표 부분을 한 인자로 받는다. MCP는 `/api/mcp`의 서버 선택·도구 목록 제안으로 저장 이름을 만든다. JSON 입력은 없다. 모드별 파일 쓰기 경계·명령 보호 상자와 큰 쓰기·외부 글 뒤 행동의 행동 판정, ask 규칙·판정 실패·잘린 쓰기·오염된 턴의 메모리 쓰기만 사람이 묻는다는 점을 설명하고, MCP 읽기 도구는 묻지 않으며 쓰기 규칙은 막기 > 묻기 > 허락, 규칙이 없으면 판정, curl 등의 바로 허락 주의를 알린다. 토글·사진·규칙은 각자 즉시 저장하며 명시적 폼 저장과 함께 자동 저장 큐에 넣지 않는다. 승인·되돌리기는 §12·§20을 따른다.
-- MCP 탭은 머리에 `.theora/config/mcp.json`, “서버를 추가하면 설계 채팅과 비서가 이 도구를 씁니다.” 안내와 서버 목록의 이름·종류(command/URL)·허용 tool·연결 상태·tool 수·오류를 보인다. token/env는 설정 여부만 보내며 이름·command·URL·오류에서도 비밀을 가린다. 프리셋 또는 직접 추가와 삭제를 명시적으로 확정한다. 유효하지 않은 파일·서버를 덮어쓰지 않고 충돌로 알린다. 실제 연결·설정 형식은 §7·§11이다.
+- 대화 탭은 프로필·새 대화 기본 범위·작업 폴더·외부 글 경계·저장·허락 규칙 순으로 보이며 켜기·끄기가 없다. 이름(빈칸이면 비서, 최대 20자)·안전 모드/자유 모드·폴더·외부 글 경계는 저장 버튼으로 함께 확정한다. 기본 범위 변경은 새 대화만 복사하고 기존 대화는 자기 범위를 유지한다. 외부 글 경계는 엄격/보통/느슨(0.5/0.65/0.95)이며 다른 저장 값은 “직접 지정 (값)”으로 남겨 움직이기 전에는 바꾸지 않는다. 없는 폴더는 “이 폴더를 찾을 수 없습니다: <경로>”로 알린다.
+- 프로필 사진은 PNG·JPEG·WebP 파일을 고르면 canvas로 가운데 정사각형을 잘라 256×256 PNG로 줄여 즉시 업로드하며 삭제도 즉시 저장한다. 사진 작업과 규칙 저장은 이름·범위·폴더·경계의 미저장 편집을 지우지 않는다. 이름과 둥근 사진은 대화 화면 머리와 답 머리에 표시하고 사진 alt는 이름이다. 사진이 없으면 채팅 아이콘이다. 설정 키가 없어도 사진을 읽고 저장한다.
+- 허락 규칙은 `이럴 때 / 실행 방식 / 어떻게 / 삭제` 표다. 명령은 시작 인자를 쉬운 문장으로, MCP 쓰기 도구는 `mcp__<서버>__<도구>`의 첫 구분자로 나눈 서버·도구로 보이고 다른 이름은 원문으로 남긴다. 일반 실행/보호 상자 밖 실행 요청은 outside의 정확한 일치이며, MCP에는 실행 방식을 두지 않는다. 바로 허락/매번 묻기/항상 막기 중 고르고, 명령은 공백으로 나누되 큰따옴표 부분을 한 인자로 받는다. MCP는 `/api/mcp`의 서버 선택·도구 목록 제안으로 저장 이름을 만든다. JSON 입력은 없다. 모드별 파일 쓰기 경계·명령 보호 상자와 큰 쓰기·외부 글 뒤 행동의 행동 판정, ask 규칙·판정 실패·잘린 쓰기·오염된 턴의 메모리 쓰기만 사람이 묻는다는 점을 설명하고, MCP 읽기 도구는 묻지 않으며 쓰기 규칙은 막기 > 묻기 > 허락, 규칙이 없으면 판정, curl 등의 바로 허락 주의를 알린다. 사진·규칙은 각자 즉시 저장하며 명시적 폼 저장과 함께 자동 저장 큐에 넣지 않는다. 승인·되돌리기는 §12·§20을 따른다.
+- 대화 목록은 Telegram 대화에 Telegram 배지를 붙인다. 모든 대화 턴에 승인·차단·되돌림과 결정 카드를 함께 표시한다. 실행 중에는 되돌림을 제공하지 않는다. 초안 칸은 goal_id 없는 초안 목록과 선택한 초안 본문(설계·Task·JSON)이다. 등록된 초안의 Goal 링크는 대화 머리에서 열고 등록 뒤에도 입력을 받는다.
+- 대화 메뉴는 설정(이 대화의 모드·폴더)·압축·초기화·삭제다. 압축은 완료 턴 전체를 checkpoint로 접는 job을 요청하고 초기화는 checkpoint·오염을 비우고 완료 턴에만 표식한다. 화면 기록·초안은 초기화로 지우지 않는다. 삭제는 dialog에서 한 번 확인하며 실행 중인 턴이 있으면 409와 오류를 보인다. 승인 전 취소는 쓰지 않으며 저장 거부는 dialog 입력을 유지한다.
+- 폴더 Low 라벨은 sandbox 대화 전체의 folders와 sandbox 설정 기본값 folders, 공용 tmp의 합집합으로 계산한다. 범위·기본값 저장과 삭제 뒤 합집합에서 빠진 폴더만 해제한다. 실패는 저장을 되돌리지 않고 warnings에 담는다. 실행 중 정책 snapshot의 권한을 위해 해제를 미루지 않는다.
+- MCP 탭은 머리에 `.theora/config/mcp.json`, “서버를 추가하면 대화가 이 도구를 씁니다.” 안내와 서버 목록의 이름·종류(command/URL)·허용 tool·연결 상태·tool 수·오류를 보인다. token/env는 설정 여부만 보내며 이름·command·URL·오류에서도 비밀을 가린다. 프리셋 또는 직접 추가와 삭제를 명시적으로 확정한다. 유효하지 않은 파일·서버를 덮어쓰지 않고 충돌로 알린다. 실제 연결·설정 형식은 §7·§11이다.
 
 구현: [설정 조회](../../../cmd/theora/console_settings.go), [프로필 캐시](../../../cmd/theora/console_profile.go), [역할 입력](../../../cmd/theora/console_roles.go), [MCP 공개 projection](../../../cmd/theora/console_mcp.go).
 
@@ -231,8 +234,8 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/`, `/tasks`, `/done`, `/projects`, `/usage-view` | 보드·완료·프로젝트·사용량 화면 shell. |
 | `/task/<goal>/<task>` | 출처·목록 query를 유지하는 Task 상세 shell. |
 | `/compare`, `/compare/report/<id>` | 비교 목록·보고서 shell. |
-| `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/budget`, `/settings/mcp`, `/settings/assistant`, `/settings/notify` | 설정 shell. `/settings/assistant`는 GET shell과 POST 저장을 함께 받는다. 서버 shell의 비서 nav 글자는 저장 이름(없으면 `비서`)이며 HTML로 escape한다. |
-| `/design`, `/design/<chat>`, `/assistant` | 설계·비서 화면. 대화와 승인 계약은 §20·§12. |
+| `/settings`, `/settings/accounts`, `/settings/roles`, `/settings/budget`, `/settings/mcp`, `/settings/chat`, `/settings/notify` | 설정 shell. 대화 프로필과 새 대화 기본 범위는 `/settings/chat`에서 편집한다. |
+| `/design`, `/design/<chat>` | 한 대화 화면. `/assistant`는 404다. 대화와 승인 계약은 §20·§12. |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 허용 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
 | `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
@@ -244,13 +247,13 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/api/goal/<goal>[?project=…]` | Goal id·title·seq·summary·spec/design·issue·status·tasks·execution. |
 | `/api/log/<goal>/<task>[?project=…]` | 요약 run 배열. attempt·run·after 범위 또는 event 상세는 18.6. |
 | `/api/quotas` | 계정별 provider·key·name·kind·rank·state·until·connected·account·plan·credits·credit_state·windows·observed_at·error/error_at. |
-| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·models·models_shown·limits·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. assistant가 켜져 있으면 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
-| `/api/assistant/avatar` | 저장 사진 원문. sniff한 Content-Type·nosniff·Cache-Control: no-cache, 없으면 404. `/api/assistant`와 같은 Sec-Fetch-Site 보호를 받는다. |
+| `/api/settings` | revision·roles·roles_inherited·accounts·login_error·models·models_shown·limits·credits·judge(키 존재·enabled·url)·retro·assistant·telegram 공개 필드. assistant는 키가 없으면 기본값으로 채워 선택 name과 avatar(사진 mtime 나노초 문자열, 없으면 빈 문자열)를 포함한다. 사진 교체를 반영하도록 `/api/assistant/avatar?v=<avatar>`로 읽는다. budget은 싣지 않는다. |
+| `/api/assistant/avatar` | 저장 사진 원문. sniff한 Content-Type·nosniff·Cache-Control: no-cache, 없으면 404. 대화 상세와 같은 Sec-Fetch-Site 보호를 받는다. |
 | `/api/settings/models`, `/api/settings/budget`, `/api/mcp` | 후보와 provider별 상태, 예산 측정, 비밀을 가린 MCP 서버 목록. |
 | `/api/usage?by=goal\|stage\|model` | 해당 사용량 rows·total과 Jev 자료. |
 | `/api/compare`, `/api/compare/report/<id>`, `/api/compare/candidates` | 비교 목록·보고서·후보. 후보는 q·page로 검색하며 50개씩 제공한다. |
 | `/status[/<goal>]`, `/log/<goal>/<task>`, `/usage[/<by>]` | CLI와 같은 텍스트 출력. log는 project 출처를 지원한다. `/usage`는 HTML Accept일 때 사용량 화면이다. |
-| `/api/design`, `/api/design/*`, `/api/assistant` | 대화 목록·턴·stream·첨부·비서 상태. 필드·검증은 §20. |
+| `/api/design`, `/api/design/*` | 모든 종류의 대화 목록·턴·stream·첨부. 상세는 chat의 mode·folders·checkpoint 유무, drafts(id·title·revision·goal_id·body), turns의 asks·blocked·undo를 포함한다. `/api/assistant`는 404다. 나머지 필드·검증은 §20. |
 
 현재 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_page·ui_style·재시작·stop_reason·stopped_at·rebuild를 포함한다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
 
@@ -272,11 +275,12 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/provider/key`, `/provider/credits` | `{provider,key,workspace_id?}`(provider는 표에서 Key인 항목, workspace는 Claude만), `{account,allow}`. 키 확인·계정별 크레딧 설정. |
 | `/quota/refresh` | `{}`. 엔진이 한도를 수집하도록 요청하며 관측 결과는 quota 패널 읽기로 확인한다. |
 | `/judge/key`, `/judge/delete`, `/judge/enabled` | `{key}`, `{}`, `{enabled}`. 존재 여부와 공개 상태만 응답하며 키는 보내지 않는다. |
-| `/settings/assistant`, `/settings/assistant/rule`, `/assistant/decide`, `/assistant/undo` | 비서 설정·승인·되돌리기. §12·§20. |
-| `/settings/assistant/avatar`, `/settings/assistant/avatar/delete` | 업로드는 1 MiB 이하 이미지 원문이며 sniff가 PNG·JPEG·WebP일 때만 0600 temp+rename으로 `.theora/data/assistant-avatar`에 저장한다. 다른 형식·초과는 400, 비서 꺼짐은 409. 삭제는 없을 때도 200이다. 두 경로는 기존 Origin·Sec-Fetch-Site 검사를 받는다. 비서 끄기 저장 성공 뒤에도 사진을 지우며 실패는 저장을 되돌리지 않고 warnings에 넣는다. |
+| `/settings/assistant`, `/settings/assistant/rule`, `/design/decide`, `/design/undo` | 공유 프로필·새 대화 기본값·규칙과 턴 승인·되돌리기. 설정 본문은 name·mode·folders·detect_threshold이며 enabled는 거부한다. 키·사진·규칙을 끄기 저장으로 지우지 않는다. §11·§12·§20. |
+| `/settings/assistant/avatar`, `/settings/assistant/avatar/delete` | 업로드는 1 MiB 이하 이미지 원문이며 sniff가 PNG·JPEG·WebP일 때만 0600 temp+rename으로 `.theora/data/assistant-avatar`에 저장한다. 다른 형식·초과는 400. 삭제는 없을 때도 200이다. 두 경로는 기존 Origin·Sec-Fetch-Site 검사를 받는다. |
 | `/mcp/add`, `/mcp/delete` | 프리셋 또는 이름·command/URL·token 추가, 이름으로 삭제. 비밀 응답 금지. |
 | `/retro/run` | `{}`. 설정된 회고 역할을 지금 한 번 요청(§12). |
 | `/inbox/dismiss`, `/telegram/token`, `/telegram/bind`, `/telegram/test`, `/telegram/unbind` | 받은편지함 숨김·Telegram 설정/검사. 입력·응답은 §19. |
+| `/design/delete`, `/design/scope`, `/design/compact`, `/design/reset` | {chat} (scope는 mode·folders 추가). 실행 중 삭제 409, 없는 대화 404, 범위 검증 실패 400. 압축 job 요청·문맥 초기화는 §20의 checkpoint 규칙을 따른다. |
 | `/design/model`, `/design/send`, `/design/register`, `/design/stop`, `/design/queue/edit`, `/design/queue/cancel`, `/design/queue/now`, `/design/choice/answer` | 방 모델 즉시 저장·설계 전송·등록·중단·예약 편집/취소/즉시 전달·선택 답변. 입력·응답은 §20. |
 
 `/execution` 외 모든 쓰기는 외부 project를 지정하면 403이다. 현재 프로젝트를 명시해도 다른 query는 거부한다. form과 JSON 두 경계에 같은 출처 검사를 적용하여 읽기 전용 상세에서 요청을 직접 만들어도 운영 대상을 바꾸지 못하게 한다.

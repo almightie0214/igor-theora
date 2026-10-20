@@ -119,7 +119,6 @@ const api=D.create(async path=>{
  designReads.push(path);
  if(path==='/api/design')return {chats:[detail.chat]};
  if(path==='/api/design/7')return structuredClone(detail);
- if(path==='/api/assistant')return {...structuredClone(detail),assistant:true,turns:[]};
  if(path==='/api/settings')return config;
  if(path==='/api/settings/models')assert.fail('chat queried live models');
  if(path.startsWith('/api/log/'))return delayRead?await delayRead:fetchedRuns;
@@ -274,9 +273,9 @@ await move('/tasks');globalThis.location.pathname='/tasks';designRoot.replaceChi
 assert.equal(designTimers.size,0);
 console.log('PASS delayed initial GET then base: fresh read uses the applied run cursor and fills the gap');
 console.log('PASS design log push: append/dedup, source/run/visibility isolation, run close, base cursor gap and in-flight ordering; zero 2s polling timers');
-globalThis.location.pathname='/assistant';
-await api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/assistant',true);await flush();
-assert.ok(designRoot.querySelector('.assistant-layout'));
+globalThis.location.pathname='/design/7';detail.chat.kind='telegram';detail.turns=[];
+await api.draw(designRoot,7,'running',()=>globalThis.location.pathname==='/design/7');await flush();
+assert.ok(designRoot.querySelector('.design-layout'));
 await pickDesign('claude:opus');fastShown(false);
 assert.deepEqual(control('design-effort-ticks').children.map(n=>n.getAttribute('label')),five);
 assert.equal(modelPosts.at(-1).model.effort,'ultra');assert.match(control('design-effort-note').textContent,/ultra · 지원 목록에 없음/);assert.equal(control('design-reasoning').disabled,false);
@@ -285,7 +284,7 @@ await pickDesign('codex:saved');fastShown(true);await pressFast();await pressFas
 await pickDesign('claude:unknown-cap');fastShown(false);assert.equal(control('design-effort-ticks').children.length,1);assert.match(control('design-effort-note').textContent,/high · 지원 미확인/);
 await pickDesign('claude:disabled');assert.equal(modelPosts.at(-1).model.effort,'high');assert.match(control('design-effort-note').textContent,/강도 미지원/);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
-console.log('PASS assistant capabilities: five Claude levels/Fast hidden, confirmed Codex Fast, unknown current only, outside saved effort preserved and slider enabled, empty-list /design/model retains effort');
+console.log('PASS Telegram chat capabilities: five Claude levels/Fast hidden, confirmed Codex Fast, unknown current only, outside saved effort preserved and slider enabled, empty-list /design/model retains effort');
 
 // Decision cards ask one to four questions and answer them together.
 globalThis.location.pathname='/design/7';
@@ -422,8 +421,8 @@ const userRow=designRoot.querySelector('[data-message="80:user"]'),queue=userRow
 assert.equal(userRow.querySelector('.design-user-row').querySelector('time'),null);
 assert.equal(queue.children[0].tagName,'time');assert.match(queue.children[0].textContent,/^\d\d:\d\d$/);
 assert.ok(userRow.children.indexOf(queue)>userRow.children.indexOf(userRow.querySelector('.design-user-row')));
-for(const id of [80,81]){const answer=designRoot.querySelector(`[data-message="${id}:answer"]`);assert.equal(elements(answer)[0].textContent,'Theora');assert.equal(answer.querySelectorAll('.design-answer-heading').length,1);}
-for(const id of [82,83,84])assert.equal(designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.design-answer-heading'),null);
+for(const id of [80,81]){const answer=designRoot.querySelector(`[data-message="${id}:answer"]`);assert.equal(elements(answer)[0].textContent,'비서');assert.equal(answer.querySelectorAll('.assistant-answer-heading').length,1);}
+for(const id of [82,83,84])assert.equal(designRoot.querySelector(`[data-message="${id}:answer"]`).querySelector('.assistant-answer-heading'),null);
 assert.equal(status.hidden,false);assert.equal(control('design-delivery-note').textContent,'응답 중');
 assert.equal(status.querySelector('time'),null);assert.equal(control('design-edit-cancel').hidden,true);
 assert.equal(control('design-send').hidden,true);assert.equal(control('design-stop').hidden,false);assert.equal(control('design-stop').textContent,'중지');
@@ -460,4 +459,4 @@ assert.equal(control('design-send').hidden,true);assert.equal(control('design-st
 detail.chat.queue_paused=true;await drawChoices();assert.match(control('design-delivery-note').textContent,/대기열 자동 전송 정지/);assert.equal(control('design-delivery-note').parentElement.hidden,false);
 detail.chat.queue_paused=false;detail.chat.pending_choice=81;await drawChoices();assert.match(control('design-delivery-note').textContent,/결정 카드에 먼저 답하세요/);
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
-console.log('PASS composer: plus SVG without text +, attachment label, one-row textarea; status/files/box/settings order, model-only chip and Fast description, bubble time, one Theora per answer; empty/whitespace/attachment/retry Send, sole Stop POST and disabled cleanup, running-only modes, idle/paused/choice status');
+console.log('PASS composer: plus SVG without text +, attachment label, one-row textarea; status/files/box/settings order, model-only chip and Fast description, bubble time, one shared profile per answer; empty/whitespace/attachment/retry Send, sole Stop POST and disabled cleanup, running-only modes, idle/paused/choice status');

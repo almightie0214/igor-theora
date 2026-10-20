@@ -14,11 +14,9 @@ const DesignTask = "designer"
 const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer','theora-retro')"
 
 var (
-	ErrDesignChatRegistered = errors.New("design chat is registered")
-	ErrDesignRegistering    = errors.New("design registration is in progress")
-	ErrDesignTurnPending    = errors.New("design turn is pending")
-	ErrDesignDraftChanged   = errors.New("design draft changed or is absent")
-	ErrDesignChatRunning    = errors.New("design chat has a running turn")
+	ErrDesignTurnPending  = errors.New("design turn is pending")
+	ErrDesignDraftChanged = errors.New("design draft changed or is absent")
+	ErrDesignChatRunning  = errors.New("design chat has a running turn")
 )
 
 type DesignChat struct {
@@ -55,6 +53,8 @@ type DesignTurnInput struct {
 	Mode, RequestID string
 	RequestedModel  json.RawMessage // nil means the client omitted model selection.
 	AcceptsChoices  bool
+	ScopeMode       string // New chat defaults supplied by the console.
+	ScopeFolders    []string
 }
 
 type DesignTurnMeta struct {
@@ -142,7 +142,7 @@ func (s *Store) AcceptDesignTurn(ctx context.Context, chat int64, input DesignTu
 func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignTurnInput, hash string, at time.Time) (int64, error) {
 	var err error
 	if chat == 0 {
-		chat, err = createDesignChat(ctx, tx, input.Text, at)
+		chat, err = createDesignInputChat(ctx, tx, input, at)
 		if err != nil {
 			return 0, err
 		}
@@ -532,4 +532,35 @@ func designTurns(ctx context.Context, q designQuery, where string, args ...any) 
 		}
 	}
 	return turns, nil
+}
+
+// DesignTurn reads a turn regardless of chat kind for console undo.
+func (s *Store) DesignTurn(ctx context.Context, id int64) (DesignTurn, error) {
+	turns, err := designTurns(ctx, s.db, "t.id=?", id)
+	if err != nil {
+		return DesignTurn{}, err
+	}
+	if len(turns) == 0 {
+		return DesignTurn{}, sql.ErrNoRows
+	}
+	return turns[0], nil
+}
+
+func createDesignInputChat(ctx context.Context, tx *sql.Tx, input DesignTurnInput, at time.Time) (int64, error) {
+	chat, err := createDesignChat(ctx, tx, input.Text, at)
+	if err != nil {
+		return 0, err
+	}
+	if input.ScopeMode == "" {
+		return chat, nil
+	}
+	if err := checkDesignChatScope(input.ScopeMode, input.ScopeFolders); err != nil {
+		return 0, err
+	}
+	folders, err := designScopeFolders(input.ScopeFolders)
+	if err != nil {
+		return 0, err
+	}
+	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET mode=?,folders=? WHERE id=?`, input.ScopeMode, folders, chat)
+	return chat, err
 }

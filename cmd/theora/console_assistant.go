@@ -2,82 +2,20 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"html"
-	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/store"
 )
-
-func assistantEnabled(project string) (bool, error) {
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
-	return err == nil && cfg.Assistant != nil, err
-}
-
-func assistantNav(project, name string, data []byte) ([]byte, error) {
-	if name != "index.html" {
-		return data, nil
-	}
-	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
-	if err != nil {
-		return nil, err
-	}
-	label := "비서"
-	if cfg.Assistant != nil && cfg.Assistant.Name != "" {
-		label = cfg.Assistant.Name
-	}
-	text, rendered := string(data), ""
-	for {
-		before, rest, found := strings.Cut(text, "<!--assistant-nav-->")
-		rendered += before
-		if !found {
-			break
-		}
-		nav, after, _ := strings.Cut(rest, "<!--/assistant-nav-->")
-		if cfg.Assistant != nil {
-			nav = strings.ReplaceAll(nav, "비서", html.EscapeString(label))
-			rendered += strings.ReplaceAll(nav, "data-assistant hidden", "data-assistant")
-		}
-		text = after
-	}
-	return []byte(rendered), nil
-}
-
-func consoleAssistantAPI(r *http.Request, s *store.Store, project string) (any, error, int) {
-	enabled, err := assistantEnabled(project)
-	if err != nil {
-		return nil, err, 500
-	}
-	if !enabled {
-		return nil, errors.New("콘솔 설정에서 비서를 켜세요"), 409
-	}
-	id, err := s.AssistantChat(r.Context(), time.Now())
-	if err != nil {
-		return nil, err, 500
-	}
-	detail, err, code := consoleDesignChat(r, s, id)
-	if err != nil {
-		return nil, err, code
-	}
-	for _, row := range detail["turns"].([]consoleRow) {
-		if err := assistantTurnFields(r.Context(), s, project, row, time.Now()); err != nil {
-			return nil, err, 500
-		}
-	}
-	designDetailModel(detail, project)
-	detail["assistant"] = true
-	return detail, nil, 200
-}
 
 func assistantTurnFields(ctx context.Context, s *store.Store, project string, row consoleRow, now time.Time) error {
 	run := row["run_id"].(int64)
@@ -89,10 +27,21 @@ func assistantTurnFields(ctx context.Context, s *store.Store, project string, ro
 	if err != nil {
 		return err
 	}
-	return assistantTurnNotes(events, active, now, row, project)
+	if err := assistantTurnNotes(events, active, now, row); err != nil {
+		return err
+	}
+	if active || row["stopping"] == true || row["answer"] == "" && row["error"] == "" {
+		return nil
+	}
+	files, err := assistantTurnFiles(project, row["id"].(int64))
+	if os.IsNotExist(err) {
+		return nil
+	}
+	row["undo"] = files
+	return err
 }
 
-func assistantTurnNotes(events []store.Event, active bool, now time.Time, row consoleRow, project string) error {
+func assistantTurnNotes(events []store.Event, active bool, now time.Time, row consoleRow) error {
 	run := row["run_id"].(int64)
 	asks, blocked := []consoleRow{}, []json.RawMessage{}
 	decisions := map[int64]string{}
@@ -132,16 +81,8 @@ func assistantTurnNotes(events []store.Event, active bool, now time.Time, row co
 		}
 		ask["status"] = status
 	}
-	row["asks"], row["blocked"] = asks, blocked
-	if active || row["answer"] == "" && row["error"] == "" {
-		return nil
-	}
-	files, err := assistantTurnFiles(project, row["id"].(int64))
-	if os.IsNotExist(err) {
-		return nil
-	}
-	row["undo"] = files
-	return err
+	row["asks"], row["blocked"], row["undo"] = asks, blocked, []string{}
+	return nil
 }
 
 func assistantTurnFiles(project string, turn int64) ([]string, error) {
@@ -205,22 +146,22 @@ func (c *consoleControl) assistantUndo(ctx context.Context, data []byte, s *stor
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	chat, err := s.AssistantChat(ctx, c.now())
-	if err != nil {
-		return nil, 500, err
-	}
-	_, turns, err := s.DesignChat(ctx, chat)
-	if err != nil {
-		return nil, 500, err
-	}
-	found := false
-	for _, turn := range turns {
-		if turn.ID == in.Turn {
-			found = turn.Complete()
-		}
-	}
-	if !found {
+	turn, err := s.DesignTurn(ctx, in.Turn)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, 404, errors.New("되돌릴 턴이 없습니다")
+	}
+	if err != nil {
+		return nil, 500, err
+	}
+	if !turn.Complete() {
+		return nil, 404, errors.New("되돌릴 턴이 없습니다")
+	}
+	stopping, err := designStopping(ctx, s, []store.DesignTurn{turn})
+	if err != nil {
+		return nil, 500, err
+	}
+	if stopping[turn.RunID] {
+		return nil, 409, errors.New("실행이 끝난 뒤 되돌릴 수 있습니다")
 	}
 	files, err := assistantTurnFiles(c.project, in.Turn)
 	if os.IsNotExist(err) {

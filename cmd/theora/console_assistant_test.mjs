@@ -26,7 +26,7 @@ run(`
  const assistantBaseFetch=fetch,assistantUnexpected=[];let assistantSettingsReads=0;
  fetch=async(path,options={})=>{
   const url=new URL(path,location);
-  if(url.pathname==='/api/assistant'||url.pathname.startsWith('/api/design')||url.pathname.startsWith('/assistant/')||url.pathname.startsWith('/design/'))return assistantNetwork(url.pathname,options);
+  if(url.pathname==='/api/design/1'||url.pathname.startsWith('/api/design')||url.pathname.startsWith('/design/')||url.pathname.startsWith('/design/'))return assistantNetwork(url.pathname,options);
   if(options.method==='POST'){assistantUnexpected.push(url.pathname);throw new Error('unexpected assistant write '+url.pathname);}
   if(url.pathname==='/api/settings'){if(url.search)throw new Error('assistant requested profile refresh');assistantSettingsReads++;return assistantNetwork('/api/settings');}
   if(url.pathname==='/api/settings/models')throw new Error('assistant queried live models');
@@ -48,16 +48,16 @@ async function waitFor(check){
  while(!check()&&Date.now()<until){await flush();await new Promise(r=>setTimeout(r,10));}
  assert.ok(check(),'assistant interaction did not complete');
 }
-const shellReply=await fetch(new URL('/assistant',process.argv[2]));assert.equal(shellReply.status,200);
+const shellReply=await fetch(new URL('/design/1',process.argv[2]));assert.equal(shellReply.status,200);
 const shell=await shellReply.text(),shellDOM=document.createElement('main');
 shellDOM.innerHTML=shell.slice(shell.indexOf('<body>')+6,shell.indexOf('</body>'));
-for(const nav of ['#sidebar','#bottom-menu'])assert.equal(shellDOM.querySelector(nav+' a[href="/assistant"]').hidden,false,'enabled assistant nav hidden');
-await move('/assistant');
-assert.equal($('title').textContent,'비서');
+for(const nav of ['#sidebar','#bottom-tabs'])assert.equal(shellDOM.querySelector(nav+' a[href="/design"]').hidden,false,'enabled assistant nav hidden');
+await move('/design/1');
+assert.equal($('title').textContent,'대화');
 assert.ok($('design-text'));assert.ok($('design-attach'));assert.ok($('design-model'));
-assert.equal(document.querySelector('.design-list'),null);assert.equal(document.querySelector('.design-draft'),null);
-assert.equal($('design-new'),null);assert.equal(document.querySelector('[data-draft-tab]'),null);assert.equal(document.querySelector('[data-choice]'),null);
-assert.ok(calls.some(c=>c.path==='/api/assistant'));
+assert.ok(document.querySelector('.design-list'));assert.ok(document.querySelector('.design-draft'));
+assert.ok($('design-new'));assert.ok(document.querySelector('[data-draft-tab]'));assert.equal(document.querySelector('[data-choice]'),null);
+assert.ok(calls.some(c=>c.path==='/api/design/1'));
 const answerHeads=document.querySelectorAll('.assistant-answer-heading');
 assert.ok(answerHeads.length>=2);
 for(const head of answerHeads){assert.equal(head.textContent,'비서');assert.ok(head.querySelector('.assistant-photo'));assert.ok(head.querySelector('svg'));}
@@ -73,7 +73,7 @@ $('design-reasoning').value='0';$('design-reasoning').oninput();$('design-fast')
 await waitFor(()=>calls.filter(c=>c.path==='/design/model').length===3&&$('design-model').designModel.context_tokens===2345);
 const savedChoices=calls.filter(c=>c.path==='/design/model');
 assert.deepEqual(savedChoices.map(c=>[c.body.chat,c.body.model.model,c.body.model.effort,c.body.model.service_tier]),[[chat,'second','high',''],[chat,'second','low',''],[chat,'second','low','priority']]);
-const persisted=await (await fetch(new URL('/api/assistant',process.argv[2]))).json();
+const persisted=await (await fetch(new URL('/api/design/1',process.argv[2]))).json();
 assert.equal(persisted.chat.model.model,'second');assert.equal(persisted.chat.model.effort,'low');assert.equal(persisted.chat.model.service_tier,'priority');
 source.handlers.update({lastEventId:'1',data:JSON.stringify({chat,turn:streamTurn,run:streamRun,events:[{seq:1,request:1,attempt:1,kind:'reply',item:0,op:'begin',text:'실시간 <img src=x>'}]})});
 assert.equal(document.querySelector('.design-stream-text').textContent,'실시간 <img src=x>');assert.equal(document.querySelector('.design-stream-text img'),null);
@@ -135,7 +135,7 @@ assert.match(askCard(7).querySelector('code').textContent,/덮어쓰기/);assert
 assert.equal(askCard(8).querySelector('code').textContent,'고치기\nC:\\delete-lines.txt\n0 바이트\nold:\n<b>delete</b>\n  line\n\nnew:\n');assert.equal(askCard(8).querySelector('b'),null);
 // Only new assistant notes in this conversation refresh its history.
 const frame=(type,data)=>run(`events.handlers.${type}({data:${JSON.stringify(JSON.stringify(data))}})`);
-const readCount=()=>calls.filter(c=>c.path==='/api/assistant').length;
+const readCount=()=>calls.filter(c=>c.path==='/api/design/1').length;
 const beforeEvents=readCount();
 await frame('tables',{project:run('currentProject()'),tables:['events']});await flush();
 assert.equal(readCount(),beforeEvents,'unrelated events table reread assistant history');
@@ -143,7 +143,7 @@ const note={project:run('currentProject()'),goal:'theora-designer',task:'designe
 await frame('log',{...note,goal:'other'});await frame('log',{...note,runs:[{...note.runs[0],run:streamRun+1000}]});
 await frame('log',{...note,runs:[{...note.runs[0],events:[{...note.runs[0].events[0],seq:900000,label:'ordinary_note'}]}]});
 assert.equal(readCount(),beforeEvents,'foreign or ordinary notes reread assistant history');
-const external=await fetch(new URL('/assistant/decide',process.argv[2]),{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost:1234'},body:JSON.stringify({run:runID,seq:7,decision:'allow'})});assert.equal(external.status,200);
+const external=await fetch(new URL('/design/decide',process.argv[2]),{method:'POST',headers:{'Content-Type':'application/json',Origin:'http://localhost:1234'},body:JSON.stringify({run:runID,seq:7,decision:'allow'})});assert.equal(external.status,200);
 await Promise.all([frame('log',note),frame('log',note)]);await waitFor(()=>!askCard(7));
 assert.equal(readCount(),beforeEvents+1,'assistant decision note did not refresh the card');
 await frame('log',note);await flush();assert.equal(readCount(),beforeEvents+1,'duplicate note reread assistant history');
@@ -152,10 +152,10 @@ card.querySelector('[data-assistant-decision="always"]').click();
 await waitFor(()=>!askCard(1));
 for(const [seq,decision] of [[2,'deny'],[3,'allow'],[5,'allow'],[6,'deny'],[8,'allow']]) {
  askCard(seq).querySelector(`[data-assistant-decision="${decision}"]`).click();await waitFor(()=>!askCard(seq));
- assert.ok(calls.some(c=>c.path==='/assistant/decide'&&c.body.seq===seq&&c.body.decision===decision));
+ assert.ok(calls.some(c=>c.path==='/design/decide'&&c.body.seq===seq&&c.body.decision===decision));
 }
 assert.equal(document.querySelector('.assistant-ask'),null);
-assert.deepEqual(calls.find(c=>c.path==='/assistant/decide'),{path:'/assistant/decide',method:'POST',body:{run:runID,seq,decision:'always'}});
+assert.deepEqual(calls.find(c=>c.path==='/design/decide'),{path:'/design/decide',method:'POST',body:{run:runID,seq,decision:'always'}});
 assert.match($('content').textContent,/항상 허용/);
 // Undo confirmation lists the actual paths; cancel has no effects.
 let undo=document.querySelector('[data-assistant-undo]');assert.ok(undo);
@@ -166,7 +166,7 @@ let dialog=document.querySelector('.assistant-confirm');assert.equal(dialog.open
 dialog.querySelector('[data-assistant-confirm="dialog-cancel"]').click();await flush();assert.equal(calls.filter(c=>c.method==='POST').length,before);
 undo.click();dialog=document.querySelector('.assistant-confirm');dialog.querySelector('[data-assistant-confirm="dialog-confirm"]').click();
 await waitFor(()=>!document.querySelector('[data-assistant-undo]'));
-assert.deepEqual(calls.find(c=>c.path==='/assistant/undo'),{path:'/assistant/undo',method:'POST',body:{turn}});
+assert.deepEqual(calls.find(c=>c.path==='/design/undo'),{path:'/design/undo',method:'POST',body:{turn}});
 assert.match($('content').textContent,/되돌림:.*restored.txt/);assert.match($('content').textContent,/뒤에 바뀌어 건너뜀:.*changed.txt/);
 // The ordinary composer sends to the existing chat, with no design choices.
 const file=new Blob(['attached text'],{type:'text/plain'});file.name='note.txt';
@@ -174,13 +174,13 @@ $('design-file-input').onchange({target:{files:[file],value:''}});
 await waitFor(()=>$('design-files').textContent.includes('note.txt'));
 const input=$('design-text');input.value='등록';input.oninput();$('design-send').click();
 await waitFor(()=>calls.some(c=>c.path==='/design/send'));
-const send=calls.find(c=>c.path==='/design/send');assert.equal(send.body.text,'등록');assert.equal(send.body.accepts_choices,false);assert.ok(send.body.chat>0);assert.equal(send.body.mode,'queue');assert.deepEqual(send.body.attachments,[{name:'note.txt',mime:'text/plain',data:btoa('attached text')}]);
+const send=calls.find(c=>c.path==='/design/send');assert.equal(send.body.text,'등록');assert.equal(send.body.accepts_choices,true);assert.ok(send.body.chat>0);assert.equal(send.body.mode,'queue');assert.deepEqual(send.body.attachments,[{name:'note.txt',mime:'text/plain',data:btoa('attached text')}]);
 await waitFor(()=>document.querySelector('[data-queue-action="cancel"]'));
 assert.match($('content').textContent,/등록/);
 await waitFor(()=>!$('design-stop').disabled);
 $('design-stop').click();await waitFor(()=>calls.some(c=>c.path==='/design/stop'));
 assert.deepEqual(calls.find(c=>c.path==='/design/stop').body,{chat,turn:streamTurn});
-assert.equal(run('location.pathname'),'/assistant');
+assert.equal(run('location.pathname'),'/design/1');
 assert.equal(run('assistantUnexpected.length'),0,'assistant control reached the generic write dispatcher');
 console.log('PASS assistant DOM: actual design/controller/views, enabled nav, stream, attachment/queue/stop, run/MCP/file approval inputs and escape, scoped note refresh and dedup, allow/deny/always POST/result, blocked text, undo confirmation/cancel/POST/result');
 
@@ -198,6 +198,6 @@ const newSend=calls.filter(c=>c.path==='/design/send').at(-1);
 assert.equal(newSend.body.chat,0);assert.equal(newSend.body.model.model,'second');
 await waitFor(()=>run('location.pathname').startsWith('/design/'));
 assert.equal(calls.filter(c=>c.path==='/design/model').length,savesBeforeNew,'unsaved room issued a room-model POST');
-await move('/assistant');
+await move('/design/1');
 assert.equal($('design-model').value,'codex:second');assert.equal($('design-model').designModel.effort,'low');assert.equal($('design-fast').getAttribute('aria-pressed'),'true');
 console.log('PASS room model: reviewer-first new room, no Default, immediate serialized model/effort/Fast saves, first-send snapshot and persisted assistant selection on re-entry');

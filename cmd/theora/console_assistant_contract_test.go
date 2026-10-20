@@ -14,7 +14,6 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"testing"
 	"time"
 )
@@ -22,13 +21,9 @@ import (
 func caseConsoleAssistantAPI(t *testing.T) {
 	t.Run("profile", checkAssistantNameNav)
 	dir, s, _, h := assistantConsole(t)
-	initial := designRead(t, h, "/api/assistant")
 	at := time.Now()
 	chat, turn, run := assistantConsoleAsk(t, s, at)
-	data := designRead(t, h, "/api/assistant")
-	if initial["chat"].(map[string]any)["id"] != float64(chat) {
-		t.Fatal("assistant chat changed")
-	}
+	data := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
 	if data["chat"].(map[string]any)["id"] != float64(chat) {
 		t.Fatal(data)
 	}
@@ -38,29 +33,22 @@ func caseConsoleAssistantAPI(t *testing.T) {
 		t.Fatal(row)
 	}
 	assistantFiles(t, dir, turn)
-	if _, ok := row["undo"]; ok {
+	if len(row["undo"].([]any)) != 0 {
 		t.Fatal("active undo offered")
 	}
 	assistantFinished(t, s, turn, run)
-	row = designRead(t, h, "/api/assistant")["turns"].([]any)[0].(map[string]any)
+	row = designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["turns"].([]any)[0].(map[string]any)
 	if row["answer"] != "파일을 고쳤습니다\n\n"+store.DesignSteeredText || len(row["undo"].([]any)) != 2 || row["asks"].([]any)[0].(map[string]any)["status"] != "expired" {
 		t.Fatal(row)
 	}
-	for _, path := range []string{"/assistant", "/design"} {
+	for _, path := range []string{"/assistant", "/api/assistant", "/settings/assistant"} {
 		out := httptest.NewRecorder()
 		h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234"+path, nil))
-		if out.Code != 200 || !strings.Contains(out.Body.String(), `href="/assistant" data-assistant>`) {
-			t.Fatal(out.Code, "missing enabled nav")
+		code := 404
+		if path == "/settings/assistant" {
+			code = 405
 		}
-	}
-	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), false, "", "", nil, 0, nil))
-	out := httptest.NewRecorder()
-	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/assistant", nil))
-	designStatus(t, out, 409, "콘솔 설정에서 비서를 켜세요")
-	out = httptest.NewRecorder()
-	h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/assistant", nil))
-	if strings.Contains(out.Body.String(), `href="/assistant"`) {
-		t.Fatal("disabled nav remains in document")
+		designStatus(t, out, code, "")
 	}
 }
 
@@ -100,11 +88,11 @@ func caseConsoleAssistantDecide(t *testing.T) {
 				assistantFinished(t, s, turn, run)
 				choice, want = "always", 410
 			case "save error":
-				designOK(t, config.SaveAssistantSettings(path, false, "", "", nil, 0, nil))
+				designOK(t, os.WriteFile(path, []byte(`{`), 0600))
 				choice = "always"
 			}
 			body := fmt.Sprintf(`{"run":%d,"seq":1,"decision":%q}`, run, choice)
-			out := consolePost(h, "/assistant/decide", body)
+			out := consolePost(h, "/design/decide", body)
 			designStatus(t, out, want, "")
 			if decision == "save error" {
 				designStatus(t, out, 200, "허용했지만 규칙 저장 실패")
@@ -113,7 +101,7 @@ func caseConsoleAssistantDecide(t *testing.T) {
 			if decision == "always" {
 				assistantSavedRule(t, path)
 				saved := mcpBytes(t, path)
-				designStatus(t, consolePost(h, "/assistant/decide", body), 409, "")
+				designStatus(t, consolePost(h, "/design/decide", body), 409, "")
 				if !bytes.Equal(saved, mcpBytes(t, path)) {
 					t.Fatal("duplicate saved rule")
 				}
@@ -131,13 +119,14 @@ func caseConsoleAssistantDecide(t *testing.T) {
 }
 
 func caseConsoleAssistantUndo(t *testing.T) {
+	t.Run("stop cleanup", checkAssistantUndoStopping)
 	dir, s, _, h := assistantConsole(t)
 	_, turn, run := assistantConsoleAsk(t, s, time.Now())
 	files := assistantFiles(t, dir, turn)
 	body := fmt.Sprintf(`{"turn":%d}`, turn)
-	designStatus(t, consolePost(h, "/assistant/undo", body), 404, "")
+	designStatus(t, consolePost(h, "/design/undo", body), 404, "")
 	assistantFinished(t, s, turn, run)
-	out := consolePost(h, "/assistant/undo", body)
+	out := consolePost(h, "/design/undo", body)
 	designStatus(t, out, 200, "")
 	var result struct{ Restored, Skipped []string }
 	designOK(t, json.Unmarshal(out.Body.Bytes(), &result))
@@ -147,19 +136,26 @@ func caseConsoleAssistantUndo(t *testing.T) {
 	if string(mcpBytes(t, files[0])) != "before" || string(mcpBytes(t, files[1])) != "later" {
 		t.Fatal("undo changed later content")
 	}
-	designStatus(t, consolePost(h, "/assistant/undo", body), 404, "")
+	designStatus(t, consolePost(h, "/design/undo", body), 404, "")
 }
 
 func assistantConsole(t *testing.T) (string, *store.Store, *consoleControl, http.Handler) {
 	dir, s, c, h := writeConsole(t)
-	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), true, "", "sandbox", nil, 0.8, nil))
+	designOK(t, config.SaveAssistantSettings(filepath.Join(dir, ".theora", "config", "theora.json"), "", "sandbox", nil, 0.8, nil))
 	return dir, s, c, h
 }
 
 func assistantConsoleAsk(t *testing.T, s *store.Store, at time.Time) (int64, int64, int64) {
 	ctx := context.Background()
-	chat, err := s.AssistantChat(ctx, at)
+	chats, err := s.DesignChats(ctx)
 	designOK(t, err)
+	var chat int64
+	if len(chats) == 0 {
+		chat, err = s.AddDesignChat(ctx, "sandbox", nil, at)
+		designOK(t, err)
+	} else {
+		chat = chats[0].ID
+	}
 	turn, err := s.AcceptDesignTurn(ctx, chat, store.DesignTurnInput{Text: "파일을 고쳐 줘"}, at)
 	designOK(t, err)
 	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: at})
@@ -234,4 +230,21 @@ func assistantSavedRule(t *testing.T, path string) {
 	if count != 1 {
 		t.Fatal(cfg.Assistant.Rules)
 	}
+}
+
+func checkAssistantUndoStopping(t *testing.T) {
+	dir, s, c, h := assistantConsole(t)
+	c.wakeSettings = func(string) {}
+	chat, turn, run := assistantConsoleAsk(t, s, time.Now())
+	assistantFiles(t, dir, turn)
+	body := fmt.Sprintf("{\"turn\":%d}", turn)
+	designStatus(t, consolePost(h, "/design/stop", fmt.Sprintf("{\"chat\":%d,\"turn\":%d}", chat, turn)), 200, "")
+	detail := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))
+	row := detail["turns"].([]any)[0].(map[string]any)
+	if len(row["undo"].([]any)) != 0 {
+		t.Fatal("undo offered during stop cleanup", row)
+	}
+	designStatus(t, consolePost(h, "/design/undo", body), 409, "")
+	designOK(t, s.FinishRun(context.Background(), run, "failed", "interrupted", "", store.Usage{}, time.Now()))
+	designStatus(t, consolePost(h, "/design/undo", body), 200, "")
 }

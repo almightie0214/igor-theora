@@ -43,8 +43,12 @@ func TestConsoleAccounts(t *testing.T) {
 	t.Run("ConsoleProviderDisconnectAccount", caseConsoleProviderDisconnectAccount)
 }
 
-func TestConsoleAssistant(t *testing.T) {
+func TestConsoleChat(t *testing.T) {
 	t.Run("ConsoleAssistantAPI", caseConsoleAssistantAPI)
+	t.Run("ChatActions", caseConsoleChatActions)
+	t.Run("ChatDOM", func(t *testing.T) {
+		runConsoleBrowser(t, consoleModuleDir(t, "console_chat_test.mjs", "rows_dom.mjs"), "console_chat_test.mjs")
+	})
 	t.Run("ConsoleAssistantDecide", caseConsoleAssistantDecide)
 	t.Run("ConsoleAssistantUndo", caseConsoleAssistantUndo)
 	t.Run("ConsoleAssistantDOM", caseConsoleAssistantDOM)

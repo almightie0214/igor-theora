@@ -1,0 +1,54 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {test} from 'node:test';
+import {root} from './rows_dom.mjs';
+const read=name=>readFile(new URL('console/'+name,import.meta.url),'utf8');
+const url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
+const graph=url(await read('graph.js')),table=url(await read('table.js'));
+const views=url((await read('views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
+const V=await import(views);
+const D=await import(url((await read('design.js')).replace("'/static/views.js'",JSON.stringify(views))));
+const proto=Object.getPrototypeOf(document.createElement('div'));
+proto.showModal=function(){this.open=true;};proto.hidePopover=function(){this.open=false;};
+proto.close=function(){this.open=false;this.fire('close');};
+document.body=root;
+const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
+const detail={chat:{id:7,title:'한 대화',kind:'telegram',mode:'sandbox',folders:['/notes']},turns:[{id:1,text:'hello',answer:'안녕',delivery:'done'}],drafts:[{id:'one',title:'첫 초안',revision:1,goal_id:'',body:{design:'첫 본문',tasks:[]}},{id:'two',title:'둘째 초안',revision:3,goal_id:'',body:{design:'둘째 본문',tasks:[]}}]};
+const profile={name:'나래',mode:'sandbox',folders:[],rules:[],detect_threshold:0.65};
+const config={assistant:profile,roles:{reviewer:[{provider:'codex',model:'gpt-6.1-sol',effort:'high'}]},models:{},models_shown:[]};
+const calls=[],navigation=[];let reply={status:200};
+let api;const draw=()=>api.draw(root,7,'stopped',()=>true);
+api=D.create(async path=>path==='/api/design'?{chats:[detail.chat]}:path==='/api/settings'?config:structuredClone(detail),async(path,body)=>{calls.push({path,body});return reply;},async path=>navigation.push(path),error=>assert.fail(error.message),draw,()=>{});
+
+test('unified chat list, profile, draft selection and four menu actions',async()=>{
+ await draw();await flush();
+ assert.match(root.querySelector('.design-list').textContent,/Telegram/);
+ assert.match(root.querySelector('.design-heading').textContent,/나래/);
+ assert.deepEqual(root.querySelectorAll('[data-chat-action]').map(n=>n.textContent),['설정','압축','초기화','삭제']);
+ assert.match(root.querySelector('.design-draft-body').textContent,/첫 본문/);
+ root.querySelector('[data-draft-id="two"]').onclick();await flush();
+ assert.match(root.querySelector('.design-draft-body').textContent,/둘째 본문/);
+ assert.match(root.querySelector('.design-draft-heading').textContent,/r3/);
+ const action=name=>root.querySelector(`[data-chat-action="${name}"]`).onclick();
+ const confirm=()=>root.querySelector('[data-chat-dialog="dialog-confirm"]');
+ const cancel=()=>root.querySelector('[data-chat-dialog="dialog-cancel"]');
+ action('scope');document.getElementById('chat-mode').value='unrestricted';document.getElementById('chat-folders').value='/first\n/second';
+ reply={status:400,error:'invalid folder'};await confirm().onclick();
+ assert.match(root.querySelector('dialog').querySelector('.error-text').textContent,/invalid folder/);
+ assert.equal(document.getElementById('chat-folders').value,'/first\n/second');
+ reply={status:200};await confirm().onclick();
+ assert.deepEqual(calls.at(-1),{path:'/design/scope',body:{chat:7,mode:'unrestricted',folders:['/first','/second']}});
+ action('compact');await flush();assert.equal(calls.at(-1).path,'/design/compact');
+ action('reset');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/reset');
+ const before=calls.length;action('delete');cancel().onclick();assert.equal(calls.length,before);
+ action('delete');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/delete');assert.deepEqual(navigation,['/design']);
+});
+
+test('settings tab exposes shared conversation profile and new-chat scope',()=>{
+ const section=document.createElement('div');section.innerHTML=V.settings({...config,accounts:[],telegram:{},retro:{}},'chat');
+ assert.equal(section.querySelector('a[href="/settings/chat"]').textContent,'대화');
+ assert.equal(section.querySelector('#assistant-settings h2').textContent,'대화');
+ assert.match(section.textContent,/프로필.*새 대화 기본 범위.*외부 글 경계.*허락 규칙/s);
+ assert.ok(section.querySelector('#assistant-name'));assert.ok(section.querySelector('#assistant-mode'));
+ assert.equal(section.querySelector('[data-action="assistant-toggle"]'),null);
+});

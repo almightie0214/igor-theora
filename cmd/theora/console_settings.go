@@ -80,21 +80,21 @@ func consoleSettings(project string) (consoleRow, error) {
 			telegram["error"] = "알림 파일 형식 오류"
 		}
 	}
-	var assistant any
-	if cfg.Assistant != nil {
-		avatar := ""
-		info, err := os.Stat(filepath.Join(project, ".theora", "data", "assistant-avatar"))
-		if err != nil && !os.IsNotExist(err) {
-			return nil, err
-		}
-		if err == nil {
-			avatar = strconv.FormatInt(info.ModTime().UnixNano(), 10)
-		}
-		assistant = struct {
-			*config.Assistant
-			Avatar string `json:"avatar"`
-		}{cfg.Assistant, avatar}
+	if cfg.Assistant == nil {
+		cfg.Assistant = config.DefaultAssistant()
 	}
+	avatar := ""
+	info, err := os.Stat(filepath.Join(project, ".theora", "data", "assistant-avatar"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err == nil {
+		avatar = strconv.FormatInt(info.ModTime().UnixNano(), 10)
+	}
+	assistant := struct {
+		*config.Assistant
+		Avatar string `json:"avatar"`
+	}{cfg.Assistant, avatar}
 	return consoleRow{"assistant": assistant, "retro": cfg.Retro, "retro_configured": cfg.Roles.Retro.Provider != "", "limits": consoleRow{"max_parallel_tasks": cfg.Limits.MaxParallelTasks}, "roles": roleLists, "roles_inherited": consoleRolesInherited(data), "revision": hex.EncodeToString(digest[:]), "accounts": accounts, "login_error": nil, "models": choices, "models_shown": cfg.Models.Shown, "telegram": telegram, "credits": consoleCredits(filepath.Dir(path), accounts), "judge": consoleRow{"key": readJudgeKey(project) != "", "enabled": judgeEnabled(project), "url": judgeConsoleHome}}, nil
 }
 

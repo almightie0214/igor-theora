@@ -235,14 +235,14 @@ func checkAssistantSave(t *testing.T) {
 	after := func(old, next *Assistant) error {
 		calls++
 		if old != nil || !reflect.DeepEqual(next.Rules, DefaultAssistant().Rules) || next.Mode != "sandbox" || next.DetectThreshold != 0.8 || !reflect.DeepEqual(next.Folders, []string{folder}) {
-			return fmt.Errorf("unexpected enable callback: %#v -> %#v", old, next)
+			return fmt.Errorf("unexpected initial save callback: %#v -> %#v", old, next)
 		}
 		if !reflect.DeepEqual(loadAssistant(t, path), next) {
 			return fmt.Errorf("callback preceded publication")
 		}
 		return nil
 	}
-	if err := SaveAssistantSettings(path, true, "", "sandbox", []string{folder}, 0.8, after); err != nil {
+	if err := SaveAssistantSettings(path, "", "sandbox", []string{folder}, 0.8, after); err != nil {
 		t.Fatal(err)
 	}
 	if calls != 1 || strings.Contains(string(assistantData(t, path)), `"name"`) {
@@ -250,10 +250,10 @@ func checkAssistantSave(t *testing.T) {
 	}
 	checkAssistantFields(t, original, assistantData(t, path))
 	testAssistantSavedRules(t, path, original)
-	if err := SaveAssistantSettings(path, false, "", "", nil, 0, func(old, next *Assistant) error {
+	if err := SaveAssistantSettings(path, "", "sandbox", nil, 0.65, func(old, next *Assistant) error {
 		calls++
-		if old == nil || old.Mode != "unrestricted" || next != nil {
-			return fmt.Errorf("unexpected disable callback: %#v -> %#v", old, next)
+		if old == nil || old.Mode != "unrestricted" || next == nil || next.Mode != "sandbox" {
+			return fmt.Errorf("unexpected defaults save callback: %#v -> %#v", old, next)
 		}
 		return nil
 	}); err != nil {
@@ -261,8 +261,8 @@ func checkAssistantSave(t *testing.T) {
 	}
 	data := assistantData(t, path)
 	checkAssistantFields(t, original, data)
-	if calls != 2 || loadAssistant(t, path) != nil || strings.Contains(string(data), `"assistant"`) {
-		t.Fatalf("disable retained key or callback count: %s, %d", data, calls)
+	if calls != 2 || loadAssistant(t, path) == nil || !strings.Contains(string(data), `"assistant"`) {
+		t.Fatalf("save lost key or callback count: %s, %d", data, calls)
 	}
 }
 
@@ -277,7 +277,7 @@ func testAssistantSavedRules(t *testing.T, path string, original []byte) {
 	if a := loadAssistant(t, path); len(a.Rules) != 3 || !reflect.DeepEqual(a.Rules[2], rule) {
 		t.Fatalf("duplicate rule or wrong target: %#v", a)
 	}
-	if err := SaveAssistantSettings(path, true, "  나래  ", "unrestricted", nil, 1, nil); err != nil {
+	if err := SaveAssistantSettings(path, "  나래  ", "unrestricted", nil, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	if a := loadAssistant(t, path); len(a.Rules) != 3 || a.Name != "나래" || a.Mode != "unrestricted" || a.DetectThreshold != 1 || len(a.Folders) != 0 || strings.Contains(string(assistantData(t, path)), "  나래  ") {
