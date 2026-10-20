@@ -21,7 +21,7 @@ func (e *Engine) stopTasks(ctx context.Context) error {
 		return err
 	}
 	for _, j := range e.active {
-		if j.task.Compare != "" || j.userStop {
+		if j.userStop {
 			continue
 		}
 		state, err := e.deps.Store.TaskExecution(ctx, ref(j.task))
@@ -44,7 +44,7 @@ func (e *Engine) stopTasks(ctx context.Context) error {
 // user's durable deselection must not leave that Task running indefinitely.
 func (e *Engine) stopContinued(ctx context.Context) error {
 	for key, a := range e.continued {
-		if e.active[key] != nil || a.task.Compare != "" {
+		if e.active[key] != nil {
 			continue
 		}
 		task, err := e.deps.Store.Task(ctx, ref(a.task))

@@ -128,10 +128,9 @@ func (s *Store) resetExecution(ctx context.Context, activate bool) (generation i
 	return generation, nil
 }
 
-// A comparison stop normally drains running arms, including after a child
-// replacement. Only a manual cold start pauses them, so the engine's running
-// continuation exception cannot dispatch them until a comparison-only start.
-// Keep the attempt, runs, events and worktree for the existing paused entry.
+// A manual cold start pauses running arms before the child exists, so they are
+// never admitted until a comparison-only start. Keep the attempt, runs, events
+// and worktree for the existing paused entry.
 func pauseColdComparisons(ctx context.Context, tx *sql.Tx) error {
 	rows, err := tx.QueryContext(ctx, "SELECT "+taskColumns+" FROM tasks WHERE compare<>'' AND status='running'")
 	if err != nil {

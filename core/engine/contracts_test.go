@@ -283,6 +283,7 @@ func TestComparison(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"CompareAttemptPinsBaseAndModel", caseCompareAttemptPinsBaseAndModel},
 		{"CompareMetadataRejected", caseCompareMetadataRejected},
+		{"CompareStopPausesRunningArms", caseCompareStopPausesRunningArms},
 	})
 }
 

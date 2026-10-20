@@ -805,7 +805,7 @@ export function compareList(data) {
 }
 export function compareReport(data,goalPending=null) {
  const pending=goalPending?.goal===data.goal?goalPending.action:'', start=pending?pending==='goal-start':data.stopped;
- const control=actionButton(pending?(start?'시작 중…':'종료 중…'):(start?'시작':'종료'),'goal-'+(start?'start':'stop'),`data-goal="${esc(data.goal)}" ${pending?'disabled aria-busy="true"':''}`);
+ const control=actionButton(pending?(start?'시작 중…':'일시정지 중…'):(start?'시작':'일시정지'),'goal-'+(start?'start':'stop'),`data-goal="${esc(data.goal)}" ${pending?'disabled aria-busy="true"':''}`);
  const head=`<div class="detail-context">비교 · ${esc(goalLabel({seq:data.goal_seq,id:data.goal}))}</div><h2 data-user>${esc(data.id)}</h2><div class="row detail-state">${compareArms(data.arms)}<span class="chip">쌍 ${data.pairs_total}</span>${compareProgress(data.tasks)}<small>${timeTag(data.created_at)}</small><a class="btn" href="/api/compare/report/${esc(data.id)}" target="_blank" rel="noopener noreferrer">JSON</a>${control}</div>`;
  const summary=data.summary.map(s=>`<tr>${[s.arm,s.n,s.passed,s.n?`${s.r1_passed}/${s.n} (${compareNumber(s.r1_pass_rate*100)}%)`:'–',compareNumber(s.rounds_mean),s.implement_uncached,s.implement_output,s.wall_mean_min==null?'–':compareNumber(s.wall_mean_min)+'m',s.findings].map((x,i)=>`<td${i===0?' data-user':''}>${esc(x)}</td>`).join('')}</tr>`).join('');
  const columns=['arm','시도','passed','r1 PASS','라운드 평균','impl uncached','impl output','wall 평균','findings'];

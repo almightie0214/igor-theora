@@ -119,7 +119,7 @@ func (e *Engine) startCandidates(ctx context.Context, ready, candidates []graph.
 			if !selected {
 				continue
 			}
-			// Admission belongs to the entire pair. A later comparison stop drains
+			// Admission belongs to the entire pair. A later comparison stop pauses
 			// these arms and holds later groups, rather than splitting this group.
 			start = e.startAdmitted
 		}

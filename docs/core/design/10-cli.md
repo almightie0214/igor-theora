@@ -20,7 +20,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 | `theora run [--start]` | foreground 감독 부모. 냉기동은 선택·자동시작을 비우고 대기, `--start`는 초기화 뒤 프로젝트 전체 시작 (§15) |
 | `theora start [<goal>[/<task>]]` | 요청 시점 프로젝트 전체/Goal/Task와 필요한 미완료 선행 선택 (§4) |
 | `theora stop [<goal>[/<task>]]` | 명시 범위만 선택 해제·즉시 중단 요청. 프로젝트 전체는 자동시작도 OFF (§4) |
-| `theora goal start <goal>`, `theora goal stop <goal>` | 일반 Goal은 위 명령의 Goal 범위. 비교 Goal은 전용 시작/종료로, 종료 전 시작한 작업은 끝까지 (§4) |
+| `theora goal start <goal>`, `theora goal stop <goal>` | 일반 Goal은 위 명령의 Goal 범위. 비교 Goal은 전용 시작/종료로, 종료는 실행 중 arm을 paused로 (§4) |
 | `theora status [goal] [--all]` | 실행 의도·엔진 상태·Goal/Task 표·MAESTRO (§10.5) |
 | `theora log <goal>/<task> [--attempt n] [--run <id>] [--raw]` | 시간순 events. run id는 `runs.id` 정수, 각 run 머리는 id와 표시 라벨(§4). `--raw`는 저장 JSON 원문 (§10.6) |
 | `theora events compact [--project <path>]` | model_request를 run 단위로 검증·참조 형식 변환 후 VACUUM (§10.6) |

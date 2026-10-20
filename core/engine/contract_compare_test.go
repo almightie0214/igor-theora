@@ -62,6 +62,52 @@ func caseCompareMetadataRejected(t *testing.T) {
 	}
 }
 
+// A comparison stop pauses running arms like any Task stop; a later start
+// continues the same attempt and the paused Goal can be closed meanwhile.
+func caseCompareStopPausesRunningArms(t *testing.T) {
+	t.Parallel()
+	f := newCompareFixture(t, "t1")
+	activateExecution(t, f)
+	entered := make(chan struct{})
+	f.provider.set("t1/arm-a", func(ctx context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			close(entered)
+			<-ctx.Done()
+			return codex.Response{}, ctx.Err()
+		}
+		return writeSubmit("t1.txt", "arm answer\n"), nil
+	})
+	setCompareStopped(t, f, true)
+	setCompareStopped(t, f, false)
+	f.tick()
+	awaitSignal(t, f.waitCtx, entered)
+	j := f.e.active[taskKey{f.goalID, "t1"}]
+	setCompareStopped(t, f, true)
+	f.tick()
+	awaitAttempt(f, j)
+	f.until(func() bool { return f.task("t1").Status == graph.Paused })
+	before := len(f.runs("t1"))
+	f.tick()
+	if f.task("t1").Status != graph.Paused || len(f.runs("t1")) != before {
+		t.Fatal("stopped comparison kept running", f.task("t1"), f.runs("t1"))
+	}
+	if _, err := f.db.CloseGoal(f.ctx, f.goalID, "paused", "human"); err != nil {
+		t.Fatal("paused comparison refused close", err)
+	}
+	executionSQL(t, f, "UPDATE tasks SET status='paused',blocked_reason=NULL WHERE goal_id=? AND id='t1'", f.goalID)
+	setCompareStopped(t, f, false)
+	f.done()
+	if task := f.task("t1"); task.Status != graph.Done || task.Attempt != 1 || len(runsAt(f.runs("t1"), "prepare")) != 1 {
+		t.Fatal("start did not continue the paused attempt", task, f.runs("t1"))
+	}
+}
+
+func setCompareStopped(t *testing.T, f *fixture, stopped bool) {
+	if _, err := f.db.SetGoalStopped(f.ctx, f.goalID, stopped); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func newCompareFixture(t *testing.T, ids ...string) *fixture {
 	f := newFixture(t, nil, nil)
 	f.goalID = "theora-compare-x"
