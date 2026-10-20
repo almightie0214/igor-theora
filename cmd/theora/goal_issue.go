@@ -19,6 +19,7 @@ import (
 type issueHosting interface {
 	CreateIssue(context.Context, string, string) (int, string, []gitops.CommandResult, error)
 	CloseIssue(context.Context, int, string) ([]gitops.CommandResult, error)
+	EditIssue(context.Context, int, string) ([]gitops.CommandResult, error)
 }
 
 type goalIssues struct {
@@ -192,34 +193,23 @@ func goalIssueCommand(ctx context.Context, s *store.Store, a arguments, project 
 	if err != nil {
 		return 1, err
 	}
-	if goal.Issue != 0 {
-		_, err = fmt.Fprintln(out, goal.Issue)
-		return resultCode(err), err
-	}
-	tasks, err := issueOpenTasks(ctx, s, id)
+	tasks, err := s.Tasks(ctx, id)
 	if err != nil {
 		return 1, err
 	}
-	service := issueService(project, a.issues)
-	n, warning, err := service.create(ctx, goal, tasks)
-	if err != nil {
-		if n != 0 {
-			err = errors.Join(err, service.close(ctx, id, n, stderr))
+	if goal.Issue == 0 {
+		tasks, err = issueOpenTasks(ctx, s, id)
+		if err != nil {
+			return 1, err
 		}
+	}
+	service := issueService(project, a.issues)
+	n, warning, err := service.sync(ctx, s, goal, tasks, stderr)
+	if err != nil {
 		return 1, err
 	}
 	if n != 0 {
-		written, setErr := s.SetGoalIssueIfMissing(ctx, id, n)
-		err = errors.Join(err, setErr)
-		if !written || err != nil {
-			err = errors.Join(err, service.close(ctx, id, n, stderr))
-		}
-		if err == nil {
-			connectProjectWake(project, a.wakeAt)
-			current, readErr := s.Goal(ctx, id)
-			err = readErr
-			n = current.Issue
-		}
+		connectProjectWake(project, a.wakeAt)
 	}
 	if warning != "" {
 		_, writeErr := fmt.Fprintf(stderr, "WARN Goal %s issue: %s\n", id, warning)
@@ -229,4 +219,70 @@ func goalIssueCommand(ctx context.Context, s *store.Store, a arguments, project 
 		_, err = fmt.Fprintln(out, n)
 	}
 	return resultCode(err), err
+}
+
+// sync changes only the issue copy; the Goal transaction is already committed.
+func (g *goalIssues) sync(ctx context.Context, s *store.Store, goal graph.Goal, tasks []graph.Task, stderr io.Writer) (int, string, error) {
+	if goal.Issue != 0 {
+		return goal.Issue, "", g.edit(ctx, goal, tasks)
+	}
+	n, warning, err := g.create(ctx, goal, tasks)
+	if err != nil {
+		if n != 0 {
+			err = errors.Join(err, g.close(ctx, goal.ID, n, stderr))
+		}
+		return 0, warning, err
+	}
+	if n == 0 {
+		return 0, warning, nil
+	}
+	written, err := s.SetGoalIssueIfMissing(ctx, goal.ID, n)
+	if !written || err != nil {
+		err = errors.Join(err, g.close(ctx, goal.ID, n, stderr))
+	}
+	if err != nil {
+		return 0, warning, err
+	}
+	current, err := s.Goal(ctx, goal.ID)
+	return current.Issue, warning, err
+}
+
+func (g *goalIssues) edit(ctx context.Context, goal graph.Goal, tasks []graph.Task) (err error) {
+	host, err := g.hosting(ctx)
+	if err != nil || host == nil {
+		return err
+	}
+	file, err := os.CreateTemp("", "theora-issue-*.md")
+	if err != nil {
+		return err
+	}
+	defer func() { err = errors.Join(err, os.Remove(file.Name())) }()
+	_, err = io.WriteString(file, issueCard(goal, tasks))
+	err = errors.Join(err, file.Close())
+	if err != nil {
+		return err
+	}
+	_, err = host.EditIssue(ctx, goal.Issue, file.Name())
+	return err
+}
+
+func syncGoalIssue(ctx context.Context, project string, issues *goalIssues, s *store.Store, card []byte) (string, error) {
+	parsed, _, _, err := graph.ParseGoalSpec(card)
+	if err != nil {
+		return "", err
+	}
+	goal, err := s.Goal(ctx, parsed.ID)
+	if err != nil {
+		return "", err
+	}
+	tasks, err := s.Tasks(ctx, goal.ID)
+	if err != nil {
+		return "", err
+	}
+	var output strings.Builder
+	_, warning, err := issueService(project, issues).sync(ctx, s, goal, tasks, &output)
+	if output.Len() != 0 {
+		err = errors.Join(err, errors.New(strings.TrimSpace(output.String())))
+	}
+	return warning, err
 }

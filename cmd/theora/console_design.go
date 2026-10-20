@@ -200,8 +200,6 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 		return nil, 409, errors.New("설계자가 답하는 중입니다. 답이 끝난 뒤 다시 확인하세요")
 	case errors.Is(err, store.ErrDesignProposalAbsent):
 		return nil, 409, errors.New("최신 답에 확인할 제안이 없습니다. 새 제안을 요청하세요")
-	case errors.Is(err, store.ErrDesignConfirmation):
-		return nil, 409, errors.New("제안의 확인 문구와 일치하지 않습니다. id와 revision을 확인하세요")
 	case errors.Is(err, store.ErrDesignDraftChanged):
 		c, _, readErr := s.DesignChat(ctx, chat)
 		if readErr != nil {
@@ -211,17 +209,6 @@ func designWriteError(ctx context.Context, s *store.Store, chat int64, err error
 	default:
 		return nil, 500, err
 	}
-}
-
-func designMessageConfirmation(ctx context.Context, s *store.Store, input designInput) (bool, error) {
-	if input.Mode != "" && input.Mode != "send" || !designConfirmationInput(input.Text) {
-		return false, nil
-	}
-	if input.Chat == 0 {
-		return true, nil
-	}
-	chat, _, err := s.DesignChat(ctx, input.Chat)
-	return chat.Kind != "assistant", err
 }
 
 // Admission and cleanup of old UI registration markers share the instance lock.
@@ -236,20 +223,6 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	}
 	prior, err := s.FindDesignRequest(ctx, input.Chat, 0, nil, turnInput)
 	if !errors.Is(err, sql.ErrNoRows) {
-		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
-	}
-	confirmation, err := designMessageConfirmation(ctx, s, input)
-	if err != nil {
-		return designWriteError(ctx, s, input.Chat, err)
-	}
-	if confirmation {
-		if input.RequestID == "" || input.Chat == 0 {
-			return c.designDecision(ctx, s, input.Chat, turnInput)
-		}
-		if _, err := c.beginDesignDecision(ctx, s, input.Chat, turnInput); err != nil {
-			return designWriteError(ctx, s, input.Chat, err)
-		}
-		prior, err = s.FindDesignRequest(ctx, input.Chat, 0, nil, turnInput)
 		return c.designDeliveryResult(ctx, s, input.Chat, prior, err)
 	}
 	model, code, err := c.designInputModel(ctx, input.Model, s, input.Chat)

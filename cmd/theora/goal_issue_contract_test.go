@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -86,10 +87,58 @@ func testIssues() *goalIssues { return &goalIssues{host: &issueHost{}, wait: (&p
 
 type issueHost struct {
 	calls      int
+	edits      int
+	editFails  bool
 	failures   int
 	bodies     []string
 	closed     []int
 	onCreate   func()
 	closeFails bool
 	onClose    func(context.Context) error
+}
+
+func (h *issueHost) EditIssue(_ context.Context, n int, file string) ([]gitops.CommandResult, error) {
+	h.edits++
+	data, err := os.ReadFile(file)
+	if err != nil {
+		return nil, err
+	}
+	h.bodies = append(h.bodies, string(data))
+	if h.editFails {
+		return nil, errors.New("edit failed")
+	}
+	return nil, nil
+}
+
+func TestGoalIssueSync(t *testing.T) {
+	dir, s, service, host, _ := issueSetup(t)
+	code, _, stderr := issueExecute(dir, service, "goal", "add", "goal.json")
+	if code != 0 {
+		t.Fatal(code, stderr)
+	}
+	changed := strings.Replace(issueSpec, "Specification", "Updated specification", 1)
+	changed = strings.Replace(changed, `"title":"Task"`, `"title":"Updated task"`, 1)
+	if _, err := s.UpdateGoal(context.Background(), []byte(changed), "human"); err != nil {
+		t.Fatal(err)
+	}
+	code, out, stderr := issueExecute(dir, service, "goal", "issue", "g")
+	if code != 0 || out != "42\n" || host.calls != 1 || host.edits != 1 || !strings.Contains(host.bodies[len(host.bodies)-1], "Updated specification") {
+		t.Fatal(code, out, stderr, host)
+	}
+	host.editFails = true
+	code, _, _ = issueExecute(dir, service, "goal", "issue", "g")
+	if code == 0 {
+		t.Fatal("edit failure accepted")
+	}
+	assertGoalIssue(t, s, 42)
+	host.editFails = false
+	deps := engine.Deps{Store: s}
+	attachGoalRegistration(&deps, service)
+	warning, err := deps.RegisterGoal(context.Background(), []byte(issueSpec))
+	if err != nil || warning != "" || host.edits != 3 {
+		t.Fatal(warning, err, host)
+	}
+	if !strings.Contains(host.bodies[len(host.bodies)-1], "- [ ] t: Updated task") {
+		t.Fatal(host.bodies)
+	}
 }

@@ -21,7 +21,7 @@ func caseDesignerContinuesTurn(t *testing.T) {
 	requests := make(chan codex.Request, 10)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requests <- req
-		r := response(toolCall("reply", map[string]any{"text": fmt.Sprintf("answer %d", n), "draft_action": &agent.DraftAction{Action: "delete", Goal: "draft", Revision: 1}}))
+		r := response(toolCall("reply", map[string]any{"text": fmt.Sprintf("answer %d", n), "draft_action": &agent.DraftAction{Action: "register", Goal: "draft", Revision: 2}}))
 		if n == 0 {
 			requireText(t, req.Items[0].Text, "steered user")
 			if strings.Contains(req.Items[0].Text, store.DesignSteeredText) {
@@ -36,7 +36,7 @@ func caseDesignerContinuesTurn(t *testing.T) {
 	finishDesigner(t, f)
 	first = readDesignTurn(t, f, first)
 	awaitSignal(t, f.waitCtx, requests)
-	if first.Answer != "answer 1" || !strings.Contains(first.Notice, "초안삭제 r1") {
+	if first.Answer != "answer 1" || !strings.Contains(first.Notice, "등록하지 않았습니다") {
 		t.Fatal("notice storage", first)
 	}
 	last := awaitSignal(t, f.waitCtx, requests)

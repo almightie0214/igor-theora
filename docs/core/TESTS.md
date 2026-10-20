@@ -113,6 +113,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ApprovedRun — 표시한 seq의 유효한 승인만 해당 worktree·제한 환경에서 실행하고 만료·거부는 실행하지 않되 결과 기록 전 재기동에서는 재실행을 허용한다. — DESIGN §10·§12.4
 - BriefRun — 브리핑은 Task·Maestro와 별도로 실행되어 답·원문 지시·사용량 또는 오류를 해당 브리핑에 기록한다. — DESIGN §12.5
 - DesignConversation — 채팅별 설계 대화는 표시 전용 안내를 모델 문맥에서 빼고 모델·첨부·초안·대기 입력을 분리해 이어 가며 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. — DESIGN §12·§20
+- DraftRegister — PASS 뒤 초안 판본 검사·Goal 추가/갱신·초안 연결은 한 transaction이고 실패 안내와 재시작 확인은 등록 run을 따른다. — DESIGN §20.6
+- DraftReviewHistory — 같은 revision 번호인 다른 초안의 리뷰와 지적 이력을 섞지 않고 각 초안의 재리뷰·등록을 독립적으로 이어 간다. — DESIGN §20.6
 - DesignRegistration — 명시한 설계 판본의 리뷰 PASS만 그 판본을 등록하고 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
 - AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 run 연결 일반 입력은 재실행하지 않으며 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
@@ -203,7 +205,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignChatScope — 대화의 mode·folders는 저장 전에 검증하고 실패는 저장값을 바꾸지 않으며 새 대화는 설정 기본값을 복사한다. — DESIGN §5.1·§20.1
 - GoalWriteTx — Goal·Task 쓰기의 transaction 변형은 바깥 transaction의 되돌림에 함께 되돌려진다. — DESIGN §5.3
 - DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot만 dispatch하고 동시 입력·중단·재기동에도 수용한 입력을 잃거나 동시에 중복 dispatch하지 않는다. — DESIGN §20.1·§20.7
-- DesignDecisions — 선택 카드의 답·등록·삭제·리뷰 잠금은 해당 판본에 한 번만 적용되고 오래된 카드나 불일치하는 요청을 거부한다. — DESIGN §12·§20.5·§20.6
+- NewChatChoice — new-chat 선택은 사용자 글·첨부·범위를 새 대화의 ready 입력으로 옮기고 원래 답 턴에 안내하며 재요청은 중복 생성하지 않는다. — DESIGN §20.5
+- DesignDecisions — 선택 카드의 답은 해당 질문에 한 번만 적용되고 오래된 카드나 불일치하는 요청을 거부한다. — DESIGN §12·§20.5·§20.6
 - DesignProjection — 설계 progress·stream 읽기는 연결된 채팅·run의 유효 판본만 반환하고 확정된 답을 preview로 덮지 않는다. — DESIGN §20.8
 - ExecutionCommands — 계약 1 실행 선택은 요청 generation·범위·선행 closure·최초 순서·프로젝트 종료의 자동시작 OFF를 함께 commit하고 stale 요청은 아무것도 바꾸지 않는다. — DESIGN §4.2
 - ExecutionActivation — 지원 부모 냉기동 전환만 계약 1과 빈 선택·자동시작을 원자 활성화하며 자식 교체·옛 reader는 이를 초기화하거나 쓰지 못한다. — DESIGN §10·§15.1
@@ -267,6 +270,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - SavedModelChoices — 설계·비서·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — Provider 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
+- GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 설계 채팅은 첨부·선택·대기 입력·중단·steer·preview·판본별 리뷰와 등록 상태를 구별해 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
 - ConsoleAssistant — 비서 화면과 API는 turn별 정책·승인·되돌림·메모리·MCP 상태를 표시하고 미승인 행동을 요청 접수만으로 실행 완료라 하지 않는다. — DESIGN §12.10·§18.9
 - AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 삭제·비서 끄기 뒤에는 없다 — DESIGN §18.11

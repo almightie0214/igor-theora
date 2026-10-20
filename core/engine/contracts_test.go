@@ -205,7 +205,6 @@ func TestDesignConversation(t *testing.T) {
 func TestDesignRegistration(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
-		{"DesignReviewRegisters", caseDesignReviewRegisters},
 		{"DesignReviewChanges", caseDesignReviewChanges},
 		{"DesignReviewLateReply", caseDesignReviewLateReply},
 	})

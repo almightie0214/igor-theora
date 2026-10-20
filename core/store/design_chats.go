@@ -289,7 +289,7 @@ func (s *Store) FailDesignTurn(ctx context.Context, id, runID int64, line string
 	if err = recordDesignExecution(ctx, tx, id, runID); err != nil {
 		return err
 	}
-	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',error=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
+	res, err := tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',error=?,notice=?,run_id=?,answered_model=?,context_used=?,context_window=? WHERE id=? AND answer IS NULL AND error=''`, line, meta.Notice, runID, meta.AnsweredModel, meta.ContextUsed, meta.ContextWindow, id)
 	if err != nil {
 		return err
 	}
@@ -319,7 +319,7 @@ func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []by
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	c, err := designChatForWrite(ctx, tx, chat)
+	_, err = designChatForWrite(ctx, tx, chat)
 	if err != nil {
 		return 0, err
 	}
@@ -338,10 +338,20 @@ func (s *Store) saveDesignDraft(ctx context.Context, chat, turn int64, card []by
 			return 0, ErrDesignSteered
 		}
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=?,draft_revision=draft_revision+1,updated_at=? WHERE id=?`, string(card), timestamp(at), chat); err != nil {
+	var identity struct {
+		ID string `json:"id"`
+	}
+	if err = json.Unmarshal(card, &identity); err != nil {
 		return 0, err
 	}
-	return c.Revision + 1, tx.Commit()
+	revision, err = putDesignDraft(ctx, tx, chat, identity.ID, card, at)
+	if err != nil {
+		return 0, err
+	}
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft=?,draft_revision=?,updated_at=? WHERE id=?`, string(card), revision, timestamp(at), chat); err != nil {
+		return 0, err
+	}
+	return revision, tx.Commit()
 }
 
 func (s *Store) BeginDesignRegistration(ctx context.Context, chat, revision int64) (card []byte, err error) {
