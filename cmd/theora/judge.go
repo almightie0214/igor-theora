@@ -5,6 +5,8 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,10 +16,15 @@ import (
 	"github.com/almightie0214/igor-theora/core/engine"
 )
 
-// judgeSettings is the theora.json judge, or Jev by default when the key is absent (§12.9).
+// judgeFallback is retried once when the configured model fails for any
+// reason but the key (401), so a withdrawn preview degrades to the stable
+// release instead of failing open (§12.9).
+const judgeFallback = "jev-latest"
+
+// judgeSettings is the theora.json judge, or Jev preview by default when the key is absent (§12.9).
 func judgeSettings(j *config.Judge) *config.Judge {
 	if j == nil {
-		return &config.Judge{Provider: "typesafe", Model: "jev-latest"}
+		return &config.Judge{Provider: "typesafe", Model: "jev-preview"}
 	}
 	return j
 }
@@ -78,6 +85,14 @@ func (j liveJudge) Nouls(ctx context.Context, state string, qs []codex.JudgeQues
 		return nil, codex.JudgeUsage{}, engine.ErrJudgeOff
 	}
 	answers, usage, err := c.Nouls(ctx, state, qs)
+	var status *codex.JudgeStatusError
+	if err != nil && c.Model != judgeFallback && ctx.Err() == nil && !(errors.As(err, &status) && status.Status == http.StatusUnauthorized) {
+		c.Model = judgeFallback
+		var more codex.JudgeUsage
+		answers, more, err = c.Nouls(ctx, state, qs)
+		usage.Requests += more.Requests
+		usage.InputTokens += more.InputTokens
+	}
 	return answers, usage, keyedErr(c, err)
 }
 
