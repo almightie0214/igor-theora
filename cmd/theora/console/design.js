@@ -923,10 +923,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
      if(radio.dataset.choiceOption){
       endTyping();
       state.answers[i]={option_id:radio.dataset.choiceOption};
+      // Every answered question folds, the last one too; -1 shows none open.
       state.open=nextOpen(state,0);
-      if(state.open<0)state.open=i;
-     }else startTyping(state,i);
-     paintChoice(state,node);
+      paintChoice(state,node);
+      return;
+     }
+     startTyping(state,i);paintChoice(state,node);
+     // paintSend unlocks the composer, so focus only after that pass.
+     $('design-text')?.focus();
     };
    }
   }
@@ -940,7 +944,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!state.typing)state.stash=$('design-text')?.value||'';
   state.typing=true;state.open=i;
   const input=$('design-text');
-  if(input){input.value='';resizeText();input.focus();}
+  if(input){input.value='';resizeText();}
  }
  function endTyping() {
   const state=choiceState;

@@ -21,6 +21,7 @@ func TestDesignDecisions(t *testing.T) {
 		{"DesignDecisionRegisterLock", checkDesignDecisionRegisterLock},
 		{"DesignChoiceAnswerOnce", checkDesignChoiceAnswerOnce},
 		{"DesignChoiceInvalidAnswer", checkDesignChoiceInvalidAnswer},
+		{"DesignChoiceTextLimit", checkDesignChoiceTextLimit},
 		{"DesignChoiceAtomic", checkDesignChoiceAtomic},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -233,6 +234,22 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 	designError(t, err, ErrDesignRequestChanged)
 	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {Text: "free"}}, DesignTurnInput{RequestID: "late"}, at)
 	designError(t, err, ErrDesignChoiceStale)
+}
+
+// checkDesignChoiceTextLimit counts only the free text the person typed, so the
+// console and the store agree on the 32 KiB cap.
+func checkDesignChoiceTextLimit(t *testing.T) {
+	s := newStore(t)
+	ctx, at := context.Background(), designAt()
+	d, _, run := choiceSource(t, s)
+	publishChoice(t, s, d, run)
+	// Option labels are not the person's text, so they cannot spend the cap.
+	answers := []DesignAnswer{{OptionID: "a"}, {Text: strings.Repeat("x", 32768)}}
+	answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, DesignTurnInput{RequestID: "limit"}, at)
+	designError(t, err, nil)
+	if answer.Text != "방식 선택: 첫째\n다음 방식: "+strings.Repeat("x", 32768) {
+		t.Fatalf("label bytes counted against the free-text cap: %d bytes", len(answer.Text))
+	}
 }
 
 func checkDesignChoiceAtomic(t *testing.T) {

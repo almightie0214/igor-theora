@@ -166,7 +166,7 @@ func designChoiceText(raw string, answers []DesignAnswer) (string, error) {
 		} else if strings.TrimSpace(text) == "" {
 			return "", errors.New("design answer requires exactly one option or nonblank free text")
 		}
-		total += len(text)
+		total += len(answer.Text)
 		if total > 32768 {
 			return "", errors.New("design answer text exceeds 32 KiB")
 		}

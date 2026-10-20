@@ -98,7 +98,7 @@ console.log(`Environment ${process.version} ${process.platform}/${process.arch};
 // Exercise the shipped design controller, through the shipped /events dispatcher.
 // It owns a separate deterministic DOM so the board fixture remains unchanged.
 const {readFile}=await import('node:fs/promises');
-const {root:designRoot,timers:designTimers}=await import('./rows_dom.mjs');
+const {root:designRoot,timers:designTimers,composeRecords,composeWrites}=await import('./rows_dom.mjs');
 globalThis.rowsViews=F.V;
 const designCode=(await readFile(new URL('./console/design.js',import.meta.url),'utf8')).replace("import * as V from '/static/views.js';",'const V=globalThis.rowsViews;');
 const D=await import('data:text/javascript;base64,'+Buffer.from(designCode).toString('base64'));
@@ -326,13 +326,19 @@ assert.equal(questionCard(0).querySelector('[data-choice-fold]').textContent,'�
 assert.equal(questionCard(0).querySelector('[data-choice-fieldset]').hidden,true);
 assert.equal(questionCard(1).querySelector('[data-choice-fieldset]').hidden,false,'the next unanswered question opened');
 const text=control('design-text'),sendButton=control('design-send');
-text.value='카드 전 작성값';text.oninput();
+text.value='카드 전 작성값';text.fire('input');await flush();
+assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]},'the pre-card draft was not saved');
+const cardWrites=composeWrites.length;
+globalThis.document.activeElement=null;
 radios(1)[2].onchange();await flush();
 assert.equal(text.disabled,false);assert.equal(text.value,'');assert.equal(text.placeholder,'두 번째 질문에 답 입력');
+assert.equal(globalThis.document.activeElement,text,'direct input did not focus the unlocked composer');
 assert.equal(sendButton.hidden,false);assert.equal(sendButton.getAttribute('aria-label'),'이 답 적기');
 assert.match(control('design-delivery-note').textContent,/^$/);
 let finishChoice;choiceReply=new Promise(resolve=>finishChoice=resolve);
-text.value='  직접 쓴 답\n';text.oninput();
+text.value='  직접 쓴 답\n';text.fire('input');text.oninput();await flush();
+assert.equal(composeWrites.length,cardWrites,'typing a direct answer overwrote the stored draft');
+assert.deepEqual(composeRecords.get(7),{text:'카드 전 작성값',files:[]},'typing a direct answer changed the stored draft');
 await sendButton.onclick();await flush();
 assert.equal(choicePosts.length,0,'folding direct input must not post');
 assert.equal(questionCard(1).querySelector('[data-choice-fold]').textContent,'✓ 두 번째 질문:   직접 쓴 답\n');
@@ -360,10 +366,24 @@ assert.deepEqual(choicePosts.at(-1),choicePosts.at(-2),'retry changed the origin
 const convergedCard=designRoot.querySelector('[data-choice="73"]');
 assert.equal(convergedCard.querySelectorAll('input,button').length,0);
 assert.equal(convergedCard.querySelector('[data-user]').textContent,'✓ 다른 곳의 답');
+// Answering the last unanswered question by radio folds it too: the answered
+// card and the direct-input path agree, so no fieldset stays open.
+detail.turns.push({id:78,text:'라디오 질문',answer:'또 질문입니다',delivery:'done',decision:cardData});
+detail.chat.pending_choice=78;choiceReload=()=>{};await drawChoices();
+const radioCard=designRoot.querySelector('[data-choice="78"]'),radioQuestion=i=>radioCard.querySelector(`[data-choice-question="${i}"]`);
+for(const [i,index] of [[0,1],[1,1]]) {radioQuestion(i).querySelectorAll('[data-choice-option]')[index].onchange();await flush();}
+for(const i of [0,1]) {
+ assert.equal(radioQuestion(i).querySelector('[data-choice-fieldset]').hidden,true,`question ${i} stayed expanded after the radio answer`);
+ assert.equal(radioQuestion(i).querySelector('[data-choice-fold]').hidden,false,`question ${i} did not fold to its answer line`);
+}
+assert.equal(control('design-send').getAttribute('aria-label'),'선택 보내기','a fully radio-answered card must offer one send');
 globalThis.location.pathname='/tasks';designRoot.replaceChildren();for(const observer of MutationObserver.all)observer.check();
 console.log('PASS design choices: multi-question cards with one expanded question, folded answered lines, composer direct input with stashed draft, one answers post, busy/retry/409 convergence, old-format answer as one line');
 
 // Composer states use the real controller: sending never doubles as stopping.
+// The card block above left the person's pre-card draft in storage; the composer
+// checks below start from an empty draft of their own.
+composeRecords.clear();
 globalThis.location.pathname='/design/7';
 detail.chat.pending_choice=0;detail.chat.pending=true;
 detail.turns=[
