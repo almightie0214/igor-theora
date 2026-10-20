@@ -129,7 +129,7 @@ func checkAcceptAssistantTelegramConcurrent(t *testing.T) {
 			target = second
 		}
 		go func() {
-			id, err := target.AcceptAssistantTelegram(context.Background(), 42, 1, "once", "", designAt())
+			id, err := target.AcceptAssistantTelegram(context.Background(), 42, 1, "once", "", "sandbox", nil, designAt())
 			results <- result{id, err}
 		}()
 	}

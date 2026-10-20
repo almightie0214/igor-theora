@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 	"path/filepath"
 	"strings"
@@ -14,6 +15,50 @@ func TestTelegramChat(t *testing.T) {
 	t.Run("InputAndDelete", telegramChatInput)
 	t.Run("Approval", telegramChatApproval)
 	t.Run("ContextCommands", telegramChatContext)
+	t.Run("ScopeDefaults", telegramChatScope)
+}
+
+func telegramChatScope(t *testing.T) {
+	for _, first := range []string{"일반 글", "/compact", "/reset"} {
+		t.Run(first, func(t *testing.T) {
+			b, s, api := newTelegramTest(t)
+			telegramBind(t, b, s)
+			ctx, at := context.Background(), time.Now()
+			path := filepath.Join(b.project, ".theora", "config", "theora.json")
+			folder, individual, next := t.TempDir(), t.TempDir(), t.TempDir()
+			designOK(t, config.SaveAssistantSettings(path, "", "unrestricted", []string{folder}, 0.8, nil))
+			m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: first}
+			b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+			chats, err := s.DesignChats(ctx)
+			designOK(t, err)
+			if len(chats) != 1 {
+				t.Fatal(chats, api.sends)
+			}
+			chat := chats[0].ID
+			check := func(id int64, mode, folder string) {
+				room, _, err := s.DesignChat(ctx, id)
+				designOK(t, err)
+				if room.Mode != mode || len(room.Folders) != 1 || room.Folders[0] != folder {
+					t.Fatal(room.Mode, room.Folders, mode, folder)
+				}
+			}
+			check(chat, "unrestricted", folder)
+			designOK(t, s.SetDesignChatScope(ctx, chat, "sandbox", []string{individual}, at))
+			designOK(t, config.SaveAssistantSettings(path, "", "unrestricted", []string{next}, 0.8, nil))
+			m.ID = 2
+			b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+			check(chat, "sandbox", individual)
+			designOK(t, s.DeleteDesignChat(ctx, chat))
+			m.ID = 3
+			b.accept(ctx, s, b.session, telegramUpdate{Message: m})
+			chats, err = s.DesignChats(ctx)
+			designOK(t, err)
+			if len(chats) != 1 || chats[0].ID == chat {
+				t.Fatal(chats, api.sends)
+			}
+			check(chats[0].ID, "unrestricted", next)
+		})
+	}
 }
 
 func telegramChatInput(t *testing.T) {
@@ -24,7 +69,7 @@ func telegramChatInput(t *testing.T) {
 	writeTestFile(t, filepath.Join(b.project, ".theora", "config", "theora.json"), `{}`)
 	m := &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "첫 글"}
 	b.accept(ctx, s, b.session, telegramUpdate{Message: m})
-	chat, err := s.TelegramChat(ctx, at)
+	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)
 	designOK(t, err)
 	room, turns, err := s.DesignChat(ctx, chat)
 	designOK(t, err)
@@ -104,7 +149,7 @@ func telegramChatContext(t *testing.T) {
 	telegramBind(t, b, s)
 	ctx, at := context.Background(), time.Now()
 	b.accept(ctx, s, b.session, telegramUpdate{Message: &telegramMessage{ID: 1, Chat: telegramChat{ID: 42}, Text: "기억해"}})
-	chat, err := s.TelegramChat(ctx, at)
+	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)
 	designOK(t, err)
 	_, turns, err := s.DesignChat(ctx, chat)
 	designOK(t, err)
@@ -151,7 +196,7 @@ func telegramChatContext(t *testing.T) {
 func caseTelegramAssistantCards(t *testing.T) {
 	_, s, _, h := assistantConsole(t)
 	ctx, at := context.Background(), time.Now()
-	chat, err := s.TelegramChat(ctx, at)
+	chat, err := s.TelegramChat(ctx, "sandbox", nil, at)
 	designOK(t, err)
 	for i, tc := range []struct{ answer, notice string }{
 		{"", store.DesignSteeredText},
@@ -160,7 +205,7 @@ func caseTelegramAssistantCards(t *testing.T) {
 		{"설계 리뷰 r1: PASS. 요약", "Goal을 등록하지 못했습니다: failure"},
 	} {
 		answer, notice := tc.answer, tc.notice
-		id, err := s.AcceptAssistantTelegram(ctx, 42, int64(i+1), "사용자", "", at)
+		id, err := s.AcceptAssistantTelegram(ctx, 42, int64(i+1), "사용자", "", "sandbox", nil, at)
 		designOK(t, err)
 		designOK(t, s.AnswerDesignTurn(ctx, id, 0, answer, store.DesignTurnMeta{Notice: notice}, at))
 		notices, err := telegramAssistantNotices(ctx, s, 42, at)

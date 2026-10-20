@@ -23,13 +23,9 @@ func addAssistantKind(db *sql.DB) error {
 
 // TelegramChat reads the Telegram chat without writing and creates it under the
 // writer lock only when it is absent, so a deleted chat is recreated by the next
-// Telegram message.
-func (s *Store) TelegramChat(ctx context.Context, at time.Time) (int64, error) {
-	return s.chatOfKind(ctx, at, "telegram", "Telegram")
-}
-
-func (s *Store) chatOfKind(ctx context.Context, at time.Time, kind, title string) (id int64, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind=? ORDER BY id LIMIT 1`, kind).Scan(&id)
+// Telegram message. The supplied defaults are copied only on creation.
+func (s *Store) TelegramChat(ctx context.Context, mode string, folders []string, at time.Time) (id int64, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='telegram' ORDER BY id LIMIT 1`).Scan(&id)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
@@ -38,21 +34,28 @@ func (s *Store) chatOfKind(ctx context.Context, at time.Time, kind, title string
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	id, err = chatOfKind(ctx, tx, at, kind, title)
+	id, err = telegramChat(ctx, tx, mode, folders, at)
 	if err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()
 }
 
-func chatOfKind(ctx context.Context, tx *sql.Tx, at time.Time, kind, title string) (id int64, err error) {
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE kind=?`, kind); err != nil {
+func telegramChat(ctx context.Context, tx *sql.Tx, mode string, folders []string, at time.Time) (id int64, err error) {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE kind='telegram'`); err != nil {
 		return 0, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind=? ORDER BY id LIMIT 1`, kind).Scan(&id)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='telegram' ORDER BY id LIMIT 1`).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
+		if err = checkDesignChatScope(mode, folders); err != nil {
+			return 0, err
+		}
+		stored, encodeErr := designScopeFolders(folders)
+		if encodeErr != nil {
+			return 0, encodeErr
+		}
 		var res sql.Result
-		res, err = tx.ExecContext(ctx, `INSERT INTO design_chats(kind,title,created_at,updated_at) VALUES(?,?,?,?)`, kind, title, timestamp(at), timestamp(at))
+		res, err = tx.ExecContext(ctx, `INSERT INTO design_chats(kind,title,mode,folders,created_at,updated_at) VALUES('telegram','Telegram',?,?,?,?)`, mode, stored, timestamp(at), timestamp(at))
 		if err == nil {
 			id, err = res.LastInsertId()
 		}
@@ -62,13 +65,13 @@ func chatOfKind(ctx context.Context, tx *sql.Tx, at time.Time, kind, title strin
 
 // AcceptAssistantTelegram admits the input and its delivery key atomically.
 // Only a new message unpauses the queue; retries never change chat state.
-func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text, model string, at time.Time) (turnID int64, err error) {
+func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64, text, model, mode string, folders []string, at time.Time) (turnID int64, err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	id, err := chatOfKind(ctx, tx, at, "telegram", "Telegram")
+	id, err := telegramChat(ctx, tx, mode, folders, at)
 	if err != nil {
 		return 0, err
 	}

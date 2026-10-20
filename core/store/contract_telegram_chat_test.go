@@ -59,7 +59,7 @@ func TestTelegramChatLookup(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			id, err := s.TelegramChat(context.Background(), designAt())
+			id, err := s.TelegramChat(context.Background(), "sandbox", nil, designAt())
 			if tx != nil {
 				if err := tx.Rollback(); err != nil {
 					t.Fatal(err)
@@ -98,7 +98,7 @@ func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
 	if kind != "telegram" || title != "Telegram" {
 		t.Fatalf("kind = %q, title = %q", kind, title)
 	}
-	turn, err := s.AcceptAssistantTelegram(ctx, 42, 1, "Telegram question", "", at)
+	turn, err := s.AcceptAssistantTelegram(ctx, 42, 1, "Telegram question", "", "sandbox", nil, at)
 	designError(t, err, nil)
 	general, generalTurn := newDesignChat(t, s, "ordinary chat", at)
 	chats, err := s.DesignChats(ctx)

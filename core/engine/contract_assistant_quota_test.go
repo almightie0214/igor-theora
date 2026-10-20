@@ -11,7 +11,7 @@ import (
 func TestAssistantQuotaTelegram(t *testing.T) {
 	f, _ := newAssistantFixture(t)
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
-	id, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 1, "Telegram question", snapshot, f.clock.Now())
+	id, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 1, "Telegram question", snapshot, "sandbox", nil, f.clock.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestAssistantQuotaTelegram(t *testing.T) {
 	})
 	// Telegram is its own conversation, so its next turn continues the Telegram
 	// input rather than an assistant-room message.
-	if _, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 2, "anything next", snapshot, f.clock.Now()); err != nil {
+	if _, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 2, "anything next", snapshot, "sandbox", nil, f.clock.Now()); err != nil {
 		t.Fatal(err)
 	}
 	f.tick()

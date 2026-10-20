@@ -20,7 +20,7 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	if m.Reply != nil || (strings.HasPrefix(m.Text, "/") && m.Text != "/compact") {
 		return "", false
 	}
-	id, err := s.TelegramChat(ctx, at)
+	id, defaults, err := b.chat(ctx, s, at)
 	if err != nil {
 		return "비서에게 전달하지 못했습니다", true
 	}
@@ -28,7 +28,7 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	if err != nil {
 		return "비서 모델을 확인하지 못했습니다", true
 	}
-	if _, err := s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), model, at); err != nil {
+	if _, err := s.AcceptAssistantTelegram(ctx, m.Chat.ID, m.ID, b.clean(m.Text), model, defaults.Mode, defaults.Folders, at); err != nil {
 		return "비서에게 전달하지 못했습니다", true
 	}
 	connectProjectWake(b.project, b.wake)
@@ -36,8 +36,21 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	return "", true
 }
 
+func (b *telegramBot) chat(ctx context.Context, s *store.Store, at time.Time) (int64, *config.Assistant, error) {
+	cfg, err := config.Load(filepath.Join(b.project, ".theora", "config", "theora.json"))
+	if err != nil {
+		return 0, nil, err
+	}
+	defaults := cfg.Assistant
+	if defaults == nil {
+		defaults = config.DefaultAssistant()
+	}
+	id, err := s.TelegramChat(ctx, defaults.Mode, defaults.Folders, at)
+	return id, defaults, err
+}
+
 func (b *telegramBot) resetChat(ctx context.Context, s *store.Store, at time.Time) string {
-	id, err := s.TelegramChat(ctx, at)
+	id, _, err := b.chat(ctx, s, at)
 	if err == nil {
 		err = s.ResetDesignChat(ctx, id, at)
 	}
