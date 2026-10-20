@@ -1,0 +1,79 @@
+package config
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"reflect"
+	"testing"
+)
+
+func checkConfigUnknownKeys(t *testing.T) {
+	root := t.TempDir()
+	path := filepath.Join(root, ".theora", "config", "theora.json")
+	for _, tc := range []struct {
+		name, data string
+		paths      []string
+		values     func(*Config)
+	}{
+		{"nested containers", `{
+ "PROJECT":{"BRANCH":"topic","typo":null},
+ "roles":{"implementer":[{"provider":"codex","model":"custom","effort":"low","old_window":1048576,"Fallback":null}]},
+ "models":{"shown":["codex:custom"],"capabilities":{"codex:custom":{"context_tokens":1234,"old_window":null,"service_tiers":[{"id":"priority","name":"Fast","description":"extra","typo":1}]}}},
+ "assistant":{"mode":"sandbox","detect_threshold":0.8,"unknown":1},
+ "judge":{"provider":"typesafe","model":"custom-judge","typo":null},
+ "Unknown":null,"zzz":true
+}`, []string{"PROJECT.typo", "Unknown", "assistant.unknown", "judge.typo", "models.capabilities.codex:custom.old_window", "models.capabilities.codex:custom.service_tiers[0].typo", "roles.implementer[0].Fallback", "roles.implementer[0].old_window", "zzz"}, func(c *Config) {
+			c.Project.Branch = "topic"
+			role := Role{Provider: "codex", Model: "custom", Effort: "low"}
+			c.Roles.Implementer, c.Roles.Maestro, c.Roles.Briefer = role, role, role
+			c.Models = Models{Shown: []string{"codex:custom"}, Capabilities: map[string]ModelCapability{"codex:custom": {ContextTokens: 1234, ServiceTiers: []ModelServiceTier{{ID: "priority", Name: "Fast", Description: "extra"}}}}}
+			c.Assistant = &Assistant{Mode: "sandbox", DetectThreshold: 0.8}
+			c.Judge = &Judge{Provider: "typesafe", Model: "custom-judge"}
+		}},
+		{"unknown null payload", `{"ignored":{"known":null},"limits":{"max_attempts":7,"typo":null}}`, []string{"ignored", "limits.typo"}, func(c *Config) {
+			c.Limits.MaxAttempts = 7
+		}},
+		{"duplicate objects", `{"limits":{"max_fix_rounds":5,"typo":1},"limits":{"max_attempts":7}}`, []string{"limits.typo"}, func(c *Config) {
+			c.Limits.MaxFixRounds = 5
+			c.Limits.MaxAttempts = 7
+		}},
+		{"case folded order", `{"limits":{"max_attempts":7,"MAX_ATTEMPTS":9,"typo":1}}`, []string{"limits.typo"}, func(c *Config) {
+			c.Limits.MaxAttempts = 9
+		}},
+		{"removed keys", `{"gate":null,"project":{"release_branch":"old"},"limits":{"land_gate":false,"dirty_poll_interval":"0s","dirty_wait_limit":null,"max_input_chars":1,"tick_interval":"0s"},"roles":{"babysitter":null,"designer":[]}}`, []string{"gate", "limits.dirty_poll_interval", "limits.dirty_wait_limit", "limits.land_gate", "limits.max_input_chars", "limits.tick_interval", "project.release_branch", "roles.babysitter", "roles.designer"}, func(c *Config) {}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Parse(path, []byte(tc.data))
+			want := Default(root, DefaultRoles(root))
+			tc.values(&want)
+			want.Unknown = tc.paths
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("Parse = %+v, %v; want %+v", got, err, want)
+			}
+		})
+	}
+}
+
+func checkSaveLimitsDropsUnknownKeys(t *testing.T) {
+	text := `{
+ "project":{"branch":"m\u0061in","removed":null},
+ "roles":{"implementer":[{"provider":"codex","model":"custom","effort":"high","removed":1}]},
+ "models":{"capabilities":{"codex:custom":{"context_tokens":123456789,"removed":null}}},
+ "judge":{"provider":"typesafe","model":"j","monthly_usd_cap":1.2300e+2,"removed":null},
+ "limits":{"max_parallel_tasks":2,"max_attempts":7,"removed":true},
+ "removed":null
+}`
+	path, _, _ := rolesFile(t, text)
+	if err := SaveLimits(path, 4); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil || bytes.Contains(data, []byte(`"removed"`)) || !bytes.Contains(data, []byte(`"m\u0061in"`)) || !bytes.Contains(data, []byte(`1.2300e+2`)) {
+		t.Fatalf("saved = %s, %v", data, err)
+	}
+	cfg, err := Load(path)
+	if err != nil || len(cfg.Unknown) != 0 || cfg.Limits.MaxParallelTasks != 4 || cfg.Limits.MaxAttempts != 7 || cfg.Roles.Implementer.Model != "custom" || cfg.Models.Capabilities["codex:custom"].ContextTokens != 123456789 {
+		t.Fatal(cfg, err)
+	}
+}

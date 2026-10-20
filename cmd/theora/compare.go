@@ -111,6 +111,9 @@ func validateComparePlan(plan comparePlan, cfg config.Config) (map[string]config
 		if err != nil {
 			return nil, fmt.Errorf("compare arm %s: %w", name, err)
 		}
+		if len(validated.Unknown) > 0 {
+			return nil, fmt.Errorf("compare arm %s: unknown key %s", name, validated.Unknown[0])
+		}
 		roles[name] = validated.Roles.Implementer
 	}
 	return roles, nil

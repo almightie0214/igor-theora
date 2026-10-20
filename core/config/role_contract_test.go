@@ -63,7 +63,7 @@ func TestRoleConfiguration(t *testing.T) {
 		})
 	}
 	for _, raw := range []string{
-		`"designer":{}`, `"designer":[]`, `"designer":null`, `"implementer":[]`, `"implementer":[{"model":"m","effort":"high"}]`,
+		`"implementer":1`, `"implementer":[]`, `"implementer":[{"model":"m","effort":"high"}]`,
 		`"implementer":[{"provider":"codex","model":"","effort":"high"}]`,
 		`"implementer":[{"provider":"codex","model":"m"}]`,
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,

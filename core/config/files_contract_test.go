@@ -58,7 +58,7 @@ func checkShownModelsConfig(t *testing.T) {
 	if err != nil || !bytes.Contains(data, []byte(`"models":{"shown":[]}`)) || bytes.Contains(data, []byte(`"designer"`)) {
 		t.Fatal(string(data), err)
 	}
-	for _, text := range []string{`{"models":{"shown":["foo:x"]}}`, `{"models":{"shown":["codex:"]}}`, `{"models":{"shown":["claude: "]}}`, `{"models":{"shown":["grok"]}}`, `{"models":{"other":[]}}`} {
+	for _, text := range []string{`{"models":{"shown":["foo:x"]}}`, `{"models":{"shown":["codex:"]}}`, `{"models":{"shown":["claude: "]}}`, `{"models":{"shown":["grok"]}}`, `{"models":{"shown":null}}`} {
 		path, _, revision := rolesFile(t, `{}`)
 		if err := os.WriteFile(path, []byte(text), 0600); err != nil {
 			t.Fatal(err)
