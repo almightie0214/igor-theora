@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"reflect"
 	"sort"
 	"strings"
@@ -47,19 +48,29 @@ func knownJSON(data []byte, typ reflect.Type, path string) ([]byte, []string, er
 }
 
 func knownObject(data []byte, typ reflect.Type, path string) ([]byte, []string, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	if _, err := decoder.Token(); err != nil {
 		return nil, nil, err
 	}
+	var out bytes.Buffer
+	out.WriteByte('{')
 	var unknown []string
-	for key, value := range fields {
+	for decoder.More() {
+		token, err := decoder.Token()
+		if err != nil {
+			return nil, nil, err
+		}
+		key := token.(string)
+		var value json.RawMessage
+		if err := decoder.Decode(&value); err != nil {
+			return nil, nil, err
+		}
 		name := key
 		if path != "" {
 			name = path + "." + key
 		}
 		elem := jsonField(typ, key)
 		if elem == nil {
-			delete(fields, key)
 			unknown = append(unknown, name)
 			continue
 		}
@@ -67,11 +78,24 @@ func knownObject(data []byte, typ reflect.Type, path string) ([]byte, []string, 
 		if err != nil {
 			return nil, nil, err
 		}
-		fields[key] = next
+		if out.Len() > 1 {
+			out.WriteByte(',')
+		}
+		label, _ := json.Marshal(key)
+		out.Write(label)
+		out.WriteByte(':')
+		out.Write(next)
 		unknown = append(unknown, paths...)
 	}
+	if _, err := decoder.Token(); err != nil {
+		return nil, nil, err
+	}
+	if decoder.Decode(new(any)) != io.EOF {
+		return nil, nil, fmt.Errorf("config must contain exactly one JSON object")
+	}
+	out.WriteByte('}')
 	if len(unknown) > 0 {
-		data = rawConfig(fields)
+		data = out.Bytes()
 	}
 	sort.Strings(unknown)
 	return data, unknown, nil

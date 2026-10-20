@@ -352,7 +352,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"tools":{"run_allow":[["git","\u0000"]]}}`,
 		`[]`, `42`, `{"assistant":null}`, `{"judge":null}`, `{"limits":{"max_attempts":"three"}}`, `null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
 		`{"roles":{"implementer":{"model":null}}}`,
-		`{} {}`, `{"project":`,
+		`{} {}`, `{"typo":1} {}`, `{"project":`,
 	}
 	for _, data := range invalid {
 		t.Run(data, func(t *testing.T) {

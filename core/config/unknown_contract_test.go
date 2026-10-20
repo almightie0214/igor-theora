@@ -34,6 +34,13 @@ func checkConfigUnknownKeys(t *testing.T) {
 		{"unknown null payload", `{"ignored":{"known":null},"limits":{"max_attempts":7,"typo":null}}`, []string{"ignored", "limits.typo"}, func(c *Config) {
 			c.Limits.MaxAttempts = 7
 		}},
+		{"duplicate objects", `{"limits":{"max_fix_rounds":5,"typo":1},"limits":{"max_attempts":7}}`, []string{"limits.typo"}, func(c *Config) {
+			c.Limits.MaxFixRounds = 5
+			c.Limits.MaxAttempts = 7
+		}},
+		{"case folded order", `{"limits":{"max_attempts":7,"MAX_ATTEMPTS":9,"typo":1}}`, []string{"limits.typo"}, func(c *Config) {
+			c.Limits.MaxAttempts = 9
+		}},
 		{"removed keys", `{"gate":null,"project":{"release_branch":"old"},"limits":{"land_gate":false,"dirty_poll_interval":"0s","dirty_wait_limit":null,"max_input_chars":1,"tick_interval":"0s"},"roles":{"babysitter":null,"designer":[]}}`, []string{"gate", "limits.dirty_poll_interval", "limits.dirty_wait_limit", "limits.land_gate", "limits.max_input_chars", "limits.tick_interval", "project.release_branch", "roles.babysitter", "roles.designer"}, func(c *Config) {}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
