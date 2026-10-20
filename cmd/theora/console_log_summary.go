@@ -27,7 +27,7 @@ type consoleToolArgs struct {
 	Offset, Limit                                       int
 	Argv                                                []string
 	CallID                                              string `json:"call_id"`
-	From, To, Verdict, Name                             string
+	From, To, Verdict, Name, Reason                     string
 	Findings                                            []struct{ Severity string }
 }
 
@@ -87,6 +87,8 @@ func consoleArgsSummary(name string, args consoleToolArgs, text string) string {
 		text = fmt.Sprintf("%s · −%d +%d줄", args.Path, consoleLines(args.Old), consoleLines(args.New))
 	case "run":
 		text = strings.Join(args.Argv, " ")
+	case "escalate":
+		text = args.To + " · " + strings.SplitN(args.Reason, "\n", 2)[0]
 	case "submit":
 		text = strings.SplitN(args.Summary, "\n", 2)[0]
 	case "ask_user":
