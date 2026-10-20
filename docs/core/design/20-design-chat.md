@@ -4,9 +4,11 @@
 
 ### 20.1 저장과 입력 수용
 
-초안 정본은 `design_chats.draft` 하나다. 설계 Markdown과 Goal JSON을 합친 카드이며 저장할 때마다 revision을 올린다. 대화 제목은 첫 메시지 첫 줄의 앞 60 rune으로 만들고 바꾸지 않는다. 대화·턴·첨부를 한 저장소에서 연결하므로 브라우저 전환이나 모델 문맥 압축이 대화 기록을 지우지 않는다. 미완료 턴에는 시간 만료를 두지 않는다. `design_turns.answer`는 모델 내용(리뷰 판정·요약·지적을 정리한 결과 포함)만 담고 엔진의 상태·다음 행동 안내는 `notice`에 따로 저장한다. 안내를 모델의 말로 잘못 이어 주지 않도록 어떤 모델 문맥에도 넣지 않으며, 화면·Telegram에서만 답 뒤에 빈 줄로 합친다. 답·안내·오류 중 하나라도 있으면 완료된 턴이다.
+초안 정본은 `design_drafts` 표다. 대화마다 여러 초안이 있고 각 초안은 `(chat_id,id)`가 키이며 설계 Markdown과 Goal JSON을 합친 `body`, `title`, `revision`, 자기 `goal_id`·`registered_at`·`registered_run`을 가진다. 저장할 때마다 그 초안의 revision만 올리고 다른 초안과 다른 대화는 바뀌지 않는다. 대화 제목은 첫 메시지 첫 줄의 앞 60 rune으로 만들고 바꾸지 않는다. 대화·턴·첨부를 한 저장소에서 연결하므로 브라우저 전환이나 모델 문맥 압축이 대화 기록을 지우지 않는다. 미완료 턴에는 시간 만료를 두지 않는다. `design_turns.answer`는 모델 내용(리뷰 판정·요약·지적을 정리한 결과 포함)만 담고 엔진의 상태·다음 행동 안내는 `notice`에 따로 저장한다. 안내를 모델의 말로 잘못 이어 주지 않도록 어떤 모델 문맥에도 넣지 않으며, 화면·Telegram에서만 답 뒤에 빈 줄로 합친다. 답·안내·오류 중 하나라도 있으면 완료된 턴이다.
 
-입력 수용과 상태 변경은 `designChatForWrite`의 SQLite writer 잠금을 먼저 얻고 판정한다. 등록된 대화는 읽기 전용이며 등록 중인 대화도 새 변경을 받지 않는다. 거부는 잠금 쓰기까지 rollback하므로 거부된 입력·첨부가 남지 않는다.
+입력 수용과 상태 변경은 `designChatForWrite`의 SQLite writer 잠금을 먼저 얻고 판정한다. 이 잠금은 대화 행의 존재만 확인한다. 등록된 대화도, 등록 중인 대화도 새 입력·초안 저장·dispatch를 계속 받는다(등록이 끝나면 그 전에 수용한 미완료 턴은 §20.6의 결과 기록으로 끝난다). 등록 시작 판정은 아직 대화의 현재 초안·revision을 CAS로 비교하며(초안 표 기준 판정은 `chat-register`), 대화 전체를 잠그지 않는다. 수용한 입력은 옛 UI 등록이 남긴 표식과 처리 중 답을 같은 transaction에서 지운다. 거부는 잠금 쓰기까지 rollback하므로 거부된 입력·첨부가 남지 않는다.
+
+대화의 작업 범위는 `mode`(sandbox/unrestricted)와 `folders`(JSON 배열)다. `AddDesignChat`은 호출자(`cmd/theora`)가 설정 `assistant.mode`·`folders`(키가 없으면 `DefaultAssistant()` 값)를 복사해 넘긴 범위로 시작한다. `core/store`는 `core/config`를 import하지 않으므로(§3.4) 설정 해석은 호출자가 맡고 store는 범위 검증과 저장만 한다. store의 `checkDesignChatScope`는 `validateAssistant`의 같은 규칙을 `ErrDesignChatMode`·`ErrDesignChatFolders`로 다시 구현한 것이며, 두 판정을 한 함수로 모으는 일은 `core/config`를 만질 수 있는 `chat-console`이 맡는다. `SetDesignChatScope`는 그 검증을 지난 범위만 저장하고, 검증 실패는 저장된 값을 바꾸지 않는다. `DeleteDesignChat`은 실행 중인 run이 연결된 미완료 턴이 있으면 `ErrDesignChatRunning`이고, 아니면 첨부·턴·초안·대화 행을 한 transaction에서 지운다. `goals`·`runs`·`events`는 실행 증거로 남는다. `kind='telegram'`인 대화 하나는 `TelegramChat`이 다른 종류의 단일 대화 조회와 같은 방식(읽기 먼저, 없을 때만 쓰기 잠금 안에서 생성)으로 찾거나 만들며 제목은 `Telegram`이다. 지운 Telegram 대화는 다음 글이 새로 만든다.
 
 수용 입력은 text·첨부·model snapshot·`accepts_choices`와 전달 상태를 가진다. composer를 바꿔도 이미 수용된 입력을 소급해서 바꾸지 않는다. 변경 가능한 것은 아직 실행되지 않은 queued 입력이며 version CAS를 거치는 queue edit뿐이다. 생성 id는 화면 입력 순서일 뿐 실행 순서가 아니다.
 
@@ -117,11 +119,11 @@ reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_r
 
 리뷰↔수정 반복 횟수에는 별도 상한이 없다. 등록 완료, 사용자의 새 입력·삭제, 정지, 수정 없는 같은 revision 재요청, 실행 실패·예산 한도 등의 경계에서 자동 진행을 끝내거나 멈춘다. 같은 지적을 새 리뷰처럼 반복하지 않는다.
 
-PASS 뒤 `BeginDesignReviewRegistration`은 다른 입력 수용과 같은 writer 권한 안에서 stop·미답 카드·대기 입력·pending review·출처 제안·현재 id/revision을 다시 검사한다. 대기 입력이 있으면 review를 steered로 끝내고 등록하지 않는다. 통과하면 `registering_turn_id`를 기록하고 transaction을 닫는다. 이 표식이 등록과 사용자 변경의 승자를 정하므로 외부 호출 동안 DB transaction을 열어 두지 않는다.
+PASS 뒤 `BeginDesignReviewRegistration`은 다른 입력 수용과 같은 writer 권한 안에서 stop·미답 카드·대기 입력·pending review·출처 제안·현재 id/revision을 다시 검사한다. 대기 입력이 있으면 review를 steered로 끝내고 등록하지 않는다. 통과하면 `registering_turn_id`를 기록하고 transaction을 닫는다. 이 표식은 어느 review가 등록 중인지 나타낼 뿐 입력 수용을 막지 않으므로 외부 호출 동안 DB transaction을 열어 두지 않는다.
 
 엔진은 `Deps.RegisterGoal`을 취소와 독립된 5분 context로 정확히 한 번 부른다. 콘솔 `/goal/add`와 같은 `registerGoalCard` 본체다. 자동 재시도하지 않는다. 기능이 nil이면 `엔진에 등록 기능이 없어 등록하지 않았습니다.`, 실패면 원인과 다시 요청하면 리뷰부터 한다는 안내, 성공이면 Goal 링크와 설계 발행 후 Task 시작 안내 또는 issue 경고를 기록한다. 이 등록 결과 안내는 `notice`에 저장하고 답은 `설계 리뷰 r<n>: PASS. <요약>`으로 유지한다. issue 사본의 실제 처리 정책은 §19를 따른다.
 
-`FinishDesignReviewRegistration`은 결과 기록과 등록 표식 해제를 한 transaction에 한다. 성공이면 대화의 goal_id·registered_at을 채우고 남은 입력은 Goal 등록으로 처리하지 않았다는 결과로 끝낸다. 실패이면 새 입력을 다시 허용한다. 등록 본체가 시작된 뒤의 정지로 이미 실행한 외부 등록 결과를 숨기지 않는다.
+`FinishDesignReviewRegistration`은 결과 기록과 등록 표식 해제를 한 transaction에 한다. 등록 본체가 시작된 뒤의 정지로 이미 실행한 외부 등록 결과를 숨기지 않는다. 먼저 대화에 이미 `goal_id`가 있으면 성공·실패와 무관하게 `ErrDesignChatRegistered`로 거부한다. 그 밖에 Goal id가 비면 등록 표식만 지우고 미완료 턴은 건드리지 않으며, 있으면 등록 표식을 지운 뒤 그 대화의 미완료 턴을 모두 `Goal이 등록되어 이 메시지는 처리하지 않았습니다…` 오류와 `delivery='done'`으로 끝낸다. 입력 수용은 더 이상 등록에 막히지 않지만 결과 기록은 아직 대화 단위다. 그래서 등록 중에 수용한 입력은 자기 턴으로 진행하지 못하고, 두 번째 초안의 등록은 Goal을 쓴 뒤 기록이 거부된다. 초안별 `registered_run` 기준 결과 기록은 `chat-register`가 맡는다.
 
 재시작 시 이미 PASS인 미완료 review를 다시 리뷰하거나 자동 재등록하지 않는다. 최신 미완료 PASS에 대해 초안 revision·id가 같을 때 `DesignCardRegistered`로 실제 Goal을 한 read snapshot에서 대조한다. Goal title·summary·spec·design, Task id·title·spec·brief·touches·allowed, 정확한 의존 edge 집합까지 비교한다. 엔진이 추가하는 전체 리뷰 Task와 의존성도 같은 규칙으로 확장하여 비교하고 lifecycle 필드는 비교하지 않는다. 일치하면 등록 확인과 링크, 아니면 결과를 확인하지 못했으므로 다시 요청하라는 안내를 `notice`에 기록하고 잠금을 푼다. 이 경로도 답은 PASS 리뷰 결과로 기록한다. id만 같은 다른 Goal을 성공으로 간주하지 않기 위해서다.
 

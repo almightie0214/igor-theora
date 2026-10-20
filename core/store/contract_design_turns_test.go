@@ -339,7 +339,8 @@ func testDesignStopWinner(t *testing.T) {
 	designError(t, err, nil)
 	_, err = s.BeginDesignRegistration(ctx, chat, 1)
 	designError(t, err, nil)
-	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignRegistering)
+	// A registered chat keeps taking input; the completed turn is simply not pending.
+	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignTurnNotPending)
 	designError(t, s.FinishDesignRegistration(ctx, chat, "g", at), nil)
-	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignChatRegistered)
+	designError(t, s.StopDesignTurn(ctx, chat, turn, at), ErrDesignTurnNotPending)
 }

@@ -187,10 +187,15 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
 - UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨긴다. — DESIGN §5.4·§8.5·§10.7
 - QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §5.5·§8.5
-- JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공한다. — DESIGN §5.5·§12.9
+- JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공하며, 옛 CHECK의 DB는 open에서 `memory` purpose를 받도록 재구성된다. — DESIGN §5.1·§5.5·§12.9
 - MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
 - Briefings — 브리핑 입력·run·답·오류·중복 지시는 예약 Task 아래에 영속화되고 일반 Goal 질의에 섞이지 않는다. — DESIGN §5.5·§12.5
 - DesignTurns — 채팅별 turn·초안 revision·첨부·메타·run·모델 답·표시 전용 안내는 원자 기록되며 중복·잘못된 상태·취소에 다른 turn을 바꾸지 않는다. — DESIGN §12·§20.1·§20.2
+- DesignDrafts — 한 대화의 초안 여럿은 `(chat_id,id)`로 각자의 revision과 Goal 연결을 유지하고, Goal이 등록된 대화도 turn 수용·초안 저장·dispatch를 계속 받는다. — DESIGN §5.5·§20.1·§20.6
+- ChatDelete — 실행 중 run이 연결된 미완료 턴이 있는 대화 삭제는 거부되고, 아니면 턴·첨부·초안·대화 행만 지우고 Goal·run·events는 남긴다. — DESIGN §5.5·§20.1
+- TelegramChatLookup — Telegram 대화 조회는 commit하지 않고 없을 때만 쓰기 잠금 안에서 하나를 만들며, ask 조회는 대화 종류와 관계없이 실행 중 턴의 요청을 돌려준다. — DESIGN §5.1·§20.1·§20.10
+- DesignChatScope — 대화의 mode·folders는 저장 전에 검증하고 실패는 저장값을 바꾸지 않으며 새 대화는 설정 기본값을 복사한다. — DESIGN §5.1·§20.1
+- GoalWriteTx — Goal·Task 쓰기의 transaction 변형은 바깥 transaction의 되돌림에 함께 되돌려진다. — DESIGN §5.3
 - DesignQueue — 대기 입력의 순서·편집·claim은 최신 유효 snapshot만 dispatch하고 동시 입력·중단·재기동에도 수용한 입력을 잃거나 동시에 중복 dispatch하지 않는다. — DESIGN §20.1·§20.7
 - DesignDecisions — 선택 카드의 답·등록·삭제·리뷰 잠금은 해당 판본에 한 번만 적용되고 오래된 카드나 불일치하는 요청을 거부한다. — DESIGN §12·§20.5·§20.6
 - DesignProjection — 설계 progress·stream 읽기는 연결된 채팅·run의 유효 판본만 반환하고 확정된 답을 preview로 덮지 않는다. — DESIGN §20.8

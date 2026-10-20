@@ -230,7 +230,6 @@ func (s *Store) PromoteDesignQueue(ctx context.Context, chat, turn, version int6
 // An unfinished run link retains its execution slot when Open changes running to ready.
 const designDispatchCandidate = `SELECT p.id FROM design_turns p JOIN design_chats c ON c.id=p.chat_id
  WHERE p.chat_id=t.chat_id AND p.answer IS NULL AND p.error='' AND p.delivery IN ('ready','queued','steer','running')
- AND c.goal_id IS NULL AND c.registering_revision IS NULL AND c.registering_turn_id IS NULL
  AND (c.queue_paused=0 OR p.run_id IS NOT NULL)
  AND NOT EXISTS(SELECT 1 FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + `)
  ORDER BY CASE WHEN p.run_id IS NOT NULL THEN -1 WHEN p.kind='answer' THEN 0 WHEN p.delivery='steer' THEN 1

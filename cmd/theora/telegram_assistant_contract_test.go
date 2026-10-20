@@ -12,7 +12,7 @@ import (
 func caseTelegramAssistantCards(t *testing.T) {
 	_, s, _, h := assistantConsole(t)
 	ctx, at := context.Background(), time.Now()
-	chat, err := s.AssistantChat(ctx, at)
+	chat, err := s.TelegramChat(ctx, at)
 	designOK(t, err)
 	for i, tc := range []struct{ answer, notice string }{
 		{"", store.DesignSteeredText},
@@ -30,11 +30,10 @@ func caseTelegramAssistantCards(t *testing.T) {
 		if answer != "" {
 			want = answer + "\n\n" + want
 		}
-		for _, path := range []string{"/api/assistant", fmt.Sprintf("/api/design/%d", chat)} {
-			row := designRead(t, h, path)["turns"].([]any)[i].(map[string]any)
-			if _, exists := row["notice"]; exists || row["answer"] != want {
-				t.Fatal(row)
-			}
+		// Telegram input belongs to the Telegram conversation only.
+		row := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["turns"].([]any)[i].(map[string]any)
+		if _, exists := row["notice"]; exists || row["answer"] != want {
+			t.Fatal(row)
 		}
 		if len(notices) != i+1 || notices[i].text != want {
 			t.Fatal(notices)

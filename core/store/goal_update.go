@@ -19,6 +19,24 @@ import (
 // attempt packets are value snapshots; subsequent attempts read the new values
 // through Goals and Task.
 func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count int, err error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin goal update: %w", err)
+	}
+	defer rollback(tx, &err)
+	count, err = UpdateGoalTx(ctx, tx, data, by)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit goal update: %w", err)
+	}
+	return count, nil
+}
+
+// UpdateGoalTx applies the same JSON as UpdateGoal inside a caller-owned
+// transaction so registration can write the Goal and its own result together.
+func UpdateGoalTx(ctx context.Context, tx *sql.Tx, data []byte, by string) (count int, err error) {
 	if err := checkBy(by); err != nil {
 		return 0, err
 	}
@@ -26,13 +44,8 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 	if err != nil {
 		return 0, err
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("begin goal update: %w", err)
-	}
-	defer rollback(tx, &err)
 	// Serialize registration with execution commands before reading the graph.
-	if _, err := tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
+	if _, err = tx.ExecContext(ctx, "UPDATE run_control SET id=id WHERE id=1"); err != nil {
 		return 0, fmt.Errorf("lock goal update: %w", err)
 	}
 	var old graph.Goal
@@ -63,14 +76,7 @@ func (s *Store) UpdateGoal(ctx context.Context, data []byte, by string) (count i
 	if err != nil {
 		return 0, err
 	}
-	count, err = writeGoalUpdate(ctx, tx, old, goal, update, edges, by, time.Now())
-	if err != nil {
-		return 0, err
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("commit goal update: %w", err)
-	}
-	return count, nil
+	return writeGoalUpdate(ctx, tx, old, goal, update, edges, by, time.Now())
 }
 
 func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, update goalTaskUpdate, edges []graph.Edge, by string, now time.Time) (int, error) {

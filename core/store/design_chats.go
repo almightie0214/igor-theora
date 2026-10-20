@@ -18,17 +18,19 @@ var (
 	ErrDesignRegistering    = errors.New("design registration is in progress")
 	ErrDesignTurnPending    = errors.New("design turn is pending")
 	ErrDesignDraftChanged   = errors.New("design draft changed or is absent")
+	ErrDesignChatRunning    = errors.New("design chat has a running turn")
 )
 
 type DesignChat struct {
-	Model                                           string
-	ID, Revision, GoalSeq                           int64
-	Title, DraftID, DraftTitle, GoalID, Error, Kind string
-	Draft                                           []byte
-	RegisteringRevision                             *int64
-	Pending                                         bool
-	PendingChoiceID                                 int64
-	CreatedAt, UpdatedAt, RegisteredAt              time.Time
+	Model                                                 string
+	ID, Revision, GoalSeq                                 int64
+	Title, DraftID, DraftTitle, GoalID, Error, Kind, Mode string
+	Draft                                                 []byte
+	Folders                                               []string
+	RegisteringRevision                                   *int64
+	Pending                                               bool
+	PendingChoiceID                                       int64
+	CreatedAt, UpdatedAt, RegisteredAt                    time.Time
 }
 
 type DesignTurn struct {
@@ -150,6 +152,11 @@ func insertDesignTurn(ctx context.Context, tx *sql.Tx, chat int64, input DesignT
 	if err := checkDesignChoice(ctx, tx, chat); err != nil {
 		return 0, err
 	}
+	// Registration is no longer an admission lock, so an accepted input clears
+	// the marker and processing answer an older UI registration left behind.
+	if err := cancelDesignRegistration(ctx, tx, chat); err != nil {
+		return 0, err
+	}
 	// Queued rows alone do not occupy the composer, especially after Stop.
 	if input.Mode == "" || input.Mode == "send" {
 		if err := tx.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM design_turns WHERE chat_id=? AND answer IS NULL AND error='' AND delivery IN ('ready','steer','running'))`, chat).Scan(&c.Pending); err != nil {
@@ -201,6 +208,8 @@ func checkDesignTurnInput(input DesignTurnInput) error {
 
 // Acquire the SQLite write lock before reading admission state, including across
 // stores opened by the engine and UI. A rejected operation rolls this write back.
+// Registration state is not an admission lock: a chat keeps taking input while
+// its drafts are registered, so only the row's existence is checked here.
 func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, error) {
 	res, err := tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, id)
 	if err != nil {
@@ -213,21 +222,7 @@ func designChatForWrite(ctx context.Context, tx *sql.Tx, id int64) (DesignChat, 
 	if n == 0 {
 		return DesignChat{}, sql.ErrNoRows
 	}
-	c, err := scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
-	if err != nil {
-		return c, err
-	}
-	if c.GoalID != "" {
-		return c, ErrDesignChatRegistered
-	}
-	var registering sql.NullInt64
-	if err := tx.QueryRowContext(ctx, `SELECT registering_turn_id FROM design_chats WHERE id=?`, id).Scan(&registering); err != nil {
-		return c, err
-	}
-	if c.RegisteringRevision != nil || registering.Valid {
-		return c, ErrDesignRegistering
-	}
-	return c, nil
+	return scanDesignChat(tx.QueryRowContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.id=?`, id))
 }
 
 func (s *Store) PendingDesignTurn(ctx context.Context) (*DesignTurn, error) {
@@ -415,16 +410,19 @@ const designChatColumns = `c.model,c.kind,c.id,c.title,c.draft,c.draft_revision,
  COALESCE(json_extract(NULLIF(c.draft,''),'$.id'),''),COALESCE(json_extract(NULLIF(c.draft,''),'$.title'),''),
  EXISTS(SELECT 1 FROM design_turns t WHERE t.chat_id=c.id AND t.answer IS NULL AND t.error='' AND t.delivery NOT IN ('cancelled','done','steered')),
  COALESCE((SELECT error FROM design_turns t WHERE t.chat_id=c.id ORDER BY t.id DESC LIMIT 1),''),
- COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0)`
+ COALESCE((SELECT q.id FROM design_turns q WHERE q.chat_id=c.id AND ` + designChoicePending + ` LIMIT 1),0),c.mode,c.folders`
 
 func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 	var c DesignChat
-	var draft, created, updated, registered string
-	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID)
+	var draft, created, updated, registered, folders string
+	err := row.Scan(&c.Model, &c.Kind, &c.ID, &c.Title, &draft, &c.Revision, &c.GoalID, &c.GoalSeq, &registered, &c.RegisteringRevision, &created, &updated, &c.DraftID, &c.DraftTitle, &c.Pending, &c.Error, &c.PendingChoiceID, &c.Mode, &folders)
 	if err != nil {
 		return c, err
 	}
 	c.Draft = []byte(draft)
+	if err = json.Unmarshal([]byte(folders), &c.Folders); err != nil {
+		return c, err
+	}
 	c.Pending = c.Pending || c.PendingChoiceID != 0
 	for _, entry := range []struct {
 		text   string
@@ -442,7 +440,7 @@ func scanDesignChat(row interface{ Scan(...any) error }) (DesignChat, error) {
 }
 
 func (s *Store) DesignChats(ctx context.Context) ([]DesignChat, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.kind<>'assistant' ORDER BY c.updated_at DESC,c.id DESC`)
+	rows, err := s.db.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id ORDER BY c.updated_at DESC,c.id DESC`)
 	if err != nil {
 		return nil, err
 	}

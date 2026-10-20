@@ -9,7 +9,7 @@ import (
 )
 
 func TestAssistantQuotaTelegram(t *testing.T) {
-	f, chat := newAssistantFixture(t)
+	f, _ := newAssistantFixture(t)
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
 	id, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 1, "Telegram question", snapshot, f.clock.Now())
 	if err != nil {
@@ -34,7 +34,11 @@ func TestAssistantQuotaTelegram(t *testing.T) {
 		requests <- req
 		return response(toolCall("reply", map[string]any{"text": "answer"})), nil
 	})
-	queueAssistant(t, f, chat, "anything next")
+	// Telegram is its own conversation, so its next turn continues the Telegram
+	// input rather than an assistant-room message.
+	if _, err := f.db.AcceptAssistantTelegram(f.ctx, 42, 2, "anything next", snapshot, f.clock.Now()); err != nil {
+		t.Fatal(err)
+	}
 	f.tick()
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)

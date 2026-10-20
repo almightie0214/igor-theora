@@ -68,11 +68,12 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 		t.Fatal(initial)
 	}
 	designStatus(t, designPost(h, "/design/send", 0, 0, "first message"), 200, "")
+	// The list now shows every conversation, so pick the design one by kind.
 	chats, err := s.DesignChats(context.Background())
-	if err != nil || len(chats) != 1 {
+	if err != nil || len(chats) != 2 {
 		t.Fatal(chats, err)
 	}
-	chat := chats[0].ID
+	chat := namedDesignChat(t, chats)
 	_, turns := designDecisionChat(t, s, chat)
 	original := turns[0].Model
 	if original != chats[0].Model || !strings.Contains(original, `"model":"first"`) || strings.Contains(original, "fallback") {
@@ -127,4 +128,19 @@ func TestConsoleDesignRoomModels(t *testing.T) {
 			t.Fatal(turns)
 		}
 	})
+}
+
+// namedDesignChat picks the design conversation from a list that now contains
+// the project's other single conversations.
+func namedDesignChat(t *testing.T, chats []store.DesignChat) int64 {
+	var chat int64
+	for _, c := range chats {
+		if c.Kind != "assistant" {
+			chat = c.ID
+		}
+	}
+	if chat == 0 {
+		t.Fatal("design conversation is missing", chats)
+	}
+	return chat
 }

@@ -103,6 +103,7 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 			t.Fatal(err)
 		}
 		designStatus(t, designPost(designFresh(dir, s), "/design/send", chat, 0, "new message"), 200, "")
+		// Registration no longer locks a chat: accepted input clears the stale marker.
 		designUnlocked(t, s, chat)
 	})
 }
@@ -135,9 +136,10 @@ func caseConsoleDesignSend(t *testing.T) {
 		t.Fatal(err)
 	}
 	designOK(t, s.FinishDesignRegistration(context.Background(), chat, "g", time.Now()))
-	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 409, "이미 등록된 대화")
-	if wakes != 1 {
-		t.Fatal("rejected send woke engine", wakes)
+	// A registered chat keeps taking input; only its drafts carry the Goal link.
+	designStatus(t, designPost(h, "/design/send", chat, 0, "again"), 200, "")
+	if wakes != 2 {
+		t.Fatal("accepted send did not wake the engine", wakes)
 	}
 	req := httptest.NewRequest("POST", "http://localhost:1234/design/send", strings.NewReader(`{"chat":0,"text":"no"}`))
 	req.Header.Set("Content-Type", "application/json")

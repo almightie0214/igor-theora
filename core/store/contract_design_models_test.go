@@ -47,7 +47,7 @@ func TestDesignChatModels(t *testing.T) {
 	if turns[len(turns)-1].Model != second {
 		t.Fatal("revise did not snapshot room", turns)
 	}
-	assistant, err := s.AssistantChat(ctx, at)
+	assistant, err := s.TelegramChat(ctx, at)
 	designError(t, err, nil)
 	designError(t, s.SetDesignChatModel(ctx, assistant, second, at), nil)
 	id, err := s.AcceptAssistantTelegram(ctx, 42, 1, "question", first, at)

@@ -55,7 +55,7 @@ func checkAssistantAskDecisions(t *testing.T) {
 
 func checkAssistantAskExpired(t *testing.T) {
 	t.Parallel()
-	for _, mode := range []string{"timeout", "closed", "stopped", "answered", "missing", "no rule", "bad decision", "bad by", "not assistant"} {
+	for _, mode := range []string{"timeout", "closed", "stopped", "answered", "missing", "no rule", "bad decision", "bad by"} {
 		t.Run(mode, func(t *testing.T) {
 			t.Parallel()
 			s := newStore(t)
@@ -69,7 +69,7 @@ func checkAssistantAskExpired(t *testing.T) {
 				t.Fatal("invalid decision accepted")
 			}
 			switch mode {
-			case "timeout", "closed", "stopped", "answered", "missing", "not assistant":
+			case "timeout", "closed", "stopped", "answered", "missing":
 				designError(t, err, ErrAssistantAskExpired)
 			}
 			saved, err := s.AssistantDecision(ctx, run, 1)
@@ -77,7 +77,7 @@ func checkAssistantAskExpired(t *testing.T) {
 				t.Fatal("invalid decision persisted", saved, err)
 			}
 			switch mode {
-			case "timeout", "closed", "stopped", "answered", "not assistant":
+			case "timeout", "closed", "stopped", "answered":
 				asks, err := s.PendingAssistantAsks(ctx, now)
 				if err != nil || len(asks) != 0 {
 					t.Fatal(asks, err)
@@ -188,9 +188,6 @@ func assistantAskCase(t *testing.T, s *Store, chat, turn, run int64, mode string
 		decision = "bad"
 	case "bad by":
 		by = "model"
-	case "not assistant":
-		_, err := s.db.Exec("UPDATE design_chats SET kind='' WHERE id=?", chat)
-		designError(t, err, nil)
 	}
 
 	return
