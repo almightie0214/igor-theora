@@ -79,6 +79,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/engine
 
+- Lanes — implementer의 병렬 lane은 겹치지 않는 쓰기 범위와 독립 run 기록을 가지며 합류·취소·정지·재기동이 종료와 결과를 보존한다. — DESIGN §4.3-2·§4.7·§4.10·§7.4·§7.6
+
 - DesignInputSnapshot — 설계 입력은 유효한 모델 snapshot 없이 provider를 호출하지 않고 선택 모델과 인증 대기를 snapshot에 묶으며 설계 대화 계약은 유지한다. — DESIGN §8.6·§20.2
 - DesignQuota — 사용량 한도는 입력 종류와 무관하게 입력을 종료하고 다음 요청은 답하지 못한 입력을 보존하되 이전 도구 결과와 표시 오류를 잇지 않는다. — DESIGN §20.3·§20.4
 - DesignQuotaContinue — provider 장애나 대화 원인 실패 뒤 새 packet은 못 답한 입력만 보존하며 이전 run의 도구 결과를 잇지 않고, 한도 오류에는 가장 이른 미래의 소진 창 리셋 시각만 표시한다. — DESIGN §20.3·§20.4

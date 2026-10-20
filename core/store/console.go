@@ -32,7 +32,7 @@ func (s *Store) TaskTimes(ctx context.Context) (map[string]string, error) {
 // release are independent work and must not replace a Task's current stage.
 func (s *Store) LatestTaskRuns(ctx context.Context) ([]Run, error) {
 	return s.runs(ctx, `id IN (SELECT MAX(id) FROM runs WHERE status='running'
- AND stage NOT IN ('maestro','release','brief','watch','design','retro') GROUP BY goal_id,task_id)`)
+ AND goal_id NOT IN `+reservedGoals+` AND stage NOT IN ('maestro','release','brief','watch','design','retro') GROUP BY goal_id,task_id)`)
 }
 
 // ConsoleTask pairs the stored lifecycle row with execution intent.

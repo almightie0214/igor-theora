@@ -28,7 +28,14 @@ type PacketInput struct {
 	CodeBudget                                             string
 	SyncReview                                             string
 	UnchangedFix                                           bool
+	Lane                                                   *LanePacket
 	GateAbsent                                             bool
+}
+
+type LanePacket struct {
+	Index, Count  int
+	Brief         string
+	Paths, Others []string
 }
 
 type PacketDependency struct{ Title, MergedCommit string }
@@ -97,6 +104,7 @@ func BuildPacket(in PacketInput) string {
 	} else {
 		b.WriteString("\n# Finish\n\n작업이 끝나면 `submit`을 호출한다. 결정이 사용자의 것이면 `ask_user`를 호출한다.\n")
 	}
+	writeLanePacket(&b, in.Lane)
 	return b.String()
 }
 
@@ -246,4 +254,10 @@ func BuildRoundMessage(round int, gateOutput string, findings []Finding) string 
 		b.WriteString("\n# Dispositions\n\n각 finding을 고치거나 근거를 적어 거절하고 `submit.dispositions`에 전부 보고하라. fixed에는 cause(깨진 가정·규칙과 그 자리, 수정이 그 자리인지, 같은 원인의 다른 자리 처리)를 적는다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다.\n")
 	}
 	return b.String()
+}
+
+func writeLanePacket(b *strings.Builder, lane *LanePacket) {
+	if lane != nil {
+		fmt.Fprintf(b, "\n# Lane %d/%d\n\n%s\n\n이 lane의 paths: %s\n다른 lane과 부모의 paths (고치지 않는다): %s\n다른 lane이 고치는 중이라 테스트가 빨갈 수 있다. 질문은 부모에게 summary로 전하고 submit으로 끝낸다.\n", lane.Index, lane.Count, lane.Brief, strings.Join(lane.Paths, ", "), strings.Join(lane.Others, ", "))
+	}
 }

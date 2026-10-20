@@ -31,7 +31,7 @@ func caseInboxShowsRunRequest(t *testing.T) {
 		}
 		found++
 		argv, _ := json.Marshal(request.Argv)
-		if row["argv"] != string(argv) || row["text"] != request.Reason || row["seq"] != float64(request.Seq) || row["title"] != "🔧 명령 승인 T-4 | task" {
+		if row["argv"] != string(argv) || row["text"] != request.Reason || row["seq"] != float64(request.Seq) || row["title"] != "🔧 명령 승인 T-5 | task" {
 			t.Fatal(row)
 		}
 	}

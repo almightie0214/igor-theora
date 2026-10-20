@@ -52,9 +52,9 @@ func Open(path string) (*Store, error) {
 	for _, change := range []func(*sql.DB) error{
 		addCachedColumn,
 		func(db *sql.DB) error { return addRunModelColumn(db, fillRunModelColumn) },
-		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
+		rebuildRuns, addRunParentColumn, rebuildEdges, rebuildJudgeUsage,
 		ensureDisplayColumns, addTaskAllowedColumn, addTaskCompareColumn, addGoalStoppedColumn, ensureExecutionSchema, addBriefTask,
-		addAssistantKind, addDesignTask, addRetroTask, fillNullSeq, ensureModelUsage,
+		addAssistantKind, addDesignTask, addRetroTask, addLanesTask, fillNullSeq, ensureModelUsage,
 	} {
 		if err := change(db); err != nil {
 			return nil, errors.Join(err, s.Close())

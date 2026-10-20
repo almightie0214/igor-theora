@@ -39,7 +39,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 계약 1의 CLI 실행 제어는 `/execution`과 같은 출처·명령 세대·기동·wake 경계를 쓰고 목표 프로젝트의 엔진만 기동한다. 필요하면 지원 부모를 대기 상태로 띄운 뒤 의도를 저장한다. stdout은 `시작 요청: … · 명령 세대 <n>` 또는 `종료 요청 (중단·정리 확인 중): … · 명령 세대 <n>`이다. 저장 뒤 wake가 실패해도 저장된 의도는 되돌리지 않으며 오류의 `accepted`·`generation`이 이를 구별한다. 계약 1에서 `run --until`·`stop --now`는 안내와 exit 2이며 실행 선택·긴급종료 파일을 바꾸지 않는다. 계약 0 경계는 §15.7에 모은다 (`cmd/theora/run_control.go`의 `executionCommand`, `console_execution.go`의 `execute`).
 
-**표시 번호.** 프로젝트 DB별 `G-<n>`·`T-<n>`은 1부터 세고 0을 채우지 않는다. Task 번호열은 Goal마다 다시 시작하지 않는다. 번호와 제목을 함께 쓰면 `T-45 | <제목>`이고 slug는 저장 키·경로·로그 라벨에 남는다. `AddGoal`은 Goal 번호와 JSON 순서의 Task 번호를 같은 트랜잭션에서 부여한다. 예약 Goal 셋(briefer·designer·retro)은 open 뒤 `seq IS NULL` 채우기로 번호를 받아 새 DB의 사람 첫 Goal은 G-4다. close·retry·update는 번호를 바꾸지 않는다 (`core/store/seq.go`, `store.go`).
+**표시 번호.** 프로젝트 DB별 `G-<n>`·`T-<n>`은 1부터 세고 0을 채우지 않는다. Task 번호열은 Goal마다 다시 시작하지 않는다. 번호와 제목을 함께 쓰면 `T-45 | <제목>`이고 slug는 저장 키·경로·로그 라벨에 남는다. `AddGoal`은 Goal 번호와 JSON 순서의 Task 번호를 같은 트랜잭션에서 부여한다. 예약 Goal 넷(briefer·designer·retro·lanes)은 open 뒤 `seq IS NULL` 채우기로 번호를 받아 새 DB의 사람 첫 Goal은 G-5다. close·retry·update는 번호를 바꾸지 않는다 (`core/store/seq.go`, `store.go`).
 
 `status`·`usage`·`goal close`·`goal issue`·`goal start/stop`의 Goal 인자는 G 번호도, `log`·`task` 명령의 Task 인자는 T 번호도 받으며 대소문자를 무시한다. Goal은 정확히 일치하는 slug가 번호 해석보다 우선한다. 없는 번호는 `unknown goal G-<n>`·`unknown task T-<n>`으로 exit 2다. `start/stop` 범위 인자는 소문자 slug `goal[/task]`다. 표시 번호를 JSON id나 deps로 치환하지 않는다 (`cmd/theora/seq.go`, `main.go`의 `controlTarget` 검사).
 

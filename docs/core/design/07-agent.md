@@ -21,7 +21,7 @@
 
 원래 `model_response` event는 그대로 남긴다. 다음 요청의 대화에서는 성공한 종료 tool·submit 안내 뒤의 미실행 호출과 incomplete의 미실행 호출을 제외한다. 실행하지 않은 호출을 결과 없는 상태로 다시 보내지 않기 위해서다.
 
-implementer의 `delegate`는 엔진의 `Spec.Delegate(ctx, lanes)`를 호출하고 바로 결과를 돌려주는 비종료 tool이다. 검사 거절 문자열은 run을 끝내지 않지만 콜백 오류는 `internal_error`다. `submit`·`ask_user`는 종료 처리 전에 `Spec.Join(ctx)`를 호출하며, 빈 안내일 때만 원래 종료 검증으로 간다. 합류 오류는 부모 context 취소면 `interrupted`, run 시간 한도면 `budget_exhausted`·`Budget: limit`, 그 밖은 `internal_error`다. `Run`은 모든 반환 경로에서 `Spec.Close`를 한 번 호출하고 그 뒤 TempDir를 삭제한다. 루프 context는 먼저 취소되므로 엔진이 lane 종료를 기다린 뒤 파일을 지울 수 있다.
+implementer의 `delegate`는 엔진의 `Spec.Delegate(ctx, lanes)`를 호출하고 바로 결과를 돌려주는 비종료 tool이다. 검사 거절 문자열은 run을 끝내지 않지만 콜백 오류는 `internal_error`다. `submit`·`ask_user`는 종료 처리 전에 `Spec.Join(ctx)`를 호출하며, 빈 안내일 때만 원래 종료 검증으로 간다. 합류 오류는 부모 context 취소면 `interrupted`, run 시간 한도면 `budget_exhausted`·`Budget: limit`, 그 밖은 `internal_error`다. `Run`은 모든 반환 경로에서 `Spec.Close`를 한 번 호출하고 그 뒤 TempDir를 삭제한다. 루프 context는 먼저 취소되므로 엔진이 lane 종료를 기다린 뒤 파일을 지울 수 있다. Task agent와 lane의 event Sink는 취소와 무관한 30초 기록 문맥을 써서 합류 취소 결과를 저장할 때 원래 interrupted/한도 분류가 단순한 문맥 취소 기록 오류로 바뀌지 않게 한다. 실제 저장 실패는 internal_error다.
 
 설계 대화에는 `ChatBoundary` steer 검사와 본 요청의 공개 답변·생각 요약 stream observer가 연결된다. 끝난 tool 결과까지만 남기는 경계·preview·최종 저장은 §20에서 정한다. checkpoint 요청에는 이 observer를 붙이지 않는다.
 
@@ -96,6 +96,8 @@ submit은 합류 뒤 decode → 구조 검증 → CheckSubmit → implementer Ch
 
 attempt 출력 디렉터리가 있으면 실행기가 준 stdout·stderr를 합쳐 `.theora/outputs/<goal>--<task>--a<attempt>/<call_id>.txt`에 남긴다. 파일은 실행기의 stream별 캡처 상한까지이며 무제한 원문을 뜻하지 않는다. 잘린 결과에는 `full output: read_output "<call_id>"` 안내를 넣는다. 쓰기 실패는 WARN 후 기존 결과를 유지한다. 일반 call id는 이 파일을 우선 읽고, 없으면 같은 Task의 events에 남은 결과를 읽는다. 다른 Task의 출력을 노출하지 않는다.
 
+lane 출력은 부모 attempt 출력 아래 `lane<run id>/`에 두어 같은 call id가 충돌하지 않게 한다. lane의 read_output은 자기 run의 events만 읽고 gate id는 거부한다. lane TempDir는 부모 TempDir 아래 `lane<index>/`라 부모 종료·사용자 정지의 정리가 함께 덮는다.
+
 정확한 `gate-<run>-<n>` id는 파일보다 events를 먼저 조회한다. 해당 Task·gate run의 n번째 명령 결과에서 stdout·stderr와 캡처 잘림 표시를 읽는다. 다른 Task·명령 아닌 event·범위 밖 n은 모르는 id와 같은 오류다. read_output은 경로·전체 줄 수·범위를 표시하며 offset은 1부터, limit은 read_file과 같이 기본·최대 2,000이다. 긴 한 줄은 머리 포함 64 KiB 안의 UTF-8 조각으로 나눠 줄로 세므로 다음 offset으로 끝까지 읽을 수 있다.
 
 저장된 model_request는 전체 요청 복사를 반복하는 대신 같은 run의 이전 요청 공통 접두 Keep와 Append 참조를 쓴다. Append는 앞선 model_response의 항목 위치, tool_result call id 또는 inline Item이다. Instructions·Tools도 같으면 상속한다. 첫 요청은 inline으로 시작하며 이전 run을 참조하지 않는다. 저장 전 재조립 결과가 실제 요청 JSON과 같은지 검사하고, 참조 표현이 같지 않으면 전체 inline envelope로 다시 검사한다. 잘못된 참조는 거부한다. 이는 저장 형식의 절약이며 provider에는 여전히 전체 요청을 보낸다. 표시·대화 이어 가기·예산 집계는 재조립한 요청을 읽는다.
@@ -122,6 +124,7 @@ compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructi
 - 이어 간 run의 첫 응답, provider/model/account 전환 뒤 첫 응답, compaction delta와 compaction 뒤 첫 응답은 재독 비캐시 입력을 예산에서 제외한다. 출력은 모두 센다. 전환 전 실패한 Tried 사용량은 사용량에만 넣는다.
 - 재시작·provider 장애·질문 답 뒤 같은 attempt·round를 이을 때 앞선 implement 사용 토큰·시간을 빼고 시작한다. review 대화를 이어 갈 때도 같은 이월을 적용한다. 새 round의 review·gate·merge에는 이월하지 않는다. 남은 한도가 0 이하이면 모델 호출 없이 예산 실패다.
 - implement의 토큰·시간 한도(`Budget: limit`)는 attempt를 소모하지 않고 `blocked`, 사유 `budget_exhausted: tokens=<사용>/<한도> duration=<사용>/<한도>`로 둔다. 가장 최근 retry 뒤 같은 attempt·round의 grant 수로 `기본 한도 × (1 + grant 수) − 앞선 사용분`을 계산한다. GrantBudget은 최신 해당 실패 run에 by·reason note를 쓰고 같은 attempt를 ready로 바꾸는 transaction이다. worktree·대화·pending conflict를 유지하며 `Operator: budget granted — <reason>`을 전한다. context 초과와 다른 stage 실패는 §4의 실패 규칙을 따른다. 증액 판단과 코드 예산은 §3.6·§12.4를 참고한다.
+- lane은 설정의 기본 토큰·시간 한도를 쓰고 부모의 소비량·승인 배수를 적용하지 않는다. 부모 run의 취소·시간 한도도 공유하며 합류 대기 중 시간 한도 만료는 `budget_exhausted`·`Budget: limit`다.
 - 최근 `no_progress_window`(기본 4)개 tool의 이름·인자가 모두 같으면 다른 접근이나 제출을 요구하는 user message를 한 번 보낸다. 그 뒤 같은 조건이면 `no_progress`다. 알림·submit 안내가 예산이나 무진전 상태를 초기화하지 않는다.
 
 ### 7.7 프롬프트와 packet

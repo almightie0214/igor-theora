@@ -67,6 +67,7 @@ type attemptState struct {
 	budgetCodeCommit                          string
 	judgeInput                                *judgeInput
 	lessons                                   string
+	lanes                                     []*laneState
 	job                                       *job
 }
 

@@ -94,6 +94,15 @@ func (e *Engine) stoppedResult(parent context.Context, j *job, out *outcome) err
 	if err != nil {
 		return err
 	}
+	ids := make([]int64, 0, len(runs))
+	for _, run := range runs {
+		ids = append(ids, run.ID)
+	}
+	lanes, err := e.deps.Store.OpenLaneRuns(ctx, ids)
+	if err != nil {
+		return err
+	}
+	open = append(open, lanes...)
 	if len(open) != 0 {
 		return fmt.Errorf("task stop has %d open runs", len(open))
 	}

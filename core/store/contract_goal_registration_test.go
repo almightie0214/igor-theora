@@ -43,7 +43,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 	defer s.Close()
 	ctx := context.Background()
 	task, err := s.Task(ctx, ref)
-	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, Seq: 4}
+	want := graph.Task{GoalID: "g", ID: "a", Title: "first", Spec: "a spec", Status: graph.ReadyStatus, Touches: []string{"core/graph/"}, Seq: 5}
 	if err != nil || !reflect.DeepEqual(task, want) {
 		t.Fatalf("task = %+v, %v", task, err)
 	}
@@ -56,7 +56,7 @@ func checkGraphSurvivesReopen(t *testing.T) {
 		t.Fatalf("edges: %+v %v", edges, err)
 	}
 	goals, err := s.Goals(ctx)
-	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 4}}) {
+	if err != nil || !reflect.DeepEqual(goals, []graph.Goal{{ID: "g", Title: "goal", Spec: "spec", Seq: 5}}) {
 		t.Fatalf("goals: %+v %v", goals, err)
 	}
 }
@@ -131,7 +131,7 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	addSeqGoal(t, s, seqGoal("g", "c", "a", "b"))
 	addSeqGoal(t, s, seqGoal("h", "e", "d"))
 	before := seqState(t, s)
-	want := "1:theora-briefer,2:theora-designer,3:theora-retro,4:g,5:h\n1:theora-briefer/briefer,2:theora-designer/designer,3:theora-retro/retro,4:g/c,5:g/a,6:g/b,7:g/goal-review,8:h/e,9:h/d,10:h/goal-review"
+	want := "1:theora-briefer,2:theora-designer,3:theora-retro,4:theora-lanes,5:g,6:h\n1:theora-briefer/briefer,2:theora-designer/designer,3:theora-retro/retro,4:theora-lanes/lanes,5:g/c,6:g/a,7:g/b,8:g/goal-review,9:h/e,10:h/d,11:h/goal-review"
 	if before != want {
 		t.Fatalf("%s; want %s", before, want)
 	}
@@ -162,8 +162,8 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 		t.Fatal(after)
 	}
 	addSeqGoal(t, s, seqGoal("i", "t"))
-	goal, err := s.GoalBySeq(ctx, 6)
-	task, taskErr := s.TaskBySeq(ctx, 11)
+	goal, err := s.GoalBySeq(ctx, 7)
+	task, taskErr := s.TaskBySeq(ctx, 12)
 	if err != nil || taskErr != nil || goal.ID != "i" || task.GoalID != "i" {
 		t.Fatal(goal, task, err, taskErr)
 	}

@@ -36,8 +36,8 @@ func telegramCheckHumanAnswer(t *testing.T, s *store.Store, ref graph.TaskRef, i
 }
 
 func telegramCheckQuestion(t *testing.T, s *store.Store, api *telegramFixture, question string, last int64) {
-	want := "❓ T-4 | task\n" + question + "\n이 메시지에 답장하면 답변으로 기록됩니다"
-	if api.sends[0]["text"] != want || !telegramQuestion(api, "❓ T-4 | task") {
+	want := "❓ T-5 | task\n" + question + "\n이 메시지에 답장하면 답변으로 기록됩니다"
+	if api.sends[0]["text"] != want || !telegramQuestion(api, "❓ T-5 | task") {
 		t.Fatal(api.sends)
 	}
 	if yes, err := s.HasTelegramMessage(context.Background(), fmt.Sprintf("input:g/t:%d", last)); err != nil || !yes {
@@ -113,7 +113,7 @@ func telegramWaitsBlockedEscalate(t *testing.T) {
 	telegramBind(t, b, s)
 	telegramGateBlocked(t, s)
 	telegramEscalate(t, s)
-	if err := b.notify(context.Background(), s); err != nil || !telegramSent(api, "⛔ T-4 | task") {
+	if err := b.notify(context.Background(), s); err != nil || !telegramSent(api, "⛔ T-5 | task") {
 		t.Fatal(err, api.sends)
 	}
 }

@@ -11,7 +11,7 @@ import (
 
 const DesignGoal = "theora-designer"
 const DesignTask = "designer"
-const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer','theora-retro')"
+const reservedGoals = "('theora-briefer','theora-babysitter','theora-designer','theora-retro','theora-lanes')"
 
 var (
 	ErrDesignTurnPending  = errors.New("design turn is pending")

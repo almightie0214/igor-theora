@@ -68,6 +68,8 @@ prepare는 history를 읽고 §4.7의 worktree 이어받기를 먼저 판정한�
 
 round 1부터 §7의 implementer 루프를 실행한다. 성공하려면 `submit`을 호출해야 한다. 오류 없이 반환했어도 종료 결과가 없으면 `no_submit`이다. tool 없는 완료 응답만 연속 두 번이면 §7.2의 `no_progress`다. 비교 Task의 구현 모델 사슬은 fallback을 포함한 `compare.role`을 쓰고 reviewer·Maestro는 설정값을 그대로 쓴다.
 
+implementer는 `delegate`로 같은 worktree의 독립 paths를 lane 1~4개에 맡긴다. 모든 입력을 검사한 뒤 부모 루프에서 run과 spec 전부를 만들고 goroutine을 시작하므로 attempt 상태를 lane과 공유하지 않는다. lane은 예약 Goal/Task `theora-lanes/lanes`의 implement run이며 `parent_run`으로 부모를 가리켜 일반 Task run 목록·복원 순서에 끼지 않는다. 부모는 자기 몫을 계속하고 submit·ask_user에서 전부 합류한 비종료 안내를 받은 뒤 검사·재제출한다. 합류 전 부모는 lane paths 안, lane은 자기 paths 밖 쓰기를 거부한다. lane 실패는 부모가 판단하며 attempt 실패로 전파하지 않는다. 각 lane goroutine만 취소와 무관한 30초 기록 문맥으로 행을 한 번 닫고 done 채널을 닫는다. agent의 Close는 모든 반환 경로에서 lane 종료를 기다린 뒤 TempDir 삭제·salvage·부모 종료가 진행되게 한다. lane 종료 기록 실패는 implement 실행의 internal_error로 돌려 기존 fail·salvage·closeStage가 부모 행을 한 번 기록한다. 사용자 정지는 부모 attempt의 OpenLaneRuns까지 비어야 paused가 되며, 시작 초기화는 열린 lane을 interrupted로 닫는다. 재진입 Restart에는 이전 부모 run의 lane별 paths·저장 status/failure와 남은 편집을 확인해 다시 맡기거나 직접 하라는 안내를 덧붙인다.
+
 #### 4.3-3 capture
 
 엔진이 worktree의 변경을 `.gitignore`를 존중해 add·commit하고 `candidate_commit`을 기록한다. round 1 무변경은 `empty_candidate`다. 다만 worktree HEAD가 base와 다르면 그 HEAD를 candidate로 채택할 수 있고, Goal review 지적을 전부 거절하는 무변경 수정은 §4.9의 예외를 따른다. round ≥ 2 무변경은 직전 candidate와 `unchanged: true`를 기록한다 (§4.8).

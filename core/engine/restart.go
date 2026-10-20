@@ -121,7 +121,7 @@ func (e *Engine) restartAttempt(ctx context.Context, task graph.Task) (*attemptS
 		return nil, err
 	}
 	a.syncHead = true
-	return a, nil
+	return a, e.laneRestart(ctx, a)
 }
 
 func (e *Engine) recountContinued(ctx context.Context, a *attemptState, runs []store.Run, last store.Run, found, chain bool) error {

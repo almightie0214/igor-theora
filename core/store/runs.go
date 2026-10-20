@@ -19,7 +19,7 @@ type UsageRow struct {
 }
 
 type Run struct {
-	ID                                                  int64
+	ID, ParentRun                                       int64
 	GoalID, TaskID                                      string
 	Attempt, Round                                      int
 	Stage, Status                                       string
@@ -45,8 +45,8 @@ func (s *Store) StartRun(ctx context.Context, run Run) (int64, error) {
 	if run.StartedAt.IsZero() {
 		return 0, fmt.Errorf("start run requires a nonzero start time")
 	}
-	result, err := s.db.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit)
-		VALUES(?,?,?,?,?,'running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''))`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, timestamp(run.StartedAt), run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit)
+	result, err := s.db.ExecContext(ctx, `INSERT INTO runs(goal_id,task_id,attempt,round,stage,status,started_at,worktree,base_commit,candidate_commit,merged_commit,parent_run)
+		VALUES(?,?,?,?,?,'running',?,NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,''),NULLIF(?,0))`, run.GoalID, run.TaskID, run.Attempt, run.Round, run.Stage, timestamp(run.StartedAt), run.Worktree, run.BaseCommit, run.CandidateCommit, run.MergedCommit, run.ParentRun)
 	if err != nil {
 		return 0, fmt.Errorf("start run: %w", err)
 	}
@@ -147,12 +147,12 @@ const runModelSQL = `COALESCE((SELECT COALESCE(json_extract(payload,'$.Provider'
  ORDER BY seq DESC LIMIT 1), '')`
 
 const runColumns = `id,goal_id,task_id,attempt,round,stage,status,COALESCE(failure,''),started_at,COALESCE(finished_at,''),
-	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,''),COALESCE(progress,''),model`
+	COALESCE(worktree,''),COALESCE(base_commit,''),COALESCE(candidate_commit,''),COALESCE(merged_commit,''),input_tokens,output_tokens,cached_input_tokens,COALESCE(result,''),COALESCE(progress,''),model,COALESCE(parent_run,0)`
 
 func scanRun(row interface{ Scan(...any) error }) (Run, error) {
 	var run Run
 	var started, finished string
-	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result, &run.Progress, &run.Model)
+	err := row.Scan(&run.ID, &run.GoalID, &run.TaskID, &run.Attempt, &run.Round, &run.Stage, &run.Status, &run.Failure, &started, &finished, &run.Worktree, &run.BaseCommit, &run.CandidateCommit, &run.MergedCommit, &run.Usage.Input, &run.Usage.Output, &run.Usage.CachedInput, &run.Result, &run.Progress, &run.Model, &run.ParentRun)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return run, fmt.Errorf("read run: %w", ErrRunNotFound)

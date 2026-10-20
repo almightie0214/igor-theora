@@ -121,7 +121,9 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 				}
 				a.priorTarget = resp.Target()
 			}
-			return e.deps.Store.AppendEvent(ctx, a.runID, kind, string(payload), e.deps.Clock.Now())
+			writeCtx, cancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+			defer cancel()
+			return e.deps.Store.AppendEvent(writeCtx, a.runID, kind, string(payload), e.deps.Clock.Now())
 		}}
 	if path, _ := e.taskTree(a.task, a.task.Attempt); a.worktree != path {
 		spec.OutputDir = ""
@@ -131,6 +133,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 		a.reviewPrior.apply(&spec)
 	} else if writer {
 		if role == "implementer" {
+			e.bindLanes(&spec, a, s)
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)
 			if len(a.task.Allowed) > 0 {
@@ -223,6 +226,9 @@ func (e *Engine) implement(ctx context.Context, a *attemptState) error {
 		return &agent.RunError{Failure: string(graph.BudgetExhausted), Budget: "limit"}
 	}
 	result, err := e.agent(ctx, a, implementRole(a.task.GoalID))
+	if laneErr := laneRecordError(a); laneErr != nil {
+		err = &agent.RunError{Failure: string(graph.InternalError), Cause: errors.Join(laneErr, err)}
+	}
 	a.conversation = &result.Conversation
 	if result.Question != nil {
 		a.question = result.Question.Question

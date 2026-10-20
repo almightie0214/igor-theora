@@ -93,7 +93,7 @@ func (e *Engine) interruptPausedComparisons(ctx context.Context) error {
 
 // Slot-free runs need initialization independently of running Task attempts.
 func (e *Engine) resetSideRuns(ctx context.Context) error {
-	for _, reset := range []func(context.Context) error{e.resetWatch, e.resetBrief, e.resetDesigner, e.resetRetro, e.resetMaestro, e.resetCurator, e.resetGoalReview} {
+	for _, reset := range []func(context.Context) error{e.resetLanes, e.resetWatch, e.resetBrief, e.resetDesigner, e.resetRetro, e.resetMaestro, e.resetCurator, e.resetGoalReview} {
 		if err := reset(ctx); err != nil {
 			return err
 		}

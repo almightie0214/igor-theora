@@ -41,6 +41,7 @@ CREATE TABLE IF NOT EXISTS runs (
   result TEXT,
   progress TEXT,
   model TEXT NOT NULL DEFAULT '',
+  parent_run INTEGER,
   FOREIGN KEY (goal_id, task_id) REFERENCES tasks(goal_id, id));
 CREATE TABLE IF NOT EXISTS events (
   seq INTEGER PRIMARY KEY AUTOINCREMENT, run_id INTEGER NOT NULL REFERENCES runs(id),
