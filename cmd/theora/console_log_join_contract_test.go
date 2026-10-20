@@ -31,15 +31,18 @@ func caseConsoleLogEventDetail(t *testing.T) {
 	message := strings.Repeat("message\n", 50)
 	item, _ := json.Marshal(map[string]any{"type": "message", "role": "user", "content": []any{map[string]string{"text": message}}})
 	cases := []struct {
-		kind, payload string
-		wants         []string
+		kind, payload, format string
+		wants                 []string
 	}{
-		{"tool_call", string(edit), []string{"a.go\n\n--- old\n" + old, "+++ new\n" + newText}},
-		{"tool_result", string(result), []string{output}},
-		{"tool_result", `{"argv":["git","push"],"exit_code":1,"stdout":"out","stderr":"err"}`, []string{"git push · exit 1", "stdout:\nout", "stderr:\nerr"}},
-		{"tool_result", `{"Argv":["go","test"],"ExitCode":0,"Duration":12000000000,"Stdout":"b3V0","Stderr":"ZXJy"}`, []string{"go test · exit 0 · 12s", "stdout:\nout", "stderr:\nerr"}},
-		{"model_request", `{"Model":"m","Effort":"high","CacheKey":"key","Keep":2,"Append":[{"item":` + string(item) + `},{"response":0,"index":3},{"tool_result":"call_a"},{"item":{"type":"reasoning"}}]}`, []string{"Model m · Effort high · CacheKey key", "대화 6개 (유지 2 · 추가 4)", "user:\n" + message, "[응답 #0 item 3]", "[tool_result call_a]", "reasoning"}},
-		{"model_request", `{"Items":[` + string(item) + `,{"type":"function_call"}]}`, []string{"대화 2개 (유지 0 · 추가 2)", "user:\n" + message, "function_call"}},
+		{"tool_call", string(edit), "text", []string{"a.go\n\n--- old\n" + old, "+++ new\n" + newText}},
+		{"tool_result", string(result), "text", []string{output}},
+		{"tool_result", `{"argv":["git","push"],"exit_code":1,"stdout":"out","stderr":"err"}`, "text", []string{"git push · exit 1", "stdout:\nout", "stderr:\nerr"}},
+		{"tool_result", `{"Argv":["go","test"],"ExitCode":0,"Duration":12000000000,"Stdout":"b3V0","Stderr":"ZXJy"}`, "text", []string{"go test · exit 0 · 12s", "stdout:\nout", "stderr:\nerr"}},
+		{"model_request", `{"Model":"m","Effort":"high","CacheKey":"key","Keep":2,"Append":[{"item":` + string(item) + `},{"response":0,"index":3},{"tool_result":"call_a"},{"item":{"type":"reasoning"}}]}`, "text", []string{"Model m · Effort high · CacheKey key", "대화 6개 (유지 2 · 추가 4)", "user:\n" + message, "[응답 #0 item 3]", "[tool_result call_a]", "reasoning"}},
+		{"model_request", `{"Items":[` + string(item) + `,{"type":"function_call"}]}`, "text", []string{"대화 2개 (유지 0 · 추가 2)", "user:\n" + message, "function_call"}},
+		{"model_response", `{"Provider":"codex","Model":"m","Usage":{"Input":10},"Tried":[{"Model":"old"}],"Items":[{"type":"message","content":[{"text":"**x**"}]},{"type":"function_call","name":"run"},{"type":"message","content":[{"text":"second"}]}]}`, "markdown", []string{"**x**", "second"}},
+		{"model_response", `{"Items":[{"type":"function_call","name":"run"},{"type":"function_call","name":"read_file"}]}`, "markdown", []string{"호출: run, read_file"}},
+		{"tool_call", `{"name":"submit","arguments":{"summary":"**x**"}}`, "markdown", []string{"summary: **x**"}},
 	}
 	handler := uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	for _, tc := range cases {
@@ -54,12 +57,18 @@ func caseConsoleLogEventDetail(t *testing.T) {
 		response := httptest.NewRecorder()
 		handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", seq), nil))
 		var body struct {
-			Seq        int64
-			Kind, Text string
-			Diff       *struct{ Path, Old, New string }
+			Seq                int64
+			Kind, Text, Format string
+			Diff               *struct{ Path, Old, New string }
 		}
-		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &body) != nil || body.Seq != seq || body.Kind != tc.kind {
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &body) != nil {
 			t.Fatal(response.Code, response.Body.String())
+		}
+		if got, want := fmt.Sprint(body.Seq, body.Kind, body.Format), fmt.Sprint(seq, tc.kind, tc.format); got != want {
+			t.Fatal(got, want)
+		}
+		if tc.kind == "model_response" && body.Text != strings.Join(tc.wants, "\n\n") {
+			t.Fatal("response body", body.Text)
 		}
 		checkConsoleDiff(t, body.Diff, tc.payload == string(edit), old, newText)
 		for _, want := range tc.wants {
@@ -74,6 +83,7 @@ func caseConsoleLogEventDetail(t *testing.T) {
 	testConsoleDetailInput(t, handler)
 	testConsoleDetailText(t, s, id, handler)
 	testConsoleDiffLimit(t)
+	checkConsoleLogModels(t, s, handler)
 }
 
 // goalUpdateNote builds the note a Goal update records: the new values under
@@ -128,12 +138,7 @@ func testConsoleDetailInput(t *testing.T, handler http.Handler) {
 func testConsoleDetailText(t *testing.T, s *store.Store, id int64, handler http.Handler) {
 	response := `{"Provider":"codex","Model":"m","Account":"a","Tried":[{"Model":"old"}],"Usage":{"Input":10,"CachedInput":5,"Output":2},"Items":[{"type":"message","content":[{"text":"full\nmessage"}]},{"type":"function_call","name":"edit_file"},{"type":"reasoning","secret":"omit me"}]}`
 	text := consoleEventDetail(store.Event{Kind: "model_response", Payload: response})
-	for _, want := range []string{"codex/m@a", "Tried:", "old", "Input 10 · CachedInput 5 · Output 2", "full\nmessage", "function_call: edit_file"} {
-		if !strings.Contains(text, want) {
-			t.Fatal(text, want)
-		}
-	}
-	if strings.Contains(text, "omit me") || strings.Contains(text, "reasoning") {
+	if text != "full\nmessage" {
 		t.Fatal(text)
 	}
 	payload, _ := json.Marshal(map[string]string{"output": strings.Repeat("😀", 200010)})
@@ -234,6 +239,34 @@ func testConsoleDiffLimit(t *testing.T) {
 	} {
 		if consoleEditDiff(tc) != nil {
 			t.Fatal("unexpected diff", tc)
+		}
+	}
+}
+
+func checkConsoleLogModels(t *testing.T, s *store.Store, handler http.Handler) {
+	id := seedRun(t, s, "implement", 2)
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ kind, payload, model string }{
+		{"model_request", `{"Model":"requested"}`, ""},
+		{"model_response", `{"Provider":"codex","Model":"first"}`, "codex/first"},
+		{"model_response", `{"Provider":"claude","Model":"last"}`, "claude/last"},
+		{"finished", "", "claude/last"},
+	} {
+		if tc.kind == "finished" {
+			if err := s.FinishRun(t.Context(), id, "succeeded", "", "", store.Usage{}, at); err != nil {
+				t.Fatal(err)
+			}
+		} else if err := s.AppendEvent(t.Context(), id, tc.kind, tc.payload, at); err != nil {
+			t.Fatal(err)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?run=%d", id), nil))
+		var rows []struct {
+			Run   int64
+			Model *string
+		}
+		if recorder.Code != 200 || json.Unmarshal(recorder.Body.Bytes(), &rows) != nil || len(rows) != 1 || rows[0].Run != id || rows[0].Model == nil || *rows[0].Model != tc.model {
+			t.Fatal(tc.kind, recorder.Code, recorder.Body.String())
 		}
 	}
 }

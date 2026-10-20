@@ -351,7 +351,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   paintFiles();resizeText();
  }
  function updateContents(root,list,id,engine,valid,position,sameChat) {
-  const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log,.event-detail')].map(node=>({node,top:node.scrollTop})));
+  const logTops=[...progress.values()].flatMap(p=>[...p.node.querySelectorAll('.design-progress-log')].map(node=>({node,top:node.scrollTop})));
   const listNode=root.querySelector('.design-list'),draftNode=root.querySelector('.design-draft');
   const listTop=listNode?.scrollTop||0,listLeft=listNode?.scrollLeft||0,draftTop=draftNode?.querySelector('.design-draft-body')?.scrollTop||0;
   const content=thread(data,engine,settings?.assistant);

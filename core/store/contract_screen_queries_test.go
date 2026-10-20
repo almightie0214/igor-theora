@@ -61,18 +61,43 @@ func checkScreenEventsCursor(t *testing.T) {
 func checkScreenRunsHeaders(t *testing.T) {
 	reader, writer, _, a, b := newTaskLogPair(t)
 	ctx := t.Context()
-	if err := writer.FinishRun(ctx, b, "succeeded", "", `{"affected":true,"body":"SECRET"}`, Usage{}, time.Now()); err != nil {
-		t.Fatal(err)
-	}
+	seedScreenRunModels(t, reader, writer, a, b)
 	all, err := reader.ScreenRuns(ctx, nil)
 	if err != nil || len(all) != 2 {
 		t.Fatalf("%+v %v", all, err)
 	}
-	if all[0].ID != a || all[1].ID != b || all[0].Status != "running" || all[1].Status != "succeeded" || strings.Contains(all[1].Result, "SECRET") {
+	if all[0].ID != a || all[1].ID != b || all[0].Status != "running" || all[1].Status != "succeeded" || strings.Contains(all[1].Result, "SECRET") || all[0].Model != "codex/last" || all[1].Model != "codex/last" {
 		t.Fatal(all)
 	}
-	selected, err := reader.ScreenRuns(ctx, []int64{b, b, 99999})
-	if err != nil || len(selected) != 1 || !reflect.DeepEqual(selected[0], all[1]) {
+	checkScreenRunSelection(t, reader, all[1])
+}
+
+func seedScreenRunModels(t *testing.T, reader, writer *Store, a, b int64) {
+	ctx := t.Context()
+	initial, err := reader.ScreenRuns(ctx, []int64{a})
+	if err != nil || len(initial) != 1 || initial[0].Model != "" {
+		t.Fatalf("before response: %+v %v", initial, err)
+	}
+	for _, id := range []int64{a, b} {
+		for _, model := range []string{"first", "last"} {
+			if err := writer.AppendEvent(ctx, id, "model_response", `{"Provider":"codex","Model":"`+model+`"}`, time.Now()); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := writer.FinishRun(ctx, b, "succeeded", "", `{"affected":true,"body":"SECRET"}`, Usage{}, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	// A finished header uses its stored value even if an event is added later.
+	if err := writer.AppendEvent(ctx, b, "model_response", `{"Provider":"codex","Model":"later"}`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func checkScreenRunSelection(t *testing.T, reader *Store, run Run) {
+	ctx := t.Context()
+	selected, err := reader.ScreenRuns(ctx, []int64{run.ID, run.ID, 99999})
+	if err != nil || len(selected) != 1 || !reflect.DeepEqual(selected[0], run) {
 		t.Fatalf("%+v %v", selected, err)
 	}
 	empty, err := reader.ScreenRuns(ctx, []int64{})

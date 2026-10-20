@@ -45,7 +45,17 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 	if err != nil {
 		return nil, err
 	}
-	row := consoleRow{"seq": event.Seq, "kind": event.Kind, "text": consoleEventDetail(event)}
+	format := "text"
+	var call consoleCall
+	if event.Kind == "model_response" {
+		format = "markdown"
+	} else if event.Kind == "tool_call" && json.Unmarshal([]byte(event.Payload), &call) == nil {
+		switch call.Name {
+		case "submit", "ask_user", "escalate", "submit_review":
+			format = "markdown"
+		}
+	}
+	row := consoleRow{"seq": event.Seq, "kind": event.Kind, "text": consoleEventDetail(event), "format": format}
 	if diff := consoleEditDiff(event); diff != nil {
 		row["diff"] = diff
 	}
@@ -307,21 +317,20 @@ func consoleResponseDetail(payload string) string {
 	if json.Unmarshal([]byte(payload), &response) != nil {
 		return consolePretty([]byte(payload))
 	}
-	tried, _ := json.MarshalIndent(response.Tried, "", "  ")
-	text := fmt.Sprintf("%s\nTried: %s\nUsage: Input %d · CachedInput %d · Output %d", consoleModelName(response), tried, response.Usage.Input, response.Usage.CachedInput, response.Usage.Output)
+	messages := []string{}
 	names := []string{}
 	for _, item := range response.Items {
 		switch item.Kind {
 		case "message":
-			text += "\n\n" + item.Text
+			messages = append(messages, item.Text)
 		case "function_call":
 			names = append(names, item.Name)
 		}
 	}
-	if len(names) > 0 {
-		text += "\n\nfunction_call: " + strings.Join(names, ", ")
+	if len(messages) > 0 {
+		return strings.Join(messages, "\n\n")
 	}
-	return text
+	return "호출: " + strings.Join(names, ", ")
 }
 
 // consoleEventDetail is deliberately limited to this event's payload. Request
