@@ -461,10 +461,14 @@ func checkPrerequisiteAction(t *testing.T, s *Store, run int64, dep string) {
 		Action struct {
 			By, Action string
 			Changed    struct{ Task struct{ Deps []string } }
+			Before     map[string]any
 		} `json:"operator_action"`
 	}
 	if err := json.Unmarshal([]byte(events[0].Payload), &note); err != nil || note.Action.Action != "update_goal" || note.Action.By != "human" || !reflect.DeepEqual(note.Action.Changed.Task.Deps, []string{dep}) {
 		t.Fatalf("changed.task.deps: %s %v", events[0].Payload, err)
+	}
+	if note.Action.Before == nil || len(note.Action.Before) != 0 {
+		t.Fatalf("prerequisite-only before must be an empty object: %s", events[0].Payload)
 	}
 }
 

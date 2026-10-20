@@ -363,7 +363,7 @@ func consoleGoalUpdateEvent(event store.Event) (consoleGoalUpdate, bool) {
 // prerequisite order. Older notes without previous values use the new values.
 func consoleGoalUpdateText(update consoleGoalUpdate) string {
 	fields := update.Before
-	if len(fields) == 0 {
+	if fields == nil {
 		fields = update.Changed
 	}
 	var parts []string

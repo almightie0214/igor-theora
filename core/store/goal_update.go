@@ -163,10 +163,7 @@ func recordGoalUpdate(ctx context.Context, tx *sql.Tx, old graph.Goal, goal stri
 		if len(fields) == 0 {
 			continue
 		}
-		action := map[string]any{"by": by, "action": "update_goal", "changed": fields}
-		if len(before) > 0 {
-			action["before"] = before
-		}
+		action := map[string]any{"by": by, "action": "update_goal", "changed": fields, "before": before}
 		if err := appendAction(ctx, tx, graph.TaskRef{GoalID: goal, ID: task.ID}, action, now); err != nil {
 			return err
 		}

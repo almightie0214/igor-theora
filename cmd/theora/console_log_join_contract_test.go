@@ -79,7 +79,11 @@ func caseConsoleLogEventDetail(t *testing.T) {
 // goalUpdateNote builds the note a Goal update records: the new values under
 // changed and the replaced ones under before.
 func goalUpdateNote(t *testing.T, before, changed map[string]map[string]any) string {
-	payload, err := json.Marshal(map[string]any{"operator_action": map[string]any{"action": "update_goal", "by": "human", "before": before, "changed": changed}})
+	action := map[string]any{"action": "update_goal", "by": "human", "changed": changed}
+	if before != nil {
+		action["before"] = before
+	}
+	payload, err := json.Marshal(map[string]any{"operator_action": action})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,25 +170,33 @@ func checkConsoleGoalUpdateDiff(t *testing.T, s *store.Store, id int64, handler 
 	if text := consoleEventDetail(store.Event{Kind: "note", Payload: update}); text != want {
 		t.Fatalf("goal update diff:\n%s\nwant:\n%s", text, want)
 	}
-	if err := s.AppendEvent(context.Background(), id, "note", update, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
-		t.Fatal(err)
-	}
-	events, err := s.Events(context.Background(), id)
-	if err != nil {
-		t.Fatal(err)
-	}
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", events[len(events)-1].Seq), nil))
-	var body struct {
-		Text      string
-		DiffLines bool `json:"diff_lines"`
-	}
-	if recorder.Code != 200 || json.Unmarshal(recorder.Body.Bytes(), &body) != nil || !body.DiffLines || body.Text != want {
-		t.Fatalf("detailed response: %d %s", recorder.Code, recorder.Body.String())
-	}
 	older := goalUpdateNote(t, nil, map[string]map[string]any{"goal": {"design": "next"}})
-	if text := consoleEventDetail(store.Event{Kind: "note", Payload: older}); text != consolePretty([]byte(older)) {
-		t.Fatalf("older note detail: %s", text)
+	for _, tc := range []struct {
+		name, payload, text string
+		diff                bool
+	}{
+		{"fields", update, want, true},
+		{"prerequisite only", goalUpdateNote(t, map[string]map[string]any{}, map[string]map[string]any{"task": {"deps": []string{"p"}}}), "## 선행\n+ p", true},
+		{"older note", older, consolePretty([]byte(older)), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := s.AppendEvent(context.Background(), id, "note", tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+				t.Fatal(err)
+			}
+			events, err := s.Events(context.Background(), id)
+			if err != nil {
+				t.Fatal(err)
+			}
+			recorder := httptest.NewRecorder()
+			handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", events[len(events)-1].Seq), nil))
+			var body struct {
+				Text      string
+				DiffLines bool `json:"diff_lines"`
+			}
+			if recorder.Code != 200 || json.Unmarshal(recorder.Body.Bytes(), &body) != nil || body.DiffLines != tc.diff || body.Text != tc.text {
+				t.Fatalf("detailed response: %d %s", recorder.Code, recorder.Body.String())
+			}
+		})
 	}
 	// A pair whose line counts multiply past the cap shows both values whole.
 	var bigOld, bigNew strings.Builder

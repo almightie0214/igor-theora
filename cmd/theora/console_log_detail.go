@@ -49,7 +49,7 @@ func consoleLogDetail(r *http.Request, s *store.Store) (consoleRow, error) {
 	if diff := consoleEditDiff(event); diff != nil {
 		row["diff"] = diff
 	}
-	if update, ok := consoleGoalUpdateEvent(event); ok && len(update.Before) > 0 {
+	if update, ok := consoleGoalUpdateEvent(event); ok && update.Before != nil {
 		row["diff_lines"] = true
 	}
 	return row, nil
@@ -340,7 +340,7 @@ func consoleEventDetail(event store.Event) string {
 	default:
 		text = consolePretty([]byte(event.Payload))
 	}
-	if update, ok := consoleGoalUpdateEvent(event); ok && len(update.Before) > 0 {
+	if update, ok := consoleGoalUpdateEvent(event); ok && update.Before != nil {
 		text = consoleGoalUpdateDiff(update)
 	}
 	chars := []rune(text)
