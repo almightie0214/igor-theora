@@ -28,10 +28,18 @@ const sizing=T.bindSizing(root,()=>finished++);sizing.layout();
 const cols=board.cols,handle=board.handles.get('goal');
 function event(type,extra={}) {const e={target:handle,button:0,pointerId:1,clientX:0,preventDefault(){},stopImmediatePropagation(){},...extra};for(const fn of listeners.get(type)??[])fn(e);}
 const initial=cols.get('goal').width;
-event('keydown',{key:'ArrowRight'});event('keyup',{key:'ArrowRight'});
+const roomWidth=()=>cols.get('task').width,totalWidth=()=>T.screens.board.reduce((n,key)=>n+cols.get(key).width,0);
+const beforeRoom=roomWidth(),beforeTotal=totalWidth();
+event('keydown',{key:'ArrowRight'});
+// Mid-gesture the title column gives up the growth so the table still fits the area.
+assert.equal(cols.get('goal').width,initial+10);assert.equal(roomWidth(),beforeRoom-10);assert.equal(totalWidth(),beforeTotal);
+event('keyup',{key:'ArrowRight'});
 assert.equal(T.readWidths('board').goal,initial+10);assert.equal(sizing.active,false);
 const keyboard=cols.get('goal').width;
-event('pointerdown');event('pointermove',{clientX:10});event('pointerup');
+const afterShrink=roomWidth();
+event('pointerdown');event('pointermove',{clientX:10});
+assert.equal(cols.get('goal').width,keyboard+10);assert.equal(roomWidth(),afterShrink-10);assert.equal(totalWidth(),beforeTotal);
+event('pointerup');
 assert.equal(T.readWidths('board').goal,keyboard+10);assert.equal(finished,2);
 const saved=values.get(T.storageKey('board'));
 event('pointerdown');event('pointermove',{clientX:100});event('pointercancel');
@@ -48,7 +56,11 @@ assert.equal(T.storageKey('board'),T.storageKey('goals'));assert.notEqual(T.stor
 // Accounts is a separate screen: own key, own remaining-area column and only two handles.
 const accountCols=accounts.cols,accountHandle=accounts.handles.get('account'),boardSaved=values.get(T.storageKey('board'));
 function accountEvent(type,extra={}) {const e={target:accountHandle,button:0,pointerId:2,clientX:0,preventDefault(){},stopImmediatePropagation(){},...extra};for(const fn of listeners.get(type)??[])fn(e);}
-accountEvent('keydown',{key:'ArrowRight'});accountEvent('keyup',{key:'ArrowRight'});
+accountEvent('keydown',{key:'ArrowRight'});
+// The usage column absorbs the key gesture so the accounts table keeps one total width.
+assert.equal(accountCols.get('account').width,T.columns.account.width+10);
+assert.equal(accountCols.get('usage').width,T.fitWidths('accounts',1400,{}).usage-10);
+accountEvent('keyup',{key:'ArrowRight'});
 assert.equal(T.readWidths('accounts').account,T.columns.account.width+10);
 assert.equal(values.get(T.storageKey('board')),boardSaved);
 assert.equal(T.storageKey('accounts'),'theora.table.accounts');assert.notEqual(T.storageKey('accounts'),T.storageKey('board'));

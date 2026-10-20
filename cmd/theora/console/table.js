@@ -109,11 +109,13 @@ export function bindSizing(root,onEnd) {
   active={el,table,screen,id,saved,values,start,x,pointer,area:area(table),value:start,changed:false};
   table.setAttribute('data-sizing','true');el.focus({preventScroll:true});
  }
+ // The remaining-area column gives up exactly what a resized column takes, so the table keeps its total width.
+ const sized=(a,value)=>({...a.values,[a.id]:value,[rules[a.screen].room]:Math.max(columns[rules[a.screen].room].min,a.values[rules[a.screen].room]+a.start-value)});
  function change(value) {
   const limit=resizeLimit(active.screen,active.area,active.values,active.id);
   active.value=Math.max(columns[active.id].min,Math.min(limit,Math.round(value)));
   active.changed=true;
-  applyWidths(active.table,{...active.values,[active.id]:active.value},active.area);
+  applyWidths(active.table,sized(active,active.value),active.area);
  }
  function finish(save) {
   if(!active)return;
@@ -122,9 +124,7 @@ export function bindSizing(root,onEnd) {
    try {
     globalThis.localStorage.setItem(storageKey(a.screen),JSON.stringify({...a.saved,[a.id]:a.value}));
     // Preserve other drawn fixed widths until the area changes, even if preferences were scaled.
-    const room=rules[a.screen].room;
-    const values={...a.values,[a.id]:a.value,[room]:Math.max(columns[room].min,a.values[room]+a.start-a.value)};
-    drawn.set(a.table,{area:a.area,values});
+    drawn.set(a.table,{area:a.area,values:sized(a,a.value)});
    }catch{drawn.delete(a.table);/* Storage may be disabled; re-read defaults below. */}
   }
   if(!save || !a.changed)drawn.set(a.table,{area:a.area,values:a.values});
