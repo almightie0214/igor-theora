@@ -177,7 +177,7 @@ func passReview(indices ...int) codex.Response {
 
 func rejectReview(indices ...int) codex.Response {
 	prior := []map[string]any{}
-	finding := map[string]any{"severity": "blocking", "file": "t1.txt", "summary": "Check behavior", "reason": "Needs evidence"}
+	finding := map[string]any{"severity": "blocking", "rule": "DESIGN §14 requires evidence", "file": "t1.txt", "summary": "Check behavior", "reason": "Needs evidence"}
 	for _, index := range indices {
 		prior = append(prior, map[string]any{"finding": index, "resolved": false, "reason": "Still needs evidence"})
 		finding["reraises"] = index
