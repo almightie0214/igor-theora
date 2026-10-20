@@ -90,7 +90,7 @@ const clear=()=>run('accountPosts.length=0');
 assert.equal(document.querySelectorAll('table.provider-table').length,1);
 assert.equal(table().querySelectorAll('thead').length,1);
 assert.deepEqual(table().querySelectorAll('th').map(n=>n.textContent),['계정','사용량','상세','동작']);
-assert.deepEqual(table().querySelectorAll('.column-size').map(n=>n.dataset.size),['account','detail']);
+assert.deepEqual(table().querySelectorAll('.column-size').map(n=>n.dataset.size),['account','usage','detail']);
 assert.deepEqual(table().querySelectorAll('colgroup col').map(n=>n.dataset.col),['account','usage','detail','accountActions']);
 assert.deepEqual(table().querySelectorAll('tbody[data-provider]').map(n=>n.dataset.provider),['codex','claude','xai','coral']);
 for(const group of table().querySelectorAll('.provider-group'))assert.equal(group.querySelectorAll('button,input').length,0);
@@ -123,8 +123,8 @@ assert.equal(longLabel().getAttribute('tabindex'),'0');assert.equal(longLabel().
 assert.equal(longLabel().textContent,'1주 · claude-opus-5-5');
 // Window lines are five fixed cells so the bar keeps one start and end (styles are not measured here).
 const fixedCells=row('codex').querySelectorAll('.quota-line')[0];
-assert.deepEqual(fixedCells.children.map(n=>n.tag),['span','progress','strong','span','small']);
-assert.deepEqual(fixedCells.children.map(n=>n.className.split(' ')[0]),['chip','','','quota-mark','quota-reset']);
+assert.deepEqual(fixedCells.children.map(n=>n.tag),['span','progress','strong','small','span']);
+assert.deepEqual(fixedCells.children.map(n=>n.className.split(' ')[0]),['chip','','','quota-reset','quota-mark']);
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').querySelector('.quota-skip').className,'chip quota-skip');
 assert.equal(row('claude').querySelector('.quota-line .quota-mark').textContent,'건너뜀');
 // A stored width larger than the area is fitted by the paint, never by the colgroup markup.

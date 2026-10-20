@@ -563,7 +563,7 @@ export function quotaCells(q,credits) {
  const windows=q?.connected && q.kind!=='api_key'?q.windows||[]:[];
  const balance=q?.kind==='api_key'?`<small class="quota-balance">${esc(keyCredits(q))}${quotaTracked(q)?` · 관측 ${timeTag(q.observed_at)}`:''}</small>`:'';
  const error=q && quotaTracked(q) && q.error?stale(q.observed_at,quotaName(q.error)):'';
- const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><span class="quota-mark">${quotaSkipChip(q,w,credits)}</span><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small></div>`).join('');
+ const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small><span class="quota-mark">${quotaSkipChip(q,w,credits)}</span></div>`).join('');
  return balance+error+lines||'<small>한도 정보 없음</small>';
 }
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
