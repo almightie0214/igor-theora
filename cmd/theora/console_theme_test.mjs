@@ -34,6 +34,17 @@ for(const key of [...basics,...states,...derived]) {
 assert.deepEqual(q('#theme-editor').querySelectorAll('summary').map(n=>n.textContent),['파생 2','파생 1','파생 2','파생 3','파생 3','파생 6','파생 4','파생 3']);
 assert.deepEqual(q('.theme-sample').querySelector('.row').querySelectorAll('.badge').map(n=>n.textContent),['대기','읽기·시작','실행 중','막힘','완료','경고']);
 assert.deepEqual(q('.theme-sample').querySelectorAll('.kind-chip').map(n=>n.textContent),['읽기','수정','명령','제출','지적']);
+const sampleRows=q('.theme-sample table').querySelectorAll('tr');
+assert.equal(sampleRows.length,4);
+assert.equal(sampleRows[0].querySelectorAll('th').length,2);
+assert.equal(q('.theme-sample table').querySelectorAll('tr.group').length,1);
+assert.equal(sampleRows[1].classList.contains('group'),true);
+assert.equal(sampleRows[1].querySelector('td').getAttribute('colspan'),'2');
+assert.ok(sampleRows[1].querySelector('.dot.running'));
+assert.match(sampleRows[1].textContent,/실행 중/);
+assert.equal(sampleRows[1].querySelector('.count').textContent,'1');
+assert.match(sampleRows[2].textContent,/일반 행/);
+assert.equal(sampleRows[3].classList.contains('theme-selected'),true);
 assert.equal(q('#theme-editor').querySelectorAll('[data-ratio]').length,6);
 assert.equal(q('[data-theme-delete]'),null);
 mode('accent','direct');
@@ -107,7 +118,24 @@ await move('/settings/theme');q('[data-theme-delete]').click();assert.equal(JSON
 q('[data-theme-delete]').click();await flush();assert.equal(run("localStorage.getItem('customThemes')"),'[]');assert.equal(run("localStorage.getItem('theme')"),'light');assert.equal(document.documentElement.dataset.theme,'light');assert.equal(document.documentElement.dataset.scheme,'light');assert.equal(inline('accent'),'');assert.equal(q('[data-theme-delete]'),null);assert.equal(q('[data-custom]'),null);
 // Supply CSSOM-shaped declarations from the shipped stylesheet, not a second token graph.
 const css=await readFile(new URL('console/console.css',import.meta.url),'utf8');
-const rules=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)].filter(([,selector])=>selector.includes(':root')||selector.includes('[data-theme')||selector.includes('[data-scheme')).map(([,selector,body])=>{
+// Table paint contracts: declarations only; native rendering is checked after landing.
+const cssBlocks=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)];
+const tableStyle=selector=>Object.assign({},...cssBlocks.filter(([,s])=>s.split(',').includes(selector)).map(([,s,body])=>Object.fromEntries(body.split(';').filter(Boolean).map(d=>{const at=d.indexOf(':');return [d.slice(0,at).trim(),d.slice(at+1).trim()];}))));
+assert.equal(tableStyle('[data-theme]')['--bg-group'],'color-mix(in srgb, var(--bg-sub) 50%, var(--bg))');
+assert.equal(tableStyle('tr.group td').background,'var(--bg-group)');
+assert.equal(tableStyle('th').background,'var(--bg-sub)');
+for(const selector of ['tr.selected','tr[data-task].selected','.theme-sample .theme-selected']) {
+ const style=tableStyle(selector);
+ assert.equal(style.outline,'1px solid var(--accent-ring)',selector);
+ assert.equal(style['outline-offset'],'-1px',selector);
+ assert.equal(style['box-shadow'],undefined,selector);
+}
+for(const selector of ['tr.selected:focus-visible','tr[data-task].selected:focus-visible','tr[tabindex]:focus-visible']) {
+ const style=tableStyle(selector);
+ assert.equal(style.outline,'2px solid var(--accent-ring)',selector);
+ assert.equal(style['outline-offset'],selector==='tr[tabindex]:focus-visible'?'2px':'-2px',selector);
+}
+const rules=cssBlocks.filter(([,selector])=>selector.includes(':root')||selector.includes('[data-theme')||selector.includes('[data-scheme')).map(([,selector,body])=>{
  const vars=Object.fromEntries(body.split(';').filter(s=>s.includes(':')).map(s=>{const at=s.indexOf(':');return [s.slice(0,at).trim(),s.slice(at+1).trim()];}));
  return {selectorText:selector.replace(/\[data-(theme|scheme)=([\w-]+)\]/g,'[data-$1="$2"]'),style:Object.assign({length:Object.keys(vars).length,getPropertyValue:key=>vars[key]},Object.keys(vars))};
 });

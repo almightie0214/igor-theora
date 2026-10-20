@@ -113,6 +113,9 @@ func checkThemeContrast(t *testing.T, values map[string]string) {
 			check("--accent-ring", face, label, 3)
 		}
 	}
+	for _, ink := range []string{"--text", "--text-sub", "--muted"} {
+		check(ink, color("--bg-group"), "--bg-group", 4.5)
+	}
 	for _, fill := range []string{"--accent-fill", "--danger-fill"} {
 		check("--on-accent", color(fill), fill, 4.5)
 	}

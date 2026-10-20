@@ -12,7 +12,7 @@
 .execution-range button{height:auto;min-height:28px;white-space:normal;margin:2px 4px 2px 0}
 .execution-range button:focus-visible{outline:2px solid var(--accent-ring)}
 :root{--fs-xs:11px;--fs-sm:12px;--fs-md:13px;--fs-read:14px;--fs-lg:15px;--fs-num:20px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-6:24px;--r-sm:4px;--r-md:6px;--r-lg:8px;--r-full:999px;--dur-fast:120ms ease-out;--dur-pop:160ms ease-out;--tooltip-delay:300ms;font:400 13px/20px Pretendard,system-ui,"Malgun Gothic",sans-serif}
-:root,[data-theme]{--mix-hover:5%;--mix-active:9%;--mix-soft:16%;--mix-status-text:30%;--bg-hover:color-mix(in srgb, var(--text) var(--mix-hover), transparent);--bg-active:color-mix(in srgb, var(--text) var(--mix-active), transparent);--accent-soft:color-mix(in srgb, var(--accent) var(--mix-soft), transparent)}
+:root,[data-theme]{--mix-hover:5%;--mix-active:9%;--mix-soft:16%;--mix-status-text:30%;--bg-group:color-mix(in srgb, var(--bg-sub) 50%, var(--bg));--bg-hover:color-mix(in srgb, var(--text) var(--mix-hover), transparent);--bg-active:color-mix(in srgb, var(--text) var(--mix-active), transparent);--accent-soft:color-mix(in srgb, var(--accent) var(--mix-soft), transparent)}
 :root,[data-theme=light]{--bg:#ffffff;--bg-sub:#f7f7f8;--line:#e6e6ea;--line-strong:#70737d;--text:#1c1c1f;--text-sub:#62636c;--muted:#6f717c;--accent:#5b5bd6;--accent-text:#4848b8;--accent-fill:#5b5bd6;--on-accent:#ffffff;color-scheme:light}
 [data-scheme=light]{--mix-status-bg:12%;--mix-status-ink:25%;--pending-bg:color-mix(in srgb, var(--pending) var(--mix-status-bg), transparent);--pending-icon:color-mix(in srgb, var(--pending), var(--text) var(--mix-status-ink));--ready-bg:color-mix(in srgb, var(--ready) var(--mix-status-bg), transparent);--ready-icon:color-mix(in srgb, var(--ready), var(--text) var(--mix-status-ink));--running-bg:color-mix(in srgb, var(--running) var(--mix-status-bg), transparent);--running-icon:color-mix(in srgb, var(--running), var(--text) var(--mix-status-ink));--blocked-bg:color-mix(in srgb, var(--blocked) var(--mix-status-bg), transparent);--blocked-icon:color-mix(in srgb, var(--blocked), var(--text) var(--mix-status-ink));--done-bg:color-mix(in srgb, var(--done) var(--mix-status-bg), transparent);--done-icon:color-mix(in srgb, var(--done), var(--text) var(--mix-status-ink));--warn-bg:color-mix(in srgb, var(--warn) var(--mix-status-bg), transparent);--warn-icon:color-mix(in srgb, var(--warn), var(--text) var(--mix-status-ink));--danger-text:color-mix(in srgb, var(--blocked), var(--text) var(--mix-status-text));--del-text:color-mix(in srgb, var(--blocked), var(--text) var(--mix-status-text));--add-text:color-mix(in srgb, var(--done), var(--text) var(--mix-status-text));--pending:#8b8d98;--ready:#3b7cf0;--running:#0e9bb0;--blocked:#e5484d;--done:#2f9e5e;--warn:#d98a0b;--shadow-pop:0 0 0 1px rgb(0 0 0/.06),0 8px 24px rgb(0 0 0/.08);--accent-ring:var(--accent);--danger:var(--blocked);--danger-bg:var(--blocked-bg);--danger-icon:var(--blocked-icon);--danger-fill:#c9343b;--log-read:var(--ready-bg);--log-edit:var(--warn-bg);--log-cmd:var(--running-bg);--log-submit:var(--done-bg);--log-flag:var(--danger-bg)}
 #run-mode{flex:none}
@@ -120,8 +120,8 @@ th{height:32px}
 td{height:36px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 tr[data-task]:hover{background:var(--bg-hover);cursor:pointer}
 tr[data-task].scope-preview{background:var(--bg-hover)}
-tr.selected,tr[data-task].selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
-tr.group td{background:var(--bg-sub);font-weight:600;height:32px}
+tr.selected,tr[data-task].selected{background:var(--accent-soft);outline:1px solid var(--accent-ring);outline-offset:-1px}
+tr.group td{background:var(--bg-group);font-weight:600;height:32px}
 tr.group .count{color:var(--text-sub);font-weight:400;margin-left:6px}
 progress{width:100%;height:6px;accent-color:var(--accent)}
 .warning progress{accent-color:var(--warn)}
@@ -298,6 +298,7 @@ tr:is(:hover,:focus-within,.selected) .row-actions{opacity:1}
 .row-actions small{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:11px;color:var(--muted)}
 tr:is(:hover,.selected) .muted,tr:is(:hover,.selected) .subtext{color:var(--text-sub)}
 tr[tabindex]:focus-visible{outline:2px solid var(--accent-ring);outline-offset:2px}
+tr.selected:focus-visible,tr[data-task].selected:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}
 table .badge.badge,#counts .badge.badge{background:transparent;padding:0;color:var(--text-sub)}
 table .badge.pending::before{background:var(--pending)}
 table .badge.running::before{background:var(--running)}
@@ -1009,7 +1010,7 @@ button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [dat
 .theme-sample{position:sticky;top:0;align-self:start;min-width:0;background:var(--bg);color:var(--text)}
 .theme-sample .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .theme-sample table{width:100%;margin:12px 0}
-.theme-sample .theme-selected{background:var(--accent-soft);box-shadow:inset 0 0 0 1px var(--accent-ring)}
+.theme-sample .theme-selected{background:var(--accent-soft);outline:1px solid var(--accent-ring);outline-offset:-1px}
 .theme-sample-log{display:flex;align-items:center;gap:8px;min-height:32px;border-bottom:1px solid var(--line)}
 .theme-sample-log>span:last-child{min-width:0;overflow-wrap:anywhere}
 .theme-primary-button,.theme-primary-button:hover{background:var(--accent-fill);color:var(--on-accent);border-color:var(--accent-fill)}
