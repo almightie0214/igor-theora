@@ -390,13 +390,20 @@ const log=root.querySelector('.design-progress-log');
 root.querySelector('.design-progress-head').onclick();await F.flush();
 assert.match(log.querySelector('.error-text').textContent,/earlier log unavailable/);
 assert.equal(log.querySelectorAll('.event').length,0,'failed chain read left partial rows');
-await api.log({goal:'theora-designer',task:'designer',runs:[entry(700,[current.events[1]],true)]});
+current.events[1].call='before';
+const later=event(22,'tool_call','search','while-missing.go');
+const result={...event(23,'tool_result','read_file',''),call:'before',result:'read complete',tone:'ok'};
+for(const events of [[later,result],[later]])await api.log({goal:'theora-designer',task:'designer',runs:[entry(700,events,true)]});
+current.events.push(later); // Snapshot overlaps a push, but the result is still push-only.
 missing=false;await api.refreshLogs();
 assert.deepEqual(reads.slice(-3),['/api/log/theora-designer/designer?run=700&after=0','/api/log/theora-designer/designer?run=600','/api/log/theora-designer/designer?run=500']);
 assert.equal(log.querySelector('.error-text').hidden,true);
 const tools=()=>log.querySelectorAll('[data-kind="tool_call"]').map(node=>node.textContent);
-assert.equal(tools().length,3);
-for(const [i,path] of ['first.go','middle.go','current.go'].entries())assert.ok(tools()[i].includes(path),'run order: '+tools());
+assert.equal(tools().length,4);
+for(const [i,path] of ['first.go','middle.go','current.go','while-missing.go'].entries())assert.ok(tools()[i].includes(path),'run order: '+tools());
+const beforeRow=log.querySelectorAll('[data-kind="tool_call"]')[2];
+assert.equal(beforeRow.querySelector('.event-result').textContent,'read complete','push result lost its earlier snapshot call');
+assert.equal(beforeRow.dataset.paired,'23');
 const sections=log.querySelectorAll('section');
 assert.equal(sections.length,3,'each run needs its own pairing and model state');
 const before=reads.length;
@@ -405,17 +412,17 @@ const push=events=>api.log({goal:'theora-designer',task:'designer',runs:[
  entry(600,[event(202,'tool_call','search','wrong-middle.go')]),
  entry(700,events,true)
 ]});
-await push([current.events[1],event(22,'tool_call','search','pushed.go')]);
-await push([event(22,'tool_call','search','pushed.go')]);
+await push([current.events[1],event(24,'tool_call','search','pushed.go')]);
+await push([event(24,'tool_call','search','pushed.go')]);
 assert.equal(reads.length,before,'push fetched ended runs again');
-assert.equal(tools().length,4,'duplicate push or foreign run was appended');
+assert.equal(tools().length,5,'duplicate push or foreign run was appended');
 assert.match(sections[2].textContent,/current.go.*pushed.go/s);
 assert.doesNotMatch(sections[0].textContent,/pushed.go|wrong/);
 assert.doesNotMatch(sections[1].textContent,/pushed.go|wrong/);
 assert.doesNotMatch(log.textContent,/wrong-/);
 await api.refreshLogs();
-assert.deepEqual(reads.slice(before),['/api/log/theora-designer/designer?run=700&after=22']);
-assert.equal(tools().length,4,'reconnect duplicated ancestor rows');
+assert.deepEqual(reads.slice(before),['/api/log/theora-designer/designer?run=700&after=24']);
+assert.equal(tools().length,5,'reconnect duplicated ancestor rows');
 console.log('PASS continued log: oldest-first tool rows, failed ancestor read retry, current-only push/dedup/cursor, ended runs read once after successful load');
 console.log('Environment: '+process.version+' '+process.platform+'/'+process.arch+'; shipped design.js and drawLogRun with isolated DOM/API');
 `)

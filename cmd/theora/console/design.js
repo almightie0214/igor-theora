@@ -531,7 +531,15 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   const valid=()=>p.node.isConnected&&currentChat()&&progress.get(id)===p;
   p.queue=p.queue.then(async()=>{
    if(!valid())return;
-   const runs=await read(),prior=[],seen=new Set([p.runID]);
+   let runs=await read();
+   if(!valid())return;
+   // Until the first full snapshot succeeds, pushes do not cover its earlier rows.
+   if(!initial&&!p.loaded) {
+    p.waiting ||= new Map();
+    for(const run of runs)for(const e of run.events)p.waiting.set(e.seq,e);
+    return;
+   }
+   const prior=[],seen=new Set([p.runID]);
    let previous=initial&&!p.loaded&&runs.find(run=>run.run===p.runID);
    while(previous) {
     const from=Number(previous.events.find(e=>e.kind==='note'&&e.label==='continued_from')?.text);
@@ -541,6 +549,9 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     if(previous)prior.unshift(previous);
    }
    if(!valid())return;
+   if(!p.loaded&&p.waiting)runs=runs.map(run=>({...run,events:
+    [...new Map([...p.waiting.values(),...run.events].map(e=>[e.seq,e])).values()].sort((a,b)=>a.seq-b.seq)
+   }));
    for(const run of runs)await confirmInput(p,run.events.filter(e=>e.seq>p.after));
    if(!valid())return;
    changeReading(()=>{
@@ -560,7 +571,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
     }
     // A folded box keeps its remembered offset; the first rows start at the top.
     if(open)log.scrollTop=rows?(bottom?log.scrollHeight:top):0;
-    log.querySelector('.error-text').hidden=true;p.loaded ||= initial;
+    log.querySelector('.error-text').hidden=true;p.loaded ||= initial;p.waiting=null;
     paintProgress(p);paintQueue(document);
    });
   }).catch(error=>{
