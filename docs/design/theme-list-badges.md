@@ -1,5 +1,6 @@
 # 테마 편집기와 뱃지·표 색을 쓰임새대로 정리한다 (theme-list-badges)
 
+_revision 4 (2026-10-21, T-761 needs_input): DESIGN §3.3은 금지·보안 확인 밖의 소스·자산 글자 단언과 UI 모양 단언을 두지 않는다. `확인` 1의 `console.css` 문자열 검사를 빼고, CSS 규칙은 리뷰가 diff를 §0과 대조하며 화면은 `확인` 2에서 본다._
 _revision 3 (2026-10-21, r3 PASS 뒤 minor 반영: UI 표준 포커스 규칙의 선택 행 예외): r2 지적 반영 — 선택+포커스 행은 안쪽 2px 링, 팔레트 위치를 실제 폭으로 제한, 색 영역 `touch-action:none`과 끌기 종료·취소, `table-colors`에 DESIGN 경로(샘플 표에 그룹 행), 뱃지 안 메타 글자는 `color:inherit`._
 _revision 2 (2026-10-21): r1 지적 반영 — 뱃지 안 `time`도 뱃지 글자색을 받는다, 값 출처는 섞기 초기값이 아니라 실제 선언에서 읽고 모든 변경 뒤 다시 그린다, 뱃지 글자 줄은 팔레트를 열지 않는다, 첫 Task에도 DESIGN 경로, 쓰임새 글 정정. 사용자 요청 셋 추가 — 표 머리와 그룹 행 색 분리, 선택 행 위 테두리, 큰 색 고르기._
 
@@ -82,19 +83,14 @@ _revision 2 (2026-10-21): r1 지적 반영 — 뱃지 안 `time`도 뱃지 글�
 
 1. `go test ./cmd/theora -run '^(TestConsoleTheme|TestThemeContrast)$' -count=1` exit 0. 이 검사에는 다음이 들어 있다.
    - `TestThemeContrast`: 28개 테마 각자의 scheme에서 뱃지 글자 6종이 `대비`의 면들 위에서 4.5:1, `--text`·`--text-sub`·`--muted`가 `--bg-group` 위에서 4.5:1.
-   - `console_theme_test.mjs`의 CSS 문자열 검사(이미 읽는 `console.css`):
-     - 상태 뱃지 `pending`·`running`·`blocked`·`done`·`warning`의 바탕이 `var(--<상태>-bg)`(`warning`은 `--warn-bg`), 글자가 `var(--<상태>-label)`(`warning`은 `--warn-label`). `open`의 바탕이 `var(--ready-bg)`, 점이 `var(--ready)`, 글자가 `var(--ready-label)`이고 `.badge.open` 규칙 어디에도 `--accent-soft`가 없다. `.theme-sample .badge.open` 규칙이 없다.
-     - 선택·hover 행 메타 글자 규칙(`.quota-meta`를 고르는 규칙)의 선택자가 `.badge` 안을 제외한다.
-     - `tr.group td`의 바탕이 `var(--bg-group)`, `th`의 바탕이 `var(--bg-sub)`.
-     - `tr.selected` 규칙과 `.theme-sample .theme-selected` 규칙이 `outline:1px solid var(--accent-ring)`·`outline-offset:-1px`를 가지고 `box-shadow`를 가지지 않는다. `tr.selected:focus-visible` 규칙이 `outline-offset:-2px`다.
-     - `.badge :is(time,small,.muted)` 규칙이 `color:inherit`다.
-   - `console_theme_test.mjs`의 샘플 검사: 샘플 표에 `tr.group` 한 줄이 머리 다음, 일반 행 앞에 있다.
+   - CSS 규칙(뱃지 바탕·글자·점, 뱃지 안 메타 글자 상속, 선택·hover 행 메타 글자 선택자, 그룹 행·표 머리 바탕, 선택 행 `outline`과 포커스 링, 샘플 전용 점 규칙 삭제)은 `console.css` 문자열로 단언하지 않는다(DESIGN §3.3). 리뷰가 CSS diff를 §0의 `뱃지`·`표`와 대조하고, 대비는 `TestThemeContrast`가 본다.
+   - `console_theme_test.mjs`의 샘플 검사: 샘플 뱃지 줄 라벨이 `대기`·`열림`·`실행 중`·`막힘`·`완료`·`경고`이고, 샘플 표에 `tr.group` 한 줄이 머리 다음, 일반 행 앞에 있다.
    - `console_theme_test.mjs`의 편집기 검사:
      - `summary`·`details`가 0개, 묶음 제목이 위 일곱 개 순서, 줄 토큰 집합이 지금 42개 + 뱃지 글자 6개 + `--bg-group`.
      - `--warn-bg`·`--warn-icon`·`--bg-hover`·`--log-edit`·`--accent-ring`·`--bg-group`·`--warn-label`·`--line` 줄의 값 출처 글이 위 예와 같고(`--line`은 `테마 값`), `스타일시트 규칙` 글이 화면에 없다. 상태 바탕 비율 슬라이더를 40으로 옮기면 `--warn-bg` 줄 출처가 `경고 40% · 투명`이 되고, scheme을 다크로 바꾸면 다크 블록 선언 기준으로 다시 그려진다. 순환으로 되돌려진 변경 뒤에는 출처 글이 그대로다.
      - `--warn-label` 줄: `검정` → inline `#000000`, `흰색` → `#ffffff`, `자동` → inline 없음. 그 줄에는 `섞기`·`직접` 버튼과 `[data-palette]`가 없다. 자동 줄의 `.theme-color-controls`는 비어 있다.
      - 색 고르기: 영역에 `pointerdown`(capture stub과 영역 `getBoundingClientRect` stub) 뒤 `pointermove`로 오른쪽 위 끝을 고르면 채도 100·명도 100이고 `pointerup` 뒤의 `pointermove`는 값을 바꾸지 않는다. `#theme-color-input`에 `#123456`을 넣으면 inline 값과 세 숫자 입력(색상 210·채도 79·명도 34, 반올림 표시)이 맞고, `색상` 숫자 입력을 0으로 바꾸면 inline 값이 `#561212`(반올림 전 채도·명도 유지)다. 잘못된 hex(`#12`)는 inline 값을 바꾸지 않는다. popover 안에 `input[type=color]`가 없다.
-2. 전체 검사는 gate가 한다. 한 줄 높이·왼쪽 정렬, 선택 행 사방 테두리(125% 배율, 선택+키보드 포커스, 가로 스크롤 양끝 포함), 좁은 화면(390px) 팔레트 위치, 터치 끌기, 그룹 행과 표 머리의 구분, 색 영역 끌기의 실제 모양과 손맛은 착륙 뒤 운영자가 화면으로 본다.
+2. 전체 검사는 gate가 한다. 뱃지마다 바탕·글자색과 뱃지 안 시간 글자, 한 줄 높이·왼쪽 정렬, 선택 행 사방 테두리(125% 배율, 선택+키보드 포커스, 가로 스크롤 양끝 포함), 좁은 화면(390px) 팔레트 위치, 터치 끌기, 그룹 행과 표 머리의 구분, 색 영역 끌기의 실제 모양과 손맛은 착륙 뒤 운영자가 화면으로 본다.
 
 ### 관측 (2026-10-21, main 606e59ae)
 
@@ -137,7 +133,7 @@ _revision 2 (2026-10-21): r1 지적 반영 — 뱃지 안 `time`도 뱃지 글�
   - `TestThemeContrast`가 미달로 잡는 테마만 그 블록에 `--<상태>-label` 보정값.
 - `cmd/theora/console_theme_contrast_test.go`: §0 `대비`의 조합을 더한다. 기존 합성(`themeOver`)·대비(`themeRatio`) 함수를 쓴다.
 - `cmd/theora/console/theme.js` `sample`: 뱃지 줄의 `['open','읽기·시작']`을 `['open','열림']`으로.
-- `cmd/theora/console_theme_test.mjs`: 확인 1의 CSS 문자열 검사 중 뱃지·메타 글자 항목.
+- `cmd/theora/console_theme_test.mjs`: 확인 1의 샘플 뱃지 줄 라벨 검사(`읽기·시작` → `열림`). CSS 문자열 단언은 두지 않는다(DESIGN §3.3).
 - `docs/core/ui-design-standard.md`: 59행 문장을 "표·요약 안의 상태 라벨 글자는 `--text-sub`, 상태 뱃지 글자는 `--<상태>-label`(기본 `--text`)"로, §3.2 표 아래에 뱃지 글자 토큰 6개와 대응 뱃지, §3.2 `--ready` 설명을 "열림 뱃지와 읽기 로그(`--log-read`)·시작 칩(`kind-start`) 색"으로, §5.3에 "상태 뱃지: 연한 바탕 `--<상태>-bg`(열림은 `--ready-bg`), 글자 `--<상태>-label`(뱃지 안 시간·메타 글자도 같음), 앞에 색 점. 표·요약 안에서는 바탕 없이 위 항목을 따른다", §3.9의 대비 조합 목록에 뱃지 글자 조합.
 - `docs/core/design/18-console.md` §18.9 `/settings/theme` 단락: 샘플 문장의 "상태 뱃지"를 "상태 뱃지(대기·열림·실행 중·막힘·완료·경고, 실제 상태 이름)"로.
 
@@ -150,7 +146,7 @@ _revision 2 (2026-10-21): r1 지적 반영 — 뱃지 안 `time`도 뱃지 글�
 - `cmd/theora/console/console.css`: `:root,[data-theme]` 블록에 `--bg-group:color-mix(in srgb, var(--bg-sub) 50%, var(--bg))`. `tr.group td`의 바탕을 `var(--bg-group)`으로. `tr.selected,tr[data-task].selected`와 `.theme-sample .theme-selected`의 `box-shadow:inset 0 0 0 1px var(--accent-ring)`를 `outline:1px solid var(--accent-ring);outline-offset:-1px`로. 300행 뒤에 `tr.selected:focus-visible,tr[data-task].selected:focus-visible{outline:2px solid var(--accent-ring);outline-offset:-2px}`. `TestThemeContrast`가 미달로 잡는 테마만 그 블록에 `--bg-group` 보정값.
 - `cmd/theora/console/theme.js` `sample`: 표 머리 다음에 그룹 행 하나(`<tr class="group"><td colspan="2">` 상태 점 + `실행 중` + 개수 `1`)를 둔다.
 - `cmd/theora/console_theme_contrast_test.go`: 글자 면에 `--bg-group`.
-- `cmd/theora/console_theme_test.mjs`: 확인 1의 CSS 문자열 검사 중 표 항목과 샘플 그룹 행 검사.
+- `cmd/theora/console_theme_test.mjs`: 확인 1의 샘플 그룹 행 검사. CSS 문자열 단언은 두지 않는다(DESIGN §3.3).
 - `docs/core/design/18-console.md` §18.9 `/settings/theme` 단락: 샘플 문장의 "표의 일반/선택 행"을 "표의 머리·그룹 행·일반/선택 행"으로.
 - `docs/core/ui-design-standard.md`: §3.1 `--bg-sub` 쓰임새에서 그룹 행을 빼고 `--bg-group` 행("보조 배경 50% + 기본 배경", 그룹 행)을 더한다. §5.2 그룹 행의 `--bg-sub`를 `--bg-group`으로. 201행 선택 설명에 "테두리는 `outline` -1px로 그린다(표 칸 경계선 위에 보이도록)"를 붙인다 바깥 포커스 외곽선 규칙·중첩 규칙·검수 항목(321·334·395행 부근)에 "선택된 표 행의 키보드 포커스는 안쪽 2px 링(`outline-offset:-2px`)" 예외를 넣는다. §3.9 글자 면 목록에 `--bg-group`.
 
