@@ -37,14 +37,14 @@ func installScopeFlow(t *testing.T, f *fixture, mode string) {
 			t.Error("review rejection ignored or scope notice repeated")
 		}
 		s := scopeFlowSubmit("grounds")
-		s.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Added file-specific fixture grounds"}}
+		s.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Added file-specific fixture grounds", Cause: "Fixture changes lacked grounds in submit; all changed files now have grounds"}}
 		return response(toolCall("write_file", map[string]string{"path": "src/main.go", "content": "fixed\n"}), toolCall("submit", s)), nil
 	})
 	f.provider.set("t1/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		checkScopeReviewPacket(t, f, req, mode, n)
 		if mode == "missing" && n == 0 {
 			return response(toolCall("submit_review", agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Requires file grounds", Findings: []agent.Finding{
-				{Severity: "blocking", File: "src/setup_test.go", Summary: "Missing file grounds", Reason: "No adjacent grounds or spec exception"},
+				{Severity: "blocking", Rule: "DESIGN §3.5 requires file-specific grounds", File: "src/setup_test.go", Summary: "Missing file grounds", Reason: "No adjacent grounds or spec exception"},
 			}})), nil
 		}
 		if n > 0 {
@@ -118,7 +118,7 @@ func checkScopeStoredReview(t *testing.T, run store.Run, mode string) {
 	}
 	if mode == "missing" && run.Round == 1 {
 		want := agent.Review{Prior: []agent.PriorFinding{}, Verdict: "changes_requested", Summary: "Requires file grounds", Findings: []agent.Finding{
-			{Severity: "blocking", File: "src/setup_test.go", Summary: "Missing file grounds", Reason: "No adjacent grounds or spec exception"},
+			{Severity: "blocking", Rule: "DESIGN §3.5 requires file-specific grounds", File: "src/setup_test.go", Summary: "Missing file grounds", Reason: "No adjacent grounds or spec exception"},
 		}}
 		if !reflect.DeepEqual(review, want) || run.Failure != graph.ReviewRejected || run.Status != "failed" {
 			t.Fatalf("missing grounds rejection was lost: %+v %+v", run, review)
@@ -136,7 +136,7 @@ func checkScopeStoredSubmit(t *testing.T, data, mode string, round int) {
 	want := scopeFlowSubmit(mode)
 	if mode == "missing" && round > 1 {
 		want = scopeFlowSubmit("grounds")
-		want.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Added file-specific fixture grounds"}}
+		want.Dispositions = []agent.Disposition{{Finding: 1, Action: "fixed", Reason: "Added file-specific fixture grounds", Cause: "Fixture changes lacked grounds in submit; all changed files now have grounds"}}
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("stored submit = %+v, want %+v", got, want)

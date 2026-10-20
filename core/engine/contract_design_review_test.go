@@ -36,7 +36,7 @@ func caseDesignReviewChanges(t *testing.T) {
 
 func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 	row := readDesignTurn(t, f, turn)
-	body := "1. [blocking] design.md:12 — 結果を訂正\nユーザーの決定と異なる\n2. [minor] card.json — 説明を追加\n情報が不足\n리뷰 요약: 直してください"
+	body := "1. [blocking] design.md:12 — 結果を訂正\n규칙: 設計はユーザーの決定に従う\nユーザーの決定と異なる\n2. [minor] card.json — 説明を追加\n情報が不足\n리뷰 요약: 直してください"
 	if row.Answer != "설계 리뷰 r1: 수정 요청 — blocking 1, minor 1\n"+body || row.Error != "" || row.AnsweredModel != "codex/reviewer" || row.ContextWindow != 166667 {
 		t.Fatal(row)
 	}
@@ -228,7 +228,7 @@ func designReviewResponse() codex.Response {
 	r := response(toolCall("submit_review", agent.Review{
 		Verdict: "changes_requested", Summary: "直してください", Prior: []agent.PriorFinding{},
 		Findings: []agent.Finding{
-			{Severity: "blocking", File: "design.md", Line: 12, Summary: "結果を訂正", Reason: "ユーザーの決定と異なる"},
+			{Severity: "blocking", File: "design.md", Line: 12, Summary: "結果を訂正", Reason: "ユーザーの決定と異なる", Rule: "設計はユーザーの決定に従う"},
 			{Severity: "minor", File: "card.json", Summary: "説明を追加", Reason: "情報が不足"},
 		},
 	}))

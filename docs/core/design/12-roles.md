@@ -114,7 +114,7 @@ task·log·usage는 조회만 한다. tell은 사용자가 명시한 원문 지�
 
 #### 쌍 기록과 implementer 선택
 
-Task 병합 성공 뒤 merge 잠금 안에서 그 attempt의 review findings와 다음 implement dispositions를 번호로 짝지어 fixed만 기록한다. goal-review 수정은 goal_review findings를 쓴다. `.theora/lessons/<goal>.pairs.md`에 `## L<review run>.<finding index>`와 task·file:line·finding(300자)·why(1,200자)·fix(1,200자)·fixed_in을 append하고 `.theora/lessons/log`에 id를 한 줄씩 쓴다. 같은 id는 중복 기록하지 않으며 실패는 WARN이다. log 줄 번호가 실제 기록 순서이므로 run id 크기로 최신을 정하지 않는다. 쌍이 원자료, digest는 요약이다.
+Task 병합 성공 뒤 merge 잠금 안에서 그 attempt의 review findings와 다음 implement dispositions를 번호로 짝지어 fixed만 기록한다. goal-review 수정은 goal_review findings를 쓴다. `.theora/lessons/<goal>.pairs.md`에 `## L<review run>.<finding index>`와 task·file:line·finding(300자)·rule(300자)·why(disposition의 cause, 1,200자)·fix(1,200자)·fixed_in을 append하고 `.theora/lessons/log`에 id를 한 줄씩 쓴다. 같은 id는 중복 기록하지 않으며 실패는 WARN이다. log 줄 번호가 실제 기록 순서이므로 run id 크기로 최신을 정하지 않는다. 쌍이 원자료, digest는 요약이다.
 
 implementer 교훈은 prepare에서 로컬 digest.md를 읽어 선택한다. 유형별 When과 현재 작업을 Jev로 판정해 p≥0.7인 유형을 p 내림차순(같으면 count 내림차순·id 순)으로 담고 안내 문단은 항상 넣는다. Jev 실패·비활성이면 count 내림차순·id 순으로 12,000 rune 안에 고르고 실패는 `lessons judge skipped` WARN으로 남긴다. 유형 글과 별도로 모든 *.pairs.md에서 touches와 파일 접두가 맞는 최근 쌍을 `# Lessons from the same files`에 8,000 rune까지 담는다. 특정 Goal 파일만 읽는 것은 아니다.
 

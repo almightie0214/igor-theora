@@ -88,7 +88,7 @@ func caseRoundsExhaustedConsumeAttempt(t *testing.T) {
 			f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 				resp := writeSubmit("t1.txt", strings.Repeat("change\n", n+1))
 				if n%2 == 1 && stage == "review" {
-					resp.Items[1] = toolCall("submit", map[string]any{"summary": "Address review", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "fixed", "reason": "Changed implementation"}}})
+					resp.Items[1] = toolCall("submit", map[string]any{"summary": "Address review", "tests_run": []string{}, "dispositions": []any{map[string]any{"finding": 1, "action": "fixed", "reason": "Changed implementation", "cause": "Evidence was missing at implementation; all affected writes updated"}}})
 				}
 				return resp, nil
 			})

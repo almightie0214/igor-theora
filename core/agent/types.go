@@ -202,6 +202,7 @@ type Disposition struct {
 	Finding int    `json:"finding"`
 	Action  string `json:"action"`
 	Reason  string `json:"reason"`
+	Cause   string `json:"cause,omitempty"`
 }
 
 type PriorFinding struct {
@@ -212,6 +213,7 @@ type PriorFinding struct {
 
 type Finding struct {
 	Reraises int    `json:"reraises,omitempty"`
+	Rule     string `json:"rule,omitempty"`
 	Severity string `json:"severity"`
 	File     string `json:"file"`
 	Line     int    `json:"line,omitempty"`
