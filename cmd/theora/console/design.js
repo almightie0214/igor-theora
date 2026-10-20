@@ -78,7 +78,7 @@ function completedDuration(t) {
 }
 function thread(data,engine,profile) {
  const c=data?.chat,usage=`누적 사용량 · ${tokens(c)}`;
- const heading=`<h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" popovertarget="design-chat-menu" aria-label="대화 메뉴">⋯</button><div id="design-chat-menu" popover>'+['설정','압축','초기화','삭제'].map((label,i)=>`<button data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}<small class="design-chat-stats">${usage}<span id="design-context"></span></small>${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
+ const heading=`<h2 class="assistant-answer-heading">${V.assistantIdentity(profile)}</h2><p data-user>${V.esc(chatTitle(c))}</p>${c?'<button id="design-menu-button" class="icon-btn" popovertarget="design-chat-menu" aria-label="대화 메뉴" data-tip="대화 메뉴" aria-haspopup="menu" aria-expanded="false">'+V.icons.more+'</button><div id="design-chat-menu" class="row-menu" popover role="menu" aria-label="대화 메뉴">'+['설정','압축','초기화','삭제'].map((label,i)=>`${i===3?'<div class="menu-sep" role="separator"></div>':''}<button class="btn${i===3?' btn-danger':''}" role="menuitem" data-chat-action="${['scope','compact','reset','delete'][i]}">${label}</button>`).join('')+'</div>':''}<small class="design-chat-stats">${usage}<span id="design-context"></span></small>${(data?.drafts||[]).filter(d=>d.goal_id).map(d=>goalLink(d.goal_id)).join(' · ')}`;
  let day='';
  const time=at=>{
   const local=localTime(at);if(!local)return {divider:'',clock:''};
@@ -375,6 +375,18 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(((data.drafts||[]).find(d=>d.id===selectedDraft)||(data.drafts||[]).find(d=>!d.goal_id))?.body,null,2)).catch(fail);
  }
  function bindChatMenu(root) {
+  const menu=$('design-chat-menu'),opener=$('design-menu-button');if(!menu)return;
+  let last=false;
+  menu.ontoggle=event=>{
+   const open=event.newState==='open';opener.setAttribute('aria-expanded',String(open));
+   if(!open){if(opener.isConnected&&!chatDialog?.open)opener.focus();return;}
+   const r=opener.getBoundingClientRect();
+   menu.style.top=Math.max(8,Math.min(r.bottom,window.innerHeight-8-menu.getBoundingClientRect().height))+'px';
+   menu.style.right=Math.max(8,Math.min(window.innerWidth-r.right,window.innerWidth-menu.getBoundingClientRect().width-8))+'px';
+   const items=menu.querySelectorAll('button');items[last?items.length-1:0]?.focus();last=false;
+  };
+  menu.onkeydown=event=>V.menuKeys(event,menu,opener,()=>menu.hidePopover());
+  opener.onkeydown=event=>{if(['ArrowDown','ArrowUp'].includes(event.key)){event.preventDefault();last=event.key==='ArrowUp';menu.showPopover();}};
   for(const button of root.querySelectorAll('[data-chat-action]'))button.onclick=()=>{
    const chat=data.chat,action=button.dataset.chatAction;
    $('design-chat-menu').hidePopover();
@@ -389,6 +401,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    dialog.addEventListener('cancel',event=>{if(busy)event.preventDefault();});
    dialog.querySelector('[data-chat-dialog="dialog-cancel"]').onclick=()=>{if(!busy)dialog.close();};
    const confirm=dialog.querySelector('[data-chat-dialog="dialog-confirm"]');
+   if(action==='delete'){confirm.classList.remove('btn-accent');confirm.classList.add('btn-danger');}
    confirm.onclick=async()=>{
     if(busy)return;busy=true;confirm.disabled=true;
     try {

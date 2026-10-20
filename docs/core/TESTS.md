@@ -273,7 +273,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 대화는 첨부·선택·대기 입력·중단·steer·preview·초안별 판본과 등록 결과를 구별하고 등록 뒤에도 입력을 받으며 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
-- ConsoleChat — 한 대화 화면·API는 모든 종류의 turn에 승인·차단·되돌림과 여러 초안을 표시하고 대화별 범위·합집합 라벨·삭제 충돌·압축 요청·문맥 초기화 및 끄기 없는 공유 설정을 적용한다. — DESIGN §11.5·§18.9·§18.11
+- ConsoleChat — 한 대화 화면·API는 모든 종류의 turn에 승인·차단·되돌림과 여러 초안을 표시하고 대화 복사와 범위 변경을 직렬화하고 대화별 범위·합집합 라벨·삭제 충돌·압축 요청·문맥 초기화 및 끄기 없는 공유 설정을 적용한다. 새 대화의 저장 범위는 실제 쓰기 도구에 전달되며 대화 메뉴는 공통 키·위험 표시 규칙을 따른다. — DESIGN §11.5·§18.9·§18.11
 - AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 명시적 삭제 뒤에는 없고 공유 설정 저장·거부는 사진을 지우지 않는다 — DESIGN §18.11
 - ConsoleMCP — MCP 연결·preset·자격 편집은 비밀을 snapshot에 싣지 않고 손상 파일·오류 때 기존 유효 설정을 지킨다. — DESIGN §7.3·§13.5·§18.9
 - ConsoleEngine — 엔진 메뉴·교체·UI 재시작·오류 토스트는 접수와 실제 완료를 구별해 관측이 바뀔 때까지 진행 상태를 유지한다. — DESIGN §18.4·§15.6

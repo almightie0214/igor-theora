@@ -7,7 +7,7 @@ class Element {
  insertBefore(n,next){if(!next){this.append(n);return n;}n.remove();this.children.splice(this.children.indexOf(next),0,n);n.parent=this;return n;}get firstChild(){return this.children[0];}get id(){return this.attrs.id;}get parentElement(){return this.parent;}
  get isConnected(){return this===root||!!this.parent?.isConnected;}
  get className(){return this.attrs.class||'';}set className(v){this.attrs.class=v;}
- get classList(){return {toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on)names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
+ get classList(){return {contains:name=>this.className.split(' ').includes(name),add:(...names)=>{for(const name of names)this.classList.toggle(name,true);},remove:(...names)=>{for(const name of names)this.classList.toggle(name,false);},toggle:(name,on)=>{const names=new Set(this.className.split(' '));if(on??!names.has(name))names.add(name);else names.delete(name);this.className=[...names].join(' ');}};}
  setAttribute(k,v){this.attrs[k]=String(v);if(k==='hidden')this.hidden=true;if(k.startsWith('data-'))this.dataset[k.slice(5).replace(/-([a-z])/g,(_,c)=>c.toUpperCase())]=v;}
  getAttribute(k){return this.attrs[k];}removeAttribute(k){delete this.attrs[k];}toggleAttribute(k,on){if(on)this.setAttribute(k,'');else this.removeAttribute(k);}
  append(...nodes){for(const n of nodes){n.remove();n.parent=this;this.children.push(n);}}

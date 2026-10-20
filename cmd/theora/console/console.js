@@ -627,7 +627,7 @@ function touchRows() {
     menu.querySelector('button:not(:disabled)')?.focus();
    }
   });
-  menu.addEventListener('keydown',event=>menuKeys(event,menu,trigger,()=>menu.hidePopover()));
+  menu.addEventListener('keydown',event=>V.menuKeys(event,menu,trigger,()=>menu.hidePopover()));
   more.append(trigger,menu);region.append(more);
  }
 }
@@ -736,7 +736,7 @@ $('engine').onclick=()=>{
  menu.showPopover();
 };
 $('engine-menu').addEventListener('toggle',event=>{$('engine').setAttribute('aria-expanded',String(event.newState==='open'));if(event.newState==='open'){const box=$('engine-menu').getBoundingClientRect();if(box.width>8&&box.bottom>window.innerHeight-8)$('engine-menu').style.top=Math.max(8,window.innerHeight-8-box.height)+'px';$('engine-menu').querySelector('button:not(:disabled)')?.focus();}});
-$('engine-menu').addEventListener('keydown',event=>menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hidePopover()));
+$('engine-menu').addEventListener('keydown',event=>V.menuKeys(event,$('engine-menu'),$('engine'),()=>$('engine-menu').hidePopover()));
 function runButtons(mode,ctrl,covered) {
  const start=mode!=='running' && !covered?V.actionButton('전체 시작','run-start',`class="btn btn-accent run-toggle" ${ctrl.slice(0,-1)} · ${mode==='until'?'줄을 지우고 전부 실행':mode==='draining'?'종료를 취소하고 계속 실행':'전체 시작'}"`):'';
  let html=mode==='until'?start:'';
@@ -797,7 +797,7 @@ function quotas() {
  if(!$('quota-menu')) {
   $('quota-card').setAttribute('aria-label','사용현황');
   $('quota-card').innerHTML='<details id="quota-menu"><summary title="사용현황"></summary><div id="quota-list"></div></details>';
-  $('quota-menu').addEventListener('keydown',event=>menuKeys(event,$('quota-menu'),$('quota-menu').querySelector('summary'),()=>{$('quota-menu').open=false;}));
+  $('quota-menu').addEventListener('keydown',event=>V.menuKeys(event,$('quota-menu'),$('quota-menu').querySelector('summary'),()=>{$('quota-menu').open=false;}));
    $('quota-menu').addEventListener('toggle',()=>{
    const open=$('quota-menu').open;
    if(open===state.quotaOpen)return;
@@ -1353,16 +1353,6 @@ function returnFocus(opener) {
   const pop=opener.closest('[popover]');
   if(pop && !pop.matches(':popover-open'))pop.showPopover();
   opener.focus();
-}
-function menuKeys(event,menu,opener,close) {
- if(event.key==='Escape'){event.preventDefault();close();opener?.focus();return;}
- if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select,textarea'))return;
- const items=[...menu.querySelectorAll('button:not(:disabled),[data-quota]')].filter(el=>!el.hidden);
- if(!items.length)return;
- event.preventDefault();
- const at=items.indexOf(document.activeElement);
- const index=event.key==='Home'?0:event.key==='End'?items.length-1:at<0?(event.key==='ArrowDown'?0:items.length-1):(at+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
- items[index]?.focus();
 }
 function offRole(card) {
  if(state.dragging)finishDrag(true);

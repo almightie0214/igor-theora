@@ -87,7 +87,7 @@ rules의 kind는 run 또는 send(MCP 쓰기 도구), target은 비어 있지 않
 
 SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
 
-sandbox 폴더의 Low 라벨은 모든 sandbox 대화의 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다.
+sandbox 폴더의 Low 라벨은 모든 sandbox 대화의 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다. 콘솔의 첫 입력·선택 답의 새 대화 분기·범위 변경·삭제·기본값 저장은 같은 인스턴스 잠금 안에서 처리하므로 범위 목록 읽기부터 저장·라벨 적용까지 새 대화 복사가 끼어들지 않는다.
 
 근거 구현: [대화 설정](../../../core/config/assistant.go).
 

@@ -879,3 +879,14 @@ export function settings(data,tab) {
  const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['mcp','MCP'],['chat','대화'],['notify','알림']];
  return `<div class="settings-layout"><nav class="settings-nav" aria-label="설정 메뉴">${menus.map(([key,title])=>`<a href="/settings/${key}" class="${tab===key?'active':''}">${title}</a>`).join('')}</nav><div class="settings-body"><div class="settings-heading"><div><h2>${menus.find(([key])=>key===tab)?.[1]||'Provider 계정'}</h2>${tab==='chat'?'':`<small class="mono">.theora/config/${tab==='mcp'?'mcp':'theora'}.json</small>`}${tab==='roles'?'<p>저장하면 실행 중인 엔진이 다음 run부터 씁니다. 진행 중인 run은 원래 모델로 끝납니다.</p>':''}</div></div>${body}</div></div>`;
 }
+
+export function menuKeys(event,menu,opener,close) {
+ if(event.key==='Escape'){event.preventDefault();close();opener?.focus();return;}
+ if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select,textarea'))return;
+ const items=[...menu.querySelectorAll('button:not(:disabled),[data-quota]')].filter(el=>!el.hidden);
+ if(!items.length)return;
+ event.preventDefault();
+ const at=items.indexOf(document.activeElement);
+ const index=event.key==='Home'?0:event.key==='End'?items.length-1:at<0?(event.key==='ArrowDown'?0:items.length-1):(at+(event.key==='ArrowDown'?1:-1)+items.length)%items.length;
+ items[index]?.focus();
+}

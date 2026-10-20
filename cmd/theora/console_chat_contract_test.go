@@ -4,9 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"github.com/almightie0214/igor-theora/core/gate"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -21,8 +19,9 @@ func caseConsoleChatActions(t *testing.T) {
 	ctx, at := context.Background(), time.Now()
 	c.wakeSettings = func(string) {}
 	labels := map[string]bool{}
-	c.labelLow = func(path string) error { labels[path] = true; return gate.LabelLow(path) }
-	c.unlabelLow = func(path string) error { delete(labels, path); return gate.UnlabelLow(path) }
+	// The OS label boundary is fake; chatPost still requires no label warnings.
+	c.labelLow = func(path string) error { labels[path] = true; return nil }
+	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
 	first, err := s.AddDesignChat(ctx, "sandbox", nil, at)
 	designOK(t, err)
 	second, err := s.AddDesignChat(ctx, "sandbox", nil, at)
@@ -79,13 +78,9 @@ func checkConsoleChatDefaults(t *testing.T, s *store.Store, c *consoleControl, h
 	if latest.Mode != "sandbox" || !reflect.DeepEqual(latest.Folders, []string{folder}) {
 		t.Fatal(chats)
 	}
-	root, err := os.OpenRoot(latest.Folders[0])
-	designOK(t, err)
-	defer root.Close()
-	designOK(t, root.WriteFile("from-chat.txt", []byte("sandbox write"), 0600))
-	if string(mcpBytes(t, filepath.Join(folder, "from-chat.txt"))) != "sandbox write" {
-		t.Fatal("new chat scope write failed")
-	}
+	// Defaults can change after admission; execution must consume this chat's range.
+	chatPost(t, h, "/settings/assistant", consoleRow{"name": "나래", "mode": "sandbox", "folders": []string{t.TempDir()}, "detect_threshold": 0.8}, 200)
+	checkConsoleChatWrite(t, s, c.project, latest.ID, folder)
 	cfg, err := config.Load(path)
 	designOK(t, err)
 	if cfg.Assistant == nil || cfg.Assistant.Name != "나래" {
@@ -99,7 +94,6 @@ func checkConsoleChatCheckpoint(t *testing.T, s *store.Store, c *consoleControl,
 	_, turns, err := s.DesignChat(ctx, chat)
 	designOK(t, err)
 	turn := turns[0].ID
-	designOK(t, s.AnswerDesignTurn(ctx, turn, 0, "answer", store.DesignTurnMeta{}, at))
 	_, err = s.PutDesignDraft(ctx, chat, "one", []byte(`{"id":"one","title":"첫 초안","design":"body one","tasks":[]}`), at)
 	designOK(t, err)
 	_, err = s.PutDesignDraft(ctx, chat, "two", []byte(`{"id":"two","title":"둘째 초안","design":"body two","tasks":[]}`), at)
@@ -151,5 +145,15 @@ func checkConsoleChatDelete(t *testing.T, s *store.Store, h http.Handler, chat i
 func chatPost(t *testing.T, h http.Handler, path string, body consoleRow, code int) {
 	data, err := json.Marshal(body)
 	designOK(t, err)
-	designStatus(t, consolePost(h, path, string(data)), code, "")
+	response := consolePost(h, path, string(data))
+	designStatus(t, response, code, "")
+	if code == 200 {
+		var result struct {
+			Warnings []json.RawMessage `json:"warnings"`
+		}
+		designOK(t, json.Unmarshal(response.Body.Bytes(), &result))
+		if len(result.Warnings) > 0 {
+			t.Fatal("unexpected label warning", response.Body.String())
+		}
+	}
 }

@@ -9,7 +9,11 @@ const views=url((await read('views.js')).replace("'./graph.js'",JSON.stringify(g
 const V=await import(views);
 const D=await import(url((await read('design.js')).replace("'/static/views.js'",JSON.stringify(views))));
 const proto=Object.getPrototypeOf(document.createElement('div'));
-proto.showModal=function(){this.open=true;};proto.hidePopover=function(){this.open=false;};
+proto.showModal=function(){this.open=true;};
+proto.showPopover=function(){if(!this.open){this.open=true;this.ontoggle?.({newState:'open'});}};
+proto.hidePopover=function(){if(this.open){this.open=false;this.ontoggle?.({newState:'closed'});}};
+globalThis.window={innerWidth:1024,innerHeight:768};
+const bounds=proto.getBoundingClientRect;proto.getBoundingClientRect=function(){return {...bounds.call(this),right:900,height:120,width:180};};
 proto.close=function(){this.open=false;this.fire('close');};
 document.body=root;
 const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
@@ -24,6 +28,17 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  await draw();await flush();
  assert.match(root.querySelector('.design-list').textContent,/Telegram/);
  assert.match(root.querySelector('.design-heading').textContent,/나래/);
+ const opener=document.getElementById('design-menu-button'),menu=document.getElementById('design-chat-menu');
+ assert.ok(opener.querySelector('svg[data-icon=more]'));assert.ok(opener.classList.contains('icon-btn'));assert.equal(opener.dataset.tip,'대화 메뉴');
+ assert.ok(menu.classList.contains('row-menu'));assert.equal(menu.getAttribute('role'),'menu');
+ const items=menu.querySelectorAll('[role=menuitem]'),separator=menu.querySelector('.menu-sep');
+ assert.equal(items.length,4);assert.ok(items[3].classList.contains('btn-danger'));assert.ok(separator);assert.equal(menu.children.indexOf(separator)+1,menu.children.indexOf(items[3]));assert.equal(menu.children.at(-1),items[3]);
+ const key=(node,k)=>{let prevented=false;node.onkeydown({key:k,target:document.activeElement||opener,preventDefault(){prevented=true;}});assert.ok(prevented,k+' was not consumed');};
+ opener.focus();key(opener,'ArrowDown');assert.equal(opener.getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,items[0]);assert.equal(menu.style.right,'124px');assert.ok(Number.parseFloat(menu.style.top)>=8&&Number.parseFloat(menu.style.top)+120<=768-8);
+ for(const [k,index] of [['ArrowDown',1],['End',3],['ArrowDown',0],['ArrowUp',3],['Home',0]]){key(menu,k);assert.equal(document.activeElement,items[index]);}
+ key(menu,'Escape');assert.equal(menu.open,false);assert.equal(document.activeElement,opener);assert.equal(opener.getAttribute('aria-expanded'),'false');
+ key(opener,'ArrowUp');assert.equal(document.activeElement,items[3]);menu.hidePopover();assert.equal(document.activeElement,opener);
+ const css=await read('console.css');assert.match(css,/\.row-menu\{[^}]*border-radius:var\(--r-lg\)[^}]*box-shadow:var\(--shadow-pop\)/);assert.match(css,/\.row-menu \.btn\{[^}]*min-height:28px[^}]*font-size:13px/);assert.match(css,/\.btn-danger\{[^}]*color:var\(--danger-text\)/);assert.match(css,/\.dialog-actions \.btn-danger:hover\{[^}]*background:var\(--danger-fill\)/);
  assert.deepEqual(root.querySelectorAll('[data-chat-action]').map(n=>n.textContent),['설정','압축','초기화','삭제']);
  assert.match(root.querySelector('.design-draft-body').textContent,/첫 본문/);
  root.querySelector('[data-draft-id="two"]').onclick();await flush();
@@ -40,7 +55,7 @@ test('unified chat list, profile, draft selection and four menu actions',async()
  assert.deepEqual(calls.at(-1),{path:'/design/scope',body:{chat:7,mode:'unrestricted',folders:['/first','/second']}});
  action('compact');await flush();assert.equal(calls.at(-1).path,'/design/compact');
  action('reset');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/reset');
- const before=calls.length;action('delete');cancel().onclick();assert.equal(calls.length,before);
+ const before=calls.length;action('delete');assert.ok(confirm().classList.contains('btn-danger'));cancel().onclick();assert.equal(calls.length,before);
  action('delete');await confirm().onclick();assert.equal(calls.at(-1).path,'/design/delete');assert.deepEqual(navigation,['/design']);
 });
 

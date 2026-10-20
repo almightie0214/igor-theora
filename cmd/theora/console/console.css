@@ -211,9 +211,9 @@ header{position:relative;z-index:2;min-height:40px;display:flex;align-items:cent
 #theme,#bell,#engine-actions{flex:0 0 auto}
 #engine-menu{position:fixed;inset:auto;margin:0;padding:4px;border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop);max-width:calc(100vw - 16px)}
 #engine-menu:popover-open{display:flex;flex-direction:column;gap:0}
-#engine-menu .btn{min-height:28px;font-size:13px;justify-content:flex-start;padding:0 10px;border:0;border-radius:var(--r-md);background:transparent}
-#engine-menu .btn:hover,#engine-menu .btn:focus-visible{background:var(--bg-hover)}
-#engine-menu .btn:disabled{color:var(--muted)}
+#engine-menu .btn,.row-menu .btn{min-height:28px;font-size:13px;justify-content:flex-start;padding:0 10px;border:0;border-radius:var(--r-md);background:transparent}
+#engine-menu .btn:hover,#engine-menu .btn:focus-visible,.row-menu .btn:hover,.row-menu .btn:focus-visible{background:var(--bg-hover)}
+#engine-menu .btn:disabled,.row-menu .btn:disabled{color:var(--muted)}
 #engine{display:inline-flex;align-items:center;gap:6px;flex:0 0 auto;font-size:12px;white-space:nowrap}
 .eng-dot{width:6px;height:6px;border-radius:50%;background:var(--muted);display:inline-block;flex:none}
 .eng-dot.running{background:var(--done)}
@@ -975,3 +975,5 @@ dialog h2{margin:0;font-size:15px;font-weight:600}
 /* Generic hover yields to selected, pressed and primary component states. */
 button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [data-detail-tab]:not(.active):hover,.panel-tabs button:not(.active):hover,.tabs button:not(.active):hover{background:var(--bg-hover);color:var(--text)}
 .btn-danger:not(.icon-btn):hover,.menu-danger:not(.icon-btn):hover,#filters .small-label.btn-danger:hover{color:var(--danger-text)}
+
+.dialog-actions .btn-danger,.dialog-actions .btn-danger:hover{background:var(--danger-fill);color:var(--on-accent);border-color:var(--danger-fill)}

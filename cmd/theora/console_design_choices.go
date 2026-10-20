@@ -72,6 +72,9 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	if in.Chat <= 0 || in.Source <= 0 || len(in.Attachments) != 0 || (in.Mode != "" && in.Mode != "send") || in.Text != "" {
 		return nil, 400, errors.New("질문 답은 chat, source_turn_id와 질문 수만큼의 answers(option_id 또는 text 하나, text 합 32 KiB 이하)가 필요합니다")
 	}
+	// Cloning copies the source scope; serialize it with scope edits and labels.
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	prior, err := s.FindDesignRequest(ctx, in.Chat, in.Source, in.Answers, input)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c.designDeliveryResult(ctx, s, in.Chat, prior, err)
