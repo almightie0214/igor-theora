@@ -235,6 +235,8 @@ func (c *consoleControl) designSend(ctx context.Context, data []byte, s *store.S
 	turnInput.Model = model
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.telegram.chatMu.Lock()
+	defer c.telegram.chatMu.Unlock()
 	if input.Chat == 0 {
 		cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
 		if err != nil {

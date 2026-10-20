@@ -402,7 +402,7 @@ func (s *Store) CancelDesignRegistration(ctx context.Context, chat int64) (err e
 // DesignChatGoalsByPrefix returns registered Goals in registration order.
 // Only the first user turn identifies the card; a numeric continuation is not a match.
 func (s *Store) DesignChatGoalsByPrefix(ctx context.Context, prefix string) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT c.goal_id FROM design_chats c JOIN design_turns t ON t.id=(SELECT MIN(id) FROM design_turns WHERE chat_id=c.id) WHERE c.goal_id IS NOT NULL AND substr(t.text,1,length(?))=? AND (length(t.text)=length(?) OR substr(t.text,length(?)+1,1) NOT GLOB '[0-9.]') ORDER BY c.registered_at,c.id`, prefix, prefix, prefix, prefix)
+	rows, err := s.db.QueryContext(ctx, `SELECT d.goal_id FROM design_drafts d JOIN design_chats c ON c.id=d.chat_id JOIN design_turns t ON t.id=(SELECT MIN(id) FROM design_turns WHERE chat_id=c.id) WHERE d.goal_id IS NOT NULL AND substr(t.text,1,length(?))=? AND (length(t.text)=length(?) OR substr(t.text,length(?)+1,1) NOT GLOB '[0-9.]') ORDER BY d.registered_at,c.id,d.id`, prefix, prefix, prefix, prefix)
 	if err != nil {
 		return nil, err
 	}

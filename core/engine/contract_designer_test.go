@@ -129,3 +129,51 @@ func draftGoal(id string, deps ...string) map[string]any {
 	}
 	return map[string]any{"id": id, "title": "새 설계", "spec": "작업 목표", "tasks": []any{map[string]any{"id": "build", "title": "구현", "spec": "구현한다", "deps": deps, "touches": []string{"core/engine/designer.go"}, "allowed": []string{"core/engine/"}}}}
 }
+
+func caseChatDraftCollision(t *testing.T) {
+	for _, other := range []bool{false, true} {
+		name := map[bool]string{false: "same-chat", true: "other-chat"}[other]
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f := newDesignFixture(t, nil)
+			turn := queueDesign(t, f, 0, "save sample")
+			chat := turn.ChatID
+			if other {
+				var err error
+				chat, err = f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
+				designOK(t, err)
+			}
+			_, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(briefJSON(draftGoal("sample"))), f.clock.Now())
+			designOK(t, err)
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+				if n == 0 {
+					return response(toolCall("save_draft", map[string]any{"design": "sample design", "goal": draftGoal("sample")})), nil
+				}
+				output := ""
+				for _, item := range req.Items {
+					if item.Kind == "function_call_output" {
+						output += item.Output
+					}
+				}
+				if !strings.Contains(output, "saved revision") || strings.Contains(output, "warning: draft sample exists in chat") != other {
+					t.Errorf("collision warning for %s: %s", name, output)
+				}
+				return response(toolCall("reply", map[string]any{"text": "saved"})), nil
+			})
+			designOK(t, f.e.startDesigner(f.ctx))
+			finishDesigner(t, f)
+			if row := readDesignTurn(t, f, turn); row.Answer != "saved" || row.Error != "" {
+				t.Fatal(row)
+			}
+			drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+			designOK(t, err)
+			want := int64(2)
+			if other {
+				want = 1
+			}
+			if len(drafts) != 1 || drafts[0].Revision != want {
+				t.Fatal(drafts)
+			}
+		})
+	}
+}

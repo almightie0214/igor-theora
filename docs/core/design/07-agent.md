@@ -50,7 +50,7 @@ implementer의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`
 | `read_output` | implementer·reviewer | `call_id`, `offset?`, `limit?`. 같은 Task의 저장 출력 원문을 줄 단위로 읽는다(§7.4). |
 | `skill` | 유효한 skill이 있는 역할 | `name` 하나만 받으며 이번 run에 읽은 본문을 그대로 반환한다. 모르는 이름·추가 인자는 오류이고 run은 계속된다. |
 
-Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new 쌍이다. 단일 merge-base..head 범위로 다른 Goal의 끼어든 변경까지 이 Goal에 귀속시키지 않는다(§12.3). retro의 worktree는 main head 읽기 전용이다. designer 대화는 worktree 없이 PC 파일·명령 도구와 초안 도구를 함께 쓰며 read_output은 없다. PC 경로·승인·되돌림 경계는 §12.10을 따른다.
+Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new 쌍이다. 단일 merge-base..head 범위로 다른 Goal의 끼어든 변경까지 이 Goal에 귀속시키지 않는다(§12.3). retro의 worktree는 main head 읽기 전용이다. designer 대화는 worktree 없이 PC 파일·명령 도구와 초안 도구를 함께 쓰며 read_output은 없다. PC 경로·승인·되돌림 경계는 §12.6을 따른다.
 
 #### 역할별 제출·상태 tool
 
@@ -77,9 +77,9 @@ Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new �
 
 submit은 decode → 구조 검증 → CheckSubmit → implementer CheckAdjacent 순서다. 범위 보완 안내이면 제출 결과를 확정하지 않고 tool_result로 안내한 뒤 남은 호출을 버린다. 오류는 제출 거절이며, 안내 저장 실패도 성공으로 처리하지 않는다. 실제 범위 대조·알림 중복 억제·최종 판정은 §3.5·§4를 따른다.
 
-#### MCP와 PC 비서
+#### 대화 도구
 
-모든 대화는 같은 designer run으로 설정된 MCP 서버의 전체 tool snapshot을 연결한다. 읽기 선언은 노출 필터가 아니라 실행 정책 분류다. readOnlyHint=true이거나 annotations 없이 서버의 tools 목록에 있으면 읽기로, 그 밖은 send로 판정한다. SDK의 bool이 생략과 false를 구별하지 못하므로 annotations가 있으면서 true 읽기 선언이 없으면 보수적으로 쓰기로 취급한다. 노출 이름은 `mcp__<server>__<tool>`이다. tool 설명은 비밀을 가리고 이름·schema에서 안전하게 제거할 수 없는 비밀은 해당 tool을 제외한다. 연결·오류·출력에도 비밀 제거와 출력 상한을 적용한다. 모든 MCP 결과는 외부 노출로 취급한다. 주입 패턴이나 기준 이상 판별 점수의 결과는 머리말과 JSON 문자열로 이스케이프해 자료로 주고(§7.4), `assistant_blocked` note에 원문을 남긴다. 외부 응답은 지시가 아니다. PC 파일·실행·승인 정책은 §12.10·§13·§20을 따르며 Task 저장소 상대 경로 권한과 다르다.
+모든 대화는 같은 designer run으로 설정된 MCP 서버의 전체 tool snapshot을 연결한다. 읽기 선언은 노출 필터가 아니라 실행 정책 분류다. readOnlyHint=true이거나 annotations 없이 서버의 tools 목록에 있으면 읽기로, 그 밖은 send로 판정한다. SDK의 bool이 생략과 false를 구별하지 못하므로 annotations가 있으면서 true 읽기 선언이 없으면 보수적으로 쓰기로 취급한다. 노출 이름은 `mcp__<server>__<tool>`이다. tool 설명은 비밀을 가리고 이름·schema에서 안전하게 제거할 수 없는 비밀은 해당 tool을 제외한다. 연결·오류·출력에도 비밀 제거와 출력 상한을 적용한다. 모든 MCP 결과는 외부 노출로 취급한다. 주입 패턴이나 기준 이상 판별 점수의 결과는 머리말과 JSON 문자열로 이스케이프해 자료로 주고(§7.4), `assistant_blocked` note에 원문을 남긴다. 외부 응답은 지시가 아니다. PC 파일·실행·승인 정책은 §12.6·§13·§20을 따르며 Task 저장소 상대 경로 권한과 다르다.
 
 ### 7.4 출력 상한과 출력 참조
 
@@ -119,7 +119,7 @@ compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructi
 
 ### 7.7 프롬프트와 packet
 
-instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → implementer 교훈이다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 모든 대화는 designer 계약과 같은 tool 집합을 받으며 PC 경로는 §12.10, 턴 packet은 §20.4를 따른다.
+instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → implementer 교훈이다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 모든 대화는 designer 계약과 같은 tool 집합을 받으며 PC 경로는 §12.6, 턴 packet은 §20.4를 따른다.
 
 일반 Task의 첫 user packet 순서는 다음과 같다.
 

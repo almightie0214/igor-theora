@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/gitops"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -22,30 +23,27 @@ func testCardRegistration(t *testing.T) {
 	t.Parallel()
 	f, h := newCardFixture(t)
 	cardCycle(t, f)
-	if err := f.db.AddGoal(f.ctx, graph.Goal{ID: "other", Title: "other", Spec: "other", Issue: 8}, nil, nil); err != nil {
-		t.Fatal(err)
-	}
 	registerCardChat(t, f, "other", f.clock.Now().Add(time.Minute))
-	registerCardChat(t, f, "g1", f.clock.Now())
+	registerCardChat(t, f, "registered", f.clock.Now())
 	cardCycle(t, f)
 	c := cardValue(t, f)
 	calls, _ := h.snapshot()
-	if c.Status != "adopted" || c.Goal != "g1" || c.Notified != "" || calls != "issue" {
+	if c.Status != "adopted" || c.Goal != "registered" || c.Notified != "" || calls != "issue" {
 		t.Fatal(c, calls)
 	}
-	if err := f.db.SetGoalIssue(f.ctx, "g1", 42); err != nil {
+	if err := f.db.SetGoalIssue(f.ctx, "registered", 42); err != nil {
 		t.Fatal(err)
 	}
 	cardCycle(t, f)
 	cardCycle(t, f)
 	c = cardValue(t, f)
 	calls, body := h.snapshot()
-	if c.Notified != "adopted" || calls != "issue,comment" || !strings.Contains(body, "Goal g1 (#42)") {
+	if c.Notified != "adopted" || calls != "issue,comment" || !strings.Contains(body, "Goal registered (#42)") {
 		t.Fatal(c, calls, body)
 	}
-	registerCardChat(t, f, "other", f.clock.Now().Add(-time.Hour))
+	registerCardChat(t, f, "late", f.clock.Now().Add(-time.Hour))
 	cardCycle(t, f)
-	if cardValue(t, f).Goal != "g1" {
+	if cardValue(t, f).Goal != "registered" {
 		t.Fatal("late chat replaced final adoption")
 	}
 	checkCardCompletion(t, f, h)
@@ -59,7 +57,7 @@ func testCardDroppedRegistration(t *testing.T) {
 		t.Fatal(err)
 	}
 	cardCycle(t, f)
-	registerCardChat(t, f, "g1", f.clock.Now())
+	registerCardChat(t, f, "registered", f.clock.Now())
 	cardCycle(t, f)
 	cardCycle(t, f)
 	c := cardValue(t, f)
@@ -70,8 +68,13 @@ func testCardDroppedRegistration(t *testing.T) {
 }
 
 func checkCardCompletion(t *testing.T, f *fixture, h *testHosting) {
-	f.transition("t1", graph.Event{Kind: graph.AttemptStarted})
-	f.transition("t1", graph.Event{Kind: graph.AttemptMerged, Commit: f.base})
+	for _, event := range []graph.Event{{Kind: graph.AttemptStarted}, {Kind: graph.AttemptMerged, Commit: f.base}} {
+		task, err := f.db.Task(f.ctx, graph.TaskRef{GoalID: "registered", ID: "build"})
+		designOK(t, err)
+		change, err := graph.Next(task, event)
+		designOK(t, err)
+		designOK(t, f.db.ApplyTransition(f.ctx, ref(task), change, f.clock.Now()))
+	}
 	cardCycle(t, f)
 	cardCycle(t, f)
 	c := cardValue(t, f)
@@ -149,6 +152,7 @@ func caseRetroCardGhFailureRetries(t *testing.T) {
 
 func newCardFixture(t *testing.T) (*fixture, *testHosting) {
 	f := newIssueFixture(t, oneTask(), nil, 0)
+	f.write(".theora/config/theora.json", `{"roles":{"reviewer":{"provider":"codex","model":"reviewer","effort":"high","context_tokens":166667}}}`)
 	f.e.reset = true
 	if _, err := f.db.SetRunControl(f.ctx, store.RunControl{Mode: store.ControlStopped}, nil); err != nil {
 		t.Fatal(err)
@@ -189,50 +193,23 @@ func cardCycle(t *testing.T, f *fixture) {
 }
 
 func registerCardChat(t *testing.T, f *fixture, goal string, at time.Time) int64 {
-	chat, turn, err := f.db.AddDesignTurn(f.ctx, 0, store.DesignTurnInput{Text: "retro 카드 R100.1를 상담하자"}, f.clock.Now())
-	if err != nil {
-		t.Fatal(err)
+	// Drive the current PASS path, not the unused per-chat registration columns.
+	first := queueDesign(t, f, 0, "retro 카드 R100.1를 상담하자")
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, 0, "discussed", store.DesignTurnMeta{}, at))
+	card := draftGoal(goal)
+	card["design"] = reviewDraftText
+	turn := requestDraftReview(t, f, first.ChatID, card)
+	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+	original := f.clock.Now()
+	f.clock.advance(at.Sub(original))
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	f.clock.advance(original.Sub(at))
+	row := readDesignTurn(t, f, turn)
+	if !strings.Contains(row.Answer, "PASS") || !strings.Contains(row.Notice, "Goal "+goal+"를 등록했습니다") {
+		t.Fatal(row)
 	}
-	if _, err := f.db.SaveDesignDraft(f.ctx, chat, []byte(`{"id":"`+goal+`"}`), f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-
-	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.SetDesignTurnRun(f.ctx, turn, run); err != nil {
-		t.Fatal(err)
-	}
-	result := map[string]any{"text": "등록 " + goal + " r1", "draft_action": store.DraftAction{Action: "register", Goal: goal, Revision: 1}}
-	if err := f.db.SetDesignRunResult(f.ctx, run, result, store.Usage{}); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.AnswerDesignTurn(f.ctx, turn, run, "discussed", store.DesignTurnMeta{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(result), store.Usage{}, f.clock.Now()); err != nil {
-		t.Fatal(err)
-	}
-
-	_, confirmation, err := f.db.AddDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "등록 " + goal + " r1"}, at)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.AnswerDesignTurn(f.ctx, confirmation, 0, "registered", store.DesignTurnMeta{}, at); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.db.BeginDesignRegistration(f.ctx, chat, 1); err != nil {
-		t.Fatal(err)
-	}
-	if err := f.db.FinishDesignRegistration(f.ctx, chat, goal, at); err != nil {
-		t.Fatal(err)
-	}
-	_, turns, err := f.db.DesignChat(f.ctx, chat)
-	if err != nil || turns[len(turns)-1].RunID != 0 {
-		t.Fatal(turns, err)
-	}
-	return chat
+	return first.ChatID
 }
 
 type cardFailHost struct {

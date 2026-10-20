@@ -45,6 +45,8 @@ func (c *consoleControl) designChange(ctx context.Context, route string, data []
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.telegram.chatMu.Lock()
+	defer c.telegram.chatMu.Unlock()
 	if route == "/design/compact" || route == "/design/reset" {
 		return c.designContextChange(ctx, route, input.Chat, s)
 	}

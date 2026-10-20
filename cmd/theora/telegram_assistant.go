@@ -20,6 +20,8 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	if m.Reply != nil || (strings.HasPrefix(m.Text, "/") && m.Text != "/compact") {
 		return "", false
 	}
+	b.chatMu.Lock()
+	defer b.chatMu.Unlock()
 	id, defaults, err := b.chat(ctx, s, at)
 	if err != nil {
 		return "비서에게 전달하지 못했습니다", true
@@ -36,6 +38,7 @@ func (b *telegramBot) assistantRequest(ctx context.Context, s *store.Store, m *t
 	return "", true
 }
 
+// chat requires chatMu from defaults lookup through the caller's input admission.
 func (b *telegramBot) chat(ctx context.Context, s *store.Store, at time.Time) (int64, *config.Assistant, error) {
 	cfg, err := config.Load(filepath.Join(b.project, ".theora", "config", "theora.json"))
 	if err != nil {
@@ -50,6 +53,8 @@ func (b *telegramBot) chat(ctx context.Context, s *store.Store, at time.Time) (i
 }
 
 func (b *telegramBot) resetChat(ctx context.Context, s *store.Store, at time.Time) string {
+	b.chatMu.Lock()
+	defer b.chatMu.Unlock()
 	id, _, err := b.chat(ctx, s, at)
 	if err == nil {
 		err = s.ResetDesignChat(ctx, id, at)

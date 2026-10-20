@@ -8,7 +8,7 @@
 
 입력 수용과 상태 변경은 `designChatForWrite`의 SQLite writer 잠금을 먼저 얻고 판정한다. 이 잠금은 대화 행의 존재만 확인한다. Goal을 등록한 뒤에도, issue를 동기화하는 동안에도 새 입력·초안 저장·dispatch를 계속 받는다. 등록 시작 판정은 초안 표의 해당 id·revision을 같은 Goal writer transaction에서 비교하며 대화 전체를 잠그지 않는다. 수용한 입력은 옛 UI 등록이 남긴 표식과 처리 중 답을 같은 transaction에서 지운다. 거부는 잠금 쓰기까지 rollback하므로 거부된 입력·첨부가 남지 않는다.
 
-대화의 작업 범위는 `mode`(sandbox/unrestricted)와 `folders`(JSON 배열)다. `AddDesignChat`은 호출자(`cmd/theora`)가 설정 `assistant.mode`·`folders`(키가 없으면 `DefaultAssistant()` 값)를 복사해 넘긴 범위로 시작한다. `core/store`는 `core/config`를 import하지 않으므로(§3.4) 설정 해석은 호출자가 맡고 store는 범위 검증과 저장만 한다. store의 `checkDesignChatScope`는 `validateAssistant`의 같은 규칙을 `ErrDesignChatMode`·`ErrDesignChatFolders`로 다시 구현한 것이며, 두 판정을 한 함수로 모으는 일은 `core/config`를 만질 수 있는 `chat-console`이 맡는다. `SetDesignChatScope`는 그 검증을 지난 범위만 저장하고, 검증 실패는 저장된 값을 바꾸지 않는다. `DeleteDesignChat`은 실행 중인 run이 연결된 미완료 턴이 있으면 `ErrDesignChatRunning`이고, 아니면 첨부·턴·초안·대화 행을 한 transaction에서 지운다. `goals`·`runs`·`events`는 실행 증거로 남는다. `kind='telegram'`인 대화 하나는 `TelegramChat`이 다른 종류의 단일 대화 조회와 같은 방식(읽기 먼저, 없을 때만 쓰기 잠금 안에서 생성)으로 찾거나 만들며 제목은 `Telegram`이다. 지운 Telegram 대화는 다음 글이 새로 만든다.
+대화의 작업 범위는 `mode`(sandbox/unrestricted)와 `folders`(JSON 배열)다. `AddDesignChat`은 호출자(`cmd/theora`)가 설정 `assistant.mode`·`folders`(키가 없으면 `DefaultAssistant()` 값)를 복사해 넘긴 범위로 시작한다. `core/store`는 `core/config`를 import하지 않으므로(§3.4) 설정 해석은 호출자가 맡고 store는 범위 검증과 저장만 한다. store의 `checkDesignChatScope`는 설정과 같은 mode·folders 규칙을 `ErrDesignChatMode`·`ErrDesignChatFolders`로 검증한다. `SetDesignChatScope`는 그 검증을 지난 범위만 저장하고, 검증 실패는 저장된 값을 바꾸지 않는다. `DeleteDesignChat`은 실행 중인 run이 연결된 미완료 턴이 있으면 `ErrDesignChatRunning`이고, 아니면 첨부·턴·초안·대화 행을 한 transaction에서 지운다. `goals`·`runs`·`events`는 실행 증거로 남는다. `kind='telegram'`인 대화 하나는 `TelegramChat`이 다른 종류의 단일 대화 조회와 같은 방식(읽기 먼저, 없을 때만 쓰기 잠금 안에서 생성)으로 찾거나 만들며 제목은 `Telegram`이다. 지운 Telegram 대화는 다음 글이 새로 만든다.
 
 수용 입력은 text·첨부·model snapshot·`accepts_choices`와 전달 상태를 가진다. composer를 바꿔도 이미 수용된 입력을 소급해서 바꾸지 않는다. 변경 가능한 것은 아직 실행되지 않은 queued 입력이며 version CAS를 거치는 queue edit뿐이다. 생성 id는 화면 입력 순서일 뿐 실행 순서가 아니다.
 
@@ -76,11 +76,11 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 - Chat은 id·제목·현재 시각이며 등록 전 문구를 붙이지 않는다.
 - Conversation은 `compacted_at`이 비어 있는 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 §20.11의 자동 압축을 먼저 한다. 압축 실패에도 오래된 글을 말없이 버리지 않는다.
 - Draft는 goal_id가 없는 초안을 id 순으로 `## <id> revision <n>` 아래 본문으로 넣고 없으면 `아직 없음`이다. Goals는 seq 최신 최대 40개와 Task 상태다.
-- Memory는 `.theora/assistant/memory/MEMORY.md`의 앞 8,000 rune이다.
+- Memory는 전역 `.theora/assistant/memory/MEMORY.md` 색인과 Jev가 이번 요청에 필요하다고 고른 주제 본문이다. 색인은 항상 넣고 p≥0.7인 본문을 확률 내림차순으로 합계 12,000 rune까지 넣는다. 판정 비활성·실패·주제 없음에는 색인 8,000 rune만 넣으며 선택·fallback·note의 정본은 §12.9다.
 - Turn은 이름(기본 비서)·현재 시각·대화 모드·지정 폴더·메모리 폴더·프로젝트 경로, `## Base: <HEAD 12자>, 미커밋 변경 <n>건`, `## Message`, 첨부, `## Finish`다. HEAD는 checkout에서 읽고 변경 건수는 git status --porcelain의 줄 수다. 조회 실패는 `확인 실패 (<이유>)`로 표시하고 턴을 막지 않는다. Finish는 바뀐 초안을 save_draft로 먼저 저장하고 reply 한 번으로 끝내도록 안내한다.
 - 과거 첨부 본문은 별도의 Attachments 절에서만 제공하며 text 구분자는 본문과 충돌하지 않게 고른다. text 예산은 창 W와 본문 외 rest에 대해 `max(0, min(262144, W*3/10, W*27/25-rest))` rune이다. 실제 구분자 증가량도 전체 packet 예산에 센다. 최신 턴부터, 같은 턴은 첨부 id 순으로 파일 전체가 들어가는 것만 고르고 큰 파일이 작은 파일을 막지 않는다.
 - 이미지는 최신 턴부터 합계 15 MiB·20개 안에서 고른다. 이번 입력은 가장 최신이며 wire 형식은 §8이다.
-- 정책은 설정의 rules·detect_threshold와 대화의 mode·folders에 메모리 폴더를 더해 만든다. `checkpoint_tainted` 또는 문맥에 남은 run의 오염을 시작 오염으로 반영한다. 접힌 턴의 오염도 초기화 전까지 메모리 쓰기 승인 경계를 유지한다. 판정·승인·되돌림은 §12.10을 따른다.
+- 정책은 설정의 rules·detect_threshold와 대화의 mode·folders에 메모리 폴더를 더해 만든다. `checkpoint_tainted` 또는 문맥에 남은 run의 오염을 시작 오염으로 반영한다. 접힌 턴의 오염도 초기화 전까지 메모리 쓰기 승인 경계를 유지한다. 판정·승인·되돌림은 §12.6을 따른다.
 
 ### 20.5 초안·결정 카드·새 대화
 
@@ -88,7 +88,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 초안은 `# <무엇을 무엇으로 한다> (<id>)` 제목(40자 이내), 결과 요약, `## 0. 결과`, `## 1. 부족한 것`, 설계, 하지 않는 것, Task 순서다. 부족한 것은 직접 확인한 파일:행 근거와 함께 번호를 붙이고 모든 항목을 Task나 제외 범위에 배정한다. Task는 한 구현 실행에 맞는 약 300줄 단위로 묶고 담당 부족한 것 번호를 적는다. 카드 summary는 결과 한 줄 200자 이내이며 Markdown·Goal 카드·Task spec을 맞춘다. 등록 시 엔진이 붙이는 전체 리뷰 Task는 초안에 넣지 않는다. 역할별 권한의 정본은 §12다.
 
-`save_draft {design, goal}`은 goal 안의 `design` 키를 거부한다. 원본 JSON을 `ParseGoalSpec`으로 먼저 검사해 중복 키도 잡고, 별도의 design을 합친 카드를 다시 검사한다. 해당 대화의 살아 있는 pending 턴만 `SaveDesignTurnDraft`로 저장할 수 있다. 이미 정지·steer된 실행의 늦은 쓰기는 거부한다. 결과는 `saved revision <n>: <id> tasks <수> edges <수>`와 경고 줄이다. 같은 Goal id가 등록돼 있거나 다른 Goal 의존 Task가 아직 없으면 경고한다. 이를 자동 등록 권한으로 해석하지 않는다. 이전 턴의 파일 인용도 저장 전 현재 main 기준으로 다시 확인한다.
+`save_draft {design, goal}`은 goal 안의 `design` 키를 거부한다. 원본 JSON을 `ParseGoalSpec`으로 먼저 검사해 중복 키도 잡고, 별도의 design을 합친 카드를 다시 검사한다. 해당 대화의 살아 있는 pending 턴만 `SaveDesignTurnDraft`로 저장할 수 있다. 이미 정지·steer된 실행의 늦은 쓰기는 거부한다. 결과는 `saved revision <n>: <id> tasks <수> edges <수>`와 경고 줄이다. 같은 id의 초안이 다른 대화에 있거나 같은 Goal id가 등록돼 있거나 다른 Goal 의존 Task가 아직 없으면 경고한다. 현재 대화의 같은 초안 revision 갱신은 대화 간 충돌로 경고하지 않는다. 이를 자동 등록 권한으로 해석하지 않는다. 이전 턴의 파일 인용도 저장 전 현재 main 기준으로 다시 확인한다.
 
 reply의 `draft_action`은 `{action:"register", revision, goal}`만 받는다. 해당 초안 id의 현재 revision과 맞지 않으면 제안을 제거하고 모델 답을 유지한 채 등록하지 않았다는 안내를 `notice`에 기록한다. 초안은 삭제하지 않고 id별 revision을 올린다. 등록은 다음 절의 독립 리뷰를 요청하며 이미 Goal이 연결된 초안은 같은 Goal을 갱신한다.
 
@@ -145,13 +145,13 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 
 ### 20.9 화면·작성값·읽기 위치
 
-큰 화면은 대화 목록·대화·초안 세 칸이다. 좁은 화면은 목록을 가로로 놓고 초안을 덮개로 연다. 초안 열림은 `theora.design.draft` localStorage로 유지하며 초안은 설계 Markdown·Task 표·JSON·JSON 복사를 제공한다. 목록과 대화 제목은 초안이 있으면 `<draft id> (<draft title>)`, 아니면 저장 제목/`새 대화`를 쓴다. 등록된 대화는 Goal 링크와 수정은 Goal 화면 또는 goal update로 하라는 안내를 보인다. 설계 화면 안에서 새 대화·목록 링크·뒤로/앞으로 가기로 대화를 옮기면 목록과 초안 토글은 같은 노드로 두고 목록의 세로·가로 스크롤을 유지한다. 읽기가 끝나고 최신 그리기임을 확인한 뒤 대화·초안 두 칸만 새 내용과 입력부로 바꾸고 목록 강조·배지를 갱신한다. 읽는 동안 이전 대화와 입력부는 이전 대화 대상으로 남는다. 새 초안 본문은 맨 위에서 시작하며 초안 열림 선택과 탭은 유지한다. 전환 읽기가 실패하면 읽기 관찰과 editor를 해제하고 대화·초안 칸을 비우며 대화 id를 초기화해 같은 대상 재시도에도 입력부를 새로 만든다. 목록은 남기고 기존 오류 표시로 알린다. 오래된 읽기는 화면을 바꾸지 않는다. 다른 화면이나 비서 화면에서 들어오면 세 칸을 새로 그린다. 목록 깜빡임과 탐색 위치 초기화를 막기 위한 경계다. 모양·치수는 [UI 디자인 표준](../ui-design-standard.md)을 따른다.
+큰 화면은 대화 목록·대화·초안 세 칸이다. 좁은 화면은 목록을 가로로 놓고 초안을 덮개로 연다. 초안 열림은 `theora.design.draft` localStorage로 유지하며 초안 칸은 열린 초안 목록과 선택한 초안의 설계 Markdown·Task 표·JSON·JSON 복사를 제공한다. 표시와 복사는 같은 선택을 쓰며 등록되어 열린 목록에서 빠진 초안은 선택에서 제외한다. 목록과 대화 제목은 저장 제목/`새 대화`를 쓰고 Telegram에는 배지를 붙인다. 등록된 초안의 Goal 링크는 대화 머리에 보이며 등록 뒤에도 입력부를 유지한다. 같은 대화에서 초안의 revision을 올려 다시 리뷰·등록하면 Goal을 갱신한다. 설계 화면 안에서 새 대화·목록 링크·뒤로/앞으로 가기로 대화를 옮기면 목록과 초안 토글은 같은 노드로 두고 목록의 세로·가로 스크롤을 유지한다. 읽기가 끝나고 최신 그리기임을 확인한 뒤 대화·초안 두 칸만 새 내용과 입력부로 바꾸고 목록 강조·배지를 갱신한다. 읽는 동안 이전 대화와 입력부는 이전 대화 대상으로 남는다. 새 초안 본문은 맨 위에서 시작하며 초안 열림 선택과 탭은 유지한다. 전환 읽기가 실패하면 읽기 관찰과 editor를 해제하고 대화·초안 칸을 비우며 대화 id를 초기화해 같은 대상 재시도에도 입력부를 새로 만든다. 목록은 남기고 기존 오류 표시로 알린다. 오래된 읽기는 화면을 바꾸지 않는다. 다른 화면에서 들어오면 세 칸을 새로 그린다. 목록 깜빡임과 탐색 위치 초기화를 막기 위한 경계다. 모양·치수는 [UI 디자인 표준](../ui-design-standard.md)을 따른다.
 
-입력은 Enter 줄바꿈, Ctrl+Enter 전송이다. IME 조합 중에는 단축키·send를 무시하고 조합 종료 뒤 자동 전송을 예약하지 않는다. 입력부는 상태 줄·첨부 미리보기·입력 상자·설정 줄·모델 변경 안내·오류 순서다. 상태 줄에는 전달 안내와 수정 닫기, 단일 `중지` 버튼을 두며 안내가 없고 응답 중이면 `응답 중`을 보인다. 경과 시각은 진행 줄에만 두고 안내도 정지도 없으면 상태 줄을 숨긴다. 설계·비서 화면의 빈 입력 상자는 한 줄에서 시작한다. 입력 상자는 첨부 `plus` 아이콘 버튼·내용에 따라 늘어나는 textarea·전송 순서이며 여러 줄에서는 양쪽 버튼을 아래에 붙인다. 전송은 글·첨부·재시도 확인 중일 때만 보이고 어떤 상태에서도 정지로 바뀌지 않는다. 설정 줄 왼쪽에는 응답 중에만 `끝나면 보내기`·`지금 끼어들기`를 두고 오른쪽에는 Fast·모델·추론 표시와 슬라이더·현재 값을 둔다. 좁은 화면에서는 설정 줄을 줄바꿈한다. 대기 입력에는 수정·취소·지금 보내기를 제공한다. 사용자 시각은 긴 말풍선에서도 접히지 않도록 말풍선 아래 상태 줄 맨 앞에 두며, 설계 답 영역 첫 줄에는 작은 `Theora` 표시를 한 번 둔다. 답이 없는 대기·취소 턴에는 이 표시를 두지 않는다.
+입력은 Enter 줄바꿈, Ctrl+Enter 전송이다. IME 조합 중에는 단축키·send를 무시하고 조합 종료 뒤 자동 전송을 예약하지 않는다. 입력부는 상태 줄·첨부 미리보기·입력 상자·설정 줄·모델 변경 안내·오류 순서다. 상태 줄에는 전달 안내와 수정 닫기, 단일 `중지` 버튼을 두며 안내가 없고 응답 중이면 `응답 중`을 보인다. 경과 시각은 진행 줄에만 두고 안내도 정지도 없으면 상태 줄을 숨긴다. 대화 화면의 빈 입력 상자는 한 줄에서 시작한다. 입력 상자는 첨부 `plus` 아이콘 버튼·내용에 따라 늘어나는 textarea·전송 순서이며 여러 줄에서는 양쪽 버튼을 아래에 붙인다. 전송은 글·첨부·재시도 확인 중일 때만 보이고 어떤 상태에서도 정지로 바뀌지 않는다. 설정 줄 왼쪽에는 응답 중에만 `끝나면 보내기`·`지금 끼어들기`를 두고 오른쪽에는 Fast·모델·추론 표시와 슬라이더·현재 값을 둔다. 좁은 화면에서는 설정 줄을 줄바꿈한다. 대기 입력에는 수정·취소·지금 보내기를 제공한다. 사용자 시각은 긴 말풍선에서도 접히지 않도록 말풍선 아래 상태 줄 맨 앞에 두며, 답 영역 첫 줄에는 공유 프로필 이름·사진을 한 번 둔다. 답이 없는 대기·취소 턴에는 이 표시를 두지 않는다.
 
-설계·비서 화면은 진입 때 `/api/settings`를 한 번 읽고 대화 갱신·설계 화면 안 대화 이동에는 다시 읽지 않는다. 모델 후보는 그 응답의 저장된 보일 모델뿐이며 역할 모델을 합치지 않는다. 현재 선택이 목록 밖이어도 그 값은 남겨 표시한다. 모델 칩은 모델 id만 보이고 전체 `provider / model`은 title과 목록에 남긴다. 모델 선택은 provider별 목록과 검색·추론 강도·Fast를 제공한다. 강도 단계는 저장 능력의 `none, low, medium, high, xhigh, max` 순서를 따른다. 미확인은 현재 값만 `지원 미확인`, 빈 목록은 현재 값만 `강도 미지원`으로 보이며 모델 선택으로 effort를 비우지 않는다. 목록 밖 저장 값도 `지원 목록에 없음`과 함께 보존하고 목록이 있으면 슬라이더로 목록 안 값으로 바꿀 수 있다. 전송 검증은 미확인이면 비어 있지 않은 effort를 허용하고 확인된 목록이면 목록 안 값 또는 같은 모델 역할의 저장 effort를 허용한다. 빈 effort는 항상 거부하며 빈 목록에서도 같은 모델 역할에 저장된 비어 있지 않은 effort는 허용한다. Fast는 effort와 독립된 service_tier 선택이며 저장 능력의 Fast tier가 있을 때만 버튼을 보이고 aria-pressed로 켜짐/꺼짐을 표시하며 실제 id를 쓴다. 추가 사용량 안내는 보이는 줄 없이 버튼 title과 접근 가능한 설명으로만 둔다. 숨김 자체로 저장 tier를 바꾸지 않으며 미지원 모델로 바뀌면 기본 tier로 돌리고 안내한다. `기본` 항목 없이 방 선택을 표시하고 모델·강도·Fast 변경은 즉시 `/design/model`로 직렬 저장한다. 새 방의 선택은 첫 전송 때 저장한다. 상세 조회는 방 모델(없으면 reviewer 첫 항목)을 주며 새로고침·다른 기기에도 적용된다. 선택 변경은 이미 수용된 턴을 바꾸지 않는다.
+대화 화면은 진입 때 `/api/settings`를 한 번 읽고 대화 갱신·설계 화면 안 대화 이동에는 다시 읽지 않는다. 모델 후보는 그 응답의 저장된 보일 모델뿐이며 역할 모델을 합치지 않는다. 현재 선택이 목록 밖이어도 그 값은 남겨 표시한다. 모델 칩은 모델 id만 보이고 전체 `provider / model`은 title과 목록에 남긴다. 모델 선택은 provider별 목록과 검색·추론 강도·Fast를 제공한다. 강도 단계는 저장 능력의 `none, low, medium, high, xhigh, max` 순서를 따른다. 미확인은 현재 값만 `지원 미확인`, 빈 목록은 현재 값만 `강도 미지원`으로 보이며 모델 선택으로 effort를 비우지 않는다. 목록 밖 저장 값도 `지원 목록에 없음`과 함께 보존하고 목록이 있으면 슬라이더로 목록 안 값으로 바꿀 수 있다. 전송 검증은 미확인이면 비어 있지 않은 effort를 허용하고 확인된 목록이면 목록 안 값 또는 같은 모델 역할의 저장 effort를 허용한다. 빈 effort는 항상 거부하며 빈 목록에서도 같은 모델 역할에 저장된 비어 있지 않은 effort는 허용한다. Fast는 effort와 독립된 service_tier 선택이며 저장 능력의 Fast tier가 있을 때만 버튼을 보이고 aria-pressed로 켜짐/꺼짐을 표시하며 실제 id를 쓴다. 추가 사용량 안내는 보이는 줄 없이 버튼 title과 접근 가능한 설명으로만 둔다. 숨김 자체로 저장 tier를 바꾸지 않으며 미지원 모델로 바뀌면 기본 tier로 돌리고 안내한다. `기본` 항목 없이 방 선택을 표시하고 모델·강도·Fast 변경은 즉시 `/design/model`로 직렬 저장한다. 새 방의 선택은 첫 전송 때 저장한다. 상세 조회는 방 모델(없으면 reviewer 첫 항목)을 주며 새로고침·다른 기기에도 적용된다. 선택 변경은 이미 수용된 턴을 바꾸지 않는다.
 
-비서 화면은 저장된 프로필 이름(빈칸이면 `비서`)과 사진을 화면 제목·답 머리에 쓴다. 대화 머리 줄은 두지 않으며 대화 누적 사용량과 컨텍스트 표시는 헤더 오른쪽 상태 요약에 둔다. 그 요약은 비서 화면에서만 채워지고 다른 화면에서는 비어 숨는다. 대화 머리 자리는 `새 응답으로 이동`이 보일 때만 나타난다. 설계 대화는 대화 머리에 제목과 누적 사용량을 둔다. 사진은 둥글게 보이며 없으면 채팅 아이콘, alt는 이름이다. 설정에서 이름·사진을 바꾼 뒤 같은 문서로 비서 화면에 들어가도 새 프로필을 쓴다. Telegram 이름·사진과 승인 머리 문구는 콘솔 프로필과 별개로 유지한다.
+모든 대화는 저장된 공유 프로필 이름(빈칸이면 `비서`)과 사진을 대화 머리·답 머리에 쓴다. 대화 머리에는 저장 제목·누적 사용량·최신 컨텍스트와 등록 초안의 Goal 링크가 있고 메뉴는 설정(모드·폴더)·압축·초기화·삭제를 제공한다. 삭제는 dialog에서 한 번 확인한다. 사진은 둥글게 보이며 없으면 채팅 아이콘, alt는 이름이다. 설정에서 이름·사진을 바꾼 뒤 같은 문서로 대화 화면에 들어가도 새 프로필을 쓴다. Telegram 이름·사진과 승인 머리 문구는 콘솔 프로필과 별개로 유지한다.
 
 작성 text와 파일 Blob은 chat별 IndexedDB에 보존한다. 비동기 복원·파일 처리·전송 응답은 현재 editor와 변경 세대를 확인하여 새 작성값을 덮지 않는다. 수용 200 전까지는 입력을 지우지 않고, 응답 뒤에는 그 요청에 포함된 text·파일만 제거한다. 첫 전송이 새 chat을 만들면 id를 채택하므로 뒤의 GET 실패를 새 chat 재전송으로 처리하지 않는다. 전송 결과가 불확실하면 같은 request_id·payload로 결과를 확인한다. 서버가 수용한 입력과 브라우저의 작성값을 분리하는 이유다. 저장소 실패가 현재 composer를 지우지 않는다.
 
@@ -169,19 +169,19 @@ SSE `/api/design/stream/<chat>?turn=<turn>&run=<run>[&after=<seq>]`는 지정 ch
 
 | 경로 | 계약 |
 | --- | --- |
-| `GET /api/design` | 대화 목록. id·제목·초안 id/title·revision·pending·pending_choice·error·Goal·시각·상태. |
-| `GET /api/design/<chat>` | chat·turns·draft. chat에는 model·queue_paused·registering_turn_id·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. 턴의 `answer`는 답·빈 줄·안내 순서의 표시용 결합값이며 둘 중 하나가 비면 다른 하나만 쓴다. 별도 notice 필드는 노출하지 않는다. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id. |
+| `GET /api/design` | 대화 목록. id·제목·kind·mode·folders·checkpoint 유무·model·pending·pending_choice·error·시각·상태. |
+| `GET /api/design/<chat>` | chat·turns·drafts. drafts는 id·title·revision·goal_id·body 목록이다. chat에는 kind·mode·folders·checkpoint 유무·model·queue_paused·last_design_turn_id·current_run·stopping·누적 usage·최신 context 측정. 턴의 `answer`는 답·빈 줄·안내 순서의 표시용 결합값이며 둘 중 하나가 비면 다른 하나만 쓴다. 별도 notice 필드는 노출하지 않는다. 턴은 text·kind·답·오류·시각·run·usage·model·answered_model·context_*·첨부 메타(data 제외)·decision·draft_action·accepts_choices·delivery·edit_version·request_id·previous/source_turn_id와 승인 asks·blocked·undo. |
 | `GET /api/design/attachment/<id>` | 원 bytes, 원 MIME(text는 UTF-8 charset)·inline·nosniff. 없으면 404. |
 | `GET /api/design/stream/<chat>` | turn·run·cursor를 검증한 표시용 SSE. 잘못된 주소·cursor는 400, 없음 404, 소유권 불일치 409. |
 | `POST /design/model` | `{chat, model}`. 존재하는 쓰기 가능한 방만 받으며 전송과 같은 모델 검증·64 KiB·same-origin 경계를 적용한다. 입력을 만들거나 엔진을 깨우지 않고 방 선택만 저장한다. |
-| `POST /design/send` | `{chat, text, attachments?, model?, mode?, request_id?, accepts_choices?}`. chat 0은 새 대화. text 32 KiB 이하, 공백만이면 첨부 필요. model 해석 뒤 원자 수용하고 깨운다. 초안 삭제 확인 문구도 일반 메시지로 받는다. |
+| `POST /design/send` | `{chat, text, attachments?, model?, mode?, request_id?, accepts_choices?}`. chat 0은 새 대화. text 32 KiB 이하, 공백만이면 첨부 필요. model 해석 뒤 원자 수용하고 깨운다. Goal 등록 여부로 입력을 막지 않는다. |
 | `POST /design/queue/edit` | chat·turn·edit_version와 새 입력 snapshot. 미실행 queued만 CAS 수정. |
 | `POST /design/queue/cancel`, `/design/queue/now` | `{chat, turn, edit_version}`. 미실행 queued 취소 또는 승격. 같은 직전 version으로 같은 cancel/promote를 재요청하면 현재 결과를 반환한다. |
 | `POST /design/choice/answer` | chat·source_turn_id·request_id, questions와 같은 길이의 answers(각각 option_id 또는 text 하나), 선택 model·accepts_choices. 질문 소비와 answer 입력을 원자 수용한다. |
 | `POST /design/stop` | `{chat, turn}` 양수. 없음 404, 다른 대화·이미 처리됨 409. 저장된 정지 의도와 wake를 반환한다. |
 | `POST /design/register` | chat·revision 입력 형식을 확인한 뒤 409로 대화의 리뷰 PASS 등록 경로를 안내한다. |
 
-일반 입력 수용·큐·질문 답 성공은 `{chat, turn, input}`을 반환한다. 큐 version 변경·다른 최초 의도·미답 질문·등록 중 등의 상태 충돌은 409이며 실패 시 최신 상태를 다시 읽어야 한다. 첨부·입력 검증은 400, 읽기/저장 자체의 실패는 500이다. 경로·결과를 받은 사실과 실제 모델 실행·Goal 등록 완료를 구분한다.
+일반 입력 수용·큐·질문 답 성공은 `{chat, turn, input}`을 반환한다. 큐 version 변경·다른 최초 의도·미답 질문 등의 상태 충돌은 409이며 실패 시 최신 상태를 다시 읽어야 한다. 첨부·입력 검증은 400, 읽기/저장 자체의 실패는 500이다. 경로·결과를 받은 사실과 실제 모델 실행·Goal 등록 완료를 구분한다.
 
 ### 20.11 대화 checkpoint와 초기화
 

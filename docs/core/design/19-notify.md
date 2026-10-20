@@ -117,7 +117,7 @@ Task done 전이가 영속화된 직후 엔진은 Goal별 mutex 안에서 카드
 
 ### 19.8 자가개선 카드 issue 동기화
 
-로컬 `.theora/retro/cards/<id>.md`가 정본이다. open·미연결 카드로 시작한 상담 중 가장 먼저 등록한 Goal(registered_at, 같으면 chat id 순)을 찾아 로컬 `adopted·goal`을 기록한다. Hosting이 없어도 이 채택은 이뤄진다. adopted·dropped 결정은 끝 결정이다.
+로컬 `.theora/retro/cards/<id>.md`가 정본이다. open·미연결 카드로 시작한 상담의 `design_drafts`에서 가장 먼저 등록한 Goal(초안 registered_at, 같으면 chat id·초안 id 순)을 찾아 로컬 `adopted·goal`을 기록한다. Hosting이 없어도 이 채택은 이뤄진다. adopted·dropped 결정은 끝 결정이다.
 
 Hosting이 있을 때만 엔진 소유 background worker 하나가 사본을 동기화한다. 엔진의 주 실행 잠금을 잡고 외부 명령을 기다리지 않는다. worker 한 번의 외부 호출 예산은 다섯 개이며 각 호출은 30초 제한이다. 카드별 mutex와 임시 파일+rename으로 머리만 갱신한다.
 

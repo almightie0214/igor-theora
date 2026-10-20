@@ -36,7 +36,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignerReply — 설계 답변은 유효한 결정 카드·초안 행동·등록 제안만 내고 사용자 선택이나 카드 답을 등록 권한으로 오해하지 않는다. — DESIGN §12·§20.5
 - DesignStream — 설계 응답 preview는 유효한 답변 텍스트와 생각 요약만 제한 크기로 전달하고 실패한 HTTP 시도의 조각을 다음 시도에 남기지 않는다. — DESIGN §7.2·§20.8·§8.2
 - DesignSteer — 설계 중 steer를 관측하면 실행 중 호출의 결과까지만 남기고 나머지 배치를 실행·재전송하지 않는다. — DESIGN §20.7
-- ChatTurn — 대화의 파일 변경·승인 명령·초안 저장·답은 한 designer run에서 함께 실행되고 파일 변경은 되돌릴 수 있다. — DESIGN §7.3·§12.10
+- ChatTurn — 대화의 파일 변경·승인 명령·초안 저장·답은 한 designer run에서 함께 실행되고 파일 변경은 되돌릴 수 있다. — DESIGN §7.3·§12.6
 - AssistantPolicy — PC 비서의 파일·실행·MCP·메모리 행동은 정책상 승인과 되돌림 경계를 지키고, 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단하며, 주입 의심 결과는 이스케이프한 자료로 전달하고 비밀을 메모리에 넣지 않는다. — DESIGN §12
 - MCPSession — MCP는 허용된 연결의 전체 tool을 노출하되 읽기 선언은 실행 정책을 분류하고 전송·표시 오류에서 자격을 감추며 세션 출력을 제한하고 주입 의심 결과는 이스케이프한 자료로 전달한다. — DESIGN §7.3·§12
 - ToolOutputValidUTF8 — 모든 tool 결과는 자르기 전에 잘못된 바이트 열을 U+FFFD 하나로 바꿔 대화와 event에 같은 유효한 UTF-8을 남기고 요청 JSON 왕복을 통과하며, 유효한 출력·64 KiB 상한·run의 exit 꼬리·read_output의 끝까지 페이지 읽기와 원본 출력 파일은 유지한다. — DESIGN §7.3·§7.4
@@ -83,8 +83,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignQuota — 사용량 한도는 입력 종류와 무관하게 입력을 종료하고 다음 요청은 답하지 못한 입력을 보존하되 이전 도구 결과와 표시 오류를 잇지 않는다. — DESIGN §20.3·§20.4
 - DesignQuotaContinue — provider 장애나 대화 원인 실패 뒤 새 packet은 못 답한 입력만 보존하며 이전 run의 도구 결과를 잇지 않고, 한도 오류에는 가장 이른 미래의 소진 창 리셋 시각만 표시한다. — DESIGN §20.3·§20.4
 - DesignReviseModel — 모델 없는 방의 자동 revise도 reviewer 첫 항목을 대체 없이 snapshot하고 방 선택과 함께 기록하며 창은 보일 모델의 저장 능력만 참조한다. — DESIGN §20.2·§20.6
-- AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.10·§20.3
-- DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.10
+- AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.6·§20.3
+- DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.6
 
 - TaskAdmission — 완료된 직접 선행·실행 선택·슬롯·touches 조건을 만족한 Task만 정해진 순서로 시작하고 비교·내부 역할을 일반 실행 범위와 섞지 않는다. — DESIGN §4.2·§4.5·§4.9·§4.10
 - TaskAttempt — 구현·capture·선택적 gate·독립 review를 거친 후보만 병합으로 보내며 실패는 정해진 round·attempt 한도와 피드백으로 처리한다. — DESIGN §4.3·§4.4
@@ -118,16 +118,16 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignRegistration — 명시한 설계 판본의 리뷰 PASS만 그 판본을 등록하고 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
 - AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 run 연결 일반 입력은 재실행하지 않으며 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
-- ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장한다. — DESIGN §20
+- ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 읽기 도구는 프로세스 cwd와 다른 프로젝트 checkout을 기준으로 읽으며 답을 저장하고, save_draft는 다른 대화의 같은 id 초안을 경고하되 현재 대화의 revision 갱신은 충돌로 경고하지 않는다. — DESIGN §20
 - ChatCheckpoint — 긴 대화는 턴 시작에 오래된 완료 턴을 절반까지, 수동 압축은 완료 턴 전부를 접어 checkpoint·오염을 유지하고 미완료 입력은 보존하며 실패에도 진행하고 초기화는 기록을 남긴다. — DESIGN §20.11
 - ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
 - DesignNoWorktree — 일반 설계 대화는 designer worktree 없이 실행한다. — DESIGN §20.3
-- MemoryPick — 모든 대화는 현재 요청·초기화나 압축으로 접히지 않은 직전 답으로 전역 메모리를 판정해 색인과 p≥0.7 본문을 확률 순·12,000 rune까지 넣고, 판정 불가 때 색인 8,000 rune으로 진행하며 선택 note·목적별 사용량을 남긴다. — DESIGN §12.9·§12.10
+- MemoryPick — 모든 대화는 현재 요청·초기화나 압축으로 접히지 않은 직전 답으로 전역 메모리를 판정해 색인과 p≥0.7 본문을 확률 순·12,000 rune까지 넣고, 판정 불가 때 색인 8,000 rune으로 진행하며 선택 note·목적별 사용량을 남긴다. — DESIGN §12.9·§12.6
 - LessonSelection — prepare는 현재 작업·최신 유효 지적에 적용되는 교훈을 선택해 attempt 동안 고정하고 판정 불가 때 정해진 fail-open 자료로 진행한다. — DESIGN §12.7
 - RelevantFiles — 새 대화에는 직접 대상·이름 신호에 따른 파일 선언만 추천하고 미추천·실패·실제 사용을 구별해 기록하며 추천을 코드 사실로 간주하지 않는다. — DESIGN §12.9
 - JudgeAdmission — 판정은 월 상한·현재 토글·키별 인증 멈춤을 따르고 꺼짐·키 없음·실패가 Task 진행을 막지 않는다. — DESIGN §12.9
 - CuratorDigest — 검토 지적과 수정의 새 쌍만 digest에 반영하고 검증 실패·불완전 쌍·게시 실패가 현재 교훈판이나 처리 위치를 잃게 하지 않는다. — DESIGN §12.7
-- RetroCards — 정해진 기간의 운영 지표로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
+- RetroCards — 정해진 기간의 운영 지표로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
 - SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않는다. — DESIGN §15.5·§11.6
 - Rebuild — 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않는다. — DESIGN §15.4
@@ -267,12 +267,12 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ConsoleGraph — 그래프는 직접 의존·파일 대기와 프로젝트 경계를 표시하고 비동기 결과가 최신 화면만 갱신하며 노드 조작은 원 Task 상세로 이어진다. — DESIGN §18.5
 - ConsoleExecution — Task·Goal·프로젝트 실행 조작은 실제 요청 대상의 pending·실패·종료 중 상태를 유지하고, 성공 응답의 pending은 그 행의 generation이 응답에 닿을 때까지 남으며, 행 열기·다른 출처 조작과 섞이지 않는다. — DESIGN §18.7
 - ConsoleSettings — 역할·사용 모델·계정 순서·limits 편집은 유효한 값만 직렬 자동 저장하고 revision 충돌 때 최신 파일로 돌아가며 편집·드래그 도중 임시 순서를 저장하지 않는다. — DESIGN §18.9
-- SavedModelChoices — 설계·비서·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
+- SavedModelChoices — 대화·비교 후보와 입력 검증은 저장된 보일 모델·능력만 쓰며 provider 조회와 역할 모델 합집합에 의존하지 않는다. — DESIGN §8.3·§18.9·§20.2
 - ConsoleModels — 모델 후보·창·capability의 확인됨·미확인·실패를 구별해 제공하고 저장한 설정을 추측한 지원값으로 지우거나 낮추지 않는다. — DESIGN §8.3·§18.9
 - ConsoleAccounts — API·events snapshot은 같은 등록 순서의 providers를 주고 Login·Key 허용과 공용 Client의 키 확인·헤더·저장을 따르며, 계정은 자기 한도·크레딧·플랜·토큰 갱신 상태를 표시하고 연결·해제·순서 변경은 지정 계정에만 적용된다. — DESIGN §8.4·§8.5·§18.9
 - GoalIssueSync — goal issue는 기존 issue도 현재 등록된 Goal 본문과 checklist로 갱신하며 실패를 보고한다. — DESIGN §20.6
 - ConsoleDesign — 대화는 첨부·선택·대기 입력·중단·steer·preview·초안별 판본과 등록 결과를 구별하고 등록 뒤에도 입력을 받으며 오래된 응답으로 편집이나 최신 결정을 덮지 않는다. — DESIGN §12·§20
-- ConsoleChat — 한 대화 화면·API는 모든 종류의 turn에 승인·차단·되돌림과 여러 초안을 표시하며 표시 본문과 JSON 복사에 같은 열린 초안을 쓰고 대화 복사와 범위 변경을 직렬화하고 대화별 범위·합집합 라벨·삭제 충돌·압축 요청·문맥 초기화 및 끄기 없는 공유 설정을 적용한다. 새 대화의 저장 범위는 실제 쓰기 도구에 전달되며 대화 메뉴는 공통 키 탐색·포커스 복귀·취소·확정 동작을 따른다. — DESIGN §11.5·§18.9·§18.11
+- ConsoleChat — 한 대화 화면·API는 모든 종류의 turn에 승인·차단·되돌림과 여러 초안을 표시하며 표시 본문과 JSON 복사에 같은 열린 초안을 쓰고 콘솔 대화 복사·Telegram 생성/재생성과 범위·기본값 변경을 직렬화하고 대화별 범위·합집합 라벨·삭제 충돌·압축 요청·문맥 초기화 및 끄기 없는 공유 설정을 적용한다. 새 대화의 저장 범위는 실제 쓰기 도구에 전달되며 대화 메뉴는 공통 키 탐색·포커스 복귀·취소·확정 동작을 따른다. — DESIGN §11.5·§18.9·§18.11
 - AssistantAvatar — 비서 사진은 PNG·JPEG·WebP 1 MiB 이하만 저장하고 sniff한 형식·nosniff로 읽으며 명시적 삭제 뒤에는 없고 공유 설정 저장·거부는 사진을 지우지 않는다 — DESIGN §18.11
 - ConsoleMCP — MCP 연결·preset·자격 편집은 비밀을 snapshot에 싣지 않고 손상 파일·오류 때 기존 유효 설정을 지킨다. — DESIGN §7.3·§13.5·§18.9
 - ConsoleEngine — 엔진 메뉴·교체·UI 재시작·오류 토스트는 접수와 실제 완료를 구별해 관측이 바뀔 때까지 진행 상태를 유지한다. — DESIGN §18.4·§15.6

@@ -515,7 +515,7 @@ func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, er
 	if err != nil {
 		return "", err
 	}
-	warnings, err := a.e.designWarnings(a.ctx, goal, edges)
+	warnings, err := a.e.designWarnings(a.ctx, a.chat, goal, edges)
 	if err != nil {
 		return "", err
 	}
@@ -526,13 +526,16 @@ func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, er
 	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d%s", revision, goal.ID, len(tasks), len(edges), warnings), nil
 }
 
-func (e *Engine) designWarnings(ctx context.Context, goal graph.Goal, edges []graph.Edge) (string, error) {
+func (e *Engine) designWarnings(ctx context.Context, chat int64, goal graph.Goal, edges []graph.Edge) (string, error) {
 	goals, err := e.deps.Store.Goals(ctx)
 	if err != nil {
 		return "", err
 	}
 	known := make(map[taskKey]bool)
-	warnings := ""
+	warnings, err := e.designDraftWarnings(ctx, chat, goal.ID)
+	if err != nil {
+		return "", err
+	}
 	for _, g := range goals {
 		if g.ID == goal.ID {
 			warnings += fmt.Sprintf("\nwarning: Goal %s is already registered", goal.ID)
@@ -579,4 +582,27 @@ func (e *Engine) designQuotaText(turn store.DesignTurn, quota *codex.ErrQuotaRea
 		clause = reset.Local().Format("01-02 15:04") + " 리셋 · "
 	}
 	return fmt.Sprintf("사용량 부족 · %s / %s · %s한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요", target.Provider, target.Model, clause), nil
+}
+
+func (e *Engine) designDraftWarnings(ctx context.Context, chat int64, id string) (string, error) {
+	warnings := ""
+	chats, err := e.deps.Store.DesignChats(ctx)
+	if err != nil {
+		return "", err
+	}
+	for _, c := range chats {
+		if c.ID == chat {
+			continue
+		}
+		drafts, err := e.deps.Store.DesignDrafts(ctx, c.ID)
+		if err != nil {
+			return "", err
+		}
+		for _, draft := range drafts {
+			if draft.ID == id {
+				warnings += fmt.Sprintf("\nwarning: draft %s exists in chat %d", id, c.ID)
+			}
+		}
+	}
+	return warnings, nil
 }

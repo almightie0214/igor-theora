@@ -75,6 +75,8 @@ func (c *consoleControl) designChoiceAnswer(ctx context.Context, data []byte, s 
 	// Cloning copies the source scope; serialize it with scope edits and labels.
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.telegram.chatMu.Lock()
+	defer c.telegram.chatMu.Unlock()
 	prior, err := s.FindDesignRequest(ctx, in.Chat, in.Source, in.Answers, input)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return c.designDeliveryResult(ctx, s, in.Chat, prior, err)

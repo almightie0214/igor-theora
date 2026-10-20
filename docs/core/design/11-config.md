@@ -25,7 +25,7 @@
 
 `project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 경로가 없는 빌드에서는 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없으면 설정 안내로 실패한다. 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
-gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). 설계·비서 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다.
+gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). 대화 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다.
 
 근거 구현: [로드·기본값·검증](../../../core/config/config.go), [역할 검증·창](../../../core/config/context.go), [프로젝트 등록](../../../cmd/theora/project.go).
 
@@ -49,7 +49,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 `tools.run_allow`는 argv 접두 목록, run_timeout은 실행 제한이다. 셸 명령 문자열이 아니다. 허용 접두는 sandbox를 뜻하지 않으며 도구 경계는 §7.3·[§13](13-security.md)을 따른다.
 
-`models.shown`은 콘솔에서 고를 `<provider>:<id>` 배열이며 생략·빈 배열은 후보 없음이다. provider 접두는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용하며 모르는 접두·빈 id는 오류다. 선택 키 `models.capabilities`는 같은 이름을 키로 `context_tokens`(0/생략은 미확인, 음수 오류)·`reasoning_efforts`(문자열 배열)·`service_tiers`(id·name·description 문자열 객체 배열)를 저장한다. 저장 API 입력의 capability 생략·null은 미확인으로 받아 설정 파일에는 키를 빼고 저장한다. 설정 파일에서 키 생략은 미확인이고 명시적 null은 다른 설정 값처럼 오류다. 빈 배열은 확인된 지원 없음이다. 이름만 저장된 설정도 읽으며 능력을 추측하지 않는다. 저장은 shown 밖 능력을 버리고 이름과 능력을 한 번에 교체한다. 서버는 형식·provider를 검사할 뿐 저장 때 provider에 확인하지 않는다. 설계·비서·비교 후보와 입력 모델 검증은 이 저장 목록만 읽으며 역할 모델을 합치지 않는다. 역할 실행 설정은 바꾸지 않는다. 화면 동작은 [§18](18-console.md)을 따른다.
+`models.shown`은 콘솔에서 고를 `<provider>:<id>` 배열이며 생략·빈 배열은 후보 없음이다. provider 접두는 `core/config.Providers` 허용 목록(등록 표와 같다, §8.1)의 이름만 허용하며 모르는 접두·빈 id는 오류다. 선택 키 `models.capabilities`는 같은 이름을 키로 `context_tokens`(0/생략은 미확인, 음수 오류)·`reasoning_efforts`(문자열 배열)·`service_tiers`(id·name·description 문자열 객체 배열)를 저장한다. 저장 API 입력의 capability 생략·null은 미확인으로 받아 설정 파일에는 키를 빼고 저장한다. 설정 파일에서 키 생략은 미확인이고 명시적 null은 다른 설정 값처럼 오류다. 빈 배열은 확인된 지원 없음이다. 이름만 저장된 설정도 읽으며 능력을 추측하지 않는다. 저장은 shown 밖 능력을 버리고 이름과 능력을 한 번에 교체한다. 서버는 형식·provider를 검사할 뿐 저장 때 provider에 확인하지 않는다. 대화·비교 후보와 입력 모델 검증은 이 저장 목록만 읽으며 역할 모델을 합치지 않는다. 역할 실행 설정은 바꾸지 않는다. 화면 동작은 [§18](18-console.md)을 따른다.
 
 최상위 `retro` 기본은 `{"every":"1d","at":"09:00"}`다. every는 off|12h|1d|3d|7d, at은 로컬 시각 HH:MM이다. 수동 회고는 빈도가 off여도 요청할 수 있다. 선택 roles.retro와 실행 조건은 §12를 따른다.
 
@@ -87,7 +87,7 @@ rules의 kind는 run 또는 send(MCP 쓰기 도구), target은 비어 있지 않
 
 SaveAssistantSettings는 최신 rules를 둔 채 name·mode·folders·threshold를 바꾸며 assistant 키를 삭제하지 않는다. 켜기·끄기는 없고 키가 없으면 기본 프로필·규칙을 쓴다. AddAssistantRule은 정확히 같은 규칙의 중복을 막고 DeleteAssistantRule은 정확히 같은 규칙 하나만 지우며 없으면 오류다. 모두 같은 설정 쓰기 잠금 아래 assistant 밖 아는 키의 원문 값을 보존한다. after(old,new)는 파일 저장 뒤 같은 잠금 안에서 한 번 부르며 callback 오류는 반환하지만 저장을 되돌리지 않는다.
 
-sandbox 폴더의 Low 라벨은 모든 sandbox 대화의 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다. 콘솔의 첫 입력·선택 답의 새 대화 분기·범위 변경·삭제·기본값 저장은 같은 인스턴스 잠금 안에서 처리하므로 범위 목록 읽기부터 저장·라벨 적용까지 새 대화 복사가 끼어들지 않는다.
+sandbox 폴더의 Low 라벨은 모든 sandbox 대화의 folders와 sandbox 기본값 folders, 공용 tmp의 합집합이다. 기본값 저장·대화 범위 변경·삭제 뒤 합집합에서 빠진 폴더만 해제하므로 다른 대화나 다음 새 대화의 권한을 잃지 않는다. 실행 중 run의 snapshot 때문에 해제를 미루지는 않는다. 콘솔의 첫 입력·선택 답의 새 대화 분기·범위 변경·삭제·기본값 저장과 Telegram의 생성·재생성은 UI 인스턴스가 소유한 같은 대화 범위 잠금 안에서 처리한다. 설정 읽기부터 대화 생성·입력 수용, 범위 목록 읽기부터 저장·라벨 적용까지 한 경계로 묶어, 지난 기본값을 가진 Telegram 대화가 그 폴더의 라벨 해제 뒤 생성되지 않게 한다.
 
 근거 구현: [대화 설정](../../../core/config/assistant.go).
 

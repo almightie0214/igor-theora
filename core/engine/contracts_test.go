@@ -223,6 +223,7 @@ func TestChatTurn(t *testing.T) {
 	checkInputs(t, []contractInput{
 		{"ReviewRestart", caseChatReviewRestart},
 		{"ReviewCheckout", caseChatReviewCheckout},
+		{"DraftCollision", caseChatDraftCollision},
 	})
 }
 

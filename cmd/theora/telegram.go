@@ -41,6 +41,7 @@ func (c telegramChat) title() string {
 
 type telegramBot struct {
 	mu                  sync.Mutex // Serializes settings, update handling and notification sends.
+	chatMu              sync.Mutex // Shares scope admission and label updates with the console.
 	cfg                 telegramConfig
 	pending             *telegramChat
 	problem             string
