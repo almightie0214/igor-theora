@@ -21,6 +21,7 @@ func TestProviderRetry(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
+		{"OptionsReject", checkOptionsReject},
 		{"RetryPolicy", checkRetryPolicy},
 		{"CoralRejections", checkCoralRejections},
 		{"BrokenStreamRetries", checkBrokenStreamRetries},
@@ -322,4 +323,57 @@ func checkBrokenThenCompleted(t *testing.T) {
 		t.Fatalf("bodies %q waits %v", bodies, *waits)
 	}
 	checkBrokenLogs(t, logs.String(), 1)
+}
+
+func checkOptionsReject(t *testing.T) {
+	hookErr := errors.New("fixture rejection")
+	for _, tc := range []struct {
+		name   string
+		status int
+		detail string
+		stop   bool
+	}{
+		{"hook result", 404, "model_retired", true},
+		{"declined unsupported", 400, "model is not supported", false},
+		{"declined rejection", 403, "not allowed", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := []byte(fmt.Sprintf("{\"error\":{\"code\":\"original-code\",\"message\":%q}}", tc.detail+" test-access"))
+			called := false
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(tc.status); w.Write(raw) }))
+			defer server.Close()
+			opts := Options{URL: server.URL, Reject: func(status int, body []byte, message string) error {
+				called = true
+				if status != tc.status || !bytes.Equal(body, raw) {
+					t.Error("hook lost raw status or body")
+				}
+				if strings.Contains(message, "original-code") || strings.Contains(message, "test-access") || !strings.Contains(message, "[redacted]") {
+					t.Errorf("unsafe message: %s", message)
+				}
+				if tc.stop {
+					return hookErr
+				}
+				return nil
+			}}
+			_, err := NewClient(testAuth(), opts).Complete(context.Background(), Request{})
+			if !called {
+				t.Fatal("Reject not called")
+			}
+			if tc.stop {
+				if err != hookErr {
+					t.Fatalf("hook error changed: %v", err)
+				}
+			} else if tc.status == 400 {
+				var unsupported *ErrModelUnsupported
+				if !errors.As(err, &unsupported) || unsupported.Status != 400 || strings.Contains(unsupported.Body, "test-access") {
+					t.Fatal(err)
+				}
+			} else {
+				var rejected *ErrProviderRejected
+				if !errors.As(err, &rejected) || rejected.Status != tc.status || strings.Contains(rejected.Body, "test-access") {
+					t.Fatal(err)
+				}
+			}
+		})
+	}
 }

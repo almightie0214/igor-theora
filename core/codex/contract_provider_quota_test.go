@@ -20,6 +20,7 @@ func TestProviderQuota(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
+		{"OptionsQuota", checkOptionsQuota},
 		{"CodexQuotaDecodesWhamUsage", checkCodexQuotaDecodesWhamUsage},
 		{"XAIQuotaDecodesBilling", checkXAIQuotaDecodesBilling},
 		{"CoralBalance", checkCoralBalance},
@@ -410,4 +411,37 @@ func codexHeaders() http.Header {
 		h.Set(k, v)
 	}
 	return h
+}
+
+func checkOptionsQuota(t *testing.T) {
+	parseErr := errors.New("quota parse failed")
+	for _, tc := range []struct {
+		name   string
+		parser func([]byte) (Quota, error)
+		noURL  bool
+		want   Quota
+		err    error
+	}{
+		{name: "custom", parser: func(raw []byte) (Quota, error) { return Quota{Plan: string(raw)}, nil }, want: Quota{Plan: "fixture quota"}},
+		{name: "parse failure", parser: func([]byte) (Quota, error) { return Quota{}, parseErr }, err: parseErr},
+		{name: "no parser", err: ErrQuotaUnsupported},
+		{name: "no endpoint", parser: codexQuota, noURL: true, err: ErrQuotaUnsupported},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			calls := 0
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { calls++; io.WriteString(w, "fixture quota") }))
+			defer server.Close()
+			opts := Options{QuotaURL: server.URL, Quota: tc.parser}
+			if tc.noURL {
+				opts.QuotaURL = ""
+			}
+			got, err := NewClient(testAuth(), opts).Quota(context.Background())
+			if err != tc.err || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("quota=%+v err=%v", got, err)
+			}
+			if (calls == 0) != (tc.err == ErrQuotaUnsupported) {
+				t.Fatalf("calls=%d", calls)
+			}
+		})
+	}
 }

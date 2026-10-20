@@ -130,3 +130,23 @@ func (c *Client) ModelWindows(ctx context.Context) (map[string]int, error) {
 	}
 	return windows, nil
 }
+
+// CheckAccess checks key access to the model list without a 401 refresh or retry.
+func (c *Client) CheckAccess(ctx context.Context) error {
+	if _, err := c.prepareAuth(ctx); err != nil {
+		return err
+	}
+	resp, sent, err := c.get(ctx, c.opts.ModelsURL)
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode == http.StatusOK {
+		resp.Body.Close()
+		return nil
+	}
+	data, err := c.readQuery(ctx, resp, sent.secrets, 64<<10)
+	if err != nil {
+		return err
+	}
+	return &ErrProviderRejected{Status: resp.StatusCode, Body: safeBody(data, limitSecrets(sent.secrets, c.auth)...)}
+}

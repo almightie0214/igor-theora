@@ -11,6 +11,15 @@ func TestRoleConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Run("registered provider", func(t *testing.T) {
+		original := Providers
+		defer func() { Providers = original }()
+		Providers = append(append([]string{}, original...), "orca")
+		cfg, err := Parse(path, []byte(`{"roles":{"implementer":{"provider":"orca","model":"model","effort":"high"}}}`))
+		if err != nil || cfg.Roles.Implementer.Provider != "orca" {
+			t.Fatalf("role=%+v err=%v", cfg.Roles.Implementer, err)
+		}
+	})
 	for _, tc := range []struct {
 		name, roles string
 		check       func(*testing.T, Roles)

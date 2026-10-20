@@ -49,20 +49,20 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 ## core/claude
 
-- MessagesProtocol — Messages 요청과 SSE 응답은 tool·메시지·이미지·캐시·사용량을 보존하며 잘못된 입력과 provider 실패를 구별한다. — DESIGN §8.2
+- MessagesProtocol — Messages 요청과 SSE 응답은 tool·메시지·이미지·캐시·사용량을 보존하며 Options.Reject의 가린 context 초과 오류와 잘못된 입력·provider 실패를 구별한다. — DESIGN §8.2
 - ClaudeAuthentication — OAuth와 API 키는 각자의 헤더·갱신·거부 규칙을 지키고 실행 중 바뀐 계정 자격을 다음 요청부터 쓴다. — DESIGN §8.1
-- ClaudeQuota — 성공·거부 응답과 조회의 한도·크레딧을 읽고 모델 전용 창을 계정 전체 한도로 오인하지 않는다. — DESIGN §8.5
+- ClaudeQuota — Claude Options의 헤더·Limit·Reject와 Quota 파서가 성공·거부 응답과 조회의 한도·크레딧을 읽고 모델 전용 창을 계정 전체 한도로 오인하지 않는다. — DESIGN §8.5
 - ClaudeModels — 모델 목록에서 각 id의 알려진 창을 반환하고 모르는 창을 지어내지 않는다. — DESIGN §8.3
 - ClaudeStream — 끊긴 Messages 스트림은 부분 결과를 버려 같은 요청으로 재시도하며 preview에는 서명·redacted 블록을 내보내지 않고 생각 요약만 summary로 보내며 observer 실패·취소를 전파한다. — DESIGN §8.2
 
 ## core/codex
 
 - ResponsesProtocol — Codex·xAI의 Responses 본문과 SSE는 전체 대화·tool·이미지·요약 스키마·사용량을 보존하며 종료 없는 스트림을 성공으로 만들지 않는다. — DESIGN §8.2
-- Authentication — provider별 자격 파일을 검증하고 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않는다. — DESIGN §8.1·§8.4
+- Authentication — 등록 표로 LoadAuth·Reload의 키 자격·표시·헤더를 정하고 CheckAccess의 단일 GET 결과를 구별하며 토큰을 원자 갱신하되 동시 로그인·logout·갱신 실패가 새 자격이나 마지막 유효 파일을 덮지 않는다. — DESIGN §8.1·§8.4
 - InteractiveLogin — PKCE와 device 로그인은 해당 provider의 state·loopback·만료·취소 규칙을 지키며 성공한 계정만 저장한다. — DESIGN §8.1
-- ProviderRetry — 연결·일시 HTTP·과부하·broken stream만 정해진 backoff로 같은 본문을 재시도하고 취소·모델 미지원·최종 거부를 구별한다. — DESIGN §8.2
+- ProviderRetry — 연결·일시 HTTP·과부하·broken stream만 정해진 backoff로 같은 본문을 재시도하고 Options.Reject에 원문과 가린 본문을 분리해 넘겨 훅 결과·공용 거부·취소·모델 미지원을 구별한다. — DESIGN §8.2
 - SecretRedaction — 요청·토큰 갱신·stream·로그 오류 어디에도 현재 또는 요청에 사용한 비밀을 노출하지 않는다. — DESIGN §8.1·§8.2·§13.2
-- ProviderQuota — 응답과 조회에서 얻은 창·크레딧을 누적하며 사용량 한도·API 크레딧 소진·일시 429를 서로 다른 결과로 돌려준다. — DESIGN §8.5
+- ProviderQuota — 응답과 Options.Quota 조회 파서에서 얻은 창·크레딧을 누적하며 파서 없는 조회·사용량 한도·API 크레딧 소진·일시 429를 서로 다른 결과로 돌려준다. — DESIGN §8.5
 - ModelCatalog — provider 목록의 창·공개 capability와 조회 실패를 구별하고 확인되지 않은 reasoning·Fast 지원을 만들어내지 않는다. — DESIGN §8.3
 - StreamObserver — HTTP 시도마다 begin과 유효 fragment를 보내고 재시도·실패 전에 preview를 무효화하며 observer 오류를 provider 장애로 재시도하지 않는다. — DESIGN §8.2
 - JudgeRequests — 판정 질문을 정해진 크기·동시성으로 전송해 id별 답과 완료된 사용량을 합치고 누락·HTTP 실패·취소를 감추지 않는다. — DESIGN §8.2·§12.9

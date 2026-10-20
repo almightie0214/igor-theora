@@ -66,23 +66,14 @@ var ErrQuotaUnsupported = errors.New("provider quota unsupported")
 var ErrQuotaFormat = errors.New("invalid provider quota JSON")
 
 func (c *Client) Quota(ctx context.Context) (Quota, error) {
-	if c.opts.QuotaURL == "" {
+	if c.opts.QuotaURL == "" || c.opts.Quota == nil {
 		return Quota{}, ErrQuotaUnsupported
 	}
 	data, err := c.query(ctx, c.opts.QuotaURL, 64<<10)
 	if err != nil {
 		return Quota{}, err
 	}
-	switch c.auth.Provider {
-	case "claude":
-		return claudeQuota(data)
-	case "xai":
-		return xaiQuota(data)
-	case "coral":
-		return coralQuota(data)
-	default:
-		return codexQuota(data)
-	}
+	return c.opts.Quota(data)
 }
 
 func quotaLabel(seconds int64) string {
@@ -128,55 +119,6 @@ func codexQuota(data []byte) (Quota, error) {
 			continue
 		}
 		q.Windows = append(q.Windows, QuotaWindow{Label: quotaLabel(w.Seconds), UsedPercent: *w.Used, ResetsAt: time.Unix(w.Reset, 0).UTC()})
-	}
-	return q, nil
-}
-
-func claudeQuota(data []byte) (Quota, error) {
-	var body struct {
-		Limits []struct {
-			Kind     string    `json:"kind"`
-			Percent  *float64  `json:"percent"`
-			Severity string    `json:"severity"`
-			ResetsAt time.Time `json:"resets_at"`
-			Scope    struct {
-				Model struct {
-					Name string `json:"display_name"`
-				} `json:"model"`
-			} `json:"scope"`
-		} `json:"limits"`
-		Extra struct {
-			Enabled *bool `json:"is_enabled"`
-		} `json:"extra_usage"`
-	}
-	if json.Unmarshal(data, &body) != nil || body.Limits == nil {
-		return Quota{}, ErrQuotaFormat
-	}
-	q := Quota{Windows: []QuotaWindow{}}
-	if body.Extra.Enabled != nil {
-		q.CreditState = creditState(nil, body.Extra.Enabled)
-	}
-	for _, w := range body.Limits {
-		if w.Percent == nil || w.Kind == "" {
-			return Quota{}, ErrQuotaFormat
-		}
-		if *w.Percent < 0 || *w.Percent > 100 {
-			continue
-		}
-		label := w.Kind
-		switch w.Kind {
-		case "session":
-			label = "5h"
-		case "weekly_all":
-			label = "1주"
-		case "weekly_scoped":
-			name := w.Scope.Model.Name
-			if name == "" {
-				name = "모델"
-			}
-			label = "1주 · " + name
-		}
-		q.Windows = append(q.Windows, QuotaWindow{Label: label, UsedPercent: *w.Percent, ResetsAt: w.ResetsAt, Severity: w.Severity})
 	}
 	return q, nil
 }
