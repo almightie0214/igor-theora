@@ -24,14 +24,22 @@ assert.equal(run("localStorage.getItem('theme')"),'light');
 assert.ok(q('.settings-nav a[href="/settings/theme"]'));
 const basics=['bg','bg-sub','line','line-strong','text','text-sub','muted','accent','accent-text','accent-fill','on-accent','accent-ring'];
 const states=['pending','ready','running','blocked','done','warn'];
-const derived=['bg-hover','bg-active','accent-soft',...states.flatMap(s=>[s+'-bg',s+'-icon']),'log-read','log-edit','log-cmd','log-submit','log-flag','danger-text','danger-fill','add-text','del-text'];
-assert.deepEqual(new Set(q('#theme-editor').querySelectorAll('[data-token]').map(n=>n.dataset.token)),new Set([...basics,...states,...derived].map(s=>'--'+s)));
-for(const key of [...basics,...states,...derived]) {
- assert.ok(row(key).querySelector('small').textContent,key+' usage');
- assert.deepEqual(row(key).querySelectorAll('[data-mode]').map(n=>n.textContent),['자동','섞기','직접']);
+const derived=['bg-hover','bg-active','accent-soft',...states.flatMap(s=>[s+'-bg',s+'-icon',s+'-label']),'log-read','log-edit','log-cmd','log-submit','log-flag','danger-text','danger-fill','add-text','del-text'];
+const keys=[...basics,...states,...derived,'bg-group'];
+assert.deepEqual(new Set(q('#theme-editor').querySelectorAll('[data-token]').map(n=>n.dataset.token)),new Set(keys.map(s=>'--'+s)));
+for(const key of keys) {
+ assert.ok(row(key).querySelector('.theme-color-name small').textContent,key+' usage');
+ const label=key.endsWith('-label');
+ assert.deepEqual(row(key).querySelectorAll('[data-mode]').map(n=>n.textContent),label?['자동','검정','흰색']:['자동','섞기','직접']);
+ assert.equal(row(key).querySelector('[data-mode][aria-pressed=true]').textContent,'자동',key+' initial mode');
  assert.equal(locate(key).textContent,'쓰인 곳');assert.equal(locate(key).getAttribute('aria-pressed'),'false');
+ assert.equal(row(key).querySelector('[data-palette]')===null,label,key+' palette opener');
+ assert.ok(row(key).querySelector('[data-origin]').textContent,key+' value source');
+ assert.equal(row(key).querySelector('.theme-color-controls').children.length,0,key+' automatic controls');
 }
-assert.deepEqual(q('#theme-editor').querySelectorAll('summary').map(n=>n.textContent),['파생 2','파생 1','파생 2','파생 3','파생 3','파생 6','파생 4','파생 3']);
+assert.equal(q('#theme-editor').querySelectorAll('details').length,0);
+assert.equal(q('#theme-editor').querySelectorAll('summary').length,0);
+assert.deepEqual(q('#theme-editor').querySelectorAll('.theme-color-group h3').map(n=>n.textContent),['바탕','선','글자','버튼','점·아이콘','뱃지','로그 태그']);
 assert.deepEqual(q('.theme-sample').querySelector('.row').querySelectorAll('.badge').map(n=>n.textContent),['대기','열림','실행 중','막힘','완료','경고']);
 assert.deepEqual(q('.theme-sample').querySelectorAll('.kind-chip').map(n=>n.textContent),['읽기','수정','명령','제출','지적']);
 const sampleRows=q('.theme-sample table').querySelectorAll('tr');
@@ -124,6 +132,22 @@ const rules=[...css.matchAll(/(?:^|\n)([^{}\n]+)\{([^{}]*)\}/g)].filter(([,selec
 });
 document.styleSheets={0:{cssRules:Object.assign({length:rules.length},rules)},length:1};
 await move('/settings/theme');
+const source=key=>row(key).querySelector('[data-origin]').textContent;
+for(const [key,text] of [['warn-bg','경고 12% · 투명'],['warn-icon','경고 75% · 본문'],['bg-hover','본문 5% · 투명'],['log-edit','경고 바탕'],['accent-ring','강조색'],['bg-group','보조 배경 50% · 기본 배경'],['warn-label','본문'],['line','테마 값']])assert.equal(source(key),text,key+' value source');
+change($('theme-scheme'),'dark');assert.equal(source('warn-bg'),'경고 18% · 투명','scheme change did not reread the dark declarations');
+change($('theme-scheme'),'light');assert.equal(source('warn-bg'),'경고 12% · 투명');
+change(q('[data-ratio="--mix-status-bg"]'),40,'input');assert.equal(source('warn-bg'),'경고 40% · 투명','ratio change left the value source stale');
+mode('warn-bg','direct');assert.equal(source('warn-bg'),'');mode('warn-bg','auto');assert.equal(source('warn-bg'),'경고 40% · 투명','mode change left the value source stale');
+mode('warn-label','black');assert.equal(inline('warn-label'),'#000000');
+mode('warn-label','white');assert.equal(inline('warn-label'),'#ffffff');
+mode('warn-label','auto');assert.equal(inline('warn-label'),'');
+assert.equal(row('warn-label').querySelectorAll('[data-palette]').length,0);assert.equal(row('warn-label').querySelector('.theme-color-controls').children.length,0);
+mode('text','mix');part('text','from','--bg');
+const bgSource=source('bg');mode('bg','mix');
+assert.equal(row('bg').querySelector('[data-cycle]').textContent,'순환');
+assert.equal(row('bg').querySelector('[data-mode][aria-pressed=true]').textContent,'자동');
+assert.equal(source('bg'),bgSource,'a rejected change rewrote the value source');
+mode('text','auto');
 mode('text','mix');const initialText=inline('text');part('text','from','--bg-hover');assert.equal(inline('text'),initialText,'cycle through automatic stylesheet declaration accepted');
 mode('bg-hover','mix');part('bg-hover','from','--accent');part('text','from','--bg-hover');
 const overriddenHover=inline('bg-hover');mode('bg-hover','auto');assert.equal(inline('bg-hover'),overriddenHover,'automatic mode reintroduced a cycle');
@@ -148,5 +172,5 @@ await move('/tasks');run(`state.settings=null;state.settingsDirty=true;const the
 const reading=run("navigate('/settings/accounts')");await flush();assert.equal(run('typeof releaseThemeSettings'),'function');
 await move('/settings/theme');choose('accent','#abcdef');const editingRow=row('accent');$('theme-name').value='Still editing';$('theme-name').focus();
 run('releaseThemeSettings()');await reading;await flush();assert.equal(row('accent'),editingRow);assert.equal(inline('accent'),'#abcdef');assert.equal($('theme-name').value,'Still editing');assert.equal(document.activeElement,$('theme-name'));run('fetch=themeFetch');
-console.log('PASS ConsoleTheme: semantic token rows and derived groups; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; locate toggle; scheme, CSS clipboard with base declarations; CSSOM palette; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
+console.log('PASS ConsoleTheme: usage-grouped token rows without details, automatic value sources from the live declarations and their refresh after mode, ratio and scheme changes; badge label rows black/white/auto without a palette; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; locate toggle; scheme, CSS clipboard with base declarations; CSSOM palette; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped theme.js/console.js/views.js; isolated DOM/API and in-memory localStorage; native layout/CSS color computation NOT tested`);

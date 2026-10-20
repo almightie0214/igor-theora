@@ -1,28 +1,47 @@
 import * as V from '/static/views.js';
 
+const states=[
+ {key:'pending',name:'대기',more:'일시정지·닫힘·중지 뱃지, 로그 종류 태그 기본'},
+ {key:'ready',name:'읽기·시작',more:'시작 칩, 읽기 로그의 근원'},
+ {key:'running',name:'실행 중',more:'명령 로그의 근원'},
+ {key:'blocked',name:'막힘',more:'지적 로그의 근원, 중단 진행 바탕'},
+ {key:'done',name:'완료',more:'제출 로그·메모 칩의 근원, 고른 설계 선택지'},
+ {key:'warn',name:'경고',more:'수정 로그의 근원'}
+];
+const badgeName=state=>state.key==='ready'?'열림':state.name;
 const tokens=[
  ['bg','기본 배경','화면의 기본 바탕','바탕'],
- ['bg-sub','보조 배경','사이드바, 표 머리, 그룹 행, 실행 머리줄','바탕'],
+ ['bg-sub','보조 배경','사이드바, 표 머리, 실행 머리줄','바탕'],
+ ['bg-group','그룹 행 바탕','표의 상태·Goal 묶음 행','바탕'],
+ ['bg-hover','hover 바탕','포인터가 닿은 자리','바탕',['text',5,'transparent']],
+ ['bg-active','누름 바탕','누름, 선택된 탭, 상태 태그 배경','바탕',['text',9,'transparent']],
+ ['accent-soft','선택 바탕','켜짐, 선택 행 틴트','바탕',['accent',16,'transparent']],
  ['line','구분선','구분선, 일반 테두리','선'],
  ['line-strong','입력 선','입력칸 테두리','선'],
+ ['accent-ring','선택 링','포커스 외곽선, 선택 행 안쪽 테두리','선'],
  ['text','본문','제목, 본문','글자'],
- ['bg-hover','hover 바탕','포인터가 닿은 자리','글자','text',['text',5,'transparent']],
- ['bg-active','누름 바탕','누름, 선택된 탭, 상태 태그 배경','글자','text',['text',9,'transparent']],
- ['text-sub','보조 글자','보조 본문, 아이콘 기본, 상태 라벨, 로그 종류 태그 글자','글자'],
+ ['text-sub','보조 글자','보조 본문, 아이콘 기본, 표·요약 안 상태 라벨, 로그 종류 태그 글자','글자'],
  ['muted','메타 글자','id, 시간, 메타 정보','글자'],
- ['accent','강조색','켜짐 아이콘, 슬라이더 채움','강조'],
- ['accent-soft','선택 바탕','켜짐, 선택 행 틴트','강조','accent',['accent',16,'transparent']],
- ['accent-text','강조 글자','글자 링크, 강조색 작은 글자','강조'],
- ['accent-fill','주 버튼','주 동작 채움','강조'],
- ['on-accent','채움 위 글자','주 버튼·위험 버튼 위 글자와 아이콘','강조'],
- ['accent-ring','선택 링','포커스 외곽선, 선택 행 안쪽 테두리','강조'],
- ...[['pending','대기'],['ready','읽기·시작'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warn','경고']].flatMap(([key,name])=>[
-  [key,name,'상태 점, 아이콘, 연한 배경','상태'],
-  [key+'-bg',name+' 바탕','상태의 연한 배경','상태',key,[key,'status-bg','transparent']],
-  [key+'-icon',name+' 아이콘','라벨 없이 쓰는 단독 아이콘','상태',key,[key,'status-ink','text']],
-  ...({ready:[['log-read','읽기 로그','읽기 태그 배경']],warn:[['log-edit','수정 로그','수정 태그 배경']],running:[['log-cmd','명령 로그','명령 태그 배경']],done:[['log-submit','제출 로그','제출 태그 배경'],['add-text','추가 글자','변경량 +n']],blocked:[['log-flag','지적 로그','지적 태그 배경'],['danger-text','위험 글자','오류 문구, 위험 메뉴·버튼 글자'],['del-text','삭제 글자','변경량 −n'],['danger-fill','위험 버튼','마지막 확인 버튼 채움']]}[key]||[]).map(([id,title,use])=>[id,title,use,'상태',key])
- ])
-].map(([key,name,use,group,parent,mix])=>({key:'--'+key,name,use,group,parent:parent&&'--'+parent,mix:mix||(['danger-text','del-text','add-text'].includes(key)?[parent,'status-text','text']:key.startsWith('log-')?[parent+'-bg',100,'transparent']:null)}));
+ ['accent-text','강조 글자','글자 링크, 강조색 작은 글자','글자'],
+ ['danger-text','위험 글자','오류 문구, 위험 메뉴·버튼 글자','글자',['blocked','status-text','text']],
+ ['add-text','추가 글자','변경량 +n','글자',['done','status-text','text']],
+ ['del-text','삭제 글자','변경량 −n','글자',['blocked','status-text','text']],
+ ['accent-fill','주 버튼','주 동작 채움','버튼'],
+ ['on-accent','채움 위 글자','주 버튼·위험 버튼 위 글자와 아이콘','버튼'],
+ ['danger-fill','위험 버튼','마지막 확인 버튼 채움','버튼'],
+ ['accent','강조색','켜짐 아이콘, 슬라이더 채움','점·아이콘'],
+ ...states.map(s=>[s.key,s.name,`${s.key==='ready'?'열림 뱃지 점':'상태 점'}, 같은 상태의 바탕·아이콘의 근원`,'점·아이콘']),
+ ...states.map(s=>[s.key+'-icon',s.name+' 아이콘','라벨 없이 쓰는 단독 아이콘','점·아이콘',[s.key,'status-ink','text']]),
+ ...states.flatMap(s=>[
+  [s.key+'-bg',s.name+' 바탕',`${badgeName(s)} 뱃지 바탕, ${s.more}`,'뱃지',[s.key,'status-bg','transparent']],
+  [s.key+'-label',s.name+' 글자',badgeName(s)+' 뱃지 글자','뱃지']
+ ]),
+ ['log-read','읽기 로그','읽기 태그 배경','로그 태그',['ready-bg',100,'transparent']],
+ ['log-edit','수정 로그','수정 태그 배경','로그 태그',['warn-bg',100,'transparent']],
+ ['log-cmd','명령 로그','명령 태그 배경','로그 태그',['running-bg',100,'transparent']],
+ ['log-submit','제출 로그','제출 태그 배경','로그 태그',['done-bg',100,'transparent']],
+ ['log-flag','지적 로그','지적 태그 배경','로그 태그',['blocked-bg',100,'transparent']]
+].map(([key,name,use,group,mix])=>({key:'--'+key,name,use,group,mix:mix||null}));
 const ratios=[
  ['hover','hover 바탕 = 글자색을 바탕에 얹는 양','bg-hover',5],
  ['active','누름 바탕 = 글자색을 바탕에 얹는 양','bg-active',9],
@@ -31,6 +50,7 @@ const ratios=[
  ['status-ink','단독 아이콘 = 글자색 쪽으로 섞는 양','blocked-icon',25],
  ['status-text','위험·변경량 글자 = 글자색 쪽으로 섞는 양','add-text',30]
 ];
+const rowModes=[['auto','자동'],['mix','섞기'],['direct','직접']],labelModes=[['auto','자동'],['black','검정'],['white','흰색']];
 let edit, applied=[];
 export function apply(theme) {
  const root=document.documentElement;
@@ -93,6 +113,20 @@ function ruleMix(value) {
  const amount=(number,key)=>key?ratioAmount(key.slice(6)):Number(number);
  return [match[1],match[2]||match[3]?amount(match[2],match[3]):100-amount(match[6],match[7]),match[5]||'transparent'];
 }
+function sourceText(key,decl) {
+ const nameOf=target=>tokens.find(t=>t.key===target)?.name||target,seen=new Set([key]);
+ let current=key;
+ for(;;) {
+  const alias=(decl[current]||'').match(/^var\((--[\w-]+)\)$/);
+  if(!alias)break;
+  if(tokens.some(t=>t.key===alias[1]))return nameOf(alias[1]);
+  if(seen.has(alias[1]))break;
+  seen.add(alias[1]);current=alias[1];
+ }
+ const parts=ruleMix(decl[current]);
+ if(parts)return `${nameOf(parts[0])} ${parts[1]}% · ${parts[2]==='transparent'?'투명':nameOf(parts[2])}`;
+ return '테마 값';
+}
 function mixParts(token) {
  const parsed=ruleMix(edit.vars[token.key]||declarations()[token.key]);
  if(parsed)return parsed;
@@ -111,26 +145,30 @@ function ratioAmount(key) {
  return ratios.find(r=>r[0]===key)[3];
 }
 function mode(key) {return !edit.vars[key]?'auto':edit.vars[key].startsWith('color-mix(')?'mix':'direct';}
+function labelMode(key) {const value=edit.vars[key];return !value?'auto':value.toLowerCase()==='#000000'?'black':'white';}
+function rowMode(key) {return key.endsWith('-label')?labelMode(key):mode(key);}
 function options(value,transparent=false) {
  return (transparent?['transparent',...tokens.map(t=>t.key)]:tokens.map(t=>t.key)).map(key=>`<option value="${key}"${key===value?' selected':''}>${key==='transparent'?'투명(바탕에 얹기)':V.esc(tokens.find(t=>t.key===key).name)}</option>`).join('');
 }
 function controls(token) {
+ if(token.key.endsWith('-label'))return '';
  const value=edit.vars[token.key]||'',kind=mode(token.key);
- if(kind==='auto')return '<small>스타일시트 규칙</small>';
+ if(kind==='auto')return '';
  if(kind==='direct')return `<button type="button" data-palette="${token.key}">색 고르기</button><code>${V.esc(value)}</code>`;
  const [from,amount,to]=mixParts(token);
  return `<label>근원<select data-part="from">${options(from)}</select></label><label>비율<input data-part="amount" type="number" min="0" max="100" step="1" value="${amount}"></label><label>방향<select data-part="to">${options(to,true)}</select></label>`;
 }
-function row(token) {
- return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head"><button type="button" class="theme-color-name" data-palette="${token.key}"><i class="theme-swatch" data-swatch="${token.key}"></i><span>${V.esc(token.name)}<small>${V.esc(token.use)}</small></span></button><button type="button" class="small-label" data-locate aria-pressed="false">쓰인 곳</button><nav class="segments" aria-label="${V.esc(token.name)} 모드">${[['auto','자동'],['mix','섞기'],['direct','직접']].map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${mode(token.key)===key}">${title}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
+function row(token,decl) {
+ const isLabel=token.key.endsWith('-label'),chosen=rowMode(token.key),swatch=`<i class="theme-swatch" data-swatch="${token.key}"></i>`,name=`<span>${V.esc(token.name)}<small>${V.esc(token.use)}</small></span>`;
+ return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head">${isLabel?`<div class="theme-color-name">${swatch}${name}</div>`:`<button type="button" class="theme-color-name" data-palette="${token.key}">${swatch}${name}</button>`}<small class="theme-source" data-origin>${chosen==='auto'?V.esc(sourceText(token.key,decl)):''}</small><button type="button" class="small-label" data-locate aria-pressed="false">쓰인 곳</button><nav class="segments" aria-label="${V.esc(token.name)} 모드">${(isLabel?labelModes:rowModes).map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${chosen===key}">${title}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
 }
 function sample() {
  return `<aside class="theme-sample"><h3>샘플</h3><div class="row">${[['pending','대기'],['open','열림'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warning','경고']].map(([status,label])=>V.badge(status,label)).join('')}</div><table><thead><tr><th>작업</th><th>상태</th></tr></thead><tbody><tr class="group"><td colspan="2"><span class="dot running"></span>실행 중<span class="count">1</span></td></tr><tr><td>일반 행</td><td>${V.badge('running')}</td></tr><tr class="theme-selected"><td>선택 행</td><td>선택됨</td></tr></tbody></table>${['read_file','edit_file','run','submit','지적'].map(label=>`<div class="theme-sample-log">${V.eventChip({kind:'tool_call',label,tone:label==='지적'?'error':''})}<span>console.js · 변경 사항 확인</span></div>`).join('')}<div class="row"><button type="button" class="theme-primary-button">주 버튼</button><button type="button" class="btn-danger theme-final">위험 버튼</button><a href="#theme-editor">링크</a></div><label>입력칸<input placeholder="입력 예시"></label><p><span class="diff-add">+42</span> <span class="diff-del">−6</span></p></aside>`;
 }
 export function settingsTheme(current) {
  edit={base:current.base||current.id,scheme:current.scheme,vars:{...current.vars}};
- const groups=[...new Set(tokens.map(t=>t.group))];
- return `<section id="theme-editor"><div class="theme-edit-heading"><label>이름<input id="theme-name" value="${V.esc(current.base?current.name:'나의 테마')}"></label><button type="button" data-theme-save>저장</button>${current.base?'<button type="button" class="btn-danger" data-theme-delete>삭제</button>':''}<button type="button" data-theme-copy>CSS로 복사</button></div><label>상태색·그림자 기본값<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>라이트</option><option value="dark"${edit.scheme==='dark'?' selected':''}>다크</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group&&!t.parent).map(t=>{const children=tokens.filter(c=>c.parent===t.key);return row(t)+(children.length?`<details><summary>파생 ${children.length}</summary>${children.map(row).join('')}</details>`:'');}).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="색 팔레트"><div class="theme-palette-colors"></div><label>직접 색<input type="color" id="theme-color-input"></label></div></section>`;
+ const groups=[...new Set(tokens.map(t=>t.group))],decl=declarations();
+ return `<section id="theme-editor"><div class="theme-edit-heading"><label>이름<input id="theme-name" value="${V.esc(current.base?current.name:'나의 테마')}"></label><button type="button" data-theme-save>저장</button>${current.base?'<button type="button" class="btn-danger" data-theme-delete>삭제</button>':''}<button type="button" data-theme-copy>CSS로 복사</button></div><label>상태색·그림자 기본값<select id="theme-scheme"><option value="light"${edit.scheme==='light'?' selected':''}>라이트</option><option value="dark"${edit.scheme==='dark'?' selected':''}>다크</option></select></label><div class="theme-edit-layout"><div><div class="theme-ratios">${ratios.map(([key,description,result])=>`<label>${description}<span><input type="range" min="0" max="100" step="1" data-ratio="--mix-${key}" value="${ratioAmount(key)}"><output></output><i class="theme-swatch" data-swatch="--${result}"></i></span><small class="error-text" role="status" data-cycle></small></label>`).join('')}</div>${groups.map(group=>`<section class="theme-color-group"><h3>${group}</h3>${tokens.filter(t=>t.group===group).map(t=>row(t,decl)).join('')}</section>`).join('')}</div>${sample()}</div><div id="theme-palette" popover aria-label="색 팔레트"><div class="theme-palette-colors"></div><label>직접 색<input type="color" id="theme-color-input"></label></div></section>`;
 }
 export function bind(root,current,selected,notice) {
  let paletteKey='',lit='',confirmDelete=false;
@@ -143,7 +181,14 @@ export function bind(root,current,selected,notice) {
    const warning=row.querySelector('[data-cycle]');warning.textContent='순환';
    setTimeout(()=>warning.textContent='',1600);return false;
   }
-  edit.vars=next;paint();return true;
+  edit.vars=next;paint();paintSources();return true;
+ };
+ const paintSources=()=>{
+  const decl=declarations();
+  for(const node of root.querySelectorAll('[data-token]')) {
+   const slot=node.querySelector('[data-origin]'),key=node.dataset.token;
+   if(slot)slot.textContent=rowMode(key)==='auto'?sourceText(key,decl):'';
+  }
  };
  for(const swatch of root.querySelectorAll('[data-swatch]'))swatch.style.setProperty('background',`var(${swatch.dataset.swatch})`);
  for(const input of root.querySelectorAll('[data-ratio]'))input.parentElement.querySelector('output').textContent=input.value+'%';
@@ -158,7 +203,7 @@ export function bind(root,current,selected,notice) {
    }
    const button=target.closest('[data-mode]');
    if(button) {
-    const kind=button.dataset.mode,value=kind==='auto'?'':kind==='mix'?mixValue(mixParts(token)):edit.vars[token.key]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000';
+    const pick=button.dataset.mode,value=pick==='auto'?'':token.key.endsWith('-label')?pick==='black'?'#000000':'#ffffff':pick==='mix'?mixValue(mixParts(token)):edit.vars[token.key]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000';
     if(update(token.key,value,tokenRow)){tokenRow.querySelector('.theme-color-controls').innerHTML=controls(token);for(const b of tokenRow.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b===button));}
    }
    const opener=target.closest('[data-palette]');
@@ -200,7 +245,7 @@ export function bind(root,current,selected,notice) {
   const row=root.querySelector(`[data-token="${paletteKey}"]`);
   if(update(paletteKey,value,row)) {
    row.querySelector('.theme-color-controls').innerHTML=controls(tokens.find(t=>t.key===paletteKey));
-   for(const button of row.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===mode(paletteKey)));
+   for(const button of row.querySelectorAll('[data-mode]'))button.setAttribute('aria-pressed',String(button.dataset.mode===rowMode(paletteKey)));
   }
  }
  palette.addEventListener('toggle',event=>{if(event.newState==='closed')palette.onclose?.();});
@@ -214,7 +259,7 @@ export function bind(root,current,selected,notice) {
   if(input.id==='theme-scheme') {
    const before=edit.scheme;edit.scheme=input.value;
    if(cyclic(edit.vars)){edit.scheme=before;input.value=before;notice('순환','error');return;}
-   paint();for(const slider of root.querySelectorAll('[data-ratio]')){slider.value=ratioAmount(slider.dataset.ratio.slice(6));slider.parentElement.querySelector('output').textContent=slider.value+'%';}
+   paint();for(const slider of root.querySelectorAll('[data-ratio]')){slider.value=ratioAmount(slider.dataset.ratio.slice(6));slider.parentElement.querySelector('output').textContent=slider.value+'%';}paintSources();
   }
   if(!input.dataset.part||!row)return;
   const token=tokens.find(t=>t.key===row.dataset.token),parts=mixParts(token),at={from:0,amount:1,to:2}[input.dataset.part],old=parts[at];
