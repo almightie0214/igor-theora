@@ -293,6 +293,30 @@ try { savedTheme=localStorage.getItem('theme'); state.quota=localStorage.getItem
 applyTheme(savedTheme);
 try {const saved=localStorage.getItem('boardView');if(['status','goals','graph'].includes(saved))state.boardView=saved;}catch{}
 const remember=(key,value)=>{try{localStorage.setItem(key,value);}catch{}};
+savedTheme=document.documentElement.dataset.theme;
+const themeMenu=$('theme-menu');
+themeMenu.innerHTML=V.themeCards(V.themes,savedTheme);
+for(const type of ['pointerover','focusin'])themeMenu.addEventListener(type,event=>{
+ const card=event.target.closest('.theme-card');if(card)applyTheme(card.dataset.theme);
+});
+themeMenu.addEventListener('pointerleave',()=>applyTheme(savedTheme));
+themeMenu.addEventListener('toggle',event=>{
+ if(event.newState==='closed'){
+  applyTheme(savedTheme);
+  const toolbar=$('toolbar-menu');
+  if(toolbar.contains($('theme')) && !toolbar.matches(':popover-open'))toolbar.showPopover();
+  $('theme').focus();return;
+ }
+ const r=$('theme').getBoundingClientRect(),box=themeMenu.getBoundingClientRect();
+ themeMenu.style.top=Math.max(8,Math.min(r.bottom+4,window.innerHeight-box.height-8))+'px';
+ themeMenu.style.right=Math.max(8,Math.min(document.documentElement.clientWidth-r.right,document.documentElement.clientWidth-box.width-8))+'px';
+});
+themeMenu.addEventListener('click',event=>{
+ const card=event.target.closest('.theme-card');if(!card)return;
+ savedTheme=card.dataset.theme;remember('theme',savedTheme);
+ for(const item of themeMenu.querySelectorAll('.theme-card'))item.setAttribute('aria-pressed',String(item===card));
+ themeMenu.hidePopover();
+});
 const sidebarWidth=window.matchMedia('(width < 1024px)');
 let sidebarSaved;
 try{sidebarSaved=localStorage.getItem('sidebarFold');}catch{}
@@ -392,6 +416,7 @@ $('toolbar-more').onclick=()=>{
 };
 $('toolbar-menu').addEventListener('toggle',event=>{$('toolbar-more').setAttribute('aria-expanded',String(event.newState==='open'));scheduleToolbar();});
 $('toolbar-menu').addEventListener('keydown',event=>{
+ if(themeMenu.matches(':popover-open'))return;
  if(event.key==='Escape'){event.preventDefault();$('toolbar-menu').hidePopover();$('toolbar-more').focus();return;}
  if(!['ArrowDown','ArrowUp','Home','End'].includes(event.key) || event.target.matches('input,select'))return;
  const items=[...$('toolbar-menu').querySelectorAll('button:not(:disabled),select,input,a')].filter(node=>node.checkVisibility());

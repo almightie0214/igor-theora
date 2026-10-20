@@ -34,6 +34,15 @@ export const themes=[
 ];
 
 export const esc = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+export function themeCards(themes, current) {
+ return themes.map(({id,name,scheme})=>`<button type="button" class="theme-card" data-theme="${esc(id)}" data-scheme="${esc(scheme)}" aria-pressed="${id===current}">
+  <span class="theme-mock" aria-hidden="true">
+   <span class="theme-run">구현자 <span>run 12</span></span>
+   <span class="theme-log"><span class="theme-read">읽기</span> console.js</span>
+   <span class="theme-log theme-note">변경 사항을 확인합니다</span>
+   <span class="theme-actions"><span class="theme-primary">시작</span><span class="theme-link">상세 보기</span></span>
+  </span><span>${esc(name)}</span></button>`).join('');
+}
 // Escape the complete input before any Markdown conversion; raw HTML stays text.
 export function md(text) {
  const escaped = esc(text);
