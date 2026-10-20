@@ -122,7 +122,7 @@ function controls(token) {
  return `<label>근원<select data-part="from">${options(from)}</select></label><label>비율<input data-part="amount" type="number" min="0" max="100" step="1" value="${amount}"></label><label>방향<select data-part="to">${options(to,true)}</select></label>`;
 }
 function row(token) {
- return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head"><button type="button" class="theme-color-name" data-palette="${token.key}"><i class="theme-swatch" data-swatch="${token.key}"></i><span>${V.esc(token.name)}<small>${V.esc(token.use)}</small></span></button><nav class="segments" aria-label="${V.esc(token.name)} 모드">${[['auto','자동'],['mix','섞기'],['direct','직접']].map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${mode(token.key)===key}">${title}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
+ return `<div class="theme-color" data-token="${token.key}"><div class="theme-color-head"><button type="button" class="theme-color-name" data-palette="${token.key}"><i class="theme-swatch" data-swatch="${token.key}"></i><span>${V.esc(token.name)}<small>${V.esc(token.use)}</small></span></button><button type="button" class="small-label" data-locate aria-pressed="false">쓰인 곳</button><nav class="segments" aria-label="${V.esc(token.name)} 모드">${[['auto','자동'],['mix','섞기'],['direct','직접']].map(([key,title])=>`<button type="button" data-mode="${key}" aria-pressed="${mode(token.key)===key}">${title}</button>`).join('')}</nav></div><div class="theme-color-controls">${controls(token)}</div><small class="error-text" role="status" data-cycle></small></div>`;
 }
 function sample() {
  return `<aside class="theme-sample"><h3>샘플</h3><div class="row">${[['pending','대기'],['open','읽기·시작'],['running','실행 중'],['blocked','막힘'],['done','완료'],['warning','경고']].map(([status,label])=>V.badge(status,label)).join('')}</div><table><thead><tr><th>작업</th><th>상태</th></tr></thead><tbody><tr><td>일반 행</td><td>${V.badge('running')}</td></tr><tr class="theme-selected"><td>선택 행</td><td>선택됨</td></tr></tbody></table>${['read_file','edit_file','run','submit','지적'].map(label=>`<div class="theme-sample-log">${V.eventChip({kind:'tool_call',label,tone:label==='지적'?'error':''})}<span>console.js · 변경 사항 확인</span></div>`).join('')}<div class="row"><button type="button" class="theme-primary-button">주 버튼</button><button type="button" class="btn-danger theme-final">위험 버튼</button><a href="#theme-editor">링크</a></div><label>입력칸<input placeholder="입력 예시"></label><p><span class="diff-add">+42</span> <span class="diff-del">−6</span></p></aside>`;
@@ -151,6 +151,11 @@ export function bind(root,current,selected,notice) {
   try {
    const target=event.target,tokenRow=target.closest('[data-token]'),token=tokens.find(t=>t.key===tokenRow?.dataset.token);
    if(target.closest('.theme-sample a'))event.preventDefault();
+   if(target.closest('[data-locate]')) {
+    lit=lit===token.key?'':token.key;
+    for(const button of root.querySelectorAll('[data-locate]'))button.setAttribute('aria-pressed',String(button.closest('[data-token]').dataset.token===lit));
+    paint();
+   }
    const button=target.closest('[data-mode]');
    if(button) {
     const kind=button.dataset.mode,value=kind==='auto'?'':kind==='mix'?mixValue(mixParts(token)):edit.vars[token.key]?.match(/^#[\da-f]{6}$/i)?.[0]||'#000000';
@@ -216,10 +221,6 @@ export function bind(root,current,selected,notice) {
   if(at===1&&(!/^\d+$/.test(input.value)||Number(input.value)>100)){input.value=old;return;}
   parts[at]=at===1?Number(input.value):input.value;
   if(!update(token.key,mixValue(parts),row))input.value=old;
- });
- for(const [type,on] of [['pointerover',true],['focusin',true],['pointerout',false],['focusout',false]])root.addEventListener(type,event=>{
-  const row=event.target.closest('[data-token]');if(!row||row.contains(event.relatedTarget))return;
-  lit=on?row.dataset.token:'';paint();
  });
  return paint;
 }

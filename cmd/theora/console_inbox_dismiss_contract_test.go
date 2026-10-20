@@ -9,7 +9,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"reflect"
+	"sort"
+	"strings"
 	"testing"
 	"time"
 )
@@ -28,6 +31,23 @@ func caseConsoleInboxDismiss(t *testing.T) {
 	})
 	t.Run("concurrent", consoleDismissConcurrent)
 	t.Run("batch", consoleDismissBatch)
+	t.Run("no-config", func(t *testing.T) {
+		dir, _, _, h, row := newConsoleDismiss(t)
+		if err := os.Remove(filepath.Join(dir, ".theora", "config", "theora.json")); err != nil {
+			t.Fatal(err)
+		}
+		dismissConsoleKeys(t, h, row["key"].(string))
+		checkConsoleDismissFile(t, dir, []string{row["key"].(string)})
+	})
+	t.Run("large-body", func(t *testing.T) {
+		dir, _, _, h, _ := newConsoleDismiss(t)
+		keys := make([]string, 4000)
+		for i := range keys {
+			keys[i] = fmt.Sprintf("%016x", i)
+		}
+		dismissConsoleKeys(t, h, keys...)
+		checkConsoleDismissFile(t, dir, keys)
+	})
 	t.Run("write-error", consoleDismissWriteError)
 }
 
@@ -54,7 +74,7 @@ func consoleDismissBatch(t *testing.T) {
 	}
 	keys := []string{rows[0]["key"].(string), rows[1]["key"].(string)}
 	dismissConsoleKeys(t, h, keys[0], keys[1], keys[0], "unknown")
-	checkConsoleDismissFile(t, dir, keys)
+	checkConsoleDismissFile(t, dir, append(keys, "unknown"))
 	if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
 		t.Fatal(rows)
 	}
@@ -62,7 +82,6 @@ func consoleDismissBatch(t *testing.T) {
 
 func consoleDismissConcurrent(t *testing.T) {
 	dir, s, _, h, row := newConsoleDismiss(t)
-	body := fmt.Sprintf(`{"keys":[%q]}`, row["key"])
 	codes := make(chan int, 8)
 	for i := 0; i < 8; i++ {
 		go func(offset int) {
@@ -72,7 +91,7 @@ func consoleDismissConcurrent(t *testing.T) {
 				if (offset+j)%2 == 0 {
 					h.ServeHTTP(out, httptest.NewRequest("GET", "http://localhost:1234/api/snapshot", nil))
 				} else {
-					out = consolePost(h, "/inbox/dismiss", body)
+					out = consolePost(h, "/inbox/dismiss", fmt.Sprintf(`{"keys":[%q,%q]}`, row["key"], fmt.Sprintf("key-%d-%d", offset, j)))
 				}
 				if out.Code != 200 {
 					code = out.Code
@@ -89,7 +108,23 @@ func consoleDismissConcurrent(t *testing.T) {
 	if rows := consoleInboxOf(t, s, dir); len(rows) != 0 {
 		t.Fatal(rows)
 	}
-	checkConsoleDismissFile(t, dir, []string{row["key"].(string)})
+	want := []string{row["key"].(string)}
+	for i := 0; i < 8; i++ {
+		for j := 0; j < 20; j++ {
+			if (i+j)%2 != 0 {
+				want = append(want, fmt.Sprintf("key-%d-%d", i, j))
+			}
+		}
+	}
+	keys, err := consoleInboxRead(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(keys)
+	sort.Strings(want)
+	if !reflect.DeepEqual(keys, want) {
+		t.Fatalf("concurrent keys: %v, want %v", keys, want)
+	}
 }
 
 func consoleDismissHide(t *testing.T) {
@@ -101,7 +136,7 @@ func consoleDismissHide(t *testing.T) {
 	}
 	checkConsoleDismissFile(t, dir, []string{key})
 	dismissConsoleKeys(t, h, key, "unknown")
-	checkConsoleDismissFile(t, dir, []string{key})
+	checkConsoleDismissFile(t, dir, []string{key, "unknown"})
 
 	h = uiHandler(s, dir, "127.0.0.1:1234", "127.0.0.1:1")
 	out := httptest.NewRecorder()
@@ -118,11 +153,12 @@ func consoleDismissHide(t *testing.T) {
 
 func consoleDismissInvalid(t *testing.T) {
 	dir, s, _, h, row := newConsoleDismiss(t)
-	for _, body := range []string{`{"keys":[]}`, `{"keys":["x"],"extra":1}`} {
+	for _, body := range []string{`{"keys":[]}`, `{"keys":["x"],"extra":1}`, `{"keys":`, `{"keys":[""]}`, fmt.Sprintf(`{"keys":[%q]}`, strings.Repeat("가", 85)+"ab")} {
 		if out := consolePost(h, "/inbox/dismiss", body); out.Code != 400 {
 			t.Fatal(out.Code, out.Body.String())
 		}
 	}
+	dismissConsoleKeys(t, h, strings.Repeat("가", 85)+"a") // 256 bytes is accepted.
 	dismissConsoleKeys(t, h, row["key"].(string))
 	if err := os.WriteFile(consoleInboxPath(dir), []byte(`{`), 0o600); err != nil {
 		t.Fatal(err)
@@ -168,7 +204,7 @@ func consoleDismissPrune(t *testing.T) {
 		t.Fatal(rows)
 	}
 	dismissConsoleKeys(t, h, key)
-	checkConsoleDismissFile(t, dir, []string{key})
+	checkConsoleDismissFile(t, dir, []string{"stale", key})
 }
 
 func consoleDismissSameStop(t *testing.T) {
@@ -213,6 +249,15 @@ func consoleDismissWriteError(t *testing.T) {
 	if rows := consoleInboxOf(t, s, dir); len(rows) != 1 {
 		t.Fatal(rows)
 	}
+	if err := os.Remove(consoleInboxPath(dir) + ".tmp"); err != nil {
+		t.Fatal(err)
+	}
+	dismissConsoleKeys(t, h, row["key"].(string))
+	if err := os.Mkdir(consoleInboxPath(dir)+".tmp", 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dismissConsoleKeys(t, h, row["key"].(string)) // No new keys must not attempt a write.
+	checkConsoleDismissFile(t, dir, []string{row["key"].(string)})
 }
 
 func dismissConsoleKeys(t *testing.T, h http.Handler, keys ...string) {

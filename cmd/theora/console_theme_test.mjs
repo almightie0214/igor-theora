@@ -1,10 +1,11 @@
 // Shipped editor, picker and boot controller; no CSS engine or operational data.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move,boot,dispatch,V} from './console_project_route_test.mjs';
+import {document,run,flush,move,boot,dispatch,V,apiOverrides} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id),q=s=>document.querySelector(s);
 const row=key=>q(`[data-token="--${key}"]`),mode=(key,kind)=>row(key).querySelector(`[data-mode="${kind}"]`).click();
 const inline=key=>document.documentElement.style.getPropertyValue('--'+key);
+const locate=key=>row(key).querySelector('[data-locate]');
 function emit(node,type,extra={}) {
  const event={target:node,relatedTarget:null,...extra};
  for(let n=node;n;n=n.parentElement)for(const fn of n.handlers[type]||[])fn(event);
@@ -28,6 +29,7 @@ assert.deepEqual(new Set(q('#theme-editor').querySelectorAll('[data-token]').map
 for(const key of [...basics,...states,...derived]) {
  assert.ok(row(key).querySelector('small').textContent,key+' usage');
  assert.deepEqual(row(key).querySelectorAll('[data-mode]').map(n=>n.textContent),['자동','섞기','직접']);
+ assert.equal(locate(key).textContent,'쓰인 곳');assert.equal(locate(key).getAttribute('aria-pressed'),'false');
 }
 assert.deepEqual(q('#theme-editor').querySelectorAll('summary').map(n=>n.textContent),['파생 2','파생 1','파생 2','파생 3','파생 3','파생 6','파생 4','파생 3']);
 assert.deepEqual(q('.theme-sample').querySelector('.row').querySelectorAll('.badge').map(n=>n.textContent),['대기','읽기·시작','실행 중','막힘','완료','경고']);
@@ -58,28 +60,39 @@ mode('bg-hover','mix');part('bg-hover','from','--accent');
 const beforeCycle=inline('accent');part('accent','from','--bg-hover');assert.equal(inline('accent'),beforeCycle);
 mode('accent','auto');choose('accent','#123456');
 for(const type of ['pointerover','focusin']) {
- emit(row('accent'),type);assert.equal(inline('accent'),'#ff00ff');
- emit(row('accent'),type==='pointerover'?'pointerout':'focusout');assert.equal(inline('accent'),'#123456');
+ for(const [key,value] of [['accent','#123456'],['bg','']]) {
+  emit(row(key),type);assert.equal(inline(key),value);
+  emit(row(key),type==='pointerover'?'pointerout':'focusout');assert.equal(inline(key),value);
+ }
 }
-for(const type of ['pointerover','focusin']) {
- emit(row('bg'),type);assert.equal(inline('bg'),'#ff00ff');emit(row('bg'),type==='pointerover'?'pointerout':'focusout');assert.equal(inline('bg'),'','automatic token flash leaked');
-}
+locate('accent').click();assert.equal(inline('accent'),'#ff00ff');assert.equal(locate('accent').getAttribute('aria-pressed'),'true');
+locate('bg').click();assert.equal(inline('accent'),'#123456');assert.equal(inline('bg'),'#ff00ff');assert.equal(locate('accent').getAttribute('aria-pressed'),'false');assert.equal(locate('bg').getAttribute('aria-pressed'),'true');
+locate('bg').click();assert.equal(inline('bg'),'');assert.equal(locate('bg').getAttribute('aria-pressed'),'false');
+locate('accent').click();
+for(const kind of ['mix','auto','direct']) {mode('accent',kind);assert.equal(inline('accent'),'#ff00ff');assert.equal(locate('accent').getAttribute('aria-pressed'),'true');}
+row('accent').querySelector('[data-palette]').click();assert.equal(inline('accent'),'#ff00ff');
+change($('theme-color-input'),'#abcdef','input');$('theme-palette').hidePopover();
+assert.equal(inline('accent'),'#ff00ff');assert.equal(locate('accent').getAttribute('aria-pressed'),'true');
+locate('accent').click();assert.equal(inline('accent'),'#abcdef');assert.equal(locate('accent').getAttribute('aria-pressed'),'false');
+choose('accent','#123456');locate('accent').click();
 change($('theme-scheme'),'dark');assert.equal(document.documentElement.dataset.scheme,'dark');
 $('theme-name').value='My Theme';q('[data-theme-copy]').click();await flush();
-assert.match(run('copied'),/^\[data-theme=my-theme\]\{.*--accent:#123456;.*color-scheme:dark;\}$/);assert.equal(run('copied').includes('\n'),false);assert.match($('toasts').textContent,/복사됨/);
+assert.match(run('copied'),/^\[data-theme=my-theme\]\{.*--accent:#123456;.*color-scheme:dark;\}$/);assert.equal(run('copied').includes('\n'),false);assert.equal(run('copied').includes('#ff00ff'),false);assert.equal(inline('accent'),'#ff00ff');assert.match($('toasts').textContent,/복사됨/);
 q('[data-theme-save]').click();await flush();
 const custom=JSON.parse(run("localStorage.getItem('customThemes')"))[0];
-assert.match(custom.id,/^custom-[a-z0-9]+$/);assert.equal(custom.name,'My Theme');assert.equal(custom.base,'light');assert.equal(custom.scheme,'dark');assert.equal(custom.vars['--accent'],'#123456');assert.equal(custom.vars['--mix-hover'],'0%');assert.equal(custom.vars['--ready-bg'],undefined);
+assert.match(custom.id,/^custom-[a-z0-9]+$/);assert.equal(custom.name,'My Theme');assert.equal(custom.base,'light');assert.equal(custom.scheme,'dark');assert.equal(custom.vars['--accent'],'#123456');assert.equal(custom.vars['--mix-hover'],'0%');assert.equal(custom.vars['--ready-bg'],undefined);assert.equal(Object.values(custom.vars).includes('#ff00ff'),false);
 assert.equal(run("localStorage.getItem('theme')"),custom.id);
 let cards=$('theme-menu').querySelectorAll('.theme-card');
 assert.deepEqual(cards.slice(0,28).map(c=>c.dataset.theme),V.themes.map(t=>t.id));assert.equal(cards[28].dataset.custom,custom.id);assert.equal(cards[28].dataset.theme,'light');assert.equal(cards[28].dataset.scheme,'dark');assert.equal(cards[28].getAttribute('style'),null);assert.equal(cards[28].style.getPropertyValue('--accent'),'#123456');assert.equal(cards.at(-1).hasAttribute('data-maker'),true);
 // Unsaved edits are ephemeral even when leaving to another settings tab.
 choose('accent','#abcdef');await move('/settings/theme');assert.equal(inline('accent'),'#123456');
-choose('accent','#abcdef');
-const editingMenu=$('theme-menu');emit(q('[data-theme="dark"]'),'pointerover');assert.equal(inline('accent'),'');
-for(const fn of editingMenu.handlers.pointerleave||[])fn({target:editingMenu});assert.equal(inline('accent'),'#abcdef','picker preview discarded unsaved edit');
-editingMenu.hidePopover();assert.equal(inline('accent'),'#abcdef');
-await move('/tasks');assert.equal(inline('accent'),'#123456');
+choose('accent','#abcdef');locate('accent').click();assert.equal(inline('accent'),'#ff00ff');
+const editingMenu=$('theme-menu');editingMenu.showPopover();emit(q('[data-theme="dark"]'),'pointerover');assert.equal(inline('accent'),'');
+for(const fn of editingMenu.handlers.pointerleave||[])fn({target:editingMenu});assert.equal(inline('accent'),'#ff00ff','picker preview discarded locate toggle');
+emit(q('[data-theme="dark"]'),'focusin');assert.equal(inline('accent'),'');
+editingMenu.hidePopover();assert.equal(inline('accent'),'#ff00ff');assert.equal(locate('accent').getAttribute('aria-pressed'),'true');
+apiOverrides.set('/api/settings',{accounts:[],roles:{},models:{}});
+await move('/settings/accounts');assert.equal(inline('accent'),'#123456');apiOverrides.delete('/api/settings');
 boot('http://fixture.invalid/settings/theme');await flush();assert.equal(document.documentElement.dataset.theme,'light');assert.equal(document.documentElement.dataset.scheme,'dark');assert.equal(inline('accent'),'#123456');assert.equal(q('[data-ratio="--mix-hover"]').value,'0');
 $('theme-name').value='Renamed';choose('accent','#654321');q('[data-theme-save]').click();await flush();
 assert.equal(JSON.parse(run("localStorage.getItem('customThemes')")).length,1);assert.equal(JSON.parse(run("localStorage.getItem('customThemes')"))[0].id,custom.id);assert.equal($('theme-name').value,'Renamed');
@@ -124,5 +137,5 @@ await move('/tasks');run(`state.settings=null;state.settingsDirty=true;const the
 const reading=run("navigate('/settings/accounts')");await flush();assert.equal(run('typeof releaseThemeSettings'),'function');
 await move('/settings/theme');choose('accent','#abcdef');const editingRow=row('accent');$('theme-name').value='Still editing';$('theme-name').focus();
 run('releaseThemeSettings()');await reading;await flush();assert.equal(row('accent'),editingRow);assert.equal(inline('accent'),'#abcdef');assert.equal($('theme-name').value,'Still editing');assert.equal(document.activeElement,$('theme-name'));run('fetch=themeFetch');
-console.log('PASS ConsoleTheme: semantic token rows and derived groups; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; pointer/focus flash; scheme, CSS clipboard with base declarations; CSSOM palette; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
+console.log('PASS ConsoleTheme: semantic token rows and derived groups; direct/mix/auto, ratios including zero, invalid percentages and map/stylesheet cycle rollback; locate toggle; scheme, CSS clipboard with base declarations; CSSOM palette; custom save/overwrite, CSP-safe picker, preview/select/boot, ephemeral edits and two-step deletion');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped theme.js/console.js/views.js; isolated DOM/API and in-memory localStorage; native layout/CSS color computation NOT tested`);

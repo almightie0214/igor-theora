@@ -124,7 +124,7 @@ func (c *consoleControl) write(w http.ResponseWriter, r *http.Request, s *store.
 	}
 	limit := int64(64 * 1024)
 	switch r.URL.Path {
-	case "/design/send", "/design/queue/edit":
+	case "/design/send", "/design/queue/edit", "/inbox/dismiss":
 		limit = 16 * 1024 * 1024
 	case "/settings/assistant/avatar":
 		limit = 1024 * 1024
@@ -154,7 +154,7 @@ func (c *consoleControl) action(ctx context.Context, path string, data []byte, s
 	case "/task/approve_run":
 		return c.approveRun(ctx, data, s)
 	case "/inbox/dismiss":
-		return c.inboxDismiss(ctx, data, s)
+		return c.inboxDismiss(data)
 	case "/retro/run":
 		return c.retroRun(ctx, data, s)
 	case "/run/goal":

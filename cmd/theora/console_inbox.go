@@ -19,7 +19,7 @@ import (
 )
 
 var (
-	consoleInboxDismissing sync.Mutex // Serialize the snapshot-to-write decision.
+	consoleInboxDismissing sync.Mutex // Serialize the key file read-modify-write.
 	consoleInboxFile       sync.Mutex // Windows reads must not overlap file replacement.
 )
 
@@ -143,7 +143,7 @@ func consoleInboxHide(ctx context.Context, s *store.Store, d *consoleData, proje
 	return nil
 }
 
-func (c *consoleControl) inboxDismiss(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
+func (c *consoleControl) inboxDismiss(data []byte) (consoleRow, int, error) {
 	var input struct {
 		Keys []string `json:"keys"`
 	}
@@ -153,27 +153,34 @@ func (c *consoleControl) inboxDismiss(ctx context.Context, data []byte, s *store
 	if len(input.Keys) == 0 {
 		return nil, 400, errors.New("keys required")
 	}
+	for _, key := range input.Keys {
+		if len(key) == 0 || len(key) > 256 {
+			return nil, 400, errors.New("keys must be 1–256 bytes")
+		}
+	}
 	consoleInboxDismissing.Lock()
 	defer consoleInboxDismissing.Unlock()
-	d, err := consoleSnapshot(ctx, s, c.project)
+	keys, err := consoleInboxRead(c.project)
 	if err != nil {
 		return nil, 500, err
 	}
-	shown := map[string]bool{}
-	for _, n := range d.Inbox {
-		shown[n["key"].(string)] = true
+	hidden := map[string]bool{}
+	for _, key := range keys {
+		hidden[key] = true
 	}
-	keys := append([]string{}, d.dismissed...)
+	before := len(keys)
 	for _, key := range input.Keys {
-		if shown[key] {
+		if !hidden[key] {
 			keys = append(keys, key)
-			delete(shown, key)
+			hidden[key] = true
 		}
 	}
-	if err := consoleInboxWrite(c.project, keys); err != nil {
-		return nil, 500, err
+	if len(keys) > before {
+		if err := consoleInboxWrite(c.project, keys); err != nil {
+			return nil, 500, err
+		}
+		c.signals.change(c.project, []string{"inbox.hidden"})
 	}
-	c.signals.change(c.project, []string{"inbox.hidden"})
 	return consoleRow{"dismissed": len(keys)}, 200, nil
 }
 
