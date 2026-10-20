@@ -3,21 +3,27 @@ package engine
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
 
+	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
 const designConversationChars = 200000
 const designImageBytes = 15 * 1024 * 1024
-const designFinish = "\n# Finish\n초안을 바꿨으면 reply 전에 save_draft로 저장한다. reply는 바뀐 것과 사용자가 정해야 할 것을 짧게 적는다. 정확히 한 번 reply로 끝낸다.\n"
+const designMemoryChars = 8000
+const designFinish = "\n## Finish\n초안을 바꿨으면 reply 전에 save_draft로 저장한다. reply는 바뀐 것과 사용자가 정해야 할 것을 짧게 적는다. 정확히 한 번 reply로 끝낸다.\n"
 const designTextAbsent = " (본문은 이번 요청에 없음)\n"
 
-func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window int) (string, []codex.Image, error) {
+// designPacket is the only context a chat turn receives. It never continues an
+// earlier run's items, so earlier tool calls and results stay out of the model.
+func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, spec agent.Spec, name string) (string, []codex.Image, error) {
 	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
 	if err != nil {
 		return "", nil, err
@@ -26,31 +32,39 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 	if err != nil {
 		return "", nil, err
 	}
+	drafts, err := e.deps.Store.DesignDrafts(ctx, turn.ChatID)
+	if err != nil {
+		return "", nil, err
+	}
 	files, err := e.deps.Store.DesignAttachments(ctx, turn.ChatID)
 	if err != nil {
 		return "", nil, err
 	}
+	memory, err := designMemory(spec.Assistant.MemoryDir)
+	if err != nil {
+		return "", nil, err
+	}
+	var out strings.Builder
 	history := designHistory(turns, turn.ID)
 	files = designHistoryFiles(files, history, turn.ID)
-	var out strings.Builder
-	fmt.Fprintf(&out, "# Chat\n%d — %s\n지금: %s\n등록 전\n\n# Conversation\n", chat.ID, chat.Title, e.deps.Clock.Now().Format(time.RFC3339))
-	blocks := []string{}
-	for _, prior := range history {
-		if !prior.Complete() {
-			continue
-		}
-		blocks = append(blocks, designConversationBlock(prior))
-	}
-	out.WriteString(designConversation(blocks))
+	fmt.Fprintf(&out, "# Chat\n%d — %s\n지금: %s\n\n# Conversation\n", chat.ID, chat.Title, e.deps.Clock.Now().Format(time.RFC3339))
+	out.WriteString(assistantConversation(designTurns(turns), turn.ID))
 	out.WriteString("\n# Draft\n")
-	out.WriteString(designDraft(chat))
+	out.WriteString(designDrafts(drafts))
 	out.WriteString("\n# Goals\n")
 	if err := e.designGoals(ctx, &out); err != nil {
 		return "", nil, err
 	}
-	fmt.Fprintf(&out, "\n# Message\n%s\n", turn.Text)
+	out.WriteString("\n# Memory\n")
+	out.WriteString(memory)
+	out.WriteString("\n# Turn\n")
+	folders := "없음"
+	if len(chat.Folders) > 0 {
+		folders = strings.Join(chat.Folders, ", ")
+	}
+	writeDesignTurn(&out, e.deps.Clock.Now(), name, chat.Mode, folders, spec.Assistant.MemoryDir, e.deps.ProjectPath, turn.Text, e.designBase(ctx))
 	rest := utf8.RuneCountInString(out.String() + designAttachments(files, nil, true) + designFinish)
-	included := designIncluded(files, designTextBudget(window, rest), max(0, window*27/25-rest))
+	included := designIncluded(files, designTextBudget(spec.ContextTokens, rest), max(0, spec.ContextTokens*27/25-rest))
 	out.WriteString(designAttachments(files, included, false))
 	out.WriteString(designFinish)
 	var images []codex.Image
@@ -60,6 +74,55 @@ func (e *Engine) designPacket(ctx context.Context, turn store.DesignTurn, window
 		}
 	}
 	return out.String(), images, nil
+}
+
+func designMemory(dir string) (string, error) {
+	data, err := os.ReadFile(filepath.Join(dir, "MEMORY.md"))
+	if err != nil && !os.IsNotExist(err) {
+		return "", err
+	}
+	text := []rune(string(data))
+	return string(text[:min(designMemoryChars, len(text))]), nil
+}
+
+func writeDesignTurn(out *strings.Builder, now time.Time, name, mode, folders, memory, project, text, base string) {
+	fmt.Fprintf(out, "이름: %s\n지금: %s\n모드: %s\n지정 폴더: %s\n메모리 폴더: %s\n프로젝트 경로: %s\n## Base: %s\n\n## Message\n%s\n", name, now.Format(time.RFC3339), mode, folders, memory, project, base, text)
+}
+
+// designBase reports the checkout head and its uncommitted change count. A read
+// failure is written into the packet and never blocks the turn.
+func (e *Engine) designBase(ctx context.Context) string {
+	head, err := e.deps.Git.WorktreeHead(ctx, e.deps.ProjectPath)
+	if err != nil {
+		return fmt.Sprintf("확인 실패 (%v)", err)
+	}
+	status, err := e.deps.Git.Local(ctx, e.deps.ProjectPath, "status", "--porcelain")
+	if err != nil {
+		return fmt.Sprintf("확인 실패 (%v)", err)
+	}
+	count := 0
+	for _, line := range strings.Split(status, "\n") {
+		if strings.TrimSpace(line) != "" {
+			count++
+		}
+	}
+	return fmt.Sprintf("%.12s, 미커밋 변경 %d건", head, count)
+}
+
+func designDrafts(drafts []store.DesignDraft) string {
+	var out strings.Builder
+	written := 0
+	for _, draft := range drafts {
+		if draft.GoalID != "" {
+			continue
+		}
+		fmt.Fprintf(&out, "## %s revision %d\n%s\n", draft.ID, draft.Revision, draft.Body)
+		written++
+	}
+	if written == 0 {
+		return "아직 없음\n"
+	}
+	return out.String()
 }
 
 func designHistoryFiles(files []store.DesignAttachment, history []store.DesignTurn, current int64) []store.DesignAttachment {
@@ -100,13 +163,6 @@ func designConversationBlock(turn store.DesignTurn) string {
 		answer += "\n\n결정 카드: " + string(turn.Decision)
 	}
 	return fmt.Sprintf("## %s %s\n%s%s\n\n## %s %s\n%s\n\n", requestTitle, turn.CreatedAt.Format(time.RFC3339), turn.Text, attached, answerTitle, at.Format(time.RFC3339), answer)
-}
-
-func designDraft(chat store.DesignChat) string {
-	if len(chat.Draft) == 0 {
-		return "아직 없음\n"
-	}
-	return fmt.Sprintf("revision %d\n%s\n", chat.Revision, chat.Draft)
 }
 
 func designTextBudget(window, rest int) int {

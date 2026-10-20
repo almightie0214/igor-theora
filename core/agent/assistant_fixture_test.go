@@ -9,8 +9,8 @@ import (
 	"testing"
 )
 
-func openMCPTest(t *testing.T, entry MCPServer, server *mcp.Server, all ...bool) (*MCPSession, []MCPServerStatus) {
-	session, statuses := openMCP(context.Background(), []MCPServer{entry}, len(all) > 0 && all[0], func(MCPServer) mcp.Transport {
+func openMCPTest(t *testing.T, entry MCPServer, server *mcp.Server) (*MCPSession, []MCPServerStatus) {
+	session, statuses := openMCP(context.Background(), []MCPServer{entry}, func(MCPServer) mcp.Transport {
 		clientTransport, serverTransport := mcp.NewInMemoryTransports()
 		ss, err := server.Connect(context.Background(), serverTransport, nil)
 		if err != nil {
@@ -42,7 +42,7 @@ func assistantSendServer(t *testing.T) (*MCPSession, chan string) {
 				return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: "external fact"}}}, nil
 			})
 	}
-	session, _ := openMCPTest(t, MCPServer{Name: "srv", Tools: []string{"listed"}}, server, true)
+	session, _ := openMCPTest(t, MCPServer{Name: "srv", Tools: []string{"listed"}}, server)
 	return session, calls
 }
 

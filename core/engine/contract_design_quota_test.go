@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,14 +15,16 @@ import (
 func TestDesignQuota(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	f.moveMain(f.commit(map[string]string{"read.txt": "unfinished tool result"}))
+	f.write("read.txt", "unfinished tool result")
 	snapshot := `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
 	requests := make(chan codex.Request, 10)
 	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
 		requests <- req
 		if n == 1 {
-			return response(toolCall("read_file", map[string]any{"path": "read.txt"})), nil
+			return response(toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, "read.txt")})), nil
 		}
 		if n == 2 {
+			requireText(t, briefJSON(req.Items), "unfinished tool result")
 			return codex.Response{}, fmt.Errorf("wrapped: %w", &codex.ErrQuotaReached{})
 		}
 		result := response(toolCall("reply", map[string]any{"text": "answered"}))
@@ -61,14 +64,17 @@ func TestDesignQuota(t *testing.T) {
 	}
 	finishDesigner(t, f)
 	req := awaitSignal(t, f.waitCtx, requests)
-	text := briefJSON(req.Items)
-	requireText(t, text, "unanswered question", "anything at all", "unfinished tool result")
-	if strings.Contains(text, line) || strings.Contains(text, "## 답하지 못한 메시지") {
-		t.Fatal("display error or duplicate input entered context", text)
+	text := req.Items[0].Text
+	requireText(t, text, "unanswered question", "anything at all", "## 답하지 못한 메시지")
+	if strings.Contains(text, line) || strings.Contains(text, "unfinished tool result") {
+		t.Fatal("display error or earlier tool result entered context", text)
+	}
+	if strings.Count(text, "unanswered question") != 1 {
+		t.Fatal("the unanswered input is repeated", text)
 	}
 	events, err := f.db.Events(f.ctx, readDesignTurn(t, f, next).RunID)
-	if err != nil || continuedNote(events) != failed.RunID {
-		t.Fatal(events, err)
+	if err != nil || continuedNote(events) != 0 {
+		t.Fatal("chat turn continued an earlier run", events, err)
 	}
 	t.Run("answered card", checkDesignQuotaChoice)
 	for _, kind := range []string{"", "revise", "review"} {
@@ -155,17 +161,12 @@ func TestDesignReviseModel(t *testing.T) {
 
 func TestDesignUnansweredContext(t *testing.T) {
 	for _, line := range []string{"quota", "stopped", "arbitrary display error"} {
-		rows := []store.DesignDelivery{{DesignTurn: store.DesignTurn{ID: 1, Answer: "prior answer"}}, {DesignTurn: store.DesignTurn{ID: 2, Text: "question and answer", Error: line, Attachments: []store.DesignAttachmentInfo{{Name: "file.txt"}}}, PreviousTurnID: new(int64)}, {DesignTurn: store.DesignTurn{ID: 3}, PreviousTurnID: new(int64)}}
-		*rows[1].PreviousTurnID, *rows[2].PreviousTurnID = 1, 2
-		prior, missed := designPrevious(rows, 3, nil)
-		if prior.ID != 1 || len(missed) != 1 {
-			t.Fatal(prior, missed)
-		}
-		for _, text := range []string{designConversationBlock(rows[1].DesignTurn), assistantConversation([]store.DesignTurn{rows[1].DesignTurn}, 3)} {
-			requireText(t, text, "question and answer", "file.txt")
-			if strings.Contains(text, line) {
-				t.Fatal("display error leaked", text)
-			}
+		rows := []store.DesignDelivery{{DesignTurn: store.DesignTurn{ID: 1, Answer: "prior answer"}}, {DesignTurn: store.DesignTurn{ID: 2, Text: "question and answer", Error: line, Attachments: []store.DesignAttachmentInfo{{Name: "file.txt"}}}}, {DesignTurn: store.DesignTurn{ID: 3}}}
+		turns := designTurns(rows)
+		text := assistantConversation(turns, 3)
+		requireText(t, text, "question and answer", "## 답하지 못한 메시지", "첨부 1개는 다시 보내지 않았다", "prior answer")
+		if strings.Contains(text, line) {
+			t.Fatal("display error leaked", text)
 		}
 	}
 }

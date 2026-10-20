@@ -532,7 +532,7 @@ func checkAssistantMCPAll(t *testing.T) {
 		})
 	}
 	entry := MCPServer{Name: "srv", Token: "secret\"value", Tools: []string{"listed", "falsehint", "destructive"}}
-	s, states := openMCPTest(t, entry, server, true)
+	s, states := openMCPTest(t, entry, server)
 	if len(s.Tools()) != 5 || states[0].Tools != 5 {
 		t.Fatal(states, s.Tools())
 	}
@@ -540,10 +540,6 @@ func checkAssistantMCPAll(t *testing.T) {
 		if s.ReadOnly("mcp__srv__"+name) != (name == "read" || name == "listed") {
 			t.Fatal("read declaration", name)
 		}
-	}
-	filtered, _ := openMCPTest(t, entry, server)
-	if tools := filtered.Tools(); len(tools) != 1 || tools[0].Name != "mcp__srv__listed" {
-		t.Fatal("design exposure changed", tools)
 	}
 	checkAssistantMCPSends(t, s, entry, calls)
 }
@@ -702,7 +698,7 @@ func newAssistantLoop(t *testing.T, folder string) *loop {
 	if err := prepareAssistant(a); err != nil {
 		t.Fatal(err)
 	}
-	return &loop{spec: Spec{Role: "assistant", Assistant: a, DetectThreshold: .8}}
+	return &loop{spec: Spec{Role: "designer", Assistant: a, DetectThreshold: .8}}
 }
 
 func assistantContents(t *testing.T, path, want string) {

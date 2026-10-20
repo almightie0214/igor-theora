@@ -35,8 +35,9 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignerReply — 설계 답변은 유효한 결정 카드·초안 행동·등록 제안만 내고 사용자 선택이나 카드 답을 등록 권한으로 오해하지 않는다. — DESIGN §12·§20.5
 - DesignStream — 설계 응답 preview는 유효한 답변 텍스트와 생각 요약만 제한 크기로 전달하고 실패한 HTTP 시도의 조각을 다음 시도에 남기지 않는다. — DESIGN §7.2·§20.8·§8.2
 - DesignSteer — 설계 중 steer를 관측하면 실행 중 호출의 결과까지만 남기고 나머지 배치를 실행·재전송하지 않는다. — DESIGN §20.7
+- ChatTurn — 대화의 파일 변경·승인 명령·초안 저장·답은 한 designer run에서 함께 실행되고 파일 변경은 되돌릴 수 있다. — DESIGN §7.3·§12.10
 - AssistantPolicy — PC 비서의 파일·실행·MCP·메모리 행동은 정책상 승인과 되돌림 경계를 지키고, 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단하며, 주입 의심 결과는 이스케이프한 자료로 전달하고 비밀을 메모리에 넣지 않는다. — DESIGN §12
-- MCPSession — MCP는 허용된 연결·tool만 노출하고 전송·표시 오류에서 자격을 감추며 세션 출력을 제한하고, 설계 대화는 읽기 도구만 쓰며 주입 의심 결과는 이스케이프한 자료로 전달한다. — DESIGN §7.3·§12
+- MCPSession — MCP는 허용된 연결의 전체 tool을 노출하되 읽기 선언은 실행 정책을 분류하고 전송·표시 오류에서 자격을 감추며 세션 출력을 제한하고 주입 의심 결과는 이스케이프한 자료로 전달한다. — DESIGN §7.3·§12
 - ToolOutputValidUTF8 — 모든 tool 결과는 자르기 전에 잘못된 바이트 열을 U+FFFD 하나로 바꿔 대화와 event에 같은 유효한 UTF-8을 남기고 요청 JSON 왕복을 통과하며, 유효한 출력·64 KiB 상한·run의 exit 꼬리·read_output의 끝까지 페이지 읽기와 원본 출력 파일은 유지한다. — DESIGN §7.3·§7.4
 
 ## core/briefer
@@ -78,8 +79,8 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## core/engine
 
 - DesignInputSnapshot — 설계 입력은 유효한 모델 snapshot 없이 provider를 호출하지 않고 선택 모델과 인증 대기를 snapshot에 묶으며 설계 대화 계약은 유지한다. — DESIGN §8.6·§20.2
-- DesignQuota — 사용량 한도는 입력 종류와 무관하게 입력을 종료하고 다음 요청은 실패 run의 입력과 도구 결과를 중복 없이 잇는다. — DESIGN §20.3·§20.4
-- DesignQuotaContinue — provider 장애로 끝난 설계 run의 기록을 다음 입력이 잇고 첫 요청 실패의 측정값은 앞 답에서 가져오며, 대화 원인 실패는 못 답한 메시지로 모으고 한도 오류에는 가장 이른 미래의 소진 창 리셋 시각만 표시한다. — DESIGN §20.3·§20.4
+- DesignQuota — 사용량 한도는 입력 종류와 무관하게 입력을 종료하고 다음 요청은 답하지 못한 입력을 보존하되 이전 도구 결과와 표시 오류를 잇지 않는다. — DESIGN §20.3·§20.4
+- DesignQuotaContinue — provider 장애나 대화 원인 실패 뒤 새 packet은 못 답한 입력만 보존하며 이전 run의 도구 결과를 잇지 않고, 한도 오류에는 가장 이른 미래의 소진 창 리셋 시각만 표시한다. — DESIGN §20.3·§20.4
 - DesignReviseModel — 모델 없는 방의 자동 revise도 reviewer 첫 항목을 대체 없이 snapshot하고 방 선택과 함께 기록하며 창은 보일 모델의 저장 능력만 참조한다. — DESIGN §20.2·§20.6
 - AssistantQuotaTelegram — Telegram 비서 입력의 사용량 부족은 재실행 없이 표시하고 다음 요청은 오류 없이 앞 글을 읽는다. — DESIGN §12.10·§20.3
 - DesignUnansweredContext — 답 없는 오류 입력은 문구와 무관하게 사용자 글·첨부만 모델 문맥에 들어간다. — DESIGN §20.4·§12.10
@@ -113,7 +114,10 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - DesignConversation — 채팅별 설계 대화는 표시 전용 안내를 모델 문맥에서 빼고 모델·첨부·초안·대기 입력을 분리해 이어 가며 중단·재기동·늦은 답이 다른 채팅이나 최신 판본을 덮지 않는다. — DESIGN §12·§20
 - DesignRegistration — 명시한 설계 판본의 리뷰 PASS만 그 판본을 등록하고 지적·steer·중단·중복 요청은 미확정 등록을 실행하지 않는다. — DESIGN §12·§20.6
 - DesignPreview — 설계 stream은 해당 채팅·run·HTTP 시도의 유효 preview와 진행만 게시하고 취소·오류 뒤 조각을 확정 답으로 남기지 않는다. — DESIGN §20.8·§8.2
-- AssistantTurn — 개인 비서의 대화·승인·tool 실행·되돌림은 해당 turn에 귀속되고 재기동이나 중복 입력이 외부 행동을 다시 실행하지 않으며, 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12
+- AssistantTurn — 일반 대화의 PC 도구·초안·답·승인·되돌림은 같은 turn에 귀속되고 run 연결 일반 입력은 재실행하지 않으며 외부 노출·규칙 없는 행동은 사용자 글과 행동만 보는 판정으로 실행·차단한다. — DESIGN §12·§20
+- ChatTurn — review 턴은 재시작 뒤 새 review run으로 실행하고 답을 저장한다. — DESIGN §20
+- ChatPacket — 모든 대화 packet은 지정 순서와 대화 범위·checkout Base를 담고 이전 도구 결과·notice·등록 초안을 제외하며 Base 조회 실패는 표시만 하고 대화를 막지 않는다. — DESIGN §20.4
+- DesignNoWorktree — 일반 설계 대화는 designer worktree 없이 실행한다. — DESIGN §20.3
 - LessonSelection — prepare는 현재 작업·최신 유효 지적에 적용되는 교훈을 선택해 attempt 동안 고정하고 판정 불가 때 정해진 fail-open 자료로 진행한다. — DESIGN §12.7
 - RelevantFiles — 새 대화에는 직접 대상·이름 신호에 따른 파일 선언만 추천하고 미추천·실패·실제 사용을 구별해 기록하며 추천을 코드 사실로 간주하지 않는다. — DESIGN §12.9
 - JudgeAdmission — 판정은 월 상한·현재 토글·키별 인증 멈춤을 따르고 꺼짐·키 없음·실패가 Task 진행을 막지 않는다. — DESIGN §12.9
@@ -303,7 +307,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 | core/engine | Abort, Absent, Capture, Conflict, Deferred, Merge, Merged, Missing, Main, Local, Gate | 충돌·최종 tree 검사·게시·정리의 변형이므로 ConflictRound·HeadSynchronization·MergeGate·TaskMerge·GateDefinition·GateFeedback·LocalMain으로 통합한다. |
 | core/engine | Budget, Candidate, Line, Packet, Submit, Unmeasured | 예산·범위·판정 자료의 분기이므로 BudgetGrant·CodeBudget·SubmitScope·DesignConversation으로 통합한다. |
 | core/engine | Maestro, Approved, Brief, Goal, Card, Curate, Curator, Digest, Declaration, Jev, Judge, Lesson, Lessons, Relevant, Retro | 각 내부 역할·선택 자료의 세부 분기이므로 Maestro·ApprovedRun·BriefRun·GoalReview·CuratorDigest·LessonSelection·RelevantFiles·JudgeAdmission·RetroCards로 통합한다. |
-| core/engine | Design, Designer, Designers, Assistant | 채팅·등록·stream·비서의 race와 입력 변형이므로 DesignConversation·DesignRegistration·DesignPreview·AssistantTurn으로 통합한다. |
+| core/engine | Design, Designer, Designers, Assistant | 채팅·등록·stream·비서의 race와 입력 변형이므로 DesignConversation·DesignRegistration·DesignPreview·AssistantTurn·ChatTurn으로 통합한다. |
 | core/engine | Background, Binary, Bind, Build, Engine, Rebuild, Reload, Run, Settings, Wake | job·바이너리·wake·상태·설정 경계의 사례이므로 Rebuild·EventWake·EngineState·SettingsReload·ExecutionControl로 통합한다. |
 | core/engine | E2E | E2E는 비용·실행 방식이지 약속이 아니므로 이름에서 떼고 TaskAttempt·TaskMerge·MergeGate·Restart·ProviderContinuation·GoalReview 등 해당 동작 계약으로 통합한다. |
 | core/gate | Affected, Budget, Cancel, Environment, Exit, Gate, Inherited, Invalid, Is, Label, Output, Run, Stops, Successful, Timeout | 명령·영향 범위·환경·출력·process 종료의 입력 변형이므로 GateCommands·GateAffected·GateProcess·GateOutput·GateEnvironment로 통합한다. |

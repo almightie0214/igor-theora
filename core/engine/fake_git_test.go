@@ -392,41 +392,66 @@ func (g *fakeGitBound) Dirty(ctx context.Context, path string) (bool, error) {
 func (g *fakeGitBound) Local(ctx context.Context, path string, args ...string) (string, error) {
 	err := g.begin(ctx, "Local", path, args)
 	defer g.state.mu.Unlock()
-	if len(args) == 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && slices.Equal(args[4:], []string{"--", "theora.budget.json"}) {
-		if err != nil {
-			return "", err
-		}
-		return g.localBudgetDiff(path, args[3])
-	}
-	if len(args) != 3 {
-		return "", fmt.Errorf("unsupported Local argv %v", args)
-	}
-	checkout := args[0] == "checkout" && args[1] == "--detach"
-	pending := slices.Equal(args, []string{"rev-parse", "--verify", "MERGE_HEAD"})
-	if !checkout && !pending {
-		return "", fmt.Errorf("unsupported Local argv %v", args)
-	}
 	if err != nil {
 		return "", err
 	}
+	switch {
+	case len(args) == 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && slices.Equal(args[4:], []string{"--", "theora.budget.json"}):
+		return g.localBudgetDiff(path, args[3])
+	case len(args) == 3 && slices.Equal(args[:2], []string{"checkout", "--detach"}):
+		return g.localCheckout(path, args[2])
+	case slices.Equal(args, []string{"status", "--porcelain"}):
+		return g.localStatus(path)
+	case slices.Equal(args, []string{"rev-parse", "--verify", "MERGE_HEAD"}):
+		return g.localPending(path)
+	}
+	return "", fmt.Errorf("unsupported Local argv %v", args)
+}
+
+// localStatus reports one line per uncommitted change, like git status --porcelain.
+func (g *fakeGitBound) localStatus(path string) (string, error) {
 	w, err := g.state.tree(path)
 	if err != nil {
 		return "", err
 	}
-	if pending {
-		if w.pending {
-			return w.target, nil
-		}
+	files, err := fakeReadTree(path)
+	if err != nil {
+		return "", err
+	}
+	var lines []string
+	for _, name := range fakeChanges(g.state.commits[w.head].files, files) {
+		lines = append(lines, " M "+name)
+	}
+	if len(lines) == 0 {
+		return "", nil
+	}
+	return strings.Join(lines, "\n") + "\n", nil
+}
+
+func (g *fakeGitBound) localPending(path string) (string, error) {
+	w, err := g.state.tree(path)
+	if err != nil {
+		return "", err
+	}
+	if !w.pending {
 		return "", errors.New("no MERGE_HEAD")
 	}
-	c, ok := g.state.commits[args[2]]
+	return w.target, nil
+}
+
+func (g *fakeGitBound) localCheckout(path, id string) (string, error) {
+	w, err := g.state.tree(path)
+	if err != nil {
+		return "", err
+	}
+	c, ok := g.state.commits[id]
 	if !ok {
 		return "", errors.New("unknown checkout commit")
 	}
 	if err := fakeWriteTree(path, c.files); err != nil {
 		return "", err
 	}
-	w.branch, w.head = "", args[2]
+	w.branch, w.head = "", id
 	g.state.worktrees[path] = w
 	return "", nil
 }

@@ -171,6 +171,9 @@ type Deps struct {
 	StateChanged func()
 	// AfterWake observes Wake calls; it does not participate in scheduling.
 	AfterWake func()
+	// openMCP replaces the configured MCP connection in tests; production reads
+	// mcp.json. It is unexported so no production caller can open a fake session.
+	openMCP func(context.Context) (*agent.MCPSession, error)
 }
 
 type taskKey struct{ goal, task string }

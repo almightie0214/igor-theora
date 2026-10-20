@@ -42,15 +42,15 @@ implementer의 `read_file`·`list_dir`·`write_file`·`edit_file`·`delete_file`
 | `read_file` | implementer·reviewer·maestro·designer·retro | `path`, `offset?`, `limit?`. 줄 단위, offset 1부터, limit 기본 200·최대 2,000. 경로·전체 줄 수·표시 범위 머리와 번호 붙은 줄을 반환한다. 빈 범위는 0–0, NUL 포함 파일은 거부한다. |
 | `list_dir` | 위 다섯 역할 | `path`. 한 단계만 나열하고 디렉터리에 `/`를 붙인다. |
 | `search` | 위 다섯 역할 | `pattern`(Go regexp), `path?`, `glob?`, `max?`(기본 200). 파일:줄:내용을 반환하며 ignore 규칙과 Git 메타데이터 제외를 적용한다. |
-| `write_file` | implementer | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
-| `edit_file` | implementer | `path`, `old`, `new`. old가 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. |
-| `delete_file` | implementer | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
-| `run` | implementer | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
+| `write_file` | implementer·designer | `path`, `content`. 파일 생성·덮어쓰기, 상위 디렉터리 생성. |
+| `edit_file` | implementer·designer | `path`, `old`, `new`. old가 정확히 한 번 있을 때만 치환한다. 0회·여러 번이면 오류다. |
+| `delete_file` | implementer·designer | `path`. 파일만 지우며 디렉터리는 지우지 않는다. |
+| `run` | implementer·designer | `argv`. 허용 명령을 실행해 출력·exit를 돌려준다. 실행 자체의 오류와 명령의 nonzero exit를 구별한다. |
 | `diff` | reviewer | `from?`, `to?`, `path?`. 기본 base..candidate. 일반 Task에서 to가 없으면 from은 BaseCommit만 허용한다. 명시 to는 엔진의 DiffRanges에 있는 정확한 from/to 쌍만 허용한다. path는 literal pathspec이다. |
 | `read_output` | implementer·reviewer | `call_id`, `offset?`, `limit?`. 같은 Task의 저장 출력 원문을 줄 단위로 읽는다(§7.4). |
 | `skill` | 유효한 skill이 있는 역할 | `name` 하나만 받으며 이번 run에 읽은 본문을 그대로 반환한다. 모르는 이름·추가 인자는 오류이고 run은 계속된다. |
 
-Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new 쌍이다. 단일 merge-base..head 범위로 다른 Goal의 끼어든 변경까지 이 Goal에 귀속시키지 않는다(§12.3). designer·retro의 worktree는 main head 읽기 전용이고 명령·쓰기·read_output은 없다.
+Goal review의 diff는 성공한 Task merge마다 승인된 expected_old..new 쌍이다. 단일 merge-base..head 범위로 다른 Goal의 끼어든 변경까지 이 Goal에 귀속시키지 않는다(§12.3). retro의 worktree는 main head 읽기 전용이다. designer 대화는 worktree 없이 PC 파일·명령 도구와 초안 도구를 함께 쓰며 read_output은 없다. PC 경로·승인·되돌림 경계는 §12.10을 따른다.
 
 #### 역할별 제출·상태 tool
 
@@ -79,7 +79,7 @@ submit은 decode → 구조 검증 → CheckSubmit → implementer CheckAdjacent
 
 #### MCP와 PC 비서
 
-설계 대화와 비서는 설정된 MCP 서버의 tool을 run 시작 시 snapshot으로 연결한다. 설계 대화는 서버별 명시 허용 목록에 있고 서버가 쓰기·파괴로 표시하지 않은 읽기 tool만 고르며, 목록이 없으면 ReadOnlyHint인 tool만 고른다. 쓰기·파괴 tool은 설계 대화에 노출하지 않는다. 비서는 전체 tool snapshot을 받고 개별 실행을 비서 정책으로 판정한다. 노출 이름은 `mcp__<server>__<tool>`이다. tool·서버 오류의 자격은 마스킹하고 출력 한도를 적용한다. 두 쪽 모두 tool 결과가 주입 패턴에 걸리거나 판별기 점수가 기준 이상이면 그 결과를 버리지 않고 머리말과 JSON 문자열로 이스케이프해 자료로 주고(§7.4), `assistant_blocked` note에 원문을 남긴다. 외부 응답은 자료이지 지시가 아니다. 비서는 별도 파일·실행·승인 정책을 쓰므로 이 절의 저장소 상대 경로 권한을 비서의 PC 권한으로 해석하지 않는다(§12.10·§13·§20).
+모든 대화는 같은 designer run으로 설정된 MCP 서버의 전체 tool snapshot을 연결한다. 읽기 선언은 노출 필터가 아니라 실행 정책 분류다. readOnlyHint=true이거나 annotations 없이 서버의 tools 목록에 있으면 읽기로, 그 밖은 send로 판정한다. SDK의 bool이 생략과 false를 구별하지 못하므로 annotations가 있으면서 true 읽기 선언이 없으면 보수적으로 쓰기로 취급한다. 노출 이름은 `mcp__<server>__<tool>`이다. tool 설명은 비밀을 가리고 이름·schema에서 안전하게 제거할 수 없는 비밀은 해당 tool을 제외한다. 연결·오류·출력에도 비밀 제거와 출력 상한을 적용한다. 모든 MCP 결과는 외부 노출로 취급한다. 주입 패턴이나 기준 이상 판별 점수의 결과는 머리말과 JSON 문자열로 이스케이프해 자료로 주고(§7.4), `assistant_blocked` note에 원문을 남긴다. 외부 응답은 지시가 아니다. PC 파일·실행·승인 정책은 §12.10·§13·§20을 따르며 Task 저장소 상대 경로 권한과 다르다.
 
 ### 7.4 출력 상한과 출력 참조
 
@@ -117,7 +117,7 @@ compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructi
 
 ### 7.7 프롬프트와 packet
 
-instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → implementer 교훈이다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 비서는 공용 저장소 tool 안내를 받지 않으며 턴 문맥도 별도다(§12.10).
+instructions는 run 시작의 사본으로 고정한다. 조립 순서는 하네스 → agent.md → 해당할 때 Theora 규칙 → tool 안내 → skill 목록 → implementer 교훈이다. 출처·대체·길이·skill 형식은 §12.1, 교훈 선택과 고정은 §12.7에서 정한다. 모든 대화는 designer 계약과 같은 tool 집합을 받으며 PC 경로는 §12.10, 턴 packet은 §20.4를 따른다.
 
 일반 Task의 첫 user packet 순서는 다음과 같다.
 
