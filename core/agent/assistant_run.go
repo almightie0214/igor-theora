@@ -182,17 +182,6 @@ func assistantShortError(err error) string {
 	return text
 }
 
-func (l *loop) executeAssistantOrChat(ctx, parent context.Context, call codex.Item) (bool, error) {
-	if l.spec.Role != "assistant" {
-		return l.executeChatCall(ctx, parent, call)
-	}
-	done, err := l.executeCall(ctx, parent, call)
-	if done || err != nil {
-		return done, err
-	}
-	return l.chatBoundary(ctx)
-}
-
 func (l *loop) assistantRun(ctx context.Context, args toolArguments, id string) (string, error) {
 	if len(args.Argv) == 0 || args.Argv[0] == "" {
 		return "", errors.New("argv must be nonempty")

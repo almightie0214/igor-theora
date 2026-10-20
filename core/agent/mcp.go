@@ -48,11 +48,11 @@ type MCPSession struct {
 	secrets     []string
 }
 
-func OpenMCP(ctx context.Context, servers []MCPServer, all bool) (*MCPSession, []MCPServerStatus) {
-	return openMCP(ctx, servers, all, mcpTransport)
+func OpenMCP(ctx context.Context, servers []MCPServer) (*MCPSession, []MCPServerStatus) {
+	return openMCP(ctx, servers, mcpTransport)
 }
 
-func openMCP(ctx context.Context, servers []MCPServer, all bool, transport func(MCPServer) mcp.Transport) (*MCPSession, []MCPServerStatus) {
+func openMCP(ctx context.Context, servers []MCPServer, transport func(MCPServer) mcp.Transport) (*MCPSession, []MCPServerStatus) {
 	s := &MCPSession{tools: map[string]mcpTool{}}
 	servers = slices.Clone(servers)
 	sort.Slice(servers, func(i, j int) bool { return servers[i].Name < servers[j].Name })
@@ -65,7 +65,7 @@ func openMCP(ctx context.Context, servers []MCPServer, all bool, transport func(
 	sort.Slice(s.secrets, func(i, j int) bool { return len(s.secrets[i]) > len(s.secrets[j]) })
 	var statuses []MCPServerStatus
 	for _, server := range servers {
-		status := s.connect(ctx, server, transport(server), all)
+		status := s.connect(ctx, server, transport(server))
 		status.Error = s.redact(status.Error)
 		statuses = append(statuses, status)
 	}
@@ -95,7 +95,7 @@ func (b mcpBearer) RoundTrip(req *http.Request) (*http.Response, error) {
 	return http.DefaultTransport.RoundTrip(req)
 }
 
-func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mcp.Transport, all bool) MCPServerStatus {
+func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mcp.Transport) MCPServerStatus {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	status := MCPServerStatus{Name: server.Name, State: "error"}
@@ -111,13 +111,9 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 			status.Error = errors.Join(err, cs.Close()).Error()
 			return status
 		}
-		// The design chat sees only tools that are both listed and read-only.
-		if !all && !mcpDesignTool(server, tool) {
-			continue
-		}
 		// mcpToolEntry builds one exposed tool. An omitted tool still connects the
 		// session; it just carries a status error like the checks below.
-		entry, reason := s.mcpToolEntry(server, cs, tool, all)
+		entry, reason := s.mcpToolEntry(server, cs, tool)
 		if reason != "" {
 			status.Error = reason
 			continue
@@ -132,34 +128,24 @@ func (s *MCPSession) connect(ctx context.Context, server MCPServer, transport mc
 	return status
 }
 
-// mcpDesignTool reports whether the design chat may expose this tool: it is
-// listed (or read-only hinted when no list exists) and not write/destructive.
-func mcpDesignTool(server MCPServer, tool *mcp.Tool) bool {
-	listed := slices.Contains(server.Tools, tool.Name)
-	if len(server.Tools) == 0 {
-		listed = tool.Annotations != nil && tool.Annotations.ReadOnlyHint
-	}
-	return listed && mcpReadOnly(server, tool)
-}
-
 // mcpToolEntry prepares one exposed tool. A nonempty reason means the tool is
 // omitted because its exposed name or metadata failed a check.
-func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool *mcp.Tool, all bool) (mcpTool, string) {
+func (s *MCPSession) mcpToolEntry(server MCPServer, cs *mcp.ClientSession, tool *mcp.Tool) (mcpTool, string) {
 	name := "mcp__" + server.Name + "__" + tool.Name
 	if len(name) > 64 || !regexp.MustCompile(`^[a-zA-Z0-9_-]+$`).MatchString(name) {
 		return mcpTool{}, "omitted MCP tool with invalid or overlong exposed name"
 	}
 	schema, err := json.Marshal(tool.InputSchema)
-	reasonAdded := false
-	if all {
-		schema, reasonAdded = mcpReason(schema)
+	if err != nil {
+		return mcpTool{}, "omitted MCP tool with sensitive metadata"
 	}
+	schema, reasonAdded := mcpReason(schema)
 	var metadata any
 	description := s.redact(tool.Description)
 	// Conservatively omit schemas containing credentials rather than changing
 	// keys, constraints or references. Inspect decoded strings too so JSON
 	// escaping cannot hide a credential. Keep safe schemas unchanged.
-	if err != nil || json.Unmarshal(schema, &metadata) != nil || s.mcpMetadataSecret([]any{name, description, string(schema), metadata}) {
+	if json.Unmarshal(schema, &metadata) != nil || s.mcpMetadataSecret([]any{name, description, string(schema), metadata}) {
 		return mcpTool{}, "omitted MCP tool with sensitive metadata"
 	}
 	return mcpTool{spec: codex.ToolSpec{Name: name, Description: description, Parameters: schema}, name: tool.Name, session: cs, readOnly: mcpReadOnly(server, tool), reasonAdded: reasonAdded}, ""

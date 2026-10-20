@@ -78,7 +78,7 @@ wake 포트 점유는 같은 바이너리 재시도나 Maestro가 풀 수 없으
 
 Tick 첫머리는 수동 Reload 요청을 한 번 소비하여 upstream fetch(로컬 모드는 따라잡기)를 한 뒤 설정을 다시 읽는다. fetch 실패는 WARN `engine reload fetch failed`이며 나머지 확인은 계속한다. 이 두 동작은 tick mutex를 잡기 전이다. 설정·catalog 조회 동안 Actions가 같은 mutex를 기다리지 않게 하되 tick 자체의 완료 수집·admission은 조회 뒤 진행한다 (`core/engine/scheduler.go`).
 
-`cmd/theora/settings_reload.go`는 파일을 한 번 읽고 그 바이트의 sha256으로 마지막 버전을 비교한다. 첫 tick은 시작과 같은 파일도 검증한다. Parse 성공 뒤 버린 모르는 키 경로마다 WARN `config unknown key`(path)를 남기며, 같은 파일의 경고는 한 번이다(§11.1). 같은 hash면 아무것도 하지 않고, 다르면 parse 전에 hash를 기억하므로 같은 잘못된 파일의 오류는 한 번만 낸다. 읽기 실패는 hash를 바꾸지 않아 다음 wake 때 다시 읽는다. 역할 해석은 시작과 같은 catalog/context 계산을 쓰되 시작의 client 가용성 검사는 다시 하지 않는다. 설계·비서 실행 모델은 입력 snapshot만 쓴다.
+`cmd/theora/settings_reload.go`는 파일을 한 번 읽고 그 바이트의 sha256으로 마지막 버전을 비교한다. 첫 tick은 시작과 같은 파일도 검증한다. Parse 성공 뒤 버린 모르는 키 경로마다 WARN `config unknown key`(path)를 남기며, 같은 파일의 경고는 한 번이다(§11.1). 같은 hash면 아무것도 하지 않고, 다르면 parse 전에 hash를 기억하므로 같은 잘못된 파일의 오류는 한 번만 낸다. 읽기 실패는 hash를 바꾸지 않아 다음 wake 때 다시 읽는다. 역할 해석은 시작과 같은 catalog/context 계산을 쓰되 시작의 client 가용성 검사는 다시 하지 않는다. 대화 실행 모델은 입력 snapshot만 쓴다. 모든 대화는 designer 경로 하나를 쓰고 PC 행동을 할 수 있으므로 run이 연결된 미완료 일반 턴은 재시작 뒤 다시 실행하지 않고 중단 오류로 닫는다. 외부 행동이 없는 review 턴은 다시 실행하고 run 연결 전 입력은 그대로 처리한다. 대화는 worktree를 만들지 않지만 활성 설계 job 집계와 교체 대기는 유지한다(§20.3).
 
 적용 단위는 `Settings{Roles, Retro, Limits, RunAllow}`이며 Limits에는 `tools.run_timeout`도 들어간다. 빈 Briefer는 Maestro로 채우고 설정 검증 뒤 mutex 아래 slice를 통째 바꾼다. 오류면 WARN `settings reload rejected`로 현재 값을 유지하며 종료 중 취소 오류는 로그를 남기지 않는다. 바뀐 묶음만 INFO `settings reloaded`의 roles·limits·run_allow·retro 목록에 남긴다. project·judge가 시작 값과 다르면 WARN `settings change needs restart`(key)이며 그 값은 바꾸지 않고 다른 묶음을 적용한다. 키별 적용 시점은 §11이다 (`core/engine/settings.go`).
 

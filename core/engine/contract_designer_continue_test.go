@@ -4,13 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
+	"testing"
+
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
-	"strings"
-	"testing"
 )
 
+// Every chat turn builds one fresh packet: earlier turns' user words and answers
+// only, never an earlier run's tool calls or results.
 func caseDesignerContinuesTurn(t *testing.T) {
 	t.Parallel()
 	f := newDesignFixture(t, nil)
@@ -27,10 +30,6 @@ func caseDesignerContinuesTurn(t *testing.T) {
 			r = response(toolCall("save_draft", map[string]any{"design": "current draft 原文", "goal": draftGoal("draft")}))
 		}
 		r.Provider, r.Model = req.Provider, req.Model
-		if n == 2 {
-
-			r.Usage = codex.Usage{Input: designTurnTokens + 100, Output: 3}
-		}
 		return r, nil
 	})
 	f.tick()
@@ -41,38 +40,45 @@ func caseDesignerContinuesTurn(t *testing.T) {
 		t.Fatal("notice storage", first)
 	}
 	last := awaitSignal(t, f.waitCtx, requests)
-	chat, _, err := f.db.DesignChat(f.ctx, first.ChatID)
-	designOK(t, err)
 	second := queueDesign(t, f, first.ChatID, "continue 原文")
 	f.tick()
 	finishDesigner(t, f)
 	next := awaitSignal(t, f.waitCtx, requests)
-	if len(next.Items) <= len(last.Items) || briefJSON(next.Items[:len(last.Items)]) != briefJSON(last.Items) || next.CacheKey != last.CacheKey {
-		t.Fatalf("continuation lost request prefix or cache key: lengths %d/%d, keys %q/%q, logs=%s", len(next.Items), len(last.Items), next.CacheKey, last.CacheKey, f.log.String())
+	if len(next.Items) != 1 || next.CacheKey != last.CacheKey {
+		t.Fatalf("chat packet is one item with the chat cache key: %d %q %q", len(next.Items), next.CacheKey, last.CacheKey)
 	}
-	if next.Items[len(last.Items)].Name != "reply" || next.Items[len(last.Items)+1].Kind != "function_call_output" || next.Items[len(last.Items)+1].CallID != "reply" {
-		t.Fatal("last main response and paired tool result missing")
-	}
-	message := next.Items[len(next.Items)-1]
-	if message.Role != "user" || !strings.HasPrefix(message.Text, "# Turn\n") {
+	message := next.Items[0]
+	if message.Role != "user" || !strings.HasPrefix(message.Text, "# Chat\n") {
 		t.Fatal(message)
 	}
-	requireText(t, message.Text, "## Base\nmain 그대로", "## Draft\nrevision 1\n"+string(chat.Draft), "## Goals", "## Message\ncontinue 原文", "## Finish")
+	requireText(t, message.Text, "# Conversation\n", "current draft 原文", "# Draft\n## draft revision 1", "\n# Goals\n", "## Message\ncontinue 原文", "## Base: ", "## Finish")
+	if strings.Contains(message.Text, `"function_call"`) || strings.Contains(message.Text, "function_call_output") || strings.Contains(message.Text, store.DesignSteeredText) {
+		t.Fatal("an earlier tool call, result or notice entered the packet", message.Text)
+	}
 	second = readDesignTurn(t, f, second)
 	if second.Answer != "answer 2" || second.Error != "" {
 		t.Fatal("first noncached input charged to turn budget", second)
 	}
 	checkDesignNoticeContext(t, f, second, steered, first)
-	events, err := f.db.Events(f.ctx, second.RunID)
-	if err != nil || continuedNote(events) != first.RunID {
-		t.Fatal("continued_from missing", err)
-	}
 }
 
 func designOK(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// chatPacket builds the packet one queued turn would receive, using the same
+// chat context the run path assembles. A turn without a model snapshot (a
+// review) borrows the standard one so the packet can be inspected.
+func chatPacket(t *testing.T, f *fixture, turn store.DesignTurn) string {
+	if turn.Model == "" {
+		turn.Model = `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`
+	}
+	a := &attemptState{runID: 1}
+	spec, err := f.e.designSpec(f.ctx, a, turn)
+	designOK(t, err)
+	return spec.Packet
 }
 
 func designSteeredInput(t *testing.T, f *fixture) (store.DesignTurn, store.DesignTurn) {
@@ -95,14 +101,11 @@ func designSteeredInput(t *testing.T, f *fixture) (store.DesignTurn, store.Desig
 }
 
 func checkDesignNoticeContext(t *testing.T, f *fixture, current store.DesignTurn, prior ...store.DesignTurn) {
-	packet, _, err := f.e.designPacket(f.ctx, current, 166667)
-	designOK(t, err)
-	for _, text := range []string{packet, assistantConversation(prior, current.ID)} {
-		for _, turn := range prior {
-			requireText(t, text, turn.Text, turn.Answer)
-			if turn.Notice == "" || strings.Contains(text, turn.Notice) {
-				t.Fatal("notice in context", turn, text)
-			}
+	packet := chatPacket(t, f, current)
+	for _, turn := range prior {
+		requireText(t, packet, turn.Text, turn.Answer)
+		if turn.Notice == "" || strings.Contains(packet, turn.Notice) {
+			t.Fatal("notice in context", turn, packet)
 		}
 	}
 }

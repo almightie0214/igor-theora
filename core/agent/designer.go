@@ -29,22 +29,11 @@ func (l *loop) chatBoundary(ctx context.Context) (bool, error) {
 }
 
 func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bool, error) {
-	var done bool
-	var err error
-	if strings.HasPrefix(call.Name, "mcp__") && l.spec.MCP != nil {
-		err = l.emit(ToolCall, call)
-		if err == nil {
-			out := l.spec.MCP.Call(ctx, call.Name, call.Arguments)
-			if out, err = l.detectToolOutput(ctx, call, out, toolOutputLimit); err == nil {
-				err = l.finishCall(call, out)
-			}
-		}
-	} else {
-		done, err = l.executeCall(ctx, parent, call)
-	}
+	done, err := l.executeCall(ctx, parent, call)
 	if err != nil {
 		return done, err
 	}
+	// A durable steer also ends the run after its terminal call.
 	steered, err := l.chatBoundary(ctx)
 	return done || steered, err
 }

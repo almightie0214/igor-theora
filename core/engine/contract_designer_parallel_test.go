@@ -61,16 +61,33 @@ func checkParallelDesigners(t *testing.T, stop bool) {
 
 func checkParallelDesignStart(t *testing.T, f *fixture, turn store.DesignTurn, run store.Run, round int) {
 	row := readDesignTurn(t, f, turn)
-	wantPath := filepath.Join(f.dir, ".theora", "worktrees", fmt.Sprintf("designer-%d", turn.ChatID))
-	if row.RunID == 0 || row.RunID != run.ID || run.Status != "running" || run.Round != round || run.Worktree != wantPath {
+	if row.RunID == 0 || row.RunID != run.ID || run.Status != "running" || run.Round != round || run.Worktree != "" {
 		t.Fatal(row, run)
 	}
-	if _, err := os.Stat(wantPath); err != nil {
-		t.Fatal(err)
+	if entries, err := designWorktrees(f.dir); err != nil || len(entries) != 0 {
+		t.Fatal("design chat created a worktree", entries, err)
 	}
 	if job := f.e.designers[turn.ChatID]; job == nil || job.runID != row.RunID {
 		t.Fatal("chat job not linked", job, row)
 	}
+}
+
+// designWorktrees lists the chat worktrees the engine must never create.
+func designWorktrees(dir string) ([]string, error) {
+	names, err := os.ReadDir(filepath.Join(dir, ".theora", "worktrees"))
+	if os.IsNotExist(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var found []string
+	for _, name := range names {
+		if strings.HasPrefix(name.Name(), "designer-") {
+			found = append(found, name.Name())
+		}
+	}
+	return found, nil
 }
 
 func checkParallelDesignOutcome(t *testing.T, f *fixture, turns []store.DesignTurn, stop bool) {
@@ -86,8 +103,8 @@ func checkParallelDesignOutcome(t *testing.T, f *fixture, turns []store.DesignTu
 	} else if runs[0].Status != "succeeded" || row.Answer != "대화 A 답" {
 		t.Fatal(row, runs[0])
 	}
-	if _, err := os.Stat(f.e.designTree(turns[1].ChatID)); err != nil {
-		t.Fatal("other chat tree removed", err)
+	if found, err := designWorktrees(f.dir); err != nil || len(found) != 0 {
+		t.Fatal("design chat created a worktree", found, err)
 	}
 	if ids := f.e.waitingRuns(); !slices.Equal(ids, []int64{runs[1].ID}) {
 		t.Fatal("remaining chat missing from rebuild", ids)
@@ -102,10 +119,8 @@ func checkParallelDesignFinished(t *testing.T, f *fixture, turns []store.DesignT
 	if len(f.e.designers) != 0 || f.e.readWorkersActive() || len(f.e.waitingRuns()) != 0 {
 		t.Fatal("finished chat jobs remain")
 	}
-	for _, turn := range turns {
-		if _, err := os.Stat(f.e.designTree(turn.ChatID)); !os.IsNotExist(err) {
-			t.Fatal("chat tree remains", err)
-		}
+	if found, err := designWorktrees(f.dir); err != nil || len(found) != 0 {
+		t.Fatal("chat created a worktree", found, err)
 	}
 }
 

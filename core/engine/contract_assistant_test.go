@@ -35,6 +35,7 @@ func caseAssistantTurn(t *testing.T) {
 		if n == 0 {
 			return response(
 				toolCall("write_file", map[string]any{"path": filepath.Join(f.dir, ".theora", "assistant", "memory", "facts.md"), "content": "saved memory"}),
+				toolCall("save_draft", map[string]any{"design": "chat draft", "goal": draftGoal("chat-draft")}),
 				toolCall("read_file", map[string]any{"path": filepath.Join(f.dir, "outside.txt")})), nil
 		}
 		if req.Observer == nil {
@@ -54,11 +55,16 @@ func caseAssistantTurn(t *testing.T) {
 	f.tick()
 	finishDesigner(t, f)
 	one, two := awaitSignal(t, f.waitCtx, requests), awaitSignal(t, f.waitCtx, requests)
-	requireText(t, one.Instructions, "personal PC assistant", "All paths must be absolute PC paths")
+	requireText(t, one.Instructions, "personal PC assistant", "Use absolute paths for PC file tools", "MEMORY.md")
 	requireText(t, one.Items[0].Text, "# Conversation", "# Memory", "기억: facts.md", "# Turn\n이름: 비서\n", "첫 사용자", "끼어든 사용자")
 	requireText(t, briefJSON(two.Items), "TOOL-OUTPUT-PRIVATE")
 	if row := readDesignTurn(t, f, first); row.Answer != "첫 답" || strings.Contains(one.Items[0].Text, store.DesignSteeredText) {
 		t.Fatal(row)
+	}
+	drafts, err := f.db.DesignDrafts(f.ctx, chat)
+	designOK(t, err)
+	if len(drafts) != 1 || drafts[0].ID != "chat-draft" || !strings.Contains(string(drafts[0].Body), "chat draft") {
+		t.Fatal(drafts)
 	}
 	checkAssistantStream(t, f)
 	checkAssistantUndo(t, f, first.ID)
@@ -82,7 +88,8 @@ func caseAssistantTurn(t *testing.T) {
 }
 
 // assistantMCPFixture serves MCP in-process without changing the production
-// config's HTTPS rules or the process-wide HTTP transport.
+// config's HTTPS rules or the process-wide HTTP transport. The chat opens MCP
+// through the engine's connection seam, exactly as the run path does.
 func assistantMCPFixture(t *testing.T, threshold float64) (*fixture, int64, *assistantMCPPeer) {
 	f, chat := newAssistantFixture(t)
 	peer := &assistantMCPPeer{t: t}
@@ -90,13 +97,15 @@ func assistantMCPFixture(t *testing.T, threshold float64) (*fixture, int64, *ass
 	t.Cleanup(server.Close)
 	peer.url = server.URL
 	f.write(".theora/config/theora.json", assistantReviewConfig(threshold))
+	f.deps.openMCP = peer.open
+	f.e = New(f.deps)
 	return f, chat, peer
 }
 
 // runAssistantInput follows the normal claim, execution and completion writers;
 // only connection creation differs from the scheduler's production path.
-func runAssistantInput(t *testing.T, f *fixture, turn store.DesignTurn, peer *assistantMCPPeer) {
-	a, err := f.e.openDesignTurn(f.ctx, turn, "assistant")
+func runAssistantInput(t *testing.T, f *fixture, turn store.DesignTurn) {
+	a, err := f.e.openDesignTurn(f.ctx, turn)
 	designOK(t, err)
 	deliveries, err := f.db.DesignDeliveries(f.ctx, turn.ChatID)
 	designOK(t, err)
@@ -110,7 +119,7 @@ func runAssistantInput(t *testing.T, f *fixture, turn store.DesignTurn, peer *as
 	if !linked {
 		t.Fatal("assistant input was not claimed")
 	}
-	meta, err := f.e.runAssistantTurn(f.ctx, a, turn, peer.open)
+	meta, err := f.e.runDesignWork(f.ctx, a, turn)
 	designOK(t, err)
 	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, a.result, a.usage))
 	designOK(t, f.e.finishDesignTurn(f.ctx, turn, a.runID, a.result, meta, nil))
@@ -129,8 +138,8 @@ type assistantMCPPeer struct {
 	calls []string
 }
 
-func (p *assistantMCPPeer) open(ctx context.Context, all bool) (*agent.MCPSession, error) {
-	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "srv", URL: p.url, Tools: []string{"web_read", "mail_send"}}}, all)
+func (p *assistantMCPPeer) open(ctx context.Context) (*agent.MCPSession, error) {
+	session, states := agent.OpenMCP(ctx, []agent.MCPServer{{Name: "srv", URL: p.url, Tools: []string{"web_read", "mail_send"}}})
 	if len(states) != 1 || states[0].State != "connected" || states[0].Tools != 2 {
 		return nil, errors.Join(fmt.Errorf("MCP fixture connection: %+v", states), session.Close())
 	}
@@ -228,7 +237,7 @@ func assistantTurnReviewRequest(t *testing.T, f *fixture, chat int64, j *assista
 		return response(toolCall("reply", map[string]any{"text": "답"})), nil
 	})
 	turn := queueAssistant(t, f, chat, "이번 턴 사용자 글")
-	runAssistantInput(t, f, turn, peer)
+	runAssistantInput(t, f, turn)
 	if row := readDesignTurn(t, f, turn); row.Answer != "답" || row.Error != "" {
 		t.Fatal(row)
 	}
@@ -279,7 +288,7 @@ func assistantTurnReviewHistory(t *testing.T, f *fixture, chat int64, j *assista
 		return response(toolCall("reply", map[string]any{"text": "답"})), nil
 	})
 	first := queueAssistant(t, f, chat, "첫 요청")
-	runAssistantInput(t, f, first, peer)
+	runAssistantInput(t, f, first)
 	if row := readDesignTurn(t, f, first); row.Answer != "답" {
 		t.Fatal(row)
 	}
@@ -287,7 +296,7 @@ func assistantTurnReviewHistory(t *testing.T, f *fixture, chat int64, j *assista
 		t.Fatal("the clean first turn was reviewed")
 	}
 	second := queueAssistant(t, f, chat, "관계없는 두 번째 요청")
-	runAssistantInput(t, f, second, peer)
+	runAssistantInput(t, f, second)
 	if row := readDesignTurn(t, f, second); row.Answer != "답" {
 		t.Fatal(row)
 	}
@@ -327,7 +336,7 @@ func assistantTurnReviewTruncated(t *testing.T, f *fixture, chat int64, j *assis
 	})
 	for _, text := range []string{"잘린 첫 요청", "오염된 둘째 요청", "셋째 요청"} {
 		turn := queueAssistant(t, f, chat, text)
-		runAssistantInput(t, f, turn, peer)
+		runAssistantInput(t, f, turn)
 		if row := readDesignTurn(t, f, turn); row.Error != "" || row.Answer == "" {
 			t.Fatal(text, row)
 		}
@@ -392,7 +401,7 @@ func assistantTurnReviewAnswer(t *testing.T) {
 		}
 		return response(toolCall("reply", map[string]any{"text": "답"})), nil
 	})
-	runAssistantInput(t, f, answer.DesignTurn, peer)
+	runAssistantInput(t, f, answer.DesignTurn)
 	if row := readDesignTurn(t, f, answer.DesignTurn); row.Answer != "답" || len(peer.called()) != 2 {
 		t.Fatal(row, peer.called())
 	}
@@ -505,13 +514,14 @@ func checkAssistantUndo(t *testing.T, f *fixture, turn int64) {
 
 func newAssistantFixture(t *testing.T) (*fixture, int64) {
 	f := newDesignFixture(t, nil)
+	// One chat contract: the merged designer role files serve every chat.
 	for _, name := range []string{"agent.md", "tools.md"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", "roles", "assistant", name))
+		data, err := os.ReadFile(filepath.Join("..", "..", "roles", "designer", name))
 		designOK(t, err)
-		f.write(filepath.Join(".theora", "roles", "assistant", name), string(data))
+		f.write(filepath.Join(".theora", "roles", "designer", name), string(data))
 	}
 	f.write(".theora/config/theora.json", `{"assistant":{"mode":"sandbox","folders":[],"rules":[],"detect_threshold":0.8}}`)
-	chat, err := f.db.AssistantChat(f.ctx, f.clock.Now())
+	chat, err := f.db.AddDesignChat(f.ctx, "sandbox", nil, f.clock.Now())
 	designOK(t, err)
 	return f, chat
 }

@@ -28,7 +28,7 @@
 
 실행 후보는 대화마다 다음 우선순위로 하나 고른다: 열린 run 연결 턴 → 결정 답 → steer → ready → queued FIFO → 자동 review/revise. 같은 순위는 id 순이다. `ClaimDesignQueue`는 writer 잠금 안에서 후보·version·run의 stage와 소유권을 다시 검사한다. 답을 이미 저장했어도 열린 run이 정리를 끝내기 전까지는 그 대화의 실행 자리를 차지한다.
 
-claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기록한다. review는 이 마지막 설계 턴을 갱신하지 않는다. review/revise·질문 답의 `source_turn_id`는 무엇에 대한 후속 입력인지 가리킨다. 실제 문맥은 이 실행 chain을 따르므로 우선순위가 바뀌어도 생성 id 순으로 잘못 이어지지 않는다. 새 일반 입력·질문 답을 claim하면 미완료 자동 review/revise를 steered로 끝내고 나중에 되살리지 않는다.
+claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기록한다. review는 이 마지막 설계 턴을 갱신하지 않는다. review/revise·질문 답의 `source_turn_id`는 무엇에 대한 후속 입력인지 가리킨다. 이 연결은 실행·후속 입력의 출처를 남긴다. 일반 대화의 새 packet은 완료 턴을 id 순으로 읽고 이전 provider 대화를 복원하지 않는다. 새 일반 입력·질문 답을 claim하면 미완료 자동 review/revise를 steered로 끝내고 나중에 되살리지 않는다.
 
 ### 20.2 첨부와 모델 snapshot
 
@@ -48,7 +48,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 설계자는 예약 Task `theora-designer/designer`의 슬롯 밖 background 작업이다. 대화마다 `e.designers[chat]` job 하나이며 대화 간 동시 상한은 따로 없다. 한 대화는 한 번에 하나만 실행하고 다른 대화는 기다리지 않는다. 일반·revise·질문 답은 stage `design`, review는 `design_review`다. attempt는 0, round는 그 stage의 run 수+1이다.
 
-각 run은 main remote head를 base로 `.theora/worktrees/designer-<chat>` detached worktree를 새로 만들고 끝나면 제거한다. 허용 이름·Git 안전 경계는 §9를 따른다. run은 worktree 정리까지 열린 채 유지한다. 엔진 교체도 활성 설계 job을 읽기 worker로 세어 정리를 기다리며 대기 상한은 3분이다(프로세스 수명은 §15).
+대화 kind와 무관하게 모든 일반 턴은 Role=designer, Design과 Assistant 정책을 함께 채운 한 실행 경로를 쓴다. worktree를 만들거나 정리하지 않는다. PC 파일 도구는 절대 경로와 승인·되돌림 정책을 쓰고 run 기본 cwd는 프로젝트 checkout이며 {tmp} 전개가 없다. 엔진 교체는 활성 설계 job을 읽기 worker로 세어 완료를 기다리고 대기 상한은 3분이다(§15).
 
 설계 턴의 `MaxTotalTokens`는 역할 한도와 300,000 중 작은 값, `MaxRunDuration`은 역할 한도와 30분 중 작은 값이다. CacheKey는 `design-chat:<chat>`다. reviewer run은 reviewer 설정·한도를 사용한다.
 
@@ -59,7 +59,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 | 종료 원인 | 저장 동작 |
 | --- | --- |
 | 정상 | 답과 측정을 저장하고 필요하면 후속 review를 같은 transaction에 만든다. |
-| `interrupted` | 답 없는 입력을 유지하여 재시작 뒤 다시 처리할 수 있게 한다. 명시적인 사용자 정지는 아래 정지 표식이 우선한다. |
+| `interrupted` | 명시적인 정지가 우선한다. 그 밖의 run 연결 일반 턴은 다음 dispatch에서 중단 안내 오류로 끝내고 다시 실행하지 않는다. 외부 행동 중복을 막는 경계다. review는 다시 실행한다. |
 | 사용량 한도 `codex.ErrQuotaReached` | 입력 종류·중간 출력 유무와 무관하게 `사용량 부족 · <provider> / <model> · <MM-DD HH:mm> 리셋 · 한도가 풀리거나 모델을 바꾼 뒤 이어서 보내세요`로 `FailDesignTurn`한다. 리셋 시각은 오류의 `Quota.Windows` 중 사용률 100% 이상이고 미래인 창의 가장 이른 `ResetsAt`을 로컬 시각으로 쓰며, 해당 창이 없으면 리셋 절을 뺀다. 입력·카드 답을 그대로 남기고 재선발하지 않으며 같은 transaction에서 대기열을 멈춘다. 다음 새 입력이 대기열을 열고 대화를 잇는다. |
 | `provider_unavailable`·`provider_rejected` | 일반 턴은 입력을 남기고 `PauseDesignQueue`, revise는 실패 답을 기록한다. 인증 거부는 엔진 인증 중단 처리도 따른다. |
 | `budget_exhausted` | `이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다.`를 오류로 기록한다. |
@@ -67,28 +67,20 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
-시작 시 `resetDesigner`는 소비 가능한 register 제안을 무효화하고, 미완료 PASS 등록을 대조한 뒤, 열린 design/design_review run을 interrupted로 끝내고 설계 worktree를 정리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
+시작 시 `resetDesigner`는 소비 가능한 register 제안을 무효화하고, 미완료 PASS 등록을 대조한 뒤, 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 중단 오류로 닫고 review는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
 
-### 20.4 packet과 문맥 이어 가기
+### 20.4 packet과 대화 문맥
 
-새 packet 순서는 `# Chat` → `# Conversation` → `# Draft` → `# Goals` → `# Message` → `# Attachments` → `# Finish`다.
+모든 일반 턴은 새 packet 하나를 쓴다. 순서는 `# Chat` → `# Conversation` → `# Draft` → `# Goals` → `# Memory` → `# Turn`이다. 이전 run의 tool 호출·결과·checkpoint나 provider 대화를 잇지 않는다. 입력 비용도 새 run의 한도에 포함한다.
 
-- Conversation은 실행 chain의 완료·실패 턴과 관련 리뷰를 묶으며 답은 `answer`만 쓴다. 대화 본문이 200,000 rune을 넘으면 첫 턴과 최신 suffix를 온전한 턴 단위로 남기고 `(중간 n턴 생략)`을 적는다. 첫 턴·마지막 턴 자체를 잘라 내지 않는다.
-- Draft는 현재 revision과 카드 원문이다. Goals는 seq가 최신인 최대 40개와 각 Task 상태다. Finish는 초안 변경을 `save_draft`로 먼저 저장하고 한 번의 reply로 끝내도록 안내한다.
-- 답 없는 완료 입력(안내만 있는 끼어든 턴 포함)은 사용자 글·첨부 이름·질문 카드의 질문과 답만 넣고 답 절을 만들지 않는다. 안내와 오류 문구는 화면·Telegram 표시용이며 새 packet·이어 가기·비서 문맥 어디에도 넣지 않는다.
-- 과거 대화 블록에는 첨부 이름만 적는다. 첨부 본문은 별도의 Attachments 절에 `## <turn> <name>`와 fenced text 또는 이미지 포함 여부로 표시한다. text 구분자는 본문과 충돌하지 않게 고른다. 미포함 본문은 `(본문은 이번 요청에 없음)` 등으로 명시한다.
-- text 본문 예산은 창 W와 본문 외 rest에 대해 `max(0, min(262144, W*3/10, W*27/25-rest))` rune이다. 실제 구분자 증가량도 전체 packet 예산에서 센다. 최신 턴부터, 같은 턴은 첨부 id 순서로 파일 전체가 들어가는 것만 고른다. 큰 파일이 안 들어가도 뒤의 작은 파일을 막지 않는다.
-- 이미지는 최신 턴부터 합계 15 MiB·20개 안에서 고른다. 이번 입력은 선택 순서상 가장 최신이다. provider 요청의 이미지 개수·인코딩 후 크기를 감당할 여유를 두기 위한 제한이다. 이미지 wire 형식은 §8을 따른다.
-
-이어 가기는 `previous_turn_id` chain에서 직전 설계 턴을 찾는다. review를 provider 대화의 선행자로 삼지 않고, 답이 없고 오류가 있는 턴은 문구와 무관하게 못 답한 메시지로 모으고 그 앞의 답한 턴을 잇는다. 단, 사용량 한도를 포함해 run의 `Failure == ProviderUnavailable`이면 그 턴도 선행자로 삼는다. 이 실패는 대화 자체가 원인이 아니므로 요청 기록에 이미 있는 사용자 입력·읽은 파일·도구 결과를 버리지 않는다. 이 턴은 못 답한 메시지에 중복하지 않으며, 그 뒤의 못 답한 입력만 모은다. `ProviderRejected`·`internal_error` 등 대화가 원인일 수 있는 실패는 잇지 않는다. 선행 run·events·BaseCommit이 있고 저장 대화를 재구성할 수 있으며, 누적 이미지가 20개·15 MiB 안이고 새 메시지를 더한 `ContinuationFits`가 참이면 잇는다.
-
-복원한 대화에서 답 없이 끝난 도구 호출은 `answeredConversationItems`로 뺀다. 첫 요청에서 끝나 `CharsPerToken`이 0이면 그 앞의 답한 턴을 같은 `designPrior` 경로로 읽어 `design_boundary` note 또는 events의 측정값을 가져온다. 그것도 없으면 0 그대로 `ContinuationFits`가 거부하여 새 packet을 만든다. 비서는 run 대화를 잇지 않으므로 이 예외를 적용하지 않는다.
-
-이어 가는 spec은 `Prior·PriorTarget·Continued·RoundMessage·RoundImages`를 채우고 `continued_from` note를 남긴다. 이번 턴 이미지는 RoundImages로 추가한다. compaction 요청을 본 요청의 최종 target으로 오인하지 않으며, 첫 모델 요청 전 steer된 턴도 실제 조립한 입력 문맥을 경계 note로 남길 수 있다.
-
-추가 메시지는 `# Turn`의 현재 시각, `## Base`, `## Draft`, `## Goals`, 필요하면 `## 답하지 못한 메시지`, `## Message`, 첨부와 `## Finish`다. Base가 같으면 `main 그대로`, 다르면 commit 범위와 이전에 읽은 파일을 다시 확인하라는 문장을 넣는다. 바뀐 파일 목록은 보내지 않는다. 매 턴 초안 원문을 다시 보내 오래된 모델 기억이 정본을 대신하지 않게 한다.
-
-이어 가기 조건이 하나라도 안 맞으면 `design turn starts fresh` WARN과 사유를 남기고 새 packet을 만든다. 이 선택은 화면의 대화 기록을 줄이지 않는다.
+- Chat은 id·제목·현재 시각이며 등록 전 문구를 붙이지 않는다.
+- Conversation은 id 순 완료 턴의 사용자 글·첨부 이름·답과 결정 카드의 질문·답이다. notice와 오류 문구는 표시용이므로 넣지 않는다. 답 없는 실패 입력은 `## 답하지 못한 메시지`에 글과 첨부를 다시 보내지 않았다는 개수 안내만 넣는다. 본문 예산은 39,900 rune이며 넘으면 오래된 턴부터 빼고 생략 수와 메모리 안내를 넣는다.
+- Draft는 goal_id가 없는 초안을 id 순으로 `## <id> revision <n>` 아래 본문으로 넣고 없으면 `아직 없음`이다. Goals는 seq 최신 최대 40개와 Task 상태다.
+- Memory는 `.theora/assistant/memory/MEMORY.md`의 앞 8,000 rune이다.
+- Turn은 이름(기본 비서)·현재 시각·대화 모드·지정 폴더·메모리 폴더·프로젝트 경로, `## Base: <HEAD 12자>, 미커밋 변경 <n>건`, `## Message`, 첨부, `## Finish`다. HEAD는 checkout에서 읽고 변경 건수는 git status --porcelain의 줄 수다. 조회 실패는 `확인 실패 (<이유>)`로 표시하고 턴을 막지 않는다. Finish는 바뀐 초안을 save_draft로 먼저 저장하고 reply 한 번으로 끝내도록 안내한다.
+- 과거 첨부 본문은 별도의 Attachments 절에서만 제공하며 text 구분자는 본문과 충돌하지 않게 고른다. text 예산은 창 W와 본문 외 rest에 대해 `max(0, min(262144, W*3/10, W*27/25-rest))` rune이다. 실제 구분자 증가량도 전체 packet 예산에 센다. 최신 턴부터, 같은 턴은 첨부 id 순으로 파일 전체가 들어가는 것만 고르고 큰 파일이 작은 파일을 막지 않는다.
+- 이미지는 최신 턴부터 합계 15 MiB·20개 안에서 고른다. 이번 입력은 가장 최신이며 wire 형식은 §8이다.
+- 정책은 설정의 rules·detect_threshold와 대화의 mode·folders에 메모리 폴더를 더해 만든다. 문맥에 남은 run의 오염을 시작 오염으로 반영한다. 판정·승인·되돌림은 §12.10을 따른다.
 
 ### 20.5 초안·결정 카드·삭제
 
@@ -110,9 +102,9 @@ reply의 `draft_action`은 현재 초안 id·revision과 맞아야 한다. 맞�
 
 review는 자기 `source_turn_id`가 가리키는 설계자·revise 턴의 register 제안을 직접 검사한다. 현재 초안 id·revision과 다르면 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 끝낸다. 최신처럼 보이는 다른 턴의 제안을 찾아 대체하지 않는다.
 
-reviewer 역할·계약으로 같은 대화 job·worktree 자리에서 `design_review` run을 실행한다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 저장된 답 글만 싣고 질문 제목 접두를 붙이지 않는다. 답 글 자체가 질문마다 `<제목>: <답>` 줄을 담기 때문이다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
+reviewer 역할·계약으로 같은 대화 job에서 worktree를 만들지 않고 `design_review` run을 실행한다. 읽기 도구의 상대 경로 기준은 프로젝트 checkout으로 명시하여 엔진 프로세스의 현재 디렉터리와 무관하게 같은 프로젝트를 읽는다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 저장된 답 글만 싣고 질문 제목 접두를 붙이지 않는다. 답 글 자체가 질문마다 `<제목>: <답>` 줄을 담기 때문이다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 직전 changes_requested findings를 PriorFindings로 전달한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
 
-- changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 provider 대화는 직전 설계자의 chain을 잇는다.
+- changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 다른 일반 턴과 같이 새 packet으로 시작한다.
 - PASS: 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
 - interrupted: 결과 없는 review를 남겨 재시작 뒤 처리한다.
 - 한도 초과: `리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.`로 실패한다. 그 밖의 reviewer 실패는 `리뷰어가 답하지 못했습니다 (<failure>).`다.
@@ -131,7 +123,7 @@ PASS 뒤 `BeginDesignReviewRegistration`은 다른 입력 수용과 같은 write
 
 steer는 provider 호출을 강제로 끊는 동작이 아니다. `ChatBoundary`는 새 본 요청 전·compaction 뒤·도구 실행 경계에서 `DesignSteerPending`을 확인한다. 이미 실행 중인 도구는 끝나게 하고 같은 배치의 나머지 도구·다음 모델 요청은 시작하지 않는다. 새 입력 본문을 기존 실행에 몰래 주입하지 않고 다음 턴으로 넘긴다. save_draft·최종 답·결정 저장·review 등록 transaction도 이 판정을 반복해 경계 통과 직후의 경합을 막는다. 일반 설계 턴의 steer 또는 review 중 대기 입력은 기존 출력을 빈 답과 steered result로 바꾸고 `notice`에 `추가 지시를 반영해 이어서 진행합니다.`를 기록하며 카드·자동 후속을 내놓지 않는다.
 
-`POST /design/stop`은 chat·turn을 지정하여 미완료 턴에 정지 오류·시각을 영속화하고 queue_paused를 설정한다. 미소비 steer는 queued로 돌린다. 이것은 provider 취소·worktree 정리가 끝났다는 응답이 아니라 정지 의도가 저장됐다는 응답이다. 엔진은 실행 모드가 정지여도 표식 턴 job의 provider context만 cancel한다. claim 경쟁에서 진 run은 interrupted로 닫는다.
+`POST /design/stop`은 chat·turn을 지정하여 미완료 턴에 정지 오류·시각을 영속화하고 queue_paused를 설정한다. 미소비 steer는 queued로 돌린다. 이것은 provider 취소가 끝났다는 응답이 아니라 정지 의도가 저장됐다는 응답이다. 엔진은 실행 모드가 정지여도 표식 턴 job의 provider context만 cancel한다. claim 경쟁에서 진 run은 interrupted로 닫는다.
 
 늦은 reply/save는 stop 표식을 덮지 못한다. `FinishStoppedDesignTurn`은 시작 run 연결과 유효한 마지막 측정만 보완한다. 열린 run 정리가 남으면 API의 `stopping`이 참이고 화면 상태 줄의 정지 버튼은 비활성 `생성 정리 중`으로 바뀐다. 다음 입력을 store에 수용하더라도 같은 대화의 run은 정리 뒤에 시작한다.
 

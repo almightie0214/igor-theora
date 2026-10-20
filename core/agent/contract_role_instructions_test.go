@@ -190,6 +190,12 @@ func sharedToolsFailure(t *testing.T, role, source, relative, mode string) {
 		toolDirectoryLink(t, t.TempDir(), file)
 	}
 	_, err := Run(context.Background(), s)
+	if role == "designer" && relative == "tools.md" {
+		if err != nil || len(p.requests) != 1 {
+			t.Fatalf("unused worktree guidance blocked a chat: error=%v requests=%d", err, len(p.requests))
+		}
+		return
+	}
 	if err == nil || !strings.Contains(err.Error(), "role contract unreadable") || len(p.requests) != 0 {
 		t.Fatalf("error=%v requests=%d", err, len(p.requests))
 	}
@@ -252,7 +258,11 @@ func sharedToolsRun(t *testing.T, role, mode string) {
 	if mode == "theora" {
 		want += "\n\n# Theora repository rules\n\n" + rules
 	}
-	want += "\n\n# Tools\n\n" + bodies["tools.md"] + "\n\n" + bodies[filepath.Join(role, "tools.md")]
+	want += "\n\n# Tools"
+	if role != "designer" {
+		want += "\n\n" + bodies["tools.md"]
+	}
+	want += "\n\n" + bodies[filepath.Join(role, "tools.md")]
 	want += "\n\n" + skillInstructions + "\n\n- check: Check marker"
 	got := p.requests[0].Instructions
 	if got != want || strings.Count(got, "# Tools\n") != 1 || strings.Contains(got, "Project tools") || strings.Contains(got, "Project shared tools") {
@@ -264,7 +274,7 @@ func sharedToolsRun(t *testing.T, role, mode string) {
 func assertSharedToolBodies(t *testing.T, got, role string, bodies map[string]string) {
 	for relative, body := range bodies {
 		count := 0
-		if relative == "tools.md" || relative == filepath.Join(role, "tools.md") {
+		if (role != "designer" && relative == "tools.md") || relative == filepath.Join(role, "tools.md") {
 			count = 1
 		}
 		if strings.Count(got, body) != count {

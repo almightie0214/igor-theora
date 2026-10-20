@@ -219,6 +219,14 @@ func TestDesignPreview(t *testing.T) {
 	})
 }
 
+func TestChatTurn(t *testing.T) {
+	t.Parallel()
+	checkInputs(t, []contractInput{
+		{"ReviewRestart", caseChatReviewRestart},
+		{"ReviewCheckout", caseChatReviewCheckout},
+	})
+}
+
 func TestAssistantTurn(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{

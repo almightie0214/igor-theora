@@ -31,35 +31,30 @@ func TestMCPSession(t *testing.T) {
 
 func checkMCPSessionTools(t *testing.T) {
 	t.Parallel()
-	for _, explicit := range []bool{false, true} {
-		t.Run(map[bool]string{false: "read hint", true: "explicit list"}[explicit], func(t *testing.T) {
-			entry := MCPServer{Name: "srv"}
-			want := "mcp__srv__look"
-			if explicit {
-				entry.Tools = []string{"lookup", strings.Repeat("x", 65)}
-				want = "mcp__srv__lookup"
-			}
-			s, statuses, calls := newMCPTest(t, entry)
-			tools := s.Tools()
-			if len(tools) != 1 || tools[0].Name != want || tools[0].Description != "read facts" || !strings.Contains(string(tools[0].Parameters), `"properties"`) {
-				t.Fatal(tools)
-			}
-			if len(statuses) != 1 || statuses[0].State != "connected" || statuses[0].Tools != 1 || !strings.Contains(statuses[0].Error, "omitted") {
-				t.Fatal(statuses)
-			}
-			if out := s.Call(context.Background(), "mcp__srv__write", `{}`); out != "tool_error: unknown MCP tool" || len(calls) != 0 {
-				t.Fatal(out, len(calls))
-			}
-			if out := s.Call(context.Background(), want, `{}`); out != "page text" {
-				t.Fatal(out)
-			}
-			if err := s.Close(); err != nil {
-				t.Fatal(err)
-			}
-			if s.Call(context.Background(), want, `{}`) != "tool_error: unknown MCP tool" {
-				t.Fatal("closed session remains callable")
-			}
-		})
+	// Every connected tool is exposed with a valid exposed name, whatever its
+	// read hint or the server's tools list; only name checks omit a tool.
+	s, statuses, calls := newMCPTest(t, MCPServer{Name: "srv", Tools: []string{"lookup"}})
+	var names []string
+	for _, tool := range s.Tools() {
+		names = append(names, tool.Name)
+	}
+	if !reflect.DeepEqual(names, []string{"mcp__srv__look", "mcp__srv__lookup", "mcp__srv__write"}) {
+		t.Fatal(names)
+	}
+	if len(statuses) != 1 || statuses[0].State != "connected" || statuses[0].Tools != 3 || !strings.Contains(statuses[0].Error, "omitted") {
+		t.Fatal(statuses)
+	}
+	if !s.ReadOnly("mcp__srv__look") || !s.ReadOnly("mcp__srv__lookup") || s.ReadOnly("mcp__srv__write") {
+		t.Fatal("read declaration")
+	}
+	if out := s.Call(context.Background(), "mcp__srv__write", `{}`); out != "page text" || len(calls) != 1 {
+		t.Fatal(out, len(calls))
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if s.Call(context.Background(), "mcp__srv__look", `{}`) != "tool_error: unknown MCP tool" {
+		t.Fatal("closed session remains callable")
 	}
 }
 
@@ -179,7 +174,7 @@ func checkMCPSessionRedacts(t *testing.T) {
 		}
 	}))
 	defer failed.Close()
-	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}}, false)
+	remote, states := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: failed.URL, Token: entry.Token, Env: entry.Env}})
 	defer func() {
 		if err := remote.Close(); err != nil {
 			t.Error(err)
@@ -201,7 +196,7 @@ func checkMCPRemoteNoRedirect(t *testing.T) {
 		http.Redirect(w, r, destination.URL, 307)
 	}))
 	defer origin.Close()
-	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}}, false)
+	s, statuses := OpenMCP(context.Background(), []MCPServer{{Name: "srv", URL: origin.URL, Token: "secret-token"}})
 	defer func() {
 		if err := s.Close(); err != nil {
 			t.Error(err)
@@ -295,6 +290,26 @@ func newMCPTest(t *testing.T, entry MCPServer) (*MCPSession, []MCPServerStatus, 
 	return session, statuses, calls
 }
 
+// mcpTestSchema is the exposed schema of a server tool: the declared schema plus
+// the approval-card reason property that every chat's MCP tool carries.
+func mcpTestSchema(t *testing.T, schema json.RawMessage) json.RawMessage {
+	var value map[string]any
+	if err := json.Unmarshal(schema, &value); err != nil {
+		t.Fatal(err)
+	}
+	properties, _ := value["properties"].(map[string]any)
+	if properties == nil {
+		properties = map[string]any{}
+		value["properties"] = properties
+	}
+	properties["reason"] = map[string]any{"type": "string", "description": "Reason for this action, displayed on an approval card."}
+	data, err := json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return data
+}
+
 func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, schema json.RawMessage, calls chan *mcp.CallToolParamsRaw) {
 	var parameters json.RawMessage
 	for _, tool := range s.Tools() {
@@ -303,7 +318,8 @@ func checkMCPMetadataCall(t *testing.T, s *MCPSession, name, remoteName string, 
 		}
 	}
 	var got, want any
-	if json.Unmarshal(parameters, &got) != nil || json.Unmarshal(schema, &want) != nil || !reflect.DeepEqual(got, want) {
+	expected := mcpTestSchema(t, schema)
+	if json.Unmarshal(parameters, &got) != nil || json.Unmarshal(expected, &want) != nil || !reflect.DeepEqual(got, want) {
 		t.Fatal("safe tool schema changed or is invalid JSON")
 	}
 	if s.Call(context.Background(), name, `{"query":"facts"}`) != "facts" || len(calls) != 1 {

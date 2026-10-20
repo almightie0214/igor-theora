@@ -60,7 +60,9 @@ func prepareAssistant(a *Assistant) error {
 	return nil
 }
 
-func assistantSchemas() []codex.ToolSpec {
+// pcSchemas is the PC tool set every chat uses. Design actions from
+// designerSchemas are appended for the designer role.
+func pcSchemas() []codex.ToolSpec {
 	return []codex.ToolSpec{
 		toolSchema("read_file", "Read numbered text lines at an absolute path; offset is one based, limit defaults to 200 (maximum 2000).", "path", map[string]any{"path": field("string"), "offset": field("integer"), "limit": field("integer")}),
 		toolSchema("list_dir", "List one directory level at an absolute path.", "path", map[string]any{"path": field("string")}),
@@ -69,7 +71,6 @@ func assistantSchemas() []codex.ToolSpec {
 		toolSchema("edit_file", "Replace old text exactly once at an absolute path, subject to engine policy.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "reason": field("string")}),
 		toolSchema("delete_file", "Delete a regular file, never a directory, subject to engine policy.", "path", map[string]any{"path": field("string"), "reason": field("string")}),
 		toolSchema("run", "Execute argv without a shell, subject to approval. Never recommend always allowing commands that fetch web content.", "argv", map[string]any{"argv": map[string]any{"type": "array", "items": field("string"), "minItems": 1}, "cwd": field("string"), "outside": field("boolean"), "reason": field("string")}),
-		toolSchema("reply", "Reply to the person and end this turn.", "text", map[string]any{"text": field("string")}),
 	}
 }
 
@@ -78,18 +79,9 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 	if err := ctx.Err(); err != nil {
 		return false, "", err
 	}
-	if call.Name == "reply" {
-		var args struct {
-			Text string `json:"text"`
-		}
-		if err := decodeArguments(call.Arguments, &args); err != nil {
-			return false, "tool_error: " + err.Error(), nil
-		}
-		if strings.TrimSpace(args.Text) == "" {
-			return false, "tool_error: text must be nonempty", nil
-		}
-		l.result.Kind, l.result.Maestro = "reply", &MaestroResult{Action: "reply", Text: args.Text}
-		return true, "ok", nil
+	switch call.Name {
+	case "save_draft", "update_card", "reply":
+		return l.designerCall(call)
 	}
 	if strings.HasPrefix(call.Name, "mcp__") {
 		out, err := l.assistantMCP(ctx, call)
@@ -99,7 +91,7 @@ func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string
 		out, err = l.assistantOutput(ctx, call, out)
 		return false, out, err
 	}
-	args, err := parseToolArguments("assistant", call)
+	args, err := parseToolArguments("designer", call)
 	if err != nil {
 		out, detectErr := l.assistantOutput(ctx, call, "tool_error: "+err.Error())
 		return false, out, detectErr

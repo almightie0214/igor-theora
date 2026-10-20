@@ -40,7 +40,7 @@ type designStreamNote struct {
 }
 
 func (l *loop) designObserver(req *codex.Request) error {
-	if l.spec.Role != "designer" && l.spec.Role != "assistant" {
+	if l.spec.Role != "designer" {
 		return nil
 	}
 	if err := l.stream.close(false); err != nil {

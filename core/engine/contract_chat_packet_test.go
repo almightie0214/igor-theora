@@ -1,0 +1,165 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestChatPacket(t *testing.T) {
+	t.Run("context", checkChatPacket)
+	t.Run("base unavailable", checkChatBaseUnavailable)
+}
+
+func checkChatPacket(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil) // No assistant key: defaults still run a chat.
+	chat, err := f.db.AddDesignChat(f.ctx, "unrestricted", []string{f.dir}, f.clock.Now())
+	designOK(t, err)
+	first := queueDesign(t, f, chat, "earlier user")
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+	designOK(t, err)
+	designOK(t, f.db.AppendEvent(f.ctx, run, "tool_result", `{"output":"PRIVATE-TOOL"}`, f.clock.Now()))
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, first.ID, run, "earlier answer", store.DesignTurnMeta{Notice: "PRIVATE-NOTICE"}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now()))
+	for _, id := range []string{"open", "registered"} {
+		_, err := f.db.PutDesignDraft(f.ctx, chat, id, []byte(`{"title":"`+id+`","design":"BODY-`+id+`"}`), f.clock.Now())
+		designOK(t, err)
+	}
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	defer db.Close()
+	_, err = db.Exec(`UPDATE design_drafts SET goal_id='published' WHERE chat_id=? AND id='registered'`, chat)
+	designOK(t, err)
+	f.write(".theora/assistant/memory/MEMORY.md", "memory index")
+	f.write("uncommitted.txt", "change")
+	next := queueDesign(t, f, chat, "current user")
+	requests := make(chan codex.Request, 1)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requests <- req
+		return response(toolCall("reply", map[string]any{"text": "done"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	req := awaitSignal(t, f.waitCtx, requests)
+	if len(req.Items) != 1 || readDesignTurn(t, f, next).Answer != "done" {
+		t.Fatal(req.Items)
+	}
+	text := req.Items[0].Text
+	last := -1
+	for _, heading := range []string{"# Chat\n", "# Conversation\n", "# Draft\n", "# Goals\n", "# Memory\n", "# Turn\n"} {
+		at := strings.Index(text, heading)
+		if at <= last {
+			t.Fatal("packet order", heading, text)
+		}
+		last = at
+	}
+	requireText(t, text, "earlier user", "earlier answer", "## open revision 1", "BODY-open", "memory index", "모드: unrestricted", "지정 폴더: "+f.dir+"\n", "메모리 폴더: ", "## Base: "+f.head()[:12]+", 미커밋 변경 1건", "## Message\ncurrent user")
+	for _, private := range []string{"PRIVATE-TOOL", "PRIVATE-NOTICE", "BODY-registered"} {
+		if strings.Contains(text, private) {
+			t.Fatal("excluded content entered packet", private, text)
+		}
+	}
+}
+
+type chatBaseGit struct{ Git }
+
+func (g chatBaseGit) Local(context.Context, string, ...string) (string, error) {
+	return "", errors.New("checkout status unavailable")
+}
+
+func checkChatBaseUnavailable(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	f.e.deps.Git = chatBaseGit{f.deps.Git}
+	turn := queueDesign(t, f, 0, "continue despite git read error")
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		requireText(t, req.Items[0].Text, "## Base: 확인 실패 (checkout status unavailable)")
+		return response(toolCall("reply", map[string]any{"text": "done without base"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, turn); row.Answer != "done without base" || row.Error != "" {
+		t.Fatal(row)
+	}
+}
+
+func TestDesignNoWorktree(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesign(t, f, 0, "design request")
+	f.provider.set("/designer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return response(toolCall("reply", map[string]any{"text": "design answer"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, turn); row.Answer != "design answer" {
+		t.Fatal(row)
+	}
+	if trees, err := designWorktrees(f.dir); err != nil || len(trees) != 0 || len(f.calls("AddWorktree")) != 0 {
+		t.Fatal(trees, err, f.calls("AddWorktree"))
+	}
+}
+
+func caseChatReviewCheckout(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	cwd, err := os.Getwd()
+	designOK(t, err)
+	if cwd == f.dir {
+		t.Fatal("test needs a checkout distinct from the process directory")
+	}
+	f.write("review-context.txt", "project checkout content")
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	requests := make(chan codex.Request, 2)
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		requests <- req
+		if n == 0 {
+			return response(toolCall("read_file", map[string]any{"path": "review-context.txt"})), nil
+		}
+		return designReviewResponse(), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	awaitSignal(t, f.waitCtx, requests)
+	next := awaitSignal(t, f.waitCtx, requests)
+	requireText(t, briefJSON(next.Items), "project checkout content")
+	row := readDesignTurn(t, f, turn)
+	if row.Answer == "" || row.Error != "" || f.provider.count("/reviewer") != 2 {
+		t.Fatal(row)
+	}
+	runs, err := f.db.Runs(f.ctx, designRef(), nil)
+	designOK(t, err)
+	for _, run := range runs {
+		if run.Worktree != "" {
+			t.Fatal("review created a worktree", run)
+		}
+	}
+}
+
+func caseChatReviewRestart(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	turn := queueDesignReview(t, f, 0, &agent.DraftAction{Action: "register", Goal: "draft", Revision: 1})
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})
+	designOK(t, err)
+	designOK(t, f.db.SetDesignTurnRun(f.ctx, turn.ID, run))
+	reopenDesignQueue(t, f)
+	f.provider.set("/reviewer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return designReviewResponse(), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.RunID == run || row.Answer == "" || row.Error != "" || f.provider.count("/reviewer") != 1 {
+		t.Fatal("review was not rerun", row)
+	}
+}

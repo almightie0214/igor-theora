@@ -117,9 +117,9 @@ func (l *loop) run(parent context.Context) (Result, error) {
 
 func prepareSpec(s Spec) (Spec, error) {
 	switch s.Role {
-	case "implementer", "reviewer", "maestro", "briefer", "curator", "designer", "retro", "assistant":
+	case "implementer", "reviewer", "maestro", "briefer", "curator", "designer", "retro":
 	default:
-		return s, errors.New("role must be implementer, reviewer, maestro, briefer, curator, designer, retro, or assistant")
+		return s, errors.New("role must be implementer, reviewer, maestro, briefer, curator, designer, or retro")
 	}
 	if s.Provider == nil || s.Clock == nil {
 		return s, errors.New("provider and clock are required")
@@ -364,7 +364,7 @@ func (l *loop) calls(ctx, parent context.Context, items []codex.Item) (bool, err
 		if err := l.budget(ctx, parent); err != nil {
 			return false, err
 		}
-		done, err := l.executeAssistantOrChat(ctx, parent, call)
+		done, err := l.executeChatCall(ctx, parent, call)
 		if done || err != nil {
 			l.dropCalls(start+index+1, start+len(items))
 			if err == nil {
@@ -413,8 +413,9 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		return false, err
 	}
 	done, out, err := l.acceptTerminal(ctx, call)
-	// An empty draft-save result is still an executed action, not a file tool.
-	if out == "" && !done && err == nil && l.spec.Role != "assistant" && !(l.spec.Role == "designer" && call.Name == "save_draft") {
+	// A chat tool already produced its result inside assistantCall; only other
+	// roles fall through to the worktree file and run tools.
+	if out == "" && !done && err == nil && l.spec.Role != "designer" {
 		var denied bool
 		out, denied = executeToolObserved(ctx, l.spec, call, &l.rules)
 		if denied {
@@ -465,10 +466,8 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 		return l.briefCall(call)
 	case "retro":
 		return l.retroCall(call)
-	case "assistant":
-		return l.assistantCall(ctx, call)
 	case "designer":
-		return l.designerCall(call)
+		return l.assistantCall(ctx, call)
 	case "curator":
 		return l.digestCall(call)
 	default:

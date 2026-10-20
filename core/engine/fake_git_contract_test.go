@@ -156,6 +156,18 @@ func (c *gitContract) fork(conflict bool) (string, string, string, string) {
 	return left, right, c.capture(left), c.capture(right)
 }
 
+func contractChatBase(c *gitContract) []any {
+	status, err := c.git.Local(c.ctx, c.dir, "status", "--porcelain")
+	c.must(err)
+	clean := len(strings.Fields(status))
+	c.write(c.dir, "base.txt", "changed\n")
+	c.write(c.dir, "untracked.txt", "new\n")
+	status, err = c.git.Local(c.ctx, c.dir, "status", "--porcelain")
+	c.must(err)
+	_, err = c.git.Local(c.ctx, filepath.Join(c.dir, "absent"), "status", "--porcelain")
+	return []any{clean, len(strings.Split(strings.TrimSpace(status), "\n")), err != nil}
+}
+
 func TestFakeGitContract(t *testing.T) {
 	t.Parallel()
 	template := contractTemplate(t)
@@ -181,6 +193,7 @@ func TestFakeGitContract(t *testing.T) {
 		{"f", contractPush, []any{true, true, true, true, "error", true}},
 		{"g", contractMissing, []any{"missing"}},
 		{"h", contractDirty, []any{false, true, false, "changed\n", "changed\n"}},
+		{"chat-base", contractChatBase, []any{0, 2, true}},
 		{"i", contractWorktree, []any{true, true, true, "base\n", true, true, true, false, false}},
 		{"j", contractBind, []any{true, true, true, true, true, true, true, true, "error"}},
 		{"k", contractMove, []any{false, true, true, true, true, false, true, true, "base\n", true}},

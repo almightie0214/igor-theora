@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/almightie0214/igor-theora/core/agent"
@@ -22,9 +21,6 @@ const designTurnDuration = 30 * time.Minute
 const designBudgetLine = "이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
 
 func designRef() graph.TaskRef { return graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask} }
-func (e *Engine) designTree(chat int64) string {
-	return filepath.Join(e.deps.ProjectPath, ".theora", "worktrees", fmt.Sprintf("designer-%d", chat))
-}
 
 func (e *Engine) startDesigner(ctx context.Context) error {
 	if !e.canStart() {
@@ -46,10 +42,6 @@ func (e *Engine) startDesigner(ctx context.Context) error {
 }
 
 func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) error {
-	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
-	if err != nil {
-		return err
-	}
 	deliveries, err := e.deps.Store.DesignDeliveries(ctx, turn.ChatID)
 	if err != nil {
 		return err
@@ -60,10 +52,12 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 			delivery, turn = d, d.DesignTurn
 		}
 	}
-	if chat.Kind == "assistant" && turn.RunID != 0 {
+	// A linked run already took external actions; only a review turn, which has
+	// none, may run again.
+	if turn.RunID != 0 && turn.Kind != "review" {
 		return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, assistantInterrupted, store.DesignTurnMeta{})
 	}
-	a, err := e.openDesignTurn(ctx, turn, chat.Kind)
+	a, err := e.openDesignTurn(ctx, turn)
 	if err != nil {
 		return err
 	}
@@ -81,7 +75,7 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 	return nil
 }
 
-func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn, kind string) (*attemptState, error) {
+func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn) (*attemptState, error) {
 	task, err := e.deps.Store.Task(ctx, designRef())
 	if err != nil {
 		return nil, err
@@ -104,18 +98,15 @@ func (e *Engine) openDesignTurn(ctx context.Context, turn store.DesignTurn, kind
 	if err != nil {
 		return nil, err
 	}
-	a := &attemptState{task: task, stage: stage, round: round, base: base, worktree: e.designTree(turn.ChatID)}
-	if kind == "assistant" {
-		a.worktree = ""
-	}
-	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, Worktree: a.worktree, StartedAt: e.deps.Clock.Now()})
+	a := &attemptState{task: task, stage: stage, round: round, base: base}
+	a.runID, err = e.deps.Store.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: stage, Round: round, BaseCommit: base, StartedAt: e.deps.Clock.Now()})
 	if err != nil {
 		return nil, err
 	}
 	return a, nil
 }
 
-func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn, packet string) (agent.Spec, error) {
+func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.DesignTurn) (agent.Spec, error) {
 	spec := e.agentSpec(ctx, a, "designer")
 	if turn.Model == "" {
 		return spec, errors.New("design turn model snapshot is required")
@@ -136,15 +127,16 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	spec.ContextTokens, spec.ServiceTier, spec.Fallback = model.ContextTokens, model.ServiceTier, model.Fallback
 	a.designModel = &Role{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}
 	spec.Provider = observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: a.runID, stage: a.stage, model: a.designModel}
-	spec.Packet, spec.CacheKey = packet, fmt.Sprintf("design-chat:%d", turn.ChatID)
+	spec.CacheKey = fmt.Sprintf("design-chat:%d", turn.ChatID)
 	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
 	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
 	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	spec.ChatBoundary = e.designBoundary(turn.ID)
-	if err := e.designDetect(a.runID, &spec); err != nil {
+	if err := e.designChatContext(ctx, a, turn, &spec); err != nil {
 		return spec, err
 	}
+	spec.Detect = func(ctx context.Context, text string) (float64, error) { return e.detectAssistant(ctx, a.runID, text) }
 	sink := spec.Sink
 	spec.Sink = func(kind string, payload json.RawMessage) error {
 		var note struct {
@@ -182,16 +174,6 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 	}
 	value, _ := a.result.(*designReviewResult)
 	registering := value != nil && value.registering
-	// Registration has its own bounded context; start cleanup with a fresh deadline.
-	if registering {
-		cancel()
-		writeCtx, cancel = e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-	}
-	// Keep the linked run open until worktree cleanup has completed.
-	var treeErr error
-	if a.worktree != "" {
-		treeErr = e.removeTaskTree(writeCtx, a.worktree, "")
-	}
 	cancel()
 	// File cleanup must not consume the deadline for recording the final run.
 	finalCtx, finalCancel := e.deps.Clock.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
@@ -208,24 +190,10 @@ func (e *Engine) runDesigner(ctx context.Context, a *attemptState, turn store.De
 		e.pauseAuth(store.DesignGoal+"/"+store.DesignTask, a.runID, a.stage, err, a.designModel)
 		e.providerMu.Unlock()
 	}
-	return errors.Join(turnErr, stopErr, treeErr, e.closeStage(finalCtx, a, err, ""))
+	return errors.Join(turnErr, stopErr, e.closeStage(finalCtx, a, err, ""))
 }
 
 func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.DesignTurn) (store.DesignTurnMeta, error) {
-	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
-	if err != nil {
-		return store.DesignTurnMeta{}, err
-	}
-	if chat.Kind == "assistant" {
-		a.worktree = ""
-		return e.runAssistant(ctx, a, turn)
-	}
-	if err := e.removeTaskTree(ctx, a.worktree, ""); err != nil {
-		return store.DesignTurnMeta{}, err
-	}
-	if err := e.deps.Git.AddWorktree(ctx, a.worktree, "", a.base); err != nil {
-		return store.DesignTurnMeta{}, err
-	}
 	if turn.Kind == "review" {
 		return e.runDesignReview(ctx, a, turn)
 	}
@@ -233,14 +201,11 @@ func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.
 }
 
 func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store.DesignTurn) (meta store.DesignTurnMeta, err error) {
-	spec, err := e.designSpec(ctx, a, turn, "")
-	if err == nil {
-		err = e.designContinue(ctx, a, turn, &spec)
-	}
+	spec, err := e.designSpec(ctx, a, turn)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
-	spec.MCP, err = e.openDesignMCP(ctx, false)
+	spec.MCP, err = e.openDesignMCP(ctx)
 	if err != nil {
 		return store.DesignTurnMeta{}, err
 	}
@@ -250,8 +215,7 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
 	if err == nil && result.Kind == "steered" {
 		a.result = designSteeredResult()
-		err = e.writeNote(ctx, a.runID, map[string]any{"design_boundary": result.Conversation, "design_target": spec.PriorTarget})
-		return e.designContext(spec, result), err
+		return e.designContext(spec, result), nil
 	}
 	if err == nil && result.Maestro == nil {
 		err = &agent.RunError{Failure: string(graph.NoSubmit)}
@@ -266,23 +230,51 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	return meta, err
 }
 
-// designDetect supplies the result detection both the design chat and the
-// assistant use, with the assistant's configured threshold.
-func (e *Engine) designDetect(runID int64, spec *agent.Spec) error {
+// designChatContext gives every chat the same policy, memory and packet. The
+// chat's own mode and folders set the working range; settings supply the rules,
+// threshold and name, with defaults when the key is absent.
+func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn store.DesignTurn, spec *agent.Spec) error {
+	chat, _, err := e.deps.Store.DesignChat(ctx, turn.ChatID)
+	if err != nil {
+		return err
+	}
 	cfg, err := config.Load(filepath.Join(e.deps.ProjectPath, ".theora", "config", "theora.json"))
 	if err != nil {
 		return err
 	}
-	spec.DetectThreshold = config.DefaultAssistant().DetectThreshold
+	settings, name := config.DefaultAssistant(), "비서"
 	if cfg.Assistant != nil {
-		spec.DetectThreshold = cfg.Assistant.DetectThreshold
+		settings, name = cfg.Assistant, cfg.Assistant.Name
 	}
-	spec.Detect = func(ctx context.Context, text string) (float64, error) { return e.detectAssistant(ctx, runID, text) }
-	return nil
+	if name == "" {
+		name = "비서"
+	}
+	memory := filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "memory")
+	if err := os.MkdirAll(memory, 0700); err != nil {
+		return err
+	}
+	if err := e.pruneAssistantUndo(); err != nil {
+		return err
+	}
+	policy := agent.AssistantPolicy{Mode: chat.Mode, Folders: append(append([]string{}, chat.Folders...), memory)}
+	for _, rule := range settings.Rules {
+		policy.Rules = append(policy.Rules, agent.AssistantRule{Kind: rule.Kind, Target: append([]string{}, rule.Target...), Outside: rule.Outside, Action: rule.Action})
+	}
+	spec.DetectThreshold = settings.DetectThreshold
+	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp")}
+	e.assistantCallbacks(a.runID, spec.Assistant, turn)
+	if err := e.assistantStartTaint(ctx, a.runID, spec.Assistant, turn.ChatID, turn.ID); err != nil {
+		return err
+	}
+	spec.Packet, spec.Images, err = e.designPacket(ctx, turn, *spec, name)
+	return err
 }
 
 // Each chat turn reads a fresh credential snapshot and owns all its connections.
-func (e *Engine) openDesignMCP(ctx context.Context, all bool) (*agent.MCPSession, error) {
+func (e *Engine) openDesignMCP(ctx context.Context) (*agent.MCPSession, error) {
+	if e.deps.openMCP != nil {
+		return e.deps.openMCP(ctx)
+	}
 	servers, invalid, loadErr := config.LoadMCP(filepath.Join(e.deps.ProjectPath, ".theora", "config", "mcp.json"))
 	if loadErr != nil {
 		invalid["file"] = loadErr.Error()
@@ -291,7 +283,7 @@ func (e *Engine) openDesignMCP(ctx context.Context, all bool) (*agent.MCPSession
 	for name, s := range servers {
 		entries = append(entries, agent.MCPServer{Name: name, Command: s.Command, Env: s.Env, URL: s.URL, Token: s.Token, Tools: s.Tools})
 	}
-	session, statuses := agent.OpenMCP(ctx, entries, all)
+	session, statuses := agent.OpenMCP(ctx, entries)
 	states := make(map[string]agent.MCPServerStatus)
 	for _, status := range statuses {
 		states[status.Name] = status
@@ -476,27 +468,7 @@ func (e *Engine) resetDesigner(ctx context.Context) error {
 			}
 		}
 	}
-	return e.resetDesignTrees(ctx)
-}
-
-func (e *Engine) resetDesignTrees(ctx context.Context) error {
-	root := filepath.Join(e.deps.ProjectPath, ".theora", "worktrees")
-	err := e.removeTaskTree(ctx, filepath.Join(root, "designer"), "")
-	entries, readErr := os.ReadDir(root)
-	if os.IsNotExist(readErr) {
-		return err
-	}
-	if readErr != nil {
-		return errors.Join(err, readErr)
-	}
-	for _, entry := range entries {
-		digits := strings.TrimPrefix(entry.Name(), "designer-")
-		if !entry.IsDir() || digits == entry.Name() || len(digits) == 0 || digits[0] < '1' || digits[0] > '9' || strings.Trim(digits, "0123456789") != "" {
-			continue
-		}
-		err = errors.Join(err, e.removeTaskTree(ctx, filepath.Join(root, entry.Name()), ""))
-	}
-	return err
+	return nil
 }
 
 type designActions struct {
@@ -537,6 +509,11 @@ func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, er
 	}
 	revision, err := a.e.deps.Store.SaveDesignTurnDraft(a.ctx, a.chat, a.turn, card, a.e.deps.Clock.Now())
 	if err != nil {
+		return "", err
+	}
+	// The saved drafts are the chat's design record; the chat's own draft column
+	// stays written above only while registration still reads it.
+	if _, err := a.e.deps.Store.PutDesignDraft(a.ctx, a.chat, goal.ID, card, a.e.deps.Clock.Now()); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d%s", revision, goal.ID, len(tasks), len(edges), warnings), nil

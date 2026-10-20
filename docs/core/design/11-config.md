@@ -63,7 +63,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 ### 11.5 비서 설정
 
-최상위 assistant가 없으면 비서는 꺼져 있다. 켜기의 기본은 아래와 같으며 Default()·project add는 이 키를 쓰지 않는다.
+최상위 assistant는 대화의 이름·규칙·판정 기준과 새 대화의 범위 기본값이다. 키가 없어도 대화 run은 DefaultAssistant() 값으로 동작한다. 기본값은 아래와 같으며 Default()·project add는 이 키를 쓰지 않는다.
 
 ```json
 {
@@ -81,7 +81,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 선택 문자열 name은 앞뒤 공백을 자른 1–20 rune이며 제어 문자를 받지 않는다. 공백만인 입력은 거부하고 빈 문자열은 키를 빼고 저장한다. 이름이 없으면 표시 이름은 `비서`다. 사진은 설정이 아니라 `.theora/data/assistant-avatar` 상태 파일이다(§18.11).
 
-mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지와 행동 판정의 기준값이다. 설정은 다음 비서 턴부터 적용한다.
+mode는 sandbox 또는 unrestricted, folders는 쓰기 허용 절대 경로(대소문자 무시 중복 금지), detect_threshold는 0보다 크고 1 이하인 주입 감지와 행동 판정의 기준값이다. name·rules·detect_threshold는 다음 대화 턴부터 적용한다. 실행 정책의 mode·folders는 설정 기본값이 아니라 해당 대화의 저장된 범위를 쓰며 메모리 폴더를 허용 폴더에 더한다.
 
 rules의 kind는 run 또는 send(MCP 쓰기 도구), target은 비어 있지 않은 argv 접두 또는 MCP 도구 이름 하나, action은 allow·ask·deny다. outside는 run에만 쓰며 sandbox 밖 실행 여부도 일치해야 한다. 기본 두 명령은 DB를 열어야 해 outside=true다. 맞는 규칙은 거부 > 묻기 > 허용 순, 없으면 행동 판정을 거친다. 파일 쓰기에는 항상 허용 규칙이 없다. 실행·주입 감지와 승인 경계는 §7·§12·§13을 따른다.
 

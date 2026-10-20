@@ -50,7 +50,7 @@ func checkDesignReviewChanges(t *testing.T, f *fixture, turn store.DesignTurn) {
 
 func checkDesignReviewRun(t *testing.T, f *fixture, chat int64) {
 	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
-	if err != nil || run.Attempt != 0 || run.Round != 1 || run.Status != "succeeded" || run.BaseCommit != f.base || run.Worktree != f.e.designTree(chat) || run.Usage.Input != 5 {
+	if err != nil || run.Attempt != 0 || run.Round != 1 || run.Status != "succeeded" || run.BaseCommit != f.base || run.Worktree != "" || run.Usage.Input != 5 {
 		t.Fatal(run, err)
 	}
 	var result designReviewResult
