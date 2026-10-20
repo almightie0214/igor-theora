@@ -16,9 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const designTurnTokens = 300000
-const designTurnDuration = 30 * time.Minute
-const designBudgetLine = "이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
+const designBudgetLine = "이번 답이 limits의 토큰·시간 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
 
 func designRef() graph.TaskRef { return graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask} }
 
@@ -52,9 +50,9 @@ func (e *Engine) startDesignTurn(ctx context.Context, turn store.DesignTurn) err
 			delivery, turn = d, d.DesignTurn
 		}
 	}
-	// A linked run already took external actions; only a review turn, which has
-	// none, may run again.
-	if turn.RunID != 0 && turn.Kind != "review" {
+	// A linked run already took external actions; only review and compact
+	// turns, which have none, may run again.
+	if turn.RunID != 0 && turn.Kind != "review" && turn.Kind != "compact" {
 		return e.deps.Store.FailDesignTurn(ctx, turn.ID, turn.RunID, assistantInterrupted, store.DesignTurnMeta{})
 	}
 	a, err := e.openDesignTurn(ctx, turn)
@@ -128,11 +126,12 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	a.designModel = &Role{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}
 	spec.Provider = observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: a.runID, stage: a.stage, model: a.designModel}
 	spec.CacheKey = fmt.Sprintf("design-chat:%d", turn.ChatID)
-	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
-	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
 	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	spec.ChatBoundary = e.designBoundary(turn.ID)
+	if turn.Kind == "compact" {
+		return spec, nil
+	}
 	if err := e.designChatContext(ctx, a, turn, &spec); err != nil {
 		return spec, err
 	}
@@ -197,6 +196,9 @@ func (e *Engine) runDesignWork(ctx context.Context, a *attemptState, turn store.
 	if turn.Kind == "review" {
 		return e.runDesignReview(ctx, a, turn)
 	}
+	if turn.Kind == "compact" {
+		return e.runChatCompact(ctx, a, turn)
+	}
 	return e.runDesignAgent(ctx, a, turn)
 }
 
@@ -212,7 +214,9 @@ func (e *Engine) runDesignAgent(ctx context.Context, a *attemptState, turn store
 	defer func() { err = errors.Join(err, spec.MCP.Close()) }()
 	result, err := agent.Run(ctx, spec)
 	a.result = result.Maestro
-	a.usage = store.Usage{Input: result.Usage.Input, Output: result.Usage.Output, CachedInput: result.Usage.CachedInput}
+	a.usage.Input += result.Usage.Input
+	a.usage.Output += result.Usage.Output
+	a.usage.CachedInput += result.Usage.CachedInput
 	if err == nil && result.Kind == "steered" {
 		a.result = designSteeredResult()
 		return e.designContext(spec, result), nil
@@ -263,6 +267,9 @@ func (e *Engine) designChatContext(ctx context.Context, a *attemptState, turn st
 	spec.DetectThreshold = settings.DetectThreshold
 	spec.Assistant = &agent.Assistant{Policy: policy, MemoryDir: memory, UndoDir: assistantUndo(e.deps.ProjectPath, turn.ID), ProjectDir: e.deps.ProjectPath, TmpDir: filepath.Join(e.deps.ProjectPath, ".theora", "assistant", "tmp")}
 	e.assistantCallbacks(a.runID, spec.Assistant, turn)
+	if _, err := e.compactChat(ctx, a, turn, spec, false); err != nil {
+		return err
+	}
 	if err := e.assistantStartTaint(ctx, a.runID, spec.Assistant, turn.ChatID, turn.ID); err != nil {
 		return err
 	}
@@ -365,15 +372,25 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 	}
 	// Do not publish an unchecked proposal, even if reading the draft fails.
 	result.DraftAction = nil
-	c, turns, err := e.deps.Store.DesignChat(ctx, chat)
+	_, turns, err := e.deps.Store.DesignChat(ctx, chat)
 	if err != nil {
 		return "", fmt.Errorf("read draft for proposal: %w", err)
 	}
-	if len(c.Draft) == 0 || c.Revision != a.Revision || c.DraftID != a.Goal {
-		return "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록·삭제하지 않았습니다.", nil
+	drafts, err := e.deps.Store.DesignDrafts(ctx, chat)
+	if err != nil {
+		return "", err
+	}
+	var draft store.DesignDraft
+	for _, d := range drafts {
+		if d.ID == a.Goal {
+			draft = d
+		}
+	}
+	if len(draft.Body) == 0 || draft.Revision != a.Revision {
+		return "초안 동작 제안이 현재 초안 id·revision과 일치하지 않습니다. 현재 초안을 확인해 새 제안을 요청하세요. 등록하지 않았습니다.", nil
 	}
 	if a.Action == "register" {
-		latest, err := e.designReviewLatest(ctx, turns, 0)
+		latest, err := e.designReviewLatest(ctx, turns, 0, a.Goal)
 		if err != nil {
 			return "", err
 		}
@@ -383,9 +400,7 @@ func (e *Engine) designReplyProposal(ctx context.Context, chat int64, result *ag
 		result.DraftAction = a
 		return fmt.Sprintf("r%d 설계 리뷰를 시작합니다. PASS하면 바로 등록하고, 지적이 있으면 설계자가 고친 뒤 다시 리뷰합니다.", a.Revision), nil
 	}
-	effect, confirmation := "초안만 비웁니다. 대화와 첨부는 유지됩니다.", fmt.Sprintf("초안삭제 r%d", a.Revision)
-	result.DraftAction = a
-	return fmt.Sprintf("대상: %s (%s), 초안 r%d.\n%s\n이것은 제안이며 아직 등록·삭제하지 않았습니다. 실행하려면 다음 확인 문구를 그대로 입력하세요:\n`%s`", c.DraftTitle, a.Goal, a.Revision, effect, confirmation), nil
+	return "", errors.New("draft action must be register")
 }
 
 // Answer inputs carry context, never registration or deletion authority.
@@ -450,9 +465,6 @@ func (e *Engine) finishDesignTurn(ctx context.Context, turn store.DesignTurn, ru
 }
 
 func (e *Engine) resetDesigner(ctx context.Context) error {
-	if err := e.deps.Store.ExpireDesignRegisterProposals(ctx, e.deps.Clock.Now()); err != nil {
-		return err
-	}
 	runs, err := e.deps.Store.Runs(ctx, designRef(), nil)
 	if err != nil {
 		return err
@@ -509,11 +521,6 @@ func (a designActions) SaveDraft(design string, raw json.RawMessage) (string, er
 	}
 	revision, err := a.e.deps.Store.SaveDesignTurnDraft(a.ctx, a.chat, a.turn, card, a.e.deps.Clock.Now())
 	if err != nil {
-		return "", err
-	}
-	// The saved drafts are the chat's design record; the chat's own draft column
-	// stays written above only while registration still reads it.
-	if _, err := a.e.deps.Store.PutDesignDraft(a.ctx, a.chat, goal.ID, card, a.e.deps.Clock.Now()); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("saved revision %d: %s tasks %d edges %d%s", revision, goal.ID, len(tasks), len(edges), warnings), nil

@@ -16,7 +16,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/almightie0214/igor-theora/core/claude"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
@@ -274,7 +273,7 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 
 func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {
 	deps.RegisterGoal = func(ctx context.Context, card []byte) (string, error) {
-		return registerGoalCard(ctx, deps.ProjectPath, issues, deps.Store, card)
+		return syncGoalIssue(ctx, deps.ProjectPath, issues, deps.Store, card)
 	}
 }
 
@@ -425,8 +424,8 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
-	for _, name := range accountProviders {
-		p.files[name] = &providerFile{path: filepath.Join(project, ".theora", "config", name+"-auth.json")}
+	for _, provider := range codex.Providers {
+		p.files[provider.ID] = &providerFile{path: authPath(project, provider.ID)}
 	}
 	p.resetAccountState()
 	return p
@@ -489,19 +488,6 @@ func (p *fileProvider) loadClient(name string, file *providerFile) (*codex.Clien
 		file.current, file.stamp = codex.NewClient(auth, opts), info.ModTime()
 	}
 	return file.current, nil
-}
-
-func providerOptions(name string, auth *codex.Auth) codex.Options {
-	switch name {
-	case "claude":
-		return claude.Options(auth)
-	case "xai":
-		return codex.XAIOptions()
-	case "coral":
-		return codex.CoralOptions()
-	default:
-		return codex.CodexOptions(auth)
-	}
 }
 
 func (p *fileProvider) updateUserAgent(ctx context.Context, name string, file *providerFile) {

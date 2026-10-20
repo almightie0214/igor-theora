@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/store"
@@ -75,11 +74,15 @@ func (e *Engine) assistantRequest(ctx context.Context, turn store.DesignTurn) (s
 // assistantStartTaint marks a turn whose conversation still carries an earlier
 // exposed answer, inspecting only the runs of the turns actually kept.
 func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.Assistant, chat int64, id int64) error {
-	_, turns, err := e.deps.Store.DesignChat(ctx, chat)
+	c, turns, err := e.deps.Store.DesignChat(ctx, chat)
 	if err != nil {
 		return err
 	}
-	kept, _ := assistantContextTurns(turns, id)
+	if c.CheckpointTainted {
+		a.Tainted = true
+		return e.writeNote(ctx, runID, map[string]any{"assistant_taint": "checkpoint"})
+	}
+	kept := assistantContextTurns(turns, id)
 	included := make([]int64, len(kept))
 	for i, turn := range kept {
 		included[i] = turn.RunID
@@ -97,25 +100,16 @@ func (e *Engine) assistantStartTaint(ctx context.Context, runID int64, a *agent.
 	return nil
 }
 
-// assistantContextTurns returns the completed earlier turns whose blocks fit the
-// conversation budget and how many blocks were dropped. The current turn and
-// incomplete turns are not conversation blocks.
-func assistantContextTurns(turns []store.DesignTurn, id int64) ([]store.DesignTurn, int) {
+// assistantContextTurns keeps every completed, unmarked turn. Compaction, not
+// silent truncation, owns the conversation budget.
+func assistantContextTurns(turns []store.DesignTurn, id int64) []store.DesignTurn {
 	var blocks []store.DesignTurn
-	total := 0
 	for _, turn := range turns {
-		if turn.ID == id || !turn.Complete() {
-			continue
+		if turn.ID != id && turn.Complete() && turn.CompactedAt.IsZero() {
+			blocks = append(blocks, turn)
 		}
-		blocks = append(blocks, turn)
-		total += utf8.RuneCountInString(assistantTurnBlock(turn))
 	}
-	start := 0
-	for total > 39900 && start < len(blocks) {
-		total -= utf8.RuneCountInString(assistantTurnBlock(blocks[start]))
-		start++
-	}
-	return blocks[start:], start
+	return blocks
 }
 
 // assistantTurnBlock is the conversation block for one answered turn: the user's
@@ -136,11 +130,8 @@ func assistantTurnBlock(turn store.DesignTurn) string {
 }
 
 func assistantConversation(turns []store.DesignTurn, id int64) string {
-	kept, omitted := assistantContextTurns(turns, id)
+	kept := assistantContextTurns(turns, id)
 	prefix := ""
-	if omitted > 0 {
-		prefix = fmt.Sprintf("앞 대화 %d턴 생략, 메모리를 본다\n", omitted)
-	}
 	var blocks, missed []string
 	for _, turn := range kept {
 		if turn.Answer == "" && turn.Error != "" {

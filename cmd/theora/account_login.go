@@ -14,7 +14,12 @@ import (
 	"github.com/almightie0214/igor-theora/core/codex"
 )
 
-var accountProviders = []string{"codex", "claude", "xai", "coral"}
+var accountProviders = func() (ids []string) {
+	for _, p := range codex.Providers {
+		ids = append(ids, p.ID)
+	}
+	return ids
+}()
 
 var errInvalidAccount = errors.New("invalid account")
 var errAccountNumberExhausted = errors.New("account number exhausted")
@@ -47,7 +52,8 @@ func addAccountCreate(ctx context.Context, provider, project string, run func(co
 }
 
 func loginProviderName(provider string) bool {
-	return containsAccount(accountProviders, provider)
+	_, ok := codex.ProviderByID(provider)
+	return ok
 }
 
 func loginTempPath(dir string) (string, error) {

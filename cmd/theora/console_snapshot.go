@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/graph"
@@ -47,6 +48,7 @@ type consoleData struct {
 	Control    consoleRow     `json:"control"`
 	Execution  consoleRow     `json:"execution"`
 	Counts     map[string]int `json:"counts"`
+	Providers  []consoleRow   `json:"providers"`
 	Goals      []consoleRow   `json:"goals"`
 	Tasks      []consoleRow   `json:"tasks"`
 	GraphTasks []consoleRow   `json:"graph_tasks"`
@@ -60,6 +62,9 @@ type consoleData struct {
 
 func consoleSnapshot(ctx context.Context, s *store.Store, project string) (consoleData, error) {
 	d := consoleData{Counts: map[string]int{"blocked": 0, "running": 0, "ready": 0, "pending": 0, "done": 0}, Goals: []consoleRow{}, Tasks: []consoleRow{}, GraphTasks: []consoleRow{}, Inbox: []consoleRow{}}
+	for _, p := range codex.Providers {
+		d.Providers = append(d.Providers, consoleRow{"id": p.ID, "name": p.Name, "login": p.Login, "key": p.Key})
+	}
 	cfg, err := config.Load(filepath.Join(project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return d, err

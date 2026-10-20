@@ -13,6 +13,25 @@ import (
 	"testing"
 )
 
+func TestChatCheckpointRequest(t *testing.T) {
+	t.Parallel()
+	spec := Spec{ProviderName: "claude", Model: "chat-model", Effort: "high", ServiceTier: "priority", RunID: "12", CacheKey: "design-chat:4", Fallback: []codex.Target{{Provider: "codex", Model: "other"}}}
+	prior := []byte(`{"decisions":["earlier"]}`)
+	req := ChatCheckpointRequest(spec, prior, "removed chat turns")
+	if !CheckpointRequest(req) || req.Instructions != CheckpointInstructions || req.Provider != spec.ProviderName || req.Model != spec.Model || req.Effort != spec.Effort || req.ServiceTier != spec.ServiceTier || req.RunID != spec.RunID || req.CacheKey != spec.CacheKey || !reflect.DeepEqual(req.Fallback, spec.Fallback) {
+		t.Fatal(req)
+	}
+	checkCheckpointOutputSchema(t, req.OutputSchema)
+	if len(req.Items) != 1 || len(req.Tools) != 0 || req.Items[0].Role != "user" {
+		t.Fatal(req)
+	}
+	for _, text := range []string{checkpointInputHead, "# 이전 checkpoint\n" + string(prior), "# 제거되는 기록\nremoved chat turns"} {
+		if !strings.Contains(req.Items[0].Text, text) {
+			t.Fatal(req.Items)
+		}
+	}
+}
+
 func TestCheckpoint(t *testing.T) {
 	for _, scenario := range []struct {
 		name  string

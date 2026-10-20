@@ -105,6 +105,8 @@ compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructi
 
 병합한 `# Checkpoint`는 packet 바로 뒤에 두고 보존한 group을 원래 순서로 붙인다. 계획·요약 형식·파싱·크기·입력 감소 실패와 incomplete 요약은 `compaction_failed`로 끝나며 agent가 다시 요약하지 않는다. provider 전송 실패·거부·context 초과·취소는 §7.2의 실패 분류를 유지한다. delta는 저장 요청의 OutputSchema 유무로 판별한다(`agent.CheckpointRequest`). checkpoint 요청만 OutputSchema를 채운다. engine의 대화 복원·예산 이월과 계정 reasoning 기록도 같은 구별을 하므로 delta를 본 대화 snapshot으로 취급하지 않는다. delta 뒤 본 요청 전에 중단되면 직전 본 대화를 잇는다. 성공한 compaction note에는 generation·removed_items·chars_per_token·input_before·chars_after·checkpoint를 남겨 실제 입력과 줄인 내용을 함께 확인할 수 있게 한다.
 
+대화 턴 사이의 압축은 §20.11을 따른다. `ChatCheckpointRequest(spec, prior, removed)`는 같은 `CheckpointInstructions`·구조화 schema·요약 자료 머리말과 대화의 model snapshot으로 요청을 만든다. `MergeChatCheckpoint`는 같은 응답 검증과 `mergeCheckpoint` 규칙으로 이전 JSON과 응답을 병합하되 다섯 의미 필드만 저장한다. run의 기계 필드는 대화 checkpoint에 섞지 않는다.
+
 ### 7.6 예산과 무진전
 
 스텝·tool 호출 개수의 상한은 없다. 끝내야 할 작업의 크기 대신 반복 횟수로 유용한 실행을 끊지 않고, 실제 비용·경과 시간·반복 정체를 제한한다.

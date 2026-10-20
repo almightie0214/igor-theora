@@ -4,13 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net/http"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/codex"
 )
 
 type consoleLoginError struct {
@@ -39,12 +41,12 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	name := input.Provider
-	if name == "coral" {
-		return nil, 400, errors.New("Coral은 API 키로 연결한다")
+	p, ok := codex.ProviderByID(input.Provider)
+	if !ok {
+		return nil, 400, errors.New("provider must be one of " + strings.Join(accountProviders, ", "))
 	}
-	if !loginProviderName(name) {
-		return nil, 400, errors.New("provider must be codex, claude, xai, or coral")
+	if !p.Login {
+		return nil, 400, fmt.Errorf("%s은 API 키로 연결한다", p.Name)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -55,12 +57,12 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 	c.signals.change(c.project, []string{"login"})
 	urls, done := make(chan string, 1), make(chan error, 1)
 	go func() {
-		err := c.loginRun(c.ctx, name, c.project, loginURLWriter{urls})
+		err := c.loginRun(c.ctx, p.ID, c.project, loginURLWriter{urls})
 		c.mu.Lock()
 		c.login = false
 		if err != nil {
 			message := strings.NewReplacer("\n", " ", "\r", " ").Replace(err.Error())
-			c.loginError = &consoleLoginError{Provider: name, Message: message, At: c.now().UTC()}
+			c.loginError = &consoleLoginError{Provider: p.ID, Message: message, At: c.now().UTC()}
 		}
 		c.mu.Unlock()
 		if err == nil {
@@ -74,12 +76,12 @@ func (c *consoleControl) provider(ctx context.Context, path string, data []byte)
 	defer c.mu.Lock()
 	select {
 	case output := <-urls:
-		return loginURLRow(name, output), 200, nil
+		return loginURLRow(p.ID, output), 200, nil
 	case err := <-done:
 		// Even a fast completion must return the URL/code already shown.
 		select {
 		case output := <-urls:
-			return loginURLRow(name, output), 200, nil
+			return loginURLRow(p.ID, output), 200, nil
 		default:
 			return consoleRow{}, statusForError(err), err
 		}
@@ -94,7 +96,11 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleR
 		Provider, Key string
 		WorkspaceID   json.RawMessage `json:"workspace_id"`
 	}
-	if decodeConsole(data, &input) != nil || (input.Provider != "claude" && input.Provider != "coral") {
+	if decodeConsole(data, &input) != nil {
+		return nil, 400, errors.New("API 키 요청 형식 오류")
+	}
+	p, ok := codex.ProviderByID(input.Provider)
+	if !ok || !p.Key {
 		return nil, 400, errors.New("API 키 요청 형식 오류")
 	}
 	input.Key = strings.TrimSpace(input.Key)
@@ -104,8 +110,8 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleR
 	}
 	workspace := ""
 	if len(input.WorkspaceID) > 0 {
-		if input.Provider == "coral" {
-			return nil, 400, errors.New("Coral은 워크스페이스 ID를 쓰지 않는다")
+		if input.Provider != "claude" {
+			return nil, 400, fmt.Errorf("%s은 워크스페이스 ID를 쓰지 않는다", p.Name)
 		}
 		if err := json.Unmarshal(input.WorkspaceID, &workspace); err != nil {
 			return nil, 400, errors.New("워크스페이스 ID 형식 오류")
@@ -137,33 +143,16 @@ func (c *consoleControl) providerKey(ctx context.Context, data []byte) (consoleR
 }
 
 func (c *consoleControl) checkProviderKey(ctx context.Context, provider, key, workspace string) (int, error) {
-	url := c.claudeModels
-	if provider == "coral" {
-		url = c.coralModels
+	auth := &codex.Auth{Provider: provider, APIKey: key, WorkspaceID: workspace}
+	err := codex.NewClient(auth, c.providerPreset(provider, auth)).CheckAccess(ctx)
+	if err == nil {
+		return 200, nil
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return 500, errors.New("API 키 확인 실패")
+	var rejected *codex.ErrProviderRejected
+	if errors.As(err, &rejected) {
+		return claudeKeyRejection(rejected.Status, rejected.Body)
 	}
-	if provider == "coral" {
-		req.Header.Set("Authorization", "Bearer "+key)
-	} else {
-		req.Header.Set("x-api-key", key)
-		req.Header.Set("anthropic-version", "2023-06-01")
-		if workspace != "" {
-			req.Header.Set("anthropic-workspace-id", workspace)
-		}
-	}
-	client := http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 502, errors.New("API 키 연결 실패")
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return claudeKeyRejection(resp)
-	}
-	return 200, nil
+	return 502, errors.New("API 키 연결 실패")
 }
 
 func loginURLRow(provider, output string) consoleRow {

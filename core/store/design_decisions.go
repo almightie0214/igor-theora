@@ -5,27 +5,16 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
-	"time"
 )
 
-var (
-	ErrDesignProposalAbsent = errors.New("latest design turn has no eligible proposal")
-	ErrDesignConfirmation   = errors.New("design confirmation does not match proposal")
-)
+var ErrDesignProposalAbsent = errors.New("latest design turn has no eligible proposal")
 
-// DraftAction requests a registration review or proposes a confirmed deletion.
+// DraftAction requests registration review for a saved draft.
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
 	Goal     string `json:"goal"`
-}
-
-// DesignDecision holds a consumed deletion confirmation, already completed.
-type DesignDecision struct {
-	TurnID int64
-	DraftAction
 }
 
 const designDecisionProcessing = "Goal 등록을 처리하고 있습니다."
@@ -39,95 +28,10 @@ func designDraftAction(result string) *DraftAction {
 		return nil
 	}
 	a := value.DraftAction
-	if (a.Action != "register" && a.Action != "delete") || a.Revision <= 0 || strings.TrimSpace(a.Goal) == "" {
+	if a.Action != "register" || a.Revision <= 0 || strings.TrimSpace(a.Goal) == "" {
 		return nil
 	}
 	return a
-}
-
-func designConfirmation(a DraftAction) string {
-	if a.Action == "register" {
-		return fmt.Sprintf("등록 %s r%d", a.Goal, a.Revision)
-	}
-	return fmt.Sprintf("초안삭제 r%d", a.Revision)
-}
-
-// BeginDesignDecision serializes admission with all other chat writes. Refusal
-// rolls back even the lock write, leaving no confirmation turn behind.
-func (s *Store) BeginDesignDecision(ctx context.Context, chat int64, input DesignTurnInput, at time.Time) (decision DesignDecision, err error) {
-	if len(input.Attachments) != 0 {
-		return decision, &DesignAttachmentError{Reason: "confirmation cannot have attachments"}
-	}
-	hash, err := designRequestHash(chat, input)
-	if err != nil {
-		return decision, err
-	}
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return decision, err
-	}
-	defer rollback(tx, &err)
-	// Serialize with every admission writer before checking the original intent.
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
-		return decision, err
-	}
-	if input.RequestID != "" {
-		prior, priorErr := designRequestTurn(ctx, tx, input.RequestID, hash)
-		if priorErr == nil {
-			decision.TurnID = prior.ID
-			return decision, tx.Commit()
-		}
-		if !errors.Is(priorErr, sql.ErrNoRows) {
-			return decision, priorErr
-		}
-	}
-	c, err := designChatForWrite(ctx, tx, chat)
-	if err != nil {
-		return decision, err
-	}
-	a, err := designDecisionAction(ctx, tx, c, input.Text)
-	if err != nil {
-		return decision, err
-	}
-	if a.Action != "delete" {
-		return decision, ErrDesignProposalAbsent
-	}
-	answer := fmt.Sprintf("초안 %s r%d를 삭제했습니다. 대화와 첨부는 유지됩니다.", a.Goal, a.Revision)
-	_, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft='',draft_revision=draft_revision+1,updated_at=? WHERE id=?`, timestamp(at), chat)
-	if err != nil {
-		return decision, err
-	}
-	res, err := tx.ExecContext(ctx, `INSERT INTO design_turns(chat_id,text,created_at,answer,answered_at,delivery,request_id,request_hash,accepts_choices) VALUES(?,?,?,?,?,'done',?,?,?)`, chat, input.Text, timestamp(at), answer, timestamp(at), input.RequestID, hash, input.AcceptsChoices)
-	if err != nil {
-		return decision, err
-	}
-	decision.TurnID, err = res.LastInsertId()
-	if err != nil {
-		return decision, err
-	}
-	decision.DraftAction = a
-	return decision, tx.Commit()
-}
-
-func designDecisionAction(ctx context.Context, tx *sql.Tx, c DesignChat, text string) (DraftAction, error) {
-	if c.Pending {
-		return DraftAction{}, ErrDesignTurnPending
-	}
-	turns, err := designTurns(ctx, tx, `t.chat_id=? ORDER BY t.id DESC LIMIT 1`, c.ID)
-	if err != nil {
-		return DraftAction{}, err
-	}
-	if len(turns) == 0 || turns[0].DraftAction == nil {
-		return DraftAction{}, ErrDesignProposalAbsent
-	}
-	a := *turns[0].DraftAction
-	if len(c.Draft) == 0 || c.Revision != a.Revision || c.DraftID != a.Goal {
-		return a, ErrDesignDraftChanged
-	}
-	if strings.TrimSpace(text) != designConfirmation(a) {
-		return a, ErrDesignConfirmation
-	}
-	return a, nil
 }
 
 // Clean up markers and processing answers left by old UI registrations in one

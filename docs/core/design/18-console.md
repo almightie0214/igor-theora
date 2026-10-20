@@ -41,7 +41,7 @@
 
 | SSE 이벤트 | 데이터와 소비 방식 |
 |---|---|
-| `base` | `{sources:[{project,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 현재 출처에는 engine·control·inbox·judge도, 외부 출처에는 그 출처의 행·개수·execution이 온다. |
+| `base` | `{sources:[{project,snapshot,after}]}`. 새 연결마다 출처별 현재 화면과 이벤트 cursor를 읽는다. 현재 출처에는 engine·control·inbox·judge와 등록 표 순서의 providers({id,name,login,key})도, 외부 출처에는 그 출처의 행·개수·execution이 온다. |
 | `rows` | `project`와 바뀐 머리 필드·행, `removed`의 삭제 행 키. tasks·goals·graph_tasks·goal_tasks는 키별 병합하고 나머지 필드는 교체한다. 내용이 같은 값은 보내지 않는다. |
 | `log` | `{project,goal,task,runs,after}`. 바뀐 run 머리와 cursor 뒤의 요약 이벤트를 보낸다. 선택한 Task나 해당 설계 대화의 로그에만 적용한다. |
 | `tables` | `{project,tables}`. 상세·완료·사용량·비교·설정 등 현재 보이는 패널의 관련 표만 다시 읽게 한다. 보드 snapshot을 재요청하는 신호가 아니다. |
@@ -184,11 +184,11 @@ Goal·제목·시도·완료 머리는 정렬 가능하고 활성 머리를 다�
 
 #### 계정
 
-Provider 계정은 provider별 한 표에서 순위·사용량·상세·동작을 보인다. 사용량 칸은 한도 창마다 기간·막대·정수 사용률·리셋 남은 시간·표시 칩의 다섯 고정 칸을 한 줄에 두어 표 전체에서 막대의 시작과 끝이 같고, 리셋은 사용률 칸 바로 뒤에서 시작하며 칩이 없는 줄도 칩 자리를 비운다. 기간 칸은 `1주 · Fable`이 들어가는 폭이며 더 긴 이름은 말줄임하고 마우스·키보드 포커스 툴팁으로 전체를 보인다. 키 계정은 잔액(또는 `API 크레딧`)과 관측 시각을 한 줄에, 조회 오류를 그 아래에 둔다. 상세에는 플랜·구독 만료·크레딧만 둔다. account id·토큰 만료는 계정 칸 title에 둔다. 순서는 드래그 또는 Alt+위/아래로 바꾸고 계정별로 연결 해제한다. 한도 소진·거부·조회 오류는 정상 연결과 구별한다. 구독 계정의 `한도 뒤 크레딧`은 계정 key별 토글이며 API 키 계정에는 두지 않는다.
+Provider 계정은 provider별 한 표에서 순위·사용량·상세·동작을 보인다. 계정 묶음·모델 메뉴·보일 모델 카드·설계 모델 선택·provider 표시 이름은 snapshot의 providers 순서와 이름을 읽는다. 부팅 때 state.snapshot을 읽는 source를 한 번 연결하므로 어느 화면으로 바로 들어와도 첫 base 뒤 같은 목록을 쓰며 이후 snapshot 교체도 즉시 반영한다. /api/settings에는 목록을 복제하지 않는다. 사용량 칸은 한도 창마다 기간·막대·정수 사용률·리셋 남은 시간·표시 칩의 다섯 고정 칸을 한 줄에 두어 표 전체에서 막대의 시작과 끝이 같고, 리셋은 사용률 칸 바로 뒤에서 시작하며 칩이 없는 줄도 칩 자리를 비운다. 기간 칸은 `1주 · Fable`이 들어가는 폭이며 더 긴 이름은 말줄임하고 마우스·키보드 포커스 툴팁으로 전체를 보인다. 키 계정은 잔액(또는 `API 크레딧`)과 관측 시각을 한 줄에, 조회 오류를 그 아래에 둔다. 상세에는 플랜·구독 만료·크레딧만 둔다. account id·토큰 만료는 계정 칸 title에 둔다. 순서는 드래그 또는 Alt+위/아래로 바꾸고 계정별로 연결 해제한다. 한도 소진·거부·조회 오류는 정상 연결과 구별한다. 구독 계정의 `한도 뒤 크레딧`은 계정 key별 토글이며 API 키 계정에는 두지 않는다.
 
 계정 표의 열 폭은 §18.5의 조절·저장 규칙을 쓰되, 손잡이는 `계정|사용량`, `사용량|상세`, `상세|동작` 세 경계에 있고 끄는 경계 양옆의 두 열만 폭을 주고받으므로 표 전체 폭은 영역 폭 그대로다. 경계는 두 열 중 하나가 최소 폭에 닿거나 저장하는 열이 저장 상한에 닿으면 멈추며 Home/End는 그 두 끝으로 간다. 저장 열은 계정·상세·동작이고 `사용량`은 계속 남는 폭 열이라 저장 키 `theora.table.accounts`에 넣지 않으며, 영역이 바뀔 때 남는 폭은 `사용량` 열이 받아 막대 정렬이 그대로다. 열 폭을 조절하는 동안 설정 다시 읽기(자동 저장 409 충돌의 다시 읽기 포함)가 오면 표와 손잡이를 바꾸지 않고, 조절이 끝난 뒤 최신 설정으로 그리며 그린 표의 열을 영역에 맞춘다.
 
-계정 추가는 provider 로그인 또는 Claude·Coral API 키를 고르는 명시적 폼이다. Coral은 키로만 연결한다. 로그인 URL 창은 사용자 조작 때 열고 popup 차단 시 토스트에 링크·인증 코드를 남긴다. 진행 중 재클릭이 첫 로그인의 결과 관측을 없애지 않는다. API 키는 password 입력으로 받고 서버 확인 성공 뒤에만 저장한다. Claude는 선택 workspace ID도 받으며 Coral을 고르면 workspace 입력·안내를 숨기고 서버도 workspace를 거부한다. 두 키는 20–512 rune·공백 없음이며 Claude workspace는 `wrkspc_` 형식이다. Claude는 Anthropic 모델 목록, Coral은 `GET https://inference.coralbricks.ai/v1/models`에 Bearer 인증으로 10초 안 확인하고 리다이렉트하지 않는다. 401·403은 400, 다른 upstream 실패는 502이며 키·upstream 본문은 응답에 노출하지 않는다. 키 계정에는 구독 창·토큰 만료·OAuth 갱신을 표시하지 않는다.
+계정 추가는 snapshot.providers의 login·key가 참인 항목에 각각 로그인·API 키 버튼을 그리는 명시적 폼이다. KeyOnly provider는 키로만 연결한다. 로그인 URL 창은 사용자 조작 때 열고 popup 차단 시 토스트에 링크·인증 코드를 남긴다. 진행 중 재클릭이 첫 로그인의 결과 관측을 없애지 않는다. API 키는 password 입력으로 받고 서버 확인 성공 뒤에만 저장한다. Claude는 선택 workspace ID도 받으며 다른 provider를 고르면 workspace 입력·안내를 숨기고 서버도 workspace를 거부한다. 키는 20–512 rune·공백 없음이며 Claude workspace는 `wrkspc_` 형식이다. 키 확인은 생성자 표의 Options.ModelsURL로 공용 Client.CheckAccess를 호출해 모델 목록 조회와 같은 인증·Options 헤더를 보내며 10초 안 확인하고 리다이렉트하지 않는다. 200만 본문과 무관하게 성공이다. 401·403은 400, 다른 upstream 실패는 502이며 키·upstream 본문은 응답에 노출하지 않는다. 키 계정에는 구독 창·토큰 만료·OAuth 갱신을 표시하지 않는다.
 
 UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·모델 탭에서 목록을 고를 때만 `/api/settings/models`의 Catalog·ListedModels(NoRefresh)를 읽고 만료 시 엔진의 갱신을 요청할 수 있다. 설계·비서·비교는 `/api/settings`의 저장된 보일 모델만 쓰고 실시간 목록을 조회하지 않는다. 키 확인 외에도 설정 읽기에서 Claude·xAI 구독 프로필을 조건부 조회하고 `.theora/data/account-profiles.json`에 캐시한다. API 키 계정은 프로필 조회에서 제외한다. 화면 요청이 모두 오프라인 읽기라는 전제를 두지 않는다.
 
@@ -235,7 +235,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/design`, `/design/<chat>`, `/assistant` | 설계·비서 화면. 대화와 승인 계약은 §20·§12. |
 | `/visual`, `/static/<name>` | 격리 그림 shell과 허용 자산(18.2·18.6). |
 | `/events[?project=<id,...>]` | 18.3의 출처별 SSE. 모르는·읽을 수 없는 출처와 다른 query는 400. |
-| `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
+| `/api/snapshot` | 시작 프로젝트의 `project,engine,control,execution,counts,providers,goals,tasks,graph_tasks,inbox,judge`. 브라우저 보드 갱신용 재조회 경로로 쓰지 않는다. |
 | `/api/projects` | `projects,execution,partial,registry_error`. 출처마다 id·name·path·branch·current·error·counts. |
 | `/api/project-board` | 출처별 `goals,tasks,goal_tasks,graph_sources,counts,execution`과 부분 결과 정보. 브라우저는 SSE 행으로 보드를 구성한다. |
 | `/api/project-done` | 입력 `project,q,view,sort,dir,page`와 반복 가능한 `goal`(비어 있지 않은 출처/Goal 키, 사라진 값도 허용). 출력 `projects,execution,partial,registry_error,counts,view,rows,groups,total,page,goal_options`. `goal_options`는 Goal 필터·페이지 적용 전 검색된 전체 완료 집합의 `{value,label,count}` 목록이며 count는 완료 Task 수다. 18.8의 합산·정렬·페이지 계약. |
@@ -268,8 +268,8 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/compare/add` | CLI와 같은 `{id,arms,tasks}` plan → `{goal,pairs,tasks}`. 저장된 보일 모델·능력과 명시 창으로 검증하며 provider를 조회하지 않는다. 검증 400·중복 409. |
 | `/settings/roles`, `/settings/models`, `/settings/retro` | `{role,before,entries}`, `{revision,shown,capabilities?}`, `{revision,retro}` → 새 revision(역할 저장은 저장 뒤 해석한 전체 roles·roles_inherited도 반환). 충돌 409·검증 400. |
 | `/settings/limits` | `{max_parallel_tasks}`. 1–16 정수만 저장. |
-| `/provider/connect`, `/provider/disconnect`, `/provider/order` | provider 로그인·계정별 해제·순서 저장. 로그인 응답은 url과 필요 시 code. |
-| `/provider/key`, `/provider/credits` | `{provider,key,workspace_id?}`(provider는 claude·coral, workspace는 Claude만), `{account,allow}`. 키 확인·계정별 크레딧 설정. |
+| `/provider/connect`, `/provider/disconnect`, `/provider/order` | 표에서 Login인 provider 로그인·계정별 해제·순서 저장. 등록되지 않은 provider와 Login이 아닌 provider의 연결은 400. 로그인 응답은 url과 필요 시 code. |
+| `/provider/key`, `/provider/credits` | `{provider,key,workspace_id?}`(provider는 표에서 Key인 항목, workspace는 Claude만), `{account,allow}`. 키 확인·계정별 크레딧 설정. |
 | `/quota/refresh` | `{}`. 엔진이 한도를 수집하도록 요청하며 관측 결과는 quota 패널 읽기로 확인한다. |
 | `/judge/key`, `/judge/delete`, `/judge/enabled` | `{key}`, `{}`, `{enabled}`. 존재 여부와 공개 상태만 응답하며 키는 보내지 않는다. |
 | `/settings/assistant`, `/settings/assistant/rule`, `/assistant/decide`, `/assistant/undo` | 비서 설정·승인·되돌리기. §12·§20. |

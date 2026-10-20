@@ -66,8 +66,9 @@ class Node {
  click(){document.dispatch('click',{target:this,button:0,preventDefault(){}});}
 }
 nodes.set('quota-card',new Node('quota-card'));nodes.set('snapshot-status',new Node('snapshot-status'));
-const apiRows=structuredClone(rows), apiSnapshot={engine:{state:'running'}};
+const apiRows=structuredClone(rows), apiSnapshot={providers:[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}],engine:{state:'running'}};
 const state={quotas:structuredClone(rows),quota:'codex',quotaHTML:null,quotaOpen:false,quotaPending:0,quotaTimer:null,quotaError:'',snapshot:structuredClone(apiSnapshot),serial:0,uiRestart:null};
+V.setProviderSource(()=>state.snapshot?.providers||[]);
 let posts=[], reads=[], nextPost=()=>Promise.resolve({}), notices=[], tick=Date.now();
 class PanelDate extends Date {static now(){return tick;}}
 const context=vm.createContext({V,state,document,$:id=>nodes.get(id),Date:PanelDate,console,

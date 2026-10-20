@@ -14,6 +14,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -152,8 +153,8 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
 	}
-	if a.provider != "codex" && a.provider != "claude" && a.provider != "xai" {
-		return errors.New("--provider must be codex, claude, or xai")
+	if p, ok := codex.ProviderByID(a.provider); !ok || !p.Login {
+		return errors.New("--provider must allow login")
 	}
 	if (a.command == "start" || a.command == "stop") && len(a.values) > 0 && !controlTarget(a.values[0]) {
 		return errors.New("expected <goal>[/<task>]")

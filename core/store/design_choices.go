@@ -115,7 +115,7 @@ func (s *Store) AnswerDesignChoice(ctx context.Context, chat, source int64, answ
 	if err != nil {
 		return d, err
 	}
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET updated_at=?,queue_paused=0 WHERE id=?`, timestamp(at), chat); err != nil {
+	if err = finishDesignChoice(ctx, tx, c, source, id, input.Model, answers, at); err != nil {
 		return d, err
 	}
 	d, err = designDelivery(ctx, tx, id)

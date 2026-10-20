@@ -1,0 +1,297 @@
+package engine
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/graph"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestDraftRegister(t *testing.T) {
+	for _, mode := range []string{"success", "warning", "issue-error", "nil", "changed", "atomic", "input", "duplicate", "update", "update-atomic", "completed"} {
+		t.Run(mode, func(t *testing.T) { t.Parallel(); checkDraftRegistration(t, mode) })
+	}
+	for _, after := range []bool{false, true} {
+		t.Run(map[bool]string{false: "before-write", true: "after-write"}[after], func(t *testing.T) { t.Parallel(); checkDraftReset(t, after) })
+	}
+}
+
+func checkDraftRegistration(t *testing.T, mode string) {
+	f := newDesignFixture(t, nil)
+	card := draftGoal("draft")
+	card["design"] = reviewDraftText
+	updating := mode == "update" || mode == "completed" || mode == "update-atomic"
+	if updating {
+		card["tasks"] = append(card["tasks"].([]any), map[string]any{"id": "second", "title": "Second", "spec": "second work", "touches": []string{"core/"}})
+	}
+	turn := requestDraftReview(t, f, 0, card)
+	if updating {
+		f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return passReview(), nil })
+		designOK(t, f.e.startDesigner(f.ctx))
+		finishDesigner(t, f)
+		if mode == "completed" {
+			_, err := f.db.CloseGoal(f.ctx, "draft", "finished", "human")
+			designOK(t, err)
+		}
+		card["title"] = "Changed title"
+		turn = requestDraftReview(t, f, turn.ChatID, card)
+	}
+	if mode == "duplicate" {
+		g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
+		designOK(t, err)
+		designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
+	}
+	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) {
+		if mode == "changed" {
+			_, err := f.db.SaveDesignDraft(f.ctx, turn.ChatID, []byte(briefJSON(card)), f.clock.Now())
+			designOK(t, err)
+		}
+		return passReview(), nil
+	})
+	if strings.HasSuffix(mode, "atomic") {
+		db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+		designOK(t, err)
+		_, err = db.Exec("CREATE TRIGGER reject_draft_link BEFORE UPDATE OF registered_run ON design_drafts BEGIN SELECT RAISE(ABORT,'draft link rejected'); END")
+		designOK(t, err)
+		designOK(t, db.Close())
+	}
+	calls := 0
+	if mode != "nil" {
+		f.e.deps.RegisterGoal = func(ctx context.Context, _ []byte) (string, error) {
+			calls++
+			run, err := f.db.LastRun(ctx, designRef(), "design_review")
+			designOK(t, err)
+			drafts, err := f.db.DesignDrafts(ctx, turn.ChatID)
+			designOK(t, err)
+			if len(drafts) != 1 || drafts[0].RegisteredRun != run.ID || drafts[0].GoalID != "draft" || !strings.Contains(run.Result, `"verdict":"pass"`) {
+				t.Error("Goal link must be committed before issue", drafts, run)
+			}
+			if _, err := f.db.Goal(ctx, "draft"); err != nil {
+				t.Error(err)
+			}
+			if mode == "input" {
+				_, _, err := f.db.AddDesignTurn(ctx, turn.ChatID, store.DesignTurnInput{Text: "during issue", Mode: "queue", RequestID: "during-issue"}, f.clock.Now())
+				designOK(t, err)
+			}
+			if mode == "warning" {
+				return "issue unavailable", nil
+			}
+			if mode == "issue-error" {
+				return "", errors.New("issue failed")
+			}
+			return "", nil
+		}
+	}
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	if checkDraftRefusal(t, f, turn, mode, calls) {
+		return
+	}
+	checkDraftSuccess(t, f, turn, mode)
+	if mode != "nil" && calls != 1 {
+		t.Fatal(calls)
+	}
+	_, _, err := f.db.AddDesignTurn(f.ctx, turn.ChatID, store.DesignTurnInput{Text: "keep talking"}, f.clock.Now())
+	designOK(t, err)
+}
+
+func checkDraftSuccess(t *testing.T, f *fixture, turn store.DesignTurn, mode string) {
+	row := readDesignTurn(t, f, turn)
+	if row.Error != "" || !strings.Contains(row.Answer, "PASS") || !strings.Contains(row.Notice, "Goal draft를 등록했습니다") {
+		t.Fatal(row)
+	}
+	if (mode == "warning" || mode == "issue-error") && !strings.Contains(row.Notice, "issue 경고") {
+		t.Fatal(row)
+	}
+	goal, err := f.db.Goal(f.ctx, "draft")
+	designOK(t, err)
+	if mode == "update" {
+		tasks, err := f.db.Tasks(f.ctx, "draft")
+		designOK(t, err)
+		if goal.Title != "Changed title" || len(tasks) != 3 {
+			t.Fatal(goal, tasks)
+		}
+	}
+	if mode == "input" {
+		deliveries, err := f.db.DesignDeliveries(f.ctx, turn.ChatID)
+		designOK(t, err)
+		last := deliveries[len(deliveries)-1]
+		if last.Text != "during issue" || last.Error != "" || last.Delivery != "queued" {
+			t.Fatal(last)
+		}
+	}
+	checkReviewDelivery(t, f, turn)
+	checkRegistrationContext(t, f, turn, row)
+}
+
+func requestDraftReview(t *testing.T, f *fixture, chat int64, card map[string]any) store.DesignTurn {
+	request := queueDesign(t, f, chat, "register draft")
+	revision, err := f.db.SaveDesignDraft(f.ctx, request.ChatID, []byte(briefJSON(card)), f.clock.Now())
+	designOK(t, err)
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+	designOK(t, err)
+	value := &agent.MaestroResult{Text: "依頼した設計者の回答", DraftAction: &agent.DraftAction{Action: "register", Goal: card["id"].(string), Revision: revision}}
+	notice, err := f.e.designReplyProposal(f.ctx, request.ChatID, value)
+	designOK(t, err)
+	if value.DraftAction == nil {
+		t.Fatal("proposal blocked", notice)
+	}
+	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}))
+	designOK(t, f.db.AnswerDesignTurnThen(f.ctx, request.ID, run, value.Text, store.DesignTurnMeta{Notice: notice}, f.clock.Now(), &store.DesignTurnNext{Kind: "review", Text: "review"}))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", briefJSON(value), store.Usage{}, f.clock.Now()))
+	next, err := f.db.PendingDesignTurn(f.ctx)
+	designOK(t, err)
+	if next == nil || next.Kind != "review" {
+		t.Fatal(next)
+	}
+	return *next
+}
+
+func checkDraftReset(t *testing.T, after bool) {
+	f := newDesignFixture(t, nil)
+	card := draftGoal("draft")
+	card["design"] = reviewDraftText
+	turn := requestDraftReview(t, f, 0, card)
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: f.clock.Now()})
+	designOK(t, err)
+	_, err = f.db.ClaimDesignQueue(f.ctx, turn.ChatID, turn.ID, 0, run, f.clock.Now())
+	designOK(t, err)
+	value := &designReviewResult{Goal: "draft", Revision: 1, Review: &agent.Review{Verdict: "pass", Summary: "Verified diff"}}
+	designOK(t, f.db.SetDesignRunResult(f.ctx, run, value, store.Usage{}))
+	if after {
+		designOK(t, f.db.BeginDesignReviewRegistration(f.ctx, turn.ChatID, turn.ID, run, 1, "draft", store.DesignTurnMeta{}, f.clock.Now()))
+	}
+	// Matching content without this run's marker must not be treated as registration.
+	if !after {
+		g, tasks, edges, err := graph.ParseGoalSpec([]byte(briefJSON(card)))
+		designOK(t, err)
+		designOK(t, f.db.AddGoal(f.ctx, g, tasks, edges))
+	}
+	designOK(t, f.e.resetDesigner(f.ctx))
+	row := readDesignTurn(t, f, turn)
+	want := "등록 결과를 확인하지 못해"
+	if after {
+		want = "Goal draft 등록을 재시작 뒤 확인했습니다."
+	}
+	if !strings.Contains(row.Notice, want) || row.Answer != "설계 리뷰 r1: PASS. Verified diff" || row.Error != "" {
+		t.Fatal(row)
+	}
+	checkReviewDelivery(t, f, turn)
+}
+
+func TestDraftReviewHistory(t *testing.T) {
+	f := newDesignFixture(t, nil)
+	card := draftGoal("a")
+	card["design"] = reviewDraftText
+	turn := requestDraftReview(t, f, 0, card)
+	f.provider.set("/reviewer", func(context.Context, codex.Request, int) (codex.Response, error) { return designReviewResponse(), nil })
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	next, err := f.db.PendingDesignTurn(f.ctx)
+	designOK(t, err)
+	designOK(t, f.db.StopDesignTurn(f.ctx, next.ChatID, next.ID, f.clock.Now()))
+	card = draftGoal("b")
+	card["design"] = "B design"
+	other := requestDraftReview(t, f, turn.ChatID, card)
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if strings.Contains(req.Items[0].Text, "# Prior findings") || !strings.Contains(req.Items[0].Text, "Goal b, 초안 r1") || !strings.Contains(req.Items[0].Text, "B design") {
+			t.Error(req.Items[0].Text)
+		}
+		return passReview(), nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, other); row.Error != "" || !strings.Contains(row.Notice, "Goal b를 등록했습니다") {
+		t.Fatal(row)
+	}
+	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	data, _ := json.Marshal(drafts)
+	if len(drafts) != 2 || drafts[0].GoalID != "" || drafts[1].GoalID != "b" {
+		t.Fatal(string(data))
+	}
+	card = draftGoal("a")
+	card["design"] = "A revised design"
+	last := requestDraftReview(t, f, turn.ChatID, card)
+	f.provider.set("/reviewer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if !strings.Contains(req.Items[0].Text, "# Prior findings") {
+			t.Error("A lost its findings", req.Items)
+		}
+		r := response(toolCall("submit_review", agent.Review{Verdict: "pass", Summary: "Verified changes", Findings: []agent.Finding{}, Prior: []agent.PriorFinding{{Finding: 1, Resolved: true, Reason: "fixed result"}, {Finding: 2, Resolved: true, Reason: "added explanation"}}}))
+		r.Provider, r.Model = req.Provider, req.Model
+		return r, nil
+	})
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	if row := readDesignTurn(t, f, last); row.Error != "" || !strings.Contains(row.Notice, "Goal a를 등록했습니다") {
+		t.Fatal(row)
+	}
+	drafts, err = f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	if drafts[0].GoalID != "a" || drafts[0].Revision != 2 || drafts[1].GoalID != "b" || drafts[1].Revision != 1 {
+		t.Fatal(drafts)
+	}
+}
+
+func checkDraftRefusal(t *testing.T, f *fixture, turn store.DesignTurn, mode string, calls int) bool {
+	row := readDesignTurn(t, f, turn)
+	if strings.HasSuffix(mode, "atomic") {
+		checkDraftAtomic(t, f, turn, mode, calls)
+		return true
+	}
+	if mode == "changed" {
+		if row.Error == "" || row.Notice == "" {
+			t.Fatal(row)
+		}
+		if _, err := f.db.Goal(f.ctx, "draft"); !errors.Is(err, store.ErrGoalNotFound) {
+			t.Fatal(err)
+		}
+		return true
+	}
+	if mode == "duplicate" || mode == "completed" {
+		if row.Notice == "" || calls != 0 {
+			t.Fatal(row, calls)
+		}
+		if mode == "completed" {
+			goal, err := f.db.Goal(f.ctx, "draft")
+			designOK(t, err)
+			if !strings.Contains(row.Notice, "goal_completed") || goal.Title == "Changed title" {
+				t.Fatal(row, goal)
+			}
+		}
+		drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+		designOK(t, err)
+		if mode == "duplicate" && drafts[0].RegisteredRun != 0 {
+			t.Fatal(drafts)
+		}
+		return true
+	}
+	return false
+}
+
+func checkDraftAtomic(t *testing.T, f *fixture, turn store.DesignTurn, mode string, calls int) {
+	row := readDesignTurn(t, f, turn)
+	if !strings.Contains(row.Notice, "draft link rejected") || calls != 0 {
+		t.Fatal(row, calls)
+	}
+	goal, err := f.db.Goal(f.ctx, "draft")
+	if mode == "atomic" && !errors.Is(err, store.ErrGoalNotFound) {
+		t.Fatal("partial Goal", goal, err)
+	}
+	if mode == "update-atomic" && (err != nil || goal.Title == "Changed title") {
+		t.Fatal("partial update", goal, err)
+	}
+	drafts, err := f.db.DesignDrafts(f.ctx, turn.ChatID)
+	designOK(t, err)
+	if drafts[0].RegisteredRun == row.RunID {
+		t.Fatal("partial link", drafts)
+	}
+}

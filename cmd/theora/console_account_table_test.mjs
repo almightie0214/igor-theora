@@ -1,8 +1,10 @@
 // Execute the shipped controller in the isolated DOM/API fixture, not a layout test.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,dispatch,move,V} from './console_project_route_test.mjs';
+import {document,run,flush,dispatch,move,V,boot,baseFor,apiOverrides} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id);
+const providerRows=[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}];
+run('state.snapshot.providers='+JSON.stringify(providerRows));
 const T=await import('./console/table.js');
 // table.js runs in this process; point it at the fixture's own storage so both sides read one value.
 globalThis.localStorage={getItem:key=>run(`localStorage.getItem(${JSON.stringify(key)})`),setItem:(key,value)=>run(`localStorage.setItem(${JSON.stringify(key)},${JSON.stringify(value)})`)};
@@ -604,3 +606,27 @@ const coralErrors=coralUse().querySelectorAll('.stale');
 assert.equal(coralErrors.length,1);assert.equal(coralErrors[0].getAttribute('data-tip'),'balance query failed');
 assert.equal(coralBalance().contains(coralErrors[0]),false);
 console.log('PASS Coral account table keeps last balance and observation/error after refresh failure');
+
+// A new registered key-only provider needs no account or model view changes.
+const extraProvider={id:'orca',name:'Orca',login:false,key:true};
+V.setProviderSource(()=>[...providerRows,extraProvider]);
+box.innerHTML=V.accountDialog();
+assert.equal(box.querySelector('[data-action="provider-connect"][data-provider="orca"]'),null);
+assert.equal(box.querySelector('[data-action="provider-key-open"][data-provider="orca"]').textContent,'Orca API 키');
+box.innerHTML=V.accountGroups({accounts:[{provider:'orca',key:'orca',rank:1,name:'API key',kind:'api_key',connected:true}],credits:{}});
+assert.equal(box.querySelector('tbody[data-provider="orca"] strong').textContent,'Orca');
+assert.ok(box.querySelector('tr[data-account="orca"]'));
+for(const asset of ['views.js','console.js','design.js'])assert.doesNotMatch(await readFile(new URL('./console/'+asset,import.meta.url),'utf8'),/(['"])coral\1/,'provider IDs must come from the snapshot');
+console.log('PASS registered provider: key-only Orca dialog and account group; no Coral ID literals in UI');
+
+// A fresh controller on /usage must bind the source before it receives its base.
+apiOverrides.set('/api/usage',{total:{uncached:0,input:0,output:0,runs:0},rows:[]});
+apiOverrides.set('/api/quotas',[{provider:'orca',key:'orca',rank:1,name:'API key',kind:'api_key',connected:true,windows:[]}]);
+boot('http://fixture.invalid/usage');await flush();
+const usageBase=baseFor('A');usageBase.snapshot.providers=[extraProvider,...providerRows];
+await run('screenBase('+JSON.stringify({sources:[usageBase]})+')');await flush();
+assert.match($('quota-card').textContent,/Orca · API key/);
+assert.deepEqual(Array.from(V.providerIDs()),['orca','codex','claude','xai','coral']);
+await run('screenRows('+JSON.stringify({project:'A',providers:[{...extraProvider,name:'Ocean'},...providerRows]})+')');await flush();
+assert.match($('quota-card').textContent,/Ocean · API key/);
+console.log('PASS /usage direct entry: snapshot names are available without settings and follow later snapshots');

@@ -1,0 +1,413 @@
+package engine
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/almightie0214/igor-theora/core/agent"
+	"github.com/almightie0214/igor-theora/core/codex"
+	"github.com/almightie0214/igor-theora/core/store"
+)
+
+func TestChatCheckpoint(t *testing.T) {
+	t.Run("automatic and queued", checkChatCheckpointAuto)
+	t.Run("manual merge taint reset", checkChatCheckpointManual)
+	t.Run("failures", checkChatCheckpointFailures)
+	t.Run("compact restart", checkChatCompactRestart)
+	t.Run("reset during summary", checkChatCheckpointResetRace)
+	t.Run("tried usage", checkChatCheckpointTriedUsage)
+}
+
+const chatDelta = `{"decisions":["first decision"],"open_findings":["finding"],"blockers":["blocker"],"remaining_work":["work"],"notes":["first note"]}`
+
+func chatDeltaResponse(text string) codex.Response {
+	return response(codex.Item{Kind: "message", Role: "assistant", Text: text})
+}
+
+func completeChatInput(t *testing.T, f *fixture, turn store.DesignTurn, answer string, tainted bool) {
+	run, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design", StartedAt: f.clock.Now()})
+	designOK(t, err)
+	if tainted {
+		designOK(t, f.db.AppendEvent(f.ctx, run, agent.Note, `{"assistant_taint":"exposed"}`, f.clock.Now()))
+	}
+	designOK(t, f.db.AnswerDesignTurn(f.ctx, turn.ID, run, answer, store.DesignTurnMeta{}, f.clock.Now()))
+	designOK(t, f.db.FinishRun(f.ctx, run, "succeeded", "", "{}", store.Usage{}, f.clock.Now()))
+}
+
+func checkChatCheckpointAuto(t *testing.T) {
+	t.Parallel()
+	f, chat := newAssistantFixture(t)
+	first := queueDesign(t, f, chat, "history user 0")
+	queued, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "delayed queued user", Mode: "queue", RequestID: "delayed"}, f.clock.Now())
+	designOK(t, err)
+	completeChatInput(t, f, first, strings.Repeat("甲", 11000), false)
+	for i := 1; i < 4; i++ {
+		turn := queueDesign(t, f, chat, fmt.Sprintf("history user %d", i))
+		completeChatInput(t, f, turn, strings.Repeat("乙", 11000), false)
+	}
+	current := queueDesign(t, f, chat, "start automatic compaction")
+	packets := make(chan string, 3)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if agent.CheckpointRequest(req) {
+			requireText(t, req.Items[0].Text, "history user 0", "history user 1")
+			if strings.Contains(req.Items[0].Text, "delayed queued user") || strings.Contains(req.Items[0].Text, "history user 2") {
+				t.Error("summary included unselected turns")
+			}
+			return chatDeltaResponse(chatDelta), nil
+		}
+		packets <- req.Items[0].Text
+		return response(toolCall("reply", map[string]any{"text": "new answer"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	packet := awaitSignal(t, f.waitCtx, packets)
+	assertChatCheckpointPacket(t, packet)
+	c, turns, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	marked := 0
+	for _, turn := range turns {
+		if !turn.CompactedAt.IsZero() {
+			marked++
+		}
+	}
+	if marked != 2 || c.Checkpoint == "" || c.CheckpointTainted || readDesignTurn(t, f, current).Answer != "new answer" || !readDesignTurn(t, f, queued.DesignTurn).CompactedAt.IsZero() {
+		t.Fatal("wrong checkpoint boundary", marked, c)
+	}
+	events, err := f.db.Events(f.ctx, readDesignTurn(t, f, current).RunID)
+	designOK(t, err)
+	assertChatCompactionNote(t, events, 2)
+	// The older queued input completes later, and must then join the context.
+	f.tick()
+	finishDesigner(t, f)
+	awaitSignal(t, f.waitCtx, packets)
+	queueDesign(t, f, chat, "after delayed completion")
+	f.tick()
+	finishDesigner(t, f)
+	packet = awaitSignal(t, f.waitCtx, packets)
+	requireText(t, packet, "delayed queued user", "new answer")
+	if !readDesignTurn(t, f, queued.DesignTurn).CompactedAt.IsZero() {
+		t.Fatal("queued input was folded before it completed")
+	}
+}
+
+func assertChatCheckpointPacket(t *testing.T, packet string) {
+	requireText(t, packet, "# Checkpoint\n", "## decisions\n- first decision", "history user 2", "history user 3")
+	_, conversation, _ := strings.Cut(packet, "# Conversation\n")
+	conversation, _, _ = strings.Cut(conversation, "# Draft\n")
+	if strings.Contains(conversation, "history user 0") || strings.Contains(conversation, "history user 1") || utf8.RuneCountInString(conversation) > 23000 {
+		t.Fatal("history not folded to half")
+	}
+	if strings.Index(packet, "# Checkpoint\n") > strings.Index(packet, "# Conversation\n") {
+		t.Fatal("checkpoint out of order")
+	}
+}
+
+func assertChatCompactionNote(t *testing.T, events []store.Event, removed int) {
+	for _, event := range events {
+		var note struct {
+			Compaction *struct {
+				Chat    int64 `json:"chat"`
+				Removed int   `json:"removed_turns"`
+				Before  int   `json:"chars_before"`
+				After   int   `json:"chars_after"`
+			} `json:"compaction"`
+		}
+		if event.Kind == agent.Note && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Compaction != nil {
+			if n := note.Compaction; n.Chat <= 0 || n.Removed != removed || n.After >= n.Before {
+				t.Fatal(event)
+			}
+			return
+		}
+	}
+	t.Fatal("missing compaction note")
+}
+
+func checkChatCheckpointManual(t *testing.T) {
+	t.Parallel()
+	f, chat := newAssistantFixture(t)
+	first := queueDesign(t, f, chat, "exposed input")
+	completeChatInput(t, f, first, strings.Repeat("答", 500), true)
+	_, err := f.db.PutDesignDraft(f.ctx, chat, "draft", []byte(`{"title":"keep","design":"keep draft"}`), f.clock.Now())
+	designOK(t, err)
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		if !agent.CheckpointRequest(req) {
+			t.Error("manual compaction ran tools")
+		}
+		if n == 0 {
+			return chatDeltaResponse(chatDelta), nil
+		}
+		requireText(t, req.Items[0].Text, "first decision", "blocker", "work", "finding", "first note")
+		return chatDeltaResponse(`{"decisions":["second decision"],"open_findings":null,"blockers":null,"remaining_work":null,"notes":["second note"]}`), nil
+	})
+	for i := 0; i < 2; i++ {
+		if i > 0 {
+			turn := queueDesign(t, f, chat, "more material")
+			completeChatInput(t, f, turn, strings.Repeat("新", 500), false)
+		}
+		id, err := f.db.RequestDesignCompact(f.ctx, chat, f.clock.Now())
+		designOK(t, err)
+		f.tick()
+		finishDesigner(t, f)
+		row := readDesignTurn(t, f, store.DesignTurn{ID: id, ChatID: chat})
+		if row.Kind != "compact" || row.Answer != fmt.Sprintf("압축했습니다 (%d턴)", i+1) || row.Error != "" {
+			t.Fatal(row)
+		}
+		c, turns, err := f.db.DesignChat(f.ctx, chat)
+		designOK(t, err)
+		if !c.CheckpointTainted {
+			t.Fatal("exposure lost from folded history")
+		}
+		for _, turn := range turns {
+			if turn.ID != id && turn.CompactedAt.IsZero() {
+				t.Fatal("manual compact left a completed turn", turn.ID)
+			}
+		}
+	}
+	c, _, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	requireText(t, c.Checkpoint, "first decision", "second decision", "finding", "blocker", "work", "first note", "second note")
+	checkCheckpointMemoryAsk(t, f, chat)
+	checkChatContextReset(t, f, chat)
+}
+
+type chatAskClock struct {
+	*testClock
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (c chatAskClock) Wait(ctx context.Context, _ time.Duration) error {
+	close(c.entered)
+	select {
+	case <-c.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+func checkCheckpointMemoryAsk(t *testing.T, f *fixture, chat int64) {
+	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "facts.md")
+	clock := chatAskClock{testClock: f.clock, entered: make(chan struct{}), release: make(chan struct{})}
+	f.e.deps.Clock = clock
+	turn := queueDesign(t, f, chat, "write a memory")
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if len(req.Items) == 1 {
+			return response(toolCall("write_file", map[string]any{"path": path, "content": "must ask"})), nil
+		}
+		return response(toolCall("reply", map[string]any{"text": "asked"})), nil
+	})
+	f.tick()
+	awaitSignal(t, f.waitCtx, clock.entered)
+	asks, err := f.db.PendingAssistantAsks(f.ctx, f.clock.Now())
+	designOK(t, err)
+	if len(asks) != 1 || asks[0].Path != path {
+		t.Fatal("checkpoint taint did not require a memory approval", asks)
+	}
+	_, err = f.db.DecideAssistantAsk(f.ctx, asks[0].RunID, asks[0].Seq, "deny", "human", f.clock.Now())
+	designOK(t, err)
+	close(clock.release)
+	finishDesigner(t, f)
+	f.e.deps.Clock = f.clock
+	if _, err := os.Stat(path); !os.IsNotExist(err) || readDesignTurn(t, f, turn).Answer != "asked" {
+		t.Fatal("unapproved memory changed", err)
+	}
+}
+
+func checkChatContextReset(t *testing.T, f *fixture, chat int64) {
+	pending := queueDesign(t, f, chat, "pending stays")
+	designOK(t, f.db.ResetDesignChat(f.ctx, chat, f.clock.Now()))
+	c, turns, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	if c.Checkpoint != "" || c.CheckpointTainted || len(turns) != 6 {
+		t.Fatal("reset deleted history or retained checkpoint", c, len(turns))
+	}
+	for _, turn := range turns {
+		if (turn.ID == pending.ID) != turn.CompactedAt.IsZero() {
+			t.Fatal("reset marked the wrong turn", turn)
+		}
+	}
+	drafts, err := f.db.DesignDrafts(f.ctx, chat)
+	designOK(t, err)
+	if len(drafts) != 1 || !strings.Contains(string(drafts[0].Body), "keep draft") {
+		t.Fatal(drafts)
+	}
+	path := filepath.Join(f.dir, ".theora", "assistant", "memory", "reset.md")
+	f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+		if strings.Contains(req.Items[0].Text, "# Checkpoint") || strings.Contains(req.Items[0].Text, "비서: asked") {
+			t.Error("reset context leaked")
+		}
+		if len(req.Items) == 1 {
+			return response(toolCall("write_file", map[string]any{"path": path, "content": "clean memory"})), nil
+		}
+		return response(toolCall("reply", map[string]any{"text": "reset answer"})), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	data, err := os.ReadFile(path)
+	if readDesignTurn(t, f, pending).Answer != "reset answer" || err != nil || string(data) != "clean memory" {
+		t.Fatal("pending input or clean memory write lost during reset", err)
+	}
+}
+
+func checkChatCheckpointFailures(t *testing.T) {
+	for _, name := range []string{"provider", "invalid json", "no reduction"} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			f, chat := newAssistantFixture(t)
+			for i := 0; i < 2; i++ {
+				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
+				completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
+			}
+			turn := queueDesign(t, f, chat, "continue after failure")
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				if agent.CheckpointRequest(req) {
+					switch name {
+					case "provider":
+						return codex.Response{}, errors.New("summary unavailable")
+					case "invalid json":
+						return chatDeltaResponse(`{"decisions":12}`), nil
+					default:
+						return chatDeltaResponse(`{"notes":["` + strings.Repeat("大", 45000) + `"]}`), nil
+					}
+				}
+				requireText(t, req.Items[0].Text, "long input 0", "long input 1")
+				return response(toolCall("reply", map[string]any{"text": "still answered"})), nil
+			})
+			f.tick()
+			finishDesigner(t, f)
+			row := readDesignTurn(t, f, turn)
+			c, turns, err := f.db.DesignChat(f.ctx, chat)
+			designOK(t, err)
+			if row.Answer != "still answered" || c.Checkpoint != "" || f.provider.count("/designer") != 2 {
+				t.Fatal(row, c)
+			}
+			for _, turn := range turns {
+				if !turn.CompactedAt.IsZero() {
+					t.Fatal("failed summary marked history")
+				}
+			}
+			events, err := f.db.Events(f.ctx, row.RunID)
+			designOK(t, err)
+			found := false
+			for _, event := range events {
+				found = found || (event.Kind == agent.Note && strings.Contains(event.Payload, `"compaction_failed"`))
+			}
+			if !found {
+				t.Fatal("missing compaction_failed note")
+			}
+		})
+	}
+}
+
+func checkChatCheckpointTriedUsage(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failed=%t", failed), func(t *testing.T) {
+			t.Parallel()
+			f, chat := newAssistantFixture(t)
+			f.deps.Limits.MaxTotalTokens = 100
+			f.e = New(f.deps)
+			for i := 0; i < 2; i++ {
+				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
+				completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
+			}
+			turn := queueDesign(t, f, chat, "answer within the remaining allowance")
+			tried := codex.Usage{Input: 13, CachedInput: 3, Output: 90}
+			mainOutput := 75
+			if failed {
+				tried.Output, mainOutput = 110, 95
+			}
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				if agent.CheckpointRequest(req) {
+					r := chatDeltaResponse(chatDelta)
+					r.Usage.Output = 20
+					r.Tried = []codex.Tried{{Provider: "codex", Model: "prior", Account: "first", ErrorCode: "unavailable", Usage: tried}}
+					if failed {
+						return r, errors.New("summary unavailable after a charged attempt")
+					}
+					return r, nil
+				}
+				r := response(toolCall("reply", map[string]any{"text": "within allowance"}))
+				r.Usage.Output = mainOutput
+				return r, nil
+			})
+			f.tick()
+			finishDesigner(t, f)
+			row := readDesignTurn(t, f, turn)
+			run, err := f.db.LastRun(f.ctx, designRef(), "design")
+			designOK(t, err)
+			want := store.Usage{Input: tried.Input + 5, CachedInput: tried.CachedInput + 2, Output: tried.Output + mainOutput}
+			if !failed {
+				want.Input += 5
+				want.CachedInput += 2
+				want.Output += 20
+			}
+			if row.Answer != "within allowance" || row.Error != "" || run.Status != "succeeded" || run.Usage != want {
+				t.Fatal("failed-attempt usage consumed execution allowance or was not recorded", row, run, want)
+			}
+			c, _, err := f.db.DesignChat(f.ctx, chat)
+			designOK(t, err)
+			if (c.Checkpoint == "") != failed {
+				t.Fatal("wrong summary outcome", c.Checkpoint)
+			}
+		})
+	}
+}
+
+func checkChatCheckpointResetRace(t *testing.T) {
+	t.Parallel()
+	f, chat := newAssistantFixture(t)
+	first := queueDesign(t, f, chat, "material before reset")
+	completeChatInput(t, f, first, strings.Repeat("文", 500), true)
+	id, err := f.db.RequestDesignCompact(f.ctx, chat, f.clock.Now())
+	designOK(t, err)
+	f.provider.set("/designer", func(ctx context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		designOK(t, f.db.ResetDesignChat(ctx, chat, f.clock.Now()))
+		return chatDeltaResponse(chatDelta), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	c, turns, err := f.db.DesignChat(f.ctx, chat)
+	designOK(t, err)
+	row := readDesignTurn(t, f, store.DesignTurn{ID: id, ChatID: chat})
+	if c.Checkpoint != "" || c.CheckpointTainted || turns[0].CompactedAt.IsZero() || row.Answer != "압축하지 못했습니다." {
+		t.Fatal("late checkpoint undid reset", c, row)
+	}
+	events, err := f.db.Events(f.ctx, row.RunID)
+	designOK(t, err)
+	found := false
+	for _, event := range events {
+		found = found || (event.Kind == agent.Note && strings.Contains(event.Payload, `"compaction_failed"`))
+	}
+	if !found {
+		t.Fatal("missing compaction_failed note for stale summary")
+	}
+}
+
+func checkChatCompactRestart(t *testing.T) {
+	t.Parallel()
+	f, chat := newAssistantFixture(t)
+	first := queueDesign(t, f, chat, "material")
+	completeChatInput(t, f, first, strings.Repeat("文", 500), false)
+	id, err := f.db.RequestDesignCompact(f.ctx, chat, f.clock.Now())
+	designOK(t, err)
+	turn := store.DesignTurn{ID: id, ChatID: chat}
+	openAssistantRun(t, f, turn)
+	f.provider.set("/designer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
+		return chatDeltaResponse(chatDelta), nil
+	})
+	f.tick()
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	if row.Error != "" || row.Answer != "압축했습니다 (1턴)" {
+		t.Fatal("compact turn was not restarted", row)
+	}
+}
