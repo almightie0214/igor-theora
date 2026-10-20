@@ -18,7 +18,7 @@
 - 모든 응답은 `Cache-Control: no-store`, 기본 CSP는 `default-src 'self'`다. 허용 경로와 메서드를 명시하고 모르는 경로는 404, 다른 메서드는 `Allow`와 405를 준다. 화면 경로는 GET이며 `/settings/roles`는 GET과 POST를 함께 받는다.
 - API의 JSON 오류는 줄바꿈을 제거한 `{error}`다. `/execution`은 접수 여부를 잃지 않도록 오류에도 명령 응답 필드를 유지한다.
 - form POST는 `/task/answer`, `/task/retry`, `/task/tell`, `/task/grant`, `/goal/close`다. `application/x-www-form-urlencoded` 본문만 해석하고 query와 합치지 않는다. 중복·미지 필드, 필수 값 누락을 거부한다. 허용 필드는 answer·tell의 `task,text`, retry의 `task`, grant의 `task,reason`, close의 `goal,reason`이다.
-- 나머지 쓰기는 JSON 객체다. 기본 64 KiB, `/design/send`와 `/design/queue/edit`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
+- 나머지 쓰기는 JSON 객체다. 기본 64 KiB, `/design/send`와 `/design/queue/edit`·`/inbox/dismiss`는 16 MiB까지 받는다. 미지 필드·후행 JSON을 거부한다. 실행 명령은 중복 필드와 null도 거부한다.
 - `Sec-Fetch-Site`가 있으면 빈 값·`same-origin`·`none`만 허용하는 경로가 있다. GET은 `/api/assistant/avatar`, `/api/design/*`, `/api/mcp`, `/api/settings`, `/api/settings/models`, `/api/settings/budget`다. 대화 상세·stream·첨부도 모두 보호한다. POST는 `/execution`, `/mcp/add`, `/mcp/delete`, `/task/approve_run`, `/compare/add`, `/run/goal`, `/retro/run`, `/settings/*`, `/design/*`다. 모든 POST에 이 검사가 있다고 간주하지 않는다.
 
 `/static/`은 `console.css`, `console.js`, `views.js`, `design.js`, `graph.js`, `table.js`, `execution.js`, `elk.bundled.js`, `elk-license.txt`만 제공한다. CSS·JavaScript·라이선스는 각각의 MIME으로 보내며 그 밖의 이름은 404다. `/visual`은 별도 HTML과 CSP를 갖는다(18.6).
