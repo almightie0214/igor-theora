@@ -2,10 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
 	"github.com/almightie0214/igor-theora/core/engine"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,7 +19,7 @@ func caseRunJudgeFailsOpen(t *testing.T) {
 	root := t.TempDir()
 	cfg := config.Default(root, filepath.Join(root, "roles"))
 	judge := runJudge(cfg).(liveJudge)
-	if judge.settings.Provider != "typesafe" || judge.settings.Model != "jev-latest" {
+	if judge.settings.Provider != "typesafe" || judge.settings.Model != "jev-preview" {
 		t.Fatalf("default judge: %+v", judge.settings)
 	}
 	name := filepath.Join(root, ".theora", "config", "typesafe-auth.json")
@@ -44,6 +47,42 @@ func caseRunJudgeFailsOpen(t *testing.T) {
 		t.Fatal("key change not read live")
 	}
 	checkJudgeToggle(t, cfg, judge, name)
+	checkJudgeFallback(t, cfg)
+}
+
+// checkJudgeFallback: a failing preview model is retried once as jev-latest
+// with both requests counted; 401 and a failing jev-latest are not retried.
+func checkJudgeFallback(t *testing.T, cfg config.Config) {
+	var models []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Model string `json:"model"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		models = append(models, body.Model)
+		switch body.Model {
+		case "jev-401":
+			w.WriteHeader(401)
+		case "jev-latest":
+			_, _ = w.Write([]byte(`{"answers":{"q":{"noul":0.5}},"usage":{"input_tokens":7}}`))
+		default:
+			w.WriteHeader(400)
+		}
+	}))
+	defer srv.Close()
+	qs := []codex.JudgeQuestion{{ID: "q", Instructions: "?", True: "y", False: "n"}}
+	for _, c := range []struct {
+		model string
+		want  []string
+		ok    bool
+	}{{"jev-preview", []string{"jev-preview", "jev-latest"}, true}, {"jev-401", []string{"jev-401"}, false}, {"jev-latest", []string{"jev-latest"}, true}} {
+		models = nil
+		cfg.Judge = &config.Judge{Provider: "typesafe", Model: c.model, URL: srv.URL}
+		answers, usage, err := runJudge(cfg).Nouls(context.Background(), "s", qs)
+		if (err == nil) != c.ok || strings.Join(models, ",") != strings.Join(c.want, ",") || usage.Requests != len(c.want) || (c.ok && (answers["q"] != 0.5 || usage.InputTokens != 7)) {
+			t.Fatalf("%s: models=%v usage=%+v err=%v", c.model, models, usage, err)
+		}
+	}
 }
 
 func checkJudgeToggle(t *testing.T, cfg config.Config, judge liveJudge, name string) {

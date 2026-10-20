@@ -166,7 +166,7 @@ submit_cards는 0–5장, title 1–80자, problem·improvement·effect 각각 1
 
 ### 12.9 Jev 판정
 
-Jev는 judge.provider=typesafe, 기본 model=jev-latest인 외부 판정 서비스다. off이거나 키가 없어도 엔진 시작을 막지 않는다. `.theora/config/judge.json`의 enabled(없거나 읽기 불가이면 on), typesafe-auth.json의 api_key 또는 judge.url로 활성 여부를 정한다. 호출마다 키를 한 번 읽어 활성 확인과 요청에 같은 snapshot을 쓰며 비활성이면 ErrJudgeOff로 fail-open한다. curator의 유형 분류는 이 서비스를 쓰지 않는다.
+Jev는 judge.provider=typesafe, 기본 model=jev-preview인 외부 판정 서비스다. 설정 모델의 요청이 401 외의 이유로 실패하면 같은 호출을 jev-latest로 한 번 더 보내고 두 요청의 사용량을 합산한다(preview가 내려가도 판정이 fail-open으로 빠지지 않게). off이거나 키가 없어도 엔진 시작을 막지 않는다. `.theora/config/judge.json`의 enabled(없거나 읽기 불가이면 on), typesafe-auth.json의 api_key 또는 judge.url로 활성 여부를 정한다. 호출마다 키를 한 번 읽어 활성 확인과 요청에 같은 snapshot을 쓰며 비활성이면 ErrJudgeOff로 fail-open한다. curator의 유형 분류는 이 서비스를 쓰지 않는다.
 
 prepare에서 교훈 유형 선택(§12.7)과 관련 파일의 질문별 확률에 쓴다. state는 Task/Goal 제목·id, Work spec, Scope(touches/allowed는 행동 증거가 아니라는 표지), 출처가 붙은 Current findings를 전체 6,000 rune 안에 구성한다. 메타는 600 rune까지, 나머지는 짧은 블록의 여유를 재분배해 잘림을 표시한다. 선택 note에 블록별 원문/전송 길이·출처·base·model·질문/입력 hash를 남긴다. 이는 판정용 view이며 현재 implementer의 findings나 dispositions 의무를 바꾸지 않는다. 새 implement 대화 round 1에서만 prepare base의 경로·선언 머리를 packet에 넣는다. 이름 신호가 없으면 Relevant files 절이 없고, 1–20개면 Jev와 무관하게 전부, 20개 초과면 최대 5개를 고른다. 현재 finding 파일을 우선하며 Jev p와 경로 보너스를 쓴다. 비활성·오류 때도 명시 경로/이름 신호의 선택 규칙을 쓰며 본문은 자동 주입하지 않는다. 선택은 지시나 정확성 보장이 아니라 탐색 시작점이다.
 

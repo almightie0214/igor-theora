@@ -55,7 +55,7 @@ limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no
 
 ### 11.4 판정 모델 설정
 
-`judge`가 없으면 typesafe·jev-latest가 기본이다. 명시할 때 provider는 typesafe, model은 비어 있지 않은 문자열이어야 한다. 선택 url은 자격·fragment 없는 절대 http(s) URL로 같은 System One 프로토콜 서버를 지정한다. `usd_per_million_input`은 유한한 0 이상 숫자(생략=0.042), `monthly_usd_cap`도 유한한 0 이상 숫자이며 0/생략은 상한 없음이다. 추정 비용은 입력 토큰×단가/1,000,000이고 출력 비용은 더하지 않는다. 이번 달 UTC 추정 비용이 상한 이상이면 판정 요청 없이 진행하는 경로를 쓴다. 판정 실패·401·교훈 선택은 §12, 외부로 보내는 자료는 §13이 정한다.
+`judge`가 없으면 typesafe·jev-preview가 기본이다. 명시할 때 provider는 typesafe, model은 비어 있지 않은 문자열이어야 한다. 선택 url은 자격·fragment 없는 절대 http(s) URL로 같은 System One 프로토콜 서버를 지정한다. `usd_per_million_input`은 유한한 0 이상 숫자(생략=0.042), `monthly_usd_cap`도 유한한 0 이상 숫자이며 0/생략은 상한 없음이다. 추정 비용은 입력 토큰×단가/1,000,000이고 출력 비용은 더하지 않는다. 이번 달 UTC 추정 비용이 상한 이상이면 판정 요청 없이 진행하는 경로를 쓴다. 판정 실패·401·교훈 선택은 §12, 외부로 보내는 자료는 §13이 정한다.
 
 `.theora/config/judge.json`의 `{"enabled":<bool>}`은 기본 켜짐이며 파일이 없거나 읽지 못하거나 enabled가 없으면 켜짐이다. 활성 조건은 토글이 켜져 있고 (비어 있지 않은 TypeSafe 키 또는 judge.url이 있음)이다. 키 없음으로 run 시작을 막지 않는다. 토글·키 저장·키 삭제는 다음 판정부터 적용하고, judge의 model·url·단가는 재시작이 필요하다. 비밀 파일과 키 확인은 §13을 따른다.
 
