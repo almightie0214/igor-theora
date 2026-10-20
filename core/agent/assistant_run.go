@@ -3,8 +3,11 @@ package agent
 import (
 	"bytes"
 	"context"
+	"crypto/sha1"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -316,7 +319,7 @@ func assistantPrefix(text string, count int) string {
 }
 
 func (l *loop) assistantOutput(ctx context.Context, call codex.Item, out string) (string, error) {
-	if call.Name == "reply" || l.assistantMemoryRead(call) {
+	if call.Name == "reply" || l.assistantTrustedRead(call) {
 		return out, nil
 	}
 	return l.detectToolOutput(ctx, call, out, toolOutputLimit)
@@ -398,17 +401,62 @@ func (l *loop) patternOnlyNote() error {
 	return nil
 }
 
+func (l *loop) assistantReadBytes(real string, data []byte, blobs map[string]string) bool {
+	trusted := l.assistantMemoryPath(real) || assistantBlob(data, blobs[real])
+	if !trusted && !InFolder(l.spec.Assistant.Policy, real) {
+		l.tainted = true
+	}
+	return trusted
+}
+
+// assistantBlobs indexes HEAD blobs only within the resolved project checkout.
+func (l *loop) assistantBlobs(ctx context.Context, real string) map[string]string {
+	project, err := resolveExisting(l.spec.Assistant.ProjectDir, 0)
+	if err != nil || !filepath.IsAbs(project) {
+		return nil
+	}
+	rel, err := filepath.Rel(project, real)
+	if err != nil || filepath.IsAbs(rel) || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return nil
+	}
+	var out bytes.Buffer
+	if err := l.spec.commands().ReadGit(ctx, project, &out, "--literal-pathspecs", "ls-tree", "-r", "-z", "HEAD", "--", filepath.ToSlash(rel)); err != nil {
+		return nil
+	}
+	blobs := make(map[string]string)
+	for _, entry := range strings.Split(out.String(), "\x00") {
+		header, path, ok := strings.Cut(entry, "\t")
+		fields := strings.Fields(header)
+		if ok && len(fields) == 3 && fields[1] == "blob" {
+			blobs[filepath.Join(project, filepath.FromSlash(path))] = fields[2]
+		}
+	}
+	return blobs
+}
+
+// assistantBlob compares the exact consumed bytes, not index or worktree status.
+func assistantBlob(data []byte, id string) bool {
+	blob := append([]byte(fmt.Sprintf("blob %d\x00", len(data))), data...)
+	switch len(id) {
+	case 40:
+		return fmt.Sprintf("%x", sha1.Sum(blob)) == id
+	case 64:
+		return fmt.Sprintf("%x", sha256.Sum256(blob)) == id
+	}
+	return false
+}
+
 // assistantMemoryPath reports whether the resolved path is inside the memory folder.
 func (l *loop) assistantMemoryPath(real string) bool {
 	memory, err := resolveExisting(l.spec.Assistant.MemoryDir, 0)
 	return err == nil && filepath.IsAbs(memory) && InFolder(AssistantPolicy{Folders: []string{memory}}, real)
 }
 
-func (l *loop) assistantMemoryRead(call codex.Item) bool {
-	if call.Name == "search" {
-		return l.memorySearch
+func (l *loop) assistantTrustedRead(call codex.Item) bool {
+	if call.Name == "search" || call.Name == "read_file" {
+		return l.trustedRead
 	}
-	if call.Name != "read_file" && call.Name != "list_dir" {
+	if call.Name != "list_dir" {
 		return false
 	}
 	var args toolArguments
