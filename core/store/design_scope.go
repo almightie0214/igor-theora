@@ -16,8 +16,9 @@ var (
 )
 
 // checkDesignChatScope rejects a working range the policy cannot run under.
-// cmd/theora validates the same settings defaults, and the database side keeps
-// its own check so no writer stores an unusable range.
+// core/config's validateAssistant keeps the same rule for settings defaults; the
+// two live in separate packages because store may not import config (DESIGN
+// §2.2), so chat-console unifies them when it owns core/config.
 func checkDesignChatScope(mode string, folders []string) error {
 	if mode != "sandbox" && mode != "unrestricted" {
 		return ErrDesignChatMode
