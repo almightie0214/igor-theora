@@ -23,6 +23,7 @@ func TestChatCheckpoint(t *testing.T) {
 	t.Run("failures", checkChatCheckpointFailures)
 	t.Run("compact restart", checkChatCompactRestart)
 	t.Run("reset during summary", checkChatCheckpointResetRace)
+	t.Run("tried usage", checkChatCheckpointTriedUsage)
 }
 
 const chatDelta = `{"decisions":["first decision"],"open_findings":["finding"],"blockers":["blocker"],"remaining_work":["work"],"notes":["first note"]}`
@@ -302,6 +303,60 @@ func checkChatCheckpointFailures(t *testing.T) {
 			}
 			if !found {
 				t.Fatal("missing compaction_failed note")
+			}
+		})
+	}
+}
+
+func checkChatCheckpointTriedUsage(t *testing.T) {
+	for _, failed := range []bool{false, true} {
+		t.Run(fmt.Sprintf("failed=%t", failed), func(t *testing.T) {
+			t.Parallel()
+			f, chat := newAssistantFixture(t)
+			f.deps.Limits.MaxTotalTokens = 100
+			f.e = New(f.deps)
+			for i := 0; i < 2; i++ {
+				turn := queueDesign(t, f, chat, fmt.Sprintf("long input %d", i))
+				completeChatInput(t, f, turn, strings.Repeat("長", 21000), false)
+			}
+			turn := queueDesign(t, f, chat, "answer within the remaining allowance")
+			tried := codex.Usage{Input: 13, CachedInput: 3, Output: 90}
+			mainOutput := 75
+			if failed {
+				tried.Output, mainOutput = 110, 95
+			}
+			f.provider.set("/designer", func(_ context.Context, req codex.Request, _ int) (codex.Response, error) {
+				if agent.CheckpointRequest(req) {
+					r := chatDeltaResponse(chatDelta)
+					r.Usage.Output = 20
+					r.Tried = []codex.Tried{{Provider: "codex", Model: "prior", Account: "first", ErrorCode: "unavailable", Usage: tried}}
+					if failed {
+						return r, errors.New("summary unavailable after a charged attempt")
+					}
+					return r, nil
+				}
+				r := response(toolCall("reply", map[string]any{"text": "within allowance"}))
+				r.Usage.Output = mainOutput
+				return r, nil
+			})
+			f.tick()
+			finishDesigner(t, f)
+			row := readDesignTurn(t, f, turn)
+			run, err := f.db.LastRun(f.ctx, designRef(), "design")
+			designOK(t, err)
+			want := store.Usage{Input: tried.Input + 5, CachedInput: tried.CachedInput + 2, Output: tried.Output + mainOutput}
+			if !failed {
+				want.Input += 5
+				want.CachedInput += 2
+				want.Output += 20
+			}
+			if row.Answer != "within allowance" || row.Error != "" || run.Status != "succeeded" || run.Usage != want {
+				t.Fatal("failed-attempt usage consumed execution allowance or was not recorded", row, run, want)
+			}
+			c, _, err := f.db.DesignChat(f.ctx, chat)
+			designOK(t, err)
+			if (c.Checkpoint == "") != failed {
+				t.Fatal("wrong summary outcome", c.Checkpoint)
 			}
 		})
 	}
