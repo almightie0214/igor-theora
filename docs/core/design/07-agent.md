@@ -158,7 +158,7 @@ fix round는 새 packet이 아니라 같은 대화 뒤의 `# Round <n>` user mes
 
 통합 head 이동의 `# Merged tree`·`# Attempt` 메시지는 이전 base와 새 head, 남은 변경·작업 확인을 전한다. 병합 tree 재검사 실패·merge 경합과 한도 예산 실패는 대화를 이어받지만, 그 밖의 실패는 새 대화이며 이전 실패는 참고 자료다. 충돌 round와 작업 인계 절차는 §4에서 정한다.
 
-`# Direction check`는 implementer의 성공한 파일 쓰기에만 적용한다. 실제 쓰기에 쓴 해석 경로로 allowed를 판정하며 touches를 허용 경로로 쓰지 않는다. allowed가 비어 있으면 허용 경로 검사를 하지 않지만 테스트 선언 삭제 검사는 별개로 적용한다. Go 테스트 선언은 parser로 *_test.go 쓰기 전후의 수신자 없는 Test·Benchmark·Fuzz 접두 함수 집합을 비교하며 파싱 실패면 판정하지 않는다. 이 판정은 경로 비교·parser뿐이고 별도 Git·프로세스·LLM을 쓰지 않는다. allowed·test_deleted를 각각 run당 한 번 note에 남기고 같은 반복의 알림을 한 user message로 모은다. 거부·tool 오류는 검사하지 않고 읽기 실패는 WARN 후 그 규칙만 생략한다. 테스트 보호 대상과 딸린 변경 규칙은 §3.3·§3.5를 따른다.
+`# Direction check`는 implementer의 성공한 파일 쓰기에만 적용한다. 실제 쓰기에 쓴 해석 경로로 allowed를 판정하며 touches를 허용 경로로 쓰지 않는다. allowed가 비어 있으면 허용 경로 검사를 하지 않지만 테스트 선언 삭제 검사는 별개로 적용한다. Go 테스트 선언은 parser로 *_test.go 쓰기 전후의 수신자 없는 Test·Benchmark·Fuzz 접두 함수 집합을 비교하며 파싱 실패면 판정하지 않는다. 이 판정은 경로 비교·parser뿐이고 별도 Git·프로세스·LLM을 쓰지 않는다. allowed·test_deleted를 각각 run당 한 번 note에 남기고 같은 반복의 알림을 한 user message로 모은다. implementer의 `read_file`이 머리를 돌려준 worktree 파일은 호출마다 `read_files` note(경계 검사가 푼 worktree 상대 해석 경로 목록)로 남기며 오류·거부·`not read`·`{tmp}` 읽기는 넣지 않고 모델에는 보내지 않는다. 거부·tool 오류는 검사하지 않고 읽기 실패는 WARN 후 그 규칙만 생략한다. 테스트 보호 대상과 딸린 변경 규칙은 §3.3·§3.5를 따른다.
 
 알림 본문은 finding이 아니며 dispositions에 넣지 말 것, notes는 reviewer에게 가지 않을 것, 명세의 실제 모순이 아니면 멈추거나 ask_user로 돌리지 않고 계속할 것을 함께 말한다. 쓰기를 막는 승인 장치도 아니며 reviewer 판정을 대신하지 않는다. submit scope notice도 finding이 아니고, 남은 호출 폐기·미제출·근거 보완과 재제출을 안내한다. 설명이나 이전 안내 자체는 승인이 아니다.
 

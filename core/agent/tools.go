@@ -204,7 +204,11 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 	}
 	switch name {
 	case "read_file":
-		return readTool(root, path, args.Offset, args.Limit, budget)
+		output, err := readTool(root, path, args.Offset, args.Limit, budget)
+		if err == nil && output != "" {
+			rules.readFile(spec, path)
+		}
+		return output, err
 	case "list_dir":
 		return listTool(root, path)
 	}
@@ -558,9 +562,6 @@ func readFullOutput(dir, name string) (string, error) {
 }
 
 func argvAllowed(argv []string, allowed [][]string) bool {
-	if len(argv) == 0 {
-		return false
-	}
 	for _, prefix := range allowed {
 		if len(prefix) == 0 || len(argv) < len(prefix) {
 			continue
