@@ -83,7 +83,7 @@ issue는 사본이므로 등록을 막는 전제 조건이 아니다. hosting of
 
 ### 10.4 등록본 수정과 사람의 결정
 
-`goal update`는 Goal title·spec·summary·design과 Task title·spec·brief·allowed·touches를 고치고 Task·선행을 더한다. summary·design·brief·allowed 키가 없으면 저장값 유지, 각각 빈 문자열·빈 문자열·null·빈 배열이면 지운다. touches는 매번 필수이며 새 touches와 최종 allowed의 포함 관계를 검사한다. done Task 변경은 `done_task_changed`, 모든 Task가 done 또는 `closed: ` blocked인 완료 Goal은 `goal_completed`로 거부한다. Goal review run 시작 뒤 design 변경도 거부한다.
+`goal update`는 Goal title·spec·summary·design과 Task title·spec·brief·allowed·touches를 고치고 Task·선행을 더한다. summary·design·brief·allowed 키가 없으면 저장값 유지, 각각 빈 문자열·빈 문자열·null·빈 배열이면 지운다. touches는 매번 필수이며 새 touches와 최종 allowed의 포함 관계를 검사한다. done Task 변경은 `done_task_changed`, 모든 Task가 done 또는 `closed: ` blocked인 완료 Goal은 `goal_completed`로 거부한다. Goal review run 시작 뒤 design 변경도 거부한다. 기록되는 Goal 갱신 `operator_action` note(`update_goal`)에는 새 값 `changed`와 실제로 달라진 필드의 이전 값 `before`가 있다.
 
 등록된 Task는 파일에 모두 있어야 한다(`task_deleted`). 기존 deps 삭제는 거부하며, 기존 Task의 선행 추가는 pending·blocked이고 goal-review가 아닐 때만 허용한다(`deps_changed`). 새 Task 추가는 Goal review run이 한 번이라도 시작되면 `review_started`로 거부한다. 새 Task끼리의 의존은 허용하고 교차 선행 존재도 검사한다.
 

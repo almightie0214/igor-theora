@@ -24,6 +24,7 @@ func TestGoalUpdate(t *testing.T) {
 		{"TaskBriefAndAllowedUpdates", checkTaskBriefAndAllowedUpdates},
 		{"GoalUpdateKeepsBriefWhenMissing", checkGoalUpdateKeepsBriefWhenMissing},
 		{"GoalUpdateRollsBackWriteFailure", checkGoalUpdateRollsBackWriteFailure},
+		{"GoalUpdateRecordsChangedBefore", checkGoalUpdateRecordsChangedBefore},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -281,6 +282,52 @@ func checkGoalUpdateRollsBackWriteFailure(t *testing.T) {
 	count, err := s.UpdateGoal(context.Background(), []byte(data), "human")
 	if err == nil || count != 0 || before != goalUpdateSnapshot(t, s) {
 		t.Fatalf("write failure partially applied: count=%d err=%v", count, err)
+	}
+}
+
+// checkGoalUpdateRecordsChangedBefore keeps the previous values of the fields
+// that really changed next to the new values the note already carried.
+func checkGoalUpdateRecordsChangedBefore(t *testing.T) {
+	s := newStore(t)
+	ctx := context.Background()
+	design := "# design\nfirst line\nsecond line\n"
+	data := strings.Replace(updateOriginal, `"summary":"original summary",`, `"summary":"original summary","design":"# design\nfirst line\nsecond line\n",`, 1)
+	goal, tasks, edges, err := graph.ParseGoalSpec([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.AddGoal(ctx, goal, tasks, edges); err != nil {
+		t.Fatal(err)
+	}
+	run := actionRun(t, s, graph.TaskRef{GoalID: "g", ID: "a"}, "implement", "")
+	edited := strings.Replace(data, "first line", "changed line", 1)
+	edited = strings.Replace(edited, `"spec":"first spec"`, `"spec":"changed first spec"`, 1)
+	if count, err := s.UpdateGoal(ctx, []byte(edited), "human"); err != nil || count != 2 {
+		t.Fatalf("update: count=%d err=%v", count, err)
+	}
+	events, err := s.Events(ctx, run)
+	if err != nil || len(events) != 1 || events[0].Kind != "note" {
+		t.Fatalf("update note: %+v %v", events, err)
+	}
+	var note struct {
+		Action struct {
+			By, Action string
+			Changed    map[string]map[string]any
+			Before     map[string]map[string]any
+		} `json:"operator_action"`
+	}
+	if err := json.Unmarshal([]byte(events[0].Payload), &note); err != nil {
+		t.Fatal(err)
+	}
+	if note.Action.Action != "update_goal" || note.Action.By != "human" {
+		t.Fatalf("action: %s", events[0].Payload)
+	}
+	if note.Action.Changed["goal"]["design"] != strings.Replace(design, "first line", "changed line", 1) || note.Action.Changed["task"]["spec"] != "changed first spec" {
+		t.Fatalf("changed must keep the new values: %s", events[0].Payload)
+	}
+	want := map[string]map[string]any{"goal": {"design": design}, "task": {"spec": "first spec"}}
+	if !reflect.DeepEqual(note.Action.Before, want) {
+		t.Fatalf("before = %v; want %v", note.Action.Before, want)
 	}
 }
 

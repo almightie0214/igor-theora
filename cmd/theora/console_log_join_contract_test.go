@@ -72,8 +72,18 @@ func caseConsoleLogEventDetail(t *testing.T) {
 		}
 	}
 	testConsoleDetailInput(t, handler)
-	testConsoleDetailText(t)
+	testConsoleDetailText(t, s, id, handler)
 	testConsoleDiffLimit(t)
+}
+
+// goalUpdateNote builds the note a Goal update records: the new values under
+// changed and the replaced ones under before.
+func goalUpdateNote(t *testing.T, before, changed map[string]map[string]any) string {
+	payload, err := json.Marshal(map[string]any{"operator_action": map[string]any{"action": "update_goal", "by": "human", "before": before, "changed": changed}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(payload)
 }
 
 func checkConsoleDiff(t *testing.T, diff *struct{ Path, Old, New string }, edit bool, old, next string) {
@@ -111,7 +121,7 @@ func testConsoleDetailInput(t *testing.T, handler http.Handler) {
 	}
 }
 
-func testConsoleDetailText(t *testing.T) {
+func testConsoleDetailText(t *testing.T, s *store.Store, id int64, handler http.Handler) {
 	response := `{"Provider":"codex","Model":"m","Account":"a","Tried":[{"Model":"old"}],"Usage":{"Input":10,"CachedInput":5,"Output":2},"Items":[{"type":"message","content":[{"text":"full\nmessage"}]},{"type":"function_call","name":"edit_file"},{"type":"reasoning","secret":"omit me"}]}`
 	text := consoleEventDetail(store.Event{Kind: "model_response", Payload: response})
 	for _, want := range []string{"codex/m@a", "Tried:", "old", "Input 10 · CachedInput 5 · Output 2", "full\nmessage", "function_call: edit_file"} {
@@ -138,6 +148,57 @@ func testConsoleDetailText(t *testing.T) {
 		if got := consoleEventDetail(store.Event{Kind: "tool_call", Payload: tc.payload}); got != tc.want {
 			t.Fatal(got, tc.want)
 		}
+	}
+	checkConsoleGoalUpdateDiff(t, s, id, handler)
+}
+
+// checkConsoleGoalUpdateDiff covers a note with previous values, the detailed
+// response that marks it, an older note without previous values, and a pair too
+// large to align that shows both complete values.
+func checkConsoleGoalUpdateDiff(t *testing.T, s *store.Store, id int64, handler http.Handler) {
+	oldDesign := "# Design\n## 0. 결과\nalpha\nb\nc\nd\ne\nf\ng\nh\ni\nzeta"
+	newDesign := strings.Replace(strings.Replace(oldDesign, "alpha", "ALPHA", 1), "zeta", "ZETA", 1)
+	update := goalUpdateNote(t,
+		map[string]map[string]any{"goal": {"design": oldDesign}, "task": {"spec": "one paragraph"}},
+		map[string]map[string]any{"goal": {"design": newDesign}, "task": {"spec": "one changed paragraph", "deps": []string{"g/p", "other/q"}}},
+	)
+	want := "## Goal design\n  # Design\n  ## 0. 결과\n- alpha\n+ ALPHA\n  b\n  c\n…\n  h\n  i\n- zeta\n+ ZETA\n\n## Task spec\n- one paragraph\n+ one changed paragraph\n\n## 선행\n+ g/p\n+ other/q"
+	if text := consoleEventDetail(store.Event{Kind: "note", Payload: update}); text != want {
+		t.Fatalf("goal update diff:\n%s\nwant:\n%s", text, want)
+	}
+	if err := s.AppendEvent(context.Background(), id, "note", update, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+		t.Fatal(err)
+	}
+	events, err := s.Events(context.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", events[len(events)-1].Seq), nil))
+	var body struct {
+		Text      string
+		DiffLines bool `json:"diff_lines"`
+	}
+	if recorder.Code != 200 || json.Unmarshal(recorder.Body.Bytes(), &body) != nil || !body.DiffLines || body.Text != want {
+		t.Fatalf("detailed response: %d %s", recorder.Code, recorder.Body.String())
+	}
+	older := goalUpdateNote(t, nil, map[string]map[string]any{"goal": {"design": "next"}})
+	if text := consoleEventDetail(store.Event{Kind: "note", Payload: older}); text != consolePretty([]byte(older)) {
+		t.Fatalf("older note detail: %s", text)
+	}
+	// A pair whose line counts multiply past the cap shows both values whole.
+	var bigOld, bigNew strings.Builder
+	for i := 0; i < 1001; i++ {
+		fmt.Fprintf(&bigOld, "old%d\n", i)
+		fmt.Fprintf(&bigNew, "new%d\n", i)
+	}
+	oversized := goalUpdateNote(t,
+		map[string]map[string]any{"goal": {"spec": bigOld.String()}},
+		map[string]map[string]any{"goal": {"spec": bigNew.String()}},
+	)
+	text := consoleEventDetail(store.Event{Kind: "note", Payload: oversized})
+	if !strings.HasPrefix(text, "## Goal spec\n- old0\n- old1\n") || !strings.Contains(text, "- old1000\n+ new0\n+ new1\n") || !strings.HasSuffix(text, "+ new1000") || strings.Contains(text, "…") {
+		t.Fatalf("oversized diff: %s", text[:120])
 	}
 }
 

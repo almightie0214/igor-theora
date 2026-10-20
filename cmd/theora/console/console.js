@@ -1924,7 +1924,7 @@ async function appendEventDetail(line,seq) {
  finally {data.pending.delete(seq);}
 }
 function eventWrap(body) {
-  if(body.diff)return false;
+  if(body.diff||body.diff_lines)return false;
   const text=String(body.text||'');
   if(text.includes('\n--- old\n')||text.includes('\n+++ new\n'))return false;
   if(body.kind==='tool_result' && (text.includes('\n\nstdout:\n')||text.includes('\n\nstderr:\n')))return false;
@@ -1943,6 +1943,10 @@ function paintEventBody(part,body,joined) {
   const slot=part.querySelector('.source-text')||part;
   slot.replaceChildren();
  if(joined){const label=body.kind==='model_response'?'── 모델 응답 ──':body.kind==='tool_result'?'── 결과 ──':'';slot.append(document.createTextNode('\n\n'+label+'\n\n'));}
+ if(body.diff_lines){
+  const parsed=V.sourceParts(body.text||'');
+  paintDiffLines(slot,parsed.text);markCut(part,parsed.cut);return;
+ }
  if(!body.diff){const parsed=V.sourceParts(body.text||'');slot.append(document.createTextNode(parsed.text));markCut(part,parsed.cut);return;}
  const oldCut=V.sourceParts(body.diff.old||''), newCut=V.sourceParts(body.diff.new||'');
   slot.append(document.createTextNode(body.diff.path+'\n\n'));
@@ -1951,6 +1955,34 @@ function paintEventBody(part,body,joined) {
   for(const textLine of parsed.text.replace(/\n$/,'').split('\n')){const line=document.createElement('span');line.className=style;line.textContent=prefix+textLine+'\n';slot.append(line);}
  }
  markCut(part,oldCut.cut||newCut.cut);
+}
+// paintDiffLines marks "- " and "+ " lines of a Goal update diff and wraps the
+// changed middle of an adjacent delete/add pair, past its common head and tail.
+function paintDiffLines(slot,text) {
+ const lines=text.replace(/\n$/,'').split('\n'), marks=diffWordRanges(lines);
+ lines.forEach((line,index)=>{
+  const prefix=line.slice(0,2);
+  if(prefix!=='- '&&prefix!=='+ '){slot.append(document.createTextNode(line+'\n'));return;}
+  const chars=[...line.slice(2)], [start,end]=marks[index], node=document.createElement('span');
+  node.className=prefix==='- '?'diff-del-line':'diff-add-line';
+  node.append(document.createTextNode(prefix+chars.slice(0,start).join('')));
+  if(end>start){const word=document.createElement('span');word.className='diff-word';word.textContent=chars.slice(start,end).join('');node.append(word);}
+  node.append(document.createTextNode(chars.slice(end).join('')+'\n'));slot.append(node);
+ });
+}
+function diffWordRanges(lines) {
+ const marks=lines.map(()=>[0,0]);
+ for(let i=0;i+1<lines.length;i++){
+  if(!lines[i].startsWith('- ')||!lines[i+1].startsWith('+ '))continue;
+  const left=[...lines[i].slice(2)], right=[...lines[i+1].slice(2)];
+  let head=0;
+  while(head<left.length&&head<right.length&&left[head]===right[head])head++;
+  let tail=0;
+  while(tail<left.length-head&&tail<right.length-head&&left[left.length-1-tail]===right[right.length-1-tail])tail++;
+  marks[i]=[head,left.length-tail];marks[i+1]=[head,right.length-tail];
+  i++;
+ }
+ return marks;
 }
 function quotaProgress() {
  if (state.quotaPending && (!state.quotas.some(V.quotaQueryable) || state.quotas.some(q=>V.quotaQueryable(q) && [q.observed_at,q.error_at].some(at=>Date.parse(at)>state.quotaPending)))) finishQuota();

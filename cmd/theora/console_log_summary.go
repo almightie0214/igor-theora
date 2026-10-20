@@ -314,7 +314,80 @@ func consoleCallFields(row consoleRow, payload string) {
 	}
 }
 
+const consoleGoalUpdateLabel = "Goal 갱신"
+
+// consoleUpdateOrder lists the fields a Goal update note can change, in the
+// order a summary and the diff name them. An entry is "<note key>/<field>".
+const consoleUpdateOrder = "goal/title goal/spec goal/summary goal/design task/title task/spec task/brief task/allowed task/touches"
+
+// consoleFieldName is the display name of one update field, such as
+// "Goal design".
+func consoleFieldName(key, field string) string {
+	return strings.ToUpper(key[:1]) + key[1:] + " " + field
+}
+
+// consoleFieldText is the text a field value compares as: a string as it is and
+// a path list one path per line.
+func consoleFieldText(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	var paths []string
+	if json.Unmarshal(raw, &paths) == nil {
+		return strings.Join(paths, "\n")
+	}
+	return string(raw)
+}
+
+type consoleGoalUpdate struct {
+	By, Action string
+	// Fields arrive as {"goal": {...}, "task": {...}}; a key is present only
+	// when the update touched that field. Before is absent on older notes.
+	Changed map[string]map[string]json.RawMessage `json:"changed"`
+	Before  map[string]map[string]json.RawMessage `json:"before"`
+}
+
+// consoleGoalUpdateEvent reads the operator_action note that a Goal update records.
+func consoleGoalUpdateEvent(event store.Event) (consoleGoalUpdate, bool) {
+	var note struct {
+		Action consoleGoalUpdate `json:"operator_action"`
+	}
+	if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil || note.Action.Action != "update_goal" {
+		return consoleGoalUpdate{}, false
+	}
+	return note.Action, true
+}
+
+// consoleGoalUpdateText names the fields a Goal update changed, in Goal, Task,
+// prerequisite order. Older notes without previous values use the new values.
+func consoleGoalUpdateText(update consoleGoalUpdate) string {
+	fields := update.Before
+	if len(fields) == 0 {
+		fields = update.Changed
+	}
+	var parts []string
+	for _, entry := range strings.Fields(consoleUpdateOrder) {
+		key, field, _ := strings.Cut(entry, "/")
+		if fields[key][field] != nil {
+			parts = append(parts, consoleFieldName(key, field))
+		}
+	}
+	var deps []string
+	_ = json.Unmarshal(update.Changed["task"]["deps"], &deps)
+	for _, dep := range deps {
+		parts = append(parts, "선행 +"+dep)
+	}
+	if update.By != "" {
+		return update.By + ": " + strings.Join(parts, " · ")
+	}
+	return strings.Join(parts, " · ")
+}
+
 func consoleEventSummary(event store.Event) (string, string) {
+	if update, ok := consoleGoalUpdateEvent(event); ok {
+		return consoleGoalUpdateLabel, consoleGoalUpdateText(update)
+	}
 	var note struct {
 		Grant *struct {
 			By   string         `json:"by"`
@@ -379,7 +452,18 @@ func consoleLogEvent(event store.Event) consoleRow {
 			row["call"] = call.CallID
 		}
 	}
-	row["more"] = strings.HasSuffix(text, "…") || utf8.RuneCountInString(text) > 160 || event.Kind == "tool_call" || event.Kind == "tool_result" || event.Kind == "model_request" || event.Kind == "model_response"
+	row["more"] = consoleEventOpens(event.Kind, label, text)
 	row["label"], row["text"] = label, consoleCut(text, 160)
 	return row
+}
+
+// consoleEventOpens reports whether a row has a detail body beyond its summary:
+// tool and model rows always do, and so does a Goal update row even when its
+// short field list fits the summary.
+func consoleEventOpens(kind, label, text string) bool {
+	switch kind {
+	case "tool_call", "tool_result", "model_request", "model_response":
+		return true
+	}
+	return label == consoleGoalUpdateLabel || strings.HasSuffix(text, "…") || utf8.RuneCountInString(text) > 160
 }
