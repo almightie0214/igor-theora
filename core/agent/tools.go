@@ -423,8 +423,26 @@ func editTool(root *os.Root, path, old, replacement string) (string, error) {
 	if err = root.WriteFile(path, []byte(text), 0644); err != nil {
 		return "", err
 	}
-	start := max(1, first-5)
-	return numberedOutput(filepath.ToSlash(path), text, start, min(2000, last+5-start+1), toolOutputLimit)
+	return editOutput(filepath.ToSlash(path), text, first, last)
+}
+
+func editOutput(source, text string, first, last int) (string, error) {
+	// Choose physical context first, then translate its bounds to numbered chunks.
+	lines := strings.Split(strings.TrimSuffix(strings.ToValidUTF8(text, "\uFFFD"), "\n"), "\n")
+	start, end := max(0, first-6), min(len(lines), last+5)
+	prefix := ""
+	if start > 0 {
+		prefix = strings.Join(lines[:start], "\n") + "\n"
+	}
+	before, err := outputLines(source, prefix)
+	if err != nil {
+		return "", err
+	}
+	context, err := outputLines(source, strings.Join(lines[start:end], "\n")+"\n")
+	if err != nil {
+		return "", err
+	}
+	return numberedOutput(source, text, len(before)+1, min(2000, len(context)), toolOutputLimit)
 }
 
 func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {

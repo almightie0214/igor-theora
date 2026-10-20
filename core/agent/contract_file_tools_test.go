@@ -298,23 +298,35 @@ func checkEditContext(t *testing.T) {
 	for _, tc := range []struct {
 		name, old, replacement string
 		first, last            int
+		longLine               string
 	}{
-		{"middle multiline", "line 10", "changed\nextra", 5, 16},
-		{"deletion", "line 10\n", "", 5, 15},
-		{"first line", "line 1\n", "changed\n", 1, 6},
-		{"last line", "line 20", "changed", 15, 20},
+		{"middle multiline", "line 10", "changed\nextra", 5, 16, ""},
+		{"deletion", "line 10\n", "", 5, 15, ""},
+		{"first line", "line 1\n", "changed\n", 1, 6, ""},
+		{"last line", "line 20", "changed", 15, 20, ""},
+		{"after long line", "line 10", "changed", 5, 15, strings.Repeat("x", 400000)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s := Spec{Role: "implementer", Worktree: t.TempDir()}
-			text := strings.Join(lines, "\n") + "\n"
+			fileLines := append([]string(nil), lines...)
+			if tc.longLine != "" {
+				fileLines[0] = tc.longLine
+			}
+			text := strings.Join(fileLines, "\n") + "\n"
 			if err := os.WriteFile(filepath.Join(s.Worktree, "file.txt"), []byte(text), 0600); err != nil {
 				t.Fatal(err)
 			}
 			out, denied := invokeTool(t, s, "edit_file", map[string]any{"path": "file.txt", "old": tc.old, "new": tc.replacement})
 			want := strings.Replace(text, tc.old, tc.replacement, 1)
 			rows := strings.Split(strings.TrimSuffix(want, "\n"), "\n")
+			total, first := len(rows), tc.first
+			if tc.longLine != "" {
+				// A 400,000-byte line needs seven chunks under the 64 KiB cap.
+				total += 6
+				first += 6
+			}
 			actual, err := os.ReadFile(filepath.Join(s.Worktree, "file.txt"))
-			if denied || err != nil || string(actual) != want || !reflect.DeepEqual(filePage(t, "file.txt", out, len(rows), tc.first), rows[tc.first-1:tc.last]) {
+			if denied || err != nil || string(actual) != want || !reflect.DeepEqual(filePage(t, "file.txt", out, total, first), rows[tc.first-1:tc.last]) {
 				t.Fatalf("edit output=%q denied=%v err=%v", out, denied, err)
 			}
 		})
