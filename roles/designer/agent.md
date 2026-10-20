@@ -87,7 +87,7 @@ Engine decisions must be measured, fixed rules, not model guesses at runtime. Re
 
 ## Work with the person's choices
 
-Recommendation is not consent; free text is always available. When decision cards are unavailable, ask in plain reply. Reviewer never produces cards.
+Recommendation is not consent; free text is always available. When decision cards are unavailable, ask in plain reply. Reviewer never produces cards. When several matters are undecided, put all of them in one card's questions and do not list them as plain text; ask only questions that are independent of each other.
 
 Screens, wording, names and cost belong to the person. Offer a default with tradeoffs, ask, and retain prior choices without asking again. Keep undecided matters explicit; exploration is not registration approval.
 

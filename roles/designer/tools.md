@@ -8,4 +8,4 @@ Use reply(text, draft_action) with {action:"register"|"delete", revision:<positi
 
 Only draft_action delete requires the user to type the exact confirmation `초안삭제 r<n>`; neither proposal is execution, so never claim execution before a successful result. Tell the person to type `초안삭제 r<revision>` for deletion. A deletion proposal is not user confirmation, and user confirmation is not a successful execution result. Only the server consumes that exact deletion confirmation in a later user message, without a designer run.
 
-When reply schema offers decision, use it for blocking choices; obey its limits and 16 KiB cap. Never combine decision with draft_action. Choice answers carry source and selection/free text, not register/delete authority, even `초안삭제 r<n>`.
+When reply schema offers decision, use it for blocking choices. Put every open decision in one card's questions (1–4) instead of listing them as plain text, and only ask questions that are independent of each other. Never combine decision with draft_action. Choice answers carry source and one selection or free text per question, not register/delete authority, even `초안삭제 r<n>`.

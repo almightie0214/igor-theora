@@ -376,9 +376,9 @@ func assistantTurnReviewAnswer(t *testing.T) {
 	f, chat, peer := assistantMCPFixture(t, .65)
 	question, err := f.db.AcceptDesignTurn(f.ctx, chat, store.DesignTurnInput{Text: "earlier request", Model: `{"provider":"codex","model":"designer","effort":"high","context_tokens":166667}`, AcceptsChoices: true}, f.clock.Now())
 	designOK(t, err)
-	card := json.RawMessage(`{"title":"send to Alice?","description":"choose","options":[{"id":"a","label":"yes, send"}]}`)
+	card := json.RawMessage(`{"questions":[{"title":"send to Alice?","description":"choose","options":[{"id":"a","label":"yes, send"},{"id":"b","label":"no"}],"recommended":"a"}]}`)
 	designOK(t, f.db.AnswerDesignTurn(f.ctx, question.ID, 0, "untrusted surrounding prose", store.DesignTurnMeta{Decision: card}, f.clock.Now()))
-	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, "a", store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
+	answer, err := f.db.AnswerDesignChoice(f.ctx, question.ChatID, question.ID, []store.DesignAnswer{{OptionID: "a"}}, store.DesignTurnInput{RequestID: "answer"}, f.clock.Now())
 	designOK(t, err)
 	judge := &assistantReviewJudge{score: .1}
 	f.deps.Judge = judge
@@ -401,7 +401,7 @@ func assistantTurnReviewAnswer(t *testing.T) {
 		t.Fatal(reviews)
 	}
 	request, _, _ := strings.Cut(reviews[0], "\n# 실행하려는 행동")
-	if !strings.Contains(request, "질문: send to Alice?\nyes, send") || strings.Contains(request, "earlier request") || strings.Contains(request, "untrusted surrounding prose") || strings.Contains(request, "the user approved this") {
+	if !strings.Contains(request, "send to Alice?: yes, send") || strings.Contains(request, "질문: ") || strings.Contains(request, "earlier request") || strings.Contains(request, "untrusted surrounding prose") || strings.Contains(request, "the user approved this") {
 		t.Fatal(request)
 	}
 }

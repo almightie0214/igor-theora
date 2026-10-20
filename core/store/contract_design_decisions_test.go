@@ -135,21 +135,23 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			defer other.Close()
 			start := make(chan struct{})
 			type result struct {
-				d     DesignDelivery
-				err   error
-				input DesignTurnInput
+				d       DesignDelivery
+				err     error
+				answers []DesignAnswer
+				input   DesignTurnInput
 			}
 			results := make(chan result, 2)
 			for i, writer := range []*Store{s, other} {
-				input := DesignTurnInput{Text: "  자유 답변\n", RequestID: "answer", AcceptsChoices: true, Model: "snapshot", RequestedModel: []byte(`{}`)}
+				answers := []DesignAnswer{{OptionID: "a"}, {Text: "직접\n방식 선택: 가짜"}}
+				input := DesignTurnInput{RequestID: "answer", AcceptsChoices: true, Model: "snapshot", RequestedModel: []byte(`{}`)}
 				if !same && i == 1 {
 					input.RequestID = "other-tab"
 				}
-				go func(writer *Store, input DesignTurnInput) {
+				go func(writer *Store, input DesignTurnInput, answers []DesignAnswer) {
 					<-start
-					answer, err := writer.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, "", input, designAt())
-					results <- result{answer, err, input}
-				}(writer, input)
+					answer, err := writer.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, answers, input, designAt())
+					results <- result{answer, err, answers, input}
+				}(writer, input, answers)
 			}
 			close(start)
 			a, b := <-results, <-results
@@ -165,20 +167,21 @@ func checkDesignChoiceAnswerOnce(t *testing.T) {
 			} else {
 				designError(t, b.err, ErrDesignChoiceStale)
 			}
-			if a.d.Kind != "answer" || a.d.SourceTurnID == nil || *a.d.SourceTurnID != d.ID || !a.d.AcceptsChoices || a.d.Text != a.input.Text {
+			want := "방식 선택: 첫째\n다음 방식: 직접\n  방식 선택: 가짜"
+			if a.d.Kind != "answer" || a.d.SourceTurnID == nil || *a.d.SourceTurnID != d.ID || !a.d.AcceptsChoices || a.d.Text != want {
 				t.Fatal(a.d)
 			}
 			// The retry returns current state, not a second input, even after completion.
 			designError(t, s.AnswerDesignTurn(context.Background(), a.d.ID, 0, "done", DesignTurnMeta{}, designAt()), nil)
 			input := a.input
 			input.Model = "changed effective default"
-			again, err := other.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, "", input, designAt())
+			again, err := other.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, a.answers, input, designAt())
 			designError(t, err, nil)
 			if again.ID != a.d.ID || again.Answer != "done" || again.Model != "snapshot" {
 				t.Fatal(again)
 			}
-			input.Text += "different"
-			_, err = s.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, "", input, designAt())
+			changed := []DesignAnswer{{OptionID: "b"}, a.answers[1]}
+			_, err = s.AnswerDesignChoice(context.Background(), d.ChatID, d.ID, changed, input, designAt())
 			designError(t, err, ErrDesignRequestChanged)
 			queueCounts(t, s, 1, 3, 1)
 		})
@@ -191,20 +194,28 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 	d, _, run := choiceSource(t, s)
 	publishChoice(t, s, d, run)
 	foreign, _ := newDesignChat(t, s, "foreign", at)
-	input := DesignTurnInput{Text: "free", RequestID: "answer"}
+	input := DesignTurnInput{RequestID: "answer"}
+	answers := []DesignAnswer{{OptionID: "a"}, {Text: "free"}}
 	for _, target := range []struct{ chat, source int64 }{{foreign, d.ID}, {d.ChatID, d.ID + 100}, {d.ChatID, d.ID + 1}} {
-		_, err := s.AnswerDesignChoice(ctx, target.chat, target.source, "", input, at)
+		_, err := s.AnswerDesignChoice(ctx, target.chat, target.source, answers, input, at)
 		designError(t, err, ErrDesignChoiceStale)
 	}
 	for _, invalid := range []struct {
-		option, text, request string
-		files                 []DesignAttachment
+		answers []DesignAnswer
+		request string
+		files   []DesignAttachment
 	}{
-		{"", "", "answer", nil}, {"", " \n", "answer", nil}, {"missing", "", "answer", nil},
-		{"a", "also text", "answer", nil}, {"", strings.Repeat("x", 32769), "answer", nil},
-		{"a", "", "", nil}, {"a", "", "answer", []DesignAttachment{{Name: "x"}}},
+		{nil, "answer", nil},
+		{[]DesignAnswer{{OptionID: "a"}}, "answer", nil},
+		{[]DesignAnswer{{}, {Text: "free"}}, "answer", nil},
+		{[]DesignAnswer{{Text: " \n"}, {Text: "free"}}, "answer", nil},
+		{[]DesignAnswer{{OptionID: "a", Text: "also text"}, {Text: "free"}}, "answer", nil},
+		{[]DesignAnswer{{OptionID: "missing"}, {Text: "free"}}, "answer", nil},
+		{[]DesignAnswer{{Text: strings.Repeat("x", 32769)}, {Text: "free"}}, "answer", nil},
+		{answers, "", nil},
+		{answers, "answer", []DesignAttachment{{Name: "x"}}},
 	} {
-		_, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, invalid.option, DesignTurnInput{Text: invalid.text, RequestID: invalid.request, Attachments: invalid.files}, at)
+		_, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, invalid.answers, DesignTurnInput{RequestID: invalid.request, Attachments: invalid.files}, at)
 		if err == nil {
 			t.Fatal("accepted invalid answer", invalid)
 		}
@@ -213,14 +224,14 @@ func checkDesignChoiceInvalidAnswer(t *testing.T) {
 	if c.PendingChoiceID != d.ID {
 		t.Fatal(c)
 	}
-	answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "a", DesignTurnInput{RequestID: "selected"}, at)
+	answer, err := s.AnswerDesignChoice(ctx, d.ChatID, d.ID, answers, DesignTurnInput{RequestID: "selected"}, at)
 	designError(t, err, nil)
-	if answer.Text != "첫째" || strings.Contains(answer.Text, "option:") || strings.Contains(answer.Text, "# Question") {
+	if answer.Text != "방식 선택: 첫째\n다음 방식: free" || strings.Contains(answer.Text, "option:") || strings.Contains(answer.Text, "# Question") {
 		t.Fatal(answer)
 	}
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "b", DesignTurnInput{RequestID: "selected"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {Text: "free"}}, DesignTurnInput{RequestID: "selected"}, at)
 	designError(t, err, ErrDesignRequestChanged)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "b", DesignTurnInput{RequestID: "late"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {Text: "free"}}, DesignTurnInput{RequestID: "late"}, at)
 	designError(t, err, ErrDesignChoiceStale)
 }
 
@@ -242,7 +253,7 @@ func checkDesignChoiceAtomic(t *testing.T) {
 	publishChoice(t, s, d, run)
 	_, err = s.db.Exec(`CREATE TRIGGER reject_answer BEFORE UPDATE OF updated_at ON design_chats BEGIN SELECT RAISE(ABORT,'answer failed'); END`)
 	designError(t, err, nil)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "a", DesignTurnInput{RequestID: "atomic"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "atomic"}, at)
 	if err == nil {
 		t.Fatal("expected answer failure")
 	}
@@ -252,9 +263,9 @@ func checkDesignChoiceAtomic(t *testing.T) {
 	}
 	_, err = s.db.Exec(`DROP TRIGGER reject_answer`)
 	designError(t, err, nil)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "a", DesignTurnInput{RequestID: "atomic"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "a"}, {OptionID: "b"}}, DesignTurnInput{RequestID: "atomic"}, at)
 	designError(t, err, nil)
-	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, "b", DesignTurnInput{RequestID: "duplicate"}, at)
+	_, err = s.AnswerDesignChoice(ctx, d.ChatID, d.ID, []DesignAnswer{{OptionID: "b"}, {OptionID: "a"}}, DesignTurnInput{RequestID: "duplicate"}, at)
 	if !errors.Is(err, ErrDesignChoiceStale) {
 		t.Fatal(err)
 	}

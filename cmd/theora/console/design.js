@@ -47,13 +47,29 @@ function turnRequest(t,clock) {
  }
  return `<div class="design-user" data-message="${t.id}:user">${t.kind==='answer'?'<small class="design-choice-reply">결정 카드에 답함</small>':''}<div class="design-user-row"><p data-user class="design-message">${V.esc(t.text)}</p></div><div class="design-files">${attachments(t.attachments)}</div><div class="design-queue" data-queue="${t.id}">${clock}<small class="small-label" data-delivery="${t.id}" role="status"></small>${t.delivery==='queued'?['now','edit','cancel'].map((action,i)=>`<button class="small-label" data-queue-action="${action}" data-turn="${t.id}">${['지금 보내기','수정','취소'][i]}</button>`).join(''):''}</div></div>`;
 }
-function decisionCard(t,pending,turns) {
- const d=t.decision;if(!d)return '';
- const answer=turns.find(a=>a.kind==='answer'&&a.source_turn_id===t.id);
- let body='';
- if(answer)body=`<p data-user class="design-choice-answer">✓ ${V.esc(answer.text)}</p>`;
- else if(pending)body=`<fieldset><legend>답을 선택하거나 직접 입력하세요</legend>${d.options.map(o=>`<label><input type="radio" name="choice-${t.id}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===d.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')}<label><input type="radio" name="choice-${t.id}" data-choice-option="">직접 입력</label><textarea data-choice-text aria-label="결정 답 직접 입력 (32 KiB)" rows="2" hidden></textarea><div class="design-choice-actions"><small>선택 후 보내기를 눌러주세요</small><button data-choice-send>선택 보내기</button></div><p data-choice-error class="error-text" role="alert"></p></fieldset>`;
- return `<section class="design-choice${answer?' design-choice-done':''}" data-choice="${t.id}" aria-label="결정 질문"><h3>${V.esc(d.title)}</h3><p>${V.esc(d.description||'')}</p>${body}</section>`;
+const choiceAnswerLines=(text,titles)=>{
+ const parts=[];let current=[];
+ for(const line of text.split('\n')){
+  if(current.length&&titles.some(title=>line.startsWith(title+': '))){parts.push(current.join('\n'));current=[];}
+  current.push(line);
+ }
+ parts.push(current.join('\n'));
+ return parts;
+};
+const choiceRadios=(source,question,i)=>question.options.map(o=>`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="${V.esc(o.id)}"><strong>${V.esc(o.label)}</strong>${o.id===question.recommended?'<small class="design-recommended">추천</small>':''}<span>${V.esc(o.description||'')}</span></label>`).join('')+`<label><input type="radio" name="choice-${source}-${i}" data-choice-option="">직접 입력</label>`;
+// A question that is not open yet shows only its title card; the console fills
+// its fieldset the first time the question opens.
+function choiceQuestion(question,i) {
+ return `<section class="design-choice design-choice-question" data-choice-question="${i}"><h3>${V.esc(question.title)}</h3>${question.description?`<p>${V.esc(question.description)}</p>`:''}<button class="design-choice-fold" data-choice-fold hidden></button><fieldset data-choice-fieldset hidden></fieldset></section>`;
+}
+function decisionCard(t,answers,pending) {
+ const d=t.decision;if(!d?.questions)return '';
+ const answer=answers.find(a=>a.kind==='answer'&&a.source_turn_id===t.id);
+ let body,cls='design-choice';
+ if(answer) {cls+=' design-choice-done';body=choiceAnswerLines(answer.text,d.questions.map(q=>q.title)).map(line=>`<p data-user class="design-choice-answer">✓ ${V.esc(line)}</p>`).join('');}
+ else if(pending) {cls='design-choice-group';body=`<div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><p data-choice-error class="error-text" role="alert"></p>`;}
+ else body=d.questions.map(q=>`<h3>${V.esc(q.title)}</h3>`).join('');
+ return `<section class="${cls}" data-choice="${t.id}" aria-label="결정 질문">${body}</section>`;
 }
 function completedDuration(t) {
  if(!localTime(t.created_at)||!localTime(t.answered_at))return '';
@@ -71,7 +87,7 @@ function thread(data,engine,profile) {
  };
  const turns=(data?.turns||[]).map(t=>{
   const user=time(t.created_at),answer=time(t.answered_at);
-  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${data?.assistant?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:t.answer?'<div class="design-answer-heading">Theora</div>':''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,c?.pending_choice===t.id,data.turns)}</div></article>`;
+  return `<article data-thread-turn="${t.id}">${user.divider}${turnRequest(t,user.clock)}${answer.divider}<div class="design-answer" data-message="${t.id}:answer">${data?.assistant?`<div class="assistant-answer-heading">${V.assistantIdentity(profile)}</div>`:t.answer?'<div class="design-answer-heading">Theora</div>':''}${t.run_id||(!t.answer&&!t.error&&!['queued','steer','cancelled'].includes(t.delivery))?`<div data-progress="${t.id}"></div>`:''}${t.error?`<p data-user class="error-text">${V.esc(t.error)}</p>`:t.delivery==='steered'?`<p data-user class="muted">${V.esc(t.answer)}</p>`:t.answer?`<div data-user>${V.md(t.answer)}</div>`:''}${t.answer||t.answered_model?`<small>${answer.clock}${answer.clock?' · ':''}${V.esc(t.answered_model)}${!t.answered_model?'실제 모델 미측정':''}${completedDuration(t)} · ${tokens(t)} · 마지막 완료 요청 컨텍스트 ${contextValue(t.answered_model,t.context_used,t.context_window)}</small>`:answer.clock?`<small>${answer.clock}</small>`:''}${data?.assistant?V.assistantTurn(t):decisionCard(t,data.turns,c?.pending_choice===t.id)}</div></article>`;
  }).join('');
  return {heading,usage,messages:turns};
 }
@@ -133,12 +149,14 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  const composeValue=(text,items)=>({text,files:items.map(f=>({name:f.name,mime:f.mime,blob:new Blob([f.bytes],{type:f.mime})}))});
  function saveCompose() {
+  if(choiceState?.typing&&choiceState.chat===chatID)return;
   if(!currentEditor(editor)||editor.editing)return;
   const key=editor.composeKey??(chatID||0),value=composeValue(editor.input.value,files);
   const pending=pendingFiles.get(key);if(pending){pending.text=editor.input.value;pending.files=files;}
   composeTask(db=>composeIO(db,'readwrite',key,value)).catch(()=>{});
  }
  async function loadCompose(e,key) {
+  if(choiceState?.typing&&choiceState.chat===chatID)return;
   const change=e?.change,oldFiles=files,pending=pendingFiles.get(key);
   if(pending){e.input.value=pending.text;files=pending.files;paintFiles();resizeText();return;}
   try {
@@ -873,32 +891,80 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  function mountChoice(root) {
   const source=data?.chat.pending_choice,chat=chatID;
-  if(!source){choiceState=null;return;}
-  if(choiceState?.source!==source||choiceState.chat!==chat)choiceState={chat,source,option:null,text:'',retry:null,busy:false,error:'',composing:false};
-  const state=choiceState,node=root.querySelector(`[data-choice="${source}"]`);if(!node)return;
-  const input=node.querySelector('[data-choice-text]'),button=node.querySelector('[data-choice-send]');
-  const paint=()=>{
-   for(const radio of node.querySelectorAll('[data-choice-option]')){radio.checked=state.option===radio.dataset.choiceOption;radio.disabled=state.busy||!!state.retry;}
-   input.hidden=state.option!=='';input.disabled=state.busy||!!state.retry;
-   button.disabled=state.busy||(!state.retry&&(state.option===null||(state.option===''&&!state.text.trim())));
-   button.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';
-   node.querySelector('[data-choice-error]').textContent=state.error;
-  };
-  if(!state.composing&&input.value!==state.text)input.value=state.text;
-  for(const radio of node.querySelectorAll('[data-choice-option]'))radio.onchange=()=>{if(!state.busy&&!state.retry){state.option=radio.dataset.choiceOption;paint();}};
-  input.oninput=()=>{if(!state.busy&&!state.retry){state.text=input.value;state.option='';paint();}};
-  input.oncompositionstart=()=>{state.composing=true;};input.oncompositionend=()=>{state.composing=false;};
-  button.onclick=()=>answerChoice(state,paint);paint();
- }
- async function answerChoice(state,paint) {
-  if(state!==choiceState||state.busy||state.composing)return;
-  if(!state.retry) {
-   if(state.option===null||(state.option===''&&!state.text.trim()))return;
-   if(new TextEncoder().encode(state.text).length>32768&&state.option===''){state.error='답은 32 KiB 이하여야 합니다';paint();return;}
-   const model=modelDirty?$('design-model').designModel:null;
-   state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,...(model?{model:{...model}}:{}),...(state.option?{option_id:state.option}:{text:state.text})};
+  if(!source){endTyping();choiceState=null;return;}
+  if(choiceState?.source!==source||choiceState.chat!==chat) {
+   const questions=(data?.turns||[]).find(t=>t.id===source)?.decision?.questions||[];
+   choiceState={chat,source,questions,answers:questions.map(()=>null),open:0,typing:false,stash:'',retry:null,busy:false,error:''};
   }
-  state.busy=true;state.error='';paint();
+  const node=root.querySelector(`[data-choice="${source}"]`);if(!node)return;
+  paintChoice(choiceState,node);
+ }
+// The open question is the first unanswered one until the person opens another.
+ const nextOpen=(state,from)=>state.answers.findIndex((answer,i)=>i>=from&&!answer);
+ function paintChoice(state,node) {
+  const open=state.open;
+  for(const card of node.querySelectorAll('section[data-choice-question]')) {
+   const i=Number(card.dataset.choiceQuestion),answer=state.answers[i],shown=i===open;
+   const fieldset=card.querySelector('[data-choice-fieldset]'),fold=card.querySelector('[data-choice-fold]');
+   if(shown&&!fieldset.children.length)fieldset.innerHTML=`<legend>답을 선택하거나 직접 입력하세요</legend>${choiceRadios(state.source,state.questions[i],i)}`;
+   fieldset.hidden=!shown;
+   fold.hidden=!answer||shown;
+   card.classList.toggle('design-choice-folded',!!answer&&!shown);
+   if(!fold.hidden)fold.textContent=`✓ ${state.questions[i].title}: ${answer.option_id?choiceLabel(state,i,answer.option_id):answer.text}`;
+   fold.onclick=()=>{
+    if(state.busy||state.retry)return;
+    endTyping();state.open=i;paintChoice(state,node);
+   };
+   for(const radio of fieldset.querySelectorAll('[data-choice-option]')) {
+    radio.checked=(!!answer&&(answer.option_id?answer.option_id===radio.dataset.choiceOption:radio.dataset.choiceOption===''))||(state.typing&&shown&&radio.dataset.choiceOption==='');
+    radio.disabled=state.busy||!!state.retry;
+    radio.onchange=()=>{
+     if(state.busy||state.retry)return;
+     if(radio.dataset.choiceOption){
+      endTyping();
+      state.answers[i]={option_id:radio.dataset.choiceOption};
+      state.open=nextOpen(state,0);
+      if(state.open<0)state.open=i;
+     }else startTyping(state,i);
+     paintChoice(state,node);
+    };
+   }
+  }
+  const error=node.querySelector?.('[data-choice-error]');
+  if(error)error.textContent=state.error;
+  paintSend();
+ }
+ const choiceLabel=(state,i,id)=>state.questions[i].options.find(o=>o.id===id)?.label||'';
+ // Direct input moves to the chat composer: its own draft is stashed, not saved.
+ function startTyping(state,i) {
+  if(!state.typing)state.stash=$('design-text')?.value||'';
+  state.typing=true;state.open=i;
+  const input=$('design-text');
+  if(input){input.value='';resizeText();input.focus();}
+ }
+ function endTyping() {
+  const state=choiceState;
+  if(!state?.typing)return;
+  const stash=state.stash;
+  state.typing=false;state.stash='';
+  // Another chat's composer must not receive this card's stashed draft.
+  const input=chatID===state.chat&&currentEditor(editor)?$('design-text'):null;
+  if(input){input.value=stash;resizeText();}
+ }
+ function setChoiceAnswer(state,text) {
+  state.answers[state.open]={text};
+  endTyping();
+  state.open=nextOpen(state,0);
+  paintChoice(state,document.querySelector(`[data-choice="${state.source}"]`)||document);
+ }
+ async function answerChoice(state) {
+  if(state!==choiceState||state.busy)return;
+  if(state.answers.some(answer=>!answer))return;
+  if(!state.retry) {
+   const model=modelDirty?$('design-model').designModel:null;
+   state.retry={chat:state.chat,source_turn_id:state.source,request_id:crypto.randomUUID(),accepts_choices:true,answers:state.answers.map(answer=>answer.option_id?{option_id:answer.option_id}:{text:answer.text}),...(model?{model:{...model}}:{})};
+  }
+  state.busy=true;state.error='';mountChoice(document);
   try {
    const result=await post('/design/choice/answer',state.retry);
    if(result.status!==200){state.error=result.error;if(result.status<500)state.retry=null;}
@@ -915,6 +981,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  };
  const hasDraft=()=>!!$('design-text')?.value.trim()||!!files.length;
  const stopWaiting=()=>stopping||data?.chat.stopping||!!(stopTarget&&stopTarget.chat===data?.chat.id);
+ const choiceDone=(state)=>!!state&&state.answers.length>0&&state.answers.every(answer=>!!answer);
  function paintSend() {
   const button=$('design-send');if(!button)return;
   if(editor?.retry&&!editor.retry.uncertain&&!editor.editing&&!editor.input.value&&!files.length)editor.retry=null;
@@ -925,10 +992,21 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if($('design-edit-cancel'))$('design-edit-cancel').hidden=!editor?.editing;
   button.hidden=!hasDraft()&&!editor?.retry?.uncertain;
   button.disabled=sending||!!accepted||stopWaiting()||!!data?.chat.pending_choice;
-   const locked=!!data?.chat.pending_choice;
-   for(const id of ['design-text','design-attach','design-file-input'])if($(id))$(id).disabled=locked;
-   for(const node of $('design-files')?.querySelectorAll('[data-remove-file]')||[])node.disabled=locked;
-   if(locked&&note)note.textContent='결정 카드에 먼저 답하세요 · 작성 중인 메시지와 첨부는 유지됩니다';
+  button.setAttribute('aria-label','보내기 (Ctrl+Enter)');
+  const input=$('design-text');
+  if(input)input.placeholder='';
+  const locked=!!data?.chat.pending_choice;
+  for(const id of ['design-text','design-attach','design-file-input'])if($(id))$(id).disabled=locked;
+  for(const node of $('design-files')?.querySelectorAll('[data-remove-file]')||[])node.disabled=locked;
+  if(locked&&note)note.textContent='결정 카드에 먼저 답하세요 · 작성 중인 메시지와 첨부는 유지됩니다';
+  if(locked&&choiceState) {
+   const state=choiceState,done=choiceDone(state);
+   if(input){input.disabled=!state.typing;input.placeholder=state.typing?`${state.questions[state.open]?.title||''}에 답 입력`:'';}
+   button.hidden=!state.typing&&!done;
+   button.disabled=state.busy||stopWaiting()||sending;
+   button.setAttribute('aria-label',state.typing?'이 답 적기':state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기');
+   if(note)note.textContent=state.error||(state.typing?'':done?'모두 답했습니다 · 선택 보내기':'결정 카드에 먼저 답하세요 · 작성 중인 메시지와 첨부는 유지됩니다');
+  }
   if(note){if(!note.textContent&&pendingTurn())note.textContent='응답 중';note.parentElement.hidden=!note.textContent&&!!stop?.hidden;}
  }
  async function stop() {
@@ -947,8 +1025,20 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  }
  async function send() {
   if(editor?.composing)return;
-  if(sending || stopWaiting() || data?.chat.pending_choice || data?.chat.goal_id)return;
+  if(sending || stopWaiting() || data?.chat.goal_id)return;
   if(accepted)return;
+  // A pending card owns send: direct input folds into its question, and a
+  // fully answered card posts once. Neither path queues or edits a message.
+  if(choiceState) {
+   if(!data?.chat.pending_choice||choiceState.busy)return;
+   if(choiceState.typing) {
+    const text=$('design-text')?.value||'';
+    if(!text.trim())return;
+    setChoiceAnswer(choiceState,text);paintSend();return;
+   }
+   if(choiceDone(choiceState))answerChoice(choiceState);
+   return;
+  }
   const input=$('design-text'),e=editor,change=e?.change,text=input?.value||'',chat=chatID||0;
   if(!currentEditor(e))return;
   const active=()=>currentEditor(e)&&chatID===chat;
