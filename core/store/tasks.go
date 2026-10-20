@@ -15,14 +15,26 @@ import (
 // AddGoal inserts a complete graph atomically. Input is the validated graph
 // returned by graph.ParseSpec; database constraints remain the final write gate.
 func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) (err error) {
-	tasks, edges = graph.WithGoalReview(tasks, edges)
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("begin goal: %w", err)
 	}
 	defer rollback(tx, &err)
+	if err = AddGoalTx(ctx, tx, goal, tasks, edges); err != nil {
+		return err
+	}
+	if err = tx.Commit(); err != nil {
+		return fmt.Errorf("commit goal: %w", err)
+	}
+	return nil
+}
+
+// AddGoalTx registers the graph in a caller-owned transaction so one writer can
+// join registration with its own effects.
+func AddGoalTx(ctx context.Context, tx *sql.Tx, goal graph.Goal, tasks []graph.Task, edges []graph.Edge) error {
+	tasks, edges = graph.WithGoalReview(tasks, edges)
 	now := timestamp(time.Now())
-	if _, err = tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
+	if _, err := tx.ExecContext(ctx, `INSERT INTO goals(id,title,spec,summary,design,issue,seq,created_at,stopped) SELECT ?,?,?,?,?,?,COALESCE(MAX(seq),0)+1,?,
 		CASE WHEN ? AND COALESCE((SELECT execution_contract FROM run_control WHERE id=1),0)=1 THEN 1 ELSE 0 END FROM goals`, goal.ID, goal.Title, goal.Spec, goal.Summary, goal.Design, goal.Issue, now, strings.HasPrefix(goal.ID, "theora-compare-")); err != nil {
 		return fmt.Errorf("insert goal: %w", err)
 	}
@@ -44,9 +56,6 @@ func (s *Store) AddGoal(ctx context.Context, goal graph.Goal, tasks []graph.Task
 		if err := insertEdge(ctx, tx, edge); err != nil {
 			return err
 		}
-	}
-	if err = tx.Commit(); err != nil {
-		return fmt.Errorf("commit goal: %w", err)
 	}
 	return nil
 }

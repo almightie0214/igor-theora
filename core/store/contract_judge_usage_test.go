@@ -13,6 +13,41 @@ func TestJudgeUsage(t *testing.T) {
 	t.Run("AssistantReviewFresh", judgeUsageAssistantReviewFresh)
 	t.Run("AssistantReviewExisting", judgeUsageAssistantReviewExisting)
 	t.Run("AssistantReviewInvalidPurpose", judgeUsageAssistantReviewInvalidPurpose)
+	t.Run("MemoryPurpose", judgeUsageMemoryPurpose)
+}
+
+// The rebuild trigger follows the newest purpose value, so a CHECK that already
+// has assistant_review but not memory gains memory on open.
+func judgeUsageMemoryPurpose(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "core.sqlite3")
+	db, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db.SetMaxOpenConns(1)
+	if _, err := db.Exec(`CREATE TABLE judge_usage (id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review')), goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL, requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '')`); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 10, 10, 14, 30, 0, 0, time.UTC)
+	if _, err := db.Exec(`INSERT INTO judge_usage(at,purpose,goal_id,task_id,model,requests,input_tokens,output_tokens) VALUES(?,?,?,?,?,?,?,?)`, timestamp(now), "assistant_review", "g", "a", "jev", 2, 40, 1); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	s, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	ctx := context.Background()
+	if err := s.AddJudgeUsage(ctx, JudgeUsage{At: now, Purpose: "memory", GoalID: "g", TaskID: "a", Model: "jev", Requests: 1}); err != nil {
+		t.Fatalf("reopened CHECK rejected memory: %v", err)
+	}
+	tasks, err := s.JudgeUsageBy(ctx, "g")
+	if err != nil || tasks["a"].Requests != 3 {
+		t.Fatalf("tasks = %+v, %v", tasks, err)
+	}
 }
 
 func judgeUsageAssistantReviewFresh(t *testing.T) {

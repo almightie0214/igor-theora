@@ -42,7 +42,7 @@ type AssistantRule struct {
 	Action  string   `json:"action"`
 }
 
-const assistantActiveSQL = `SELECT EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id JOIN design_chats c ON c.id=t.chat_id WHERE r.id=? AND r.stage='design' AND r.status='running' AND c.kind='assistant' AND t.answer IS NULL AND t.error='')`
+const assistantActiveSQL = `SELECT EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id WHERE r.id=? AND r.stage='design' AND r.status='running' AND t.answer IS NULL AND t.error='')`
 const assistantAsksSQL = `SELECT e.run_id,json_extract(e.payload,'$.assistant_ask') FROM events e WHERE e.kind='note' AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'`
 
 func (s *Store) AssistantRunActive(ctx context.Context, runID int64) (bool, error) {
@@ -52,7 +52,7 @@ func (s *Store) AssistantRunActive(ctx context.Context, runID int64) (bool, erro
 }
 
 func (s *Store) PendingAssistantAsks(ctx context.Context, now time.Time) ([]AssistantAsk, error) {
-	rows, err := s.db.QueryContext(ctx, assistantAsksSQL+` AND EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id JOIN design_chats c ON c.id=t.chat_id WHERE r.id=e.run_id AND r.status='running' AND r.stage='design' AND c.kind='assistant' AND t.answer IS NULL AND t.error='') AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload) AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')) ORDER BY e.seq`)
+	rows, err := s.db.QueryContext(ctx, assistantAsksSQL+` AND EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id WHERE r.id=e.run_id AND r.status='running' AND r.stage='design' AND t.answer IS NULL AND t.error='') AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload) AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')) ORDER BY e.seq`)
 	if err != nil {
 		return nil, err
 	}

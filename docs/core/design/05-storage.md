@@ -71,7 +71,7 @@ CREATE TABLE IF NOT EXISTS briefings (
   answered_at TEXT, sent_at TEXT, error TEXT NOT NULL DEFAULT '', UNIQUE (chat_id, message_id));
 CREATE TABLE IF NOT EXISTS judge_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review')),
+  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review','memory')),
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL,
   requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
   error TEXT NOT NULL DEFAULT '');
@@ -95,8 +95,23 @@ CREATE TABLE IF NOT EXISTS design_chats (
   last_design_turn_id INTEGER,
   queue_paused INTEGER NOT NULL DEFAULT 0,
   registering_turn_id INTEGER,
+  mode TEXT NOT NULL DEFAULT 'sandbox',
+  folders TEXT NOT NULL DEFAULT '[]',
+  checkpoint TEXT NOT NULL DEFAULT '',
+  checkpoint_tainted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS design_drafts (
+  chat_id INTEGER NOT NULL,
+  id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  goal_id TEXT,
+  registered_at TEXT,
+  registered_run INTEGER,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (chat_id, id));
 CREATE TABLE IF NOT EXISTS design_turns (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL REFERENCES design_chats(id),
@@ -119,6 +134,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   answered_model TEXT NOT NULL DEFAULT '',
   context_used INTEGER NOT NULL DEFAULT 0,
   context_window INTEGER NOT NULL DEFAULT 0,
+  compacted_at TEXT,
   error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS design_attachments (
   id INTEGER PRIMARY KEY,
@@ -139,7 +155,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `runs.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 끝난 run의 모델 백필 | 한 연결의 `BEGIN IMMEDIATE`에서 추가·백필을 함께 commit. 중복 열 오류는 rollback 뒤 성공. 매 open에서 모델이 빈 종료 행 중 최근 7일의 `finished_at`도 보충하며 running은 제외 |
 | `runs.stage` CHECK | 코드의 stage 목록 중 저장된 CHECK에 빠진 값이 있으면 `runs_next`로 재구성 | 한 연결에서 FK OFF → transaction → FK ON. 첫 쓰기 뒤 CHECK 재검사. 이름에 맞춰 행을 복사하고 id·events 참조·인덱스·AUTOINCREMENT 다음 id 유지. 충돌 후 목록을 다시 읽어 모두 있으면 성공. 부분집합 검사라 추가 stage를 가진 정의는 축소하지 않음 |
 | `task_edges.from_goal`·선행 FK | 열이 없으면 `task_edges_next`로 재구성. `from_goal=goal_id`로 복사하고 선행 FK를 `(from_goal,from_task)`로 설정 | FK OFF → transaction → FK ON. 첫 쓰기 뒤 재검사, 충돌 후 열이 있으면 성공 |
-| `judge_usage.purpose` CHECK | `assistant_review`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |
+| `judge_usage.purpose` CHECK | `memory`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |
 | `goals.summary`·`design`·`issue`·`pr`·`landed_commit` | 없는 열에 각각 `TEXT NOT NULL DEFAULT ''`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0`·`INTEGER NOT NULL DEFAULT 0`·`TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용 |
 | `goals.seq`·`tasks.seq` | 없는 `INTEGER` 열 추가. NULL 행만 현재 최댓값 뒤에서 Goal `(created_at,rowid)`, Task `(Goal seq,created_at,rowid)` 순으로 채움. `goals_seq`·`tasks_seq` unique index 생성 | 열 추가는 중복 허용. 예약 행 생성 뒤 최댓값·대상 조회 전에 `BEGIN IMMEDIATE`, 채움·두 인덱스는 함께 commit |
 | `tasks.allowed` | 없으면 `TEXT NOT NULL DEFAULT '[]'` 추가 | 중복 열 허용 |
@@ -155,7 +171,10 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | `design_turns.model`·`answered_model`·`context_used`·`context_window` | 없으면 문자열은 `TEXT NOT NULL DEFAULT ''`, 측정은 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. 첨부 표는 schema 멱등 적용 |
 | 설계 입력·큐·출처 열 | `design_turns.delivery`·`request_id`·`request_hash`·`accepts_choices`·`edit_version`·`previous_turn_id`·`source_turn_id`·`decision`, `design_chats.last_design_turn_id`·`queue_paused`·`registering_turn_id`를 위 기본값으로 추가 | 중복 열 허용. 뒤의 쓰기 transaction에서 부분 unique index `design_request_id` (`request_id<>''`, 대화 전체)·`design_answer_source` (`kind='answer'`)와 상태·출처 보충을 함께 처리 |
 | `design_chats.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 방의 마지막 입력 snapshot 백필(fallback 제외). 입력이 없으면 빈 값 | 쓰기 잠금 뒤 부재 재검사, 열 추가·백필을 같은 transaction에 commit. 이후 open은 방 선택을 덮지 않음 |
-| `design_chats.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용. `assistant`는 프로젝트 단일 비서 대화이며 일반 설계 목록에서 제외하고 삭제하지 않는다. 있는 비서 대화 조회는 쓰지 않고, 없을 때만 쓰기 잠금 안에서 재확인 후 만든다. 조회 쓰기는 변경 알림을 만들어 화면 갱신을 되부른다 |
+| `design_chats.kind` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가 | 중복 열 허용. `telegram`은 Telegram 대화이고 그 밖의 값은 일반 대화다. `telegram` 대화 조회는 쓰지 않고, 없을 때만 쓰기 잠금 안에서 재확인 후 만든다. 조회 쓰기는 변경 알림을 만들어 화면 갱신을 되부른다 |
+| `design_chats.mode`·`folders`·`checkpoint`·`checkpoint_tainted` | 없으면 `TEXT NOT NULL DEFAULT 'sandbox'`·`TEXT NOT NULL DEFAULT '[]'`·`TEXT NOT NULL DEFAULT ''`·`INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. `mode`·`folders`는 대화의 작업 범위이며 `folders`는 JSON 배열이다. `checkpoint`는 대화 checkpoint JSON이고 `checkpoint_tainted`는 그 요약에 든 외부 노출 표시다 |
+| `design_drafts` | `CREATE TABLE IF NOT EXISTS`로 새로 만들고 옛 `design_chats.draft` 열의 백필은 하지 않는다 | 표·PK는 schema 멱등 적용. 대화마다 초안 여럿이며 `(chat_id,id)`별 `revision`·`goal_id`·`registered_at`·`registered_run`이 따로다 |
+| `design_turns.compacted_at` | 없으면 `TEXT` 추가 | 중복 열 허용. 채워진 턴은 대화 checkpoint로 접혀 다음 문맥에서 빠진다 |
 | `model_usage` 집계·`model_usage_add` 트리거 | 트리거가 없으면 집계 표를 비우고 events 전체로 다시 채운 뒤 트리거 생성 | `BEGIN IMMEDIATE` 뒤 검사. 백필·트리거를 함께 commit/rollback. 트리거 자체가 백필 완료 표시이며 이후 events INSERT와 같은 transaction에서 누적 |
 
 `runs.stage`는 `prepare`·`implement`·`capture`·`gate`·`review`·`merge`·`maestro`·`brief`·`curate`·`goal_review`·`design`·`design_review`·`retro`를 허용한다. `release`·`land`·`watch`는 저장된 행을 열 수 있도록 CHECK에만 남는다. 재구성 SQL은 `core/store`의 Go 문자열이며 새 표를 남기지 않는다. 기본 인덱스 `runs_task(goal_id,task_id)`·`events_run_kind(run_id,kind)`는 schema의 `CREATE INDEX IF NOT EXISTS`로 적용해 Task별 run과 run별 event 조회의 전체 스캔을 피한다.
@@ -181,7 +200,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 ### 5.3 카드·동작의 쓰기 경계
 
 - Task 전이는 §4의 순수 전이 판정과 store 적용 메서드를 지난다. answer·retry·close·update·grant·tell은 메서드 하나가 transaction 하나이며, 전이 검증·관련 note를 함께 저장한다. `by`는 Answer에서 human·maestro, 나머지 호출자 표시를 받는 동작에서는 human·maestro·designer·engine이다. 이 동작들의 현재 시각은 store가 `time.Now`로 잡는다. `operator_answer`(+by)는 질문 run에, `operator_action`은 영향 Task의 최근 run에 같은 transaction으로 남긴다. 기록할 run이 없는 Task에는 action note를 만들지 않는다.
-- Goal·Task의 slug가 키이고 `seq`는 프로젝트별 표시 번호다. `AddGoal`의 INSERT 안에서 `COALESCE(MAX(seq),0)+1`로 정하며 Task는 입력 JSON 순서대로 받는다. 번호는 close·retry·update에서 다시 쓰지 않는다. 새 DB는 예약 Goal briefer·designer·retro가 G-1~3/T-1~3을 먼저 받아 첫 사용자 Goal은 G-4다. `summary`는 Goal의 짧은 설명이다.
+- Goal·Task의 slug가 키이고 `seq`는 프로젝트별 표시 번호다. `AddGoal`의 INSERT 안에서 `COALESCE(MAX(seq),0)+1`로 정하며 Task는 입력 JSON 순서대로 받는다. 번호는 close·retry·update에서 다시 쓰지 않는다. 새 DB는 예약 Goal briefer·designer·retro가 G-1~3/T-1~3을 먼저 받아 첫 사용자 Goal은 G-4다. `summary`는 Goal의 짧은 설명이다. `AddGoalTx`·`UpdateGoalTx`는 같은 쓰기를 호출자의 transaction 안에서 하므로 초안 등록이 Goal 쓰기와 등록 결과를 함께 commit하거나 함께 되돌릴 수 있다. 기존 `AddGoal`·`UpdateGoal`은 그 tx 변형을 감싼다.
 - `tasks.touches`·`allowed`는 JSON 배열로 저장하며 생략값은 `[]`다. 경로 판정은 §4·§3.5 참고. `brief`는 JSON 원문을 그대로 저장한다. `compare`는 빈 문자열(일반 Task) 또는 `{source,pair,base,arm,role}` JSON 원문이며 `UpdateGoal`은 바꾸지 않는다. engine은 이를 unmarshal하고 실패하면 해당 attempt의 internal_error로 처리한다.
 - `task_edges.goal_id`는 받는 Task의 Goal, `from_goal`은 선행 Task의 Goal이다. 양쪽 FK로 등록된 Task만 가리킨다. 의존 변경의 등록 검증·교차 Goal 사이클 거부는 같은 쓰기 transaction 안에서 이루어진다(§4).
 - `SetGoalStopped`는 실제 변경 때만 true다. 없는 Goal·`theora-` 예약 Goal은 `ErrGoalUnknown`, 모든 Task가 done·closed인 Goal은 `ErrGoalFinished`다. `theora-compare-`는 허용하며 비교 선택·명령 세대도 같은 transaction에서 바꾼다. 실행 선택·자동시작의 등록 경계는 §4 참고.
@@ -218,9 +237,9 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 
 - `quotas.provider`에는 계정 key를 쓴다. `SaveQuota`는 plan·credits·windows를 통째 교체하고 observed_at 갱신·오류 비우기를 한다. credit_state는 비어 있지 않을 때만 바꾼다. `MergeQuota`는 창을 라벨별로 바꾸거나 더하고 다른 창은 남긴다. plan·credits·credit_state도 비지 않은 입력만 적용하며 오류는 그대로다. 값이 바뀔 때만 observed_at을 갱신하고 true를 반환하므로 같은 응답 헤더마다 DB를 쓰지 않는다. `SaveQuotaError`는 마지막 정상 값은 남기고 error·error_at만 쓴다. 한도·계정 정책은 §8 참고.
 - `telegram_messages`는 사건 key의 중복 방지 기록이다. 전송 없이 기록만 할 때 message_id는 0이다. chat을 바꿔도 행은 유지하므로 같은 사건을 새 chat에 재전송하지 않는다. `briefings`는 같은 `(chat_id,message_id)` 재삽입에 false다. 미완료는 answer NULL·error 빈 값·생성 후 10분 이내이고, 같은 chat에 미완료 3개 이상이면 `ErrBriefingFull`이다. 알림·브리핑 흐름은 §19 참고.
-- `judge_usage`는 관련 파일 선택(relevant_files)·교훈 선택(lessons)을 prepare run에, 비서 결과 감지(assistant_detect)와 행동 판정(assistant_review)을 비서 design run에 요청별 한 행으로 남긴다. 실패도 error와 함께 기록한다. 이번 달 UTC 입력 토큰 합이 판정 비용 상한·사용량의 근거다. curator 값은 저장된 행 보존을 위해 CHECK에만 남는다. 판정 역할·비용 정책은 §12 참고.
+- `judge_usage`는 관련 파일 선택(relevant_files)·교훈 선택(lessons)·메모리 주제 선택(memory)을 prepare run에, 비서 결과 감지(assistant_detect)와 행동 판정(assistant_review)을 design run에 요청별 한 행으로 남긴다. 실패도 error와 함께 기록한다. 이번 달 UTC 입력 토큰 합이 판정 비용 상한·사용량의 근거다. curator 값은 저장된 행 보존을 위해 CHECK에만 남는다. 판정 역할·비용 정책은 §12, 대화의 메모리 선택은 §20 참고.
 - briefer·designer·retro 예약 Goal/Task는 open에서 멱등 생성하고 blocked·closed 사유로 둔다. 예약 목록에는 보존 행 제외용 항목도 있다. 일반 Goal 목록·교차 의존 대상에서 제외하며 Goal별 사용량은 run이 있을 때만 보인다. `RetroMetrics`는 store를 읽어 계산하고 지표를 저장하지 않는다(§12).
-- `AddDesignTurn`의 턴과 첨부는 한 transaction이다. 첨부는 최대 5개, 이름 1~200 byte(슬래시·역슬래시·NUL 금지), text/plain은 UTF-8·NUL 없음·턴 합 256 KiB다. image/png·image/jpeg는 실제 MIME 일치·개당 5 MiB·가로/세로 각각 2,000px 이하이며 전체 첨부 턴 합 10 MiB다. 검증 실패는 `*DesignAttachmentError{Reason}`로 반환해 턴도 남기지 않는다. 답/오류의 `DesignTurnMeta`도 같은 UPDATE에서 저장한다. 설계 초안·큐·질문·정지·등록의 transaction 계약과 API는 §20 참고.
+- `AddDesignTurn`의 턴과 첨부는 한 transaction이다. 첨부는 최대 5개, 이름 1~200 byte(슬래시·역슬래시·NUL 금지), text/plain은 UTF-8·NUL 없음·턴 합 256 KiB다. image/png·image/jpeg는 실제 MIME 일치·개당 5 MiB·가로/세로 각각 2,000px 이하이며 전체 첨부 턴 합 10 MiB다. 검증 실패는 `*DesignAttachmentError{Reason}`로 반환해 턴도 남기지 않는다. 답/오류의 `DesignTurnMeta`도 같은 UPDATE에서 저장한다. `design_drafts`는 `(chat_id,id)`가 키이고 `PutDesignDraft`가 body·title을 upsert하며 revision을 올린다. 초안마다 `goal_id`·`registered_at`·`registered_run`을 따로 가지므로 한 대화의 여러 초안이 서로의 등록 상태를 덮지 않는다. 대화 `mode`·`folders`는 그 대화의 작업 범위이고 `checkpoint`·`checkpoint_tainted`는 대화 요약, `design_turns.compacted_at`은 접힌 턴 표식이다. `DeleteDesignChat`은 실행 중인 run이 연결된 미완료 턴이 있으면 `ErrDesignChatRunning`이고 아니면 첨부·턴·초안·대화 행을 한 transaction에서 지우며 `goals`·`runs`·`events`는 남긴다. 설계 초안·큐·질문·정지·등록의 transaction 계약과 API는 §20 참고.
 
 구현: [한도](../../../core/store/quotas.go), [브리핑](../../../core/store/briefings.go), [첨부](../../../core/store/design_attachments.go).
 

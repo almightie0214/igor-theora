@@ -64,7 +64,7 @@ CREATE TABLE IF NOT EXISTS briefings (
   answered_at TEXT, sent_at TEXT, error TEXT NOT NULL DEFAULT '', UNIQUE (chat_id, message_id));
 CREATE TABLE IF NOT EXISTS judge_usage (
   id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL,
-  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review')),
+  purpose TEXT NOT NULL CHECK (purpose IN ('relevant_files','curator','lessons','assistant_detect','assistant_review','memory')),
   goal_id TEXT NOT NULL, task_id TEXT NOT NULL, run_id INTEGER, model TEXT NOT NULL,
   requests INTEGER NOT NULL, input_tokens INTEGER NOT NULL, output_tokens INTEGER NOT NULL,
   error TEXT NOT NULL DEFAULT '');
@@ -88,8 +88,23 @@ CREATE TABLE IF NOT EXISTS design_chats (
   last_design_turn_id INTEGER,
   queue_paused INTEGER NOT NULL DEFAULT 0,
   registering_turn_id INTEGER,
+  mode TEXT NOT NULL DEFAULT 'sandbox',
+  folders TEXT NOT NULL DEFAULT '[]',
+  checkpoint TEXT NOT NULL DEFAULT '',
+  checkpoint_tainted INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS design_drafts (
+  chat_id INTEGER NOT NULL,
+  id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  body TEXT NOT NULL,
+  goal_id TEXT,
+  registered_at TEXT,
+  registered_run INTEGER,
+  updated_at TEXT NOT NULL,
+  PRIMARY KEY (chat_id, id));
 CREATE TABLE IF NOT EXISTS design_turns (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   chat_id INTEGER NOT NULL REFERENCES design_chats(id),
@@ -112,6 +127,7 @@ CREATE TABLE IF NOT EXISTS design_turns (
   answered_model TEXT NOT NULL DEFAULT '',
   context_used INTEGER NOT NULL DEFAULT 0,
   context_window INTEGER NOT NULL DEFAULT 0,
+  compacted_at TEXT,
   error TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS design_attachments (
   id INTEGER PRIMARY KEY,

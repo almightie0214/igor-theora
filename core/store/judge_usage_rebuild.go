@@ -16,12 +16,12 @@ func rebuildJudgeUsage(db *sql.DB) (err error) {
 		return fmt.Errorf("connect for judge usage rebuild: %w", err)
 	}
 	defer func() { err = errors.Join(err, conn.Close()) }()
-	present, err := judgeUsageHasLessons(ctx, conn)
+	present, err := judgeUsageHasMemory(ctx, conn)
 	if err != nil || present {
 		return err
 	}
 	if err := rebuildJudgeUsageTable(ctx, conn); err != nil {
-		present, readErr := judgeUsageHasLessons(ctx, conn)
+		present, readErr := judgeUsageHasMemory(ctx, conn)
 		if readErr == nil && present {
 			return nil
 		}
@@ -30,10 +30,10 @@ func rebuildJudgeUsage(db *sql.DB) (err error) {
 	return nil
 }
 
-func judgeUsageHasLessons(ctx context.Context, q rowReader) (bool, error) {
+func judgeUsageHasMemory(ctx context.Context, q rowReader) (bool, error) {
 	var definition string
 	err := q.QueryRowContext(ctx, "SELECT sql FROM sqlite_master WHERE name='judge_usage' AND type='table'").Scan(&definition)
-	return strings.Contains(definition, "'assistant_review'"), err
+	return strings.Contains(definition, "'memory'"), err
 }
 
 func rebuildJudgeUsageTable(ctx context.Context, conn *sql.Conn) (err error) {
@@ -48,7 +48,7 @@ func rebuildJudgeUsageTable(ctx context.Context, conn *sql.Conn) (err error) {
 	if _, err := tx.ExecContext(ctx, "CREATE TABLE judge_usage_next ("+definition); err != nil {
 		return err
 	}
-	present, err := judgeUsageHasLessons(ctx, tx)
+	present, err := judgeUsageHasMemory(ctx, tx)
 	if err != nil || present {
 		return err
 	}

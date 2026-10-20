@@ -24,7 +24,18 @@ func addAssistantKind(db *sql.DB) error {
 // AssistantChat reads an existing chat without writing and serializes creation
 // across engine and UI connections.
 func (s *Store) AssistantChat(ctx context.Context, at time.Time) (id int64, err error) {
-	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='assistant' ORDER BY id LIMIT 1`).Scan(&id)
+	return s.chatOfKind(ctx, at, "assistant", "비서")
+}
+
+// TelegramChat reads the Telegram chat without writing and creates it under the
+// writer lock only when it is absent, so a deleted chat is recreated by the next
+// Telegram message.
+func (s *Store) TelegramChat(ctx context.Context, at time.Time) (int64, error) {
+	return s.chatOfKind(ctx, at, "telegram", "Telegram")
+}
+
+func (s *Store) chatOfKind(ctx context.Context, at time.Time, kind, title string) (id int64, err error) {
+	err = s.db.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind=? ORDER BY id LIMIT 1`, kind).Scan(&id)
 	if !errors.Is(err, sql.ErrNoRows) {
 		return id, err
 	}
@@ -33,21 +44,21 @@ func (s *Store) AssistantChat(ctx context.Context, at time.Time) (id int64, err 
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	id, err = assistantChat(ctx, tx, at)
+	id, err = chatOfKind(ctx, tx, at, kind, title)
 	if err != nil {
 		return 0, err
 	}
 	return id, tx.Commit()
 }
 
-func assistantChat(ctx context.Context, tx *sql.Tx, at time.Time) (id int64, err error) {
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE kind='assistant'`); err != nil {
+func chatOfKind(ctx context.Context, tx *sql.Tx, at time.Time, kind, title string) (id int64, err error) {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE kind=?`, kind); err != nil {
 		return 0, err
 	}
-	err = tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind='assistant' ORDER BY id LIMIT 1`).Scan(&id)
+	err = tx.QueryRowContext(ctx, `SELECT id FROM design_chats WHERE kind=? ORDER BY id LIMIT 1`, kind).Scan(&id)
 	if errors.Is(err, sql.ErrNoRows) {
 		var res sql.Result
-		res, err = tx.ExecContext(ctx, `INSERT INTO design_chats(kind,title,created_at,updated_at) VALUES('assistant','비서',?,?)`, timestamp(at), timestamp(at))
+		res, err = tx.ExecContext(ctx, `INSERT INTO design_chats(kind,title,created_at,updated_at) VALUES(?,?,?,?)`, kind, title, timestamp(at), timestamp(at))
 		if err == nil {
 			id, err = res.LastInsertId()
 		}
@@ -63,7 +74,7 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 		return 0, err
 	}
 	defer rollback(tx, &err)
-	id, err := assistantChat(ctx, tx, at)
+	id, err := chatOfKind(ctx, tx, at, "telegram", "Telegram")
 	if err != nil {
 		return 0, err
 	}
@@ -96,12 +107,12 @@ func (s *Store) AcceptAssistantTelegram(ctx context.Context, chat, message int64
 
 // AssistantTelegramTurns returns completed Telegram inputs, not console inputs.
 func (s *Store) AssistantTelegramTurns(ctx context.Context, chat int64) ([]DesignTurn, error) {
-	return designTurns(ctx, s.db, `t.chat_id IN (SELECT id FROM design_chats WHERE kind='assistant') AND (t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
+	return designTurns(ctx, s.db, `t.chat_id IN (SELECT id FROM design_chats WHERE kind='telegram') AND (t.answer IS NOT NULL OR t.error<>'') AND EXISTS(SELECT 1 FROM telegram_messages m WHERE m.key='assistant-in:'||t.id AND m.chat_id=?) ORDER BY t.id`, chat)
 }
 
-// AssistantBlockedEvents reads only blocked notes attached to assistant turns.
+// AssistantBlockedEvents reads blocked notes attached to any chat's turns.
 func (s *Store) AssistantBlockedEvents(ctx context.Context) ([]Event, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.payload FROM events e WHERE e.kind='note' AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_blocked')='object' AND EXISTS(SELECT 1 FROM design_turns t JOIN design_chats c ON c.id=t.chat_id WHERE t.run_id=e.run_id AND c.kind='assistant') ORDER BY e.seq`)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.seq,e.run_id,e.payload FROM events e WHERE e.kind='note' AND json_valid(e.payload) AND json_type(e.payload,'$.assistant_blocked')='object' AND EXISTS(SELECT 1 FROM design_turns t WHERE t.run_id=e.run_id) ORDER BY e.seq`)
 	if err != nil {
 		return nil, err
 	}
