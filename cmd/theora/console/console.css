@@ -448,7 +448,7 @@ body.collapsed #quota-list{position:absolute;left:48px;bottom:8px;width:320px;ma
 body[data-screen=settings] #content{padding:0}
 .segments{display:flex;background:var(--bg-sub);border:1px solid var(--line);border-radius:6px;padding:2px}
 .segments button{border:0;min-height:24px;background:transparent;padding:0 8px}
-.segments .active{background:var(--bg-active);color:var(--text)}
+.segments .active,.theme-color .segments [aria-pressed=true]{background:var(--bg-active);color:var(--text)}
 .provider-band{display:flex;align-items:center;gap:8px;background:var(--bg-sub);padding:8px 10px}
 .provider-band .count{color:var(--muted)}
 .provider-codex{background:var(--accent)}
@@ -863,7 +863,7 @@ tr .icon-btn.icon-btn,.design-file .icon-btn.icon-btn{width:24px;min-width:24px;
 .chevron.up{transform:rotate(180deg)}
 .segments.segments{min-height:28px;padding:2px;border:0;background:var(--bg-sub);gap:4px}
 .segments button{min-height:24px;font-weight:500}
-.segments .active{background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
+.segments .active,.theme-color .segments [aria-pressed=true]{background:var(--bg);box-shadow:inset 0 0 0 1px var(--line)}
 .control-tip{position:fixed;inset:auto;margin:0;width:max-content;max-width:calc(100vw - 8px);padding:4px 8px;border:0;border-radius:var(--r-sm);background:var(--text);color:var(--bg);font-size:11px;font-weight:500;line-height:16px;pointer-events:none;white-space:pre-wrap;overflow-wrap:anywhere}
 .control-tip kbd{font:inherit;color:inherit;opacity:.65}
 tr.group .icon-btn.icon-btn,tr.group .bulk-execution .icon-btn.icon-btn{width:24px;min-height:24px;padding:0;border:0;background:transparent}

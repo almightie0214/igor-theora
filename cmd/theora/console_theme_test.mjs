@@ -34,7 +34,12 @@ assert.deepEqual(q('.theme-sample').querySelector('.row').querySelectorAll('.bad
 assert.deepEqual(q('.theme-sample').querySelectorAll('.kind-chip').map(n=>n.textContent),['읽기','수정','명령','제출','지적']);
 assert.equal(q('#theme-editor').querySelectorAll('[data-ratio]').length,6);
 assert.equal(q('[data-theme-delete]'),null);
-mode('accent','direct');choose('accent','#123456');assert.equal(inline('accent'),'#123456');
+mode('accent','direct');
+// Native Esc closes the popover via toggle; model that boundary, not browser key handling.
+const directOpener=row('accent').querySelector('.theme-color-controls [data-palette]');directOpener.focus();directOpener.click();
+change($('theme-color-input'),'#123456','input');$('theme-palette').hidePopover();
+assert.equal(document.activeElement===row('accent').querySelector('.theme-color-controls [data-palette]'),true,'color input lost the direct-mode opener');assert.equal(document.activeElement.isConnected,true);
+assert.equal(inline('accent'),'#123456');
 emit(q('.theme-sample a'),'click',{button:0,preventDefault(){this.defaultPrevented=true;}});await flush();assert.equal(inline('accent'),'#123456','sample link discarded the edit');
 mode('ready-bg','mix');assert.equal(inline('ready-bg'),'color-mix(in srgb, var(--ready) 12%, transparent)');
 part('ready-bg','from','--accent');part('ready-bg','amount',20);
@@ -101,9 +106,13 @@ const overriddenHover=inline('bg-hover');mode('bg-hover','auto');assert.equal(in
 mode('text','auto');mode('bg-hover','auto');
 mode('blocked-icon','mix');assert.equal(inline('blocked-icon'),'color-mix(in srgb, var(--blocked) 75%, var(--text))');mode('blocked-icon','auto');
 mode('log-flag','mix');assert.equal(inline('log-flag'),'color-mix(in srgb, var(--blocked-bg) 100%, transparent)');assert.equal(row('log-flag').querySelector('[data-part="from"] [selected]').getAttribute('value'),'--blocked-bg');mode('log-flag','auto');
-row('accent').querySelector('[data-palette]').click();
+mode('bg-hover','direct');row('bg-hover').querySelector('.theme-color-controls [data-palette]').click();
+$('theme-palette').querySelector('[data-color]').click();$('theme-palette').hidePopover();
+assert.equal(document.activeElement===row('bg-hover').querySelector('.theme-color-head [data-palette]'),true,'mix swatch lost the palette action after removing direct controls');assert.equal(document.activeElement.isConnected,true);mode('bg-hover','auto');
+choose('accent','#123456');row('accent').querySelector('.theme-color-controls [data-palette]').click();
 const colors=$('theme-palette').querySelectorAll('[data-color]');assert.equal(colors.length,new Set(colors.map(b=>b.dataset.color)).size);assert.ok(colors.some(b=>b.dataset.color==='#5b5bd6'));assert.ok(colors.some(b=>b.dataset.color==='#7c7cf0'));
 colors.find(b=>b.dataset.color==='#7c7cf0').click();assert.equal(inline('accent'),'#7c7cf0');$('theme-palette').hidePopover();
+assert.equal(document.activeElement===row('accent').querySelector('.theme-color-controls [data-palette]'),true,'color swatch lost the direct-mode opener');assert.equal(document.activeElement.isConnected,true);
 $('theme-name').value='Copied Base';q('[data-theme-copy]').click();await flush();
 const base=rules.find(r=>r.selectorText.includes('[data-theme="light"]')).style;
 for(const key of Array.from(base))if(key!=='--accent')assert.ok(run('copied').includes(key+':'+base.getPropertyValue(key)+';'),key+' missing from copied base');

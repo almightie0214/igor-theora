@@ -188,7 +188,8 @@ export function bind(root,current,selected,notice) {
   palette.style.setProperty('top',Math.max(8,Math.min(box.bottom+4,window.innerHeight-palette.getBoundingClientRect().height-8))+'px');
   palette.style.setProperty('left',Math.max(8,Math.min(box.left,document.documentElement.clientWidth-280))+'px');
   root.querySelector('#theme-color-input').focus();
-  palette.onclose=()=>opener.focus();
+  const row=opener.closest('[data-token]');
+  palette.onclose=()=>(opener.isConnected?opener:row.querySelector('.theme-color-controls [data-palette]')||row.querySelector('[data-palette]')).focus();
  }
  function chooseColor(value) {
   const row=root.querySelector(`[data-token="${paletteKey}"]`);
