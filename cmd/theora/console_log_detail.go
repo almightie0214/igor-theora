@@ -93,20 +93,57 @@ func consoleCallDetail(payload string) string {
 		return strings.Join(call.Argv, " ")
 	}
 	raw := consoleArguments(call.Arguments)
+	if call.Name != "edit_file" && call.Name != "write_file" && call.Name != "run" {
+		return consoleArgsText(raw)
+	}
 	var args consoleToolArgs
 	if json.Unmarshal(raw, &args) != nil {
 		return consolePretty(raw)
 	}
-	switch call.Name {
-	case "edit_file":
+	if call.Name == "edit_file" {
 		return args.Path + "\n\n--- old\n" + args.Old + "\n+++ new\n" + args.New
-	case "write_file":
+	}
+	if call.Name == "write_file" {
 		return args.Path + "\n\n" + args.Content
-	case "run":
-		return strings.Join(args.Argv, " ")
-	default:
+	}
+	return strings.Join(args.Argv, " ")
+}
+
+// consoleArgsText shows an argument object as ordered "key: value" lines. Text
+// values keep their own lines unescaped; other values stay indented JSON.
+func consoleArgsText(raw []byte) string {
+	if !json.Valid(raw) {
 		return consolePretty(raw)
 	}
+	decoder := json.NewDecoder(bytes.NewReader(raw))
+	if delim, err := decoder.Token(); err != nil || delim != json.Delim('{') {
+		return consolePretty(raw)
+	}
+	lines := []string{}
+	for decoder.More() {
+		key, err := decoder.Token()
+		if err != nil {
+			return consolePretty(raw)
+		}
+		var value json.RawMessage
+		if decoder.Decode(&value) != nil {
+			return consolePretty(raw)
+		}
+		shown := consolePretty(value)
+		var text *string
+		if json.Unmarshal(value, &text) == nil && text != nil {
+			shown = *text
+		}
+		if strings.Contains(shown, "\n") {
+			lines = append(lines, key.(string)+":\n"+shown)
+			continue
+		}
+		lines = append(lines, key.(string)+": "+shown)
+	}
+	if len(lines) == 0 {
+		return consolePretty(raw)
+	}
+	return strings.Join(lines, "\n\n")
 }
 
 func consoleResultDetail(payload string) string {

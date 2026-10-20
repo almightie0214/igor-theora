@@ -36,6 +36,7 @@ func caseConsoleLogSummaries(t *testing.T) {
 		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"changes_requested","findings":[{"severity":"blocking"},{"severity":"minor"},{"severity":"blocking"}],"summary":"bad"}}`, "submit_review", "변경 요청 · blocking 2 · bad"},
 		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"pass","summary":"\nmore"}}`, "submit_review", "통과"},
 		{"tool_call", `{"name":"skill","arguments":{"name":"grill"}}`, "skill", "grill"},
+		{"tool_call", `{"name":"escalate","arguments":{"to":"human","reason":"1. a\n2. b"}}`, "escalate", "human · 1. a"},
 		{"tool_call", `{"name":"submit_review","arguments":{"verdict":"maybe","summary":"unsure"}}`, "submit_review", `{"verdict":"maybe","summary":"unsure"}`},
 		{"tool_call", `{"name":"mystery","arguments":{"name":"raw"}}`, "mystery", `{"name":"raw"}`},
 		{"tool_call", `{"name":"read_output","arguments":{"call_id":123}}`, "read_output", `{"call_id":123}`},

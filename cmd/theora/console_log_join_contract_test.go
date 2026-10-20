@@ -130,7 +130,10 @@ func testConsoleDetailText(t *testing.T) {
 	for _, tc := range []struct{ payload, want string }{
 		{`{"name":"write_file","arguments":{"path":"a","content":"full\ncontent"}}`, "a\n\nfull\ncontent"},
 		{`{"name":"run","arguments":"{\"argv\":[\"go\",\"test\"]}"}`, "go test"},
-		{`{"name":"read_file","arguments":{"path":"a"}}`, "{\n  \"path\": \"a\"\n}"},
+		{`{"name":"read_file","arguments":{"path":"a"}}`, "path: a"},
+		{`{"name":"escalate","arguments":{"to":"human","reason":"1. a\n2. b"}}`, "to: human\n\nreason:\n1. a\n2. b"},
+		{`{"name":"read_file","arguments":[1]}`, "[\n  1\n]"},
+		{`{"name":"mystery","arguments":{"content":{"x":1},"text":"a\nb"}}`, "content:\n{\n  \"x\": 1\n}\n\ntext:\na\nb"},
 	} {
 		if got := consoleEventDetail(store.Event{Kind: "tool_call", Payload: tc.payload}); got != tc.want {
 			t.Fatal(got, tc.want)
