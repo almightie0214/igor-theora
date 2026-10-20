@@ -220,7 +220,7 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 - `Instructions`·`Tools`는 첫 요청·변경 때만 쓰고 생략하면 직전 값이다. Model·Effort·RunID·CacheKey·ServiceTier 등 작은 필드는 요청마다 쓴다.
 - 조립은 `core/agent`의 순수 함수가 한 run의 seq 순 events를 받아 한다. store는 provider 요청 타입을 알지 않는다. 참조 대상 없음·Keep 범위 초과는 오류다. Items를 직접 가진 요청도 읽는다. provider 호출·기록 전에 조립 결과와 실제 요청 JSON을 대조하고, 다르면 Keep=0·원문 Append·Instructions/Tools 전문으로 다시 검사한다. 원문도 불일치하면 기록 오류로 멈춘다.
 
-`runs.parent_run`은 lane만 부모 implement run id를 가리키고 보통 run은 NULL이다. lane은 예약 Goal의 run이므로 부모 Task의 runs·events·명령 대상에 섞이지 않는다.
+`runs.parent_run`은 lane만 부모 implement run id를 가리키고 보통 run은 NULL이다. lane은 예약 Goal의 run이므로 부모 Task의 runs·events·명령 대상에 섞이지 않는다. Goal·Task 사용량과 attempt 장부는 lane 토큰을 부모의 Goal·Task·attempt 실행에 귀속시키며, 장부의 Implement 사용량에만 더하고 run·실패 수·Outcome·Findings·시간에는 넣지 않는다. 따라서 예약 lane Goal에는 사용량이 남지 않고 부모의 비용에 포함된다.
 
 `runs`에는 `(goal_id,task_id,attempt,round,stage)` 유일 제약을 두지 않는다. 재진입마다 새 run id를 쌓기 때문이다. 최근 run은 시각이 아니라 가장 큰 id다(같은 시각인 run도 순서가 있어야 한다). attempt 번호 조회는 그 번호의 현재 실행만 돌려주며 prepare 앞 구간에 interrupted가 아닌 run이 있어야 새 실행 경계가 된다. retry·reset으로 번호가 반복돼도 앞 실행과 섞지 않는다.
 

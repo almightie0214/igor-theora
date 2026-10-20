@@ -17,6 +17,7 @@ func TestUsageQueries(t *testing.T) {
 		{"UsageAggregatesByGoalAndTask", checkUsageAggregatesByGoalAndTask},
 		{"StoreModelUsage", checkStoreModelUsage},
 		{"UsageHidesIdleBriefGoal", checkUsageHidesIdleBriefGoal},
+		{"UsageAttributesLaneTokens", checkUsageAttributesLaneTokens},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -141,6 +142,39 @@ func checkUsageHidesIdleBriefGoal(t *testing.T) {
 	}
 	wantUsageRows(t, s, "", []UsageRow{{ID: "idle"}, {ID: BriefGoal, Runs: 1}})
 	wantUsageRows(t, s, BriefGoal, []UsageRow{{ID: BriefTask, Runs: 1}})
+}
+
+func checkUsageAttributesLaneTokens(t *testing.T) {
+	s := newStore(t)
+	ref := addTasks(t, s)
+	ctx := context.Background()
+	at := time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	parent, err := s.StartRun(ctx, Run{GoalID: ref.GoalID, TaskID: ref.ID, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.FinishRun(ctx, parent, "failed", graph.GateFailed, "{}", Usage{Input: 10, CachedInput: 4, Output: 2}, at); err != nil {
+		t.Fatal(err)
+	}
+	for i, usage := range []Usage{{Input: 20, CachedInput: 12, Output: 3}, {Input: 30, CachedInput: 18, Output: 5}} {
+		id, err := s.StartRun(ctx, Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: parent, Attempt: 1, Round: 1, Stage: "implement", StartedAt: at})
+		if err != nil {
+			t.Fatal(err)
+		}
+		status, failure := "succeeded", graph.Failure("")
+		if i == 1 {
+			status, failure = "failed", graph.NoProgress
+		}
+		if err := s.FinishRun(ctx, id, status, failure, "{}", usage, at); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.AddGoal(ctx, graph.Goal{ID: "idle", Title: "idle", Spec: "spec"}, []graph.Task{{GoalID: "idle", ID: "t", Title: "t", Spec: "spec", Status: graph.ReadyStatus}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	wantUsageRows(t, s, "", []UsageRow{{ID: "g", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "idle"}})
+	wantUsageRows(t, s, "g", []UsageRow{{ID: "a", Runs: 1, Failed: 1, Input: 60, Cached: 34, Output: 10}, {ID: "b"}, {ID: "goal-review"}})
+	wantUsageRows(t, s, LanesGoal, []UsageRow{{ID: LanesTask}})
 }
 
 func wantUsageRows(t *testing.T, s *Store, goal string, want []UsageRow) {

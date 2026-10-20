@@ -117,6 +117,8 @@ text log(UI `/log` 포함)의 model_request Instructions는 run마다 첫 요청
 
 ### 10.7 운영 지표와 비교 등록
 
+`usage`의 Goal·Task 토큰과 attempt 장부의 implement 토큰은 lane 사용량을 부모에 더한다. run·실패 수와 장부의 결과·시간은 lane 없이 계산하며, 비교 보고의 arm 비용도 lane 토큰을 포함한다.
+
 `retro metrics`·`retro attempts`는 기본 최근 7일, 끝은 현재 시각이다. `--since`는 양의 기간(`7d`, `36h` 등)이며 잘못되면 설정 로드 전에 exit 2다. `--json`은 store 반환값을 그대로 출력한다 (`cmd/theora/retro.go`).
 
 attempt 표는 `NO source arm attempt exec finished models rounds outcome findings rejected impl(unc/cached/out) review(unc/cached/out) impl_min review_min gate_min wall_min spec touches allowed deps` 열이다. NO는 `G-<n>/T-<n>`, 모델은 쉼표로 잇고 unc는 input−cached다. 행이 없으면 `해당 기간 attempt 없음`이다.

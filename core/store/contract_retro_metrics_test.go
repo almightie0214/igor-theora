@@ -19,6 +19,7 @@ func TestRetroMetrics(t *testing.T) {
 		{"RetroWaitEpisodes", checkRetroWaitEpisodes},
 		{"AttemptLedgerSplitsExecutions", checkAttemptLedgerSplitsExecutions},
 		{"AttemptLedgerCompareRows", checkAttemptLedgerCompareRows},
+		{"AttemptLedgerLaneTokens", checkAttemptLedgerLaneTokens},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -261,6 +262,63 @@ func checkAttemptLedgerCompareRows(t *testing.T) {
 	}
 }
 
+func checkAttemptLedgerLaneTokens(t *testing.T) {
+	want := laneLedgerRows(t, false)
+	if len(want) != 3 {
+		t.Fatalf("parent executions: %+v", want)
+	}
+	ledgerEqual(t, []any{want[0].Execution, want[0].Outcome, want[0].Finished, want[0].FirstRun, want[0].LastRun}, []any{1, "gate_failed", true, ledgerAt(0), ledgerAt(300)})
+	ledgerEqual(t, []any{want[2].Execution, want[2].Outcome, want[2].Finished}, []any{2, "open", false})
+	// Two lanes per implement parent; other fields must match the parent-only ledger.
+	for i, extra := range []Usage{{Input: 80, CachedInput: 40, Output: 8}, {Input: 40, CachedInput: 20, Output: 4}, {Input: 80, CachedInput: 40, Output: 8}} {
+		want[i].Implement.Input += extra.Input
+		want[i].Implement.CachedInput += extra.CachedInput
+		want[i].Implement.Output += extra.Output
+	}
+	ledgerEqual(t, laneLedgerRows(t, true), want)
+}
+
+func laneLedgerRows(t *testing.T, lanes bool) []AttemptRow {
+	s := newStore(t)
+	for i, task := range []string{"z", "a"} {
+		retroTaskRow(t, s, "g", task, "running", i+1, `[]`)
+	}
+	if _, err := s.db.Exec("UPDATE tasks SET attempt=1 WHERE goal_id='g'"); err != nil {
+		t.Fatal(err)
+	}
+	for i, r := range []Run{
+		{TaskID: "z", Stage: "prepare", Status: "interrupted", Failure: graph.Interrupted},
+		{TaskID: "z", Stage: "implement", Round: 1, Status: "interrupted", Failure: graph.Interrupted, Usage: Usage{Input: 10, CachedInput: 5, Output: 1}},
+		{TaskID: "a", Stage: "implement", Round: 1, Usage: Usage{Input: 20, CachedInput: 10, Output: 2}},
+		{TaskID: "z", Stage: "prepare"},
+		{TaskID: "z", Stage: "implement", Round: 2, Status: "failed", Failure: graph.GateFailed, Usage: Usage{Input: 30, CachedInput: 15, Output: 3}},
+		{TaskID: "z", Stage: "prepare"},
+		{TaskID: "z", Stage: "implement", Round: 1, Model: "codex/parent", Usage: Usage{Input: 40, CachedInput: 20, Output: 4}},
+		{TaskID: "z", Stage: "review", Result: `{"findings":[{},{}]}`},
+	} {
+		r.GoalID, r.Attempt = "g", 1
+		r.StartedAt, r.FinishedAt = ledgerAt(i*60), ledgerAt((i+1)*60)
+		id := ledgerRun(t, s, r)
+		if !lanes || r.Stage != "implement" {
+			continue
+		}
+		for _, status := range []string{"succeeded", "failed"} {
+			lane := Run{GoalID: LanesGoal, TaskID: LanesTask, ParentRun: id, Attempt: 1, Round: 9, Stage: "implement", Status: status, Model: "codex/lane", Usage: r.Usage, StartedAt: ledgerAt(-60), FinishedAt: ledgerAt(900)}
+			if status == "failed" {
+				lane.Failure = graph.NoProgress
+			}
+			ledgerRun(t, s, lane)
+		}
+	}
+	for task, count := range map[string]int{"z": 7, "a": 1} {
+		runs, err := s.Runs(context.Background(), graph.TaskRef{GoalID: "g", ID: task}, nil)
+		if err != nil || len(runs) != count {
+			t.Fatalf("parent runs %s: %+v, %v; want %d", task, runs, err, count)
+		}
+	}
+	return ledgerRead(t, s, ledgerAt(0), ledgerAt(600))
+}
+
 func ledgerAt(seconds int) time.Time {
 	return time.Date(2026, 10, 14, 0, 0, 0, 0, time.UTC).Add(time.Duration(seconds) * time.Second)
 }
@@ -338,7 +396,7 @@ func retroRunRow(t *testing.T, s *Store, r Run) int64 {
 	} else if r.Status != "running" {
 		finished = timestamp(r.StartedAt)
 	}
-	res, err := s.db.Exec(`INSERT INTO runs(goal_id,task_id,stage,attempt,round,status,failure,started_at,finished_at,base_commit,candidate_commit,result,input_tokens,output_tokens,cached_input_tokens) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`, r.GoalID, r.TaskID, r.Stage, r.Attempt, r.Round, r.Status, string(r.Failure), timestamp(r.StartedAt), finished, r.BaseCommit, r.CandidateCommit, r.Result, r.Usage.Input, r.Usage.Output, r.Usage.CachedInput)
+	res, err := s.db.Exec(`INSERT INTO runs(goal_id,task_id,stage,attempt,round,status,failure,started_at,finished_at,base_commit,candidate_commit,result,input_tokens,output_tokens,cached_input_tokens,parent_run) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,NULLIF(?,0))`, r.GoalID, r.TaskID, r.Stage, r.Attempt, r.Round, r.Status, string(r.Failure), timestamp(r.StartedAt), finished, r.BaseCommit, r.CandidateCommit, r.Result, r.Usage.Input, r.Usage.Output, r.Usage.CachedInput, r.ParentRun)
 	if err != nil {
 		t.Fatal(err)
 	}

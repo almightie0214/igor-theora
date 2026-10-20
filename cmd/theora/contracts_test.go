@@ -33,6 +33,38 @@ func TestComparisonViews(t *testing.T) {
 	t.Run("CompareAddRegistersInterleavedPairs", caseCompareAddRegistersInterleavedPairs)
 	t.Run("CompareAddRejections", caseCompareAddRejections)
 	t.Run("CompareProjection", caseCompareProjection)
+	t.Run("CompareLaneCost", caseCompareLaneCost)
+}
+
+func caseCompareLaneCost(t *testing.T) {
+	_, s, db := consoleCompareFixture(t, "lane-cost", "source/one")
+	ctx := context.Background()
+	compareSQL(t, db, "UPDATE tasks SET status='done',attempt=1 WHERE goal_id='theora-compare-lane-cost' AND id='p1-a'")
+	parent, err := s.StartRun(ctx, store.Run{GoalID: "theora-compare-lane-cost", TaskID: "p1-a", Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(1)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, usage := range []store.Usage{{Input: 200, CachedInput: 50, Output: 20}, {Input: 300, CachedInput: 70, Output: 30}} {
+		lane, err := s.StartRun(ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: parent, Attempt: 1, Round: 1, Stage: "implement", StartedAt: compareAt(2)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FinishRun(ctx, lane, "succeeded", "", "", usage, compareAt(3)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := s.FinishRun(ctx, parent, "succeeded", "", "", store.Usage{Input: 100, CachedInput: 40, Output: 10}, compareAt(4)); err != nil {
+		t.Fatal(err)
+	}
+	report, err := consoleCompareReport(ctx, s, "lane-cost", compareAt(100))
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := report["summary"].([]compareSummary)
+	compareEqual(t, []any{summary[0].Arm, summary[0].N, summary[0].ImplementUncached, summary[0].ImplementOutput}, []any{"a", 1, 440, 60})
+	compareEqual(t, []any{summary[1].Arm, summary[1].ImplementUncached, summary[1].ImplementOutput}, []any{"b", 0, 0})
+	cell := report["pairs"].([]consoleRow)[0]["arms"].(consoleRow)["a"].(consoleRow)
+	compareEqual(t, []any{cell["implement_uncached"], cell["implement_output"]}, []any{440, 60})
 }
 
 func TestConsoleAccounts(t *testing.T) {
