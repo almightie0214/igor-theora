@@ -197,9 +197,11 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 		if err != nil || strings.ContainsRune(string(data), 0) {
 			return nil
 		}
-		trusted := l.assistantReadBytes(real, data, blobs)
-		l.trustedRead = l.trustedRead && trusted
 		lines := searchLines(path, pattern, string(data), args.Max-count)
+		if len(lines) > 0 {
+			trusted := l.assistantReadBytes(real, data, blobs)
+			l.trustedRead = l.trustedRead && trusted
+		}
 		count += len(lines)
 		for _, line := range lines {
 			out.WriteString(line)
