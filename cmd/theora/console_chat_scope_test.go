@@ -24,8 +24,7 @@ func checkConsoleChatChoiceChange(t *testing.T, route string) {
 	labels := map[string]bool{}
 	c.labelLow = func(path string) error { labels[path] = true; return nil }
 	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
-	ctx, stop := context.WithTimeout(context.Background(), 10*time.Second)
-	defer stop()
+	ctx := contractContext(t)
 	at := time.Now()
 	folder := t.TempDir()
 	model, code, err := designInitialModel(c.project)
@@ -85,11 +84,11 @@ func checkConsoleChatChoiceChange(t *testing.T, route string) {
 	case <-ctx.Done():
 		t.Fatal(ctx.Err())
 	}
-	assertConsoleChatLabelUse(t, s, chat, folder, labels)
+	assertConsoleChatLabelUse(t, ctx, s, chat, folder, labels)
 }
 
-func assertConsoleChatLabelUse(t *testing.T, s *store.Store, chat int64, folder string, labels map[string]bool) {
-	chats, err := s.DesignChats(context.Background())
+func assertConsoleChatLabelUse(t *testing.T, ctx context.Context, s *store.Store, chat int64, folder string, labels map[string]bool) {
+	chats, err := s.DesignChats(ctx)
 	designOK(t, err)
 	found := false
 	for _, row := range chats {
@@ -112,7 +111,7 @@ func checkConsoleChatLabelError(t *testing.T) {
 		}
 		return nil
 	}
-	chat, err := s.AddDesignChat(context.Background(), "sandbox", nil, time.Now())
+	chat, err := s.AddDesignChat(contractContext(t), "sandbox", nil, time.Now())
 	designOK(t, err)
 	out := consolePost(h, "/design/scope", fmt.Sprintf(`{"chat":%d,"mode":"sandbox","folders":[%q]}`, chat, folder))
 	designStatus(t, out, 200, "")

@@ -33,10 +33,11 @@ func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat in
 	provider := &chatWriteProvider{path: path, folder: folder, outside: outside}
 	judge := &chatWriteJudge{}
 	role := engine.Role{Provider: "codex", Model: "test", ContextTokens: 200000}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	parent := contractContext(t)
+	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	e := engine.New(engine.Deps{Store: s, ProjectPath: project, Branch: "main", RoleContractsDir: roles, Git: chatWriteGit{dir: project}, Provider: provider, Judge: judge, Clock: chatWriteClock{at: time.Now()}, Limits: engineLimits(cfg), Roles: engine.Roles{Implementer: role, Reviewer: role, Maestro: role}, Revision: func() string { return "" }, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), AfterTick: func() {
-		_, turns, err := s.DesignChat(context.Background(), chat)
+		_, turns, err := s.DesignChat(parent, chat)
 		if err == nil && len(turns) > 0 && turns[0].Complete() {
 			cancel()
 		}
@@ -45,7 +46,7 @@ func checkConsoleChatWrite(t *testing.T, s *store.Store, project string, chat in
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("engine run: %v; calls=%d", err, provider.calls)
 	}
-	_, turns, err := s.DesignChat(context.Background(), chat)
+	_, turns, err := s.DesignChat(parent, chat)
 	designOK(t, err)
 	if len(turns) != 1 || turns[0].Answer != "wrote" || provider.results["write"] != "ok" || !strings.Contains(provider.results["outside"], "실행하지 않음") {
 		t.Fatalf("turns=%+v calls=%d results=%v", turns, provider.calls, provider.results)
