@@ -75,7 +75,7 @@ func pcSchemas() []codex.ToolSpec {
 }
 
 func (l *loop) assistantCall(ctx context.Context, call codex.Item) (bool, string, error) {
-	l.memorySearch = false
+	l.trustedRead = false
 	if err := ctx.Err(); err != nil {
 		return false, "", err
 	}
@@ -131,7 +131,7 @@ func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, name s
 	if name != "read_file" && name != "list_dir" && name != "search" {
 		return "", fmt.Errorf("unknown tool: %s", name)
 	}
-	if !InFolder(a.Policy, real) {
+	if name == "list_dir" && !InFolder(a.Policy, real) {
 		l.tainted = true
 	}
 	if name == "search" {
@@ -149,7 +149,12 @@ func (l *loop) assistantFileTool(ctx context.Context, args toolArguments, name s
 	if name == "list_dir" {
 		return listTool(root, path)
 	}
-	return readTool(root, path, args.Offset, args.Limit)
+	data, err := readText(root, path)
+	if err != nil {
+		return "", err
+	}
+	l.trustedRead = l.assistantReadBytes(real, data, l.assistantBlobs(ctx, real))
+	return numberedText(filepath.ToSlash(path), string(data), args.Offset, args.Limit)
 }
 
 func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArguments) (string, error) {
@@ -168,8 +173,8 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 	}
 	var out strings.Builder
 	count := 0
-	memory, memErr := resolveExisting(l.spec.Assistant.MemoryDir, 0)
-	l.memorySearch = memErr == nil && filepath.IsAbs(memory) && InFolder(AssistantPolicy{Folders: []string{memory}}, dir)
+	blobs := l.assistantBlobs(ctx, dir)
+	l.trustedRead = true
 	err = filepath.WalkDir(dir, func(path string, entry fs.DirEntry, walkErr error) error {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -192,12 +197,8 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 		if err != nil || strings.ContainsRune(string(data), 0) {
 			return nil
 		}
-		if !InFolder(AssistantPolicy{Folders: []string{memory}}, real) {
-			l.memorySearch = false
-		}
-		if !InFolder(l.spec.Assistant.Policy, real) {
-			l.tainted = true
-		}
+		trusted := l.assistantReadBytes(real, data, blobs)
+		l.trustedRead = l.trustedRead && trusted
 		lines := searchLines(path, pattern, string(data), args.Max-count)
 		count += len(lines)
 		for _, line := range lines {
@@ -205,6 +206,7 @@ func (l *loop) assistantSearch(ctx context.Context, dir string, args toolArgumen
 		}
 		return nil
 	})
+	l.trustedRead = l.trustedRead && err == nil
 	return out.String(), err
 }
 
