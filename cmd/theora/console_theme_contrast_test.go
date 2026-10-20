@@ -119,6 +119,20 @@ func checkThemeContrast(t *testing.T, values map[string]string) {
 	for _, fill := range []string{"--accent-fill", "--danger-fill"} {
 		check("--on-accent", color(fill), fill, 4.5)
 	}
+	// Badge ink sits on its state background, which is itself layered on each face.
+	faces := []struct {
+		face  themeColor
+		label string
+	}{
+		{color("--bg"), "--bg"},
+		{color("--bg-sub"), "--bg-sub"},
+		{themeOver(color("--accent-soft"), color("--bg")), "--accent-soft over --bg"},
+	}
+	for _, badge := range faces {
+		for _, state := range []string{"pending", "ready", "running", "blocked", "done", "warn"} {
+			check("--"+state+"-label", themeOver(color("--"+state+"-bg"), badge.face), state+" badge on "+badge.label, 4.5)
+		}
+	}
 }
 
 func themeValue(t *testing.T, values map[string]string, expr string, trail []string) themeColor {

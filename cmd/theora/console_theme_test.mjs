@@ -32,7 +32,7 @@ for(const key of [...basics,...states,...derived]) {
  assert.equal(locate(key).textContent,'쓰인 곳');assert.equal(locate(key).getAttribute('aria-pressed'),'false');
 }
 assert.deepEqual(q('#theme-editor').querySelectorAll('summary').map(n=>n.textContent),['파생 2','파생 1','파생 2','파생 3','파생 3','파생 6','파생 4','파생 3']);
-assert.deepEqual(q('.theme-sample').querySelector('.row').querySelectorAll('.badge').map(n=>n.textContent),['대기','읽기·시작','실행 중','막힘','완료','경고']);
+assert.deepEqual(q('.theme-sample').querySelector('.row').querySelectorAll('.badge').map(n=>n.textContent),['대기','열림','실행 중','막힘','완료','경고']);
 assert.deepEqual(q('.theme-sample').querySelectorAll('.kind-chip').map(n=>n.textContent),['읽기','수정','명령','제출','지적']);
 const sampleRows=q('.theme-sample table').querySelectorAll('tr');
 assert.equal(sampleRows.length,4);

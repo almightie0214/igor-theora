@@ -3,12 +3,8 @@ package engine
 import (
 	"context"
 	"encoding/json"
-	"path"
 	"sort"
-	"strings"
 
-	"github.com/almightie0214/igor-theora/core/agent"
-	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
@@ -117,7 +113,6 @@ func (e *Engine) collectRelevantUsed(ctx context.Context, a *attemptState) (*rel
 		return nil, err
 	}
 	read, edited := map[string]bool{}, map[string]bool{}
-	var submitted []string
 	for _, run := range runs {
 		if run.Stage != "implement" || run.Round != 1 {
 			continue
@@ -126,21 +121,7 @@ func (e *Engine) collectRelevantUsed(ctx context.Context, a *attemptState) (*rel
 		if err != nil {
 			return nil, err
 		}
-		countRelevantTools(events, read)
-		for _, event := range events {
-			var note struct {
-				Files json.RawMessage `json:"submit_files"`
-			}
-			if event.Kind == "note" && json.Unmarshal([]byte(event.Payload), &note) == nil && note.Files != nil {
-				var files []string
-				if json.Unmarshal(note.Files, &files) == nil {
-					submitted = files
-				}
-			}
-		}
-	}
-	for _, name := range submitted {
-		edited[path.Clean(strings.ReplaceAll(name, "\\", "/"))] = true
+		countRelevantTools(events, read, edited)
 	}
 	files, err := e.deps.Git.BaseTreeFiles(ctx, base)
 	if err != nil {
@@ -173,33 +154,28 @@ func classifyRelevantUse(paths, files []string, read, edited map[string]bool) *r
 	return used
 }
 
-func countRelevantTools(events []store.Event, read map[string]bool) {
-	calls := map[string]codex.Item{}
+func countRelevantTools(events []store.Event, read, edited map[string]bool) {
 	for _, event := range events {
-		var item codex.Item
-		if json.Unmarshal([]byte(event.Payload), &item) != nil {
+		var note map[string]json.RawMessage
+		if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil {
 			continue
 		}
-		if event.Kind == agent.ToolCall {
-			calls[item.CallID] = item
-			continue
+		if raw, ok := note["read_files"]; ok {
+			var files []string
+			if json.Unmarshal(raw, &files) == nil {
+				for _, name := range files {
+					read[name] = true
+				}
+			}
 		}
-		if event.Kind != agent.ToolResult || strings.HasPrefix(item.Output, "tool_error:") || strings.HasPrefix(item.Output, "tool_denied:") {
-			continue
-		}
-		call, ok := calls[item.CallID]
-		if !ok {
-			continue
-		}
-		var args struct {
-			Path string `json:"path"`
-		}
-		if json.Unmarshal([]byte(call.Arguments), &args) != nil || args.Path == "" {
-			continue
-		}
-		name := path.Clean(strings.ReplaceAll(args.Path, "\\", "/"))
-		if call.Name == "read_file" {
-			read[name] = true
+		if raw, ok := note["submit_files"]; ok {
+			var files []string
+			if json.Unmarshal(raw, &files) == nil {
+				clear(edited)
+				for _, name := range files {
+					edited[name] = true
+				}
+			}
 		}
 	}
 }

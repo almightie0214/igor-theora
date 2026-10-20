@@ -23,6 +23,14 @@ type ruleState struct {
 	allowed, deleted bool
 	notes            []ruleNotice
 	texts            []string
+	read             []string
+}
+
+func (r *ruleState) readFile(spec Spec, path string) {
+	if r == nil || spec.Role != "implementer" {
+		return
+	}
+	r.read = append(r.read, filepath.ToSlash(path))
 }
 
 func (r *ruleState) before(spec Spec, root *os.Root, path, name string) map[string]bool {
@@ -108,6 +116,12 @@ func (l *loop) ruleNotes() error {
 		}
 	}
 	l.rules.notes = nil
+	if len(l.rules.read) > 0 {
+		if err := l.emit(Note, map[string]any{"read_files": l.rules.read}); err != nil {
+			return err
+		}
+		l.rules.read = nil
+	}
 	return nil
 }
 

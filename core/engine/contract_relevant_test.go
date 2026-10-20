@@ -191,10 +191,25 @@ func caseRelevantFilesUsageNote(t *testing.T) {
 		})
 	}
 	t.Run("last_submit_round_one", checkRelevantSubmitNotes)
+	t.Run("null_submit", func(t *testing.T) {
+		t.Parallel()
+		events := []store.Event{
+			{Kind: "note", Payload: `{"submit_files":["src/f01.go"]}`},
+			{Kind: "note", Payload: `{"submit_files":null}`},
+		}
+		read, edited := map[string]bool{}, map[string]bool{}
+		countRelevantTools(events, read, edited)
+		if len(edited) != 0 {
+			t.Fatalf("null submit must clear edited: %v", edited)
+		}
+	})
 }
 
 func checkRelevantUsage(t *testing.T, mode string) {
 	f, _ := relevantFixture(t)
+	f.write("src/f07.go", "package src\n"+strings.Repeat("// "+strings.Repeat("x", 28)+"\n", 2200))
+	f.commit(nil)
+	f.moveMain("HEAD")
 	var a *attemptState
 	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
 		if n > 0 {
@@ -208,6 +223,10 @@ func checkRelevantUsage(t *testing.T, mode string) {
 			toolCall("read_file", map[string]any{"path": "src/f00.go"}),
 			toolCall("read_file", map[string]any{"path": "src/missing.go"}),
 			toolCall("read_file", map[string]any{"path": "src/f03.go", "offset": -1}),
+			toolCall("read_file", map[string]any{"paths": []string{"src/f05.go", "src/missing.go", "src/f06.go"}}),
+			toolCall("read_file", map[string]any{"paths": []string{"src/f07.go", "src/f08.go"}}),
+			toolCall("write_file", map[string]any{"path": "{tmp}/src/f09.go", "content": "package src"}),
+			toolCall("read_file", map[string]any{"path": "{tmp}/src/f09.go"}),
 			toolCall("edit_file", map[string]any{"edits": []map[string]any{
 				{"path": "src/f01.go", "old": "SECRET", "new": "changed"},
 				{"path": "src/f02.go", "old": "absent", "new": "bad"},
@@ -227,12 +246,13 @@ func checkRelevantUsage(t *testing.T, mode string) {
 	}
 	a = prepareRelevant(t, f, strings.Join(paths, " "))
 	err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) })
+	checkRelevantReadNotes(t, f)
 	if mode == "no_submit" {
 		if err == nil {
 			t.Fatal("attempt unexpectedly submitted")
 		}
 		got, err := f.e.collectRelevantUsed(f.ctx, a)
-		want := &relevantUsed{Read: []string{"src/f00.go"}, Edited: []string{}, Unused: paths[1:], Missed: []string{}}
+		want := &relevantUsed{Read: []string{"src/f00.go", "src/f05.go", "src/f06.go", "src/f07.go"}, Edited: []string{}, Unused: []string{"src/f01.go", "src/f02.go", "src/f03.go", "src/f04.go", "src/f08.go", "src/f09.go"}, Missed: []string{}}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("usage without submit=%+v want=%+v err=%v", got, want, err)
 		}
@@ -258,9 +278,39 @@ func checkRelevantUsage(t *testing.T, mode string) {
 			}
 		}
 	}
-	want := &relevantUsed{Read: []string{"src/f00.go"}, Edited: []string{"src/f01.go", "src/f04.go"}, Unused: []string{"src/f02.go", "src/f03.go", "src/f05.go", "src/f06.go", "src/f07.go", "src/f08.go", "src/f09.go"}, Missed: []string{"src/f11.go"}}
+	want := &relevantUsed{Read: []string{"src/f00.go", "src/f05.go", "src/f06.go", "src/f07.go"}, Edited: []string{"src/f01.go", "src/f04.go"}, Unused: []string{"src/f02.go", "src/f03.go", "src/f08.go", "src/f09.go"}, Missed: []string{"src/f11.go"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("usage=%+v want=%+v", got, want)
+	}
+}
+
+func checkRelevantReadNotes(t *testing.T, f *fixture) {
+	var got [][]string
+	for _, run := range f.runs("t1") {
+		if run.Stage != "implement" || run.Round != 1 {
+			continue
+		}
+		events := relevantEvents(t, f, run)
+		for i, event := range events {
+			var note map[string]json.RawMessage
+			if event.Kind != "note" || json.Unmarshal([]byte(event.Payload), &note) != nil {
+				continue
+			}
+			if raw, ok := note["read_files"]; ok {
+				var files []string
+				if err := json.Unmarshal(raw, &files); err != nil {
+					t.Fatal(err)
+				}
+				if i == 0 || events[i-1].Kind != "tool_result" {
+					t.Fatal("read note must follow its tool result")
+				}
+				got = append(got, files)
+			}
+		}
+	}
+	want := [][]string{{"src/f00.go"}, {"src/f05.go", "src/f06.go"}, {"src/f07.go"}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("read notes=%v want=%v", got, want)
 	}
 }
 
