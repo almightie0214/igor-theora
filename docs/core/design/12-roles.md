@@ -40,7 +40,7 @@ implementer는 packet의 Goal·Task·의존 결과·저장소·이전 시도·�
 
 미실행·중단·출력 없음은 미확인이고 실패한 검사는 실패다. 그 이유를 설명해도 면제가 되지 않는다. 필수 확인이 불가능하거나 시점이 모순되면 ask_user로 결정받고, 일반 테스트 실패는 범위 안에서 고친다. 자동 테스트로 실제 IME·수동 브라우저 확인을 대신하거나 필수 검사를 착륙 뒤로 옮기지 않는다. 착륙 뒤 운영 관찰은 담당·환경·관찰 항목·미실행 상태를 리뷰 전 검사와 분리한다. gate 통과도 이 관찰을 대신하지 않는다.
 
-`tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). 딸린 변경의 허용 조건·adjacent 기록은 §3.5를 따른다.
+`tests_run`은 실제 명령과 결과 배열이며 notes와 함께 보조 자료일 뿐 summary의 항목별 대응을 대신하지 못한다. reviewer에게 전달되는 것은 summary 전체다(§7.7). 제출 전 diff·status로 범위를 확인하고 자신의 우발 변경만 되돌린다. 실행하지 않은 검사나 앞으로 생길 후보 hash를 꾸며 쓰지 않는다. findings가 있는 fix round는 각 번호를 정확히 한 번 fixed/rejected와 근거로 보고한다(§7.3). fixed는 깨진 가정·규칙과 그 자리, 같은 원인의 다른 자리 처리를 cause로 적고 원인 자리에서 고친다. 지적된 줄에서 입력만 막는 수정은 해결이 아니다. 딸린 변경의 허용 조건·adjacent 기록은 §3.5를 따른다.
 
 ### 12.3 Reviewer
 
@@ -62,7 +62,7 @@ Goal review는 새로운 gate나 merge를 열지 않는다. summary에 이 사�
 
 blocking은 구체적 미충족 조건·허용 입력에서 재현 가능한 결함·예산/필수 규칙 위반·필요 동작을 구별하지 못하는 필수 테스트다. 기존 기능 중복·불필요 코드·설계에서 미룬 구조도 해당 근거를 짚을 수 있을 때 blocking이다. 취향·추측·미래 기능 요구는 아니다. minor는 pass를 막지 않으며 후속 리뷰에는 새 blocking만 추가한다.
 
-이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 타당한 rejected는 닫고, 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
+이전 finding부터 prior로 해결 여부와 reason을 판정하고 확인할 수 없으면 unresolved로 둔다. 해결 기준은 처리마다 다르다: fixed는 disposition의 cause와 finding의 rule이 코드에서 닫힌 것이며 증상만 막은 수정은 `증상만 막음`으로 unresolved다. rejected는 타당한 거절이면 닫고, 설계 review는 새 판본이 rule을 더 위반하지 않으면 닫는다. blocking finding은 비롯된 rule을 적는다. 남은 지적은 reraises로 직전 번호를 연결한다(§7.3). claims·dispositions·실행 보고를 독립 검증한다. 필수 확인이 충족됐고 blocking이 없을 때만 pass하며, 실행할 도구가 없는 reviewer가 검사를 직접 돌렸다고 쓰지 않는다.
 
 ### 12.4 Maestro
 
