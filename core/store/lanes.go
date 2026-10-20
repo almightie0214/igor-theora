@@ -29,18 +29,6 @@ func addLanesTask(db *sql.DB) (err error) {
 	return tx.Commit()
 }
 
-func addRunParentColumn(db *sql.DB) error {
-	found, err := columnExists(db, "runs", "parent_run")
-	if err != nil || found {
-		return err
-	}
-	_, err = db.Exec("ALTER TABLE runs ADD COLUMN parent_run INTEGER")
-	if err != nil && !strings.Contains(err.Error(), "duplicate column name: parent_run") {
-		return fmt.Errorf("add runs.parent_run: %w", err)
-	}
-	return nil
-}
-
 // RunToolOutput confines reused call IDs to the lane that produced them.
 func (s *Store) RunToolOutput(ctx context.Context, runID int64, callID string) (string, error) {
 	if callID == "" || regexp.MustCompile(`^gate-[0-9]+-[0-9]+$`).MatchString(callID) {

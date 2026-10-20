@@ -154,7 +154,6 @@ CREATE TABLE IF NOT EXISTS design_attachments (
 | --- | --- | --- |
 | `runs.cached_input_tokens` | 없으면 `INTEGER NOT NULL DEFAULT 0` 추가 | 중복 열 허용. `runs` 재구성보다 먼저 실행 |
 | `runs.model` | 없으면 `TEXT NOT NULL DEFAULT ''` 추가와 끝난 run의 모델 백필 | 한 연결의 `BEGIN IMMEDIATE`에서 추가·백필을 함께 commit. 중복 열 오류는 rollback 뒤 성공. 매 open에서 모델이 빈 종료 행 중 최근 7일의 `finished_at`도 보충하며 running은 제외 |
-| `runs.parent_run` | 없으면 nullable `INTEGER` 추가. 보통 run은 NULL, lane은 부모 run id | 중복 열 허용. `runs` 재구성 뒤 실행 |
 | `runs.stage` CHECK | 코드의 stage 목록 중 저장된 CHECK에 빠진 값이 있으면 `runs_next`로 재구성 | 한 연결에서 FK OFF → transaction → FK ON. 첫 쓰기 뒤 CHECK 재검사. 이름에 맞춰 행을 복사하고 id·events 참조·인덱스·AUTOINCREMENT 다음 id 유지. 충돌 후 목록을 다시 읽어 모두 있으면 성공. 부분집합 검사라 추가 stage를 가진 정의는 축소하지 않음 |
 | `task_edges.from_goal`·선행 FK | 열이 없으면 `task_edges_next`로 재구성. `from_goal=goal_id`로 복사하고 선행 FK를 `(from_goal,from_task)`로 설정 | FK OFF → transaction → FK ON. 첫 쓰기 뒤 재검사, 충돌 후 열이 있으면 성공 |
 | `judge_usage.purpose` CHECK | `memory`가 없으면 schema 정의의 `judge_usage_next`로 복사·DROP·RENAME | transaction 첫 쓰기로 직렬화하고 CHECK 재검사. 행·id·AUTOINCREMENT 다음 id 유지, 충돌 후 CHECK가 있으면 성공 |

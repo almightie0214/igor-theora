@@ -581,18 +581,6 @@ func checkLaneReset(t *testing.T) {
 	f := newFixture(t, oneTask(), nil)
 	a := laneAttempt(t, f)
 	parent := a.runID
-	scopeSQL(t, f, "ALTER TABLE runs DROP COLUMN parent_run")
-	if err := f.db.Close(); err != nil {
-		t.Fatal(err)
-	}
-	db, err := store.Open(filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	f.db, f.deps.Store, f.e.deps.Store = db, db, db
-	if runs := f.runs("t1"); len(runs) != 2 || runs[1].ParentRun != 0 {
-		t.Fatal(runs)
-	}
 	id, err := f.db.StartRun(f.ctx, store.Run{GoalID: store.LanesGoal, TaskID: store.LanesTask, ParentRun: parent, Stage: "implement", Attempt: 1, Round: 1, StartedAt: f.clock.Now()})
 	if err != nil {
 		t.Fatal(err)
