@@ -30,7 +30,7 @@ type compareIndexedTask struct {
 func indexCompareTasks(tasks []graph.Task) (compareTaskIndex, error) {
 	index := compareTaskIndex{
 		arms: []consoleRow{}, pairs: []comparePair{},
-		counts: consoleRow{"total": len(tasks), "done": 0, "running": 0, "blocked": 0, "pending": 0},
+		counts: consoleRow{"total": len(tasks), "done": 0, "running": 0, "paused": 0, "blocked": 0, "pending": 0},
 	}
 	armsByName := map[string]consoleRow{}
 	pairsByNumber := map[int]*comparePair{}

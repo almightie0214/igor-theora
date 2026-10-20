@@ -178,7 +178,7 @@ const summaryCells=$('content').querySelectorAll('table')[0].querySelectorAll('t
 assert.deepEqual(summaryCells,['a','2','1','1/2 (50.0%)','1.5','12000','3000','4.5m','7']);
 for(const text of ['DESIGN §18.8','20쌍 이상','15%p 이내','비용 절반 이하','G-7/T-71','검토 2회차','12.0k/3.0k','4.5m'])assert.ok($('content').textContent.includes(text),text);
 assert.equal($('content').querySelector('img'),null);assert.ok($('content').textContent.includes('<img src=x onerror=bad> "'));
-for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','종료 중…']]) {
+for(const [action,label] of [['goal-start','시작 중…'],['goal-stop','일시정지 중…']]) {
  run('state.goalPending='+JSON.stringify({goal:'g',action})+';paintCompare()');
  const b=$('content').querySelector('[data-action="'+action+'"]');assert.ok(b.hasAttribute('disabled'));assert.equal(b.getAttribute('aria-busy'),'true');assert.match(b.textContent,new RegExp(label));
 }

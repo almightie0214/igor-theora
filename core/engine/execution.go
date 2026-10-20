@@ -9,6 +9,7 @@ import (
 
 // Contract 1 does not interpret the old project mode or Goal stop flag. Compare
 // adapters select only comparison Task rows; project selection excludes them.
+// A comparison stop deselects its arms, so running arms pause like any Task.
 func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 	c, err := e.deps.Store.ExecutionControl(ctx)
 	if err != nil || c.Contract != 1 {
@@ -28,9 +29,7 @@ func (e *Engine) readExecution(ctx context.Context) (bool, error) {
 		}
 		key := taskKey{task.GoalID, task.ID}
 		p.scope[key], p.order[key], p.seq[key] = state.Selected, state.FirstRequestOrder, task.Seq
-		// Comparison stop drains work already started, including a process
-		// continuation. Ordinary Task stop never grants that permission.
-		if state.Selected || (r.Isolated && task.Status == graph.Running) {
+		if state.Selected {
 			selected = append(selected, r)
 		}
 		if task.Status == graph.Running && e.continued[key] != nil && e.active[key] == nil {
@@ -88,11 +87,7 @@ func (e *Engine) executionSelected(ctx context.Context, r graph.TaskRef) (bool, 
 		return true, nil
 	}
 	state, err := e.deps.Store.TaskExecution(ctx, r)
-	if err != nil || state.Selected || !r.Isolated {
-		return state.Selected, err
-	}
-	task, err := e.deps.Store.Task(ctx, r)
-	return task.Status == graph.Running, err
+	return state.Selected, err
 }
 
 // Generation brackets make the separate row reads one consistent selection

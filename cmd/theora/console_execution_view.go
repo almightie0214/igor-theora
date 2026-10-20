@@ -35,7 +35,7 @@ func consoleExecutionRow(c store.ExecutionControl, row consoleRow, task graph.Ta
 	active := open && task.Status == graph.Running
 	background := state.GoalReviewRunID != 0 && (task.Status == graph.ReadyStatus || task.Status == graph.Running)
 	active = active || background
-	stopping := (active || task.Status == graph.Running) && !state.Selected && task.Compare == ""
+	stopping := (active || task.Status == graph.Running) && !state.Selected
 	phase := consoleExecutionPhase(task.Status, state.Selected, active, stopping)
 	row["status"] = task.Status
 	if background {

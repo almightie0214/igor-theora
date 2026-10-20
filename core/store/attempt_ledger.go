@@ -178,7 +178,7 @@ func finishAttemptRows(ledger []attemptRow, tasks map[attemptTaskKey]attemptTask
 	for i, row := range ledger {
 		task := tasks[attemptTaskKey{row.Goal, row.Task}]
 		last := i+1 == len(ledger) || !ledger[i+1].contains(Run{GoalID: row.Goal, TaskID: row.Task, Attempt: row.Attempt})
-		row.Finished = !(last && task.attempt == row.Attempt && (task.status == "running" || task.status == "ready" || task.status == "pending"))
+		row.Finished = !(last && task.attempt == row.Attempt && (task.status == "running" || task.status == "paused" || task.status == "ready" || task.status == "pending"))
 		if !row.Finished && task.status != "pending" && row.Outcome == "interrupted" {
 			row.Outcome = "open"
 		}

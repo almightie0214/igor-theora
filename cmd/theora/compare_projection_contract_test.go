@@ -55,7 +55,7 @@ func testCompareProjectionIndex(t *testing.T) {
 		{"name": "a", "provider": "claude", "model": "last", "effort": "high", "service_tier": "default"},
 		{"name": "z", "provider": "codex", "model": "new", "effort": "low", "service_tier": "priority"},
 	})
-	compareEqual(t, index.counts, consoleRow{"total": 4, "done": 1, "running": 1, "blocked": 1, "pending": 1})
+	compareEqual(t, index.counts, consoleRow{"total": 4, "done": 1, "running": 1, "paused": 0, "blocked": 1, "pending": 1})
 	if len(index.pairs) != 2 {
 		t.Fatalf("pairs: %+v", index.pairs)
 	}
@@ -137,13 +137,13 @@ func testCompareProjectionStates(t *testing.T) {
 		t.Fatal(err)
 	}
 	compareEqual(t, string(data), `{"arms":[],"pairs":[],"rule":null,"summary":[]}`)
-	compareEqual(t, index.counts, consoleRow{"total": 0, "done": 0, "running": 0, "blocked": 0, "pending": 0})
+	compareEqual(t, index.counts, consoleRow{"total": 0, "done": 0, "running": 0, "paused": 0, "blocked": 0, "pending": 0})
 	tasks := []graph.Task{{Status: graph.Done}, {Status: graph.Running}, {Status: graph.Blocked}, {Status: graph.Pending}, {Status: "ready"}}
 	index, err = indexCompareTasks(tasks)
 	if err != nil {
 		t.Fatal(err)
 	}
-	compareEqual(t, index.counts, consoleRow{"total": 5, "done": 1, "running": 1, "blocked": 1, "pending": 2})
+	compareEqual(t, index.counts, consoleRow{"total": 5, "done": 1, "running": 1, "paused": 0, "blocked": 1, "pending": 2})
 	compareEqual(t, index.arms, []consoleRow{})
 	compareEqual(t, index.pairs, []comparePair{})
 }
