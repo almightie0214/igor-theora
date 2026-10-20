@@ -98,7 +98,7 @@ const send=()=>{node('design-send').onclick();};
 const deferred=()=>{let resolve;const promise=new Promise(r=>resolve=r);return {promise,resolve};};
 // Switching within the design shell keeps its list, but not the old composer.
 {
-for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id,revision:id},turns:[{id:id*10,text:'Question '+id,answer:'Answer '+id,delivery:'done'}],draft:{design:'Draft '+id,tasks:[]}});
+for(const id of [7,8])details.set(id,{chat:{...detail(id).chat,title:'Room '+id},turns:[{id:id*10,text:'Question '+id,answer:'Answer '+id,delivery:'done'}],drafts:[{id:'room-'+id,title:'Draft '+id,revision:id,goal_id:'',body:{design:'Draft '+id,tasks:[]}}]});
 api=init();await draw(7);
 const listNode=root.querySelector('.design-list'),draftToggle=node('design-draft-toggle'),toggleClick=draftToggle.onclick;
 const draftPreference=localStorage.getItem('theora.design.draft');
@@ -117,7 +117,7 @@ for(const id of [8,0]) {
  assert.equal(text().value,'old input '+id);assert.equal(chips().length,1);assert.match(oldMessages.textContent,new RegExp('Answer '+(id===8?7:8)));
  readBlock.release.resolve();await moving;readBlock=null;keptList(id);
  assert.notEqual(text(),oldText);assert.equal(text().value,'');assert.equal(chips().length,0);
- assert.equal(root.querySelector('.design-heading h2').textContent,id?'Room '+id:'새 대화');
+ assert.equal(root.querySelector('.design-heading p').textContent,id?'Room '+id:'새 대화');
  assert.equal(root.querySelector('.design-messages').textContent.includes('Answer '+(id===8?7:8)),false);
  if(id){assert.match(root.querySelector('.design-messages').textContent,/Question 8/);assert.match(root.querySelector('.design-messages').textContent,/Answer 8/);}
  else assert.equal(root.querySelector('.design-messages').textContent,'');
@@ -258,15 +258,15 @@ for(const [status,remaining] of [[200,'typed while edit was sending'],[200,null]
 }
 console.log('PASS delayed queue edit success saves only remaining ordinary input across navigation/fresh controller, consumes sent files, leaves unchanged input empty; rejection stays unsaved editing until closed');
 
-// A registered chat has no composer at all. Direct entry and navigation from
-// an editable chat must still render the list, transcript and draft normally.
-const registered={chat:{id:19,title:'Registered conversation',goal_id:'registered-goal',goal_seq:42,revision:3},turns:[{id:190,text:'Registered request',answer:'Registered answer',delivery:'done'}],draft:{design:'Registered design content',tasks:[{id:'registered-task',title:'Registered task title'}]}};
-details.set(19,registered);records.set(19,{text:'Do not restore this old draft',files:[]});
+// Registration belongs to a draft, not the chat. Direct entry and navigation
+// still restore the composer and show the next editable draft with the Goal link.
+const registered={chat:{id:19,title:'Registered conversation'},turns:[{id:190,text:'Registered request',answer:'Registered answer',delivery:'done'}],drafts:[{id:'published',title:'Published draft',revision:3,goal_id:'registered-goal',body:{design:'Published design content',tasks:[]}},{id:'next',title:'Next draft',revision:3,goal_id:'',body:{design:'Registered design content',tasks:[{id:'registered-task',title:'Registered task title'}]}}]};
+details.set(19,registered);records.set(19,{text:'Restored follow-up draft',files:[]});
 const checkRegistered=()=>{
- assert.equal(text(),null);assert.equal(node('design-send'),null);
- assert.match(root.querySelector('.design-input').textContent,/등록된 대화입니다/);
+ assert.equal(text().value,'Restored follow-up draft');assert.ok(node('design-send'));
+ assert.doesNotMatch(root.querySelector('.design-input').textContent,/등록된 대화입니다/);
  assert.match(root.querySelector('.design-list').textContent,/Registered conversation/);
- assert.match(root.querySelector('.design-heading').textContent,/G-42 등록됨/);
+ assert.equal(root.querySelector('.design-heading p').textContent,'Registered conversation');
  assert.equal(root.querySelector('.design-heading').querySelector('[data-design-goal]').dataset.designGoal,'registered-goal');
  assert.match(root.querySelector('.design-messages').textContent,/Registered request/);assert.match(root.querySelector('.design-messages').textContent,/Registered answer/);
  assert.match(root.querySelector('.design-draft').textContent,/초안 r3/);assert.match(root.querySelector('.design-draft-body').textContent,/Registered design content/);
@@ -277,9 +277,10 @@ await draw(8);input('Keep editable chat draft');await settle();await assert.does
 await assert.doesNotReject(()=>draw(19));checkRegistered();
 root.querySelector('[data-draft-tab="tasks"]').onclick();await settle();assert.match(root.querySelector('.design-draft-body').textContent,/Registered task title/);
 root.querySelector('[data-draft-tab="json"]').onclick();await settle();assert.match(root.querySelector('.design-draft-body').textContent,/registered-task/);
-assert.equal(posts.length,postsBeforeRegistered);assert.deepEqual(records.get(19),storedRegistered);assert.equal(history.slice(historyBeforeRegistered).some(([,key])=>key===19),false);assert.deepEqual(errors,[]);
+assert.equal(posts.length,postsBeforeRegistered);assert.deepEqual(records.get(19),storedRegistered);assert.equal(history.slice(historyBeforeRegistered).some(([kind,key])=>kind==='get'&&key===19),true);assert.deepEqual(errors,[]);
 await draw(8);assert.equal(text().value,'Keep editable chat draft');
-console.log('PASS registered chat direct entry, editable → registered navigation and repeated draw render read-only list/transcript/Goal link/draft tabs without composer, storage access, send or error');
+await draw(19);send();await settle();assert.equal(posts.at(-1).path,'/design/send');assert.equal(posts.at(-1).payload.chat,19);assert.equal(posts.at(-1).payload.text,'Restored follow-up draft');assert.equal(records.has(19),false);
+console.log('PASS published draft direct entry, chat navigation and repeated draw retain transcript/Goal link/next draft tabs, restore composition and send follow-up without changing another chat draft');
 
 // Storage is optional: absent/open/write/quota errors are silent and cannot
 // disable normal input, files or sending. No error callback/toast is produced.
