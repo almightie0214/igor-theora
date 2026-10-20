@@ -13,6 +13,7 @@ func CodexOptions(auth *Auth) Options {
 	return Options{
 		URL:              "https://chatgpt.com/backend-api/codex/responses",
 		QuotaURL:         "https://chatgpt.com/backend-api/wham/usage",
+		Quota:            codexQuota,
 		QuotaFromHeaders: codexQuotaHeaders,
 		Limit:            codexAccountLimit,
 		Encode:           requestBody,
@@ -36,8 +37,18 @@ func CoralOptions() Options {
 		URL:       "https://inference.coralbricks.ai/v1/responses",
 		ModelsURL: "https://inference.coralbricks.ai/v1/models",
 		QuotaURL:  "https://inference.coralbricks.ai/v1/quota",
-		Encode:    func(req Request) ([]byte, error) { return responsesBody(req, false) },
-		Headers:   func(string) map[string]string { return nil },
+		Quota:     coralQuota,
+		Reject: func(status int, raw []byte, message string) error {
+			if status == http.StatusNotFound {
+				switch responseErrorCode(raw) {
+				case "model_not_accepted", "model_retired":
+					return &ErrModelUnsupported{Status: status, Body: message}
+				}
+			}
+			return nil
+		},
+		Encode:  func(req Request) ([]byte, error) { return responsesBody(req, false) },
+		Headers: func(string) map[string]string { return nil },
 		Decode: func(r io.Reader, observer StreamObserver) (Response, error) {
 			result, err := decodeProgress(r, observer)
 			result.Items = slices.DeleteFunc(result.Items, func(item Item) bool { return item.Kind == "reasoning" })
@@ -69,6 +80,7 @@ func XAIOptions() Options {
 	return Options{
 		URL:              "https://api.x.ai/v1/responses",
 		QuotaURL:         "https://cli-chat-proxy.grok.com/v1/billing?format=credits",
+		Quota:            xaiQuota,
 		ModelsURL:        "https://api.x.ai/v1/models",
 		QuotaFromHeaders: xaiQuotaHeaders,
 		Encode:           func(req Request) ([]byte, error) { return responsesBody(req, false) },

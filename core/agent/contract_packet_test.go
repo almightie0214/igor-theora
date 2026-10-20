@@ -14,6 +14,7 @@ func TestPacket(t *testing.T) {
 	}{
 		{"PacketLayout", checkPacketLayout},
 		{"PreviousFindingsAreReference", checkPreviousFindingsAreReference},
+		{"FixedCauseContext", checkFixedCauseContext},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
@@ -65,9 +66,28 @@ func checkPacketLayout(t *testing.T) {
 		}
 	}
 	round := BuildRoundMessage(3, "test failed", in.PriorFindings)
-	for _, want := range []string{"# Round 3\n", "test failed", "1. {", "old finding", "old reason", "submit.dispositions", "전부 보고하라"} {
+	for _, want := range []string{"# Round 3\n", "test failed", "1. {", "old finding", "old reason", "submit.dispositions", "전부 보고하라", "fixed에는 cause("} {
 		if !strings.Contains(round, want) {
 			t.Errorf("round message missing %q: %s", want, round)
+		}
+	}
+}
+
+func checkFixedCauseContext(t *testing.T) {
+	t.Parallel()
+	packet := BuildPacket(PacketInput{
+		Role: "reviewer", Round: 2,
+		PriorFindings: []Finding{{Severity: "blocking", File: "x.go", Summary: "state race", Reason: "unguarded writes", Rule: "shared state is guarded in one place"}},
+		Dispositions:  []Disposition{{Finding: 1, Action: "fixed", Reason: "changed at source", Cause: "shared state was guarded only at the caller"}},
+	})
+	for _, want := range []string{
+		"1. fixed: changed at source\n   cause: shared state was guarded only at the caller\n",
+		`"rule":"shared state is guarded in one place"`,
+		"fixed는 disposition의 cause와 원래 finding의 rule이 코드에서 닫혔을 때만 resolved다",
+		"resolved:false", "증상만 막음", "reraises", "rejected는 거절 근거가 타당하면 resolved다",
+	} {
+		if !strings.Contains(packet, want) {
+			t.Errorf("reviewer packet missing %q: %s", want, packet)
 		}
 	}
 }

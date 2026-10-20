@@ -58,7 +58,7 @@ func (a *Auth) DisplayName(key string) string {
 	if a.AccountID != "" {
 		return a.AccountID
 	}
-	if (a.Provider == "claude" || a.Provider == "coral") && len(a.APIKey) >= 20 {
+	if a.APIKey != "" && len(a.APIKey) >= 20 {
 		return "API 키 …" + a.APIKey[len(a.APIKey)-4:]
 	}
 	return key
@@ -99,16 +99,17 @@ func LoadAuth(path string) (*Auth, error) {
 }
 
 func (a *Auth) validate() error {
-	if (a.WorkspaceID != "" && a.Provider != "claude") || (a.Provider == "coral" && a.APIKey == "") {
+	provider, ok := ProviderByID(a.Provider)
+	if !ok || (a.WorkspaceID != "" && a.Provider != "claude") {
 		return ErrAuthFileInvalid
 	}
 	if a.APIKey != "" {
-		switch a.Provider {
-		case "claude", "coral":
-			if a.AccessToken == "" {
-				return nil
-			}
+		if !provider.Key || a.AccessToken != "" {
+			return ErrAuthFileInvalid
 		}
+		return nil
+	}
+	if provider.KeyOnly {
 		return ErrAuthFileInvalid
 	}
 	if a.AccessToken == "" || a.RefreshToken == "" || a.ExpiresAt.IsZero() ||
@@ -181,16 +182,16 @@ func (a *Auth) credentials() authValues {
 // setHeaders applies the credentials captured for this request.
 func (v authValues) setHeaders(h http.Header) {
 	h.Del("anthropic-workspace-id")
-	if v.apiKey != "" && v.provider == "claude" {
+	h.Del("x-api-key")
+	provider, _ := ProviderByID(v.provider)
+	if v.apiKey != "" && v.workspace != "" {
+		h.Set("anthropic-workspace-id", v.workspace)
+	}
+	if v.apiKey != "" && provider.KeyHeader != "" {
 		h.Del("Authorization")
-		h.Set("x-api-key", v.apiKey)
-		h.Set("User-Agent", "") // Suppress net/http's default CLI-independent UA.
-		if v.workspace != "" {
-			h.Set("anthropic-workspace-id", v.workspace)
-		}
+		h.Set(provider.KeyHeader, v.apiKey)
 		return
 	}
-	h.Del("x-api-key")
 	token := v.access
 	if v.apiKey != "" {
 		token = v.apiKey

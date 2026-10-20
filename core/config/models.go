@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 )
 
@@ -31,10 +32,8 @@ func validateShownModels(shown []string) error {
 		if !ok || strings.TrimSpace(id) == "" {
 			return fmt.Errorf("models.shown[%d] must be <provider>:<id> with a nonempty id", i)
 		}
-		switch provider {
-		case "codex", "claude", "xai", "coral":
-		default:
-			return fmt.Errorf("models.shown[%d] provider must be codex, claude, xai, or coral", i)
+		if !slices.Contains(Providers, provider) {
+			return fmt.Errorf("models.shown[%d] provider must be one of %s", i, strings.Join(Providers, ", "))
 		}
 	}
 	return nil

@@ -230,7 +230,11 @@ func designReviewFindings(findings []agent.Finding) string {
 		if finding.Line > 0 {
 			file += fmt.Sprintf(":%d", finding.Line)
 		}
-		fmt.Fprintf(&out, "%d. [%s] %s — %s\n%s\n", i+1, finding.Severity, file, finding.Summary, finding.Reason)
+		fmt.Fprintf(&out, "%d. [%s] %s — %s\n", i+1, finding.Severity, file, finding.Summary)
+		if finding.Rule != "" {
+			fmt.Fprintf(&out, "규칙: %s\n", finding.Rule)
+		}
+		fmt.Fprintf(&out, "%s\n", finding.Reason)
 	}
 	return out.String()
 }

@@ -54,7 +54,7 @@ go build -o .theora\runtime\theora.exe .\cmd\theora
 - **크기**: 한 Task는 production 250줄 안팎. 더 크면 처음부터 쪼갠다. `deps`는 진짜 순서만, `touches`는 파일 단위로 좁혀 병렬을 살린다.
 - **엔진 Goal의 중간 상태**: 엔진 동작을 바꾸는 Goal은 **Task마다 엔진이 동작하는 상태로 끝나야 한다**. main은 Task 병합마다 움직이고 빌드 경로(`core`·`cmd/theora`·`go.mod`·`go.sum`)가 바뀌면 재빌드하므로 여러 Task짜리 Goal의 중간 상태로 엔진이 돈다. 병합 경로처럼 한 번에 바뀌어야 하는 변경은 한 Task에 둔다 ([DESIGN §15.4](design/15-engine.md#154-재빌드와-교체-시점)).
 - **touches**에는 그 Task가 확실히 바꾸는 파일·디렉터리만 넣는다. 상한 갱신(`theora.budget.json`)은 엔진 소유이므로 Task의 수정 허용 경로·touches에 넣지 않는다. 같은 파일을 동시에 고치게 되면 DESIGN §4.8의 충돌 round가 푼다. "DESIGN §3.1 상한 기록"을 허용 경로에 적지 않는다.
-- spec에 "전체 검사는 gate가 한다"를 쓰고 implementer에게 전체 테스트를 시키지 않는다.
+- spec에 "전체 검사는 gate가 한다"를 쓴다. 리뷰 전 필수 검사는 (1) 구현자가 attempt worktree에서 자기 도구로 명령을 그대로 실행할 수 있고(designer가 등록 전 현재 main에서 그대로 실행해 exit 0을 확인) (2) 결과가 엔진이 후보 revision에 묶어 기록하는 gate 원문(affected 패키지 테스트·build·vet·structurecheck)과 그 안의 Task 완료 조건 테스트로 리뷰어에게 닿는 것만 적는다. 구현자가 따로 돌린 출력은 revision 표식이 없어 증거가 아니다. 못 맞추면 필수가 아니므로 gate 정의를 바꾸는 Task나 착륙 뒤 운영 관찰로 돌리고, 구현자에게 ask_user로 해결하게 남겨 두지 않는다. 사례(규칙 자체가 아님): 저장소 전체 테스트 명령, `gate --all`, Go contract test가 띄우는 `.mjs` fixture를 포함하는 glob(`node --test cmd/theora/*.mjs`), 수동 브라우저·IME 확인 (DESIGN §12.6).
 - spec이 **읽을 DESIGN 절 번호**를 적는다 (예: "§18.2의 요청 경계와 §7.3의 tool 표"). 절을 가리켜 implementer가 필요한 장만 읽게 한다 (DESIGN §12).
 
 ## 3. 감시

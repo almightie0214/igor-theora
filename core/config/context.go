@@ -2,8 +2,12 @@ package config
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 )
+
+// Providers lists the provider names accepted in roles and shown models.
+var Providers = []string{"codex", "claude", "xai", "coral"}
 
 // ResolveContextTokens is run-time resolution, not configuration loading.
 // The source is config, catalog, or table for the adopted window.
@@ -58,10 +62,8 @@ func validateRoles(roles Roles) error {
 func validateRoleList(name string, list Role) error {
 	seen := make(map[string]bool)
 	for _, role := range list.Entries() {
-		switch role.Provider {
-		case "codex", "claude", "xai", "coral":
-		default:
-			return fmt.Errorf("roles.%s.provider must be codex, claude, xai, or coral", name)
+		if !slices.Contains(Providers, role.Provider) {
+			return fmt.Errorf("roles.%s.provider must be one of %s", name, strings.Join(Providers, ", "))
 		}
 		if role.ServiceTier != "" && role.ServiceTier != "default" && role.Provider != "codex" {
 			return fmt.Errorf("roles.%s.service_tier는 codex provider에만 쓴다", name)

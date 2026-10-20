@@ -149,9 +149,9 @@ func (e *Engine) goalLessonFindings(ctx context.Context, a *attemptState) (int64
 
 func lessonText(id string, a *attemptState, run store.Run, finding agent.Finding, disposition agent.Disposition) string {
 	line := func(text string, n int) string { return strings.Join(strings.Fields(cutRunes(text, n)), " ") }
-	return fmt.Sprintf("## %s\n- task: %s/%s attempt %d\n- file: %s:%d\n- finding: %s\n- why: %s\n- fix: %s\n- fixed_in: run %d\n\n",
+	return fmt.Sprintf("## %s\n- task: %s/%s attempt %d\n- file: %s:%d\n- finding: %s\n- rule: %s\n- why: %s\n- fix: %s\n- fixed_in: run %d\n\n",
 		id, a.task.GoalID, a.task.ID, a.task.Attempt, line(finding.File, len([]rune(finding.File))), finding.Line,
-		line(finding.Summary, 300), line(finding.Reason, 1200), line(disposition.Reason, 1200), run.ID)
+		line(finding.Summary, 300), line(finding.Rule, 300), line(disposition.Cause, 1200), line(disposition.Reason, 1200), run.ID)
 }
 
 func appendLessonFile(path, text string) error {

@@ -1,6 +1,7 @@
 package claude
 
 import (
+	"encoding/json"
 	"math"
 	"net/http"
 	"slices"
@@ -91,4 +92,56 @@ func severity(status string) string {
 	default:
 		return status
 	}
+}
+
+func claudeQuota(data []byte) (codex.Quota, error) {
+	var body struct {
+		Limits []struct {
+			Kind     string    `json:"kind"`
+			Percent  *float64  `json:"percent"`
+			Severity string    `json:"severity"`
+			ResetsAt time.Time `json:"resets_at"`
+			Scope    struct {
+				Model struct {
+					Name string `json:"display_name"`
+				} `json:"model"`
+			} `json:"scope"`
+		} `json:"limits"`
+		Extra struct {
+			Enabled *bool `json:"is_enabled"`
+		} `json:"extra_usage"`
+	}
+	if json.Unmarshal(data, &body) != nil || body.Limits == nil {
+		return codex.Quota{}, codex.ErrQuotaFormat
+	}
+	q := codex.Quota{Windows: []codex.QuotaWindow{}}
+	if body.Extra.Enabled != nil {
+		q.CreditState = "none"
+		if *body.Extra.Enabled {
+			q.CreditState = "usable"
+		}
+	}
+	for _, w := range body.Limits {
+		if w.Percent == nil || w.Kind == "" {
+			return codex.Quota{}, codex.ErrQuotaFormat
+		}
+		if *w.Percent < 0 || *w.Percent > 100 {
+			continue
+		}
+		label := w.Kind
+		switch w.Kind {
+		case "session":
+			label = "5h"
+		case "weekly_all":
+			label = "1주"
+		case "weekly_scoped":
+			name := w.Scope.Model.Name
+			if name == "" {
+				name = "모델"
+			}
+			label = "1주 · " + name
+		}
+		q.Windows = append(q.Windows, codex.QuotaWindow{Label: label, UsedPercent: *w.Percent, ResetsAt: w.ResetsAt, Severity: w.Severity})
+	}
+	return q, nil
 }

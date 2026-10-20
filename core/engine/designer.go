@@ -16,9 +16,7 @@ import (
 	"github.com/almightie0214/igor-theora/core/store"
 )
 
-const designTurnTokens = 300000
-const designTurnDuration = 30 * time.Minute
-const designBudgetLine = "이번 답이 한 턴 상한(300,000 토큰 또는 30분)을 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
+const designBudgetLine = "이번 답이 limits의 토큰·시간 한도를 넘어 끊겼습니다. 저장된 초안은 남아 있습니다."
 
 func designRef() graph.TaskRef { return graph.TaskRef{GoalID: store.DesignGoal, ID: store.DesignTask} }
 
@@ -128,8 +126,6 @@ func (e *Engine) designSpec(ctx context.Context, a *attemptState, turn store.Des
 	a.designModel = &Role{Provider: spec.ProviderName, Model: spec.Model, Effort: spec.Effort, ServiceTier: spec.ServiceTier, ContextTokens: spec.ContextTokens, Fallback: spec.Fallback}
 	spec.Provider = observedProvider{engine: e, task: store.DesignGoal + "/" + store.DesignTask, run: a.runID, stage: a.stage, model: a.designModel}
 	spec.CacheKey = fmt.Sprintf("design-chat:%d", turn.ChatID)
-	spec.Limits.MaxTotalTokens = min(spec.Limits.MaxTotalTokens, designTurnTokens)
-	spec.Limits.MaxRunDuration = min(spec.Limits.MaxRunDuration, designTurnDuration)
 	spec.AcceptsChoices = turn.AcceptsChoices && turn.Kind != "review"
 	spec.Design = designActions{ctx: ctx, e: e, chat: turn.ChatID, turn: turn.ID}
 	spec.ChatBoundary = e.designBoundary(turn.ID)

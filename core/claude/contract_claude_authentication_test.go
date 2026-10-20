@@ -125,7 +125,7 @@ func checkClaudeAPIKeyRequestHeaders(t *testing.T) {
 				t.Fatalf("models %v calls %d err %v", models, calls, err)
 			}
 			if key {
-				if opts.QuotaURL != "" || len(opts.Headers("")) != 1 {
+				if opts.QuotaURL != "" || len(opts.Headers("")) != 2 {
 					t.Fatal("key preset has subscription options")
 				}
 				if _, err := c.Quota(context.Background()); !errors.Is(err, codex.ErrQuotaUnsupported) {

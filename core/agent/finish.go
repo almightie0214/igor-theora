@@ -114,6 +114,9 @@ func validateDispositions(dispositions []Disposition, indices []int) error {
 		if strings.TrimSpace(d.Reason) == "" {
 			return errors.New("disposition reason is required")
 		}
+		if d.Action == "fixed" && strings.TrimSpace(d.Cause) == "" {
+			return errors.New("fixed disposition requires cause: the broken rule or assumption, where it lives, and whether the same cause exists elsewhere")
+		}
 		seen[d.Finding] = true
 	}
 	if len(indices) != len(seen) {
@@ -240,6 +243,9 @@ func validateReview(r Review, count int) error {
 			return errors.New("finding requires file, summary, reason and nonnegative line")
 		}
 		if f.Severity == "blocking" {
+			if strings.TrimSpace(f.Rule) == "" {
+				return errors.New("blocking finding requires rule: the rule or principle the finding comes from")
+			}
 			blocking++
 		}
 	}

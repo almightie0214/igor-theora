@@ -145,7 +145,7 @@ func currentRoundHasFindings(req codex.Request) bool {
 func goalFixedSubmit(body string, roundOne bool) codex.Response {
 	dispositions := []agent.Disposition{}
 	if roundOne {
-		dispositions = append(dispositions, agent.Disposition{Finding: 1, Action: "fixed", Reason: "Corrected Goal interaction"})
+		dispositions = append(dispositions, agent.Disposition{Finding: 1, Action: "fixed", Reason: "Corrected Goal interaction", Cause: "Task interaction assumption was wrong at shared source; corrected there with no other instances"})
 	}
 	return response(toolCall("write_file", map[string]any{"path": "t1.txt", "content": body}), toolCall("submit", map[string]any{"summary": "Correct Goal interaction", "tests_run": []string{"fixture gate"}, "dispositions": dispositions}))
 }
