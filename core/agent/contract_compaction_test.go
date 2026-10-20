@@ -19,6 +19,7 @@ func TestCompaction(t *testing.T) {
 		check func(*testing.T)
 	}{
 		{"CompactionUsesMeasuredInput", checkCompactionUsesMeasuredInput},
+		{"CompactionMeasuresWholeRequest", checkCompactionMeasuresWholeRequest},
 		{"CompactionKeepsCallPairs", checkCompactionKeepsCallPairs},
 		{"CompactionFailsWhenProtectedOrUnchanged", checkCompactionFailsWhenProtectedOrUnchanged},
 	} {
@@ -65,7 +66,7 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 					}
 					r = response(call("submit", `{"summary":"done","tests_run":[]}`))
 				}
-				r.Usage.Input = inputChars(req.Items) / 4
+				r.Usage.Input = requestChars(req) / 4
 				r.Usage.CachedInput = r.Usage.Input
 				if zero && normal == 2 {
 					r.Usage.Input, r.Usage.CachedInput = 0, 0
@@ -101,13 +102,62 @@ func checkCompactionUsesMeasuredInput(t *testing.T) {
 		if l.needsCompaction() {
 			t.Fatal("unmeasured first request triggered")
 		}
-		l.result.Conversation.MeasureInput(items, 250000)
-		l.result.Conversation.MeasureInput(items, 0)
-		l.result.Conversation.MeasureInput(nil, 1)
+		l.result.Conversation.MeasureInput(codex.Request{Items: items}, 250000)
+		l.result.Conversation.MeasureInput(codex.Request{Items: items}, 0)
+		l.result.Conversation.MeasureInput(codex.Request{}, 1)
 		if l.result.Conversation.CharsPerToken != 4 || !l.needsCompaction() {
 			t.Fatal("high-water or last positive measure lost")
 		}
 	})
+}
+
+func checkCompactionMeasuresWholeRequest(t *testing.T) {
+	t.Parallel()
+	s, _ := testSpec(t)
+	s.ContextTokens = 500000
+	roleText := "# Whole-request role contract\n"
+	roleText += strings.Repeat("i", 60000-len(roleText))
+	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "agent.md"), roleText)
+	s.Packet = strings.Repeat("p", 300)
+	if err := os.WriteFile(filepath.Join(s.Worktree, "large"), []byte(strings.Repeat("x", 20000)), 0600); err != nil {
+		t.Fatal(err)
+	}
+	var requests []codex.Request
+	deltas := 0
+	s.Provider = measuredProvider(func(req codex.Request) codex.Response {
+		requests = append(requests, req)
+		if CheckpointRequest(req) {
+			deltas++
+			return deltaResponse(`{"notes":["unexpected"]}`)
+		}
+		var r codex.Response
+		if len(requests) == 1 {
+			if !strings.Contains(req.Instructions, roleText) {
+				t.Fatal("first request did not carry the role file instructions")
+			}
+			r = response(call("read_file", `{"path":"large"}`))
+		} else {
+			output := 0
+			for _, item := range req.Items {
+				if checkpointMessage(item) {
+					t.Fatal("checkpoint message on a request below high-water")
+				}
+				if item.Kind == "function_call_output" {
+					output += len(item.Output)
+				}
+			}
+			if output < 20000 {
+				t.Fatalf("tool result has %d chars", output)
+			}
+			r = response(call("submit", `{"summary":"done","tests_run":[]}`))
+		}
+		r.Usage.Input = requestChars(req) / 4
+		return r
+	})
+	r, err := Run(context.Background(), s)
+	if err != nil || r.Kind != "submit" || deltas != 0 || len(requests) != 2 {
+		t.Fatalf("kind=%s requests=%d deltas=%d err=%v", r.Kind, len(requests), deltas, err)
+	}
 }
 
 func checkCompactionKeepsCallPairs(t *testing.T) {

@@ -95,9 +95,9 @@ attempt 출력 디렉터리가 있으면 실행기가 준 stdout·stderr를 합�
 
 ### 7.5 실측 입력과 compaction
 
-compaction 전 Items는 append-only다. 응답마다 그 요청에 보낸 Items의 문자 수와 Usage.Input이 모두 양수이면 마지막 비율 `r = chars / tokens`를 저장한다. 응답을 붙이기 전 입력을 측정하며 checkpoint delta는 제외한다. Input이 0이면 이전 비율을 유지한다. 실측 전에는 추정 compaction을 하지 않는다. reasoning Raw도 문자 수에서 빼지 않고 실측 비율에 흡수한다. 요청 전 토큰 계산 API를 따로 부르지 않아 요청 수와 provider별 계수 경로를 늘리지 않는다. 이어 가기와 provider 전환도 마지막 유효 비율을 쓰고 다음 응답이 갱신한다. 엔진은 설정에서 구한 역할 창 ContextTokens를 그대로 넘기며, fallback 목록의 창은 항목별 창의 최솟값이다(§11).
+compaction 전 Items는 append-only다. 응답마다 그 요청 전체(instructions·tool 정의·Items)의 문자 수와 Usage.Input이 모두 양수이면 마지막 비율 `r = chars / tokens`를 저장한다. Items만 세면 packet이 고정 프롬프트보다 작은 첫 요청(비서 첫 턴, 파일 참조 packet)에서 비율이 수십 배 작아져 첫 tool 결과에서 compaction이 실패한다. 응답을 붙이기 전 입력을 측정하며 checkpoint delta는 제외한다. Input이 0이면 이전 비율을 유지한다. 실측 전에는 추정 compaction을 하지 않는다. reasoning Raw도 문자 수에서 빼지 않고 실측 비율에 흡수한다. 요청 전 토큰 계산 API를 따로 부르지 않아 요청 수와 provider별 계수 경로를 늘리지 않는다. 이어 가기와 provider 전환도 마지막 유효 비율을 쓰고 다음 응답이 갱신한다. 엔진은 설정에서 구한 역할 창 ContextTokens를 그대로 넘기며, fallback 목록의 창은 항목별 창의 최솟값이다(§11).
 
-요청 직전 `inputChars / r ≥ context_tokens × 50%`이면 한 번 compaction한다. packet과 checkpoint 공간을 포함해 창의 25% 이하를 목표로 하고 checkpoint에는 창의 5%를 배정한다. 고정 문자 상한이나 tool 출력 축약으로 대화를 억지로 맞추지 않는다. 이미지·언어·provider 변화의 오차 상한을 보장하는 추정은 아니므로 실제 context 초과는 `budget_exhausted`로 끝난다.
+요청 직전 `inputChars / r ≥ context_tokens × 50%`이면 한 번 compaction한다. 이 수위는 Items 문자에 요청 전체로 보정한 r을 적용한 추정이며 고정 프롬프트(instructions·tool 정의)의 점유는 넣지 않으므로 실제 점유는 그만큼 높다. packet과 checkpoint 공간을 포함해 창의 25% 이하를 목표로 하고 checkpoint에는 창의 5%를 배정한다. 고정 문자 상한이나 tool 출력 축약으로 대화를 억지로 맞추지 않는다. 이미지·언어·provider 변화의 오차 상한을 보장하는 추정은 아니므로 실제 context 초과는 `budget_exhausted`로 끝난다.
 
 제거 단위는 모델 응답의 reasoning·메시지·호출과 call id로 연결된 결과의 causal group이다. packet, 미완결 호출 group, 최근 완결 응답, 종류별 최신 엔진 지시(Round·Restart·Operator answer·Direction check·Turn)를 보호한다. checkpoint는 중복 보호할 메시지가 아니라 이전 요약의 merge 재료다. 원래 순서를 유지하며 오래된 비보호 group부터 제거한다. 보호 부분만으로 low-water를 넘거나 완결 group이 없으면 `compaction_failed`이며 재시도하지 않는다. 호출과 결과를 떼어 버리는 요약을 허용하지 않는다.
 

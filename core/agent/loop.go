@@ -228,7 +228,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 		}
 		return resp, err
 	}
-	l.result.Conversation.MeasureInput(req.Items, resp.Usage.Input)
+	l.result.Conversation.MeasureInput(req, resp.Usage.Input)
 	l.result.Conversation.Items = append(l.result.Conversation.Items, resp.Items...)
 	l.addUsage(resp.Usage)
 	l.budgetTokens += resp.Usage.Output
@@ -518,6 +518,14 @@ func (l *loop) progress(call codex.Item) error {
 	l.repeatCount = 0
 	l.message("같은 호출을 반복하고 있다. 다른 접근을 하거나 submit하라")
 	return l.emit(Note, map[string]string{"message": "repeated identical tool calls"})
+}
+
+func requestChars(req codex.Request) int {
+	total := inputChars(req.Items) + utf8.RuneCountInString(req.Instructions)
+	for _, tool := range req.Tools {
+		total += utf8.RuneCountInString(tool.Name + tool.Description + string(tool.Parameters))
+	}
+	return total
 }
 
 func inputChars(items []codex.Item) int {

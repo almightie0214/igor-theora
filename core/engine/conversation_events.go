@@ -25,7 +25,7 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 	}
 	var items []codex.Item
 	var conversation agent.Conversation
-	var requestItems []codex.Item
+	var request codex.Request
 	found, delta := false, false
 	requestIndex := 0
 	for _, event := range events {
@@ -36,7 +36,7 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			delta = agent.CheckpointRequest(requests[requestIndex])
 			if !delta {
 				items = requests[requestIndex].Items
-				requestItems = items
+				request = requests[requestIndex]
 				found = true
 			}
 			requestIndex++
@@ -50,8 +50,8 @@ func conversationFromEvents(events []store.Event) (*agent.Conversation, bool, er
 			if err := json.Unmarshal([]byte(event.Payload), &response); err != nil {
 				return nil, false, fmt.Errorf("parse %s event %d: %w", event.Kind, event.Seq, err)
 			}
-			conversation.MeasureInput(requestItems, response.Usage.Input)
-			requestItems = nil
+			conversation.MeasureInput(request, response.Usage.Input)
+			request = codex.Request{}
 		}
 		added, err := agent.EventItems(agent.EventRecord{Kind: event.Kind, Payload: event.Payload})
 		if err != nil {

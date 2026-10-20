@@ -150,13 +150,13 @@ type DiffRange struct{ From, To string }
 
 type Conversation struct {
 	Items []codex.Item
-	// CharsPerToken is the last positive request-character / response-input measure.
+	// CharsPerToken is the last positive whole-request character / response-input token measure.
 	// Zero means no measure is available. Checkpoint delta requests do not update it.
 	CharsPerToken float64
 }
 
-func (c *Conversation) MeasureInput(items []codex.Item, tokens int) {
-	if chars := inputChars(items); chars > 0 && tokens > 0 {
+func (c *Conversation) MeasureInput(req codex.Request, tokens int) {
+	if chars := requestChars(req); chars > 0 && tokens > 0 {
 		c.CharsPerToken = float64(chars) / float64(tokens)
 	}
 }

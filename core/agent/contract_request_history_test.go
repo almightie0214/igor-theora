@@ -186,7 +186,9 @@ func assertCompactedHeaders(t *testing.T, payloads []json.RawMessage) {
 
 func testRequestRefsCheckpoint(t *testing.T) {
 	first := response(call("list_dir", `{"path":"."}`))
-	first.Usage.Input, first.Usage.CachedInput = 5000, 5000
+	// The measure now divides whole-request chars, so this fixture needs more
+	// reported input tokens before the conversation crosses the half-window.
+	first.Usage.Input, first.Usage.CachedInput = 20000, 20000
 	s, p := compactionSpec(t, 10000, 5000, first, deltaResponse(`{"notes":["remember"]}`), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	events := captureRequestEvents(&s)
 	if _, err := Run(context.Background(), s); err != nil {
