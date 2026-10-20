@@ -84,6 +84,67 @@ func caseConsoleLogEventDetail(t *testing.T) {
 	testConsoleDetailText(t, s, id, handler)
 	testConsoleDiffLimit(t)
 	checkConsoleLogModels(t, s, handler)
+	checkConsoleBatchLog(t, s, id, handler)
+}
+
+func checkConsoleBatchLog(t *testing.T, s *store.Store, id int64, handler http.Handler) {
+	batch := `{"name":"edit_file","arguments":{"edits":[{"path":"b.go","old":"a\nb","new":"c"},{"path":"a.go","old":"d","new":"e\nf"},{"path":"b.go","old":"c","new":"g"}]}}`
+	failure := "tool_error: a.go: old text occurs 0 times"
+	denied := "tool_denied: .git/config: forbidden path"
+	for _, tc := range []struct{ kind, payload, text, summary, tone string }{
+		{"tool_call", batch, "b.go\n\n--- old\na\nb\n+++ new\nc\n\na.go\n\n--- old\nd\n+++ new\ne\nf\n\nb.go\n\n--- old\nc\n+++ new\ng", "b.go, a.go · −4 +4줄", ""},
+		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + failure + `\n\nb.go: not applied\n\ntool_denied: later"}`, "", failure, "error"},
+		{"tool_result", `{"output":"b.go: 1 lines, showing 1-1\n1: c\n\n` + denied + `\n\na.go: not applied"}`, "", denied, "error"},
+	} {
+		if err := s.AppendEvent(t.Context(), id, tc.kind, tc.payload, time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)); err != nil {
+			t.Fatal(err)
+		}
+		events, err := s.Events(t.Context(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		seq := events[len(events)-1].Seq
+		want := consoleRow{"text": tc.summary}
+		if tc.kind == "tool_result" {
+			want["tone"], want["result"] = tc.tone, tc.summary
+		} else {
+			want["path"], want["removed"], want["added"] = "b.go, a.go", 4, 4
+		}
+		checkConsoleBatchSummary(t, handler, id, seq, want)
+		if tc.kind != "tool_call" {
+			continue
+		}
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?event=%d", seq), nil))
+		var detail struct {
+			Text string
+			Diff json.RawMessage
+		}
+		if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &detail) != nil || detail.Text != tc.text || detail.Diff != nil {
+			t.Fatal("batch log detail", response.Code, response.Body.String())
+		}
+	}
+}
+
+func checkConsoleBatchSummary(t *testing.T, handler http.Handler, id, seq int64, want consoleRow) {
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, httptest.NewRequest("GET", fmt.Sprintf("http://127.0.0.1:1234/api/log/g/t?run=%d", id), nil))
+	var rows []struct{ Events []consoleRow }
+	if response.Code != 200 || json.Unmarshal(response.Body.Bytes(), &rows) != nil || len(rows) != 1 {
+		t.Fatal(response.Code, response.Body.String())
+	}
+	for _, event := range rows[0].Events {
+		if fmt.Sprint(event["seq"]) != fmt.Sprint(seq) {
+			continue
+		}
+		for key, value := range want {
+			if fmt.Sprint(event[key]) != fmt.Sprint(value) {
+				t.Fatalf("batch log %s: got %v, want %v", key, event[key], value)
+			}
+		}
+		return
+	}
+	t.Fatal("batch event missing", seq)
 }
 
 // goalUpdateNote builds the note a Goal update records: the new values under

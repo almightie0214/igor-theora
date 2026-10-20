@@ -18,6 +18,10 @@ func (e *Engine) checkSubmitScope(ctx context.Context, a *attemptState, submit a
 	if err != nil {
 		return "", fmt.Errorf("inspect submit tree: %w", err)
 	}
+	e.relevantNote(ctx, a, "submit_files", files)
+	if len(a.task.Allowed) == 0 {
+		return "", nil
+	}
 	stated := make(map[string]bool, len(submit.Adjacent))
 	for _, entry := range submit.Adjacent {
 		stated[entry.File] = true

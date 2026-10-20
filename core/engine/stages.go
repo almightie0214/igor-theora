@@ -136,9 +136,7 @@ func (e *Engine) agentSpecWith(ctx context.Context, a *attemptState, role string
 			e.bindLanes(&spec, a, s)
 			spec.Lessons = a.lessons
 			fillAllowed(&spec, a.task.Allowed)
-			if len(a.task.Allowed) > 0 {
-				spec.CheckAdjacent = func(submit agent.Submit) (string, error) { return e.checkSubmitScope(ctx, a, submit) }
-			}
+			spec.CheckAdjacent = func(submit agent.Submit) (string, error) { return e.checkSubmitScope(ctx, a, submit) }
 		}
 		spec.Prior, spec.RoundMessage, spec.PriorTarget = a.conversation, a.feedback, a.priorTarget
 		spec.Continued = a.continuedFrom != 0 || a.outputOnly

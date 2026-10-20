@@ -26,6 +26,10 @@ func TestFileTools(t *testing.T) {
 		{"multiple files", checkFileBatch},
 		{"batch byte budget", checkFileBatchBudget},
 		{"edit context", checkEditContext},
+		{"sequential edits", checkEditBatch},
+		{"edit arguments", checkEditArguments},
+		{"edit batch failures", checkEditBatchFailures},
+		{"edit batch byte budget", checkEditBatchBudget},
 		{"lane path syntax", checkLanePathSyntax},
 		{"lane write locks", checkLaneWriteLocks},
 	} {
@@ -382,5 +386,123 @@ func checkEditContext(t *testing.T) {
 				t.Fatalf("edit output=%q denied=%v err=%v", out, denied, err)
 			}
 		})
+	}
+}
+
+func checkEditBatch(t *testing.T) {
+	for _, temporary := range []bool{false, true} {
+		s := Spec{Role: "implementer", Worktree: t.TempDir(), TempDir: t.TempDir()}
+		base, prefix := s.Worktree, ""
+		if temporary {
+			base, prefix = s.TempDir, "{tmp}/"
+		}
+		for _, path := range []string{"a", "b"} {
+			putSkillText(t, filepath.Join(base, path), "before\n")
+		}
+		out, denied := invokeTool(t, s, "edit_file", map[string]any{"edits": []toolEdit{
+			{prefix + "a", "before", "middle"},
+			{prefix + "a", "middle", "after\nextra"},
+			{prefix + "b", "before", "last"},
+		}})
+		want := "a: 1 lines, showing 1-1\n1: middle\n\na: 2 lines, showing 1-2\n1: after\n2: extra\n\nb: 1 lines, showing 1-1\n1: last"
+		if denied || out != want {
+			t.Fatalf("temporary=%v denied=%v output=%q", temporary, denied, out)
+		}
+		for path, want := range map[string]string{"a": "after\nextra\n", "b": "last\n"} {
+			data, err := os.ReadFile(filepath.Join(base, path))
+			if err != nil || string(data) != want {
+				t.Fatalf("%s: %q err=%v", path, data, err)
+			}
+		}
+		out, denied = invokeTool(t, s, "edit_file", map[string]any{"edits": []toolEdit{{prefix + "b", "last", "single"}}})
+		if denied || out != "b: 1 lines, showing 1-1\n1: single" {
+			t.Fatalf("one item: %q denied=%v", out, denied)
+		}
+	}
+}
+
+func checkEditBatchFailures(t *testing.T) {
+	for _, tc := range []struct {
+		path, old, prefix string
+		denied            bool
+	}{
+		{"b", "absent", "tool_error:", false},
+		{"b", "before", "tool_error:", false},
+		{"missing", "before", "tool_error:", false},
+		{"binary", "before", "tool_error: binary", false},
+		{".git/config", "before", "tool_denied:", true},
+	} {
+		t.Run(tc.path+"/"+tc.old, func(t *testing.T) {
+			s := Spec{Role: "implementer", Worktree: t.TempDir()}
+			for path, text := range map[string]string{"a": "before", "b": "before before", "c": "before", "binary": "before\x00", ".git/config": "before"} {
+				putSkillText(t, filepath.Join(s.Worktree, path), text)
+			}
+			out, denied := invokeTool(t, s, "edit_file", map[string]any{"edits": []toolEdit{
+				{"a", "before", "after"}, {tc.path, tc.old, "changed"}, {"c", "before", "after"},
+			}})
+			parts := strings.Split(out, "\n\n")
+			if denied != tc.denied || len(parts) != 3 || parts[0] != "a: 1 lines, showing 1-1\n1: after" ||
+				!strings.HasPrefix(parts[1], tc.prefix) || strings.Contains(parts[1], "\n") || parts[2] != "c: not applied" {
+				t.Fatalf("denied=%v output=%q", denied, out)
+			}
+			for path, want := range map[string]string{"a": "after", "b": "before before", "c": "before", "binary": "before\x00", ".git/config": "before"} {
+				data, err := os.ReadFile(filepath.Join(s.Worktree, path))
+				if err != nil || string(data) != want {
+					t.Fatalf("%s changed incorrectly: %q err=%v", path, data, err)
+				}
+			}
+		})
+	}
+}
+
+func checkEditBatchBudget(t *testing.T) {
+	s := Spec{Role: "implementer", Worktree: t.TempDir()}
+	var lines []string
+	for i := 0; i < 400; i++ {
+		lines = append(lines, fmt.Sprintf("%03d", i)+strings.Repeat("x", 2997))
+	}
+	putSkillText(t, filepath.Join(s.Worktree, "a"), strings.Join(lines, "\n")+"\n")
+	var edits []toolEdit
+	for i := 0; i < 20; i++ {
+		edits = append(edits, toolEdit{"a", lines[i*20+10], fmt.Sprintf("changed %d", i)})
+	}
+	out, denied := invokeTool(t, s, "edit_file", map[string]any{"edits": edits})
+	parts := strings.Split(out, "\n\n")
+	if denied || len(out) > toolOutputLimit || len(parts) != 20 || parts[19] != "a: applied, result omitted (64 KiB reached)" {
+		t.Fatalf("batch bytes=%d denied=%v tail=%q", len(out), denied, out[max(0, len(out)-100):])
+	}
+	for i, edit := range edits {
+		lines[i*20+10] = edit.New
+		if strings.HasPrefix(parts[i], "a: 400 lines") {
+			filePage(t, "a", parts[i], 400, i*20+6)
+		} else if parts[i] != "a: applied, result omitted (64 KiB reached)" {
+			t.Fatalf("item %d: %q", i, parts[i])
+		}
+	}
+	data, err := os.ReadFile(filepath.Join(s.Worktree, "a"))
+	if err != nil || string(data) != strings.Join(lines, "\n")+"\n" {
+		t.Fatalf("not all edits applied: err=%v", err)
+	}
+}
+
+func checkEditArguments(t *testing.T) {
+	spec := Spec{Role: "implementer", Worktree: t.TempDir()}
+	putSkillText(t, filepath.Join(spec.Worktree, "text"), "readable")
+	for _, args := range []map[string]any{
+		{"edits": []toolEdit{{"text", "readable", "changed"}}, "path": "text"},
+		{"edits": []toolEdit{}}, {"edits": make([]toolEdit, 21)},
+		{"edits": []any{map[string]any{"path": "text", "old": "readable", "new": "changed"}, map[string]any{"path": "text", "new": "changed"}}},
+		{"edits": []any{map[string]any{"path": "text", "old": "readable", "new": nil}}},
+		{"edits": []any{nil}},
+		{"edits": []any{map[string]any{"path": "text", "old": "readable", "new": "changed", "NEW": "extra"}}},
+		{"edits": []any{map[string]any{"path": "text", "old": "readable", "NEW": "changed"}}},
+		{"edits": []any{map[string]any{"path": "text", "old": 1, "new": "changed"}}},
+		{"path": "text", "old": "readable"},
+	} {
+		out, denied := invokeTool(t, spec, "edit_file", args)
+		data, err := os.ReadFile(filepath.Join(spec.Worktree, "text"))
+		if denied || !strings.HasPrefix(out, "tool_error: ") || err != nil || string(data) != "readable" {
+			t.Fatalf("bad edit arguments=%v: %q denied=%v data=%q err=%v", args, out, denied, data, err)
+		}
 	}
 }

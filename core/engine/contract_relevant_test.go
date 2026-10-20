@@ -8,6 +8,8 @@ import (
 	"github.com/almightie0214/igor-theora/core/agent"
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/store"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -182,41 +184,61 @@ func checkNamedSection(t *testing.T, f *fixture, a *attemptState, note *relevant
 
 func caseRelevantFilesUsageNote(t *testing.T) {
 	t.Parallel()
+	for _, mode := range []string{"submitted", "no_submit"} {
+		t.Run(mode, func(t *testing.T) {
+			t.Parallel()
+			checkRelevantUsage(t, mode)
+		})
+	}
+	t.Run("last_submit_round_one", checkRelevantSubmitNotes)
+}
+
+func checkRelevantUsage(t *testing.T, mode string) {
 	f, _ := relevantFixture(t)
-	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, _ int) (codex.Response, error) {
-		return response(
+	var a *attemptState
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n > 0 {
+			return codex.Response{}, errors.New("ended without submit")
+		}
+		// A command can change a file without a file-tool result event.
+		if err := os.WriteFile(filepath.Join(a.worktree, "src/f04.go"), []byte("package changed"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		items := []codex.Item{
 			toolCall("read_file", map[string]any{"path": "src/f00.go"}),
 			toolCall("read_file", map[string]any{"path": "src/missing.go"}),
 			toolCall("read_file", map[string]any{"path": "src/f03.go", "offset": -1}),
-			toolCall("edit_file", map[string]any{"path": "src/f01.go", "old": "SECRET", "new": "changed"}),
-			toolCall("edit_file", map[string]any{"path": "src/f02.go", "old": "absent", "new": "bad"}),
+			toolCall("edit_file", map[string]any{"edits": []map[string]any{
+				{"path": "src/f01.go", "old": "SECRET", "new": "changed"},
+				{"path": "src/f02.go", "old": "absent", "new": "bad"},
+				{"path": "src/f03.go", "old": "SECRET", "new": "not applied"},
+			}}),
 			toolCall("write_file", map[string]any{"path": "src/f11.go", "content": "package changed"}),
 			toolCall("write_file", map[string]any{"path": "src/a_test.go", "content": "package test"}),
-			toolCall("submit", map[string]any{"summary": "Use classifier files", "tests_run": []string{}})), nil
+		}
+		if mode == "submitted" {
+			items = append(items, toolCall("submit", map[string]any{"summary": "Use classifier files", "tests_run": []string{}}))
+		}
+		return response(items...), nil
 	})
 	var paths []string
 	for i := 0; i < 10; i++ {
 		paths = append(paths, fmt.Sprintf("src/f%02d.go", i))
 	}
-	a := prepareRelevant(t, f, strings.Join(paths, " "))
-	if err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) }); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := f.e.stage(f.ctx, a, "implement", func() error {
-		call := codex.Item{Kind: "function_call", CallID: "second", Name: "write_file", Arguments: `{"path":"src/f04.go","content":"x"}`}
-		out := codex.Item{Kind: "function_call_output", CallID: "second", Output: "ok"}
-		for _, event := range []struct {
-			kind string
-			item codex.Item
-		}{{agent.ToolCall, call}, {agent.ToolResult, out}} {
-			data, _ := json.Marshal(event.item)
-			if err := f.db.AppendEvent(f.ctx, a.runID, event.kind, string(data), f.clock.Now()); err != nil {
-				return err
-			}
+	a = prepareRelevant(t, f, strings.Join(paths, " "))
+	err := f.e.stage(f.ctx, a, "implement", func() error { return f.e.implement(f.ctx, a) })
+	if mode == "no_submit" {
+		if err == nil {
+			t.Fatal("attempt unexpectedly submitted")
 		}
-		return nil
-	}); err != nil {
+		got, err := f.e.collectRelevantUsed(f.ctx, a)
+		want := &relevantUsed{Read: []string{"src/f00.go"}, Edited: []string{}, Unused: paths[1:], Missed: []string{}}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("usage without submit=%+v want=%+v err=%v", got, want, err)
+		}
+		return
+	}
+	if err != nil {
 		t.Fatal(err)
 	}
 	if err := f.e.stage(f.ctx, a, "capture", func() error { return f.e.capture(f.ctx, a) }); err != nil {
@@ -239,6 +261,48 @@ func caseRelevantFilesUsageNote(t *testing.T) {
 	want := &relevantUsed{Read: []string{"src/f00.go"}, Edited: []string{"src/f01.go", "src/f04.go"}, Unused: []string{"src/f02.go", "src/f03.go", "src/f05.go", "src/f06.go", "src/f07.go", "src/f08.go", "src/f09.go"}, Missed: []string{"src/f11.go"}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("usage=%+v want=%+v", got, want)
+	}
+}
+
+func checkRelevantSubmitNotes(t *testing.T) {
+	for _, empty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("empty=%t", empty), func(t *testing.T) {
+			t.Parallel()
+			f, _ := relevantFixture(t)
+			a := prepareRelevant(t, f, "src/f01.go src/f02.go src/f03.go")
+			submit := func(files map[string]string) {
+				err := f.e.stage(f.ctx, a, "implement", func() error {
+					for name, body := range files {
+						if err := os.WriteFile(filepath.Join(a.worktree, name), []byte(body), 0600); err != nil {
+							return err
+						}
+					}
+					notice, err := f.e.checkSubmitScope(f.ctx, a, agent.Submit{})
+					if notice != "" {
+						t.Fatalf("empty allowed must not reject submit: %s", notice)
+					}
+					return err
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			submit(map[string]string{"src/f01.go": "package first"})
+			files := map[string]string{"src/f01.go": f.fileAt(a.base, "src/f01.go")}
+			want := &relevantUsed{Read: []string{}, Edited: []string{}, Unused: []string{"src/f01.go", "src/f02.go", "src/f03.go"}, Missed: []string{}}
+			if !empty {
+				files["src/f02.go"] = "package last"
+				want.Edited = []string{"src/f02.go"}
+				want.Unused = []string{"src/f01.go", "src/f03.go"}
+			}
+			submit(files)
+			a.round = 2
+			submit(map[string]string{"src/f03.go": "package later_round"})
+			got, err := f.e.collectRelevantUsed(f.ctx, a)
+			if err != nil || !reflect.DeepEqual(got, want) {
+				t.Fatalf("last round-one submit usage=%+v want=%+v err=%v", got, want, err)
+			}
+		})
 	}
 }
 

@@ -26,28 +26,35 @@ type binaryTextError struct{}
 
 func (binaryTextError) Error() string { return "binary files are denied" }
 
+type toolEdit struct {
+	Path string `json:"path"`
+	Old  string `json:"old"`
+	New  string `json:"new"`
+}
+
 type toolArguments struct {
-	Reason  string   `json:"reason"`
-	Ref     string   `json:"ref"`
-	From    string   `json:"from"`
-	To      string   `json:"to"`
-	Text    string   `json:"text"`
-	Goal    string   `json:"goal"`
-	CallID  string   `json:"call_id"`
-	Path    string   `json:"path"`
-	Paths   []string `json:"paths"`
-	Lanes   []Lane   `json:"lanes"`
-	Offset  int      `json:"offset"`
-	Limit   int      `json:"limit"`
-	Pattern string   `json:"pattern"`
-	Glob    string   `json:"glob"`
-	Max     int      `json:"max"`
-	Content string   `json:"content"`
-	Old     string   `json:"old"`
-	New     string   `json:"new"`
-	Argv    []string `json:"argv"`
-	Cwd     string   `json:"cwd"`
-	Outside bool     `json:"outside"`
+	Edits   []toolEdit `json:"edits"`
+	Reason  string     `json:"reason"`
+	Ref     string     `json:"ref"`
+	From    string     `json:"from"`
+	To      string     `json:"to"`
+	Text    string     `json:"text"`
+	Goal    string     `json:"goal"`
+	CallID  string     `json:"call_id"`
+	Path    string     `json:"path"`
+	Paths   []string   `json:"paths"`
+	Lanes   []Lane     `json:"lanes"`
+	Offset  int        `json:"offset"`
+	Limit   int        `json:"limit"`
+	Pattern string     `json:"pattern"`
+	Glob    string     `json:"glob"`
+	Max     int        `json:"max"`
+	Content string     `json:"content"`
+	Old     string     `json:"old"`
+	New     string     `json:"new"`
+	Argv    []string   `json:"argv"`
+	Cwd     string     `json:"cwd"`
+	Outside bool       `json:"outside"`
 }
 
 func executeTool(ctx context.Context, spec Spec, call codex.Item) (string, bool) {
@@ -62,8 +69,15 @@ func executeToolObserved(ctx context.Context, spec Spec, call codex.Item, rules 
 	if err != nil {
 		return clipOutput("tool_error: "+err.Error(), toolOutputLimit), false
 	}
-	if call.Name == "read_file" && args.Paths != nil {
-		return readFiles(spec, args.Paths)
+	if args.Paths != nil || args.Edits != nil {
+		var items []toolArguments
+		for _, path := range args.Paths {
+			items = append(items, toolArguments{Path: path})
+		}
+		for _, edit := range args.Edits {
+			items = append(items, toolArguments{Path: edit.Path, Old: edit.Old, New: edit.New})
+		}
+		return fileBatch(spec, call.Name, items, rules)
 	}
 	var output string
 	switch call.Name {
@@ -141,32 +155,10 @@ func parseToolArguments(role string, call codex.Item) (toolArguments, error) {
 	if call.Name == "read_file" && role != "designer" {
 		return args, readFileArguments(values, args.Paths)
 	}
+	if call.Name == "edit_file" && role != "designer" {
+		return args, editFileArguments(values)
+	}
 	return args, nil
-}
-
-func readFileArguments(values map[string]json.RawMessage, files []string) error {
-	_, path := values["path"]
-	_, paths := values["paths"]
-	_, offset := values["offset"]
-	_, limit := values["limit"]
-	if path == paths {
-		return fmt.Errorf("read_file requires exactly one of path or paths")
-	}
-	if paths && (len(files) < 1 || len(files) > 20 || offset || limit) {
-		return fmt.Errorf("paths requires 1 through 20 files and no offset or limit")
-	}
-	var entries []json.RawMessage
-	if paths {
-		if err := json.Unmarshal(values["paths"], &entries); err != nil {
-			return err
-		}
-	}
-	for _, entry := range entries {
-		if string(entry) == "null" {
-			return fmt.Errorf("paths entries must be strings")
-		}
-	}
-	return nil
 }
 
 func toolAvailable(role, name string) bool {
@@ -217,7 +209,7 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 		return listTool(root, path)
 	}
 	before := rules.before(spec, root, path, name)
-	output, err := writeTool(root, path, args, name)
+	output, err := writeTool(root, path, args, name, budget)
 	if err != nil {
 		return "", err
 	}
@@ -225,7 +217,7 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 	return output, nil
 }
 
-func writeTool(root *os.Root, path string, args toolArguments, name string) (string, error) {
+func writeTool(root *os.Root, path string, args toolArguments, name string, budget int) (string, error) {
 	output := "ok"
 	var err error
 	switch name {
@@ -234,7 +226,7 @@ func writeTool(root *os.Root, path string, args toolArguments, name string) (str
 			err = root.WriteFile(path, []byte(args.Content), 0644)
 		}
 	case "edit_file":
-		output, err = editTool(root, path, args.Old, args.New)
+		output, err = editTool(root, path, args.Old, args.New, budget)
 	case "delete_file":
 		var info os.FileInfo
 		info, err = root.Stat(path)
@@ -248,32 +240,43 @@ func writeTool(root *os.Root, path string, args toolArguments, name string) (str
 	return output, err
 }
 
-func readFiles(spec Spec, paths []string) (string, bool) {
-	// Reserve a status line for every later file before spending on this file.
-	markers := make([]string, len(paths))
-	reserved := 2 * (len(paths) - 1)
-	for i, path := range paths {
-		markers[i] = clipOutput(strings.ToValidUTF8(path, "\uFFFD")+": not read (64 KiB reached)", toolOutputLimit/len(paths)-2)
+func fileBatch(spec Spec, name string, items []toolArguments, rules *ruleState) (string, bool) {
+	// Reserve a status line for every later item before spending on this item.
+	markers := make([]string, len(items))
+	reserved := 2 * (len(items) - 1)
+	suffix := ": not read (64 KiB reached)"
+	if name == "edit_file" {
+		suffix = ": applied, result omitted (64 KiB reached)"
+	}
+	for i, item := range items {
+		markers[i] = clipOutput(strings.ToValidUTF8(item.Path, "\uFFFD")+suffix, toolOutputLimit/len(items)-2)
 		reserved += len(markers[i])
 	}
 	var out strings.Builder
-	denied, exhausted := false, false
-	for i, path := range paths {
+	denied, exhausted, stopped := false, false, false
+	for i, item := range items {
 		reserved -= len(markers[i])
 		if i > 0 {
 			out.WriteString("\n\n")
 			reserved -= 2
 		}
-		if exhausted {
+		if stopped {
+			text := strings.ToValidUTF8(item.Path, "\uFFFD") + ": not applied"
+			out.WriteString(text[:outputBoundary(text, min(len(text), len(markers[i])))])
+			continue
+		}
+		if exhausted && name == "read_file" {
 			out.WriteString(markers[i])
 			continue
 		}
 		budget := toolOutputLimit - out.Len() - reserved
-		text, err := fileTool(spec, toolArguments{Path: path}, "read_file", nil, budget)
+		text, err := fileTool(spec, item, name, rules, budget)
 		if err != nil {
 			var blocked bool
-			text, blocked = toolFailure("read_file", err)
+			text, blocked = toolFailure(name, err)
 			denied = denied || blocked
+			stopped = name == "edit_file"
+			text = strings.ReplaceAll(text, "\n", " ")
 			text = text[:outputBoundary(text, min(len(text), budget))]
 		}
 		text = strings.TrimSuffix(text, "\n")
@@ -420,7 +423,7 @@ func listTool(root *os.Root, path string) (string, error) {
 	return strings.Join(lines, "\n"), nil
 }
 
-func editTool(root *os.Root, path, old, replacement string) (string, error) {
+func editTool(root *os.Root, path, old, replacement string, budget int) (string, error) {
 	if old == "" {
 		return "", fmt.Errorf("old must not be empty")
 	}
@@ -439,10 +442,10 @@ func editTool(root *os.Root, path, old, replacement string) (string, error) {
 	if err = root.WriteFile(path, []byte(text), 0644); err != nil {
 		return "", err
 	}
-	return editOutput(filepath.ToSlash(path), text, first, last)
+	return editOutput(filepath.ToSlash(path), text, first, last, budget)
 }
 
-func editOutput(source, text string, first, last int) (string, error) {
+func editOutput(source, text string, first, last, budget int) (string, error) {
 	// Choose physical context first, then translate its bounds to numbered chunks.
 	lines := strings.Split(strings.TrimSuffix(strings.ToValidUTF8(text, "\uFFFD"), "\n"), "\n")
 	start, end := max(0, first-6), min(len(lines), last+5)
@@ -458,7 +461,7 @@ func editOutput(source, text string, first, last int) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return numberedOutput(source, text, len(before)+1, min(2000, len(context)), toolOutputLimit)
+	return numberedOutput(source, text, len(before)+1, min(2000, len(context)), budget)
 }
 
 func runTool(ctx context.Context, spec Spec, argv []string, callID string) (string, bool) {

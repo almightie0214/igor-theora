@@ -2,6 +2,7 @@ package agent
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/almightie0214/igor-theora/core/codex"
@@ -35,7 +36,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	}
 	tools = append(tools,
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
-		toolSchema("edit_file", "Replace old text only when it occurs exactly once; return the changed lines with five lines of context on each side.", "path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")}),
+		toolSchema("edit_file", "Replace old text only when it occurs exactly once; return the changed lines with five lines of context on each side. Use path/old/new or edits (1-20 of path/old/new, applied in order, stops at the first failure).", "", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "items": object("path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")})}}),
 		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
 		toolSchema("run", "Execute an allowed argv prefix with the run timeout and 64 KiB output cap.", "argv", map[string]any{"argv": array(field("string"))}),
 		submitSchema(),
@@ -81,4 +82,60 @@ func toolSchema(name, description, required string, properties map[string]any) c
 		panic(err)
 	} // Only static JSON-compatible schema values enter here.
 	return codex.ToolSpec{Name: name, Description: description, Parameters: data}
+}
+
+func editFileArguments(values map[string]json.RawMessage) error {
+	_, batch := values["edits"]
+	for _, key := range []string{"path", "old", "new"} {
+		if _, present := values[key]; present == batch {
+			return fmt.Errorf("edit_file requires path/old/new or edits, exclusively")
+		}
+	}
+	if !batch {
+		return nil
+	}
+	var entries []map[string]json.RawMessage
+	if err := json.Unmarshal(values["edits"], &entries); err != nil {
+		return err
+	}
+	if len(entries) < 1 || len(entries) > 20 {
+		return fmt.Errorf("edits requires 1 through 20 items")
+	}
+	for _, entry := range entries {
+		if len(entry) != 3 {
+			return fmt.Errorf("each edit requires exactly path, old, new strings")
+		}
+		for _, key := range []string{"path", "old", "new"} {
+			var value *string
+			if json.Unmarshal(entry[key], &value) != nil || value == nil {
+				return fmt.Errorf("edit %s must be a string", key)
+			}
+		}
+	}
+	return nil
+}
+
+func readFileArguments(values map[string]json.RawMessage, files []string) error {
+	_, path := values["path"]
+	_, paths := values["paths"]
+	_, offset := values["offset"]
+	_, limit := values["limit"]
+	if path == paths {
+		return fmt.Errorf("read_file requires exactly one of path or paths")
+	}
+	if paths && (len(files) < 1 || len(files) > 20 || offset || limit) {
+		return fmt.Errorf("paths requires 1 through 20 files and no offset or limit")
+	}
+	var entries []json.RawMessage
+	if paths {
+		if err := json.Unmarshal(values["paths"], &entries); err != nil {
+			return err
+		}
+	}
+	for _, entry := range entries {
+		if string(entry) == "null" {
+			return fmt.Errorf("paths entries must be strings")
+		}
+	}
+	return nil
 }
