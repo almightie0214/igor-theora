@@ -34,7 +34,7 @@ func TestShownModelCapabilities(t *testing.T) {
 		`{"models":{"capabilities":{"codex:":{}}}}`,
 		`{"models":{"capabilities":{"codex:x":{"context_tokens":-1}}}}`,
 		`{"models":{"capabilities":{"codex:x":{"reasoning_efforts":"high"}}}}`,
-		`{"models":{"capabilities":{"codex:x":{"service_tiers":[{"unknown":"x"}]}}}}`,
+		`{"models":{"capabilities":{"codex:x":{"service_tiers":[{"id":1}]}}}}`,
 	} {
 		if _, err := Parse(path, []byte(text)); err == nil {
 			t.Fatal("accepted", text)

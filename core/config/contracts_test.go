@@ -19,6 +19,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ParseMatchesLoad", checkParseMatchesLoad},
 		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
 		{"ParseGate", checkParseGate},
+		{"UnknownKeys", checkConfigUnknownKeys},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -86,6 +87,7 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleConflict", checkSaveRoleConflict},
 		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
+		{"SaveLimitsDropsUnknownKeys", checkSaveLimitsDropsUnknownKeys},
 		{"SaveRetro", checkSaveRetro},
 		{"ShownModelsConfig", checkShownModelsConfig},
 		{"AssistantSave", checkAssistantSave},
@@ -158,7 +160,7 @@ func checkAssistantConfig(t *testing.T) {
 			}
 		})
 	}
-	for _, raw := range []string{`null`, `{}`, `{"mode":"sandbox","detect_threshold":0.8,"unknown":1}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"   "}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"` + strings.Repeat("별", 21) + `"}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"\t나\u0000래\u0085\n"}`} {
+	for _, raw := range []string{`null`, `{}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"   "}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"` + strings.Repeat("별", 21) + `"}`, `{"mode":"sandbox","detect_threshold":0.8,"name":"\t나\u0000래\u0085\n"}`} {
 		if _, err := Parse(path, []byte(`{"assistant":`+raw+`}`)); err == nil {
 			t.Fatalf("accepted %s", raw)
 		}
@@ -340,21 +342,17 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
 		`{"roles":{"implementer":{"context_tokens":-1}}}`, `{"limits":{"no_progress_window":0}}`,
-		`{"gate":{"timeout":"never"}}`, `{"gate":{"timeout":30}}`,
-		`{"gate":{"timeout":"0s"}}`, `{"tools":{"run_timeout":"-1s"}}`,
-		`{"limits":{"max_run_duration":"0s"}}`, `{"limits":{"tick_interval":"0s"}}`,
-		`{"limits":{"dirty_poll_interval":"0s"}}`, `{"limits":{"dirty_wait_limit":"0s"}}`,
+		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
 		`{"project":{"path":"relative"}}`, `{"project":{"role_contracts":"roles"}}`,
 		`{"project":{"harness_contract":"AGENTS.md"}}`, `{"project":{"harness_contract":null}}`,
-		`{"project":{"branch":""}}`, `{"gate":{"commands":[]}}`,
-		`{"gate":{"commands":[[]]}}`, `{"gate":{"commands":[[""]]}}`,
+		`{"project":{"branch":""}}`,
 		`{"tools":{"run_allow":[[]]}}`, `{"tools":{"run_allow":[[""]]}}`,
-		`{"gate":{"commands":[["go","\u0000"]]}}`, `{"tools":{"run_allow":[["git","\u0000"]]}}`,
-		`null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`, `{"project":{"release_branch":"main"}}`, `{"limits":{"land_gate":false}}`,
-		`{"roles":{"implementer":{"model":null}}}`, `{"gate":{"commands":null}}`,
-		`{"gate":{"commands":[["go",null]]}}`, `{} {}`, `{"project":`,
+		`{"tools":{"run_allow":[["git","\u0000"]]}}`,
+		`[]`, `42`, `{"assistant":null}`, `{"judge":null}`, `{"limits":{"max_attempts":"three"}}`, `null`, `{"project":null}`, `{"limits":{"max_attempts":null}}`,
+		`{"roles":{"implementer":{"model":null}}}`,
+		`{} {}`, `{"typo":1} {}`, `{"project":`,
 	}
 	for _, data := range invalid {
 		t.Run(data, func(t *testing.T) {

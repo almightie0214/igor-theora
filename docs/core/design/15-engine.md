@@ -18,7 +18,7 @@
 
 `.theora/data/execution-control.lock`은 냉기동과 계약 0 제어의 쓰기·신호·기동을 직렬화한다. 파일은 유지하고 열린 파일의 OS 배타 잠금으로 소유하며 프로세스 사망 때 OS가 해제한다. 지우고 다시 만들면 소유권이 다른 파일로 갈라질 수 있고 Windows의 열린 핸들과도 충돌하므로 삭제하지 않는다. 경합은 100 ms 간격·최대 5초의 취소 가능한 대기 후 busy다. 잠금 안에서 DB 계약을 다시 확인한다. 자식이 계속 소유하는 run.lock과 달리 이 잠금은 살아 있는 자식에 대한 제어 요청에도 쓸 수 있다 (플랫폼 예외는 §3, 구현은 `lock_unix.go`·`lock_windows.go`).
 
-**자식 시작 검사.** 저장소·하네스 계약·gate 정의·역할 context를 검사한다. gate 부재는 INFO `gate: none`으로 허용하고 head에 알려진 표지가 있으면 gate 정의 안내를 WARN으로 남긴다. 존재하지만 잘못된 gate는 exit 2다 (§6). implementer·reviewer·maestro·briefer 각각 목록 provider 중 하나라도 client를 만들면 시작하며 `ErrAccountExhausted`도 통과한다. 빠진 provider는 INFO `role provider unavailable at start`이고 역할 전체에 사용할 client가 없으면 시작 실패다 (§8). `project.release_branch`는 설정 오류다.
+**자식 시작 검사.** 저장소·하네스 계약·gate 정의·역할 context를 검사한다. gate 부재는 INFO `gate: none`으로 허용하고 head에 알려진 표지가 있으면 gate 정의 안내를 WARN으로 남긴다. 존재하지만 잘못된 gate는 exit 2다 (§6). implementer·reviewer·maestro·briefer 각각 목록 provider 중 하나라도 client를 만들면 시작하며 `ErrAccountExhausted`도 통과한다. 빠진 provider는 INFO `role provider unavailable at start`이고 역할 전체에 사용할 client가 없으면 시작 실패다 (§8).
 
 hosting은 프로젝트 브랜치에 upstream이 있고 `gh auth status`가 0일 때만 on이며 아니면 off로 시작한다. INFO `upstream: <remote>|none; hosting: on|off`를 한 번 남긴다. gh 확인은 `GH_PROMPT_DISABLED=1`·`GH_NO_UPDATE_NOTIFIER=1`로 수행한다. hosting 판정은 자식 시작 때 한 번이며 status·usage·ui·gate는 이를 요구하지 않는다. upstream 모드는 자식 안에서 캐시하고 재시작 때 다시 판정한다. 로컬 모드의 ref 초기화·게시와 checkout 전진은 [§9](09-git.md)다 (`cmd/theora/run.go`의 `assembleRunDeps`, `runHosting`, `core/engine/goal_branch.go`).
 
@@ -78,7 +78,7 @@ wake 포트 점유는 같은 바이너리 재시도나 Maestro가 풀 수 없으
 
 Tick 첫머리는 수동 Reload 요청을 한 번 소비하여 upstream fetch(로컬 모드는 따라잡기)를 한 뒤 설정을 다시 읽는다. fetch 실패는 WARN `engine reload fetch failed`이며 나머지 확인은 계속한다. 이 두 동작은 tick mutex를 잡기 전이다. 설정·catalog 조회 동안 Actions가 같은 mutex를 기다리지 않게 하되 tick 자체의 완료 수집·admission은 조회 뒤 진행한다 (`core/engine/scheduler.go`).
 
-`cmd/theora/settings_reload.go`는 파일을 한 번 읽고 그 바이트의 sha256으로 마지막 버전을 비교한다. 첫 tick은 시작과 같은 파일도 검증한다. 같은 hash면 아무것도 하지 않고, 다르면 parse 전에 hash를 기억하므로 같은 잘못된 파일의 오류는 한 번만 낸다. 읽기 실패는 hash를 바꾸지 않아 다음 wake 때 다시 읽는다. 역할 해석은 시작과 같은 catalog/context 계산을 쓰되 시작의 client 가용성 검사는 다시 하지 않는다. 대화 실행 모델은 입력 snapshot만 쓴다. 모든 대화는 designer 경로 하나를 쓰고 PC 행동을 할 수 있으므로 run이 연결된 미완료 일반 턴은 재시작 뒤 다시 실행하지 않고 중단 오류로 닫는다. 외부 행동이 없는 review 턴은 다시 실행하고 run 연결 전 입력은 그대로 처리한다. 대화는 worktree를 만들지 않지만 활성 설계 job 집계와 교체 대기는 유지한다(§20.3).
+`cmd/theora/settings_reload.go`는 파일을 한 번 읽고 그 바이트의 sha256으로 마지막 버전을 비교한다. 첫 tick은 시작과 같은 파일도 검증한다. Parse 성공 뒤 버린 모르는 키 경로마다 WARN `config unknown key`(path)를 남기며, 같은 파일의 경고는 한 번이다(§11.1). 같은 hash면 아무것도 하지 않고, 다르면 parse 전에 hash를 기억하므로 같은 잘못된 파일의 오류는 한 번만 낸다. 읽기 실패는 hash를 바꾸지 않아 다음 wake 때 다시 읽는다. 역할 해석은 시작과 같은 catalog/context 계산을 쓰되 시작의 client 가용성 검사는 다시 하지 않는다. 대화 실행 모델은 입력 snapshot만 쓴다. 모든 대화는 designer 경로 하나를 쓰고 PC 행동을 할 수 있으므로 run이 연결된 미완료 일반 턴은 재시작 뒤 다시 실행하지 않고 중단 오류로 닫는다. 외부 행동이 없는 review 턴은 다시 실행하고 run 연결 전 입력은 그대로 처리한다. 대화는 worktree를 만들지 않지만 활성 설계 job 집계와 교체 대기는 유지한다(§20.3).
 
 적용 단위는 `Settings{Roles, Retro, Limits, RunAllow}`이며 Limits에는 `tools.run_timeout`도 들어간다. 빈 Briefer는 Maestro로 채우고 설정 검증 뒤 mutex 아래 slice를 통째 바꾼다. 오류면 WARN `settings reload rejected`로 현재 값을 유지하며 종료 중 취소 오류는 로그를 남기지 않는다. 바뀐 묶음만 INFO `settings reloaded`의 roles·limits·run_allow·retro 목록에 남긴다. project·judge가 시작 값과 다르면 WARN `settings change needs restart`(key)이며 그 값은 바꾸지 않고 다른 묶음을 적용한다. 키별 적용 시점은 §11이다 (`core/engine/settings.go`).
 

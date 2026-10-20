@@ -67,7 +67,7 @@ function decisionCard(t,answers,pending) {
  const answer=answers.find(a=>a.kind==='answer'&&a.source_turn_id===t.id);
  let body,cls='design-choice';
  if(answer) {cls+=' design-choice-done';body=choiceAnswerLines(answer.text,d.questions.map(q=>q.title)).map(line=>`<p data-user class="design-choice-answer">✓ ${V.esc(line)}</p>`).join('');}
- else if(pending) {cls='design-choice-group';body=`<div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><p data-choice-error class="error-text" role="alert"></p>`;}
+ else if(pending) {cls='design-choice-group';body=`<div class="design-choice-questions">${d.questions.map(choiceQuestion).join('')}</div><button class="design-choice-send btn-accent" data-choice-send disabled>선택 보내기</button><p data-choice-error class="error-text" role="alert"></p>`;}
  else body=d.questions.map(q=>`<h3>${V.esc(q.title)}</h3>`).join('');
  return `<section class="${cls}" data-choice="${t.id}" aria-label="결정 질문">${body}</section>`;
 }
@@ -936,6 +936,10 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   }
   const error=node.querySelector?.('[data-choice-error]');
   if(error)error.textContent=state.error;
+  // Folding the last answer closes every question, so the card itself names
+  // the send: picking an option never posts on its own.
+  const send=node.querySelector?.('[data-choice-send]');
+  if(send){send.disabled=!choiceDone(state)||state.typing||state.busy;send.textContent=state.busy?'답 확인 중…':state.retry?'같은 답 재확인':'선택 보내기';send.onclick=()=>answerChoice(state);}
   paintSend();
  }
  const choiceLabel=(state,i,id)=>state.questions[i].options.find(o=>o.id===id)?.label||'';

@@ -1,7 +1,6 @@
 package config
 
 import (
-	"encoding/json"
 	"fmt"
 	"strings"
 )
@@ -75,30 +74,6 @@ func validateRoleList(name string, list Role) error {
 			return fmt.Errorf("roles.%s duplicate target %s", name, key)
 		}
 		seen[key] = true
-	}
-	return nil
-}
-
-func rejectMovedKeys(fields map[string]json.RawMessage) error {
-	for key, value := range fields {
-		if strings.EqualFold(key, "gate") {
-			return fmt.Errorf("gate는 theora.gate.json으로 옮겨졌다")
-		}
-		if !strings.EqualFold(key, "limits") {
-			continue
-		}
-		var limits map[string]json.RawMessage
-		if err := json.Unmarshal(value, &limits); err != nil {
-			return fmt.Errorf("decode limits: %w", err)
-		}
-		for key := range limits {
-			if strings.EqualFold(key, "dirty_poll_interval") || strings.EqualFold(key, "dirty_wait_limit") {
-				return fmt.Errorf("limits.dirty_poll_interval·dirty_wait_limit는 지운다")
-			}
-			if strings.EqualFold(key, "max_input_chars") {
-				return fmt.Errorf("limits.max_input_chars는 roles.<role>.context_tokens로 옮겨졌다")
-			}
-		}
 	}
 	return nil
 }

@@ -104,7 +104,8 @@ button:hover :is(small,.muted,.subtext){color:var(--text-sub)}
 textarea{width:100%;min-height:80px;padding:8px;background:var(--bg);border:1px solid var(--line-strong);border-radius:6px}
 input[type=range]{accent-color:var(--accent)}
 small,.muted{color:var(--muted)}
-h1{font-size:15px;font-weight:600;margin:0;white-space:nowrap}
+h1{font-size:15px;font-weight:600;margin:0}
+#title{white-space:nowrap}
 h2{font-size:16px;font-weight:600;margin:4px 0}
 h3{font-size:14px}
 pre,code,.mono{font-family:"JetBrains Mono",Consolas,monospace;font-size:12px}
@@ -712,6 +713,7 @@ body[data-screen=design] #content-wrap,body[data-screen=assistant] #content-wrap
 .design-choice-questions{display:flex;flex-direction:column;gap:8px;margin-top:16px}
 .design-choice-question{margin-top:0;padding:14px}
 .design-choice-question p{margin:4px 0 0;color:var(--text-sub)}
+.design-choice-send{margin-top:12px}
 .design-choice-folded{padding:8px 14px}
 .design-choice-folded>h3,.design-choice-folded>p{display:none}
 .design-choice-fold{width:100%;margin:0;padding:0;border:0;background:none;color:var(--text);font-size:15px;text-align:left;justify-content:flex-start;white-space:normal}

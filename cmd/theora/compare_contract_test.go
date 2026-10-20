@@ -58,6 +58,7 @@ func caseCompareAddRejections(t *testing.T) {
 		{"empty list", strings.Replace(valid, `[{"provider":"codex","model":"other","effort":"low"}]`, `[]`, 1), "must not be empty"},
 		{"duplicate model", strings.Replace(valid, `"provider":"claude","model":"second"`, `"provider":"codex","model":"first"`, 1), "duplicate"},
 		{"invalid provider", strings.Replace(valid, `"provider":"claude"`, `"provider":"bad"`, 1), "provider must be"},
+		{"unknown arm key", strings.Replace(valid, `[{"provider":"codex","model":"other","effort":"low"}]`, `[{"provider":"codex","model":"m","effort":"high","efort":"low"}]`, 1), "compare arm b: unknown key roles.implementer[0].efort"},
 		{"negative context", strings.Replace(valid, `"model":"other"`, `"context_tokens":-1,"model":"other"`, 1), "must not be negative"},
 		{"missing", strings.ReplaceAll(valid, "source/one", "source/missing"), "source/missing"},
 		{"unmerged", strings.ReplaceAll(valid, "source/one", "source/unmerged"), "no merged attempt"},
