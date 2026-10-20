@@ -138,12 +138,26 @@ type Spec struct {
 	// CheckAdjacent returns a nonterminal notice for a validated implementer submit.
 	// Empty accepts the submission; an error rejects it without a notice.
 	CheckAdjacent func(Submit) (string, error)
+	// Delegate starts lanes; Join returns a nonterminal notice before submit or ask_user.
+	Delegate func(context.Context, []Lane) (string, error)
+	Join     func(context.Context) (string, error)
+	// Close waits for lanes after the loop ends and before temporary files are removed.
+	Close func()
+	// Locked denies worktree writes independently of allowed-path direction checks.
+	Locked func(rel string) bool
+	// Lane disables questions and limits submitted summaries to 2,000 characters.
+	Lane bool
 	// CheckDigest validates curator content before accepting a submission.
 	CheckDigest func(string) error
 	CheckCards  func([]Card) error
 	// ChatBoundary checks for accepted steering without injecting it into this run.
 	// Nil leaves ordinary roles unchanged; the engine owns chat admission.
 	ChatBoundary func(context.Context) (bool, error)
+}
+
+type Lane struct {
+	Paths []string `json:"paths"`
+	Brief string   `json:"brief"`
 }
 
 type DiffRange struct{ From, To string }

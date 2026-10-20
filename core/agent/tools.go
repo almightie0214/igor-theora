@@ -36,6 +36,7 @@ type toolArguments struct {
 	CallID  string   `json:"call_id"`
 	Path    string   `json:"path"`
 	Paths   []string `json:"paths"`
+	Lanes   []Lane   `json:"lanes"`
 	Offset  int      `json:"offset"`
 	Limit   int      `json:"limit"`
 	Pattern string   `json:"pattern"`
@@ -184,7 +185,8 @@ func toolAvailable(role, name string) bool {
 
 func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budget int) (string, error) {
 	base := spec.Worktree
-	if isTempPath(args.Path) {
+	temporary := isTempPath(args.Path)
+	if temporary {
 		var err error
 		base, err = runTempBase(spec)
 		if err != nil {
@@ -202,13 +204,31 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 		return "", err
 	}
 	defer root.Close()
-	before := rules.before(spec, root, path, name)
-	output := "ok"
+	if !temporary && isWrite(name) && spec.Locked != nil && spec.Locked(filepath.ToSlash(path)) {
+		if spec.Lane {
+			return "", pathDenial(path + " is outside this lane's paths")
+		}
+		return "", pathDenial(path + " is owned by an open lane")
+	}
 	switch name {
 	case "read_file":
 		return readTool(root, path, args.Offset, args.Limit, budget)
 	case "list_dir":
 		return listTool(root, path)
+	}
+	before := rules.before(spec, root, path, name)
+	output, err := writeTool(root, path, args, name)
+	if err != nil {
+		return "", err
+	}
+	rules.after(spec, root, path, name, before)
+	return output, nil
+}
+
+func writeTool(root *os.Root, path string, args toolArguments, name string) (string, error) {
+	output := "ok"
+	var err error
+	switch name {
 	case "write_file":
 		if err = root.MkdirAll(filepath.Dir(path), 0755); err == nil {
 			err = root.WriteFile(path, []byte(args.Content), 0644)
@@ -225,11 +245,7 @@ func fileTool(spec Spec, args toolArguments, name string, rules *ruleState, budg
 			err = root.Remove(path)
 		}
 	}
-	if err != nil {
-		return "", err
-	}
-	rules.after(spec, root, path, name, before)
-	return output, nil
+	return output, err
 }
 
 func readFiles(spec Spec, paths []string) (string, bool) {

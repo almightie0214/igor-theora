@@ -68,6 +68,14 @@ func maestroSchemas() []codex.ToolSpec {
 
 func specTools(s Spec) []codex.ToolSpec {
 	tools := toolSpecs(s.Role, s.AcceptsChoices)
+	visible := tools[:0]
+	for _, tool := range tools {
+		if tool.Name == "delegate" && s.Delegate == nil || tool.Name == "ask_user" && s.Lane {
+			continue
+		}
+		visible = append(visible, tool)
+	}
+	tools = visible
 	if s.Role == "maestro" && s.MaestroOnce {
 		tools = append(tools, toolSchema("restart", "Request that the parent restart its child and end the run.", "", map[string]any{}))
 	}

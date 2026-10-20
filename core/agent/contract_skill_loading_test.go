@@ -42,6 +42,7 @@ func checkSkillsListedAndLoaded(t *testing.T) {
 	s, p := skillRunSpec(t, "implementer", response(first), response(second, other, unknown, bad), response(call("submit", `{"summary":"done","tests_run":[]}`)))
 	contract := s.Instructions
 	s.Lessons = "# Lessons\nLesson at the end."
+	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	file := filepath.Join(s.RoleContracts, s.Role, "skills", "alpha.md")
 	body := "# Alpha\n원문 그대로.\n\n"
 	putSkillText(t, filepath.Join(s.RoleContracts, s.Role, "skills", "zulu.md"), skillFileText("Last situation", "Zulu body\n"))
@@ -106,6 +107,7 @@ func checkSkillFilesInvalidSkipped(t *testing.T) {
 		"ai-empty":   skillFileText("text", ""),
 	}
 	s, p := skillRunSpec(t, "implementer", response(call("skill", `{"name":"zz-valid"}`)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	dir := filepath.Join(s.RoleContracts, s.Role, "skills")
 	for name, text := range invalid {
 		putSkillText(t, filepath.Join(dir, name+".md"), text)
@@ -154,6 +156,7 @@ func checkSkillArgumentsRejected(t *testing.T) {
 
 func testSkillFileLimit(t *testing.T) {
 	s, p := skillRunSpec(t, "implementer", response(call("skill", `{"name":"skill-20"}`)), response(call("submit", `{"summary":"done","tests_run":[]}`)))
+	s.Delegate = func(context.Context, []Lane) (string, error) { return "", nil }
 	var names []string
 	for i := 0; i < 21; i++ {
 		name := fmt.Sprintf("skill-%02d", i)

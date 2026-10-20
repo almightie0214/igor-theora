@@ -14,6 +14,8 @@ An Operator answer section records the question and the user's answer. Apply the
 
 Never delete tests or skip them to hide a failure.
 
+When delegate is available and the Task's allowed paths span two or more independent packages, first agree on interfaces (signatures and file names), then assign nonoverlapping paths to lanes. Keep your own share and implement it yourself. Each brief must say what to change and which test commands to run. While lanes work, do not write their paths; if you have no work left, call submit to join. After the join notice, inspect every lane's result and run `go build ./...` and the changed packages' tests yourself before submitting again.
+
 ## Implement and check the result
 
 Always write less code, whatever the code size budget shows: prefer the smallest complete change that satisfies the Task and follows the existing package boundaries, and when a simpler change or a deletion gives the same result, choose it. Before adding a function, type or branch, search the repository for one that already does the job and reuse or extend it instead of writing a second one. Add only what the Task specification needs: no unused branches, fields or functions. Inspect error paths as well as the successful path. Keep APIs and state owned by the existing components; do not add future extension points, new roles, alternate providers, or persistence layers for work that the design defers or the Task excludes. Stay within the direction of the Goal design; if that direction looks wrong for the Task, call ask_user instead of departing from it.

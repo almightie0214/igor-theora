@@ -39,19 +39,26 @@ type loop struct {
 
 // Run retains the full conversation in Result, including on failure.
 func Run(ctx context.Context, spec Spec) (Result, error) {
-	if spec.TempDir != "" {
-		if err := os.MkdirAll(spec.TempDir, 0700); err != nil {
-			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("create agent run temp: %w", err)}
+	tempDir := ""
+	defer func() {
+		if spec.Close != nil {
+			spec.Close()
 		}
-		defer func() {
-			if err := os.RemoveAll(spec.TempDir); err != nil {
+		if tempDir != "" {
+			if err := os.RemoveAll(tempDir); err != nil {
 				logger := spec.Logger
 				if logger == nil {
 					logger = slog.Default().With("run", spec.RunID, "stage", spec.Role)
 				}
 				logger.Warn("remove agent run temp", "error", err)
 			}
-		}()
+		}
+	}()
+	if spec.TempDir != "" {
+		if err := os.MkdirAll(spec.TempDir, 0700); err != nil {
+			return Result{}, &RunError{Failure: "internal_error", Cause: fmt.Errorf("create agent run temp: %w", err)}
+		}
+		tempDir = spec.TempDir
 	}
 	if spec.Assistant != nil {
 		if err := prepareAssistant(spec.Assistant); err != nil {
@@ -413,9 +420,12 @@ func (l *loop) executeCall(ctx, parent context.Context, call codex.Item) (bool, 
 		return false, err
 	}
 	done, out, err := l.acceptTerminal(ctx, call)
+	if err != nil {
+		err = requestFailure(parent, ctx, err)
+	}
 	// A chat tool already produced its result inside assistantCall; only other
 	// roles fall through to the worktree file and run tools.
-	if out == "" && !done && err == nil && l.spec.Role != "designer" {
+	if out == "" && !done && err == nil && l.spec.Role != "designer" && (l.spec.Role != "implementer" || call.Name != "delegate") {
 		var denied bool
 		out, denied = executeToolObserved(ctx, l.spec, call, &l.rules)
 		if denied {
@@ -470,9 +480,40 @@ func (l *loop) dispatchTerminal(ctx context.Context, call codex.Item) (bool, str
 		return l.assistantCall(ctx, call)
 	case "curator":
 		return l.digestCall(call)
+	case "implementer":
+		return l.implementerCall(ctx, call)
 	default:
 		return l.terminal(call)
 	}
+}
+
+func (l *loop) implementerCall(ctx context.Context, call codex.Item) (bool, string, error) {
+	if call.Name == "delegate" {
+		if l.spec.Delegate == nil {
+			l.denials++
+			return false, "tool_denied: delegate is unavailable", nil
+		}
+		args, err := parseToolArguments(l.spec.Role, call)
+		if err != nil {
+			return false, "tool_error: " + err.Error(), nil
+		}
+		out, err := l.spec.Delegate(ctx, args.Lanes)
+		if err != nil {
+			return false, out, &RunError{Failure: "internal_error", Cause: err}
+		}
+		return false, out, nil
+	}
+	if (call.Name == "submit" || call.Name == "ask_user") && l.spec.Join != nil {
+		notice, err := l.spec.Join(ctx)
+		if err != nil {
+			return false, "", &RunError{Failure: "internal_error", Cause: err}
+		}
+		if notice != "" {
+			l.pauseCalls = true
+			return false, notice, nil
+		}
+	}
+	return l.terminal(call)
 }
 
 func isWrite(name string) bool {

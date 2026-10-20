@@ -16,7 +16,7 @@ func (l *loop) finishSubmit(call codex.Item) (bool, string, error) {
 	var value Submit
 	err := decodeArguments(call.Arguments, &value)
 	if err == nil {
-		err = validateSubmit(value, l.spec.RoundMessage)
+		err = validateSubmit(value, l.spec.RoundMessage, l.spec.Lane)
 	}
 	if err == nil && l.spec.CheckSubmit != nil {
 		err = l.spec.CheckSubmit()
@@ -52,6 +52,10 @@ func (l *loop) terminal(call codex.Item) (bool, string, error) {
 		l.result.Kind, l.result.Review = "submit_review", &value
 		return true, "review submitted", nil
 	case call.Name == "ask_user" && writerRole(l.spec.Role):
+		if l.spec.Lane {
+			l.denials++
+			return false, "tool_denied: lanes cannot ask_user; report to the parent with submit", nil
+		}
 		var value Question
 		err := decodeArguments(call.Arguments, &value)
 		if err == nil && (strings.TrimSpace(value.Question) == "" || utf8.RuneCountInString(value.Question) > 2000) {
@@ -82,13 +86,19 @@ func decodeArguments(raw string, target any) error {
 	return nil
 }
 
-func validateSubmit(s Submit, round string) error {
+func validateSubmit(s Submit, round string, lane bool) error {
 	first, _, _ := strings.Cut(s.Summary, "\n")
 	if strings.TrimSpace(first) == "" || utf8.RuneCountInString(first) > 72 {
 		return errors.New("summary first line must contain 1-72 characters")
 	}
 	if s.TestsRun == nil {
 		return errors.New("tests_run must be an array")
+	}
+	if lane {
+		if utf8.RuneCountInString(s.Summary) > 2000 {
+			return errors.New("lane summary must contain at most 2000 characters")
+		}
+		return validateDispositions(s.Dispositions, nil)
 	}
 	if err := validateAdjacent(s.Adjacent); err != nil {
 		return err

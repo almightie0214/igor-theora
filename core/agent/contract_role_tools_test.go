@@ -21,8 +21,44 @@ func TestRoleTools(t *testing.T) {
 		{"SubmitDigestEndsRun", checkSubmitDigestEndsRun},
 		{"RetroCardsValidation", checkRetroCardsValidation},
 		{"ReviewerHasNoWriteOrRunTools", checkReviewerHasNoWriteOrRunTools},
+		{"hidden lane tools", checkHiddenLaneTools},
 	} {
 		t.Run(scenario.name, scenario.check)
+	}
+}
+
+func checkHiddenLaneTools(t *testing.T) {
+	for _, tc := range []struct {
+		name, args string
+		lane       bool
+	}{
+		{"delegate", `{"lanes":[{"paths":["a"],"brief":"work"}]}`, false},
+		{"ask_user", `{"question":"decide"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, p := testSpec(t)
+			s.Lane = tc.lane
+			s.Limits.NoProgressWindow = 100
+			for i := 0; i < 10; i++ {
+				p.responses = append(p.responses, response(call(tc.name, tc.args)))
+			}
+			r, err := Run(t.Context(), s)
+			assertFailure(t, err, "tool_denied")
+			if len(p.requests) != 10 || r.Kind != "" {
+				t.Fatalf("requests=%d result=%s", len(p.requests), r.Kind)
+			}
+			for _, tool := range p.requests[0].Tools {
+				if tool.Name == "delegate" || tc.lane && tool.Name == "ask_user" {
+					t.Fatalf("hidden tool advertised: %s", tool.Name)
+				}
+			}
+			for _, req := range p.requests[1:] {
+				out := req.Items[len(req.Items)-1].Output
+				if !strings.HasPrefix(out, "tool_denied:") {
+					t.Fatalf("hidden tool not denied: %q", out)
+				}
+			}
+		})
 	}
 }
 
