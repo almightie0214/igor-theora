@@ -459,7 +459,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
    if(!slot&&p.runID!==t.run_id)slot=p.node;
    if(!p||p.runID!==t.run_id) {
     const node=document.createElement('div');node.className='design-progress';
-    node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
+    node.innerHTML=t.run_id?`<button class="design-progress-head" aria-expanded="false"><span class="design-progress-arrow chevron folded">${V.icons.down}</span> <span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span> <span class="design-progress-activity"></span></button><div class="design-progress-log" hidden><p class="error-text" hidden></p><section data-run="${t.run_id}"><div class="run-heading"></div></section></div>`:'<p class="muted"><span class="design-typing"><i></i><i></i><i></i></span> <span class="design-progress-text"></span></p>';
     p={node,runID:t.run_id,after:0,open:false,opened:false,follow:false,logTop:0,busy:0,loaded:false,queue:Promise.resolve(),calls:new Map(),activity:'시작하는 중'};
     progress.set(t.id,p);
     if(t.run_id)node.querySelector('button').onclick=()=>changeReading(()=>{
@@ -524,29 +524,54 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   if(!p.runID||!progressValid())return;
   if(p.busy&&!fresh)return p.queue;
   p.busy++;
-  return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+p.after)).finally(()=>{p.busy--;});
+  return progressTask(id,p,()=>get('/api/log/theora-designer/designer?run='+p.runID+'&after='+(p.loaded?p.after:0)),true).finally(()=>{p.busy--;});
  }
- function progressTask(id,p,read) {
+ function progressTask(id,p,read,initial=false) {
   // A same-chat detail read may advance its draw serial while this run is live.
   const valid=()=>p.node.isConnected&&currentChat()&&progress.get(id)===p;
   p.queue=p.queue.then(async()=>{
    if(!valid())return;
-   const runs=await read();
+   let runs=await read();
    if(!valid())return;
+   // Until the first full snapshot succeeds, pushes do not cover its earlier rows.
+   if(!initial&&!p.loaded) {
+    p.waiting ||= new Map();
+    for(const run of runs)for(const e of run.events)p.waiting.set(e.seq,e);
+    return;
+   }
+   const prior=[],seen=new Set([p.runID]);
+   let previous=initial&&!p.loaded&&runs.find(run=>run.run===p.runID);
+   while(previous) {
+    const from=Number(previous.events.find(e=>e.kind==='note'&&e.label==='continued_from')?.text);
+    if(!Number.isSafeInteger(from)||from<=0||seen.has(from))break;
+    seen.add(from);
+    previous=(await get('/api/log/theora-designer/designer?run='+from)).find(run=>run.run===from);
+    if(previous)prior.unshift(previous);
+   }
+   if(!valid())return;
+   if(!p.loaded&&p.waiting)runs=runs.map(run=>({...run,events:
+    [...new Map([...p.waiting.values(),...run.events].map(e=>[e.seq,e])).values()].sort((a,b)=>a.seq-b.seq)
+   }));
    for(const run of runs)await confirmInput(p,run.events.filter(e=>e.seq>p.after));
    if(!valid())return;
    changeReading(()=>{
     const log=p.node.querySelector('.design-progress-log'),open=!log.hidden;
     // Measure the box before drawing, as the log screen does.
     const top=log.scrollTop,rows=log.querySelectorAll('.event,.log-commentary').length,bottom=log.scrollHeight-top-log.clientHeight<40;
+    const section=log.querySelector('[data-run="'+p.runID+'"]');
+    for(const run of prior) {
+     const earlier=document.createElement('section');earlier.innerHTML='<div class="run-heading"></div>';
+     log.insertBefore(earlier,section);
+     drawLogRun(earlier,run,'theora-designer/designer');
+    }
     for(const run of runs) {
      const events=run.events.filter(e=>e.seq>p.after);
      progressActivity(p,events);
-     p.after=Math.max(p.after,drawLogRun(log.querySelector('section'),{...run,events},'theora-designer/designer'));
+     p.after=Math.max(p.after,drawLogRun(section,{...run,events},'theora-designer/designer'));
     }
     // A folded box keeps its remembered offset; the first rows start at the top.
     if(open)log.scrollTop=rows?(bottom?log.scrollHeight:top):0;
-    log.querySelector('.error-text').hidden=true;p.loaded=true;
+    log.querySelector('.error-text').hidden=true;p.loaded ||= initial;p.waiting=null;
     paintProgress(p);paintQueue(document);
    });
   }).catch(error=>{

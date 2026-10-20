@@ -135,11 +135,11 @@ steer는 provider 호출을 강제로 끊는 동작이 아니다. `ChatBoundary`
 
 ### 20.8 진행 표시와 스트림
 
-각 턴의 진행 줄은 기본 접힘이다. 응답 중에는 `생각 중 · <경과>`와 최신 진행 설명의 끝 공백을 자른 마지막 줄(없으면 도구 진행 문구)을 보이며, 이 설명은 한 줄 말줄임으로 표시한다. 펼치면 공통 `drawLogRun`으로 작업 기록을 그린다. 끝나면 `<n분 m초> 동안 작업`, 오류면 `작업 기록`이다. run 전에는 `시작하는 중`, 엔진이 꺼져 있으면 켜야 답한다는 안내를 한다. 경과 시각은 화면의 1초 타이머이며 로그 갱신 주기가 아니다.
+각 턴의 진행 줄은 기본 접힘이다. 응답 중에는 `생각 중 · <경과>`와 최신 진행 설명의 끝 공백을 자른 마지막 줄(없으면 도구 진행 문구)을 보이며, 이 설명은 한 줄 말줄임으로 표시한다. 펼치면 공통 `drawLogRun`으로 작업 기록을 그린다. 이어 간 턴은 `continued_from` 사슬의 앞 run 기록을 먼저 보인다. 끝난 앞 run들은 최초 읽기 때 한 번만 읽고, 이후 push와 `after` cursor는 현재 run에만 적용한다. 끝나면 `<n분 m초> 동안 작업`, 오류면 `작업 기록`이다. run 전에는 `시작하는 중`, 엔진이 꺼져 있으면 켜야 답한다는 안내를 한다. 경과 시각은 화면의 1초 타이머이며 로그 갱신 주기가 아니다.
 
 진행 문구는 model_request 때 `모델 응답을 기다리는 중`, read_file·list_dir·search는 파일 읽기·폴더 보기·검색과 경로 앞 60자, save_draft는 `초안을 저장하는 중`, reply는 `답을 정리하는 중`, 나머지는 `<도구> 실행 중`이다. 도구 결과 뒤 남은 도구가 없으면 모델 대기로 돌아간다.
 
-최초·재연결 보충은 `GET /api/log/theora-designer/designer?run=<run>&after=<seq>`를 사용하고 이후 로그는 콘솔 push를 받는다. `drawLogRun`은 호출자가 가진 cursor를 최대 seq 반환값으로 갱신하며 전역 after를 바꾸지 않는다. 턴별 progress node·펼침 상태·로그 스크롤은 Map에 유지한다. 작업 기록 상자는 처음 펼치면 맨 위에서 시작하고 펼친 뒤의 첫 채움도 맨 위이며, 상자 하단 40px 안이면 새 기록을 따라가고 그 밖에서는 scrollTop을 그대로 둔다. 접으면 따라가기 여부와 scrollTop을 기억하고 다시 펼칠 때 그 상태로 돌아간다. checkpoint 요청을 실제 사용자 입력 적용으로 세지 않고 본 model_request를 확인한 뒤에만 적용됨을 표시한다.
+최초·재연결 보충은 `GET /api/log/theora-designer/designer?run=<run>&after=<seq>`를 사용하고 이후 로그는 콘솔 push를 받는다. `drawLogRun`은 호출자가 가진 cursor를 최대 seq 반환값으로 갱신하며 전역 after를 바꾸지 않는다. 최초 보충이 끝나기 전의 push는 보관했다가 전체 snapshot과 seq 순으로 합쳐 중복 없이 그린다. 앞 run 조회가 실패해도 현재 run의 앞 기록을 건너뛰거나 도구 결과의 짝을 잃지 않기 위해서다. 턴별 progress node·펼침 상태·로그 스크롤은 Map에 유지한다. 작업 기록 상자는 처음 펼치면 맨 위에서 시작하고 펼친 뒤의 첫 채움도 맨 위이며, 상자 하단 40px 안이면 새 기록을 따라가고 그 밖에서는 scrollTop을 그대로 둔다. 접으면 따라가기 여부와 scrollTop을 기억하고 다시 펼칠 때 그 상태로 돌아간다. checkpoint 요청을 실제 사용자 입력 적용으로 세지 않고 본 model_request를 확인한 뒤에만 적용됨을 표시한다.
 
 `design_stream`은 설계자 본 요청의 표시용 observer다. model item·usage·저장 답을 만들지 않는다. request·attempt·item·kind·op·text와 begin의 provider/model을 note로 남긴다. 일반 commentary·생각 요약·첫 reply 후보의 text만 내고 서명·redacted_thinking·암호화 reasoning·도구 인자 원문은 내지 않는다. 생각 요약은 commentary로 기록하고 같은 항목의 요약 문단(Part)이 바뀌면 빈 줄로 잇는다. reply JSON의 text prefix를 안전하게 읽고 항목당 미리보기는 256 KiB로 제한한다. 정상 표시 종료는 end, 손상·무효화·재시도·방향 변경은 reset으로 처리한다. 끝난 진행 설명은 같은 run 안의 다음 요청과 run 종료에도 reset하지 않는다. 끝나지 않은 항목과 reply 후보는 요청·run 경계에서 지우고, 실패·미완료 응답이나 reply 인자 검증 실패는 그 응답의 끝난 진행 설명까지 모두 reset한다. append는 최초 또는 4,096 byte 증가·100ms 경과·한도 도달 같은 경계로 묶어 저장 부하를 줄인다. 이 note의 저장에는 취소와 독립된 제한 context를 사용한다.
 
