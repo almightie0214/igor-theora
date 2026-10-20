@@ -38,7 +38,7 @@ func (l *loop) executeChatCall(ctx, parent context.Context, call codex.Item) (bo
 	return done || steered, err
 }
 
-// DraftAction requests registration review or proposes deletion for user confirmation.
+// DraftAction requests registration review for a saved draft.
 type DraftAction struct {
 	Action   string `json:"action"`
 	Revision int64  `json:"revision"`
@@ -52,7 +52,7 @@ type DesignActions interface {
 }
 
 func designerSchemas(acceptsChoices ...bool) []codex.ToolSpec {
-	properties := map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"register", "delete"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}
+	properties := map[string]any{"text": field("string"), "draft_action": object("action revision goal", map[string]any{"action": map[string]any{"type": "string", "enum": []string{"register"}}, "revision": map[string]any{"type": "integer", "minimum": 1}, "goal": field("string")})}
 	description := "Reply and end the run. An optional draft_action proposes an operation, not execution or user confirmation."
 	if len(acceptsChoices) > 0 && acceptsChoices[0] {
 		properties["decision"] = designerChoiceSchema()
@@ -139,8 +139,8 @@ func parseDesignReply(raw string, acceptsChoices ...bool) (*MaestroResult, error
 	if err := decodeArguments(string(args.DraftAction), &a); err != nil {
 		return nil, fmt.Errorf("draft_action: %w", err)
 	}
-	if a.Action != "register" && a.Action != "delete" {
-		return nil, errors.New("draft_action.action must be register or delete")
+	if a.Action != "register" {
+		return nil, errors.New("draft_action.action must be register")
 	}
 	if a.Revision <= 0 {
 		return nil, errors.New("draft_action.revision must be a positive integer")

@@ -4,12 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestDesignDecisions(t *testing.T) {
@@ -17,8 +15,6 @@ func TestDesignDecisions(t *testing.T) {
 		name  string
 		check func(*testing.T)
 	}{
-		{"DesignDecisionOnce", checkDesignDecisionOnce},
-		{"DesignDecisionRegisterLock", checkDesignDecisionRegisterLock},
 		{"DesignChoiceAnswerOnce", checkDesignChoiceAnswerOnce},
 		{"DesignChoiceInvalidAnswer", checkDesignChoiceInvalidAnswer},
 		{"DesignChoiceTextLimit", checkDesignChoiceTextLimit},
@@ -26,100 +22,6 @@ func TestDesignDecisions(t *testing.T) {
 	} {
 		t.Run(scenario.name, scenario.check)
 	}
-}
-
-func checkDesignDecisionOnce(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "decisions.sqlite3")
-	s, err := Open(path)
-	designError(t, err, nil)
-	defer s.Close()
-	other, err := Open(path)
-	designError(t, err, nil)
-	defer other.Close()
-	chat, _ := decisionProposal(t, s, "delete")
-	start, results := make(chan struct{}), make(chan error, 2)
-	for _, writer := range []*Store{s, other} {
-		go func(writer *Store) {
-			<-start
-			_, err := decisionBegin(writer, chat, " \n초안삭제 r1\t ")
-			results <- err
-		}(writer)
-	}
-	close(start)
-	first, second := <-results, <-results
-	if first != nil && second == nil {
-		first, second = second, first
-	}
-	designError(t, first, nil)
-	designError(t, second, ErrDesignProposalAbsent)
-	c, turns := readDesignChat(t, s, chat)
-	if c.Revision != 2 || len(turns) != 2 || turns[1].RunID != 0 || c.Pending || turns[1].Answer == "" {
-		t.Fatal(c, turns)
-	}
-	decisionRefused(t, s, chat, "초안삭제 r1", ErrDesignProposalAbsent)
-	t.Run("stale draft", func(t *testing.T) {
-		chat, _ := decisionProposal(t, s, "delete")
-		_, err := s.SaveDesignDraft(context.Background(), chat, []byte(`{"id":"g","title":"changed"}`), designAt())
-		designError(t, err, nil)
-		decisionRefused(t, s, chat, "초안삭제 r1", ErrDesignDraftChanged)
-	})
-	t.Run("changed goal", func(t *testing.T) {
-		chat, _ := decisionProposal(t, s, "delete")
-		_, err := s.db.Exec(`UPDATE design_chats SET draft='{"id":"other","title":"changed"}' WHERE id=?`, chat)
-		designError(t, err, nil)
-		decisionRefused(t, s, chat, "초안삭제 r1", ErrDesignDraftChanged)
-	})
-	t.Run("latest turn only", func(t *testing.T) {
-		chat, _ := decisionProposal(t, s, "delete")
-		_, turn, err := s.AddDesignTurn(context.Background(), chat, DesignTurnInput{Text: "ordinary message"}, designAt())
-		designError(t, err, nil)
-		designError(t, s.AnswerDesignTurn(context.Background(), turn, 0, "ordinary answer", DesignTurnMeta{}, designAt()), nil)
-		decisionRefused(t, s, chat, "초안삭제 r1", ErrDesignProposalAbsent)
-	})
-	t.Run("exact input", func(t *testing.T) {
-		chat, _ := decisionProposal(t, s, "delete")
-		for _, text := range []string{"초안삭제 r2", "초안삭제  r1", "초안삭제 r01", "초안삭제 r1 please", "등록 g r1"} {
-			decisionRefused(t, s, chat, text, ErrDesignConfirmation)
-		}
-		before, turns := readDesignChat(t, s, chat)
-		_, err := s.BeginDesignDecision(context.Background(), chat, DesignTurnInput{Text: "초안삭제 r1", Attachments: []DesignAttachment{{Name: "x"}}}, designAt())
-		var attachmentErr *DesignAttachmentError
-		if !errors.As(err, &attachmentErr) {
-			t.Fatal(err)
-		}
-		after, now := readDesignChat(t, s, chat)
-		if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, now) {
-			t.Fatal("attachments refusal mutated chat")
-		}
-	})
-}
-
-func checkDesignDecisionRegisterLock(t *testing.T) {
-	s := newStore(t)
-	ctx := context.Background()
-	chat, _ := decisionProposal(t, s, "register")
-	before, turns := readDesignChat(t, s, chat)
-	_, err := s.db.Exec(`CREATE TRIGGER reject_decision BEFORE INSERT ON design_turns BEGIN SELECT RAISE(ABORT,'turn failed'); END`)
-	designError(t, err, nil)
-	// Register confirmations are rejected before attempting any turn insertion.
-	decisionRefused(t, s, chat, "등록 g r1", ErrDesignProposalAbsent)
-	after, now := readDesignChat(t, s, chat)
-	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, now) {
-		t.Fatal("partial lock or confirmation", before, after, turns, now)
-	}
-	_, err = s.db.Exec(`DROP TRIGGER reject_decision`)
-	designError(t, err, nil)
-	decisionRefused(t, s, chat, "등록 g r1", ErrDesignProposalAbsent)
-	_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "등록 g r1"}, designAt())
-	designError(t, err, nil)
-	after, now = readDesignChat(t, s, chat)
-	if after.RegisteringRevision != nil || after.GoalID != "" || !after.Pending || len(now) != 2 || now[1].Answer != "" {
-		t.Fatal(after, now)
-	}
-	chat, _ = decisionProposal(t, s, "register")
-	_, _, err = s.AddDesignTurn(ctx, chat, DesignTurnInput{Text: "pending"}, designAt())
-	designError(t, err, nil)
-	decisionRefused(t, s, chat, "등록 g r1", ErrDesignTurnPending)
 }
 
 func checkDesignChoiceAnswerOnce(t *testing.T) {
@@ -292,32 +194,4 @@ func publishChoice(t *testing.T, s *Store, d DesignDelivery, run int64) {
 	ctx, at := context.Background(), designAt()
 	designError(t, s.AnswerDesignTurn(ctx, d.ID, run, "결정해 주세요", DesignTurnMeta{Decision: json.RawMessage(choiceCard)}, at), nil)
 	designError(t, s.FinishRun(ctx, run, "succeeded", "", "null", Usage{}, at), nil)
-}
-
-func decisionRefused(t *testing.T, s *Store, chat int64, text string, want error) {
-	before, turns := readDesignChat(t, s, chat)
-	_, err := decisionBegin(s, chat, text)
-	designError(t, err, want)
-	after, now := readDesignChat(t, s, chat)
-	if !reflect.DeepEqual(before, after) || !reflect.DeepEqual(turns, now) {
-		t.Fatal("refusal changed chat or turns", before, after, turns, now)
-	}
-}
-
-func decisionBegin(s *Store, chat int64, text string) (DesignDecision, error) {
-	return s.BeginDesignDecision(context.Background(), chat, DesignTurnInput{Text: text, Model: "ignored"}, designAt().Add(time.Minute))
-}
-
-func decisionProposal(t *testing.T, s *Store, action string) (int64, int64) {
-	ctx, at := context.Background(), designAt()
-	chat, turn, err := s.AddDesignTurn(ctx, 0, DesignTurnInput{Text: "original title", Attachments: []DesignAttachment{{Name: "notes.txt", Mime: "text/plain", Data: []byte("original attachment")}}}, at)
-	designError(t, err, nil)
-	_, err = s.SaveDesignDraft(ctx, chat, []byte("{\n  \"id\":\"g\", \"title\":\"Draft\"\n}"), at)
-	designError(t, err, nil)
-	run, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
-	designError(t, err, nil)
-	result := fmt.Sprintf(`{"action":"reply","text":"proposal","draft_action":{"action":%q,"revision":1,"goal":"g"}}`, action)
-	designError(t, s.FinishRun(ctx, run, "succeeded", "", result, Usage{}, at), nil)
-	designError(t, s.AnswerDesignTurn(ctx, turn, run, "proposal", DesignTurnMeta{}, at), nil)
-	return chat, turn
 }

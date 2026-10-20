@@ -7,8 +7,6 @@ import (
 	"errors"
 	"strings"
 	"time"
-
-	"github.com/almightie0214/igor-theora/core/graph"
 )
 
 // DesignTurnNext is an engine-generated message, never a user input.
@@ -97,15 +95,15 @@ func checkDesignFollowup(ctx context.Context, tx *sql.Tx, turn int64) error {
 	return checkDesignChoice(ctx, tx, chat)
 }
 
-// BeginDesignReviewRegistration admits the external body without holding a DB
-// transaction across it. Input acceptance and registration have one writer winner.
+// BeginDesignReviewRegistration checks admission, writes the Goal and links the
+// reviewed draft under the same writer authority as input acceptance.
 func (s *Store) BeginDesignReviewRegistration(ctx context.Context, chat, turn, run, revision int64, goal string, meta DesignTurnMeta, at time.Time) (err error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer rollback(tx, &err)
-	c, err := designChatForWrite(ctx, tx, chat)
+	_, err = designChatForWrite(ctx, tx, chat)
 	if err != nil {
 		return err
 	}
@@ -121,9 +119,6 @@ func (s *Store) BeginDesignReviewRegistration(ctx context.Context, chat, turn, r
 	if err = checkReviewRegistrationSource(ctx, tx, chat, turn, run, revision, goal); err != nil {
 		return err
 	}
-	if c.Revision != revision || c.DraftID != goal || len(c.Draft) == 0 {
-		return ErrDesignDraftChanged
-	}
 	waiting, err := designInputWaiting(ctx, tx, turn)
 	if err != nil {
 		return err
@@ -136,6 +131,9 @@ func (s *Store) BeginDesignReviewRegistration(ctx context.Context, chat, turn, r
 			return err
 		}
 		return ErrDesignSteered
+	}
+	if err = registerDesignDraft(ctx, tx, chat, run, revision, goal, at); err != nil {
+		return err
 	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_turn_id=? WHERE id=?`, turn, chat); err != nil {
 		return err
@@ -159,11 +157,9 @@ func checkReviewRegistrationSource(ctx context.Context, tx *sql.Tx, chat, turn, 
 	return nil
 }
 
-const designRegisteredMessage = "Goal이 등록되어 이 메시지는 처리하지 않았습니다. 바뀐 점은 Goal 화면이나 goal update로 반영하세요."
-
 // FinishDesignReviewRegistration records the outcome even if a stop arrived
-// during registration. An empty goalID denotes failure, leaving new input open.
-func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, run int64, goalID, answer string, meta DesignTurnMeta, at time.Time) (err error) {
+// after the Goal transaction. Other inputs remain executable.
+func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, run int64, answer string, meta DesignTurnMeta, at time.Time) (err error) {
 	if strings.TrimSpace(answer) == "" {
 		return errors.New("design review registration requires a final answer")
 	}
@@ -175,17 +171,6 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE id=?`, chat); err != nil {
 		return err
 	}
-	var registered string
-	var owner, oldLock sql.NullInt64
-	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(goal_id,''),registering_turn_id,registering_revision FROM design_chats WHERE id=?`, chat).Scan(&registered, &owner, &oldLock); err != nil {
-		return err
-	}
-	if registered != "" {
-		return ErrDesignChatRegistered
-	}
-	if oldLock.Valid || (owner.Valid && owner.Int64 != turn) {
-		return ErrDesignRegistering
-	}
 	if err = fillDesignSources(ctx, tx); err != nil {
 		return err
 	}
@@ -193,141 +178,28 @@ func (s *Store) FinishDesignReviewRegistration(ctx context.Context, chat, turn, 
 	if err = affected(res, err, "finish design review registration"); err != nil {
 		return err
 	}
-	if goalID != "" {
-		if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET goal_id=?,registered_at=?,updated_at=? WHERE id=?`, goalID, timestamp(at), timestamp(at), chat); err != nil {
-			return err
-		}
-		if _, err = tx.ExecContext(ctx, `UPDATE design_turns SET delivery='done',error=?,answered_at=? WHERE chat_id=? AND answer IS NULL AND error=''`, designRegisteredMessage, timestamp(at), chat); err != nil {
-			return err
-		}
-	}
 	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET registering_turn_id=NULL WHERE id=? AND registering_turn_id=?`, chat, turn); err != nil {
 		return err
 	}
 	return tx.Commit()
 }
 
-// DesignCardRegistered compares registration content in one read snapshot, not
-// lifecycle fields. Expand the expected graph with its exact engine-added final
-// review Task and dependencies; an explicit custom review is not interchangeable.
-func (s *Store) DesignCardRegistered(ctx context.Context, card []byte) (same bool, err error) {
-	goal, tasks, edges, err := graph.ParseGoalSpec(card)
-	if err != nil {
-		return false, err
+func registerDesignDraft(ctx context.Context, tx *sql.Tx, chat, run, revision int64, goal string, at time.Time) error {
+	var err error
+	var body, linked string
+	var current int64
+	err = tx.QueryRowContext(ctx, `SELECT revision,body,COALESCE(goal_id,'') FROM design_drafts WHERE chat_id=? AND id=?`, chat, goal).Scan(&current, &body, &linked)
+	if errors.Is(err, sql.ErrNoRows) || (err == nil && current != revision) {
+		return ErrDesignDraftChanged
 	}
-	tasks, edges = graph.WithGoalReview(tasks, edges)
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return false, err
-	}
-	defer rollback(tx, &err)
-	stored, err := scanGoal(tx.QueryRowContext(ctx, "SELECT "+goalColumns+" FROM goals WHERE id=?", goal.ID))
-	if errors.Is(err, ErrGoalNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-	if stored.Title != goal.Title || stored.Summary != goal.Summary || stored.Spec != goal.Spec || stored.Design != goal.Design {
-		return false, nil
-	}
-	found, err := readGoalUpdateTasks(ctx, tx, goal.ID)
-	if err != nil {
-		return false, err
-	}
-	if !designCardTasks(found, tasks) {
-		return false, nil
-	}
-	same, err = designCardEdges(ctx, tx, goal.ID, edges)
-	if err != nil {
-		return false, err
-	}
-	return same, tx.Commit()
-}
-
-func designCardTasks(found map[string]graph.Task, tasks []graph.Task) bool {
-	for _, task := range tasks {
-		old, ok := found[task.ID]
-		if !ok || old.Title != task.Title || old.Spec != task.Spec || old.Brief != task.Brief || !samePrefixes(old.Touches, task.Touches) || !samePrefixes(old.Allowed, task.Allowed) {
-			return false
-		}
-		delete(found, task.ID)
-	}
-	return len(found) == 0
-}
-
-func designCardEdges(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge) (bool, error) {
-	wanted := make(map[graph.Edge]bool, len(edges))
-	for _, edge := range edges {
-		edge.FromGoal = edge.SourceGoal()
-		wanted[edge] = true
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT goal_id,from_goal,from_task,to_task FROM task_edges WHERE goal_id=?`, goal)
-	if err != nil {
-		return false, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var edge graph.Edge
-		if err := rows.Scan(&edge.GoalID, &edge.FromGoal, &edge.From, &edge.To); err != nil {
-			return false, err
-		}
-		if !wanted[edge] {
-			return false, nil
-		}
-		delete(wanted, edge)
-	}
-	return len(wanted) == 0, rows.Err()
-}
-
-// ExpireDesignRegisterProposals invalidates only still-consumable old offers.
-// Writer authority precedes the snapshot so an old UI cannot consume one midway.
-func (s *Store) ExpireDesignRegisterProposals(ctx context.Context, at time.Time) (err error) {
-	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	defer rollback(tx, &err)
-	if _, err = tx.ExecContext(ctx, `UPDATE design_chats SET id=id WHERE goal_id IS NULL`); err != nil {
+	if err = writeDesignGoal(ctx, tx, []byte(body), linked); err != nil {
 		return err
 	}
-	if err = fillDesignSources(ctx, tx); err != nil {
+	if _, err = tx.ExecContext(ctx, `UPDATE design_drafts SET goal_id=?,registered_at=?,registered_run=? WHERE chat_id=? AND id=?`, goal, timestamp(at), run, chat, goal); err != nil {
 		return err
 	}
-	rows, err := tx.QueryContext(ctx, `SELECT `+designChatColumns+` FROM design_chats c LEFT JOIN goals g ON g.id=c.goal_id WHERE c.goal_id IS NULL AND c.registering_revision IS NULL AND c.registering_turn_id IS NULL`)
-	if err != nil {
-		return err
-	}
-	var chats []DesignChat
-	for rows.Next() {
-		c, readErr := scanDesignChat(rows)
-		if readErr != nil {
-			return errors.Join(readErr, rows.Close())
-		}
-		chats = append(chats, c)
-	}
-	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
-		return err
-	}
-	for _, c := range chats {
-		if err = expireDesignProposal(ctx, tx, c, at); err != nil {
-			return err
-		}
-	}
-	return tx.Commit()
-}
-
-func expireDesignProposal(ctx context.Context, tx *sql.Tx, c DesignChat, at time.Time) error {
-	a, err := designDecisionAction(ctx, tx, c, "")
-	if errors.Is(err, ErrDesignConfirmation) {
-		if a.Action == "register" {
-			_, err = tx.ExecContext(ctx, `UPDATE design_chats SET draft_revision=draft_revision+1,updated_at=? WHERE id=?`, timestamp(at), c.ID)
-			return err
-		}
-		return nil
-	}
-	if errors.Is(err, ErrDesignTurnPending) || errors.Is(err, ErrDesignProposalAbsent) || errors.Is(err, ErrDesignDraftChanged) {
-		return nil
-	}
-	return err
+	return nil
 }

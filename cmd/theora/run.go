@@ -274,7 +274,7 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 
 func attachGoalRegistration(deps *engine.Deps, issues *goalIssues) {
 	deps.RegisterGoal = func(ctx context.Context, card []byte) (string, error) {
-		return registerGoalCard(ctx, deps.ProjectPath, issues, deps.Store, card)
+		return syncGoalIssue(ctx, deps.ProjectPath, issues, deps.Store, card)
 	}
 }
 

@@ -9,41 +9,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
 
 func caseConsoleDesignDecision(t *testing.T) {
-	t.Run("delete", func(t *testing.T) {
-		dir, s, c, h := writeConsole(t)
-		c.models = func(context.Context, string, string) (consoleModelList, error) {
-			t.Error("confirmation queried models")
-			return consoleModelList{}, errors.New("offline")
-		}
-		chat := designProposed(t, s, issueSpec, "delete", "answered")
-		before, turns := designDecisionChat(t, s, chat)
-		attachments, err := s.DesignAttachments(context.Background(), chat)
-		if err != nil {
-			t.Fatal(err)
-		}
-		body := fmt.Sprintf(`{"chat":%d,"text":" \n초안삭제 r1\t ","model":{"provider":"invalid","model":"offline","effort":"invalid"}}`, chat)
-		designStatus(t, consolePost(h, "/design/send", body), 200, `"turn":`)
-		s = designReopen(t, dir, s)
-		after, now := designDecisionChat(t, s, chat)
-		assertDesignDecisionTurn(t, s, before, turns, after, now)
-		data, err := s.DesignAttachments(context.Background(), chat)
-		if err != nil || !reflect.DeepEqual(attachments, data) {
-			t.Fatal(data, err)
-		}
-		if len(after.Draft) != 0 || after.Revision != 2 || !strings.Contains(now[1].Answer, "삭제했습니다") {
-			t.Fatal(after, now)
-		}
-		if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
-			t.Fatal(err)
-		}
-		designRefused(t, designFresh(dir, s), s, chat, fmt.Sprintf(`{"chat":%d,"text":"초안삭제 r1"}`, chat), 409)
-	})
 	for _, text := range []string{"등록 g r1", "등록하자"} {
 		t.Run(text, func(t *testing.T) {
 			_, s, c, h := writeConsole(t)
@@ -61,33 +31,14 @@ func caseConsoleDesignDecision(t *testing.T) {
 			}
 		})
 	}
-	t.Run("refusals", testDesignDecisionRefusals)
 	t.Run("no chat proposal", func(t *testing.T) {
 		_, s, _, h := writeConsole(t)
-		designStatus(t, designPost(h, "/design/send", 0, 0, "초안삭제 r1"), 409, "제안이 없습니다")
-		chats, err := s.DesignChats(context.Background())
-		if err != nil || len(chats) != 0 {
-			t.Fatal(chats, err)
-		}
 		designStatus(t, designPost(h, "/design/send", 0, 0, "등록 g r1"), 200, `"turn":`)
-		chats, err = s.DesignChats(context.Background())
+		chats, err := s.DesignChats(context.Background())
 		if err != nil || len(chats) != 1 || !chats[0].Pending {
 			t.Fatal(chats, err)
 		}
 	})
-}
-
-func assertDesignDecisionTurn(t *testing.T, s *store.Store, before store.DesignChat, turns []store.DesignTurn, after store.DesignChat, now []store.DesignTurn) {
-	if len(now) != 2 || !reflect.DeepEqual(turns, now[:1]) || before.Title != after.Title || after.Pending || after.RegisteringRevision != nil {
-		t.Fatal("decision changed conversation or left a lock", after, now)
-	}
-	if now[1].RunID != 0 || now[1].Model != "" || now[1].Answer == "" || now[1].AnsweredAt.IsZero() {
-		t.Fatal("confirmation is not a completed run-free turn", now[1])
-	}
-	pending, err := s.PendingDesignTurn(context.Background())
-	if err != nil || pending != nil {
-		t.Fatal("confirmation queued designer", pending, err)
-	}
 }
 
 func designDecisionChat(t *testing.T, s *store.Store, chat int64) (store.DesignChat, []store.DesignTurn) {
@@ -151,22 +102,6 @@ func designRefused(t *testing.T, h http.Handler, s *store.Store, chat int64, bod
 	}
 }
 
-func designReopen(t *testing.T, dir string, s *store.Store) *store.Store {
-	if err := s.Close(); err != nil {
-		t.Fatal(err)
-	}
-	opened, err := store.Open(filepath.Join(dir, ".theora", "data", "core.sqlite3"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := opened.Close(); err != nil {
-			t.Error(err)
-		}
-	})
-	return opened
-}
-
 func finishDesignProposed(t *testing.T, s *store.Store, chat, turn, run int64, state string, at time.Time) {
 	ctx := context.Background()
 	var err error
@@ -196,31 +131,5 @@ func finishDesignProposed(t *testing.T, s *store.Store, chat, turn, run int64, s
 	}
 	if err != nil {
 		t.Fatal(err)
-	}
-}
-
-func testDesignDecisionRefusals(t *testing.T) {
-	for _, state := range []string{"answered", "absent", "pending", "stopped", "failed", "lost answer", "different run", "stale draft"} {
-		t.Run(state, func(t *testing.T) {
-			_, s, c, h := writeConsole(t)
-			c.models = func(context.Context, string, string) (consoleModelList, error) {
-				t.Error("refusal queried models")
-				return consoleModelList{}, nil
-			}
-			chat := designProposed(t, s, issueSpec, "delete", state)
-			if state == "stale draft" {
-				if _, err := s.SaveDesignDraft(context.Background(), chat, []byte(issueSpec), time.Now()); err != nil {
-					t.Fatal(err)
-				}
-			}
-			texts := []string{"초안삭제 r1"}
-			if state == "answered" {
-				texts = []string{"초안삭제 r2", "초안삭제 r01", "초안삭제  r1"}
-			}
-			for _, text := range texts {
-				designRefused(t, h, s, chat, fmt.Sprintf(`{"chat":%d,"text":%q,"model":{"provider":"bad","model":"m","effort":"bad"}}`, chat, text), 409)
-			}
-			designRefused(t, h, s, chat, fmt.Sprintf(`{"chat":%d,"text":"초안삭제 r1","attachments":[{"name":"x","mime":"text/plain","data":"eA=="}]}`, chat), 400)
-		})
 	}
 }
