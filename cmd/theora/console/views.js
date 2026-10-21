@@ -559,13 +559,11 @@ export function eventChip(e) {
   const shown=e.kind==='stage_start'?stageName(e.label):(kindNames[e.label]||e.label);
   return `<span class="kind-chip kind-${tone}" title="${esc(e.kind)}">${esc(shown)}</span>`;
 }
-function quotaReset(at,now) {
- if(!dateAt(at)||Date.parse(at)<=now)return '<small class="quota-reset-time"><span>갱신 대기</span><span>—</span></small>';
- return `<small class="quota-reset-time">${timeTag(at,now)}</small>`;
-}
+// ponytail: reset time sits on the window's label row; one line per window plus the bar.
+const quotaReset=(at,now)=>`<small class="quota-reset-time">${!dateAt(at)||Date.parse(at)<=now?'갱신 대기':timeTag(at,now)}</small>`;
 export function quotaWindows(q,now=Date.now()) {
  if(q.kind==='api_key')return `<small>${esc(keyCredits(q))}</small>`;
- return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span><strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress>${quotaReset(w.resets_at,now)}</div>`).join('') || '<small>한도 정보 없음</small>';
+ return (q.windows||[]).map(w=>`<div class="quota-window ${quotaTone(w)}"><div class="row"><span>${esc(w.label)}</span>${quotaReset(w.resets_at,now)}<strong>${Math.round(w.used_percent)}%</strong></div><progress max="100" value="${w.used_percent}"></progress></div>`).join('') || '<small>한도 정보 없음</small>';
 }
 export function accountBadge(a) {
  const text=a.state==='active'?'사용 중':a.state==='exhausted'?(a.reason?.startsWith('credit:')?'크레딧 소진':'한도 소진'):a.state==='rejected'?'거부됨':'대기';
@@ -587,7 +585,7 @@ export function quotaCredits(value) {
 }
 export function quotaDetails(q,selected) {
  const issue=['exhausted','rejected'].includes(q.state)?accountBadge({...q,reason:quotaName(q.reason)}):'';
- return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정</a></small>':''}${q.kind==='api_key'?'':`<small class="quota-meta">플랜 ${esc(quotaName(q.plan)||'—')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)?`<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>${q.error?stale(q.observed_at,quotaName(q.error)):''}`:''}</div>`;
+ return `<div class="quota-account ${q.key===selected?'selected':''}" data-quota="${esc(q.key)}" tabindex="0" role="button" aria-pressed="${q.key===selected}"><span class="quota-head"><strong class="quota-name">${q.rank}. ${esc(quotaName(q.name,q.key)||'계정 '+q.rank)}</strong>${quotaTracked(q)?`<small class="quota-observed">관측 ${timeTag(q.observed_at)}</small>`:''}</span>${issue}${!q.connected?'<small class="warning">연결 안 됨 · <a href="/settings/accounts">계정 연결 설정</a></small>':''}${q.kind==='api_key'?'':`<small class="quota-meta">${esc(quotaName(q.plan)||'플랜 —')}${q.provider==='codex'?' · credits '+esc(quotaCredits(q.credits)):''}</small>`}${quotaWindows(q)}${quotaTracked(q)&&q.error?stale(q.observed_at,quotaName(q.error)):''}</div>`;
 }
 let source = () => [];
 export const setProviderSource = fn => { source = fn; };
@@ -595,7 +593,7 @@ export const providers = () => source();
 export const providerIDs = () => providers().map(p => p.id);
 const quotaTracked = q => !(q.provider==='claude' && q.kind==='api_key');
 export const quotaQueryable = q => q.connected && quotaTracked(q);
-const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
+export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
 export const providerName = id => providers().find(p => p.id === id)?.name || id;
 const quotaTone = w => w.used_percent>=80 || w.severity && w.severity!=='normal' ? 'warning':'';
 // quotaSkipChip marks a judged window at 100% or more (§8.5): skipped, or
@@ -700,15 +698,16 @@ export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
 }
 export function modelMenu(name,value,models,shown=[],configured=new Set(),index=0,count=1) {
- const option=(key,label)=>`<button type="button" role="option" data-pick="${esc(key)}" aria-selected="${value===key}">${value===key?icons.check:''}${label}</button>`;
+ // Every option keeps the 16 check cell at the front so labels start in one column (UI 표준 §5.10).
+ const option=(key,label)=>`<button type="button" role="option" class="menu-item" data-pick="${esc(key)}" aria-selected="${value===key}" title="${label}"><span class="menu-check" aria-hidden="true">${value===key?icons.check:''}</span><span class="menu-label">${label}</span></button>`;
  const groups=providerIDs().map(provider=>{
   const items=new Map((models[provider]||[]).map(m=>[m.id,m]));
   for(const key of [...configured,value])if(key.startsWith(provider+':') && !items.has(key.slice(provider.length+1)))items.set(key.slice(provider.length+1),{id:key.slice(provider.length+1),listed:false,context_tokens:0});
   const list=[...items.values()].sort((a,b)=>a.id.localeCompare(b.id)).filter(m=>!shown.length || shown.includes(provider+':'+m.id) || configured.has(provider+':'+m.id) || value===provider+':'+m.id);
   return list.length?`<div role="group" aria-label="${providerName(provider)}"><div class="menu-head">${providerName(provider)}</div>${list.map(m=>option(provider+':'+m.id,esc(m.id)+(m.listed?'':' (목록에 없음)'))).join('')}</div>`:'';
  }).join('');
- const move=(label,step,off)=>`<button type="button" role="option" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
- return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}</div>`+(count>1?`<div class="menu-sep" role="separator"></div><button type="button" role="option" class="menu-danger" data-move="delete">삭제</button>`:'');
+ const move=(label,step,off)=>`<button type="button" role="option" class="menu-item" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
+ return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?'<button type="button" role="option" class="menu-item menu-danger" data-move="delete">삭제</button>':''}</div>`;
 }
 export function shownModelsCard(models,shown,roles,windowEdits={},saved={},newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
