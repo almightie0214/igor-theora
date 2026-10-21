@@ -52,7 +52,7 @@ CLI는 프로젝트의 저장 상태를 읽거나 같은 store 동작으로 사�
 
 사용자 변경을 초기 commit에 섞지 않도록 `.gitignore`·`theora.gate.json`에 추적 변경 또는 새 staged 파일이 있으면 파일·설정 생성 전에 exit 2다. 추적되지 않은 기존 파일은 허용한다. `.theora/tmp`의 임시 index에 head tree(없으면 empty)를 읽고 대상 파일만 더하여 `commit-tree`로 만든다. 메시지는 `Theora project add`, identity는 `Theora <theora@local>`, 게시 명령은 `update-ref --no-deref refs/heads/<branch> <new> <old>` CAS다. 거부되면 exit 1이다. 게시 뒤 그 브랜치가 checkout돼 있으면 대상 파일의 index 항목만 `reset -q -- <files>`로 맞춘다. 다른 stage·작업 변경은 유지한다. unborn이면 `.gitignore`를 고치지 않아도 첫 commit을 만들며, 기존 head에 쓸 파일이 없으면 `commit: none`이다.
 
-설정은 기본값에 `project.path`·`branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`를 쓴다 ([§11](11-config.md)). 홈 `.theora/projects.json`에는 `projects` 배열의 path·branch·RFC3339 added_at을 temp+rename으로 기록하고 같은 path의 기존 항목은 유지한다. 읽기부터 rename까지 `projects.json.lock`(O_EXCL)을 소유한다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. `project list`에서 목록이 없으면 `추가된 프로젝트 없음`과 exit 0이다.
+설정은 기본값에 `branch`·`role_contracts = DefaultRoles`·`harness_contract = DefaultHarness`를 쓴다 ([§11](11-config.md)). 프로젝트 경로는 설정 파일에 쓰지 않으며 그 위치가 정본이다. 홈 `.theora/projects.json`에는 `projects` 배열의 path·branch·RFC3339 added_at을 temp+rename으로 기록하고 같은 path의 기존 항목은 유지한다. 읽기부터 rename까지 `projects.json.lock`(O_EXCL)을 소유한다. 목록 잠금 경합·홈 조회·쓰기 실패는 WARN만 내고 add는 성공한다. `project list`에서 목록이 없으면 `추가된 프로젝트 없음`과 exit 0이다.
 
 add 요약은 쓴 파일 `+`, 둔 파일 `· … (kept)`, `gate: 초안|없음`, `git: initialized|already a repo`, `commit: <12자>|none`, `목록: 기록됨|WARN …` 순서다. 끝에 `.theora/AGENTS.md`·`.theora/roles/<role>/agent.md`의 프로젝트 계약 안내를 출력하되 계약 파일을 복사하지 않는다. 계약 탐색 규칙은 [§7](07-agent.md)이다.
 
