@@ -11,7 +11,7 @@
 .execution-range{overflow-wrap:anywhere;margin-bottom:12px}
 .execution-range button{height:auto;min-height:28px;white-space:normal;margin:2px 4px 2px 0}
 .execution-range button:focus-visible{outline:2px solid var(--accent-ring)}
-:root{--fs-xs:11px;--fs-sm:12px;--fs-md:13px;--fs-read:14px;--fs-lg:15px;--fs-num:20px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-6:24px;--r-sm:4px;--r-md:6px;--r-lg:8px;--r-full:999px;--dur-fast:120ms ease-out;--dur-pop:160ms ease-out;--tooltip-delay:300ms;font:400 13px/20px Pretendard,system-ui,"Malgun Gothic",sans-serif}
+:root{--fs-xs:11px;--fs-sm:12px;--fs-md:13px;--fs-read:14px;--fs-lg:15px;--fs-num:20px;--sp-1:4px;--sp-2:8px;--sp-3:12px;--sp-4:16px;--sp-6:24px;--r-sm:4px;--r-md:6px;--r-lg:8px;--r-full:999px;--dur-fast:120ms ease-out;--dur-pop:160ms ease-out;--tooltip-delay:300ms;--fast-cell:20px;font:400 13px/20px Pretendard,system-ui,"Malgun Gothic",sans-serif}
 :root,[data-theme]{--mix-hover:5%;--mix-active:9%;--mix-soft:16%;--mix-status-text:30%;--bg-group:color-mix(in srgb, var(--bg-sub) 50%, var(--bg));--bg-hover:color-mix(in srgb, var(--text) var(--mix-hover), transparent);--bg-active:color-mix(in srgb, var(--text) var(--mix-active), transparent);--accent-soft:color-mix(in srgb, var(--accent) var(--mix-soft), transparent);--pending-label:var(--text);--ready-label:var(--text);--running-label:var(--text);--blocked-label:var(--text);--done-label:var(--text);--warn-label:var(--text)}
 :root,[data-theme=light]{--bg:#ffffff;--bg-sub:#f7f7f8;--line:#e6e6ea;--line-strong:#70737d;--text:#1c1c1f;--text-sub:#62636c;--muted:#6f717c;--accent:#5b5bd6;--accent-text:#4848b8;--accent-fill:#5b5bd6;--on-accent:#ffffff;color-scheme:light}
 [data-scheme=light]{--mix-status-bg:12%;--mix-status-ink:25%;--pending-bg:color-mix(in srgb, var(--pending) var(--mix-status-bg), transparent);--pending-icon:color-mix(in srgb, var(--pending), var(--text) var(--mix-status-ink));--ready-bg:color-mix(in srgb, var(--ready) var(--mix-status-bg), transparent);--ready-icon:color-mix(in srgb, var(--ready), var(--text) var(--mix-status-ink));--running-bg:color-mix(in srgb, var(--running) var(--mix-status-bg), transparent);--running-icon:color-mix(in srgb, var(--running), var(--text) var(--mix-status-ink));--blocked-bg:color-mix(in srgb, var(--blocked) var(--mix-status-bg), transparent);--blocked-icon:color-mix(in srgb, var(--blocked), var(--text) var(--mix-status-ink));--done-bg:color-mix(in srgb, var(--done) var(--mix-status-bg), transparent);--done-icon:color-mix(in srgb, var(--done), var(--text) var(--mix-status-ink));--warn-bg:color-mix(in srgb, var(--warn) var(--mix-status-bg), transparent);--warn-icon:color-mix(in srgb, var(--warn), var(--text) var(--mix-status-ink));--danger-text:color-mix(in srgb, var(--blocked), var(--text) var(--mix-status-text));--del-text:color-mix(in srgb, var(--blocked), var(--text) var(--mix-status-text));--add-text:color-mix(in srgb, var(--done), var(--text) var(--mix-status-text));--pending:#8b8d98;--ready:#3b7cf0;--running:#0e9bb0;--blocked:#e5484d;--done:#2f9e5e;--warn:#d98a0b;--shadow-pop:0 0 0 1px rgb(0 0 0/.06),0 8px 24px rgb(0 0 0/.08);--accent-ring:var(--accent);--danger:var(--blocked);--danger-bg:var(--blocked-bg);--danger-icon:var(--blocked-icon);--danger-fill:#c9343b;--log-read:var(--ready-bg);--log-edit:var(--warn-bg);--log-cmd:var(--running-bg);--log-submit:var(--done-bg);--log-flag:var(--danger-bg)}
@@ -398,9 +398,6 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .settings-nav a{padding:8px 10px;border-radius:6px}
 .settings-nav .active{color:var(--accent-text);background:var(--accent-soft);font-weight:600}
 .settings-body{padding:20px 24px;min-width:0;container-type:inline-size}
-.settings-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:20px}
-.settings-heading h2{font-size:15px;margin:0 0 6px}
-.settings-heading small{display:block}
 .role-grid{display:grid;grid-template-columns:1fr;max-width:560px;gap:0}
 .role-col{display:contents}
 .role-grid .role{margin:0;border-radius:0}
@@ -418,15 +415,18 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .role-inherited{flex:none;white-space:nowrap}
 .role-inherited:empty{display:none}
 .role-entry{position:relative}
-/* The save marker sits over this row's top-right corner without taking flow space (UI 표준 §5.7), so the row keeps a constant right gutter for it and the controls never move or overlap. */
-.model-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:36px;padding:0 64px 0 12px;border-bottom:1px solid var(--line);touch-action:none}
+/* A role row packs the fast cell, the name-only trigger, the provider text and the effort steps; no save mark sits in the row, so no right gutter (UI 표준 §5.2). */
+.model-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-height:36px;padding:0 0 0 12px;border-bottom:1px solid var(--line);touch-action:none}
 .model-pick{position:relative;flex:1;min-width:120px}
 .model-name{height:auto;width:100%;align-items:flex-start;flex-direction:column;border:0;padding:0;white-space:normal;text-align:left;background:transparent}
 .model-name strong{font-size:16px;overflow-wrap:anywhere}
-.model-name small{font-size:12px}
-.role-entry .model-name{flex-direction:row;justify-content:flex-start;align-items:baseline;gap:8px;min-width:0;white-space:nowrap}
-.role-entry .model-name strong{flex:1 1 auto;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.role-entry .model-name small{flex:0 1 auto;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.role-entry .model-name{width:auto;min-width:0;flex-direction:row;align-items:baseline;gap:8px;padding:0;white-space:nowrap}
+.role-entry .model-name strong{flex:0 1 auto;font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-provider{flex:none;min-width:0;font-size:12px;color:var(--muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* The Fast cell keeps one 20x20 slot (14 icon) in every row, taken or not, so model names start in one column (§5.2). */
+.role-entry .icon-btn.fast-toggle{width:var(--fast-cell);min-width:var(--fast-cell);height:var(--fast-cell);min-height:var(--fast-cell);padding:0;border:0;background:transparent}
+.role-entry .icon-btn.fast-toggle svg{width:14px;height:14px}
+.role-entry .icon-btn.fast-toggle[aria-hidden=true]{visibility:hidden}
 .fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
@@ -461,8 +461,8 @@ select:open option:hover,select:open option:focus{background:var(--bg-hover)}
 select:open option:checked{color:var(--accent-text);font-weight:600}
 select:open option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:auto 0;width:16px;height:16px;font-size:12px;line-height:16px;color:var(--accent-text)}
 }
-/* Press targets stay 44 high on touch: the menu rows and the base-select list read one height, and the sticky group head follows the taller search field above it. */
-@media (hover: none),(pointer: coarse){:root{--menu-item-height:44px;--menu-field-height:44px}}
+/* Press targets stay 44 high on touch: the menu rows, the base-select list and a role's fast cell read one height, and the sticky group head follows the taller search field above it. */
+@media (hover: none),(pointer: coarse){:root{--menu-item-height:44px;--menu-field-height:44px;--fast-cell:44px}}
 .shown-window input{width:96px}
 .shown-window small{font-size:11px;color:var(--muted)}
 .effort-control{display:flex;align-items:center;gap:8px;max-width:180px}
@@ -558,6 +558,8 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .model-error{color:var(--danger-text)}
 .model-error:empty{display:none}
 .save-status{position:absolute;top:4px;right:0;display:inline-flex;align-items:center;gap:4px;font-size:11px;line-height:16px;color:var(--muted);white-space:nowrap}
+/* A role has one mark in its card head: an icon slot in the flow left of the model add button (UI 표준 §5.7). */
+.role-heading .save-status{position:static;display:inline-flex;flex:none;width:20px;justify-content:center}
 .settings-section{position:relative;border:0;border-radius:0;background:none;box-shadow:none;margin:0;padding:24px 0}
 .settings-section::before{content:"";position:absolute;top:0;left:0;right:0;height:1px;background:var(--line)}
 .settings-section h2{font-size:15px;font-weight:600;margin:0}
@@ -568,6 +570,7 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .settings-section .model-error:empty,.account-actions .model-error:empty{display:none}
 .settings-section .save-status{color:var(--muted);font-size:11px}
 .save-status svg[data-icon=spinner]{animation:log-spin 1s linear infinite}
+#assistant-settings-notice svg[data-icon=spinner]{animation:log-spin 1s linear infinite}
 .settings-section .icon-btn[aria-pressed=true],.settings-section .icon-btn[aria-pressed=true]:hover,.credit-toggle[aria-pressed=true]{background:var(--accent-soft);color:var(--accent)}
 #content .save-failed :is(input,select,.model-name,.fast-toggle,[data-credits],[data-judge-enabled]){border:1px solid var(--danger)}
 .account-actions .model-error{font-size:12px;color:var(--danger-text);white-space:normal}
@@ -604,6 +607,9 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .settings-section .effort-control{max-width:none;flex-wrap:nowrap}
 .model-choice{display:flex;align-items:center;gap:8px;flex:1;min-width:min(100%,280px)}
 .settings-section .model-pick{flex:1;min-width:0}
+/* A role trigger holds only the model name, so the pick hugs it and the provider text follows as separate information; the effort label ends the row with no right gap (§5.2). */
+.role-entry .model-pick{flex:0 1 auto;min-width:0}
+.role-entry .effort-control output{min-width:0}
 .settings-section .model-line{gap:8px}
 .shown-models{max-width:1136px;margin-bottom:0}
 .shown-pick{position:relative}

@@ -38,7 +38,6 @@ await move('/settings/accounts');
 assert.equal(section(),null);assert.equal($('assistant-settings'),null);
 const originalBody=document.body;document.querySelector('.settings-nav a[href="/settings/mcp"]').click();
 await waitFor(()=>run('location.pathname')==='/settings/mcp'&&!!section());assert.equal(document.body,originalBody);
-assert.match(document.querySelector('.settings-heading').textContent,/\.theora\/config\/mcp\.json/);
 await waitFor(()=>!!preset('fetch'));
 assert.equal(section().querySelector('h2').textContent,'MCP');
 assert.deepEqual(['fetch','search','github'].map(n=>preset(n).textContent),['웹 페이지 읽기','웹 검색','GitHub']);

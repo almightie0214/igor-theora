@@ -66,13 +66,12 @@ const root=document.createElement('div');
 for(const tab of ['accounts','roles','budget','notify']){
  root.innerHTML=V.settings(settings,tab);assert.equal(root.querySelector('.settings-exit'),null);assert.doesNotMatch(root.textContent,/엔진 끄기|UI 종료/);
  assert.deepEqual(root.querySelectorAll('.settings-nav a').map(n=>[n.getAttribute('href'),n.textContent]),[['/settings/accounts','Provider 계정'],['/settings/roles','Role·모델'],['/settings/budget','병렬 수·코드 예산'],['/settings/mcp','MCP'],['/settings/chat','대화'],['/settings/notify','알림'],['/settings/theme','테마']]);
- assert.equal(root.querySelector('.settings-nav .active').getAttribute('href'),'/settings/'+tab);assert.equal(root.querySelector('.settings-heading .mono').textContent,'.theora/config/theora.json');
+ assert.equal(root.querySelector('.settings-nav .active').getAttribute('href'),'/settings/'+tab);
 }
 // Render all six roles, inherited labels and the optional-off choices.
 settings.roles_inherited={maestro:'implementer',briefer:'maestro'};
 root.innerHTML=V.settings(settings,'roles');
 assert.equal(root.querySelectorAll('[data-role]').length,6);assert.equal(root.querySelector('[data-role="babysitter"]'),null);
-assert.match(root.querySelector('.settings-heading').textContent,/다음 run부터 씁니다/);
 for(const [name,parent] of Object.entries(settings.roles_inherited))assert.equal(root.querySelector(`[data-role="${name}"] .role-inherited`).textContent,V.roleName(parent)+' 설정을 따름');
 assert.deepEqual(root.querySelectorAll('.role-col')[0].querySelectorAll('.role').slice(0,2).map(n=>n.dataset.role),['implementer','maestro']);
 assert.deepEqual(root.querySelectorAll('.role-col')[1].querySelectorAll('.role').slice(0,2).map(n=>n.dataset.role),['reviewer','briefer']);

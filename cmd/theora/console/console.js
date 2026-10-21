@@ -1413,9 +1413,11 @@ function entryCapability(entry,models=state.settings.savedModels) {
  return models?.[r.provider]?.find(m=>m.id===r.model)||{};
 }
 function entryFast(entry,c,changed=false) {
- const button=entry.querySelector('.fast-toggle'),fast=V.fastTier(c);
+ const button=entry.querySelector('.fast-toggle'),fast=V.fastTier(c),arm=!!entry.closest('.compare-arm');
  if(changed&&!fast)entry.dataset.tier='default';
- button.hidden=button.disabled=!fast;button.dataset.tier=fast?.id||'';
+ button.dataset.tier=fast?.id||'';button.disabled=!fast;
+ // A role row keeps the cell in place for a model without Fast; the compare arm hides it (UI 표준 §5.2).
+ if(arm)button.hidden=!fast;else {button.hidden=false;if(fast){button.removeAttribute('aria-hidden');button.removeAttribute('tabindex');}else{button.setAttribute('aria-hidden','true');button.setAttribute('tabindex','-1');}}
  button.setAttribute('aria-pressed',String(!!fast&&entry.dataset.tier===fast.id));
  button.title=fast?'Fast: 추가 사용량이 생길 수 있습니다.':'';
 }
@@ -1458,7 +1460,7 @@ function syncRoleCards(before=null,saved='') {
   for(const entry of card.querySelectorAll('.role-entry')) {
    const r=selectedModel(entry);
    entry.querySelector('.model-name strong').textContent=r.model||'모델 선택';
-   entry.querySelector('.model-name small').textContent=r.provider;
+   entry.querySelector('.model-provider').textContent=r.provider;
   }
  }
  roleBadges();
@@ -2179,14 +2181,18 @@ function saveMark(kind,phase,error='') {
 function paintSaveMarks() {
  for(const node of document.querySelectorAll('[data-save]')) {
   const kind=node.dataset.save, mark=state.saveMarks.get(kind);if(!mark)continue;
-  if(mark.rows&&!mark.rows.has(Number(node.dataset.index))){node.innerHTML='';node.setAttribute('aria-label','');node.title='';continue;}
-  const {phase,error}=mark, box=node.closest(kind.startsWith('role:')?'.role-entry':'.settings-section,.account-actions');
-  const saving=phase==='pending'||phase==='saving',label=saving?'저장 중':phase==='saved'?'저장됨':'';
-  node.innerHTML=saving?V.icons.spinner:phase==='saved'?V.icons.check+'저장됨':'';
+  const {phase,error}=mark, saving=phase==='pending'||phase==='saving';
+  // Only saving shows a mark; a saved setting clears it and no '저장됨' is written (UI 표준 §5.7).
+  node.innerHTML=saving?V.icons.spinner:'';
+  const label=saving?'저장 중':'';
   node.setAttribute('aria-label',label);node.title=label;
-  box?.classList.toggle('save-failed',phase==='error');
-  const message=box?.querySelector('.model-error');
-  if(message)message.innerHTML=V.esc(error)+(error?V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`):'');
+  // A role has one mark in its head; a failure stays on the rows that save carried (§18.9).
+  const boxes=kind.startsWith('role:')?[...(node.closest('.role')?.querySelectorAll('.role-entry')||[])].filter(entry=>!mark.rows||mark.rows.has(Number(entry.dataset.index))):[node.closest('.settings-section,.account-actions')];
+  for(const box of boxes){
+   box?.classList.toggle('save-failed',phase==='error');
+   const message=box?.querySelector('.model-error');
+   if(message)message.innerHTML=V.esc(error)+(error?V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`):'');
+  }
  }
 }
 function settingsError(kind,message) {
@@ -2403,7 +2409,7 @@ async function assistantSettingsAction(action,button) {
  }
  if(action==='assistant-folder-delete'){button.closest('.assistant-folder').remove();return;}
  state.writeBusy=true;button.disabled=true;
- $('assistant-settings-error').textContent='';$('assistant-settings-notice').textContent='저장 중…';
+ $('assistant-settings-error').textContent='';$('assistant-settings-notice').innerHTML=V.icons.spinner;$('assistant-settings-notice').setAttribute('aria-label','저장 중');$('assistant-settings-notice').title='저장 중';
  try {
   const ruleAction=action.startsWith('assistant-rule-'),avatarAction=action==='assistant-avatar-delete';
   let body;
@@ -2422,9 +2428,9 @@ async function assistantSettingsAction(action,button) {
   if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
   else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
-  $('assistant-settings-notice').textContent='저장됨 · 이름·경계·규칙은 다음 턴부터, 기본 범위는 새 대화부터 적용됩니다.';
+  $('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';
   $('assistant-settings-error').textContent=(result.warnings||[]).map(w=>`${w.folder} (${w.operation}): ${w.error}`).join('\n');
- }catch(error){if($('assistant-settings-error')){$('assistant-settings-notice').textContent='';$('assistant-settings-error').textContent=error.message;}}
+ }catch(error){if($('assistant-settings-error')){$('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';$('assistant-settings-error').textContent=error.message;}}
  finally{state.writeBusy=false;button.disabled=action==='assistant-avatar-delete'&&!state.settings.assistant?.avatar;}
 }
 async function mcpAction(action,button) {
