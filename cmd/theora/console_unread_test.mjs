@@ -60,7 +60,7 @@ const settings={roles:{reviewer:[{provider:'codex',model:'fixture'}]},models:{}}
 
 // One page load: the entry base read plus the shell's visibilitychange listener.
 async function page(hidden) {
- apiOverrides.set('/api/design',{chats:[chat(7),chat(8,{unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram'}),chat(11,{pending:true,unread_answers:2,unread_errors:1})]});
+ apiOverrides.set('/api/design',{chats:[chat(7,{unread_answers:1,unread_errors:1}),chat(8,{unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram'}),chat(11,{pending:true,unread_answers:2,unread_errors:1})]});
  apiOverrides.set('/api/design/7',detail(7,unread()));
  apiOverrides.set('/api/design/9',detail(9,[]));
  apiOverrides.set('/api/settings',settings);
