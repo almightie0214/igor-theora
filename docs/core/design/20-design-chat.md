@@ -111,9 +111,11 @@ review는 자기 `source_turn_id`가 가리키는 일반·revise 턴의 review·
 reviewer 역할·계약으로 같은 대화 job에서 worktree를 만들지 않고 `design_review` run을 실행한다. 읽기 도구의 상대 경로 기준은 프로젝트 checkout으로 명시하여 엔진 프로세스의 현재 디렉터리와 무관하게 같은 프로젝트를 읽는다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 저장된 답 글만 싣고 질문 제목 접두를 붙이지 않는다. 답 글 자체가 질문마다 `<제목>: <답>` 줄을 담기 때문이다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 같은 초안 id의 직전 changes_requested findings만 PriorFindings로 전달한다. 다른 초안이 같은 revision 번호여도 리뷰를 막거나 지적을 섞지 않는다. 결과에는 초안 id와 revision을 기록한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
 
 - changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 다른 일반 턴과 같이 새 packet으로 시작한다. `# Review findings` 다음 줄에 `반영한 판본은 draft_action <행동>으로 다시 제안한다.`를 넣어 출처의 review·register 행동을 수정 뒤에도 유지한다.
-- PASS: `review` 출처는 `AnswerDesignTurn`으로 PASS 답과 `r<n>은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다.` 안내를 기록하고 멈춘다. Goal을 쓰거나 초안의 Goal 연결을 바꾸지 않는다. `register` 출처만 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
+- PASS: 답은 `설계 리뷰 r<n>: PASS. <요약>` 뒤에 빈 줄과 지적 대응표를 붙인다. `review` 출처는 `AnswerDesignTurn`으로 PASS 답과 `r<n>은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다.` 안내를 기록하고 멈춘다. Goal을 쓰거나 초안의 Goal 연결을 바꾸지 않는다. `register` 출처만 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
 - interrupted: 결과 없는 review를 남겨 재시작 뒤 처리한다.
 - 한도 초과: `리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.`로 실패한다. 그 밖의 reviewer 실패는 `리뷰어가 답하지 못했습니다 (<failure>).`다.
+
+PASS 대응표는 모델을 부르지 않고 같은 대화·초안 id의 저장된 review run 결과를 턴 순서대로 모아 만든다. 재사용 결과(`reused`)는 리뷰 라운드가 아니다. 직전 PASS 다음부터 이번 PASS까지의 모든 지적을 `지적 | 심각도 | 내용 | 대응 | 원인` 열로 보이며 지적은 `r<판본>-<번호>`, 내용은 summary다. 대응은 다음 라운드에서 해당 번호를 판정한 prior.reason이고, prior가 없으면 `다음 리뷰가 판정하지 않음`이다. 원인은 resolved prior의 fix가 cause면 `원인 해결`, symptom이면 `좁게 해소`, 옛 기록에 fix가 없으면 추정하지 않고 `해결 (원인 판정 없음)`이다. unresolved는 다음 라운드의 reraises를 찾아 `미해결 (r<판본>-<번호> 재지적)`으로 잇고 PASS 라운드의 minor는 `미해결 (PASS minor)`다. 셀의 파이프·줄바꿈은 escape한다. 지적이 없으면 표 대신 `지적 없이 PASS`다. 정상 종료·등록·재시작 모두 같은 답 생성 경로를 쓴다. 이 표는 모델 리뷰 내용을 정리한 결과이므로 answer에 두고 등록 준비·성공·실패 안내는 notice로 분리한다.
 
 리뷰↔수정 반복 횟수에는 별도 상한이 없다. review 요청의 PASS, register 요청의 등록 완료, 사용자의 새 입력·대화 삭제, 정지, 수정 없는 같은 revision 재요청, 실행 실패·예산 한도 등의 경계에서 자동 진행을 끝내거나 멈춘다. 같은 지적을 새 리뷰처럼 반복하지 않는다.
 
@@ -121,7 +123,7 @@ register 출처의 PASS 뒤 `BeginDesignReviewRegistration`은 다른 입력 수
 
 Goal transaction 뒤 엔진은 Deps.RegisterGoal을 취소와 독립된 5분 context로 한 번 부른다. 이 callback은 저장된 Goal의 issue가 없으면 생성하고 있으면 현재 본문·checklist만 편집하며 Goal을 쓰지 않는다. 실패나 경고는 Goal을 되돌리지 않고 notice에 사유와 `theora goal issue <goal>` 재동기화 안내를 남긴다. 이 명령도 issue가 있으면 현재 등록본으로 편집한다. CLI goal add의 issue 생성 순서·재시도 정책은 그대로다. callback이 없는 엔진도 로컬 Goal 등록은 완료한다.
 
-FinishDesignReviewRegistration은 답·notice와 terminal delivery만 저장하고 등록 중 들어온 다른 입력을 실패시키지 않는다. 답은 `설계 리뷰 r<n>: PASS. <요약>`이며 성공 안내에는 Goal 링크가 있다. 정지가 Goal 커밋 뒤 들어와도 결과를 숨기지 않는다. 대화는 계속 입력을 받고 다른 초안도 독립적으로 등록할 수 있다.
+FinishDesignReviewRegistration은 답·notice와 terminal delivery만 저장하고 등록 중 들어온 다른 입력을 실패시키지 않는다. 답은 PASS 요약과 지적 대응표이며 성공 안내에는 Goal 링크가 있다. 정지가 Goal 커밋 뒤 들어와도 결과를 숨기지 않는다. 대화는 계속 입력을 받고 다른 초안도 독립적으로 등록할 수 있다.
 
 재시작 시 이미 PASS인 미완료 review를 다시 리뷰하거나 자동 등록하지 않는다. 출처 행동이 review면 PASS 답과 등록 준비 안내로 끝내며 등록 확인·등록 실패 안내는 하지 않는다. register 출처만 해당 초안의 registered_run이 그 PASS run id와 같으면 Goal 등록 성공을 확인하고, 다르면 등록하지 않은 것으로 보고 다시 요청하도록 notice에 기록한다. PASS 저장 뒤 Goal 쓰기 전에 끊긴 경우와 Goal transaction 뒤 끊긴 경우를 구별하며, 내용이 같은 다른 Goal을 성공으로 간주하지 않는다. PASS 답은 정상 review 종료·등록 경로·재시작 경로가 `designPassAnswer` 하나로 만든다.
 
