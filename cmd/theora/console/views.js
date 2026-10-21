@@ -700,15 +700,16 @@ export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
 }
 export function modelMenu(name,value,models,shown=[],configured=new Set(),index=0,count=1) {
- const option=(key,label)=>`<button type="button" role="option" data-pick="${esc(key)}" aria-selected="${value===key}">${value===key?icons.check:''}${label}</button>`;
+ // Every option keeps the 16 check cell at the front so labels start in one column (UI 표준 §5.10).
+ const option=(key,label)=>`<button type="button" role="option" class="menu-item" data-pick="${esc(key)}" aria-selected="${value===key}" title="${label}"><span class="menu-check" aria-hidden="true">${value===key?icons.check:''}</span><span class="menu-label">${label}</span></button>`;
  const groups=providerIDs().map(provider=>{
   const items=new Map((models[provider]||[]).map(m=>[m.id,m]));
   for(const key of [...configured,value])if(key.startsWith(provider+':') && !items.has(key.slice(provider.length+1)))items.set(key.slice(provider.length+1),{id:key.slice(provider.length+1),listed:false,context_tokens:0});
   const list=[...items.values()].sort((a,b)=>a.id.localeCompare(b.id)).filter(m=>!shown.length || shown.includes(provider+':'+m.id) || configured.has(provider+':'+m.id) || value===provider+':'+m.id);
   return list.length?`<div role="group" aria-label="${providerName(provider)}"><div class="menu-head">${providerName(provider)}</div>${list.map(m=>option(provider+':'+m.id,esc(m.id)+(m.listed?'':' (목록에 없음)'))).join('')}</div>`:'';
  }).join('');
- const move=(label,step,off)=>`<button type="button" role="option" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
- return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}</div>`+(count>1?`<div class="menu-sep" role="separator"></div><button type="button" role="option" class="menu-danger" data-move="delete">삭제</button>`:'');
+ const move=(label,step,off)=>`<button type="button" role="option" class="menu-item" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
+ return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}${count>1?'<button type="button" role="option" class="menu-item menu-danger" data-move="delete">삭제</button>':''}</div>`;
 }
 export function shownModelsCard(models,shown,roles,windowEdits={},saved={},newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
