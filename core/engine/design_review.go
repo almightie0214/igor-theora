@@ -47,9 +47,12 @@ func (e *Engine) runDesignReview(ctx context.Context, a *attemptState, turn stor
 	}
 	if proposal.Action == "register" {
 		value, err := e.reuseDesignReview(ctx, chat)
-		if err != nil || value != nil {
-			a.result = value
+		if err != nil {
 			return store.DesignTurnMeta{}, err
+		}
+		if value != nil {
+			a.result = value
+			return store.DesignTurnMeta{}, nil
 		}
 	}
 	prior, err := e.designReviewPrior(ctx, turns, turn.ID, proposal.Goal)

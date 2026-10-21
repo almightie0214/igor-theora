@@ -240,6 +240,45 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 	checkReviewDelivery(t, f, turn)
 }
 
+func caseDesignRegisterReadFailure(t *testing.T) {
+	t.Parallel()
+	f := newDesignFixture(t, nil)
+	chat, passRun := passedDraft(t, f)
+	turn := queueDraftRegister(t, f, chat, 1)
+	// Corrupt the saved PASS after admission so the reuse readiness query fails,
+	// rather than the earlier proposal validation or draft read.
+	db, err := sql.Open("sqlite", filepath.Join(f.dir, ".theora", "data", "core.sqlite3"))
+	designOK(t, err)
+	var saved string
+	designOK(t, db.QueryRowContext(f.ctx, `SELECT result FROM runs WHERE id=?`, passRun).Scan(&saved))
+	defer func() {
+		_, err := db.ExecContext(f.waitCtx, `UPDATE runs SET result=? WHERE id=?`, saved, passRun)
+		designOK(t, err)
+		designOK(t, db.Close())
+	}()
+	_, err = db.ExecContext(f.ctx, `UPDATE runs SET result='not json' WHERE id=?`, passRun)
+	designOK(t, err)
+	if _, err := f.db.DesignReady(f.ctx); err == nil {
+		t.Fatal("readiness query did not fail")
+	}
+	designOK(t, f.e.startDesigner(f.ctx))
+	finishDesigner(t, f)
+	row := readDesignTurn(t, f, turn)
+	run, err := f.db.LastRun(f.ctx, designRef(), "design_review")
+	designOK(t, err)
+	if row.Error != "리뷰어가 답하지 못했습니다 (internal_error)." || row.Answer != "" || run.Status != "failed" || run.Failure != graph.InternalError {
+		t.Fatal("read failure did not close the review", row, run)
+	}
+	if f.provider.count("/reviewer") != 1 {
+		t.Fatal("read failure called the reviewer")
+	}
+	checkDesignReviewUnregistered(t, f, chat)
+	pending, err := f.db.PendingDesignTurn(f.ctx)
+	if err != nil || pending != nil {
+		t.Fatal("failed review remained executable", pending, err)
+	}
+}
+
 func TestDraftReviewHistory(t *testing.T) {
 	f := newDesignFixture(t, nil)
 	card := draftGoal("a")
