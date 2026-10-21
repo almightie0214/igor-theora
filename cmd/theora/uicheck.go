@@ -30,26 +30,46 @@ func uicheckWidths() [][2]int { return [][2]int{{1440, 900}, {1280, 800}} }
 
 // uicheckQuestion is one Jev noul question about a rendered console screen.
 // Screens names the screen kinds whose defects it can see; empty means all.
+// Variant is the stylesheet that injects this defect in calibration, and it
+// lives in the same row as Screens because judging and calibration read one
+// list: a screen whose layout the variant cannot change must not be listed,
+// or its clean capture would become a positive sample (§14.2 rule 3).
 type uicheckQuestion struct {
 	ID, Instructions, True, False string
 	Screens                       []string
 	Enabled                       bool
 	Threshold                     float64
+	Variant                       string
 }
 
 // uicheckQuestions is the production question table. A question decides the
 // verdict only once calibration separates its defect, so each row records the
 // measured result of `--calibrate` (§14.2).
+//
+// Screens and Variant are one decision in two halves: the variant has to inject
+// the defect on every screen the row lists, because calibration takes that
+// screen's variant capture as a positive and its clean capture as a negative. A
+// variant acting only where a screen hides or never renders the element would
+// leave that screen's clean capture among the positives (rule 3).
 func uicheckQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
-		{ID: "clipped", Instructions: "Is any text cut off in the middle of a word or hidden without an ellipsis?", True: "Some text stops mid-word or is hidden with no ellipsis.", False: "Every text either fits or ends with an ellipsis.", Enabled: false, Threshold: 0.5},
-		{ID: "overlap", Instructions: "Does any element overlap or sit on top of another element?", True: "Elements overlap each other.", False: "No element covers another element.", Enabled: false, Threshold: 0.5},
-		{ID: "rows_uneven", Instructions: "Do the rows of a list have uneven height or vertically misaligned content?", True: "Row heights or the alignment inside rows differ from row to row.", False: "Every row has the same height and content alignment.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5},
-		{ID: "status_no_label", Instructions: "Is any state shown only as a colored dot, without a text label?", True: "A colored dot carries a state with no text label.", False: "Every state has a text label next to any dot.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5},
-		{ID: "side_stripe", Instructions: "Does a row, toast or notice have a colored stripe along its left or top edge?", True: "A colored stripe runs along one edge of a row, toast or notice.", False: "No row, toast or notice carries an edge stripe.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5},
-		{ID: "emoji_icon", Instructions: "Is an emoji or symbol character used where an interface icon belongs?", True: "An emoji or symbol character stands in for an icon.", False: "All icons are drawn as plain interface icons.", Enabled: false, Threshold: 0.5},
-		{ID: "header_two_lines", Instructions: "Does the top header wrap onto two lines?", True: "The header wraps onto a second line.", False: "The header stays on one line.", Enabled: false, Threshold: 0.5},
-		{ID: "selected_row_unclear", Instructions: "Does the selected row look the same as the other rows?", True: "The selected row cannot be told apart from the others.", False: "The selected row is clearly distinct.", Screens: []string{"task"}, Enabled: false, Threshold: 0.5},
+		// The header title is one clipped line on every screen, and the list cells
+		// truncate without an ellipsis once the columns narrow.
+		{ID: "clipped", Instructions: "Is any text cut off in the middle of a word or hidden without an ellipsis?", True: "Some text stops mid-word or is hidden with no ellipsis.", False: "Every text either fits or ends with an ellipsis.", Enabled: false, Threshold: 0.5, Variant: "#title{max-width:24px!important;text-overflow:clip!important}.task-table td,.task-table td button{text-overflow:clip!important}.task-table td{max-width:64px!important}"},
+		// The header is shared, so pulling its right block over the left one puts
+		// elements on top of each other on every screen.
+		{ID: "overlap", Instructions: "Does any element overlap or sit on top of another element?", True: "Elements overlap each other.", False: "No element covers another element.", Enabled: false, Threshold: 0.5, Variant: "#toolbar-right{margin-left:-140px!important}"},
+		{ID: "rows_uneven", Instructions: "Do the rows of a list have uneven height or vertically misaligned content?", True: "Row heights or the alignment inside rows differ from row to row.", False: "Every row has the same height and content alignment.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: ".task-table tr,.task-table td{height:20px!important;min-height:0!important;padding-top:0!important;padding-bottom:0!important}"},
+		// The board row badge and the detail panel's state tag are the two places a
+		// state appears, so on both screens the label text loses its size.
+		{ID: "status_no_label", Instructions: "Is any state shown only as a colored dot, without a text label?", True: "A colored dot carries a state with no text label.", False: "Every state has a text label next to any dot.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: ".status-tag,.task-table .badge{font-size:0!important}"},
+		{ID: "side_stripe", Instructions: "Does a row, toast or notice have a colored stripe along its left or top edge?", True: "A colored stripe runs along one edge of a row, toast or notice.", False: "No row, toast or notice carries an edge stripe.", Screens: []string{"tasks", "task"}, Enabled: false, Threshold: 0.5, Variant: "tr[data-task]{border-left:3px solid var(--blocked)!important}"},
+		// The sidebar's and the toolbar's icons render on all four screens.
+		{ID: "emoji_icon", Instructions: "Is an emoji or symbol character used where an interface icon belongs?", True: "An emoji or symbol character stands in for an icon.", False: "All icons are drawn as plain interface icons.", Enabled: false, Threshold: 0.5, Variant: ".icon svg{display:none!important}.icon::before{content:'\U0001F642'!important}"},
+		// The header is shared, so wrapping it and capping its width pushes its
+		// right block below the left one on every screen.
+		{ID: "header_two_lines", Instructions: "Does the top header wrap onto two lines?", True: "The header wraps onto a second line.", False: "The header stays on one line.", Enabled: false, Threshold: 0.5, Variant: "#filters{flex-wrap:wrap!important;max-width:360px!important}"},
+		{ID: "selected_row_unclear", Instructions: "Does the selected row look the same as the other rows?", True: "The selected row cannot be told apart from the others.", False: "The selected row is clearly distinct.", Screens: []string{"task"}, Enabled: false, Threshold: 0.5, Variant: "tr.selected,tr[data-task].selected{background:transparent!important;outline:0!important}"},
 	}
 }
 
@@ -356,22 +376,6 @@ func uicheckStyle(base http.Handler, css string) http.Handler {
 	})
 }
 
-// uicheckVariant is the CSS one calibration capture injects for a question.
-type uicheckVariant struct{ question, css string }
-
-func uicheckVariants() []uicheckVariant {
-	return []uicheckVariant{
-		{"clipped", ".task-table td,.task-table td button{text-overflow:clip!important}.task-table td{max-width:64px!important}"},
-		{"overlap", "#page-detail,#detail{margin-left:-40px!important}"},
-		{"rows_uneven", ".task-table tr,.task-table td{height:20px!important;min-height:0!important;padding-top:0!important;padding-bottom:0!important}"},
-		{"status_no_label", ".status-tag{font-size:0!important}.status-tag::after{content:''!important}"},
-		{"side_stripe", "tr[data-task]{border-left:3px solid var(--blocked)!important}"},
-		{"emoji_icon", ".icon::before{content:'🙂'!important}"},
-		{"header_two_lines", "#filters{flex-wrap:wrap!important;max-width:360px!important}"},
-		{"selected_row_unclear", "tr.selected,tr[data-task].selected{background:transparent!important;outline:0!important}"},
-	}
-}
-
 // uicheckSamples holds one question's calibration answers: its own defect
 // captures and the clean captures of the screens it applies to (rule 3).
 type uicheckSamples struct{ positives, negatives []float64 }
@@ -386,12 +390,10 @@ type uicheckPlan struct {
 }
 
 // calibratePlans lists every calibration capture: each width's clean screens
-// and, for each question, its defect on each screen that can show it.
+// and, for each question, its own defect on each screen it applies to. Both
+// come from the one question row, so a variant can only ever be a positive on a
+// screen the question is also judged on (rule 3).
 func (u uicheck) calibratePlans(fixture uicheckFixture, captures string) []uicheckPlan {
-	css := map[string]string{}
-	for _, variant := range uicheckVariants() {
-		css[variant.question] = variant.css
-	}
 	plans := []uicheckPlan{}
 	add := func(plan uicheckPlan) {
 		plan.png = filepath.Join(captures, fmt.Sprintf("%s%d.png", plan.question, len(plans)+1))
@@ -402,12 +404,12 @@ func (u uicheck) calibratePlans(fixture uicheckFixture, captures string) []uiche
 			add(uicheckPlan{screen: screen, size: size})
 		}
 		for _, q := range u.questions {
-			if _, injected := css[q.ID]; !injected {
+			if q.Variant == "" {
 				continue
 			}
 			for _, screen := range uicheckScreens(fixture) {
 				if uicheckApplies(q, screen.kind) {
-					add(uicheckPlan{question: q.ID, css: css[q.ID], screen: screen, size: size})
+					add(uicheckPlan{question: q.ID, css: q.Variant, screen: screen, size: size})
 				}
 			}
 		}
