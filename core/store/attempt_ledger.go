@@ -140,7 +140,7 @@ func readAttemptTasks(ctx context.Context, tx *sql.Tx) (map[attemptTaskKey]attem
 }
 
 func readAttemptRows(ctx context.Context, tx *sql.Tx, tasks map[attemptTaskKey]attemptTask, until time.Time) ([]AttemptRow, error) {
-	rows, err := tx.QueryContext(ctx, attributedRunsSQL+"SELECT "+runColumns+" FROM attributed_runs WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,task_id,attempt,id")
+	rows, err := tx.QueryContext(ctx, attributedRunsSQL("r.*")+"SELECT "+runColumns+" FROM attributed_runs WHERE goal_id NOT IN "+reservedGoals+" ORDER BY goal_id,task_id,attempt,id")
 	if err != nil {
 		return nil, fmt.Errorf("query attempt runs: %w", err)
 	}

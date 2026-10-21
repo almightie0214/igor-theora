@@ -214,16 +214,22 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 }
 
 // Attribute lane tokens to the parent's keys before filtering reserved Goals.
-const attributedRunsSQL = `WITH attributed_runs AS (
-	SELECT COALESCE(p.goal_id,r.goal_id) AS goal_id, COALESCE(p.task_id,r.task_id) AS task_id, r.*
+// SQLite materializes the CTE, so callers name only the run columns they read.
+func attributedRunsSQL(columns string) string {
+	return `WITH attributed_runs AS (
+	SELECT COALESCE(p.goal_id,r.goal_id) AS goal_id, COALESCE(p.task_id,r.task_id) AS task_id, ` + columns + `
 	FROM runs r LEFT JOIN runs p ON p.id=r.parent_run
 ) `
+}
+
+// usageRunsSQL omits run text such as result, which Usage rescans per Goal or Task.
+var usageRunsSQL = attributedRunsSQL("r.id,r.parent_run,r.status,r.input_tokens,r.cached_input_tokens,r.output_tokens")
 
 // Usage totals tokens including lanes, but counts only parent runs. An empty
 // goal selects goals, omitting idle reserved Goals; otherwise it
 // selects tasks in that goal, including zeros.
 func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
-	query := attributedRunsSQL + `SELECT g.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
+	query := usageRunsSQL + `SELECT g.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
 		COALESCE(SUM(r.id IS NOT NULL AND r.parent_run IS NULL AND r.status='failed'),0),
 		COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
 		FROM goals g LEFT JOIN attributed_runs r ON r.goal_id=g.id GROUP BY g.id HAVING g.id NOT IN ` + reservedGoals + ` OR COUNT(r.id)>0 ORDER BY g.id`
@@ -236,7 +242,7 @@ func (s *Store) Usage(ctx context.Context, goal string) ([]UsageRow, error) {
 		if !exists {
 			return nil, fmt.Errorf("goal %q not found", goal)
 		}
-		query = attributedRunsSQL + `SELECT t.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
+		query = usageRunsSQL + `SELECT t.id,COUNT(CASE WHEN r.parent_run IS NULL THEN r.id END),
 			COALESCE(SUM(r.id IS NOT NULL AND r.parent_run IS NULL AND r.status='failed'),0),
 			COALESCE(SUM(r.input_tokens),0),COALESCE(SUM(r.cached_input_tokens),0),COALESCE(SUM(r.output_tokens),0)
 			FROM tasks t LEFT JOIN attributed_runs r ON r.goal_id=t.goal_id AND r.task_id=t.id
