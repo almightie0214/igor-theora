@@ -268,7 +268,7 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/api/usage?by=goal\|stage\|model` | 해당 사용량 rows·total과 Jev 자료. |
 | `/api/compare`, `/api/compare/report/<id>`, `/api/compare/candidates` | 비교 목록·보고서·후보. 후보는 q·page로 검색하며 50개씩 제공한다. |
 | `/status[/<goal>]`, `/log/<goal>/<task>`, `/usage[/<by>]` | CLI와 같은 텍스트 출력. log는 project 출처를 지원한다. `/usage`는 HTML Accept일 때 사용량 화면이다. |
-| `/api/design`, `/api/design/*` | 모든 종류의 대화 목록·턴·stream·첨부. 상세는 chat의 mode·folders·checkpoint 유무, drafts(id·title·revision·goal_id·body), turns의 asks·blocked·undo를 포함한다. `/api/assistant`는 404다. 나머지 필드·검증은 §20. |
+| `/api/design`, `/api/design/*` | 모든 종류의 대화 목록·턴·stream·첨부. 상세는 chat의 mode·folders·checkpoint 유무, drafts(id·title·revision·goal_id·body), turns의 asks·blocked·undo를 포함한다. 목록은 대화별 `unread_answers`·`unread_errors`, 턴은 `unread`를 싣는다. `/api/assistant`는 404다. 나머지 필드·검증은 §20. |
 
 현재 출처의 engine은 프로세스 상태·revision·binary_revision·ui_revision·ui_page·ui_style·재시작·stop_reason·stopped_at·rebuild를 포함한다. 내부 `touch_waits`는 Task의 `waits`로 변환하고 JSON에서 제거한다. Task에는 seq·goal_seq·상태·단계·시도·회차·직접 의존·links·waits·depth를 싣는다. 실행 제어는 `supported,contract,available,auto_start,generation`, 계약 1 Task execution은 `selected,active,paused,stopping,state,active_run_id,goal_review_run_id,generation,command_generation,first_request_order`를 구분한다. inbox의 seq·task_title·run·limit_seq·key 등 사건 필드는 §19가 정한다.
 
@@ -297,6 +297,6 @@ UI는 한도 직접 조회나 토큰 refresh를 하지 않는다. 설정 Role·�
 | `/retro/run` | `{}`. 설정된 회고 역할을 지금 한 번 요청(§12). |
 | `/inbox/dismiss`, `/telegram/token`, `/telegram/bind`, `/telegram/test`, `/telegram/unbind` | 받은편지함 숨김·Telegram 설정/검사. 입력·응답은 §19. |
 | `/design/delete`, `/design/scope`, `/design/compact`, `/design/reset` | {chat} (scope는 mode·folders 추가). 실행 중 삭제 409, 없는 대화 404, 범위 검증 실패 400. 압축 job 요청·문맥 초기화는 §20의 checkpoint 규칙을 따른다. |
-| `/design/model`, `/design/send`, `/design/register`, `/design/stop`, `/design/queue/edit`, `/design/queue/cancel`, `/design/queue/now`, `/design/choice/answer` | 방 모델 즉시 저장·설계 전송·등록·중단·예약 편집/취소/즉시 전달·선택 답변. 입력·응답은 §20. |
+| `/design/model`, `/design/send`, `/design/register`, `/design/stop`, `/design/read`, `/design/queue/edit`, `/design/queue/cancel`, `/design/queue/now`, `/design/choice/answer` | 방 모델 즉시 저장·설계 전송·등록·중단·읽음 표시·예약 편집/취소/즉시 전달·선택 답변. 입력·응답은 §20. |
 
 `/execution` 외 모든 쓰기는 외부 project를 지정하면 403이다. 현재 프로젝트를 명시해도 다른 query는 거부한다. form과 JSON 두 경계에 같은 출처 검사를 적용하여 읽기 전용 상세에서 요청을 직접 만들어도 운영 대상을 바꾸지 못하게 한다.

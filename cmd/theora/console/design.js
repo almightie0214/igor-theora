@@ -30,13 +30,15 @@ function composer() {
 <div id="design-model-menu" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
-function chatBadge(c) {
+function chatBadge(c,open) {
  const tone=c.pending?'running':c.error?'blocked':'pending';
  const label=c.pending?'답하는 중':c.error?'오류':'';
- return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'');
+ // The open chat shows no count badge: its detail read marks the turns read.
+ const counts=c.id===open?'':(c.unread_answers>0?`<span class="badge open">${V.esc('새 답 '+c.unread_answers)}</span>`:'')+(c.unread_errors>0?`<span class="badge blocked">${V.esc('새 오류 '+c.unread_errors)}</span>`:'');
+ return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'')+counts;
 }
 function chatList(chats,id) {
- return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
+ return `<button id="design-new" class="small-label">새 대화</button>`+(chats.length?chats.map(c=>`<a class="design-chat ${c.id===id?'active':''}" href="/design/${c.id}"><strong data-user>${V.esc(chatTitle(c))}</strong><small>${V.timeTag(c.updated_at)}</small>${chatBadge(c,id)}</a>`).join(''):V.empty('아직 대화가 없습니다. 새 대화로 설계를 시작하세요.'));
 }
 function turnRequest(t,clock) {
  if(t.kind==='review'||t.kind==='revise') {
@@ -375,6 +377,22 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(current.body,null,2)).catch(fail);
+  markRead(id,valid);
+ }
+ // Reading is stored only for turns this draw showed in a visible tab of the
+ // current chat. A draw also happens in a hidden tab and for a chat the person
+ // already left, so both are checked here and not by skipping the draw.
+ const readMarks=new Set();
+ function markRead(id,valid) {
+  const chat=data?.chat;
+  if(!chat||chat.id!==id||chatID!==id||document.hidden||!valid())return;
+  const turns=(data.turns||[]).filter(t=>t.unread===true).map(t=>t.id);
+  if(!turns.length)return;
+  const key=id+':'+turns.join(',');
+  if(readMarks.has(key))return;
+  readMarks.add(key);
+  // A failed request leaves the badges as its only sign, and the next draw asks again.
+  post('/design/read',{chat:id,turns}).catch(()=>{}).finally(()=>readMarks.delete(key));
  }
  function bindChatMenu(root) {
   const menu=$('design-chat-menu'),opener=$('design-menu-button');if(!menu)return;
