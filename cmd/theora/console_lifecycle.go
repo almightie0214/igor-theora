@@ -110,7 +110,7 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	lock, err := lockExecutionControl(ctx, c.project)
+	release, err := lockExecutionControl(ctx, c.project)
 	if err != nil {
 		code = 500
 		if errors.Is(err, context.DeadlineExceeded) {
@@ -119,7 +119,7 @@ func (c *consoleControl) runControl(ctx context.Context, data []byte, s *store.S
 		return nil, code, err
 	}
 	defer func() {
-		if failure := closeExecutionControl(lock); failure != nil {
+		if failure := release(); failure != nil {
 			code, err = 500, errors.Join(err, failure)
 		}
 	}()

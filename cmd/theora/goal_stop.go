@@ -55,12 +55,12 @@ func (c *consoleControl) goalStop(ctx context.Context, data []byte, s *store.Sto
 		return nil, 400, errors.New("expected goal and action stop|start")
 	}
 	// Serialize the contract check and old adapter effects with cold activation.
-	lock, err := lockExecutionControl(ctx, c.project)
+	release, err := lockExecutionControl(ctx, c.project)
 	if err != nil {
 		return nil, 500, err
 	}
 	defer func() {
-		if failure := closeExecutionControl(lock); failure != nil {
+		if failure := release(); failure != nil {
 			code, err = 500, errors.Join(err, failure)
 		}
 	}()
