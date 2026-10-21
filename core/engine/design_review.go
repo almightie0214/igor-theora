@@ -403,7 +403,7 @@ func (e *Engine) designPassAnswer(ctx context.Context, turn store.DesignTurn, va
 
 func designReviewTable(rounds []designReviewResult) string {
 	var out strings.Builder
-	cell := strings.NewReplacer("|", "\\|", "\r\n", "<br>", "\n", "<br>", "\r", "<br>")
+	cell := strings.NewReplacer("|", "\\|", "\r\n", " ", "\n", " ", "\r", " ")
 	for i, round := range rounds {
 		for n, finding := range round.Review.Findings {
 			if out.Len() == 0 {

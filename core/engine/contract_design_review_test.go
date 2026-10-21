@@ -436,7 +436,7 @@ func caseDesignReviewTable(t *testing.T) {
 			}
 			row := readDesignTurn(t, f, turn)
 			requireText(t, row.Answer, "설계 리뷰 r4: PASS. 검토 완료\n\n| 지적 | 심각도 | 내용 | 대응 | 원인 |",
-				"| r2-1 | blocking | 방식\\|가정<br>수정 | 방식\\|변경<br>완료 | 원인 해결 |",
+				"| r2-1 | blocking | 방식\\|가정 수정 | 방식\\|변경 완료 | 원인 해결 |",
 				"| r2-2 | blocking | 예외 | 예외 추가 | 좁게 해소 |",
 				"| r2-3 | minor | 옛 지적 | 옛 판단 | 해결 (원인 판정 없음) |",
 				"| r2-4 | blocking | 남은 위반 | 같은 위반이 남음 | 미해결 (r3-1 재지적) |",
@@ -448,6 +448,14 @@ func caseDesignReviewTable(t *testing.T) {
 			requireText(t, row.Answer, want)
 			if row.Error != "" || strings.Count(row.Answer, "\n| r") != 6 || strings.Contains(row.Answer, "범위 밖") {
 				t.Fatal(row)
+			}
+			for _, line := range strings.Split(row.Answer, "\n") {
+				if !strings.HasPrefix(line, "| r") {
+					continue
+				}
+				if cells := designTableCells(strings.Trim(line, "|")); len(cells) != 5 {
+					t.Fatalf("table row split into %d cells: %q", len(cells), line)
+				}
 			}
 			if mode == "register" {
 				requireText(t, row.Notice, "Goal draft를 등록했습니다")
@@ -489,6 +497,27 @@ func seedDesignTable(t *testing.T, f *fixture) int64 {
 	}}
 	storeDesignTableRound(t, f, turn, designReviewResult{Goal: "draft", Revision: 3, Review: second}, true)
 	return turn.ChatID
+}
+
+// designTableCells splits a stored table row on unescaped pipes, so a cell whose
+// pipe was written as `\|` stays one column when the renderer honors the escape.
+func designTableCells(row string) []string {
+	var cells []string
+	var cell strings.Builder
+	for i := 0; i < len(row); i++ {
+		if row[i] == '\\' && i+1 < len(row) && row[i+1] == '|' {
+			cell.WriteByte('|')
+			i++
+			continue
+		}
+		if row[i] == '|' {
+			cells = append(cells, strings.TrimSpace(cell.String()))
+			cell.Reset()
+			continue
+		}
+		cell.WriteByte(row[i])
+	}
+	return append(cells, strings.TrimSpace(cell.String()))
 }
 
 func storeDesignTableRound(t *testing.T, f *fixture, turn store.DesignTurn, value designReviewResult, done bool) {
