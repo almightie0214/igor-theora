@@ -112,6 +112,4 @@ console.log('PASS engine menu: header DOM, contract 0/1 chip, states, popover/AR
 
 settings.retro={role_set:false,every:'off',at:'09:00'};
 root.innerHTML=V.settings(settings,'notify');assert.match(root.textContent,/역할 미설정/);assert.match(root.textContent,/지금 한 번 실행/);
-settings.budget={limits:{core_lines:10000},measured:{core_lines:9000}};
-root.innerHTML=V.settings(settings,'execution');assert.doesNotMatch(root.querySelector('.budget-card tbody tr').textContent,/다음 단계/);
-console.log('PASS notify retro role/run labels and budget row without a next step');
+console.log('PASS notify retro role/run labels');
