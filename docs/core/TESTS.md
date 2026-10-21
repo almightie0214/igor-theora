@@ -129,7 +129,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RelevantFiles — 새 대화에는 직접 대상·이름 신호에 따른 파일 선언만 추천하고 미추천·실패·실제 사용을 구별해 기록하며 추천을 코드 사실로 간주하지 않는다. — DESIGN §12.9
 - JudgeAdmission — 판정은 월 상한·현재 토글·키별 인증 멈춤을 따르고 꺼짐·키 없음·실패가 Task 진행을 막지 않는다. — DESIGN §12.9
 - CuratorDigest — 검토 지적과 수정의 새 쌍만 digest에 반영하고 검증 실패·불완전 쌍·게시 실패가 현재 교훈판이나 처리 위치를 잃게 하지 않는다. — DESIGN §12.7
-- RetroCards — 정해진 기간의 운영 지표로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
+- RetroCards — 정해진 기간의 운영 지표와 현재 작업 트리의 코드 중복 근거로 회고 카드를 만들고 같은 제안을 중복 등록하지 않으며 초안별 PASS 등록의 Goal을 채택·알림·완료 동기화하고 issue 연동 실패가 엔진 tick을 막지 않는다. — DESIGN §12.8·§19.8
 - Comparison — 비교 arm은 원 Task의 base·모델을 고정하고 독립 실행·리뷰·사용량만 남기며 일반 Task 병합과 실행 선택에 참여하지 않는다. — DESIGN §4.2·§4.3·§10
 - SettingsReload — 유효한 새 설정은 다음 run·admission부터 적용하고 열린 run의 모델·한도를 바꾸거나 잘못된 설정으로 마지막 유효 값을 잃지 않는다. — DESIGN §15.5·§11.6
 - Rebuild — 통합 head의 제품 변경만 빌드해 진행 중 작업을 정해진 경계에서 기다리거나 취소한 뒤 부모 교체를 요청하고 실패·정지에서도 worker를 남기지 않는다. — DESIGN §15.4
@@ -179,6 +179,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ExecAllowedFiles — `core/**`·`cmd/**`의 `_test.go`는 허용 파일 목록 안에서만 `os/exec`를 import한다. — DESIGN §3.3·§3.4(9번)
 - RepositoryPolicy — 실제 저장소는 코드·표·패키지 예산, import 방향·의존성, 금지 식별자, 직접 시계·플랫폼 테스트 금지를 지킨다. — DESIGN §2.2·§3.4
 - BudgetMeasurement — 저장소 예산은 지정 범위의 Go 토큰 줄·패키지·테이블을 재고 잘못된 예산 입력이나 측정 실패를 성공으로 숨기지 않는다. — DESIGN §3.1·§3.4
+- DuplicateScan — 저장소의 정규화 본문이 같은 6줄 이상 함수 묶음을 테스트·vendor 밖에서 물리 줄로 결정적으로 세고, Go 파일이 없으면 빈 결과를 내며 파싱 실패를 0으로 숨기지 않는다 — DESIGN §12.8
 - ContractSeparation — 공용 하네스는 다른 프로젝트에 Theora 저장소 전용 규칙을 강요하지 않고 역할별 규칙은 지정 파일에 둔다. — DESIGN §12
 - LessonsFormat — 교훈 digest는 유형별 When·Don't·Fix와 합친 id의 유일성을 지켜 잘못된 갱신을 gate에서 거부한다. — DESIGN §12.7
 
@@ -288,7 +289,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TelegramChat — 일반 글은 설정 유무와 관계없이 Telegram 대화의 queue 입력으로 수용해 답을 한 번 송신하고 모든 대화의 승인 답장을 원래 요청에 결정하며 압축·초기화·삭제 뒤 재생성을 지원하고, 새 대화는 설정 기본 범위를 복사하되 기존 개별 범위는 유지한다. — DESIGN §19.5·§20.11
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
 - RoleWindows — 실행 역할 창은 보일 모델의 저장 능력·provider 카탈로그·알려진 표 순으로 정하고 역할 항목의 남은 창 키는 모르는 키로 버리며, 창을 모르는 항목은 모델 사슬에서 빼고 남는 항목이 없을 때만 시작을 거부하고 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2
-- RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 카드 채택 전 Task 등록을 실행하지 않는다. — DESIGN §10·§12.8·§19.8
+- RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 현재 작업 트리의 코드 중복 지표를 기간과 무관하게 보이며 카드 채택 전 Task 등록을 실행하지 않는다. — DESIGN §10·§12.8·§19.8
 
 ## 계약이 아닌 것
 

@@ -50,6 +50,7 @@ func TestUICheck(t *testing.T) {
 			}
 		}
 	})
+	t.Run("GateDefinition", caseUICheckGateDefinition)
 	// The production table stays the eight questions §0 rule 2 asks for with
 	// their instructions and screens. enabled/threshold are calibration output
 	// (§0 rule 3), so they are not asserted here: Task 3 changes them, and the
@@ -205,6 +206,28 @@ func uicheckTestQuestions() []uicheckQuestion {
 	return []uicheckQuestion{
 		{ID: "clipped", Instructions: "Is text cut off?", True: "yes", False: "no", Enabled: true, Threshold: 0.5},
 		{ID: "selected_row_unclear", Instructions: "Is the selected row unclear?", True: "yes", False: "no", Screens: []string{"task"}, Enabled: true, Threshold: 0.5},
+	}
+}
+
+// caseUICheckGateDefinition confirms the repository's own gate runs this check
+// last, so a merge reads the console of the tree it is about to land (§6.3).
+func caseUICheckGateDefinition(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "theora.gate.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var definition struct {
+		Commands [][]string `json:"commands"`
+	}
+	if err := json.Unmarshal(data, &definition); err != nil {
+		t.Fatal(err)
+	}
+	if len(definition.Commands) == 0 {
+		t.Fatal("gate has no commands")
+	}
+	last := definition.Commands[len(definition.Commands)-1]
+	if want := []string{"go", "run", "./cmd/theora", "uicheck"}; !reflect.DeepEqual(last, want) {
+		t.Fatalf("last gate command: %v; want %v", last, want)
 	}
 }
 
