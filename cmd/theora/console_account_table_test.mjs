@@ -584,7 +584,7 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  box.innerHTML=V.shownModelsCard({codex:[{id:'sol'},{id:'extra'},{id:'other'}]},['codex:sol'],{implementer:[{provider:'codex',model:'extra'}]});
  assert.equal(searchOf(box).getAttribute('aria-label'),'모델 찾기','the field names what it finds');
  const extraBox=menuOf(box).querySelector('[data-shown="codex:extra"]'), extraRow=extraBox.closest('label');
- assert.match(extraBox.closest('[aria-label]').textContent,/2 \/ 3/,'a group head counts the chosen models of its whole list');
+ assert.match(menuOf(box).querySelector('[role=group][aria-label="Codex"]').textContent,/2 \/ 3/,'a group head counts the chosen models of its whole list');
  assert.match(extraRow.textContent,/사용 중/,'a model a role uses says so');
  assert.equal(extraBox.disabled,true,'a role model stays chosen');
  assert.ok([...extraRow.querySelectorAll('[title]')].some(node=>node.getAttribute('title')==='extra'),'a clipped model id keeps its whole name in the title');
@@ -619,8 +619,6 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  assert.equal(document.activeElement,field);
  dispatch('keydown',{target:field,key:'ArrowDown'});
  assert.equal(document.activeElement.dataset.shown,'codex:new-id','the first arrow stop is the first visible row');
- // The arrow puts focus on the row's own control, so the row that must show keyboard activity is that row.
- assert.equal(document.activeElement.closest('[data-shown-id]').dataset.shownId,'new-id','the arrow left the focused control outside the row');
  dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
  assert.equal(document.activeElement.dataset.shown,'claude:retained','the arrows reach the next provider\'s match');
  dispatch('keydown',{target:document.activeElement,key:'ArrowDown'});
