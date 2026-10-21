@@ -86,7 +86,7 @@ func caseAccountProfileRefresh(t *testing.T) {
 	close(release)
 	<-done
 	want := map[string]consoleRow{
-		"claude": {"name": "c@example.invalid", "plan": "Max 5x", "subscription_status": "active", "subscription_until": monthlyRenewal("2026-01-31T07:23:12.6Z", time.Now())},
+		"claude": {"name": "c@example.invalid", "plan": "Max 5x", "subscription_status": "active", "subscription_until": ""},
 		"xai":    {"name": "x@example.invalid", "plan": "GrokPro", "subscription_status": "", "subscription_until": ""},
 	}
 	profileSettingsFields(t, dir, read("", 2), want)

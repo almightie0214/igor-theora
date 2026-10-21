@@ -13,8 +13,12 @@ type message struct {
 	Content []map[string]any `json:"content"`
 }
 
-func cacheControl() map[string]string {
-	return map[string]string{"type": "ephemeral", "ttl": "1h"}
+// cacheControl uses the request's chosen time; empty keeps the 1h default.
+func cacheControl(ttl string) map[string]string {
+	if ttl == "" {
+		ttl = "1h"
+	}
+	return map[string]string{"type": "ephemeral", "ttl": ttl}
 }
 
 func encodeRequest(req codex.Request) ([]byte, error) {
@@ -27,7 +31,7 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		// Attach to the packet block itself, before role merging. A checkpoint
 		// can share its user message without moving this cache boundary.
 		if isPacket(index, item) {
-			blocks[len(blocks)-1]["cache_control"] = cacheControl()
+			blocks[len(blocks)-1]["cache_control"] = cacheControl(req.CacheTTL)
 		}
 		last := len(messages) - 1
 		if last >= 0 && messages[last].Role == role {
@@ -43,7 +47,7 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 	}
 	if len(messages) > 0 {
 		blocks := messages[len(messages)-1].Content
-		blocks[len(blocks)-1]["cache_control"] = cacheControl()
+		blocks[len(blocks)-1]["cache_control"] = cacheControl(req.CacheTTL)
 	}
 	tools := make([]any, 0, len(req.Tools))
 	for _, tool := range req.Tools {
@@ -54,7 +58,7 @@ func encodeRequest(req codex.Request) ([]byte, error) {
 		map[string]string{"type": "text", "text": "You are Claude Code, Anthropic's official CLI for Claude."},
 	}
 	if req.Instructions != "" {
-		system = append(system, map[string]any{"type": "text", "text": req.Instructions, "cache_control": cacheControl()})
+		system = append(system, map[string]any{"type": "text", "text": req.Instructions, "cache_control": cacheControl(req.CacheTTL)})
 	}
 	body := map[string]any{
 		"model": req.Model, "max_tokens": 64000, "stream": true,

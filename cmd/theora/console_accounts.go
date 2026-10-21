@@ -61,7 +61,7 @@ func consoleAccount(project, provider, key string, rank int, state accountState)
 	if provider == "codex" {
 		row["subscription_until"], row["plan"] = consoleSubscription(fields.IDToken)
 	} else {
-		row["plan"], row["subscription_status"], row["subscription_until"] = profile.Plan, profile.Status, monthlyRenewal(profile.Start, time.Now())
+		row["plan"], row["subscription_status"] = profile.Plan, profile.Status
 	}
 	return row
 }
