@@ -188,6 +188,7 @@ func TestMaestro(t *testing.T) {
 	t.Parallel()
 	checkInputs(t, []contractInput{
 		{"MaestroAnswersQuestion", caseMaestroAnswersQuestion},
+		{"MaestroUpdatesGoalPatch", caseMaestroUpdatesGoalPatch},
 		{"MaestroRetryCap", caseMaestroRetryCap},
 		{"MaestroHandsToHuman", caseMaestroHandsToHuman},
 		{"MaestroHistoryOnly", caseMaestroHistoryOnly},

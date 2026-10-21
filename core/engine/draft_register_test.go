@@ -210,7 +210,7 @@ func checkDraftConsoleFirst(t *testing.T, mode string) {
 	// A visible change after console registration detects any second Goal write.
 	card := draftGoal("draft")
 	card["title"], card["design"] = "Console wins", reviewDraftText
-	_, err = f.db.UpdateGoal(f.ctx, []byte(briefJSON(card)), "human")
+	_, err = f.db.UpdateGoal(f.ctx, []byte(briefJSON(map[string]any{"id": "draft", "goal": map[string]any{"title": card["title"], "design": card["design"]}})), "human")
 	designOK(t, err)
 	designOK(t, f.db.SetDesignRunResult(f.ctx, a.runID, value, store.Usage{}))
 	f.e.deps.RegisterGoal = func(context.Context, []byte) (string, error) {

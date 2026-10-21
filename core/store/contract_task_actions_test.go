@@ -48,7 +48,7 @@ func checkStoreWritesRecordBy(t *testing.T) {
 			if err := s.Retry(ctx, graph.TaskRef{GoalID: "g", ID: "b"}, by); err != nil {
 				t.Fatal(err)
 			}
-			data := strings.Replace(updateOriginal, "goal spec", "changed goal", 1)
+			data := `{"id":"g","goal":{"spec":"changed goal"}}`
 			if n, err := s.UpdateGoal(ctx, []byte(data), by); err != nil || n != 1 {
 				t.Fatalf("update: %d %v", n, err)
 			}
@@ -166,7 +166,7 @@ func checkStoreActionsRollBackNoteFailure(t *testing.T) {
 			case "close":
 				_, err = s.CloseGoal(ctx, "g", "why", "human")
 			case "update":
-				data := strings.NewReplacer("goal spec", "new goal", "first spec", "new task").Replace(updateOriginal)
+				data := `{"id":"g","goal":{"spec":"new goal"},"update":[{"id":"a","spec":"new task"}]}`
 				_, err = s.UpdateGoal(ctx, []byte(data), "human")
 			}
 			if err == nil || before != goalUpdateSnapshot(t, s) {

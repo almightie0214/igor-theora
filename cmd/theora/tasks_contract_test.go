@@ -104,7 +104,7 @@ func caseGoalUpdateCommand(t *testing.T) {
 	ref := seedTask(t, s)
 	cwd := t.TempDir()
 	path := filepath.Join(cwd, "goal.json")
-	data := `{"id":"g","title":"new goal","spec":"new goal spec","tasks":[{"id":"t","title":"new task","spec":"new task spec","touches":["t.txt"]}]}`
+	data := `{"id":"g","goal":{"title":"new goal","spec":"new goal spec"},"update":[{"id":"t","title":"new task","spec":"new task spec","touches":["t.txt"]}]}`
 	writeTestFile(t, path, data)
 	code, out, stderr := invoke(t, cwd, "--project", dir, "goal", "update", "goal.json")
 	task, err := s.Task(context.Background(), ref)
@@ -122,12 +122,12 @@ func caseGoalUpdateCommand(t *testing.T) {
 	t.Run("invalid updates", func(t *testing.T) {
 		for _, invalid := range []string{
 			strings.Replace(data, `"id":"g"`, `"id":"unknown"`, 1),
-			strings.TrimSuffix(data, "]}") + `,{"id":"added","title":"added","spec":"added","touches":["added.txt"]}]}`,
-			data[:strings.Index(data, `"tasks":`)] + `"tasks":[]}`,
+			`{"id":"g","add":[{"id":"added","title":"added","spec":"added","touches":["added.txt"]}]}`,
+			`{"id":"g","tasks":[]}`,
 			strings.Replace(data, "new task spec", "changed done task", 1),
 			strings.Replace(data, `"title":"new task"`, `"title":"changed done title"`, 1),
 			strings.Replace(data, `"touches":["t.txt"]`, `"touches":["core/store/"]`, 1),
-			strings.Replace(data, `"title":"new task"`, `"deps":["t"],"title":"new task"`, 1),
+			strings.Replace(data, `"title":"new task"`, `"add_deps":["t"],"title":"new task"`, 1),
 			`{bad json}`,
 		} {
 			writeTestFile(t, path, invalid)

@@ -144,7 +144,7 @@ func checkGoalSeqAssignedInOrder(t *testing.T) {
 	if _, err := s.CloseGoal(ctx, "h", "finished", "human"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.UpdateGoal(ctx, []byte(strings.Replace(string(reviewGoalJSON(t, s, "g", "")), "\"title\":\"Goal\"", "\"title\":\"new title\"", 1)), "human"); err != nil {
+	if _, err := s.UpdateGoal(ctx, []byte(`{"id":"g","goal":{"title":"new title","spec":"Goal spec"}}`), "human"); err != nil {
 		t.Fatal(err)
 	}
 	if after := seqState(t, s); after != before {

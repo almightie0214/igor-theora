@@ -116,8 +116,7 @@ func TestGoalIssueSync(t *testing.T) {
 	if code != 0 {
 		t.Fatal(code, stderr)
 	}
-	changed := strings.Replace(issueSpec, "Specification", "Updated specification", 1)
-	changed = strings.Replace(changed, `"title":"Task"`, `"title":"Updated task"`, 1)
+	changed := `{"id":"g","goal":{"spec":"Updated specification"},"update":[{"id":"t","title":"Updated task"}]}`
 	if _, err := s.UpdateGoal(context.Background(), []byte(changed), "human"); err != nil {
 		t.Fatal(err)
 	}

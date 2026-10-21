@@ -111,7 +111,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - GoalReview — 복수 Task Goal의 마지막 리뷰는 현재 결과 전체를 독립 판정해 pass면 바로 done으로, 지적이면 그 Task의 fix round로 처리하며 다른 Task를 막지 않는다. — DESIGN §4.2·§4.3·§4.9
 - GoalIssueCopy — issue는 로컬 Goal의 사본일 뿐이며 생성·댓글·checklist·닫기 실패나 응답 유실이 검증된 Task 병합을 취소하지 않는다. — DESIGN §4.3·§10
 - LocalMain — upstream 없는 프로젝트는 엔진 ref를 통합 head로 쓰고 사용자 main의 dirty·분기·다른 checkout을 덮지 않으며 가능한 경우에만 ff-only로 따라간다. — DESIGN §4.3·§9
-- Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 유효한 action만 원자 적용해 성공 뒤 wake한다. — DESIGN §12.4
+- Maestro — blocked·tell 사건은 제한된 슬롯 밖 Maestro가 이력과 실패 근거로 스스로 판정하고 human만 목적지로 허용하며 상담을 시작하지 않고 같은 Goal의 patch를 포함한 유효한 action만 원자 적용해 성공 뒤 wake하며 다른 Goal patch 거부 뒤에도 run을 계속한다. — DESIGN §12.4·§10.4
 - TaskHandedOver — 사람 넘김은 현재 blocked 원인 뒤의 human escalate·한도에만 성립하고 이미 해결된 사건을 새 질문으로 보이지 않는다. — DESIGN §12.4·§19.1
 - ApprovedRun — 표시한 seq의 유효한 승인만 해당 worktree·제한 환경에서 실행하고 만료·거부는 실행하지 않되 결과 기록 전 재기동에서는 재실행을 허용한다. — DESIGN §10·§12.4
 - BriefRun — 브리핑은 Task·Maestro와 별도로 실행되어 답·원문 지시·사용량 또는 오류를 해당 브리핑에 기록한다. — DESIGN §12.5
@@ -192,7 +192,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 실패한 schema 변경으로 기존 행을 잃지 않는다. — DESIGN §5
 - GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호는 한 번에 등록되며 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. — DESIGN §5·§10·§4.9
-- GoalUpdate — 갱신은 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 키의 저장값을 잃지 않는다. — DESIGN §10.4
+- GoalUpdate — 갱신은 바꿀 부분만 담은 patch를 저장값과 합쳐 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 Task·필드의 저장값을 잃지 않으며 잘못된 patch는 그 입력 위치의 오류로 거부한다. — DESIGN §10.4
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10
 - TaskActions — retry·answer·tell·grant는 의존·현재 질문·권한을 다시 검사해 전이와 행위자 note를 한 transaction에 기록한다. — DESIGN §4.2·§5.3·§12.4
 - TaskStateWriter — Task 상태·attempt·merged commit은 유효한 전이 결과만 쓰고 FOREIGN KEY·trigger가 잘못된 직접 쓰기를 거부한다. — DESIGN §5

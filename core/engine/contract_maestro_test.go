@@ -56,6 +56,60 @@ func caseMaestroAnswersQuestion(t *testing.T) {
 	}
 }
 
+func caseMaestroUpdatesGoalPatch(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t, twoReviewTasks(), []graph.Edge{{From: "t1", To: "t2"}})
+	other := graph.Goal{ID: "g2", Title: "Other", Spec: "Other goal"}
+	if err := f.db.AddGoal(f.ctx, other,
+		[]graph.Task{{GoalID: "g2", ID: "other", Title: "Other", Spec: "Other work", Touches: []string{"other.txt"}, Status: graph.Pending}},
+		[]graph.Edge{{GoalID: "g2", FromGoal: "g1", From: "t1", To: "other"}}); err != nil {
+		t.Fatal(err)
+	}
+	f.provider.set("t1/implementer", func(_ context.Context, _ codex.Request, n int) (codex.Response, error) {
+		if n == 0 {
+			return response(toolCall("ask_user", map[string]any{"question": "May I also change extra.txt?"})), nil
+		}
+		return writeSubmit("t1.txt", "updated scope\n"), nil
+	})
+	var target, untouched graph.Task
+	f.provider.set("t1/maestro", func(_ context.Context, req codex.Request, n int) (codex.Response, error) {
+		switch n {
+		case 0:
+			target, untouched = f.task("t1"), f.task("t2")
+			if target.Status != graph.Blocked || !strings.HasPrefix(target.BlockedReason, "needs_input:") {
+				t.Errorf("expected a needs_input Task: %+v", target)
+			}
+			return response(toolCall("update_goal", map[string]any{"goal": map[string]any{
+				"id": "g1", "update": []any{map[string]any{"id": "t1", "allowed": []string{"t1.txt", "extra.txt"}, "touches": []string{"t1.txt", "extra.txt"}}},
+			}})), nil
+		case 1:
+			if output := req.Items[len(req.Items)-1].Output; output != "ok" {
+				t.Errorf("patch result = %q", output)
+			}
+			target.Allowed, target.Touches = []string{"t1.txt", "extra.txt"}, []string{"t1.txt", "extra.txt"}
+			if got := f.task("t1"); briefJSON(got) != briefJSON(target) {
+				t.Errorf("patch changed omitted Task fields: got %+v want %+v", got, target)
+			}
+			if got := f.task("t2"); briefJSON(got) != briefJSON(untouched) {
+				t.Errorf("patch changed another Task: got %+v want %+v", got, untouched)
+			}
+			return response(toolCall("update_goal", map[string]any{"goal": map[string]any{"id": "g2", "goal": map[string]any{"title": "Must not change"}}})), nil
+		default:
+			requireText(t, req.Items[len(req.Items)-1].Output, "tool_error:", `update_goal must target this Task's Goal "g1"`)
+			return response(toolCall("answer", map[string]any{"text": "Use the expanded scope"})), nil
+		}
+	})
+	f.done()
+	f.waitJobs()
+	runs := runsAt(f.runs("t1"), "maestro")
+	if len(runs) != 1 || runs[0].Status != "succeeded" || runs[0].Result != `{"action":"answer","text":"Use the expanded scope"}` || f.provider.count("t1/maestro") != 3 {
+		t.Fatalf("patch did not continue through answer: %+v", runs)
+	}
+	if got, err := f.db.Goal(f.ctx, "g2"); err != nil || got.Title != other.Title {
+		t.Fatalf("other Goal changed: %+v %v", got, err)
+	}
+}
+
 func caseMaestroRetryCap(t *testing.T) {
 
 	t.Parallel()

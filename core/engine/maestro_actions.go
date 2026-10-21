@@ -102,11 +102,11 @@ func (a maestroActions) goalSpecError(data []byte, err error) error {
 }
 
 func (a maestroActions) UpdateGoal(data []byte) error {
-	goal, _, _, err := graph.ParseGoalSpec(data)
+	patch, err := graph.ParseGoalPatch(data)
 	if err != nil {
 		return err
 	}
-	if goal.ID != a.task.GoalID {
+	if patch.ID != a.task.GoalID {
 		return fmt.Errorf("update_goal must target this Task's Goal %q", a.task.GoalID)
 	}
 	return a.apply(func() error {

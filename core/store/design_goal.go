@@ -4,8 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
-	"sort"
+	"slices"
 
 	"github.com/almightie0214/igor-theora/core/graph"
 )
@@ -26,62 +25,74 @@ func writeDesignGoal(ctx context.Context, tx *sql.Tx, body []byte, linked string
 	return err
 }
 
-// Missing Tasks are not deletions: retain their stored definitions and incoming
-// dependencies, including the final review Task added by registration.
+// A card is a full definition, but omitted Tasks and dependencies are not deletions.
 func designGoalUpdate(ctx context.Context, tx *sql.Tx, body []byte, goal string, tasks []graph.Task) ([]byte, error) {
 	stored, err := readGoalUpdateTasks(ctx, tx, goal)
 	if err != nil {
 		return nil, err
 	}
-	for _, task := range tasks {
-		delete(stored, task.ID)
+	deps, err := readGoalDeps(ctx, tx, goal)
+	if err != nil {
+		return nil, err
 	}
 	var card map[string]json.RawMessage
 	if err := json.Unmarshal(body, &card); err != nil {
 		return nil, err
 	}
-	var defs []json.RawMessage
+	var defs []map[string]json.RawMessage
 	if err := json.Unmarshal(card["tasks"], &defs); err != nil {
 		return nil, err
 	}
-	ids := make([]string, 0, len(stored))
-	for id := range stored {
-		ids = append(ids, id)
-	}
-	sort.Strings(ids)
-	for _, id := range ids {
-		task := stored[id]
-		rows, err := tx.QueryContext(ctx, `SELECT from_goal,from_task FROM task_edges WHERE goal_id=? AND to_task=? ORDER BY from_goal,from_task`, goal, id)
+	patch := map[string]any{"id": card["id"]}
+	delete(card, "id")
+	delete(card, "tasks")
+	patch["goal"] = card
+	var add, update []map[string]json.RawMessage
+	for i, task := range tasks {
+		def := defs[i]
+		if _, exists := stored[task.ID]; !exists {
+			add = append(add, def)
+			continue
+		}
+		var requested []string
+		if raw, ok := def["deps"]; ok {
+			if err := json.Unmarshal(raw, &requested); err != nil {
+				return nil, err
+			}
+		}
+		added := []string{}
+		for _, dep := range requested {
+			if !slices.Contains(deps[task.ID], dep) {
+				added = append(added, dep)
+			}
+		}
+		delete(def, "deps")
+		def["add_deps"], err = json.Marshal(added)
 		if err != nil {
 			return nil, err
 		}
-		deps := []string{}
-		for rows.Next() {
-			var from, dep string
-			if err := rows.Scan(&from, &dep); err != nil {
-				return nil, errors.Join(err, rows.Close())
-			}
-			if from != goal {
-				dep = from + "/" + dep
-			}
-			deps = append(deps, dep)
-		}
-		if err := errors.Join(rows.Err(), rows.Close()); err != nil {
-			return nil, err
-		}
-		def := map[string]any{"id": id, "title": task.Title, "spec": task.Spec, "touches": append([]string{}, task.Touches...), "allowed": append([]string{}, task.Allowed...), "deps": deps}
-		if task.Brief != "" {
-			def["brief"] = json.RawMessage(task.Brief)
-		}
-		raw, err := json.Marshal(def)
-		if err != nil {
-			return nil, err
-		}
-		defs = append(defs, raw)
+		update = append(update, def)
 	}
-	card["tasks"], err = json.Marshal(defs)
+	patch["add"], patch["update"] = append([]map[string]json.RawMessage{}, add...), append([]map[string]json.RawMessage{}, update...)
+	return json.Marshal(patch)
+}
+
+func readGoalDeps(ctx context.Context, tx *sql.Tx, goal string) (map[string][]string, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT from_goal,from_task,to_task FROM task_edges WHERE goal_id=? ORDER BY from_goal,from_task,to_task`, goal)
 	if err != nil {
 		return nil, err
 	}
-	return json.Marshal(card)
+	defer rows.Close()
+	deps := map[string][]string{}
+	for rows.Next() {
+		var from, dep, to string
+		if err := rows.Scan(&from, &dep, &to); err != nil {
+			return nil, err
+		}
+		if from != goal {
+			dep = from + "/" + dep
+		}
+		deps[to] = append(deps[to], dep)
+	}
+	return deps, rows.Err()
 }
