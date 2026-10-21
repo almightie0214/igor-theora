@@ -272,29 +272,31 @@ func (b *telegramBot) seed(ctx context.Context, s *store.Store, chat int64) erro
 	return nil
 }
 
+// One pass reads every candidate without the settings lock, and each send then
+// re-checks the sampled session under sendMu before it orders send and record.
 func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	if b.cfg.ChatID == 0 || b.rejected {
+	cfg, session, ok := b.sendSession()
+	if !ok {
 		return nil
 	}
-	if err := b.sendBriefings(ctx, s, time.Now()); err != nil {
+	now := time.Now()
+	if more, err := b.sendBriefings(ctx, s, now, cfg, session); err != nil || !more {
 		return err
 	}
 	notices, err := telegramCandidates(ctx, s, b.project)
 	if err != nil {
 		return err
 	}
-	assistant, err := telegramAssistantNotices(ctx, s, b.cfg.ChatID, time.Now())
+	assistant, err := telegramAssistantNotices(ctx, s, cfg.ChatID, now)
 	if err != nil {
 		return err
 	}
-	notices = append(notices, assistant...)
-	for _, n := range notices {
-		if exists, err := s.HasTelegramMessage(ctx, n.key); err != nil || exists {
-			if err != nil {
-				return err
-			}
+	for _, n := range append(notices, assistant...) {
+		exists, err := s.HasTelegramMessage(ctx, n.key)
+		if err != nil {
+			return err
+		}
+		if exists {
 			continue
 		}
 		text := n.text
@@ -302,12 +304,10 @@ func (b *telegramBot) notify(ctx context.Context, s *store.Store) error {
 		if !request {
 			text = telegramClip(text, 4000)
 		}
-		id, err := b.send(ctx, text, strings.HasPrefix(n.key, "input:") || request)
-		if err != nil {
-			b.apiFailure(err)
-			return err
-		}
-		if err := s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: b.cfg.ChatID, MessageID: id, Task: n.task, SentAt: time.Now()}); err != nil {
+		more, err := b.sendOrdered(ctx, session, cfg, telegramSend{text: text, force: strings.HasPrefix(n.key, "input:") || request, record: func(ctx context.Context, id int64) error {
+			return s.SaveTelegramMessage(ctx, store.TelegramMessage{Key: n.key, ChatID: cfg.ChatID, MessageID: id, Task: n.task, SentAt: time.Now()})
+		}})
+		if err != nil || !more {
 			return err
 		}
 	}

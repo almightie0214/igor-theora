@@ -1,6 +1,6 @@
 ## 20. 설계 대화
 
-설계 대화는 사용자 입력·답·첨부와 초안을 저장하고, 독립 리뷰를 통과한 초안을 Goal로 등록하는 흐름이다. 화면의 대화 기록과 모델에 보내는 문맥은 다르다. 화면은 저장된 턴을 계속 보여 주고 모델 문맥만 예산에 맞춰 잇거나 새로 만든다. schema는 §5, agent 루프·도구 공통 계약은 §7, provider 이미지 wire·reasoning 보존은 §8, 역할 계약 요지는 §12를 따른다.
+설계 대화는 사용자 입력·답·첨부와 초안을 저장하고 독립 리뷰를 거쳐, 사람이 등록을 요청한 초안만 Goal로 등록하는 흐름이다. 화면의 대화 기록과 모델에 보내는 문맥은 다르다. 화면은 저장된 턴을 계속 보여 주고 모델 문맥만 예산에 맞춰 잇거나 새로 만든다. schema는 §5, agent 루프·도구 공통 계약은 §7, provider 이미지 wire·reasoning 보존은 §8, 역할 계약 요지는 §12를 따른다.
 
 ### 20.1 저장과 입력 수용
 
@@ -71,7 +71,7 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 실패해도 시작 때 연결한 run id와 이미 저장한 초안을 남긴다. `FailDesignTurn`으로 실패를 확정할 때도 대기열을 멈춘다. provider 장애나 실패 때문에 받아 둔 대기 입력까지 연속 실패시키지 않도록 하기 위해서다.
 
-시작 시 `resetDesigner`는 미완료 PASS의 등록 run을 확인한 뒤, 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
+시작 시 `resetDesigner`는 미완료 PASS의 출처 행동을 확인한다. `review`는 등록 없이 PASS 답과 등록 준비 안내로 끝내고, `register`만 등록 run을 확인한다. 그 뒤 열린 design/design_review run을 interrupted로 끝낸다. run 연결 일반 턴은 이어 가고 review·compact는 재실행한다. run 연결 전 ready·queued 입력은 계속 처리한다. 대기열·run 연결 상태를 store에서 다시 읽어 dispatch하므로 메모리 job의 존재를 영속 실행 근거로 삼지 않는다.
 
 ### 20.4 packet과 대화 문맥
 
@@ -88,42 +88,42 @@ claim 시 `previous_turn_id`를 대화의 마지막 설계 실행 턴으로 기�
 
 ### 20.5 초안·결정 카드·새 대화
 
-대화·초안 작업은 사용자 결과 확인을 먼저 한다. 새 대화나 초안 없는 대화는 grill로 결과와 확인 방법을 정하고 reply에 보여 준 뒤 `초안으로 작성할까요?` 동의를 받는다. 저장된 초안의 §0 결과를 바꿀 때도 변경 결과를 보여 주고 동의 뒤 저장한다. 동의는 등록 승인과 별개다.
+대화·초안 작업은 사용자 결과 확인을 먼저 한다. 새 대화나 초안 없는 대화는 grill로 결과와 확인 방법을 정하고 `이 내용으로 설계하겠습니다.`로 동의를 묻는다. 일반 reply나 결정 카드로 물을 수 있으며, 다음 사용자 메시지·카드 답이 동의하면 같은 run에서 초안을 작성해 save_draft하고 `draft_action review`로 끝낸다. 결과를 보기 전에 초안 작성을 요청해도 이 확인을 먼저 한다. 저장된 초안의 §0 결과를 바꿀 때도 변경 결과를 보여 주고 동의 뒤 저장한다. 저장된 초안을 바꿔 저장했으면 `review`를 제안하되 사람이 명시적으로 등록을 요청한 턴이면 `register`를 제안한다. 초안 작성 동의는 등록 승인과 별개다.
 
 초안은 `# <무엇을 무엇으로 한다> (<id>)` 제목(40자 이내), 결과 요약, `## 0. 결과`, `## 1. 부족한 것`, 설계, 하지 않는 것, Task 순서다. 부족한 것은 직접 확인한 파일:행 근거와 함께 번호를 붙이고 모든 항목을 Task나 제외 범위에 배정한다. Task는 한 구현 실행에 맞는 약 300줄 단위로 묶고 담당 부족한 것 번호를 적는다. 카드 summary는 결과 한 줄 200자 이내이며 Markdown·Goal 카드·Task spec을 맞춘다. 등록 시 엔진이 붙이는 전체 리뷰 Task는 초안에 넣지 않는다. 역할별 권한의 정본은 §12다.
 
 `save_draft {design, goal}`은 goal 안의 `design` 키를 거부한다. 원본 JSON을 `ParseGoalSpec`으로 먼저 검사해 중복 키도 잡고, 별도의 design을 합친 카드를 다시 검사한다. 해당 대화의 살아 있는 pending 턴만 `SaveDesignTurnDraft`로 저장할 수 있다. 이미 정지·steer된 실행의 늦은 쓰기는 거부한다. 결과는 `saved revision <n>: <id> tasks <수> edges <수>`와 경고 줄이다. 같은 id의 초안이 다른 대화에 있거나 같은 Goal id가 등록돼 있거나 다른 Goal 의존 Task가 아직 없으면 경고한다. 현재 대화의 같은 초안 revision 갱신은 대화 간 충돌로 경고하지 않는다. 이를 자동 등록 권한으로 해석하지 않는다. 이전 턴의 파일 인용도 저장 전 현재 main 기준으로 다시 확인한다.
 
-reply의 `draft_action`은 `{action:"register", revision, goal}`만 받는다. 해당 초안 id의 현재 revision과 맞지 않으면 제안을 제거하고 모델 답을 유지한 채 등록하지 않았다는 안내를 `notice`에 기록한다. 초안은 삭제하지 않고 id별 revision을 올린다. 등록은 다음 절의 독립 리뷰를 요청하며 이미 Goal이 연결된 초안은 같은 Goal을 갱신한다.
+reply의 `draft_action`은 `{action:"review"|"register", revision, goal}`을 받는다. 해당 초안 id의 현재 revision과 맞지 않으면 제안을 제거하고 모델 답을 유지한 채 행동하지 않았다는 안내를 `notice`에 기록한다. 초안은 삭제하지 않고 id별 revision을 올린다. 두 행동 모두 다음 절의 독립 리뷰를 요청한다. `review`는 PASS에서 등록하지 않고 사람의 등록 요청을 기다리며, `register`는 사람이 명시적으로 등록을 요청했을 때만 제안하고 PASS 뒤 등록한다. 이미 Goal이 연결된 초안의 등록은 같은 Goal을 갱신한다.
 
 결정 카드는 입력별 `accepts_choices`가 참인 설계자 reply에만 허용한다. reviewer에는 허용하지 않으며 draft_action과도 같이 내지 않는다. 선택지를 쓸 수 없는 클라이언트에는 평문 질문을 한다. 카드는 서로 독립인 질문 1~4개를 담고 질문마다 제목·설명(선택)·선택지·추천을 둔다. 제목과 선택지 label은 한 줄이며 앞뒤 공백을 두지 않는다. 정할 것이 여럿이면 평문으로 늘어놓지 않고 한 카드의 questions에 모두 담는다. 카드의 추천은 동의가 아니고 직접 입력을 항상 선택할 수 있다. 대기 중 카드는 질문별 카드를 세로로 쌓고 맨 위 미답 질문 하나만 선택지와 `직접 입력` 항목을 펼치며 나머지는 제목만 보인다. 답한 질문은 `✓ <제목>: <답>` 한 줄 카드로 접히고(마지막 질문도 포함) 누르면 다시 펼쳐 고칠 수 있다. 직접 입력은 카드 안 입력칸이 아니라 채팅 입력창을 쓰며, 그동안의 작성값은 보관하고 저장하지 않는다. 모두 답하면 `선택 보내기` 한 번으로 `/design/choice/answer`를 보낸다.
 
-미답 카드가 있으면 일반 입력·초안 변경·자동 실행을 잠근다. 화면 작성값·첨부는 지우지 않는다. 질문 답은 현재 chat·source와 질문 순서와 같은 길이의 answers로 받으며, 각 답은 option_id 또는 비어 있지 않은 text 중 정확히 하나이고 직접 입력 text 합은 32 KiB 이하다(선택지 label 길이는 세지 않는다). 첨부·queue/steer는 받지 않는다. 양수 source가 현재 미답 질문을 가리키지 않거나 다른 대화·기답이면 409다. writer 잠금 안에서 질문 소비와 `kind=answer` 입력 생성을 함께 한다. 답 턴의 글은 질문마다 `<제목>: <고른 선택지 label 또는 직접 입력 글>` 줄을 이어 붙이며 머리말·질문 JSON을 붙이지 않는다. 직접 입력 글 안의 줄바꿈은 `\n  `로 저장해 줄머리 경계와 섞이지 않게 한다. 질문은 설계자 문맥에 이미 있으므로 사용자 답만 보통 대화로 잇는다. 답한 카드는 질문별 카드 없이 카드 하나에 질문 수만큼의 `✓ <제목>: <답>` 줄을 보이고 성공 계열 배경으로 접힌다. 답 턴 말풍선 위에는 작은 `결정 카드에 답함` 표시를 둔다. 답도 없고 대기 중도 아닌 카드는 질문 제목만 보인다. 질문 제목 경계를 찾지 못하는 옛 형식 답은 글 전체를 `✓` 한 줄로 보인다. 이 답은 높은 우선순위의 문맥 입력일 뿐 등록 확인 권한이 아니다. answer 턴의 draft_action도 거부한다. 이미 수용된 답의 request-id 재조회는 writer 잠금을 얻은 뒤 수명·미답 질문 검사보다 먼저 처리한다.
+미답 카드가 있으면 일반 입력·초안 변경·자동 실행을 잠근다. 화면 작성값·첨부는 지우지 않는다. 질문 답은 현재 chat·source와 질문 순서와 같은 길이의 answers로 받으며, 각 답은 option_id 또는 비어 있지 않은 text 중 정확히 하나이고 직접 입력 text 합은 32 KiB 이하다(선택지 label 길이는 세지 않는다). 첨부·queue/steer는 받지 않는다. 양수 source가 현재 미답 질문을 가리키지 않거나 다른 대화·기답이면 409다. writer 잠금 안에서 질문 소비와 `kind=answer` 입력 생성을 함께 한다. 답 턴의 글은 질문마다 `<제목>: <고른 선택지 label 또는 직접 입력 글>` 줄을 이어 붙이며 머리말·질문 JSON을 붙이지 않는다. 직접 입력 글 안의 줄바꿈은 `\n  `로 저장해 줄머리 경계와 섞이지 않게 한다. 질문은 설계자 문맥에 이미 있으므로 사용자 답만 보통 대화로 잇는다. 답한 카드는 질문별 카드 없이 카드 하나에 질문 수만큼의 `✓ <제목>: <답>` 줄을 보이고 성공 계열 배경으로 접힌다. 답 턴 말풍선 위에는 작은 `결정 카드에 답함` 표시를 둔다. 답도 없고 대기 중도 아닌 카드는 질문 제목만 보인다. 질문 제목 경계를 찾지 못하는 옛 형식 답은 글 전체를 `✓` 한 줄로 보인다. 이 답은 높은 우선순위의 문맥 입력일 뿐 등록 확인 권한이 아니다. answer 턴은 `draft_action review`만 허용하고 `register`는 거부한다. 이미 수용된 답의 request-id 재조회는 writer 잠금을 얻은 뒤 수명·미답 질문 검사보다 먼저 처리한다.
 
 주제가 다르면 설계자는 option id `new-chat`이 든 결정 카드로 한 번 묻고 거절하면 같은 대화에서 계속한다. new-chat 답은 writer transaction 안에서 원인 사용자 턴의 글·첨부를 새 대화의 ready 입력으로 복사한다. 제목은 사용자 글 첫 줄 60 rune이고 mode·folders는 원래 대화를 따른다. 원래 대화의 answer 턴은 `새 대화 <id>로 옮겼습니다` 답과 done delivery로 닫으며 request-id 재요청은 새 대화를 중복 생성하지 않는다. 다른 선택은 보통 answer 입력이다.
 
 ### 20.6 독립 리뷰와 등록
 
-유효한 register 제안이면 설계자 답과 별도로 `notice`에 리뷰 시작 안내를 기록하고 `AnswerDesignTurnThen` 한 transaction으로 review 턴을 만든다. 같은 초안 id·revision이 이미 changes_requested인데 바뀌지 않았다면 새 리뷰를 만들지 않고 지적 반영이나 결정을 요청하는 안내를 `notice`에 기록한다.
+유효한 review·register 제안이면 설계자 답과 별도로 `notice`에 리뷰 시작 안내를 기록하고 `AnswerDesignTurnThen` 한 transaction으로 review 턴을 만든다. review 안내는 `r<n> 설계 리뷰를 시작합니다. PASS하면 지적 대응을 보이고 등록 요청을 기다립니다.`다. 같은 초안 id·revision이 이미 changes_requested인데 바뀌지 않았다면 새 리뷰를 만들지 않고 지적 반영이나 결정을 요청하는 안내를 `notice`에 기록한다.
 
-review는 자기 `source_turn_id`가 가리키는 설계자·revise 턴의 register 제안을 직접 검사한다. 제안한 id의 저장 revision과 다르면 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 끝낸다. 최신처럼 보이는 다른 턴의 제안을 찾아 대체하지 않는다.
+review는 자기 `source_turn_id`가 가리키는 일반·revise 턴의 review·register 제안 또는 결정 카드 answer 턴의 review 제안을 직접 검사한다. 제안한 id의 저장 revision과 다르면 `리뷰할 초안 r<n>이 지금 초안과 달라 리뷰하지 않았습니다.`로 끝낸다. 최신처럼 보이는 다른 턴의 제안을 찾아 대체하지 않는다.
 
 reviewer 역할·계약으로 같은 대화 job에서 worktree를 만들지 않고 `design_review` run을 실행한다. 읽기 도구의 상대 경로 기준은 프로젝트 checkout으로 명시하여 엔진 프로세스의 현재 디렉터리와 무관하게 같은 프로젝트를 읽는다. packet은 `# Design review` → `# Design` → `# Goal card` → `# Open tasks` → `# User messages` → `# Designer reply` → `# Prior findings`다. User messages의 `kind=answer` 턴은 저장된 답 글만 싣고 질문 제목 접두를 붙이지 않는다. 답 글 자체가 질문마다 `<제목>: <답>` 줄을 담기 때문이다. Designer reply에는 출처 턴의 모델 답만 쓰며 안내는 넣지 않는다. 같은 초안 id의 직전 changes_requested findings만 PriorFindings로 전달한다. 다른 초안이 같은 revision 번호여도 리뷰를 막거나 지적을 섞지 않는다. 결과에는 초안 id와 revision을 기록한다. 결과를 run에 먼저 저장한 뒤 다음을 처리한다.
 
-- changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 다른 일반 턴과 같이 새 packet으로 시작한다.
-- PASS: 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
+- changes_requested: revision·blocking/minor 수·요약·지적을 답으로 저장하고 revise 턴을 같은 transaction에 만든다. revise는 리뷰 결과를 문맥으로 받되 다른 일반 턴과 같이 새 packet으로 시작한다. `# Review findings` 다음 줄에 `반영한 판본은 draft_action <행동>으로 다시 제안한다.`를 넣어 출처의 review·register 행동을 수정 뒤에도 유지한다.
+- PASS: `review` 출처는 `AnswerDesignTurn`으로 PASS 답과 `r<n>은 등록 준비가 됐습니다. 등록 요청 전에는 등록하지 않습니다.` 안내를 기록하고 멈춘다. Goal을 쓰거나 초안의 Goal 연결을 바꾸지 않는다. `register` 출처만 등록 입장을 재검사한 뒤 아래 경로를 실행한다.
 - interrupted: 결과 없는 review를 남겨 재시작 뒤 처리한다.
 - 한도 초과: `리뷰가 한도를 넘어 끊겼습니다. 다시 등록을 요청하면 리뷰를 새로 합니다.`로 실패한다. 그 밖의 reviewer 실패는 `리뷰어가 답하지 못했습니다 (<failure>).`다.
 
-리뷰↔수정 반복 횟수에는 별도 상한이 없다. 등록 완료, 사용자의 새 입력·대화 삭제, 정지, 수정 없는 같은 revision 재요청, 실행 실패·예산 한도 등의 경계에서 자동 진행을 끝내거나 멈춘다. 같은 지적을 새 리뷰처럼 반복하지 않는다.
+리뷰↔수정 반복 횟수에는 별도 상한이 없다. review 요청의 PASS, register 요청의 등록 완료, 사용자의 새 입력·대화 삭제, 정지, 수정 없는 같은 revision 재요청, 실행 실패·예산 한도 등의 경계에서 자동 진행을 끝내거나 멈춘다. 같은 지적을 새 리뷰처럼 반복하지 않는다.
 
-PASS 뒤 `BeginDesignReviewRegistration`은 다른 입력 수용과 같은 writer 권한 안에서 stop·미답 카드·대기 입력·pending review·출처 제안을 검사한다. 대기 입력이 있으면 review를 steered로 끝내고 등록하지 않는다. 같은 transaction에서 `design_drafts`의 해당 id·revision을 대조하며 다르면 `ErrDesignDraftChanged`로 거부하고 다시 요청할 안내를 남긴다. 초안의 goal_id가 없으면 AddGoalTx로 추가하고 있으면 UpdateGoalTx(by="designer")로 갱신한다. 갱신 카드에서 빠진 저장 Task는 자동 goal-review를 포함해 저장된 정의와 의존 그대로 덧붙여 삭제로 해석하지 않는다. 성공하면 같은 transaction에서 초안 goal_id·registered_at·registered_run(이 리뷰 run id)을 기록한다. UpdateGoalTx의 goal_completed·review_started·deps_changed 등 거부는 transaction 전체를 되돌리고 사유를 notice에 남긴다.
+register 출처의 PASS 뒤 `BeginDesignReviewRegistration`은 다른 입력 수용과 같은 writer 권한 안에서 stop·미답 카드·대기 입력·pending review·출처 제안을 검사한다. 등록 출처는 일반·revise 턴의 register 제안만 허용한다. 대기 입력이 있으면 review를 steered로 끝내고 등록하지 않는다. 같은 transaction에서 `design_drafts`의 해당 id·revision을 대조하며 다르면 `ErrDesignDraftChanged`로 거부하고 다시 요청할 안내를 남긴다. 초안의 goal_id가 없으면 AddGoalTx로 추가하고 있으면 UpdateGoalTx(by="designer")로 갱신한다. 갱신 카드에서 빠진 저장 Task는 자동 goal-review를 포함해 저장된 정의와 의존 그대로 덧붙여 삭제로 해석하지 않는다. 성공하면 같은 transaction에서 초안 goal_id·registered_at·registered_run(이 리뷰 run id)을 기록한다. UpdateGoalTx의 goal_completed·review_started·deps_changed 등 거부는 transaction 전체를 되돌리고 사유를 notice에 남긴다.
 
 Goal transaction 뒤 엔진은 Deps.RegisterGoal을 취소와 독립된 5분 context로 한 번 부른다. 이 callback은 저장된 Goal의 issue가 없으면 생성하고 있으면 현재 본문·checklist만 편집하며 Goal을 쓰지 않는다. 실패나 경고는 Goal을 되돌리지 않고 notice에 사유와 `theora goal issue <goal>` 재동기화 안내를 남긴다. 이 명령도 issue가 있으면 현재 등록본으로 편집한다. CLI goal add의 issue 생성 순서·재시도 정책은 그대로다. callback이 없는 엔진도 로컬 Goal 등록은 완료한다.
 
 FinishDesignReviewRegistration은 답·notice와 terminal delivery만 저장하고 등록 중 들어온 다른 입력을 실패시키지 않는다. 답은 `설계 리뷰 r<n>: PASS. <요약>`이며 성공 안내에는 Goal 링크가 있다. 정지가 Goal 커밋 뒤 들어와도 결과를 숨기지 않는다. 대화는 계속 입력을 받고 다른 초안도 독립적으로 등록할 수 있다.
 
-재시작 시 이미 PASS인 미완료 review를 다시 리뷰하거나 자동 등록하지 않는다. 해당 초안의 registered_run이 그 PASS run id와 같으면 Goal 등록 성공을 확인하고, 다르면 등록하지 않은 것으로 보고 다시 요청하도록 notice에 기록한다. PASS 저장 뒤 Goal 쓰기 전에 끊긴 경우와 Goal transaction 뒤 끊긴 경우를 구별하며, 내용이 같은 다른 Goal을 성공으로 간주하지 않는다.
+재시작 시 이미 PASS인 미완료 review를 다시 리뷰하거나 자동 등록하지 않는다. 출처 행동이 review면 PASS 답과 등록 준비 안내로 끝내며 등록 확인·등록 실패 안내는 하지 않는다. register 출처만 해당 초안의 registered_run이 그 PASS run id와 같으면 Goal 등록 성공을 확인하고, 다르면 등록하지 않은 것으로 보고 다시 요청하도록 notice에 기록한다. PASS 저장 뒤 Goal 쓰기 전에 끊긴 경우와 Goal transaction 뒤 끊긴 경우를 구별하며, 내용이 같은 다른 Goal을 성공으로 간주하지 않는다. PASS 답은 정상 review 종료·등록 경로·재시작 경로가 `designPassAnswer` 하나로 만든다.
 
 ### 20.7 끼어들기와 정지
 

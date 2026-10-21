@@ -451,6 +451,7 @@ func TestTelegramNotices(t *testing.T) {
 	t.Run("TelegramNotifiesOnce", caseTelegramNotifiesOnce)
 	t.Run("TelegramSeedsWithoutSending", caseTelegramSeedsWithoutSending)
 	t.Run("TelegramWaitsForMaestroHandover", caseTelegramWaitsForMaestroHandover)
+	t.Run("TelegramSettingsDuringSend", caseTelegramSettingsDuringSend)
 }
 
 func TestUILifecycle(t *testing.T) {

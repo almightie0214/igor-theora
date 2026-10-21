@@ -127,7 +127,17 @@ func validDesignSource(row designSourceRow) bool {
 	}
 	if row.kind == "review" {
 		a := designDraftAction(row.result)
-		return (row.parentKind == "" || row.parentKind == "revise") && row.stage == "design" && a != nil && a.Action == "register"
+		if row.stage != "design" || a == nil {
+			return false
+		}
+		switch row.parentKind {
+		case "", "revise":
+			return true
+		case "answer":
+			return a.Action == "review"
+		default:
+			return false
+		}
 	}
 	var value struct {
 		Revision int64  `json:"revision"`

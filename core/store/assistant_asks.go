@@ -52,7 +52,12 @@ func (s *Store) AssistantRunActive(ctx context.Context, runID int64) (bool, erro
 }
 
 func (s *Store) PendingAssistantAsks(ctx context.Context, now time.Time) ([]AssistantAsk, error) {
-	rows, err := s.db.QueryContext(ctx, assistantAsksSQL+` AND EXISTS(SELECT 1 FROM runs r JOIN design_turns t ON t.run_id=r.id WHERE r.id=e.run_id AND r.status='running' AND r.stage='design' AND t.answer IS NULL AND t.error='') AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload) AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')) ORDER BY e.seq`)
+	rows, err := s.db.QueryContext(ctx, `SELECT e.run_id,json_extract(e.payload,'$.assistant_ask')
+ FROM (SELECT id FROM runs WHERE status='running' AND stage='design') r
+ CROSS JOIN events e ON e.run_id=r.id AND e.kind='note'
+ WHERE json_valid(e.payload) AND json_type(e.payload,'$.assistant_ask')='object'
+ AND EXISTS(SELECT 1 FROM design_turns t WHERE t.run_id=r.id AND t.answer IS NULL AND t.error='')
+ AND NOT EXISTS(SELECT 1 FROM events d WHERE d.run_id=e.run_id AND d.kind='note' AND json_valid(d.payload) AND json_extract(d.payload,'$.assistant_decision.seq')=json_extract(e.payload,'$.assistant_ask.seq')) ORDER BY e.seq`)
 	if err != nil {
 		return nil, err
 	}

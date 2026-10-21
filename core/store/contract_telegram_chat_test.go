@@ -121,6 +121,49 @@ func checkTelegramChatKind(t *testing.T, s *Store, chat int64) {
 	if general == chat {
 		t.Fatal("general input landed in the Telegram chat")
 	}
+	checkAskReadsByRun(t, s, at)
+	checkBlockedReadsByRun(t, s, at)
+}
+
+// An ask is a pending request only while its design run is running.
+func checkAskReadsByRun(t *testing.T, s *Store, at time.Time) {
+	ctx := context.Background()
+	turn, err := s.AcceptAssistantTelegram(ctx, 42, 2, "ask after finish", "", "sandbox", nil, at)
+	designError(t, err, nil)
+	run := askRun(t, s, turn, 2, at)
+	if err := s.FinishRun(ctx, run, "succeeded", "", "", Usage{}, at); err != nil {
+		t.Fatal(err)
+	}
+	asks, err := s.PendingAssistantAsks(ctx, at)
+	designError(t, err, nil)
+	for _, ask := range asks {
+		if ask.RunID == run {
+			t.Fatalf("finished run ask = %+v", ask)
+		}
+	}
+	if len(asks) != 2 {
+		t.Fatalf("asks = %+v", asks)
+	}
+}
+
+// A run linked to two turns still reports each blocked note once, in seq order.
+func checkBlockedReadsByRun(t *testing.T, s *Store, at time.Time) {
+	ctx := context.Background()
+	run, err := s.StartRun(ctx, Run{GoalID: DesignGoal, TaskID: DesignTask, Stage: "design", StartedAt: at})
+	designError(t, err, nil)
+	for _, note := range []string{"first", "second"} {
+		designError(t, s.AppendEvent(ctx, run, "note", fmt.Sprintf(`{"assistant_blocked":{"source":%q}}`, note), at), nil)
+	}
+	for _, message := range []int64{3, 4} {
+		turn, err := s.AcceptAssistantTelegram(ctx, 42, message, "blocked turns", "", "sandbox", nil, at)
+		designError(t, err, nil)
+		designError(t, s.SetDesignTurnRun(ctx, turn, run), nil)
+	}
+	events, err := s.AssistantBlockedEvents(ctx)
+	designError(t, err, nil)
+	if len(events) != 2 || events[0].Payload == events[1].Payload || events[0].Seq >= events[1].Seq || events[0].RunID != run {
+		t.Fatalf("blocked events = %+v", events)
+	}
 }
 
 // askRun links the turn to an open design run and appends one pending ask.
