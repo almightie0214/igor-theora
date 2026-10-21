@@ -17,7 +17,7 @@ run(`
 `);
 executionControls.A={contract:1,generation:1000,available:true,auto_start:false};await move('/tasks?project=A&view=status');await flush();
 function headers(selector,labels) {
- assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-sort]')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
+ assert.deepEqual($(selector).querySelectorAll('thead th').map(n=>(n.querySelector('[data-sort]')?.textContent||n.querySelector('.column-label')?.textContent||n._text).replace(/ [▲▼]$/,'')),labels);
 }
 headers('#board',['ID','제목','Goal','진행','동작']);
 run('sourceViews.get("A").tasks.reverse();board();');

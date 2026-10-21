@@ -186,7 +186,7 @@ async function checkShellRoutes() {
  for(const [path,screen] of [['/','tasks'],['/usage-view','usage']]){await move(path);assert.equal(document.body.dataset.screen,screen);assert.ok($('content').children.length);}
  for(const [by,last] of [['goal','run 수'],['stage','run 수'],['model','응답 수']]) {
   await move('/usage');$('page-tools').querySelector('[data-usage="'+by+'"]').click();await flush();
-  assert.deepEqual($('content').querySelectorAll('.usage-table th').slice(1,5).map(n=>n.textContent),['uncached 입력','전체 입력 (캐시 포함)','출력',last]);
+  assert.deepEqual($('content').querySelectorAll('.usage-table th').slice(1,6).map(n=>n.textContent),['uncached 입력','전체 입력 (캐시 포함)','캐시 적중','출력',last]);
  }
  await move('/tasks?view=graph');assert.equal($('search').hidden,false);
  const summary=$('quota-menu').querySelector('summary'),collapse=$('collapse'),summaryParent=summary.parent,collapseParent=collapse.parent;

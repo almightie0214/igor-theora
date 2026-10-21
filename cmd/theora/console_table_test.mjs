@@ -190,6 +190,15 @@ headRoot.innerHTML=T.tableHead('board',empty);
 assert.equal(headRoot.querySelector('th[data-col="id"]').getAttribute('aria-sort'),'ascending');
 assert.ok(headRoot.querySelector('th[data-col="id"] [data-sort]').querySelector('.chevron'),'the default column shows its direction chevron');
 assert.equal(headRoot.querySelector('th[data-col="task"] [data-sort]').querySelector('.chevron'),null,'an unsorted column shows no chevron');
+// The head text sits in one label span that clips inside the column, the chevron sits outside it,
+// and the button names the whole text for a column too narrow to show it.
+for(const column of ['id','task','goal']) {
+ const button=headRoot.querySelector(`th[data-col="${column}"] [data-sort]`);
+ assert.equal(button.querySelector('.column-label').textContent,T.columns[column].label,column+' head text is one label span');
+ assert.equal(button.getAttribute('title'),T.columns[column].label,column+' head names its whole text');
+}
+assert.equal(headRoot.querySelector('th[data-col="id"] [data-sort]').children.map(node=>node.className).join(','),'column-label,chevron up','the chevron stays outside the label span');
+assert.equal(headRoot.querySelector('th[data-col="stage"] .column-label').textContent,'진행','an unsorted head text also sits in the label span');
 assert.equal(headRoot.querySelector('th[data-col="stage"]').getAttribute('aria-sort')??null,null);
 // A handle sits on each boundary between neighbouring columns; the last column has none.
 assert.doesNotMatch(T.tableCols('board'),/"}/,'rendered col width has a stray attribute after its value');
@@ -251,6 +260,9 @@ draw(markup([...rest,...drawn]));
 assert.deepEqual(order(),['r3','r4','fixed','r2','r1'],'the remembered order was not applied to the redrawn table');
 assert.equal(mark('attempt'),'ascending','the redrawn header lost the remembered direction');assert.equal(mark('task'),'none');
 assert.ok(sample().querySelector('[data-sort="attempt"] .chevron'),'the redrawn header lost the direction indicator');
+// drawHead rewrites the head text through the same label span, with the chevron outside it.
+assert.equal(sample().querySelector('[data-sort="attempt"] .column-label').textContent,T.columns.attempt.label,'a rewritten head keeps its label span');
+assert.deepEqual(sample().querySelector('[data-sort="attempt"]').children.map(node=>node.className),['column-label','chevron up'],'a rewritten head keeps the chevron outside its label span');
 // A cell-only change does nothing by itself; the updating side asks for the order again.
 sample().querySelector('[data-row="r4"] td[data-col="attempt"]').setAttribute('data-sort-value','5');
 watcher();
@@ -349,6 +361,45 @@ assert.equal(colWidth(config('md-first'),'1'),110);assert.equal(colWidth(config(
 assert.equal(direction('md-first','1'),'ascending');assert.equal(direction('md-second','1'),'none');
 assert.deepEqual(rowsOf(config('md-first')),['md-first-low','md-first-high']);
 assert.deepEqual(rowsOf(config('md-second')),['md-second-high','md-second-low']);
+// Content fit: a fixed column without a stored width starts at its measured content, kept
+// between its minimum and 320, while the remaining-area column takes the rest. An area change
+// reuses those numbers instead of measuring again, a redraw measures its new DOM, a stored
+// width wins over the content, and an unmeasurable head falls back to the definition's width.
+const fitDef={name:'fit',key:'fit',label:'fit',class:'task-table',dom:true,cols:['a','b','room'],room:'room',saved:['a','b'],sorts:{a:'asc',b:'asc'},defaultSort:'a',
+ columns:{a:{label:'a',min:64,width:120},b:{label:'b',min:64,width:120},room:{label:'방',min:100,width:100}}};
+const fitRow='<tr><td data-col="a">1</td><td data-col="b">2</td><td data-col="room">3</td></tr>';
+let measures=0;
+function drawFit(area,content={a:20,b:1000,room:50}) {
+ dom.root.innerHTML=T.tableFrame(fitDef,'',fitRow);
+ dom.root.querySelector('.table-scroll').clientWidth=area;
+ for(const head of dom.root.querySelector('thead').querySelectorAll('th[data-col]'))head.getBoundingClientRect=()=>{measures++;return {width:content[head.dataset.col]};};
+ watcher();
+ return dom.root.querySelector('[data-table="fit"]');
+}
+const fitWidth=(table,key)=>Number(table.querySelector(`col[data-col="${key}"]`).getAttribute('width'));
+const fitTotal=table=>fitDef.cols.reduce((n,key)=>n+fitWidth(table,key),0);
+let fit=drawFit(1400);
+assert.equal(fitWidth(fit,'a'),64,'a content width below the minimum rises to the minimum');
+assert.equal(fitWidth(fit,'b'),320,'a content width above the cap is cut to the cap');
+assert.equal(fitWidth(fit,'room'),1400-64-320,'the remaining-area column takes the rest');
+assert.equal(fitTotal(fit),1400,'the content-fit total is the area');
+assert.equal(measures,3,'the first fit measures each head once');
+dom.root.querySelector('.table-scroll').clientWidth=1000;pageSizing.layout();
+assert.equal(measures,3,'an area change must not measure the content again');
+assert.equal(fitWidth(fit,'a'),64);assert.equal(fitWidth(fit,'b'),320);
+assert.equal(fitWidth(fit,'room'),1000-64-320,'a roomier area goes to the remaining-area column');
+dom.root.querySelector('.table-scroll').clientWidth=300;pageSizing.layout();
+assert.equal(measures,3,'a narrow area must not measure the content again');
+assert.equal(fitTotal(fit),300,'a narrow area keeps the content-fit columns and scales them to the area');
+for(const key of ['a','b'])assert.ok(fitWidth(fit,key)>=fitDef.columns[key].min,key);
+values.set(T.storageKey(fitDef),JSON.stringify({b:200}));
+fit=drawFit(1400);
+assert.equal(fitWidth(fit,'b'),200,'a stored width wins over the measured content');
+assert.equal(measures,6,'a redrawn table measures its new DOM again');
+values.delete(T.storageKey(fitDef));
+fit=drawFit(1400,{});
+assert.equal(fitWidth(fit,'a'),120,'an unmeasurable column falls back to its definition width');
+assert.equal(fitWidth(fit,'b'),120);
 // Replacing an accounts view must release its table subtree, not just hide it from reset.
 function drawAccounts() {
  draw(T.tableFrame('accounts','', '<tr><td data-col="account">Account</td><td data-col="usage">0%</td><td data-col="detail">Ready</td><td data-col="accountActions">Edit</td></tr>'));
