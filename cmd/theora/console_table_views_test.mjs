@@ -49,6 +49,13 @@ function frame(table,cols,boundary) {
  assert.deepEqual(heads(table).map(head=>head.dataset.col),cols,name+' heads');
  assert.deepEqual(table.querySelectorAll('[data-sort]').map(button=>button.dataset.sort),cols,name+' sortable heads');
  assert.equal(table.querySelectorAll('.column-size').length,cols.length-1,name+' boundary count');
+ // The console dispatcher owns a head click only when the frame does not: it decides with
+ // `if(T.tableDef(sort.closest('[data-table]')?.dataset.table)?.dom)return;`. It looks the
+ // table up by its DOM name, but a table whose columns change has no static definition, so
+ // the name must still answer. Without that, a Markdown head click falls through to the
+ // Task/done sort and rewrites the address. Only `dom` matters here: sibling configurations
+ // of one name legitimately differ in columns.
+ assert.equal(T.tableDef(name)?.dom,true,name+' tells the console it owns the sort');
  // The room column can give its neighbour 10px before trading it back to the right.
  press(table,boundary,'ArrowLeft');
  const before=widths(table),index=cols.indexOf(boundary);

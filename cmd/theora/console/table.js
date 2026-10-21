@@ -43,7 +43,12 @@ export const tables = {
 const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap();
 // A table whose columns change keeps its widths on this page only.
 const pageStorage={getItem:key=>pageValues.get(key)??null,setItem:(key,value)=>pageValues.set(key,String(value))};
-export const tableDef=table=>typeof table==='string'?tables[table]??defs.get(table):table;
+// A table whose columns change registers under its configuration key. A bare name also has to
+// find it, because the console asks by name whether the frame owns a head click
+// (`T.tableDef(table.dataset.table)?.dom`, console.js); without that a Markdown head click
+// falls through to the server-side Task and done sorts and rewrites the address. Every
+// configuration of one name answers alike, so which one answers does not matter.
+export const tableDef=table=>typeof table==='string'?tables[table]??defs.get(table)??[...defs.values()].find(def=>def.name===table):table;
 const definitionOf=table=>table.dataset.tableKey?defs.get(table.dataset.tableKey):tables[table.dataset.table];
 const columnOf=(def,key)=>def.columns?.[key]??columns[key];
 const firstDir=(def,key)=>def.sorts?.[key]==='desc'?'desc':'asc';
