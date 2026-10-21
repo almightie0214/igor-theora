@@ -386,7 +386,7 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .event-result[data-tone=error]{color:var(--danger-text)}
 .event-detail{cursor:text;margin:4px 0;padding:0 8px}
 .event-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}
-.event-detail .md-table{overflow:visible}
+.event-detail .table-scroll{overflow:visible}
 .event-detail th,.event-detail td{white-space:normal;overflow-wrap:anywhere}
 .event time{display:flex;align-items:center;gap:4px;color:var(--muted);white-space:nowrap;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-variant-numeric:tabular-nums}
 .run-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:32px;min-height:32px;padding:0 8px;background:var(--bg-sub);font-size:12px;font-weight:500;overflow:hidden;white-space:nowrap}
@@ -868,7 +868,7 @@ body[data-screen=design] #content-wrap{overflow:hidden}
 .markdown blockquote{margin:12px 0;padding-left:12px;border-left:2px solid var(--line);color:var(--muted)}
 .markdown p{white-space:pre-line;margin:8px 0}
 .markdown li{margin:4px 0}
-.md-table{overflow:auto}
+.markdown-table{table-layout:fixed}
 .markdown th,.markdown td{padding:8px;height:auto}
 .goal-checklist{list-style:none;padding:0;margin:16px 0}
 .goal-checklist li{display:flex;align-items:center;gap:8px;padding:6px;border-radius:6px}
@@ -1088,7 +1088,10 @@ button:hover,tr.group button:hover,.goal-checklist button:hover,#detail nav [dat
 .theme-source:empty{display:none}
 .theme-sample{position:sticky;top:0;align-self:start;min-width:0;background:var(--bg);color:var(--text)}
 .theme-sample .row{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
-.theme-sample table{width:100%;margin:12px 0}
+.text-table{table-layout:fixed}
+.text-table[data-table=design-tasks]{min-width:416px}
+.text-table[data-table=theme-sample]{min-width:256px}
+.theme-sample .table-scroll{margin:12px 0}
 .theme-sample .theme-selected{background:var(--accent-soft);outline:1px solid var(--accent-ring);outline-offset:-1px}
 .theme-sample-log{display:flex;align-items:center;gap:8px;min-height:32px;border-bottom:1px solid var(--line)}
 .theme-sample-log>span:last-child{min-width:0;overflow-wrap:anywhere}

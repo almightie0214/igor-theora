@@ -1,6 +1,6 @@
 import {card,graphLayout,graphRoutes} from './graph.js';
 import {tableFrame,tableDef,columnCount} from './table.js';
-export {columnCount};
+export {columnCount,tableFrame};
 
 export const themes=[
  {id:'light',name:'기본 라이트',scheme:'light'},
@@ -84,6 +84,15 @@ function mdVisual(code) {
  return `<iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe>`;
 }
 const mdCells = line => line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'));
+// A Markdown table owns no fixed columns, so each ordinal is a column of this text's own
+// configuration. The escaped cell text keys the column and names it for assistive tech, while
+// the existing inline conversion supplies what the head shows.
+function mdTable(head,rows) {
+ const cols=head.map((_,n)=>String(n));
+ const columns=Object.fromEntries(head.map((cell,n)=>[String(n),{label:cell,head:mdInline(cell),min:64,width:64}]));
+ const def={name:'markdown',label:'Markdown',class:'markdown-table',dom:true,memory:'page',cols,room:cols.at(-1),saved:cols.slice(0,-1),columns,sorts:Object.fromEntries(cols.map(key=>[key,'asc']))};
+ return tableFrame(def,'',rows);
+}
 function mdBlocks(lines) {
  let html='', i=0;
  while(i<lines.length) {
@@ -102,9 +111,9 @@ function mdBlocks(lines) {
    html+=`<blockquote>${mdBlocks(quote)}</blockquote>`;continue;
   }
   if(line.includes('|') && i+1<lines.length && mdCells(lines[i+1]).every(cell=>/^:?-{3,}:?$/.test(cell))) {
-   html+='<div class="md-table"><table><thead><tr>'+mdCells(line).map(cell=>`<th>${mdInline(cell)}</th>`).join('')+'</tr></thead><tbody>';i+=2;
-   while(i<lines.length && lines[i].includes('|'))html+='<tr>'+mdCells(lines[i++]).map(cell=>`<td>${mdInline(cell)}</td>`).join('')+'</tr>';
-   html+='</tbody></table></div>';continue;
+   const head=mdCells(line),rows=[];i+=2;
+   while(i<lines.length && lines[i].includes('|'))rows.push('<tr>'+mdCells(lines[i++]).map((cell,n)=>`<td data-col="${n}">${mdInline(cell)}</td>`).join('')+'</tr>');
+   html+=mdTable(head,rows.join(''));continue;
   }
   if(mdItem(line)){const list=mdList(lines,i);html+=list.html;i=list.end;continue;}
   const paragraph=[line];i++;

@@ -193,7 +193,7 @@ console.log(`Environment: ${process.version} ${process.platform}/${process.arch}
  assert.ok(syntax.includes('&lt;raw&gt;'));assert.doesNotMatch(syntax,/<raw>/);
  for(const [row,want] of [[String.raw`| a \| b | c |`,['a | b','c']],[String.raw`a | b\|`,['a','b|']]]) {
   const table=V.md('| A | B |\n| --- | --- |\n'+row);
-  const cells=[...table.matchAll(/<td>(.*?)<\/td>/g)].map(match=>match[1]);
+  const cells=[...table.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map(match=>match[1]);
   assert.deepEqual(cells,want,row);
  }
 }

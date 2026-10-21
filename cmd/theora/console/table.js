@@ -34,7 +34,11 @@ export const tables = {
  mcp:{name:'mcp',key:'mcp',label:'MCP',class:'settings-table mcp-table',dom:true,cols:['name','kind','status','tools','actions'],room:'name',saved:['kind','status','tools','actions'],sorts:{name:'asc',kind:'asc',status:'asc',tools:'asc',actions:'asc'},
   columns:{name:{label:'이름',min:160,width:160},kind:{label:'종류 · 자격',min:96,width:96},status:{label:'상태',min:64,width:64},tools:{label:'허용 도구 수',min:64,width:64},actions:{label:'동작',min:96,width:96}}},
  rules:{name:'rules',key:'rules',label:'허락 규칙',class:'settings-table mcp-table',dom:true,cols:['target','outside','action','delete'],room:'target',saved:['outside','action','delete'],sorts:{target:'asc',outside:'asc',action:'asc',delete:'asc'},
-  columns:{target:{label:'이럴 때',min:160,width:160},outside:{label:'실행 방식',min:96,width:96},action:{label:'어떻게',min:96,width:96},delete:{label:'삭제',min:96,width:96}}}
+  columns:{target:{label:'이럴 때',min:160,width:160},outside:{label:'실행 방식',min:96,width:96},action:{label:'어떻게',min:96,width:96},delete:{label:'삭제',min:96,width:96}}},
+ 'design-tasks':{name:'design-tasks',key:'design-tasks',label:'설계 초안 Task',class:'text-table',dom:true,cols:['id','title','deps','touches'],room:'title',saved:['id','deps','touches'],sorts:{id:'asc',title:'asc',deps:'asc',touches:'asc'},
+  columns:{id:{label:'id',min:64,width:64},title:{label:'제목',min:160,width:160},deps:{label:'deps',min:96,width:96},touches:{label:'touches',min:96,width:96}}},
+ 'theme-sample':{name:'theme-sample',key:'theme-sample',label:'테마 샘플',class:'text-table',dom:true,cols:['task','status'],room:'task',saved:['status'],sorts:{task:'asc',status:'asc'},
+  columns:{task:{label:'작업',min:160,width:160},status:{label:'상태',min:96,width:96}}}
 };
 const arrows=new Map(),defs=new Map(),pageValues=new Map(),orders=new Map(),drawn=new WeakMap();
 // A table whose columns change keeps its widths on this page only.
@@ -43,6 +47,9 @@ export const tableDef=table=>typeof table==='string'?tables[table]??defs.get(tab
 const definitionOf=table=>table.dataset.tableKey?defs.get(table.dataset.tableKey):tables[table.dataset.table];
 const columnOf=(def,key)=>def.columns?.[key]??columns[key];
 const firstDir=(def,key)=>def.sorts?.[key]==='desc'?'desc':'asc';
+// A column whose head carries Markdown markup shows that HTML; label stays the escaped text
+// that seeds the key and the attributes.
+const headOf=column=>column.head??column.label;
 export const tableKey=def=>def.name+'|'+def.cols.map(encodeURIComponent).join(',')+(def.name==='markdown'?'|'+def.cols.map(key=>encodeURIComponent(columnOf(def,key).label)).join(','):'');
 export const columnCount=table=>tableDef(table).cols.length;
 export const storageKey=table=>{const def=tableDef(table);return def.memory==='page'?tableKey(def):'theora.table.'+def.key;};
@@ -95,7 +102,7 @@ function columnHead(key,def,saved,order) {
  const sortable=!!def.sorts?.[key], mark=sortMark(def,order,key), count=order?.filters?.[key]?.size||0;
  const column=columnOf(def,key);
  // The chevron follows the mark, so the default column keeps its direction indicator.
- const label=sortable?`<button class="column-sort" data-sort="${key}">${column.label}${mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${order.arrow||''}</span>`}</button>`:column.label;
+ const label=sortable?`<button class="column-sort" data-sort="${key}">${headOf(column)}${mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${order.arrow||''}</span>`}</button>`:headOf(column);
  const filter=def.filters?.includes(key)?`<button class="icon-btn column-filter" data-column-filter="${key}" aria-label="${column.label} 필터${count?` · ${count}개 선택`:''}" aria-haspopup="listbox" aria-expanded="false" aria-pressed="${!!count}">${order?.filterIcon||''}</button>`:'';
  return `<th scope="col" data-col="${key}"${sortable?` aria-sort="${mark}"`:''}>${label}${filter}${sizeHandle(key,def,saved[key]??column.width??column.min)}</th>`;
 }
@@ -210,7 +217,7 @@ function drawHead(table,def,order,focus=null) {
   const button=head.querySelector('[data-sort]');
   if(!button)continue;
   const chevron=mark==='none'?'':`<span class="chevron ${mark==='ascending'?'up':''}">${arrows.get(tableKey(def))||''}</span>`;
-  button.innerHTML=columnOf(def,column).label+chevron;
+  button.innerHTML=headOf(columnOf(def,column))+chevron;
  }
  if(focus)table.querySelector(`[data-sort="${focus}"]`)?.focus({preventScroll:true});
 }
