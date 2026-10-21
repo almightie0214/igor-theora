@@ -26,9 +26,10 @@ import (
 var errRunGateInvalid = errors.New("theora.gate.json을 정의하라 (theora init이 초안을 쓴다)")
 var errRunContextInvalid = errors.New("role context_tokens configuration error")
 var errRunHarnessMissing = errors.New("project.harness_contract를 적어라")
+var errRunHarnessUnreadable = errors.New("project.harness_contract 파일을 읽을 수 없다")
 
 func runConfigurationError(err error) bool {
-	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
+	return errors.Is(err, errRunGateInvalid) || errors.Is(err, errRunContextInvalid) || errors.Is(err, errRunHarnessMissing) || errors.Is(err, errRunHarnessUnreadable) || errors.Is(err, gitops.ErrSymbolicTheoraRef)
 }
 
 func startRun(ctx context.Context, cfg config.Config, a arguments, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
@@ -257,19 +258,42 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 	return deps, nil
 }
 
+// logContractSources reports the contract sources and refuses an unreadable harness.
 func logContractSources(project config.Project, logger *slog.Logger) error {
 	sources, err := engine.ContractSources(project.Path, project.RoleContracts, project.HarnessContract)
 	if err != nil {
 		return err
 	}
-	if project.HarnessContract == "" && sources["harness"] == "theora" {
-		return errRunHarnessMissing
+	file := project.HarnessContract
+	if sources["harness"] == "project" {
+		file = filepath.Join(project.Path, ".theora", "AGENTS.md")
+	} else if err := openHarnessFile(file); err != nil {
+		return err
 	}
-	var attrs []any
+	attrs := []any{"harness_file", file}
 	for _, name := range []string{"harness", "implementer", "reviewer", "maestro", "briefer", "designer", "curator", "retro"} {
 		attrs = append(attrs, name, sources[name])
 	}
 	logger.Info("contracts", attrs...)
+	return nil
+}
+
+// openHarnessFile reports an unset, non-regular, or unreadable Theora harness file.
+func openHarnessFile(path string) error {
+	if path == "" {
+		return errRunHarnessMissing
+	}
+	file, err := os.Open(path)
+	if err == nil {
+		info, statErr := file.Stat()
+		if statErr == nil && !info.Mode().IsRegular() {
+			statErr = errors.New("not a regular file")
+		}
+		err = errors.Join(statErr, file.Close())
+	}
+	if err != nil {
+		return fmt.Errorf("%w: %s: %v", errRunHarnessUnreadable, path, err)
+	}
 	return nil
 }
 

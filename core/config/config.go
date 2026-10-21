@@ -187,12 +187,16 @@ func Parse(path string, data []byte) (Config, error) {
 	return cfg, nil
 }
 
-// DefaultRoles locates roles in the source checkout, or projectPath for trimmed builds.
+// DefaultRoles locates roles in the source checkout, or projectPath when no checkout is present.
 func DefaultRoles(projectPath string) string {
-	if root := sourceCheckout(); root != "" {
-		return filepath.Join(root, "roles")
+	return rolesFromSource(projectPath, sourceCheckout())
+}
+
+func rolesFromSource(projectPath, root string) string {
+	if root == "" {
+		return filepath.Join(projectPath, "roles")
 	}
-	return filepath.Join(projectPath, "roles")
+	return filepath.Join(root, "roles")
 }
 
 // DefaultHarness never substitutes the target project for the Theora checkout.
@@ -209,10 +213,24 @@ func harnessFromSource(root string) string {
 
 func sourceCheckout() string {
 	_, source, _, ok := runtime.Caller(0)
-	if ok && filepath.IsAbs(source) {
-		return filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	if !ok {
+		return ""
 	}
-	return ""
+	return checkoutOf(source)
+}
+
+// checkoutOf drops a source path whose checkout no longer exists: an automatic
+// rebuild compiles in a worktree that is removed right afterwards.
+func checkoutOf(source string) string {
+	if !filepath.IsAbs(source) {
+		return ""
+	}
+	root := filepath.Clean(filepath.Join(filepath.Dir(source), "..", ".."))
+	info, err := os.Stat(root)
+	if err != nil || !info.IsDir() {
+		return ""
+	}
+	return root
 }
 
 // JSON null must not silently retain a default for an explicitly supplied key.

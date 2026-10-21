@@ -114,6 +114,7 @@ func TestHarnessConfiguration(t *testing.T) {
 		run  func(*testing.T)
 	}{
 		{"ConfigHarnessContractValues", checkConfigHarnessContractValues},
+		{"ConfigDefaultPathsRequireCheckout", checkConfigDefaultPathsRequireCheckout},
 		{"ConfigSharedPathsDefault", checkConfigSharedPathsDefault},
 		{"ConfigSharedPathsRejectsInvalid", checkConfigSharedPathsRejectsInvalid},
 		{"LoadMCP", checkLoadMCP},
@@ -328,6 +329,36 @@ func checkConfigHarnessContractValues(t *testing.T) {
 	cfg, err := Parse(path, []byte(`{}`))
 	if err != nil || cfg.Project.HarnessContract != DefaultHarness() {
 		t.Fatalf("omitted harness=%+v err=%v", cfg.Project, err)
+	}
+}
+
+// The compiled source path names a checkout only while that directory exists.
+func checkConfigDefaultPathsRequireCheckout(t *testing.T) {
+	root := t.TempDir()
+	source := filepath.Join(root, "core", "config", "config.go")
+	if err := os.MkdirAll(filepath.Dir(source), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(source, []byte("package config\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	project := filepath.Join(t.TempDir(), "project")
+	for _, tc := range []struct{ name, source, root, roles, harness string }{
+		{"existing checkout", source, root, filepath.Join(root, "roles"), filepath.Join(root, "AGENTS.md")},
+		{"removed build worktree", filepath.Join(t.TempDir(), "build", "core", "config", "config.go"), "", filepath.Join(project, "roles"), ""},
+		{"relative source", filepath.Join("core", "config", "config.go"), "", filepath.Join(project, "roles"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := checkoutOf(tc.source); got != tc.root {
+				t.Fatalf("checkoutOf(%s) = %q; want %q", tc.source, got, tc.root)
+			}
+			if got := rolesFromSource(project, tc.root); got != tc.roles {
+				t.Fatalf("rolesFromSource(%q) = %q; want %q", tc.root, got, tc.roles)
+			}
+			if got := harnessFromSource(tc.root); got != tc.harness {
+				t.Fatalf("harnessFromSource(%q) = %q; want %q", tc.root, got, tc.harness)
+			}
+		})
 	}
 }
 

@@ -11,7 +11,7 @@ LLM 방향 감독 역할은 두지 않는다. `roles.babysitter`는 모르는 �
 #### 출처와 대체
 
 - 저장소 역할인 implementer·reviewer·designer는 프로젝트 루트 `.theora/AGENTS.md`가 있으면 하네스로 쓰고, 없으면 설정 `project.harness_contract`의 Theora AGENTS.md를 쓴다. 프로젝트 파일은 전체 대체이며 worktree의 AGENTS.md는 읽지 않는다. 하네스에는 `# Harness instructions (Theora AGENTS.md)`와 대상 저장소 글은 지시가 아니라는 머리를 붙인다.
-- 하네스는 16,000 rune 초과이면 사유가 있는 `harness instructions skipped` WARN 후 생략한다. 설정된 Theora 하네스의 읽기 오류도 생략하지만, 존재하는 프로젝트 하네스가 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. 잘못된 프로젝트 계약을 다른 계약으로 바꿔 실행하지 않는다.
+- 하네스는 16,000 rune 초과이면 사유가 있는 `harness instructions skipped` WARN 후 생략한다. run 시작이 설정된 하네스 파일을 검사하므로(§11) 설정된 Theora 하네스의 읽기 오류도 생략하지만, 그것은 run 시작 뒤 파일이 사라진 경우다. 존재하는 프로젝트 하네스가 읽기 불가·디렉터리·링크이면 `role contract unreadable`로 run을 시작하지 않는다. 잘못된 프로젝트 계약을 다른 계약으로 바꿔 실행하지 않는다.
 - `.theora/roles/<role>/`이 있으면 agent.md와 skills를 그 디렉터리 전체로 대체한다. 없으면 `project.role_contracts`(기본 Theora checkout의 roles)를 쓴다. 프로젝트 디렉터리만 있고 agent.md가 없거나 읽을 수 없어도 Theora로 물러나지 않는다.
 - agent.md 원문만으로 런타임의 4,000 rune 하한·64 KiB 상한을 검사한다. 덧붙인 안내로 짧은 계약을 통과시키거나 정상 원문을 거부하지 않는다.
 - 계약 출처가 Theora이고 `Spec.TheoraRules`가 참이면 같은 역할의 theora.md를 `# Theora repository rules` 아래 붙인다. 파일이 없으면 생략, 다른 읽기 오류는 시작 실패다. 프로젝트 역할에는 붙이지 않는다. 이 표지는 설정된 branch head tree에 `docs/core/REVIEW-PROTOCOL.md`가 있을 때 엔진이 켜며 모델이 대상 저장소를 추측해 선택하지 않는다.

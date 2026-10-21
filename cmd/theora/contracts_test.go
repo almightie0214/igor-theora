@@ -1,9 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -186,6 +190,70 @@ func TestEngineParent(t *testing.T) {
 	t.Run("ExecutionActivation", caseExecutionActivation)
 	t.Run("RunParentRefusesSecondParent", caseRunParentRefusesSecondParent)
 	t.Run("ParentFailureWindowAndTaskSelection", caseParentFailureWindowAndTaskSelection)
+	t.Run("RunHarnessFile", caseRunHarnessFile)
+}
+
+// A selected Theora harness that is not a readable regular file stops the run;
+// the log reports which file the selected source uses.
+func caseRunHarnessFile(t *testing.T) {
+	project := t.TempDir()
+	contracts := filepath.Join(t.TempDir(), "roles")
+	if err := os.MkdirAll(contracts, 0700); err != nil {
+		t.Fatal(err)
+	}
+	readable := filepath.Join(t.TempDir(), "AGENTS.md")
+	writeTestFile(t, readable, "# configured harness\n")
+	directory := t.TempDir()
+	missing := filepath.Join(directory, "missing.md")
+	projectHarness := filepath.Join(project, ".theora", "AGENTS.md")
+	for _, tc := range []struct {
+		name, harness string
+		projectText   string
+		wantErr       error
+		wantPath      string
+		wantSource    string
+		wantFile      string
+	}{
+		{"missing file", missing, "", errRunHarnessUnreadable, missing, "", ""},
+		{"directory", directory, "", errRunHarnessUnreadable, directory, "", ""},
+		{"readable file", readable, "", nil, "", "theora", readable},
+		{"project file wins", missing, "# project harness\n", nil, "", "project", projectHarness},
+		{"empty value", "", "", errRunHarnessMissing, "", "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := os.RemoveAll(filepath.Join(project, ".theora")); err != nil {
+				t.Fatal(err)
+			}
+			if tc.projectText != "" {
+				writeTestFile(t, projectHarness, tc.projectText)
+			}
+			var logs bytes.Buffer
+			err := logContractSources(config.Project{Path: project, RoleContracts: contracts, HarnessContract: tc.harness}, slog.New(slog.NewJSONHandler(&logs, nil)))
+			if tc.wantErr != nil {
+				if !errors.Is(err, tc.wantErr) || !runConfigurationError(err) || !strings.Contains(err.Error(), tc.wantPath) {
+					t.Fatalf("harness %q error = %v; want %v with %s", tc.harness, err, tc.wantErr, tc.wantPath)
+				}
+				if logs.Len() != 0 {
+					t.Fatalf("refused harness %q logged %s", tc.harness, logs.String())
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			var record struct {
+				Msg         string `json:"msg"`
+				Harness     string `json:"harness"`
+				HarnessFile string `json:"harness_file"`
+			}
+			if err := json.Unmarshal(logs.Bytes(), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record.Msg != "contracts" || record.Harness != tc.wantSource || record.HarnessFile != tc.wantFile {
+				t.Fatalf("contracts log = %+v; want %q %q", record, tc.wantSource, tc.wantFile)
+			}
+		})
+	}
 }
 
 func TestEngineWake(t *testing.T) {

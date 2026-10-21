@@ -75,7 +75,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RoleConfiguration — 역할 목록은 명시값·상속·선택 역할 끄기를 구분하고 유효한 provider·모델·effort·tier만 실행 설정으로 만든다. — DESIGN §11.2·§12.1
 - ContextWindow — 모델 창은 저장 능력·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 역할 항목에 창이 있어도 실행하지 않으며 역할 항목은 창을 저장하지 않는다. — DESIGN §11.2
 - ConfigWrites — 역할·보일 모델·limits·retro·비서·캐시 시간 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. — DESIGN §11.6
-- HarnessConfiguration — 계약 출처·공유 경로·MCP·비서 설정은 지정된 경로·형식·기본값을 따르며 자격을 일반 설정에 넣지 않는다. — DESIGN §3.2·§11·§12
+- HarnessConfiguration — 계약 출처·공유 경로·MCP·비서 설정은 지정된 경로·형식·기본값을 따르며 기본 경로는 존재하는 소스 checkout만 가리키며 자격을 일반 설정에 넣지 않는다. — DESIGN §3.2·§11·§12
 
 ## core/engine
 
@@ -257,7 +257,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - QuotaRefresh — 사용량은 계정별 저장 관측으로 읽고 명시 새로고침과 제한된 한도 거부 조회만 수행해 로그아웃된 계정을 되살리지 않는다. — DESIGN §8.5
 - JudgeSettings — Jev 키 검증·토글·삭제는 비밀을 응답에 싣지 않으며 다음 판정부터 반영되고 키가 없어도 엔진은 fail-open으로 시작하며, 설정 모델의 401 외 실패는 jev-latest로 한 번 재시도한다. — DESIGN §13.2·§12.9
 - SettingsReload — 저장된 유효 설정만 다음 run·admission에 전달하고 캐시 시간은 다음 Claude 요청부터 적용하며 한 파일 판본을 한 번 읽어 검증하며 잘못된 새 파일은 마지막 유효 설정을 대체하지 않는다. — DESIGN §15.5·§11.6
-- EngineParent — 부모는 단일 소유·지원 냉기동·백업·자식 종료·교체·실패 한도를 지키고 자동 교체가 실행 선택을 초기화하거나 다른 부모 관측을 덮지 않는다. — DESIGN §10·§15.1·§15.2
+- EngineParent — 부모는 단일 소유·지원 냉기동·백업·자식 종료·교체·실패 한도를 지키고 자동 교체가 실행 선택을 초기화하거나 다른 부모 관측을 덮지 않으며 선택된 Theora 하네스 파일을 읽을 수 없으면 설정 오류로 시작하지 않는다. — DESIGN §10·§15.1·§15.2
 - ExecutionRequests — CLI·HTTP·Telegram 실행은 출처·계약·generation 경계를 공유해 요청 snapshot만 선택하고 제거된 명령이나 다른 프로젝트를 바꾸지 않는다. — DESIGN §10.1·§15.7·§19.5
 - EngineWake — 프로젝트별 wake·hub는 성공한 변경과 관측을 해당 소비자에게 전달하고 실패·분리·재연결에서 다른 프로젝트나 닫힌 연결에 쓰지 않는다. — DESIGN §15.3·§18.3
 - UILifecycle — UI 시작·정지·재시작은 listener·pid 소유와 HTTP 응답을 검사해 처리하고 엔진과 독립된 수명을 유지한다. — DESIGN §15.6
