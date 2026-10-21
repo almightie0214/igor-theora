@@ -89,6 +89,7 @@ type uicheckHarness struct {
 	styled    []bool
 	status    int
 	failFrom  int
+	badAnswer bool
 	check     uicheck
 	out       *bytes.Buffer
 	score     func(styled bool) float64
@@ -128,7 +129,7 @@ func (h *uicheckHarness) serve(t *testing.T) string {
 		sort.Strings(questions)
 		h.mu.Lock()
 		h.requests = append(h.requests, uicheckRequest{model: body.Model, header: r.Header.Get("TypeSafe-Danger-Zone-Images"), assets: len(body.Assets), screen: body.State.Screen, name: body.State.Name, questions: questions})
-		n, status, score := len(h.requests), h.status, h.score
+		n, status, score, bad := len(h.requests), h.status, h.score, h.badAnswer
 		if h.failFrom > 0 && n >= h.failFrom {
 			status = http.StatusInternalServerError
 		}
@@ -139,8 +140,10 @@ func (h *uicheckHarness) serve(t *testing.T) string {
 			return
 		}
 		answers := map[string]map[string]float64{}
-		for id := range body.Questions {
-			answers[id] = map[string]float64{"noul": score(styled)}
+		if !bad {
+			for id := range body.Questions {
+				answers[id] = map[string]float64{"noul": score(styled)}
+			}
 		}
 		_ = json.NewEncoder(w).Encode(map[string]any{"answers": answers, "usage": map[string]int{"input_tokens": 5}})
 	}))
@@ -239,13 +242,19 @@ func caseUICheckScreens(t *testing.T) {
 
 func caseUICheckVerdict(t *testing.T) {
 	for _, c := range []struct {
-		name  string
-		score float64
-		code  int
-		last  string
-	}{{"over threshold", 0.9, 1, "uicheck: FAIL"}, {"below threshold", 0.2, 0, "uicheck: PASS"}} {
+		name     string
+		disabled bool
+		score    float64
+		code     int
+		last     string
+	}{{"over threshold", false, 0.9, 1, "uicheck: FAIL"}, {"below threshold", false, 0.2, 0, "uicheck: PASS"}, {"disabled question over threshold", true, 0.9, 0, "uicheck: PASS"}} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newUICheckHarness(t, "")
+			if c.disabled {
+				for i := range h.check.questions {
+					h.check.questions[i].Enabled = false
+				}
+			}
 			h.score = func(bool) float64 { return c.score }
 			code, err := h.check.run(context.Background())
 			lines := strings.Split(strings.TrimSuffix(h.out.String(), "\n"), "\n")
@@ -254,6 +263,11 @@ func caseUICheckVerdict(t *testing.T) {
 			}
 			if strings.Contains(h.out.String(), "0.90*!") != (c.code == 1) {
 				t.Fatalf("%s marks: %q", c.name, h.out)
+			}
+			// A disabled question over its threshold is still reported, but it
+			// cannot fail the run, so it carries no mark (rule 2).
+			if c.disabled && !strings.Contains(h.out.String(), " 0.90\n") {
+				t.Fatalf("%s: disabled answer not reported without a mark: %q", c.name, h.out)
 			}
 		})
 	}
@@ -321,17 +335,22 @@ func uicheckCheckSkipReport(t *testing.T, h *uicheckHarness) {
 	}
 }
 
-// caseUICheckJudgeError fails every request and then, in a second run, only the
-// second screen's request. Both keep this run's summary, first line and tokens
-// in the --out report instead of leaving the previous PASS standing (rule 5).
+// caseUICheckJudgeError spends the requests three ways: no valid answer, only
+// the second screen failing, and a response with usage but no answer. Each
+// keeps this run's summary, first line and tokens in the --out report instead of
+// leaving the previous PASS standing (rule 5).
 func caseUICheckJudgeError(t *testing.T) {
 	for _, c := range []struct {
 		name                       string
 		failFrom, requests, tokens int
 		models                     []string
+		bad                        bool
 	}{
-		{"all", 1, 2, 0, []string{"jev-preview", "jev-latest"}},
-		{"second screen", 2, 3, 5, []string{"jev-preview", "jev-preview", "jev-latest"}},
+		{"all", 1, 2, 0, []string{"jev-preview", "jev-latest"}, false},
+		{"second screen", 2, 3, 5, []string{"jev-preview", "jev-preview", "jev-latest"}, false},
+		// An answer-less response still reports usage, and the single jev-latest
+		// retry answers the same way, so both spent requests count.
+		{"usage without answer", 0, 2, 10, []string{"jev-preview", "jev-latest"}, true},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			out := t.TempDir()
@@ -340,7 +359,7 @@ func caseUICheckJudgeError(t *testing.T) {
 			if c.failFrom == 1 {
 				h.status = http.StatusInternalServerError
 			}
-			h.failFrom = c.failFrom
+			h.failFrom, h.badAnswer = c.failFrom, c.bad
 			code, err := h.check.run(context.Background())
 			seen := h.seen()
 			if code != 0 || err != nil || len(seen) != c.requests || !strings.Contains(h.out.String(), "uicheck: SKIPPED") {
@@ -359,8 +378,8 @@ func caseUICheckJudgeError(t *testing.T) {
 				t.Fatalf("captures: %d", uicheckPNGCount(t, out))
 			}
 			uicheckCheckSkipReport(t, h)
-			// The summary reports what the run spent: the failed request is not
-			// accounted, the answer of the first screen is.
+			// The summary reports what the run spent: a failed request without
+			// usage adds nothing, an answered or usage-bearing one counts.
 			if want := fmt.Sprintf(", %d tokens", c.tokens); !strings.Contains(strings.SplitN(h.out.String(), "\n", 2)[0], want) {
 				t.Fatalf("summary lacks %q: %q", want, h.out)
 			}
@@ -448,20 +467,19 @@ func caseUICheckEvidence(t *testing.T) {
 // that never arrives would leave every AUROC at 0.50.
 func caseUICheckCalibrate(t *testing.T) {
 	for _, c := range []struct {
-		name      string
-		score     func(styled bool) float64
-		threshold string
-	}{{"separated", func(styled bool) float64 {
+		name, auroc, threshold string
+		score                  func(styled bool) float64
+	}{{"separated", "1.00", "0.5", func(styled bool) float64 {
 		if styled {
 			return 0.95
 		}
 		return 0.05
-	}, "0.5"}, {"narrow", func(styled bool) float64 {
+	}}, {"narrow", "1.00", "0.5025", func(styled bool) float64 {
 		if styled {
 			return 0.504
 		}
 		return 0.501
-	}, "0.5025"}, {"tie", func(bool) float64 { return 0.5 }, "-"}} {
+	}}, {"tie", "0.50", "-", func(bool) float64 { return 0.5 }}} {
 		t.Run(c.name, func(t *testing.T) {
 			h := newUICheckHarness(t, "")
 			h.score = c.score
@@ -489,10 +507,10 @@ func caseUICheckCalibrate(t *testing.T) {
 			}
 			for i, want := range []struct{ question, counts string }{{"clipped", "8 8"}, {"selected_row_unclear", "2 2"}} {
 				fields := strings.Fields(lines[2+i])
-				if len(fields) != 5 || fields[0] != want.question || fields[1]+" "+fields[2] != want.counts || fields[4] != c.threshold {
-					t.Fatalf("row %q; want %s %s threshold %s", lines[2+i], want.question, want.counts, c.threshold)
+				if len(fields) != 5 || fields[0] != want.question || fields[1]+" "+fields[2] != want.counts || fields[3] != c.auroc || fields[4] != c.threshold {
+					t.Fatalf("row %q; want %s %s auroc %s threshold %s", lines[2+i], want.question, want.counts, c.auroc, c.threshold)
 				}
-				uicheckCheckSplitSeparates(t, fields[3], fields[4], c.score)
+				uicheckCheckSplitSeparates(t, fields[4], c.score)
 			}
 		})
 	}
@@ -501,11 +519,8 @@ func caseUICheckCalibrate(t *testing.T) {
 // uicheckCheckSplitSeparates reads the printed threshold back the way Task 3
 // writes it into the question table and confirms it separates the same two
 // answer sets, so a rounded clean answer never crosses above it.
-func uicheckCheckSplitSeparates(t *testing.T, auroc, threshold string, score func(styled bool) float64) {
+func uicheckCheckSplitSeparates(t *testing.T, threshold string, score func(styled bool) float64) {
 	if threshold == "-" {
-		if auroc == "1.00" {
-			t.Fatalf("separated sample reported no threshold")
-		}
 		return
 	}
 	value, err := strconv.ParseFloat(threshold, 64)

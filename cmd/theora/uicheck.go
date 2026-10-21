@@ -163,10 +163,12 @@ func (u uicheck) judgeRun(ctx context.Context, s *store.Store, project string, f
 	}
 	for i, screen := range screens {
 		asked, usage, err := u.ask(ctx, pngs[i], screen)
+		// A failed request was still spent, so its reported usage belongs in
+		// the SKIPPED summary (rule 5).
+		tokens += usage.InputTokens
 		if err != nil {
 			return u.skip(lines(), err.Error())
 		}
-		tokens += usage.InputTokens
 		values = append(values, asked...)
 	}
 	failed := false
@@ -308,9 +310,11 @@ func (u uicheck) keep(pngs []string, table string) (string, error) {
 
 // skip reports a run that could not judge at all. The summary, reason and the
 // --out table are still written so an operator sees this run's captures and
-// cost; without --out a SKIPPED run keeps nothing (§14.2 rule 5).
+// cost; without --out a SKIPPED run keeps nothing (§14.2 rule 5). An upstream
+// error may quote a response body across lines, so the reason is folded onto the
+// one report line it belongs to.
 func (u uicheck) skip(lines []string, reason string) (int, error) {
-	return u.finish(lines, "SKIPPED "+reason, nil)
+	return u.finish(lines, "SKIPPED "+strings.Join(strings.Fields(reason), " "), nil)
 }
 
 // serve starts the fixture console on a free loopback port and returns its
