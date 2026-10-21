@@ -36,7 +36,7 @@ func toolSpecs(role string, acceptsChoices ...bool) []codex.ToolSpec {
 	}
 	tools = append(tools,
 		toolSchema("write_file", "Create or overwrite a text file.", "path content", map[string]any{"path": field("string"), "content": field("string")}),
-		toolSchema("edit_file", "Replace old text only when it occurs exactly once; return the changed lines with five lines of context on each side. Use path/old/new or edits (1-20 of path/old/new, applied in order, stops at the first failure).", "", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "items": object("path old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")})}}),
+		toolSchema("edit_file", "Replace old text only when it occurs exactly once; return the changed lines with five lines of context on each side. Use path/old/new or edits (1-20 items of old/new with an optional path, applied in order, stops at the first failure). path may be given once at the top level for all items.", "", map[string]any{"path": field("string"), "old": field("string"), "new": field("string"), "edits": map[string]any{"type": "array", "minItems": 1, "maxItems": 20, "items": object("old new", map[string]any{"path": field("string"), "old": field("string"), "new": field("string")})}}),
 		toolSchema("delete_file", "Delete a file, never a directory.", "path", map[string]any{"path": field("string")}),
 		toolSchema("run", "Execute an allowed argv prefix with the run timeout and 64 KiB output cap.", "argv", map[string]any{"argv": array(field("string"))}),
 		submitSchema(),
@@ -86,10 +86,14 @@ func toolSchema(name, description, required string, properties map[string]any) c
 
 func editFileArguments(values map[string]json.RawMessage) error {
 	_, batch := values["edits"]
-	for _, key := range []string{"path", "old", "new"} {
+	for _, key := range []string{"old", "new"} {
 		if _, present := values[key]; present == batch {
-			return fmt.Errorf("edit_file requires path/old/new or edits, exclusively")
+			return fmt.Errorf("edit_file takes old and new inside edits, or path/old/new without edits")
 		}
+	}
+	top, hasPath := editText(values["path"])
+	if !batch && !hasPath {
+		return fmt.Errorf("edit_file requires path/old/new or edits")
 	}
 	if !batch {
 		return nil
@@ -102,17 +106,44 @@ func editFileArguments(values map[string]json.RawMessage) error {
 		return fmt.Errorf("edits requires 1 through 20 items")
 	}
 	for _, entry := range entries {
-		if len(entry) != 3 {
-			return fmt.Errorf("each edit requires exactly path, old, new strings")
-		}
-		for _, key := range []string{"path", "old", "new"} {
-			var value *string
-			if json.Unmarshal(entry[key], &value) != nil || value == nil {
-				return fmt.Errorf("edit %s must be a string", key)
-			}
+		if err := editEntryArguments(entry, top, hasPath); err != nil {
+			return err
 		}
 	}
 	return nil
+}
+
+// editEntryArguments checks one edits item, which carries its own path or
+// leaves it to the top-level path shared by every item.
+func editEntryArguments(entry map[string]json.RawMessage, top string, topPath bool) error {
+	for key := range entry {
+		if key != "path" && key != "old" && key != "new" {
+			return fmt.Errorf("each edit takes only path, old, new")
+		}
+	}
+	raw, here := entry["path"]
+	path, own := editText(raw)
+	_, old := editText(entry["old"])
+	_, next := editText(entry["new"])
+	switch {
+	case !old || !next || here && !own:
+		return fmt.Errorf("each edit requires old and new strings, and a path string when given")
+	case !here && !topPath:
+		return fmt.Errorf("each edit requires a path, here or once at the top level")
+	case here && topPath && path != top:
+		return fmt.Errorf("edit path %q must equal the top-level path %q", path, top)
+	}
+	return nil
+}
+
+// editText reads one argument value as a string. A missing key and a null
+// value are both not strings.
+func editText(raw json.RawMessage) (string, bool) {
+	var value *string
+	if json.Unmarshal(raw, &value) != nil || value == nil {
+		return "", false
+	}
+	return *value, true
 }
 
 func readFileArguments(values map[string]json.RawMessage, files []string) error {

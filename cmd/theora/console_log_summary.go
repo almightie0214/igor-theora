@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -103,13 +104,11 @@ func consoleEditCounts(args consoleToolArgs) (string, int, int) {
 	if args.Edits == nil {
 		return args.Path, consoleLines(args.Old), consoleLines(args.New)
 	}
-	var paths []string
-	seen := map[string]bool{}
-	removed, added := 0, 0
+	paths, seen, removed, added := []string{}, map[string]bool{}, 0, 0
 	for _, edit := range args.Edits {
-		if !seen[edit.Path] {
-			paths = append(paths, edit.Path)
-			seen[edit.Path] = true
+		if path := cmp.Or(edit.Path, args.Path); !seen[path] {
+			paths = append(paths, path)
+			seen[path] = true
 		}
 		removed += consoleLines(edit.Old)
 		added += consoleLines(edit.New)

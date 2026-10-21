@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -206,7 +207,7 @@ func consoleCallDetail(payload string) string {
 		if args.Edits != nil {
 			var blocks []string
 			for _, edit := range args.Edits {
-				blocks = append(blocks, edit.Path+"\n\n--- old\n"+edit.Old+"\n+++ new\n"+edit.New)
+				blocks = append(blocks, cmp.Or(edit.Path, args.Path)+"\n\n--- old\n"+edit.Old+"\n+++ new\n"+edit.New)
 			}
 			return strings.Join(blocks, "\n\n")
 		}
