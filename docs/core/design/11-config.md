@@ -22,9 +22,9 @@
 
 `theora project add`는 기본 설정을 쓴다. curator·retro 역할, judge·assistant는 기본 파일에 쓰지 않는다. 나머지는 위 기본값을 쓴다. 실행·gate 파일 등록 절차는 [§10](10-cli.md)을 따른다.
 
-`project.path` 기본은 project add의 대상 경로이며 로드 시 생략하면 설정 파일 위치에서 구한 프로젝트 루트다. path·role_contracts는 절대 경로, branch는 비어 있지 않아야 한다. `project.role_contracts` 기본은 빌드 소스 Theora checkout의 `roles/`이고 소스 절대 경로를 제거한 빌드는 프로젝트의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
+`project.path` 기본은 project add의 대상 경로이며 로드 시 생략하면 설정 파일 위치에서 구한 프로젝트 루트다. path·role_contracts는 절대 경로, branch는 비어 있지 않아야 한다. `project.role_contracts` 기본은 빌드 소스 Theora checkout의 `roles/`다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드(엔진 자동 재빌드의 임시 worktree)는 `Parse` 기본이 프로젝트의 `roles/`, `project add`가 명령을 실행한 디렉터리의 `roles/`다. 소스 없이 바이너리를 옮기면 실제 역할 디렉터리를 지정한다.
 
-`project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 경로가 없는 빌드에서는 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없으면 설정 안내로 실패한다. 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
+`project.harness_contract`는 비어 있거나 절대 경로다. 생략하면 `DefaultHarness()`가 Theora 소스 checkout의 AGENTS.md를 가리킨다. 소스 절대 경로를 제거한 빌드와 빌드 당시 checkout이 지금 없는 빌드에서는 같은 이유로 빈 값이며 대상 프로젝트로 대체하지 않는다. 명시한 빈 값도 유지한다. 프로젝트 `.theora/AGENTS.md`가 설정 경로보다, `.theora/roles/<role>/`가 해당 역할의 role_contracts보다 우선한다. run 시작에 harness 경로도 프로젝트 파일도 없거나, 프로젝트 파일이 없어 선택된 설정 harness 파일이 일반 파일이 아니거나 읽을 수 없으면 설정 오류로 실패한다(자식 exit 2). 매 agent run에 복사 없이 읽고 읽기 불가·디렉터리·링크인 프로젝트 계약은 오류이지 기본 계약으로 물러날 이유가 아니다. 탐색·길이·WARN의 정본은 [§7.7](07-agent.md)이다.
 
 gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-gate.md)). 대화 모델은 방과 입력 snapshot이 소유하며 설정 역할로 두지 않는다.
 
