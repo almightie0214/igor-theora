@@ -1,6 +1,6 @@
 import {card,graphLayout,graphRoutes} from './graph.js';
 import {tableFrame,tableDef,columnCount} from './table.js';
-export {columnCount};
+export {columnCount,tableFrame};
 
 export const themes=[
  {id:'light',name:'기본 라이트',scheme:'light'},
@@ -84,6 +84,15 @@ function mdVisual(code) {
  return `<iframe class="md-visual" sandbox="allow-scripts" src="/visual#${encodeURIComponent(head+raw)}" title="그림"></iframe>`;
 }
 const mdCells = line => line.trim().replace(/^\||(?<!\\)\|$/g,'').split(/(?<!\\)\|/).map(cell=>cell.trim().replace(/\\\|/g,'|'));
+// A Markdown table owns no fixed columns, so each ordinal is a column of this text's own
+// configuration. The escaped cell text keys the column and names it for assistive tech, while
+// the existing inline conversion supplies what the head shows.
+function mdTable(head,rows) {
+ const cols=head.map((_,n)=>String(n));
+ const columns=Object.fromEntries(head.map((cell,n)=>[String(n),{label:cell,head:mdInline(cell),min:64,width:64}]));
+ const def={name:'markdown',label:'Markdown',class:'markdown-table',dom:true,memory:'page',cols,room:cols.at(-1),saved:cols.slice(0,-1),columns,sorts:Object.fromEntries(cols.map(key=>[key,'asc']))};
+ return tableFrame(def,'',rows,{arrow:icons.down});
+}
 function mdBlocks(lines) {
  let html='', i=0;
  while(i<lines.length) {
@@ -102,9 +111,9 @@ function mdBlocks(lines) {
    html+=`<blockquote>${mdBlocks(quote)}</blockquote>`;continue;
   }
   if(line.includes('|') && i+1<lines.length && mdCells(lines[i+1]).every(cell=>/^:?-{3,}:?$/.test(cell))) {
-   html+='<div class="md-table"><table><thead><tr>'+mdCells(line).map(cell=>`<th>${mdInline(cell)}</th>`).join('')+'</tr></thead><tbody>';i+=2;
-   while(i<lines.length && lines[i].includes('|'))html+='<tr>'+mdCells(lines[i++]).map(cell=>`<td>${mdInline(cell)}</td>`).join('')+'</tr>';
-   html+='</tbody></table></div>';continue;
+   const head=mdCells(line),rows=[];i+=2;
+   while(i<lines.length && lines[i].includes('|'))rows.push('<tr>'+mdCells(lines[i++]).map((cell,n)=>`<td data-col="${n}">${mdInline(cell)}</td>`).join('')+'</tr>');
+   html+=mdTable(head,rows.join(''));continue;
   }
   if(mdItem(line)){const list=mdList(lines,i);html+=list.html;i=list.end;continue;}
   const paragraph=[line];i++;
@@ -800,7 +809,7 @@ export function judgeKeyCard(j) {
 export function budgetCard(budget) {
  if (!budget || budget.error) return `<div class="settings-section budget-card"><h2>코드 예산</h2><p class="error-text">${esc(budget?.error||'예산 정보를 읽지 못했습니다.')}</p></div>`;
  const items=[['core_lines','core 합계 줄'],['core_package_lines','최대 core 패키지 줄'],['cmd_theora_lines','cmd/theora 줄'],['core_packages','core 패키지 수'],['sqlite_tables','SQLite 테이블 수']];
- const rows=items.map(([key,title])=>{const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit;return `<tr class="${rate>=90?'warning':''}"><td data-col="item">${title}${budget.next_step?.[key]!=null?` · 다음 단계 ${esc(budget.next_step[key])}`:''}</td>${numericCell('limit',limit)}${numericCell('measured',measured)}${numericCell('rate',rate,rate.toFixed(1)+'%')}</tr>`;}).join('');
+ const rows=items.map(([key,title])=>{const limit=budget.limits[key], measured=budget.measured[key], rate=100*measured/limit;return `<tr class="${rate>=90?'warning':''}"><td data-col="item">${title}</td>${numericCell('limit',limit)}${numericCell('measured',measured)}${numericCell('rate',rate,rate.toFixed(1)+'%')}</tr>`;}).join('');
  return `<div class="settings-section budget-card"><h2>코드 예산</h2><p class="mono">${esc(budget.root)}</p>${tableFrame('budget','',rows,{arrow:icons.down})}<small>보기 전용 · 상한은 저장소의 theora.budget.json에서 Goal을 거쳐 바뀝니다.</small></div>`;
 }
 export function retroStatus(retro) {

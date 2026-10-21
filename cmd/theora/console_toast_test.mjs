@@ -177,14 +177,14 @@ await move('/tasks');clear();
  run('clearEngineWait()');run('state.snapshot='+JSON.stringify(prior)+';header(state.snapshot)');clear();
 }
 for(const [kind,title,want] of [
- ['structure','📐 구조 검토','구조 검토'],['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','사용자 제목','사용자 제목'],
+ ['decision','🧭 Maestro 결정','조율자 결정'],['maestro','Maestro','조율자'],['decision','사용자 제목','사용자 제목'],
  ['run_request','🔧 명령 승인 T-4 | ❓ 사용자 제목','명령 승인 T-4 | ❓ 사용자 제목'],['engine_stopped','🛑 엔진이 멈췄다','엔진이 멈췄다'],
  ['needs_input','❓ 사용자 제목','❓ 사용자 제목'],['blocked','🔧 사용자 제목','🔧 사용자 제목'],['retro','📐 사용자 제안','📐 사용자 제안']]){
  run('paintInbox({inbox:'+JSON.stringify([{kind,title,text:'내용',key:'k'}])+',tasks:[]})');
  assert.equal($('inbox').querySelector('.inbox-title').textContent,want);
- if(kind==='structure')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'구조 검토');
+ if(kind==='retro')assert.equal($('inbox').querySelector('.inbox-kind').textContent,'자가개선');
 }
-console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; contract 0 toggle order, 599ms release/600ms single halt and held node identity; inbox generated/user emoji titles and structure kind');
+console.log('PASS coalesced refresh with early quota failure and pending project read, no snapshot reads; contract 0 toggle order, 599ms release/600ms single halt and held node identity; inbox generated/user emoji titles and retro kind');
 
 // Restart is now observed from SSE and revision, never a header action.
 data.snapshot.engine.next_ready=true;await run('refreshOnce()');
@@ -233,20 +233,20 @@ assert.doesNotMatch(js,/\$\('toasts'\)\.style\.top/);
 console.log('PASS toast is pinned to the corner by CSS, not header geometry; no browser layout claim');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js/index.html; fake clock/API, no operational resources; browser layout NOT tested`);
 
-// Real inbox cards dispatch design-chat with their corresponding source payload.
+// Real retro cards dispatch design-chat with their corresponding source payload.
 await move('/tasks');
-for(const kind of ['retro','structure']) {
- const card={kind,key:kind,id:kind+'-card',seq:21,text:'core/engine 12070줄 — 12000 단계를 넘음',source:'IyBjYXJk'};
+{
+ const card={kind:'retro',key:'retro',id:'retro-card',seq:21,text:'core/engine 12070줄 — 중복과 리뷰 지적이 겹침',source:'IyBjYXJk'};
  data.snapshot.inbox=[card];run('state.snapshot.inbox=toastData.snapshot.inbox;paintInbox(state.snapshot)');
  const b=$('inbox').querySelector('[data-action="design-chat"]');assert.ok(b);assert.equal(b.querySelector('a'),null);assert.equal(b.querySelector('button'),null);
  let payload;faults.set('/design/send',(_path,options)=>{payload=JSON.parse(options.body);return response({chat:17});});
  $('bell').click();assert.equal($('bell').getAttribute('aria-expanded'),'true');b.click();await flush();
- assert.equal(payload.chat,0);assert.equal(payload.text,kind==='retro'?'retro 카드 retro-card를 상담하자':'구조 검토 카드('+card.text+', T-21 착륙)를 상담하자');
- if(kind==='retro')assert.deepEqual(payload.attachments,[{name:'retro-card.md',mime:'text/plain',data:card.source}]);else assert.equal(payload.attachments,undefined);
+ assert.equal(payload.chat,0);assert.equal(payload.text,'retro 카드 retro-card를 상담하자');
+ assert.deepEqual(payload.attachments,[{name:'retro-card.md',mime:'text/plain',data:card.source}]);
  assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');assert.equal(run('route'),'/design/17');await move('/tasks');
 }
 data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await act('design-chat',{card:'gone'});assert.match($('toasts').textContent,/카드가 더 이상 열려 있지 않습니다/);faults.delete('/design/send');clear();
-console.log('PASS retro/structure card payload, inbox closes and design route; vanished card error');
+console.log('PASS retro card payload, inbox closes and design route; vanished card error');
 
 // A ready design's open and register controls are siblings with distinct effects.
 {

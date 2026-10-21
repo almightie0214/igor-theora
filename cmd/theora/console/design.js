@@ -102,7 +102,7 @@ function draftPanel(drafts,tab,current) {
  let body='설계자가 초안을 저장하면 여기에 보입니다.';
  if(d) {
   if(tab==='design')body=`<div data-user>${V.md(d.design||'')}</div>`;
-  if(tab==='tasks')body='<div class="md-table"><table><thead><tr><th>id</th><th>제목</th><th>deps</th><th>touches</th></tr></thead><tbody>'+d.tasks.map(t=>`<tr><td data-user>${V.esc(t.id)}</td><td data-user>${V.esc(t.title)}</td><td data-user>${V.esc((t.deps||[]).join(', '))}</td><td data-user>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join('')+'</tbody></table></div>';
+  if(tab==='tasks')body=V.tableFrame('design-tasks','',d.tasks.map(t=>`<tr><td data-col="id" data-user>${V.esc(t.id)}</td><td data-col="title" data-user>${V.esc(t.title)}</td><td data-col="deps" data-user>${V.esc((t.deps||[]).join(', '))}</td><td data-col="touches" data-user>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join(''),{arrow:V.icons.down});
   if(tab==='json')body=`<pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }
  return `<div class="design-draft-heading"><h2>초안 r${current?.revision||0}</h2><nav aria-label="초안 목록">${drafts.map(d=>`<button data-draft-id="${V.esc(d.id)}" aria-pressed="${d===current}" data-user>${V.esc(d.id)} · ${V.esc(d.title)}</button>`).join('')}</nav><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}${current?.ready?'<button id="design-register" class="small-label">등록</button>':''}</div><div class="design-draft-body">${body}</div>`;

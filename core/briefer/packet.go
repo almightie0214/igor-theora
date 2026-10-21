@@ -78,13 +78,6 @@ func briefStatus(ctx context.Context, s *store.Store, out *strings.Builder, hand
 	if err := briefMaestroInbox(ctx, s, &inbox, notices, closed, handedOver); err != nil {
 		return err
 	}
-	steps, err := s.LineSteps(ctx)
-	if err != nil {
-		return err
-	}
-	for _, step := range store.ActiveLineSteps(steps) {
-		fmt.Fprintf(&inbox, "structure\t%s/%s\t%s\n", step.Task.GoalID, step.Task.ID, step.Text())
-	}
 	fmt.Fprintf(out, "\n%s\nInbox\n%s", snapshot.String(), inbox.String())
 	return nil
 }

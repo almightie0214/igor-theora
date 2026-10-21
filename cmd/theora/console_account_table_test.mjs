@@ -234,6 +234,26 @@ assert.deepEqual(keys(),['claude-2','claude-3','claude']);
 usageHead().querySelector('button').click();assert.equal(usageHead().getAttribute('aria-sort'),'none');
 assert.deepEqual(keys(),['claude','claude-2','claude-3']);
 assert.match(row('claude').getAttribute('aria-roledescription'),/드래그.*Alt/);
+// A quota notice rewrites cells and re-applies the order; a reader's focus inside a row survives
+// both an unchanged order and a flipped one (§18.4, UI/UX 원칙 11).
+run(`for(const q of accountLimits)q.windows=[{used_percent:({claude:90,'claude-2':30,'claude-3':60})[q.key]??5,label:'week'}];`);
+await run('refresh(true)');await flush();
+usageHead().querySelector('button').click();
+assert.deepEqual(keys(),['claude-2','claude-3','claude']);
+const keptFocus=row('claude').querySelector('[data-credits]');
+keptFocus.focus();assert.equal(document.activeElement,keptFocus);
+run('document.drops=0');
+run('accountQuotas()');
+assert.deepEqual(keys(),['claude-2','claude-3','claude'],'an unchanged usage order still reordered rows');
+assert.equal(run('document.drops'),0,'a quota update that kept the order removed and re-inserted the focused row');
+assert.equal(document.activeElement,keptFocus,'a quota update that kept the order dropped the row focus');
+run(`accountLimits.find(q=>q.key==='claude').windows[0].used_percent=20;accountLimits.find(q=>q.key==='claude-2').windows[0].used_percent=95;accountQuotas();`);
+assert.deepEqual(keys(),['claude','claude-3','claude-2'],'the flipped usage did not reorder the band');
+assert.ok(run('document.drops')>0,'the reordered band never moved the focused row');
+assert.equal(document.activeElement,keptFocus,'a reordering quota update dropped the row focus');
+assert.equal(usageHead().getAttribute('aria-sort'),'ascending');
+for(let n=0;n<2;n++)usageHead().querySelector('button').click();
+assert.deepEqual(keys(),['claude','claude-2','claude-3']);
 clear();dispatch('keydown',{target:row('claude'),altKey:true,key:'ArrowDown'});await flush();
 assert.deepEqual(posts(),[{path:'/provider/order',body:{provider:'claude',accounts:['claude-2','claude','claude-3']}}]);
 run(`accountRows.pop();accountLimits.splice(0,accountLimits.length,...JSON.parse(orderLimits));`);

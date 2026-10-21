@@ -17,7 +17,6 @@ import (
 
 	"github.com/almightie0214/igor-theora/core/codex"
 	"github.com/almightie0214/igor-theora/core/config"
-	"github.com/almightie0214/igor-theora/core/engine"
 	"github.com/almightie0214/igor-theora/core/policy"
 	"github.com/almightie0214/igor-theora/core/store"
 )
@@ -138,12 +137,7 @@ func consoleBudget(root string) consoleRow {
 	if err != nil {
 		return consoleRow{"error": err.Error()}
 	}
-	next := map[string]int{}
-	lines := map[string]int{"core_lines": measured.CoreLines, "core_package_lines": measured.CorePackageLines, "cmd_theora_lines": measured.CmdTheoraLines}
-	for key, step := range engine.LineSteps() {
-		next[key] = lines[key]/step*step + step
-	}
-	return consoleRow{"limits": limits, "measured": measured, "next_step": next, "root": root, "error": ""}
+	return consoleRow{"limits": limits, "measured": measured, "root": root, "error": ""}
 }
 
 type consoleModelItem struct {
