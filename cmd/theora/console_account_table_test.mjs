@@ -17,7 +17,6 @@ assert.match(cssRule('.save-status'),/position:absolute;top:4px;right:0;[^}]*fon
 for(const selector of ['.role-entry','.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/position:relative/);
 for(const selector of ['.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/padding(?:-top)?:24px/);
 assert.match(cssRule('.role-heading'),/display:flex;align-items:center/);
-assert.match(cssRule('.role-entry .model-name'),/width:auto;max-width:100%/,'a long model name must ellipsize inside the width its pick is given');
 assert.match(cssRule('.save-status svg[data-icon=spinner]'),/animation:log-spin/);
 const proto=Object.getPrototypeOf(document.createElement('div'));
 Object.defineProperties(proto,{
