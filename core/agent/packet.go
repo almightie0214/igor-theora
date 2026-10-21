@@ -144,7 +144,7 @@ func packetPath(value string) string {
 
 func outsideKind(file string, allowed []string) string {
 	file = packetPath(file)
-	if strings.HasSuffix(file, "_test.go") {
+	if packetTest(file) {
 		return "test"
 	}
 	for _, prefix := range allowed {
@@ -156,8 +156,12 @@ func outsideKind(file string, allowed []string) string {
 	return "other"
 }
 
+func packetTest(file string) bool {
+	return strings.HasSuffix(file, "_test.go") || strings.HasSuffix(file, "_test.mjs") || strings.HasSuffix(file, "_test.js")
+}
+
 func packetProduction(file string) bool {
-	return !strings.HasSuffix(strings.ReplaceAll(file, `\`, "/"), "/") && !strings.HasSuffix(packetPath(file), "_test.go")
+	return !strings.HasSuffix(strings.ReplaceAll(file, `\`, "/"), "/") && !packetTest(packetPath(file))
 }
 
 func adjacentMatch(file, kind string, entries []Adjacent) string {

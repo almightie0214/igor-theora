@@ -82,7 +82,7 @@ Go 직접 의존은 §2.2의 허용 목록(세 모듈)의 부분집합이다. �
 
 Task spec의 변경 허용 경로는 계획한 변경의 목록이다. 구현 중 드러난 다음 두 종류는 묻지 않고 고친다. 필요한 좁은 수정을 매번 범위 확대 절차로 보내지 않되 새 설계 선택을 숨기지 않기 위한 규칙이다.
 
-1. **테스트 준비.** 이 Task의 의도된 계약 변경 때문에 실패하는 기존 `_test.go`는 패키지와 무관하게 준비(fixture·setup·입력·fake 응답)만 고친다. 단언·기대값·timeout은 spec이 그 동작을 바꾸는 경우가 아니면 바꾸지 않으며 TESTS.md 계약 테스트를 지우거나 건너뛰지 않는다.
+1. **테스트 준비.** 이 Task의 의도된 계약 변경 때문에 실패하는 기존 테스트 파일(`_test.go`와 Go 테스트가 실행하는 `_test.mjs`·`_test.js`)은 패키지와 무관하게 준비(fixture·setup·입력·fake 응답·DOM 파서·선택자)만 고친다. 단언·기대값·timeout은 spec이 그 동작을 바꾸는 경우가 아니면 바꾸지 않으며 TESTS.md 계약 테스트를 지우거나 건너뛰지 않는다.
 2. **같은 패키지 production.** 허용된 production 파일과 같은 디렉터리의 production 파일은 (a) 이 Task의 gate 실패나 review finding 원인이 그 파일에 있음을 확인하고 수정 없이는 실패하는 회귀 테스트를 함께 넣거나, (b) 허용 변경에 기계적으로 딸린 선언(타입 필드·enum·검증 값·schema 설명 문자열)일 때만 고친다.
 3. **제한.** 이 규칙으로 새 공개 API·전역 상태·goroutine·플랫폼 분기·의존성·재시도·오류 무시·fallback을 넣지 않는다. 다른 패키지 production, 설계 계약 변경, 운영 데이터는 묻는다 (§3.2).
 4. **기록·판정.** implementer는 submit `adjacent`에 파일마다 `{"file":"<경로>","rule":"1"|"2a"|"2b","reason":"<근거>"}`를 적는다(최대 50개, file 중복 금지). reviewer packet은 allowed가 있으면 범위 밖 파일과 근거를 대조하고 없으면 `# Adjacent changes`로 그대로 싣는다. `notes`는 reviewer에게 가지 않는다. 근거가 없거나 규칙 밖이면 blocking이며, 맞으면 범위 위반으로 보지 않는다. Maestro는 규칙 안의 두 종류를 escalate하지 않고 규칙대로 진행하라고 answer한다.
