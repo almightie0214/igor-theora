@@ -336,10 +336,21 @@ type contractInput struct {
 	run  func(*testing.T)
 }
 
-// caseRetroDuplicateMetrics covers the injected duplicate measurement: its two
-// values reach Metrics, the packet and card evidence, it is absent without a
-// measure function, and a measurement error fails the run.
+// caseRetroDuplicateMetrics covers the injected duplicate measurement: both
+// values reach Metrics, the packet and card evidence, an empty measurement
+// reports zero for both (not absent), a missing measure function omits them,
+// and a measurement error fails the run.
 func caseRetroDuplicateMetrics(t *testing.T) {
+	zero := agent.Card{Title: "중복 확인", Problem: "같은 본문 함수가 없다", Improvement: "그대로 둔다", Effect: "0줄",
+		Evidence: []agent.Evidence{{Metric: "dup_groups", Value: 0}, {Metric: "dup_lines", Value: 0}}, Proposal: "Task 초안과 테스트"}
+	empty, emptyPacket, _ := retroDuplicateFixture(t, func(string) ([]Duplicate, error) { return nil, nil }, []agent.Card{zero})
+	emptyRun := retroRuns(t, empty)[0]
+	requireText(t, emptyRun.Result, `"dup_groups":{"value":0`, `"dup_lines":{"value":0`)
+	requireText(t, emptyPacket, "# Duplicates\nFunctions whose normalized bodies are identical (body ≥ 6 lines); evidence metrics dup_groups, dup_lines.\n\n")
+	if emptyRun.Status != "succeeded" {
+		t.Fatalf("empty measurement run %+v", emptyRun)
+	}
+
 	card := agent.Card{Title: "중복 합치기", Problem: "같은 본문 함수가 둘이다", Improvement: "하나로 합친다", Effect: "12줄을 줄인다",
 		Evidence: []agent.Evidence{{Metric: "dup_groups", Value: 1}, {Metric: "dup_lines", Value: 12}}, Proposal: "Task 초안과 테스트"}
 	f, packet, root := retroDuplicateFixture(t, func(string) ([]Duplicate, error) {

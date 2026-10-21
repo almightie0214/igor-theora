@@ -89,15 +89,21 @@ func addDuplicates(root, path string, groups map[string][]duplicateFunction) err
 		if !ok || fn.Body == nil {
 			continue
 		}
-		lines := set.Position(fn.Body.Rbrace).Line - set.Position(fn.Body.Lbrace).Line + 1
+		lines := physicalLine(set, fn.Body.Rbrace) - physicalLine(set, fn.Body.Lbrace) + 1
 		if lines < duplicateBodyLines {
 			continue
 		}
-		function := duplicateFunction{path: filepath.ToSlash(relative), name: functionName(fn), lines: lines, line: set.Position(fn.Pos()).Line}
+		function := duplicateFunction{path: filepath.ToSlash(relative), name: functionName(fn), lines: lines, line: physicalLine(set, fn.Pos())}
 		body := bodyShape(fn.Body)
 		groups[body] = append(groups[body], function)
 	}
 	return nil
+}
+
+// physicalLine ignores //line directives so line numbers and body lengths
+// describe the file that was read.
+func physicalLine(set *token.FileSet, pos token.Pos) int {
+	return set.PositionFor(pos, false).Line
 }
 
 // duplicateGroup keeps the smallest member body and lists members in path then
@@ -142,14 +148,15 @@ func receiverName(expr ast.Expr) string {
 }
 
 // bodyShape keeps node kinds in order plus selector names, and drops every
-// other identifier name and literal value.
+// identifier name and literal value. An identifier still contributes its node
+// kind, so bodies that differ in argument or operand count stay apart.
 func bodyShape(body *ast.BlockStmt) string {
 	var shape strings.Builder
 	ast.Inspect(body, func(node ast.Node) bool {
 		switch node := node.(type) {
 		case nil:
 		case *ast.Ident:
-			return false
+			shape.WriteString("ident;")
 		case *ast.SelectorExpr:
 			shape.WriteString("sel:" + node.Sel.Name + ";")
 		default:

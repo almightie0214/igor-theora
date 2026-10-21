@@ -127,9 +127,10 @@ type Duplicate struct {
 	Functions []string
 }
 
-// DuplicateValues returns dup_groups and dup_lines for the measured groups.
+// DuplicateValues returns dup_groups and dup_lines for the measured groups;
+// both keys are present even when nothing was measured.
 func DuplicateValues(groups []Duplicate) map[string]float64 {
-	values := map[string]float64{"dup_groups": float64(len(groups))}
+	values := map[string]float64{"dup_groups": float64(len(groups)), "dup_lines": 0}
 	for _, group := range groups {
 		values["dup_lines"] += float64(group.Lines * (len(group.Functions) - 1))
 	}

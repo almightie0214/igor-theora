@@ -259,15 +259,22 @@ func TestRetroControls(t *testing.T) {
 }
 
 // caseRetroMetricsDuplicates reads both tree metrics from the current project
-// tree; they appear in the table and the JSON and do not follow --since.
+// tree; they appear in the table and the JSON, do not follow --since, and are
+// zero (but present) on a tree without Go files.
 func caseRetroMetricsDuplicates(t *testing.T) {
 	dir, _ := projectStore(t)
+	want := map[string]string{"dup_groups": "0.00", "dup_lines": "0.00"}
+	checkRetroDuplicateRows(t, dir, want)
+
 	body := func(name, value string) string {
 		return "package p\n\nfunc " + name + "(target Target) int {\n\ttotal := target.Len\n\ttarget.Append(total)\n\ttotal += len(\"" + value + "\")\n\treturn target.Done(total)\n}\n"
 	}
 	writeTestFile(t, filepath.Join(dir, "core", "a", "a.go"), body("one", "first"))
 	writeTestFile(t, filepath.Join(dir, "core", "b", "b.go"), body("two", "second"))
-	want := map[string]string{"dup_groups": "1.00", "dup_lines": "6.00"}
+	checkRetroDuplicateRows(t, dir, map[string]string{"dup_groups": "1.00", "dup_lines": "6.00"})
+}
+
+func checkRetroDuplicateRows(t *testing.T, dir string, want map[string]string) {
 	for _, args := range [][]string{{"retro", "metrics", "--json"}, {"retro", "metrics", "--since", "36h", "--json"}} {
 		code, out, stderr := invoke(t, dir, args...)
 		var got store.Metrics
