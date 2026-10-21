@@ -2,7 +2,7 @@
 // Timers and fetch responses below are synthetic; browser layout is not measured.
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {document,run,flush,move} from './console_project_route_test.mjs';
+import {document,run,flush,move,requests} from './console_project_route_test.mjs';
 const $=id=>document.getElementById(id), stack=()=>[...$('toasts').children];
 const keyed=key=>stack().find(n=>n.dataset.toastKey===key);
 const messages=()=>stack().map(n=>n.dataset.message);
@@ -247,3 +247,31 @@ for(const kind of ['retro','structure']) {
 }
 data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await act('design-chat',{card:'gone'});assert.match($('toasts').textContent,/카드가 더 이상 열려 있지 않습니다/);faults.delete('/design/send');clear();
 console.log('PASS retro/structure card payload, inbox closes and design route; vanished card error');
+
+// A ready design's open and register controls are siblings with distinct effects.
+{
+ const card={kind:'design_ready',id:'17/ready-goal',chat:17,goal:'ready-goal',revision:4,title:'검토한 설계',text:'대화 검토한 설계에서 등록 준비가 된 설계가 있습니다.',key:'design-ready:17/ready-goal:r4'};
+ data.snapshot.inbox=[card];run('state.snapshot.inbox=toastData.snapshot.inbox;paintInbox(state.snapshot)');
+ const open=$('inbox').querySelector('[data-action="design-open"]'),register=$('inbox').querySelector('[data-action="design-register"]');
+ assert.ok(open);assert.ok(register);assert.equal(open.querySelector('button'),null);assert.equal(register.parent,open.parent);
+ assert.equal(open.querySelector('.inbox-kind').textContent,'설계 등록');assert.match(open.textContent,/대화 검토한 설계에서 등록 준비/);
+ let payload;faults.set('/design/register',(_path,options)=>{payload=JSON.parse(options.body);return {ok:false,status:409,text:async()=>JSON.stringify({error:'등록 준비가 된 판본이 아닙니다.'})};});
+ $('bell').click();register.click();await flush();
+ assert.deepEqual(payload,{chat:17,goal:'ready-goal',revision:4});assert.match($('toasts').textContent,/등록 준비가 된 판본이 아닙니다/);
+ assert.equal(run('route'),'/tasks');assert.equal(register.disabled,false);clear();
+ faults.set('/design/register',(_path,options)=>{payload=JSON.parse(options.body);return response({goal:'ready-goal',warning:'issue 동기화 실패'});});
+ register.click();await flush();
+ assert.deepEqual(payload,{chat:17,goal:'ready-goal',revision:4});assert.deepEqual(messages(),['Goal ready-goal를 등록했습니다. issue 동기화 실패']);
+ assert.equal(run('route'),'/tasks');assert.equal($('inbox').hidden,false);
+ run('screenRows({project:currentProject(),inbox:[]})');await flush();assert.equal($('inbox').querySelector('[data-action="design-register"]'),null);
+ run('state.snapshot.inbox=toastData.snapshot.inbox;paintInbox(state.snapshot)');
+ const posts=calls.filter(([,method])=>method==='POST').length;
+ $('inbox').querySelector('[data-action="design-open"]').click();await flush();
+ assert.equal(run('route'),'/design/17');assert.equal($('inbox').hidden,true);assert.equal($('bell').getAttribute('aria-expanded'),'false');
+ assert.equal(calls.filter(([,method])=>method==='POST').length,posts,'opening a ready design must not register or send a chat message');
+ const reads=requests.filter(path=>path==='/api/design').length;
+ await run('readPanels({project:currentProject(),tables:["design_drafts"]})');
+ assert.equal(requests.filter(path=>path==='/api/design').length,reads+1,'another window changing or registering a draft must re-read the open draft panel');
+ faults.delete('/design/register');data.snapshot.inbox=[];run('state.snapshot.inbox=[]');await move('/tasks');clear();
+}
+console.log('PASS ready design sibling controls, registration payload/conflict/warning, snapshot removal and read-only chat navigation');

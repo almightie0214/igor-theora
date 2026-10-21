@@ -105,7 +105,7 @@ function draftPanel(drafts,tab,current) {
   if(tab==='tasks')body='<div class="md-table"><table><thead><tr><th>id</th><th>제목</th><th>deps</th><th>touches</th></tr></thead><tbody>'+d.tasks.map(t=>`<tr><td data-user>${V.esc(t.id)}</td><td data-user>${V.esc(t.title)}</td><td data-user>${V.esc((t.deps||[]).join(', '))}</td><td data-user>${V.esc((t.touches||[]).join(', '))}</td></tr>`).join('')+'</tbody></table></div>';
   if(tab==='json')body=`<pre data-user>${V.esc(JSON.stringify(d,null,2))}</pre>`;
  }
- return `<div class="design-draft-heading"><h2>초안 r${current?.revision||0}</h2><nav aria-label="초안 목록">${drafts.map(d=>`<button data-draft-id="${V.esc(d.id)}" aria-pressed="${d===current}" data-user>${V.esc(d.id)} · ${V.esc(d.title)}</button>`).join('')}</nav><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}</div><div class="design-draft-body">${body}</div>`;
+ return `<div class="design-draft-heading"><h2>초안 r${current?.revision||0}</h2><nav aria-label="초안 목록">${drafts.map(d=>`<button data-draft-id="${V.esc(d.id)}" aria-pressed="${d===current}" data-user>${V.esc(d.id)} · ${V.esc(d.title)}</button>`).join('')}</nav><nav class="panel-tabs" aria-label="초안 보기">${[['design','설계'],['tasks','Task'],['json','JSON']].map(([k,v])=>`<button data-draft-tab="${k}" aria-pressed="${tab===k}" class="${tab===k?'active':''}">${v}</button>`).join('')}</nav>${d?`<button id="design-copy" class="icon-btn" aria-label="초안 JSON 복사">${V.icons.copy}</button>`:''}${current?.ready?'<button id="design-register" class="small-label">등록</button>':''}</div><div class="design-draft-body">${body}</div>`;
 }
 
 function captureReading(thread) {
@@ -120,7 +120,7 @@ function restoreReading(thread,position) {
 }
 
 // One console owns the current draft and outstanding chat actions.
-export function create(get,post,navigate,fail,reload,drawLogRun) {
+export function create(get,post,navigate,fail,reload,drawLogRun,toast) {
  let selectedDraft='',chatDialog=null;
  const undoResults=new Map();
  const currentChat=()=>location.pathname==='/design/'+chatID;
@@ -214,7 +214,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  const progress=new Map();
  let stream=null,choiceState=null;
  let progressTimer=null,progressValid=()=>false,engineState='stopped';
- const draftOpen=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id);
+ const draftOpen=()=>draftState?draftState==='open':!!data?.drafts?.some(d=>!d.goal_id||d.ready);
  let reading=null,readingThread=null,readingClose=()=>{},readingApplied=0,readingHeight=0,readingView=0,editor=null;
  const currentEditor=e=>!!e&&editor===e&&e.input.isConnected&&$('design-text')===e.input;
  function put(node,html) {
@@ -361,7 +361,7 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   put(listNode,chatList(list.chats,id));
   put(root.querySelector('.design-heading'),content.heading);
   put(root.querySelector('.design-messages'),content.messages);
-  const drafts=(data?.drafts||[]).filter(d=>!d.goal_id),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
+  const drafts=(data?.drafts||[]).filter(d=>!d.goal_id||d.ready),current=drafts.find(d=>d.id===selectedDraft)||drafts[0];
   selectedDraft=current?.id||'';
   put(draftNode,draftPanel(drafts,tab,current));draftNode.querySelector('.design-draft-body').scrollTop=draftTop;
   if(listNode){listNode.scrollTop=listTop;listNode.scrollLeft=listLeft;}
@@ -378,6 +378,18 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
   for(const button of root.querySelectorAll('[data-draft-tab]'))button.onclick=()=>{tab=button.dataset.draftTab;reload();};
   for(const button of root.querySelectorAll('[data-draft-id]'))button.onclick=()=>{selectedDraft=button.dataset.draftId;reload().catch(fail);};
   if($('design-copy'))$('design-copy').onclick=()=>navigator.clipboard.writeText(JSON.stringify(current.body,null,2)).catch(fail);
+  const register=$('design-register');
+  if(register)register.onclick=async()=>{
+   if(register.disabled)return;
+   register.disabled=true;
+   try {
+    const result=await post('/design/register',{chat:id,goal:current.id,revision:current.revision});
+    if(result.status!==200)throw new Error(result.error);
+    toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+    if(chatID===id&&currentChat())await reload();
+   }catch(error){fail(error);}
+   finally{register.disabled=false;}
+  };
   markRead(id,valid);
  }
  // Reading is stored only for turns this draw showed in a visible tab of the

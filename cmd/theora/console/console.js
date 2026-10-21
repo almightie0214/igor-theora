@@ -185,7 +185,7 @@ async function readBoard(serial) {
  rebuildBoard();return true;
 }
 const titles={tasks:'Task 보드',done:'작업 이력',projects:'프로젝트',usage:'사용량',settings:'설정',design:'대화',compare:'비교'};
-const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);
+const design=D.create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun,toast);
 function applyRoute(firstSend=null) {
  clearAreaError();
  const continued=firstSend && route==='/design' && location.pathname==='/design/'+firstSend.chat && firstSend.current();
@@ -793,7 +793,7 @@ function paintInbox(d) {
  for(const key of state.inboxHidden)if(!present.has(key))state.inboxHidden.delete(key);
  const shown=d.inbox.filter(n=>!state.inboxHidden.has(n.key));
  const focus=$('inbox').contains(document.activeElement)?document.activeElement?.closest('[data-action="inbox-dismiss"]')?.dataset.key:null;
- const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',structure:'구조 검토',retro:'자가개선',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
+ const kinds={needs_input:'질문',blocked:V.statusName('blocked'),maestro:V.roleName('maestro')+' 결정',decision:V.roleName('maestro')+' 결정',structure:'구조 검토',retro:'자가개선',design_ready:'설계 등록',engine_stopped:'엔진 정지',release:'release',auth_paused:'계정',push_failed:'전송 실패'};
  $('inbox-count').textContent=shown.length;
  const items=shown.map(n=>{
   const task=n.task?d.tasks.find(t=>t.goal===n.goal && t.id===n.task):null;
@@ -802,6 +802,7 @@ function paintInbox(d) {
   const line=`<div class="inbox-line"><span class="inbox-kind">${n.kind==='decision'?V.esc(inboxTitle(n)):kinds[n.kind]||V.esc(n.kind)}</span><strong data-user class="inbox-title">${title}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>`;
   const text=line+(body?`<span data-user class="inbox-body">${body}</span>`:'');
   if (n.kind==='run_request') return `<div class="inbox-item"><div class="inbox-line"><span class="inbox-kind">명령 승인</span><strong data-user class="inbox-title">${V.esc(inboxTitle(n))}</strong><span class="inbox-time">${V.timeTag(n.at)}</span></div>${V.sourceBox(n.argv,true,'argv')}${n.text?V.sourceBox(n.text,true,'text'):''}<div class="dialog-actions">${[false,true].map(approve=>V.actionButton(approve?'승인':'거부','approve-command',`class="${approve?'btn-accent':''}" data-goal="${V.esc(n.goal)}" data-task-id="${V.esc(n.task)}" data-seq="${n.seq}" data-approve="${approve}"`)).join('')}</div></div>`;
+  if (n.kind==='design_ready') return `<button class="inbox-item" data-action="design-open" data-chat="${n.chat}">${text}</button>`+V.actionButton('등록','design-register',`data-chat="${n.chat}" data-goal="${V.esc(n.goal)}" data-revision="${n.revision}"`);
   if (n.kind==='retro') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.kind==='structure') return `<button class="inbox-item" data-action="design-chat" data-card="${V.esc(n.id)}">${text}</button>`;
   if (n.task) {
@@ -1372,9 +1373,20 @@ function accountQuotas() {
   const found=state.quotas.find(q=>q.key===row.dataset.account);
   const q=found&&{...found,error:found.error||state.quotaReadError};
   const a=state.settings?.accounts.find(a=>a.key===row.dataset.account)||{};
-  row.querySelector('.quota-use').innerHTML=V.quotaCells(q,state.settings?.credits);
+  const use=row.querySelector('.quota-use');
+  use.innerHTML=V.quotaCells(q,state.settings?.credits);
+  use.dataset.sortValue=String(Math.max(0,...(q?.windows||[]).map(w=>w.used_percent||0)));
   row.querySelector('.account-detail').innerHTML=V.accountDetail({...a,...q,plan:q?.plan||a.plan});
  }
+ const table=document.querySelector('[data-table="accounts"]');
+ T.applyOrder(table);accountOrderHint(table);
+}
+function accountOrderable(table) {
+ return !table?.querySelector('th[aria-sort="ascending"],th[aria-sort="descending"]');
+}
+function accountOrderHint(table) {
+ const ordered=accountOrderable(table);
+ for(const row of table?.querySelectorAll('tr[data-account]')||[])row.setAttribute('aria-roledescription',ordered?'드래그로 순서 변경 · Alt+위/아래':'기본 순서에서만 순서를 바꿀 수 있습니다');
 }
 function selectedModel(entry) {
  const value=entry.dataset.model||'', colon=value.indexOf(':');
@@ -1547,6 +1559,7 @@ document.addEventListener('pointerdown',event=>{
  const kind=dragKinds.find(kind=>event.target.closest(kind.handle));
  if(!kind || event.button!==0 || state.dragging || event.target.closest(kind.skip))return;
  const line=event.target.closest(kind.handle), entry=line.closest(kind.item), list=entry.closest(kind.list);
+ if(entry.matches('tr[data-account]') && !accountOrderable(entry.closest('table')))return;
  dragPointer={kind,id:event.pointerId,line,entry,list,x:event.clientX,y:event.clientY,order:[...list.querySelectorAll(kind.item)]};
 });
 document.addEventListener('pointermove',event=>{
@@ -2534,7 +2547,7 @@ async function assistantSettingsAction(action,button) {
   }
   const data=await get('/api/settings');state.settings.assistant=data.assistant;state.settings.revision=data.revision;
   if(section!==$('assistant-settings'))return;
-  if(ruleAction)$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);
+  if(ruleAction){$('assistant-rules').innerHTML=V.assistantRules(data.assistant.rules);T.applyOrder($('assistant-rules').closest('table'));}
   else if(avatarAction){$('assistant-profile-photo').innerHTML=V.assistantPhoto(data.assistant);button.disabled=true;}
   else {const node=document.createElement('div');node.innerHTML=V.assistantSettings(data.assistant);section.replaceWith(node.firstChild);bindAssistantSettings();}
   $('assistant-settings-notice').innerHTML='';$('assistant-settings-notice').setAttribute('aria-label','');$('assistant-settings-notice').title='';
@@ -2570,6 +2583,7 @@ function askSetting(button) {
 }
 async function writeAction(button) {
  const action=button.dataset.action;
+ if(action==='design-open'){showInbox(false);await navigate('/design/'+button.dataset.chat);return;}
  if(action==='inbox-dismiss'||action==='inbox-dismiss-all'){
   const keys=action==='inbox-dismiss'?[button.dataset.key]:[...$('inbox').querySelectorAll('[data-action="inbox-dismiss"]')].map(b=>b.dataset.key);
   dismissInbox(keys,button);return;
@@ -2632,6 +2646,12 @@ async function sendAction(action,button) {
  if(action==='engine-reload')return post('/engine/reload',{});
  if(action==='approve-command')return post('/task/approve_run',{goal:button.dataset.goal,task:button.dataset.taskId,seq:Number(button.dataset.seq),approve:button.dataset.approve==='true'});
  if(action==='retro-run')return post('/retro/run',{});
+ if(action==='design-register'){
+  const result=await post('/design/register',{chat:Number(button.dataset.chat),goal:button.dataset.goal,revision:Number(button.dataset.revision)});
+  if(result.status!==200)throw new Error(result.error);
+  toast(`Goal ${result.goal}를 등록했습니다.`+(result.warning?' '+result.warning:''),'info');
+  return result;
+ }
  if(action==='design-chat'){
   const card=state.snapshot.inbox.find(n=>(n.kind==='retro'||n.kind==='structure')&&n.id===button.dataset.card);
   if(!card)throw new Error('카드가 더 이상 열려 있지 않습니다.');
@@ -2667,6 +2687,11 @@ const tableSizing=T.bindSizing(document,()=>{
  if(state.tablePending){state.tablePending=false;view(state.serial).catch(fail);}
  else if(state.browse)state.doneHTML=V.doneTable(state.browse,state.doneOpen,state.tableOrders.done,!!state.query||!!state.tableOrders.done.filters.goal.size);
 });
+// The frame's capture listener has already set the mark when this listener updates the row hint.
+document.addEventListener('click',event=>{
+ const sort=event.target.closest?.('[data-sort]'), table=sort?.closest('[data-table="accounts"]');
+ if(table)accountOrderHint(table);
+},true);
 document.addEventListener('click',event=>{
  const column=event.target.closest?.('[data-column-filter]');
  if(column){openColumnFilter(column);return;}
@@ -2700,6 +2725,7 @@ document.addEventListener('click',event=>{
  const doneGoal=event.target.closest('[data-done-goal]');if(doneGoal){toggleDoneGoal(doneGoal.dataset.doneGoal);return;}
  const sort=event.target.closest('[data-sort]');
  if(sort){
+  if(T.tableDef(sort.closest('[data-table]')?.dataset.table)?.dom)return;
   const col=sort.dataset.sort;
   if(screen==='tasks'){state.tableOrders[boardScreen()]=T.nextOrder(boardOrder(),col,boardScreen());board();return;}
   state.tableOrders.done=T.nextOrder(state.tableOrders.done,col,'done');state.page=1;state.doneFocus=['sort',col];home=listPath('/done');address(state.selected?taskAddress(state.selected):home);view(++state.serial).catch(fail);return;
@@ -2753,13 +2779,14 @@ document.addEventListener('keydown',event=>{
  const row=event.target.closest?.('.provider-table tr[data-account]');
  if(row && event.altKey && ['ArrowUp','ArrowDown'].includes(event.key) && !state.dragging) {
   event.preventDefault();
+  if(!accountOrderable(row.closest('table')))return;
   const up=event.key==='ArrowUp', other=up?row.previousElementSibling:row.nextElementSibling;
   if(other?.matches('tr[data-account]')){row.parentElement.insertBefore(up?row:other,up?other:row);accountDropped({entry:row,list:row.parentElement},true);}
  }
 });
 $('search').oninput=()=>{state.query=$('search').value;state.page=1;const serial=++state.serial;home=listPath();address(state.selected?taskAddress(state.selected):home,'replace');view(serial).catch(fail);};
 $('project-filter').onchange=()=>{closeColumnFilter();resetTables();state.project=$('project-filter').value;state.page=1;navigate(listPath());};
-const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
+const panelTables={task:['tasks','runs','events'],goal:['goals','tasks'],quotas:['quotas','login'],design:['design_chats','design_turns','design_attachments','design_drafts','runs'],done:['tasks','goals','runs'],usage:['runs','model_usage','judge_usage'],inbox:['inbox.hidden'],compare:['goals','tasks','runs','task_edges','events']};
 const panelReads=new Map();
 function readPanels(message,base=false) {
  const project=message?.project||currentProject(),owner=addressKey,key=owner+'|'+project;
