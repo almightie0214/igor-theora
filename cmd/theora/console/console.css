@@ -427,8 +427,9 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .fast-toggle{height:auto;padding:2px 4px;border:0;background:transparent}
 .fast-toggle[aria-pressed=true]{opacity:1;color:var(--accent)}
 .fast-toggle:disabled{opacity:.4}
-/* UI 표준 §5.10 선택 목록 한 벌: 표면·찾기 칸·묶음 머리·항목·체크 칸·동작 줄을 목록마다 다시 정하지 않고 여기서 파생한다. */
-.model-menu,.shown-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);max-height:min(360px,calc(100vh - 16px));overflow:auto;margin-top:4px;padding:4px;background:var(--bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
+/* UI 표준 §5.10 선택 목록 한 벌: 표면 값은 여기 한 번만 정하고 목록과 기본 select의 펼친 목록이 함께 쓴다. */
+:root{--menu-surface-bg:var(--bg);--menu-surface-border:0;--menu-surface-corner:var(--r-lg);--menu-surface-lift:var(--shadow-pop);--menu-surface-inset:var(--sp-1);--menu-surface-limit:min(360px,calc(100vh - 16px))}
+.model-menu,.shown-menu{position:absolute;top:100%;left:0;z-index:20;min-width:260px;max-width:calc(100vw - 16px);margin-top:4px;max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
 .menu-search{position:sticky;top:0;z-index:2;width:100%;margin-bottom:4px;background:var(--bg)}
 .menu-head{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:8px;height:24px;padding:0 8px;border-radius:var(--r-sm);background:var(--bg-sub);font-size:12px;font-weight:600;color:var(--text-sub)}
 .menu-head>small{margin-left:auto;font-weight:400;color:var(--muted)}
@@ -447,13 +448,16 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .menu-actions{display:flex;align-items:center;gap:4px;margin-top:4px;border-top:1px solid var(--line);padding-top:4px}
 .menu-actions .menu-item{width:auto;flex:none}
 .menu-actions .menu-danger{margin-left:auto}
-/* 기본 select의 펼친 목록도 같은 표면을 입는다. base-select를 모르는 브라우저는 기본 모양 그대로다. */
+/* 기본 select의 펼친 목록도 같은 표면과 항목을 입는다. base-select를 모르는 브라우저는 기본 모양 그대로다.
+   ::picker(select)는 DOM 조상이 아니므로 항목은 select:open을 거쳐 고른다. 닫힌 버튼은 건드리지 않는다. */
+@supports (appearance: base-select){
 select{appearance:base-select}
-select::picker(select){appearance:base-select;max-height:min(360px,calc(100vh - 16px));overflow:auto;padding:4px;background:var(--bg);border:0;border-radius:var(--r-lg);box-shadow:var(--shadow-pop)}
-select::picker(select) option{position:relative;display:block;min-height:28px;padding:4px 8px 4px 32px;border-radius:var(--r-md);font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-select::picker(select) option:hover,select::picker(select) option:focus{background:var(--bg-hover)}
-select::picker(select) option:checked{color:var(--accent-text);font-weight:600}
-select::picker(select) option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:auto 0;width:16px;height:16px;font-size:12px;line-height:16px;color:var(--accent-text)}
+select::picker(select){appearance:base-select;max-height:var(--menu-surface-limit);overflow:auto;padding:var(--menu-surface-inset);background:var(--menu-surface-bg);border:var(--menu-surface-border);border-radius:var(--menu-surface-corner);box-shadow:var(--menu-surface-lift)}
+select:open option{position:relative;display:block;min-height:28px;padding:4px 8px 4px 32px;border-radius:var(--r-md);font-size:13px;line-height:20px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+select:open option:hover,select:open option:focus{background:var(--bg-hover)}
+select:open option:checked{color:var(--accent-text);font-weight:600}
+select:open option::checkmark{position:absolute;left:8px;top:0;bottom:0;margin:auto 0;width:16px;height:16px;font-size:12px;line-height:16px;color:var(--accent-text)}
+}
 .shown-window input{width:96px}
 .shown-window small{font-size:11px;color:var(--muted)}
 .effort-control{display:flex;align-items:center;gap:8px;max-width:180px}
