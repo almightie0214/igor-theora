@@ -416,6 +416,33 @@ assert.equal(cells('claude/1h')[1],'7','the current week read did not paint');
 run('cachePending.filter(r=>r.search==="?days=7").at(0).release()');await flush();
 assert.equal(cells('claude/1h')[1],'7','an abandoned week read overwrote the current one');
 run('cacheTag=0;cacheHold=false;for(const r of cachePending.splice(0))r.release()');await flush();
+// A read still in flight when the tab is left never paints into the next visit (§18.3).
+run('cacheHold=true;cachePending.length=0;cacheTag=5');
+daysSelect.value='7';dispatch('change',{target:daysSelect});await flush();
+assert.equal(run('cachePending.length'),1,'the first visit did not hold its read');
+await move('/settings/accounts');
+run('cacheTag=6');
+await move('/settings/execution');await flush();
+assert.equal(run('cachePending.length'),2,'re-entry did not read again');
+run('cachePending.at(-1).release()');await flush();
+assert.equal(cells('claude/1h')[1],'10','the re-entered visit did not paint its own reply');
+// The first visit's read is still pending: its late success stays out of the table.
+run('cachePending.at(0).release()');await flush();
+assert.equal(cells('claude/1h')[1],'10','a previous visit reply overwrote the re-entered table');
+// The same for a late failure: abandon a held read, paint the next visit, then fail it.
+run('cachePending.length=0;cacheTag=7');
+daysSelect.value='30';dispatch('change',{target:daysSelect});await flush();
+assert.equal(run('cachePending.length'),1,'the abandoned month read did not start');
+await move('/settings/accounts');
+run('cacheTag=8');
+await move('/settings/execution');await flush();
+assert.equal(run('cachePending.length'),2,'the second re-entry did not hold both reads');
+run('cachePending.at(-1).release()');await flush();
+assert.equal(cells('claude/1h')[1],'17','the second re-entered visit did not paint its own reply');
+run('cacheFailFor.add("?days=30");cachePending.at(0).release()');await flush();
+assert.equal(cells('claude/1h')[1],'17','an abandoned visit failure replaced the re-entered table');
+assert.doesNotMatch(document.querySelector('#cache-section [data-cache-report]').textContent,/cache rows unavailable/);
+run('cacheFailFor.clear();cacheFail=false;cacheTag=0;cacheHold=false;for(const r of cachePending.splice(0))r.release()');await flush();
 // A period with no rows still shows the collection start (§18.9).
 run('cacheHold=true;cachePending.length=0;cacheTag=4');
 run('cacheEmptyFor=new Set(["?days=1"])');daysSelect.value='1';dispatch('change',{target:daysSelect});await flush();
