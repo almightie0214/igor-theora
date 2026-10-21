@@ -27,7 +27,7 @@ function composer() {
 <div id="design-tools" class="design-compose-tools"><input id="design-file-input" type="file" multiple accept="${accept}" hidden>
 <div id="design-timing" role="group" aria-label="메시지 전달 시점" hidden><button id="design-queue-mode" class="small-label" aria-pressed="true">끝나면 보내기</button><button id="design-steer-mode" class="small-label" aria-pressed="false">지금 끼어들기</button></div>
 <div class="design-model-tools"><button id="design-fast" class="icon-btn" aria-label="빠른 모드" aria-pressed="false" aria-describedby="design-fast-note">${V.icons.zap}<small id="design-fast-note" hidden></small></button><button id="design-model" aria-label="모델" aria-haspopup="listbox" aria-expanded="false"></button><input id="design-effort" type="hidden"><div class="design-reasoning effort-control"><small>추론</small><input id="design-reasoning" type="range" min="0" step="1" aria-label="추론 강도" aria-describedby="design-effort-note" list="design-effort-ticks"><datalist id="design-effort-ticks"></datalist><small id="design-effort-note"></small></div></div>
-<div id="design-model-menu" hidden><input id="design-model-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
+<div id="design-model-menu" hidden><input id="design-model-search" class="menu-search" type="search" role="combobox" aria-label="모델 검색" aria-autocomplete="list" aria-expanded="true" aria-controls="design-model-list"><div id="design-model-list" role="listbox" aria-label="모델"></div></div></div><small id="design-model-note" role="status"></small>`;
 }
 
 function chatBadge(c) {
@@ -786,7 +786,18 @@ export function create(get,post,navigate,fail,reload,drawLogRun) {
  function paintModelList() {
   const query=$('design-model-search').value.toLowerCase(),list=$('design-model-list');
   const options=modelOptions.filter(o=>o.label.toLowerCase().includes(query));
-  put(list,options.map((o,i)=>`<button id="design-model-option-${i}" role="option" tabindex="-1" data-value="${V.esc(o.value)}" aria-selected="${o.value===selected}">${V.esc(o.label)}</button>`).join('')||'<p>일치하는 모델 없음</p>');
+  // Providers are the group heads, so an option shows only its model id (UI 표준 §5.10). The index stays
+  // the filtered option order, which is the same order the providers appear in.
+  const groups=V.providerIDs().map(provider=>{
+   const rows=options.map((option,index)=>[option,index]).filter(([option])=>option.value.startsWith(provider+':'));
+   if(!rows.length)return '';
+   const name=V.providerName(provider);
+   return `<div role="group" aria-label="${V.esc(name)}"><div class="menu-head">${V.esc(name)}</div>${rows.map(([option,index])=>{
+    const model=option.value.slice(provider.length+1),picked=option.value===selected;
+    return `<button id="design-model-option-${index}" class="menu-item" role="option" tabindex="-1" data-value="${V.esc(option.value)}" aria-selected="${picked}" title="${V.esc(model)}"><span class="menu-check" aria-hidden="true">${picked?V.icons.check:''}</span><span class="menu-label">${V.esc(model)}</span></button>`;
+   }).join('')}</div>`;
+  }).join('');
+  put(list,groups||'<p>일치하는 모델 없음</p>');
   for(const option of list.querySelectorAll('[role=option]'))option.onclick=()=>{chooseModel(option.dataset.value);$('design-model').focus();};
   modelIndex=Math.max(0,Math.min(modelIndex,options.length-1));markModelOption();
  }
