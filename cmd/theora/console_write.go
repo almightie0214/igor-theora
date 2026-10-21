@@ -40,7 +40,6 @@ type consoleControl struct {
 	loginRun          func(context.Context, string, string, io.Writer) error
 	models            func(context.Context, string, string) (consoleModelList, error)
 	modelMu           sync.Mutex
-	catalog           map[string]int
 	catalogByProvider map[string]map[string]int
 	listed            map[string]consoleModelList
 	judgeModels       string

@@ -116,9 +116,10 @@ func consoleBudget(root string) consoleRow {
 }
 
 type consoleModelItem struct {
-	ID            string `json:"id"`
-	ContextTokens int    `json:"context_tokens"`
-	Listed        bool   `json:"listed"`
+	ID             string `json:"id"`
+	ProviderTokens int    `json:"provider_tokens"`
+	ContextTokens  int    `json:"context_tokens"`
+	Listed         bool   `json:"listed"`
 	codex.ModelCapabilities
 	CapabilityLookupFailed bool `json:"capability_lookup_failed,omitempty"`
 }
@@ -163,7 +164,7 @@ func (c *consoleControl) settingsModels(ctx context.Context) (consoleRow, error)
 		provider, id, _ := strings.Cut(key, ":")
 		roles["implementer"] = append(roles["implementer"], config.Role{Provider: provider, Model: id})
 	}
-	for provider, items := range consoleModelChoices(roles, c.listed, c.catalog) {
+	for provider, items := range consoleModelChoices(roles, cfg.Models, c.listed, c.catalogByProvider) {
 		value[provider] = items
 	}
 	value["status"] = status
@@ -244,20 +245,22 @@ func (c *consoleControl) queryModels(ctx context.Context, provider string) (cons
 	if err == nil {
 		c.listed[provider] = list
 		c.catalogByProvider[provider] = list.Catalog
-		c.catalog = map[string]int{}
-		for _, windows := range c.catalogByProvider {
-			for model, window := range windows {
-				c.catalog[model] = window
-			}
-		}
 	}
 	return list, err
 }
 
-func consoleModelChoices(roles map[string][]config.Role, listed map[string]consoleModelList, catalog map[string]int) map[string][]consoleModelItem {
+// consoleModelChoices keeps every provider's own windows: saved capabilities,
+// then that provider's last good lookup, then the built-in table.
+func consoleModelChoices(roles map[string][]config.Role, models config.Models, listed map[string]consoleModelList, catalog map[string]map[string]int) map[string][]consoleModelItem {
 	choices := map[string][]consoleModelItem{}
 	for _, provider := range accountProviders {
 		list := listed[provider]
+		windows := consoleSavedCatalog(models, provider)
+		for model, window := range catalog[provider] {
+			if windows[model] <= 0 {
+				windows[model] = window
+			}
+		}
 		names := append([]string{}, list.IDs...)
 		for _, role := range consoleRoleEntries(roles) {
 			if role.Provider == provider && !containsAccount(names, role.Model) {
@@ -270,8 +273,8 @@ func consoleModelChoices(roles map[string][]config.Role, listed map[string]conso
 			if len(items) > 0 && items[len(items)-1].ID == name {
 				continue
 			}
-			window, _, _ := config.ResolveContextTokens("", config.Role{Provider: provider, Model: name}, catalog)
-			items = append(items, consoleModelItem{ID: name, ContextTokens: window, Listed: containsAccount(list.IDs, name), ModelCapabilities: list.Capabilities[name], CapabilityLookupFailed: list.LookupFailed})
+			window, _, _ := config.ResolveContextTokens("", config.Role{Provider: provider, Model: name}, windows)
+			items = append(items, consoleModelItem{ID: name, ProviderTokens: list.Catalog[name], ContextTokens: window, Listed: containsAccount(list.IDs, name), ModelCapabilities: list.Capabilities[name], CapabilityLookupFailed: list.LookupFailed})
 		}
 		choices[provider] = items
 	}
@@ -355,7 +358,7 @@ func (c *consoleControl) roleWindows(ctx context.Context, name string, entries [
 			}
 		}
 		if _, _, err := config.ResolveContextTokens(name, role, windows); err != nil {
-			return fmt.Errorf("roles.%s[%d]: %s의 context_tokens가 필요하다", name, i, role.Model)
+			return fmt.Errorf("roles.%s[%d]: %s의 창을 모른다. 사용 모델에서 창을 적어라", name, i, role.Model)
 		}
 	}
 	return nil

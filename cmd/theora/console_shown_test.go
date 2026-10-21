@@ -37,7 +37,7 @@ func TestSavedModelChoices(t *testing.T) {
 		t.Fatal(saved)
 	}
 	// Neither an old live list nor role membership can add candidates or change windows.
-	c.catalog = map[string]int{"chosen": 9999}
+	c.catalogByProvider = map[string]map[string]int{"codex": {"chosen": 9999}}
 	raw, code, err := c.designModel(context.Background(), config.Role{Provider: "codex", Model: "chosen", Effort: "high", ServiceTier: "priority"})
 	if code != 200 || err != nil || !strings.Contains(raw, `"context_tokens":1234`) {
 		t.Fatal(raw, code, err)

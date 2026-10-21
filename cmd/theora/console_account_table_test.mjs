@@ -299,13 +299,14 @@ run(`
  const settingsFetch=fetch, settingsPosts=[], settingsReplies=[], settingsReads=[], settingsTimers=new Map();let settingsTimerID=0,settingsTick=0;
  setTimeout=(fn,ms)=>{const id=++settingsTimerID;settingsTimers.set(id,{fn,at:settingsTick+ms});return id;};clearTimeout=id=>settingsTimers.delete(id);
  let settingsHold=false,settingsRelease,settingsStatus=200,settingsRevision=0,modelsHold=true,modelsRelease,modelsReads=0,settingsReadHold=false,settingsReadRelease;
- const target=(provider,model)=>({provider,model,effort:'high',context_tokens:0,service_tier:'default'});
+ const target=(provider,model)=>({provider,model,effort:'high',service_tier:'default'});
  const settingsObjects={};
  const settingsServer={...accountSettings,revision:'r0',limits:{max_parallel_tasks:2},judge:{key:false,enabled:true,url:'https://typesafe.invalid/'},models_shown:['codex:sol','claude:a','xai:x'],roles:{implementer:[target('codex','sol')],reviewer:[{...target('codex','retired'),service_tier:'priority'}],maestro:[target('codex','sol')],briefer:[target('codex','sol')],curator:[],retro:[]},roles_inherited:{maestro:'implementer',briefer:'maestro'}};
- const modelCatalog={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
- const savedClaude={id:'retained',context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]};
- settingsServer.models={...modelCatalog,claude:[...modelCatalog.claude,savedClaude]};settingsServer.models_shown.push('claude:retained');
- modelCatalog.claude.push({id:'retained',context_tokens:0,capability_lookup_failed:true});settingsServer.roles.reviewer[0].context_tokens=100;
+ const modelCatalog={codex:[{id:'sol',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'unknown',provider_tokens:0,context_tokens:0,listed:true},{id:'tabled',provider_tokens:0,context_tokens:1000000,listed:true},{id:'retired',provider_tokens:0,context_tokens:0,listed:false}],claude:[{id:'a',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]}],xai:[{id:'x',provider_tokens:100,context_tokens:100,listed:true,reasoning_efforts:['low','high']}],status:{codex:{ok:true},claude:{ok:false,error:'lookup failed'},xai:{ok:true}}};
+ // /api/settings carries the saved selection and its stored capabilities, not the live lookup.
+ settingsServer.models={codex:[{id:'sol',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[{id:'priority',name:'Fast'}]},{id:'extra',context_tokens:100,listed:true,reasoning_efforts:['high','max'],service_tiers:[{id:'priority',name:'Fast',description:'extra'}]},{id:'tabled',context_tokens:0,listed:true}],claude:[{id:'a',context_tokens:100,listed:true,reasoning_efforts:['low','medium','high','xhigh','max'],service_tiers:[]},{id:'retained',context_tokens:234567,listed:true,reasoning_efforts:['high','max'],service_tiers:[]}],xai:[{id:'x',context_tokens:100,listed:true,reasoning_efforts:['low','high']}]};
+ settingsServer.models_shown.push('claude:retained');
+ modelCatalog.claude.push({id:'retained',provider_tokens:0,context_tokens:0,listed:true,capability_lookup_failed:true});
  fetch=async(path,options={})=>{
   const url=new URL(path,location),reply=data=>({ok:true,status:200,json:async()=>JSON.parse(JSON.stringify(data)),text:async()=>JSON.stringify(data)});
   if(options.method==='POST'){
@@ -387,8 +388,11 @@ assert.equal(first().querySelector('.fast-toggle').hidden,true);assert.equal(fir
 const effortRange=first().querySelector('[name="effort"]');effortRange.dataset.current='ultra';run('roleEffort(document.querySelector(\'[data-role="implementer"] .role-entry\'))');
 assert.match(first().querySelector('output').textContent,/ultra · 지원 목록에 없음/);assert.equal(effortRange.disabled,false);
 await save();assert.equal(sent().at(-1).body.entries[0].effort,'high');
-// A non-effort edit saves the unsupported value without validation or clearing it.
-first().querySelector('[name="context_tokens"]').onchange();await save();assert.equal(sent().at(-1).body.entries[0].effort,'ultra');
+// A tier edit saves the unsupported effort without validation or clearing it.
+pick(first(),'codex:sol');await save();
+first().querySelector('[name="effort"]').dataset.current='ultra';run('roleEffort(document.querySelector(\'[data-role="implementer"] .role-entry\'))');
+first().querySelector('.fast-toggle').click();await save();assert.equal(sent().at(-1).body.entries[0].effort,'ultra');assert.equal(sent().at(-1).body.entries[0].service_tier,'priority');
+pick(first(),'claude:a');await save();
 effortRange.value='4';effortRange.oninput();effortRange.onchange();await save();assert.equal(sent().at(-1).body.entries[0].effort,'max');
 // Drive the real role row with changing capability counts and selected indices.
 const roleLevels=['low','medium','high','xhigh','max'];
@@ -413,7 +417,6 @@ entries('implementer')[0].querySelector('[data-move="delete"]').click();await sa
 // A field edit marks only its row; combined edits union rows; list edits mark this role only.
 role('implementer').querySelector('[data-action="role-add"]').click();pick(entries('implementer').at(-1),'xai:x');await save();
 role('reviewer').querySelector('[data-action="role-add"]').click();clearSent();
-const unknownWindow=entries('reviewer')[0].querySelector('[name="context_tokens"]');unknownWindow.value=0;unknownWindow.onchange();assert.equal(unknownWindow.required,true);
 const pendingRows=()=>document.querySelectorAll('[data-save]').filter(n=>n.querySelector('[data-icon=spinner]')).map(n=>[n.dataset.save,n.dataset.index]);
 const savingMark=node=>{assert.equal(node.parent.matches('.role-entry'),true);assert.equal(node.textContent,'');assert.equal(node.children.length,1);assert.equal(node.children[0].getAttribute('data-icon'),'spinner');assert.equal(node.getAttribute('aria-label'),'저장 중');assert.equal(node.title,'저장 중');};
 let effort=first().querySelector('[name="effort"]');effort.value=0;effort.oninput();effort.onchange();
@@ -426,7 +429,7 @@ for(const entry of entries('implementer')){const mark=entry.querySelector('[data
 assert.equal(sent().length,1);assert.equal(sent()[0].body.role,'implementer');assert.equal(sent()[0].body.entries.length,2);
 entries('implementer')[1].querySelector('[data-move="up"]').click();assert.deepEqual(pendingRows(),[['role:implementer','0'],['role:implementer','1']]);await save();
 entries('implementer')[0].querySelector('[data-move="delete"]').click();await save();
-assert.equal(entries('reviewer').length,2);assert.equal(unknownWindow.value,0);unknownWindow.value=100;unknownWindow.onchange();entries('reviewer')[1].querySelector('[data-move="delete"]').click();await save();
+assert.equal(entries('reviewer').length,2);pick(entries('reviewer')[1],'codex:sol');await save();assert.equal(sent().at(-1).body.role,'reviewer');assert.deepEqual(sent().at(-1).body.entries.map(r=>r.model),['retired','sol']);
 // Shown selection, three provider statuses, refresh locking, badge and focus retention.
 let shown=$('shown-models');assert.ok(shown.parent.children.indexOf(shown)<shown.parent.children.findIndex(n=>n.matches('.role-grid')));
 shown.querySelector('.shown-toggle').click();assert.equal(shown.querySelector('.shown-menu').getAttribute('role'),'group');assert.equal(shown.querySelector('.shown-menu').getAttribute('aria-label'),'사용 모델');
@@ -439,7 +442,7 @@ assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabi
 run("state.settings.models.status.claude.ok=true;state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=true");
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),savedCaps,'item failure alone must retain saved metadata');
 run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
-assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:0,reasoning_efforts:null,service_tiers:null},'a successful unconfirmed response must not revive old metadata');
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:234567,reasoning_efforts:null,service_tiers:null},'a successful response without a window keeps the saved window and drops old metadata');
 run('state.settings.models.status.claude.ok=false;state.settings.models.status.codex.ok=false');
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:extra"])')),sent().at(-1).body.capabilities['codex:extra'],'a later failure must retain the most recently saved metadata');
 run('state.settings.models.status.codex.ok=true');
@@ -453,10 +456,53 @@ run('modelsHold=false;modelsRelease()');await flush();assert.equal(run('modelsRe
 assert.match($('shown-models').querySelector('[data-shown="codex:new-id"]').closest('label').textContent,/새 모델/);assert.ok(!picks(first()).some(n=>n.dataset.pick==='codex:new-id'));
 run('state.settings.models_shown=[];fillModelChoices()');assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:new-id'));assert.ok(picks(first()).some(n=>n.dataset.pick==='codex:unknown'));
 box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 받는 중/);
-// Unknown windows block writes, known windows permit zero, and reselect clears the field.
-clearSent();pick(first(),'codex:unknown');const tokens=first().querySelector('[name="context_tokens"]');assert.equal(tokens.required,true);assert.equal(first().querySelector('.window-field').hidden,false);await save();assert.deepEqual(sent(),[]);
-tokens.value='300';tokens.onchange();await save();assert.equal(sent().at(-1).body.entries[0].context_tokens,300);
-pick(first(),'codex:sol');assert.equal(tokens.value,0);assert.equal(tokens.required,false);await save();assert.equal(sent().at(-1).body.entries[0].context_tokens,0);
+// Window input lives on the used-model list: only a successful lookup that gave no window (§18.9).
+run(`state.settings.models_shown=['codex:sol','codex:extra','claude:a','xai:x','claude:retained'];fillModelChoices();`);
+const shownCard=()=>$('shown-models'), windowField=key=>shownCard().querySelector(`[data-window="${key}"]`);
+const checkShown=async key=>{const box=shownCard().querySelector(`[data-shown="${key}"]`);box.checked=true;dispatch('change',{target:box});await save();};
+const typeWindow=async (key,value)=>{const input=windowField(key);input.value=value;dispatch('change',{target:input});await save();};
+if(shownCard().querySelector('.shown-menu').hidden)shownCard().querySelector('.shown-toggle').click();
+// (a) A checked model whose lookup succeeded without a provider window gets the field.
+clearSent();await checkShown('codex:unknown');
+const unknownWindow=windowField('codex:unknown');assert.ok(unknownWindow);assert.equal(unknownWindow.value,'');assert.equal(unknownWindow.getAttribute('min'),'0');assert.equal(unknownWindow.getAttribute('aria-label'),'unknown 컨텍스트 창 (토큰)');
+await typeWindow('codex:unknown','300');
+assert.equal(sent().at(-1).body.capabilities['codex:unknown'].context_tokens,300);
+run('document.activeElement=document.body;fillModelChoices()');
+assert.equal(windowField('codex:unknown').value,'300','a saved edit is shown as the stored window');
+windowField('codex:unknown').focus();run('fillModelChoices()');
+assert.equal(document.activeElement?.dataset?.window,'codex:unknown','a repaint dropped focus from the window field');
+run('state.windowEdits.set("codex:unknown",321);document.activeElement=document.body;fillModelChoices()');
+assert.equal(windowField('codex:unknown').value,'321','an unsaved edit left the field');
+run('state.windowEdits.delete("codex:unknown")');
+// (b) A table window is only a placeholder: leaving the field blank saves zero.
+await checkShown('codex:tabled');
+const tabled=windowField('codex:tabled');assert.ok(tabled);assert.equal(tabled.value,'');assert.equal(tabled.getAttribute('placeholder'),'1000000');
+run('document.activeElement=document.body');
+await checkShown('codex:new-id');
+assert.equal(sent().at(-1).body.capabilities['codex:tabled'].context_tokens,0,'a table window became a stored window');
+assert.equal(windowField('codex:tabled').getAttribute('placeholder'),'1000000');
+// (c) A window typed for a role model outside the saved list joins it.
+const retiredWindow=windowField('codex:retired');assert.ok(retiredWindow);
+await typeWindow('codex:retired','555');
+assert.ok(sent().at(-1).body.shown.includes('codex:retired'));
+assert.equal(sent().at(-1).body.capabilities['codex:retired'].context_tokens,555);
+// (e) A provider window needs no field and is saved as given.
+assert.equal(windowField('codex:extra'),null);assert.equal(sent().at(-1).body.capabilities['codex:extra'].context_tokens,100);
+// (f) A failed provider keeps its rows field-free and saves what was stored.
+run('document.activeElement=document.body;fillModelChoices()');
+assert.equal(windowField('claude:a'),null);assert.equal(windowField('claude:retained'),null);
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:[]},'a failed provider keeps its stored window and metadata');
+// A window typed before the lookup fails is still the value sent, and stays stored afterwards.
+run('settingsHold=true');windowField('codex:unknown').value='640';dispatch('change',{target:windowField('codex:unknown')});await advance();
+run('document.activeElement=document.body;state.settings.models.status.codex.ok=false;settingsHold=false;settingsRelease()');await flush();
+assert.equal(sent().at(-1).body.capabilities['codex:unknown'].context_tokens,640,'a lookup failure lost the typed window');
+assert.equal(windowField('codex:unknown'),null,'a failed provider must not offer the field');assert.equal(windowField('codex:extra'),null);
+assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].context_tokens)')),640,'the saved edit left the stored window empty');
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:tabled"])')),{context_tokens:0,reasoning_efforts:null,service_tiers:null},'a failed provider keeps its stored window without reviving metadata');
+run('state.settings.models.status.codex.ok=true;fillModelChoices()');
+// (g) A stored role entry carries only the target and its display settings.
+clearSent();first().querySelector('.fast-toggle').click();await save();
+assert.deepEqual(Object.keys(sent().at(-1).body.entries[0]).sort(),['effort','model','provider','service_tier']);
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=first().querySelector('[name="effort"]');range.value=0;range.oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range.getAttribute('aria-valuetext'),'low');
 run('settingsStatus=400');range.onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);assert.equal(first().querySelector('[data-save]').innerHTML,'');assert.equal(first().querySelector('[data-save]').getAttribute('aria-label'),'');assert.equal(first().classList.contains('save-failed'),true);
@@ -482,7 +528,7 @@ assert.equal(line.getAttribute('aria-roledescription'),'드래그로 순서 변�
 for(const target of [dragEntry.querySelector('[name="effort"]'),dragEntry.querySelector('[data-pick]')]){point('pointerdown',target,20,110);assert.equal(run('dragPointer'),null);}
 point('pointerdown',line,20,110);point('pointermove',line,23,113);assert.equal(run('state.dragging'),null);point('pointerup',line,23,113);assert.deepEqual(sent(),[]);
 // Start an ordinary debounce before dragging and let it expire mid-drag.
-const reviewerWindow=entries('reviewer')[0].querySelector('[name="context_tokens"]');reviewerWindow.value=101;reviewerWindow.onchange();dragEntry=entries('maestro')[0];line=dragEntry.querySelector('.model-line');point('pointerdown',line,20,110);point('pointermove',line,20,185);
+const reviewerEffort=entries('reviewer')[0].querySelector('[name="effort"]');reviewerEffort.dataset.current='low';reviewerEffort.onchange();dragEntry=entries('maestro')[0];line=dragEntry.querySelector('.model-line');point('pointerdown',line,20,110);point('pointermove',line,20,185);
 assert.ok(run('state.dragging'));assert.equal(entries('maestro').at(-1),dragEntry);assert.equal(dragEntry.classList.contains('drag-placeholder'),true);
 const ghost=document.querySelector('.drag-ghost'),position=ghost.style.transform;point('pointermove',line,30,190);assert.notEqual(ghost.style.transform,position);
 await advance();assert.deepEqual(sent(),[]);point('pointerup',line,30,190);assert.equal(document.querySelector('.drag-ghost'),null);assert.equal(dragCard.dataset.edited,'true');
@@ -497,23 +543,23 @@ for(const name of ['curator','retro']){
  pick(entries(name)[0],'');await save();assert.equal(role(name).dataset.off,'true');assert.deepEqual(sent().at(-1).body.entries,[]);assert.equal(entries(name).length,1);
 }
 // Unrelated controls without a change event must survive an in-flight role save.
-for(const mode of ['tokens','menu','slider']){
+for(const mode of ['tier','menu','slider']){
  run(`settingsServer.roles_inherited={maestro:'implementer',briefer:'maestro'};for(const name of Object.keys(settingsObjects))delete settingsObjects[name];
-  for(const name of ['implementer','reviewer','maestro','briefer'])settingsServer.roles[name]=[{...target('codex','sol'),context_tokens:100}];settingsServer.roles.curator=[];settingsServer.roles.retro=[];`);
+  for(const name of ['implementer','reviewer','maestro','briefer'])settingsServer.roles[name]=[target('codex','sol')];settingsServer.roles.curator=[];settingsServer.roles.retro=[];`);
  await run('refresh(true)');clearSent();run('settingsHold=true');
  const parentRange=first().querySelector('[name="effort"]');parentRange.value=0;parentRange.oninput();parentRange.onchange();await advance();
- const untouched=entries('reviewer')[0],field=untouched.querySelector('[name="context_tokens"]'),slider=untouched.querySelector('[name="effort"]'),modelMenu=untouched.querySelector('.model-menu');
- if(mode==='tokens'){field.focus();field.value='765432';dispatch('input',{target:field});}
+ const untouched=entries('reviewer')[0],tier=untouched.querySelector('.fast-toggle'),slider=untouched.querySelector('[name="effort"]'),modelMenu=untouched.querySelector('.model-menu');
+ if(mode==='tier')tier.focus();
  if(mode==='menu')untouched.querySelector('.model-name').click();
  if(mode==='slider'){slider.focus();slider.value=0;slider.oninput();}
  const focused=document.activeElement;assert.equal(run('state.saveDrafts.has("role:reviewer")'),false);
  run('settingsHold=false;settingsRelease()');await flush();
  assert.ok(entries('reviewer')[0]===untouched,'unrelated role row replaced during '+mode);assert.ok(mode==='menu'?untouched.contains(document.activeElement)&&document.activeElement.dataset.pick===focused.dataset.pick:document.activeElement===focused,'focus lost during '+mode);
- if(mode==='tokens'){assert.equal(field.value,'765432');field.onchange();}
+ if(mode==='tier'){assert.equal(tier.getAttribute('aria-pressed'),'false');tier.click();}
  if(mode==='menu'){assert.equal(modelMenu.hidden,false);pick(untouched,'claude:a');}
  if(mode==='slider'){assert.equal(slider.dataset.current,'low');slider.onchange();}
  await save();assert.equal(sent().length,2);assert.equal(sent()[1].body.role,'reviewer');assert.deepEqual(Array.from(run('settingsReplies')),[200,200]);
- if(mode==='tokens')assert.equal(sent()[1].body.entries[0].context_tokens,765432);
+ if(mode==='tier')assert.equal(sent()[1].body.entries[0].service_tier,'priority');
  if(mode==='slider')assert.equal(sent()[1].body.entries[0].effort,'low');
 }
 // A parent accepted in this queue updates an inherited child's queued comparison baseline.
@@ -534,12 +580,15 @@ console.log('PASS role save overlap: untouched field focus/text, open model menu
 run(`settingsServer.roles_inherited={briefer:'maestro'};settingsObjects.maestro={};settingsObjects.curator={effort:'high'};settingsObjects.retro={};
  settingsServer.roles.implementer=[target('codex','sol')];for(const name of ['maestro','briefer','curator','retro'])settingsServer.roles[name]=[target('codex','sol')];`);
 await run('refresh(true)');clearSent();run('settingsHold=true');
-const parentTokens=first().querySelector('[name="context_tokens"]');parentTokens.value=123456;parentTokens.onchange();await advance();
-const draftTokens=entries('reviewer')[0].querySelector('[name="context_tokens"]');draftTokens.value=3456;draftTokens.onchange();
-run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(entries('reviewer')[0].querySelector('[name="context_tokens"]'),draftTokens);assert.equal(draftTokens.value,3456);
-for(const name of ['maestro','briefer','curator','retro']){assert.equal(entries(name)[0].querySelector('[name="context_tokens"]').value,'123456');assert.equal(run(`state.settings.roles.${name}[0].context_tokens`),123456);}
+const parentEffort=first().querySelector('[name="effort"]');parentEffort.dataset.current='low';parentEffort.onchange();await advance();
+const draftSlider=entries('reviewer')[0].querySelector('[name="effort"]');draftSlider.dataset.current='max';draftSlider.onchange();
+run('settingsHold=false;settingsRelease()');await flush();assert.equal(sent().length,1);assert.equal(entries('reviewer')[0].querySelector('[name="effort"]'),draftSlider);assert.equal(draftSlider.dataset.current,'max');
+for(const name of ['maestro','briefer','retro'])assert.equal(run(`state.settings.roles.${name}[0].effort`),'low');
+assert.equal(run('state.settings.roles.curator[0].effort'),'high','its own partial object keeps its own field');
 await advance();assert.equal(sent().length,2);assert.equal(sent()[1].body.role,'reviewer');assert.equal(run('state.saveDrafts.size'),0);
-const curatorTokens=entries('curator')[0].querySelector('[name="context_tokens"]');curatorTokens.value=234567;curatorTokens.onchange();await save();assert.equal(sent().at(-1).body.before[0].context_tokens,123456);assert.equal(run('state.saveDrafts.size'),0);
+const curatorBefore=run('JSON.stringify(settingsServer.roles.curator)');
+const curatorSlider=entries('curator')[0].querySelector('[name="effort"]');curatorSlider.dataset.current='medium';curatorSlider.onchange();await save();
+assert.deepEqual(JSON.parse(curatorBefore)[0].provider,'codex');assert.equal(sent().at(-1).body.before[0].effort,'high');assert.equal(run('state.saveDrafts.size'),0);
 // Aliases use the usage panel's quotaDetails path; malicious text is not markup.
 box.innerHTML=V.quotaDetails({key:hostile,provider:'codex',rank:1,name:'Alias '+hostile,plan:'Plan '+hostile,error:'Error '+hostile,reason:'Reason '+hostile,connected:true,windows:[]},hostile);safe(box,hostile);assert.equal(box.querySelector('[data-quota]').dataset.quota,hostile);safe(box.querySelector('.quota-name'),hostile);
 await move('/settings/accounts');

@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),modelsPaint:false,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneSort:'completed',doneDir:'desc',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -1248,7 +1248,7 @@ function paintSettings(data) {
  for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
  const tab=route.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
- $('content').innerHTML=V.settings({...data,roles},tab);
+ $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits)},tab);
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
  for(const card of document.querySelectorAll('.role')){
@@ -1294,8 +1294,8 @@ function paintShownModels() {
  if(!card)return;
  // Keep the open panel and its focused control across a repaint.
  const open=!card.querySelector('.shown-menu').hidden, focus=document.activeElement;
- const selector=card.contains(focus)?(focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
- card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),state.newModels,state.modelsBusy);
+ const selector=card.contains(focus)?(focus.dataset.shown?`[data-shown="${CSS.escape(focus.dataset.shown)}"]`:focus.dataset.window?`[data-window="${CSS.escape(focus.dataset.window)}"]`:focus.dataset.action?`[data-action="${focus.dataset.action}"]`:'.shown-toggle'):focus===document.body?state.shownFocus||'':'';
+ card.outerHTML=V.shownModelsCard(state.settings.models,state.settings.models_shown||[],readRoles(),Object.fromEntries(state.windowEdits),state.settings.savedModels,state.newModels,state.modelsBusy);
  paintSaveMarks();
  const next=$('shown-models');
  if(open)openMenu(next.querySelector('.shown-toggle'),false);
@@ -1305,7 +1305,7 @@ function paintShownModels() {
 }
 function fillModelChoices() {
  if(state.dragging){state.modelsPaint=true;return;}
- for(const entry of document.querySelectorAll('.role-entry')){roleModelChoices(entry);markWindow(entry);}
+ for(const entry of document.querySelectorAll('.role-entry'))roleModelChoices(entry);
  paintShownModels();
 }
 function paintPagePanel() {
@@ -1332,10 +1332,7 @@ function selectedModel(entry) {
  return value?{provider:value.slice(0,colon),model:value.slice(colon+1)}:{provider:'',model:''};
 }
 function bindRoleEntries(card) {
- for(const entry of card.querySelectorAll('.role-entry')) {
-  entry.querySelector('[name=context_tokens]').onchange=()=>roleChanged(card.dataset.role,Number(entry.dataset.index));
-  roleEffort(entry);markWindow(entry);
- }
+ for(const entry of card.querySelectorAll('.role-entry'))roleEffort(entry);
 }
 function pickModel(option) {
  if(option.closest('.compare-arm')){pickCompareModel(option);return;}
@@ -1344,7 +1341,6 @@ function pickModel(option) {
  if(state.dragging)return;
  if(V.offRoles.includes(card.dataset.role) && !value){offRole(card);return;}
  card.dataset.off='false';entry.dataset.model=value;
- entry.querySelector('[name=context_tokens]').value=0;entry.querySelector('.window-field').hidden=true;
  roleEffort(entry,true);roleChanged(card.dataset.role,Number(entry.dataset.index));
 }
 function toggleFast(button) {
@@ -1435,16 +1431,6 @@ function roleModelChoices(entry) {
  const card=entry.closest('.role'), menu=entry.querySelector('.model-menu'), focused=menu.contains(document.activeElement)?document.activeElement.dataset.pick:undefined;
  menu.innerHTML=V.modelMenu(card.dataset.role,entry.dataset.model||'',state.settings.models,state.settings.models_shown||[],V.configuredModels(readRoles()),Number(entry.dataset.index),card.querySelectorAll('.role-entry').length);
  if(focused!==undefined)[...menu.querySelectorAll('[data-pick]')].find(option=>option.dataset.pick===focused)?.focus();
-}
-function markWindow(entry) {
- const value=entry.dataset.model||'', input=entry.querySelector('[name=context_tokens]');
- const known=V.modelWindow(state.settings.models,value)>0, tokens=Number(input.value);
- // Only a model whose window and field are both zero blocks a save.
- const unknown=!!value && !known && tokens===0;
- entry.querySelector('.window-field').hidden=!value || (known && tokens===0 && document.activeElement!==input);
- input.classList.toggle('required',unknown);input.required=unknown;
- entry.querySelector('.window-note').hidden=!unknown;
- return !unknown && (input.validity.valid || !value);
 }
 function roleChanged(name,index) {
  const card=document.querySelector(`[data-role=${name}]`),kind='role:'+name,prior=state.saveDrafts.has(kind)?state.saveMarks.get(kind)?.rows:undefined;
@@ -2052,7 +2038,7 @@ function readRoles() {
  for(const card of document.querySelectorAll('.role')) {
   roles[card.dataset.role]=[...card.querySelectorAll('.role-entry')].map(entry=>{
    const input=name=>entry.querySelector(`[name=${name}]`);
-   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.dataset.tier||'',context_tokens:Number(input('context_tokens').value)};
+   return {...selectedModel(entry),effort:input('effort').dataset.current,service_tier:entry.dataset.tier||''};
   });
  }
  for(const name of V.offRoles)if(document.querySelector(`[data-role=${name}]`)?.dataset.off==='true')roles[name]=[];
@@ -2069,12 +2055,20 @@ function settingsPayload(kind) {
  if(kind==='judge')return {enabled:document.querySelector('[data-judge-enabled]').getAttribute('aria-pressed')==='true'};
  if(kind.startsWith('credits:'))return {account:kind.slice(8),allow:document.querySelector(`[data-credits="${CSS.escape(kind.slice(8))}"]`).getAttribute('aria-pressed')==='true'};
  const shown=[...(state.settings.models_shown||[])],capabilities={};
- for(const key of shown) {
+ const used=V.configuredModels(readRoles());
+ const addModel=key=>{
   const colon=key.indexOf(':'),provider=key.slice(0,colon),id=key.slice(colon+1);
-  let m=state.settings.models[provider]?.find(m=>m.id===id);
-  if(m?.capability_lookup_failed||state.settings.models.status?.[provider]?.ok===false)m=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
-  if(m)capabilities[key]={context_tokens:m.context_tokens||0,reasoning_efforts:m.reasoning_efforts??null,service_tiers:m.service_tiers??null};
- }
+  const live=state.settings.models[provider]?.find(m=>m.id===id),stored=state.settings.savedModels?.[provider]?.find(m=>m.id===id);
+  const failed=!!live?.capability_lookup_failed||state.settings.models.status?.[provider]?.ok===false, edit=state.windowEdits.get(key);
+  if((failed||!live)&&!stored&&edit===undefined)return;
+  // A provided window wins, then the typed one, then the saved one; the table value is display only (§18.9).
+  const providerTokens=failed?0:Number(live?.provider_tokens||0), meta=failed?stored:live;
+  const window=providerTokens>0?providerTokens:edit!==undefined?edit:Number(stored?.context_tokens||0);
+  capabilities[key]={context_tokens:window,reasoning_efforts:meta?.reasoning_efforts??null,service_tiers:meta?.service_tiers??null};
+ };
+ for(const key of shown)addModel(key);
+ // A window typed for a role model outside the selection joins `shown`.
+ for(const key of state.windowEdits.keys())if(!shown.includes(key)&&used.has(key)){shown.push(key);addModel(key);}
  return {shown,capabilities};
 }
 function keepInvalidSettings(kind) {
@@ -2107,7 +2101,7 @@ function validRoles(name) {
  for(const entry of document.querySelectorAll(`[data-role=${name}] .role-entry`)) {
   const card=entry.closest('.role'), empty=!entry.dataset.model;
   const off=V.offRoles.includes(card.dataset.role) && card.dataset.off==='true';
-  if((empty&&!off)||!markWindow(entry))valid=false;
+  if(empty&&!off)valid=false;
  }
  return valid;
 }
@@ -2136,8 +2130,14 @@ async function sendSettings() {
   if(result.status===200) {
    const beforeRoles=state.settings.roles;
    if(result.revision)state.settings.revision=result.revision;
-   if(kind==='models')state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
-   if(kind==='models')for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
+   if(kind==='models'){
+    state.settings.models_shown=payload.shown;
+    state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
+    // The saved value is the stored window now; a later edit keeps waiting for its own save.
+    for(const [key,value] of state.windowEdits)if(!payload.shown.includes(key)||payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
+    for(const entry of document.querySelectorAll('.role-entry'))roleEffort(entry);
+    paintShownModels();
+   }
    if(kind==='limits')state.settings.revision=(await get('/api/settings')).revision;
    const newer=state.saveDrafts.get(kind);
    if(result.revision&&payload.revision&&newer&&newer!==payload&&newer.revision===payload.revision)newer.revision=result.revision;
@@ -2192,6 +2192,11 @@ function settingsError(kind,message) {
  if(match&&node)node.innerHTML=V.esc(message)+V.smallButton('다시 시도',`data-action="settings-retry" data-kind="${V.esc(kind)}"`);
 }
 document.addEventListener('change',event=>{
+ if(event.target.matches('[data-window]')){
+  const value=Number(event.target.value||0);
+  if(value>0)state.windowEdits.set(event.target.dataset.window,value);else state.windowEdits.delete(event.target.dataset.window);
+  autosave('models');return;
+ }
  if(!event.target.matches('[data-shown]'))return;
  state.settings.models_shown=[...document.querySelectorAll('[data-shown]:checked')].map(input=>input.dataset.shown);
  fillModelChoices();autosave('models');

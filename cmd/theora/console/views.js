@@ -699,10 +699,6 @@ export const offRoles=['curator','retro'];
 export function configuredModels(roles) {
  return new Set(Object.values(roles).flat().map(r=>r.provider+':'+r.model));
 }
-export function modelWindow(models,value) {
- const colon=value.indexOf(':'), provider=value.slice(0,colon), id=value.slice(colon+1);
- return value?Number((models[provider]||[]).find(m=>m.id===id)?.context_tokens||0):0;
-}
 export function modelMenu(name,value,models,shown=[],configured=new Set(),index=0,count=1) {
  const option=(key,label)=>`<button type="button" role="option" data-pick="${esc(key)}" aria-selected="${value===key}">${value===key?icons.check:''}${label}</button>`;
  const groups=providerIDs().map(provider=>{
@@ -714,14 +710,19 @@ export function modelMenu(name,value,models,shown=[],configured=new Set(),index=
  const move=(label,step,off)=>`<button type="button" role="option" data-move="${step}" ${off?'disabled':''}>${label}</button>`;
  return (offRoles.includes(name)?option('','끄기'):'')+groups+`<div class="menu-actions" role="group" aria-label="순서">${move('위로','up',index===0)}${move('아래로','down',index===count-1)}</div>`+(count>1?`<div class="menu-sep" role="separator"></div><button type="button" role="option" class="menu-danger" data-move="delete">삭제</button>`:'');
 }
-export function shownModelsCard(models,shown,roles,newModels=new Set(),busy=false) {
+export function shownModelsCard(models,shown,roles,windowEdits={},saved={},newModels=new Set(),busy=false) {
  const configured=configuredModels(roles);
  const groups=providerIDs().map(provider=>{
   const items=models[provider]||[], status=models.status?.[provider];
   const note=!status?'목록 받는 중…':!status.ok?'목록을 받지 못함 · 설정값만':!items.length?'이 provider의 모델 없음':'';
   return `<div class="shown-group"><strong>${providerName(provider)}</strong> <small title="${esc(status?.error||'')}">${note}</small><div>${items.map(m=>{
-   const key=provider+':'+m.id, used=configured.has(key);
-   return `<label title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${shown.includes(key)||used?'checked':''} ${used?'disabled':''}>${esc(m.id)}${newModels.has(key)?'<span class="badge">새 모델</span>':''}</label>`;
+   const key=provider+':'+m.id, used=configured.has(key), checked=shown.includes(key)||used;
+   // Only a successful lookup that gave no window leaves the number to the user (§18.9).
+   const edit=windowEdits[key], savedWindow=Number((saved[provider]||[]).find(s=>s.id===m.id)?.context_tokens||0);
+   const value=edit===undefined?savedWindow:edit;
+   const field=status?.ok && !m.capability_lookup_failed && Number(m.provider_tokens||0)===0 && checked
+    ?`<label class="shown-window"><input type="number" min="0" data-window="${esc(key)}" aria-label="${esc(m.id)} 컨텍스트 창 (토큰)" value="${value>0?value:''}" placeholder="${m.context_tokens>0?m.context_tokens:''}"><small>창</small></label>`:'';
+   return `<div class="shown-item"><label title="${used?'역할에 설정됨':''}"><input type="checkbox" data-shown="${esc(key)}" ${checked?'checked':''} ${used?'disabled':''}>${esc(m.id)}${newModels.has(key)?'<span class="badge">새 모델</span>':''}</label>${field}</div>`;
   }).join('')}</div></div>`;
  }).join('');
  return `<section class="settings-section shown-models" id="shown-models"><div class="row"><h2>사용 모델</h2>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다.</p><div class="row"><div class="shown-pick"><button type="button" class="shown-toggle" aria-haspopup="true" aria-expanded="false">사용 모델 · ${shown.length}개 ${icons.down}</button><div class="shown-menu" role="group" aria-label="사용 모델" hidden>${groups}</div></div><small class="save-status" data-save="models" role="status"></small></div><p class="model-error"></p></section>`;
@@ -735,9 +736,8 @@ export function effortTrack(range) {
 export const fastTier=c=>c.service_tiers?.find(t=>t.id==='priority'||t.name?.toLowerCase()==='fast');
 export const effortNote=(c,value)=>!Array.isArray(c.reasoning_efforts)?'지원 미확인':!modelLevels(c).length?'강도 미지원':!modelLevels(c).includes(value)?'지원 목록에 없음':'';
 export function roleEntry(name,r,index,count,models,accounts,shown=[],configured=new Set()) {
- const value=r.provider?r.provider+':'+r.model:'', fast=fastTier(models[r.provider]?.find(m=>m.id===r.model)||{}), tokens=Number(r.context_tokens||0);
- const field=!!value && (modelWindow(models,value)===0 || tokens>0);
- return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}" data-tier="${esc(r.service_tier||'')}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="icon-btn fast-toggle" aria-pressed="${!!fast&&r.service_tier===fast.id}" aria-label="빠른 모드" ${fast?'':'hidden disabled'}>${icons.zap}</button><div class="model-choice"><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'}</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><input name="effort" aria-label="강도" type="range" min="0" max="0" step="1" value="0" data-current="${esc(r.effort)}"><output>${esc(r.effort)}</output></label></div><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><small class="save-status" data-save="role:${esc(name)}" data-index="${index}" role="status"></small><label class="window-field" ${field?'':'hidden'}>컨텍스트 창 (토큰)<input name="context_tokens" type="number" min="0" value="${tokens}"></label><small class="window-note" hidden>이 모델의 컨텍스트 창을 모른다. 토큰 수를 적어야 엔진이 시작된다</small><p class="model-error"></p></div>`;
+ const value=r.provider?r.provider+':'+r.model:'', fast=fastTier(models[r.provider]?.find(m=>m.id===r.model)||{});
+ return `<div class="role-entry" data-index="${index}" data-model="${esc(value)}" data-tier="${esc(r.service_tier||'')}"><div class="model-line" aria-roledescription="드래그로 순서 변경"><button type="button" class="icon-btn fast-toggle" aria-pressed="${!!fast&&r.service_tier===fast.id}" aria-label="빠른 모드" ${fast?'':'hidden disabled'}>${icons.zap}</button><div class="model-choice"><div class="model-pick"><button type="button" class="model-name" aria-haspopup="listbox" aria-expanded="false"><strong>${esc(r.model)||'모델 선택'}</strong><small>${esc(r.provider)}</small></button><div class="model-menu" role="listbox" aria-label="모델" hidden>${modelMenu(name,value,models,shown,configured,index,count)}</div></div><label class="effort-control"><input name="effort" aria-label="강도" type="range" min="0" max="0" step="1" value="0" data-current="${esc(r.effort)}"><output>${esc(r.effort)}</output></label></div><div class="entry-state">${roleEntryBadge(accounts,r.provider)}</div></div><small class="save-status" data-save="role:${esc(name)}" data-index="${index}" role="status"></small><p class="model-error"></p></div>`;
 }
 export function roleCards(roles,models,inherited={},accounts=[],shown=[]) {
  const descriptions={implementer:'Task worktree에서 구현',reviewer:'독립 diff 검토',maestro:'Goal 조정',briefer:'Telegram 브리핑',curator:'교훈 갱신 · 모델의 끄기를 선택하면 끄기',retro:'운영 회고 · 모델의 끄기를 선택하면 끄기'};
@@ -873,7 +873,7 @@ export function settings(data,tab) {
  if (tab==='accounts') body=accountGroups(data)+judgeKeyCard(data.judge);
  if (tab==='mcp') body='<section class="settings-section" id="mcp-section"><h2>MCP</h2><p role="status">서버를 읽는 중…</p></section>';
  if (tab==='chat') body=assistantSettings(data.assistant);
- if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles)+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
+ if (tab==='roles') body=shownModelsCard(data.models,data.models_shown||[],data.roles,data.windowEdits||{},data.savedModels||{})+roleCards(data.roles,data.models,data.roles_inherited,data.accounts,data.models_shown);
  if (tab==='notify') body=`<div class="settings-section"><h2>Telegram</h2><p>@BotFather의 토큰을 확인한 뒤 봇에게 개인 메시지를 보내세요.</p><label>봇 토큰<input id="telegram-token" type="password" autocomplete="off" placeholder="Bot token"></label><div class="key-actions"><button type="button" data-action="key-cancel" data-input="telegram-token">취소</button><button type="button" data-action="telegram-token">저장</button></div><div id="telegram-state">${telegramState(data.telegram)}</div></div>`+retroCard(data.retro);
  if (tab==='budget') body=limitsCard(data.limits)+budgetCard(data.budget);
  const menus=[['accounts','Provider 계정'],['roles','Role·모델'],['budget','병렬 수·코드 예산'],['mcp','MCP'],['chat','대화'],['notify','알림'],['theme','테마']];

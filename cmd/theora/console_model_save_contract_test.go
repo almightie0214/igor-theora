@@ -25,7 +25,7 @@ func caseRolesSaveRejectsUnknownWindow(t *testing.T) {
 	snapshot.Roles["implementer"] = []config.Role{{Provider: "claude", Model: "claude-sonnet-5-5", Effort: "high"}}
 	body, _ := json.Marshal(consoleRow{"role": "implementer", "before": prior, "entries": snapshot.Roles["implementer"]})
 	out := consolePost(h, "/settings/roles", string(body))
-	if out.Code != 400 || !strings.Contains(out.Body.String(), "roles.implementer[0]: claude-sonnet-5-5의 context_tokens가 필요하다") {
+	if out.Code != 400 || !strings.Contains(out.Body.String(), "roles.implementer[0]: claude-sonnet-5-5의 창을 모른다. 사용 모델에서 창을 적어라") {
 		t.Fatal(out.Code, out.Body)
 	}
 	after, _ := os.ReadFile(path)
