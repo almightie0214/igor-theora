@@ -298,11 +298,11 @@ func (e *Engine) designReviseModel(ctx context.Context, chat int64) (string, err
 			catalog[role.Model] = cfg.Models.Capabilities[key].ContextTokens
 		}
 	}
-	role.ContextTokens, _, err = config.ResolveContextTokens("reviewer", role, catalog)
+	window, _, err := config.ResolveContextTokens("reviewer", role, catalog)
 	if err != nil {
 		return "", err
 	}
-	data, err := json.Marshal(role)
+	data, err := json.Marshal(config.NewRoleWindow(role, window))
 	return string(data), err
 }
 

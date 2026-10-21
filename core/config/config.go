@@ -54,12 +54,11 @@ func (g Gate) UsesAffected() bool {
 // Role holds the first target and the remaining ordered targets.
 // Entries exposes the complete list without changing single-target callers.
 type Role struct {
-	Fallback      []Role `json:"-"`
-	Provider      string `json:"provider"`
-	Model         string `json:"model"`
-	Effort        string `json:"effort"`
-	ServiceTier   string `json:"service_tier,omitempty"`
-	ContextTokens int    `json:"context_tokens,omitempty"`
+	Fallback    []Role `json:"-"`
+	Provider    string `json:"provider"`
+	Model       string `json:"model"`
+	Effort      string `json:"effort"`
+	ServiceTier string `json:"service_tier,omitempty"`
 }
 
 type Roles struct {

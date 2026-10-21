@@ -277,12 +277,12 @@ func consoleDesignAttachment(w http.ResponseWriter, r *http.Request, s *store.St
 	_, _ = w.Write(a.Data)
 }
 
-func (c *consoleControl) designModel(ctx context.Context, role config.Role) (string, int, error) {
+func (c *consoleControl) designModel(ctx context.Context, window config.RoleWindow) (string, int, error) {
 	cfg, err := config.Load(filepath.Join(c.project, ".theora", "config", "theora.json"))
 	if err != nil {
 		return "", 500, err
 	}
-	role.Fallback = nil
+	role := window.Target()
 	roles := consoleRoleLists(cfg.Roles)
 	if !containsAccount(cfg.Models.Shown, role.Provider+":"+role.Model) {
 		return "", 400, errors.New("목록에 없는 모델입니다")
@@ -290,39 +290,19 @@ func (c *consoleControl) designModel(ctx context.Context, role config.Role) (str
 	if err := checkDesignModel(role, roles, cfg.Models); err != nil {
 		return "", 400, err
 	}
-	requestedWindow := role.ContextTokens
-	role.ContextTokens = 0
-	window := designWindow(role, roles, consoleSavedCatalog(cfg.Models, role.Provider))
-	if requestedWindow != 0 && requestedWindow != window {
+	resolved, _, _ := config.ResolveContextTokens("designer", role, consoleSavedCatalog(cfg.Models, role.Provider))
+	if window.ContextTokens != 0 && window.ContextTokens != resolved {
 		return "", 400, errors.New("context_tokens가 모델 창과 일치하지 않습니다")
 	}
-	role.ContextTokens = window
-	if role.ContextTokens <= 0 {
+	window.ContextTokens = resolved
+	if window.ContextTokens <= 0 {
 		return "", 400, errors.New("이 모델의 컨텍스트 창을 모릅니다. 설정에서 컨텍스트 창을 적으세요")
 	}
-	data, err := json.Marshal(role)
+	data, err := json.Marshal(window)
 	if err != nil {
 		return "", 500, err
 	}
 	return string(data), 200, nil
-}
-
-func designWindow(target config.Role, roles map[string][]config.Role, catalog map[string]int) int {
-	matches := func(r config.Role) bool {
-		return r.Provider == target.Provider && r.Model == target.Model && r.ContextTokens > 0
-	}
-	if window, _, err := config.ResolveContextTokens("designer", target, catalog); err == nil && window > 0 {
-		return window
-	}
-	window := 0
-	for _, entries := range roles {
-		for _, r := range entries {
-			if matches(r) && (window == 0 || r.ContextTokens < window) {
-				window = r.ContextTokens
-			}
-		}
-	}
-	return window
 }
 
 func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {

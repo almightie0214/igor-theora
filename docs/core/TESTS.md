@@ -73,7 +73,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - ShownModelCapabilities — 보일 모델의 이름과 능력을 원자 저장하고 미확인·빈 능력을 구별하며 목록 밖 능력·잘못된 형식·revision 충돌을 처리한다. — DESIGN §11.3·§11.6
 - ConfigParsing — 파일과 같은 바이트의 파싱은 동일한 기본값을 적용하고 허용되지 않은 값을 일관되게 거부하며 모르는 키는 경로를 모아 버린다. — DESIGN §11
 - RoleConfiguration — 역할 목록은 명시값·상속·선택 역할 끄기를 구분하고 유효한 provider·모델·effort·tier만 실행 설정으로 만든다. — DESIGN §11.2·§12.1
-- ContextWindow — 입력 창은 명시 설정·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 명시 창 없이는 실행하지 않는다. — DESIGN §11.2
+- ContextWindow — 모델 창은 저장 능력·provider 카탈로그·알려진 표 순으로 결정하고 모르는 모델은 역할 항목에 창이 있어도 실행하지 않으며 역할 항목은 창을 저장하지 않는다. — DESIGN §11.2
 - ConfigWrites — 역할·보일 모델·limits·retro·비서 설정 저장은 revision 충돌·동시 writer·검증 실패 때 기존 파일을 유지하고 해당 설정 밖의 아는 키를 보존하고 모르는 키는 남기지 않는다. — DESIGN §11.6
 - HarnessConfiguration — 계약 출처·공유 경로·MCP·비서 설정은 지정된 경로·형식·기본값을 따르며 자격을 일반 설정에 넣지 않는다. — DESIGN §3.2·§11·§12
 
@@ -238,7 +238,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 ## cmd/theora
 
 - ConsoleDesignDefaultReads — 기본 모델의 설정·창 해석 실패는 저장 대화 읽기를 막지 않고 입력 검증에서만 거부하며 숨긴 모델의 능력을 창으로 쓰지 않는다. — DESIGN §20.2·§20.10
-- ConsoleDesignRoomModels — 방 모델은 reviewer 첫 항목으로 시작하고 즉시 저장·다른 조회·입력·질문 답에 반영되며 잘못된 선택과 출처를 거부한다. — DESIGN §20.2·§20.10
+- ConsoleDesignRoomModels — 방 모델은 reviewer 첫 항목으로 시작하고 즉시 저장·다른 조회·입력·질문 답에 반영되며 모델의 저장 능력 창만 쓰고 잘못된 선택과 출처를 거부한다. — DESIGN §20.2·§20.10
 
 - CLICommands — 명령은 지정된 인자·프로젝트·종료 코드로 store와 엔진 경계를 호출하고 잘못된 입력으로 상태나 잠금을 만들지 않는다. — DESIGN §10
 - ProjectAdd — 프로젝트 추가는 경로·저장소·기존 설정을 검증하고 대상 초기 파일만 게시해 사용자 변경을 지키며 홈 목록 경합은 경고로 보고한다. — DESIGN §10
@@ -286,7 +286,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - TelegramConversation — Telegram 답장은 Task 질문·브리핑의 원래 요청에 적용하고 대화 답·안내와 승인 카드의 내용을 표시한다. — DESIGN §12·§19.5
 - TelegramChat — 일반 글은 설정 유무와 관계없이 Telegram 대화의 queue 입력으로 수용해 답을 한 번 송신하고 모든 대화의 승인 답장을 원래 요청에 결정하며 압축·초기화·삭제 뒤 재생성을 지원하고, 새 대화는 설정 기본 범위를 복사하되 기존 개별 범위는 유지한다. — DESIGN §19.5·§20.11
 - ComparisonViews — 비교 등록·실행·보고는 같은 원 Task의 arm과 단일 attempt 장부를 사용하고 일반 Goal 실행·병합·issue와 섞이지 않는다. — DESIGN §10
-- RoleWindows — 실행 역할 창은 명시 설정·저장된 보일 모델 능력·provider 카탈로그·알려진 표 순으로 정하고 창을 모르는 항목은 모델 사슬에서 빼며 남는 항목이 없을 때만 시작을 거부하며, 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2
+- RoleWindows — 실행 역할 창은 보일 모델의 저장 능력·provider 카탈로그·알려진 표 순으로 정하고 역할 항목의 남은 창 키는 모르는 키로 버리며, 창을 모르는 항목은 모델 사슬에서 빼고 남는 항목이 없을 때만 시작을 거부하고 비교 arm은 항목을 빼지 않고 거부한다. — DESIGN §11.2
 - RetroControls — 회고 설정·즉시 실행·지표·카드·알림은 같은 기간과 근거를 표시하고 카드 채택 전 Task 등록을 실행하지 않는다. — DESIGN §10·§12.8·§19.8
 
 ## 계약이 아닌 것

@@ -38,11 +38,11 @@ func TestSavedModelChoices(t *testing.T) {
 	}
 	// Neither an old live list nor role membership can add candidates or change windows.
 	c.catalogByProvider = map[string]map[string]int{"codex": {"chosen": 9999}}
-	raw, code, err := c.designModel(context.Background(), config.Role{Provider: "codex", Model: "chosen", Effort: "high", ServiceTier: "priority"})
+	raw, code, err := c.designModel(context.Background(), config.RoleWindow{Provider: "codex", Model: "chosen", Effort: "high", ServiceTier: "priority"})
 	if code != 200 || err != nil || !strings.Contains(raw, `"context_tokens":1234`) {
 		t.Fatal(raw, code, err)
 	}
-	for _, role := range []config.Role{
+	for _, window := range []config.RoleWindow{
 		{Provider: "codex", Model: "gpt-6.1-sol", Effort: "high"},
 		{Provider: "codex", Model: "hidden", Effort: "high"},
 		{Provider: "codex", Model: "chosen", Effort: "low"},
@@ -50,13 +50,13 @@ func TestSavedModelChoices(t *testing.T) {
 		{Provider: "codex", Model: "chosen", Effort: "high", ContextTokens: 9999},
 		{Provider: "xai", Model: "unknown", Effort: "high"},
 	} {
-		if _, code, err := c.designModel(context.Background(), role); code != 400 || err == nil {
-			t.Fatal(role, code, err)
+		if _, code, err := c.designModel(context.Background(), window); code != 400 || err == nil {
+			t.Fatal(window, code, err)
 		}
 	}
-	role, err := designRoleWindows(config.Role{Provider: "codex", Model: "chosen", Effort: "high"}, cfg.Models)
-	if err != nil || role.ContextTokens != 1234 {
-		t.Fatal(role, err)
+	window, err := designRoleWindow(config.Role{Provider: "codex", Model: "chosen", Effort: "high"}, cfg.Models)
+	if err != nil || window.ContextTokens != 1234 {
+		t.Fatal(window, err)
 	}
 	for _, fields := range []string{`"shown":["bad:x"]`, `"shown":["codex:chosen"],"capabilities":{"codex:chosen":{"context_tokens":-1}}`, `"capabilities":{"codex:chosen":{"unknown":1}}`} {
 		revision := designRead(t, h, "/api/settings")["revision"].(string)

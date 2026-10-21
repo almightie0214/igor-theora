@@ -44,21 +44,21 @@ func TestRoleConfiguration(t *testing.T) {
 				t.Fatal(r)
 			}
 		}},
-		{"array does not inherit", `"maestro":{"context_tokens":42,"service_tier":"priority"},"curator":[{"provider":"xai","model":"one","effort":"high"},{"provider":"codex","model":"two","effort":"low"}]`, func(t *testing.T, r Roles) {
+		{"array does not inherit", `"maestro":{"service_tier":"priority"},"curator":[{"provider":"xai","model":"one","effort":"high"},{"provider":"codex","model":"two","effort":"low"}]`, func(t *testing.T, r Roles) {
 			entries := r.Curator.Entries()
-			if len(entries) != 2 || entries[0].ContextTokens != 0 || entries[0].ServiceTier != "" || entries[1].Model != "two" {
+			if len(entries) != 2 || entries[0].ServiceTier != "" || entries[1].Model != "two" {
 				t.Fatal(entries)
 			}
 		}},
-		{"optional enabled", `"maestro":{"context_tokens":42,"service_tier":"priority"},"curator":{"effort":"low"}`, func(t *testing.T, r Roles) {
+		{"optional enabled", `"maestro":{"service_tier":"priority"},"curator":{"effort":"low"}`, func(t *testing.T, r Roles) {
 			want := r.Maestro
 			want.Effort = "low"
 			if !reflect.DeepEqual(r.Curator, want) {
 				t.Fatal(r)
 			}
 		}},
-		{"explicit zeros stop inheritance", `"implementer":{"context_tokens":42,"service_tier":"priority"},"maestro":{"context_tokens":0,"service_tier":"default"}`, func(t *testing.T, r Roles) {
-			if r.Maestro.ContextTokens != 0 || r.Maestro.ServiceTier != "default" || r.Briefer.ServiceTier != "default" {
+		{"explicit tier stops inheritance", `"implementer":{"service_tier":"priority"},"maestro":{"service_tier":"default"}`, func(t *testing.T, r Roles) {
+			if r.Maestro.ServiceTier != "default" || r.Briefer.ServiceTier != "default" {
 				t.Fatal(r)
 			}
 		}},
@@ -77,7 +77,7 @@ func TestRoleConfiguration(t *testing.T) {
 		`"implementer":[{"provider":"codex","model":"m"}]`,
 		`"implementer":[{"provider":"codex","model":"m","effort":"high"},{"provider":"codex","model":"m","effort":"low"}]`,
 		`"implementer":{"provider":"xai","service_tier":"priority"}`, `"implementer":{"provider":"claude","service_tier":"priority"}`,
-		`"implementer":{"provider":"openai"}`, `"curator":null`, `"curator":[]`, `"curator":{"context_tokens":-1}`,
+		`"implementer":{"provider":"openai"}`, `"curator":null`, `"curator":[]`,
 	} {
 		if _, err := Parse(path, []byte(`{"roles":{`+raw+`}}`)); err == nil {
 			t.Fatalf("accepted %s", raw)

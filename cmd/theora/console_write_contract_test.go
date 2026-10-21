@@ -56,7 +56,6 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	roles := settings["roles"].(map[string][]config.Role)
 	before := append([]config.Role{}, roles["implementer"]...)
 	roles["implementer"][0].ServiceTier = "priority"
-	roles["implementer"][0].ContextTokens = 400000
 	body, _ := json.Marshal(consoleRow{"role": "implementer", "before": before, "entries": roles["implementer"]})
 	out := consolePost(h, "/settings/roles", string(body))
 	if out.Code != 200 {
@@ -64,7 +63,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 	}
 	var response consoleRolesSnapshot
 	cfg, err := config.Load(path)
-	if json.Unmarshal(out.Body.Bytes(), &response) != nil || err != nil || !reflect.DeepEqual(cfg.Roles.Implementer.Entries(), roles["implementer"]) || !reflect.DeepEqual(response.Roles, consoleRoleLists(cfg.Roles)) || response.Revision == "" || response.Inherited["briefer"] != "maestro" || cfg.Roles.Curator.ContextTokens != 400000 || cfg.Roles.Retro.ServiceTier != "priority" {
+	if json.Unmarshal(out.Body.Bytes(), &response) != nil || err != nil || !reflect.DeepEqual(cfg.Roles.Implementer.Entries(), roles["implementer"]) || !reflect.DeepEqual(response.Roles, consoleRoleLists(cfg.Roles)) || response.Revision == "" || response.Inherited["briefer"] != "maestro" || cfg.Roles.Curator.ServiceTier != "priority" || cfg.Roles.Retro.ServiceTier != "priority" {
 		t.Fatalf("saved %+v response %+v: %v", cfg.Roles, response, err)
 	}
 	if r := consolePost(h, "/settings/roles", string(body)); r.Code != 409 {

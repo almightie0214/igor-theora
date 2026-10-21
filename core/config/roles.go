@@ -145,9 +145,6 @@ func inheritedRole(role, parent Role) map[string]json.RawMessage {
 	if role.ServiceTier == "" && parent.ServiceTier != "" && parent.ServiceTier != "default" {
 		value["service_tier"] = json.RawMessage(`"default"`)
 	}
-	if role.ContextTokens == 0 && parent.ContextTokens != 0 {
-		value["context_tokens"] = json.RawMessage(`0`)
-	}
 	return value
 }
 
