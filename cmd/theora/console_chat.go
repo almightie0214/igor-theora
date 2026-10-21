@@ -135,8 +135,15 @@ func consoleLabelChats(ctx context.Context, s *store.Store, home, path string) (
 	if err != nil {
 		return nil, nil, err
 	}
+	// Registry sources carry canonical paths while the console's own start path
+	// need not (a drive letter, junction, symlink or redundant component may
+	// differ), so the request's own project is identified the same way.
+	identity, err := consoleProjectPath(path)
+	if err != nil {
+		identity = filepath.Clean(path)
+	}
 	for _, source := range consoleProjectSources(home).Sources {
-		if source.Error != "" || source.Path == "" || source.Path == path {
+		if source.Error != "" || source.Path == "" || source.Path == identity {
 			continue
 		}
 		other, err := consoleProjectRead(source.Path)

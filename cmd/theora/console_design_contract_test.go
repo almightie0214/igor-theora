@@ -378,6 +378,36 @@ func caseConsoleDesignSourceScope(t *testing.T) {
 	checkDesignScopeLabels(t, c, sa, chats[0].ID, id, b)
 }
 
+// checkDesignStartPathScope checks that a console started from a non-canonical
+// spelling of its own project still releases a folder its own chat drops. An
+// unnormalised start path must not make the project its own peer.
+func checkDesignStartPathScope(t *testing.T) {
+	a, sa := executionTestProject(t)
+	start := a + string(filepath.Separator) + "."
+	labels := map[string]bool{}
+	signals := newConsoleSignals()
+	c := newConsoleControl(context.Background(), start, "", signals)
+	c.labelLow = func(path string) error { labels[path] = true; return nil }
+	c.unlabelLow = func(path string) error { delete(labels, path); return nil }
+	h := uiHandlerControl(sa, start, "127.0.0.1:1234", "", signals, c)
+	folder := t.TempDir()
+	ctx, at := context.Background(), time.Now()
+	chat, err := sa.AddDesignChat(ctx, "sandbox", []string{folder}, at)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.labelLow(folder); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"chat":%d,"mode":"sandbox","folders":[]}`, chat)
+	if out := consolePost(h, "/design/scope", body); out.Code != 200 {
+		t.Fatal("scope", out.Code, out.Body)
+	}
+	if labels[folder] {
+		t.Fatal("the console's own dropped folder kept its Low label", labels)
+	}
+}
+
 // checkDesignScopeLabels checks that the host-wide Low label of a folder one
 // project still uses survives another project's scope change.
 func checkDesignScopeLabels(t *testing.T, c *consoleControl, sa *store.Store, chat int64, id, b string) {
