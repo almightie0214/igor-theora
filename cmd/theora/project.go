@@ -39,10 +39,12 @@ func projectAdd(ctx context.Context, a arguments, cwd string, out io.Writer) (in
 	return projectAddWithGit(ctx, a, cwd, out, inspectProjectGit)
 }
 
+var errProjectAdded = errors.New("이미 추가된 프로젝트: config already exists")
+
 func projectAddWithGit(ctx context.Context, a arguments, cwd string, out io.Writer, inspect func(context.Context, string, string) (projectRepository, []error)) (int, error) {
 	path := filepath.Join(a.project, ".theora", "config", "theora.json")
 	if _, err := os.Lstat(path); err == nil {
-		return 1, errors.New("이미 추가된 프로젝트: config already exists")
+		return 1, errProjectAdded
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return 1, err
 	}

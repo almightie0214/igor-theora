@@ -76,7 +76,7 @@ func caseConsoleRolesSaveAndConflict(t *testing.T) {
 func caseConsoleWritesRejectForeignOrigin(t *testing.T) {
 	t.Parallel()
 	_, _, _, h := writeConsole(t)
-	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
+	paths := []string{"/settings/roles", "/provider/connect", "/provider/disconnect", "/provider/order", "/project/add", "/goal/add", "/quota/refresh", "/engine/start", "/engine/stop", "/ui/restart", "/ui/stop"}
 	for _, path := range paths {
 		req := httptest.NewRequest("POST", "http://localhost:1234"+path, strings.NewReader(`{}`))
 		req.Header.Set("Content-Type", "application/json")

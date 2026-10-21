@@ -220,6 +220,8 @@ func TestDesignRegistration(t *testing.T) {
 		{"DesignReviewStopsAtPass", caseDesignReviewStopsAtPass},
 		{"DesignChoiceAction", caseDesignChoiceAction},
 		{"DesignReviewReset", caseDesignReviewReset},
+		{"DesignRegisterPassed", caseDesignRegisterPassed},
+		{"DesignRegisterReadFailure", caseDesignRegisterReadFailure},
 	})
 }
 

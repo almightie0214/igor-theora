@@ -54,6 +54,8 @@ func caseConsoleDesignAttachment(t *testing.T) {
 }
 
 func caseConsoleDesignRegisterLocks(t *testing.T) {
+	t.Run("ready registration", testConsoleDesignReadyRegistration)
+	t.Run("registration input", testConsoleDesignRegisterInput)
 	t.Run("in progress", func(t *testing.T) {
 		_, s, _, h := writeConsole(t)
 		chat := designProposed(t, s, issueSpec, "register", "answered")
@@ -106,6 +108,92 @@ func caseConsoleDesignRegisterLocks(t *testing.T) {
 		// Registration no longer locks a chat: accepted input clears the stale marker.
 		designUnlocked(t, s, chat)
 	})
+}
+
+func testConsoleDesignReadyRegistration(t *testing.T) {
+	for _, issueFailure := range []string{"", "warning", "error"} {
+		t.Run("issue="+issueFailure, func(t *testing.T) {
+			_, s, c, h := writeConsole(t)
+			ctx := context.Background()
+			chat := consoleReadyDesign(t, s)
+			path := fmt.Sprintf("/api/design/%d", chat)
+			draft := designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
+			if draft["ready"] != true {
+				t.Fatal(draft)
+			}
+			if issueFailure != "" {
+				c.issues.host.(*issueHost).failures = 5
+			}
+			if issueFailure == "error" {
+				c.issues.wait = func(context.Context, time.Duration) error { return errors.New("hosting interrupted") }
+			}
+			body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
+			r := consolePost(h, "/design/register", body)
+			designStatus(t, r, 200, `"goal":"g"`)
+			if issueFailure != "" && !strings.Contains(r.Body.String(), "theora goal issue g") {
+				t.Fatal(r.Body)
+			}
+			assertDesignGoal(t, s, issueSpec)
+			draft = designRead(t, h, path)["drafts"].([]any)[0].(map[string]any)
+			if draft["ready"] != false || draft["goal_id"] != "g" {
+				t.Fatal(draft)
+			}
+			designStatus(t, consolePost(h, "/design/register", body), 409, "등록 준비가 된 판본이 아닙니다.")
+			// No designer or reviewer turn is added by either API request.
+			_, turns, err := s.DesignChat(ctx, chat)
+			if err != nil || len(turns) != 2 {
+				t.Fatal(turns, err)
+			}
+		})
+	}
+}
+
+func testConsoleDesignRegisterInput(t *testing.T) {
+	_, s, _, h := writeConsole(t)
+	chat := designDraft(t, s, issueSpec)
+	for _, tc := range []struct {
+		body string
+		code int
+	}{
+		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat), 409},
+		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":2}`, chat), 409},
+		{`{"chat":99999,"goal":"g","revision":1}`, 404},
+		{`{"chat":0,"goal":"g","revision":1}`, 400},
+		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":0}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"goal":"-bad","revision":1}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"goal":"G","revision":1}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"goal":%q,"revision":1}`, chat, strings.Repeat("g", 41)), 400},
+		{fmt.Sprintf(`{"chat":%d,"revision":1}`, chat), 400},
+		{fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1,"extra":true}`, chat), 400},
+	} {
+		designStatus(t, consolePost(h, "/design/register", tc.body), tc.code, "")
+	}
+	draft := designRead(t, h, fmt.Sprintf("/api/design/%d", chat))["drafts"].([]any)[0].(map[string]any)
+	if draft["ready"] != false {
+		t.Fatal(draft)
+	}
+	if _, err := s.Goal(context.Background(), "g"); !errors.Is(err, store.ErrGoalNotFound) {
+		t.Fatal(err)
+	}
+}
+
+func consoleReadyDesign(t *testing.T, s *store.Store) int64 {
+	ctx, at := context.Background(), time.Date(2026, 10, 21, 0, 0, 0, 0, time.UTC)
+	chat := designProposed(t, s, issueSpec, "review", "pending")
+	_, turns := designDecisionChat(t, s, chat)
+	source := turns[0]
+	designOK(t, s.AnswerDesignTurnThen(ctx, source.ID, source.RunID, "review", store.DesignTurnMeta{}, at, &store.DesignTurnNext{Kind: "review", Text: "review g"}))
+	pending, err := s.PendingDesignTurn(ctx)
+	designOK(t, err)
+	if pending == nil || pending.Kind != "review" {
+		t.Fatal(pending)
+	}
+	run, err := s.StartRun(ctx, store.Run{GoalID: store.DesignGoal, TaskID: store.DesignTask, Stage: "design_review", StartedAt: at})
+	designOK(t, err)
+	designOK(t, s.SetDesignTurnRun(ctx, pending.ID, run))
+	designOK(t, s.FinishRun(ctx, run, "succeeded", "", `{"revision":1,"goal":"g","review":{"verdict":"pass","summary":"ready"}}`, store.Usage{}, at))
+	designOK(t, s.AnswerDesignTurn(ctx, pending.ID, run, "PASS", store.DesignTurnMeta{}, at))
+	return chat
 }
 
 func caseConsoleDesignSend(t *testing.T) {

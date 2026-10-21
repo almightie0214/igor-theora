@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -338,14 +339,29 @@ func (c *consoleControl) designModel(ctx context.Context, window config.RoleWind
 
 func (c *consoleControl) designRegister(ctx context.Context, data []byte, s *store.Store) (consoleRow, int, error) {
 	var input struct {
-		Chat     int64 `json:"chat"`
-		Revision int64 `json:"revision"`
+		Chat     int64  `json:"chat"`
+		Goal     string `json:"goal"`
+		Revision int64  `json:"revision"`
 	}
 	if err := decodeConsole(data, &input); err != nil {
 		return nil, 400, err
 	}
-	if input.Chat <= 0 || input.Revision < 0 {
-		return nil, 400, errors.New("chat과 revision을 확인하세요")
+	if input.Chat <= 0 || input.Revision <= 0 || !regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,39}$`).MatchString(input.Goal) {
+		return nil, 400, errors.New("chat, goal, revision을 확인하세요")
 	}
-	return nil, 409, errors.New("등록은 대화에서 요청하면 설계 리뷰 PASS 뒤 진행됩니다")
+	card, err := s.RegisterReadyDesign(ctx, input.Chat, input.Goal, input.Revision, c.now())
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, 404, errors.New("대화를 찾을 수 없습니다")
+	case errors.Is(err, store.ErrDesignNotReady), errors.Is(err, store.ErrDesignDraftChanged), errors.Is(err, store.ErrDesignAlreadyRegistered):
+		return nil, 409, errors.New("등록 준비가 된 판본이 아닙니다. 대화를 다시 확인하세요.")
+	case err != nil:
+		return nil, 500, err
+	}
+	warning, err := syncGoalIssue(ctx, c.project, c.issues, s, card)
+	if err != nil {
+		warning = strings.TrimSpace(warning + fmt.Sprintf("\nissue 동기화 실패: %v. theora goal issue %s로 다시 동기화하세요.", err, input.Goal))
+	}
+	connectProjectWake(c.project, c.wake)
+	return consoleRow{"goal": input.Goal, "warning": warning}, 200, nil
 }

@@ -2,6 +2,10 @@ package store
 
 import (
 	"context"
+	"database/sql"
+	"fmt"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -13,6 +17,9 @@ func TestDesignDrafts(t *testing.T) {
 	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
 	checkDesignDraftRevisions(t, s, chat)
 	checkDesignDraftAfterRegistration(t, s, chat, at)
+	t.Run("Ready", checkDesignDraftReady)
+	t.Run("RegisterOnce", checkDesignDraftRegisterOnce)
+	t.Run("RegisteredRevision", checkDesignDraftRegisteredRevision)
 }
 
 func checkDesignDraftRevisions(t *testing.T, s *Store, chat int64) {
@@ -68,5 +75,191 @@ func checkDesignDraftAfterRegistration(t *testing.T, s *Store, chat int64, at ti
 	stored, _ := readDesignChat(t, s, chat)
 	if stored.RegisteringRevision != nil || stored.GoalID != "goal-of-chat" {
 		t.Fatalf("stale marker survived accepted input: %+v", stored)
+	}
+}
+
+const readyCard = `{"id":"ready","title":"Ready design","spec":"design spec","tasks":[{"id":"work","title":"Work","spec":"work spec","touches":["sample.go"],"allowed":["sample.go"]}]}`
+
+func draftPass(t *testing.T, s *Store, chat, revision int64, verdict, delivery, failure string) int64 {
+	result := fmt.Sprintf(`{"goal":"ready","revision":%d,"review":{"verdict":%q}}`, revision, verdict)
+	run := fieldRun(t, s, "design_review", result, false)
+	_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,answer,delivery,error) VALUES(?,'review','review',?,?,'PASS',?,?)`, chat, timestamp(designAt()), run, delivery, failure)
+	designError(t, err, nil)
+	return run
+}
+
+func readyDraft(t *testing.T, s *Store) int64 {
+	ctx, at := context.Background(), designAt()
+	chat, turn := newDesignChat(t, s, "Ready chat", at)
+	designError(t, s.AnswerDesignTurn(ctx, turn, 17, "answer", DesignTurnMeta{}, at), nil)
+	_, err := s.PutDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
+	designError(t, err, nil)
+	return chat
+}
+
+func checkDesignDraftReady(t *testing.T) {
+	for _, mode := range []string{"pass", "changed", "changes_requested", "unfinished", "steered", "registered", "registering", "failed", "other-draft"} {
+		t.Run(mode, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := context.Background(), designAt()
+			chat := readyDraft(t, s)
+			run := draftPass(t, s, chat, 1, "pass", "done", "")
+			changeReadyDraft(t, s, chat, mode)
+			ready, err := s.DesignReady(ctx)
+			designError(t, err, nil)
+			want := mode == "pass" || mode == "other-draft" || mode == "registering"
+			if (len(ready) == 1) != want {
+				t.Fatalf("ready = %+v", ready)
+			}
+			expected := DesignReadyDraft{ChatID: chat, ChatTitle: "Ready chat", ID: "ready", Title: "Ready design", Revision: 1, PassRun: run}
+			if want && ready[0] != expected {
+				t.Fatal(ready)
+			}
+			if mode == "pass" {
+				checkReadyRegistration(t, s, chat)
+			}
+			if !want || mode == "registering" {
+				revision := int64(1)
+				if mode == "changed" {
+					revision = 2
+				}
+				_, err := s.RegisterReadyDesign(ctx, chat, "ready", revision, at)
+				designError(t, err, ErrDesignNotReady)
+			}
+		})
+	}
+}
+
+func changeReadyDraft(t *testing.T, s *Store, chat int64, mode string) {
+	ctx, at := context.Background(), designAt()
+	switch mode {
+	case "changed":
+		_, err := s.PutDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
+		designError(t, err, nil)
+	case "changes_requested":
+		draftPass(t, s, chat, 1, mode, "done", "")
+	case "unfinished", "steered", "failed":
+		delivery, failure := "running", ""
+		if mode == "steered" {
+			delivery = "steered"
+		}
+		if mode == "failed" {
+			delivery, failure = "done", "stopped"
+		}
+		draftPass(t, s, chat, 1, "pass", delivery, failure)
+	case "registered":
+		_, err := s.RegisterReadyDesign(ctx, chat, "ready", 1, at)
+		designError(t, err, nil)
+	case "registering":
+		_, err := s.db.Exec(`UPDATE design_chats SET registering_turn_id=1 WHERE id=?`, chat)
+		designError(t, err, nil)
+	case "other-draft":
+		other := fieldRun(t, s, "design_review", `{"goal":"another","revision":1,"review":{"verdict":"changes_requested"}}`, false)
+		_, err := s.db.Exec(`INSERT INTO design_turns(chat_id,kind,text,created_at,run_id,delivery) VALUES(?,'review','other',?,?,'done')`, chat, timestamp(at), other)
+		designError(t, err, nil)
+	}
+}
+
+func checkReadyRegistration(t *testing.T, s *Store, chat int64) {
+	ctx, at := context.Background(), designAt()
+	_, err := s.RegisterReadyDesign(ctx, chat, "ready", 2, at)
+	designError(t, err, ErrDesignDraftChanged)
+	_, err = s.RegisterReadyDesign(ctx, chat+100, "ready", 1, at)
+	designError(t, err, sql.ErrNoRows)
+	card, err := s.RegisterReadyDesign(ctx, chat, "ready", 1, at)
+	designError(t, err, nil)
+	if string(card) != readyCard {
+		t.Fatal(string(card))
+	}
+	var title string
+	designError(t, s.db.QueryRow(`SELECT title FROM goals WHERE id='ready'`).Scan(&title), nil)
+	if title != "Ready design" {
+		t.Fatal(title)
+	}
+	_, err = s.RegisterReadyDesign(ctx, chat, "ready", 1, at)
+	designError(t, err, ErrDesignNotReady)
+}
+
+func checkDesignDraftRegisterOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "once.sqlite3")
+	s, err := Open(path)
+	designError(t, err, nil)
+	chat := readyDraft(t, s)
+	first := draftPass(t, s, chat, 1, "pass", "done", "")
+	designError(t, s.Close(), nil)
+	s, err = Open(path)
+	designError(t, err, nil)
+	defer s.Close()
+	var count int
+	designError(t, s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='trigger' AND name='design_draft_register_once'`).Scan(&count), nil)
+	if count != 1 {
+		t.Fatal(count)
+	}
+	// This is the registration UPDATE used before this Goal, not a Go guard.
+	_, err = s.db.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='ready'`, first, chat)
+	designError(t, err, nil)
+	for _, revision := range []int64{1, 2} {
+		run := draftPass(t, s, chat, revision, "pass", "done", "")
+		tx, err := s.db.Begin()
+		designError(t, err, nil)
+		designError(t, writeDesignGoal(context.Background(), tx, []byte(readyCard), ""), nil)
+		_, err = tx.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='ready'`, run, chat)
+		if revision == 1 {
+			if err == nil || !strings.Contains(err.Error(), ErrDesignAlreadyRegistered.Error()) {
+				t.Fatalf("duplicate update: %v", err)
+			}
+			designError(t, tx.Rollback(), nil)
+			designError(t, s.db.QueryRow(`SELECT count(*) FROM goals WHERE id='ready'`).Scan(&count), nil)
+			if count != 0 {
+				t.Fatal("Goal write survived aborted transaction")
+			}
+		} else {
+			designError(t, err, nil)
+			designError(t, tx.Commit(), nil)
+		}
+	}
+}
+
+func checkDesignDraftRegisteredRevision(t *testing.T) {
+	for _, result := range []string{"valid", "missing", "malformed", "absent-run"} {
+		t.Run(result, func(t *testing.T) {
+			s := newStore(t)
+			ctx, at := context.Background(), designAt()
+			chat := readyDraft(t, s)
+			run := draftPass(t, s, chat, 1, "pass", "done", "")
+			if result == "missing" || result == "malformed" {
+				raw := `{}`
+				if result == "malformed" {
+					raw = `not json`
+				}
+				run = fieldRun(t, s, "design_review", raw, false)
+			}
+			if result == "absent-run" {
+				run = 99999
+			}
+			_, err := s.db.Exec(`UPDATE design_drafts SET registered_run=? WHERE chat_id=? AND id='ready'`, run, chat)
+			designError(t, err, nil)
+			_, err = s.PutDesignDraft(ctx, chat, "ready", []byte(readyCard), at)
+			designError(t, err, nil)
+			draftPass(t, s, chat, 2, "pass", "done", "")
+			drafts, draftErr := s.DesignDrafts(ctx, chat)
+			ready, readyErr := s.DesignReady(ctx)
+			if result == "valid" {
+				designError(t, draftErr, nil)
+				designError(t, readyErr, nil)
+				if len(drafts) != 1 || drafts[0].RegisteredRevision != 1 || drafts[0].Revision != 2 || len(ready) != 1 {
+					t.Fatalf("drafts=%+v ready=%+v", drafts, ready)
+				}
+				_, err = s.RegisterReadyDesign(ctx, chat, "ready", 2, at)
+				designError(t, err, nil)
+			} else {
+				if draftErr == nil || readyErr == nil {
+					t.Fatalf("unreadable registration: drafts=%v ready=%v", draftErr, readyErr)
+				}
+				if _, err = s.RegisterReadyDesign(ctx, chat, "ready", 2, at); err == nil {
+					t.Fatal("registered with unreadable registration result")
+				}
+			}
+		})
 	}
 }
