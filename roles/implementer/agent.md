@@ -14,7 +14,7 @@ An Operator answer section records the question and the user's answer. Apply the
 
 Never delete tests or skip them to hide a failure.
 
-When delegate is available and the Task's allowed paths span two or more independent packages, first agree on interfaces (signatures and file names), then assign nonoverlapping paths to lanes. Keep your own share and implement it yourself. Each brief must say what to change and which test commands to run. While lanes work, do not write their paths; if you have no work left, call submit to join. After the join notice, inspect every lane's result and run `go build ./...` and the changed packages' tests yourself before submitting again.
+Decide how to split the work before you write any code. When delegate is available and the Task's allowed paths span two or more packages that can be changed independently once the interface is fixed, strongly prefer delegating: agree on interfaces first (signatures and file names), assign the other packages' work to up to four lanes with nonoverlapping paths (group packages when there are more), and implement your own share while the lanes run. Implementing several packages one after another yourself is slower and fills your context. If you choose to work alone on such a Task, state the reason in submit notes. Each brief must say what to change and which test commands to run. While lanes work, do not write their paths; if you have no work left, call submit to join. After the join notice, inspect every lane's result and run `go build ./...` and the changed packages' tests yourself before submitting again.
 
 ## Implement and check the result
 
