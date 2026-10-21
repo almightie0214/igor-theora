@@ -15,6 +15,34 @@ func TestPacket(t *testing.T) {
 		{"PacketLayout", checkPacketLayout},
 		{"PreviousFindingsAreReference", checkPreviousFindingsAreReference},
 		{"FixedCauseContext", checkFixedCauseContext},
+		{"OutsideAllowed", func(t *testing.T) {
+			packet := BuildPacket(PacketInput{
+				Role: "reviewer", Allowed: []string{"cmd/theora/console/views.js"},
+				OutsideAllowed: []string{
+					"cmd/theora/console_x_test.mjs", "cmd/theora/y_test.js",
+					"cmd/theora/rows_dom.mjs", "cmd/theora/console/table.js", "core/a_test.go",
+				},
+				Adjacent: []Adjacent{{File: "cmd/theora/console_x_test.mjs", Rule: "1", Reason: "adapt DOM setup"}},
+			})
+			for _, want := range []string{
+				"- cmd/theora/console_x_test.mjs [test] — rule 1: adapt DOM setup\n",
+				"- cmd/theora/y_test.js [test] — 근거 없음\n",
+				"- cmd/theora/rows_dom.mjs [other] — 근거 없음\n",
+				"- cmd/theora/console/table.js [same-dir] — 근거 없음\n",
+				"- core/a_test.go [test] — 근거 없음\n",
+			} {
+				if !strings.Contains(packet, want) {
+					t.Errorf("reviewer packet missing %q: %s", want, packet)
+				}
+			}
+			packet = BuildPacket(PacketInput{
+				Role: "reviewer", Allowed: []string{"cmd/theora/console_x_test.mjs", "cmd/theora/y_test.js"},
+				OutsideAllowed: []string{"cmd/theora/z.go"},
+			})
+			if !strings.Contains(packet, "- cmd/theora/z.go [other] — 근거 없음\n") {
+				t.Errorf("allowed test files counted as production: %s", packet)
+			}
+		}},
 	} {
 		t.Run(scenario.name, scenario.check)
 	}

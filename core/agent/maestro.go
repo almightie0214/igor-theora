@@ -62,7 +62,7 @@ func maestroSchemas() []codex.ToolSpec {
 		toolSchema("escalate", "Explain what the human must decide or do and end the run.", "reason", map[string]any{"reason": field("string"), "to": map[string]any{"type": "string", "enum": []string{"human"}}}),
 		toolSchema("request_run", "Ask a human to approve one complete argv for execution in the blocked attempt worktree; continue, then escalate to human.", "argv reason", map[string]any{"argv": map[string]any{"type": "array", "items": field("string"), "minItems": 1, "maxItems": 32}, "reason": field("string")}),
 		toolSchema("add_goal", "Register a Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
-		toolSchema("update_goal", "Update a registered Goal object; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
+		toolSchema("update_goal", "Apply a Goal patch {id, goal?, add?, update?}; continue the run on success or error.", "goal", map[string]any{"goal": field("object")}),
 	}
 }
 

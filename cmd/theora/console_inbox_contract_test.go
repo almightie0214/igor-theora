@@ -49,6 +49,52 @@ func caseInboxShowsRunRequest(t *testing.T) {
 	}
 }
 
+func caseInboxShowsDesignReady(t *testing.T) {
+	for _, action := range []string{"register", "revision", "dismiss"} {
+		t.Run(action, func(t *testing.T) {
+			dir, s, _, h := writeConsole(t)
+			ctx := context.Background()
+			chat := consoleReadyDesign(t, s)
+			stored, _, err := s.DesignChat(ctx, chat)
+			designOK(t, err)
+			key := fmt.Sprintf("design-ready:%d/g:r1", chat)
+			inbox := consoleInboxOf(t, s, dir)
+			if len(inbox) != 1 {
+				t.Fatal(inbox)
+			}
+			want := consoleRow{
+				"kind": "design_ready", "id": fmt.Sprintf("%d/g", chat), "chat": float64(chat), "goal": "g", "revision": float64(1),
+				"title": stored.Title, "text": fmt.Sprintf("대화 %s에서 등록 준비가 된 설계가 있습니다.", stored.Title), "key": key,
+			}
+			for field, value := range want {
+				if inbox[0][field] != value {
+					t.Fatalf("%s = %v; want %v", field, inbox[0][field], value)
+				}
+			}
+			switch action {
+			case "register":
+				body := fmt.Sprintf(`{"chat":%d,"goal":"g","revision":1}`, chat)
+				designStatus(t, consolePost(h, "/design/register", body), 200, `"goal":"g"`)
+			case "revision":
+				revision, err := s.PutDesignDraft(ctx, chat, "g", []byte(issueSpec), time.Now())
+				if err != nil || revision != 2 {
+					t.Fatal(revision, err)
+				}
+			case "dismiss":
+				body := fmt.Sprintf(`{"keys":[%q]}`, key)
+				designStatus(t, consolePost(h, "/inbox/dismiss", body), 200, "")
+				ready, err := s.DesignReady(ctx)
+				if err != nil || len(ready) != 1 {
+					t.Fatal("dismiss changed readiness", ready, err)
+				}
+			}
+			if inbox = consoleInboxOf(t, s, dir); len(inbox) != 0 {
+				t.Fatal("design card remains after "+action, inbox)
+			}
+		})
+	}
+}
+
 func consoleFailRun(t *testing.T, s *store.Store, task, stage string, round int, failure graph.Failure) int64 {
 	id, err := s.StartRun(context.Background(), store.Run{GoalID: "g", TaskID: task, Attempt: 1, Round: round, Stage: stage, StartedAt: time.Now()})
 	if err != nil {

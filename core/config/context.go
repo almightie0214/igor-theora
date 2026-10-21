@@ -7,7 +7,7 @@ import (
 )
 
 // Providers lists the provider names accepted in roles and shown models.
-var Providers = []string{"codex", "claude", "xai", "coral"}
+var Providers = []string{"codex", "claude", "xai", "coral", "hive"}
 
 // RoleWindow is the model snapshot a design room or design review stores.
 // It is flat rather than embedding Role, so Role's JSON methods never decide

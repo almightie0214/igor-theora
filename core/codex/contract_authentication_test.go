@@ -24,7 +24,8 @@ func TestAuthentication(t *testing.T) {
 		{"RegistryKeyHeaders", checkRegistryKeyHeaders},
 		{"RegistryInvalidFiles", checkRegistryInvalidFiles},
 		{"CheckAccess", checkAccess},
-		{"CoralKeyFiles", checkCoralKeyFiles},
+		{"KeyFiles", checkKeyFiles},
+		{"HiveRequest", checkHiveRequest},
 		{"RefreshRewritesFileAtomically", checkRefreshRewritesFileAtomically},
 		{"RefreshSkipsSaveAfterLogout", checkRefreshSkipsSaveAfterLogout},
 		{"RefreshAdoptsNewerLogin", checkRefreshAdoptsNewerLogin},
@@ -88,19 +89,22 @@ func checkLoadAuthRequiresAccountIDOnlyForCodex(t *testing.T) {
 	}
 }
 
-func checkCoralKeyFiles(t *testing.T) {
+func checkKeyFiles(t *testing.T) {
 	for _, tc := range []struct {
-		name, fields string
-		invalid      bool
+		provider, name, fields string
+		invalid                bool
 	}{
-		{"key", `"api_key":"cb-test-secret-key-1234"`, false},
-		{"missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
-		{"mixed", `"api_key":"cb-test-secret-key-1234","access_token":"access"`, true},
-		{"workspace", `"api_key":"cb-test-secret-key-1234","workspace_id":"wrkspc_abc"`, true},
+		{"coral", "key", `"api_key":"cb-test-secret-key-1234"`, false},
+		{"coral", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
+		{"coral", "mixed", `"api_key":"cb-test-secret-key-1234","access_token":"access"`, true},
+		{"coral", "workspace", `"api_key":"cb-test-secret-key-1234","workspace_id":"wrkspc_abc"`, true},
+		{"hive", "key", `"api_key":"hive-test-secret-key-1234"`, false},
+		{"hive", "missing", `"access_token":"access","refresh_token":"refresh","expires_at":"2030-01-01T00:00:00Z"`, true},
+		{"hive", "mixed", `"api_key":"hive-test-secret-key-1234","access_token":"access"`, true},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
+		t.Run(tc.provider+"/"+tc.name, func(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "auth.json")
-			if err := os.WriteFile(path, []byte(`{"provider":"coral",`+tc.fields+`}`), 0600); err != nil {
+			if err := os.WriteFile(path, []byte(`{"provider":"`+tc.provider+`",`+tc.fields+`}`), 0600); err != nil {
 				t.Fatal(err)
 			}
 			auth, err := LoadAuth(path)
@@ -113,10 +117,44 @@ func checkCoralKeyFiles(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if !auth.IsAPIKey() || auth.DisplayName("coral") != "API 키 …1234" {
+			if !auth.IsAPIKey() || auth.DisplayName(tc.provider) != "API 키 …1234" {
 				t.Fatal("key identity lost")
 			}
 		})
+	}
+}
+
+func checkHiveRequest(t *testing.T) {
+	calls := 0
+	auth := completionAuth()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		if r.Method != "POST" || r.URL.Path != "/api/v3/chat/completions" || r.Header.Get("Authorization") != "Bearer "+auth.APIKey {
+			t.Errorf("wrong Hive request: %s %s %v", r.Method, r.URL, r.Header)
+		}
+		for _, name := range []string{"ChatGPT-Account-ID", "OpenAI-Beta", "Originator", "session_id", "x-api-key", "anthropic-workspace-id"} {
+			if len(r.Header.Values(name)) != 0 {
+				t.Errorf("unexpected header %s", name)
+			}
+		}
+		if r.Header.Get("User-Agent") == "codex_cli_rs" {
+			t.Error("Codex user agent leaked")
+		}
+		var body map[string]any
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body["messages"] == nil {
+			t.Errorf("not Chat Completions: %v %v", body, err)
+		}
+		fmt.Fprint(w, completionOKStream)
+	}))
+	defer server.Close()
+	opts := HiveOptions()
+	if opts.URL != "https://api-cdn.thehive.ai/api/v3/chat/completions" || opts.ModelsURL != "https://api-cdn.thehive.ai/api/v3/models" {
+		t.Fatalf("wrong Hive endpoints: %+v", opts)
+	}
+	opts.URL = server.URL + "/api/v3/chat/completions"
+	result, err := NewClient(auth, opts).Complete(context.Background(), Request{Model: "m"})
+	if err != nil || result.Status != "completed" || len(result.Items) != 1 || result.Items[0].Text != "ok" || calls != 1 {
+		t.Fatalf("response=%+v calls=%d err=%v", result, calls, err)
 	}
 }
 

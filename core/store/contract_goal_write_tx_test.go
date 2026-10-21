@@ -47,7 +47,7 @@ func checkUpdateGoalTxRollback(t *testing.T, s *Store, ctx context.Context) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data := []byte(`{"id":"kept","title":"changed","spec":"spec","tasks":[{"id":"t1","title":"changed","spec":"S","touches":["core/store/"]}]}`)
+	data := []byte(`{"id":"kept","goal":{"title":"changed"},"update":[{"id":"t1","title":"changed"}]}`)
 	if _, err := UpdateGoalTx(ctx, tx, data, "human"); err != nil {
 		t.Fatal(err)
 	}

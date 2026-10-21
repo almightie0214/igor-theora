@@ -193,8 +193,14 @@ func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.
 	if p.ID == "claude" {
 		workspace = "wrkspc_ABC123"
 	}
+	modelsPath := "/models?limit=100"
+	if p.ID == "hive" {
+		modelsPath = "/api/v3/models"
+	}
+	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != "GET" || r.URL.Path != "/models" || r.URL.Query().Get("limit") != "100" || r.Header.Get("Accept") != "application/json" {
+		calls++
+		if r.Method != "GET" || r.URL.RequestURI() != modelsPath || r.Header.Get("Accept") != "application/json" {
 			t.Error("not the preset models GET", r.Method, r.URL, r.Header)
 		}
 		if p.KeyHeader == "" {
@@ -212,7 +218,7 @@ func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.
 	defer srv.Close()
 	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
 		opts := providerOptions(name, auth)
-		opts.ModelsURL = srv.URL + "/models?limit=100"
+		opts.ModelsURL = srv.URL + modelsPath
 		return opts
 	}
 	extra := ""
@@ -220,14 +226,32 @@ func checkRegisteredKey(t *testing.T, project string, c *consoleControl, h http.
 		extra = fmt.Sprintf(`,"workspace_id":%q`, workspace)
 	}
 	r := consolePost(h, "/provider/key", fmt.Sprintf(`{"provider":%q,"key":%q%s}`, p.ID, key, extra))
-	if r.Code != 200 {
-		t.Fatal(r.Code, r.Body)
+	if r.Code != 200 || calls != 1 {
+		t.Fatal(r.Code, r.Body, calls)
 	}
 	auth, err := codex.LoadAuth(authPath(project, p.ID))
 	if err != nil || auth.APIKey != key || auth.WorkspaceID != workspace {
 		t.Fatal("key not saved", err)
 	}
 	assertPrivateFile(t, authPath(project, p.ID))
+	checkKeyAccountRows(t, h, p.ID, p.ID == "coral")
+}
+
+func checkKeyAccountRows(t *testing.T, h http.Handler, provider string, tracked bool) {
+	for _, path := range []string{"/api/settings", "/api/quotas"} {
+		found := false
+		for _, row := range consoleRows(t, h, path) {
+			if row["key"] == provider {
+				found = true
+				if row["kind"] != "api_key" || row["tracked"] != tracked {
+					t.Fatal(path, row)
+				}
+			}
+		}
+		if !found {
+			t.Fatal("missing key account", path, provider)
+		}
+	}
 }
 
 func caseProviderKeyRejections(t *testing.T) {

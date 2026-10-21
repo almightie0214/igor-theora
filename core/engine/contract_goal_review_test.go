@@ -48,8 +48,7 @@ func caseGoalReviewPassCompletesTask(t *testing.T) {
 	if err := json.Unmarshal([]byte(goal.JSON), &data); err != nil {
 		t.Fatal(err)
 	}
-	data["design"] = "changed after review"
-	raw, err := json.Marshal(data)
+	raw, err := json.Marshal(map[string]any{"id": data["id"], "goal": map[string]any{"design": "changed after review"}})
 	if err != nil {
 		t.Fatal(err)
 	}

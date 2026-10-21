@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"github.com/almightie0214/igor-theora/core/graph"
 	"reflect"
-	"strings"
 	"testing"
 	"time"
 )
@@ -150,9 +149,7 @@ func testExecutionAutoUpdateRace(t *testing.T) {
 		goal := fmt.Sprintf("update-%d", i)
 		addExecutionGoal(t, s, goal, "a")
 		generation = autoStartCommand(t, s, true, generation)
-		data := []byte(fmt.Sprintf(`{"id":%q,"title":%q,"spec":%q,"tasks":[
-			{"id":"a","title":"a","spec":"a","touches":[%q]},
-			{"id":"b","title":"b","spec":"b","touches":[%q]}]}`, goal, goal, goal, goal+"/a", goal+"/b"))
+		data := []byte(fmt.Sprintf(`{"id":%q,"add":[{"id":"b","title":"b","spec":"b","touches":[%q]}]}`, goal, goal+"/b"))
 		begin := make(chan struct{})
 		updated := make(chan error, 1)
 		go func() {
@@ -229,9 +226,7 @@ func testExecutionAutoUpdate(t *testing.T) {
 		t.Fatal(err)
 	}
 	generation = autoStartCommand(t, s, true, generation)
-	data := []byte(`{"id":"g","title":"g","spec":"g","tasks":[
-		{"id":"a","title":"a","spec":"a","touches":["g/a"]},
-		{"id":"b","title":"b","spec":"b","touches":["g/b"],"deps":["a"]}]}`)
+	data := []byte(`{"id":"g","add":[{"id":"b","title":"b","spec":"b","touches":["g/b"],"deps":["a"]}]}`)
 	if _, err := s.UpdateGoal(ctx, data, "maestro"); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +248,7 @@ func testExecutionAutoUpdate(t *testing.T) {
 		t.Fatalf("auto start woke a stopped prerequisite: %+v", candidates)
 	}
 	generation = executionCommand(t, s, generation, "task", "stop", "g/goal-review")
-	data = []byte(strings.TrimSuffix(string(data), `]}`) + `,{"id":"c","title":"c","spec":"c","touches":["g/c"]},{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["g/a","g/b"],"deps":["a","b"]}]}`)
+	data = []byte(`{"id":"g","add":[{"id":"c","title":"c","spec":"c","touches":["g/c"]}]}`)
 	if _, err := s.UpdateGoal(ctx, data, "human"); err != nil {
 		t.Fatal(err)
 	}
@@ -443,11 +438,7 @@ func testExecutionSnapshot(t *testing.T) {
 	addExecutionGoal(t, s, "g", "a", "b")
 	generation := executionCommand(t, s, 0, "project", "start", "")
 	// UpdateGoal extends goal-review's prerequisites after the start snapshot.
-	data := []byte(`{"id":"g","title":"g","spec":"g","tasks":[
-		{"id":"a","title":"a","spec":"a","touches":["g/a"]},
-		{"id":"b","title":"b","spec":"b","touches":["g/b"],"deps":["a"]},
-		{"id":"new","title":"new","spec":"new","touches":["g/new"]},
-		{"id":"goal-review","title":"Goal 전체 리뷰","spec":"이 Goal이 main에 넣은 변경 전체를 Goal의 목적·설계와 대조한 Goal 리뷰의 지적을 고친다.","touches":["g/a","g/b"],"deps":["a","b"]}]}`)
+	data := []byte(`{"id":"g","add":[{"id":"new","title":"new","spec":"new","touches":["g/new"]}],"update":[{"id":"b","add_deps":["a"]}]}`)
 	if _, err := s.UpdateGoal(ctx, data, "human"); err != nil {
 		t.Fatal(err)
 	}

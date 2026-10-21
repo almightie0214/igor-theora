@@ -138,6 +138,7 @@ func TestConsoleGraph(t *testing.T) {
 func TestConsoleInbox(t *testing.T) {
 	t.Run("ConsoleInboxDismiss", caseConsoleInboxDismiss)
 	t.Run("InboxShowsRunRequest", caseInboxShowsRunRequest)
+	t.Run("InboxShowsDesignReady", caseInboxShowsDesignReady)
 	t.Run("ConsoleInboxDropsResolvedMaestro", caseConsoleInboxDropsResolvedMaestro)
 }
 
@@ -318,6 +319,7 @@ func TestNumberArguments(t *testing.T) {
 }
 
 func TestQuotaRefresh(t *testing.T) {
+	t.Run("HiveKeyQuotaSkipped", caseHiveKeyQuotaSkipped)
 	t.Run("CoralKeyQuota", caseCoralKeyQuota)
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
 	t.Run("QuotaSkipsAccountDeletedDuringRefresh", caseQuotaSkipsAccountDeletedDuringRefresh)

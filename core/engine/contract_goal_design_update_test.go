@@ -18,8 +18,7 @@ func updateDesign(t *testing.T, f *fixture, body string) {
 	if err := json.Unmarshal([]byte(view.JSON), &card); err != nil {
 		t.Fatal(err)
 	}
-	card["design"] = body
-	data, err := json.Marshal(card)
+	data, err := json.Marshal(map[string]any{"id": card["id"], "goal": map[string]any{"design": body}})
 	if err != nil {
 		t.Fatal(err)
 	}
