@@ -216,7 +216,10 @@ func (s *Store) runs(ctx context.Context, where string, args ...any) ([]Run, err
 // Attribute lane tokens to the parent's keys before filtering reserved Goals.
 // SQLite materializes the CTE, so callers name only the run columns they read.
 func attributedRunsSQL(columns string) string {
-	return "WITH attributed_runs AS (SELECT COALESCE(p.goal_id,r.goal_id) AS goal_id, COALESCE(p.task_id,r.task_id) AS task_id, " + columns + " FROM runs r LEFT JOIN runs p ON p.id=r.parent_run) "
+	return `WITH attributed_runs AS (
+	SELECT COALESCE(p.goal_id,r.goal_id) AS goal_id, COALESCE(p.task_id,r.task_id) AS task_id, ` + columns + `
+	FROM runs r LEFT JOIN runs p ON p.id=r.parent_run
+) `
 }
 
 // usageRunsSQL omits run text such as result, which Usage rescans per Goal or Task.
