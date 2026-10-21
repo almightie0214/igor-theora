@@ -86,6 +86,7 @@ const E=await import(dataURL(await read('console/execution.js')));
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(sends('B').length,1,'the group sent more than one request before the first reply');
   assert.equal(sends('B')[0].body.target,'g/a','the group did not send targets in stable order');
+  assert.equal(sends('B')[0].body.expected_generation,1,'the first target sent a missing or stale generation instead of its row control');
   // Every fixed key is reserved, so neither an individual click nor another group sends it.
   const single=ui.command(rows.get('b'),'stop');
   await new Promise(resolve=>setImmediate(resolve));
@@ -149,8 +150,20 @@ const E=await import(dataURL(await read('console/execution.js')));
   assert.deepEqual([silentOutcome.sent,silentOutcome.accepted,silentOutcome.refused,silentOutcome.unconfirmed,silentOutcome.unsent],[1,0,0,1,1],'an unmarked reply was counted as acceptance or refusal');
   assert.equal(silentOutcome.failed.target,'g/b','an unconfirmed reply lost the target it stopped at');
   assert.equal(sends('B').length,beforeSilent,'an unconfirmed reply did not stop the remaining targets');
+  // A newer row control is what the next group send expects, not a remembered older value.
+  rows.set('a',row('a',12,{execution_control:control(11)}));
+  const fresh=ui.commandGroup([{project:'B',goal:'g',id:'a',seq:1}],'start',latest);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(sends('B').at(-1).body.expected_generation,11,'a group send ignored the row control generation');
+  reply(7,{project:'B',generation:12,accepted:true,control:control(12)});await fresh;
+  // A source-less error body is a plain server refusal of the request: its message is kept.
+  const plain=ui.command({...rows.get('d'),execution_control:control(9)},'start');
+  await new Promise(resolve=>setImmediate(resolve));
+  replies[8]({ok:false,status:400,json:async()=>({error:'expected one JSON object'})});
+  const plainResult=await plain;
+  assert.deepEqual([plainResult.accepted,plainResult.error.message],[null,'expected one JSON object'],'a source-less error became a source mismatch or lost its cause');
  } finally {globalThis.fetch=original;}
- console.log('PASS group requests: pre-send block, all fixed keys reserved before the first send, individual click and second group refused, stable order, per-source latest generation, refusal/unconfirmed mid-way stop with unsent release, accepted-with-error kept, unreadable reply unknown');
+ console.log('PASS group requests: pre-send block, all fixed keys reserved before the first send, individual click and second group refused, row-control generation sent, stable order, per-source latest generation, refusal/unconfirmed mid-way stop with unsent release, accepted-with-error kept, unreadable and source-less replies kept unconfirmed');
 }
 const shipped=await import(views), graphWork=new Set();
 const V={...shipped,boardGraph:(...args)=>{

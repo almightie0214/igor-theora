@@ -25,9 +25,12 @@ export function create({paint}) {
  }
  // Only a reply that names this source and its acceptance decides the outcome.
  function reply(source,response,result) {
-  if(!result || typeof result!=='object' || result.project!==source)return {error:new Error('명령 출처가 일치하지 않습니다.')};
-  if(Number.isSafeInteger(result.generation))generations.set(source,Math.max(generations.get(source)||0,result.generation));
+  if(!result || typeof result!=='object')return {error:new Error('명령 접수를 확인할 수 없습니다.')};
   const cause=result.error||result.state_error||(!response.ok?String(response.status):'');
+  // A body naming another source is not an answer to this request; a source-less body is a plain error.
+  if(result.project!==undefined && result.project!==source)return {error:new Error('명령 출처가 일치하지 않습니다.')};
+  if(result.project!==source)return {error:new Error(cause||'명령 접수를 확인할 수 없습니다.')};
+  if(Number.isSafeInteger(result.generation))generations.set(source,Math.max(generations.get(source)||0,result.generation));
   if(result.accepted===true) {
    // Acceptance is decided by the reply's intent, not by whether its follow-up could be read.
    const generation=Number.isSafeInteger(result.generation)?result.generation:null;
@@ -88,6 +91,8 @@ export function create({paint}) {
     const k=key(ref), t=latest(ref);
     const blocked=!t?'대상을 찾을 수 없습니다.':!t.execution_control?.available?'실행 제어를 사용할 수 없습니다.':t.execution?.stopping?'일시정지 확인을 기다리는 중입니다.':waiting(t)?'이미 진행 중인 요청이 있습니다.':'';
     if(blocked)return fail(ref,blocked,null);
+    // Like command, the row control can carry the newest generation this request may expect.
+    accept(t.project,t.execution_control);
     const entry={action,reply:null};
     pending.set(k,entry);errors.delete(k);paint();
     const result=await dispatch(t,action,entry);
