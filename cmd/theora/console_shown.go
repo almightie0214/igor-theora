@@ -33,8 +33,14 @@ func (c *consoleControl) measureModelWindow(ctx context.Context, data []byte) (c
 	if err != nil {
 		return nil, 400, err
 	}
-	c.measureMu.Lock()
-	defer c.measureMu.Unlock()
+	// A request queued behind the running measurement ends with its own request.
+	gate := c.measureSlot()
+	select {
+	case gate <- struct{}{}:
+		defer func() { <-gate }()
+	case <-ctx.Done():
+		return nil, 400, ctx.Err()
+	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
 	tokens, err := codex.NewClient(auth, c.providerPreset(input.Provider, auth)).MeasureWindow(ctx, input.Model)
@@ -42,6 +48,18 @@ func (c *consoleControl) measureModelWindow(ctx context.Context, data []byte) (c
 		return nil, 400, err
 	}
 	return consoleRow{"context_tokens": tokens}, 200, nil
+}
+
+// measureSlot is the one measurement slot. A caller that waits for it observes
+// its own context, so a cancelled request returns instead of waiting for the
+// running measurement.
+func (c *consoleControl) measureSlot() chan struct{} {
+	c.measureMu.Lock()
+	defer c.measureMu.Unlock()
+	if c.measureGate == nil {
+		c.measureGate = make(chan struct{}, 1)
+	}
+	return c.measureGate
 }
 
 func (c *consoleControl) shownModels(data []byte) (consoleRow, int, error) {

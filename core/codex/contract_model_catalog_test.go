@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -216,6 +217,12 @@ func checkWindowMeasurementFailures(t *testing.T) {
 			}
 			return http.StatusOK, windowChunk
 		}},
+		{"ordinary bad request with the overflow wording outside the message", func(tokens int) (int, string) {
+			if tokens > 1000 {
+				return http.StatusBadRequest, `{"error":{"message":"model is not supported"},"diagnostic":"Please reduce the length of the messages or completion"}`
+			}
+			return http.StatusOK, windowChunk
+		}},
 		{"unauthorized", func(int) (int, string) { return http.StatusUnauthorized, "hive-test-key-0123456789" }},
 		{"rate limited", func(int) (int, string) {
 			return http.StatusTooManyRequests, `{"error":{"message":"slow down"}}`
@@ -260,10 +267,62 @@ func checkWindowMeasurementFailures(t *testing.T) {
 		t.Fatalf("connection failure: %d, %v", tokens, err)
 	}
 
+	checkWindowMeasurementEscapedWording(t)
+	checkWindowMeasurementReaderScrubbed(t)
+
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	if tokens, err := hiveMeasureClient(plain.URL).MeasureWindow(ctx, "m"); tokens != 0 || err == nil {
 		t.Fatalf("cancelled measurement: %d, %v", tokens, err)
+	}
+}
+
+// A message spelling the confirmed wording with JSON escapes is the same
+// overflow message and still ends the search at the window.
+func checkWindowMeasurementEscapedWording(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid measurement body")
+		}
+		if body.MaxTokens > 777 {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or complet\u0069on"}}`))
+			return
+		}
+		w.Write([]byte(windowChunk))
+	}))
+	defer server.Close()
+	if tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "m"); tokens != 777 || err != nil {
+		t.Fatalf("escaped wording: %d, %v", tokens, err)
+	}
+}
+
+// A broken chunked trailer can echo a credential into the reader error. The
+// measurement keeps the same redaction boundary as a completed stream.
+func checkWindowMeasurementReaderScrubbed(t *testing.T) {
+	token := "hive-test-key-0123456789"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, buffer, err := w.(http.Hijacker).Hijack()
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer conn.Close()
+		fmt.Fprintf(buffer, "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n0\r\nbad trailer %s\r\n\r\n", token)
+		if err := buffer.Flush(); err != nil {
+			t.Error(err)
+		}
+	}))
+	defer server.Close()
+	tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "m")
+	if tokens != 0 || err == nil || !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("broken trailer: %d, %v", tokens, err)
+	}
+	if strings.Contains(err.Error(), token) || !strings.Contains(err.Error(), "[redacted]") {
+		t.Fatalf("reader error was not scrubbed: %v", err)
 	}
 }
 

@@ -1,11 +1,11 @@
 package codex
 
 import (
-	"bytes"
 	"encoding/json"
 	"io"
 	"net/http"
 	"slices"
+	"strings"
 )
 
 // CodexOptions selects the ChatGPT Responses protocol. Account credentials are
@@ -65,8 +65,8 @@ func CoralOptions() Options {
 }
 
 // HiveOptions uses Bearer API keys and the Chat Completions protocol.
-// Hive refuses an over-long window with a 400 whose message has no numbers;
-// that single response is the overflow signal MeasureWindow can use.
+// Hive refuses an over-long window with a 400 whose error message has no
+// numbers; that single response is the overflow signal MeasureWindow can use.
 func HiveOptions() Options {
 	return Options{
 		URL:       "https://api-cdn.thehive.ai/api/v3/chat/completions",
@@ -75,7 +75,7 @@ func HiveOptions() Options {
 		Decode:    decodeCompletions,
 		Headers:   func(string) map[string]string { return map[string]string{} },
 		WindowOverflow: func(status int, body []byte) bool {
-			return status == http.StatusBadRequest && bytes.Contains(body, []byte("reduce the length of the messages or completion"))
+			return status == http.StatusBadRequest && strings.Contains(hiveErrorMessage(body), "reduce the length of the messages or completion")
 		},
 		Reject: func(status int, _ []byte, message string) error {
 			if status == http.StatusMethodNotAllowed {
@@ -84,6 +84,41 @@ func HiveOptions() Options {
 			return nil
 		},
 	}
+}
+
+// hiveErrorMessage returns the message of a Hive error body. Only the message
+// fields carry the confirmed overflow wording, so a diagnostic elsewhere in the
+// JSON never classifies a general refusal as an overflow. JSON escapes in the
+// message decode normally, and a body without that shape has no message.
+func hiveErrorMessage(body []byte) string {
+	var payload struct {
+		Message json.RawMessage `json:"message"`
+		Error   struct {
+			Message json.RawMessage `json:"message"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &payload) != nil {
+		return ""
+	}
+	for _, field := range []json.RawMessage{payload.Error.Message, payload.Message} {
+		if text := jsonText(field); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
+// jsonText decodes a JSON string, or the message field of a JSON object.
+func jsonText(raw json.RawMessage) string {
+	var text string
+	if json.Unmarshal(raw, &text) == nil {
+		return text
+	}
+	var object struct {
+		Message string `json:"message"`
+	}
+	_ = json.Unmarshal(raw, &object)
+	return object.Message
 }
 
 func responseErrorCode(body []byte) string {

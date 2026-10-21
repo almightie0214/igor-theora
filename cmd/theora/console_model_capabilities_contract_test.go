@@ -116,24 +116,61 @@ func checkWindowMeasure(t *testing.T, c *consoleControl, h http.Handler) {
 	}
 	checkMeasureSerial(t, c, h, fake)
 	checkMeasureRefusal(t, c, h, fake)
-	checkMeasureCancelled(t, c, h)
+	checkMeasureCancelled(t, c, h, fake)
 }
 
-// Two measurements at once do not overlap; the later one waits.
+// A measurement holds the single slot: a request queued behind it neither
+// overlaps at the provider nor survives its own cancellation.
 func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
-	var waiting sync.WaitGroup
-	codes := make([]int, 2)
-	for i := range codes {
-		waiting.Add(1)
-		go func() {
-			defer waiting.Done()
-			codes[i] = consolePost(h, "/settings/models/measure", `{"provider":"hive","model":"m"}`).Code
-		}()
+	// The earlier successful measurement left its own arrival behind.
+	for len(fake.arrived) > 0 {
+		<-fake.arrived
 	}
-	waiting.Wait()
-	if hits, peak := fake.counts(); !reflect.DeepEqual(codes, []int{200, 200}) || peak != 1 || hits == 0 {
-		t.Fatal("concurrent measurements", codes, peak, hits)
+	hold := make(chan struct{})
+	fake.setHold(hold)
+	defer fake.setHold(nil)
+	release := sync.OnceFunc(func() { close(hold) })
+	defer release()
+	first := runMeasure(h, contractContext(t))
+	awaitSignal(t, fake.arrived)
+
+	ctx, cancel := context.WithCancel(contractContext(t))
+	defer cancel()
+	queued := runMeasure(h, ctx)
+	cancel()
+	select {
+	case code := <-queued:
+		if code == 200 {
+			t.Fatal("queued measurement returned success")
+		}
+	case <-contractContext(t).Done():
+		t.Fatal("queued measurement kept waiting for the running slot")
 	}
+	select {
+	case <-fake.arrived:
+		t.Fatal("queued measurement reached the provider while the slot was held")
+	default:
+	}
+	release()
+	if code := <-first; code != 200 {
+		t.Fatal("running measurement", code)
+	}
+	if _, peak := fake.counts(); peak != 1 {
+		t.Fatal("measurements overlapped", peak)
+	}
+}
+
+// runMeasure posts one measurement on its own goroutine and returns its code.
+func runMeasure(h http.Handler, ctx context.Context) <-chan int {
+	done := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest("POST", "http://localhost:1234/settings/models/measure", strings.NewReader(`{"provider":"hive","model":"m"}`)).WithContext(ctx)
+		req.Header.Set("Content-Type", "application/json")
+		out := httptest.NewRecorder()
+		h.ServeHTTP(out, req)
+		done <- out.Code
+	}()
+	return done
 }
 
 // A provider without the hook is refused without a request.
@@ -147,61 +184,61 @@ func checkMeasureRefusal(t *testing.T, c *consoleControl, h http.Handler, fake *
 }
 
 // A cancelled request stops its measurement instead of waiting for an answer.
-func checkMeasureCancelled(t *testing.T, c *consoleControl, h http.Handler) {
-	blocking, stalled := make(chan struct{}), make(chan struct{}, 1)
-	stall := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		stalled <- struct{}{}
-		select {
-		case <-blocking:
-		case <-r.Context().Done():
-		}
-	}))
-	// Release the blocked handler before closing its server.
-	defer func() { close(blocking); stall.Close() }()
-	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
-		opts := providerOptions(name, auth)
-		opts.URL = stall.URL
-		return opts
+func checkMeasureCancelled(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
+	for len(fake.arrived) > 0 {
+		<-fake.arrived
 	}
+	hold := make(chan struct{})
+	fake.setHold(hold)
+	defer fake.setHold(nil)
+	defer close(hold)
 	ctx, cancel := context.WithCancel(contractContext(t))
 	defer cancel()
-	done := make(chan int, 1)
-	go func() {
-		req := httptest.NewRequest("POST", "http://localhost:1234/settings/models/measure", strings.NewReader(`{"provider":"hive","model":"m"}`)).WithContext(ctx)
-		req.Header.Set("Content-Type", "application/json")
-		out := httptest.NewRecorder()
-		h.ServeHTTP(out, req)
-		done <- out.Code
-	}()
-	awaitSignal(t, stalled)
+	done := runMeasure(h, ctx)
+	awaitSignal(t, fake.arrived)
 	cancel()
 	select {
 	case code := <-done:
 		if code == 200 {
 			t.Fatal("cancelled measurement succeeded")
 		}
-	case <-time.After(10 * time.Second):
+	case <-contractContext(t).Done():
 		t.Fatal("cancelled measurement kept running")
 	}
 }
 
 // measureFake answers like Hive and records the request count and the largest
-// overlap of its measurement requests.
+// overlap of its measurement requests. A non-nil hold keeps a request open
+// until the test closes it.
 type measureFake struct {
 	mu           sync.Mutex
 	window, hits int
 	live, peak   int
+	hold         chan struct{}
+	arrived      chan struct{}
 	server       *httptest.Server
 }
 
 func newMeasureFake(t *testing.T, window int) *measureFake {
-	f := &measureFake{window: window}
+	f := &measureFake{window: window, arrived: make(chan struct{}, 4)}
 	f.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.hits, f.live = f.hits+1, f.live+1
 		f.peak = max(f.peak, f.live)
+		hold := f.hold
 		f.mu.Unlock()
 		defer func() { f.mu.Lock(); f.live--; f.mu.Unlock() }()
+		select {
+		case f.arrived <- struct{}{}:
+		default:
+		}
+		if hold != nil {
+			select {
+			case <-hold:
+			case <-r.Context().Done():
+				return
+			}
+		}
 		if r.Header.Get("Authorization") != "Bearer hive-measure-key-0123456789" {
 			t.Error("measurement did not use the first account's key", r.Header)
 		}
@@ -211,7 +248,6 @@ func newMeasureFake(t *testing.T, window int) *measureFake {
 		if json.NewDecoder(r.Body).Decode(&body) != nil {
 			t.Error("invalid measurement body")
 		}
-		time.Sleep(2 * time.Millisecond)
 		if body.MaxTokens > f.window {
 			w.WriteHeader(http.StatusBadRequest)
 			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or completion"}}`))
@@ -221,6 +257,12 @@ func newMeasureFake(t *testing.T, window int) *measureFake {
 	}))
 	t.Cleanup(f.server.Close)
 	return f
+}
+
+func (f *measureFake) setHold(hold chan struct{}) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.hold = hold
 }
 
 func (f *measureFake) counts() (int, int) {

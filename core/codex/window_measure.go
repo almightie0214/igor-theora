@@ -91,7 +91,7 @@ func (c *Client) probeWindow(ctx context.Context, model string, maxTokens int) (
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusOK {
-		return measureAccepted(resp.Body)
+		return measureAccepted(resp.Body, secrets)
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if ctx.Err() != nil {
@@ -108,7 +108,9 @@ func (c *Client) probeWindow(ctx context.Context, model string, maxTokens int) (
 
 // measureAccepted reads up to the first stream line. A chunk confirms the
 // request; the caller closes the connection and never reads the completion.
-func measureAccepted(r io.Reader) (bool, error) {
+// Reader failures keep the same redaction boundary as a completed stream: the
+// transport can echo a credential in a broken chunked trailer.
+func measureAccepted(r io.Reader, secrets []string) (bool, error) {
 	scan := bufio.NewScanner(r)
 	scan.Buffer(make([]byte, 4096), 1<<20)
 	for scan.Scan() {
@@ -125,7 +127,7 @@ func measureAccepted(r io.Reader) (bool, error) {
 		return true, nil
 	}
 	if err := scan.Err(); err != nil {
-		return false, fmt.Errorf("measure window: read stream line: %v: %w", err, ErrProviderUnavailable)
+		return false, fmt.Errorf("measure window: read stream line: %s: %w", scrub(err.Error(), secrets...), ErrProviderUnavailable)
 	}
 	return false, fmt.Errorf("measure window: the provider sent no stream line: %w", ErrProviderUnavailable)
 }
