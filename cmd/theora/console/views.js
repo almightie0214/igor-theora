@@ -1,5 +1,5 @@
 import {card,graphLayout,graphRoutes} from './graph.js';
-import {tableFrame,columnCount,tableCols,tableHead} from './table.js';
+import {tableFrame,tableDef,columnCount,tableCols,tableHead} from './table.js';
 export {columnCount};
 
 export const themes=[
@@ -608,21 +608,22 @@ export function quotaCells(q,credits) {
  const lines=windows.map(w=>`<div class="quota-line ${quotaTone(w)}"><span class="chip quota-label" tabindex="0" data-tip="${esc(w.label)}">${esc(w.label)}</span><progress max="100" value="${w.used_percent}"></progress><strong>${Math.round(w.used_percent)}%</strong><small class="quota-reset">${timeTag(w.resets_at,Date.now(),resetText(w.resets_at))}</small><span class="quota-mark">${quotaSkipChip(q,w,credits)}</span></div>`).join('');
  return balance+error+lines||'<small>한도 정보 없음</small>';
 }
+const numericCell = (key,value,content=esc(value)) => `<td data-col="${key}" data-sort-value="${esc(value)}">${content}</td>`;
 const projectProgress = d => ({total:d.goals.reduce((n,g)=>n+g.total,0),done:d.goals.reduce((n,g)=>n+g.done,0)});
 export function projects(d) {
  const rows=d.projects.map(p=>{
   const {done,total}=projectProgress({goals:d.goals.filter(g=>g.project===p.id)});
-  return `<tr><td><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td><td>${p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`}</td><td>${p.counts?.running??'—'}</td><td>${p.counts?p.counts.pending+p.counts.ready:'—'}</td><td><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span></td></tr>`;
+  return `<tr><td data-col="project"><a data-user data-tip="${esc(p.name)}" href="/tasks?project=${esc(p.id)}">${esc(p.name)}</a>${p.current?'<small>운영 대상</small>':p.execution_ui?.execution_control?.available?'<small>실행 제어 · 기타 읽기 전용</small>':'<small>읽기 전용</small>'}</td><td data-col="path" class="mono">${clipped(p.path)}${p.error?`<small>${esc(p.error)}</small>`:''}</td>${numericCell('progress',p.error?'':total?done/total:0,p.error?'—':`${progress(total,done)} <small>${total?Math.round(done/total*100):0}%</small>`)}${numericCell('running',p.counts?.running,p.counts?.running??'—')}${numericCell('pending',p.counts?p.counts.pending+p.counts.ready:'',p.counts?p.counts.pending+p.counts.ready:'—')}<td data-col="detail"><span class="row-actions"><button class="small-label" data-project="${esc(p.id)}">Goal · 개요</button>${bulkExecution(p.execution_ui,false,true)}</span></td></tr>`;
  }).join('');
  const bulk=d.projects.some(p=>p.execution_ui?.execution_control?.contract===1);
- return `${bulk?'<div class="table-scroll" tabindex="0" aria-label="프로젝트 표 가로 스크롤">':''}<table class="project-table${bulk?' bulk-project-table':''}"><thead><tr><th>프로젝트</th><th>경로</th><th>진행</th><th>실행</th><th>대기</th><th>상세</th></tr></thead><tbody>${rows}</tbody></table>${bulk?'</div>':''}`;
+ return tableFrame({...tableDef('projects'),class:'project-table'+(bulk?' bulk-project-table':'')},'',rows,{arrow:icons.down});
 }
 export function projectPanel(d,tab='goals') {
  const {total,done}=projectProgress(d), p=d.project;
- const goals=d.goals.length?`<table class="goal-table"><thead><tr><th>Goal</th><th>상태</th><th>진행</th></tr></thead><tbody>${d.goals.map(g=>{
+ const goals=d.goals.length?tableFrame('project-goals','',d.goals.map(g=>{
   const task=(d.goal_tasks||d.tasks||[]).find(t=>t.project===p.id && t.goal===g.id);
-  return `<tr id="project-goal-${esc(g.id)}"><td><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></span></td><td>${badge(g.status)}${goalIssueCard(g)}</td><td>${progress(g.total,g.done)}</td></tr>`;
- }).join('')}</tbody></table>`:empty('등록된 Goal이 없습니다.',p.current?'goal-add':'');
+  return `<tr id="project-goal-${esc(g.id)}"><td data-col="goal"><span class="goal-line">${task?`<button class="goal-title" data-goal-open="${esc(taskKey(task))}">${clipped(goalLabel(g,true))}</button>`:`<strong>${clipped(goalLabel(g,true))}</strong>`}<small>${clipped(g.summary || g.id)}</small></span></td><td data-col="status" data-sort-value="${esc(statusName(g.status))}">${badge(g.status)}${goalIssueCard(g)}</td>${numericCell('progress',g.total?g.done/g.total:0,progress(g.total,g.done))}</tr>`;
+ }).join(''),{arrow:icons.down}):empty('등록된 Goal이 없습니다.',p.current?'goal-add':'');
  return `<h2 data-user>${esc(p.name)}</h2><div class="row detail-state">${badge(d.engine.restarting?'재시작 중':d.engine.state)}<span class="chip">${progress(total,done)}</span></div><nav class="panel-tabs"><button data-project-tab="goals" class="${tab==='goals'?'active':''}">목표</button><button data-project-tab="overview" class="${tab==='overview'?'active':''}">개요</button></nav>`+(tab==='goals'?goals:`<dl class="overview-values"><dt>경로</dt><dd class="mono">${esc(p.path)}</dd><dt>병합 브랜치</dt><dd class="mono">${esc(p.branch||'—')}</dd><dt>설정 파일</dt><dd class="mono">${esc(p.path)}/.theora/config/theora.json</dd></dl>`);
 }
 export function goalIssueCard(g) {
@@ -647,16 +648,22 @@ export function usageSummary(totals) {
 export function usage(data,goals=[],by='goal') {
  const model='responses' in data.total;
  const jev=by==='goal' && 'jev' in data.total;
- const cols=[['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수']];
+ const cols=[[by,by==='goal'?'Goal':by==='stage'?'역할':'모델'],['uncached','uncached 입력'],['input','전체 입력 (캐시 포함)'],['output','출력'],[model?'responses':'runs',model?'응답 수':'run 수'],...(model?[]:[['failed','실패']]),...(jev?[['jev','Jev (추정)']]:[])];
+ const def={name:'usage',label:'사용량',class:'usage-table',dom:true,memory:'page',cols:cols.map(([key])=>key),room:by,saved:cols.slice(1).map(([key])=>key),sorts:Object.fromEntries(cols.map(([key])=>[key,'asc'])),
+  columns:Object.fromEntries(cols.map(([key,label])=>[key,{label,min:key===by?160:64,width:key===by?160:64}]))};
  const max=Math.max(1,...data.rows.map(r=>r.uncached));
  const label=r=>by==='goal'?goalLabel(goals.find(g=>g.id===r.id)||{id:r.id,title:r.id},true):by==='stage'?stageName(r.id):r.id;
- return data.rows.length?`<table class="usage-table"><thead><tr><th>${by==='goal'?'Goal':by==='stage'?'역할':'모델'}</th>${cols.map(([,label])=>`<th>${label}</th>`).join('')}${model?'':'<th>실패</th>'}${jev?'<th>Jev (추정)</th>':''}</tr></thead><tbody>${data.rows.map(r=>`<tr><td>${clipped(label(r),'',by!=='stage')}</td><td>${r.uncached.toLocaleString()}<progress value="${r.uncached}" max="${max}"></progress></td><td>${r.input.toLocaleString()}</td><td>${r.output.toLocaleString()}</td><td>${model?r.responses:r.runs}</td>${model?'':`<td>${r.failed}</td>`}${jev?`<td>${esc(r.jev)}</td>`:''}</tr>`).join('')}</tbody></table>`:empty('사용량이 없습니다.');
+ const rows=data.rows.map(r=>`<tr><td data-col="${by}">${clipped(label(r),'',by!=='stage')}</td>${cols.slice(1).map(([key])=>{
+  const value=r[key], text=['uncached','input','output'].includes(key)?value.toLocaleString():esc(value);
+  return numericCell(key,key==='jev'?String(value).replace(/^\$/,''):value,text+(key==='uncached'?`<progress value="${value}" max="${max}"></progress>`:''));
+ }).join('')}</tr>`).join('');
+ return data.rows.length?tableFrame(def,'',rows,{arrow:icons.down}):empty('사용량이 없습니다.');
 }
 // judgeUsage is the Jev (TypeSafe) table, apart from provider rows. No balance API exists.
 export function judgeUsage(j) {
  if(!j)return '';
- const rows=[['today','오늘 (UTC)'],['month','이번 달 (UTC)'],['all','전체']].map(([k,label])=>`<tr><td>${label}</td><td>${j[k].requests.toLocaleString()}</td><td>${j[k].input.toLocaleString()}</td><td>${j[k].output.toLocaleString()}</td><td>${esc(j[k].cost)}</td></tr>`).join('');
- return `<section class="judge-usage" id="judge-usage"><h3>${esc(j.name)}</h3><table class="usage-table"><thead><tr><th>기간</th><th>요청</th><th>입력</th><th>출력</th><th>비용 (추정)</th></tr></thead><tbody>${rows}</tbody></table><small>${j.cap?`월 상한 ${esc(j.cap)} · ${j.percent}% · `:''}${esc(j.status)} · 잔액은 <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>에서 확인</small></section>`;
+ const rows=[['today','오늘 (UTC)'],['month','이번 달 (UTC)'],['all','전체']].map(([k,label])=>`<tr><td data-col="period">${label}</td>${['requests','input','output'].map(key=>numericCell(key,j[k][key],j[k][key].toLocaleString())).join('')}${numericCell('cost',String(j[k].cost).replace(/^\$/,''),esc(j[k].cost))}</tr>`).join('');
+ return `<section class="judge-usage" id="judge-usage"><h3>${esc(j.name)}</h3>${tableFrame('jev-usage','',rows,{arrow:icons.down})}<small>${j.cap?`월 상한 ${esc(j.cap)} · ${j.percent}% · `:''}${esc(j.status)} · 잔액은 <a href="${esc(j.url)}" target="_blank" rel="noopener noreferrer">TypeSafe 콘솔</a>에서 확인</small></section>`;
 }
 // judgeLine is the sidebar Jev line: this month's estimate, cap, status and console link.
 export function judgeLine(j) {
