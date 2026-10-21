@@ -110,12 +110,21 @@ func (p *fileProvider) nextModel(req codex.Request, attempted map[string]bool, b
 		blocked.changed = blocked.changed || seen.changed
 		if file != nil {
 			req.Provider, req.Model, req.Effort, req.ServiceTier = target.Provider, target.Model, target.Effort, target.ServiceTier
-			req.Fallback = nil
+			req.CacheTTL, req.Fallback = "", nil
+			if target.Provider == "claude" {
+				p.mu.Lock()
+				req.CacheTTL = p.ttl
+				p.mu.Unlock()
+			}
 			return req, file, key
 		}
 	}
 	return req, nil, ""
 }
+
+// setCacheTTL applies the configuration value to the next Claude request, even
+// in an already open run (§11.6).
+func (p *fileProvider) setCacheTTL(ttl string) { p.mu.Lock(); p.ttl = ttl; p.mu.Unlock() }
 
 func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file *providerFile, key string, from codex.TargetAccount, state accountState) (codex.Response, error) {
 	client, err := p.loadClient(req.Provider, file)
@@ -140,6 +149,7 @@ func (p *fileProvider) sendAccount(ctx context.Context, req codex.Request, file 
 	result, err := client.Complete(ctx, req)
 	if err == nil {
 		result.Provider, result.Model, result.Account = req.Provider, req.Model, key
+		result.CacheTTL = req.CacheTTL
 	}
 	return result, err
 }

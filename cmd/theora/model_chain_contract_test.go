@@ -62,6 +62,82 @@ func chainRequest() codex.Request {
 	return req
 }
 
+// The configuration's Claude cache time reaches the request boundaries and the
+// response, and a reload changes the next request of the same open run (§8.2).
+func caseFileProviderCacheTTL(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ name, provider, initial, reload string }{
+		{"claude 5m", "claude", "5m", "1h"},
+		{"claude 1h", "claude", "1h", "5m"},
+		{"codex", "codex", "5m", "1h"},
+		{"xai", "xai", "1h", "5m"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var bodies []map[string]any
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				var body map[string]any
+				if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+					t.Error(err)
+				}
+				bodies = append(bodies, body)
+			}))
+			defer srv.Close()
+			p := newAccountProvider(t, tc.provider, srv.URL)
+			applied := func(ttl string) string {
+				if tc.provider != "claude" {
+					return "" // other providers decide their own cache time
+				}
+				return ttl
+			}
+			for _, ttl := range []string{tc.initial, tc.reload} {
+				p.setCacheTTL(ttl)
+				resp, err := p.Complete(context.Background(), cacheTTLRequest(tc.provider))
+				if err != nil || resp.Status != "completed" || resp.CacheTTL != applied(ttl) {
+					t.Fatalf("claude_ttl %q: %+v, %v", ttl, resp, err)
+				}
+			}
+			// The three boundaries repeat the applied time; other providers keep none.
+			want := []string{}
+			for _, ttl := range []string{tc.initial, tc.reload} {
+				for i := 0; i < 3 && applied(ttl) != ""; i++ {
+					want = append(want, applied(ttl))
+				}
+			}
+			if got := append(cacheTTLs(bodies[0]), cacheTTLs(bodies[1])...); strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Fatalf("boundaries %v; want %v", got, want)
+			}
+		})
+	}
+}
+
+func cacheTTLRequest(provider string) codex.Request {
+	req := switchRequest()
+	req.Provider, req.Model, req.Instructions = provider, "fake-model", "rules"
+	req.Items = []codex.Item{
+		{Kind: "message", Role: "user", Text: "same-question"},
+		{Kind: "function_call", CallID: "c", Name: "read_file", Arguments: `{}`},
+		{Kind: "function_call_output", CallID: "c", Output: "contents"},
+	}
+	return req
+}
+
+// cacheTTLs lists every cache time the encoded body asks the provider to use.
+func cacheTTLs(body map[string]any) []string {
+	var values []string
+	blocks, _ := body["system"].([]any)
+	messages, _ := body["messages"].([]any)
+	for _, msg := range messages {
+		content, _ := msg.(map[string]any)["content"].([]any)
+		blocks = append(blocks, content...)
+	}
+	for _, block := range blocks {
+		if control, ok := block.(map[string]any)["cache_control"].(map[string]any); ok {
+			values = append(values, fmt.Sprint(control["ttl"]))
+		}
+	}
+	return values
+}
+
 func newChainProvider(t *testing.T, endpoint string) *fileProvider {
 	p := newAccountProvider(t, "codex", endpoint)
 	for _, key := range []string{"codex", "codex-2"} {

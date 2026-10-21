@@ -20,6 +20,7 @@ func TestConfigParsing(t *testing.T) {
 		{"ConfigMissingKeysAndInvalidValues", checkConfigMissingKeysAndInvalidValues},
 		{"ParseGate", checkParseGate},
 		{"UnknownKeys", checkConfigUnknownKeys},
+		{"CacheDefault", checkConfigCacheDefault},
 	} {
 		t.Run(tc.name, tc.run)
 	}
@@ -97,6 +98,8 @@ func TestConfigWrites(t *testing.T) {
 		{"SaveRoleInvalidLeavesFile", checkSaveRoleInvalidLeavesFile},
 		{"SaveLimitsKeepsOtherKeys", checkSaveLimitsKeepsOtherKeys},
 		{"SaveLimitsDropsUnknownKeys", checkSaveLimitsDropsUnknownKeys},
+		{"SaveCacheKeepsOtherKeys", checkSaveCacheKeepsOtherKeys},
+		{"SaveCacheRejectsInvalid", checkSaveCacheRejectsInvalid},
 		{"SaveRetro", checkSaveRetro},
 		{"ShownModelsConfig", checkShownModelsConfig},
 		{"AssistantSave", checkAssistantSave},
@@ -351,6 +354,7 @@ func checkConfigMissingKeysAndInvalidValues(t *testing.T) {
 		`{"limits":{"max_parallel_tasks":0}}`, `{"limits":{"max_attempts":-1}}`,
 		`{"limits":{"max_fix_rounds":0}}`, `{"limits":{"max_total_tokens":0}}`,
 		`{"limits":{"no_progress_window":0}}`,
+		`{"cache":{"claude_ttl":"2h"}}`, `{"cache":{"claude_ttl":""}}`, `{"cache":{"claude_ttl":5}}`, `{"cache":{"claude_ttl":null}}`,
 		`{"tools":{"run_timeout":"-1s"}}`, `{"limits":{"max_run_duration":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"0s"}}`, `{"limits":{"provider_backoff_max":"0s"}}`,
 		`{"limits":{"provider_backoff_initial":"31m"}}`,
@@ -495,6 +499,92 @@ func checkLimitsRaw(t *testing.T, original, data []byte) {
 	for _, key := range []string{"max_attempts", "max_run_duration"} {
 		if string(a[key]) != string(b[key]) {
 			t.Fatalf("limits.%s changed", key)
+		}
+	}
+}
+
+func checkSaveCacheKeepsOtherKeys(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "theora.json")
+	original := []byte(`{
+ "roles": { "implementer": {"model":"custom"} },
+ "limits": { "max_parallel_tasks":2 },
+ "tools": { "run_allow": [["go", "test"]] }
+}`)
+	if err := os.WriteFile(path, original, 0600); err != nil {
+		t.Fatal(err)
+	}
+	old := filepath.Join(filepath.Dir(path), "old.json")
+	if err := os.Link(path, old); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveCache(path, "5m"); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, after := rawFields(t, original), rawFields(t, data)
+	for _, key := range []string{"roles", "limits", "tools"} {
+		if string(before[key]) != string(after[key]) {
+			t.Fatalf("%s raw content changed: %s", key, data)
+		}
+	}
+	cfg, err := Load(path)
+	if err != nil || cfg.Cache.ClaudeTTL != "5m" {
+		t.Fatal(cfg.Cache, err)
+	}
+	prior, err := os.ReadFile(old)
+	if err != nil || string(prior) != string(original) {
+		t.Fatalf("non-atomic replacement: %s %v", prior, err)
+	}
+	// A second save replaces only the chosen value and rebuilds no other key.
+	if err := SaveCache(path, "1h"); err != nil {
+		t.Fatal(err)
+	}
+	if cfg, err = Load(path); err != nil || cfg.Cache.ClaudeTTL != "1h" {
+		t.Fatal(cfg.Cache, err)
+	}
+}
+
+func rawFields(t *testing.T, data []byte) map[string]json.RawMessage {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		t.Fatal(err)
+	}
+	return fields
+}
+
+func checkSaveCacheRejectsInvalid(t *testing.T) {
+	t.Parallel()
+	original := []byte(`{"roles":{"implementer":{"model":"custom"}}}`)
+	for _, ttl := range []string{"", "2h", "5min", "1H"} {
+		path := filepath.Join(t.TempDir(), "theora.json")
+		if err := os.WriteFile(path, original, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := SaveCache(path, ttl); err == nil {
+			t.Fatalf("accepted claude_ttl %q", ttl)
+		}
+		if data, err := os.ReadFile(path); err != nil || string(data) != string(original) {
+			t.Fatalf("rejected %q changed the file: %s %v", ttl, data, err)
+		}
+	}
+}
+
+func checkConfigCacheDefault(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "theora.json")
+	for _, data := range []string{`{}`, `{"cache":{}}`} {
+		cfg, err := Parse(path, []byte(data))
+		if err != nil || cfg.Cache.ClaudeTTL != "1h" {
+			t.Fatalf("%s: cache=%+v err=%v", data, cfg.Cache, err)
+		}
+	}
+	for _, ttl := range []string{"5m", "1h"} {
+		cfg, err := Parse(path, []byte(`{"cache":{"claude_ttl":"`+ttl+`"}}`))
+		if err != nil || cfg.Cache.ClaudeTTL != ttl {
+			t.Fatalf("%s: cache=%+v err=%v", ttl, cfg.Cache, err)
 		}
 	}
 }

@@ -6,6 +6,7 @@
   "roles": {"implementer": [{"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}], "reviewer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "maestro": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}, "briefer": {"provider": "codex", "model": "gpt-6.1-sol", "effort": "high"}},
   "models": {"shown": []},
   "retro": {"every": "1d", "at": "09:00"},
+  "cache": {"claude_ttl": "1h"},
   "limits": {"shared_paths": ["docs/"],
              "max_parallel_tasks": 2, "max_attempts": 3, "max_fix_rounds": 2,
              "max_total_tokens": 1000000, "max_run_duration": "2h",
@@ -41,9 +42,11 @@ gate는 프로젝트에 커밋된 `theora.gate.json`에서 읽는다([§6](06-ga
 
 역할 창은 남은 항목 값의 최솟값이며 compaction·이어가기 판정에 사용한다([§7](07-agent.md)). 창을 모르는 항목은 실행 사슬에서 빠지고 역할의 모든 항목이 그럴 때만 실행이 실패한다. 남은 첫 항목이 주 모델, 나머지가 대체 순서다. 비교 arm은 항목을 빼지 않고 창을 모르는 항목이 있으면 거부한다. 콘솔 역할 저장은 같은 창 해석을 먼저 검사해 미확인이면 400과 role·index·model 안내를 주며 파일을 쓰지 않는다. provider별 카탈로그와 표시 metadata는 §8.3이 소유한다.
 
-### 11.3 limits·tools·표시·회고
+### 11.3 limits·tools·캐시·표시·회고
 
 limits의 max_parallel_tasks·max_attempts·max_fix_rounds·max_total_tokens·no_progress_window는 양수, max_run_duration·provider_backoff_initial/max와 tools.run_timeout도 양수 duration이다. backoff_max는 initial 이상이어야 한다. `limits.max_parallel_tasks` 로드는 양수면 통과하지만 콘솔 `SaveLimits`는 1–16 정수만 받아 그 키만 바꾼다. 같은 설정 쓰기 잠금 안에서 임시 파일 검증 후 rename하며 다른 아는 필드를 보존한다.
+
+최상위 선택 `cache.claude_ttl`은 Claude 프롬프트 캐시 유지 시간이며 `5m`·`1h`만 받고 키·객체가 없으면 `1h`, 그 밖의 값·null은 로드 오류다. 다른 provider는 provider가 정하므로 이 키를 쓰지 않는다. `SaveCache(path, ttl)`는 `SaveLimits`와 같은 쓰기 잠금·임시 파일 검증·rename으로 `cache.claude_ttl`만 바꾸고 다른 키 원문을 보존하며 잘못된 값은 파일을 바꾸지 않고 거부한다. 요청 적용은 §8.2·§11.6을 따른다.
 
 `limits.shared_paths`는 병렬 판정에서 제외하는 상대 경로 접두 목록(기본 docs/, 최대 50개)이다. 절대 경로·상위 이동은 거부하며 빈 배열은 공유 접두 없음이다. 변경은 다음 admission에 적용한다. `theora.budget.json`은 Task 범위와 관계없이 엔진만 바꾸며 이 목록에 넣어 사용자 설정으로 권한을 얻는 파일이 아니다. 병렬 판정은 [§4](04-execution.md), 예산은 [§3](03-budgets.md)을 따른다.
 
@@ -97,7 +100,7 @@ SaveRole·SaveShownModels·SaveRetro는 같은 프로세스 mutex와 같은 디�
 
 콘솔은 `{role,before,entries}`로 역할 하나를 SaveRole에 저장한다. 창 검사도 대상 역할만 본다. SaveRole은 길이 1을 object, 2 이상을 배열로 쓴다. 키가 없던 상속 역할이 부모와 같은 목록이면 생략하고 선택 역할은 비면 삭제, 비지 않으면 항상 쓴다. object의 선택값은 부모 첫 항목과 비교해 상속을 끊어야 할 때 tier `default`를 명시한다. 저장 비교에서 빈 tier와 default는 같은 끔이다. 배열은 상속 없이 받은 항목을 쓰고 빈 tier는 생략한다.
 
-일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
+일반 설정은 실행 중 다시 읽는다. roles·limits(tools.run_timeout 포함)·tools.run_allow·retro는 다음 run부터 쓰고 열린 run은 시작 snapshot을 유지한다. project·judge 변경은 WARN `settings change needs restart`와 재시작이 필요하며 models.shown·capabilities는 콘솔의 다음 읽기·입력 검증에 적용한다. shared_paths는 다음 admission, assistant는 다음 턴이다. `cache.claude_ttl`은 run snapshot이 아니라 provider가 들고 있는 값이라 열린 run도 다음 Claude 요청부터 새 값을 쓴다(다른 provider 요청은 TTL이 없다). 감지·wake·오류 처리의 정본은 [§15](15-engine.md)이다.
 
 일반 설정과 다른 수명·비밀을 가진 파일은 분리한다.
 

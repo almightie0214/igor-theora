@@ -227,6 +227,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		return engine.Deps{}, err
 	}
 	provider := newProvider()
+	provider.setCacheTTL(cfg.Cache.ClaudeTTL)
 	provider.useStore(ctx, s)
 	if err := checkRoleClients(ctx, cfg.Roles, provider); err != nil {
 		return engine.Deps{}, err
@@ -245,7 +246,7 @@ func assembleRunDeps(ctx context.Context, cfg config.Config, logger *slog.Logger
 		Store: s, Git: engine.RepoGit{Repo: repo}, Provider: provider, Clock: clock{}, Logger: logger,
 		Limits: engineLimits(cfg), RunAllow: cfg.Tools.RunAllow,
 		Roles: roles, Retro: cfg.Retro, ParentState: state["parent"],
-		Reload:      newSettingsReader(cfg, logger, provider.client).reload,
+		Reload:      newSettingsReader(cfg, logger, provider.client).withCacheTTL(provider.setCacheTTL).reload,
 		ProjectPath: cfg.Project.Path, Branch: cfg.Project.Branch, RoleContractsDir: cfg.Project.RoleContracts, HarnessContract: cfg.Project.HarnessContract,
 	}
 	attachGoalRegistration(&deps, &goalIssues{host: hosting, wait: clock{}.Wait})
@@ -395,6 +396,7 @@ type fileProvider struct {
 	wake      string
 	now       func() time.Time
 	latest    func(context.Context, string) (string, error)
+	ttl       string // Claude cache time from the configuration (§11.3)
 	// Usage judgment (§8.5): the quota table's memory copy, credits.json,
 	// the current skip decisions per (account, model), and last query times.
 	quotas   map[string]codex.Quota
@@ -420,7 +422,7 @@ func newFileProviderAt(project string, logger *slog.Logger, now func() time.Time
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), project: project, logger: logger, now: now,
+	p := &fileProvider{files: make(map[string]*providerFile), dir: filepath.Join(project, ".theora", "config"), project: project, logger: logger, now: now, ttl: "1h",
 		statePath: filepath.Join(project, ".theora", "data", "accounts.state"),
 		latest:    func(ctx context.Context, name string) (string, error) { return codex.LatestCLIVersion(ctx, name) },
 		quotas:    make(map[string]codex.Quota), skipping: make(map[string]codex.QuotaWindow), queried: make(map[string]time.Time)}
