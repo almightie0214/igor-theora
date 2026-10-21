@@ -778,7 +778,7 @@ export function shownModelsCard(models,shown,roles,windowEdits={},effortEdits={}
    if(checked)picked++;
    return modelRow(ability,m,{roles,used,checked,isNew:newModels.has(ability.key)});
   }).join('');
-  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="6"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><small class="menu-note" title="${esc(status?.error||'')}">${note}</small><span class="count">${picked} / ${items.length}</span></td></tr>${rows}</tbody>`;
+  return `<tbody data-provider="${provider}"><tr class="provider-group group"><td colspan="6"><div class="group-head"><i class="dot provider-${provider}"></i><strong>${providerName(provider)}</strong><small class="menu-note" title="${esc(status?.error||'')}">${note}</small><span class="count">${picked} / ${items.length}</span></div></td></tr>${rows}</tbody>`;
  }).join('');
  const table=tableFrame('models','','',{arrow:icons.down}).replace('<tbody></tbody>',groups);
  return `<section class="settings-section models-card" id="models-card"><div class="row"><h2>사용 모델</h2><small class="save-status" data-save="models" role="status"></small></div><p>역할에서 선택할 모델을 고릅니다. 이미 사용 중인 모델은 목록에 남습니다. provider가 주지 않은 창·강도는 칸을 눌러 적거나 잽니다.</p><div class="row models-tools"><input type="search" class="models-search" data-models-search aria-label="모델 찾기" placeholder="모델 찾기" value="${esc(filtered)}"><button type="button" class="small-label" data-models-used aria-pressed="${usedOnly}">쓰는 모델만</button>${actionButton(busy?'갱신 중…':'새 모델 갱신','models-refresh',busy?'disabled':'')}</div>${table}<p class="menu-empty" data-models-empty hidden>일치하는 모델 없음</p><p class="model-error"></p></section>`;

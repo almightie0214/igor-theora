@@ -1266,8 +1266,8 @@ function paintSettings(data) {
  for(const [kind,draft] of state.saveDrafts)if(kind.startsWith('role:'))roles[draft.role]=draft.entries;
  const tab=route.split('/')[2]||'accounts';
  if(tab==='theme'&&$('theme-editor'))return;
- // A full redraw replaces the table the panel sits over, so the panel goes with it.
- closeModelPanel();
+ // A full redraw replaces the table the panel sits over, so the panel goes with it: nothing to return to.
+ closeModelPanel(false);
  $('content').innerHTML=V.settings({...data,roles,windowEdits:Object.fromEntries(state.windowEdits),effortEdits:Object.fromEntries(state.effortEdits),modelsSearch:state.modelsSearch,modelsUsedOnly:state.modelsUsedOnly,newModels:state.newModels,modelsBusy:state.modelsBusy,cacheDays:state.cacheDays,cacheReport:state.cacheReport},tab);
  if(tab==='theme'){const theme=currentTheme(savedTheme),body=document.querySelector('.settings-body');body.innerHTML=Th.settingsTheme(theme);themePaint=Th.bind(body,theme,selectTheme,(message,kind='success')=>toast(message,kind));return;}
  accountQuotas();
@@ -1412,18 +1412,21 @@ function paintModelPanel() {
  const next=mark?edit.root.querySelector(mark):null;
  if(next && !next.disabled){next.focus({preventScroll:true});if(caret&&next.setSelectionRange)next.setSelectionRange(caret[0],caret[1]);}
 }
-function closeModelPanel() {
+function closeModelPanel(focus=true) {
  const edit=state.editPanel;
  if(!edit)return;
  state.editPanel=null;
  edit.request?.abort();
  if(edit.root.matches?.(':popover-open'))edit.root.hidePopover();
  edit.root.remove();
- if(edit.opener?.isConnected)edit.opener.focus({preventScroll:true});
+ if(!focus)return;
+ // An autosave repaint replaces the cell that opened the panel, so the same key and part are looked up again.
+ const opener=edit.opener?.isConnected?edit.opener:document.querySelector(`[data-model-edit="${CSS.escape(edit.key)}"][data-edit-part="${edit.part}"]`);
+ (opener||document.querySelector(`[data-shown="${CSS.escape(edit.key)}"]`))?.focus({preventScroll:true});
 }
 function openModelPanel(button) {
- const key=button.dataset.modelEdit, same=state.editPanel?.key===key;
- closeModelPanel();
+ const key=button.dataset.modelEdit, part=button.dataset.editPart, same=state.editPanel?.key===key && state.editPanel?.part===part;
+ closeModelPanel(false);
  if(same)return;
  const parts=modelParts(key);
  if(!parts.windowPart && !parts.effortPart)return;
@@ -1433,7 +1436,7 @@ function openModelPanel(button) {
  const rect=button.getBoundingClientRect(), width=window.innerWidth||1024, height=window.innerHeight||768;
  root.style.left=Math.max(8,Math.min(rect.left,width-328))+'px';
  root.style.top=Math.min(rect.bottom+4,Math.max(8,height-320))+'px';
- state.editPanel={root,key,opener:button,busy:false,errors:[]};
+ state.editPanel={root,key,part,opener:button,busy:false,errors:[]};
  root.showPopover();
  root.querySelector('[data-window],[data-effort]')?.focus({preventScroll:true});
 }
@@ -1449,11 +1452,11 @@ async function measureModel() {
   if(state.editPanel!==edit)return;
   if(result.status!==200)throw new Error(result.error||result.message||String(result.status));
   let filled=false;
-  if(parts.windowPart && typeof result.context_tokens==='number'){state.windowEdits.set(edit.key,result.context_tokens);filled=true;}
-  if(parts.effortPart && Array.isArray(result.reasoning_efforts)){state.effortEdits.set(edit.key,[...result.reasoning_efforts]);filled=true;}
-  const errors=[result.window_error,result.efforts_error].filter(Boolean);
-  edit.errors=errors;
-  // Only a value the server actually returned becomes an edit; a failed part stays a person's to type.
+  // The server reports a failed part as a zero window or an empty list beside its own error, so only a
+  // part without an error becomes an edit; a failed one stays a person's to type.
+  if(parts.windowPart && !result.window_error && typeof result.context_tokens==='number' && result.context_tokens>0){state.windowEdits.set(edit.key,result.context_tokens);filled=true;}
+  if(parts.effortPart && !result.efforts_error && Array.isArray(result.reasoning_efforts)){state.effortEdits.set(edit.key,[...result.reasoning_efforts]);filled=true;}
+  edit.errors=[result.window_error,result.efforts_error].filter(Boolean);
   if(filled)autosave('models');
  } catch(error) {
   if(!error.cancelled && state.editPanel===edit)edit.errors=[error.message];
@@ -2254,8 +2257,8 @@ function settingsPayload(kind) {
   // A provided value wins, then the typed one, then the saved one; the table value is display only (§18.9).
   const providerTokens=given?Number(live?.provider_tokens||0):0, meta=given?live:stored;
   const window=providerTokens>0?providerTokens:windowEdit!==undefined?windowEdit:Number(stored?.context_tokens||0);
-  // A successful lookup drops old metadata it no longer sent; only a typed list can stand in then (§8.3).
-  const efforts=Array.isArray(live?.reasoning_efforts) && given ? live.reasoning_efforts : effortEdit!==undefined ? effortEdit : given ? null : Array.isArray(stored?.reasoning_efforts) ? stored.reasoning_efforts : null;
+  // The provider's list wins, then the typed one, then the saved one; the table value is display only (§18.9).
+  const efforts=given && Array.isArray(live?.reasoning_efforts) ? live.reasoning_efforts : effortEdit!==undefined ? effortEdit : Array.isArray(stored?.reasoning_efforts) ? stored.reasoning_efforts : null;
   capabilities[key]={context_tokens:window,reasoning_efforts:efforts,service_tiers:meta?.service_tiers??null};
  };
  for(const key of shown)addModel(key);

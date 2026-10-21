@@ -644,9 +644,13 @@ tr[data-project]:hover{background:var(--bg-hover)}
 .model-table td[data-col=window],.model-table td[data-col=efforts],.model-table td[data-col=roles]{white-space:normal;overflow-wrap:anywhere}
 /* A cell the provider left to a person is a button: its value stays the row's text, the pencil opens the panel. */
 .model-table .cell-edit{display:inline-flex;align-items:center;gap:4px;padding:0;border:0;background:transparent;color:var(--accent-text)}
-.model-table .provider-group>td{display:flex;align-items:center;gap:8px;padding:0 12px}
-.model-table .provider-group .menu-note{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
-.model-table .provider-group .count{color:var(--text-sub);font-weight:400;margin-left:auto;flex:none}
+/* The group head keeps its spanning cell a table-cell and lays its parts out inside (§5.2): the note
+   sits next to the count on the right and clips first. */
+.model-table .provider-group>td{padding:0 12px}
+.model-table .provider-group .group-head{display:flex;align-items:center;gap:8px}
+.model-table .provider-group .dot{margin-right:0}
+.model-table .provider-group .menu-note{min-width:0;margin-left:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.model-table .provider-group .count{color:var(--text-sub);font-weight:400;flex:none;margin-left:0}
 .model-panel{position:fixed;inset:auto;margin:0;width:320px;max-width:calc(100vw - 16px);max-height:calc(100vh - 16px);overflow:auto;padding:var(--sp-3);border:0;border-radius:var(--r-lg);background:var(--bg);color:var(--text);box-shadow:var(--shadow-pop)}
 .model-panel:popover-open{display:flex;flex-direction:column;gap:8px}
 .model-panel .model-edit-title{margin:0;display:flex;align-items:baseline;gap:8px;min-width:0}

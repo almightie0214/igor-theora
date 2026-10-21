@@ -18,6 +18,10 @@ for(const selector of ['.role-entry','.settings-section','.provider-table .accou
 for(const selector of ['.settings-section','.provider-table .account-actions'])assert.match(cssRule(selector),/padding(?:-top)?:24px/);
 assert.match(cssRule('.role-heading'),/display:flex;align-items:center/);
 assert.match(cssRule('.save-status svg[data-icon=spinner]'),/animation:log-spin/);
+// A spanning group cell must stay a table cell; its parts are laid out in the wrapper inside it (§5.2).
+assert.doesNotMatch(cssRule('.model-table .provider-group>td'),/display:/,'the group cell stopped being a table cell');
+assert.match(cssRule('.model-table .provider-group .group-head'),/display:flex;align-items:center/);
+assert.match(cssRule('.model-table .provider-group .menu-note'),/margin-left:auto/,'the note did not sit next to the count');
 const proto=Object.getPrototypeOf(document.createElement('div'));
 Object.defineProperties(proto,{
  parentElement:{get(){return this.parent;}},tagName:{get(){return this.tag.toUpperCase();}},
@@ -683,7 +687,7 @@ assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabi
 run("state.settings.models.status.claude.ok=true;state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=true");
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),savedCaps,'item failure alone must retain saved metadata');
 run("state.settings.models.claude.find(m=>m.id==='retained').capability_lookup_failed=false");
-assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:234567,reasoning_efforts:null,service_tiers:null},'a successful response without a window keeps the saved window and drops old metadata');
+assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["claude:retained"])')),{context_tokens:234567,reasoning_efforts:['high','max'],service_tiers:null},'a successful response without a window keeps the saved window and its strengths, and drops old tier metadata');
 run('state.settings.models.status.claude.ok=false;state.settings.models.status.codex.ok=false');
 assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:extra"])')),sent().at(-1).body.capabilities['codex:extra'],'a later failure must retain the most recently saved metadata');
 run('state.settings.models.status.codex.ok=true');
@@ -721,6 +725,12 @@ box.innerHTML=V.shownModelsCard({},[],{});assert.match(box.textContent,/목록 �
  assert.deepEqual(groupLabels(),['Codex','Claude','xAI','Coral'],'an empty search hides no group, so a provider still loading shows its note');
  assert.match(groupNote('claude'),/목록을 받지 못함 · 설정값만/,'a failed lookup says so beside the provider name');
  assert.match(card().querySelector('tbody[data-provider="codex"] .count').textContent,/\d+ \/ \d+/,'the group head counts its picks');
+ // The head keeps one spanning cell and lays its name, note and count out inside it (§5.2).
+ {
+  const head=card().querySelector('tbody[data-provider="claude"] tr.provider-group td'), parts=[...head.querySelector('.group-head').children].map(node=>node.tagName.toLowerCase());
+  assert.equal(head.getAttribute('colspan'),'6','the group head lost its spanning cell');
+  assert.deepEqual(parts,['i','strong','small','span'],'the group head laid its parts out on the cell');
+ }
  assert.ok(shownKeys().includes('codex:tabled'),'turning 쓰는 모델만 off shows the whole provider list');
  await typeIn('NEW');
  assert.deepEqual(shownKeys(),['codex:new-id'],'the search ignores letter case and keeps partial matches only');
@@ -787,11 +797,25 @@ const levelBox=level=>panel().querySelector(`[data-effort][data-level="${level}"
 assert.equal(levelBox('high').checked,false);
 for(const level of ['high','low'])levelBox(level).checked=true;dispatch('change',{target:levelBox('low')});await save();
 assert.deepEqual(sent().at(-1).body.capabilities['codex:unknown'].reasoning_efforts,['low','high'],'the chosen strengths were not saved in their fixed order');
+// A saved strength list outlives later unrelated models saves even though this lookup never gives one.
+const otherBox=mBox('codex:extra');otherBox.checked=true;dispatch('change',{target:otherBox});await save();
+assert.deepEqual(sent().at(-1).body.capabilities['codex:unknown'].reasoning_efforts,['low','high'],'an unrelated models save erased the saved strengths');
+closePanel();await openPanel('codex:unknown','efforts');
+assert.deepEqual(['low','medium','high','xhigh','max'].filter(level=>levelBox(level).checked),['low','high'],'the saved strengths left the boxes');
 // 지우기 empties the stored strengths and the window this panel edits.
 panel().querySelector('[data-action="models-clear"]').click();await save();
 assert.deepEqual(sent().at(-1).body.capabilities['codex:unknown'].reasoning_efforts,[],'지우기 kept the stored strengths');
 assert.equal(levelBox('low').checked,false,'지우기 left a level checked');
 closePanel();
+// An autosave repaint replaces the cell that opened the panel; Esc still returns to the same cell (§5.10).
+await openPanel('codex:unknown');
+windowField('codex:unknown').focus();
+await typeWindow('codex:unknown','800');
+assert.notEqual(mRow('codex:unknown'),null,'the repaint dropped the row');
+dispatch('keydown',{target:windowField('codex:unknown')||panel(),key:'Escape'});await flush();
+assert.equal(panel(),null,'Escape kept the panel open');
+assert.equal(document.activeElement,mRow('codex:unknown').querySelector('[data-model-edit="codex:unknown"][data-edit-part="window"]'),'closing the panel after a repaint lost its cell');
+run('state.windowEdits.delete("codex:unknown")');closePanel();
 // (b) A table window is only a placeholder: leaving the field blank saves zero.
 await openPanel('codex:tabled');
 const tabled=windowField('codex:tabled');assert.ok(tabled);assert.equal(tabled.value,'');assert.equal(tabled.getAttribute('placeholder'),'1000000');
@@ -903,12 +927,21 @@ closePanel();
  assert.equal(saved.body.capabilities['codex:unknown'].context_tokens,4096,'the measured window was not saved like a typed one');
  assert.deepEqual(saved.body.capabilities['codex:unknown'].reasoning_efforts,['low','high'],'the measured strengths were not saved like a typed one');
  assert.equal(run('state.windowEdits.size+state.effortEdits.size'),0,'a saved measurement stayed pending');
- // A failed part is shown in the panel and the input becomes editable again.
- run(`measure.reply({window_error:'창 실패',efforts_error:'강도 실패'});measure.hold(false)`);
+ // A failed part is shown in the panel and the input becomes editable again. The server answers a failed
+ // part with a zero window beside its own error, so only the part with no error may become an edit.
+ run(`measure.reply({context_tokens:0,window_error:'창 실패',reasoning_efforts:['low','high'],efforts_error:''});measure.hold(false)`);
  panel().querySelector('[data-action="models-measure"]').click();await flush();
  const errors=[...panel().querySelectorAll('.model-error')].map(node=>node.textContent);
- assert.deepEqual(errors,['측정 실패 (창 실패)','측정 실패 (강도 실패)'],'measured errors did not show in the panel');
+ assert.deepEqual(errors,['측정 실패 (창 실패)'],'measured errors did not show in the panel');
  assert.equal(windowField('codex:unknown').hasAttribute('disabled'),false,'a failed measurement left the panel disabled');
+ // The failed window keeps the stored one and only the measured strengths are saved.
+ assert.equal(run('state.windowEdits.has("codex:unknown")'),false,'a failed window measurement became an edit');
+ assert.equal(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].context_tokens)')),4096,'a failed window measurement erased the stored window');
+ assert.deepEqual(JSON.parse(run('JSON.stringify(settingsPayload("models").capabilities["codex:unknown"].reasoning_efforts)')),['low','high'],'a measured strength list beside a failed window was not saved');
+ await save();
+ run(`measure.reply({window_error:'창 실패',efforts_error:'강도 실패'});measure.hold(false)`);
+ panel().querySelector('[data-action="models-measure"]').click();await flush();
+ assert.deepEqual([...panel().querySelectorAll('.model-error')].map(node=>node.textContent),['측정 실패 (창 실패)','측정 실패 (강도 실패)'],'measured errors did not show in the panel');
  // Closing the panel cancels a measurement that is still running.
  run('measure.hold(true)');
  panel().querySelector('[data-action="models-measure"]').click();await flush();
