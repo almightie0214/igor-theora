@@ -527,6 +527,7 @@ body[data-screen=settings] #content{padding:0}
 .provider-codex{background:var(--accent)}
 .provider-claude{background:var(--warn)}
 .provider-coral{background:var(--accent)}
+.provider-hive{background:var(--done)}
 .provider-xai{background:var(--text)}
 .dot.on{background:var(--done)}
 .provider-table{table-layout:fixed}

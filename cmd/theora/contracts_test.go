@@ -318,6 +318,7 @@ func TestNumberArguments(t *testing.T) {
 }
 
 func TestQuotaRefresh(t *testing.T) {
+	t.Run("HiveKeyQuotaSkipped", caseHiveKeyQuotaSkipped)
 	t.Run("CoralKeyQuota", caseCoralKeyQuota)
 	t.Run("QuotaPerAccount", caseQuotaPerAccount)
 	t.Run("QuotaSkipsAccountDeletedDuringRefresh", caseQuotaSkipsAccountDeletedDuringRefresh)

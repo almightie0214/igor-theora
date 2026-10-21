@@ -67,7 +67,7 @@ class Node {
  click(){document.dispatch('click',{target:this,button:0,preventDefault(){}});}
 }
 nodes.set('quota-card',new Node('quota-card'));nodes.set('snapshot-status',new Node('snapshot-status'));
-const apiRows=structuredClone(rows), apiSnapshot={providers:[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true}],engine:{state:'running'}};
+const apiRows=structuredClone(rows), apiSnapshot={providers:[{id:'codex',name:'Codex',login:true,key:false},{id:'claude',name:'Claude',login:true,key:true},{id:'xai',name:'xAI',login:true,key:false},{id:'coral',name:'Coral',login:false,key:true},{id:'hive',name:'Hive',login:false,key:true}],engine:{state:'running'}};
 const state={quotas:structuredClone(rows),quota:'codex',quotaHTML:null,quotaOpen:false,quotaPending:0,quotaTimer:null,quotaError:'',snapshot:structuredClone(apiSnapshot),serial:0,uiRestart:null};
 V.setProviderSource(()=>state.snapshot?.providers||[]);
 let posts=[], reads=[], nextPost=()=>Promise.resolve({}), notices=[], tick=Date.now();
@@ -163,7 +163,7 @@ badgeRows.forEach((a,i)=>Object.assign(a,{state:'exhausted',until:new Date(now+(
 const badge=V.roleEntryBadge(badgeRows,'codex',now);assert.ok(badge.includes(V.timeTag(badgeRows[0].until,now)));assert.ok(!badge.includes(V.timeTag(badgeRows[1].until,now)));
 for(const change of [{state:'active'},{until:new Date(now-1).toISOString()}]){const mixed=structuredClone(badgeRows);Object.assign(mixed[1],change);assert.equal(V.roleEntryBadge(mixed,'codex',now),'');}
 assert.equal(V.roleEntryBadge([],'codex',now),'');
-state.quotas=[{provider:'claude',connected:true,kind:'api_key'},{provider:'codex',connected:true,observed_at:'0001-01-01'}];state.quotaPending=tick;vm.runInContext('quotaProgress()',context);assert.equal(state.quotaPending,tick);
+state.quotas=[{provider:'claude',connected:true,kind:'api_key',tracked:false},{provider:'codex',connected:true,observed_at:'0001-01-01'}];state.quotaPending=tick;vm.runInContext('quotaProgress()',context);assert.equal(state.quotaPending,tick);
 state.quotas.pop();vm.runInContext('quotaProgress()',context);assert.equal(state.quotaPending,0);
 console.log('PASS settings quota behavior: no windows, exact/active/first choice, all-rejected/earliest-exhausted/mixed badges, API key does not end an unobserved account wait');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped console.js/views.js; browser layout NOT tested`);
@@ -202,10 +202,21 @@ assert.equal(state.quotaPending,0);
 for(const html of [list().innerHTML,V.quotaCells(apiRows[0])]){
  assert.match(html,/잔액 \$34\.14/);assert.match(html,/quota unavailable/);assert.match(html,/관측/);assert.match(html,/마지막 확인/);assert.ok(html.includes(apiRows[0].observed_at));
 }
-apiRows[0]={...apiRows[0],provider:'claude',key:'claude',credits:'',error:''};await receive();await toggle(false);await toggle(true);
-assert.equal(state.quotaPending,0,'Claude key-only wait must finish immediately');
-for(const render of [V.quotaCells,q=>V.quotaDetails(q,'claude')]){const html=render(apiRows[0]);assert.match(html,/API 크레딧/);assert.doesNotMatch(html,/관측|quota unavailable/);}
-console.log('PASS key quotas: Coral-only wait/reopen dedup, balances unchanged in both views, last good balance plus query error/time, Claude key-only immediate completion');
+for(const provider of ['claude','hive']) {
+ apiRows[0]={...apiRows[0],provider,key:provider,tracked:false,credits:''};
+ await receive();await toggle(false);await toggle(true);
+ assert.equal(V.quotaQueryable(apiRows[0]),false);
+ assert.equal(state.quotaPending,0,provider+' key-only wait must finish immediately');
+ assert.doesNotMatch(list().innerHTML,/조회 중…/);
+ assert.doesNotMatch(menu().querySelector('summary').innerHTML,/관측|마지막 확인|quota unavailable/);
+ for(const html of [list().innerHTML,V.quotaCells(apiRows[0]),V.quotaDetails(apiRows[0],provider)]){
+  assert.match(html,/API 크레딧/);assert.doesNotMatch(html,/관측|마지막 확인|quota unavailable/);
+ }
+}
+state.quotaReadError='panel read failed';draw();
+for(const html of [list().innerHTML,menu().querySelector('summary').innerHTML])assert.ok(html.includes('panel read failed'));
+state.quotaReadError='';draw();
+console.log('PASS key quotas: Coral-only wait/reopen dedup, balances unchanged in both views, last good balance plus query error/time, tracked:false Claude/Hive key-only immediate completion without observation/error in panel and summary, panel read failure still shown');
 // Clicking outside the open panel closes it; clicks inside keep it open.
 nodes.set('inbox',Object.assign(new Node('inbox'),{hidden:true}));
 vm.runInContext(section("document.addEventListener('click',event=>{\n if(!$('inbox')",'const phoneWidth').replace("('click'","('outside'"),context);

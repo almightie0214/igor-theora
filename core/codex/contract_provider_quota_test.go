@@ -25,6 +25,7 @@ func TestProviderQuota(t *testing.T) {
 		{"XAIQuotaDecodesBilling", checkXAIQuotaDecodesBilling},
 		{"CoralBalance", checkCoralBalance},
 		{"CoralCreditLimit", checkCoralCreditLimit},
+		{"HiveCreditLimit", checkHiveCreditLimit},
 		{"CodexUsageLimitIsQuotaReached", checkCodexUsageLimitIsQuotaReached},
 		{"Plain429KeepsBackoff", checkPlain429KeepsBackoff},
 		{"CompleteAttachesQuotaOnSuccessOnly", checkCompleteAttachesQuotaOnSuccessOnly},
@@ -144,6 +145,45 @@ func checkCoralCreditLimit(t *testing.T) {
 				}
 			} else if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
 				t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+			}
+		})
+	}
+}
+
+func checkHiveCreditLimit(t *testing.T) {
+	for _, status := range []int{405, 429} {
+		t.Run(http.StatusText(status), func(t *testing.T) {
+			calls := 0
+			auth := completionAuth()
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				calls++
+				if calls == 1 {
+					w.Header().Set("Retry-After", "2")
+					w.WriteHeader(status)
+					w.Write([]byte(`{"status_code":405,"message":"Out of Balance ` + auth.APIKey + `"}`))
+					return
+				}
+				w.Write([]byte(completionOKStream))
+			}))
+			defer server.Close()
+			opts := HiveOptions()
+			opts.URL = server.URL
+			var waits []time.Duration
+			opts.Wait = func(_ context.Context, delay time.Duration) error { waits = append(waits, delay); return nil }
+			_, err := NewClient(auth, opts).Complete(context.Background(), Request{Model: "m"})
+			if status == 429 {
+				if err != nil || calls != 2 || !reflect.DeepEqual(waits, []time.Duration{2 * time.Second}) {
+					t.Fatalf("calls=%d waits=%v err=%v", calls, waits, err)
+				}
+				return
+			}
+			if calls != 1 || len(waits) != 0 {
+				t.Fatalf("calls=%d waits=%v", calls, waits)
+			}
+			var exhausted *ErrCreditExhausted
+			if !errors.As(err, &exhausted) || exhausted.Status != 405 || !errors.Is(err, ErrProviderUnavailable) ||
+				strings.Contains(exhausted.Body, auth.APIKey) || !strings.Contains(exhausted.Body, "[redacted]") {
+				t.Fatalf("credit exhaustion not safely classified: %v", err)
 			}
 		})
 	}

@@ -591,7 +591,7 @@ let source = () => [];
 export const setProviderSource = fn => { source = fn; };
 export const providers = () => source();
 export const providerIDs = () => providers().map(p => p.id);
-const quotaTracked = q => !(q.provider==='claude' && q.kind==='api_key');
+const quotaTracked = q => q.tracked !== false;
 export const quotaQueryable = q => q.connected && quotaTracked(q);
 export const keyCredits = q => q.credits!=null && String(q.credits).trim()!=='' ? '잔액 '+q.credits : 'API 크레딧';
 export const providerName = id => providers().find(p => p.id === id)?.name || id;
@@ -897,7 +897,7 @@ const cacheTTLName=ttl=>ttl==='5m'?'5분':ttl==='1h'?'1시간':ttl;
 export function cacheCard(cache,days='7',report=null) {
  const ttl=cache?.claude_ttl||'1h';
  const radio=(value,label)=>`<label><input type="radio" name="cache-ttl" value="${value}" data-cache ${ttl===value?'checked':''}>${label}</label>`;
- return `<section class="settings-section" id="cache-section"><div class="row"><h2>프롬프트 캐시</h2><small class="save-status" data-save="cache" role="status"></small></div><p>Claude 캐시 유지 시간입니다. 저장하면 다음 Claude 요청부터 씁니다. 쓰기 단가는 5분 1.25배·1시간 2배이고, 캐시를 읽으면 유지 시간이 다시 시작되므로 다음 요청이 5분 안에 오면 둘 다 적중합니다. Codex·xAI·Coral은 provider가 정합니다.</p><div class="row cache-ttl">${radio('5m','5분')}${radio('1h','1시간')}</div><p class="model-error" role="alert"></p><div class="row"><label>기간<select data-cache-days>${[['1','1일'],['7','7일'],['30','30일']].map(([value,label])=>`<option value="${value}" ${days===value?'selected':''}>${label}</option>`).join('')}</select></label></div><div data-cache-report>${cacheReport(report)}</div></section>`;
+ return `<section class="settings-section" id="cache-section"><div class="row"><h2>프롬프트 캐시</h2><small class="save-status" data-save="cache" role="status"></small></div><p>Claude 캐시 유지 시간입니다. 저장하면 다음 Claude 요청부터 씁니다. 쓰기 단가는 5분 1.25배·1시간 2배이고, 캐시를 읽으면 유지 시간이 다시 시작되므로 다음 요청이 5분 안에 오면 둘 다 적중합니다. 그 밖의 provider는 provider가 정합니다.</p><div class="row cache-ttl">${radio('5m','5분')}${radio('1h','1시간')}</div><p class="model-error" role="alert"></p><div class="row"><label>기간<select data-cache-days>${[['1','1일'],['7','7일'],['30','30일']].map(([value,label])=>`<option value="${value}" ${days===value?'selected':''}>${label}</option>`).join('')}</select></label></div><div data-cache-report>${cacheReport(report)}</div></section>`;
 }
 export function settings(data,tab) {
  // An old or unknown tab address opens the account screen (§18.9).

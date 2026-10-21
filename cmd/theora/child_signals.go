@@ -158,7 +158,7 @@ func (s *childSignals) queryAccount(dir, name, key string) bool {
 		return false
 	}
 	_, number, _ := accountNumberFromKey(name, key)
-	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && name == "claude" && auth.IsAPIKey() {
+	if auth, err := codex.LoadAuth(filepath.Join(dir, accountFileName(name, number, ".json"))); err == nil && providerOptions(name, auth).QuotaURL == "" {
 		return false
 	}
 	ctx, cancel := context.WithTimeout(s.ctx, 15*time.Second)
