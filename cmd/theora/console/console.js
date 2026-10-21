@@ -4,7 +4,7 @@ import * as T from '/static/table.js';
 import * as E from '/static/execution.js';
 import * as Th from '/static/theme.js';
 const $ = id => document.getElementById(id);
-const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
+const state = {runFocus:'',boardView:'status',goalFolds:new Map(),goalTasks:new Map(),goalBusy:new Set(),goalBoardHTML:'',graphHTML:'',detailTab:'log',task:null,goal:null,goalRequest:null,projectTab:'goals',projectOpen:true,snapshot:null,projectsHTML:'',quotas:[],page:1,usage:'goal',selected:'',after:0,logBusy:false,serial:0,detailSerial:0,logSerial:0,settings:null,settingsDirty:false,settingsSerial:0,settingsBusy:false,modelsRequested:false,models:null,modelsBusy:false,newModels:new Set(),windowEdits:new Map(),effortEdits:new Map(),modelsSearch:'',modelsUsedOnly:true,modelsFocus:'',editPanel:null,modelsPaint:false,roleFolds:new Set(),roleEdited:new Set(),roleArrays:new Map(),rolesPaint:false,cacheDays:'7',cacheLoaded:null,cacheReport:null,cacheSerial:0,saveTimer:null,saveBusy:false,saveQueue:new Set(),saveRequest:null,saveDrafts:new Map(),saveMarks:new Map(),navigation:0,refreshRequest:null,refreshAgain:false,dragging:null,dragged:false,loginPending:null,quota:'codex',quotaHTML:null,quotaOpen:false,quotaError:'',quotaPending:0,quotaTimer:null,writeBusy:false,goalPending:null,enginePending:null,engineTimer:null,engineHTML:'',holding:null,preview:0,uiRevision:undefined,reloading:false,compareData:null,compareForm:null};
 V.setProviderSource(() => state.snapshot?.providers || []);
 Object.assign(state,{inboxHidden:new Set(),project:'',source:'',query:'',projects:[],browse:null,taskRef:'',projectDetail:'',doneView:'goals',doneOpen:new Set(),signalAgain:false,graphSerial:0,graphCache:new Map(),graphPick:null});
 let route, routeTask, home, screen;
@@ -1567,6 +1567,17 @@ function paintRole(name) {
  // A freshly drawn body has no failure line, so the role's current mark is drawn again (§18.9).
  paintSaveMarks();
 }
+// Stored capabilities are what a role row shows, so a save that changed one redraws the roles using it (§18.9).
+function roleCapabilityChanged(name,before,now) {
+ const find=(saved,provider,model)=>(saved?.[provider]||[]).find(m=>m.id===model);
+ return roleArray(name).some(({provider,model})=>JSON.stringify(find(before,provider,model))!==JSON.stringify(find(now,provider,model)));
+}
+// A models save redraws the role rows whose stored window or strengths it changed; a drag in flight
+// keeps its rows and draws them after its drop (§18.9).
+function paintRoleCapabilities(before,now) {
+ if(state.dragging){state.rolesPaint=true;return;}
+ for(const name of V.roleTableOrder)if(roleCapabilityChanged(name,before,now))paintRole(name);
+}
 function pickModel(option) {
  if(option.closest('.compare-arm')){pickCompareModel(option);return;}
  const row=option.closest('tr[data-role-row]'), name=row?.closest('tbody[data-role]')?.dataset.role, value=option.dataset.pick;
@@ -1792,6 +1803,7 @@ function roleDropped(d,changed,discard) {
  }
  if(discard)return;
  if(state.modelsPaint){state.modelsPaint=false;fillModelChoices();}
+ if(state.rolesPaint){state.rolesPaint=false;for(const name of V.roleTableOrder)paintRole(name);}
  if(state.saveQueue.size){clearTimeout(state.saveTimer);state.saveTimer=setTimeout(()=>{state.saveTimer=null;flushSettings();},500);}
 }
 // The new row order is the account priority; the server rejects anything but a permutation of the provider's keys.
@@ -2368,12 +2380,15 @@ async function sendSettings() {
    const beforeRoles=state.settings.roles;
    if(result.revision)state.settings.revision=result.revision;
    if(kind==='models'){
+    const beforeSaved=state.settings.savedModels;
     state.settings.savedModels=Object.fromEntries(V.providerIDs().map(provider=>[provider,payload.shown.filter(key=>key.startsWith(provider+':')).map(key=>({id:key.slice(provider.length+1),...payload.capabilities[key]}))]));
     // Only this save's own values stop being pending; a newer selection or edit stays.
     for(const [key,value] of state.windowEdits)if(payload.shown.includes(key)&&payload.capabilities[key]?.context_tokens===value)state.windowEdits.delete(key);
     for(const [key,value] of state.effortEdits)if(payload.shown.includes(key)&&JSON.stringify(payload.capabilities[key]?.reasoning_efforts)===JSON.stringify(value))state.effortEdits.delete(key);
     state.settings.models_shown=(state.saveDrafts.get('models')||payload).shown;
-    for(const row of document.querySelectorAll('tr[data-role-row]'))roleEffort(row);
+    // A role row shows these stored abilities, so the roles whose values changed are drawn again from
+    // the accepted ones; an untouched role keeps its rows, focus and open menu (§18.9).
+    paintRoleCapabilities(beforeSaved,state.settings.savedModels);
     paintShownModels();
    }
    if(['limits','cache'].includes(kind))state.settings.revision=(await get('/api/settings')).revision;

@@ -958,6 +958,41 @@ closePanel();
  run('measureHold=false;measureRelease()');await flush();
  run(`Object.assign(state.settings,${kept});fillModelChoices()`);
 }
+// §0 roles: a role row shows the same stored window and strengths the models table writes, so a
+// measurement or typed value reaches the role row without leaving the tab (§18.9).
+{
+ const kept=run('JSON.stringify({shown:state.settings.models_shown,saved:state.settings.savedModels})');
+ run(`settingsServer.roles.implementer=[target('codex','tabled')];state.roleArrays.clear();state.roleEdited.clear();
+  state.settings.models_shown=['codex:tabled'];state.windowEdits.clear();state.effortEdits.clear();`);
+ await run('refresh(true)');clearSent();
+ assert.equal(first().querySelector('[name="effort"]'),null,'a model with no stored strengths kept a slider');
+ assert.match(first().querySelector('.effort-text').textContent,/high · 지원 미확인/,'the role row did not say the strengths are unknown');
+ assert.equal(first().querySelector('[data-col=window]').textContent,V.roleWindowText({window:0}),'the role row drew a window nobody stored');
+ run(`measure.hold(true);measure.reply({context_tokens:2048,reasoning_efforts:['low','high']})`);
+ await openPanel('codex:tabled');
+ panel().querySelector('[data-action="models-measure"]').click();await flush();
+ run('measureHold=false;measureRelease()');await flush();
+ await advance();
+ const measured=sent().filter(entry=>entry.path==='/settings/models').at(-1);
+ assert.equal(measured.body.capabilities['codex:tabled'].context_tokens,2048,'the measured window was not saved');
+ assert.deepEqual(measured.body.capabilities['codex:tabled'].reasoning_efforts,['low','high'],'the measured strengths were not saved');
+ closePanel();
+ const measuredRange=first().querySelector('[name="effort"]');
+ assert.ok(measuredRange,'the role row kept its text after the measured strengths were stored');
+ assert.equal(measuredRange.max,1,'the role row did not follow the measured strength list');
+ assert.equal(first().querySelector('[data-col=window]').textContent,V.roleWindowText({window:2048}),'the role row did not follow the measured window');
+ assert.equal(sent().filter(entry=>entry.path==='/settings/roles').length,0,'drawing the accepted abilities saved a role');
+ // 지우기 empties the stored strengths and window, so the row goes back to text and a dash.
+ await openPanel('codex:tabled');
+ panel().querySelector('[data-action="models-clear"]').click();await advance();
+ closePanel();
+ assert.equal(first().querySelector('[name="effort"]'),null,'a cleared strength list kept its slider');
+ assert.match(first().querySelector('.effort-text').textContent,/강도 미지원/,'the role row kept strengths 지우기 removed');
+ assert.equal(first().querySelector('[data-col=window]').textContent,V.roleWindowText({window:0}),'the role row kept a window 지우기 removed');
+ // Put the file and this page's stored abilities back for the checks that follow.
+ run(`settingsServer.roles.implementer=[target('codex','sol')];Object.assign(state.settings,${kept});fillModelChoices()`);
+ await run('refresh(true)');clearSent();
+}
 // Slider input is display-only, change queues a keepalive request; 400 stays at the matching entry.
 clearSent();const range=()=>first().querySelector('[name="effort"]');range().value=0;range().oninput();await advance();assert.deepEqual(sent(),[]);assert.equal(range().getAttribute('aria-valuetext'),'low');
 run('settingsStatus=400');range().onchange();await save();assert.equal(sent().at(-1).keepalive,true);assert.match(first().querySelector('.model-error').textContent,/roles.implementer\[0\]/);assert.equal(role('implementer').querySelector('[data-save]').innerHTML,'');assert.equal(role('implementer').querySelector('[data-save]').getAttribute('aria-label'),'');assert.equal(first().classList.contains('save-failed'),true);
