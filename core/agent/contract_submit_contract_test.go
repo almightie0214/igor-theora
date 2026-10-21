@@ -21,6 +21,7 @@ func TestSubmitContract(t *testing.T) {
 		{"SubmitReviewConsistency", checkSubmitReviewConsistency},
 		{"CauseAndRule", checkCauseAndRule},
 		{"ValidateReviewRequiresPrior", checkValidateReviewRequiresPrior},
+		{"DesignPriorFix", checkDesignPriorFix},
 		{"SubmitAdjacentCheckOrder", checkSubmitAdjacentCheckOrder},
 		{"SubmitAdjacentNoticeDropsTrailingCalls", checkSubmitAdjacentNoticeDropsTrailingCalls},
 	} {
@@ -111,20 +112,69 @@ func checkValidateReviewRequiresPrior(t *testing.T) {
 		{"none", 0, []PriorFinding{}, true},
 		{"missing array", 0, nil, false},
 		{"missing", 2, nil, false},
-		{"partial", 2, []PriorFinding{{1, true, "checked"}}, false},
-		{"duplicate", 2, []PriorFinding{{1, true, "checked"}, {1, true, "checked"}}, false},
-		{"out of range", 2, []PriorFinding{{1, true, "checked"}, {3, true, "checked"}}, false},
-		{"zero", 1, []PriorFinding{{0, true, "checked"}}, false},
-		{"negative", 1, []PriorFinding{{-1, true, "checked"}}, false},
-		{"blank reason", 1, []PriorFinding{{1, true, " \n"}}, false},
-		{"unexpected", 0, []PriorFinding{{1, true, "checked"}}, false},
-		{"complete unordered", 2, []PriorFinding{{2, true, "checked"}, {1, true, "checked"}}, true},
+		{"partial", 2, []PriorFinding{{Finding: 1, Resolved: true, Reason: "checked"}}, false},
+		{"duplicate", 2, []PriorFinding{{Finding: 1, Resolved: true, Reason: "checked"}, {Finding: 1, Resolved: true, Reason: "checked"}}, false},
+		{"out of range", 2, []PriorFinding{{Finding: 1, Resolved: true, Reason: "checked"}, {Finding: 3, Resolved: true, Reason: "checked"}}, false},
+		{"zero", 1, []PriorFinding{{Finding: 0, Resolved: true, Reason: "checked"}}, false},
+		{"negative", 1, []PriorFinding{{Finding: -1, Resolved: true, Reason: "checked"}}, false},
+		{"blank reason", 1, []PriorFinding{{Finding: 1, Resolved: true, Reason: " \n"}}, false},
+		{"unexpected", 0, []PriorFinding{{Finding: 1, Resolved: true, Reason: "checked"}}, false},
+		{"complete unordered", 2, []PriorFinding{{Finding: 2, Resolved: true, Reason: "checked"}, {Finding: 1, Resolved: true, Reason: "checked"}}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			r := Review{Verdict: "pass", Findings: []Finding{}, Summary: "checked", Prior: tt.prior}
 			if err := validateReview(r, tt.count); (err == nil) != tt.valid {
 				t.Fatalf("valid=%v error=%v", tt.valid, err)
+			}
+		})
+	}
+}
+
+func checkDesignPriorFix(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, fix, rejection string
+		priorFix, resolved   bool
+	}{
+		{"design missing", "", "requires fix", true, true},
+		{"design invalid", "other", "cause or symptom", true, true},
+		{"design unresolved with fix", "cause", "forbids fix", true, false},
+		{"design cause", "cause", "", true, true},
+		{"design symptom", "symptom", "", true, true},
+		{"design unresolved", "", "", true, false},
+		{"task missing", "", "", false, true},
+		{"task cause", "cause", "", false, true},
+		{"task unresolved with fix", "symptom", "", false, false},
+		{"task invalid", "other", "cause or symptom", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := Review{Verdict: "pass", Summary: "checked", Findings: []Finding{}, Prior: []PriorFinding{{Finding: 1, Resolved: tc.resolved, Reason: "changed design", Fix: tc.fix}}}
+			if !tc.resolved {
+				want.Findings = []Finding{{Reraises: 1, Severity: "minor", File: "design.md", Summary: "still open", Reason: "rule remains violated"}}
+			}
+			data, err := json.Marshal(want)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s, p := testSpec(t, response(call("submit_review", string(data))))
+			s.Role, s.PriorFindings, s.PriorFix = "reviewer", 1, tc.priorFix
+			r, err := Run(context.Background(), s)
+			if tc.rejection == "" {
+				if err != nil || r.Review == nil || len(p.requests) != 1 {
+					t.Fatalf("result=%+v requests=%d error=%v", r, len(p.requests), err)
+				}
+				if got := r.Review.Prior[0]; got != want.Prior[0] || r.Review.Verdict != want.Verdict {
+					t.Fatalf("roundtrip prior=%+v verdict=%s", got, r.Review.Verdict)
+				}
+				return
+			}
+			if err == nil || r.Review != nil || len(p.requests) != 2 {
+				t.Fatalf("invalid review accepted: result=%+v requests=%d error=%v", r, len(p.requests), err)
+			}
+			items := p.requests[1].Items
+			if out := items[len(items)-1].Output; !strings.Contains(out, "submit_review rejected: ") || !strings.Contains(out, tc.rejection) {
+				t.Fatalf("rejection=%q", out)
 			}
 		})
 	}

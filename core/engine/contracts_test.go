@@ -221,6 +221,7 @@ func TestDesignRegistration(t *testing.T) {
 		{"DesignReviewStopsAtPass", caseDesignReviewStopsAtPass},
 		{"DesignChoiceAction", caseDesignChoiceAction},
 		{"DesignReviewReset", caseDesignReviewReset},
+		{"DesignReviewTable", caseDesignReviewTable},
 		{"DesignRegisterPassed", caseDesignRegisterPassed},
 		{"DesignRegisterReadFailure", caseDesignRegisterReadFailure},
 	})
