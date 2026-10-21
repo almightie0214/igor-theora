@@ -130,7 +130,7 @@ function parse(text,root){
 const head=new Element('head'),body=new Element('body');body.innerHTML=html.slice(html.indexOf('<body>')+6,html.indexOf('</body>'));
 const handlers={},windowHandlers={};
 const document={body,documentElement:new Element('html'),activeElement:null,getElementById:id=>body.querySelector('#'+id),querySelector:s=>head.querySelector(s)||body.querySelector(s),querySelectorAll:s=>[...head.querySelectorAll(s),...body.querySelectorAll(s)],createElement:tag=>new Element(tag),createTextNode:text=>{const n=new Element('text');n.textContent=text;return n;},addEventListener:(type,fn)=>(handlers[type]??=[]).push(fn)};
-document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}}};
+document.defaultView={ResizeObserver:class{constructor(fn){this.fn=fn;}observe(node){node.resize=()=>this.fn();}unobserve(node){delete node.resize;}}};
 const $=document.getElementById;
 let location=new URL('http://fixture.invalid/tasks');
 const entries=[location.href];let position=0;
@@ -288,6 +288,33 @@ document.querySelector('#content tr[data-task]').click();await flush();assert.eq
 await move('/projects');assert.equal($('filters').hidden,false);assert.equal($('page-create').parent,$('toolbar-left'));
 await move('/tasks?view=status');check('',1,1);filterBar();
 console.log('PASS tasks/done filter parent, sibling and child order; projects toolbar tools; old goal query ignored across all views and absent from generated list/detail URLs');
+// The board head cycles default → first direction → the opposite → default, and its default order is the ID order.
+{
+ const saved=rows.map(t=>({seq:t.seq,title:t.title,status:t.status}));
+ rows[0].seq=1;rows[0].title='Zeta Task';rows[0].status='ready';
+ rows[1].seq=5;rows[1].title='Alpha Task';rows[1].status='ready';
+ run("state.tableOrders.board={sort:'',dir:'',filters:{goal:new Map()}}");await move('/tasks?view=status');
+ const sort=name=>document.querySelector('#board [data-sort="'+name+'"]');
+ const mark=name=>document.querySelector('#board th[data-col="'+name+'"]').getAttribute('aria-sort');
+ assert.deepEqual(boardRows(),['A/g/t','B/g/t'],'the default board order is the ID order');
+ assert.equal(mark('id'),'ascending','the default state marks the ID column');assert.equal(mark('task'),'none');
+ sort('task').click();
+ assert.equal(mark('task'),'ascending');assert.equal(mark('id'),'none');assert.deepEqual(boardRows(),['B/g/t','A/g/t'],'the first title press sorts by title');
+ sort('task').click();
+ assert.equal(mark('task'),'descending');assert.deepEqual(boardRows(),['A/g/t','B/g/t']);
+ sort('task').click();
+ assert.equal(mark('task'),'none','the third press returns the title column to its default state');
+ assert.equal(mark('id'),'ascending','the default state marks the ID column again');
+ assert.deepEqual(boardRows(),['A/g/t','B/g/t'],'the third press shows the ID order');
+ for(const [press,direction,expected] of [[1,'ascending',['A/g/t','B/g/t']],[2,'descending',['B/g/t','A/g/t']],[3,'ascending',['A/g/t','B/g/t']],[4,'ascending',['A/g/t','B/g/t']],[5,'descending',['B/g/t','A/g/t']]]) {
+  sort('id').click();
+  assert.equal(mark('id'),direction,'ID press '+press);assert.equal(mark('task'),'none','ID press '+press+' title mark');
+  assert.deepEqual(boardRows(),expected,'ID press '+press+' row order');
+ }
+ rows.forEach((t,i)=>Object.assign(t,saved[i]));
+ run("state.tableOrders.board={sort:'',dir:'',filters:{goal:new Map()}}");await move('/tasks?view=status');
+}
+console.log('PASS board head: three presses of the title column go ascending → descending → the default ID order with its mark, and five presses of the ID column alternate ascending/descending from the default state');
 // New read projection, not the earlier operational snapshot, owns durable row status.
 rows[0].status='blocked';goals[0].stopped=true;await move('/tasks?project=A');check('A',0,1);
 assert.equal($('group-blocked').hidden,false);assert.equal($('group-pending').hidden,true);
@@ -526,27 +553,41 @@ async function checkDoneViews() {
  goal('B/z').focus();assert.equal(keypress('Enter',goal('B/z')),true);assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,60);
  keypress('Enter',goal('B/z'));assert.equal(document.activeElement,goal('B/z'));assert.equal(keys().length,55);
  assert.equal(keypress(' ',goal('B/z')),true);assert.equal(keys().length,60);
+ // Three-state head order on every column, including the completed default column.
+ {
+  const query=()=>new URL(requests.at(-1),location).searchParams;
+  const mark=column=>sort(column).closest('th').getAttribute('aria-sort');
+  sort('attempt').click();await flush();assert.equal(query().get('sort'),'attempt');assert.equal(query().get('dir'),'desc');assert.equal(mark('attempt'),'descending');
+  sort('attempt').click();await flush();assert.equal(query().get('dir'),'asc');assert.equal(mark('attempt'),'ascending');
+  sort('attempt').click();await flush();assert.equal(query().get('sort'),'completed');assert.equal(query().get('dir'),'desc','the third attempt press must return to the default order');
+  assert.equal(mark('attempt'),'none');assert.equal(mark('completed'),'descending','the default order marks its default column');
+  sort('completed').click();await flush();assert.equal(query().get('sort'),'completed');assert.equal(query().get('dir'),'desc');assert.equal(mark('completed'),'descending');
+  sort('completed').click();await flush();assert.equal(query().get('dir'),'asc');assert.equal(mark('completed'),'ascending');
+  sort('completed').click();await flush();assert.equal(query().get('dir'),'desc');assert.equal(mark('completed'),'descending');
+  sort('completed').click();await flush();assert.equal(query().get('dir'),'desc','the fourth completed press starts descending again');
+  sort('completed').click();await flush();assert.equal(query().get('dir'),'asc','the fifth completed press reverses');
+ }
  sort('goal').focus();sort('goal').click();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(location.searchParams.get('dir'),null);assert.match(requests.at(-1),/sort=goal&dir=asc/);
  assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'ascending');assert.equal(document.activeElement,sort('goal'));
  assert.deepEqual(groups().slice(0,4).map(g=>g.dataset.doneGoal),['A/g','B/g','A/z','B/z']);
  assert.deepEqual(keys().slice(0,3),['B/g/t00','B/g/t01','B/g/t02']);
- sort('goal').click();await flush();assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('dir'),null);assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.activeElement,sort('goal'));
- sort('attempt').click();await flush();assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('dir'),null);
- sort('task').click();await flush();assert.equal(run('state.doneDir'),'asc');assert.equal(location.searchParams.get('dir'),null);
- sort('completed').click();await flush();assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('dir'),null);
+ sort('goal').click();await flush();assert.equal(run('state.tableOrders.done.dir'),'desc');assert.equal(location.searchParams.get('dir'),null);assert.equal(sort('goal').closest('th').getAttribute('aria-sort'),'descending');assert.equal(document.activeElement,sort('goal'));
+ sort('attempt').click();await flush();assert.equal(run('state.tableOrders.done.dir'),'desc');assert.equal(location.searchParams.get('dir'),null);
+ sort('task').click();await flush();assert.equal(run('state.tableOrders.done.dir'),'asc');assert.equal(location.searchParams.get('dir'),null);
+ sort('completed').click();await flush();assert.equal(run('state.tableOrders.done.dir'),'desc');assert.equal(location.searchParams.get('dir'),null);
  const before=location.href;const handle=document.querySelector('[data-size="goal"]');handle.getBoundingClientRect=()=>({width:240});
  keypress('ArrowRight',handle);dispatch('keyup',{target:handle,key:'ArrowRight'});assert.equal(location.href,before);
  document.querySelector('[data-done-view="tasks"]').click();await flush();assert.equal(groups().length,0);assert.equal(keys().length,50);assert.equal(keys()[0],'B/z/t59');
- assert.equal(location.searchParams.get('view'),'tasks');assert.equal(location.searchParams.get('page'),'1');assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.doneSort'),'completed');
+ assert.equal(location.searchParams.get('view'),'tasks');assert.equal(location.searchParams.get('page'),'1');assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.tableOrders.done.sort'),'completed');
  sort('goal').click();await flush();assert.equal(keys()[0],'A/g/t00');
  document.querySelector('[data-done-view="goals"]').click();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
  // Page, search, scope and signal reads retain the in-memory set, even off-page.
- $('next').onclick();await flush();$('prev').onclick();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.doneSort'),'goal');assert.match(requests.at(-1),/sort=goal&dir=asc/);
+ $('next').onclick();await flush();$('prev').onclick();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.tableOrders.done.sort'),'goal');assert.match(requests.at(-1),/sort=goal&dir=asc/);
  $('search').value='keep';$('search').oninput();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');
- $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.doneSort'),'completed');assert.equal(run('state.doneDir'),'desc');
+ $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'','a scope change returns the table to its default order');
  doneRows.find(t=>t.project==='B'&&t.id==='t00').title='Changed during refresh';goal('B/g').querySelector('.full-title').focus();await tick();assert.equal(goal('B/g').getAttribute('aria-expanded'),'true');assert.equal(document.activeElement,goal('B/g'));
  // A slow earlier sort cannot repaint the newer header or rows.
- const old={sort:'task'};slow=old;sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.doneSort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
+ const old={sort:'task'};slow=old;sort('task').click();await flush();assert.equal(typeof old.release,'function');sort('attempt').click();await flush();old.release();await flush();assert.equal(location.searchParams.get('sort'),null);assert.equal(run('state.tableOrders.done.sort'),'attempt');assert.equal(sort('attempt').closest('th').getAttribute('aria-sort'),'descending');
  // Size deferral consumes the latest view, open keys and order after the drop.
  const el=document.querySelector('[data-size="goal"]');el.getBoundingClientRect=()=>({width:240});el.setPointerCapture=()=>{};el.hasPointerCapture=()=>false;
  dispatch('pointerdown',{target:el,button:0,pointerId:1,clientX:0});await push();assert.equal(run('state.tablePending'),true);
@@ -596,15 +637,15 @@ async function checkDoneViews() {
  document.querySelector('[data-clear-filter]').click();await flush();assert.equal(run('state.query'),'');assert.equal(run('state.tableOrders.done.filters.goal.size'),0);assert.equal(run('state.browse.total'),226);
  document.querySelector('[data-column-filter]').click();document.querySelector('[data-column-value="B/g"]').click();await flush();
  $('project-filter').value='B';$('project-filter').onchange();await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),0);
- assert.equal(run('state.doneSort'),'completed');assert.equal(run('state.doneDir'),'desc');
+ assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'');
  document.querySelector('[data-column-filter]').click();document.querySelector('[data-column-value="B/g"]').click();await flush();
- boot(location.href+'&goal=B%2Fg&sort=goal&dir=asc');await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),0);assert.equal(run('state.doneSort'),'completed');assert.equal(location.searchParams.has('goal'),false);
+ boot(location.href+'&goal=B%2Fg&sort=goal&dir=asc');await flush();assert.equal(run('state.tableOrders.done.filters.goal.size'),0);assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'');assert.equal(location.searchParams.has('goal'),false);
  assert.ok([...storage.keys()].every(key=>!/(sort|filter)/i.test(key)));
  console.log('PASS done Goal filter: whole-set counts, case-insensitive narrowing, multiple source/Goal keys, keyboard/mouse/clear/Esc/outside, empty results, page reset, memory across page/sort/view/detail/SSE, missing selected values and reset on scope/reload; API only, no URL/storage');
  // Direct detail URLs restore list fields but never read obsolete sort/dir; selected off-page Goals are not injected.
  for(const view of ['tasks','goals']) {
   const path='/done?project=A&q=keep&view='+view+'&page=2';
-  await move(path);const address=run('taskAddress("B/g/t00")');boot('http://fixture.invalid'+address+'&sort=attempt&dir=asc');await flush();assert.equal(run('state.doneSort'),'completed');assert.equal(run('state.doneDir'),'desc');assert.equal(location.searchParams.get('sort'),null);assert.equal(location.searchParams.get('dir'),null);
+  await move(path);const address=run('taskAddress("B/g/t00")');boot('http://fixture.invalid'+address+'&sort=attempt&dir=asc');await flush();assert.equal(run('state.tableOrders.done.sort'),'');assert.equal(run('state.tableOrders.done.dir'),'');assert.equal(location.searchParams.get('sort'),null);assert.equal(location.searchParams.get('dir'),null);
   assert.equal(run('state.selected'),'B/g/t00');assert.equal(location.searchParams.get('source'),'B');assert.equal(run('state.doneView'),view);
   assert.match($('detail-facts').textContent,/완료.*시도 0.*Commit 0123456789ab.*완료/);
   if(view==='goals'){assert.equal(goal('B/g'),undefined);assert.equal(run('state.doneOpen.has("B/g")'),true);}
