@@ -243,7 +243,31 @@ assert.deepEqual(Object.keys(table.querySelector('th[data-col="0"]').attrs).sort
 assert.equal(table.querySelectorAll('thead script,thead img,thead iframe').length,0,'head text is never parsed into elements');
 assert.ok(table.querySelector('th[data-col="1"]').textContent.includes('x & y'));
 assert.ok(table.querySelector('th[data-col="2"]').textContent.includes('<script>'));
-console.log('PASS markdown: written-order three-column frame with 2 boundaries and 3 sort buttons, inline head markup across all three states and a redraw, page-only widths/sort keyed by the head, and a quoted/&/tag head naming its column and boundary as escaped text without adding elements or attributes');
+// Every table in the shared frame carries the sort chevron, so a chosen direction is visible.
+const chevron=key=>table.querySelector(`th[data-col="${key}"] .column-sort`).querySelector('.chevron');
+const aimed=key=>!!chevron(key)?.querySelector('svg');
+table=draw(V.md('| 방향 | 값 |\n| --- | --- |\n| b | 2 |\n| a | 1 |'),'markdown');
+assert.equal(chevron('0'),null,'the Markdown default state shows no chevron');
+click(table,'0');assert.ok(aimed('0'),'the sorted Markdown head shows its direction arrow');
+click(table,'0');assert.ok(aimed('0'),'the descending Markdown head shows its direction arrow');
+click(table,'0');assert.equal(chevron('0'),null,'the restored Markdown head clears its chevron');
+// A head link keeps its own action: the sort handler must not swallow the click.
+table=draw(V.md(mdHead),'markdown');
+click(table,'2');
+assert.equal(mark(table,'2'),'ascending');
+const link=table.querySelector('th[data-col="2"] .column-sort').querySelector('a');
+assert.equal(link.getAttribute('href'),'/doc/x','the head link keeps its target');
+let swallowed=false;
+dom.root.fire('click',{target:link,preventDefault(){swallowed=true;},stopPropagation(){swallowed=true;},stopImmediatePropagation(){swallowed=true;}});
+assert.equal(swallowed,false,'a Markdown head link keeps its click');
+assert.equal(mark(table,'2'),'ascending','a head link does not sort');
+// A one-column Markdown table is an ordinary sortable table, not a fixed group row.
+table=draw(V.md('| 이름 |\n| --- |\n| m |\n| z |\n| a |'),'markdown');
+assert.equal(table.querySelectorAll('.column-size').length,0,'a one-column table has no boundary');
+click(table,'0');assert.deepEqual(values(table,'0'),['a','m','z'],'a one-column Markdown table sorts ascending');
+click(table,'0');assert.deepEqual(values(table,'0'),['z','m','a'],'then descending');
+click(table,'0');assert.deepEqual(values(table,'0'),['m','z','a'],'then back to the written order');
+console.log('PASS markdown: written-order three-column frame with 2 boundaries and 3 sort buttons, inline head markup across all three states and a redraw, page-only widths/sort keyed by the head, a quoted/&/tag head naming its column and boundary as escaped text without adding elements or attributes, a visible direction chevron, a head link that keeps its click, and a one-column table that sorts');
 
 // The draft Task tab and the theme sample draw through the same frame; both modules
 // trade their static views import for the shipped views module the test already uses.
@@ -259,7 +283,9 @@ assert.deepEqual(values(table,'title'),['둘째','첫째']);
 click(table,'title');assert.deepEqual(values(table,'title'),['둘째','첫째']);assert.equal(mark(table,'title'),'ascending');
 click(table,'title');assert.deepEqual(values(table,'title'),['첫째','둘째']);assert.equal(mark(table,'title'),'descending');
 click(table,'title');assert.deepEqual(values(table,'title'),['둘째','첫째'],'the third press restores the draft order');
-console.log('PASS design tasks: the draft Task tab renders the shared design-tasks frame with its head, boundary and three-state order');
+assert.equal(table.querySelectorAll('th .column-sort')[0].querySelector('.chevron'),null,'the default draft order shows no chevron');
+click(table,'title');assert.ok(table.querySelector('th[data-col="title"] .column-sort').querySelector('.chevron').querySelector('svg'),'a sorted draft head shows its direction arrow');
+console.log('PASS design tasks: the draft Task tab renders the shared design-tasks frame with its head, boundary, three-state order and direction chevron');
 const theme=await loadView('theme.js','\nexport {sample};');
 table=draw(theme.sample(),'theme-sample');
 frame(table,['task','status'],'task');
@@ -267,9 +293,10 @@ assert.deepEqual(table.querySelectorAll('th').map(head=>head.textContent),['작�
 const hasClass=(node,name)=>node.className.split(' ').includes(name);
 assert.equal(hasClass(rows(table)[0],'group'),true,'the sample opens with its group row');
 click(table,'task');assert.equal(hasClass(rows(table)[0],'group'),true,'sorting keeps the sample group row in place');
+assert.ok(table.querySelector('th[data-col="task"] .column-sort').querySelector('.chevron').querySelector('svg'),'the sorted sample head shows its direction arrow');
 const sampleTask=n=>rows(table)[n].querySelector('[data-col="task"]').textContent;
 assert.deepEqual([sampleTask(1),sampleTask(2)],[...['일반 행','선택 행']].sort((a,b)=>a.localeCompare(b,'ko',{numeric:true})),'only the data rows sort, in Korean order');
 assert.equal(rows(table).length,3);
 assert.equal(hasClass(rows(table)[1],'theme-selected'),true,'the sorted sample keeps its selected row');
-console.log('PASS theme sample: the settings sample renders the shared theme-sample frame and its group row stays in place when sorted');
+console.log('PASS theme sample: the settings sample renders the shared theme-sample frame, its group row stays in place when sorted, and its head shows the direction chevron');
 console.log(`Environment: ${process.version} ${process.platform}/${process.arch}; shipped views.js/table.js/design.js/theme.js, restart_dom fixture; browser layout NOT tested`);

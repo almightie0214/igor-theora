@@ -171,9 +171,11 @@ function sortRun(run,order) {
   return (order?.dir==='desc'?-value:value)||drawnOf(a)-drawnOf(b);
  });
 }
-// A row whose single cell spans the table (a group, empty or error row) keeps its place.
+// A row keeps its place when its single cell actually spans the table (a group, empty or
+// error row). A single-column table's ordinary rows also hold one cell, so only an explicit
+// span marks a fixed row.
 function sortRows(table,def,order) {
- const fixed=row=>{const cells=[...row.children];return cells.length===1 && spanOf(cells[0])>=def.cols.length;};
+ const fixed=row=>{const cells=[...row.children];return cells.length===1 && spanOf(cells[0])>1 && spanOf(cells[0])>=def.cols.length;};
  for(const body of bodySections(table)) {
   const out=[];let run=[];
   const flush=()=>{out.push(...sortRun(run,order));run=[];};
@@ -317,6 +319,8 @@ export function bindSizing(root,onEnd) {
  root.addEventListener('click',event=>{
   // A captured drag can end over a task row; consume that click, not the next gesture.
   if(handle(event)||suppress){suppress=false;event.preventDefault();event.stopImmediatePropagation?.();return;}
+  // A head may show inline markup that carries its own action; that element keeps it.
+  if(event.target.closest?.('a[href]')?.closest?.('[data-sort]'))return;
   const sort=event.target.closest?.('[data-sort]'), table=sort?.closest?.('[data-table]'), def=table&&definitionOf(table);
   if(!def?.dom)return;
   const order=nextOrder(orderOf(def),sort.dataset.sort,def);

@@ -91,7 +91,7 @@ function mdTable(head,rows) {
  const cols=head.map((_,n)=>String(n));
  const columns=Object.fromEntries(head.map((cell,n)=>[String(n),{label:cell,head:mdInline(cell),min:64,width:64}]));
  const def={name:'markdown',label:'Markdown',class:'markdown-table',dom:true,memory:'page',cols,room:cols.at(-1),saved:cols.slice(0,-1),columns,sorts:Object.fromEntries(cols.map(key=>[key,'asc']))};
- return tableFrame(def,'',rows);
+ return tableFrame(def,'',rows,{arrow:icons.down});
 }
 function mdBlocks(lines) {
  let html='', i=0;

@@ -386,7 +386,6 @@ table .badge:is(.done,.closed,.success)::before{background:var(--done)}
 .event-result[data-tone=error]{color:var(--danger-text)}
 .event-detail{cursor:text;margin:4px 0;padding:0 8px}
 .event-detail pre{white-space:pre-wrap;overflow-wrap:anywhere}
-.event-detail .table-scroll{overflow:visible}
 .event-detail th,.event-detail td{white-space:normal;overflow-wrap:anywhere}
 .event time{display:flex;align-items:center;gap:4px;color:var(--muted);white-space:nowrap;font-family:"JetBrains Mono",Consolas,monospace;font-size:12px;font-variant-numeric:tabular-nums}
 .run-heading{position:sticky;top:0;z-index:2;display:flex;align-items:center;height:32px;min-height:32px;padding:0 8px;background:var(--bg-sub);font-size:12px;font-weight:500;overflow:hidden;white-space:nowrap}
