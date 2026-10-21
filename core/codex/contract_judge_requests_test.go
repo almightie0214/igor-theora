@@ -92,19 +92,33 @@ func checkJudgeImageRequest(t *testing.T) {
 			t.Errorf("danger-zone header: %q", got)
 		}
 		var body struct {
-			State     map[string]string       `json:"state"`
-			Assets    map[string]judgeAsset   `json:"assets"`
-			Questions map[string]noulQuestion `json:"questions"`
+			State     map[string]string                     `json:"state"`
+			Assets    map[string]map[string]json.RawMessage `json:"assets"`
+			Questions map[string]noulQuestion               `json:"questions"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 			t.Error(err)
 		}
-		want := map[string]judgeAsset{
-			"shot": {"image", "png", base64.StdEncoding.EncodeToString([]byte("png data"))},
-			"logo": {"image", "jpeg", base64.StdEncoding.EncodeToString([]byte{0xff, 0xd8})},
+		// The wire names are written out here: a renamed production tag must
+		// break this test rather than move both sides (§12.9).
+		want := map[string]map[string]string{
+			"shot": {"type": "image", "format": "png", "data_base64": base64.StdEncoding.EncodeToString([]byte("png data"))},
+			"logo": {"type": "image", "format": "jpeg", "data_base64": base64.StdEncoding.EncodeToString([]byte{0xff, 0xd8})},
 		}
-		if !reflect.DeepEqual(body.Assets, want) {
-			t.Errorf("assets: %+v", body.Assets)
+		if len(body.Assets) != len(want) {
+			t.Errorf("assets: %v", body.Assets)
+		}
+		for ref, fields := range want {
+			got := body.Assets[ref]
+			if len(got) != len(fields) {
+				t.Errorf("%s asset fields: %v", ref, got)
+			}
+			for key, value := range fields {
+				var decoded string
+				if raw, ok := got[key]; !ok || json.Unmarshal(raw, &decoded) != nil || decoded != value {
+					t.Errorf("%s asset %s: %s", ref, key, got[key])
+				}
+			}
 		}
 		if !reflect.DeepEqual(body.State, map[string]string{"screen": "shot"}) {
 			t.Errorf("state: %+v", body.State)
