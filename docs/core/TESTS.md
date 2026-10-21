@@ -18,7 +18,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RoleFiles — 저장소 역할 계약과 skill은 지정 길이·형식 및 역할별 권한·작업·검증 보고 규칙을 지킨다. — DESIGN §12
 - SkillLoading — 역할의 유효한 skill만 정해진 순서·개수로 제공하고 skill 호출은 안내를 읽을 뿐 권한을 늘리지 않는다. — DESIGN §7.7·§12
 - Packet — 작업 packet은 Goal·Task·의존 결과·저장소·이전 시도·현재 round를 구분해 전달하며 이전 시도 지적을 현재 disposition 의무로 만들지 않는다. — DESIGN §7.7·§7.8
-- AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않는다. — DESIGN §7.2
+- AgentLoop — 응답의 호출을 순서대로 실행하고 종료 tool 뒤 호출은 실행하거나 다음 대화에 넣지 않으며, 같은 run의 직전 완결 응답(compaction delta 제외)이 캐시 판정 조건을 만족할 때만 모델·계정·앞부분·간격으로 끊김과 이유 또는 간격 구간 적중을 model_response에 남긴다. — DESIGN §7.2
 - RunLimits — step cap 없이 캐시 입력을 뺀 토큰·실행 시간·무진전·거부 한도를 적용하고 provider 실패·context 초과·취소를 해당 실패로 돌려준다. — DESIGN §7.2·§7.6
 - SubmitContract — implement와 review의 종료 결과는 summary·검증 근거·현재 지적별 disposition 및 prior 판정의 유효성을 검사한 뒤에만 받아들인다. — DESIGN §7.3·§12
 - PathBoundary — 저장소 파일 tool은 링크를 푼 실제 경로까지 작업 경계를 지켜 `.git`·`.theora`·외부 경로에 닿지 않는다. — DESIGN §7.3
@@ -197,7 +197,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - RunEvents — run의 식별·결과·실패·사용량과 append-only events는 자기 Task에 귀속되며 실패한 쓰기는 부분 결과를 남기지 않는다. 착륙 검증 중 미발행 줄 수 조회는 미완료 Task의 검증만 commit별 첫 seq로 내고 keys 있는 line_step·자기 seq를 가리키는 빈 line_step·done Task로 종결된 commit은 뺀다. — DESIGN §5
 - RequestReferences — 대화 요청 압축·치환은 검증된 run만 원자 변경하고 실패 run과 다른 run의 events를 바꾸지 않는다. — DESIGN §5.4·§10.6
 - TaskLogs — 필터·증분·원문 조회는 해당 Task의 run·event만 일관된 snapshot으로 읽고 event 없는 run 머리와 중첩 gate 관계를 잃지 않는다. — DESIGN §5.4·§18.6
-- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨긴다. — DESIGN §5.4·§8.5·§10.7
+- UsageQueries — Goal·Task·stage·모델·attempt 집계는 캐시·tried를 구별해 실제 사용량을 합산하고 사용 기록 없는 예약 Goal을 숨기며, 응답별 캐시 연속성 판정은 run에 누적되어 기간 안 run만 행 키별로 합산된다. — DESIGN §5.4·§8.5·§10.7
 - QuotaStorage — 관측 갱신은 조회 snapshot과 헤더 병합 규칙을 지키며 조회 실패가 마지막 성공 관측을 지우지 않는다. — DESIGN §5.5·§8.5
 - JudgeUsage — 판정의 요청·토큰·오류를 purpose별로 기록하고 UTC 오늘·월·전체·Goal별 집계를 제공하며, 옛 CHECK의 DB는 open에서 `memory` purpose를 받도록 재구성된다. — DESIGN §5.1·§5.5·§12.9
 - MaestroNotices — Maestro 결정·한도는 원인 run과 목적지를 기준으로 읽어 해결된 사건을 현재 사람 넘김으로 오인하지 않으며 상담 트리거를 거부하고 저장된 상담은 이력에만 남긴다. — DESIGN §12.4·§19.1
@@ -250,6 +250,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 - LogOutput — 텍스트와 원문 log는 run별 사건 순서와 원문 대화를 보존하고 잘못된 참조를 정상 대화로 출력하지 않는다. — DESIGN §10.6
 - UsageOutput — 사용량·회고·attempt 명령은 지정 기간·필터의 캐시 제외 입력·전체 입력·출력과 판정 추정 비용을 구별해 보여 준다. — DESIGN §10.7·§8.5·§12.9
 - GateCommand — gate 명령은 엔진과 같은 현재 tree 정의·affected·없음 규칙으로 실행하고 결과·revision·exit를 보고한다. — DESIGN §6·§10
+- UICheck — uicheck는 fixture 콘솔 화면을 정해진 수만큼 캡처해 모두 캡처한 뒤 각각 asset 하나와 질문 표로 판정을 요청하고, enabled 질문의 임계값 초과만 실패로 하며 판정 꺼짐·캡처 실패는 요청 없이, Jev 요청 오류는 요청 뒤에 SKIPPED로 통과시키되 SKIPPED도 요약과 `--out` 보고서를 남기고, calibrate는 캡처를 먼저 모두 끝낸 뒤 질문별 AUROC와 두 집합을 분리하는 임계값을 낸다. — DESIGN §14.2·§10
 - LoginAccounts — 등록 표·설정의 provider ID와 생성자 대응이 같고 추가한 키 provider도 auth 파일로 로드·요청하며, CLI는 Login인 항목만 받고 로그인·logout은 다음 계정 연결·지정 계정 해제와 엔진 알림을 한다. — DESIGN §8.1·§8.4
 - AccountSelection — 요청은 역할 모델·계정 순서를 따르며 거부·모델 미지원·사용량·크레딧에 따라 같은 요청을 다음 유효 대상으로 보내고 reasoning은 provider 출처·계정 전환 규칙대로 전달하며 Claude 요청·응답에만 설정된 캐시 시간을 붙인다. — DESIGN §8.4·§8.5
 - AccountProfiles — 프로필 조회는 허용 시점·provider만 읽어 이메일·플랜·추정 갱신일을 표시하고 실패 때 이전 유효 정보를 지킨다. — DESIGN §8.5

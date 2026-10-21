@@ -21,11 +21,13 @@ import (
 
 type arguments struct {
 	command, project, branch, provider, account string
+	out, browser                                string
 	values                                      []string
 	attempt                                     int
 	run, seq                                    int64
 	deny                                        bool
 	raw, child, all, now, start, jsonOutput     bool
+	calibrate                                   bool
 	untilSet, nowSet                            bool
 	until, since                                string
 	childArgs                                   []string
@@ -91,6 +93,9 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 	fs.StringVar(&a.until, "until", "", "run up to <goal>[/<task>]")
 	fs.BoolVar(&a.now, "now", false, "halt current work and wait for a new child")
 	fs.BoolVar(&a.all, "all", false, "test all packages for gate")
+	fs.StringVar(&a.out, "out", "", "uicheck capture directory")
+	fs.StringVar(&a.browser, "browser", "", "uicheck headless browser executable")
+	fs.BoolVar(&a.calibrate, "calibrate", false, "uicheck question calibration")
 	fs.BoolVar(&a.raw, "raw", false, "raw JSON events")
 	fs.StringVar(&a.since, "since", "7d", "metrics lookback duration")
 	fs.BoolVar(&a.jsonOutput, "json", false, "metrics as JSON")
@@ -111,7 +116,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		}
 		flags = append(flags, word)
 		name := strings.TrimLeft(strings.SplitN(word, "=", 2)[0], "-")
-		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
+		if !map[string]bool{"raw": true, "child": true, "all": true, "now": true, "start": true, "json": true, "deny": true, "calibrate": true}[name] && !strings.Contains(word, "=") && i+1 < len(args) {
 			i++
 			flags = append(flags, args[i])
 		}
@@ -124,7 +129,7 @@ func parseArguments(args []string, cwd string) (arguments, error) {
 		a.nowSet = a.nowSet || f.Name == "now"
 	})
 	if len(words) == 0 {
-		return a, errors.New("usage: theora <project add|project list|login|logout|goal add|compare add|goal update|goal close|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|task approve|usage|retro metrics|retro attempts|ui|gate|version>")
+		return a, errors.New("usage: theora <project add|project list|login|logout|goal add|compare add|goal update|goal close|goal issue|goal stop|goal start|run|start|stop|status|log|events compact|task retry|task answer|task tell|task grant|task approve|usage|retro metrics|retro attempts|ui|gate|uicheck|version>")
 	}
 	a.command, a.values = words[0], words[1:]
 	switch a.command {
@@ -148,7 +153,7 @@ func validateArguments(a arguments, fs *flag.FlagSet) error {
 	if strings.TrimSpace(a.branch) == "" {
 		return errors.New("--branch must not be blank")
 	}
-	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task approve": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "version": {0, 0}}
+	counts := map[string][2]int{"project add": {1, 1}, "project list": {0, 0}, "login": {0, 0}, "logout": {0, 0}, "run": {0, 0}, "start": {0, 1}, "stop": {0, 1}, "ui": {0, 0}, "ui stop": {0, 0}, "status": {0, 1}, "usage": {0, 1}, "log": {1, 1}, "goal add": {1, 1}, "compare add": {1, 1}, "goal update": {1, 1}, "goal close": {2, 2}, "goal issue": {1, 1}, "goal stop": {1, 1}, "goal start": {1, 1}, "task approve": {1, 1}, "task retry": {1, 1}, "task answer": {2, 2}, "task tell": {2, 2}, "task grant": {2, 2}, "gate": {0, 0}, "events compact": {0, 0}, "retro metrics": {0, 0}, "retro attempts": {0, 0}, "uicheck": {0, 0}, "version": {0, 0}}
 	count, ok := counts[a.command]
 	if !ok || len(a.values) < count[0] || len(a.values) > count[1] {
 		return fmt.Errorf("invalid command or arguments for %q", a.command)
@@ -204,6 +209,8 @@ func flagAllowed(command, name string) bool {
 		return map[string]bool{"project": true, "now": true}[name]
 	case "gate", "status":
 		return map[string]bool{"project": true, "all": true}[name]
+	case "uicheck":
+		return map[string]bool{"project": true, "out": true, "browser": true, "calibrate": true}[name]
 	case "retro metrics", "retro attempts":
 		return map[string]bool{"project": true, "since": true, "json": true}[name]
 	case "project add", "project list":
@@ -220,15 +227,8 @@ func flagAllowed(command, name string) bool {
 }
 
 func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Writer, logger *slog.Logger, checkGh func(context.Context, string) error) (int, error) {
-	switch a.command {
-	case "version":
-		return versionCommand(out)
-	case "project add", "project list":
-		return projectCommand(ctx, a, cwd, out)
-	case "gate":
-		return gateCommand(ctx, a.project, out, a.all)
-	case "events compact":
-		return eventsCompact(ctx, a.project, out, stderr)
+	if code, done, err := dispatchSettingsFree(ctx, a, cwd, out, stderr); done {
+		return code, err
 	}
 	cfg, err := config.Load(filepath.Join(a.project, ".theora", "config", "theora.json"))
 	if err != nil {
@@ -267,6 +267,29 @@ func dispatch(ctx context.Context, a arguments, cwd string, out, stderr io.Write
 		return commandCode(err), err
 	}
 	return databaseWithCompare(ctx, a, cfg, cwd, out, logger)
+}
+
+// dispatchSettingsFree runs the commands that work without project settings,
+// so a gate worktree without .theora/config still runs uicheck (§10.1).
+func dispatchSettingsFree(ctx context.Context, a arguments, cwd string, out, stderr io.Writer) (int, bool, error) {
+	switch a.command {
+	case "version":
+		code, err := versionCommand(out)
+		return code, true, err
+	case "project add", "project list":
+		code, err := projectCommand(ctx, a, cwd, out)
+		return code, true, err
+	case "gate":
+		code, err := gateCommand(ctx, a.project, out, a.all)
+		return code, true, err
+	case "uicheck":
+		code, err := uicheckCommand(ctx, a, out)
+		return code, true, err
+	case "events compact":
+		code, err := eventsCompact(ctx, a.project, out, stderr)
+		return code, true, err
+	}
+	return 0, false, nil
 }
 
 func versionCommand(out io.Writer) (int, error) {

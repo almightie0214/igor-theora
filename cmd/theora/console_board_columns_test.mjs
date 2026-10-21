@@ -87,6 +87,8 @@ bulkIcons($('#project-operations'));
  const input=$('.column-menu input');assert.equal(document.activeElement,input);assert.equal(input.getAttribute('role'),'combobox');assert.equal(input.getAttribute('aria-autocomplete'),'list');
  assert.equal($('.column-menu [role="listbox"]').getAttribute('aria-multiselectable'),'true');
  assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['A/peer','1'],['A/g','5']]);
+ // Every option titles its whole value, so a clipped row can be read in full (원칙 14).
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>n.getAttribute('title')),['G-12 | Zeta <Goal>','G-7 | Column Goal']);
  assert.equal($('.column-menu img'),null);
  input.value='not a value';dispatch('input',{target:input});assert.equal(all('.column-menu [role="option"]').length,0);
  dispatch('keydown',{target:input,key:'ArrowDown'});dispatch('keydown',{target:input,key:'Enter'});assert.equal(all('#board tr[data-task]').length,6);
@@ -121,6 +123,7 @@ bulkIcons($('#project-operations'));
  assert.equal($('.column-menu input'),null);
  const statusList=$('.column-menu [role="listbox"]');assert.equal(document.activeElement,statusList);assert.equal(statusList.getAttribute('tabindex'),'0');
  assert.deepEqual(all('.column-menu [role="option"]').map(n=>[n.dataset.columnValue,n.querySelector('small').textContent]),[['running','1'],['paused','1'],['blocked','1'],['pending','2'],['done','1'],['closed','0']]);
+ assert.deepEqual(all('.column-menu [role="option"]').map(n=>n.getAttribute('title')),['실행 중','일시정지','막힘','대기','완료','닫힘'],'each fixed-value option titles its whole value');
  const closed=$('.column-menu [data-column-value="closed"]');assert.equal(closed.getAttribute('aria-disabled'),null);assert.ok(closed.classList.contains('zero'));closed.click();assert.match($('#goal-empty').textContent,/일치하는 Task가 없습니다/);assert.equal(document.activeElement,statusList);
  $('.column-menu [data-column-clear]').click();
  for(let i=0;i<3;i++)dispatch('keydown',{target:statusList,key:'ArrowDown'});
