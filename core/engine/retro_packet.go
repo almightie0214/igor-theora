@@ -33,6 +33,10 @@ func (e *Engine) retroPacket(ctx context.Context, tree string, runs []store.Run,
 	if err != nil {
 		return "", metrics, err
 	}
+	structure, err := e.structurePacket(tree, metrics)
+	if err != nil {
+		return "", metrics, err
+	}
 	reviews, err := e.deps.Store.RetroReviews(ctx, since, now)
 	if err != nil {
 		return "", metrics, err
@@ -51,7 +55,7 @@ func (e *Engine) retroPacket(ctx context.Context, tree string, runs []store.Run,
 	}
 	data, _ := json.Marshal(metrics)
 	cardData, _ := json.Marshal(cards)
-	packet := fmt.Sprintf("# Retro\nID: retro\nPeriod: %s ~ %s\n\n# Metrics\n%s\n\n%s# Reviews\n%s\n\n# Lessons\n%s\n\n# Cards\n%s\n\n# Goals\n%s", since.Format(time.RFC3339), now.Format(time.RFC3339), data, duplicates, retroReviews(reviews), lessons, cardData, goals)
+	packet := fmt.Sprintf("# Retro\nID: retro\nPeriod: %s ~ %s\n\n# Metrics\n%s\n\n%s%s# Reviews\n%s\n\n# Lessons\n%s\n\n# Cards\n%s\n\n# Goals\n%s", since.Format(time.RFC3339), now.Format(time.RFC3339), data, duplicates, structure, retroReviews(reviews), lessons, cardData, goals)
 	return packet, metrics, nil
 }
 
@@ -76,6 +80,42 @@ func (e *Engine) duplicatePacket(tree string, metrics store.Metrics) (string, er
 		section += fmt.Sprintf("(+%d more)\n", len(groups)-50)
 	}
 	return section + "\n", nil
+}
+
+// structurePacket adds the current tree's production Go line counts and their
+// packet section. A measurement failure fails the run instead of reporting an
+// unmeasured zero.
+func (e *Engine) structurePacket(tree string, metrics store.Metrics) (string, error) {
+	if e.deps.MeasureLines == nil {
+		return "", nil
+	}
+	count, err := e.deps.MeasureLines(tree)
+	if err != nil {
+		return "", err
+	}
+	metrics.Values["core_lines"] = store.Metric{Value: float64(count.CoreLines), Runs: []int64{}}
+	metrics.Values["cmd_theora_lines"] = store.Metric{Value: float64(count.CmdTheoraLines), Runs: []int64{}}
+	entries := []lineEntry{{"cmd/theora", count.CmdTheoraLines}}
+	for name, lines := range count.PackageLines {
+		metrics.Values["package_lines@"+name] = store.Metric{Value: float64(lines), Runs: []int64{}}
+		entries = append(entries, lineEntry{name, lines})
+	}
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].lines == entries[j].lines {
+			return entries[i].name < entries[j].name
+		}
+		return entries[i].lines > entries[j].lines
+	})
+	section := "# Structure\nProduction Go lines per package (tests excluded); evidence metrics core_lines, cmd_theora_lines, package_lines@<package>.\n"
+	for _, entry := range entries {
+		section += fmt.Sprintf("%s %d\n", entry.name, entry.lines)
+	}
+	return section + "\n", nil
+}
+
+type lineEntry struct {
+	name  string
+	lines int
 }
 
 func (e *Engine) retroGoals(ctx context.Context) (string, error) {

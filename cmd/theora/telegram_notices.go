@@ -156,15 +156,6 @@ func telegramSystemNotices(ctx context.Context, s *store.Store, project string) 
 	if notice := consoleStopNotice(row); notice != nil {
 		result = append(result, telegramNotice{key: notice["key"].(string), text: notice["title"].(string) + "\n" + notice["text"].(string)})
 	}
-	steps, err := s.LineSteps(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, step := range steps {
-		if step.To > step.From {
-			result = append(result, telegramNotice{task: step.Task, key: "structure:" + step.Key + ":" + step.Commit, text: fmt.Sprintf("📐 구조 검토 %s (T-%d)", step.Text(), step.TaskSeq)})
-		}
-	}
 	return result, nil
 }
 

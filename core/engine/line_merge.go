@@ -11,7 +11,7 @@ import (
 func (e *Engine) commitLineBudget(ctx context.Context, a *attemptState, repo Git, path, head, code string, fast bool, rerun *bool) (string, error) {
 	a.budgetCodeCommit = code
 	if !fast && e.deps.MeasureLines != nil {
-		if _, err := e.measureAndGrantLines(ctx, a, path, head); err != nil {
+		if _, _, err := e.measureAndGrantLines(ctx, a, path, head); err != nil {
 			// Keep parser diagnostics on a gate row and retain the code tree
 			// for the existing merged-tree fix-round path.
 			return "", e.mergedGate(ctx, a, path, head, code, rerun, err)
