@@ -27,6 +27,7 @@ type loop struct {
 	lastInput                  int
 	skipInput                  bool
 	lastTarget                 codex.TargetAccount
+	cache                      cacheState
 	requests                   requestLog
 	rules                      ruleState
 	designRequests             int
@@ -219,6 +220,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	if err := l.designObserver(&req); err != nil {
 		return codex.Response{}, err
 	}
+	sent := l.spec.Clock.Now()
 	resp, err = l.spec.Provider.Complete(ctx, req)
 	if streamErr := l.stream.finish(err != nil || resp.Status != "completed"); streamErr != nil {
 		// Preserve accounting and response records, but fail before any tools run.
@@ -247,7 +249,9 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	l.lastInput = resp.Usage.Input
 	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, resp.Usage.Input
 	l.responses++
-	return resp, l.emit(ModelResponse, resp)
+	record, judged := l.cache.judge(req, sent, resp)
+	l.cache = cacheNext(req, sent, resp)
+	return resp, l.emit(ModelResponse, storedResponse(resp, record, judged))
 }
 
 func (l *loop) emit(kind string, value any) error {

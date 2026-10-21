@@ -55,6 +55,7 @@ func Open(path string) (*Store, error) {
 		rebuildRuns, rebuildEdges, rebuildJudgeUsage,
 		ensureDisplayColumns, addTaskAllowedColumn, addTaskCompareColumn, addGoalStoppedColumn, ensureExecutionSchema, addBriefTask,
 		addAssistantKind, addDesignTask, addRetroTask, addLanesTask, fillNullSeq, ensureModelUsage,
+		addRunCacheColumn, ensureCacheTrigger,
 	} {
 		if err := change(db); err != nil {
 			return nil, errors.Join(err, s.Close())
