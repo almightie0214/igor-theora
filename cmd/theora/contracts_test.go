@@ -211,14 +211,17 @@ func caseRunHarnessFile(t *testing.T) {
 		projectText   string
 		wantErr       error
 		wantPath      string
+		wantReason    string
 		wantSource    string
 		wantFile      string
 	}{
-		{"missing file", missing, "", errRunHarnessUnreadable, missing, "", ""},
-		{"directory", directory, "", errRunHarnessUnreadable, directory, "", ""},
-		{"readable file", readable, "", nil, "", "theora", readable},
-		{"project file wins", missing, "# project harness\n", nil, "", "project", projectHarness},
-		{"empty value", "", "", errRunHarnessMissing, "", "", ""},
+		{"missing file", missing, "", errRunHarnessUnreadable, missing, "", "", ""},
+		// The mode comes from os.Stat: opening a non-regular path first would
+		// either wait for a writer (a FIFO) or report the open error instead.
+		{"directory", directory, "", errRunHarnessUnreadable, directory, "not a regular file", "", ""},
+		{"readable file", readable, "", nil, "", "", "theora", readable},
+		{"project file wins", missing, "# project harness\n", nil, "", "", "project", projectHarness},
+		{"empty value", "", "", errRunHarnessMissing, "", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if err := os.RemoveAll(filepath.Join(project, ".theora")); err != nil {
@@ -230,7 +233,7 @@ func caseRunHarnessFile(t *testing.T) {
 			var logs bytes.Buffer
 			err := logContractSources(config.Project{Path: project, RoleContracts: contracts, HarnessContract: tc.harness}, slog.New(slog.NewJSONHandler(&logs, nil)))
 			if tc.wantErr != nil {
-				if !errors.Is(err, tc.wantErr) || !runConfigurationError(err) || !strings.Contains(err.Error(), tc.wantPath) {
+				if !errors.Is(err, tc.wantErr) || !runConfigurationError(err) || !strings.Contains(err.Error(), tc.wantPath) || !strings.Contains(err.Error(), tc.wantReason) {
 					t.Fatalf("harness %q error = %v; want %v with %s", tc.harness, err, tc.wantErr, tc.wantPath)
 				}
 				if logs.Len() != 0 {

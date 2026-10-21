@@ -279,17 +279,20 @@ func logContractSources(project config.Project, logger *slog.Logger) error {
 }
 
 // openHarnessFile reports an unset, non-regular, or unreadable Theora harness file.
+// The mode check precedes opening because opening a FIFO would wait for a writer.
 func openHarnessFile(path string) error {
 	if path == "" {
 		return errRunHarnessMissing
 	}
-	file, err := os.Open(path)
+	info, err := os.Stat(path)
+	if err == nil && !info.Mode().IsRegular() {
+		err = errors.New("not a regular file")
+	}
 	if err == nil {
-		info, statErr := file.Stat()
-		if statErr == nil && !info.Mode().IsRegular() {
-			statErr = errors.New("not a regular file")
+		var file *os.File
+		if file, err = os.Open(path); err == nil {
+			err = file.Close()
 		}
-		err = errors.Join(statErr, file.Close())
 	}
 	if err != nil {
 		return fmt.Errorf("%w: %s: %v", errRunHarnessUnreadable, path, err)
