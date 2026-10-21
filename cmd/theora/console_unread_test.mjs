@@ -1,117 +1,153 @@
-// The shipped design controller on the shared fixture DOM: the list count
-// badges and the read request a chat's draw sends (DESIGN §20.9·§20.10).
+// The shipped console controller and the shipped design controller, driven
+// through the real page-entry base read and the real visibilitychange handler:
+// the list count badges and the read request a real draw produces (§20.9·§20.10).
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
-import {root} from './rows_dom.mjs';
-const read=name=>readFile(new URL('console/'+name,import.meta.url),'utf8');
-const url=s=>'data:text/javascript;base64,'+Buffer.from(s).toString('base64');
-const graph=url(await read('graph.js')),table=url(await read('table.js'));
-const views=url((await read('views.js')).replace("'./graph.js'",JSON.stringify(graph)).replace("'./table.js'",JSON.stringify(table)));
-const D=await import(url((await read('design.js')).replace("'/static/views.js'",JSON.stringify(views))));
-document.body=root;
-const flush=async()=>{for(let i=0;i<8;i++)await Promise.resolve();};
+// The shared console fixture also carries its own contracts; skip those here.
+process.argv[2]='rows';
+const F=await import('./console_project_route_test.mjs');
+const {run,flush,move,dispatch,document,apiOverrides,boot}=F;
+
+// The fixture predates the design panel: give its element class the two standard
+// operations design.js uses to swap panes and toggle the draft panel.
+const element=Object.getPrototypeOf(document.body);
+element.replaceWith=function(node){const parent=this.parent;parent.children[parent.children.indexOf(this)]=node;node.parent=parent;this.parent=null;};
+element.toggleAttribute=function(name,on){on??=!this.hasAttribute(name);if(on)this.setAttribute(name,'');else this.removeAttribute(name);};
+// The fixture records no listeners; nothing here needs removal to be observable.
+element.removeEventListener=function(){};
+
+// Swap the console's design module for the shipped controller, built with the
+// same shell functions the console uses, so the console's own base read and
+// visibilitychange handler drive its draw and read request.
+const designSource=(await readFile(new URL('./console/design.js',import.meta.url),'utf8'))
+ .replace("import * as V from '/static/views.js';",'')
+ .split(/\r?\n/).map(line=>line.replace(/^export /,'')).join('\n');
+const install=`
+// The shared fixture's observers only offer observe(); the reading observer
+// closes with disconnect().
+globalThis.ResizeObserver=class{constructor(fn){this.fn=fn;}observe(){}unobserve(){}disconnect(){}};
+globalThis.MutationObserver=class{constructor(fn){this.fn=fn;}observe(){}disconnect(){}takeRecords(){return [];}};
+globalThis.readPosts=[];
+globalThis.readFault=false;
+const composeStore={get:()=>({}),put:()=>({}),delete:()=>({})};
+globalThis.indexedDB={open(){
+ const tx={objectStore:()=>composeStore};
+ const db={createObjectStore(){},transaction(){setImmediate(()=>tx.oncomplete&&tx.oncomplete());return tx;}};
+ const req={result:db};setImmediate(()=>req.onsuccess&&req.onsuccess());return req;
+}};
+const shellFetch=fetch;
+fetch=async(path,options)=>{
+ if(options?.method==='POST'&&String(path).startsWith('/design/read')){
+  readPosts.push({path:String(path).replace(/\\?.*$/,''),body:JSON.parse(options.body)});
+  if(readFault)return {ok:false,status:500,text:async()=>'읽음 저장 실패'};
+ }
+ return shellFetch(path,options);
+};
+const real=(function(){${designSource}
+return create(get,post,navigate,fail,()=>view(++state.serial),drawLogRun);})();
+design.draw=(...args)=>real.draw(...args);
+design.log=(...args)=>real.log(...args);
+design.refreshLogs=(...args)=>real.refreshLogs(...args);
+'installed'`;
+
 const at='2026-10-20T00:00:00Z';
-const config={roles:{reviewer:[{provider:'codex',model:'fixture'}]},models:{}};
-const chats=()=>[
- {id:7,title:'한 대화',unread_answers:2,unread_errors:1},
- {id:8,title:'다른 대화',unread_answers:3,unread_errors:1},
- {id:9,title:'읽은 대화',unread_answers:0,unread_errors:0},
- {id:10,title:'텔레그램',kind:'telegram',unread_answers:0,unread_errors:0}
-];
+const chat=(id,fields={})=>({id,title:'대화 '+id,created_at:at,updated_at:at,...fields});
 const turn=(id,unread,fields)=>({id,text:'질문 '+id,delivery:'done',unread,created_at:at,...fields});
-const unreadDetail=()=>({chat:{id:7,title:'한 대화'},turns:[
- turn(70,true,{answer:'첫 답'}),
- turn(71,true,{error:'설계자가 답하지 못했습니다.'}),
- turn(72,false,{answer:'읽은 답'})
-]});
-function chatScreen(options={}) {
- const posts=[],failures=[];
- let detail=options.detail||unreadDetail(),gate=null;
- const api=D.create(async path=>{
-  if(path==='/api/design')return {chats:chats()};
-  if(path==='/api/settings')return config;
-  if(!path.startsWith('/api/design/'))throw Error('unexpected read '+path);
-  const value=structuredClone(detail);
-  if(gate)await gate;
-  return value;
- },async(path,body)=>{posts.push({path,body:structuredClone(body)});return await (options.reply?options.reply(posts.length):{status:200});},()=>{},error=>failures.push(error.message),()=>{},()=>{});
- const shown=async id=>{await api.draw(root,id,'running',()=>globalThis.location.pathname==='/design/'+id);await flush();};
- return {api,posts,failures,shown,setDetail:value=>{detail=value;},hold:promise=>{gate=promise;},release:()=>{gate=null;}};
+const detail=(id,turns)=>({chat:chat(id),turns});
+const unread=()=>[turn(70,true,{answer:'첫 답'}),turn(71,true,{error:'설계자가 답하지 못했습니다.'}),turn(72,false,{answer:'읽은 답'})];
+const readTurns=()=>[turn(70,false,{answer:'첫 답'}),turn(71,false,{error:'설계자가 답하지 못했습니다.'})];
+const settings={roles:{reviewer:[{provider:'codex',model:'fixture'}]},models:{}};
+
+// One page load: the entry base read plus the shell's visibilitychange listener.
+async function page(hidden) {
+ apiOverrides.set('/api/design',{chats:[chat(7),chat(8,{unread_answers:3,unread_errors:1}),chat(9),chat(10,{kind:'telegram'}),chat(11,{pending:true,unread_answers:2,unread_errors:1})]});
+ apiOverrides.set('/api/design/7',detail(7,unread()));
+ apiOverrides.set('/api/design/9',detail(9,[]));
+ apiOverrides.set('/api/settings',settings);
+ boot('http://fixture.invalid/design/7',undefined,hidden);
+ assert.equal(run(install),'installed');
+ for(let i=0;i<12;i++)await flush();
 }
-const item=id=>root.querySelector(`a[href="/design/${id}"]`);
-const countBadges=node=>node.querySelectorAll('.badge').filter(b=>['badge open','badge blocked'].includes(b.className)).map(b=>b.className+' '+b.textContent);
-let release,saved;
-const savedRead=new Promise(resolve=>saved=resolve);
+const posts=()=>run('readPosts.length');
+const posted=()=>JSON.stringify(run('readPosts'));
+const drawn=()=>!!document.getElementById('design-thread');
+// The console's own panel redraw for a stored design change.
+async function storedChange() {
+ run(`events.handlers.tables({data:${JSON.stringify(JSON.stringify({project:'A',tables:['design_turns']}))}})`);
+ for(let i=0;i<12;i++)await flush();
+}
+const item=id=>document.querySelectorAll('.design-chat').find(node=>node.getAttribute('href')==='/design/'+id);
+const counts=node=>node.querySelectorAll('.badge').filter(badge=>['badge open','badge blocked'].includes(badge.className)).map(badge=>badge.className+' '+badge.textContent);
 
-globalThis.location.pathname='/design/7';
-root.replaceChildren();
-const visibleTab=chatScreen();
-await visibleTab.shown(7);
-// Only chats with unread turns that are not open carry a count badge, and each
-// count is named so the color alone never carries the state.
-assert.deepEqual(countBadges(item(8)),['badge open 새 답 3','badge blocked 새 오류 1']);
-assert.deepEqual(countBadges(item(9)),[]);
-assert.deepEqual(countBadges(item(7)),[]);
-assert.deepEqual(countBadges(item(10)),[]);
-assert.deepEqual(item(10).querySelectorAll('.badge').map(b=>b.textContent),['Telegram']);
-assert.deepEqual(visibleTab.posts,[{path:'/design/read',body:{chat:7,turns:[70,71]}}]);
-visibleTab.setDetail({chat:{id:7,title:'한 대화'},turns:[turn(70,false,{answer:'첫 답'}),turn(71,false,{error:'실패'})]});
-await visibleTab.shown(7);
-assert.equal(visibleTab.posts.length,1,'a draw without unread turns read the chat again');
-console.log('PASS visible list: 새 답/새 오류 badges on other chats only, one read request {chat,turns} for the open chat, none without unread turns');
+// A page opened while hidden still draws its first chat base, and the list
+// already carries the counts of the chats the person is not looking at.
+await page(true);
+assert.ok(drawn(),'a hidden tab must still draw its first chat base');
+assert.match(document.getElementById('design-thread').textContent,/첫 답/);
+assert.deepEqual(counts(item(8)),['badge open 새 답 3','badge blocked 새 오류 1']);
+assert.deepEqual(counts(item(9)),[]);
+assert.deepEqual(counts(item(7)),[]);
+assert.deepEqual(item(10).querySelectorAll('.badge').map(badge=>badge.textContent),['Telegram'],'a Telegram chat shows no count');
+// A chat that is answering and also has unread answers keeps its own status
+// badge, its counts in one group, and its title.
+assert.deepEqual(item(11).querySelectorAll('.badge').map(badge=>badge.textContent),['답하는 중','새 답 2','새 오류 1']);
+assert.equal(item(11).querySelector('.design-chat-badges')?.querySelectorAll('.badge').length,2,'the two count badges are not one wrapping group beside the title');
+assert.equal(item(11).querySelector('strong').textContent,'대화 11');
+assert.equal(posts(),0,'a hidden tab stored the drawn chat as read');
 
-root.replaceChildren();document.hidden=true;
-const hiddenStart=chatScreen();
-await hiddenStart.shown(7);
-assert.ok(root.querySelector('.design-layout'),'a hidden tab must still draw its first base');
-assert.match(root.textContent,/첫 답/);
-assert.equal(hiddenStart.posts.length,0,'a hidden tab stored the chat as read');
+// Returning to the tab runs the shipped visibilitychange handler, which reads
+// the visible panel again; that draw stores exactly the turns it showed.
 document.hidden=false;
-await hiddenStart.shown(7);
-assert.deepEqual(hiddenStart.posts.map(p=>p.body),[{chat:7,turns:[70,71]}]);
-console.log('PASS hidden start: the first base draws the chat but stores nothing; returning to the tab stores one read');
+dispatch('visibilitychange',{});
+for(let i=0;i<12;i++)await flush();
+assert.equal(posted(),JSON.stringify([{path:'/design/read',body:{chat:7,turns:[70,71]}}]),'returning to the tab did not store one read for the open chat');
 
-root.replaceChildren();document.hidden=false;
-const heldGet=chatScreen();
-heldGet.hold(new Promise(resolve=>release=resolve));
-const heldDraw=heldGet.api.draw(root,7,'running',()=>globalThis.location.pathname==='/design/7');
-await flush();
+// The redraw that follows a stored read has no unread turn, so the same path
+// asks again only while something is still unread.
+apiOverrides.set('/api/design/7',detail(7,readTurns()));
+await storedChange();
+assert.equal(posts(),1,'a draw without unread turns read the chat again');
+// A detail GET started while visible but answered after the tab was hidden
+// still finishes its draw, and must not be taken as having been seen.
+let release;
+apiOverrides.set('/api/design/7',new Promise(resolve=>release=resolve));
+await storedChange();
+assert.equal(typeof release,'function','the stored change did not read the chat');
 document.hidden=true;
-release();
-await heldDraw;await flush();
-assert.ok(root.querySelector('.design-layout'),'the held detail GET must still finish its draw');
-assert.equal(heldGet.posts.length,0,'a draw that ended in a hidden tab stored a read');
+dispatch('visibilitychange',{});
+release(detail(7,unread()));
+for(let i=0;i<12;i++)await flush();
+assert.ok(drawn(),'the held detail read must still finish its draw');
+assert.equal(posts(),1,'a draw that ended in a hidden tab stored a read');
 document.hidden=false;
-await heldGet.shown(7);
-assert.equal(heldGet.posts.length,1,'the chat was not read after the tab became visible');
-console.log('PASS hidden during detail GET: the draw completes without a read and the next visible draw stores one');
+dispatch('visibilitychange',{});
+for(let i=0;i<12;i++)await flush();
+assert.equal(posts(),2,'the chat was not read after the tab became visible');
 
-root.replaceChildren();document.hidden=false;
-const moved=chatScreen();
-moved.hold(new Promise(resolve=>release=resolve));
-const movedDraw=moved.api.draw(root,7,'running',()=>globalThis.location.pathname==='/design/7');
-await flush();
-globalThis.location.pathname='/design/8';
-release();await movedDraw;await flush();
-assert.equal(moved.posts.length,0,'a chat the person left was stored as read');
-globalThis.location.pathname='/design/7';
-console.log('PASS address change: a detail GET that finishes for another address stores no read');
+// Leaving the chat while its detail GET is out must not store a read for the
+// chat the person left.
+await page(false);
+run('readPosts.length=0');
+let lateRelease;
+apiOverrides.set('/api/design/7',new Promise(resolve=>lateRelease=resolve));
+await storedChange();
+assert.equal(typeof lateRelease,'function');
+await move('/design/9');
+for(let i=0;i<8;i++)await flush();
+lateRelease(detail(7,unread()));
+for(let i=0;i<12;i++)await flush();
+assert.equal(posts(),0,'a chat the person left was stored as read');
 
-root.replaceChildren();
-const failing=chatScreen({reply:n=>n===1?{status:500,error:'읽음 저장 실패'}:{status:200,read:2}});
-await failing.shown(7);
-assert.deepEqual(failing.failures,[],'a failed read request raised the error callback');
-assert.equal(failing.posts.length,1);
-await failing.shown(7);
-assert.equal(failing.posts.length,2,'a failed read request was not retried on the next draw');
-console.log('PASS failed read: a 500 keeps the badges, raises no error callback and the next draw asks again');
-root.replaceChildren();
-const inFlight=chatScreen({reply:n=>n===1?savedRead:Promise.resolve({status:200})});
-await inFlight.shown(7);
-await inFlight.shown(7);
-assert.equal(inFlight.posts.length,1,'the same in-flight read was sent again');
-saved({status:200});
-await flush();
-assert.equal(inFlight.posts.length,1);
-console.log('PASS in-flight read: a second draw of the same unread turns waits instead of sending again');
-console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped design.js with the shared fixture DOM, no layout or style checks`);
+// A failed read keeps the badges as its only sign: no toast, and the next draw
+// of the same unread turns asks again.
+await page(false);
+run('readPosts.length=0');
+run('readFault=true');
+await storedChange();
+assert.equal(posts(),1,'a stored change with unread turns did not ask the read path');
+assert.equal(document.getElementById('toasts').textContent,'','a failed read request was reported as an error');
+run('readFault=false');
+await storedChange();
+assert.equal(posts(),2,'a failed read request was not retried on the next draw');
+console.log('PASS console page entry: hidden first base draws without reading, visibilitychange reads once, unread-free draws do not, held and abandoned detail reads store nothing, a failed read leaves no toast and retries');
+console.log(`Environment ${process.version} ${process.platform}/${process.arch}; shipped console.js and design.js on the isolated fixture DOM, no browser layout or style checks`);

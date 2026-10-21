@@ -17,7 +17,7 @@ func TestConsoleDesignUnread(t *testing.T) {
 	t.Run("ReadRequest", caseConsoleDesignUnreadRead)
 	t.Run("ReadBoundaries", caseConsoleDesignUnreadBoundaries)
 	t.Run("ReadDOM", func(t *testing.T) {
-		runConsoleBrowser(t, consoleModuleDir(t, "console_unread_test.mjs", "rows_dom.mjs"), "console_unread_test.mjs")
+		runConsoleBrowser(t, consoleModuleDir(t, "console_unread_test.mjs", "console_project_route_test.mjs"), "console_unread_test.mjs")
 	})
 }
 
@@ -107,8 +107,19 @@ func caseConsoleDesignUnreadRead(t *testing.T) {
 	_, s, _, h := writeConsole(t)
 	chat, turns := unreadChat(t, s)
 	foreign, foreignTurns := unreadChat(t, s)
+	// Another chat's still-unread turn id names its own chat: the owner keeps
+	// its count whether or not the id already read that turn.
+	if read := consoleUnreadRead(t, h, foreign, []int64{turns[0]}); read != 0 {
+		t.Fatalf("foreign turn read = %d, want 0", read)
+	}
+	if answers, errors := consoleUnreadList(t, h, chat); answers != 1 || errors != 1 {
+		t.Fatalf("another chat's request changed this chat: %d/%d", answers, errors)
+	}
+	if answers, errors := consoleUnreadList(t, h, foreign); answers != 1 || errors != 1 {
+		t.Fatalf("foreign counts before its own read = %d/%d, want 1/1", answers, errors)
+	}
 	if read := consoleUnreadRead(t, h, chat, []int64{turns[0], turns[1]}); read != 2 {
-		t.Fatalf("first read = %d, want 2", read)
+		t.Fatalf("first own read = %d, want 2", read)
 	}
 	if answers, errors := consoleUnreadList(t, h, chat); answers != 0 || errors != 0 {
 		t.Fatalf("counts after read = %d/%d, want 0/0", answers, errors)
@@ -116,15 +127,8 @@ func caseConsoleDesignUnreadRead(t *testing.T) {
 	if read := consoleUnreadRead(t, h, chat, []int64{turns[0], turns[1]}); read != 0 {
 		t.Fatalf("repeated read = %d, want 0", read)
 	}
-	// Another chat's turn id names its own chat and changes nothing here.
-	if read := consoleUnreadRead(t, h, foreign, []int64{turns[0]}); read != 0 {
-		t.Fatalf("foreign turn read = %d, want 0", read)
-	}
 	if answers, errors := consoleUnreadList(t, h, foreign); answers != 1 || errors != 1 {
-		t.Fatalf("foreign counts = %d/%d, want 1/1", answers, errors)
-	}
-	if answers, errors := consoleUnreadList(t, h, chat); answers != 0 || errors != 0 {
-		t.Fatalf("foreign read changed the owner: %d/%d", answers, errors)
+		t.Fatalf("the owner's read changed the other chat: %d/%d", answers, errors)
 	}
 	if read := consoleUnreadRead(t, h, foreign, []int64{foreignTurns[1]}); read != 1 {
 		t.Fatalf("foreign error read = %d, want 1", read)

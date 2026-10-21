@@ -33,8 +33,9 @@ function composer() {
 function chatBadge(c,open) {
  const tone=c.pending?'running':c.error?'blocked':'pending';
  const label=c.pending?'답하는 중':c.error?'오류':'';
- // The open chat shows no count badge: its detail read marks the turns read.
- const counts=c.id===open?'':(c.unread_answers>0?`<span class="badge open">${V.esc('새 답 '+c.unread_answers)}</span>`:'')+(c.unread_errors>0?`<span class="badge blocked">${V.esc('새 오류 '+c.unread_errors)}</span>`:'');
+ // A count group is its own flex child, so the 240px list wraps it below the
+ // title instead of squeezing the title away.
+ const counts=c.id===open?'':(c.unread_answers>0||c.unread_errors>0?`<span class="design-chat-badges">${c.unread_answers>0?`<span class="badge open">${V.esc('새 답 '+c.unread_answers)}</span>`:''}${c.unread_errors>0?`<span class="badge blocked">${V.esc('새 오류 '+c.unread_errors)}</span>`:''}</span>`:'');
  return (c.kind==='telegram'?'<span class="badge">Telegram</span>':'')+(label?`<span class="badge ${tone}">${V.esc(label)}</span>`:'')+counts;
 }
 function chatList(chats,id) {
