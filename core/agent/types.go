@@ -296,12 +296,13 @@ type responseRecord struct {
 	Cache *cacheRecord `json:"Cache,omitempty"`
 }
 
-// cacheState is the same run's previous request and response. Nothing is
-// judged until a response is recorded, so a run's first response has no key.
+// cacheState is the same run's previous complete request and response. Nothing
+// is judged until a response is recorded, so a run's first response has no key.
+// Compaction requests are not part of this chain (§7.5).
 type cacheState struct {
 	instructions string
 	tools        []byte
-	items        int
+	items        []codex.Item
 	sent         time.Time
 	target       codex.TargetAccount
 	ttl          string
@@ -312,15 +313,14 @@ type cacheState struct {
 // judge returns this response's cache record, or false when the previous
 // response cannot establish cache continuity: an input below the caching
 // threshold or another applied cache time would mix different expiries.
-// keep is this request's kept prefix count from its request record, if any.
-func (prev cacheState) judge(req codex.Request, keep *int, sent time.Time, resp codex.Response) (cacheRecord, bool) {
+func (prev cacheState) judge(req codex.Request, sent time.Time, resp codex.Response) (cacheRecord, bool) {
 	if !prev.used || prev.input < cacheMinInput || prev.ttl != resp.CacheTTL {
 		return cacheRecord{}, false
 	}
 	gap := sent.Sub(prev.sent)
 	record := cacheRecord{GapSeconds: int(gap / time.Second), TTL: resp.CacheTTL}
 	if resp.Usage.CachedInput*2 < prev.input {
-		record.Result = prev.breakReason(req, keep, gap, resp.Target())
+		record.Result = prev.breakReason(req, gap, resp.Target())
 	} else {
 		record.Result = hitResult(gap)
 	}
@@ -329,9 +329,9 @@ func (prev cacheState) judge(req codex.Request, keep *int, sent time.Time, resp 
 
 // breakReason is the first matching reason in the design's order: the request's
 // beginning, then the response target, then the interval between requests.
-func (prev cacheState) breakReason(req codex.Request, keep *int, gap time.Duration, target codex.TargetAccount) string {
+func (prev cacheState) breakReason(req codex.Request, gap time.Duration, target codex.TargetAccount) string {
 	switch {
-	case req.Instructions != prev.instructions || !bytes.Equal(toolsKey(req.Tools), prev.tools) || (keep != nil && *keep < prev.items):
+	case req.Instructions != prev.instructions || !bytes.Equal(toolsKey(req.Tools), prev.tools) || prev.kept(req) < len(prev.items):
 		return cachePrefix
 	case target != prev.target:
 		return cacheTarget
@@ -341,6 +341,28 @@ func (prev cacheState) breakReason(req codex.Request, keep *int, gap time.Durati
 		return cacheGap560
 	}
 	return cacheUnknown
+}
+
+// kept counts the leading items of this request that repeat the previous
+// complete request, capped at that request's item count. It is the count the
+// request record stores as Keep, measured against this chain rather than a
+// checkpoint request in between (§5.4).
+func (prev cacheState) kept(req codex.Request) int {
+	keep := 0
+	for keep < len(req.Items) && keep < len(prev.items) && sameItem(req.Items[keep], prev.items[keep]) {
+		keep++
+	}
+	return keep
+}
+
+// sameItem compares serialized items, matching request-record equality.
+func sameItem(item codex.Item, kept codex.Item) bool {
+	first, err := json.Marshal(item)
+	if err != nil {
+		return false
+	}
+	second, err := json.Marshal(kept)
+	return err == nil && bytes.Equal(first, second)
 }
 
 // hitResult names the interval of a continued cache, or nothing inside the
@@ -355,20 +377,12 @@ func hitResult(gap time.Duration) string {
 	return ""
 }
 
-// requestKeep reads this request's kept prefix from its emitted request record.
-// A run without a sink emits no record, so the count is unknown (nil).
-func requestKeep(record json.RawMessage) *int {
-	var refs struct{ Keep *int }
-	if len(record) == 0 || json.Unmarshal(record, &refs) != nil {
-		return nil
-	}
-	return refs.Keep
-}
-
-// cacheNext records this request and response for the next judgment.
+// cacheNext records this request and response for the next judgment. The items
+// are copied so a later conversation append cannot change this prefix.
 func cacheNext(req codex.Request, sent time.Time, resp codex.Response) cacheState {
 	return cacheState{used: true, instructions: req.Instructions, tools: toolsKey(req.Tools),
-		items: len(req.Items), sent: sent, target: resp.Target(), ttl: resp.CacheTTL, input: resp.Usage.Input}
+		items: append([]codex.Item(nil), req.Items...), sent: sent, target: resp.Target(),
+		ttl: resp.CacheTTL, input: resp.Usage.Input}
 }
 
 // toolsKey compares tool definitions without the JSON encoder's error path.

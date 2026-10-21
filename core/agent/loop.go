@@ -249,7 +249,7 @@ func (l *loop) complete(ctx context.Context) (resp codex.Response, err error) {
 	l.lastInput = resp.Usage.Input
 	l.result.Last.Provider, l.result.Last.Model, l.result.Last.Input = resp.Provider, resp.Model, resp.Usage.Input
 	l.responses++
-	record, judged := l.cache.judge(req, requestKeep(data), sent, resp)
+	record, judged := l.cache.judge(req, sent, resp)
 	l.cache = cacheNext(req, sent, resp)
 	return resp, l.emit(ModelResponse, storedResponse(resp, record, judged))
 }
