@@ -13,7 +13,7 @@
 | `core/store/` | SQLite open·schema·쿼리. graph 타입을 저장한다 (§5). |
 | `core/gitops/` | worktree·candidate commit·merge·통합 head 게시. upstream이 있으면 non-force push, 없으면 `refs/theora/*` CAS를 쓴다. Git은 git CLI, Goal issue 사본은 gh issue로 다룬다 (§9·§19). |
 | `core/gate/` | 프로젝트 명령 실행·출력 캡처·프로세스 종료. 프로젝트 언어를 모른다 (§6). |
-| `core/codex/` | 인증·refresh·OAuth 로그인·CLI 버전 조회·bearer 스트리밍·SSE·Responses 프로토콜(Codex·xAI), Jev 판정 클라이언트 (§8·§12). |
+| `core/codex/` | 인증·refresh·OAuth 로그인·CLI 버전 조회·bearer 스트리밍·SSE·Responses 프로토콜(Codex·xAI)·Chat Completions 프로토콜, Jev 판정 클라이언트 (§8·§12). |
 | `core/claude/` | Claude Messages 인코딩·디코딩 hook과 preset. codex.Client 위에서 동작한다 (§8). |
 | `core/agent/` | tool·프롬프트·모델 루프·예산·무진전 감시·설계 채팅 턴의 MCP 클라이언트 세션 (§7). |
 | `core/engine/` | 스케줄러·attempt·단계 전이·통합 직렬화·재기동 초기화 (§4). |
