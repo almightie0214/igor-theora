@@ -70,6 +70,7 @@ bulkIcons($('#project-operations'));
  $('#board [data-sort="id"]').focus();$('#board [data-sort="id"]').click();
  assert.equal($('#board [data-size="id"]'),idHandle);assert.equal(idHandle.getAttribute('aria-valuenow'),fittedID);
  assert.equal(document.activeElement,$('#board [data-sort="id"]'));
+ $('#board [data-sort="id"]').click();
  assert.deepEqual(all('#board tr[data-task]').map(n=>n.dataset.task),['A/g/paused','A/g/running','A/g/blocked','A/g/pending','A/g/ready','A/peer/peer']);
  $('#board [data-sort="task"]').click();
  assert.deepEqual(all('#board tr[data-task]').slice(-3).map(n=>n.dataset.task),['A/peer/peer','A/g/ready','A/g/pending']);
@@ -143,7 +144,7 @@ bulkIcons($('#project-operations'));
  rows.find(t=>t.id==='paused').status='ready';await move('/tasks?project=A&view=goals');assert.match($('#goal-empty').textContent,/일치하는 Task가 없습니다/);
  $('#goal-empty [data-clear-filter]').click();await flush();assert.equal(all('#goal-board tr[data-task]').length,6);
  document.getElementById('project-filter').value='B';document.getElementById('project-filter').onchange();await flush();
- assert.equal(run('state.tableOrders.goals.sort'),'id');assert.equal(run('state.tableOrders.goals.filters.status.size'),0);assert.equal(run('state.tableOrders.board.sort'),'id');
+ assert.equal(run('state.tableOrders.goals.sort'),'');assert.equal(run('state.tableOrders.goals.filters.status.size'),0);assert.equal(run('state.tableOrders.board.sort'),'');
  rows.splice(0,rows.length,...originalRows);goals.splice(0,goals.length,...originalGoals);
  await move('/tasks?project=A&view=status');
 }
