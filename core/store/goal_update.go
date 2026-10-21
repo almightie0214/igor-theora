@@ -101,7 +101,7 @@ func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph
 	if err != nil {
 		return graph.Goal{}, nil, nil, paths, err
 	}
-	defs, err := patchTaskDefinitions(patch, stored, deps, paths)
+	defs, given, err := patchTaskDefinitions(patch, stored, deps, paths)
 	if err != nil {
 		return graph.Goal{}, nil, nil, paths, err
 	}
@@ -111,59 +111,88 @@ func mergeGoalPatch(ctx context.Context, tx *sql.Tx, old graph.Goal, patch graph
 		return graph.Goal{}, nil, nil, paths, err
 	}
 	goal, tasks, edges, err := graph.ParseGoalSpec(data)
+	// Registration stores the submitted bytes of a brief. Re-encoding the merged
+	// definition rewrites whitespace and escapes, so keep the stored text when the
+	// patch omits a brief and the patch's own bytes when it supplies one.
+	for i := range tasks {
+		if raw, ok := given[tasks[i].ID]; ok {
+			tasks[i].Brief = string(raw)
+			if strings.TrimSpace(tasks[i].Brief) == "null" {
+				tasks[i].Brief = ""
+			}
+		} else if old, ok := stored[tasks[i].ID]; ok {
+			tasks[i].Brief = old.Brief
+		}
+	}
 	return goal, tasks, edges, paths, err
 }
 
-func patchTaskDefinitions(patch graph.GoalPatch, stored map[string]graph.Task, deps map[string][]string, paths map[string]string) ([]map[string]any, error) {
+func patchTaskDefinitions(patch graph.GoalPatch, stored map[string]graph.Task, deps map[string][]string, paths map[string]string) ([]map[string]any, map[string]json.RawMessage, error) {
 	ordered := make([]graph.Task, 0, len(stored))
 	for _, task := range stored {
 		ordered = append(ordered, task)
 	}
 	slices.SortFunc(ordered, func(a, b graph.Task) int { return a.Seq - b.Seq })
 	defs := make([]map[string]any, 0, len(stored)+len(patch.Add))
+	given := map[string]json.RawMessage{}
 	indices := map[string]int{}
 	for i, task := range ordered {
 		indices[task.ID] = i
 		defs = append(defs, goalTaskDefinition(task, deps[task.ID]))
 		paths[fmt.Sprintf("$.tasks[%d]", i)] = "$.tasks." + task.ID
-		paths["$.tasks."+task.ID] = "$.tasks." + task.ID
+		paths[task.ID], paths[task.ID+".deps"] = "$.tasks."+task.ID, "$.tasks."+task.ID+".deps"
 	}
 	for _, group := range []struct {
 		name    string
 		entries []map[string]json.RawMessage
 	}{{"add", patch.Add}, {"update", patch.Update}} {
 		for j, entry := range group.entries {
-			var id string
-			if err := json.Unmarshal(entry["id"], &id); err != nil {
-				return nil, err
+			next, err := patchTaskDefinition(group.name, j, entry, deps, indices, defs, given, paths)
+			if err != nil {
+				return nil, nil, err
 			}
-			path := fmt.Sprintf("$.%s[%d]", group.name, j)
-			index, exists := indices[id]
-			if group.name == "add" && exists {
-				return nil, &graph.SpecError{Rule: "task_exists", Path: path + ".id", Detail: "task is already registered"}
-			}
-			if group.name == "update" && !exists {
-				return nil, &graph.SpecError{Rule: "task_unregistered", Path: path + ".id", Detail: "task is not registered"}
-			}
-			if !exists {
-				index = len(defs)
-				defs = append(defs, map[string]any{})
-			}
-			base := fmt.Sprintf("$.tasks[%d]", index)
-			paths[base], paths["$.tasks."+id], paths[id], paths[id+".deps"] = path, path, path, path+".add_deps"
-			for key, value := range entry {
-				if key != "add_deps" {
-					defs[index][key] = value
-				}
-			}
-			if group.name == "update" {
-				if err := patchTaskDeps(entry, defs[index], deps[id], base, path, paths); err != nil {
-					return nil, err
-				}
-			}
+			defs = next
 		}
 	}
-	return defs, nil
+	return defs, given, nil
+}
+
+// patchTaskDefinition merges one add or update entry into the full definition.
+func patchTaskDefinition(group string, j int, entry map[string]json.RawMessage, deps map[string][]string, indices map[string]int, defs []map[string]any, given map[string]json.RawMessage, paths map[string]string) ([]map[string]any, error) {
+	var id string
+	if err := json.Unmarshal(entry["id"], &id); err != nil {
+		return nil, err
+	}
+	path := fmt.Sprintf("$.%s[%d]", group, j)
+	index, exists := indices[id]
+	if group == "add" && exists {
+		return nil, &graph.SpecError{Rule: "task_exists", Path: path + ".id", Detail: "task is already registered"}
+	}
+	if group == "update" && !exists {
+		return nil, &graph.SpecError{Rule: "task_unregistered", Path: path + ".id", Detail: "task is not registered"}
+	}
+	if !exists {
+		index = len(defs)
+		defs = append(defs, map[string]any{})
+	}
+	base := fmt.Sprintf("$.tasks[%d]", index)
+	depKey := ".deps"
+	if group == "update" {
+		depKey = ".add_deps"
+	}
+	paths[base], paths["$.tasks."+id], paths[id], paths[id+".deps"] = path, path, path, path+depKey
+	for key, value := range entry {
+		if key == "brief" {
+			given[id] = value
+		}
+		if key != "add_deps" {
+			defs[index][key] = value
+		}
+	}
+	if group == "update" {
+		return defs, patchTaskDeps(entry, defs[index], deps[id], base, path, paths)
+	}
+	return defs, patchDeclaredDeps(entry, base, path, paths)
 }
 
 func goalTaskDefinition(task graph.Task, deps []string) map[string]any {
@@ -193,6 +222,21 @@ func patchTaskDeps(entry map[string]json.RawMessage, def map[string]any, deps []
 	return nil
 }
 
+// patchDeclaredDeps maps a new Task's declared dependencies to its add entry.
+func patchDeclaredDeps(entry map[string]json.RawMessage, base, path string, paths map[string]string) error {
+	var deps []string
+	if raw, ok := entry["deps"]; ok {
+		if err := json.Unmarshal(raw, &deps); err != nil {
+			return err
+		}
+	}
+	paths[base+".deps"] = path + ".deps"
+	for j := range deps {
+		paths[fmt.Sprintf("%s.deps[%d]", base, j)] = fmt.Sprintf("%s.deps[%d]", path, j)
+	}
+	return nil
+}
+
 func goalPatchError(err error, paths map[string]string) error {
 	var se *graph.SpecError
 	if !errors.As(err, &se) {
@@ -204,10 +248,19 @@ func goalPatchError(err error, paths map[string]string) error {
 			longest = from
 		}
 	}
-	if longest == "" {
-		return err
+	if longest != "" {
+		return &graph.SpecError{Rule: se.Rule, Path: paths[longest] + strings.TrimPrefix(se.Path, longest), Detail: se.Detail}
 	}
-	return &graph.SpecError{Rule: se.Rule, Path: paths[longest] + strings.TrimPrefix(se.Path, longest), Detail: se.Detail}
+	// A cycle is reported against the whole task list; its detail names the tasks.
+	if se.Rule == "cycle" {
+		for _, label := range strings.Split(se.Detail, " -> ") {
+			id := label[strings.LastIndex(label, "/")+1:]
+			if at := paths[id+".deps"]; at != "" && at != "$.tasks."+id+".deps" {
+				return &graph.SpecError{Rule: se.Rule, Path: at, Detail: se.Detail}
+			}
+		}
+	}
+	return err
 }
 
 func writeGoalUpdate(ctx context.Context, tx *sql.Tx, old, goal graph.Goal, update goalTaskUpdate, edges []graph.Edge, by string, now time.Time) (int, error) {
@@ -470,14 +523,12 @@ func samePrefixes(a, b []string) bool {
 }
 
 func checkGoalUpdateGraph(ctx context.Context, tx *sql.Tx, goal string, edges []graph.Edge, update goalTaskUpdate) ([]graph.Edge, error) {
-	edges, err := goalUpdateEdges(ctx, tx, goal, edges, update)
-	if err != nil {
-		return nil, err
-	}
+	// Validate the merged definition's edges so a dependency failure keeps the
+	// position it has in the final deps list that the patch paths map.
 	if err := checkGoalDependencies(ctx, tx, update.tasks, edges); err != nil {
 		return nil, err
 	}
-	return edges, nil
+	return goalUpdateEdges(ctx, tx, goal, edges, update)
 }
 
 // goalUpdateEdges returns only insertions, but validates the complete graph.

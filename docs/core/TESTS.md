@@ -192,7 +192,7 @@ DESIGN은 `docs/core/DESIGN.md`가 연결하는 하위 시스템별 분할 문�
 
 - StoreOpen — 새 DB·기존 DB·동시 open은 필요한 schema와 pragma를 일관되게 준비하고 실패한 schema 변경으로 기존 행을 잃지 않는다. — DESIGN §5
 - GoalRegistration — Goal과 Task·edge·자동 goal-review·표시 번호는 한 번에 등록되며 중복·미등록 선행·잘못된 입력은 부분 행 없이 거부된다. — DESIGN §5·§10·§4.9
-- GoalUpdate — 갱신은 바꿀 부분만 담은 patch를 저장값과 합쳐 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 Task·필드의 저장값을 잃지 않으며 잘못된 patch는 그 입력 위치의 오류로 거부한다. — DESIGN §10.4
+- GoalUpdate — 갱신은 바꿀 부분만 담은 patch를 저장값과 합쳐 허용된 Task 추가·선행 추가·본문·범위만 원자 적용하고 완료된 작업·기존 의존·누락 Task·필드·brief 원문의 저장값을 잃지 않으며 잘못된 patch는 그 입력 위치의 오류로 거부한다. — DESIGN §10.4
 - GoalClose — 닫기는 done을 유지하고 미완료만 사유와 함께 닫으며 running이 있거나 기록 실패면 전체를 바꾸지 않는다. — DESIGN §4.2·§10
 - TaskActions — retry·answer·tell·grant는 의존·현재 질문·권한을 다시 검사해 전이와 행위자 note를 한 transaction에 기록한다. — DESIGN §4.2·§5.3·§12.4
 - TaskStateWriter — Task 상태·attempt·merged commit은 유효한 전이 결과만 쓰고 FOREIGN KEY·trigger가 잘못된 직접 쓰기를 거부한다. — DESIGN §5
