@@ -176,11 +176,21 @@ function sortRun(run,order) {
   return (order?.dir==='desc'?-value:value)||drawnOf(a)-drawnOf(b);
  });
 }
+const documentOf=table=>table.ownerDocument??globalThis.document;
+const bodyOf=doc=>doc?.body??null;
+// The control a reader is on inside this table, if any: moving its row drops that focus.
+function focusedIn(table) {
+ const doc=documentOf(table), active=doc?.activeElement;
+ if(!active || active===bodyOf(doc) || active===table)return null;
+ return table.contains?.(active)&&typeof active.focus==='function'?active:null;
+}
 // A row keeps its place when its single cell actually spans the table (a group, empty or
 // error row). A single-column table's ordinary rows also hold one cell, so only an explicit
 // span marks a fixed row.
 function sortRows(table,def,order) {
  const fixed=row=>{const cells=[...row.children];return cells.length===1 && spanOf(cells[0])>1 && spanOf(cells[0])>=def.cols.length;};
+ const focused=focusedIn(table);
+ let moved=false;
  for(const body of bodySections(table)) {
   const out=[];let run=[];
   const flush=()=>{out.push(...sortRun(run,order));run=[];};
@@ -190,8 +200,16 @@ function sortRows(table,def,order) {
    else {flush();out.push(node);}
   }
   flush();
+  const kids=[...body.children].filter(node=>tagOf(node)!=='#text');
+  // Rows already standing in this order stay untouched, so a cell-only update that keeps the
+  // order leaves the nodes, their selection and their focus alone.
+  if(out.length===kids.length && out.every((node,index)=>kids[index]===node))continue;
   for(const node of out)body.append(node);
+  moved=true;
  }
+ // A moved row was taken out and put back, which drops the focus of what it held; the control
+ // that survived the update takes it back.
+ if(moved && focused && focused.isConnected!==false && documentOf(table)?.activeElement!==focused)focused.focus({preventScroll:true});
 }
 // A table whose cells change in place asks for this after writing them; a new table gets it once.
 export function applyOrder(table) {
