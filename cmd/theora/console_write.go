@@ -43,6 +43,7 @@ type consoleControl struct {
 	modelMu           sync.Mutex
 	measureMu         sync.Mutex
 	measureGate       chan struct{}
+	measureQueued     func()
 	catalogByProvider map[string]map[string]int
 	listed            map[string]consoleModelList
 	judgeModels       string

@@ -64,8 +64,6 @@ func CoralOptions() Options {
 }
 
 // HiveOptions uses Bearer API keys and the Chat Completions protocol.
-// Hive refuses an over-long window with a 400 whose error message has no
-// numbers; §8.3 recognizes that wording for every preset.
 func HiveOptions() Options {
 	return Options{
 		URL:       "https://api-cdn.thehive.ai/api/v3/chat/completions",

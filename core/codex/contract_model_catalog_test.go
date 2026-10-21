@@ -26,6 +26,7 @@ func TestModelCatalog(t *testing.T) {
 		{"WindowMeasurement", checkWindowMeasurement},
 		{"WindowMeasurementFailures", checkWindowMeasurementFailures},
 		{"ResponseProtocolMeasurement", checkResponseProtocolMeasurement},
+		{"TerminalStateMeasurement", checkTerminalStateMeasurement},
 		{"EffortMeasurement", checkEffortMeasurement},
 	} {
 		t.Run(scenario.name, scenario.check)
@@ -228,6 +229,50 @@ func checkResponseProtocolMeasurement(t *testing.T) {
 	}
 }
 
+// An incomplete terminal (finish_reason length) is an accepted probe, and a
+// Responses response.failed is a failure, not an acceptance.
+func checkTerminalStateMeasurement(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		if json.NewDecoder(r.Body).Decode(&body) != nil {
+			t.Error("invalid measurement body")
+		}
+		if body.MaxTokens > 800 {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"Please reduce the length of the messages or completion"}}`))
+			return
+		}
+		w.Write([]byte("data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{},\"finish_reason\":\"length\"}],\"usage\":{\"prompt_tokens\":2,\"completion_tokens\":1}}\n\ndata: [DONE]\n\n"))
+	}))
+	defer server.Close()
+	// The prompt "hi" is two input tokens, so an accepted limit of 800 is 802.
+	if tokens, err := hiveMeasureClient(server.URL).MeasureWindow(context.Background(), "m"); tokens != 802 || err != nil {
+		t.Fatalf("incomplete terminal: %d, %v", tokens, err)
+	}
+
+	failed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxOutputTokens int `json:"max_output_tokens"`
+		}
+		json.NewDecoder(r.Body).Decode(&body)
+		if body.MaxOutputTokens > 4096 {
+			w.WriteHeader(http.StatusBadRequest)
+			w.Write([]byte(`{"error":{"message":"maximum context length is 4100 tokens"}}`))
+			return
+		}
+		w.Write([]byte("event: response.failed\ndata: {\"response\":{\"error\":{\"code\":\"server_error\",\"message\":\"upstream\"}}}\n\n"))
+	}))
+	defer failed.Close()
+	opts := XAIOptions()
+	opts.URL = failed.URL
+	client := NewClient(&Auth{Provider: "xai", APIKey: "xai-test-key-0123456789"}, opts)
+	if tokens, err := client.MeasureWindow(context.Background(), "grok"); tokens != 0 || err == nil {
+		t.Fatalf("responses failed terminal: %d, %v", tokens, err)
+	}
+}
+
 // MeasureEfforts keeps the accepted strengths and drops refused ones. One
 // failure, or every strength refused, ends the measurement without a list.
 func checkEffortMeasurement(t *testing.T) {
@@ -296,11 +341,14 @@ func checkWindowMeasurementFailures(t *testing.T) {
 		{"ordinary bad request", func(int) (int, string) {
 			return http.StatusBadRequest, `{"error":{"message":"model is not supported"}}`
 		}},
-		{"ordinary bad request above the window", func(tokens int) (int, string) {
-			if tokens > 1000 {
-				return http.StatusBadRequest, `{"error":{"message":"model is not supported"}}`
+		{"ordinary bad request in the middle of the search", func(tokens int) (int, string) {
+			switch {
+			case tokens == 1:
+				return http.StatusOK, withPrompt(2)
+			case tokens == measureCeiling:
+				return http.StatusBadRequest, `{"error":{"message":"Please reduce the length of the messages or completion"}}`
 			}
-			return http.StatusOK, withPrompt(2)
+			return http.StatusBadRequest, `{"error":{"message":"model is not supported"}}`
 		}},
 		{"ordinary bad request with the overflow wording outside the message", func(tokens int) (int, string) {
 			if tokens > 1000 {
@@ -312,11 +360,26 @@ func checkWindowMeasurementFailures(t *testing.T) {
 		{"rate limited", func(int) (int, string) {
 			return http.StatusTooManyRequests, `{"error":{"message":"slow down"}}`
 		}},
-		{"server error above the window", func(tokens int) (int, string) {
-			if tokens > 1000 {
-				return http.StatusInternalServerError, `{"error":{"message":"Internal Server Error"}}`
+		{"server error in the middle of the search", func(tokens int) (int, string) {
+			switch {
+			case tokens == 1:
+				return http.StatusOK, withPrompt(2)
+			case tokens == measureCeiling:
+				return http.StatusBadRequest, `{"error":{"message":"Please reduce the length of the messages or completion"}}`
 			}
-			return http.StatusOK, withPrompt(2)
+			return http.StatusInternalServerError, `{"error":{"message":"Internal Server Error"}}`
+		}},
+		// A server that ignores the output limit never proves an overflow, so
+		// the search cannot end and must report no number.
+		{"always accepting", func(int) (int, string) { return http.StatusOK, withPrompt(2) }},
+		// An incomplete terminal (finish_reason length) counts as accepted, but a
+		// failed one does not: a server finishing with a content filter must
+		// never yield a window.
+		{"failed terminal instead of incomplete", func(tokens int) (int, string) {
+			if tokens > 1000 {
+				return http.StatusBadRequest, `{"error":{"message":"Please reduce the length of the messages or completion"}}`
+			}
+			return http.StatusOK, "data: {\"object\":\"chat.completion.chunk\",\"choices\":[{\"delta\":{},\"finish_reason\":\"content_filter\"}]}\n\ndata: [DONE]\n\n"
 		}},
 		{"not a chunk", func(int) (int, string) {
 			return http.StatusOK, "data: {\"object\":\"chat.completion\",\"choices\":[]}\n\ndata: [DONE]\n\n"

@@ -44,13 +44,33 @@ func (c *consoleControl) measureModel(ctx context.Context, data []byte) (console
 	select {
 	case gate <- struct{}{}:
 		defer func() { <-gate }()
-	case <-ctx.Done():
-		return nil, 400, ctx.Err()
+	default:
+		// The slot is taken, so this request now waits for it. The test seam
+		// reports exactly that state, which makes the serialization check a
+		// positive signal instead of an "should not happen yet" window.
+		if c.measureQueued != nil {
+			c.measureQueued()
+		}
+		select {
+		case gate <- struct{}{}:
+			defer func() { <-gate }()
+		case <-ctx.Done():
+			return nil, 400, ctx.Err()
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
 	defer cancel()
-	client := codex.NewClient(auth, c.providerPreset(input.Provider, auth))
+	client := codex.NewClient(auth, c.measurePreset(input.Provider, auth))
 	return measureParts(ctx, client, input.Model, input.Window, input.Efforts), 200, nil
+}
+
+// measurePreset is the measurement preset. Like every other console read it
+// never refreshes a token: the engine owns refresh (§1.2·§8.1·§18.9), so an
+// expired token ends the measurement with an error.
+func (c *consoleControl) measurePreset(provider string, auth *codex.Auth) codex.Options {
+	opts := c.providerPreset(provider, auth)
+	opts.NoRefresh = true
+	return opts
 }
 
 // measureParts measures the requested parts separately, so a failed window

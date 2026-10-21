@@ -106,9 +106,47 @@ func checkWindowMeasure(t *testing.T, c *consoleControl, h http.Handler) {
 	if err != nil || !bytes.Equal(after, before) {
 		t.Fatal("measurement wrote settings", string(after), err)
 	}
-	checkMeasureSerial(t, h, fake)
+	checkMeasureSerial(t, c, h, fake)
+	checkMeasureNoRefresh(t, c, h)
 	checkMeasureRefusal(t, c, h, fake)
 	checkMeasureCancelled(t, h, fake)
+}
+
+// A measurement is a console read, so it never refreshes an OAuth token: the
+// engine owns refresh (§1.2·§8.1·§18.9). An expired account therefore fails
+// without contacting the token endpoint or rewriting the credential file.
+func checkMeasureNoRefresh(t *testing.T, c *consoleControl, h http.Handler) {
+	exchanges := 0
+	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		exchanges++
+		w.Write([]byte(`{"access_token":"exchanged-access","refresh_token":"exchanged-refresh","expires_in":3600}`))
+	}))
+	defer tokens.Close()
+	path := authPath(c.project, "codex")
+	writeTestFile(t, path, `{"provider":"codex","access_token":"stale-access","refresh_token":"stale-refresh","account_id":"acct","expires_at":"2020-01-01T00:00:00Z"}`)
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := newMeasureFake(t)
+	previous := c.providerPreset
+	c.providerPreset = func(name string, auth *codex.Auth) codex.Options {
+		opts := previous(name, auth)
+		opts.URL, opts.TokenURL = fake.server.URL, tokens.URL
+		return opts
+	}
+	defer func() { c.providerPreset = previous }()
+
+	r := consolePost(h, "/settings/models/measure", `{"provider":"codex","model":"gpt-6","window":true}`)
+	if r.Code != 200 || !strings.Contains(r.Body.String(), `"context_tokens":0`) || strings.Contains(r.Body.String(), `"window_error":""`) {
+		t.Fatal("expired account", r.Code, r.Body)
+	}
+	if exchanges != 0 {
+		t.Fatal("measurement exchanged a refresh token", exchanges)
+	}
+	if after, err := os.ReadFile(path); err != nil || !bytes.Equal(after, before) {
+		t.Fatal("measurement rewrote credentials", string(after), err)
+	}
 }
 
 // checkMeasureParts covers the requested items: both together, the window
@@ -136,25 +174,34 @@ func checkMeasureParts(t *testing.T, h http.Handler, fake *measureFake) {
 	}
 }
 
-// Two measurements at once do not overlap: while the fake holds one request
-// open the other must not reach the provider. Removing the single slot makes
-// the held request and the second one overlap at the fake, so peak becomes 2.
-func checkMeasureSerial(t *testing.T, h http.Handler, fake *measureFake) {
+// Two measurements at once do not overlap. Every step is a signal on the
+// measurement boundary: the fake holds the first request, the server reports
+// when the second request is actually waiting for the slot, and only then is
+// the first released. Removing the slot makes the second request reach the
+// provider instead of waiting, which fails here immediately.
+func checkMeasureSerial(t *testing.T, c *consoleControl, h http.Handler, fake *measureFake) {
 	for len(fake.arrived) > 0 {
 		<-fake.arrived
 	}
+	queued := make(chan struct{}, 4)
+	c.measureQueued = func() { queued <- struct{}{} }
+	defer func() { c.measureQueued = nil }()
 	hold := make(chan struct{})
 	fake.setHold(hold)
 	defer fake.setHold(nil)
 	release := sync.OnceFunc(func() { close(hold) })
 	defer release()
+
 	first := runMeasure(h, contractContext(t), `{"provider":"hive","model":"m","window":true}`)
 	awaitSignal(t, fake.arrived)
 	second := runMeasure(h, contractContext(t), `{"provider":"hive","model":"m","window":true}`)
 	select {
-	case code := <-second:
-		t.Fatalf("second measurement finished while the first was held: %d", code)
-	case <-time.After(50 * time.Millisecond):
+	case <-queued:
+		// The second request found the slot taken and is waiting for it.
+	case <-fake.arrived:
+		t.Fatal("the second measurement reached the provider while the first ran")
+	case <-contractContext(t).Done():
+		t.Fatal("the second measurement never reached the slot")
 	}
 	release()
 	if code := <-first; code != 200 {
